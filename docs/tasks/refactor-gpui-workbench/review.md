@@ -173,3 +173,13 @@ Windows 回放已取得真实窗口。在 Windows Server 2025 的英文环境中
 Linux 实机还发现两处差异：在两端各自的夹具中移走上次使用的 Atlas 后，预览恢复到 Beacon，原版一度显示 Git 路径错误弹窗；所有路径失效后只放回 Beacon，再次点选当前工作区，预览立即恢复，原版当时仍需刷新。原版在无可用仓库时还有 Branches / Recovery 侧栏、缺失标记及选库指引，预览的这个状态待补齐。旧 WebView 的本地偏好导入和发行版升级回退另行验收。
 
 在 48 个工作区的长菜单上，原版 PageDown 从第 1 项直达第 48 项，PageUp 返回第 1 项；预览现与此一致。滚至最后、关闭后用鼠标重开，两端都回到顶部。本步 Linux make check、原生格式、Clippy、17 项单测及构建通过。上一步的三平台编译与测试、macOS 和 Windows 首次启动回放已通过。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46268935689) · [两平台首次启动](https://github.com/Yangshifu1024/GitWave/actions/runs/46268935674)
+
+### 第二十一步复测
+
+Linux 最终构建在 1.49 秒内接受 21 次实际工作区切换。退出并重新打开后，最终仍选中 GPUI Replay / Beacon，History 的表头及行区域与关闭前逐像素相同。旧配置仅有 splits 表，Navigator 比例 27% 对应 x323–327；选择工作区后，已存的三个比例保持原值。输入数据库校验前后的 SHA-256 相同。macOS、Windows、Linux 构建与测试通过。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46269466372)
+
+## 第二十二步 · 跨平台空工作区菜单回放
+
+在隔离账户的真实应用窗口中依次点击 Workspaces、按 Esc、按 Enter 重开，然后对禁用项输入 Down 和 Enter。每个状态都有独立截图，菜单区域的英文 OCR 要求打开时能读到 Workspaces 和 No workspaces，关闭后空行消失。检查还对比同一应用各状态间的像素变化。两端分别记下 OCR 文本和变化像素数，基准入口的检查结果在预览入口启动之前便会保存。识别依赖 Tesseract 和英语语言数据。
+
+Linux X11 的 v0.12.2 和 68bd276 均通过这组输入，禁用项在 Down 和 Enter 前后没有引起画面变化。macOS 与 Windows 由桌面回放工作流运行同组操作并保存真实截图。此处只覆盖英文、空工作区菜单，三端的布局和其他交互仍按场景分别验收。[回放实现](workspace_menu_replay.py) · [桌面工作流](../../../.github/workflows/gpui-desktop-replay.yml)

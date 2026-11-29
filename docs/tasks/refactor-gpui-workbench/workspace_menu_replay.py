@@ -1,0 +1,182 @@
+"""Replay the empty workspace selector in the visible release and preview windows."""
+
+import io
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from PIL import ImageChops, ImageOps
+
+
+def controls(handle, pid, baseline):
+    # Window-local logical coordinates measured in the v0.12.2 and GPUI toolbars.
+    if sys.platform == "linux":
+        def click():
+            subprocess.run(
+                ["xdotool", "mousemove", "--window", handle, str(345 if baseline else 65), "20"],
+                check=True,
+            )
+            time.sleep(0.25)
+            subprocess.run(["xdotool", "click", "1"], check=True)
+
+        def press(key):
+            name = {"enter": "Return", "escape": "Escape", "down": "Down"}[key]
+            subprocess.run(["xdotool", "key", name], check=True)
+
+    elif sys.platform == "win32":
+        import ctypes
+        import win32api
+        import win32con
+        import win32gui
+
+        def click():
+            if win32gui.GetForegroundWindow() != handle:
+                win32gui.SetForegroundWindow(handle)
+            scale = ctypes.windll.user32.GetDpiForWindow(handle) / 96
+            pos = (round((345 if baseline else 65) * scale), round(20 * scale))
+            x, y = win32gui.ClientToScreen(handle, pos)
+            if win32gui.GetAncestor(win32gui.WindowFromPoint((x, y)), 2) != handle:
+                raise RuntimeError("The workspace selector is covered by another window")
+            win32api.SetCursorPos((x, y))
+            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0)
+            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0)
+
+        def press(key):
+            if win32gui.GetForegroundWindow() != handle:
+                raise RuntimeError("Workspace menu lost its foreground window")
+            code = {
+                "enter": win32con.VK_RETURN,
+                "escape": win32con.VK_ESCAPE,
+                "down": win32con.VK_DOWN,
+            }[key]
+            win32api.keybd_event(code, 0, 0, 0)
+            win32api.keybd_event(code, 0, win32con.KEYEVENTF_KEYUP, 0)
+
+    else:
+        import Quartz
+        from AppKit import NSRunningApplication, NSApplicationActivateIgnoringOtherApps
+
+        def click():
+            app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+            app.activateWithOptions_(NSApplicationActivateIgnoringOtherApps)
+            entries = Quartz.CGWindowListCopyWindowInfo(
+                Quartz.kCGWindowListOptionIncludingWindow, handle
+            )
+            bounds = entries[0]["kCGWindowBounds"]
+            point = (
+                bounds["X"] + (120 if baseline else 65),
+                bounds["Y"] + (18 if baseline else 48),
+            )
+            for event_type in (
+                Quartz.kCGEventMouseMoved, Quartz.kCGEventLeftMouseDown, Quartz.kCGEventLeftMouseUp
+            ):
+                event = Quartz.CGEventCreateMouseEvent(None, event_type, point, Quartz.kCGMouseButtonLeft)
+                Quartz.CGEventPostToPid(pid, event)
+                time.sleep(0.06)
+
+        def press(key):
+            code = {"enter": 36, "escape": 53, "down": 125}[key]
+            for down in (True, False):
+                event = Quartz.CGEventCreateKeyboardEvent(None, code, down)
+                Quartz.CGEventPostToPid(pid, event)
+                time.sleep(0.06)
+
+    return click, press
+
+
+def menu_region(image, baseline):
+    # Allow for native window decoration and DPI scaling around the known toolbar anchor.
+    w, h = image.size
+    if baseline and sys.platform != "darwin":
+        return image.crop((w // 5, 0, w * 3 // 5, h // 4))
+    return image.crop((0, 0, w * 2 // 5, h // 4))
+
+
+def menu_text(image):
+    crop = image.convert("L")
+    crop = ImageOps.autocontrast(crop.resize((crop.width * 3, crop.height * 3)))
+    encoded = io.BytesIO()
+    crop.save(encoded, format="PNG")
+    result = subprocess.run(
+        ["tesseract", "stdin", "stdout", "-l", "eng", "--psm", "11"],
+        input=encoded.getvalue(), capture_output=True, check=True, timeout=30,
+        env={**os.environ, "OMP_THREAD_LIMIT": "1"},
+    )
+    words = result.stdout.decode("utf-8").lower()
+    empty_row = re.search(r"\bno\s+workspaces\b", words)
+    heading = empty_row and "workspaces" in words[:empty_row.start()]
+    return {"text": words.strip(), "empty_row": bool(empty_row), "heading": bool(heading)}
+
+
+def distance(before, after):
+    if before.size != after.size:
+        raise RuntimeError("Window size changed during menu replay")
+    # Restrict the comparison to the toolbar and menu area. Ignore minor changes
+    # in text antialiasing and record the actual frame for separate visual review.
+    width, height = before.size
+    area = (0, 0, width * 2 // 3, height // 3)
+    diff = ImageChops.difference(before.crop(area), after.crop(area)).convert("L")
+    return sum(diff.histogram()[4:])
+
+
+def replay(handle, pid, target: Path, capture):
+    baseline = target.stem == "tauri"
+    click, press = controls(handle, pid, baseline)
+
+    def record(state, want_open):
+        deadline = time.monotonic() + 10
+        while True:
+            time.sleep(0.3)
+            frame = capture(handle)
+            labels = menu_text(menu_region(frame, baseline))
+            if labels["empty_row"] == want_open and (not want_open or labels["heading"]):
+                break
+            if time.monotonic() >= deadline:
+                break
+        frame.save(target.with_name(f"{target.stem}-menu-{state}.png"))
+        return frame, labels
+
+    # Wait for the populated toolbar before sending the first click. The first
+    # painted frame can precede event-handler installation in the stable app.
+    deadline = time.monotonic() + 15
+    while True:
+        first = capture(handle)
+        if "workspaces" in menu_text(menu_region(first, baseline))["text"]:
+            break
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Workspaces trigger not found on the initial toolbar")
+        time.sleep(0.25)
+    labels = {}
+    click()
+    opened, labels["mouse"] = record("mouse", True)
+    if not labels["mouse"]["empty_row"]:
+        # A compositor can consume the first click while activating the window.
+        click()
+        opened, labels["mouse"] = record("mouse", True)
+    press("escape")
+    closed, labels["dismissed"] = record("dismissed", False)
+    press("enter")
+    keyboard, labels["keyboard"] = record("keyboard", True)
+    press("down")
+    press("enter")
+    disabled, labels["disabled"] = record("disabled", True)
+    counts = {
+        "mouse_open": distance(first, opened),
+        "escape": distance(opened, closed),
+        "enter_reopen": distance(closed, keyboard),
+        "closed_vs_initial": distance(first, closed),
+        "keyboard_vs_mouse": distance(opened, keyboard),
+        "disabled_activation": distance(keyboard, disabled),
+    }
+    changed = min(counts[key] for key in ("mouse_open", "escape", "enter_reopen"))
+    residual = max(counts[key] for key in ("closed_vs_initial", "keyboard_vs_mouse", "disabled_activation"))
+    if changed < 800 or residual >= changed / 2:
+        raise RuntimeError(f"Empty menu state transitions differ: {counts}")
+    if labels["dismissed"]["empty_row"] or not all(
+        labels[name]["heading"] and labels[name]["empty_row"] for name in ("mouse", "keyboard", "disabled")
+    ):
+        raise RuntimeError(f"Workspace menu labels differ: {labels}")
+    return {"changed_pixels": counts, "labels": labels}

@@ -128,9 +128,9 @@ def window_image(handle):
     if sys.platform != "linux":
         return ImageGrab.grab(window=handle).convert("RGB")
     # X11 compositors can return a black backing pixmap for a GPU surface.
-    subprocess.run(
-        ["xdotool", "windowactivate", "--sync", handle], check=True, timeout=5
-    )
+    active = subprocess.run(["xdotool", "getactivewindow"], capture_output=True, text=True)
+    if active.stdout.strip() != str(handle):
+        subprocess.run(["xdotool", "windowactivate", "--sync", handle], check=True, timeout=5)
     geometry = subprocess.check_output(
         ["xwininfo", "-id", handle], text=True, env={**os.environ, "LC_ALL": "C"}
     )
@@ -144,7 +144,7 @@ def window_image(handle):
     )
 
 
-def capture(command, target):
+def capture(command, target, menu=False):
     proc = subprocess.Popen(command)
     last_error = None
     frames = 0
@@ -163,7 +163,16 @@ def capture(command, target):
                     frames += 1
                     if painted(image):
                         image.save(target)
-                        return list(image.size)
+                        counts = None
+                        if menu:
+                            from workspace_menu_replay import replay
+                            # Keep independent evidence from the other app if UI input fails.
+                            try:
+                                counts = replay(handle, proc.pid, target, window_image)
+                            except Exception as error:
+                                counts = {"error": f"{type(error).__name__}: {error}"}
+                        return list(image.size), counts
+                    image.save(target.with_name(f"{target.stem}-last-unpainted.png"))
             except (OSError, subprocess.SubprocessError) as error:
                 last_error = error
             time.sleep(0.25)
@@ -190,6 +199,7 @@ def main():
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--workspace-menu", action="store_true")
     args = parser.parse_args()
     if sys.platform == "darwin":
         data_dir = Path.home() / "Library" / "Application Support"
@@ -216,21 +226,38 @@ def main():
         "baseline": "v0.12.2",
         "candidate": os.environ.get("GITHUB_SHA"),
     }
-    info["tauri_pixels"] = capture([args.baseline.resolve()], args.output / "tauri.png")
-    backup = args.output.parent / "preview-first-launch.db"
-    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
-        if db.execute("SELECT count(*) FROM workspaces").fetchone()[0] != 0:
-            raise RuntimeError("Baseline created a nonempty Workspace")
-        with backup.open("xb"):
-            pass
-        with closing(sqlite3.connect(backup)) as destination:
-            db.backup(destination)
-    info["gpui_pixels"] = capture(
-        [args.candidate.resolve(), backup], args.output / "gpui.png"
-    )
-    (args.output / "environment.json").write_text(
-        json.dumps(info, indent=2), encoding="utf-8"
-    )
+    report = args.output / "environment.json"
+
+    def save():
+        report.write_text(json.dumps(info, indent=2), encoding="utf-8")
+
+    phase = "tauri"
+    try:
+        info["tauri_pixels"], info["tauri_menu"] = capture(
+            [args.baseline.resolve()], args.output / "tauri.png", args.workspace_menu
+        )
+        save()
+        phase = "database backup"
+        backup = args.output.parent / "preview-first-launch.db"
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+            if db.execute("SELECT count(*) FROM workspaces").fetchone()[0] != 0:
+                raise RuntimeError("Baseline created a nonempty Workspace")
+            with backup.open("xb"):
+                pass
+            with closing(sqlite3.connect(backup)) as destination:
+                db.backup(destination)
+        phase = "gpui"
+        info["gpui_pixels"], info["gpui_menu"] = capture(
+            [args.candidate.resolve(), backup], args.output / "gpui.png", args.workspace_menu
+        )
+    except Exception as error:
+        info["failure"] = {"phase": phase, "error": f"{type(error).__name__}: {error}"}
+        raise
+    finally:
+        save()
+    for name in ("tauri_menu", "gpui_menu"):
+        if info[name] and "error" in info[name]:
+            raise RuntimeError(f"{name}: {info[name]['error']}")
 
 
 if __name__ == "__main__":

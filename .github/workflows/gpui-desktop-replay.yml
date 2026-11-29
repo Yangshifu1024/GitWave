@@ -7,6 +7,8 @@ on:
     paths:
       - ".github/workflows/gpui-desktop-replay.yml"
       - "docs/tasks/refactor-gpui-workbench/capture-startup.py"
+      - "docs/tasks/refactor-gpui-workbench/workspace_menu_replay.py"
+      - "src-gpui/src/workspace_menu.rs"
       - "src-gpui/src/empty.rs"
       - "src-gpui/src/main.rs"
 
@@ -40,6 +42,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          command -v tesseract >/dev/null || brew install tesseract
           python -m pip install Pillow==13.0.0 pyobjc-framework-Quartz
           asset="$RUNNER_TEMP/GitWave.app.tar.gz"
           curl --fail --location --retry 3 -o "$asset" \
@@ -47,13 +50,18 @@ jobs:
           echo "e26586c02c7b1368e597953543297d9c07666eafcf500ac79cce87c9e34ea354  $asset" | shasum -a 256 -c -
           tar -xzf "$asset" -C "$RUNNER_TEMP"
           python docs/tasks/refactor-gpui-workbench/capture-startup.py \
-            "$RUNNER_TEMP/GitWave.app/Contents/MacOS/gitwave" src-gpui/target/debug/gitwave-gpui "$RUNNER_TEMP/first-launch"
+            "$RUNNER_TEMP/GitWave.app/Contents/MacOS/gitwave" src-gpui/target/debug/gitwave-gpui "$RUNNER_TEMP/first-launch" --workspace-menu
       - name: Replay Windows startup
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
+          if (-not (Get-Command tesseract -ErrorAction SilentlyContinue)) {
+            choco install tesseract -y --no-progress
+            $env:PATH += ";$env:ProgramFiles\Tesseract-OCR"
+          }
+          tesseract --version
           python -m pip install Pillow==13.0.0 pywin32
           $asset = Join-Path $env:RUNNER_TEMP 'GitWave-setup.exe'
           curl.exe --fail --location --retry 3 -o $asset https://github.com/Yangshifu1024/GitWave/releases/download/v0.12.2/GitWave_0.12.2_x64-setup.exe
@@ -64,7 +72,7 @@ jobs:
           7z x $asset "-o$folder" -y
           $exe = @(Get-ChildItem $folder -Recurse -File -Filter gitwave.exe)
           if ($exe.Count -ne 1) { throw 'Expected one GitWave release executable' }
-          python docs/tasks/refactor-gpui-workbench/capture-startup.py $exe[0].FullName src-gpui/target/debug/gitwave-gpui.exe "$env:RUNNER_TEMP/first-launch"
+          python docs/tasks/refactor-gpui-workbench/capture-startup.py $exe[0].FullName src-gpui/target/debug/gitwave-gpui.exe "$env:RUNNER_TEMP/first-launch" --workspace-menu
       - name: Preserve each available window capture
         if: always()
         uses: actions/upload-artifact@v4
