@@ -9,6 +9,8 @@ import sys
 import time
 from contextlib import closing
 
+from PIL import ImageStat
+
 from workspace_menu_replay import controls, mac_window_width, menu_region, menu_text
 
 
@@ -74,7 +76,7 @@ def switch_workspaces(handle, pid, target, capture):
     click, press = controls(handle, pid, baseline)
     seen = {}
 
-    def wait_for(name, samples):
+    def wait_for(name, samples, frame_matches=None, forbidden=()):
         deadline = time.monotonic() + 22
         while True:
             frame = capture(handle)
@@ -86,6 +88,8 @@ def switch_workspaces(handle, pid, target, capture):
             if all(
                 all(word in actual for word in expected)
                 for (_, expected), actual in zip(samples, observed)
+            ) and not any(word in actual for word in forbidden for actual in observed) and (
+                frame_matches is None or frame_matches(frame)
             ):
                 break
             if time.monotonic() >= deadline:
@@ -94,6 +98,7 @@ def switch_workspaces(handle, pid, target, capture):
             time.sleep(0.3)
         frame.save(target.with_name(f"{target.stem}-{name}.png"))
         seen[name] = observed
+        return frame
 
     # Keep black window shadows outside OCR's grayscale range on macOS.
     mac_width = mac_window_width(handle)
@@ -140,6 +145,54 @@ def switch_workspaces(handle, pid, target, capture):
             wait_for(name, [(visible_name, ("observator",)), (history, (commit,))])
         else:
             wait_for(name, [(toolbar, (workspace,)), (history, (commit,))])
+    modal = portion(0.14, 0.40, 0.86, 0.57)
+    opened = [(modal, ("operation history", "no operations in this session"))]
+    closed = [(modal, ()), (history, ("beacon ready",))]
+    # The commit row remains readable behind the preview overlay. Independently
+    # sample the idle inspector background outside the dialog to confirm dismissal.
+    background = portion(0.86, 0.64, 0.89, 0.67)
+
+    def shade(frame):
+        return ImageStat.Stat(background(frame).convert("L")).median[0]
+
+    idle_shade = shade(capture(handle))
+
+    def dismissed(frame):
+        return abs(shade(frame) - idle_shade) <= 2
+
+    def dimmed(frame):
+        return shade(frame) < idle_shade - 20
+
+    shades = {"idle": idle_shade}
+    seen["log-background"] = shades
+
+    def log_state(name, is_open):
+        frame = wait_for(name, opened, dimmed) if is_open else wait_for(
+            name, closed, dismissed, forbidden=("operation history", "no operations")
+        )
+        shades[name] = shade(frame)
+
+    try:
+        click(footer=True)
+        log_state("log-open", True)
+        press("enter")
+        # The unchanged-state check must outlast the exit animation.
+        time.sleep(0.6)
+        log_state("log-root-enter", True)
+        press("tab")
+        press("enter")
+        log_state("log-close-enter", False)
+        press("space")
+        log_state("log-reopen", True)
+        press("escape")
+        log_state("log-escape", False)
+        press("space")
+        log_state("log-after-escape-reopen", True)
+        press("escape")
+        log_state("log-final", False)
+    except Exception:
+        capture(handle).save(target.with_name(f"{target.stem}-log-failure.png"))
+        raise
     return seen
 
 

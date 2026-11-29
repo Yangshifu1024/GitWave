@@ -257,3 +257,11 @@ Linux X11 在 1200 × 800 客户区实测 0、1 和 315 条提交。新建仓库
 Linux 仍有字形和约 1–2px 的控件边界差。原版弹窗下面的内容经过模糊，GPUI 当前只绘制半透明遮罩。Kit 高层对话框的无障碍根为未命名的全窗口节点，标题及正文可单独读取，原版的根名称和区域为弹窗本身。非空操作记录、同步进度和取消随相应写操作迁移。本步的 macOS 与 Windows 底栏逐项交互对照待验收。
 
 第二十六步的 macOS、Windows、Linux 原生构建与测试均已通过。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46273744090)
+
+## 第二十八步 · 操作记录键盘回放
+
+将活动仓库底栏的操作记录加入真实桌面回放。返回 Beacon 后点击入口，核对弹窗标题及空记录说明。焦点在弹窗根时按 Enter 应留在弹窗，Tab 后按 Enter 则应关闭；Space 重新打开、Esc 关闭，再按 Space 可验证焦点确实回到入口。每次关闭都同时检查中央区域不再显示弹窗文字、遮罩外的实际背景灰度恢复、底层 Beacon ready 可见，最后记录预览输入库的摘要。[回放代码](workspace_selection_replay.py)
+
+第二十七步三平台原生构建、测试以及原有的 macOS、Windows 四仓库回放均通过。[三平台构建](https://github.com/Yangshifu1024/GitWave/actions/runs/46274596985) · [工作区回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46274596999)
+
+Linux X11 两个实际窗口的七个状态均已通过。两端采样区域在弹窗关闭时亮度为 248，打开时为 154。两次不同键盘关闭方式之后都能用 Space 重开，最后 Esc 回到原仓库。SQLite 文件和逻辑内容摘要核验通过。

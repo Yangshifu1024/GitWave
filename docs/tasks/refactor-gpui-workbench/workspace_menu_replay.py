@@ -14,16 +14,30 @@ from PIL import ImageChops, ImageOps
 def controls(handle, pid, baseline):
     # Window-local logical coordinates measured in the v0.12.2 and GPUI toolbars.
     if sys.platform == "linux":
-        def click():
+        def check_focus():
+            active = subprocess.check_output(["xdotool", "getactivewindow"], text=True).strip()
+            if active != str(handle):
+                raise RuntimeError("The replay window lost keyboard focus")
+
+        def click(*, footer=False):
+            x, y = (345 if baseline else 65), 20
+            if footer:
+                geometry = subprocess.check_output(
+                    ["xdotool", "getwindowgeometry", "--shell", handle], text=True
+                )
+                x, y = 100, int(re.search(r"^HEIGHT=(\d+)$", geometry, re.M)[1]) - 16
             subprocess.run(
-                ["xdotool", "mousemove", "--window", handle, str(345 if baseline else 65), "20"],
+                ["xdotool", "mousemove", "--window", handle, str(x), str(y)],
                 check=True,
             )
             time.sleep(0.25)
+            check_focus()
             subprocess.run(["xdotool", "click", "1"], check=True)
 
         def press(key):
-            name = {"enter": "Return", "escape": "Escape", "down": "Down", "g": "g", "o": "o"}[key]
+            name = {"enter": "Return", "escape": "Escape", "down": "Down", "g": "g", "o": "o",
+                    "tab": "Tab", "space": "space"}[key]
+            check_focus()
             subprocess.run(["xdotool", "key", name], check=True)
 
     elif sys.platform == "win32":
@@ -32,14 +46,15 @@ def controls(handle, pid, baseline):
         import win32con
         import win32gui
 
-        def click():
+        def click(*, footer=False):
             if win32gui.GetForegroundWindow() != handle:
                 win32gui.SetForegroundWindow(handle)
             scale = ctypes.windll.user32.GetDpiForWindow(handle) / 96
-            pos = (round((345 if baseline else 65) * scale), round(20 * scale))
+            pos = ((round(100 * scale), win32gui.GetClientRect(handle)[3] - round(16 * scale))
+                   if footer else (round((345 if baseline else 65) * scale), round(20 * scale)))
             x, y = win32gui.ClientToScreen(handle, pos)
             if win32gui.GetAncestor(win32gui.WindowFromPoint((x, y)), 2) != handle:
-                raise RuntimeError("The workspace selector is covered by another window")
+                raise RuntimeError("The target control is covered by another window")
             win32api.SetCursorPos((x, y))
             win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0)
             win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0)
@@ -51,6 +66,7 @@ def controls(handle, pid, baseline):
                 "enter": win32con.VK_RETURN,
                 "escape": win32con.VK_ESCAPE,
                 "down": win32con.VK_DOWN, "g": ord("G"), "o": ord("O"),
+                "tab": win32con.VK_TAB, "space": win32con.VK_SPACE,
             }[key]
             win32api.keybd_event(code, 0, 0, 0)
             win32api.keybd_event(code, 0, win32con.KEYEVENTF_KEYUP, 0)
@@ -92,17 +108,18 @@ def controls(handle, pid, baseline):
                     return entry["kCGWindowNumber"] == handle
             return False
 
-        def click():
+        def click(*, footer=False):
             entries = Quartz.CGWindowListCopyWindowInfo(
                 Quartz.kCGWindowListOptionIncludingWindow, handle
             )
             bounds = entries[0]["kCGWindowBounds"]
-            point = (
-                bounds["X"] + (120 if baseline else 65),
-                bounds["Y"] + (18 if baseline else 48),
-            )
+            if footer:
+                point = (bounds["X"] + 100, bounds["Y"] + bounds["Height"] - 16)
+            else:
+                point = (bounds["X"] + (120 if baseline else 65),
+                         bounds["Y"] + (18 if baseline else 48))
             if not visible_at(point):
-                raise RuntimeError(f"Another window covers the selector: {input_diagnostics()}")
+                raise RuntimeError(f"Another window covers the target control: {input_diagnostics()}")
             Quartz.CGWarpMouseCursorPosition(point)
             for event_type in (
                 Quartz.kCGEventMouseMoved, Quartz.kCGEventLeftMouseDown, Quartz.kCGEventLeftMouseUp
@@ -116,7 +133,8 @@ def controls(handle, pid, baseline):
             pump(0.1)
             if front_pid() != pid:
                 raise RuntimeError(f"Cannot type into the target window: {input_diagnostics()}")
-            code = {"enter": 36, "escape": 53, "down": 125, "g": 5, "o": 31}[key]
+            code = {"enter": 36, "escape": 53, "down": 125, "g": 5, "o": 31,
+                    "tab": 48, "space": 49}[key]
             for down in (True, False):
                 event = Quartz.CGEventCreateKeyboardEvent(None, code, down)
                 Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)

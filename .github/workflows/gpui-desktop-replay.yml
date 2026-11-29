@@ -11,6 +11,7 @@ on:
       - "docs/tasks/refactor-gpui-workbench/workspace_selection_replay.py"
       - "src-gpui/src/workspace_menu.rs"
       - "src-gpui/src/empty.rs"
+      - "src-gpui/src/status.rs"
       - "src-gpui/src/main.rs"
 
 permissions:
