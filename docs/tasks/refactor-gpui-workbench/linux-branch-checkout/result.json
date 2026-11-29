@@ -31,23 +31,23 @@
   },
   "occupied_dialog_vertical_spans": {
     "tauri": {
-      "modal_at_client_x_377": [
-        355,
-        433
-      ],
       "button_at_client_x_440": [
         431,
         458
+      ],
+      "modal_at_client_x_372": [
+        325,
+        474
       ]
     },
     "gpui": {
-      "modal_at_client_x_377": [
-        355,
-        433
-      ],
       "button_at_client_x_440": [
         431,
         458
+      ],
+      "modal_at_client_x_372": [
+        325,
+        474
       ]
     }
   },
