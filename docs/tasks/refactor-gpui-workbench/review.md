@@ -305,3 +305,5 @@ macOS 焦点取样中，原版依次报告名为 Operation history 的 AXGroup�
 de81d35 的 Windows 弹窗完整复跑和三平台原生构建测试通过，macOS 仍在 Tab 后 Enter 关闭处失败。托管回放专用构建可以报告导航键的派发上下文、当前焦点和动作；在失败截图保存之后额外诊断 Esc 的效果。默认构建不包含该探针。[三平台构建](https://github.com/Yangshifu1024/GitWave/actions/runs/46277678469) · [桌面回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46277678500)
 
 Windows 两端通过逐行取值和 Space 收起。macOS 两端点击展开后，六行取值全部一致，原版通过 Space 收起，原生版仍显示明细。原生弹窗收到 Enter、Tab、Esc 时均处在正确的具名组，GPUI 的派发结果均没有匹配动作，Tab 后内部焦点仍是标题组。Linux 同一序列有匹配动作并将内部焦点移到 Close。回放现显式构造无修饰键的 Quartz 事件，并记录事件初始标志与实际送达应用的导航键修饰状态，用来区分宿主输入和产品行为。[Windows 两端](windows-repo-health/beacon-clean.json) · [托管逐步记录](https://github.com/Yangshifu1024/GitWave/actions/runs/46278212389)
+
+在 1× 的 macOS 截图中，以工具栏起点为 y0，按灰度 <150 读取六行值列首个字形像素。Tauri 为 y206、226、247、268、289、310，原生版为 y206、226、248、270、292、313。原版相邻行按 21pt 前进，原生版此前使用 21.75pt。此次只调整 macOS 的行距；候选版本仍需用同一夹具复测六行坐标。[macOS 原版](macos-repo-health/tauri-beacon-clean.png) · [修改前原生版](macos-repo-health/gpui-beacon-clean.png)

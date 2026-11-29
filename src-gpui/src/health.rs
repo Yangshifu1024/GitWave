@@ -212,9 +212,14 @@ fn metrics(report: &HealthReport, scale: f32) -> Div {
             None,
         ),
     ];
-    // CSS positions these 13.75px line boxes plus 8px padding on one
-    // continuous grid. Rounding each row to 22px drifts at the bottom.
-    let edge = |i: usize| (i as f32 * 21.75 * scale).floor() / scale;
+    // In the release WebKit lays out these rows at 21 points on macOS.
+    // The Linux and Windows rows advance by 21.75px on a continuous grid.
+    let row_height = if cfg!(target_os = "macos") {
+        21.0
+    } else {
+        21.75
+    };
+    let edge = |i: usize| (i as f32 * row_height * scale).floor() / scale;
     div().flex().flex_col().children(
         rows.into_iter()
             .enumerate()
