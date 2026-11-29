@@ -303,3 +303,5 @@ macOS 焦点取样中，原版依次报告名为 Operation history 的 AXGroup�
 即使健康面板检查失败，仍独立验证底栏弹窗并保留两组证据。工作流覆盖原生面板、仓库视图、共享 Git 指标计算和英文语言文件的变更。macOS 与 Windows 以各自真实窗口的回放结果单独验收。
 
 de81d35 的 Windows 弹窗完整复跑和三平台原生构建测试通过，macOS 仍在 Tab 后 Enter 关闭处失败。托管回放专用构建可以报告导航键的派发上下文、当前焦点和动作；在失败截图保存之后额外诊断 Esc 的效果。默认构建不包含该探针。[三平台构建](https://github.com/Yangshifu1024/GitWave/actions/runs/46277678469) · [桌面回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46277678500)
+
+Windows 两端通过逐行取值和 Space 收起。macOS 两端点击展开后，六行取值全部一致，原版通过 Space 收起，原生版仍显示明细。原生弹窗收到 Enter、Tab、Esc 时均处在正确的具名组，GPUI 的派发结果均没有匹配动作，Tab 后内部焦点仍是标题组。Linux 同一序列有匹配动作并将内部焦点移到 Close。回放现显式构造无修饰键的 Quartz 事件，并记录事件初始标志与实际送达应用的导航键修饰状态，用来区分宿主输入和产品行为。[Windows 两端](windows-repo-health/beacon-clean.json) · [托管逐步记录](https://github.com/Yangshifu1024/GitWave/actions/runs/46278212389)

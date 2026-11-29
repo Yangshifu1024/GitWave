@@ -166,6 +166,12 @@ def controls(handle, pid, baseline):
                     "tab": 48, "space": 49}[key]
             for down in (True, False):
                 event = Quartz.CGEventCreateKeyboardEvent(None, code, down)
+                # The scenario uses bare keys. A new null-source event can inherit
+                # modifier flags from the hosted session on either edge.
+                flags = Quartz.CGEventGetFlags(event)
+                if down and key in ("tab", "enter", "escape", "space"):
+                    print(f"Quartz replay {key}: initial flags={flags:#x}", flush=True)
+                Quartz.CGEventSetFlags(event, 0)
                 Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
                 pump(0.06)
 

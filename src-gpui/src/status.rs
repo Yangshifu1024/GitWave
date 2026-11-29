@@ -14,7 +14,9 @@ fn report_navigation(phase: &str, event: &KeystrokeEvent, window: &mut Window, c
     let key = event.keystroke.key.as_str();
     if matches!(key, "tab" | "enter" | "escape" | "space") {
         eprintln!(
-            "replay navigation {phase} {key}: modal={}, focus={:?}, context={:?}, action={:?}",
+            "replay navigation {phase} {key}: modifiers={:?}, preference={:?}, modal={}, focus={:?}, context={:?}, action={:?}",
+            event.keystroke.modifiers,
+            event.input_preference,
             window.has_active_dialog(cx),
             window.focused(cx),
             event.context_stack,

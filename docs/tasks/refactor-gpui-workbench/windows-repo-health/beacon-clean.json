@@ -1,0 +1,36 @@
+{
+  "candidate": "e08cb87e169858670992a9df8667e4897a7da73c",
+  "baseline": "v0.12.2",
+  "system": "Windows-2025Server-10.0.26100-SP0",
+  "gpui": {
+    "health-open": [
+      "unpushed no upstream conflict residue none 0 dirty files stale branches none (30 days) large files none (>1 mb) branches / tags 1/0"
+    ],
+    "health-unpushed": "no upstream",
+    "health-residue": "none",
+    "health-dirty": "0",
+    "health-stale": "none (30 days)",
+    "health-large": "none (> 1 mb)",
+    "health-refs": "1/0",
+    "health-closed": [
+      "",
+      "(\u00a7 history &\u00b0 main q search commits v\u201d focus di 0 @ beacon ready & main 3f6cc2ff gitwave replay 3/1/21 end of history - 1 commits vw"
+    ]
+  },
+  "tauri": {
+    "health-open": [
+      "unpushed no upstream conflict residue none 0 dirty files stale branches none (30 days) large files none (>1 mb) branches / tags 1/0"
+    ],
+    "health-unpushed": "no upstream",
+    "health-residue": "none",
+    "health-dirty": "0",
+    "health-stale": "none (30 days)",
+    "health-large": "none (>1 mb)",
+    "health-refs": "1/0",
+    "health-closed": [
+      "branches vy local (1) ro main head 3f6cc2f - 3/1/2024 c\u00e9+ach",
+      "() history \u00a3\u00a3 main q search commits wa focus di & main 3f6cc2ff gitwave replay 3/1/21 0 @ beacon ready end of history - 1 commits a"
+    ]
+  },
+  "preview_catalog_unchanged": true
+}
