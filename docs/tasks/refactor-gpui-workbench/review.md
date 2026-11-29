@@ -573,3 +573,7 @@ Linux 原版在干净的 Atlas 仓库从标题栏打开 Pull。确认框默认�
 GPUI 执行和凭证重试前核对确认的目标分支，并在网络结束后、写入前再次核对。外部切换分支的桌面回放中，两条本地分支和远程跟踪引用保持原值。新增 Git 回归覆盖传输中切换分支或新增 stash，自动恢复在目标或 stash 列表变化时停止，已存在的 stash 条目保持原顺序。[目标变更错误](linux-pull/gpui-destination-destination-error.png)
 
 Linux 1200 × 800 下，原版及 GPUI 确认框均宽 480px，x370 的内区为原版 y218–581、GPUI y219–581。背景模糊、字体栅格和下拉框细节仍有差异。macOS 和 Windows 的 Pull 桌面回放待接入。
+
+## 第五十九步 · Fetch 凭证三端通过证据
+
+cf20d49 的 Windows Server 2025 与 macOS 15 arm64 双端回放通过。原版与 GPUI 的操作历史均恰好有一次 Atlas Fetch Cancelled 和一次 Atlas Fetch Succeeded，服务端完成带仿真凭证的 `git-upload-pack`。HEAD、index、工作树、Beacon 和 GPUI catalog 均保持原值。Linux、macOS 与 Windows 的同一 Fetch 凭证路径已有通过记录，三端外观验收仍按逐项对照执行。[Windows 结果](windows-fetch-auth/second-run-result.json) · [macOS 结果](macos-fetch-auth/second-run-result.json) · [Windows 原版历史](windows-fetch-auth/second-run-tauri-succeeded-history.png) · [Windows GPUI 历史](windows-fetch-auth/second-run-gpui-succeeded-history.png) · [托管执行](https://github.com/Yangshifu1024/GitWave/actions/runs/46304829274)
