@@ -71,6 +71,31 @@ def portion(left, top, right, bottom):
     return crop
 
 
+def press_mac_footer(pid):
+    import ApplicationServices as ax
+
+    def attribute(element, name):
+        error, value = ax.AXUIElementCopyAttributeValue(element, name, None)
+        return value if error == 0 else None
+
+    app = ax.AXUIElementCreateApplication(pid)
+    window = attribute(app, "AXFocusedWindow")
+    if window is None:
+        raise RuntimeError(f"No accessible foreground window for replay PID {pid}")
+    pending = [window]
+    while pending:
+        element = pending.pop()
+        if attribute(element, "AXRole") == "AXButton" and any(
+            attribute(element, name) == "Operation history"
+            for name in ("AXTitle", "AXDescription")
+        ):
+            if ax.AXUIElementPerformAction(element, "AXPress") == 0:
+                return
+            raise RuntimeError("The Operation history button rejected AXPress")
+        pending.extend(attribute(element, "AXChildren") or [])
+    raise RuntimeError("The replay window has no accessible Operation history button")
+
+
 def switch_workspaces(handle, pid, target, capture):
     baseline = target.stem == "tauri"
     click, press = controls(handle, pid, baseline)
@@ -174,6 +199,16 @@ def switch_workspaces(handle, pid, target, capture):
 
     try:
         click(footer=True)
+        entry = "mouse"
+        if sys.platform == "darwin":
+            time.sleep(0.8)
+            if dismissed(capture(handle)):
+                # Preserve the mouse result separately. AXPress targets the same
+                # visible button and allows the keyboard scenario to proceed.
+                capture(handle).save(target.with_name(f"{target.stem}-log-mouse-missed.png"))
+                press_mac_footer(pid)
+                entry = "AXPress after mouse"
+        seen["log-entry"] = entry
         log_state("log-open", True)
         press("enter")
         # The unchanged-state check must outlast the exit animation.

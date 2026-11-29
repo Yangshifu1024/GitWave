@@ -135,13 +135,17 @@ def controls(handle, pid, baseline):
             if not visible_at(point):
                 raise RuntimeError(f"Another window covers the target control: {input_diagnostics()}")
             Quartz.CGWarpMouseCursorPosition(point)
+            source = Quartz.CGEventSourceCreate(Quartz.kCGEventSourceStateHIDSystemState)
+            number = time.monotonic_ns() & 0x7fffffff
             for event_type in (
                 Quartz.kCGEventMouseMoved, Quartz.kCGEventLeftMouseDown, Quartz.kCGEventLeftMouseUp
             ):
-                event = Quartz.CGEventCreateMouseEvent(None, event_type, point, Quartz.kCGMouseButtonLeft)
-                Quartz.CGEventSetIntegerValueField(event, Quartz.kCGMouseEventClickState, 1)
+                event = Quartz.CGEventCreateMouseEvent(source, event_type, point, Quartz.kCGMouseButtonLeft)
+                if event_type != Quartz.kCGEventMouseMoved:
+                    Quartz.CGEventSetIntegerValueField(event, Quartz.kCGMouseEventNumber, number)
+                    Quartz.CGEventSetIntegerValueField(event, Quartz.kCGMouseEventClickState, 1)
                 Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
-                pump(0.06)
+                pump(0.3 if event_type == Quartz.kCGEventMouseMoved else 0.1)
 
         def press(key):
             pump(0.1)

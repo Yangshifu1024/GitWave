@@ -48,7 +48,7 @@ jobs:
         run: |
           set -euo pipefail
           command -v tesseract >/dev/null || brew install tesseract
-          python -m pip install Pillow==13.0.0 pyobjc-framework-Quartz
+          python -m pip install Pillow==13.0.0 pyobjc-framework-Quartz pyobjc-framework-ApplicationServices
           asset="$RUNNER_TEMP/GitWave.app.tar.gz"
           curl --fail --location --retry 3 -o "$asset" \
             https://github.com/Yangshifu1024/GitWave/releases/download/v0.12.2/GitWave_0.12.2_aarch64.app.tar.gz
