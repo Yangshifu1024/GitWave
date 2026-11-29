@@ -333,3 +333,5 @@ df2ec0b 的 macOS 回放出现一项原版差异：仓库实际为 315 条，Tau
 Linux 原版曾在 Home 返回后让悬停提示遮住第二行 Merge bilingual greeting，详情仍然显示 checkpoint 009。本次在点击提交后把鼠标移到 History 工具栏空白处，保持键盘焦点，再发送翻页键。两端重跑均显示 315 条、返回 HEAD 并保留 checkpoint 009，Git 和预览数据库摘要均一致。[悬停遮挡](linux-long-history/tauri-home-hover.png) · [复测记录](linux-long-history/result.json)
 
 552ff08 在 macOS 重新完成两端长 History 回放。此次原版与 GPUI 均显示 315 条，并在 Home 后保留 checkpoint 009，证实此前的 330 并非每次重现。Windows 成功生成固定夹具，GPUI 完成全程。原版首屏截图中两条提交消息都正确，OCR 把 bilingual 的 g 读成 q，首次断言因此退出。回放在这两条完整主题中容许该字形识别差异，仍核验顺序、页尾计数和 Home 后的详情。[macOS 完整回放](macos-long-history/result.json) · [Windows 原版首屏](windows-long-history/tauri-552ff08-atlas-head-failure.png) · [Windows 当次记录](windows-long-history/552ff08-result.json) · [托管执行](https://github.com/Yangshifu1024/GitWave/actions/runs/46281484179)
+
+e2ec32f 的 Windows 和 macOS 托管回放均通过。两平台原版与 GPUI 都可越过第 300 条、读到根提交和 315 的总数，Home 回到顶部时详情继续显示 checkpoint 009。两端 Git 摘要和供预览读取的 catalog 摘要保持一致。原版偶发的 330 和 Linux 连续翻页时的焦点差异仍有各自记录。[Windows 结果](windows-long-history/result.json) · [macOS 结果](macos-long-history/result.json) · [两平台托管回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46282299566)

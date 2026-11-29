@@ -1,6 +1,6 @@
 {
   "baseline": "v0.12.2",
-  "candidate": "552ff0814e11e76dc63e549ce5a7bd8587dd653c",
+  "candidate": "e2ec32f15c6f05a385b045bd1a5ffc590b743072",
   "system": "macOS-15.8.2-arm64-arm-64bit",
   "preview_catalog_unchanged": true,
   "atlas_digests": {
@@ -74,10 +74,10 @@
       "review bilingual wording merge bilingual greeting describe atlas add bilingual greeting atlas checkpoint 311 pd fe ee a] ed fe, \u201c47947"
     ],
     "atlas-page-boundary": [
-      "\u2014 atlas checkpoint 025 1543f2b gitwave fixture atlas checkpoint 024 4a0f43e gitwave fixture atlas checkpoint 023 724913b gitwave fixture atlas checkpoint 022 8134b9c gitwave fixture atlas checkpoint 021 a7bc882 gitwave fixture atlas checkpoint 020 8bca42e gitwave fixture atlas checkpoint 019 ff6254a gitwave fixture atlas checkpoint 018 769288c gitwave fixture atlas checkpoint 017 1cd46cc gitwave fixture atlas checkpoint 016 7cd25a5 gitwave fixture"
+      "\u2014 1543f2b gitwave fixture atlas checkpoint 025 atlas checkpoint 024 4a0f43e gitwave fixture 724913b gitwave fixture atlas checkpoint 023 atlas checkpoint 022 8134b9c gitwave fixture atlas checkpoint 021 a7bc882 gitwave fixture atlas checkpoint 020 8bca42e gitwave fixture atlas checkpoint 019 ff6254a gitwave fixture atlas checkpoint 018 769288c gitwave fixture atlas checkpoint 017 1cd46cc gitwave fixture atlas checkpoint 016 7cd25a5 gitwave fixture"
     ],
     "atlas-boundary-selection": [
-      "use as comparison base compare to selected commit path history > atlas checkpoint 025 preview prompt <= explain 1543f2b gitwave fixture jan 1, 2024 at 12:25 am changed files 1 sequence.txt +1 1 () sequence. txt @@ -1,1 +1,1 @@ 1 24 1 25"
+      "use as comparison base compare to selected commit path history > atlas checkpoint 025 preview prompt <> explain 1543f2b gitwave fixture jan 1, 2024 at 12:25 am changed files 1 sequence.txt +1 1 () sequence. txt @@ -1,1 +1,1 @@ 1 24 1 25"
     ],
     "atlas-end": [
       "\u2014 atlas checkpoint 009 b736916 gitwave fixture atlas checkpoint 008 7861ef@ gitwave fixture atlas checkpoint 007 566e824 gitwave fixture atlas checkpoint 006 dfa509d gitwave fixture atlas checkpoint 005 65c8bfa gitwave fixture atlas checkpoint 004 ee74fd5 gitwave fixture 3d5f276 gitwave fixture atlas checkpoint 003 atlas checkpoint 002 6c8667e gitwave fixture initialize atlas a62afa6 gitwave fixture end of history - 315 commits"
