@@ -111,7 +111,7 @@ pub fn banner(entity: &Entity<Panel>, cx: &App) -> Option<AnyElement> {
                 .track_focus(&focus),
             )
             .when(panel.snapshot.merging(), |bar| {
-                bar.child(abort_button(!panel.busy, move |_, window, cx| {
+                bar.child(abort_button(!panel.file_busy(), move |_, window, cx| {
                     abort.update(cx, |p, cx| p.abort(window, cx));
                 }))
             })
@@ -246,7 +246,11 @@ pub(super) fn confirm_close(panel: Entity<Panel>, window: &mut Window, cx: &mut 
 
 impl Panel {
     fn jump(&mut self, hunk: &Hunk, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy || self.markup_task.is_some() || self.hunks.get(index) != Some(hunk) {
+        if self.file_busy()
+            || window.has_active_dialog(cx)
+            || self.markup_task.is_some()
+            || self.hunks.get(index) != Some(hunk)
+        {
             return;
         }
         self.region = index;
@@ -286,6 +290,7 @@ impl Panel {
                 .into_any_element();
         };
         let hunks = &self.hunks;
+        let busy = self.file_busy();
         let current = self.region.min(hunks.len().saturating_sub(1));
         let previous = current
             .checked_sub(1)
@@ -309,7 +314,7 @@ impl Panel {
                     icon_name: &'static str,
                     label: &'static str,
                     target: Option<(Hunk, usize)>| {
-            let disabled = target.is_none() || self.busy || self.markup_task.is_some();
+            let disabled = target.is_none() || busy || self.markup_task.is_some();
             Button::new(id)
                 .accessibility_label(label)
                 .disabled(disabled)
@@ -366,7 +371,7 @@ impl Panel {
                     .child(
                         ui::button(
                             text("useOurs"),
-                            !self.busy,
+                            !busy,
                             cx.listener(|view, _, w, cx| view.change_side(true, w, cx)),
                         )
                         .border_color(transparent_black()),
@@ -374,14 +379,42 @@ impl Panel {
                     .child(
                         ui::button(
                             text("useTheirs"),
-                            !self.busy,
+                            !busy,
                             cx.listener(|view, _, w, cx| view.change_side(false, w, cx)),
                         )
                         .border_color(transparent_black()),
                     )
+                    .child(
+                        ui::button(
+                            locale::ai_preview("open"),
+                            !busy,
+                            cx.listener(|view, _, window, cx| view.preview_explanation(window, cx)),
+                        )
+                        .border_color(transparent_black()),
+                    )
+                    .child(
+                        Button::new("explain-conflict")
+                            .accessibility_label(text("explain"))
+                            .disabled(busy)
+                            .h(px(28.))
+                            .px_2()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(transparent_black())
+                            .font_weight(FontWeight::MEDIUM)
+                            .hover(|button| button.bg(rgb(0xdfdfdf)))
+                            .focus_visible(|button| button.border_color(rgb(0x0485f7)))
+                            .when(busy, |button| button.opacity(0.45))
+                            .child(icon("sparkles", 14.))
+                            .child(text("explain"))
+                            .on_click(cx.listener(|view, _, window, cx| view.explain(window, cx))),
+                    )
                     .child(ui::primary(ui::button(
                         text("markResolved"),
-                        !self.busy,
+                        !busy,
                         cx.listener(|view, _, window, cx| view.resolve(window, cx)),
                     ))),
             )
@@ -435,20 +468,52 @@ impl Panel {
                     ),
             )
             .child(
-                div().flex_1().min_h_0().bg(rgb(0xececee)).child(
-                    Textarea::new(input)
-                        .aria_label(text("editorAria"))
-                        .appearance(false)
-                        .bordered(false)
-                        .disabled(self.busy)
-                        .h(relative(1.))
-                        .w_full()
-                        .px(px(2.))
-                        .py(px(2.))
-                        .font(fonts::mono())
-                        .text_size(px(12.))
-                        .line_height(px(EDITOR_LINE_HEIGHT as f32)),
-                ),
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .child(
+                        div().flex_1().min_w_0().bg(rgb(0xececee)).child(
+                            Textarea::new(input)
+                                .aria_label(text("editorAria"))
+                                .appearance(false)
+                                .bordered(false)
+                                .disabled(busy)
+                                .h(relative(1.))
+                                .w_full()
+                                .px(px(2.))
+                                .py(px(2.))
+                                .font(fonts::mono())
+                                .text_size(px(12.))
+                                .line_height(px(EDITOR_LINE_HEIGHT as f32)),
+                        ),
+                    )
+                    .when_some(
+                        self.explanation.clone().filter(|text| !text.is_empty()),
+                        |row, explanation| {
+                            row.child(
+                                div()
+                                    .id("conflict-explanation")
+                                    .w(px(320.))
+                                    .flex_none()
+                                    .overflow_y_scroll()
+                                    .border_l_1()
+                                    .border_color(rgb(0xdbdbdd))
+                                    .bg(rgb(0xdfdfdf))
+                                    .p_3()
+                                    .child(
+                                        div()
+                                            .id("conflict-explanation-heading")
+                                            .role(Role::Heading)
+                                            .mb_2()
+                                            .text_color(rgb(0x55555b))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .child(text("explainHeading")),
+                                    )
+                                    .child(div().line_height(px(16.)).child(explanation)),
+                            )
+                        },
+                    ),
             )
             .into_any_element()
     }
@@ -483,7 +548,7 @@ impl Render for Panel {
             )
             .when(self.snapshot.merging(), |row| {
                 row.child(abort_button(
-                    !self.busy,
+                    !self.file_busy(),
                     cx.listener(|panel, _, window, cx| panel.abort(window, cx)),
                 ))
             })
@@ -544,7 +609,7 @@ impl Render for Panel {
                 Button::new(SharedString::from(path.clone()))
                     .role(Role::ListBoxOption)
                     .accessibility_label(path.clone())
-                    .disabled(self.busy)
+                    .disabled(self.file_busy())
                     .w_full()
                     .h(px(28.))
                     .px_3()

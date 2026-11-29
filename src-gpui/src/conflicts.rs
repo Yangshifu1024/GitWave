@@ -17,6 +17,7 @@ use gpui_kit::{
 };
 use std::{collections::HashMap, path::Path, time::Duration};
 
+mod ai;
 mod markup;
 mod view;
 
@@ -27,6 +28,7 @@ const PANEL_CONTEXT: &str = "GitWaveConflictPanel";
 actions!(conflicts, [DismissPanel]);
 
 pub fn init(cx: &mut App) {
+    ai::init(cx);
     let input = Some("GitWaveConflictPanel > Input");
     cx.bind_keys([
         KeyBinding::new("escape", DismissPanel, Some(PANEL_CONTEXT)),
@@ -142,6 +144,8 @@ pub struct Panel {
     open: bool,
     loading: bool,
     busy: bool,
+    explain_task: Option<Task<()>>,
+    explanation: Option<SharedString>,
     region: usize,
     hunks: Vec<markup::Hunk>,
     markup_task: Option<Task<()>>,
@@ -168,6 +172,8 @@ impl Panel {
             open: false,
             loading: false,
             busy: false,
+            explain_task: None,
+            explanation: None,
             region: 0,
             hunks: Vec::new(),
             markup_task: None,
@@ -220,6 +226,16 @@ impl Panel {
         self.region = 0;
         self.hunks.clear();
         self.markup_task = None;
+        self.reset_explanation();
+    }
+
+    fn file_busy(&self) -> bool {
+        self.busy || self.explain_task.is_some()
+    }
+
+    fn reset_explanation(&mut self) {
+        self.explain_task = None;
+        self.explanation = None;
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -262,6 +278,7 @@ impl Panel {
                         view.selected = None;
                         view.loading = false;
                         view.markup_task = None;
+                        view.reset_explanation();
                     }
                     view.snapshot = snapshot;
                     cx.notify();
@@ -336,7 +353,11 @@ impl Panel {
     }
 
     fn select(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.open || self.busy || !self.snapshot.files.contains(&path) {
+        if !self.open
+            || self.file_busy()
+            || !self.snapshot.files.contains(&path)
+            || window.has_active_dialog(cx)
+        {
             return;
         }
         self.stash(cx);
@@ -351,6 +372,7 @@ impl Panel {
         self.region = 0;
         self.hunks.clear();
         self.markup_task = None;
+        self.reset_explanation();
         let target = self.target.clone();
         let task = cx.background_executor().spawn(async move {
             let root = selected_repo_path(&target.core, &target.workspace, &target.repo)?;
@@ -399,7 +421,7 @@ impl Panel {
         else {
             return;
         };
-        if self.busy {
+        if self.file_busy() || window.has_active_dialog(cx) {
             return;
         }
         let value = if ours {
@@ -417,6 +439,9 @@ impl Panel {
     }
 
     fn resolve(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.file_busy() {
+            return;
+        }
         if let Some((source, input)) = self
             .selected
             .as_ref()
@@ -442,7 +467,7 @@ impl Panel {
 
     fn write(&mut self, op: Write, window: &mut Window, cx: &mut Context<Self>) {
         if self.poll.is_none()
-            || self.busy
+            || self.file_busy()
             || window.has_active_dialog(cx)
             || !self
                 .owner
@@ -476,6 +501,7 @@ impl Panel {
                         view.snapshot.files.retain(|current| current != &path);
                         view.selected = None;
                         view.loading = false;
+                        view.reset_explanation();
                         view.resolved.push(path);
                         if !view.snapshot.active() {
                             view.open = false;

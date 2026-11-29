@@ -89,6 +89,13 @@ pub fn conflicts(key: &str) -> &'static str {
         .expect("bundled conflict message")
 }
 
+pub fn ai_preview(key: &str) -> &'static str {
+    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    TEXT.get_or_init(|| messages!("ai"))["ai"]["preview"][key]
+        .as_str()
+        .expect("bundled AI preview message")
+}
+
 pub fn app_error(error: &gitwave_core::domain::error::AppError) -> String {
     static ERRORS: std::sync::OnceLock<[serde_json::Value; 3]> = std::sync::OnceLock::new();
     let catalogs = ERRORS.get_or_init(|| {

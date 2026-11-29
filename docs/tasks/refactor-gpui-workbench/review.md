@@ -469,3 +469,11 @@ ac02106 的 macOS 15 arm64 和 Windows Server 2025 冲突回放均通过。原�
 Linux 原版 Preview prompt 已归档，显示本地准备说明、脱敏计数，以及将发送的 system 和 user 两条消息。此基准只打开弹窗，未向服务商发送。[原版截图](linux-conflict-ai-baseline/tauri-prompt.png)
 
 共享核心允许冲突任务显式指定 Workspace 内的仓库。预览与后续发送使用同一份脱敏文本，直接 Explain 也读取同一仓库。以本机模拟服务验证了同名文件的两个仓库、预览和直接发送的请求体、仓库级离线设置，以及旧预览跨库发送失败。若原仓库 ID 被重新关联到另一目录，旧预览会失效。显式仓库内已无该冲突时直接解释会失败。这两种情况的模拟服务均收到零次请求。GPUI 弹窗与解释侧栏仍待接入。
+
+## 第四十二步 · 原生冲突 Preview prompt 与 Explain
+
+GPUI 冲突工作区增加 Preview prompt 和 Explain。打开预览只在本地准备并展示两条脱敏消息。原版和 GPUI 在 Linux 使用独立夹具和同一个本机模拟服务。打开预览、首次按 Enter 与取消均为零次请求。重新打开后，第三次 Tab 聚焦 Send and generate，Enter 发送一次。直接 Explain 也只发送一次，四次请求体完全相同，合成邮件在请求中替换为 `[EMAIL]`。HEAD、index、冲突工作文件和预览 catalog 保持原值。[双端结果](linux-conflict-ai/result.json) · [原版预览](linux-conflict-ai/tauri-prompt.png) · [原生预览](linux-conflict-ai/gpui-prompt.png)
+
+Linux AT-SPI 核对预览的 Close、Cancel 和 Send and generate 焦点顺序。点正文后按 Esc 能撤销预览并返回触发按钮。模拟服务迟到时切换仓库会终止客户端等待，旧回复不会显示。等待期间 Abort merge 不会操作 Git。外部结束合并后，原生侧关闭已失效的预览，服务端没有新增请求。[外部结束前](linux-conflict-ai/gpui-before-external-abort.png) · [外部结束后](linux-conflict-ai/gpui-external-abort.png)
+
+Linux 1200 × 800 窗口中的 Explain 侧栏两端均从 x880 开始，宽 320px。以浅色内区测量，预览两端在 y134 的横向区间均为 x201–998，x993 的纵向区间为原版 y104–695、GPUI y106–694。原版背景模糊、部分字形及文本内距仍有差异。原生当前使用原版默认的英语答复，Tauri 已保存的答复语言待迁移。macOS 和 Windows 的 AI 界面回放待验收。[原版解释](linux-conflict-ai/tauri-direct.png) · [原生解释](linux-conflict-ai/gpui-direct.png)

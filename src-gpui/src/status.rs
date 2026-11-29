@@ -70,9 +70,17 @@ pub fn record(
 }
 
 pub fn notice(text: impl Into<SharedString>, success: bool, cx: &mut App) {
+    show_notice(text, if success { 0x22834c } else { 0xc53e51 }, cx);
+}
+
+pub fn inform(text: impl Into<SharedString>, cx: &mut App) {
+    show_notice(text, 0x535359, cx);
+}
+
+fn show_notice(text: impl Into<SharedString>, color: u32, cx: &mut App) {
     let notice = cx.global_mut::<Notice>();
     notice.generation += 1;
-    notice.message = Some((text.into(), rgb(if success { 0x22834c } else { 0xc53e51 })));
+    notice.message = Some((text.into(), rgb(color)));
     let generation = notice.generation;
     cx.refresh_windows();
     let timer = cx.background_executor().timer(Duration::from_secs(15));
