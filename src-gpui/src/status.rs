@@ -113,6 +113,9 @@ pub fn idle_footer(branch: Option<&str>) -> impl IntoElement + use<> {
                 .hover(|d| d.bg(rgb(0xdfdfdf)))
                 .child(log_title)
                 .on_click(move |_, window, cx| {
+                    if window.has_active_dialog(cx) {
+                        return;
+                    }
                     let close_focus = cx.focus_handle();
                     let entry_focus = cx.focus_handle();
                     let header_focus = entry_focus.clone();

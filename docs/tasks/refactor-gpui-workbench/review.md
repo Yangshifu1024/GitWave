@@ -379,3 +379,15 @@ Linux 自动回放在普通提交失败、重试和 History 定位后继续执�
 3e05e2c 的三平台原生构建、Clippy 和 21 项测试均通过。macOS 两端完成普通提交和无新暂存项的 Amend，得到相同的树和父节点，保留各自原作者并记录改写。Windows 的 GPUI 完成同一流程，原版在普通提交后停在定位 Amend 按钮的步骤。该窗口的原版操作按钮排成一行，截图中的 Amend 位于 x270，Linux 原版位于 x331。已扩大原版按钮的识别区并用原始截图确认读到按钮，Windows 原版的实际改写待复测。[三端构建](https://github.com/Yangshifu1024/GitWave/actions/runs/46287860949) · [macOS 改写结果](macos-amend/result.json) · [Windows 原版按钮](windows-amend/3e05e2c-tauri-amend-button-failure.png) · [托管运行](https://github.com/Yangshifu1024/GitWave/actions/runs/46287860901)
 
 bcd7eab 的 Windows 复测中，两端均用鼠标打开 Amend、按 Esc 取消，再用 Tab 和 Enter 确认。实际改写时没有新暂存项，两端保留相同的树、父节点和原作者，提交数均保持 316。预览 catalog 的文件和 SQL 摘要保持一致。同次运行的六项 macOS、Windows 窗口回放均通过。[Windows 改写结果](windows-amend/result.json) · [原版确认](windows-amend/tauri-amend-confirm.png) · [预览确认](windows-amend/gpui-amend-confirm.png) · [托管运行](https://github.com/Yangshifu1024/GitWave/actions/runs/46288635931)
+
+## 第三十五步 · 按 hunk 和按行暂存
+
+Changes 的 diff 为当前修改文件和暂存层提供入口。窗口可应用整个 hunk，或应用一个 hunk 中勾选的行。两种入口都使用渲染该 hunk 的预览 token。写入结束后重读预览、仓库状态和 diff，本层无剩余改动时关闭窗口。
+
+在 Linux 的两套 Atlas 夹具中，先暂存 checklist 的首个 hunk，再勾选末尾 hunk 的一条删除行和一条新增行。切换到暂存层，依次取消两处暂存。原版与预览在每一步都读到预期的 index 内容，最后恢复同一份 index 和工作树状态。HEAD 和预览 catalog 摘要保持一致。[回放结果](linux-partial-stage/result.json) · [原版选择](linux-partial-stage/tauri-last-lines-selected.png) · [预览选择](linux-partial-stage/gpui-last-lines-selected.png)
+
+另在弹窗打开后外部修改 checklist 的一行，点旧预览的 Apply whole hunk。两端均报告预览过期，index 保持原值。点 Retry 后读到外部改动，应用新预览后仅更新首个 hunk 对应的 index 内容。两端头部引用、Git 摘要和预览 catalog 结果一致。[过期与重试结果](linux-partial-stage/stale-preview.json) · [原版重试](linux-partial-stage/tauri-stale-preview-retry.png) · [预览重试](linux-partial-stage/gpui-stale-preview-retry.png)
+
+Linux AT-SPI 仍可将焦点移到遮罩下的 Operation history。通过该路径按 Space 后，部分暂存弹窗仍保持打开。随后从外部移除当前未暂存改动，部分暂存弹窗关闭，Changes 显示下一条未暂存文件 notes.txt。模态下的完整辅助功能焦点顺序仍待验收。[遮罩下按键](linux-partial-stage/gpui-background-activation.png) · [外部改动后](linux-partial-stage/gpui-external-invalidation.png)
+
+Linux 1200 × 800 窗口中，弹窗宽度均为 640px。以 x909 处灰度大于 220 的连续区域测量，原版内区为 y219–580，预览为 y218–582。背景模糊、部分字形与控件字宽仍有差异。macOS、Windows 同场景的实机回放待补。[原版弹窗](linux-partial-stage/tauri-partial-open.png) · [预览弹窗](linux-partial-stage/gpui-partial-open.png)

@@ -13,6 +13,7 @@ mod health;
 mod history;
 mod history_time;
 mod locale;
+mod partial_stage;
 mod preferences;
 mod refs;
 mod repo_tabs;

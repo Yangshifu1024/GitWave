@@ -15,7 +15,12 @@ use gitwave_core::{
     domain::working_copy::{FileChange, FileStatusKind, WorkingCopy},
     infrastructure::git::working_copy,
 };
-use gpui_kit::{base::Button, component::tooltip::Tooltip, prelude::*, *};
+use gpui_kit::{
+    base::Button,
+    component::{WindowExt, tooltip::Tooltip},
+    prelude::*,
+    *,
+};
 use std::{
     collections::{HashSet, VecDeque},
     sync::Arc,
@@ -174,6 +179,7 @@ impl RepoView {
             panel.update(cx, |p, cx| p.deactivate(cx));
         }
         self.history.update(cx, |v, cx| v.reset_inspector(cx));
+        cx.notify();
     }
 
     pub fn activate(&mut self, cx: &mut Context<Self>) {
@@ -263,8 +269,15 @@ impl RepoView {
         .detach();
     }
 
-    fn edit_index(&mut self, staged: bool, paths: Vec<String>, bulk: bool, cx: &mut Context<Self>) {
-        if self.mode != Mode::Changes || paths.is_empty() {
+    fn edit_index(
+        &mut self,
+        staged: bool,
+        paths: Vec<String>,
+        bulk: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.mode != Mode::Changes || paths.is_empty() || window.has_active_dialog(cx) {
             return;
         }
         if bulk {
@@ -301,6 +314,10 @@ impl RepoView {
             panel.update(cx, |p, cx| p.invalidate(cx));
         }
         self.write_error = error.as_ref().map(locale::app_error);
+        self.refresh_after_write(cx);
+    }
+
+    fn refresh_after_write(&mut self, cx: &mut Context<Self>) {
         if let Some((staged, paths)) = self.pending_index_edits.pop_front() {
             self.start_index_edit(staged, paths, cx);
         } else {
@@ -308,6 +325,48 @@ impl RepoView {
             self.refresh(cx);
             cx.notify();
         }
+    }
+
+    pub(crate) fn is_partial_target(&self, path: &str, staged: bool) -> bool {
+        self.mode == Mode::Changes
+            && self.poll.is_some()
+            && self
+                .selected
+                .as_ref()
+                .is_some_and(|file| file.path == path && file.staged == staged)
+            && self.status.as_ref().is_some_and(|status| {
+                status.files.iter().any(|file| {
+                    file.path == path
+                        && file.staged == staged
+                        && file.kind == FileStatusKind::Modified
+                })
+            })
+    }
+
+    pub(crate) fn can_start_index_write(&self) -> bool {
+        self.index_write == IndexWrite::Idle
+    }
+
+    pub(crate) fn partial_refresh_complete(&self) -> bool {
+        self.can_start_index_write() && !self.loading_patch
+    }
+
+    pub(crate) fn begin_partial_write(
+        &mut self,
+        path: &str,
+        staged: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.is_partial_target(path, staged) || !self.can_start_index_write() {
+            return false;
+        }
+        self.begin_write();
+        cx.notify();
+        true
+    }
+
+    pub(crate) fn finish_partial_write(&mut self, cx: &mut Context<Self>) {
+        self.refresh_after_write(cx);
     }
 
     fn start_index_edit(&mut self, staged: bool, paths: Vec<String>, cx: &mut Context<Self>) {
@@ -336,6 +395,9 @@ impl RepoView {
     }
 
     fn prepare_amend(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if window.has_active_dialog(cx) {
+            return;
+        }
         let Some(status) = &self.status else {
             return;
         };
@@ -394,7 +456,7 @@ impl RepoView {
     }
 
     fn commit_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.can_commit(cx) {
+        if !self.can_commit(cx) || window.has_active_dialog(cx) {
             return;
         }
         let draft = self
@@ -618,7 +680,44 @@ impl RepoView {
         let Some(wc) = &self.status else {
             return div().p_3().child("Loading…").into_any_element();
         };
-        let diff = self.diff(cx);
+        let mut diff = self.diff(cx);
+        if let Some(selected) = &self.selected
+            && self.is_partial_target(&selected.path, selected.staged)
+        {
+            let selected = selected.clone();
+            diff = div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(
+                    crate::ui::button(
+                        crate::partial_stage::title(selected.staged),
+                        self.can_start_index_write() && self.write_error.is_none(),
+                        cx.listener(move |view, _, window, cx| {
+                            if !view.can_start_index_write()
+                                || view.write_error.is_some()
+                                || !view.is_partial_target(&selected.path, selected.staged)
+                                || window.has_active_dialog(cx)
+                            {
+                                return;
+                            }
+                            crate::partial_stage::open(
+                                view.target.clone(),
+                                selected.path.clone(),
+                                selected.staged,
+                                cx.weak_entity(),
+                                window,
+                                cx,
+                            );
+                        }),
+                    )
+                    .self_start()
+                    .flex_none()
+                    .border_color(transparent_black()),
+                )
+                .child(div().flex_1().min_h_0().child(diff))
+                .into_any_element();
+        }
         if self.layout.read(cx).focused {
             return diff;
         }
@@ -703,12 +802,13 @@ impl RepoView {
                                         .hover(|d| d.bg(rgb(0xdfdfdf)))
                                         .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
                                         .child(letter)
-                                        .on_click(cx.listener(move |v, _, _, cx| {
+                                        .on_click(cx.listener(move |v, _, window, cx| {
                                             cx.stop_propagation();
                                             v.edit_index(
                                                 staged,
                                                 vec![stage_path.clone()],
                                                 false,
+                                                window,
                                                 cx,
                                             );
                                         })),
@@ -802,7 +902,9 @@ impl RepoView {
                 text("fileSection", "allFilesTooltip"),
                 true,
                 !all.is_empty(),
-                cx.listener(move |v, _, _, cx| v.edit_index(staged, all.clone(), false, cx)),
+                cx.listener(move |v, _, window, cx| {
+                    v.edit_index(staged, all.clone(), false, window, cx)
+                }),
             ));
             let marked: Vec<_> = group
                 .iter()
@@ -815,7 +917,9 @@ impl RepoView {
                     text("fileSection", "selectedFilesTooltip"),
                     false,
                     true,
-                    cx.listener(move |v, _, _, cx| v.edit_index(staged, marked.clone(), true, cx)),
+                    cx.listener(move |v, _, window, cx| {
+                        v.edit_index(staged, marked.clone(), true, window, cx)
+                    }),
                 ));
             }
             files = files.child(
