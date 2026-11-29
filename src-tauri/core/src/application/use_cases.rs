@@ -124,7 +124,7 @@ use crate::infrastructure::persistence::SqliteWorkspaceRepo;
 use crate::infrastructure::proxy::{
     apply_to_env as infra_apply_proxy_to_env, normalize_manual_url as infra_normalize_proxy_url,
 };
-use crate::infrastructure::ssh::keys::{expand_tilde, SshKey, SshKeyList, SshTestResult};
+use crate::infrastructure::ssh::keys::{expand_tilde, SshKeyList, SshTestResult};
 pub mod ai_preview;
 use ai_preview::AiTask;
 

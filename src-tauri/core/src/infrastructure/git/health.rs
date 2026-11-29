@@ -18,7 +18,6 @@ fn map_git_err(e: git2::Error) -> AppError {
     )
 }
 
-const STALE_DAYS: i64 = 30;
 const LARGE_FILE_BYTES: u64 = 1024 * 1024;
 
 /// Directories never walked for large-file detection (build/vendor output
@@ -63,7 +62,7 @@ pub struct HealthReport {
     pub conflict_residue: Vec<String>,
     pub dirty_files: u32,
     /// Local branches (excluding the current one) whose tip is older than
-    /// [`STALE_DAYS`].
+    /// the cutoff passed to [`collect_health`].
     pub stale_branches: Vec<String>,
     pub large_files: Vec<LargeFile>,
     pub branch_count: u32,

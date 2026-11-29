@@ -9,9 +9,7 @@
 #![allow(dead_code)]
 #![allow(unused_imports)]
 
-pub mod application;
-pub mod domain;
-pub mod infrastructure;
+pub use gitwave_core::{application, domain, infrastructure};
 mod terminals;
 
 use std::sync::atomic::{AtomicBool, Ordering};

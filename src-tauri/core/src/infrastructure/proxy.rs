@@ -335,6 +335,7 @@ fn set_injected(
 /// per-scheme `http=a:80;https=b:443;socks=c:1080`. SOCKS-only entries
 /// resolve to no proxy here — libgit2 has no SOCKS transport, and routing
 /// only the AI traffic through it would surprise more than it helps.
+#[cfg(any(windows, test))]
 fn parse_proxy_server(raw: &str) -> (Option<String>, Option<String>) {
     let raw = raw.trim();
     if raw.is_empty() {
@@ -368,6 +369,7 @@ fn parse_proxy_server(raw: &str) -> (Option<String>, Option<String>) {
 /// HTTP (HTTPS targets go through it via CONNECT) — only keep an explicit
 /// scheme when it is a usable one (http/https; SOCKS would fail reqwest's
 /// client build since the `socks` feature is off, so drop it).
+#[cfg(any(windows, test))]
 fn with_proxy_scheme(entry: &str, default_scheme: &str) -> Option<String> {
     if let Some((scheme, _)) = entry.split_once("://") {
         match scheme.to_ascii_lowercase().as_str() {
@@ -384,6 +386,7 @@ fn with_proxy_scheme(entry: &str, default_scheme: &str) -> Option<String> {
 /// `<local>` has no `NO_PROXY` equivalent and IP wildcards (`127.*`) match
 /// nothing in either hyper-util or libgit2, so they are dropped — loopback
 /// is always injected by [`build_no_proxy`] anyway.
+#[cfg(any(windows, test))]
 fn parse_bypass_entries(raw: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for entry in raw.split([';', ',']) {

@@ -1,0 +1,66 @@
+[package]
+name = "gitwave-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json = "1"
+regex = "1"
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+tracing-appender = "0.2"
+thiserror = "2"
+
+# Sprint 2 step 6: persistence + git backend
+dirs.workspace = true
+rusqlite.workspace = true
+# Image diff previews (F016): blob bytes ride the IPC as base64.
+base64 = "0.23"
+# `ssh` compiles the libssh2 transport into vendored libgit2 — without it
+# SSH remotes fail on every platform. libssh2 speaks to ssh-agent via
+# SSH_AUTH_SOCK on unix and the OpenSSH Agent named pipe on Windows, so
+# `Cred::ssh_key_from_agent` works on both once the feature is on.
+# `https` compiles a TLS transport into vendored libgit2 (Secure Transport
+# on macOS, OpenSSL elsewhere) — without it every HTTPS fetch fails with
+# "there is no TLS stream available; class=Ssl (16)". Both features must be
+# declared explicitly: git2 0.21 changed `default` from ["ssh", "https"]
+# to [].
+# `vendored-openssl` static-links OpenSSL: libssh2-sys pulls openssl-sys,
+# which on macOS otherwise links Homebrew's libssl and the app crashes on
+# launch (missing dylib / Team-ID mismatch under library validation).
+git2.workspace = true
+# No compiled-in backend here — each OS enables only its native store via
+# the `[target.*.dependencies]` sections below (keeps e.g. D-Bus off
+# macOS/Windows). Pattern mirrors `reqwest`'s `default-features = false`.
+keyring = { version = "3", default-features = false }
+# `system-proxy` lets reqwest read the OS proxy (Windows registry / macOS
+# SystemConfiguration) as a fallback on top of the env vars injected by
+# infrastructure/proxy.rs — covers formats our own parser rejects.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "system-proxy"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# System proxy probe (F013). Version range matches hyper-util's optional dep
+# so the graph resolves a single shared build.
+windows-registry = "0.100"
+# Native credential store (Credential Manager) for this target only.
+keyring = { version = "3", default-features = false, features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# System proxy probe (F013), same crate + API hyper-util uses for reqwest.
+system-configuration = "0.8"
+# Native credential store (Keychain) for this target only.
+keyring = { version = "3", default-features = false, features = ["apple-native"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+# Secret Service (D-Bus) credential store for Linux/BSD only.
+keyring = { version = "3", default-features = false, features = ["sync-secret-service"] }
+
+[dev-dependencies]
+tempfile = "3"

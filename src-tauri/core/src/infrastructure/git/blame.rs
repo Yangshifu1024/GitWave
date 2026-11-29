@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use git2::{Blame, BlameOptions, Repository};
+use git2::{BlameOptions, Repository};
 
 use crate::domain::blame::BlameLine;
 use crate::domain::error::{AppError, Result};

@@ -5,7 +5,7 @@
 //! `git2_adapter.rs` (open_local, head).
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use git2::{build::RepoBuilder, Repository, RepositoryInitOptions};

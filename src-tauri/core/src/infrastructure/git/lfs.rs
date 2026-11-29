@@ -6,7 +6,7 @@
 //! are managed directly in `.gitattributes` for deterministic, testable
 //! behavior without depending on the CLI.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use git2::Repository;
 
@@ -208,7 +208,6 @@ pub fn untrack_pattern(repo: &Repository, pattern: &str) -> Result<()> {
 mod tests {
     use super::*;
     use crate::infrastructure::git::test_helpers::init_empty_repo;
-    use std::path::PathBuf;
 
     #[test]
     fn pattern_validation_rejects_bad_input() {
