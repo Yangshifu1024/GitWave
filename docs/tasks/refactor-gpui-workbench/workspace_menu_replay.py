@@ -57,11 +57,27 @@ def controls(handle, pid, baseline):
 
     else:
         import Quartz
-        from AppKit import NSRunningApplication, NSApplicationActivateIgnoringOtherApps
+        from AppKit import NSRunningApplication, NSApplicationActivateIgnoringOtherApps, NSWorkspace
+
+        def foreground():
+            return NSWorkspace.sharedWorkspace().frontmostApplication().processIdentifier() == pid
+
+        app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+        app.activateWithOptions_(NSApplicationActivateIgnoringOtherApps)
+        deadline = time.monotonic() + 5
+        while not foreground() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        if not foreground():
+            raise RuntimeError("The replay window could not become the active macOS application")
+        # Activating a macOS window changes the bounds of its shadow in captures.
+        time.sleep(0.5)
+
+        def post(event):
+            if not foreground():
+                raise RuntimeError("The target lost macOS foreground focus")
+            Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
 
         def click():
-            app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
-            app.activateWithOptions_(NSApplicationActivateIgnoringOtherApps)
             entries = Quartz.CGWindowListCopyWindowInfo(
                 Quartz.kCGWindowListOptionIncludingWindow, handle
             )
@@ -70,18 +86,20 @@ def controls(handle, pid, baseline):
                 bounds["X"] + (120 if baseline else 65),
                 bounds["Y"] + (18 if baseline else 48),
             )
+            Quartz.CGWarpMouseCursorPosition(point)
             for event_type in (
                 Quartz.kCGEventMouseMoved, Quartz.kCGEventLeftMouseDown, Quartz.kCGEventLeftMouseUp
             ):
                 event = Quartz.CGEventCreateMouseEvent(None, event_type, point, Quartz.kCGMouseButtonLeft)
-                Quartz.CGEventPostToPid(pid, event)
+                Quartz.CGEventSetIntegerValueField(event, Quartz.kCGMouseEventClickState, 1)
+                post(event)
                 time.sleep(0.06)
 
         def press(key):
             code = {"enter": 36, "escape": 53, "down": 125}[key]
             for down in (True, False):
                 event = Quartz.CGEventCreateKeyboardEvent(None, code, down)
-                Quartz.CGEventPostToPid(pid, event)
+                post(event)
                 time.sleep(0.06)
 
     return click, press

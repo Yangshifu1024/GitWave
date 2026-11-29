@@ -183,3 +183,9 @@ Linux 最终构建在 1.49 秒内接受 21 次实际工作区切换。退出并�
 在隔离账户的真实应用窗口中依次点击 Workspaces、按 Esc、按 Enter 重开，然后对禁用项输入 Down 和 Enter。每个状态都有独立截图，菜单区域的英文 OCR 要求打开时能读到 Workspaces 和 No workspaces，关闭后空行消失。检查还对比同一应用各状态间的像素变化。两端分别记下 OCR 文本和变化像素数，基准入口的检查结果在预览入口启动之前便会保存。识别依赖 Tesseract 和英语语言数据。
 
 Linux X11 的 v0.12.2 和 68bd276 均通过这组输入，禁用项在 Down 和 Enter 前后没有引起画面变化。macOS 与 Windows 由桌面回放工作流运行同组操作并保存真实截图。此处只覆盖英文、空工作区菜单，三端的布局和其他交互仍按场景分别验收。[回放实现](workspace_menu_replay.py) · [桌面工作流](../../../.github/workflows/gpui-desktop-replay.yml)
+
+### 第二十二步实机回放
+
+Windows Server 2025 在 v0.12.2 和 2264ffd 的真实窗口均完成鼠标打开、Esc 关闭、Enter 重开、禁用项不响应四项操作。关闭后两端都读不到 No workspaces，重开后均能读到。禁用项激活前后的变化像素数均为 0。[原版键盘重开](windows-empty-menu/tauri-menu-keyboard.png) · [预览键盘重开](windows-empty-menu/gpui-menu-keyboard.png) · [Windows 原始记录](windows-empty-menu/environment.json)
+
+同次 macOS 运行保存了两端截图，但两端均未实际打开菜单。原版从非活动窗口转为活动窗口时，截图的阴影尺寸也发生变化。因此这次结果列为失败。后续回放在确认窗口已激活后采集初始状态，向前台窗口所在的系统输入流投递带点击次数的真实鼠标事件，并在按键前重新核对前台进程。[两平台首轮结果](https://github.com/Yangshifu1024/GitWave/actions/runs/46269999806)
