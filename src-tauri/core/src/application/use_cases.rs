@@ -2944,8 +2944,15 @@ pub fn push(
 
 // ─── Stash (Sprint 5) ───────────────────────────────────────────────────────
 
-pub fn list_stashes(ctx: &AppContext, workspace_id: &str) -> Result<Vec<StashEntry>> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
+pub fn list_stashes(
+    ctx: &AppContext,
+    workspace_id: &str,
+    repo_id: Option<&str>,
+) -> Result<Vec<StashEntry>> {
+    let repo_path = match repo_id {
+        Some(id) => selected_repo_path(ctx, workspace_id, id)?,
+        None => active_repo_path(ctx, workspace_id)?,
+    };
     let mut repo = ctx.open_repo(&repo_path)?;
     infra_list_stashes(&mut repo)
 }
@@ -2994,10 +3001,14 @@ pub fn drop_stash(ctx: &AppContext, workspace_id: &str, index: u32) -> Result<()
 pub fn get_stash_diff(
     ctx: &AppContext,
     workspace_id: &str,
+    repo_id: Option<&str>,
     oid: &str,
     include_untracked: Option<bool>,
 ) -> Result<DiffSummary> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
+    let repo_path = match repo_id {
+        Some(id) => selected_repo_path(ctx, workspace_id, id)?,
+        None => active_repo_path(ctx, workspace_id)?,
+    };
     let repo = ctx.open_repo(&repo_path)?;
     infra_stash_diff(&repo, oid, include_untracked.unwrap_or(true))
 }
@@ -4450,7 +4461,7 @@ mod tests {
     }
 
     #[test]
-    fn save_stash_uses_the_selected_repository() {
+    fn stash_save_list_and_diff_use_the_selected_repository() {
         let (atlas_path, atlas) = build_linear_repo(1);
         let (beacon_path, beacon) = build_linear_repo(1);
         let ctx = fresh_ctx();
@@ -4520,6 +4531,22 @@ mod tests {
             fs::read_to_string(beacon_path.join("beacon-only.txt")).unwrap(),
             "staged Beacon change\n"
         );
+        let entries = list_stashes(&ctx, &ws.id, Some(&selected.id)).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].oid, oid);
+        assert!(list_stashes(&ctx, &ws.id, None).unwrap().is_empty());
+        let unknown = list_stashes(&ctx, &ws.id, Some("unknown repository")).unwrap_err();
+        assert_eq!(unknown.code(), codes::usecases::REPO_NOT_FOUND);
+        let diff = get_stash_diff(&ctx, &ws.id, Some(&selected.id), &oid, None).unwrap();
+        assert!(diff.files.iter().any(|file| file.path == "atlas-only.txt"));
+        assert!(diff
+            .files
+            .iter()
+            .any(|file| file.path == "notes.txt" && file.untracked == Some(true)));
+        let tracked = get_stash_diff(&ctx, &ws.id, Some(&selected.id), &oid, Some(false)).unwrap();
+        assert_eq!(tracked.files.len(), 1);
+        assert_eq!(tracked.files[0].path, "atlas-only.txt");
+        assert!(get_stash_diff(&ctx, &ws.id, Some(&active.id), &oid, None).is_err());
         assert_eq!(
             get_workspace(&ctx, ws.id).unwrap().last_active_repo_id,
             Some(active.id)

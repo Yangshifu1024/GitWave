@@ -651,3 +651,7 @@ Linux 原版确认框默认显示 Remote `origin`、Branch `main`、To `origin/m
 Linux v0.12.2 的有条目 Stash 区域默认展开。通过 View 打开详情，左侧显示 README.md、docs/checklist.txt 和 notes.txt，右侧默认显示 README.md 的改动。点选 notes.txt 后显示未跟踪的文件及其新增内容。[侧栏](linux-stash-detail-baseline/tauri-stash-list.png) · [详情](linux-stash-detail-baseline/tauri-stash-detail.png) · [未跟踪文件](linux-stash-detail-baseline/tauri-stash-untracked-diff.png)
 
 从详情打开 Delete，确认框列出三个文件。初始 Enter 按下 Cancel，返回 notes.txt 的 diff；stash、Atlas 的 HEAD 和工作树以及 Beacon 的引用保持原值。[删除确认](linux-stash-detail-baseline/tauri-stash-delete-confirmation.png) · [回放结果](linux-stash-detail-baseline/result.json)
+
+## 第七十三步 · Stash 列表和详情的仓库绑定
+
+共享列表和详情可以按 Workspace 中的显式仓库读取。Atlas 和 Beacon 的隔离用例覆盖列表、按 OID 读取详情、包含第三父提交的未跟踪文件、显式排除未跟踪文件及未知仓库错误。Tauri 保留原列表和详情 IPC，并在 Save stash 进入后台队列之前固定活动仓库 ID。13 项 Stash 相关 Core 测试与 `make check` 通过。

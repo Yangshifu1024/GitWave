@@ -1934,7 +1934,7 @@ async fn cmd_list_stashes(
     ctx: tauri::State<'_, AppContext>,
     workspace_id: String,
 ) -> Result<Vec<StashEntry>, AppError> {
-    list_stashes(&ctx, &workspace_id)
+    list_stashes(&ctx, &workspace_id, None)
 }
 
 #[tauri::command]
@@ -1945,11 +1945,19 @@ async fn cmd_save_stash(
     include_untracked: Option<bool>,
 ) -> Result<String, AppError> {
     let ctx = ctx.inner().clone();
+    let repo_id = get_workspace(&ctx, workspace_id.clone())?
+        .last_active_repo_id
+        .ok_or_else(|| {
+            AppError::protocol(
+                codes::usecases::NO_ACTIVE_REPO,
+                "no active repo in workspace",
+            )
+        })?;
     local_git_task(move || {
         save_stash(
             &ctx,
             &workspace_id,
-            None,
+            Some(&repo_id),
             message,
             include_untracked.unwrap_or(true),
         )
@@ -1991,7 +1999,7 @@ async fn cmd_get_stash_diff(
     oid: String,
     include_untracked: Option<bool>,
 ) -> Result<DiffSummary, AppError> {
-    get_stash_diff(&ctx, &workspace_id, &oid, include_untracked)
+    get_stash_diff(&ctx, &workspace_id, None, &oid, include_untracked)
 }
 
 #[tauri::command]
