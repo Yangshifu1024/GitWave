@@ -1,7 +1,7 @@
 //! Working-copy status, stage / unstage, and commit via libgit2.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use git2::{Repository, Status, StatusOptions};
 
@@ -319,6 +319,64 @@ pub fn commit(repo: &Repository, message: &str) -> Result<String> {
 /// only the committer identity/timestamp is refreshed. Allowed with an empty
 /// staged set — amending message-only is a legal `--amend` use.
 pub fn amend_commit(repo: &Repository, message: &str) -> Result<String> {
+    amend_commit_inner(repo, message, None)
+}
+
+/// Amend the branch and commit identified when the user confirmed the rewrite.
+pub fn amend_commit_at(
+    repo: &Repository,
+    message: &str,
+    branch: &str,
+    head_oid: &str,
+) -> Result<String> {
+    amend_commit_inner(repo, message, Some((branch, head_oid)))
+}
+
+fn amend_target_changed() -> AppError {
+    AppError::protocol(
+        codes::git::AMEND_TARGET_CHANGED,
+        "the branch or HEAD changed after amend was confirmed",
+    )
+}
+
+struct AmendIndexLock(PathBuf);
+
+impl AmendIndexLock {
+    fn acquire(index: &git2::Index) -> Result<Self> {
+        let index_path = index.path().ok_or_else(|| {
+            map_git_err(git2::Error::from_str(
+                "this repository has no on-disk index",
+            ))
+        })?;
+        let mut path = index_path.as_os_str().to_os_string();
+        path.push(".lock");
+        let path = PathBuf::from(path);
+        // Git checkout and stage use this same lock. Keep it until the
+        // rewrite's ref update is finished, including on a stale target.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .map_err(|error| {
+                map_git_err(git2::Error::from_str(&format!(
+                    "failed to lock the index: {error}"
+                )))
+            })?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for AmendIndexLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn amend_commit_inner(
+    repo: &Repository,
+    message: &str,
+    expected: Option<(&str, &str)>,
+) -> Result<String> {
     let trimmed = message.trim();
     if trimmed.is_empty() {
         return Err(AppError::protocol(
@@ -326,13 +384,26 @@ pub fn amend_commit(repo: &Repository, message: &str) -> Result<String> {
             "commit message cannot be empty",
         ));
     }
+    let mut index = repo.index().map_err(map_git_err)?;
+    let _index_lock = expected
+        .map(|_| AmendIndexLock::acquire(&index))
+        .transpose()?;
+    // An explicit amend also holds HEAD's symbolic ref, so a checkout can't
+    // retarget it between checking the selection and moving its branch.
+    let mut head_lock = expected
+        .map(|_| repo.transaction())
+        .transpose()
+        .map_err(map_git_err)?;
+    if let Some(lock) = &mut head_lock {
+        lock.lock_ref("HEAD").map_err(map_git_err)?;
+        index.read(true).map_err(map_git_err)?;
+    }
     if super::conflict::is_merge_in_progress(repo) {
         return Err(AppError::protocol(
             codes::git::AMEND_MERGE_IN_PROGRESS,
             "amend is not allowed while a merge is in progress — finish or abort the merge first",
         ));
     }
-
     let head = match repo.head() {
         Ok(h) => h,
         Err(e) if e.code() == git2::ErrorCode::UnbornBranch => {
@@ -343,31 +414,45 @@ pub fn amend_commit(repo: &Repository, message: &str) -> Result<String> {
         }
         Err(e) => return Err(map_git_err(e)),
     };
-    let branch_ref = if head.is_branch() {
-        Some(head.name().unwrap_or("HEAD").to_string())
-    } else {
+    if !head.is_branch() {
         // Detached HEAD has no branch to move; refuse like `reset_head_hard`.
         return Err(AppError::protocol(
             codes::git::RESET_DETACHED_HEAD,
             "detached HEAD — checkout a branch before amending",
         ));
-    };
+    }
+    let branch_ref = head.name().unwrap_or("HEAD");
     let old_commit = head.peel_to_commit().map_err(map_git_err)?;
+    if expected.is_some_and(|(branch, oid)| {
+        head.shorthand().ok() != Some(branch) || old_commit.id().to_string() != oid
+    }) {
+        return Err(amend_target_changed());
+    }
 
-    let mut index = repo.index().map_err(map_git_err)?;
     let tree_oid = index.write_tree().map_err(map_git_err)?;
     let tree = repo.find_tree(tree_oid).map_err(map_git_err)?;
 
-    // Preserve the original author (identity + time); refresh only the
-    // committer signature, matching `git commit --amend`.
+    // Git treats a shallow boundary commit as a root for --amend. Outside
+    // that boundary, a missing parent is an error instead of a dropped edge.
+    let shallow_root = if repo.is_shallow() {
+        let shallow = std::fs::read_to_string(repo.commondir().join("shallow"))
+            .map_err(|error| map_git_err(git2::Error::from_str(&error.to_string())))?;
+        let old_oid = old_commit.id().to_string();
+        shallow.lines().any(|boundary| boundary.trim() == old_oid)
+    } else {
+        false
+    };
+    let parents = if shallow_root {
+        Vec::new()
+    } else {
+        (0..old_commit.parent_count())
+            .map(|i| old_commit.parent(i))
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(map_git_err)?
+    };
+    let parents: Vec<_> = parents.iter().collect();
     let original_author = old_commit.author();
     let committer = commit_signature(repo)?;
-
-    let parent_commits: Vec<git2::Commit<'_>> = (0..old_commit.parent_count())
-        .filter_map(|i| old_commit.parent(i).ok())
-        .collect();
-    let parents: Vec<&git2::Commit<'_>> = parent_commits.iter().collect();
-
     let oid = repo
         .commit(None, &original_author, &committer, trimmed, &tree, &parents)
         .map_err(map_git_err)?;
@@ -379,13 +464,14 @@ pub fn amend_commit(repo: &Repository, message: &str) -> Result<String> {
     // checked out (same as git), so the Reflog panel sees it without extra
     // bookkeeping here.
     let reflog_msg = format!("commit (amend): {}", trimmed.lines().next().unwrap_or(""));
-    repo.reference(
-        branch_ref.as_deref().unwrap_or("HEAD"),
-        oid,
-        true,
-        &reflog_msg,
-    )
-    .map_err(map_git_err)?;
+    repo.reference_matching(branch_ref, oid, true, old_commit.id(), &reflog_msg)
+        .map_err(|error| {
+            if error.code() == git2::ErrorCode::Modified {
+                amend_target_changed()
+            } else {
+                map_git_err(error)
+            }
+        })?;
 
     Ok(oid.to_string())
 }
@@ -697,6 +783,87 @@ mod tests {
         let (path, repo) = build_linear_repo(1);
         let err = amend_commit(&repo, "   ").unwrap_err();
         assert_eq!(err.code(), codes::git::COMMIT_MESSAGE_EMPTY);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn amend_refuses_to_rewrite_a_different_branch_or_head() {
+        let (path, repo) = build_linear_repo(2);
+        let tip = repo.head().unwrap().peel_to_commit().unwrap();
+        let previous = tip.parent_id(0).unwrap().to_string();
+        let head = tip.id().to_string();
+        for (branch, oid) in [("other", head.as_str()), ("main", previous.as_str())] {
+            let error = amend_commit_at(&repo, "revised", branch, oid).unwrap_err();
+            assert_eq!(error.code(), codes::git::AMEND_TARGET_CHANGED);
+            assert_eq!(repo.head().unwrap().target(), Some(tip.id()));
+        }
+        amend_commit_at(&repo, "revised", "main", &head).unwrap();
+        assert_eq!(
+            repo.head()
+                .unwrap()
+                .peel_to_commit()
+                .unwrap()
+                .message()
+                .unwrap(),
+            "revised"
+        );
+        cleanup(&path);
+    }
+
+    #[test]
+    fn confirmed_amend_respects_checkout_and_index_locks() {
+        let (path, repo) = build_linear_repo(2);
+        let original = repo.head().unwrap().target().unwrap();
+        let oid = original.to_string();
+        let index_lock = repo.path().join("index.lock");
+
+        fs::write(&index_lock, b"other process").unwrap();
+        assert!(amend_commit_at(&repo, "revised", "main", &oid).is_err());
+        assert_eq!(fs::read(&index_lock).unwrap(), b"other process");
+        fs::remove_file(&index_lock).unwrap();
+
+        let mut checkout = repo.transaction().unwrap();
+        checkout.lock_ref("HEAD").unwrap();
+        assert!(amend_commit_at(&repo, "revised", "main", &oid).is_err());
+        assert!(!index_lock.exists());
+        assert_eq!(repo.head().unwrap().target(), Some(original));
+        drop(checkout);
+
+        let revised = amend_commit_at(&repo, "revised", "main", &oid).unwrap();
+        let log = crate::infrastructure::git::reflog::list_reflog(&repo, "HEAD").unwrap();
+        assert_eq!(log[0].action, "amend");
+        assert_eq!(log[0].old_oid, oid);
+        assert_eq!(log[0].new_oid, revised);
+        assert!(!index_lock.exists());
+        cleanup(&path);
+    }
+
+    #[test]
+    fn amend_uses_a_root_only_at_a_recorded_shallow_boundary() {
+        let (path, repo) = build_linear_repo(1);
+        let tree = repo.head().unwrap().peel_to_commit().unwrap().tree_id();
+        let missing = "1234567890123456789012345678901234567890";
+        let parent = git2::Oid::from_str(missing).unwrap();
+        assert!(!repo.odb().unwrap().exists(parent));
+        let raw = format!(
+            "tree {tree}\nparent {missing}\nauthor Fixture <test@example.invalid> 1704067200 +0000\n\
+             committer Fixture <test@example.invalid> 1704067200 +0000\n\nshallow tip\n"
+        );
+        let tip = repo
+            .odb()
+            .unwrap()
+            .write(git2::ObjectType::Commit, raw.as_bytes())
+            .unwrap();
+        repo.reference("refs/heads/main", tip, true, "shallow test tip")
+            .unwrap();
+        assert!(amend_commit_at(&repo, "new message", "main", &tip.to_string()).is_err());
+        assert_eq!(repo.head().unwrap().target(), Some(tip));
+        fs::write(repo.commondir().join("shallow"), format!("{tip}\n")).unwrap();
+        let repo = Repository::open(&path).unwrap();
+        amend_commit_at(&repo, "new message", "main", &tip.to_string()).unwrap();
+        let revised = repo.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(revised.parent_count(), 0);
+        assert_eq!(revised.message().unwrap(), "new message");
         cleanup(&path);
     }
 

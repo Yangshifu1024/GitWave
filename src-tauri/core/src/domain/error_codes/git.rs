@@ -126,6 +126,7 @@ pub const RESET_DETACHED_HEAD: &str = "git.reset_detached_head";
 
 /// merge 进行中，禁止 amend（amend 会丢弃合并状态）。
 pub const AMEND_MERGE_IN_PROGRESS: &str = "git.amend_merge_in_progress";
+pub const AMEND_TARGET_CHANGED: &str = "git.amend_target_changed";
 
 // ─── git 层共用 ───────────────────────────────────────────────────────
 

@@ -14,6 +14,7 @@ from workspace_selection_replay import run_isolated
 SUBJECT = "Draft for Atlas"
 BODY = "Body kept"
 BEACON_DRAFT = "Draft for Beacon"
+REVISED = "Revised Atlas subject"
 
 
 def replay(handle, pid, screenshot, capture, *, atlas, result):
@@ -55,7 +56,8 @@ def replay(handle, pid, screenshot, capture, *, atlas, result):
     def locate_word(bounds, label):
         def locate(frame):
             panel = crop(frame, bounds).resize((bounds[2] - bounds[0], bounds[3] - bounds[1]))
-            return next(((round(x), round(y)) for word, x, y in words(panel, bounds) if word == label), None)
+            return next(((round(x), round(y)) for word, x, y in words(panel, bounds)
+                         if word.strip("'\"|") == label), None)
         return locate
 
     def enter_changes(name):
@@ -149,6 +151,50 @@ def replay(handle, pid, screenshot, capture, *, atlas, result):
                 and records == [("atlas", "succeeded"), ("atlas", "failed")]):
             return line
     result["operation_history"] = wait("operation-history", history)
+    press("escape")
+    wait("operation-history-closed",
+         lambda frame: "operation history" not in text(frame, (268, 246, 939, 574)))
+
+    enter_changes("after-view-changes")
+    amend_box = (295, 680, 374, 790) if baseline else (419, 690, 507, 790)
+    amend_button = wait("amend-button", locate_word(amend_box, "amend"))
+    click(amend_button)
+    amend_title = "amend the most recent commit"
+    wait("amend-confirm", exposes(modal, amend_title, "rewrites history"))
+    press("enter")
+    wait("amend-root-enter", exposes(modal, amend_title))
+    assert atlas_state(atlas) == after
+    press("escape")
+    wait("amend-cancel", lambda frame: "commit message" in text(frame, editor)
+         and amend_title not in text(frame, modal))
+    click(amend_button)
+    wait("amend-confirm-again", exposes(modal, amend_title))
+    for _ in range(3):
+        press("tab")
+    press("enter")
+    focus_point = wait("amend-prefill", locate_word(editor, "draft"))
+    assert atlas_state(atlas) == after
+    original_author = git(atlas, "show", "-s", "--format=%an <%ae> %aI", "HEAD").strip()
+    click(focus_point)
+    press("select-all")
+    type_text(REVISED, press)
+    wait("amend-edited", exposes(editor, REVISED.lower()))
+    press("submit")
+    wait("amend-finished", lambda frame: exposes(editor, "view commit in history", "commit message")(frame)
+         and git(atlas, "rev-parse", "HEAD").strip() != after["head"])
+    amended = atlas_state(atlas)
+    assert amended["count"] == after["count"] and amended["branch"] == after["branch"]
+    assert git(atlas, "rev-parse", "HEAD^").strip() == before["head"]
+    assert git(atlas, "rev-parse", "HEAD^{tree}").strip() == result["git"]["tree"]
+    assert git(atlas, "show", "-s", "--format=%an <%ae> %aI", "HEAD").strip() == original_author
+    assert git(atlas, "show", "-s", "--format=%B", "HEAD").strip() == REVISED
+    assert git(atlas, "reflog", "-1", "--format=%gs").strip() == f"commit (amend): {REVISED}"
+    assert index_entries(atlas) == expected_index and worktree_contents(atlas) == files
+    assert [ref for ref in git(atlas, "show-ref").splitlines() if not ref.endswith(" refs/heads/main")] == other_refs
+    result["amended_head"] = amended["head"]
+    result["amend"] = {"tree": result["git"]["tree"], "parent": before["head"],
+                       "message": REVISED, "reflog": f"commit (amend): {REVISED}",
+                       "prior_author_preserved": True, "commits": amended["count"]}
     return result
 
 
@@ -157,3 +203,5 @@ def run(baseline, candidate, database, backup, output, capture, save):
                           scenario="commit-composer", replay=replay)
     if result["tauri"]["git"] != result["gpui"]["git"]:
         raise RuntimeError("The release and preview produced different commit trees or remaining changes")
+    if result["tauri"]["amend"] != result["gpui"]["amend"]:
+        raise RuntimeError("The release and preview produced different amended commits")

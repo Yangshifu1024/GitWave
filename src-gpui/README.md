@@ -18,6 +18,8 @@ cargo run --locked --manifest-path src-gpui/Cargo.toml -- /path/to/replay.db
 
 Changes 的提交编辑区支持多行消息、Commit 类型和拖动分隔条。草稿在当前会话按仓库保留。暂存文件并输入消息后，可点击 Commit 或在编辑器内按 Ctrl+Enter 或 Cmd+Enter。提交失败时可继续编辑草稿，提交成功后可以在 History 定位新提交。
 
+Amend 会先显示确认弹窗。确认后用当前提交的消息预填草稿，点击 Amend Commit 或使用提交快捷键才会改写该提交。分支有 upstream 时，弹窗显示发布历史的提示。
+
 顶部工作区选择器列出所有 Workspace，并用勾标记当前项。鼠标或键盘可打开菜单，方向键移动焦点，输入名称前缀可定位，Enter 确认，Esc 返回触发按钮。
 
 首次使用预览时，工作区选择器从未选中状态开始。即使数据库中已有 Workspace，也会先显示选择指引，可收起或调整侧栏，并打开本次会话的操作记录。

@@ -44,6 +44,7 @@
       "write_gitignore": "写入 .gitignore 失败：{{error}}",
       "reset_detached_head": "HEAD 处于 detached 状态——请先检出分支再重置",
       "amend_merge_in_progress": "合并进行中不允许修正提交——请先完成或中止合并",
+      "amend_target_changed": "确认修正后分支或 HEAD 已变化。请确认当前提交后重试。",
       "bare_repo": "这是一个裸仓库，没有工作区",
       "invalid_oid": "提交 id 无效：{{error}}",
       "commit_not_found": "提交不存在：{{oid}}",

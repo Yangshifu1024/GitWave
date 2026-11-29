@@ -90,6 +90,18 @@ enum IndexWrite {
     Refreshing,
 }
 
+#[derive(Clone)]
+struct AmendTarget {
+    branch: String,
+    head: String,
+}
+
+impl AmendTarget {
+    fn matches(&self, status: &WorkingCopy) -> bool {
+        self.branch == status.branch && self.head == status.sha
+    }
+}
+
 pub struct RepoView {
     target: Repository,
     label: String,
@@ -105,6 +117,7 @@ pub struct RepoView {
     pending_index_edits: VecDeque<(bool, Vec<String>)>,
     write_error: Option<String>,
     draft: Option<composer::Draft>,
+    amend_target: Option<AmendTarget>,
     last_commit: Option<String>,
     poll: Option<Task<()>>,
     groups: [FileGroup; 2],
@@ -140,6 +153,7 @@ impl RepoView {
             pending_index_edits: VecDeque::new(),
             write_error: None,
             draft: None,
+            amend_target: None,
             last_commit: None,
             poll: None,
             groups: Default::default(),
@@ -314,14 +328,65 @@ impl RepoView {
         cx.notify();
     }
 
+    fn amend_for_current_head(&self) -> Option<&AmendTarget> {
+        let status = self.status.as_ref()?;
+        self.amend_target
+            .as_ref()
+            .filter(|target| target.matches(status))
+    }
+
+    fn prepare_amend(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(status) = &self.status else {
+            return;
+        };
+        let Some(message) = &status.head_message else {
+            return;
+        };
+        if self.mode != Mode::Changes || self.index_write == IndexWrite::Writing {
+            return;
+        }
+        if self.amend_for_current_head().is_some() {
+            if let Some(draft) = &self.draft {
+                draft.input.update(cx, |input, cx| {
+                    input.set_value(message.clone(), window, cx);
+                    input.focus(window, cx);
+                });
+            }
+            return;
+        }
+        let target = AmendTarget {
+            branch: status.branch.clone(),
+            head: status.sha.clone(),
+        };
+        let owner = cx.weak_entity();
+        composer::confirm_amend(status.upstream.is_some(), window, cx, move |window, cx| {
+            _ = owner.update(cx, |view, cx| {
+                if view.mode == Mode::Changes
+                    && view.index_write != IndexWrite::Writing
+                    && let Some(status) =
+                        view.status.as_ref().filter(|status| target.matches(status))
+                    && let Some(message) = status.head_message.clone()
+                    && let Some(draft) = &view.draft
+                {
+                    view.amend_target = Some(target.clone());
+                    draft
+                        .input
+                        .update(cx, |input, cx| input.set_value(message, window, cx));
+                    cx.notify();
+                }
+            });
+        });
+    }
+
     fn can_commit(&self, cx: &App) -> bool {
         self.mode == Mode::Changes
             && self.index_write == IndexWrite::Idle
             && self.status_error.is_none()
-            && self
-                .status
-                .as_ref()
-                .is_some_and(|status| status.files.iter().any(|file| file.staged))
+            && (self.amend_for_current_head().is_some()
+                || self
+                    .status
+                    .as_ref()
+                    .is_some_and(|status| status.files.iter().any(|file| file.staged)))
             && self
                 .draft
                 .as_ref()
@@ -341,10 +406,21 @@ impl RepoView {
         let submitted = draft.read(cx).value();
         let message = submitted.to_string();
         let repo = self.target.clone();
+        let amend = self.amend_for_current_head().cloned();
         self.begin_write();
-        let task = cx
-            .background_executor()
-            .spawn(async move { commit(&repo.core, &repo.workspace, Some(&repo.repo), message) });
+        let task = cx.background_executor().spawn(async move {
+            if let Some(target) = amend {
+                let path = selected_repo_path(&repo.core, &repo.workspace, &repo.repo)?;
+                working_copy::amend_commit_at(
+                    &repo.core.open_repo(&path)?,
+                    &message,
+                    &target.branch,
+                    &target.head,
+                )
+            } else {
+                commit(&repo.core, &repo.workspace, Some(&repo.repo), message)
+            }
+        });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             _ = cx.update(|window, cx| {
@@ -353,6 +429,7 @@ impl RepoView {
                         Ok(oid) => {
                             if draft.read(cx).value() == submitted {
                                 draft.update(cx, |input, cx| input.set_value("", window, cx));
+                                view.amend_target = None;
                             }
                             view.last_commit = Some(oid);
                             view.history.update(cx, |history, cx| history.reload(cx));
@@ -801,6 +878,11 @@ impl RepoView {
             })
             .clone();
         let input_focus = draft.input.read(cx).focus_handle(cx).clone();
+        let amending = self.amend_for_current_head().is_some();
+        let amend_available = self
+            .status
+            .as_ref()
+            .is_some_and(|status| status.head_message.is_some());
         div()
             .id("commit-editor")
             .capture_key_down(cx.listener(move |v, event: &KeyDownEvent, window, cx| {
@@ -842,6 +924,7 @@ impl RepoView {
             .child(composer::field(
                 &draft,
                 self.index_write == IndexWrite::Writing,
+                amending,
                 window,
                 cx,
             ))
@@ -850,8 +933,30 @@ impl RepoView {
                     .flex()
                     .flex_none()
                     .justify_end()
+                    .gap_2()
+                    .when(amend_available, |row| {
+                        let label = text("amend", "button");
+                        let tooltip = if amending {
+                            text("messageBox", "amendTitle")
+                        } else {
+                            text("amend", "buttonTitle")
+                        };
+                        row.child(
+                            div()
+                                .id("amend-button-tooltip")
+                                .tooltip(move |w, cx| Tooltip::new(tooltip).build(w, cx))
+                                .child(crate::ui::button(
+                                    label,
+                                    self.index_write != IndexWrite::Writing,
+                                    cx.listener(|view, _, w, cx| view.prepare_amend(w, cx)),
+                                )),
+                        )
+                    })
                     .child(crate::ui::primary(crate::ui::button(
-                        text("messageBox", "commit"),
+                        text(
+                            "messageBox",
+                            if amending { "amendCommit" } else { "commit" },
+                        ),
                         self.can_commit(cx),
                         cx.listener(|v, _, window, cx| v.commit_message(window, cx)),
                     ))),

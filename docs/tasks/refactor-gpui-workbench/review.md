@@ -367,3 +367,11 @@ Linux 两端在 Atlas 与 Beacon 各写一份草稿，切回 Atlas 恢复原草�
 `--commit-composer` 将普通提交作为独立桌面回放。测试分别在两套 Atlas 和 Beacon 验证草稿恢复、干净仓库拒绝提交、引用锁失败、解锁后的快捷键重试、提交详情选中和会话日志。Linux 两端通过，并逐项比对父提交、提交树、作者、完整消息、未改动的其他 refs、index 和剩余工作树内容。
 
 460afaf 的普通提交在 macOS 与 Windows 完成独立窗口回放。两平台原版与预览均保留跨库草稿、在引用锁失败后保留暂存和消息、释放锁后提交相同的树，并在 History 中打开包含 README.md 的新提交详情。父提交、作者、两段消息、index、其余 refs、工作树内容以及预览 catalog 摘要均通过对照。[macOS 提交回放](macos-commit-composer/result.json) · [Windows 提交回放](windows-commit-composer/result.json) · [托管执行](https://github.com/Yangshifu1024/GitWave/actions/runs/46285983946)
+
+## 第三十四步 · Amend 确认与提交目标保护
+
+Changes 在当前分支有提交时提供 Amend。确认弹窗先显示改写说明，有 upstream 时显示发布历史提示。取消保留草稿，确认只预填当前 HEAD 的消息。随后用按钮或提交快捷键发起改写，允许只修改消息。原生入口提交时锁定实际 Git index 和 HEAD，再校验已经确认的分支及 OID；分支引用更新使用旧 OID 比较。Git 标记的浅克隆边界按 Git 的 amend 规则处理，其他缺失父提交的情况在移动引用前报错。
+
+Linux 两端按 Enter 保持确认窗，按 Esc 返回原草稿。再次打开后按三次 Tab、再按 Enter 进入 Amend 模式。无新暂存项时修改消息并提交，两端均保留原作者和时间、父提交、索引及树 f7b51e5，reflog 显示 commit (amend)。有 upstream 时两端均显示相同警告。在 1200 × 800 窗口的右侧测量列，普通弹窗浅色内区均为 y305–494，有警告时均为 y280–519。背景模糊与部分字形换行仍有差异。[Git 和截图坐标](linux-amend/result.json) · [原版警告](linux-amend/tauri-amend-upstream.png) · [预览警告](linux-amend/gpui-amend-upstream.png) · [键盘确认](linux-amend/gpui-amend-tab-3.png)
+
+Linux 自动回放在普通提交失败、重试和 History 定位后继续执行 Amend。两端完成 Esc 取消、键盘确认、无暂存项改写和 Git 结果对照，提交数保持 316。原生侧的竞争测试覆盖既有 index 锁、HEAD 锁、过期确认及 reflog。缺失父对象测试确认只有已登记的浅克隆边界会按 Git 规则视为根提交。

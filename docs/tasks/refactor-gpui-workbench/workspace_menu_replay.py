@@ -54,6 +54,7 @@ def controls(handle, pid, baseline):
             name = {"enter": "Return", "escape": "Escape", "down": "Down", "g": "g", "o": "o",
                     "tab": "Tab", "space": "space", "home": "Home", "end": "End",
                     "pageup": "Prior", "pagedown": "Next", "paste": "Control_L+v",
+                    "select-all": "Control_L+a",
                     "submit": "Control_L+Return", "submit-shift": "Control_L+Shift_L+Return"}[key]
             check_focus()
             subprocess.run(["xdotool", "key", name], check=True)
@@ -110,11 +111,13 @@ def controls(handle, pid, baseline):
                 "tab": win32con.VK_TAB, "space": win32con.VK_SPACE,
                 "home": win32con.VK_HOME, "end": win32con.VK_END,
                 "pageup": win32con.VK_PRIOR, "pagedown": win32con.VK_NEXT,
-                "paste": ord("V"), "submit": win32con.VK_RETURN, "submit-shift": win32con.VK_RETURN,
+                "paste": ord("V"), "select-all": ord("A"),
+                "submit": win32con.VK_RETURN, "submit-shift": win32con.VK_RETURN,
             }[key]
             flags = win32con.KEYEVENTF_EXTENDEDKEY if key in ("home", "end", "down", "pageup", "pagedown") else 0
             modifiers = {
                 "paste": (win32con.VK_CONTROL,), "submit": (win32con.VK_CONTROL,),
+                "select-all": (win32con.VK_CONTROL,),
                 "submit-shift": (win32con.VK_CONTROL, win32con.VK_SHIFT),
             }.get(key, ())
             for modifier in modifiers:
@@ -202,8 +205,8 @@ def controls(handle, pid, baseline):
                 raise RuntimeError(f"Cannot type into the target window: {input_diagnostics()}")
             code = {"enter": 36, "escape": 53, "down": 125, "g": 5, "o": 31,
                     "tab": 48, "space": 49, "home": 115, "end": 119, "pageup": 116, "pagedown": 121,
-                    "paste": 9, "submit": 36, "submit-shift": 36}[key]
-            event_flags = Quartz.kCGEventFlagMaskCommand if key in ("paste", "submit", "submit-shift") else 0
+                    "paste": 9, "select-all": 0, "submit": 36, "submit-shift": 36}[key]
+            event_flags = Quartz.kCGEventFlagMaskCommand if key in ("paste", "select-all", "submit", "submit-shift") else 0
             if key == "submit-shift":
                 event_flags |= Quartz.kCGEventFlagMaskShift
             for down in (True, False):

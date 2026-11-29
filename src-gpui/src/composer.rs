@@ -2,13 +2,15 @@
 use crate::locale::{changes as text, workbench};
 use gpui_kit::{
     component::{
-        IndexPath,
+        IndexPath, WindowExt,
+        dialog::DialogButtonProps,
         input::{Position, Textarea, TextareaState},
         select::{SearchableVec, Select, SelectEvent, SelectState},
     },
     prelude::*,
     *,
 };
+use std::rc::Rc;
 
 const COMMIT_TYPES: [&str; 10] = [
     "feat", "fix", "chore", "docs", "style", "refactor", "perf", "test", "build", "ci",
@@ -124,7 +126,7 @@ fn count_hint(value: &str) -> Option<String> {
     )
 }
 
-pub fn field(draft: &Draft, busy: bool, window: &Window, cx: &App) -> Div {
+pub fn field(draft: &Draft, busy: bool, amending: bool, window: &Window, cx: &App) -> Div {
     let value = draft.input.read(cx).value();
     let focused = draft.input.read(cx).focus_handle(cx).is_focused(window);
     div()
@@ -140,7 +142,11 @@ pub fn field(draft: &Draft, busy: bool, window: &Window, cx: &App) -> Div {
                 .min_h_0()
                 .rounded(px(6.))
                 .border_1()
-                .border_color(rgb(if focused { 0x0485f7 } else { 0xf1f1f2 }))
+                .border_color(rgb(match (focused, amending) {
+                    (true, _) => 0x0485f7,
+                    (false, true) => 0xf5ce96,
+                    (false, false) => 0xf1f1f2,
+                }))
                 .bg(rgb(0xf1f1f2))
                 .child(
                     Textarea::new(&draft.input)
@@ -163,6 +169,117 @@ pub fn field(draft: &Draft, busy: bool, window: &Window, cx: &App) -> Div {
                     .child(hint),
             )
         })
+}
+
+pub fn confirm_amend(
+    upstream: bool,
+    window: &mut Window,
+    cx: &mut App,
+    confirm: impl Fn(&mut Window, &mut App) + 'static,
+) {
+    let initial_focus = cx.focus_handle();
+    let heading_focus = initial_focus.clone();
+    let close = cx.focus_handle();
+    let cancel = cx.focus_handle();
+    let amend = cx.focus_handle();
+    let confirm = Rc::new(confirm);
+    let title = text("amend", "title");
+    window.open_dialog(cx, move |dialog, window, _| {
+        let (close_key, cancel_key, amend_key) = (close.clone(), cancel.clone(), amend.clone());
+        let pointer_confirm = confirm.clone();
+        let keyboard_confirm = confirm.clone();
+        dialog
+            .centered()
+            .width((window.viewport_size().width * 0.9).min(px(480.)))
+            .bg(rgb(0xf4f4f5))
+            .rounded(px(12.))
+            .border_color(rgb(0xdbdbdd))
+            .close_button(false)
+            .title(
+                div()
+                    .id("amend-heading")
+                    .role(Role::Group)
+                    .aria_label(title)
+                    .track_focus(&heading_focus)
+                    .relative()
+                    .h(px(24.))
+                    .child(
+                        div()
+                            .id("amend-title")
+                            .role(Role::Heading)
+                            .aria_level(2)
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_size(px(15.5))
+                            .line_height(px(24.))
+                            .child(title),
+                    )
+                    .child(crate::ui::dialog_close(&close)),
+            )
+            .button_props(DialogButtonProps::default().on_ok(move |_, w, cx| {
+                if amend_key.is_focused(w) {
+                    keyboard_confirm(w, cx);
+                    true
+                } else {
+                    close_key.is_focused(w) || cancel_key.is_focused(w)
+                }
+            }))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .child(
+                        div()
+                            .pr(px(40.))
+                            .text_size(px(14.))
+                            .line_height(px(20.))
+                            .text_color(rgb(0x535359))
+                            .child(text("amend", "description")),
+                    )
+                    .when(upstream, |d| {
+                        d.child(
+                            div()
+                                .p_2()
+                                .text_size(px(12.))
+                                .line_height(px(16.))
+                                .rounded(px(6.))
+                                .border_1()
+                                .border_color(rgb(0xf5ce96))
+                                .bg(rgb(0xfaf2e7))
+                                .text_color(rgb(0x535359))
+                                .child(text("amend", "pushedWarning")),
+                        )
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .mt(px(if upstream { 6. } else { 22. }))
+                            .child(
+                                crate::ui::button(text("action", "cancel"), true, |_, w, cx| {
+                                    w.close_dialog(cx);
+                                })
+                                .track_focus(&cancel)
+                                .flex_basis(px(0.))
+                                .flex_grow(3.),
+                            )
+                            .child(
+                                crate::ui::primary(crate::ui::button(
+                                    text("amend", "confirm"),
+                                    true,
+                                    move |_, w, cx| {
+                                        pointer_confirm(w, cx);
+                                        w.close_dialog(cx);
+                                    },
+                                ))
+                                .track_focus(&amend)
+                                .flex_basis(px(0.))
+                                .flex_grow(7.),
+                            ),
+                    ),
+            )
+    });
+    initial_focus.focus(window, cx);
 }
 
 #[cfg(test)]
