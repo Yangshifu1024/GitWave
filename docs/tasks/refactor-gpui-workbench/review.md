@@ -419,3 +419,5 @@ Linux 两端的 Atlas 夹具先取消 Ignore，复核工作树与数据库保持
 Linux AT-SPI 逐项核对 Shift+F10、菜单初始焦点、Tab、单选方向键和 Esc 返回源行。对当前文件从外部暂存后，两端都移除了旧菜单。操作历史弹窗打开时也清除右键菜单。在 1200 × 800 窗口中，右键菜单以 x476 处灰度大于 238 测量，两端浅色内区均为 y201–337。Ignore 弹窗以 x826 处灰度大于 220 测量，两端均为 y253–546。背景模糊和部分字形仍有差异，macOS 与 Windows 的同场景待验收。共享核心目前会跟随作为符号链接的 `.gitignore`，适用现有路径保护的限制。[工作树保护说明](../../../src-tauri/core/src/infrastructure/git/worktree_guard.rs)
 
 `capture-startup.py --workspace-menu --file-context` 把上述场景加入独立桌面回放。它对单独的两份 Atlas 和 Beacon 发送实际右键与键盘输入，核对两次确认的 Git 副作用、仓库根规则的原始字节、工作树和预览 catalog。Linux 已跑通，工作流为 macOS 和 Windows 添加同一场景。
+
+eaf10ee 的 macOS 15 arm64 和 Windows Server 2025 托管桌面均通过单文件场景。两端都先取消，再追加同样的 `*.txt\n`，让 notes.txt 从列表消失并保留磁盘原始字节。两端随后从 index 恢复 checklist，最终只显示暂存的 README.md 和未跟踪的 `.gitignore`。Git index、HEAD、Beacon 和预览 catalog 均通过对照。[macOS 结果](macos-file-context/result.json) · [Windows 结果](windows-file-context/result.json) · [托管执行](https://github.com/Yangshifu1024/GitWave/actions/runs/46292322829)
