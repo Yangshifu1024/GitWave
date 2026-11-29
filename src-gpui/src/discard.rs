@@ -1,5 +1,5 @@
 //! Confirm the exact set of unstaged files before restoring or deleting them.
-use crate::{history::icon, locale, ui};
+use crate::{context_menu::MENU_CONTEXT, history::icon, locale, ui};
 use gitwave_core::domain::working_copy::{FileChange, FileStatusKind};
 use gpui_kit::{
     base::{Popover, actions::Confirm},
@@ -8,19 +8,6 @@ use gpui_kit::{
     *,
 };
 use std::{cell::Cell, rc::Rc};
-
-pub(crate) const MENU_CONTEXT: &str = "GitWaveDiscardMenu";
-
-pub fn init(cx: &mut App) {
-    cx.bind_keys([
-        KeyBinding::new("tab", Unbind("root::Tab".into()), Some(MENU_CONTEXT)),
-        KeyBinding::new(
-            "shift-tab",
-            Unbind("root::TabPrev".into()),
-            Some(MENU_CONTEXT),
-        ),
-    ]);
-}
 
 pub struct MenuFocus {
     pub trigger: FocusHandle,

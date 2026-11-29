@@ -5,6 +5,7 @@ mod branch_switch;
 mod commit_header;
 mod composer;
 mod conflicts;
+mod context_menu;
 mod data;
 mod diff;
 mod discard;
@@ -350,6 +351,13 @@ impl Render for Workbench {
         let merge_banner = active
             .as_ref()
             .and_then(|view| conflicts::banner(view.read(cx).conflicts(), cx));
+        let branch_menu = if window.has_active_dialog(cx) {
+            None
+        } else {
+            active
+                .as_ref()
+                .and_then(|view| view.read(cx).render_branch_menu(cx))
+        };
         div()
             .size_full()
             .flex()
@@ -374,6 +382,7 @@ impl Render for Workbench {
                     }),
             )
             .children(self.workspace_menu_backdrop(cx))
+            .children(branch_menu)
     }
 }
 
@@ -399,7 +408,7 @@ fn main() -> Result<()> {
             gpui_kit::init(cx);
             branch_switch::init(cx);
             conflicts::init(cx);
-            discard::init(cx);
+            context_menu::init(cx);
             gitignore_editor::init(cx);
             ui::init(cx);
             status::init(cx);

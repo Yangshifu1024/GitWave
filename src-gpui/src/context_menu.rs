@@ -1,0 +1,186 @@
+//! The pointer-anchored context menu shared by the file and branch panels.
+use gpui_kit::{component::tooltip::Tooltip, prelude::*, *};
+
+pub const MENU_CONTEXT: &str = "GitWaveContextMenu";
+
+pub fn init(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("tab", Unbind("root::Tab".into()), Some(MENU_CONTEXT)),
+        KeyBinding::new(
+            "shift-tab",
+            Unbind("root::TabPrev".into()),
+            Some(MENU_CONTEXT),
+        ),
+    ]);
+}
+
+pub struct Item<A> {
+    pub action: A,
+    pub label: &'static str,
+    pub icon: &'static str,
+    pub enabled: bool,
+    pub dangerous: bool,
+    pub disabled_hint: Option<&'static str>,
+}
+
+pub struct Menu<const N: usize> {
+    origin: Point<Pixels>,
+    root: FocusHandle,
+    items: [FocusHandle; N],
+}
+
+impl<const N: usize> Menu<N> {
+    pub fn open(origin: Point<Pixels>, window: &mut Window, cx: &mut App) -> Self {
+        let menu = Self {
+            origin,
+            root: cx.focus_handle(),
+            items: std::array::from_fn(|_| cx.focus_handle()),
+        };
+        menu.root.focus(window, cx);
+        menu
+    }
+
+    pub fn render<A: Copy + 'static>(
+        &self,
+        id: &'static str,
+        label: SharedString,
+        items: [Item<A>; N],
+        close: impl Fn(&mut Window, &mut App) + Clone + 'static,
+        apply: impl Fn(A, &mut Window, &mut App) + Clone + 'static,
+    ) -> AnyElement {
+        let keys = self.items.clone();
+        let actions = items.each_ref().map(|item| item.action);
+        let enabled = items.each_ref().map(|item| item.enabled);
+        let keyboard_close = close.clone();
+        let outside = close.clone();
+        let keyboard_apply = apply.clone();
+        let menu = div()
+            .id(id)
+            .key_context(MENU_CONTEXT)
+            .role(Role::Menu)
+            .aria_label(label.clone())
+            .track_focus(&self.root)
+            .occlude()
+            .flex()
+            .flex_col()
+            .w(px(180.))
+            .max_w(px(260.))
+            .p(px(5.))
+            .pb(px(6.))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(rgb(0xcbcbcf))
+            .bg(rgb(0xf4f4f5))
+            .shadow_lg()
+            .capture_key_down(move |event, window, cx| {
+                let key = event.keystroke.key.as_str();
+                let candidates = || (0..N).filter(|&i| enabled[i]);
+                let first = candidates().next();
+                let last = candidates().next_back();
+                let current = keys.iter().position(|item| item.is_focused(window));
+                let next = match (key, current) {
+                    ("home", Some(_)) => first,
+                    ("end", Some(_)) => last,
+                    ("down", Some(i)) => candidates().find(|&j| i < j).or(first),
+                    ("up", Some(i)) => candidates().rfind(|&j| j < i).or(last),
+                    ("up" | "down" | "home" | "end", None) => None,
+                    ("escape", _) => {
+                        keyboard_close(window, cx);
+                        None
+                    }
+                    ("enter" | "space", _) => {
+                        if let Some(i) = current.filter(|&i| enabled[i]) {
+                            keyboard_apply(actions[i], window, cx);
+                        }
+                        None
+                    }
+                    ("tab", None) if !event.keystroke.modifiers.shift => first,
+                    ("tab", _) => None,
+                    _ => return,
+                };
+                if let Some(i) = next {
+                    keys[i].focus(window, cx);
+                }
+                window.prevent_default();
+                cx.stop_propagation();
+            })
+            .child(
+                div()
+                    .px(px(10.))
+                    .h(px(35.))
+                    .flex()
+                    .items_center()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(div().truncate().child(label)),
+            )
+            .child(div().mx_2().mt_1().mb(px(6.)).h(px(1.)).bg(rgb(0xdbdbdd)))
+            .children(items.into_iter().enumerate().map(|(i, item)| {
+                let apply = apply.clone();
+                let color = rgb(if item.dangerous { 0xff3737 } else { 0x1b1b1d });
+                div()
+                    .id(("context-menu-action", i))
+                    .role(Role::MenuItem)
+                    .aria_label(item.label)
+                    .track_focus(&self.items[i])
+                    .tab_stop(false)
+                    .h(px(40.))
+                    .px(px(11.))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .rounded(px(6.))
+                    .text_size(px(14.))
+                    .text_color(color)
+                    .when(item.enabled, |row| {
+                        row.cursor_pointer()
+                            .hover(|row| row.bg(rgb(0xdfdfe1)))
+                            .focus_visible(|row| row.bg(rgb(0xdfdfe1)))
+                            .on_click(move |_, window, cx| apply(item.action, window, cx))
+                    })
+                    .when(!item.enabled, |row| {
+                        row.opacity(0.5)
+                            .a11y_synthetic_children(|tree| tree.parent_node().set_disabled())
+                            .when_some(item.disabled_hint, |row, hint| {
+                                row.tooltip(move |w, cx| Tooltip::new(hint).build(w, cx))
+                            })
+                    })
+                    .child(
+                        svg()
+                            .path(format!("icons/{}.svg", item.icon))
+                            .size(px(14.))
+                            .text_color(color),
+                    )
+                    .child(item.label)
+            }));
+
+        deferred(
+            div()
+                .absolute()
+                .inset_0()
+                .child(
+                    div()
+                        .id((id, 0u32))
+                        .absolute()
+                        .inset_0()
+                        .occlude()
+                        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                            outside(window, cx);
+                            cx.stop_propagation();
+                        })
+                        .on_mouse_down(MouseButton::Right, move |_, window, cx| {
+                            close(window, cx);
+                            cx.stop_propagation();
+                        }),
+                )
+                .child(
+                    anchored()
+                        .position(self.origin + point(px(0.), px(3.)))
+                        .snap_to_window_with_margin(px(6.))
+                        .child(menu),
+                ),
+        )
+        .with_priority(gpui_kit::base::POPUP_PRIORITY)
+        .into_any_element()
+    }
+}

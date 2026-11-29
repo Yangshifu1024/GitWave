@@ -789,3 +789,9 @@ GPUI 侧栏双击先获取当前仓库的切换计划。Linux 双端从 `main` �
 在 Linux v0.12.2 分别右击当前分支、另一条本地分支和远程分支。当前分支的 Checkout 和 Delete 为禁用态，底部没有 Merge、Rebase 或 Interactive rebase。另一条本地分支在 1200 × 800、指定点击位置会裁切最后两项，加高到 1200 × 955 时可看到完整菜单。远程分支菜单标题为完整远程分支名，仅有 Checkout 和 Copy Branch Name。四次回放均通过 Esc 关闭，Atlas 的 HEAD、index、引用和工作树未变化。Beacon 的引用、工作树状态和预览数据库均保持原值。[当前分支](linux-branch-menu-baseline/tauri-current-menu.png) · [默认窗口](linux-branch-menu-baseline/tauri-local-menu.png) · [加高窗口](linux-branch-menu-baseline/tauri-expanded-local-menu.png) · [远程分支](linux-branch-menu-baseline/tauri-remote-menu.png) · [回放结果](linux-branch-menu-baseline/result.json)
 
 单独回放远程菜单。初始 Down 保持菜单焦点，Tab 进入 Checkout，方向键和 Home、End 在两项之间移动。Copy Branch Name 将 `origin/team/topic` 写入系统剪贴板。脏工作树上选择 Checkout 会打开确认框，Esc 保留文件；清理夹具后，从同一菜单切到 `team/topic`，上游为 `origin/team/topic`，HEAD 和 index 均与目标提交一致。[切换确认](linux-branch-menu-baseline/tauri-dirty-remote-menu-confirmation.png) · [切换结果](linux-branch-menu-baseline/tauri-remote-checked-out.png)
+
+## 第九十八步 · GPUI 远程分支菜单
+
+远程分支行支持右键与 Shift+F10。Linux 双端回放核对了初始 Down、Tab 和 Home、End 的焦点顺序，键盘复制后系统剪贴板为 `origin/team/topic`。Esc、复制和点击菜单外侧归焦到触发行。点击 Beacon 标签时第一次关闭菜单，仓库选择保持原值。Checkout 沿用双击的切换确认和写入入口，取消保留工作树文件，干净切换创建本地分支并跟踪同一个上游。回放核对目标提交、index、工作树、Beacon 与预览数据库。[菜单](linux-remote-branch-menu/gpui-remote-menu.png) · [键盘打开](linux-remote-branch-menu/gpui-keyboard-open.png) · [复制反馈](linux-remote-branch-menu/gpui-copied-status.png) · [双端结果](linux-remote-branch-menu/result.json)
+
+在 1200 × 800 的 Linux 窗口中，两端菜单边框的尺寸、颜色与鼠标相对位置一致，分隔线边界一致。文字栅格化、阴影和辅助功能中的菜单根节点仍有差异。文件和远程分支菜单共用弹层绘制与键盘导航。文件右键的忽略、丢弃和取消回放通过。通过辅助功能在两类菜单之间切换时只打开一个菜单，Esc 后归焦到最新触发行；打开其他对话框或切库会关闭菜单。本地分支菜单以及 Windows、macOS 的桌面回放仍待接入。[切换确认](linux-remote-branch-menu/gpui-dirty-remote-menu-confirmation.png) · [切换结果](linux-remote-branch-menu/gpui-remote-checked-out.png)

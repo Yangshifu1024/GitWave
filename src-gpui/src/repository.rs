@@ -225,6 +225,12 @@ pub struct RepoView {
 }
 
 impl RepoView {
+    pub fn render_branch_menu(&self, cx: &App) -> Option<AnyElement> {
+        self.branches
+            .read(cx)
+            .render_remote_menu(self.branches.downgrade(), self.can_save_stash(cx))
+    }
+
     pub fn new(
         target: Repository,
         label: String,
@@ -1062,6 +1068,38 @@ impl RepoView {
         Some(menu.file)
     }
 
+    pub fn clear_file_context(&mut self, cx: &mut Context<Self>) {
+        if self.file_context.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    fn open_file_context(
+        &mut self,
+        file: &FileChange,
+        source: &FocusHandle,
+        origin: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.context_available(window, cx) {
+            return false;
+        }
+        self.branches
+            .update(cx, |panel, cx| panel.clear_remote_menu(cx));
+        self.file_context = Some(file_context::Menu::open(
+            file.clone(),
+            source.clone(),
+            origin,
+            window,
+            cx,
+        ));
+        window.prevent_default();
+        cx.stop_propagation();
+        cx.notify();
+        true
+    }
+
     fn apply_file_context(
         &mut self,
         action: file_context::Action,
@@ -1565,18 +1603,13 @@ impl RepoView {
                             row.on_mouse_down(
                                 MouseButton::Right,
                                 cx.listener(move |view, e: &MouseDownEvent, w, cx| {
-                                    if view.context_available(w, cx) {
-                                        view.file_context = Some(file_context::Menu::open(
-                                            file.clone(),
-                                            context_focus.clone(),
-                                            e.position,
-                                            w,
-                                            cx,
-                                        ));
-                                        w.prevent_default();
-                                        cx.stop_propagation();
-                                        cx.notify();
-                                    }
+                                    view.open_file_context(
+                                        &file,
+                                        &context_focus,
+                                        e.position,
+                                        w,
+                                        cx,
+                                    );
                                 }),
                             )
                         })
@@ -1670,18 +1703,8 @@ impl RepoView {
                                 || matches!(key, "menu" | "context-menu"))
                                 && let (Some(file), Some(origin)) =
                                     (&context_file, &keyboard_origin)
-                                && v.context_available(w, cx)
+                                && v.open_file_context(file, &row_focus, origin.get(), w, cx)
                             {
-                                v.file_context = Some(file_context::Menu::open(
-                                    file.clone(),
-                                    row_focus.clone(),
-                                    origin.get(),
-                                    w,
-                                    cx,
-                                ));
-                                w.prevent_default();
-                                cx.stop_propagation();
-                                cx.notify();
                                 return;
                             }
                             let group = &mut v.groups[staged as usize];

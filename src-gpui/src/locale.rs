@@ -68,9 +68,19 @@ pub fn sync(key: &str) -> &'static str {
         .expect("bundled sync message")
 }
 
-pub fn sync_dialog(key: &str) -> &'static str {
+fn commit_messages() -> &'static serde_json::Value {
     static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    TEXT.get_or_init(|| messages!("commits"))["commits"]["sync"][key]
+    &TEXT.get_or_init(|| messages!("commits"))["commits"]
+}
+
+pub fn commit_message(section: &str, key: &str) -> &'static str {
+    commit_messages()[section][key]
+        .as_str()
+        .expect("bundled commit message")
+}
+
+pub fn sync_dialog(key: &str) -> &'static str {
+    commit_messages()["sync"][key]
         .as_str()
         .expect("bundled synchronization dialog message")
 }
