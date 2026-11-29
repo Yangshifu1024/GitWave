@@ -517,3 +517,9 @@ Linux 原版从标题栏 Fetch 获取了本地临时远程的一个新提交。�
 Linux 1200 × 800 下，取同一夹具的两份副本，用暂停的 Git Smart HTTP 回环请求验证成功、取消及切换到 Beacon 后取消。两端成功时只推进 Atlas 的 `origin/main`，History 显示新提交，分支落后计数为 1；取消时跟踪引用保留旧值。两端的 HEAD、index、工作树与 Beacon 均未变化。原版与 GPUI 的无效远程错误文本相同，首次 Enter 保持弹窗，Esc 关闭，操作历史标记失败。[回放结果](linux-fetch/result.json) · [原版进行中](linux-fetch/tauri-success-fetching.png) · [GPUI 进行中](linux-fetch/gpui-success-fetching.png)
 
 本步仍有可见差异。GPUI 进度下划线在进行中截图可见，原版相应帧未绘出；字体栅格和结束淡出尚待对照，Pull 和 Push 的按钮区域仍为空。认证挑战与重试、其他 Fetch 入口、实际超时回放及 macOS 和 Windows 桌面回放仍待补齐。[原版标题栏](linux-fetch/tauri-success-before-fetch.png) · [GPUI 标题栏](linux-fetch/gpui-success-before-fetch.png)
+
+## 第五十步 · macOS AI 预览发送焦点诊断
+
+6ae7dee 的 macOS 15.8.2 arm64 复测中，Tauri 与 GPUI 都在鼠标重试后经 AXPress 打开及重新打开 Preview prompt；前三次 Tab 加 Enter 后，两个界面都停留在已打开的预览。原提交的 Windows 复测通过。macOS 的鼠标入口和键盘发送未通过。[诊断结果](macos-conflict-ai/second-run-result.json) · [原版键盘发送后](macos-conflict-ai/second-run-tauri-sent-failure.png) · [GPUI 键盘发送后](macos-conflict-ai/second-run-gpui-sent-failure.png) · [托管执行](https://github.com/Yangshifu1024/GitWave/actions/runs/46300024139)
+
+回放现在采集 macOS 打开预览后、每次 Tab 后及失败时 Enter 后的辅助功能焦点。键盘未发送且预览仍打开时，再尝试鼠标和 AXPress，以便继续检查发送后的响应及脱敏请求。验收要求首次鼠标点击打开预览，并以键盘发送。每端的模拟响应序号独立，Linux 和 Windows 仍执行原有三次 Tab 和 Enter。

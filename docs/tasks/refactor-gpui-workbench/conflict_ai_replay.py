@@ -37,7 +37,8 @@ def replay(handle, pid, screenshot, capture, *, atlas, result, requests):
         }
 
     before = state()
-    start = len(requests)
+    # The previous application's failed replay must not change the next response.
+    requests.clear()
     activation = result.setdefault("preview_activation", {})
 
     def wait(stage, match):
@@ -59,16 +60,15 @@ def replay(handle, pid, screenshot, capture, *, atlas, result, requests):
                     and all(phrase.replace(" ", "") not in text for phrase in absent))
         return wait(stage, match)
 
+    def unshaded(frame):
+        # Sample to the left of the modal, where the normal workbench is near-white.
+        return crop(frame, (110, 231, 130, 251)).convert("L").resize((1, 1)).getpixel((0, 0)) > 210
+
     def open_prompt(stage):
         click((475, 232))
         activation[stage] = {"method": "mouse"}
         if sys.platform != "darwin":
             return
-
-        def unshaded(frame):
-            # Sample inside the workbench, to the left of the centered modal.
-            # The normal surface is near-white even when the modal text is still loading.
-            return crop(frame, (110, 231, 130, 251)).convert("L").resize((1, 1)).getpixel((0, 0)) > 210
 
         time.sleep(0.65)
         frame = capture(handle)
@@ -87,6 +87,47 @@ def replay(handle, pid, screenshot, capture, *, atlas, result, requests):
             activation[stage]["method"] = "AXPress attempted after mouse retry"
             press_mac_button(pid, "Preview prompt")
             activation[stage]["method"] = "AXPress after mouse retry"
+
+    def send_prompt():
+        send_label = "Send and generate"
+        send = {"method": "keyboard"}
+        activation["send"] = send
+        mac = sys.platform == "darwin"
+        if mac:
+            send["focus"] = [mac_focus(pid, send_label)]
+        for _ in range(3):
+            press("tab")
+            if mac:
+                send["focus"].append(mac_focus(pid, send_label))
+        press("enter")
+        if not mac:
+            return
+
+        def still_open():
+            # The request starts asynchronously, but a successful Send dismisses
+            # the preview. Only try another input if the same modal remains open.
+            time.sleep(0.65)
+            frame = capture(handle)
+            if not requests and not unshaded(frame):
+                return frame
+
+        frame = still_open()
+        if frame is None:
+            return
+        frame.save(screenshot.with_stem(f"{screenshot.stem}-send-keyboard-focus"))
+        send["after_enter"] = mac_focus(pid, send_label)
+        frame = still_open()
+        if frame is None:
+            return
+        point = colored_button(frame, crop, (834, 471, 993, 715), blue)
+        if point:
+            click(point)
+            send["method"] = "mouse after keyboard"
+            if still_open() is None:
+                return
+        send["method"] = "AXPress attempted after keyboard"
+        press_mac_button(pid, send_label)
+        send["method"] = "AXPress after keyboard"
 
     click()
     wait("workspaces", lambda frame: "gpui replay" in ocr_text(
@@ -108,27 +149,25 @@ def replay(handle, pid, screenshot, capture, *, atlas, result, requests):
            "shared line", "incoming line")
     press("enter")
     frame = expect("initial-enter", PROMPT, "prepared on this device", "system message")
-    assert len(requests) == start
+    assert not requests
     send = colored_button(frame, crop, (834, 471, 993, 715), blue)
     assert send, "Could not locate Send and generate in the preview footer"
     click((send[0] - 97, send[1]))
     expect("cancelled", (0, 112, 1014, 460), "merge conflicts", "preview prompt",
            absent=("prepared on this device",))
-    assert len(requests) == start
+    assert not requests
 
     open_prompt("reopened")
     expect("reopened", PROMPT, "prepared on this device", "incoming line")
-    for _ in range(3):
-        press("tab")
-    press("enter")
+    send_prompt()
     expect("sent", EXPLANATION, "explanation", "reviewed fixture advice", "both fixture versions")
-    assert len(requests) == start + 1
+    assert len(requests) == 1
     reviewed = requests[-1]
 
     click((581, 232))
-    wait("direct-request", lambda _: len(requests) >= start + 2)
+    wait("direct-request", lambda _: len(requests) >= 2)
     expect("direct", EXPLANATION, "explanation", "direct fixture advice", "both fixture versions")
-    assert len(requests) == start + 2
+    assert len(requests) == 2
     direct = requests[-1]
     assert reviewed == direct and reviewed[0] == "/api/chat"
     messages = reviewed[1]["messages"]
@@ -176,3 +215,9 @@ def run(baseline, candidate, database, backup, output, capture, save):
         actual = result["gpui"]["preview_activation"][stage]["method"]
         if expected != actual:
             raise RuntimeError(f"{stage}: release used {expected}, while preview used {actual}")
+        if expected != "mouse":
+            raise RuntimeError(f"{stage}: both applications required {expected}")
+    for app in ("tauri", "gpui"):
+        method = result[app]["preview_activation"]["send"]["method"]
+        if method != "keyboard":
+            raise RuntimeError(f"{app}: Send and generate required {method}")
