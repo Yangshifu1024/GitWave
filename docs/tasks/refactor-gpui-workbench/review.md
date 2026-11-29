@@ -655,3 +655,7 @@ Linux v0.12.2 的有条目 Stash 区域默认展开。通过 View 打开详情�
 ## 第七十三步 · Stash 列表和详情的仓库绑定
 
 共享列表和详情可以按 Workspace 中的显式仓库读取。Atlas 和 Beacon 的隔离用例覆盖列表、按 OID 读取详情、包含第三父提交的未跟踪文件、显式排除未跟踪文件及未知仓库错误。Tauri 保留原列表和详情 IPC，并在 Save stash 进入后台队列之前固定活动仓库 ID。13 项 Stash 相关 Core 测试与 `make check` 通过。
+
+## 第七十四步 · Windows 回放安装重试
+
+`f50f16c` 的 Windows Stash Save 作业完成原生构建。Chocolatey 下载 Tesseract 时返回 504，安装命令结束后路径中没有可执行文件，回放在应用启动前停止。工作流现将安装目录提前加入 PATH，并在每次安装后检查可执行文件是否存在。缺失时走现有三次重试，耗尽后保留安装错误。YAML 格式检查通过，实际 Windows 回放待托管作业。[失败日志](https://github.com/Yangshifu1024/GitWave/actions/runs/46310042269/job/141494136773)

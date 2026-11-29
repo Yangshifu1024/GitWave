@@ -103,17 +103,21 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          if (-not (Get-Command tesseract -ErrorAction SilentlyContinue)) {
+          $env:PATH += ";$env:ProgramFiles\Tesseract-OCR"
+          if (-not (Get-Command tesseract -CommandType Application -ErrorAction SilentlyContinue)) {
             for ($attempt = 1; $attempt -le 3; $attempt++) {
               try {
                 choco install tesseract -y --no-progress --execution-timeout=300
+                if (-not (Get-Command tesseract -CommandType Application -ErrorAction SilentlyContinue)) {
+                  throw 'Chocolatey did not install the Tesseract executable'
+                }
                 break
               } catch {
                 if ($attempt -eq 3) { throw }
+                Write-Warning "Tesseract installation attempt ${attempt} failed: ${_}"
                 Start-Sleep -Seconds (5 * $attempt)
               }
             }
-            $env:PATH += ";$env:ProgramFiles\Tesseract-OCR"
           }
           tesseract --version
           python -m pip install Pillow==13.0.0 pywin32
