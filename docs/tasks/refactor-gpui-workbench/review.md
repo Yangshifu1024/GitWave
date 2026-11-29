@@ -733,3 +733,11 @@ Branches 位于 Repo health 和 Stash 之间。按原版显示本地组、远程
 在 Changes 单击本地分支回到 History 并选择正确提交，按 Enter 选择远程分支也能定位。两端回放使用同一对本地和远程 tip，逐步检查 HEAD、引用、暂存区、工作树、Beacon 和预览数据库。标题折叠后按 Enter 重开。单独变更当前分支 upstream 且 tip 不变时，GPUI 刷新上游文案。仓库读取失败显示 Error，使用辅助功能切到 Beacon 后旧错误框关闭，Beacon 保留选中和键盘焦点。[本地定位](linux-branches/gpui-local-tip.png) · [远程定位](linux-branches/gpui-remote-tip.png) · [读取错误](linux-branches/gpui-read-error.png)
 
 本步验证 Linux 的只读交互。双击切分支、分支右键操作和 Windows、macOS 回放仍待接入。GPUI Clippy、24 项原生测试和构建通过。
+
+## 第八十九步 · 双击切分支的原版基准
+
+Linux v0.12.2 中，双击被 linked worktree 占用的分支会先显示阻止提示，当前分支和工作树保持原值。双击未被占用的分支时显示三处未提交更改，并提供 Cancel、Discard 和 Stash & switch。初始 Enter 保持确认框打开，Esc 取消。HEAD、暂存区和工作树均核对过。[占用提示](linux-branch-checkout-baseline/tauri-occupied-checkout.png) · [脏工作树确认](linux-branch-checkout-baseline/tauri-dirty-checkout.png) · [按 Enter 后](linux-branch-checkout-baseline/tauri-dirty-after-enter.png)
+
+Stash & switch 切到 `feature/localize` 后，README.md 与目标分支的修改冲突，checklist.txt 和 notes.txt 已恢复。原版显示 “Checked out feature/localize and re-applied stash”，并从 stash 列表移除原条目。回放记录了冲突的三个 index stage，并从 Git 对象验证原 README 内容。后续 GPUI 路径需要把出现冲突视为恢复未完成并保留该条目。[冲突后的原版反馈](linux-branch-checkout-baseline/tauri-stash-switched.png) · [仓库证据](linux-branch-checkout-baseline/result.json)
+
+在同一独立夹具恢复干净后，双击 `origin/team/topic` 创建并切换到 `team/topic`，upstream 为 `origin/team/topic`，当前提交与远程 tip 一致。其余引用和 Beacon 保持原值。[远程双击结果](linux-branch-checkout-baseline/tauri-remote-checkout.png)
