@@ -523,3 +523,9 @@ Linux 1200 × 800 下，取同一夹具的两份副本，用暂停的 Git Smart 
 6ae7dee 的 macOS 15.8.2 arm64 复测中，Tauri 与 GPUI 都在鼠标重试后经 AXPress 打开及重新打开 Preview prompt；前三次 Tab 加 Enter 后，两个界面都停留在已打开的预览。原提交的 Windows 复测通过。macOS 的鼠标入口和键盘发送未通过。[诊断结果](macos-conflict-ai/second-run-result.json) · [原版键盘发送后](macos-conflict-ai/second-run-tauri-sent-failure.png) · [GPUI 键盘发送后](macos-conflict-ai/second-run-gpui-sent-failure.png) · [托管执行](https://github.com/Yangshifu1024/GitWave/actions/runs/46300024139)
 
 回放现在采集 macOS 打开预览后、每次 Tab 后及失败时 Enter 后的辅助功能焦点。键盘未发送且预览仍打开时，再尝试鼠标和 AXPress，以便继续检查发送后的响应及脱敏请求。验收要求首次鼠标点击打开预览，并以键盘发送。每端的模拟响应序号独立，Linux 和 Windows 仍执行原有三次 Tab 和 Enter。
+
+## 第五十一步 · Fetch 凭证提示原版基准
+
+在 Linux 原版的隔离仓库中，回环 Git HTTP 服务对 `origin` 返回 401，随后弹出 Authentication required。用户名获得初始焦点，空字段按 Enter 不发起重试，令牌字段遮罩显示，保存到系统 keychain 默认选中。按 Esc 关闭后，操作历史记录 Atlas Fetch Cancelled，服务没有收到凭证。[原版提示](linux-fetch-auth-baseline/tauri-auth-prompt.png) · [取消记录](linux-fetch-auth-baseline/tauri-auth-cancel-history.png)
+
+在同一仓库配置公共 `aaa-public` 镜像和需要凭证的 `origin`。取消勾选保存后提交有效测试凭证，重试只访问 `origin`，History 显示新的 `origin/main`，操作历史记录成功。单远程回放也验证了带凭证的 `git-upload-pack` 传输。使用无效测试凭证后显示错误，没有再次打开凭证框。HEAD、index、工作树与 Beacon 保留原值。服务记录路径和凭证匹配结果，测试凭证仅用于回环端点。GPUI 凭证框与按远程重试仍待迁移。[回放结果](linux-fetch-auth-baseline/result.json) · [已填写凭证](linux-fetch-auth-baseline/tauri-auth-populated.png) · [失败弹窗](linux-fetch-auth-baseline/tauri-auth-wrong-error.png)
