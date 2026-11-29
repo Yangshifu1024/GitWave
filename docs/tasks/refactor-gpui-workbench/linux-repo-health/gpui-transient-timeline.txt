@@ -1,0 +1,6 @@
+1586 paragraph 'Git operation failed: invalid data in index - incorrect header signature; class=Index (10)' [0, 166, 227, 56]
+1919 paragraph 'Git operation failed: invalid data in index - incorrect header signature; class=Index (10)' [0, 166, 227, 56]
+2428 paragraph 'Git operation failed: invalid data in index - incorrect header signature; class=Index (10)' [0, 166, 227, 56]
+2767 paragraph 'Git operation failed: invalid data in index - incorrect header signature; class=Index (10)' [0, 166, 227, 56]
+3086 paragraph 'Git operation failed: invalid data in index - incorrect header signature; class=Index (10)' [0, 166, 227, 56]
+3405 button 'Repo health Clean' [12, 166, 203, 32] focusable

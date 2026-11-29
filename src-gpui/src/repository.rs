@@ -77,6 +77,7 @@ fn reconcile(
 pub struct RepoView {
     target: Repository,
     history: Entity<History>,
+    health: Option<Entity<crate::health::Panel>>,
     layout: Entity<Layout>,
     mode: Mode,
     status: Option<WorkingCopy>,
@@ -100,6 +101,7 @@ impl RepoView {
         Self {
             target,
             history,
+            health: None,
             layout,
             mode: Mode::History,
             status: None,
@@ -119,10 +121,16 @@ impl RepoView {
 
     pub fn deactivate(&mut self, cx: &mut Context<Self>) {
         self.poll = None;
+        if let Some(panel) = &self.health {
+            panel.update(cx, |p, cx| p.deactivate(cx));
+        }
         self.history.update(cx, |v, cx| v.reset_inspector(cx));
     }
 
     pub fn activate(&mut self, cx: &mut Context<Self>) {
+        if let Some(panel) = &self.health {
+            panel.update(cx, |p, cx| p.activate(cx));
+        }
         self.poll = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -596,23 +604,43 @@ impl Render for RepoView {
             .flex_col()
             .child(toolbar)
             .child(div().flex_1().min_h_0().child(content));
+        let health = self
+            .health
+            .get_or_insert_with(|| {
+                cx.new(|cx| crate::health::Panel::new(self.target.clone(), window, cx))
+            })
+            .clone();
         let body = if hidden {
             main.into_any_element()
         } else {
-            let nav = div().size_full().bg(rgb(0xececee)).child(
-                div()
-                    .id("repository-navigation")
-                    .role(Role::Navigation)
-                    .aria_label("Repository navigation")
-                    .py_2()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .border_b_1()
-                    .border_color(rgb(0xdbdbdd))
-                    .child(self.nav_action(Mode::History, false, cx))
-                    .child(self.nav_action(Mode::Changes, false, cx)),
-            );
+            let nav = div()
+                .size_full()
+                .bg(rgb(0xececee))
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .id("repository-navigation")
+                        .role(Role::Navigation)
+                        .aria_label("Repository navigation")
+                        .py_2()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .border_b_1()
+                        .border_color(rgb(0xdbdbdd))
+                        .child(self.nav_action(Mode::History, false, cx))
+                        .child(self.nav_action(Mode::Changes, false, cx)),
+                )
+                .child(
+                    div()
+                        .id("repository-sidebar-sections")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .py_2()
+                        .child(health),
+                );
             split::panes(Divider::Navigator, &self.layout, nav, main, window, cx).into_any_element()
         };
         let branch = self.status.as_ref().map(|wc| wc.branch.as_str());

@@ -22,7 +22,7 @@ pub fn system() -> Option<Locale> {
     sys_locale::get_locales().find_map(|s| locale_for_tag(&s))
 }
 
-// Use the same messages as the v0.12.2 workbench for the history states.
+// Resolve workbench text from the same locale files as the release.
 macro_rules! messages {
     ($file:literal) => {{
         let json = if crate::commit_header::chinese_ui() {
@@ -45,7 +45,16 @@ pub fn graph_count(key: &str, count: usize) -> String {
     graph(key).replace("{{total}}", &count.to_string())
 }
 
-pub fn history_error(error: &gitwave_core::domain::error::AppError) -> String {
+pub fn health(key: &str) -> &'static str {
+    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    let root = &TEXT.get_or_init(|| messages!("health"))["health"];
+    key.split('.')
+        .fold(root, |node, part| &node[part])
+        .as_str()
+        .expect("bundled health message")
+}
+
+pub fn app_error(error: &gitwave_core::domain::error::AppError) -> String {
     static ERRORS: std::sync::OnceLock<[serde_json::Value; 3]> = std::sync::OnceLock::new();
     let catalogs = ERRORS.get_or_init(|| {
         [
@@ -101,8 +110,8 @@ mod tests {
         } else {
             format!("Failed to open repository: {path}")
         };
-        assert_eq!(history_error(&error), expected);
+        assert_eq!(app_error(&error), expected);
         let unknown = AppError::unknown("test.untranslated", "missing");
-        assert_eq!(history_error(&unknown), format!("Unknown: {unknown}"));
+        assert_eq!(app_error(&unknown), format!("Unknown: {unknown}"));
     }
 }

@@ -1,0 +1,7 @@
+button 'Repo health 3 changed' [12, 166, 203, 32] focused,focusable
+paragraph 'Unpushed 2 commits' [82, 202, 125, 14]
+paragraph 'Conflict residue None' [109, 223, 98, 14]
+paragraph 'Dirty files 3' [77, 245, 130, 14]
+paragraph 'Stale branches archive-2020' [104, 267, 103, 14]
+paragraph 'Large files payload.bin (1.5 MB)' [82, 289, 125, 14]
+paragraph 'Branches / tags 3 / 2' [108, 310, 99, 14]

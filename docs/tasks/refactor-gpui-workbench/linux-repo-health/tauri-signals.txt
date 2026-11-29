@@ -1,0 +1,18 @@
+scroll pane '' [0, 0, 1200, 800] focused,focusable
+document web 'GitWave' [0, 0, 1200, 800] focused,focusable
+unknown 'Repo health 3 changed' [12, 166, 215, 34] focused,focusable,expanded
+section '2 commits' [78, 202, 129, 14]
+section 'None' [107, 223, 100, 15]
+section '3' [76, 245, 131, 15]
+section 'archive-2020' [102, 267, 105, 15]
+section 'payload.bin (1.5 MB)' [81, 289, 126, 14]
+section '3 / 2' [105, 310, 102, 15]
+button 'Preview prompt' [12, 328, 105, 29] focusable
+button 'AI summary' [12, 360, 97, 29] focusable
+heading 'Branches ￼' [0, 400, 227, 27]
+button 'Branches' [0, 400, 227, 27] focusable,expanded,expandable
+panel 'Branches ￼\narchive-2020\nmain\norigin/main\n↑2\nHEAD\nrecent-topic' [0, 426, 227, 119]
+button 'LOCAL (3)' [0, 426, 227, 33] focusable,expanded,expandable
+button 'archive-2020' [0, 458, 227, 33] focusable
+button 'main origin/main ↑2 HEAD' [0, 490, 227, 41] focusable
+button 'recent-topic' [0, 530, 227, 33] focusable

@@ -269,3 +269,15 @@ Linux X11 两个实际窗口的七个状态均已通过。两端采样区域在�
 首轮 Windows 的前台窗口命中检查发现实际底栏点被遮挡，阻止了点击。macOS 的两张失败截图均仍显示工作区，未观察到弹窗打开。托管回放调整为在驱动支持时选择可容纳 1200 × 800 客户区和系统栏的显示模式；Windows 如果底栏点仍被遮挡，只调整当前测试窗口的位置并重新核验点击点。Linux 已通过的路径保持独立。[首轮托管回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46274961957)
 
 Windows 调整后的实际窗口已跑完全部七态，两端亮度随打开由 248 降至 154、关闭恢复 248，并可用 Space 再开。macOS 已切到 1280 × 960，失败截图显示指针悬停在底栏按钮，两个应用都未出现弹窗。下一轮为 Quartz 配对鼠标按下/释放的事件编号，先保存鼠标结果。若底层仍处于未遮罩状态，则对目标应用焦点窗口中名称为 Operation history 的按钮执行 AXPress，再独立验证键盘路径并记录打开方式。[Windows 与 macOS 本轮记录](https://github.com/Yangshifu1024/GitWave/actions/runs/46275425772)
+
+## 第二十九步 · Repo health 的六项本地指标
+
+侧栏以固定的 Workspace 和 repo ID 在后台读取共享 Rust 核心的健康报告。指标和错误使用原版语言资源。第一次读取失败按 1、2、4 秒间隔重试。切换仓库收起面板，取消旧查询并保留短期结果；同仓库隐藏再展开侧栏会保留展开状态。空闲五分钟后释放该仓库的健康报告缓存。Linux 对照了正常、有变更、有合并残留、大文件边界和索引损坏的五个本地仓库。[原版 Signals](linux-repo-health/tauri-signals.png) · [GPUI Signals](linux-repo-health/gpui-signals.png)
+
+Signals 同时显示 2 个未推送提交、无冲突残留、3 个变更文件、陈旧分支 archive-2020、大文件 payload.bin (1.5 MB)、3 个分支和 2 个标签。无上游、零变更及真实 MERGE_HEAD 均使用与原版相同的摘要优先级。文件大小为 1,048,577 和 1,048,576 字节的两个文件入榜，1,048,575 字节的文件未入榜；显示顺序、取一位小数与原版一致。[边界夹具](linux-repo-health/gpui-boundary.png) · [原版合并残留](linux-repo-health/tauri-residue.png) · [GPUI 合并残留](linux-repo-health/gpui-residue.png)
+
+1200 × 800 的 Linux 客户区中，展开入口在两端同为 x12、y166、203 × 32；六个数值区域上沿同为 y202、223、245、267、289、310，右边缘同为 x207。左列第一、第五行首个字形像素仍差 1px。Linux 读屏可访问完整指标，但当前 GPUI AT-SPI 桥没有报告原版的 expanded 状态。索引损坏时，两端错误正文均为 x0、y166、227 × 56；在等待重试期间修好索引，留在当前仓库即可回到 Clean 并展开六项。[原版错误](linux-repo-health/tauri-error.png) · [GPUI 错误](linux-repo-health/gpui-error.png) · [重试时间线](linux-repo-health/gpui-transient-timeline.txt)
+
+本步覆盖本地读操作。AI 的提示预览与总结按钮、合并时推低侧栏 41px 的横幅，以及 macOS 和 Windows 的健康面板实机逐项对照仍待完成。独立预览已有 19 项 Rust 测试，包括 JavaScript 文件大小舍入的回归用例。
+
+冷实例首次失败后，切出再切回，GPUI 先显示 Measuring…，在同一仓库修复索引后自动恢复 Clean。原版的提示外观和展开后 Tab 到 AI 操作的焦点顺序仍有差别。[重新进入时](linux-repo-health/gpui-cold-remount.txt) · [自动恢复后](linux-repo-health/gpui-cold-recovery.txt)

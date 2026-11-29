@@ -238,7 +238,7 @@ impl History {
                         view.art = graph::route(&view.commits);
                         view.resume_locate(cx);
                     }
-                    Err(error) => view.page_error = Some(crate::locale::history_error(&error)),
+                    Err(error) => view.page_error = Some(crate::locale::app_error(&error)),
                 }
                 cx.notify();
             });

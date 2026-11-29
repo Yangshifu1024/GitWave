@@ -14,6 +14,8 @@
 cargo run --locked --manifest-path src-gpui/Cargo.toml -- /path/to/replay.db
 ```
 
+打开仓库后，侧栏的 Repo health 可用鼠标、Enter 或 Space 展开，查看当前仓库的未推送提交、冲突残留、变更文件、陈旧分支、大文件、分支和标签数量。底栏显示当前分支，Operation history 可打开本次会话的操作记录。
+
 顶部工作区选择器列出所有 Workspace，并用勾标记当前项。鼠标或键盘可打开菜单，方向键移动焦点，输入名称前缀可定位，Enter 确认，Esc 返回触发按钮。
 
 首次使用预览时，工作区选择器从未选中状态开始。即使数据库中已有 Workspace，也会先显示选择指引，可收起或调整侧栏，并打开本次会话的操作记录。

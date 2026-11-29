@@ -8,6 +8,7 @@ mod file_selection;
 mod files;
 mod fonts;
 mod graph;
+mod health;
 mod history;
 mod history_time;
 mod locale;
