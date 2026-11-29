@@ -203,3 +203,7 @@ Branches 默认展开，Recovery 默认关闭。两组互相独立，支持点�
 macOS 后续回放已在两个真实窗口中取得 Enter 重开及禁用项的截图，两版都显示 Workspaces 和 No workspaces。检查程序把截图四周的黑色阴影纳入 OCR，未能识别浅灰色禁用文字，触发第二次点击，因而鼠标回放未通过。用同一批截图按实际窗口原点和比例裁出菜单内容后，两端的键盘截图都读到标题和禁用行，两端关闭状态都读不到禁用行。整组操作由更新后的工作流重新执行。[macOS 首次取得键盘菜单截图](https://github.com/Yangshifu1024/GitWave/actions/runs/46270776488)
 
 第二十三步的 macOS、Windows、Linux 原生构建与测试均已通过。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46270729674)
+
+### 三端英文空菜单回放通过
+
+d045a4d 在 macOS 15.8.2 ARM64 实际打开了两端菜单，Esc 关闭、Enter 重开、Down 和 Enter 跳过禁用项全部通过。两端的鼠标打开与键盘重开画面在采样区域内一致，禁用项操作前后变化像素均为 0。预览仍使用独立系统标题栏，菜单相对窗口的横、纵位置不同。Windows 同次回放也通过。至此英文空菜单的这四项操作已在 macOS、Windows、Linux 三端实测。[macOS 原版](macos-empty-menu/tauri-menu-keyboard.png) · [macOS 预览](macos-empty-menu/gpui-menu-keyboard.png) · [macOS 原始记录](macos-empty-menu/environment.json) · [macOS 与 Windows 回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46271435269)
