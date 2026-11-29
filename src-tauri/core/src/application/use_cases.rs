@@ -2717,9 +2717,11 @@ fn workspace_sync_lock(workspace_id: &str) -> Arc<Mutex<()>> {
         .clone()
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn fetch(
     ctx: &AppContext,
     workspace_id: &str,
+    repo_id: Option<&str>,
     remote: Option<String>,
     on_progress: Option<Box<dyn Fn(SyncProgress) + Send>>,
     cancel: Option<CancelFlag>,
@@ -2730,7 +2732,10 @@ pub fn fetch(
     let _serialized = sync_lock
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let repo_path = active_repo_path(ctx, workspace_id)?;
+    let repo_path = match repo_id {
+        Some(id) => selected_repo_path(ctx, workspace_id, id)?,
+        None => active_repo_path(ctx, workspace_id)?,
+    };
     let repo = ctx.open_repo(&repo_path)?;
     fetch_repo_remotes(&repo, remote, on_progress, cancel, auth, request_id)
 }
@@ -4085,7 +4090,7 @@ mod tests {
         .expect("add_local_repo");
         set_active_repo(&ctx, ws.id.clone(), Some(repo_ref.id)).unwrap();
 
-        fetch(&ctx, &ws.id, None, None, None, None, "test-req")
+        fetch(&ctx, &ws.id, None, None, None, None, None, "test-req")
             .expect("fetch without a remote name");
 
         let local = git2::Repository::open(&local_path).unwrap();
@@ -4114,6 +4119,81 @@ mod tests {
     }
 
     #[test]
+    fn fetch_targets_the_explicit_repo_even_if_another_repo_is_active() {
+        let (origin_path, origin) = build_linear_repo(1);
+        let atlas_path = origin_path.with_extension("atlas");
+        let beacon_path = origin_path.with_extension("beacon");
+        let atlas = git2::Repository::clone(origin_path.to_str().unwrap(), &atlas_path).unwrap();
+        let beacon = git2::Repository::clone(origin_path.to_str().unwrap(), &beacon_path).unwrap();
+        let initial_head = atlas.head().unwrap().target().unwrap();
+        let beacon_head = beacon.head().unwrap().target().unwrap();
+        let tree = write_and_stage(&origin, "upstream.txt", "fixture upstream\n");
+        let remote_tip = make_commit(&origin, &uc_sig(), "upstream tip", tree, &[initial_head]);
+
+        let ctx = fresh_ctx();
+        let ws = create_workspace(&ctx, "Fetch scope".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, ws.id.clone(), atlas_path.to_string_lossy().into()).unwrap();
+        let active =
+            add_local_repo(&ctx, ws.id.clone(), beacon_path.to_string_lossy().into()).unwrap();
+        set_active_repo(&ctx, ws.id.clone(), Some(active.id.clone())).unwrap();
+        assert_eq!(
+            atlas.refname_to_id("refs/remotes/origin/main").unwrap(),
+            initial_head
+        );
+
+        let missing = fetch(
+            &ctx,
+            &ws.id,
+            Some("missing repo"),
+            None,
+            None,
+            None,
+            None,
+            "invalid-target",
+        )
+        .unwrap_err();
+        assert_eq!(missing.code(), codes::usecases::REPO_NOT_FOUND);
+        assert_eq!(
+            atlas.refname_to_id("refs/remotes/origin/main").unwrap(),
+            initial_head
+        );
+        fetch(
+            &ctx,
+            &ws.id,
+            Some(&selected.id),
+            None,
+            None,
+            None,
+            None,
+            "atlas-fetch",
+        )
+        .unwrap();
+        assert_eq!(
+            atlas.refname_to_id("refs/remotes/origin/main").unwrap(),
+            remote_tip
+        );
+        assert_eq!(atlas.head().unwrap().target().unwrap(), initial_head);
+        assert_eq!(beacon.head().unwrap().target().unwrap(), beacon_head);
+        assert_eq!(
+            beacon.refname_to_id("refs/remotes/origin/main").unwrap(),
+            beacon_head
+        );
+        assert!(!atlas_path.join("upstream.txt").exists());
+        assert_eq!(
+            get_workspace(&ctx, ws.id).unwrap().last_active_repo_id,
+            Some(active.id)
+        );
+
+        drop(atlas);
+        drop(beacon);
+        drop(origin);
+        cleanup(&atlas_path);
+        cleanup(&beacon_path);
+        cleanup(&origin_path);
+    }
+
+    #[test]
     fn fetch_without_remote_succeeds_on_repo_without_remotes() {
         let ctx = fresh_ctx();
         let ws = create_workspace(&ctx, "Default".into()).unwrap();
@@ -4124,7 +4204,7 @@ mod tests {
             .expect("add_local_repo");
         set_active_repo(&ctx, ws.id.clone(), Some(repo_ref.id)).unwrap();
 
-        fetch(&ctx, &ws.id, None, None, None, None, "test-req")
+        fetch(&ctx, &ws.id, None, None, None, None, None, "test-req")
             .expect("no remotes means a silent no-op");
         cleanup(&tmp);
     }
@@ -4156,7 +4236,7 @@ mod tests {
         .expect("add_local_repo");
         set_active_repo(&ctx, ws.id.clone(), Some(repo_ref.id)).unwrap();
 
-        let err = fetch(&ctx, &ws.id, None, None, None, None, "test-req")
+        let err = fetch(&ctx, &ws.id, None, None, None, None, None, "test-req")
             .expect_err("bad remote must fail the batch");
         assert_eq!(err.category(), "Network");
 
@@ -4206,8 +4286,17 @@ mod tests {
         set_active_repo(&ctx, ws.id.clone(), Some(repo_ref.id)).unwrap();
 
         let cancel = Arc::new(std::sync::atomic::AtomicBool::new(true)); // pre-set
-        let err = fetch(&ctx, &ws.id, None, None, Some(cancel), None, "test-req")
-            .expect_err("cancelled batch must fail");
+        let err = fetch(
+            &ctx,
+            &ws.id,
+            None,
+            None,
+            None,
+            Some(cancel),
+            None,
+            "test-req",
+        )
+        .expect_err("cancelled batch must fail");
         assert_eq!(err.code(), crate::domain::error_codes::git::SYNC_CANCELLED);
 
         // The batch stopped at the first remote; origin was never reached.

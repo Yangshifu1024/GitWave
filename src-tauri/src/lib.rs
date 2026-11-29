@@ -1714,6 +1714,7 @@ async fn cmd_fetch(
             fetch(
                 local_ctx,
                 &ws_id,
+                None,
                 remote,
                 on_progress,
                 Some(cancel),
