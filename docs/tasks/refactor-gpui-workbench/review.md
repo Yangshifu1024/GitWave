@@ -679,3 +679,7 @@ Linux v0.12.2 从详情执行 Apply 后保留详情和 stash 条目，工作树�
 用约 2.2 MiB 的未跟踪文件触发预览上限，两个桌面应用均先显示上限提示。点击 Load a larger preview 后显示同一文件的补丁。通过辅助功能切换仓库会关闭来源仓库的详情；最小化后用 Git CLI 删除最后一条 stash，恢复窗口时列表刷新为静态标题。[扩展前](linux-stash-detail/gpui-bounded-preview.png) · [扩展后](linux-stash-detail/gpui-expanded-preview.png)
 
 本步覆盖 Linux 的只读路径。侧栏上方的 Branches 区域、详情中的操作按钮、原版的完整 diff 工具栏、遮罩和文字样式仍有差异。Windows 和 macOS 的只读详情回放有待接入。
+
+## 第七十八步 · macOS Stash 保存托管回放结果
+
+`f50f16c` 的 macOS v0.12.2 和 GPUI 回放均通过。对照了 Esc、重开时保留说明和选项、Enter 保存，以及包含未跟踪文件的保存路径。产物记录了两次 stash OID，并确认原 HEAD、Beacon 和预览数据库保持原值。[托管结果](linux-stash/hosted-result.json) · [macOS 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46310042269/job/141494136656)
