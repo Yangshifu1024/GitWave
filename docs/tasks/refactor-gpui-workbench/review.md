@@ -691,3 +691,7 @@ Linux v0.12.2 从详情执行 Apply 后保留详情和 stash 条目，工作树�
 ## 第八十步 · Windows Stash 保存回放定位修正
 
 安装修正后的 Windows 作业成功启动两个应用。GPUI 保存路径通过。Tauri 截图显示已输入 Draft fixture，但 830 px 高的实际客户区令标题取样漏掉字形，脚本在首次草稿判定停止。回放现相对 Stage new files 复选框定位输入栏。以 Windows 和 macOS 的两版实际截图核对了输入文字，空输入只识别到占位。修订后 Linux 双端完整回放通过，Windows 托管复验待完成。[Windows 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46310966147/job/141497015614)
+
+## 第八十一步 · Windows Stash 详情托管回放结果
+
+`d8b805f` 的 Windows v0.12.2 与 GPUI 均通过侧栏展开、默认 diff、未跟踪文件和大预览回放。Atlas 和 Beacon 的引用、stash 列表、暂存区、工作树及 GPUI 使用的预览数据库保持原值。该次作业覆盖只读详情，macOS 作业仍在排队。[托管结果](linux-stash-detail/hosted-result.json) · [Windows 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46312426177/job/141501647760)
