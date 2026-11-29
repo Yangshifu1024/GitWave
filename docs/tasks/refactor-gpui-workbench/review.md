@@ -707,3 +707,7 @@ Linux v0.12.2 从详情执行 Apply 后保留详情和 stash 条目，工作树�
 外部新增 stash 后，原确认不再适用。回放保留确认前后的两个对象，确认错误提示后返回已刷新的侧栏。错误框打开时无法通过辅助功能启动下层操作，切库会关闭来源仓库的错误框和确认框。用三条含重复 OID 的记录验证快速双击只移除所选条目。[失效条目提示](linux-stash-actions/gpui-stale-error.png)
 
 本步验证 Linux 的操作路径。完整 diff 工具栏、遮罩、字形和侧栏上方布局仍有差异。Windows 与 macOS 的操作回放有待接入。
+
+## 第八十四步 · Stash 操作托管回放入口
+
+`capture-startup.py --workspace-menu --stash-actions` 从侧栏 Apply，再走详情中的 Apply & delete 和 Delete。初始 Enter 会取消脏工作树提示和删除确认。显式继续时，回放确认原有的无关文件内容未变、各文件已恢复，并逐步核对所选和未选 stash 的 OID 及顺序。最后只剩未选条目，Atlas 的 HEAD、Beacon 和预览数据库均保持原值。Linux 双端通过，Windows 和 macOS 已纳入托管矩阵。[回放入口](stash_actions_replay.py) · [Linux 结果](linux-stash-actions/portable-result.json)
