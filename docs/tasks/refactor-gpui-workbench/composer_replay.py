@@ -156,7 +156,8 @@ def replay(handle, pid, screenshot, capture, *, atlas, result):
          lambda frame: "operation history" not in text(frame, (268, 246, 939, 574)))
 
     enter_changes("after-view-changes")
-    amend_box = (295, 680, 374, 790) if baseline else (419, 690, 507, 790)
+    # WebView2 fits the action row on one line and places Amend farther left.
+    amend_box = (236, 680, 374, 797) if baseline else (419, 690, 507, 790)
     amend_button = wait("amend-button", locate_word(amend_box, "amend"))
     click(amend_button)
     amend_title = "amend the most recent commit"

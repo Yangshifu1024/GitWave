@@ -1,0 +1,82 @@
+{
+  "system": "Windows-2025Server-10.0.26100-SP0",
+  "baseline": "v0.12.2",
+  "candidate": "3e05e2cabc5d637596b28e51c23f0a919fa55c7d",
+  "tauri": {
+    "git": {
+      "tree": "a985dbba089cb901252a4304bc65b7e57fbafae8",
+      "message": "Draft for Atlas\n\nBody kept",
+      "initial_head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+      "commits": 316,
+      "index_entries": {
+        "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+        "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+        "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+        "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+      },
+      "remaining": [
+        " M docs/checklist.txt",
+        "?? notes.txt"
+      ],
+      "worktree_files": {
+        "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1",
+        "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+        "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+      },
+      "beacon_head": "a14dadada2a66ff7d0e44f796e96bf0c6a9f004f",
+      "author": "GitWave Fixture <fixture@example.invalid>",
+      "other_refs": [
+        "842a86e45869d1248ba0c24b9add52fa7a8eb4a6 refs/heads/feature/localize",
+        "1c83c59480ea69ae45b23a3a9a09d36081e70ced refs/tags/review-base"
+      ]
+    },
+    "created_head": "65567a0f11c1b82fe8bba9c0412cf3ea28b94698",
+    "operation_history": "operation history 5:11:06 pm atlas commit succeeded 5:11:04 pm atlas commit failed",
+    "error": "RuntimeError: amend-button: expected the editor state to settle"
+  },
+  "gpui": {
+    "git": {
+      "tree": "a985dbba089cb901252a4304bc65b7e57fbafae8",
+      "message": "Draft for Atlas\n\nBody kept",
+      "initial_head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+      "commits": 316,
+      "index_entries": {
+        "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+        "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+        "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+        "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+      },
+      "remaining": [
+        " M docs/checklist.txt",
+        "?? notes.txt"
+      ],
+      "worktree_files": {
+        "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1",
+        "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+        "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+      },
+      "beacon_head": "a14dadada2a66ff7d0e44f796e96bf0c6a9f004f",
+      "author": "GitWave Fixture <fixture@example.invalid>",
+      "other_refs": [
+        "842a86e45869d1248ba0c24b9add52fa7a8eb4a6 refs/heads/feature/localize",
+        "1c83c59480ea69ae45b23a3a9a09d36081e70ced refs/tags/review-base"
+      ]
+    },
+    "created_head": "1ef43b711763efb5810091b961f67e14b2acf8c0",
+    "operation_history": "operation history 5:11:35 pm atlas commit succeeded 5:11:33 pm atlas commit failed",
+    "amended_head": "2dc8d6b35f2edd77f37747944f5ceb7c01333c4f",
+    "amend": {
+      "tree": "a985dbba089cb901252a4304bc65b7e57fbafae8",
+      "parent": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+      "message": "Revised Atlas subject",
+      "reflog": "commit (amend): Revised Atlas subject",
+      "prior_author_preserved": true,
+      "commits": 316
+    }
+  },
+  "preview_catalog_unchanged": true,
+  "first_run_error": {
+    "phase": "commit composer",
+    "error": "RuntimeError: tauri commit-composer: RuntimeError: amend-button: expected the editor state to settle"
+  }
+}

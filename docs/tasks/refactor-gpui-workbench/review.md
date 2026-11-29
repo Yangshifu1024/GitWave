@@ -375,3 +375,5 @@ Changes 在当前分支有提交时提供 Amend。确认弹窗先显示改写说
 Linux 两端按 Enter 保持确认窗，按 Esc 返回原草稿。再次打开后按三次 Tab、再按 Enter 进入 Amend 模式。无新暂存项时修改消息并提交，两端均保留原作者和时间、父提交、索引及树 f7b51e5，reflog 显示 commit (amend)。有 upstream 时两端均显示相同警告。在 1200 × 800 窗口的右侧测量列，普通弹窗浅色内区均为 y305–494，有警告时均为 y280–519。背景模糊与部分字形换行仍有差异。[Git 和截图坐标](linux-amend/result.json) · [原版警告](linux-amend/tauri-amend-upstream.png) · [预览警告](linux-amend/gpui-amend-upstream.png) · [键盘确认](linux-amend/gpui-amend-tab-3.png)
 
 Linux 自动回放在普通提交失败、重试和 History 定位后继续执行 Amend。两端完成 Esc 取消、键盘确认、无暂存项改写和 Git 结果对照，提交数保持 316。原生侧的竞争测试覆盖既有 index 锁、HEAD 锁、过期确认及 reflog。缺失父对象测试确认只有已登记的浅克隆边界会按 Git 规则视为根提交。
+
+3e05e2c 的三平台原生构建、Clippy 和 21 项测试均通过。macOS 两端完成普通提交和无新暂存项的 Amend，得到相同的树和父节点，保留各自原作者并记录改写。Windows 的 GPUI 完成同一流程，原版在普通提交后停在定位 Amend 按钮的步骤。该窗口的原版操作按钮排成一行，截图中的 Amend 位于 x270，Linux 原版位于 x331。已扩大原版按钮的识别区并用原始截图确认读到按钮，Windows 原版的实际改写待复测。[三端构建](https://github.com/Yangshifu1024/GitWave/actions/runs/46287860949) · [macOS 改写结果](macos-amend/result.json) · [Windows 原版按钮](windows-amend/3e05e2c-tauri-amend-button-failure.png) · [托管运行](https://github.com/Yangshifu1024/GitWave/actions/runs/46287860901)
