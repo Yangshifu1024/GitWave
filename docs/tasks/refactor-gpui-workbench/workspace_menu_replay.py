@@ -274,6 +274,17 @@ def workbench_crop(frame, bounds, *, baseline, mac_width, scale):
                             for origin, value in zip((x, y, x, y), bounds)))
 
 
+def status_region(frame, *, mac_width, scale):
+    left, bottom = 0, frame.height
+    if mac_width:
+        box = frame.convert("L").point(lambda value: 255 if value > 144 else 0).getbbox()
+        if not box:
+            return None
+        left, _, right, bottom = box
+        scale = (right - left) / mac_width
+    return frame.crop((left, bottom - round(40 * scale), left + round(495 * scale), bottom))
+
+
 def menu_region(image, baseline, mac_window_width=None, toolbar=False, rows=1):
     # macOS captures include a black shadow margin. Excluding it also allows OCR
     # to recover light gray disabled text. Locate the actual window on every frame.

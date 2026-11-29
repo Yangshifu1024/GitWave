@@ -641,3 +641,7 @@ Linux 原版确认框默认显示 Remote `origin`、Branch `main`、To `origin/m
 当只剩未跟踪文件且取消勾选时，两端都显示无可保存更改的错误，Dismiss 后保留保存框。外部清空工作树再提交会显示同一错误。保存框关闭后才遇到失败，原仓库仍活动时显示错误框；已经切库时通过状态栏反馈。慢写期间重开同一仓库的保存框，完成后关闭并清空说明。切到 Beacon 已写入的新草稿可在 Atlas 保存结束后继续编辑，取消并重开仍保留。[Tauri 错误](linux-stash/tauri-no-tracked-error.png) · [GPUI 错误](linux-stash/gpui-no-tracked-error.png) · [后台错误](linux-stash/gpui-late-error.png)
 
 本步覆盖 Linux 的保存操作。遮罩、字形和嵌套错误框退出后第二次 Esc 的行为仍有差异。GPUI 在同步或本地写入繁忙时可以编辑草稿，保存按钮等写入空闲后启用。Windows 和 macOS 的保存回放，以及 Stash 列表、详情、Apply、Apply & delete 和 Delete 有待接入。
+
+## 第七十一步 · Stash 保存托管回放入口
+
+`capture-startup.py --workspace-menu --stash-save` 在独立夹具对照 Esc、草稿保留、Enter 保存和选中未跟踪文件后点击保存。除了 UI，回放检查两个 stash 的第一父提交和原 HEAD 一致，第二父提交的树与原 index 一致，以及第三父提交只在包含未跟踪文件时出现。Atlas 的引用、暂存区和工作树按步骤检查，Beacon 与预览数据库保持原值。Linux 双端通过，Windows 与 macOS 已纳入托管矩阵。共享状态栏取样后，Linux 的双端 Push 回放也通过。[回放入口](stash_save_replay.py) · [Linux 结果](linux-stash/portable-result.json)

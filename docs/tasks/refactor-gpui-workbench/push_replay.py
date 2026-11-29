@@ -8,7 +8,7 @@ from index_replay import git, words
 from merge_conflict_replay import blue, colored_button
 from pull_replay import add_remote, branch_tip, commit_files
 from workspace_menu_replay import (client_scale, controls, mac_window_width, menu_region,
-                                   ocr_text, workbench_crop)
+                                   ocr_text, status_region, workbench_crop)
 from workspace_selection_replay import press_mac_footer, run_isolated
 
 HISTORY = (245, 82, 1188, 245)
@@ -62,17 +62,8 @@ def replay(handle, pid, screenshot, capture, *, atlas, result):
 
     def pushed(stage, expected_refs):
         def matches(frame):
-            if width:
-                box = frame.convert("L").point(lambda value: 255 if value > 144 else 0).getbbox()
-                if not box:
-                    return False
-                left, _, right, bottom = box
-                factor = (right - left) / width
-            else:
-                left, bottom, factor = 0, frame.height, scale
-            footer = frame.crop((left, bottom - round(40 * factor),
-                                 left + round(495 * factor), bottom))
-            return ("pushed to origin" in " ".join(ocr_text(footer).split())
+            footer = status_region(frame, mac_width=width, scale=scale)
+            return (footer is not None and "pushed to origin" in " ".join(ocr_text(footer).split())
                     and remote_refs() == expected_refs)
         wait(stage, matches)
 

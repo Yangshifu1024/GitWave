@@ -225,12 +225,14 @@ def main():
                          help="Compare Pull confirmation and integration against disposable remotes")
     fixture.add_argument("--push", action="store_true",
                          help="Compare Push confirmation, tags, and Force Push against disposable remotes")
+    fixture.add_argument("--stash-save", action="store_true",
+                         help="Compare saving staged, unstaged, and untracked work in disposable repositories")
     args = parser.parse_args()
     args.output = args.output.resolve()
     uses_fixture = (args.workspace_selection or args.index_edit or args.commit_composer
                     or args.partial_stage or args.file_context or args.gitignore_editor
                     or args.merge_conflict or args.finish_merge or args.conflict_ai or args.fetch_auth
-                    or args.pull or args.push)
+                    or args.pull or args.push or args.stash_save)
     if uses_fixture and sys.platform == "linux":
         with tempfile.TemporaryDirectory(prefix="gitwave-selection-profile-") as temp:
             for kind in ("DATA", "CONFIG", "CACHE", "STATE"):
@@ -402,6 +404,15 @@ def capture_profiles(args, parser):
                 save()
 
             run(args.baseline, args.candidate, database, backup, args.output, capture, save_push)
+        if args.stash_save:
+            from stash_save_replay import run
+            phase = "stash save"
+
+            def save_stash(result):
+                info["stash_save"] = result
+                save()
+
+            run(args.baseline, args.candidate, database, backup, args.output, capture, save_stash)
     except Exception as error:
         info["failure"] = {"phase": phase, "error": f"{type(error).__name__}: {error}"}
         raise
