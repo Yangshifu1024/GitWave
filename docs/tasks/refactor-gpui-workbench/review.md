@@ -281,3 +281,5 @@ Signals 同时显示 2 个未推送提交、无冲突残留、3 个变更文件�
 本步覆盖本地读操作。AI 的提示预览与总结按钮、合并时推低侧栏 41px 的横幅，以及 macOS 和 Windows 的健康面板实机逐项对照仍待完成。独立预览已有 19 项 Rust 测试，包括 JavaScript 文件大小舍入的回归用例。
 
 冷实例首次失败后，切出再切回，GPUI 先显示 Measuring…，在同一仓库修复索引后自动恢复 Clean。原版的提示外观和展开后 Tab 到 AI 操作的焦点顺序仍有差别。[重新进入时](linux-repo-health/gpui-cold-remount.txt) · [自动恢复后](linux-repo-health/gpui-cold-recovery.txt)
+
+macOS 原版通过 AXPress 打开后，已实际完成全部七态；直接点按仍只留下悬停。GPUI 查找按钮时只检查了一次辅助功能树。Kit 首次被辅助技术查询时会返回占位窗口，再异步发布控件。回放改为最多等待五秒重新获取焦点窗口及控件；同时由捕获进程持有测试显示模式，并输出点击时的显示器与窗口边界。Windows 在同轮再次通过。[原始截图与结果](https://github.com/Yangshifu1024/GitWave/actions/runs/46275871621)

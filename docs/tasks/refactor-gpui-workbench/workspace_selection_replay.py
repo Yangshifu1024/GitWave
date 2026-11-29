@@ -79,21 +79,31 @@ def press_mac_footer(pid):
         return value if error == 0 else None
 
     app = ax.AXUIElementCreateApplication(pid)
-    window = attribute(app, "AXFocusedWindow")
-    if window is None:
-        raise RuntimeError(f"No accessible foreground window for replay PID {pid}")
-    pending = [window]
-    while pending:
-        element = pending.pop()
-        if attribute(element, "AXRole") == "AXButton" and any(
-            attribute(element, name) == "Operation history"
-            for name in ("AXTitle", "AXDescription")
-        ):
-            if ax.AXUIElementPerformAction(element, "AXPress") == 0:
-                return
-            raise RuntimeError("The Operation history button rejected AXPress")
-        pending.extend(attribute(element, "AXChildren") or [])
-    raise RuntimeError("The replay window has no accessible Operation history button")
+    from Foundation import NSDate, NSRunLoop
+    deadline = time.monotonic() + 5
+    counts = []
+    while True:
+        window = attribute(app, "AXFocusedWindow")
+        pending = [window] if window is not None else []
+        buttons = []
+        count = 0
+        while pending:
+            element = pending.pop()
+            count += 1
+            if attribute(element, "AXRole") == "AXButton":
+                labels = [attribute(element, name) for name in ("AXTitle", "AXDescription")]
+                buttons.extend(str(value) for value in labels if value)
+                if "Operation history" in labels:
+                    if ax.AXUIElementPerformAction(element, "AXPress") == 0:
+                        return
+                    raise RuntimeError("The Operation history button rejected AXPress")
+            pending.extend(attribute(element, "AXChildren") or [])
+        counts.append(count)
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"Operation history missing from AX tree: nodes={counts}, buttons={buttons}")
+        # GPUI returns a placeholder tree for the first accessibility request
+        # and publishes the controls on a later frame.
+        NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.2))
 
 
 def switch_workspaces(handle, pid, target, capture):

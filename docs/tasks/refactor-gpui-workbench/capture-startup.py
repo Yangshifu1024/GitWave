@@ -215,6 +215,8 @@ def main():
         if not (os.environ.get("GITHUB_ACTIONS") == "true" and hosted and runner_temp
                 and args.output.resolve().is_relative_to(Path(runner_temp).resolve())):
             parser.error("Populated desktop replay requires a disposable GitHub-hosted macOS or Windows runner")
+        from replay_display import prepare
+        prepare()
     capture_profiles(args, parser)
 
 

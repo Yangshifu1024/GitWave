@@ -132,6 +132,9 @@ def controls(handle, pid, baseline):
             else:
                 point = (bounds["X"] + (120 if baseline else 65),
                          bounds["Y"] + (18 if baseline else 48))
+            if footer:
+                display = Quartz.CGDisplayBounds(Quartz.CGMainDisplayID())
+                print(f"Footer point={point}, window={dict(bounds)}, display={display}", flush=True)
             if not visible_at(point):
                 raise RuntimeError(f"Another window covers the target control: {input_diagnostics()}")
             Quartz.CGWarpMouseCursorPosition(point)

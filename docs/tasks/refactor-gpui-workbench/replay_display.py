@@ -56,7 +56,7 @@ def windows():
     print("Driver has no larger display mode", flush=True)
 
 
-if __name__ == "__main__":
+def prepare():
     import os
     if os.environ.get("GITWAVE_REPLAY_RUNNER_KIND") != "github-hosted":
         raise SystemExit("Display setup is only used on a disposable hosted runner")
