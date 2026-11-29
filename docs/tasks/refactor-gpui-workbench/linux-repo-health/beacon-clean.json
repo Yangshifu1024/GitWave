@@ -1,5 +1,5 @@
 {
-  "candidate": "de81d35a346ddb194ffa44eef8f1a87ced0ecdbf",
+  "candidate": "0171e32daade1df72f9965556c4deb28bb2c87c4",
   "baseline": "v0.12.2",
   "system": "Linux-6.18.57-x86_64-with-glibc2.41",
   "gpui": {

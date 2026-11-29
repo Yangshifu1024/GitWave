@@ -40,7 +40,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-gpui -> target
-      - run: cargo build --locked --features desktop-replay --manifest-path src-gpui/Cargo.toml
+      - run: cargo build --locked --manifest-path src-gpui/Cargo.toml
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"

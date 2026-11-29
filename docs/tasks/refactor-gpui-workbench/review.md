@@ -307,3 +307,13 @@ de81d35 的 Windows 弹窗完整复跑和三平台原生构建测试通过，mac
 Windows 两端通过逐行取值和 Space 收起。macOS 两端点击展开后，六行取值全部一致，原版通过 Space 收起，原生版仍显示明细。原生弹窗收到 Enter、Tab、Esc 时均处在正确的具名组，GPUI 的派发结果均没有匹配动作，Tab 后内部焦点仍是标题组。Linux 同一序列有匹配动作并将内部焦点移到 Close。回放现显式构造无修饰键的 Quartz 事件，并记录事件初始标志与实际送达应用的导航键修饰状态，用来区分宿主输入和产品行为。[Windows 两端](windows-repo-health/beacon-clean.json) · [托管逐步记录](https://github.com/Yangshifu1024/GitWave/actions/runs/46278212389)
 
 在 1× 的 macOS 截图中，以工具栏起点为 y0，按灰度 <150 读取六行值列首个字形像素。Tauri 为 y206、226、247、268、289、310，原生版为 y206、226、248、270、292、313。原版相邻行按 21pt 前进，原生版此前使用 21.75pt。此次只调整 macOS 的行距；候选版本仍需用同一夹具复测六行坐标。[macOS 原版](macos-repo-health/tauri-beacon-clean.png) · [修改前原生版](macos-repo-health/gpui-beacon-clean.png)
+
+### 操作记录七态、干净仓库六项指标的三端结果
+
+0171e32 的 Linux、macOS、Windows 两端均完成鼠标开窗、初始 Enter 保持、Tab 后 Enter 关闭、Space 重开、Esc 关闭、再次 Space 重开与最终 Esc 关闭。各平台预览副本的文件和 SQL 内容摘要均保持一致。[Linux 操作记录](linux-operation-history/environment.json) · [macOS 操作记录](macos-operation-history/environment.json) · [Windows 操作记录](windows-operation-history/environment.json)
+
+三个系统的原版和原生版均以鼠标展开 Repo health，从六行各自读取与夹具一致的值，再用 Space 收起。macOS 改为 21pt 行距后，按相同阈值复测首个字形像素，六行 y206、226、247、268、289、310 全部对齐。[Linux 健康面板](linux-repo-health/beacon-clean.json) · [macOS 健康面板](macos-repo-health/beacon-clean.json) · [Windows 健康面板](windows-repo-health/beacon-clean.json) · [托管回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46279004009)
+
+macOS 的合成键曾继承标志 0x20000000。两条事件边都显式清零后，GPUI 收到无修饰键，派发前后的内部焦点及动作与画面一致。应用级 AX 查询仍只返回窗口，后续回放先读取真实控件树，再并列记录控件本身的 AXFocused 和应用级 AXFocusedUIElement。完成按键诊断后，工作流恢复测试默认桌面二进制。
+
+三端均已通过鼠标打开。今后若 macOS 需要 AXPress 才能打开，仍留存独立的键盘诊断，但鼠标验收会失败。

@@ -79,14 +79,45 @@ def mac_ax_attribute(element, name):
     return value if error == 0 else None
 
 
-def mac_focus(pid):
+def mac_window_nodes(app):
+    window = mac_ax_attribute(app, "AXFocusedWindow")
+    pending = [window] if window is not None else []
+    while pending:
+        element = pending.pop()
+        yield element
+        pending.extend(mac_ax_attribute(element, "AXChildren") or [])
+
+
+def mac_focus(pid, control=None):
     import ApplicationServices as ax
 
-    element = mac_ax_attribute(ax.AXUIElementCreateApplication(pid), "AXFocusedUIElement")
-    if element is None:
-        return {}
-    return {key: str(value) for key in ("AXRole", "AXTitle", "AXDescription")
-            if (value := mac_ax_attribute(element, key))}
+    app = ax.AXUIElementCreateApplication(pid)
+    info = {}
+    if control:
+        # Walking the content view activates the GPUI accessibility tree.
+        # Query the actual control as well as AppKit's app-level focused element.
+        deadline = time.monotonic() + 3
+        while True:
+            matches = []
+            count = 0
+            for node in mac_window_nodes(app):
+                count += 1
+                role = mac_ax_attribute(node, "AXRole")
+                if role not in ("AXButton", "AXGroup"):
+                    continue
+                name = mac_ax_attribute(node, "AXTitle") or mac_ax_attribute(node, "AXDescription")
+                if name == control:
+                    focused = mac_ax_attribute(node, "AXFocused")
+                    matches.append({"role": str(role), "focused": None if focused is None else bool(focused)})
+            if matches or time.monotonic() >= deadline:
+                break
+            time.sleep(0.2)
+        info.update(control=control, matches=matches, node_count=count)
+    element = mac_ax_attribute(app, "AXFocusedUIElement")
+    if element is not None:
+        info.update({key: str(value) for key in ("AXRole", "AXTitle", "AXDescription")
+                     if (value := mac_ax_attribute(element, key))})
+    return info
 
 
 def press_mac_footer(pid):
@@ -97,12 +128,9 @@ def press_mac_footer(pid):
     deadline = time.monotonic() + 5
     counts = []
     while True:
-        window = mac_ax_attribute(app, "AXFocusedWindow")
-        pending = [window] if window is not None else []
         buttons = []
         count = 0
-        while pending:
-            element = pending.pop()
+        for element in mac_window_nodes(app):
             count += 1
             if mac_ax_attribute(element, "AXRole") == "AXButton":
                 labels = [mac_ax_attribute(element, name) for name in ("AXTitle", "AXDescription")]
@@ -111,7 +139,6 @@ def press_mac_footer(pid):
                     if ax.AXUIElementPerformAction(element, "AXPress") == 0:
                         return
                     raise RuntimeError("The Operation history button rejected AXPress")
-            pending.extend(mac_ax_attribute(element, "AXChildren") or [])
         counts.append(count)
         if time.monotonic() >= deadline:
             raise RuntimeError(f"Operation history missing from AX tree: nodes={counts}, buttons={buttons}")
@@ -278,14 +305,14 @@ def switch_workspaces(handle, pid, target, capture, seen):
         time.sleep(0.6)
         log_state("log-root-enter", True)
         if sys.platform == "darwin":
-            seen["log-focus"] = {"before-tab": mac_focus(pid)}
+            seen["log-focus"] = {"before-tab": mac_focus(pid, "Operation history")}
         press("tab")
         if sys.platform == "darwin":
             capture(handle).save(target.with_name(f"{target.stem}-log-after-tab.png"))
-            seen["log-focus"]["after-tab"] = mac_focus(pid)
+            seen["log-focus"]["after-tab"] = mac_focus(pid, "Close")
         press("enter")
         if sys.platform == "darwin":
-            seen["log-focus"]["after-enter"] = mac_focus(pid)
+            seen["log-focus"]["after-enter"] = mac_focus(pid, "Operation history")
         log_state("log-close-enter", False)
         press("space")
         log_state("log-reopen", True)
@@ -312,6 +339,8 @@ def switch_workspaces(handle, pid, target, capture, seen):
             except Exception as probe_error:
                 seen["log-escape-after-failure"] = {"error": str(probe_error)}
         raise
+    if entry != "mouse":
+        raise RuntimeError("Operation history required an accessibility action after the mouse click")
     if "health-error" in seen:
         raise RuntimeError(seen["health-error"])
     return seen

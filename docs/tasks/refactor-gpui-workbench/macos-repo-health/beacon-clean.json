@@ -1,10 +1,10 @@
 {
-  "candidate": "e08cb87e169858670992a9df8667e4897a7da73c",
+  "candidate": "0171e32daade1df72f9965556c4deb28bb2c87c4",
   "baseline": "v0.12.2",
   "system": "macOS-15.8.2-arm64-arm-64bit",
   "gpui": {
     "health-open": [
-      "unpushed no upstream conflict residue none 0 dirty files stale branches none (30 days) large files none (>1 mb) branches / tags 1/0"
+      "unpushed no upstream conflict residue none dirty files 0 stale branches none (30 days) large files none (>1 mb) branches / tags 1/0"
     ],
     "health-unpushed": "no upstream",
     "health-residue": "none",
@@ -12,7 +12,10 @@
     "health-stale": "none (30 days)",
     "health-large": "none (>1 mb)",
     "health-refs": "1/0",
-    "health-error": "RuntimeError: health-closed: expected [(), ('beacon ready',)], saw ['unpushed no upstream conflict residue none 0 dirty files stale branches none (30 days) large files none (>1 mb) branches / tags 1/0', '4. < history & main q. search commits v\u201d focus diff 0 @ beacon ready main 1 upstream none fe) 30 days)']"
+    "health-closed": [
+      "",
+      "4. \u00a2 history & main q. search commits v\u201d focus diff @ beacon ready main 0"
+    ]
   },
   "tauri": {
     "health-open": [
