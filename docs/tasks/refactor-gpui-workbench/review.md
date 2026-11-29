@@ -633,3 +633,11 @@ Linux 原版确认框默认显示 Remote `origin`、Branch `main`、To `origin/m
 ## 第六十九步 · Push macOS 托管回放结果
 
 同一提交 `5a197fb` 的 macOS Tauri 与 GPUI 回放均通过。两个应用的默认确认、标签勾选和显式 Force 均以实际裸远端的引用验证，两端各有三次成功和一次失败。对照也核对了 Atlas 的本地分支、标签和工作树、Beacon 及 GPUI 使用的数据副本。Push 的确认、标签和 Force 场景在 Linux、Windows、macOS 均已回放。HTTP 凭据和上传前取消的 Push 证据仍来自 Linux。[托管结果](linux-push/hosted-result.json) · [macOS 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46308196573/job/141488308821)
+
+## 第七十步 · GPUI Stash 保存与错误反馈
+
+标题栏接通 Save stash，说明框自动聚焦，初始勾选“Stage new files”。Linux 两端通过 Enter 和按钮保存，核对了暂存树、工作树、未跟踪文件及 stash 的父提交与顺序。Esc 后重开保留草稿和选项，成功后清空说明、保留选项。连续按 Enter 只创建一次 stash。[GPUI 保存框](linux-stash/gpui-dialog.png) · [仓库与文件证据](linux-stash/result.json)
+
+当只剩未跟踪文件且取消勾选时，两端都显示无可保存更改的错误，Dismiss 后保留保存框。外部清空工作树再提交会显示同一错误。保存框关闭后才遇到失败，原仓库仍活动时显示错误框；已经切库时通过状态栏反馈。慢写期间重开同一仓库的保存框，完成后关闭并清空说明。切到 Beacon 已写入的新草稿可在 Atlas 保存结束后继续编辑，取消并重开仍保留。[Tauri 错误](linux-stash/tauri-no-tracked-error.png) · [GPUI 错误](linux-stash/gpui-no-tracked-error.png) · [后台错误](linux-stash/gpui-late-error.png)
+
+本步覆盖 Linux 的保存操作。遮罩、字形和嵌套错误框退出后第二次 Esc 的行为仍有差异。GPUI 在同步或本地写入繁忙时可以编辑草稿，保存按钮等写入空闲后启用。Windows 和 macOS 的保存回放，以及 Stash 列表、详情、Apply、Apply & delete 和 Delete 有待接入。

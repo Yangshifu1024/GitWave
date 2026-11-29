@@ -110,11 +110,20 @@ pub fn checkbox(
     checked: bool,
     on_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
 ) -> gpui_kit::base::Checkbox {
+    let label = label.into();
+    checkbox_control(id, label.clone(), checked, on_change).child(label)
+}
+
+pub fn checkbox_control(
+    id: &'static str,
+    label: impl Into<SharedString>,
+    checked: bool,
+    on_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
+) -> gpui_kit::base::Checkbox {
     use gpui_kit::base::{Checkbox, CheckboxState};
 
-    let label = label.into();
     Checkbox::new(id)
-        .accessibility_label(label.clone())
+        .accessibility_label(label.into())
         .checked(checked)
         .flex()
         .items_center()
@@ -141,7 +150,6 @@ pub fn checkbox(
                     )
                 }),
         )
-        .child(label)
         .on_change(move |state, _, window, cx| {
             on_change(&(state == CheckboxState::Checked), window, cx)
         })

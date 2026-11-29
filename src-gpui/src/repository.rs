@@ -15,7 +15,7 @@ use gitwave_core::{
         sync_ops,
         use_cases::{
             DiffPreviewRequest, commit, discard_changes, fetch, get_diff_preview, ignore_path,
-            pull, push, selected_repo_path, stage_files, unstage_files,
+            pull, push, save_stash, selected_repo_path, stage_files, unstage_files,
         },
     },
     domain::{
@@ -306,6 +306,55 @@ impl RepoView {
         self.poll.is_some()
             && self.tracking_counts().is_some()
             && self.index_write != IndexWrite::Writing
+    }
+
+    pub fn can_stash(&self, cx: &App) -> bool {
+        self.poll.is_some()
+            && self
+                .status
+                .as_ref()
+                .is_some_and(|copy| !copy.files.is_empty())
+            && !self.conflicts.read(cx).has_unresolved()
+    }
+
+    pub fn can_save_stash(&self, cx: &App) -> bool {
+        self.poll.is_some() && self.can_start_index_write() && !status::is_sync_busy(cx)
+    }
+
+    pub fn start_stash(
+        &mut self,
+        message: Option<String>,
+        include_untracked: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Result<String, AppError>>> {
+        if !self.can_save_stash(cx) || !status::begin_local_write(locale::sync("savingStash"), cx) {
+            return None;
+        }
+        self.begin_write();
+        self.write_error = None;
+        cx.notify();
+        let target = self.target.clone();
+        Some(cx.background_executor().spawn(async move {
+            save_stash(
+                &target.core,
+                &target.workspace,
+                Some(&target.repo),
+                message,
+                include_untracked,
+            )
+        }))
+    }
+
+    pub fn finish_stash(&mut self, saved: bool, cx: &mut Context<Self>) -> bool {
+        status::end_sync(cx);
+        if saved {
+            status::notice(text("stash", "saved"), true, cx);
+            if let Some(panel) = &self.health {
+                panel.update(cx, |panel, cx| panel.invalidate(cx));
+            }
+        }
+        self.refresh_after_write(cx);
+        self.poll.is_some()
     }
 
     pub fn open_pull(&self, window: &mut Window, cx: &mut Context<Self>) {

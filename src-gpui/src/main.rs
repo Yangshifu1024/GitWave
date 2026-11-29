@@ -29,6 +29,7 @@ mod repository;
 mod revisions;
 mod search;
 mod split;
+mod stash_dialog;
 mod status;
 mod ui;
 mod workspace_menu;
@@ -36,7 +37,7 @@ mod workspace_menu;
 use anyhow::{Context as _, Result};
 use data::Catalog;
 use gitwave_core::domain::workspace::RepoStatus;
-use gpui_kit::{prelude::*, *};
+use gpui_kit::{component::WindowExt, prelude::*, *};
 use history::Repository;
 use repository::RepoView;
 use std::{collections::HashMap, path::PathBuf};
@@ -47,6 +48,7 @@ struct Workbench {
     tabs: repo_tabs::RepoTabs,
     catalog: Catalog,
     layout: Entity<split::Layout>,
+    stash_draft: Entity<stash_dialog::Draft>,
     workspace: Option<usize>,
     active: Option<usize>,
     opening: Option<Task<()>>,
@@ -69,6 +71,7 @@ impl Workbench {
             menu: workspace_menu::WorkspaceMenu::new(catalog.workspaces.len(), cx),
             catalog,
             layout,
+            stash_draft: cx.new(|_| stash_dialog::Draft::default()),
             workspace: None,
             active: None,
             opening: None,
@@ -186,9 +189,13 @@ impl Workbench {
     }
 }
 
-fn sync_button(operation: &'static str, glyph: &str, disabled: bool) -> gpui_kit::base::Button {
-    let label = locale::sync(operation);
-    gpui_kit::base::Button::new(operation)
+fn toolbar_button(
+    id: &'static str,
+    label: &'static str,
+    glyph: &str,
+    disabled: bool,
+) -> gpui_kit::base::Button {
+    gpui_kit::base::Button::new(id)
         .accessibility_label(label)
         .disabled(disabled)
         .when(disabled, |button| button.opacity(0.4))
@@ -221,6 +228,11 @@ impl Render for Workbench {
         let fetch_target = active.clone();
         let pull_target = active.clone();
         let push_target = active.clone();
+        let stash_target = active.clone();
+        let stash_draft = self.stash_draft.clone();
+        let stash_disabled = !active
+            .as_ref()
+            .is_some_and(|view| view.read(cx).can_stash(cx));
         let sync_busy = status::is_sync_busy(cx);
         let (ahead, behind) = active
             .as_ref()
@@ -241,6 +253,27 @@ impl Render for Workbench {
             .child(self.workspace_menu(window, cx))
             .child(div().flex_1())
             .child(
+                toolbar_button(
+                    "stash",
+                    locale::changes("stash", "title"),
+                    "archive",
+                    stash_disabled,
+                )
+                .accessibility_label(locale::changes("stash", "buttonTitle"))
+                .mr(px(6.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(rgb(0xdbdbdd))
+                .on_click(move |_, window, cx| {
+                    if let Some(target) = &stash_target
+                        && target.read(cx).can_stash(cx)
+                        && !window.has_active_dialog(cx)
+                    {
+                        stash_dialog::open(target.downgrade(), stash_draft.clone(), window, cx);
+                    }
+                }),
+            )
+            .child(
                 div()
                     .flex_none()
                     .flex()
@@ -249,8 +282,9 @@ impl Render for Workbench {
                     .border_1()
                     .border_color(rgb(0xdbdbdd))
                     .child(
-                        sync_button(
+                        toolbar_button(
                             "fetch",
+                            locale::sync("fetch"),
                             "arrow-down-up",
                             fetch_target.is_none() || sync_busy,
                         )
@@ -262,29 +296,39 @@ impl Render for Workbench {
                         }),
                     )
                     .child(
-                        sync_button("pull", "arrow-down", branch_sync_disabled)
-                            .w(px(102.))
-                            .border_l_1()
-                            .border_color(rgb(0xdbdbdd))
-                            .child(sync_count(behind))
-                            .on_click(move |_, window, cx| {
-                                if let Some(view) = &pull_target {
-                                    view.update(cx, |repo, cx| repo.open_pull(window, cx));
-                                }
-                            }),
+                        toolbar_button(
+                            "pull",
+                            locale::sync("pull"),
+                            "arrow-down",
+                            branch_sync_disabled,
+                        )
+                        .w(px(102.))
+                        .border_l_1()
+                        .border_color(rgb(0xdbdbdd))
+                        .child(sync_count(behind))
+                        .on_click(move |_, window, cx| {
+                            if let Some(view) = &pull_target {
+                                view.update(cx, |repo, cx| repo.open_pull(window, cx));
+                            }
+                        }),
                     )
                     .child(
-                        sync_button("push", "arrow-up", branch_sync_disabled)
-                            .w(px(108.))
-                            .rounded_r(px(6.))
-                            .border_l_1()
-                            .border_color(rgb(0xdbdbdd))
-                            .child(sync_count(ahead))
-                            .on_click(move |_, window, cx| {
-                                if let Some(view) = &push_target {
-                                    view.update(cx, |repo, cx| repo.open_push(window, cx));
-                                }
-                            }),
+                        toolbar_button(
+                            "push",
+                            locale::sync("push"),
+                            "arrow-up",
+                            branch_sync_disabled,
+                        )
+                        .w(px(108.))
+                        .rounded_r(px(6.))
+                        .border_l_1()
+                        .border_color(rgb(0xdbdbdd))
+                        .child(sync_count(ahead))
+                        .on_click(move |_, window, cx| {
+                            if let Some(view) = &push_target {
+                                view.update(cx, |repo, cx| repo.open_push(window, cx));
+                            }
+                        }),
                     ),
             );
         let tabs = self.workspace.map(|_| self.repo_tabs(window, cx));

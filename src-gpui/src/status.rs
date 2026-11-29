@@ -43,7 +43,7 @@ impl Global for Notice {}
 enum SyncStatus {
     #[default]
     Idle,
-    Running(SharedString, CancelFlag),
+    Running(SharedString, Option<CancelFlag>),
     Credentials,
 }
 
@@ -143,9 +143,18 @@ pub fn begin_sync(progress: SharedString, cx: &mut App) -> Option<CancelFlag> {
         return None;
     }
     let flag = CancelFlag::default();
-    *cx.global_mut::<SyncStatus>() = SyncStatus::Running(progress, flag.clone());
+    *cx.global_mut::<SyncStatus>() = SyncStatus::Running(progress, Some(flag.clone()));
     cx.refresh_windows();
     Some(flag)
+}
+
+pub fn begin_local_write(progress: &'static str, cx: &mut App) -> bool {
+    if is_sync_busy(cx) {
+        return false;
+    }
+    *cx.global_mut::<SyncStatus>() = SyncStatus::Running(progress.into(), None);
+    cx.refresh_windows();
+    true
 }
 
 pub fn await_sync_credentials(cx: &mut App) {
@@ -192,14 +201,16 @@ fn show_notice(text: impl Into<SharedString>, color: u32, cx: &mut App) {
 
 pub fn footer(branch: Option<&str>, cx: &App) -> impl IntoElement + use<> {
     let notice = cx.global::<Notice>().message.clone();
-    let running = match cx.global::<SyncStatus>() {
-        SyncStatus::Running(progress, flag) => Some((progress, flag)),
-        _ => None,
+    let (running, cancel) = match cx.global::<SyncStatus>() {
+        SyncStatus::Running(progress, flag) => (
+            Some(progress.clone()),
+            flag.as_ref()
+                .filter(|flag| !flag.load(Ordering::Relaxed))
+                .map(|flag| (progress.clone(), flag.clone())),
+        ),
+        _ => (None, None),
     };
-    let cancel = running
-        .filter(|(_, flag)| !flag.load(Ordering::Relaxed))
-        .map(|(progress, flag)| (progress.clone(), flag.clone()));
-    let (status, color) = if let Some((progress, _)) = running {
+    let (status, color) = if let Some(ref progress) = running {
         (progress.clone(), rgb(0x0485f7))
     } else {
         notice.clone().unwrap_or_else(|| {
@@ -257,7 +268,7 @@ pub fn footer(branch: Option<&str>, cx: &App) -> impl IntoElement + use<> {
                             .bg(color),
                     )
                 })
-                .when_some(running, |bar, (progress, _)| {
+                .when_some(running, |bar, progress| {
                     bar.child(
                         div()
                             .id("remote-sync-progress")

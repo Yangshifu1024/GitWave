@@ -217,6 +217,10 @@ impl Panel {
         self.open && self.snapshot.active()
     }
 
+    pub fn has_unresolved(&self) -> bool {
+        !self.snapshot.files.is_empty()
+    }
+
     fn reset_view(&mut self) {
         self.file_request += 1;
         self.selected = None;
