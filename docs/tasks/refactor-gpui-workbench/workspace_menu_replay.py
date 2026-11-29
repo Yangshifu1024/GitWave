@@ -53,7 +53,8 @@ def controls(handle, pid, baseline):
         def press(key):
             name = {"enter": "Return", "escape": "Escape", "down": "Down", "g": "g", "o": "o",
                     "tab": "Tab", "space": "space", "home": "Home", "end": "End",
-                    "pageup": "Prior", "pagedown": "Next"}[key]
+                    "pageup": "Prior", "pagedown": "Next", "paste": "Control_L+v",
+                    "submit": "Control_L+Return", "submit-shift": "Control_L+Shift_L+Return"}[key]
             check_focus()
             subprocess.run(["xdotool", "key", name], check=True)
 
@@ -109,10 +110,21 @@ def controls(handle, pid, baseline):
                 "tab": win32con.VK_TAB, "space": win32con.VK_SPACE,
                 "home": win32con.VK_HOME, "end": win32con.VK_END,
                 "pageup": win32con.VK_PRIOR, "pagedown": win32con.VK_NEXT,
+                "paste": ord("V"), "submit": win32con.VK_RETURN, "submit-shift": win32con.VK_RETURN,
             }[key]
             flags = win32con.KEYEVENTF_EXTENDEDKEY if key in ("home", "end", "down", "pageup", "pagedown") else 0
-            win32api.keybd_event(code, 0, flags, 0)
-            win32api.keybd_event(code, 0, flags | win32con.KEYEVENTF_KEYUP, 0)
+            modifiers = {
+                "paste": (win32con.VK_CONTROL,), "submit": (win32con.VK_CONTROL,),
+                "submit-shift": (win32con.VK_CONTROL, win32con.VK_SHIFT),
+            }.get(key, ())
+            for modifier in modifiers:
+                win32api.keybd_event(modifier, 0, 0, 0)
+            try:
+                win32api.keybd_event(code, 0, flags, 0)
+                win32api.keybd_event(code, 0, flags | win32con.KEYEVENTF_KEYUP, 0)
+            finally:
+                for modifier in reversed(modifiers):
+                    win32api.keybd_event(modifier, 0, win32con.KEYEVENTF_KEYUP, 0)
 
     else:
         import Quartz
@@ -189,18 +201,44 @@ def controls(handle, pid, baseline):
             if front_pid() != pid:
                 raise RuntimeError(f"Cannot type into the target window: {input_diagnostics()}")
             code = {"enter": 36, "escape": 53, "down": 125, "g": 5, "o": 31,
-                    "tab": 48, "space": 49, "home": 115, "end": 119, "pageup": 116, "pagedown": 121}[key]
+                    "tab": 48, "space": 49, "home": 115, "end": 119, "pageup": 116, "pagedown": 121,
+                    "paste": 9, "submit": 36, "submit-shift": 36}[key]
+            event_flags = Quartz.kCGEventFlagMaskCommand if key in ("paste", "submit", "submit-shift") else 0
+            if key == "submit-shift":
+                event_flags |= Quartz.kCGEventFlagMaskShift
             for down in (True, False):
                 event = Quartz.CGEventCreateKeyboardEvent(None, code, down)
                 # A new null-source event can inherit unrelated host modifiers.
                 flags = Quartz.CGEventGetFlags(event)
                 if down and key in ("tab", "enter", "escape", "space"):
                     print(f"Quartz replay {key}: initial flags={flags:#x}", flush=True)
-                Quartz.CGEventSetFlags(event, 0)
+                Quartz.CGEventSetFlags(event, event_flags)
                 Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
                 pump(0.06)
 
     return partial(point_at, activate=True), press, partial(point_at, activate=False)
+
+
+def type_text(value, press):
+    # Only used in isolated replay profiles, with known fixture messages.
+    if sys.platform == "linux":
+        subprocess.run(["xdotool", "type", "--clearmodifiers", "--delay", "22", value], check=True)
+        return
+    if sys.platform == "win32":
+        import win32clipboard
+        win32clipboard.OpenClipboard()
+        try:
+            win32clipboard.EmptyClipboard()
+            win32clipboard.SetClipboardText(value, win32clipboard.CF_UNICODETEXT)
+        finally:
+            win32clipboard.CloseClipboard()
+    else:
+        from AppKit import NSPasteboard, NSPasteboardTypeString
+        board = NSPasteboard.generalPasteboard()
+        board.clearContents()
+        if not board.setString_forType_(value, NSPasteboardTypeString):
+            raise RuntimeError("The replay could not set its fixture message")
+    press("paste")
 
 
 def mac_window_width(handle):

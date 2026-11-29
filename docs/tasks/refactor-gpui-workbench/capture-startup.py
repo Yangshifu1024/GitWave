@@ -205,9 +205,11 @@ def main():
                          help="Replay the selection and History UI in disposable repositories")
     fixture.add_argument("--index-edit", action="store_true",
                          help="Compare staged files using independent disposable repositories")
+    fixture.add_argument("--commit-composer", action="store_true",
+                         help="Compare drafting and committing in disposable repositories")
     args = parser.parse_args()
     args.output = args.output.resolve()
-    uses_fixture = args.workspace_selection or args.index_edit
+    uses_fixture = args.workspace_selection or args.index_edit or args.commit_composer
     if uses_fixture and sys.platform == "linux":
         with tempfile.TemporaryDirectory(prefix="gitwave-selection-profile-") as temp:
             for kind in ("DATA", "CONFIG", "CACHE", "STATE"):
@@ -296,6 +298,15 @@ def capture_profiles(args, parser):
                 save()
 
             run(args.baseline, args.candidate, database, backup, args.output, capture, save_index_edit)
+        if args.commit_composer:
+            from composer_replay import run
+            phase = "commit composer"
+
+            def save_composer(result):
+                info["commit_composer"] = result
+                save()
+
+            run(args.baseline, args.candidate, database, backup, args.output, capture, save_composer)
     except Exception as error:
         info["failure"] = {"phase": phase, "error": f"{type(error).__name__}: {error}"}
         raise

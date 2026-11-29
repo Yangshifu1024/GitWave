@@ -7,6 +7,7 @@ on:
     paths:
       - ".github/workflows/gpui-desktop-replay.yml"
       - "docs/tasks/refactor-gpui-workbench/capture-startup.py"
+      - "docs/tasks/refactor-gpui-workbench/composer_replay.py"
       - "docs/tasks/refactor-gpui-workbench/index_replay.py"
       - "docs/tasks/refactor-gpui-workbench/replay_display.py"
       - "docs/tasks/refactor-gpui-workbench/workspace_menu_replay.py"
@@ -36,7 +37,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, windows-latest]
-        scenario: [workspace-selection, index-edit]
+        scenario: [workspace-selection, index-edit, commit-composer]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:

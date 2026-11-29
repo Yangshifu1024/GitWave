@@ -359,6 +359,36 @@ def catalog_digests(path):
             "visible_contents": hashlib.sha256(logical).hexdigest()}
 
 
+def run_isolated(baseline, candidate, database, backup, output, capture, save, *, scenario, replay):
+    directory = output / scenario
+    directory.mkdir()
+    original = seed_catalog(database, output.parent / f"tauri-{scenario}-repos")
+    preview = seed_catalog(backup, output.parent / f"gpui-{scenario}-repos")
+    before = catalog_digests(preview)
+    result = {}
+    for app, command, catalog in (
+        ("tauri", [baseline.resolve()], original),
+        ("gpui", [candidate.resolve(), preview], preview),
+    ):
+        result[app] = {}
+        interaction = partial(replay, atlas=catalog.parent / "Atlas", result=result[app])
+        try:
+            _, outcome = capture(command, directory / f"{app}.png", interaction)
+            result[app].update(outcome)
+            if "error" not in outcome and "operation_history" not in result[app]:
+                raise RuntimeError("Replay ended before verifying the restored state and operation history")
+        except Exception as error:
+            result[app]["error"] = f"{type(error).__name__}: {error}"
+        save(result)
+    result["preview_catalog_unchanged"] = before == catalog_digests(preview)
+    save(result)
+    if not result["preview_catalog_unchanged"]:
+        raise RuntimeError("Preview modified the supplied workspace catalog")
+    for app in ("tauri", "gpui"):
+        if "error" in result[app]:
+            raise RuntimeError(f"{app} {scenario}: {result[app]['error']}")
+    return result
+
 def run(baseline, candidate, database, output, capture, save):
     directory = output / "selection"
     directory.mkdir(exist_ok=False)

@@ -13,7 +13,7 @@ from history_replay import atlas_state
 from workspace_menu_replay import (
     client_scale, controls, mac_window_width, menu_region, ocr_text, workbench_crop,
 )
-from workspace_selection_replay import catalog_digests, seed_catalog
+from workspace_selection_replay import run_isolated
 
 CHECKLIST = "docs/checklist.txt"
 NOTE = "notes.txt"
@@ -191,33 +191,8 @@ def replay(handle, pid, screenshot, capture, *, atlas, result):
 
 
 def run(baseline, candidate, database, backup, output, capture, save):
-    directory = output / "index-edit"
-    directory.mkdir()
-    original = seed_catalog(database, output.parent / "tauri-index-repos")
-    preview = seed_catalog(backup, output.parent / "gpui-index-repos")
-    before = catalog_digests(preview)
-    result = {}
-    for app, command, catalog in (
-        ("tauri", [baseline.resolve()], original),
-        ("gpui", [candidate.resolve(), preview], preview),
-    ):
-        result[app] = {}
-        interaction = partial(replay, atlas=catalog.parent / "Atlas", result=result[app])
-        try:
-            _, outcome = capture(command, directory / f"{app}.png", interaction)
-            result[app].update(outcome)
-            if "error" not in outcome and "operation_history" not in result[app]:
-                raise RuntimeError("Replay ended before verifying the restored state and operation history")
-        except Exception as error:
-            result[app]["error"] = f"{type(error).__name__}: {error}"
-        save(result)
-    result["preview_catalog_unchanged"] = before == catalog_digests(preview)
-    save(result)
-    if not result["preview_catalog_unchanged"]:
-        raise RuntimeError("Preview modified the supplied workspace catalog")
-    for app in ("tauri", "gpui"):
-        if "error" in result[app]:
-            raise RuntimeError(f"{app} index edit: {result[app]['error']}")
+    result = run_isolated(baseline, candidate, database, backup, output, capture, save,
+                          scenario="index-edit", replay=replay)
     for step, expected in result["tauri"].items():
         if step != "operation_history" and result["gpui"].get(step) != expected:
             raise RuntimeError(f"{step}: the release and preview produced different repository states")

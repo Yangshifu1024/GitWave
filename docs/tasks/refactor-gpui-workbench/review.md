@@ -361,3 +361,7 @@ Changes 左栏加入 65% 的纵向分隔条和 Commit 编辑区。每个仓库�
 Linux 两端在 Atlas 与 Beacon 各写一份草稿，切回 Atlas 恢复原草稿。在干净 Beacon 按提交快捷键，HEAD 和工作树保持原状。引用锁场景中，点击 Commit 时报错并保留草稿和暂存项；释放锁后用 Ctrl+Shift+Enter 提交。两端生成相同的提交树 a985dbb，保留消息正文和未暂存文件，在 History 定位到新提交，操作记录各有一条失败和一条成功。预览 catalog 的文件和 SQL 摘要在测试前后一致。[Git 与交互结果](linux-commit-composer/result.json) · [原生版错误](linux-commit-composer/gpui-commit-error.png) · [原生版提交定位](linux-commit-composer/gpui-view-history.png)
 
 两端从 feat(core) 改为 fix 后，在前缀后的光标处插入 Adjusted。分隔条拖到 y480 后内侧三行均为 y478–480；双击复位后原版为 y537–539，预览为 y536–538。提交框高度仍受 Amend 和 AI 按钮缺失影响。macOS 与 Windows 的编辑器和真实提交操作待独立窗口验收。[原版拖动](linux-commit-composer/tauri-composer-resized.png) · [预览拖动](linux-commit-composer/gpui-composer-resized.png) · [光标位置](linux-commit-composer/gpui-caret-position.png)
+
+046b384 通过 Linux、macOS、Windows 的 21 项原生测试、Clippy 和构建。macOS、Windows 的原有工作区与文件暂存回放也通过。[三端构建](https://github.com/Yangshifu1024/GitWave/actions/runs/46285497994) · [既有窗口场景复验](https://github.com/Yangshifu1024/GitWave/actions/runs/46285498004)
+
+`--commit-composer` 将普通提交作为独立桌面回放。测试分别在两套 Atlas 和 Beacon 验证草稿恢复、干净仓库拒绝提交、引用锁失败、解锁后的快捷键重试、提交详情选中和会话日志。Linux 两端通过，并逐项比对父提交、提交树、作者、完整消息、未改动的其他 refs、index 和剩余工作树内容。
