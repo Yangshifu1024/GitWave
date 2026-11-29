@@ -12,6 +12,57 @@ pub fn init(cx: &mut App) {
     )]);
 }
 
+pub fn workbench_header(layout: &Entity<crate::split::Layout>, cx: &App) -> Div {
+    let hidden = layout.read(cx).sidebar_hidden;
+    let layout = layout.clone();
+    let label = if crate::commit_header::chinese_ui() {
+        "显示或隐藏导航"
+    } else {
+        "Toggle navigator"
+    };
+    div()
+        .flex_none()
+        .h(px(40.))
+        .px_2()
+        .gap_2()
+        .flex()
+        .items_center()
+        .bg(rgb(0xf5f5f6))
+        .border_b_1()
+        .border_color(rgb(0xdbdbdd))
+        .child(
+            gpui_kit::base::Button::new("toggle-sidebar")
+                .h(px(28.))
+                .w(px(28.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(6.))
+                .accessibility_label(label)
+                .aria_toggled(if hidden {
+                    Toggled::False
+                } else {
+                    Toggled::True
+                })
+                .hover(|d| d.bg(rgb(0xdfdfdf)))
+                .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
+                .child(crate::history::icon(
+                    if hidden {
+                        "panel-left-open"
+                    } else {
+                        "panel-left-close"
+                    },
+                    16.,
+                ))
+                .on_click(move |_, _, cx| {
+                    layout.update(cx, |l, cx| {
+                        l.sidebar_hidden = !l.sidebar_hidden;
+                        cx.notify();
+                    })
+                }),
+        )
+}
+
 pub fn button(
     label: impl Into<SharedString>,
     enabled: bool,

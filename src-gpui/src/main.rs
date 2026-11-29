@@ -3,6 +3,7 @@
 mod commit_header;
 mod data;
 mod diff;
+mod empty;
 mod file_selection;
 mod files;
 mod fonts;
@@ -40,6 +41,7 @@ struct Workbench {
 
 impl Workbench {
     fn new(catalog: Catalog, layout: Entity<split::Layout>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&layout, |_, _, cx| cx.notify()).detach();
         let mut view = Self {
             catalog,
             layout,
@@ -119,7 +121,7 @@ impl Workbench {
 }
 
 impl Render for Workbench {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut tabs = div()
             .id("repos")
             .h(px(33.))
@@ -189,10 +191,13 @@ impl Render for Workbench {
             .text_size(px(12.))
             .text_color(rgb(0x1b1b1d))
             .child(toolbar)
-            .child(tabs)
+            .when(!self.catalog.workspaces.is_empty(), |d| d.child(tabs))
             .child(div().flex_1().min_h_0().bg(rgb(0xf8f8f8)).map(|panel| {
                 match active {
                     Some(history) => panel.child(history),
+                    None if self.catalog.workspaces.is_empty() => {
+                        panel.child(empty::workbench(&self.layout, window, cx))
+                    }
                     None => panel
                         .flex()
                         .items_center()

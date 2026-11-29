@@ -497,40 +497,7 @@ impl Render for RepoView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let hidden = self.layout.read(cx).sidebar_hidden;
         let focused = self.layout.read(cx).focused;
-        let mut toolbar = div()
-            .flex_none()
-            .h(px(40.))
-            .px_2()
-            .gap_2()
-            .flex()
-            .items_center()
-            .bg(rgb(0xf5f5f6))
-            .border_b_1()
-            .border_color(rgb(0xdbdbdd))
-            .child(
-                div()
-                    .id("toggle-sidebar")
-                    .focusable()
-                    .tab_stop(true)
-                    .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
-                    .role(Role::Button)
-                    .aria_label("Toggle navigator")
-                    .p_1()
-                    .child(icon(
-                        if hidden {
-                            "panel-left-open"
-                        } else {
-                            "panel-left-close"
-                        },
-                        16.,
-                    ))
-                    .on_click(cx.listener(|v, _, _, cx| {
-                        v.layout.update(cx, |l, cx| {
-                            l.sidebar_hidden = !l.sidebar_hidden;
-                            cx.notify();
-                        })
-                    })),
-            );
+        let mut toolbar = crate::ui::workbench_header(&self.layout, cx);
         if hidden {
             toolbar = toolbar
                 .child(self.nav_action(Mode::History, true, cx))

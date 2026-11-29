@@ -137,3 +137,13 @@ Linux 的 make check、原生格式、Clippy、14 项单测和构建通过。上
 macOS 15.8.2 ARM64 的英文新用户环境已取得同机窗口。主线在标题栏嵌入工具栏，原生预览使用独立系统标题栏。原版单窗口图为 1092 × 836，预览为 1136 × 908，均含窗口装饰和阴影。两端的首屏结构与 Linux 所见的缺口相同，尺寸及标题栏差异另行保留。该记录对应 2c5ad13。[macOS 原版](macos-startup/tauri.png) · [macOS 预览](macos-startup/gpui.png) · [环境记录](macos-startup/environment.json)
 
 首轮 Windows 基准二进制成功启动，但在 45 秒内未采到已绘制的客户区。回放增加了请求窗口重绘和可见客户区截取，运行结果以对应平台的实际截图为准。[首轮桌面回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46266511467)
+
+## 第十九步 · 无工作区首屏
+
+零个 Workspace 时，预览显示侧栏、中心的选择指引和底部操作记录入口。收起侧栏后，页头显示禁用的 History / Changes；Focus diff 同样禁用。在有 Workspace 的数据库中继续使用已有的工作台入口。
+
+Linux 1200 × 800 客户区中，两版的侧栏分隔线均为 x227–231，页头为 y40–79，状态栏从 y768 开始。用同样的鼠标路径拖动，分隔线均移动到 x294–298，双击后复位。展开时 History / Changes 图标分别从 x12 / x13 开始。禁用控件点击后图像无变化，Tab 也会跳过。[Tauri 展开](linux-empty-shell/tauri-empty.png) · [GPUI 展开](linux-empty-shell/gpui-empty.png) · [Tauri 收起](linux-empty-shell/tauri-sidebar-collapsed.png) · [GPUI 收起](linux-empty-shell/gpui-sidebar-collapsed.png)
+
+点击 Operation history、按 Esc，或 Tab 到关闭按钮再按 Enter，两版都把焦点交还到入口，Enter 可重新打开。弹窗的亮色内部在两版均为 x281–918、y349–450，空记录提示的文字色为 #85858b。复测现有双仓库工作台，Atlas 的双语 diff 与 2 个未暂存文件和 1 个已暂存文件可见，切到 Beacon 后暂存和未暂存均为 0。[Tauri 操作记录](linux-empty-shell/tauri-operation-history.png) · [GPUI 操作记录](linux-empty-shell/gpui-operation-history.png)
+
+顶部主工具栏、模态背景模糊、关闭按钮外观和部分系统字体仍待复刻。Linux 辅助技术还有一项差异：Kit 已将三个按钮设为 disabled，键盘和鼠标符合主线；当前 AccessKit 的 AT-SPI 桥对 Button 仍暴露 Enabled / Sensitive，原版这两个标志均为 false。Linux make check、原生格式、Clippy、14 项单测及构建通过。
