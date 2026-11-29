@@ -453,3 +453,5 @@ Linux 以两套独立的 Atlas 和 Beacon 回放打开冲突、选用双方内�
 Linux 1200 × 800 的冲突工作区已对照。三方预览高度、编辑区域首行、按钮图标和冲突行着色仍有差异。原版 Preview prompt 和 Explain 的交互、macOS 与 Windows 的冲突场景以及合并提交的三端回放待验收。[原版冲突文件](linux-merge-conflict/tauri-conflict-file-loaded.png) · [原生冲突文件](linux-merge-conflict/gpui-conflict-file-loaded.png)
 
 `capture-startup.py --workspace-menu --merge-conflict` 在独立夹具中重放上述标准流程，核对未保存草稿时的文件字节与三个 index 阶段、暂存后的文件与合并状态，以及中止后的 index、HEAD、Beacon 和预览 catalog。Linux 两端已跑通，macOS 与 Windows 加入同一托管回放矩阵。
+
+ac02106 的 macOS 15 arm64 和 Windows Server 2025 冲突回放均通过。原版与 GPUI 的初始 index、标记已解决后的 index、中止后的 index 和 HEAD 在各平台逐项相同。工作区目录中的 notes.txt 和 Beacon 内容保留，预览 catalog 摘要一致。f0632e6 在三个平台的原生构建、Clippy 和 22 项测试也已通过。[macOS 回放](macos-merge-conflict/result.json) · [Windows 回放](windows-merge-conflict/result.json) · [托管执行](https://github.com/Yangshifu1024/GitWave/actions/runs/46296419859) · [原生检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46296018087)
