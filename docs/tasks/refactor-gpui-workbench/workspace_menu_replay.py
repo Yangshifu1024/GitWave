@@ -125,8 +125,20 @@ def controls(handle, pid, baseline):
     return click, press
 
 
-def menu_region(image, baseline):
-    # Allow for native window decoration and DPI scaling around the known toolbar anchor.
+def menu_region(image, baseline, mac_window_width=None, toolbar=False):
+    # macOS captures include a black shadow margin. Excluding it also allows OCR
+    # to recover light gray disabled text. Locate the actual window on every frame.
+    if mac_window_width:
+        bounds = image.convert("L").point(lambda level: 255 if level > 144 else 0).getbbox()
+        if bounds:
+            x, y, right, _ = bounds
+            scale = (right - x) / mac_window_width
+            left = 80 if baseline else 8
+            top = 0 if baseline else 28
+            offsets = ((left, top, left + 145, top + 37) if toolbar
+                       else (left + 5, top + 44, left + 195, top + 119))
+            return image.crop(tuple(round(origin + v * scale)
+                                for origin, v in zip((x, y, x, y), offsets)))
     w, h = image.size
     if baseline and sys.platform != "darwin":
         return image.crop((w // 5, 0, w * 3 // 5, h // 4))
@@ -163,13 +175,18 @@ def distance(before, after):
 def replay(handle, pid, target: Path, capture):
     baseline = target.stem == "tauri"
     click, press = controls(handle, pid, baseline)
+    mac_width = None
+    if sys.platform == "darwin":
+        import Quartz
+        entries = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionIncludingWindow, handle)
+        mac_width = entries[0]["kCGWindowBounds"]["Width"]
 
     def record(state, want_open):
         deadline = time.monotonic() + 10
         while True:
             time.sleep(0.3)
             frame = capture(handle)
-            labels = menu_text(menu_region(frame, baseline))
+            labels = menu_text(menu_region(frame, baseline, mac_width))
             if labels["empty_row"] == want_open and (not want_open or labels["heading"]):
                 break
             if time.monotonic() >= deadline:
@@ -182,7 +199,7 @@ def replay(handle, pid, target: Path, capture):
     deadline = time.monotonic() + 15
     while True:
         first = capture(handle)
-        if "workspaces" in menu_text(menu_region(first, baseline))["text"]:
+        if "workspaces" in menu_text(menu_region(first, baseline, mac_width, toolbar=True))["text"]:
             break
         if time.monotonic() >= deadline:
             raise RuntimeError("Workspaces trigger not found on the initial toolbar")
