@@ -9,7 +9,11 @@ use gitwave_core::domain::history::{CommitDetails, CommitPage, CommitSummary};
 
 use crate::diff::Patch;
 use gpui_kit::{prelude::*, *};
-use std::{collections::HashSet, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    rc::Rc,
+    sync::Arc,
+};
 
 pub fn icon(name: &str, size: f32) -> impl IntoElement + use<> {
     svg()
@@ -62,6 +66,7 @@ pub struct History {
     layout: Entity<Layout>,
     commits: Vec<CommitSummary>,
     art: Vec<RowArt>,
+    refs: HashMap<String, Rc<crate::refs::GraphRefs>>,
     graph_width: f32,
     cursor: Option<String>,
     has_more: bool,
@@ -96,6 +101,7 @@ impl History {
             layout,
             commits: vec![],
             art: vec![],
+            refs: HashMap::new(),
             graph_width: 16.,
             cursor: None,
             has_more: true,
@@ -196,8 +202,17 @@ impl History {
                         view.has_more = page.has_more;
                         if replace {
                             view.commits.clear();
+                            view.refs.clear();
                         }
                         view.capped_at = page.snapshot_truncated.then_some(page.snapshot_size);
+                        for commit in &page.commits {
+                            if !commit.refs.is_empty() {
+                                view.refs.insert(
+                                    commit.sha.clone(),
+                                    Rc::new(crate::refs::GraphRefs::new(&commit.refs)),
+                                );
+                            }
+                        }
                         view.commits.extend(page.commits);
                         let lane = view.commits.iter().map(|c| c.lane).max().unwrap_or(0);
                         view.graph_width = graph::lane_x(lane) + 8.;
@@ -398,16 +413,7 @@ impl History {
                     .when(head || selected, |d| d.font_weight(FontWeight::MEDIUM))
                     .child(commit.message_summary.clone()),
             )
-            .child(
-                div().w(relative(0.2)).truncate().child(
-                    commit
-                        .refs
-                        .iter()
-                        .map(|r| r.name.as_str())
-                        .collect::<Vec<_>>()
-                        .join(" "),
-                ),
-            )
+            .child(crate::refs::column(self.refs.get(&sha), head))
             .child(
                 div()
                     .w(px(64.))

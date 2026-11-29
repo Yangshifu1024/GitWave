@@ -41,18 +41,19 @@ pub fn button(
 pub fn dialog_surface(
     dialog: Dialog,
     window: &Window,
-    title: &'static str,
+    title: impl Into<SharedString>,
     fraction: f32,
     maximum: f32,
     content: impl IntoElement,
 ) -> Dialog {
     let width = f32::from(window.viewport_size().width) * fraction;
+    let title = title.into();
     dialog
         .title(
             div()
                 .id("workbench-dialog-title")
                 .role(Role::Heading)
-                .aria_label(title)
+                .aria_label(title.clone())
                 .child(title),
         )
         .centered()

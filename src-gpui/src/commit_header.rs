@@ -5,7 +5,7 @@ use gitwave_core::domain::history::{CommitDetails, CommitRef, CommitRefKind};
 use gpui_kit::{component::tooltip::Tooltip, prelude::*, *};
 use std::sync::OnceLock;
 
-fn chinese_ui() -> bool {
+pub(crate) fn chinese_ui() -> bool {
     static CHINESE: OnceLock<bool> = OnceLock::new();
     *CHINESE.get_or_init(|| {
         sys_locale::get_locales()
@@ -89,8 +89,10 @@ pub fn header(
         .filter(|r| r.kind != CommitRefKind::Tag)
         .chain(refs.iter().filter(|r| r.kind == CommitRefKind::Tag))
     {
-        badges = badges.child(badge(
+        badges = badges.child(crate::refs::badge(
             r,
+            false,
+            false,
             r.kind == CommitRefKind::LocalBranch && current_branch == Some(r.name.as_str()),
         ));
     }
@@ -156,42 +158,4 @@ pub fn header(
             )
         })
         .child(metadata)
-}
-
-fn badge(r: &CommitRef, current: bool) -> impl IntoElement + use<> {
-    let symbol = match r.kind {
-        CommitRefKind::Tag => "tag",
-        CommitRefKind::LocalBranch => "git-branch",
-        CommitRefKind::RemoteBranch => "circle",
-    };
-    div()
-        .flex()
-        .items_center()
-        .gap_1()
-        .line_height(px(11.))
-        .rounded(px(4.))
-        .px(px(6.))
-        .py(px(2.))
-        .bg(if current {
-            rgba(0x0485f71a)
-        } else {
-            rgba(0x85858b0d)
-        })
-        .text_color(if current {
-            rgb(0x0485f7)
-        } else {
-            rgb(0x55555b)
-        })
-        .when(current, |d| d.font_weight(FontWeight::MEDIUM))
-        .child(
-            svg()
-                .path(format!("icons/{symbol}.svg"))
-                .size(px(11.))
-                .text_color(if current {
-                    rgb(0x0485f7)
-                } else {
-                    rgb(0x55555b)
-                }),
-        )
-        .child(r.name.clone())
 }

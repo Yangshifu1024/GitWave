@@ -83,3 +83,11 @@ Linux 的 make check、GPUI 格式、Clippy、10 项单测和构建通过。上�
 Space 翻页和 Shift+Space 反向翻页均按视区高度 80% 取整。273px 视区，两端连续两次各向下 218px，再上移 218px；375px 视区的三次移动均为 300px。过程中原选中的提交及其详情保留。分别核对了滚动前后正文的像素位移。[Tauri 翻页](linux-history-rows/tauri-page-down.png) · [GPUI 翻页](linux-history-rows/final-default-down.png)
 
 Linux 的 make check、GPUI 格式、Clippy、10 项单测和构建通过。上一提交 72be4cc 已通过三平台 CI。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46262472284)
+
+## 第十三步 · History 引用徽标与全部 refs 弹窗
+
+提交图按标签、本地分支、远端分支的顺序显示引用。同一提交上有匹配远端的本地分支显示勾选图标，保留分支名中的后续斜杠。Linux 回放中，五个原始 ref 合成四项，行内显示 a-verified 和 +3。点击未选中行的 +3，或从上一行按两次 Tab 再按 Enter，两版都打开 All refs (4)，Esc 关闭后仍选中原来的 HEAD。完整名称可供悬停查看，行内按旧版的 20 个 UTF-16 单元截断。[Tauri 行](linux-history-refs/tauri-refs.png) · [GPUI 行](linux-history-refs/final-refs.png)
+
+1200 × 800 窗口中，两版四项弹窗均宽 480px，中央底色从 y323 到 y476。150 字的中英文引用在两版均换成三行并显示完整末尾，确切断行点仍有字形差异。原生端有 80 个标签时可拖动滚动条到最后一条。AT-SPI 可读取四个完整引用名和标题，dialog 根节点的名称尚待补。详情头和列表共用徽标绘制，列表的折叠结果按页缓存。[Tauri 弹窗](linux-history-refs/tauri-popup.png) · [GPUI 弹窗](linux-history-refs/final-popup.png) · [拖至最后一条](linux-history-refs/final-many-drag.png) · [可访问性树](linux-history-refs/final-dialog-atspi.txt)
+
+Linux 的 make check、原生格式、Clippy、12 项单测和构建通过。行中缺少日期列使徽标整体右移约 72px，响应式列与右键操作尚待对齐。上一提交 de66d41 的三平台 CI 已通过。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46263006113)

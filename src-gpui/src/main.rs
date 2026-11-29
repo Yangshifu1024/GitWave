@@ -8,6 +8,7 @@ mod files;
 mod fonts;
 mod graph;
 mod history;
+mod refs;
 mod repository;
 mod revisions;
 mod search;
