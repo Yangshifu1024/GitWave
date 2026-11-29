@@ -28,3 +28,9 @@ cargo build --locked --manifest-path src-gpui/Cargo.toml
 代码字体随预览打包。其 Roboto Mono regular / medium 与前端来自同一份锁定的 `@fontsource/roboto-mono`，六组字符子集合并为两份 TrueType。更新前端字体依赖时，运行 `pnpm install --frozen-lockfile` 后，用安装了 fontTools 4.61.1 的 Python 执行 `python src-gpui/assets/roboto-mono/build.py`。日常原生构建直接使用已提交的字体。[字体授权](assets/roboto-mono/OFL.txt)
 
 本入口仍处于只读数据通路验证阶段。三端界面与交互原样复刻按迁移方案逐项验收。[迁移计划](../docs/tasks/refactor-gpui-workbench/plan.md)
+
+History 的公历日期使用基准 WebKitGTK（JavaScriptCore 2.54.3）导出的纯数字排列、补零和数字系统规则。普通构建直接使用约 4 KB 的已提交数据。更新规则时，在装有基准 JavaScriptCore 的 Linux 环境运行下列命令，参数为本地 CLDR 语言标签清单。[CLDR 49.0.0 标签清单](https://raw.githubusercontent.com/unicode-org/cldr-json/49.0.0/cldr-json/cldr-core/availableLocales.json) · [数据授权](assets/history-dates/LICENSE)
+
+```sh
+python src-gpui/assets/history-dates/generate.py /path/to/availableLocales.json
+```

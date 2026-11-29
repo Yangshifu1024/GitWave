@@ -1,13 +1,105 @@
 //! History metadata labels matching the thresholds in src/lib/commitTime.ts.
 use chrono::{DateTime, Datelike, Local, NaiveDate};
-use icu_datetime::{DateTimeFormatter, fieldsets::YMD, input::Date, options::YearStyle};
+use icu_calendar::{AnyCalendarKind, Gregorian};
+use icu_datetime::{
+    DateTimeFormatter,
+    fieldsets::YMD,
+    input::Date,
+    options::YearStyle,
+    pattern::{DateTimePattern, FixedCalendarDateTimeNames},
+};
+use icu_locale_core::{Locale, extensions::unicode::key};
 use std::{cell::RefCell, collections::HashMap};
+use writeable::TryWriteable;
+
+enum NumericDate {
+    Gregorian(FixedCalendarDateTimeNames<Gregorian, YMD>, DateTimePattern),
+    Calendar(DateTimeFormatter<YMD>),
+}
+
+fn numeric_profile(locale: &Locale) -> Option<(&'static str, &'static str)> {
+    const PATTERNS: &str = include_str!("../assets/history-dates/patterns.tsv");
+    let find = |tag: &str| {
+        PATTERNS.lines().find_map(|line| {
+            let mut fields = line.splitn(3, '\t');
+            let (pattern, digits, tags) = (fields.next()?, fields.next()?, fields.next()?);
+            tags.split_ascii_whitespace()
+                .any(|t| t == tag)
+                .then_some((pattern, digits))
+        })
+    };
+    let id = &locale.id;
+    let mut base = id.clone();
+    base.variants.clear();
+    find(&id.to_string())
+        .or_else(|| find(&base.to_string()))
+        .or_else(|| {
+            id.region
+                .and_then(|r| find(&format!("{}-{r}", id.language)))
+        })
+        .or_else(|| {
+            id.script
+                .and_then(|s| find(&format!("{}-{s}", id.language)))
+        })
+        .or_else(|| find(id.language.as_str()))
+}
+
+impl NumericDate {
+    fn new(mut locale: Locale) -> Self {
+        icu_locale::LocaleCanonicalizer::new_common().canonicalize(&mut locale);
+        let profile = numeric_profile(&locale);
+        let keywords = &mut locale.extensions.unicode.keywords;
+        if !keywords.contains_key(&key!("nu"))
+            && let Some((_, digits)) = profile
+            && let Ok(value) = digits.parse()
+        {
+            keywords.set(key!("nu"), value);
+        }
+        let iso = keywords
+            .get(&key!("ca"))
+            .is_some_and(|v| v.to_string() == "iso8601");
+        let prefs = locale.into();
+        let calendar =
+            DateTimeFormatter::try_new(prefs, YMD::short().with_year_style(YearStyle::Full))
+                .expect("compiled ICU date data");
+        let pattern = if iso {
+            Some("y-MM-dd")
+        } else {
+            profile.map(|(pattern, _)| pattern)
+        };
+        if calendar.calendar().kind() == AnyCalendarKind::Gregorian
+            && let Some(pattern) = pattern
+            && let Ok(pattern) = pattern.parse::<DateTimePattern>()
+            && let Ok(mut names) = FixedCalendarDateTimeNames::try_new(prefs)
+            && names.include_for_pattern(&pattern).is_ok()
+        {
+            return Self::Gregorian(names, pattern);
+        }
+        Self::Calendar(calendar)
+    }
+
+    fn format(&self, date: NaiveDate) -> String {
+        let (y, m, d) = (date.year(), date.month() as u8, date.day() as u8);
+        match self {
+            Self::Gregorian(names, pattern) => Date::try_new_gregorian(y, m, d)
+                .map(|date| {
+                    names
+                        .with_pattern_unchecked(pattern)
+                        .format(&date)
+                        .try_write_to_string()
+                        .unwrap_or_else(|(_, partial)| partial)
+                        .into_owned()
+                })
+                .unwrap_or_default(),
+            Self::Calendar(fmt) => Date::try_new_iso(y, m, d)
+                .map(|date| fmt.format(&date).to_string())
+                .unwrap_or_default(),
+        }
+    }
+}
 
 thread_local! {
-    static FORMATTER: DateTimeFormatter<YMD> = DateTimeFormatter::try_new(
-        crate::locale::system().map(Into::into).unwrap_or_default(),
-        YMD::short().with_year_style(YearStyle::Full),
-    ).expect("compiled ICU date data");
+    static FORMATTER: NumericDate = NumericDate::new(crate::locale::system().unwrap_or(icu_locale_core::locale!("en-US")));
     static DATES: RefCell<HashMap<NaiveDate, String>> = RefCell::default();
 }
 
@@ -19,9 +111,7 @@ fn absolute_date(date: NaiveDate) -> String {
         if cache.len() >= 512 {
             cache.clear();
         }
-        let label = Date::try_new_iso(date.year(), date.month() as u8, date.day() as u8)
-            .map(|d| FORMATTER.with(|fmt| fmt.format(&d).to_string()))
-            .unwrap_or_default();
+        let label = FORMATTER.with(|fmt| fmt.format(date));
         cache.insert(date, label.clone());
         label
     })
@@ -46,6 +136,31 @@ pub fn label(timestamp: i64, now: i64, chinese: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::label;
+    #[test]
+    fn numeric_dates_follow_the_web_patterns_and_local_calendar() {
+        let date = chrono::NaiveDate::from_ymd_opt(2024, 3, 2).unwrap();
+        for (locale, expected) in [
+            ("de-DE", "2.3.2024"),
+            ("en-US-u-ca-iso8601", "2024-03-02"),
+            ("iw-IL", "2.3.2024"),
+            ("in-ID", "2/3/2024"),
+            ("mo", "02.03.2024"),
+            ("en-Latn-GB-oxendict", "3/2/2024"),
+            ("bn-IN", "২/৩/২০২৪"),
+            ("ar-EG-u-nu-latn", "2‏/3‏/2024"),
+            ("en-US", "3/2/2024"),
+            ("en-GB", "02/03/2024"),
+            ("zh-CN", "2024/3/2"),
+            ("th-TH", "2/3/2567"),
+            ("ar-EG", "٢‏/٣‏/٢٠٢٤"),
+        ] {
+            assert_eq!(
+                super::NumericDate::new(locale.parse().unwrap()).format(date),
+                expected,
+                "{locale}"
+            );
+        }
+    }
     #[test]
     fn relative_thresholds_follow_the_original_workbench() {
         let now = 1_730_000_000;

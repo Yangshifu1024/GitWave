@@ -101,3 +101,11 @@ Linux 的 make check、原生格式、Clippy、12 项单测和构建通过。行
 冻结时间后，两端的中英文相对时间阈值相同。上海时区显示 2026/11/22，洛杉矶时区用德语显示 21.11.2026。另一个德国区域样例暴露 ICU 短日期与 Web 默认纯数字日期之间的区别，2024 年 3 月 2 日分别显示为 02.03.2024 与 2.3.2024；这是后续日期格式验收的回归样例。标题和作者截断后可悬停查看全文，GPUI 的白色提示与 WebKit 黑色提示仍有差异。[Tauri 单位数日期](linux-history-columns/tauri-single-de.png) · [GPUI 单位数日期](linux-history-columns/gpui-single-de.png)
 
 Linux 的 make check、原生格式、Clippy、13 项单测和构建通过。上一提交 5aa4753 已通过三平台 CI。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46263728267)
+
+## 第十五步 · 与原版相同的公历数字日期
+
+修复了德语单位数日期多出的前导零。构建时随原生入口打包一份基准 JavaScriptCore 的数字日期规则，运行时由 Rust 按用户区域与历法格式化。规则覆盖数字系统、区域回退、旧语言别名和显式 ISO 日期格式。基准的 1,699 个公历语言标签在 2024-03-02 这个样例下与原生结果逐项相同。取消强制公历后，1,685 项相同，14 个与波斯历选用或显示格式有关的标签仍有差异，如 ckb-IR、ps-AF、uz-AF。此结果仅涵盖该样例日期和该版本的 Linux 基准引擎。
+
+用同一提交、冻结时间在两个真实 Linux 窗口复测，德语显示 2.3.2024，英国英语显示 02/03/2024。上海时区跨午夜显示 2024/3/3，泰语佛历显示 2/3/2567。测试使用操作系统已安装的 locale。[Tauri 德语](linux-history-dates/tauri-single-de.png) · [GPUI 德语](linux-history-dates/gpui-single-de.png) · [Tauri 泰语](linux-history-dates/tauri-single-th.png) · [GPUI 泰语](linux-history-dates/gpui-single-th.png)
+
+Linux 的 make check、原生格式、Clippy、14 项单测和构建通过。上一提交 c467c50 已通过三平台 CI。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46264490358)
