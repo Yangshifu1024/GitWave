@@ -8,6 +8,7 @@ mod files;
 mod graph;
 mod history;
 mod repository;
+mod revisions;
 mod split;
 
 use anyhow::{Context as _, Result};
@@ -213,6 +214,7 @@ fn main() -> Result<()> {
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            gpui_kit::component::Theme::global_mut(cx).colors.overlay = hsla(0., 0., 0., 0.38);
             let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),

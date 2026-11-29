@@ -46,6 +46,8 @@ pub struct History {
     head: Option<String>,
     branch: Option<String>,
     message_expanded: bool,
+    pub comparison_base: Option<String>,
+    pending_locate: Option<String>,
     preview: Option<Arc<Patch>>,
     split: bool,
     commit_request: u64,
@@ -77,6 +79,8 @@ impl History {
             head: None,
             branch: None,
             message_expanded: false,
+            comparison_base: None,
+            pending_locate: None,
             preview: None,
             split: false,
             commit_request: 0,
@@ -91,6 +95,8 @@ impl History {
 
     pub fn reset_inspector(&mut self, cx: &mut Context<Self>) {
         self.message_expanded = false;
+        self.comparison_base = None;
+        self.pending_locate = None;
         self.expanded.clear();
         if let Some(path) = &self.file {
             self.expanded
@@ -99,6 +105,29 @@ impl History {
         cx.notify();
     }
 
+    pub fn locate(&mut self, sha: String, cx: &mut Context<Self>) {
+        self.layout.update(cx, |l, cx| {
+            l.focused = false;
+            cx.notify();
+        });
+        self.select(sha.clone(), cx);
+        self.pending_locate = Some(sha);
+        self.resume_locate(cx);
+    }
+    fn resume_locate(&mut self, cx: &mut Context<Self>) {
+        let Some(sha) = &self.pending_locate else {
+            return;
+        };
+        if let Some(i) = self.commits.iter().position(|c| &c.sha == sha) {
+            self.scroll.scroll_to_item_strict(i, ScrollStrategy::Center);
+            self.pending_locate = None;
+        } else if self.has_more && self.page_error.is_none() {
+            self.page(cx);
+        } else if !self.has_more {
+            self.pending_locate = None;
+        }
+        cx.notify();
+    }
     fn page(&mut self, cx: &mut Context<Self>) {
         if self.paging || !self.has_more {
             return;
@@ -164,6 +193,7 @@ impl History {
                         let lane = view.commits.iter().map(|c| c.lane).max().unwrap_or(0);
                         view.graph_width = graph::lane_x(lane) + 8.;
                         view.art = graph::route(&view.commits);
+                        view.resume_locate(cx);
                     }
                     Err(error) => view.page_error = Some(error.to_string()),
                 }
@@ -174,6 +204,7 @@ impl History {
     }
 
     fn select(&mut self, sha: String, cx: &mut Context<Self>) {
+        self.pending_locate = None;
         if self.selected.as_ref() == Some(&sha) && self.detail_error.is_none() {
             return;
         }
@@ -363,6 +394,13 @@ impl History {
             .size_full()
             .flex()
             .flex_col()
+            .child(crate::revisions::toolbar(
+                &self.target,
+                &details.sha,
+                self.file.as_deref(),
+                self.comparison_base.as_deref(),
+                cx,
+            ))
             .child(crate::commit_header::header(
                 details,
                 self.commits

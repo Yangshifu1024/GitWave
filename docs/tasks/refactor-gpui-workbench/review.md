@@ -47,3 +47,11 @@ Linux 完整按键回放发现，Space 松开后 GPUI 会额外派发一次无�
 在同一临时提交的 10 个文件上，两版目录顺序均为 Apple、Zoo、alpha、étude、zebra，初始均显示 Apple/entry.txt 的 diff。实测选中条从 x244 开始，高 28px，点击 x240 的嵌套行缩进区保留原选中项，x245 可选中该行。同机对照了双语正文的换行和空段、鼠标折叠、键盘全部展开、切库后的祖先目录、refs 图标和悬停提示。[Tauri 文件树](linux-inspector/tauri-default.png) · [GPUI 文件树](linux-inspector/final-default.png) · [Tauri 正文](linux-inspector/tauri-body.png) · [GPUI 正文](linux-inspector/final-body.png)
 
 Linux 项目全量检查、GPUI 格式、Clippy、10 项单测与构建通过。尚待对齐的内容包括提交头右侧操作、系统字体和字宽，比较工具栏的缺口使文件树整体上移约 30px。中文日期格式已接入，中文系统桌面的截屏验收待补。上一提交 e4b3665 已通过三平台 CI。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46259795135)
+
+## 第九步 · 提交比较与路径历史
+
+在 History 选基点后切换提交，可比较两棵 Git tree，选择文件查看统一 diff，并按需加载较大的预览。路径历史固定 Workspace、仓库、起始提交和完整路径，沿第一父提交分页。Tauri 和 GPUI 调用同一个 Rust 用例。对同一 README 连续翻三页，两个版本均能从路径历史跳到初始 300 条之外的根提交，并在图中定位。切到 Beacon 后比较基点清除，回到 Atlas 时保留所选根提交。验证了文件切换、Esc、关闭按钮、同一提交和缺少路径时的禁用状态。
+
+在 Linux 默认窗口选 1c83c59 为基点时，工具栏底边都在 y419，颜色均为 #dbdbdd；两个操作按钮边框均为 #cbcbcf，水平边界最大偏差 3px。模态窗口随视口居中并根据 diff 行数收高。仍可见文字宽度和关闭图标差异；基准的背景模糊需要在原生端继续实现。[Tauri 工具栏](linux-revisions/tauri-toolbar.png) · [GPUI 工具栏](linux-revisions/surface-toolbar.png) · [Tauri 比较](linux-revisions/tauri-compare-second.png) · [GPUI 比较](linux-revisions/surface-compare-second.png) · [Tauri 路径历史](linux-revisions/tauri-path-first.png) · [GPUI 路径历史](linux-revisions/surface-path-first.png)
+
+Linux 的 make check、GPUI 格式、Clippy、10 项单测与构建通过。上一提交 f2caa6b 已通过三平台 CI。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46260287871)

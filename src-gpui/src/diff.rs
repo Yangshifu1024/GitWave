@@ -165,6 +165,10 @@ impl Patch {
             .child(div().px(px(8.)).whitespace_nowrap().child(text))
     }
 
+    pub fn unified_rows(&self) -> usize {
+        self.unified.len()
+    }
+
     pub fn render(self: &Arc<Self>, split: bool) -> impl IntoElement + use<> {
         let patch = Arc::clone(self);
         let count = if split {

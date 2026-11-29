@@ -855,12 +855,7 @@ async fn cmd_path_history(
 ) -> Result<infrastructure::git::path_history::Page, AppError> {
     let ctx = ctx.inner().clone();
     local_git_task(move || {
-        let root = application::use_cases::selected_repo_path(&ctx, &workspace_id, &repo_id)?;
-        infrastructure::git::path_history::page(
-            &ctx.open_repo(&root)?,
-            git2::Oid::from_str(&start)?,
-            std::path::Path::new(&path),
-        )
+        application::use_cases::get_path_history_page(&ctx, &workspace_id, &repo_id, &start, &path)
     })
     .await
 }

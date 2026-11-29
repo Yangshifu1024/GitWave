@@ -3034,6 +3034,22 @@ pub fn selected_repo_path(ctx: &AppContext, workspace_id: &str, repo_id: &str) -
         })
 }
 
+/// Scan one first-parent page for a path in the explicitly selected repository.
+pub fn get_path_history_page(
+    ctx: &AppContext,
+    workspace_id: &str,
+    repo_id: &str,
+    start: &str,
+    path: &str,
+) -> Result<crate::infrastructure::git::path_history::Page> {
+    let root = selected_repo_path(ctx, workspace_id, repo_id)?;
+    crate::infrastructure::git::path_history::page(
+        &ctx.open_repo(&root)?,
+        git2::Oid::from_str(start)?,
+        std::path::Path::new(path),
+    )
+}
+
 pub fn get_diff_preview(
     ctx: &AppContext,
     workspace_id: &str,
