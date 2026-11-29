@@ -505,3 +505,7 @@ be40ac1 的 Windows Server 2025 托管回放通过。原版和原生版首次 En
 Linux 原版从标题栏 Fetch 获取了本地临时远程的一个新提交。操作中底栏显示 Fetching…，完成后 History 显示新 `origin/main`，Pull 的计数和分支落后计数均为 1，Operation history 记录 Atlas Fetch 成功。Atlas 的本地 HEAD、index、未暂存文件及 Beacon 保留原值。[运行记录](linux-fetch-baseline/result.json) · [进行中](linux-fetch-baseline/tauri-after-fetch.png) · [完成后](linux-fetch-baseline/tauri-updated-history.png) · [操作历史](linux-fetch-baseline/tauri-operation-history.png)
 
 共享 Fetch 用例支持显式选择 Workspace 内的 repo ID。测试将 Beacon 保持为 catalog 的活动仓库，显式 Fetch Atlas；只更新 Atlas 的远程跟踪引用，两份本地 HEAD 与 Beacon 的远程跟踪引用保持原值。无效 ID 返回仓库不存在错误，原版 Tauri 调用沿用活动仓库。GPUI 标题栏操作和进度状态待接入。
+
+## 第四十八步 · 归档合并提交三端对照
+
+863fd2c 的 macOS 15 arm64 和 Windows Server 2025 合并提交回放通过。每个平台的原版和 GPUI 均在 View commit in History 后选中新提交，提交详情显示对应标题。三平台的两个 parent 依序为 `c91032b2`、`792f6569`，合并 tree 同为 `9ccca67e`，与 incoming tree 一致。`notes.txt` 保持未跟踪，Beacon 和预览 catalog 摘要保持原值。[macOS 回放](macos-finish-merge/result.json) · [Windows 回放](windows-finish-merge/result.json) · [托管执行](https://github.com/Yangshifu1024/GitWave/actions/runs/46299790834)
