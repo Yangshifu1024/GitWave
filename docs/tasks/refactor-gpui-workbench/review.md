@@ -671,3 +671,11 @@ Linux v0.12.2 的有条目 Stash 区域默认展开。通过 View 打开详情�
 Linux v0.12.2 从详情执行 Apply 后保留详情和 stash 条目，工作树恢复 README.md、docs/checklist.txt 和未跟踪的 notes.txt，两处修改均为未暂存。此时选择 Apply & delete 会提示三处未提交的更改，初始 Enter 取消。工作树恢复干净后再次执行 Apply & delete，文件重新出现，条目和详情消失，状态栏显示 Stash applied and deleted。[Apply 结果](linux-stash-actions-baseline/tauri-applied-under-detail.png) · [有改动时确认](linux-stash-actions-baseline/tauri-dirty-confirmation.png) · [Apply & delete 结果](linux-stash-actions-baseline/tauri-stash-popped.png)
 
 将恢复出的更改保存为另一个 stash 后，从详情点击 Delete 并确认。原版删除该条目并关闭详情，工作树保持干净，HEAD 和 Beacon 引用保持原值。[删除确认](linux-stash-actions-baseline/tauri-delete-confirmation.png) · [回放结果](linux-stash-actions-baseline/result.json)
+
+## 第七十七步 · GPUI Stash 侧栏和只读详情
+
+选中仓库后读取自己的 stash 列表，有条目时默认展开，点击标题可收起、按 Enter 可再次展开。点条目或 View 打开详情，默认显示 README.md 的补丁，选择 notes.txt 后显示第三父提交中的未跟踪文件。Linux 双端回放核对了首个 diff、未跟踪文件和切至 Beacon 后的隔离，stash 引用与工作树保持原值。[侧栏](linux-stash-detail/gpui-stash-list.png) · [详情](linux-stash-detail/gpui-stash-detail.png) · [结果](linux-stash-detail/result.json)
+
+用约 2.2 MiB 的未跟踪文件触发预览上限，两个桌面应用均先显示上限提示。点击 Load a larger preview 后显示同一文件的补丁。通过辅助功能切换仓库会关闭来源仓库的详情；最小化后用 Git CLI 删除最后一条 stash，恢复窗口时列表刷新为静态标题。[扩展前](linux-stash-detail/gpui-bounded-preview.png) · [扩展后](linux-stash-detail/gpui-expanded-preview.png)
+
+本步覆盖 Linux 的只读路径。侧栏上方的 Branches 区域、详情中的操作按钮、原版的完整 diff 工具栏、遮罩和文字样式仍有差异。Windows 和 macOS 的只读详情回放有待接入。

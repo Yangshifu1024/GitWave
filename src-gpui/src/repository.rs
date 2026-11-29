@@ -190,6 +190,7 @@ pub struct RepoView {
     label: String,
     history: Entity<History>,
     conflicts: Entity<conflicts::Panel>,
+    stashes: Entity<crate::stash_panel::Panel>,
     health: Option<Entity<crate::health::Panel>>,
     layout: Entity<Layout>,
     mode: Mode,
@@ -226,6 +227,7 @@ impl RepoView {
     ) -> Self {
         cx.observe(&layout, |_, _, cx| cx.notify()).detach();
         let history = cx.new(|cx| History::new(target.clone(), layout.clone(), cx));
+        let stashes = cx.new(|_| crate::stash_panel::Panel::new(target.clone()));
         let owner = cx.weak_entity();
         let conflicts = cx.new(|cx| conflicts::Panel::new(target.clone(), owner, cx));
         cx.observe(&conflicts, |_, _, cx| cx.notify()).detach();
@@ -233,6 +235,7 @@ impl RepoView {
             target,
             label,
             history,
+            stashes,
             conflicts,
             health: None,
             layout,
@@ -266,6 +269,7 @@ impl RepoView {
         self.file_context = None;
         self.poll = None;
         self.conflicts.update(cx, |panel, cx| panel.deactivate(cx));
+        self.stashes.update(cx, |panel, cx| panel.deactivate(cx));
         if let Some(panel) = &self.health {
             panel.update(cx, |p, cx| p.deactivate(cx));
         }
@@ -275,6 +279,7 @@ impl RepoView {
 
     pub fn activate(&mut self, cx: &mut Context<Self>) {
         self.conflicts.update(cx, |panel, cx| panel.activate(cx));
+        self.stashes.update(cx, |panel, cx| panel.activate(cx));
         if let Some(panel) = &self.health {
             panel.update(cx, |p, cx| p.activate(cx));
         }
@@ -349,6 +354,7 @@ impl RepoView {
         status::end_sync(cx);
         if saved {
             status::notice(text("stash", "saved"), true, cx);
+            self.stashes.update(cx, |panel, cx| panel.refresh(cx));
             if let Some(panel) = &self.health {
                 panel.update(cx, |panel, cx| panel.invalidate(cx));
             }
@@ -665,6 +671,7 @@ impl RepoView {
             panel.update(cx, |panel, cx| panel.invalidate(cx));
         }
         if kind == SyncKind::Pull {
+            self.stashes.update(cx, |panel, cx| panel.refresh(cx));
             self.refresh_after_write(cx);
         } else {
             self.status_request += 1;
@@ -1983,7 +1990,9 @@ impl Render for RepoView {
                         .min_h_0()
                         .overflow_y_scroll()
                         .py_2()
-                        .child(health),
+                        .gap_2()
+                        .child(health)
+                        .child(self.stashes.clone()),
                 );
             split::panes(Divider::Navigator, &self.layout, nav, main, window, cx).into_any_element()
         };

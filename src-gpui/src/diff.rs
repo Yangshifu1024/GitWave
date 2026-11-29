@@ -219,7 +219,19 @@ pub fn viewer(
     split: bool,
     toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
+    viewer_with_notice(preview, path, staged, split, toggle, None)
+}
+
+pub fn viewer_with_notice(
+    preview: &Arc<Patch>,
+    path: String,
+    staged: Option<bool>,
+    split: bool,
+    toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    notice: Option<AnyElement>,
+) -> AnyElement {
     use crate::history::icon;
+    let custom_notice = notice.is_some();
     let toolbar = div()
         .h(px(40.))
         .flex_none()
@@ -265,8 +277,13 @@ pub fn viewer(
         .flex()
         .flex_col()
         .child(toolbar)
-        .when(preview.too_large, |d| d.child("File too large to preview"))
-        .when(preview.truncated, |d| d.child("Diff truncated"))
+        .when(!custom_notice && preview.too_large, |d| {
+            d.child("File too large to preview")
+        })
+        .when(!custom_notice && preview.truncated, |d| {
+            d.child("Diff truncated")
+        })
+        .children(notice)
         .child(div().flex_1().min_h_0().child(preview.render(split)))
         .into_any_element()
 }

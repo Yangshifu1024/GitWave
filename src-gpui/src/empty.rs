@@ -104,7 +104,7 @@ pub struct Sections {
     recovery_open: bool,
 }
 
-fn section_title(text: &'static str) -> Div {
+pub(crate) fn section_title(text: &'static str) -> Div {
     div()
         .flex()
         .items_center()
@@ -117,7 +117,7 @@ fn section_title(text: &'static str) -> Div {
         .child(text)
 }
 
-fn disclosure(
+pub(crate) fn disclosure(
     text: &'static str,
     expanded: bool,
     click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
