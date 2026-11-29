@@ -44,6 +44,8 @@ pub struct History {
     tree: Directory,
     expanded: HashSet<String>,
     head: Option<String>,
+    branch: Option<String>,
+    message_expanded: bool,
     preview: Option<Arc<Patch>>,
     split: bool,
     commit_request: u64,
@@ -73,6 +75,8 @@ impl History {
             tree: Directory::default(),
             expanded: HashSet::new(),
             head: None,
+            branch: None,
+            message_expanded: false,
             preview: None,
             split: false,
             commit_request: 0,
@@ -83,6 +87,16 @@ impl History {
         };
         view.page(cx);
         view
+    }
+
+    pub fn reset_inspector(&mut self, cx: &mut Context<Self>) {
+        self.message_expanded = false;
+        self.expanded.clear();
+        if let Some(path) = &self.file {
+            self.expanded
+                .extend(path.match_indices('/').map(|(i, _)| path[..i].to_owned()));
+        }
+        cx.notify();
     }
 
     fn page(&mut self, cx: &mut Context<Self>) {
@@ -100,9 +114,14 @@ impl History {
                 &target.repo,
             )?;
             let repo = target.core.open_repo(&path)?;
-            let head = repo
-                .head()
-                .ok()
+            let reference = repo.head().ok();
+            let branch = reference
+                .as_ref()
+                .filter(|r| r.is_branch())
+                .and_then(|r| r.shorthand().ok())
+                .map(str::to_owned);
+            let head = reference
+                .as_ref()
                 .and_then(|r| r.target())
                 .map(|oid| oid.to_string());
             let fetch = |cursor| {
@@ -125,15 +144,16 @@ impl History {
                 }
                 page => (page?, cursor.is_none()),
             };
-            Ok::<_, gitwave_core::domain::error::AppError>((head, page, replace))
+            Ok::<_, gitwave_core::domain::error::AppError>((head, branch, page, replace))
         });
         cx.spawn(async move |this, cx| {
             let page = task.await;
             _ = this.update(cx, |view, cx| {
                 view.paging = false;
                 match page {
-                    Ok((head, page, replace)) => {
+                    Ok((head, branch, page, replace)) => {
                         view.head = head;
+                        view.branch = branch;
                         view.cursor = page.next_cursor;
                         view.has_more = page.has_more;
                         if replace {
@@ -339,71 +359,23 @@ impl History {
                 .child(div().text_color(rgb(0x55555b)).child(description))
                 .into_any_element();
         };
-        let files = self
-            .tree
-            .rows(&self.expanded)
-            .into_iter()
-            .enumerate()
-            .map(|(i, entry)| {
-                let path = entry.path;
-                let folder = entry.directory;
-                let row = div()
-                    .id(("file", i))
-                    .h(px(28.))
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .pl(px(8. + 12. * entry.depth as f32))
-                    .pr_2()
-                    .border_l(px(3.))
-                    .border_color(transparent_black())
-                    .hover(|d| d.bg(rgb(0xdfdfdf)))
-                    .when(self.file.as_ref() == Some(&path), |d| {
-                        d.bg(rgb(0xdcebf7)).border_color(rgb(0x0088ff))
-                    })
-                    .when(folder, |d| {
-                        d.child(icon(
-                            if self.expanded.contains(&path) {
-                                "chevron-down"
-                            } else {
-                                "chevron-right"
-                            },
-                            12.,
-                        ))
-                    })
-                    .child(
-                        div()
-                            .when(!folder, |d| d.ml(px(18.)))
-                            .child(icon(if folder { "folder" } else { "file" }, 14.)),
-                    )
-                    .child(
-                        div()
-                            .truncate()
-                            .when(!folder, |d| d.font_family("monospace"))
-                            .child(entry.name.to_owned()),
-                    );
-                row.on_click(cx.listener(move |view, _, _, cx| {
-                    if folder {
-                        if !view.expanded.remove(&path) {
-                            view.expanded.insert(path.clone());
-                        }
-                        cx.notify();
-                    } else {
-                        view.select_file(path.clone(), cx);
-                    }
-                }))
-            });
         div()
             .size_full()
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .px_3()
-                    .py_2()
-                    .child(details.message_full.trim().to_owned()),
-            )
+            .child(crate::commit_header::header(
+                details,
+                self.commits
+                    .iter()
+                    .find(|c| c.sha == details.sha)
+                    .map_or(&[], |c| c.refs.as_slice()),
+                self.branch.as_deref(),
+                self.message_expanded,
+                cx.listener(|view, _, _, cx| {
+                    view.message_expanded = !view.message_expanded;
+                    cx.notify();
+                }),
+            ))
             .child(
                 div()
                     .flex_1()
@@ -414,11 +386,7 @@ impl History {
                         split::panes(
                             Divider::Files,
                             &self.layout,
-                            div()
-                                .id("files")
-                                .size_full()
-                                .overflow_y_scroll()
-                                .children(files),
+                            self.file_tree(details.files.len(), cx),
                             self.diff(cx),
                             window,
                             cx,
@@ -427,6 +395,139 @@ impl History {
                     }),
             )
             .into_any_element()
+    }
+
+    fn file_tree(&self, count: usize, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let files = self.tree.rows(&self.expanded).into_iter().map(|entry| {
+            let path = entry.path;
+            let folder = entry.directory;
+            let row = div()
+                .id(SharedString::from(format!("tree/{folder}/{path}")))
+                .role(Role::Button)
+                .aria_label(path.clone())
+                .focusable()
+                .tab_stop(true)
+                .when(folder, |d| d.aria_expanded(self.expanded.contains(&path)))
+                .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
+                .h(px(28.))
+                .w_full()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .pl(px(8.))
+                .pr_2()
+                .border_l(px(3.))
+                .border_color(transparent_black())
+                .hover(|d| d.bg(rgb(0xdfdfdf)))
+                .when(self.file.as_ref() == Some(&path), |d| {
+                    d.bg(rgb(0xdcebf7)).border_color(rgb(0x0485f7))
+                })
+                .when(folder, |d| {
+                    d.child(icon(
+                        if self.expanded.contains(&path) {
+                            "chevron-down"
+                        } else {
+                            "chevron-right"
+                        },
+                        12.,
+                    ))
+                })
+                .child(
+                    div()
+                        .when(!folder, |d| d.ml(px(18.)))
+                        .child(icon(if folder { "folder" } else { "file" }, 14.)),
+                )
+                .child(
+                    div()
+                        .truncate()
+                        .when(!folder, |d| d.font_family("monospace"))
+                        .child(entry.name.to_owned()),
+                );
+            let row = row.on_click(cx.listener(move |view, _, _, cx| {
+                if folder {
+                    if !view.expanded.remove(&path) {
+                        view.expanded.insert(path.clone());
+                    }
+                    cx.notify();
+                } else {
+                    view.select_file(path.clone(), cx);
+                }
+            }));
+            div().w_full().pl(px(12. * entry.depth as f32)).child(row)
+        });
+        let mut heading = div()
+            .flex_none()
+            .px_3()
+            .py_2()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_1()
+            .border_b_1()
+            .border_color(rgb(0xdbdbdd))
+            .text_color(rgb(0x55555b))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(format!("Changed files {count}")),
+            );
+        if self.tree.has_folders() {
+            let mut buttons = div().flex().flex_none();
+            for (expand, label, symbol) in [
+                (true, "Expand all folders", "unfold-vertical"),
+                (false, "Collapse all folders", "fold-vertical"),
+            ] {
+                buttons = buttons.child(
+                    div()
+                        .id(label)
+                        .role(Role::Button)
+                        .aria_label(label)
+                        .focusable()
+                        .tab_stop(true)
+                        .size(px(24.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(4.))
+                        .hover(|d| d.bg(rgb(0xdfdfdf)))
+                        .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
+                        .child(icon(symbol, 14.))
+                        .on_click(cx.listener(move |v, _, _, cx| {
+                            if expand {
+                                v.expanded = v
+                                    .tree
+                                    .all()
+                                    .into_iter()
+                                    .filter(|entry| entry.directory)
+                                    .map(|entry| entry.path)
+                                    .collect();
+                            } else {
+                                v.expanded.clear();
+                            }
+                            cx.notify();
+                        })),
+                );
+            }
+            heading = heading.child(buttons);
+        }
+        div()
+            .size_full()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .bg(rgb(0xf4f4f5))
+            .child(heading)
+            .child(
+                div()
+                    .id("files")
+                    .flex_1()
+                    .min_h_0()
+                    .py_1()
+                    .overflow_y_scroll()
+                    .children(files),
+            )
     }
 
     fn diff(&self, cx: &Context<Self>) -> AnyElement {

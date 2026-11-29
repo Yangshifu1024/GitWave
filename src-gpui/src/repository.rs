@@ -117,8 +117,9 @@ impl RepoView {
         }
     }
 
-    pub fn deactivate(&mut self) {
+    pub fn deactivate(&mut self, cx: &mut Context<Self>) {
         self.poll = None;
+        self.history.update(cx, |v, cx| v.reset_inspector(cx));
     }
 
     pub fn activate(&mut self, cx: &mut Context<Self>) {

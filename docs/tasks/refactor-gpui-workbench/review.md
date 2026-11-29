@@ -39,3 +39,11 @@ Linux 项目全量检查、GPUI 格式、Clippy、8 项单测和构建通过。�
 ## 第七步 · Changes 空格多选和 Tab 焦点
 
 Linux 完整按键回放发现，Space 松开后 GPUI 会额外派发一次无修饰键的点击，覆盖按下时的多选。文件行已区分键盘与指针事件。焦点句柄直接设置 Tab 可达性，每个分组保留一个 Tab 入口。复测时点击 checklist.txt，Ctrl 或 Super 加方向键移动到 notes.txt，按放 Space 后两项保持选中，再次按放只取消 notes.txt。Tab 到暂存 README.md，Shift+Tab 回到 notes.txt。Shift 加方向键扩展范围，切库后自动更新正文。测试仓库已恢复到初始状态。[Space 松开后](linux-changes/final-space-up.png) · [Shift+Tab 返回后](linux-changes/final-tab-return.png)
+
+## 第八步 · History 提交信息和文件树
+
+提交头可展开多行正文，并展示短 SHA、作者、本地日期、分支与标签。悬停可读完整 SHA 和作者邮箱。文件树显示数量，可以全部展开／折叠；切库返回时恢复所选文件并展开它的父目录。系统区域决定文件名排序。Linux 的 C.UTF-8 使用与 WebKitGTK 相同的 ICU POSIX 排序，另有明确的英语与瑞典语参考样本。
+
+在同一临时提交的 10 个文件上，两版目录顺序均为 Apple、Zoo、alpha、étude、zebra，初始均显示 Apple/entry.txt 的 diff。实测选中条从 x244 开始，高 28px，点击 x240 的嵌套行缩进区保留原选中项，x245 可选中该行。同机对照了双语正文的换行和空段、鼠标折叠、键盘全部展开、切库后的祖先目录、refs 图标和悬停提示。[Tauri 文件树](linux-inspector/tauri-default.png) · [GPUI 文件树](linux-inspector/final-default.png) · [Tauri 正文](linux-inspector/tauri-body.png) · [GPUI 正文](linux-inspector/final-body.png)
+
+Linux 项目全量检查、GPUI 格式、Clippy、10 项单测与构建通过。尚待对齐的内容包括提交头右侧操作、系统字体和字宽，比较工具栏的缺口使文件树整体上移约 30px。中文日期格式已接入，中文系统桌面的截屏验收待补。上一提交 e4b3665 已通过三平台 CI。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46259795135)

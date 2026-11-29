@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod commit_header;
 mod data;
 mod diff;
 mod file_selection;
@@ -45,6 +46,9 @@ impl Workbench {
     }
 
     fn select_workspace(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.workspace == index && self.active.is_some() {
+            return;
+        }
         self.deactivate(cx);
         self.workspace = index;
         self.active = None;
@@ -73,11 +77,14 @@ impl Workbench {
             .take()
             .and_then(|i| self.sessions.get(&(self.workspace, i)))
         {
-            view.update(cx, |v, _| v.deactivate());
+            view.update(cx, |v, cx| v.deactivate(cx));
         }
     }
 
     fn select_repo(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.active == Some(index) {
+            return;
+        }
         let ws = &self.catalog.workspaces[self.workspace];
         let repo = &ws.repos[index];
         if repo.status == RepoStatus::Missing {

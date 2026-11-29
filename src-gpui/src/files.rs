@@ -1,9 +1,33 @@
 //! The History inspector groups directories before files at each level.
-use std::collections::{BTreeMap, HashSet};
+use icu_collator::{Collator, CollatorBorrowed};
+use icu_locale_core::Locale;
+use indexmap::IndexMap;
+use std::{collections::HashSet, sync::OnceLock};
+
+fn collation_locale(tag: &str) -> Option<Locale> {
+    // WebKitGTK maps the C locale (also C.UTF-8) to ICU's US POSIX tailoring.
+    let tag = if matches!(tag, "C" | "POSIX") {
+        "en-US-posix"
+    } else {
+        tag
+    };
+    tag.parse().ok()
+}
+
+fn file_collator() -> &'static CollatorBorrowed<'static> {
+    static COLLATOR: OnceLock<CollatorBorrowed<'static>> = OnceLock::new();
+    COLLATOR.get_or_init(|| {
+        let locale = sys_locale::get_locales().find_map(|s| collation_locale(&s));
+        let prefs = locale.map(Into::into).unwrap_or_default();
+        Collator::try_new(prefs, Default::default())
+            .or_else(|_| Collator::try_new(Default::default(), Default::default()))
+            .expect("root collation is included in the compiled ICU data")
+    })
+}
 
 #[derive(Default)]
 pub struct Directory {
-    folders: BTreeMap<String, Directory>,
+    folders: IndexMap<String, Directory>,
     files: Vec<String>,
 }
 
@@ -28,15 +52,20 @@ impl Directory {
                 }
             }
         }
-        tree.sort();
+        tree.sort(file_collator());
         tree
     }
 
-    fn sort(&mut self) {
-        self.files.sort();
+    fn sort(&mut self, collator: &CollatorBorrowed) {
+        self.folders.sort_by(|a, _, b, _| collator.compare(a, b));
+        self.files.sort_by(|a, b| collator.compare(a, b));
         for folder in self.folders.values_mut() {
-            folder.sort();
+            folder.sort(collator);
         }
+    }
+
+    pub fn has_folders(&self) -> bool {
+        !self.folders.is_empty()
     }
 
     pub fn rows(&self, expanded: &HashSet<String>) -> Vec<Entry<'_>> {
@@ -84,6 +113,26 @@ impl Directory {
 mod tests {
     use super::*;
 
+    #[test]
+    fn locale_order_matches_english_and_swedish_locale_compare() {
+        // Reference orders from ["z", "ä", "a", "å"].sort((a,b) => a.localeCompare(b, locale)).
+        for (locale, expected) in [("en", ["a", "å", "ä", "z"]), ("sv", ["a", "z", "å", "ä"])] {
+            let collator =
+                Collator::try_new(locale.parse::<Locale>().unwrap().into(), Default::default())
+                    .unwrap();
+            let mut tree = Directory::build(["z", "ä", "a", "å"].into_iter());
+            tree.sort(&collator);
+            assert_eq!(tree.files, expected);
+        }
+    }
+    #[test]
+    fn c_locale_uses_the_webkitgtk_posix_order() {
+        let collator =
+            Collator::try_new(collation_locale("C").unwrap().into(), Default::default()).unwrap();
+        let mut names = ["alpha", "Apple", "étude", "zebra", "Zoo"];
+        names.sort_by(|a, b| collator.compare(a, b));
+        assert_eq!(names, ["Apple", "Zoo", "alpha", "étude", "zebra"]);
+    }
     #[test]
     fn initial_file_is_nested_and_collapsing_preserves_full_paths() {
         let tree =
