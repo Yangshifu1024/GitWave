@@ -399,3 +399,11 @@ Linux 1200 × 800 窗口中，弹窗宽度均为 640px。以 x909 处灰度大�
 0afb904 的 macOS 和 Windows 部分暂存作业均通过。同一平台原版与原生版的六个 Git 状态逐项一致，恢复初态的 index 摘要均为 290aae8，Retry 后应用新预览的摘要均为 a7bc1d8。macOS 证据来自 macOS 15 arm64，Windows 证据来自 Windows Server 2025 托管桌面。图像保留用于后续字体、配色、焦点和窗口尺寸的比对。[macOS 结果](macos-partial-stage/result.json) · [Windows 结果](windows-partial-stage/result.json) · [托管回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46289971940)
 
 41695a0 已通过 Linux、macOS、Windows 原生构建、Clippy 和 21 项原生测试。现有的六项 macOS、Windows 工作区、文件级暂存及普通提交与 Amend 回放均通过。[原生三端检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46289761669) · [既有桌面场景复验](https://github.com/Yangshifu1024/GitWave/actions/runs/46289761668)
+
+## 第三十六步 · Changes 的 More 和丢弃确认
+
+Unstaged 的 More 提供 Discard All 与 Discard。无选区时第二项禁用。确认框按文件数量及是否包含未跟踪文件显示对应文案。提交使用窗口打开时固定的仓库和路径，与同仓库的其他写入串行。取消后回到 More，实际写入完成后刷新当前文件列表、diff 和健康指标。
+
+Linux 两端在独立 Atlas 夹具上验证了整组和选择项。初次 Enter 保持确认窗、Esc 取消均未改动 Git。确认未跟踪的 notes.txt 只移除该文件，确认已跟踪的 checklist 则从 index 恢复工作树内容。两端最终都只保留已暂存的 README.md，index 和 HEAD 保持原值，Beacon 与预览 catalog 摘要一致。两端操作记录均显示丢弃成功。[Git 结果](linux-discard/result.json) · [原版菜单](linux-discard/tauri-discard-menu.png) · [预览菜单](linux-discard/gpui-discard-menu.png) · [未跟踪文件确认](linux-discard/gpui-untracked-confirm.png)
+
+Linux 的 480px 确认框以 x829 处灰度大于 220 测量，原版内区为 y305–494，预览为 y304–495。背景模糊、阴影及字形仍需比对。AT-SPI 已能识别 File actions 与两项操作。方向键会跳过禁用项，Tab 和 Shift+Tab 保持菜单焦点，Esc 返回 More。Linux 的 AccessKit 桥仍把禁用的普通菜单项报告为 ENABLED，原版报告为禁用。macOS 和 Windows 的丢弃场景以及单文件右键入口待补。[原版确认](linux-discard/tauri-discard-all-confirm.png) · [预览确认](linux-discard/gpui-discard-all-confirm.png)

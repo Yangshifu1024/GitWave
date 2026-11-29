@@ -4,6 +4,7 @@ mod commit_header;
 mod composer;
 mod data;
 mod diff;
+mod discard;
 mod empty;
 mod file_selection;
 mod files;
@@ -237,6 +238,7 @@ fn main() -> Result<()> {
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            discard::init(cx);
             ui::init(cx);
             status::init(cx);
             workspace_menu::init(cx);

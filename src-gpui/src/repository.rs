@@ -2,6 +2,7 @@
 use crate::{
     composer,
     diff::{self, Patch},
+    discard,
     file_selection::FileGroup,
     history::{History, Repository, icon},
     locale::{self, changes as text},
@@ -9,8 +10,8 @@ use crate::{
 };
 use gitwave_core::{
     application::use_cases::{
-        DiffPreviewRequest, commit, get_diff_preview, selected_repo_path, stage_files,
-        unstage_files,
+        DiffPreviewRequest, commit, discard_changes, get_diff_preview, selected_repo_path,
+        stage_files, unstage_files,
     },
     domain::working_copy::{FileChange, FileStatusKind, WorkingCopy},
     infrastructure::git::working_copy,
@@ -126,6 +127,7 @@ pub struct RepoView {
     last_commit: Option<String>,
     poll: Option<Task<()>>,
     groups: [FileGroup; 2],
+    discard_menu: discard::MenuFocus,
     file_count: usize,
     selected: Option<Selection>,
     patch: Option<Arc<Patch>>,
@@ -162,6 +164,7 @@ impl RepoView {
             last_commit: None,
             poll: None,
             groups: Default::default(),
+            discard_menu: discard::MenuFocus::new(cx),
             file_count: 0,
             status_error: None,
             selected: None,
@@ -381,6 +384,63 @@ impl RepoView {
             _ = this.update(cx, |v, cx| {
                 let operation = text("action", if staged { "unstage" } else { "stage" });
                 v.finish_write(operation, result.err(), cx);
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn request_discard(&mut self, selected: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mode != Mode::Changes
+            || self.poll.is_none()
+            || !self.can_start_index_write()
+            || self.write_error.is_some()
+            || window.has_active_dialog(cx)
+        {
+            return;
+        }
+        let Some(status) = self.status.as_ref() else {
+            return;
+        };
+        let marked = &mut self.groups[0].marked;
+        let files = status
+            .files
+            .iter()
+            .filter(|file| {
+                !file.staged
+                    && file.kind != FileStatusKind::Renamed
+                    && (!selected || marked.contains(&file.path))
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        if selected {
+            marked.clear();
+            cx.notify();
+        }
+        if files.is_empty() {
+            return;
+        }
+        let paths: Vec<_> = files.iter().map(|file| file.path.clone()).collect();
+        let owner = cx.weak_entity();
+        self.discard_menu.trigger.focus(window, cx);
+        discard::confirm(&files, window, cx, move |_, cx| {
+            _ = owner.update(cx, |view, cx| view.discard_paths(paths.clone(), cx));
+        });
+    }
+
+    fn discard_paths(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
+        if self.mode != Mode::Changes || self.poll.is_none() || !self.can_start_index_write() {
+            return;
+        }
+        self.begin_write();
+        let repo = self.target.clone();
+        let task = cx.background_executor().spawn(async move {
+            discard_changes(&repo.core, &repo.workspace, Some(&repo.repo), paths)
+        });
+        cx.spawn(async move |view, cx| {
+            let result = task.await;
+            _ = view.update(cx, |view, cx| {
+                view.finish_write(text("action", "discard"), result.err(), cx);
             });
         })
         .detach();
@@ -920,6 +980,21 @@ impl RepoView {
                     cx.listener(move |v, _, window, cx| {
                         v.edit_index(staged, marked.clone(), true, window, cx)
                     }),
+                ));
+            }
+            if !staged && !group.is_empty() {
+                let owner = cx.weak_entity();
+                header = header.child(discard::more(
+                    &self.discard_menu,
+                    self.can_start_index_write() && self.write_error.is_none(),
+                    !state.marked.is_empty(),
+                    move |selected, window, cx| {
+                        let owner = owner.clone();
+                        window.defer(cx, move |window, cx| {
+                            _ = owner
+                                .update(cx, |view, cx| view.request_discard(selected, window, cx));
+                        });
+                    },
                 ));
             }
             files = files.child(
