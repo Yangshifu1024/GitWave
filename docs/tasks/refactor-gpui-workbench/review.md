@@ -613,3 +613,9 @@ Linux 原版确认框默认显示 Remote `origin`、Branch `main`、To `origin/m
 ## 第六十五步 · Push 托管回放入口
 
 `capture-startup.py --workspace-menu --push` 对照 v0.12.2 与 GPUI。回放从标题栏打开确认框，核对默认未选中的标签和 Force、初始 Enter、Esc 和实际远端引用。正常分支推送不带标签，勾选后才发布标签；分歧分支拒绝普通推送，显式启用 Force 后才移动。裸远端只有预期的分支和标签，两端各记录三次成功和一次失败，Atlas 的本地分支、标签、工作树和 Beacon 均保持原值。Linux 双端通过，Windows 和 macOS 已加入矩阵。[回放入口](push_replay.py) · [Linux 结果](linux-push/portable-result.json)
+
+## 第六十六步 · Stash 保存原版基准
+
+在 Linux 的 v0.12.2 中，标题栏 Stash 打开 Save stash，初始焦点在可选说明输入框，“Stage new files”默认选中。修改说明和选项后按 Esc，HEAD、暂存区、工作树与 stash 列表保持原值。再次打开保留输入与选项。保存成功清空说明，保留上次选择。[原版确认框](linux-stash-baseline/tauri-dialog.png) · [取消后重开](linux-stash-baseline/tauri-reopened-unchecked.png)
+
+取消勾选后，在说明输入框按 Enter 保存。原版将 staged README 和未暂存的 checklist 分别写入 stash 对应树，未跟踪的 notes.txt 留在工作树。恢复夹具后勾选并点击 Save Stash，notes.txt 作为第三父提交保存并从工作树清除。两次均显示 Saved stash，两个 stash 保持新增顺序，Atlas HEAD 与 Beacon 保持原值。[回放结果](linux-stash-baseline/result.json) · [保存反馈](linux-stash-baseline/tauri-saved-with-untracked.png)
