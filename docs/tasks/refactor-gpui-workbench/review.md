@@ -429,3 +429,5 @@ Changes 的 Edit .gitignore 使用原生多行编辑器，读取与写入固定�
 Linux 两端验证初次 Enter 保持窗口，取消后不创建文件。实际保存没有尾部换行的两行文本后，磁盘字节一致，最后一行补入换行。再次打开读取相同内容。notes.txt 保留在磁盘上并从 Changes 消失，HEAD、index、Beacon 和预览 catalog 不变。[回放结果](linux-gitignore-editor/result.json) · [原版编辑器](linux-gitignore-editor/tauri-editor-open.png) · [预览编辑器](linux-gitignore-editor/gpui-editor-open.png)
 
 AT-SPI 验证 Close、文本框、Cancel 和 Save 的 Tab 顺序及 Esc 返回入口。拖动右下角 78px 时，两端文本框高度均增加 78px。切库后旧窗口消失，取消后迟到的读取结果不影响状态栏。已发起的写入可在关闭编辑器后完成，后开的操作历史窗口保持打开。在 1200 × 800 窗口中，以 x914 处灰度大于 218 测量，编辑器原版浅色内区为 y165–635，原生版为 y164–635。macOS 和 Windows 的编辑器场景、字体及背景模糊待比对。
+
+`capture-startup.py --workspace-menu --gitignore-editor` 回放编辑器的取消、保存状态提示及保存后重新读取，比较规则原始字节、index、HEAD、未改动的工作树文件与预览 catalog。Linux 两端用独立仓库通过，托管工作流增加 macOS、Windows 的同项验证。

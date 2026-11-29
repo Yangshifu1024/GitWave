@@ -211,10 +211,12 @@ def main():
                          help="Compare hunk and line staging in disposable repositories")
     fixture.add_argument("--file-context", action="store_true",
                          help="Compare individual file actions in disposable repositories")
+    fixture.add_argument("--gitignore-editor", action="store_true",
+                         help="Compare editing ignore rules in disposable repositories")
     args = parser.parse_args()
     args.output = args.output.resolve()
     uses_fixture = (args.workspace_selection or args.index_edit or args.commit_composer
-                    or args.partial_stage or args.file_context)
+                    or args.partial_stage or args.file_context or args.gitignore_editor)
     if uses_fixture and sys.platform == "linux":
         with tempfile.TemporaryDirectory(prefix="gitwave-selection-profile-") as temp:
             for kind in ("DATA", "CONFIG", "CACHE", "STATE"):
@@ -330,6 +332,15 @@ def capture_profiles(args, parser):
                 save()
 
             run(args.baseline, args.candidate, database, backup, args.output, capture, save_context)
+        if args.gitignore_editor:
+            from gitignore_editor_replay import run
+            phase = "gitignore editor"
+
+            def save_gitignore(result):
+                info["gitignore_editor"] = result
+                save()
+
+            run(args.baseline, args.candidate, database, backup, args.output, capture, save_gitignore)
     except Exception as error:
         info["failure"] = {"phase": phase, "error": f"{type(error).__name__}: {error}"}
         raise

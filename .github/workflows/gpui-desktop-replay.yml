@@ -9,6 +9,7 @@ on:
       - "docs/tasks/refactor-gpui-workbench/capture-startup.py"
       - "docs/tasks/refactor-gpui-workbench/composer_replay.py"
       - "docs/tasks/refactor-gpui-workbench/file_context_replay.py"
+      - "docs/tasks/refactor-gpui-workbench/gitignore_editor_replay.py"
       - "docs/tasks/refactor-gpui-workbench/index_replay.py"
       - "docs/tasks/refactor-gpui-workbench/partial_stage_replay.py"
       - "docs/tasks/refactor-gpui-workbench/replay_display.py"
@@ -45,7 +46,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, windows-latest]
-        scenario: [workspace-selection, index-edit, commit-composer, partial-stage, file-context]
+        scenario: [workspace-selection, index-edit, commit-composer, partial-stage, file-context, gitignore-editor]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
