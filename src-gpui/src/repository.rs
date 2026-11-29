@@ -12,6 +12,7 @@ use crate::{
 };
 use gitwave_core::{
     application::{
+        branch_checkout::{CheckoutPlan, checkout_clean},
         sync_ops,
         use_cases::{
             DiffPreviewRequest, commit, discard_changes, fetch, get_diff_preview, ignore_path,
@@ -20,7 +21,7 @@ use gitwave_core::{
     },
     domain::{
         error::AppError,
-        error_codes::git::{FETCH_AUTH_FAILED, PUSH_AUTH_FAILED, SYNC_CANCELLED},
+        error_codes::git::{DIRTY_WORKTREE, FETCH_AUTH_FAILED, PUSH_AUTH_FAILED, SYNC_CANCELLED},
         stash::{StashAction, StashEntry},
         working_copy::{FileChange, FileStatusKind, WorkingCopy},
     },
@@ -402,6 +403,63 @@ impl RepoView {
             panel.update(cx, |panel, cx| panel.invalidate(cx));
         }
         self.refresh_after_write(cx);
+    }
+
+    pub(crate) fn checkout_clean(
+        &mut self,
+        plan: CheckoutPlan,
+        requested: String,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.can_save_stash(cx) {
+            return false;
+        }
+        if plan.change_count() != 0 {
+            let error = AppError::protocol(DIRTY_WORKTREE, "working copy has uncommitted changes");
+            status::notice(locale::app_error(&error), false, cx);
+            return false;
+        }
+        if !status::begin_local_write(locale::sync("checkingOut"), cx) {
+            return false;
+        }
+        self.begin_write();
+        self.write_error = None;
+        let target = self.target.clone();
+        let task = cx
+            .background_executor()
+            .spawn(async move { checkout_clean(&target.core, &plan) });
+        cx.spawn(async move |owner, cx| {
+            let result = task.await;
+            _ = owner.update(cx, |view, cx| {
+                status::end_sync(cx);
+                view.branches
+                    .update(cx, |panel, cx| panel.finish_checkout(cx));
+                view.history.update(cx, |history, cx| history.reload(cx));
+                if let Some(panel) = &view.health {
+                    panel.update(cx, |panel, cx| panel.invalidate(cx));
+                }
+                match result {
+                    Ok(outcome) => {
+                        let message = if outcome.created {
+                            locale::branches("checkout.createdFromRemote")
+                                .replace("{{remote}}", &requested)
+                        } else {
+                            locale::branches("checkout.success").to_owned()
+                        };
+                        status::notice(message.replace("{{name}}", &outcome.local_name), true, cx);
+                        view.branches.update(cx, |panel, cx| {
+                            panel.reveal_checkout(outcome.local_name, cx)
+                        });
+                    }
+                    Err(error) => status::notice(locale::app_error(&error), false, cx),
+                }
+                view.stashes.update(cx, |panel, cx| panel.refresh(cx));
+                view.refresh_after_write(cx);
+            });
+        })
+        .detach();
+        cx.notify();
+        true
     }
 
     pub fn open_pull(&self, window: &mut Window, cx: &mut Context<Self>) {

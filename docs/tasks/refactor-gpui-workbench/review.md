@@ -763,3 +763,11 @@ Linux 桌面回放使用两条 stash。跟踪文件发生冲突后，README.md �
 ## 第九十三步 · 冲突保护后的 Windows 常规 Stash 回放
 
 Windows 上以 v0.12.2 对照 `ee77afb`，双端完整通过 Apply、确认与取消、Apply & delete、Delete。两个应用均保留未选条目和工作树中预先存在的无关文件，Beacon 与预览数据库保持原值。该作业验证了冲突保护加入后的常规操作，冲突本身的桌面回放见第九十步的 Linux 记录。[托管结果](linux-stash-conflicts/windows-normal-result.json) · [Windows 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46316185789/job/141513485389)
+
+## 第九十四步 · GPUI 双击切换干净分支
+
+GPUI 侧栏双击先获取当前仓库的切换计划。Linux 双端从 `main` 切到不同 tip 的 `feature/localize`，随后双击 `origin/team/topic` 创建并切到本地 `team/topic`。回放核对了相同 tip、upstream、两条 HEAD reflog、其余引用、Beacon 和预览数据库。写入进行时点击另一分支，提交详情保留本次目标。切到 Beacon 时只更新 Atlas 的 HEAD。[本地切换](linux-branch-checkout/gpui-local-switched.png) · [远程切换](linux-branch-checkout/gpui-remote-switched.png) · [双端结果](linux-branch-checkout/result.json)
+
+分支被关联工作树占用时，两端显示 Cannot switch 和占用原因。Linux 默认窗口下，弹窗与 OK 按钮的上下边界相差至多 1 px。通过辅助功能切库会关闭来源弹窗，目标仓库标签保留焦点。遮罩模糊和字形仍有可见差异。[原版弹窗](linux-branch-checkout/tauri-occupied-checkout.png) · [GPUI 弹窗](linux-branch-checkout/gpui-occupied-checkout.png)
+
+脏工作树的切换暂时在状态栏提示，HEAD 和已有工作树文件保持原值。原版的 Discard 与 Stash & switch 确认、右键入口及 Windows 和 macOS 桌面回放仍待接入。[脏工作树检查](linux-branch-checkout/gpui-dirty-switch-stopped.png)

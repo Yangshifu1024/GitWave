@@ -179,7 +179,7 @@ pub fn dialog_close(focus: &FocusHandle) -> impl IntoElement + use<> {
 
 pub fn show_error(message: String, window: &mut Window, cx: &mut App) {
     let focus = std::array::from_fn(|_| cx.focus_handle());
-    open_error(message, None, focus, window, cx);
+    open_alert(None, message, None, focus, window, cx);
 }
 
 struct ErrorDialog {
@@ -187,6 +187,17 @@ struct ErrorDialog {
 }
 
 pub fn show_scoped_error<T: 'static>(
+    message: String,
+    owner: &Entity<T>,
+    active: fn(&T) -> bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    show_scoped_alert(None, message, owner, active, window, cx);
+}
+
+pub fn show_scoped_alert<T: 'static>(
+    title: Option<String>,
     message: String,
     owner: &Entity<T>,
     active: fn(&T) -> bool,
@@ -215,10 +226,11 @@ pub fn show_scoped_error<T: 'static>(
         .detach();
         ErrorDialog { closed: false }
     });
-    open_error(message, Some(dialog), focus, window, cx);
+    open_alert(title, message, Some(dialog), focus, window, cx);
 }
 
-fn open_error(
+fn open_alert(
+    title: Option<String>,
     message: String,
     owner: Option<Entity<ErrorDialog>>,
     [header_focus, close_focus, ok_focus]: [FocusHandle; 3],
@@ -226,6 +238,8 @@ fn open_error(
     cx: &mut App,
 ) {
     let initial = header_focus.clone();
+    let fill_footer = title.is_some();
+    let title = title.unwrap_or_else(|| "Error".into());
     window.open_dialog(cx, move |dialog, window, _| {
         let close = close_focus.clone();
         let ok = ok_focus.clone();
@@ -233,7 +247,7 @@ fn open_error(
         let heading = div()
             .id("write-error-header")
             .role(Role::Group)
-            .aria_label("Error")
+            .aria_label(title.clone())
             .track_focus(&header_focus)
             .relative()
             .h(px(24.))
@@ -245,7 +259,9 @@ fn open_error(
                     .font_weight(FontWeight::MEDIUM)
                     .text_size(px(15.5))
                     .line_height(px(24.))
-                    .child("Error"),
+                    .pr_8()
+                    .truncate()
+                    .child(title.clone()),
             )
             .child(dialog_close(&close_focus));
         dialog
@@ -269,18 +285,31 @@ fn open_error(
                 div()
                     .flex()
                     .flex_col()
-                    .gap_3()
+                    .gap(px(if fill_footer { 35. } else { 12. }))
                     .child(
                         div()
+                            .when(fill_footer, |description| description.pt(px(3.)))
                             .pr(px(40.))
                             .text_size(px(14.))
                             .line_height(px(20.))
                             .text_color(rgb(0x535359))
                             .child(message.clone()),
                     )
-                    .child(div().flex().justify_end().child(primary(
-                        button("OK", true, |_, w, cx| w.close_dialog(cx)).track_focus(&ok_focus),
-                    ))),
+                    .child(
+                        div().flex().justify_end().child(primary(
+                            button(
+                                if fill_footer {
+                                    crate::locale::branches("ok")
+                                } else {
+                                    "OK"
+                                },
+                                true,
+                                |_, w, cx| w.close_dialog(cx),
+                            )
+                            .when(fill_footer, |button| button.w_full())
+                            .track_focus(&ok_focus),
+                        )),
+                    ),
             )
     });
     initial.focus(window, cx);

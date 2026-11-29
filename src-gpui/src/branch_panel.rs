@@ -1,6 +1,9 @@
-use crate::{empty, history::Repository, locale, repository::RepoView};
+use crate::{empty, history::Repository, locale, repository::RepoView, status, ui};
 use gitwave_core::{
-    application::use_cases::selected_repo_path,
+    application::{
+        branch_checkout::{CheckoutBlock, CheckoutPreparation, prepare_checkout},
+        use_cases::selected_repo_path,
+    },
     domain::branch::{BranchInfo, BranchKind},
     infrastructure::git::history::list_branches,
 };
@@ -36,6 +39,31 @@ impl Group {
 }
 
 type Groups = IndexMap<Option<String>, Group>;
+
+fn checkout_block_message(reason: CheckoutBlock) -> String {
+    match reason {
+        CheckoutBlock::Merge => {
+            "A merge is in progress. Finish or abort it before switching branches.".into()
+        }
+        CheckoutBlock::Rebase => {
+            "An interactive rebase is paused. Continue or abort it before switching branches."
+                .into()
+        }
+        CheckoutBlock::Worktree(name) => {
+            format!("Branch is already checked out in worktree “{name}”.")
+        }
+        CheckoutBlock::Unmerged => locale::label(
+            "Resolve the conflicts in the working copy before switching branches.",
+            "切换分支前请先解决工作区冲突。",
+        )
+        .into(),
+        CheckoutBlock::Operation => locale::label(
+            "Finish the current Git operation before switching branches.",
+            "切换分支前请先完成当前 Git 操作。",
+        )
+        .into(),
+    }
+}
 
 fn group_branches(branches: Vec<BranchInfo>) -> Groups {
     let local_names: HashSet<_> = branches
@@ -85,6 +113,8 @@ pub struct Panel {
     selected: Option<(BranchKind, String)>,
     active: bool,
     load: Option<Task<()>>,
+    preparing: Option<Task<()>>,
+    writing: bool,
     error: Option<String>,
 }
 
@@ -102,6 +132,8 @@ impl Panel {
             selected: None,
             active: false,
             load: None,
+            preparing: None,
+            writing: false,
             error: None,
         }
     }
@@ -115,6 +147,7 @@ impl Panel {
         self.active = false;
         self.selected = None;
         self.load = None;
+        self.preparing = None;
         self.error = None;
         cx.notify();
     }
@@ -173,7 +206,12 @@ impl Panel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.active || self.load.is_some() || window.has_active_dialog(cx) {
+        if !self.active
+            || self.load.is_some()
+            || self.preparing.is_some()
+            || self.writing
+            || window.has_active_dialog(cx)
+        {
             return;
         }
         let Some(branch) = self
@@ -190,6 +228,90 @@ impl Panel {
             _ = self.owner.update(cx, |owner, cx| owner.locate(oid, cx));
         }
         cx.notify();
+    }
+
+    fn checkout(
+        &mut self,
+        kind: BranchKind,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.active
+            || self.load.is_some()
+            || self.preparing.is_some()
+            || self.writing
+            || window.has_active_dialog(cx)
+            || !self
+                .owner
+                .upgrade()
+                .is_some_and(|owner| owner.read(cx).can_save_stash(cx))
+        {
+            return;
+        }
+        let target = self.target.clone();
+        let requested = name.clone();
+        let task = cx.background_executor().spawn(async move {
+            prepare_checkout(
+                &target.core,
+                &target.workspace,
+                &target.repo,
+                kind,
+                &requested,
+            )
+        });
+        self.preparing = Some(cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            _ = this.update_in(cx, |panel, window, cx| {
+                panel.preparing = None;
+                if !panel.active || window.has_active_dialog(cx) {
+                    return;
+                }
+                match result {
+                    Ok(CheckoutPreparation::Current) => {}
+                    Ok(CheckoutPreparation::Blocked { local_name, reason }) => {
+                        ui::show_scoped_alert(
+                            Some(
+                                locale::branches("switch.blockedTitle")
+                                    .replace("{{name}}", &local_name),
+                            ),
+                            checkout_block_message(reason),
+                            &cx.entity(),
+                            |panel| panel.active,
+                            window,
+                            cx,
+                        );
+                    }
+                    Ok(CheckoutPreparation::Ready(plan)) => {
+                        panel.writing = panel
+                            .owner
+                            .update(cx, |owner, cx| owner.checkout_clean(plan, name, cx))
+                            .unwrap_or(false);
+                    }
+                    Err(error) => status::notice(locale::app_error(&error), false, cx),
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    pub fn finish_checkout(&mut self, cx: &mut Context<Self>) {
+        self.writing = false;
+        cx.notify();
+    }
+
+    pub fn reveal_checkout(&mut self, name: String, cx: &mut Context<Self>) {
+        if self.active {
+            self.disclosure.update(cx, |state, _| {
+                state.expanded.insert(String::new(), true);
+                if let Some((folder, _)) = name.split_once('/') {
+                    state.expanded.insert(format!("/{folder}"), true);
+                }
+            });
+            self.selected = Some((BranchKind::Local, name));
+            self.refresh(cx);
+        }
     }
 
     fn disclosure_button(
@@ -256,7 +378,13 @@ impl Panel {
             }))
     }
 
-    fn row(&self, branch: &BranchInfo, indented: bool, cx: &Context<Self>) -> Stateful<Div> {
+    fn row(
+        &self,
+        branch: &BranchInfo,
+        indented: bool,
+        tooltips: bool,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
         let selected = self.is_selected(branch);
         let kind = branch.kind;
         let name = branch.name.clone();
@@ -330,8 +458,10 @@ impl Panel {
                         div()
                             .id("branch-name")
                             .truncate()
-                            .tooltip(move |window, cx| {
-                                Tooltip::new(tooltip.clone()).build(window, cx)
+                            .when(tooltips, |name| {
+                                name.tooltip(move |window, cx| {
+                                    Tooltip::new(tooltip.clone()).build(window, cx)
+                                })
                             })
                             .text_size(px(13.))
                             .line_height(px(16.))
@@ -345,7 +475,7 @@ impl Panel {
                             })
                             .child(display.to_owned()),
                     )
-                    .when(selected, |body| body.child(metadata(branch))),
+                    .when(selected, |body| body.child(metadata(branch, tooltips))),
             )
             .child(
                 div()
@@ -364,8 +494,10 @@ impl Panel {
                     .children(branch.is_current.then(|| {
                         div()
                             .id("current-branch")
-                            .tooltip(|window, cx| {
-                                Tooltip::new(locale::branches("row.current")).build(window, cx)
+                            .when(tooltips, |head| {
+                                head.tooltip(|window, cx| {
+                                    Tooltip::new(locale::branches("row.current")).build(window, cx)
+                                })
                             })
                             .text_size(px(10.))
                             .font_weight(FontWeight::MEDIUM)
@@ -373,9 +505,12 @@ impl Panel {
                             .child("HEAD")
                     })),
             )
-            .on_click(
-                cx.listener(move |panel, _, window, cx| panel.select(kind, &name, window, cx)),
-            )
+            .on_click(cx.listener(move |panel, event: &ClickEvent, window, cx| {
+                panel.select(kind, &name, window, cx);
+                if event.click_count() == 2 {
+                    panel.checkout(kind, name.clone(), window, cx);
+                }
+            }))
             .on_key_down(cx.listener(move |panel, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "enter" {
                     cx.stop_propagation();
@@ -389,6 +524,7 @@ impl Panel {
         remote: Option<&str>,
         group: &Group,
         state: &Disclosure,
+        tooltips: bool,
         cx: &Context<Self>,
     ) -> Div {
         let key = remote.unwrap_or_default();
@@ -405,32 +541,40 @@ impl Panel {
                 cx,
             ))
             .when(open, |body| {
-                body.children(group.roots.iter().map(|branch| self.row(branch, false, cx)))
-                    .children(group.folders.iter().map(|(folder, branches)| {
-                        let folder_key = format!("{key}/{folder}");
-                        let open = state.expanded.get(&folder_key).copied().unwrap_or_else(|| {
+                body.children(
+                    group
+                        .roots
+                        .iter()
+                        .map(|branch| self.row(branch, false, tooltips, cx)),
+                )
+                .children(group.folders.iter().map(|(folder, branches)| {
+                    let folder_key = format!("{key}/{folder}");
+                    let open =
+                        state.expanded.get(&folder_key).copied().unwrap_or_else(|| {
                             branches.iter().any(|branch| self.is_selected(branch))
                         });
-                        div()
-                            .child(self.disclosure_button(
-                                folder_key,
-                                folder.clone(),
-                                branches.len(),
-                                open,
-                                true,
-                                cx,
-                            ))
-                            .when(open, |folder| {
-                                folder.children(
-                                    branches.iter().map(|branch| self.row(branch, true, cx)),
-                                )
-                            })
-                    }))
+                    div()
+                        .child(self.disclosure_button(
+                            folder_key,
+                            folder.clone(),
+                            branches.len(),
+                            open,
+                            true,
+                            cx,
+                        ))
+                        .when(open, |folder| {
+                            folder.children(
+                                branches
+                                    .iter()
+                                    .map(|branch| self.row(branch, true, tooltips, cx)),
+                            )
+                        })
+                }))
             })
     }
 }
 
-fn metadata(branch: &BranchInfo) -> Stateful<Div> {
+fn metadata(branch: &BranchInfo, tooltips: bool) -> Stateful<Div> {
     let mut element = div()
         .id("branch-tip")
         .h(px(16.))
@@ -444,7 +588,9 @@ fn metadata(branch: &BranchInfo) -> Stateful<Div> {
     if let Some(upstream) = &branch.upstream {
         let tooltip = upstream.clone();
         element = element
-            .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+            .when(tooltips, |tip| {
+                tip.tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+            })
             .child(
                 svg()
                     .path("icons/arrow-right.svg")
@@ -457,12 +603,14 @@ fn metadata(branch: &BranchInfo) -> Stateful<Div> {
         let oid = branch.last_commit_sha.clone();
         let timestamp = branch.last_commit_time;
         element = element
-            .tooltip(move |window, cx| {
-                let label = (timestamp > 0)
-                    .then(|| crate::history_time::absolute_timestamp(timestamp))
-                    .flatten()
-                    .map_or_else(|| oid.clone(), |time| format!("{oid} · {time}"));
-                Tooltip::new(label).build(window, cx)
+            .when(tooltips, |tip| {
+                tip.tooltip(move |window, cx| {
+                    let label = (timestamp > 0)
+                        .then(|| crate::history_time::absolute_timestamp(timestamp))
+                        .flatten()
+                        .map_or_else(|| oid.clone(), |time| format!("{oid} · {time}"));
+                    Tooltip::new(label).build(window, cx)
+                })
             })
             .child(
                 div()
@@ -521,6 +669,7 @@ impl Render for Panel {
             });
         }
         let label = locale::branches("title");
+        let tooltips = self.preparing.is_none() && !self.writing && !window.has_active_dialog(cx);
         let state = self.disclosure.read(cx);
         let expanded = !state.closed;
         div()
@@ -561,7 +710,7 @@ impl Render for Panel {
                             }
                         })
                         .children(self.groups.iter().map(|(remote, group)| {
-                            self.group(remote.as_deref(), group, state, cx)
+                            self.group(remote.as_deref(), group, state, tooltips, cx)
                         })),
                 )
             })
