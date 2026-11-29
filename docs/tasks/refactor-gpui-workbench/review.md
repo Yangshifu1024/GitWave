@@ -73,3 +73,13 @@ Linux 项目全量检查、GPUI 格式、Clippy、10 项单测和构建通过。
 在 Linux 1200 × 800 / 96 DPI 下，两版同一行中文的墨迹跨度都是 133px。十个 M 分别为 69 / 70px，七位短 SHA 分别为 46 / 44px，选中混排文件名分别为 115 / 117px。引擎的栅格化与 diff 正文位置仍有差异。🙂、🚀、👩‍💻 两版均为彩色，显式请求彩色的 ❤️、☀️、✈️ 在 GPUI Linux 仍为文本字形。回放已区分裸字符、文本变体与彩色变体。GPUI 的 Linux 渲染器会跳过缺少 ASCII m 的主字体，直接指定 Noto Color Emoji 的尝试经实测无效。[Tauri 字形](linux-font/tauri-font.png) · [GPUI 字形](linux-font/final-font.png) · [Tauri 变体](linux-font/tauri-presentation.png) · [GPUI 变体](linux-font/final-presentation.png)
 
 Linux 的 make check、GPUI 格式、Clippy、10 项单测和构建通过。上一提交 1845e82 已通过三平台 CI。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46261820071)
+
+## 第十二步 · 提交图 HEAD、选择与键盘翻页
+
+当前 HEAD 和正在查看的提交各有独立状态。Linux 的 1200 × 800 窗口中，两端均在 x232–234 为这两行绘制 3px 的 #0485f7 描边。选中行底色为 #dfedf8，悬停时保留；普通行悬停为 #f4f4f5。重播 Tab、Enter 按下和松开时，两版均在 keydown 就更新详情。AT-SPI 的提交行名包括短 SHA、主体和作者，并单独暴露选中状态；HEAD 使用可读描述，原版的结构化 aria-current 仍待补。[Tauri 选行](linux-history-rows/tauri-selected.png) · [GPUI 选行](linux-history-rows/final-selected.png)
+
+测试仓库中选第二行 7fc02e0，通过外部 Git 将 HEAD detach 到第三行 e9be892，第一次轮询后蓝圈和描边移至第三行，详情仍为第二行。右键第四行使详情转到 69fd7f8，恢复 main 后 HEAD 回到第一行，第四行继续选中。HEAD 和分支名来自同一份工作区状态，历史分页不会回写旧值。右键菜单的操作仍在迁移范围内。[detached HEAD 对照](linux-history-rows/live-detached.png) · [辅助功能状态](linux-history-rows/gpui-atspi-detached.txt)
+
+Space 翻页和 Shift+Space 反向翻页均按视区高度 80% 取整。273px 视区，两端连续两次各向下 218px，再上移 218px；375px 视区的三次移动均为 300px。过程中原选中的提交及其详情保留。分别核对了滚动前后正文的像素位移。[Tauri 翻页](linux-history-rows/tauri-page-down.png) · [GPUI 翻页](linux-history-rows/final-default-down.png)
+
+Linux 的 make check、GPUI 格式、Clippy、10 项单测和构建通过。上一提交 72be4cc 已通过三平台 CI。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46262472284)

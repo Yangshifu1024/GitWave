@@ -85,6 +85,7 @@ pub struct History {
     capped_at: Option<u32>,
     preview_error: Option<String>,
     scroll: UniformListScrollHandle,
+    list_focus: FocusHandle,
 }
 
 impl History {
@@ -118,9 +119,25 @@ impl History {
             capped_at: None,
             preview_error: None,
             scroll: UniformListScrollHandle::new(),
+            list_focus: cx.focus_handle(),
         };
         view.page(cx);
         view
+    }
+
+    pub fn update_head(
+        &mut self,
+        status: &gitwave_core::domain::working_copy::WorkingCopy,
+        cx: &mut Context<Self>,
+    ) {
+        let head = (!status.sha.is_empty()).then_some(status.sha.as_str());
+        let branch =
+            head.and_then(|_| (status.branch != "(detached)").then_some(status.branch.as_str()));
+        if self.head.as_deref() != head || self.branch.as_deref() != branch {
+            self.head = head.map(str::to_owned);
+            self.branch = branch.map(str::to_owned);
+            cx.notify();
+        }
     }
 
     pub fn reset_inspector(&mut self, cx: &mut Context<Self>) {
@@ -166,34 +183,15 @@ impl History {
         self.page_error = None;
         let target = self.target.clone();
         let cursor = self.cursor.clone();
-        let task = cx.background_executor().spawn(async move {
-            let path = gitwave_core::application::use_cases::selected_repo_path(
-                &target.core,
-                &target.workspace,
-                &target.repo,
-            )?;
-            let repo = target.core.open_repo(&path)?;
-            let reference = repo.head().ok();
-            let branch = reference
-                .as_ref()
-                .filter(|r| r.is_branch())
-                .and_then(|r| r.shorthand().ok())
-                .map(str::to_owned);
-            let head = reference
-                .as_ref()
-                .and_then(|r| r.target())
-                .map(|oid| oid.to_string());
-            let (page, replace) = target.commit_page(PAGE, None, cursor.as_deref())?;
-            Ok::<_, gitwave_core::domain::error::AppError>((head, branch, page, replace))
-        });
+        let task = cx
+            .background_executor()
+            .spawn(async move { target.commit_page(PAGE, None, cursor.as_deref()) });
         cx.spawn(async move |this, cx| {
             let page = task.await;
             _ = this.update(cx, |view, cx| {
                 view.paging = false;
                 match page {
-                    Ok((head, branch, page, replace)) => {
-                        view.head = head;
-                        view.branch = branch;
+                    Ok((page, replace)) => {
                         view.cursor = page.next_cursor;
                         view.has_more = page.has_more;
                         if replace {
@@ -312,38 +310,92 @@ impl History {
         cx.notify();
     }
 
+    fn scroll_page(
+        &self,
+        event: &KeyDownEvent,
+        row: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = &event.keystroke;
+        if key.key != "space"
+            || key.modifiers.control
+            || key.modifiers.alt
+            || key.modifiers.platform
+        {
+            return;
+        }
+        let state = self.scroll.0.borrow();
+        let Some(size) = state.last_item_size else {
+            return;
+        };
+        let height = size.item.height;
+        let step = (height * 0.8).floor();
+        let mut offset = state.base_handle.offset();
+        let max = (size.contents.height - height).max(px(0.));
+        let top = (-offset.y + if key.modifiers.shift { -step } else { step }).clamp(px(0.), max);
+        offset.y = -top;
+        state.base_handle.set_offset(offset);
+        // Virtualization can unmount the focused row. Keep subsequent page keys in the list.
+        if row.is_some_and(|i| {
+            let row_top = px(i as f32 * graph::HEIGHT);
+            row_top + px(graph::HEIGHT) <= top || row_top >= top + height
+        }) {
+            self.list_focus.focus(window, cx);
+        }
+        window.prevent_default();
+        cx.stop_propagation();
+        cx.notify();
+    }
+
     fn history_row(&self, i: usize, cx: &Context<Self>) -> impl IntoElement + use<> {
         let commit = &self.commits[i];
         let sha = commit.sha.clone();
         let selected = self.selected.as_ref() == Some(&sha);
-        // The checkout can be detached or point away from the newest visible row.
+        let head = self.head.as_ref() == Some(&sha);
+        let short_sha = sha.chars().take(7).collect::<String>();
+        let label = format!("{short_sha} {} {}", commit.message_summary, commit.author);
+        let enter_sha = sha.clone();
+        let secondary_sha = sha.clone();
         div()
-            .id(("commit", i))
+            .id(SharedString::from(format!("commit/{sha}")))
+            .role(Role::Button)
+            .aria_label(label)
+            .aria_toggled(if selected {
+                Toggled::True
+            } else {
+                Toggled::False
+            })
+            .when(head, |row| row.aria_description("HEAD"))
+            .focusable()
+            .tab_stop(true)
+            .cursor_pointer()
             .w_full()
             .h(px(graph::HEIGHT))
             .flex()
             .items_center()
             .gap(px(8.))
             .px(px(8.))
-            .border_l_2()
-            .border_color(if selected {
-                rgb(0x007aff).into()
+            .border_l(px(3.))
+            .border_color(if selected || head {
+                rgb(0x0485f7).into()
             } else {
                 transparent_black()
             })
-            .when(selected, |row| row.bg(rgb(0xe0ecf9)))
-            .hover(|row| row.bg(rgb(0xf4f4f5)))
+            .when(selected, |row| row.bg(rgb(0xdfedf8)))
+            .when(!selected, |row| row.hover(|d| d.bg(rgb(0xf4f4f5))))
             .child(graph::cell(
                 commit,
                 self.art[i].clone(),
                 self.graph_width,
-                self.head.as_ref() == Some(&sha),
+                head,
             ))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .truncate()
+                    .when(head || selected, |d| d.font_weight(FontWeight::MEDIUM))
                     .child(commit.message_summary.clone()),
             )
             .child(
@@ -361,7 +413,7 @@ impl History {
                     .w(px(64.))
                     .font(crate::fonts::mono())
                     .text_size(px(11.))
-                    .child(sha.chars().take(7).collect::<String>()),
+                    .child(short_sha),
             )
             .child(
                 div()
@@ -370,7 +422,28 @@ impl History {
                     .text_size(px(11.))
                     .child(commit.author.clone()),
             )
-            .on_click(cx.listener(move |view, _, _, cx| view.select(sha.clone(), cx)))
+            .on_aux_click(cx.listener(move |view, e: &ClickEvent, _, cx| {
+                if e.is_secondary() {
+                    view.select(secondary_sha.clone(), cx);
+                }
+            }))
+            .on_key_down(cx.listener(move |view, e: &KeyDownEvent, window, cx| {
+                if e.keystroke.key == "enter" {
+                    view.select(enter_sha.clone(), cx);
+                    window.prevent_default();
+                    cx.stop_propagation();
+                } else {
+                    view.scroll_page(e, Some(i), window, cx);
+                }
+            }))
+            .on_click(cx.listener(move |view, e: &ClickEvent, _, cx| {
+                if let ClickEvent::Keyboard(key) = e
+                    && matches!(key.button, KeyboardButton::Space)
+                {
+                    return;
+                }
+                view.select(sha.clone(), cx);
+            }))
     }
 
     fn inspector(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -612,6 +685,13 @@ impl History {
 impl Render for History {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let list = div()
+            .id("history-keyboard-scroll")
+            .track_focus(&self.list_focus)
+            .on_key_down(cx.listener(|view, e: &KeyDownEvent, w, cx| {
+                if view.list_focus.is_focused(w) {
+                    view.scroll_page(e, None, w, cx);
+                }
+            }))
             .size_full()
             .flex()
             .flex_col()

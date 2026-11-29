@@ -1,0 +1,3 @@
+toggle button '234eb1e Compare highlighted emoji and CJK Font Tester' '' FOCUSABLE
+toggle button '7fc02e0 Compare text and emoji presentation Font Tester' '' PRESSED FOCUSED FOCUSABLE
+toggle button 'e9be892 Measure font fallback Font Tester' 'HEAD' FOCUSABLE

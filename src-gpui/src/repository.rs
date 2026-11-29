@@ -160,6 +160,7 @@ impl RepoView {
                             )
                         });
                         if v.status.as_ref() != Some(&status) {
+                            v.history.update(cx, |h, cx| h.update_head(&status, cx));
                             v.file_count = status
                                 .files
                                 .iter()
