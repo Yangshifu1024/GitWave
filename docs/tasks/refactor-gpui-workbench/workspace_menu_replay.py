@@ -19,9 +19,11 @@ def controls(handle, pid, baseline):
             if active != str(handle):
                 raise RuntimeError("The replay window lost keyboard focus")
 
-        def click(*, footer=False):
+        def click(target="workspace"):
             x, y = (345 if baseline else 65), 20
-            if footer:
+            if target == "health":
+                x, y = 65, 182
+            if target == "footer":
                 geometry = subprocess.check_output(
                     ["xdotool", "getwindowgeometry", "--shell", handle], text=True
                 )
@@ -46,18 +48,22 @@ def controls(handle, pid, baseline):
         import win32con
         import win32gui
 
-        def click(*, footer=False):
+        def click(target="workspace"):
             if win32gui.GetForegroundWindow() != handle:
                 win32gui.SetForegroundWindow(handle)
             scale = ctypes.windll.user32.GetDpiForWindow(handle) / 96
-            pos = ((round(100 * scale), win32gui.GetClientRect(handle)[3] - round(16 * scale))
-                   if footer else (round((345 if baseline else 65) * scale), round(20 * scale)))
+            x, y = (345 if baseline else 65), 20
+            if target == "health":
+                x, y = 65, 182
+            pos = (round(x * scale), round(y * scale))
+            if target == "footer":
+                pos = (round(100 * scale), win32gui.GetClientRect(handle)[3] - round(16 * scale))
             x, y = win32gui.ClientToScreen(handle, pos)
             def unobstructed():
                 hit = win32gui.WindowFromPoint((x, y))
                 return hit and win32gui.GetAncestor(hit, 2) == handle
 
-            if footer and not unobstructed():
+            if target == "footer" and not unobstructed():
                 # Minimum client height can exceed a hosted VM's work area.
                 # Keep the client size and move only this disposable test window.
                 left, top, _, _ = win32gui.GetWindowRect(handle)
@@ -122,17 +128,19 @@ def controls(handle, pid, baseline):
                     return entry["kCGWindowNumber"] == handle
             return False
 
-        def click(*, footer=False):
+        def click(target="workspace"):
             entries = Quartz.CGWindowListCopyWindowInfo(
                 Quartz.kCGWindowListOptionIncludingWindow, handle
             )
             bounds = entries[0]["kCGWindowBounds"]
-            if footer:
+            if target == "footer":
                 point = (bounds["X"] + 100, bounds["Y"] + bounds["Height"] - 16)
+            elif target == "health":
+                point = (bounds["X"] + 65, bounds["Y"] + (180 if baseline else 210))
             else:
                 point = (bounds["X"] + (120 if baseline else 65),
                          bounds["Y"] + (18 if baseline else 48))
-            if footer:
+            if target == "footer":
                 display = Quartz.CGDisplayBounds(Quartz.CGMainDisplayID())
                 print(f"Footer point={point}, window={dict(bounds)}, display={display}", flush=True)
             if not visible_at(point):
@@ -192,17 +200,25 @@ def menu_region(image, baseline, mac_window_width=None, toolbar=False, rows=1):
     return image.crop((0, 0, w * 2 // 5, h // 4))
 
 
-def menu_text(image):
+def ocr_text(image, mode=11, whitelist=None):
     crop = image.convert("L")
-    crop = ImageOps.autocontrast(crop.resize((crop.width * 3, crop.height * 3)))
+    scale = 4 if whitelist else 3
+    crop = ImageOps.autocontrast(crop.resize((crop.width * scale, crop.height * scale)))
     encoded = io.BytesIO()
     crop.save(encoded, format="PNG")
+    command = ["tesseract", "stdin", "stdout", "-l", "eng", "--psm", str(mode)]
+    if whitelist:
+        command += ["-c", f"tessedit_char_whitelist={whitelist}"]
     result = subprocess.run(
-        ["tesseract", "stdin", "stdout", "-l", "eng", "--psm", "11"],
+        command,
         input=encoded.getvalue(), capture_output=True, check=True, timeout=30,
         env={**os.environ, "OMP_THREAD_LIMIT": "1"},
     )
-    words = result.stdout.decode("utf-8").lower()
+    return result.stdout.decode("utf-8").strip().lower()
+
+
+def menu_text(image):
+    words = ocr_text(image)
     empty_row = re.search(r"\bno\s+workspaces\b", words)
     heading = empty_row and "workspaces" in words[:empty_row.start()]
     return {"text": words.strip(), "empty_row": bool(empty_row), "heading": bool(heading)}

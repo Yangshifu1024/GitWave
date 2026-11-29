@@ -295,3 +295,11 @@ macOS 焦点取样中，原版依次报告名为 Operation history 的 AXGroup�
 操作历史打开后，原生版把初始焦点放在具名组上，并仅在该组内处理 Tab 和 Shift+Tab，将焦点移到唯一的 Close 按钮。初始 Enter 保持弹窗；关闭沿用 Kit 打开时保存的入口。Linux 1200 × 800 两端重新完成七态，弹窗中线的浅色内区现均为 y349–450。macOS 产品交互仍以修改后的真实窗口回放为准。
 
 另在独立 X11 显示器用反向 Tab、再按正向 Tab、Enter 关闭、Space 重开及 Esc 回到入口逐步读取焦点。1200 × 800 客户区的实际外框为 x280–919、y348–451，两端均是 640 × 104；Kit 的 AT-SPI 弹窗根节点仍报告全窗边界。
+
+## 第三十步 · 干净仓库的健康面板跨平台回放
+
+在切回 Beacon 后，回放点击 Repo health 展开，分别从六行的值列读取 no upstream、None、0、none (30 days)、none (>1 MB) 和 1 / 0，再按空格收起。Linux 两端通过；预览输入数据库的文件摘要和可见内容摘要一致。[逐行结果](linux-repo-health/beacon-clean.json) · [原版展开](linux-repo-health/tauri-beacon-clean.png) · [原生版展开](linux-repo-health/gpui-beacon-clean.png)
+
+即使健康面板检查失败，仍独立验证底栏弹窗并保留两组证据。工作流覆盖原生面板、仓库视图、共享 Git 指标计算和英文语言文件的变更。macOS 与 Windows 以各自真实窗口的回放结果单独验收。
+
+de81d35 的 Windows 弹窗完整复跑和三平台原生构建测试通过，macOS 仍在 Tab 后 Enter 关闭处失败。托管回放专用构建可以报告导航键的派发上下文、当前焦点和动作；在失败截图保存之后额外诊断 Esc 的效果。默认构建不包含该探针。[三平台构建](https://github.com/Yangshifu1024/GitWave/actions/runs/46277678469) · [桌面回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46277678500)

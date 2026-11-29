@@ -12,6 +12,10 @@ on:
       - "docs/tasks/refactor-gpui-workbench/workspace_selection_replay.py"
       - "src-gpui/src/workspace_menu.rs"
       - "src-gpui/src/empty.rs"
+      - "src-gpui/src/health.rs"
+      - "src-gpui/src/repository.rs"
+      - "src-tauri/core/src/infrastructure/git/health.rs"
+      - "src/i18n/locales/en/health.json"
       - "src-gpui/src/status.rs"
       - "src-gpui/src/main.rs"
 
@@ -36,7 +40,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-gpui -> target
-      - run: cargo build --locked --manifest-path src-gpui/Cargo.toml
+      - run: cargo build --locked --features desktop-replay --manifest-path src-gpui/Cargo.toml
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"

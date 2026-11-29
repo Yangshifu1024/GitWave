@@ -12,7 +12,7 @@ from functools import partial
 
 from PIL import ImageStat
 
-from workspace_menu_replay import controls, mac_window_width, menu_region, menu_text
+from workspace_menu_replay import controls, mac_window_width, menu_region, menu_text, ocr_text
 
 
 def seed_catalog(database, root):
@@ -193,6 +193,46 @@ def switch_workspaces(handle, pid, target, capture, seen):
             wait_for(name, [(visible_name, ("observator",)), (history, (commit,))])
         else:
             wait_for(name, [(toolbar, (workspace,)), (history, (commit,))])
+    def health_panel(frame):
+        x, y, zoom = 0, 0, scale
+        if mac_width:
+            x, y, right, _ = frame.convert("L").point(lambda level: 255 if level > 144 else 0).getbbox()
+            zoom = (right - x) / mac_width
+            if not baseline:
+                y += round(28 * zoom)
+        return frame.crop((x + round(10 * zoom), y + round(194 * zoom),
+                           x + round(215 * zoom), y + round(330 * zoom)))
+
+    try:
+        click("health")
+        expanded = wait_for("health-open", [(health_panel, (
+            "unpushed", "no upstream", "conflict residue", "none", "dirty files",
+            "stale branches", "30 days", "large files", "mb", "branches / tags",
+        ))])
+        panel = health_panel(expanded)
+        factor = panel.width / 205
+        rows = (
+            ("unpushed", 4, "no upstream"), ("residue", 26, "none"), ("dirty", 48, "0"),
+            ("stale", 70, "none (30 days)"), ("large", 92, "none (>1 mb)"),
+            ("refs", 114, "1/0"),
+        )
+        for name, top, expected in rows:
+            # Read each value in its own row. A zero in another metric cannot
+            # satisfy the dirty count, nor can another row supply "none".
+            numeric = name in ("dirty", "refs")
+            bounds = (142 if numeric else 100, top, 203, top + 22)
+            cell = panel.crop(tuple(round(v * factor) for v in bounds))
+            value = ocr_text(cell, 13 if name == "dirty" else 7, "0123456789/" if numeric else None)
+            seen["health-" + name] = value
+            if value.replace(" ", "") != expected.replace(" ", ""):
+                raise RuntimeError(f"{name}: expected {expected!r}, saw {value!r}")
+        press("space")
+        wait_for("health-closed", [(health_panel, ()), (history, ("beacon ready",))],
+                 forbidden=("no upstream", "dirty files", "stale branches"))
+    except Exception as error:
+        # The footer can still be exercised independently with the sidebar open.
+        seen["health-error"] = f"{type(error).__name__}: {error}"
+        capture(handle).save(target.with_name(f"{target.stem}-health-failure.png"))
     modal = portion(0.14, 0.40, 0.86, 0.57)
     opened = [(modal, ("operation history", "no operations in this session"))]
     closed = [(modal, ()), (history, ("beacon ready",))]
@@ -221,7 +261,7 @@ def switch_workspaces(handle, pid, target, capture, seen):
         shades[name] = shade(frame)
 
     try:
-        click(footer=True)
+        click("footer")
         entry = "mouse"
         if sys.platform == "darwin":
             time.sleep(0.8)
@@ -257,7 +297,23 @@ def switch_workspaces(handle, pid, target, capture, seen):
         log_state("log-final", False)
     except Exception:
         capture(handle).save(target.with_name(f"{target.stem}-log-failure.png"))
+        if sys.platform == "darwin":
+            # Distinguish an unrouted Tab from a window ignoring keyboard input.
+            # Preserve the original failure even if this diagnostic succeeds.
+            try:
+                press("escape")
+                time.sleep(0.7)
+                frame = capture(handle)
+                frame.save(target.with_name(f"{target.stem}-log-escape-after-failure.png"))
+                seen["log-escape-after-failure"] = {
+                    "background": shade(frame), "focus": mac_focus(pid),
+                    "center": menu_text(modal(frame))["text"],
+                }
+            except Exception as probe_error:
+                seen["log-escape-after-failure"] = {"error": str(probe_error)}
         raise
+    if "health-error" in seen:
+        raise RuntimeError(seen["health-error"])
     return seen
 
 

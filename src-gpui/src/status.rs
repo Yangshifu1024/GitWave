@@ -9,7 +9,28 @@ use gpui_kit::{
 const HISTORY_HEADER: &str = "GitWaveOperationHistory";
 actions!(operation_history, [FocusClose]);
 
+#[cfg(feature = "desktop-replay")]
+fn report_navigation(phase: &str, event: &KeystrokeEvent, window: &mut Window, cx: &mut App) {
+    let key = event.keystroke.key.as_str();
+    if matches!(key, "tab" | "enter" | "escape" | "space") {
+        eprintln!(
+            "replay navigation {phase} {key}: modal={}, focus={:?}, context={:?}, action={:?}",
+            window.has_active_dialog(cx),
+            window.focused(cx),
+            event.context_stack,
+            event.action.as_ref().map(|action| action.name())
+        );
+    }
+}
+
 pub fn init(cx: &mut App) {
+    #[cfg(feature = "desktop-replay")]
+    {
+        cx.intercept_keystrokes(|event, w, cx| report_navigation("before", event, w, cx))
+            .detach();
+        cx.observe_keystrokes(|event, w, cx| report_navigation("after", event, w, cx))
+            .detach();
+    }
     cx.bind_keys([
         KeyBinding::new("tab", FocusClose, Some(HISTORY_HEADER)),
         KeyBinding::new("shift-tab", FocusClose, Some(HISTORY_HEADER)),
@@ -71,6 +92,8 @@ pub fn idle_footer(branch: Option<&str>) -> impl IntoElement + use<> {
                 .on_click(move |_, window, cx| {
                     let close_focus = cx.focus_handle();
                     let entry_focus = cx.focus_handle();
+                    #[cfg(feature = "desktop-replay")]
+                    eprintln!("replay history focus targets: header={entry_focus:?}, close={close_focus:?}");
                     let header_focus = entry_focus.clone();
                     window.open_dialog(cx, move |dialog, window, _| {
                         history_dialog(
