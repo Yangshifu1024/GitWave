@@ -2878,9 +2878,7 @@ pub fn pull(
     workspace_id: &str,
     repo_id: Option<&str>,
     remote: Option<String>,
-    branch: Option<String>,
-    rebase: bool,
-    stash: bool,
+    options: PullOptions,
     on_progress: Option<Box<dyn Fn(SyncProgress) + Send>>,
     cancel: Option<CancelFlag>,
     auth: Option<InlineAuth>,
@@ -2898,11 +2896,7 @@ pub fn pull(
     infra_pull_with_options(
         &mut repo,
         remote.as_deref().unwrap_or("origin"),
-        PullOptions {
-            branch,
-            rebase,
-            stash,
-        },
+        options,
         on_progress,
         cancel,
         auth.as_ref(),
@@ -4221,9 +4215,7 @@ mod tests {
             &ws.id,
             Some("missing repo"),
             None,
-            None,
-            false,
-            false,
+            PullOptions::default(),
             None,
             None,
             None,
@@ -4237,14 +4229,37 @@ mod tests {
         );
         assert_eq!(atlas.head().unwrap().target().unwrap(), initial_head);
 
+        let changed = pull(
+            &ctx,
+            &ws.id,
+            Some(&selected.id),
+            None,
+            PullOptions {
+                expected_destination: Some("last-shown-branch".into()),
+                ..PullOptions::default()
+            },
+            None,
+            None,
+            None,
+            "changed-destination",
+        )
+        .unwrap_err();
+        assert_eq!(changed.code(), codes::git::PULL_DESTINATION_CHANGED);
+        assert_eq!(
+            atlas.refname_to_id("refs/remotes/origin/main").unwrap(),
+            initial_head
+        );
+
         pull(
             &ctx,
             &ws.id,
             Some(&selected.id),
             Some("origin".to_owned()),
-            Some("main".to_owned()),
-            false,
-            false,
+            PullOptions {
+                branch: Some("main".to_owned()),
+                expected_destination: Some("main".to_owned()),
+                ..PullOptions::default()
+            },
             None,
             None,
             None,

@@ -67,6 +67,8 @@ pub const PUSH_DETACHED_HEAD: &str = "git.push_detached_head";
 
 /// HEAD 处于 detached 状态，无法拉取。
 pub const PULL_DETACHED_HEAD: &str = "git.pull_detached_head";
+pub const PULL_DESTINATION_CHANGED: &str = "git.pull_destination_changed";
+pub const PULL_STASH_LIST_CHANGED: &str = "git.pull_stash_list_changed";
 
 /// 拉取完成但贮藏未能重新应用（已保留）。
 pub const STASH_REAPPLY_FAILED: &str = "git.stash_reapply_failed";

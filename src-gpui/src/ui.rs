@@ -104,6 +104,48 @@ pub fn primary(button: gpui_kit::base::Button) -> gpui_kit::base::Button {
         .hover(|d| d.bg(rgb(0x1477cb)))
 }
 
+pub fn checkbox(
+    id: &'static str,
+    label: &'static str,
+    checked: bool,
+    on_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
+) -> gpui_kit::base::Checkbox {
+    use gpui_kit::base::{Checkbox, CheckboxState};
+
+    Checkbox::new(id)
+        .accessibility_label(label)
+        .checked(checked)
+        .flex()
+        .items_center()
+        .gap_2()
+        .h(px(20.))
+        .text_size(px(13.25))
+        .cursor_pointer()
+        .child(
+            div()
+                .size(px(16.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .border_1()
+                .border_color(rgb(if checked { 0x0485f7 } else { 0xdbdbdd }))
+                .bg(rgb(if checked { 0x0485f7 } else { 0xf4f4f5 }))
+                .when(checked, |mark| {
+                    mark.child(
+                        svg()
+                            .path("icons/check.svg")
+                            .size(px(12.))
+                            .text_color(white()),
+                    )
+                }),
+        )
+        .child(label)
+        .on_change(move |state, _, window, cx| {
+            on_change(&(state == CheckboxState::Checked), window, cx)
+        })
+}
+
 pub fn dialog_close(focus: &FocusHandle) -> impl IntoElement + use<> {
     gpui_kit::base::DialogClose::new()
         .absolute()

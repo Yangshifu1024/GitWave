@@ -57,6 +57,13 @@ pub fn sync(key: &str) -> &'static str {
         .expect("bundled sync message")
 }
 
+pub fn sync_dialog(key: &str) -> &'static str {
+    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    TEXT.get_or_init(|| messages!("commits"))["commits"]["sync"][key]
+        .as_str()
+        .expect("bundled synchronization dialog message")
+}
+
 pub fn auth_prompt(key: &str) -> &'static str {
     static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
     let root = &TEXT.get_or_init(|| messages!("common"))["common"];

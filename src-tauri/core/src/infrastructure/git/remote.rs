@@ -645,6 +645,27 @@ pub struct PullOptions {
     /// Stash local (including untracked) changes before pulling and reapply
     /// them afterwards.
     pub stash: bool,
+    /// The local branch presented in the confirmation dialog, if pinned by the caller.
+    pub expected_destination: Option<String>,
+}
+
+fn verify_pull_destination(head: &git2::Reference<'_>, expected: &str) -> Result<()> {
+    let actual = if head.is_branch() {
+        head.shorthand().unwrap_or("HEAD")
+    } else {
+        "(detached)"
+    };
+    if actual != expected {
+        return Err(AppError::version_conflict_with(
+            codes::git::PULL_DESTINATION_CHANGED,
+            format!("pull destination changed from '{expected}' to '{actual}'"),
+            &[
+                ("expected", expected.to_owned()),
+                ("actual", actual.to_owned()),
+            ],
+        ));
+    }
+    Ok(())
 }
 
 /// Whether the worktree (including untracked files) has any entry.
@@ -684,15 +705,21 @@ pub fn pull_with_options(
             "finish or abort the current Git operation before pulling",
         ));
     }
-
-    // Newest stash entry is index 0.
-    let mut stashed = false;
-    if opts.stash && worktree_is_dirty(repo)? {
-        crate::infrastructure::git::stash::save_stash(repo, Some("pull: auto stash"), true)?;
-        stashed = true;
+    if let Some(expected) = opts.expected_destination.as_deref() {
+        verify_pull_destination(&repo.head().map_err(map_git_err)?, expected)?;
     }
 
-    match pull_integrate(
+    let stashed = if opts.stash && worktree_is_dirty(repo)? {
+        Some(crate::infrastructure::git::stash::save_stash(
+            repo,
+            Some("pull: auto stash"),
+            true,
+        )?)
+    } else {
+        None
+    };
+
+    let result = pull_integrate(
         repo,
         remote_name,
         &opts,
@@ -700,29 +727,57 @@ pub fn pull_with_options(
         cancel,
         auth,
         request_id,
-    ) {
-        Ok(()) => {
-            if stashed {
-                crate::infrastructure::git::stash::pop_stash(repo, 0).map_err(|e| {
-                    AppError::unknown_with(
-                        codes::git::STASH_REAPPLY_FAILED,
-                        format!("pull completed; stash re-apply failed, the stash was kept: {e}"),
-                        &[("error", e.to_string())],
-                    )
-                })?;
-            }
-            Ok(())
-        }
+    );
+    let Some(stashed) = stashed else {
+        return result;
+    };
+    // A checkout outside the app can complete while the transport waits.
+    // Leave the original stash in place instead of applying it to that branch.
+    let changed_destination = opts.expected_destination.as_deref().and_then(|expected| {
+        repo.head()
+            .map_err(map_git_err)
+            .and_then(|head| verify_pull_destination(&head, expected))
+            .err()
+    });
+    // A different Git process may have added or removed a stash while the
+    // transport waited. Only pop position 0 when it is still our own stash.
+    let stash_changed = !repo
+        .refname_to_id("refs/stash")
+        .is_ok_and(|oid| oid.to_string() == stashed);
+    if stash_changed {
+        return Err(AppError::version_conflict(
+            codes::git::PULL_STASH_LIST_CHANGED,
+            "the stash list changed during Pull, so automatic restoration was skipped",
+        ));
+    }
+    if let Some(error) = changed_destination {
+        let code = if result.is_ok() {
+            codes::git::STASH_REAPPLY_FAILED
+        } else {
+            codes::git::STASH_RESTORE_FAILED
+        };
+        return Err(AppError::unknown_with(
+            code,
+            format!("{error}; the stash was kept"),
+            &[("error", error.to_string())],
+        ));
+    }
+    match result {
+        Ok(()) => crate::infrastructure::git::stash::pop_stash(repo, 0).map_err(|e| {
+            AppError::unknown_with(
+                codes::git::STASH_REAPPLY_FAILED,
+                format!("pull completed; stash re-apply failed, the stash was kept: {e}"),
+                &[("error", e.to_string())],
+            )
+        }),
         Err(e) => {
-            if stashed {
-                // Best-effort restore so a failed pull doesn't swallow changes.
-                if crate::infrastructure::git::stash::pop_stash(repo, 0).is_err() {
-                    return Err(AppError::unknown_with(
-                        codes::git::STASH_RESTORE_FAILED,
-                        format!("{e}; stash re-apply also failed, the stash was kept"),
-                        &[("error", e.to_string())],
-                    ));
-                }
+            // Best-effort restore so a failed pull doesn't swallow changes.
+            if crate::infrastructure::git::stash::pop_stash(repo, 0).is_err() {
+                return Err(AppError::unknown_with(
+                    codes::git::STASH_RESTORE_FAILED,
+                    format!("{e}; stash re-apply also failed, the stash was kept"),
+                    &[("error", e.to_string())],
+                ));
             }
             Err(e)
         }
@@ -749,6 +804,9 @@ fn pull_integrate(
     )?;
 
     let head = repo.head().map_err(map_git_err)?;
+    if let Some(expected) = opts.expected_destination.as_deref() {
+        verify_pull_destination(&head, expected)?;
+    }
     if !head.is_branch() {
         return Err(AppError::protocol(
             codes::git::PULL_DETACHED_HEAD,
@@ -1119,6 +1177,109 @@ mod tests {
         repo.head().unwrap().peel_to_commit().unwrap().id()
     }
 
+    #[test]
+    fn pull_keeps_the_stash_when_destination_changes_during_fetch() {
+        let (server_path, local_path, server, mut local) = cloned_from_server();
+        let initial = head_oid(&local);
+        local
+            .branch("external", &local.find_commit(initial).unwrap(), false)
+            .unwrap();
+        let tree = write_and_stage(&server, "remote.txt", "upstream\n");
+        make_commit(&server, &sig(), "upstream", tree, &[initial]);
+        fs::write(local_path.join("untracked.txt"), "keep in stash\n").unwrap();
+
+        let path = local_path.clone();
+        let switched = AtomicBool::new(false);
+        let progress = Box::new(move |_: SyncProgress| {
+            if !switched.swap(true, Ordering::Relaxed) {
+                Repository::open(&path)
+                    .unwrap()
+                    .set_head("refs/heads/external")
+                    .unwrap();
+            }
+        });
+        let error = pull_with_options(
+            &mut local,
+            "origin",
+            PullOptions {
+                stash: true,
+                expected_destination: Some("main".into()),
+                ..PullOptions::default()
+            },
+            Some(progress),
+            None,
+            None,
+            "changed-during-transfer",
+        )
+        .unwrap_err();
+        assert_eq!(error.code(), codes::git::STASH_RESTORE_FAILED);
+        assert_eq!(local.head().unwrap().shorthand().unwrap(), "external");
+        assert_eq!(local.refname_to_id("refs/heads/main").unwrap(), initial);
+        assert_eq!(head_oid(&local), initial);
+        assert!(!local_path.join("untracked.txt").exists());
+        assert!(!local_path.join("remote.txt").exists());
+        assert!(local.refname_to_id("refs/stash").is_ok());
+        crate::infrastructure::git::stash::pop_stash(&mut local, 0).unwrap();
+        assert_eq!(
+            fs::read_to_string(local_path.join("untracked.txt")).unwrap(),
+            "keep in stash\n"
+        );
+
+        drop(local);
+        drop(server);
+        let _ = fs::remove_dir_all(&local_path);
+        let _ = fs::remove_dir_all(&server_path);
+    }
+
+    #[test]
+    fn pull_leaves_an_externally_added_stash_and_its_own_stash() {
+        let (server_path, local_path, server, mut local) = cloned_from_server();
+        let initial = head_oid(&local);
+        let tree = write_and_stage(&server, "remote.txt", "upstream\n");
+        let upstream = make_commit(&server, &sig(), "upstream", tree, &[initial]);
+        fs::write(local_path.join("original.txt"), "original\n").unwrap();
+        let path = local_path.clone();
+        let created = AtomicBool::new(false);
+        let progress = Box::new(move |_: SyncProgress| {
+            if !created.swap(true, Ordering::Relaxed) {
+                let mut repo = Repository::open(&path).unwrap();
+                fs::write(path.join("external.txt"), "external\n").unwrap();
+                crate::infrastructure::git::stash::save_stash(
+                    &mut repo,
+                    Some("external stash"),
+                    true,
+                )
+                .unwrap();
+            }
+        });
+        let error = pull_with_options(
+            &mut local,
+            "origin",
+            PullOptions {
+                stash: true,
+                ..PullOptions::default()
+            },
+            Some(progress),
+            None,
+            None,
+            "external-stash",
+        )
+        .unwrap_err();
+        assert_eq!(error.code(), codes::git::PULL_STASH_LIST_CHANGED);
+        assert_eq!(head_oid(&local), upstream);
+        assert!(!local_path.join("original.txt").exists());
+        assert!(!local_path.join("external.txt").exists());
+        let stashes = crate::infrastructure::git::stash::list_stashes(&mut local).unwrap();
+        assert_eq!(stashes.len(), 2);
+        assert!(stashes[0].message.ends_with("external stash"));
+        assert!(stashes[1].message.ends_with("pull: auto stash"));
+
+        drop(local);
+        drop(server);
+        let _ = fs::remove_dir_all(&local_path);
+        let _ = fs::remove_dir_all(&server_path);
+    }
+
     /// One commit on each side of the clone: local adds `local.txt`,
     /// server adds `file1.txt`.
     fn diverge(server: &Repository, local: &Repository) -> git2::Oid {
@@ -1139,6 +1300,7 @@ mod tests {
             branch: Some("main".into()),
             rebase: true,
             stash,
+            expected_destination: None,
         }
     }
 
@@ -1394,6 +1556,7 @@ mod tests {
             branch: Some("main".into()),
             rebase: false,
             stash: false,
+            expected_destination: None,
         };
         let err = pull_with_options(&mut local, "origin", opts, None, None, None, "test-req")
             .expect_err("dirty worktree must refuse plain pull too");

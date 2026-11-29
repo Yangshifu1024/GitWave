@@ -1801,7 +1801,7 @@ async fn cmd_pull(
     request_id: Option<String>,
 ) -> Result<(), AppError> {
     use application::use_cases::pull;
-    use infrastructure::git::remote::SyncProgress;
+    use infrastructure::git::remote::{PullOptions, SyncProgress};
     use tauri::Emitter;
 
     let request_id = request_id.unwrap_or_else(next_sync_request_id);
@@ -1824,9 +1824,12 @@ async fn cmd_pull(
                 &ws_id,
                 None,
                 remote,
-                branch,
-                rebase.unwrap_or(false),
-                stash.unwrap_or(false),
+                PullOptions {
+                    branch,
+                    rebase: rebase.unwrap_or(false),
+                    stash: stash.unwrap_or(false),
+                    expected_destination: None,
+                },
                 on_progress,
                 Some(cancel),
                 auth,

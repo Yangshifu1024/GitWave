@@ -21,6 +21,7 @@ mod ignore;
 mod locale;
 mod partial_stage;
 mod preferences;
+mod pull_dialog;
 mod refs;
 mod repo_tabs;
 mod repository;
@@ -191,7 +192,11 @@ impl Render for Workbench {
             .and_then(|i| self.sessions.get(&(self.workspace?, i)))
             .cloned();
         let fetch_target = active.clone();
-        let fetch_busy = status::is_fetch_busy(cx);
+        let sync_busy = status::is_sync_busy(cx);
+        let pull_target = active.clone();
+        let behind = active.as_ref().and_then(|view| view.read(cx).pull_behind());
+        let pull_disabled =
+            sync_busy || !active.as_ref().is_some_and(|view| view.read(cx).can_pull());
         let fetch_label = locale::sync("fetch");
         let toolbar = div()
             .h(px(40.))
@@ -204,18 +209,20 @@ impl Render for Workbench {
             .child(self.workspace_menu(window, cx))
             .child(div().flex_1())
             .child(
-                // Reserve the Pull and Push slots in the reference toolbar.
+                // Preserve the Push slot in the reference toolbar.
                 div()
-                    .mr(px(210.))
+                    .mr(px(108.))
                     .flex_none()
+                    .flex()
+                    .items_center()
                     .rounded_l(px(6.))
                     .border_1()
                     .border_color(rgb(0xdbdbdd))
                     .child(
                         gpui_kit::base::Button::new("fetch")
                             .accessibility_label(fetch_label)
-                            .disabled(fetch_target.is_none() || fetch_busy)
-                            .when(fetch_target.is_none() || fetch_busy, |button| {
+                            .disabled(fetch_target.is_none() || sync_busy)
+                            .when(fetch_target.is_none() || sync_busy, |button| {
                                 button.opacity(0.4)
                             })
                             .h(px(28.))
@@ -233,6 +240,38 @@ impl Render for Workbench {
                             .on_click(move |_, window, cx| {
                                 if let Some(view) = &fetch_target {
                                     view.update(cx, |repo, cx| repo.fetch(window, cx));
+                                }
+                            }),
+                    )
+                    .child(
+                        gpui_kit::base::Button::new("pull")
+                            .accessibility_label(locale::sync("pull"))
+                            .disabled(pull_disabled)
+                            .when(pull_disabled, |button| button.opacity(0.4))
+                            .h(px(28.))
+                            .w(px(102.))
+                            .px(px(10.))
+                            .border_l_1()
+                            .border_color(rgb(0xdbdbdd))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(0x55555b))
+                            .hover(|button| button.bg(rgb(0xdfdfdf)).text_color(rgb(0x1b1b1d)))
+                            .focus_visible(|button| button.bg(rgb(0xdbeaf7)))
+                            .child(history::icon("arrow-down", 14.))
+                            .child(locale::sync("pull"))
+                            .child(
+                                div().flex_1().text_center().children(
+                                    behind
+                                        .filter(|count| *count > 0)
+                                        .map(|count| format!("({count})")),
+                                ),
+                            )
+                            .on_click(move |_, window, cx| {
+                                if let Some(view) = &pull_target {
+                                    view.update(cx, |repo, cx| repo.open_pull(window, cx));
                                 }
                             }),
                     ),

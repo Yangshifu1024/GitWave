@@ -25,6 +25,8 @@
       "remote_op_failed": "Remote operation failed: {{error}}",
       "push_detached_head": "Cannot push while HEAD is detached — check out a branch first",
       "pull_detached_head": "Cannot pull while HEAD is detached — check out a branch first",
+      "pull_destination_changed": "Pull destination changed from {{expected}} to {{actual}}. Reopen Pull to review the new destination.",
+      "pull_stash_list_changed": "Pull skipped automatic restoration because the stash list changed during the operation.",
       "stash_reapply_failed": "Pull completed, but the stash could not be reapplied and was kept: {{error}}",
       "stash_restore_failed": "{{error}}; the stash could not be restored either and was kept",
       "cannot_resolve_ref": "Cannot resolve “{{ref}}”: {{error}}",

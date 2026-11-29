@@ -6,15 +6,16 @@ use crate::{
     file_selection::FileGroup,
     history::{History, Repository, icon},
     locale::{self, changes as text},
+    pull_dialog,
     split::{self, Divider, Layout},
-    status,
+    status::{self, SyncKind},
 };
 use gitwave_core::{
     application::{
         sync_ops,
         use_cases::{
             DiffPreviewRequest, commit, discard_changes, fetch, get_diff_preview, ignore_path,
-            selected_repo_path, stage_files, unstage_files,
+            pull, selected_repo_path, stage_files, unstage_files,
         },
     },
     domain::{
@@ -24,6 +25,7 @@ use gitwave_core::{
     },
     infrastructure::git::{
         credentials::{CredentialStorageOutcome, InlineAuth, drain_storage_outcome},
+        remote::PullOptions,
         working_copy,
     },
 };
@@ -124,7 +126,39 @@ impl AmendTarget {
     }
 }
 
-enum FetchDialog {
+#[derive(Clone)]
+enum SyncRequest {
+    Fetch(Option<String>),
+    Pull(pull_dialog::Request),
+}
+
+impl SyncRequest {
+    fn kind(&self) -> SyncKind {
+        match self {
+            Self::Fetch(_) => SyncKind::Fetch,
+            Self::Pull(_) => SyncKind::Pull,
+        }
+    }
+
+    fn with_remote(&self, remote: String) -> Self {
+        match self {
+            Self::Fetch(_) => Self::Fetch(Some(remote)),
+            Self::Pull(request) => Self::Pull(pull_dialog::Request {
+                remote,
+                ..request.clone()
+            }),
+        }
+    }
+
+    fn success(&self) -> String {
+        match self {
+            Self::Fetch(_) => locale::sync("fetched").to_owned(),
+            Self::Pull(request) => locale::sync("pulled").replace("{{remote}}", &request.remote),
+        }
+    }
+}
+
+enum SyncDialog {
     Error(String),
     Credentials { remote: String, origin: String },
 }
@@ -236,12 +270,49 @@ impl RepoView {
     }
 
     pub fn fetch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.start_fetch(None, None, window, cx);
+        self.start_sync(SyncRequest::Fetch(None), None, window, cx);
     }
 
-    fn start_fetch(
+    pub fn pull_behind(&self) -> Option<u32> {
+        self.status
+            .as_ref()
+            .filter(|copy| copy.branch != "(detached)")
+            .map(|copy| copy.behind)
+    }
+
+    pub fn can_pull(&self) -> bool {
+        self.poll.is_some()
+            && self.pull_behind().is_some()
+            && self.index_write != IndexWrite::Writing
+    }
+
+    pub fn open_pull(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_pull() || status::is_sync_busy(cx) || window.has_active_dialog(cx) {
+            return;
+        }
+        if let Some(copy) = self
+            .status
+            .as_ref()
+            .filter(|copy| copy.branch != "(detached)")
+        {
+            let owner = cx.weak_entity();
+            pull_dialog::open(
+                self.target.clone(),
+                copy,
+                window,
+                cx,
+                move |request, window, cx| {
+                    _ = owner.update(cx, |repo, cx| {
+                        repo.start_sync(SyncRequest::Pull(request), None, window, cx);
+                    });
+                },
+            );
+        }
+    }
+
+    fn start_sync(
         &mut self,
-        remote: Option<String>,
+        request: SyncRequest,
         auth: Option<InlineAuth>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -249,10 +320,19 @@ impl RepoView {
         if self.poll.is_none() || window.has_active_dialog(cx) {
             return false;
         }
-        let Some(cancel) = status::begin_fetch(cx) else {
+        let kind = request.kind();
+        if kind == SyncKind::Pull && !self.can_pull() {
+            return false;
+        }
+        let Some(cancel) = status::begin_sync(kind, cx) else {
             return false;
         };
+        if kind == SyncKind::Pull {
+            self.begin_write();
+            cx.notify();
+        }
         let can_prompt = auth.is_none();
+        let worker_request = request.clone();
         let target = self.target.clone();
         let guard = sync_ops::register(&target.workspace, &cancel);
         let worker_flag = cancel.clone();
@@ -260,16 +340,34 @@ impl RepoView {
         let timeout = executor.timer(sync_ops::SYNC_OP_TIMEOUT);
         let task = executor.spawn(async move {
             let _guard = guard;
-            let result = fetch(
-                &target.core,
-                &target.workspace,
-                Some(&target.repo),
-                remote,
-                None,
-                Some(worker_flag),
-                auth,
-                "gpui-fetch",
-            );
+            let result = match worker_request {
+                SyncRequest::Fetch(remote) => fetch(
+                    &target.core,
+                    &target.workspace,
+                    Some(&target.repo),
+                    remote,
+                    None,
+                    Some(worker_flag),
+                    auth,
+                    "gpui-fetch",
+                ),
+                SyncRequest::Pull(request) => pull(
+                    &target.core,
+                    &target.workspace,
+                    Some(&target.repo),
+                    Some(request.remote),
+                    PullOptions {
+                        branch: Some(request.branch),
+                        rebase: request.rebase,
+                        stash: request.stash,
+                        expected_destination: Some(request.destination),
+                    },
+                    None,
+                    Some(worker_flag),
+                    auth,
+                    "gpui-pull",
+                ),
+            };
             (result, drain_storage_outcome())
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -288,23 +386,23 @@ impl RepoView {
             .await;
             let timed_out = settled.is_none();
             let (result, storage) =
-                settled.unwrap_or_else(|| (Err(sync_ops::timeout_error("fetch")), None));
+                settled.unwrap_or_else(|| (Err(sync_ops::timeout_error(kind.operation())), None));
             let dialog = this
                 .update(cx, |view, cx| {
                     if !timed_out {
-                        view.refresh_after_fetch(cx);
+                        view.refresh_after_sync(kind, cx);
                     }
-                    view.finish_fetch(result, storage, can_prompt, cx)
+                    view.finish_sync(&request, result, storage, can_prompt, cx)
                 })
                 .ok()
                 .flatten();
             if let Some(dialog) = dialog {
                 let owner = this.clone();
-                // Preserve the focus of any dialog opened while Fetch was running.
+                // Preserve the focus of any dialog opened while the sync was running.
                 cx.spawn(async move |cx| {
                     while owner
                         .update_in(cx, |view, window, cx| {
-                            view.present_fetch_dialog(&dialog, window, cx)
+                            view.present_sync_dialog(&request, &dialog, window, cx)
                         })
                         .unwrap_or(false)
                     {
@@ -319,24 +417,26 @@ impl RepoView {
                 // A remote earlier in the same batch may have changed refs.
                 // Refresh the original target when libgit2 actually returns.
                 _ = task.await;
-                _ = this.update(cx, |view, cx| view.refresh_after_fetch(cx));
+                _ = this.update(cx, |view, cx| view.refresh_after_sync(kind, cx));
             }
         })
         .detach();
         true
     }
 
-    fn finish_fetch(
+    fn finish_sync(
         &self,
+        request: &SyncRequest,
         result: Result<(), AppError>,
         storage: Option<CredentialStorageOutcome>,
         can_prompt: bool,
         cx: &mut App,
-    ) -> Option<FetchDialog> {
+    ) -> Option<SyncDialog> {
         use locale::sync;
 
-        status::end_fetch(cx);
-        let operation = sync("fetch");
+        status::end_sync(cx);
+        let kind = request.kind();
+        let operation = sync(kind.operation());
         match result {
             Ok(()) => {
                 status::record(&self.target, &self.label, operation, true, cx);
@@ -347,7 +447,7 @@ impl RepoView {
                     Some(CredentialStorageOutcome::Failed) => {
                         status::notice(sync("credentialSaveFailed"), false, cx)
                     }
-                    _ => status::notice(sync("fetched"), true, cx),
+                    _ => status::notice(request.success(), true, cx),
                 }
                 None
             }
@@ -374,32 +474,34 @@ impl RepoView {
                         (param("remote"), param("credential_origin"))
                     {
                         if self.poll.is_none() {
-                            self.record_fetch_auth_cancelled(cx);
+                            self.record_sync_auth_cancelled(kind, cx);
                             return None;
                         }
-                        status::await_fetch_credentials(cx);
-                        return Some(FetchDialog::Credentials { remote, origin });
+                        status::await_sync_credentials(cx);
+                        return Some(SyncDialog::Credentials { remote, origin });
                     }
                 }
                 status::record(&self.target, &self.label, operation, false, cx);
-                status::notice(sync("fetchFailed"), false, cx);
+                status::notice(kind.failure(), false, cx);
                 self.poll
                     .is_some()
-                    .then(|| FetchDialog::Error(locale::app_error(&error)))
+                    .then(|| SyncDialog::Error(locale::app_error(&error)))
             }
         }
     }
 
-    fn present_fetch_dialog(
+    fn present_sync_dialog(
         &self,
-        dialog: &FetchDialog,
+        request: &SyncRequest,
+        dialog: &SyncDialog,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        let kind = request.kind();
         if self.poll.is_none() {
-            if matches!(dialog, FetchDialog::Credentials { .. }) {
-                status::end_fetch(cx);
-                self.record_fetch_auth_cancelled(cx);
+            if matches!(dialog, SyncDialog::Credentials { .. }) {
+                status::end_sync(cx);
+                self.record_sync_auth_cancelled(kind, cx);
             }
             return false;
         }
@@ -407,24 +509,24 @@ impl RepoView {
             return true;
         }
         match dialog {
-            FetchDialog::Error(message) => crate::ui::show_error(message.clone(), window, cx),
-            FetchDialog::Credentials { remote, origin } => {
+            SyncDialog::Error(message) => crate::ui::show_error(message.clone(), window, cx),
+            SyncDialog::Credentials { remote, origin } => {
                 let owner = cx.weak_entity();
-                let retry_remote = remote.clone();
+                let retry = request.with_remote(remote.clone());
                 let retry_origin = origin.clone();
                 crate::fetch_auth::open(remote, window, cx, move |auth, window, cx| {
-                    status::end_fetch(cx);
+                    status::end_sync(cx);
                     _ = owner.update(cx, |view, cx| {
                         let started = auth.is_some_and(|auth| {
-                            view.start_fetch(
-                                Some(retry_remote.clone()),
+                            view.start_sync(
+                                retry.clone(),
                                 Some(auth.for_fetch_origin(retry_origin.clone())),
                                 window,
                                 cx,
                             )
                         });
                         if !started {
-                            view.record_fetch_auth_cancelled(cx);
+                            view.record_sync_auth_cancelled(kind, cx);
                         }
                     });
                 });
@@ -433,18 +535,27 @@ impl RepoView {
         false
     }
 
-    fn record_fetch_auth_cancelled(&self, cx: &mut App) {
-        crate::status::record_cancelled(&self.target, &self.label, locale::sync("fetch"), cx);
+    fn record_sync_auth_cancelled(&self, kind: SyncKind, cx: &mut App) {
+        status::record_cancelled(
+            &self.target,
+            &self.label,
+            locale::sync(kind.operation()),
+            cx,
+        );
     }
 
-    fn refresh_after_fetch(&mut self, cx: &mut Context<Self>) {
+    fn refresh_after_sync(&mut self, kind: SyncKind, cx: &mut Context<Self>) {
         self.history.update(cx, |history, cx| history.reload(cx));
         if let Some(panel) = &self.health {
             panel.update(cx, |panel, cx| panel.invalidate(cx));
         }
-        self.status_request += 1;
-        self.refreshing = false;
-        self.refresh(cx);
+        if kind == SyncKind::Pull {
+            self.refresh_after_write(cx);
+        } else {
+            self.status_request += 1;
+            self.refreshing = false;
+            self.refresh(cx);
+        }
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {

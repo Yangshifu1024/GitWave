@@ -563,3 +563,13 @@ Linux 原版在干净的 Atlas 仓库从标题栏打开 Pull。确认框默认�
 242b25f 的 macOS 15 arm64 回放通过。两端均通过键盘取消，再按键盘流程提交仿真凭证并更新同一 Atlas 跟踪引用。操作历史各有且仅有一条取消和一条成功记录，工作树、index、Beacon 与 GPUI 所用 catalog 均保持原值。[macOS 结果](macos-fetch-auth/first-run-result.json) · [原版操作历史](macos-fetch-auth/first-run-tauri-succeeded-history.png) · [GPUI 操作历史](macos-fetch-auth/first-run-gpui-succeeded-history.png)
 
 同轮 Windows 原版已打开 Atlas，OCR 将 `bilingual` 误读，阻断后续输入。GPUI 已显示凭证框，失败图里用户名和令牌都接收了第二份仿真输入。脚本现在用稳定的标题词识别 Atlas，并等待第一份输入实际出现在用户名框后，再替换剪贴板并粘贴令牌。修订后的 Linux 两端回放通过，Windows 待重跑。[Windows 首轮结果](windows-fetch-auth/first-run-result.json) · [原版界面](windows-fetch-auth/first-run-tauri-atlas-failure.png) · [仿真输入失败](windows-fetch-auth/first-run-gpui-before-submit-failure.png) · [托管执行](https://github.com/Yangshifu1024/GitWave/actions/runs/46303603800)
+
+## 第五十八步 · GPUI Pull 确认、执行与恢复
+
+标题栏 Pull 读取所选仓库的落后计数。确认框按上游预选远程和分支，提供可切换的远程、分支及 Rebase、Stash 选项。执行、取消、超时与凭证重试复用同步状态栏，操作历史记录发起仓库。Linux 默认路径对照通过，首次 Enter 保持弹窗，Esc 退出保留引用，确认后快进并刷新 History。[原版确认](linux-pull-baseline/tauri-pull-dialog.png) · [GPUI 确认](linux-pull/gpui-default-pull-dialog.png) · [回放结果](linux-pull/result.json)
+
+原版和 GPUI 都完成了切换至 `backup/feature/incoming`，勾选 Rebase 和 Stash 后变基本地提交，并恢复未跟踪文件。两端的 `origin/main` 和 Beacon 引用保持原值。GPUI 另通过携带仿真凭证的完整快进回放，操作历史只有一次 Atlas Pull Succeeded。[原版选项](linux-pull/tauri-options-options-chosen.png) · [GPUI 选项](linux-pull/gpui-options-options-chosen.png) · [认证重试结果](linux-pull/gpui-auth-auth-retry-history.png)
+
+GPUI 执行和凭证重试前核对确认的目标分支，并在网络结束后、写入前再次核对。外部切换分支的桌面回放中，两条本地分支和远程跟踪引用保持原值。新增 Git 回归覆盖传输中切换分支或新增 stash，自动恢复在目标或 stash 列表变化时停止，已存在的 stash 条目保持原顺序。[目标变更错误](linux-pull/gpui-destination-destination-error.png)
+
+Linux 1200 × 800 下，原版及 GPUI 确认框均宽 480px，x370 的内区为原版 y218–581、GPUI y219–581。背景模糊、字体栅格和下拉框细节仍有差异。macOS 和 Windows 的 Pull 桌面回放待接入。

@@ -25,6 +25,8 @@
       "remote_op_failed": "远程操作失败：{{error}}",
       "push_detached_head": "HEAD 处于 detached 状态，无法推送——请先检出分支",
       "pull_detached_head": "HEAD 处于 detached 状态，无法拉取——请先检出分支",
+      "pull_destination_changed": "拉取目标已从 {{expected}} 切换到 {{actual}}。请重新打开拉取确认框，核对目标分支。",
+      "pull_stash_list_changed": "拉取期间贮藏列表发生变更，已跳过自动恢复。",
       "stash_reapply_failed": "拉取已完成，但贮藏未能重新应用，已保留该贮藏：{{error}}",
       "stash_restore_failed": "{{error}}；贮藏恢复同样失败，已保留该贮藏",
       "cannot_resolve_ref": "无法解析「{{ref}}」：{{error}}",

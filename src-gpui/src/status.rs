@@ -40,19 +40,48 @@ struct Notice {
 impl Global for Notice {}
 
 #[derive(Default)]
-enum FetchStatus {
+enum SyncStatus {
     #[default]
     Idle,
-    Running(CancelFlag),
+    Running(SyncKind, CancelFlag),
     Credentials,
 }
 
-impl Global for FetchStatus {}
+impl Global for SyncStatus {}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SyncKind {
+    Fetch,
+    Pull,
+}
+
+impl SyncKind {
+    pub fn operation(self) -> &'static str {
+        match self {
+            Self::Fetch => "fetch",
+            Self::Pull => "pull",
+        }
+    }
+
+    fn progress(self) -> &'static str {
+        sync(match self {
+            Self::Fetch => "fetching",
+            Self::Pull => "pulling",
+        })
+    }
+
+    pub fn failure(self) -> &'static str {
+        sync(match self {
+            Self::Fetch => "fetchFailed",
+            Self::Pull => "pullFailed",
+        })
+    }
+}
 
 pub fn init(cx: &mut App) {
     cx.set_global(OperationLog::default());
     cx.set_global(Notice::default());
-    cx.set_global(FetchStatus::default());
+    cx.set_global(SyncStatus::default());
     cx.bind_keys([
         KeyBinding::new("tab", FocusClose, Some(HISTORY_HEADER)),
         KeyBinding::new("shift-tab", FocusClose, Some(HISTORY_HEADER)),
@@ -99,27 +128,27 @@ fn record_outcome(
     cx.refresh_windows();
 }
 
-pub fn is_fetch_busy(cx: &App) -> bool {
-    !matches!(cx.global::<FetchStatus>(), FetchStatus::Idle)
+pub fn is_sync_busy(cx: &App) -> bool {
+    !matches!(cx.global::<SyncStatus>(), SyncStatus::Idle)
 }
 
-pub fn begin_fetch(cx: &mut App) -> Option<CancelFlag> {
-    if is_fetch_busy(cx) {
+pub fn begin_sync(kind: SyncKind, cx: &mut App) -> Option<CancelFlag> {
+    if is_sync_busy(cx) {
         return None;
     }
     let flag = CancelFlag::default();
-    *cx.global_mut::<FetchStatus>() = FetchStatus::Running(flag.clone());
+    *cx.global_mut::<SyncStatus>() = SyncStatus::Running(kind, flag.clone());
     cx.refresh_windows();
     Some(flag)
 }
 
-pub fn await_fetch_credentials(cx: &mut App) {
-    *cx.global_mut::<FetchStatus>() = FetchStatus::Credentials;
+pub fn await_sync_credentials(cx: &mut App) {
+    *cx.global_mut::<SyncStatus>() = SyncStatus::Credentials;
     cx.refresh_windows();
 }
 
-pub fn end_fetch(cx: &mut App) {
-    *cx.global_mut::<FetchStatus>() = FetchStatus::Idle;
+pub fn end_sync(cx: &mut App) {
+    *cx.global_mut::<SyncStatus>() = SyncStatus::Idle;
     cx.refresh_windows();
 }
 
@@ -157,15 +186,15 @@ fn show_notice(text: impl Into<SharedString>, color: u32, cx: &mut App) {
 
 pub fn footer(branch: Option<&str>, cx: &App) -> impl IntoElement + use<> {
     let notice = cx.global::<Notice>().message.clone();
-    let fetching = match cx.global::<FetchStatus>() {
-        FetchStatus::Running(flag) => Some(flag),
+    let running = match cx.global::<SyncStatus>() {
+        SyncStatus::Running(kind, flag) => Some((*kind, flag)),
         _ => None,
     };
-    let cancel = fetching
-        .filter(|flag| !flag.load(Ordering::Relaxed))
-        .cloned();
-    let (status, color) = if fetching.is_some() {
-        (SharedString::from(sync("fetching")), rgb(0x0485f7))
+    let cancel = running
+        .filter(|(_, flag)| !flag.load(Ordering::Relaxed))
+        .map(|(kind, flag)| (kind, flag.clone()));
+    let (status, color) = if let Some((kind, _)) = running {
+        (SharedString::from(kind.progress()), rgb(0x0485f7))
     } else {
         notice.clone().unwrap_or_else(|| {
             (
@@ -211,7 +240,7 @@ pub fn footer(branch: Option<&str>, cx: &App) -> impl IntoElement + use<> {
                 .overflow_hidden()
                 .text_size(px(12.))
                 .text_color(color)
-                .when(fetching.is_none() && notice.is_some(), |bar| {
+                .when(running.is_none() && notice.is_some(), |bar| {
                     bar.child(
                         div()
                             .absolute()
@@ -222,12 +251,12 @@ pub fn footer(branch: Option<&str>, cx: &App) -> impl IntoElement + use<> {
                             .bg(color),
                     )
                 })
-                .when(fetching.is_some(), |bar| {
+                .when_some(running, |bar, (kind, _)| {
                     bar.child(
                         div()
-                            .id("fetch-progress")
+                            .id("remote-sync-progress")
                             .role(Role::ProgressIndicator)
-                            .aria_label(sync("fetching"))
+                            .aria_label(kind.progress())
                             .absolute()
                             .bottom_0()
                             .left_0()
@@ -242,19 +271,19 @@ pub fn footer(branch: Option<&str>, cx: &App) -> impl IntoElement + use<> {
                                     .w(relative(0.4))
                                     .bg(color)
                                     .with_animation(
-                                        "fetch-progress-sweep",
+                                        "remote-sync-progress-sweep",
                                         Animation::new(Duration::from_millis(1500)).repeat(),
                                         |fill, phase| fill.left(relative(1.4 * phase - 0.4)),
                                     ),
                             ),
                     )
                 })
-                .when_some(cancel, |bar, flag| {
+                .when_some(cancel, |bar, (kind, flag)| {
                     bar.child(
-                        gpui_kit::base::Button::new("cancel-fetch")
+                        gpui_kit::base::Button::new("cancel-remote-sync")
                             .accessibility_label(format!(
                                 "{} — {}",
-                                sync("fetching"),
+                                kind.progress(),
                                 label("cancel", "取消")
                             ))
                             .absolute()

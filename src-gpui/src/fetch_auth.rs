@@ -139,7 +139,6 @@ impl Render for Form {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let valid = !self.username.read(cx).value().trim().is_empty()
             && self.token.read(cx).text().len() > 0;
-        let form = cx.weak_entity();
         let field = |input: &Entity<InputState>, label: &'static str, role: InputContentType| {
             let focused = input.read(cx).focus_handle(cx).is_focused(window);
             Input::new(input)
@@ -187,47 +186,15 @@ impl Render for Form {
                         text("token"),
                         InputContentType::Password,
                     ))
-                    .child(
-                        gpui_kit::base::Checkbox::new("fetch-auth-remember")
-                            .accessibility_label(text("remember"))
-                            .checked(self.remember)
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .h(px(20.))
-                            .text_size(px(13.25))
-                            .cursor_pointer()
-                            .child(
-                                div()
-                                    .size(px(16.))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded_full()
-                                    .border_1()
-                                    .border_color(rgb(if self.remember {
-                                        0x0485f7
-                                    } else {
-                                        0xdbdbdd
-                                    }))
-                                    .bg(rgb(if self.remember { 0x0485f7 } else { 0xf4f4f5 }))
-                                    .when(self.remember, |mark| {
-                                        mark.child(
-                                            svg()
-                                                .path("icons/check.svg")
-                                                .size(px(12.))
-                                                .text_color(white()),
-                                        )
-                                    }),
-                            )
-                            .child(text("remember"))
-                            .on_change(move |state, _, _, cx| {
-                                _ = form.update(cx, |form, cx| {
-                                    form.remember = state == gpui_kit::base::CheckboxState::Checked;
-                                    cx.notify();
-                                });
-                            }),
-                    ),
+                    .child(ui::checkbox(
+                        "fetch-auth-remember",
+                        text("remember"),
+                        self.remember,
+                        cx.listener(|form, checked: &bool, _, cx| {
+                            form.remember = *checked;
+                            cx.notify();
+                        }),
+                    )),
             )
             .child(
                 div()
