@@ -365,3 +365,5 @@ Linux 两端在 Atlas 与 Beacon 各写一份草稿，切回 Atlas 恢复原草�
 046b384 通过 Linux、macOS、Windows 的 21 项原生测试、Clippy 和构建。macOS、Windows 的原有工作区与文件暂存回放也通过。[三端构建](https://github.com/Yangshifu1024/GitWave/actions/runs/46285497994) · [既有窗口场景复验](https://github.com/Yangshifu1024/GitWave/actions/runs/46285498004)
 
 `--commit-composer` 将普通提交作为独立桌面回放。测试分别在两套 Atlas 和 Beacon 验证草稿恢复、干净仓库拒绝提交、引用锁失败、解锁后的快捷键重试、提交详情选中和会话日志。Linux 两端通过，并逐项比对父提交、提交树、作者、完整消息、未改动的其他 refs、index 和剩余工作树内容。
+
+460afaf 的普通提交在 macOS 与 Windows 完成独立窗口回放。两平台原版与预览均保留跨库草稿、在引用锁失败后保留暂存和消息、释放锁后提交相同的树，并在 History 中打开包含 README.md 的新提交详情。父提交、作者、两段消息、index、其余 refs、工作树内容以及预览 catalog 摘要均通过对照。[macOS 提交回放](macos-commit-composer/result.json) · [Windows 提交回放](windows-commit-composer/result.json) · [托管执行](https://github.com/Yangshifu1024/GitWave/actions/runs/46285983946)
