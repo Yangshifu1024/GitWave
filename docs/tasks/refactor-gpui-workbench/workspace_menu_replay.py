@@ -28,7 +28,7 @@ def controls(handle, pid, baseline):
             if active != str(handle):
                 raise RuntimeError("The replay window lost keyboard focus")
 
-        def point_at(target="workspace", *, activate, shift=False):
+        def point_at(target="workspace", *, activate, shift=False, right=False):
             x, y = coordinates(target, (345 if baseline else 65, 20))
             if target == "footer":
                 geometry = subprocess.check_output(
@@ -45,7 +45,7 @@ def controls(handle, pid, baseline):
                 if shift:
                     subprocess.run(["xdotool", "keydown", "Shift_L"], check=True)
                 try:
-                    subprocess.run(["xdotool", "click", "1"], check=True)
+                    subprocess.run(["xdotool", "click", "3" if right else "1"], check=True)
                 finally:
                     if shift:
                         subprocess.run(["xdotool", "keyup", "Shift_L"], check=True)
@@ -65,7 +65,7 @@ def controls(handle, pid, baseline):
         import win32con
         import win32gui
 
-        def point_at(target="workspace", *, activate, shift=False):
+        def point_at(target="workspace", *, activate, shift=False, right=False):
             if activate and win32gui.GetForegroundWindow() != handle:
                 win32gui.SetForegroundWindow(handle)
             scale = ctypes.windll.user32.GetDpiForWindow(handle) / 96
@@ -95,8 +95,10 @@ def controls(handle, pid, baseline):
                 if shift:
                     win32api.keybd_event(win32con.VK_SHIFT, 0, 0, 0)
                 try:
-                    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0)
-                    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0)
+                    down, up = ((win32con.MOUSEEVENTF_RIGHTDOWN, win32con.MOUSEEVENTF_RIGHTUP)
+                                if right else (win32con.MOUSEEVENTF_LEFTDOWN, win32con.MOUSEEVENTF_LEFTUP))
+                    win32api.mouse_event(down, 0, 0)
+                    win32api.mouse_event(up, 0, 0)
                 finally:
                     if shift:
                         win32api.keybd_event(win32con.VK_SHIFT, 0, win32con.KEYEVENTF_KEYUP, 0)
@@ -166,7 +168,7 @@ def controls(handle, pid, baseline):
                     return entry["kCGWindowNumber"] == handle
             return False
 
-        def point_at(target="workspace", *, activate, shift=False):
+        def point_at(target="workspace", *, activate, shift=False, right=False):
             entries = Quartz.CGWindowListCopyWindowInfo(
                 Quartz.kCGWindowListOptionIncludingWindow, handle
             )
@@ -188,10 +190,12 @@ def controls(handle, pid, baseline):
             source = Quartz.CGEventSourceCreate(Quartz.kCGEventSourceStateHIDSystemState)
             number = time.monotonic_ns() & 0x7fffffff
             event_types = [Quartz.kCGEventMouseMoved]
+            button = Quartz.kCGMouseButtonRight if right else Quartz.kCGMouseButtonLeft
             if activate:
-                event_types.extend((Quartz.kCGEventLeftMouseDown, Quartz.kCGEventLeftMouseUp))
+                event_types.extend((Quartz.kCGEventRightMouseDown, Quartz.kCGEventRightMouseUp)
+                                   if right else (Quartz.kCGEventLeftMouseDown, Quartz.kCGEventLeftMouseUp))
             for event_type in event_types:
-                event = Quartz.CGEventCreateMouseEvent(source, event_type, point, Quartz.kCGMouseButtonLeft)
+                event = Quartz.CGEventCreateMouseEvent(source, event_type, point, button)
                 if event_type != Quartz.kCGEventMouseMoved:
                     Quartz.CGEventSetFlags(event, Quartz.kCGEventFlagMaskShift if shift else 0)
                     Quartz.CGEventSetIntegerValueField(event, Quartz.kCGMouseEventNumber, number)

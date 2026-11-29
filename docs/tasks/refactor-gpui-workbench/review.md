@@ -417,3 +417,5 @@ Linux 的 480px 确认框以 x829 处灰度大于 220 测量，原版内区为 y
 Linux 两端的 Atlas 夹具先取消 Ignore，复核工作树与数据库保持原值，再选扩展名追加 `*.txt`。两端均保留 notes.txt 的原始字节，Changes 不再列出该文件。随后用单文件菜单确认丢弃 checklist，从 index 恢复文件。两端最终只剩暂存的 README.md 和未跟踪的 `.gitignore`，HEAD、index 和预览 catalog 摘要一致。[Git 结果](linux-file-context/result.json) · [原版菜单](linux-file-context/tauri-notes-context.png) · [预览菜单](linux-file-context/gpui-notes-context.png) · [原版 Ignore](linux-file-context/tauri-ignore-confirm.png) · [预览 Ignore](linux-file-context/gpui-ignore-confirm.png)
 
 Linux AT-SPI 逐项核对 Shift+F10、菜单初始焦点、Tab、单选方向键和 Esc 返回源行。对当前文件从外部暂存后，两端都移除了旧菜单。操作历史弹窗打开时也清除右键菜单。在 1200 × 800 窗口中，右键菜单以 x476 处灰度大于 238 测量，两端浅色内区均为 y201–337。Ignore 弹窗以 x826 处灰度大于 220 测量，两端均为 y253–546。背景模糊和部分字形仍有差异，macOS 与 Windows 的同场景待验收。共享核心目前会跟随作为符号链接的 `.gitignore`，适用现有路径保护的限制。[工作树保护说明](../../../src-tauri/core/src/infrastructure/git/worktree_guard.rs)
+
+`capture-startup.py --workspace-menu --file-context` 把上述场景加入独立桌面回放。它对单独的两份 Atlas 和 Beacon 发送实际右键与键盘输入，核对两次确认的 Git 副作用、仓库根规则的原始字节、工作树和预览 catalog。Linux 已跑通，工作流为 macOS 和 Windows 添加同一场景。
