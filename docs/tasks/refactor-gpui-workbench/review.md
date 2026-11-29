@@ -747,3 +747,9 @@ Stash & switch 切到 `feature/localize` 后，README.md 与目标分支的修�
 GPUI 的 Apply 和 Apply & delete 在原有 `refs/stash` 引用锁内检查三个条件。有跟踪文件的恢复生成未合并 index 时，报告冲突并保留所选条目。原为未跟踪的文件与目标分支已跟踪路径冲突时，在写入工作树前停止。恢复期间其他 Git 进程改变检出树时，同样保留条目，已恢复到工作树的内容可能还在。[实现](../../../src-tauri/core/src/infrastructure/git/stash.rs)
 
 Linux 桌面回放使用两条 stash。跟踪文件发生冲突后，README.md 保持三方冲突，原 stash 和未选条目顺序均保持原值。未跟踪文件与已跟踪文件同名时显示另一条错误，工作树仍干净，文件内容、两个 stash、仓库引用和预览数据库均保持原值。Core 回归还覆盖文件与目录冲突，以及独立 Git 进程在恢复期间移动 HEAD 的场景。保护适用于 GPUI 的显式 Apply 和 Apply & delete。[跟踪文件冲突](linux-stash-conflicts/gpui-tracked-conflict.png) · [未跟踪路径冲突](linux-stash-conflicts/gpui-untracked-collision.png) · [回放结果](linux-stash-conflicts/result.json)
+
+## 第九十一步 · 原版切分支的无冲突恢复与丢弃
+
+在 Linux v0.12.2 中，从带三处本地更改的 `main` 切到同一 tip 的 `feature/safe-stash`。选择 Stash & switch 后，两个已跟踪文件恢复为未暂存修改，notes.txt 恢复为未跟踪文件。三个文件内容与切换前一致，临时 stash 已移除。[无冲突恢复确认](linux-branch-checkout-baseline/tauri-clean-stash-switch-confirmation.png) · [完成反馈](linux-branch-checkout-baseline/tauri-reapplied-without-conflict.png)
+
+继续双击 `feature/localize`，显式选择 Discard 后切到目标 tip，暂存区的树与目标提交一致，工作树干净，未跟踪的 notes.txt 被移除。其余引用和 Beacon 保持原值。[丢弃确认](linux-branch-checkout-baseline/tauri-discard-confirmation.png) · [切换结果](linux-branch-checkout-baseline/tauri-discarded-and-switched.png) · [仓库证据](linux-branch-checkout-baseline/checkout-choices.json)
