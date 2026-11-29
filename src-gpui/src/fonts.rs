@@ -35,3 +35,10 @@ pub fn mono() -> Font {
     })
     .clone()
 }
+
+pub fn tabular_digits() -> gpui_kit::FontFeatures {
+    static FEATURES: OnceLock<gpui_kit::FontFeatures> = OnceLock::new();
+    FEATURES
+        .get_or_init(|| gpui_kit::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
+        .clone()
+}

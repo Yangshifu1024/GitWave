@@ -141,12 +141,12 @@ pub fn column(refs: Option<&Rc<GraphRefs>>, head: bool) -> Div {
     let Some((first, synced)) = refs.entries.first() else {
         return column;
     };
-    let column = column.child(badge(
+    let column = column.child(div().flex_none().flex().child(badge(
         first,
         *synced,
         true,
         head && first.kind != CommitRefKind::RemoteBranch,
-    ));
+    )));
     if refs.entries.len() == 1 {
         return column;
     }

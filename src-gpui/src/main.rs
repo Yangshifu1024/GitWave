@@ -8,6 +8,8 @@ mod files;
 mod fonts;
 mod graph;
 mod history;
+mod history_time;
+mod locale;
 mod refs;
 mod repository;
 mod revisions;

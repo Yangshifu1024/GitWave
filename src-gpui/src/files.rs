@@ -1,23 +1,14 @@
 //! The History inspector groups directories before files at each level.
 use icu_collator::{Collator, CollatorBorrowed};
+#[cfg(test)]
 use icu_locale_core::Locale;
 use indexmap::IndexMap;
 use std::{collections::HashSet, sync::OnceLock};
 
-fn collation_locale(tag: &str) -> Option<Locale> {
-    // WebKitGTK maps the C locale (also C.UTF-8) to ICU's US POSIX tailoring.
-    let tag = if matches!(tag, "C" | "POSIX") {
-        "en-US-posix"
-    } else {
-        tag
-    };
-    tag.parse().ok()
-}
-
 fn file_collator() -> &'static CollatorBorrowed<'static> {
     static COLLATOR: OnceLock<CollatorBorrowed<'static>> = OnceLock::new();
     COLLATOR.get_or_init(|| {
-        let locale = sys_locale::get_locales().find_map(|s| collation_locale(&s));
+        let locale = crate::locale::system();
         let prefs = locale.map(Into::into).unwrap_or_default();
         Collator::try_new(prefs, Default::default())
             .or_else(|_| Collator::try_new(Default::default(), Default::default()))
@@ -127,8 +118,11 @@ mod tests {
     }
     #[test]
     fn c_locale_uses_the_webkitgtk_posix_order() {
-        let collator =
-            Collator::try_new(collation_locale("C").unwrap().into(), Default::default()).unwrap();
+        let collator = Collator::try_new(
+            crate::locale::locale_for_tag("C").unwrap().into(),
+            Default::default(),
+        )
+        .unwrap();
         let mut names = ["alpha", "Apple", "étude", "zebra", "Zoo"];
         names.sort_by(|a, b| collator.compare(a, b));
         assert_eq!(names, ["Apple", "Zoo", "alpha", "étude", "zebra"]);

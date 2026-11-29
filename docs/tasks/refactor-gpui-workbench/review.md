@@ -91,3 +91,13 @@ Linux 的 make check、GPUI 格式、Clippy、10 项单测和构建通过。上�
 1200 × 800 窗口中，两版四项弹窗均宽 480px，中央底色从 y323 到 y476。150 字的中英文引用在两版均换成三行并显示完整末尾，确切断行点仍有字形差异。原生端有 80 个标签时可拖动滚动条到最后一条。AT-SPI 可读取四个完整引用名和标题，dialog 根节点的名称尚待补。详情头和列表共用徽标绘制，列表的折叠结果按页缓存。[Tauri 弹窗](linux-history-refs/tauri-popup.png) · [GPUI 弹窗](linux-history-refs/final-popup.png) · [拖至最后一条](linux-history-refs/final-many-drag.png) · [可访问性树](linux-history-refs/final-dialog-atspi.txt)
 
 Linux 的 make check、原生格式、Clippy、12 项单测和构建通过。行中缺少日期列使徽标整体右移约 72px，响应式列与右键操作尚待对齐。上一提交 de66d41 的三平台 CI 已通过。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46263006113)
+
+## 第十四步 · History 响应式信息列
+
+提交行按列表容器宽度显示信息。默认字号下，672px 同时显示短 SHA、作者和日期，671px 和 512px 仅显示 SHA，511px 再隐藏 SHA。日期按本机时区取日；一分钟、一小时、一天和七天切换显示单位。在 Linux 1200 × 800 的同一行，短 SHA、作者、日期第一处深色像素的横坐标，Tauri 为 937 / 1009 / 1150，GPUI 为 936 / 1009 / 1148。日期末像素都在 x1191，引用徽标左缘由约 72px 的偏差收敛到 1px。[Tauri 默认布局](linux-history-columns/tauri-default.png) · [GPUI 默认布局](linux-history-columns/gpui-default.png)
+
+测试在隔离窗口放开最小宽度，以实际列表可视区测试四个断点。窄列右对齐裁切徽标。14 个父提交的 merge 在 511px 下横向平移到末端，两版的摘要起点均从 x269 移至 x110，右侧 main 可见。回放了 Tab、Enter、Space 和 +1，选中提交在翻页和弹窗关闭后保留。[Tauri 窄列表](linux-history-columns/tauri-511.png) · [GPUI 窄列表](linux-history-columns/gpui-511.png) · [Tauri 多泳道横移](linux-history-columns/tauri-lanes-511-pan.png) · [GPUI 多泳道横移](linux-history-columns/gpui-lanes-511-pan.png)
+
+冻结时间后，两端的中英文相对时间阈值相同。上海时区显示 2026/11/22，洛杉矶时区用德语显示 21.11.2026。另一个德国区域样例暴露 ICU 短日期与 Web 默认纯数字日期之间的区别，2024 年 3 月 2 日分别显示为 02.03.2024 与 2.3.2024；这是后续日期格式验收的回归样例。标题和作者截断后可悬停查看全文，GPUI 的白色提示与 WebKit 黑色提示仍有差异。[Tauri 单位数日期](linux-history-columns/tauri-single-de.png) · [GPUI 单位数日期](linux-history-columns/gpui-single-de.png)
+
+Linux 的 make check、原生格式、Clippy、13 项单测和构建通过。上一提交 5aa4753 已通过三平台 CI。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46263728267)

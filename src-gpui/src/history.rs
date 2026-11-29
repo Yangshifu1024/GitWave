@@ -363,7 +363,14 @@ impl History {
         cx.notify();
     }
 
-    fn history_row(&self, i: usize, cx: &Context<Self>) -> impl IntoElement + use<> {
+    fn history_row(
+        &self,
+        i: usize,
+        width: Pixels,
+        rem: Pixels,
+        now: i64,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
         let commit = &self.commits[i];
         let sha = commit.sha.clone();
         let selected = self.selected.as_ref() == Some(&sha);
@@ -385,7 +392,7 @@ impl History {
             .focusable()
             .tab_stop(true)
             .cursor_pointer()
-            .w_full()
+            .w(width.max(px(self.graph_width + 420.)))
             .h(px(graph::HEIGHT))
             .flex()
             .items_center()
@@ -409,24 +416,81 @@ impl History {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .truncate()
-                    .when(head || selected, |d| d.font_weight(FontWeight::MEDIUM))
-                    .child(commit.message_summary.clone()),
-            )
-            .child(crate::refs::column(self.refs.get(&sha), head))
-            .child(
-                div()
-                    .w(px(64.))
-                    .font(crate::fonts::mono())
-                    .text_size(px(11.))
-                    .child(short_sha),
-            )
-            .child(
-                div()
-                    .w(px(112.))
-                    .truncate()
-                    .text_size(px(11.))
-                    .child(commit.author.clone()),
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .id("commit-subject")
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .when(head || selected, |d| d.font_weight(FontWeight::MEDIUM))
+                            .tooltip({
+                                let subject = commit.message_summary.clone();
+                                move |w, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(subject.clone())
+                                        .build(w, cx)
+                                }
+                            })
+                            .child(commit.message_summary.clone()),
+                    )
+                    .child(crate::refs::column(self.refs.get(&sha), head))
+                    .when(width >= rem * 32., |row| {
+                        row.child(
+                            div()
+                                .w(rems(4.))
+                                .flex_none()
+                                .font(crate::fonts::mono())
+                                .text_size(px(11.))
+                                .text_color(rgb(0x85858b))
+                                .child(short_sha),
+                        )
+                    })
+                    .when(width >= rem * 42., |row| {
+                        let author = commit.author.clone();
+                        let date = crate::history_time::label(
+                            commit.time,
+                            now,
+                            crate::commit_header::chinese_ui(),
+                        );
+                        row.child(
+                            div()
+                                .id("commit-author-col")
+                                .w(rems(7.))
+                                .flex_none()
+                                .truncate()
+                                .text_size(px(11.))
+                                .text_color(rgb(0x85858b))
+                                .tooltip({
+                                    let author = author.clone();
+                                    move |w, cx| {
+                                        gpui_kit::component::tooltip::Tooltip::new(author.clone())
+                                            .build(w, cx)
+                                    }
+                                })
+                                .child(author),
+                        )
+                        .child(
+                            div()
+                                .id("commit-date-col")
+                                .font_features(crate::fonts::tabular_digits())
+                                .w(rems(4.))
+                                .flex_none()
+                                .truncate()
+                                .text_right()
+                                .text_size(px(11.))
+                                .text_color(rgb(0x85858b))
+                                .tooltip({
+                                    let date = date.clone();
+                                    move |w, cx| {
+                                        gpui_kit::component::tooltip::Tooltip::new(date.clone())
+                                            .build(w, cx)
+                                    }
+                                })
+                                .child(date),
+                        )
+                    }),
             )
             .on_aux_click(cx.listener(move |view, e: &ClickEvent, _, cx| {
                 if e.is_secondary() {
@@ -703,20 +767,30 @@ impl Render for History {
             .flex_col()
             .min_h_0()
             .child(
-                uniform_list(
-                    "history",
-                    self.commits.len(),
-                    cx.processor(|view, range: std::ops::Range<usize>, _, cx| {
-                        if range.end.saturating_add(43) >= view.commits.len()
-                            && view.page_error.is_none()
-                        {
-                            view.page(cx);
-                        }
-                        range.map(|i| view.history_row(i, cx)).collect::<Vec<_>>()
-                    }),
-                )
-                .track_scroll(&self.scroll)
-                .flex_1(),
+                container_query(cx.processor(|view, size: Size<Pixels>, w, cx| {
+                    let width = size.width;
+                    let rem = w.rem_size();
+                    uniform_list(
+                        "history",
+                        view.commits.len(),
+                        cx.processor(move |view, range: std::ops::Range<usize>, _, cx| {
+                            if range.end.saturating_add(43) >= view.commits.len()
+                                && view.page_error.is_none()
+                            {
+                                view.page(cx);
+                            }
+                            let now = chrono::Utc::now().timestamp();
+                            range
+                                .map(|i| view.history_row(i, width, rem, now, cx))
+                                .collect::<Vec<_>>()
+                        }),
+                    )
+                    .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
+                    .track_scroll(&view.scroll)
+                    .size_full()
+                }))
+                .flex_1()
+                .min_h_0(),
             )
             .when_some(self.capped_at.filter(|_| !self.has_more), |d, n| {
                 d.child(format!("Showing the first {n} commits"))
