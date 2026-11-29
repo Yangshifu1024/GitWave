@@ -432,6 +432,8 @@ AT-SPI 验证 Close、文本框、Cancel 和 Save 的 Tab 顺序及 Esc 返回�
 
 `capture-startup.py --workspace-menu --gitignore-editor` 回放编辑器的取消、保存状态提示及保存后重新读取，比较规则原始字节、index、HEAD、未改动的工作树文件与预览 catalog。Linux 两端用独立仓库通过，托管工作流增加 macOS、Windows 的同项验证。
 
+ef5822c 的首次托管回放记录了三项识别差异。Windows 原版弹窗已经打开，整窗 OCR 漏掉了 Cancel。Windows 原生的第一次粘贴尚未消费剪贴板，回放已经替换第二行文本。macOS 两端均产生了 `.gitignore`，宽状态栏截图漏读短暂的保存提示。脚本现在按标题定位 Cancel，在第一行可见后发送第二次粘贴，并单独读取底栏文字。修订版已通过 Linux 双端。[首次托管记录](https://github.com/Yangshifu1024/GitWave/actions/runs/46293516279)
+
 ## 第三十九步 · 合并冲突原版基准
 
 `node fixture.mjs <新目录> --merge-conflict` 生成 Atlas 的可重复合并冲突，固定 HEAD 为 c91032b。该夹具让 conflict-demo.txt 在 index 保有 base、ours、theirs 三个阶段。原有 315 提交夹具也已重新生成核对。

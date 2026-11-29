@@ -13,7 +13,8 @@ from workspace_selection_replay import run_isolated
 
 GRAPH = (235, 104, 650, 215)
 ENTRY = (402, 493, 575, 558)
-DIALOG = (287, 158, 915, 647)
+DIALOG = (287, 158, 915, 666)
+HEADING = (292, 173, 650, 255)
 FILES = (233, 113, 572, 365)
 SAMPLE = "# fixture ignore\n*.txt"
 
@@ -52,18 +53,28 @@ def replay(handle, pid, screenshot, capture, *, atlas, result):
         return next(((round(x), round(y)) for word, x, y in words(panel, bounds)
                      if word == label), None)
 
+    def cancel_button(frame):
+        heading = locate(frame, HEADING, "edit")
+        if heading:
+            y = heading[1] + 416
+            return locate(frame, (795, y - 18, 856, y + 18), "cancel")
+
     def modal(name, *phrases, without=()):
         def match(frame):
             screen = text(frame, DIALOG)
-            if all(phrase in screen for phrase in phrases) and not any(
-                    phrase in screen for phrase in without):
+            if (all(phrase in screen for phrase in phrases if phrase != "cancel")
+                    and ("cancel" not in phrases or cancel_button(frame))
+                    and not any(phrase in screen for phrase in without)):
                 return frame
         return wait(name, match)
 
     def notice(frame):
-        bottom = frame.crop((0, max(frame.height - 136, 0), min(round(500 * scale), frame.width),
-                             frame.height))
-        return ".gitignore saved" in " ".join(ocr_text(bottom).split())
+        left, _, right, bottom = frame.convert("L").point(
+            lambda value: 255 if value > 144 else 0).getbbox()
+        pixels = (right - left) / mac_width if mac_width else scale
+        area = (left + round(6 * pixels), bottom - round(27 * pixels),
+                left + round(310 * pixels), bottom - round(3 * pixels))
+        return "gitignore saved" in " ".join(ocr_text(frame.crop(area), mode=7).split())
 
     click()
     wait("workspaces", lambda frame: "gpui replay" in ocr_text(
@@ -96,11 +107,13 @@ def replay(handle, pid, screenshot, capture, *, atlas, result):
     modal("reopened", "one pattern per line", "cancel", without=("cancelled fixture rule",))
     click((410, 340))
     type_text("# fixture ignore", press)
+    # The application must consume the first paste before the OS clipboard changes.
+    modal("first-line", "fixture ignore", "cancel")
     press("enter")
     type_text("*.txt", press)
     frame = modal("unsaved", "fixture ignore", "cancel")
     assert not rules.exists()
-    cancel = locate(frame, DIALOG, "cancel")
+    cancel = cancel_button(frame)
     assert cancel, "Could not locate the confirmation row"
     click((881, cancel[1]))
     wait("saved", notice)
