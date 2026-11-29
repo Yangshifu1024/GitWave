@@ -166,7 +166,7 @@ pub fn checkout_remote_branch(
 /// `origin/feat/x` → `feat/x`: strip the longest configured `<remote>/`
 /// prefix. Remote names may themselves contain slashes (e.g. `foo/bar`),
 /// so a naive first-segment split would mangle them.
-fn local_name_for_remote(repo: &Repository, remote_name: &str) -> Result<String> {
+pub(crate) fn local_name_for_remote(repo: &Repository, remote_name: &str) -> Result<String> {
     let remotes = repo.remotes().map_err(map_git_err)?;
     let mut best: Option<&str> = None;
     for i in 0..remotes.len() {

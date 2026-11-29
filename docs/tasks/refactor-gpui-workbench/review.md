@@ -753,3 +753,9 @@ Linux 桌面回放使用两条 stash。跟踪文件发生冲突后，README.md �
 在 Linux v0.12.2 中，从带三处本地更改的 `main` 切到同一 tip 的 `feature/safe-stash`。选择 Stash & switch 后，两个已跟踪文件恢复为未暂存修改，notes.txt 恢复为未跟踪文件。三个文件内容与切换前一致，临时 stash 已移除。[无冲突恢复确认](linux-branch-checkout-baseline/tauri-clean-stash-switch-confirmation.png) · [完成反馈](linux-branch-checkout-baseline/tauri-reapplied-without-conflict.png)
 
 继续双击 `feature/localize`，显式选择 Discard 后切到目标 tip，暂存区的树与目标提交一致，工作树干净，未跟踪的 notes.txt 被移除。其余引用和 Beacon 保持原值。[丢弃确认](linux-branch-checkout-baseline/tauri-discard-confirmation.png) · [切换结果](linux-branch-checkout-baseline/tauri-discarded-and-switched.png) · [仓库证据](linux-branch-checkout-baseline/checkout-choices.json)
+
+## 第九十二步 · 干净工作树切分支的 Core 入口
+
+准备结果固定 Workspace、仓库、当前 HEAD、所选引用和实际目标 tip。执行前在 Workspace 同步锁内重新检查。外部移动目标引用或增加工作树改动时，旧请求停止。远程分支沿用配置远程名的最长前缀，干净切换能创建本地分支并设定 upstream。占用检查读取 Git 的关联工作树登记，覆盖已离线的关联工作树，并跳过裸仓库的默认 HEAD。[Core 入口](../../../src-tauri/core/src/application/branch_checkout.rs)
+
+工作树写入前取得真实 HEAD、分支和 index 锁，用独立 index 完成检出。HEAD reflog 只读、配置锁被持有时在改动文件前停止。目标目录权限导致部分写入失败时，只回退仍与目标版本一致的路径。复审实测恢复了已增加、删除和修改的文件，并保留失败期间外部进程的内容。四项 Core 回归通过。GPUI 侧栏双击和脏工作树的确认与写入将在后续接入。

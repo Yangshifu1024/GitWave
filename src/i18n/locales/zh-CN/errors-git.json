@@ -118,7 +118,8 @@
       },
       "branch": {
         "delete_checked_out": "不能删除当前检出的分支：{{name}}",
-        "rename_in_worktree": "无法重命名 {{name}}：该分支已在 worktree「{{worktree}}」中检出"
+        "rename_in_worktree": "无法重命名 {{name}}：该分支已在 worktree「{{worktree}}」中检出",
+        "checkout_changed": "仓库已发生变化，请重新选择分支再切换。"
       },
       "tag": {
         "name_empty": "标签名不能为空"

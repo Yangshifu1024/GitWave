@@ -118,7 +118,8 @@
       },
       "branch": {
         "delete_checked_out": "Cannot delete the checked-out branch: {{name}}",
-        "rename_in_worktree": "Cannot rename {{name}}: it is checked out in worktree \"{{worktree}}\""
+        "rename_in_worktree": "Cannot rename {{name}}: it is checked out in worktree \"{{worktree}}\"",
+        "checkout_changed": "The repository changed. Select the branch again before switching."
       },
       "tag": {
         "name_empty": "Tag name cannot be empty"

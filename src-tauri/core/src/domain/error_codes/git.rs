@@ -320,6 +320,7 @@ pub const DELETE_CHECKED_OUT_BRANCH: &str = "git.branch.delete_checked_out";
 
 /// 分支被链接 worktree 占用，不能重命名。
 pub const RENAME_IN_WORKTREE: &str = "git.branch.rename_in_worktree";
+pub const CHECKOUT_CHANGED: &str = "git.branch.checkout_changed";
 
 // ─── tag（tag.rs） ────────────────────────────────────────────────────
 

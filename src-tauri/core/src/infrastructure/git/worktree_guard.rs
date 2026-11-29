@@ -13,12 +13,63 @@
 //!   worktree pointing outside can make a contained-looking path write
 //!   through to the target; treat hostile-repo symlinks as out of scope.
 
-use std::path::Path;
+use std::{
+    fs::{self, File, OpenOptions},
+    io,
+    path::{Path, PathBuf},
+};
 
 use git2::{Repository, Status};
 
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
+
+/// Use Git's on-disk lock while reading or replacing a file that Git also
+/// writes. A failed operation releases only the lock it acquired.
+pub(crate) struct GitFileLock {
+    path: Option<PathBuf>,
+    file: Option<File>,
+}
+
+impl GitFileLock {
+    pub(crate) fn acquire(target: &Path) -> io::Result<Self> {
+        let mut name = target.as_os_str().to_owned();
+        name.push(".lock");
+        let path = PathBuf::from(name);
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        Ok(Self {
+            path: Some(path),
+            file: Some(file),
+        })
+    }
+
+    pub(crate) fn publish(&mut self, temporary: &Path, target: &Path) -> io::Result<()> {
+        let mut file = self.file.take().expect("Git file lock held");
+        io::copy(&mut File::open(temporary)?, &mut file)?;
+        match fs::metadata(target) {
+            Ok(metadata) => file.set_permissions(metadata.permissions())?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        file.sync_all()?;
+        drop(file);
+        fs::rename(self.path.as_ref().expect("Git file lock path"), target)?;
+        self.path = None;
+        Ok(())
+    }
+}
+
+impl Drop for GitFileLock {
+    fn drop(&mut self) {
+        drop(self.file.take());
+        if let Some(path) = self.path.take() {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
 
 fn map_git_err(e: git2::Error) -> AppError {
     AppError::unknown_with(

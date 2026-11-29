@@ -1,7 +1,7 @@
 //! Conflict listing / blob sides / resolve / abort for in-progress merges.
 
 use std::{
-    fs::{self, File, OpenOptions},
+    fs,
     io::{self, Write},
     path::{Path, PathBuf},
 };
@@ -10,7 +10,7 @@ use git2::{ObjectType, Repository};
 
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
-use crate::infrastructure::git::worktree_guard::ensure_path_in_workdir;
+use crate::infrastructure::git::worktree_guard::{ensure_path_in_workdir, GitFileLock};
 use crate::infrastructure::process::hidden_command;
 
 fn map_git_err(e: git2::Error) -> AppError {
@@ -144,49 +144,6 @@ pub fn read_text_conflict(repo: &Repository, path: &str) -> Result<TextConflict>
     })
 }
 
-/// The on-disk Git lock excludes both Git and libgit2 writers while a replacement
-/// index is prepared. A failed operation releases only the lock it acquired.
-struct IndexLock {
-    path: Option<PathBuf>,
-    file: Option<File>,
-}
-
-impl IndexLock {
-    fn acquire(index: &Path) -> io::Result<Self> {
-        let mut name = index.as_os_str().to_owned();
-        name.push(".lock");
-        let path = PathBuf::from(name);
-        let file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)?;
-        Ok(Self {
-            path: Some(path),
-            file: Some(file),
-        })
-    }
-
-    fn publish(&mut self, temporary: &Path, index: &Path) -> io::Result<()> {
-        let mut file = self.file.take().expect("index lock held");
-        io::copy(&mut File::open(temporary)?, &mut file)?;
-        file.set_permissions(fs::metadata(index)?.permissions())?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(self.path.as_ref().expect("index lock path"), index)?;
-        self.path = None;
-        Ok(())
-    }
-}
-
-impl Drop for IndexLock {
-    fn drop(&mut self) {
-        drop(self.file.take());
-        if let Some(path) = self.path.take() {
-            let _ = fs::remove_file(path);
-        }
-    }
-}
-
 fn text_file(
     parent: &Path,
     content: &str,
@@ -225,7 +182,7 @@ pub fn resolve_text_conflict(
     let index_path = index.path().map(Path::to_owned).ok_or_else(|| {
         AppError::protocol(codes::git::GIT_ERROR, "repository has no on-disk index")
     })?;
-    let mut lock = IndexLock::acquire(&index_path).map_err(filesystem_error)?;
+    let mut lock = GitFileLock::acquire(&index_path).map_err(filesystem_error)?;
     index.read(true).map_err(map_git_err)?;
     if &read_text_conflict(repo, path)? != source {
         return Err(stale_conflict());

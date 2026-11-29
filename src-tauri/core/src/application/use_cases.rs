@@ -2706,7 +2706,7 @@ pub fn ignore_path(
 /// and a manual fetch can also overlap; and two concurrent credential prompts
 /// for the same remote would each pop the helper — the credential fill gate
 /// only dedups within a single operation.)
-fn workspace_sync_lock(workspace_id: &str) -> Arc<Mutex<()>> {
+pub(super) fn workspace_sync_lock(workspace_id: &str) -> Arc<Mutex<()>> {
     static LOCKS: OnceLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> = OnceLock::new();
     let mut locks = LOCKS
         .get_or_init(|| Mutex::new(HashMap::new()))
@@ -3639,6 +3639,353 @@ mod tests {
             Arc::new(Mutex::new(SqliteWorkspaceRepo::new(conn))),
             Arc::new(Mutex::new(app_settings)),
         )
+    }
+
+    #[test]
+    fn prepared_checkout_keeps_its_repo_and_rechecks_changes_and_refs() {
+        use crate::application::branch_checkout::{
+            checkout_clean, prepare_checkout, CheckoutPreparation,
+        };
+        use crate::domain::branch::BranchKind;
+
+        let (atlas_path, atlas) = build_linear_repo(2);
+        let (beacon_path, beacon) = build_linear_repo(1);
+        atlas
+            .checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        beacon
+            .checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Scoped checkout".into()).unwrap();
+        let selected = add_local_repo(
+            &ctx,
+            workspace.id.clone(),
+            atlas_path.to_string_lossy().into(),
+        )
+        .unwrap();
+        let active = add_local_repo(
+            &ctx,
+            workspace.id.clone(),
+            beacon_path.to_string_lossy().into(),
+        )
+        .unwrap();
+        let head = atlas.refname_to_id("HEAD").unwrap();
+        let older = atlas.find_commit(head).unwrap().parent_id(0).unwrap();
+        let beacon_head = beacon.refname_to_id("HEAD").unwrap();
+        let target_ref = "refs/heads/topic";
+        atlas
+            .reference(target_ref, older, false, "fixture")
+            .unwrap();
+        let CheckoutPreparation::Ready(plan) = prepare_checkout(
+            &ctx,
+            &workspace.id,
+            &selected.id,
+            BranchKind::Local,
+            "topic",
+        )
+        .unwrap() else {
+            panic!("a clean local branch must prepare");
+        };
+        assert_eq!(plan.change_count(), 0);
+        set_active_repo(&ctx, workspace.id.clone(), Some(active.id)).unwrap();
+        fs::write(atlas_path.join("pending.txt"), "outside change").unwrap();
+        assert_eq!(
+            checkout_clean(&ctx, &plan).unwrap_err().code(),
+            codes::git::DIRTY_WORKTREE
+        );
+        assert_eq!(atlas.refname_to_id("HEAD").unwrap(), head);
+        fs::remove_file(atlas_path.join("pending.txt")).unwrap();
+        atlas
+            .reference(target_ref, head, true, "moved outside GitWave")
+            .unwrap();
+        assert_eq!(
+            checkout_clean(&ctx, &plan).unwrap_err().code(),
+            codes::git::CHECKOUT_CHANGED
+        );
+        assert_eq!(atlas.refname_to_id("HEAD").unwrap(), head);
+        atlas
+            .reference(target_ref, older, true, "restore fixture")
+            .unwrap();
+        let index = fs::read(atlas.path().join("index")).unwrap();
+        let contents = fs::read(atlas_path.join("file1.txt")).unwrap();
+        for path in [
+            atlas.path().join("HEAD.lock"),
+            atlas.path().join("index.lock"),
+            atlas.path().join("logs/HEAD.lock"),
+            atlas.path().join("refs/heads/topic.lock"),
+        ] {
+            fs::write(&path, "").unwrap();
+            assert!(checkout_clean(&ctx, &plan).is_err());
+            fs::remove_file(path).unwrap();
+            assert_eq!(atlas.refname_to_id("HEAD").unwrap(), head);
+            assert_eq!(fs::read(atlas.path().join("index")).unwrap(), index);
+            assert_eq!(fs::read(atlas_path.join("file1.txt")).unwrap(), contents);
+        }
+        let reflog = atlas.path().join("logs/HEAD");
+        let permissions = fs::metadata(&reflog).unwrap().permissions();
+        let mut readonly = permissions.clone();
+        readonly.set_readonly(true);
+        fs::set_permissions(&reflog, readonly).unwrap();
+        let result = checkout_clean(&ctx, &plan);
+        fs::set_permissions(&reflog, permissions).unwrap();
+        assert_eq!(result.unwrap_err().code(), codes::git::FS_ERROR);
+        assert_eq!(atlas.refname_to_id("HEAD").unwrap(), head);
+        assert_eq!(fs::read(atlas.path().join("index")).unwrap(), index);
+        assert_eq!(fs::read(atlas_path.join("file1.txt")).unwrap(), contents);
+        let result = checkout_clean(&ctx, &plan).unwrap();
+        assert_eq!(result.local_name, "topic");
+        assert_eq!(atlas.refname_to_id("HEAD").unwrap(), older);
+        assert!(!atlas_path.join("file1.txt").exists());
+        let head_log = atlas.reflog("HEAD").unwrap();
+        assert_eq!(
+            head_log.get(0).unwrap().message().unwrap(),
+            Some("checkout: moving from main to topic")
+        );
+        drop(head_log);
+        assert_eq!(beacon.refname_to_id("HEAD").unwrap(), beacon_head);
+        fs::write(atlas.path().join("info/exclude"), "file1.txt\n").unwrap();
+        fs::write(atlas_path.join("file1.txt"), "ignored local data").unwrap();
+        let CheckoutPreparation::Ready(back) =
+            prepare_checkout(&ctx, &workspace.id, &selected.id, BranchKind::Local, "main").unwrap()
+        else {
+            panic!("ignored files do not count as displayed changes");
+        };
+        assert_eq!(back.change_count(), 0);
+        assert!(checkout_clean(&ctx, &back).is_err());
+        assert_eq!(atlas.refname_to_id("HEAD").unwrap(), older);
+        assert_eq!(
+            fs::read_to_string(atlas_path.join("file1.txt")).unwrap(),
+            "ignored local data"
+        );
+        drop((atlas, beacon));
+        let _ = fs::remove_dir_all(atlas_path);
+        let _ = fs::remove_dir_all(beacon_path);
+    }
+
+    #[test]
+    fn prepared_checkout_uses_remote_prefixes_and_detects_both_worktrees() {
+        use crate::application::branch_checkout::{
+            checkout_clean, prepare_checkout, CheckoutBlock, CheckoutPreparation,
+        };
+        use crate::domain::branch::BranchKind;
+        use crate::infrastructure::git::worktree::add_worktree;
+
+        let (atlas_path, atlas) = build_linear_repo(2);
+        atlas
+            .checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        let linked_path = atlas_path.with_extension("linked-fixture");
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Checkout worktrees".into()).unwrap();
+        let main = add_local_repo(
+            &ctx,
+            workspace.id.clone(),
+            atlas_path.to_string_lossy().into(),
+        )
+        .unwrap();
+        let head = atlas.refname_to_id("HEAD").unwrap();
+        let older = atlas.find_commit(head).unwrap().parent_id(0).unwrap();
+        atlas
+            .reference("refs/heads/other", older, false, "fixture")
+            .unwrap();
+        // Keep the linked worktree beside the source so it is not a dirty path in Atlas.
+        add_worktree(&atlas, "linked", &linked_path, "other", false, None).unwrap();
+        let linked = add_local_repo(
+            &ctx,
+            workspace.id.clone(),
+            linked_path.to_string_lossy().into(),
+        )
+        .unwrap();
+        for (repo_id, branch, expected) in [
+            (&main.id, "other", "linked"),
+            (&linked.id, "main", "(main)"),
+        ] {
+            let blocked =
+                prepare_checkout(&ctx, &workspace.id, repo_id, BranchKind::Local, branch).unwrap();
+            assert!(matches!(blocked, CheckoutPreparation::Blocked {
+                reason: CheckoutBlock::Worktree(name), ..
+            } if name == expected));
+        }
+        atlas
+            .find_worktree("linked")
+            .unwrap()
+            .lock(Some("offline fixture"))
+            .unwrap();
+        let offline = linked_path.with_extension("offline-worktree");
+        fs::rename(&linked_path, &offline).unwrap();
+        let blocked =
+            prepare_checkout(&ctx, &workspace.id, &main.id, BranchKind::Local, "other").unwrap();
+        fs::rename(&offline, &linked_path).unwrap();
+        assert!(matches!(blocked, CheckoutPreparation::Blocked {
+            reason: CheckoutBlock::Worktree(name), ..
+        } if name == "linked"));
+        atlas.remote("origin/team", "file:///unused").unwrap();
+        atlas
+            .reference(
+                "refs/remotes/origin/team/nested/name",
+                head,
+                false,
+                "fixture",
+            )
+            .unwrap();
+        let CheckoutPreparation::Ready(plan) = prepare_checkout(
+            &ctx,
+            &workspace.id,
+            &main.id,
+            BranchKind::Remote,
+            "origin/team/nested/name",
+        )
+        .unwrap() else {
+            panic!("a clean remote branch must prepare");
+        };
+        assert_eq!(plan.local_name(), "nested/name");
+        let config = atlas.commondir().join("config.lock");
+        fs::write(&config, "other process").unwrap();
+        assert_eq!(
+            checkout_clean(&ctx, &plan).unwrap_err().code(),
+            codes::git::FS_ERROR
+        );
+        assert!(atlas
+            .find_branch("nested/name", git2::BranchType::Local)
+            .is_err());
+        assert_eq!(fs::read_to_string(&config).unwrap(), "other process");
+        fs::remove_file(config).unwrap();
+        assert!(checkout_clean(&ctx, &plan).unwrap().created);
+        let local = atlas
+            .find_branch("nested/name", git2::BranchType::Local)
+            .unwrap();
+        assert_eq!(
+            local.upstream().unwrap().name().unwrap(),
+            Some("origin/team/nested/name")
+        );
+        drop(local);
+        drop(atlas);
+        let _ = fs::remove_dir_all(linked_path);
+        let _ = fs::remove_dir_all(atlas_path);
+    }
+
+    #[test]
+    fn prepared_checkout_does_not_count_a_bare_head_as_occupied() {
+        use crate::application::branch_checkout::{
+            checkout_clean, prepare_checkout, CheckoutPreparation,
+        };
+        use crate::domain::branch::BranchKind;
+
+        let (source_path, source) = build_linear_repo(2);
+        let bare_path = source_path.with_extension("bare");
+        let linked_path = source_path.with_extension("linked");
+        let bare = git2::build::RepoBuilder::new()
+            .bare(true)
+            .clone(source_path.to_str().unwrap(), &bare_path)
+            .unwrap();
+        let tip = bare.refname_to_id("refs/heads/main").unwrap();
+        let older = bare.find_commit(tip).unwrap().parent_id(0).unwrap();
+        bare.reference("refs/heads/linked", older, false, "fixture")
+            .unwrap();
+        let output = std::process::Command::new("git")
+            .arg("--git-dir")
+            .arg(&bare_path)
+            .args(["worktree", "add"])
+            .arg(&linked_path)
+            .arg("linked")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Bare checkout".into()).unwrap();
+        let linked = add_local_repo(
+            &ctx,
+            workspace.id.clone(),
+            linked_path.to_string_lossy().into(),
+        )
+        .unwrap();
+        let CheckoutPreparation::Ready(plan) =
+            prepare_checkout(&ctx, &workspace.id, &linked.id, BranchKind::Local, "main").unwrap()
+        else {
+            panic!("bare HEAD does not reserve a branch");
+        };
+        checkout_clean(&ctx, &plan).unwrap();
+        let linked = git2::Repository::open(&linked_path).unwrap();
+        assert_eq!(linked.head().unwrap().name().unwrap(), "refs/heads/main");
+        assert_eq!(linked.refname_to_id("HEAD").unwrap(), tip);
+        drop((source, bare, linked));
+        let _ = fs::remove_dir_all(linked_path);
+        let _ = fs::remove_dir_all(bare_path);
+        let _ = fs::remove_dir_all(source_path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn prepared_checkout_restores_paths_written_before_a_checkout_error() {
+        use crate::application::branch_checkout::{
+            checkout_clean, prepare_checkout, CheckoutPreparation,
+        };
+        use crate::domain::branch::BranchKind;
+        use crate::infrastructure::git::test_helpers::{make_commit, write_and_stage};
+        use std::os::unix::fs::PermissionsExt;
+
+        let (path, repo) = build_linear_repo(2);
+        let signature = git2::Signature::now("Fixture", "checkout@local").unwrap();
+        let first = repo.refname_to_id("HEAD").unwrap();
+        let base_tree = write_and_stage(&repo, "z/base.txt", "original directory\n");
+        let base = make_commit(&repo, &signature, "base", base_tree, &[first]);
+        fs::remove_file(path.join("file1.txt")).unwrap();
+        let mut index = repo.index().unwrap();
+        index
+            .remove_path(std::path::Path::new("file1.txt"))
+            .unwrap();
+        index.write().unwrap();
+        drop(index);
+        write_and_stage(&repo, "a-added.txt", "new file before the failing path\n");
+        write_and_stage(&repo, "file0.txt", "target contents\n");
+        let target_tree = write_and_stage(&repo, "z/new.txt", "cannot create this file\n");
+        let target = make_commit(&repo, &signature, "target", target_tree, &[base]);
+        repo.reference("refs/heads/topic", target, false, "fixture")
+            .unwrap();
+        let base_object = repo.find_object(base, None).unwrap();
+        repo.reset(&base_object, git2::ResetType::Hard, None)
+            .unwrap();
+        drop(base_object);
+
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Checkout recovery".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let CheckoutPreparation::Ready(plan) = prepare_checkout(
+            &ctx,
+            &workspace.id,
+            &selected.id,
+            BranchKind::Local,
+            "topic",
+        )
+        .unwrap() else {
+            panic!("clean checkout plan must prepare");
+        };
+        assert_eq!(plan.change_count(), 0);
+        let index_before = fs::read(repo.path().join("index")).unwrap();
+        let directory = path.join("z");
+        let permissions = fs::metadata(&directory).unwrap().permissions();
+        fs::set_permissions(&directory, fs::Permissions::from_mode(0o555)).unwrap();
+        if tempfile::tempfile_in(&directory).is_err() {
+            let error = checkout_clean(&ctx, &plan).unwrap_err();
+            fs::set_permissions(&directory, permissions).unwrap();
+            assert!(!error.to_string().contains("could not restore"), "{error}");
+            assert_eq!(repo.refname_to_id("HEAD").unwrap(), base);
+            assert_eq!(fs::read(repo.path().join("index")).unwrap(), index_before);
+            assert_eq!(fs::read_to_string(path.join("file0.txt")).unwrap(), "v0\n");
+            assert_eq!(fs::read_to_string(path.join("file1.txt")).unwrap(), "v1\n");
+            assert!(!path.join("a-added.txt").exists());
+            assert!(!path.join("z/new.txt").exists());
+        } else {
+            fs::set_permissions(&directory, permissions).unwrap();
+        }
+        drop(repo);
+        let _ = fs::remove_dir_all(path);
     }
 
     #[test]
