@@ -29,6 +29,7 @@ mod repository;
 mod revisions;
 mod search;
 mod split;
+mod stash_confirm;
 mod stash_detail;
 mod stash_dialog;
 mod stash_panel;

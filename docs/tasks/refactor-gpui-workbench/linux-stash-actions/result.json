@@ -1,0 +1,51 @@
+{
+  "tauri": {
+    "deleted": "stash deleted operation history",
+    "deleted_oid": "3d653b958796c6459bf83257b2aa361eb19cd5ea",
+    "stash_oid": "3da736739447fe02c4b6e39e6c1596aebbd8f45a",
+    "sidebar": "changes a; repo health clean v branches v local (2) main ee head b59c34f 1/1/2024 > feature (1) stash = stash@{0} + on main: detail fi 3da7367 view apply apply &delete d tags remotes worktrees submodules recovery",
+    "detail": "a stash@{0} - on main: detail fixture 3 file(s) -+4-3 » readme.md +1 -1 \" docs/checklist.txt +2 -2 ? notes.txt untracked +1 -@",
+    "applied": "Files restored with the detail still open",
+    "dirty_confirmation": "working copy has uncommitted changes 3 uncommitted changes are present; applying this stash may conflict. stash@{0} - on main: detail fixture",
+    "popped": "stash applied and deleted operation history",
+    "worktree_after_restore": [
+      " M README.md",
+      " M docs/checklist.txt",
+      "?? notes.txt"
+    ],
+    "initial_enter_cancelled_dirty_pop": true,
+    "enter_cancelled_delete": true,
+    "stash_worktree_beacon_unchanged": true
+  },
+  "gpui": {
+    "deleted": "stash deleted operation history",
+    "deleted_oid": "6023c675cc2017edf7fe2ae9f94db158cf752ed2",
+    "stash_oid": "37b11305901a612fd4f514ddf0a54d4bde3fd078",
+    "sidebar": "—_ (2) changes ay repo health clean v stash sb stash@#0t - on main: detail fi... de view apply apply & delete",
+    "detail": "su 73. ceenrw lt rin stash@{0} - on main: detail fixture 3 file(s) - +4 —3 m readme.md ou = m_ docs/checklist.txt +2 -2 ? notes.txt untracked +1 -@",
+    "applied": "Files restored with the detail still open",
+    "dirty_confirmation": "working copy has uncommitted changes 3 uncommitted changes are present; applying this stash may conflict. stash@{0} - on main: detail fixture cancel",
+    "popped": "stash applied and deleted operation history",
+    "worktree_after_restore": [
+      " M README.md",
+      " M docs/checklist.txt",
+      "?? notes.txt"
+    ],
+    "initial_enter_cancelled_dirty_pop": true,
+    "enter_cancelled_delete": true,
+    "stash_worktree_beacon_unchanged": true
+  },
+  "stale": {
+    "error_feedback": "error the stash list changed. select the stash again before continuing.",
+    "initial_oid": "37b11305901a612fd4f514ddf0a54d4bde3fd078",
+    "incoming_oid": "0c01fd6636d75945a9026afa4e7008dcd504c62c",
+    "no_wrong_deletion": true,
+    "stash_worktree_beacon_unchanged": true
+  },
+  "independent_gpui_replays": {
+    "rapid_double_confirmation_removed_only_the_selected_entry": true,
+    "actions_under_a_stash_error_did_not_write": true,
+    "switching_repositories_closed_the_source_error_and_confirmation": true,
+    "acknowledging_a_stale_entry_closed_the_old_detail": true
+  }
+}

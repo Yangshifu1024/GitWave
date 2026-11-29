@@ -15,12 +15,13 @@ use gitwave_core::{
         sync_ops,
         use_cases::{
             DiffPreviewRequest, commit, discard_changes, fetch, get_diff_preview, ignore_path,
-            pull, push, save_stash, selected_repo_path, stage_files, unstage_files,
+            pull, push, save_stash, selected_repo_path, stage_files, unstage_files, update_stash,
         },
     },
     domain::{
         error::AppError,
         error_codes::git::{FETCH_AUTH_FAILED, PUSH_AUTH_FAILED, SYNC_CANCELLED},
+        stash::{StashAction, StashEntry},
         working_copy::{FileChange, FileStatusKind, WorkingCopy},
     },
     infrastructure::git::{
@@ -227,8 +228,8 @@ impl RepoView {
     ) -> Self {
         cx.observe(&layout, |_, _, cx| cx.notify()).detach();
         let history = cx.new(|cx| History::new(target.clone(), layout.clone(), cx));
-        let stashes = cx.new(|_| crate::stash_panel::Panel::new(target.clone()));
         let owner = cx.weak_entity();
+        let stashes = cx.new(|_| crate::stash_panel::Panel::new(target.clone(), owner.clone()));
         let conflicts = cx.new(|cx| conflicts::Panel::new(target.clone(), owner, cx));
         cx.observe(&conflicts, |_, _, cx| cx.notify()).detach();
         Self {
@@ -361,6 +362,38 @@ impl RepoView {
         }
         self.refresh_after_write(cx);
         self.poll.is_some()
+    }
+
+    pub fn start_stash_action(
+        &mut self,
+        entry: StashEntry,
+        action: StashAction,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Result<(), AppError>>> {
+        if !self.can_save_stash(cx) {
+            return None;
+        }
+        self.begin_write();
+        self.write_error = None;
+        cx.notify();
+        let target = self.target.clone();
+        Some(cx.background_executor().spawn(async move {
+            update_stash(
+                &target.core,
+                &target.workspace,
+                &target.repo,
+                &entry,
+                action,
+            )
+        }))
+    }
+
+    pub fn finish_stash_action(&mut self, cx: &mut Context<Self>) {
+        self.history.update(cx, |history, cx| history.reload(cx));
+        if let Some(panel) = &self.health {
+            panel.update(cx, |panel, cx| panel.invalidate(cx));
+        }
+        self.refresh_after_write(cx);
     }
 
     pub fn open_pull(&self, window: &mut Window, cx: &mut Context<Self>) {

@@ -699,3 +699,11 @@ Linux v0.12.2 从详情执行 Apply 后保留详情和 stash 条目，工作树�
 ## 第八十二步 · Windows Stash 保存托管回放结果
 
 `19cc674` 的 Windows v0.12.2 和 GPUI 双端回放通过。修正后的定位正确识别原版草稿，完整走通 Esc、恢复说明和选项、保存已跟踪文件及包含未跟踪文件。两次 stash 对象、原 HEAD、Beacon 和预览数据库均通过检查。Stash 保存已有 Linux、macOS 和 Windows 对照结果。[托管结果](linux-stash/hosted-result.json) · [Windows 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46312462037/job/141501766337)
+
+## 第八十三步 · GPUI Stash 恢复、确认与删除
+
+侧栏和详情都已接通 Apply、Apply & delete 和 Delete。Linux 双端从详情回放了 Apply 保留原条目和详情，工作树有变更时提示三处未提交更改，初始 Enter 取消。干净工作树执行 Apply & delete 后恢复文件并移除条目，纯删除则显示三文件摘要，初始 Enter 取消，显式确认才移除条目。[回放结果](linux-stash-actions/result.json) · [脏工作树确认](linux-stash-actions/gpui-dirty-confirmation.png) · [删除确认](linux-stash-actions/gpui-delete-confirmation.png)
+
+外部新增 stash 后，原确认不再适用。回放保留确认前后的两个对象，确认错误提示后返回已刷新的侧栏。错误框打开时无法通过辅助功能启动下层操作，切库会关闭来源仓库的错误框和确认框。用三条含重复 OID 的记录验证快速双击只移除所选条目。[失效条目提示](linux-stash-actions/gpui-stale-error.png)
+
+本步验证 Linux 的操作路径。完整 diff 工具栏、遮罩、字形和侧栏上方布局仍有差异。Windows 与 macOS 的操作回放有待接入。

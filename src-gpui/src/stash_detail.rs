@@ -1,18 +1,21 @@
 use crate::{
     diff::{self, Patch},
     history::Repository,
-    locale,
-    stash_panel::{Panel, text, title},
+    locale, stash_confirm,
+    stash_panel::{Panel, action_text, text, title},
     ui,
 };
 use gitwave_core::{
     application::use_cases::{DiffPreviewRequest, get_diff_preview, get_stash_diff},
-    domain::{diff::FileDiff, stash::StashEntry},
+    domain::{
+        diff::FileDiff,
+        stash::{StashAction, StashEntry},
+    },
     infrastructure::git::diff::DiffSummary,
 };
 use gpui_kit::{
     base::Button,
-    component::{WindowExt, dialog::DialogButtonProps},
+    component::{WindowExt, dialog::DialogButtonProps, tooltip::Tooltip},
     prelude::*,
     *,
 };
@@ -31,12 +34,18 @@ pub fn open(
         cx.observe_in(&panel, window, |view: &mut Detail, panel, window, cx| {
             if !view.closed && !panel.read(cx).inspecting(&view.entry) {
                 view.closed = true;
-                window.close_dialog(cx);
+                if panel.read(cx).is_active() {
+                    window.close_dialog(cx);
+                } else {
+                    window.close_all_dialogs(cx);
+                }
             }
+            cx.notify();
         })
         .detach();
         let mut view = Detail {
             target,
+            panel: panel.clone(),
             entry,
             summary: None,
             error: None,
@@ -93,6 +102,7 @@ pub fn open(
 
 struct Detail {
     target: Repository,
+    panel: Entity<Panel>,
     entry: StashEntry,
     summary: Option<DiffSummary>,
     error: Option<String>,
@@ -105,6 +115,30 @@ struct Detail {
 }
 
 impl Detail {
+    fn footer(&self, cx: &Context<Self>) -> Div {
+        let available = self.panel.read(cx).can_request(cx);
+        div().mt(px(20.)).flex().justify_end().gap_2().children(
+            [StashAction::Drop, StashAction::Pop, StashAction::Apply].map(|action| {
+                let (label, hint, _) = action_text(action);
+                let panel = self.panel.clone();
+                let entry = self.entry.clone();
+                let button = ui::button(label, available, move |_, window, cx| {
+                    panel.update(cx, |view, cx| {
+                        view.request_action(entry.clone(), action, true, window, cx)
+                    });
+                })
+                .when(available, |button| {
+                    button.tooltip(move |window, cx| Tooltip::new(hint).build(window, cx))
+                });
+                match action {
+                    StashAction::Apply => ui::primary(button),
+                    StashAction::Pop => button,
+                    StashAction::Drop => stash_confirm::danger(button),
+                }
+            }),
+        )
+    }
+
     fn load(&mut self, cx: &mut Context<Self>) {
         let target = self.target.clone();
         let oid = self.entry.oid.clone();
@@ -359,7 +393,7 @@ impl Render for Detail {
                 files = files.child(self.file(file, index, cx));
             }
         }
-        div()
+        let body = div()
             .h(window.viewport_size().height * 0.62)
             .w_full()
             .flex()
@@ -395,6 +429,7 @@ impl Render for Detail {
                     .min_w_0()
                     .overflow_hidden()
                     .child(self.render_patch(cx)),
-            )
+            );
+        div().flex().flex_col().child(body).child(self.footer(cx))
     }
 }
