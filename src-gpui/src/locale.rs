@@ -1,5 +1,10 @@
 use icu_locale_core::Locale;
 
+pub fn web_whitespace(ch: char) -> bool {
+    // JavaScript trim includes BOM and excludes the Unicode next-line character.
+    ch == '\u{feff}' || (ch.is_whitespace() && ch != '\u{85}')
+}
+
 pub fn label(english: &'static str, chinese: &'static str) -> &'static str {
     if crate::commit_header::chinese_ui() {
         chinese

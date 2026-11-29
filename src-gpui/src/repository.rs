@@ -2,7 +2,7 @@
 use crate::{
     composer,
     diff::{self, Patch},
-    discard,
+    discard, file_context,
     file_selection::FileGroup,
     history::{History, Repository, icon},
     locale::{self, changes as text},
@@ -10,20 +10,22 @@ use crate::{
 };
 use gitwave_core::{
     application::use_cases::{
-        DiffPreviewRequest, commit, discard_changes, get_diff_preview, selected_repo_path,
-        stage_files, unstage_files,
+        DiffPreviewRequest, commit, discard_changes, get_diff_preview, ignore_path,
+        selected_repo_path, stage_files, unstage_files,
     },
     domain::working_copy::{FileChange, FileStatusKind, WorkingCopy},
     infrastructure::git::working_copy,
 };
 use gpui_kit::{
-    base::Button,
+    base::{Button, ElementExt},
     component::{WindowExt, tooltip::Tooltip},
     prelude::*,
     *,
 };
 use std::{
+    cell::Cell,
     collections::{HashSet, VecDeque},
+    rc::Rc,
     sync::Arc,
 };
 
@@ -128,6 +130,7 @@ pub struct RepoView {
     poll: Option<Task<()>>,
     groups: [FileGroup; 2],
     discard_menu: discard::MenuFocus,
+    file_context: Option<file_context::Menu>,
     file_count: usize,
     selected: Option<Selection>,
     patch: Option<Arc<Patch>>,
@@ -165,6 +168,7 @@ impl RepoView {
             poll: None,
             groups: Default::default(),
             discard_menu: discard::MenuFocus::new(cx),
+            file_context: None,
             file_count: 0,
             status_error: None,
             selected: None,
@@ -177,6 +181,7 @@ impl RepoView {
     }
 
     pub fn deactivate(&mut self, cx: &mut Context<Self>) {
+        self.file_context = None;
         self.poll = None;
         if let Some(panel) = &self.health {
             panel.update(cx, |p, cx| p.deactivate(cx));
@@ -391,12 +396,7 @@ impl RepoView {
     }
 
     fn request_discard(&mut self, selected: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.mode != Mode::Changes
-            || self.poll.is_none()
-            || !self.can_start_index_write()
-            || self.write_error.is_some()
-            || window.has_active_dialog(cx)
-        {
+        if !self.context_available(window, cx) {
             return;
         }
         let Some(status) = self.status.as_ref() else {
@@ -420,27 +420,108 @@ impl RepoView {
         if files.is_empty() {
             return;
         }
+        self.discard_menu.trigger.focus(window, cx);
+        self.confirm_discard(&files, window, cx);
+    }
+
+    fn confirm_discard(&self, files: &[FileChange], window: &mut Window, cx: &mut Context<Self>) {
         let paths: Vec<_> = files.iter().map(|file| file.path.clone()).collect();
         let owner = cx.weak_entity();
-        self.discard_menu.trigger.focus(window, cx);
-        discard::confirm(&files, window, cx, move |_, cx| {
+        discard::confirm(files, window, cx, move |_, cx| {
             _ = owner.update(cx, |view, cx| view.discard_paths(paths.clone(), cx));
         });
     }
 
+    fn dismiss_file_context(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<FileChange> {
+        let menu = self.file_context.take()?;
+        menu.source.focus(window, cx);
+        cx.notify();
+        Some(menu.file)
+    }
+
+    fn apply_file_context(
+        &mut self,
+        action: file_context::Action,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(file) = self.dismiss_file_context(window, cx) else {
+            return;
+        };
+        if !self.context_available(window, cx) || !self.is_context_file(&file) {
+            return;
+        }
+        match action {
+            file_context::Action::Discard if file.kind != FileStatusKind::Renamed => {
+                self.confirm_discard(std::slice::from_ref(&file), window, cx);
+            }
+            file_context::Action::Ignore
+                if file.kind == FileStatusKind::Untracked && file.path != ".gitignore" =>
+            {
+                let owner = cx.weak_entity();
+                crate::ignore::confirm(&file.path, window, cx, move |pattern, _, cx| {
+                    _ = owner.update(cx, |view, cx| {
+                        view.edit_worktree(
+                            text("ignore", "title"),
+                            move |repo| {
+                                ignore_path(&repo.core, &repo.workspace, Some(&repo.repo), pattern)
+                            },
+                            cx,
+                        );
+                    });
+                });
+            }
+            _ => {}
+        }
+    }
+
+    fn context_available(&self, window: &mut Window, cx: &mut App) -> bool {
+        self.mode == Mode::Changes
+            && !self.layout.read(cx).focused
+            && self.poll.is_some()
+            && self.can_start_index_write()
+            && self.write_error.is_none()
+            && !window.has_active_dialog(cx)
+    }
+
+    fn is_context_file(&self, file: &FileChange) -> bool {
+        self.status.as_ref().is_some_and(|status| {
+            status.files.iter().any(|current| {
+                !current.staged && current.path == file.path && current.kind == file.kind
+            })
+        })
+    }
+
     fn discard_paths(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
+        self.edit_worktree(
+            text("action", "discard"),
+            move |repo| discard_changes(&repo.core, &repo.workspace, Some(&repo.repo), paths),
+            cx,
+        );
+    }
+
+    fn edit_worktree(
+        &mut self,
+        operation: &'static str,
+        run: impl FnOnce(Repository) -> Result<(), gitwave_core::domain::error::AppError>
+        + Send
+        + 'static,
+        cx: &mut Context<Self>,
+    ) {
         if self.mode != Mode::Changes || self.poll.is_none() || !self.can_start_index_write() {
             return;
         }
         self.begin_write();
         let repo = self.target.clone();
-        let task = cx.background_executor().spawn(async move {
-            discard_changes(&repo.core, &repo.workspace, Some(&repo.repo), paths)
-        });
+        let task = cx.background_executor().spawn(async move { run(repo) });
         cx.spawn(async move |view, cx| {
             let result = task.await;
             _ = view.update(cx, |view, cx| {
-                view.finish_write(text("action", "discard"), result.err(), cx);
+                view.finish_write(operation, result.err(), cx);
             });
         })
         .detach();
@@ -805,6 +886,11 @@ impl RepoView {
                 let selected = Selection::from(*file);
                 let keyboard = selected.clone();
                 let row_focus = state.handle(&file.path).clone();
+                let context_file = (!staged).then(|| (*file).clone());
+                let pointer_context = context_file.clone();
+                let context_focus = row_focus.clone();
+                let context_origin = (!staged).then(|| Rc::new(Cell::new(Point::default())));
+                let keyboard_origin = context_origin.clone();
                 let tab_stop = state.tab_stop(&file.path);
                 let stage_path = file.path.clone();
                 let stage_label = text(
@@ -827,6 +913,30 @@ impl RepoView {
                         .aria_selected(state.marked.contains(&file.path))
                         .aria_label(file.path.clone())
                         .track_focus(&row_focus.clone().tab_stop(tab_stop))
+                        .when_some(context_origin, |row, origin| {
+                            row.on_prepaint(move |bounds, _, _| {
+                                origin.set(point(bounds.left() + px(12.), bounds.bottom()));
+                            })
+                        })
+                        .when_some(pointer_context, |row, file| {
+                            row.on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |view, e: &MouseDownEvent, w, cx| {
+                                    if view.context_available(w, cx) {
+                                        view.file_context = Some(file_context::Menu::open(
+                                            file.clone(),
+                                            context_focus.clone(),
+                                            e.position,
+                                            w,
+                                            cx,
+                                        ));
+                                        w.prevent_default();
+                                        cx.stop_propagation();
+                                        cx.notify();
+                                    }
+                                }),
+                            )
+                        })
                         .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
                         .h(px(32.))
                         .flex()
@@ -913,6 +1023,24 @@ impl RepoView {
                             }
                             let mods = e.keystroke.modifiers;
                             let key = e.keystroke.key.as_str();
+                            if ((key == "f10" && mods.shift)
+                                || matches!(key, "menu" | "context-menu"))
+                                && let (Some(file), Some(origin)) =
+                                    (&context_file, &keyboard_origin)
+                                && v.context_available(w, cx)
+                            {
+                                v.file_context = Some(file_context::Menu::open(
+                                    file.clone(),
+                                    row_focus.clone(),
+                                    origin.get(),
+                                    w,
+                                    cx,
+                                ));
+                                w.prevent_default();
+                                cx.stop_propagation();
+                                cx.notify();
+                                return;
+                            }
                             let group = &mut v.groups[staged as usize];
                             if let Some((path, handle)) = group.step(&keyboard.path, key) {
                                 handle.focus(w, cx);
@@ -1162,6 +1290,11 @@ impl Render for RepoView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let hidden = self.layout.read(cx).sidebar_hidden;
         let focused = self.layout.read(cx).focused;
+        if self.file_context.as_ref().is_some_and(|menu| {
+            focused || !self.is_context_file(&menu.file) || !self.context_available(window, cx)
+        }) {
+            self.file_context = None;
+        }
         let mut toolbar = crate::ui::workbench_header(&self.layout, cx);
         if hidden {
             toolbar = toolbar
@@ -1311,12 +1444,25 @@ impl Render for RepoView {
             split::panes(Divider::Navigator, &self.layout, nav, main, window, cx).into_any_element()
         };
         let branch = self.status.as_ref().map(|wc| wc.branch.as_str());
+        let context_menu = self.file_context.as_ref().map(|menu| {
+            let owner = cx.weak_entity();
+            let close = owner.clone();
+            menu.render(
+                move |window, cx| {
+                    _ = close.update(cx, |view, cx| view.dismiss_file_context(window, cx));
+                },
+                move |action, window, cx| {
+                    _ = owner.update(cx, |view, cx| view.apply_file_context(action, window, cx));
+                },
+            )
+        });
         div()
             .size_full()
             .flex()
             .flex_col()
             .child(div().flex_1().min_h_0().child(body))
             .child(crate::status::idle_footer(branch))
+            .children(context_menu)
     }
 }
 

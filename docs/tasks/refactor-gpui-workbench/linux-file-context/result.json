@@ -1,0 +1,48 @@
+{
+  "tauri": {
+    "select": "® hi\n\nworkspaces\n\n© history\n\nch\n\n-\n\nanges\n\ntt\n\ngpui replay\n\nobservatory",
+    "beacon": "®) beacon ready\n\n2\n\ninitialize beacon",
+    "atlas": "review bilingual wording\n\nmerge bilingual greeting\n\ndescribe atlas\n\na ae ey | er",
+    "open-changes": "commit type (optional)\n\nww",
+    "notes-context": "tes.txt\n\nnotes.txt\n\nww discard changes\n\n® add to .gitignore.\n\n(1)",
+    "ignore-confirm": "add to .gitignore\n\nappends the chosen pattern to the repo-root .gitignore (shared\n\nwith collaborators). the file stays on disk but leaves the change\n\nlist if untracked.\n\nextension\n\n* txt\n\ncancel",
+    "ignore-cancel": "unstaged (2)\n\ndocs/checklist.txt\n\n?\n\nnotes.txt\n\nstaged (1)\n\nas\n\nmmecapmaaq «- -",
+    "notes-context-reopened": "tes.txt\n\nnotes.txt\n\nww discard changes\n\n® add to .gitignore.\n\n(1)",
+    "ignore-confirm-again": "add to .gitignore\n\nappends the chosen pattern to the repo-root .gitignore (shared\n\nwith collaborators). the file stays on disk but leaves the change\n\nlist if untracked.\n\nextension\n\n* txt\n\ncancel",
+    "extension-ignored": "unstaged (2)\n\n?\n\n.gitignore\n\ndocs/checklist.txt\n\nstaged (1)\n\nas\n\nmmecapmaaq «- -",
+    "tracked-context": "cs/checklist.txt\n\ndocs/checklist.txt\n\n@ discard changes...\n\n® add to .gitignore...\n\n(1)\n\nbb st00e a]",
+    "tracked-discard": "discard changes in \"docs/checklist.txt\"?\n\nuncommitted changes in \"docs/checklisttxt’ will be restored to\n\nthe last staged version. this cannot be undone.\n\ncancel",
+    "tracked-root-enter": "discard changes in \"docs/checklist.txt\"?\n\nuncommitted changes in \"docs/checklisttxt’ will be restored to\n\nthe last staged version. this cannot be undone.\n\ncancel",
+    "tracked-restored": "unstaged (1)\n\n?\n\n.gitignore\n\nstaged (1)\n\nas\n\nmmecapmaaq «- -",
+    "git": {
+      "gitignore": "*.txt\n",
+      "status": "M  README.md\n?? .gitignore",
+      "head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+      "index_entries": "290aae87201d60aa46e0d4b72fe218bf80c9cb89cd7cfbda76541e5927c587f7",
+      "preview_catalog_unchanged": true
+    }
+  },
+  "gpui": {
+    "select": "(§ history\n\nworkspaces\n\ngpui replay\n\nobservatory",
+    "beacon": "®) beacon ready\n\n» initialize beacon",
+    "atlas": "review bilingual wording\n\n2)\n\nmerge bilingual greeting\n\n»\n\ndescribe atlas\n\n| os pia |p ey -— —--—| | ——--— es",
+    "open-changes": "commit type (optional) v",
+    "notes-context": "ites. txt\n\nnotes.txt\n\n@ discard changes\n\n® add to .gitignore\n\n(1)",
+    "ignore-confirm": "add to .gitignore\n\nappends the chosen pattern to the repo-root .gitignore (shared\n\nwith collaborators). the file stays on disk but leaves the change\n\nlist if untracked.\n\nextension\n\n* txt\n\ncancel",
+    "ignore-cancel": "unstaged (2)\n\nmm docs/checklist.txt\n\nstaged (1)",
+    "notes-context-reopened": "ites. txt\n\nnotes.txt\n\n@ discard changes\n\n® add to .gitignore\n\n(1)",
+    "ignore-confirm-again": "add to .gitignore\n\nappends the chosen pattern to the repo-root .gitignore (shared\n\nwith collaborators). the file stays on disk but leaves the change\n\nlist if untracked.\n\nextension\n\n* txt\n\ncancel",
+    "extension-ignored": "add to .gitignore\n\nappends the chosen pattern t\n\nwith collaborators). the file st\n\nlist if untracked.",
+    "tracked-context": "oe\n\ncs/checklist.txt\n\ndocs/checklist.txt\n\n@ discard changes\n\noe\n\n® add to .gitignore\n\n(1)\n\nmisses |",
+    "tracked-discard": "discard changes in \"docs/checklist.txt\"?\n\nuncommitted changes in \"docs/checklist.txt\" will be restored\n\nto the last staged version. this cannot be undone.\n\ncancel",
+    "tracked-root-enter": "discard changes in \"docs/checklist.txt\"?\n\nuncommitted changes in \"docs/checklist.txt\" will be restored\n\nto the last staged version. this cannot be undone.\n\ncancel",
+    "tracked-restored": "unstaged (1)\n\n?\n\n.gitignore\n\nstaged (1)",
+    "git": {
+      "gitignore": "*.txt\n",
+      "status": "M  README.md\n?? .gitignore",
+      "head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+      "index_entries": "290aae87201d60aa46e0d4b72fe218bf80c9cb89cd7cfbda76541e5927c587f7",
+      "preview_catalog_unchanged": true
+    }
+  }
+}

@@ -1,5 +1,5 @@
 //! Repository-scoped commit message editor.
-use crate::locale::{changes as text, workbench};
+use crate::locale::{changes as text, web_whitespace, workbench};
 use gpui_kit::{
     component::{
         IndexPath, WindowExt,
@@ -16,13 +16,8 @@ const COMMIT_TYPES: [&str; 10] = [
     "feat", "fix", "chore", "docs", "style", "refactor", "perf", "test", "build", "ci",
 ];
 
-fn message_whitespace(ch: char) -> bool {
-    // Match JavaScript trim, including a BOM pasted into the draft field.
-    ch == '\u{feff}' || (ch.is_whitespace() && ch != '\u{85}')
-}
-
 pub fn has_message(value: &str) -> bool {
-    !value.trim_matches(message_whitespace).is_empty()
+    !value.trim_matches(web_whitespace).is_empty()
 }
 
 fn replace_prefix(message: &str, kind: &str) -> String {
@@ -37,7 +32,7 @@ fn replace_prefix(message: &str, kind: &str) -> String {
             .map_or(after_name, |(_, suffix)| suffix);
         suffix
             .strip_prefix(':')
-            .map_or(message, |body| body.trim_start_matches(message_whitespace))
+            .map_or(message, |body| body.trim_start_matches(web_whitespace))
     };
     format!("{kind}: {body}")
 }

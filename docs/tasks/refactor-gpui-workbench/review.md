@@ -407,3 +407,13 @@ Unstaged 的 More 提供 Discard All 与 Discard。无选区时第二项禁用�
 Linux 两端在独立 Atlas 夹具上验证了整组和选择项。初次 Enter 保持确认窗、Esc 取消均未改动 Git。确认未跟踪的 notes.txt 只移除该文件，确认已跟踪的 checklist 则从 index 恢复工作树内容。两端最终都只保留已暂存的 README.md，index 和 HEAD 保持原值，Beacon 与预览 catalog 摘要一致。两端操作记录均显示丢弃成功。[Git 结果](linux-discard/result.json) · [原版菜单](linux-discard/tauri-discard-menu.png) · [预览菜单](linux-discard/gpui-discard-menu.png) · [未跟踪文件确认](linux-discard/gpui-untracked-confirm.png)
 
 Linux 的 480px 确认框以 x829 处灰度大于 220 测量，原版内区为 y305–494，预览为 y304–495。背景模糊、阴影及字形仍需比对。AT-SPI 已能识别 File actions 与两项操作。方向键会跳过禁用项，Tab 和 Shift+Tab 保持菜单焦点，Esc 返回 More。Linux 的 AccessKit 桥仍把禁用的普通菜单项报告为 ENABLED，原版报告为禁用。macOS 和 Windows 的丢弃场景以及单文件右键入口待补。[原版确认](linux-discard/tauri-discard-all-confirm.png) · [预览确认](linux-discard/gpui-discard-all-confirm.png)
+
+482a2f4 的三个平台原生构建、Clippy、21 项测试全部通过。八项 macOS、Windows 既有窗口回放通过，它们未覆盖新 More 菜单。[三端构建](https://github.com/Yangshifu1024/GitWave/actions/runs/46291170239) · [既有场景](https://github.com/Yangshifu1024/GitWave/actions/runs/46291170230)
+
+## 第三十七步 · 单文件菜单和 .gitignore 范围
+
+未暂存文件的菜单提供丢弃和适用的忽略操作。重命名项不能丢弃，已跟踪文件和 `.gitignore` 不能从该菜单加忽略规则。Ignore 提供文件路径、可用的父目录和扩展名，默认选中文件路径。首次 Enter 留在弹窗，显式 Add 才写入规则。
+
+Linux 两端的 Atlas 夹具先取消 Ignore，复核工作树与数据库保持原值，再选扩展名追加 `*.txt`。两端均保留 notes.txt 的原始字节，Changes 不再列出该文件。随后用单文件菜单确认丢弃 checklist，从 index 恢复文件。两端最终只剩暂存的 README.md 和未跟踪的 `.gitignore`，HEAD、index 和预览 catalog 摘要一致。[Git 结果](linux-file-context/result.json) · [原版菜单](linux-file-context/tauri-notes-context.png) · [预览菜单](linux-file-context/gpui-notes-context.png) · [原版 Ignore](linux-file-context/tauri-ignore-confirm.png) · [预览 Ignore](linux-file-context/gpui-ignore-confirm.png)
+
+Linux AT-SPI 逐项核对 Shift+F10、菜单初始焦点、Tab、单选方向键和 Esc 返回源行。对当前文件从外部暂存后，两端都移除了旧菜单。操作历史弹窗打开时也清除右键菜单。在 1200 × 800 窗口中，右键菜单以 x476 处灰度大于 238 测量，两端浅色内区均为 y201–337。Ignore 弹窗以 x826 处灰度大于 220 测量，两端均为 y253–546。背景模糊和部分字形仍有差异，macOS 与 Windows 的同场景待验收。共享核心目前会跟随作为符号链接的 `.gitignore`，适用现有路径保护的限制。[工作树保护说明](../../../src-tauri/core/src/infrastructure/git/worktree_guard.rs)

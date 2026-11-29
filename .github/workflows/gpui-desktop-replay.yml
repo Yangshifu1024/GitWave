@@ -20,6 +20,8 @@ on:
       - "src-gpui/src/history.rs"
       - "src-gpui/src/composer.rs"
       - "src-gpui/src/discard.rs"
+      - "src-gpui/src/file_context.rs"
+      - "src-gpui/src/ignore.rs"
       - "src-gpui/src/split.rs"
       - "src-gpui/src/health.rs"
       - "src-gpui/src/partial_stage.rs"

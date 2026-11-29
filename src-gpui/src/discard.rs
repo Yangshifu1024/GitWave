@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 use std::{cell::Cell, rc::Rc};
 
-const MENU_CONTEXT: &str = "GitWaveDiscardMenu";
+pub(crate) const MENU_CONTEXT: &str = "GitWaveDiscardMenu";
 
 pub fn init(cx: &mut App) {
     cx.bind_keys([
