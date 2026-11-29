@@ -1,0 +1,174 @@
+"""Capture each desktop's first window using the release-created empty Workspace database."""
+
+import argparse
+import json
+import locale
+import os
+import platform
+import re
+import sqlite3
+import subprocess
+import sys
+import time
+from contextlib import closing
+from pathlib import Path
+
+from PIL import ImageGrab
+
+
+def windows_for_pid(pid):
+    if sys.platform == "darwin":
+        import Quartz
+
+        visible = Quartz.CGWindowListCopyWindowInfo(
+            Quartz.kCGWindowListOptionOnScreenOnly, 0
+        )
+        for window in visible:
+            bounds = window["kCGWindowBounds"]
+            if (
+                window["kCGWindowOwnerPID"] == pid
+                and window["kCGWindowLayer"] == 0
+                and bounds["Width"] >= 640
+                and bounds["Height"] >= 400
+            ):
+                yield int(window["kCGWindowNumber"])
+    elif sys.platform == "linux":
+        result = subprocess.run(
+            ["xdotool", "search", "--onlyvisible", "--pid", str(pid)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        for handle in result.stdout.splitlines():
+            if subprocess.check_output(
+                ["xdotool", "getwindowname", handle], text=True
+            ).startswith("GitWave"):
+                yield handle
+    else:
+        import win32gui
+        import win32process
+
+        windows = []
+
+        def visit(hwnd, _):
+            if (
+                win32gui.IsWindowVisible(hwnd)
+                and win32process.GetWindowThreadProcessId(hwnd)[1] == pid
+            ):
+                x, y, right, bottom = win32gui.GetClientRect(hwnd)
+                if right - x >= 640 and bottom - y >= 400:
+                    windows.append(hwnd)
+            return True
+
+        win32gui.EnumWindows(visit, None)
+        yield from windows
+
+
+def window_image(handle):
+    if sys.platform != "linux":
+        return ImageGrab.grab(window=handle).convert("RGB")
+    # X11 compositors can return a black backing pixmap for a GPU surface.
+    subprocess.run(
+        ["xdotool", "windowactivate", "--sync", handle], check=True, timeout=5
+    )
+    geometry = subprocess.check_output(
+        ["xwininfo", "-id", handle], text=True, env={**os.environ, "LC_ALL": "C"}
+    )
+
+    def field(label):
+        return int(re.search(rf"{label}:\s*(-?\d+)", geometry).group(1))
+
+    x, y = field("Absolute upper-left X"), field("Absolute upper-left Y")
+    return ImageGrab.grab((x, y, x + field("Width"), y + field("Height"))).convert(
+        "RGB"
+    )
+
+
+def capture(command, target):
+    proc = subprocess.Popen(command)
+    last_error = None
+    try:
+        deadline = time.monotonic() + 45
+        while time.monotonic() < deadline:
+            if proc.poll() is not None:
+                raise RuntimeError(
+                    f"{command[0].name} exited with code {proc.returncode}"
+                )
+            try:
+                for handle in windows_for_pid(proc.pid):
+                    # A window can be replaced while the renderer starts.
+                    time.sleep(1)
+                    image = window_image(handle)
+                    w, h = image.size
+                    middle = image.crop((w // 12, h // 8, w * 11 // 12, h * 7 // 8))
+                    if middle.getcolors(16) is None:
+                        image.save(target)
+                        return [w, h]
+            except (OSError, subprocess.SubprocessError) as error:
+                last_error = error
+            time.sleep(0.25)
+        raise TimeoutError(
+            f"No painted application window found for {command[0].name}"
+        ) from last_error
+    finally:
+        if proc.poll() is None:
+            if sys.platform == "win32":
+                subprocess.run(
+                    ["taskkill", "/PID", str(proc.pid), "/T", "/F"], check=False
+                )
+            else:
+                proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("baseline", type=Path)
+    parser.add_argument("candidate", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    if sys.platform == "darwin":
+        data_dir = Path.home() / "Library" / "Application Support"
+    elif sys.platform == "win32":
+        data_dir = Path(os.environ["APPDATA"])
+    elif sys.platform == "linux":
+        data_dir = Path(
+            os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")
+        )
+    else:
+        parser.error("Unsupported desktop platform")
+    database = data_dir / "GitWave" / "state.db"
+    if database.exists():
+        parser.error(
+            "The first-launch scenario requires a fresh test account with no GitWave state.db"
+        )
+    args.output.mkdir(parents=True, exist_ok=False)
+    info = {
+        "system": platform.platform(),
+        "locale": locale.getlocale(),
+        "baseline": "v0.12.2",
+        "candidate": os.environ.get("GITHUB_SHA"),
+    }
+    info["tauri_pixels"] = capture([args.baseline.resolve()], args.output / "tauri.png")
+    backup = args.output.parent / "preview-first-launch.db"
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+        if db.execute("SELECT count(*) FROM workspaces").fetchone()[0] != 0:
+            raise RuntimeError("Baseline created a nonempty Workspace")
+        with backup.open("xb"):
+            pass
+        with closing(sqlite3.connect(backup)) as destination:
+            db.backup(destination)
+    info["gpui_pixels"] = capture(
+        [args.candidate.resolve(), backup], args.output / "gpui.png"
+    )
+    (args.output / "environment.json").write_text(
+        json.dumps(info, indent=2), encoding="utf-8"
+    )
+
+
+if __name__ == "__main__":
+    main()

@@ -50,3 +50,9 @@ node --test docs/tasks/refactor-gpui-workbench/fixture.node-test.mjs
 | [linux-beacon-history-1200x800.png](linux-baseline/linux-beacon-history-1200x800.png) | 切到 Beacon，选中 `a14dada`，工作区干净，status.txt 显示 idle → ready | `3f1f262987781f60` |
 
 完整哈希与五张原图同目录，可在该目录运行 `sha256sum -c SHA256SUMS` 复核。[校验清单](linux-baseline/SHA256SUMS)
+
+## 全新用户首次启动
+
+用尚无 GitWave state.db 的测试账号运行 capture-startup.py，依次传入基准和 GPUI 的可执行文件路径，以及一个尚未创建的输出目录。Linux 可用独立 XDG 用户目录，需 X11、xdotool、xwininfo 和 Pillow。脚本先启动原版，在退出后用 SQLite backup 复制其创建的空数据库，再用该副本启动原生入口。两个窗口各写一张原图，记录系统、区域和像素尺寸。Windows 的窗口截图取客户区，macOS 的单窗口截图包含系统装饰。该场景比较同一平台的两张图。
+
+macOS 与 Windows 的回放使用 v0.12.2 官方发布资产，下载后校验 SHA-256。发布标签的提交为 2cc44ae，和对照主线 a9a71f6 的差别仅在 Pages 工作流与相关任务文档，两者的应用源码一致。工作流分别上传已获得的截图；状态数据库和用户配置留在测试机。成功采集只表示窗口产生了可检查的画面，布局与交互仍须逐项对照。
