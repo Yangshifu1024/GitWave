@@ -1,0 +1,198 @@
+//! Private preview settings. Only this database receives UI preference writes.
+use crate::split::Divider;
+use anyhow::{Context as _, Result};
+use rusqlite::Connection;
+use std::{collections::HashMap, path::Path, sync::mpsc, thread};
+
+enum Change {
+    Split(Divider, f32),
+    Selection(String, Option<String>),
+}
+
+struct Writer {
+    sender: Option<mpsc::Sender<Change>>,
+    worker: Option<thread::JoinHandle<()>>,
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        self.sender.take();
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Preferences {
+    pub ratios: HashMap<Divider, f32>,
+    pub last_workspace: Option<String>,
+    last_repos: HashMap<String, Option<String>>,
+    writer: Option<Writer>,
+}
+
+impl Preferences {
+    pub fn load(catalog: &Path) -> Result<Self> {
+        let dir = dirs::config_local_dir()
+            .context("Locate preview preferences")?
+            .join("GitWave-GPUI-Preview");
+        std::fs::create_dir_all(&dir)?;
+        Self::open(&dir.join("layout.db"), catalog)
+    }
+
+    fn open(path: &Path, catalog: &Path) -> Result<Self> {
+        anyhow::ensure!(
+            !path.try_exists()? || !same_file::is_same_file(path, catalog)?,
+            "The preview preferences file and supplied workspace database refer to the same file"
+        );
+        let db = Connection::open(path)?;
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS splits(name TEXT PRIMARY KEY, ratio REAL NOT NULL);
+             CREATE TABLE IF NOT EXISTS workspace_history(
+                 visit INTEGER PRIMARY KEY, workspace TEXT NOT NULL UNIQUE, repo TEXT
+             );",
+        )?;
+        let mut prefs = Self::default();
+        {
+            let mut query = db.prepare("SELECT name, ratio FROM splits")?;
+            let mut rows = query.query([])?;
+            while let Some(row) = rows.next()? {
+                if let Some(id) = Divider::from_key(row.get_ref(0)?.as_str()?) {
+                    prefs.ratios.insert(id, id.clamp(row.get(1)?));
+                }
+            }
+        }
+        {
+            let mut query =
+                db.prepare("SELECT workspace, repo FROM workspace_history ORDER BY visit")?;
+            let mut rows = query.query([])?;
+            while let Some(row) = rows.next()? {
+                let workspace: String = row.get(0)?;
+                prefs.last_workspace = Some(workspace.clone());
+                prefs.last_repos.insert(workspace, row.get(1)?);
+            }
+        }
+
+        let (sender, changes) = mpsc::channel();
+        let worker = thread::Builder::new().name("preview preferences".into()).spawn(move || {
+            while let Ok(first) = changes.recv() {
+                let mut ratios = HashMap::new();
+                for change in std::iter::once(first).chain(changes.try_iter()) {
+                    match change {
+                        Change::Split(id, ratio) => { ratios.insert(id, ratio); }
+                        Change::Selection(workspace, repo) => {
+                            // Replacing a row assigns a fresh visit number. A single SQL
+                            // statement updates the active workspace and its last repository.
+                            if let Err(error) = db.execute(
+                                "INSERT OR REPLACE INTO workspace_history(workspace,repo) VALUES(?1,?2)",
+                                (workspace, repo),
+                            ) {
+                                eprintln!("Save preview selection: {error}");
+                            }
+                        }
+                    }
+                }
+                for (id, value) in ratios {
+                    if let Err(error) = db.execute(
+                        "INSERT INTO splits(name,ratio) VALUES(?1,?2)
+                         ON CONFLICT(name) DO UPDATE SET ratio=excluded.ratio",
+                        (id.key(), value),
+                    ) {
+                        eprintln!("Save preview divider: {error}");
+                    }
+                }
+            }
+        })?;
+        prefs.writer = Some(Writer {
+            sender: Some(sender),
+            worker: Some(worker),
+        });
+        Ok(prefs)
+    }
+
+    fn send(&self, update: Change) {
+        if let Some(sender) = self.writer.as_ref().and_then(|w| w.sender.as_ref()) {
+            let _ = sender.send(update);
+        }
+    }
+
+    pub fn set_ratio(&mut self, id: Divider, ratio: f32) {
+        self.ratios.insert(id, ratio);
+        self.send(Change::Split(id, ratio));
+    }
+
+    pub fn last_repo(&self, workspace: &str) -> Option<&str> {
+        self.last_repos.get(workspace)?.as_deref()
+    }
+
+    pub fn remember(&mut self, workspace: &str, repo: Option<&str>) {
+        if self.last_workspace.as_deref() == Some(workspace) && self.last_repo(workspace) == repo {
+            return;
+        }
+        self.last_workspace = Some(workspace.to_owned());
+        self.last_repos
+            .insert(workspace.to_owned(), repo.map(str::to_owned));
+        self.send(Change::Selection(
+            workspace.to_owned(),
+            repo.map(str::to_owned),
+        ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalog_and_preferences_cannot_alias_the_same_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let catalog = temp.path().join("state.db");
+        Connection::open(&catalog)
+            .unwrap()
+            .execute_batch("CREATE TABLE workspaces(id TEXT);")
+            .unwrap();
+        let original = std::fs::read(&catalog).unwrap();
+        let alias = temp.path().join("layout.db");
+        std::fs::hard_link(&catalog, &alias).unwrap();
+        assert!(Preferences::open(&catalog, &catalog).is_err());
+        assert!(Preferences::open(&alias, &catalog).is_err());
+        assert_eq!(std::fs::read(&catalog).unwrap(), original);
+    }
+
+    #[test]
+    fn an_existing_layout_profile_retains_ratios_and_starts_with_no_selection() {
+        let tmp = tempfile::tempdir().unwrap();
+        let catalog = tmp.path().join("catalog.db");
+        std::fs::File::create(&catalog).unwrap();
+        let path = tmp.path().join("layout.db");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(
+            "CREATE TABLE splits(name TEXT PRIMARY KEY, ratio REAL NOT NULL);
+            INSERT INTO splits VALUES('history-details',100);",
+        )
+        .unwrap();
+        drop(db);
+        let mut state = Preferences::open(&path, &catalog).unwrap();
+        assert_eq!(state.ratios[&Divider::History], 72.);
+        assert_eq!(state.last_workspace, None);
+        state.set_ratio(Divider::Files, 35.);
+        state.remember("replay", Some("atlas"));
+        state.remember("observatory", Some("comet"));
+        state.remember("replay", Some("beacon"));
+        drop(state);
+        let mut next = Preferences::open(&path, &catalog).unwrap();
+        assert_eq!(next.ratios[&Divider::Files], 35.);
+        assert_eq!(next.last_workspace.as_deref(), Some("replay"));
+        assert_eq!(next.last_repo("replay"), Some("beacon"));
+        assert_eq!(next.last_repo("observatory"), Some("comet"));
+        next.remember("empty", None);
+        drop(next);
+        assert_eq!(
+            Preferences::open(&path, &catalog)
+                .unwrap()
+                .last_workspace
+                .as_deref(),
+            Some("empty")
+        );
+    }
+}

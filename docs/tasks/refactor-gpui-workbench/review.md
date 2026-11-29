@@ -163,3 +163,13 @@ Windows 回放已取得真实窗口。在 Windows Server 2025 的英文环境中
 鼠标移到另一行后按 Enter 会切换工作区；单击菜单外的提交只关闭菜单并把焦点交回触发按钮，原选中提交不变。键盘打开、上下循环、Home / End、Tab / Shift+Tab 保持焦点、Esc 返回触发按钮，以及空菜单禁用项均经过实机对照。搜索支持小写、重音和词间空格。Linux 逐键复测中，输入 `o` 后立即按空格，菜单保持打开；超出 1 秒后按空格则确认 Observatory。无匹配的 `z` 后紧接 `o` 可重新搜索。双项菜单中 PageUp / PageDown 可在首末项间移动。
 
 原版 Linux 工具栏在选择器前还有应用菜单，选择器左边缘为 x287，预览为 x8。整条工具栏的位置、长菜单滚动、屏幕阅读器能否浏览弹层后方控件，以及 macOS / Windows 的菜单键鼠行为均待单独验收。Linux `make check`、原生格式、Clippy、15 项单测和构建通过。
+
+## 第二十一步 · 未选工作区与重启恢复
+
+用包含两个工作区、四个仓库的数据库和全新的用户配置启动。原版与预览的选择器均显示 Workspaces，仓库标签栏不出现。在 GPUI Replay 中选择 Atlas、在 Observatory 中选择 Aurora，关闭并重新启动，均回到 Observatory / Aurora；再切回 GPUI Replay，均回到 Atlas。Focus diff 下重新点击当前仓库会保留最大化，真正换库后两端均恢复常规分栏。[原版首次进入](linux-workspace-restore/tauri-fresh.png) · [预览首次进入](linux-workspace-restore/gpui-fresh.png) · [原版恢复 Aurora](linux-workspace-restore/tauri-restored-aurora.png) · [预览恢复 Aurora](linux-workspace-restore/gpui-restored-aurora.png)
+
+预览在私有配置中按工作区和仓库 ID 保存选择，兼容过去仅存分栏比例的 layout.db。选定工作区时按顺序在后台检查它的仓库路径，切走后最多只有一个已经开始的路径检查还会运行。原选仓库失效时回退到首个可用仓库，全部失效时保留工作区、清空仓库选择。传入的 SQLite 文件与预览配置库为同一文件（含硬链接）时，偏好改存内存，回归测试比较了输入文件的完整字节。
+
+Linux 实机还发现两处差异：在两端各自的夹具中移走上次使用的 Atlas 后，预览恢复到 Beacon，原版一度显示 Git 路径错误弹窗；所有路径失效后只放回 Beacon，再次点选当前工作区，预览立即恢复，原版当时仍需刷新。原版在无可用仓库时还有 Branches / Recovery 侧栏、缺失标记及选库指引，预览的这个状态待补齐。旧 WebView 的本地偏好导入和发行版升级回退另行验收。
+
+在 48 个工作区的长菜单上，原版 PageDown 从第 1 项直达第 48 项，PageUp 返回第 1 项；预览现与此一致。滚至最后、关闭后用鼠标重开，两端都回到顶部。本步 Linux make check、原生格式、Clippy、17 项单测及构建通过。上一步的三平台编译与测试、macOS 和 Windows 首次启动回放已通过。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46268935689) · [两平台首次启动](https://github.com/Yangshifu1024/GitWave/actions/runs/46268935674)

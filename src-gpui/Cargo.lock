@@ -2027,6 +2027,7 @@ dependencies = [
  "icu_locale_core",
  "indexmap",
  "rusqlite",
+ "same-file",
  "sys-locale",
  "tempfile",
  "unicode-bidi",

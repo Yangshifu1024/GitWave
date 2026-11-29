@@ -1,9 +1,6 @@
 //! The same five-pixel separators, percentage bounds and key steps as WorkbenchSplit.tsx.
-use anyhow::{Context as _, Result};
+use crate::preferences::Preferences;
 use gpui_kit::{prelude::*, *};
-use rusqlite::{Connection, OptionalExtension};
-use std::{collections::HashMap, path::Path, sync::mpsc, thread};
-
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Divider {
     History,
@@ -13,13 +10,23 @@ pub enum Divider {
 }
 
 impl Divider {
-    fn key(self) -> &'static str {
+    pub(crate) fn key(self) -> &'static str {
         match self {
             Self::History => "history-details",
             Self::Files => "history-files",
             Self::Navigator => "navigator",
             Self::ChangesFiles => "changes-files",
         }
+    }
+    pub(crate) fn from_key(name: &str) -> Option<Self> {
+        [
+            Self::History,
+            Self::Files,
+            Self::Navigator,
+            Self::ChangesFiles,
+        ]
+        .into_iter()
+        .find(|id| id.key() == name)
     }
     fn label(self) -> &'static str {
         match self {
@@ -42,7 +49,7 @@ impl Divider {
     fn default(self) -> f32 {
         self.limits().1
     }
-    fn clamp(self, value: f32) -> f32 {
+    pub(crate) fn clamp(self, value: f32) -> f32 {
         let (min, initial, max) = self.limits();
         if value.is_finite() {
             value.clamp(min, max)
@@ -63,90 +70,17 @@ impl Divider {
     }
 }
 
-struct Writer {
-    sender: Option<mpsc::Sender<(Divider, f32)>>,
-    worker: Option<thread::JoinHandle<()>>,
-}
-
-impl Drop for Writer {
-    fn drop(&mut self) {
-        self.sender.take();
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
-        }
-    }
-}
-
 #[derive(Default)]
 pub struct Layout {
-    ratios: HashMap<Divider, f32>,
+    pub prefs: Preferences,
     pub sidebar_hidden: bool,
     pub focused: bool,
-    writer: Option<Writer>,
 }
 
 impl Layout {
-    pub fn load() -> Result<Self> {
-        let dir = dirs::config_local_dir()
-            .context("Locate preview preferences")?
-            .join("GitWave-GPUI-Preview");
-        std::fs::create_dir_all(&dir)?;
-        Self::open(&dir.join("layout.db"))
-    }
-
-    fn open(path: &Path) -> Result<Self> {
-        let db = Connection::open(path)?;
-        db.execute_batch(
-            "CREATE TABLE IF NOT EXISTS splits(name TEXT PRIMARY KEY, ratio REAL NOT NULL)",
-        )?;
-        let read = |id: Divider| -> rusqlite::Result<f32> {
-            let value: Option<f32> = db
-                .query_row("SELECT ratio FROM splits WHERE name=?1", [id.key()], |r| {
-                    r.get(0)
-                })
-                .optional()?;
-            Ok(value.map_or(id.default(), |v| id.clamp(v)))
-        };
-        let mut ratios = HashMap::new();
-        for id in [
-            Divider::History,
-            Divider::Files,
-            Divider::Navigator,
-            Divider::ChangesFiles,
-        ] {
-            ratios.insert(id, read(id)?);
-        }
-        let (sender, updates) = mpsc::channel::<(Divider, f32)>();
-        let worker = thread::Builder::new()
-            .name("preview layout preferences".into())
-            .spawn(move || {
-                while let Ok(first) = updates.recv() {
-                    let mut latest = HashMap::from([first]);
-                    latest.extend(updates.try_iter());
-                    for (id, value) in latest {
-                        let result = db.execute(
-                            "INSERT INTO splits(name,ratio) VALUES(?1,?2)
-                             ON CONFLICT(name) DO UPDATE SET ratio=excluded.ratio",
-                            (id.key(), value),
-                        );
-                        if let Err(error) = result {
-                            eprintln!("Save preview divider: {error}");
-                        }
-                    }
-                }
-            })?;
-        Ok(Self {
-            ratios,
-            writer: Some(Writer {
-                sender: Some(sender),
-                worker: Some(worker),
-            }),
-            ..Self::default()
-        })
-    }
-
     fn ratio(&self, id: Divider) -> f32 {
-        self.ratios
+        self.prefs
+            .ratios
             .get(&id)
             .copied()
             .unwrap_or_else(|| id.default())
@@ -156,10 +90,7 @@ impl Layout {
         if value == self.ratio(id) {
             return;
         }
-        self.ratios.insert(id, value);
-        if let Some(sender) = self.writer.as_ref().and_then(|w| w.sender.as_ref()) {
-            let _ = sender.send((id, value));
-        }
+        self.prefs.set_ratio(id, value);
         cx.notify();
     }
 }
@@ -279,7 +210,7 @@ pub fn panes(
 
 #[cfg(test)]
 mod tests {
-    use super::{Divider, Layout};
+    use super::Divider;
     #[test]
     fn keys_and_limits_match_the_two_workbench_axes() {
         assert_eq!(Divider::Files.keypress("right", true, 44.), Some(48.));
@@ -287,18 +218,5 @@ mod tests {
         assert_eq!(Divider::History.keypress("right", true, 42.), None);
         assert_eq!(Divider::History.keypress("home", false, 72.), Some(42.));
         assert_eq!(Divider::Files.keypress("end", false, 24.), Some(48.));
-    }
-    #[test]
-    fn saved_ratios_survive_a_restart_and_invalid_sizes_are_clamped() {
-        let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("layout.db");
-        let state = Layout::open(&path).unwrap();
-        let sender = state.writer.as_ref().unwrap().sender.as_ref().unwrap();
-        sender.send((Divider::Files, 35.)).unwrap();
-        sender.send((Divider::History, 100.)).unwrap();
-        drop(state);
-        let next = Layout::open(&path).unwrap();
-        assert_eq!(next.ratio(Divider::Files), 35.);
-        assert_eq!(next.ratio(Divider::History), 72.);
     }
 }

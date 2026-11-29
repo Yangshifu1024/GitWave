@@ -11,6 +11,7 @@ mod graph;
 mod history;
 mod history_time;
 mod locale;
+mod preferences;
 mod refs;
 mod repository;
 mod revisions;
@@ -34,52 +35,81 @@ struct Workbench {
     menu: workspace_menu::WorkspaceMenu,
     catalog: Catalog,
     layout: Entity<split::Layout>,
-    workspace: usize,
+    workspace: Option<usize>,
     active: Option<usize>,
+    opening: Option<Task<()>>,
     // Entities survive tab switches. A result for Atlas can only update Atlas.
     sessions: HashMap<(usize, usize), Entity<RepoView>>,
-    last_repo: HashMap<usize, usize>,
 }
 
 impl Workbench {
     fn new(catalog: Catalog, layout: Entity<split::Layout>, cx: &mut Context<Self>) -> Self {
         cx.observe(&layout, |_, _, cx| cx.notify()).detach();
+        let saved = layout
+            .read(cx)
+            .prefs
+            .last_workspace
+            .as_ref()
+            .and_then(|id| catalog.workspaces.iter().position(|ws| &ws.id == id));
         let mut view = Self {
             menu: workspace_menu::WorkspaceMenu::new(catalog.workspaces.len(), cx),
             catalog,
             layout,
-            workspace: 0,
+            workspace: None,
             active: None,
+            opening: None,
             sessions: HashMap::new(),
-            last_repo: HashMap::new(),
         };
-        view.select_workspace(0, cx);
+        if let Some(index) = saved {
+            view.select_workspace(index, cx);
+        }
         view
     }
 
     fn select_workspace(&mut self, index: usize, cx: &mut Context<Self>) {
-        if self.workspace == index && self.active.is_some() {
+        if self.workspace == Some(index) && (self.opening.is_some() || self.active.is_some()) {
             return;
         }
         self.deactivate(cx);
-        self.workspace = index;
-        self.active = None;
-        if let Some(ws) = self.catalog.workspaces.get(index) {
-            let index = self
-                .last_repo
-                .get(&index)
-                .copied()
-                .or_else(|| {
-                    ws.repos.iter().position(|r| {
-                        Some(&r.id) == ws.last_active_repo_id.as_ref()
-                            && r.status == RepoStatus::Active
-                    })
-                })
-                .or_else(|| ws.repos.iter().position(|r| r.status == RepoStatus::Active));
-            if let Some(repo) = index {
-                self.select_repo(repo, cx);
+        self.workspace = Some(index);
+        let ws = &self.catalog.workspaces[index];
+        let target = self
+            .layout
+            .read(cx)
+            .prefs
+            .last_repo(&ws.id)
+            .or(ws.last_active_repo_id.as_deref())
+            .map(str::to_owned);
+        self.layout.update(cx, |layout, _| {
+            layout.prefs.remember(&ws.id, target.as_deref())
+        });
+        let paths: Vec<_> = ws.repos.iter().map(|r| r.path.clone()).collect();
+        let executor = cx.background_executor().clone();
+        // A switch cancels this task and leaves at most one path check in flight.
+        self.opening = Some(cx.spawn(async move |this, cx| {
+            let mut presence = Vec::with_capacity(paths.len());
+            for path in paths {
+                presence.push(
+                    executor
+                        .spawn(async move { data::repo_status(&path) })
+                        .await,
+                );
             }
-        }
+            _ = this.update(cx, |v, cx| {
+                v.opening = None;
+                let ws = &mut v.catalog.workspaces[index];
+                for (repo, status) in ws.repos.iter_mut().zip(presence) {
+                    repo.status = status;
+                }
+                if let Some(repo) = data::restored_repo(&ws.repos, target.as_deref()) {
+                    v.select_repo(repo, cx);
+                } else {
+                    v.layout
+                        .update(cx, |layout, _| layout.prefs.remember(&ws.id, None));
+                }
+                cx.notify();
+            });
+        }));
         cx.notify();
     }
 
@@ -87,9 +117,15 @@ impl Workbench {
         if let Some(view) = self
             .active
             .take()
-            .and_then(|i| self.sessions.get(&(self.workspace, i)))
+            .and_then(|i| self.sessions.get(&(self.workspace?, i)))
         {
             view.update(cx, |v, cx| v.deactivate(cx));
+            if self.layout.read(cx).focused {
+                self.layout.update(cx, |layout, cx| {
+                    layout.focused = false;
+                    cx.notify();
+                });
+            }
         }
     }
 
@@ -97,27 +133,29 @@ impl Workbench {
         if self.active == Some(index) {
             return;
         }
-        let ws = &self.catalog.workspaces[self.workspace];
+        let Some(workspace) = self.workspace else {
+            return;
+        };
+        let ws = &self.catalog.workspaces[workspace];
         let repo = &ws.repos[index];
         if repo.status == RepoStatus::Missing {
             return;
         }
         self.deactivate(cx);
-        let ws = &self.catalog.workspaces[self.workspace];
+        let ws = &self.catalog.workspaces[workspace];
         let repo = &ws.repos[index];
         self.active = Some(index);
-        self.last_repo.insert(self.workspace, index);
-        let view = self
-            .sessions
-            .entry((self.workspace, index))
-            .or_insert_with(|| {
-                let target = Repository {
-                    core: self.catalog.context.clone(),
-                    workspace: ws.id.clone(),
-                    repo: repo.id.clone(),
-                };
-                cx.new(|cx| RepoView::new(target, self.layout.clone(), cx))
-            });
+        self.layout.update(cx, |layout, _| {
+            layout.prefs.remember(&ws.id, Some(&repo.id))
+        });
+        let view = self.sessions.entry((workspace, index)).or_insert_with(|| {
+            let target = Repository {
+                core: self.catalog.context.clone(),
+                workspace: ws.id.clone(),
+                repo: repo.id.clone(),
+            };
+            cx.new(|cx| RepoView::new(target, self.layout.clone(), cx))
+        });
         view.update(cx, |v, cx| v.activate(cx));
         cx.notify();
     }
@@ -133,7 +171,11 @@ impl Render for Workbench {
             .overflow_x_scroll()
             .border_b_1()
             .border_color(rgb(0xdbdbdd));
-        if let Some(ws) = self.catalog.workspaces.get(self.workspace) {
+        if let Some(ws) = self
+            .workspace
+            .filter(|_| self.opening.is_none())
+            .map(|i| &self.catalog.workspaces[i])
+        {
             for (i, repo) in ws.repos.iter().enumerate() {
                 let name = repo
                     .nickname
@@ -167,7 +209,7 @@ impl Render for Workbench {
             .child(self.workspace_menu(window, cx));
         let active = self
             .active
-            .and_then(|i| self.sessions.get(&(self.workspace, i)))
+            .and_then(|i| self.sessions.get(&(self.workspace?, i)))
             .cloned();
         div()
             .size_full()
@@ -180,11 +222,11 @@ impl Render for Workbench {
             .text_size(px(12.))
             .text_color(rgb(0x1b1b1d))
             .child(toolbar)
-            .when(!self.catalog.workspaces.is_empty(), |d| d.child(tabs))
+            .when(self.workspace.is_some(), |d| d.child(tabs))
             .child(div().flex_1().min_h_0().bg(rgb(0xf8f8f8)).map(|panel| {
                 match active {
                     Some(history) => panel.child(history),
-                    None if self.catalog.workspaces.is_empty() => {
+                    None if self.workspace.is_none() => {
                         panel.child(empty::workbench(&self.layout, window, cx))
                     }
                     None => panel
@@ -210,9 +252,9 @@ fn main() -> Result<()> {
     );
     let catalog = data::open(&database)
         .with_context(|| format!("Open Workspace database {}", database.display()))?;
-    let layout = split::Layout::load().unwrap_or_else(|error| {
+    let prefs = preferences::Preferences::load(&database).unwrap_or_else(|error| {
         eprintln!("Open preview preferences: {error}");
-        split::Layout::default()
+        preferences::Preferences::default()
     });
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
@@ -234,7 +276,10 @@ fn main() -> Result<()> {
                 ..Default::default()
             };
             gpui_kit::open_window(options, cx, |_, cx| {
-                let layout = cx.new(|_| layout);
+                let layout = cx.new(|_| split::Layout {
+                    prefs,
+                    ..Default::default()
+                });
                 cx.new(|cx| Workbench::new(catalog, layout, cx))
             })
             .expect("open preview window");

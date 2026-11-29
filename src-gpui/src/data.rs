@@ -3,7 +3,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use gitwave_core::application::{AppContext, get_workspace, list_workspaces};
-use gitwave_core::domain::workspace::Workspace;
+use gitwave_core::domain::workspace::{RepoRef, RepoStatus, Workspace};
+use gitwave_core::infrastructure::git::git2_adapter::open_local;
 use gitwave_core::infrastructure::persistence::{SqliteAppSettingsRepo, SqliteWorkspaceRepo};
 use rusqlite::{Connection, OpenFlags};
 
@@ -28,11 +29,52 @@ pub fn open(path: &Path) -> anyhow::Result<Catalog> {
     })
 }
 
+/// Check the same on-disk condition as list_repos without writing to the supplied catalog.
+pub fn repo_status(path: &str) -> RepoStatus {
+    if open_local(Path::new(path)).is_ok() {
+        RepoStatus::Active
+    } else {
+        RepoStatus::Missing
+    }
+}
+
+pub fn restored_repo(repos: &[RepoRef], target: Option<&str>) -> Option<usize> {
+    repos
+        .iter()
+        .position(|r| r.status == RepoStatus::Active && Some(r.id.as_str()) == target)
+        .or_else(|| repos.iter().position(|r| r.status == RepoStatus::Active))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use gitwave_core::application::create_workspace;
     use gitwave_core::infrastructure::persistence::migrations;
+
+    #[test]
+    fn restore_uses_stable_ids_and_skips_missing_repositories() {
+        let repo = |id: &str, status| RepoRef {
+            id: id.into(),
+            workspace_id: "ws".into(),
+            path: id.into(),
+            nickname: None,
+            settings_override: None,
+            status,
+            missing_since: None,
+            added_at: 0,
+        };
+        let repos = [
+            repo("lost", RepoStatus::Missing),
+            repo("atlas", RepoStatus::Active),
+            repo("beacon", RepoStatus::Active),
+        ];
+        assert_eq!(restored_repo(&repos, Some("beacon")), Some(2));
+        for target in [Some("lost"), Some("deleted"), None] {
+            assert_eq!(restored_repo(&repos, target), Some(1));
+        }
+        assert_eq!(restored_repo(&repos[..1], Some("lost")), None);
+        assert_eq!(restored_repo(&[], None), None);
+    }
 
     #[test]
     fn opening_a_copy_cannot_create_or_modify_a_workspace_database() {

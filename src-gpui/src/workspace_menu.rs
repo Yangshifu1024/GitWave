@@ -147,17 +147,12 @@ impl Workbench {
                         self.close_workspace_menu(w, cx);
                     }
                 }
+                // The reference scrolls the popover around the menu. Its list
+                // delegate treats the menu itself as one page, even at 48 items.
                 "pageup" | "pagedown" => {
-                    if let (Some(i), Some(last)) = (self.menu.focused, last) {
-                        let page =
-                            (self.menu.scroll.bounds().size.height / px(38.)).ceil() as usize;
-                        let step = page.saturating_sub(1);
-                        let next = if key.key == "pageup" {
-                            i.saturating_sub(step)
-                        } else {
-                            i.saturating_add(step).min(last)
-                        };
-                        self.menu.focus(Some(next), w, cx);
+                    if self.menu.focused.is_some() {
+                        self.menu
+                            .focus(if key.key == "pageup" { first } else { last }, w, cx);
                     }
                 }
                 "home" | "end" | "down" | "up" => {
@@ -230,9 +225,8 @@ impl Workbench {
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
         let text = self
-            .catalog
-            .workspaces
-            .get(self.workspace)
+            .workspace
+            .map(|i| &self.catalog.workspaces[i])
             .map(|ws| ws.name.as_str())
             .unwrap_or(title())
             .to_owned();
@@ -351,7 +345,7 @@ impl Workbench {
                     div()
                         .w(px(14.))
                         .flex_none()
-                        .when(i == self.workspace, |d| d.child(icon("check", 13.))),
+                        .when(Some(i) == self.workspace, |d| d.child(icon("check", 13.))),
                 )
                 .child(div().min_w_0().truncate().child(ws.name.clone()))
                 .on_mouse_move(cx.listener(move |v, _, w, cx| {
