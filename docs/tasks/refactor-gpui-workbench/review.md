@@ -391,3 +391,7 @@ Changes 的 diff 为当前修改文件和暂存层提供入口。窗口可应用
 Linux AT-SPI 仍可将焦点移到遮罩下的 Operation history。通过该路径按 Space 后，部分暂存弹窗仍保持打开。随后从外部移除当前未暂存改动，部分暂存弹窗关闭，Changes 显示下一条未暂存文件 notes.txt。模态下的完整辅助功能焦点顺序仍待验收。[遮罩下按键](linux-partial-stage/gpui-background-activation.png) · [外部改动后](linux-partial-stage/gpui-external-invalidation.png)
 
 Linux 1200 × 800 窗口中，弹窗宽度均为 640px。以 x909 处灰度大于 220 的连续区域测量，原版内区为 y219–580，预览为 y218–582。背景模糊、部分字形与控件字宽仍有差异。macOS、Windows 同场景的实机回放待补。[原版弹窗](linux-partial-stage/tauri-partial-open.png) · [预览弹窗](linux-partial-stage/gpui-partial-open.png)
+
+### 部分暂存的独立桌面回放
+
+`capture-startup.py --workspace-menu --partial-stage` 在两套独立夹具上比对六个 index 状态。回放检查整块和勾选两行暂存、逐块取消暂存及自动关闭，然后注入外部文件变更，检查旧预览失败和 Retry 后的写入。每次写入都核对 HEAD、refs、工作树文件和 Git index 摘要，并检查 Beacon 与预览 catalog。Linux 两端已完成，托管工作流增加了 macOS 和 Windows 的独立作业。

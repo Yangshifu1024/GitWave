@@ -359,7 +359,8 @@ def catalog_digests(path):
             "visible_contents": hashlib.sha256(logical).hexdigest()}
 
 
-def run_isolated(baseline, candidate, database, backup, output, capture, save, *, scenario, replay):
+def run_isolated(baseline, candidate, database, backup, output, capture, save, *,
+                 scenario, replay, completed="operation_history"):
     directory = output / scenario
     directory.mkdir()
     original = seed_catalog(database, output.parent / f"tauri-{scenario}-repos")
@@ -375,8 +376,8 @@ def run_isolated(baseline, candidate, database, backup, output, capture, save, *
         try:
             _, outcome = capture(command, directory / f"{app}.png", interaction)
             result[app].update(outcome)
-            if "error" not in outcome and "operation_history" not in result[app]:
-                raise RuntimeError("Replay ended before verifying the restored state and operation history")
+            if "error" not in outcome and completed not in result[app]:
+                raise RuntimeError(f"Replay ended before verifying {completed}")
         except Exception as error:
             result[app]["error"] = f"{type(error).__name__}: {error}"
         save(result)
