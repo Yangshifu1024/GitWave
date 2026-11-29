@@ -22,6 +22,17 @@ pub fn icon(name: &str, size: f32) -> impl IntoElement + use<> {
         .text_color(rgb(0x55555b))
 }
 
+// HTML uses the document's LTR paragraph direction even when a subject begins
+// with Arabic or Hebrew. GPUI derives that direction from the first strong
+// character. The mark is only for shaping the visible, single-line label.
+fn row_text(value: &str) -> String {
+    if unicode_bidi::get_base_direction(value) == unicode_bidi::Direction::Rtl {
+        format!("\u{200e}{value}")
+    } else {
+        value.to_owned()
+    }
+}
+
 const PAGE: u32 = 300;
 
 #[derive(Clone)]
@@ -433,7 +444,7 @@ impl History {
                                         .build(w, cx)
                                 }
                             })
-                            .child(commit.message_summary.clone()),
+                            .child(row_text(&commit.message_summary)),
                     )
                     .child(crate::refs::column(self.refs.get(&sha), head))
                     .when(width >= rem * 32., |row| {
@@ -469,7 +480,7 @@ impl History {
                                             .build(w, cx)
                                     }
                                 })
-                                .child(author),
+                                .child(row_text(&author)),
                         )
                         .child(
                             div()

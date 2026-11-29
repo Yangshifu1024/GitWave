@@ -117,3 +117,11 @@ Linux 的 make check、原生格式、Clippy、14 项单测和构建通过。上
 用有效的系统区域 ps_AF.UTF-8 与 Asia/Kabul 时区打开两份相同仓库。两版的 2024-03-02 均显示 AP ۱۴۰۲-۱۲-۱۲，2025-03-20 至次日依次为 AP ۱۴۰۳-۱۲-۳۰ 和 AP ۱۴۰۴-۰۱-۰۱。该系统没有 uz_AF 区域，乌兹别克语阿富汗样例仅做引擎对照。截图也显示一处布局差异：这个从右至左的环境中，GPUI 的提交摘要靠右，基准靠左。[Tauri 普什图语](linux-history-dates/tauri-ps.png) · [GPUI 普什图语](linux-history-dates/gpui-ps.png)
 
 显式请求其他非默认历法仍有差异，例如德语佛历的年份位数。阿塞拜疆语显式指定阿拉伯数字时，基准引擎会在部分数值前插入文字。这两项和 macOS / Windows 的真实窗口对照均待验证修正。Linux 的 make check、原生格式、Clippy、14 项单测和构建通过。上一步 dd23324 的三平台检查全部通过。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46265066141)
+
+## 第十七步 · 从右至左系统环境下的 History 排版
+
+工作台正文采用主线文档的左对齐，日期仍靠右。以从右至左的字符开头的摘要与作者按主线的段落方向排版；Git 数据、提示文本、行的无障碍名称保留原文。ps_AF.UTF-8 下，五行英文、普什图语及混合摘要的起点与基准相差 0–1 px。混合摘要中的数字、英语函数名、括号及普什图语词序与原版一致。混合作者的右缘两版均在 x1090。日期的最右像素都在 x1190–1191。[Tauri 提交行](linux-history-rtl/tauri-mixed.png) · [GPUI 提交行](linux-history-rtl/gpui-mixed.png) · [Tauri 作者](linux-history-rtl/tauri-mixed-author.png) · [GPUI 作者](linux-history-rtl/gpui-mixed-author.png)
+
+在两版的实际搜索框输入 مرحبا，从字符偏移 2 按 Left 后到 3，重新定位到 2 按 Right 后到 1。修复只改工作台正文对齐，Kit 输入框继续采用系统方向。搜索框装饰仍有差异，GPUI 将放大镜放在右侧、清除按钮放在左侧，主线正好相反。[Tauri 搜索框](linux-history-rtl/tauri-search-input.png) · [GPUI 搜索框](linux-history-rtl/gpui-search-input.png)
+
+Linux 的 make check、原生格式、Clippy、14 项单测和构建通过。上一步 600ecd2 的三平台检查全部通过。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46265674533)

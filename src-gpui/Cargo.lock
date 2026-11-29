@@ -2029,6 +2029,7 @@ dependencies = [
  "rusqlite",
  "sys-locale",
  "tempfile",
+ "unicode-bidi",
  "writeable",
 ]
 

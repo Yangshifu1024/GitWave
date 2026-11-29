@@ -183,6 +183,9 @@ impl Render for Workbench {
             .flex()
             .flex_col()
             .bg(rgb(0xececee))
+            // The reference document aligns English and Chinese UI text to the left.
+            // Keep the Kit input widget’s locale-sensitive cursor movement.
+            .text_left()
             .text_size(px(12.))
             .text_color(rgb(0x1b1b1d))
             .child(toolbar)
