@@ -1461,20 +1461,20 @@ pub fn merge_in_progress(ctx: &AppContext, workspace_id: &str) -> Result<bool> {
 pub async fn explain_conflict(
     ctx: &AppContext,
     workspace_id: String,
+    repo_id: Option<String>,
     path: String,
     language: Option<String>,
 ) -> Result<AiGenerateOutcome> {
-    let task = AiTask::Conflict { path };
+    let task = AiTask::Conflict { path, repo_id };
     ai_preview::direct(ctx, &workspace_id, &task, language).await
 }
 
 fn prepare_conflict(
     repo: &git2::Repository,
     settings: WorkspaceSettings,
-    path: String,
+    sides: ConflictSides,
     language: Option<String>,
-) -> Result<PreparedPrompt> {
-    let sides = infra_get_conflict_sides(repo, &path)?;
+) -> PreparedPrompt {
     let rules = repo.workdir().and_then(infra_read_ai_rules);
     let system = with_reply_language(
         with_repo_rules(
@@ -1490,12 +1490,13 @@ fn prepare_conflict(
         language.as_deref(),
     );
     let user = format!(
-        "Conflict in `{path}`\n\n=== BASE ===\n{}\n\n=== OURS ===\n{}\n\n=== THEIRS ===\n{}\n",
+        "Conflict in `{}`\n\n=== BASE ===\n{}\n\n=== OURS ===\n{}\n\n=== THEIRS ===\n{}\n",
+        sides.path,
         sides.base.as_deref().unwrap_or("(missing)"),
         sides.ours.as_deref().unwrap_or("(missing)"),
         sides.theirs.as_deref().unwrap_or("(missing)"),
     );
-    Ok(PreparedPrompt::new(&system, &user))
+    PreparedPrompt::new(&system, &user)
 }
 
 // ─── AI PR description ──────────────────────────────────────────────────────

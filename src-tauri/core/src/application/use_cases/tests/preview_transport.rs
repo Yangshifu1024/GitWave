@@ -163,6 +163,7 @@ fn every_task_prepares_a_redacted_preview_without_configuring_a_provider() {
         AiTask::Commit { sha: sha.clone() },
         AiTask::Conflict {
             path: "file0.txt".into(),
+            repo_id: None,
         },
         AiTask::Palette {
             query: "Show branches".into(),
@@ -182,6 +183,90 @@ fn every_task_prepares_a_redacted_preview_without_configuring_a_provider() {
         assert_eq!(result.prompt.counts.emails, 1);
     }
     cleanup(&dir);
+}
+
+#[tokio::test]
+async fn conflict_preview_and_explanation_use_the_explicit_workspace_repository() {
+    use crate::infrastructure::git::test_helpers::build_conflicted_merge;
+
+    let (endpoint, mut seen) = mock_ollama().await;
+    let ctx = fresh_ctx();
+    let ws = create_workspace(&ctx, "Conflict explanation".into()).unwrap();
+    let (conflicted, _, _) = build_conflicted_merge();
+    let (other, _) = build_linear_repo(1);
+    let selected =
+        add_local_repo(&ctx, ws.id.clone(), conflicted.to_string_lossy().into()).unwrap();
+    let active = add_local_repo(&ctx, ws.id.clone(), other.to_string_lossy().into()).unwrap();
+    set_active_repo(&ctx, ws.id.clone(), Some(active.id.clone())).unwrap();
+    let mut settings = ws.settings;
+    settings.ai_offline = true;
+    settings.ai_provider = Some("ollama".into());
+    settings.ai_model = Some("ok".into());
+    settings.ai_base_url = Some(endpoint);
+    update_workspace_settings(&ctx, ws.id.clone(), settings).unwrap();
+
+    let path = "file0.txt".to_owned();
+    let task = AiTask::Conflict {
+        path: path.clone(),
+        repo_id: Some(selected.id.clone()),
+    };
+    let original: AiTask = serde_json::from_value(json!({"kind":"conflict","path":path})).unwrap();
+    let reviewed = preview(&ctx, &ws.id, &task, None, Some(&selected.id)).unwrap();
+    let other_preview = preview(&ctx, &ws.id, &original, None, Some(&active.id)).unwrap();
+    assert_ne!(reviewed.prompt.user, other_preview.prompt.user);
+    assert!(explain_conflict(
+        &ctx,
+        ws.id.clone(),
+        Some(active.id.clone()),
+        path.clone(),
+        None
+    )
+    .await
+    .is_err());
+    assert!(seen.try_recv().is_err());
+
+    let invalid = preview(&ctx, &ws.id, &task, None, Some(&selected.id)).unwrap();
+    assert!(send_preview(&ctx, &ws.id, &original, None, invalid.id)
+        .await
+        .is_err());
+    assert!(seen.try_recv().is_err());
+
+    send_preview(&ctx, &ws.id, &task, None, reviewed.id)
+        .await
+        .unwrap();
+    let reviewed_payload = seen.try_recv().unwrap();
+    assert_eq!(
+        reviewed_payload["messages"][1]["content"],
+        reviewed.prompt.user
+    );
+    explain_conflict(&ctx, ws.id.clone(), Some(selected.id.clone()), path, None)
+        .await
+        .unwrap();
+    let direct_payload = seen.try_recv().unwrap();
+    assert_eq!(direct_payload["messages"], reviewed_payload["messages"]);
+
+    let relinked = preview(&ctx, &ws.id, &task, None, Some(&selected.id)).unwrap();
+    let (replacement, _) = build_linear_repo(1);
+    relink_repo(
+        &ctx,
+        ws.id.clone(),
+        selected.id,
+        replacement.to_string_lossy().into(),
+    )
+    .unwrap();
+    let error = send_preview(&ctx, &ws.id, &task, None, relinked.id)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.code(), codes::usecases::AI_PREVIEW_EXPIRED);
+    assert!(seen.try_recv().is_err());
+    assert_eq!(
+        get_workspace(&ctx, ws.id).unwrap().last_active_repo_id,
+        Some(active.id)
+    );
+    cleanup(&conflicted);
+    cleanup(&other);
+    cleanup(&replacement);
 }
 
 #[tokio::test]

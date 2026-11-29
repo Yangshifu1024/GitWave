@@ -18,6 +18,7 @@ pub enum AiTask {
     },
     Conflict {
         path: String,
+        repo_id: Option<String>,
     },
     Palette {
         query: String,
@@ -63,7 +64,10 @@ fn expired() -> AppError {
 
 fn repository<'a>(task: &AiTask, ws: &'a Workspace) -> Result<&'a RepoRef> {
     let id = match task {
-        AiTask::CommitMessage { repo_id: Some(id) } => id,
+        AiTask::CommitMessage { repo_id: Some(id) }
+        | AiTask::Conflict {
+            repo_id: Some(id), ..
+        } => id,
         _ => ws.last_active_repo_id.as_ref().ok_or_else(|| {
             AppError::protocol(codes::usecases::NO_ACTIVE_REPO, "no active repository")
         })?,
@@ -85,7 +89,15 @@ fn scope(
 ) -> Result<u64> {
     let target = repository(task, ws)?;
     let mut hasher = DefaultHasher::new();
-    (&ws.id, &target.id, &ws.last_active_repo_id, task, language).hash(&mut hasher);
+    (
+        &ws.id,
+        &target.id,
+        &target.path,
+        &ws.last_active_repo_id,
+        task,
+        language,
+    )
+        .hash(&mut hasher);
     // Branch-scoped previews survive edits on that branch. Switching to a
     // different branch (or detached commit) changes the target itself.
     if matches!(task, AiTask::Pr { .. } | AiTask::CommitMessage { .. }) {
@@ -108,7 +120,14 @@ fn prepare(
         AiTask::CommitMessage { .. } => prepare_commit_message(&repo, ws.settings, language),
         AiTask::Pr { base } => prepare_pr(&repo, ws.settings, base, language),
         AiTask::Commit { sha } => prepare_commit(&repo, sha, language),
-        AiTask::Conflict { path } => prepare_conflict(&repo, ws.settings, path, language),
+        AiTask::Conflict { path, repo_id } => {
+            let sides = if repo_id.is_some() {
+                crate::infrastructure::git::conflict::read_text_conflict(&repo, &path)?.sides
+            } else {
+                infra_get_conflict_sides(&repo, &path)?
+            };
+            Ok(prepare_conflict(&repo, ws.settings, sides, language))
+        }
         AiTask::Palette { query } => prepare_palette(&repo, ws.repos, query),
         AiTask::Health => prepare_health(&repo, ws.settings, language),
         AiTask::Reflog {
@@ -249,8 +268,13 @@ mod offline_tests {
         let explicit = AiTask::CommitMessage {
             repo_id: Some("restricted".into()),
         };
+        let conflict = AiTask::Conflict {
+            path: "conflict.txt".into(),
+            repo_id: Some("restricted".into()),
+        };
         assert!(!chain(&ws, &AiTask::Health).unwrap()[0].offline);
         assert!(chain(&ws, &explicit).unwrap()[0].offline);
+        assert!(chain(&ws, &conflict).unwrap()[0].offline);
         ws.settings.ai_offline = true;
         assert!(chain(&ws, &AiTask::Health).unwrap()[0].offline);
         ws.settings.ai_base_url = Some("https://remote.example".into());

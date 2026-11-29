@@ -461,3 +461,11 @@ ac02106 的 macOS 15 arm64 和 Windows Server 2025 冲突回放均通过。原�
 原生编辑器用 GPUI Kit 的文本装饰显示冲突标记和区块正文。输入变更在后台解析当前文本，待最新结果可用后更新计数和导航。区块按钮选择对应字节范围并滚动到标记起点。Linux 两端实际回放切到屏外的第二区块、回到首区块、再删除第二区块。界面计数从 2 降至 1，工作树字节、index 和预览 catalog 均保持原值。另行验证了原生 UTF-8、diff3 与 CRLF 选区。[回放结果](linux-conflict-markup/result.json) · [原版导航](linux-conflict-markup/tauri-next-hunk.png) · [原生导航](linux-conflict-markup/gpui-next-hunk.png)
 
 在 Linux 1200 × 800 的两端截图中，x600 处三方预览底线均为 y298，编辑区均起于 y299。首行冲突标记从 x268 开始，前景与背景色值相同。WebKit 的底色高 16px，GPUI Kit 填满 20px 行高，字形度量也仍有差异。原版 Preview prompt 和 Explain 以及新样式在 macOS 与 Windows 的截图比对待完成。[原版初始状态](linux-conflict-markup/tauri-initial.png) · [原生初始状态](linux-conflict-markup/gpui-initial.png)
+
+37a9ca7 的三平台原生构建、Clippy 和 23 项测试均通过，macOS 与 Windows 的冲突标准功能回放也已通过。托管步骤仍使用单区块夹具。[原生检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46297282434) · [托管回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46297282437)
+
+## 第四十一步 · AI 冲突请求绑定仓库
+
+Linux 原版 Preview prompt 已归档，显示本地准备说明、脱敏计数，以及将发送的 system 和 user 两条消息。此基准只打开弹窗，未向服务商发送。[原版截图](linux-conflict-ai-baseline/tauri-prompt.png)
+
+共享核心允许冲突任务显式指定 Workspace 内的仓库。预览与后续发送使用同一份脱敏文本，直接 Explain 也读取同一仓库。以本机模拟服务验证了同名文件的两个仓库、预览和直接发送的请求体、仓库级离线设置，以及旧预览跨库发送失败。若原仓库 ID 被重新关联到另一目录，旧预览会失效。显式仓库内已无该冲突时直接解释会失败。这两种情况的模拟服务均收到零次请求。GPUI 弹窗与解释侧栏仍待接入。

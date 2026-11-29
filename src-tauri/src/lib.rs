@@ -1094,7 +1094,7 @@ async fn cmd_explain_conflict(
     path: String,
     language: Option<String>,
 ) -> Result<AiGenerateOutcome, AppError> {
-    explain_conflict(&ctx, workspace_id, path, language).await
+    explain_conflict(&ctx, workspace_id, None, path, language).await
 }
 
 #[tauri::command]
