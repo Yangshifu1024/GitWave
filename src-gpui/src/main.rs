@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod branch_panel;
 mod commit_header;
 mod composer;
 mod conflicts;
@@ -51,6 +52,7 @@ struct Workbench {
     tabs: repo_tabs::RepoTabs,
     catalog: Catalog,
     layout: Entity<split::Layout>,
+    branch_disclosure: Entity<branch_panel::Disclosure>,
     stash_draft: Entity<stash_dialog::Draft>,
     workspace: Option<usize>,
     active: Option<usize>,
@@ -74,6 +76,7 @@ impl Workbench {
             menu: workspace_menu::WorkspaceMenu::new(catalog.workspaces.len(), cx),
             catalog,
             layout,
+            branch_disclosure: cx.new(|_| branch_panel::Disclosure::default()),
             stash_draft: cx.new(|_| stash_dialog::Draft::default()),
             workspace: None,
             active: None,
@@ -182,7 +185,15 @@ impl Workbench {
                 .filter(|name| !name.is_empty())
                 .unwrap_or(&repo.path)
                 .to_owned();
-            let view = cx.new(|cx| RepoView::new(target, label, self.layout.clone(), cx));
+            let view = cx.new(|cx| {
+                RepoView::new(
+                    target,
+                    label,
+                    self.layout.clone(),
+                    self.branch_disclosure.clone(),
+                    cx,
+                )
+            });
             let conflicts = view.read(cx).conflicts().clone();
             cx.observe(&conflicts, |_, _, cx| cx.notify()).detach();
             view

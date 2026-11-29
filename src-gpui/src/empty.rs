@@ -100,7 +100,6 @@ fn mode_button(history: bool, compact: bool) -> impl IntoElement {
 
 #[derive(Default)]
 pub struct Sections {
-    branches_closed: bool,
     recovery_open: bool,
 }
 
@@ -153,7 +152,7 @@ pub(crate) fn disclosure(
 fn repository_sections(view: &Workbench, cx: &Context<Workbench>) -> Stateful<Div> {
     let branches = label("Branches", "分支");
     let recovery = label("Recovery", "恢复");
-    let branch_open = !view.sections.branches_closed;
+    let branch_open = !view.branch_disclosure.read(cx).closed;
     let recovery_open = view.sections.recovery_open;
     div()
         .id("empty-repository-sections")
@@ -171,7 +170,8 @@ fn repository_sections(view: &Workbench, cx: &Context<Workbench>) -> Stateful<Di
                     branches,
                     branch_open,
                     cx.listener(|v, _, _, cx| {
-                        v.sections.branches_closed = !v.sections.branches_closed;
+                        v.branch_disclosure
+                            .update(cx, |state, _| state.closed = !state.closed);
                         cx.notify();
                     }),
                 ))

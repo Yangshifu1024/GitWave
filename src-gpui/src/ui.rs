@@ -178,13 +178,58 @@ pub fn dialog_close(focus: &FocusHandle) -> impl IntoElement + use<> {
 }
 
 pub fn show_error(message: String, window: &mut Window, cx: &mut App) {
-    let header_focus = cx.focus_handle();
-    let close_focus = cx.focus_handle();
-    let ok_focus = cx.focus_handle();
+    let focus = std::array::from_fn(|_| cx.focus_handle());
+    open_error(message, None, focus, window, cx);
+}
+
+struct ErrorDialog {
+    closed: bool,
+}
+
+pub fn show_scoped_error<T: 'static>(
+    message: String,
+    owner: &Entity<T>,
+    active: fn(&T) -> bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let focus: [FocusHandle; 3] = std::array::from_fn(|_| cx.focus_handle());
+    let modal_focus = focus.clone();
+    let dialog = cx.new(|cx| {
+        cx.observe_in(
+            owner,
+            window,
+            move |view: &mut ErrorDialog, owner, window, cx| {
+                if !view.closed && !active(owner.read(cx)) {
+                    view.closed = true;
+                    let switched_focus = window
+                        .focused(cx)
+                        .filter(|handle| !modal_focus.contains(handle));
+                    window.close_dialog(cx);
+                    if let Some(handle) = switched_focus {
+                        handle.focus(window, cx);
+                    }
+                }
+            },
+        )
+        .detach();
+        ErrorDialog { closed: false }
+    });
+    open_error(message, Some(dialog), focus, window, cx);
+}
+
+fn open_error(
+    message: String,
+    owner: Option<Entity<ErrorDialog>>,
+    [header_focus, close_focus, ok_focus]: [FocusHandle; 3],
+    window: &mut Window,
+    cx: &mut App,
+) {
     let initial = header_focus.clone();
     window.open_dialog(cx, move |dialog, window, _| {
         let close = close_focus.clone();
         let ok = ok_focus.clone();
+        let owner = owner.clone();
         let heading = div()
             .id("write-error-header")
             .role(Role::Group)
@@ -211,6 +256,11 @@ pub fn show_error(message: String, window: &mut Window, cx: &mut App) {
             .border_color(rgb(0xdbdbdd))
             .close_button(false)
             .title(heading)
+            .on_close(move |_, _, cx| {
+                if let Some(owner) = &owner {
+                    owner.update(cx, |dialog, _| dialog.closed = true);
+                }
+            })
             .button_props(
                 DialogButtonProps::default()
                     .on_ok(move |_, window, _| close.is_focused(window) || ok.is_focused(window)),

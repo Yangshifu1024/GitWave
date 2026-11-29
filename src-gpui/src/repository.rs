@@ -191,6 +191,7 @@ pub struct RepoView {
     label: String,
     history: Entity<History>,
     conflicts: Entity<conflicts::Panel>,
+    branches: Entity<crate::branch_panel::Panel>,
     stashes: Entity<crate::stash_panel::Panel>,
     health: Option<Entity<crate::health::Panel>>,
     layout: Entity<Layout>,
@@ -224,11 +225,15 @@ impl RepoView {
         target: Repository,
         label: String,
         layout: Entity<Layout>,
+        branch_disclosure: Entity<crate::branch_panel::Disclosure>,
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&layout, |_, _, cx| cx.notify()).detach();
         let history = cx.new(|cx| History::new(target.clone(), layout.clone(), cx));
         let owner = cx.weak_entity();
+        let branches = cx.new(|_| {
+            crate::branch_panel::Panel::new(target.clone(), owner.clone(), branch_disclosure)
+        });
         let stashes = cx.new(|_| crate::stash_panel::Panel::new(target.clone(), owner.clone()));
         let conflicts = cx.new(|cx| conflicts::Panel::new(target.clone(), owner, cx));
         cx.observe(&conflicts, |_, _, cx| cx.notify()).detach();
@@ -236,6 +241,7 @@ impl RepoView {
             target,
             label,
             history,
+            branches,
             stashes,
             conflicts,
             health: None,
@@ -270,6 +276,7 @@ impl RepoView {
         self.file_context = None;
         self.poll = None;
         self.conflicts.update(cx, |panel, cx| panel.deactivate(cx));
+        self.branches.update(cx, |panel, cx| panel.deactivate(cx));
         self.stashes.update(cx, |panel, cx| panel.deactivate(cx));
         if let Some(panel) = &self.health {
             panel.update(cx, |p, cx| p.deactivate(cx));
@@ -280,6 +287,7 @@ impl RepoView {
 
     pub fn activate(&mut self, cx: &mut Context<Self>) {
         self.conflicts.update(cx, |panel, cx| panel.activate(cx));
+        self.branches.update(cx, |panel, cx| panel.activate(cx));
         self.stashes.update(cx, |panel, cx| panel.activate(cx));
         if let Some(panel) = &self.health {
             panel.update(cx, |p, cx| p.activate(cx));
@@ -700,6 +708,7 @@ impl RepoView {
 
     fn refresh_after_sync(&mut self, kind: SyncKind, cx: &mut Context<Self>) {
         self.history.update(cx, |history, cx| history.reload(cx));
+        self.branches.update(cx, |panel, cx| panel.refresh(cx));
         if let Some(panel) = &self.health {
             panel.update(cx, |panel, cx| panel.invalidate(cx));
         }
@@ -745,6 +754,15 @@ impl RepoView {
                         });
                         if v.status.as_ref() != Some(&status) {
                             v.history.update(cx, |h, cx| h.update_head(&status, cx));
+                            if v.status.as_ref().is_some_and(|previous| {
+                                previous.sha != status.sha
+                                    || previous.branch != status.branch
+                                    || previous.upstream != status.upstream
+                                    || previous.ahead != status.ahead
+                                    || previous.behind != status.behind
+                            }) {
+                                v.branches.update(cx, |panel, cx| panel.refresh(cx));
+                            }
                             v.file_count = status
                                 .files
                                 .iter()
@@ -1251,6 +1269,12 @@ impl RepoView {
             self.refresh(cx);
         }
         cx.notify();
+    }
+
+    pub(crate) fn locate(&mut self, oid: String, cx: &mut Context<Self>) {
+        self.navigate(Mode::History, cx);
+        self.history
+            .update(cx, |history, cx| history.locate(oid, cx));
     }
 
     fn nav_action(
@@ -1788,8 +1812,7 @@ impl RepoView {
                             label,
                             true,
                             cx.listener(move |v, _, _, cx| {
-                                v.navigate(Mode::History, cx);
-                                v.history.update(cx, |h, cx| h.locate(sha.clone(), cx));
+                                v.locate(sha.clone(), cx);
                             }),
                         )
                         .border_color(transparent_black()),
@@ -2020,11 +2043,14 @@ impl Render for RepoView {
                     div()
                         .id("repository-sidebar-sections")
                         .flex_1()
+                        .flex()
+                        .flex_col()
                         .min_h_0()
                         .overflow_y_scroll()
                         .py_2()
                         .gap_2()
                         .child(health)
+                        .child(self.branches.clone())
                         .child(self.stashes.clone()),
                 );
             split::panes(Divider::Navigator, &self.layout, nav, main, window, cx).into_any_element()

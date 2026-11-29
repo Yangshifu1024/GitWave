@@ -1,10 +1,10 @@
 //! History metadata labels matching the thresholds in src/lib/commitTime.ts.
-use chrono::{DateTime, Datelike, Local, NaiveDate};
+use chrono::{DateTime, Datelike, Local, NaiveDate, Timelike};
 use icu_calendar::{AnyCalendarKind, Gregorian, cal::Persian};
 use icu_datetime::{
     DateTimeFormatter,
-    fieldsets::YMD,
-    input::Date,
+    fieldsets::{YMD, YMDT},
+    input::{Date, DateTime as IcuDateTime, Time},
     options::YearStyle,
     pattern::{DateTimePattern, FixedCalendarDateTimeNames},
 };
@@ -149,7 +149,24 @@ impl NumericDate {
 
 thread_local! {
     static FORMATTER: NumericDate = NumericDate::new(crate::locale::system().unwrap_or(icu_locale_core::locale!("en-US")));
+    static TIMESTAMP: DateTimeFormatter<YMDT> = DateTimeFormatter::try_new(
+        crate::locale::system().unwrap_or(icu_locale_core::locale!("en-US")).into(),
+        YMD::short().with_year_style(YearStyle::Full).with_time_hms(),
+    ).expect("compiled ICU date and time data");
     static DATES: RefCell<HashMap<NaiveDate, String>> = RefCell::default();
+}
+
+pub fn absolute_timestamp(timestamp: i64) -> Option<String> {
+    let local = DateTime::from_timestamp(timestamp, 0)?.with_timezone(&Local);
+    let date = Date::try_new_iso(local.year(), local.month() as u8, local.day() as u8).ok()?;
+    let time = Time::try_new(
+        local.hour() as u8,
+        local.minute() as u8,
+        local.second() as u8,
+        0,
+    )
+    .ok()?;
+    Some(TIMESTAMP.with(|formatter| formatter.format(&IcuDateTime { date, time }).to_string()))
 }
 
 fn absolute_date(date: NaiveDate) -> String {

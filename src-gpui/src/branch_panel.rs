@@ -1,0 +1,607 @@
+use crate::{empty, history::Repository, locale, repository::RepoView};
+use gitwave_core::{
+    application::use_cases::selected_repo_path,
+    domain::branch::{BranchInfo, BranchKind},
+    infrastructure::git::history::list_branches,
+};
+use gpui_kit::{
+    base::Button,
+    component::{WindowExt, tooltip::Tooltip},
+    prelude::*,
+    *,
+};
+use indexmap::IndexMap;
+use std::collections::{HashMap, HashSet};
+
+#[derive(Default)]
+pub struct Disclosure {
+    pub closed: bool,
+    expanded: HashMap<String, bool>,
+}
+
+#[derive(Default)]
+struct Group {
+    roots: Vec<BranchInfo>,
+    folders: IndexMap<String, Vec<BranchInfo>>,
+}
+
+impl Group {
+    fn len(&self) -> usize {
+        self.roots.len() + self.folders.values().map(Vec::len).sum::<usize>()
+    }
+
+    fn branches(&self) -> impl Iterator<Item = &BranchInfo> {
+        self.roots.iter().chain(self.folders.values().flatten())
+    }
+}
+
+type Groups = IndexMap<Option<String>, Group>;
+
+fn group_branches(branches: Vec<BranchInfo>) -> Groups {
+    let local_names: HashSet<_> = branches
+        .iter()
+        .filter(|branch| branch.kind == BranchKind::Local)
+        .map(|branch| branch.name.clone())
+        .collect();
+    let mut groups = Groups::new();
+    for branch in branches {
+        let (remote, display) = match branch.kind {
+            BranchKind::Local => (None, branch.name.as_str()),
+            BranchKind::Remote => {
+                let (remote, short_name) = branch
+                    .name
+                    .split_once('/')
+                    .unwrap_or((&branch.name, &branch.name));
+                if local_names.contains(short_name) {
+                    continue;
+                }
+                (Some(remote.to_owned()), short_name)
+            }
+        };
+        let group = groups.entry(remote).or_default();
+        if let Some((prefix, _)) = display.split_once('/') {
+            group
+                .folders
+                .entry(prefix.to_owned())
+                .or_default()
+                .push(branch);
+        } else {
+            group.roots.push(branch);
+        }
+    }
+    for group in groups.values_mut() {
+        group
+            .folders
+            .sort_by(|a, _, b, _| crate::files::name_collator().compare(a, b));
+    }
+    groups
+}
+
+pub struct Panel {
+    target: Repository,
+    owner: WeakEntity<RepoView>,
+    disclosure: Entity<Disclosure>,
+    groups: Groups,
+    selected: Option<(BranchKind, String)>,
+    active: bool,
+    load: Option<Task<()>>,
+    error: Option<String>,
+}
+
+impl Panel {
+    pub fn new(
+        target: Repository,
+        owner: WeakEntity<RepoView>,
+        disclosure: Entity<Disclosure>,
+    ) -> Self {
+        Self {
+            target,
+            owner,
+            disclosure,
+            groups: Groups::new(),
+            selected: None,
+            active: false,
+            load: None,
+            error: None,
+        }
+    }
+
+    pub fn activate(&mut self, cx: &mut Context<Self>) {
+        self.active = true;
+        self.refresh(cx);
+    }
+
+    pub fn deactivate(&mut self, cx: &mut Context<Self>) {
+        self.active = false;
+        self.selected = None;
+        self.load = None;
+        self.error = None;
+        cx.notify();
+    }
+
+    pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        if !self.active {
+            return;
+        }
+        self.error = None;
+        let target = self.target.clone();
+        let task = cx.background_executor().spawn(async move {
+            let path = selected_repo_path(&target.core, &target.workspace, &target.repo)?;
+            let repo = target.core.open_repo(&path)?;
+            list_branches(&repo).map(group_branches)
+        });
+        self.load = Some(cx.spawn(async move |this, cx| {
+            let result = task.await;
+            _ = this.update(cx, |panel, cx| {
+                panel.load = None;
+                match result {
+                    Ok(groups) => {
+                        panel.groups = groups;
+                        if !panel
+                            .groups
+                            .values()
+                            .flat_map(Group::branches)
+                            .any(|branch| panel.is_selected(branch))
+                        {
+                            panel.selected = panel
+                                .groups
+                                .values()
+                                .flat_map(Group::branches)
+                                .find(|branch| branch.is_current)
+                                .map(|branch| (branch.kind, branch.name.clone()));
+                        }
+                        panel.error = None;
+                    }
+                    Err(error) => panel.error = Some(locale::app_error(&error)),
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    fn is_selected(&self, branch: &BranchInfo) -> bool {
+        self.selected
+            .as_ref()
+            .is_some_and(|(kind, name)| branch.kind == *kind && branch.name == *name)
+    }
+
+    fn select(
+        &mut self,
+        kind: BranchKind,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.active || self.load.is_some() || window.has_active_dialog(cx) {
+            return;
+        }
+        let Some(branch) = self
+            .groups
+            .values()
+            .flat_map(Group::branches)
+            .find(|branch| branch.kind == kind && branch.name == name)
+        else {
+            return;
+        };
+        let oid = branch.last_commit_sha.clone();
+        self.selected = Some((kind, branch.name.clone()));
+        if !oid.is_empty() {
+            _ = self.owner.update(cx, |owner, cx| owner.locate(oid, cx));
+        }
+        cx.notify();
+    }
+
+    fn disclosure_button(
+        &self,
+        key: String,
+        label: String,
+        count: usize,
+        open: bool,
+        folder: bool,
+        cx: &Context<Self>,
+    ) -> Button {
+        let color = if folder { rgb(0x55555b) } else { rgb(0x85858b) };
+        let accessible_label = format!("{label} ({count})");
+        Button::new(SharedString::from(format!("branch-group/{key}")))
+            .accessibility_label(accessible_label)
+            .aria_expanded(open)
+            .w_full()
+            .h(px(if key.is_empty() { 30. } else { 32. }))
+            .pb(px(if key.is_empty() { 4. } else { 2. }))
+            .pr_3()
+            .pl(px(if folder { 24. } else { 12. }))
+            .flex()
+            .justify_start()
+            .items_center()
+            .gap(px(6.))
+            .text_size(px(11.))
+            .line_height(px(16.))
+            .text_color(color)
+            .hover(|button| button.text_color(rgb(0x1b1b1d)))
+            .focus_visible(|button| button.bg(rgb(0xdbeaf7)))
+            .child(
+                svg()
+                    .path(if open {
+                        "icons/chevron-down.svg"
+                    } else {
+                        "icons/chevron-right.svg"
+                    })
+                    .size(px(if folder { 10. } else { 12. }))
+                    .flex_none()
+                    .text_color(color),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(if folder {
+                        FontWeight::MEDIUM
+                    } else {
+                        FontWeight::SEMIBOLD
+                    })
+                    .child(label),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(rgb(0x85858b))
+                    .child(format!("({count})")),
+            )
+            .on_click(cx.listener(move |panel, _, _, cx| {
+                panel.disclosure.update(cx, |state, _| {
+                    state.expanded.insert(key.clone(), !open);
+                });
+                cx.notify();
+            }))
+    }
+
+    fn row(&self, branch: &BranchInfo, indented: bool, cx: &Context<Self>) -> Stateful<Div> {
+        let selected = self.is_selected(branch);
+        let kind = branch.kind;
+        let name = branch.name.clone();
+        let key_name = name.clone();
+        let display = match kind {
+            BranchKind::Local => branch.name.as_str(),
+            BranchKind::Remote => branch
+                .name
+                .split_once('/')
+                .map_or(branch.name.as_str(), |(_, short)| short),
+        };
+        let display = if indented {
+            display.split_once('/').map_or(display, |(_, short)| short)
+        } else {
+            display
+        };
+        let tooltip = [
+            Some(branch.name.as_str()),
+            branch.upstream.as_deref(),
+            (!branch.last_commit_sha.is_empty()).then_some(branch.last_commit_sha.as_str()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("\n");
+        div()
+            .id(SharedString::from(format!("branch-row/{kind:?}/{name}")))
+            .role(Role::Button)
+            .aria_label(name.clone())
+            .aria_selected(selected)
+            .focusable()
+            .tab_stop(true)
+            .cursor_pointer()
+            .h(px(if selected { 40. } else { 32. }))
+            .flex()
+            .items_center()
+            .gap_2()
+            .pl(px(if indented { 32. } else { 16. }))
+            .pr_3()
+            .border_l(px(3.))
+            .border_color(if selected {
+                rgb(0x0485f7).into()
+            } else {
+                transparent_black()
+            })
+            .when(selected, |row| row.bg(rgb(0xd5e2ef)))
+            .hover(move |row| {
+                row.bg(if selected {
+                    rgb(0xc9ddf0)
+                } else {
+                    rgb(0xf4f4f5)
+                })
+            })
+            .focus_visible(|row| row.bg(rgb(0xdbeaf7)))
+            .child(
+                svg()
+                    .path("icons/git-branch.svg")
+                    .size(px(14.))
+                    .flex_none()
+                    .text_color(if kind == BranchKind::Local {
+                        rgb(0x55555b)
+                    } else {
+                        rgb(0x85858b)
+                    }),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .id("branch-name")
+                            .truncate()
+                            .tooltip(move |window, cx| {
+                                Tooltip::new(tooltip.clone()).build(window, cx)
+                            })
+                            .text_size(px(13.))
+                            .line_height(px(16.))
+                            .when(selected || branch.is_current, |name| {
+                                name.font_weight(FontWeight::MEDIUM)
+                            })
+                            .text_color(if selected || branch.is_current {
+                                rgb(0x1b1b1d)
+                            } else {
+                                rgb(0x55555b)
+                            })
+                            .child(display.to_owned()),
+                    )
+                    .when(selected, |body| body.child(metadata(branch))),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .children(
+                        (branch.ahead > 0)
+                            .then(|| count_badge(format!("↑{}", branch.ahead), 0x2bc568)),
+                    )
+                    .children(
+                        (branch.behind > 0)
+                            .then(|| count_badge(format!("↓{}", branch.behind), 0xe2a12f)),
+                    )
+                    .children(branch.is_current.then(|| {
+                        div()
+                            .id("current-branch")
+                            .tooltip(|window, cx| {
+                                Tooltip::new(locale::branches("row.current")).build(window, cx)
+                            })
+                            .text_size(px(10.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(0x0485f7))
+                            .child("HEAD")
+                    })),
+            )
+            .on_click(
+                cx.listener(move |panel, _, window, cx| panel.select(kind, &name, window, cx)),
+            )
+            .on_key_down(cx.listener(move |panel, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "enter" {
+                    cx.stop_propagation();
+                    panel.select(kind, &key_name, window, cx);
+                }
+            }))
+    }
+
+    fn group(
+        &self,
+        remote: Option<&str>,
+        group: &Group,
+        state: &Disclosure,
+        cx: &Context<Self>,
+    ) -> Div {
+        let key = remote.unwrap_or_default();
+        let open = state.expanded.get(key).copied().unwrap_or(remote.is_none());
+        let label = remote.unwrap_or(locale::branches("list.localGroup"));
+        div()
+            .when(remote.is_some(), |group| group.mt_2())
+            .child(self.disclosure_button(
+                key.to_owned(),
+                label.to_uppercase(),
+                group.len(),
+                open,
+                false,
+                cx,
+            ))
+            .when(open, |body| {
+                body.children(group.roots.iter().map(|branch| self.row(branch, false, cx)))
+                    .children(group.folders.iter().map(|(folder, branches)| {
+                        let folder_key = format!("{key}/{folder}");
+                        let open = state.expanded.get(&folder_key).copied().unwrap_or_else(|| {
+                            branches.iter().any(|branch| self.is_selected(branch))
+                        });
+                        div()
+                            .child(self.disclosure_button(
+                                folder_key,
+                                folder.clone(),
+                                branches.len(),
+                                open,
+                                true,
+                                cx,
+                            ))
+                            .when(open, |folder| {
+                                folder.children(
+                                    branches.iter().map(|branch| self.row(branch, true, cx)),
+                                )
+                            })
+                    }))
+            })
+    }
+}
+
+fn metadata(branch: &BranchInfo) -> Stateful<Div> {
+    let mut element = div()
+        .id("branch-tip")
+        .h(px(16.))
+        .flex()
+        .items_center()
+        .gap_1()
+        .min_w_0()
+        .text_size(px(11.))
+        .line_height(px(16.))
+        .text_color(rgb(0x85858b));
+    if let Some(upstream) = &branch.upstream {
+        let tooltip = upstream.clone();
+        element = element
+            .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+            .child(
+                svg()
+                    .path("icons/arrow-right.svg")
+                    .size(px(10.))
+                    .flex_none()
+                    .text_color(rgb(0x85858b)),
+            )
+            .child(div().min_w_0().truncate().child(upstream.clone()));
+    } else if !branch.last_commit_sha.is_empty() {
+        let oid = branch.last_commit_sha.clone();
+        let timestamp = branch.last_commit_time;
+        element = element
+            .tooltip(move |window, cx| {
+                let label = (timestamp > 0)
+                    .then(|| crate::history_time::absolute_timestamp(timestamp))
+                    .flatten()
+                    .map_or_else(|| oid.clone(), |time| format!("{oid} · {time}"));
+                Tooltip::new(label).build(window, cx)
+            })
+            .child(
+                div()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .child(
+                        div()
+                            .font(crate::fonts::mono())
+                            .child(branch.last_commit_sha.chars().take(7).collect::<String>()),
+                    )
+                    .children((branch.last_commit_time > 0).then(|| {
+                        let date = crate::history_time::label(
+                            branch.last_commit_time,
+                            chrono::Utc::now().timestamp(),
+                            crate::commit_header::chinese_ui(),
+                        );
+                        format!("· {date}")
+                    })),
+            );
+    }
+    element
+}
+
+fn count_badge(text: String, color: u32) -> Div {
+    div()
+        .px_1p5()
+        .py_0p5()
+        .rounded(px(2.))
+        .text_size(px(12.))
+        .font_weight(FontWeight::MEDIUM)
+        .bg(rgba((color << 8) | 0x26))
+        .text_color(rgb(color))
+        .child(text)
+}
+
+impl Render for Panel {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.active && self.error.is_some() && !window.has_active_dialog(cx) {
+            cx.defer_in(window, |panel, window, cx| {
+                if panel.active
+                    && !window.has_active_dialog(cx)
+                    && let Some(error) = panel.error.take()
+                {
+                    crate::ui::show_scoped_error(
+                        error,
+                        &cx.entity(),
+                        |panel| panel.active,
+                        window,
+                        cx,
+                    );
+                }
+            });
+        }
+        let label = locale::branches("title");
+        let state = self.disclosure.read(cx);
+        let expanded = !state.closed;
+        div()
+            .flex()
+            .flex_col()
+            .min_h(px(28.))
+            .child(empty::disclosure(
+                label,
+                expanded,
+                cx.listener(|panel, _, _, cx| {
+                    panel
+                        .disclosure
+                        .update(cx, |state, _| state.closed = !state.closed);
+                    cx.notify();
+                }),
+            ))
+            .when(expanded, |body| {
+                body.child(
+                    div()
+                        .id("branches")
+                        .role(Role::Region)
+                        .aria_label(label)
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .when(self.groups.is_empty(), |content| {
+                            if self.load.is_some() {
+                                content.child(div().h(px(32.)))
+                            } else {
+                                content.child(
+                                    div()
+                                        .px_3()
+                                        .py_6()
+                                        .text_center()
+                                        .text_size(px(14.))
+                                        .text_color(rgb(0x85858b))
+                                        .child(locale::branches("list.empty")),
+                                )
+                            }
+                        })
+                        .children(self.groups.iter().map(|(remote, group)| {
+                            self.group(remote.as_deref(), group, state, cx)
+                        })),
+                )
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BranchInfo, BranchKind, group_branches};
+
+    #[test]
+    fn sidebar_hides_matching_remote_tips_and_keeps_one_folder_level() {
+        let branch = |name: &str, kind| BranchInfo {
+            name: name.into(),
+            kind,
+            is_current: name == "main",
+            upstream: None,
+            ahead: 0,
+            behind: 0,
+            last_commit_sha: String::new(),
+            last_commit_time: 0,
+        };
+        let groups = group_branches(vec![
+            branch("feature/login/nested", BranchKind::Local),
+            branch("main", BranchKind::Local),
+            branch("origin/main", BranchKind::Remote),
+            branch("origin/team/topic", BranchKind::Remote),
+            branch("origin/feature/login/nested", BranchKind::Remote),
+            branch("upstream/other", BranchKind::Remote),
+        ]);
+        let local = &groups[&None];
+        assert_eq!(local.len(), 2);
+        assert!(local.roots[0].is_current);
+        assert_eq!(local.folders["feature"][0].name, "feature/login/nested");
+        let origin = &groups[&Some("origin".into())];
+        assert_eq!(origin.len(), 1);
+        assert_eq!(origin.folders["team"][0].name, "origin/team/topic");
+        assert_eq!(
+            groups[&Some("upstream".into())].roots[0].name,
+            "upstream/other"
+        );
+    }
+}

@@ -725,3 +725,11 @@ Windows 的 GPUI 回放通过 Apply、Apply & delete、Delete 和未选条目保
 ## 第八十七步 · Windows Stash 恢复和删除托管回放结果
 
 `1027807` 的 Windows v0.12.2 与 GPUI 完整通过。双端均验证 Apply 保留条目、脏工作树提示的初始 Enter 取消、显式继续后保留工作树原有文件、删除框的初始 Enter 取消，以及确认删除只影响选中的条目。实际 OID、工作树、Beacon 和预览数据库均核对通过。macOS 仍待回放。[托管结果](linux-stash-actions/hosted-result.json) · [Windows 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46314652089/job/141508664009)
+
+## 第八十八步 · GPUI Branches 侧栏与只读定位
+
+Branches 位于 Repo health 和 Stash 之间。按原版显示本地组、远程组和首层前缀文件夹，隐藏与本地分支短名相同的远程条目。切库后恢复分组展开状态，当前仓库的分支选中状态重新初始化。选中行显示短 SHA 和日期，或上游分支。Linux 1200 × 800 双端采样中，Branches、LOCAL、main、HEAD、feature、ORIGIN 和 Stash 的文字中心纵坐标相差至多 1 px。字形宽度和辅助边距仍需继续对照。[GPUI 默认布局](linux-branches/gpui-branches-default.png) · [双端结果](linux-branches/result.json)
+
+在 Changes 单击本地分支回到 History 并选择正确提交，按 Enter 选择远程分支也能定位。两端回放使用同一对本地和远程 tip，逐步检查 HEAD、引用、暂存区、工作树、Beacon 和预览数据库。标题折叠后按 Enter 重开。单独变更当前分支 upstream 且 tip 不变时，GPUI 刷新上游文案。仓库读取失败显示 Error，使用辅助功能切到 Beacon 后旧错误框关闭，Beacon 保留选中和键盘焦点。[本地定位](linux-branches/gpui-local-tip.png) · [远程定位](linux-branches/gpui-remote-tip.png) · [读取错误](linux-branches/gpui-read-error.png)
+
+本步验证 Linux 的只读交互。双击切分支、分支右键操作和 Windows、macOS 回放仍待接入。GPUI Clippy、24 项原生测试和构建通过。

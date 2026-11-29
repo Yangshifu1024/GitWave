@@ -40,10 +40,21 @@ macro_rules! messages {
 }
 
 pub fn graph(key: &str) -> &'static str {
-    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    TEXT.get_or_init(|| messages!("branches"))["branches"]["graph"][key]
+    branch_messages()["graph"][key]
         .as_str()
         .expect("bundled history message")
+}
+
+fn branch_messages() -> &'static serde_json::Value {
+    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    &TEXT.get_or_init(|| messages!("branches"))["branches"]
+}
+
+pub fn branches(key: &str) -> &'static str {
+    key.split('.')
+        .fold(branch_messages(), |node, part| &node[part])
+        .as_str()
+        .expect("bundled branch message")
 }
 
 pub fn graph_count(key: &str, count: usize) -> String {

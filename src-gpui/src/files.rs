@@ -5,7 +5,7 @@ use icu_locale_core::Locale;
 use indexmap::IndexMap;
 use std::{collections::HashSet, sync::OnceLock};
 
-fn file_collator() -> &'static CollatorBorrowed<'static> {
+pub(crate) fn name_collator() -> &'static CollatorBorrowed<'static> {
     static COLLATOR: OnceLock<CollatorBorrowed<'static>> = OnceLock::new();
     COLLATOR.get_or_init(|| {
         let locale = crate::locale::system();
@@ -43,7 +43,7 @@ impl Directory {
                 }
             }
         }
-        tree.sort(file_collator());
+        tree.sort(name_collator());
         tree
     }
 
