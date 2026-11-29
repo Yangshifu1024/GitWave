@@ -537,3 +537,7 @@ GPUI 收到 Fetch 认证挑战后按发起仓库保留该操作。提示等待�
 重试固定到发起挑战的远程名称及 HTTP 来源。单远程测试完成了带凭证的 `git-upload-pack`，双远程测试的公共镜像只在首次 Fetch 访问。凭证框打开时改写 `origin` 到另一个回环端口，提交后显示远程认证服务器已变化，服务没有收到重试请求。HEAD、index、工作树和 Beacon 保留原值。[地址变更错误](linux-fetch-auth/gpui-changed-changed-error.png)
 
 在 Linux 1200 × 800 窗口，提示框均宽 480px，x374 的浅色内区为原版 y253–546、GPUI y254–545。背景模糊与字体栅格仍有差异，macOS 和 Windows 的凭证桌面回放待补齐。真实系统 keychain 的回退提示已接入，当前证据覆盖隔离 Git 凭证助手保存。[原版提示](linux-fetch-auth-baseline/tauri-auth-prompt.png) · [GPUI 提示](linux-fetch-auth/gpui-cancel-prompt.png)
+
+## 第五十三步 · Fetch 凭证桌面回放
+
+`capture-startup.py --workspace-menu --fetch-auth` 对两端分别使用隔离目录与同一组回环场景。它验证空字段 Enter、Esc 取消、重新打开、以键盘取消保存并提交、带仿真凭证传输，以及 History 刷新。操作历史须恰好有一次取消和一次成功；Git 检查包含远程跟踪引用、HEAD、index、工作树与 Beacon。回放屏蔽继承的 Git 凭证助手和代理设置，网络记录只含路径和认证结果。Linux 双端通过，macOS 与 Windows 已纳入同一托管矩阵。[回放入口](fetch_auth_replay.py)

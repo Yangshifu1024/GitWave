@@ -219,11 +219,13 @@ def main():
                          help="Compare completing a merge commit in disposable repositories")
     fixture.add_argument("--conflict-ai", action="store_true",
                          help="Compare conflict prompt review and explanation against a loopback provider")
+    fixture.add_argument("--fetch-auth", action="store_true",
+                         help="Compare Fetch credential cancellation and retry against a loopback remote")
     args = parser.parse_args()
     args.output = args.output.resolve()
     uses_fixture = (args.workspace_selection or args.index_edit or args.commit_composer
                     or args.partial_stage or args.file_context or args.gitignore_editor
-                    or args.merge_conflict or args.finish_merge or args.conflict_ai)
+                    or args.merge_conflict or args.finish_merge or args.conflict_ai or args.fetch_auth)
     if uses_fixture and sys.platform == "linux":
         with tempfile.TemporaryDirectory(prefix="gitwave-selection-profile-") as temp:
             for kind in ("DATA", "CONFIG", "CACHE", "STATE"):
@@ -368,6 +370,15 @@ def capture_profiles(args, parser):
                 save()
 
             run(args.baseline, args.candidate, database, backup, args.output, capture, save_conflict_ai)
+        if args.fetch_auth:
+            from fetch_auth_replay import run
+            phase = "fetch auth"
+
+            def save_fetch_auth(result):
+                info["fetch_auth"] = result
+                save()
+
+            run(args.baseline, args.candidate, database, backup, args.output, capture, save_fetch_auth)
     except Exception as error:
         info["failure"] = {"phase": phase, "error": f"{type(error).__name__}: {error}"}
         raise

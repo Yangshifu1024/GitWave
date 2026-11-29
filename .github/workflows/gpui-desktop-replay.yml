@@ -8,6 +8,7 @@ on:
       - ".github/workflows/gpui-desktop-replay.yml"
       - "docs/tasks/refactor-gpui-workbench/capture-startup.py"
       - "docs/tasks/refactor-gpui-workbench/conflict_ai_replay.py"
+      - "docs/tasks/refactor-gpui-workbench/fetch_auth_replay.py"
       - "docs/tasks/refactor-gpui-workbench/composer_replay.py"
       - "docs/tasks/refactor-gpui-workbench/file_context_replay.py"
       - "docs/tasks/refactor-gpui-workbench/gitignore_editor_replay.py"
@@ -25,6 +26,7 @@ on:
       - "src-gpui/src/composer.rs"
       - "src-gpui/src/discard.rs"
       - "src-gpui/src/file_context.rs"
+      - "src-gpui/src/fetch_auth.rs"
       - "src-gpui/src/gitignore_editor.rs"
       - "src-gpui/src/conflicts.rs"
       - "src-gpui/src/conflicts/**"
@@ -35,7 +37,9 @@ on:
       - "src-gpui/src/repository.rs"
       - "src-tauri/core/src/infrastructure/git/health.rs"
       - "src-tauri/core/src/infrastructure/git/conflict.rs"
+      - "src-tauri/core/src/infrastructure/git/credentials.rs"
       - "src-tauri/core/src/infrastructure/git/partial.rs"
+      - "src-tauri/core/src/infrastructure/git/remote.rs"
       - "src-tauri/core/src/infrastructure/git/working_copy.rs"
       - "src-tauri/core/src/application/use_cases.rs"
       - "src/i18n/locales/en/health.json"
@@ -51,7 +55,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, windows-latest]
-        scenario: [workspace-selection, index-edit, commit-composer, partial-stage, file-context, gitignore-editor, merge-conflict, finish-merge, conflict-ai]
+        scenario: [workspace-selection, index-edit, commit-composer, partial-stage, file-context, gitignore-editor, merge-conflict, finish-merge, conflict-ai, fetch-auth]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
