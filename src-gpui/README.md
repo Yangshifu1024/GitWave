@@ -1,6 +1,6 @@
 # GitWave GPUI 工作台预览
 
-此入口使用 GPUI Kit 0.11.0 和共享的 `gitwave-core`，供 v0.12.2 的桌面对照测试使用。现阶段可从 Workspace 切换仓库、翻页浏览 History、查看提交及其文件 diff。稳定版仍由 Tauri 入口构建。
+此入口使用 GPUI Kit 0.11.0 和共享的 `gitwave-core`，供 v0.12.2 的桌面对照测试使用。现阶段可从 Workspace 切换仓库、翻页浏览 History、查看提交及其文件 diff，或进入 Changes 浏览真实 index 和工作树差异。稳定版仍由 Tauri 入口构建。
 
 ## 运行
 
@@ -14,7 +14,7 @@
 cargo run --locked --manifest-path src-gpui/Cargo.toml -- /path/to/replay.db
 ```
 
-预览以 SQLite 只读模式打开文件，选择、折叠和滚动状态保存在当前进程中。点击仓库标签、commit、文件树和 diff 模式按钮可走完整条读取路径。两根 5px 分隔条支持鼠标拖动、双击复位、Tab 聚焦、方向键和 Shift + 方向键调节，Home 恢复默认，End 调到上限。比例保存在用户配置目录下独立的 `GitWave-GPUI-Preview/layout.db`，切库与重启都会恢复。每个仓库有独立的 History 视图，后台任务按原仓库和选择请求更新结果。
+预览以 SQLite 只读模式打开文件，选择、折叠和滚动状态保存在当前进程中。点击仓库标签、commit、文件树和 diff 模式按钮可走完整条读取路径。工作台的 5px 分隔条支持鼠标拖动、双击复位、Tab 聚焦、方向键和 Shift + 方向键调节，Home 恢复默认，End 调到上限。比例保存在用户配置目录下独立的 `GitWave-GPUI-Preview/layout.db`，切库与重启都会恢复。每个仓库保留自己的模式、提交、工作区文件和 diff 选择。Changes 对当前仓库每两秒刷新，支持方向键、Home / End、Ctrl 或 Command 多选、Shift 范围选择和 Focus diff。
 
 ## 验证
 

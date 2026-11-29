@@ -11,7 +11,7 @@ use crate::diff::Patch;
 use gpui_kit::{prelude::*, *};
 use std::{collections::HashSet, sync::Arc};
 
-fn icon(name: &str, size: f32) -> impl IntoElement + use<> {
+pub fn icon(name: &str, size: f32) -> impl IntoElement + use<> {
     svg()
         .path(format!("icons/{name}.svg"))
         .size(px(size))
@@ -405,18 +405,26 @@ impl History {
                     .child(details.message_full.trim().to_owned()),
             )
             .child(
-                div().flex_1().min_h_0().child(split::panes(
-                    Divider::Files,
-                    &self.layout,
-                    div()
-                        .id("files")
-                        .size_full()
-                        .overflow_y_scroll()
-                        .children(files),
-                    self.diff(cx),
-                    window,
-                    cx,
-                )),
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(if self.layout.read(cx).focused {
+                        self.diff(cx)
+                    } else {
+                        split::panes(
+                            Divider::Files,
+                            &self.layout,
+                            div()
+                                .id("files")
+                                .size_full()
+                                .overflow_y_scroll()
+                                .children(files),
+                            self.diff(cx),
+                            window,
+                            cx,
+                        )
+                        .into_any_element()
+                    }),
             )
             .into_any_element()
     }
@@ -435,58 +443,16 @@ impl History {
                 })
                 .into_any_element();
         };
-        let toolbar = div()
-            .h(px(40.))
-            .flex_none()
-            .px_3()
-            .flex()
-            .items_center()
-            .gap_2()
-            .border_b_1()
-            .border_color(rgb(0xdbdbdd))
-            .bg(rgb(0xf4f4f5))
-            .child(
-                div()
-                    .min_w_0()
-                    .flex_1()
-                    .truncate()
-                    .child(self.file.clone().unwrap_or_default()),
-            )
-            .child(
-                div()
-                    .text_color(rgb(0x16924b))
-                    .child(format!("+{}", preview.additions)),
-            )
-            .child(
-                div()
-                    .text_color(rgb(0xd22f48))
-                    .child(format!("-{}", preview.deletions)),
-            )
-            .child(
-                div()
-                    .id("diff-mode")
-                    .role(Role::Button)
-                    .aria_label(if self.split {
-                        "Unified view"
-                    } else {
-                        "Split view"
-                    })
-                    .p_1()
-                    .child(icon(if self.split { "square" } else { "columns-2" }, 14.))
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        view.split = !view.split;
-                        cx.notify();
-                    })),
-            );
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .child(toolbar)
-            .when(preview.too_large, |d| d.child("File too large to preview"))
-            .when(preview.truncated, |d| d.child("Diff truncated"))
-            .child(div().flex_1().min_h_0().child(preview.render(self.split)))
-            .into_any_element()
+        crate::diff::viewer(
+            preview,
+            self.file.clone().unwrap_or_default(),
+            None,
+            self.split,
+            cx.listener(|view, _, _, cx| {
+                view.split = !view.split;
+                cx.notify();
+            }),
+        )
     }
 }
 
@@ -528,6 +494,9 @@ impl Render for History {
                 )
             });
         let inspector = self.inspector(window, cx);
-        split::panes(Divider::History, &self.layout, list, inspector, window, cx)
+        if self.layout.read(cx).focused {
+            return inspector;
+        }
+        split::panes(Divider::History, &self.layout, list, inspector, window, cx).into_any_element()
     }
 }

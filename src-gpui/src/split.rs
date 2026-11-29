@@ -8,6 +8,8 @@ use std::{collections::HashMap, path::Path, sync::mpsc, thread};
 pub enum Divider {
     History,
     Files,
+    Navigator,
+    ChangesFiles,
 }
 
 impl Divider {
@@ -15,19 +17,27 @@ impl Divider {
         match self {
             Self::History => "history-details",
             Self::Files => "history-files",
+            Self::Navigator => "navigator",
+            Self::ChangesFiles => "changes-files",
         }
     }
     fn label(self) -> &'static str {
         match self {
             Self::History => "Resize history and details",
-            Self::Files => "Resize file list",
+            Self::Files | Self::ChangesFiles => "Resize file list",
+            Self::Navigator => "Resize sidebar",
         }
     }
     fn limits(self) -> (f32, f32, f32) {
         match self {
             Self::History => (22., 42., 72.),
             Self::Files => (16., 24., 48.),
+            Self::Navigator => (15., 19., 32.),
+            Self::ChangesFiles => (28., 36., 58.),
         }
+    }
+    fn horizontal(self) -> bool {
+        self != Self::History
     }
     fn default(self) -> f32 {
         self.limits().1
@@ -42,11 +52,11 @@ impl Divider {
     }
     fn keypress(self, key: &str, shift: bool, current: f32) -> Option<f32> {
         let step = if shift { 10. } else { 2. };
-        let value = match (self, key) {
+        let value = match (self.horizontal(), key) {
             (_, "home") => self.default(),
             (_, "end") => self.limits().2,
-            (Self::Files, "left") | (Self::History, "up") => current - step,
-            (Self::Files, "right") | (Self::History, "down") => current + step,
+            (true, "left") | (false, "up") => current - step,
+            (true, "right") | (false, "down") => current + step,
             _ => return None,
         };
         Some(self.clamp(value))
@@ -67,20 +77,12 @@ impl Drop for Writer {
     }
 }
 
+#[derive(Default)]
 pub struct Layout {
-    history: f32,
-    files: f32,
+    ratios: HashMap<Divider, f32>,
+    pub sidebar_hidden: bool,
+    pub focused: bool,
     writer: Option<Writer>,
-}
-
-impl Default for Layout {
-    fn default() -> Self {
-        Self {
-            history: Divider::History.default(),
-            files: Divider::Files.default(),
-            writer: None,
-        }
-    }
 }
 
 impl Layout {
@@ -105,8 +107,15 @@ impl Layout {
                 .optional()?;
             Ok(value.map_or(id.default(), |v| id.clamp(v)))
         };
-        let history = read(Divider::History)?;
-        let files = read(Divider::Files)?;
+        let mut ratios = HashMap::new();
+        for id in [
+            Divider::History,
+            Divider::Files,
+            Divider::Navigator,
+            Divider::ChangesFiles,
+        ] {
+            ratios.insert(id, read(id)?);
+        }
         let (sender, updates) = mpsc::channel::<(Divider, f32)>();
         let worker = thread::Builder::new()
             .name("preview layout preferences".into())
@@ -127,30 +136,27 @@ impl Layout {
                 }
             })?;
         Ok(Self {
-            history,
-            files,
+            ratios,
             writer: Some(Writer {
                 sender: Some(sender),
                 worker: Some(worker),
             }),
+            ..Self::default()
         })
     }
 
     fn ratio(&self, id: Divider) -> f32 {
-        match id {
-            Divider::History => self.history,
-            Divider::Files => self.files,
-        }
+        self.ratios
+            .get(&id)
+            .copied()
+            .unwrap_or_else(|| id.default())
     }
     fn set(&mut self, id: Divider, ratio: f32, cx: &mut Context<Self>) {
         let value = id.clamp(ratio);
         if value == self.ratio(id) {
             return;
         }
-        match id {
-            Divider::History => self.history = value,
-            Divider::Files => self.files = value,
-        }
+        self.ratios.insert(id, value);
         if let Some(sender) = self.writer.as_ref().and_then(|w| w.sender.as_ref()) {
             let _ = sender.send((id, value));
         }
@@ -166,7 +172,7 @@ pub fn panes(
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
-    let horizontal = id == Divider::Files;
+    let horizontal = id.horizontal();
     let (min, _, max) = id.limits();
     let ratio = layout.read(cx).ratio(id);
     let for_keys = layout.clone();

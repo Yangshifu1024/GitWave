@@ -208,6 +208,65 @@ impl Patch {
     }
 }
 
+pub fn viewer(
+    preview: &Arc<Patch>,
+    path: String,
+    staged: Option<bool>,
+    split: bool,
+    toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    use crate::history::icon;
+    let toolbar = div()
+        .h(px(40.))
+        .flex_none()
+        .px_3()
+        .flex()
+        .items_center()
+        .gap_2()
+        .border_b_1()
+        .border_color(rgb(0xdbdbdd))
+        .bg(rgb(0xf4f4f5))
+        .child(div().min_w_0().flex_1().truncate().child(path))
+        .when_some(staged, |bar, staged| {
+            bar.child(
+                div()
+                    .text_size(px(10.))
+                    .child(if staged { "STAGED" } else { "UNSTAGED" }),
+            )
+        })
+        .child(
+            div()
+                .text_color(rgb(0x16924b))
+                .child(format!("+{}", preview.additions)),
+        )
+        .child(
+            div()
+                .text_color(rgb(0xd22f48))
+                .child(format!("-{}", preview.deletions)),
+        )
+        .child(
+            div()
+                .id("diff-mode")
+                .focusable()
+                .tab_stop(true)
+                .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
+                .role(Role::Button)
+                .aria_label(if split { "Unified view" } else { "Split view" })
+                .p_1()
+                .child(icon(if split { "square" } else { "columns-2" }, 14.))
+                .on_click(toggle),
+        );
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .child(toolbar)
+        .when(preview.too_large, |d| d.child("File too large to preview"))
+        .when(preview.truncated, |d| d.child("Diff truncated"))
+        .child(div().flex_1().min_h_0().child(preview.render(split)))
+        .into_any_element()
+}
+
 #[cfg(test)]
 mod tests {
     use super::changed;

@@ -2,16 +2,19 @@
 
 mod data;
 mod diff;
+mod file_selection;
 mod files;
 mod graph;
 mod history;
+mod repository;
 mod split;
 
 use anyhow::{Context as _, Result};
 use data::Catalog;
 use gitwave_core::domain::workspace::RepoStatus;
 use gpui_kit::{prelude::*, *};
-use history::{History, Repository};
+use history::Repository;
+use repository::RepoView;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -23,7 +26,7 @@ struct Workbench {
     workspace: usize,
     active: Option<usize>,
     // Entities survive tab switches. A result for Atlas can only update Atlas.
-    sessions: HashMap<(usize, usize), Entity<History>>,
+    sessions: HashMap<(usize, usize), Entity<RepoView>>,
     last_repo: HashMap<usize, usize>,
 }
 
@@ -42,6 +45,7 @@ impl Workbench {
     }
 
     fn select_workspace(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.deactivate(cx);
         self.workspace = index;
         self.active = None;
         if let Some(ws) = self.catalog.workspaces.get(index) {
@@ -63,15 +67,29 @@ impl Workbench {
         cx.notify();
     }
 
+    fn deactivate(&mut self, cx: &mut Context<Self>) {
+        if let Some(view) = self
+            .active
+            .take()
+            .and_then(|i| self.sessions.get(&(self.workspace, i)))
+        {
+            view.update(cx, |v, _| v.deactivate());
+        }
+    }
+
     fn select_repo(&mut self, index: usize, cx: &mut Context<Self>) {
         let ws = &self.catalog.workspaces[self.workspace];
         let repo = &ws.repos[index];
         if repo.status == RepoStatus::Missing {
             return;
         }
+        self.deactivate(cx);
+        let ws = &self.catalog.workspaces[self.workspace];
+        let repo = &ws.repos[index];
         self.active = Some(index);
         self.last_repo.insert(self.workspace, index);
-        self.sessions
+        let view = self
+            .sessions
             .entry((self.workspace, index))
             .or_insert_with(|| {
                 let target = Repository {
@@ -79,8 +97,9 @@ impl Workbench {
                     workspace: ws.id.clone(),
                     repo: repo.id.clone(),
                 };
-                cx.new(|cx| History::new(target, self.layout.clone(), cx))
+                cx.new(|cx| RepoView::new(target, self.layout.clone(), cx))
             });
+        view.update(cx, |v, cx| v.activate(cx));
         cx.notify();
     }
 }
@@ -89,7 +108,7 @@ impl Render for Workbench {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut tabs = div()
             .id("repos")
-            .h(px(32.))
+            .h(px(33.))
             .flex_none()
             .flex()
             .overflow_x_scroll()

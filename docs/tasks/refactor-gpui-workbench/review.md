@@ -27,3 +27,11 @@ Linux 1200 × 800 客户区对照了两根 5px 分隔条。鼠标按下后只移
 同机逐点对照显示，键盘聚焦时 5 个像素均为 #0485f7，悬停时两侧为 #dbdbdd、中间 3 个像素为 #0485f7。两张图保留完整窗口以说明被测控件的位置，整页布局仍在迁移。[Tauri 键盘焦点](linux-split/tauri-keyboard-focus.png) · [GPUI 键盘焦点](linux-split/final-keyboard-focus.png)
 
 Linux 的 make check、新入口格式、Clippy、6 项单测与构建通过。上一步提交 c229259 的三平台构建与测试全部通过。[GitHub Actions](https://github.com/Yangshifu1024/GitWave/actions/runs/46258383957)
+
+## 第六步 · 工作台导航与只读 Changes
+
+Linux 默认窗口的导航分隔条 x=227–231、History 分隔条 y=386–390、文件分隔条 x=463–467、状态栏顶 y=768 与 Tauri 基准一致。导航栏可隐藏和恢复，也能在两个模式中聚焦和还原 diff。工作区文件按 index 和工作树分组，按实际路径去重显示计数。Atlas 的 checklist.txt 显示两个未暂存 hunk，notes.txt 显示未跟踪正文，README.md 显示已暂存修改。Beacon 工作树为空。来回切库、切换模式或还原布局后，再次看到原先选中的文件和 diff。
+
+工作区读取、轮询与文件 diff 绑定到 Workspace 和 repo；只轮询当前仓库。两个文件组各自保留键盘焦点与多选，支持方向键、Home / End、空格、Shift、Ctrl 或 Command。审查和桌面回放发现原生入口最初缺少组内焦点、外部工作树刷新和 History 图标；已接入两秒刷新并使用与旧版相同的 Lucide 图形。[键盘移动焦点](linux-changes/ctrl-down.png) · [外部修改后的正文](linux-changes/external-content.png) · [切到干净仓库](linux-changes/beacon-empty.png)
+
+Linux 项目全量检查、GPUI 格式、Clippy、8 项单测和构建通过。此步骤覆盖只读导航，标题栏菜单、导航下方工具、Changes 的写入按钮和编辑器、状态栏操作历史等仍有差异。上一步 2489c76 的三端 CI 已通过。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46259068427)
