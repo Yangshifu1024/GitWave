@@ -38,8 +38,12 @@ def navigate(click, press, wait_for, content_crop, seen):
     click("history")
     wait_for("atlas-boundary-selection", [(details, ("atlas checkpoint", "sequence.txt"))])
     press("end")
-    wait_for("atlas-end", [(graph, ("initialize atlas", "end of history", "315 commits"))],
-             forbidden=("review bilingual wording",))
+    footer = re.compile(r"\bend of history\W+(\d+) commits\b")
+    wait_for("atlas-end", [(graph, ("initialize atlas",))],
+             forbidden=("review bilingual wording",),
+             accept_text=lambda texts: footer.search(texts[0]))
+    displayed_count = int(footer.search(seen["atlas-end"][0]).group(1))
+    seen["atlas-footer-count"] = displayed_count
     click("history")
     second_page = re.compile(r"\batlas checkpoint (00[2-9]|01[0-5])\b")
     wait_for("atlas-lower-selection", [(details, ("sequence.txt",))],
@@ -49,6 +53,9 @@ def navigate(click, press, wait_for, content_crop, seen):
     wait_for("atlas-home", [(subjects, head),
                            (details, (selected, "sequence.txt"))],
              forbidden=("initialize atlas", "end of history"))
+    # Capture the remaining navigation even if a release miscounts the last page.
+    if displayed_count != 315:
+        raise RuntimeError(f"History footer displays {displayed_count} commits for a 315-commit fixture")
 
 
 def atlas_state(path):

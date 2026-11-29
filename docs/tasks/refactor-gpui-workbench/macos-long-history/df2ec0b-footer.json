@@ -1,0 +1,46 @@
+{
+  "baseline": "v0.12.2",
+  "candidate": "df2ec0b8da522ea5f1aa7266a4b519f2f40d0429",
+  "system": "macOS-15.8.2-arm64-arm-64bit",
+  "atlas_digests": {
+    "before": {
+      "head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+      "branch": "main",
+      "count": 315,
+      "refs": "6d3824997d80639be3eff00ecfcaefbf821640000f80e5d7eba4d616e9fc6f47",
+      "index_entries": "290aae87201d60aa46e0d4b72fe218bf80c9cb89cd7cfbda76541e5927c587f7",
+      "unstaged_diff": "12a3eb186ff2c365a592c322ea152595cbb8b530ef98e8dc80f76748f27d2e91",
+      "worktree_status": "800f2807f0e2c688ab178471254ee47292d08b5bba9de2009e461545eb3fc97d",
+      "untracked_note": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+    },
+    "tauri": {
+      "head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+      "branch": "main",
+      "count": 315,
+      "refs": "6d3824997d80639be3eff00ecfcaefbf821640000f80e5d7eba4d616e9fc6f47",
+      "index_entries": "290aae87201d60aa46e0d4b72fe218bf80c9cb89cd7cfbda76541e5927c587f7",
+      "unstaged_diff": "12a3eb186ff2c365a592c322ea152595cbb8b530ef98e8dc80f76748f27d2e91",
+      "worktree_status": "800f2807f0e2c688ab178471254ee47292d08b5bba9de2009e461545eb3fc97d",
+      "untracked_note": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+    },
+    "gpui": {
+      "head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+      "branch": "main",
+      "count": 315,
+      "refs": "6d3824997d80639be3eff00ecfcaefbf821640000f80e5d7eba4d616e9fc6f47",
+      "index_entries": "290aae87201d60aa46e0d4b72fe218bf80c9cb89cd7cfbda76541e5927c587f7",
+      "unstaged_diff": "12a3eb186ff2c365a592c322ea152595cbb8b530ef98e8dc80f76748f27d2e91",
+      "worktree_status": "800f2807f0e2c688ab178471254ee47292d08b5bba9de2009e461545eb3fc97d",
+      "untracked_note": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+    }
+  },
+  "footer_displayed": {
+    "tauri": 330,
+    "gpui": 315
+  },
+  "tauri_error": "RuntimeError: atlas-end: expected [('initialize atlas', 'end of history', '315 commits')], saw ['\u2014 atlas checkpoint 009 b736916 gitwave fixture atlas checkpoint 008 7861ef@ gitwave fixture atlas checkpoint 007 566e824 gitwave fixture atlas checkpoint 006 dfa509d gitwave fixture atlas checkpoint 005 65c8bfa gitwave fixture atlas checkpoint 004 ee74fd5 gitwave fixture 3d5f276 gitwave fixture atlas checkpoint 003 atlas checkpoint 002 6c8667e gitwave fixture initialize atlas a62afa6 gitwave fixture end of history - 330 commits']",
+  "gpui_home": [
+    "review bilingual wording if merge bilingual greeting describe atlas add bilingual greeting atlas checkpoint 311 i et ee eer",
+    "use as comparison base compare to selected commit path history > atlas checkpoint 009 b736916 gitwave fixture jan 1, 2024, 12:09 am changed files 1 sequence.txt () sequence. txt @@ -1,1 +1,1 @@ 1 8 1 9"
+  ]
+}

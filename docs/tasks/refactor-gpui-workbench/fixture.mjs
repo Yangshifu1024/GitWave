@@ -1,6 +1,5 @@
 // Create disposable repositories for the desktop workbench parity replay.
 import { execFileSync } from "node:child_process";
-import { devNull } from "node:os";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
@@ -11,12 +10,14 @@ if (!target || extra.length) {
   process.exit(2);
 }
 const root = resolve(target);
+// Git for Windows rejects the Win32 device path returned by node:os.devNull.
+const emptyConfig = join(root, ".empty-git-config");
 const env = Object.fromEntries(
   Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith("GIT_")),
 );
 Object.assign(env, {
   GIT_CONFIG_NOSYSTEM: "1",
-  GIT_CONFIG_GLOBAL: devNull,
+  GIT_CONFIG_GLOBAL: emptyConfig,
   GIT_ATTR_NOSYSTEM: "1",
 });
 
@@ -29,8 +30,8 @@ function init(name) {
   mkdirSync(dir);
   git(dir, ["init", "--quiet", "--initial-branch=main", "--object-format=sha1", "--template="]);
   git(dir, ["config", "core.autocrlf", "false"]);
-  git(dir, ["config", "core.attributesFile", devNull]);
-  git(dir, ["config", "core.excludesFile", devNull]);
+  git(dir, ["config", "core.attributesFile", emptyConfig]);
+  git(dir, ["config", "core.excludesFile", emptyConfig]);
   return dir;
 }
 
@@ -130,6 +131,7 @@ function createBeacon() {
 // Atomically claim a new directory before writing. A repeated run leaves it intact.
 mkdirSync(root);
 try {
+  writeFileSync(emptyConfig, "");
   createAtlas();
   createBeacon();
   for (const name of ["Atlas", "Beacon"]) {

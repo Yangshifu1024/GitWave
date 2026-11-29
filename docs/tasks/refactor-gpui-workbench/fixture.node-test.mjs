@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { devNull, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -17,7 +17,9 @@ test("both desktop entries can replay identical Git data in separate directories
   env.XDG_CONFIG_HOME = join(root, "config");
   mkdirSync(join(env.XDG_CONFIG_HOME, "git"), { recursive: true });
   writeFileSync(join(env.XDG_CONFIG_HOME, "git", "ignore"), "notes.txt\n");
-  Object.assign(env, { GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1" });
+  const emptyConfig = join(root, "empty-global-config");
+  writeFileSync(emptyConfig, "");
+  Object.assign(env, { GIT_CONFIG_GLOBAL: emptyConfig, GIT_CONFIG_NOSYSTEM: "1" });
   for (const name of ["baseline", "candidate"]) {
     const target = join(root, name);
     // Hooks, repository-local state and config from an invoking Git process must not leak in.
