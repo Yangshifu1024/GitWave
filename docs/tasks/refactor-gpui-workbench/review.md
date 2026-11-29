@@ -395,3 +395,7 @@ Linux 1200 × 800 窗口中，弹窗宽度均为 640px。以 x909 处灰度大�
 ### 部分暂存的独立桌面回放
 
 `capture-startup.py --workspace-menu --partial-stage` 在两套独立夹具上比对六个 index 状态。回放检查整块和勾选两行暂存、逐块取消暂存及自动关闭，然后注入外部文件变更，检查旧预览失败和 Retry 后的写入。每次写入都核对 HEAD、refs、工作树文件和 Git index 摘要，并检查 Beacon 与预览 catalog。Linux 两端已完成，托管工作流增加了 macOS 和 Windows 的独立作业。
+
+0afb904 的 macOS 和 Windows 部分暂存作业均通过。同一平台原版与原生版的六个 Git 状态逐项一致，恢复初态的 index 摘要均为 290aae8，Retry 后应用新预览的摘要均为 a7bc1d8。macOS 证据来自 macOS 15 arm64，Windows 证据来自 Windows Server 2025 托管桌面。图像保留用于后续字体、配色、焦点和窗口尺寸的比对。[macOS 结果](macos-partial-stage/result.json) · [Windows 结果](windows-partial-stage/result.json) · [托管回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46289971940)
+
+41695a0 已通过 Linux、macOS、Windows 原生构建、Clippy 和 21 项原生测试。现有的六项 macOS、Windows 工作区、文件级暂存及普通提交与 Amend 回放均通过。[原生三端检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46289761669) · [既有桌面场景复验](https://github.com/Yangshifu1024/GitWave/actions/runs/46289761668)
