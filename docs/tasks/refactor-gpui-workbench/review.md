@@ -795,3 +795,9 @@ GPUI 侧栏双击先获取当前仓库的切换计划。Linux 双端从 `main` �
 远程分支行支持右键与 Shift+F10。Linux 双端回放核对了初始 Down、Tab 和 Home、End 的焦点顺序，键盘复制后系统剪贴板为 `origin/team/topic`。Esc、复制和点击菜单外侧归焦到触发行。点击 Beacon 标签时第一次关闭菜单，仓库选择保持原值。Checkout 沿用双击的切换确认和写入入口，取消保留工作树文件，干净切换创建本地分支并跟踪同一个上游。回放核对目标提交、index、工作树、Beacon 与预览数据库。[菜单](linux-remote-branch-menu/gpui-remote-menu.png) · [键盘打开](linux-remote-branch-menu/gpui-keyboard-open.png) · [复制反馈](linux-remote-branch-menu/gpui-copied-status.png) · [双端结果](linux-remote-branch-menu/result.json)
 
 在 1200 × 800 的 Linux 窗口中，两端菜单边框的尺寸、颜色与鼠标相对位置一致，分隔线边界一致。文字栅格化、阴影和辅助功能中的菜单根节点仍有差异。文件和远程分支菜单共用弹层绘制与键盘导航。文件右键的忽略、丢弃和取消回放通过。通过辅助功能在两类菜单之间切换时只打开一个菜单，Esc 后归焦到最新触发行；打开其他对话框或切库会关闭菜单。本地分支菜单以及 Windows、macOS 的桌面回放仍待接入。[切换确认](linux-remote-branch-menu/gpui-dirty-remote-menu-confirmation.png) · [切换结果](linux-remote-branch-menu/gpui-remote-checked-out.png)
+
+## 第九十九步 · 原版重命名与上游设置基准
+
+Linux v0.12.2 的 Rename Branch 打开时聚焦输入框，预填完整名称。输入新名称后按 Esc，分支引用和 index 保持原值。尝试重命名为已存在的 `main` 时，错误显示在输入框下方，引用保持原值。从错误状态修改为 `feature/relabeled` 后按 Enter，重命名成功，原提交和上游继续关联到新分支。[默认输入](linux-local-branch-metadata-baseline/tauri-rename-default.png) · [重名错误](linux-local-branch-metadata-baseline/tauri-rename-existing-error.png) · [成功结果](linux-local-branch-metadata-baseline/tauri-renamed-result.png)
+
+Tracking 的选项包括 No upstream、已被侧栏隐藏的 `origin/main` 和 `origin/team/topic`。为 `feature/localize` 设置 `origin/team/topic` 后，Git 查询到相同上游；重命名后打开 Tracking，当前说明和选中值仍为该上游。选择 No upstream 后，原 `.remote` 和 `.merge` 配置项均移除。回放验证 Atlas 的 HEAD、index 和工作树，Beacon 的引用与工作树状态，以及预览数据库。[选项](linux-local-branch-metadata-baseline/tauri-tracking-options.png) · [重命名后回显](linux-local-branch-metadata-baseline/tauri-tracking-prefilled.png) · [回放结果](linux-local-branch-metadata-baseline/result.json)
