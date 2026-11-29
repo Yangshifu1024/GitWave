@@ -343,3 +343,11 @@ e2ec32f 的 Windows 和 macOS 托管回放均通过。两平台原版与 GPUI �
 在两套独立的 Linux Atlas 夹具完成七项写入。逐项比对 index 条目与 blob、porcelain、三个文件的字节及 HEAD。两端先取消 README 暂存，再用多选暂存 checklist 和 notes，用行图标暂存 README，然后取消多选项、全组暂存、全组取消和行图标恢复初态。另以测试专用 index.lock 验证失败弹窗、初始 Enter 保持、Tab 后 Enter 关闭、切到干净 Beacon、切回 Atlas 解锁重试并恢复。最终两端都记录 9 条成功和 1 条失败，预览 SQLite 副本和 Git 初始状态通过摘要复核。[索引与错误结果](linux-index-edits/result.json) · [原版暂存结果](linux-index-edits/tauri-stage-all.png) · [原生暂存结果](linux-index-edits/gpui-stage-all.png) · [原版操作历史](linux-index-edits/tauri-failure-and-retry-log.png) · [原生操作历史](linux-index-edits/gpui-failure-and-retry-log.png)
 
 当前 Changes 仍缺少提交编辑区与 More 菜单，导致 Staged 分组的纵向位置及 Stage All 的横向位置与原版不同。错误弹窗已对齐文本和宽度，关闭按钮和背景模糊仍有差异。文件级动作的 macOS、Windows 窗口回放，以及写入仍在执行时切库的受控时序验证待补。
+
+5418ed5 已通过 Linux、macOS、Windows 的 GPUI 格式、Clippy、19 项原生测试和构建，macOS 与 Windows 也重新完成工作区、操作历史、仓库健康和长 History 回放。[原生三端检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46283118988) · [既有桌面场景复验](https://github.com/Yangshifu1024/GitWave/actions/runs/46283119081)
+
+### 文件暂存的独立桌面回放
+
+`capture-startup.py --index-edit` 为原版和预览分别生成数据库和同内容的 Atlas、Beacon，逐步验证三种文件级入口。回放在每步复核 Git index 的 blob、HEAD、工作树文件和分组可见计数，最后对照七条操作历史的仓库、动作顺序和成功状态。托管工作流分别跑工作区场景和文件暂存场景。
+
+Linux 在两套独立夹具上通过自动回放，按 Shift 选中 checklist 和 notes 后，原版与 GPUI 的七次 index 写入和最终状态逐项一致。工作区与长 History 场景在复用坐标转换后也通过 Linux 复测。

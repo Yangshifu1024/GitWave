@@ -200,16 +200,20 @@ def main():
     parser.add_argument("candidate", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--workspace-menu", action="store_true")
-    parser.add_argument("--workspace-selection", action="store_true",
-                        help="Seed the first-launch test account with four disposable repositories")
+    fixture = parser.add_mutually_exclusive_group()
+    fixture.add_argument("--workspace-selection", action="store_true",
+                         help="Replay the selection and History UI in disposable repositories")
+    fixture.add_argument("--index-edit", action="store_true",
+                         help="Compare staged files using independent disposable repositories")
     args = parser.parse_args()
     args.output = args.output.resolve()
-    if args.workspace_selection and sys.platform == "linux":
+    uses_fixture = args.workspace_selection or args.index_edit
+    if uses_fixture and sys.platform == "linux":
         with tempfile.TemporaryDirectory(prefix="gitwave-selection-profile-") as temp:
             for kind in ("DATA", "CONFIG", "CACHE", "STATE"):
                 os.environ[f"XDG_{kind}_HOME"] = str(Path(temp) / kind.lower())
             return capture_profiles(args, parser)
-    if args.workspace_selection:
+    if uses_fixture:
         runner_temp = os.environ.get("RUNNER_TEMP")
         hosted = os.environ.get("GITWAVE_REPLAY_RUNNER_KIND") == "github-hosted"
         if not (os.environ.get("GITHUB_ACTIONS") == "true" and hosted and runner_temp
@@ -283,6 +287,15 @@ def capture_profiles(args, parser):
                 save()
 
             run(args.baseline, args.candidate, database, args.output, capture, save_selection)
+        if args.index_edit:
+            from index_replay import run
+            phase = "index edit"
+
+            def save_index_edit(result):
+                info["index_edit"] = result
+                save()
+
+            run(args.baseline, args.candidate, database, backup, args.output, capture, save_index_edit)
     except Exception as error:
         info["failure"] = {"phase": phase, "error": f"{type(error).__name__}: {error}"}
         raise

@@ -18,16 +18,18 @@ def controls(handle, pid, baseline):
         "health": (65, 182), "atlas": (32, 55), "history": (355, 122),
         "history-toolbar": (600, 92),
     }
+
+    def coordinates(target, default):
+        return target if isinstance(target, tuple) else workbench_points.get(target, default)
+
     if sys.platform == "linux":
         def check_focus():
             active = subprocess.check_output(["xdotool", "getactivewindow"], text=True).strip()
             if active != str(handle):
                 raise RuntimeError("The replay window lost keyboard focus")
 
-        def point_at(target="workspace", *, activate):
-            x, y = (345 if baseline else 65), 20
-            if target in workbench_points:
-                x, y = workbench_points[target]
+        def point_at(target="workspace", *, activate, shift=False):
+            x, y = coordinates(target, (345 if baseline else 65, 20))
             if target == "footer":
                 geometry = subprocess.check_output(
                     ["xdotool", "getwindowgeometry", "--shell", handle], text=True
@@ -40,7 +42,13 @@ def controls(handle, pid, baseline):
             time.sleep(0.25)
             check_focus()
             if activate:
-                subprocess.run(["xdotool", "click", "1"], check=True)
+                if shift:
+                    subprocess.run(["xdotool", "keydown", "Shift_L"], check=True)
+                try:
+                    subprocess.run(["xdotool", "click", "1"], check=True)
+                finally:
+                    if shift:
+                        subprocess.run(["xdotool", "keyup", "Shift_L"], check=True)
 
         def press(key):
             name = {"enter": "Return", "escape": "Escape", "down": "Down", "g": "g", "o": "o",
@@ -55,13 +63,11 @@ def controls(handle, pid, baseline):
         import win32con
         import win32gui
 
-        def point_at(target="workspace", *, activate):
+        def point_at(target="workspace", *, activate, shift=False):
             if activate and win32gui.GetForegroundWindow() != handle:
                 win32gui.SetForegroundWindow(handle)
             scale = ctypes.windll.user32.GetDpiForWindow(handle) / 96
-            x, y = (345 if baseline else 65), 20
-            if target in workbench_points:
-                x, y = workbench_points[target]
+            x, y = coordinates(target, (345 if baseline else 65, 20))
             pos = (round(x * scale), round(y * scale))
             if target == "footer":
                 pos = (round(100 * scale), win32gui.GetClientRect(handle)[3] - round(16 * scale))
@@ -84,8 +90,14 @@ def controls(handle, pid, baseline):
                 raise RuntimeError(f"The target control at {(x, y)} is covered")
             win32api.SetCursorPos((x, y))
             if activate:
-                win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0)
-                win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0)
+                if shift:
+                    win32api.keybd_event(win32con.VK_SHIFT, 0, 0, 0)
+                try:
+                    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0)
+                    win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0)
+                finally:
+                    if shift:
+                        win32api.keybd_event(win32con.VK_SHIFT, 0, win32con.KEYEVENTF_KEYUP, 0)
 
         def press(key):
             if win32gui.GetForegroundWindow() != handle:
@@ -139,15 +151,15 @@ def controls(handle, pid, baseline):
                     return entry["kCGWindowNumber"] == handle
             return False
 
-        def point_at(target="workspace", *, activate):
+        def point_at(target="workspace", *, activate, shift=False):
             entries = Quartz.CGWindowListCopyWindowInfo(
                 Quartz.kCGWindowListOptionIncludingWindow, handle
             )
             bounds = entries[0]["kCGWindowBounds"]
             if target == "footer":
                 point = (bounds["X"] + 100, bounds["Y"] + bounds["Height"] - 16)
-            elif target in workbench_points:
-                x, y = workbench_points[target]
+            elif isinstance(target, tuple) or target in workbench_points:
+                x, y = coordinates(target, (0, 0))
                 point = (bounds["X"] + x, bounds["Y"] + y + (0 if baseline else 28))
             else:
                 point = (bounds["X"] + (120 if baseline else 65),
@@ -166,6 +178,7 @@ def controls(handle, pid, baseline):
             for event_type in event_types:
                 event = Quartz.CGEventCreateMouseEvent(source, event_type, point, Quartz.kCGMouseButtonLeft)
                 if event_type != Quartz.kCGEventMouseMoved:
+                    Quartz.CGEventSetFlags(event, Quartz.kCGEventFlagMaskShift if shift else 0)
                     Quartz.CGEventSetIntegerValueField(event, Quartz.kCGMouseEventNumber, number)
                     Quartz.CGEventSetIntegerValueField(event, Quartz.kCGMouseEventClickState, 1)
                 Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
@@ -198,6 +211,24 @@ def mac_window_width(handle):
     return entries[0]["kCGWindowBounds"]["Width"]
 
 
+def client_scale(handle):
+    if sys.platform == "win32":
+        import ctypes
+        return ctypes.windll.user32.GetDpiForWindow(handle) / 96
+    return 1
+
+
+def workbench_crop(frame, bounds, *, baseline, mac_width, scale):
+    x, y = 0, 0
+    if mac_width:
+        x, y, right, _ = frame.convert("L").point(lambda value: 255 if value > 144 else 0).getbbox()
+        scale = (right - x) / mac_width
+        if not baseline:
+            y += round(28 * scale)
+    return frame.crop(tuple(origin + round(value * scale)
+                            for origin, value in zip((x, y, x, y), bounds)))
+
+
 def menu_region(image, baseline, mac_window_width=None, toolbar=False, rows=1):
     # macOS captures include a black shadow margin. Excluding it also allows OCR
     # to recover light gray disabled text. Locate the actual window on every frame.
@@ -218,7 +249,7 @@ def menu_region(image, baseline, mac_window_width=None, toolbar=False, rows=1):
     return image.crop((0, 0, w * 2 // 5, h // 4))
 
 
-def ocr_text(image, mode=11, whitelist=None):
+def ocr_text(image, mode=11, whitelist=None, *, table=False):
     crop = image.convert("L")
     scale = 4 if whitelist else 3
     crop = ImageOps.autocontrast(crop.resize((crop.width * scale, crop.height * scale)))
@@ -227,6 +258,8 @@ def ocr_text(image, mode=11, whitelist=None):
     command = ["tesseract", "stdin", "stdout", "-l", "eng", "--psm", str(mode)]
     if whitelist:
         command += ["-c", f"tessedit_char_whitelist={whitelist}"]
+    if table:
+        command.append("tsv")
     result = subprocess.run(
         command,
         input=encoded.getvalue(), capture_output=True, check=True, timeout=30,

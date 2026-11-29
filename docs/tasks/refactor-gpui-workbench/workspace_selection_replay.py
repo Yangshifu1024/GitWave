@@ -14,7 +14,9 @@ from pathlib import Path
 from PIL import ImageStat
 
 from history_replay import atlas_state, navigate as navigate_history
-from workspace_menu_replay import controls, mac_window_width, menu_region, menu_text, ocr_text
+from workspace_menu_replay import (
+    client_scale, controls, mac_window_width, menu_region, menu_text, ocr_text, workbench_crop,
+)
 
 
 def seed_catalog(database, root):
@@ -184,11 +186,9 @@ def switch_workspaces(handle, pid, target, capture, seen):
 
     # Keep black window shadows outside OCR's grayscale range on macOS.
     mac_width = mac_window_width(handle)
-    scale = 1
+    scale = client_scale(handle)
     if sys.platform == "win32":
-        import ctypes
         import win32gui
-        scale = ctypes.windll.user32.GetDpiForWindow(handle) / 96
         _, _, client_width, _ = win32gui.GetClientRect(handle)
 
     def toolbar(frame):
@@ -227,15 +227,7 @@ def switch_workspaces(handle, pid, target, capture, seen):
             wait_for(name, [(visible_name, ("observator",)), (history, (commit,))])
         else:
             wait_for(name, [(toolbar, (workspace,)), (history, (commit,))])
-    def content_crop(frame, bounds):
-        x, y, zoom = 0, 0, scale
-        if mac_width:
-            x, y, right, _ = frame.convert("L").point(lambda level: 255 if level > 144 else 0).getbbox()
-            zoom = (right - x) / mac_width
-            if not baseline:
-                y += round(28 * zoom)
-        return frame.crop(tuple(origin + round(v * zoom)
-                                for origin, v in zip((x, y, x, y), bounds)))
+    content_crop = partial(workbench_crop, baseline=baseline, mac_width=mac_width, scale=scale)
 
     def health_panel(frame):
         return content_crop(frame, (10, 194, 215, 330))

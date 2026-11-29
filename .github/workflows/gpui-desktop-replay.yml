@@ -7,6 +7,7 @@ on:
     paths:
       - ".github/workflows/gpui-desktop-replay.yml"
       - "docs/tasks/refactor-gpui-workbench/capture-startup.py"
+      - "docs/tasks/refactor-gpui-workbench/index_replay.py"
       - "docs/tasks/refactor-gpui-workbench/replay_display.py"
       - "docs/tasks/refactor-gpui-workbench/workspace_menu_replay.py"
       - "docs/tasks/refactor-gpui-workbench/workspace_selection_replay.py"
@@ -18,6 +19,8 @@ on:
       - "src-gpui/src/health.rs"
       - "src-gpui/src/repository.rs"
       - "src-tauri/core/src/infrastructure/git/health.rs"
+      - "src-tauri/core/src/infrastructure/git/working_copy.rs"
+      - "src-tauri/core/src/application/use_cases.rs"
       - "src/i18n/locales/en/health.json"
       - "src-gpui/src/status.rs"
       - "src-gpui/src/main.rs"
@@ -31,6 +34,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, windows-latest]
+        scenario: [workspace-selection, index-edit]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
@@ -62,7 +66,7 @@ jobs:
           echo "e26586c02c7b1368e597953543297d9c07666eafcf500ac79cce87c9e34ea354  $asset" | shasum -a 256 -c -
           tar -xzf "$asset" -C "$RUNNER_TEMP"
           python docs/tasks/refactor-gpui-workbench/capture-startup.py \
-            "$RUNNER_TEMP/GitWave.app/Contents/MacOS/gitwave" src-gpui/target/debug/gitwave-gpui "$RUNNER_TEMP/first-launch" --workspace-menu --workspace-selection
+            "$RUNNER_TEMP/GitWave.app/Contents/MacOS/gitwave" src-gpui/target/debug/gitwave-gpui "$RUNNER_TEMP/first-launch" --workspace-menu --${{ matrix.scenario }}
       - name: Replay Windows startup
         if: runner.os == 'Windows'
         env:
@@ -86,11 +90,11 @@ jobs:
           7z x $asset "-o$folder" -y
           $exe = @(Get-ChildItem $folder -Recurse -File -Filter gitwave.exe)
           if ($exe.Count -ne 1) { throw 'Expected one GitWave release executable' }
-          python docs/tasks/refactor-gpui-workbench/capture-startup.py $exe[0].FullName src-gpui/target/debug/gitwave-gpui.exe "$env:RUNNER_TEMP/first-launch" --workspace-menu --workspace-selection
+          python docs/tasks/refactor-gpui-workbench/capture-startup.py $exe[0].FullName src-gpui/target/debug/gitwave-gpui.exe "$env:RUNNER_TEMP/first-launch" --workspace-menu --${{ matrix.scenario }}
       - name: Preserve each available window capture
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: first-launch-${{ matrix.os }}
+          name: first-launch-${{ matrix.os }}-${{ matrix.scenario }}
           path: ${{ runner.temp }}/first-launch/
           if-no-files-found: ignore
