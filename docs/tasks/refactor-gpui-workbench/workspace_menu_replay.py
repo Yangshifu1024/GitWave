@@ -23,7 +23,7 @@ def controls(handle, pid, baseline):
             subprocess.run(["xdotool", "click", "1"], check=True)
 
         def press(key):
-            name = {"enter": "Return", "escape": "Escape", "down": "Down"}[key]
+            name = {"enter": "Return", "escape": "Escape", "down": "Down", "g": "g", "o": "o"}[key]
             subprocess.run(["xdotool", "key", name], check=True)
 
     elif sys.platform == "win32":
@@ -50,7 +50,7 @@ def controls(handle, pid, baseline):
             code = {
                 "enter": win32con.VK_RETURN,
                 "escape": win32con.VK_ESCAPE,
-                "down": win32con.VK_DOWN,
+                "down": win32con.VK_DOWN, "g": ord("G"), "o": ord("O"),
             }[key]
             win32api.keybd_event(code, 0, 0, 0)
             win32api.keybd_event(code, 0, win32con.KEYEVENTF_KEYUP, 0)
@@ -116,7 +116,7 @@ def controls(handle, pid, baseline):
             pump(0.1)
             if front_pid() != pid:
                 raise RuntimeError(f"Cannot type into the target window: {input_diagnostics()}")
-            code = {"enter": 36, "escape": 53, "down": 125}[key]
+            code = {"enter": 36, "escape": 53, "down": 125, "g": 5, "o": 31}[key]
             for down in (True, False):
                 event = Quartz.CGEventCreateKeyboardEvent(None, code, down)
                 Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
@@ -125,7 +125,15 @@ def controls(handle, pid, baseline):
     return click, press
 
 
-def menu_region(image, baseline, mac_window_width=None, toolbar=False):
+def mac_window_width(handle):
+    if sys.platform != "darwin":
+        return None
+    import Quartz
+    entries = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionIncludingWindow, handle)
+    return entries[0]["kCGWindowBounds"]["Width"]
+
+
+def menu_region(image, baseline, mac_window_width=None, toolbar=False, rows=1):
     # macOS captures include a black shadow margin. Excluding it also allows OCR
     # to recover light gray disabled text. Locate the actual window on every frame.
     if mac_window_width:
@@ -136,7 +144,7 @@ def menu_region(image, baseline, mac_window_width=None, toolbar=False):
             left = 80 if baseline else 8
             top = 0 if baseline else 28
             offsets = ((left, top, left + 145, top + 37) if toolbar
-                       else (left + 5, top + 44, left + 195, top + 119))
+                       else (left + 5, top + 44, left + 195, top + 119 + (rows - 1) * 38))
             return image.crop(tuple(round(origin + v * scale)
                                 for origin, v in zip((x, y, x, y), offsets)))
     w, h = image.size
@@ -175,11 +183,7 @@ def distance(before, after):
 def replay(handle, pid, target: Path, capture):
     baseline = target.stem == "tauri"
     click, press = controls(handle, pid, baseline)
-    mac_width = None
-    if sys.platform == "darwin":
-        import Quartz
-        entries = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionIncludingWindow, handle)
-        mac_width = entries[0]["kCGWindowBounds"]["Width"]
+    mac_width = mac_window_width(handle)
 
     def record(state, want_open):
         deadline = time.monotonic() + 10

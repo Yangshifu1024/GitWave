@@ -9,6 +9,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 from contextlib import closing
 from pathlib import Path
@@ -144,7 +145,7 @@ def window_image(handle):
     )
 
 
-def capture(command, target, menu=False):
+def capture(command, target, interaction=None):
     proc = subprocess.Popen(command)
     last_error = None
     frames = 0
@@ -164,11 +165,10 @@ def capture(command, target, menu=False):
                     if painted(image):
                         image.save(target)
                         counts = None
-                        if menu:
-                            from workspace_menu_replay import replay
+                        if interaction:
                             # Keep independent evidence from the other app if UI input fails.
                             try:
-                                counts = replay(handle, proc.pid, target, window_image)
+                                counts = interaction(handle, proc.pid, target, window_image)
                             except Exception as error:
                                 counts = {"error": f"{type(error).__name__}: {error}"}
                         return list(image.size), counts
@@ -200,7 +200,29 @@ def main():
     parser.add_argument("candidate", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--workspace-menu", action="store_true")
+    parser.add_argument("--workspace-selection", action="store_true",
+                        help="Seed the first-launch test account with four disposable repositories")
     args = parser.parse_args()
+    args.output = args.output.resolve()
+    if args.workspace_selection and sys.platform == "linux":
+        with tempfile.TemporaryDirectory(prefix="gitwave-selection-profile-") as temp:
+            for kind in ("DATA", "CONFIG", "CACHE", "STATE"):
+                os.environ[f"XDG_{kind}_HOME"] = str(Path(temp) / kind.lower())
+            return capture_profiles(args, parser)
+    if args.workspace_selection:
+        runner_temp = os.environ.get("RUNNER_TEMP")
+        hosted = os.environ.get("GITWAVE_REPLAY_RUNNER_KIND") == "github-hosted"
+        if not (os.environ.get("GITHUB_ACTIONS") == "true" and hosted and runner_temp
+                and args.output.resolve().is_relative_to(Path(runner_temp).resolve())):
+            parser.error("Populated desktop replay requires a disposable GitHub-hosted macOS or Windows runner")
+    capture_profiles(args, parser)
+
+
+def capture_profiles(args, parser):
+    menu = None
+    if args.workspace_menu:
+        from workspace_menu_replay import replay
+        menu = replay
     if sys.platform == "darwin":
         data_dir = Path.home() / "Library" / "Application Support"
     elif sys.platform == "win32":
@@ -234,7 +256,7 @@ def main():
     phase = "tauri"
     try:
         info["tauri_pixels"], info["tauri_menu"] = capture(
-            [args.baseline.resolve()], args.output / "tauri.png", args.workspace_menu
+            [args.baseline.resolve()], args.output / "tauri.png", menu
         )
         save()
         phase = "database backup"
@@ -248,8 +270,17 @@ def main():
                 db.backup(destination)
         phase = "gpui"
         info["gpui_pixels"], info["gpui_menu"] = capture(
-            [args.candidate.resolve(), backup], args.output / "gpui.png", args.workspace_menu
+            [args.candidate.resolve(), backup], args.output / "gpui.png", menu
         )
+        if args.workspace_selection:
+            from workspace_selection_replay import run
+            phase = "workspace selection"
+
+            def save_selection(result):
+                info["selection"] = result
+                save()
+
+            run(args.baseline, args.candidate, database, args.output, capture, save_selection)
     except Exception as error:
         info["failure"] = {"phase": phase, "error": f"{type(error).__name__}: {error}"}
         raise

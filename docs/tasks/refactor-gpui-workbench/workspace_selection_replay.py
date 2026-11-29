@@ -1,0 +1,163 @@
+"""Exercise the release and preview against the same four disposable Git repositories."""
+
+import hashlib
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import time
+from contextlib import closing
+
+from workspace_menu_replay import controls, mac_window_width, menu_region, menu_text
+
+
+def seed_catalog(database, root):
+    root.mkdir(exist_ok=False)
+    git_env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
+    git_env.update(
+        GIT_CONFIG_NOSYSTEM="1",
+        GIT_CONFIG_GLOBAL=os.devnull,
+        GIT_AUTHOR_DATE="2024-03-01T12:00:00Z",
+        GIT_COMMITTER_DATE="2024-03-01T12:00:00Z",
+    )
+    # The caller has just created this empty database in the disposable account.
+    # Open only an existing database, and recheck emptiness within the write transaction.
+    with closing(sqlite3.connect(database.as_uri() + "?mode=rw", uri=True)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        if any(db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+               for table in ("workspaces", "repos")):
+            raise RuntimeError("The selection fixture requires the newly created empty catalog")
+        for index, (workspace, names) in enumerate(
+            (("GPUI Replay", ("Atlas", "Beacon")), ("Observatory", ("Aurora", "Comet")))
+        ):
+            db.execute(
+                "INSERT INTO workspaces (id,name,last_active_repo_id,created_at,updated_at,settings_json) "
+                "VALUES (?,?,?,?,?,?)",
+                (workspace, workspace, names[-1], 2 - index, 2 - index,
+                 json.dumps({"prompt_templates": {}})),
+            )
+            for position, name in enumerate(names):
+                path = root / name
+                subprocess.run(
+                    ["git", "init", "--quiet", "--initial-branch=main", path],
+                    check=True, env=git_env,
+                )
+                (path / "status.txt").write_text(name + "\n", encoding="utf-8")
+                subprocess.run(["git", "-C", path, "add", "status.txt"], check=True, env=git_env)
+                subprocess.run(
+                    ["git", "-C", path, "-c", "user.name=GitWave Replay",
+                     "-c", "user.email=replay@example.invalid", "-c", "commit.gpgsign=false",
+                     "commit", "--quiet", "-m", f"{name} ready"],
+                    check=True, env=git_env,
+                )
+                db.execute(
+                    "INSERT INTO repos (id,workspace_id,path,nickname,added_at,position) "
+                    "VALUES (?,?,?,?,?,?)", (name, workspace, str(path), name, position + 1, position),
+                )
+    copy = root / "selection-preview.db"
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+        with closing(sqlite3.connect(copy)) as destination:
+            db.backup(destination)
+    return copy
+
+
+def portion(left, top, right, bottom):
+    def crop(image):
+        w, h = image.size
+        return image.crop((int(left * w), int(top * h), int(right * w), int(bottom * h)))
+    return crop
+
+
+def switch_workspaces(handle, pid, target, capture):
+    baseline = target.stem == "tauri"
+    click, press = controls(handle, pid, baseline)
+    seen = {}
+
+    def wait_for(name, samples):
+        deadline = time.monotonic() + 22
+        while True:
+            frame = capture(handle)
+            try:
+                observed = [" ".join(menu_text(region(frame))["text"].split()) for region, _ in samples]
+            except Exception:
+                frame.save(target.with_name(f"{target.stem}-{name}-failure.png"))
+                raise
+            if all(
+                all(word in actual for word in expected)
+                for (_, expected), actual in zip(samples, observed)
+            ):
+                break
+            if time.monotonic() >= deadline:
+                frame.save(target.with_name(f"{target.stem}-{name}-failure.png"))
+                raise RuntimeError(f"{name}: expected {[s[1] for s in samples]}, saw {observed}")
+            time.sleep(0.3)
+        frame.save(target.with_name(f"{target.stem}-{name}.png"))
+        seen[name] = observed
+
+    # Keep black window shadows outside OCR's grayscale range on macOS.
+    mac_width = mac_window_width(handle)
+    scale = 1
+    if sys.platform == "win32":
+        import ctypes
+        scale = ctypes.windll.user32.GetDpiForWindow(handle) / 96
+
+    def toolbar(frame):
+        if mac_width:
+            return menu_region(frame, baseline, mac_width, toolbar=True)
+        left = (287 if sys.platform == "linux" else 280) if baseline else 8
+        return frame.crop(tuple(round(v * scale) for v in (left + 24, 5, left + 120, 33)))
+
+    def popup(frame):
+        return menu_region(frame, baseline, mac_width, rows=2)
+
+    history = portion(0.16, 0.10, 0.98, 0.38)
+    wait_for("unselected", [(portion(0.30, 0.35, 0.91, 0.7), ("select a workspace",))])
+    for name, letter, workspace, commit in (
+        ("replay", "g", "gpui replay", "beacon ready"),
+        ("observatory", "o", "observatory", "comet ready"),
+        ("return", "g", "gpui replay", "beacon ready"),
+    ):
+        try:
+            click()
+            # Both names in the popup distinguish it from the closed trigger.
+            wait_for(name + "-menu", [(popup, ("gpui replay", "observatory"))])
+            press(letter)
+            press("enter")
+        except Exception:
+            capture(handle).save(target.with_name(f"{target.stem}-{name}-input-failure.png"))
+            raise
+        wait_for(name, [(toolbar, (workspace,)), (history, (commit,))])
+    return seen
+
+
+def catalog_digests(path):
+    # The logical snapshot includes committed WAL pages, even before a checkpoint.
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+        db.execute("BEGIN")
+        logical = "\n".join(db.iterdump()).encode("utf-8")
+    return {"main_file": hashlib.sha256(path.read_bytes()).hexdigest(),
+            "visible_contents": hashlib.sha256(logical).hexdigest()}
+
+
+def run(baseline, candidate, database, output, capture, save):
+    directory = output / "selection"
+    directory.mkdir(exist_ok=False)
+    copy = seed_catalog(database, output.parent / "workspace-selection-repos")
+    before = catalog_digests(copy)
+    result = {}
+    for app, command in (("tauri", [baseline.resolve()]), ("gpui", [candidate.resolve(), copy])):
+        try:
+            _, result[app] = capture(command, directory / f"{app}.png", switch_workspaces)
+        except Exception as error:
+            result[app] = {"error": f"{type(error).__name__}: {error}"}
+        save(result)
+    after = catalog_digests(copy)
+    result["catalog_digests"] = {"before": before, "after": after}
+    result["preview_catalog_unchanged"] = before == after
+    save(result)
+    if before != after:
+        raise RuntimeError("Preview modified the supplied workspace catalog")
+    for name in ("tauri", "gpui"):
+        if "error" in result[name]:
+            raise RuntimeError(f"{name} selection: {result[name]['error']}")

@@ -215,3 +215,11 @@ Linux X11 使用 16 个真实仓库。逐项标签宽度均为 224 px，内容�
 两端的 X11 竖轮一格移动 86 px、水平轮一格移动 112 px；指针停在箭头上时，竖轮同样横向滚动。鼠标点击部分可见的第 6 项会滚到 144 px 以显示右边缘，用方向键从第 5 项移到第 6 项则滚到 1120 px，使其左边缘贴窗。Home / End、快速反向按键和重启后的标签选择均已逐项对照。长列表经短列表切回时偏移为 0；两个已访问的长列表之间切换时，两端均保留偏移并按新宽度夹到上限。冷启动恢复选中第 16 项时，两端都从偏移 0 显示标签栏。[原版滚轮](linux-repo-overflow/tauri-wheel.png) · [预览滚轮](linux-repo-overflow/gpui-wheel.png)
 
 Linux 上 Shift 加物理竖轮已对齐，Shift 加物理水平轮仍有差异：原版移动 112 px，GPUI 的 X11 后端把该事件的方向与幅度清零，标签栏收到的增量为 0。GPUI 的 AT-SPI 还把屏幕外的标签报告为 SHOWING。横向滚动动画在 Linux 回放中落点相同，中间采样位置仍受绘制时序影响。macOS、Windows 的滚轮与触控板交互待实机对照。
+
+## 第二十五步 · 有仓库的工作区切换回放
+
+新增一个隔离配置场景，创建 Atlas、Beacon、Aurora、Comet 四个本地 Git 仓库，各有唯一的提交主题。GPUI Replay 与 Observatory 各包含两个仓库，均预设第二个为上次使用的仓库。原版使用本次首次启动创建的测试配置，预览读取一致的 SQLite 备份。Linux 自动创建独立临时用户配置；macOS 和 Windows 在一次性的 GitHub 托管 runner 上运行。每个应用分别保存菜单截图、切换后的 History 和识别到的文字。[夹具与回放](workspace_selection_replay.py)
+
+Linux 实机两端均通过。首次进入看到 Select a workspace；打开菜单能读到两个工作区名称。选 GPUI Replay 后读到 Beacon ready，切 Observatory 后读到 Comet ready，再选 GPUI Replay 后重新读到 Beacon ready。预览输入数据库主文件及包含已提交 WAL 内容的逻辑快照均保持原摘要。本步自动回放验证同一进程内的切换；重启恢复另见第二十一步。
+
+第二十四步的三平台编译与测试、macOS 和 Windows 英文空菜单回放均已通过。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46271977471) · [空菜单回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46271976867)

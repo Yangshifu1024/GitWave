@@ -8,6 +8,7 @@ on:
       - ".github/workflows/gpui-desktop-replay.yml"
       - "docs/tasks/refactor-gpui-workbench/capture-startup.py"
       - "docs/tasks/refactor-gpui-workbench/workspace_menu_replay.py"
+      - "docs/tasks/refactor-gpui-workbench/workspace_selection_replay.py"
       - "src-gpui/src/workspace_menu.rs"
       - "src-gpui/src/empty.rs"
       - "src-gpui/src/main.rs"
@@ -39,6 +40,8 @@ jobs:
           python-version: "3.12"
       - name: Replay macOS startup
         if: runner.os == 'macOS'
+        env:
+          GITWAVE_REPLAY_RUNNER_KIND: ${{ runner.environment }}
         shell: bash
         run: |
           set -euo pipefail
@@ -50,9 +53,11 @@ jobs:
           echo "e26586c02c7b1368e597953543297d9c07666eafcf500ac79cce87c9e34ea354  $asset" | shasum -a 256 -c -
           tar -xzf "$asset" -C "$RUNNER_TEMP"
           python docs/tasks/refactor-gpui-workbench/capture-startup.py \
-            "$RUNNER_TEMP/GitWave.app/Contents/MacOS/gitwave" src-gpui/target/debug/gitwave-gpui "$RUNNER_TEMP/first-launch" --workspace-menu
+            "$RUNNER_TEMP/GitWave.app/Contents/MacOS/gitwave" src-gpui/target/debug/gitwave-gpui "$RUNNER_TEMP/first-launch" --workspace-menu --workspace-selection
       - name: Replay Windows startup
         if: runner.os == 'Windows'
+        env:
+          GITWAVE_REPLAY_RUNNER_KIND: ${{ runner.environment }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -72,7 +77,7 @@ jobs:
           7z x $asset "-o$folder" -y
           $exe = @(Get-ChildItem $folder -Recurse -File -Filter gitwave.exe)
           if ($exe.Count -ne 1) { throw 'Expected one GitWave release executable' }
-          python docs/tasks/refactor-gpui-workbench/capture-startup.py $exe[0].FullName src-gpui/target/debug/gitwave-gpui.exe "$env:RUNNER_TEMP/first-launch" --workspace-menu
+          python docs/tasks/refactor-gpui-workbench/capture-startup.py $exe[0].FullName src-gpui/target/debug/gitwave-gpui.exe "$env:RUNNER_TEMP/first-launch" --workspace-menu --workspace-selection
       - name: Preserve each available window capture
         if: always()
         uses: actions/upload-artifact@v4
