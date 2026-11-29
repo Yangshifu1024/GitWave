@@ -225,3 +225,15 @@ Linux 实机两端均通过。首次进入看到 Select a workspace；打开菜�
 第二十四步的三平台编译与测试、macOS 和 Windows 英文空菜单回放均已通过。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46271977471) · [空菜单回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46271976867)
 
 macOS 15 的四仓库回放在两端完整通过。Windows 预览三次切换均通过。原版在 1028 × 779 客户区第二次切换时已经显示 Comet ready；工具栏的 Files 图标覆盖 Observatory 末字母，整词 OCR 失败，因此该次运行未执行第三次切换。对这张原始截图裁出可见的 Observator，识别成功。重跑保留菜单内完整名称、按钮可见部分和对应仓库提交的三项校验。[首次托管回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46272584443)
+
+### 三端英文工作区切换通过
+
+17bdd10 的 macOS 和 Windows 两端都走完了首次未选择工作区、选择 GPUI Replay、切换 Observatory、返回 GPUI Replay。三次均显示目标仓库独有的提交。配合 Linux 的同场景实测，三端的 Tauri 和 GPUI 共六条路径通过；三份预览输入库的文件和可见数据摘要均一致。Linux 记录中的 ceb615a 是当次所测应用的提交，后续更改均为回放脚本。1028px 的 Windows 原版显示已记录的末字母遮挡，macOS 标题栏及三端顶部工具栏和仓库导航仍有差异。本项验收仅覆盖工作区选择与仓库恢复。
+
+| 平台 | 原版选中 Observatory | GPUI 选中 Observatory | 逐步识别与输入库摘要 |
+| --- | --- | --- | --- |
+| Linux X11 | [原版截图](linux-workspace-selection/tauri-observatory.png) | [预览截图](linux-workspace-selection/gpui-observatory.png) | [运行记录](linux-workspace-selection/environment.json) |
+| macOS | [原版截图](macos-workspace-selection/tauri-observatory.png) | [预览截图](macos-workspace-selection/gpui-observatory.png) | [运行记录](macos-workspace-selection/environment.json) |
+| Windows | [原版截图](windows-workspace-selection/tauri-observatory.png) | [预览截图](windows-workspace-selection/gpui-observatory.png) | [运行记录](windows-workspace-selection/environment.json) |
+
+[macOS 和 Windows 全程回放及原始工件](https://github.com/Yangshifu1024/GitWave/actions/runs/46273032869)

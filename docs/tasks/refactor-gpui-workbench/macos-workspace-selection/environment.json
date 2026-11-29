@@ -1,0 +1,82 @@
+{
+  "system": "macOS-15.8.2-arm64-arm-64bit",
+  "locale": [
+    "en_US",
+    "UTF-8"
+  ],
+  "baseline": "v0.12.2",
+  "candidate": "17bdd10227ae749ca8ba00ab3208b727b228dad1",
+  "tauri_pixels": [
+    1092,
+    836
+  ],
+  "gpui_pixels": [
+    1136,
+    908
+  ],
+  "selection": {
+    "tauri": {
+      "unselected": [
+        "select a workspace choose or create a workspace in the sidebar to open repositories."
+      ],
+      "replay-menu": [
+        "workspaces gpui replay observatory"
+      ],
+      "replay": [
+        "(x2 gpui replay v",
+        "() history k main q search commits vu” focus diff @ beacon ready k main head"
+      ],
+      "observatory-menu": [
+        "workspaces v gpui replay observatory"
+      ],
+      "observatory": [
+        "(i observatory v",
+        "() history k main q search commits vu” focus diff @ comet ready k main head"
+      ],
+      "return-menu": [
+        "workspaces gpui replay v observatory"
+      ],
+      "return": [
+        "(x2 gpui replay v",
+        "() history k main q search commits vu” focus diff @ beacon ready k main head"
+      ]
+    },
+    "gpui": {
+      "unselected": [
+        "select a workspace choose or create a workspace in the sidebar to open repositories."
+      ],
+      "replay-menu": [
+        "workspaces gpui replay observatory"
+      ],
+      "replay": [
+        "cr gpui replay ~",
+        "< history & main q. search commits v” focus diff @ beacon ready main 0"
+      ],
+      "observatory-menu": [
+        "workspaces y gpui replay observatory"
+      ],
+      "observatory": [
+        "cr observatory v",
+        "< history & main q. search commits v” focus diff @ comet ready main 0"
+      ],
+      "return-menu": [
+        "workspaces gpui replay y observatory"
+      ],
+      "return": [
+        "cr gpui replay ~",
+        "< history & main q. search commits v” focus diff @ beacon ready main 0"
+      ]
+    },
+    "catalog_digests": {
+      "before": {
+        "main_file": "a7e48ba81585ed5ab07ddd8d3d4819a48a6d0bc2aeaa112737f5267aa69855da",
+        "visible_contents": "7c38a20b157a8d9905f0402f9a28ba807826c5672e9f23c6cc463a4fe234013d"
+      },
+      "after": {
+        "main_file": "a7e48ba81585ed5ab07ddd8d3d4819a48a6d0bc2aeaa112737f5267aa69855da",
+        "visible_contents": "7c38a20b157a8d9905f0402f9a28ba807826c5672e9f23c6cc463a4fe234013d"
+      }
+    },
+    "preview_catalog_unchanged": true
+  }
+}
