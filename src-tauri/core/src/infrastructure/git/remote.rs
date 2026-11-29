@@ -11,8 +11,8 @@ use serde::Serialize;
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
 use crate::infrastructure::git::credentials::{
-    run_with_credentials, CredentialProvider, GitCredentialHelper, InlineAuth,
-    InlineCredentialProvider, SshAgentCredential,
+    http_credential_origin, run_with_credentials, CredentialProvider, GitCredentialHelper,
+    InlineAuth, InlineCredentialProvider, SshAgentCredential,
 };
 
 /// Shared cancellation flag for one network sync operation. The command
@@ -84,18 +84,19 @@ pub(super) fn provider_for_operation(
     auth: Option<&InlineAuth>,
 ) -> Arc<dyn CredentialProvider> {
     match auth {
-        Some(a) if url.starts_with("http") => Arc::new(InlineCredentialProvider::new(
-            url.to_string(),
-            a.username.clone(),
-            a.password.clone(),
-            a.remember,
-        )),
+        Some(a) if url.starts_with("http") => {
+            Arc::new(InlineCredentialProvider::new(url.to_string(), a))
+        }
         _ => provider_for_url(url, cancel),
     }
 }
 
 fn remote_url(repo: &Repository, remote_name: &str) -> Result<String> {
     let remote = repo.find_remote(remote_name).map_err(map_git_err)?;
+    configured_url(&remote, remote_name)
+}
+
+fn configured_url(remote: &git2::Remote<'_>, remote_name: &str) -> Result<String> {
     remote.url().ok().map(str::to_string).ok_or_else(|| {
         AppError::protocol_with(
             codes::git::REMOTE_NO_URL,
@@ -202,10 +203,23 @@ pub fn fetch(
     auth: Option<&InlineAuth>,
     request_id: &str,
 ) -> Result<()> {
-    let url = remote_url(repo, remote_name)?;
-    let creds = provider_for_operation(&url, cancel.clone(), auth);
     let mut remote = repo.find_remote(remote_name).map_err(map_git_err)?;
+    let url = configured_url(&remote, remote_name)?;
+    let credential_origin = http_credential_origin(&url);
+    let bound_origin = auth.and_then(|auth| auth.fetch_origin.as_deref());
+    if bound_origin.is_some_and(|expected| credential_origin.as_deref() != Some(expected)) {
+        let detail = "the remote authentication server changed; start Fetch again";
+        return Err(AppError::credential_with(
+            codes::git::FETCH_AUTH_FAILED,
+            detail,
+            &[("error", detail.to_owned())],
+        ));
+    }
+    let creds = provider_for_operation(&url, cancel.clone(), auth);
     let mut fo = FetchOptions::new();
+    if bound_origin.is_some() {
+        fo.follow_redirects(git2::RemoteRedirect::None);
+    }
     let cb = attach_transfer_progress(
         creds.callbacks(),
         operation,
@@ -223,15 +237,19 @@ pub fn fetch(
             &*creds,
             || remote.fetch(&[] as &[&str], Some(&mut fo), None),
             |e| {
+                let mut params = vec![
+                    ("error", e.to_string()),
+                    ("remote", remote_name.to_string()),
+                ];
+                if let Some(origin) = credential_origin {
+                    params.push(("credential_origin", origin));
+                }
                 AppError::credential_with(
                     codes::git::FETCH_AUTH_FAILED,
                     format!("fetch auth: {e}"),
                     // The failing remote's name rides along: the F012 prompt
                     // retry targets it alone (credentials are host-scoped).
-                    &[
-                        ("error", e.to_string()),
-                        ("remote", remote_name.to_string()),
-                    ],
+                    &params,
                 )
             },
             |e| {
@@ -1032,6 +1050,28 @@ mod tests {
 
         let _ = fs::remove_dir_all(&server_path);
         let _ = fs::remove_dir_all(&local_path);
+    }
+
+    #[test]
+    fn authenticated_fetch_rejects_a_changed_credential_origin() {
+        let directory = tempfile::tempdir().unwrap();
+        let repo = Repository::init(directory.path()).unwrap();
+        repo.remote("origin", "https://other.invalid/repo.git")
+            .unwrap();
+        let auth = InlineAuth::new("fixture".into(), "fixture-token".into(), true)
+            .for_fetch_origin("https://original.invalid".into());
+        let error = fetch(
+            &repo,
+            "origin",
+            SyncOperation::Fetch,
+            None,
+            None,
+            Some(&auth),
+            "test-req",
+        )
+        .expect_err("credentials must not be used after the remote origin changes");
+        assert_eq!(error.code(), codes::git::FETCH_AUTH_FAILED);
+        assert!(error.message().contains("authentication server changed"));
     }
 
     // ─── pull --rebase regressions ───────────────────────────────────────

@@ -1,0 +1,295 @@
+{
+  "gpui": {
+    "auth-cancel": {
+      "prompt": "authentication required x the remote ‘origin’ requires authentication: enter your username and access token (pat) to retry. access token (pat) @ save to the system keychain (shared with the git cli) cancel",
+      "history": "operation history 7:48:48 pm atlas fetch cancelled",
+      "requests": [
+        [
+          "/atlas-origin.git/info/refs",
+          false,
+          false
+        ]
+      ],
+      "worktree_index_and_beacon_unchanged": true
+    },
+    "auth-retry": {
+      "prompt": "authentication required x the remote ‘origin’ requires authentication: enter your username and access token (pat) to retry. access token (pat) @ save to the system keychain (shared with the git cli) cancel",
+      "history": "operation history 7:48:53 pm atlas fetch succeeded",
+      "requests": [
+        [
+          "/atlas-origin.git/info/refs",
+          false,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          false,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          true,
+          true
+        ],
+        [
+          "/atlas-origin.git/git-upload-pack",
+          true,
+          true
+        ],
+        [
+          "/atlas-origin.git/git-upload-pack",
+          true,
+          true
+        ]
+      ],
+      "remember": false,
+      "worktree_index_and_beacon_unchanged": true
+    },
+    "auth-wrong": {
+      "prompt": "authentication required x the remote ‘origin’ requires authentication: enter your username and access token (pat) to retry. access token (pat) @ save to the system keychain (shared with the git cli) cancel",
+      "history": "error fetch failed: too many redirects or authentication replays; class=http (34)",
+      "requests": [
+        [
+          "/atlas-origin.git/info/refs",
+          false,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          false,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          true,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          true,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          true,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          true,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          true,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          true,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          true,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          true,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          true,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          true,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          true,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          true,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          true,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          true,
+          false
+        ]
+      ],
+      "remember": false,
+      "worktree_index_and_beacon_unchanged": true
+    },
+    "auth-target": {
+      "prompt": "authentication required x the remote ‘origin’ requires authentication: enter your username and access token (pat) to retry. access token (pat) @ save to the system keychain (shared with the git cli) cancel",
+      "history": "operation history 7:48:56 pm atlas fetch succeeded",
+      "requests": [
+        [
+          "/mirror.git/info/refs",
+          false,
+          false
+        ],
+        [
+          "/mirror.git/git-upload-pack",
+          false,
+          false
+        ],
+        [
+          "/mirror.git/git-upload-pack",
+          false,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          false,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          false,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          true,
+          true
+        ]
+      ],
+      "remember": false,
+      "mirror_requested_only_before_retry": true,
+      "worktree_index_and_beacon_unchanged": true
+    },
+    "auth-changed": {
+      "prompt": "authentication required x the remote ‘origin’ requires authentication: enter your username and access token (pat) to retry. access token (pat) @ save to the system keychain (shared with the git cli) cancel",
+      "history": "error fetch authentication failed: the remote authentication server changed; start fetch again",
+      "requests": [
+        [
+          "/atlas-origin.git/info/refs",
+          false,
+          false
+        ]
+      ],
+      "remember": false,
+      "no_request_to_changed_endpoint": true,
+      "worktree_index_and_beacon_unchanged": true
+    },
+    "auth-keyboard": {
+      "prompt": "authentication required x the remote ‘origin’ requires authentication: enter your username and access token (pat) to retry. access token (pat) @ save to the system keychain (shared with the git cli) cancel",
+      "history": "operation history 7:48:57 pm atlas fetch succeeded",
+      "requests": [
+        [
+          "/atlas-origin.git/info/refs",
+          false,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          false,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          true,
+          true
+        ],
+        [
+          "/atlas-origin.git/git-upload-pack",
+          true,
+          true
+        ],
+        [
+          "/atlas-origin.git/git-upload-pack",
+          true,
+          true
+        ]
+      ],
+      "remember": false,
+      "worktree_index_and_beacon_unchanged": true
+    },
+    "auth-remember": {
+      "prompt": "authentication required x the remote ‘origin’ requires authentication: enter your username and access token (pat) to retry. access token (pat) @ save to the system keychain (shared with the git cli) cancel",
+      "history": "operation history 7:48:56 pm atlas fetch succeeded",
+      "requests": [
+        [
+          "/atlas-origin.git/info/refs",
+          false,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          false,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          true,
+          true
+        ],
+        [
+          "/atlas-origin.git/git-upload-pack",
+          true,
+          true
+        ],
+        [
+          "/atlas-origin.git/git-upload-pack",
+          true,
+          true
+        ]
+      ],
+      "remember": true,
+      "credential_helper": {
+        "same_user": true,
+        "same_token": true
+      },
+      "worktree_index_and_beacon_unchanged": true
+    }
+  },
+  "tauri": {
+    "auth-keyboard": {
+      "prompt": "authentication required the remote ‘origin’ requires authentication: enter your username and access token (pat) to retry. access token (pat) @ save to the system keychain (shared with the git cli) cancel",
+      "history": "operation history 7:49:02 pm atlas fetch succeeded",
+      "requests": [
+        [
+          "/atlas-origin.git/info/refs",
+          false,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          false,
+          false
+        ],
+        [
+          "/atlas-origin.git/info/refs",
+          true,
+          true
+        ],
+        [
+          "/atlas-origin.git/git-upload-pack",
+          true,
+          true
+        ],
+        [
+          "/atlas-origin.git/git-upload-pack",
+          true,
+          true
+        ]
+      ],
+      "remember": false,
+      "worktree_index_and_beacon_unchanged": true
+    }
+  }
+}

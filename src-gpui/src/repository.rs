@@ -7,6 +7,7 @@ use crate::{
     history::{History, Repository, icon},
     locale::{self, changes as text},
     split::{self, Divider, Layout},
+    status,
 };
 use gitwave_core::{
     application::{
@@ -17,10 +18,14 @@ use gitwave_core::{
         },
     },
     domain::{
-        error_codes::git::SYNC_CANCELLED,
+        error::AppError,
+        error_codes::git::{FETCH_AUTH_FAILED, SYNC_CANCELLED},
         working_copy::{FileChange, FileStatusKind, WorkingCopy},
     },
-    infrastructure::git::working_copy,
+    infrastructure::git::{
+        credentials::{CredentialStorageOutcome, InlineAuth, drain_storage_outcome},
+        working_copy,
+    },
 };
 use gpui_kit::{
     base::{Button, ElementExt},
@@ -117,6 +122,11 @@ impl AmendTarget {
     fn matches(&self, status: &WorkingCopy) -> bool {
         self.branch == status.branch && self.head == status.sha
     }
+}
+
+enum FetchDialog {
+    Error(String),
+    Credentials { remote: String, origin: String },
 }
 
 pub struct RepoView {
@@ -226,12 +236,23 @@ impl RepoView {
     }
 
     pub fn fetch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.start_fetch(None, None, window, cx);
+    }
+
+    fn start_fetch(
+        &mut self,
+        remote: Option<String>,
+        auth: Option<InlineAuth>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if self.poll.is_none() || window.has_active_dialog(cx) {
-            return;
+            return false;
         }
-        let Some(cancel) = crate::status::begin_fetch(cx) else {
-            return;
+        let Some(cancel) = status::begin_fetch(cx) else {
+            return false;
         };
+        let can_prompt = auth.is_none();
         let target = self.target.clone();
         let guard = sync_ops::register(&target.workspace, &cancel);
         let worker_flag = cancel.clone();
@@ -239,16 +260,17 @@ impl RepoView {
         let timeout = executor.timer(sync_ops::SYNC_OP_TIMEOUT);
         let task = executor.spawn(async move {
             let _guard = guard;
-            fetch(
+            let result = fetch(
                 &target.core,
                 &target.workspace,
                 Some(&target.repo),
-                None,
+                remote,
                 None,
                 Some(worker_flag),
-                None,
+                auth,
                 "gpui-fetch",
-            )
+            );
+            (result, drain_storage_outcome())
         });
         cx.spawn_in(window, async move |this, cx| {
             let mut task = pin!(task);
@@ -265,50 +287,24 @@ impl RepoView {
             })
             .await;
             let timed_out = settled.is_none();
-            let result = settled.unwrap_or_else(|| Err(sync_ops::timeout_error("fetch")));
-            use crate::{locale::sync, status};
-            let error_message = this
+            let (result, storage) =
+                settled.unwrap_or_else(|| (Err(sync_ops::timeout_error("fetch")), None));
+            let dialog = this
                 .update(cx, |view, cx| {
-                    status::end_fetch(cx);
                     if !timed_out {
                         view.refresh_after_fetch(cx);
                     }
-                    let operation = sync("fetch");
-                    match result {
-                        Ok(()) => {
-                            status::record(&view.target, &view.label, operation, true, cx);
-                            status::notice(sync("fetched"), true, cx);
-                            None
-                        }
-                        Err(error) if error.code() == SYNC_CANCELLED => {
-                            status::record_cancelled(&view.target, &view.label, operation, cx);
-                            status::fetch_cancelled(cx);
-                            None
-                        }
-                        Err(error) => {
-                            status::record(&view.target, &view.label, operation, false, cx);
-                            status::notice(sync("fetchFailed"), false, cx);
-                            view.poll.is_some().then(|| locale::app_error(&error))
-                        }
-                    }
+                    view.finish_fetch(result, storage, can_prompt, cx)
                 })
                 .ok()
                 .flatten();
-            if let Some(message) = error_message {
+            if let Some(dialog) = dialog {
                 let owner = this.clone();
-                // A Fetch can finish while another dialog is open. Preserve its
-                // focus and dismiss the queued error if its tab is left.
+                // Preserve the focus of any dialog opened while Fetch was running.
                 cx.spawn(async move |cx| {
                     while owner
                         .update_in(cx, |view, window, cx| {
-                            if view.poll.is_none() {
-                                return false;
-                            }
-                            if window.has_active_dialog(cx) {
-                                return true;
-                            }
-                            crate::ui::show_error(message.clone(), window, cx);
-                            false
+                            view.present_fetch_dialog(&dialog, window, cx)
                         })
                         .unwrap_or(false)
                     {
@@ -327,6 +323,118 @@ impl RepoView {
             }
         })
         .detach();
+        true
+    }
+
+    fn finish_fetch(
+        &self,
+        result: Result<(), AppError>,
+        storage: Option<CredentialStorageOutcome>,
+        can_prompt: bool,
+        cx: &mut App,
+    ) -> Option<FetchDialog> {
+        use locale::sync;
+
+        status::end_fetch(cx);
+        let operation = sync("fetch");
+        match result {
+            Ok(()) => {
+                status::record(&self.target, &self.label, operation, true, cx);
+                match storage {
+                    Some(CredentialStorageOutcome::Fallback) => {
+                        status::sync_info(sync("credentialFallback"), cx)
+                    }
+                    Some(CredentialStorageOutcome::Failed) => {
+                        status::notice(sync("credentialSaveFailed"), false, cx)
+                    }
+                    _ => status::notice(sync("fetched"), true, cx),
+                }
+                None
+            }
+            Err(error) if error.code() == SYNC_CANCELLED => {
+                status::record_cancelled(&self.target, &self.label, operation, cx);
+                status::sync_info(sync("cancelled"), cx);
+                None
+            }
+            Err(error) => {
+                if can_prompt
+                    && let AppError::Credential {
+                        code: FETCH_AUTH_FAILED,
+                        params,
+                        ..
+                    } = &error
+                {
+                    let param = |name| {
+                        params
+                            .iter()
+                            .find(|(key, _)| *key == name)
+                            .map(|(_, value)| value.clone())
+                    };
+                    if let (Some(remote), Some(origin)) =
+                        (param("remote"), param("credential_origin"))
+                    {
+                        if self.poll.is_none() {
+                            self.record_fetch_auth_cancelled(cx);
+                            return None;
+                        }
+                        status::await_fetch_credentials(cx);
+                        return Some(FetchDialog::Credentials { remote, origin });
+                    }
+                }
+                status::record(&self.target, &self.label, operation, false, cx);
+                status::notice(sync("fetchFailed"), false, cx);
+                self.poll
+                    .is_some()
+                    .then(|| FetchDialog::Error(locale::app_error(&error)))
+            }
+        }
+    }
+
+    fn present_fetch_dialog(
+        &self,
+        dialog: &FetchDialog,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.poll.is_none() {
+            if matches!(dialog, FetchDialog::Credentials { .. }) {
+                status::end_fetch(cx);
+                self.record_fetch_auth_cancelled(cx);
+            }
+            return false;
+        }
+        if window.has_active_dialog(cx) {
+            return true;
+        }
+        match dialog {
+            FetchDialog::Error(message) => crate::ui::show_error(message.clone(), window, cx),
+            FetchDialog::Credentials { remote, origin } => {
+                let owner = cx.weak_entity();
+                let retry_remote = remote.clone();
+                let retry_origin = origin.clone();
+                crate::fetch_auth::open(remote, window, cx, move |auth, window, cx| {
+                    status::end_fetch(cx);
+                    _ = owner.update(cx, |view, cx| {
+                        let started = auth.is_some_and(|auth| {
+                            view.start_fetch(
+                                Some(retry_remote.clone()),
+                                Some(auth.for_fetch_origin(retry_origin.clone())),
+                                window,
+                                cx,
+                            )
+                        });
+                        if !started {
+                            view.record_fetch_auth_cancelled(cx);
+                        }
+                    });
+                });
+            }
+        }
+        false
+    }
+
+    fn record_fetch_auth_cancelled(&self, cx: &mut App) {
+        crate::status::record_cancelled(&self.target, &self.label, locale::sync("fetch"), cx);
     }
 
     fn refresh_after_fetch(&mut self, cx: &mut Context<Self>) {

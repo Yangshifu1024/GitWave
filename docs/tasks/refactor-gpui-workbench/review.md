@@ -529,3 +529,11 @@ Linux 1200 × 800 下，取同一夹具的两份副本，用暂停的 Git Smart 
 在 Linux 原版的隔离仓库中，回环 Git HTTP 服务对 `origin` 返回 401，随后弹出 Authentication required。用户名获得初始焦点，空字段按 Enter 不发起重试，令牌字段遮罩显示，保存到系统 keychain 默认选中。按 Esc 关闭后，操作历史记录 Atlas Fetch Cancelled，服务没有收到凭证。[原版提示](linux-fetch-auth-baseline/tauri-auth-prompt.png) · [取消记录](linux-fetch-auth-baseline/tauri-auth-cancel-history.png)
 
 在同一仓库配置公共 `aaa-public` 镜像和需要凭证的 `origin`。取消勾选保存后提交有效测试凭证，重试只访问 `origin`，History 显示新的 `origin/main`，操作历史记录成功。单远程回放也验证了带凭证的 `git-upload-pack` 传输。使用无效测试凭证后显示错误，没有再次打开凭证框。HEAD、index、工作树与 Beacon 保留原值。服务记录路径和凭证匹配结果，测试凭证仅用于回环端点。GPUI 凭证框与按远程重试仍待迁移。[回放结果](linux-fetch-auth-baseline/result.json) · [已填写凭证](linux-fetch-auth-baseline/tauri-auth-populated.png) · [失败弹窗](linux-fetch-auth-baseline/tauri-auth-wrong-error.png)
+
+## 第五十二步 · GPUI Fetch 凭证提示与重试
+
+GPUI 收到 Fetch 认证挑战后按发起仓库保留该操作。提示等待现有弹窗退出；恢复期间 Fetch 按钮禁用。用户名获得初始焦点，访问令牌遮罩显示，保存凭证默认选中。Linux 的 Tauri 与 GPUI 均验证了空字段 Enter、Tab 到保存复选框、Space 取消勾选，以及用 Tab 和 Enter 提交。取消只记录一次 Cancelled，错误令牌只显示一次错误。正确凭证重试后刷新 History，隔离的 Git 凭证助手收到勾选保存的测试凭证。[回放结果](linux-fetch-auth/result.json) · [原版填写状态](linux-fetch-auth/tauri-keyboard-populated.png) · [GPUI 填写状态](linux-fetch-auth/gpui-keyboard-populated.png)
+
+重试固定到发起挑战的远程名称及 HTTP 来源。单远程测试完成了带凭证的 `git-upload-pack`，双远程测试的公共镜像只在首次 Fetch 访问。凭证框打开时改写 `origin` 到另一个回环端口，提交后显示远程认证服务器已变化，服务没有收到重试请求。HEAD、index、工作树和 Beacon 保留原值。[地址变更错误](linux-fetch-auth/gpui-changed-changed-error.png)
+
+在 Linux 1200 × 800 窗口，提示框均宽 480px，x374 的浅色内区为原版 y253–546、GPUI y254–545。背景模糊与字体栅格仍有差异，macOS 和 Windows 的凭证桌面回放待补齐。真实系统 keychain 的回退提示已接入，当前证据覆盖隔离 Git 凭证助手保存。[原版提示](linux-fetch-auth-baseline/tauri-auth-prompt.png) · [GPUI 提示](linux-fetch-auth/gpui-cancel-prompt.png)

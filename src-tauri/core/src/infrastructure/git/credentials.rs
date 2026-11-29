@@ -565,6 +565,29 @@ pub struct InlineAuth {
     pub username: String,
     pub password: String,
     pub remember: bool,
+    #[serde(skip)]
+    pub(super) fetch_origin: Option<String>,
+}
+
+impl InlineAuth {
+    pub fn new(username: String, password: String, remember: bool) -> Self {
+        Self {
+            username,
+            password,
+            remember,
+            fetch_origin: None,
+        }
+    }
+
+    pub fn for_fetch_origin(mut self, origin: String) -> Self {
+        self.fetch_origin = Some(origin);
+        self
+    }
+}
+
+pub(super) fn http_credential_origin(url: &str) -> Option<String> {
+    let url = reqwest::Url::parse(url).ok()?;
+    matches!(url.scheme(), "http" | "https").then(|| url.origin().ascii_serialization())
 }
 
 /// Debug never prints the password — one stray `{auth:?}` in a log line
@@ -588,15 +611,17 @@ pub struct InlineCredentialProvider {
     username: String,
     password: String,
     remember: bool,
+    fetch_origin: Option<String>,
 }
 
 impl InlineCredentialProvider {
-    pub fn new(url: String, username: String, password: String, remember: bool) -> Self {
+    pub fn new(url: String, auth: &InlineAuth) -> Self {
         Self {
             url,
-            username,
-            password,
-            remember,
+            username: auth.username.clone(),
+            password: auth.password.clone(),
+            remember: auth.remember,
+            fetch_origin: auth.fetch_origin.clone(),
         }
     }
 
@@ -604,7 +629,15 @@ impl InlineCredentialProvider {
         let username = self.username.clone();
         let password = self.password.clone();
         let mut cb = RemoteCallbacks::new();
-        cb.credentials(move |_url, username_from_url, allowed_types| {
+        let origin = self.fetch_origin.as_deref();
+        cb.credentials(move |url, username_from_url, allowed_types| {
+            if origin
+                .is_some_and(|expected| http_credential_origin(url).as_deref() != Some(expected))
+            {
+                return Err(auth_error(
+                    "the remote authentication server changed; start Fetch again",
+                ));
+            }
             if allowed_types.contains(CredentialType::USERNAME) {
                 let user = if username.is_empty() {
                     username_from_url.unwrap_or("anonymous").to_string()

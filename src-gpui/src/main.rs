@@ -7,6 +7,7 @@ mod data;
 mod diff;
 mod discard;
 mod empty;
+mod fetch_auth;
 mod file_context;
 mod file_selection;
 mod files;
@@ -190,7 +191,7 @@ impl Render for Workbench {
             .and_then(|i| self.sessions.get(&(self.workspace?, i)))
             .cloned();
         let fetch_target = active.clone();
-        let fetching = status::is_fetching(cx);
+        let fetch_busy = status::is_fetch_busy(cx);
         let fetch_label = locale::sync("fetch");
         let toolbar = div()
             .h(px(40.))
@@ -213,8 +214,8 @@ impl Render for Workbench {
                     .child(
                         gpui_kit::base::Button::new("fetch")
                             .accessibility_label(fetch_label)
-                            .disabled(fetch_target.is_none() || fetching)
-                            .when(fetch_target.is_none() || fetching, |button| {
+                            .disabled(fetch_target.is_none() || fetch_busy)
+                            .when(fetch_target.is_none() || fetch_busy, |button| {
                                 button.opacity(0.4)
                             })
                             .h(px(28.))

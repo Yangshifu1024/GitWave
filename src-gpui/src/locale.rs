@@ -57,6 +57,17 @@ pub fn sync(key: &str) -> &'static str {
         .expect("bundled sync message")
 }
 
+pub fn auth_prompt(key: &str) -> &'static str {
+    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    let root = &TEXT.get_or_init(|| messages!("common"))["common"];
+    let message = if key == "cancel" {
+        &root[key]
+    } else {
+        &root["authPrompt"][key]
+    };
+    message.as_str().expect("bundled authentication message")
+}
+
 pub fn health(key: &str) -> &'static str {
     static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
     let root = &TEXT.get_or_init(|| messages!("health"))["health"];

@@ -40,7 +40,12 @@ struct Notice {
 impl Global for Notice {}
 
 #[derive(Default)]
-struct FetchStatus(Option<CancelFlag>);
+enum FetchStatus {
+    #[default]
+    Idle,
+    Running(CancelFlag),
+    Credentials,
+}
 
 impl Global for FetchStatus {}
 
@@ -94,27 +99,32 @@ fn record_outcome(
     cx.refresh_windows();
 }
 
-pub fn is_fetching(cx: &App) -> bool {
-    cx.global::<FetchStatus>().0.is_some()
+pub fn is_fetch_busy(cx: &App) -> bool {
+    !matches!(cx.global::<FetchStatus>(), FetchStatus::Idle)
 }
 
 pub fn begin_fetch(cx: &mut App) -> Option<CancelFlag> {
-    if is_fetching(cx) {
+    if is_fetch_busy(cx) {
         return None;
     }
     let flag = CancelFlag::default();
-    cx.global_mut::<FetchStatus>().0 = Some(flag.clone());
+    *cx.global_mut::<FetchStatus>() = FetchStatus::Running(flag.clone());
     cx.refresh_windows();
     Some(flag)
 }
 
-pub fn end_fetch(cx: &mut App) {
-    cx.global_mut::<FetchStatus>().0 = None;
+pub fn await_fetch_credentials(cx: &mut App) {
+    *cx.global_mut::<FetchStatus>() = FetchStatus::Credentials;
     cx.refresh_windows();
 }
 
-pub fn fetch_cancelled(cx: &mut App) {
-    show_notice(sync("cancelled"), 0x0485f7, cx);
+pub fn end_fetch(cx: &mut App) {
+    *cx.global_mut::<FetchStatus>() = FetchStatus::Idle;
+    cx.refresh_windows();
+}
+
+pub fn sync_info(text: &'static str, cx: &mut App) {
+    show_notice(text, 0x0485f7, cx);
 }
 
 pub fn notice(text: impl Into<SharedString>, success: bool, cx: &mut App) {
@@ -147,7 +157,10 @@ fn show_notice(text: impl Into<SharedString>, color: u32, cx: &mut App) {
 
 pub fn footer(branch: Option<&str>, cx: &App) -> impl IntoElement + use<> {
     let notice = cx.global::<Notice>().message.clone();
-    let fetching = cx.global::<FetchStatus>().0.as_ref();
+    let fetching = match cx.global::<FetchStatus>() {
+        FetchStatus::Running(flag) => Some(flag),
+        _ => None,
+    };
     let cancel = fetching
         .filter(|flag| !flag.load(Ordering::Relaxed))
         .cloned();
