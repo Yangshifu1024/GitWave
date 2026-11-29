@@ -32,7 +32,8 @@
       "success": "已检出 {{name}}",
       "createdFromRemote": "已创建并切换到 {{name}}（跟踪 {{remote}}）",
       "withStash": "已检出 {{name}} 并重新应用贮藏",
-      "stashFailed": "已检出 {{name}}。重新应用贮藏失败，贮藏已保留。"
+      "stashFailed": "已检出 {{name}}。重新应用贮藏失败，贮藏已保留。",
+      "discardBackupKept": "已检出 {{name}}。备份贮藏已保留。"
     },
     "list": {
       "selectWorkspace": "选择工作区以查看分支",

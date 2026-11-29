@@ -1,7 +1,9 @@
-use crate::{empty, history::Repository, locale, repository::RepoView, status, ui};
+use crate::{branch_switch, empty, history::Repository, locale, repository::RepoView, status, ui};
 use gitwave_core::{
     application::{
-        branch_checkout::{CheckoutBlock, CheckoutPreparation, prepare_checkout},
+        branch_checkout::{
+            CheckoutBlock, CheckoutChoice, CheckoutPlan, CheckoutPreparation, prepare_checkout,
+        },
         use_cases::selected_repo_path,
     },
     domain::branch::{BranchInfo, BranchKind},
@@ -283,10 +285,11 @@ impl Panel {
                         );
                     }
                     Ok(CheckoutPreparation::Ready(plan)) => {
-                        panel.writing = panel
-                            .owner
-                            .update(cx, |owner, cx| owner.checkout_clean(plan, name, cx))
-                            .unwrap_or(false);
+                        if plan.change_count() == 0 {
+                            panel.apply_checkout(plan, name, None, cx);
+                        } else {
+                            branch_switch::open(cx.entity(), plan, name, window, cx);
+                        }
                     }
                     Err(error) => status::notice(locale::app_error(&error), false, cx),
                 }
@@ -294,6 +297,28 @@ impl Panel {
             });
         }));
         cx.notify();
+    }
+
+    pub(crate) fn is_active(&self) -> bool {
+        self.active
+    }
+
+    pub(crate) fn apply_checkout(
+        &mut self,
+        plan: CheckoutPlan,
+        requested: String,
+        choice: Option<CheckoutChoice>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.active && !self.writing {
+            self.writing = self
+                .owner
+                .update(cx, |owner, cx| {
+                    owner.checkout_branch(plan, requested, choice, cx)
+                })
+                .unwrap_or(false);
+            cx.notify();
+        }
     }
 
     pub fn finish_checkout(&mut self, cx: &mut Context<Self>) {

@@ -12,7 +12,10 @@ use crate::{
 };
 use gitwave_core::{
     application::{
-        branch_checkout::{CheckoutPlan, checkout_clean},
+        branch_checkout::{
+            CheckoutChoice, CheckoutOutcome, CheckoutPlan, CheckoutStash, checkout_clean,
+            checkout_dirty,
+        },
         sync_ops,
         use_cases::{
             DiffPreviewRequest, commit, discard_changes, fetch, get_diff_preview, ignore_path,
@@ -21,7 +24,7 @@ use gitwave_core::{
     },
     domain::{
         error::AppError,
-        error_codes::git::{DIRTY_WORKTREE, FETCH_AUTH_FAILED, PUSH_AUTH_FAILED, SYNC_CANCELLED},
+        error_codes::git::{FETCH_AUTH_FAILED, PUSH_AUTH_FAILED, SYNC_CANCELLED},
         stash::{StashAction, StashEntry},
         working_copy::{FileChange, FileStatusKind, WorkingCopy},
     },
@@ -405,18 +408,14 @@ impl RepoView {
         self.refresh_after_write(cx);
     }
 
-    pub(crate) fn checkout_clean(
+    pub(crate) fn checkout_branch(
         &mut self,
         plan: CheckoutPlan,
         requested: String,
+        choice: Option<CheckoutChoice>,
         cx: &mut Context<Self>,
     ) -> bool {
         if !self.can_save_stash(cx) {
-            return false;
-        }
-        if plan.change_count() != 0 {
-            let error = AppError::protocol(DIRTY_WORKTREE, "working copy has uncommitted changes");
-            status::notice(locale::app_error(&error), false, cx);
             return false;
         }
         if !status::begin_local_write(locale::sync("checkingOut"), cx) {
@@ -425,9 +424,17 @@ impl RepoView {
         self.begin_write();
         self.write_error = None;
         let target = self.target.clone();
-        let task = cx
-            .background_executor()
-            .spawn(async move { checkout_clean(&target.core, &plan) });
+        let stash_message =
+            locale::branches("checkout.stashMessage").replace("{{name}}", plan.local_name());
+        let task = cx.background_executor().spawn(async move {
+            match choice {
+                Some(choice) => checkout_dirty(&target.core, &plan, choice, &stash_message),
+                None => checkout_clean(&target.core, &plan).map(|branch| CheckoutOutcome {
+                    branch,
+                    stash: CheckoutStash::None,
+                }),
+            }
+        });
         cx.spawn(async move |owner, cx| {
             let result = task.await;
             _ = owner.update(cx, |view, cx| {
@@ -439,17 +446,24 @@ impl RepoView {
                     panel.update(cx, |panel, cx| panel.invalidate(cx));
                 }
                 match result {
-                    Ok(outcome) => {
-                        let message = if outcome.created {
-                            locale::branches("checkout.createdFromRemote")
-                                .replace("{{remote}}", &requested)
-                        } else {
-                            locale::branches("checkout.success").to_owned()
+                    Ok(CheckoutOutcome { branch, stash }) => {
+                        let (key, success) = match stash {
+                            CheckoutStash::Reapplied => ("checkout.withStash", true),
+                            CheckoutStash::Kept(_)
+                                if matches!(choice, Some(CheckoutChoice::Discard)) =>
+                            {
+                                ("checkout.discardBackupKept", false)
+                            }
+                            CheckoutStash::Kept(_) => ("checkout.stashFailed", false),
+                            _ if branch.created => ("checkout.createdFromRemote", true),
+                            _ => ("checkout.success", true),
                         };
-                        status::notice(message.replace("{{name}}", &outcome.local_name), true, cx);
-                        view.branches.update(cx, |panel, cx| {
-                            panel.reveal_checkout(outcome.local_name, cx)
-                        });
+                        let message = locale::branches(key)
+                            .replace("{{name}}", &branch.local_name)
+                            .replace("{{remote}}", &requested);
+                        status::notice(message, success, cx);
+                        view.branches
+                            .update(cx, |panel, cx| panel.reveal_checkout(branch.local_name, cx));
                     }
                     Err(error) => status::notice(locale::app_error(&error), false, cx),
                 }

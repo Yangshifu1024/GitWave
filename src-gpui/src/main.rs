@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod branch_panel;
+mod branch_switch;
 mod commit_header;
 mod composer;
 mod conflicts;
@@ -396,6 +397,7 @@ fn main() -> Result<()> {
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            branch_switch::init(cx);
             conflicts::init(cx);
             discard::init(cx);
             gitignore_editor::init(cx);

@@ -777,3 +777,9 @@ GPUI 侧栏双击先获取当前仓库的切换计划。Linux 双端从 `main` �
 切换计划记录暂存与工作树的状态、路径和内容。确认后在 Git 锁内复核，内容长度相同的外部修改也会使旧计划失效。显式选择 Discard 或 Stash & switch 后，先创建包含暂存、未暂存和未跟踪内容的恢复 stash，并持有 `refs/stash` 锁直至本次写入和结算结束。清理只删除确认过的未跟踪文件。若目标会覆盖忽略文件、嵌套仓库，或 index 含有 `assume-unchanged`、`skip-worktree` 项，切换在写入前停止。[切换用例](../../../src-tauri/core/src/application/branch_checkout.rs) · [文件状态检查](../../../src-tauri/core/src/application/branch_checkout/changes.rs)
 
 四项新增 Core 回归覆盖确认后修改、无冲突恢复、重命名和已暂存后删除的路径、受保护文件、恢复冲突以及原 stash 顺序。独立 Git 夹具同时验证写入时 `git stash drop` 会受锁阻止，权限错误后暂存、工作树和未跟踪内容可从备份读取。工作树由 Git 按路径写入。外部编辑器若恰好在这段写入期间修改即将被替换的文件，该次编辑仍可能被覆盖。[备份引用锁](../../../src-tauri/core/src/infrastructure/git/stash.rs)
+
+## 第九十六步 · GPUI 脏工作树的切换确认
+
+侧栏双击打开带完整分支名的确认框。Linux v0.12.2 和 GPUI 回放分别验证初始 Enter 保持弹窗、Esc 和 Cancel 保留改动、正向和反向 Tab 的焦点顺序，以及实际执行 Stash & switch 和 Discard。恢复后核对三个文件的内容、暂存状态和临时 stash 的移除。丢弃后核对目标 HEAD、index、空工作树、其他引用、Beacon 和预览数据库。GPUI 的辅助功能切库回放确认弹窗关闭，Beacon 标签获得焦点，Atlas 的改动保持原值。GPUI 通过弹窗中的标题组宣读目标分支，原版名称在对话框节点上。[原版弹窗](linux-branch-checkout-dirty/tauri-clean-stash-switch-confirmation.png) · [GPUI 弹窗](linux-branch-checkout-dirty/gpui-clean-stash-switch-confirmation.png) · [双端结果](linux-branch-checkout-dirty/result.json)
+
+默认 1200 × 800 的弹窗上下边界、按钮高度和填充色一致，说明文字换行一致，两个着色按钮横向边界相差至多 1 px。较长的分支名称在两版均显示完整后缀。遮罩模糊和字形仍有差异。GPUI 另验证了拒绝旧确认时保留同长度的新编辑，以及原版会丢弃 stash 的恢复冲突场景改为保留准确的备份内容。Windows、macOS 和其他窗口尺寸的分支切换对照仍待验证。[长分支名](linux-branch-checkout-dirty/gpui-long-title.png) · [旧确认失效](linux-branch-checkout-dirty/gpui-stale-confirmation-stopped.png) · [冲突保留 stash](linux-branch-checkout-dirty/gpui-switch-conflict-stash-kept.png)

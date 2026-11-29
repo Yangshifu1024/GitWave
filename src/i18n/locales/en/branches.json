@@ -32,7 +32,8 @@
       "success": "Checked out {{name}}",
       "createdFromRemote": "Created and switched to {{name}} (tracking {{remote}})",
       "withStash": "Checked out {{name}} and re-applied stash",
-      "stashFailed": "Checked out {{name}}. Stash re-apply failed; the stash was kept."
+      "stashFailed": "Checked out {{name}}. Stash re-apply failed; the stash was kept.",
+      "discardBackupKept": "Checked out {{name}}. The backup stash was kept."
     },
     "list": {
       "selectWorkspace": "Select a workspace to view branches",
