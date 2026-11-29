@@ -625,3 +625,7 @@ Linux 原版确认框默认显示 Remote `origin`、Branch `main`、To `origin/m
 共享 Save stash 在等待 Workspace 同步锁之前固定仓库，避免切库后将其他仓库的改动收入 stash。锁内保存与 Pull 的自动 stash 串行，Tauri 调用在后台等待，IPC 保留原参数、返回值和包含未跟踪文件的默认值。
 
 回归让 Beacon 保持活动状态并持有不同的暂存修改，显式保存 Atlas 时只将 Atlas 的暂存和未跟踪文件收入 stash。未知仓库不写入引用。锁竞争测试验证无活动仓库时立即返回，独立复验在等锁期间切换到 Beacon，放锁后只写入 Atlas。
+
+## 第六十八步 · Push Windows 托管回放结果
+
+`5a197fb` 的 Windows 回放产物确认 v0.12.2 和 GPUI 均通过默认 Enter 与 Esc、分支与标签分别推送、拒绝普通推送到分歧的分支，以及显式 Force。两端各有三次成功、一次失败，Atlas、Beacon 与预览数据的隔离检查均通过。macOS 作业仍在排队。[托管结果](linux-push/hosted-result.json) · [Windows 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46308196573/job/141488308904)

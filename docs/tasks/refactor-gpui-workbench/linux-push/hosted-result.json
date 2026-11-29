@@ -1,0 +1,44 @@
+{
+  "run": 46308196573,
+  "source_commit": "5a197fb4f8a7cbc8e179a70b4a999e768588cd08",
+  "platforms": {
+    "windows-latest": {
+      "job": 141488308904,
+      "artifact": 15328619527,
+      "system": "Windows-2025Server-10.0.26100-SP0",
+      "locale": [
+        "English_United States",
+        "1252"
+      ],
+      "baseline": "v0.12.2",
+      "candidate": "5a197fb4f8a7cbc8e179a70b4a999e768588cd08",
+      "push": {
+        "tauri": {
+          "initial_head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+          "default_branch_tip": "c0e8d7faddf951d029f595fcc774fc8fc898d2f2",
+          "unchanged_until_confirmation": true,
+          "default_excludes_tags": true,
+          "tag_sent_when_selected": true,
+          "competing_remote_tip": "5aceeeeb6bcb112f1c38670cf5f78d3f31fd6e1a",
+          "force_result": "c0e8d7faddf951d029f595fcc774fc8fc898d2f2",
+          "rejected_before_force": true,
+          "worktree_and_beacon_unchanged": true,
+          "operation_history": "operation history 8:47:48 pm atlas push succeeded 8:47:44 pm atlas push failed 8:47:41 pm atlas push succeeded 8:47:38 pm atlas push succeeded"
+        },
+        "gpui": {
+          "initial_head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+          "default_branch_tip": "1c32c36e401838c6bfbc99be8b74c06ff7f6437e",
+          "unchanged_until_confirmation": true,
+          "default_excludes_tags": true,
+          "tag_sent_when_selected": true,
+          "competing_remote_tip": "279610e25dd3c4e9368f7975f1ee5d029aeb982e",
+          "force_result": "1c32c36e401838c6bfbc99be8b74c06ff7f6437e",
+          "rejected_before_force": true,
+          "worktree_and_beacon_unchanged": true,
+          "operation_history": "operation history 8:48:07 pm atlas push succeeded 8:48:04 pm atlas push failed 8:48:02 pm atlas push succeeded 8:47:59 pm atlas push succeeded"
+        },
+        "preview_catalog_unchanged": true
+      }
+    }
+  }
+}
