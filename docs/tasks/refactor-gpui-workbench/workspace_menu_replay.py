@@ -53,8 +53,22 @@ def controls(handle, pid, baseline):
             pos = ((round(100 * scale), win32gui.GetClientRect(handle)[3] - round(16 * scale))
                    if footer else (round((345 if baseline else 65) * scale), round(20 * scale)))
             x, y = win32gui.ClientToScreen(handle, pos)
-            if win32gui.GetAncestor(win32gui.WindowFromPoint((x, y)), 2) != handle:
-                raise RuntimeError("The target control is covered by another window")
+            def unobstructed():
+                hit = win32gui.WindowFromPoint((x, y))
+                return hit and win32gui.GetAncestor(hit, 2) == handle
+
+            if footer and not unobstructed():
+                # Minimum client height can exceed a hosted VM's work area.
+                # Keep the client size and move only this disposable test window.
+                left, top, _, _ = win32gui.GetWindowRect(handle)
+                monitor = win32api.MonitorFromWindow(handle, win32con.MONITOR_DEFAULTTONEAREST)
+                work = win32api.GetMonitorInfo(monitor)["Work"]
+                win32gui.SetWindowPos(handle, 0, left, top + min(0, work[3] - 64 - y), 0, 0,
+                                      win32con.SWP_NOSIZE | win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE)
+                time.sleep(0.3)
+                x, y = win32gui.ClientToScreen(handle, pos)
+            if not unobstructed():
+                raise RuntimeError(f"The target control at {(x, y)} is covered")
             win32api.SetCursorPos((x, y))
             win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0)
             win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0)

@@ -7,6 +7,7 @@ on:
     paths:
       - ".github/workflows/gpui-desktop-replay.yml"
       - "docs/tasks/refactor-gpui-workbench/capture-startup.py"
+      - "docs/tasks/refactor-gpui-workbench/replay_display.py"
       - "docs/tasks/refactor-gpui-workbench/workspace_menu_replay.py"
       - "docs/tasks/refactor-gpui-workbench/workspace_selection_replay.py"
       - "src-gpui/src/workspace_menu.rs"
@@ -53,6 +54,7 @@ jobs:
             https://github.com/Yangshifu1024/GitWave/releases/download/v0.12.2/GitWave_0.12.2_aarch64.app.tar.gz
           echo "e26586c02c7b1368e597953543297d9c07666eafcf500ac79cce87c9e34ea354  $asset" | shasum -a 256 -c -
           tar -xzf "$asset" -C "$RUNNER_TEMP"
+          python docs/tasks/refactor-gpui-workbench/replay_display.py
           python docs/tasks/refactor-gpui-workbench/capture-startup.py \
             "$RUNNER_TEMP/GitWave.app/Contents/MacOS/gitwave" src-gpui/target/debug/gitwave-gpui "$RUNNER_TEMP/first-launch" --workspace-menu --workspace-selection
       - name: Replay Windows startup
@@ -78,6 +80,7 @@ jobs:
           7z x $asset "-o$folder" -y
           $exe = @(Get-ChildItem $folder -Recurse -File -Filter gitwave.exe)
           if ($exe.Count -ne 1) { throw 'Expected one GitWave release executable' }
+          python docs/tasks/refactor-gpui-workbench/replay_display.py
           python docs/tasks/refactor-gpui-workbench/capture-startup.py $exe[0].FullName src-gpui/target/debug/gitwave-gpui.exe "$env:RUNNER_TEMP/first-launch" --workspace-menu --workspace-selection
       - name: Preserve each available window capture
         if: always()

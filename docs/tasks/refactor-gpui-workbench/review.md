@@ -265,3 +265,5 @@ Linux 仍有字形和约 1–2px 的控件边界差。原版弹窗下面的内�
 第二十七步三平台原生构建、测试以及原有的 macOS、Windows 四仓库回放均通过。[三平台构建](https://github.com/Yangshifu1024/GitWave/actions/runs/46274596985) · [工作区回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46274596999)
 
 Linux X11 两个实际窗口的七个状态均已通过。两端采样区域在弹窗关闭时亮度为 248，打开时为 154。两次不同键盘关闭方式之后都能用 Space 重开，最后 Esc 回到原仓库。SQLite 文件和逻辑内容摘要核验通过。
+
+首轮 Windows 的前台窗口命中检查发现实际底栏点被遮挡，阻止了点击。macOS 的两张失败截图均仍显示工作区，未观察到弹窗打开。托管回放调整为在驱动支持时选择可容纳 1200 × 800 客户区和系统栏的显示模式；Windows 如果底栏点仍被遮挡，只调整当前测试窗口的位置并重新核验点击点。Linux 已通过的路径保持独立。[首轮托管回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46274961957)
