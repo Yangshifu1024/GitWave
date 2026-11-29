@@ -131,3 +131,9 @@ Linux 的 make check、原生格式、Clippy、14 项单测和构建通过。上
 在 Linux 两次独立启动 Tauri 和 GPUI，每个入口的两次结果逐像素相同，窗口均为 1200 × 800。原版有工作区菜单、History 侧栏、工作区选择指引和底部状态栏；原生只有空工具栏和居中的 No repository selected。此场景尚未通过视觉验收。[Tauri 首次启动](linux-startup/tauri.png) · [GPUI 首次启动](linux-startup/gpui.png)
 
 原版产生的 SQLite 和备份均为零个 Workspace，完整性检查通过。已有 state.db 时，脚本在启动前退出，文件哈希保持一致。已有预览备份时也保留其内容。macOS 和 Windows 采用同一空数据库回放流程，分别保留实际平台截图。Windows 比较同机客户区，macOS 比较同机窗口。[回放脚本](capture-startup.py) · [桌面回放工作流](../../../.github/workflows/gpui-desktop-replay.yml)
+
+### 第十八步实机结果
+
+macOS 15.8.2 ARM64 的英文新用户环境已取得同机窗口。主线在标题栏嵌入工具栏，原生预览使用独立系统标题栏。原版单窗口图为 1092 × 836，预览为 1136 × 908，均含窗口装饰和阴影。两端的首屏结构与 Linux 所见的缺口相同，尺寸及标题栏差异另行保留。该记录对应 2c5ad13。[macOS 原版](macos-startup/tauri.png) · [macOS 预览](macos-startup/gpui.png) · [环境记录](macos-startup/environment.json)
+
+首轮 Windows 基准二进制成功启动，但在 45 秒内未采到已绘制的客户区。回放增加了请求窗口重绘和可见客户区截取，运行结果以对应平台的实际截图为准。[首轮桌面回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46266511467)

@@ -13,7 +13,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from PIL import ImageGrab
+from PIL import Image, ImageGrab
 
 
 def windows_for_pid(pid):
@@ -64,7 +64,67 @@ def windows_for_pid(pid):
         yield from windows
 
 
+def windows_client_image(handle):
+    import ctypes
+    from ctypes import wintypes
+
+    import win32gui
+    import win32ui
+
+    _, _, width, height = win32gui.GetClientRect(handle)
+    dc = win32gui.GetDC(handle)
+    source = win32ui.CreateDCFromHandle(dc)
+    memory = source.CreateCompatibleDC()
+    bitmap = win32ui.CreateBitmap()
+    try:
+        bitmap.CreateCompatibleBitmap(source, width, height)
+        previous = memory.SelectObject(bitmap)
+        # Ask the compositor to draw the client including accelerated child surfaces.
+        printed = ctypes.windll.user32.PrintWindow(
+            wintypes.HWND(handle), wintypes.HDC(memory.GetSafeHdc()), 3
+        )
+        memory.SelectObject(previous)
+        if printed:
+            image = Image.frombytes(
+                "RGB", (width, height), bitmap.GetBitmapBits(True), "raw", "BGRX"
+            )
+            if painted(image):
+                return image
+    finally:
+        memory.DeleteDC()
+        win32gui.ReleaseDC(handle, dc)
+        win32gui.DeleteObject(bitmap.GetHandle())
+    image = ImageGrab.grab(window=handle).convert("RGB")
+    if painted(image):
+        return image
+    # Some GPU windows compose only on the visible desktop. Only take a crop
+    # when this foreground client occupies the whole sampled rectangle.
+    if win32gui.GetForegroundWindow() != handle:
+        win32gui.BringWindowToTop(handle)
+        win32gui.SetForegroundWindow(handle)
+        time.sleep(0.25)
+    if win32gui.GetForegroundWindow() != handle:
+        return image
+    x, y = win32gui.ClientToScreen(handle, (0, 0))
+    for dx in (1, width // 2, width - 2):
+        for dy in (1, height // 2, height - 2):
+            point_window = win32gui.WindowFromPoint((x + dx, y + dy))
+            if win32gui.GetAncestor(point_window, 2) != handle:
+                return image
+    return ImageGrab.grab((x, y, x + width, y + height), all_screens=True).convert(
+        "RGB"
+    )
+
+
+def painted(image):
+    w, h = image.size
+    middle = image.crop((w // 12, h // 8, w * 11 // 12, h * 7 // 8))
+    return middle.getcolors(16) is None
+
+
 def window_image(handle):
+    if sys.platform == "win32":
+        return windows_client_image(handle)
     if sys.platform != "linux":
         return ImageGrab.grab(window=handle).convert("RGB")
     # X11 compositors can return a black backing pixmap for a GPU surface.
@@ -87,6 +147,7 @@ def window_image(handle):
 def capture(command, target):
     proc = subprocess.Popen(command)
     last_error = None
+    frames = 0
     try:
         deadline = time.monotonic() + 45
         while time.monotonic() < deadline:
@@ -99,16 +160,15 @@ def capture(command, target):
                     # A window can be replaced while the renderer starts.
                     time.sleep(1)
                     image = window_image(handle)
-                    w, h = image.size
-                    middle = image.crop((w // 12, h // 8, w * 11 // 12, h * 7 // 8))
-                    if middle.getcolors(16) is None:
+                    frames += 1
+                    if painted(image):
                         image.save(target)
-                        return [w, h]
+                        return list(image.size)
             except (OSError, subprocess.SubprocessError) as error:
                 last_error = error
             time.sleep(0.25)
         raise TimeoutError(
-            f"No painted application window found for {command[0].name}"
+            f"No painted application window found for {command[0].name} ({frames} captured frames)"
         ) from last_error
     finally:
         if proc.poll() is None:
@@ -134,6 +194,9 @@ def main():
     if sys.platform == "darwin":
         data_dir = Path.home() / "Library" / "Application Support"
     elif sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
         data_dir = Path(os.environ["APPDATA"])
     elif sys.platform == "linux":
         data_dir = Path(

@@ -7,6 +7,8 @@ on:
     paths:
       - ".github/workflows/gpui-desktop-replay.yml"
       - "docs/tasks/refactor-gpui-workbench/capture-startup.py"
+      - "src-gpui/src/empty.rs"
+      - "src-gpui/src/main.rs"
 
 permissions:
   contents: read
@@ -21,6 +23,7 @@ jobs:
     timeout-minutes: 45
     env:
       CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
       CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@v7
