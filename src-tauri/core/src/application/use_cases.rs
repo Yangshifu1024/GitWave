@@ -3642,6 +3642,350 @@ mod tests {
     }
 
     #[test]
+    fn dirty_checkout_revalidates_contents_and_keeps_ignored_siblings() {
+        use crate::application::branch_checkout::{
+            checkout_dirty, prepare_checkout, CheckoutChoice, CheckoutPreparation, CheckoutStash,
+        };
+        use crate::domain::branch::BranchKind;
+        let (path, mut repo) = build_linear_repo(2);
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        let head = repo.refname_to_id("HEAD").unwrap();
+        let prior = repo.find_commit(head).unwrap().parent_id(0).unwrap();
+        repo.reference("refs/heads/same", head, false, "fixture")
+            .unwrap();
+        repo.reference("refs/heads/older", prior, false, "fixture")
+            .unwrap();
+        fs::write(path.join("other-stash.txt"), "independent change\n").unwrap();
+        let other_stash =
+            crate::infrastructure::git::stash::save_stash(&mut repo, Some("unrelated"), true)
+                .unwrap();
+        fs::write(
+            repo.path().join("info/exclude"),
+            "mixed/secret.key\nmixed/nested/\n",
+        )
+        .unwrap();
+        fs::create_dir_all(path.join("mixed/nested")).unwrap();
+        let nested = git2::Repository::init(path.join("mixed/nested")).unwrap();
+        fs::write(path.join("mixed/nested/data"), "nested private data").unwrap();
+        fs::write(path.join("mixed/secret.key"), "private bytes").unwrap();
+        fs::write(path.join("mixed/public"), "public bytes").unwrap();
+        fs::write(path.join("file0.txt"), "staged A\n").unwrap();
+        stage_paths_for_checkout_fixture(&repo, "file0.txt");
+        fs::write(path.join("file1.txt"), "worktree A\n").unwrap();
+
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Dirty checkout".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let plan = |name| match prepare_checkout(
+            &ctx,
+            &workspace.id,
+            &selected.id,
+            BranchKind::Local,
+            name,
+        )
+        .unwrap()
+        {
+            CheckoutPreparation::Ready(plan) => plan,
+            other => panic!("dirty checkout should prepare: {other:?}"),
+        };
+        let old = plan("same");
+        assert_eq!(old.change_count(), 3);
+        fs::write(path.join("file1.txt"), "worktree B\n").unwrap();
+        assert_eq!(
+            checkout_dirty(&ctx, &old, CheckoutChoice::Discard, "backup")
+                .unwrap_err()
+                .code(),
+            codes::git::CHECKOUT_CHANGED,
+        );
+        fs::write(path.join("file0.txt"), "staged B\n").unwrap();
+        stage_paths_for_checkout_fixture(&repo, "file0.txt");
+        fs::write(path.join("file1.txt"), "worktree A\n").unwrap();
+        assert_eq!(
+            checkout_dirty(&ctx, &old, CheckoutChoice::StashAndSwitch, "backup")
+                .unwrap_err()
+                .code(),
+            codes::git::CHECKOUT_CHANGED,
+        );
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), head);
+        assert_eq!(
+            crate::infrastructure::git::stash::list_stashes(&mut repo)
+                .unwrap()
+                .len(),
+            1
+        );
+        let result = checkout_dirty(
+            &ctx,
+            &plan("same"),
+            CheckoutChoice::StashAndSwitch,
+            "backup",
+        )
+        .unwrap();
+        assert!(
+            matches!(result.stash, CheckoutStash::Reapplied),
+            "{result:?}"
+        );
+        assert_eq!(repo.head().unwrap().name().unwrap(), "refs/heads/same");
+        assert_eq!(
+            fs::read_to_string(path.join("file0.txt")).unwrap(),
+            "staged B\n"
+        );
+        assert_eq!(
+            fs::read_to_string(path.join("file1.txt")).unwrap(),
+            "worktree A\n"
+        );
+        assert_eq!(
+            fs::read_to_string(path.join("mixed/public")).unwrap(),
+            "public bytes"
+        );
+        let copy = crate::infrastructure::git::working_copy::status(&repo, &selected.id).unwrap();
+        assert_eq!(copy.files.len(), 3);
+        assert!(copy.files.iter().all(|file| !file.staged));
+        let result =
+            checkout_dirty(&ctx, &plan("older"), CheckoutChoice::Discard, "backup").unwrap();
+        assert!(
+            matches!(result.stash, CheckoutStash::Discarded),
+            "{result:?}"
+        );
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), prior);
+        assert!(!path.join("mixed/public").exists());
+        assert!(!path.join("file1.txt").exists());
+        assert_eq!(
+            fs::read_to_string(path.join("mixed/secret.key")).unwrap(),
+            "private bytes"
+        );
+        assert_eq!(
+            fs::read_to_string(path.join("mixed/nested/data")).unwrap(),
+            "nested private data"
+        );
+        let stashes = crate::infrastructure::git::stash::list_stashes(&mut repo).unwrap();
+        assert_eq!(stashes.len(), 1);
+        assert_eq!(stashes[0].oid, other_stash);
+        crate::infrastructure::git::worktree_guard::ensure_clean(&repo).unwrap();
+        drop((repo, nested));
+        let _ = fs::remove_dir_all(path);
+    }
+
+    fn stage_paths_for_checkout_fixture(repo: &git2::Repository, path: &str) {
+        let mut index = repo.index().unwrap();
+        index.add_path(std::path::Path::new(path)).unwrap();
+        index.write().unwrap();
+    }
+
+    #[test]
+    fn dirty_checkout_protects_index_hidden_files_and_discards_renames() {
+        use crate::application::branch_checkout::{
+            checkout_dirty, prepare_checkout, CheckoutChoice, CheckoutPreparation, CheckoutStash,
+        };
+        use crate::domain::branch::BranchKind;
+        let (path, repo) = build_linear_repo(2);
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        let head = repo.refname_to_id("HEAD").unwrap();
+        repo.reference("refs/heads/same", head, false, "fixture")
+            .unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Hidden changes".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let plan =
+            || match prepare_checkout(&ctx, &workspace.id, &selected.id, BranchKind::Local, "same")
+                .unwrap()
+            {
+                CheckoutPreparation::Ready(plan) => plan,
+                other => panic!("dirty checkout should prepare: {other:?}"),
+            };
+
+        let hidden = std::path::Path::new("file0.txt");
+        let worktree_file = path.join(hidden);
+        let mut index = repo.index().unwrap();
+        let mut original = index.get_path(hidden, 0).unwrap();
+        let saved_flags = (original.flags, original.flags_extended);
+        fs::write(&worktree_file, b"private content").unwrap();
+        fs::write(path.join("untracked"), b"other file").unwrap();
+        fs::write(repo.path().join("info/exclude"), "file0.txt\n").unwrap();
+        index.remove_path(hidden).unwrap();
+        index.write().unwrap();
+        let protected = |plan| {
+            let error =
+                checkout_dirty(&ctx, &plan, CheckoutChoice::Discard, "saved changes").unwrap_err();
+            assert_eq!(error.code(), codes::git::CHECKOUT_PROTECTED_PATH);
+            assert_eq!(fs::read(&worktree_file).unwrap(), b"private content");
+            assert!(repo.find_reference("refs/stash").is_err());
+        };
+        protected(plan());
+        let assume_valid = git2::IndexEntryFlag::VALID.bits();
+        let extended = git2::IndexEntryFlag::EXTENDED.bits();
+        let skip_worktree = git2::IndexEntryExtendedFlag::SKIP_WORKTREE.bits();
+        for (flags, flags_extended) in [(assume_valid, 0), (extended, skip_worktree)] {
+            original.flags = saved_flags.0 | flags;
+            original.flags_extended = saved_flags.1 | flags_extended;
+            index.add(&original).unwrap();
+            index.write().unwrap();
+            protected(plan());
+        }
+        (original.flags, original.flags_extended) = saved_flags;
+        index.add(&original).unwrap();
+        index.write().unwrap();
+        assert_eq!(repo.head().unwrap().target(), Some(head));
+
+        fs::rename(path.join("file1.txt"), path.join("renamed")).unwrap();
+        fs::write(path.join("added"), b"staged content").unwrap();
+        stage_paths_for_checkout_fixture(&repo, "added");
+        fs::remove_file(path.join("added")).unwrap();
+        let outcome =
+            checkout_dirty(&ctx, &plan(), CheckoutChoice::Discard, "saved changes").unwrap();
+        assert!(
+            matches!(outcome.stash, CheckoutStash::Discarded),
+            "{outcome:?}"
+        );
+        assert!(!path.join("renamed").exists());
+        assert_eq!(repo.head().unwrap().name().unwrap(), "refs/heads/same");
+        crate::infrastructure::git::worktree_guard::ensure_clean(&repo).unwrap();
+        drop(repo);
+        let _ = fs::remove_dir_all(path);
+    }
+
+    #[test]
+    fn dirty_checkout_refuses_to_replace_a_directory_with_ignored_files() {
+        use crate::application::branch_checkout::{
+            checkout_dirty, prepare_checkout, CheckoutChoice, CheckoutPreparation,
+        };
+        use crate::domain::branch::BranchKind;
+        use crate::infrastructure::git::test_helpers::{make_commit, write_and_stage};
+        let (path, repo) = build_linear_repo(1);
+        let base = repo.refname_to_id("HEAD").unwrap();
+        let tree = write_and_stage(&repo, "mixed", "destination file\n");
+        let dest = make_commit(
+            &repo,
+            &git2::Signature::now("Test", "test@local").unwrap(),
+            "Replace directory",
+            tree,
+            &[base],
+        );
+        repo.reference("refs/heads/destination", dest, false, "fixture")
+            .unwrap();
+        repo.reset(
+            &repo.find_object(base, None).unwrap(),
+            git2::ResetType::Hard,
+            None,
+        )
+        .unwrap();
+        fs::write(repo.path().join("info/exclude"), "mixed/secret.key\n").unwrap();
+        fs::create_dir(path.join("mixed")).unwrap();
+        fs::write(path.join("mixed/public"), b"untracked draft").unwrap();
+        fs::write(path.join("mixed/secret.key"), b"ignored data").unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Protected checkout".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let CheckoutPreparation::Ready(plan) = prepare_checkout(
+            &ctx,
+            &workspace.id,
+            &selected.id,
+            BranchKind::Local,
+            "destination",
+        )
+        .unwrap() else {
+            panic!("dirty checkout should prepare");
+        };
+        let outcome = checkout_dirty(&ctx, &plan, CheckoutChoice::Discard, "saved changes");
+        assert!(
+            matches!(outcome, Err(error) if error.code() == codes::git::CHECKOUT_PROTECTED_PATH)
+        );
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), base);
+        assert!(repo.find_reference("refs/stash").is_err());
+        assert_eq!(
+            fs::read(path.join("mixed/public")).unwrap(),
+            b"untracked draft"
+        );
+        assert_eq!(
+            fs::read(path.join("mixed/secret.key")).unwrap(),
+            b"ignored data"
+        );
+        drop(repo);
+        let _ = fs::remove_dir_all(path);
+    }
+
+    #[test]
+    fn dirty_checkout_keeps_the_stash_on_restore_conflict() {
+        use crate::application::branch_checkout::{
+            checkout_dirty, prepare_checkout, CheckoutChoice, CheckoutPreparation, CheckoutStash,
+        };
+        use crate::domain::branch::BranchKind;
+        use crate::infrastructure::git::test_helpers::{make_commit, write_and_stage};
+        let (path, mut repo) = build_linear_repo(1);
+        let base = repo.refname_to_id("HEAD").unwrap();
+        let tree = write_and_stage(&repo, "file0.txt", "destination version\n");
+        let dest = make_commit(
+            &repo,
+            &git2::Signature::now("Test", "test@local").unwrap(),
+            "Destination",
+            tree,
+            &[base],
+        );
+        repo.reference("refs/heads/destination", dest, false, "fixture")
+            .unwrap();
+        repo.reset(
+            &repo.find_object(base, None).unwrap(),
+            git2::ResetType::Hard,
+            None,
+        )
+        .unwrap();
+        fs::write(path.join("file0.txt"), "local version\n").unwrap();
+        stage_paths_for_checkout_fixture(&repo, "file0.txt");
+        fs::write(path.join("note.txt"), "local untracked\n").unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Conflicted checkout".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let CheckoutPreparation::Ready(plan) = prepare_checkout(
+            &ctx,
+            &workspace.id,
+            &selected.id,
+            BranchKind::Local,
+            "destination",
+        )
+        .unwrap() else {
+            panic!("dirty checkout should prepare");
+        };
+        let result = checkout_dirty(
+            &ctx,
+            &plan,
+            CheckoutChoice::StashAndSwitch,
+            "original changes",
+        )
+        .unwrap();
+        assert!(
+            matches!(result.stash, CheckoutStash::Kept(error) if error.code() == codes::git::STASH_APPLY_CONFLICTS)
+        );
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), dest);
+        let mut index = repo.index().unwrap();
+        index.read(true).unwrap();
+        assert!(index.has_conflicts());
+        let stash = crate::infrastructure::git::stash::list_stashes(&mut repo).unwrap();
+        assert_eq!(stash.len(), 1);
+        let backup = repo
+            .find_commit(git2::Oid::from_str(&stash[0].oid).unwrap())
+            .unwrap();
+        assert_eq!(backup.parent_count(), 3);
+        assert_eq!(backup.parent_id(0).unwrap(), base);
+        let original = backup
+            .tree()
+            .unwrap()
+            .get_path(std::path::Path::new("file0.txt"))
+            .unwrap();
+        assert_eq!(
+            repo.find_blob(original.id()).unwrap().content(),
+            b"local version\n"
+        );
+        drop(backup);
+        drop(repo);
+        let _ = fs::remove_dir_all(path);
+    }
+
+    #[test]
     fn prepared_checkout_keeps_its_repo_and_rechecks_changes_and_refs() {
         use crate::application::branch_checkout::{
             checkout_clean, prepare_checkout, CheckoutPreparation,

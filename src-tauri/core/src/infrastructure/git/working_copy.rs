@@ -29,14 +29,7 @@ pub fn status(repo: &Repository, repo_id: &str) -> Result<WorkingCopy> {
         (0, 0)
     };
 
-    let mut opts = StatusOptions::new();
-    opts.include_untracked(true)
-        .recurse_untracked_dirs(true)
-        .include_unmodified(false)
-        .renames_head_to_index(true)
-        .renames_index_to_workdir(true);
-
-    let statuses = repo.statuses(Some(&mut opts)).map_err(map_git_err)?;
+    let statuses = status_entries(repo, true)?;
     let mut files: Vec<FileChange> = Vec::new();
 
     for entry in statuses.iter() {
@@ -83,6 +76,19 @@ pub fn status(repo: &Repository, repo_id: &str) -> Result<WorkingCopy> {
         behind,
         files,
     })
+}
+
+pub(crate) fn status_entries(
+    repo: &Repository,
+    detect_worktree_renames: bool,
+) -> Result<git2::Statuses<'_>> {
+    let mut opts = StatusOptions::new();
+    opts.include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .include_unmodified(false)
+        .renames_head_to_index(true)
+        .renames_index_to_workdir(detect_worktree_renames);
+    repo.statuses(Some(&mut opts)).map_err(map_git_err)
 }
 
 fn head_meta(repo: &Repository) -> Result<(String, Option<String>, String, Option<String>)> {

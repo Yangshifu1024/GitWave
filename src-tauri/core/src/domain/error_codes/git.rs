@@ -321,6 +321,9 @@ pub const DELETE_CHECKED_OUT_BRANCH: &str = "git.branch.delete_checked_out";
 /// 分支被链接 worktree 占用，不能重命名。
 pub const RENAME_IN_WORKTREE: &str = "git.branch.rename_in_worktree";
 pub const CHECKOUT_CHANGED: &str = "git.branch.checkout_changed";
+pub const CHECKOUT_NESTED_WORKTREE: &str = "git.branch.checkout_nested_worktree";
+pub const CHECKOUT_PROTECTED_PATH: &str = "git.branch.checkout_protected_path";
+pub const CHECKOUT_BACKUP_KEPT: &str = "git.branch.checkout_backup_kept";
 
 // ─── tag（tag.rs） ────────────────────────────────────────────────────
 

@@ -1,4 +1,5 @@
 //! Prepare and apply a branch switch in the repository selected by the caller.
+mod changes;
 use std::{
     collections::BTreeSet,
     fs::{self, OpenOptions},
@@ -8,16 +9,18 @@ use std::{
 
 use git2::{
     build::CheckoutBuilder, BranchType, DiffOptions, ObjectType, Oid, Repository, RepositoryState,
-    Tree,
+    StashApplyOptions, Tree,
 };
 
 use super::use_cases::{selected_repo_path, workspace_sync_lock, AppContext};
 use crate::domain::branch::{BranchKind, CheckoutRemoteOutcome};
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes::git as errors;
+use crate::domain::stash::StashAction;
 use crate::infrastructure::git::{
-    branch, git2_adapter::commit_signature, interactive_rebase, working_copy, worktree_guard,
+    branch, git2_adapter::commit_signature, interactive_rebase, stash, working_copy, worktree_guard,
 };
+use changes::Changes;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CheckoutBlock {
@@ -46,6 +49,27 @@ pub struct CheckoutPlan {
     kind: BranchKind,
     name: String,
     state: CheckoutState,
+    changes: Option<Changes>,
+}
+
+#[derive(Clone, Copy)]
+pub enum CheckoutChoice {
+    Discard,
+    StashAndSwitch,
+}
+
+#[derive(Debug)]
+pub struct CheckoutOutcome {
+    pub branch: CheckoutRemoteOutcome,
+    pub stash: CheckoutStash,
+}
+
+#[derive(Debug)]
+pub enum CheckoutStash {
+    None,
+    Discarded,
+    Reapplied,
+    Kept(AppError),
 }
 
 impl CheckoutPlan {
@@ -92,6 +116,9 @@ pub fn prepare_checkout(
             path,
             kind,
             name: name.into(),
+            changes: (state.change_count != 0)
+                .then(|| Changes::read(&repo))
+                .transpose()?,
             state,
         }),
     })
@@ -100,7 +127,45 @@ pub fn prepare_checkout(
 /// All checks run again under the workspace operation lock. The prepared
 /// selection cannot be redirected by a tab switch, repo relink or ref update.
 pub fn checkout_clean(ctx: &AppContext, plan: &CheckoutPlan) -> Result<CheckoutRemoteOutcome> {
-    if plan.change_count() != 0 {
+    execute_checkout(ctx, plan, None, &mut false).map(|outcome| outcome.branch)
+}
+
+pub fn checkout_dirty(
+    ctx: &AppContext,
+    plan: &CheckoutPlan,
+    choice: CheckoutChoice,
+    stash_message: &str,
+) -> Result<CheckoutOutcome> {
+    if plan.changes.is_none() {
+        return Err(checkout_changed());
+    }
+    let mut backup_created = false;
+    execute_checkout(
+        ctx,
+        plan,
+        Some((choice, stash_message)),
+        &mut backup_created,
+    )
+    .map_err(|error| {
+        if backup_created {
+            AppError::unknown_with(
+                errors::CHECKOUT_BACKUP_KEPT,
+                format!("The switch did not complete. Your changes were kept in a stash: {error}"),
+                &[("error", error.to_string())],
+            )
+        } else {
+            error
+        }
+    })
+}
+
+fn execute_checkout(
+    ctx: &AppContext,
+    plan: &CheckoutPlan,
+    action: Option<(CheckoutChoice, &str)>,
+    backup_created: &mut bool,
+) -> Result<CheckoutOutcome> {
+    if action.is_none() && plan.change_count() != 0 {
         return Err(dirty_checkout());
     }
     let sync_lock = workspace_sync_lock(&plan.workspace);
@@ -110,7 +175,7 @@ pub fn checkout_clean(ctx: &AppContext, plan: &CheckoutPlan) -> Result<CheckoutR
     if selected_repo_path(ctx, &plan.workspace, &plan.repo_id)? != plan.path {
         return Err(checkout_changed());
     }
-    let repo = ctx.open_repo(&plan.path)?;
+    let mut repo = ctx.open_repo(&plan.path)?;
     // Keep the source and destination ref locks held through the separate
     // HEAD transaction. Failure to lock HEAD must precede worktree writes.
     let refs = Repository::open(repo.path())?;
@@ -134,12 +199,19 @@ pub fn checkout_clean(ctx: &AppContext, plan: &CheckoutPlan) -> Result<CheckoutR
     index.read(true)?;
     match probe(&repo, &plan.repo_id, plan.kind, &plan.name)? {
         Probe::Ready(current) if current == plan.state => {}
-        Probe::Ready(current) if current.change_count > 0 => return Err(dirty_checkout()),
+        Probe::Ready(current) if action.is_none() && current.change_count > 0 => {
+            return Err(dirty_checkout());
+        }
         _ => return Err(checkout_changed()),
     }
-    worktree_guard::ensure_clean(&repo)?;
+    if let Some(changes) = &plan.changes {
+        if Changes::read(&repo)? != *changes {
+            return Err(checkout_changed());
+        }
+    } else {
+        worktree_guard::ensure_clean(&repo)?;
+    }
     let target = plan.state.local_tip.unwrap_or(plan.state.selected_tip);
-    let commit = repo.find_commit(target)?;
     check_head_reflog(&repo)?;
     let from = repo
         .head()
@@ -160,17 +232,6 @@ pub fn checkout_clean(ctx: &AppContext, plan: &CheckoutPlan) -> Result<CheckoutR
             worktree_guard::GitFileLock::acquire(&repo.commondir().join("config"))
                 .map_err(filesystem_error)?,
         );
-        repo.branch(plan.local_name(), &commit, false)?;
-        locked_refs.lock_ref(&local)?;
-        if repo.refname_to_id(&local)? != target {
-            return Err(checkout_changed());
-        }
-        if let Err(error) = branch::set_branch_upstream(&repo, plan.local_name(), Some(&plan.name))
-        {
-            locked_refs.remove(&local)?;
-            locked_refs.commit()?;
-            return Err(error);
-        }
     }
     // Run libgit2's checkout against a private index. This reserves Git's
     // real index lock before any file changes and preserves checkout metadata.
@@ -185,13 +246,63 @@ pub fn checkout_clean(ctx: &AppContext, plan: &CheckoutPlan) -> Result<CheckoutR
         Err(error) => return Err(filesystem_error(error)),
     }
     repo.set_index(&mut git2::Index::open(&path)?)?;
+    let backup_entry = match action {
+        Some((_, stash_message)) => {
+            let source = source_tree(&repo, plan.state.head)?;
+            let destination = repo.find_commit(target)?.tree()?;
+            let changes = plan.changes.as_ref().ok_or_else(checkout_changed)?;
+            changes.guard_paths(&repo, &source, &destination)?;
+            drop((source, destination));
+            let oid = stash::backup_stash(&mut repo, stash_message)?;
+            let entry = stash::list_stashes(&mut repo)?
+                .into_iter()
+                .next()
+                .filter(|entry| entry.oid == oid)
+                .ok_or_else(checkout_changed)?;
+            let backup = stash::LockedStash::open(&refs, &entry)?;
+            *backup_created = true;
+            Some(backup)
+        }
+        None => None,
+    };
+    let commit = repo.find_commit(target)?;
+    if created {
+        repo.branch(plan.local_name(), &commit, false)?;
+        locked_refs.lock_ref(&local)?;
+        if repo.refname_to_id(&local)? != target {
+            return Err(checkout_changed());
+        }
+        if let Err(error) = branch::set_branch_upstream(&repo, plan.local_name(), Some(&plan.name))
+        {
+            locked_refs.remove(&local)?;
+            locked_refs.commit()?;
+            return Err(error);
+        }
+    }
     let destination_tree = commit.tree()?;
     let source_tree = source_tree(&repo, plan.state.head)?;
     let mut options = CheckoutBuilder::new();
     options.overwrite_ignored(false);
+    if let Some(changes) = &plan.changes {
+        if Changes::read(&repo)? != *changes {
+            return Err(checkout_changed());
+        }
+        changes.guard_paths(&repo, &source_tree, &destination_tree)?;
+        changes.remove_untracked(&repo)?;
+        options.force();
+    }
     if let Err(error) = repo.checkout_tree(commit.as_object(), Some(&mut options)) {
         let recovery = undo_clean_checkout(&repo, &source_tree, &destination_tree);
         return Err(checkout_error(error.into(), recovery));
+    }
+    if action.is_some() {
+        // libgit2 can leave staged additions for files already absent from
+        // the worktree. The published index must describe the target tree.
+        let mut index = repo.index()?;
+        if index.write_tree()? != destination_tree.id() {
+            index.read_tree(&destination_tree)?;
+            index.write()?;
+        }
     }
     if let Err(error) = index_lock.publish(&path, &index_path) {
         let recovery = undo_clean_checkout(&repo, &source_tree, &destination_tree);
@@ -226,11 +337,66 @@ pub fn checkout_clean(ctx: &AppContext, plan: &CheckoutPlan) -> Result<CheckoutR
         })();
         return Err(checkout_error(error.into(), recovery));
     }
-    Ok(CheckoutRemoteOutcome {
-        created,
-        already_current: false,
-        local_name: plan.local_name().to_owned(),
+    drop((commit, source_tree, destination_tree));
+    let stash = match (action, backup_entry) {
+        (Some((choice, _)), Some(backup)) => {
+            let result = settle_stash(
+                &mut repo,
+                &refs,
+                &index_path,
+                &local,
+                target,
+                backup,
+                choice,
+            );
+            match result {
+                Err(error) => CheckoutStash::Kept(error),
+                Ok(()) if matches!(choice, CheckoutChoice::Discard) => CheckoutStash::Discarded,
+                Ok(()) => CheckoutStash::Reapplied,
+            }
+        }
+        _ => CheckoutStash::None,
+    };
+    Ok(CheckoutOutcome {
+        branch: CheckoutRemoteOutcome {
+            created,
+            already_current: false,
+            local_name: plan.local_name().to_owned(),
+        },
+        stash,
     })
+}
+
+fn settle_stash(
+    repo: &mut Repository,
+    refs: &Repository,
+    index: &Path,
+    local: &str,
+    target: Oid,
+    backup: stash::LockedStash<'_>,
+    choice: CheckoutChoice,
+) -> Result<()> {
+    let mut head = refs.transaction()?;
+    head.lock_ref("HEAD")?;
+    if repo.find_reference("HEAD")?.symbolic_target_bytes() != Some(local.as_bytes())
+        || repo.refname_to_id("HEAD")? != target
+    {
+        return Err(checkout_changed());
+    }
+    repo.set_index(&mut git2::Index::open(index)?)?;
+    match choice {
+        CheckoutChoice::Discard => {
+            worktree_guard::ensure_clean(repo)?;
+            backup.finish(repo, StashAction::Drop, None)
+        }
+        CheckoutChoice::StashAndSwitch => {
+            let mut checkout = CheckoutBuilder::new();
+            checkout.overwrite_ignored(false);
+            let mut options = StashApplyOptions::new();
+            options.checkout_options(checkout);
+            backup.finish(repo, StashAction::Pop, Some(&mut options))
+        }
+    }
 }
 
 fn source_tree(repo: &Repository, head: Option<Oid>) -> Result<Tree<'_>> {

@@ -771,3 +771,9 @@ GPUI 侧栏双击先获取当前仓库的切换计划。Linux 双端从 `main` �
 分支被关联工作树占用时，两端显示 Cannot switch 和占用原因。Linux 默认窗口下，弹窗与 OK 按钮的上下边界相差至多 1 px。通过辅助功能切库会关闭来源弹窗，目标仓库标签保留焦点。遮罩模糊和字形仍有可见差异。[原版弹窗](linux-branch-checkout/tauri-occupied-checkout.png) · [GPUI 弹窗](linux-branch-checkout/gpui-occupied-checkout.png)
 
 脏工作树的切换暂时在状态栏提示，HEAD 和已有工作树文件保持原值。原版的 Discard 与 Stash & switch 确认、右键入口及 Windows 和 macOS 桌面回放仍待接入。[脏工作树检查](linux-branch-checkout/gpui-dirty-switch-stopped.png)
+
+## 第九十五步 · 脏工作树切换的 Core 写入与恢复
+
+切换计划记录暂存与工作树的状态、路径和内容。确认后在 Git 锁内复核，内容长度相同的外部修改也会使旧计划失效。显式选择 Discard 或 Stash & switch 后，先创建包含暂存、未暂存和未跟踪内容的恢复 stash，并持有 `refs/stash` 锁直至本次写入和结算结束。清理只删除确认过的未跟踪文件。若目标会覆盖忽略文件、嵌套仓库，或 index 含有 `assume-unchanged`、`skip-worktree` 项，切换在写入前停止。[切换用例](../../../src-tauri/core/src/application/branch_checkout.rs) · [文件状态检查](../../../src-tauri/core/src/application/branch_checkout/changes.rs)
+
+四项新增 Core 回归覆盖确认后修改、无冲突恢复、重命名和已暂存后删除的路径、受保护文件、恢复冲突以及原 stash 顺序。独立 Git 夹具同时验证写入时 `git stash drop` 会受锁阻止，权限错误后暂存、工作树和未跟踪内容可从备份读取。工作树由 Git 按路径写入。外部编辑器若恰好在这段写入期间修改即将被替换的文件，该次编辑仍可能被覆盖。[备份引用锁](../../../src-tauri/core/src/infrastructure/git/stash.rs)

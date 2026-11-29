@@ -35,7 +35,6 @@ pub fn save_stash(
     message: Option<&str>,
     include_untracked: bool,
 ) -> Result<String> {
-    let sig = commit_signature(repo)?;
     // INCLUDE_UNTRACKED = `git stash push -u` (covers new files); without it
     // untracked files stay in the working tree (Fork's "Stage new files").
     let flags = if include_untracked {
@@ -43,9 +42,24 @@ pub fn save_stash(
     } else {
         None
     };
-    let oid = repo
-        .stash_save(&sig, message.unwrap_or("WIP"), flags)
-        .map_err(map_git_err)?;
+    save_with_flags(repo, message.unwrap_or("WIP"), flags)
+}
+
+pub(crate) fn backup_stash(repo: &mut Repository, message: &str) -> Result<String> {
+    save_with_flags(
+        repo,
+        message,
+        Some(StashFlags::INCLUDE_UNTRACKED | StashFlags::KEEP_ALL),
+    )
+}
+
+fn save_with_flags(
+    repo: &mut Repository,
+    message: &str,
+    flags: Option<StashFlags>,
+) -> Result<String> {
+    let sig = commit_signature(repo)?;
+    let oid = repo.stash_save(&sig, message, flags).map_err(map_git_err)?;
     Ok(oid.to_string())
 }
 
@@ -69,74 +83,109 @@ pub fn update_stash(
     action: StashAction,
     options: Option<&mut StashApplyOptions<'_>>,
 ) -> Result<()> {
-    const STASH: &str = "refs/stash";
     // The transaction borrows a repository handle for the lifetime of the
     // lock. libgit2 needs a separate mutable handle for checkout.
     let refs = Repository::open(repo.path()).map_err(map_git_err)?;
-    let mut transaction = refs.transaction().map_err(map_git_err)?;
-    transaction.lock_ref(STASH).map_err(map_git_err)?;
-    let tip = match refs.refname_to_id(STASH) {
-        Ok(oid) => Some(oid),
-        Err(error) if error.code() == git2::ErrorCode::NotFound => None,
-        Err(error) => return Err(map_git_err(error)),
-    };
-    let mut reflog = refs.reflog(STASH).map_err(map_git_err)?;
-    let index = entry.index as usize;
-    let selected = reflog
-        .get(index)
-        .filter(|actual| {
-            actual.id_new().to_string() == entry.oid
-                && actual.message_bytes().unwrap_or_default() == entry.message.as_bytes()
+    let locked = LockedStash::open(&refs, entry)?;
+    locked.finish(repo, action, options)
+}
+
+const STASH: &str = "refs/stash";
+
+pub(crate) struct LockedStash<'repo> {
+    transaction: git2::Transaction<'repo>,
+    reflog: git2::Reflog,
+    index: usize,
+    selected: git2::Oid,
+}
+
+impl<'repo> LockedStash<'repo> {
+    pub(crate) fn open(refs: &'repo Repository, entry: &StashEntry) -> Result<Self> {
+        let mut transaction = refs.transaction().map_err(map_git_err)?;
+        transaction.lock_ref(STASH).map_err(map_git_err)?;
+        let tip = match refs.refname_to_id(STASH) {
+            Ok(oid) => Some(oid),
+            Err(error) if error.code() == git2::ErrorCode::NotFound => None,
+            Err(error) => return Err(map_git_err(error)),
+        };
+        let reflog = refs.reflog(STASH).map_err(map_git_err)?;
+        let index = entry.index as usize;
+        let selected = reflog
+            .get(index)
+            .filter(|actual| {
+                actual.id_new().to_string() == entry.oid
+                    && actual.message_bytes().unwrap_or_default() == entry.message.as_bytes()
+            })
+            .map(|actual| actual.id_new());
+        let Some(selected) =
+            selected.filter(|_| tip.is_some() && reflog.get(0).map(|e| e.id_new()) == tip)
+        else {
+            return Err(AppError::protocol(
+                codes::git::STASH_LIST_CHANGED,
+                "stash list changed since the entry was selected",
+            ));
+        };
+        Ok(Self {
+            transaction,
+            reflog,
+            index,
+            selected,
         })
-        .map(|actual| actual.id_new());
-    let Some(selected) =
-        selected.filter(|_| tip.is_some() && reflog.get(0).map(|e| e.id_new()) == tip)
-    else {
-        return Err(AppError::protocol(
-            codes::git::STASH_LIST_CHANGED,
-            "stash list changed since the entry was selected",
-        ));
-    };
-    if action != StashAction::Drop {
-        let destination = head_tree(repo)?;
-        check_untracked_restore(repo, selected, destination.as_ref())?;
-        let expected_tree = destination.map(|tree| tree.id());
-        repo.stash_apply(index, options).map_err(map_git_err)?;
-        if head_tree(repo)?.map(|tree| tree.id()) != expected_tree {
-            return Err(AppError::version_conflict(
-                codes::git::STASH_DESTINATION_CHANGED,
-                "The checkout changed while applying the stash. The stash was kept.",
-            ));
-        }
-        // libgit2 may return success after writing conflict entries. Treat that
-        // as an incomplete apply before changing the stash reflog.
-        let mut index = repo.index().map_err(map_git_err)?;
-        index.read(true).map_err(map_git_err)?;
-        if index.has_conflicts() {
-            return Err(AppError::version_conflict(
-                codes::git::STASH_APPLY_CONFLICTS,
-                "Applying the stash left conflicts. The stash was kept.",
-            ));
-        }
-    }
-    if action == StashAction::Apply {
-        return Ok(());
     }
 
-    // Match git_stash_drop, keeping the lock acquired before the check and
-    // checkout. Calling git_stash_drop here would try to lock the ref again.
-    reflog.remove(index, true).map_err(map_git_err)?;
-    match reflog.get(0) {
-        None => transaction.remove(STASH).map_err(map_git_err)?,
-        Some(newest) if index == 0 => {
-            transaction
-                .set_target(STASH, newest.id_new(), Some(&newest.committer()), "")
-                .map_err(map_git_err)?;
+    pub(crate) fn finish(
+        self,
+        repo: &mut Repository,
+        action: StashAction,
+        options: Option<&mut StashApplyOptions<'_>>,
+    ) -> Result<()> {
+        let Self {
+            mut transaction,
+            mut reflog,
+            index,
+            selected,
+        } = self;
+        if action != StashAction::Drop {
+            let destination = head_tree(repo)?;
+            check_untracked_restore(repo, selected, destination.as_ref())?;
+            let expected_tree = destination.map(|tree| tree.id());
+            repo.stash_apply(index, options).map_err(map_git_err)?;
+            if head_tree(repo)?.map(|tree| tree.id()) != expected_tree {
+                return Err(AppError::version_conflict(
+                    codes::git::STASH_DESTINATION_CHANGED,
+                    "The checkout changed while applying the stash. The stash was kept.",
+                ));
+            }
+            // libgit2 may return success after writing conflict entries. Treat that
+            // as an incomplete apply before changing the stash reflog.
+            let mut index = repo.index().map_err(map_git_err)?;
+            index.read(true).map_err(map_git_err)?;
+            if index.has_conflicts() {
+                return Err(AppError::version_conflict(
+                    codes::git::STASH_APPLY_CONFLICTS,
+                    "Applying the stash left conflicts. The stash was kept.",
+                ));
+            }
         }
-        _ => {}
+        if action == StashAction::Apply {
+            return Ok(());
+        }
+
+        // Match git_stash_drop, keeping the lock acquired before the check and
+        // checkout. Calling git_stash_drop here would try to lock the ref again.
+        reflog.remove(index, true).map_err(map_git_err)?;
+        match reflog.get(0) {
+            None => transaction.remove(STASH).map_err(map_git_err)?,
+            Some(newest) if index == 0 => {
+                transaction
+                    .set_target(STASH, newest.id_new(), Some(&newest.committer()), "")
+                    .map_err(map_git_err)?;
+            }
+            _ => {}
+        }
+        transaction.set_reflog(STASH, reflog).map_err(map_git_err)?;
+        transaction.commit().map_err(map_git_err)
     }
-    transaction.set_reflog(STASH, reflog).map_err(map_git_err)?;
-    transaction.commit().map_err(map_git_err)
 }
 
 fn head_tree(repo: &Repository) -> Result<Option<git2::Tree<'_>>> {

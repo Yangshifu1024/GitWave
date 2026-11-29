@@ -119,7 +119,10 @@
       "branch": {
         "delete_checked_out": "不能删除当前检出的分支：{{name}}",
         "rename_in_worktree": "无法重命名 {{name}}：该分支已在 worktree「{{worktree}}」中检出",
-        "checkout_changed": "仓库已发生变化，请重新选择分支再切换。"
+        "checkout_changed": "仓库已发生变化，请重新选择分支再切换。",
+        "checkout_nested_worktree": "请先保存嵌套仓库的改动再切换分支。",
+        "checkout_protected_path": "切换分支会覆盖 {{path}} 中受保护的内容。",
+        "checkout_backup_kept": "切换失败，改动已保留在贮藏中。{{error}}"
       },
       "tag": {
         "name_empty": "标签名不能为空"
