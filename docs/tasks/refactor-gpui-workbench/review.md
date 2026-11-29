@@ -223,3 +223,5 @@ Linux 上 Shift 加物理竖轮已对齐，Shift 加物理水平轮仍有差异�
 Linux 实机两端均通过。首次进入看到 Select a workspace；打开菜单能读到两个工作区名称。选 GPUI Replay 后读到 Beacon ready，切 Observatory 后读到 Comet ready，再选 GPUI Replay 后重新读到 Beacon ready。预览输入数据库主文件及包含已提交 WAL 内容的逻辑快照均保持原摘要。本步自动回放验证同一进程内的切换；重启恢复另见第二十一步。
 
 第二十四步的三平台编译与测试、macOS 和 Windows 英文空菜单回放均已通过。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46271977471) · [空菜单回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46271976867)
+
+macOS 15 的四仓库回放在两端完整通过。Windows 预览三次切换均通过。原版在 1028 × 779 客户区第二次切换时已经显示 Comet ready；工具栏的 Files 图标覆盖 Observatory 末字母，整词 OCR 失败，因此该次运行未执行第三次切换。对这张原始截图裁出可见的 Observator，识别成功。重跑保留菜单内完整名称、按钮可见部分和对应仓库提交的三项校验。[首次托管回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46272584443)

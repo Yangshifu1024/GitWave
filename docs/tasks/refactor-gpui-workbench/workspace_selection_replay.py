@@ -100,7 +100,9 @@ def switch_workspaces(handle, pid, target, capture):
     scale = 1
     if sys.platform == "win32":
         import ctypes
+        import win32gui
         scale = ctypes.windll.user32.GetDpiForWindow(handle) / 96
+        _, _, client_width, _ = win32gui.GetClientRect(handle)
 
     def toolbar(frame):
         if mac_width:
@@ -127,7 +129,17 @@ def switch_workspaces(handle, pid, target, capture):
         except Exception:
             capture(handle).save(target.with_name(f"{target.stem}-{name}-input-failure.png"))
             raise
-        wait_for(name, [(toolbar, (workspace,)), (history, (commit,))])
+        if (sys.platform == "win32" and baseline and workspace == "observatory"
+                and client_width / scale <= 1028):
+            # In the 1028px release window the adjacent Files icon overlaps the
+            # final letter. Verify the unobscured glyphs, full popup label above,
+            # and independent commit subject rather than guessing the last glyph.
+            def visible_name(frame):
+                return frame.crop(tuple(round(v * scale) for v in (306, 11, 371, 32)))
+
+            wait_for(name, [(visible_name, ("observator",)), (history, (commit,))])
+        else:
+            wait_for(name, [(toolbar, (workspace,)), (history, (commit,))])
     return seen
 
 
