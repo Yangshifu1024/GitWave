@@ -147,3 +147,11 @@ Linux 1200 × 800 客户区中，两版的侧栏分隔线均为 x227–231，页
 点击 Operation history、按 Esc，或 Tab 到关闭按钮再按 Enter，两版都把焦点交还到入口，Enter 可重新打开。弹窗的亮色内部在两版均为 x281–918、y349–450，空记录提示的文字色为 #85858b。复测现有双仓库工作台，Atlas 的双语 diff 与 2 个未暂存文件和 1 个已暂存文件可见，切到 Beacon 后暂存和未暂存均为 0。[Tauri 操作记录](linux-empty-shell/tauri-operation-history.png) · [GPUI 操作记录](linux-empty-shell/gpui-operation-history.png)
 
 顶部主工具栏、模态背景模糊、关闭按钮外观和部分系统字体仍待复刻。Linux 辅助技术还有一项差异：Kit 已将三个按钮设为 disabled，键盘和鼠标符合主线；当前 AccessKit 的 AT-SPI 桥对 Button 仍暴露 Enabled / Sensitive，原版这两个标志均为 false。Linux make check、原生格式、Clippy、14 项单测及构建通过。
+
+### macOS 与 Windows 的首次启动对照
+
+Windows 回放已取得真实窗口。在 Windows Server 2025 的英文环境中，966d2ac 的 Tauri 客户区为 1028 × 779，GPUI 为 1024 × 768，原生只有空顶栏和单行提示。[改动前原版](windows-startup/tauri.png) · [改动前预览](windows-startup/gpui.png) · [环境记录](windows-startup/environment.json)
+
+两平台对 5116d5d 再次从空数据库启动。Windows 的新截图中可见左侧历史／变更、文件夹与指引、中心的选择工作区说明以及底部操作记录。macOS 15.8.2 ARM64 上也可见这些元素。两平台候选的顶栏仍为空，macOS 的原生窗口还有独立的系统标题栏。[Windows 主线](windows-empty-shell/tauri.png) · [Windows GPUI](windows-empty-shell/gpui.png) · [macOS 主线](macos-empty-shell/tauri.png) · [macOS GPUI](macos-empty-shell/gpui.png)
+
+本次记录应用启动后的默认窗口。Windows 客户区仍差 4 × 11 px，macOS 含装饰的截图仍分别为 1092 × 836 和 1136 × 908。两端均有待在相同客户区、DPI 和主题下复核的布局和字体差异。三平台已完成首次启动取证；空壳的拖动、键盘和弹窗对照目前仅在 Linux 上完成。[Windows 环境](windows-empty-shell/environment.json) · [macOS 环境](macos-empty-shell/environment.json) · [两平台真实窗口回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46267346501) · [三平台编译与测试](https://github.com/Yangshifu1024/GitWave/actions/runs/46267346552)
