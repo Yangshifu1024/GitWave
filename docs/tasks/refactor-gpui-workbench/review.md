@@ -155,3 +155,11 @@ Windows 回放已取得真实窗口。在 Windows Server 2025 的英文环境中
 两平台对 5116d5d 再次从空数据库启动。Windows 的新截图中可见左侧历史／变更、文件夹与指引、中心的选择工作区说明以及底部操作记录。macOS 15.8.2 ARM64 上也可见这些元素。两平台候选的顶栏仍为空，macOS 的原生窗口还有独立的系统标题栏。[Windows 主线](windows-empty-shell/tauri.png) · [Windows GPUI](windows-empty-shell/gpui.png) · [macOS 主线](macos-empty-shell/tauri.png) · [macOS GPUI](macos-empty-shell/gpui.png)
 
 本次记录应用启动后的默认窗口。Windows 客户区仍差 4 × 11 px，macOS 含装饰的截图仍分别为 1092 × 836 和 1136 × 908。两端均有待在相同客户区、DPI 和主题下复核的布局和字体差异。三平台已完成首次启动取证；空壳的拖动、键盘和弹窗对照目前仅在 Linux 上完成。[Windows 环境](windows-empty-shell/environment.json) · [macOS 环境](macos-empty-shell/environment.json) · [两平台真实窗口回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46267346501) · [三平台编译与测试](https://github.com/Yangshifu1024/GitWave/actions/runs/46267346552)
+
+## 第二十步 · 工具栏的工作区选择器
+
+在 Linux X11 的 1200 × 800 客户区，对照空库和包含 GPUI Replay、Observatory 的数据库。菜单宽 200 px。双项菜单的上下描边同在 y39、y160，描边色为 #cbcbcf、底色为 #f4f4f5。首项与次项文字顶部同在 y89、y127。当前工作区的勾与键盘焦点分开显示。[原版双项菜单](linux-workspace-menu/tauri-two-menu.png) · [预览双项菜单](linux-workspace-menu/gpui-two-menu.png) · [原版空菜单](linux-workspace-menu/tauri-empty-menu.png) · [预览空菜单](linux-workspace-menu/gpui-empty-menu.png)
+
+鼠标移到另一行后按 Enter 会切换工作区；单击菜单外的提交只关闭菜单并把焦点交回触发按钮，原选中提交不变。键盘打开、上下循环、Home / End、Tab / Shift+Tab 保持焦点、Esc 返回触发按钮，以及空菜单禁用项均经过实机对照。搜索支持小写、重音和词间空格。Linux 逐键复测中，输入 `o` 后立即按空格，菜单保持打开；超出 1 秒后按空格则确认 Observatory。无匹配的 `z` 后紧接 `o` 可重新搜索。双项菜单中 PageUp / PageDown 可在首末项间移动。
+
+原版 Linux 工具栏在选择器前还有应用菜单，选择器左边缘为 x287，预览为 x8。整条工具栏的位置、长菜单滚动、屏幕阅读器能否浏览弹层后方控件，以及 macOS / Windows 的菜单键鼠行为均待单独验收。Linux `make check`、原生格式、Clippy、15 项单测和构建通过。

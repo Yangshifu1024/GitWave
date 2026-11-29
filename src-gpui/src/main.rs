@@ -17,6 +17,7 @@ mod revisions;
 mod search;
 mod split;
 mod ui;
+mod workspace_menu;
 
 use anyhow::{Context as _, Result};
 use data::Catalog;
@@ -30,6 +31,7 @@ use std::{
 };
 
 struct Workbench {
+    menu: workspace_menu::WorkspaceMenu,
     catalog: Catalog,
     layout: Entity<split::Layout>,
     workspace: usize,
@@ -43,6 +45,7 @@ impl Workbench {
     fn new(catalog: Catalog, layout: Entity<split::Layout>, cx: &mut Context<Self>) -> Self {
         cx.observe(&layout, |_, _, cx| cx.notify()).detach();
         let mut view = Self {
+            menu: workspace_menu::WorkspaceMenu::new(catalog.workspaces.len(), cx),
             catalog,
             layout,
             workspace: 0,
@@ -153,29 +156,15 @@ impl Render for Workbench {
                 );
             }
         }
-        let mut toolbar = div()
+        let toolbar = div()
             .h(px(40.))
             .flex()
             .items_center()
             .px_2()
-            .gap_2()
             .flex_none()
             .border_b_1()
-            .border_color(rgb(0xdbdbdd));
-        for (i, ws) in self.catalog.workspaces.iter().enumerate() {
-            toolbar = toolbar.child(
-                div()
-                    .id(("workspace", i))
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .when(i == self.workspace, |d| {
-                        d.border_1().border_color(rgb(0xcbcbcf))
-                    })
-                    .child(ws.name.clone())
-                    .on_click(cx.listener(move |view, _, _, cx| view.select_workspace(i, cx))),
-            );
-        }
+            .border_color(rgb(0xdbdbdd))
+            .child(self.workspace_menu(window, cx));
         let active = self
             .active
             .and_then(|i| self.sessions.get(&(self.workspace, i)))
@@ -205,6 +194,7 @@ impl Render for Workbench {
                         .child("No repository selected"),
                 }
             }))
+            .children(self.workspace_menu_backdrop(cx))
     }
 }
 
@@ -229,6 +219,7 @@ fn main() -> Result<()> {
         .run(move |cx| {
             gpui_kit::init(cx);
             ui::init(cx);
+            workspace_menu::init(cx);
             fonts::register(cx).expect("register bundled workbench fonts");
             gpui_kit::component::Theme::global_mut(cx).colors.overlay = hsla(0., 0., 0., 0.38);
             let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);

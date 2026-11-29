@@ -14,6 +14,8 @@
 cargo run --locked --manifest-path src-gpui/Cargo.toml -- /path/to/replay.db
 ```
 
+顶部工作区选择器列出所有 Workspace，并用勾标记当前项。鼠标或键盘可打开菜单，方向键移动焦点，输入名称前缀可定位，Enter 确认，Esc 返回触发按钮。
+
 当数据库中没有 Workspace 时，预览显示工作区选择指引，可收起或调整侧栏，并打开本次会话的操作记录。
 
 预览以 SQLite 只读模式打开文件，选择、折叠和滚动状态保存在当前进程中。点击仓库标签、commit、文件树和 diff 模式按钮可走完整条读取路径。工作台的 5px 分隔条支持鼠标拖动、双击复位、Tab 聚焦、方向键和 Shift + 方向键调节，Home 恢复默认，End 调到上限。比例保存在用户配置目录下独立的 `GitWave-GPUI-Preview/layout.db`，切库与重启都会恢复。每个仓库保留自己的模式、提交、工作区文件和 diff 选择。在 History 中可用 Tab 聚焦提交，Enter 选行，Space 与 Shift+Space 分别向下和向上翻页。HEAD 标记会随仓库刷新，可与查看中的另一条提交同时显示。同一提交上的同名本地与远端分支会合成同步徽标，点击 +N 可查看该行的全部标签和分支。可用 Search commits 按提交消息、作者和 SHA 搜索，继续加载较早的匹配项，并跳到对应提交。可在 History 设置比较基点、比较两个提交或查看选中文件的第一父提交历史，点击历史记录会在图中定位。Changes 对当前仓库每两秒刷新，支持方向键、Home / End、Ctrl 或 Command 多选、Shift 范围选择和 Focus diff。
