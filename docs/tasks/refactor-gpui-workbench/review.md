@@ -629,3 +629,7 @@ Linux 原版确认框默认显示 Remote `origin`、Branch `main`、To `origin/m
 ## 第六十八步 · Push Windows 托管回放结果
 
 `5a197fb` 的 Windows 回放产物确认 v0.12.2 和 GPUI 均通过默认 Enter 与 Esc、分支与标签分别推送、拒绝普通推送到分歧的分支，以及显式 Force。两端各有三次成功、一次失败，Atlas、Beacon 与预览数据的隔离检查均通过。macOS 作业仍在排队。[托管结果](linux-push/hosted-result.json) · [Windows 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46308196573/job/141488308904)
+
+## 第六十九步 · Push macOS 托管回放结果
+
+同一提交 `5a197fb` 的 macOS Tauri 与 GPUI 回放均通过。两个应用的默认确认、标签勾选和显式 Force 均以实际裸远端的引用验证，两端各有三次成功和一次失败。对照也核对了 Atlas 的本地分支、标签和工作树、Beacon 及 GPUI 使用的数据副本。Push 的确认、标签和 Force 场景在 Linux、Windows、macOS 均已回放。HTTP 凭据和上传前取消的 Push 证据仍来自 Linux。[托管结果](linux-push/hosted-result.json) · [macOS 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46308196573/job/141488308821)
