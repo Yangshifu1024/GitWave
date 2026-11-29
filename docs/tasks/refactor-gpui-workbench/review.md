@@ -493,3 +493,9 @@ Linux 两端从冲突工作区执行 Use theirs 和 Mark resolved，关闭工作
 ## 第四十五步 · 合并提交托管回放
 
 `capture-startup.py --workspace-menu --finish-merge` 复用隔离冲突夹具，从 Changes 提交后等待横幅收起和 View commit in History 坐标稳定，再核对 History 列表与选中详情中的提交标题。Git 校验增加了 incoming 的完整 tree、两个 parent 的顺序，以及 `notes.txt` 仍为唯一未跟踪文件。Linux 新入口和原有 Abort merge 回放均通过，macOS 和 Windows 已加入托管矩阵。
+
+## 第四十六步 · Windows AI 回放与 macOS 打开预览诊断
+
+be40ac1 的 Windows Server 2025 托管回放通过。原版和原生版首次 Enter 与取消均无请求，打开预览后使用键盘确认和直接 Explain 的脱敏消息一致，Git 状态和预览 catalog 摘要保留。[Windows 结果](windows-conflict-ai/result.json) · [托管执行](https://github.com/Yangshifu1024/GitWave/actions/runs/46299033687)
+
+同轮 macOS 的两端回放点击 Preview prompt 后都停在冲突工作区。脚本现在保存首次动作后的焦点与截图。只有仍未显示遮罩才重试一次鼠标，仍停留在工作区时才用 AXPress 激活同名按钮。结果保存两端各自的入口方式，若原版与 GPUI 使用不同入口则判失败。Linux 修订版两端的两次打开均由首次鼠标完成，发送计数、请求体和 Git 校验均通过。macOS 鼠标入口仍在复测。[macOS 首轮结果](macos-conflict-ai/first-run-result.json) · [原版首轮截图](macos-conflict-ai/first-run-tauri-prompt-failure.png) · [原生首轮截图](macos-conflict-ai/first-run-gpui-prompt-failure.png)

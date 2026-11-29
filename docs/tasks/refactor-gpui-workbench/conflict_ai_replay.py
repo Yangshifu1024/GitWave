@@ -1,6 +1,7 @@
 """Replay conflict explanations against a disposable loopback AI provider."""
 
 import json
+import sys
 import threading
 import time
 from functools import partial
@@ -11,7 +12,7 @@ from merge_conflict_replay import BANNER, FILES, blue, colored_button
 from workspace_menu_replay import (
     client_scale, controls, mac_window_width, menu_region, ocr_text, workbench_crop,
 )
-from workspace_selection_replay import run_isolated
+from workspace_selection_replay import mac_focus, press_mac_button, run_isolated
 
 PROMPT = (198, 74, 1004, 733)
 EXPLANATION = (875, 295, 1198, 539)
@@ -37,6 +38,7 @@ def replay(handle, pid, screenshot, capture, *, atlas, result, requests):
 
     before = state()
     start = len(requests)
+    activation = result.setdefault("preview_activation", {})
 
     def wait(stage, match):
         deadline = time.monotonic() + 16
@@ -57,6 +59,35 @@ def replay(handle, pid, screenshot, capture, *, atlas, result, requests):
                     and all(phrase.replace(" ", "") not in text for phrase in absent))
         return wait(stage, match)
 
+    def open_prompt(stage):
+        click((475, 232))
+        activation[stage] = {"method": "mouse"}
+        if sys.platform != "darwin":
+            return
+
+        def unshaded(frame):
+            # Sample inside the workbench, to the left of the centered modal.
+            # The normal surface is near-white even when the modal text is still loading.
+            return crop(frame, (110, 231, 130, 251)).convert("L").resize((1, 1)).getpixel((0, 0)) > 210
+
+        time.sleep(0.65)
+        frame = capture(handle)
+        if not unshaded(frame):
+            return
+        frame.save(screenshot.with_stem(f"{screenshot.stem}-{stage}-first-mouse"))
+        activation[stage]["first_mouse_focus"] = mac_focus(pid, "Preview prompt")
+        if not unshaded(capture(handle)):
+            return
+        click((475, 232))
+        activation[stage]["method"] = "mouse retry"
+        time.sleep(0.65)
+        frame = capture(handle)
+        if unshaded(frame):
+            frame.save(screenshot.with_stem(f"{screenshot.stem}-{stage}-mouse-retry"))
+            activation[stage]["method"] = "AXPress attempted after mouse retry"
+            press_mac_button(pid, "Preview prompt")
+            activation[stage]["method"] = "AXPress after mouse retry"
+
     click()
     wait("workspaces", lambda frame: "gpui replay" in ocr_text(
         menu_region(frame, baseline, width, rows=2)))
@@ -72,7 +103,7 @@ def replay(handle, pid, screenshot, capture, *, atlas, result, requests):
     click((83, 185))
     expect("source", (255, 164, 1025, 412), "preview prompt", "incoming line")
 
-    click((475, 232))
+    open_prompt("prompt")
     expect("prompt", PROMPT, "prepared on this device", "system message", "user message",
            "shared line", "incoming line")
     press("enter")
@@ -85,7 +116,7 @@ def replay(handle, pid, screenshot, capture, *, atlas, result, requests):
            absent=("prepared on this device",))
     assert len(requests) == start
 
-    click((475, 232))
+    open_prompt("reopened")
     expect("reopened", PROMPT, "prepared on this device", "incoming line")
     for _ in range(3):
         press("tab")
@@ -138,5 +169,10 @@ def run(baseline, candidate, database, backup, output, capture, save):
         finally:
             server.shutdown()
             worker.join()
-    if result["tauri"] != result["gpui"]:
+    if result["tauri"]["ai"] != result["gpui"]["ai"]:
         raise RuntimeError("The release and preview sent different conflict prompts")
+    for stage in ("prompt", "reopened"):
+        expected = result["tauri"]["preview_activation"][stage]["method"]
+        actual = result["gpui"]["preview_activation"][stage]["method"]
+        if expected != actual:
+            raise RuntimeError(f"{stage}: release used {expected}, while preview used {actual}")

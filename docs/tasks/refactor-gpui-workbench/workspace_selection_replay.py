@@ -133,6 +133,10 @@ def mac_focus(pid, control=None):
 
 
 def press_mac_footer(pid):
+    press_mac_button(pid, "Operation history")
+
+
+def press_mac_button(pid, label):
     import ApplicationServices as ax
 
     app = ax.AXUIElementCreateApplication(pid)
@@ -147,13 +151,13 @@ def press_mac_footer(pid):
             if mac_ax_attribute(element, "AXRole") == "AXButton":
                 labels = [mac_ax_attribute(element, name) for name in ("AXTitle", "AXDescription")]
                 buttons.extend(str(value) for value in labels if value)
-                if "Operation history" in labels:
+                if label in labels:
                     if ax.AXUIElementPerformAction(element, "AXPress") == 0:
                         return
-                    raise RuntimeError("The Operation history button rejected AXPress")
+                    raise RuntimeError(f"The {label} button rejected AXPress")
         counts.append(count)
         if time.monotonic() >= deadline:
-            raise RuntimeError(f"Operation history missing from AX tree: nodes={counts}, buttons={buttons}")
+            raise RuntimeError(f"{label} missing from AX tree: nodes={counts}, buttons={buttons}")
         # GPUI returns a placeholder tree for the first accessibility request
         # and publishes the controls on a later frame.
         NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.2))
