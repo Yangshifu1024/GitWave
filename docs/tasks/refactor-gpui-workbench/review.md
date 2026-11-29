@@ -477,3 +477,7 @@ GPUI 冲突工作区增加 Preview prompt 和 Explain。打开预览只在本地
 Linux AT-SPI 核对预览的 Close、Cancel 和 Send and generate 焦点顺序。点正文后按 Esc 能撤销预览并返回触发按钮。模拟服务迟到时切换仓库会终止客户端等待，旧回复不会显示。等待期间 Abort merge 不会操作 Git。外部结束合并后，原生侧关闭已失效的预览，服务端没有新增请求。[外部结束前](linux-conflict-ai/gpui-before-external-abort.png) · [外部结束后](linux-conflict-ai/gpui-external-abort.png)
 
 Linux 1200 × 800 窗口中的 Explain 侧栏两端均从 x880 开始，宽 320px。以浅色内区测量，预览两端在 y134 的横向区间均为 x201–998，x993 的纵向区间为原版 y104–695、GPUI y106–694。原版背景模糊、部分字形及文本内距仍有差异。原生当前使用原版默认的英语答复，Tauri 已保存的答复语言待迁移。macOS 和 Windows 的 AI 界面回放待验收。[原版解释](linux-conflict-ai/tauri-direct.png) · [原生解释](linux-conflict-ai/gpui-direct.png)
+
+## 第四十三步 · AI 冲突桌面回放
+
+`capture-startup.py --workspace-menu --conflict-ai` 为每端准备独立的冲突仓库，把离线 provider 指向同一回环模拟服务。回放核对打开、首次 Enter 和取消未产生请求，随后分别验证键盘发送与直接 Explain 的两条回复确已显示。两次响应有不同文案，提交给服务的脱敏消息保持一致。结束时比对 HEAD、MERGE_HEAD、index、工作文件和预览 catalog。Linux 双端通过，macOS 与 Windows 已加入托管矩阵。

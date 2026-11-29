@@ -19,7 +19,7 @@ from workspace_menu_replay import (
 )
 
 
-def seed_catalog(database, root, *, merge_conflict=False):
+def seed_catalog(database, root, *, merge_conflict=False, workspace_settings=None):
     git_env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
     git_env.update(
         GIT_CONFIG_NOSYSTEM="1",
@@ -42,11 +42,14 @@ def seed_catalog(database, root, *, merge_conflict=False):
         for index, (workspace, names) in enumerate(
             (("GPUI Replay", ("Atlas", "Beacon")), ("Observatory", ("Aurora", "Comet")))
         ):
+            settings = {"prompt_templates": {}}
+            if index == 0 and workspace_settings:
+                settings.update(workspace_settings)
             db.execute(
                 "INSERT INTO workspaces (id,name,last_active_repo_id,created_at,updated_at,settings_json) "
                 "VALUES (?,?,?,?,?,?)",
                 (workspace, workspace, names[-1], 2 - index, 2 - index,
-                 json.dumps({"prompt_templates": {}})),
+                 json.dumps(settings)),
             )
             for position, name in enumerate(names):
                 path = root / name
@@ -362,13 +365,14 @@ def catalog_digests(path):
 
 
 def run_isolated(baseline, candidate, database, backup, output, capture, save, *,
-                 scenario, replay, completed="operation_history", merge_conflict=False):
+                 scenario, replay, completed="operation_history", merge_conflict=False,
+                 workspace_settings=None):
     directory = output / scenario
     directory.mkdir()
     original = seed_catalog(database, output.parent / f"tauri-{scenario}-repos",
-                            merge_conflict=merge_conflict)
+                            merge_conflict=merge_conflict, workspace_settings=workspace_settings)
     preview = seed_catalog(backup, output.parent / f"gpui-{scenario}-repos",
-                           merge_conflict=merge_conflict)
+                           merge_conflict=merge_conflict, workspace_settings=workspace_settings)
     before = catalog_digests(preview)
     result = {}
     for app, command, catalog in (

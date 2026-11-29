@@ -7,6 +7,7 @@ on:
     paths:
       - ".github/workflows/gpui-desktop-replay.yml"
       - "docs/tasks/refactor-gpui-workbench/capture-startup.py"
+      - "docs/tasks/refactor-gpui-workbench/conflict_ai_replay.py"
       - "docs/tasks/refactor-gpui-workbench/composer_replay.py"
       - "docs/tasks/refactor-gpui-workbench/file_context_replay.py"
       - "docs/tasks/refactor-gpui-workbench/gitignore_editor_replay.py"
@@ -50,7 +51,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, windows-latest]
-        scenario: [workspace-selection, index-edit, commit-composer, partial-stage, file-context, gitignore-editor, merge-conflict]
+        scenario: [workspace-selection, index-edit, commit-composer, partial-stage, file-context, gitignore-editor, merge-conflict, conflict-ai]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:

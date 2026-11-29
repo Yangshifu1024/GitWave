@@ -1,0 +1,142 @@
+"""Replay conflict explanations against a disposable loopback AI provider."""
+
+import json
+import threading
+import time
+from functools import partial
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from index_replay import git
+from merge_conflict_replay import BANNER, FILES, blue, colored_button
+from workspace_menu_replay import (
+    client_scale, controls, mac_window_width, menu_region, ocr_text, workbench_crop,
+)
+from workspace_selection_replay import run_isolated
+
+PROMPT = (198, 74, 1004, 733)
+EXPLANATION = (875, 295, 1198, 539)
+FIXTURE_EMAIL = "mock.contact@example.invalid"
+
+
+def replay(handle, pid, screenshot, capture, *, atlas, result, requests):
+    baseline = screenshot.stem == "tauri"
+    click, press, _ = controls(handle, pid, baseline)
+    width = mac_window_width(handle)
+    crop = partial(workbench_crop, baseline=baseline, mac_width=width, scale=client_scale(handle))
+    rules = atlas / ".gitwave"
+    rules.mkdir()
+    (rules / "AI.md").write_bytes(f"Fixture owner: {FIXTURE_EMAIL}.\n".encode())
+
+    def state():
+        return {
+            "worktree": (atlas / "conflict-demo.txt").read_bytes(),
+            "index": git(atlas, "ls-files", "--stage", "-z"),
+            "head": git(atlas, "rev-parse", "HEAD"),
+            "merge_head": (atlas / ".git" / "MERGE_HEAD").read_bytes(),
+        }
+
+    before = state()
+    start = len(requests)
+
+    def wait(stage, match):
+        deadline = time.monotonic() + 16
+        while True:
+            frame = capture(handle)
+            if match(frame):
+                frame.save(screenshot.with_stem(f"{screenshot.stem}-{stage}"))
+                return frame
+            if time.monotonic() >= deadline:
+                frame.save(screenshot.with_stem(f"{screenshot.stem}-{stage}-failure"))
+                raise RuntimeError(f"{stage}: expected AI conflict UI did not appear")
+            time.sleep(0.25)
+
+    def expect(stage, bounds, *present, absent=()):
+        def match(frame):
+            text = "".join(ocr_text(crop(frame, bounds)).split())
+            return (all(phrase.replace(" ", "") in text for phrase in present)
+                    and all(phrase.replace(" ", "") not in text for phrase in absent))
+        return wait(stage, match)
+
+    click()
+    wait("workspaces", lambda frame: "gpui replay" in ocr_text(
+        menu_region(frame, baseline, width, rows=2)))
+    press("g")
+    press("enter")
+    expect("beacon", (241, 100, 640, 215), "beacon ready")
+    click("atlas")
+    frame = expect("merge-banner", BANNER, "1 conflicted")
+    resolve = colored_button(frame, crop, (800, 41, 1194, 80), blue)
+    assert resolve, "Could not locate Resolve in the merge banner"
+    click(resolve)
+    expect("conflicts", FILES, "conflict-demo.txt")
+    click((83, 185))
+    expect("source", (255, 164, 1025, 412), "preview prompt", "incoming line")
+
+    click((475, 232))
+    expect("prompt", PROMPT, "prepared on this device", "system message", "user message",
+           "shared line", "incoming line")
+    press("enter")
+    frame = expect("initial-enter", PROMPT, "prepared on this device", "system message")
+    assert len(requests) == start
+    send = colored_button(frame, crop, (834, 471, 993, 715), blue)
+    assert send, "Could not locate Send and generate in the preview footer"
+    click((send[0] - 97, send[1]))
+    expect("cancelled", (0, 112, 1014, 460), "merge conflicts", "preview prompt",
+           absent=("prepared on this device",))
+    assert len(requests) == start
+
+    click((475, 232))
+    expect("reopened", PROMPT, "prepared on this device", "incoming line")
+    for _ in range(3):
+        press("tab")
+    press("enter")
+    expect("sent", EXPLANATION, "explanation", "reviewed fixture advice", "both fixture versions")
+    assert len(requests) == start + 1
+    reviewed = requests[-1]
+
+    click((581, 232))
+    wait("direct-request", lambda _: len(requests) >= start + 2)
+    expect("direct", EXPLANATION, "explanation", "direct fixture advice", "both fixture versions")
+    assert len(requests) == start + 2
+    direct = requests[-1]
+    assert reviewed == direct and reviewed[0] == "/api/chat"
+    messages = reviewed[1]["messages"]
+    assert FIXTURE_EMAIL not in json.dumps(reviewed)
+    assert "[EMAIL]" in messages[0]["content"]
+    assert all(line in messages[1]["content"] for line in ("shared line", "local line", "incoming line"))
+    assert state() == before
+    result["ai"] = {"requests": [reviewed, direct], "zero_requests_before_send": True,
+                    "git_unchanged": True}
+    return result
+
+
+def run(baseline, candidate, database, backup, output, capture, save):
+    requests = []
+
+    class Provider(BaseHTTPRequestHandler):
+        def do_POST(self):
+            payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            requests.append((self.path, payload))
+            kind = "Reviewed" if len(requests) % 2 else "Direct"
+            response = json.dumps({"message": {"content": f"{kind} fixture advice. Compare both fixture versions."},
+                                   "done": True}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response)))
+            self.end_headers()
+            self.wfile.write(response)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server:
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        settings = {"ai_offline": True, "ai_provider": "ollama", "ai_model": "fixture-model",
+                    "ai_base_url": f"http://127.0.0.1:{server.server_port}"}
+        try:
+            result = run_isolated(baseline, candidate, database, backup, output, capture, save,
+                                  scenario="conflict-ai", replay=partial(replay, requests=requests),
+                                  completed="ai", merge_conflict=True, workspace_settings=settings)
+        finally:
+            server.shutdown()
+            worker.join()
+    if result["tauri"] != result["gpui"]:
+        raise RuntimeError("The release and preview sent different conflict prompts")

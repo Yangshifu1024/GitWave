@@ -215,11 +215,13 @@ def main():
                          help="Compare editing ignore rules in disposable repositories")
     fixture.add_argument("--merge-conflict", action="store_true",
                          help="Compare resolving and aborting a merge in disposable repositories")
+    fixture.add_argument("--conflict-ai", action="store_true",
+                         help="Compare conflict prompt review and explanation against a loopback provider")
     args = parser.parse_args()
     args.output = args.output.resolve()
     uses_fixture = (args.workspace_selection or args.index_edit or args.commit_composer
                     or args.partial_stage or args.file_context or args.gitignore_editor
-                    or args.merge_conflict)
+                    or args.merge_conflict or args.conflict_ai)
     if uses_fixture and sys.platform == "linux":
         with tempfile.TemporaryDirectory(prefix="gitwave-selection-profile-") as temp:
             for kind in ("DATA", "CONFIG", "CACHE", "STATE"):
@@ -353,6 +355,15 @@ def capture_profiles(args, parser):
                 save()
 
             run(args.baseline, args.candidate, database, backup, args.output, capture, save_conflict)
+        if args.conflict_ai:
+            from conflict_ai_replay import run
+            phase = "conflict AI"
+
+            def save_conflict_ai(result):
+                info["conflict_ai"] = result
+                save()
+
+            run(args.baseline, args.candidate, database, backup, args.output, capture, save_conflict_ai)
     except Exception as error:
         info["failure"] = {"phase": phase, "error": f"{type(error).__name__}: {error}"}
         raise
