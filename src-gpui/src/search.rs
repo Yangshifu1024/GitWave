@@ -165,7 +165,7 @@ impl Render for Search {
                     .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
                     .child(
                         div()
-                            .font_family("monospace")
+                            .font(crate::fonts::mono())
                             .text_color(rgb(0x85858b))
                             .child(short_sha),
                     )

@@ -65,3 +65,11 @@ History 的搜索框沿用原有 Git 搜索用例，按消息（含正文）、�
 在默认 1200 × 800 窗口四条命中状态下，两端输入框焦点矩形同为 x295–904、y322–357，描边 #0485f7，底色 #f4f4f5。背景模糊、字形和圆角边缘尚有差异。
 
 Linux 项目全量检查、GPUI 格式、Clippy、10 项单测和构建通过。上一提交 fae3114 已通过三平台 CI。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46260856920)
+
+## 第十一步 · 原生等宽字体与选中字重
+
+原生工作台随 binary 打包与 v0.12.2 锁定的 Fontsource 相同的 Roboto Mono。六组字符子集按字重合并，独立的字体族名避免加载同名系统版本。两次独立生成的字体字节相同，每个字重的 832 个码点与 WebView 来源的字形轮廓和 advance width 一致。注册完成后用于短 SHA、提交比较、文件树、diff、Changes 状态和 detached HEAD。选中文件名用 Medium，普通文件用 Regular。
+
+在 Linux 1200 × 800 / 96 DPI 下，两版同一行中文的墨迹跨度都是 133px。十个 M 分别为 69 / 70px，七位短 SHA 分别为 46 / 44px，选中混排文件名分别为 115 / 117px。引擎的栅格化与 diff 正文位置仍有差异。🙂、🚀、👩‍💻 两版均为彩色，显式请求彩色的 ❤️、☀️、✈️ 在 GPUI Linux 仍为文本字形。回放已区分裸字符、文本变体与彩色变体。GPUI 的 Linux 渲染器会跳过缺少 ASCII m 的主字体，直接指定 Noto Color Emoji 的尝试经实测无效。[Tauri 字形](linux-font/tauri-font.png) · [GPUI 字形](linux-font/final-font.png) · [Tauri 变体](linux-font/tauri-presentation.png) · [GPUI 变体](linux-font/final-presentation.png)
+
+Linux 的 make check、GPUI 格式、Clippy、10 项单测和构建通过。上一提交 1845e82 已通过三平台 CI。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46261820071)

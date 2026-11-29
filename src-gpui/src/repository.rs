@@ -431,7 +431,14 @@ impl RepoView {
                         .when(state.marked.contains(&file.path), |d| {
                             d.bg(rgb(0xdcebf7)).font_weight(FontWeight::MEDIUM)
                         })
-                        .child(div().text_color(rgb(tint)).child(letter))
+                        .child(
+                            div()
+                                .font(crate::fonts::mono())
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(rgb(tint))
+                                .child(letter),
+                        )
                         .child(div().min_w_0().truncate().child(file.path.clone()))
                         .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| {
                             // The key-down handler applies Space, ranges and modifiers.
@@ -548,11 +555,14 @@ impl Render for RepoView {
                 .border_color(rgb(0xdbdbdd))
                 .pl_3()
                 .child(icon("git-branch", 14.))
-                .child(div().truncate().child(if wc.branch == "(detached)" {
-                    format!("detached @ {}", wc.sha.chars().take(7).collect::<String>())
+                .child(if wc.branch == "(detached)" {
+                    div().truncate().font(crate::fonts::mono()).child(format!(
+                        "detached @ {}",
+                        wc.sha.chars().take(7).collect::<String>()
+                    ))
                 } else {
-                    wc.branch.clone()
-                }))
+                    div().truncate().child(wc.branch.clone())
+                })
                 .when_some(wc.upstream.as_ref(), |d, u| {
                     d.child(div().truncate().child(format!("→ {u}")))
                 })

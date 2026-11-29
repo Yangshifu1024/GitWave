@@ -5,6 +5,7 @@ mod data;
 mod diff;
 mod file_selection;
 mod files;
+mod fonts;
 mod graph;
 mod history;
 mod repository;
@@ -217,6 +218,7 @@ fn main() -> Result<()> {
         .run(move |cx| {
             gpui_kit::init(cx);
             ui::init(cx);
+            fonts::register(cx).expect("register bundled workbench fonts");
             gpui_kit::component::Theme::global_mut(cx).colors.overlay = hsla(0., 0., 0., 0.38);
             let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
             let options = WindowOptions {

@@ -302,11 +302,16 @@ impl Compare {
 }
 impl Render for Compare {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut panel = div().flex().flex_col().gap_2().child(format!(
-            "{} → {}",
-            &self.pair[0][..12],
-            &self.pair[1][..12]
-        ));
+        let mut panel =
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(div().font(crate::fonts::mono()).child(format!(
+                    "{} → {}",
+                    &self.pair[0][..12],
+                    &self.pair[1][..12]
+                )));
         if let Some(path) = &self.selected {
             let files = self.files.clone();
             let selected = path.clone();

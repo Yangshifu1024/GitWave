@@ -359,6 +359,7 @@ impl History {
             .child(
                 div()
                     .w(px(64.))
+                    .font(crate::fonts::mono())
                     .text_size(px(11.))
                     .child(sha.chars().take(7).collect::<String>()),
             )
@@ -450,6 +451,7 @@ impl History {
         let files = self.tree.rows(&self.expanded).into_iter().map(|entry| {
             let path = entry.path;
             let folder = entry.directory;
+            let selected = self.file.as_ref() == Some(&path);
             let row = div()
                 .id(SharedString::from(format!("tree/{folder}/{path}")))
                 .role(Role::Button)
@@ -468,7 +470,7 @@ impl History {
                 .border_l(px(3.))
                 .border_color(transparent_black())
                 .hover(|d| d.bg(rgb(0xdfdfdf)))
-                .when(self.file.as_ref() == Some(&path), |d| {
+                .when(selected, |d| {
                     d.bg(rgb(0xdcebf7)).border_color(rgb(0x0485f7))
                 })
                 .when(folder, |d| {
@@ -489,7 +491,8 @@ impl History {
                 .child(
                     div()
                         .truncate()
-                        .when(!folder, |d| d.font_family("monospace"))
+                        .when(!folder, |d| d.font(crate::fonts::mono()))
+                        .when(selected, |d| d.font_weight(FontWeight::MEDIUM))
                         .child(entry.name.to_owned()),
                 );
             let row = row.on_click(cx.listener(move |view, _, _, cx| {

@@ -61,7 +61,7 @@ pub fn header(
             div()
                 .id("full-commit-sha")
                 .tooltip(move |w, cx| Tooltip::new(sha.clone()).build(w, cx))
-                .font_family("monospace")
+                .font(crate::fonts::mono())
                 .child(details.sha.chars().take(7).collect::<String>()),
         )
         .child(

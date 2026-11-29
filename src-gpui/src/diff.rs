@@ -185,7 +185,7 @@ impl Patch {
                         .w_full()
                         .flex()
                         .items_center()
-                        .font_family("monospace")
+                        .font(crate::fonts::mono())
                         .text_size(px(12.));
                     match &rows[i] {
                         Row::Header(header) => row
