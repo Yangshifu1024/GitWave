@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import time
+from functools import partial
 from pathlib import Path
 
 from PIL import ImageChops, ImageOps
@@ -13,14 +14,17 @@ from PIL import ImageChops, ImageOps
 
 def controls(handle, pid, baseline):
     # Positions inside the workbench, in logical pixels before the OS title bar.
-    workbench_points = {"health": (65, 182), "atlas": (32, 55), "history": (355, 122)}
+    workbench_points = {
+        "health": (65, 182), "atlas": (32, 55), "history": (355, 122),
+        "history-toolbar": (600, 92),
+    }
     if sys.platform == "linux":
         def check_focus():
             active = subprocess.check_output(["xdotool", "getactivewindow"], text=True).strip()
             if active != str(handle):
                 raise RuntimeError("The replay window lost keyboard focus")
 
-        def click(target="workspace"):
+        def point_at(target="workspace", *, activate):
             x, y = (345 if baseline else 65), 20
             if target in workbench_points:
                 x, y = workbench_points[target]
@@ -35,7 +39,8 @@ def controls(handle, pid, baseline):
             )
             time.sleep(0.25)
             check_focus()
-            subprocess.run(["xdotool", "click", "1"], check=True)
+            if activate:
+                subprocess.run(["xdotool", "click", "1"], check=True)
 
         def press(key):
             name = {"enter": "Return", "escape": "Escape", "down": "Down", "g": "g", "o": "o",
@@ -50,8 +55,8 @@ def controls(handle, pid, baseline):
         import win32con
         import win32gui
 
-        def click(target="workspace"):
-            if win32gui.GetForegroundWindow() != handle:
+        def point_at(target="workspace", *, activate):
+            if activate and win32gui.GetForegroundWindow() != handle:
                 win32gui.SetForegroundWindow(handle)
             scale = ctypes.windll.user32.GetDpiForWindow(handle) / 96
             x, y = (345 if baseline else 65), 20
@@ -78,8 +83,9 @@ def controls(handle, pid, baseline):
             if not unobstructed():
                 raise RuntimeError(f"The target control at {(x, y)} is covered")
             win32api.SetCursorPos((x, y))
-            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0)
-            win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0)
+            if activate:
+                win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0)
+                win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0)
 
         def press(key):
             if win32gui.GetForegroundWindow() != handle:
@@ -133,7 +139,7 @@ def controls(handle, pid, baseline):
                     return entry["kCGWindowNumber"] == handle
             return False
 
-        def click(target="workspace"):
+        def point_at(target="workspace", *, activate):
             entries = Quartz.CGWindowListCopyWindowInfo(
                 Quartz.kCGWindowListOptionIncludingWindow, handle
             )
@@ -154,9 +160,10 @@ def controls(handle, pid, baseline):
             Quartz.CGWarpMouseCursorPosition(point)
             source = Quartz.CGEventSourceCreate(Quartz.kCGEventSourceStateHIDSystemState)
             number = time.monotonic_ns() & 0x7fffffff
-            for event_type in (
-                Quartz.kCGEventMouseMoved, Quartz.kCGEventLeftMouseDown, Quartz.kCGEventLeftMouseUp
-            ):
+            event_types = [Quartz.kCGEventMouseMoved]
+            if activate:
+                event_types.extend((Quartz.kCGEventLeftMouseDown, Quartz.kCGEventLeftMouseUp))
+            for event_type in event_types:
                 event = Quartz.CGEventCreateMouseEvent(source, event_type, point, Quartz.kCGMouseButtonLeft)
                 if event_type != Quartz.kCGEventMouseMoved:
                     Quartz.CGEventSetIntegerValueField(event, Quartz.kCGMouseEventNumber, number)
@@ -180,7 +187,7 @@ def controls(handle, pid, baseline):
                 Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
                 pump(0.06)
 
-    return click, press
+    return partial(point_at, activate=True), press, partial(point_at, activate=False)
 
 
 def mac_window_width(handle):
@@ -248,7 +255,7 @@ def distance(before, after):
 
 def replay(handle, pid, target: Path, capture):
     baseline = target.stem == "tauri"
-    click, press = controls(handle, pid, baseline)
+    click, press, _ = controls(handle, pid, baseline)
     mac_width = mac_window_width(handle)
 
     def record(state, want_open):

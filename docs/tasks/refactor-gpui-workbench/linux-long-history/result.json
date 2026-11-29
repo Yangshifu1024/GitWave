@@ -1,6 +1,6 @@
 {
   "baseline": "v0.12.2",
-  "candidate": "698e5e6e932520274f40b6a7f8c32d912f9418a3",
+  "candidate": "552ff0814e11e76dc63e549ce5a7bd8587dd653c",
   "system": "Linux-6.18.57-x86_64-with-glibc2.41",
   "preview_catalog_unchanged": true,
   "atlas_digests": {
@@ -54,6 +54,7 @@
     "atlas-end": [
       "\u2014 b730916 gitwave fixture atlas checkpoint 009 atlas checkpoint 008 7881ef@ gitwave fixture 566e824 gitwave fixture atlas checkpoint 007 atlas checkpoint 006 dfa5eod gitwave fixture 65c8bfe gitwave fixture atlas checkpoint 005 atlas checkpoint 004 ee74fd5 gitwave fixture 3d5*276 gitwave fixture atlas checkpoint 003 atlas checkpoint 002 6c8667e gitwave fixture initialize atlas a62afa6 gitwave fixture end of history - 315 commits"
     ],
+    "atlas-footer-count": 315,
     "atlas-lower-selection": [
       "use as comparison base compare to selected commit path history > atlas checkpoint 009 b736916 gitwave fixture - jan 1, 2024, 12:09 am changed files 1 sequence.txt () sequence. txt \u00a9\u00a9 -1,1 +1,1 eo 1 8 1 9"
     ],
@@ -81,6 +82,7 @@
     "atlas-end": [
       "\u2014 atlas checkpoint 009 b736916 gitwave fixture 7661ef6 gitwave fixture atlas checkpoint 008 atlas checkpoint 007 566e824 gitwave fixture atlas checkpoint 006 dfa56od gitwave fixture gitwave fixture atlas checkpoint 005 65c8bte atlas checkpoint 004 ee74fd5 gitwave fixture atlas checkpoint 003 3d5f276 gitwave fixture atlas checkpoint 002 8c8667e gitwave fixture initialize atlas a62afa6 gitwave fixture end of history - 315 commits"
     ],
+    "atlas-footer-count": 315,
     "atlas-lower-selection": [
       "use as comparison base compare to selected commit path history > atlas checkpoint 009 preview prompt < explain b736916 gitwave fixture jan 1, 2024, 12:09 an changed files 1 sequence.txt wrth, sl o sequence. txt 6@ -1,1 +1,1 60a 1 8 1 9"
     ],

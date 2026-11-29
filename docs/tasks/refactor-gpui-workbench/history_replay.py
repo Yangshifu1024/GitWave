@@ -6,7 +6,7 @@ import re
 import subprocess
 
 
-def navigate(click, press, wait_for, content_crop, seen):
+def navigate(click, press, move, wait_for, content_crop, seen):
     def graph(frame):
         return content_crop(frame, (235, 99, 1120, 390))
 
@@ -20,10 +20,15 @@ def navigate(click, press, wait_for, content_crop, seen):
         numbers = [int(n) for n in re.findall(r"\batlas checkpoint (\d{3})\b", texts[0])]
         return any(a == b + 1 and 295 <= b < a <= 311 for a, b in zip(numbers, numbers[1:]))
 
+    def focus_row():
+        click("history")
+        # Hovering over the row can cover adjacent subjects after the scroll.
+        move("history-toolbar")
+
     head = ("review bilingual wording", "merge bilingual greeting")
     click("atlas")
     wait_for("atlas-head", [(subjects, head)])
-    click("history")
+    focus_row()
     press("pagedown")
     wait_for("atlas-page-down", [(subjects, ("atlas checkpoint",))],
              forbidden=head, accept_text=shows_next_page)
@@ -35,7 +40,7 @@ def navigate(click, press, wait_for, content_crop, seen):
     wait_for("atlas-page-boundary", [(graph, ())], one_of=("atlas checkpoint 016", "initialize atlas"))
     # WebKit unmounts the previously focused row on the long jump. Click a
     # visible commit in both apps and check its details before the next key.
-    click("history")
+    focus_row()
     wait_for("atlas-boundary-selection", [(details, ("atlas checkpoint", "sequence.txt"))])
     press("end")
     footer = re.compile(r"\bend of history\W+(\d+) commits\b")
@@ -44,7 +49,7 @@ def navigate(click, press, wait_for, content_crop, seen):
              accept_text=lambda texts: footer.search(texts[0]))
     displayed_count = int(footer.search(seen["atlas-end"][0]).group(1))
     seen["atlas-footer-count"] = displayed_count
-    click("history")
+    focus_row()
     second_page = re.compile(r"\batlas checkpoint (00[2-9]|01[0-5])\b")
     wait_for("atlas-lower-selection", [(details, ("sequence.txt",))],
              accept_text=lambda texts: second_page.search(texts[0]))

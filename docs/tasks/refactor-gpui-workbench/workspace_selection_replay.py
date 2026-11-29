@@ -154,7 +154,7 @@ def press_mac_footer(pid):
 
 def switch_workspaces(handle, pid, target, capture, seen):
     baseline = target.stem == "tauri"
-    click, press = controls(handle, pid, baseline)
+    click, press, move = controls(handle, pid, baseline)
 
     def wait_for(name, samples, frame_matches=None, forbidden=(), one_of=(), accept_text=None):
         deadline = time.monotonic() + 22
@@ -350,7 +350,7 @@ def switch_workspaces(handle, pid, target, capture, seen):
                 seen["log-escape-after-failure"] = {"error": str(probe_error)}
         raise
 
-    navigate_history(click, press, wait_for, content_crop, seen)
+    navigate_history(click, press, move, wait_for, content_crop, seen)
     if entry != "mouse":
         raise RuntimeError("Operation history required an accessibility action after the mouse click")
     if "health-error" in seen:

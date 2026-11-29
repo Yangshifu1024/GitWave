@@ -329,3 +329,5 @@ Linux 两端点击首行后按 PageDown 都显示连续的 checkpoint 307–303�
 另以连续按键检查 Linux 焦点：WebKit 将已卸载的首行移出焦点后，即使第 315 条已经加载，继续按 End 仍停在 8127px。GPUI 将焦点移到历史区域，第二次 End 可以到达 8576px。上述跨页回放在两端都显式重新点击可见行；这项焦点差异仍待对齐。
 
 df2ec0b 的 macOS 回放出现一项原版差异：仓库实际为 315 条，Tauri 0.12.2 的页尾清晰显示 330，GPUI 显示 315 并完成 Home；两端运行后的 Git 摘要均与初始一致。原版使用已加载数组长度显示总数，这次多出的 15 条恰好是一页尾数，是否重复请求仍待证实。回放现在先记录读到的总数，继续核验末页选择与 Home，最后严格对照夹具的 315。Windows 的首次运行在建库时因 Git 拒绝 Node 的空设备路径而终止，改为夹具目录内的普通空文件隔离 Git 配置、属性和忽略规则。[原版页脚](macos-long-history/tauri-df2ec0b-end.png) · [原生版页脚](macos-long-history/gpui-df2ec0b-end.png) · [当次状态与 Git 摘要](macos-long-history/df2ec0b-footer.json) · [托管执行](https://github.com/Yangshifu1024/GitWave/actions/runs/46280757570)
+
+Linux 原版曾在 Home 返回后让悬停提示遮住第二行 Merge bilingual greeting，详情仍然显示 checkpoint 009。本次在点击提交后把鼠标移到 History 工具栏空白处，保持键盘焦点，再发送翻页键。两端重跑均显示 315 条、返回 HEAD 并保留 checkpoint 009，Git 和预览数据库摘要均一致。[悬停遮挡](linux-long-history/tauri-home-hover.png) · [复测记录](linux-long-history/result.json)
