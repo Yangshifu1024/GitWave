@@ -783,3 +783,9 @@ GPUI 侧栏双击先获取当前仓库的切换计划。Linux 双端从 `main` �
 侧栏双击打开带完整分支名的确认框。Linux v0.12.2 和 GPUI 回放分别验证初始 Enter 保持弹窗、Esc 和 Cancel 保留改动、正向和反向 Tab 的焦点顺序，以及实际执行 Stash & switch 和 Discard。恢复后核对三个文件的内容、暂存状态和临时 stash 的移除。丢弃后核对目标 HEAD、index、空工作树、其他引用、Beacon 和预览数据库。GPUI 的辅助功能切库回放确认弹窗关闭，Beacon 标签获得焦点，Atlas 的改动保持原值。GPUI 通过弹窗中的标题组宣读目标分支，原版名称在对话框节点上。[原版弹窗](linux-branch-checkout-dirty/tauri-clean-stash-switch-confirmation.png) · [GPUI 弹窗](linux-branch-checkout-dirty/gpui-clean-stash-switch-confirmation.png) · [双端结果](linux-branch-checkout-dirty/result.json)
 
 默认 1200 × 800 的弹窗上下边界、按钮高度和填充色一致，说明文字换行一致，两个着色按钮横向边界相差至多 1 px。较长的分支名称在两版均显示完整后缀。遮罩模糊和字形仍有差异。GPUI 另验证了拒绝旧确认时保留同长度的新编辑，以及原版会丢弃 stash 的恢复冲突场景改为保留准确的备份内容。Windows、macOS 和其他窗口尺寸的分支切换对照仍待验证。[长分支名](linux-branch-checkout-dirty/gpui-long-title.png) · [旧确认失效](linux-branch-checkout-dirty/gpui-stale-confirmation-stopped.png) · [冲突保留 stash](linux-branch-checkout-dirty/gpui-switch-conflict-stash-kept.png)
+
+## 第九十七步 · 原版分支右键菜单基准
+
+在 Linux v0.12.2 分别右击当前分支、另一条本地分支和远程分支。当前分支的 Checkout 和 Delete 为禁用态，底部没有 Merge、Rebase 或 Interactive rebase。另一条本地分支在 1200 × 800、指定点击位置会裁切最后两项，加高到 1200 × 955 时可看到完整菜单。远程分支菜单标题为完整远程分支名，仅有 Checkout 和 Copy Branch Name。四次回放均通过 Esc 关闭，Atlas 的 HEAD、index、引用和工作树未变化。Beacon 的引用、工作树状态和预览数据库均保持原值。[当前分支](linux-branch-menu-baseline/tauri-current-menu.png) · [默认窗口](linux-branch-menu-baseline/tauri-local-menu.png) · [加高窗口](linux-branch-menu-baseline/tauri-expanded-local-menu.png) · [远程分支](linux-branch-menu-baseline/tauri-remote-menu.png) · [回放结果](linux-branch-menu-baseline/result.json)
+
+单独回放远程菜单。初始 Down 保持菜单焦点，Tab 进入 Checkout，方向键和 Home、End 在两项之间移动。Copy Branch Name 将 `origin/team/topic` 写入系统剪贴板。脏工作树上选择 Checkout 会打开确认框，Esc 保留文件；清理夹具后，从同一菜单切到 `team/topic`，上游为 `origin/team/topic`，HEAD 和 index 均与目标提交一致。[切换确认](linux-branch-menu-baseline/tauri-dirty-remote-menu-confirmation.png) · [切换结果](linux-branch-menu-baseline/tauri-remote-checked-out.png)
