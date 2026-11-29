@@ -615,27 +615,13 @@ impl Render for RepoView {
             );
             split::panes(Divider::Navigator, &self.layout, nav, main, window, cx).into_any_element()
         };
-        let mut footer = div()
-            .h(px(32.))
-            .flex_none()
-            .px_2()
-            .gap_2()
-            .flex()
-            .items_center()
-            .border_t_1()
-            .border_color(rgb(0xdbdbdd))
-            .bg(rgb(0xececee));
-        if let Some(wc) = &self.status {
-            footer = footer
-                .child(icon("git-branch", 14.))
-                .child(wc.branch.clone());
-        }
+        let branch = self.status.as_ref().map(|wc| wc.branch.as_str());
         div()
             .size_full()
             .flex()
             .flex_col()
             .child(div().flex_1().min_h_0().child(body))
-            .child(footer)
+            .child(crate::status::idle_footer(branch))
     }
 }
 

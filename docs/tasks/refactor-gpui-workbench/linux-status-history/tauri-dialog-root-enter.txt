@@ -1,0 +1,7 @@
+scroll pane '' [0, 0, 1200, 800] focused {'toolkit': 'WebKitGTK'}
+document web 'GitWave' [0, 0, 1200, 800] focused {'toolkit': 'WebKitGTK'}
+dialog 'Operation history' [280, 347, 640, 105] focused {'tag': 'section', 'toolkit': 'WebKitGTK', 'computed-role': 'dialog', 'xml-roles': 'dialog'}
+button 'Close' [879, 364, 24, 25]  {'tag': 'button', 'toolkit': 'WebKitGTK', 'computed-role': 'button', 'id': 'react-aria5043379871-_r_9q_'}
+heading 'Operation history' [297, 364, 566, 25]  {'tag': 'h2', 'level': '2', 'computed-role': 'heading', 'id': 'react-aria5043379871-_r_9o_', 'toolkit': 'WebKitGTK'}
+paragraph 'No operations in this session.' [297, 399, 606, 21]  {'tag': 'p', 'toolkit': 'WebKitGTK', 'computed-role': 'paragraph'}
+panel '' [294, 396, 612, 10]  {'tag': 'ol', 'toolkit': 'WebKitGTK', 'computed-role': 'group'}

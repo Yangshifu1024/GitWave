@@ -1,0 +1,3 @@
+landmark '' [0, 768, 1200, 32]  {}
+status bar 'main' [8, 770, 53, 28]  {}
+button 'Operation history' [61, 770, 116, 28] focused {}

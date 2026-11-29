@@ -1,0 +1,7 @@
+landmark '' [0, 768, 1200, 32]  {}
+status bar 'main' [8, 770, 53, 28]  {}
+button 'Operation history' [61, 770, 116, 28]  {}
+dialog '' [0, 0, 1200, 800] focused {}
+heading 'Operation history' [297, 365, 566, 24]  {}
+button 'Close' [879, 365, 24, 24]  {}
+paragraph 'No operations in this session.' [297, 400, 606, 20]  {}

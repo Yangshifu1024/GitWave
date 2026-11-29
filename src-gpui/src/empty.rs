@@ -1,19 +1,12 @@
 //! Workbench shell while no repository is active.
+use crate::locale::label;
 use crate::{
     Workbench,
     history::icon,
     split::{self, Divider},
     ui,
 };
-use gpui_kit::{component::WindowExt, prelude::*, *};
-
-fn label(english: &'static str, chinese: &'static str) -> &'static str {
-    if crate::commit_header::chinese_ui() {
-        chinese
-    } else {
-        english
-    }
-}
+use gpui_kit::{prelude::*, *};
 
 fn prompt(title: &'static str, description: &'static str, folder: bool) -> Div {
     div()
@@ -336,58 +329,10 @@ pub fn workbench(view: &Workbench, window: &mut Window, cx: &mut Context<Workben
             });
         split::panes(Divider::Navigator, layout, sidebar, main, window, cx).into_any_element()
     };
-    let log_title = label("Operation history", "操作记录");
-    let footer = div()
-        .flex_none()
-        .h(px(32.))
-        .px_2()
-        .flex()
-        .items_center()
-        .bg(rgb(0xececee))
-        .border_t_1()
-        .border_color(rgb(0xdbdbdd))
-        .child(
-            div()
-                .px_3()
-                .text_color(rgb(0x85858b))
-                .child(label("No repository selected", "未选择仓库")),
-        )
-        .child(
-            gpui_kit::base::Button::new("operation-history")
-                .accessibility_label(log_title)
-                .h(px(28.))
-                .px_2()
-                .flex()
-                .items_center()
-                .rounded(px(6.))
-                .hover(|d| d.bg(rgb(0xdfdfdf)))
-                .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
-                .child(log_title)
-                .on_click(move |_, window, cx| {
-                    window.open_dialog(cx, move |dialog, window, _| {
-                        ui::dialog_surface(
-                            dialog,
-                            window,
-                            log_title,
-                            0.9,
-                            640.,
-                            div()
-                                .py_1()
-                                .text_color(rgb(0x85858b))
-                                .text_size(px(14.))
-                                .child(label(
-                                    "No operations in this session.",
-                                    "本次会话还没有操作。",
-                                )),
-                        )
-                        .min_h(px(104.))
-                    });
-                }),
-        );
     div()
         .size_full()
         .flex()
         .flex_col()
         .child(div().flex_1().min_h_0().child(body))
-        .child(footer)
+        .child(crate::status::idle_footer(None))
 }

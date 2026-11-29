@@ -18,6 +18,7 @@ mod repository;
 mod revisions;
 mod search;
 mod split;
+mod status;
 mod ui;
 mod workspace_menu;
 

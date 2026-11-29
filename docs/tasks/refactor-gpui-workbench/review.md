@@ -247,3 +247,13 @@ Linux X11 在 1200 × 800 客户区实测 0、1 和 315 条提交。新建仓库
 第 300 条之后临时移走同一路径的真实仓库，两端均保留前一页并显示本地化错误和 Retry。恢复目录后分别点击一次 Retry，保留滚动偏移 8127，再按 End 都可读到全部 315 条。错误条下方的列表两端同为 y136。Retry 原版命中框为 x1016、y117、32 × 16，GPUI 为 x1018、y117、30 × 15；空态字形仍有约 1–2px 差异。错误文字直接使用原版语言包，Git 路径里的字面模板字符已用单测验证。[原版错误](linux-history-states/tauri-error.png) · [预览错误](linux-history-states/gpui-error.png) · [预览恢复后](linux-history-states/gpui-after-retry-bottom.png)
 
 快照上限和正在加载文字已接入共享语言包；本次未实测命中快照上限或短暂的加载帧。macOS、Windows 的长历史键盘、错误恢复与读屏逐项回放仍待验收。
+
+## 第二十七步 · 活动仓库的空闲状态栏与操作记录
+
+无活动仓库及打开仓库后的 History、Changes 现在共用底栏。使用三个独立仓库实测 main、分离 HEAD 和 238 字符分支名，状态条显示原版的分支或 (detached)。长分支在 1200 × 800 与 1024 × 768 两种尺寸下均截断，读屏保留全名。活动仓库在外部由 main 切到分离 HEAD 再返回，两版都通过轮询刷新状态；GPUI 的 Linux AT-SPI 收到两条 polite 公告，分别携带 (detached) 与 main。[原版底栏](linux-status-history/tauri-main.png) · [预览底栏](linux-status-history/gpui-main.png) · [窄窗长分支](linux-status-history/gpui-long-narrow.png) · [公告事件](linux-status-history/gpui-announcements.txt)
+
+空操作记录弹窗支持鼠标、Enter 和 Space 打开。焦点在弹窗根时，单按 Enter 保持打开；Tab 到 Close 再按 Enter、Esc、点击关闭按钮和点击遮罩均可关闭，焦点回到操作记录。入口获得键盘焦点时保持原有尺寸与外观。原版及预览的弹窗表面为 #f4f4f5，底层空白经过遮罩后为 #9a9a9a；标题和正文均可读。两端 Close 热区都从 x879 起，纵坐标分别为 364、365。[原版弹窗](linux-status-history/tauri-modal.png) · [预览弹窗](linux-status-history/gpui-modal.png) · [原版无障碍树](linux-status-history/tauri-modal.txt) · [预览无障碍树](linux-status-history/gpui-modal.txt)
+
+Linux 仍有字形和约 1–2px 的控件边界差。原版弹窗下面的内容经过模糊，GPUI 当前只绘制半透明遮罩。Kit 高层对话框的无障碍根为未命名的全窗口节点，标题及正文可单独读取，原版的根名称和区域为弹窗本身。非空操作记录、同步进度和取消随相应写操作迁移。本步的 macOS 与 Windows 底栏逐项交互对照待验收。
+
+第二十六步的 macOS、Windows、Linux 原生构建与测试均已通过。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46273744090)

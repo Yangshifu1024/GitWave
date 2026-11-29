@@ -1,0 +1,140 @@
+//! Shared session status bar for an idle workbench.
+use crate::locale::label;
+use gpui_kit::{
+    component::{WindowExt, dialog::Dialog},
+    prelude::*,
+    *,
+};
+
+pub fn idle_footer(branch: Option<&str>) -> impl IntoElement + use<> {
+    let status = SharedString::from(
+        branch
+            .unwrap_or_else(|| label("No repository selected", "未选择仓库"))
+            .to_owned(),
+    );
+    let log_title = label("Operation history", "操作记录");
+    div()
+        .id("workbench-status-bar")
+        .role(Role::ContentInfo)
+        .min_w_0()
+        .flex_none()
+        .h(px(32.))
+        .px_2()
+        .flex()
+        .items_center()
+        .bg(rgb(0xececee))
+        .border_t_1()
+        .border_color(rgb(0xdbdbdd))
+        .child(
+            div()
+                .id("sync-status")
+                .role(Role::Status)
+                .a11y_synthetic_children(|tree| {
+                    tree.parent_node().set_live(accesskit::Live::Polite)
+                })
+                .aria_label(status.clone())
+                .min_w_0()
+                .max_w_full()
+                .h(px(28.))
+                .px_3()
+                .flex()
+                .items_center()
+                .justify_center()
+                .overflow_hidden()
+                .text_size(px(12.))
+                .text_color(rgb(0x85858b))
+                .child(div().min_w_0().truncate().child(status)),
+        )
+        .child(
+            gpui_kit::base::Button::new("operation-history")
+                .accessibility_label(log_title)
+                .cursor_pointer()
+                .font_weight(FontWeight::MEDIUM)
+                .flex_none()
+                .h(px(28.))
+                .px_2()
+                .flex()
+                .items_center()
+                .rounded(px(6.))
+                .hover(|d| d.bg(rgb(0xdfdfdf)))
+                .child(log_title)
+                .on_click(move |_, window, cx| {
+                    let close_focus = cx.focus_handle();
+                    window.open_dialog(cx, move |dialog, window, _| {
+                        history_dialog(dialog, log_title, close_focus.clone(), window)
+                    });
+                }),
+        )
+}
+
+fn history_dialog(
+    dialog: Dialog,
+    title: &'static str,
+    close_focus: FocusHandle,
+    window: &Window,
+) -> Dialog {
+    let empty = label("No operations in this session.", "本次会话还没有操作。");
+    let close = gpui_kit::base::DialogClose::new()
+        .absolute()
+        .right_0()
+        .top_0()
+        .trigger(|button| {
+            button
+                .track_focus(&close_focus)
+                .size(px(24.))
+                .cursor_pointer()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(rgb(0xdfdfdf))
+                .hover(|d| d.bg(rgb(0xd2d2d4)))
+                .child(
+                    svg()
+                        .path("icons/x.svg")
+                        .size(px(14.))
+                        .text_color(rgb(0x85858b)),
+                )
+        });
+    let header = div()
+        .relative()
+        .h(px(24.))
+        .child(
+            div()
+                .id("log-title")
+                .role(Role::Heading)
+                .aria_level(2)
+                .aria_label(title)
+                .mr(px(40.))
+                .text_color(rgb(0x1b1b1d))
+                .text_size(px(15.5))
+                .line_height(px(24.))
+                .font_weight(FontWeight::MEDIUM)
+                .child(title),
+        )
+        .child(close);
+    dialog
+        .centered()
+        .width((window.viewport_size().width * 0.9).min(px(640.)))
+        .min_h(px(105.))
+        .rounded(px(12.))
+        .bg(rgb(0xf4f4f5))
+        .border_color(rgb(0xdbdbdd))
+        .close_button(false)
+        .button_props(
+            gpui_kit::component::dialog::DialogButtonProps::default()
+                .on_ok(move |_, window, _| close_focus.is_focused(window)),
+        )
+        .title(header)
+        .child(
+            div()
+                .id("log-empty-message")
+                .role(Role::Paragraph)
+                .aria_label(empty)
+                .mt(px(3.))
+                .text_size(px(13.25))
+                .line_height(px(20.))
+                .text_color(rgb(0x85858b))
+                .child(empty),
+        )
+}

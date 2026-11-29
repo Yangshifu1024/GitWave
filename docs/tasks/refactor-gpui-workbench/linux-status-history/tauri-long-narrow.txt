@@ -1,0 +1,6 @@
+scroll pane '' [0, 0, 1024, 768] focused {'toolkit': 'WebKitGTK'}
+document web 'GitWave' [0, 0, 1024, 768] focused {'toolkit': 'WebKitGTK'}
+page tab 'Long' [146, 40, 61, 32] focused {'tag': 'div', 'toolkit': 'WebKitGTK', 'computed-role': 'tab', 'id': 'react-aria5043379871-_r_1l_-tab-long', 'xml-roles': 'tab'}
+landmark '' [0, 736, 1024, 32]  {'tag': 'footer', 'toolkit': 'WebKitGTK', 'computed-role': 'contentinfo', 'xml-roles': 'contentinfo'}
+section 'feature/customer-reference-01/customer-reference-02/customer-reference-03/customer-reference-04/customer-reference-05/customer-reference-06/customer-reference-07/customer-reference-08/customer-reference-09/customer-reference-10/final-tail' [8, 738, 894, 29]  {'tag': 'div', 'live': 'polite', 'container-relevant': 'additions text', 'container-live': 'polite', 'toolkit': 'WebKitGTK', 'computed-role': 'generic', 'container-live-role': 'generic', 'relevant': 'additions text'}
+button 'Operation history' [901, 738, 115, 29]  {'tag': 'button', 'toolkit': 'WebKitGTK', 'computed-role': 'button', 'id': 'react-aria5043379871-_r_1b_'}

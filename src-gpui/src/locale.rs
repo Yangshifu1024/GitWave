@@ -1,5 +1,13 @@
 use icu_locale_core::Locale;
 
+pub fn label(english: &'static str, chinese: &'static str) -> &'static str {
+    if crate::commit_header::chinese_ui() {
+        chinese
+    } else {
+        english
+    }
+}
+
 pub fn locale_for_tag(tag: &str) -> Option<Locale> {
     // WebKitGTK maps the C locale (also C.UTF-8) to ICU's US POSIX tailoring.
     let tag = if matches!(tag, "C" | "POSIX") {
