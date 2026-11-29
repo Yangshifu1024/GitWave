@@ -71,33 +71,46 @@ def portion(left, top, right, bottom):
     return crop
 
 
-def press_mac_footer(pid):
+def mac_ax_attribute(element, name):
     import ApplicationServices as ax
 
-    def attribute(element, name):
-        error, value = ax.AXUIElementCopyAttributeValue(element, name, None)
-        return value if error == 0 else None
+    error, value = ax.AXUIElementCopyAttributeValue(element, name, None)
+    return value if error == 0 else None
+
+
+def mac_focus(pid):
+    import ApplicationServices as ax
+
+    element = mac_ax_attribute(ax.AXUIElementCreateApplication(pid), "AXFocusedUIElement")
+    if element is None:
+        return {}
+    return {key: str(value) for key in ("AXRole", "AXTitle", "AXDescription")
+            if (value := mac_ax_attribute(element, key))}
+
+
+def press_mac_footer(pid):
+    import ApplicationServices as ax
 
     app = ax.AXUIElementCreateApplication(pid)
     from Foundation import NSDate, NSRunLoop
     deadline = time.monotonic() + 5
     counts = []
     while True:
-        window = attribute(app, "AXFocusedWindow")
+        window = mac_ax_attribute(app, "AXFocusedWindow")
         pending = [window] if window is not None else []
         buttons = []
         count = 0
         while pending:
             element = pending.pop()
             count += 1
-            if attribute(element, "AXRole") == "AXButton":
-                labels = [attribute(element, name) for name in ("AXTitle", "AXDescription")]
+            if mac_ax_attribute(element, "AXRole") == "AXButton":
+                labels = [mac_ax_attribute(element, name) for name in ("AXTitle", "AXDescription")]
                 buttons.extend(str(value) for value in labels if value)
                 if "Operation history" in labels:
                     if ax.AXUIElementPerformAction(element, "AXPress") == 0:
                         return
                     raise RuntimeError("The Operation history button rejected AXPress")
-            pending.extend(attribute(element, "AXChildren") or [])
+            pending.extend(mac_ax_attribute(element, "AXChildren") or [])
         counts.append(count)
         if time.monotonic() >= deadline:
             raise RuntimeError(f"Operation history missing from AX tree: nodes={counts}, buttons={buttons}")
@@ -106,10 +119,9 @@ def press_mac_footer(pid):
         NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.2))
 
 
-def switch_workspaces(handle, pid, target, capture):
+def switch_workspaces(handle, pid, target, capture, seen):
     baseline = target.stem == "tauri"
     click, press = controls(handle, pid, baseline)
-    seen = {}
 
     def wait_for(name, samples, frame_matches=None, forbidden=()):
         deadline = time.monotonic() + 22
@@ -224,8 +236,15 @@ def switch_workspaces(handle, pid, target, capture):
         # The unchanged-state check must outlast the exit animation.
         time.sleep(0.6)
         log_state("log-root-enter", True)
+        if sys.platform == "darwin":
+            seen["log-focus"] = {"before-tab": mac_focus(pid)}
         press("tab")
+        if sys.platform == "darwin":
+            capture(handle).save(target.with_name(f"{target.stem}-log-after-tab.png"))
+            seen["log-focus"]["after-tab"] = mac_focus(pid)
         press("enter")
+        if sys.platform == "darwin":
+            seen["log-focus"]["after-enter"] = mac_focus(pid)
         log_state("log-close-enter", False)
         press("space")
         log_state("log-reopen", True)
@@ -257,10 +276,14 @@ def run(baseline, candidate, database, output, capture, save):
     before = catalog_digests(copy)
     result = {}
     for app, command in (("tauri", [baseline.resolve()]), ("gpui", [candidate.resolve(), copy])):
+        result[app] = {}
+        def replay(handle, pid, target, capture_frame):
+            return switch_workspaces(handle, pid, target, capture_frame, result[app])
+
         try:
-            _, result[app] = capture(command, directory / f"{app}.png", switch_workspaces)
+            capture(command, directory / f"{app}.png", replay)
         except Exception as error:
-            result[app] = {"error": f"{type(error).__name__}: {error}"}
+            result[app]["error"] = f"{type(error).__name__}: {error}"
         save(result)
     after = catalog_digests(copy)
     result["catalog_digests"] = {"before": before, "after": after}
