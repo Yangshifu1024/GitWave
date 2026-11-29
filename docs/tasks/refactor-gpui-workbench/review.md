@@ -759,3 +759,7 @@ Linux 桌面回放使用两条 stash。跟踪文件发生冲突后，README.md �
 准备结果固定 Workspace、仓库、当前 HEAD、所选引用和实际目标 tip。执行前在 Workspace 同步锁内重新检查。外部移动目标引用或增加工作树改动时，旧请求停止。远程分支沿用配置远程名的最长前缀，干净切换能创建本地分支并设定 upstream。占用检查读取 Git 的关联工作树登记，覆盖已离线的关联工作树，并跳过裸仓库的默认 HEAD。[Core 入口](../../../src-tauri/core/src/application/branch_checkout.rs)
 
 工作树写入前取得真实 HEAD、分支和 index 锁，用独立 index 完成检出。HEAD reflog 只读、配置锁被持有时在改动文件前停止。目标目录权限导致部分写入失败时，只回退仍与目标版本一致的路径。复审实测恢复了已增加、删除和修改的文件，并保留失败期间外部进程的内容。四项 Core 回归通过。GPUI 侧栏双击和脏工作树的确认与写入将在后续接入。
+
+## 第九十三步 · 冲突保护后的 Windows 常规 Stash 回放
+
+Windows 上以 v0.12.2 对照 `ee77afb`，双端完整通过 Apply、确认与取消、Apply & delete、Delete。两个应用均保留未选条目和工作树中预先存在的无关文件，Beacon 与预览数据库保持原值。该作业验证了冲突保护加入后的常规操作，冲突本身的桌面回放见第九十步的 Linux 记录。[托管结果](linux-stash-conflicts/windows-normal-result.json) · [Windows 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46316185789/job/141513485389)
