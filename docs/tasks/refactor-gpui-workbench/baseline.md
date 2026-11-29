@@ -34,3 +34,19 @@ node --test docs/tasks/refactor-gpui-workbench/fixture.node-test.mjs
 ## 验证范围
 
 `fixture.node-test.mjs` 独立生成两套夹具，验证固定提交、merge 第二父提交、跨页数量、双语文件、用户全局忽略 notes.txt 时的工作树与两段 diff，并验证目标目录重复使用时已有数据得到保留。这个测试验证回放输入；三平台原生截图、交互和渲染差异需在对应桌面入口完成后采集。
+
+## Linux Tauri 首轮实测
+
+2026-11-29 在干净的 `a9a71f62a3b30109906841fffe7035805f593e0b` checkout 运行 `pnpm build`，再用 `cargo build --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol --bin gitwave` 构建。启动该二进制，使用内嵌的生产前端资源和独立 XDG 目录。通过临时 SQLite 配置载入同名 Workspace 及两份夹具，在实际桌面窗口中点击标签、commit 和文件，保存可见客户区的原始 PNG。
+
+采集环境为 Debian 13 x86_64、Rust 1.100.1、GTK 3.24.49、WebKitGTK 2.54.3、X11（Xvfb 1600 × 1000，96 DPI，1×）和 Xfwm4。英文界面、系统浅色、Native Blue、默认字体设置（正文 16 px，等宽 12 px）、UTC。用户目录下安装的 Debian WebKitGTK 库使用临时副本重定位其子进程查找路径，以便启动同一软件包中的原始 WebKit 子进程。此次采集仅覆盖 Linux X11 基准端的以下五个状态，候选端需按同一条件逐项对照。
+
+| PNG 文件名 | 截图中的状态 | SHA-256 前 16 位 |
+| --- | --- | --- |
+| [linux-empty-1200x800.png](linux-baseline/linux-empty-1200x800.png) | 未选择 Workspace，History 空态 | `f4b61ed4d6bcf1a4` |
+| [linux-atlas-history-1200x800.png](linux-baseline/linux-atlas-history-1200x800.png) | 选中 Atlas 的 `b59c34f`，显示 main、review-base、feature/localize 及 greeting.txt 的“你好 → 您好” | `b48875fd6100e234` |
+| [linux-atlas-history-1024x768.png](linux-baseline/linux-atlas-history-1024x768.png) | 同一选择缩至最小窗口，检查侧栏压缩、标签截断和 diff 分栏 | `ebe149f305166140` |
+| [linux-atlas-changes-1200x800.png](linux-baseline/linux-atlas-changes-1200x800.png) | 选中 docs/checklist.txt，已暂存 1，未暂存 2，diff 呈现第 1 行和第 24 行两个 hunk | `77a3d6555c4b5092` |
+| [linux-beacon-history-1200x800.png](linux-baseline/linux-beacon-history-1200x800.png) | 切到 Beacon，选中 `a14dada`，工作区干净，status.txt 显示 idle → ready | `3f1f262987781f60` |
+
+完整哈希与五张原图同目录，可在该目录运行 `sha256sum -c SHA256SUMS` 复核。[校验清单](linux-baseline/SHA256SUMS)
