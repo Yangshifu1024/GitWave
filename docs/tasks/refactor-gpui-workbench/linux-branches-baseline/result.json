@@ -1,0 +1,14 @@
+{
+  "baseline": "v0.12.2",
+  "default_sidebar": "\u00a9 history changes a; repo health clean v branches v local (2) main head & b59c34f - 1/1/2024 > feature (1) > origin (1) stash tags remotes worktrees submodules recovery",
+  "local_tip": "> add bilingual greeting more actions ny preview prompt < explain 842a86e gitwave fixture jan 1, 2024, 05:12 an &\u00b0 feature/localize changed files 1 sees sees docs/greeting.txt +1 -o blame + + 0 @@ -6,0 +1,1 6@ v d docs 1 hello - {ro o greeting.txt",
+  "local_context": "oe 414 inana feature/localize &\u00b0 checkout \u201c4 push to \u2018origin\u2019... &\u00b0 new branch... \u00a9 new tag... \u00a9 tracking... @ rename... fw delete (0 copy branch name fe merge into current _",
+  "open_remote_group": "\u00a9 history changes a; repo health clean v branches v local (2) &\u00b0 main head v feature (1) localize ee 842a86 e 1/1/2024 v origin (1) > team (1) stash tags remotes worktrees submodules recovery",
+  "remote_tip": "> remote topic fixture more actions v preview prompt < explain 8beb2cd gitwave fixture nov 29, 2026, 09:45 pm o origin/team/topic changed files 0 no file changes in this commit",
+  "initial_head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+  "local_tip_oid": "842a86e45869d1248ba0c24b9add52fa7a8eb4a6",
+  "remote_tip_oid": "8beb2cdb5457c4b5360a3f3b597f9c66d7485b19",
+  "single_click_read_only": true,
+  "double_click_checked_out": "feature/localize",
+  "other_refs_and_beacon_unchanged": true
+}

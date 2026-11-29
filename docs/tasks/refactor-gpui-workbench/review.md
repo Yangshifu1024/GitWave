@@ -711,3 +711,9 @@ Linux v0.12.2 从详情执行 Apply 后保留详情和 stash 条目，工作树�
 ## 第八十四步 · Stash 操作托管回放入口
 
 `capture-startup.py --workspace-menu --stash-actions` 从侧栏 Apply，再走详情中的 Apply & delete 和 Delete。初始 Enter 会取消脏工作树提示和删除确认。显式继续时，回放确认原有的无关文件内容未变、各文件已恢复，并逐步核对所选和未选 stash 的 OID 及顺序。最后只剩未选条目，Atlas 的 HEAD、Beacon 和预览数据库均保持原值。Linux 双端通过，Windows 和 macOS 已纳入托管矩阵。[回放入口](stash_actions_replay.py) · [Linux 结果](linux-stash-actions/portable-result.json)
+
+## 第八十五步 · Branches 侧栏的原版基准
+
+在 Linux 的 v0.12.2、1200 × 800 客户区、96 DPI 和 C.UTF-8 下回放。Atlas 的本地分支是 `main` 和 `feature/localize`，独立裸仓库提供 `origin/main` 与 `origin/team/topic`。后者比 `feature/localize` 多一个提交，用于区别两次定位。Branches 位于 Repo health 和 Stash 之间。LOCAL 默认展开、当前分支显示 HEAD，`feature` 和 ORIGIN 默认折叠。展开 ORIGIN 后显示仍折叠的 `team`，与本地同名的 `origin/main` 省略。[默认侧栏](linux-branches-baseline/tauri-branches-default.png) · [展开远程组](linux-branches-baseline/tauri-remote-group-open.png)
+
+分别单击 `feature/localize` 和 `origin/team/topic`，History 选中各自 tip，详情显示对应提交。单击期间 Atlas 的 HEAD、引用和工作树保持原值。右键本地行会打开含 Checkout、Push to 'origin'、New Branch 和 Copy Branch Name 的菜单。双击本地行切换 HEAD 到 `feature/localize`，其余引用和 Beacon 保持原值，工作树干净。[本地定位](linux-branches-baseline/tauri-local-tip.png) · [右键菜单](linux-branches-baseline/tauri-local-context.png) · [远程定位](linux-branches-baseline/tauri-remote-tip.png) · [双击结果](linux-branches-baseline/tauri-local-checked-out.png) · [回放结果](linux-branches-baseline/result.json)
