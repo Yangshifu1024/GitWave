@@ -665,3 +665,9 @@ Linux v0.12.2 的有条目 Stash 区域默认展开。通过 View 打开详情�
 为 GPUI 增加按指定仓库和已选条目执行 Apply、Apply & delete、Delete 的共享入口。执行时持有 Git 的 `refs/stash` 锁，并核对索引、OID 和消息。条目被前插或替换时返回可读错误。Apply 保留条目；Apply & delete 先恢复工作树，成功后才删除同一条目；Delete 只修改 stash 列表。
 
 回归模拟在恢复过程中用另一个 Git 进程执行 `git stash store`。外部写入被真实引用锁拦住，操作只恢复和移除已选条目，释放锁后可以再次写入。复核也在 linked worktree 独立走通此场景。15 项 Stash Core 测试和 `make check` 通过。
+
+## 第七十六步 · Stash 恢复和删除的原版基准
+
+Linux v0.12.2 从详情执行 Apply 后保留详情和 stash 条目，工作树恢复 README.md、docs/checklist.txt 和未跟踪的 notes.txt，两处修改均为未暂存。此时选择 Apply & delete 会提示三处未提交的更改，初始 Enter 取消。工作树恢复干净后再次执行 Apply & delete，文件重新出现，条目和详情消失，状态栏显示 Stash applied and deleted。[Apply 结果](linux-stash-actions-baseline/tauri-applied-under-detail.png) · [有改动时确认](linux-stash-actions-baseline/tauri-dirty-confirmation.png) · [Apply & delete 结果](linux-stash-actions-baseline/tauri-stash-popped.png)
+
+将恢复出的更改保存为另一个 stash 后，从详情点击 Delete 并确认。原版删除该条目并关闭详情，工作树保持干净，HEAD 和 Beacon 引用保持原值。[删除确认](linux-stash-actions-baseline/tauri-delete-confirmation.png) · [回放结果](linux-stash-actions-baseline/result.json)
