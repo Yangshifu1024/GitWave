@@ -1,12 +1,12 @@
 # GitWave GPUI 工作台预览
 
-此入口使用 GPUI Kit 0.11.0 和共享的 `gitwave-core`，供 v0.12.2 的桌面对照测试使用。可从 Workspace 切换仓库、翻页浏览 History、查看提交及文件 diff，并在 Changes 中暂存或取消暂存文件。稳定版仍由 Tauri 入口构建。
+此入口使用 GPUI Kit 0.11.0 和共享的 `gitwave-core`，供 v0.12.2 的桌面对照测试使用。可从 Workspace 切换仓库、翻页浏览 History、查看提交及文件 diff，并在 Changes 中暂存、取消暂存和提交。稳定版仍由 Tauri 入口构建。
 
 ## 运行
 
 安装 GPUI Kit 的平台构建依赖和 GitWave Rust 核心所需的 Git、TLS、系统凭证库依赖。[GPUI Kit 安装指南](https://gpui-kit.com/docs/installation) · [项目构建说明](../CONTRIBUTING.md)
 
-从已有测试 Workspace 创建一致的数据库副本。在 SQLite CLI 中打开 GitWave 的 `state.db` 后执行 `.backup replay.db`，即可包含已提交到 WAL 的记录。副本中的仓库路径仍指向本机工作树，Changes 的暂存操作会修改这些仓库的 Git index。回放夹具提供两份有固定内容的仓库。[测试数据与操作步骤](../docs/tasks/refactor-gpui-workbench/baseline.md)
+从已有测试 Workspace 创建一致的数据库副本。在 SQLite CLI 中打开 GitWave 的 `state.db` 后执行 `.backup replay.db`，即可包含已提交到 WAL 的记录。副本中的路径仍指向本机仓库，Changes 的暂存与提交会写入对应的 Git index 和 refs。回放夹具提供两份有固定内容的仓库。[测试数据与操作步骤](../docs/tasks/refactor-gpui-workbench/baseline.md)
 
 从项目根目录运行，传入副本的实际路径。
 
@@ -15,6 +15,8 @@ cargo run --locked --manifest-path src-gpui/Cargo.toml -- /path/to/replay.db
 ```
 
 打开仓库后，侧栏的 Repo health 可用鼠标、Enter 或 Space 展开，查看当前仓库的未推送提交、冲突残留、变更文件、陈旧分支、大文件、分支和标签数量。底栏显示当前分支，Operation history 可打开本次会话的操作记录。
+
+Changes 的提交编辑区支持多行消息、Commit 类型和拖动分隔条。草稿在当前会话按仓库保留。暂存文件并输入消息后，可点击 Commit 或在编辑器内按 Ctrl+Enter 或 Cmd+Enter。提交失败时可继续编辑草稿，提交成功后可以在 History 定位新提交。
 
 顶部工作区选择器列出所有 Workspace，并用勾标记当前项。鼠标或键盘可打开菜单，方向键移动焦点，输入名称前缀可定位，Enter 确认，Esc 返回触发按钮。
 

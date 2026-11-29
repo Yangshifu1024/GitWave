@@ -54,6 +54,13 @@ pub fn health(key: &str) -> &'static str {
         .expect("bundled health message")
 }
 
+pub fn workbench(key: &str) -> &'static str {
+    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    TEXT.get_or_init(|| messages!("app"))["app"]["workbench"][key]
+        .as_str()
+        .expect("bundled workbench message")
+}
+
 pub fn changes(section: &str, key: &str) -> &'static str {
     static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
     TEXT.get_or_init(|| messages!("changes"))["changes"][section][key]

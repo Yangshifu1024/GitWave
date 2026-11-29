@@ -353,3 +353,11 @@ e2ec32f 的 Windows 和 macOS 托管回放均通过。两平台原版与 GPUI �
 Linux 在两套独立夹具上通过自动回放，按 Shift 选中 checklist 和 notes 后，原版与 GPUI 的七次 index 写入和最终状态逐项一致。工作区与长 History 场景在复用坐标转换后也通过 Linux 复测。
 
 4c6a20e 的 macOS 和 Windows 文件暂存回放均通过。两端对相同 Shift 范围选择和按钮动作产生相同的 index blob、文件字节和 Git 状态，七条操作历史顺序一致，最终恢复到 README 已暂存的初态。两套工作区和长 History 作业也通过。index.lock 错误、键盘关闭和解锁重试的实机证据目前来自 Linux。[macOS 文件暂存结果](macos-index-edits/result.json) · [Windows 文件暂存结果](windows-index-edits/result.json) · [托管回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46283768398)
+
+## 第三十三步 · 提交编辑区、会话草稿与普通提交
+
+Changes 左栏加入 65% 的纵向分隔条和 Commit 编辑区。每个仓库在当前进程保留多行草稿。Commit 类型选择替换已有前缀并把光标放在新前缀后。只有存在已暂存项且消息含内容时，按钮与编辑器内的 Ctrl/Cmd+Enter 才能提交。提交固定到发起操作的 Workspace 和仓库，并与该仓库的暂存操作串行执行。成功后清理已提交的草稿，重新读取 History，并提供定位新提交的入口。
+
+Linux 两端在 Atlas 与 Beacon 各写一份草稿，切回 Atlas 恢复原草稿。在干净 Beacon 按提交快捷键，HEAD 和工作树保持原状。引用锁场景中，点击 Commit 时报错并保留草稿和暂存项；释放锁后用 Ctrl+Shift+Enter 提交。两端生成相同的提交树 a985dbb，保留消息正文和未暂存文件，在 History 定位到新提交，操作记录各有一条失败和一条成功。预览 catalog 的文件和 SQL 摘要在测试前后一致。[Git 与交互结果](linux-commit-composer/result.json) · [原生版错误](linux-commit-composer/gpui-commit-error.png) · [原生版提交定位](linux-commit-composer/gpui-view-history.png)
+
+两端从 feat(core) 改为 fix 后，在前缀后的光标处插入 Adjusted。分隔条拖到 y480 后内侧三行均为 y478–480；双击复位后原版为 y537–539，预览为 y536–538。提交框高度仍受 Amend 和 AI 按钮缺失影响。macOS 与 Windows 的编辑器和真实提交操作待独立窗口验收。[原版拖动](linux-commit-composer/tauri-composer-resized.png) · [预览拖动](linux-commit-composer/gpui-composer-resized.png) · [光标位置](linux-commit-composer/gpui-caret-position.png)

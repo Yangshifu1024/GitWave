@@ -7,6 +7,7 @@ pub enum Divider {
     Files,
     Navigator,
     ChangesFiles,
+    ChangesEditor,
 }
 
 impl Divider {
@@ -16,6 +17,7 @@ impl Divider {
             Self::Files => "history-files",
             Self::Navigator => "navigator",
             Self::ChangesFiles => "changes-files",
+            Self::ChangesEditor => "changes-editor",
         }
     }
     pub(crate) fn from_key(name: &str) -> Option<Self> {
@@ -24,6 +26,7 @@ impl Divider {
             Self::Files,
             Self::Navigator,
             Self::ChangesFiles,
+            Self::ChangesEditor,
         ]
         .into_iter()
         .find(|id| id.key() == name)
@@ -33,6 +36,7 @@ impl Divider {
             Self::History => "Resize history and details",
             Self::Files | Self::ChangesFiles => "Resize file list",
             Self::Navigator => "Resize sidebar",
+            Self::ChangesEditor => crate::locale::workbench("resizeComposer"),
         }
     }
     fn limits(self) -> (f32, f32, f32) {
@@ -41,10 +45,11 @@ impl Divider {
             Self::Files => (16., 24., 48.),
             Self::Navigator => (15., 19., 32.),
             Self::ChangesFiles => (28., 36., 58.),
+            Self::ChangesEditor => (25., 65., 80.),
         }
     }
     fn horizontal(self) -> bool {
-        self != Self::History
+        !matches!(self, Self::History | Self::ChangesEditor)
     }
     fn default(self) -> f32 {
         self.limits().1

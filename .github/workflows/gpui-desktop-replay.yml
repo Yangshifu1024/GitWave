@@ -16,6 +16,8 @@ on:
       - "docs/tasks/refactor-gpui-workbench/fixture.mjs"
       - "docs/tasks/refactor-gpui-workbench/history_replay.py"
       - "src-gpui/src/history.rs"
+      - "src-gpui/src/composer.rs"
+      - "src-gpui/src/split.rs"
       - "src-gpui/src/health.rs"
       - "src-gpui/src/repository.rs"
       - "src-tauri/core/src/infrastructure/git/health.rs"

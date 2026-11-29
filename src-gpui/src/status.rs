@@ -1,8 +1,5 @@
 //! Shared session status bar for an idle workbench.
-use crate::{
-    history::Repository,
-    locale::{changes, label},
-};
+use crate::{history::Repository, locale::label};
 use gpui_kit::{
     component::{WindowExt, dialog::Dialog, tooltip::Tooltip},
     prelude::*,
@@ -38,10 +35,10 @@ pub fn init(cx: &mut App) {
     ]);
 }
 
-pub fn record_index_edit(
+pub fn record(
     repo: &Repository,
     name: &str,
-    unstage: bool,
+    operation: &'static str,
     succeeded: bool,
     cx: &mut App,
 ) {
@@ -52,7 +49,7 @@ pub fn record_index_edit(
         at: chrono::Local::now(),
         target: format!("{} / {}", repo.workspace, repo.repo),
         label: name.to_owned(),
-        operation: changes("action", if unstage { "unstage" } else { "stage" }),
+        operation,
         outcome: if succeeded {
             label("Succeeded", "成功")
         } else {

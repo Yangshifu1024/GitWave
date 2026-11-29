@@ -1,5 +1,6 @@
 //! Native navigation and working copy for one pinned Workspace repository.
 use crate::{
+    composer,
     diff::{self, Patch},
     file_selection::FileGroup,
     history::{History, Repository, icon},
@@ -8,7 +9,8 @@ use crate::{
 };
 use gitwave_core::{
     application::use_cases::{
-        DiffPreviewRequest, get_diff_preview, selected_repo_path, stage_files, unstage_files,
+        DiffPreviewRequest, commit, get_diff_preview, selected_repo_path, stage_files,
+        unstage_files,
     },
     domain::working_copy::{FileChange, FileStatusKind, WorkingCopy},
     infrastructure::git::working_copy,
@@ -102,6 +104,8 @@ pub struct RepoView {
     index_write: IndexWrite,
     pending_index_edits: VecDeque<(bool, Vec<String>)>,
     write_error: Option<String>,
+    draft: Option<composer::Draft>,
+    last_commit: Option<String>,
     poll: Option<Task<()>>,
     groups: [FileGroup; 2],
     file_count: usize,
@@ -135,6 +139,8 @@ impl RepoView {
             index_write: IndexWrite::Idle,
             pending_index_edits: VecDeque::new(),
             write_error: None,
+            draft: None,
+            last_commit: None,
             poll: None,
             groups: Default::default(),
             file_count: 0,
@@ -258,7 +264,7 @@ impl RepoView {
         }
     }
 
-    fn start_index_edit(&mut self, staged: bool, paths: Vec<String>, cx: &mut Context<Self>) {
+    fn begin_write(&mut self) {
         self.index_write = IndexWrite::Writing;
         // Discard any status read that started before the index changes.
         self.status_request += 1;
@@ -266,6 +272,32 @@ impl RepoView {
         // Prevent a preview read in flight from publishing the old index snapshot.
         self.patch_request += 1;
         self.loading_patch = false;
+    }
+
+    fn finish_write(
+        &mut self,
+        operation: &'static str,
+        error: Option<gitwave_core::domain::error::AppError>,
+        cx: &mut Context<Self>,
+    ) {
+        crate::status::record(&self.target, &self.label, operation, error.is_none(), cx);
+        if error.is_none()
+            && let Some(panel) = &self.health
+        {
+            panel.update(cx, |p, cx| p.invalidate(cx));
+        }
+        self.write_error = error.as_ref().map(locale::app_error);
+        if let Some((staged, paths)) = self.pending_index_edits.pop_front() {
+            self.start_index_edit(staged, paths, cx);
+        } else {
+            self.index_write = IndexWrite::Refreshing;
+            self.refresh(cx);
+            cx.notify();
+        }
+    }
+
+    fn start_index_edit(&mut self, staged: bool, paths: Vec<String>, cx: &mut Context<Self>) {
+        self.begin_write();
         let repo = self.target.clone();
         let write = if staged { unstage_files } else { stage_files };
         let task = cx
@@ -274,23 +306,62 @@ impl RepoView {
         cx.spawn(async move |this, cx| {
             let result = task.await;
             _ = this.update(cx, |v, cx| {
-                crate::status::record_index_edit(&v.target, &v.label, staged, result.is_ok(), cx);
-                match result {
-                    Ok(()) => {
-                        v.write_error = None;
-                        if let Some(panel) = &v.health {
-                            panel.update(cx, |p, cx| p.invalidate(cx));
+                let operation = text("action", if staged { "unstage" } else { "stage" });
+                v.finish_write(operation, result.err(), cx);
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn can_commit(&self, cx: &App) -> bool {
+        self.mode == Mode::Changes
+            && self.index_write == IndexWrite::Idle
+            && self.status_error.is_none()
+            && self
+                .status
+                .as_ref()
+                .is_some_and(|status| status.files.iter().any(|file| file.staged))
+            && self
+                .draft
+                .as_ref()
+                .is_some_and(|draft| composer::has_message(&draft.input.read(cx).value()))
+    }
+
+    fn commit_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_commit(cx) {
+            return;
+        }
+        let draft = self
+            .draft
+            .as_ref()
+            .expect("ready commit draft")
+            .input
+            .clone();
+        let submitted = draft.read(cx).value();
+        let message = submitted.to_string();
+        let repo = self.target.clone();
+        self.begin_write();
+        let task = cx
+            .background_executor()
+            .spawn(async move { commit(&repo.core, &repo.workspace, Some(&repo.repo), message) });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            _ = cx.update(|window, cx| {
+                _ = this.update(cx, |view, cx| {
+                    let error = match result {
+                        Ok(oid) => {
+                            if draft.read(cx).value() == submitted {
+                                draft.update(cx, |input, cx| input.set_value("", window, cx));
+                            }
+                            view.last_commit = Some(oid);
+                            view.history.update(cx, |history, cx| history.reload(cx));
+                            None
                         }
-                    }
-                    Err(error) => v.write_error = Some(locale::app_error(&error)),
-                }
-                if let Some((staged, paths)) = v.pending_index_edits.pop_front() {
-                    v.start_index_edit(staged, paths, cx);
-                } else {
-                    v.index_write = IndexWrite::Refreshing;
-                    v.refresh(cx);
-                    cx.notify();
-                }
+                        Err(error) => Some(error),
+                    };
+                    view.finish_write(text("messageBox", "commit"), error, cx);
+                });
             });
         })
         .detach();
@@ -451,7 +522,7 @@ impl RepoView {
         }
     }
 
-    fn changes(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn changes(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if let Some(e) = &self.status_error {
             return div()
                 .p_3()
@@ -696,8 +767,95 @@ impl RepoView {
                     .child(list),
             );
         }
-        split::panes(Divider::ChangesFiles, &self.layout, files, diff, window, cx)
-            .into_any_element()
+        let editor = self.commit_editor(window, cx);
+        let files_and_editor = split::panes(
+            Divider::ChangesEditor,
+            &self.layout,
+            files,
+            editor,
+            window,
+            cx,
+        );
+        split::panes(
+            Divider::ChangesFiles,
+            &self.layout,
+            files_and_editor,
+            diff,
+            window,
+            cx,
+        )
+        .into_any_element()
+    }
+
+    fn commit_editor(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let draft = self
+            .draft
+            .get_or_insert_with(|| {
+                let draft = composer::Draft::new(window, cx);
+                cx.observe(&draft.input, |_, _, cx| cx.notify()).detach();
+                draft
+            })
+            .clone();
+        let input_focus = draft.input.read(cx).focus_handle(cx).clone();
+        div()
+            .id("commit-editor")
+            .capture_key_down(cx.listener(move |v, event: &KeyDownEvent, window, cx| {
+                let stroke = &event.keystroke;
+                if input_focus.is_focused(window)
+                    && stroke.key == "enter"
+                    && (stroke.modifiers.control || stroke.modifiers.platform)
+                {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    v.commit_message(window, cx);
+                }
+            }))
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_2()
+            .when_some(self.last_commit.clone(), |editor, sha| {
+                let label = format!(
+                    "{} {}",
+                    locale::workbench("viewCommit"),
+                    sha.chars().take(7).collect::<String>()
+                );
+                editor.child(
+                    div().flex().flex_none().child(
+                        crate::ui::button(
+                            label,
+                            true,
+                            cx.listener(move |v, _, _, cx| {
+                                v.navigate(Mode::History, cx);
+                                v.history.update(cx, |h, cx| h.locate(sha.clone(), cx));
+                            }),
+                        )
+                        .border_color(transparent_black()),
+                    ),
+                )
+            })
+            .child(composer::field(
+                &draft,
+                self.index_write == IndexWrite::Writing,
+                window,
+                cx,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .justify_end()
+                    .child(crate::ui::primary(crate::ui::button(
+                        text("messageBox", "commit"),
+                        self.can_commit(cx),
+                        cx.listener(|v, _, window, cx| v.commit_message(window, cx)),
+                    ))),
+            )
     }
 }
 

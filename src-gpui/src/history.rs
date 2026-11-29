@@ -97,6 +97,7 @@ pub struct History {
     preview: Option<Arc<Patch>>,
     split: bool,
     commit_request: u64,
+    page_request: u64,
     file_request: u64,
     capped_at: Option<u32>,
     preview_error: Option<String>,
@@ -139,6 +140,7 @@ impl History {
             preview: None,
             split: false,
             commit_request: 0,
+            page_request: 0,
             file_request: 0,
             capped_at: None,
             preview_error: None,
@@ -199,11 +201,24 @@ impl History {
         }
         cx.notify();
     }
+    pub fn reload(&mut self, cx: &mut Context<Self>) {
+        self.paging = false;
+        self.has_more = true;
+        self.cursor = None;
+        self.capped_at = None;
+        self.commits.clear();
+        self.art.clear();
+        self.refs.clear();
+        self.page(cx);
+    }
+
     fn page(&mut self, cx: &mut Context<Self>) {
         if self.paging || !self.has_more {
             return;
         }
         self.paging = true;
+        self.page_request += 1;
+        let request = self.page_request;
         self.page_error = None;
         cx.notify();
         let target = self.target.clone();
@@ -214,6 +229,9 @@ impl History {
         cx.spawn(async move |this, cx| {
             let page = task.await;
             _ = this.update(cx, |view, cx| {
+                if view.page_request != request {
+                    return;
+                }
                 view.paging = false;
                 match page {
                     Ok((page, replace)) => {
