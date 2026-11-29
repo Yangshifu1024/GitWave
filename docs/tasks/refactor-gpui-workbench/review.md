@@ -434,6 +434,8 @@ AT-SPI 验证 Close、文本框、Cancel 和 Save 的 Tab 顺序及 Esc 返回�
 
 ef5822c 的首次托管回放记录了三项识别差异。Windows 原版弹窗已经打开，整窗 OCR 漏掉了 Cancel。Windows 原生的第一次粘贴尚未消费剪贴板，回放已经替换第二行文本。macOS 两端均产生了 `.gitignore`，宽状态栏截图漏读短暂的保存提示。脚本现在按标题定位 Cancel，在第一行可见后发送第二次粘贴，并单独读取底栏文字。修订版已通过 Linux 双端。[首次托管记录](https://github.com/Yangshifu1024/GitWave/actions/runs/46293516279)
 
+8f33cc8 的 macOS 15 arm64 和 Windows Server 2025 编辑器回放均通过。取消未写入文件，保存后两端都读到 `# fixture ignore\n*.txt\n`，保存提示可见，重新打开读到相同内容。两端的 HEAD、index 和工作树摘要逐项一致，预览 catalog 保持原值。各平台截图保留用于字体、底栏和弹窗样式的后续验收。[macOS 结果](macos-gitignore-editor/result.json) · [Windows 结果](windows-gitignore-editor/result.json) · [托管回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46294313237)
+
 ## 第三十九步 · 合并冲突原版基准
 
 `node fixture.mjs <新目录> --merge-conflict` 生成 Atlas 的可重复合并冲突，固定 HEAD 为 c91032b。该夹具让 conflict-demo.txt 在 index 保有 base、ours、theirs 三个阶段。原有 315 提交夹具也已重新生成核对。
