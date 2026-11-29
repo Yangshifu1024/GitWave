@@ -351,3 +351,5 @@ e2ec32f 的 Windows 和 macOS 托管回放均通过。两平台原版与 GPUI �
 `capture-startup.py --index-edit` 为原版和预览分别生成数据库和同内容的 Atlas、Beacon，逐步验证三种文件级入口。回放在每步复核 Git index 的 blob、HEAD、工作树文件和分组可见计数，最后对照七条操作历史的仓库、动作顺序和成功状态。托管工作流分别跑工作区场景和文件暂存场景。
 
 Linux 在两套独立夹具上通过自动回放，按 Shift 选中 checklist 和 notes 后，原版与 GPUI 的七次 index 写入和最终状态逐项一致。工作区与长 History 场景在复用坐标转换后也通过 Linux 复测。
+
+4c6a20e 的 macOS 和 Windows 文件暂存回放均通过。两端对相同 Shift 范围选择和按钮动作产生相同的 index blob、文件字节和 Git 状态，七条操作历史顺序一致，最终恢复到 README 已暂存的初态。两套工作区和长 History 作业也通过。index.lock 错误、键盘关闭和解锁重试的实机证据目前来自 Linux。[macOS 文件暂存结果](macos-index-edits/result.json) · [Windows 文件暂存结果](windows-index-edits/result.json) · [托管回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46283768398)

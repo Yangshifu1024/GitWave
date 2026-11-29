@@ -1,0 +1,306 @@
+{
+  "baseline": "v0.12.2",
+  "candidate": "4c6a20e033d84f3791310058b5b7caeee832e42d",
+  "system": "macOS-15.8.2-arm64-arm-64bit",
+  "tauri": {
+    "initial": {
+      "index_entries": {
+        "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+        "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+        "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+        "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+      },
+      "status": [
+        "M  README.md",
+        " M docs/checklist.txt",
+        "?? notes.txt"
+      ],
+      "worktree_files": {
+        "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1",
+        "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+        "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+      }
+    },
+    "row-unstage": {
+      "index_entries": {
+        "README.md": "82532fcdd8281849050f561c16cc60dd0865d9ec",
+        "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+        "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+        "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+      },
+      "status": [
+        " M README.md",
+        " M docs/checklist.txt",
+        "?? notes.txt"
+      ],
+      "worktree_files": {
+        "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1",
+        "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+        "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+      }
+    },
+    "stage-selected": {
+      "index_entries": {
+        "README.md": "82532fcdd8281849050f561c16cc60dd0865d9ec",
+        "docs/checklist.txt": "f5cbbfcc53d178f150a4c914a3637bdd3b834dbb",
+        "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+        "notes.txt": "32cdaa6220c3c3f40e5a5732a22da19b638a0e21",
+        "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+      },
+      "status": [
+        " M README.md",
+        "M  docs/checklist.txt",
+        "A  notes.txt"
+      ],
+      "worktree_files": {
+        "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1",
+        "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+        "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+      }
+    },
+    "row-stage": {
+      "index_entries": {
+        "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+        "docs/checklist.txt": "f5cbbfcc53d178f150a4c914a3637bdd3b834dbb",
+        "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+        "notes.txt": "32cdaa6220c3c3f40e5a5732a22da19b638a0e21",
+        "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+      },
+      "status": [
+        "M  README.md",
+        "M  docs/checklist.txt",
+        "A  notes.txt"
+      ],
+      "worktree_files": {
+        "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1",
+        "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+        "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+      }
+    },
+    "unstage-selected": {
+      "index_entries": {
+        "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+        "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+        "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+        "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+      },
+      "status": [
+        "M  README.md",
+        " M docs/checklist.txt",
+        "?? notes.txt"
+      ],
+      "worktree_files": {
+        "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1",
+        "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+        "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+      }
+    },
+    "stage-all": {
+      "index_entries": {
+        "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+        "docs/checklist.txt": "f5cbbfcc53d178f150a4c914a3637bdd3b834dbb",
+        "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+        "notes.txt": "32cdaa6220c3c3f40e5a5732a22da19b638a0e21",
+        "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+      },
+      "status": [
+        "M  README.md",
+        "M  docs/checklist.txt",
+        "A  notes.txt"
+      ],
+      "worktree_files": {
+        "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1",
+        "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+        "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+      }
+    },
+    "unstage-all": {
+      "index_entries": {
+        "README.md": "82532fcdd8281849050f561c16cc60dd0865d9ec",
+        "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+        "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+        "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+      },
+      "status": [
+        " M README.md",
+        " M docs/checklist.txt",
+        "?? notes.txt"
+      ],
+      "worktree_files": {
+        "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1",
+        "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+        "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+      }
+    },
+    "restored": {
+      "index_entries": {
+        "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+        "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+        "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+        "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+      },
+      "status": [
+        "M  README.md",
+        " M docs/checklist.txt",
+        "?? notes.txt"
+      ],
+      "worktree_files": {
+        "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1",
+        "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+        "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+      }
+    },
+    "operation_history": "operation history\n\n4:26:14 pm\n\natlas\n\nstage succeeded\n\n4:26:11 pm\n\natlas\n\nunstage succeeded\n\n4:26:09 pm\n\natlas\n\nstage succeeded\n\n4:26:07 pm\n\natlas\n\nunstage succeeded\n\n4:26:01 pm\n\natlas\n\nstage succeeded\n\n4:25:59 pm\n\natlas\n\nstage succeeded\n\n4:25:54 pm\n\natlas\n\nunstage succeeded"
+  },
+  "gpui": {
+    "initial": {
+      "index_entries": {
+        "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+        "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+        "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+        "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+      },
+      "status": [
+        "M  README.md",
+        " M docs/checklist.txt",
+        "?? notes.txt"
+      ],
+      "worktree_files": {
+        "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1",
+        "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+        "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+      }
+    },
+    "row-unstage": {
+      "index_entries": {
+        "README.md": "82532fcdd8281849050f561c16cc60dd0865d9ec",
+        "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+        "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+        "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+      },
+      "status": [
+        " M README.md",
+        " M docs/checklist.txt",
+        "?? notes.txt"
+      ],
+      "worktree_files": {
+        "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1",
+        "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+        "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+      }
+    },
+    "stage-selected": {
+      "index_entries": {
+        "README.md": "82532fcdd8281849050f561c16cc60dd0865d9ec",
+        "docs/checklist.txt": "f5cbbfcc53d178f150a4c914a3637bdd3b834dbb",
+        "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+        "notes.txt": "32cdaa6220c3c3f40e5a5732a22da19b638a0e21",
+        "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+      },
+      "status": [
+        " M README.md",
+        "M  docs/checklist.txt",
+        "A  notes.txt"
+      ],
+      "worktree_files": {
+        "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1",
+        "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+        "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+      }
+    },
+    "row-stage": {
+      "index_entries": {
+        "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+        "docs/checklist.txt": "f5cbbfcc53d178f150a4c914a3637bdd3b834dbb",
+        "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+        "notes.txt": "32cdaa6220c3c3f40e5a5732a22da19b638a0e21",
+        "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+      },
+      "status": [
+        "M  README.md",
+        "M  docs/checklist.txt",
+        "A  notes.txt"
+      ],
+      "worktree_files": {
+        "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1",
+        "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+        "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+      }
+    },
+    "unstage-selected": {
+      "index_entries": {
+        "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+        "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+        "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+        "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+      },
+      "status": [
+        "M  README.md",
+        " M docs/checklist.txt",
+        "?? notes.txt"
+      ],
+      "worktree_files": {
+        "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1",
+        "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+        "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+      }
+    },
+    "stage-all": {
+      "index_entries": {
+        "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+        "docs/checklist.txt": "f5cbbfcc53d178f150a4c914a3637bdd3b834dbb",
+        "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+        "notes.txt": "32cdaa6220c3c3f40e5a5732a22da19b638a0e21",
+        "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+      },
+      "status": [
+        "M  README.md",
+        "M  docs/checklist.txt",
+        "A  notes.txt"
+      ],
+      "worktree_files": {
+        "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1",
+        "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+        "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+      }
+    },
+    "unstage-all": {
+      "index_entries": {
+        "README.md": "82532fcdd8281849050f561c16cc60dd0865d9ec",
+        "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+        "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+        "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+      },
+      "status": [
+        " M README.md",
+        " M docs/checklist.txt",
+        "?? notes.txt"
+      ],
+      "worktree_files": {
+        "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1",
+        "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+        "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+      }
+    },
+    "restored": {
+      "index_entries": {
+        "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+        "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+        "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+        "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+      },
+      "status": [
+        "M  README.md",
+        " M docs/checklist.txt",
+        "?? notes.txt"
+      ],
+      "worktree_files": {
+        "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1",
+        "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+        "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+      }
+    },
+    "operation_history": "operation history\n\n4:26:42 pm atlas stage succeeded\n\n4:26:40 pm atlas unstage succeeded\n\n4:26:38 pm atlas stage succeeded\n\n4:26:36 pm atlas unstage succeeded\n\n4:26:31pm atlas stage succeeded\n\n4:26:29 pm atlas stage succeeded\n\n4:26:24 pm atlas unstage succeeded"
+  },
+  "preview_catalog_unchanged": true
+}
