@@ -721,3 +721,7 @@ Linux v0.12.2 从详情执行 Apply 后保留详情和 stash 条目，工作树�
 ## 第八十六步 · Windows Stash 操作回放定位修正
 
 Windows 的 GPUI 回放通过 Apply、Apply & delete、Delete 和未选条目保护。原版在 Apply 后停止，截图中的客户区实际为 1200 × 830，固定 OCR 区域截掉 Apply & delete 的文字。现在以蓝色 Apply 按钮为基准，识别其左侧完整的 Apply & delete 文字。实际 Windows 双端截图均能命中，Linux 双端完整回放通过。Windows 托管复跑待完成。[首轮结果](linux-stash-actions/windows-first-run.json) · [Windows 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46313805787/job/141505964852)
+
+## 第八十七步 · Windows Stash 恢复和删除托管回放结果
+
+`1027807` 的 Windows v0.12.2 与 GPUI 完整通过。双端均验证 Apply 保留条目、脏工作树提示的初始 Enter 取消、显式继续后保留工作树原有文件、删除框的初始 Enter 取消，以及确认删除只影响选中的条目。实际 OID、工作树、Beacon 和预览数据库均核对通过。macOS 仍待回放。[托管结果](linux-stash-actions/hosted-result.json) · [Windows 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46314652089/job/141508664009)

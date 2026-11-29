@@ -1,0 +1,35 @@
+{
+  "run": 46314652089,
+  "job": 141508664009,
+  "artifact": 15331376610,
+  "system": "Windows-2025Server-10.0.26100-SP0",
+  "locale": [
+    "English_United States",
+    "1252"
+  ],
+  "baseline": "v0.12.2",
+  "candidate": "102780786cca331e0114b3341cf193a4aede18bb",
+  "stash_actions": {
+    "tauri": {
+      "apply_kept_stash": true,
+      "dirty_enter_cancelled": true,
+      "dirty_continue_preserved_existing_file": true,
+      "delete_enter_cancelled": true,
+      "applied_oid": "2c5c5196d269708a3dd29fc17cb502323111b521",
+      "deleted_oid": "f5037be8e2e052aaaf14b4c296a5d1c6f7407aea",
+      "unselected_stash_preserved": "e83a5d64ad68f978b06ab02b0fd014e12387041f",
+      "worktrees_verified": true
+    },
+    "gpui": {
+      "apply_kept_stash": true,
+      "dirty_enter_cancelled": true,
+      "dirty_continue_preserved_existing_file": true,
+      "delete_enter_cancelled": true,
+      "applied_oid": "e98cdc6986972f213d36dcf9b51371a880098a40",
+      "deleted_oid": "001f0023332e1fff77b52e18b811b8cae7b8492f",
+      "unselected_stash_preserved": "36b95c119c0f602d2f54ddbc1492eadc68a5a674",
+      "worktrees_verified": true
+    },
+    "preview_catalog_unchanged": true
+  }
+}
