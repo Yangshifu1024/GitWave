@@ -25,15 +25,18 @@ def navigate(click, press, move, wait_for, content_crop, seen):
         # Hovering over the row can cover adjacent subjects after the scroll.
         move("history-toolbar")
 
-    head = ("review bilingual wording", "merge bilingual greeting")
+    # Windows WebView's font rasterization can make these lowercase g's
+    # read as q. Require the complete subjects in the correct order.
+    first = re.compile(r"\breview bilin[gq]ual wording\b")
+    head = re.compile(r"\breview bilin[gq]ual wording\b.*\bmerge bilin[gq]ual [gq]reeting\b")
     click("atlas")
-    wait_for("atlas-head", [(subjects, head)])
+    wait_for("atlas-head", [(subjects, ())], accept_text=lambda texts: head.search(texts[0]))
     focus_row()
     press("pagedown")
     wait_for("atlas-page-down", [(subjects, ("atlas checkpoint",))],
-             forbidden=head, accept_text=shows_next_page)
+             accept_text=lambda texts: not first.search(texts[0]) and shows_next_page(texts))
     press("pageup")
-    wait_for("atlas-page-up", [(subjects, head)])
+    wait_for("atlas-page-up", [(subjects, ())], accept_text=lambda texts: head.search(texts[0]))
     press("end")
     # End initially reaches the last loaded row. Once the next page has been
     # appended, a second End must expose both the root and the terminal count.
@@ -45,8 +48,7 @@ def navigate(click, press, move, wait_for, content_crop, seen):
     press("end")
     footer = re.compile(r"\bend of history\W+(\d+) commits\b")
     wait_for("atlas-end", [(graph, ("initialize atlas",))],
-             forbidden=("review bilingual wording",),
-             accept_text=lambda texts: footer.search(texts[0]))
+             accept_text=lambda texts: not first.search(texts[0]) and footer.search(texts[0]))
     displayed_count = int(footer.search(seen["atlas-end"][0]).group(1))
     seen["atlas-footer-count"] = displayed_count
     focus_row()
@@ -55,9 +57,10 @@ def navigate(click, press, move, wait_for, content_crop, seen):
              accept_text=lambda texts: second_page.search(texts[0]))
     selected = second_page.search(seen["atlas-lower-selection"][0]).group()
     press("home")
-    wait_for("atlas-home", [(subjects, head),
+    wait_for("atlas-home", [(subjects, ()),
                            (details, (selected, "sequence.txt"))],
-             forbidden=("initialize atlas", "end of history"))
+             forbidden=("initialize atlas", "end of history"),
+             accept_text=lambda texts: head.search(texts[0]))
     # Capture the remaining navigation even if a release miscounts the last page.
     if displayed_count != 315:
         raise RuntimeError(f"History footer displays {displayed_count} commits for a 315-commit fixture")
