@@ -13,6 +13,7 @@ mod history_time;
 mod locale;
 mod preferences;
 mod refs;
+mod repo_tabs;
 mod repository;
 mod revisions;
 mod search;
@@ -23,17 +24,15 @@ mod workspace_menu;
 use anyhow::{Context as _, Result};
 use data::Catalog;
 use gitwave_core::domain::workspace::RepoStatus;
-use gpui_kit::{component::tooltip::Tooltip, prelude::*, *};
+use gpui_kit::{prelude::*, *};
 use history::Repository;
 use repository::RepoView;
-use std::{
-    collections::HashMap,
-    path::{Path, PathBuf},
-};
+use std::{collections::HashMap, path::PathBuf};
 
 struct Workbench {
     menu: workspace_menu::WorkspaceMenu,
     sections: empty::Sections,
+    tabs: repo_tabs::RepoTabs,
     catalog: Catalog,
     layout: Entity<split::Layout>,
     workspace: Option<usize>,
@@ -54,6 +53,7 @@ impl Workbench {
             .and_then(|id| catalog.workspaces.iter().position(|ws| &ws.id == id));
         let mut view = Self {
             sections: Default::default(),
+            tabs: Default::default(),
             menu: workspace_menu::WorkspaceMenu::new(catalog.workspaces.len(), cx),
             catalog,
             layout,
@@ -73,6 +73,7 @@ impl Workbench {
             return;
         }
         self.deactivate(cx);
+        self.tabs.enter(index);
         self.workspace = Some(index);
         let ws = &self.catalog.workspaces[index];
         let target = self
@@ -99,6 +100,7 @@ impl Workbench {
             }
             _ = this.update(cx, |v, cx| {
                 v.opening = None;
+                v.tabs.loaded(index);
                 let ws = &mut v.catalog.workspaces[index];
                 for (repo, status) in ws.repos.iter_mut().zip(presence) {
                     repo.status = status;
@@ -165,104 +167,6 @@ impl Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut tabs = gpui_kit::base::Tabs::new("repos")
-            .h(px(
-                if self
-                    .workspace
-                    .is_some_and(|i| self.catalog.workspaces[i].repos.is_empty())
-                {
-                    21.
-                } else {
-                    33.
-                },
-            ))
-            .flex_none()
-            .flex()
-            .overflow_x_scroll()
-            .border_b_1()
-            .border_color(rgb(0xdbdbdd));
-        if let Some(ws) = self
-            .workspace
-            .filter(|_| self.opening.is_none())
-            .map(|i| &self.catalog.workspaces[i])
-        {
-            let count = ws.repos.len();
-            for (i, repo) in ws.repos.iter().enumerate() {
-                let name = repo
-                    .nickname
-                    .as_deref()
-                    .or_else(|| Path::new(&repo.path).file_name()?.to_str())
-                    .unwrap_or(&repo.path);
-                let missing = repo.status == RepoStatus::Missing;
-                let label = if missing {
-                    format!(
-                        "{name} {}",
-                        if commit_header::chinese_ui() {
-                            "缺失"
-                        } else {
-                            "missing"
-                        }
-                    )
-                } else {
-                    name.to_owned()
-                };
-                let tooltip = if missing && commit_header::chinese_ui() {
-                    format!("{name} —— 路径缺失，右键可重新关联")
-                } else if missing {
-                    format!("{name} — missing, right-click to relink")
-                } else {
-                    repo.path.clone()
-                };
-                tabs = tabs.child(
-                    gpui_kit::base::Tab::new(("repo", i))
-                        .selected(self.active == Some(i))
-                        .accessibility_label(label)
-                        .flex_none()
-                        .px_4()
-                        .h_full()
-                        .flex()
-                        .items_center()
-                        .border_b_2()
-                        .border_color(transparent_black())
-                        .when(self.active == Some(i), |d| {
-                            d.border_color(rgb(0x0485f7))
-                                .font_weight(FontWeight::MEDIUM)
-                        })
-                        .when(missing, |d| d.opacity(0.6))
-                        .child(div().max_w(px(192.)).truncate().child(name.to_owned()))
-                        .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
-                        // Kit moves focus in the enclosing list. The reference also
-                        // activates an available repository when the arrow key lands.
-                        .on_key_down(cx.listener(move |view, event: &KeyDownEvent, _, cx| {
-                            if event.keystroke.modifiers.modified() {
-                                return;
-                            }
-                            let rtl = gpui_kit::base::LayoutDirection::global(cx).is_rtl();
-                            let next = match event.keystroke.key.as_str() {
-                                "left" if rtl => (i + 1) % count,
-                                "right" if !rtl => (i + 1) % count,
-                                "left" | "right" => i.checked_sub(1).unwrap_or(count - 1),
-                                "home" => 0,
-                                "end" => count - 1,
-                                _ => return,
-                            };
-                            view.select_repo(next, cx);
-                        }))
-                        .when(missing, |d| {
-                            d.child(
-                                div()
-                                    .ml(px(6.))
-                                    .relative()
-                                    .left(px(1.))
-                                    .size(px(6.))
-                                    .rounded_full()
-                                    .bg(rgb(0xf5a524)),
-                            )
-                        })
-                        .on_click(cx.listener(move |view, _, _, cx| view.select_repo(i, cx))),
-                );
-            }
-        }
         let toolbar = div()
             .h(px(40.))
             .flex()
@@ -272,6 +176,7 @@ impl Render for Workbench {
             .border_b_1()
             .border_color(rgb(0xdbdbdd))
             .child(self.workspace_menu(window, cx));
+        let tabs = self.workspace.map(|_| self.repo_tabs(window, cx));
         let active = self
             .active
             .and_then(|i| self.sessions.get(&(self.workspace?, i)))
@@ -287,7 +192,7 @@ impl Render for Workbench {
             .text_size(px(12.))
             .text_color(rgb(0x1b1b1d))
             .child(toolbar)
-            .when(self.workspace.is_some(), |d| d.child(tabs))
+            .children(tabs)
             .child(
                 div()
                     .flex_1()

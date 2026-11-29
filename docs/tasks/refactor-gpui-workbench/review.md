@@ -207,3 +207,11 @@ macOS 后续回放已在两个真实窗口中取得 Enter 重开及禁用项的�
 ### 三端英文空菜单回放通过
 
 d045a4d 在 macOS 15.8.2 ARM64 实际打开了两端菜单，Esc 关闭、Enter 重开、Down 和 Enter 跳过禁用项全部通过。两端的鼠标打开与键盘重开画面在采样区域内一致，禁用项操作前后变化像素均为 0。预览仍使用独立系统标题栏，菜单相对窗口的横、纵位置不同。Windows 同次回放也通过。至此英文空菜单的这四项操作已在 macOS、Windows、Linux 三端实测。[macOS 原版](macos-empty-menu/tauri-menu-keyboard.png) · [macOS 预览](macos-empty-menu/gpui-menu-keyboard.png) · [macOS 原始记录](macos-empty-menu/environment.json) · [macOS 与 Windows 回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46271435269)
+
+## 第二十四步 · 横向溢出的仓库标签
+
+Linux X11 使用 16 个真实仓库。逐项标签宽度均为 224 px，内容总宽 3584 px。在 1200 × 800 窗口中，初始仅显示右箭头（x1180–1195、y48–63），滚入中段时出现左箭头。右箭头依次把偏移带到 960、1920 和上限 2384 px。在 6 项总宽 1344 px 的另一工作区，窗口由 1200 拉宽到 1500 后箭头消失，缩回 1100 后重新出现。64 px 边缘渐隐与真实渐隐截图已对照，采样点各 RGB 通道仍有最多约 3 个色阶差异。[原版向右翻页](linux-repo-overflow/tauri-page-right.png) · [预览向右翻页](linux-repo-overflow/gpui-page-right.png)
+
+两端的 X11 竖轮一格移动 86 px、水平轮一格移动 112 px；指针停在箭头上时，竖轮同样横向滚动。鼠标点击部分可见的第 6 项会滚到 144 px 以显示右边缘，用方向键从第 5 项移到第 6 项则滚到 1120 px，使其左边缘贴窗。Home / End、快速反向按键和重启后的标签选择均已逐项对照。长列表经短列表切回时偏移为 0；两个已访问的长列表之间切换时，两端均保留偏移并按新宽度夹到上限。冷启动恢复选中第 16 项时，两端都从偏移 0 显示标签栏。[原版滚轮](linux-repo-overflow/tauri-wheel.png) · [预览滚轮](linux-repo-overflow/gpui-wheel.png)
+
+Linux 上 Shift 加物理竖轮已对齐，Shift 加物理水平轮仍有差异：原版移动 112 px，GPUI 的 X11 后端把该事件的方向与幅度清零，标签栏收到的增量为 0。GPUI 的 AT-SPI 还把屏幕外的标签报告为 SHOWING。横向滚动动画在 Linux 回放中落点相同，中间采样位置仍受绘制时序影响。macOS、Windows 的滚轮与触控板交互待实机对照。
