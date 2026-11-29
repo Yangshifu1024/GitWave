@@ -59,23 +59,38 @@ def controls(handle, pid, baseline):
         import Quartz
         from AppKit import NSRunningApplication, NSApplicationActivateIgnoringOtherApps, NSWorkspace
 
-        def foreground():
-            return NSWorkspace.sharedWorkspace().frontmostApplication().processIdentifier() == pid
+        from Foundation import NSDate, NSRunLoop
+
+        def pump(seconds):
+            # NSRunningApplication's activity state updates between run loop turns.
+            NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(seconds))
+
+        def front_pid():
+            app = NSWorkspace.sharedWorkspace().frontmostApplication()
+            return app.processIdentifier() if app else None
 
         app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
-        app.activateWithOptions_(NSApplicationActivateIgnoringOtherApps)
-        deadline = time.monotonic() + 5
-        while not foreground() and time.monotonic() < deadline:
-            time.sleep(0.1)
-        if not foreground():
-            raise RuntimeError("The replay window could not become the active macOS application")
-        # Activating a macOS window changes the bounds of its shadow in captures.
-        time.sleep(0.5)
+        activated = app.activateWithOptions_(NSApplicationActivateIgnoringOtherApps)
+        deadline = time.monotonic() + 3
+        while front_pid() != pid and time.monotonic() < deadline:
+            pump(0.1)
+        pump(0.5)
 
-        def post(event):
-            if not foreground():
-                raise RuntimeError("The target lost macOS foreground focus")
-            Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+        def input_diagnostics():
+            return (f"target={pid}, front={front_pid()}, activated={activated}, "
+                    f"post_event_access={Quartz.CGPreflightPostEventAccess()}")
+
+        def visible_at(point):
+            # A foreground click can also activate this window. Verify the actual
+            # visible target at that point before posting it to the system stream.
+            visible = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, 0)
+            for entry in visible:
+                bounds = entry["kCGWindowBounds"]
+                if (entry["kCGWindowLayer"] == 0
+                    and bounds["X"] <= point[0] < bounds["X"] + bounds["Width"]
+                    and bounds["Y"] <= point[1] < bounds["Y"] + bounds["Height"]):
+                    return entry["kCGWindowNumber"] == handle
+            return False
 
         def click():
             entries = Quartz.CGWindowListCopyWindowInfo(
@@ -86,21 +101,26 @@ def controls(handle, pid, baseline):
                 bounds["X"] + (120 if baseline else 65),
                 bounds["Y"] + (18 if baseline else 48),
             )
+            if not visible_at(point):
+                raise RuntimeError(f"Another window covers the selector: {input_diagnostics()}")
             Quartz.CGWarpMouseCursorPosition(point)
             for event_type in (
                 Quartz.kCGEventMouseMoved, Quartz.kCGEventLeftMouseDown, Quartz.kCGEventLeftMouseUp
             ):
                 event = Quartz.CGEventCreateMouseEvent(None, event_type, point, Quartz.kCGMouseButtonLeft)
                 Quartz.CGEventSetIntegerValueField(event, Quartz.kCGMouseEventClickState, 1)
-                post(event)
-                time.sleep(0.06)
+                Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+                pump(0.06)
 
         def press(key):
+            pump(0.1)
+            if front_pid() != pid:
+                raise RuntimeError(f"Cannot type into the target window: {input_diagnostics()}")
             code = {"enter": 36, "escape": 53, "down": 125}[key]
             for down in (True, False):
                 event = Quartz.CGEventCreateKeyboardEvent(None, code, down)
-                post(event)
-                time.sleep(0.06)
+                Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+                pump(0.06)
 
     return click, press
 
