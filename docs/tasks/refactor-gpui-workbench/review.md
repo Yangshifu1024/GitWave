@@ -695,3 +695,7 @@ Linux v0.12.2 从详情执行 Apply 后保留详情和 stash 条目，工作树�
 ## 第八十一步 · Windows Stash 详情托管回放结果
 
 `d8b805f` 的 Windows v0.12.2 与 GPUI 均通过侧栏展开、默认 diff、未跟踪文件和大预览回放。Atlas 和 Beacon 的引用、stash 列表、暂存区、工作树及 GPUI 使用的预览数据库保持原值。该次作业覆盖只读详情，macOS 作业仍在排队。[托管结果](linux-stash-detail/hosted-result.json) · [Windows 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46312426177/job/141501647760)
+
+## 第八十二步 · Windows Stash 保存托管回放结果
+
+`19cc674` 的 Windows v0.12.2 和 GPUI 双端回放通过。修正后的定位正确识别原版草稿，完整走通 Esc、恢复说明和选项、保存已跟踪文件及包含未跟踪文件。两次 stash 对象、原 HEAD、Beacon 和预览数据库均通过检查。Stash 保存已有 Linux、macOS 和 Windows 对照结果。[托管结果](linux-stash/hosted-result.json) · [Windows 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46312462037/job/141501766337)
