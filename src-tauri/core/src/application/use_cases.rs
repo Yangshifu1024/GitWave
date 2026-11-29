@@ -2876,6 +2876,7 @@ pub fn fetch_workspace_repos(
 pub fn pull(
     ctx: &AppContext,
     workspace_id: &str,
+    repo_id: Option<&str>,
     remote: Option<String>,
     branch: Option<String>,
     rebase: bool,
@@ -2889,7 +2890,10 @@ pub fn pull(
     let _serialized = sync_lock
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let repo_path = active_repo_path(ctx, workspace_id)?;
+    let repo_path = match repo_id {
+        Some(id) => selected_repo_path(ctx, workspace_id, id)?,
+        None => active_repo_path(ctx, workspace_id)?,
+    };
     let mut repo = ctx.open_repo(&repo_path)?;
     infra_pull_with_options(
         &mut repo,
@@ -4180,6 +4184,86 @@ mod tests {
             beacon_head
         );
         assert!(!atlas_path.join("upstream.txt").exists());
+        assert_eq!(
+            get_workspace(&ctx, ws.id).unwrap().last_active_repo_id,
+            Some(active.id)
+        );
+
+        drop(atlas);
+        drop(beacon);
+        drop(origin);
+        cleanup(&atlas_path);
+        cleanup(&beacon_path);
+        cleanup(&origin_path);
+    }
+
+    #[test]
+    fn pull_fast_forwards_only_the_explicit_repo() {
+        let (origin_path, origin) = build_linear_repo(1);
+        let atlas_path = origin_path.with_extension("atlas");
+        let beacon_path = origin_path.with_extension("beacon");
+        let atlas = git2::Repository::clone(origin_path.to_str().unwrap(), &atlas_path).unwrap();
+        let beacon = git2::Repository::clone(origin_path.to_str().unwrap(), &beacon_path).unwrap();
+        let initial_head = atlas.head().unwrap().target().unwrap();
+        let tree = write_and_stage(&origin, "upstream.txt", "fixture upstream\n");
+        let tip = make_commit(&origin, &uc_sig(), "upstream tip", tree, &[initial_head]);
+
+        let ctx = fresh_ctx();
+        let ws = create_workspace(&ctx, "Pull scope".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, ws.id.clone(), atlas_path.to_string_lossy().into()).unwrap();
+        let active =
+            add_local_repo(&ctx, ws.id.clone(), beacon_path.to_string_lossy().into()).unwrap();
+        set_active_repo(&ctx, ws.id.clone(), Some(active.id.clone())).unwrap();
+
+        let missing = pull(
+            &ctx,
+            &ws.id,
+            Some("missing repo"),
+            None,
+            None,
+            false,
+            false,
+            None,
+            None,
+            None,
+            "invalid-target",
+        )
+        .unwrap_err();
+        assert_eq!(missing.code(), codes::usecases::REPO_NOT_FOUND);
+        assert_eq!(
+            atlas.refname_to_id("refs/remotes/origin/main").unwrap(),
+            initial_head
+        );
+        assert_eq!(atlas.head().unwrap().target().unwrap(), initial_head);
+
+        pull(
+            &ctx,
+            &ws.id,
+            Some(&selected.id),
+            Some("origin".to_owned()),
+            Some("main".to_owned()),
+            false,
+            false,
+            None,
+            None,
+            None,
+            "atlas-pull",
+        )
+        .unwrap();
+        assert_eq!(
+            atlas.refname_to_id("refs/remotes/origin/main").unwrap(),
+            tip
+        );
+        assert_eq!(atlas.head().unwrap().target().unwrap(), tip);
+        let worktree = fs::read_to_string(atlas_path.join("upstream.txt")).unwrap();
+        assert!(worktree.lines().eq(["fixture upstream"]));
+        assert_eq!(
+            beacon.refname_to_id("refs/remotes/origin/main").unwrap(),
+            initial_head
+        );
+        assert_eq!(beacon.head().unwrap().target().unwrap(), initial_head);
+        assert!(!beacon_path.join("upstream.txt").exists());
         assert_eq!(
             get_workspace(&ctx, ws.id).unwrap().last_active_repo_id,
             Some(active.id)

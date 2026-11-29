@@ -1822,6 +1822,7 @@ async fn cmd_pull(
             pull(
                 local_ctx,
                 &ws_id,
+                None,
                 remote,
                 branch,
                 rebase.unwrap_or(false),
