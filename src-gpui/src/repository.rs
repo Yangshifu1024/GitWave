@@ -9,11 +9,17 @@ use crate::{
     split::{self, Divider, Layout},
 };
 use gitwave_core::{
-    application::use_cases::{
-        DiffPreviewRequest, commit, discard_changes, get_diff_preview, ignore_path,
-        selected_repo_path, stage_files, unstage_files,
+    application::{
+        sync_ops,
+        use_cases::{
+            DiffPreviewRequest, commit, discard_changes, fetch, get_diff_preview, ignore_path,
+            selected_repo_path, stage_files, unstage_files,
+        },
     },
-    domain::working_copy::{FileChange, FileStatusKind, WorkingCopy},
+    domain::{
+        error_codes::git::SYNC_CANCELLED,
+        working_copy::{FileChange, FileStatusKind, WorkingCopy},
+    },
     infrastructure::git::working_copy,
 };
 use gpui_kit::{
@@ -25,8 +31,11 @@ use gpui_kit::{
 use std::{
     cell::Cell,
     collections::{HashSet, VecDeque},
+    future::{Future, poll_fn},
+    pin::pin,
     rc::Rc,
-    sync::Arc,
+    sync::{Arc, atomic::Ordering},
+    task::Poll,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -213,6 +222,120 @@ impl RepoView {
                 }
             }
         }));
+        self.refresh(cx);
+    }
+
+    pub fn fetch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.poll.is_none() || window.has_active_dialog(cx) {
+            return;
+        }
+        let Some(cancel) = crate::status::begin_fetch(cx) else {
+            return;
+        };
+        let target = self.target.clone();
+        let guard = sync_ops::register(&target.workspace, &cancel);
+        let worker_flag = cancel.clone();
+        let executor = cx.background_executor();
+        let timeout = executor.timer(sync_ops::SYNC_OP_TIMEOUT);
+        let task = executor.spawn(async move {
+            let _guard = guard;
+            fetch(
+                &target.core,
+                &target.workspace,
+                Some(&target.repo),
+                None,
+                None,
+                Some(worker_flag),
+                None,
+                "gpui-fetch",
+            )
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let mut task = pin!(task);
+            let mut timeout = pin!(timeout);
+            let settled = poll_fn(|poll_cx| {
+                if let Poll::Ready(result) = task.as_mut().poll(poll_cx) {
+                    return Poll::Ready(Some(result));
+                }
+                if timeout.as_mut().poll(poll_cx).is_ready() {
+                    cancel.store(true, Ordering::Relaxed);
+                    return Poll::Ready(None);
+                }
+                Poll::Pending
+            })
+            .await;
+            let timed_out = settled.is_none();
+            let result = settled.unwrap_or_else(|| Err(sync_ops::timeout_error("fetch")));
+            use crate::{locale::sync, status};
+            let error_message = this
+                .update(cx, |view, cx| {
+                    status::end_fetch(cx);
+                    if !timed_out {
+                        view.refresh_after_fetch(cx);
+                    }
+                    let operation = sync("fetch");
+                    match result {
+                        Ok(()) => {
+                            status::record(&view.target, &view.label, operation, true, cx);
+                            status::notice(sync("fetched"), true, cx);
+                            None
+                        }
+                        Err(error) if error.code() == SYNC_CANCELLED => {
+                            status::record_cancelled(&view.target, &view.label, operation, cx);
+                            status::fetch_cancelled(cx);
+                            None
+                        }
+                        Err(error) => {
+                            status::record(&view.target, &view.label, operation, false, cx);
+                            status::notice(sync("fetchFailed"), false, cx);
+                            view.poll.is_some().then(|| locale::app_error(&error))
+                        }
+                    }
+                })
+                .ok()
+                .flatten();
+            if let Some(message) = error_message {
+                let owner = this.clone();
+                // A Fetch can finish while another dialog is open. Preserve its
+                // focus and dismiss the queued error if its tab is left.
+                cx.spawn(async move |cx| {
+                    while owner
+                        .update_in(cx, |view, window, cx| {
+                            if view.poll.is_none() {
+                                return false;
+                            }
+                            if window.has_active_dialog(cx) {
+                                return true;
+                            }
+                            crate::ui::show_error(message.clone(), window, cx);
+                            false
+                        })
+                        .unwrap_or(false)
+                    {
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_millis(150))
+                            .await;
+                    }
+                })
+                .detach();
+            }
+            if timed_out {
+                // A remote earlier in the same batch may have changed refs.
+                // Refresh the original target when libgit2 actually returns.
+                _ = task.await;
+                _ = this.update(cx, |view, cx| view.refresh_after_fetch(cx));
+            }
+        })
+        .detach();
+    }
+
+    fn refresh_after_fetch(&mut self, cx: &mut Context<Self>) {
+        self.history.update(cx, |history, cx| history.reload(cx));
+        if let Some(panel) = &self.health {
+            panel.update(cx, |panel, cx| panel.invalidate(cx));
+        }
+        self.status_request += 1;
+        self.refreshing = false;
         self.refresh(cx);
     }
 
@@ -1366,7 +1489,7 @@ impl Render for RepoView {
                 .flex()
                 .flex_col()
                 .child(div().flex_1().min_h_0().child(self.conflicts.clone()))
-                .child(crate::status::idle_footer(branch, cx));
+                .child(crate::status::footer(branch, cx));
         }
         let hidden = self.layout.read(cx).sidebar_hidden;
         let focused = self.layout.read(cx).focused;
@@ -1548,7 +1671,7 @@ impl Render for RepoView {
             .flex()
             .flex_col()
             .child(div().flex_1().min_h_0().child(body))
-            .child(crate::status::idle_footer(branch, cx))
+            .child(crate::status::footer(branch, cx))
             .children(context_menu)
     }
 }

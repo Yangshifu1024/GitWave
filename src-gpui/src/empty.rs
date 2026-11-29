@@ -334,5 +334,5 @@ pub fn workbench(view: &Workbench, window: &mut Window, cx: &mut Context<Workben
         .flex()
         .flex_col()
         .child(div().flex_1().min_h_0().child(body))
-        .child(crate::status::idle_footer(None, cx))
+        .child(crate::status::footer(None, cx))
 }

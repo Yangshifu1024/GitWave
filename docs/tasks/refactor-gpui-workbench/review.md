@@ -509,3 +509,11 @@ Linux 原版从标题栏 Fetch 获取了本地临时远程的一个新提交。�
 ## 第四十八步 · 归档合并提交三端对照
 
 863fd2c 的 macOS 15 arm64 和 Windows Server 2025 合并提交回放通过。每个平台的原版和 GPUI 均在 View commit in History 后选中新提交，提交详情显示对应标题。三平台的两个 parent 依序为 `c91032b2`、`792f6569`，合并 tree 同为 `9ccca67e`，与 incoming tree 一致。`notes.txt` 保持未跟踪，Beacon 和预览 catalog 摘要保持原值。[macOS 回放](macos-finish-merge/result.json) · [Windows 回放](windows-finish-merge/result.json) · [托管执行](https://github.com/Yangshifu1024/GitWave/actions/runs/46299790834)
+
+## 第四十九步 · GPUI 标题栏 Fetch 与 Linux 回放
+
+标题栏 Fetch 在操作开始时固定 Workspace 与 repo，后台调用共享用例。状态栏显示 Fetching…、进度和取消，切换仓库时仍能取消原来的操作。操作历史按发起仓库记录结果，History、工作区状态与 Repo health 在后台返回后刷新。失败时如果已有弹窗，GPUI 等它关闭后再显示错误详情；这一行为已用延迟返回 HTTP 500 的回环端点验证。[操作历史仍可操作](linux-fetch/gpui-queued-error-failed-while-history-open.png) · [随后显示的错误](linux-fetch/gpui-queued-error-queued-fetch-error.png)
+
+Linux 1200 × 800 下，取同一夹具的两份副本，用暂停的 Git Smart HTTP 回环请求验证成功、取消及切换到 Beacon 后取消。两端成功时只推进 Atlas 的 `origin/main`，History 显示新提交，分支落后计数为 1；取消时跟踪引用保留旧值。两端的 HEAD、index、工作树与 Beacon 均未变化。原版与 GPUI 的无效远程错误文本相同，首次 Enter 保持弹窗，Esc 关闭，操作历史标记失败。[回放结果](linux-fetch/result.json) · [原版进行中](linux-fetch/tauri-success-fetching.png) · [GPUI 进行中](linux-fetch/gpui-success-fetching.png)
+
+本步仍有可见差异。GPUI 进度下划线在进行中截图可见，原版相应帧未绘出；字体栅格和结束淡出尚待对照，Pull 和 Push 的按钮区域仍为空。认证挑战与重试、其他 Fetch 入口、实际超时回放及 macOS 和 Windows 桌面回放仍待补齐。[原版标题栏](linux-fetch/tauri-success-before-fetch.png) · [GPUI 标题栏](linux-fetch/gpui-success-before-fetch.png)

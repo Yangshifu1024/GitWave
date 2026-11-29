@@ -185,6 +185,13 @@ impl Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let active = self
+            .active
+            .and_then(|i| self.sessions.get(&(self.workspace?, i)))
+            .cloned();
+        let fetch_target = active.clone();
+        let fetching = status::is_fetching(cx);
+        let fetch_label = locale::sync("fetch");
         let toolbar = div()
             .h(px(40.))
             .flex()
@@ -193,12 +200,43 @@ impl Render for Workbench {
             .flex_none()
             .border_b_1()
             .border_color(rgb(0xdbdbdd))
-            .child(self.workspace_menu(window, cx));
+            .child(self.workspace_menu(window, cx))
+            .child(div().flex_1())
+            .child(
+                // Reserve the Pull and Push slots in the reference toolbar.
+                div()
+                    .mr(px(210.))
+                    .flex_none()
+                    .rounded_l(px(6.))
+                    .border_1()
+                    .border_color(rgb(0xdbdbdd))
+                    .child(
+                        gpui_kit::base::Button::new("fetch")
+                            .accessibility_label(fetch_label)
+                            .disabled(fetch_target.is_none() || fetching)
+                            .when(fetch_target.is_none() || fetching, |button| {
+                                button.opacity(0.4)
+                            })
+                            .h(px(28.))
+                            .px(px(10.))
+                            .rounded_l(px(6.))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(0x55555b))
+                            .hover(|button| button.bg(rgb(0xdfdfdf)).text_color(rgb(0x1b1b1d)))
+                            .focus_visible(|button| button.bg(rgb(0xdbeaf7)))
+                            .child(history::icon("arrow-down-up", 14.))
+                            .child(fetch_label)
+                            .on_click(move |_, window, cx| {
+                                if let Some(view) = &fetch_target {
+                                    view.update(cx, |repo, cx| repo.fetch(window, cx));
+                                }
+                            }),
+                    ),
+            );
         let tabs = self.workspace.map(|_| self.repo_tabs(window, cx));
-        let active = self
-            .active
-            .and_then(|i| self.sessions.get(&(self.workspace?, i)))
-            .cloned();
         let merge_banner = active
             .as_ref()
             .and_then(|view| conflicts::banner(view.read(cx).conflicts(), cx));

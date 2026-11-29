@@ -50,6 +50,13 @@ pub fn graph_count(key: &str, count: usize) -> String {
     graph(key).replace("{{total}}", &count.to_string())
 }
 
+pub fn sync(key: &str) -> &'static str {
+    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    TEXT.get_or_init(|| messages!("status"))["status"]["sync"][key]
+        .as_str()
+        .expect("bundled sync message")
+}
+
 pub fn health(key: &str) -> &'static str {
     static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
     let root = &TEXT.get_or_init(|| messages!("health"))["health"];

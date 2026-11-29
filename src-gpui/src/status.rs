@@ -1,11 +1,15 @@
-//! Shared session status bar for an idle workbench.
-use crate::{history::Repository, locale::label};
+//! Shared workbench status bar and operation history.
+use crate::{
+    history::Repository,
+    locale::{label, sync},
+};
+use gitwave_core::infrastructure::git::remote::CancelFlag;
 use gpui_kit::{
     component::{WindowExt, dialog::Dialog, tooltip::Tooltip},
     prelude::*,
     *,
 };
-use std::{collections::VecDeque, time::Duration};
+use std::{collections::VecDeque, sync::atomic::Ordering, time::Duration};
 
 const HISTORY_HEADER: &str = "GitWaveOperationHistory";
 actions!(operation_history, [FocusClose]);
@@ -35,9 +39,15 @@ struct Notice {
 
 impl Global for Notice {}
 
+#[derive(Default)]
+struct FetchStatus(Option<CancelFlag>);
+
+impl Global for FetchStatus {}
+
 pub fn init(cx: &mut App) {
     cx.set_global(OperationLog::default());
     cx.set_global(Notice::default());
+    cx.set_global(FetchStatus::default());
     cx.bind_keys([
         KeyBinding::new("tab", FocusClose, Some(HISTORY_HEADER)),
         KeyBinding::new("shift-tab", FocusClose, Some(HISTORY_HEADER)),
@@ -51,6 +61,25 @@ pub fn record(
     succeeded: bool,
     cx: &mut App,
 ) {
+    let outcome = if succeeded {
+        label("Succeeded", "成功")
+    } else {
+        label("Failed", "失败")
+    };
+    record_outcome(repo, name, operation, outcome, cx);
+}
+
+pub fn record_cancelled(repo: &Repository, name: &str, operation: &'static str, cx: &mut App) {
+    record_outcome(repo, name, operation, label("Cancelled", "已取消"), cx);
+}
+
+fn record_outcome(
+    repo: &Repository,
+    name: &str,
+    operation: &'static str,
+    outcome: &'static str,
+    cx: &mut App,
+) {
     let log = cx.global_mut::<OperationLog>();
     log.next_id += 1;
     log.entries.push_front(OperationEntry {
@@ -59,14 +88,33 @@ pub fn record(
         target: format!("{} / {}", repo.workspace, repo.repo),
         label: name.to_owned(),
         operation,
-        outcome: if succeeded {
-            label("Succeeded", "成功")
-        } else {
-            label("Failed", "失败")
-        },
+        outcome,
     });
     log.entries.truncate(200);
     cx.refresh_windows();
+}
+
+pub fn is_fetching(cx: &App) -> bool {
+    cx.global::<FetchStatus>().0.is_some()
+}
+
+pub fn begin_fetch(cx: &mut App) -> Option<CancelFlag> {
+    if is_fetching(cx) {
+        return None;
+    }
+    let flag = CancelFlag::default();
+    cx.global_mut::<FetchStatus>().0 = Some(flag.clone());
+    cx.refresh_windows();
+    Some(flag)
+}
+
+pub fn end_fetch(cx: &mut App) {
+    cx.global_mut::<FetchStatus>().0 = None;
+    cx.refresh_windows();
+}
+
+pub fn fetch_cancelled(cx: &mut App) {
+    show_notice(sync("cancelled"), 0x0485f7, cx);
 }
 
 pub fn notice(text: impl Into<SharedString>, success: bool, cx: &mut App) {
@@ -97,18 +145,26 @@ fn show_notice(text: impl Into<SharedString>, color: u32, cx: &mut App) {
     .detach();
 }
 
-pub fn idle_footer(branch: Option<&str>, cx: &App) -> impl IntoElement + use<> {
+pub fn footer(branch: Option<&str>, cx: &App) -> impl IntoElement + use<> {
     let notice = cx.global::<Notice>().message.clone();
-    let (status, color) = notice.clone().unwrap_or_else(|| {
-        (
-            SharedString::from(
-                branch
-                    .unwrap_or_else(|| label("No repository selected", "未选择仓库"))
-                    .to_owned(),
-            ),
-            rgb(0x85858b),
-        )
-    });
+    let fetching = cx.global::<FetchStatus>().0.as_ref();
+    let cancel = fetching
+        .filter(|flag| !flag.load(Ordering::Relaxed))
+        .cloned();
+    let (status, color) = if fetching.is_some() {
+        (SharedString::from(sync("fetching")), rgb(0x0485f7))
+    } else {
+        notice.clone().unwrap_or_else(|| {
+            (
+                SharedString::from(
+                    branch
+                        .unwrap_or_else(|| label("No repository selected", "未选择仓库"))
+                        .to_owned(),
+                ),
+                rgb(0x85858b),
+            )
+        })
+    };
     let log_title = label("Operation history", "操作记录");
     div()
         .id("workbench-status-bar")
@@ -135,13 +191,14 @@ pub fn idle_footer(branch: Option<&str>, cx: &App) -> impl IntoElement + use<> {
                 .max_w_full()
                 .h(px(28.))
                 .px_3()
+                .when(cancel.is_some(), |bar| bar.pr(px(32.)))
                 .flex()
                 .items_center()
                 .justify_center()
                 .overflow_hidden()
                 .text_size(px(12.))
                 .text_color(color)
-                .when(notice.is_some(), |bar| {
+                .when(fetching.is_none() && notice.is_some(), |bar| {
                     bar.child(
                         div()
                             .absolute()
@@ -150,6 +207,68 @@ pub fn idle_footer(branch: Option<&str>, cx: &App) -> impl IntoElement + use<> {
                             .right_0()
                             .h(px(2.))
                             .bg(color),
+                    )
+                })
+                .when(fetching.is_some(), |bar| {
+                    bar.child(
+                        div()
+                            .id("fetch-progress")
+                            .role(Role::ProgressIndicator)
+                            .aria_label(sync("fetching"))
+                            .absolute()
+                            .bottom_0()
+                            .left_0()
+                            .right_0()
+                            .h(px(2.))
+                            .overflow_hidden()
+                            .bg(color.opacity(0.25))
+                            .child(
+                                div()
+                                    .absolute()
+                                    .h_full()
+                                    .w(relative(0.4))
+                                    .bg(color)
+                                    .with_animation(
+                                        "fetch-progress-sweep",
+                                        Animation::new(Duration::from_millis(1500)).repeat(),
+                                        |fill, phase| fill.left(relative(1.4 * phase - 0.4)),
+                                    ),
+                            ),
+                    )
+                })
+                .when_some(cancel, |bar, flag| {
+                    bar.child(
+                        gpui_kit::base::Button::new("cancel-fetch")
+                            .accessibility_label(format!(
+                                "{} — {}",
+                                sync("fetching"),
+                                label("cancel", "取消")
+                            ))
+                            .absolute()
+                            .right_1()
+                            .top(px(4.))
+                            .size(px(20.))
+                            .rounded(px(4.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .text_color(rgb(0x85858b))
+                            .hover(|button| {
+                                button
+                                    .bg(rgb(0xc53e51).opacity(0.1))
+                                    .text_color(rgb(0xc53e51))
+                            })
+                            .child(
+                                svg()
+                                    .path("icons/x.svg")
+                                    .size(px(12.))
+                                    .text_color(rgb(0x85858b)),
+                            )
+                            .on_click(move |_, _, cx| {
+                                flag.store(true, Ordering::Relaxed);
+                                cx.refresh_windows();
+                            }),
                     )
                 })
                 .child(div().min_w_0().truncate().child(status)),
