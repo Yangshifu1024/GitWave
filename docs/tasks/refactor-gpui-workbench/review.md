@@ -595,3 +595,13 @@ Linux 原版确认框默认显示 Remote `origin`、Branch `main`、To `origin/m
 共享 Push 在 Workspace 同步锁内解析显式仓库，Tauri 继续使用活动仓库入口，并保持现有确认参数和返回值。测试让 Atlas 与作为活动仓库的 Beacon 各有不同提交，显式 Push Atlas 时远程 `main` 只移动到 Atlas 的提交。未知仓库不会改变远程引用。
 
 测试还在 Atlas 检出 `side` 后显式推送其 `main` 并选中标签，远程收到指向 `main` 提交的 annotated tag，原标签对象及指向均相同。远程 `side`、旧标签和 Beacon 引用保持原值。
+
+## 第六十三步 · GPUI Push 确认、执行与恢复
+
+标题栏 Push 在已选仓库展示 Remote、Branch、To、提交标签和 Force push。标签及 Force 默认关闭。Linux 回放验证初始 Enter 不提交、Esc 确实关闭确认框、默认只推送分支、选中才推送该提交上的标签，以及分歧分支只有明确选中 Force 才能被覆盖。工作树和其他仓库保持原值。[GPUI 确认框](linux-push/gpui-push-dialog.png) · [Tauri 确认框](linux-push-baseline/tauri-push-dialog.png) · [Force 选项](linux-push/gpui-force-enabled.png)
+
+确认的分支提交和标签对象固定到对象 ID，凭据重试沿用同一批对象。回归在弹窗打开后从外部提交、重绑标签并新增同一提交的标签，确认过的对象仍准确发布，未列出的远程标签保持原值。配置独立 HTTP `pushurl` 时，认证请求发往该地址，验证了首次 401、用户填入凭据、重试并实际更新远程；操作记录只有一次成功。[回放结果](linux-push/result.json) · [认证对话框](linux-push/gpui-auth-prompt.png)
+
+协商前点击取消会在上传前中止，回放没有收到 receive-pack POST。服务器拒绝分支时，错误框和记录显示被拒的引用及原因。分支成功而标签分歧时，页脚列出跳过的标签，操作记录为部分完成。若服务端 hook 仅拒绝标签，分支可能已经发布，当前错误框会显示被拒的标签和 hook 原因。Fetch 凭据和 Pull 回放在同一 GPUI 构建上通过。[取消记录](linux-push/gpui-cancelled-log.png) · [远端拒绝](linux-push/gpui-rejection-result.png) · [部分完成](linux-push/gpui-partial-log.png)
+
+本步桌面证据来自 Linux。GPUI 对话框的遮罩和文本样式仍需逐平台与 Tauri 对照，Windows 和 macOS 的 Push 桌面回放待接入。

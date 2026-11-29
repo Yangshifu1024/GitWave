@@ -106,14 +106,15 @@ pub fn primary(button: gpui_kit::base::Button) -> gpui_kit::base::Button {
 
 pub fn checkbox(
     id: &'static str,
-    label: &'static str,
+    label: impl Into<SharedString>,
     checked: bool,
     on_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
 ) -> gpui_kit::base::Checkbox {
     use gpui_kit::base::{Checkbox, CheckboxState};
 
+    let label = label.into();
     Checkbox::new(id)
-        .accessibility_label(label)
+        .accessibility_label(label.clone())
         .checked(checked)
         .flex()
         .items_center()

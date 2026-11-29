@@ -1907,6 +1907,7 @@ async fn cmd_push(
                     tags: tags.unwrap_or(false),
                     force: force.unwrap_or(false),
                     branch,
+                    ..PushRequest::default()
                 },
                 on_progress,
                 Some(cancel),

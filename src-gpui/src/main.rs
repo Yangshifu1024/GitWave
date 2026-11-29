@@ -22,6 +22,7 @@ mod locale;
 mod partial_stage;
 mod preferences;
 mod pull_dialog;
+mod push_dialog;
 mod refs;
 mod repo_tabs;
 mod repository;
@@ -185,6 +186,32 @@ impl Workbench {
     }
 }
 
+fn sync_button(operation: &'static str, glyph: &str, disabled: bool) -> gpui_kit::base::Button {
+    let label = locale::sync(operation);
+    gpui_kit::base::Button::new(operation)
+        .accessibility_label(label)
+        .disabled(disabled)
+        .when(disabled, |button| button.opacity(0.4))
+        .h(px(28.))
+        .px(px(10.))
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(rgb(0x55555b))
+        .hover(|button| button.bg(rgb(0xdfdfdf)).text_color(rgb(0x1b1b1d)))
+        .focus_visible(|button| button.bg(rgb(0xdbeaf7)))
+        .child(history::icon(glyph, 14.))
+        .child(label)
+}
+
+fn sync_count(count: u32) -> Div {
+    div()
+        .flex_1()
+        .text_center()
+        .children((count > 0).then(|| format!("({count})")))
+}
+
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let active = self
@@ -192,12 +219,17 @@ impl Render for Workbench {
             .and_then(|i| self.sessions.get(&(self.workspace?, i)))
             .cloned();
         let fetch_target = active.clone();
-        let sync_busy = status::is_sync_busy(cx);
         let pull_target = active.clone();
-        let behind = active.as_ref().and_then(|view| view.read(cx).pull_behind());
-        let pull_disabled =
-            sync_busy || !active.as_ref().is_some_and(|view| view.read(cx).can_pull());
-        let fetch_label = locale::sync("fetch");
+        let push_target = active.clone();
+        let sync_busy = status::is_sync_busy(cx);
+        let (ahead, behind) = active
+            .as_ref()
+            .and_then(|view| view.read(cx).tracking_counts())
+            .unwrap_or_default();
+        let branch_sync_disabled = sync_busy
+            || !active
+                .as_ref()
+                .is_some_and(|view| view.read(cx).can_sync_branch());
         let toolbar = div()
             .h(px(40.))
             .flex()
@@ -209,69 +241,48 @@ impl Render for Workbench {
             .child(self.workspace_menu(window, cx))
             .child(div().flex_1())
             .child(
-                // Preserve the Push slot in the reference toolbar.
                 div()
-                    .mr(px(108.))
                     .flex_none()
                     .flex()
                     .items_center()
-                    .rounded_l(px(6.))
+                    .rounded(px(6.))
                     .border_1()
                     .border_color(rgb(0xdbdbdd))
                     .child(
-                        gpui_kit::base::Button::new("fetch")
-                            .accessibility_label(fetch_label)
-                            .disabled(fetch_target.is_none() || sync_busy)
-                            .when(fetch_target.is_none() || sync_busy, |button| {
-                                button.opacity(0.4)
-                            })
-                            .h(px(28.))
-                            .px(px(10.))
-                            .rounded_l(px(6.))
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(0x55555b))
-                            .hover(|button| button.bg(rgb(0xdfdfdf)).text_color(rgb(0x1b1b1d)))
-                            .focus_visible(|button| button.bg(rgb(0xdbeaf7)))
-                            .child(history::icon("arrow-down-up", 14.))
-                            .child(fetch_label)
+                        sync_button(
+                            "fetch",
+                            "arrow-down-up",
+                            fetch_target.is_none() || sync_busy,
+                        )
+                        .rounded_l(px(6.))
+                        .on_click(move |_, window, cx| {
+                            if let Some(view) = &fetch_target {
+                                view.update(cx, |repo, cx| repo.fetch(window, cx));
+                            }
+                        }),
+                    )
+                    .child(
+                        sync_button("pull", "arrow-down", branch_sync_disabled)
+                            .w(px(102.))
+                            .border_l_1()
+                            .border_color(rgb(0xdbdbdd))
+                            .child(sync_count(behind))
                             .on_click(move |_, window, cx| {
-                                if let Some(view) = &fetch_target {
-                                    view.update(cx, |repo, cx| repo.fetch(window, cx));
+                                if let Some(view) = &pull_target {
+                                    view.update(cx, |repo, cx| repo.open_pull(window, cx));
                                 }
                             }),
                     )
                     .child(
-                        gpui_kit::base::Button::new("pull")
-                            .accessibility_label(locale::sync("pull"))
-                            .disabled(pull_disabled)
-                            .when(pull_disabled, |button| button.opacity(0.4))
-                            .h(px(28.))
-                            .w(px(102.))
-                            .px(px(10.))
+                        sync_button("push", "arrow-up", branch_sync_disabled)
+                            .w(px(108.))
+                            .rounded_r(px(6.))
                             .border_l_1()
                             .border_color(rgb(0xdbdbdd))
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(0x55555b))
-                            .hover(|button| button.bg(rgb(0xdfdfdf)).text_color(rgb(0x1b1b1d)))
-                            .focus_visible(|button| button.bg(rgb(0xdbeaf7)))
-                            .child(history::icon("arrow-down", 14.))
-                            .child(locale::sync("pull"))
-                            .child(
-                                div().flex_1().text_center().children(
-                                    behind
-                                        .filter(|count| *count > 0)
-                                        .map(|count| format!("({count})")),
-                                ),
-                            )
+                            .child(sync_count(ahead))
                             .on_click(move |_, window, cx| {
-                                if let Some(view) = &pull_target {
-                                    view.update(cx, |repo, cx| repo.open_pull(window, cx));
+                                if let Some(view) = &push_target {
+                                    view.update(cx, |repo, cx| repo.open_push(window, cx));
                                 }
                             }),
                     ),

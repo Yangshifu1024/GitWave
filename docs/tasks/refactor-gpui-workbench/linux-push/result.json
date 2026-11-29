@@ -1,0 +1,89 @@
+{
+  "default_and_tip_tag": {
+    "previous": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+    "tip": "6f14ff152eff9c604b5f77a223611c901d40bb41",
+    "dialog": "push push your local changes to remote repository remote origin branch main to origin/main push tags on this commit (v-fixture-tip) force push cancel",
+    "default_excludes_tags": true,
+    "tag_sent_when_selected": true,
+    "operation_history": "operation history 8:38:07 pm atlas push succeeded 8:38:01 pm atlas push succeeded",
+    "worktree_and_beacon_unchanged": true
+  },
+  "non_fast_forward_and_force": {
+    "previous": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+    "tip": "a4382541528cb4b3a2be252fc683539f672babcd",
+    "competing_remote": "20723eb46caa7009ada9596f2d5b32d5a2f5abaa",
+    "rejected": "error push rejected: the remote branch cannot be fast-forwarded — your local branch is behind or has diverged from the remote. pull to sync first and push again; enable force push only if you mean to overwrite. (cannot push because a reference that you are trying to update on the remote contains commits that are not present locally.; class=reference (4); code=notfastforward (-11))",
+    "unforced_kept_diverged_remote": true,
+    "force_replaced_remote": true,
+    "operation_history": "operation history 8:38:05 pm atlas push succeeded 8:37:59 pm atlas push failed",
+    "worktree_and_beacon_unchanged": true
+  },
+  "separate_push_url_and_authentication": {
+    "push_url_distinct_from_fetch": true,
+    "head_pushed": "6f14ff152eff9c604b5f77a223611c901d40bb41",
+    "requests": [
+      {
+        "method": "GET",
+        "path": "/origin.git/info/refs",
+        "credentials_supplied": false,
+        "authorized": false
+      },
+      {
+        "method": "GET",
+        "path": "/origin.git/info/refs",
+        "credentials_supplied": false,
+        "authorized": false
+      },
+      {
+        "method": "GET",
+        "path": "/origin.git/info/refs",
+        "credentials_supplied": true,
+        "authorized": true
+      },
+      {
+        "method": "POST",
+        "path": "/origin.git/git-receive-pack",
+        "credentials_supplied": true,
+        "authorized": true
+      }
+    ],
+    "operation_history": "operation history 8:38:05 pm atlas push succeeded",
+    "worktree_and_beacon_unchanged": true,
+    "prompt": "x authentication required the remote ‘origin’ requires authentication: enter your username and access token (pat) to retry. access token (pat) @ save to the system keychain (shared with the git cli) cancel"
+  },
+  "confirmed_objects": {
+    "tag_sent_when_selected": true,
+    "unreviewed_tag_unchanged": true,
+    "remote_tags": [
+      "0e84c817c1d65823b2747148a3d9718500697c65",
+      "fixture-release\nv-fixture-tip\n"
+    ]
+  },
+  "cancel_before_upload": {
+    "push_url_distinct_from_fetch": true,
+    "aborted_before_publish": true,
+    "history": "operation history 8:37:52 pm atlas push cancelled"
+  },
+  "server_rejection": {
+    "push_url_distinct_from_fetch": true,
+    "remote_rejected_main": true,
+    "error": "error push failed: refs/heads/main: pre-receive hook declined",
+    "history": "operation history 8:37:51 pm atlas push failed"
+  },
+  "diverged_tag": {
+    "push_url_distinct_from_fetch": true,
+    "diverged_tag_preserved": true,
+    "status": "pushed to origin; skipped tags diverged from remote: v-fixture-tip (enable force push to overwrite) operation history",
+    "history": "operation history 8:38:24pm atlas push partially completed"
+  },
+  "server_tag_hook_rejection": {
+    "push_url_distinct_from_fetch": true,
+    "branch_landed": true,
+    "tag_stayed_absent": true,
+    "history": "operation history 8:37:53 pm atlas push failed"
+  },
+  "linux_sync_regression_replays": {
+    "fetch_auth": true,
+    "pull": true
+  }
+}

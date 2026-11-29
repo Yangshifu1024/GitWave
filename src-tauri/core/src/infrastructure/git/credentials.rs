@@ -566,7 +566,7 @@ pub struct InlineAuth {
     pub password: String,
     pub remember: bool,
     #[serde(skip)]
-    pub(super) fetch_origin: Option<String>,
+    pub(super) remote_origin: Option<String>,
 }
 
 impl InlineAuth {
@@ -575,12 +575,12 @@ impl InlineAuth {
             username,
             password,
             remember,
-            fetch_origin: None,
+            remote_origin: None,
         }
     }
 
-    pub fn for_fetch_origin(mut self, origin: String) -> Self {
-        self.fetch_origin = Some(origin);
+    pub fn for_remote_origin(mut self, origin: String) -> Self {
+        self.remote_origin = Some(origin);
         self
     }
 }
@@ -611,7 +611,7 @@ pub struct InlineCredentialProvider {
     username: String,
     password: String,
     remember: bool,
-    fetch_origin: Option<String>,
+    remote_origin: Option<String>,
 }
 
 impl InlineCredentialProvider {
@@ -621,7 +621,7 @@ impl InlineCredentialProvider {
             username: auth.username.clone(),
             password: auth.password.clone(),
             remember: auth.remember,
-            fetch_origin: auth.fetch_origin.clone(),
+            remote_origin: auth.remote_origin.clone(),
         }
     }
 
@@ -629,13 +629,13 @@ impl InlineCredentialProvider {
         let username = self.username.clone();
         let password = self.password.clone();
         let mut cb = RemoteCallbacks::new();
-        let origin = self.fetch_origin.as_deref();
+        let origin = self.remote_origin.as_deref();
         cb.credentials(move |url, username_from_url, allowed_types| {
             if origin
                 .is_some_and(|expected| http_credential_origin(url).as_deref() != Some(expected))
             {
                 return Err(auth_error(
-                    "the remote authentication server changed; start Fetch again",
+                    "the remote authentication server changed; start the operation again",
                 ));
             }
             if allowed_types.contains(CredentialType::USERNAME) {

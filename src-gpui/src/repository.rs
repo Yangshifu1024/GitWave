@@ -6,7 +6,7 @@ use crate::{
     file_selection::FileGroup,
     history::{History, Repository, icon},
     locale::{self, changes as text},
-    pull_dialog,
+    pull_dialog, push_dialog,
     split::{self, Divider, Layout},
     status::{self, SyncKind},
 };
@@ -15,17 +15,17 @@ use gitwave_core::{
         sync_ops,
         use_cases::{
             DiffPreviewRequest, commit, discard_changes, fetch, get_diff_preview, ignore_path,
-            pull, selected_repo_path, stage_files, unstage_files,
+            pull, push, selected_repo_path, stage_files, unstage_files,
         },
     },
     domain::{
         error::AppError,
-        error_codes::git::{FETCH_AUTH_FAILED, SYNC_CANCELLED},
+        error_codes::git::{FETCH_AUTH_FAILED, PUSH_AUTH_FAILED, SYNC_CANCELLED},
         working_copy::{FileChange, FileStatusKind, WorkingCopy},
     },
     infrastructure::git::{
         credentials::{CredentialStorageOutcome, InlineAuth, drain_storage_outcome},
-        remote::PullOptions,
+        remote::{PullOptions, PushRequest},
         working_copy,
     },
 };
@@ -130,6 +130,7 @@ impl AmendTarget {
 enum SyncRequest {
     Fetch(Option<String>),
     Pull(pull_dialog::Request),
+    Push(push_dialog::Request),
 }
 
 impl SyncRequest {
@@ -137,6 +138,7 @@ impl SyncRequest {
         match self {
             Self::Fetch(_) => SyncKind::Fetch,
             Self::Pull(_) => SyncKind::Pull,
+            Self::Push(_) => SyncKind::Push,
         }
     }
 
@@ -147,13 +149,33 @@ impl SyncRequest {
                 remote,
                 ..request.clone()
             }),
+            Self::Push(request) => Self::Push(push_dialog::Request {
+                remote,
+                ..request.clone()
+            }),
         }
     }
 
-    fn success(&self) -> String {
+    fn progress(&self) -> SharedString {
+        match self {
+            Self::Fetch(_) => locale::sync("fetching").into(),
+            Self::Pull(_) => locale::sync("pulling").into(),
+            Self::Push(request) => locale::sync("pushing")
+                .replace("{{remote}}", &request.remote)
+                .into(),
+        }
+    }
+
+    fn success(&self, skipped_tags: &[String]) -> String {
         match self {
             Self::Fetch(_) => locale::sync("fetched").to_owned(),
             Self::Pull(request) => locale::sync("pulled").replace("{{remote}}", &request.remote),
+            Self::Push(request) if skipped_tags.is_empty() => {
+                locale::sync("pushed").replace("{{remote}}", &request.remote)
+            }
+            Self::Push(request) => locale::sync("pushedSkipped")
+                .replace("{{remote}}", &request.remote)
+                .replace("{{tags}}", &skipped_tags.join(", ")),
         }
     }
 }
@@ -273,21 +295,21 @@ impl RepoView {
         self.start_sync(SyncRequest::Fetch(None), None, window, cx);
     }
 
-    pub fn pull_behind(&self) -> Option<u32> {
+    pub fn tracking_counts(&self) -> Option<(u32, u32)> {
         self.status
             .as_ref()
             .filter(|copy| copy.branch != "(detached)")
-            .map(|copy| copy.behind)
+            .map(|copy| (copy.ahead, copy.behind))
     }
 
-    pub fn can_pull(&self) -> bool {
+    pub fn can_sync_branch(&self) -> bool {
         self.poll.is_some()
-            && self.pull_behind().is_some()
+            && self.tracking_counts().is_some()
             && self.index_write != IndexWrite::Writing
     }
 
     pub fn open_pull(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.can_pull() || status::is_sync_busy(cx) || window.has_active_dialog(cx) {
+        if !self.can_sync_branch() || status::is_sync_busy(cx) || window.has_active_dialog(cx) {
             return;
         }
         if let Some(copy) = self
@@ -310,6 +332,26 @@ impl RepoView {
         }
     }
 
+    pub fn open_push(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_sync_branch() || status::is_sync_busy(cx) || window.has_active_dialog(cx) {
+            return;
+        }
+        if let Some(copy) = self.status.as_ref() {
+            let owner = cx.weak_entity();
+            push_dialog::open(
+                self.target.clone(),
+                copy,
+                window,
+                cx,
+                move |request, window, cx| {
+                    _ = owner.update(cx, |repo, cx| {
+                        repo.start_sync(SyncRequest::Push(request), None, window, cx);
+                    });
+                },
+            );
+        }
+    }
+
     fn start_sync(
         &mut self,
         request: SyncRequest,
@@ -321,10 +363,10 @@ impl RepoView {
             return false;
         }
         let kind = request.kind();
-        if kind == SyncKind::Pull && !self.can_pull() {
+        if kind != SyncKind::Fetch && !self.can_sync_branch() {
             return false;
         }
-        let Some(cancel) = status::begin_sync(kind, cx) else {
+        let Some(cancel) = status::begin_sync(request.progress(), cx) else {
             return false;
         };
         if kind == SyncKind::Pull {
@@ -350,7 +392,8 @@ impl RepoView {
                     Some(worker_flag),
                     auth,
                     "gpui-fetch",
-                ),
+                )
+                .map(|()| Vec::new()),
                 SyncRequest::Pull(request) => pull(
                     &target.core,
                     &target.workspace,
@@ -366,7 +409,25 @@ impl RepoView {
                     Some(worker_flag),
                     auth,
                     "gpui-pull",
-                ),
+                )
+                .map(|()| Vec::new()),
+                SyncRequest::Push(request) => push(
+                    &target.core,
+                    &target.workspace,
+                    Some(&target.repo),
+                    Some(request.remote),
+                    PushRequest {
+                        tags: request.tags,
+                        force: request.force,
+                        branch: Some(request.branch),
+                        confirmed: Some(request.confirmed),
+                    },
+                    None,
+                    Some(worker_flag),
+                    auth,
+                    "gpui-push",
+                )
+                .map(|outcome| outcome.skipped_tags),
             };
             (result, drain_storage_outcome())
         });
@@ -427,7 +488,7 @@ impl RepoView {
     fn finish_sync(
         &self,
         request: &SyncRequest,
-        result: Result<(), AppError>,
+        result: Result<Vec<String>, AppError>,
         storage: Option<CredentialStorageOutcome>,
         can_prompt: bool,
         cx: &mut App,
@@ -438,7 +499,12 @@ impl RepoView {
         let kind = request.kind();
         let operation = sync(kind.operation());
         match result {
-            Ok(()) => {
+            Ok(skipped_tags) if !skipped_tags.is_empty() => {
+                status::record_partial(&self.target, &self.label, operation, cx);
+                status::sync_info(request.success(&skipped_tags), cx);
+                None
+            }
+            Ok(skipped_tags) => {
                 status::record(&self.target, &self.label, operation, true, cx);
                 match storage {
                     Some(CredentialStorageOutcome::Fallback) => {
@@ -447,7 +513,7 @@ impl RepoView {
                     Some(CredentialStorageOutcome::Failed) => {
                         status::notice(sync("credentialSaveFailed"), false, cx)
                     }
-                    _ => status::notice(request.success(), true, cx),
+                    _ => status::notice(request.success(&skipped_tags), true, cx),
                 }
                 None
             }
@@ -459,7 +525,7 @@ impl RepoView {
             Err(error) => {
                 if can_prompt
                     && let AppError::Credential {
-                        code: FETCH_AUTH_FAILED,
+                        code: FETCH_AUTH_FAILED | PUSH_AUTH_FAILED,
                         params,
                         ..
                     } = &error
@@ -520,7 +586,7 @@ impl RepoView {
                         let started = auth.is_some_and(|auth| {
                             view.start_sync(
                                 retry.clone(),
-                                Some(auth.for_fetch_origin(retry_origin.clone())),
+                                Some(auth.for_remote_origin(retry_origin.clone())),
                                 window,
                                 cx,
                             )

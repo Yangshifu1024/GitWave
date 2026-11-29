@@ -43,7 +43,7 @@ impl Global for Notice {}
 enum SyncStatus {
     #[default]
     Idle,
-    Running(SyncKind, CancelFlag),
+    Running(SharedString, CancelFlag),
     Credentials,
 }
 
@@ -53,6 +53,7 @@ impl Global for SyncStatus {}
 pub enum SyncKind {
     Fetch,
     Pull,
+    Push,
 }
 
 impl SyncKind {
@@ -60,20 +61,15 @@ impl SyncKind {
         match self {
             Self::Fetch => "fetch",
             Self::Pull => "pull",
+            Self::Push => "push",
         }
-    }
-
-    fn progress(self) -> &'static str {
-        sync(match self {
-            Self::Fetch => "fetching",
-            Self::Pull => "pulling",
-        })
     }
 
     pub fn failure(self) -> &'static str {
         sync(match self {
             Self::Fetch => "fetchFailed",
             Self::Pull => "pullFailed",
+            Self::Push => "pushFailed",
         })
     }
 }
@@ -107,6 +103,16 @@ pub fn record_cancelled(repo: &Repository, name: &str, operation: &'static str, 
     record_outcome(repo, name, operation, label("Cancelled", "已取消"), cx);
 }
 
+pub fn record_partial(repo: &Repository, name: &str, operation: &'static str, cx: &mut App) {
+    record_outcome(
+        repo,
+        name,
+        operation,
+        label("Partially completed", "部分完成"),
+        cx,
+    );
+}
+
 fn record_outcome(
     repo: &Repository,
     name: &str,
@@ -132,12 +138,12 @@ pub fn is_sync_busy(cx: &App) -> bool {
     !matches!(cx.global::<SyncStatus>(), SyncStatus::Idle)
 }
 
-pub fn begin_sync(kind: SyncKind, cx: &mut App) -> Option<CancelFlag> {
+pub fn begin_sync(progress: SharedString, cx: &mut App) -> Option<CancelFlag> {
     if is_sync_busy(cx) {
         return None;
     }
     let flag = CancelFlag::default();
-    *cx.global_mut::<SyncStatus>() = SyncStatus::Running(kind, flag.clone());
+    *cx.global_mut::<SyncStatus>() = SyncStatus::Running(progress, flag.clone());
     cx.refresh_windows();
     Some(flag)
 }
@@ -152,7 +158,7 @@ pub fn end_sync(cx: &mut App) {
     cx.refresh_windows();
 }
 
-pub fn sync_info(text: &'static str, cx: &mut App) {
+pub fn sync_info(text: impl Into<SharedString>, cx: &mut App) {
     show_notice(text, 0x0485f7, cx);
 }
 
@@ -187,14 +193,14 @@ fn show_notice(text: impl Into<SharedString>, color: u32, cx: &mut App) {
 pub fn footer(branch: Option<&str>, cx: &App) -> impl IntoElement + use<> {
     let notice = cx.global::<Notice>().message.clone();
     let running = match cx.global::<SyncStatus>() {
-        SyncStatus::Running(kind, flag) => Some((*kind, flag)),
+        SyncStatus::Running(progress, flag) => Some((progress, flag)),
         _ => None,
     };
     let cancel = running
         .filter(|(_, flag)| !flag.load(Ordering::Relaxed))
-        .map(|(kind, flag)| (kind, flag.clone()));
-    let (status, color) = if let Some((kind, _)) = running {
-        (SharedString::from(kind.progress()), rgb(0x0485f7))
+        .map(|(progress, flag)| (progress.clone(), flag.clone()));
+    let (status, color) = if let Some((progress, _)) = running {
+        (progress.clone(), rgb(0x0485f7))
     } else {
         notice.clone().unwrap_or_else(|| {
             (
@@ -251,12 +257,12 @@ pub fn footer(branch: Option<&str>, cx: &App) -> impl IntoElement + use<> {
                             .bg(color),
                     )
                 })
-                .when_some(running, |bar, (kind, _)| {
+                .when_some(running, |bar, (progress, _)| {
                     bar.child(
                         div()
                             .id("remote-sync-progress")
                             .role(Role::ProgressIndicator)
-                            .aria_label(kind.progress())
+                            .aria_label(progress.clone())
                             .absolute()
                             .bottom_0()
                             .left_0()
@@ -278,12 +284,12 @@ pub fn footer(branch: Option<&str>, cx: &App) -> impl IntoElement + use<> {
                             ),
                     )
                 })
-                .when_some(cancel, |bar, (kind, flag)| {
+                .when_some(cancel, |bar, (progress, flag)| {
                     bar.child(
                         gpui_kit::base::Button::new("cancel-remote-sync")
                             .accessibility_label(format!(
                                 "{} — {}",
-                                kind.progress(),
+                                progress,
                                 label("cancel", "取消")
                             ))
                             .absolute()

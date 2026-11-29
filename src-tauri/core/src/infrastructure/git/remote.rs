@@ -4,11 +4,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use git2::{
-    AutotagOption, BranchType, FetchOptions, ProxyOptions, PushOptions, Repository, StatusOptions,
+    AutotagOption, BranchType, FetchOptions, Oid, ProxyOptions, PushOptions, Repository,
+    StatusOptions,
 };
 use serde::Serialize;
 
-use crate::domain::error::{AppError, Result};
+use crate::domain::error::{AppError, ErrorCode, ErrorParams, Result};
 use crate::domain::error_codes as codes;
 use crate::infrastructure::git::credentials::{
     http_credential_origin, run_with_credentials, CredentialProvider, GitCredentialHelper,
@@ -104,6 +105,33 @@ fn configured_url(remote: &git2::Remote<'_>, remote_name: &str) -> Result<String
             &[("name", remote_name.to_string())],
         )
     })
+}
+
+fn restrict_auth_origin(
+    auth: Option<&InlineAuth>,
+    actual: Option<&str>,
+    code: ErrorCode,
+) -> Result<bool> {
+    let Some(expected) = auth.and_then(|auth| auth.remote_origin.as_deref()) else {
+        return Ok(false);
+    };
+    if actual != Some(expected) {
+        let detail = "the remote authentication server changed; start the operation again";
+        return Err(AppError::credential_with(
+            code,
+            detail,
+            &[("error", detail.to_owned())],
+        ));
+    }
+    Ok(true)
+}
+
+fn auth_params(error: &git2::Error, remote: &str, origin: Option<&str>) -> ErrorParams {
+    let mut params = vec![("error", error.to_string()), ("remote", remote.to_owned())];
+    if let Some(origin) = origin {
+        params.push(("credential_origin", origin.to_owned()));
+    }
+    params
 }
 
 /// Report a cancelled operation as such instead of whatever libgit2 error
@@ -206,18 +234,14 @@ pub fn fetch(
     let mut remote = repo.find_remote(remote_name).map_err(map_git_err)?;
     let url = configured_url(&remote, remote_name)?;
     let credential_origin = http_credential_origin(&url);
-    let bound_origin = auth.and_then(|auth| auth.fetch_origin.as_deref());
-    if bound_origin.is_some_and(|expected| credential_origin.as_deref() != Some(expected)) {
-        let detail = "the remote authentication server changed; start Fetch again";
-        return Err(AppError::credential_with(
-            codes::git::FETCH_AUTH_FAILED,
-            detail,
-            &[("error", detail.to_owned())],
-        ));
-    }
+    let restrict_redirects = restrict_auth_origin(
+        auth,
+        credential_origin.as_deref(),
+        codes::git::FETCH_AUTH_FAILED,
+    )?;
     let creds = provider_for_operation(&url, cancel.clone(), auth);
     let mut fo = FetchOptions::new();
-    if bound_origin.is_some() {
+    if restrict_redirects {
         fo.follow_redirects(git2::RemoteRedirect::None);
     }
     let cb = attach_transfer_progress(
@@ -237,19 +261,12 @@ pub fn fetch(
             &*creds,
             || remote.fetch(&[] as &[&str], Some(&mut fo), None),
             |e| {
-                let mut params = vec![
-                    ("error", e.to_string()),
-                    ("remote", remote_name.to_string()),
-                ];
-                if let Some(origin) = credential_origin {
-                    params.push(("credential_origin", origin));
-                }
                 AppError::credential_with(
                     codes::git::FETCH_AUTH_FAILED,
                     format!("fetch auth: {e}"),
                     // The failing remote's name rides along: the F012 prompt
                     // retry targets it alone (credentials are host-scoped).
-                    &params,
+                    &auth_params(e, remote_name, credential_origin.as_deref()),
                 )
             },
             |e| {
@@ -273,6 +290,43 @@ pub struct PushRequest {
     /// Push this local branch instead of the current HEAD branch
     /// (Fork-style "push any branch from its context menu").
     pub branch: Option<String>,
+    /// Exact source objects shown by a confirmation dialog.
+    pub confirmed: Option<ConfirmedPush>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ConfirmedPush {
+    pub tip: String,
+    pub tags: Vec<PushTag>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PushTag {
+    pub name: String,
+    pub oid: Oid,
+}
+
+pub fn push_tip_tags(repo: &Repository, tip: &str) -> Result<Vec<PushTag>> {
+    let tip = Oid::from_str(tip).map_err(map_git_err)?;
+    let mut tags = Vec::new();
+    for tag in repo.references_glob("refs/tags/*").map_err(map_git_err)? {
+        let tag = tag.map_err(map_git_err)?;
+        let (Ok(name), Some(oid)) = (tag.shorthand(), tag.target()) else {
+            continue;
+        };
+        if repo
+            .find_object(oid, None)
+            .and_then(|object| object.peel(git2::ObjectType::Commit))
+            .is_ok_and(|commit| commit.id() == tip)
+        {
+            tags.push(PushTag {
+                name: name.to_owned(),
+                oid,
+            });
+        }
+    }
+    tags.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+    Ok(tags)
 }
 
 /// Push the current branch (or [`PushRequest::branch`]) to `remote_name`
@@ -291,9 +345,19 @@ pub fn push_with_options(
     auth: Option<&InlineAuth>,
     request_id: &str,
 ) -> Result<PushOutcome> {
-    let url = remote_url(repo, remote_name)?;
-    let creds = provider_for_operation(&url, cancel.clone(), auth);
     let mut remote = repo.find_remote(remote_name).map_err(map_git_err)?;
+    // Git can send to a different server than the configured Fetch URL.
+    let url = match remote.pushurl().map_err(map_git_err)? {
+        Some(url) => url.to_owned(),
+        None => configured_url(&remote, remote_name)?,
+    };
+    let credential_origin = http_credential_origin(&url);
+    let restrict_redirects = restrict_auth_origin(
+        auth,
+        credential_origin.as_deref(),
+        codes::git::PUSH_AUTH_FAILED,
+    )?;
+    let creds = provider_for_operation(&url, cancel.clone(), auth);
     let branch = match opts.branch.as_deref() {
         Some(name) => {
             // Pushing an explicit branch works regardless of where HEAD is.
@@ -312,42 +376,33 @@ pub fn push_with_options(
             head.shorthand().unwrap_or("HEAD").to_string()
         }
     };
-    let mut refspecs = vec![format!(
-        "{}refs/heads/{branch}:refs/heads/{branch}",
-        if opts.force { "+" } else { "" }
-    )];
+    let force = if opts.force { "+" } else { "" };
+    let destination = format!("refs/heads/{branch}");
+    let source = match &opts.confirmed {
+        Some(confirmed) => Oid::from_str(&confirmed.tip)
+            .map_err(map_git_err)?
+            .to_string(),
+        None => destination.clone(),
+    };
+    // An object-ID source pins what was reviewed, including across auth and
+    // non-fast-forward retries, even if an external process changes a ref.
+    let mut refspecs = vec![format!("{force}{source}:{destination}")];
     if opts.tags {
-        // Only tags that vouch for the pushed branch's tip commit (release
-        // flow: tag the commit, push it with the branch). Pushing every
-        // local tag made one diverged old tag sink the whole batch.
-        let tip = repo
-            .find_branch(&branch, git2::BranchType::Local)
-            .map_err(map_git_err)?
-            .into_reference()
-            .peel_to_commit()
-            .map_err(map_git_err)?
-            .id();
-        let tags = repo.references_glob("refs/tags/*").map_err(map_git_err)?;
-        for tag in tags {
-            let tag = tag.map_err(map_git_err)?;
-            let Ok(name) = tag.name() else { continue };
-            let Some(oid) = tag.target() else { continue };
-            // Peel annotated tags to the commit they point at.
-            let peeled = repo
-                .find_object(oid, None)
-                .and_then(|obj| obj.peel(git2::ObjectType::Commit))
-                .map(|obj| obj.id())
-                .unwrap_or(oid);
-            if peeled != tip {
-                continue;
+        let tags = match &opts.confirmed {
+            Some(confirmed) => confirmed.tags.clone(),
+            None => {
+                let tip = repo.refname_to_id(&destination).map_err(map_git_err)?;
+                push_tip_tags(repo, &tip.to_string())?
             }
-            let short = name.trim_start_matches("refs/tags/");
-            // Force covers tags too (matches `git push --force`): a re-tagged
-            // name can never fast-forward over the remote's existing tag.
-            refspecs.push(format!(
-                "{}refs/tags/{short}:refs/tags/{short}",
-                if opts.force { "+" } else { "" }
-            ));
+        };
+        for tag in tags {
+            let destination = format!("refs/tags/{}", tag.name);
+            let source = if opts.confirmed.is_some() {
+                tag.oid.to_string()
+            } else {
+                destination.clone()
+            };
+            refspecs.push(format!("{force}{source}:{destination}"));
         }
     }
 
@@ -361,21 +416,54 @@ pub fn push_with_options(
     let attempt_cancel = cancel.clone();
     let mut push_once =
         move |specs: &[String], allow_reject: bool| -> std::result::Result<(), git2::Error> {
+            let check_cancel = || {
+                if attempt_cancel
+                    .as_ref()
+                    .is_some_and(|flag| flag.load(Ordering::Relaxed))
+                {
+                    return Err(git2::Error::from_str("push cancelled by user"));
+                }
+                Ok(())
+            };
+            check_cancel()?;
             let refs: Vec<&str> = specs.iter().map(String::as_str).collect();
-            let mut po = PushOptions::new();
-            let cb = attach_transfer_progress(
-                creds.callbacks(),
-                SyncOperation::Push,
-                on_progress,
-                attempt_cancel.clone(),
-                request_id,
-            );
-            po.remote_callbacks(cb);
-            attach_auto_proxy(&mut po);
-            match remote.push(&refs, Some(&mut po)) {
+            let mut rejected = Vec::new();
+            let result = {
+                let mut po = PushOptions::new();
+                if restrict_redirects {
+                    po.follow_redirects(git2::RemoteRedirect::None);
+                }
+                let mut cb = creds.callbacks();
+                cb.push_negotiation(|_| check_cancel());
+                if let Some(progress) = on_progress {
+                    cb.push_transfer_progress(move |current, total, bytes| {
+                        progress(SyncProgress {
+                            operation: SyncOperation::Push,
+                            received_objects: current as u64,
+                            total_objects: total as u64,
+                            received_bytes: bytes as u64,
+                            request_id: request_id.to_owned(),
+                        });
+                    });
+                }
+                cb.push_update_reference(|name, status| {
+                    if let Some(reason) = status {
+                        rejected.push(format!("{name}: {reason}"));
+                    }
+                    Ok(())
+                });
+                po.remote_callbacks(cb);
+                attach_auto_proxy(&mut po);
+                remote.push(&refs, Some(&mut po))
+            };
+            match result {
                 Ok(()) => {
                     creds.approve();
-                    Ok(())
+                    if rejected.is_empty() {
+                        Ok(())
+                    } else {
+                        Err(git2::Error::from_str(&rejected.join(", ")))
+                    }
                 }
                 Err(e) => {
                     if e.code() == git2::ErrorCode::Auth && allow_reject {
@@ -395,7 +483,7 @@ pub fn push_with_options(
             git2::ErrorCode::Auth => AppError::credential_with(
                 codes::git::PUSH_AUTH_FAILED,
                 format!("push auth: {e}"),
-                &[("error", e.to_string())],
+                &auth_params(&e, remote_name, credential_origin.as_deref()),
             ),
             _ => AppError::network_with(
                 codes::git::PUSH_FAILED,
@@ -436,8 +524,9 @@ pub fn push_with_options(
         match push_once(std::slice::from_ref(spec), false) {
             Ok(()) => {}
             Err(e) if e.code() == git2::ErrorCode::NotFastForward => {
-                let spec = spec.trim_start_matches('+');
-                let name = spec.split(':').next().unwrap_or(spec);
+                let (_, name) = spec
+                    .split_once(':')
+                    .expect("push refspec has a destination");
                 skipped_tags.push(name.trim_start_matches("refs/tags/").to_string());
             }
             Err(e) => return Err(report(e)),
@@ -1117,7 +1206,7 @@ mod tests {
         repo.remote("origin", "https://other.invalid/repo.git")
             .unwrap();
         let auth = InlineAuth::new("fixture".into(), "fixture-token".into(), true)
-            .for_fetch_origin("https://original.invalid".into());
+            .for_remote_origin("https://original.invalid".into());
         let error = fetch(
             &repo,
             "origin",
@@ -1130,6 +1219,107 @@ mod tests {
         .expect_err("credentials must not be used after the remote origin changes");
         assert_eq!(error.code(), codes::git::FETCH_AUTH_FAILED);
         assert!(error.message().contains("authentication server changed"));
+    }
+
+    #[test]
+    fn authenticated_push_uses_the_configured_push_origin() {
+        let directory = tempfile::tempdir().unwrap();
+        let repo = Repository::init(directory.path()).unwrap();
+        repo.remote("origin", "https://reader.invalid/repo.git")
+            .unwrap();
+        repo.remote_set_pushurl("origin", Some("https://writer.invalid/repo.git"))
+            .unwrap();
+        let auth = InlineAuth::new("fixture".into(), "fixture-token".into(), false)
+            .for_remote_origin("https://reader.invalid".into());
+        let error = push_with_options(
+            &repo,
+            "origin",
+            PushRequest::default(),
+            &None,
+            None,
+            Some(&auth),
+            "test-req",
+        )
+        .expect_err("the Fetch origin cannot authorize a distinct Push endpoint");
+        assert_eq!(error.code(), codes::git::PUSH_AUTH_FAILED);
+        assert!(error.message().contains("authentication server changed"));
+    }
+
+    #[test]
+    fn force_push_uses_only_the_confirmed_objects() {
+        let (path, repo) = build_linear_repo(3);
+        let server_path = path.with_extension("bare");
+        let server = git2::build::RepoBuilder::new()
+            .bare(true)
+            .clone(path.to_str().unwrap(), &server_path)
+            .unwrap();
+        repo.remote("origin", server_path.to_str().unwrap())
+            .unwrap();
+        let latest = repo.head().unwrap().peel_to_commit().unwrap();
+        let reviewed = latest.parent(0).unwrap();
+        let initial = reviewed.parent_id(0).unwrap();
+        let reviewed_tag = repo
+            .tag(
+                "reviewed",
+                reviewed.as_object(),
+                &repo.signature().unwrap(),
+                "reviewed annotation",
+                false,
+            )
+            .unwrap();
+        let confirmed = ConfirmedPush {
+            tip: reviewed.id().to_string(),
+            tags: push_tip_tags(&repo, &reviewed.id().to_string()).unwrap(),
+        };
+
+        // The branch now points at a newer commit, the reviewed tag was
+        // replaced, and a second tag was added to the reviewed commit.
+        repo.tag_lightweight("reviewed", latest.as_object(), true)
+            .unwrap();
+        repo.tag_lightweight("added-later", reviewed.as_object(), false)
+            .unwrap();
+        server
+            .reference("refs/heads/main", initial, true, "")
+            .unwrap();
+        server
+            .reference("refs/tags/added-later", initial, false, "")
+            .unwrap();
+
+        let outcome = push_with_options(
+            &repo,
+            "origin",
+            PushRequest {
+                tags: true,
+                force: true,
+                branch: Some("main".into()),
+                confirmed: Some(confirmed),
+            },
+            &None,
+            None,
+            None,
+            "test-req",
+        )
+        .unwrap();
+        assert!(outcome.skipped_tags.is_empty());
+        assert_eq!(
+            server.refname_to_id("refs/heads/main").unwrap(),
+            reviewed.id()
+        );
+        assert_eq!(
+            server.refname_to_id("refs/tags/reviewed").unwrap(),
+            reviewed_tag
+        );
+        assert_eq!(
+            server.refname_to_id("refs/tags/added-later").unwrap(),
+            initial
+        );
+
+        drop(reviewed);
+        drop(latest);
+        drop(server);
+        drop(repo);
+        cleanup(&server_path);
+        cleanup(&path);
     }
 
     // ─── pull --rebase regressions ───────────────────────────────────────
