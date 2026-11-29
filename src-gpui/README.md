@@ -1,0 +1,28 @@
+# GitWave GPUI 工作台预览
+
+此入口使用 GPUI Kit 0.11.0 和共享的 `gitwave-core`，供 v0.12.2 的桌面对照测试使用。现阶段可从 Workspace 切换仓库、翻页浏览 History、查看提交及其文件 diff。稳定版仍由 Tauri 入口构建。
+
+## 运行
+
+安装 GPUI Kit 的平台构建依赖和 GitWave Rust 核心所需的 Git、TLS、系统凭证库依赖。[GPUI Kit 安装指南](https://gpui-kit.com/docs/installation) · [项目构建说明](../CONTRIBUTING.md)
+
+从已有测试 Workspace 创建一致的数据库副本。在 SQLite CLI 中打开 GitWave 的 `state.db` 后执行 `.backup replay.db`，即可包含已提交到 WAL 的记录。副本中的仓库路径仍指向本机工作树。回放夹具提供两份有固定内容的仓库。[测试数据与操作步骤](../docs/tasks/refactor-gpui-workbench/baseline.md)
+
+从项目根目录运行，传入副本的实际路径。
+
+```sh
+cargo run --locked --manifest-path src-gpui/Cargo.toml -- /path/to/replay.db
+```
+
+预览以 SQLite 只读模式打开文件，选择、折叠和滚动状态保存在当前进程中。点击仓库标签、commit、文件树和 diff 模式按钮可走完整条读取路径。每个仓库有独立的 History 视图，后台任务按原仓库和选择请求更新结果。
+
+## 验证
+
+```sh
+cargo fmt --manifest-path src-gpui/Cargo.toml -- --check
+cargo clippy --locked --manifest-path src-gpui/Cargo.toml --all-targets -- -D warnings
+cargo test --locked --manifest-path src-gpui/Cargo.toml
+cargo build --locked --manifest-path src-gpui/Cargo.toml
+```
+
+本入口仍处于只读数据通路验证阶段。三端界面与交互原样复刻按迁移方案逐项验收。[迁移计划](../docs/tasks/refactor-gpui-workbench/plan.md)

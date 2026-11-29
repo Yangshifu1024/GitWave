@@ -1,0 +1,222 @@
+//! Indexed row layout for unified and side-by-side views. The text is owned once.
+use gitwave_core::domain::diff::{DiffLine, DiffLineKind};
+use gitwave_core::infrastructure::git::diff_preview::DiffPreview;
+use gpui_kit::{prelude::*, *};
+use std::{ops::Range, sync::Arc};
+
+#[derive(Clone, Copy)]
+enum Side {
+    Left,
+    Right,
+}
+
+#[derive(Clone)]
+enum Row {
+    Header(String),
+    Lines {
+        left: Option<usize>,
+        right: Option<usize>,
+        show: Side,
+    },
+}
+
+#[derive(Default)]
+pub struct Patch {
+    lines: Vec<DiffLine>,
+    unified: Vec<Row>,
+    split: Vec<Row>,
+    pub additions: u32,
+    pub deletions: u32,
+    pub too_large: bool,
+    pub truncated: bool,
+}
+
+impl From<DiffPreview> for Patch {
+    fn from(preview: DiffPreview) -> Self {
+        let mut patch = Self {
+            truncated: preview.truncated,
+            too_large: preview.too_large,
+            ..Self::default()
+        };
+        for file in preview.diff.files {
+            patch.additions += file.additions;
+            patch.deletions += file.deletions;
+            for hunk in file.hunks {
+                let header = Row::Header(format!(
+                    "@@ -{},{} +{},{} @@",
+                    hunk.old_start, hunk.old_lines, hunk.new_start, hunk.new_lines
+                ));
+                patch.unified.push(header.clone());
+                patch.split.push(header);
+                let mut block = hunk.lines.into_iter().peekable();
+                while let Some(first) = block.peek() {
+                    if first.kind == DiffLineKind::Context {
+                        let index = patch.lines.len();
+                        patch.lines.push(block.next().unwrap());
+                        let row = Row::Lines {
+                            left: Some(index),
+                            right: Some(index),
+                            show: Side::Left,
+                        };
+                        patch.unified.push(row.clone());
+                        patch.split.push(row);
+                        continue;
+                    }
+                    let (mut removed, mut added) = (Vec::new(), Vec::new());
+                    while let Some(line) = block.next_if(|line| line.kind != DiffLineKind::Context)
+                    {
+                        if line.kind == DiffLineKind::Removed {
+                            removed.push(patch.lines.len());
+                        } else {
+                            added.push(patch.lines.len());
+                        }
+                        patch.lines.push(line);
+                    }
+                    for i in 0..added.len().max(removed.len()) {
+                        patch.split.push(Row::Lines {
+                            left: removed.get(i).copied(),
+                            right: added.get(i).copied(),
+                            show: Side::Left,
+                        });
+                    }
+                    for (i, &left) in removed.iter().enumerate() {
+                        patch.unified.push(Row::Lines {
+                            left: Some(left),
+                            right: added.get(i).copied(),
+                            show: Side::Left,
+                        });
+                    }
+                    for (i, &right) in added.iter().enumerate() {
+                        patch.unified.push(Row::Lines {
+                            left: removed.get(i).copied(),
+                            right: Some(right),
+                            show: Side::Right,
+                        });
+                    }
+                }
+            }
+        }
+        patch
+    }
+}
+
+// GPUI highlight spans use UTF-8 byte offsets. Compare Unicode scalars first.
+fn changed(text: &str, other: &str) -> Range<usize> {
+    let prefix: usize = text
+        .chars()
+        .zip(other.chars())
+        .take_while(|(a, b)| a == b)
+        .map(|(c, _)| c.len_utf8())
+        .sum();
+    let suffix: usize = text[prefix..]
+        .chars()
+        .rev()
+        .zip(other[prefix..].chars().rev())
+        .take_while(|(a, b)| a == b)
+        .map(|(c, _)| c.len_utf8())
+        .sum();
+    prefix..text.len() - suffix
+}
+
+impl Patch {
+    fn cell(&self, index: Option<usize>, counterpart: Option<usize>, side: Side) -> Div {
+        let line = index.map(|i| &self.lines[i]);
+        let number = line.and_then(|l| match side {
+            Side::Left => l.old_line_no,
+            Side::Right => l.new_line_no,
+        });
+        let (fill, mark) = match line.map(|l| &l.kind) {
+            Some(DiffLineKind::Added) => (0xe4f8eb, 0xc0edce),
+            Some(DiffLineKind::Removed) => (0xfde7e9, 0xf9bfc5),
+            _ => (0xf8f8f8, 0xf8f8f8),
+        };
+        let raw = line.map_or("", |l| l.content.trim_end_matches(['\r', '\n']));
+        let span = counterpart
+            .filter(|_| index != counterpart)
+            .map(|i| changed(raw, self.lines[i].content.trim_end_matches(['\r', '\n'])));
+        let text = StyledText::new(raw.to_owned()).with_highlights(
+            span.filter(|r| !r.is_empty()).into_iter().map(|r| {
+                (
+                    r,
+                    HighlightStyle {
+                        background_color: Some(rgb(mark).into()),
+                        ..Default::default()
+                    },
+                )
+            }),
+        );
+        div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_hidden()
+            .bg(rgb(fill))
+            .child(
+                div()
+                    .w(px(48.))
+                    .flex_none()
+                    .pr(px(8.))
+                    .text_right()
+                    .bg(rgb(0xf4f4f5))
+                    .text_color(rgb(0x85858b))
+                    .child(number.map(|n| n.to_string()).unwrap_or_default()),
+            )
+            .child(div().px(px(8.)).whitespace_nowrap().child(text))
+    }
+
+    pub fn render(self: &Arc<Self>, split: bool) -> impl IntoElement + use<> {
+        let patch = Arc::clone(self);
+        let count = if split {
+            self.split.len()
+        } else {
+            self.unified.len()
+        };
+        uniform_list("diff-lines", count, move |range: Range<usize>, _, _| {
+            let rows = if split { &patch.split } else { &patch.unified };
+            range
+                .map(|i| {
+                    let row = div()
+                        .h(px(20.))
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .font_family("monospace")
+                        .text_size(px(12.));
+                    match &rows[i] {
+                        Row::Header(header) => row
+                            .px_2()
+                            .bg(rgb(0xf0f0f3))
+                            .text_color(rgb(0x85858b))
+                            .child(header.clone()),
+                        Row::Lines { left, right, show } => {
+                            if split {
+                                row.child(patch.cell(*left, *right, Side::Left))
+                                    .child(patch.cell(*right, *left, Side::Right))
+                            } else {
+                                match show {
+                                    Side::Left => row.child(patch.cell(*left, *right, *show)),
+                                    Side::Right => row.child(patch.cell(*right, *left, *show)),
+                                }
+                            }
+                        }
+                    }
+                })
+                .collect()
+        })
+        .size_full()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::changed;
+    #[test]
+    fn highlights_are_byte_aligned_for_cjk_and_non_bmp_text() {
+        let a = "Hello · 你好 🌊";
+        let b = "Hello · 您好 🌊";
+        assert_eq!(&a[changed(a, b)], "你");
+        assert_eq!(&b[changed(b, a)], "您");
+        assert_eq!(changed("🌊", "🌊波"), 4..4);
+    }
+}

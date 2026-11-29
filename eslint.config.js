@@ -9,6 +9,7 @@ export default tseslint.config(
     ignores: [
       "dist",
       "src-tauri/target",
+      "src-gpui/target",
       "src-tauri/gen",
       "node_modules",
       "src/bindings",
