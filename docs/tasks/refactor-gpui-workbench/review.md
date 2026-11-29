@@ -109,3 +109,11 @@ Linux 的 make check、原生格式、Clippy、13 项单测和构建通过。上
 用同一提交、冻结时间在两个真实 Linux 窗口复测，德语显示 2.3.2024，英国英语显示 02/03/2024。上海时区跨午夜显示 2024/3/3，泰语佛历显示 2/3/2567。测试使用操作系统已安装的 locale。[Tauri 德语](linux-history-dates/tauri-single-de.png) · [GPUI 德语](linux-history-dates/gpui-single-de.png) · [Tauri 泰语](linux-history-dates/tauri-single-th.png) · [GPUI 泰语](linux-history-dates/gpui-single-th.png)
 
 Linux 的 make check、原生格式、Clippy、14 项单测和构建通过。上一提交 c467c50 已通过三平台 CI。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46264490358)
+
+## 第十六步 · 系统默认历法与波斯历跨年
+
+在 Linux 基准 WebKitGTK / JavaScriptCore 2.54.3，2024-03-02 的 1,699 个语言标签按默认历法对照，先前 14 项差异已全部修复。强制公历复测同批标签也全部一致。默认历法另测 2023-03-21、2024-03-20、2025-03-20、2025-03-21，每个日期的 1,699 个输出均相同。修正了非公历地区显式选择 ISO 时的年份，以及显式选择波斯历的纪元文字和缅甸语年份。参考引擎无法识别的历法、数字系统值回退到相应区域的默认值。
+
+用有效的系统区域 ps_AF.UTF-8 与 Asia/Kabul 时区打开两份相同仓库。两版的 2024-03-02 均显示 AP ۱۴۰۲-۱۲-۱۲，2025-03-20 至次日依次为 AP ۱۴۰۳-۱۲-۳۰ 和 AP ۱۴۰۴-۰۱-۰۱。该系统没有 uz_AF 区域，乌兹别克语阿富汗样例仅做引擎对照。截图也显示一处布局差异：这个从右至左的环境中，GPUI 的提交摘要靠右，基准靠左。[Tauri 普什图语](linux-history-dates/tauri-ps.png) · [GPUI 普什图语](linux-history-dates/gpui-ps.png)
+
+显式请求其他非默认历法仍有差异，例如德语佛历的年份位数。阿塞拜疆语显式指定阿拉伯数字时，基准引擎会在部分数值前插入文字。这两项和 macOS / Windows 的真实窗口对照均待验证修正。Linux 的 make check、原生格式、Clippy、14 项单测和构建通过。上一步 dd23324 的三平台检查全部通过。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46265066141)

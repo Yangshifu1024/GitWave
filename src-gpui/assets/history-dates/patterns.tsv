@@ -1,48 +1,100 @@
-'#'y')#'M')#'d	latn	tok
-M'.'d'.'y	latn	jgo
-M'/'d'/'y	arabext	ks fa-AF
-M'/'d'/'y	latn	blo ceb chr ee en fil gaa mt om or sbp so ti xh ks-Deva sd-Deva sd-IN vai-Latn en-Latn-001 en-Latn-150 en-Latn-AE en-Latn-AG en-Latn-AI en-Latn-AT en-Latn-AU en-Latn-BB en-Latn-BE en-Latn-BM en-Latn-BS en-Latn-BW en-Latn-BZ en-Latn-CA en-Latn-CC en-Latn-CH en-Latn-CK en-Latn-CM en-Latn-CX en-Latn-CY en-Latn-DE en-Latn-DG en-Latn-DK en-Latn-DM en-Latn-ER en-Latn-FI en-Latn-FJ en-Latn-FK en-Latn-FM en-Latn-GB en-Latn-GD en-Latn-GG en-Latn-GH en-Latn-GI en-Latn-GM en-Latn-GY en-Latn-HK en-Latn-ID en-Latn-IE en-Latn-IL en-Latn-IM en-Latn-IN en-Latn-IO en-Latn-JE en-Latn-JM en-Latn-KE en-Latn-KI en-Latn-KN en-Latn-KY en-Latn-LC en-Latn-LR en-Latn-LS en-Latn-MG en-Latn-MO en-Latn-MS en-Latn-MT en-Latn-MU en-Latn-MV en-Latn-MW en-Latn-MY en-Latn-NA en-Latn-NF en-Latn-NG en-Latn-NL en-Latn-NR en-Latn-NU en-Latn-NZ en-Latn-PG en-Latn-PK en-Latn-PN en-Latn-PW en-Latn-RW en-Latn-SB en-Latn-SC en-Latn-SD en-Latn-SE en-Latn-SG en-Latn-SH en-Latn-SI en-Latn-SL en-Latn-SS en-Latn-SX en-Latn-SZ en-Latn-TC en-Latn-TK en-Latn-TO en-Latn-TT en-Latn-TV en-Latn-TZ en-Latn-UG en-Latn-VC en-Latn-VG en-Latn-VU en-Latn-WS en-Latn-ZA en-Latn-ZM en-Latn-ZW
-MM'/'dd'/'y	latn	es-PA es-PR
-d'-'M'-'y	adlm	ff-Adlm
-d'-'M'-'y	latn	fy kok nl yi nl-Latn-BE
-d'. 'M'. 'y	latn	cs sk sl
-d'. 'M'. 'y'.'	latn	bs sr
-d'.'M'.'y	latn	be da de dsb et fi he hsb ie is ka lb nb nds nn no prg smn sq tg
-d'.'M'.'y' г.'	latn	mk
-d'.'MM'.'y	latn	pl
-d'.'MM'.'y' г.'	latn	bg
-d'.'MM'.'y'.'	latn	lv
-d'/'M'/'y	arab	ckb
-d'/'M'/'y	arabext	ur-IN
-d'/'M'/'y	beng	bn mni
-d'/'M'/'y	cakm	ccp
-d'/'M'/'y	deva	mr sa
-d'/'M'/'y	latn	agq am asa ast bas bem bez bm ca cgg cy dav dje doi dua dyo ebu el es ewo gd gl gu haw hi id ig km kn ksf kxv lij ln lo lu mai mgh ml ms mua nmg nnh nus pa pcm rn su sw syr ta te th to twq ur vi vmw xnr yav yo en-BE en-HK en-IE en-IN en-ZW nl-BE zh-HK zh-MO es-Latn-CL es-Latn-PA es-Latn-PR ur-Arab-IN
-d'/'M'/'y	mymr	my
-d'/'MM'/'y	latn	en-NZ
-d'‏/'M'‏/'y	arab	ar-BH ar-DJ ar-EG ar-ER ar-IL ar-IQ ar-JO ar-KM ar-KW ar-LB ar-MR ar-OM ar-PS ar-QA ar-SA ar-SD ar-SO ar-SS ar-SY ar-TD ar-YE
-d'‏/'M'‏/'y	latn	ar ar-Arab-BH ar-Arab-DJ ar-Arab-EG ar-Arab-ER ar-Arab-IL ar-Arab-IQ ar-Arab-JO ar-Arab-KM ar-Arab-KW ar-Arab-LB ar-Arab-MR ar-Arab-OM ar-Arab-PS ar-Arab-QA ar-Arab-SA ar-Arab-SD ar-Arab-SO ar-Arab-SS ar-Arab-SY ar-Arab-TD ar-Arab-YE
-dd'-'MM'-'y	beng	as
-dd'-'MM'-'y	latn	brx ia jv mi qu rm rw wo es-CL
-dd'. 'MM'. 'y'.'	latn	hr
-dd'.'MM'.'y	latn	az cv fo hy kk ku ro ru szl tk tr tt uk en-CH fr-CH se-FI
-dd'.'MM'.'y'.'	latn	bs-Cyrl
-dd'/'MM' 'y	latn	kkj
-dd'/'MM'/'y	latn	br fr ga it kea kgp oc pt sc uz vec yrl en-001 en-150 en-AE en-AG en-AI en-AT en-AU en-BB en-BM en-BS en-BW en-BZ en-CC en-CK en-CM en-CX en-CY en-DE en-DG en-DK en-DM en-ER en-FI en-FJ en-FK en-FM en-GB en-GD en-GG en-GH en-GI en-GM en-GY en-ID en-IL en-IM en-IO en-JE en-JM en-KE en-KI en-KN en-KY en-LC en-LR en-LS en-MG en-MO en-MS en-MT en-MU en-MV en-MW en-MY en-NA en-NF en-NG en-NL en-NR en-NU en-PG en-PK en-PN en-PW en-RW en-SB en-SC en-SD en-SG en-SH en-SI en-SL en-SS en-SX en-SZ en-TC en-TK en-TO en-TT en-TV en-TZ en-UG en-VC en-VG en-VU en-WS en-ZM fr-Latn-CA fr-Latn-CH
-y' / 'dd' / 'MM	nkoo	nqo
-y'-'M'-'d	latn	si
-y'-'M'-'d	tibt	dz
-y'-'MM'-'dd	arab	sd
-y'-'MM'-'dd	arabext	lrc mzn ps pa-Arab pa-PK uz-AF uz-Arab
-y'-'MM'-'dd	deva	bgc bho ne raj
-y'-'MM'-'dd	latn	af bo ce csw eo ff fur gsw guz gv ha ii jmc kab kam kde khq ki kl kln ksb ksh kw lag lg lkt lmo lt luo luy mas mer mfe mg mgo naq nd nso nyn os rof rwk sah saq se seh ses sg shi sn st sv teo tn tzm vai vun wae xog zgh zu en-CA en-SE fr-CA se-Latn-FI
-y'-'MM'-'dd	olck	sat
-y'-'d'-'M	latn	ug
-y'-'dd'-'MM	latn	ky
-y'. 'M'. 'd'.'	latn	ko
-y'. 'MM'. 'dd'.'	latn	hu
-y'.'MM'.'dd	latn	mn
-y'/'M'/'d	arabext	fa fa-Arab-AF
-y'/'M'/'d	latn	ak eu ja yue za zh
-y'/'MM'/'dd	latn	en-ZA
-y'年'M'月'd'日'	latn	zh-SG zh-Hans-MO
+'#'y')#'M')#'d	latn	gregory	-	'AP 'y'-'MM'-'dd	tok
+M'.'d'.'y	latn	gregory	-	M'.'d'.'y' AP'	jgo
+M'/'d'/'y	arabext	gregory	-	M'/'d'/'y' AP'	ks
+M'/'d'/'y	arabext	persian	y'/'M'/'d	y'/'M'/'d	fa-AF
+M'/'d'/'y	latn	gregory	-	'AP 'dd'-'MM'-'y	mt
+M'/'d'/'y	latn	gregory	-	'AP 'y'-'MM'-'dd	gaa ks-Deva sd-Deva sd-IN
+M'/'d'/'y	latn	gregory	-	M'/'d'/'y	sbp vai-Latn
+M'/'d'/'y	latn	gregory	-	M'/'d'/'y' AP'	blo ceb chr ee en fil om or so ti xh en-Latn-001 en-Latn-150 en-Latn-AE en-Latn-AG en-Latn-AI en-Latn-AT en-Latn-AU en-Latn-BB en-Latn-BE en-Latn-BM en-Latn-BS en-Latn-BW en-Latn-BZ en-Latn-CA en-Latn-CC en-Latn-CH en-Latn-CK en-Latn-CM en-Latn-CX en-Latn-CY en-Latn-DE en-Latn-DG en-Latn-DK en-Latn-DM en-Latn-ER en-Latn-FI en-Latn-FJ en-Latn-FK en-Latn-FM en-Latn-GB en-Latn-GD en-Latn-GG en-Latn-GH en-Latn-GI en-Latn-GM en-Latn-GY en-Latn-HK en-Latn-ID en-Latn-IE en-Latn-IL en-Latn-IM en-Latn-IN en-Latn-IO en-Latn-JE en-Latn-JM en-Latn-KE en-Latn-KI en-Latn-KN en-Latn-KY en-Latn-LC en-Latn-LR en-Latn-LS en-Latn-MG en-Latn-MO en-Latn-MS en-Latn-MT en-Latn-MU en-Latn-MV en-Latn-MW en-Latn-MY en-Latn-NA en-Latn-NF en-Latn-NG en-Latn-NL en-Latn-NR en-Latn-NU en-Latn-NZ en-Latn-PG en-Latn-PK en-Latn-PN en-Latn-PW en-Latn-RW en-Latn-SB en-Latn-SC en-Latn-SD en-Latn-SE en-Latn-SG en-Latn-SH en-Latn-SI en-Latn-SL en-Latn-SS en-Latn-SX en-Latn-SZ en-Latn-TC en-Latn-TK en-Latn-TO en-Latn-TT en-Latn-TV en-Latn-TZ en-Latn-UG en-Latn-VC en-Latn-VG en-Latn-VU en-Latn-WS en-Latn-ZA en-Latn-ZM en-Latn-ZW
+MM'/'dd'/'y	latn	gregory	-	MM'/'dd'/'y	es-PA
+MM'/'dd'/'y	latn	gregory	-	MM'/'dd'/'y' AP'	es-PR
+d'-'M'-'y	adlm	gregory	-	d'-'M'-'y' 𞤀𞤆'	ff-Adlm
+d'-'M'-'y	latn	gregory	-	'AP 'y'-'MM'-'dd	yi
+d'-'M'-'y	latn	gregory	-	d'-'M'-'y' AP'	fy kok nl nl-Latn-BE
+d'. 'M'. 'y	latn	gregory	-	d'. 'M'. 'y' AP'	cs sk sl
+d'. 'M'. 'y'.'	latn	gregory	-	d'.'M'.'y'. AP'	bs sr
+d'.'M'.'y	latn	gregory	-	'AP 'y'-'MM'-'dd	ie nds prg
+d'.'M'.'y	latn	gregory	-	d'-'MM'-'y' AP'	tg
+d'.'M'.'y	latn	gregory	-	d'.'M'.'y	da
+d'.'M'.'y	latn	gregory	-	d'.'M'.'y' AP'	be de dsb et fi he hsb is ka lb nb nn no smn sq
+d'.'M'.'y' г.'	latn	gregory	-	d'.'M'.'y' г. АП'	mk
+d'.'MM'.'y	latn	gregory	-	d'.'MM'.'y' AP'	pl
+d'.'MM'.'y' г.'	latn	gregory	-	d'.'MM'.'y' г. AP'	bg
+d'.'MM'.'y'.'	latn	gregory	-	d'.'MM'.'y'. pers. gads'	lv
+d'/'M'/'y	arab	gregory	-	d'/'M'/'y	ckb ckb-Arab-IR
+d'/'M'/'y	arab	persian	d'/'M'/'y	d'/'M'/'y	ckb-IR
+d'/'M'/'y	arabext	gregory	-	d'/'M'/'y' AP'	ur-IN
+d'/'M'/'y	beng	gregory	-	'AP 'y'-'MM'-'dd	mni
+d'/'M'/'y	beng	gregory	-	d'/'M'/'y' AP'	bn
+d'/'M'/'y	cakm	gregory	-	d'/'M'/'y' AP'	ccp
+d'/'M'/'y	deva	gregory	-	'AP 'y'-'MM'-'dd	sa
+d'/'M'/'y	deva	gregory	-	d'/'M'/'y' AP'	mr
+d'/'M'/'y	latn	buddhist	-	d'/'M'/'y' ปีเปอร์เซีย'	th
+d'/'M'/'y	latn	gregory	-	'AP 'd'/'M'/'y	hi kxv ml xnr
+d'/'M'/'y	latn	gregory	-	'AP 'y'-'MM'-'dd	cy doi haw ig kn lij mai pcm su vmw yo
+d'/'M'/'y	latn	gregory	-	'ປີເປີເຊຍ 'd'/'M'/'y	lo
+d'/'M'/'y	latn	gregory	-	'波斯曆'y'/'M'/'d	zh-HK zh-MO
+d'/'M'/'y	latn	gregory	-	d'-'M'-'y	to
+d'/'M'/'y	latn	gregory	-	d'/'M'/'y	agq am asa ast bas bem bez bm cgg dav dje dua dyo ebu ewo ksf ln lu mgh mua nmg nnh nus rn twq yav
+d'/'M'/'y	latn	gregory	-	d'/'M'/'y' AP'	ca el es gd id km ms pa sw syr ta te ur vi en-BE en-HK en-IE en-IN en-ZW hi-Latn nl-BE es-Latn-CL es-Latn-PA es-Latn-PR ur-Arab-IN
+d'/'M'/'y	latn	gregory	-	d'/'M'/'y'波斯历'	zh-Hans-HK
+d'/'M'/'y	latn	gregory	-	d'/'M'/AP 'y	gu
+d'/'M'/'y	latn	gregory	-	dd'/'MM'/'y	gl
+d'/'M'/'y	mymr	gregory	-	'AP 'dd'/'MM'/'y	my
+d'/'MM'/'y	latn	gregory	-	d'/'MM'/'y' AP'	en-NZ
+d'‏/'M'‏/'y	arab	gregory	-	d'‏/'M'‏/'y' ه‍.ش'	ar-BH ar-DJ ar-EG ar-ER ar-IL ar-IQ ar-JO ar-KM ar-KW ar-LB ar-MR ar-OM ar-PS ar-QA ar-SA ar-SD ar-SO ar-SS ar-SY ar-TD ar-YE
+d'‏/'M'‏/'y	latn	gregory	-	d'‏/'M'‏/'y' ه‍.ش'	ar ar-Arab-BH ar-Arab-DJ ar-Arab-EG ar-Arab-ER ar-Arab-IL ar-Arab-IQ ar-Arab-JO ar-Arab-KM ar-Arab-KW ar-Arab-LB ar-Arab-MR ar-Arab-OM ar-Arab-PS ar-Arab-QA ar-Arab-SA ar-Arab-SD ar-Arab-SO ar-Arab-SS ar-Arab-SY ar-Arab-TD ar-Arab-YE
+dd'-'MM'-'y	beng	gregory	-	dd'-'MM'-'y' AP'	as
+dd'-'MM'-'y	latn	gregory	-	'AP 'd'/'M'/'y	brx
+dd'-'MM'-'y	latn	gregory	-	'AP 'y'-'MM'-'dd	mi rm rw
+dd'-'MM'-'y	latn	gregory	-	d'/'M'/'y' AP'	wo
+dd'-'MM'-'y	latn	gregory	-	dd' - 'MM' - 'y' AP'	jv
+dd'-'MM'-'y	latn	gregory	-	dd'-'MM'-'y' AP'	ia qu es-CL
+dd'. 'MM'. 'y'.'	latn	gregory	-	dd'. 'MM'. 'y'. AP'	hr
+dd'.'MM'.'y	latn	gregory	-	'AP 'dd'.'MM'.'y	az kk ku tr tt
+dd'.'MM'.'y	latn	gregory	-	'AP 'y'-'MM'-'dd	szl
+dd'.'MM'.'y	latn	gregory	-	d'.'M'.'y' թ., AP'	hy
+dd'.'MM'.'y	latn	gregory	-	dd'.'MM'.'y	fo tk
+dd'.'MM'.'y	latn	gregory	-	dd'.'MM'.'y' A. P.'	fr-CH
+dd'.'MM'.'y	latn	gregory	-	dd'.'MM'.'y' A.P.'	ro
+dd'.'MM'.'y	latn	gregory	-	dd'.'MM'.'y' AP'	cv uk en-CH se-FI
+dd'.'MM'.'y	latn	gregory	-	dd'.'MM'.'y' перс. год'	ru
+dd'.'MM'.'y'.'	latn	gregory	-	dd'.'MM'.'y'. AP'	bs-Cyrl
+dd'/'MM' 'y	latn	gregory	-	dd'/'MM' 'y' AP'	kkj
+dd'/'MM'/'y	latn	gregory	-	'AP 'y'-'MM'-'dd	oc uz-Cyrl
+dd'/'MM'/'y	latn	gregory	-	d'/'M'/'y' AP'	it
+dd'/'MM'/'y	latn	gregory	-	d'/'M'/'y' a.p.'	sc
+dd'/'MM'/'y	latn	gregory	-	dd'.'MM'.'y' (forsiy)'	uz
+dd'/'MM'/'y	latn	gregory	-	dd'/'MM'/'y	kea en-AU
+dd'/'MM'/'y	latn	gregory	-	dd'/'MM'/'y' A. P.'	fr fr-Latn-CA fr-Latn-CH
+dd'/'MM'/'y	latn	gregory	-	dd'/'MM'/'y' AP'	br ga kgp pt vec yrl en-001 en-150 en-AE en-AG en-AI en-AT en-BB en-BM en-BS en-BW en-BZ en-CC en-CK en-CM en-CX en-CY en-DE en-DG en-DK en-DM en-ER en-FI en-FJ en-FK en-FM en-GB en-GD en-GG en-GH en-GI en-GM en-GY en-ID en-IL en-IM en-IO en-JE en-JM en-KE en-KI en-KN en-KY en-LC en-LR en-LS en-MG en-MO en-MS en-MT en-MU en-MV en-MW en-MY en-NA en-NF en-NG en-NL en-NR en-NU en-PG en-PK en-PN en-PW en-RW en-SB en-SC en-SD en-SG en-SH en-SI en-SL en-SS en-SX en-SZ en-TC en-TK en-TO en-TT en-TV en-TZ en-UG en-VC en-VG en-VU en-WS en-ZM
+y' / 'dd' / 'MM	nkoo	gregory	-	'AP 'y'-'MM'-'dd	nqo
+y'-'M'-'d	latn	gregory	-	'AP 'y'-'M'-'d	si
+y'-'M'-'d	tibt	gregory	-	'AP 'y'-'M'-'d	dz
+y'-'MM'-'dd	arab	gregory	-	'AP 'y'-'MM'-'dd	sd
+y'-'MM'-'dd	arabext	gregory	-	'AP 'y'-'MM'-'dd	lrc-IQ pa-Arab pa-PK ps-PK
+y'-'MM'-'dd	arabext	persian	'AP 'y'-'MM'-'dd	'AP 'y'-'MM'-'dd	lrc mzn ps uz-Arab lrc-Arab-IQ ps-Arab-PK
+y'-'MM'-'dd	arabext	persian	y'-'MM'-'dd	'AP 'y'-'MM'-'dd	uz-AF
+y'-'MM'-'dd	deva	gregory	-	'AP 'y'-'MM'-'dd	bgc bho ne raj
+y'-'MM'-'dd	latn	gregory	-	'AP 'y'-'MM'-'dd	bo ce csw eo ff fur guz gv ha ii jmc kab kam kde khq ki kl kln ksb kw lag lg lkt lmo luo luy mas mer mfe mg mgo naq nd nso nyn os rof rwk sah saq se seh ses sg shi sn st teo tn tzm vai vun wae xog zgh se-Latn-FI
+y'-'MM'-'dd	latn	gregory	-	M'/'d'/'y	zu
+y'-'MM'-'dd	latn	gregory	-	M'/'d'/'y' AP'	en-CA
+y'-'MM'-'dd	latn	gregory	-	d'.'M'.'y	gsw
+y'-'MM'-'dd	latn	gregory	-	d'/'M'/'y' AP'	af
+y'-'MM'-'dd	latn	gregory	-	y'-'MM'-'dd	ksh
+y'-'MM'-'dd	latn	gregory	-	y'-'MM'-'dd' AP'	lt sv en-SE fr-CA
+y'-'MM'-'dd	olck	gregory	-	'AP 'y'-'MM'-'dd	sat
+y'-'d'-'M	latn	gregory	-	M'/'d'/'y' AP'	ug
+y'-'dd'-'MM	latn	gregory	-	'AP 'y'-'dd'-'MM	ky
+y'. 'M'. 'd'.'	latn	gregory	-	'AP 'y'. 'M'. 'd'.'	ko
+y'. 'MM'. 'dd'.'	latn	gregory	-	'AP 'y'. 'MM'. 'dd'.'	hu
+y'.'MM'.'dd	latn	gregory	-	'AP 'y'.'MM'.'dd	mn
+y'/'M'/'d	arabext	persian	y'/'M'/'d	y'/'M'/'d	fa fa-Arab-AF
+y'/'M'/'d	latn	gregory	-	'AP 'y'-'MM'-'dd	za
+y'/'M'/'d	latn	gregory	-	'AP'y'/'M'/'d	ja
+y'/'M'/'d	latn	gregory	-	'波斯历 'y'/'M'/'d	zh yue-CN yue-Hans
+y'/'M'/'d	latn	gregory	-	'波斯曆 'y'/'M'/'d	yue zh-Hant zh-TW yue-Hant-CN
+y'/'M'/'d	latn	gregory	-	y'/'M'/'d	ak
+y'/'M'/'d	latn	gregory	-	y'/'MM'/'dd	eu
+y'/'MM'/'dd	latn	gregory	-	'AP 'y'/'MM'/'dd	en-ZA
+y'年'M'月'd'日'	latn	gregory	-	'波斯历'y'年'M'月'd'日'	zh-SG zh-Hans-MO

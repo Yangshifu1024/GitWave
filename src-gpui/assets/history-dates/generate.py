@@ -1,4 +1,4 @@
-"""Read numeric Gregorian date patterns from the reference WebKitGTK JavaScriptCore.
+"""Read numeric date patterns from the reference WebKitGTK JavaScriptCore.
 
 Pass the local path to cldr-core/availableLocales.json (CLDR 49.0.0).
 JavaScriptCore is used only to regenerate the reference data, never by the app.
@@ -35,17 +35,43 @@ for (const tag of Intl.DateTimeFormat.supportedLocalesOf(INPUT)) {
     }
 }
 const result = {};
-const date = new Date(Date.UTC(2006, 0, 2));
-for (const tag of locales) {
-    const fmt = new Intl.DateTimeFormat(tag, {calendar: "gregory", numberingSystem: "latn", timeZone: "UTC"});
-    const parts = fmt.formatToParts(date);
-    const symbols = {year: {2006: "y"}, month: {"1":"M", "01":"MM"}, day: {"2":"d", "02":"dd"}};
-    if (parts.every(p => p.type === "literal" || symbols[p.type]?.[p.value])) {
-        const digits = new Intl.DateTimeFormat(tag, {calendar: "gregory"}).resolvedOptions().numberingSystem;
-        const pattern = parts.map(p => p.type === "literal"
-            ? "'" + p.value.replaceAll("'", "''") + "'" : symbols[p.type][p.value]).join("");
-        result[tag] = [pattern, digits];
+function numericPattern(tag, options, date, year) {
+    const fmt = new Intl.DateTimeFormat(tag, {...options, timeZone: "UTC"});
+    const digits = new Intl.NumberFormat(tag, {numberingSystem: fmt.resolvedOptions().numberingSystem});
+    const ascii = new Map(Array.from({length: 10}, (_, i) => [digits.format(i), String(i)]));
+    const parts = fmt.formatToParts(date).map(part => {
+        const value = Array.from(part.value, c => ascii.get(c) ?? c).join("");
+        // WebKitGTK labels the Burmese Persian year as "unknown".
+        if (part.type === "unknown" && value === year) return {type: "year", value};
+        return ["year", "month", "day"].includes(part.type) ? {...part, value} : part;
+    });
+    const symbols = {year: {[year]: "y"}, month: {"1":"M", "01":"MM"}, day: {"2":"d", "02":"dd"}};
+    if (!parts.every(p => p.type === "literal" || p.type === "era" || symbols[p.type]?.[p.value])) return "-";
+    let pattern = "", literal = "";
+    function flush() {
+        if (literal) pattern += "'" + literal.replaceAll("'", "''") + "'";
+        literal = "";
     }
+    for (const part of parts) {
+        if (part.type === "era" || part.type === "literal") {
+            literal += part.value;
+        } else {
+            flush();
+            pattern += symbols[part.type][part.value];
+        }
+    }
+    flush();
+    return pattern;
+}
+for (const tag of locales) {
+    const gregorian = numericPattern(tag, {calendar: "gregory", numberingSystem: "latn"}, Date.UTC(2006, 0, 2), "2006");
+    if (gregorian === "-") continue;
+    const {numberingSystem, calendar} = new Intl.DateTimeFormat(tag).resolvedOptions();
+    // 22 March 2023 is 2 Farvardin 1402. Single-digit day and month reveal padding.
+    const persian = calendar === "persian" ? numericPattern(tag, {}, Date.UTC(2023, 2, 22), "1402") : "-";
+    const explicitTag = new Intl.Locale(tag, {calendar: "persian"}).toString();
+    const explicitPersian = numericPattern(explicitTag, {}, Date.UTC(2023, 2, 22), "1402");
+    result[tag] = [gregorian, numberingSystem, calendar, persian, explicitPersian];
 }
 JSON.stringify(result);
 """.replace("INPUT", json.dumps(locales))
@@ -72,5 +98,7 @@ for tag in sorted(patterns, key=lambda t: (t.count("-"), t)):
     if inherited != pattern:
         overrides[tag] = pattern
         groups.setdefault(pattern, []).append(tag)
-lines = ["\t".join((pattern, digits, " ".join(tags))) for (pattern, digits), tags in sorted(groups.items())]
+lines = ["\t".join((*profile, " ".join(tags))) for profile, tags in sorted(groups.items())]
 Path(__file__).with_name("patterns.tsv").write_text("\n".join(lines) + "\n")
+supported = evaluate('JSON.stringify(["calendar", "numberingSystem"].map(k => Intl.supportedValuesOf(k)))')
+Path(__file__).with_name("keywords.tsv").write_text("\n".join(" ".join(items) for items in supported) + "\n")

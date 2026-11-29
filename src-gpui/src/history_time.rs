@@ -1,6 +1,6 @@
 //! History metadata labels matching the thresholds in src/lib/commitTime.ts.
 use chrono::{DateTime, Datelike, Local, NaiveDate};
-use icu_calendar::{AnyCalendarKind, Gregorian};
+use icu_calendar::{AnyCalendarKind, Gregorian, cal::Persian};
 use icu_datetime::{
     DateTimeFormatter,
     fieldsets::YMD,
@@ -14,18 +14,36 @@ use writeable::TryWriteable;
 
 enum NumericDate {
     Gregorian(FixedCalendarDateTimeNames<Gregorian, YMD>, DateTimePattern),
+    Persian(FixedCalendarDateTimeNames<Persian, YMD>, DateTimePattern),
     Calendar(DateTimeFormatter<YMD>),
 }
 
-fn numeric_profile(locale: &Locale) -> Option<(&'static str, &'static str)> {
+#[derive(Clone, Copy)]
+struct DateProfile {
+    gregorian: &'static str,
+    digits: &'static str,
+    calendar: &'static str,
+    persian: &'static str,
+    explicit_persian: &'static str,
+}
+
+fn numeric_profile(locale: &Locale) -> Option<DateProfile> {
     const PATTERNS: &str = include_str!("../assets/history-dates/patterns.tsv");
     let find = |tag: &str| {
         PATTERNS.lines().find_map(|line| {
-            let mut fields = line.splitn(3, '\t');
-            let (pattern, digits, tags) = (fields.next()?, fields.next()?, fields.next()?);
-            tags.split_ascii_whitespace()
+            let mut fields = line.splitn(6, '\t');
+            let profile = DateProfile {
+                gregorian: fields.next()?,
+                digits: fields.next()?,
+                calendar: fields.next()?,
+                persian: fields.next()?,
+                explicit_persian: fields.next()?,
+            };
+            fields
+                .next()?
+                .split_ascii_whitespace()
                 .any(|t| t == tag)
-                .then_some((pattern, digits))
+                .then_some(profile)
         })
     };
     let id = &locale.id;
@@ -49,52 +67,83 @@ impl NumericDate {
         icu_locale::LocaleCanonicalizer::new_common().canonicalize(&mut locale);
         let profile = numeric_profile(&locale);
         let keywords = &mut locale.extensions.unicode.keywords;
-        if !keywords.contains_key(&key!("nu"))
-            && let Some((_, digits)) = profile
-            && let Ok(value) = digits.parse()
-        {
-            keywords.set(key!("nu"), value);
+        let explicit_calendar = keywords.get(&key!("ca")).map(|v| v.to_string());
+        let iso = explicit_calendar.as_deref() == Some("iso8601");
+        if let Some(profile) = profile {
+            let mut supported = include_str!("../assets/history-dates/keywords.tsv").lines();
+            for (key, default) in [(key!("ca"), profile.calendar), (key!("nu"), profile.digits)] {
+                let allowed = supported.next().expect("reference keyword list");
+                let valid = keywords.get(&key).is_some_and(|value| {
+                    let value = value.to_string();
+                    allowed.split_ascii_whitespace().any(|k| k == value)
+                });
+                if !valid && let Ok(value) = default.parse() {
+                    keywords.set(key, value);
+                }
+            }
         }
-        let iso = keywords
-            .get(&key!("ca"))
-            .is_some_and(|v| v.to_string() == "iso8601");
+        // ICU4X can resolve ISO to the locale's default calendar. ISO uses Gregorian years.
+        if iso {
+            keywords.set(key!("ca"), "gregory".parse().expect("valid calendar"));
+        }
         let prefs = locale.into();
         let calendar =
             DateTimeFormatter::try_new(prefs, YMD::short().with_year_style(YearStyle::Full))
                 .expect("compiled ICU date data");
-        let pattern = if iso {
-            Some("y-MM-dd")
-        } else {
-            profile.map(|(pattern, _)| pattern)
-        };
-        if calendar.calendar().kind() == AnyCalendarKind::Gregorian
-            && let Some(pattern) = pattern
-            && let Ok(pattern) = pattern.parse::<DateTimePattern>()
-            && let Ok(mut names) = FixedCalendarDateTimeNames::try_new(prefs)
-            && names.include_for_pattern(&pattern).is_ok()
-        {
-            return Self::Gregorian(names, pattern);
+        match calendar.calendar().kind() {
+            AnyCalendarKind::Gregorian => {
+                let pattern = if iso {
+                    Some("y-MM-dd")
+                } else {
+                    profile.map(|p| p.gregorian)
+                };
+                if let Some(pattern) = pattern.and_then(|p| p.parse::<DateTimePattern>().ok())
+                    && let Ok(mut names) = FixedCalendarDateTimeNames::try_new(prefs)
+                    && names.include_for_pattern(&pattern).is_ok()
+                {
+                    return Self::Gregorian(names, pattern);
+                }
+            }
+            AnyCalendarKind::Persian => {
+                if let Some(pattern) = profile
+                    .map(|p| {
+                        if explicit_calendar.as_deref() == Some("persian") {
+                            p.explicit_persian
+                        } else {
+                            p.persian
+                        }
+                    })
+                    .filter(|pattern| *pattern != "-")
+                    .and_then(|pattern| pattern.parse::<DateTimePattern>().ok())
+                    && let Ok(mut names) = FixedCalendarDateTimeNames::try_new(prefs)
+                    && names.include_for_pattern(&pattern).is_ok()
+                {
+                    return Self::Persian(names, pattern);
+                }
+            }
+            _ => {}
         }
         Self::Calendar(calendar)
     }
 
     fn format(&self, date: NaiveDate) -> String {
         let (y, m, d) = (date.year(), date.month() as u8, date.day() as u8);
-        match self {
-            Self::Gregorian(names, pattern) => Date::try_new_gregorian(y, m, d)
-                .map(|date| {
-                    names
-                        .with_pattern_unchecked(pattern)
-                        .format(&date)
-                        .try_write_to_string()
-                        .unwrap_or_else(|(_, partial)| partial)
-                        .into_owned()
-                })
-                .unwrap_or_default(),
-            Self::Calendar(fmt) => Date::try_new_iso(y, m, d)
-                .map(|date| fmt.format(&date).to_string())
-                .unwrap_or_default(),
-        }
+        let Ok(iso) = Date::try_new_iso(y, m, d) else {
+            return String::new();
+        };
+        let formatted = match self {
+            Self::Gregorian(names, pattern) => names
+                .with_pattern_unchecked(pattern)
+                .format(&iso.to_calendar(Gregorian)),
+            Self::Persian(names, pattern) => names
+                .with_pattern_unchecked(pattern)
+                .format(&iso.to_calendar(Persian::new())),
+            Self::Calendar(fmt) => return fmt.format(&iso).to_string(),
+        };
+        formatted
+            .try_write_to_string()
+            .unwrap_or_else(|(_, partial)| partial)
+            .into_owned()
     }
 }
 
@@ -141,7 +190,17 @@ mod tests {
         let date = chrono::NaiveDate::from_ymd_opt(2024, 3, 2).unwrap();
         for (locale, expected) in [
             ("de-DE", "2.3.2024"),
+            ("ckb-IR", "١٢/١٢/١٤٠٢"),
+            ("ps-AF", "AP ۱۴۰۲-۱۲-۱۲"),
+            ("uz-AF", "۱۴۰۲-۱۲-۱۲"),
             ("en-US-u-ca-iso8601", "2024-03-02"),
+            ("th-TH-u-ca-iso8601", "2024-03-02"),
+            ("ckb-IR-u-ca-iso8601", "٢٠٢٤-٠٣-٠٢"),
+            ("de-DE-u-ca-persian", "12.12.1402 AP"),
+            ("my-u-ca-persian-nu-latn", "AP 12/12/1402"),
+            ("uz-AF-u-ca-persian", "AP ۱۴۰۲-۱۲-۱۲"),
+            ("bn-IN-u-nu-roman", "২/৩/২০২৪"),
+            ("lrc-u-ca-foobar", "AP ۱۴۰۲-۱۲-۱۲"),
             ("iw-IL", "2.3.2024"),
             ("in-ID", "2/3/2024"),
             ("mo", "02.03.2024"),

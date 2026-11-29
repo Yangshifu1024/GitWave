@@ -29,7 +29,7 @@ cargo build --locked --manifest-path src-gpui/Cargo.toml
 
 本入口仍处于只读数据通路验证阶段。三端界面与交互原样复刻按迁移方案逐项验收。[迁移计划](../docs/tasks/refactor-gpui-workbench/plan.md)
 
-History 的公历日期使用基准 WebKitGTK（JavaScriptCore 2.54.3）导出的纯数字排列、补零和数字系统规则。普通构建直接使用约 4 KB 的已提交数据。更新规则时，在装有基准 JavaScriptCore 的 Linux 环境运行下列命令，参数为本地 CLDR 语言标签清单。[CLDR 49.0.0 标签清单](https://raw.githubusercontent.com/unicode-org/cldr-json/49.0.0/cldr-json/cldr-core/availableLocales.json) · [数据授权](assets/history-dates/LICENSE)
+History 按系统时区取日，再按区域选择历法和数字系统。公历和波斯历的年月日顺序、补零、纪元文字来自 Linux 基准 WebKitGTK（JavaScriptCore 2.54.3），包括显式指定 ISO 或波斯历的情况。原生构建直接读取约 8 KiB 的已提交数据。更新规则时，在装有基准 JavaScriptCore 的 Linux 环境运行下列命令，参数为本地 CLDR 语言标签清单。[CLDR 49.0.0 标签清单](https://raw.githubusercontent.com/unicode-org/cldr-json/49.0.0/cldr-json/cldr-core/availableLocales.json) · [数据授权](assets/history-dates/LICENSE)
 
 ```sh
 python src-gpui/assets/history-dates/generate.py /path/to/availableLocales.json
