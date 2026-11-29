@@ -807,3 +807,11 @@ Tracking 的选项包括 No upstream、已被侧栏隐藏的 `origin/main` 和 `
 Core 准备结果固定仓库、分支 tip 和初始配置。可选上游包含侧栏折叠或隐藏的实际远程引用，排除远程 HEAD。确认后通过 Git 的 HEAD、分支引用和配置锁复核。远程引用在确认期间改由其他 remote 或其他源分支提供时，旧确认失效。配置在副本中更新，`.remote` 和 `.merge` 一起发布。[Core 入口](../../../src-tauri/core/src/application/branch_tracking.rs)
 
 测试覆盖切库、源分支移动、远程引用消失、自定义 fetch refspec、同名本地分支、配置锁争用以及设置和清除。对条件 include、worktree 覆盖和多值配置，确认会报告冲突，已有配置保持原值。配置文件为符号链接时，锁定逻辑路径和实际目标。此步交付 Core，原生 Tracking 对话框尚待接入。
+
+## 第一百零一步 · 原生 Rename 的写入与恢复
+
+重命名计划固定仓库、源分支及其提交。普通名称在源引用仍有效时先发布目标。父子名称转换保留恢复引用，再释放旧命名空间。目标仅在持真实引用锁且不存在同名分支时写入。主工作树和已登记的关联工作树持有 index 与 HEAD 锁，防止并发 `git switch` 先写 index 和文件后因 HEAD 锁失败。已被关联工作树检出的分支拒绝改名。[Core 入口](../../../src-tauri/core/src/application/branch_rename.rs)
+
+分支配置先在副本中移动，保留上游和多值项。发布失败时按引用与 reflog 的归属恢复已执行的步骤，无法完整恢复时保留原提交的恢复引用和 reflog 副本。独立回放覆盖松散和打包引用的双向父子改名、外部更新源或创建目标、重建源分支与追加日志、主和关联工作树的并发切换，以及配置发布失败后的回滚。Native Rename 和 Tracking 对话框尚待接入。[reflog 恢复](../../../src-tauri/core/src/application/branch_rename/reflog.rs)
+
+补测 Linux 原版弹窗的初始 Enter。Rename 在预填原名时会显示内联重名错误，Tracking 会保持确认框打开。两条路径的引用、index 与预览数据库保持原值。[Rename 初始 Enter](linux-local-branch-metadata-baseline/tauri-rename-default-enter.png) · [Tracking 初始 Enter](linux-local-branch-metadata-baseline/tauri-tracking-default-enter.png)

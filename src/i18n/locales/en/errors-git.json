@@ -119,6 +119,9 @@
       "branch": {
         "delete_checked_out": "Cannot delete the checked-out branch: {{name}}",
         "rename_in_worktree": "Cannot rename {{name}}: it is checked out in worktree \"{{worktree}}\"",
+        "rename_changed": "The repository or branch changed. Open Rename again before applying.",
+        "rename_config_conflict": "Branch settings come from another configuration file.",
+        "rename_recovery_kept": "Branch rename did not finish. The original commit is saved at {{reference}} and reflog copies at {{metadata}}. {{error}}",
         "checkout_changed": "The repository changed. Select the branch again before switching.",
         "checkout_nested_worktree": "Save changes in the nested repository before switching branches.",
         "checkout_protected_path": "Switching branches would overwrite protected content at {{path}}.",

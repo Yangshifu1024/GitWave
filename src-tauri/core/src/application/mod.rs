@@ -3,6 +3,8 @@
 //! See `docs/tech/architecture/00-overview.md` for the layer responsibilities.
 
 pub mod branch_checkout;
+mod branch_config;
+pub mod branch_rename;
 pub mod branch_tracking;
 pub mod sync_ops;
 pub mod use_cases;

@@ -21,5 +21,10 @@
     "origin/main",
     "origin/team/topic"
   ],
-  "selected_upstream": "origin/team/topic"
+  "selected_upstream": "origin/team/topic",
+  "initial_enter": {
+    "rename_same_name_shows_inline_duplicate": true,
+    "tracking_keeps_dialog_open": true,
+    "head_index_and_refs_unchanged": true
+  }
 }

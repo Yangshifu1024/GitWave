@@ -3642,6 +3642,160 @@ mod tests {
     }
 
     #[test]
+    fn prepared_rename_preserves_head_tracking_and_reflog_in_its_repository() {
+        use crate::application::branch_rename::{prepare_rename, rename_prepared};
+        let (path, repo) = build_linear_repo(2);
+        let (other_path, other) = build_linear_repo(1);
+        let old = repo.head().unwrap().shorthand().unwrap().to_owned();
+        let tip = repo.refname_to_id("HEAD").unwrap();
+        let old_log = fs::read(repo.commondir().join("logs/refs/heads").join(&old)).unwrap();
+        let other_head = fs::read(other.path().join("HEAD")).unwrap();
+        let other_config = fs::read(other.commondir().join("config")).unwrap();
+        let old_remote = format!("branch.{old}.remote");
+        let old_merge = format!("branch.{old}.merge");
+        repo.remote("origin", "file:///never-contacted").unwrap();
+        repo.reference("refs/remotes/origin/main", tip, false, "fixture")
+            .unwrap();
+        let mut config = repo.config().unwrap();
+        config.set_str(&old_remote, "origin").unwrap();
+        config.set_str(&old_merge, "refs/heads/main").unwrap();
+        let push = format!("branch.{old}.pushoption");
+        config.set_multivar(&push, "a^", "first").unwrap();
+        config.set_multivar(&push, "a^", "first").unwrap();
+        config.set_multivar(&push, "a^", "second").unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Rename".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let unselected = add_local_repo(
+            &ctx,
+            workspace.id.clone(),
+            other_path.to_string_lossy().into(),
+        )
+        .unwrap();
+        let prepare = |name: &str| prepare_rename(&ctx, &workspace.id, &selected.id, name).unwrap();
+        let request = prepare(&old);
+        assert_eq!(request.local_name(), old);
+        set_active_repo(&ctx, workspace.id.clone(), Some(unselected.id)).unwrap();
+        rename_prepared(&ctx, &request, "topic").unwrap();
+        let mut previous = "topic";
+        for (name, packed) in [
+            ("topic/child", true),
+            ("topic", true),
+            ("topic/loose", false),
+            ("topic", false),
+        ] {
+            if packed {
+                repo.refdb().unwrap().compress().unwrap();
+                assert!(!repo.commondir().join("refs/heads").join(previous).is_file());
+            }
+            let request = prepare(previous);
+            rename_prepared(&ctx, &request, name).unwrap();
+            assert_eq!(repo.head().unwrap().shorthand().unwrap(), name);
+            previous = name;
+        }
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), tip);
+        assert!(repo.find_reference(&format!("refs/heads/{old}")).is_err());
+        assert!(repo.find_reference("refs/heads/topic/child").is_err());
+        let log = fs::read(repo.commondir().join("logs/refs/heads/topic")).unwrap();
+        assert!(log.starts_with(&old_log));
+        assert_eq!(
+            repo.find_branch("topic", git2::BranchType::Local)
+                .unwrap()
+                .upstream()
+                .unwrap()
+                .name()
+                .unwrap(),
+            Some("origin/main")
+        );
+        let read = git2::Repository::open(&path).unwrap();
+        let settings = read.config().unwrap();
+        let mut values = settings.multivar("branch.topic.pushoption", None).unwrap();
+        let mut retained = Vec::new();
+        while let Some(value) = values.next() {
+            retained.push(value.unwrap().value().unwrap().to_owned());
+        }
+        assert_eq!(retained, ["first", "first", "second"]);
+        assert!(settings.get_string(&old_merge).is_err());
+        assert_eq!(fs::read(other.path().join("HEAD")).unwrap(), other_head);
+        assert_eq!(
+            fs::read(other.commondir().join("config")).unwrap(),
+            other_config
+        );
+        assert_eq!(
+            repo.references_glob("refs/gitwave/rename/*")
+                .unwrap()
+                .count(),
+            0
+        );
+        drop(read);
+        drop((repo, other));
+        let _ = fs::remove_dir_all(path);
+        let _ = fs::remove_dir_all(other_path);
+    }
+
+    #[test]
+    fn prepared_rename_refuses_git_locks_before_moving_refs() {
+        use crate::application::branch_rename::{prepare_rename, rename_prepared};
+        let (path, repo) = build_linear_repo(2);
+        let old = repo.head().unwrap().shorthand().unwrap().to_owned();
+        let tip = repo.refname_to_id("HEAD").unwrap();
+        let old_ref = format!("refs/heads/{old}");
+        let dest = "refs/heads/topic";
+        repo.config()
+            .unwrap()
+            .set_str(&format!("branch.{old}.remote"), "origin")
+            .unwrap();
+        let config = repo.commondir().join("config");
+        let original_config = fs::read(&config).unwrap();
+        let saved_head = fs::read(repo.path().join("HEAD")).unwrap();
+        let log = repo.commondir().join("logs").join(&old_ref);
+        let saved_log = fs::read(&log).unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Rename with locks".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let plan = prepare_rename(&ctx, &workspace.id, &selected.id, &old).unwrap();
+        assert_eq!(
+            rename_prepared(&ctx, &plan, &old).unwrap_err().code(),
+            codes::git::GIT_ERROR,
+        );
+        for file in [
+            "config.lock",
+            "index.lock",
+            "HEAD.lock",
+            "refs/heads/topic.lock",
+        ] {
+            let lock = repo.path().join(file);
+            fs::write(&lock, b"external Git lock").unwrap();
+            assert!(rename_prepared(&ctx, &plan, "topic").is_err());
+            assert_eq!(fs::read(&lock).unwrap(), b"external Git lock");
+            fs::remove_file(lock).unwrap();
+            assert_eq!(repo.refname_to_id(&old_ref).unwrap(), tip);
+            assert!(repo.find_reference(dest).is_err());
+            assert_eq!(fs::read(&config).unwrap(), original_config);
+            assert_eq!(fs::read(repo.path().join("HEAD")).unwrap(), saved_head);
+            assert_eq!(fs::read(&log).unwrap(), saved_log);
+        }
+        let parent = repo.find_commit(tip).unwrap().parent_id(0).unwrap();
+        repo.reference(&old_ref, parent, true, "moved while confirming")
+            .unwrap();
+        assert_eq!(
+            rename_prepared(&ctx, &plan, "topic").unwrap_err().code(),
+            codes::git::RENAME_CHANGED
+        );
+        assert_eq!(repo.refname_to_id(&old_ref).unwrap(), parent);
+        assert_eq!(
+            repo.references_glob("refs/gitwave/rename/*")
+                .unwrap()
+                .count(),
+            0
+        );
+        drop(repo);
+        let _ = fs::remove_dir_all(path);
+    }
+
+    #[test]
     fn tracking_plan_targets_its_original_repository_and_remote_ref() {
         use crate::application::branch_tracking::{prepare_tracking, set_tracking};
         let (path, repo) = build_linear_repo(1);

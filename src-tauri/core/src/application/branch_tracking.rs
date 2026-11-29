@@ -1,19 +1,18 @@
 //! Prepare and apply upstream changes for a single repository and local branch.
-use std::{
-    collections::{hash_map::Entry, HashMap},
-    fs, io,
-    path::{Path, PathBuf},
-};
+use std::{collections::HashMap, fs, io};
 
 use git2::{BranchType, Config, ConfigLevel, Direction, ErrorCode, Oid, Repository};
 
-use super::use_cases::{selected_repo_path, workspace_sync_lock, AppContext};
+use super::{
+    branch_config::{filesystem_error, lock_file},
+    use_cases::{selected_repo_path, workspace_sync_lock, AppContext},
+};
 use crate::{
     domain::{
         error::{AppError, Result},
         error_codes::git as errors,
     },
-    infrastructure::git::{history::is_remote_head, worktree_guard::GitFileLock},
+    infrastructure::git::history::is_remote_head,
 };
 
 #[derive(Debug)]
@@ -111,10 +110,10 @@ pub fn set_tracking(ctx: &AppContext, plan: &TrackingPlan, upstream: Option<&str
     }
 
     let mut locks = HashMap::new();
-    let target = lock_config(repo.commondir(), "config", &mut locks)?;
+    let target = lock_file(repo.commondir(), "config", &mut locks)?;
     let config = repo.config()?;
     let worktree_alias = config.open_level(ConfigLevel::Worktree).is_ok()
-        && lock_config(repo.path(), "config.worktree", &mut locks)? == target;
+        && lock_file(repo.path(), "config.worktree", &mut locks)? == target;
     let keys = tracking_keys(&plan.name);
     let mut original = tracking_entries(&config, &keys)?;
     if original != plan.original {
@@ -198,33 +197,6 @@ pub fn set_tracking(ctx: &AppContext, plan: &TrackingPlan, upstream: Option<&str
         .map_err(filesystem_error)
 }
 
-fn lock_config(
-    directory: &Path,
-    name: &str,
-    locks: &mut HashMap<PathBuf, GitFileLock>,
-) -> Result<PathBuf> {
-    let path = fs::canonicalize(directory)
-        .map_err(filesystem_error)?
-        .join(name);
-    let mut acquire = |path: &Path| -> Result<()> {
-        if let Entry::Vacant(slot) = locks.entry(path.to_owned()) {
-            slot.insert(GitFileLock::acquire(path).map_err(filesystem_error)?);
-        }
-        Ok(())
-    };
-    acquire(&path)?;
-    match fs::symlink_metadata(&path) {
-        Ok(metadata) if metadata.file_type().is_symlink() => {
-            let target = fs::canonicalize(&path).map_err(filesystem_error)?;
-            acquire(&target)?;
-            Ok(target)
-        }
-        Ok(_) => Ok(path),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(path),
-        Err(error) => Err(filesystem_error(error)),
-    }
-}
-
 fn tracking_keys(name: &str) -> [String; 2] {
     [
         format!("branch.{name}.remote"),
@@ -281,13 +253,5 @@ fn config_conflict() -> AppError {
     AppError::protocol(
         errors::TRACKING_CONFIG_CONFLICT,
         "Upstream settings have multiple values or come from another configuration file.",
-    )
-}
-
-fn filesystem_error(error: io::Error) -> AppError {
-    AppError::unknown_with(
-        errors::FS_ERROR,
-        error.to_string(),
-        &[("error", error.to_string())],
     )
 }
