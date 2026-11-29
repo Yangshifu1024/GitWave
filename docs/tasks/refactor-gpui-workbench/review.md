@@ -541,3 +541,9 @@ GPUI 收到 Fetch 认证挑战后按发起仓库保留该操作。提示等待�
 ## 第五十三步 · Fetch 凭证桌面回放
 
 `capture-startup.py --workspace-menu --fetch-auth` 对两端分别使用隔离目录与同一组回环场景。它验证空字段 Enter、Esc 取消、重新打开、以键盘取消保存并提交、带仿真凭证传输，以及 History 刷新。操作历史须恰好有一次取消和一次成功；Git 检查包含远程跟踪引用、HEAD、index、工作树与 Beacon。回放屏蔽继承的 Git 凭证助手和代理设置，网络记录只含路径和认证结果。Linux 双端通过，macOS 与 Windows 已纳入同一托管矩阵。[回放入口](fetch_auth_replay.py)
+
+## 第五十四步 · macOS AI 第三次回放证据
+
+152eae8 的 macOS 15.8.2 arm64 回放中，两端仍需要 AXPress 打开预览。焦点记录显示首个 Tab 前、三次 Tab 后和 Enter 后，Send and generate 的 AXFocused 都为 false。应用级焦点分别报告原版的 Preview prompt 组及 GPUI 的窗口节点。[焦点记录](macos-conflict-ai/third-run-result.json) · [原版发送焦点](macos-conflict-ai/third-run-tauri-send-keyboard-focus.png) · [GPUI 发送焦点](macos-conflict-ai/third-run-gpui-send-keyboard-focus.png)
+
+鼠标补发后，原版显示了预览回复，但随后直接点击 Explain 未达到第二次请求。GPUI 的回放最终仍停留在预览，回复未显示。Windows 同轮通过。macOS 的鼠标入口、键盘发送和两条解释路径仍待修复与验收。[原版预览回复](macos-conflict-ai/third-run-tauri-sent.png) · [原版直接解释失败](macos-conflict-ai/third-run-tauri-direct-request-failure.png) · [GPUI 发送失败](macos-conflict-ai/third-run-gpui-sent-failure.png) · [托管执行](https://github.com/Yangshifu1024/GitWave/actions/runs/46301863429)
