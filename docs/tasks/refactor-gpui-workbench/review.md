@@ -431,3 +431,9 @@ Linux 两端验证初次 Enter 保持窗口，取消后不创建文件。实际�
 AT-SPI 验证 Close、文本框、Cancel 和 Save 的 Tab 顺序及 Esc 返回入口。拖动右下角 78px 时，两端文本框高度均增加 78px。切库后旧窗口消失，取消后迟到的读取结果不影响状态栏。已发起的写入可在关闭编辑器后完成，后开的操作历史窗口保持打开。在 1200 × 800 窗口中，以 x914 处灰度大于 218 测量，编辑器原版浅色内区为 y165–635，原生版为 y164–635。macOS 和 Windows 的编辑器场景、字体及背景模糊待比对。
 
 `capture-startup.py --workspace-menu --gitignore-editor` 回放编辑器的取消、保存状态提示及保存后重新读取，比较规则原始字节、index、HEAD、未改动的工作树文件与预览 catalog。Linux 两端用独立仓库通过，托管工作流增加 macOS、Windows 的同项验证。
+
+## 第三十九步 · 合并冲突原版基准
+
+`node fixture.mjs <新目录> --merge-conflict` 生成 Atlas 的可重复合并冲突，固定 HEAD 为 c91032b。该夹具让 conflict-demo.txt 在 index 保有 base、ours、theirs 三个阶段。原有 315 提交夹具也已重新生成核对。
+
+Linux 原版在顶部显示合并状态。点 Resolve 后进入独立的冲突工作区。选中文件载入三个版本和带标记的工作树内容。Use ours 和 Use theirs 只更新编辑器，未改变三个 index 阶段。Esc 在草稿有改动时弹出确认，取消可返回编辑。Mark resolved 后只保留暂存的 incoming 行，HEAD 与 MERGE_HEAD 保留。Abort merge 恢复 local 行并关闭合并状态。[Git 记录](linux-conflict-baseline/result.json) · [顶部提示](linux-conflict-baseline/tauri-merge-banner.png) · [冲突工作区](linux-conflict-baseline/tauri-conflict-file-loaded.png) · [草稿确认](linux-conflict-baseline/tauri-dirty-close.png) · [已处理状态](linux-conflict-baseline/tauri-resolved-banner.png)

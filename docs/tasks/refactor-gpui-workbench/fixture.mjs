@@ -1,12 +1,12 @@
 // Create disposable repositories for the desktop workbench parity replay.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
 
-const [target, ...extra] = process.argv.slice(2);
-if (!target || extra.length) {
-  console.error("Usage: node fixture.mjs <new-directory>");
+const [target, mode, ...extra] = process.argv.slice(2);
+if (!target || (mode && mode !== "--merge-conflict") || extra.length) {
+  console.error("Usage: node fixture.mjs <new-directory> [--merge-conflict]");
   process.exit(2);
 }
 const root = resolve(target);
@@ -109,8 +109,57 @@ function createAtlas() {
       },
     }),
   );
+  if (mode === "--merge-conflict") {
+    history.push(
+      commit({
+        mark: 316,
+        parent: 315,
+        title: "Add conflict fixture",
+        files: { "conflict-demo.txt": "shared line\n" },
+      }),
+      commit({
+        mark: 317,
+        branch: "fixture-branch",
+        parent: 316,
+        title: "Update incoming fixture",
+        files: { "conflict-demo.txt": "incoming line\n" },
+      }),
+      commit({
+        mark: 318,
+        parent: 316,
+        title: "Update local fixture",
+        files: { "conflict-demo.txt": "local line\n" },
+      }),
+    );
+  }
   checkout(dir, history);
   git(dir, ["tag", "review-base", "HEAD~1"]);
+  if (mode === "--merge-conflict") {
+    writeFileSync(join(dir, "notes.txt"), "Untracked note\n");
+    try {
+      git(dir, [
+        "-c",
+        "user.name=GitWave Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "merge",
+        "--no-edit",
+        "fixture-branch",
+      ]);
+    } catch (error) {
+      const entries = git(dir, ["ls-files", "--unmerged"]).split("\n");
+      const stages = entries.map((entry) => entry.match(/ ([123])\tconflict-demo\.txt$/)?.[1]);
+      if (
+        error.status === 1 &&
+        existsSync(join(dir, ".git", "MERGE_HEAD")) &&
+        stages.join("") === "123"
+      ) {
+        return;
+      }
+      throw error;
+    }
+    throw new Error("Atlas fixture merged without a conflict");
+  }
   writeFileSync(join(dir, "README.md"), "# Atlas\nReview staged changes\n");
   git(dir, ["add", "--", "README.md"]);
   writeFileSync(

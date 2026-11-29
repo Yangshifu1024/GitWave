@@ -19,7 +19,7 @@ from workspace_menu_replay import (
 )
 
 
-def seed_catalog(database, root):
+def seed_catalog(database, root, *, merge_conflict=False):
     git_env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
     git_env.update(
         GIT_CONFIG_NOSYSTEM="1",
@@ -34,9 +34,11 @@ def seed_catalog(database, root):
         if any(db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
                for table in ("workspaces", "repos")):
             raise RuntimeError("The selection fixture requires the newly created empty catalog")
-        # The shared fixture atomically claims a new directory. Its 315-commit
-        # Atlas and clean Beacon are the same data used for the Linux baseline.
-        subprocess.run(["node", Path(__file__).with_name("fixture.mjs"), root], check=True, env=git_env)
+        # The shared fixture atomically claims a new directory.
+        command = ["node", Path(__file__).with_name("fixture.mjs"), root]
+        if merge_conflict:
+            command.append("--merge-conflict")
+        subprocess.run(command, check=True, env=git_env)
         for index, (workspace, names) in enumerate(
             (("GPUI Replay", ("Atlas", "Beacon")), ("Observatory", ("Aurora", "Comet")))
         ):
