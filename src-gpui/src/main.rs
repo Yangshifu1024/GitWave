@@ -160,7 +160,13 @@ impl Workbench {
                 workspace: ws.id.clone(),
                 repo: repo.id.clone(),
             };
-            cx.new(|cx| RepoView::new(target, self.layout.clone(), cx))
+            let label = repo
+                .nickname
+                .as_deref()
+                .filter(|name| !name.is_empty())
+                .unwrap_or(&repo.path)
+                .to_owned();
+            cx.new(|cx| RepoView::new(target, label, self.layout.clone(), cx))
         });
         view.update(cx, |v, cx| v.activate(cx));
         cx.notify();

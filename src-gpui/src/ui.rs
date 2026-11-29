@@ -1,5 +1,12 @@
 //! Shared workbench controls used in native dialogs and revision tools.
-use gpui_kit::{component::dialog::Dialog, prelude::*, *};
+use gpui_kit::{
+    component::{
+        WindowExt,
+        dialog::{Dialog, DialogButtonProps},
+    },
+    prelude::*,
+    *,
+};
 
 const LOOKUP_DIALOG: &str = "GitWaveLookup";
 
@@ -87,6 +94,95 @@ pub fn button(
         .accessibility_label(label.clone())
         .child(label)
         .on_click(on_click)
+}
+
+pub fn primary(button: gpui_kit::base::Button) -> gpui_kit::base::Button {
+    button
+        .bg(rgb(0x0485f7))
+        .border_color(transparent_black())
+        .text_color(white())
+        .hover(|d| d.bg(rgb(0x1477cb)))
+}
+
+pub fn dialog_close(focus: &FocusHandle) -> impl IntoElement + use<> {
+    gpui_kit::base::DialogClose::new()
+        .absolute()
+        .right_0()
+        .top_0()
+        .trigger(|button| {
+            button
+                .track_focus(focus)
+                .size(px(24.))
+                .cursor_pointer()
+                .rounded_full()
+                .bg(rgb(0xdfdfdf))
+                .hover(|d| d.bg(rgb(0xd2d2d4)))
+                .child(
+                    svg()
+                        .path("icons/x.svg")
+                        .size(px(14.))
+                        .text_color(rgb(0x85858b)),
+                )
+        })
+}
+
+pub fn show_error(message: String, window: &mut Window, cx: &mut App) {
+    let header_focus = cx.focus_handle();
+    let close_focus = cx.focus_handle();
+    let ok_focus = cx.focus_handle();
+    let initial = header_focus.clone();
+    window.open_dialog(cx, move |dialog, window, _| {
+        let close = close_focus.clone();
+        let ok = ok_focus.clone();
+        let heading = div()
+            .id("write-error-header")
+            .role(Role::Group)
+            .aria_label("Error")
+            .track_focus(&header_focus)
+            .relative()
+            .h(px(24.))
+            .child(
+                div()
+                    .id("write-error-title")
+                    .role(Role::Heading)
+                    .aria_level(2)
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(px(15.5))
+                    .line_height(px(24.))
+                    .child("Error"),
+            )
+            .child(dialog_close(&close_focus));
+        dialog
+            .centered()
+            .width((window.viewport_size().width * 0.9).min(px(480.)))
+            .bg(rgb(0xf4f4f5))
+            .rounded(px(12.))
+            .border_color(rgb(0xdbdbdd))
+            .close_button(false)
+            .title(heading)
+            .button_props(
+                DialogButtonProps::default()
+                    .on_ok(move |_, window, _| close.is_focused(window) || ok.is_focused(window)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .pr(px(40.))
+                            .text_size(px(14.))
+                            .line_height(px(20.))
+                            .text_color(rgb(0x535359))
+                            .child(message.clone()),
+                    )
+                    .child(div().flex().justify_end().child(primary(
+                        button("OK", true, |_, w, cx| w.close_dialog(cx)).track_focus(&ok_focus),
+                    ))),
+            )
+    });
+    initial.focus(window, cx);
 }
 
 pub fn dialog_surface(

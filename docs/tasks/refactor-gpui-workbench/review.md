@@ -335,3 +335,11 @@ Linux 原版曾在 Home 返回后让悬停提示遮住第二行 Merge bilingual 
 552ff08 在 macOS 重新完成两端长 History 回放。此次原版与 GPUI 均显示 315 条，并在 Home 后保留 checkpoint 009，证实此前的 330 并非每次重现。Windows 成功生成固定夹具，GPUI 完成全程。原版首屏截图中两条提交消息都正确，OCR 把 bilingual 的 g 读成 q，首次断言因此退出。回放在这两条完整主题中容许该字形识别差异，仍核验顺序、页尾计数和 Home 后的详情。[macOS 完整回放](macos-long-history/result.json) · [Windows 原版首屏](windows-long-history/tauri-552ff08-atlas-head-failure.png) · [Windows 当次记录](windows-long-history/552ff08-result.json) · [托管执行](https://github.com/Yangshifu1024/GitWave/actions/runs/46281484179)
 
 e2ec32f 的 Windows 和 macOS 托管回放均通过。两平台原版与 GPUI 都可越过第 300 条、读到根提交和 315 的总数，Home 回到顶部时详情继续显示 checkpoint 009。两端 Git 摘要和供预览读取的 catalog 摘要保持一致。原版偶发的 330 和 Linux 连续翻页时的焦点差异仍有各自记录。[Windows 结果](windows-long-history/result.json) · [macOS 结果](macos-long-history/result.json) · [两平台托管回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46282299566)
+
+## 第三十二步 · Changes 的文件级 Stage / Unstage
+
+文件左侧状态图标处理单个文件，分组标题的 Stage / Unstage 处理已标记的路径，Stage All / Unstage All 处理当前分组。按钮调用与桌面原版相同的 Rust 用例，传入发起时的 Workspace、仓库 ID 和路径。原生版按仓库依次执行待办写入，写后重读状态、当前 diff 和健康指标。操作历史在整个会话保留最近 200 条，并显示发起时的仓库与成功或失败结果。
+
+在两套独立的 Linux Atlas 夹具完成七项写入。逐项比对 index 条目与 blob、porcelain、三个文件的字节及 HEAD。两端先取消 README 暂存，再用多选暂存 checklist 和 notes，用行图标暂存 README，然后取消多选项、全组暂存、全组取消和行图标恢复初态。另以测试专用 index.lock 验证失败弹窗、初始 Enter 保持、Tab 后 Enter 关闭、切到干净 Beacon、切回 Atlas 解锁重试并恢复。最终两端都记录 9 条成功和 1 条失败，预览 SQLite 副本和 Git 初始状态通过摘要复核。[索引与错误结果](linux-index-edits/result.json) · [原版暂存结果](linux-index-edits/tauri-stage-all.png) · [原生暂存结果](linux-index-edits/gpui-stage-all.png) · [原版操作历史](linux-index-edits/tauri-failure-and-retry-log.png) · [原生操作历史](linux-index-edits/gpui-failure-and-retry-log.png)
+
+当前 Changes 仍缺少提交编辑区与 More 菜单，导致 Staged 分组的纵向位置及 Stage All 的横向位置与原版不同。错误弹窗已对齐文本和宽度，关闭按钮和背景模糊仍有差异。文件级动作的 macOS、Windows 窗口回放，以及写入仍在执行时切库的受控时序验证待补。

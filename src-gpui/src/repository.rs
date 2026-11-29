@@ -3,15 +3,21 @@ use crate::{
     diff::{self, Patch},
     file_selection::FileGroup,
     history::{History, Repository, icon},
+    locale::{self, changes as text},
     split::{self, Divider, Layout},
 };
 use gitwave_core::{
-    application::use_cases::{DiffPreviewRequest, get_diff_preview, selected_repo_path},
+    application::use_cases::{
+        DiffPreviewRequest, get_diff_preview, selected_repo_path, stage_files, unstage_files,
+    },
     domain::working_copy::{FileChange, FileStatusKind, WorkingCopy},
     infrastructure::git::working_copy,
 };
-use gpui_kit::{prelude::*, *};
-use std::{collections::HashSet, sync::Arc};
+use gpui_kit::{base::Button, component::tooltip::Tooltip, prelude::*, *};
+use std::{
+    collections::{HashSet, VecDeque},
+    sync::Arc,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -74,8 +80,17 @@ fn reconcile(
         .map(Into::into)
 }
 
+#[derive(Default, PartialEq, Eq)]
+enum IndexWrite {
+    #[default]
+    Idle,
+    Writing,
+    Refreshing,
+}
+
 pub struct RepoView {
     target: Repository,
+    label: String,
     history: Entity<History>,
     health: Option<Entity<crate::health::Panel>>,
     layout: Entity<Layout>,
@@ -83,6 +98,10 @@ pub struct RepoView {
     status: Option<WorkingCopy>,
     status_error: Option<String>,
     refreshing: bool,
+    status_request: u64,
+    index_write: IndexWrite,
+    pending_index_edits: VecDeque<(bool, Vec<String>)>,
+    write_error: Option<String>,
     poll: Option<Task<()>>,
     groups: [FileGroup; 2],
     file_count: usize,
@@ -95,17 +114,27 @@ pub struct RepoView {
 }
 
 impl RepoView {
-    pub fn new(target: Repository, layout: Entity<Layout>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        target: Repository,
+        label: String,
+        layout: Entity<Layout>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.observe(&layout, |_, _, cx| cx.notify()).detach();
         let history = cx.new(|cx| History::new(target.clone(), layout.clone(), cx));
         Self {
             target,
+            label,
             history,
             health: None,
             layout,
             mode: Mode::History,
             status: None,
             refreshing: false,
+            status_request: 0,
+            index_write: IndexWrite::Idle,
+            pending_index_edits: VecDeque::new(),
+            write_error: None,
             poll: None,
             groups: Default::default(),
             file_count: 0,
@@ -145,10 +174,12 @@ impl RepoView {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        if self.refreshing {
+        if self.refreshing || self.index_write == IndexWrite::Writing {
             return;
         }
         self.refreshing = true;
+        self.status_request += 1;
+        let request = self.status_request;
         let target = self.target.clone();
         let task = cx.background_executor().spawn(async move {
             let path = selected_repo_path(&target.core, &target.workspace, &target.repo)?;
@@ -157,7 +188,12 @@ impl RepoView {
         cx.spawn(async move |this, cx| {
             let result = task.await;
             _ = this.update(cx, |v, cx| {
+                if v.status_request != request {
+                    return;
+                }
                 v.refreshing = false;
+                let refresh_after_write = v.index_write == IndexWrite::Refreshing;
+                v.index_write = IndexWrite::Idle;
                 match result {
                     Ok(status) => {
                         let selected = v.selected.as_ref().and_then(|s| {
@@ -189,6 +225,7 @@ impl RepoView {
                         v.status = Some(status);
                         v.status_error = None;
                         if v.selected != selected
+                            || (refresh_after_write && v.mode == Mode::Changes)
                             || (v.poll.is_some() && v.mode == Mode::Changes && !v.loading_patch)
                         {
                             v.select(selected, cx);
@@ -206,6 +243,60 @@ impl RepoView {
         .detach();
     }
 
+    fn edit_index(&mut self, staged: bool, paths: Vec<String>, bulk: bool, cx: &mut Context<Self>) {
+        if self.mode != Mode::Changes || paths.is_empty() {
+            return;
+        }
+        if bulk {
+            self.groups[staged as usize].marked.clear();
+        }
+        if self.index_write == IndexWrite::Writing {
+            self.pending_index_edits.push_back((staged, paths));
+            cx.notify();
+        } else {
+            self.start_index_edit(staged, paths, cx);
+        }
+    }
+
+    fn start_index_edit(&mut self, staged: bool, paths: Vec<String>, cx: &mut Context<Self>) {
+        self.index_write = IndexWrite::Writing;
+        // Discard any status read that started before the index changes.
+        self.status_request += 1;
+        self.refreshing = false;
+        // Prevent a preview read in flight from publishing the old index snapshot.
+        self.patch_request += 1;
+        self.loading_patch = false;
+        let repo = self.target.clone();
+        let write = if staged { unstage_files } else { stage_files };
+        let task = cx
+            .background_executor()
+            .spawn(async move { write(&repo.core, &repo.workspace, Some(&repo.repo), paths) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            _ = this.update(cx, |v, cx| {
+                crate::status::record_index_edit(&v.target, &v.label, staged, result.is_ok(), cx);
+                match result {
+                    Ok(()) => {
+                        v.write_error = None;
+                        if let Some(panel) = &v.health {
+                            panel.update(cx, |p, cx| p.invalidate(cx));
+                        }
+                    }
+                    Err(error) => v.write_error = Some(locale::app_error(&error)),
+                }
+                if let Some((staged, paths)) = v.pending_index_edits.pop_front() {
+                    v.start_index_edit(staged, paths, cx);
+                } else {
+                    v.index_write = IndexWrite::Refreshing;
+                    v.refresh(cx);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     fn select(&mut self, selected: Option<Selection>, cx: &mut Context<Self>) {
         self.patch_request += 1;
         let id = self.patch_request;
@@ -216,7 +307,9 @@ impl RepoView {
         self.loading_patch = false;
         self.patch_error = None;
         cx.notify();
-        let Some(file) = selected.filter(|_| self.mode == Mode::Changes) else {
+        let Some(file) =
+            selected.filter(|_| self.mode == Mode::Changes && self.index_write == IndexWrite::Idle)
+        else {
             return;
         };
         self.loading_patch = true;
@@ -384,7 +477,8 @@ impl RepoView {
         let mut files = div().size_full().flex().flex_col();
         for staged in [false, true] {
             let group: Vec<_> = wc.files.iter().filter(|f| f.staged == staged).collect();
-            let name = if staged { "Staged" } else { "Unstaged" };
+            let name = text("section", if staged { "staged" } else { "unstaged" });
+            let action = text("action", if staged { "unstage" } else { "stage" });
             let state = &self.groups[staged as usize];
             let mut list = div()
                 .id(name)
@@ -395,15 +489,22 @@ impl RepoView {
                 .overflow_y_scroll()
                 .track_scroll(&state.scroll);
             if group.is_empty() {
-                list = list.child(div().px_2().py_1().child(if staged {
-                    "No staged changes"
-                } else {
-                    "No unstaged changes"
-                }));
+                list = list.child(div().px_2().py_1().child(text(
+                    "section",
+                    if staged { "noStaged" } else { "noUnstaged" },
+                )));
             }
             for file in &group {
                 let selected = Selection::from(*file);
                 let keyboard = selected.clone();
+                let row_focus = state.handle(&file.path).clone();
+                let tab_stop = state.tab_stop(&file.path);
+                let stage_path = file.path.clone();
+                let stage_label = text(
+                    "fileSection",
+                    if staged { "unstageFile" } else { "stageFile" },
+                )
+                .replace("{{path}}", &file.path);
                 let (letter, tint) = match file.kind {
                     FileStatusKind::Added => ("A", 0x22834c),
                     FileStatusKind::Modified => ("M", 0xa96b12),
@@ -418,18 +519,14 @@ impl RepoView {
                         .role(Role::ListBoxOption)
                         .aria_selected(state.marked.contains(&file.path))
                         .aria_label(file.path.clone())
-                        .track_focus(
-                            &state
-                                .handle(&file.path)
-                                .clone()
-                                .tab_stop(state.tab_stop(&file.path)),
-                        )
+                        .track_focus(&row_focus.clone().tab_stop(tab_stop))
                         .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
-                        .h(px(28.))
+                        .h(px(32.))
                         .flex()
                         .items_center()
                         .gap_2()
-                        .px_2()
+                        .px_3()
+                        .text_size(px(12.))
                         .border_l(px(3.))
                         .border_color(transparent_black())
                         .when(
@@ -442,13 +539,57 @@ impl RepoView {
                         })
                         .child(
                             div()
-                                .font(crate::fonts::mono())
-                                .text_size(px(12.))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(rgb(tint))
-                                .child(letter),
+                                .id("stage-file-tooltip")
+                                .flex_none()
+                                .tooltip(move |w, cx| Tooltip::new(action).build(w, cx))
+                                .child(
+                                    Button::new("stage-file")
+                                        .tab_stop(tab_stop)
+                                        .accessibility_label(stage_label)
+                                        .size(px(20.))
+                                        .rounded(px(4.))
+                                        .font(crate::fonts::mono())
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(rgb(tint))
+                                        .when(!staged, |d| d.opacity(0.8))
+                                        .hover(|d| d.bg(rgb(0xdfdfdf)))
+                                        .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
+                                        .child(letter)
+                                        .on_click(cx.listener(move |v, _, _, cx| {
+                                            cx.stop_propagation();
+                                            v.edit_index(
+                                                staged,
+                                                vec![stage_path.clone()],
+                                                false,
+                                                cx,
+                                            );
+                                        })),
+                                ),
                         )
-                        .child(div().min_w_0().truncate().child(file.path.clone()))
+                        .child(div().flex_1().min_w_0().truncate().child(file.path.clone()))
+                        .when(file.additions > 0 || file.deletions > 0, |d| {
+                            d.child(
+                                div()
+                                    .flex()
+                                    .flex_none()
+                                    .gap(px(6.))
+                                    .font(crate::fonts::mono())
+                                    .when(file.additions > 0, |stats| {
+                                        stats.child(
+                                            div()
+                                                .text_color(rgb(0x22834c))
+                                                .child(format!("+{}", file.additions)),
+                                        )
+                                    })
+                                    .when(file.deletions > 0, |stats| {
+                                        stats.child(
+                                            div()
+                                                .text_color(rgb(0xc53e51))
+                                                .child(format!("-{}", file.deletions)),
+                                        )
+                                    }),
+                            )
+                        })
                         .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| {
                             // The key-down handler applies Space, ranges and modifiers.
                             // GPUI also emits an unmodified click on key-up.
@@ -459,6 +600,9 @@ impl RepoView {
                             v.select(Some(selected.clone()), cx);
                         }))
                         .on_key_down(cx.listener(move |v, e: &KeyDownEvent, w, cx| {
+                            if !row_focus.is_focused(w) {
+                                return;
+                            }
                             let mods = e.keystroke.modifiers;
                             let key = e.keystroke.key.as_str();
                             let group = &mut v.groups[staged as usize];
@@ -471,8 +615,6 @@ impl RepoView {
                             } else if matches!(key, "enter" | "space") {
                                 group.mark(&keyboard.path, mods, key == "space");
                                 v.select(Some(keyboard.clone()), cx);
-                            } else if key == "a" && !mods.shift && (mods.control || mods.platform) {
-                                group.mark_all();
                             } else {
                                 return;
                             }
@@ -482,23 +624,96 @@ impl RepoView {
                         })),
                 );
             }
-            files = files
+            let mut header = div()
+                .id(SharedString::from(format!("{name}-actions")))
+                .px_2()
+                .h(px(36.))
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_1()
+                .text_size(px(12.))
+                .overflow_x_scroll()
                 .child(
                     div()
-                        .px_2()
-                        .h(px(32.))
-                        .flex()
-                        .items_center()
+                        .mr_auto()
+                        .px_1()
+                        .flex_none()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .border_b_1()
-                        .border_color(rgb(0xdbdbdd))
-                        .child(format!("{name} ({})", group.len())),
-                )
-                .child(list);
+                        .text_color(rgb(0x535359))
+                        .child(
+                            text("fileSection", "titleWithCount")
+                                .replace("{{title}}", name)
+                                .replace("{{total}}", &group.len().to_string()),
+                        ),
+                );
+            let all: Vec<_> = group.iter().map(|file| file.path.clone()).collect();
+            let all_action = text("action", if staged { "unstageAll" } else { "stageAll" });
+            header = header.child(index_button(
+                all_action,
+                text("fileSection", "allFilesTooltip"),
+                true,
+                !all.is_empty(),
+                cx.listener(move |v, _, _, cx| v.edit_index(staged, all.clone(), false, cx)),
+            ));
+            let marked: Vec<_> = group
+                .iter()
+                .filter(|file| state.marked.contains(&file.path))
+                .map(|file| file.path.clone())
+                .collect();
+            if !marked.is_empty() {
+                header = header.child(index_button(
+                    action,
+                    text("fileSection", "selectedFilesTooltip"),
+                    false,
+                    true,
+                    cx.listener(move |v, _, _, cx| v.edit_index(staged, marked.clone(), true, cx)),
+                ));
+            }
+            files = files.child(
+                div()
+                    .id(name)
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .when(!staged, |section| {
+                        section.border_b_1().border_color(rgb(0xdbdbdd))
+                    })
+                    .on_key_down(cx.listener(move |v, e: &KeyDownEvent, w, cx| {
+                        let mods = e.keystroke.modifiers;
+                        if e.keystroke.key.eq_ignore_ascii_case("a")
+                            && !mods.shift
+                            && (mods.control || mods.platform)
+                        {
+                            v.groups[staged as usize].mark_all();
+                            w.prevent_default();
+                            cx.stop_propagation();
+                            cx.notify();
+                        }
+                    }))
+                    .child(header)
+                    .child(list),
+            );
         }
         split::panes(Divider::ChangesFiles, &self.layout, files, diff, window, cx)
             .into_any_element()
     }
+}
+
+fn index_button(
+    label: &'static str,
+    tooltip: &'static str,
+    primary: bool,
+    enabled: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let tip = tooltip.replace("{{action}}", label);
+    div()
+        .id(label)
+        .flex_none()
+        .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+        .child(crate::ui::button(label, enabled, on_click).when(primary, crate::ui::primary))
 }
 
 impl Render for RepoView {
@@ -596,6 +811,16 @@ impl Render for RepoView {
         let content = if self.mode == Mode::History {
             self.history.clone().into_any_element()
         } else {
+            if self.write_error.is_some() {
+                cx.defer_in(window, |v, window, cx| {
+                    if v.poll.is_some()
+                        && v.mode == Mode::Changes
+                        && let Some(message) = v.write_error.take()
+                    {
+                        crate::ui::show_error(message, window, cx);
+                    }
+                });
+            }
             self.changes(window, cx)
         };
         let main = div()

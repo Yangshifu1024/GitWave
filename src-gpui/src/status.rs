@@ -1,19 +1,66 @@
 //! Shared session status bar for an idle workbench.
-use crate::locale::label;
+use crate::{
+    history::Repository,
+    locale::{changes, label},
+};
 use gpui_kit::{
-    component::{WindowExt, dialog::Dialog},
+    component::{WindowExt, dialog::Dialog, tooltip::Tooltip},
     prelude::*,
     *,
 };
+use std::collections::VecDeque;
 
 const HISTORY_HEADER: &str = "GitWaveOperationHistory";
 actions!(operation_history, [FocusClose]);
 
+struct OperationEntry {
+    id: usize,
+    at: chrono::DateTime<chrono::Local>,
+    target: String,
+    label: String,
+    operation: &'static str,
+    outcome: &'static str,
+}
+
+#[derive(Default)]
+struct OperationLog {
+    next_id: usize,
+    entries: VecDeque<OperationEntry>,
+}
+
+impl Global for OperationLog {}
+
 pub fn init(cx: &mut App) {
+    cx.set_global(OperationLog::default());
     cx.bind_keys([
         KeyBinding::new("tab", FocusClose, Some(HISTORY_HEADER)),
         KeyBinding::new("shift-tab", FocusClose, Some(HISTORY_HEADER)),
     ]);
+}
+
+pub fn record_index_edit(
+    repo: &Repository,
+    name: &str,
+    unstage: bool,
+    succeeded: bool,
+    cx: &mut App,
+) {
+    let log = cx.global_mut::<OperationLog>();
+    log.next_id += 1;
+    log.entries.push_front(OperationEntry {
+        id: log.next_id,
+        at: chrono::Local::now(),
+        target: format!("{} / {}", repo.workspace, repo.repo),
+        label: name.to_owned(),
+        operation: changes("action", if unstage { "unstage" } else { "stage" }),
+        outcome: if succeeded {
+            label("Succeeded", "成功")
+        } else {
+            label("Failed", "失败")
+        },
+    });
+    log.entries.truncate(200);
+    cx.refresh_windows();
 }
 
 pub fn idle_footer(branch: Option<&str>) -> impl IntoElement + use<> {
@@ -72,13 +119,14 @@ pub fn idle_footer(branch: Option<&str>) -> impl IntoElement + use<> {
                     let close_focus = cx.focus_handle();
                     let entry_focus = cx.focus_handle();
                     let header_focus = entry_focus.clone();
-                    window.open_dialog(cx, move |dialog, window, _| {
+                    window.open_dialog(cx, move |dialog, window, cx| {
                         history_dialog(
                             dialog,
                             log_title,
                             &header_focus,
                             close_focus.clone(),
                             window,
+                            &cx.global::<OperationLog>().entries,
                         )
                     });
                     entry_focus.focus(window, cx);
@@ -92,30 +140,9 @@ fn history_dialog(
     header_focus: &FocusHandle,
     close_focus: FocusHandle,
     window: &Window,
+    entries: &VecDeque<OperationEntry>,
 ) -> Dialog {
     let empty = label("No operations in this session.", "本次会话还没有操作。");
-    let close = gpui_kit::base::DialogClose::new()
-        .absolute()
-        .right_0()
-        .top_0()
-        .trigger(|button| {
-            button
-                .track_focus(&close_focus)
-                .size(px(24.))
-                .cursor_pointer()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .bg(rgb(0xdfdfdf))
-                .hover(|d| d.bg(rgb(0xd2d2d4)))
-                .child(
-                    svg()
-                        .path("icons/x.svg")
-                        .size(px(14.))
-                        .text_color(rgb(0x85858b)),
-                )
-        });
     let tab_target = close_focus.clone();
     let header = div()
         .id("operation-history-header")
@@ -139,7 +166,7 @@ fn history_dialog(
                 .font_weight(FontWeight::MEDIUM)
                 .child(title),
         )
-        .child(close);
+        .child(crate::ui::dialog_close(&close_focus));
     dialog
         .centered()
         .width((window.viewport_size().width * 0.9).min(px(640.)))
@@ -153,15 +180,51 @@ fn history_dialog(
                 .on_ok(move |_, window, _| close_focus.is_focused(window)),
         )
         .title(header)
-        .child(
-            div()
-                .id("log-empty-message")
-                .role(Role::Paragraph)
-                .aria_label(empty)
-                .mt(px(3.))
-                .text_size(px(13.25))
-                .line_height(px(20.))
-                .text_color(rgb(0x85858b))
-                .child(empty),
-        )
+        .when(entries.is_empty(), |d| {
+            d.child(
+                div()
+                    .id("log-empty-message")
+                    .role(Role::Paragraph)
+                    .aria_label(empty)
+                    .mt(px(3.))
+                    .text_size(px(13.25))
+                    .line_height(px(20.))
+                    .text_color(rgb(0x85858b))
+                    .child(empty),
+            )
+        })
+        .when(!entries.is_empty(), |d| {
+            d.child(
+                div()
+                    .id("operation-entries")
+                    .role(Role::List)
+                    .max_h(window.viewport_size().height * 0.55)
+                    .overflow_y_scroll()
+                    .children(entries.iter().map(|entry| {
+                        let target = entry.target.clone();
+                        div()
+                            .id(entry.id)
+                            .role(Role::ListItem)
+                            .flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .py_1()
+                            .text_size(px(12.))
+                            .child(
+                                entry
+                                    .at
+                                    .format(label("%-I:%M:%S %p", "%H:%M:%S"))
+                                    .to_string(),
+                            )
+                            .child(
+                                div()
+                                    .id("operation-repository")
+                                    .tooltip(move |w, cx| Tooltip::new(target.clone()).build(w, cx))
+                                    .child(entry.label.clone()),
+                            )
+                            .child(div().font_weight(FontWeight::BOLD).child(entry.operation))
+                            .child(entry.outcome)
+                    })),
+            )
+        })
 }

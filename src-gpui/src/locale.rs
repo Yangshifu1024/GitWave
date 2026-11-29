@@ -54,6 +54,13 @@ pub fn health(key: &str) -> &'static str {
         .expect("bundled health message")
 }
 
+pub fn changes(section: &str, key: &str) -> &'static str {
+    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    TEXT.get_or_init(|| messages!("changes"))["changes"][section][key]
+        .as_str()
+        .expect("bundled Changes message")
+}
+
 pub fn app_error(error: &gitwave_core::domain::error::AppError) -> String {
     static ERRORS: std::sync::OnceLock<[serde_json::Value; 3]> = std::sync::OnceLock::new();
     let catalogs = ERRORS.get_or_init(|| {

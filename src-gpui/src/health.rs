@@ -63,6 +63,11 @@ impl Panel {
         self.refresh(cx);
     }
 
+    pub fn invalidate(&mut self, cx: &mut Context<Self>) {
+        self.query = None;
+        self.refresh(cx);
+    }
+
     fn refresh(&mut self, cx: &mut Context<Self>) {
         if !self.active || self.query.is_some() {
             return;

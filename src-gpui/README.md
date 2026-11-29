@@ -1,12 +1,12 @@
 # GitWave GPUI 工作台预览
 
-此入口使用 GPUI Kit 0.11.0 和共享的 `gitwave-core`，供 v0.12.2 的桌面对照测试使用。现阶段可从 Workspace 切换仓库、翻页浏览 History、查看提交及其文件 diff，或进入 Changes 浏览真实 index 和工作树差异。稳定版仍由 Tauri 入口构建。
+此入口使用 GPUI Kit 0.11.0 和共享的 `gitwave-core`，供 v0.12.2 的桌面对照测试使用。可从 Workspace 切换仓库、翻页浏览 History、查看提交及文件 diff，并在 Changes 中暂存或取消暂存文件。稳定版仍由 Tauri 入口构建。
 
 ## 运行
 
 安装 GPUI Kit 的平台构建依赖和 GitWave Rust 核心所需的 Git、TLS、系统凭证库依赖。[GPUI Kit 安装指南](https://gpui-kit.com/docs/installation) · [项目构建说明](../CONTRIBUTING.md)
 
-从已有测试 Workspace 创建一致的数据库副本。在 SQLite CLI 中打开 GitWave 的 `state.db` 后执行 `.backup replay.db`，即可包含已提交到 WAL 的记录。副本中的仓库路径仍指向本机工作树。回放夹具提供两份有固定内容的仓库。[测试数据与操作步骤](../docs/tasks/refactor-gpui-workbench/baseline.md)
+从已有测试 Workspace 创建一致的数据库副本。在 SQLite CLI 中打开 GitWave 的 `state.db` 后执行 `.backup replay.db`，即可包含已提交到 WAL 的记录。副本中的仓库路径仍指向本机工作树，Changes 的暂存操作会修改这些仓库的 Git index。回放夹具提供两份有固定内容的仓库。[测试数据与操作步骤](../docs/tasks/refactor-gpui-workbench/baseline.md)
 
 从项目根目录运行，传入副本的实际路径。
 
@@ -35,7 +35,7 @@ cargo build --locked --manifest-path src-gpui/Cargo.toml
 
 代码字体随预览打包。其 Roboto Mono regular / medium 与前端来自同一份锁定的 `@fontsource/roboto-mono`，六组字符子集合并为两份 TrueType。更新前端字体依赖时，运行 `pnpm install --frozen-lockfile` 后，用安装了 fontTools 4.61.1 的 Python 执行 `python src-gpui/assets/roboto-mono/build.py`。日常原生构建直接使用已提交的字体。[字体授权](assets/roboto-mono/OFL.txt)
 
-本入口仍处于只读数据通路验证阶段。三端界面与交互原样复刻按迁移方案逐项验收。[迁移计划](../docs/tasks/refactor-gpui-workbench/plan.md)
+三端界面与交互按迁移方案逐项验收。各步骤的回放结果与剩余差异记录在交付报告中。[迁移计划](../docs/tasks/refactor-gpui-workbench/plan.md) · [交付报告](../docs/tasks/refactor-gpui-workbench/review.md)
 
 History 按系统时区取日，再按区域选择历法和数字系统。公历和波斯历的年月日顺序、补零、纪元文字来自 Linux 基准 WebKitGTK（JavaScriptCore 2.54.3），包括显式指定 ISO 或波斯历的情况。原生构建直接读取约 8 KiB 的已提交数据。更新规则时，在装有基准 JavaScriptCore 的 Linux 环境运行下列命令，参数为本地 CLDR 语言标签清单。[CLDR 49.0.0 标签清单](https://raw.githubusercontent.com/unicode-org/cldr-json/49.0.0/cldr-json/cldr-core/availableLocales.json) · [数据授权](assets/history-dates/LICENSE)
 
