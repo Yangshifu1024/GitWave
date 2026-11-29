@@ -117,6 +117,17 @@ def replay(handle, pid, screenshot, capture, *, atlas, result, server):
         center = crop(frame, (393, label - 3, 401, label + 4)).convert("RGB")
         return any(r < 70 and 90 < g < 185 and b > 205 for r, g, b in center.getdata())
 
+    def entered_username(frame):
+        # The password placeholder locates the username input above it, even
+        # when window chrome changes the center of the confirmation surface.
+        tokens = [round(y) for word, _, y in at_scale(frame, (387, 327, 625, 483))
+                  if word == "token"]
+        if tokens:
+            y = max(tokens)
+            field = (389, y - 54, 640, y - 22)
+            if USERNAME in ocr_text(crop(frame, field), mode=7):
+                return field
+
     def open_log():
         if sys.platform == "darwin":
             press_mac_footer(pid)
@@ -140,7 +151,7 @@ def replay(handle, pid, screenshot, capture, *, atlas, result, server):
     press("enter")
     expect("beacon", history, "beacon ready")
     click("atlas")
-    expect("atlas", history, "review bilingual")
+    expect("atlas", history, "review", "wording")
 
     git(atlas, "clone", "--quiet", "--branch", "main", str(bare), str(writer))
     (writer / "remote-only.txt").write_text("Synthetic upstream edit\n", encoding="utf-8")
@@ -159,7 +170,7 @@ def replay(handle, pid, screenshot, capture, *, atlas, result, server):
     expect("empty-enter", prompt, "authentication required", "access token")
     assert initial_requests == server.requests
     press("escape")
-    expect("dismissed", history, "review bilingual")
+    expect("dismissed", history, "review", "wording")
     open_log()
     expect("cancelled-history", log, "atlas fetch cancelled")
     press("escape")
@@ -169,6 +180,9 @@ def replay(handle, pid, screenshot, capture, *, atlas, result, server):
     expect("retry-prompt", prompt, "authentication required", "access token")
     wait("remember-default", remembering)
     type_text(USERNAME, press)
+    # Clipboard paste returns before Windows has dispatched the input event.
+    # Wait for the form before replacing the clipboard with the fixture token.
+    username_field = wait("username-entered", entered_username)
     press("tab")
     type_text(TOKEN, press)
     press("tab")
@@ -176,8 +190,10 @@ def replay(handle, pid, screenshot, capture, *, atlas, result, server):
     wait("remember-unchecked", lambda frame: remembering(frame) is False)
     press("tab")
     press("tab")
-    before_submit = expect("before-submit", prompt, "authentication required", USERNAME)
-    assert TOKEN not in before_submit, "The access token is visible in the form"
+    expect("before-submit", prompt, "authentication required")
+    frame = capture(handle)
+    assert USERNAME in ocr_text(crop(frame, username_field), mode=7)
+    assert TOKEN not in ocr_text(crop(frame, prompt)), "The access token is visible in the form"
     assert not any(req["credentials_supplied"] for req in server.requests)
     press("enter")
     expect("updated-history", history, "advance synthetic upstream")

@@ -557,3 +557,9 @@ Linux 原版在干净的 Atlas 仓库从标题栏打开 Pull。确认框默认�
 ## 第五十六步 · Pull 仓库绑定
 
 共享 Pull 用例可以接收显式的 Workspace 仓库 ID，并在当前同步锁内解析该仓库。Tauri 保留现有活动仓库入口。双仓库回归测试把 Beacon 设为 catalog 的活动仓库，再显式拉取 Atlas。Atlas 的 HEAD、`origin/main` 和工作树随远程快进；Beacon 及 catalog 的活动仓库保持原值。未知 ID 在访问远程前返回仓库不存在错误。
+
+## 第五十七步 · Fetch 凭证托管回放与 Windows 输入修订
+
+242b25f 的 macOS 15 arm64 回放通过。两端均通过键盘取消，再按键盘流程提交仿真凭证并更新同一 Atlas 跟踪引用。操作历史各有且仅有一条取消和一条成功记录，工作树、index、Beacon 与 GPUI 所用 catalog 均保持原值。[macOS 结果](macos-fetch-auth/first-run-result.json) · [原版操作历史](macos-fetch-auth/first-run-tauri-succeeded-history.png) · [GPUI 操作历史](macos-fetch-auth/first-run-gpui-succeeded-history.png)
+
+同轮 Windows 原版已打开 Atlas，OCR 将 `bilingual` 误读，阻断后续输入。GPUI 已显示凭证框，失败图里用户名和令牌都接收了第二份仿真输入。脚本现在用稳定的标题词识别 Atlas，并等待第一份输入实际出现在用户名框后，再替换剪贴板并粘贴令牌。修订后的 Linux 两端回放通过，Windows 待重跑。[Windows 首轮结果](windows-fetch-auth/first-run-result.json) · [原版界面](windows-fetch-auth/first-run-tauri-atlas-failure.png) · [仿真输入失败](windows-fetch-auth/first-run-gpui-before-submit-failure.png) · [托管执行](https://github.com/Yangshifu1024/GitWave/actions/runs/46303603800)
