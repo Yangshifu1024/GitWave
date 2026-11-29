@@ -80,6 +80,15 @@ pub fn gitignore(key: &str) -> &'static str {
         .expect("bundled Gitignore editor message")
 }
 
+pub fn conflicts(key: &str) -> &'static str {
+    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    let root = &TEXT.get_or_init(|| messages!("conflicts"))["conflicts"];
+    key.split('.')
+        .fold(root, |entry, part| &entry[part])
+        .as_str()
+        .expect("bundled conflict message")
+}
+
 pub fn app_error(error: &gitwave_core::domain::error::AppError) -> String {
     static ERRORS: std::sync::OnceLock<[serde_json::Value; 3]> = std::sync::OnceLock::new();
     let catalogs = ERRORS.get_or_init(|| {

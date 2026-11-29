@@ -1,6 +1,6 @@
 //! Native navigation and working copy for one pinned Workspace repository.
 use crate::{
-    composer,
+    composer, conflicts,
     diff::{self, Patch},
     discard, file_context,
     file_selection::FileGroup,
@@ -114,6 +114,7 @@ pub struct RepoView {
     target: Repository,
     label: String,
     history: Entity<History>,
+    conflicts: Entity<conflicts::Panel>,
     health: Option<Entity<crate::health::Panel>>,
     layout: Entity<Layout>,
     mode: Mode,
@@ -150,10 +151,14 @@ impl RepoView {
     ) -> Self {
         cx.observe(&layout, |_, _, cx| cx.notify()).detach();
         let history = cx.new(|cx| History::new(target.clone(), layout.clone(), cx));
+        let owner = cx.weak_entity();
+        let conflicts = cx.new(|cx| conflicts::Panel::new(target.clone(), owner, cx));
+        cx.observe(&conflicts, |_, _, cx| cx.notify()).detach();
         Self {
             target,
             label,
             history,
+            conflicts,
             health: None,
             layout,
             mode: Mode::History,
@@ -185,6 +190,7 @@ impl RepoView {
     pub fn deactivate(&mut self, cx: &mut Context<Self>) {
         self.file_context = None;
         self.poll = None;
+        self.conflicts.update(cx, |panel, cx| panel.deactivate(cx));
         if let Some(panel) = &self.health {
             panel.update(cx, |p, cx| p.deactivate(cx));
         }
@@ -193,6 +199,7 @@ impl RepoView {
     }
 
     pub fn activate(&mut self, cx: &mut Context<Self>) {
+        self.conflicts.update(cx, |panel, cx| panel.activate(cx));
         if let Some(panel) = &self.health {
             panel.update(cx, |p, cx| p.activate(cx));
         }
@@ -335,6 +342,29 @@ impl RepoView {
             self.refresh(cx);
             cx.notify();
         }
+    }
+
+    pub(crate) fn conflicts(&self) -> &Entity<conflicts::Panel> {
+        &self.conflicts
+    }
+
+    pub(crate) fn begin_conflict_write(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.poll.is_none() || !self.can_start_index_write() {
+            return false;
+        }
+        self.begin_write();
+        cx.notify();
+        true
+    }
+
+    pub(crate) fn finish_conflict_write(&mut self, succeeded: bool, cx: &mut Context<Self>) {
+        if succeeded {
+            self.history.update(cx, |history, cx| history.reload(cx));
+            if let Some(panel) = &self.health {
+                panel.update(cx, |panel, cx| panel.invalidate(cx));
+            }
+        }
+        self.refresh_after_write(cx);
     }
 
     pub(crate) fn is_partial_target(&self, path: &str, staged: bool) -> bool {
@@ -1329,6 +1359,15 @@ fn index_button(
 
 impl Render for RepoView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.conflicts.read(cx).is_open() {
+            let branch = self.status.as_ref().map(|wc| wc.branch.as_str());
+            return div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(div().flex_1().min_h_0().child(self.conflicts.clone()))
+                .child(crate::status::idle_footer(branch, cx));
+        }
         let hidden = self.layout.read(cx).sidebar_hidden;
         let focused = self.layout.read(cx).focused;
         if self.file_context.as_ref().is_some_and(|menu| {
@@ -1437,7 +1476,14 @@ impl Render for RepoView {
                     }
                 });
             }
-            self.changes(window, cx)
+            let changes = self.changes(window, cx);
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .children(conflicts::changes_banner(&self.conflicts, cx))
+                .child(div().flex_1().min_h_0().child(changes))
+                .into_any_element()
         };
         let main = div()
             .size_full()

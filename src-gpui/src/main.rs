@@ -2,6 +2,7 @@
 
 mod commit_header;
 mod composer;
+mod conflicts;
 mod data;
 mod diff;
 mod discard;
@@ -172,7 +173,10 @@ impl Workbench {
                 .filter(|name| !name.is_empty())
                 .unwrap_or(&repo.path)
                 .to_owned();
-            cx.new(|cx| RepoView::new(target, label, self.layout.clone(), cx))
+            let view = cx.new(|cx| RepoView::new(target, label, self.layout.clone(), cx));
+            let conflicts = view.read(cx).conflicts().clone();
+            cx.observe(&conflicts, |_, _, cx| cx.notify()).detach();
+            view
         });
         view.update(cx, |v, cx| v.activate(cx));
         cx.notify();
@@ -195,6 +199,9 @@ impl Render for Workbench {
             .active
             .and_then(|i| self.sessions.get(&(self.workspace?, i)))
             .cloned();
+        let merge_banner = active
+            .as_ref()
+            .and_then(|view| conflicts::banner(view.read(cx).conflicts(), cx));
         div()
             .size_full()
             .flex()
@@ -206,6 +213,7 @@ impl Render for Workbench {
             .text_size(px(12.))
             .text_color(rgb(0x1b1b1d))
             .child(toolbar)
+            .children(merge_banner)
             .children(tabs)
             .child(
                 div()
@@ -241,6 +249,7 @@ fn main() -> Result<()> {
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            conflicts::init(cx);
             discard::init(cx);
             gitignore_editor::init(cx);
             ui::init(cx);

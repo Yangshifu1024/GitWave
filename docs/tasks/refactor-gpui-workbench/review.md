@@ -336,6 +336,8 @@ Linux 原版曾在 Home 返回后让悬停提示遮住第二行 Merge bilingual 
 
 e2ec32f 的 Windows 和 macOS 托管回放均通过。两平台原版与 GPUI 都可越过第 300 条、读到根提交和 315 的总数，Home 回到顶部时详情继续显示 checkpoint 009。两端 Git 摘要和供预览读取的 catalog 摘要保持一致。原版偶发的 330 和 Linux 连续翻页时的焦点差异仍有各自记录。[Windows 结果](windows-long-history/result.json) · [macOS 结果](macos-long-history/result.json) · [两平台托管回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46282299566)
 
+8f33cc8 的 macOS 工作区回放再次读到原版 History 页尾显示 330 条。托管截图中也能看到 330，回放仍按 315 条的夹具基准判定失败。[失败作业与截图制品](https://github.com/Yangshifu1024/GitWave/actions/runs/46294313237/job/141444706072)
+
 ## 第三十二步 · Changes 的文件级 Stage / Unstage
 
 文件左侧状态图标处理单个文件，分组标题的 Stage / Unstage 处理已标记的路径，Stage All / Unstage All 处理当前分组。按钮调用与桌面原版相同的 Rust 用例，传入发起时的 Workspace、仓库 ID 和路径。原生版按仓库依次执行待办写入，写后重读状态、当前 diff 和健康指标。操作历史在整个会话保留最近 200 条，并显示发起时的仓库与成功或失败结果。
@@ -441,3 +443,11 @@ ef5822c 的首次托管回放记录了三项识别差异。Windows 原版弹窗�
 `node fixture.mjs <新目录> --merge-conflict` 生成 Atlas 的可重复合并冲突，固定 HEAD 为 c91032b。该夹具让 conflict-demo.txt 在 index 保有 base、ours、theirs 三个阶段。原有 315 提交夹具也已重新生成核对。
 
 Linux 原版在顶部显示合并状态。点 Resolve 后进入独立的冲突工作区。选中文件载入三个版本和带标记的工作树内容。Use ours 和 Use theirs 只更新编辑器，未改变三个 index 阶段。Esc 在草稿有改动时弹出确认，取消可返回编辑。Mark resolved 后只保留暂存的 incoming 行，HEAD 与 MERGE_HEAD 保留。Abort merge 恢复 local 行并关闭合并状态。[Git 记录](linux-conflict-baseline/result.json) · [顶部提示](linux-conflict-baseline/tauri-merge-banner.png) · [冲突工作区](linux-conflict-baseline/tauri-conflict-file-loaded.png) · [草稿确认](linux-conflict-baseline/tauri-dirty-close.png) · [已处理状态](linux-conflict-baseline/tauri-resolved-banner.png)
+
+### 原生文本冲突工作区
+
+Linux 以两套独立的 Atlas 和 Beacon 回放打开冲突、选用双方内容、取消草稿关闭、标记已解决和中止合并。两端三个阶段的初始 index、解决后的 index 以及中止后的 index 逐项相同，HEAD、Beacon 和预览 catalog 保留原值。[双端回放](linux-merge-conflict/result.json) · [原生顶部提示](linux-merge-conflict/gpui-merge-banner.png) · [原生冲突工作区](linux-merge-conflict/gpui-conflict-file-loaded.png) · [原生草稿确认](linux-merge-conflict/gpui-dirty-close.png)
+
+原生 Mark resolved 在取得 Git index 写锁后再验证阶段对象、模式和工作文件。额外回放检查既有 index.lock 和对象库写入失败，冲突文件与 index 字节保持原值。外部结束合并会关闭失效的草稿提示。原生 Abort merge 使用系统 Git 的 merge --abort，另行验证了无关 README 编辑在中止后保留。文本编辑入口拒绝非 UTF-8 与非普通文本冲突。
+
+Linux 1200 × 800 的冲突工作区已对照。三方预览高度、编辑区域首行、按钮图标和冲突行着色仍有差异。原版 Preview prompt 和 Explain 的交互、macOS 与 Windows 的冲突场景以及合并提交的三端回放待验收。[原版冲突文件](linux-merge-conflict/tauri-conflict-file-loaded.png) · [原生冲突文件](linux-merge-conflict/gpui-conflict-file-loaded.png)
