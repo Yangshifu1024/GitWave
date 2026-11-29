@@ -645,3 +645,9 @@ Linux 原版确认框默认显示 Remote `origin`、Branch `main`、To `origin/m
 ## 第七十一步 · Stash 保存托管回放入口
 
 `capture-startup.py --workspace-menu --stash-save` 在独立夹具对照 Esc、草稿保留、Enter 保存和选中未跟踪文件后点击保存。除了 UI，回放检查两个 stash 的第一父提交和原 HEAD 一致，第二父提交的树与原 index 一致，以及第三父提交只在包含未跟踪文件时出现。Atlas 的引用、暂存区和工作树按步骤检查，Beacon 与预览数据库保持原值。Linux 双端通过，Windows 与 macOS 已纳入托管矩阵。共享状态栏取样后，Linux 的双端 Push 回放也通过。[回放入口](stash_save_replay.py) · [Linux 结果](linux-stash/portable-result.json)
+
+## 第七十二步 · Stash 侧栏、详情和删除取消的原版基准
+
+Linux v0.12.2 的有条目 Stash 区域默认展开。通过 View 打开详情，左侧显示 README.md、docs/checklist.txt 和 notes.txt，右侧默认显示 README.md 的改动。点选 notes.txt 后显示未跟踪的文件及其新增内容。[侧栏](linux-stash-detail-baseline/tauri-stash-list.png) · [详情](linux-stash-detail-baseline/tauri-stash-detail.png) · [未跟踪文件](linux-stash-detail-baseline/tauri-stash-untracked-diff.png)
+
+从详情打开 Delete，确认框列出三个文件。初始 Enter 按下 Cancel，返回 notes.txt 的 diff；stash、Atlas 的 HEAD 和工作树以及 Beacon 的引用保持原值。[删除确认](linux-stash-detail-baseline/tauri-stash-delete-confirmation.png) · [回放结果](linux-stash-detail-baseline/result.json)
