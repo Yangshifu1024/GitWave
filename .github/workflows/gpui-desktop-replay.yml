@@ -17,6 +17,7 @@ on:
       - "docs/tasks/refactor-gpui-workbench/pull_replay.py"
       - "docs/tasks/refactor-gpui-workbench/push_replay.py"
       - "docs/tasks/refactor-gpui-workbench/stash_save_replay.py"
+      - "docs/tasks/refactor-gpui-workbench/stash_detail_replay.py"
       - "docs/tasks/refactor-gpui-workbench/replay_display.py"
       - "docs/tasks/refactor-gpui-workbench/workspace_menu_replay.py"
       - "docs/tasks/refactor-gpui-workbench/workspace_selection_replay.py"
@@ -26,6 +27,7 @@ on:
       - "docs/tasks/refactor-gpui-workbench/history_replay.py"
       - "docs/tasks/refactor-gpui-workbench/merge_conflict_replay.py"
       - "src-gpui/src/history.rs"
+      - "src-gpui/src/diff.rs"
       - "src-gpui/src/composer.rs"
       - "src-gpui/src/discard.rs"
       - "src-gpui/src/file_context.rs"
@@ -40,10 +42,13 @@ on:
       - "src-gpui/src/pull_dialog.rs"
       - "src-gpui/src/push_dialog.rs"
       - "src-gpui/src/stash_dialog.rs"
+      - "src-gpui/src/stash_detail.rs"
+      - "src-gpui/src/stash_panel.rs"
       - "src-gpui/src/repository.rs"
       - "src-tauri/core/src/infrastructure/git/health.rs"
       - "src-tauri/core/src/infrastructure/git/conflict.rs"
       - "src-tauri/core/src/infrastructure/git/credentials.rs"
+      - "src-tauri/core/src/infrastructure/git/diff_preview.rs"
       - "src-tauri/core/src/infrastructure/git/partial.rs"
       - "src-tauri/core/src/infrastructure/git/remote.rs"
       - "src-tauri/core/src/infrastructure/git/stash.rs"
@@ -62,7 +67,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, windows-latest]
-        scenario: [workspace-selection, index-edit, commit-composer, partial-stage, file-context, gitignore-editor, merge-conflict, finish-merge, conflict-ai, fetch-auth, pull, push, stash-save]
+        scenario: [workspace-selection, index-edit, commit-composer, partial-stage, file-context, gitignore-editor, merge-conflict, finish-merge, conflict-ai, fetch-auth, pull, push, stash-save, stash-detail]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:

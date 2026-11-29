@@ -683,3 +683,7 @@ Linux v0.12.2 从详情执行 Apply 后保留详情和 stash 条目，工作树�
 ## 第七十八步 · macOS Stash 保存托管回放结果
 
 `f50f16c` 的 macOS v0.12.2 和 GPUI 回放均通过。对照了 Esc、重开时保留说明和选项、Enter 保存，以及包含未跟踪文件的保存路径。产物记录了两次 stash OID，并确认原 HEAD、Beacon 和预览数据库保持原值。[托管结果](linux-stash/hosted-result.json) · [macOS 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46310042269/job/141494136656)
+
+## 第七十九步 · Stash 详情托管回放入口
+
+`capture-startup.py --workspace-menu --stash-detail` 对照侧栏展开、默认 README.md 补丁、未跟踪文件 notes.txt 和 payload.txt 的大预览。切至 Beacon 时同时确认历史和静态 Stash 标题，无 Atlas 条目。回放前后核对两个仓库的 HEAD、引用、完整 stash 列表、index 和工作树，以及 GPUI 使用的预览数据库。Linux 双端通过，Windows、macOS 已加入矩阵。共享 diff 的逻辑或渲染变动会触发该回放。[回放入口](stash_detail_replay.py) · [Linux 结果](linux-stash-detail/portable-result.json)
