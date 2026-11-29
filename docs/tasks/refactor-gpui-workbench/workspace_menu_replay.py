@@ -12,7 +12,8 @@ from PIL import ImageChops, ImageOps
 
 
 def controls(handle, pid, baseline):
-    # Window-local logical coordinates measured in the v0.12.2 and GPUI toolbars.
+    # Positions inside the workbench, in logical pixels before the OS title bar.
+    workbench_points = {"health": (65, 182), "atlas": (32, 55), "history": (355, 122)}
     if sys.platform == "linux":
         def check_focus():
             active = subprocess.check_output(["xdotool", "getactivewindow"], text=True).strip()
@@ -21,8 +22,8 @@ def controls(handle, pid, baseline):
 
         def click(target="workspace"):
             x, y = (345 if baseline else 65), 20
-            if target == "health":
-                x, y = 65, 182
+            if target in workbench_points:
+                x, y = workbench_points[target]
             if target == "footer":
                 geometry = subprocess.check_output(
                     ["xdotool", "getwindowgeometry", "--shell", handle], text=True
@@ -38,7 +39,8 @@ def controls(handle, pid, baseline):
 
         def press(key):
             name = {"enter": "Return", "escape": "Escape", "down": "Down", "g": "g", "o": "o",
-                    "tab": "Tab", "space": "space"}[key]
+                    "tab": "Tab", "space": "space", "home": "Home", "end": "End",
+                    "pageup": "Prior", "pagedown": "Next"}[key]
             check_focus()
             subprocess.run(["xdotool", "key", name], check=True)
 
@@ -53,8 +55,8 @@ def controls(handle, pid, baseline):
                 win32gui.SetForegroundWindow(handle)
             scale = ctypes.windll.user32.GetDpiForWindow(handle) / 96
             x, y = (345 if baseline else 65), 20
-            if target == "health":
-                x, y = 65, 182
+            if target in workbench_points:
+                x, y = workbench_points[target]
             pos = (round(x * scale), round(y * scale))
             if target == "footer":
                 pos = (round(100 * scale), win32gui.GetClientRect(handle)[3] - round(16 * scale))
@@ -87,9 +89,12 @@ def controls(handle, pid, baseline):
                 "escape": win32con.VK_ESCAPE,
                 "down": win32con.VK_DOWN, "g": ord("G"), "o": ord("O"),
                 "tab": win32con.VK_TAB, "space": win32con.VK_SPACE,
+                "home": win32con.VK_HOME, "end": win32con.VK_END,
+                "pageup": win32con.VK_PRIOR, "pagedown": win32con.VK_NEXT,
             }[key]
-            win32api.keybd_event(code, 0, 0, 0)
-            win32api.keybd_event(code, 0, win32con.KEYEVENTF_KEYUP, 0)
+            flags = win32con.KEYEVENTF_EXTENDEDKEY if key in ("home", "end", "down", "pageup", "pagedown") else 0
+            win32api.keybd_event(code, 0, flags, 0)
+            win32api.keybd_event(code, 0, flags | win32con.KEYEVENTF_KEYUP, 0)
 
     else:
         import Quartz
@@ -135,8 +140,9 @@ def controls(handle, pid, baseline):
             bounds = entries[0]["kCGWindowBounds"]
             if target == "footer":
                 point = (bounds["X"] + 100, bounds["Y"] + bounds["Height"] - 16)
-            elif target == "health":
-                point = (bounds["X"] + 65, bounds["Y"] + (180 if baseline else 210))
+            elif target in workbench_points:
+                x, y = workbench_points[target]
+                point = (bounds["X"] + x, bounds["Y"] + y + (0 if baseline else 28))
             else:
                 point = (bounds["X"] + (120 if baseline else 65),
                          bounds["Y"] + (18 if baseline else 48))
@@ -163,11 +169,10 @@ def controls(handle, pid, baseline):
             if front_pid() != pid:
                 raise RuntimeError(f"Cannot type into the target window: {input_diagnostics()}")
             code = {"enter": 36, "escape": 53, "down": 125, "g": 5, "o": 31,
-                    "tab": 48, "space": 49}[key]
+                    "tab": 48, "space": 49, "home": 115, "end": 119, "pageup": 116, "pagedown": 121}[key]
             for down in (True, False):
                 event = Quartz.CGEventCreateKeyboardEvent(None, code, down)
-                # The scenario uses bare keys. A new null-source event can inherit
-                # modifier flags from the hosted session on either edge.
+                # A new null-source event can inherit unrelated host modifiers.
                 flags = Quartz.CGEventGetFlags(event)
                 if down and key in ("tab", "enter", "escape", "space"):
                     print(f"Quartz replay {key}: initial flags={flags:#x}", flush=True)

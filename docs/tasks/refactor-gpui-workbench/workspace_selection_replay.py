@@ -9,14 +9,15 @@ import sys
 import time
 from contextlib import closing
 from functools import partial
+from pathlib import Path
 
 from PIL import ImageStat
 
+from history_replay import atlas_state, navigate as navigate_history
 from workspace_menu_replay import controls, mac_window_width, menu_region, menu_text, ocr_text
 
 
 def seed_catalog(database, root):
-    root.mkdir(exist_ok=False)
     git_env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
     git_env.update(
         GIT_CONFIG_NOSYSTEM="1",
@@ -31,6 +32,9 @@ def seed_catalog(database, root):
         if any(db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
                for table in ("workspaces", "repos")):
             raise RuntimeError("The selection fixture requires the newly created empty catalog")
+        # The shared fixture atomically claims a new directory. Its 315-commit
+        # Atlas and clean Beacon are the same data used for the Linux baseline.
+        subprocess.run(["node", Path(__file__).with_name("fixture.mjs"), root], check=True, env=git_env)
         for index, (workspace, names) in enumerate(
             (("GPUI Replay", ("Atlas", "Beacon")), ("Observatory", ("Aurora", "Comet")))
         ):
@@ -42,18 +46,19 @@ def seed_catalog(database, root):
             )
             for position, name in enumerate(names):
                 path = root / name
-                subprocess.run(
-                    ["git", "init", "--quiet", "--initial-branch=main", path],
-                    check=True, env=git_env,
-                )
-                (path / "status.txt").write_text(name + "\n", encoding="utf-8")
-                subprocess.run(["git", "-C", path, "add", "status.txt"], check=True, env=git_env)
-                subprocess.run(
-                    ["git", "-C", path, "-c", "user.name=GitWave Replay",
-                     "-c", "user.email=replay@example.invalid", "-c", "commit.gpgsign=false",
-                     "commit", "--quiet", "-m", f"{name} ready"],
-                    check=True, env=git_env,
-                )
+                if workspace == "Observatory":
+                    subprocess.run(
+                        ["git", "init", "--quiet", "--initial-branch=main", path],
+                        check=True, env=git_env,
+                    )
+                    (path / "status.txt").write_text(name + "\n", encoding="utf-8")
+                    subprocess.run(["git", "-C", path, "add", "status.txt"], check=True, env=git_env)
+                    subprocess.run(
+                        ["git", "-C", path, "-c", "user.name=GitWave Replay",
+                         "-c", "user.email=replay@example.invalid", "-c", "commit.gpgsign=false",
+                         "commit", "--quiet", "-m", f"{name} ready"],
+                        check=True, env=git_env,
+                    )
                 db.execute(
                     "INSERT INTO repos (id,workspace_id,path,nickname,added_at,position) "
                     "VALUES (?,?,?,?,?,?)", (name, workspace, str(path), name, position + 1, position),
@@ -151,7 +156,7 @@ def switch_workspaces(handle, pid, target, capture, seen):
     baseline = target.stem == "tauri"
     click, press = controls(handle, pid, baseline)
 
-    def wait_for(name, samples, frame_matches=None, forbidden=()):
+    def wait_for(name, samples, frame_matches=None, forbidden=(), one_of=(), accept_text=None):
         deadline = time.monotonic() + 22
         while True:
             frame = capture(handle)
@@ -163,9 +168,11 @@ def switch_workspaces(handle, pid, target, capture, seen):
             if all(
                 all(word in actual for word in expected)
                 for (_, expected), actual in zip(samples, observed)
-            ) and not any(word in actual for word in forbidden for actual in observed) and (
+            ) and (not one_of or any(word in observed[0] for word in one_of)) and not any(
+                word in actual for word in forbidden for actual in observed
+            ) and (
                 frame_matches is None or frame_matches(frame)
-            ):
+            ) and (accept_text is None or accept_text(observed)):
                 break
             if time.monotonic() >= deadline:
                 frame.save(target.with_name(f"{target.stem}-{name}-failure.png"))
@@ -220,15 +227,18 @@ def switch_workspaces(handle, pid, target, capture, seen):
             wait_for(name, [(visible_name, ("observator",)), (history, (commit,))])
         else:
             wait_for(name, [(toolbar, (workspace,)), (history, (commit,))])
-    def health_panel(frame):
+    def content_crop(frame, bounds):
         x, y, zoom = 0, 0, scale
         if mac_width:
             x, y, right, _ = frame.convert("L").point(lambda level: 255 if level > 144 else 0).getbbox()
             zoom = (right - x) / mac_width
             if not baseline:
                 y += round(28 * zoom)
-        return frame.crop((x + round(10 * zoom), y + round(194 * zoom),
-                           x + round(215 * zoom), y + round(330 * zoom)))
+        return frame.crop(tuple(origin + round(v * zoom)
+                                for origin, v in zip((x, y, x, y), bounds)))
+
+    def health_panel(frame):
+        return content_crop(frame, (10, 194, 215, 330))
 
     try:
         click("health")
@@ -339,6 +349,8 @@ def switch_workspaces(handle, pid, target, capture, seen):
             except Exception as probe_error:
                 seen["log-escape-after-failure"] = {"error": str(probe_error)}
         raise
+
+    navigate_history(click, press, wait_for, content_crop, seen)
     if entry != "mouse":
         raise RuntimeError("Operation history required an accessibility action after the mouse click")
     if "health-error" in seen:
@@ -360,17 +372,32 @@ def run(baseline, candidate, database, output, capture, save):
     directory.mkdir(exist_ok=False)
     copy = seed_catalog(database, output.parent / "workspace-selection-repos")
     before = catalog_digests(copy)
-    result = {}
+    atlas = copy.parent / "Atlas"
+    original_atlas = atlas_state(atlas)
+    if original_atlas["count"] != 315:
+        raise RuntimeError("The Atlas fixture must cross the 300-commit page boundary")
+    result = {"atlas_digests": {"before": original_atlas}}
+    save(result)
     for app, command in (("tauri", [baseline.resolve()]), ("gpui", [candidate.resolve(), copy])):
         result[app] = {}
+        if app == "gpui" and "atlas-error" in result["tauri"]:
+            result[app]["atlas-precondition"] = "Baseline did not preserve the reference Atlas snapshot"
         replay = partial(switch_workspaces, seen=result[app])
         try:
             _, outcome = capture(command, directory / f"{app}.png", replay)
             result[app].update(outcome)
-            if "error" not in outcome and "log-final" not in result[app]:
-                raise RuntimeError("Operation history replay ended before its final dismissal")
+            if "error" not in outcome and not {"log-final", "atlas-home"} <= result[app].keys():
+                raise RuntimeError("Desktop replay ended before completing modal and History navigation")
         except Exception as error:
             result[app]["error"] = f"{type(error).__name__}: {error}"
+        save(result)
+        try:
+            actual = atlas_state(atlas)
+            result["atlas_digests"][app] = actual
+            if actual != original_atlas:
+                result[app]["atlas-error"] = "History replay changed Atlas"
+        except (OSError, subprocess.SubprocessError) as error:
+            result[app]["atlas-error"] = f"Could not verify Atlas after {app}: {error}"
         save(result)
     after = catalog_digests(copy)
     result["catalog_digests"] = {"before": before, "after": after}
@@ -379,5 +406,7 @@ def run(baseline, candidate, database, output, capture, save):
     if before != after:
         raise RuntimeError("Preview modified the supplied workspace catalog")
     for name in ("tauri", "gpui"):
+        if "atlas-error" in result[name]:
+            raise RuntimeError(f"{name}: {result[name]['atlas-error']}")
         if "error" in result[name]:
             raise RuntimeError(f"{name} selection: {result[name]['error']}")
