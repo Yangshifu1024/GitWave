@@ -5,7 +5,7 @@ use gitwave_core::application::{
     AppContext as Core, get_commit_details,
     use_cases::{DiffPreviewRequest, get_commit_page, get_diff_preview},
 };
-use gitwave_core::domain::history::{CommitDetails, CommitSummary};
+use gitwave_core::domain::history::{CommitDetails, CommitPage, CommitSummary};
 
 use crate::diff::Patch;
 use gpui_kit::{prelude::*, *};
@@ -25,6 +25,36 @@ pub struct Repository {
     pub core: Core,
     pub workspace: String,
     pub repo: String,
+}
+
+impl Repository {
+    pub fn commit_page(
+        &self,
+        limit: u32,
+        filter: Option<&str>,
+        cursor: Option<&str>,
+    ) -> gitwave_core::domain::error::Result<(CommitPage, bool)> {
+        let fetch = |cursor| {
+            get_commit_page(
+                &self.core,
+                &self.workspace,
+                &self.repo,
+                limit,
+                filter,
+                cursor,
+            )
+        };
+        match fetch(cursor) {
+            Err(error)
+                if cursor.is_some()
+                    && error.code()
+                        == gitwave_core::domain::error_codes::git::HISTORY_CURSOR_EXPIRED =>
+            {
+                Ok((fetch(None)?, true))
+            }
+            page => Ok((page?, cursor.is_none())),
+        }
+    }
 }
 
 pub struct History {
@@ -153,26 +183,7 @@ impl History {
                 .as_ref()
                 .and_then(|r| r.target())
                 .map(|oid| oid.to_string());
-            let fetch = |cursor| {
-                get_commit_page(
-                    &target.core,
-                    &target.workspace,
-                    &target.repo,
-                    PAGE,
-                    None,
-                    cursor,
-                )
-            };
-            let (page, replace) = match fetch(cursor.as_deref()) {
-                Err(error)
-                    if cursor.is_some()
-                        && error.code()
-                            == gitwave_core::domain::error_codes::git::HISTORY_CURSOR_EXPIRED =>
-                {
-                    (fetch(None)?, true)
-                }
-                page => (page?, cursor.is_none()),
-            };
+            let (page, replace) = target.commit_page(PAGE, None, cursor.as_deref())?;
             Ok::<_, gitwave_core::domain::error::AppError>((head, branch, page, replace))
         });
         cx.spawn(async move |this, cx| {

@@ -1,0 +1,6 @@
+dialog ''
+heading 'Search commits'
+entry 'Search commits'
+button 'Clear'
+status bar 'No matches in the commits searched.'
+button 'Close'

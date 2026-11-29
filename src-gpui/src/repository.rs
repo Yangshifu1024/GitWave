@@ -559,7 +559,31 @@ impl Render for RepoView {
                 .when(wc.ahead > 0, |d| d.child(format!("↑{}", wc.ahead)))
                 .when(wc.behind > 0, |d| d.child(format!("↓{}", wc.behind)));
         }
-        toolbar = toolbar.child(branch).child(
+        toolbar = toolbar.child(branch);
+        if self.mode == Mode::History {
+            toolbar = toolbar.child(
+                div()
+                    .id("search-commits")
+                    .role(Role::Button)
+                    .aria_label("Search commits")
+                    .focusable()
+                    .tab_stop(true)
+                    .h(px(28.))
+                    .px_2()
+                    .gap_1()
+                    .flex()
+                    .items_center()
+                    .rounded(px(6.))
+                    .hover(|d| d.bg(rgb(0xdfdfdf)))
+                    .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
+                    .child(icon("search", 14.))
+                    .child("Search commits")
+                    .on_click(cx.listener(|v, _, w, cx| {
+                        crate::search::open(v.target.clone(), v.history.downgrade(), w, cx)
+                    })),
+            );
+        }
+        toolbar = toolbar.child(
             div()
                 .id("focus-diff")
                 .focusable()

@@ -2,6 +2,7 @@
 use crate::{
     diff::Patch,
     history::{History, Repository},
+    ui::{button, dialog_surface},
 };
 use gitwave_core::application::use_cases::{
     DiffPreviewRequest, get_diff_preview, get_path_history_page,
@@ -16,32 +17,6 @@ use gpui_kit::{
     *,
 };
 use std::sync::Arc;
-
-fn button(
-    label: impl Into<SharedString>,
-    enabled: bool,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> gpui_kit::base::Button {
-    let label = label.into();
-    gpui_kit::base::Button::new(label.clone())
-        .disabled(!enabled)
-        .h(px(28.))
-        .px(px(8.))
-        .rounded(px(6.))
-        .border_1()
-        .border_color(rgb(0xcbcbcf))
-        .font_weight(FontWeight::MEDIUM)
-        .text_size(px(12.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .hover(|d| d.bg(rgb(0xdfdfdf)))
-        .focus_visible(|d| d.border_color(rgb(0x0485f7)))
-        .when(!enabled, |d| d.opacity(0.45))
-        .accessibility_label(label.clone())
-        .child(label)
-        .on_click(on_click)
-}
 
 pub fn toolbar(
     target: &Repository,
@@ -97,14 +72,7 @@ pub fn toolbar(
 
 fn dialog<V: Render>(window: &mut Window, cx: &mut App, title: &'static str, panel: Entity<V>) {
     window.open_dialog(cx, move |d, window, _| {
-        let width = f32::from(window.viewport_size().width) * 0.92;
-        d.title(title)
-            .centered()
-            .bg(rgb(0xf4f4f5))
-            .rounded(px(12.))
-            .border_color(rgb(0xdbdbdd))
-            .width(px(width.min(1200.)))
-            .child(panel.clone())
+        dialog_surface(d, window, title, 0.92, 1200., panel.clone())
     });
 }
 

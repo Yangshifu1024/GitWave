@@ -55,3 +55,13 @@ Linux 项目全量检查、GPUI 格式、Clippy、10 项单测与构建通过。
 在 Linux 默认窗口选 1c83c59 为基点时，工具栏底边都在 y419，颜色均为 #dbdbdd；两个操作按钮边框均为 #cbcbcf，水平边界最大偏差 3px。模态窗口随视口居中并根据 diff 行数收高。仍可见文字宽度和关闭图标差异；基准的背景模糊需要在原生端继续实现。[Tauri 工具栏](linux-revisions/tauri-toolbar.png) · [GPUI 工具栏](linux-revisions/surface-toolbar.png) · [Tauri 比较](linux-revisions/tauri-compare-second.png) · [GPUI 比较](linux-revisions/surface-compare-second.png) · [Tauri 路径历史](linux-revisions/tauri-path-first.png) · [GPUI 路径历史](linux-revisions/surface-path-first.png)
 
 Linux 的 make check、GPUI 格式、Clippy、10 项单测与构建通过。上一提交 f2caa6b 已通过三平台 CI。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46260287871)
+
+## 第十步 · 搜索提交与中文输入
+
+History 的搜索框沿用原有 Git 搜索用例，按消息（含正文）、作者或 SHA 查询。两端在相同数据上搜索 `bilingual` 都得到四条结果。用 Atlas 的 316 条提交分十次继续翻页，均可点击末行定位到首屏 300 条之外的根提交 a62afa6。切到 Beacon 后搜索 Atlas 为空。快速更换查询、清空、重试、Esc 和点遮罩分别独立处理。旧请求完成时校验查询代次，避免覆盖新结果。[Tauri 搜索结果](linux-search/tauri-bilingual.png) · [GPUI 搜索结果](linux-search/final-bilingual.png) · [Tauri 根提交](linux-search/tauri-root-located.png) · [GPUI 根提交](linux-search/final-root-located.png)
+
+在 Linux X11 的两个窗口均以 Fcitx5 拼音键入 `zhengwen`，候选窗口显示“正文、征文”，确认前保持预编辑；用空格确认后，搜索“正文”均命中提交 69fd7f8。Tab 两次后按 Enter 均跳到第二条 b59c34f，显示该提交的文件与 diff。在输入框按 Enter 保留搜索结果。Linux AT-SPI 读取到了输入框、标题、各结果的 SHA 和消息，以及搜索中和空结果状态。GPUI Kit 的 dialog 根节点名称仍为空，其子 heading 有可读标题。[Tauri 预编辑](linux-search/tauri-ime-preedit.png) · [GPUI 预编辑](linux-search/final-ime-preedit.png) · [GPUI 确认候选词](linux-search/final-ime-committed.png) · [按 Enter 定位](linux-search/final-tab-enter.png) · [辅助功能树](linux-search/atspi-results.txt)
+
+在默认 1200 × 800 窗口四条命中状态下，两端输入框焦点矩形同为 x295–904、y322–357，描边 #0485f7，底色 #f4f4f5。背景模糊、字形和圆角边缘尚有差异。
+
+Linux 项目全量检查、GPUI 格式、Clippy、10 项单测和构建通过。上一提交 fae3114 已通过三平台 CI。[三平台检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46260856920)
