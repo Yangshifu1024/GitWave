@@ -1944,12 +1944,17 @@ async fn cmd_save_stash(
     message: Option<String>,
     include_untracked: Option<bool>,
 ) -> Result<String, AppError> {
-    save_stash(
-        &ctx,
-        &workspace_id,
-        message,
-        include_untracked.unwrap_or(true),
-    )
+    let ctx = ctx.inner().clone();
+    local_git_task(move || {
+        save_stash(
+            &ctx,
+            &workspace_id,
+            None,
+            message,
+            include_untracked.unwrap_or(true),
+        )
+    })
+    .await
 }
 
 #[tauri::command]

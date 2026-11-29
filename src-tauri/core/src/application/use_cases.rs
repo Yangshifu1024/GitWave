@@ -2953,10 +2953,19 @@ pub fn list_stashes(ctx: &AppContext, workspace_id: &str) -> Result<Vec<StashEnt
 pub fn save_stash(
     ctx: &AppContext,
     workspace_id: &str,
+    repo_id: Option<&str>,
     message: Option<String>,
     include_untracked: bool,
 ) -> Result<String> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
+    let repo_path = match repo_id {
+        Some(id) => selected_repo_path(ctx, workspace_id, id)?,
+        None => active_repo_path(ctx, workspace_id)?,
+    };
+    // Pull can save and reapply a stash under the same workspace lock.
+    let sync_lock = workspace_sync_lock(workspace_id);
+    let _serialized = sync_lock
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut repo = ctx.open_repo(&repo_path)?;
     infra_save_stash(&mut repo, message.as_deref(), include_untracked)
 }
@@ -4418,6 +4427,109 @@ mod tests {
         cleanup(&beacon_path);
         cleanup(&origin_path);
         cleanup(&source_path);
+    }
+
+    #[test]
+    fn save_stash_checks_the_active_target_before_waiting_for_sync() {
+        let ctx = fresh_ctx();
+        let ws = create_workspace(&ctx, "Stash before sync".into()).unwrap();
+        let sync_lock = workspace_sync_lock(&ws.id);
+        let guard = sync_lock.lock().unwrap();
+        let (send, receive) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            send.send(save_stash(&ctx, &ws.id, None, None, true))
+                .unwrap();
+        });
+        let result = receive.recv_timeout(std::time::Duration::from_secs(3));
+        drop(guard);
+        worker.join().unwrap();
+        let error = result
+            .expect("target validation before the sync lock")
+            .unwrap_err();
+        assert_eq!(error.code(), codes::usecases::NO_ACTIVE_REPO);
+    }
+
+    #[test]
+    fn save_stash_uses_the_selected_repository() {
+        let (atlas_path, atlas) = build_linear_repo(1);
+        let (beacon_path, beacon) = build_linear_repo(1);
+        let ctx = fresh_ctx();
+        let ws = create_workspace(&ctx, "Stash scope".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, ws.id.clone(), atlas_path.to_string_lossy().into()).unwrap();
+        let active =
+            add_local_repo(&ctx, ws.id.clone(), beacon_path.to_string_lossy().into()).unwrap();
+        set_active_repo(&ctx, ws.id.clone(), Some(active.id.clone())).unwrap();
+
+        let atlas_head = atlas.head().unwrap().target().unwrap();
+        let beacon_head = beacon.head().unwrap().target().unwrap();
+        for (repo, name, content) in [
+            (&atlas, "atlas-only.txt", "staged Atlas change\n"),
+            (&beacon, "beacon-only.txt", "staged Beacon change\n"),
+        ] {
+            fs::write(repo.workdir().unwrap().join(name), content).unwrap();
+            let mut index = repo.index().unwrap();
+            index
+                .read_tree(&repo.head().unwrap().peel_to_tree().unwrap())
+                .unwrap();
+            index.add_path(std::path::Path::new(name)).unwrap();
+            index.write().unwrap();
+        }
+        fs::write(atlas_path.join("notes.txt"), "untracked Atlas change\n").unwrap();
+        let beacon_index = fs::read(beacon.path().join("index")).unwrap();
+
+        let error = save_stash(&ctx, &ws.id, Some("unknown repository"), None, true).unwrap_err();
+        assert_eq!(error.code(), codes::usecases::REPO_NOT_FOUND);
+        assert!(atlas.find_reference("refs/stash").is_err());
+        assert!(beacon.find_reference("refs/stash").is_err());
+
+        let oid = save_stash(
+            &ctx,
+            &ws.id,
+            Some(&selected.id),
+            Some("Atlas fixture".into()),
+            true,
+        )
+        .unwrap();
+        let stash = atlas
+            .find_commit(git2::Oid::from_str(&oid).unwrap())
+            .unwrap();
+        assert_eq!(stash.parent_id(0).unwrap(), atlas_head);
+        assert!(stash.message().unwrap().contains("Atlas fixture"));
+        assert!(stash
+            .parent(1)
+            .unwrap()
+            .tree()
+            .unwrap()
+            .get_name("atlas-only.txt")
+            .is_some());
+        assert!(stash
+            .parent(2)
+            .unwrap()
+            .tree()
+            .unwrap()
+            .get_name("notes.txt")
+            .is_some());
+        assert_eq!(atlas.refname_to_id("refs/stash").unwrap(), stash.id());
+        assert!(!atlas_path.join("atlas-only.txt").exists());
+        assert!(!atlas_path.join("notes.txt").exists());
+        assert_eq!(beacon.head().unwrap().target().unwrap(), beacon_head);
+        assert!(beacon.find_reference("refs/stash").is_err());
+        assert_eq!(fs::read(beacon.path().join("index")).unwrap(), beacon_index);
+        assert_eq!(
+            fs::read_to_string(beacon_path.join("beacon-only.txt")).unwrap(),
+            "staged Beacon change\n"
+        );
+        assert_eq!(
+            get_workspace(&ctx, ws.id).unwrap().last_active_repo_id,
+            Some(active.id)
+        );
+
+        drop(stash);
+        drop(atlas);
+        drop(beacon);
+        cleanup(&atlas_path);
+        cleanup(&beacon_path);
     }
 
     #[test]

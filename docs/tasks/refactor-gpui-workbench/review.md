@@ -619,3 +619,9 @@ Linux 原版确认框默认显示 Remote `origin`、Branch `main`、To `origin/m
 在 Linux 的 v0.12.2 中，标题栏 Stash 打开 Save stash，初始焦点在可选说明输入框，“Stage new files”默认选中。修改说明和选项后按 Esc，HEAD、暂存区、工作树与 stash 列表保持原值。再次打开保留输入与选项。保存成功清空说明，保留上次选择。[原版确认框](linux-stash-baseline/tauri-dialog.png) · [取消后重开](linux-stash-baseline/tauri-reopened-unchecked.png)
 
 取消勾选后，在说明输入框按 Enter 保存。原版将 staged README 和未暂存的 checklist 分别写入 stash 对应树，未跟踪的 notes.txt 留在工作树。恢复夹具后勾选并点击 Save Stash，notes.txt 作为第三父提交保存并从工作树清除。两次均显示 Saved stash，两个 stash 保持新增顺序，Atlas HEAD 与 Beacon 保持原值。[回放结果](linux-stash-baseline/result.json) · [保存反馈](linux-stash-baseline/tauri-saved-with-untracked.png)
+
+## 第六十七步 · Stash 保存的仓库绑定
+
+共享 Save stash 在等待 Workspace 同步锁之前固定仓库，避免切库后将其他仓库的改动收入 stash。锁内保存与 Pull 的自动 stash 串行，Tauri 调用在后台等待，IPC 保留原参数、返回值和包含未跟踪文件的默认值。
+
+回归让 Beacon 保持活动状态并持有不同的暂存修改，显式保存 Atlas 时只将 Atlas 的暂存和未跟踪文件收入 stash。未知仓库不写入引用。锁竞争测试验证无活动仓库时立即返回，独立复验在等锁期间切换到 Beacon，放锁后只写入 Atlas。
