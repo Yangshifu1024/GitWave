@@ -547,3 +547,9 @@ GPUI 收到 Fetch 认证挑战后按发起仓库保留该操作。提示等待�
 152eae8 的 macOS 15.8.2 arm64 回放中，两端仍需要 AXPress 打开预览。焦点记录显示首个 Tab 前、三次 Tab 后和 Enter 后，Send and generate 的 AXFocused 都为 false。应用级焦点分别报告原版的 Preview prompt 组及 GPUI 的窗口节点。[焦点记录](macos-conflict-ai/third-run-result.json) · [原版发送焦点](macos-conflict-ai/third-run-tauri-send-keyboard-focus.png) · [GPUI 发送焦点](macos-conflict-ai/third-run-gpui-send-keyboard-focus.png)
 
 鼠标补发后，原版显示了预览回复，但随后直接点击 Explain 未达到第二次请求。GPUI 的回放最终仍停留在预览，回复未显示。Windows 同轮通过。macOS 的鼠标入口、键盘发送和两条解释路径仍待修复与验收。[原版预览回复](macos-conflict-ai/third-run-tauri-sent.png) · [原版直接解释失败](macos-conflict-ai/third-run-tauri-direct-request-failure.png) · [GPUI 发送失败](macos-conflict-ai/third-run-gpui-sent-failure.png) · [托管执行](https://github.com/Yangshifu1024/GitWave/actions/runs/46301863429)
+
+## 第五十五步 · Pull 原版确认与快进基准
+
+Linux 原版在干净的 Atlas 仓库从标题栏打开 Pull。确认框默认显示 Remote `origin`、Branch `origin/main`、Into `main`，Rebase 和 Stash 均未选中。初始 Enter 保留确认框，随后 Esc 退出时 HEAD 与远程跟踪引用保留原值。[确认框](linux-pull-baseline/tauri-pull-dialog.png) · [首次 Enter](linux-pull-baseline/tauri-initial-enter.png)
+
+重新打开并点击 Pull 后，Atlas 的当前分支和 `origin/main` 快进至临时远程的新提交。History 显示新提交，新增文件内容一致，工作树干净，Beacon 引用保持原值。Operation history 记录 Atlas Pull Succeeded。GPUI 的 Pull 确认框、其他分支选项和实际执行待迁移。[回放结果](linux-pull-baseline/result.json) · [快进后 History](linux-pull-baseline/tauri-updated-history.png)
