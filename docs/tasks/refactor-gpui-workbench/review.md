@@ -451,3 +451,5 @@ Linux 以两套独立的 Atlas 和 Beacon 回放打开冲突、选用双方内�
 原生 Mark resolved 在取得 Git index 写锁后再验证阶段对象、模式和工作文件。额外回放检查既有 index.lock 和对象库写入失败，冲突文件与 index 字节保持原值。外部结束合并会关闭失效的草稿提示。原生 Abort merge 使用系统 Git 的 merge --abort，另行验证了无关 README 编辑在中止后保留。文本编辑入口拒绝非 UTF-8 与非普通文本冲突。
 
 Linux 1200 × 800 的冲突工作区已对照。三方预览高度、编辑区域首行、按钮图标和冲突行着色仍有差异。原版 Preview prompt 和 Explain 的交互、macOS 与 Windows 的冲突场景以及合并提交的三端回放待验收。[原版冲突文件](linux-merge-conflict/tauri-conflict-file-loaded.png) · [原生冲突文件](linux-merge-conflict/gpui-conflict-file-loaded.png)
+
+`capture-startup.py --workspace-menu --merge-conflict` 在独立夹具中重放上述标准流程，核对未保存草稿时的文件字节与三个 index 阶段、暂存后的文件与合并状态，以及中止后的 index、HEAD、Beacon 和预览 catalog。Linux 两端已跑通，macOS 与 Windows 加入同一托管回放矩阵。

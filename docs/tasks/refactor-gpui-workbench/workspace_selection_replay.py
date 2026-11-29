@@ -362,11 +362,13 @@ def catalog_digests(path):
 
 
 def run_isolated(baseline, candidate, database, backup, output, capture, save, *,
-                 scenario, replay, completed="operation_history"):
+                 scenario, replay, completed="operation_history", merge_conflict=False):
     directory = output / scenario
     directory.mkdir()
-    original = seed_catalog(database, output.parent / f"tauri-{scenario}-repos")
-    preview = seed_catalog(backup, output.parent / f"gpui-{scenario}-repos")
+    original = seed_catalog(database, output.parent / f"tauri-{scenario}-repos",
+                            merge_conflict=merge_conflict)
+    preview = seed_catalog(backup, output.parent / f"gpui-{scenario}-repos",
+                           merge_conflict=merge_conflict)
     before = catalog_digests(preview)
     result = {}
     for app, command, catalog in (

@@ -19,6 +19,7 @@ on:
       - "src-gpui/src/empty.rs"
       - "docs/tasks/refactor-gpui-workbench/fixture.mjs"
       - "docs/tasks/refactor-gpui-workbench/history_replay.py"
+      - "docs/tasks/refactor-gpui-workbench/merge_conflict_replay.py"
       - "src-gpui/src/history.rs"
       - "src-gpui/src/composer.rs"
       - "src-gpui/src/discard.rs"
@@ -49,7 +50,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, windows-latest]
-        scenario: [workspace-selection, index-edit, commit-composer, partial-stage, file-context, gitignore-editor]
+        scenario: [workspace-selection, index-edit, commit-composer, partial-stage, file-context, gitignore-editor, merge-conflict]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
