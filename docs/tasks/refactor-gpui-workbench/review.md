@@ -289,3 +289,9 @@ Linux 原生预览另以同一进程实测缓存到期。索引损坏后短时�
 在捕获进程持有显示模式后，macOS 原版从鼠标打开到最后一次 Esc 关闭均已通过。GPUI 的鼠标打开及根焦点 Enter 已通过，Tab 后 Enter 仍显示弹窗。两端均为同一 1200 × 800 客户区。回放现保留失败之前每一步的结果，并在 macOS 单独采集 Tab 前、Tab 后和 Enter 后的系统焦点。[本轮托管回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46276321245)
 
 Linux 和 Windows 的原版及原生版均以鼠标打开，七态依次通过。对照包含标题和正文消失、遮罩解除、原提交行恢复可见，以及两次键盘重新打开。两份运行中的预览均保留了输入数据库文件以及可见 SQL 内容的摘要。[Linux 完整结果](linux-operation-history/environment.json) · [Windows 完整结果](windows-operation-history/environment.json)
+
+macOS 焦点取样中，原版依次报告名为 Operation history 的 AXGroup、Close 按钮、底栏 Operation history 按钮。原生版在 Tab 前、Tab 后以及 Enter 后仅报告 AXWindow，截图也仍有弹窗。该轮脚本漏传了 capture 返回的交互错误，导致工作流状态与截图不一致，本轮修复并用失败、提前返回、成功三种模拟结果校验。[原始运行与截图](https://github.com/Yangshifu1024/GitWave/actions/runs/46277126678)
+
+操作历史打开后，原生版把初始焦点放在具名组上，并仅在该组内处理 Tab 和 Shift+Tab，将焦点移到唯一的 Close 按钮。初始 Enter 保持弹窗；关闭沿用 Kit 打开时保存的入口。Linux 1200 × 800 两端重新完成七态，弹窗中线的浅色内区现均为 y349–450。macOS 产品交互仍以修改后的真实窗口回放为准。
+
+另在独立 X11 显示器用反向 Tab、再按正向 Tab、Enter 关闭、Space 重开及 Esc 回到入口逐步读取焦点。1200 × 800 客户区的实际外框为 x280–919、y348–451，两端均是 640 × 104；Kit 的 AT-SPI 弹窗根节点仍报告全窗边界。

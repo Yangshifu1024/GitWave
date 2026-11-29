@@ -230,6 +230,7 @@ fn main() -> Result<()> {
         .run(move |cx| {
             gpui_kit::init(cx);
             ui::init(cx);
+            status::init(cx);
             workspace_menu::init(cx);
             fonts::register(cx).expect("register bundled workbench fonts");
             gpui_kit::component::Theme::global_mut(cx).colors.overlay = hsla(0., 0., 0., 0.38);

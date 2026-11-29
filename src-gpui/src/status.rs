@@ -6,6 +6,16 @@ use gpui_kit::{
     *,
 };
 
+const HISTORY_HEADER: &str = "GitWaveOperationHistory";
+actions!(operation_history, [FocusClose]);
+
+pub fn init(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("tab", FocusClose, Some(HISTORY_HEADER)),
+        KeyBinding::new("shift-tab", FocusClose, Some(HISTORY_HEADER)),
+    ]);
+}
+
 pub fn idle_footer(branch: Option<&str>) -> impl IntoElement + use<> {
     let status = SharedString::from(
         branch
@@ -60,9 +70,18 @@ pub fn idle_footer(branch: Option<&str>) -> impl IntoElement + use<> {
                 .child(log_title)
                 .on_click(move |_, window, cx| {
                     let close_focus = cx.focus_handle();
+                    let entry_focus = cx.focus_handle();
+                    let header_focus = entry_focus.clone();
                     window.open_dialog(cx, move |dialog, window, _| {
-                        history_dialog(dialog, log_title, close_focus.clone(), window)
+                        history_dialog(
+                            dialog,
+                            log_title,
+                            &header_focus,
+                            close_focus.clone(),
+                            window,
+                        )
                     });
+                    entry_focus.focus(window, cx);
                 }),
         )
 }
@@ -70,6 +89,7 @@ pub fn idle_footer(branch: Option<&str>) -> impl IntoElement + use<> {
 fn history_dialog(
     dialog: Dialog,
     title: &'static str,
+    header_focus: &FocusHandle,
     close_focus: FocusHandle,
     window: &Window,
 ) -> Dialog {
@@ -96,7 +116,14 @@ fn history_dialog(
                         .text_color(rgb(0x85858b)),
                 )
         });
+    let tab_target = close_focus.clone();
     let header = div()
+        .id("operation-history-header")
+        .role(Role::Group)
+        .aria_label(title)
+        .track_focus(header_focus)
+        .key_context(HISTORY_HEADER)
+        .on_action(move |_: &FocusClose, window, cx| tab_target.focus(window, cx))
         .relative()
         .h(px(24.))
         .child(
@@ -116,7 +143,7 @@ fn history_dialog(
     dialog
         .centered()
         .width((window.viewport_size().width * 0.9).min(px(640.)))
-        .min_h(px(105.))
+        .min_h(px(104.))
         .rounded(px(12.))
         .bg(rgb(0xf4f4f5))
         .border_color(rgb(0xdbdbdd))

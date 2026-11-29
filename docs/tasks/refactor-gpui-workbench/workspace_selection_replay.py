@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from contextlib import closing
+from functools import partial
 
 from PIL import ImageStat
 
@@ -277,11 +278,12 @@ def run(baseline, candidate, database, output, capture, save):
     result = {}
     for app, command in (("tauri", [baseline.resolve()]), ("gpui", [candidate.resolve(), copy])):
         result[app] = {}
-        def replay(handle, pid, target, capture_frame):
-            return switch_workspaces(handle, pid, target, capture_frame, result[app])
-
+        replay = partial(switch_workspaces, seen=result[app])
         try:
-            capture(command, directory / f"{app}.png", replay)
+            _, outcome = capture(command, directory / f"{app}.png", replay)
+            result[app].update(outcome)
+            if "error" not in outcome and "log-final" not in result[app]:
+                raise RuntimeError("Operation history replay ended before its final dismissal")
         except Exception as error:
             result[app]["error"] = f"{type(error).__name__}: {error}"
         save(result)
