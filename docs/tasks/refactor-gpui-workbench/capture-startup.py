@@ -215,13 +215,15 @@ def main():
                          help="Compare editing ignore rules in disposable repositories")
     fixture.add_argument("--merge-conflict", action="store_true",
                          help="Compare resolving and aborting a merge in disposable repositories")
+    fixture.add_argument("--finish-merge", action="store_true",
+                         help="Compare completing a merge commit in disposable repositories")
     fixture.add_argument("--conflict-ai", action="store_true",
                          help="Compare conflict prompt review and explanation against a loopback provider")
     args = parser.parse_args()
     args.output = args.output.resolve()
     uses_fixture = (args.workspace_selection or args.index_edit or args.commit_composer
                     or args.partial_stage or args.file_context or args.gitignore_editor
-                    or args.merge_conflict or args.conflict_ai)
+                    or args.merge_conflict or args.finish_merge or args.conflict_ai)
     if uses_fixture and sys.platform == "linux":
         with tempfile.TemporaryDirectory(prefix="gitwave-selection-profile-") as temp:
             for kind in ("DATA", "CONFIG", "CACHE", "STATE"):
@@ -346,15 +348,17 @@ def capture_profiles(args, parser):
                 save()
 
             run(args.baseline, args.candidate, database, backup, args.output, capture, save_gitignore)
-        if args.merge_conflict:
+        if args.merge_conflict or args.finish_merge:
             from merge_conflict_replay import run
-            phase = "merge conflict"
+            phase = "finish merge" if args.finish_merge else "merge conflict"
+            result_key = "finish_merge" if args.finish_merge else "merge_conflict"
 
             def save_conflict(result):
-                info["merge_conflict"] = result
+                info[result_key] = result
                 save()
 
-            run(args.baseline, args.candidate, database, backup, args.output, capture, save_conflict)
+            run(args.baseline, args.candidate, database, backup, args.output, capture, save_conflict,
+                finish_merge=args.finish_merge)
         if args.conflict_ai:
             from conflict_ai_replay import run
             phase = "conflict AI"

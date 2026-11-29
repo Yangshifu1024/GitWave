@@ -489,3 +489,7 @@ Linux 1200 × 800 窗口中的 Explain 侧栏两端均从 x880 开始，宽 320p
 Linux 两端从冲突工作区执行 Use theirs 和 Mark resolved，关闭工作区后在 Changes 输入提交消息，按 Ctrl+Shift+Enter 完成合并，再用 View commit in History 打开新提交。两端的两个 parent 顺序、提交消息、tree 及 index 逐项相同。MERGE_HEAD 已清除，Beacon、未跟踪 notes.txt 和预览 catalog 均保持原值。macOS 和 Windows 的同路径回放待接入。[Git 结果](linux-finish-merge/result.json) · [原版 History](linux-finish-merge/tauri-new-merge-in-history.png) · [原生 History](linux-finish-merge/gpui-new-merge-in-history.png)
 
 另在两份独立夹具选择 Use ours 并标记已解决。此时 index 与 HEAD 相同，Changes 中提交按钮禁用。输入消息并按相同快捷键后，两端仍显示 All conflicts resolved，HEAD 和 MERGE_HEAD 保持原值。[零暂存差异回放](linux-finish-merge/without-staged-changes.json)
+
+## 第四十五步 · 合并提交托管回放
+
+`capture-startup.py --workspace-menu --finish-merge` 复用隔离冲突夹具，从 Changes 提交后等待横幅收起和 View commit in History 坐标稳定，再核对 History 列表与选中详情中的提交标题。Git 校验增加了 incoming 的完整 tree、两个 parent 的顺序，以及 `notes.txt` 仍为唯一未跟踪文件。Linux 新入口和原有 Abort merge 回放均通过，macOS 和 Windows 已加入托管矩阵。
