@@ -2914,10 +2914,9 @@ pub fn list_remotes(ctx: &AppContext, workspace_id: &str) -> Result<Vec<String>>
 pub fn push(
     ctx: &AppContext,
     workspace_id: &str,
+    repo_id: Option<&str>,
     remote: Option<String>,
-    tags: bool,
-    force: bool,
-    branch: Option<String>,
+    options: PushRequest,
     on_progress: Option<Box<dyn Fn(SyncProgress) + Send>>,
     cancel: Option<CancelFlag>,
     auth: Option<InlineAuth>,
@@ -2927,16 +2926,15 @@ pub fn push(
     let _serialized = sync_lock
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let repo_path = active_repo_path(ctx, workspace_id)?;
+    let repo_path = match repo_id {
+        Some(id) => selected_repo_path(ctx, workspace_id, id)?,
+        None => active_repo_path(ctx, workspace_id)?,
+    };
     let repo = ctx.open_repo(&repo_path)?;
     infra_push_with_options(
         &repo,
         remote.as_deref().unwrap_or("origin"),
-        PushRequest {
-            tags,
-            force,
-            branch,
-        },
+        options,
         &on_progress,
         cancel,
         auth.as_ref(),
@@ -4290,6 +4288,136 @@ mod tests {
         cleanup(&atlas_path);
         cleanup(&beacon_path);
         cleanup(&origin_path);
+    }
+
+    #[test]
+    fn push_targets_only_the_explicit_repo_and_its_tip_tags() {
+        let (source_path, source) = build_linear_repo(1);
+        let origin_path = source_path.with_extension("origin");
+        let atlas_path = source_path.with_extension("atlas");
+        let beacon_path = source_path.with_extension("beacon");
+        let origin = git2::build::RepoBuilder::new()
+            .bare(true)
+            .clone(source_path.to_str().unwrap(), &origin_path)
+            .unwrap();
+        let atlas = git2::Repository::clone(origin_path.to_str().unwrap(), &atlas_path).unwrap();
+        let beacon = git2::Repository::clone(origin_path.to_str().unwrap(), &beacon_path).unwrap();
+        let initial = origin.refname_to_id("refs/heads/main").unwrap();
+        let tree = write_and_stage(&atlas, "atlas.txt", "from Atlas\n");
+        let atlas_tip = make_commit(&atlas, &uc_sig(), "Atlas tip", tree, &[initial]);
+        let beacon_tree = write_and_stage(&beacon, "beacon.txt", "from Beacon\n");
+        let beacon_tip = make_commit(&beacon, &uc_sig(), "Beacon tip", beacon_tree, &[initial]);
+        let annotated = atlas
+            .tag(
+                "fixture-tip",
+                &atlas.find_object(atlas_tip, None).unwrap(),
+                &uc_sig(),
+                "Atlas fixture release",
+                false,
+            )
+            .unwrap();
+        atlas
+            .tag_lightweight(
+                "fixture-older",
+                &atlas.find_object(initial, None).unwrap(),
+                false,
+            )
+            .unwrap();
+
+        let ctx = fresh_ctx();
+        let ws = create_workspace(&ctx, "Push scope".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, ws.id.clone(), atlas_path.to_string_lossy().into()).unwrap();
+        let active =
+            add_local_repo(&ctx, ws.id.clone(), beacon_path.to_string_lossy().into()).unwrap();
+        set_active_repo(&ctx, ws.id.clone(), Some(active.id.clone())).unwrap();
+
+        let missing = push(
+            &ctx,
+            &ws.id,
+            Some("unknown repository"),
+            None,
+            PushRequest::default(),
+            None,
+            None,
+            None,
+            "missing-push",
+        )
+        .unwrap_err();
+        assert_eq!(missing.code(), codes::usecases::REPO_NOT_FOUND);
+        assert_eq!(origin.refname_to_id("refs/heads/main").unwrap(), initial);
+
+        push(
+            &ctx,
+            &ws.id,
+            Some(&selected.id),
+            Some("origin".into()),
+            PushRequest::default(),
+            None,
+            None,
+            None,
+            "atlas-push",
+        )
+        .unwrap();
+        assert_eq!(origin.refname_to_id("refs/heads/main").unwrap(), atlas_tip);
+        assert!(origin.find_reference("refs/tags/fixture-tip").is_err());
+        atlas
+            .branch("side", &atlas.find_commit(initial).unwrap(), false)
+            .unwrap();
+        atlas.set_head("refs/heads/side").unwrap();
+        atlas
+            .checkout_head(Some(git2::build::CheckoutBuilder::default().force()))
+            .unwrap();
+        push(
+            &ctx,
+            &ws.id,
+            Some(&selected.id),
+            Some("origin".into()),
+            PushRequest {
+                tags: true,
+                branch: Some("main".into()),
+                ..PushRequest::default()
+            },
+            None,
+            None,
+            None,
+            "atlas-tip-tag",
+        )
+        .unwrap();
+        assert_eq!(
+            origin.refname_to_id("refs/tags/fixture-tip").unwrap(),
+            annotated
+        );
+        assert_eq!(
+            origin
+                .find_object(annotated, None)
+                .unwrap()
+                .peel_to_commit()
+                .unwrap()
+                .id(),
+            atlas_tip
+        );
+        assert_eq!(atlas.head().unwrap().shorthand().unwrap(), "side");
+        assert!(origin.find_reference("refs/heads/side").is_err());
+        assert!(origin.find_reference("refs/tags/fixture-older").is_err());
+        assert_eq!(beacon.head().unwrap().target().unwrap(), beacon_tip);
+        assert_eq!(
+            beacon.refname_to_id("refs/remotes/origin/main").unwrap(),
+            initial
+        );
+        assert_eq!(
+            get_workspace(&ctx, ws.id).unwrap().last_active_repo_id,
+            Some(active.id)
+        );
+
+        drop(atlas);
+        drop(beacon);
+        drop(origin);
+        drop(source);
+        cleanup(&atlas_path);
+        cleanup(&beacon_path);
+        cleanup(&origin_path);
+        cleanup(&source_path);
     }
 
     #[test]

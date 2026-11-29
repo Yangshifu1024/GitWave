@@ -1880,7 +1880,7 @@ async fn cmd_push(
     request_id: Option<String>,
 ) -> Result<infrastructure::git::remote::PushOutcome, AppError> {
     use application::use_cases::push;
-    use infrastructure::git::remote::{PushOutcome, SyncProgress};
+    use infrastructure::git::remote::{PushOutcome, PushRequest, SyncProgress};
     use tauri::Emitter;
 
     let request_id = request_id.unwrap_or_else(next_sync_request_id);
@@ -1901,10 +1901,13 @@ async fn cmd_push(
             push(
                 local_ctx,
                 &ws_id,
+                None,
                 remote,
-                tags.unwrap_or(false),
-                force.unwrap_or(false),
-                branch,
+                PushRequest {
+                    tags: tags.unwrap_or(false),
+                    force: force.unwrap_or(false),
+                    branch,
+                },
                 on_progress,
                 Some(cancel),
                 auth,

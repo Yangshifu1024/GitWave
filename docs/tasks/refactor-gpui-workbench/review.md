@@ -589,3 +589,9 @@ cae8893 的原生构建三端通过。该提交的 Windows Fetch 与 AI 桌面�
 Linux 原版确认框默认显示 Remote `origin`、Branch `main`、To `origin/main`，提交上的标签和 Force push 均为未选中。首次 Enter 保留确认框，Esc 退出时远程引用保持原值。默认确认只推进远程 `main`；再次打开并勾选标签后，远程才收到指向该提交的 `v-fixture-tip`。[原版确认框](linux-push-baseline/tauri-push-dialog.png) · [勾选标签](linux-push-baseline/tauri-tag-enabled.png)
 
 另用一份临时远程制造分歧。默认确认显示 non-fast-forward 错误，远程保留其提交。重新打开并明确勾选 Force push 后，远程更新到 Atlas 的提交，操作历史各有一次失败和一次成功。两类场景中 Atlas 的工作树与 Beacon 引用保持原值。[回放结果](linux-push-baseline/result.json) · [分歧错误](linux-push-baseline/tauri-diverged-rejection.png) · [强制推送选项](linux-push-baseline/tauri-force-enabled.png)
+
+## 第六十二步 · Push 仓库绑定
+
+共享 Push 在 Workspace 同步锁内解析显式仓库，Tauri 继续使用活动仓库入口，并保持现有确认参数和返回值。测试让 Atlas 与作为活动仓库的 Beacon 各有不同提交，显式 Push Atlas 时远程 `main` 只移动到 Atlas 的提交。未知仓库不会改变远程引用。
+
+测试还在 Atlas 检出 `side` 后显式推送其 `main` 并选中标签，远程收到指向 `main` 提交的 annotated tag，原标签对象及指向均相同。远程 `side`、旧标签和 Beacon 引用保持原值。
