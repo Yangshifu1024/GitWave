@@ -223,12 +223,14 @@ def main():
                          help="Compare Fetch credential cancellation and retry against a loopback remote")
     fixture.add_argument("--pull", action="store_true",
                          help="Compare Pull confirmation and integration against disposable remotes")
+    fixture.add_argument("--push", action="store_true",
+                         help="Compare Push confirmation, tags, and Force Push against disposable remotes")
     args = parser.parse_args()
     args.output = args.output.resolve()
     uses_fixture = (args.workspace_selection or args.index_edit or args.commit_composer
                     or args.partial_stage or args.file_context or args.gitignore_editor
                     or args.merge_conflict or args.finish_merge or args.conflict_ai or args.fetch_auth
-                    or args.pull)
+                    or args.pull or args.push)
     if uses_fixture and sys.platform == "linux":
         with tempfile.TemporaryDirectory(prefix="gitwave-selection-profile-") as temp:
             for kind in ("DATA", "CONFIG", "CACHE", "STATE"):
@@ -391,6 +393,15 @@ def capture_profiles(args, parser):
                 save()
 
             run(args.baseline, args.candidate, database, backup, args.output, capture, save_pull)
+        if args.push:
+            from push_replay import run
+            phase = "push"
+
+            def save_push(result):
+                info["push"] = result
+                save()
+
+            run(args.baseline, args.candidate, database, backup, args.output, capture, save_push)
     except Exception as error:
         info["failure"] = {"phase": phase, "error": f"{type(error).__name__}: {error}"}
         raise

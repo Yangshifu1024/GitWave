@@ -609,3 +609,7 @@ Linux 原版确认框默认显示 Remote `origin`、Branch `main`、To `origin/m
 ## 第六十四步 · Pull 三平台回放结果
 
 从 `de386c5` 的 Windows 与 macOS 回放产物核对两端结果。对照应用均为 v0.12.2 与该 GPUI 候选，两个平台分别通过确认后快进、选择备用远程和分支、带本地修改的 Rebase 和 Stash 恢复，操作记录各有两次成功。Beacon 和预览数据库保持原值。Linux 双端结果已在第六十步归档。截图留在对应作业产物中，留档 JSON 包含系统、应用版本、作业和产物编号。[托管结果](linux-pull/hosted-result.json) · [Windows 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46306711500/job/141483623840) · [macOS 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46306711500/job/141483623848)
+
+## 第六十五步 · Push 托管回放入口
+
+`capture-startup.py --workspace-menu --push` 对照 v0.12.2 与 GPUI。回放从标题栏打开确认框，核对默认未选中的标签和 Force、初始 Enter、Esc 和实际远端引用。正常分支推送不带标签，勾选后才发布标签；分歧分支拒绝普通推送，显式启用 Force 后才移动。裸远端只有预期的分支和标签，两端各记录三次成功和一次失败，Atlas 的本地分支、标签、工作树和 Beacon 均保持原值。Linux 双端通过，Windows 和 macOS 已加入矩阵。[回放入口](push_replay.py) · [Linux 结果](linux-push/portable-result.json)

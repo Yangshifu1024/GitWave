@@ -15,6 +15,7 @@ on:
       - "docs/tasks/refactor-gpui-workbench/index_replay.py"
       - "docs/tasks/refactor-gpui-workbench/partial_stage_replay.py"
       - "docs/tasks/refactor-gpui-workbench/pull_replay.py"
+      - "docs/tasks/refactor-gpui-workbench/push_replay.py"
       - "docs/tasks/refactor-gpui-workbench/replay_display.py"
       - "docs/tasks/refactor-gpui-workbench/workspace_menu_replay.py"
       - "docs/tasks/refactor-gpui-workbench/workspace_selection_replay.py"
@@ -36,6 +37,7 @@ on:
       - "src-gpui/src/health.rs"
       - "src-gpui/src/partial_stage.rs"
       - "src-gpui/src/pull_dialog.rs"
+      - "src-gpui/src/push_dialog.rs"
       - "src-gpui/src/repository.rs"
       - "src-tauri/core/src/infrastructure/git/health.rs"
       - "src-tauri/core/src/infrastructure/git/conflict.rs"
@@ -57,7 +59,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, windows-latest]
-        scenario: [workspace-selection, index-edit, commit-composer, partial-stage, file-context, gitignore-editor, merge-conflict, finish-merge, conflict-ai, fetch-auth, pull]
+        scenario: [workspace-selection, index-edit, commit-composer, partial-stage, file-context, gitignore-editor, merge-conflict, finish-merge, conflict-ai, fetch-auth, pull, push]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
