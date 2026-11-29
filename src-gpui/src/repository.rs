@@ -408,8 +408,12 @@ impl RepoView {
                         .role(Role::ListBoxOption)
                         .aria_selected(state.marked.contains(&file.path))
                         .aria_label(file.path.clone())
-                        .track_focus(state.handle(&file.path))
-                        .tab_stop(state.tab_stop(&file.path))
+                        .track_focus(
+                            &state
+                                .handle(&file.path)
+                                .clone()
+                                .tab_stop(state.tab_stop(&file.path)),
+                        )
                         .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
                         .h(px(28.))
                         .flex()
@@ -429,6 +433,11 @@ impl RepoView {
                         .child(div().text_color(rgb(tint)).child(letter))
                         .child(div().min_w_0().truncate().child(file.path.clone()))
                         .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| {
+                            // The key-down handler applies Space, ranges and modifiers.
+                            // GPUI also emits an unmodified click on key-up.
+                            if matches!(e, ClickEvent::Keyboard(_)) {
+                                return;
+                            }
                             v.groups[staged as usize].mark(&selected.path, e.modifiers(), false);
                             v.select(Some(selected.clone()), cx);
                         }))
