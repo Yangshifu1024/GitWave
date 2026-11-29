@@ -9,6 +9,13 @@ pub struct StashEntry {
     pub oid: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StashAction {
+    Apply,
+    Pop,
+    Drop,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

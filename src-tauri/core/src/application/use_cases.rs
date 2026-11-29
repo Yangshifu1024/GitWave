@@ -15,7 +15,7 @@ use crate::domain::error_codes as codes;
 use crate::domain::history::{CommitDetails, CommitSummary, PrCommit};
 use crate::domain::hooks::HookInfo;
 use crate::domain::lfs::LfsStatus;
-use crate::domain::stash::StashEntry;
+use crate::domain::stash::{StashAction, StashEntry};
 use crate::domain::working_copy::WorkingCopy;
 use crate::domain::workspace::{
     AddRepoFailure, AddReposSummary, RepoRef, RepoStatus, Workspace, WorkspaceFetchSummary,
@@ -97,6 +97,7 @@ use crate::infrastructure::git::stash::{
     apply_stash as infra_apply_stash, drop_stash as infra_drop_stash,
     list_stashes as infra_list_stashes, pop_stash as infra_pop_stash,
     save_stash as infra_save_stash, stash_diff as infra_stash_diff,
+    update_stash as infra_update_stash,
 };
 use crate::infrastructure::git::submodule::{
     add_submodule as infra_submodule_add, deinit_submodule as infra_submodule_deinit,
@@ -2995,6 +2996,25 @@ pub fn drop_stash(ctx: &AppContext, workspace_id: &str, index: u32) -> Result<()
     infra_drop_stash(&mut repo, index as usize)
 }
 
+/// Act on the exact row the user selected. Stash indexes can shift after
+/// saving or dropping another entry. Keep the check and the write under the
+/// lock used by Save stash and Pull.
+pub fn update_stash(
+    ctx: &AppContext,
+    workspace_id: &str,
+    repo_id: &str,
+    entry: &StashEntry,
+    action: StashAction,
+) -> Result<()> {
+    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
+    let sync_lock = workspace_sync_lock(workspace_id);
+    let _serialized = sync_lock
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut repo = ctx.open_repo(&repo_path)?;
+    infra_update_stash(&mut repo, entry, action, None)
+}
+
 /// Diff one stash entry. `include_untracked` defaults to `true` (same stance as
 /// `cmd_save_stash`): a stash created with `-u` keeps its never-added files in
 /// the stash's third parent, so they only become visible with it enabled.
@@ -4553,6 +4573,58 @@ mod tests {
         );
 
         drop(stash);
+        drop(atlas);
+        drop(beacon);
+        cleanup(&atlas_path);
+        cleanup(&beacon_path);
+    }
+
+    #[test]
+    fn stash_actions_reject_a_replaced_row_and_use_the_selected_repo() {
+        let (atlas_path, atlas) = build_linear_repo(1);
+        let (beacon_path, beacon) = build_linear_repo(1);
+        let ctx = fresh_ctx();
+        let ws = create_workspace(&ctx, "Stash action scope".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, ws.id.clone(), atlas_path.to_string_lossy().into()).unwrap();
+        let active =
+            add_local_repo(&ctx, ws.id.clone(), beacon_path.to_string_lossy().into()).unwrap();
+        set_active_repo(&ctx, ws.id.clone(), Some(active.id.clone())).unwrap();
+        let selection = Some(selected.id.as_str());
+
+        let first_file = atlas_path.join("first.txt");
+        let second_file = atlas_path.join("second.txt");
+        fs::write(&first_file, "First stash\n").unwrap();
+        let first = save_stash(&ctx, &ws.id, selection, Some("first".into()), true).unwrap();
+        let stale = list_stashes(&ctx, &ws.id, selection).unwrap().remove(0);
+        fs::write(&second_file, "Second stash\n").unwrap();
+        let second = save_stash(&ctx, &ws.id, selection, Some("second".into()), true).unwrap();
+        let entries = list_stashes(&ctx, &ws.id, selection).unwrap();
+        assert_eq!(
+            entries.iter().map(|e| e.oid.as_str()).collect::<Vec<_>>(),
+            [&second, &first]
+        );
+
+        for action in [StashAction::Apply, StashAction::Pop, StashAction::Drop] {
+            let error = update_stash(&ctx, &ws.id, &selected.id, &stale, action).unwrap_err();
+            assert_eq!(error.code(), codes::git::STASH_LIST_CHANGED);
+        }
+        assert!(!first_file.exists() && !second_file.exists());
+        assert_eq!(list_stashes(&ctx, &ws.id, selection).unwrap(), entries);
+
+        update_stash(&ctx, &ws.id, &selected.id, &entries[1], StashAction::Apply).unwrap();
+        assert_eq!(fs::read_to_string(&first_file).unwrap(), "First stash\n");
+        assert_eq!(list_stashes(&ctx, &ws.id, selection).unwrap(), entries);
+        fs::remove_file(&first_file).unwrap();
+        update_stash(&ctx, &ws.id, &selected.id, &entries[1], StashAction::Pop).unwrap();
+        assert_eq!(fs::read_to_string(&first_file).unwrap(), "First stash\n");
+        assert_eq!(list_stashes(&ctx, &ws.id, selection).unwrap(), entries[..1]);
+        update_stash(&ctx, &ws.id, &selected.id, &entries[0], StashAction::Drop).unwrap();
+        assert!(!second_file.exists());
+        assert!(list_stashes(&ctx, &ws.id, selection).unwrap().is_empty());
+        assert!(list_stashes(&ctx, &ws.id, None).unwrap().is_empty());
+        assert!(!beacon_path.join("first.txt").exists());
+
         drop(atlas);
         drop(beacon);
         cleanup(&atlas_path);

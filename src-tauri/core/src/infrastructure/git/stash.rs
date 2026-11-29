@@ -1,10 +1,10 @@
 //! Stash list / save / apply / pop / drop via libgit2.
 
-use git2::{Repository, StashFlags};
+use git2::{Repository, StashApplyOptions, StashFlags};
 
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
-use crate::domain::stash::StashEntry;
+use crate::domain::stash::{StashAction, StashEntry};
 use crate::infrastructure::git::diff::{diff_commit_vs_parent, diff_tree_vs_empty, DiffSummary};
 use crate::infrastructure::git::git2_adapter::commit_signature;
 
@@ -59,6 +59,62 @@ pub fn pop_stash(repo: &mut Repository, index: usize) -> Result<()> {
 
 pub fn drop_stash(repo: &mut Repository, index: usize) -> Result<()> {
     repo.stash_drop(index).map_err(map_git_err)
+}
+
+/// Hold Git's own stash ref lock so an external save or drop cannot reuse the
+/// selected position while libgit2 applies the stash.
+pub fn update_stash(
+    repo: &mut Repository,
+    entry: &StashEntry,
+    action: StashAction,
+    options: Option<&mut StashApplyOptions<'_>>,
+) -> Result<()> {
+    const STASH: &str = "refs/stash";
+    // The transaction borrows a repository handle for the lifetime of the
+    // lock. libgit2 needs a separate mutable handle for checkout.
+    let refs = Repository::open(repo.path()).map_err(map_git_err)?;
+    let mut transaction = refs.transaction().map_err(map_git_err)?;
+    transaction.lock_ref(STASH).map_err(map_git_err)?;
+    let tip = match refs.refname_to_id(STASH) {
+        Ok(oid) => Some(oid),
+        Err(error) if error.code() == git2::ErrorCode::NotFound => None,
+        Err(error) => return Err(map_git_err(error)),
+    };
+    let mut reflog = refs.reflog(STASH).map_err(map_git_err)?;
+    let index = entry.index as usize;
+    if tip.is_none()
+        || reflog.get(0).map(|entry| entry.id_new()) != tip
+        || !reflog.get(index).is_some_and(|actual| {
+            actual.id_new().to_string() == entry.oid
+                && actual.message_bytes().unwrap_or_default() == entry.message.as_bytes()
+        })
+    {
+        return Err(AppError::protocol(
+            codes::git::STASH_LIST_CHANGED,
+            "stash list changed since the entry was selected",
+        ));
+    }
+    if action != StashAction::Drop {
+        repo.stash_apply(index, options).map_err(map_git_err)?;
+    }
+    if action == StashAction::Apply {
+        return Ok(());
+    }
+
+    // Match git_stash_drop, keeping the lock acquired before the check and
+    // checkout. Calling git_stash_drop here would try to lock the ref again.
+    reflog.remove(index, true).map_err(map_git_err)?;
+    match reflog.get(0) {
+        None => transaction.remove(STASH).map_err(map_git_err)?,
+        Some(newest) if index == 0 => {
+            transaction
+                .set_target(STASH, newest.id_new(), Some(&newest.committer()), "")
+                .map_err(map_git_err)?;
+        }
+        _ => {}
+    }
+    transaction.set_reflog(STASH, reflog).map_err(map_git_err)?;
+    transaction.commit().map_err(map_git_err)
 }
 
 /// Diff a stash commit against its first parent (the WIP tree vs HEAD at
@@ -145,6 +201,52 @@ mod tests {
 
     /// `git stash -u` puts never-added files in the stash's 3rd parent, which
     /// the first-parent diff cannot see — they must still show up as untracked.
+    #[test]
+    fn pop_holds_the_git_stash_lock_while_applying() {
+        let (path, mut repo) = build_linear_repo(1);
+        let first = path.join("first.txt");
+        let second = path.join("second.txt");
+        fs::write(&first, "Selected stash\n").unwrap();
+        save_stash(&mut repo, Some("selected"), true).unwrap();
+        fs::write(&second, "Concurrent stash\n").unwrap();
+        let incoming = save_stash(&mut repo, Some("incoming"), true).unwrap();
+        drop_stash(&mut repo, 0).unwrap();
+        let entry = list_stashes(&mut repo).unwrap().remove(0);
+
+        let store = || {
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(&path)
+                .args(["-c", "user.name=Test", "-c", "user.email=test@local"])
+                .args(["stash", "store", "-m", "external", &incoming])
+                .output()
+                .expect("run fixture git")
+        };
+        let mut attempted = false;
+        let mut blocked = false;
+        {
+            let mut options = StashApplyOptions::new();
+            options.progress_cb(|stage| {
+                if stage == git2::StashApplyProgress::AnalyzeIndex {
+                    attempted = true;
+                    let output = store();
+                    blocked = !output.status.success()
+                        && String::from_utf8_lossy(&output.stderr).contains("stash.lock");
+                }
+                true
+            });
+            update_stash(&mut repo, &entry, StashAction::Pop, Some(&mut options)).unwrap();
+        }
+        assert!(attempted && blocked);
+        assert_eq!(fs::read_to_string(&first).unwrap(), "Selected stash\n");
+        assert!(!second.exists());
+        assert!(list_stashes(&mut repo).unwrap().is_empty());
+        assert!(store().status.success());
+        assert_eq!(list_stashes(&mut repo).unwrap()[0].oid, incoming);
+        drop(repo);
+        let _ = fs::remove_dir_all(path);
+    }
+
     #[test]
     fn stash_diff_includes_untracked_files_from_third_parent() {
         let (path, mut repo) = build_linear_repo(1);

@@ -659,3 +659,9 @@ Linux v0.12.2 的有条目 Stash 区域默认展开。通过 View 打开详情�
 ## 第七十四步 · Windows 回放安装重试
 
 `f50f16c` 的 Windows Stash Save 作业完成原生构建。Chocolatey 下载 Tesseract 时返回 504，安装命令结束后路径中没有可执行文件，回放在应用启动前停止。工作流现将安装目录提前加入 PATH，并在每次安装后检查可执行文件是否存在。缺失时走现有三次重试，耗尽后保留安装错误。YAML 格式检查通过，实际 Windows 回放待托管作业。[失败日志](https://github.com/Yangshifu1024/GitWave/actions/runs/46310042269/job/141494136773)
+
+## 第七十五步 · Stash 操作固定条目并保护引用
+
+为 GPUI 增加按指定仓库和已选条目执行 Apply、Apply & delete、Delete 的共享入口。执行时持有 Git 的 `refs/stash` 锁，并核对索引、OID 和消息。条目被前插或替换时返回可读错误。Apply 保留条目；Apply & delete 先恢复工作树，成功后才删除同一条目；Delete 只修改 stash 列表。
+
+回归模拟在恢复过程中用另一个 Git 进程执行 `git stash store`。外部写入被真实引用锁拦住，操作只恢复和移除已选条目，释放锁后可以再次写入。复核也在 linked worktree 独立走通此场景。15 项 Stash Core 测试和 `make check` 通过。

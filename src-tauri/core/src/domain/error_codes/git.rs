@@ -308,6 +308,7 @@ pub const REMOVE_MAIN_WORKTREE: &str = "git.worktree.remove_main";
 
 /// 贮藏 id（oid）无效。
 pub const INVALID_STASH_OID: &str = "git.stash.invalid_oid";
+pub const STASH_LIST_CHANGED: &str = "git.stash.list_changed";
 
 // ─── branch（branch.rs） ──────────────────────────────────────────────
 

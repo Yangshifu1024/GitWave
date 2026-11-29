@@ -110,7 +110,8 @@
         "remove_main": "The main worktree cannot be removed"
       },
       "stash": {
-        "invalid_oid": "Invalid stash id: {{error}}"
+        "invalid_oid": "Invalid stash id: {{error}}",
+        "list_changed": "The stash list changed. Select the stash again before continuing."
       },
       "branch": {
         "delete_checked_out": "Cannot delete the checked-out branch: {{name}}",

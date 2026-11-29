@@ -110,7 +110,8 @@
         "remove_main": "主 worktree 不能删除"
       },
       "stash": {
-        "invalid_oid": "贮藏 id 无效：{{error}}"
+        "invalid_oid": "贮藏 id 无效：{{error}}",
+        "list_changed": "贮藏列表已更改，请重新选择要操作的条目。"
       },
       "branch": {
         "delete_checked_out": "不能删除当前检出的分支：{{name}}",
