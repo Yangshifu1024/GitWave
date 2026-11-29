@@ -84,8 +84,10 @@ def replay(handle, pid, screenshot, capture, *, atlas, result):
         return (394, y)
 
     def message(stage, phrase):
-        _, y = word(f"{stage}-heading", (371, 240, 510, 310), "save")
-        expect(stage, (388, y + 69, 752, y + 95), phrase)
+        # The original Windows client can be 30 logical pixels taller.
+        # The checkbox label stays just below the input in either app.
+        _, y = word(f"{stage}-option", CHECKBOX, "stage")
+        expect(stage, (388, y - 76, 752, y - 46), phrase)
 
     def submit(stage):
         click(wait(stage, lambda frame: colored_button(frame, crop, SAVE, blue)))

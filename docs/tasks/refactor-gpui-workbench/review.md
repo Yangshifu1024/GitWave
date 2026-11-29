@@ -687,3 +687,7 @@ Linux v0.12.2 从详情执行 Apply 后保留详情和 stash 条目，工作树�
 ## 第七十九步 · Stash 详情托管回放入口
 
 `capture-startup.py --workspace-menu --stash-detail` 对照侧栏展开、默认 README.md 补丁、未跟踪文件 notes.txt 和 payload.txt 的大预览。切至 Beacon 时同时确认历史和静态 Stash 标题，无 Atlas 条目。回放前后核对两个仓库的 HEAD、引用、完整 stash 列表、index 和工作树，以及 GPUI 使用的预览数据库。Linux 双端通过，Windows、macOS 已加入矩阵。共享 diff 的逻辑或渲染变动会触发该回放。[回放入口](stash_detail_replay.py) · [Linux 结果](linux-stash-detail/portable-result.json)
+
+## 第八十步 · Windows Stash 保存回放定位修正
+
+安装修正后的 Windows 作业成功启动两个应用。GPUI 保存路径通过。Tauri 截图显示已输入 Draft fixture，但 830 px 高的实际客户区令标题取样漏掉字形，脚本在首次草稿判定停止。回放现相对 Stage new files 复选框定位输入栏。以 Windows 和 macOS 的两版实际截图核对了输入文字，空输入只识别到占位。修订后 Linux 双端完整回放通过，Windows 托管复验待完成。[Windows 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46310966147/job/141497015614)
