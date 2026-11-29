@@ -1,0 +1,19 @@
+{
+  "tauri": {
+    "hunk": {
+      "next": "separator-line-41 <<<<<<< second-mark second body ill l 1] second-base base body",
+      "previous": "separator-line-@0 separator-line-@1 se arator-line-@2",
+      "working_unchanged": true,
+      "index_unchanged": true
+    }
+  },
+  "gpui": {
+    "hunk": {
+      "next": "separator-line-41 <<<<<<< second-mark second body [1111 || second-base base body",
+      "previous": "<<<<<<< first-mark first body een and ed first alternative >>>>>>> first-end| separator-line-@8 separator-line-@1 senarator-line-@?",
+      "working_unchanged": true,
+      "index_unchanged": true
+    }
+  },
+  "preview_catalog_unchanged": true
+}

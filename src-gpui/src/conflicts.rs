@@ -15,8 +15,9 @@ use gpui_kit::{
     },
     *,
 };
-use std::{collections::HashMap, ops::Range, path::Path, time::Duration};
+use std::{collections::HashMap, path::Path, time::Duration};
 
+mod markup;
 mod view;
 
 pub use view::{banner, changes_banner};
@@ -142,6 +143,8 @@ pub struct Panel {
     loading: bool,
     busy: bool,
     region: usize,
+    hunks: Vec<markup::Hunk>,
+    markup_task: Option<Task<()>>,
     selected: Option<Selected>,
     drafts: HashMap<String, Draft>,
     resolved: Vec<String>,
@@ -166,6 +169,8 @@ impl Panel {
             loading: false,
             busy: false,
             region: 0,
+            hunks: Vec::new(),
+            markup_task: None,
             selected: None,
             drafts: HashMap::new(),
             resolved: Vec::new(),
@@ -213,6 +218,8 @@ impl Panel {
         self.resolved.clear();
         self.error = None;
         self.region = 0;
+        self.hunks.clear();
+        self.markup_task = None;
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -254,6 +261,7 @@ impl Panel {
                     {
                         view.selected = None;
                         view.loading = false;
+                        view.markup_task = None;
                     }
                     view.snapshot = snapshot;
                     cx.notify();
@@ -268,8 +276,9 @@ impl Panel {
         }
         if self.input.is_none() {
             let input = cx.new(|cx| TextareaState::new(window, cx).soft_wrap(false));
-            cx.subscribe(&input, |_, _, event: &InputEvent, cx| {
+            cx.subscribe(&input, |panel, input, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
+                    panel.refresh_markup(&input, cx);
                     cx.notify();
                 }
             })
@@ -340,6 +349,8 @@ impl Panel {
         self.error = None;
         self.loading = true;
         self.region = 0;
+        self.hunks.clear();
+        self.markup_task = None;
         let target = self.target.clone();
         let task = cx.background_executor().spawn(async move {
             let root = selected_repo_path(&target.core, &target.workspace, &target.repo)?;
@@ -362,8 +373,9 @@ impl Panel {
                                 view.drafts.remove(&source.sides.path);
                             }
                         }
-                        if let Some(input) = &view.input {
+                        if let Some(input) = view.input.clone() {
                             input.update(cx, |input, cx| input.set_value(value, window, cx));
+                            view.refresh_markup(&input, cx);
                         }
                         if let Some(file) = &mut view.selected {
                             file.source = Some(source);
@@ -395,9 +407,11 @@ impl Panel {
         } else {
             source.sides.theirs.as_deref()
         };
+        let input = input.clone();
         input.update(cx, |input, cx| {
             input.set_value(value.unwrap_or_default(), window, cx)
         });
+        self.refresh_markup(&input, cx);
         self.region = 0;
         cx.notify();
     }
@@ -489,29 +503,22 @@ impl Panel {
         .detach();
         cx.notify();
     }
-}
 
-fn mark(line: &str, prefix: &str) -> bool {
-    line.strip_prefix(prefix)
-        .is_some_and(|tail| tail.chars().next().is_none_or(locale::web_whitespace))
-}
-
-fn regions(value: &str) -> Vec<Range<usize>> {
-    let mut start = None;
-    let mut output = Vec::new();
-    let mut offset = 0;
-    for line in value.split_inclusive('\n') {
-        if start.is_none() && mark(line, "<<<<<<<") {
-            start = Some(offset);
-        } else if mark(line, ">>>>>>>")
-            && let Some(from) = start.take()
-        {
-            output.push(from..offset + line.trim_end_matches('\n').len());
-        }
-        offset += line.len();
+    fn refresh_markup(&mut self, input: &Entity<TextareaState>, cx: &mut Context<Self>) {
+        let snapshot = input.read(cx).text().clone();
+        let input = input.clone();
+        self.markup_task = Some(cx.spawn(async move |panel, cx| {
+            let background = cx.background_executor();
+            background.timer(Duration::from_millis(24)).await;
+            let (hunks, decorations) = background
+                .spawn(async move { markup::parse(&snapshot.to_string()) })
+                .await;
+            _ = panel.update(cx, |panel, cx| {
+                panel.markup_task = None;
+                panel.hunks = hunks;
+                input.update(cx, |input, cx| input.set_decorations(decorations, cx));
+                cx.notify();
+            });
+        }));
     }
-    if let Some(from) = start {
-        output.push(from..from);
-    }
-    output
 }

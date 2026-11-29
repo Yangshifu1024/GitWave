@@ -455,3 +455,9 @@ Linux 1200 × 800 的冲突工作区已对照。三方预览高度、编辑区�
 `capture-startup.py --workspace-menu --merge-conflict` 在独立夹具中重放上述标准流程，核对未保存草稿时的文件字节与三个 index 阶段、暂存后的文件与合并状态，以及中止后的 index、HEAD、Beacon 和预览 catalog。Linux 两端已跑通，macOS 与 Windows 加入同一托管回放矩阵。
 
 ac02106 的 macOS 15 arm64 和 Windows Server 2025 冲突回放均通过。原版与 GPUI 的初始 index、标记已解决后的 index、中止后的 index 和 HEAD 在各平台逐项相同。工作区目录中的 notes.txt 和 Beacon 内容保留，预览 catalog 摘要一致。f0632e6 在三个平台的原生构建、Clippy 和 22 项测试也已通过。[macOS 回放](macos-merge-conflict/result.json) · [Windows 回放](windows-merge-conflict/result.json) · [托管执行](https://github.com/Yangshifu1024/GitWave/actions/runs/46296419859) · [原生检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46296018087)
+
+## 第四十步 · 冲突标记、三方预览与区块导航
+
+原生编辑器用 GPUI Kit 的文本装饰显示冲突标记和区块正文。输入变更在后台解析当前文本，待最新结果可用后更新计数和导航。区块按钮选择对应字节范围并滚动到标记起点。Linux 两端实际回放切到屏外的第二区块、回到首区块、再删除第二区块。界面计数从 2 降至 1，工作树字节、index 和预览 catalog 均保持原值。另行验证了原生 UTF-8、diff3 与 CRLF 选区。[回放结果](linux-conflict-markup/result.json) · [原版导航](linux-conflict-markup/tauri-next-hunk.png) · [原生导航](linux-conflict-markup/gpui-next-hunk.png)
+
+在 Linux 1200 × 800 的两端截图中，x600 处三方预览底线均为 y298，编辑区均起于 y299。首行冲突标记从 x268 开始，前景与背景色值相同。WebKit 的底色高 16px，GPUI Kit 填满 20px 行高，字形度量也仍有差异。原版 Preview prompt 和 Explain 以及新样式在 macOS 与 Windows 的截图比对待完成。[原版初始状态](linux-conflict-markup/tauri-initial.png) · [原生初始状态](linux-conflict-markup/gpui-initial.png)

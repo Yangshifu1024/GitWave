@@ -1,5 +1,5 @@
 //! Layout for the merge banners, resolver and draft confirmation.
-use super::{DismissPanel, PANEL_CONTEXT, Panel, Snapshot, regions, seed, text};
+use super::{DismissPanel, PANEL_CONTEXT, Panel, Snapshot, markup::Hunk, seed, text};
 use crate::{fonts, history::icon, locale, ui};
 use gpui_kit::{
     base::Button,
@@ -7,7 +7,9 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use std::ops::Range;
+
+const EDITOR_LINE_HEIGHT: f64 = 20.;
+const EDITOR_TOP_PADDING: f64 = 8.;
 
 fn danger(
     label: &'static str,
@@ -19,6 +21,35 @@ fn danger(
         .border_color(transparent_black())
         .text_color(white())
         .hover(|button| button.bg(rgb(0xe62e2e)))
+}
+
+fn abort_button(
+    enabled: bool,
+    action: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Button {
+    Button::new("abort-merge")
+        .accessibility_label(text("abortMerge"))
+        .disabled(!enabled)
+        .h(px(28.))
+        .px_2()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .rounded(px(6.))
+        .font_weight(FontWeight::MEDIUM)
+        .bg(rgb(0xff3737))
+        .text_color(white())
+        .hover(|button| button.bg(rgb(0xe62e2e)))
+        .focus_visible(|button| button.border_1().border_color(rgb(0x0485f7)))
+        .when(!enabled, |button| button.opacity(0.45))
+        .child(
+            svg()
+                .path("icons/circle-x.svg")
+                .size(px(14.))
+                .text_color(white()),
+        )
+        .child(text("abortMerge"))
+        .on_click(action)
 }
 
 fn warning(size: f32) -> impl IntoElement {
@@ -57,7 +88,7 @@ pub fn banner(entity: &Entity<Panel>, cx: &App) -> Option<AnyElement> {
             .gap_3()
             .border_b_1()
             .border_color(rgb(0xdbdbdd))
-            .bg(rgb(0xdfdfe1))
+            .bg(rgb(0xdfdfdf))
             .child(warning(14.))
             .child(
                 div()
@@ -80,13 +111,9 @@ pub fn banner(entity: &Entity<Panel>, cx: &App) -> Option<AnyElement> {
                 .track_focus(&focus),
             )
             .when(panel.snapshot.merging(), |bar| {
-                bar.child(danger(
-                    text("abortMerge"),
-                    !panel.busy,
-                    move |_, window, cx| {
-                        abort.update(cx, |p, cx| p.abort(window, cx));
-                    },
-                ))
+                bar.child(abort_button(!panel.busy, move |_, window, cx| {
+                    abort.update(cx, |p, cx| p.abort(window, cx));
+                }))
             })
             .into_any_element(),
     )
@@ -218,18 +245,17 @@ pub(super) fn confirm_close(panel: Entity<Panel>, window: &mut Window, cx: &mut 
 }
 
 impl Panel {
-    fn jump(
-        &mut self,
-        range: Range<usize>,
-        index: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn jump(&mut self, hunk: &Hunk, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || self.markup_task.is_some() || self.hunks.get(index) != Some(hunk) {
+            return;
+        }
         self.region = index;
         if let Some(input) = &self.input {
             input.update(cx, |input, cx| {
                 input.focus(window, cx);
-                input.set_selected_range(range, cx);
+                input.set_selected_range(hunk.selection.clone(), cx);
+                let top = hunk.line as f64 * EDITOR_LINE_HEIGHT - EDITOR_TOP_PADDING;
+                input.set_scroll_y_f64(-top.max(0.), cx);
             });
         }
         cx.notify();
@@ -259,17 +285,16 @@ impl Panel {
                 .child(message)
                 .into_any_element();
         };
-        let value = input.read(cx).value();
-        let ranges = regions(&value);
-        let current = self.region.min(ranges.len().saturating_sub(1));
+        let hunks = &self.hunks;
+        let current = self.region.min(hunks.len().saturating_sub(1));
         let previous = current
             .checked_sub(1)
-            .and_then(|i| ranges.get(i).cloned().map(|range| (range, i)));
-        let next = ranges
+            .and_then(|i| hunks.get(i).cloned().map(|hunk| (hunk, i)));
+        let next = hunks
             .get(current + 1)
             .cloned()
-            .map(|range| (range, current + 1));
-        let count = ranges.len();
+            .map(|hunk| (hunk, current + 1));
+        let count = hunks.len();
         let label = if count == 0 {
             text("noConflicts").to_owned()
         } else {
@@ -283,16 +308,18 @@ impl Panel {
         let step = |id: &'static str,
                     icon_name: &'static str,
                     label: &'static str,
-                    target: Option<(Range<usize>, usize)>| {
+                    target: Option<(Hunk, usize)>| {
+            let disabled = target.is_none() || self.busy || self.markup_task.is_some();
             Button::new(id)
                 .accessibility_label(label)
-                .disabled(target.is_none())
+                .disabled(disabled)
                 .size(px(24.))
                 .rounded(px(4.))
+                .when(disabled, |button| button.opacity(0.45))
                 .child(icon(icon_name, 14.))
                 .on_click(cx.listener(move |panel, _, window, cx| {
-                    if let Some((range, index)) = &target {
-                        panel.jump(range.clone(), *index, window, cx);
+                    if let Some((hunk, index)) = &target {
+                        panel.jump(hunk, *index, window, cx);
                     }
                 }))
         };
@@ -335,7 +362,7 @@ impl Panel {
                     .child(step("conflict-next", "chevron-down", text("next"), next)),
             )
             .child(
-                toolbar(40.)
+                toolbar(41.)
                     .child(
                         ui::button(
                             text("useOurs"),
@@ -364,6 +391,8 @@ impl Panel {
                     .flex_none()
                     .max_h(px(144.))
                     .flex()
+                    .gap(px(1.))
+                    .bg(rgb(0xdbdbdd))
                     .border_b_1()
                     .border_color(rgb(0xdbdbdd))
                     .children(
@@ -379,11 +408,13 @@ impl Panel {
                                 .flex_1()
                                 .min_w_0()
                                 .overflow_y_scroll()
-                                .bg(rgb(0xdfdfe1))
+                                .bg(rgb(0xdfdfdf))
                                 .p_2()
                                 .child(
                                     div()
                                         .text_size(px(10.))
+                                        .line_height(px(11.))
+                                        .mb_1()
                                         .text_color(rgb(0x85858b))
                                         .child(text(label).to_uppercase()),
                                 )
@@ -393,11 +424,12 @@ impl Panel {
                                         .line_height(px(14.))
                                         .font(fonts::mono())
                                         .text_color(rgb(0x535359))
-                                        .child(
-                                            value.clone().unwrap_or_else(|| {
-                                                text("sides.missing").to_owned()
-                                            }),
-                                        ),
+                                        .child(value.as_deref().map_or_else(
+                                            || text("sides.missing").to_owned(),
+                                            |value| {
+                                                value.strip_suffix('\n').unwrap_or(value).to_owned()
+                                            },
+                                        )),
                                 )
                         }),
                     ),
@@ -411,11 +443,11 @@ impl Panel {
                         .disabled(self.busy)
                         .h(relative(1.))
                         .w_full()
-                        .px_3()
-                        .py_2()
+                        .px(px(2.))
+                        .py(px(2.))
                         .font(fonts::mono())
                         .text_size(px(12.))
-                        .line_height(px(20.)),
+                        .line_height(px(EDITOR_LINE_HEIGHT as f32)),
                 ),
             )
             .into_any_element()
@@ -431,7 +463,7 @@ impl Render for Panel {
         })
         .replace("{{total}}", &self.snapshot.files.len().to_string());
         let title_row = div()
-            .h(px(53.))
+            .h(px(52.))
             .px_4()
             .flex_none()
             .flex()
@@ -450,8 +482,7 @@ impl Render for Panel {
                     .child(title),
             )
             .when(self.snapshot.merging(), |row| {
-                row.child(danger(
-                    text("abortMerge"),
+                row.child(abort_button(
                     !self.busy,
                     cx.listener(|panel, _, window, cx| panel.abort(window, cx)),
                 ))
@@ -503,7 +534,7 @@ impl Render for Panel {
                     .zip(self.input.as_ref());
                 let dirty = live_draft.map_or_else(
                     || self.drafts.contains_key(path),
-                    |(source, input)| input.read(cx).value().as_ref() != seed(&source.sides),
+                    |(source, input)| input.read(cx).text() != seed(&source.sides),
                 );
                 let label = if dirty {
                     format!("{name} · {}", text("unsaved"))
@@ -536,7 +567,7 @@ impl Render for Panel {
             .min_h_0()
             .flex()
             .flex_col()
-            .bg(rgb(0xf6f6f6))
+            .bg(rgb(0xf8f8f8))
             .on_action(
                 cx.listener(|view, _: &DismissPanel, window, cx| view.request_close(window, cx)),
             )
