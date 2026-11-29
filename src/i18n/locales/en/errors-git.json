@@ -111,7 +111,10 @@
       },
       "stash": {
         "invalid_oid": "Invalid stash id: {{error}}",
-        "list_changed": "The stash list changed. Select the stash again before continuing."
+        "list_changed": "The stash list changed. Select the stash again before continuing.",
+        "apply_conflicts": "Applying the stash left conflicts. The stash was kept.",
+        "untracked_collision": "Untracked files in the stash conflict with tracked paths. The stash was kept.",
+        "destination_changed": "The checkout changed while applying the stash. The stash was kept."
       },
       "branch": {
         "delete_checked_out": "Cannot delete the checked-out branch: {{name}}",

@@ -111,7 +111,10 @@
       },
       "stash": {
         "invalid_oid": "贮藏 id 无效：{{error}}",
-        "list_changed": "贮藏列表已更改，请重新选择要操作的条目。"
+        "list_changed": "贮藏列表已更改，请重新选择要操作的条目。",
+        "apply_conflicts": "应用贮藏时发生冲突。原贮藏已保留。",
+        "untracked_collision": "贮藏中的未跟踪文件与已跟踪路径冲突。原贮藏已保留。",
+        "destination_changed": "应用贮藏期间检出内容发生变化。原贮藏已保留。"
       },
       "branch": {
         "delete_checked_out": "不能删除当前检出的分支：{{name}}",

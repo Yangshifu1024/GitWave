@@ -82,20 +82,42 @@ pub fn update_stash(
     };
     let mut reflog = refs.reflog(STASH).map_err(map_git_err)?;
     let index = entry.index as usize;
-    if tip.is_none()
-        || reflog.get(0).map(|entry| entry.id_new()) != tip
-        || !reflog.get(index).is_some_and(|actual| {
+    let selected = reflog
+        .get(index)
+        .filter(|actual| {
             actual.id_new().to_string() == entry.oid
                 && actual.message_bytes().unwrap_or_default() == entry.message.as_bytes()
         })
-    {
+        .map(|actual| actual.id_new());
+    let Some(selected) =
+        selected.filter(|_| tip.is_some() && reflog.get(0).map(|e| e.id_new()) == tip)
+    else {
         return Err(AppError::protocol(
             codes::git::STASH_LIST_CHANGED,
             "stash list changed since the entry was selected",
         ));
-    }
+    };
     if action != StashAction::Drop {
+        let destination = head_tree(repo)?;
+        check_untracked_restore(repo, selected, destination.as_ref())?;
+        let expected_tree = destination.map(|tree| tree.id());
         repo.stash_apply(index, options).map_err(map_git_err)?;
+        if head_tree(repo)?.map(|tree| tree.id()) != expected_tree {
+            return Err(AppError::version_conflict(
+                codes::git::STASH_DESTINATION_CHANGED,
+                "The checkout changed while applying the stash. The stash was kept.",
+            ));
+        }
+        // libgit2 may return success after writing conflict entries. Treat that
+        // as an incomplete apply before changing the stash reflog.
+        let mut index = repo.index().map_err(map_git_err)?;
+        index.read(true).map_err(map_git_err)?;
+        if index.has_conflicts() {
+            return Err(AppError::version_conflict(
+                codes::git::STASH_APPLY_CONFLICTS,
+                "Applying the stash left conflicts. The stash was kept.",
+            ));
+        }
     }
     if action == StashAction::Apply {
         return Ok(());
@@ -115,6 +137,48 @@ pub fn update_stash(
     }
     transaction.set_reflog(STASH, reflog).map_err(map_git_err)?;
     transaction.commit().map_err(map_git_err)
+}
+
+fn head_tree(repo: &Repository) -> Result<Option<git2::Tree<'_>>> {
+    match repo.head() {
+        Ok(head) => head.peel_to_tree().map(Some).map_err(map_git_err),
+        Err(error) if error.code() == git2::ErrorCode::UnbornBranch => Ok(None),
+        Err(error) => Err(map_git_err(error)),
+    }
+}
+
+fn check_untracked_restore(
+    repo: &Repository,
+    oid: git2::Oid,
+    destination: Option<&git2::Tree<'_>>,
+) -> Result<()> {
+    let commit = repo.find_commit(oid).map_err(map_git_err)?;
+    if commit.parent_count() < 3 {
+        return Ok(());
+    }
+    let untracked = commit
+        .parent(2)
+        .and_then(|commit| commit.tree())
+        .map_err(map_git_err)?;
+    let empty_id = repo
+        .treebuilder(None)
+        .and_then(|builder| builder.write())
+        .map_err(map_git_err)?;
+    let empty = repo.find_tree(empty_id).map_err(map_git_err)?;
+    // Stash apply requires a clean index. It merges the untracked tree with
+    // that index using an empty ancestor, but does not persist its conflicts
+    // in the index. Check that merge before it writes any worktree files.
+    if repo
+        .merge_trees(&empty, destination.unwrap_or(&empty), &untracked, None)
+        .map_err(map_git_err)?
+        .has_conflicts()
+    {
+        return Err(AppError::version_conflict(
+            codes::git::STASH_UNTRACKED_COLLISION,
+            "Untracked files in the stash conflict with tracked paths. The stash was kept.",
+        ));
+    }
+    Ok(())
 }
 
 /// Diff a stash commit against its first parent (the WIP tree vs HEAD at
@@ -169,7 +233,9 @@ pub fn stash_diff(repo: &Repository, oid: &str, include_untracked: bool) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::infrastructure::git::test_helpers::build_linear_repo;
+    use crate::infrastructure::git::test_helpers::{
+        build_linear_repo, make_commit, write_and_stage,
+    };
     use git2::Signature;
     use std::fs;
 
@@ -199,8 +265,119 @@ mod tests {
         let _ = fs::remove_dir_all(&path);
     }
 
-    /// `git stash -u` puts never-added files in the stash's 3rd parent, which
-    /// the first-parent diff cannot see — they must still show up as untracked.
+    #[test]
+    fn pop_keeps_the_selected_entry_when_apply_leaves_conflicts() {
+        let (path, mut repo) = build_linear_repo(1);
+        let unrelated = path.join("other.txt");
+        fs::write(&unrelated, "Unselected stash\n").unwrap();
+        save_stash(&mut repo, Some("unselected"), true).unwrap();
+
+        let file = path.join("file0.txt");
+        fs::write(&file, "Stashed change\n").unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(std::path::Path::new("file0.txt")).unwrap();
+        index.write().unwrap();
+        drop(index);
+        save_stash(&mut repo, Some("conflicting stash"), true).unwrap();
+        let before = list_stashes(&mut repo).unwrap();
+
+        let original = repo.refname_to_id("HEAD").unwrap();
+        let tree = write_and_stage(&repo, "file0.txt", "Replacement on current branch\n");
+        let head = make_commit(
+            &repo,
+            &Signature::now("Test", "test@local").unwrap(),
+            "Change the same line",
+            tree,
+            &[original],
+        );
+        repo.index().unwrap().write().unwrap();
+
+        let error = update_stash(&mut repo, &before[0], StashAction::Pop, None)
+            .expect_err("conflicted apply cannot report a successful pop");
+        assert_eq!(error.code(), codes::git::STASH_APPLY_CONFLICTS, "{error}");
+        assert_eq!(list_stashes(&mut repo).unwrap(), before);
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), head);
+        assert!(repo.index().unwrap().has_conflicts());
+        assert!(!unrelated.exists());
+        assert!(fs::read_to_string(file).unwrap().contains("<<<<<<<"));
+        drop(repo);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn pop_checks_untracked_file_and_directory_collisions_before_checkout() {
+        for destination in ["note.txt", "note.txt/new.txt"] {
+            let (path, mut repo) = build_linear_repo(1);
+            let note = path.join("note.txt");
+            fs::write(&note, "Stashed note\n").unwrap();
+            save_stash(&mut repo, Some("untracked"), true).unwrap();
+            let before = list_stashes(&mut repo).unwrap();
+            let parent = repo.refname_to_id("HEAD").unwrap();
+            let tree = write_and_stage(&repo, destination, "Tracked contents\n");
+            make_commit(
+                &repo,
+                &Signature::now("Test", "test@local").unwrap(),
+                "Track the destination",
+                tree,
+                &[parent],
+            );
+            repo.index().unwrap().write().unwrap();
+
+            let error = update_stash(&mut repo, &before[0], StashAction::Pop, None)
+                .expect_err("the untracked checkout cannot overwrite a conflicting path");
+            assert_eq!(
+                error.code(),
+                codes::git::STASH_UNTRACKED_COLLISION,
+                "{error}"
+            );
+            assert_eq!(list_stashes(&mut repo).unwrap(), before);
+            assert_eq!(
+                fs::read_to_string(path.join(destination)).unwrap(),
+                "Tracked contents\n"
+            );
+            assert!(!path.join("note.txt~Stashed changes").exists());
+            assert!(!repo.index().unwrap().has_conflicts());
+            drop(repo);
+            cleanup(&path);
+        }
+    }
+
+    #[test]
+    fn pop_keeps_the_stash_if_the_checkout_changes_during_apply() {
+        let (path, mut repo) = build_linear_repo(2);
+        let head = repo.refname_to_id("HEAD").unwrap();
+        let other = repo.find_commit(head).unwrap().parent_id(0).unwrap();
+        fs::write(path.join("note.txt"), "Stashed note\n").unwrap();
+        save_stash(&mut repo, Some("checkout changed"), true).unwrap();
+        let before = list_stashes(&mut repo).unwrap();
+
+        let mut options = StashApplyOptions::new();
+        options.progress_cb(|stage| {
+            if stage == git2::StashApplyProgress::Done {
+                let output = std::process::Command::new("git")
+                    .arg("-C")
+                    .arg(&path)
+                    .args(["update-ref", "HEAD", &other.to_string(), &head.to_string()])
+                    .output()
+                    .expect("move HEAD using a separate Git process");
+                assert!(
+                    output.status.success(),
+                    "{}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+            }
+            true
+        });
+        let error = update_stash(&mut repo, &before[0], StashAction::Pop, Some(&mut options))
+            .expect_err("the destination changed after preflight");
+        assert_eq!(error.code(), codes::git::STASH_DESTINATION_CHANGED);
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), other);
+        assert_eq!(list_stashes(&mut repo).unwrap(), before);
+        drop(options);
+        drop(repo);
+        cleanup(&path);
+    }
+
     #[test]
     fn pop_holds_the_git_stash_lock_while_applying() {
         let (path, mut repo) = build_linear_repo(1);
