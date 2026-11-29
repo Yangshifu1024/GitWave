@@ -18,6 +18,18 @@ DIRTY = "working copy has uncommitted changes"
 DELETE = "delete stash"
 
 
+def pop_button(frame, crop):
+    apply = colored_button(frame, crop, (1078, 632, 1145, 740), blue)
+    if apply is None:
+        return None
+    x, y = apply
+    # The dialog moves vertically with the client height. Only inspect the
+    # secondary button immediately to the left of the blue Apply button.
+    panel = crop(frame, (x - 130, y - 16, x - 34, y + 16)).resize((96, 32))
+    if "apply & delete" in " ".join(ocr_text(panel, mode=7).split()):
+        return x - 82, y
+
+
 def replay(handle, pid, screenshot, capture, *, atlas, result):
     baseline = screenshot.stem == "tauri"
     click, press, _ = controls(handle, pid, baseline)
@@ -96,7 +108,7 @@ def replay(handle, pid, screenshot, capture, *, atlas, result):
         click(wait(stage, lambda frame: colored_button(frame, crop, bounds, color)))
 
     def pop():
-        click(word("pop-in-detail", (979, 658, 1074, 703), "delete"))
+        click(wait("pop-in-detail", lambda frame: pop_button(frame, crop)))
 
     def open_detail(stage, name):
         click(word(f"{stage}-view", SIDEBAR, "view"))
