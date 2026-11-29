@@ -1,0 +1,48 @@
+{
+  "tauri": {
+    "select": "hi\n\nworkspaces\n\n© history\n\n(2) changes\n\ngpui replay\n\nobservatory",
+    "beacon": "®) beacon ready\n\n2\n\ninitialize beacon",
+    "atlas": "review bilingual wording\n\nmerge bilingual greeting\n\ndescribe atlas\n\na ae ey | er",
+    "open-changes": "commit type (optional)\n\nww",
+    "editor-entry": "edit .gitignore",
+    "editor-open": "edit .gitignore\n\none pattern per line, relative to the repository root.\n\n4\n\ncancel",
+    "editor-root-enter": "edit .gitignore\n\none pattern per line, relative to the repository root.\n\n4\n\ncancel",
+    "editor-draft": "edit .gitignore\n\none pattern per line, relative to the repository root.\n\ncancelled fixture rule|\n\ncancel",
+    "editor-cancelled": "edit .gitignore\n\ncommit type (optional) w",
+    "editor-reopened": "edit .gitignore\n\none pattern per line, relative to the repository root.\n\n4\n\ncancel",
+    "editor-pre-save": "edit .gitignore\n\none pattern per line, relative to the repository root.\n\n# fixture ignore\n\n*\n\ncancel",
+    "editor-saved": ".gitignore saved\n\noperation history",
+    "editor-files-refreshed": "unstaged (2)\n\n?\n\n.gitignore\n\ndocs/checklist.txt\n\nstaged (1)",
+    "editor-reloads-saved-text": "edit .gitignore\n\none pattern per line, relative to the repository root.\n\n# fixture ignore\n\n* txt\n\n4\n\ncancel",
+    "git": {
+      "ignore": "# fixture ignore\n*.txt\n",
+      "status": "M  README.md\n M docs/checklist.txt\n?? .gitignore",
+      "index_entries": "290aae87201d60aa46e0d4b72fe218bf80c9cb89cd7cfbda76541e5927c587f7",
+      "head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+      "preview_catalog_unchanged": true
+    }
+  },
+  "gpui": {
+    "select": "(§ history\n\nworkspaces\n\ngpui replay\n\nobservatory",
+    "beacon": "®) beacon ready\n\n» initialize beacon",
+    "atlas": "review bilingual wording\n\n2)\n\nmerge bilingual greeting\n\n»\n\ndescribe atlas\n\n| os pia |p ey -— —--—| | ——--— es",
+    "open-changes": "commit type (optional) v",
+    "editor-entry": "edit .gitignore",
+    "editor-open": "edit .gitignore\n\none pattern per line, relative to the repository root.\n\nti\n\ncancel",
+    "editor-root-enter": "edit .gitignore\n\none pattern per line, relative to the repository root.\n\nti\n\ncancel",
+    "editor-draft": "edit .gitignore\n\none pattern per line, relative to the repository root.\n\ncancelled fixture rule\n\nti\n\ncancel",
+    "editor-cancelled": "edit .gitignore\n\ncommit type (optional) v",
+    "editor-reopened": "edit .gitignore\n\none pattern per line, relative to the repository root.\n\nti\n\ncancel",
+    "editor-pre-save": "edit .gitignore\n\none pattern per line, relative to the repository root.\n\n# fixture ignore\n\n* txt\n\nti\n\ncancel",
+    "editor-saved": ".gitignore saved\n\noperation history",
+    "editor-files-refreshed": "unstaged (2)\n\n?\n\n.gitignore\n\nmm docs/checklist.txt\n\nstaged (1)\n\n_——/-. + -",
+    "editor-reloads-saved-text": "edit .gitignore\n\none pattern per line, relative to the repository root.\n\n# fixture ignore\n\n* txt\n\nti\n\ncancel",
+    "git": {
+      "ignore": "# fixture ignore\n*.txt\n",
+      "status": "M  README.md\n M docs/checklist.txt\n?? .gitignore",
+      "index_entries": "290aae87201d60aa46e0d4b72fe218bf80c9cb89cd7cfbda76541e5927c587f7",
+      "head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+      "preview_catalog_unchanged": true
+    }
+  }
+}

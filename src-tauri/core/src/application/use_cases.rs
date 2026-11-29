@@ -2317,19 +2317,25 @@ pub fn lfs_untrack(ctx: &AppContext, workspace_id: &str, pattern: &str) -> Resul
 }
 
 /// Read the repo-root `.gitignore` (empty string when absent) — S2 editor.
-pub fn get_gitignore(ctx: &AppContext, workspace_id: &str) -> Result<String> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
+pub fn get_gitignore(
+    ctx: &AppContext,
+    workspace_id: &str,
+    repo_id: Option<&str>,
+) -> Result<String> {
+    let repo_path = match repo_id {
+        Some(id) => selected_repo_path(ctx, workspace_id, id)?,
+        None => active_repo_path(ctx, workspace_id)?,
+    };
     let path = std::path::Path::new(&repo_path).join(".gitignore");
-    if !path.exists() {
-        return Ok(String::new());
-    }
-    std::fs::read_to_string(&path).map_err(|e| {
-        AppError::unknown_with(
+    match std::fs::read_to_string(&path) {
+        Ok(content) => Ok(content),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(AppError::unknown_with(
             codes::usecases::GITIGNORE_READ_FAILED,
             format!("read .gitignore: {e}"),
             &[("error", e.to_string())],
-        )
-    })
+        )),
+    }
 }
 
 // ─── Git hooks editor ───────────────────────────────────────────────────────
@@ -2358,8 +2364,16 @@ pub fn save_hook(ctx: &AppContext, workspace_id: &str, name: &str, content: Stri
 
 /// Overwrite the repo-root `.gitignore` (S2 editor). Trailing newline is
 /// normalized on so appended ignore patterns from the UI keep working.
-pub fn write_gitignore(ctx: &AppContext, workspace_id: &str, content: &str) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
+pub fn write_gitignore(
+    ctx: &AppContext,
+    workspace_id: &str,
+    repo_id: Option<&str>,
+    content: &str,
+) -> Result<()> {
+    let repo_path = match repo_id {
+        Some(id) => selected_repo_path(ctx, workspace_id, id)?,
+        None => active_repo_path(ctx, workspace_id)?,
+    };
     let path = std::path::Path::new(&repo_path).join(".gitignore");
     let normalized = if content.ends_with('\n') || content.is_empty() {
         content.to_string()

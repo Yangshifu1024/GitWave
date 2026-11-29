@@ -131,6 +131,7 @@ pub struct RepoView {
     groups: [FileGroup; 2],
     discard_menu: discard::MenuFocus,
     file_context: Option<file_context::Menu>,
+    gitignore_focus: FocusHandle,
     file_count: usize,
     selected: Option<Selection>,
     patch: Option<Arc<Patch>>,
@@ -169,6 +170,7 @@ impl RepoView {
             groups: Default::default(),
             discard_menu: discard::MenuFocus::new(cx),
             file_context: None,
+            gitignore_focus: cx.focus_handle(),
             file_count: 0,
             status_error: None,
             selected: None,
@@ -480,12 +482,14 @@ impl RepoView {
     }
 
     fn context_available(&self, window: &mut Window, cx: &mut App) -> bool {
-        self.mode == Mode::Changes
-            && !self.layout.read(cx).focused
-            && self.poll.is_some()
+        self.is_editing_changes(cx)
             && self.can_start_index_write()
             && self.write_error.is_none()
             && !window.has_active_dialog(cx)
+    }
+
+    pub(crate) fn is_editing_changes(&self, cx: &App) -> bool {
+        self.mode == Mode::Changes && !self.layout.read(cx).focused && self.poll.is_some()
     }
 
     fn is_context_file(&self, file: &FileChange) -> bool {
@@ -502,6 +506,22 @@ impl RepoView {
             move |repo| discard_changes(&repo.core, &repo.workspace, Some(&repo.repo), paths),
             cx,
         );
+    }
+
+    pub(crate) fn begin_gitignore_edit(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.is_editing_changes(cx) || !self.can_start_index_write() {
+            return false;
+        }
+        self.begin_write();
+        cx.notify();
+        true
+    }
+
+    pub(crate) fn finish_gitignore_edit(&mut self, saved: bool, cx: &mut Context<Self>) {
+        if saved && let Some(panel) = &self.health {
+            panel.update(cx, |panel, cx| panel.invalidate(cx));
+        }
+        self.refresh_after_write(cx);
     }
 
     fn edit_worktree(
@@ -1151,6 +1171,27 @@ impl RepoView {
                     .child(list),
             );
         }
+        let files = files.child(
+            div().flex().flex_none().justify_end().px_2().child(
+                crate::ui::button(
+                    locale::gitignore("title"),
+                    self.can_start_index_write() && self.write_error.is_none(),
+                    cx.listener(|view, _, window, cx| {
+                        if view.context_available(window, cx) {
+                            view.gitignore_focus.focus(window, cx);
+                            crate::gitignore_editor::open(
+                                view.target.clone(),
+                                cx.weak_entity(),
+                                window,
+                                cx,
+                            );
+                        }
+                    }),
+                )
+                .track_focus(&self.gitignore_focus)
+                .border_color(transparent_black()),
+            ),
+        );
         let editor = self.commit_editor(window, cx);
         let files_and_editor = split::panes(
             Divider::ChangesEditor,
@@ -1461,7 +1502,7 @@ impl Render for RepoView {
             .flex()
             .flex_col()
             .child(div().flex_1().min_h_0().child(body))
-            .child(crate::status::idle_footer(branch))
+            .child(crate::status::idle_footer(branch, cx))
             .children(context_menu)
     }
 }

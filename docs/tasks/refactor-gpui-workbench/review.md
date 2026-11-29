@@ -421,3 +421,11 @@ Linux AT-SPI 逐项核对 Shift+F10、菜单初始焦点、Tab、单选方向键
 `capture-startup.py --workspace-menu --file-context` 把上述场景加入独立桌面回放。它对单独的两份 Atlas 和 Beacon 发送实际右键与键盘输入，核对两次确认的 Git 副作用、仓库根规则的原始字节、工作树和预览 catalog。Linux 已跑通，工作流为 macOS 和 Windows 添加同一场景。
 
 eaf10ee 的 macOS 15 arm64 和 Windows Server 2025 托管桌面均通过单文件场景。两端都先取消，再追加同样的 `*.txt\n`，让 notes.txt 从列表消失并保留磁盘原始字节。两端随后从 index 恢复 checklist，最终只显示暂存的 README.md 和未跟踪的 `.gitignore`。Git index、HEAD、Beacon 和预览 catalog 均通过对照。[macOS 结果](macos-file-context/result.json) · [Windows 结果](windows-file-context/result.json) · [托管执行](https://github.com/Yangshifu1024/GitWave/actions/runs/46292322829)
+
+## 第三十八步 · Edit .gitignore
+
+Changes 的 Edit .gitignore 使用原生多行编辑器，读取与写入固定到打开时的 Workspace 和仓库，继续使用共享规则读写用例。原生状态栏显示保存或读取错误，成功时刷新 Changes。编辑器读取无效 UTF-8 或遇到权限错误时保留原文件并禁用保存。
+
+Linux 两端验证初次 Enter 保持窗口，取消后不创建文件。实际保存没有尾部换行的两行文本后，磁盘字节一致，最后一行补入换行。再次打开读取相同内容。notes.txt 保留在磁盘上并从 Changes 消失，HEAD、index、Beacon 和预览 catalog 不变。[回放结果](linux-gitignore-editor/result.json) · [原版编辑器](linux-gitignore-editor/tauri-editor-open.png) · [预览编辑器](linux-gitignore-editor/gpui-editor-open.png)
+
+AT-SPI 验证 Close、文本框、Cancel 和 Save 的 Tab 顺序及 Esc 返回入口。拖动右下角 78px 时，两端文本框高度均增加 78px。切库后旧窗口消失，取消后迟到的读取结果不影响状态栏。已发起的写入可在关闭编辑器后完成，后开的操作历史窗口保持打开。在 1200 × 800 窗口中，以 x914 处灰度大于 218 测量，编辑器原版浅色内区为 y165–635，原生版为 y164–635。macOS 和 Windows 的编辑器场景、字体及背景模糊待比对。

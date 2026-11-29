@@ -1388,7 +1388,7 @@ async fn cmd_get_gitignore(
     ctx: tauri::State<'_, AppContext>,
     workspace_id: String,
 ) -> Result<String, AppError> {
-    get_gitignore(&ctx, &workspace_id)
+    get_gitignore(&ctx, &workspace_id, None)
 }
 
 #[tauri::command]
@@ -1424,7 +1424,7 @@ async fn cmd_write_gitignore(
     workspace_id: String,
     content: String,
 ) -> Result<(), AppError> {
-    write_gitignore(&ctx, &workspace_id, &content)
+    write_gitignore(&ctx, &workspace_id, None, &content)
 }
 
 #[tauri::command]

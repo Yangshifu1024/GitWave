@@ -10,6 +10,7 @@ mod file_context;
 mod file_selection;
 mod files;
 mod fonts;
+mod gitignore_editor;
 mod graph;
 mod health;
 mod history;
@@ -241,6 +242,7 @@ fn main() -> Result<()> {
         .run(move |cx| {
             gpui_kit::init(cx);
             discard::init(cx);
+            gitignore_editor::init(cx);
             ui::init(cx);
             status::init(cx);
             workspace_menu::init(cx);

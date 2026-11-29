@@ -5,7 +5,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use std::collections::VecDeque;
+use std::{collections::VecDeque, time::Duration};
 
 const HISTORY_HEADER: &str = "GitWaveOperationHistory";
 actions!(operation_history, [FocusClose]);
@@ -27,8 +27,17 @@ struct OperationLog {
 
 impl Global for OperationLog {}
 
+#[derive(Default)]
+struct Notice {
+    generation: u64,
+    message: Option<(SharedString, Rgba)>,
+}
+
+impl Global for Notice {}
+
 pub fn init(cx: &mut App) {
     cx.set_global(OperationLog::default());
+    cx.set_global(Notice::default());
     cx.bind_keys([
         KeyBinding::new("tab", FocusClose, Some(HISTORY_HEADER)),
         KeyBinding::new("shift-tab", FocusClose, Some(HISTORY_HEADER)),
@@ -60,12 +69,38 @@ pub fn record(
     cx.refresh_windows();
 }
 
-pub fn idle_footer(branch: Option<&str>) -> impl IntoElement + use<> {
-    let status = SharedString::from(
-        branch
-            .unwrap_or_else(|| label("No repository selected", "未选择仓库"))
-            .to_owned(),
-    );
+pub fn notice(text: impl Into<SharedString>, success: bool, cx: &mut App) {
+    let notice = cx.global_mut::<Notice>();
+    notice.generation += 1;
+    notice.message = Some((text.into(), rgb(if success { 0x22834c } else { 0xc53e51 })));
+    let generation = notice.generation;
+    cx.refresh_windows();
+    let timer = cx.background_executor().timer(Duration::from_secs(15));
+    cx.spawn(async move |cx| {
+        timer.await;
+        cx.update(|cx| {
+            let notice = cx.global_mut::<Notice>();
+            if notice.generation == generation {
+                notice.message = None;
+                cx.refresh_windows();
+            }
+        });
+    })
+    .detach();
+}
+
+pub fn idle_footer(branch: Option<&str>, cx: &App) -> impl IntoElement + use<> {
+    let notice = cx.global::<Notice>().message.clone();
+    let (status, color) = notice.clone().unwrap_or_else(|| {
+        (
+            SharedString::from(
+                branch
+                    .unwrap_or_else(|| label("No repository selected", "未选择仓库"))
+                    .to_owned(),
+            ),
+            rgb(0x85858b),
+        )
+    });
     let log_title = label("Operation history", "操作记录");
     div()
         .id("workbench-status-bar")
@@ -87,6 +122,7 @@ pub fn idle_footer(branch: Option<&str>) -> impl IntoElement + use<> {
                     tree.parent_node().set_live(accesskit::Live::Polite)
                 })
                 .aria_label(status.clone())
+                .relative()
                 .min_w_0()
                 .max_w_full()
                 .h(px(28.))
@@ -96,7 +132,18 @@ pub fn idle_footer(branch: Option<&str>) -> impl IntoElement + use<> {
                 .justify_center()
                 .overflow_hidden()
                 .text_size(px(12.))
-                .text_color(rgb(0x85858b))
+                .text_color(color)
+                .when(notice.is_some(), |bar| {
+                    bar.child(
+                        div()
+                            .absolute()
+                            .bottom_0()
+                            .left_0()
+                            .right_0()
+                            .h(px(2.))
+                            .bg(color),
+                    )
+                })
                 .child(div().min_w_0().truncate().child(status)),
         )
         .child(
