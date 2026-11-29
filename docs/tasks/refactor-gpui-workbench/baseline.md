@@ -1,0 +1,36 @@
+# 只读工作台复刻基线
+
+参考端为 `main@a9a71f6` 的 GitWave v0.12.2 Tauri 桌面应用。以下清单供实机采集和重放使用，当前验证范围见末节。
+
+## 创建对照仓库
+
+在项目根目录运行以下命令，使用 Node 和 Git。两个目的目录均须是尚未创建的路径，父目录须存在。每次生成约 315 条提交，通过标准 Git 对象固定内容、作者、时间和提交 SHA。两端各用独立的应用配置目录或测试系统账号，使用同名 Workspace `GPUI Replay`，依次添加各自的 Atlas 和 Beacon。
+
+```sh
+node docs/tasks/refactor-gpui-workbench/fixture.mjs ../gitwave-replay-tauri
+node docs/tasks/refactor-gpui-workbench/fixture.mjs ../gitwave-replay-gpui
+node --test docs/tasks/refactor-gpui-workbench/fixture.node-test.mjs
+```
+
+| 仓库 | 打开后的 Git 状态 |
+| --- | --- |
+| Atlas | HEAD `b59c34f`，315 条可达提交。顶部有两条父线的 merge、`feature/localize` 分支和 `review-base` 标签。README.md 已暂存，docs/checklist.txt 有两个未暂存 hunk，notes.txt 未跟踪。 |
+| Beacon | HEAD `a14dada`，共两条提交，工作区干净。最新提交把 status.txt 的 idle 改为 ready。 |
+
+## 重放
+
+在每个平台的同一台机器上先采集 Tauri，再按同样顺序执行 GPUI。记录应用提交 SHA、系统版本、字体及字号、主题、UI 语言、显示缩放、窗口逻辑尺寸和系统时区。初始条件为两个全新应用配置和相同的偏好。以同一初始布局开局；先记录分隔线初始位置，再测试拖动。
+
+| 场景 | 输入序列 | 对照点 |
+| --- | --- | --- |
+| History 和详情 | 选 Atlas，打开 History，点选 `Review bilingual wording`，依次选 README.md 和 docs/greeting.txt。展开 diff，切换统一／并排查看。 | 快照记录标题栏、侧栏、标签、选中行、分栏边界、文件树与 diff 的行号和增删色。问候语从“你好”变为“您好”。 |
+| 图线与分页 | 查看前四条提交及 `review-base`、`feature/localize` 标记，再向下滚过第 300 行至 `Initialize Atlas`，返回顶部。 | 比较 merge 曲线、图线和列的对齐、滚动容器、加载下一页过程、最后一条可见记录。 |
+| 切库隔离 | 在 Atlas 选中问候语后立即切 Beacon，选 `Beacon ready` 的 status.txt；等详情加载后切回 Atlas。 | 对照两个标签的激活、选中状态和内容。Beacon 的详情显示 idle → ready；切回后核对原选择和 diff。 |
+| 焦点和输入 | 在 History 打开搜索，用中文输入法输入“你好”，观察候选和空结果。改输 `bilingual`，用 Tab 移动焦点再 Esc 关闭；右键 commit 行后点击菜单外。 | 逐步核对输入内容、焦点环、快捷键、弹层位置、命中范围、关闭方式和焦点归属。 |
+| 宽度和工作区 | 将夹具窗口从默认 1200 × 800 调至最小 1024 × 768，另在宽窗口拖动分隔线；切到 Changes 选 docs/checklist.txt，切回 History。 | 对照截断、滚动、分栏比例、光标反馈，以及两个 hunk 和已暂存／未暂存列表。 |
+
+首轮在平台默认缩放、中英文界面和 Native Blue 明／暗、Tide 明／暗下保存对应状态截图；用系统高 DPI 重放窗口缩放与拖动。按平台和场景配对原图与候选图。逐张标注差异位置和实际操作结果，焦点变化和滚动过程保留短录屏。仓库绝对路径因目录不同而产生的文字差别应在原图中标注，保留其布局边界和可读性供对照。阶段结论引用对应截图、录屏及未解决差异。
+
+## 验证范围
+
+`fixture.node-test.mjs` 独立生成两套夹具，验证固定提交、merge 第二父提交、跨页数量、双语文件、用户全局忽略 notes.txt 时的工作树与两段 diff，并验证目标目录重复使用时已有数据得到保留。这个测试验证回放输入；三平台原生截图、交互和渲染差异需在对应桌面入口完成后采集。
