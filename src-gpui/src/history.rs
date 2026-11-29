@@ -1,5 +1,6 @@
 use crate::files::Directory;
 use crate::graph::{self, RowArt};
+use crate::split::{self, Divider, Layout};
 use gitwave_core::application::{
     AppContext as Core, get_commit_details,
     use_cases::{DiffPreviewRequest, get_commit_page, get_diff_preview},
@@ -28,6 +29,7 @@ pub struct Repository {
 
 pub struct History {
     target: Repository,
+    layout: Entity<Layout>,
     commits: Vec<CommitSummary>,
     art: Vec<RowArt>,
     graph_width: f32,
@@ -52,9 +54,11 @@ pub struct History {
 }
 
 impl History {
-    pub fn new(target: Repository, cx: &mut Context<Self>) -> Self {
+    pub fn new(target: Repository, layout: Entity<Layout>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&layout, |_, _, cx| cx.notify()).detach();
         let mut view = Self {
             target,
+            layout,
             commits: vec![],
             art: vec![],
             graph_width: 16.,
@@ -306,7 +310,7 @@ impl History {
             .on_click(cx.listener(move |view, _, _, cx| view.select(sha.clone(), cx)))
     }
 
-    fn inspector(&self, cx: &Context<Self>) -> AnyElement {
+    fn inspector(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if let Some(error) = &self.detail_error {
             return div().p_3().child(error.clone()).into_any_element();
         }
@@ -401,18 +405,18 @@ impl History {
                     .child(details.message_full.trim().to_owned()),
             )
             .child(
-                div()
-                    .flex()
-                    .min_h_0()
-                    .flex_1()
-                    .child(
-                        div()
-                            .id("files")
-                            .overflow_y_scroll()
-                            .w(relative(0.24))
-                            .children(files),
-                    )
-                    .child(div().flex_1().min_w_0().child(self.diff(cx))),
+                div().flex_1().min_h_0().child(split::panes(
+                    Divider::Files,
+                    &self.layout,
+                    div()
+                        .id("files")
+                        .size_full()
+                        .overflow_y_scroll()
+                        .children(files),
+                    self.diff(cx),
+                    window,
+                    cx,
+                )),
             )
             .into_any_element()
     }
@@ -487,50 +491,43 @@ impl History {
 }
 
 impl Render for History {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let list = div()
             .size_full()
             .flex()
             .flex_col()
-            .overflow_hidden()
+            .min_h_0()
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .h(relative(0.42))
-                    .min_h_0()
-                    .child(
-                        uniform_list(
-                            "history",
-                            self.commits.len(),
-                            cx.processor(|view, range: std::ops::Range<usize>, _, cx| {
-                                if range.end.saturating_add(43) >= view.commits.len()
-                                    && view.page_error.is_none()
-                                {
-                                    view.page(cx);
-                                }
-                                range.map(|i| view.history_row(i, cx)).collect::<Vec<_>>()
-                            }),
-                        )
-                        .track_scroll(&self.scroll)
-                        .flex_1(),
-                    )
-                    .when_some(self.capped_at.filter(|_| !self.has_more), |d, n| {
-                        d.child(format!("Showing the first {n} commits"))
-                    })
-                    .when_some(self.page_error.as_ref(), |d, error| {
-                        d.child(
-                            div()
-                                .id("retry-history")
-                                .child(format!("{error} · Retry"))
-                                .on_click(cx.listener(|view, _, _, cx| {
-                                    view.page(cx);
-                                    cx.notify();
-                                })),
-                        )
+                uniform_list(
+                    "history",
+                    self.commits.len(),
+                    cx.processor(|view, range: std::ops::Range<usize>, _, cx| {
+                        if range.end.saturating_add(43) >= view.commits.len()
+                            && view.page_error.is_none()
+                        {
+                            view.page(cx);
+                        }
+                        range.map(|i| view.history_row(i, cx)).collect::<Vec<_>>()
                     }),
+                )
+                .track_scroll(&self.scroll)
+                .flex_1(),
             )
-            .child(div().h(px(5.)).bg(rgb(0xdbdbdd)))
-            .child(div().min_h_0().flex_1().child(self.inspector(cx)))
+            .when_some(self.capped_at.filter(|_| !self.has_more), |d, n| {
+                d.child(format!("Showing the first {n} commits"))
+            })
+            .when_some(self.page_error.as_ref(), |d, error| {
+                d.child(
+                    div()
+                        .id("retry-history")
+                        .child(format!("{error} · Retry"))
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.page(cx);
+                            cx.notify();
+                        })),
+                )
+            });
+        let inspector = self.inspector(window, cx);
+        split::panes(Divider::History, &self.layout, list, inspector, window, cx)
     }
 }

@@ -14,7 +14,7 @@
 cargo run --locked --manifest-path src-gpui/Cargo.toml -- /path/to/replay.db
 ```
 
-预览以 SQLite 只读模式打开文件，选择、折叠和滚动状态保存在当前进程中。点击仓库标签、commit、文件树和 diff 模式按钮可走完整条读取路径。每个仓库有独立的 History 视图，后台任务按原仓库和选择请求更新结果。
+预览以 SQLite 只读模式打开文件，选择、折叠和滚动状态保存在当前进程中。点击仓库标签、commit、文件树和 diff 模式按钮可走完整条读取路径。两根 5px 分隔条支持鼠标拖动、双击复位、Tab 聚焦、方向键和 Shift + 方向键调节，Home 恢复默认，End 调到上限。比例保存在用户配置目录下独立的 `GitWave-GPUI-Preview/layout.db`，切库与重启都会恢复。每个仓库有独立的 History 视图，后台任务按原仓库和选择请求更新结果。
 
 ## 验证
 

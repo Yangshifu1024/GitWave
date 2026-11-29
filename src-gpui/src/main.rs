@@ -5,6 +5,7 @@ mod diff;
 mod files;
 mod graph;
 mod history;
+mod split;
 
 use anyhow::{Context as _, Result};
 use data::Catalog;
@@ -18,6 +19,7 @@ use std::{
 
 struct Workbench {
     catalog: Catalog,
+    layout: Entity<split::Layout>,
     workspace: usize,
     active: Option<usize>,
     // Entities survive tab switches. A result for Atlas can only update Atlas.
@@ -26,9 +28,10 @@ struct Workbench {
 }
 
 impl Workbench {
-    fn new(catalog: Catalog, cx: &mut Context<Self>) -> Self {
+    fn new(catalog: Catalog, layout: Entity<split::Layout>, cx: &mut Context<Self>) -> Self {
         let mut view = Self {
             catalog,
+            layout,
             workspace: 0,
             active: None,
             sessions: HashMap::new(),
@@ -76,7 +79,7 @@ impl Workbench {
                     workspace: ws.id.clone(),
                     repo: repo.id.clone(),
                 };
-                cx.new(|cx| History::new(target, cx))
+                cx.new(|cx| History::new(target, self.layout.clone(), cx))
             });
         cx.notify();
     }
@@ -176,6 +179,10 @@ fn main() -> Result<()> {
     );
     let catalog = data::open(&database)
         .with_context(|| format!("Open Workspace database {}", database.display()))?;
+    let layout = split::Layout::load().unwrap_or_else(|error| {
+        eprintln!("Open preview preferences: {error}");
+        split::Layout::default()
+    });
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
@@ -192,7 +199,8 @@ fn main() -> Result<()> {
                 ..Default::default()
             };
             gpui_kit::open_window(options, cx, |_, cx| {
-                cx.new(|cx| Workbench::new(catalog, cx))
+                let layout = cx.new(|_| layout);
+                cx.new(|cx| Workbench::new(catalog, layout, cx))
             })
             .expect("open preview window");
             cx.on_window_closed(|cx, _| {

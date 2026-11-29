@@ -9,6 +9,7 @@ license = "MIT"
 gpui-kit = "=0.11.0"
 gitwave-core = { path = "../src-tauri/core" }
 anyhow = "1"
+dirs = "7"
 rusqlite = { version = "0.40", features = ["bundled"] }
 
 [dev-dependencies]

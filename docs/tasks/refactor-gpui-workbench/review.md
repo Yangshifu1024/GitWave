@@ -19,3 +19,11 @@ Linux 全量 `make check` 通过。Rust 分别运行桌面包 6 项和 core 412 
 Linux X11 原生窗口用相同的 Atlas 和 Beacon 夹具验证了第 315 条提交、库间隔离、默认选中 `docs/greeting.txt`、中文词内高亮和切换 diff 模式。手动选 README.md 并切到 Beacon 再返回时，Atlas 保留原文件和并排模式。只读数据库回归验证了缺失路径不会新建文件，写入尝试会被拒绝。审查发现并修正同 SHA 的过期详情覆盖新选择、临时分页错误丢失已加载前缀，以及默认文件排序的问题。文件名的语言排序和全页面布局仍需对齐。
 
 Linux 的新入口通过格式检查、clippy、4 项单测与实际链接构建，项目的 `make check` 通过。三平台依赖图解析通过。此次交付可用于数据通路验证，界面对照仍有标题栏、侧栏、分栏、菜单、状态栏、主题字体和交互差异。三端基准与候选实机结果分别记录。[运行方法](../../../src-gpui/README.md)
+
+## 第五步 · History 与文件分隔条
+
+Linux 1200 × 800 客户区对照了两根 5px 分隔条。鼠标按下后只移动一次再释放，1px 微调及越过另一面板释放均生效。鼠标操作保留原键盘焦点。Tab 切换轴，方向键按 2 个百分点、Shift 按 10 个百分点调整。Home 和双击恢复默认，End 到达上限。保存 46% / 26% 后切换 Atlas、Beacon 并重启，候选窗口复现退出前的像素位置。分栏默认比例为 42% / 24%，可调范围为 22–72% / 16–48%。
+
+同机逐点对照显示，键盘聚焦时 5 个像素均为 #0485f7，悬停时两侧为 #dbdbdd、中间 3 个像素为 #0485f7。两张图保留完整窗口以说明被测控件的位置，整页布局仍在迁移。[Tauri 键盘焦点](linux-split/tauri-keyboard-focus.png) · [GPUI 键盘焦点](linux-split/final-keyboard-focus.png)
+
+Linux 的 make check、新入口格式、Clippy、6 项单测与构建通过。上一步提交 c229259 的三平台构建与测试全部通过。[GitHub Actions](https://github.com/Yangshifu1024/GitWave/actions/runs/46258383957)
