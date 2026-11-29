@@ -3642,6 +3642,271 @@ mod tests {
     }
 
     #[test]
+    fn tracking_plan_targets_its_original_repository_and_remote_ref() {
+        use crate::application::branch_tracking::{prepare_tracking, set_tracking};
+        let (path, repo) = build_linear_repo(1);
+        let (other_path, other) = build_linear_repo(1);
+        let tip = repo.refname_to_id("HEAD").unwrap();
+        let head = repo.head().unwrap().name().unwrap().to_owned();
+        let other_config = fs::read(other.commondir().join("config")).unwrap();
+        let commit = repo.find_commit(tip).unwrap();
+        repo.branch("feature/topic", &commit, false).unwrap();
+        // A local branch can have the same shorthand as the remote ref.
+        repo.branch("mirror/review/topic", &commit, false).unwrap();
+        repo.remote("origin", "file:///never-contacted").unwrap();
+        repo.remote_with_fetch(
+            "mirror",
+            "file:///never-contacted",
+            "+refs/heads/team/*:refs/remotes/mirror/review/*",
+        )
+        .unwrap();
+        for name in ["origin/main", "mirror/review/topic"] {
+            repo.reference(&format!("refs/remotes/{name}"), tip, false, "fixture")
+                .unwrap();
+        }
+        repo.reference_symbolic(
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+            false,
+            "fixture",
+        )
+        .unwrap();
+        repo.config()
+            .unwrap()
+            .set_bool("branch.feature/topic.rebase", true)
+            .unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Tracking".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let unselected = add_local_repo(
+            &ctx,
+            workspace.id.clone(),
+            other_path.to_string_lossy().into(),
+        )
+        .unwrap();
+        let prepare =
+            || prepare_tracking(&ctx, &workspace.id, &selected.id, "feature/topic").unwrap();
+        let plan = prepare();
+        assert_eq!(plan.local_name(), "feature/topic");
+        assert_eq!(plan.current_upstream(), None);
+        let remotes: Vec<_> = plan.remote_branches().collect();
+        assert!(remotes.contains(&"origin/main"));
+        assert!(remotes.contains(&"mirror/review/topic"));
+        assert!(!remotes.contains(&"origin/HEAD"));
+        set_active_repo(&ctx, workspace.id.clone(), Some(unselected.id)).unwrap();
+        set_tracking(&ctx, &plan, Some("mirror/review/topic")).unwrap();
+        assert_eq!(prepare().current_upstream(), Some("mirror/review/topic"));
+        assert_eq!(
+            repo.config()
+                .unwrap()
+                .get_string("branch.feature/topic.remote")
+                .unwrap(),
+            "mirror"
+        );
+        assert_eq!(
+            repo.config()
+                .unwrap()
+                .get_string("branch.feature/topic.merge")
+                .unwrap(),
+            "refs/heads/team/topic"
+        );
+        assert_eq!(
+            set_tracking(&ctx, &plan, None).unwrap_err().code(),
+            codes::git::TRACKING_CHANGED
+        );
+
+        let plan = prepare();
+        let config = repo.commondir().join("config");
+        let bytes = fs::read(&config).unwrap();
+        let lock = repo.commondir().join("config.lock");
+        fs::write(&lock, "another Git writer").unwrap();
+        assert_eq!(
+            set_tracking(&ctx, &plan, None).unwrap_err().code(),
+            codes::git::FS_ERROR
+        );
+        assert_eq!(fs::read(&config).unwrap(), bytes);
+        assert_eq!(fs::read(&lock).unwrap(), b"another Git writer");
+        fs::remove_file(lock).unwrap();
+        set_tracking(&ctx, &plan, None).unwrap();
+        assert_eq!(prepare().current_upstream(), None);
+        let config = repo.config().unwrap();
+        for key in ["branch.feature/topic.remote", "branch.feature/topic.merge"] {
+            assert_eq!(
+                config.get_entry(key).err().unwrap().code(),
+                git2::ErrorCode::NotFound
+            );
+        }
+        assert!(config.get_bool("branch.feature/topic.rebase").unwrap());
+        assert_eq!(
+            fs::read(other.commondir().join("config")).unwrap(),
+            other_config
+        );
+        assert_eq!(repo.head().unwrap().name().unwrap(), head);
+        assert_eq!(repo.refname_to_id("refs/heads/feature/topic").unwrap(), tip);
+        drop(commit);
+        drop((repo, other));
+        let _ = fs::remove_dir_all(path);
+        let _ = fs::remove_dir_all(other_path);
+    }
+
+    #[test]
+    fn tracking_plan_stops_if_either_ref_disappears_or_the_branch_moves() {
+        use crate::application::branch_tracking::{prepare_tracking, set_tracking};
+        let (path, repo) = build_linear_repo(2);
+        let tip = repo.refname_to_id("HEAD").unwrap();
+        let parent = repo.find_commit(tip).unwrap().parent_id(0).unwrap();
+        let local = "refs/heads/feature/topic";
+        let remote = "refs/remotes/origin/topic";
+        repo.remote("origin", "file:///never-contacted").unwrap();
+        repo.reference(local, tip, false, "fixture").unwrap();
+        let mut initial = repo.reference(remote, tip, false, "fixture").unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Tracking changed".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let prepare =
+            || prepare_tracking(&ctx, &workspace.id, &selected.id, "feature/topic").unwrap();
+        let config = repo.commondir().join("config");
+        let bytes = fs::read(&config).unwrap();
+        let old = prepare();
+        initial.delete().unwrap();
+        assert_eq!(
+            set_tracking(&ctx, &old, Some("origin/topic"))
+                .unwrap_err()
+                .code(),
+            codes::git::TRACKING_CHANGED
+        );
+        repo.reference(remote, tip, false, "fixture").unwrap();
+        let old = prepare();
+        repo.reference(local, parent, true, "move fixture").unwrap();
+        assert_eq!(
+            set_tracking(&ctx, &old, Some("origin/topic"))
+                .unwrap_err()
+                .code(),
+            codes::git::TRACKING_CHANGED
+        );
+        assert_eq!(fs::read(&config).unwrap(), bytes);
+        let old = prepare();
+        repo.config()
+            .unwrap()
+            .set_str(
+                "remote.origin.fetch",
+                "+refs/heads/redirected/*:refs/remotes/origin/*",
+            )
+            .unwrap();
+        let reconfigured = fs::read(&config).unwrap();
+        assert_eq!(
+            set_tracking(&ctx, &old, Some("origin/topic"))
+                .unwrap_err()
+                .code(),
+            codes::git::TRACKING_CHANGED
+        );
+        assert_eq!(fs::read(&config).unwrap(), reconfigured);
+        drop(initial);
+        drop(repo);
+        let _ = fs::remove_dir_all(path);
+    }
+
+    #[test]
+    fn tracking_plan_detects_nonlocal_settings_and_multiple_merge_values() {
+        use crate::application::branch_tracking::{prepare_tracking, set_tracking};
+        let (path, repo) = build_linear_repo(1);
+        let tip = repo.refname_to_id("HEAD").unwrap();
+        let current = repo.head().unwrap().shorthand().unwrap().to_owned();
+        repo.remote("origin", "file:///never-contacted").unwrap();
+        repo.reference("refs/heads/feature/topic", tip, false, "fixture")
+            .unwrap();
+        for name in ["topic", "other"] {
+            repo.reference(
+                &format!("refs/remotes/origin/{name}"),
+                tip,
+                false,
+                "fixture",
+            )
+            .unwrap();
+        }
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Tracking from configuration".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let prepare =
+            || prepare_tracking(&ctx, &workspace.id, &selected.id, "feature/topic").unwrap();
+
+        let config = repo.commondir().join("config");
+        let original = fs::read_to_string(&config).unwrap();
+        let tracking =
+            "\n[branch \"feature/topic\"]\n\tremote = origin\n\tmerge = refs/heads/other\n";
+        let inherited = repo.commondir().join("tracking-defaults");
+        let worktree = repo.path().join("config.worktree");
+        fs::write(&inherited, tracking).unwrap();
+        fs::write(&worktree, tracking).unwrap();
+        for (settings, upstream) in [
+            (
+                format!(
+                    "{original}\n[includeIf \"onbranch:{current}\"]\n\tpath = tracking-defaults\n"
+                ),
+                "origin/topic",
+            ),
+            (
+                format!("{original}\n[extensions]\n\tworktreeConfig = true\n"),
+                "origin/topic",
+            ),
+            (
+                format!("{original}{tracking}\tmerge = refs/heads/topic\n"),
+                "origin/topic",
+            ),
+        ] {
+            fs::write(&config, &settings).unwrap();
+            let before = prepare();
+            for choice in [Some(upstream), None] {
+                assert_eq!(
+                    set_tracking(&ctx, &before, choice).unwrap_err().code(),
+                    codes::git::TRACKING_CONFIG_CONFLICT,
+                    "settings={settings:?} choice={choice:?}",
+                );
+                assert_eq!(fs::read_to_string(&config).unwrap(), settings);
+                assert_eq!(fs::read_to_string(&inherited).unwrap(), tracking);
+                assert_eq!(fs::read_to_string(&worktree).unwrap(), tracking);
+            }
+        }
+        #[cfg(unix)]
+        {
+            let settings = format!("{original}\n[extensions]\n\tworktreeConfig = true\n");
+            fs::write(&config, &settings).unwrap();
+            let physical = repo.path().join("worktree-config-target");
+            fs::rename(&worktree, &physical).unwrap();
+            fs::write(&physical, "[core]\n\tfilemode = true\n").unwrap();
+            std::os::unix::fs::symlink(&physical, &worktree).unwrap();
+            let before = prepare();
+            let external_lock = repo.path().join("worktree-config-target.lock");
+            fs::write(&external_lock, b"independent writer").unwrap();
+            assert_eq!(
+                set_tracking(&ctx, &before, Some("origin/topic"))
+                    .unwrap_err()
+                    .code(),
+                codes::git::FS_ERROR,
+            );
+            assert_eq!(fs::read_to_string(&config).unwrap(), settings);
+            assert_eq!(fs::read(&external_lock).unwrap(), b"independent writer");
+            fs::remove_file(external_lock).unwrap();
+            set_tracking(&ctx, &before, Some("origin/topic")).unwrap();
+            assert_eq!(prepare().current_upstream(), Some("origin/topic"));
+            fs::remove_file(&worktree).unwrap();
+            std::os::unix::fs::symlink(&config, &worktree).unwrap();
+            set_tracking(&ctx, &prepare(), None).unwrap();
+            assert_eq!(prepare().current_upstream(), None);
+            assert_eq!(fs::read_link(&worktree).unwrap(), config);
+            assert_eq!(
+                fs::read_to_string(physical).unwrap(),
+                "[core]\n\tfilemode = true\n"
+            );
+        }
+        drop(repo);
+        let _ = fs::remove_dir_all(path);
+    }
+
+    #[test]
     fn dirty_checkout_revalidates_contents_and_keeps_ignored_siblings() {
         use crate::application::branch_checkout::{
             checkout_dirty, prepare_checkout, CheckoutChoice, CheckoutPreparation, CheckoutStash,

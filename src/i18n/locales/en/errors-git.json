@@ -122,7 +122,9 @@
         "checkout_changed": "The repository changed. Select the branch again before switching.",
         "checkout_nested_worktree": "Save changes in the nested repository before switching branches.",
         "checkout_protected_path": "Switching branches would overwrite protected content at {{path}}.",
-        "checkout_backup_kept": "Your changes were kept in a stash after the switch failed. {{error}}"
+        "checkout_backup_kept": "Your changes were kept in a stash after the switch failed. {{error}}",
+        "tracking_changed": "The branch or its upstream changed. Open Tracking again before saving.",
+        "tracking_config_conflict": "Upstream settings have multiple values or come from another configuration file."
       },
       "tag": {
         "name_empty": "Tag name cannot be empty"

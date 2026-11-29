@@ -122,7 +122,9 @@
         "checkout_changed": "仓库已发生变化，请重新选择分支再切换。",
         "checkout_nested_worktree": "请先保存嵌套仓库的改动再切换分支。",
         "checkout_protected_path": "切换分支会覆盖 {{path}} 中受保护的内容。",
-        "checkout_backup_kept": "切换失败，改动已保留在贮藏中。{{error}}"
+        "checkout_backup_kept": "切换失败，改动已保留在贮藏中。{{error}}",
+        "tracking_changed": "分支或上游已变更。请重新打开跟踪设置后再保存。",
+        "tracking_config_conflict": "上游设置有多个值，或来自其他配置文件。"
       },
       "tag": {
         "name_empty": "标签名不能为空"

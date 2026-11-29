@@ -324,6 +324,8 @@ pub const CHECKOUT_CHANGED: &str = "git.branch.checkout_changed";
 pub const CHECKOUT_NESTED_WORKTREE: &str = "git.branch.checkout_nested_worktree";
 pub const CHECKOUT_PROTECTED_PATH: &str = "git.branch.checkout_protected_path";
 pub const CHECKOUT_BACKUP_KEPT: &str = "git.branch.checkout_backup_kept";
+pub const TRACKING_CHANGED: &str = "git.branch.tracking_changed";
+pub const TRACKING_CONFIG_CONFLICT: &str = "git.branch.tracking_config_conflict";
 
 // ─── tag（tag.rs） ────────────────────────────────────────────────────
 

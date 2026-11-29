@@ -801,3 +801,9 @@ GPUI 侧栏双击先获取当前仓库的切换计划。Linux 双端从 `main` �
 Linux v0.12.2 的 Rename Branch 打开时聚焦输入框，预填完整名称。输入新名称后按 Esc，分支引用和 index 保持原值。尝试重命名为已存在的 `main` 时，错误显示在输入框下方，引用保持原值。从错误状态修改为 `feature/relabeled` 后按 Enter，重命名成功，原提交和上游继续关联到新分支。[默认输入](linux-local-branch-metadata-baseline/tauri-rename-default.png) · [重名错误](linux-local-branch-metadata-baseline/tauri-rename-existing-error.png) · [成功结果](linux-local-branch-metadata-baseline/tauri-renamed-result.png)
 
 Tracking 的选项包括 No upstream、已被侧栏隐藏的 `origin/main` 和 `origin/team/topic`。为 `feature/localize` 设置 `origin/team/topic` 后，Git 查询到相同上游；重命名后打开 Tracking，当前说明和选中值仍为该上游。选择 No upstream 后，原 `.remote` 和 `.merge` 配置项均移除。回放验证 Atlas 的 HEAD、index 和工作树，Beacon 的引用与工作树状态，以及预览数据库。[选项](linux-local-branch-metadata-baseline/tauri-tracking-options.png) · [重命名后回显](linux-local-branch-metadata-baseline/tauri-tracking-prefilled.png) · [回放结果](linux-local-branch-metadata-baseline/result.json)
+
+## 第一百步 · 原生 Tracking 的仓库绑定与配置写入
+
+Core 准备结果固定仓库、分支 tip 和初始配置。可选上游包含侧栏折叠或隐藏的实际远程引用，排除远程 HEAD。确认后通过 Git 的 HEAD、分支引用和配置锁复核。远程引用在确认期间改由其他 remote 或其他源分支提供时，旧确认失效。配置在副本中更新，`.remote` 和 `.merge` 一起发布。[Core 入口](../../../src-tauri/core/src/application/branch_tracking.rs)
+
+测试覆盖切库、源分支移动、远程引用消失、自定义 fetch refspec、同名本地分支、配置锁争用以及设置和清除。对条件 include、worktree 覆盖和多值配置，确认会报告冲突，已有配置保持原值。配置文件为符号链接时，锁定逻辑路径和实际目标。此步交付 Core，原生 Tracking 对话框尚待接入。
