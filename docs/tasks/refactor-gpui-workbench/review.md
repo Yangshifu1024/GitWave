@@ -605,3 +605,7 @@ Linux 原版确认框默认显示 Remote `origin`、Branch `main`、To `origin/m
 协商前点击取消会在上传前中止，回放没有收到 receive-pack POST。服务器拒绝分支时，错误框和记录显示被拒的引用及原因。分支成功而标签分歧时，页脚列出跳过的标签，操作记录为部分完成。若服务端 hook 仅拒绝标签，分支可能已经发布，当前错误框会显示被拒的标签和 hook 原因。Fetch 凭据和 Pull 回放在同一 GPUI 构建上通过。[取消记录](linux-push/gpui-cancelled-log.png) · [远端拒绝](linux-push/gpui-rejection-result.png) · [部分完成](linux-push/gpui-partial-log.png)
 
 本步桌面证据来自 Linux。GPUI 对话框的遮罩和文本样式仍需逐平台与 Tauri 对照，Windows 和 macOS 的 Push 桌面回放待接入。
+
+## 第六十四步 · Pull 三平台回放结果
+
+从 `de386c5` 的 Windows 与 macOS 回放产物核对两端结果。对照应用均为 v0.12.2 与该 GPUI 候选，两个平台分别通过确认后快进、选择备用远程和分支、带本地修改的 Rebase 和 Stash 恢复，操作记录各有两次成功。Beacon 和预览数据库保持原值。Linux 双端结果已在第六十步归档。截图留在对应作业产物中，留档 JSON 包含系统、应用版本、作业和产物编号。[托管结果](linux-pull/hosted-result.json) · [Windows 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46306711500/job/141483623840) · [macOS 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46306711500/job/141483623848)
