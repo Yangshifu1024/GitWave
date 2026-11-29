@@ -1,0 +1,19 @@
+{
+  "tauri": {
+    "git": {
+      "head": "c91032b2ae76b27ca19e56e2438b3de40133f24a",
+      "merge_head": "792f6569e0532542afac6333aba185c951794116",
+      "staged_changes": false,
+      "git_unchanged_after_shortcut": true
+    }
+  },
+  "gpui": {
+    "git": {
+      "head": "c91032b2ae76b27ca19e56e2438b3de40133f24a",
+      "merge_head": "792f6569e0532542afac6333aba185c951794116",
+      "staged_changes": false,
+      "git_unchanged_after_shortcut": true
+    }
+  },
+  "preview_catalog_unchanged": true
+}

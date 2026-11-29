@@ -1,0 +1,29 @@
+{
+  "tauri": {
+    "git": {
+      "parents": [
+        "c91032b2ae76b27ca19e56e2438b3de40133f24a",
+        "792f6569e0532542afac6333aba185c951794116"
+      ],
+      "message": "Merge Atlas fixture branch",
+      "tree": "9ccca67e951871f3693b493d8bf126368d037e60",
+      "index": "100644 82532fcdd8281849050f561c16cc60dd0865d9ec 0\tREADME.md\u0000100644 8ada872c775f66aa9daa06a73389c43be8263cdc 0\tconflict-demo.txt\u0000100644 a7200c2a54995fa02f6a28e9262e024f0462b6d5 0\tdocs/checklist.txt\u0000100644 fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3 0\tdocs/greeting.txt\u0000100644 b661fff6c43469e8a35dff1c35f3581f1901b710 0\tsequence.txt\u0000",
+      "beacon_head": "a14dadada2a66ff7d0e44f796e96bf0c6a9f004f",
+      "note_preserved": true
+    }
+  },
+  "gpui": {
+    "git": {
+      "parents": [
+        "c91032b2ae76b27ca19e56e2438b3de40133f24a",
+        "792f6569e0532542afac6333aba185c951794116"
+      ],
+      "message": "Merge Atlas fixture branch",
+      "tree": "9ccca67e951871f3693b493d8bf126368d037e60",
+      "index": "100644 82532fcdd8281849050f561c16cc60dd0865d9ec 0\tREADME.md\u0000100644 8ada872c775f66aa9daa06a73389c43be8263cdc 0\tconflict-demo.txt\u0000100644 a7200c2a54995fa02f6a28e9262e024f0462b6d5 0\tdocs/checklist.txt\u0000100644 fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3 0\tdocs/greeting.txt\u0000100644 b661fff6c43469e8a35dff1c35f3581f1901b710 0\tsequence.txt\u0000",
+      "beacon_head": "a14dadada2a66ff7d0e44f796e96bf0c6a9f004f",
+      "note_preserved": true
+    }
+  },
+  "preview_catalog_unchanged": true
+}

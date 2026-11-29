@@ -481,3 +481,11 @@ Linux 1200 × 800 窗口中的 Explain 侧栏两端均从 x880 开始，宽 320p
 ## 第四十三步 · AI 冲突桌面回放
 
 `capture-startup.py --workspace-menu --conflict-ai` 为每端准备独立的冲突仓库，把离线 provider 指向同一回环模拟服务。回放核对打开、首次 Enter 和取消未产生请求，随后分别验证键盘发送与直接 Explain 的两条回复确已显示。两次响应有不同文案，提交给服务的脱敏消息保持一致。结束时比对 HEAD、MERGE_HEAD、index、工作文件和预览 catalog。Linux 双端通过，macOS 与 Windows 已加入托管矩阵。
+
+325a03b 已通过 Linux、macOS 和 Windows 原生构建、Clippy 和 23 项测试。[三端检查](https://github.com/Yangshifu1024/GitWave/actions/runs/46298667566) · [AI 托管回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46299033687)
+
+## 第四十四步 · 从 Changes 完成 merge commit
+
+Linux 两端从冲突工作区执行 Use theirs 和 Mark resolved，关闭工作区后在 Changes 输入提交消息，按 Ctrl+Shift+Enter 完成合并，再用 View commit in History 打开新提交。两端的两个 parent 顺序、提交消息、tree 及 index 逐项相同。MERGE_HEAD 已清除，Beacon、未跟踪 notes.txt 和预览 catalog 均保持原值。macOS 和 Windows 的同路径回放待接入。[Git 结果](linux-finish-merge/result.json) · [原版 History](linux-finish-merge/tauri-new-merge-in-history.png) · [原生 History](linux-finish-merge/gpui-new-merge-in-history.png)
+
+另在两份独立夹具选择 Use ours 并标记已解决。此时 index 与 HEAD 相同，Changes 中提交按钮禁用。输入消息并按相同快捷键后，两端仍显示 All conflicts resolved，HEAD 和 MERGE_HEAD 保持原值。[零暂存差异回放](linux-finish-merge/without-staged-changes.json)
