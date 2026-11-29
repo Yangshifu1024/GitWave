@@ -1,0 +1,7 @@
+combo box 'History fixtures' [8, 5, 147, 28]
+button 'History' [0, 81, 227, 32]
+button 'Search commits' [971, 78, 124, 28]
+landmark 'Commit history' [232, 113, 968, 273]
+toggle button '13fe110 Verify repository strip Fixture' [232, 113, 968, 28]
+paragraph 'End of history · 1 commits' [232, 141, 968, 29]
+separator 'Resize history and details' [232, 386, 968, 5]

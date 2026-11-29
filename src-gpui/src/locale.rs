@@ -13,3 +13,88 @@ pub fn locale_for_tag(tag: &str) -> Option<Locale> {
 pub fn system() -> Option<Locale> {
     sys_locale::get_locales().find_map(|s| locale_for_tag(&s))
 }
+
+// Use the same messages as the v0.12.2 workbench for the history states.
+macro_rules! messages {
+    ($file:literal) => {{
+        let json = if crate::commit_header::chinese_ui() {
+            include_str!(concat!("../../src/i18n/locales/zh-CN/", $file, ".json"))
+        } else {
+            include_str!(concat!("../../src/i18n/locales/en/", $file, ".json"))
+        };
+        serde_json::from_str(json).expect("valid bundled translations")
+    }};
+}
+
+pub fn graph(key: &str) -> &'static str {
+    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    TEXT.get_or_init(|| messages!("branches"))["branches"]["graph"][key]
+        .as_str()
+        .expect("bundled history message")
+}
+
+pub fn graph_count(key: &str, count: usize) -> String {
+    graph(key).replace("{{total}}", &count.to_string())
+}
+
+pub fn history_error(error: &gitwave_core::domain::error::AppError) -> String {
+    static ERRORS: std::sync::OnceLock<[serde_json::Value; 3]> = std::sync::OnceLock::new();
+    let catalogs = ERRORS.get_or_init(|| {
+        [
+            messages!("errors-git"),
+            messages!("errors-usecases"),
+            messages!("errors-infra"),
+        ]
+    });
+    let template = catalogs.iter().find_map(|catalog| {
+        error
+            .code()
+            .split('.')
+            .try_fold(&catalog["errors"], |node, part| node.get(part))?
+            .as_str()
+    });
+    let Some(template) = template else {
+        return format!("{}: {}", error.category(), error.message());
+    };
+    let wire = serde_json::to_value(error).expect("serializable core error");
+    // Interpolate only placeholders in the template. Git paths and error
+    // details can themselves contain literal braces.
+    let mut parts = template.split("{{");
+    let mut text = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        if let Some((key, rest)) = part.split_once("}}")
+            && let Some(value) = wire["params"][key].as_str()
+        {
+            text.push_str(value);
+            text.push_str(rest);
+        } else {
+            text.push_str("{{");
+            text.push_str(part);
+        }
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gitwave_core::domain::{error::AppError, error_codes};
+
+    #[test]
+    fn history_errors_preserve_git_details_with_literal_template_syntax() {
+        let path = "/tmp/{{error}}/仓库";
+        let error = AppError::unknown_with(
+            error_codes::usecases::REPO_OPEN_FAILED,
+            "internal fallback",
+            &[("error", path.to_owned())],
+        );
+        let expected = if crate::commit_header::chinese_ui() {
+            format!("打开仓库失败：{path}")
+        } else {
+            format!("Failed to open repository: {path}")
+        };
+        assert_eq!(history_error(&error), expected);
+        let unknown = AppError::unknown("test.untranslated", "missing");
+        assert_eq!(history_error(&unknown), format!("Unknown: {unknown}"));
+    }
+}

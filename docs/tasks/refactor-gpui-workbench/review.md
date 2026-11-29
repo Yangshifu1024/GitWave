@@ -237,3 +237,13 @@ macOS 15 的四仓库回放在两端完整通过。Windows 预览三次切换均
 | Windows | [原版截图](windows-workspace-selection/tauri-observatory.png) | [预览截图](windows-workspace-selection/gpui-observatory.png) | [运行记录](windows-workspace-selection/environment.json) |
 
 [macOS 和 Windows 全程回放及原始工件](https://github.com/Yangshifu1024/GitWave/actions/runs/46273032869)
+
+## 第二十六步 · History 的空仓库、分页终点与错误恢复
+
+Linux X11 在 1200 × 800 客户区实测 0、1 和 315 条提交。新建仓库显示 No commits yet，文字框上沿两版均为 y239。单条历史采用原版文案 End of history · 1 commits，页尾起于 y141、高 29px。315 条跨过 300 条的第一页，滚到底后根提交 Initialize Atlas 位于 y329，页尾位于 y357、高 29px。滚回首屏都重新看到 Review bilingual wording。空态、状态说明和页尾都能在预览的 AT-SPI 树中读到。[原版短历史](linux-history-states/tauri-short.png) · [预览短历史](linux-history-states/gpui-short.png) · [原版分页终点](linux-history-states/tauri-long-bottom.png) · [预览分页终点](linux-history-states/gpui-long-bottom.png)
+
+历史区和提交行分别获得焦点时，默认 273px 高度下，两端的上、下键均移动 42px，PageUp / PageDown 均移动 218px，Home / End 到达偏移 0 / 8576。拉高至 409px 后，单步和单页分别为 55px 和 327px。单页滚出选中行时，原版可将焦点留在额外渲染的旧行，预览将焦点交给历史区域，两端都保留已选 SHA。对于短历史和空仓库，滚轮操作前后的列表图像相同。[原版键盘回放](linux-history-states/tauri-keyboard.txt) · [预览键盘回放](linux-history-states/gpui-keyboard.txt)
+
+第 300 条之后临时移走同一路径的真实仓库，两端均保留前一页并显示本地化错误和 Retry。恢复目录后分别点击一次 Retry，保留滚动偏移 8127，再按 End 都可读到全部 315 条。错误条下方的列表两端同为 y136。Retry 原版命中框为 x1016、y117、32 × 16，GPUI 为 x1018、y117、30 × 15；空态字形仍有约 1–2px 差异。错误文字直接使用原版语言包，Git 路径里的字面模板字符已用单测验证。[原版错误](linux-history-states/tauri-error.png) · [预览错误](linux-history-states/gpui-error.png) · [预览恢复后](linux-history-states/gpui-after-retry-bottom.png)
+
+快照上限和正在加载文字已接入共享语言包；本次未实测命中快照上限或短暂的加载帧。macOS、Windows 的长历史键盘、错误恢复与读屏逐项回放仍待验收。

@@ -2028,6 +2028,7 @@ dependencies = [
  "indexmap",
  "rusqlite",
  "same-file",
+ "serde_json",
  "sys-locale",
  "tempfile",
  "unicode-bidi",

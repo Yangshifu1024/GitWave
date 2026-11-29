@@ -104,6 +104,13 @@ pub struct History {
     list_focus: FocusHandle,
 }
 
+// The release footer has two 8px insets and a 12.5px line box.
+// UniformList reserves one 28px item; account for the remaining device pixels.
+fn footer_extra(window: &Window) -> Pixels {
+    let scale = window.scale_factor();
+    px((28.5 * scale).ceil() / scale - graph::HEIGHT)
+}
+
 impl History {
     pub fn new(target: Repository, layout: Entity<Layout>, cx: &mut Context<Self>) -> Self {
         cx.observe(&layout, |_, _, cx| cx.notify()).detach();
@@ -198,6 +205,7 @@ impl History {
         }
         self.paging = true;
         self.page_error = None;
+        cx.notify();
         let target = self.target.clone();
         let cursor = self.cursor.clone();
         let task = cx
@@ -230,7 +238,7 @@ impl History {
                         view.art = graph::route(&view.commits);
                         view.resume_locate(cx);
                     }
-                    Err(error) => view.page_error = Some(error.to_string()),
+                    Err(error) => view.page_error = Some(crate::locale::history_error(&error)),
                 }
                 cx.notify();
             });
@@ -344,10 +352,10 @@ impl History {
         cx: &mut Context<Self>,
     ) {
         let key = &event.keystroke;
-        if key.key != "space"
-            || key.modifiers.control
+        if key.modifiers.control
             || key.modifiers.alt
             || key.modifiers.platform
+            || (key.modifiers.shift && key.key != "space")
         {
             return;
         }
@@ -355,11 +363,32 @@ impl History {
         let Some(size) = state.last_item_size else {
             return;
         };
-        let height = size.item.height;
-        let step = (height * 0.8).floor();
+        let max = (size.contents.height - size.item.height).max(px(0.));
+        let height = size.item.height
+            + if max > px(0.) && (self.paging || !self.has_more) {
+                footer_extra(window)
+            } else {
+                px(0.)
+            };
+        let page = (height * 0.8).floor();
+        let line = if cfg!(target_os = "linux") {
+            px(f32::from(height).powf(2. / 3.).floor())
+        } else {
+            px(40.)
+        };
         let mut offset = state.base_handle.offset();
-        let max = (size.contents.height - height).max(px(0.));
-        let top = (-offset.y + if key.modifiers.shift { -step } else { step }).clamp(px(0.), max);
+        let current = -offset.y;
+        let top = match key.key.as_str() {
+            "space" if key.modifiers.shift => current - page,
+            "space" | "pagedown" => current + page,
+            "pageup" => current - page,
+            "down" => current + line,
+            "up" => current - line,
+            "home" => px(0.),
+            "end" => max,
+            _ => return,
+        }
+        .clamp(px(0.), max);
         offset.y = -top;
         state.base_handle.set_offset(offset);
         // Virtualization can unmount the focused row. Keep subsequent page keys in the list.
@@ -525,6 +554,86 @@ impl History {
                 }
                 view.select(sha.clone(), cx);
             }))
+    }
+
+    fn commit_list(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        div()
+            .id("history-keyboard-scroll")
+            .role(Role::Region)
+            .aria_label(crate::locale::graph("title"))
+            .track_focus(&self.list_focus)
+            .tab_stop(true)
+            .on_key_down(cx.listener(|view, e: &KeyDownEvent, w, cx| {
+                if view.list_focus.is_focused(w) {
+                    view.scroll_page(e, None, w, cx);
+                }
+            }))
+            .flex_1()
+            .min_h_0()
+            .child(
+                container_query(cx.processor(|view, size: Size<Pixels>, w, cx| {
+                    let width = size.width;
+                    let rem = w.rem_size();
+                    let count = view.commits.len();
+                    let has_footer = view.paging || !view.has_more;
+                    let footer_height = px(graph::HEIGHT) + footer_extra(w);
+                    let overflows = px(count as f32 * graph::HEIGHT) + footer_height > size.height;
+                    let height = if has_footer && overflows {
+                        (size.height - footer_extra(w)).max(px(0.))
+                    } else {
+                        size.height
+                    };
+                    uniform_list(
+                        "history",
+                        count + usize::from(has_footer),
+                        cx.processor(move |view, range: std::ops::Range<usize>, _, cx| {
+                            if range.end.saturating_add(43) >= count && view.page_error.is_none() {
+                                view.page(cx);
+                            }
+                            let now = chrono::Utc::now().timestamp();
+                            range
+                                .map(|i| {
+                                    if i < count {
+                                        view.history_row(i, width, rem, now, cx).into_any_element()
+                                    } else {
+                                        view.history_footer(width, footer_height).into_any_element()
+                                    }
+                                })
+                                .collect::<Vec<_>>()
+                        }),
+                    )
+                    .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
+                    .track_scroll(&view.scroll)
+                    .w_full()
+                    .h(height)
+                }))
+                .size_full(),
+            )
+    }
+
+    fn history_footer(&self, width: Pixels, height: Pixels) -> impl IntoElement + use<> {
+        let text = if self.paging {
+            crate::locale::graph("loadingOlder").to_owned()
+        } else {
+            let key = if self.capped_at.is_some() {
+                "endOfSnapshot"
+            } else {
+                "endOfHistory"
+            };
+            crate::locale::graph_count(key, self.commits.len())
+        };
+        div()
+            .id("history-footer")
+            .role(Role::Paragraph)
+            .aria_label(text.clone())
+            .w(width)
+            .h(height)
+            .pt_2()
+            .text_center()
+            .text_size(px(10.))
+            .line_height(px(12.5))
+            .text_color(rgb(0x85858b))
+            .child(text)
     }
 
     fn inspector(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -765,58 +874,89 @@ impl History {
 
 impl Render for History {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let chinese = crate::commit_header::chinese_ui();
         let list = div()
-            .id("history-keyboard-scroll")
-            .track_focus(&self.list_focus)
-            .on_key_down(cx.listener(|view, e: &KeyDownEvent, w, cx| {
-                if view.list_focus.is_focused(w) {
-                    view.scroll_page(e, None, w, cx);
-                }
-            }))
             .size_full()
+            .min_h_0()
             .flex()
             .flex_col()
-            .min_h_0()
-            .child(
-                container_query(cx.processor(|view, size: Size<Pixels>, w, cx| {
-                    let width = size.width;
-                    let rem = w.rem_size();
-                    uniform_list(
-                        "history",
-                        view.commits.len(),
-                        cx.processor(move |view, range: std::ops::Range<usize>, _, cx| {
-                            if range.end.saturating_add(43) >= view.commits.len()
-                                && view.page_error.is_none()
-                            {
-                                view.page(cx);
-                            }
-                            let now = chrono::Utc::now().timestamp();
-                            range
-                                .map(|i| view.history_row(i, width, rem, now, cx))
-                                .collect::<Vec<_>>()
-                        }),
-                    )
-                    .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
-                    .track_scroll(&view.scroll)
-                    .size_full()
-                }))
-                .flex_1()
-                .min_h_0(),
-            )
-            .when_some(self.capped_at.filter(|_| !self.has_more), |d, n| {
-                d.child(format!("Showing the first {n} commits"))
-            })
-            .when_some(self.page_error.as_ref(), |d, error| {
+            .when_some(self.capped_at, |d, n| {
+                let text = crate::locale::graph_count("snapshotLimited", n as usize);
                 d.child(
                     div()
-                        .id("retry-history")
-                        .child(format!("{error} · Retry"))
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            view.page(cx);
-                            cx.notify();
-                        })),
+                        .id("history-cap")
+                        .role(Role::Paragraph)
+                        .aria_label(text.clone())
+                        .flex_none()
+                        .px_3()
+                        .py_1()
+                        .text_size(px(12.))
+                        .line_height(px(16.))
+                        .text_color(rgb(0xf5a524))
+                        .child(text),
+                )
+            })
+            .when_some(self.page_error.as_ref(), |d, error| {
+                let empty = self.commits.is_empty();
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .text_color(rgb(0xff383c))
+                        .when(empty, |d| {
+                            d.size_full().justify_center().px_4().text_size(px(14.))
+                        })
+                        .when(!empty, |d| {
+                            d.flex_none()
+                                .gap(px(3.))
+                                .px_3()
+                                .py_1()
+                                .text_size(px(12.))
+                                .line_height(px(15.))
+                        })
+                        .child(
+                            div()
+                                .id("history-load-error")
+                                .role(Role::Paragraph)
+                                .aria_label(error.clone())
+                                .child(error.clone()),
+                        )
+                        .child(
+                            gpui_kit::base::Button::new("retry-history")
+                                .accessibility_label(if chinese { "重试" } else { "Retry" })
+                                .when(!empty, |d| d.h(px(15.)).line_height(px(15.)))
+                                .cursor_pointer()
+                                .underline()
+                                .child(if chinese { "重试" } else { "Retry" })
+                                .on_click(cx.listener(|view, _, _, cx| view.page(cx))),
+                        ),
                 )
             });
+        let list = if self.commits.is_empty() {
+            list.when(self.page_error.is_none(), |d| {
+                let text = crate::locale::graph(if self.paging { "loading" } else { "empty" });
+                d.child(
+                    div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(14.))
+                        .text_color(rgb(0x85858b))
+                        .child(
+                            div()
+                                .id("history-state")
+                                .role(Role::Paragraph)
+                                .aria_label(text)
+                                .line_height(px(20.))
+                                .child(text),
+                        ),
+                )
+            })
+        } else {
+            list.child(self.commit_list(cx))
+        };
         let inspector = self.inspector(window, cx);
         if self.layout.read(cx).focused {
             return inspector;
