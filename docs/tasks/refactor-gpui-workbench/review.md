@@ -283,3 +283,5 @@ Signals 同时显示 2 个未推送提交、无冲突残留、3 个变更文件�
 冷实例首次失败后，切出再切回，GPUI 先显示 Measuring…，在同一仓库修复索引后自动恢复 Clean。原版的提示外观和展开后 Tab 到 AI 操作的焦点顺序仍有差别。[重新进入时](linux-repo-health/gpui-cold-remount.txt) · [自动恢复后](linux-repo-health/gpui-cold-recovery.txt)
 
 macOS 原版通过 AXPress 打开后，已实际完成全部七态；直接点按仍只留下悬停。GPUI 查找按钮时只检查了一次辅助功能树。Kit 首次被辅助技术查询时会返回占位窗口，再异步发布控件。回放改为最多等待五秒重新获取焦点窗口及控件；同时由捕获进程持有测试显示模式，并输出点击时的显示器与窗口边界。Windows 在同轮再次通过。[原始截图与结果](https://github.com/Yangshifu1024/GitWave/actions/runs/46275871621)
+
+Linux 原生预览另以同一进程实测缓存到期。索引损坏后短时切回，仍能看到上次的 Clean。离开仓库超过 305 秒再切回，首次画面是 Measuring…；修复索引并新增一个文件后，展开显示 Dirty files 1。清理后恢复 Clean，索引与原始副本 SHA256 一致。[单调时钟记录与二进制摘要](linux-repo-health/gpui-cache-expiry.txt) · [到期重测](linux-repo-health/gpui-expired.png) · [重测结果](linux-repo-health/gpui-recovered-details.png)
