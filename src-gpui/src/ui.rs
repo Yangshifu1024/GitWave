@@ -27,7 +27,7 @@ pub fn workbench_header(layout: &Entity<crate::split::Layout>, cx: &App) -> Div 
         .gap_2()
         .flex()
         .items_center()
-        .bg(rgb(0xf5f5f6))
+        .bg(rgb(0xf4f4f5))
         .border_b_1()
         .border_color(rgb(0xdbdbdd))
         .child(

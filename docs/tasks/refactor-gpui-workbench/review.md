@@ -189,3 +189,13 @@ Linux X11 的 v0.12.2 和 68bd276 均通过这组输入，禁用项在 Down 和 
 Windows Server 2025 在 v0.12.2 和 2264ffd 的真实窗口均完成鼠标打开、Esc 关闭、Enter 重开、禁用项不响应四项操作。关闭后两端都读不到 No workspaces，重开后均能读到。禁用项激活前后的变化像素数均为 0。[原版键盘重开](windows-empty-menu/tauri-menu-keyboard.png) · [预览键盘重开](windows-empty-menu/gpui-menu-keyboard.png) · [Windows 原始记录](windows-empty-menu/environment.json)
 
 同次 macOS 运行保存了两端截图，但两端均未实际打开菜单。原版从非活动窗口转为活动窗口时，截图的阴影尺寸也发生变化。因此这次结果列为失败。后续回放在确认窗口已激活后采集初始状态，向前台窗口所在的系统输入流投递带点击次数的真实鼠标事件，并在按键前重新核对前台进程。[两平台首轮结果](https://github.com/Yangshifu1024/GitWave/actions/runs/46269999806)
+
+## 第二十三步 · 已选工作区但没有可用仓库
+
+在 1200 × 800 的 Linux X11 窗口对照零个仓库和两个仓库路径均缺失的情形。零仓库时两端的仓库栏均为 21 px，内部为纯色，没有可见文案；两个缺失仓库时均为 33 px，并显示带琥珀色圆点的标签。相应的工作台标题栏从 y61 或 y73 开始，高 40 px；填色均为 #f4f4f5。两个场景的侧栏分隔线同为 x227–231，底部状态栏同从 y768 开始。[原版零仓库](linux-no-repository/tauri-final-empty.png) · [预览零仓库](linux-no-repository/gpui-final-empty.png) · [原版路径缺失](linux-no-repository/tauri-final-missing.png) · [预览路径缺失](linux-no-repository/gpui-final-missing.png)
+
+Branches 默认展开，Recovery 默认关闭。两组互相独立，支持点击、Enter 和 Space，隐藏并重新打开侧栏后保留展开状态。Tab 从 Branches 到 Recovery 再到侧栏分隔条；Stash、Tags 和 Worktrees 在这个状态为静态标题。五个侧栏标题的首行像素位置已对齐，中心指引和分支说明仍有约 1–3 px 字形差异。Linux 读屏树可观察到相应的命名区域出现和消失；当前 AccessKit 的 AT-SPI 桥未报告原版按钮的 expanded 状态。
+
+两个可用仓库、一个缺失仓库、两个缺失仓库分别逐键回放。左右键、Home、End 移动焦点时，可用仓库随焦点激活；移到缺失仓库或按 Enter 时保留原选择。长昵称均截断并保留完整读屏名称；夹具中最长标签及其后的标签宽度分别同为 236 px 和 86 px。从失效标签按 Tab 时，原版还会经过一个无名称的 1 × 1 元素，预览直接进入 Branches。右键重关联和删除仓库的写操作另行迁移。Linux make check、原生格式、Clippy、17 项单测与构建通过。
+
+最终预览构建与原版的两个缺失指示点均覆盖 x51–56 和 x137–142、y52–57，中心色均为 #f1c175。

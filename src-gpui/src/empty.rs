@@ -1,7 +1,8 @@
-//! First-launch workbench with no Workspace selected.
+//! Workbench shell while no repository is active.
 use crate::{
+    Workbench,
     history::icon,
-    split::{self, Divider, Layout},
+    split::{self, Divider},
     ui,
 };
 use gpui_kit::{component::WindowExt, prelude::*, *};
@@ -104,7 +105,133 @@ fn mode_button(history: bool, compact: bool) -> impl IntoElement {
         .child(text)
 }
 
-pub fn workbench(layout: &Entity<Layout>, window: &mut Window, cx: &mut App) -> Div {
+#[derive(Default)]
+pub struct Sections {
+    branches_closed: bool,
+    recovery_open: bool,
+}
+
+fn section_title(text: &'static str) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .h(px(28.))
+        .pb(px(4.))
+        .px_3()
+        .text_size(px(11.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(rgb(0x55555b))
+        .child(text)
+}
+
+fn disclosure(
+    text: &'static str,
+    expanded: bool,
+    click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Div {
+    div().child(
+        div()
+            .id(text)
+            .role(Role::Heading)
+            .aria_level(3)
+            .aria_label(text)
+            .child(
+                gpui_kit::base::Button::new("disclosure-trigger")
+                    .accessibility_label(text)
+                    .aria_expanded(expanded)
+                    .w_full()
+                    .h(px(28.))
+                    .flex()
+                    .justify_start()
+                    .pb(px(4.))
+                    .items_center()
+                    .px_3()
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgb(0x55555b))
+                    .hover(|d| d.bg(rgb(0xf4f4f5)).text_color(rgb(0x1b1b1d)))
+                    .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
+                    .child(text)
+                    .on_click(click),
+            ),
+    )
+}
+
+fn repository_sections(view: &Workbench, cx: &Context<Workbench>) -> Stateful<Div> {
+    let branches = label("Branches", "分支");
+    let recovery = label("Recovery", "恢复");
+    let branch_open = !view.sections.branches_closed;
+    let recovery_open = view.sections.recovery_open;
+    div()
+        .id("empty-repository-sections")
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+        .py_2()
+        .gap_2()
+        .child(
+            div()
+                .flex_none()
+                .child(disclosure(
+                    branches,
+                    branch_open,
+                    cx.listener(|v, _, _, cx| {
+                        v.sections.branches_closed = !v.sections.branches_closed;
+                        cx.notify();
+                    }),
+                ))
+                .when(branch_open, |d| {
+                    d.child(
+                        div()
+                            .id("empty-branches")
+                            .role(Role::Region)
+                            .aria_label(branches)
+                            .w_full()
+                            .px_3()
+                            .pt(px(24.))
+                            .pb(px(22.))
+                            .text_center()
+                            .text_size(px(14.))
+                            .line_height(px(20.))
+                            .text_color(rgb(0x85858b))
+                            .child(label(
+                                "Select a repository to view branches",
+                                "选择仓库以查看分支",
+                            )),
+                    )
+                }),
+        )
+        .child(section_title(label("Stash", "贮藏")))
+        .child(section_title(label("Tags", "标签")))
+        .child(section_title(label("Worktrees", "Worktree")))
+        .child(
+            div()
+                .flex_none()
+                .child(disclosure(
+                    recovery,
+                    recovery_open,
+                    cx.listener(|v, _, _, cx| {
+                        v.sections.recovery_open = !v.sections.recovery_open;
+                        cx.notify();
+                    }),
+                ))
+                .when(recovery_open, |d| {
+                    d.child(
+                        div()
+                            .id("empty-recovery")
+                            .role(Role::Region)
+                            .aria_label(recovery)
+                            .h(px(10.)),
+                    )
+                }),
+        )
+}
+
+pub fn workbench(view: &Workbench, window: &mut Window, cx: &mut Context<Workbench>) -> Div {
+    let layout = &view.layout;
+    let selected = view.workspace.is_some();
     let hidden = layout.read(cx).sidebar_hidden;
     let focus = label("Focus diff", "专注 diff");
     let header = ui::workbench_header(layout, cx)
@@ -152,14 +279,25 @@ pub fn workbench(layout: &Entity<Layout>, window: &mut Window, cx: &mut App) -> 
         .flex_col()
         .bg(rgb(0xf8f8f8))
         .child(header)
-        .child(prompt(
-            label("Select a workspace", "选择工作区"),
-            label(
-                "Choose or create a workspace in the sidebar to open repositories.",
-                "请在侧边栏中选择或创建工作区以打开仓库。",
-            ),
-            false,
-        ));
+        .child(if selected {
+            prompt(
+                label("No repository selected", "未选择仓库"),
+                label(
+                    "Select a repository from the sidebar to view history and diffs.",
+                    "从侧边栏选择一个仓库，以查看历史和 diff。",
+                ),
+                false,
+            )
+        } else {
+            prompt(
+                label("Select a workspace", "选择工作区"),
+                label(
+                    "Choose or create a workspace in the sidebar to open repositories.",
+                    "请在侧边栏中选择或创建工作区以打开仓库。",
+                ),
+                false,
+            )
+        });
     let body = if hidden {
         main.into_any_element()
     } else {
@@ -183,14 +321,19 @@ pub fn workbench(layout: &Entity<Layout>, window: &mut Window, cx: &mut App) -> 
                     .child(mode_button(true, false))
                     .child(mode_button(false, false)),
             )
-            .child(prompt(
-                label("No workspace selected", "未选择工作区"),
-                label(
-                    "Choose or create a workspace in the sidebar.",
-                    "请在侧边栏中选择或创建工作区。",
-                ),
-                true,
-            ));
+            .child(if selected {
+                repository_sections(view, cx).into_any_element()
+            } else {
+                prompt(
+                    label("No workspace selected", "未选择工作区"),
+                    label(
+                        "Choose or create a workspace in the sidebar.",
+                        "请在侧边栏中选择或创建工作区。",
+                    ),
+                    true,
+                )
+                .into_any_element()
+            });
         split::panes(Divider::Navigator, layout, sidebar, main, window, cx).into_any_element()
     };
     let log_title = label("Operation history", "操作记录");
