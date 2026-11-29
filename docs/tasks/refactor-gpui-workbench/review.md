@@ -577,3 +577,9 @@ Linux 1200 × 800 下，原版及 GPUI 确认框均宽 480px，x370 的内区为
 ## 第五十九步 · Fetch 凭证三端通过证据
 
 cf20d49 的 Windows Server 2025 与 macOS 15 arm64 双端回放通过。原版与 GPUI 的操作历史均恰好有一次 Atlas Fetch Cancelled 和一次 Atlas Fetch Succeeded，服务端完成带仿真凭证的 `git-upload-pack`。HEAD、index、工作树、Beacon 和 GPUI catalog 均保持原值。Linux、macOS 与 Windows 的同一 Fetch 凭证路径已有通过记录，三端外观验收仍按逐项对照执行。[Windows 结果](windows-fetch-auth/second-run-result.json) · [macOS 结果](macos-fetch-auth/second-run-result.json) · [Windows 原版历史](windows-fetch-auth/second-run-tauri-succeeded-history.png) · [Windows GPUI 历史](windows-fetch-auth/second-run-gpui-succeeded-history.png) · [托管执行](https://github.com/Yangshifu1024/GitWave/actions/runs/46304829274)
+
+## 第六十步 · Pull 托管回放入口
+
+`capture-startup.py --workspace-menu --pull` 在独立仓库对照两个场景。先验证初始 Enter、Esc 确实关闭确认框、点击确认后的快进，再选择 `backup/feature/incoming` 同时启用 Rebase 与 Stash。回放核对提交父链、上游修改、本地对同一文件的另一段修改、未跟踪内容，以及 Beacon 的 HEAD、refs、index 和工作树。Linux 双端通过，macOS 和 Windows 已纳入托管矩阵。[回放入口](pull_replay.py) · [Linux 结果](linux-pull/portable-result.json)
+
+cae8893 的原生构建三端通过。该提交的 Windows Fetch 与 AI 桌面作业在启动应用前分别遇到 Chocolatey 的 Tesseract 下载 503 和超时，流程现会重试安装。[构建执行](https://github.com/Yangshifu1024/GitWave/actions/runs/46305688857) · [Windows 下载日志](https://github.com/Yangshifu1024/GitWave/actions/runs/46305688859/job/141480372930)

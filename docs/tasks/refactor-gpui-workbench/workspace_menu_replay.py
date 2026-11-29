@@ -12,7 +12,7 @@ from pathlib import Path
 from PIL import ImageChops, ImageOps
 
 
-def controls(handle, pid, baseline):
+def controls(handle, pid, baseline, *, footer_x=100):
     # Positions inside the workbench, in logical pixels before the OS title bar.
     workbench_points = {
         "health": (65, 182), "atlas": (32, 55), "history": (355, 122),
@@ -34,7 +34,7 @@ def controls(handle, pid, baseline):
                 geometry = subprocess.check_output(
                     ["xdotool", "getwindowgeometry", "--shell", handle], text=True
                 )
-                x, y = 100, int(re.search(r"^HEIGHT=(\d+)$", geometry, re.M)[1]) - 16
+                x, y = footer_x, int(re.search(r"^HEIGHT=(\d+)$", geometry, re.M)[1]) - 16
             subprocess.run(
                 ["xdotool", "mousemove", "--window", handle, str(x), str(y)],
                 check=True,
@@ -72,7 +72,7 @@ def controls(handle, pid, baseline):
             x, y = coordinates(target, (345 if baseline else 65, 20))
             pos = (round(x * scale), round(y * scale))
             if target == "footer":
-                pos = (round(100 * scale), win32gui.GetClientRect(handle)[3] - round(16 * scale))
+                pos = (round(footer_x * scale), win32gui.GetClientRect(handle)[3] - round(16 * scale))
             x, y = win32gui.ClientToScreen(handle, pos)
             def unobstructed():
                 hit = win32gui.WindowFromPoint((x, y))
@@ -174,7 +174,7 @@ def controls(handle, pid, baseline):
             )
             bounds = entries[0]["kCGWindowBounds"]
             if target == "footer":
-                point = (bounds["X"] + 100, bounds["Y"] + bounds["Height"] - 16)
+                point = (bounds["X"] + footer_x, bounds["Y"] + bounds["Height"] - 16)
             elif isinstance(target, tuple) or target in workbench_points:
                 x, y = coordinates(target, (0, 0))
                 point = (bounds["X"] + x, bounds["Y"] + y + (0 if baseline else 28))

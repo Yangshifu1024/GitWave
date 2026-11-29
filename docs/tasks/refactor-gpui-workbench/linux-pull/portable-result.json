@@ -1,0 +1,47 @@
+{
+  "system": "Linux-6.18.57-x86_64-with-glibc2.41",
+  "locale": [
+    "C",
+    "UTF-8"
+  ],
+  "baseline": "v0.12.2",
+  "pull": {
+    "tauri": {
+      "fast_forward": {
+        "initial_head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+        "upstream": "c6fc7486a3baa304fcad6b90d4759e352d073127",
+        "clean": true,
+        "unchanged_until_confirmation": true
+      },
+      "alternate": {
+        "remote": "backup",
+        "branch": "feature/incoming",
+        "onto": "07c8bf2b3dc0eb328fe76ba438e48011c4eee03d",
+        "head": "daf687d08f64013ba64d37946b4216cc513645bd",
+        "tracked_and_untracked_restored": true,
+        "stash_empty": true
+      },
+      "beacon_unchanged": true,
+      "operation_history": "operation history 8:26:52 pm atlas pull succeeded 8:26:41 pm atlas pull succeeded"
+    },
+    "gpui": {
+      "fast_forward": {
+        "initial_head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+        "upstream": "9a538f41375ad21a6d2022e4ece0412a92385d1a",
+        "clean": true,
+        "unchanged_until_confirmation": true
+      },
+      "alternate": {
+        "remote": "backup",
+        "branch": "feature/incoming",
+        "onto": "b9b05f82ad2e008efe215c46b7ca8f38227d6017",
+        "head": "4df6449d7c5eeb8c212ddd5926b19a60b4db20e7",
+        "tracked_and_untracked_restored": true,
+        "stash_empty": true
+      },
+      "beacon_unchanged": true,
+      "operation_history": "operation history 8:27:12 pm atlas pull succeeded 8:27:05 pm atlas pull succeeded"
+    },
+    "preview_catalog_unchanged": true
+  }
+}
