@@ -583,3 +583,9 @@ cf20d49 的 Windows Server 2025 与 macOS 15 arm64 双端回放通过。原版�
 `capture-startup.py --workspace-menu --pull` 在独立仓库对照两个场景。先验证初始 Enter、Esc 确实关闭确认框、点击确认后的快进，再选择 `backup/feature/incoming` 同时启用 Rebase 与 Stash。回放核对提交父链、上游修改、本地对同一文件的另一段修改、未跟踪内容，以及 Beacon 的 HEAD、refs、index 和工作树。Linux 双端通过，macOS 和 Windows 已纳入托管矩阵。[回放入口](pull_replay.py) · [Linux 结果](linux-pull/portable-result.json)
 
 cae8893 的原生构建三端通过。该提交的 Windows Fetch 与 AI 桌面作业在启动应用前分别遇到 Chocolatey 的 Tesseract 下载 503 和超时，流程现会重试安装。[构建执行](https://github.com/Yangshifu1024/GitWave/actions/runs/46305688857) · [Windows 下载日志](https://github.com/Yangshifu1024/GitWave/actions/runs/46305688859/job/141480372930)
+
+## 第六十一步 · Push 原版确认、标签和强制推送基准
+
+Linux 原版确认框默认显示 Remote `origin`、Branch `main`、To `origin/main`，提交上的标签和 Force push 均为未选中。首次 Enter 保留确认框，Esc 退出时远程引用保持原值。默认确认只推进远程 `main`；再次打开并勾选标签后，远程才收到指向该提交的 `v-fixture-tip`。[原版确认框](linux-push-baseline/tauri-push-dialog.png) · [勾选标签](linux-push-baseline/tauri-tag-enabled.png)
+
+另用一份临时远程制造分歧。默认确认显示 non-fast-forward 错误，远程保留其提交。重新打开并明确勾选 Force push 后，远程更新到 Atlas 的提交，操作历史各有一次失败和一次成功。两类场景中 Atlas 的工作树与 Beacon 引用保持原值。[回放结果](linux-push-baseline/result.json) · [分歧错误](linux-push-baseline/tauri-diverged-rejection.png) · [强制推送选项](linux-push-baseline/tauri-force-enabled.png)
