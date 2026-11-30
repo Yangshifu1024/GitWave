@@ -1,7 +1,7 @@
 //! Private preview settings. Only this database receives UI preference writes.
 use crate::{data, external_tool_picker::Kind as ExternalTool, split::Divider};
 use anyhow::{Context, Result};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use std::{collections::HashMap, path::Path, sync::mpsc, thread};
 
 enum Change {
@@ -32,6 +32,7 @@ pub struct Preferences {
     pub last_workspace: Option<String>,
     last_repos: HashMap<String, Option<String>>,
     external_tools: HashMap<ExternalTool, String>,
+    selection_owned: bool,
     writer: Option<Writer>,
 }
 
@@ -57,7 +58,8 @@ impl Preferences {
              );
              INSERT OR IGNORE INTO workspace_selection(singleton, workspace)
                  VALUES (1, (SELECT workspace FROM workspace_history ORDER BY visit DESC LIMIT 1));
-             CREATE TABLE IF NOT EXISTS external_tools(kind TEXT PRIMARY KEY, tool TEXT NOT NULL);",
+             CREATE TABLE IF NOT EXISTS external_tools(kind TEXT PRIMARY KEY, tool TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS preference_flags(name TEXT PRIMARY KEY, value INTEGER NOT NULL);",
         )?;
         let mut prefs = Self::default();
         {
@@ -81,6 +83,22 @@ impl Preferences {
                 let workspace: String = row.get(0)?;
                 prefs.last_repos.insert(workspace, row.get(1)?);
             }
+        }
+        let stored_selection = db
+            .query_row(
+                "SELECT value FROM preference_flags WHERE name = 'selection_owned'",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?
+            .is_some_and(|value| value != 0);
+        prefs.selection_owned =
+            stored_selection || prefs.last_workspace.is_some() || !prefs.last_repos.is_empty();
+        if prefs.selection_owned && !stored_selection {
+            db.execute(
+                "INSERT INTO preference_flags(name, value) VALUES('selection_owned', 1)",
+                [],
+            )?;
         }
         {
             let mut query = db.prepare("SELECT kind, tool FROM external_tools")?;
@@ -114,11 +132,7 @@ impl Preferences {
                                 }
                             }
                             Change::ForgetRepo(workspace, repo) => {
-                                if let Err(error) = db.execute(
-                                    "UPDATE workspace_history SET repo = NULL
-                                     WHERE workspace = ?1 AND repo = ?2",
-                                    (&workspace, &repo),
-                                ) {
+                                if let Err(error) = forget_repo(&mut db, workspace, repo) {
                                     eprintln!("Forget preview repository: {error}");
                                 }
                             }
@@ -189,6 +203,7 @@ impl Preferences {
     }
 
     pub fn remember(&mut self, workspace: &str, repo: Option<&str>) {
+        self.selection_owned = true;
         if self.last_workspace.as_deref() == Some(workspace) && self.last_repo(workspace) == repo {
             return;
         }
@@ -202,6 +217,7 @@ impl Preferences {
     }
 
     pub(crate) fn forget_workspace(&mut self, workspace: &str) {
+        self.selection_owned = true;
         self.last_repos.remove(workspace);
         if self.last_workspace.as_deref() == Some(workspace) {
             self.last_workspace = None;
@@ -210,7 +226,9 @@ impl Preferences {
     }
 
     /// Fill missing preview settings from an exported WebView `localStorage` object.
-    /// A value the preview already has stays. Keys outside the allowlist are ignored.
+    /// A value the preview already has stays. Once a workspace selection has been
+    /// stored or cleared, a later export cannot replace that repository or restore
+    /// the cleared workspace. Keys outside the allowlist are ignored.
     pub(crate) fn import_webview_json(&mut self, text: &str) -> Result<WebviewImport> {
         let value: serde_json::Value = serde_json::from_str(text)?;
         let entries = value
@@ -287,41 +305,29 @@ impl Preferences {
         let repo_key = entries.get("gitwave.lastActiveRepoId");
         let imported_workspace = workspace_key.and_then(|value| filled(value));
         let imported_repo = repo_key.and_then(|value| filled(value));
-        match (self.last_workspace.clone(), imported_workspace) {
-            (None, Some(workspace)) => {
-                self.remember(workspace, imported_repo);
+        if self.selection_owned {
+            if workspace_key.is_some() {
+                report.kept += 1;
+            }
+            if imported_repo.is_some() {
+                report.kept += 1;
+            } else if repo_key.is_some() {
+                report.skipped += 1;
+            }
+        } else if let Some(workspace) = imported_workspace {
+            self.remember(workspace, imported_repo);
+            report.applied += 1;
+            if imported_repo.is_some() {
                 report.applied += 1;
-                if imported_repo.is_some() {
-                    report.applied += 1;
-                } else if repo_key.is_some() {
-                    report.skipped += 1;
-                }
+            } else if repo_key.is_some() {
+                report.skipped += 1;
             }
-            (Some(current), Some(workspace)) if current == workspace => {
-                report.kept += 1;
-                match (self.last_repo(workspace), imported_repo) {
-                    (None, Some(repo)) => {
-                        self.remember(workspace, Some(repo));
-                        report.applied += 1;
-                    }
-                    (Some(_), Some(_)) => report.kept += 1,
-                    (_, None) if repo_key.is_some() => report.skipped += 1,
-                    _ => {}
-                }
+        } else {
+            if workspace_key.is_some() {
+                report.skipped += 1;
             }
-            (Some(_), Some(_)) => {
-                report.kept += 1;
-                if repo_key.is_some() {
-                    report.kept += 1;
-                }
-            }
-            (_, None) => {
-                if workspace_key.is_some() {
-                    report.skipped += 1;
-                }
-                if repo_key.is_some() {
-                    report.skipped += 1;
-                }
+            if repo_key.is_some() {
+                report.skipped += 1;
             }
         }
         for key in entries.keys() {
@@ -335,6 +341,7 @@ impl Preferences {
         if let Some(saved) = self.last_repos.get_mut(workspace)
             && saved.as_deref() == Some(repo)
         {
+            self.selection_owned = true;
             *saved = None;
             self.send(Change::ForgetRepo(workspace.to_owned(), repo.to_owned()));
         }
@@ -371,6 +378,7 @@ fn save_selection(
         "UPDATE workspace_selection SET workspace = ?1 WHERE singleton = 1",
         [&workspace],
     )?;
+    own_selection(&transaction)?;
     transaction.commit()
 }
 
@@ -384,7 +392,27 @@ fn forget_workspace(db: &mut Connection, workspace: String) -> rusqlite::Result<
         "UPDATE workspace_selection SET workspace = NULL WHERE singleton = 1 AND workspace = ?1",
         [&workspace],
     )?;
+    own_selection(&transaction)?;
     transaction.commit()
+}
+
+fn forget_repo(db: &mut Connection, workspace: String, repo: String) -> rusqlite::Result<()> {
+    let transaction = db.transaction()?;
+    transaction.execute(
+        "UPDATE workspace_history SET repo = NULL WHERE workspace = ?1 AND repo = ?2",
+        (&workspace, &repo),
+    )?;
+    own_selection(&transaction)?;
+    transaction.commit()
+}
+
+fn own_selection(db: &Connection) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO preference_flags(name, value) VALUES('selection_owned', 1)
+         ON CONFLICT(name) DO NOTHING",
+        [],
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -589,5 +617,49 @@ mod tests {
         assert_eq!(report.applied, 0);
         assert_eq!(report.skipped, 1);
         assert_eq!(prefs.last_workspace, None);
+    }
+
+    #[test]
+    fn import_does_not_restore_a_cleared_workspace_or_forgotten_repository() {
+        let root = tempfile::tempdir().unwrap();
+        let catalog = root.path().join("catalog.db");
+        std::fs::File::create(&catalog).unwrap();
+        let layout = root.path().join("layout.db");
+        let export = r#"{
+            "gitwave.lastActiveWorkspaceId": "removed",
+            "gitwave.lastActiveRepoId": "atlas"
+        }"#;
+        let mut prefs = Preferences::open(&layout, &catalog, None).unwrap();
+        prefs.remember("kept", Some("beacon"));
+        prefs.remember("removed", Some("atlas"));
+        prefs.forget_workspace("removed");
+        let replaced = prefs
+            .import_webview_json(
+                r#"{"gitwave.lastActiveWorkspaceId":"kept","gitwave.lastActiveRepoId":"atlas"}"#,
+            )
+            .unwrap();
+        assert_eq!(replaced.applied, 0);
+        assert!(prefs.last_workspace.is_none());
+        assert_eq!(prefs.last_repo("kept"), Some("beacon"));
+        assert!(!prefs.last_repos.contains_key("removed"));
+        prefs.remember("kept", Some("beacon"));
+        prefs.forget_repo("kept", "beacon");
+        let refilled = prefs
+            .import_webview_json(
+                r#"{"gitwave.lastActiveWorkspaceId":"kept","gitwave.lastActiveRepoId":"atlas"}"#,
+            )
+            .unwrap();
+        assert_eq!(refilled.applied, 0);
+        assert_eq!(prefs.last_workspace.as_deref(), Some("kept"));
+        assert!(prefs.last_repos.contains_key("kept"));
+        assert_eq!(prefs.last_repo("kept"), None);
+        drop(prefs);
+
+        let mut reopened = Preferences::open(&layout, &catalog, None).unwrap();
+        let again = reopened.import_webview_json(export).unwrap();
+        assert_eq!(again.applied, 0);
+        assert_eq!(reopened.last_workspace.as_deref(), Some("kept"));
+        assert_eq!(reopened.last_repo("kept"), None);
+        assert!(!reopened.last_repos.contains_key("removed"));
     }
 }
