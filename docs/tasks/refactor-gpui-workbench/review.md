@@ -1503,3 +1503,13 @@ Linux `make check`、GPUI 构建、Clippy 和测试通过。前端 417 项、Cor
 ## 第一百九十二步 · 原版编辑远程仓库基准
 
 原版从具体远程项的右键菜单打开 Edit。表单预填名称、Fetch URL 和已设置的 Push URL，空 Push URL 表示沿用 Fetch URL。Linux 回放核对了取消后配置保留，以及一次提交中分别修改两条 URL、重命名远程、迁移远程跟踪引用。原仓库与同工作区其他仓库的 HEAD、索引和工作树保持一致。[菜单](linux-edit-remote-baseline/tauri-edit-prefilled-menu.png) · [预填表单](linux-edit-remote-baseline/tauri-edit-prefilled.png) · [保存结果](linux-edit-remote-baseline/tauri-edited-remote-saved.png) · [回放数据](linux-edit-remote-baseline/result.json)
+
+## 第一百九十三步 · GPUI 编辑远程仓库
+
+右键单个远程打开 Edit。表单预填名称及两条 URL，清空 Push URL 后沿用 Fetch URL。在打开表单的仓库中保存；改名后刷新 Remotes、Branches 和 History。表单保留未编辑 URL 的底层配置，包括 Git URL 重写规则的别名。[菜单与表单](../../../src-gpui/src/remotes.rs) · [配置写入与回归测试](../../../src-tauri/core/src/infrastructure/git/remote.rs)
+
+Linux 回放通过预填、Esc 取消、改名、分别更新 Fetch 和 Push URL、清除 Push URL，以及跟踪引用锁冲突后从同一表单重试。保存前检测到锁时原名称、两条 URL 和跟踪引用均保留。成功改名后跟踪引用迁到新名称。两个仓库的 HEAD、索引与工作树、工作区目录记录及稳定版数据库保持一致。[菜单](linux-edit-remote/gpui-edit-prefilled-menu.png) · [预填](linux-edit-remote/gpui-explicit-push-prefilled.png) · [锁冲突](linux-edit-remote/gpui-rename-locked.png) · [改名](linux-edit-remote/gpui-renamed-remote-visible.png) · [沿用拉取 URL](linux-edit-remote/gpui-fetch-url-inherited.png) · [回放数据](linux-edit-remote/result.json)
+
+审查发现的同名目标、重叠配置段、目标引用和共享 fetch refspec 在写入前检查。配置和引用由 libgit2 分阶段写入，另一个进程在预检后取得锁或底层写入失败时仍可能部分完成。GPUI 在错误后刷新记录供重新检查。当前远程菜单与表单已完成 Linux 功能验证，三平台菜单与表单的布局和交互仍待逐项对照。
+
+Linux `make check`、GPUI 格式检查、构建、Clippy 和添加远程回归通过。417 项前端、538 项 Core 和 36 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。

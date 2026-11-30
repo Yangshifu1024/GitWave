@@ -9,7 +9,7 @@ use crate::{
 use gitwave_core::{
     application::use_cases::selected_repo_path,
     domain::error::Result,
-    infrastructure::git::remote::{RemoteInfo, add_remote},
+    infrastructure::git::remote::{RemoteInfo, add_remote, edit_remote},
 };
 use gpui_kit::{
     component::{
@@ -29,7 +29,13 @@ pub(crate) struct Panel {
     entries: Vec<RemoteInfo>,
     error: Option<String>,
     expanded: bool,
-    menu: Option<(context_menu::Menu<1>, Option<FocusHandle>)>,
+    menu: Option<RemoteMenu>,
+}
+
+struct RemoteMenu {
+    menu: context_menu::Menu<1>,
+    trigger: Option<FocusHandle>,
+    remote: Option<RemoteInfo>,
 }
 
 impl Panel {
@@ -78,25 +84,60 @@ impl Panel {
     }
 
     fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((_, focus)) = self.menu.take() {
-            if let Some(focus) = focus.filter(|focus| focus.is_rendered(window)) {
+        if let Some(menu) = self.menu.take() {
+            if let Some(focus) = menu.trigger.filter(|focus| focus.is_rendered(window)) {
                 focus.focus(window, cx);
             }
             cx.notify();
         }
     }
 
-    pub(crate) fn render_menu(&self, panel: WeakEntity<Self>) -> Option<AnyElement> {
-        let (menu, _) = self.menu.as_ref()?;
+    fn open_menu(
+        &mut self,
+        remote: Option<RemoteInfo>,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if window.has_active_dialog(cx) {
+            return;
+        }
+        let trigger = window.focused(cx);
+        let layout = if remote.is_some() {
+            context_menu::MenuLayout::Labelled
+        } else {
+            context_menu::MenuLayout::Context
+        };
+        self.menu = Some(RemoteMenu {
+            menu: context_menu::Menu::with_layout(event.position, layout, window, cx),
+            trigger,
+            remote,
+        });
+        window.prevent_default();
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    pub(crate) fn render_menu(&self, panel: WeakEntity<Self>, cx: &App) -> Option<AnyElement> {
+        let RemoteMenu { menu, remote, .. } = self.menu.as_ref()?;
         let close = panel.clone();
+        let title = remote
+            .as_ref()
+            .map_or_else(|| text("title").to_owned(), |remote| remote.name.clone());
+        let (label, icon) = if remote.is_some() {
+            (text("actions.edit"), "pencil")
+        } else {
+            (text("actions.add"), "plus")
+        };
+        let remote = remote.clone();
         Some(menu.render(
-            "remote-header-menu",
-            text("title").into(),
+            "remote-menu",
+            title.into(),
             [context_menu::Item {
                 action: (),
-                label: text("actions.add").into(),
-                icon: "plus",
-                enabled: true,
+                label: label.into(),
+                icon,
+                enabled: remote.is_none() || !status::is_sync_busy(cx),
                 dangerous: false,
                 disabled_hint: None,
                 separator_before: false,
@@ -115,7 +156,7 @@ impl Panel {
                         .upgrade()
                         .is_some_and(|owner| owner.read(cx).is_active())
                 {
-                    open_add(target, owner, window, cx);
+                    open_form(target, owner, remote.clone(), window, cx);
                 }
             },
         ))
@@ -143,21 +184,7 @@ impl Render for Panel {
             .child(header.on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|panel, event: &MouseDownEvent, window, cx| {
-                    if !window.has_active_dialog(cx) {
-                        let focus = window.focused(cx);
-                        panel.menu = Some((
-                            context_menu::Menu::with_layout(
-                                event.position,
-                                context_menu::MenuLayout::Context,
-                                window,
-                                cx,
-                            ),
-                            focus,
-                        ));
-                        window.prevent_default();
-                        cx.stop_propagation();
-                        cx.notify();
-                    }
+                    panel.open_menu(None, event, window, cx);
                 }),
             ))
             .when_some(self.error.clone(), |section, error| {
@@ -165,7 +192,14 @@ impl Render for Panel {
             })
             .when(self.expanded, |section| {
                 section.children(self.entries.iter().map(|entry| {
+                    let remote = entry.clone();
                     div()
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |panel, event, window, cx| {
+                                panel.open_menu(Some(remote.clone()), event, window, cx);
+                            }),
+                        )
                         .flex()
                         .items_center()
                         .gap_2()
@@ -195,17 +229,58 @@ impl Render for Panel {
     }
 }
 
-fn open_add(target: Repository, owner: WeakEntity<RepoView>, window: &mut Window, cx: &mut App) {
-    let name = cx.new(|cx| InputState::new(window, cx).placeholder(text("add.namePlaceholder")));
-    let url = cx.new(|cx| InputState::new(window, cx).placeholder(text("add.urlPlaceholder")));
-    let focus = name.read(cx).focus_handle(cx);
+fn open_form(
+    target: Repository,
+    owner: WeakEntity<RepoView>,
+    remote: Option<RemoteInfo>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let mode = if remote.is_some() { "edit" } else { "add" };
+    let title = text(&format!("{mode}.title")).replace(
+        "{{name}}",
+        remote.as_ref().map_or("", |remote| remote.name.as_str()),
+    );
+    let name_placeholder = text(&format!("{mode}.namePlaceholder"));
+    let url_placeholder = if remote.is_some() {
+        text("edit.fetchPlaceholder")
+    } else {
+        text("add.urlPlaceholder")
+    };
+    let mut make_input = |placeholder, value: Option<&str>| {
+        cx.new(|cx| {
+            let mut input = InputState::new(window, cx).placeholder(placeholder);
+            if let Some(value) = value {
+                input.set_value(value, window, cx);
+            }
+            input
+        })
+    };
+    let name = make_input(name_placeholder, remote.as_ref().map(|r| r.name.as_str()));
+    let url = make_input(
+        url_placeholder,
+        remote.as_ref().and_then(|r| r.fetch_url.as_deref()),
+    );
+    let push = remote
+        .as_ref()
+        .map(|original| make_input(text("edit.pushPlaceholder"), original.push_url.as_deref()));
+    let edit = remote.zip(push).map(|(original, push)| Edit {
+        prefilled_fetch: url.read(cx).value(),
+        prefilled_push: push.read(cx).value(),
+        push,
+        original,
+    });
+    let focus = edit.is_none().then(|| name.read(cx).focus_handle(cx));
     let form = cx.new(|cx| {
-        for input in [&name, &url] {
+        let push = edit.as_ref().map(|edit| &edit.push);
+        for input in [&name, &url].into_iter().chain(push) {
             cx.subscribe_in(
                 input,
                 window,
-                |form: &mut Add, input, event, window, cx| match event {
-                    InputEvent::PressEnter { .. } if *input == form.url => form.submit(window, cx),
+                |form: &mut Form, input, event, window, cx| match event {
+                    InputEvent::PressEnter { .. } if form.edit.is_none() && *input == form.url => {
+                        form.submit(window, cx)
+                    }
                     InputEvent::Change => {
                         form.error = None;
                         cx.notify();
@@ -215,11 +290,14 @@ fn open_add(target: Repository, owner: WeakEntity<RepoView>, window: &mut Window
             )
             .detach();
         }
-        Add {
+        Form {
             target,
             owner,
             name,
+            name_placeholder,
             url,
+            url_placeholder,
+            edit,
             submitting: false,
             closed: false,
             error: None,
@@ -228,7 +306,9 @@ fn open_add(target: Repository, owner: WeakEntity<RepoView>, window: &mut Window
 
     let first = Cell::new(true);
     window.open_dialog(cx, move |dialog, window, cx| {
-        if first.replace(false) {
+        if first.replace(false)
+            && let Some(focus) = &focus
+        {
             focus.focus(window, cx);
         }
         let busy = form.read(cx).submitting;
@@ -242,7 +322,7 @@ fn open_add(target: Repository, owner: WeakEntity<RepoView>, window: &mut Window
                 .on_cancel(move |_, _, cx| !cancel.read(cx).submitting)
                 .on_close(move |_, _, cx| closed.update(cx, |form, _| form.closed = true)),
             window,
-            text("add.title"),
+            title.clone(),
             0.9,
             480.,
             form.clone(),
@@ -254,12 +334,12 @@ fn open_add(target: Repository, owner: WeakEntity<RepoView>, window: &mut Window
                 .justify_between()
                 .child(
                     div()
-                        .id("add-remote-title")
+                        .id("remote-form-title")
                         .role(Role::Heading)
-                        .child(text("add.title")),
+                        .child(title.clone()),
                 )
                 .child(
-                    gpui_kit::base::Button::new("close-add-remote")
+                    gpui_kit::base::Button::new("close-remote-form")
                         .disabled(busy)
                         .accessibility_label(locale::commit_message("action", "close"))
                         .size(px(24.))
@@ -277,17 +357,27 @@ fn open_add(target: Repository, owner: WeakEntity<RepoView>, window: &mut Window
     });
 }
 
-struct Add {
+struct Edit {
+    push: Entity<InputState>,
+    original: RemoteInfo,
+    prefilled_fetch: SharedString,
+    prefilled_push: SharedString,
+}
+
+struct Form {
     target: Repository,
     owner: WeakEntity<RepoView>,
     name: Entity<InputState>,
+    name_placeholder: &'static str,
     url: Entity<InputState>,
+    url_placeholder: &'static str,
+    edit: Option<Edit>,
     submitting: bool,
     closed: bool,
     error: Option<String>,
 }
 
-impl Add {
+impl Form {
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.submitting && !self.closed {
             self.closed = true;
@@ -302,15 +392,17 @@ impl Add {
             .value()
             .trim_matches(locale::web_whitespace)
             .to_owned();
-        let url = self
-            .url
-            .read(cx)
-            .value()
-            .trim_matches(locale::web_whitespace)
-            .to_owned();
-        if self.submitting || self.closed || name.is_empty() || url.is_empty() {
+        let url = self.url.read(cx).value();
+        let trimmed_url = url.trim_matches(locale::web_whitespace);
+        if self.submitting || self.closed || name.is_empty() || trimmed_url.is_empty() {
             return;
         }
+        let url = self
+            .edit
+            .as_ref()
+            .filter(|edit| edit.prefilled_fetch == url)
+            .and_then(|edit| edit.original.fetch_url.clone())
+            .unwrap_or_else(|| trimmed_url.to_owned());
         if !status::begin_quiet_write(cx) {
             self.error = Some(
                 locale::label(
@@ -327,11 +419,30 @@ impl Add {
         cx.notify();
         let target = self.target.clone();
         let owner = self.owner.clone();
-        let label = text("added").replace("{{name}}", &name);
+        let edit = self.edit.as_ref().map(|edit| {
+            let push = edit.push.read(cx).value();
+            let push = if edit.prefilled_push == push {
+                edit.original.push_url.clone()
+            } else {
+                let trimmed = push.trim_matches(locale::web_whitespace);
+                (!trimmed.is_empty()).then(|| trimmed.to_owned())
+            };
+            (edit.original.clone(), push)
+        });
+        let refresh_refs = edit.as_ref().is_some_and(|(remote, _)| remote.name != name);
+        let label = match &edit {
+            Some((original, _)) => text("updated").replace("{{name}}", &original.name),
+            None => text("added").replace("{{name}}", &name),
+        };
         let write = cx.background_executor().spawn(async move {
             let path = selected_repo_path(&target.core, &target.workspace, &target.repo)?;
             let repo = target.core.open_repo(&path)?;
-            add_remote(&repo, &name, &url)
+            match edit {
+                Some((original, push)) => {
+                    edit_remote(&repo, &original, &name, &url, push.as_deref())
+                }
+                None => add_remote(&repo, &name, &url),
+            }
         });
         cx.spawn_in(window, async move |form, cx| {
             let result = write.await;
@@ -340,7 +451,7 @@ impl Add {
                 _ = owner.update(cx, |owner, cx| {
                     if owner.is_active() {
                         // The shared Git operation can report a failure after writing config.
-                        owner.refresh_remote_config(cx);
+                        owner.refresh_remote_config(refresh_refs, cx);
                         if result.is_ok() {
                             status::notice(label, true, cx);
                         }
@@ -362,7 +473,7 @@ impl Add {
     }
 }
 
-impl Render for Add {
+impl Render for Form {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let filled = [&self.name, &self.url].into_iter().all(|input| {
             !input
@@ -377,18 +488,25 @@ impl Render for Add {
             .gap_3()
             .child(
                 Input::new(&self.name)
-                    .aria_label(text("add.namePlaceholder"))
+                    .aria_label(self.name_placeholder)
                     .disabled(self.submitting),
             )
             .child(
                 Input::new(&self.url)
-                    .aria_label(text("add.urlPlaceholder"))
+                    .aria_label(self.url_placeholder)
                     .disabled(self.submitting),
             )
+            .when_some(self.edit.as_ref(), |form, edit| {
+                form.child(
+                    Input::new(&edit.push)
+                        .aria_label(text("edit.pushPlaceholder"))
+                        .disabled(self.submitting),
+                )
+            })
             .when_some(self.error.clone(), |form, error| {
                 form.child(
                     div()
-                        .id("add-remote-error")
+                        .id("remote-form-error")
                         .role(Role::Alert)
                         .text_color(rgb(0xc23d43))
                         .child(error),
@@ -401,7 +519,7 @@ impl Render for Add {
                     cx.listener(|form, _, window, cx| form.cancel(window, cx)),
                 ),
                 ui::primary(ui::button(
-                    locale::common("add"),
+                    locale::common(if self.edit.is_some() { "save" } else { "add" }),
                     filled && !self.submitting,
                     cx.listener(|form, _, window, cx| form.submit(window, cx)),
                 )),

@@ -55,6 +55,8 @@ pub const REMOTE_EXISTS: &str = "git.remote_exists";
 /// 远程已存在（本地预检）。
 pub const REMOTE_DUPLICATE: &str = "git.remote_duplicate";
 
+pub const REMOTE_CONFIG_CHANGED: &str = "git.remote_config_changed";
+
 /// 远程名不能为空。
 pub const REMOTE_NAME_EMPTY: &str = "git.remote_name_empty";
 

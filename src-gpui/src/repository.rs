@@ -362,7 +362,11 @@ pub struct RepoView {
 
 impl RepoView {
     pub fn render_workbench_menu(&self, cx: &App) -> Option<AnyElement> {
-        if let Some(menu) = self.remotes.read(cx).render_menu(self.remotes.downgrade()) {
+        if let Some(menu) = self
+            .remotes
+            .read(cx)
+            .render_menu(self.remotes.downgrade(), cx)
+        {
             return Some(menu);
         }
         let can_write = self.can_save_stash(cx);
@@ -410,8 +414,12 @@ impl RepoView {
         self.remotes.update(cx, |panel, cx| panel.clear_menu(cx));
     }
 
-    pub(crate) fn refresh_remote_config(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn refresh_remote_config(&mut self, refresh_refs: bool, cx: &mut Context<Self>) {
         if self.is_active() {
+            if refresh_refs {
+                self.history.update(cx, |history, cx| history.refresh(cx));
+                self.branches.update(cx, |panel, cx| panel.refresh(cx));
+            }
             self.status_request += 1;
             self.refreshing = false;
             self.refresh(cx);
