@@ -1905,3 +1905,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：在已打开的仓库上，从 Repository 菜单进入 New worktree。起始分支应是当前本地分支。取消不能留下分支。目录指向一个已有文件时，表单留下错误，并且不留下新分支。换一个还不存在的目录后，用同一个分支名可以创建成功。源仓库仍停在原来的分支。
 
 结果：菜单列出 New worktree。表单的 Start from 是 `main`。输入 `should-not-exist` 后按 Escape，对话框关闭，`git branch` 仍只有 `main`。再次打开后，分支名 `replay-wt`、目录 `/tmp/gw-wt-repo/README.md` 提交失败，表单显示无法在该文件上创建目录，分支列表和工作树列表都没有变化。把目录改成 `/tmp/gw-wt-out/linked` 后创建成功：新工作树的 HEAD 是 `replay-wt`，源仓库仍是 `main`。侧栏出现这条工作树，状态栏显示已创建。目录是键入的，没有点浏览按钮，也没有打开系统文件选择器。SSH、LFS、hooks、Fetch、外部程序和凭证框的桌面回放仍未做。[菜单](linux-new-worktree-replay/menu.png) · [起始分支](linux-new-worktree-replay/dialog.png) · [取消](linux-new-worktree-replay/cancelled.png) · [失败留在表单](linux-new-worktree-replay/failed.png) · [创建成功](linux-new-worktree-replay/created.png)
+
+## 第二百五十二步 · 点开 Settings → SSH Keys
+
+场景：这台机器没有 ssh-agent。打开 Settings → SSH Keys，应看到未运行。用加号打开添加表单，填一个不存在的私钥。失败应留在表单上，并且不创建这个文件。Escape 只关掉行内表单，设置对话框保持打开。
+
+结果：`Ctrl+,` 打开 Settings。点 SSH Keys 后标题是 “ssh-agent is not running”，说明要求在 macOS/Linux 上运行 `eval $(ssh-agent)`。页面没有 Windows 才有的启动按钮。点加号打开 Key path，占位符是 `~/.ssh/id_ed25519`。键入 `/tmp/gw-ssh-missing-key`。指针放在 Add 上点击，一次和两次都没有提交。从路径框 Tab 三次到 Add，再按 Space，表单留下红色错误 “ssh-agent is not running — start it … and try again”，路径还在。Escape 之后表单消失，Settings 仍停在 SSH Keys。这个路径没有被创建成文件。`ssh-add -l` 仍然报无法连接 agent。没有点浏览，也没有提交测试连接。[未运行](linux-ssh-keys-replay/section.png) · [添加表单](linux-ssh-keys-replay/add-form.png) · [已填路径](linux-ssh-keys-replay/typed.png) · [指针未提交](linux-ssh-keys-replay/pointer-add.png) · [错误留在表单](linux-ssh-keys-replay/add-error.png) · [Escape 后](linux-ssh-keys-replay/after-escape.png)
