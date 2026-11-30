@@ -1631,3 +1631,7 @@ Linux 回放用含 49 条提交、62 个改动文件、150 行文本和高图的
 Settings → General → Updates 的自动检查开关默认开启。预览档案在自己的 `app_settings` 保存开关，只读目录入口在当前进程保存。启动读取设置，约三秒后检查。无更新和检查失败保持静默，迟到的启动请求结果不会覆盖手动检查。保存期间 Settings 显示保存中，完成后可再次关闭。有新版本时当前结果可在 Settings 查询，更新提示弹窗与签名安装留待后续。[检查与持久化](../../../src-gpui/src/update_check.rs) · [设置](../../../src-gpui/src/settings.rs)
 
 Linux 环回代理回放验证首次启动检查、失败静默、手动检查、关闭后重启不发请求，以及重新启用后只在下次启动检查。持有 SQLite 写锁时按 Esc 保留设置窗口，释放写锁并保存后可关闭，重启确认保存值。Linux `make check`、GPUI 格式检查、构建、Clippy 和 39 项测试通过。macOS 和 Windows 桌面回放待执行。[默认开关](linux-startup-update-check/gpui-initial-settings.png) · [保存等待](linux-startup-update-check/gpui-initial-waiting-for-save.png) · [保存后关闭](linux-startup-update-check/gpui-initial-closed-after-save.png) · [重启仍关闭](linux-startup-update-check/gpui-disabled-settings.png) · [重启恢复检查](linux-startup-update-check/gpui-restarted-enabled-background-failed.png) · [回放数据](linux-startup-update-check/result.json)
+
+## 第二百一十六步 · 原版发现新版本基准
+
+Linux 隔离回放通过环回 HTTPS 响应提供 v0.12.3 测试清单。原版启动后自动弹出 Update available，显示当前 v0.12.2、目标版本、发布说明和 Open Releases Page。点击 Later 返回工作台，从 Settings → General 的 View update 可重新打开同一弹窗。记录的网络请求仅为发布清单，本回放覆盖 Linux 手动下载界面。[启动弹窗](linux-update-available-baseline/tauri-startup-update-dialog.png) · [Later](linux-update-available-baseline/tauri-later-returns-to-workbench.png) · [设置入口](linux-update-available-baseline/tauri-settings-view-update.png) · [重开弹窗](linux-update-available-baseline/tauri-reopened-update-dialog.png) · [回放数据](linux-update-available-baseline/result.json)
