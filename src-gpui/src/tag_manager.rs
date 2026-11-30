@@ -526,7 +526,7 @@ impl Render for Manager {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .hover(|button| button.bg(rgb(0xdfdfdf)))
+                    .hover(|button| button.bg(rgb(crate::palette::secondary())))
                     .focus_visible(|button| {
                         button
                             .border_1()

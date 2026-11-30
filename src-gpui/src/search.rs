@@ -190,7 +190,7 @@ impl Render for Search {
                     .flex()
                     .items_center()
                     .cursor_pointer()
-                    .hover(|d| d.bg(rgb(0xdfdfdf)))
+                    .hover(|d| d.bg(rgb(crate::palette::secondary())))
                     .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
                     .child(
                         div()

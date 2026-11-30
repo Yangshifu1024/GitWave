@@ -61,7 +61,7 @@ pub fn more(
             .when(enabled, |button| {
                 button
                     .cursor_pointer()
-                    .hover(|d| d.bg(rgb(0xdfdfdf)))
+                    .hover(|d| d.bg(rgb(crate::palette::secondary())))
                     .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
                     .on_key_down(move |event, window, cx| {
                         let key = event.keystroke.key.as_str();
@@ -73,7 +73,7 @@ pub fn more(
                         }
                     })
             })
-            .when(open, |button| button.bg(rgb(0xdfdfdf)))
+            .when(open, |button| button.bg(rgb(crate::palette::secondary())))
             .when(!enabled, |button| button.opacity(0.5))
             .child(locale::workbench("more"))
             .child(icon("chevron-down", 12.))
@@ -167,8 +167,8 @@ pub fn more(
                         .text_color(rgb(if enabled { 0xff3737 } else { 0xf78989 }))
                         .when(enabled, |item| {
                             item.cursor_pointer()
-                                .hover(|d| d.bg(rgb(0xdfdfe1)))
-                                .focus_visible(|d| d.bg(rgb(0xdfdfe1)))
+                                .hover(|d| d.bg(rgb(crate::palette::row_hover())))
+                                .focus_visible(|d| d.bg(rgb(crate::palette::row_hover())))
                                 .on_click(cx.listener(move |state, _, window, cx| {
                                     state.dismiss(window, cx);
                                     request(index == 1, window, cx);

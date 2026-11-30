@@ -246,8 +246,8 @@ impl Workbench {
             .cursor_pointer()
             .text_size(px(12.))
             .text_color(rgb(crate::palette::text_secondary()))
-            .hover(|d| d.bg(rgb(0xdfdfdf)))
-            .when(open, |d| d.bg(rgb(0xdfdfdf)))
+            .hover(|d| d.bg(rgb(crate::palette::secondary())))
+            .when(open, |d| d.bg(rgb(crate::palette::secondary())))
             .focus_visible(|d| d.border_color(rgb(crate::palette::accent())))
             .child(icon("folder-git-2", 14.))
             .child(
@@ -343,8 +343,10 @@ impl Workbench {
                 .cursor_pointer()
                 .rounded(px(6.))
                 .text_size(px(14.))
-                .hover(|d| d.bg(rgb(0xdfdfe1)))
-                .when(self.menu.focused == Some(i), |d| d.bg(rgb(0xdfdfe1)))
+                .hover(|d| d.bg(rgb(crate::palette::row_hover())))
+                .when(self.menu.focused == Some(i), |d| {
+                    d.bg(rgb(crate::palette::row_hover()))
+                })
                 .child(
                     div()
                         .w(px(14.))

@@ -98,7 +98,7 @@ pub fn workbench_header(layout: &Entity<crate::split::Layout>, cx: &App) -> Div 
                 } else {
                     Toggled::True
                 })
-                .hover(|d| d.bg(rgb(0xdfdfdf)))
+                .hover(|d| d.bg(rgb(crate::palette::secondary())))
                 .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
                 .child(crate::history::icon(
                     if hidden {
@@ -135,7 +135,7 @@ pub fn button(
         .flex()
         .items_center()
         .justify_center()
-        .hover(|d| d.bg(rgb(0xdfdfdf)))
+        .hover(|d| d.bg(rgb(crate::palette::secondary())))
         .focus_visible(|d| d.border_color(rgb(crate::palette::accent())))
         .when(!enabled, |d| d.opacity(0.45))
         .accessibility_label(label.clone())
@@ -230,7 +230,7 @@ pub fn dialog_close(focus: &FocusHandle) -> impl IntoElement + use<> {
                 .size(px(24.))
                 .cursor_pointer()
                 .rounded_full()
-                .bg(rgb(0xdfdfdf))
+                .bg(rgb(crate::palette::secondary()))
                 .hover(|d| d.bg(rgb(0xd2d2d4)))
                 .child(
                     svg()

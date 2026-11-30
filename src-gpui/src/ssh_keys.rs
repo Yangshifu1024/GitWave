@@ -672,7 +672,7 @@ fn icon_action(
         .flex()
         .items_center()
         .justify_center()
-        .hover(|button| button.bg(rgb(0xdfdfdf)))
+        .hover(|button| button.bg(rgb(crate::palette::secondary())))
         .when(!enabled, |button| button.opacity(0.45))
         .child(icon(glyph, 14.))
         .on_click(on_click)

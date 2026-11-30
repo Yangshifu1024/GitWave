@@ -78,7 +78,7 @@ pub(crate) fn open(
                         .accessibility_label(locale::commit_message("action", "close"))
                         .size(px(24.))
                         .rounded_full()
-                        .bg(rgb(0xdfdfdf))
+                        .bg(rgb(crate::palette::secondary()))
                         .flex()
                         .items_center()
                         .justify_center()

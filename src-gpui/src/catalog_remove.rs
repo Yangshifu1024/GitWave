@@ -142,7 +142,7 @@ fn show(owner: &Entity<Workbench>, prompt: Prompt, window: &mut Window, cx: &mut
                         .accessibility_label(locale::label("Close", "关闭"))
                         .size(px(24.))
                         .rounded_full()
-                        .bg(rgb(0xdfdfdf))
+                        .bg(rgb(crate::palette::secondary()))
                         .flex()
                         .items_center()
                         .justify_center()

@@ -325,7 +325,7 @@ impl Palette {
             .rounded(px(6.))
             .when(selected, |button| button.bg(rgb(0xe0edf9)))
             .when(!enabled, |button| button.opacity(0.5))
-            .hover(|button| button.bg(rgb(0xdfdfdf)))
+            .hover(|button| button.bg(rgb(crate::palette::secondary())))
             .child(icon(glyph, 14.))
             .child(div().min_w_0().truncate().child(label))
             .on_click(cx.listener(move |palette, _, window, cx| palette.run(&row, window, cx)))

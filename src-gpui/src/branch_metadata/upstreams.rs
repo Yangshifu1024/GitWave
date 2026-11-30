@@ -358,7 +358,8 @@ impl Upstreams {
                     .aria_label(name.clone())
                     .aria_selected(self.selected == Some(index))
                     .when(self.cursor == Some(index), |row| {
-                        row.aria_active_descendant().bg(rgb(0xdfdfe1))
+                        row.aria_active_descendant()
+                            .bg(rgb(crate::palette::row_hover()))
                     })
                     .h(px(40.))
                     .px_3()
@@ -367,7 +368,7 @@ impl Upstreams {
                     .items_center()
                     .cursor_pointer()
                     .text_size(px(14.))
-                    .hover(|row| row.bg(rgb(0xdfdfe1)))
+                    .hover(|row| row.bg(rgb(crate::palette::row_hover())))
                     .child(div().truncate().child(name.clone()))
                     .on_click(
                         cx.listener(move |state, _, window, cx| state.select(index, window, cx)),

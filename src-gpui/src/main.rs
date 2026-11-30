@@ -612,7 +612,7 @@ fn toolbar_button(
         .text_color(rgb(crate::palette::text_secondary()))
         .hover(|button| {
             button
-                .bg(rgb(0xdfdfdf))
+                .bg(rgb(crate::palette::secondary()))
                 .text_color(rgb(crate::palette::text_primary()))
         })
         .focus_visible(|button| button.bg(rgb(0xdbeaf7)))

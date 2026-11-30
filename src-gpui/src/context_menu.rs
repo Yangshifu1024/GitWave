@@ -164,8 +164,8 @@ impl<A: Copy + 'static> Submenu<A> {
                             .text_size(px(14.))
                             .when(enabled, |row| {
                                 row.cursor_pointer()
-                                    .hover(|row| row.bg(rgb(0xdfdfe1)))
-                                    .focus_visible(|row| row.bg(rgb(0xdfdfe1)))
+                                    .hover(|row| row.bg(rgb(crate::palette::row_hover())))
+                                    .focus_visible(|row| row.bg(rgb(crate::palette::row_hover())))
                                     .on_mouse_down(MouseButton::Left, |_, _, cx| {
                                         cx.stop_propagation()
                                     })
@@ -422,8 +422,8 @@ impl<const N: usize> Menu<N> {
                     .text_color(color)
                     .when(item.enabled, |row| {
                         row.cursor_pointer()
-                            .hover(|row| row.bg(rgb(0xdfdfe1)))
-                            .focus_visible(|row| row.bg(rgb(0xdfdfe1)))
+                            .hover(|row| row.bg(rgb(crate::palette::row_hover())))
+                            .focus_visible(|row| row.bg(rgb(crate::palette::row_hover())))
                             .on_click({
                                 let apply = apply.clone();
                                 move |_, window, cx| {

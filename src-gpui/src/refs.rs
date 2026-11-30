@@ -191,7 +191,7 @@ pub fn column(refs: Option<&Rc<GraphRefs>>, head: bool, open: &OnContextMenu) ->
             .px_1()
             .text_size(px(11.))
             .text_color(rgb(crate::palette::text_secondary()))
-            .hover(|d| d.bg(rgb(0xf4f4f5)))
+            .hover(|d| d.bg(rgb(crate::palette::elevated())))
             .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
             .child(format!("+{count}"))
             .on_key_down(|_, _, cx| cx.stop_propagation())

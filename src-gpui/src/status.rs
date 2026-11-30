@@ -370,7 +370,7 @@ pub fn footer(branch: Option<&str>, cx: &App) -> impl IntoElement + use<> {
                 .flex()
                 .items_center()
                 .rounded(px(6.))
-                .hover(|d| d.bg(rgb(0xdfdfdf)))
+                .hover(|d| d.bg(rgb(crate::palette::secondary())))
                 .child(log_title)
                 .on_click(move |_, window, cx| {
                     if window.has_active_dialog(cx) {

@@ -21,6 +21,11 @@ const TIDE_CANVAS: u32 = 0xf4f6f8;
 const TIDE_PANEL: u32 = 0xf4f6f8;
 const TIDE_ELEVATED: u32 = 0xeef1f4;
 const TIDE_BORDER: u32 = 0xd5dce2;
+const NATIVE_SECONDARY: u32 = 0xdfdfdf;
+const TIDE_SECONDARY: u32 = 0xe6ebef;
+// Menu and list rows use a hover one step off the native secondary token.
+// Tide uses the secondary token itself.
+const NATIVE_ROW_HOVER: u32 = 0xdfdfe1;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Chrome {
@@ -28,6 +33,7 @@ struct Chrome {
     panel: u32,
     elevated: u32,
     border: u32,
+    secondary: u32,
 }
 
 const NATIVE_CHROME: Chrome = Chrome {
@@ -35,12 +41,14 @@ const NATIVE_CHROME: Chrome = Chrome {
     panel: NATIVE_PANEL,
     elevated: NATIVE_ELEVATED,
     border: NATIVE_BORDER,
+    secondary: NATIVE_SECONDARY,
 };
 const TIDE_CHROME: Chrome = Chrome {
     canvas: TIDE_CANVAS,
     panel: TIDE_PANEL,
     elevated: TIDE_ELEVATED,
     border: TIDE_BORDER,
+    secondary: TIDE_SECONDARY,
 };
 
 static CHROME: OnceLock<Chrome> = OnceLock::new();
@@ -148,6 +156,18 @@ pub(crate) fn border() -> u32 {
     current_chrome().border
 }
 
+pub(crate) fn secondary() -> u32 {
+    current_chrome().secondary
+}
+
+pub(crate) fn row_hover() -> u32 {
+    if is_tide() {
+        TIDE_SECONDARY
+    } else {
+        NATIVE_ROW_HOVER
+    }
+}
+
 pub(crate) fn canvas_rgba(alpha: u32) -> u32 {
     (canvas() << 8) | (alpha & 0xff)
 }
@@ -213,6 +233,7 @@ mod tests {
                 panel: 0xf4f6f8,
                 elevated: 0xeef1f4,
                 border: 0xd5dce2,
+                secondary: 0xe6ebef,
             }
         );
     }
@@ -224,7 +245,9 @@ mod tests {
             panel: 0xf8f8f8,
             elevated: 0xf4f4f5,
             border: 0xdbdbdd,
+            secondary: 0xdfdfdf,
         };
+        assert_eq!(row_hover(), 0xdfdfe1);
         assert_eq!(chrome(None), native);
         assert_eq!(chrome(Some("native-blue")), native);
         assert_eq!(chrome(Some("dark")), native);

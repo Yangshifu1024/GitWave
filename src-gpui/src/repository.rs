@@ -2379,7 +2379,7 @@ impl RepoView {
             .min_h(px(32.))
             .px_2()
             .text_size(px(14.))
-            .hover(|d| d.bg(rgb(0xdfdfe1)))
+            .hover(|d| d.bg(rgb(crate::palette::row_hover())))
             .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())));
         button
             .when(!compact, |d| {
@@ -2617,7 +2617,7 @@ impl RepoView {
                                         .font_weight(FontWeight::BOLD)
                                         .text_color(rgb(tint))
                                         .when(!staged, |d| d.opacity(0.8))
-                                        .hover(|d| d.bg(rgb(0xdfdfdf)))
+                                        .hover(|d| d.bg(rgb(crate::palette::secondary())))
                                         .focus_visible(|d| {
                                             d.border_1().border_color(rgb(crate::palette::accent()))
                                         })
@@ -3019,7 +3019,7 @@ impl Render for RepoView {
                     .flex()
                     .items_center()
                     .rounded(px(6.))
-                    .hover(|d| d.bg(rgb(0xdfdfdf)))
+                    .hover(|d| d.bg(rgb(crate::palette::secondary())))
                     .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
                     .child(icon("search", 14.))
                     .child("Search commits")

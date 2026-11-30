@@ -529,7 +529,9 @@ impl History {
                 transparent_black()
             })
             .when(selected, |row| row.bg(rgb(0xdfedf8)))
-            .when(!selected, |row| row.hover(|d| d.bg(rgb(0xf4f4f5))))
+            .when(!selected, |row| {
+                row.hover(|d| d.bg(rgb(crate::palette::elevated())))
+            })
             .child(graph::cell(
                 commit,
                 self.art[i].clone(),
@@ -866,7 +868,7 @@ impl History {
                 .pr_2()
                 .border_l(px(3.))
                 .border_color(transparent_black())
-                .hover(|d| d.bg(rgb(0xdfdfdf)))
+                .hover(|d| d.bg(rgb(crate::palette::secondary())))
                 .when(selected, |d| {
                     d.bg(rgb(0xdcebf7))
                         .border_color(rgb(crate::palette::accent()))
@@ -941,7 +943,7 @@ impl History {
                         .items_center()
                         .justify_center()
                         .rounded(px(4.))
-                        .hover(|d| d.bg(rgb(0xdfdfdf)))
+                        .hover(|d| d.bg(rgb(crate::palette::secondary())))
                         .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
                         .child(icon(symbol, 14.))
                         .on_click(cx.listener(move |v, _, _, cx| {

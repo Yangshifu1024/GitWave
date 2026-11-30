@@ -725,7 +725,7 @@ fn scope_button(
         .text_size(px(11.))
         .cursor_pointer()
         .when(pressed, |button| button.bg(rgb(0xd5e2ef)))
-        .hover(|button| button.bg(rgb(0xf4f4f5)))
+        .hover(|button| button.bg(rgb(crate::palette::elevated())))
         .on_click(on_click)
         .child(label)
 }
@@ -752,7 +752,7 @@ fn reflog_row(
         .rounded(px(6.))
         .cursor_pointer()
         .when(highlighted, |row| row.bg(rgb(0xd5e2ef)))
-        .hover(|row| row.bg(rgb(0xf4f4f5)))
+        .hover(|row| row.bg(rgb(crate::palette::elevated())))
         .on_click(cx.listener(move |panel, _, _, cx| panel.toggle(toggle.clone(), cx)))
         .child(
             div()

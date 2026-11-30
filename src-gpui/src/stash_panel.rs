@@ -451,7 +451,7 @@ impl Panel {
                             .rounded(px(4.))
                             .text_size(px(11.))
                             .text_color(rgb(0x535359))
-                            .hover(|button| button.bg(rgb(0xdfdfdf)))
+                            .hover(|button| button.bg(rgb(crate::palette::secondary())))
                             .focus_visible(|button| {
                                 button
                                     .border_1()
@@ -483,7 +483,11 @@ impl Panel {
                                 .text_size(px(11.))
                                 .text_color(rgb(if danger { 0xc53e51 } else { 0x535359 }))
                                 .hover(move |button| {
-                                    button.bg(rgb(if danger { 0xf8dbe0 } else { 0xdfdfdf }))
+                                    button.bg(rgb(if danger {
+                                        0xf8dbe0
+                                    } else {
+                                        crate::palette::secondary()
+                                    }))
                                 })
                                 .focus_visible(|button| {
                                     button

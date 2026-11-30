@@ -92,7 +92,7 @@ pub fn banner(entity: &Entity<Panel>, cx: &App) -> Option<AnyElement> {
             .gap_3()
             .border_b_1()
             .border_color(rgb(0xdbdbdd))
-            .bg(rgb(0xdfdfdf))
+            .bg(rgb(crate::palette::secondary()))
             .child(warning(14.))
             .child(
                 div()
@@ -409,7 +409,7 @@ impl Panel {
                             .border_1()
                             .border_color(transparent_black())
                             .font_weight(FontWeight::MEDIUM)
-                            .hover(|button| button.bg(rgb(0xdfdfdf)))
+                            .hover(|button| button.bg(rgb(crate::palette::secondary())))
                             .focus_visible(|button| {
                                 button.border_color(rgb(crate::palette::accent()))
                             })
@@ -447,7 +447,7 @@ impl Panel {
                                 .flex_1()
                                 .min_w_0()
                                 .overflow_y_scroll()
-                                .bg(rgb(0xdfdfdf))
+                                .bg(rgb(crate::palette::secondary()))
                                 .p_2()
                                 .child(
                                     div()
@@ -509,7 +509,7 @@ impl Panel {
                                     .overflow_y_scroll()
                                     .border_l_1()
                                     .border_color(rgb(0xdbdbdd))
-                                    .bg(rgb(0xdfdfdf))
+                                    .bg(rgb(crate::palette::secondary()))
                                     .p_3()
                                     .child(
                                         div()
@@ -567,7 +567,7 @@ impl Render for Panel {
                     .accessibility_label(text("close"))
                     .size(px(24.))
                     .rounded(px(4.))
-                    .hover(|d| d.bg(rgb(0xdfdfe1)))
+                    .hover(|d| d.bg(rgb(crate::palette::row_hover())))
                     .child(icon("x", 14.))
                     .on_click(cx.listener(|panel, _, window, cx| panel.request_close(window, cx))),
             );
@@ -627,7 +627,7 @@ impl Render for Panel {
                     .items_center()
                     .justify_start()
                     .rounded(px(6.))
-                    .hover(|row| row.bg(rgb(0xdfdfe1)))
+                    .hover(|row| row.bg(rgb(crate::palette::row_hover())))
                     .when(Some(path.as_str()) == selected, |row| row.bg(rgb(0xdfe7f0)))
                     .child(div().truncate().child(label))
                     .on_click(cx.listener(move |view, _, window, cx| {

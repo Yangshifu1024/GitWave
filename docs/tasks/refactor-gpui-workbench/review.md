@@ -2061,3 +2061,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：档案是 tide 时，搜索提交对话框里的输入框获得焦点后，边框应和底色一样用抬起色，只留强调色外圈。改之前焦点边写死成原来的 `#f4f4f5`，会在 Tide 底色上多出一圈灰。没有设置调色板时，底色和边框都仍是 `#f4f4f5`，外圈仍是原来的蓝。这一步不输入搜索词，也不改仓库。
 
 结果：输入框区域（280,365）–（920,412）。改之前 Tide 有 1228 个 `#f4f4f5`、24965 个 `#eef1f4`、2532 个 `#1a8f8a`。改之后 `#f4f4f5` 为 0，`#eef1f4` 变成 26213，强调色仍是 2532 个 `#1a8f8a`。未设置调色板时同一区域有 26221 个 `#f4f4f5` 和 2532 个 `#0485f7`，没有 `#eef1f4`。测完已删除这条外观记录。悬停和没有自设底色的确认框没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[改之前](linux-tide-search/tide-before.png) · [Tide](linux-tide-search/tide-after.png) · [原来的蓝](linux-tide-search/native.png)
+
+## 第二百七十八步 · 浅色 Tide 的悬停
+
+场景：档案是 tide 时，侧栏未选中的 Changes 行在指针悬停时应使用原版浅色 Tide 的次表面 `#e6ebef`。没有这项时，这一行保持现在的 `#dfdfe1`。这一步不点击，所以仍停在 History。按下态和没有自设底色的确认框不在这一步。
+
+结果：Changes 行区域有 6410 个悬停像素。未设置调色板时它们是 `#dfdfe1`，没有 `#e6ebef`。写入 tide 后同样是 6410 个 `#e6ebef`，`#dfdfe1` 和 `#dfdfdf` 都是 0。指针只停在这一行上，History 仍是选中项。测完已删除这条外观记录。按下态 `#d2d2d4` 和没有自设底色的确认框没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[原来的灰](linux-tide-hover/native-nav.png) · [浅色 Tide](linux-tide-hover/tide-nav.png)
