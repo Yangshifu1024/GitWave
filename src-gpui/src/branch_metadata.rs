@@ -2,6 +2,7 @@
 use crate::{branch_panel::Panel, history::Repository, locale, status, ui};
 use gitwave_core::{
     application::{
+        branch_create::{CreatePlan, create_prepared, prepare_create},
         branch_rename::{RenamePlan, prepare_rename, rename_prepared},
         branch_tracking::{TrackingPlan, keep_tracking, prepare_tracking, set_tracking},
     },
@@ -26,13 +27,30 @@ pub fn init(cx: &mut App) {
 }
 
 pub enum Kind {
+    Create { tip: String },
     Rename,
     Tracking,
 }
 
 pub enum Plan {
-    Rename(RenamePlan),
+    Name(NamePlan),
     Tracking(TrackingPlan),
+}
+
+pub enum NamePlan {
+    Create { plan: CreatePlan, base: String },
+    Rename(RenamePlan),
+}
+
+impl NamePlan {
+    fn title(&self) -> String {
+        match self {
+            Self::Create { base, .. } => {
+                locale::branch_message("newBranch.title", &[("name", base)])
+            }
+            Self::Rename(_) => locale::branches("rename.title").to_owned(),
+        }
+    }
 }
 
 impl Kind {
@@ -43,7 +61,14 @@ impl Kind {
             repo,
         } = target;
         match self {
-            Self::Rename => prepare_rename(core, workspace, repo, name).map(Plan::Rename),
+            Self::Create { tip } => prepare_create(core, workspace, repo, &tip).map(|plan| {
+                Plan::Name(NamePlan::Create {
+                    plan,
+                    base: name.into(),
+                })
+            }),
+            Self::Rename => prepare_rename(core, workspace, repo, name)
+                .map(|plan| Plan::Name(NamePlan::Rename(plan))),
             Self::Tracking => prepare_tracking(core, workspace, repo, name).map(Plan::Tracking),
         }
     }
@@ -51,14 +76,17 @@ impl Kind {
 
 #[derive(Clone)]
 pub(crate) enum Request {
-    Rename(Arc<RenamePlan>, String),
+    Name(Arc<NamePlan>, String),
     Tracking(Arc<TrackingPlan>, Choice),
 }
 
 impl Request {
     pub fn apply(&self, target: &Repository) -> Result<()> {
         match self {
-            Self::Rename(plan, name) => rename_prepared(&target.core, plan, name),
+            Self::Name(plan, name) => match plan.as_ref() {
+                NamePlan::Create { plan, .. } => create_prepared(&target.core, plan, name),
+                NamePlan::Rename(plan) => rename_prepared(&target.core, plan, name),
+            },
             Self::Tracking(plan, Choice::Keep) => keep_tracking(&target.core, plan),
             Self::Tracking(plan, Choice::Clear) => set_tracking(&target.core, plan, None),
             Self::Tracking(plan, Choice::Remote(name)) => {
@@ -68,17 +96,25 @@ impl Request {
     }
 
     pub fn renamed(&self) -> Option<(&str, &str)> {
-        match self {
-            Self::Rename(plan, name) => Some((plan.local_name(), name)),
-            Self::Tracking(..) => None,
+        if let Self::Name(plan, name) = self
+            && let NamePlan::Rename(plan) = plan.as_ref()
+        {
+            return Some((plan.local_name(), name));
         }
+        None
     }
 
     fn success(&self) -> String {
         match self {
-            Self::Rename(plan, name) => {
-                locale::branch_message("rename.done", &[("old", plan.local_name()), ("name", name)])
-            }
+            Self::Name(plan, name) => match plan.as_ref() {
+                NamePlan::Create { base, .. } => {
+                    locale::branch_message("newBranch.created", &[("name", name), ("base", base)])
+                }
+                NamePlan::Rename(plan) => locale::branch_message(
+                    "rename.done",
+                    &[("old", plan.local_name()), ("name", name)],
+                ),
+            },
             Self::Tracking(plan, choice) => match choice {
                 Choice::Keep => Self::tracked(plan, plan.current_upstream().unwrap_or_default()),
                 Choice::Remote(upstream) => Self::tracked(plan, upstream),
@@ -98,8 +134,8 @@ impl Request {
 }
 
 enum Field {
-    Rename {
-        plan: Arc<RenamePlan>,
+    Name {
+        plan: Arc<NamePlan>,
         input: Entity<InputState>,
     },
     Tracking {
@@ -123,7 +159,7 @@ struct Form {
 
 pub fn open(panel: &Entity<Panel>, plan: Plan, window: &mut Window, cx: &mut App) {
     let title = match &plan {
-        Plan::Rename(_) => locale::branches("rename.title").to_owned(),
+        Plan::Name(plan) => plan.title(),
         Plan::Tracking(plan) => {
             locale::branches("tracking.title").replace("{{name}}", plan.local_name())
         }
@@ -132,9 +168,15 @@ pub fn open(panel: &Entity<Panel>, plan: Plan, window: &mut Window, cx: &mut App
     let close = cx.focus_handle();
     let form = cx.new(|cx| {
         let field = match plan {
-            Plan::Rename(plan) => {
+            Plan::Name(plan) => {
                 let input = cx.new(|cx| {
-                    InputState::new(window, cx).default_value(plan.local_name().to_owned())
+                    let input = InputState::new(window, cx);
+                    match &plan {
+                        NamePlan::Create { .. } => {
+                            input.placeholder(locale::branches("newBranch.placeholder"))
+                        }
+                        NamePlan::Rename(plan) => input.default_value(plan.local_name().to_owned()),
+                    }
                 });
                 cx.subscribe_in(
                     &input,
@@ -145,7 +187,7 @@ pub fn open(panel: &Entity<Panel>, plan: Plan, window: &mut Window, cx: &mut App
                     },
                 )
                 .detach();
-                Field::Rename {
+                Field::Name {
                     plan: Arc::new(plan),
                     input,
                 }
@@ -193,7 +235,7 @@ pub fn open(panel: &Entity<Panel>, plan: Plan, window: &mut Window, cx: &mut App
         }
     });
     let initial = match &form.read(cx).field {
-        Field::Rename { input, .. } => input.read(cx).focus_handle(cx),
+        Field::Name { input, .. } => input.read(cx).focus_handle(cx),
         Field::Tracking { .. } => heading.clone(),
     };
     window.open_dialog(cx, move |dialog, window, _| {
@@ -249,10 +291,13 @@ impl Form {
     fn can_confirm(&self, cx: &App) -> bool {
         !self.writing
             && match &self.field {
-                Field::Rename { plan, input } => {
+                Field::Name { plan, input } => {
                     let value = input.read(cx).value();
                     let name = value.trim_matches(locale::web_whitespace);
-                    !name.is_empty() && name != plan.local_name()
+                    !name.is_empty()
+                        && !matches!(
+                            plan.as_ref(), NamePlan::Rename(rename) if name == rename.local_name()
+                        )
                 }
                 Field::Tracking { .. } => true,
             }
@@ -269,13 +314,13 @@ impl Form {
             return;
         }
         let request = match &self.field {
-            Field::Rename { plan, input } => {
+            Field::Name { plan, input } => {
                 let value = input.read(cx).value();
                 let name = value.trim_matches(locale::web_whitespace);
                 if name.is_empty() {
                     return;
                 }
-                Request::Rename(plan.clone(), name.to_owned())
+                Request::Name(plan.clone(), name.to_owned())
             }
             Field::Tracking { plan, upstreams } => {
                 Request::Tracking(plan.clone(), upstreams.read(cx).choice())
@@ -318,7 +363,7 @@ impl Form {
                 if form.open {
                     match result {
                         Ok(()) => form.close(window, cx),
-                        Err(error) if matches!(request, Request::Rename(..)) => {
+                        Err(error) if matches!(request, Request::Name(..)) => {
                             form.error = Some(locale::app_error(&error));
                         }
                         Err(_) => {}
@@ -339,7 +384,16 @@ impl Render for Form {
         let controls = div().rounded(px(12.)).bg(rgb(0xececee)).p_3();
         let mut body = div().track_focus(&self.scope).flex().flex_col().pt(px(3.));
         let confirm = match &self.field {
-            Field::Rename { input, .. } => {
+            Field::Name { plan, input } => {
+                let (label, confirm) = match plan.as_ref() {
+                    NamePlan::Create { .. } => {
+                        body = body.child(description(
+                            locale::branches("newBranch.description").into(),
+                        ));
+                        ("newBranch.placeholder", "newBranch.create")
+                    }
+                    NamePlan::Rename(_) => ("rename.title", "rename.confirm"),
+                };
                 let focused = input.read(cx).focus_handle(cx).is_focused(window);
                 let border = if self.error.is_some() {
                     0xff383c
@@ -349,7 +403,7 @@ impl Render for Form {
                     0xdbdbdd
                 };
                 let input = Input::new(input)
-                    .aria_label(locale::branches("rename.title"))
+                    .aria_label(locale::branches(label))
                     .focus_bordered(false)
                     .h(px(33.))
                     .px(px(12.))
@@ -375,24 +429,16 @@ impl Render for Form {
                         )
                     },
                 ));
-                locale::branches("rename.confirm")
+                locale::branches(confirm)
             }
             Field::Tracking { plan, upstreams } => {
-                let description = locale::branches("tracking.description").replace(
+                let text = locale::branches("tracking.description").replace(
                     "{{upstream}}",
                     plan.current_upstream()
                         .unwrap_or_else(|| locale::branches("tracking.none")),
                 );
                 body = body
-                    .child(
-                        div()
-                            .mb(px(12.))
-                            .pr(px(40.))
-                            .text_size(px(14.))
-                            .line_height(px(20.))
-                            .text_color(rgb(0x535359))
-                            .child(description),
-                    )
+                    .child(description(text.into()))
                     .child(controls.h(px(60.)).child(upstreams.clone()));
                 locale::branches("tracking.confirm")
             }
@@ -425,4 +471,14 @@ impl Render for Form {
                 ),
         )
     }
+}
+
+fn description(text: SharedString) -> Div {
+    div()
+        .mb(px(12.))
+        .pr(px(40.))
+        .text_size(px(14.))
+        .line_height(px(20.))
+        .text_color(rgb(0x535359))
+        .child(text)
 }

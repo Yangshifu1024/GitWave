@@ -829,3 +829,11 @@ Linux 1200 × 800 实测两端 Rename 常态、重名错误态和 Tracking 常�
 在 Linux v0.12.2 从未检出的 `feature/localize` 打开 New Branch。输入框初始聚焦且为空，按 Enter 保持弹窗。改填名称后按 Esc 会取消，提交已存在的 `main` 会显示内联错误。改填 `feature/created-replay` 后成功创建，分支指向触发行的提交，HEAD 保持原值。[初始弹窗](linux-branch-create-delete-baseline/tauri-new-branch-default.png) · [重名错误](linux-branch-create-delete-baseline/tauri-new-branch-duplicate-error.png)
 
 Delete 初始 Enter 保持弹窗，Esc 保留引用。无远程对应分支时复选框禁用，确认只删除本地引用。存在远程对应分支时复选框默认未勾选。勾选后确认，回放验证本地与测试远端的对应引用都被删除，其他远端分支、Atlas 的 HEAD、index 和工作树，以及 Beacon 与预览数据库保持原值。[无对应分支](linux-branch-create-delete-baseline/tauri-delete-local-only-default.png) · [远程选项](linux-branch-create-delete-baseline/tauri-delete-remote-controlled.png) · [回放结果](linux-branch-create-delete-baseline/result.json)
+
+## 第一百零四步 · GPUI New Branch
+
+本地分支右键菜单的 New Branch 使用触发行显示的提交和显式仓库。弹窗使用空白聚焦输入框，空值按 Enter 保持弹窗，Esc 取消。重名错误保留输入，可修改后重试。Linux 回放在弹窗打开后移动触发行的引用，创建仍使用原来显示的提交，Atlas 的 HEAD、index 和工作树、Beacon 和预览数据库保持原值。[原版](linux-branch-create-delete-baseline/tauri-new-branch-default.png) · [GPUI](linux-branch-create/gpui-new-branch-default.png) · [重名错误](linux-branch-create/gpui-new-branch-duplicate-error.png)
+
+Core 在 Git 的目标引用锁内要求目标不存在。独立进程抢先创建普通或符号引用时，新建操作失败，抢先写入的引用和 reflog 保持原值。已打包重名和目标锁被占用也会拒绝创建。通过辅助功能在提交创建后切换到 Beacon，成功与失败两条路径均保留 Beacon 焦点，写入与提示仍归属原仓库。[创建用例](../../../src-tauri/core/src/application/branch_create.rs) · [并发回放结果](linux-branch-create/result.json)
+
+在 Linux 1200 × 800 默认窗口中，两端面板与输入区背景上下边界、确认按钮上下边界和填色一致。输入焦点边框上下边界各相差 1 px，遮罩模糊、字形和错误换行仍有差异。GPUI Delete 以及 macOS、Windows 的 New Branch 对照待后续交付。[创建完成](linux-branch-create/gpui-new-branch-notice.png)

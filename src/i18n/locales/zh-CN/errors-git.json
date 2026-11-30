@@ -117,6 +117,7 @@
         "destination_changed": "应用贮藏期间检出内容发生变化。原贮藏已保留。"
       },
       "branch": {
+        "create_changed": "仓库已变更。请重新打开新建分支对话框后再创建。",
         "delete_checked_out": "不能删除当前检出的分支：{{name}}",
         "rename_in_worktree": "无法重命名 {{name}}：该分支已在 worktree「{{worktree}}」中检出",
         "rename_changed": "仓库或分支已变更。请重新打开重命名对话框后再应用。",

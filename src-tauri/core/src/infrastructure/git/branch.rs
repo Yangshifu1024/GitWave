@@ -5,7 +5,7 @@
 //! log walker so branch listing and the commit log share the same
 //! libgit2 borrow patterns).
 
-use git2::Repository;
+use git2::{Error, ErrorClass, ErrorCode, Oid, Repository};
 
 use crate::domain::branch::CheckoutRemoteOutcome;
 use crate::domain::error::{AppError, Result};
@@ -43,6 +43,30 @@ pub fn create_branch(repo: &Repository, name: &str, from_sha: &str, force: bool)
         .find_commit(git2::Oid::from_str(from_sha).map_err(map_git_err)?)
         .map_err(map_git_err)?;
     repo.branch(name, &commit, force).map_err(map_git_err)?;
+    Ok(())
+}
+
+/// Create a local branch only if the target is absent when Git holds its lock.
+pub(crate) fn create_branch_if_absent(repo: &Repository, name: &str, tip: Oid) -> Result<()> {
+    repo.find_commit(tip).map_err(map_git_err)?;
+    // Preserve the branch-level rules that precede Git's reference normalization.
+    if name.starts_with('-') || name == "HEAD" {
+        return Err(map_git_err(Error::new(
+            ErrorCode::GenericError,
+            ErrorClass::Reference,
+            format!("'{name}' is not a valid branch name"),
+        )));
+    }
+    // A zero expected OID requires absence under the ref lock, including when
+    // another Git process creates a symbolic branch between lookup and locking.
+    repo.reference_matching(
+        &format!("refs/heads/{name}"),
+        tip,
+        false,
+        Oid::ZERO_SHA1,
+        &format!("branch: Created from {tip}"),
+    )
+    .map_err(map_git_err)?;
     Ok(())
 }
 

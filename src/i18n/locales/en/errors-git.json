@@ -117,6 +117,7 @@
         "destination_changed": "The checkout changed while applying the stash. The stash was kept."
       },
       "branch": {
+        "create_changed": "The repository changed. Open New Branch again before creating the branch.",
         "delete_checked_out": "Cannot delete the checked-out branch: {{name}}",
         "rename_in_worktree": "Cannot rename {{name}}: it is checked out in worktree \"{{worktree}}\"",
         "rename_changed": "The repository or branch changed. Open Rename again before applying.",

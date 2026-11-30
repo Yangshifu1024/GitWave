@@ -315,6 +315,8 @@ pub const STASH_DESTINATION_CHANGED: &str = "git.stash.destination_changed";
 
 // ─── branch（branch.rs） ──────────────────────────────────────────────
 
+pub const CREATE_BRANCH_CHANGED: &str = "git.branch.create_changed";
+
 /// 不能删除当前检出的分支。
 pub const DELETE_CHECKED_OUT_BRANCH: &str = "git.branch.delete_checked_out";
 

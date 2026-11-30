@@ -137,12 +137,13 @@ struct BranchMenu {
 
 enum BranchPopup {
     Remote(context_menu::Menu<2>),
-    Local(context_menu::Menu<4>),
+    Local(context_menu::Menu<5>),
 }
 
 #[derive(Clone, Copy)]
 enum BranchAction {
     Checkout,
+    Create,
     Tracking,
     Rename,
     CopyName,
@@ -152,6 +153,7 @@ impl BranchAction {
     fn item(self, enabled: bool, disabled_hint: Option<&'static str>) -> context_menu::Item<Self> {
         let (label, icon) = match self {
             Self::Checkout => ("menu.checkout", "git-branch"),
+            Self::Create => ("menu.new", "git-branch"),
             Self::Tracking => ("menu.tracking", "link-2"),
             Self::Rename => ("menu.rename", "pencil"),
             Self::CopyName => ("menu.copyName", "copy"),
@@ -425,6 +427,14 @@ impl Panel {
         }
         match action {
             BranchAction::Checkout => self.checkout(kind, name, window, cx),
+            BranchAction::Create => {
+                if let Some(branch) = self.local_branch(&name)
+                    && !branch.last_commit_sha.is_empty()
+                {
+                    let tip = branch.last_commit_sha.clone();
+                    self.open_metadata(branch_metadata::Kind::Create { tip }, name, window, cx);
+                }
+            }
             BranchAction::Tracking => {
                 self.open_metadata(branch_metadata::Kind::Tracking, name, window, cx)
             }
@@ -454,6 +464,13 @@ impl Panel {
         }
     }
 
+    fn local_branch(&self, name: &str) -> Option<&BranchInfo> {
+        self.groups
+            .get(&None)?
+            .branches()
+            .find(|branch| branch.name == name)
+    }
+
     pub fn render_menu(&self, owner: WeakEntity<Self>, can_write: bool) -> Option<AnyElement> {
         let menu = self.menu.as_ref()?;
         let can_write = self.checkout_idle() && can_write;
@@ -477,12 +494,8 @@ impl Panel {
                 apply,
             ),
             BranchPopup::Local(popup) => {
-                let current = self
-                    .groups
-                    .get(&None)?
-                    .branches()
-                    .find(|branch| branch.name == menu.name)?
-                    .is_current;
+                let branch = self.local_branch(&menu.name)?;
+                let current = branch.is_current;
                 popup.render(
                     "local-branch-context-menu",
                     label,
@@ -491,6 +504,8 @@ impl Panel {
                             can_write && !current,
                             current.then(|| locale::branches("guard.current")),
                         ),
+                        BranchAction::Create
+                            .item(can_write && !branch.last_commit_sha.is_empty(), None),
                         BranchAction::Tracking.item(can_write, None),
                         BranchAction::Rename.item(can_write, None),
                         BranchAction::CopyName.item(true, None),

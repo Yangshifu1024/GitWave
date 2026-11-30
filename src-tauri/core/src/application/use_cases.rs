@@ -3642,6 +3642,112 @@ mod tests {
     }
 
     #[test]
+    fn prepared_branch_creation_keeps_the_displayed_tip_and_repository() {
+        use crate::application::branch_create::{create_prepared, prepare_create};
+
+        let (path, repo) = build_linear_repo(2);
+        let (other_path, other) = build_linear_repo(1);
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        let shown = head.parent(0).unwrap();
+        let mut source = repo.branch("source", &shown, false).unwrap();
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Create branch".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let other_entry = add_local_repo(
+            &ctx,
+            workspace.id.clone(),
+            other_path.to_string_lossy().into(),
+        )
+        .unwrap();
+        let index = fs::read(repo.path().join("index")).unwrap();
+        let plan =
+            prepare_create(&ctx, &workspace.id, &selected.id, &shown.id().to_string()).unwrap();
+        source
+            .get_mut()
+            .set_target(head.id(), "source moved")
+            .unwrap();
+        set_active_repo(&ctx, workspace.id, Some(other_entry.id)).unwrap();
+        create_prepared(&ctx, &plan, "feature/new").unwrap();
+
+        assert_eq!(
+            repo.refname_to_id("refs/heads/feature/new").unwrap(),
+            shown.id()
+        );
+        let reflog = repo.reflog("refs/heads/feature/new").unwrap();
+        assert_eq!(
+            reflog.get(0).unwrap().message().unwrap(),
+            Some(format!("branch: Created from {}", shown.id()).as_str())
+        );
+        assert_eq!(repo.refname_to_id("refs/heads/source").unwrap(), head.id());
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), head.id());
+        assert_eq!(fs::read(repo.path().join("index")).unwrap(), index);
+        assert!(other.find_reference("refs/heads/feature/new").is_err());
+
+        let existing = repo.head().unwrap().shorthand().unwrap().to_owned();
+        assert_eq!(
+            create_prepared(&ctx, &plan, &existing).unwrap_err().code(),
+            codes::git::GIT_ERROR
+        );
+        repo.reference_symbolic("refs/heads/alias", "refs/heads/source", false, "fixture")
+            .unwrap();
+        for duplicate in ["feature//new", "alias"] {
+            assert_eq!(
+                create_prepared(&ctx, &plan, duplicate).unwrap_err().code(),
+                codes::git::GIT_ERROR
+            );
+        }
+        assert_eq!(
+            repo.find_reference("refs/heads/alias")
+                .unwrap()
+                .symbolic_target()
+                .unwrap(),
+            Some("refs/heads/source")
+        );
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), head.id());
+        drop((source, shown, head));
+        drop((repo, other));
+        let _ = fs::remove_dir_all(path);
+        let _ = fs::remove_dir_all(other_path);
+    }
+
+    #[test]
+    fn prepared_branch_creation_refuses_a_relinked_repository() {
+        use crate::application::branch_create::{create_prepared, prepare_create};
+
+        let (path, repo) = build_linear_repo(1);
+        let (replacement_path, replacement) = build_linear_repo(1);
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Relink".into()).unwrap();
+        let entry =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let tip = repo.refname_to_id("HEAD").unwrap().to_string();
+        let plan = prepare_create(&ctx, &workspace.id, &entry.id, &tip).unwrap();
+        relink_repo(
+            &ctx,
+            workspace.id,
+            entry.id,
+            replacement_path.to_string_lossy().into(),
+        )
+        .unwrap();
+        assert_eq!(
+            create_prepared(&ctx, &plan, "feature/new")
+                .unwrap_err()
+                .code(),
+            codes::git::CREATE_BRANCH_CHANGED
+        );
+        assert!(repo.find_reference("refs/heads/feature/new").is_err());
+        assert!(replacement
+            .find_reference("refs/heads/feature/new")
+            .is_err());
+        drop((repo, replacement));
+        let _ = fs::remove_dir_all(path);
+        let _ = fs::remove_dir_all(replacement_path);
+    }
+
+    #[test]
     fn prepared_rename_preserves_head_tracking_and_reflog_in_its_repository() {
         use crate::application::branch_rename::{prepare_rename, rename_prepared};
         let (path, repo) = build_linear_repo(2);
