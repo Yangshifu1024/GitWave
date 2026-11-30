@@ -1143,3 +1143,13 @@ Linux `make check`、24 项交互式 rebase 定向测试、35 项确认写入定
 Linux 1200 × 920 回放通过七个场景。Alt+Down 重排后按 Esc 保留 Git 状态，重新打开后拖动重排按 Poplar、Maple 的顺序写回。Reword 写入自定义消息，空消息 Squash 组合两条原消息。Fixup 合入文件并保留上一笔消息，Drop 丢弃所选提交和文件变化。Continue 合入 Edit 期间的暂存内容，Discard 恢复原 HEAD、引用和工作树。七个场景的预览数据库字节一致。[键盘重排](linux-interactive-rebase-gpui/gpui-keyboard-reorder.png) · [拖动重排](linux-interactive-rebase-gpui/gpui-drag-reorder.png) · [回放数据](linux-interactive-rebase-gpui/result.json)
 
 Linux `make check`、GPUI 构建、Clippy 和 27 项原生单测通过。GPUI 目前在后台读取计划后打开对话框，原版打开后显示加载状态。原版的整行拖动、菜单其余分支操作及界面几何仍待补齐与对照。macOS 和 Windows 桌面验收待执行。[Tauri 基准](linux-interactive-rebase-baseline/result.json)
+
+## 第一百四十九步 · GPUI 常规 rebase
+
+本地非当前分支的右键菜单支持立即将当前分支 rebase 到所选上游。开始前核对两端的提交、工作树和浅历史边界。符号分支的菜单使用解析后的提交。发布期间持有相关引用、index 和浅历史的 Git 锁。冲突只显示提示，保留原 HEAD、index、reflog 和工作树。[GPUI 菜单](linux-regular-rebase/gpui-menu.png) · [Core 执行](../../../src-tauri/core/src/application/branch_checkout/rebase/regular.rs)
+
+Linux 在 1200 × 920 窗口回放原版与 GPUI。快进和分叉重放分别得出相同的文件树，分叉重放保留原提交主题。冲突、未提交改动及已有上游提交三组提示与 Git 状态一致，GPUI 冲突回放同时核对了 index 原始字节。五组预览数据库字节保持一致。[快进结果](linux-regular-rebase/gpui-fast-forward.png) · [原版冲突提示](linux-regular-rebase/tauri-conflict.png) · [GPUI 冲突提示](linux-regular-rebase/gpui-conflict.png) · [双端回放数据](linux-regular-rebase/result.json)
+
+Core 回归覆盖上游改指、外部 Git 锁、普通 linked worktree 与私有浅历史变更。仅由公用 Git 目录记录浅历史的 linked worktree 仍需验证 libgit2 的计算行为。GPUI 菜单在当前宽度会截断 rebase 文案，界面精确对照和 macOS、Windows 桌面验收待完成。
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、491 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。

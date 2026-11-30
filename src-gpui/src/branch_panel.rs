@@ -168,6 +168,7 @@ pub(crate) enum DialogSource {
 
 struct BranchMenu {
     name: String,
+    tip: Option<String>,
     source: FocusHandle,
     popup: BranchPopup,
 }
@@ -175,7 +176,7 @@ struct BranchMenu {
 enum BranchPopup {
     Remote(context_menu::Menu<2>),
     Local(context_menu::Menu<7>),
-    LocalOther(context_menu::Menu<8>),
+    LocalOther(context_menu::Menu<9>),
 }
 
 #[derive(Clone, Copy)]
@@ -187,6 +188,7 @@ enum BranchAction {
     Rename,
     Delete,
     CopyName,
+    Rebase,
     InteractiveRebase,
 }
 
@@ -200,6 +202,7 @@ impl BranchAction {
             Self::Rename => ("menu.rename", "pencil"),
             Self::Delete => ("delete", "trash"),
             Self::CopyName => ("menu.copyName", "copy"),
+            Self::Rebase => ("menu.rebaseCurrentOntoThis", "git-pull-request-arrow"),
             Self::InteractiveRebase => ("menu.interactiveRebase", "list-ordered"),
         };
         context_menu::Item {
@@ -209,7 +212,7 @@ impl BranchAction {
             enabled,
             dangerous: matches!(self, Self::Delete),
             disabled_hint,
-            separator_before: matches!(self, Self::InteractiveRebase),
+            separator_before: matches!(self, Self::Rebase),
         }
     }
 }
@@ -484,6 +487,9 @@ impl Panel {
                 }
             };
             self.menu = Some(BranchMenu {
+                tip: self
+                    .local_branch(&name)
+                    .map(|branch| branch.last_commit_sha.clone()),
                 name,
                 source,
                 popup,
@@ -504,7 +510,7 @@ impl Panel {
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<(BranchKind, String)> {
+    ) -> Option<(BranchKind, String, Option<String>)> {
         let menu = self.menu.take()?;
         let kind = match menu.popup {
             BranchPopup::Local(_) | BranchPopup::LocalOther(_) => BranchKind::Local,
@@ -512,11 +518,11 @@ impl Panel {
         };
         menu.source.focus(window, cx);
         cx.notify();
-        Some((kind, menu.name))
+        Some((kind, menu.name, menu.tip))
     }
 
     fn apply_menu(&mut self, action: BranchAction, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((kind, name)) = self.dismiss_menu(window, cx) else {
+        let Some((kind, name, tip)) = self.dismiss_menu(window, cx) else {
             return;
         };
         if !self.active || window.has_active_dialog(cx) {
@@ -575,6 +581,18 @@ impl Panel {
                 }
             }
             BranchAction::CopyName => ui::copy_and_report(name, cx),
+            BranchAction::Rebase => {
+                if let Some(tip) = tip
+                    && self.can_checkout(cx)
+                    && self
+                        .local_branch(&name)
+                        .is_some_and(|branch| !branch.is_current)
+                {
+                    _ = self
+                        .owner
+                        .update(cx, |view, cx| view.rebase_onto(name, tip, cx));
+                }
+            }
             BranchAction::InteractiveRebase => self.open_interactive_rebase(name, window, cx),
         }
     }
@@ -693,6 +711,13 @@ impl Panel {
                         rename,
                         delete,
                         copy,
+                        BranchAction::Rebase.item(
+                            can_write
+                                && !branch.is_current
+                                && !rebase_paused
+                                && menu.tip.as_ref().is_some_and(|tip| !tip.is_empty()),
+                            None,
+                        ),
                         BranchAction::InteractiveRebase
                             .item(can_write && !branch.is_current && !rebase_paused, None),
                     ],

@@ -5526,6 +5526,214 @@ mod tests {
     }
 
     #[test]
+    fn prepared_regular_rebase_lands_successes_and_leaves_conflicts_unpublished() {
+        use crate::application::branch_checkout::rebase::prepare_rebase;
+        use crate::infrastructure::git::{
+            rebase::RebaseKind,
+            test_helpers::{make_commit, write_and_stage},
+        };
+
+        for (topic, expected) in [
+            (None, RebaseKind::FastForward),
+            (Some("topic.txt"), RebaseKind::Clean),
+            (Some("file1.txt"), RebaseKind::Conflicts),
+        ] {
+            let (path, repo, upstream, base) = cherry_pick_fixture();
+            let original = if let Some(file) = topic {
+                let sig = repo.signature().unwrap();
+                let tree = write_and_stage(&repo, file, "topic contents\n");
+                let oid = make_commit(&repo, &sig, "Topic commit", tree, &[base]);
+                repo.reset(
+                    &repo.find_object(oid, None).unwrap(),
+                    git2::ResetType::Hard,
+                    None,
+                )
+                .unwrap();
+                oid
+            } else {
+                base
+            };
+            let ctx = fresh_ctx();
+            let workspace = create_workspace(&ctx, "Prepared regular rebase".into()).unwrap();
+            let selected =
+                add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+            let prepare = |current: git2::Oid| {
+                prepare_rebase(
+                    &ctx,
+                    &workspace.id,
+                    &selected.id,
+                    ("main", &current.to_string()),
+                    ("pick-source", &upstream.to_string()),
+                )
+                .unwrap()
+            };
+            let plan = prepare(original);
+
+            repo.reference("refs/heads/pick-source", base, true, "fixture moved")
+                .unwrap();
+            assert_eq!(
+                plan.execute(&ctx).unwrap_err().code(),
+                codes::git::REBASE_TARGET_CHANGED
+            );
+            assert_eq!(repo.refname_to_id("HEAD").unwrap(), original);
+            repo.reference("refs/heads/pick-source", upstream, true, "fixture restored")
+                .unwrap();
+            let mut lock = repo.transaction().unwrap();
+            lock.lock_ref("refs/heads/pick-source").unwrap();
+            assert!(plan.execute(&ctx).is_err());
+            drop(lock);
+
+            let dirty = path.join("untracked.txt");
+            fs::write(&dirty, "keep me\n").unwrap();
+            assert_eq!(
+                plan.execute(&ctx).unwrap_err().code(),
+                codes::usecases::REBASE_DIRTY_WORKTREE
+            );
+            assert_eq!(fs::read_to_string(&dirty).unwrap(), "keep me\n");
+            fs::remove_file(dirty).unwrap();
+
+            let index = repo.path().join("index");
+            let log = repo.path().join("logs/HEAD");
+            let preimages = (fs::read(&index).unwrap(), fs::read(&log).unwrap());
+            let result = plan.execute(&ctx).unwrap();
+            assert_eq!(result.kind, expected);
+            let head = repo.head().unwrap().peel_to_commit().unwrap();
+            match expected {
+                RebaseKind::FastForward => assert_eq!(head.id(), upstream),
+                RebaseKind::Clean => {
+                    assert_eq!(head.parent_id(0).unwrap(), upstream);
+                    assert_eq!(head.summary().unwrap(), Some("Topic commit"));
+                    assert_eq!(
+                        fs::read_to_string(path.join("topic.txt")).unwrap(),
+                        "topic contents\n"
+                    );
+                }
+                RebaseKind::Conflicts => {
+                    assert_eq!(result.conflicts, ["file1.txt"]);
+                    assert_eq!(head.id(), original);
+                    assert_eq!(fs::read(&index).unwrap(), preimages.0);
+                    assert_eq!(fs::read(&log).unwrap(), preimages.1);
+                    assert_eq!(
+                        fs::read_to_string(path.join("file1.txt")).unwrap(),
+                        "topic contents\n"
+                    );
+                }
+                _ => unreachable!(),
+            }
+            if expected != RebaseKind::Conflicts {
+                let log_before = fs::read(&log).unwrap();
+                assert_eq!(
+                    prepare(head.id()).execute(&ctx).unwrap().kind,
+                    RebaseKind::AlreadyUpToDate
+                );
+                assert_eq!(fs::read(log).unwrap(), log_before);
+                assert_eq!(fs::read_to_string(path.join("file1.txt")).unwrap(), "v1\n");
+            }
+            assert_eq!(
+                repo.refname_to_id("refs/heads/pick-source").unwrap(),
+                upstream
+            );
+            assert!(repo.statuses(None).unwrap().is_empty());
+            assert_eq!(repo.state(), git2::RepositoryState::Clean);
+            drop(head);
+            drop(repo);
+            fs::remove_dir_all(path).unwrap();
+        }
+    }
+
+    #[test]
+    fn prepared_regular_rebase_binds_symbolic_upstream_and_linked_shallow_boundary() {
+        use crate::{
+            application::branch_checkout::rebase::prepare_rebase,
+            infrastructure::git::{history::list_branches, rebase::RebaseKind},
+        };
+
+        let (path, repo, upstream, base) = cherry_pick_fixture();
+        let linked_root = tempfile::tempdir().unwrap();
+        let linked_path = linked_root.path().join("topic");
+        let linked = {
+            let branch = repo
+                .reference("refs/heads/topic", base, false, "fixture")
+                .unwrap();
+            let mut options = git2::WorktreeAddOptions::new();
+            options.reference(Some(&branch));
+            repo.worktree("topic", &linked_path, Some(&options))
+                .unwrap()
+        };
+        let linked_repo = git2::Repository::open_from_worktree(&linked).unwrap();
+        let upstream_alias = "refs/heads/upstream";
+        repo.reference_symbolic(upstream_alias, "refs/heads/pick-source", false, "fixture")
+            .unwrap();
+        let displayed = list_branches(&linked_repo)
+            .unwrap()
+            .into_iter()
+            .find(|branch| branch.name == "upstream")
+            .unwrap();
+        assert_eq!(displayed.last_commit_sha, upstream.to_string());
+
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Rebase a linked worktree".into()).unwrap();
+        let selected = add_local_repo(
+            &ctx,
+            workspace.id.clone(),
+            linked_path.to_string_lossy().into(),
+        )
+        .unwrap();
+        let prepare = |tip: &str| {
+            prepare_rebase(
+                &ctx,
+                &workspace.id,
+                &selected.id,
+                ("topic", &base.to_string()),
+                ("upstream", tip),
+            )
+        };
+        assert_eq!(
+            prepare("").unwrap_err().code(),
+            codes::git::REBASE_TARGET_CHANGED
+        );
+        repo.reference_symbolic(upstream_alias, "refs/heads/main", true, "fixture moved")
+            .unwrap();
+        assert_eq!(
+            prepare(&displayed.last_commit_sha).unwrap_err().code(),
+            codes::git::REBASE_TARGET_CHANGED
+        );
+        repo.reference_symbolic(
+            upstream_alias,
+            "refs/heads/pick-source",
+            true,
+            "fixture restored",
+        )
+        .unwrap();
+        let plan = prepare(&displayed.last_commit_sha).unwrap();
+
+        let shallow = linked_repo.path().join("shallow");
+        fs::write(&shallow, format!("{base}\n")).unwrap();
+        assert_eq!(
+            plan.execute(&ctx).unwrap_err().code(),
+            codes::git::REBASE_TARGET_CHANGED
+        );
+        assert_eq!(linked_repo.refname_to_id("HEAD").unwrap(), base);
+        fs::remove_file(shallow).unwrap();
+
+        let shallow_lock = linked_repo.path().join("shallow.lock");
+        fs::write(&shallow_lock, b"concurrent fetch").unwrap();
+        assert!(plan.execute(&ctx).is_err());
+        assert_eq!(fs::read(&shallow_lock).unwrap(), b"concurrent fetch");
+        assert!(!repo.path().join("shallow.lock").exists());
+        assert_eq!(linked_repo.refname_to_id("HEAD").unwrap(), base);
+        fs::remove_file(&shallow_lock).unwrap();
+
+        assert_eq!(plan.execute(&ctx).unwrap().kind, RebaseKind::FastForward);
+        assert_eq!(linked_repo.refname_to_id("HEAD").unwrap(), upstream);
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), base);
+        assert!(!shallow_lock.exists());
+        assert!(!repo.path().join("shallow.lock").exists());
+        drop((plan, linked_repo, linked, repo));
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
     fn prepared_interactive_rebase_publishes_to_the_bound_branch() {
         use crate::application::branch_checkout::rebase::prepare_interactive_rebase;
         use crate::infrastructure::git::{

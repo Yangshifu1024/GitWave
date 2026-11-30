@@ -1,6 +1,8 @@
 //! Prepare an interactive rebase against a specific worktree and ref snapshot.
 pub(super) mod pause;
+mod regular;
 mod resume;
+pub use regular::{prepare_rebase, RebasePlan};
 pub use resume::{prepare_paused_rebase, PausedRebasePlan};
 
 use super::{

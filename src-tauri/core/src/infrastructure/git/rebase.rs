@@ -3,7 +3,7 @@
 //!
 //! Interactive rebase (with edit / reword / squash) is deferred to Sprint 5.
 
-use git2::Repository;
+use git2::{Oid, Repository};
 
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
@@ -60,7 +60,19 @@ pub fn rebase_branch(repo: &Repository, upstream: &str) -> Result<RebaseResult> 
     // `Object::from` doesn't exist on Object; peel to the commit form
     // and grab the Oid.
     let upstream_oid = upstream_obj.peel(git2::ObjectType::Commit)?.id();
+    let result = calculate_rebase(repo, our_oid, upstream_oid)?;
+    if result.kind == RebaseKind::FastForward {
+        finalize_rebase(repo, &upstream_oid.to_string())?;
+    }
+    Ok(result)
+}
 
+/// Calculate a rebase between fixed commits for a later publication.
+pub(crate) fn calculate_rebase(
+    repo: &Repository,
+    our_oid: Oid,
+    upstream_oid: Oid,
+) -> Result<RebaseResult> {
     let (ahead, behind) = repo
         .graph_ahead_behind(our_oid, upstream_oid)
         .map_err(map_git_err)?;
@@ -74,11 +86,7 @@ pub fn rebase_branch(repo: &Repository, upstream: &str) -> Result<RebaseResult> 
         });
     }
     if ahead == 0 {
-        // HEAD is strictly behind upstream: a rebase has no commits to
-        // rewrite, and `git rebase` fast-forwards. Land upstream on the
-        // current branch here; callers refuse a dirty worktree before
-        // this, so the force checkout inside cannot drop changes.
-        finalize_rebase(repo, &upstream_oid.to_string())?;
+        // HEAD is strictly behind upstream and has no commits to rewrite.
         return Ok(RebaseResult {
             kind: RebaseKind::FastForward,
             conflicts: Vec::new(),
@@ -306,6 +314,12 @@ mod tests {
             !path.join("file2.txt").exists(),
             "precondition: behind workdir"
         );
+
+        let candidate = calculate_rebase(&repo, first.id(), main_tip.parse().unwrap()).unwrap();
+        assert_eq!(candidate.kind, RebaseKind::FastForward);
+        assert_eq!(candidate.new_head.as_deref(), Some(main_tip.as_str()));
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), first.id());
+        assert!(!path.join("file2.txt").exists());
 
         let res = rebase_branch(&repo, "main").unwrap();
         assert_eq!(res.kind, RebaseKind::FastForward);

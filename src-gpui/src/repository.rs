@@ -17,7 +17,9 @@ use gitwave_core::{
             CheckoutChoice, CheckoutOutcome, CheckoutPlan, CheckoutStash, checkout_clean,
             checkout_dirty,
             commit_rewrite::{CommitRewritePlan, rewrite_prepared},
-            rebase::{InteractiveRebasePlan, PausedRebasePlan, prepare_paused_rebase},
+            rebase::{
+                InteractiveRebasePlan, PausedRebasePlan, prepare_paused_rebase, prepare_rebase,
+            },
             reset::{ResetOutcome, ResetPlan, reset_prepared},
         },
         sync_ops,
@@ -38,6 +40,7 @@ use gitwave_core::{
             InteractiveRebaseKind, InteractiveRebaseResult, InteractiveRebaseTodo,
             interactive_rebase_paused,
         },
+        rebase::{RebaseKind, RebaseResult},
         remote::{PullOptions, PushRequest},
         working_copy,
     },
@@ -105,6 +108,33 @@ fn rebase_result_notice(
             (message.replace("{{kind}}", kind), true)
         }
     }
+}
+
+fn regular_rebase_notice(result: &RebaseResult, upstream: &str) -> (String, bool) {
+    let kind = match result.kind {
+        RebaseKind::Conflicts => {
+            let key = if result.conflicts.is_empty() {
+                "rebase.hitConflictsPlain"
+            } else {
+                "rebase.hitConflicts"
+            };
+            return (
+                locale::branches(key)
+                    .replace("{{name}}", upstream)
+                    .replace("{{files}}", &result.conflicts.join(", ")),
+                false,
+            );
+        }
+        RebaseKind::AlreadyUpToDate => "already up to date",
+        RebaseKind::FastForward => "fast forward",
+        RebaseKind::Clean => "clean",
+    };
+    (
+        locale::branches("rebase.success")
+            .replace("{{name}}", upstream)
+            .replace("{{kind}}", kind),
+        true,
+    )
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -713,6 +743,63 @@ impl RepoView {
         self.write_error = None;
         cx.notify();
         true
+    }
+
+    pub(crate) fn rebase_onto(
+        &mut self,
+        upstream: String,
+        upstream_tip: String,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(copy) = &self.status else { return };
+        if self.is_rebase_paused() || !self.can_save_stash(cx) {
+            return;
+        }
+        let dirty = copy.files.len();
+        if dirty > 0 {
+            let key = if dirty == 1 {
+                "switch.dirtyDescription_one"
+            } else {
+                "switch.dirtyDescription_other"
+            };
+            status::notice(
+                locale::branches(key).replace("{{count}}", &dirty.to_string()),
+                false,
+                cx,
+            );
+            return;
+        }
+        let current = (copy.branch.clone(), copy.sha.clone());
+        if !self.begin_rebase_write(cx) {
+            return;
+        }
+        let target = self.target.clone();
+        let requested = upstream.clone();
+        let task = cx.background_executor().spawn(async move {
+            prepare_rebase(
+                &target.core,
+                &target.workspace,
+                &target.repo,
+                (&current.0, &current.1),
+                (&requested, &upstream_tip),
+            )?
+            .execute(&target.core)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            _ = this.update(cx, |view, cx| {
+                status::end_sync(cx);
+                if view.is_active() {
+                    let notice = match result {
+                        Ok(result) => regular_rebase_notice(&result, &upstream),
+                        Err(error) => (locale::app_error(&error), false),
+                    };
+                    status::notice(notice.0, notice.1, cx);
+                }
+                view.refresh_commit_rewrite(cx);
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn start_interactive_rebase(

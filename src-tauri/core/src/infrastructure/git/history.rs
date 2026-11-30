@@ -782,6 +782,7 @@ pub fn list_branches(repo: &Repository) -> Result<Vec<BranchInfo>> {
         let last_commit_sha = branch
             .get()
             .target()
+            .or_else(|| branch.get().peel_to_commit().ok().map(|commit| commit.id()))
             .map(|oid| oid.to_string())
             .unwrap_or_default();
         let last_commit_time = branch_tip_time(repo, &last_commit_sha);

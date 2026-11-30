@@ -1,4 +1,5 @@
 //! Prepare and apply a checkout in the repository selected by the caller.
+mod branch_target;
 mod changes;
 pub mod commit_rewrite;
 pub mod rebase;

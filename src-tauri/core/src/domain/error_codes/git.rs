@@ -101,6 +101,12 @@ pub const PULL_UNEXPECTED: &str = "git.pull_unexpected";
 /// 变基结束但没有产生新 HEAD。
 pub const REBASE_NO_NEW_HEAD: &str = "git.rebase_no_new_head";
 
+/// The displayed current branch or upstream changed before rebasing.
+pub const REBASE_TARGET_CHANGED: &str = "git.rebase_target_changed";
+
+/// An existing Git operation or another worktree blocks publication.
+pub const REBASE_BLOCKED: &str = "git.rebase_blocked";
+
 // ─── working copy（working_copy.rs） ──────────────────────────────────
 
 /// 提交信息不能为空。
