@@ -1560,4 +1560,8 @@ Settings → General 的自动刷新默认关闭，间隔为 5 分钟。启用�
 
 计时器在触发时读取当前工作区，更新面板并使用共享 Core 抓取可用仓库。目录只读探测会跳过过期路径，状态以工作区 ID、仓库 ID 与原路径为准回填；活动仓库消失时恢复可用选择。已超时且仍在收尾的任务只占原工作区的刷新槽。[共享抓取](../../../src-tauri/core/src/application/use_cases.rs)
 
-Linux 真机回放在约 60.2 秒后更新所选工作区的两个测试仓库，核对另一个工作区的跟踪引用、四个仓库的 HEAD、索引和工作树，以及稳定版数据库。禁用后重启保留间隔。只读 SQLite 回归覆盖一条过期路径与一个可用仓库，验证可用仓库仍能抓取且目录库字节一致。Linux `make check`、GPUI 格式检查、构建、Clippy 和 Network 设置回归通过。417 项前端、541 项 Core 和 37 项 GPUI 测试通过，2 项 Core 测试按配置跳过。macOS 和 Windows 回放待执行。[一分钟设置](linux-auto-refresh/gpui-saved-1.png) · [完成状态](linux-auto-refresh/gpui-refresh-status.png) · [重启](linux-auto-refresh/gpui-restart-settings.png) · [回放数据](linux-auto-refresh/result.json)
+Linux 桌面回放在约 60.2 秒后更新所选工作区的两个测试仓库，核对另一个工作区的跟踪引用、四个仓库的 HEAD、索引和工作树，以及稳定版数据库。禁用后重启保留间隔。只读 SQLite 回归覆盖一条过期路径与一个可用仓库，验证可用仓库仍能抓取且目录库字节一致。Linux `make check`、GPUI 格式检查、构建、Clippy 和 Network 设置回归通过。417 项前端、541 项 Core 和 37 项 GPUI 测试通过，2 项 Core 测试按配置跳过。macOS 和 Windows 回放待执行。[一分钟设置](linux-auto-refresh/gpui-saved-1.png) · [完成状态](linux-auto-refresh/gpui-refresh-status.png) · [重启](linux-auto-refresh/gpui-restart-settings.png) · [回放数据](linux-auto-refresh/result.json)
+
+## 第二百零二步 · 原版手动刷新快捷键基准
+
+Linux 回放在 Beacon 为当前仓库时按 `Ctrl+R`，从两个本地裸仓库分别更新该仓库的跟踪引用。同工作区的 Atlas 配有另一个远程，其跟踪引用未被更新。两仓库的 HEAD、索引、工作树和目录库记录经回放核对。[刷新后](linux-refresh-now-baseline/tauri-active-repository-fetched.png) · [回放数据](linux-refresh-now-baseline/result.json)

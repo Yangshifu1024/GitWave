@@ -1,0 +1,6 @@
+{
+  "ctrl_r_fetches_both_remotes_in_current_repo": true,
+  "inactive_repository_tracking_refs_preserved": true,
+  "repositories_head_index_and_worktree_preserved": true,
+  "both_remote_urls_preserved": true
+}
