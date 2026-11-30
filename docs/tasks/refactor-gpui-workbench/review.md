@@ -1917,3 +1917,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：恢复面板为了避免在仓库更新过程中读取仓库，把当前分支的读取延后了。延后之后，第一次查询仍带着上一次的引用发出。从 HEAD 切到当前分支，或当前分支已经变了，会先查旧范围。
 
 结果：刷新先排队，等这次更新结束后再读分支，然后只用新的引用查询。同一次更新里重复刷新只排一次。面板已经关掉时，排队的刷新不再查询。GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。桌面点击回放未做。[恢复面板](../../../src-gpui/src/reflog_panel.rs)
+
+## 第二百五十四步 · 点开 Repository → Git LFS
+
+场景：测试仓库还没有 `.gitattributes`，也没有本地 LFS 过滤器。从 Repository 菜单打开 Git LFS。空白模式不能提交。填入 `*.replay-lfs` 后应写入 `.gitattributes` 并出现在列表里。去掉这一行后列表应为空。安装应只改这个仓库的本地过滤器。Escape 关闭对话框。
+
+结果：菜单列出 LFS。对话框标题是 Git LFS，并有 “Install LFS in this repository”。路径框为空时按 Enter，表单留下 “Enter a pattern first”。键入 `*.replay-lfs` 再按 Enter，列表出现这一行，`.gitattributes` 写入 `*.replay-lfs filter=lfs diff=lfs merge=lfs -text`。指针点在 Install 文字和移除图标上没有执行。从路径框 Shift+Tab 再按 Space，列表回到 “No LFS patterns tracked yet”，文件里的那一行被删掉，但空的 `.gitattributes` 还在，工作区仍显示 1 项变更。再次打开后 Shift+Tab 再按 Space，状态变成 “LFS filters are wired into this repository”，状态栏有同样的提示。`git config --local` 出现 `filter.lfs.smudge git-lfs smudge -- %f`，没有改全局配置。Escape 之后对话框关闭。hooks 的桌面回放未做。[菜单](linux-lfs-replay/menu.png) · [打开](linux-lfs-replay/opened.png) · [空白模式](linux-lfs-replay/blank.png) · [已跟踪](linux-lfs-replay/tracked.png) · [已移除](linux-lfs-replay/untracked.png) · [已安装](linux-lfs-replay/installed.png) · [关闭](linux-lfs-replay/closed.png)
