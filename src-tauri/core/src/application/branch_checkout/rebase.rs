@@ -1,4 +1,8 @@
 //! Prepare an interactive rebase against a specific worktree and ref snapshot.
+pub(super) mod pause;
+mod resume;
+pub use resume::{prepare_paused_rebase, PausedRebasePlan};
+
 use super::{
     commit_rewrite::{publish_candidate, CandidateUpdate, RefUpdate, WorktreePublication},
     commit_signature,
@@ -11,12 +15,13 @@ use crate::{
         error_codes::git as errors,
     },
     infrastructure::git::interactive_rebase::{
-        calculate_replay, plan_between, InteractiveRebaseAction, InteractiveRebaseKind,
+        calculate_replay, plan_between, prepare_pause_contents, InteractiveRebaseKind,
         InteractiveRebaseResult, InteractiveRebaseTodo, RebaseReplay,
     },
     infrastructure::git::worktree_guard::ensure_clean,
 };
 use git2::{Oid, Repository};
+use pause::PausePublication;
 use std::collections::BTreeSet;
 
 #[derive(Debug)]
@@ -58,31 +63,26 @@ impl InteractiveRebasePlan {
         Ok(candidate.outcome)
     }
 
-    /// Execute a sequence that can finish without an Edit pause.
-    pub fn execute_complete(
+    /// Execute the confirmed sequence, persisting a marker if an Edit pauses.
+    pub fn execute(
         &self,
         ctx: &AppContext,
         todos: &[InteractiveRebaseTodo],
     ) -> Result<InteractiveRebaseResult> {
         self.validate_todos(todos)?;
-        if todos
-            .iter()
-            .any(|todo| todo.action == InteractiveRebaseAction::Edit)
-        {
-            return Err(edit_requires_pause());
-        }
         publish_candidate(
             WorktreePublication {
                 workspace: &self.workspace,
                 head: &self.head,
                 extra_refs: &self.upstream.branch_chain,
+                existing_pause: None,
                 blocked_code: errors::IREBASE_BLOCKED,
                 blocked_message: "Finish the current Git operation before rebasing.",
             },
             || self.open_checked(ctx),
             |repo| self.check_directory(repo),
             changed,
-            |repo| {
+            |repo, _| {
                 let candidate = calculate_replay(repo, self.upstream_commit, todos)?;
                 let (result, update) = match &candidate.outcome {
                     RebaseReplay::Complete { tip } => {
@@ -104,6 +104,7 @@ impl InteractiveRebasePlan {
                                 tip: *tip,
                                 signature: commit_signature(repo)?,
                                 reflog,
+                                pause: None,
                             })
                         };
                         (result, update)
@@ -116,7 +117,35 @@ impl InteractiveRebasePlan {
                         },
                         None,
                     ),
-                    RebaseReplay::Paused { .. } => return Err(edit_requires_pause()),
+                    RebaseReplay::Paused { tip, remaining } => {
+                        let contents = prepare_pause_contents(
+                            &self.upstream_reference,
+                            remaining.clone(),
+                            Some(self.head.tip),
+                            *tip,
+                            &self.head.branch_chain,
+                            false,
+                            self.head.tip,
+                        )?;
+                        let marker = PausePublication::prepare(repo, &contents)?;
+                        let commit = repo.find_commit(*tip)?;
+                        (
+                            InteractiveRebaseResult {
+                                kind: InteractiveRebaseKind::PausedForEdit,
+                                conflicts: Vec::new(),
+                                new_head: Some(tip.to_string()),
+                            },
+                            Some(RefUpdate {
+                                tip: *tip,
+                                signature: commit_signature(repo)?,
+                                reflog: format!(
+                                    "commit: {}",
+                                    commit.summary().ok().flatten().unwrap_or("")
+                                ),
+                                pause: Some(marker),
+                            }),
+                        )
+                    }
                 };
                 Ok(CandidateUpdate {
                     result,
@@ -213,12 +242,5 @@ fn changed() -> AppError {
     AppError::version_conflict(
         errors::IREBASE_TARGET_CHANGED,
         "The checked-out branch or rebase target changed. Reopen Interactive rebase.",
-    )
-}
-
-fn edit_requires_pause() -> AppError {
-    AppError::protocol(
-        errors::IREBASE_PAUSE_REQUIRED,
-        "The Edit action requires a rebase that can pause.",
     )
 }

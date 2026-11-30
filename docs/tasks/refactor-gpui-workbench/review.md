@@ -1125,3 +1125,13 @@ Core 执行路径锁定确认时的 HEAD、目标分支和上游引用链。写�
 Linux `make check`、23 项交互式 rebase 定向测试和 33 项确认写入定向测试通过。全量检查中 417 项前端测试和 485 项 Core 测试通过，2 项 Core 测试按项目配置跳过。GPUI 格式检查、构建、Clippy 和 27 项原生单测通过。
 
 共享发布逻辑改动后，在 Linux 重新走完原版与 GPUI 的 Cherry-pick 和 Revert 桌面流程。取消操作保留 Git 状态，两端最终文件树均为 `fb5e5f5b204ef4d2f27a4a3af2d5ac81bcbe3639`，预览数据库字节一致。[双端回放数据](linux-rebase-publication-regression.json)
+
+## 第一百四十七步 · Edit 暂停、继续与丢弃
+
+Core 在写入工作树前安装 Edit 暂停标记。原版的 `upstream`、`remaining` 和 `original_head` 字段继续可读，附加数据绑定当前引用链和提交。Continue 在引用与 index 锁内将暂存修改合入候选，支持连续 Edit 及紧接 Edit 的 Fixup。Discard 恢复变基前的提交，并保留未跟踪文件。原版暂停记录缺少原始提交时保留仅清除标记的行为。[执行](../../../src-tauri/core/src/application/branch_checkout/rebase.rs) · [恢复入口](../../../src-tauri/core/src/application/branch_checkout/rebase/resume.rs)
+
+Linux 测试覆盖外部持有分支锁、切到同 OID 的另一分支、标记安装冲突、reflog 写入失败及模拟工作树已写入而引用和 index 尚未写入的中断。中断后只移除已被 Git 跟踪的内容，归属不明的未跟踪文件保留。发布失败时只自动恢复已确认写入、且仍匹配目标原始字节和权限的路径。部分写入或并发保存导致无法自动恢复时保留原始文件副本，并在错误中给出备份路径。Unix 用例核对恢复前后的 `0700` 权限。[回归用例](../../../src-tauri/core/src/application/use_cases.rs) · [字节及权限恢复](../../../src-tauri/core/src/application/branch_checkout/commit_rewrite/paused_checkout.rs)
+
+受影响路径的原始字节若无法从源 Git blob 无损恢复，当前执行会保留文件并拒绝写入。Linux 夹具验证了 Git 归一化的 CRLF 场景。真实进程中断遗留锁、旧版二进制跨版本恢复，以及 GPUI 界面入口待验证。
+
+Linux `make check`、24 项交互式 rebase 定向测试、35 项确认写入定向测试及原字节与权限恢复测试通过。全量检查中 417 项前端测试和 489 项 Core 测试通过，2 项 Core 测试按项目配置跳过。GPUI 格式检查、构建、Clippy 和 27 项原生单测通过。

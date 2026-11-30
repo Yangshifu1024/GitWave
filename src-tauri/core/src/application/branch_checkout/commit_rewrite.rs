@@ -1,4 +1,5 @@
 //! Cherry-pick or revert on the branch or detached HEAD selected at confirmation.
+mod paused_checkout;
 mod reflog;
 
 use std::{
@@ -12,14 +13,16 @@ use git2::{
     build::CheckoutBuilder, DiffOptions, Index, ObjectType, Oid, Repository, Signature,
     Transaction, Tree,
 };
+use paused_checkout::{verify_literal_source, PausedCheckout};
 use reflog::ReflogAppend;
 
-use super::changes::updates_gitlink;
+use super::changes::{protected_path, updates_gitlink};
+use super::rebase::pause::{PausePublication, PauseSnapshot};
 use super::reference_chain::{require_git_file, ReferenceChain};
 use super::{
-    checkout_block, checkout_error, commit_signature, filesystem_error, lock_reflog, restore_index,
-    selected_repo_path, undo_checkout_paths, workspace_sync_lock, AppContext, Changes,
-    CheckoutDirectory,
+    checkout_block_with_pause, checkout_error, commit_signature, filesystem_error, lock_reflog,
+    restore_index, selected_repo_path, undo_checkout_paths, workspace_sync_lock, AppContext,
+    Changes, CheckoutDirectory,
 };
 use crate::{
     application::branch_delete::WorktreeGuard,
@@ -32,7 +35,7 @@ use crate::{
             cherry_pick_message, cherry_pick_tree, revert_message, revert_tree, rewrite_source,
             validate_revert_source,
         },
-        worktree_guard::{ensure_clean, GitFileLock},
+        worktree_guard::{classify_dirty, ensure_clean, GitFileLock},
     },
 };
 
@@ -80,8 +83,22 @@ pub(super) struct WorktreePublication<'a> {
     pub(super) workspace: &'a str,
     pub(super) head: &'a ReferenceChain,
     pub(super) extra_refs: &'a [String],
+    pub(super) existing_pause: Option<PausedWorktree<'a>>,
     pub(super) blocked_code: &'static str,
     pub(super) blocked_message: &'static str,
+}
+
+pub(super) enum PausedWorktree<'a> {
+    Continue(&'a PauseSnapshot),
+    Discard(&'a PauseSnapshot),
+}
+
+impl PausedWorktree<'_> {
+    fn marker(&self) -> &PauseSnapshot {
+        match self {
+            Self::Continue(marker) | Self::Discard(marker) => marker,
+        }
+    }
 }
 
 pub(super) struct CandidateUpdate<T, Verify> {
@@ -94,6 +111,7 @@ pub(super) struct RefUpdate {
     pub(super) tip: Oid,
     pub(super) signature: Signature<'static>,
     pub(super) reflog: String,
+    pub(super) pause: Option<PausePublication>,
 }
 
 impl CommitRewritePlan {
@@ -211,13 +229,14 @@ pub fn rewrite_prepared(ctx: &AppContext, plan: &CommitRewritePlan) -> Result<St
             workspace: &plan.workspace,
             head: &plan.head,
             extra_refs: &[],
+            existing_pause: None,
             blocked_code: plan.rewrite.blocked_code(),
             blocked_message,
         },
         || plan.open_checked(ctx),
         |repo| plan.check_directory(repo),
         || plan.rewrite.changed(),
-        |repo| {
+        |repo, _| {
             let head = repo.find_commit(plan.head.tip)?;
             let commit = repo.find_commit(plan.source)?;
             let target = match plan.rewrite {
@@ -241,6 +260,7 @@ pub fn rewrite_prepared(ctx: &AppContext, plan: &CommitRewritePlan) -> Result<St
                     tip,
                     signature,
                     reflog,
+                    pause: None,
                 }),
                 result: tip.to_string(),
                 verify: || Ok(()),
@@ -254,7 +274,7 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
     open_checked: impl Fn() -> Result<Repository>,
     check_directory: impl Fn(&Repository) -> Result<()>,
     changed: impl Fn() -> AppError,
-    calculate: impl FnOnce(&Repository) -> Result<CandidateUpdate<T, Verify>>,
+    calculate: impl FnOnce(&Repository, Oid) -> Result<CandidateUpdate<T, Verify>>,
 ) -> Result<T> {
     let workspace = workspace_sync_lock(worktree.workspace);
     let _serialized = workspace
@@ -294,26 +314,28 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
     }
     index.read(true)?;
     drop(index);
-    ensure_clean(&repo)?;
-    worktree.check_operation(&repo)?;
+    worktree.check_operation(&repo, None)?;
+    let source_tip = worktree.source_tree(&repo)?;
+    let staged_tree = repo.index()?.write_tree()?;
 
     let CandidateUpdate {
         result,
         update,
         verify,
-    } = calculate(&repo)?;
+    } = calculate(&repo, source_tip)?;
     let Some(RefUpdate {
         tip: new_commit,
         signature,
         reflog,
+        mut pause,
     }) = update
     else {
-        ensure_clean(&open_checked()?)?;
-        worktree.check_operation(&repo)?;
+        worktree.check_source(&open_checked()?, source_tip, &changed)?;
+        worktree.check_operation(&repo, None)?;
         verify()?;
         return Ok(result);
     };
-    let source = repo.find_commit(worktree.head.tip)?.tree()?;
+    let source = repo.find_tree(source_tip)?;
     let target = repo.find_commit(new_commit)?.tree()?;
     let trees_differ = source.id() != target.id();
     if trees_differ {
@@ -323,6 +345,17 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
     let diff = repo.diff_tree_to_tree(Some(&source), Some(&target), None)?;
     let updates_submodule = diff.deltas().any(|delta| updates_gitlink(&delta));
     let worktree_paths = worktree_paths(&diff);
+    let paused = worktree.existing_pause.is_some() || pause.is_some();
+    let mut checkout = if paused && !worktree_paths.is_empty() {
+        Some(PausedCheckout::prepare(
+            &repo,
+            &source,
+            &target,
+            &worktree_paths,
+        )?)
+    } else {
+        None
+    };
 
     let head_log = ReflogAppend::lock(repo.path(), repo.path().join("logs/HEAD"))?;
     let branch_log = worktree
@@ -339,7 +372,7 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
         &reflog,
     )?;
 
-    let index_files = if trees_differ {
+    let index_files = if trees_differ || staged_tree != target.id() {
         let temp = tempfile::tempdir_in(repo.path()).map_err(filesystem_error)?;
         let original_index = temp.path().join("original-index");
         let private_index = temp.path().join("index");
@@ -359,9 +392,13 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
     };
 
     open_checked()?;
-    ensure_clean(&repo)?;
-    worktree.check_operation(&repo)?;
+    worktree.check_source(&repo, source_tip, &changed)?;
+    worktree.check_operation(&repo, None)?;
     verify()?;
+    if let Some(pause) = &mut pause {
+        pause.install(&repo)?;
+    }
+    let mut written = BTreeSet::new();
     let index_write = (|| -> Result<Option<(Oid, &Path)>> {
         let Some((_, original_index, private_index)) = &index_files else {
             return Ok(None);
@@ -369,13 +406,25 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
         if !worktree_paths.is_empty() {
             let mut options = CheckoutBuilder::new();
             options.safe().overwrite_ignored(false).update_index(false);
-            if updates_submodule {
+            if updates_submodule || paused {
                 options.disable_pathspec_match(true);
                 for path in &worktree_paths {
                     options.path(path);
                 }
             }
-            repo.checkout_tree(target.as_object(), Some(&mut options))?;
+            if let Some(prepared) = &checkout {
+                let view = &prepared.view;
+                verify_literal_source(&repo, &worktree_paths, &source)?;
+                options.progress(|path, _, _| {
+                    if let Some(path) = path {
+                        written.insert(path.to_owned());
+                    }
+                });
+                let target = view.find_tree(target.id())?;
+                view.checkout_tree(target.as_object(), Some(&mut options))?;
+            } else {
+                repo.checkout_tree(target.as_object(), Some(&mut options))?;
+            }
             verify_worktree(&repo, &worktree_paths, &target)?;
         }
         check_directory(&repo)?;
@@ -387,18 +436,29 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
         Ok(Some((updated_index, original_index)))
     })();
     let updated_index = index_write.map_err(|error| {
-        checkout_error(
-            error,
-            check_directory(&repo)
-                .and_then(|_| restore_worktree(&repo, &source, &target, &worktree_paths)),
-        )
+        let recovery = check_directory(&repo).and_then(|_| {
+            let restored = restore_worktree(
+                &repo,
+                &source,
+                &target,
+                &worktree_paths,
+                checkout.as_ref().map(|snapshot| (snapshot, &written)),
+            );
+            let pause = pause.as_mut().map_or(Ok(()), |pause| pause.undo(&repo));
+            restored.and(pause)
+        });
+        let recovery = match &mut checkout {
+            Some(snapshot) => snapshot.retain_on_error(recovery),
+            None => recovery,
+        };
+        checkout_error(error, recovery)
     })?;
 
     let mut attempted_publication = false;
     let published = (|| -> Result<()> {
         open_checked()?;
         worktree.check_head(&refs, &changed)?;
-        worktree.check_operation(&repo)?;
+        worktree.check_operation(&repo, pause.as_ref())?;
         if let Some(worktrees) = &mut worktrees {
             worktrees.check_linked()?;
         }
@@ -431,7 +491,13 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
                     return Err(changed());
                 }
             }
-            let restored = restore_worktree(&repo, &source, &target, &worktree_paths);
+            let restored = restore_worktree(
+                &repo,
+                &source,
+                &target,
+                &worktree_paths,
+                checkout.as_ref().map(|snapshot| (snapshot, &written)),
+            );
             let logs = if attempted_publication {
                 let expected = reflog::entry(worktree.head.tip, new_commit, &signature, &reflog);
                 let head_log = head_log.undo(repo.path(), &expected);
@@ -446,23 +512,77 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
             let index = updated_index.map_or(Ok(()), |(_, original_index)| {
                 restore_index(&mut index_lock, original_index, &index_path)
             });
-            restored.and(logs).and(index)
+            let pause = pause.as_mut().map_or(Ok(()), |pause| pause.undo(&repo));
+            restored.and(logs).and(index).and(pause)
         })();
+        let recovery = match &mut checkout {
+            Some(snapshot) => snapshot.retain_on_error(recovery),
+            None => recovery,
+        };
         return Err(checkout_error(error, recovery));
+    }
+    if let Some(pause) = &pause {
+        pause.finish(&repo)?;
     }
     Ok(result)
 }
 
 impl WorktreePublication<'_> {
-    fn check_operation(&self, repo: &Repository) -> Result<()> {
+    fn check_operation(&self, repo: &Repository, pause: Option<&PausePublication>) -> Result<()> {
+        if let Some(pause) = pause {
+            pause.verify(repo)?;
+        } else if let Some(paused) = &self.existing_pause {
+            paused.marker().verify(repo)?;
+        }
         // A sequencer can have a todo list after the user commits a conflict resolution.
         let has_sequencer = match fs::symlink_metadata(repo.path().join("sequencer")) {
             Ok(_) => true,
             Err(error) if error.kind() == ErrorKind::NotFound => false,
             Err(error) => return Err(filesystem_error(error)),
         };
-        if has_sequencer || checkout_block(repo, None)?.is_some() {
+        let check_pause = pause.is_none() && self.existing_pause.is_none();
+        if has_sequencer || checkout_block_with_pause(repo, None, check_pause)?.is_some() {
             return Err(AppError::protocol(self.blocked_code, self.blocked_message));
+        }
+        Ok(())
+    }
+
+    fn source_tree(&self, repo: &Repository) -> Result<Oid> {
+        match self.existing_pause {
+            None => {
+                ensure_clean(repo)?;
+                Ok(repo.find_commit(self.head.tip)?.tree_id())
+            }
+            Some(PausedWorktree::Continue(_)) => {
+                let (_, unstaged, untracked) = classify_dirty(repo)?;
+                if unstaged || untracked {
+                    return Err(AppError::protocol(
+                        errors::DIRTY_WORKTREE,
+                        "working copy has unstaged or untracked changes — stage them in Working Copy or stash first (staged changes are amended into the paused commit on continue)",
+                    ));
+                }
+                Ok(repo.index()?.write_tree()?)
+            }
+            Some(PausedWorktree::Discard(_)) => {
+                // Refresh a private copy of the current index from disk so
+                // tracked edits can be restored on failure. Do not add new
+                // untracked files to the rollback tree.
+                let view = Repository::open(repo.path())?;
+                let mut tracked = view.index()?;
+                tracked.update_all(["*"], None)?;
+                Ok(tracked.write_tree()?)
+            }
+        }
+    }
+
+    fn check_source(
+        &self,
+        repo: &Repository,
+        expected: Oid,
+        changed: &impl Fn() -> AppError,
+    ) -> Result<()> {
+        if self.source_tree(repo)? != expected {
+            return Err(changed());
         }
         Ok(())
     }
@@ -485,11 +605,27 @@ fn restore_worktree(
     source: &Tree<'_>,
     target: &Tree<'_>,
     paths: &BTreeSet<PathBuf>,
+    written: Option<(&PausedCheckout, &BTreeSet<PathBuf>)>,
 ) -> Result<()> {
     if paths.is_empty() {
         return Ok(());
     }
-    undo_checkout_paths(repo, source, target, |path| paths.contains(path))?;
+    if let Some((snapshot, written)) = written {
+        let mut restored = BTreeSet::new();
+        undo_checkout_paths(repo, source, target, true, |path| {
+            if paths.contains(path) && written.contains(path) && snapshot.matches_target(repo, path)
+            {
+                restored.insert(path.to_owned());
+                true
+            } else {
+                false
+            }
+        })?;
+        snapshot.restore_permissions(repo, paths, &restored)?;
+        verify_literal_source(repo, paths, source)?;
+    } else {
+        undo_checkout_paths(repo, source, target, false, |path| paths.contains(path))?;
+    }
     verify_worktree(repo, paths, source)
 }
 
@@ -550,6 +686,7 @@ mod tests {
             &source.tree().unwrap(),
             &tip.tree().unwrap(),
             &["file1.txt".into()].into(),
+            None,
         )
         .unwrap_err();
         assert!(error.to_string().contains("file1.txt"));

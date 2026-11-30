@@ -11,11 +11,11 @@ use git2::{Oid, Repository, ResetType};
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
 use crate::infrastructure::git::git2_adapter::commit_signature;
-use crate::infrastructure::git::worktree_guard::{classify_dirty, ensure_clean};
+use crate::infrastructure::git::worktree_guard::{classify_dirty, ensure_clean, GitFileLock};
 
 mod replay;
-pub(crate) use replay::calculate_replay;
 pub use replay::RebaseReplay;
+pub(crate) use replay::{calculate_replay, resume_replay};
 
 fn map_git_err(e: git2::Error) -> AppError {
     AppError::unknown_with(
@@ -67,27 +67,93 @@ pub struct InteractiveRebaseResult {
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-struct PauseState {
-    upstream: String,
-    remaining: Vec<InteractiveRebaseTodo>,
+pub(crate) struct PauseState {
+    pub(crate) upstream: String,
+    pub(crate) remaining: Vec<InteractiveRebaseTodo>,
     /// Branch tip before `execute` moved it — abort/conflict restore target.
     /// `#[serde(default)]` keeps pre-existing pause files readable.
     #[serde(default)]
-    original_head: Option<String>,
+    pub(crate) original_head: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    binding: Option<PauseBinding>,
 }
 
-fn pause_path(repo: &Repository) -> PathBuf {
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct PauseBinding {
+    branch_chain: Vec<String>,
+    head: String,
+    #[serde(default)]
+    completed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    previous_head: Option<String>,
+}
+
+impl PauseState {
+    pub(crate) fn completed(&self) -> bool {
+        self.binding
+            .as_ref()
+            .is_some_and(|binding| binding.completed)
+    }
+}
+
+pub(crate) fn pause_path(repo: &Repository) -> PathBuf {
     repo.path().join("gitwave-interactive-rebase.json")
 }
 
-fn write_pause(repo: &Repository, state: &PauseState) -> Result<()> {
-    let json = serde_json::to_string_pretty(state).map_err(|e| {
+fn lock_pause(repo: &Repository) -> Result<GitFileLock> {
+    GitFileLock::acquire(&pause_path(repo)).map_err(|error| {
+        AppError::unknown_with(
+            codes::git::WRITE_PAUSE,
+            format!("lock pause: {error}"),
+            &[("error", error.to_string())],
+        )
+    })
+}
+
+pub(crate) fn prepare_pause_contents(
+    upstream: &str,
+    remaining: Vec<InteractiveRebaseTodo>,
+    original: Option<Oid>,
+    paused: Oid,
+    branch_chain: &[String],
+    completed: bool,
+    previous: Oid,
+) -> Result<Vec<u8>> {
+    serialize_pause(&PauseState {
+        upstream: upstream.to_owned(),
+        remaining,
+        original_head: original.map(|oid| oid.to_string()),
+        binding: Some(PauseBinding {
+            branch_chain: branch_chain.to_vec(),
+            head: paused.to_string(),
+            completed,
+            previous_head: Some(previous.to_string()),
+        }),
+    })
+}
+
+pub(crate) fn parse_pause_contents(bytes: &[u8]) -> Result<PauseState> {
+    serde_json::from_slice(bytes).map_err(|e| {
+        AppError::unknown_with(
+            codes::git::PARSE_PAUSE,
+            format!("parse pause state: {e}"),
+            &[("error", e.to_string())],
+        )
+    })
+}
+
+fn serialize_pause(state: &PauseState) -> Result<Vec<u8>> {
+    serde_json::to_vec_pretty(state).map_err(|e| {
         AppError::unknown_with(
             codes::git::SERIALIZE_PAUSE,
             format!("serialize pause: {e}"),
             &[("error", e.to_string())],
         )
-    })?;
+    })
+}
+
+fn write_pause(repo: &Repository, state: &PauseState) -> Result<()> {
+    let json = serialize_pause(state)?;
     fs::write(pause_path(repo), json).map_err(|e| {
         AppError::unknown_with(
             codes::git::WRITE_PAUSE,
@@ -311,6 +377,13 @@ pub fn execute_interactive_rebase(
     upstream: &str,
     todos: &[InteractiveRebaseTodo],
 ) -> Result<InteractiveRebaseResult> {
+    let _pause = lock_pause(repo)?;
+    if interactive_rebase_paused(repo) {
+        return Err(AppError::protocol(
+            codes::git::IREBASE_BLOCKED,
+            "Finish the current Git operation before rebasing.",
+        ));
+    }
     let upstream_oid = resolve_upstream(repo, upstream)?;
     ensure_clean(repo)?;
     let original = repo
@@ -348,6 +421,7 @@ pub fn execute_interactive_rebase(
             upstream: upstream.to_string(),
             remaining,
             original_head: Some(original.to_string()),
+            binding: None,
         },
     )?;
 
@@ -356,7 +430,7 @@ pub fn execute_interactive_rebase(
     repo.reset(&obj, ResetType::Hard, None)
         .map_err(map_git_err)?;
 
-    replay_todos(repo, upstream, &active, Some(original))
+    replay_todos(repo, upstream, &active, Some(original), None)
 }
 
 fn replay_todos(
@@ -364,6 +438,7 @@ fn replay_todos(
     upstream: &str,
     todos: &[&InteractiveRebaseTodo],
     original: Option<Oid>,
+    binding: Option<&PauseBinding>,
 ) -> Result<InteractiveRebaseResult> {
     let mut i = 0;
     while i < todos.len() {
@@ -421,6 +496,12 @@ fn replay_todos(
                         upstream: upstream.to_string(),
                         remaining,
                         original_head: original.map(|o| o.to_string()),
+                        binding: binding.map(|binding| PauseBinding {
+                            branch_chain: binding.branch_chain.clone(),
+                            head: new_oid.to_string(),
+                            completed: false,
+                            previous_head: None,
+                        }),
                     },
                 )?;
                 return Ok(InteractiveRebaseResult {
@@ -504,7 +585,55 @@ fn replay_error_message(error: &AppError) -> String {
     }
 }
 
+pub(crate) fn verify_pause_binding(
+    repo: &Repository,
+    state: &PauseState,
+    allow_original: bool,
+) -> Result<()> {
+    let Some(binding) = &state.binding else {
+        return Ok(());
+    };
+    let changed = || {
+        AppError::version_conflict(
+            codes::git::IREBASE_TARGET_CHANGED,
+            "The branch or commit from the interactive rebase pause changed.",
+        )
+    };
+    let mut reference = repo.find_reference("HEAD").map_err(|_| changed())?;
+    for name in &binding.branch_chain {
+        if reference.symbolic_target_bytes() != Some(name.as_bytes()) {
+            return Err(changed());
+        }
+        reference = repo.find_reference(name).map_err(|_| changed())?;
+    }
+    let expected = binding.head.parse::<Oid>().map_err(|_| changed())?;
+    let original = state
+        .original_head
+        .as_deref()
+        .and_then(|oid| oid.parse::<Oid>().ok());
+    let current = reference.target().ok_or_else(changed)?;
+    if current == expected {
+        return Ok(());
+    }
+    let previous = binding
+        .previous_head
+        .as_deref()
+        .and_then(|oid| oid.parse::<Oid>().ok());
+    if previous == Some(current) || original == Some(current) {
+        return if allow_original {
+            Ok(())
+        } else {
+            Err(AppError::protocol(
+                codes::git::IREBASE_PAUSE_INCOMPLETE,
+                "This rebase pause did not finish. Discard the pause to restore the original branch.",
+            ))
+        };
+    }
+    Err(changed())
+}
+
 pub fn continue_interactive_rebase(repo: &Repository) -> Result<InteractiveRebaseResult> {
+    let _pause = lock_pause(repo)?;
     let path = pause_path(repo);
     let raw = fs::read_to_string(&path).map_err(|_| {
         AppError::protocol(
@@ -512,13 +641,22 @@ pub fn continue_interactive_rebase(repo: &Repository) -> Result<InteractiveRebas
             "no interactive rebase paused for edit",
         )
     })?;
-    let state: PauseState = serde_json::from_str(&raw).map_err(|e| {
-        AppError::unknown_with(
-            codes::git::PARSE_PAUSE,
-            format!("parse pause state: {e}"),
-            &[("error", e.to_string())],
-        )
-    })?;
+    let state = parse_pause_contents(raw.as_bytes())?;
+    verify_pause_binding(repo, &state, false)?;
+    if state.completed() {
+        fs::remove_file(path).map_err(|error| {
+            AppError::unknown_with(
+                codes::git::CLEANUP_PAUSE,
+                error.to_string(),
+                &[("error", error.to_string())],
+            )
+        })?;
+        return Ok(InteractiveRebaseResult {
+            kind: InteractiveRebaseKind::Clean,
+            conflicts: Vec::new(),
+            new_head: Some(repo.head()?.peel_to_commit()?.id().to_string()),
+        });
+    }
     // The Edit pause is where the user amends: staged changes fold into the
     // paused commit (≡ `git commit --amend`), while unstaged/untracked
     // changes would be silently mixed into the replay — refuse those.
@@ -537,16 +675,33 @@ pub fn continue_interactive_rebase(repo: &Repository) -> Result<InteractiveRebas
         .as_deref()
         .and_then(|s| Oid::from_str(s).ok());
     let refs: Vec<&InteractiveRebaseTodo> = state.remaining.iter().collect();
-    replay_todos(repo, &state.upstream, &refs, original)
+    replay_todos(
+        repo,
+        &state.upstream,
+        &refs,
+        original,
+        state.binding.as_ref(),
+    )
 }
 
 pub fn abort_interactive_rebase_pause(repo: &Repository) -> Result<()> {
+    let _pause = lock_pause(repo)?;
     let path = pause_path(repo);
     // A true abort: put the branch back where `execute` found it instead of
     // leaving the already-replayed commits behind. Pause files written
     // before `original_head` existed fall back to the old drop-only path.
     if let Ok(raw) = fs::read_to_string(&path) {
         if let Ok(state) = serde_json::from_str::<PauseState>(&raw) {
+            verify_pause_binding(repo, &state, !state.completed())?;
+            if state.completed() {
+                return fs::remove_file(path).map_err(|error| {
+                    AppError::unknown_with(
+                        codes::git::CLEANUP_PAUSE,
+                        error.to_string(),
+                        &[("error", error.to_string())],
+                    )
+                });
+            }
             if let Some(orig) = state
                 .original_head
                 .as_deref()
@@ -557,6 +712,15 @@ pub fn abort_interactive_rebase_pause(repo: &Repository) -> Result<()> {
                         .map_err(map_git_err)?;
                 }
                 let _ = repo.cleanup_state();
+            }
+            if state.binding.is_some() {
+                return fs::remove_file(path).map_err(|error| {
+                    AppError::unknown_with(
+                        codes::git::CLEANUP_PAUSE,
+                        format!("remove pause file: {error}"),
+                        &[("error", error.to_string())],
+                    )
+                });
             }
         }
     }

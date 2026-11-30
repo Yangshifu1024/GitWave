@@ -562,14 +562,15 @@ fn source_tree(repo: &Repository, head: Option<Oid>) -> Result<Tree<'_>> {
 }
 
 fn undo_clean_checkout(repo: &Repository, source: &Tree<'_>, destination: &Tree<'_>) -> Result<()> {
-    undo_checkout_paths(repo, source, destination, |_| true)
+    undo_checkout_paths(repo, source, destination, false, |_| true)
 }
 
 fn undo_checkout_paths(
     repo: &Repository,
     source: &Tree<'_>,
     destination: &Tree<'_>,
-    includes: impl Fn(&Path) -> bool,
+    literal_bytes: bool,
+    mut includes: impl FnMut(&Path) -> bool,
 ) -> Result<()> {
     let changes = repo.diff_tree_to_tree(Some(source), Some(destination), None)?;
     let mut options = DiffOptions::new();
@@ -598,16 +599,22 @@ fn undo_checkout_paths(
         .force()
         .remove_untracked(true)
         .overwrite_ignored(false)
+        .disable_filters(literal_bytes)
         .disable_pathspec_match(true)
         .update_index(false);
+    if literal_bytes {
+        // The paused-rebase rollback reinstates each saved file's original
+        // permissions. Do not expose recreated files in the meantime.
+        recover.file_perm(0o600);
+    }
     let mut any = false;
     for delta in changes.deltas() {
         if let Some(path) = delta.old_file().path().or_else(|| delta.new_file().path()) {
-            if includes(path)
-                && !protected_parents.contains(path)
+            if !protected_parents.contains(path)
                 && !path
                     .ancestors()
                     .any(|ancestor| protected.contains(ancestor))
+                && includes(path)
             {
                 recover.path(path);
                 any = true;
@@ -777,6 +784,14 @@ fn probe(repo: &Repository, repo_id: &str, target: &CheckoutTarget) -> Result<Pr
 }
 
 fn checkout_block(repo: &Repository, local_ref: Option<&str>) -> Result<Option<CheckoutBlock>> {
+    checkout_block_with_pause(repo, local_ref, true)
+}
+
+fn checkout_block_with_pause(
+    repo: &Repository,
+    local_ref: Option<&str>,
+    check_pause: bool,
+) -> Result<Option<CheckoutBlock>> {
     match repo.state() {
         RepositoryState::Merge => return Ok(Some(CheckoutBlock::Merge)),
         RepositoryState::Rebase
@@ -786,7 +801,7 @@ fn checkout_block(repo: &Repository, local_ref: Option<&str>) -> Result<Option<C
         RepositoryState::Clean => {}
         _ => return Ok(Some(CheckoutBlock::Operation)),
     }
-    if interactive_rebase::interactive_rebase_paused(repo) {
+    if check_pause && interactive_rebase::interactive_rebase_paused(repo) {
         return Ok(Some(CheckoutBlock::Rebase));
     }
 

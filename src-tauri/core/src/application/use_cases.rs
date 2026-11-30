@@ -58,8 +58,6 @@ use crate::infrastructure::git::hooks::{
     list_hooks as infra_list_hooks, read_hook as infra_read_hook, write_hook as infra_write_hook,
 };
 use crate::infrastructure::git::interactive_rebase::{
-    abort_interactive_rebase_pause as infra_abort_irebase_pause,
-    continue_interactive_rebase as infra_continue_irebase,
     execute_interactive_rebase as infra_execute_irebase,
     interactive_rebase_paused as infra_irebase_paused,
     plan_interactive_rebase as infra_plan_irebase, InteractiveRebaseResult, InteractiveRebaseTodo,
@@ -2512,15 +2510,18 @@ pub fn continue_interactive_rebase(
     ctx: &AppContext,
     workspace_id: &str,
 ) -> Result<InteractiveRebaseResult> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
-    infra_continue_irebase(&repo)
+    let repo_id = active_repo_id(ctx, workspace_id)?;
+    super::branch_checkout::rebase::prepare_paused_rebase(ctx, workspace_id, &repo_id)?
+        .continue_rebase(ctx)
 }
 
 pub fn abort_interactive_rebase_pause(ctx: &AppContext, workspace_id: &str) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
-    infra_abort_irebase_pause(&repo)
+    let repo_id = active_repo_id(ctx, workspace_id)?;
+    match super::branch_checkout::rebase::prepare_paused_rebase(ctx, workspace_id, &repo_id) {
+        Ok(plan) => plan.discard(ctx),
+        Err(error) if error.code() == codes::git::NOT_PAUSED => Ok(()),
+        Err(error) => Err(error),
+    }
 }
 
 pub fn interactive_rebase_paused(ctx: &AppContext, workspace_id: &str) -> Result<bool> {
@@ -5585,13 +5586,13 @@ mod tests {
         for name in ["refs/heads/upstream", "refs/heads/pick-source"] {
             let mut lock = repo.transaction().unwrap();
             lock.lock_ref(name).unwrap();
-            assert!(plan.execute_complete(&ctx, &todos).is_err());
+            assert!(plan.execute(&ctx, &todos).is_err());
             assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), topic);
             assert_eq!(fs::read(repo.path().join("index")).unwrap(), index);
             assert!(!path.join("file1.txt").exists());
         }
 
-        let executed = plan.execute_complete(&ctx, &todos).unwrap();
+        let executed = plan.execute(&ctx, &todos).unwrap();
         assert_eq!(executed.kind, InteractiveRebaseKind::Clean);
         let tip = repo
             .find_commit(executed.new_head.unwrap().parse().unwrap())
@@ -5639,7 +5640,7 @@ mod tests {
             assert_eq!(entry.message().unwrap(), Some("commit: reworded topic"));
         }
         assert_eq!(
-            plan.execute_complete(&ctx, &todos).unwrap_err().code(),
+            plan.execute(&ctx, &todos).unwrap_err().code(),
             codes::git::IREBASE_TARGET_CHANGED
         );
 
@@ -5647,7 +5648,7 @@ mod tests {
         let mut dropped = drop_plan.todos().to_vec();
         assert_eq!(dropped.len(), 1);
         dropped[0].action = InteractiveRebaseAction::Drop;
-        let executed = drop_plan.execute_complete(&ctx, &dropped).unwrap();
+        let executed = drop_plan.execute(&ctx, &dropped).unwrap();
         assert_eq!(executed.kind, InteractiveRebaseKind::Clean);
         assert_eq!(executed.new_head, Some(upstream.to_string()));
         assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), upstream);
@@ -5694,22 +5695,16 @@ mod tests {
         let mut edit = plan.todos().to_vec();
         assert_eq!(edit.len(), 1);
         edit[0].action = InteractiveRebaseAction::Edit;
-        assert_eq!(
-            plan.execute_complete(&ctx, &edit).unwrap_err().code(),
-            codes::git::IREBASE_PAUSE_REQUIRED
-        );
         let pause = repo.path().join("gitwave-interactive-rebase.json");
         fs::write(&pause, b"{}").unwrap();
         assert_eq!(
-            plan.execute_complete(&ctx, plan.todos())
-                .unwrap_err()
-                .code(),
+            plan.execute(&ctx, plan.todos()).unwrap_err().code(),
             codes::git::IREBASE_BLOCKED
         );
         assert_eq!(fs::read(&pause).unwrap(), b"{}");
         assert_eq!(state(), before);
         fs::remove_file(&pause).unwrap();
-        let result = plan.execute_complete(&ctx, plan.todos()).unwrap();
+        let result = plan.execute(&ctx, &edit).unwrap();
         assert_eq!(result.kind, InteractiveRebaseKind::AutoAborted);
         assert_eq!(result.new_head, None);
         assert!(result
@@ -5727,6 +5722,217 @@ mod tests {
         assert!(!repo.path().join("gitwave-interactive-rebase.json").exists());
         drop(repo);
         fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn prepared_interactive_rebase_publishes_a_pause_readable_by_continue_and_abort() {
+        use crate::application::branch_checkout::rebase::{
+            prepare_interactive_rebase, prepare_paused_rebase,
+        };
+        use crate::infrastructure::git::{
+            interactive_rebase::{
+                continue_interactive_rebase as legacy_continue, InteractiveRebaseAction,
+                InteractiveRebaseKind,
+            },
+            test_helpers::{make_commit, write_and_stage},
+        };
+
+        for scenario in [
+            "continue",
+            "legacy continue",
+            "discard",
+            "second edit",
+            "fixup",
+            "interrupted",
+        ] {
+            let (path, repo, upstream, base) = cherry_pick_fixture();
+            let signature = repo.signature().unwrap();
+            let first = write_and_stage(&repo, "topic.txt", "first topic edit\n");
+            let first = make_commit(&repo, &signature, "first topic edit", first, &[base]);
+            let second = write_and_stage(&repo, "last.txt", "last topic edit\n");
+            let original = make_commit(&repo, &signature, "last topic edit", second, &[first]);
+            repo.reset(
+                &repo.find_object(original, None).unwrap(),
+                git2::ResetType::Hard,
+                None,
+            )
+            .unwrap();
+            let ctx = fresh_ctx();
+            let workspace = create_workspace(&ctx, "Prepared paused rebase".into()).unwrap();
+            let selected =
+                add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+            let plan = prepare_interactive_rebase(&ctx, &workspace.id, &selected.id, "pick-source")
+                .unwrap();
+            let mut todos = plan.todos().to_vec();
+            assert_eq!(todos.len(), 2);
+            todos[0].action = InteractiveRebaseAction::Edit;
+            match scenario {
+                "second edit" => todos[1].action = InteractiveRebaseAction::Edit,
+                "fixup" => todos[1].action = InteractiveRebaseAction::Fixup,
+                _ => {}
+            }
+            let marker = repo.path().join("gitwave-interactive-rebase.json");
+            let lock =
+                crate::infrastructure::git::worktree_guard::GitFileLock::acquire(&marker).unwrap();
+            assert!(plan.execute(&ctx, &todos).is_err());
+            assert_eq!(repo.refname_to_id("HEAD").unwrap(), original);
+            assert!(!marker.exists());
+            assert!(!path.join("file1.txt").exists());
+            drop(lock);
+
+            let result = plan.execute(&ctx, &todos).unwrap();
+            assert_eq!(result.kind, InteractiveRebaseKind::PausedForEdit);
+            let paused = repo
+                .find_commit(result.new_head.unwrap().parse().unwrap())
+                .unwrap();
+            assert_eq!(paused.parent_id(0).unwrap(), upstream);
+            assert_eq!(repo.refname_to_id("HEAD").unwrap(), paused.id());
+            assert!(!path.join("last.txt").exists());
+            let bytes = fs::read(&marker).unwrap();
+            let payload: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(payload["upstream"], "refs/heads/pick-source");
+            assert_eq!(payload["original_head"], original.to_string());
+            assert_eq!(payload["remaining"][0]["oid"], original.to_string());
+
+            let prepare_resume = || prepare_paused_rebase(&ctx, &workspace.id, &selected.id);
+            let resume = prepare_resume().unwrap();
+            repo.reference("refs/heads/other", paused.id(), false, "fixture")
+                .unwrap();
+            repo.set_head("refs/heads/other").unwrap();
+            for code in [
+                resume.continue_rebase(&ctx).unwrap_err().code(),
+                resume.discard(&ctx).unwrap_err().code(),
+                prepare_resume().unwrap_err().code(),
+            ] {
+                assert_eq!(code, codes::git::IREBASE_TARGET_CHANGED);
+            }
+            assert_eq!(fs::read(&marker).unwrap(), bytes);
+            repo.set_head("refs/heads/main").unwrap();
+            let mut external = repo.transaction().unwrap();
+            external.lock_ref("refs/heads/main").unwrap();
+            assert!(resume.continue_rebase(&ctx).is_err());
+            assert!(resume.discard(&ctx).is_err());
+            assert_eq!(fs::read(&marker).unwrap(), bytes);
+            drop(external);
+
+            if scenario == "interrupted" {
+                // Preserve the installed marker and simulate checkout having
+                // reached the worktree before it reached the index and HEAD.
+                repo.reference("refs/heads/main", original, true, "fixture")
+                    .unwrap();
+                let mut index = repo.index().unwrap();
+                index
+                    .read_tree(&repo.find_commit(original).unwrap().tree().unwrap())
+                    .unwrap();
+                index.write().unwrap();
+                assert!(path.join("file1.txt").exists());
+                let interrupted = prepare_resume().unwrap();
+                assert_eq!(
+                    interrupted.continue_rebase(&ctx).unwrap_err().code(),
+                    codes::git::IREBASE_PAUSE_INCOMPLETE
+                );
+                interrupted.discard(&ctx).unwrap();
+                assert_eq!(repo.refname_to_id("HEAD").unwrap(), original);
+                assert_eq!(fs::read(path.join("file1.txt")).unwrap(), b"v1\n");
+                fs::remove_file(path.join("file1.txt")).unwrap();
+            } else if scenario == "discard" {
+                let local = path.join("local.txt");
+                fs::write(&local, b"an untracked file").unwrap();
+                fs::write(path.join("last.txt"), b"a colliding untracked file").unwrap();
+                assert_eq!(
+                    resume.discard(&ctx).unwrap_err().code(),
+                    codes::git::CHECKOUT_PROTECTED_PATH
+                );
+                assert_eq!(
+                    fs::read(path.join("last.txt")).unwrap(),
+                    b"a colliding untracked file"
+                );
+                assert_eq!(fs::read(&marker).unwrap(), bytes);
+                fs::remove_file(path.join("last.txt")).unwrap();
+                repo.config()
+                    .unwrap()
+                    .set_str("core.autocrlf", "input")
+                    .unwrap();
+                fs::write(path.join("topic.txt"), b"filtered edit\r\n").unwrap();
+                assert_eq!(
+                    resume.discard(&ctx).unwrap_err().code(),
+                    codes::git::CHECKOUT_PROTECTED_PATH
+                );
+                assert_eq!(
+                    fs::read(path.join("topic.txt")).unwrap(),
+                    b"filtered edit\r\n"
+                );
+                assert_eq!(fs::read(&marker).unwrap(), bytes);
+                fs::write(path.join("topic.txt"), b"a staged edit").unwrap();
+                repo.index().unwrap().read(true).unwrap();
+                stage_paths_for_checkout_fixture(&repo, "topic.txt");
+                fs::write(path.join("topic.txt"), b"another unstaged edit").unwrap();
+                resume.discard(&ctx).unwrap();
+                assert_eq!(fs::read(&local).unwrap(), b"an untracked file");
+                assert_eq!(
+                    fs::read(path.join("topic.txt")).unwrap(),
+                    b"first topic edit\n"
+                );
+                fs::remove_file(local).unwrap();
+                assert_eq!(repo.refname_to_id("HEAD").unwrap(), original);
+                assert!(!path.join("file1.txt").exists());
+            } else {
+                fs::write(path.join("topic.txt"), "amended stage at pause\n").unwrap();
+                repo.index().unwrap().read(true).unwrap();
+                stage_paths_for_checkout_fixture(&repo, "topic.txt");
+                let continued = if scenario == "legacy continue" {
+                    legacy_continue(&repo).unwrap()
+                } else {
+                    resume.continue_rebase(&ctx).unwrap()
+                };
+                assert_eq!(
+                    fs::read(path.join("topic.txt")).unwrap(),
+                    b"amended stage at pause\n"
+                );
+                if scenario == "second edit" {
+                    assert_eq!(continued.kind, InteractiveRebaseKind::PausedForEdit);
+                    let bytes = fs::read(&marker).unwrap();
+                    let payload: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                    let second_tip: git2::Oid = continued.new_head.unwrap().parse().unwrap();
+                    assert_eq!(payload["remaining"], serde_json::json!([]));
+                    assert_eq!(payload["binding"]["head"], second_tip.to_string());
+                    let second_pause = prepare_resume().unwrap();
+                    repo.reference("refs/heads/other", second_tip, true, "fixture")
+                        .unwrap();
+                    repo.set_head("refs/heads/other").unwrap();
+                    assert_eq!(
+                        second_pause.discard(&ctx).unwrap_err().code(),
+                        codes::git::IREBASE_TARGET_CHANGED
+                    );
+                    assert_eq!(fs::read(&marker).unwrap(), bytes);
+                    repo.set_head("refs/heads/main").unwrap();
+                    second_pause.discard(&ctx).unwrap();
+                    assert_eq!(repo.refname_to_id("HEAD").unwrap(), original);
+                } else {
+                    assert_eq!(continued.kind, InteractiveRebaseKind::Clean);
+                    if scenario == "fixup" {
+                        assert_eq!(
+                            repo.head()
+                                .unwrap()
+                                .peel_to_commit()
+                                .unwrap()
+                                .parent_id(0)
+                                .unwrap(),
+                            upstream
+                        );
+                    }
+                }
+            }
+            assert_eq!(
+                fs::read(path.join("last.txt")).unwrap(),
+                b"last topic edit\n"
+            );
+            assert!(!marker.exists());
+            assert!(repo.statuses(None).unwrap().is_empty());
+            drop(paused);
+            drop(repo);
+            fs::remove_dir_all(path).unwrap();
+        }
     }
 
     #[test]
@@ -6251,10 +6457,15 @@ mod tests {
         use crate::application::branch_checkout::commit_rewrite::{
             prepare_cherry_pick, prepare_revert, rewrite_prepared,
         };
+        use crate::application::branch_checkout::rebase::prepare_interactive_rebase;
+        use crate::infrastructure::git::{
+            interactive_rebase::InteractiveRebaseAction,
+            test_helpers::{make_commit, write_and_stage},
+        };
 
         const CHILD: &str = "GITWAVE_REWRITE_FILE_LIMIT_CHILD";
         let Ok(mode) = std::env::var(CHILD) else {
-            for mode in ["direct", "alias", "detached"] {
+            for mode in ["direct", "alias", "detached", "pause"] {
                 let outcome = std::process::Command::new("sh")
                     .args(["-c", "ulimit -f 16 && trap '' XFSZ && exec \"$@\"", "sh"])
                     .arg(std::env::current_exe().unwrap())
@@ -6288,6 +6499,19 @@ mod tests {
             .parse()
             .unwrap();
         let (path, repo, source, base) = cherry_pick_fixture();
+        let original = if mode == "pause" {
+            let tree = write_and_stage(&repo, "topic.txt", "edit me\n");
+            let topic = make_commit(&repo, &repo.signature().unwrap(), "topic", tree, &[base]);
+            repo.reset(
+                &repo.find_object(topic, None).unwrap(),
+                git2::ResetType::Hard,
+                None,
+            )
+            .unwrap();
+            topic
+        } else {
+            base
+        };
         let alias = "refs/heads/rewrite-alias";
         if mode == "alias" {
             repo.reference_symbolic(alias, "refs/heads/main", false, "fixture")
@@ -6310,22 +6534,35 @@ mod tests {
         let workspace = create_workspace(&ctx, "Rewrite log failure".into()).unwrap();
         let selected =
             add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
-        let source = source.to_string();
-        // Cherry-pick adds file1. Revert has an empty result because file1 is already absent.
-        for plan in [
-            prepare_cherry_pick(&ctx, &workspace.id, &selected.id, &source).unwrap(),
-            prepare_revert(&ctx, &workspace.id, &selected.id, &source).unwrap(),
-        ] {
-            let error = rewrite_prepared(&ctx, &plan).unwrap_err();
+        let assert_restored = |error: AppError| {
             assert!(error.to_string().contains("File too large"), "{error}");
             assert_eq!(fs::read(&log).unwrap(), prior_head_log);
             assert_eq!(fs::read(&branch_log).unwrap(), prior_branch_log);
             assert_eq!(fs::read(&index).unwrap(), prior_index);
             assert_eq!(fs::read(repo.path().join("HEAD")).unwrap(), head);
-            assert_eq!(repo.refname_to_id("HEAD").unwrap(), base);
-            assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), base);
+            assert_eq!(repo.refname_to_id("HEAD").unwrap(), original);
+            assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), original);
             assert!(!path.join("file1.txt").exists());
+            assert!(!repo.path().join("gitwave-interactive-rebase.json").exists());
             assert!(repo.statuses(None).unwrap().is_empty());
+        };
+        if mode == "pause" {
+            let plan = prepare_interactive_rebase(&ctx, &workspace.id, &selected.id, "pick-source")
+                .unwrap();
+            let mut todos = plan.todos().to_vec();
+            assert_eq!(todos.len(), 1);
+            todos[0].action = InteractiveRebaseAction::Edit;
+            assert_restored(plan.execute(&ctx, &todos).unwrap_err());
+            assert_eq!(fs::read(path.join("topic.txt")).unwrap(), b"edit me\n");
+        } else {
+            let source = source.to_string();
+            // Cherry-pick adds file1. Revert has an empty result because file1 is already absent.
+            for plan in [
+                prepare_cherry_pick(&ctx, &workspace.id, &selected.id, &source).unwrap(),
+                prepare_revert(&ctx, &workspace.id, &selected.id, &source).unwrap(),
+            ] {
+                assert_restored(rewrite_prepared(&ctx, &plan).unwrap_err());
+            }
         }
         drop(repo);
         let _ = fs::remove_dir_all(path);

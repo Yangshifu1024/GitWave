@@ -80,7 +80,7 @@
       "irebase_attributes_unsupported": "无法安全回放 {{path}} 的合并属性。",
       "irebase_attributes_changed": "{{path}} 的合并属性已更改。请重新打开交互式变基。",
       "irebase_blocked": "请先完成当前 Git 操作，再执行变基。",
-      "irebase_pause_required": "Edit 动作需要支持暂停的交互式变基。",
+      "irebase_pause_incomplete": "变基暂停未写入完成。请丢弃暂停以恢复原分支。",
       "squash_first_commit": "不能对 todo 列表的第一个提交执行 squash / fixup",
       "finalize_detached_head": "HEAD 处于 detached 状态，无法完成变基",
       "ref_no_name": "分支引用没有名称",

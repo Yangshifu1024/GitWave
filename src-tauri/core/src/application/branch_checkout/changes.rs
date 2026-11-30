@@ -159,6 +159,7 @@ impl Changes {
         let approved: BTreeSet<_> = self
             .0
             .iter()
+            .filter(|change| !skip_gitlink_updates || !change.flags.contains(Status::WT_NEW))
             .flat_map(|change| {
                 change
                     .staged
@@ -334,7 +335,7 @@ fn check_leaf(
     Ok(())
 }
 
-fn protected_path(path: &Path) -> AppError {
+pub(super) fn protected_path(path: &Path) -> AppError {
     let path = path.to_string_lossy();
     AppError::protocol_with(
         errors::CHECKOUT_PROTECTED_PATH,

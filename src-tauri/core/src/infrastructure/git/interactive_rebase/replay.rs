@@ -46,11 +46,22 @@ pub(crate) fn calculate_replay(
     starting_tip: Oid,
     todos: &[InteractiveRebaseTodo],
 ) -> Result<CalculatedReplay> {
+    let first = todos
+        .iter()
+        .find(|todo| todo.action != InteractiveRebaseAction::Drop);
+    validate_first_action(first)?;
+    resume_replay(repo, starting_tip, todos)
+}
+
+pub(crate) fn resume_replay(
+    repo: &Repository,
+    starting_tip: Oid,
+    todos: &[InteractiveRebaseTodo],
+) -> Result<CalculatedReplay> {
     let active: Vec<_> = todos
         .iter()
         .filter(|todo| todo.action != InteractiveRebaseAction::Drop)
         .collect();
-    validate_first_action(active.first().copied())?;
     repo.find_commit(starting_tip)?;
     if active.is_empty() {
         return Ok(CalculatedReplay {
