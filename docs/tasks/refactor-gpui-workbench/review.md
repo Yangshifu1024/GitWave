@@ -967,3 +967,11 @@ Linux v0.12.2 在已打开 History 的 Atlas 上切到 detached HEAD 后，右�
 ## 第一百二十三步 · 原版合并期间的 Reset to Here
 
 Linux v0.12.2 中，使用 `git merge --no-commit --no-ff` 将 Atlas 停在合并提交前。History 的 Reset to Here 仍打开常规 hard reset 确认框。点击 Reset — discard changes 后，`main` 移到 Atlas checkpoint 310，index 与目标提交树一致，MERGE_HEAD 被移除。Beacon 与预览数据库保留原值。GPUI Core 的保护会拦截进行中的合并并保留其状态，后续原生入口继续对照这项差异。[原版确认](linux-commit-reset-merge/tauri-reset-while-merging-confirmation.png) · [完成状态](linux-commit-reset-merge/tauri-reset-while-merging-result.png) · [回放数据](linux-commit-reset-merge/result.json)
+
+## 第一百二十四步 · GPUI History Reset to Here
+
+History 菜单显示所选仓库的分支名，detached HEAD 显示禁用的 Reset 'HEAD' to Here。普通路径的 Linux 双端回放覆盖初始 Enter、Esc 和显式确认。GPUI 也通过键盘 Cancel、键盘激活红色确认按钮，以及通过辅助功能切库时关闭旧确认框并保留 Beacon 焦点。实际重置仍绑定 `main`，目标与原版一致，index 与目标树一致，非冲突未跟踪文件保留字节，HEAD reflog 记录完整目标 OID。[菜单](linux-commit-reset/gpui-reset-menu.png) · [确认框](linux-commit-reset/gpui-reset-initial-enter.png) · [重置后](linux-commit-reset/gpui-reset-success.png) · [切库后](linux-commit-reset/gpui-repo-switch-keeps-focus.png)
+
+当确认后出现同长度新编辑时，GPUI 保留新内容、index 和分支，关闭过期确认并在状态栏提示重新打开。合并中触发 Reset 会提示当前操作仍在进行，MERGE_HEAD、HEAD 和 index 保留原值。原版在明确确认后结束合并。这两项是已记录的行为差异。[过期确认](linux-commit-reset/gpui-stale-confirmation-error.png) · [合并拦截](linux-commit-reset/gpui-merge-blocked.png) · [detached HEAD](linux-commit-reset/gpui-detached-disabled.png)
+
+在 1200 × 800 的 Linux 窗口，双端确认框、红色确认按钮与 Cancel 悬停态的填充边界和颜色均一致。文字栅格化、模糊遮罩和完整菜单高度仍有差异。History 的键盘 checkout、提交和分支剪贴板、文件菜单回归通过，`make check`、GPUI 构建、Clippy 和 24 项原生测试均通过。macOS 和 Windows 的 Reset 回放待执行。[回放及像素记录](linux-commit-reset/result.json)

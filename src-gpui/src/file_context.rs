@@ -41,7 +41,7 @@ impl Menu {
             [
                 context_menu::Item {
                     action: Action::Discard,
-                    label: locale::changes("discard", "menu"),
+                    label: locale::changes("discard", "menu").into(),
                     icon: "trash",
                     enabled: self.file.kind != FileStatusKind::Renamed,
                     dangerous: true,
@@ -50,7 +50,7 @@ impl Menu {
                 },
                 context_menu::Item {
                     action: Action::Ignore,
-                    label: locale::changes("ignore", "menu"),
+                    label: locale::changes("ignore", "menu").into(),
                     icon: "eye-off",
                     enabled: self.file.kind == FileStatusKind::Untracked
                         && self.file.path != ".gitignore",

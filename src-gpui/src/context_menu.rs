@@ -16,7 +16,7 @@ pub fn init(cx: &mut App) {
 
 pub struct Item<A> {
     pub action: A,
-    pub label: &'static str,
+    pub label: SharedString,
     pub icon: &'static str,
     pub enabled: bool,
     pub dangerous: bool,
@@ -162,11 +162,14 @@ impl<const N: usize> Menu<N> {
                 let row = div()
                     .id(("context-menu-action", i))
                     .role(Role::MenuItem)
-                    .aria_label(item.label)
+                    .aria_label(item.label.clone())
                     .track_focus(&self.items[i])
                     .tab_stop(false)
                     .h(item_height)
                     .px(px(11.))
+                    .when(matches!(self.layout, MenuLayout::History), |row| {
+                        row.pr(px(4.))
+                    })
                     .flex()
                     .items_center()
                     .gap_2()
@@ -192,7 +195,7 @@ impl<const N: usize> Menu<N> {
                             .size(px(14.))
                             .text_color(color),
                     )
-                    .child(item.label);
+                    .child(div().min_w_0().truncate().child(item.label));
                 separator.into_iter().chain([row.into_any_element()])
             }));
 

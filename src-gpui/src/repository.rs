@@ -15,6 +15,7 @@ use gitwave_core::{
         branch_checkout::{
             CheckoutChoice, CheckoutOutcome, CheckoutPlan, CheckoutStash, checkout_clean,
             checkout_dirty,
+            reset::{ResetOutcome, ResetPlan, reset_prepared},
         },
         sync_ops,
         use_cases::{
@@ -540,6 +541,66 @@ impl RepoView {
         .detach();
         cx.notify();
         true
+    }
+
+    pub(crate) fn start_history_reset(
+        &mut self,
+        plan: Arc<ResetPlan>,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Result<ResetOutcome, AppError>>> {
+        if !self.shows_history()
+            || !self.can_save_stash(cx)
+            || !status::begin_local_write(locale::label("Resetting branch…", "正在重置分支…"), cx)
+        {
+            return None;
+        }
+        self.begin_write();
+        self.write_error = None;
+        cx.notify();
+        let target = self.target.clone();
+        Some(
+            cx.background_executor()
+                .spawn(async move { reset_prepared(&target.core, &plan) }),
+        )
+    }
+
+    pub(crate) fn finish_history_reset(
+        &mut self,
+        result: &Result<ResetOutcome, AppError>,
+        short: &str,
+        cx: &mut Context<Self>,
+    ) {
+        status::end_sync(cx);
+        let operation = locale::label("Reset branch", "重置分支");
+        let success = locale::reflog("branchReset").replace("{{oid}}", short);
+        let (message, succeeded) = match result {
+            Ok(ResetOutcome::Complete) => {
+                status::record(&self.target, &self.label, operation, true, cx);
+                (success, true)
+            }
+            Ok(ResetOutcome::BackupKept(error)) => {
+                status::record_partial(&self.target, &self.label, operation, cx);
+                let backup = locale::label("Recovery stash retained.", "已保留恢复用的 stash。");
+                (
+                    format!("{success}. {backup} {}", locale::app_error(error)),
+                    false,
+                )
+            }
+            Err(error) => {
+                status::record(&self.target, &self.label, operation, false, cx);
+                (locale::app_error(error), false)
+            }
+        };
+        if self.is_active() {
+            status::notice(message, succeeded, cx);
+        }
+        self.history.update(cx, |history, cx| history.refresh(cx));
+        self.branches.update(cx, |panel, cx| panel.refresh(cx));
+        self.stashes.update(cx, |panel, cx| panel.refresh(cx));
+        if let Some(panel) = &self.health {
+            panel.update(cx, |panel, cx| panel.invalidate(cx));
+        }
+        self.refresh_after_write(cx);
     }
 
     pub fn open_pull(&self, window: &mut Window, cx: &mut Context<Self>) {

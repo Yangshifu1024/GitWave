@@ -16,14 +16,16 @@ enum Action {
     NewBranch,
     Tag,
     Checkout,
+    Reset,
     CopySha,
     CopyInfo,
 }
 
 enum Popup {
     History {
-        menu: context_menu::Menu<5>,
+        menu: Box<context_menu::Menu<6>>,
         copy_info: String,
+        branch: Option<String>,
     },
     More(context_menu::Menu<1>),
 }
@@ -74,13 +76,14 @@ impl History {
         let copy_info = commit_info_text(commit);
         self.select(sha.clone(), cx);
         let popup = Popup::History {
-            menu: context_menu::Menu::with_layout(
+            menu: Box::new(context_menu::Menu::with_layout(
                 origin,
                 context_menu::MenuLayout::History,
                 window,
                 cx,
-            ),
+            )),
             copy_info,
+            branch: self.branch.clone(),
         };
         self.show_menu(sha, source, popup, window, cx);
     }
@@ -168,6 +171,17 @@ impl History {
                     branches.update(cx, |panel, cx| panel.checkout_commit(sha, window, cx));
                 }
             }
+            Action::Reset => {
+                if let Popup::History {
+                    branch: Some(branch),
+                    ..
+                } = popup
+                    && self.branch.as_ref() == Some(&branch)
+                {
+                    let branches = owner.read(cx).branch_panel();
+                    branches.update(cx, |panel, cx| panel.open_reset(branch, sha, window, cx));
+                }
+            }
             Action::NewBranch => {
                 let branches = owner.read(cx).branch_panel();
                 branches.update(cx, |panel, cx| {
@@ -200,7 +214,7 @@ impl History {
         let current = self.head.as_ref() == Some(&menu.sha);
         let item = |action, section, key, icon| context_menu::Item {
             action,
-            label: locale::commit_message(section, key),
+            label: locale::commit_message(section, key).into(),
             icon,
             enabled: match action {
                 Action::CopySha | Action::CopyInfo => true,
@@ -213,7 +227,11 @@ impl History {
             separator_before: matches!(action, Action::Checkout | Action::CopySha),
         };
         Some(match &menu.popup {
-            Popup::History { menu: popup, .. } => popup.render(
+            Popup::History {
+                menu: popup,
+                branch,
+                ..
+            } => popup.render(
                 "history-commit-menu",
                 menu.sha.clone().into(),
                 [
@@ -225,6 +243,17 @@ impl History {
                         "checkoutCommit",
                         "corner-down-right",
                     ),
+                    context_menu::Item {
+                        label: locale::commit_message("menu", "resetToHere")
+                            .replace("{{branch}}", branch.as_deref().unwrap_or("HEAD"))
+                            .into(),
+                        enabled: can_write && branch.is_some() && self.branch == *branch,
+                        disabled_hint: self
+                            .branch
+                            .is_none()
+                            .then(|| locale::commit_message("menu", "resetDetached")),
+                        ..item(Action::Reset, "menu", "resetToHere", "rotate-ccw")
+                    },
                     item(Action::CopySha, "menu", "copySha", "copy"),
                     item(Action::CopyInfo, "menu", "copyInfo", "file-text"),
                 ],

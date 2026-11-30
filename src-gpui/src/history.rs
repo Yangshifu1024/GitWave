@@ -18,6 +18,7 @@ use std::{
 };
 
 mod menu;
+pub(crate) mod reset_dialog;
 use menu::CommitMenu;
 
 pub fn icon(name: &str, size: f32) -> impl IntoElement + use<> {
@@ -456,6 +457,7 @@ impl History {
         let commit = &self.commits[i];
         let sha = commit.sha.clone();
         let selected = self.selected.as_ref() == Some(&sha);
+        let show_tooltips = self.commit_menu.is_none();
         let head = self.head.as_ref() == Some(&sha);
         let short_sha = sha.chars().take(7).collect::<String>();
         let label = format!("{short_sha} {} {}", commit.message_summary, commit.author);
@@ -520,12 +522,14 @@ impl History {
                             .min_w_0()
                             .truncate()
                             .when(head || selected, |d| d.font_weight(FontWeight::MEDIUM))
-                            .tooltip({
-                                let subject = commit.message_summary.clone();
-                                move |w, cx| {
-                                    gpui_kit::component::tooltip::Tooltip::new(subject.clone())
-                                        .build(w, cx)
-                                }
+                            .when(show_tooltips, |label| {
+                                label.tooltip({
+                                    let subject = commit.message_summary.clone();
+                                    move |w, cx| {
+                                        gpui_kit::component::tooltip::Tooltip::new(subject.clone())
+                                            .build(w, cx)
+                                    }
+                                })
                             })
                             .child(row_text(&commit.message_summary)),
                     )
@@ -556,12 +560,16 @@ impl History {
                                 .truncate()
                                 .text_size(px(11.))
                                 .text_color(rgb(0x85858b))
-                                .tooltip({
-                                    let author = author.clone();
-                                    move |w, cx| {
-                                        gpui_kit::component::tooltip::Tooltip::new(author.clone())
+                                .when(show_tooltips, |label| {
+                                    label.tooltip({
+                                        let author = author.clone();
+                                        move |w, cx| {
+                                            gpui_kit::component::tooltip::Tooltip::new(
+                                                author.clone(),
+                                            )
                                             .build(w, cx)
-                                    }
+                                        }
+                                    })
                                 })
                                 .child(row_text(&author)),
                         )
@@ -575,12 +583,14 @@ impl History {
                                 .text_right()
                                 .text_size(px(11.))
                                 .text_color(rgb(0x85858b))
-                                .tooltip({
-                                    let date = date.clone();
-                                    move |w, cx| {
-                                        gpui_kit::component::tooltip::Tooltip::new(date.clone())
-                                            .build(w, cx)
-                                    }
+                                .when(show_tooltips, |label| {
+                                    label.tooltip({
+                                        let date = date.clone();
+                                        move |w, cx| {
+                                            gpui_kit::component::tooltip::Tooltip::new(date.clone())
+                                                .build(w, cx)
+                                        }
+                                    })
                                 })
                                 .child(date),
                         )

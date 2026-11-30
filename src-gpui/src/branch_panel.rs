@@ -6,7 +6,7 @@ use gitwave_core::{
     application::{
         branch_checkout::{
             CheckoutBlock, CheckoutChoice, CheckoutPlan, CheckoutPreparation, prepare_checkout,
-            prepare_commit_checkout,
+            prepare_commit_checkout, reset::prepare_reset,
         },
         tag_management::prepare_tags,
         use_cases::selected_repo_path,
@@ -198,7 +198,7 @@ impl BranchAction {
         };
         context_menu::Item {
             action: self,
-            label: locale::branches(label),
+            label: locale::branches(label).into(),
             icon,
             enabled,
             dangerous: matches!(self, Self::Delete),
@@ -639,6 +639,29 @@ impl Panel {
             move |plan, _, window, cx| {
                 if let Some(owner) = owner.upgrade() {
                     tag_manager::open(&owner, action_target, plan, window, cx);
+                }
+            },
+            window,
+            cx,
+        );
+    }
+
+    pub(crate) fn open_reset(
+        &mut self,
+        branch: String,
+        oid: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let owner = self.owner.clone();
+        self.prepare_dialog(
+            DialogSource::History,
+            move |target| {
+                prepare_reset(&target.core, &target.workspace, &target.repo, &branch, &oid)
+            },
+            move |plan, _, window, cx| {
+                if let Some(owner) = owner.upgrade() {
+                    crate::history::reset_dialog::open(owner, plan, window, cx);
                 }
             },
             window,
