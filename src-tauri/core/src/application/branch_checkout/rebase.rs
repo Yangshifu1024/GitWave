@@ -8,6 +8,7 @@ use crate::{
     infrastructure::git::interactive_rebase::{
         plan_between, replay_objects, InteractiveRebaseTodo, RebaseReplay,
     },
+    infrastructure::git::worktree_guard::ensure_clean,
 };
 use git2::{Oid, Repository};
 use std::collections::BTreeSet;
@@ -50,6 +51,7 @@ impl InteractiveRebasePlan {
                 "The rebase list no longer matches the selected commits. Reopen Interactive rebase.",
             ));
         }
+        ensure_clean(&repo)?;
         let result = replay_objects(&repo, self.upstream_commit, todos)?;
         self.recheck(ctx)?;
         Ok(result)

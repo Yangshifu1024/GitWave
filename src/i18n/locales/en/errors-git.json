@@ -77,6 +77,7 @@
       "irebase_auto_aborted": "Rebase hit a conflict and was automatically rolled back — the branch is back at its original tip",
       "irebase_target_changed": "The checked-out branch or rebase target changed. Reopen Interactive rebase.",
       "irebase_todos_changed": "The rebase list no longer matches the selected commits. Reopen Interactive rebase.",
+      "irebase_attributes_unsupported": "Cannot safely replay merge attributes at {{path}}.",
       "squash_first_commit": "Cannot squash or fixup the first commit in the todo list",
       "finalize_detached_head": "Cannot finalize a rebase on a detached HEAD",
       "ref_no_name": "The branch ref has no name",

@@ -691,24 +691,64 @@ mod tests {
 
     #[test]
     fn calculated_replay_reads_merge_attributes_from_the_candidate_parent() {
-        for upstream_uses_union in [true, false] {
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum Rules {
+            Upstream,
+            FoldedUpstream,
+            Topic,
+            Ignored,
+        }
+        for (rules, name) in [
+            (Rules::Upstream, "file0.txt"),
+            (Rules::FoldedUpstream, "file0.txt"),
+            (Rules::Topic, "file0.txt"),
+            (Rules::Ignored, "file0.txt"),
+            (Rules::Ignored, "nested/file0.txt"),
+        ] {
             let (path, repo) = build_linear_repo(1);
-            let base = repo.refname_to_id("HEAD").unwrap();
+            if rules == Rules::FoldedUpstream {
+                if !path.join(".GIT").is_dir() {
+                    // The tree lookup is also covered on case-sensitive volumes.
+                    drop(repo);
+                    cleanup(&path);
+                    continue;
+                }
+                repo.config()
+                    .unwrap()
+                    .set_bool("core.ignorecase", false)
+                    .unwrap();
+            }
             let signature = repo.signature().unwrap();
+            let root = repo.refname_to_id("HEAD").unwrap();
+            let tree = write_and_stage(&repo, name, "base\n");
+            let base = make_commit(&repo, &signature, "base", tree, &[root]);
+            repo.reset(
+                &repo.find_object(base, None).unwrap(),
+                ResetType::Hard,
+                None,
+            )
+            .unwrap();
             let attributes = "[attr]rebase-union merge=union\nfile0.txt rebase-union\n";
             repo.branch("upstream", &repo.find_commit(base).unwrap(), false)
                 .unwrap();
             let mut upstream = base;
             for (branch, text, uses_union) in [
-                ("refs/heads/upstream", "upstream\n", upstream_uses_union),
-                ("refs/heads/main", "topic\n", !upstream_uses_union),
+                (
+                    "refs/heads/upstream",
+                    "upstream\n",
+                    rules == Rules::Upstream,
+                ),
+                ("refs/heads/main", "topic\n", rules == Rules::Topic),
             ] {
                 repo.set_head(branch).unwrap();
                 repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
                     .unwrap();
-                let mut tree = write_and_stage(&repo, "file0.txt", text);
+                let mut tree = write_and_stage(&repo, name, text);
                 if uses_union {
                     tree = write_and_stage(&repo, ".gitattributes", attributes);
+                }
+                if branch == "refs/heads/upstream" && rules == Rules::FoldedUpstream {
+                    tree = write_and_stage(&repo, ".GITATTRIBUTES", "file0.txt merge=union\n");
                 }
                 let tip = make_commit(&repo, &signature, text.trim_end(), tree, &[base]);
                 repo.reset(&repo.find_object(tip, None).unwrap(), ResetType::Hard, None)
@@ -717,14 +757,23 @@ mod tests {
                     upstream = tip;
                 }
             }
+            if rules == Rules::Ignored {
+                let directory = std::path::Path::new(name).parent().unwrap();
+                let rule_file = directory.join(".gitattributes");
+                let info = repo.path().join("info");
+                fs::create_dir_all(&info).unwrap();
+                fs::write(info.join("exclude"), ".gitattributes\n").unwrap();
+                fs::write(path.join(&rule_file), "file0.txt merge=union\n").unwrap();
+                assert!(repo.is_path_ignored(rule_file).unwrap());
+            }
 
             let todos = plan_interactive_rebase(&repo, "upstream").unwrap();
             let original = repo.refname_to_id("HEAD").unwrap();
             let replay = replay_objects(&repo, upstream, &todos).unwrap();
             assert_eq!(repo.refname_to_id("HEAD").unwrap(), original);
-            assert_eq!(fs::read(path.join("file0.txt")).unwrap(), b"topic\n");
+            assert_eq!(fs::read(path.join(name)).unwrap(), b"topic\n");
             let legacy = execute_interactive_rebase(&repo, "upstream", &todos).unwrap();
-            match (upstream_uses_union, replay) {
+            match (rules != Rules::Topic, replay) {
                 (true, RebaseReplay::Complete { tip }) => {
                     assert_eq!(legacy.kind, InteractiveRebaseKind::Clean);
                     let expected_tree = repo.find_commit(tip).unwrap().tree_id();
@@ -732,7 +781,7 @@ mod tests {
                         repo.head().unwrap().peel_to_commit().unwrap().tree_id(),
                         expected_tree
                     );
-                    let merged = fs::read_to_string(path.join("file0.txt")).unwrap();
+                    let merged = fs::read_to_string(path.join(name)).unwrap();
                     assert!(merged.contains("upstream\n") && merged.contains("topic\n"));
                 }
                 (false, RebaseReplay::AutoAborted { reason }) => {
@@ -744,6 +793,133 @@ mod tests {
             drop(repo);
             cleanup(&path);
         }
+    }
+
+    #[test]
+    fn calculated_replay_does_not_restore_an_ignored_attributes_file_after_checkout_overwrites_it()
+    {
+        use git2::build::CheckoutBuilder;
+        use std::path::Path;
+
+        let (path, repo) = build_linear_repo(1);
+        let signature = repo.signature().unwrap();
+        let root = repo.refname_to_id("HEAD").unwrap();
+        let tree = write_and_stage(&repo, ".gitattributes", "# tracked rules\n");
+        let common = make_commit(&repo, &signature, "add tracked attributes", tree, &[root]);
+        repo.branch("upstream", &repo.find_commit(common).unwrap(), false)
+            .unwrap();
+        repo.set_head("refs/heads/upstream").unwrap();
+        let tree = write_and_stage(&repo, "file0.txt", "upstream\n");
+        let upstream = make_commit(&repo, &signature, "upstream edit", tree, &[common]);
+        repo.set_head("refs/heads/main").unwrap();
+        repo.checkout_head(Some(CheckoutBuilder::new().force()))
+            .unwrap();
+        fs::remove_file(path.join(".gitattributes")).unwrap();
+        let mut index = repo.index().unwrap();
+        index.remove_path(Path::new(".gitattributes")).unwrap();
+        index.write().unwrap();
+        let tree = index.write_tree().unwrap();
+        let removed = make_commit(&repo, &signature, "remove tracked rules", tree, &[common]);
+        let tree = write_and_stage(&repo, "file0.txt", "topic\n");
+        let topic = make_commit(&repo, &signature, "topic edit", tree, &[removed]);
+        repo.reset(
+            &repo.find_object(topic, None).unwrap(),
+            ResetType::Hard,
+            None,
+        )
+        .unwrap();
+        let info = repo.path().join("info");
+        fs::create_dir_all(&info).unwrap();
+        fs::write(info.join("exclude"), ".gitattributes\n").unwrap();
+        fs::write(path.join(".gitattributes"), "file0.txt merge=union\n").unwrap();
+
+        let todos = plan_interactive_rebase(&repo, "upstream").unwrap();
+        let RebaseReplay::AutoAborted { reason } = replay_objects(&repo, upstream, &todos).unwrap()
+        else {
+            panic!("the tracked attributes must overwrite the ignored rules before replay");
+        };
+        assert_eq!(
+            fs::read(path.join(".gitattributes")).unwrap(),
+            b"file0.txt merge=union\n"
+        );
+        let legacy = execute_interactive_rebase(&repo, "upstream", &todos).unwrap();
+        assert_eq!(legacy.kind, InteractiveRebaseKind::AutoAborted);
+        assert_eq!(legacy.conflicts, [reason]);
+        drop((index, repo));
+        cleanup(&path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn calculated_replay_rejects_rules_behind_a_worktree_symlink() {
+        use git2::build::CheckoutBuilder;
+        use std::{os::unix::fs::symlink, path::Path};
+
+        let (path, repo) = build_linear_repo(1);
+        let signature = repo.signature().unwrap();
+        let root = repo.refname_to_id("HEAD").unwrap();
+        let tree = write_and_stage(&repo, "sub/f", "base\n");
+        let common = make_commit(&repo, &signature, "base", tree, &[root]);
+        repo.branch("upstream", &repo.find_commit(common).unwrap(), false)
+            .unwrap();
+        repo.set_head("refs/heads/upstream").unwrap();
+        let tree = write_and_stage(&repo, "sub/f", "upstream\n");
+        let upstream = make_commit(&repo, &signature, "upstream edit", tree, &[common]);
+        repo.set_head("refs/heads/main").unwrap();
+        repo.checkout_head(Some(CheckoutBuilder::new().force()))
+            .unwrap();
+        let tree = write_and_stage(&repo, "sub/f", "topic\n");
+        let edited = make_commit(&repo, &signature, "topic edit", tree, &[common]);
+        fs::remove_file(path.join("sub/f")).unwrap();
+        let mut index = repo.index().unwrap();
+        index.remove_path(Path::new("sub/f")).unwrap();
+        index.write().unwrap();
+        let tree = index.write_tree().unwrap();
+        let topic = make_commit(&repo, &signature, "remove sub", tree, &[edited]);
+        repo.reset(
+            &repo.find_object(topic, None).unwrap(),
+            ResetType::Hard,
+            None,
+        )
+        .unwrap();
+        match fs::remove_dir(path.join("sub")) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => panic!("{error}"),
+        }
+        fs::create_dir(path.join("local-rules")).unwrap();
+        fs::write(path.join("local-rules/.gitattributes"), "f merge=union\n").unwrap();
+        let info = repo.path().join("info");
+        fs::create_dir_all(&info).unwrap();
+        fs::write(info.join("exclude"), "/local-rules/\n/sub\n").unwrap();
+        symlink("local-rules", path.join("sub")).unwrap();
+        ensure_clean(&repo).unwrap();
+
+        let todos = plan_interactive_rebase(&repo, "upstream").unwrap();
+        let error = replay_objects(&repo, upstream, &todos).unwrap_err();
+        assert_eq!(error.code(), codes::git::IREBASE_ATTRIBUTES_UNSUPPORTED);
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), topic);
+        assert_eq!(
+            fs::read_link(path.join("sub")).unwrap(),
+            Path::new("local-rules")
+        );
+        fs::remove_file(path.join("sub")).unwrap();
+        fs::write(
+            info.join("exclude"),
+            "/local-rules/\n/sub\n/.gitattributes\n",
+        )
+        .unwrap();
+        symlink("local-rules/.gitattributes", path.join(".gitattributes")).unwrap();
+        ensure_clean(&repo).unwrap();
+        let error = replay_objects(&repo, upstream, &todos).unwrap_err();
+        assert_eq!(error.code(), codes::git::IREBASE_ATTRIBUTES_UNSUPPORTED);
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), topic);
+        fs::remove_file(path.join(".gitattributes")).unwrap();
+        symlink("local-rules", path.join("sub")).unwrap();
+        let legacy = execute_interactive_rebase(&repo, "upstream", &todos).unwrap();
+        assert_eq!(legacy.kind, InteractiveRebaseKind::AutoAborted);
+        drop((index, repo));
+        cleanup(&path);
     }
 
     #[test]

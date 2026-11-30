@@ -1101,3 +1101,11 @@ Core 按确认顺序计算 Pick、Reword、Edit、Squash、Fixup 和 Drop。提�
 Linux 原版将第一笔设为 Edit 后暂停。Continue 把暂停时的暂存改动合入该笔提交，再回放余下提交并清理暂停文件。Discard pause 恢复变基前的 HEAD、引用和工作树。原版将第二笔设为 Squash 后报非快进错误，HEAD 已前移到第一笔，暂停文件仍在。候选计算按 Squash 与 Fixup 的合并语义生成提交，后续仍需接入受保护的分支发布和 GPUI 对话框。[原版暂停](linux-interactive-rebase-pause/tauri-continue-button.png) · [继续后](linux-interactive-rebase-pause/tauri-continued.png) · [丢弃后](linux-interactive-rebase-pause/tauri-discarded.png) · [Squash 错误](linux-interactive-rebase-pause/tauri-squash-error.png) · [回放数据](linux-interactive-rebase-pause/result.json)
 
 `make check`、GPUI 构建、Clippy、27 项原生单测和 17 项交互式 rebase 定向测试通过。候选计算与旧入口完成的 Pick、Reword、Drop 流程对照了文件树、提交顺序、消息和签名。
+
+## 第一百四十四步 · 交互式 rebase 回放忽略的合并属性
+
+Linux 原版在 `.git/info/exclude` 忽略 `.gitattributes` 的情况下使用 `shared-rebase.txt merge=union`。同一行在上游和 topic 各有一次改动，合并后保留两边内容。候选回放对照了根目录和嵌套目录的普通忽略规则，同时验证候选 checkout 覆盖规则后，后续待办不会再使用旧文件。候选计算测试核对了原工作树和 HEAD。[原版待办](linux-interactive-rebase-ignored-attributes/tauri-single-todo.png) · [合并结果](linux-interactive-rebase-ignored-attributes/tauri-merged.png) · [回放数据](linux-interactive-rebase-ignored-attributes/result.json)
+
+大小写折叠按工作树文件身份判断。Linux 对大小写别名的树查找进行了单测，真实折叠卷的桌面回放待验证。经符号链接读取属性以及折叠后出现歧义的属性暂时会给出中英文错误，仍待补齐原版行为。忽略规则可在不改变 Git 状态的情况下被外部修改，发布步骤还需重验规则。[候选属性读取](../../../src-tauri/core/src/infrastructure/git/interactive_rebase/replay/attributes.rs)
+
+Linux `make check` 和 20 项交互式 rebase 定向测试通过，其中 417 项前端测试和 482 项 Core 测试通过。GPUI 格式检查、编译、Clippy 和 27 项原生单测通过。复核覆盖跟踪属性与忽略规则的覆盖顺序、大小写配置与卷行为不一致的情况，以及符号链接错误范围。
