@@ -590,7 +590,9 @@ impl Render for Settings {
                                         .bg(rgb(crate::palette::selection()))
                                         .text_color(rgb(crate::palette::accent()))
                                 })
-                                .hover(|button| button.bg(rgb(0xe0edf9)))
+                                .when(self.section != section, |button| {
+                                    button.hover(|button| button.bg(rgb(0xe0edf9)))
+                                })
                                 .child(icon(glyph, 15.))
                                 .child(text(label))
                                 .on_click(cx.listener(move |view, _, window, cx| {
