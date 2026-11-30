@@ -1929,3 +1929,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：测试仓库没有 `pre-commit`。从 Repository 菜单打开 Git hooks。选中 `pre-commit` 后应能插入示例。保存应写入 `.git/hooks/pre-commit` 且为可执行，不执行脚本。Escape 关闭对话框。
 
 结果：菜单列出 Hooks。对话框标题是 Git hooks，说明只编辑、不执行，未选中时提示 “Select a hook on the left to edit it.”。Tab 再按 Space 选中 pre-commit，路径是 `Editing: /tmp/gw-wt-repo/.git/hooks/pre-commit`，并出现 Insert sample。指针点在 Insert sample 文字上没有插入，编辑区仍空，Save 仍是淡色。指针再往下一点击中按钮，编辑区出现示例脚本，Save pre-commit 变为可点。点在保存按钮文字偏下的位置后，状态栏显示 “Hook pre-commit saved”，pre-commit 行出现绿点。文件内容与示例一致，权限 0755。`git log` 仍只有 `eaeb70e seed`，脚本没有执行。Escape 之后对话框关闭。Tab 从编辑区直接到 Save，没有停在 Insert sample。[菜单](linux-hooks-replay/menu.png) · [打开](linux-hooks-replay/opened.png) · [选中](linux-hooks-replay/selected.png) · [点在文字上](linux-hooks-replay/pointer.png) · [已插入](linux-hooks-replay/sample.png) · [已保存](linux-hooks-replay/saved.png) · [关闭](linux-hooks-replay/closed.png)
+
+## 第二百五十六步 · 点开 Repository → Fetch
+
+场景：测试仓库先没有远端。从 Repository 菜单点击 Fetch，应走现有获取并在状态栏提示完成。再把一个本地 origin 的 main 推进一次空提交，再次获取后历史应出现该远端提交，本地 HEAD 保持不动。
+
+结果：菜单在 Add 和 LFS 之间列出 Fetch。没有远端时点击后菜单关闭，状态栏显示 Fetched，历史仍是一条 seed。随后 `origin` 指向本地裸仓库，另一份克隆推送空提交 `fetch-replay`（`1f49f4e`）。再次点击 Fetch，状态栏仍是 Fetched，历史变成两条：`origin/main` 为 `fetch-replay`，本地 `main` 仍是 HEAD `eaeb70e seed`。工作区仍是原来的 1 项未跟踪变更，没有新的提交。没有仓库或同步进行中时的禁用，以及认证失败弹框，这次没有在桌面点开。[菜单](linux-fetch-replay/menu.png) · [没有远端](linux-fetch-replay/fetched-empty.png) · [已获取远端](linux-fetch-replay/fetched-remote.png)
