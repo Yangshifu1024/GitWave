@@ -14,6 +14,7 @@
       "sync_timeout": "Network operation timed out after {{seconds}}s — check your connection and try again",
       "sync_cancelled": "Cancelled",
       "delete_remote_branch_failed": "Could not delete the remote branch: {{error}}",
+      "delete_remote_changed": "The branch or push destination on {{remote}} changed. Fetch and open Delete Branch again.",
       "remote_no_url": "Remote “{{name}}” has no URL configured",
       "remote": {
         "not_found": "Remote not found: {{error}}"

@@ -845,3 +845,11 @@ Delete 的准备结果固定仓库、分支和原引用值。提交时持有 Git
 删除期间保留原提交的临时恢复引用和 reflog。如果删除时完成了新的工作树登记，复核会尝试恢复原引用。如果第三方已重建同名分支，保留外部引用和日志，并在错误中给出原提交的恢复引用。普通成功删除确认目标仍为空且日志仍为原值后，清理旧日志。原版保留的分支配置也保留。[回放记录](linux-branch-delete-core/result.json)
 
 外部 Git 仍可在验证分支存在后、创建工作树登记目录前暂停。此时 `git branch -D` 也会成功，随后恢复运行的 `git worktree add --no-checkout` 可以留下悬空 HEAD。该进程在登记目录出现前没有可供复核的 Git 文件。此步交付本地 Core，GPUI 删除弹窗和远端删除仍待接入。[Git 竞态记录](linux-branch-delete-core/result.json)
+
+## 第一百零六步 · 文件远端 Delete 的仓库和引用校验
+
+文件远端计划记录所选仓库、实际 push 目的地的文件身份和对应分支的跟踪提交。相对地址按所选工作树解析，文件 URL 先保留原始路径成分，再解析符号链接和父目录。写入持目标引用锁时复核目的地身份和分支提交。不同的 fetch 与 push 地址、同路径的替换裸库，以及外部更新的远端提交均有回归覆盖。[Core 入口](../../../src-tauri/core/src/application/branch_delete/remote.rs)
+
+只有 fetch refspec 能明确对应到正在删除的远端分支时才生成计划。写入前复核映射和地址，删除成功后也只清理映射及提交仍匹配的远程跟踪引用。文件目标有明确的拒绝删除规则、隐藏引用配置、自定义接收命令或接收相关 hooks 时，Core 停止直接写入。[回归记录](linux-branch-delete-file-remote/result.json)
+
+Linux 临时 Git 服务验证，网络端通过旧 OID 可以拒绝移动后的直接引用。Git 的 v0 通告未提供非 HEAD 符号引用的目标类型，服务端删除该别名时可能删除它指向的分支。文件远端 Core 已独立实现。GPUI 确认框与网络端删除仍待接入。[传输对照](linux-branch-delete-file-remote/result.json)

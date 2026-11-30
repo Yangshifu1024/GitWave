@@ -3642,6 +3642,171 @@ mod tests {
     }
 
     #[test]
+    fn prepared_remote_delete_uses_only_the_confirmed_push_destination_and_tip() {
+        use crate::application::branch_delete::{
+            delete_prepared_file_remote, prepare_delete, prepare_file_remote_deletions,
+        };
+
+        let (path, repo) = build_linear_repo(2);
+        let current = repo.head().unwrap().peel_to_commit().unwrap();
+        let expected = current.parent(0).unwrap();
+        let branch = "candidate";
+        let target = "refs/heads/candidate";
+        let tracking = "refs/remotes/origin/candidate";
+        repo.branch(branch, &expected, false).unwrap();
+        repo.reference(tracking, expected.id(), false, "fixture")
+            .unwrap();
+        let repos = tempfile::tempdir().unwrap();
+        let clone_bare = |name| {
+            let path_to_clone = repos.path().join(name);
+            let bare = git2::build::RepoBuilder::new()
+                .bare(true)
+                .clone(path.to_str().unwrap(), &path_to_clone)
+                .unwrap();
+            bare.reference(target, expected.id(), true, "fixture")
+                .unwrap();
+            let url = reqwest::Url::from_file_path(path_to_clone).unwrap();
+            (bare, url)
+        };
+        let (fetch, fetch_url) = clone_bare("fetch remote.git");
+        let (push, push_url) = clone_bare("push remote.git");
+        repo.remote("origin", fetch_url.as_str()).unwrap();
+        repo.remote_set_pushurl("origin", Some(push_url.as_str()))
+            .unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Remote deletion".into()).unwrap();
+        let entry =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let local = prepare_delete(&ctx, &workspace.id, &entry.id, branch).unwrap();
+        let plan = prepare_file_remote_deletions(&ctx, &local).unwrap();
+        assert_eq!(plan.counterparts().collect::<Vec<_>>(), ["origin"]);
+        let delete = || delete_prepared_file_remote(&ctx, &plan, "origin", None);
+
+        repo.remote_set_pushurl("origin", Some(fetch_url.as_str()))
+            .unwrap();
+        assert_eq!(
+            delete().unwrap_err().code(),
+            codes::git::DELETE_REMOTE_CHANGED
+        );
+        assert_eq!(fetch.refname_to_id(target).unwrap(), expected.id());
+        repo.remote_set_pushurl("origin", Some(push_url.as_str()))
+            .unwrap();
+
+        let mut config = repo.config().unwrap();
+        config
+            .set_multivar("remote.origin.pushurl", "a^", fetch_url.as_str())
+            .unwrap();
+        assert_eq!(
+            prepare_file_remote_deletions(&ctx, &local)
+                .unwrap()
+                .counterparts()
+                .len(),
+            0
+        );
+        assert_eq!(
+            delete().unwrap_err().code(),
+            codes::git::DELETE_REMOTE_CHANGED
+        );
+        config
+            .remove_multivar("remote.origin.pushurl", ".*")
+            .unwrap();
+        repo.remote_set_pushurl("origin", Some(push_url.as_str()))
+            .unwrap();
+
+        config
+            .set_str(
+                "remote.origin.fetch",
+                &format!("+refs/heads/release:{tracking}"),
+            )
+            .unwrap();
+        assert_eq!(
+            prepare_file_remote_deletions(&ctx, &local)
+                .unwrap()
+                .counterparts()
+                .len(),
+            0
+        );
+        assert_eq!(
+            delete().unwrap_err().code(),
+            codes::git::DELETE_REMOTE_CHANGED
+        );
+        assert_eq!(push.refname_to_id(target).unwrap(), expected.id());
+        config
+            .set_str("remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+            .unwrap();
+
+        push.reference(target, current.id(), true, "external move")
+            .unwrap();
+        assert_eq!(
+            delete().unwrap_err().code(),
+            codes::git::DELETE_REMOTE_CHANGED
+        );
+        assert_eq!(push.refname_to_id(target).unwrap(), current.id());
+        assert_eq!(repo.refname_to_id(tracking).unwrap(), expected.id());
+        push.reference(target, expected.id(), true, "fixture")
+            .unwrap();
+
+        push.config()
+            .unwrap()
+            .set_bool("receive.denyDeletes", true)
+            .unwrap();
+        assert_eq!(
+            delete().unwrap_err().code(),
+            codes::git::DELETE_REMOTE_BRANCH_FAILED
+        );
+        assert_eq!(push.refname_to_id(target).unwrap(), expected.id());
+        push.config()
+            .unwrap()
+            .set_bool("receive.denyDeletes", false)
+            .unwrap();
+        push.config()
+            .unwrap()
+            .set_str("receive.procReceiveRefs", "d:refs/heads/candidate")
+            .unwrap();
+        assert_eq!(
+            delete().unwrap_err().code(),
+            codes::git::DELETE_REMOTE_BRANCH_FAILED
+        );
+        assert_eq!(push.refname_to_id(target).unwrap(), expected.id());
+        push.config()
+            .unwrap()
+            .remove("receive.procReceiveRefs")
+            .unwrap();
+
+        #[cfg(unix)]
+        {
+            let push_path = push.path().to_path_buf();
+            let original_path = repos.path().join("original push.git");
+            fs::rename(&push_path, &original_path).unwrap();
+            let replacement = git2::build::RepoBuilder::new()
+                .bare(true)
+                .clone(path.to_str().unwrap(), &push_path)
+                .unwrap();
+            replacement
+                .reference(target, expected.id(), true, "fixture")
+                .unwrap();
+            assert_eq!(
+                delete().unwrap_err().code(),
+                codes::git::DELETE_REMOTE_CHANGED
+            );
+            assert_eq!(replacement.refname_to_id(target).unwrap(), expected.id());
+            drop(replacement);
+            fs::remove_dir_all(&push_path).unwrap();
+            fs::rename(original_path, push_path).unwrap();
+        }
+
+        delete().unwrap();
+        assert!(push.find_reference(target).is_err());
+        assert!(repo.find_reference(tracking).is_err());
+        assert_eq!(fetch.refname_to_id(target).unwrap(), expected.id());
+        assert_eq!(repo.refname_to_id(target).unwrap(), expected.id());
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), current.id());
+        drop((config, push, fetch, expected, current));
+        drop(repo);
+        let _ = fs::remove_dir_all(path);
+    }
+
+    #[test]
     fn prepared_delete_is_scoped_to_its_repository_and_requires_the_original_ref() {
         use crate::application::branch_delete::{delete_prepared, prepare_delete};
 

@@ -1,0 +1,25 @@
+{
+  "platform": "Linux",
+  "scope": "Prepared file-remote deletion in Core",
+  "git_version": "2.56.1",
+  "libgit2_version": "1.9.7",
+  "file_transport_reference_lease_probe": {
+    "change_before_negotiation_detected": true,
+    "change_after_negotiation_deleted_by_legacy_transport": true
+  },
+  "file_core_regressions": {
+    "relative_destination_uses_selected_worktree": true,
+    "symlink_resolved_before_parent_component": true,
+    "different_fetch_and_push_destinations": true,
+    "rejects_changed_push_destination_and_changed_target": true,
+    "rejects_replacement_repository_at_same_path": true,
+    "rejects_mapped_other_branch_and_ambiguous_urls": true,
+    "valueless_push_url_not_offered": true,
+    "rejects_receive_deny_deletes_and_proc_receive_rules": true
+  },
+  "network_followup": {
+    "stock_git_receive_pack_dereferenced_non_head_symbolic_branch_for_deletion": true,
+    "protocol_v0_did_not_advertise_non_head_symbolic_target": true,
+    "network_delete_not_wired": true
+  }
+}

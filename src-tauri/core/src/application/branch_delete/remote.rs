@@ -1,0 +1,494 @@
+//! Delete confirmed counterparts in local bare repositories.
+use std::{
+    collections::HashMap,
+    fs, io,
+    path::{Path, PathBuf},
+    sync::atomic::Ordering,
+};
+
+use git2::{Config, Direction, ErrorCode, Oid, Remote, Repository};
+use percent_encoding::percent_decode_str;
+use same_file::Handle;
+
+use super::{
+    delete_reference, filesystem_error, lock_file, read_file, read_target, remove_old_reflog,
+    BranchDeletion, BranchTarget, DeletePlan,
+};
+use crate::{
+    application::use_cases::{selected_repo_path, workspace_sync_lock, AppContext},
+    domain::{
+        error::{AppError, Result},
+        error_codes::git::{
+            DELETE_CHANGED, DELETE_REMOTE_BRANCH_FAILED, DELETE_REMOTE_CHANGED, SYNC_CANCELLED,
+        },
+    },
+    infrastructure::git::remote::{effective_push_url, CancelFlag},
+};
+
+pub struct FileRemoteDeletePlan {
+    workspace: String,
+    repo_id: String,
+    path: String,
+    source: Handle,
+    branch: String,
+    reference: String,
+    counterparts: Vec<Counterpart>,
+}
+
+struct Counterpart {
+    remote: String,
+    tracking: String,
+    tip: Oid,
+    fetch_url: String,
+    push_url: String,
+    directory: Destination,
+}
+
+struct Destination {
+    path: PathBuf,
+    identity: Handle,
+}
+
+impl FileRemoteDeletePlan {
+    pub fn counterparts(&self) -> impl ExactSizeIterator<Item = &str> {
+        self.counterparts
+            .iter()
+            .map(|target| target.remote.as_str())
+    }
+}
+
+pub fn prepare_file_remote_deletions(
+    ctx: &AppContext,
+    local: &DeletePlan,
+) -> Result<FileRemoteDeletePlan> {
+    let path = selected_repo_path(ctx, &local.workspace, &local.repo_id)?;
+    if path != local.path {
+        return Err(super::changed());
+    }
+    let repo = ctx.open_repo(&path)?;
+    let source = Handle::from_path(repo.commondir()).map_err(filesystem_error)?;
+    let branch = local.local_name();
+    let reference = format!("refs/heads/{branch}");
+    let mut counterparts = Vec::new();
+    let config = repo.config()?;
+    for name in repo.remotes()?.iter().flatten().flatten() {
+        let tracking = format!("refs/remotes/{name}/{branch}");
+        let Some(BranchTarget::Direct(tip)) = read_target(&repo, &tracking)? else {
+            continue;
+        };
+        if !file_remote_config_supported(&config, name)? {
+            continue;
+        }
+        let remote = repo.find_remote(name)?;
+        if !owns_tracking_ref(&repo, name, &tracking)
+            || !tracks_branch(&remote, &tracking, &reference)?
+        {
+            continue;
+        }
+        let push_url = effective_push_url(&remote, name)?;
+        let Some(directory) =
+            file_path(&repo, &push_url).and_then(|path| Destination::capture(path).ok())
+        else {
+            continue;
+        };
+        counterparts.push(Counterpart {
+            remote: name.to_owned(),
+            tracking,
+            tip,
+            fetch_url: remote.url()?.to_owned(),
+            push_url,
+            directory,
+        });
+    }
+    Ok(FileRemoteDeletePlan {
+        workspace: local.workspace.clone(),
+        repo_id: local.repo_id.clone(),
+        path,
+        source,
+        branch: branch.to_owned(),
+        reference,
+        counterparts,
+    })
+}
+
+pub fn delete_prepared_file_remote(
+    ctx: &AppContext,
+    plan: &FileRemoteDeletePlan,
+    remote_name: &str,
+    cancel: Option<CancelFlag>,
+) -> Result<()> {
+    let target = plan
+        .counterparts
+        .iter()
+        .find(|target| target.remote == remote_name)
+        .ok_or_else(|| remote_changed(remote_name))?;
+    let workspace = workspace_sync_lock(&plan.workspace);
+    let _guard = workspace
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    check_cancel(&cancel)?;
+    if selected_repo_path(ctx, &plan.workspace, &plan.repo_id)? != plan.path {
+        return Err(remote_changed(remote_name));
+    }
+    let repo = ctx.open_repo(&plan.path)?;
+    if !source_matches(&repo, plan, target)? {
+        return Err(remote_changed(remote_name));
+    }
+    let destination =
+        open_file_repo(&target.directory.path).map_err(|_| remote_changed(remote_name))?;
+    require_destination(&destination, target)?;
+    if !destination.is_bare() {
+        return Err(delete_failed("local push requires a bare repository"));
+    }
+    let mut config_locks = HashMap::new();
+    lock_file(destination.commondir(), "config", &mut config_locks)?;
+    let deletion = BranchDeletion {
+        name: plan.branch.clone(),
+        reference: plan.reference.clone(),
+        target: BranchTarget::Direct(target.tip),
+    };
+    delete_reference(&destination, &deletion, |destination| {
+        require_destination(destination, target)?;
+        if !source_matches(&repo, plan, target)? {
+            return Err(remote_changed(remote_name));
+        }
+        let current =
+            open_file_repo(&target.directory.path).map_err(|_| remote_changed(remote_name))?;
+        require_destination(&current, target)?;
+        require_local_receive_policy(destination)?;
+        check_cancel(&cancel)
+    })
+    .map_err(|error| {
+        if error.code() == DELETE_CHANGED {
+            remote_changed(remote_name)
+        } else {
+            error
+        }
+    })?;
+    drop(config_locks);
+    if let Err(error) = remove_tracking_ref(&repo, plan, target) {
+        tracing::warn!(%error, remote = remote_name, "remote branch was deleted but its tracking ref could not be pruned");
+    }
+    Ok(())
+}
+
+fn require_destination(repo: &Repository, target: &Counterpart) -> Result<()> {
+    if Handle::from_path(repo.commondir())
+        .is_ok_and(|identity| identity == target.directory.identity)
+    {
+        Ok(())
+    } else {
+        Err(remote_changed(&target.remote))
+    }
+}
+
+fn source_matches(
+    repo: &Repository,
+    plan: &FileRemoteDeletePlan,
+    target: &Counterpart,
+) -> Result<bool> {
+    if Handle::from_path(repo.commondir()).map_err(filesystem_error)? != plan.source
+        || !file_remote_config_supported(&repo.config()?, &target.remote)?
+    {
+        return Ok(false);
+    }
+    let remote = match repo.find_remote(&target.remote) {
+        Ok(remote) => remote,
+        Err(error) if error.code() == ErrorCode::NotFound => return Ok(false),
+        Err(error) => return Err(error.into()),
+    };
+    Ok(remote.url()? == target.fetch_url
+        && effective_push_url(&remote, &target.remote)? == target.push_url
+        && owns_tracking_ref(repo, &target.remote, &target.tracking)
+        && tracks_branch(&remote, &target.tracking, &plan.reference)?
+        && read_target(repo, &target.tracking)? == Some(BranchTarget::Direct(target.tip)))
+}
+
+fn file_remote_config_supported(config: &Config, remote: &str) -> Result<bool> {
+    match config.get_string(&format!("remote.{remote}.receivepack")) {
+        Ok(command) if command != "git-receive-pack" => return Ok(false),
+        Ok(_) => {}
+        Err(error) if error.code() == ErrorCode::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    for suffix in ["url", "pushurl"] {
+        let key = format!("remote.{remote}.{suffix}");
+        let mut entries = match config.multivar(&key, None) {
+            Ok(entries) => entries,
+            Err(error) if error.code() == ErrorCode::NotFound => continue,
+            Err(error) => return Err(error.into()),
+        };
+        let mut first: Option<Vec<u8>> = None;
+        while let Some(entry) = entries.next() {
+            let entry = entry?;
+            if !entry.has_value() {
+                return Ok(false);
+            }
+            let value = entry.value_bytes();
+            if value.is_empty() || first.as_deref().is_some_and(|first| first != value) {
+                return Ok(false);
+            }
+            if first.is_none() {
+                first = Some(value.to_vec());
+            }
+        }
+    }
+    Ok(true)
+}
+
+fn owns_tracking_ref(repo: &Repository, remote: &str, tracking: &str) -> bool {
+    repo.branch_remote_name(tracking)
+        .is_ok_and(|name| name.as_str().ok() == Some(remote))
+}
+
+fn tracks_branch(remote: &Remote<'_>, tracking: &str, reference: &str) -> Result<bool> {
+    let mut matches = false;
+    for fetch in remote
+        .refspecs()
+        .filter(|spec| spec.direction() == Direction::Fetch)
+    {
+        if let Some(excluded) = fetch.str()?.strip_prefix('^') {
+            let excludes_reference = match excluded.split_once('*') {
+                Some((prefix, suffix)) => reference
+                    .strip_prefix(prefix)
+                    .is_some_and(|remainder| remainder.ends_with(suffix)),
+                None => excluded == reference,
+            };
+            if excludes_reference {
+                return Ok(false);
+            }
+        } else if fetch.dst_matches(tracking) {
+            if fetch.rtransform(tracking)?.as_str()? != reference {
+                return Ok(false);
+            }
+            matches = true;
+        }
+    }
+    Ok(matches)
+}
+
+impl Destination {
+    fn capture(path: PathBuf) -> Result<Self> {
+        let repo = open_file_repo(&path)?;
+        let identity = Handle::from_path(repo.commondir()).map_err(filesystem_error)?;
+        Ok(Self { path, identity })
+    }
+}
+
+fn open_file_repo(path: &Path) -> Result<Repository> {
+    // Do not collapse ".." before resolving any preceding symlink.
+    let physical = fs::canonicalize(path).map_err(filesystem_error)?;
+    Ok(Repository::open(physical)?)
+}
+
+fn file_path(repo: &Repository, url: &str) -> Option<PathBuf> {
+    if let Some(uri) = url.strip_prefix("file://") {
+        let encoded = uri.strip_prefix("localhost").unwrap_or(uri);
+        let remainder = encoded.strip_prefix('/')?;
+        if remainder.is_empty() || remainder.starts_with('/') {
+            return None;
+        }
+        let file = if cfg!(windows) { remainder } else { encoded };
+        let bytes: Vec<_> = percent_decode_str(file).collect();
+        if bytes.contains(&0) {
+            return None;
+        }
+        let path = make_native_path(bytes)?;
+        return path.is_absolute().then_some(path);
+    }
+    let path = Path::new(url);
+    if url.contains(':') && !(cfg!(windows) && path.is_absolute() && !url.contains("://")) {
+        return None;
+    }
+    Some(repo.workdir().unwrap_or_else(|| repo.path()).join(path))
+}
+
+#[cfg(unix)]
+fn make_native_path(bytes: Vec<u8>) -> Option<PathBuf> {
+    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+    Some(OsString::from_vec(bytes).into())
+}
+
+#[cfg(not(unix))]
+fn make_native_path(bytes: Vec<u8>) -> Option<PathBuf> {
+    String::from_utf8(bytes).ok().map(PathBuf::from)
+}
+
+fn require_local_receive_policy(repo: &Repository) -> Result<()> {
+    let config = repo.config()?;
+    match config.get_bool("receive.denyDeletes") {
+        Ok(true) => {
+            return Err(delete_failed(
+                "the destination has receive.denyDeletes enabled",
+            ))
+        }
+        Ok(false) => {}
+        Err(error) if error.code() == ErrorCode::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    for key in ["receive.hideRefs", "transfer.hideRefs"] {
+        match config.get_entry(key) {
+            Ok(_) => return Err(delete_failed("the destination has hidden-reference rules")),
+            Err(error) if error.code() == ErrorCode::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    match config.get_entry("receive.procReceiveRefs") {
+        Ok(_) => {
+            return Err(delete_failed(
+                "the destination uses receive.procReceiveRefs",
+            ))
+        }
+        Err(error) if error.code() == ErrorCode::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    let hooks = match config.get_path("core.hooksPath") {
+        Ok(path) => repo.path().join(path),
+        Err(error) if error.code() == ErrorCode::NotFound => repo.path().join("hooks"),
+        Err(error) => return Err(error.into()),
+    };
+    for name in [
+        "pre-receive",
+        "update",
+        "proc-receive",
+        "reference-transaction",
+        "post-receive",
+        "post-update",
+    ] {
+        if is_hook(&hooks.join(name))? {
+            return Err(delete_failed(
+                "the destination has receive or reference-transaction hooks",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn is_hook(path: &Path) -> Result<bool> {
+    match fs::metadata(path) {
+        Ok(metadata) if metadata.is_file() => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                Ok(metadata.permissions().mode() & 0o111 != 0)
+            }
+            #[cfg(not(unix))]
+            Ok(true)
+        }
+        Ok(_) => Ok(false),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(false)
+        }
+        Err(error) => Err(filesystem_error(error)),
+    }
+}
+
+fn check_cancel(cancel: &Option<CancelFlag>) -> Result<()> {
+    if cancel
+        .as_ref()
+        .is_some_and(|flag| flag.load(Ordering::Relaxed))
+    {
+        return Err(AppError::network_with(
+            SYNC_CANCELLED,
+            "sync cancelled by user",
+            &[],
+        ));
+    }
+    Ok(())
+}
+
+fn remove_tracking_ref(
+    repo: &Repository,
+    plan: &FileRemoteDeletePlan,
+    target: &Counterpart,
+) -> Result<()> {
+    let mut config_locks = HashMap::new();
+    lock_file(repo.commondir(), "config", &mut config_locks)?;
+    if repo
+        .config()?
+        .open_level(git2::ConfigLevel::Worktree)
+        .is_ok()
+    {
+        lock_file(repo.path(), "config.worktree", &mut config_locks)?;
+    }
+    let mut locked = repo.transaction()?;
+    locked.lock_ref("HEAD")?;
+    locked.lock_ref(&target.tracking)?;
+    if !source_matches(repo, plan, target)? {
+        return Ok(());
+    }
+    let log = repo.commondir().join("logs").join(&target.tracking);
+    let original_log = read_file(&log)?;
+    locked.remove(&target.tracking)?;
+    locked.commit()?;
+    if let Some(original) = original_log {
+        remove_old_reflog(repo, &target.tracking, &log, &original)?;
+    }
+    Ok(())
+}
+
+fn remote_changed(remote: &str) -> AppError {
+    AppError::protocol_with(
+        DELETE_REMOTE_CHANGED,
+        format!("the branch or push target on {remote} changed"),
+        &[("remote", remote.to_owned())],
+    )
+}
+
+fn delete_failed(detail: &str) -> AppError {
+    AppError::network_with(
+        DELETE_REMOTE_BRANCH_FAILED,
+        format!("delete remote branch failed: {detail}"),
+        &[("error", detail.to_owned())],
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_push_paths_use_the_selected_worktree() {
+        let root = tempfile::tempdir().unwrap();
+        let worktree = root.path().join("worktree");
+        let repo = Repository::init(&worktree).unwrap();
+        assert_eq!(
+            file_path(&repo, "push.git").unwrap(),
+            worktree.join("push.git")
+        );
+        assert!(file_path(&repo, "ssh://host/push.git").is_none());
+        assert!(file_path(&repo, "file://host/push.git").is_none());
+    }
+
+    #[test]
+    fn valueless_push_url_is_not_a_confirmable_destination() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("config");
+        fs::write(&path, b"[remote \"origin\"]\nurl = push.git\npushurl\n").unwrap();
+        let config = Config::open(&path).unwrap();
+        assert!(!file_remote_config_supported(&config, "origin").unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn file_url_preserves_the_symlink_before_the_parent_component() {
+        let root = tempfile::tempdir().unwrap();
+        let real_dir = root.path().join("real/child");
+        fs::create_dir_all(&real_dir).unwrap();
+        std::os::unix::fs::symlink(&real_dir, root.path().join("alias")).unwrap();
+        let destination = root.path().join("real/push.git");
+        Repository::init_bare(&destination).unwrap();
+        let decoy = root.path().join("push.git");
+        Repository::init_bare(&decoy).unwrap();
+        let repo = Repository::init(root.path().join("worktree")).unwrap();
+        let url = format!("file://{}/alias/../push.git", root.path().display());
+        let path = file_path(&repo, &url).unwrap();
+        let expected = Handle::from_path(destination).unwrap();
+        assert_eq!(Destination::capture(path).unwrap().identity, expected);
+    }
+}

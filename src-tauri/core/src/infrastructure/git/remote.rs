@@ -107,6 +107,13 @@ fn configured_url(remote: &git2::Remote<'_>, remote_name: &str) -> Result<String
     })
 }
 
+pub(crate) fn effective_push_url(remote: &git2::Remote<'_>, remote_name: &str) -> Result<String> {
+    match remote.pushurl().map_err(map_git_err)? {
+        Some(url) => Ok(url.to_owned()),
+        None => configured_url(remote, remote_name),
+    }
+}
+
 fn restrict_auth_origin(
     auth: Option<&InlineAuth>,
     actual: Option<&str>,
@@ -347,10 +354,7 @@ pub fn push_with_options(
 ) -> Result<PushOutcome> {
     let mut remote = repo.find_remote(remote_name).map_err(map_git_err)?;
     // Git can send to a different server than the configured Fetch URL.
-    let url = match remote.pushurl().map_err(map_git_err)? {
-        Some(url) => url.to_owned(),
-        None => configured_url(&remote, remote_name)?,
-    };
+    let url = effective_push_url(&remote, remote_name)?;
     let credential_origin = http_credential_origin(&url);
     let restrict_redirects = restrict_auth_origin(
         auth,

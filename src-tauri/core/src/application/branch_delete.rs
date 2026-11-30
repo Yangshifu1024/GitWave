@@ -30,14 +30,24 @@ pub struct DeletePlan {
     workspace: String,
     repo_id: String,
     path: String,
+    deletion: BranchDeletion,
+}
+
+#[derive(Debug)]
+struct BranchDeletion {
     name: String,
     reference: String,
     target: BranchTarget,
 }
 
+mod remote;
+pub use remote::{
+    delete_prepared_file_remote, prepare_file_remote_deletions, FileRemoteDeletePlan,
+};
+
 impl DeletePlan {
     pub fn local_name(&self) -> &str {
-        &self.name
+        &self.deletion.name
     }
 }
 
@@ -58,9 +68,11 @@ pub fn prepare_delete(
         workspace: workspace.to_owned(),
         repo_id: repo_id.to_owned(),
         path,
-        name: name.to_owned(),
-        reference,
-        target,
+        deletion: BranchDeletion {
+            name: name.to_owned(),
+            reference,
+            target,
+        },
     })
 }
 
@@ -74,10 +86,19 @@ pub fn delete_prepared(ctx: &AppContext, plan: &DeletePlan) -> Result<()> {
     }
     let selected = ctx.open_repo(&plan.path)?;
     let main = Repository::open(selected.commondir())?;
-    let mut worktrees = WorktreeGuard::new(&main, plan)?;
+    delete_reference(&main, &plan.deletion, |_| Ok(()))
+}
+
+fn delete_reference(
+    main: &Repository,
+    plan: &BranchDeletion,
+    revalidate_repository: impl Fn(&Repository) -> Result<()>,
+) -> Result<()> {
+    let mut worktrees = WorktreeGuard::new(main, plan)?;
     let mut source = main.transaction()?;
     source.lock_ref(&plan.reference)?;
-    if read_target(&main, &plan.reference)?.as_ref() != Some(&plan.target) {
+    revalidate_repository(main)?;
+    if read_target(main, &plan.reference)?.as_ref() != Some(&plan.target) {
         return Err(changed());
     }
     worktrees.check_main()?;
@@ -86,27 +107,28 @@ pub fn delete_prepared(ctx: &AppContext, plan: &DeletePlan) -> Result<()> {
     let original_log = read_file(&log)?;
     source.remove(&plan.reference)?;
     worktrees.check_linked()?;
-    let mut recovery = RecoveryRef::new(&main, plan)?;
+    let mut recovery = RecoveryRef::new(main, plan)?;
     worktrees.check_linked()?;
+    revalidate_repository(main)?;
 
     // The file backend transaction removes the ref while retaining its
     // reflog. Keep both recovery data and the log while rechecking worktrees.
     let commit_error = match source.commit() {
         Ok(()) => None,
-        Err(error) if matches!(read_target(&main, &plan.reference), Ok(Some(target)) if target == plan.target) =>
+        Err(error) if matches!(read_target(main, &plan.reference), Ok(Some(target)) if target == plan.target) =>
         {
             return Err(error.into());
         }
         Err(error) => Some(error),
     };
     if let Err(error) = worktrees.check_linked() {
-        if let Err(restore) = restore_reference(&main, plan, &log) {
+        if let Err(restore) = restore_reference(main, plan, &log) {
             return Err(recovery.retain(plan, format!("{error}. {restore}")));
         }
         return Err(error);
     }
     if let Some(error) = commit_error {
-        if !matches!(read_target(&main, &plan.reference), Ok(None)) {
+        if !matches!(read_target(main, &plan.reference), Ok(None)) {
             return Err(recovery.retain(plan, error.to_string()));
         }
         tracing::warn!(%error, branch = %plan.name, "branch was removed before Git reported an error");
@@ -116,7 +138,7 @@ pub fn delete_prepared(ctx: &AppContext, plan: &DeletePlan) -> Result<()> {
     // and reflog belong to that writer.
     if let Some(Err(error)) = original_log
         .as_deref()
-        .map(|original| remove_old_reflog(&main, plan, &log, original))
+        .map(|original| remove_old_reflog(main, &plan.reference, &log, original))
     {
         tracing::warn!(%error, branch = %plan.name, "deleted branch reflog could not be removed");
     }
@@ -137,14 +159,14 @@ fn read_target(repo: &Repository, reference: &str) -> Result<Option<BranchTarget
 
 struct WorktreeGuard<'repo, 'plan> {
     repo: &'repo Repository,
-    plan: &'plan DeletePlan,
+    plan: &'plan BranchDeletion,
     file_locks: HashMap<PathBuf, GitFileLock>,
     ref_locks: Transaction<'repo>,
     aliases: HashMap<String, Option<String>>,
 }
 
 impl<'repo, 'plan> WorktreeGuard<'repo, 'plan> {
-    fn new(repo: &'repo Repository, plan: &'plan DeletePlan) -> Result<Self> {
+    fn new(repo: &'repo Repository, plan: &'plan BranchDeletion) -> Result<Self> {
         let mut file_locks = HashMap::new();
         if !repo.is_bare() {
             lock_file(repo.path(), "index", &mut file_locks)?;
@@ -285,7 +307,7 @@ struct RecoveryRef<'repo> {
 }
 
 impl<'repo> RecoveryRef<'repo> {
-    fn new(repo: &'repo Repository, plan: &DeletePlan) -> Result<Self> {
+    fn new(repo: &'repo Repository, plan: &BranchDeletion) -> Result<Self> {
         let oid = match &plan.target {
             BranchTarget::Direct(oid) => *oid,
             BranchTarget::Symbolic(name) => match repo.refname_to_id(&plan.reference) {
@@ -325,7 +347,7 @@ impl<'repo> RecoveryRef<'repo> {
         })
     }
 
-    fn retain(&mut self, plan: &DeletePlan, error: String) -> AppError {
+    fn retain(&mut self, plan: &BranchDeletion, error: String) -> AppError {
         self.keep = true;
         AppError::protocol_with(
             errors::DELETE_RESTORE_FAILED,
@@ -352,7 +374,7 @@ impl Drop for RecoveryRef<'_> {
     }
 }
 
-fn restore_reference(repo: &Repository, plan: &DeletePlan, log: &Path) -> Result<()> {
+fn restore_reference(repo: &Repository, plan: &BranchDeletion, log: &Path) -> Result<()> {
     let mut transaction = repo.transaction()?;
     transaction.lock_ref(&plan.reference)?;
     if read_target(repo, &plan.reference)?.is_some() {
@@ -394,15 +416,13 @@ fn restore_reference(repo: &Repository, plan: &DeletePlan, log: &Path) -> Result
 
 fn remove_old_reflog(
     repo: &Repository,
-    plan: &DeletePlan,
+    reference: &str,
     path: &Path,
     original: &[u8],
 ) -> Result<()> {
     let mut transaction = repo.transaction()?;
-    transaction.lock_ref(&plan.reference)?;
-    if read_target(repo, &plan.reference)?.is_none()
-        && read_file(path)?.as_deref() == Some(original)
-    {
+    transaction.lock_ref(reference)?;
+    if read_target(repo, reference)?.is_none() && read_file(path)?.as_deref() == Some(original) {
         fs::remove_file(path).map_err(filesystem_error)?;
     }
     Ok(())

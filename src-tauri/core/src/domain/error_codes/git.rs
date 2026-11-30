@@ -40,6 +40,7 @@ pub const SYNC_CANCELLED: &str = "git.sync_cancelled";
 
 /// 删除远程分支失败。
 pub const DELETE_REMOTE_BRANCH_FAILED: &str = "git.delete_remote_branch_failed";
+pub const DELETE_REMOTE_CHANGED: &str = "git.delete_remote_changed";
 
 /// 远程没有配置 URL。
 pub const REMOTE_NO_URL: &str = "git.remote_no_url";
