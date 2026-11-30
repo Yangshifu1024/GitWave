@@ -465,6 +465,9 @@ impl Panel {
             dialog
                 .centered()
                 .width(px(420.))
+                .rounded(px(12.))
+                .bg(rgb(crate::palette::elevated()))
+                .border_color(rgb(crate::palette::border()))
                 .title(title.clone())
                 .on_cancel(move |_, _, cx| {
                     if let Some(panel) = dismiss.upgrade() {

@@ -2073,3 +2073,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：档案是 tide 时，侧栏分支菜单的边框应使用原版浅色 Tide 的默认边 `#c5cdd4`。没有这项时边框保持 `#cbcbcf`。这一步不点菜单项。按下态和没有自设底色的确认框不在这一步。
 
 结果：分支菜单区域（80,260）–（360,560）。改之前 Tide 有 696 个 `#cbcbcf`，没有 `#c5cdd4`，底色是 46363 个 `#eef1f4`。改之后 `#cbcbcf` 为 0，`#c5cdd4` 是 696，底色仍是 46363 个 `#eef1f4`。未设置调色板时同一区域有 696 个 `#cbcbcf` 和 46363 个 `#f4f4f5`，没有 `#c5cdd4`。按 Escape 关掉菜单。分支仍是 main、recovery-eaeb70e、replay-wt，没有点 Delete。测完已删除这条外观记录。按下态 `#d2d2d4` 和没有自设底色的确认框没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[改之前](linux-tide-border/tide-before.png) · [Tide](linux-tide-border/tide-after.png) · [原来的灰](linux-tide-border/native.png)
+
+## 第二百八十步 · 浅色 Tide 的确认框
+
+场景：子模块移除、reflog 和标签删除的确认框原来没有自设底色，量到的是白 `#ffffff`，不是灰。档案是 tide 时，这三处应使用抬起色 `#eef1f4` 和分隔线 `#d5dce2`。没有这项时底色应是现在对话框的 `#f4f4f5`，边框是 `#dbdbdd`。这一步打开子模块移除确认框，按 Escape 关掉，不点 Deinit。
+
+结果：确认框区域改之前，两种档案都有 76433 个 `#ffffff`。改之后 Tide 有 76192 个 `#eef1f4` 和 1168 个 `#d5dce2`，白只剩 19 个。未设置调色板时同一区域有 76192 个 `#f4f4f5` 和 1172 个 `#dbdbdd`，白同样只剩 19 个。按 Escape 关掉对话框。`submodule.vendor/replay.url` 仍是 `file:///tmp/gw-sub-src`，没有执行 deinit。测完已删除这条外观记录。按下态 `#d2d2d4` 没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[改之前的白](linux-tide-confirm/tide-before.png) · [Tide](linux-tide-confirm/tide-after.png) · [原来的抬起色](linux-tide-confirm/native-after.png)
