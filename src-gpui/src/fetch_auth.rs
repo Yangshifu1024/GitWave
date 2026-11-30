@@ -54,6 +54,18 @@ impl Prompt {
         self.0
             .update(cx, |form, cx| form.finish(None, true, window, cx));
     }
+
+    /// Ask the open dialog to close on its next frame. Used when the checkout
+    /// that opened the prompt is no longer on screen and this call has no window.
+    pub(crate) fn abandon(&self, cx: &mut App) {
+        self.0.update(cx, |form, cx| {
+            if form.on_result.is_none() || form.abandoned {
+                return;
+            }
+            form.abandoned = true;
+            cx.notify();
+        });
+    }
 }
 
 pub(crate) fn open(
@@ -92,6 +104,8 @@ pub(crate) fn open(
             cancel: cancel.clone(),
             save: save.clone(),
             on_result: Some(Box::new(on_result)),
+            abandoned: false,
+            closing: false,
         }
     });
     let initial = form.read(cx).username.read(cx).focus_handle(cx);
@@ -149,6 +163,8 @@ struct Form {
     cancel: FocusHandle,
     save: FocusHandle,
     on_result: Option<ResultHandler>,
+    abandoned: bool,
+    closing: bool,
 }
 
 impl Form {
@@ -183,6 +199,12 @@ impl Form {
 
 impl Render for Form {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.abandoned && !self.closing {
+            self.closing = true;
+            cx.defer_in(window, |form, window, cx| {
+                form.finish(None, true, window, cx);
+            });
+        }
         let valid = credentials_accepted(
             &self.username.read(cx).value(),
             &self.token.read(cx).value(),

@@ -109,6 +109,8 @@ pub struct Panel {
     busy: bool,
     holds_sync: bool,
     awaiting_prompt: bool,
+    credential: Option<fetch_auth::Prompt>,
+    deinit: Option<Entity<DeinitPrompt>>,
     cancel: Option<CancelFlag>,
     job_generation: u64,
     generation: u64,
@@ -133,6 +135,8 @@ impl Panel {
             busy: false,
             holds_sync: false,
             awaiting_prompt: false,
+            credential: None,
+            deinit: None,
             cancel: None,
             job_generation: 0,
             generation: 0,
@@ -152,11 +156,21 @@ impl Panel {
             flag.store(true, Ordering::Relaxed);
         }
         // A credential dialog is not a running transfer. Drop the sync slot
-        // so the repository now on screen can fetch. The callback sees the
-        // bumped generation and does not retry the hidden checkout.
+        // and close the prompt, so the repository now on screen can fetch.
+        // The callback sees the bumped generation and does not retry the
+        // hidden checkout.
         if self.awaiting_prompt {
             self.job_generation += 1;
             self.release_slot(cx);
+            if let Some(prompt) = self.credential.take() {
+                prompt.abandon(cx);
+            }
+        }
+        if let Some(prompt) = &self.deinit {
+            prompt.update(cx, |prompt, cx| {
+                prompt.dismissed = true;
+                cx.notify();
+            });
         }
     }
 
@@ -375,11 +389,12 @@ impl Panel {
         let url = job.url().to_owned();
         let host = prompt_host(&url, &url);
         let panel = cx.entity().downgrade();
-        fetch_auth::open(&host, window, cx, move |auth, window, cx| {
+        let prompt = fetch_auth::open(&host, window, cx, move |auth, window, cx| {
             let Some(panel) = panel.upgrade() else {
                 return;
             };
             panel.update(cx, |panel, cx| {
+                panel.credential = None;
                 if !job_is_current(started, panel.job_generation) || !panel.active {
                     return;
                 }
@@ -401,6 +416,7 @@ impl Panel {
                 panel.perform(job, Some(auth), window, cx);
             });
         });
+        self.credential = Some(prompt);
     }
 
     fn finish_ok(&mut self, job: &Job, window: &mut Window, cx: &mut Context<Self>) {
@@ -434,60 +450,96 @@ impl Panel {
         if self.busy || window.has_active_dialog(cx) {
             return;
         }
-        let title = fill(locale::submodule("deinit", "title"), "name", &name);
-        let description = locale::submodule("deinit", "description");
         let panel = cx.entity().downgrade();
+        let prompt = cx.new(|_| DeinitPrompt {
+            name: name.clone(),
+            dismissed: false,
+            closing: false,
+            panel: panel.clone(),
+        });
+        self.deinit = Some(prompt.clone());
+        let title = fill(locale::submodule("deinit", "title"), "name", &name);
+        let dismiss = panel.clone();
         ui::open_dialog(window, cx, move |dialog, _, _| {
-            let dismiss = panel.clone();
-            let confirm = panel.clone();
-            let confirmed = name.clone();
+            let dismiss = dismiss.clone();
             dialog
                 .centered()
                 .width(px(420.))
                 .title(title.clone())
-                .child(
-                    div()
-                        .p_3()
-                        .flex()
-                        .flex_col()
-                        .gap_3()
-                        .child(description)
-                        .child(
-                            div()
-                                .flex()
-                                .gap_2()
-                                .justify_end()
-                                .child(ui::button(
-                                    locale::common("cancel"),
-                                    true,
-                                    move |_, window, cx| {
-                                        if let Some(panel) = dismiss.upgrade() {
-                                            let _ = panel;
-                                        }
-                                        window.close_dialog(cx);
-                                    },
-                                ))
-                                .child(ui::danger(ui::button(
-                                    locale::submodule("actions", "deinit"),
-                                    true,
-                                    move |_, window, cx| {
-                                        window.close_dialog(cx);
-                                        if let Some(panel) = confirm.upgrade() {
-                                            panel.update(cx, |panel, cx| {
-                                                panel.start(
-                                                    Job::Deinit {
-                                                        name: confirmed.clone(),
-                                                    },
-                                                    window,
-                                                    cx,
-                                                );
-                                            });
-                                        }
-                                    },
-                                ))),
-                        ),
-                )
+                .on_cancel(move |_, _, cx| {
+                    if let Some(panel) = dismiss.upgrade() {
+                        panel.update(cx, |panel, cx| {
+                            panel.deinit = None;
+                            cx.notify();
+                        });
+                    }
+                    true
+                })
+                .child(prompt.clone())
         });
+    }
+}
+
+struct DeinitPrompt {
+    name: String,
+    dismissed: bool,
+    closing: bool,
+    panel: WeakEntity<Panel>,
+}
+
+impl Render for DeinitPrompt {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.dismissed && !self.closing {
+            self.closing = true;
+            cx.defer_in(window, |_, window, cx| {
+                window.close_dialog(cx);
+            });
+        }
+        let description = locale::submodule("deinit", "description");
+        let name = self.name.clone();
+        let confirm = self.panel.clone();
+        let dismiss = self.panel.clone();
+        div()
+            .p_3()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(description)
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .justify_end()
+                    .child(ui::button(
+                        locale::common("cancel"),
+                        true,
+                        move |_, window, cx| {
+                            if let Some(panel) = dismiss.upgrade() {
+                                panel.update(cx, |panel, cx| {
+                                    panel.deinit = None;
+                                    cx.notify();
+                                });
+                            }
+                            window.close_dialog(cx);
+                        },
+                    ))
+                    .child(ui::danger(ui::button(
+                        locale::submodule("actions", "deinit"),
+                        true,
+                        move |_, window, cx| {
+                            window.close_dialog(cx);
+                            if let Some(panel) = confirm.upgrade() {
+                                panel.update(cx, |panel, cx| {
+                                    if !panel.active {
+                                        return;
+                                    }
+                                    panel.deinit = None;
+                                    panel.start(Job::Deinit { name: name.clone() }, window, cx);
+                                });
+                            }
+                        },
+                    ))),
+            )
     }
 }
 
