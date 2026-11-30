@@ -64,6 +64,10 @@ impl WorkspaceMenu {
         self.focused = None;
     }
 
+    pub(super) fn focus_trigger(&self, window: &mut Window, cx: &mut App) {
+        self.trigger.focus(window, cx);
+    }
+
     fn focus(&mut self, i: Option<usize>, window: &mut Window, cx: &mut App) {
         self.focused = i;
         if let Some(i) = i {

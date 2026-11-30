@@ -249,8 +249,8 @@ impl WorkspaceRepository for SqliteWorkspaceRepo {
     }
 
     fn remove_repo(&self, workspace_id: &str, repo_id: &str) -> Result<()> {
-        let affected = self
-            .conn
+        let tx = self.conn.unchecked_transaction().map_err(map_sqlite_err)?;
+        let affected = tx
             .execute(
                 "DELETE FROM repos WHERE id = ?1 AND workspace_id = ?2",
                 params![repo_id, workspace_id],
@@ -266,7 +266,13 @@ impl WorkspaceRepository for SqliteWorkspaceRepo {
                 ],
             ));
         }
-        Ok(())
+        tx.execute(
+            "UPDATE workspaces SET last_active_repo_id = NULL
+             WHERE id = ?1 AND last_active_repo_id = ?2",
+            params![workspace_id, repo_id],
+        )
+        .map_err(map_sqlite_err)?;
+        tx.commit().map_err(map_sqlite_err)
     }
 
     fn list_repos(&self, workspace_id: &str) -> Result<Vec<RepoRef>> {
@@ -594,12 +600,24 @@ mod tests {
     }
 
     #[test]
-    fn remove_repo_deletes_row() {
+    fn remove_repo_deletes_row_and_clears_its_active_selection() {
         let repo = fresh_repo();
         repo.create(&sample_ws("ws-1", "Default")).unwrap();
         repo.add_repo(&sample_repo("ws-1", "r-1", "/tmp")).unwrap();
+        repo.add_repo(&sample_repo("ws-1", "r-2", "/var")).unwrap();
+        repo.set_active_repo("ws-1", Some("r-2")).unwrap();
         repo.remove_repo("ws-1", "r-1").expect("remove");
+        assert_eq!(
+            repo.get("ws-1")
+                .unwrap()
+                .unwrap()
+                .last_active_repo_id
+                .as_deref(),
+            Some("r-2")
+        );
+        repo.remove_repo("ws-1", "r-2").expect("remove active");
         assert_eq!(repo.list_repos("ws-1").unwrap().len(), 0);
+        assert_eq!(repo.get("ws-1").unwrap().unwrap().last_active_repo_id, None);
     }
 
     #[test]

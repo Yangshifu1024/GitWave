@@ -1,10 +1,35 @@
-//! Confirm removal of a workspace and its catalog entries.
+//! Confirm removal of a workspace or a repository reference.
 use crate::{Workbench, history::icon, locale, ui};
-use gitwave_core::application::{AppContext, delete_workspace};
+use gitwave_core::{
+    application::{AppContext, delete_workspace, use_cases::remove_repo},
+    domain::error::Result,
+};
 use gpui_kit::{component::WindowExt, prelude::*, *};
-use std::cell::Cell;
+use std::{cell::Cell, path::Path};
 
-pub(crate) fn open(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {
+#[derive(Clone)]
+enum Target {
+    Workspace(String),
+    Repository { workspace: String, repo: String },
+}
+
+impl Target {
+    fn remove(self, core: &AppContext) -> Result<()> {
+        match self {
+            Self::Workspace(id) => delete_workspace(core, id),
+            Self::Repository { workspace, repo } => remove_repo(core, workspace, repo),
+        }
+    }
+}
+
+struct Prompt {
+    target: Target,
+    title: String,
+    body: Vec<SharedString>,
+    button: &'static str,
+}
+
+pub(crate) fn open_workspace(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {
     if window.has_active_dialog(cx) {
         return;
     }
@@ -13,14 +38,66 @@ pub(crate) fn open(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App)
         return;
     };
     let workspace = &view.catalog.workspaces[index];
-    let id = workspace.id.clone();
-    let title =
-        locale::commit_message("workspace", "deleteTitle").replace("{{name}}", &workspace.name);
-    let core = view.catalog.context.clone();
+    let prompt = Prompt {
+        target: Target::Workspace(workspace.id.clone()),
+        title: locale::commit_message("workspace", "deleteTitle")
+            .replace("{{name}}", &workspace.name),
+        body: vec![locale::commit_message("workspace", "deleteDescription").into()],
+        button: locale::commit_message("action", "delete"),
+    };
+    show(owner, prompt, window, cx);
+}
+
+pub(crate) fn open_repository(
+    owner: &Entity<Workbench>,
+    workspace: &str,
+    id: &str,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if window.has_active_dialog(cx) {
+        return;
+    }
+    let view = owner.read(cx);
+    let Some(index) = view.workspace.filter(|_| view.catalog.editable) else {
+        return;
+    };
+    let current = &view.catalog.workspaces[index];
+    if current.id != workspace {
+        return;
+    }
+    let Some(repo) = current.repos.iter().find(|repo| repo.id == id) else {
+        return;
+    };
+    let name = Path::new(&repo.path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(&repo.path);
+    let prompt = Prompt {
+        target: Target::Repository {
+            workspace: workspace.to_owned(),
+            repo: id.to_owned(),
+        },
+        title: locale::workspace("remove.title").replace("{{name}}", name),
+        body: vec![
+            locale::workspace("remove.path")
+                .replace("{{path}}", &repo.path)
+                .into(),
+            locale::workspace("remove.refNote").into(),
+            locale::workspace("remove.localNote").into(),
+        ],
+        button: locale::common("remove"),
+    };
+    show(owner, prompt, window, cx);
+}
+
+fn show(owner: &Entity<Workbench>, prompt: Prompt, window: &mut Window, cx: &mut App) {
+    let title = prompt.title.clone();
+    let core = owner.read(cx).catalog.context.clone();
     owner.update(cx, |owner, cx| owner.close_workspace_menu(window, cx));
     let confirmation = cx.new(|_| Confirmation {
         owner: owner.downgrade(),
-        id,
+        prompt,
         core,
         submitting: false,
         closed: false,
@@ -52,7 +129,7 @@ pub(crate) fn open(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App)
         )
         .title(
             div()
-                .id("delete-workspace-heading")
+                .id("catalog-removal-heading")
                 .role(Role::Heading)
                 .track_focus(&focus)
                 .flex()
@@ -60,7 +137,7 @@ pub(crate) fn open(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App)
                 .justify_between()
                 .child(title.clone())
                 .child(
-                    gpui_kit::base::Button::new("close-delete-workspace")
+                    gpui_kit::base::Button::new("close-catalog-removal")
                         .disabled(pending)
                         .accessibility_label(locale::label("Close", "关闭"))
                         .size(px(24.))
@@ -80,7 +157,7 @@ pub(crate) fn open(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App)
 
 struct Confirmation {
     owner: WeakEntity<Workbench>,
-    id: String,
+    prompt: Prompt,
     core: AppContext,
     submitting: bool,
     closed: bool,
@@ -97,19 +174,43 @@ impl Confirmation {
         cx.notify();
 
         let core = self.core.clone();
-        let id = self.id.clone();
-        let target = id.clone();
+        let target = self.prompt.target.clone();
+        let pending = target.clone();
         let owner = self.owner.clone();
         let operation = cx
             .background_executor()
-            .spawn(async move { delete_workspace(&core, target) });
+            .spawn(async move { pending.remove(&core) });
         cx.spawn_in(window, async move |confirmation, cx| {
             match operation.await {
                 Ok(()) => {
                     _ = cx.update(|window, cx| {
-                        _ = owner.update(cx, |owner, cx| owner.workspace_removed(&id, cx));
+                        let removed_repository = matches!(&target, Target::Repository { .. });
+                        _ = owner.update(cx, |owner, cx| match target {
+                            Target::Workspace(id) => owner.workspace_removed(&id, cx),
+                            Target::Repository { workspace, repo } => {
+                                owner.repository_removed(&workspace, &repo, cx)
+                            }
+                        });
                         _ = confirmation
                             .update(cx, |confirmation, cx| confirmation.close(window, cx));
+                        if removed_repository {
+                            window.on_next_frame(move |window, _| {
+                                // The first frame callback precedes drawing. Inspect the
+                                // focus tree after the tab and dialog have left it.
+                                window.on_next_frame(move |window, cx| {
+                                    if !window.has_active_dialog(cx)
+                                        && !window
+                                            .focused(cx)
+                                            .is_some_and(|focus| focus.is_rendered(window))
+                                        && let Some(owner) = owner.upgrade()
+                                    {
+                                        owner.update(cx, |owner, cx| {
+                                            owner.menu.focus_trigger(window, cx)
+                                        });
+                                    }
+                                });
+                            });
+                        }
                     });
                 }
                 Err(error) => {
@@ -144,11 +245,17 @@ impl Render for Confirmation {
             .flex()
             .flex_col()
             .gap_3()
-            .child(locale::commit_message("workspace", "deleteDescription"))
+            .children(
+                self.prompt
+                    .body
+                    .iter()
+                    .cloned()
+                    .map(|line| div().child(line)),
+            )
             .when_some(self.error.as_ref(), |dialog, error| {
                 dialog.child(
                     div()
-                        .id("delete-workspace-error")
+                        .id("catalog-removal-error")
                         .role(Role::Alert)
                         .text_color(rgb(0xc23d43))
                         .child(error.clone()),
@@ -168,7 +275,7 @@ impl Render for Confirmation {
                     )
                     .child(
                         ui::danger(ui::button(
-                            locale::commit_message("action", "delete"),
+                            self.prompt.button,
                             !self.submitting,
                             cx.listener(|dialog, _, window, cx| dialog.submit(window, cx)),
                         ))

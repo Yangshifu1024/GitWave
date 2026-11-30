@@ -8,6 +8,7 @@ enum Change {
     Split(Divider, f32),
     Selection(String, Option<String>),
     ForgetWorkspace(String),
+    ForgetRepo(String, String),
     ExternalTool(ExternalTool, String),
 }
 
@@ -112,6 +113,15 @@ impl Preferences {
                                     eprintln!("Forget preview workspace: {error}");
                                 }
                             }
+                            Change::ForgetRepo(workspace, repo) => {
+                                if let Err(error) = db.execute(
+                                    "UPDATE workspace_history SET repo = NULL
+                                     WHERE workspace = ?1 AND repo = ?2",
+                                    (&workspace, &repo),
+                                ) {
+                                    eprintln!("Forget preview repository: {error}");
+                                }
+                            }
                             Change::ExternalTool(kind, tool) => {
                                 if let Err(error) = db.execute(
                                     "INSERT INTO external_tools(kind,tool) VALUES(?1,?2)
@@ -156,6 +166,16 @@ impl Preferences {
         self.last_repos.get(workspace)?.as_deref()
     }
 
+    pub(crate) fn restore_repo<'a>(
+        &'a self,
+        workspace: &str,
+        original: Option<&'a str>,
+    ) -> Option<&'a str> {
+        self.last_repos
+            .get(workspace)
+            .map_or(original, Option::as_deref)
+    }
+
     pub(crate) fn external_tool(&self, kind: ExternalTool) -> Option<&str> {
         self.external_tools.get(&kind).map(String::as_str)
     }
@@ -187,6 +207,15 @@ impl Preferences {
             self.last_workspace = None;
         }
         self.send(Change::ForgetWorkspace(workspace.to_owned()));
+    }
+
+    pub(crate) fn forget_repo(&mut self, workspace: &str, repo: &str) {
+        if let Some(saved) = self.last_repos.get_mut(workspace)
+            && saved.as_deref() == Some(repo)
+        {
+            *saved = None;
+            self.send(Change::ForgetRepo(workspace.to_owned(), repo.to_owned()));
+        }
     }
 }
 
@@ -302,6 +331,29 @@ mod tests {
         assert_eq!(prefs.last_workspace, None);
         assert_eq!(prefs.last_repo("other"), Some("beacon"));
         assert_eq!(prefs.last_repo("removed"), None);
+    }
+
+    #[test]
+    fn forgetting_a_repository_keeps_the_current_workspace_and_newer_selections() {
+        let root = tempfile::tempdir().unwrap();
+        let catalog = root.path().join("catalog.db");
+        std::fs::File::create(&catalog).unwrap();
+        let layout = root.path().join("layout.db");
+        let mut prefs = Preferences::open(&layout, &catalog, None).unwrap();
+        prefs.remember("earlier", Some("removed"));
+        prefs.remember("current", Some("selected"));
+        prefs.forget_repo("earlier", "removed");
+        prefs.forget_repo("current", "older");
+        drop(prefs);
+
+        let prefs = Preferences::open(&layout, &catalog, None).unwrap();
+        assert_eq!(prefs.last_workspace.as_deref(), Some("current"));
+        assert_eq!(prefs.last_repo("earlier"), None);
+        assert_eq!(
+            prefs.restore_repo("earlier", Some("old-catalog-selection")),
+            None
+        );
+        assert_eq!(prefs.last_repo("current"), Some("selected"));
     }
 
     #[test]

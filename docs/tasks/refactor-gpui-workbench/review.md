@@ -1348,7 +1348,7 @@ macOS 按活动工作区更新菜单可用性，实际平台验收待执行。Li
 
 ## 第一百七十二步 · 删除工作区并保留仓库
 
-Workspace 的 Delete 为活动工作区打开原版确认说明。确认按打开时的 ID 调用共享 Core，移除工作区及其仓库记录。成功后清空活动选择并保留其余工作区的会话和上次仓库。独立偏好表持久化空选择，已有预览偏好迁移后继续恢复原工作区。[确认框](../../../src-gpui/src/workspace_delete.rs) · [偏好](../../../src-gpui/src/preferences.rs)
+Workspace 的 Delete 为活动工作区打开原版确认说明。确认按打开时的 ID 调用共享 Core，移除工作区及其仓库记录。成功后清空活动选择并保留其余工作区的会话和上次仓库。独立偏好表持久化空选择，已有预览偏好迁移后继续恢复原工作区。[确认框](../../../src-gpui/src/catalog_remove.rs) · [偏好](../../../src-gpui/src/preferences.rs)
 
 Linux 原版与 GPUI 的回放覆盖未选工作区、Esc 取消、确认、重启后的空选择，以及切回其他工作区时恢复 Aurora。SQLite 中仅移除了目标工作区和它的仓库引用。四个夹具仓库的文件校验值、HEAD、index、配置和工作树状态保持一致，GPUI 的稳定版数据库校验值也保持一致。[原版确认](linux-workspace-delete/tauri-confirm-form.png) · [GPUI 确认](linux-workspace-delete/gpui-confirm-form.png) · [重启后的选择](linux-workspace-delete/gpui-restart-no-selection.png) · [回放数据](linux-workspace-delete/result.json)
 
@@ -1457,3 +1457,11 @@ Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端
 ## 第一百八十四步 · 原版仓库移除基准
 
 Linux 原版的仓库标签可通过右键菜单打开移除确认，表单显示目标名称和路径。Esc 关闭表单并保留当前选择。移除活动仓库 Beacon 后自动打开同一工作区的 Atlas。移除最后一个仓库后保留工作区并写入空选中项。回放核对了本地仓库目录、HEAD、index 和工作树状态。[原版确认](linux-repository-remove-baseline/tauri-remove-active-confirmation.png) · [后续选择](linux-repository-remove-baseline/tauri-remaining-repository-selected.png) · [空工作区](linux-repository-remove-baseline/tauri-removed-last-repository.png) · [回放数据](linux-repository-remove-baseline/result.json)
+
+## 第一百八十五步 · GPUI 仓库移除
+
+仓库标签的右键菜单打开移除确认。后台按确认时的工作区和仓库 ID 移除目录库引用，SQLite 同时清空指向该仓库的旧选中项。GPUI 保留其他仓库会话，移除活动仓库后重新检查剩余路径并选择首个可用仓库，移除最后一个后保存空选中项。标签重排后会显示当前活动标签，失效的对话框恢复焦点回到工作区选择器。[目录库操作](../../../src-tauri/core/src/infrastructure/persistence/workspace_repo.rs) · [确认对话框](../../../src-gpui/src/catalog_remove.rs) · [标签与会话选择](../../../src-gpui/src/main.rs)
+
+Linux 回放核对了取消、移除活动仓库、移除最后一个仓库、空选中项持久化、本地 HEAD、索引、工作树状态和稳定版数据库。macOS 和 Windows 的桌面对照待执行。[移除确认](linux-repository-remove/gpui-remove-active-confirmation.png) · [后续选择](linux-repository-remove/gpui-remaining-repository-selected.png) · [空工作区](linux-repository-remove/gpui-removed-last-repository.png) · [回放数据](linux-repository-remove/result.json)
+
+另验证移除排在前面的非活动标签会保留当前仓库，以及工作区删除期间的 Fetch、清空工作区选择后的重启恢复和其他工作区的上次选中项。Linux `make check` 及 GPUI 构建、Clippy 和测试通过。前端 417 项、Core 534 项、GPUI 36 项通过，2 项 Core 测试按配置跳过。[非活动标签回放](linux-repository-remove/gpui-active-repository-preserved.png)

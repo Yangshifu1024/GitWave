@@ -1,13 +1,25 @@
 //! The repository tab strip keeps the active item in view and pages through overflow.
-use crate::{Workbench, commit_header, data, history::icon};
-use gitwave_core::domain::workspace::RepoStatus;
-use gpui_kit::{component::tooltip::Tooltip, prelude::*, *};
+use crate::{Workbench, catalog_remove, commit_header, context_menu, data, history::icon, locale};
+use gitwave_core::domain::workspace::{RepoStatus, Workspace};
+use gpui_kit::{
+    component::{WindowExt, tooltip::Tooltip},
+    prelude::*,
+    *,
+};
 use std::{collections::HashSet, path::Path, time::Instant};
 
 struct Motion {
     start: Instant,
     from: Pixels,
     to: Pixels,
+}
+
+struct RepoMenu {
+    menu: context_menu::Menu<1>,
+    workspace: String,
+    repo: String,
+    label: SharedString,
+    restore_focus: Option<FocusHandle>,
 }
 
 #[derive(Default)]
@@ -19,6 +31,7 @@ pub(super) struct RepoTabs {
     visited: HashSet<usize>,
     restore_offset: Option<Pixels>,
     reveal_repo: Option<String>,
+    menu: Option<RepoMenu>,
 }
 
 impl RepoTabs {
@@ -29,6 +42,7 @@ impl RepoTabs {
             .then(|| self.scroll.offset().x);
         self.motion = None;
         self.reveal_repo = None;
+        self.menu = None;
         self.edges = [false; 2];
         self.scroll = ScrollHandle::new();
     }
@@ -47,6 +61,10 @@ impl RepoTabs {
             .drain()
             .filter_map(|index| data::workspace_index_after_removal(index, removed))
             .collect();
+    }
+
+    pub fn clear_menu(&mut self) {
+        self.menu = None;
     }
 
     fn move_to(&mut self, x: Pixels) {
@@ -99,6 +117,60 @@ impl RepoTabs {
 }
 
 impl Workbench {
+    fn tab_by_id(&self, workspace: &str, repo: &str) -> Option<(&Workspace, usize)> {
+        if self.opening.is_some() {
+            return None;
+        }
+        let selected = &self.catalog.workspaces[self.workspace?];
+        if selected.id != workspace {
+            return None;
+        }
+        Some((
+            selected,
+            selected.repos.iter().position(|item| item.id == repo)?,
+        ))
+    }
+
+    fn close_repo_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(menu) = self.tabs.menu.take() {
+            if let Some(focus) = menu.restore_focus {
+                focus.focus(window, cx);
+            }
+            cx.notify();
+        }
+    }
+
+    pub(super) fn render_repo_menu(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let selected = self.tabs.menu.as_ref()?;
+        self.tab_by_id(&selected.workspace, &selected.repo)?;
+        let close = cx.weak_entity();
+        let action = close.clone();
+        let workspace = selected.workspace.clone();
+        let repo = selected.repo.clone();
+        Some(selected.menu.render(
+            "repository-tab-menu",
+            selected.label.clone(),
+            [context_menu::Item {
+                action: (),
+                label: locale::common("remove").into(),
+                icon: "trash",
+                enabled: true,
+                dangerous: true,
+                disabled_hint: None,
+                separator_before: false,
+            }],
+            move |window, cx| {
+                _ = close.update(cx, |view, cx| view.close_repo_menu(window, cx));
+            },
+            move |(), window, cx| {
+                if let Some(owner) = action.upgrade() {
+                    owner.update(cx, |view, cx| view.close_repo_menu(window, cx));
+                    catalog_remove::open_repository(&owner, &workspace, &repo, window, cx);
+                }
+            },
+        ))
+    }
+
     pub(super) fn repo_tabs(&mut self, window: &Window, cx: &Context<Self>) -> Div {
         self.tabs.tick(window);
         let mut tabs = gpui_kit::base::Tabs::new("repos")
@@ -123,7 +195,6 @@ impl Workbench {
             .filter(|_| self.opening.is_none())
             .map(|i| &self.catalog.workspaces[i])
         {
-            let count = ws.repos.len();
             for (i, repo) in ws.repos.iter().enumerate() {
                 let name = repo
                     .nickname
@@ -150,8 +221,12 @@ impl Workbench {
                 } else {
                     repo.path.clone()
                 };
+                let keyboard = (ws.id.clone(), repo.id.clone());
+                let click = keyboard.clone();
+                let menu = keyboard.clone();
+                let menu_label = SharedString::from(name.to_owned());
                 tabs = tabs.child(
-                    gpui_kit::base::Tab::new(("repo", i))
+                    gpui_kit::base::Tab::new(SharedString::from(format!("repo-{}", repo.id)))
                         .selected(self.active == Some(i))
                         .accessibility_label(label)
                         .flex_none()
@@ -174,6 +249,11 @@ impl Workbench {
                             if event.keystroke.modifiers.modified() {
                                 return;
                             }
+                            let Some((workspace, i)) = view.tab_by_id(&keyboard.0, &keyboard.1)
+                            else {
+                                return;
+                            };
+                            let count = workspace.repos.len();
                             let rtl = gpui_kit::base::LayoutDirection::global(cx).is_rtl();
                             let next = match event.keystroke.key.as_str() {
                                 "left" if rtl => (i + 1) % count,
@@ -187,6 +267,33 @@ impl Workbench {
                             cx.notify();
                             view.select_repo(next, cx);
                         }))
+                        .when(self.catalog.editable, |tab| {
+                            tab.on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |view, event: &MouseDownEvent, window, cx| {
+                                    if window.has_active_dialog(cx)
+                                        || view.tab_by_id(&menu.0, &menu.1).is_none()
+                                    {
+                                        return;
+                                    }
+                                    view.close_workspace_menu(window, cx);
+                                    if let Some(active) = view.active_repo().cloned() {
+                                        active.update(cx, |view, cx| view.clear_history_menu(cx));
+                                    }
+                                    let restore_focus = window.focused(cx);
+                                    view.tabs.menu = Some(RepoMenu {
+                                        menu: context_menu::Menu::open(event.position, window, cx),
+                                        workspace: menu.0.clone(),
+                                        repo: menu.1.clone(),
+                                        label: menu_label.clone(),
+                                        restore_focus,
+                                    });
+                                    window.prevent_default();
+                                    cx.stop_propagation();
+                                    cx.notify();
+                                }),
+                            )
+                        })
                         .when(missing, |d| {
                             d.child(
                                 div()
@@ -199,9 +306,11 @@ impl Workbench {
                             )
                         })
                         .on_click(cx.listener(move |view, _, _, cx| {
-                            view.tabs.reveal(i, false);
-                            cx.notify();
-                            view.select_repo(i, cx);
+                            if let Some((_, index)) = view.tab_by_id(&click.0, &click.1) {
+                                view.tabs.reveal(index, false);
+                                cx.notify();
+                                view.select_repo(index, cx);
+                            }
                         })),
                 );
             }

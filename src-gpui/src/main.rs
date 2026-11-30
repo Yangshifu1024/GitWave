@@ -3,6 +3,7 @@
 mod branch_metadata;
 mod branch_panel;
 mod branch_switch;
+mod catalog_remove;
 mod command_palette;
 mod commit_header;
 mod composer;
@@ -48,7 +49,6 @@ mod stash_panel;
 mod status;
 mod tag_manager;
 mod ui;
-mod workspace_delete;
 mod workspace_edit;
 mod workspace_menu;
 mod workspace_transfer;
@@ -82,7 +82,7 @@ struct Workbench {
     active: Option<usize>,
     opening: Option<Task<()>>,
     // Entities survive tab switches. A result for Atlas can only update Atlas.
-    sessions: HashMap<(usize, usize), Entity<RepoView>>,
+    sessions: HashMap<String, Entity<RepoView>>,
 }
 
 impl Workbench {
@@ -137,8 +137,7 @@ impl Workbench {
             .layout
             .read(cx)
             .prefs
-            .last_repo(&ws.id)
-            .or(ws.last_active_repo_id.as_deref())
+            .restore_repo(&ws.id, ws.last_active_repo_id.as_deref())
             .map(str::to_owned);
         self.layout.update(cx, |layout, _| {
             layout.prefs.remember(&ws.id, target.as_deref())
@@ -163,6 +162,7 @@ impl Workbench {
                     repo.status = status;
                 }
                 if let Some(repo) = data::restored_repo(&ws.repos, target.as_deref()) {
+                    v.tabs.reveal_when_ready(ws.repos[repo].id.clone());
                     v.select_repo(repo, cx);
                 } else {
                     v.layout
@@ -192,7 +192,8 @@ impl Workbench {
     }
 
     fn active_repo(&self) -> Option<&Entity<RepoView>> {
-        self.sessions.get(&(self.workspace?, self.active?))
+        let workspace = self.catalog.workspaces.get(self.workspace?)?;
+        self.sessions.get(&workspace.repos.get(self.active?)?.id)
     }
 
     fn workspace_created(&mut self, workspace: Workspace, cx: &mut Context<Self>) {
@@ -283,20 +284,9 @@ impl Workbench {
         self.workspace = self
             .workspace
             .and_then(|index| data::workspace_index_after_removal(index, removed));
-        self.catalog.workspaces.remove(removed);
-        self.sessions = self
-            .sessions
-            .drain()
-            .filter_map(|((workspace, repo), view)| {
-                if let Some(index) = data::workspace_index_after_removal(workspace, removed) {
-                    Some(((index, repo), view))
-                } else {
-                    // An active operation still needs its owner to report and clear the status.
-                    status::retain_sync_owner(view.into(), cx);
-                    None
-                }
-            })
-            .collect();
+        for repo in self.catalog.workspaces.remove(removed).repos {
+            self.release_repo_session(&repo.id, cx);
+        }
         self.menu.remove_workspace(removed);
         self.tabs.remove_workspace(removed);
         self.layout
@@ -310,12 +300,61 @@ impl Workbench {
         cx.notify();
     }
 
+    fn repository_removed(&mut self, workspace: &str, id: &str, cx: &mut Context<Self>) {
+        let Some(index) = self
+            .catalog
+            .workspaces
+            .iter()
+            .position(|ws| ws.id == workspace)
+        else {
+            return;
+        };
+        let Some(removed) = self.catalog.workspaces[index]
+            .repos
+            .iter()
+            .position(|r| r.id == id)
+        else {
+            return;
+        };
+        let selected = self.workspace == Some(index);
+        if selected && self.active == Some(removed) {
+            self.deactivate(cx);
+        }
+        let ws = &mut self.catalog.workspaces[index];
+        ws.repos.remove(removed);
+        if ws.last_active_repo_id.as_deref() == Some(id) {
+            ws.last_active_repo_id = None;
+        }
+        self.layout
+            .update(cx, |layout, _| layout.prefs.forget_repo(workspace, id));
+        self.release_repo_session(id, cx);
+        if selected {
+            self.opening = None;
+            if let Some(active) = self.active.as_mut() {
+                *active -= usize::from(*active > removed);
+                self.tabs
+                    .reveal_when_ready(self.catalog.workspaces[index].repos[*active].id.clone());
+            } else if self.catalog.workspaces[index].repos.is_empty() {
+                self.layout
+                    .update(cx, |layout, _| layout.prefs.remember(workspace, None));
+            } else {
+                self.select_workspace(index, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn release_repo_session(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(view) = self.sessions.remove(id) {
+            // A background operation still needs its owner to settle and clear the status.
+            status::retain_sync_owner(view.into(), cx);
+        }
+    }
+
     fn deactivate(&mut self, cx: &mut Context<Self>) {
-        if let Some(view) = self
-            .active
-            .take()
-            .and_then(|i| self.sessions.get(&(self.workspace?, i)))
-        {
+        let view = self.active_repo().cloned();
+        self.active = None;
+        if let Some(view) = view {
             view.update(cx, |v, cx| v.deactivate(cx));
             if self.layout.read(cx).focused {
                 self.layout.update(cx, |layout, cx| {
@@ -345,7 +384,7 @@ impl Workbench {
         self.layout.update(cx, |layout, _| {
             layout.prefs.remember(&ws.id, Some(&repo.id))
         });
-        let view = self.sessions.entry((workspace, index)).or_insert_with(|| {
+        let view = self.sessions.entry(repo.id.clone()).or_insert_with(|| {
             let target = Repository {
                 core: self.catalog.context.clone(),
                 workspace: ws.id.clone(),
@@ -575,6 +614,12 @@ impl Render for Workbench {
                 .as_ref()
                 .and_then(|view| view.read(cx).render_workbench_menu(cx))
         };
+        let repo_menu = if window.has_active_dialog(cx) {
+            self.tabs.clear_menu();
+            None
+        } else {
+            self.render_repo_menu(cx)
+        };
         div()
             .size_full()
             .flex()
@@ -601,6 +646,7 @@ impl Render for Workbench {
             )
             .children(self.workspace_menu_backdrop(cx))
             .children(workbench_menu)
+            .children(repo_menu)
     }
 }
 
@@ -720,7 +766,7 @@ fn main() -> Result<()> {
                     &workbench,
                     window,
                     cx,
-                    workspace_delete::open,
+                    catalog_remove::open_workspace,
                 );
                 register_workbench_action::<repository_add::AddLocalRepositories>(
                     &workbench,
