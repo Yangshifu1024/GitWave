@@ -5378,6 +5378,138 @@ mod tests {
     }
 
     #[test]
+    fn interactive_rebase_plan_is_bound_to_the_selected_repo_and_both_ref_chains() {
+        use crate::application::branch_checkout::rebase::prepare_interactive_rebase;
+        use crate::infrastructure::git::test_helpers::build_linear_repo;
+
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Interactive rebase plan".into()).unwrap();
+        let (path, repo) = build_linear_repo(3);
+        let (other_path, other) = build_linear_repo(1);
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let other_ref = add_local_repo(
+            &ctx,
+            workspace.id.clone(),
+            other_path.to_string_lossy().into(),
+        )
+        .unwrap();
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        let parent = head.parent(0).unwrap();
+        let base = parent.parent_id(0).unwrap();
+        for branch in ["refs/heads/base", "refs/heads/same-base"] {
+            repo.reference(branch, base, false, "fixture").unwrap();
+        }
+        repo.reference_symbolic("refs/heads/upstream", "refs/heads/base", false, "fixture")
+            .unwrap();
+        other
+            .reference(
+                "refs/heads/upstream",
+                other.refname_to_id("HEAD").unwrap(),
+                false,
+                "fixture",
+            )
+            .unwrap();
+        let mut index = repo.index().unwrap();
+        index.read_tree(&head.tree().unwrap()).unwrap();
+        index.write().unwrap();
+        drop(index);
+        let original_index = fs::read(repo.path().join("index")).unwrap();
+        set_active_repo(&ctx, workspace.id.clone(), Some(other_ref.id)).unwrap();
+
+        let plan =
+            prepare_interactive_rebase(&ctx, &workspace.id, &selected.id, "upstream").unwrap();
+        let todo_ids: Vec<_> = plan.todos().iter().map(|todo| todo.oid.as_str()).collect();
+        assert_eq!(todo_ids, [parent.id().to_string(), head.id().to_string()]);
+        plan.recheck(&ctx).unwrap();
+
+        let shallow_file = repo.path().join("shallow");
+        fs::write(&shallow_file, format!("{}\n", head.id())).unwrap();
+        assert_eq!(
+            plan.recheck(&ctx).unwrap_err().code(),
+            codes::git::IREBASE_TARGET_CHANGED
+        );
+        let shallow =
+            prepare_interactive_rebase(&ctx, &workspace.id, &selected.id, "upstream").unwrap();
+        assert_eq!(shallow.todos().len(), 1);
+        fs::remove_file(shallow_file).unwrap();
+        assert_eq!(
+            shallow.recheck(&ctx).unwrap_err().code(),
+            codes::git::IREBASE_TARGET_CHANGED
+        );
+        plan.recheck(&ctx).unwrap();
+        drop(shallow);
+
+        repo.reference_symbolic(
+            "refs/heads/upstream",
+            "refs/heads/same-base",
+            true,
+            "external change",
+        )
+        .unwrap();
+        assert_eq!(
+            plan.recheck(&ctx).unwrap_err().code(),
+            codes::git::IREBASE_TARGET_CHANGED
+        );
+        repo.reference_symbolic(
+            "refs/heads/upstream",
+            "refs/heads/base",
+            true,
+            "restore fixture",
+        )
+        .unwrap();
+        plan.recheck(&ctx).unwrap();
+
+        let signature = repo.signature().unwrap();
+        repo.tag(
+            "tagged-base",
+            &repo.find_object(base, None).unwrap(),
+            &signature,
+            "base",
+            false,
+        )
+        .unwrap();
+        repo.reference_symbolic(
+            "refs/heads/tag-alias",
+            "refs/tags/tagged-base",
+            false,
+            "fixture",
+        )
+        .unwrap();
+        let tagged =
+            prepare_interactive_rebase(&ctx, &workspace.id, &selected.id, "tag-alias").unwrap();
+        assert_eq!(
+            tagged
+                .todos()
+                .iter()
+                .map(|todo| todo.oid.as_str())
+                .collect::<Vec<_>>(),
+            todo_ids
+        );
+        drop(tagged);
+
+        repo.reference("refs/heads/same-head", head.id(), false, "fixture")
+            .unwrap();
+        repo.set_head("refs/heads/same-head").unwrap();
+        assert_eq!(
+            plan.recheck(&ctx).unwrap_err().code(),
+            codes::git::IREBASE_TARGET_CHANGED
+        );
+        assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), head.id());
+        assert_eq!(fs::read(repo.path().join("index")).unwrap(), original_index);
+        assert_eq!(
+            other.refname_to_id("HEAD").unwrap(),
+            other.refname_to_id("refs/heads/upstream").unwrap()
+        );
+        assert!(!repo.path().join("gitwave-interactive-rebase.json").exists());
+
+        drop((plan, parent, head));
+        drop((repo, other));
+        fs::remove_dir_all(path).unwrap();
+        fs::remove_dir_all(other_path).unwrap();
+    }
+
+    #[test]
     fn prepared_rewrites_follow_locked_branch_aliases_and_preserve_their_links() {
         use crate::application::branch_checkout::commit_rewrite::{
             prepare_cherry_pick, prepare_revert, rewrite_prepared,

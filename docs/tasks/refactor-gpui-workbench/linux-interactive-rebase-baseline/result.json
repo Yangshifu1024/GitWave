@@ -1,0 +1,26 @@
+{
+  "baseline": "a9a71f62a3b30109906841fffe7035805f593e0b",
+  "window_px": [
+    1200,
+    920
+  ],
+  "scale": 1,
+  "upstream": "rebase-target",
+  "cancel_restored": true,
+  "todos_oldest_first": [
+    "maple",
+    "poplar"
+  ],
+  "keyboard_order": [
+    "poplar",
+    "maple"
+  ],
+  "replayed_subjects": [
+    "Add poplar fixture",
+    "Add maple fixture"
+  ],
+  "same_tree": true,
+  "upstream_unchanged": true,
+  "clean": true,
+  "pause_absent": true
+}

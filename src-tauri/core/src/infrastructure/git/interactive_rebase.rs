@@ -165,7 +165,14 @@ pub fn plan_interactive_rebase(
         .target()
         .ok_or_else(|| AppError::protocol(codes::git::HEAD_UNBORN, "HEAD is unborn"))?;
     let upstream_oid = resolve_upstream(repo, upstream)?;
+    plan_between(repo, our_oid, upstream_oid)
+}
 
+pub(crate) fn plan_between(
+    repo: &Repository,
+    our_oid: Oid,
+    upstream_oid: Oid,
+) -> Result<Vec<InteractiveRebaseTodo>> {
     if our_oid == upstream_oid {
         return Ok(Vec::new());
     }

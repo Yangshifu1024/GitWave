@@ -221,6 +221,9 @@ pub const CLEANUP_PAUSE: &str = "git.pause_cleanup";
 /// 回放冲突已自动回滚（abort）：仓库已恢复原状，没有真实冲突需要解决。
 pub const IREBASE_AUTO_ABORTED: &str = "git.irebase_auto_aborted";
 
+/// 交互式变基确认时，工作树、当前引用或上游引用已变化。
+pub const IREBASE_TARGET_CHANGED: &str = "git.irebase_target_changed";
+
 /// 不能对 todo 列表的第一个提交执行 squash/fixup。
 pub const SQUASH_FIRST_COMMIT: &str = "git.squash_first_commit";
 

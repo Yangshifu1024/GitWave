@@ -5,7 +5,7 @@ use std::{
     collections::BTreeSet,
     fs,
     io::ErrorKind,
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
 };
 
 use git2::{
@@ -14,6 +14,7 @@ use git2::{
 use reflog::ReflogAppend;
 
 use super::changes::updates_gitlink;
+use super::reference_chain::{require_git_file, ReferenceChain};
 use super::{
     checkout_block, checkout_error, commit_signature, filesystem_error, lock_reflog, restore_index,
     selected_repo_path, undo_checkout_paths, workspace_sync_lock, AppContext, Changes,
@@ -40,7 +41,7 @@ pub struct CommitRewritePlan {
     repo_id: String,
     path: String,
     directory: CheckoutDirectory,
-    head: RewriteHead,
+    head: ReferenceChain,
     source: Oid,
     rewrite: Rewrite,
 }
@@ -71,41 +72,6 @@ impl Rewrite {
             Self::CherryPick => errors::CHERRY_PICK_BLOCKED,
             Self::Revert => errors::REVERT_BLOCKED,
         }
-    }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct RewriteHead {
-    branch_chain: Vec<String>,
-    tip: Oid,
-}
-
-impl RewriteHead {
-    fn read(repo: &Repository, rewrite: Rewrite) -> Result<Self> {
-        require_git_file(repo.path(), &repo.path().join("HEAD"))?;
-        let mut reference = repo.find_reference("HEAD")?;
-        let mut branch_chain = Vec::new();
-        for _ in 0..=16 {
-            let Some(target) = reference.symbolic_target_bytes() else {
-                return Ok(Self {
-                    branch_chain,
-                    tip: reference.target().ok_or_else(|| rewrite.changed())?,
-                });
-            };
-            let name = std::str::from_utf8(target).map_err(|_| rewrite.changed())?;
-            if !name.starts_with("refs/heads/") || branch_chain.iter().any(|branch| branch == name)
-            {
-                return Err(rewrite.changed());
-            }
-            require_git_file(repo.commondir(), &repo.commondir().join(name))?;
-            branch_chain.push(name.to_owned());
-            reference = repo.find_reference(name)?;
-        }
-        Err(rewrite.changed())
-    }
-
-    fn terminal_branch(&self) -> Option<&str> {
-        self.branch_chain.last().map(String::as_str)
     }
 }
 
@@ -152,7 +118,9 @@ impl CommitRewritePlan {
     }
 
     fn check_head(&self, repo: &Repository) -> Result<()> {
-        if !RewriteHead::read(repo, self.rewrite).is_ok_and(|head| head == self.head) {
+        if !ReferenceChain::read(repo, "HEAD", || self.rewrite.changed())
+            .is_ok_and(|head| head == self.head)
+        {
             return Err(self.rewrite.changed());
         }
         Ok(())
@@ -202,7 +170,7 @@ fn prepare_rewrite(
         repo_id: repo_id.to_owned(),
         path,
         directory: CheckoutDirectory::read(&repo)?,
-        head: RewriteHead::read(&repo, rewrite)?,
+        head: ReferenceChain::read(&repo, "HEAD", || rewrite.changed())?,
         source,
         rewrite,
     })
@@ -349,7 +317,7 @@ pub fn rewrite_prepared(ctx: &AppContext, plan: &CommitRewritePlan) -> Result<St
     let mut attempted_publication = false;
     let published = (|| -> Result<()> {
         plan.open_checked(ctx)?;
-        if RewriteHead::read(&refs, plan.rewrite)? != plan.head {
+        if ReferenceChain::read(&refs, "HEAD", || plan.rewrite.changed())? != plan.head {
             return Err(plan.rewrite.changed());
         }
         check_operation(&repo, plan.rewrite)?;
@@ -417,38 +385,6 @@ fn check_operation(repo: &Repository, rewrite: Rewrite) -> Result<()> {
             Rewrite::Revert => "Finish the current Git operation before reverting.",
         };
         return Err(AppError::protocol(rewrite.blocked_code(), message));
-    }
-    Ok(())
-}
-
-fn require_git_file(root: &Path, path: &Path) -> Result<()> {
-    let invalid = |path: &Path| {
-        filesystem_error(std::io::Error::new(
-            ErrorKind::InvalidInput,
-            format!("Unexpected Git metadata path: {}", path.display()),
-        ))
-    };
-    let relative = path.strip_prefix(root).map_err(|_| invalid(path))?;
-    let mut current = root.to_owned();
-    let mut components = relative.components().peekable();
-    while let Some(component) = components.next() {
-        let Component::Normal(name) = component else {
-            return Err(invalid(path));
-        };
-        current.push(name);
-        let entry = match fs::symlink_metadata(&current) {
-            Ok(entry) => entry,
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(filesystem_error(error)),
-        };
-        let expected_type = if components.peek().is_some() {
-            entry.is_dir()
-        } else {
-            entry.is_file()
-        };
-        if !expected_type {
-            return Err(invalid(&current));
-        }
     }
     Ok(())
 }

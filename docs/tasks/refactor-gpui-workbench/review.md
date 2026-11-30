@@ -1085,3 +1085,11 @@ Changes 根据所选分组解析版本。暂存侧比较 HEAD 和 index 的 blob
 Linux 回放让 `picture.png` 同时出现在 Staged 和 Unstaged。两端分别显示绿 → 紫与紫 → 橙。将工作树 PNG 替换成同为 228 字节的蓝图后，两端刷新为紫 → 蓝，HEAD 和 index 的文件字节保持一致。未跟踪 BMP 显示新增，删除的 PNG 显示旧图及删除标记。[暂存](linux-image-worktree/gpui-staged.png) · [未暂存](linux-image-worktree/gpui-unstaged.png) · [外部修改后](linux-image-worktree/gpui-worktree-reloaded.png) · [双端回放数据](linux-image-worktree/result.json)
 
 GPUI 从 Atlas 切到 Beacon 后不再显示 Atlas 的图片，返回 Atlas 后恢复原文件和未暂存分组。Linux 普通文本的单文件、多选、批量暂存与取消暂存双端回归通过，预览目录数据库保持一致。项目 `make check`、GPUI 格式检查、构建、Clippy 和 27 项原生单测通过。复杂 SVG 与三平台精确界面对照待验收。[切换 Beacon](linux-image-worktree/gpui-beacon-after-switch.png) · [恢复 Atlas](linux-image-worktree/gpui-atlas-restored.png)
+
+## 第一百四十二步 · 交互式 rebase 基准与仓库绑定
+
+Linux 原版在 `main` 上选择 `rebase-target`，按从旧到新显示 Maple、Poplar 两笔独立提交。焦点在第一行时用 Alt+Down 将 Poplar 移到前面。按 Esc 取消后，HEAD、分支引用和工作树状态一致。重新打开、重排并确认后，提交按 Poplar、Maple 的顺序生成。HEAD 仍在 `main`，最终文件树和上游引用一致，工作树干净，暂停文件不存在。[原版待办](linux-interactive-rebase-baseline/tauri-todo.png) · [键盘重排](linux-interactive-rebase-baseline/tauri-keyboard-reorder.png) · [执行后](linux-interactive-rebase-baseline/tauri-completed.png) · [回放数据](linux-interactive-rebase-baseline/result.json)
+
+共享 Core 新增只读计划，按工作区和仓库 ID 固定工作树、当前引用链和上游引用链。准备入口接收侧栏本地分支，本地符号引用可以指向常见的本地分支、远程追踪分支和标签。计划从固定的提交 OID 计算待办，重验时识别同 OID 的分支切换、上游别名改指和浅克隆历史加深造成的待办变化。原版 Tauri 入口继续支持原有 revision 参数，Cherry-pick 和 Revert 复用同一引用链读取。后续接入 GPUI 确认与执行。[Core 计划](../../../src-tauri/core/src/application/branch_checkout/rebase.rs)
+
+`make check`、GPUI 构建、Clippy 和 27 项原生单测通过。Core 定向测试还验证了不同仓库中的同名上游和指向 annotated tag 的本地别名。Linux Cherry-pick 和 Revert 双端回归的最终文件树 OID 一致，预览目录数据库保持一致。
