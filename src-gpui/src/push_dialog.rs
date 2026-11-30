@@ -202,8 +202,8 @@ pub fn open(
             .centered()
             .width((window.viewport_size().width * 0.9).min(px(480.)))
             .rounded(px(12.))
-            .bg(rgb(0xf4f4f5))
-            .border_color(rgb(0xdbdbdd))
+            .bg(rgb(crate::palette::elevated()))
+            .border_color(rgb(crate::palette::border()))
             .close_button(false)
             .title(
                 div()
@@ -332,7 +332,7 @@ impl Render for Form {
                     .gap_2()
                     .p_3()
                     .rounded(px(12.))
-                    .bg(rgb(0xececee))
+                    .bg(rgb(crate::palette::canvas()))
                     .text_size(px(13.25))
                     .child(field(
                         text("remote"),
@@ -341,7 +341,7 @@ impl Render for Form {
                             .w_full()
                             .h(px(36.))
                             .rounded(px(6.))
-                            .bg(rgb(0xececee))
+                            .bg(rgb(crate::palette::canvas()))
                             .text_size(px(13.))
                             .into_any_element(),
                     ))
@@ -369,7 +369,7 @@ impl Render for Form {
                     .gap_2()
                     .p_3()
                     .rounded(px(12.))
-                    .bg(rgb(0xececee))
+                    .bg(rgb(crate::palette::canvas()))
                     .child(
                         ui::checkbox(
                             "push-tags",

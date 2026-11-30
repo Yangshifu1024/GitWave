@@ -344,9 +344,9 @@ fn open_alert(
         dialog
             .centered()
             .width((window.viewport_size().width * 0.9).min(px(480.)))
-            .bg(rgb(0xf4f4f5))
+            .bg(rgb(crate::palette::elevated()))
             .rounded(px(12.))
-            .border_color(rgb(0xdbdbdd))
+            .border_color(rgb(crate::palette::border()))
             .close_button(false)
             .title(heading)
             .on_close(move |_, _, cx| {
@@ -422,9 +422,9 @@ pub fn dialog_surface(
                 .child(title),
         )
         .centered()
-        .bg(rgb(0xf4f4f5))
+        .bg(rgb(crate::palette::elevated()))
         .rounded(px(12.))
-        .border_color(rgb(0xdbdbdd))
+        .border_color(rgb(crate::palette::border()))
         .width(px(width.min(maximum)))
         .child(div().key_context(LOOKUP_DIALOG).child(content))
 }
@@ -434,8 +434,8 @@ pub(crate) fn ref_dialog_shell(dialog: Dialog, window: &Window) -> Dialog {
         .centered()
         .width((window.viewport_size().width * 0.9).min(px(480.)))
         .rounded(px(12.))
-        .bg(rgb(0xf4f4f5))
-        .border_color(rgb(0xdbdbdd))
+        .bg(rgb(crate::palette::elevated()))
+        .border_color(rgb(crate::palette::border()))
         .close_button(false)
 }
 

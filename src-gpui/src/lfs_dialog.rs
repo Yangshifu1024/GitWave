@@ -355,7 +355,7 @@ impl Panel {
                     .gap_2()
                     .p_2()
                     .rounded(px(8.))
-                    .bg(rgb(0xececee))
+                    .bg(rgb(crate::palette::canvas()))
                     .text_size(px(12.))
                     .child(icon("circle-alert", 14.))
                     .child(missing_binary_message())
@@ -397,7 +397,7 @@ impl Panel {
             .gap_2()
             .p_3()
             .rounded(px(12.))
-            .bg(rgb(0xececee))
+            .bg(rgb(crate::palette::canvas()))
             .child(if patterns.is_empty() {
                 hint(locale::lfs("noPatterns")).into_any_element()
             } else {

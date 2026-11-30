@@ -368,19 +368,22 @@ impl Messages {
                     .child(label),
             )
             .child(
-                div().rounded(px(6.)).bg(rgb(0xececee)).child(
-                    Textarea::new(input)
-                        .aria_label(label)
-                        .readonly(true)
-                        .tab_index(-1)
-                        .appearance(false)
-                        .bordered(false)
-                        .w_full()
-                        .font(fonts::mono())
-                        .text_size(px(12.))
-                        .text_color(rgb(crate::palette::text_muted()))
-                        .line_height(px(16.)),
-                ),
+                div()
+                    .rounded(px(6.))
+                    .bg(rgb(crate::palette::canvas()))
+                    .child(
+                        Textarea::new(input)
+                            .aria_label(label)
+                            .readonly(true)
+                            .tab_index(-1)
+                            .appearance(false)
+                            .bordered(false)
+                            .w_full()
+                            .font(fonts::mono())
+                            .text_size(px(12.))
+                            .text_color(rgb(crate::palette::text_muted()))
+                            .line_height(px(16.)),
+                    ),
             )
     }
 }

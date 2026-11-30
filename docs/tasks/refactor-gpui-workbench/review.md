@@ -2043,3 +2043,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：档案是 tide 时，工作台里原来的主文字、次文字和弱文字应换成原版浅色 Tide 的三档。没有这项时应保持现在的灰。深色主题和对话框表面不在这一步。
 
 结果：未设置调色板时，窗口里有 19 个 `#1b1b1d`、115 个 `#55555b`、11 个 `#85858b`，没有 Tide 的三档。写入 tide 后，这三档分别变成 19 个 `#1b2228`、115 个 `#4a5560`、11 个 `#7a8692`，原来的三档像素为 0。测完已删除这条外观记录。深色主题和对话框表面没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[原来的灰字](linux-tide-text/native.png) · [浅色 Tide](linux-tide-text/tide.png)
+
+## 第二百七十五步 · 浅色 Tide 的对话框表面
+
+场景：档案是 tide 时，新建 worktree 对话框的底色、边框和内层卡片应使用原版浅色 Tide 的抬起色、分隔线和画布色。没有这项时应保持现在的灰。这一步不提交创建。菜单和悬停不在这一步。
+
+结果：未设置调色板时，对话框区域有 73920 个 `#f4f4f5`、50866 个 `#ececee`、1590 个 `#dbdbdd`，没有 `#eef1f4`、`#f4f6f8` 或 `#d5dce2`。写入 tide 后，分别是 73920 个 `#eef1f4`、50858 个 `#f4f6f8`、1586 个 `#d5dce2`，原来的三色为 0。按 Escape 关掉对话框。`git worktree list` 仍只有 `/tmp/gw-wt-repo`，分支仍是 main、recovery-eaeb70e、replay-wt。测完已删除这条外观记录。菜单、悬停，以及没有自设底色的确认框没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[原来的灰](linux-tide-dialog/native.png) · [浅色 Tide](linux-tide-dialog/tide.png)

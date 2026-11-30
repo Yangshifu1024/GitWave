@@ -46,7 +46,7 @@ impl Render for Choice {
         RadioGroup::new("ignore-scope")
             .aria_label(locale::changes("ignore", "scopeLabel"))
             .rounded(px(12.))
-            .bg(rgb(0xececee))
+            .bg(rgb(crate::palette::canvas()))
             .p_3()
             .gap_1()
             .flex()

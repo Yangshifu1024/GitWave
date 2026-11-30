@@ -479,20 +479,24 @@ impl Panel {
                     .min_h_0()
                     .flex()
                     .child(
-                        div().flex_1().min_w_0().bg(rgb(0xececee)).child(
-                            Textarea::new(input)
-                                .aria_label(text("editorAria"))
-                                .appearance(false)
-                                .bordered(false)
-                                .disabled(busy)
-                                .h(relative(1.))
-                                .w_full()
-                                .px(px(2.))
-                                .py(px(2.))
-                                .font(fonts::mono())
-                                .text_size(px(12.))
-                                .line_height(px(EDITOR_LINE_HEIGHT as f32)),
-                        ),
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .bg(rgb(crate::palette::canvas()))
+                            .child(
+                                Textarea::new(input)
+                                    .aria_label(text("editorAria"))
+                                    .appearance(false)
+                                    .bordered(false)
+                                    .disabled(busy)
+                                    .h(relative(1.))
+                                    .w_full()
+                                    .px(px(2.))
+                                    .py(px(2.))
+                                    .font(fonts::mono())
+                                    .text_size(px(12.))
+                                    .line_height(px(EDITOR_LINE_HEIGHT as f32)),
+                            ),
                     )
                     .when_some(
                         self.explanation.clone().filter(|text| !text.is_empty()),

@@ -432,8 +432,8 @@ fn history_dialog(
         .width((window.viewport_size().width * 0.9).min(px(640.)))
         .min_h(px(104.))
         .rounded(px(12.))
-        .bg(rgb(0xf4f4f5))
-        .border_color(rgb(0xdbdbdd))
+        .bg(rgb(crate::palette::elevated()))
+        .border_color(rgb(crate::palette::border()))
         .close_button(false)
         .button_props(
             gpui_kit::component::dialog::DialogButtonProps::default()

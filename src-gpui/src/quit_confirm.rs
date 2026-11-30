@@ -137,7 +137,7 @@ fn show(repos: Vec<DirtyRepoSummary>, window: &mut Window, cx: &mut App) {
                                 .justify_between()
                                 .gap_3()
                                 .rounded_md()
-                                .bg(rgb(0xececee))
+                                .bg(rgb(crate::palette::canvas()))
                                 .px_3()
                                 .py_2()
                                 .child(div().min_w_0().truncate().text_sm().child(

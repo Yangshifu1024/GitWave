@@ -68,8 +68,8 @@ pub fn open(
             .centered()
             .width((window.viewport_size().width * 0.92).min(px(1200.)))
             .rounded(px(12.))
-            .bg(rgb(0xf4f4f5))
-            .border_color(rgb(0xdbdbdd))
+            .bg(rgb(crate::palette::elevated()))
+            .border_color(rgb(crate::palette::border()))
             .close_button(false)
             .title(
                 div()
@@ -339,7 +339,7 @@ impl Detail {
                         .px_3()
                         .py_2()
                         .flex_none()
-                        .bg(rgb(0xf4f4f5))
+                        .bg(rgb(crate::palette::elevated()))
                         .text_color(rgb(crate::palette::text_muted()))
                         .child(text(if patch.too_large {
                             "tooLarge"
@@ -417,7 +417,7 @@ impl Render for Detail {
             .border_1()
             .border_color(rgb(0xdbdbdd))
             .overflow_hidden()
-            .bg(rgb(0xececee))
+            .bg(rgb(crate::palette::canvas()))
             .child(
                 div()
                     .flex_1()

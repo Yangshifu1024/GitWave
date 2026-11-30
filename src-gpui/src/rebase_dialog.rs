@@ -172,7 +172,7 @@ pub(crate) fn open(
         dialog
             .centered()
             .width((window.viewport_size().width * 0.9).min(px(672.)))
-            .bg(rgb(0xf4f4f5))
+            .bg(rgb(crate::palette::elevated()))
             .close_button(false)
             .title(
                 div()

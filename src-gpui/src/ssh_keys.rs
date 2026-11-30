@@ -416,7 +416,7 @@ impl Panel {
             .gap_2()
             .p_3()
             .rounded(px(12.))
-            .bg(rgb(0xececee))
+            .bg(rgb(crate::palette::canvas()))
             .child(locale::ssh("add.keyPath"))
             .child(
                 div()

@@ -132,8 +132,8 @@ pub fn open(
         dialog
             .centered()
             .width((window.viewport_size().width * 0.9).min(px(480.)))
-            .bg(rgb(0xf4f4f5))
-            .border_color(rgb(0xdbdbdd))
+            .bg(rgb(crate::palette::elevated()))
+            .border_color(rgb(crate::palette::border()))
             .rounded(px(12.))
             .close_button(false)
             .title(

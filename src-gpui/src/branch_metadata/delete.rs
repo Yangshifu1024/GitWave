@@ -77,7 +77,7 @@ pub(super) fn remote(
         .flex()
         .mt_3()
         .rounded(px(12.))
-        .bg(rgb(0xececee))
+        .bg(rgb(crate::palette::canvas()))
         .p_3()
         .child(
             Checkbox::new("branch-delete-remote")

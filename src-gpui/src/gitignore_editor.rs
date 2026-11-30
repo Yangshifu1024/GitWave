@@ -279,7 +279,7 @@ impl Render for Editor {
             .p_3()
             .pb(px(16.))
             .rounded(px(12.))
-            .bg(rgb(0xececee))
+            .bg(rgb(crate::palette::canvas()))
             .child(resize)
             .child(
                 div()

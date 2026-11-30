@@ -186,9 +186,9 @@ pub fn confirm_amend(
         dialog
             .centered()
             .width((window.viewport_size().width * 0.9).min(px(480.)))
-            .bg(rgb(0xf4f4f5))
+            .bg(rgb(crate::palette::elevated()))
             .rounded(px(12.))
-            .border_color(rgb(0xdbdbdd))
+            .border_color(rgb(crate::palette::border()))
             .close_button(false)
             .title(
                 div()

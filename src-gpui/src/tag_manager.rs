@@ -467,7 +467,7 @@ impl Manager {
                     .rounded(px(6.))
                     .border_color(field_border(focused))
                     .when(focused, |input| input.shadow(field_ring(1.)))
-                    .bg(rgb(0xf4f4f5))
+                    .bg(rgb(crate::palette::elevated()))
                     .text_size(px(12.))
                     .line_height(px(16.)),
             )
@@ -614,7 +614,7 @@ impl Render for Manager {
                             .rounded(px(6.))
                             .border_color(field_border(name_focused))
                             .when(name_focused, |input| input.shadow(field_ring(2.)))
-                            .bg(rgb(0xf4f4f5))
+                            .bg(rgb(crate::palette::elevated()))
                             .text_size(px(14.)),
                     )
                     .child(self.annotation_field(window, cx)),
@@ -627,7 +627,7 @@ fn group() -> Div {
         .flex()
         .flex_col()
         .rounded(px(12.))
-        .bg(rgb(0xececee))
+        .bg(rgb(crate::palette::canvas()))
         .p_3()
 }
 

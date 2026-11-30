@@ -449,7 +449,7 @@ impl Render for Form {
                     .gap_2()
                     .p_3()
                     .rounded(px(12.))
-                    .bg(rgb(0xececee))
+                    .bg(rgb(crate::palette::canvas()))
                     .text_size(px(13.25))
                     .child(field(
                         text("startFrom"),
@@ -458,7 +458,7 @@ impl Render for Form {
                             .w_full()
                             .h(px(36.))
                             .rounded(px(6.))
-                            .bg(rgb(0xf4f4f5))
+                            .bg(rgb(crate::palette::elevated()))
                             .text_size(px(13.))
                             .into_any_element(),
                     ))

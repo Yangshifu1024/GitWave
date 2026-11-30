@@ -76,8 +76,8 @@ pub fn open(target: WeakEntity<RepoView>, draft: Entity<Draft>, window: &mut Win
             .centered()
             .width((window.viewport_size().width * 0.9).min(px(480.)))
             .rounded(px(12.))
-            .bg(rgb(0xf4f4f5))
-            .border_color(rgb(0xdbdbdd))
+            .bg(rgb(crate::palette::elevated()))
+            .border_color(rgb(crate::palette::border()))
             .close_button(false)
             .title(
                 div()
@@ -230,7 +230,7 @@ impl Render for Form {
                         .spread_radius(px(1.)),
                 ])
             })
-            .bg(rgb(0xf4f4f5))
+            .bg(rgb(crate::palette::elevated()))
             .text_size(px(14.));
         let checkbox = ui::checkbox_control(
             "stash-stage-new",
@@ -272,11 +272,17 @@ impl Render for Form {
                     .text_color(rgb(0x535359))
                     .child(text("saveDescription")),
             )
-            .child(div().rounded(px(12.)).bg(rgb(0xececee)).p_3().child(input))
             .child(
                 div()
                     .rounded(px(12.))
-                    .bg(rgb(0xececee))
+                    .bg(rgb(crate::palette::canvas()))
+                    .p_3()
+                    .child(input),
+            )
+            .child(
+                div()
+                    .rounded(px(12.))
+                    .bg(rgb(crate::palette::canvas()))
                     .p_3()
                     .child(checkbox),
             )

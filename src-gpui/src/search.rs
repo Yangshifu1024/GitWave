@@ -228,7 +228,7 @@ impl Render for Search {
                     .cleanable(true)
                     .focus_bordered(false)
                     .rounded(px(6.))
-                    .bg(rgb(0xf4f4f5))
+                    .bg(rgb(crate::palette::elevated()))
                     .border_color(rgb(0xcbcbcf))
                     .px(px(8.))
                     .when(

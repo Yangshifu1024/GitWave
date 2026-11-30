@@ -327,8 +327,8 @@ pub fn open(panel: &Entity<Panel>, plan: Plan, window: &mut Window, cx: &mut App
             .centered()
             .width((window.viewport_size().width * 0.9).min(px(480.)))
             .rounded(px(12.))
-            .bg(rgb(0xf4f4f5))
-            .border_color(rgb(0xdbdbdd))
+            .bg(rgb(crate::palette::elevated()))
+            .border_color(rgb(crate::palette::border()))
             .close_button(false)
             .title(
                 div()
@@ -531,7 +531,10 @@ impl Form {
 
 impl Render for Form {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let controls = div().rounded(px(12.)).bg(rgb(0xececee)).p_3();
+        let controls = div()
+            .rounded(px(12.))
+            .bg(rgb(crate::palette::canvas()))
+            .p_3();
         let mut body = div().track_focus(&self.scope).flex().flex_col().pt(px(3.));
         let confirm = match &self.field {
             Field::Name { plan, input } => {
@@ -565,7 +568,7 @@ impl Render for Form {
                                 .spread_radius(px(1.)),
                         ])
                     })
-                    .bg(rgb(0xf4f4f5))
+                    .bg(rgb(crate::palette::elevated()))
                     .text_size(px(14.));
                 body = body.child(controls.flex().flex_col().gap_1().child(input).when_some(
                     self.error.clone(),

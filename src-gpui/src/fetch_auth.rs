@@ -119,8 +119,8 @@ pub(crate) fn open(
             .centered()
             .width((window.viewport_size().width * 0.9).min(px(480.)))
             .rounded(px(12.))
-            .bg(rgb(0xf4f4f5))
-            .border_color(rgb(0xdbdbdd))
+            .bg(rgb(crate::palette::elevated()))
+            .border_color(rgb(crate::palette::border()))
             .close_button(false)
             .title(
                 div()
@@ -229,7 +229,7 @@ impl Render for Form {
                             .spread_radius(px(1.)),
                     ])
                 })
-                .bg(rgb(0xf4f4f5))
+                .bg(rgb(crate::palette::elevated()))
                 .text_size(px(14.))
         };
         div()
@@ -246,7 +246,7 @@ impl Render for Form {
             .child(
                 div()
                     .rounded(px(12.))
-                    .bg(rgb(0xececee))
+                    .bg(rgb(crate::palette::canvas()))
                     .p_3()
                     .flex()
                     .flex_col()
