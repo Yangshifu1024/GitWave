@@ -220,6 +220,37 @@ pub fn reflog(key: &str) -> &'static str {
         .expect("bundled reflog message")
 }
 
+pub fn reflog_action(action: &str) -> &'static str {
+    let key = match action {
+        "commit" => "commit",
+        "initial_commit" => "initialCommit",
+        "amend" => "amend",
+        "checkout" => "checkout",
+        "reset" => "reset",
+        "merge" => "merge",
+        "rebase" => "rebase",
+        "pull" => "pull",
+        "push" => "push",
+        "branch" => "branch",
+        "revert" => "revert",
+        "cherry_pick" => "cherryPick",
+        "stash" => "stash",
+        "clone" => "clone",
+        _ => "other",
+    };
+    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    TEXT.get_or_init(|| messages!("repo"))["repo"]["reflog"]["actions"][key]
+        .as_str()
+        .expect("bundled reflog action")
+}
+
+pub fn sidebar(key: &str) -> &'static str {
+    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    TEXT.get_or_init(|| messages!("app"))["app"]["sidebar"][key]
+        .as_str()
+        .expect("bundled sidebar message")
+}
+
 pub fn sync_dialog(key: &str) -> &'static str {
     commit_messages()["sync"][key]
         .as_str()

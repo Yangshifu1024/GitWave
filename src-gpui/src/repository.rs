@@ -369,6 +369,7 @@ pub struct RepoView {
     worktrees: Entity<crate::worktree_panel::Panel>,
     submodules: Entity<crate::submodule_panel::Panel>,
     remotes: Entity<crate::remotes::Panel>,
+    reflog: Entity<crate::reflog_panel::Panel>,
     health: Option<Entity<crate::health::Panel>>,
     layout: Entity<Layout>,
     mode: Mode,
@@ -492,6 +493,7 @@ impl RepoView {
         let submodules =
             cx.new(|_| crate::submodule_panel::Panel::new(target.clone(), owner.clone()));
         let remotes = cx.new(|_| crate::remotes::Panel::new(target.clone(), owner.clone()));
+        let reflog = cx.new(|_| crate::reflog_panel::Panel::new(target.clone(), owner.clone()));
         let conflicts = cx.new(|cx| conflicts::Panel::new(target.clone(), owner, cx));
         cx.observe(&conflicts, |_, _, cx| cx.notify()).detach();
         Self {
@@ -504,6 +506,7 @@ impl RepoView {
             worktrees,
             submodules,
             remotes,
+            reflog,
             conflicts,
             health: None,
             layout,
@@ -546,6 +549,7 @@ impl RepoView {
         self.tags.update(cx, |panel, cx| panel.deactivate(cx));
         self.worktrees.update(cx, |panel, _| panel.deactivate());
         self.submodules.update(cx, |panel, cx| panel.deactivate(cx));
+        self.reflog.update(cx, |panel, cx| panel.deactivate(cx));
         self.clear_remote_menu(cx);
         if let Some(panel) = &self.health {
             panel.update(cx, |p, cx| p.deactivate(cx));
@@ -564,6 +568,7 @@ impl RepoView {
         self.tags.update(cx, |panel, cx| panel.activate(cx));
         self.worktrees.update(cx, |panel, cx| panel.activate(cx));
         self.submodules.update(cx, |panel, cx| panel.activate(cx));
+        self.reflog.update(cx, |panel, cx| panel.activate(cx));
         if let Some(panel) = &self.health {
             panel.update(cx, |p, cx| p.activate(cx));
         }
@@ -1235,6 +1240,25 @@ impl RepoView {
 
     pub(crate) fn note_submodule_changed(&mut self, cx: &mut Context<Self>) {
         self.submodules.update(cx, |panel, cx| panel.refresh(cx));
+        self.refresh(cx);
+    }
+
+    pub(crate) fn checkout_branch(&self) -> Option<String> {
+        self.status
+            .as_ref()
+            .and_then(|copy| match copy.branch.as_str() {
+                "" | "(detached)" | "(unborn)" => None,
+                name => Some(name.to_owned()),
+            })
+    }
+
+    pub(crate) fn note_reflog_changed(&mut self, cx: &mut Context<Self>) {
+        self.reflog.update(cx, |panel, cx| panel.refresh(cx));
+        self.refresh_branches(cx);
+        if let Some(panel) = &self.health {
+            panel.update(cx, |panel, cx| panel.invalidate(cx));
+        }
+        self.history.update(cx, |history, cx| history.reload(cx));
         self.refresh(cx);
     }
 
@@ -3098,7 +3122,8 @@ impl Render for RepoView {
                         .child(self.tags.clone())
                         .child(self.worktrees.clone())
                         .child(self.submodules.clone())
-                        .child(self.remotes.clone()),
+                        .child(self.remotes.clone())
+                        .child(self.reflog.clone()),
                 );
             split::panes(Divider::Navigator, &self.layout, nav, main, window, cx).into_any_element()
         };

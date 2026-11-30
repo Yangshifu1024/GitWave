@@ -39,6 +39,7 @@ mod pull_dialog;
 mod push_dialog;
 mod quit_confirm;
 mod rebase_dialog;
+mod reflog_panel;
 mod refs;
 mod remotes;
 mod repo_tabs;

@@ -2164,6 +2164,40 @@ pub fn list_reflog(
     infra_list_reflog(&repo, reference.as_deref().unwrap_or("HEAD"))
 }
 
+pub fn list_reflog_in_repo(
+    ctx: &AppContext,
+    workspace_id: &str,
+    repo_id: &str,
+    reference: &str,
+) -> Result<Vec<crate::infrastructure::git::reflog::ReflogEntry>> {
+    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
+    let repo = ctx.open_repo(&repo_path)?;
+    infra_list_reflog(&repo, reference)
+}
+
+pub fn create_branch_in_repo(
+    ctx: &AppContext,
+    workspace_id: &str,
+    repo_id: &str,
+    name: &str,
+    from_sha: &str,
+) -> Result<()> {
+    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
+    let repo = ctx.open_repo(&repo_path)?;
+    infra_create_branch(&repo, name, from_sha, false)
+}
+
+pub fn reset_hard_in_repo(
+    ctx: &AppContext,
+    workspace_id: &str,
+    repo_id: &str,
+    oid: &str,
+) -> Result<()> {
+    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
+    let repo = ctx.open_repo(&repo_path)?;
+    infra_reset_head_hard(&repo, oid)
+}
+
 /// Deterministic repo health metrics (M3).
 pub fn get_health(ctx: &AppContext, workspace_id: &str) -> Result<HealthReport> {
     let repo_path = active_repo_path(ctx, workspace_id)?;
