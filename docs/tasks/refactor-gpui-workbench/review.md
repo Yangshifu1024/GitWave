@@ -1453,3 +1453,7 @@ GPUI 将原文件保存在新仓库 `.git` 下的恢复目录，在完成提示�
 Linux GPUI 回放覆盖非空提示、Enter 重复输入、Esc 取消、Clone 失败后的原文件保留和 Retry 成功。新检出的 HEAD、文件和工作区记录与来源一致，原目录身份和权限保持一致。回放核对了恢复文件内容、提示位置以及 `git status --porcelain` 的干净工作树。Clone 认证回归也通过。[替换提示](linux-clone-nonempty/gpui-nonempty-warning.png) · [传输失败](linux-clone-nonempty/gpui-failed-transfer-retains-original.png) · [完成和恢复路径](linux-clone-nonempty/gpui-replacement-repo-active.png) · [回放数据](linux-clone-nonempty/result.json)
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端、534 项 Core 和 35 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。Core 结果含 21 项 Clone 相关检查。macOS 和 Windows 实机对照待执行。
+
+## 第一百八十四步 · 原版仓库移除基准
+
+Linux 原版的仓库标签可通过右键菜单打开移除确认，表单显示目标名称和路径。Esc 关闭表单并保留当前选择。移除活动仓库 Beacon 后自动打开同一工作区的 Atlas。移除最后一个仓库后保留工作区并写入空选中项。回放核对了本地仓库目录、HEAD、index 和工作树状态。[原版确认](linux-repository-remove-baseline/tauri-remove-active-confirmation.png) · [后续选择](linux-repository-remove-baseline/tauri-remaining-repository-selected.png) · [空工作区](linux-repository-remove-baseline/tauri-removed-last-repository.png) · [回放数据](linux-repository-remove-baseline/result.json)

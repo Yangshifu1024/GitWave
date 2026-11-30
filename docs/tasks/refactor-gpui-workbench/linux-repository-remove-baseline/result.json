@@ -1,0 +1,11 @@
+{
+  "baseline": "main@a9a71f6",
+  "platform": "Linux / X11 with a disposable fixture profile and repositories",
+  "tauri": {
+    "right_click_confirmation_shows_remove_scope": true,
+    "escape_preserves_refs_and_repository_files": true,
+    "removing_active_reference_selects_remaining_repository": true,
+    "removing_last_reference_leaves_empty_workspace_without_deleting_worktrees": true,
+    "empty_repo_selection_persisted": true
+  }
+}
