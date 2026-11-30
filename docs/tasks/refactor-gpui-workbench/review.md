@@ -1465,3 +1465,7 @@ Linux 原版的仓库标签可通过右键菜单打开移除确认，表单显�
 Linux 回放核对了取消、移除活动仓库、移除最后一个仓库、空选中项持久化、本地 HEAD、索引、工作树状态和稳定版数据库。macOS 和 Windows 的桌面对照待执行。[移除确认](linux-repository-remove/gpui-remove-active-confirmation.png) · [后续选择](linux-repository-remove/gpui-remaining-repository-selected.png) · [空工作区](linux-repository-remove/gpui-removed-last-repository.png) · [回放数据](linux-repository-remove/result.json)
 
 另验证移除排在前面的非活动标签会保留当前仓库，以及工作区删除期间的 Fetch、清空工作区选择后的重启恢复和其他工作区的上次选中项。Linux `make check` 及 GPUI 构建、Clippy 和测试通过。前端 417 项、Core 534 项、GPUI 36 项通过，2 项 Core 测试按配置跳过。[非活动标签回放](linux-repository-remove/gpui-active-repository-preserved.png)
+
+## 第一百八十六步 · 原版仓库重定位基准
+
+将隔离夹具中的 Beacon 移到新目录后，原版标出缺失标签并提供重定位操作。表单预填原路径。取消或提交无效路径后，目录库保留原引用。提交有效路径时更新同一仓库 ID 的路径，保留仓库昵称、标签顺序和当前活动的 Atlas。手动切到 Beacon 后显示原仓库历史和工作树。[预填路径](linux-repository-relink-baseline/tauri-prefilled-relink.png) · [拒绝无效路径](linux-repository-relink-baseline/tauri-rejected-path.png) · [重定位后打开仓库](linux-repository-relink-baseline/tauri-linked-repository-opens.png) · [回放数据](linux-repository-relink-baseline/result.json)
