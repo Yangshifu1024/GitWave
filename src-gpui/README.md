@@ -29,6 +29,8 @@ src-gpui/packaging/build-deb.sh src-gpui/target/release/gitwave-gpui src-gpui/ta
 
 ### Linux AppImage 预览包
 
+GPUI preview 工作流在 Ubuntu 24.04 amd64 构建后，用 Xvfb 验证 AppImage 启动和独立 SQLite 档案，再上传 `gitwave-gpui-preview-appimage` 产物。
+
 AppImage 可直接运行，默认打开独立的 GPUI 预览档案。启动时传入 SQLite 副本路径可回放现有工作区。预览包使用宿主机的共享库、X11 或 Wayland、Vulkan 驱动、Git 和 XDG 桌面服务。已验证的 Debian 13 amd64 构建需要 glibc 2.39 或更高版本。
 
 从仓库根目录运行以下命令。打包需要 `binutils`、`desktop-file-utils`、`python3`、可执行的 AppImage 格式 `appimagetool`，以及与应用二进制架构匹配的 Type 2 runtime。[appimagetool](https://github.com/AppImage/appimagetool/releases) · [Type 2 runtime](https://github.com/AppImage/type2-runtime/releases)

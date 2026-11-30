@@ -1671,3 +1671,9 @@ Debian 13 amd64 完成 `cargo build --release --locked --offline`。同一 relea
 AppImage 脚本从现有 release 二进制生成 Type 2 预览包，使用显式传入的本地 appimagetool 和 runtime。DEB 和 AppImage 共用应用二进制、图标和许可文件的安装逻辑，重构后的 release DEB 校验值与上一步一致。AppImage 的 AppRun 默认开启独立档案，也可接收 SQLite 副本路径。[打包脚本](../../../src-gpui/packaging/build-appimage.sh) · [运行文档](../../../src-gpui/README.md)
 
 Debian 13 amd64 通过 `APPIMAGE_EXTRACT_AND_RUN=1` 启动 28,043,768 字节的产物，核对了进程二进制、默认档案、SQLite `quick_check`、稳定版数据库校验值和 File → Exit。另用 SQLite backup 生成副本，通过同一 AppImage 的参数启动，副本和预览档案校验值保持不变。Linux `make check` 及 40 项 GPUI 测试通过。此次产物使用宿主运行依赖，FUSE 挂载启动、arm64、CI 产物、发行许可复核和签名更新待验收。[启动截图](linux-appimage-preview/packaged-workbench.png) · [退出截图](linux-appimage-preview/packaged-exit.png) · [回放数据与校验值](linux-appimage-preview/result.json)
+
+## 第二百二十三步 · GPUI AppImage CI 构建与启动检查
+
+GPUI preview 工作流在 Ubuntu 24.04 amd64 复用 release 二进制。DEB 先独立上传，AppImage 打包验证 appimagetool 的固定校验值，以及 Type 2 runtime 对应的上游签名。Xvfb 启动测试通过后上传 `gitwave-gpui-preview-appimage`。签名检查覆盖上游 runtime 的来源，GitWave 发行签名另行验收。[工作流](../../../.github/workflows/gpui-preview.yml) · [启动检查](../../../src-gpui/packaging/smoke-appimage.py)
+
+Debian 13 amd64 本地回放工作流的下载校验和打包命令，使用上一步 release 二进制生成两种包。AppImage 在无窗口管理器的 Xvfb 会话中打开工作台，独立 SQLite 档案通过 `quick_check`，稳定版档案目录未创建。输入提前退出的程序时检查正确失败。actionlint 和 Linux `make check` 通过。GitHub runner 的实际执行和产物上传单独记录。
