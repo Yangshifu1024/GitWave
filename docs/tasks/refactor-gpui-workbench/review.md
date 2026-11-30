@@ -1513,3 +1513,7 @@ Linux 回放通过预填、Esc 取消、改名、分别更新 Fetch 和 Push URL
 审查发现的同名目标、重叠配置段、目标引用和共享 fetch refspec 在写入前检查。配置和引用由 libgit2 分阶段写入，另一个进程在预检后取得锁或底层写入失败时仍可能部分完成。GPUI 在错误后刷新记录供重新检查。当前远程菜单与表单已完成 Linux 功能验证，三平台菜单与表单的布局和交互仍待逐项对照。
 
 Linux `make check`、GPUI 格式检查、构建、Clippy 和添加远程回归通过。417 项前端、538 项 Core 和 36 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
+
+## 第一百九十四步 · 原版移除远程仓库基准
+
+原版从具体远程项的右键菜单打开 Remove，确认框以远程名称为标题的一部分，说明移除配置会保留本地分支和提交。Linux 回放用同一仓库的两个远程验证 Esc 取消保留配置和跟踪引用，确认移除后仅目标远程的配置与跟踪引用消失。另一个远程的 URL 与跟踪引用，以及两仓库的 HEAD、索引、工作树和工作区目录记录保持一致。[菜单](linux-remove-remote-baseline/tauri-remove-confirmation-menu.png) · [确认框](linux-remove-remote-baseline/tauri-remove-confirmation.png) · [取消](linux-remove-remote-baseline/tauri-remove-cancelled.png) · [移除结果](linux-remove-remote-baseline/tauri-remote-removed.png) · [回放数据](linux-remove-remote-baseline/result.json)
