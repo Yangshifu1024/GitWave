@@ -2157,3 +2157,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Git hooks 左侧选中的一行原来是 `#e0edf9`。指针停在下一行时，那一行是 `#ececee`。原版选中和未选中悬停都是次表面。档案是 tide 时，两处都应是 `#e6ebef`。没有这项时是 `#dfdfdf`。这一步从 Repository 打开 Git hooks，Tab 两次再按 Space，选中的是 `prepare-commit-msg`。指针先移开，再停到下一行 `commit-msg` 上，然后按两次 Escape。没有点 Insert sample，也没有保存。
 
 结果：选中行里没有文字的一段（360,250）–（427,258）。改之前 Tide 有 612 个 `#e0edf9`，没有 `#e6ebef`。改之后同样是 612 个 `#e6ebef`，整窗的 `#e0edf9` 为 0。未设置调色板时改之前是 612 个 `#e0edf9`，改之后是 612 个 `#dfdfdf`。下一行同样的一段（360,280）–（427,288），指针停在上面时，改之前 Tide 有 612 个 `#ececee`。改之后是 612 个 `#e6ebef`。未设置调色板时改之后是 612 个 `#dfdfdf`。按 Escape 关掉对话框。没有写出 `prepare-commit-msg`。`pre-commit` 的修改时间仍是测这一步之前。分支仍是 main、recovery-eaeb70e、replay-wt。`git tag` 仍是空的。`submodule.vendor/replay.url` 仍是 `file:///tmp/gw-sub-src`。测完已删除这条外观记录。按下态 `#d2d2d4` 没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[改之前](linux-tide-hookrow/tide-before.png) · [Tide](linux-tide-hookrow/tide-after.png) · [次表面](linux-tide-hookrow/native-after.png) · [悬停之前](linux-tide-hookrow/tide-hover-before.png) · [悬停](linux-tide-hookrow/tide-hover-after.png) · [悬停次表面](linux-tide-hookrow/native-hover-after.png)
+
+## 第二百九十四步 · 浅色 Tide 的历史选中行
+
+场景：History 里还没点提交时，seed 这一行用内容区的底色。点中之后用历史选中色。它叠在历史面板上。档案是 tide 时，面板和画布同色，所以这一行是 `#deeced`。没有这项时，历史面板是 `#f8f8f8`，选中行是 `#dfedf8`，侧栏选中仍是 `#d5e2ef`。这一步点在 seed 行文字右边的空白处，指针再移开。另一次把指针留在这一行上。没有打开行菜单。HEAD 仍是 `eaeb70e`。这一步没有改代码。
+
+结果：空白一段（400,96）–（699,111）。Tide 点之前是 4800 个 `#f4f6f8`，没有 `#deeced`。点之后是 4800 个 `#deeced`。未设置调色板时，点之前是 4800 个 `#f8f8f8`，点之后是 4800 个 `#dfedf8`，这一段里没有 `#d5e2ef`。整窗的 `#d5e2ef` 仍是 14995，`#dfedf8` 从 577 个变成 25280 个。指针留在 Tide 的这一行上时，同一段仍是 4800 个 `#deeced`。HEAD 仍是 `eaeb70e`。分支仍是 main、recovery-eaeb70e、replay-wt。`git tag` 仍是空的。测完已删除这条外观记录。按下态 `#d2d2d4` 没有改。[点之前](linux-tide-history/tide-before.png) · [Tide](linux-tide-history/tide-after.png) · [历史选中色](linux-tide-history/native-after.png) · [指针停在行上](linux-tide-history/tide-hover.png)
