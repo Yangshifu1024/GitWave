@@ -2199,3 +2199,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：仍用 `/tmp/gw-merge-repo` 的合并冲突。预览档案临时把 seed 指到这个仓库。点 Resolve，请求点 (1036, 63)，再点左侧 `note.txt`，请求点 (80, 190)。没有点 Abort merge，没有点 Mark resolved，也没有点 Explain。截完后把档案字节恢复。回放仓库没有被改。网页面板是 `bg-bg-panel`，分隔线是 `border-border-subtle`，三栏缝也是这条分隔线。
 
 结果：Tide 改之前，面板底色有 277965 个 `#f8f8f8`，分隔线有 4722 个 `#dbdbdd`：标题底边 y=144 是 1199 个，下面三条 y=189、230、276 各 945 个。改之后整窗 `#f8f8f8` 和 `#dbdbdd` 都是 0，这 277965 个变成 `#f4f6f8`，这 4722 个变成 `#d5dce2`。未设置调色板时改前改后都是 277965 个 `#f8f8f8` 和 10007 个 `#dbdbdd`。选中的文件行仍是 `#dfe7f0`，6672 个像素，没有对应色值。说明栏的左边没有打开。变基暂停条没有打开。`MERGE_HEAD` 还在。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-conflict/tide-before.png) · [Tide](linux-tide-conflict/tide-after.png) · [未设置改之前](linux-tide-conflict/native-before.png) · [未设置](linux-tide-conflict/native-after.png)
+
+## 第三百零一步 · 浅色 Tide 的变基暂停条
+
+场景：在回放仓库的 `.git` 里放了一份无法解析的 `gitwave-interactive-rebase.json`，让暂停条出现。没有点 Continue，也没有点 Discard。截完后删掉这份文件。回放仓库的暂存状态和 HEAD 没有变。网页暂停条是 `border-b border-border-subtle`。暂停条本身没有单独的底色，底边才是这条分隔线。
+
+结果：Tide 改之前，底边 y=62 是 1199 个 `#dbdbdd`，整窗也只有这 1199 个。改之后这 1199 个变成 `#d5dce2`，整窗 `#dbdbdd` 是 0，`#d5dce2` 从 8618 增到 9817。未设置调色板时改前改后都是整窗 9817 个 `#dbdbdd`，其中 y=62 是 1199 个。没有点 Continue 或 Discard。暂停文件已删除。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-rebase/tide-before.png) · [Tide](linux-tide-rebase/tide-after.png) · [未设置改之前](linux-tide-rebase/native-before.png) · [未设置](linux-tide-rebase/native-after.png)

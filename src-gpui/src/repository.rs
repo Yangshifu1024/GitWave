@@ -1169,7 +1169,7 @@ impl RepoView {
                 .px_3()
                 .py_2()
                 .border_b_1()
-                .border_color(rgb(0xdbdbdd))
+                .border_color(rgb(crate::palette::border()))
                 .child(locale::conflicts("rebasePaused"))
                 .child(ui::primary(ui::button(
                     locale::branches("irebase.continue"),
