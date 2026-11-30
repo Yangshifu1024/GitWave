@@ -3680,7 +3680,43 @@ mod tests {
         let local = prepare_delete(&ctx, &workspace.id, &entry.id, branch).unwrap();
         let plan = prepare_file_remote_deletions(&ctx, &local).unwrap();
         assert_eq!(plan.counterparts().collect::<Vec<_>>(), ["origin"]);
+        assert!(plan.can_delete_all());
         let delete = || delete_prepared_file_remote(&ctx, &plan, "origin", None);
+
+        repo.remote("network", "https://example.invalid/repository")
+            .unwrap();
+        repo.reference(
+            "refs/remotes/network/candidate",
+            expected.id(),
+            false,
+            "fixture",
+        )
+        .unwrap();
+        let mixed = prepare_file_remote_deletions(&ctx, &local).unwrap();
+        assert_eq!(mixed.counterparts().collect::<Vec<_>>(), ["origin"]);
+        assert!(!mixed.can_delete_all());
+        repo.remote_delete("network").unwrap();
+        repo.remote("team/file", fetch_url.as_str()).unwrap();
+        repo.reference(
+            "refs/remotes/team/file/candidate",
+            expected.id(),
+            false,
+            "fixture",
+        )
+        .unwrap();
+        let files = prepare_file_remote_deletions(&ctx, &local).unwrap();
+        assert_eq!(
+            files.counterparts().collect::<Vec<_>>(),
+            ["origin", "team/file"]
+        );
+        assert!(files.can_delete_all());
+        repo.remote_delete("team/file").unwrap();
+
+        repo.remote_set_pushurl("origin", Some(path.to_str().unwrap()))
+            .unwrap();
+        let non_bare = prepare_file_remote_deletions(&ctx, &local).unwrap();
+        assert_eq!(non_bare.counterparts().len(), 0);
+        assert!(!non_bare.can_delete_all());
 
         repo.remote_set_pushurl("origin", Some(fetch_url.as_str()))
             .unwrap();
@@ -3841,6 +3877,32 @@ mod tests {
             codes::git::DELETE_CHANGED
         );
         assert_eq!(fs::read(&log).unwrap(), external_log);
+
+        #[cfg(unix)]
+        {
+            let replacement_root = tempfile::tempdir().unwrap();
+            let replacement_path = replacement_root.path().join("replacement");
+            let replacement =
+                git2::Repository::clone(path.to_str().unwrap(), &replacement_path).unwrap();
+            replacement
+                .reference(reference, head.id(), true, "same tip")
+                .unwrap();
+            let original_path = replacement_root.path().join("original");
+            let prepared = prepare();
+            fs::rename(&path, &original_path).unwrap();
+            fs::rename(&replacement_path, &path).unwrap();
+            let unchanged_branch = git2::Repository::open(&path).unwrap();
+            assert_eq!(
+                delete_prepared(&ctx, &prepared).unwrap_err().code(),
+                codes::git::DELETE_CHANGED
+            );
+            assert_eq!(
+                unchanged_branch.refname_to_id(reference).unwrap(),
+                head.id()
+            );
+            fs::rename(&path, &replacement_path).unwrap();
+            fs::rename(original_path, &path).unwrap();
+        }
 
         set_active_repo(&ctx, workspace.id.clone(), Some(other_entry.id)).unwrap();
         repo.refdb().unwrap().compress().unwrap();

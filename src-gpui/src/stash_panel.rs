@@ -541,6 +541,7 @@ impl Render for Panel {
             .child(empty::disclosure(
                 label,
                 expanded,
+                None,
                 cx.listener(|view, _, _, cx| {
                     view.closed = !view.closed;
                     cx.notify();

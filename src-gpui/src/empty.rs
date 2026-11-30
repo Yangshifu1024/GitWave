@@ -119,6 +119,7 @@ pub(crate) fn section_title(text: &'static str) -> Div {
 pub(crate) fn disclosure(
     text: &'static str,
     expanded: bool,
+    focus: Option<&FocusHandle>,
     click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Div {
     div().child(
@@ -131,6 +132,7 @@ pub(crate) fn disclosure(
                 gpui_kit::base::Button::new("disclosure-trigger")
                     .accessibility_label(text)
                     .aria_expanded(expanded)
+                    .when_some(focus, |button, focus| button.track_focus(focus))
                     .w_full()
                     .h(px(28.))
                     .flex()
@@ -169,6 +171,7 @@ fn repository_sections(view: &Workbench, cx: &Context<Workbench>) -> Stateful<Di
                 .child(disclosure(
                     branches,
                     branch_open,
+                    None,
                     cx.listener(|v, _, _, cx| {
                         v.branch_disclosure
                             .update(cx, |state, _| state.closed = !state.closed);
@@ -205,6 +208,7 @@ fn repository_sections(view: &Workbench, cx: &Context<Workbench>) -> Stateful<Di
                 .child(disclosure(
                     recovery,
                     recovery_open,
+                    None,
                     cx.listener(|v, _, _, cx| {
                         v.sections.recovery_open = !v.sections.recovery_open;
                         cx.notify();

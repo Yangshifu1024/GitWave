@@ -125,6 +125,8 @@ pub struct Panel {
     preparing: Option<Task<()>>,
     writing: bool,
     error: Option<String>,
+    heading_focus: FocusHandle,
+    local_group_focus: FocusHandle,
     row_focus: HashMap<(BranchKind, String), FocusHandle>,
     menu: Option<BranchMenu>,
 }
@@ -137,7 +139,7 @@ struct BranchMenu {
 
 enum BranchPopup {
     Remote(context_menu::Menu<2>),
-    Local(context_menu::Menu<5>),
+    Local(context_menu::Menu<6>),
 }
 
 #[derive(Clone, Copy)]
@@ -146,6 +148,7 @@ enum BranchAction {
     Create,
     Tracking,
     Rename,
+    Delete,
     CopyName,
 }
 
@@ -156,6 +159,7 @@ impl BranchAction {
             Self::Create => ("menu.new", "git-branch"),
             Self::Tracking => ("menu.tracking", "link-2"),
             Self::Rename => ("menu.rename", "pencil"),
+            Self::Delete => ("delete", "trash"),
             Self::CopyName => ("menu.copyName", "copy"),
         };
         context_menu::Item {
@@ -163,7 +167,7 @@ impl BranchAction {
             label: locale::branches(label),
             icon,
             enabled,
-            dangerous: false,
+            dangerous: matches!(self, Self::Delete),
             disabled_hint,
         }
     }
@@ -174,6 +178,7 @@ impl Panel {
         target: Repository,
         owner: WeakEntity<RepoView>,
         disclosure: Entity<Disclosure>,
+        cx: &mut Context<Self>,
     ) -> Self {
         Self {
             target,
@@ -186,6 +191,8 @@ impl Panel {
             preparing: None,
             writing: false,
             error: None,
+            heading_focus: cx.focus_handle(),
+            local_group_focus: cx.focus_handle(),
             row_focus: HashMap::new(),
             menu: None,
         }
@@ -441,6 +448,14 @@ impl Panel {
             BranchAction::Rename => {
                 self.open_metadata(branch_metadata::Kind::Rename, name, window, cx)
             }
+            BranchAction::Delete => {
+                if self
+                    .local_branch(&name)
+                    .is_some_and(|branch| !branch.is_current)
+                {
+                    self.open_metadata(branch_metadata::Kind::Delete, name, window, cx);
+                }
+            }
             BranchAction::CopyName => {
                 cx.write_to_clipboard(ClipboardItem::new_string(name.clone()));
                 let clipboard = cx.read_from_clipboard_async();
@@ -508,6 +523,10 @@ impl Panel {
                             .item(can_write && !branch.last_commit_sha.is_empty(), None),
                         BranchAction::Tracking.item(can_write, None),
                         BranchAction::Rename.item(can_write, None),
+                        BranchAction::Delete.item(
+                            can_write && !current,
+                            current.then(|| locale::branches("guard.currentBranch")),
+                        ),
                         BranchAction::CopyName.item(true, None),
                     ],
                     close,
@@ -551,7 +570,7 @@ impl Panel {
         &mut self,
         request: branch_metadata::Request,
         cx: &mut Context<Self>,
-    ) -> Option<Task<Result<(), gitwave_core::domain::error::AppError>>> {
+    ) -> Option<Task<gitwave_core::domain::error::Result<branch_metadata::WriteOutcome>>> {
         if !self.checkout_idle()
             || !self
                 .owner
@@ -572,14 +591,33 @@ impl Panel {
     pub(crate) fn finish_metadata_write(
         &mut self,
         request: &branch_metadata::Request,
-        succeeded: bool,
+        result: &gitwave_core::domain::error::Result<branch_metadata::WriteOutcome>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.writing = false;
-        _ = self
-            .owner
-            .update(cx, |owner, cx| owner.finish_branch_metadata(succeeded, cx));
+        let succeeded = result.is_ok();
+        let deleted = request.deleted();
+        _ = self.owner.update(cx, |owner, cx| {
+            owner.finish_branch_metadata(succeeded, cx);
+            if deleted.is_some() {
+                owner.record_branch_deletion(result, cx);
+            }
+        });
         if succeeded {
+            if let Some(name) = deleted
+                && self.active
+                && self
+                    .row_focus
+                    .get(&(BranchKind::Local, name.to_owned()))
+                    .is_some_and(|focus| focus.is_focused(window))
+            {
+                if self.groups.get(&None).is_some_and(|group| group.len() > 1) {
+                    self.local_group_focus.focus(window, cx);
+                } else {
+                    self.heading_focus.focus(window, cx);
+                }
+            }
             if let Some((old, new)) = request.renamed()
                 && self
                     .selected
@@ -647,6 +685,9 @@ impl Panel {
         Button::new(SharedString::from(format!("branch-group/{key}")))
             .accessibility_label(accessible_label)
             .aria_expanded(open)
+            .when(key.is_empty(), |button| {
+                button.track_focus(&self.local_group_focus)
+            })
             .w_full()
             .h(px(if key.is_empty() { 30. } else { 32. }))
             .pb(px(if key.is_empty() { 4. } else { 2. }))
@@ -1045,6 +1086,7 @@ impl Render for Panel {
             .child(empty::disclosure(
                 label,
                 expanded,
+                Some(&self.heading_focus),
                 cx.listener(|panel, _, _, cx| {
                     panel
                         .disclosure

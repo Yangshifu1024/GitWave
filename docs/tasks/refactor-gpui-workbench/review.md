@@ -853,3 +853,11 @@ Delete 的准备结果固定仓库、分支和原引用值。提交时持有 Git
 只有 fetch refspec 能明确对应到正在删除的远端分支时才生成计划。写入前复核映射和地址，删除成功后也只清理映射及提交仍匹配的远程跟踪引用。文件目标有明确的拒绝删除规则、隐藏引用配置、自定义接收命令或接收相关 hooks 时，Core 停止直接写入。[回归记录](linux-branch-delete-file-remote/result.json)
 
 Linux 临时 Git 服务验证，网络端通过旧 OID 可以拒绝移动后的直接引用。Git 的 v0 通告未提供非 HEAD 符号引用的目标类型，服务端删除该别名时可能删除它指向的分支。文件远端 Core 已独立实现。GPUI 确认框与网络端删除仍待接入。[传输对照](linux-branch-delete-file-remote/result.json)
+
+## 第一百零七步 · GPUI Delete 确认与回放
+
+本地分支右键菜单已接入 Delete，当前分支的选项禁用。Linux 与 v0.12.2 双端验证初始 Enter 保持弹窗，Tab 依次聚焦关闭按钮、远端复选框、Cancel 和 Delete。Space 切换复选框，Shift+Tab 返回，Esc、关闭按钮和 Cancel 均保留引用。禁用的复选框从 Tab 顺序跳过。删除后焦点回到 Local，删除 detached HEAD 仓库最后一个本地分支后回到 Branches。[Tauri 键盘焦点](linux-branch-delete/tauri-tab-checkbox.png) · [GPUI 键盘焦点](linux-branch-delete/gpui-tab-checkbox.png) · [最后一个本地分支](linux-branch-delete/gpui-branches-heading-focused.png)
+
+已验证本地删除、勾选后删除匹配的文件远端及 tracking ref、确认后本地引用被移动、同路径替换仓库，以及远端引用更新后的部分完成状态。先删除本地再处理文件远端。写入中切库时，部分完成记录仍归原仓库。受保护的本地引用保留，错误显示在弹窗中。远端在本地删除之后失败时，GPUI 关闭弹窗、刷新列表并报告部分完成，原版在该错误路径保留弹窗。[勾选文件远端](linux-branch-delete/gpui-file-option-checked.png) · [本地引用变更](linux-branch-delete/gpui-stale-local-error.png) · [切库后的操作记录](linux-branch-delete/gpui-history-partial.png)
+
+默认 1200 × 800 测得两个内容块、红色确认按钮的填充范围和复选框焦点环的像素边界一致。遮罩、字形与抗锯齿仍有差异。已通过 Linux `make check`、GPUI 构建、Clippy 和 24 项单测。网络远端对应分支会禁用 GPUI 的远端复选框，macOS、Windows 的 Delete 回放仍待执行。[回放与像素记录](linux-branch-delete/result.json)

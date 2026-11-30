@@ -1,0 +1,144 @@
+{
+  "platform": "Linux X11, 1200 x 800, 96 DPI, Native Blue light, en",
+  "baseline": "GitWave v0.12.2 (main a9a71f6)",
+  "keyboard_replay": {
+    "tauri": {
+      "preview_unchanged": true,
+      "initial_enter_keeps_modal": true,
+      "tab_order": [
+        "close",
+        "remote_checkbox",
+        "cancel",
+        "delete"
+      ],
+      "space_checks_checkbox": true,
+      "shift_tab_returns_to_checkbox": true,
+      "dismissals_preserve_refs": true,
+      "keyboard_confirm_deletes_local_only": true
+    },
+    "gpui": {
+      "preview_unchanged": true,
+      "initial_enter_keeps_modal": true,
+      "tab_order": [
+        "close",
+        "remote_checkbox",
+        "cancel",
+        "delete"
+      ],
+      "space_checks_checkbox": true,
+      "shift_tab_returns_to_checkbox": true,
+      "dismissals_preserve_refs": true,
+      "keyboard_confirm_deletes_local_only": true
+    }
+  },
+  "reference_checks_and_focus": {
+    "preview_unchanged": true,
+    "disabled_checkbox_skipped_by_tab": true,
+    "successful_delete_focuses_local_group": true,
+    "last_local_focuses_branches_heading": true,
+    "network_counterpart_option_disabled": true,
+    "moved_local_branch_rejected": true,
+    "file_pair_and_tracking_deleted": true,
+    "partial_result_after_remote_branch_moves": true,
+    "unrelated_refs_head_index_and_worktrees_preserved": true
+  },
+  "switch_during_write": {
+    "preview_unchanged": true,
+    "switch_after_local_delete_keeps_beacon_untouched": true,
+    "partial_only_in_atlas_history": true
+  },
+  "pixels": {
+    "tauri": {
+      "group_fill_y_at_x760": [
+        [
+          358,
+          401
+        ],
+        [
+          414,
+          457
+        ]
+      ],
+      "destructive_fill_bbox_inclusive": [
+        524,
+        481,
+        822,
+        508
+      ],
+      "checkbox_focus_ring_blue_bbox_inclusive": [
+        385,
+        424,
+        408,
+        447
+      ],
+      "checkbox_text_dark_bbox_inclusive": [
+        413,
+        431,
+        674,
+        443
+      ],
+      "description_text_dark_bbox_inclusive": [
+        378,
+        332,
+        629,
+        344
+      ]
+    },
+    "gpui": {
+      "group_fill_y_at_x760": [
+        [
+          358,
+          401
+        ],
+        [
+          414,
+          457
+        ]
+      ],
+      "destructive_fill_bbox_inclusive": [
+        524,
+        481,
+        822,
+        508
+      ],
+      "checkbox_focus_ring_blue_bbox_inclusive": [
+        385,
+        424,
+        408,
+        447
+      ],
+      "checkbox_text_dark_bbox_inclusive": [
+        413,
+        430,
+        674,
+        444
+      ],
+      "description_text_dark_bbox_inclusive": [
+        379,
+        330,
+        627,
+        343
+      ]
+    }
+  },
+  "existing_branch_dialogs": {
+    "new_branch": {
+      "preview_unchanged": true,
+      "new_branch_on_selected_non_head_tip": true,
+      "new_branch_duplicate_and_cancel_keep_refs": true,
+      "created_at_original_tip_after_trigger_ref_moved": true,
+      "atlas_head_index_and_worktree_unchanged": true,
+      "beacon_refs_and_worktree_status_unchanged": true
+    },
+    "rename_and_tracking": {
+      "app": "GPUI Kit",
+      "preview_unchanged": true,
+      "escape_keeps_old_name": true,
+      "duplicate_name_inline_error_keeps_refs": true,
+      "rename_preserves_commit_and_upstream": true,
+      "set_and_clear_upstream": true,
+      "atlas_head_and_index_unchanged": true,
+      "beacon_refs_and_worktree_status_unchanged": true
+    }
+  }
+}

@@ -3,10 +3,14 @@ use crate::{branch_panel::Panel, history::Repository, locale, status, ui};
 use gitwave_core::{
     application::{
         branch_create::{CreatePlan, create_prepared, prepare_create},
+        branch_delete::{
+            DeletePlan, FileRemoteDeletePlan, delete_prepared, delete_prepared_file_remote,
+            prepare_delete, prepare_file_remote_deletions,
+        },
         branch_rename::{RenamePlan, prepare_rename, rename_prepared},
         branch_tracking::{TrackingPlan, keep_tracking, prepare_tracking, set_tracking},
     },
-    domain::error::Result,
+    domain::error::{AppError, Result},
 };
 use gpui_kit::{
     component::{
@@ -19,6 +23,7 @@ use gpui_kit::{
 };
 use std::sync::Arc;
 
+mod delete;
 mod upstreams;
 use upstreams::{Choice, Upstreams};
 
@@ -30,11 +35,26 @@ pub enum Kind {
     Create { tip: String },
     Rename,
     Tracking,
+    Delete,
 }
 
 pub enum Plan {
     Name(NamePlan),
     Tracking(TrackingPlan),
+    Delete(Arc<Deletion>),
+}
+
+pub struct Deletion {
+    local: DeletePlan,
+    remote: Option<FileRemoteDeletePlan>,
+}
+
+impl Deletion {
+    fn can_delete_all(&self) -> bool {
+        self.remote
+            .as_ref()
+            .is_some_and(FileRemoteDeletePlan::can_delete_all)
+    }
 }
 
 pub enum NamePlan {
@@ -70,6 +90,11 @@ impl Kind {
             Self::Rename => prepare_rename(core, workspace, repo, name)
                 .map(|plan| Plan::Name(NamePlan::Rename(plan))),
             Self::Tracking => prepare_tracking(core, workspace, repo, name).map(Plan::Tracking),
+            Self::Delete => {
+                let local = prepare_delete(core, workspace, repo, name)?;
+                let remote = prepare_file_remote_deletions(core, &local).ok();
+                Ok(Plan::Delete(Arc::new(Deletion { local, remote })))
+            }
         }
     }
 }
@@ -78,10 +103,23 @@ impl Kind {
 pub(crate) enum Request {
     Name(Arc<NamePlan>, String),
     Tracking(Arc<TrackingPlan>, Choice),
+    Delete(Arc<Deletion>, bool),
+}
+
+#[derive(Default)]
+pub(crate) struct WriteOutcome {
+    remote_deleted: bool,
+    remote_error: Option<AppError>,
+}
+
+impl WriteOutcome {
+    pub fn is_partial(&self) -> bool {
+        self.remote_error.is_some()
+    }
 }
 
 impl Request {
-    pub fn apply(&self, target: &Repository) -> Result<()> {
+    pub fn apply(&self, target: &Repository) -> Result<WriteOutcome> {
         match self {
             Self::Name(plan, name) => match plan.as_ref() {
                 NamePlan::Create { plan, .. } => create_prepared(&target.core, plan, name),
@@ -92,7 +130,24 @@ impl Request {
             Self::Tracking(plan, Choice::Remote(name)) => {
                 set_tracking(&target.core, plan, Some(name))
             }
+            Self::Delete(plan, delete_remote) => {
+                delete_prepared(&target.core, &plan.local)?;
+                let mut outcome = WriteOutcome::default();
+                if *delete_remote && let Some(remote) = &plan.remote {
+                    for name in remote.counterparts() {
+                        match delete_prepared_file_remote(&target.core, remote, name, None) {
+                            Ok(()) => outcome.remote_deleted = true,
+                            Err(error) => {
+                                outcome.remote_error = Some(error);
+                                break;
+                            }
+                        }
+                    }
+                }
+                return Ok(outcome);
+            }
         }
+        .map(|()| WriteOutcome::default())
     }
 
     pub fn renamed(&self) -> Option<(&str, &str)> {
@@ -104,7 +159,14 @@ impl Request {
         None
     }
 
-    fn success(&self) -> String {
+    pub fn deleted(&self) -> Option<&str> {
+        match self {
+            Self::Delete(plan, _) => Some(plan.local.local_name()),
+            _ => None,
+        }
+    }
+
+    fn success(&self, outcome: &WriteOutcome) -> String {
         match self {
             Self::Name(plan, name) => match plan.as_ref() {
                 NamePlan::Create { base, .. } => {
@@ -122,6 +184,14 @@ impl Request {
                     locale::branches("tracking.cleared").replace("{{name}}", plan.local_name())
                 }
             },
+            Self::Delete(plan, _) => locale::branch_message(
+                if outcome.remote_deleted && outcome.remote_error.is_none() {
+                    "deleteDialog.deletedWithRemote"
+                } else {
+                    "deleteDialog.deleted"
+                },
+                &[("name", plan.local.local_name())],
+            ),
         }
     }
 
@@ -141,6 +211,11 @@ enum Field {
     Tracking {
         plan: Arc<TrackingPlan>,
         upstreams: Entity<Upstreams>,
+    },
+    Delete {
+        plan: Arc<Deletion>,
+        checked: bool,
+        checkbox: FocusHandle,
     },
 }
 
@@ -163,6 +238,7 @@ pub fn open(panel: &Entity<Panel>, plan: Plan, window: &mut Window, cx: &mut App
         Plan::Tracking(plan) => {
             locale::branches("tracking.title").replace("{{name}}", plan.local_name())
         }
+        Plan::Delete(_) => locale::branches("deleteDialog.title").to_owned(),
     };
     let heading = cx.focus_handle();
     let close = cx.focus_handle();
@@ -206,6 +282,18 @@ pub fn open(panel: &Entity<Panel>, plan: Plan, window: &mut Window, cx: &mut App
                     upstreams,
                 }
             }
+            Plan::Delete(plan) => {
+                let checkbox = cx.focus_handle();
+                cx.on_focus(&checkbox, window, |_: &mut Form, _, cx| cx.notify())
+                    .detach();
+                cx.on_blur(&checkbox, window, |_: &mut Form, _, cx| cx.notify())
+                    .detach();
+                Field::Delete {
+                    plan,
+                    checked: false,
+                    checkbox,
+                }
+            }
         };
         cx.observe_in(panel, window, |form: &mut Form, panel, window, cx| {
             if form.open && !panel.read(cx).is_active() {
@@ -236,7 +324,7 @@ pub fn open(panel: &Entity<Panel>, plan: Plan, window: &mut Window, cx: &mut App
     });
     let initial = match &form.read(cx).field {
         Field::Name { input, .. } => input.read(cx).focus_handle(cx),
-        Field::Tracking { .. } => heading.clone(),
+        Field::Tracking { .. } | Field::Delete { .. } => heading.clone(),
     };
     window.open_dialog(cx, move |dialog, window, _| {
         let enter = form.clone();
@@ -299,7 +387,7 @@ impl Form {
                             plan.as_ref(), NamePlan::Rename(rename) if name == rename.local_name()
                         )
                 }
-                Field::Tracking { .. } => true,
+                Field::Tracking { .. } | Field::Delete { .. } => true,
             }
     }
 
@@ -325,6 +413,9 @@ impl Form {
             Field::Tracking { plan, upstreams } => {
                 Request::Tracking(plan.clone(), upstreams.read(cx).choice())
             }
+            Field::Delete { plan, checked, .. } => {
+                Request::Delete(plan.clone(), *checked && plan.can_delete_all())
+            }
         };
         let Some(task) = self
             .panel
@@ -344,15 +435,15 @@ impl Form {
         let panel = self.panel.clone();
         cx.spawn_in(window, async move |owner, cx| {
             let result = task.await;
-            let active = panel
-                .update(cx, |panel, cx| {
-                    panel.finish_metadata_write(&request, result.is_ok(), cx);
-                    panel.is_active()
-                })
-                .unwrap_or(false);
             let notice = match &result {
-                Ok(()) => Some((request.success(), true)),
-                Err(error) if matches!(request, Request::Tracking(..)) => {
+                Ok(outcome) => {
+                    let message = request.success(outcome);
+                    Some(match &outcome.remote_error {
+                        Some(error) => (format!("{message} · {}", locale::app_error(error)), false),
+                        None => (message, true),
+                    })
+                }
+                Err(error) if matches!(request, Request::Tracking(..) | Request::Delete(..)) => {
                     Some((locale::app_error(error), false))
                 }
                 Err(_) => None,
@@ -361,19 +452,28 @@ impl Form {
                 form.writing = false;
                 form.set_picker_disabled(false, cx);
                 if form.open {
-                    match result {
-                        Ok(()) => form.close(window, cx),
-                        Err(error) if matches!(request, Request::Name(..)) => {
-                            form.error = Some(locale::app_error(&error));
+                    match &result {
+                        Ok(_) => form.close(window, cx),
+                        Err(error)
+                            if matches!(request, Request::Name(..) | Request::Delete(..)) =>
+                        {
+                            form.error = Some(locale::app_error(error));
                         }
                         Err(_) => {}
                     }
                 }
                 cx.notify();
             });
-            if active && let Some((message, success)) = notice {
-                let _ = cx.update(|_, cx| status::notice(message, success, cx));
-            }
+            _ = cx.update(|window, cx| {
+                _ = panel.update(cx, |panel, cx| {
+                    panel.finish_metadata_write(&request, &result, window, cx);
+                    if panel.is_active()
+                        && let Some((message, success)) = notice
+                    {
+                        status::notice(message, success, cx);
+                    }
+                });
+            });
         })
         .detach();
     }
@@ -442,8 +542,51 @@ impl Render for Form {
                     .child(controls.h(px(60.)).child(upstreams.clone()));
                 locale::branches("tracking.confirm")
             }
+            Field::Delete {
+                plan,
+                checked,
+                checkbox,
+            } => {
+                body = body
+                    .child(
+                        description(locale::branches("deleteDialog.description").into())
+                            .text_size(px(13.25)),
+                    )
+                    .child(delete::branch(controls, plan.local.local_name()))
+                    .child(delete::remote(
+                        checkbox,
+                        *checked,
+                        plan.can_delete_all() && !self.writing,
+                        checkbox.is_focused(window) && window.last_input_was_keyboard(),
+                        cx.listener(|form, checked, _, cx| {
+                            if let Field::Delete { checked: state, .. } = &mut form.field {
+                                *state = *checked;
+                                cx.notify();
+                            }
+                        }),
+                    ))
+                    .when_some(self.error.clone(), |body, error| {
+                        body.child(
+                            div()
+                                .mt_2()
+                                .text_size(px(12.))
+                                .line_height(px(16.))
+                                .text_color(rgb(0xff383c))
+                                .child(error),
+                        )
+                    });
+                locale::branches("delete")
+            }
         };
         let enabled = self.can_confirm(cx);
+        let destructive = matches!(self.field, Field::Delete { .. });
+        let submit = ui::button(
+            confirm,
+            enabled,
+            cx.listener(|form, _, window, cx| form.submit(window, cx)),
+        )
+        .track_focus(&self.confirm)
+        .flex_1();
         body.child(
             div()
                 .flex()
@@ -456,19 +599,15 @@ impl Render for Form {
                         cx.listener(|form, _, window, cx| form.close(window, cx)),
                     )
                     .track_focus(&self.cancel)
-                    .w(relative(0.31))
+                    .w(relative(if destructive { 0.3125 } else { 0.31 }))
                     .flex_none(),
                 )
-                .child(
-                    ui::primary(ui::button(
-                        confirm,
-                        enabled,
-                        cx.listener(|form, _, window, cx| form.submit(window, cx)),
-                    ))
-                    .when(!enabled, |button| button.opacity(1.).bg(rgb(0x7cbdf6)))
-                    .track_focus(&self.confirm)
-                    .flex_1(),
-                ),
+                .child(if destructive {
+                    delete::confirm(submit)
+                } else {
+                    ui::primary(submit)
+                        .when(!enabled, |button| button.opacity(1.).bg(rgb(0x7cbdf6)))
+                }),
         )
     }
 }

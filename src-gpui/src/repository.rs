@@ -241,8 +241,8 @@ impl RepoView {
         cx.observe(&layout, |_, _, cx| cx.notify()).detach();
         let history = cx.new(|cx| History::new(target.clone(), layout.clone(), cx));
         let owner = cx.weak_entity();
-        let branches = cx.new(|_| {
-            crate::branch_panel::Panel::new(target.clone(), owner.clone(), branch_disclosure)
+        let branches = cx.new(|cx| {
+            crate::branch_panel::Panel::new(target.clone(), owner.clone(), branch_disclosure, cx)
         });
         let stashes = cx.new(|_| crate::stash_panel::Panel::new(target.clone(), owner.clone()));
         let conflicts = cx.new(|cx| conflicts::Panel::new(target.clone(), owner, cx));
@@ -947,6 +947,19 @@ impl RepoView {
 
     pub(crate) fn finish_branch_metadata(&mut self, succeeded: bool, cx: &mut Context<Self>) {
         self.finish_conflict_write(succeeded, cx);
+    }
+
+    pub(crate) fn record_branch_deletion(
+        &self,
+        result: &gitwave_core::domain::error::Result<crate::branch_metadata::WriteOutcome>,
+        cx: &mut Context<Self>,
+    ) {
+        let title = locale::branches("deleteDialog.title");
+        if result.as_ref().is_ok_and(|outcome| outcome.is_partial()) {
+            status::record_partial(&self.target, &self.label, title, cx);
+        } else {
+            status::record(&self.target, &self.label, title, result.is_ok(), cx);
+        }
     }
 
     pub(crate) fn begin_conflict_write(&mut self, cx: &mut Context<Self>) -> bool {

@@ -6,6 +6,7 @@ use std::{
 };
 
 use git2::{ErrorCode, Oid, Reference, ReferenceFormat, Repository, Transaction};
+use same_file::Handle;
 
 use super::{
     branch_config::{filesystem_error, lock_file},
@@ -30,6 +31,7 @@ pub struct DeletePlan {
     workspace: String,
     repo_id: String,
     path: String,
+    directory: Handle,
     deletion: BranchDeletion,
 }
 
@@ -59,21 +61,28 @@ pub fn prepare_delete(
 ) -> Result<DeletePlan> {
     let path = selected_repo_path(ctx, workspace, repo_id)?;
     let repo = ctx.open_repo(&path)?;
+    let directory = Handle::from_path(repo.commondir()).map_err(filesystem_error)?;
     let reference = format!("refs/heads/{name}");
     if !Reference::is_valid_name(&reference) {
         return Err(changed());
     }
     let target = read_target(&repo, &reference)?.ok_or_else(changed)?;
-    Ok(DeletePlan {
+    let plan = DeletePlan {
         workspace: workspace.to_owned(),
         repo_id: repo_id.to_owned(),
         path,
+        directory,
         deletion: BranchDeletion {
             name: name.to_owned(),
             reference,
             target,
         },
-    })
+    };
+    let current = ctx.open_repo(&plan.path).map_err(|_| changed())?;
+    if !plan.matches_directory(&current) {
+        return Err(changed());
+    }
+    Ok(plan)
 }
 
 pub fn delete_prepared(ctx: &AppContext, plan: &DeletePlan) -> Result<()> {
@@ -84,9 +93,25 @@ pub fn delete_prepared(ctx: &AppContext, plan: &DeletePlan) -> Result<()> {
     if selected_repo_path(ctx, &plan.workspace, &plan.repo_id)? != plan.path {
         return Err(changed());
     }
-    let selected = ctx.open_repo(&plan.path)?;
+    let selected = ctx.open_repo(&plan.path).map_err(|_| changed())?;
+    if !plan.matches_directory(&selected) {
+        return Err(changed());
+    }
     let main = Repository::open(selected.commondir())?;
-    delete_reference(&main, &plan.deletion, |_| Ok(()))
+    delete_reference(&main, &plan.deletion, |main| {
+        let current = ctx.open_repo(&plan.path).map_err(|_| changed())?;
+        if plan.matches_directory(&current) && plan.matches_directory(main) {
+            Ok(())
+        } else {
+            Err(changed())
+        }
+    })
+}
+
+impl DeletePlan {
+    fn matches_directory(&self, repo: &Repository) -> bool {
+        Handle::from_path(repo.commondir()).is_ok_and(|directory| directory == self.directory)
+    }
 }
 
 fn delete_reference(

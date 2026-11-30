@@ -22,7 +22,10 @@ use crate::{
             DELETE_CHANGED, DELETE_REMOTE_BRANCH_FAILED, DELETE_REMOTE_CHANGED, SYNC_CANCELLED,
         },
     },
-    infrastructure::git::remote::{effective_push_url, CancelFlag},
+    infrastructure::git::{
+        history::is_remote_head,
+        remote::{effective_push_url, CancelFlag},
+    },
 };
 
 pub struct FileRemoteDeletePlan {
@@ -33,6 +36,7 @@ pub struct FileRemoteDeletePlan {
     branch: String,
     reference: String,
     counterparts: Vec<Counterpart>,
+    complete: bool,
 }
 
 struct Counterpart {
@@ -55,6 +59,12 @@ impl FileRemoteDeletePlan {
             .iter()
             .map(|target| target.remote.as_str())
     }
+
+    /// Whether the original branch list's remote counterparts can all use
+    /// the guarded file transport. An empty set offers no remote deletion.
+    pub fn can_delete_all(&self) -> bool {
+        self.complete && !self.counterparts.is_empty()
+    }
 }
 
 pub fn prepare_file_remote_deletions(
@@ -66,6 +76,9 @@ pub fn prepare_file_remote_deletions(
         return Err(super::changed());
     }
     let repo = ctx.open_repo(&path)?;
+    if !local.matches_directory(&repo) {
+        return Err(super::changed());
+    }
     let source = Handle::from_path(repo.commondir()).map_err(filesystem_error)?;
     let branch = local.local_name();
     let reference = format!("refs/heads/{branch}");
@@ -100,6 +113,30 @@ pub fn prepare_file_remote_deletions(
             directory,
         });
     }
+    let mut matching = 0;
+    let mut complete = true;
+    for branch in repo.branches(Some(git2::BranchType::Remote))? {
+        let (branch, _) = branch?;
+        let Some(name) = branch.name()?.filter(|name| !is_remote_head(name)) else {
+            continue;
+        };
+        let owner = repo.branch_remote_name(branch.get().name()?).ok();
+        let owner_name = owner.as_ref().and_then(|name| name.as_str().ok());
+        let remote_branch = owner_name
+            .and_then(|remote| {
+                name.strip_prefix(remote)
+                    .and_then(|value| value.strip_prefix('/'))
+                    .map(|short| (remote, short))
+            })
+            .or_else(|| name.split_once('/'));
+        let Some((remote, _)) = remote_branch.filter(|(_, short)| *short == local.local_name())
+        else {
+            continue;
+        };
+        matching += 1;
+        complete &= counterparts.iter().any(|target| target.remote == remote);
+    }
+    complete &= matching == counterparts.len();
     Ok(FileRemoteDeletePlan {
         workspace: local.workspace.clone(),
         repo_id: local.repo_id.clone(),
@@ -108,6 +145,7 @@ pub fn prepare_file_remote_deletions(
         branch: branch.to_owned(),
         reference,
         counterparts,
+        complete,
     })
 }
 
@@ -270,6 +308,9 @@ fn tracks_branch(remote: &Remote<'_>, tracking: &str, reference: &str) -> Result
 impl Destination {
     fn capture(path: PathBuf) -> Result<Self> {
         let repo = open_file_repo(&path)?;
+        if !repo.is_bare() {
+            return Err(delete_failed("local push requires a bare repository"));
+        }
         let identity = Handle::from_path(repo.commondir()).map_err(filesystem_error)?;
         Ok(Self { path, identity })
     }
