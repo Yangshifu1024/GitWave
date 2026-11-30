@@ -899,3 +899,9 @@ History 右键的 New Tag 和详情的 More actions → Tag 已复用标签管�
 Linux 实测 Enter 打开 More actions 并激活 Tag，Esc 恢复入口焦点。History 行用 Shift+F10 打开菜单，Tab 与方向键选择 New Tag，弹窗关闭后可在原行重开。独立审查后统一了可用状态与写入准备检查，关闭菜单时若触发行已移出虚拟列表则回到 History 列表。离开 History 会取消尚未完成的菜单操作准备，其他对话框出现时会清除旧菜单。若异步对话框打开前由菜单持有焦点，关闭该对话框后焦点仍可能丢失。[键盘详情菜单](linux-commit-tag/gpui-keyboard-more-menu.png) · [行菜单重开](linux-commit-tag/gpui-keyboard-row-popover-restored.png)
 
 1200 × 800 窗口中，两种入口的空管理器确认按钮填充均为 y497–524。History 菜单两端均宽 196 px，GPUI 顶边高 1 px。详情菜单均宽 180 px，GPUI 顶边高 2 px、左边向右 1 px。剩余动作与分隔线尚待接入，菜单高度分别为原版 373 / 134 px 和 GPUI 93 / 51 px。标题栏的 Preview、Explain，以及遮罩、字形和 macOS、Windows 实机对照仍待补齐。Linux `make check`、GPUI 构建、Clippy、24 项单测和分支 New Tag 回归通过。[菜单与按钮像素记录](linux-commit-tag/result.json)
+
+## 第一百一十三步 · 原版提交剪贴板基准
+
+Linux v0.12.2 的 History 菜单底部有 Copy Commit SHA 与 Copy Commit Info。分别在 Atlas checkpoint 310 和 311 上右键，执行操作后状态栏显示 Copied，详情保留触发行。通过 X11 的 CLIPBOARD selection 读取实际文本，SHA 入口写入完整 40 位 OID，Info 入口依次写入完整 OID、作者、本地日期时间、空行和提交主题，末尾无换行。[原版菜单](linux-commit-copy-baseline/tauri-copy-sha-entry.png) · [复制后的状态栏](linux-commit-copy-baseline/tauri-copied-info.png)
+
+1200 × 800、英文及 UTC 条件下，Info 的日期行为 `Date: 1/1/2024, 5:11:00 AM`。两次操作均保持引用、HEAD、index、工作树、Beacon 和预览数据库。已保存完整文本字节供同条件的 GPUI 回放使用，其他 locale 和系统剪贴板实机表现另行核对。[剪贴板内容与数据检查](linux-commit-copy-baseline/result.json)
