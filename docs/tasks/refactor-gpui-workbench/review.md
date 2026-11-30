@@ -963,3 +963,7 @@ Linux v0.12.2 在已打开 History 的 Atlas 上切到 detached HEAD 后，右�
 测试核对切库、Git 锁争用、确认后同长度改动、暂存重命名后重建原路径，以及无冲突的未跟踪文件和嵌套仓库。重置复用分支删除的关联工作树保护，锁定其他 HEAD 和 index，跟踪共享与各工作树私有的符号引用，也检查 rebase、bisect 和正在登记的工作树。无法可靠解析的文件系统符号链接、不同拼写指向同一路径的内容，以及正在进行的 Git 操作会拦截重置。Linux 用例实测了符号链接形式的 HEAD 和大小写不同但指向不同文件的路径。大小写折叠文件系统仍需在 macOS、Windows 实机验证。[工作树保护](../../../src-tauri/core/src/application/branch_delete.rs) · [定向测试](../../../src-tauri/core/src/application/use_cases.rs)
 
 本步交付共享 Core。History 菜单、确认框及回放在后续接入。原版在 detached HEAD 下的禁用行为已单独记录。
+
+## 第一百二十三步 · 原版合并期间的 Reset to Here
+
+Linux v0.12.2 中，使用 `git merge --no-commit --no-ff` 将 Atlas 停在合并提交前。History 的 Reset to Here 仍打开常规 hard reset 确认框。点击 Reset — discard changes 后，`main` 移到 Atlas checkpoint 310，index 与目标提交树一致，MERGE_HEAD 被移除。Beacon 与预览数据库保留原值。GPUI Core 的保护会拦截进行中的合并并保留其状态，后续原生入口继续对照这项差异。[原版确认](linux-commit-reset-merge/tauri-reset-while-merging-confirmation.png) · [完成状态](linux-commit-reset-merge/tauri-reset-while-merging-result.png) · [回放数据](linux-commit-reset-merge/result.json)
