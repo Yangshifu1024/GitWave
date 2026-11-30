@@ -1053,3 +1053,9 @@ History 用 Tab、方向键和 Enter 选中 Revert，再用键盘确认，实际
 桌面回放新增 `--commit-rewrite`，已纳入 macOS 和 Windows 的工作流矩阵。场景在各自的临时仓库中用 History 取消并执行 Cedar 的 Cherry-pick，再从 More actions 执行 Willow 的 Revert。回放核对初始 Enter 和 Esc 期间的 Git 状态、显式确认前的 HEAD、两个新提交的父链与作者、索引、Beacon 及预览数据库。两个应用的最终树还分别与 Cedar 的预期树比较。[回放脚本](commit_rewrite_replay.py) · [桌面工作流](../../../.github/workflows/gpui-desktop-replay.yml)
 
 Linux 的 Tauri 和 GPUI 使用这套入口完整通过，最终树 OID 均为 `fb5e5f5b204ef4d2f27a4a3af2d5ac81bcbe3639`。macOS 和 Windows 的运行结果待回收。[Linux 回放数据](linux-commit-rewrite-matrix/result.json)
+
+## 第一百三十七步 · History 动作菜单阴影
+
+History 和 More actions 使用原版的两层 `shadow-modal` 参数。CSS 的模糊半径为 32 px 和 4 px，GPUI 按高斯标准差 16 px 和 2 px 绘制。Linux 1200 × 800，按菜单左侧和底部各九个距离采样，将打开前后的亮度变化与原版比较。History 的平均绝对亮度误差从 6.500 降至 0.222，More actions 从 6.444 降至 0.056。采样中仍有单点 1 级亮度差异。[History 阴影](linux-history-menu-shadows/gpui-history-entry-revert.png) · [More actions 阴影](linux-history-menu-shadows/gpui-detail-entry-revert.png) · [采样数据](linux-history-menu-shadows/result.json)
+
+Linux 的 Revert 键盘操作、Revert 和 Cherry-pick 双入口回归通过，`make check`、GPUI 构建、Clippy 和 24 项原生单测通过。字体渲染、菜单锚点和跨平台像素对照继续验证。

@@ -109,7 +109,16 @@ impl<const N: usize> Menu<N> {
             .border_1()
             .border_color(rgb(0xcbcbcf))
             .bg(rgb(0xf4f4f5))
-            .shadow_lg()
+            .when(matches!(self.layout, MenuLayout::Labelled), |menu| {
+                menu.shadow_lg()
+            })
+            .when(!matches!(self.layout, MenuLayout::Labelled), |menu| {
+                // GPUI takes Gaussian sigma, which is half the CSS blur radius.
+                menu.shadow(vec![
+                    BoxShadow::new(px(0.), px(12.), hsla(0., 0., 0., 0.18)).blur_radius(px(16.)),
+                    BoxShadow::new(px(0.), px(2.), hsla(0., 0., 0., 0.08)).blur_radius(px(2.)),
+                ])
+            })
             .capture_key_down(move |event, window, cx| {
                 let key = event.keystroke.key.as_str();
                 let candidates = || (0..N).filter(|&i| enabled[i]);
