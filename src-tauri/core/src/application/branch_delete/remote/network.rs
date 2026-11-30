@@ -14,7 +14,10 @@ use crate::{
     domain::error::Result,
     infrastructure::git::{
         credentials::InlineAuth,
-        remote::{delete_advertised_remote_branch, effective_push_url, CancelFlag},
+        remote::{
+            delete_advertised_remote_branch, effective_push_url, validate_delete_push_url,
+            CancelFlag,
+        },
     },
 };
 
@@ -38,6 +41,7 @@ impl HistoryNetworkDeletePlan {
         fetch_url: String,
         push_url: String,
     ) -> Result<Self> {
+        validate_delete_push_url(&push_url)?;
         let plan = Self {
             workspace: workspace.to_owned(),
             repo_id: repo_id.to_owned(),

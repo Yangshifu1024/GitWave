@@ -140,7 +140,7 @@ fn check_cancel(cancel: Option<&AtomicBool>) -> Result<()> {
     Ok(())
 }
 
-fn exact_endpoint(push_url: &str) -> Result<Url> {
+pub(super) fn exact_endpoint(push_url: &str) -> Result<Url> {
     let mut url = Url::parse(push_url).map_err(|_| failure("invalid HTTP push URL"))?;
     let site = push_url
         .split_once("://")

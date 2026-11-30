@@ -1261,3 +1261,11 @@ Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端
 Linux 1200 × 920 回放中，原版和 GPUI 都只向选中的远程推送该分支，取消保持各远程引用。GPUI 回放覆盖键盘选项、Esc 返回主菜单、鼠标关闭子菜单后重新用键盘打开，以及配置 12 个远程时用 End 滚动并选择最后一项。无远程与单远程回归均通过。当前分支、index、工作树、标签与预览库保持原状态。[原版子菜单](linux-sidebar-branch-push/tauri-remote-options.png) · [返回主菜单](linux-sidebar-branch-push-multiple/gpui-return-to-parent.png) · [键盘回放](linux-sidebar-branch-push-multiple/gpui-keyboard-after-hover.png) · [长列表](linux-sidebar-branch-push-multiple/gpui-last-remote.png) · [回放数据](linux-sidebar-branch-push-multiple/result.json)
 
 主菜单与子菜单的尺寸、位置和字体留待界面对齐阶段，macOS 与 Windows 的新增流程待实机验收。Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、502 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
+
+## 第一百六十三步 · 侧栏删除前绑定多个远程对应分支
+
+Core 在本地删除前按跟踪引用归属准备文件、Git、SSH 和 HTTP(S) 对应分支，各自保留当时的 OID 和实际 push 地址。归属有重叠、配置映射到其他分支、或 URL 会被改写到不同仓库路径时，无法提供完整计划。定向测试结合文件与网络远程，覆盖斜杠远程名、独立 OID、归属变更及无效 URL。先删除本地分支后，测试验证文件对应分支仍可删除，过期的网络计划保持跟踪引用，未选中的分支保留。[Core 计划](../../../src-tauri/core/src/application/branch_delete/remote.rs) · [回归用例](../../../src-tauri/core/src/application/use_cases.rs)
+
+原版 Linux 桌面回放勾选同时删除远程分支。本地引用在服务器发出认证提示前已删除。取消认证保留远程及跟踪引用，输入凭据成功时一并删除。另用本地文件 fetch 与独立 HTTP push 地址回放，原版重试仍未向 push 服务提供凭据。新 Core 绑定实际 push 地址，侧栏认证调度随后接入。[原版确认框](linux-sidebar-network-delete-baseline/tauri-confirmation.png) · [原版认证](linux-sidebar-network-delete-baseline/tauri-authentication.png) · [原版分离地址错误](linux-sidebar-network-delete-baseline/tauri-distinct-push-auth-error.png) · [回放数据](linux-sidebar-network-delete-baseline/result.json)
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、503 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。

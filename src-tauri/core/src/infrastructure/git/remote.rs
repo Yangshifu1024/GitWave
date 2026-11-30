@@ -754,6 +754,13 @@ pub fn delete_remote_branch(
     Ok(())
 }
 
+pub(crate) fn validate_delete_push_url(push_url: &str) -> Result<()> {
+    if http_credential_origin(push_url).is_some() {
+        http_delete::exact_endpoint(push_url)?;
+    }
+    Ok(())
+}
+
 /// Delete exactly the advertised branch. The server checks the old OID
 /// again when it applies the push. HTTP needs a separate transport because
 /// libgit2 follows same-host redirects even in `None` mode.

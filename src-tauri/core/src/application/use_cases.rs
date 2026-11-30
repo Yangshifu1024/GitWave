@@ -4186,6 +4186,132 @@ mod tests {
     }
 
     #[test]
+    fn sidebar_delete_prepares_file_and_network_counterparts_before_local_deletion() {
+        use crate::application::branch_delete::{
+            delete_prepared, prepare_branch_remote_deletions, prepare_delete,
+        };
+
+        let (path, repo, topic, head) = cherry_pick_fixture();
+        let destination = tempfile::tempdir().unwrap();
+        let directory = destination.path().join("publication.git");
+        let file = git2::build::RepoBuilder::new()
+            .bare(true)
+            .clone(path.to_str().unwrap(), &directory)
+            .unwrap();
+        let branch = "candidate/topic";
+        let reference = "refs/heads/candidate/topic";
+        let published = "refs/remotes/file/candidate/topic";
+        let tracking = "refs/remotes/team/lab/candidate/topic";
+        let separate = "refs/remotes/team/lab/candidate/other";
+        file.reference(reference, topic, false, "fixture").unwrap();
+        repo.reference(reference, topic, false, "local branch")
+            .unwrap();
+        repo.remote("file", directory.to_str().unwrap()).unwrap();
+        repo.remote("team/lab", "http://127.0.0.1:1/repository.git")
+            .unwrap();
+        repo.reference(published, topic, false, "file tracking")
+            .unwrap();
+        repo.reference(tracking, head, false, "network tracking")
+            .unwrap();
+        repo.reference(separate, topic, false, "other branch")
+            .unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Sidebar remote delete batches".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let local = prepare_delete(&ctx, &workspace.id, &selected.id, branch).unwrap();
+
+        let complete = prepare_branch_remote_deletions(&ctx, &local).unwrap();
+        assert!(complete.can_delete_all());
+        let destinations: std::collections::HashSet<_> = complete
+            .counterparts()
+            .iter()
+            .map(|plan| plan.remote())
+            .collect();
+        assert_eq!(
+            destinations,
+            std::collections::HashSet::from(["file", "team/lab"])
+        );
+        assert_eq!(repo.refname_to_id(reference).unwrap(), topic);
+        assert_eq!(file.refname_to_id(reference).unwrap(), topic);
+        let file_plan = complete
+            .counterparts()
+            .iter()
+            .find(|plan| plan.remote() == "file")
+            .unwrap();
+        let network_plan = complete
+            .counterparts()
+            .iter()
+            .find(|plan| plan.remote() == "team/lab")
+            .unwrap();
+
+        let only_file = |plans: crate::application::branch_delete::BranchRemoteDeletePlans| {
+            assert!(!plans.can_delete_all());
+            assert_eq!(
+                plans
+                    .counterparts()
+                    .iter()
+                    .map(|plan| plan.remote())
+                    .collect::<Vec<_>>(),
+                ["file"]
+            );
+        };
+        repo.remote("team", "http://127.0.0.1:1/other.git").unwrap();
+        // Both remote names can claim this tracking ref. It still counts as
+        // an unavailable candidate for the selected local branch.
+        only_file(prepare_branch_remote_deletions(&ctx, &local).unwrap());
+        let mut config = repo.config().unwrap();
+        config
+            .set_str(
+                "remote.team/lab.fetch",
+                "+refs/heads/*:refs/remotes/isolated/*",
+            )
+            .unwrap();
+        // With only "team" claiming the tracked ref it denotes a different
+        // branch at that remote and must never be substituted.
+        only_file(prepare_branch_remote_deletions(&ctx, &local).unwrap());
+        config
+            .set_str(
+                "remote.team/lab.fetch",
+                "+refs/heads/*:refs/remotes/team/lab/*",
+            )
+            .unwrap();
+        config.remove("remote.team.fetch").unwrap();
+        config.remove("remote.team.url").unwrap();
+
+        repo.remote_set_url(
+            "team/lab",
+            "http://127.0.0.1:1/folder/%2e%2e/repository.git",
+        )
+        .unwrap();
+        only_file(prepare_branch_remote_deletions(&ctx, &local).unwrap());
+        repo.remote_set_url("team/lab", "file://missing.invalid/repository")
+            .unwrap();
+        only_file(prepare_branch_remote_deletions(&ctx, &local).unwrap());
+
+        // Local deletion is published once. Remote steps retain independent
+        // expected tracking OIDs and remain usable afterwards.
+        delete_prepared(&ctx, &local).unwrap();
+        assert!(repo.find_reference(reference).is_err());
+        file_plan.execute(&ctx, None, None).unwrap();
+        assert!(file.find_reference(reference).is_err());
+        assert!(repo.find_reference(published).is_err());
+        assert_eq!(
+            network_plan.execute(&ctx, None, None).unwrap_err().code(),
+            codes::git::DELETE_REMOTE_CHANGED
+        );
+        assert_eq!(repo.refname_to_id(tracking).unwrap(), head);
+        assert_eq!(repo.refname_to_id(separate).unwrap(), topic);
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), head);
+        assert!(repo.statuses(None).unwrap().is_empty());
+        assert!(
+            matches!(prepare_branch_remote_deletions(&ctx, &local), Err(error) if error.code() == codes::git::DELETE_CHANGED)
+        );
+        drop((file, repo));
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
     fn prepared_remote_delete_uses_only_the_confirmed_push_destination_and_tip() {
         use crate::application::branch_delete::{
             delete_prepared_file_remote, prepare_delete, prepare_file_remote_deletions,

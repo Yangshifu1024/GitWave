@@ -255,8 +255,7 @@ mod http {
                 &selected.id,
                 "origin/candidate",
                 &tip.to_string(),
-            )
-            .unwrap();
+            );
             if matches!(case, Case::Stale) {
                 remote
                     .reference(REMOTE_REF, head, true, "new remote tip")
@@ -356,10 +355,15 @@ mod http {
             };
             let auth = InlineAuth::new("fixture".into(), password.into(), false)
                 .for_remote_origin(origin.clone());
-            let result =
+            let result = if matches!(case, Case::RewrittenPath) {
+                assert!(plan.is_err());
+                plan.map(|_| ())
+            } else {
+                let plan = plan.unwrap();
                 tokio::task::spawn_blocking(move || plan.execute(&worker_ctx, None, Some(&auth)))
                     .await
-                    .unwrap();
+                    .unwrap()
+            };
             server.await.unwrap();
             match case {
                 Case::Stale => {

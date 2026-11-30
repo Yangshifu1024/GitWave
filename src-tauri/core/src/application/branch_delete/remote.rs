@@ -4,7 +4,7 @@ mod network;
 use network::HistoryNetworkDeletePlan;
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
     sync::atomic::Ordering,
@@ -105,17 +105,7 @@ pub fn prepare_file_remote_deletions(
         let Some(name) = branch.name()?.filter(|name| !is_remote_head(name)) else {
             continue;
         };
-        let owner = repo.branch_remote_name(branch.get().name()?).ok();
-        let owner_name = owner.as_ref().and_then(|name| name.as_str().ok());
-        let remote_branch = owner_name
-            .and_then(|remote| {
-                name.strip_prefix(remote)
-                    .and_then(|value| value.strip_prefix('/'))
-                    .map(|short| (remote, short))
-            })
-            .or_else(|| name.split_once('/'));
-        let Some((remote, _)) = remote_branch.filter(|(_, short)| *short == local.local_name())
-        else {
+        let Some(remote) = counterpart_remote(&repo, branch.get(), name, local.local_name()) else {
             continue;
         };
         matching += 1;
@@ -135,6 +125,83 @@ pub fn prepare_file_remote_deletions(
 }
 
 pub struct HistoryRemoteDeletePlan(HistoryRemoteTransport);
+
+pub struct BranchRemoteDeletePlans {
+    counterparts: Vec<HistoryRemoteDeletePlan>,
+    complete: bool,
+}
+
+impl BranchRemoteDeletePlans {
+    pub fn can_delete_all(&self) -> bool {
+        self.complete && !self.counterparts.is_empty()
+    }
+
+    pub fn counterparts(&self) -> &[HistoryRemoteDeletePlan] {
+        &self.counterparts
+    }
+}
+
+/// Bind the remote counterparts offered by a local branch delete dialog.
+/// Preparing the batch never contacts a remote or changes a reference.
+pub fn prepare_branch_remote_deletions(
+    ctx: &AppContext,
+    local: &DeletePlan,
+) -> Result<BranchRemoteDeletePlans> {
+    let path = selected_repo_path(ctx, &local.workspace, &local.repo_id)?;
+    if path != local.path {
+        return Err(super::changed());
+    }
+    let repo = ctx.open_repo(&path)?;
+    if !local.matches_directory(&repo)
+        || read_target(&repo, &local.deletion.reference)?.as_ref() != Some(&local.deletion.target)
+    {
+        return Err(super::changed());
+    }
+    let mut plans = BranchRemoteDeletePlans {
+        counterparts: Vec::new(),
+        complete: true,
+    };
+    let configured = repo.remotes()?;
+    let mut names = HashSet::new();
+    for branch in repo.branches(Some(git2::BranchType::Remote))? {
+        let (branch, _) = branch?;
+        let Some(displayed) = branch.name()?.filter(|name| !is_remote_head(name)) else {
+            continue;
+        };
+        let local_name = local.local_name();
+        let canonical_owner = displayed
+            .strip_suffix(local_name)
+            .and_then(|prefix| prefix.strip_suffix('/'))
+            .filter(|owner| {
+                configured
+                    .iter()
+                    .flatten()
+                    .flatten()
+                    .any(|name| name == *owner)
+            });
+        let Some(expected_owner) = canonical_owner
+            .or_else(|| counterpart_remote(&repo, branch.get(), displayed, local_name))
+        else {
+            continue;
+        };
+        let Some(tip) = branch.get().target() else {
+            plans.complete = false;
+            continue;
+        };
+        let plan =
+            resolve_history_remote_ref(&repo, displayed, &tip.to_string()).and_then(|selected| {
+                if selected.remote != expected_owner || selected.branch != local_name {
+                    return Err(remote_changed(expected_owner));
+                }
+                prepare_remote_delete(&repo, &local.workspace, &local.repo_id, &path, selected)
+            });
+        match plan {
+            Ok(plan) if names.insert(plan.remote().to_owned()) => plans.counterparts.push(plan),
+            _ => plans.complete = false,
+        }
+    }
+    Ok(plans)
+}
 
 enum HistoryRemoteTransport {
     File(FileRemoteDeletePlan),
@@ -175,14 +242,24 @@ pub fn prepare_history_remote_delete(
     let path = selected_repo_path(ctx, workspace, repo_id)?;
     let repo = ctx.open_repo(&path)?;
     let selected = resolve_history_remote_ref(&repo, displayed, displayed_tip)?;
+    prepare_remote_delete(&repo, workspace, repo_id, &path, selected)
+}
+
+fn prepare_remote_delete(
+    repo: &Repository,
+    workspace: &str,
+    repo_id: &str,
+    path: &str,
+    selected: HistoryRemoteRef,
+) -> Result<HistoryRemoteDeletePlan> {
     let remote = repo.find_remote(&selected.remote)?;
     let push_url = effective_push_url(&remote, &selected.remote)?;
     if network::is_network_url(&push_url) {
         let plan = HistoryNetworkDeletePlan::prepare(
-            &repo,
+            repo,
             workspace,
             repo_id,
-            path,
+            path.to_owned(),
             selected,
             remote.url()?.to_owned(),
             push_url,
@@ -200,7 +277,7 @@ pub fn prepare_history_remote_delete(
     } = selected;
     let source = Handle::from_path(repo.commondir()).map_err(filesystem_error)?;
     let counterpart =
-        capture_counterpart(&repo, &repo.config()?, &remote, tracking, &reference, tip)?
+        capture_counterpart(repo, &repo.config()?, &remote, tracking, &reference, tip)?
             .ok_or_else(|| delete_failed("the selected branch has no eligible file remote"))?;
     if counterpart.directory.identity == source {
         return Err(delete_failed(
@@ -211,7 +288,7 @@ pub fn prepare_history_remote_delete(
     let plan = FileRemoteDeletePlan {
         workspace: workspace.to_owned(),
         repo_id: repo_id.to_owned(),
-        path,
+        path: path.to_owned(),
         source,
         branch,
         reference,
@@ -219,6 +296,27 @@ pub fn prepare_history_remote_delete(
         complete: true,
     };
     Ok(HistoryRemoteDeletePlan(HistoryRemoteTransport::File(plan)))
+}
+
+fn counterpart_remote<'a>(
+    repo: &Repository,
+    reference: &git2::Reference<'_>,
+    displayed: &'a str,
+    branch: &str,
+) -> Option<&'a str> {
+    let ownership = repo.branch_remote_name(reference.name().ok()?).ok();
+    let owner = ownership.as_ref().and_then(|name| name.as_str().ok());
+    let (remote, short) = owner
+        .and_then(|remote| {
+            // Return the part of the displayed ref that identifies its owner.
+            let (prefix, suffix) = displayed.split_at_checked(remote.len())?;
+            if prefix != remote {
+                return None;
+            }
+            suffix.strip_prefix('/').map(|short| (prefix, short))
+        })
+        .or_else(|| displayed.split_once('/'))?;
+    (short == branch).then_some(remote)
 }
 
 struct HistoryRemoteRef {
