@@ -1015,3 +1015,9 @@ History 在暂存区有改动、内容冲突或重复应用时保留确认框，
 Linux v0.12.2 在 History 右键选择 Revert Commit 后显示所选提交的短 OID、主题和红色确认按钮。初始 Enter 保留确认框，Esc 保留分支引用、暂存条目和两个夹具文件的原始字节。再次打开并确认后，treeline 的文件被撤销。提交详情的 More actions → Revert 可撤销另一条 shoreline 提交。[History 菜单](linux-revert-baseline/tauri-history-entry-revert.png) · [初始 Enter](linux-revert-baseline/tauri-initial-enter-keeps-revert.png) · [详情菜单](linux-revert-baseline/tauri-detail-entry-revert.png) · [详情确认](linux-revert-baseline/tauri-details-confirmation.png)
 
 两个 Revert 提交依次连接到操作前的 Atlas HEAD，并使用仓库配置的提交者身份。每个提交信息均引用各自正确的源 OID。两次操作后 `main` 仍为当前分支，索引与最终提交树一致，工作树干净，且未留下 `REVERT_HEAD` 或 `MERGE_MSG`。其他 Atlas 引用、Beacon 和预览数据库均保持原值。本组基准覆盖干净工作树的两条成功路径。[成功状态](linux-revert-baseline/tauri-details-success.png) · [源 OID 与父链](linux-revert-baseline/result.json)
+
+## 第一百三十一步 · 原版 Revert 冲突与暂存改动拒绝
+
+Linux v0.12.2 中，撤销 Atlas 一条修改了 `README.md` 首行的提交时，较新的修改与撤销内容发生冲突。History 右键入口保留确认框，按 Esc 后状态栏显示受影响的 `README.md`。操作前后的 HEAD、分支引用、索引和工作树字节一致，工作树仍干净。[冲突后的确认框](linux-revert-errors/tauri-conflict-dialog-remains.png) · [冲突状态栏](linux-revert-errors/tauri-conflict-dismissed.png)
+
+存在暂存改动时，More actions 的 Revert 会自动关闭确认框并提示先提交或 stash 改动。暂存条目和文件内容保留原值。两个场景均未留下 `REVERT_HEAD` 或 `MERGE_MSG`，Beacon 与预览数据库均保持原值。[More actions 确认框](linux-revert-errors/tauri-dirty-more-confirmation.png) · [自动关闭后的状态栏](linux-revert-errors/tauri-dirty-more-dismissed.png) · [回放数据](linux-revert-errors/result.json)
