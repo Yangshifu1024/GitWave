@@ -176,7 +176,7 @@ struct BranchMenu {
 enum BranchPopup {
     Remote(context_menu::Menu<2>),
     Local(context_menu::Menu<7>),
-    LocalOther(context_menu::Menu<9>),
+    LocalOther(context_menu::Menu<10>),
 }
 
 #[derive(Clone, Copy)]
@@ -188,6 +188,7 @@ enum BranchAction {
     Rename,
     Delete,
     CopyName,
+    Merge,
     Rebase,
     InteractiveRebase,
 }
@@ -202,6 +203,7 @@ impl BranchAction {
             Self::Rename => ("menu.rename", "pencil"),
             Self::Delete => ("delete", "trash"),
             Self::CopyName => ("menu.copyName", "copy"),
+            Self::Merge => ("menu.mergeIntoCurrent", "git-merge"),
             Self::Rebase => ("menu.rebaseCurrentOntoThis", "git-pull-request-arrow"),
             Self::InteractiveRebase => ("menu.interactiveRebase", "list-ordered"),
         };
@@ -212,7 +214,7 @@ impl BranchAction {
             enabled,
             dangerous: matches!(self, Self::Delete),
             disabled_hint,
-            separator_before: matches!(self, Self::Rebase),
+            separator_before: matches!(self, Self::Merge),
         }
     }
 }
@@ -581,6 +583,11 @@ impl Panel {
                 }
             }
             BranchAction::CopyName => ui::copy_and_report(name, cx),
+            BranchAction::Merge => {
+                if let Some(tip) = tip {
+                    self.open_merge(name, tip, window, cx);
+                }
+            }
             BranchAction::Rebase => {
                 if let Some(tip) = tip
                     && self.can_checkout(cx)
@@ -602,6 +609,32 @@ impl Panel {
             .get(&None)?
             .branches()
             .find(|branch| branch.name == name)
+    }
+
+    fn open_merge(
+        &mut self,
+        name: String,
+        tip: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.can_checkout(cx)
+            || self
+                .local_branch(&name)
+                .is_none_or(|branch| branch.is_current)
+        {
+            return;
+        }
+        let Some(owner) = self
+            .owner
+            .upgrade()
+            .filter(|owner| !owner.read(cx).is_rebase_paused())
+        else {
+            return;
+        };
+        if let Some(current) = owner.read(cx).displayed_branch() {
+            crate::merge_dialog::open(owner, self.target.clone(), (name, tip), current, window, cx);
+        }
     }
 
     fn open_interactive_rebase(
@@ -700,6 +733,10 @@ impl Panel {
                 let branch = self.local_branch(&menu.name)?;
                 let [checkout, create, tag, tracking, rename, delete, copy] =
                     Self::local_menu_items(branch, can_write);
+                let can_merge_or_rebase = can_write
+                    && !branch.is_current
+                    && !rebase_paused
+                    && menu.tip.as_ref().is_some_and(|tip| !tip.is_empty());
                 popup.render(
                     "local-branch-context-menu",
                     label,
@@ -711,13 +748,8 @@ impl Panel {
                         rename,
                         delete,
                         copy,
-                        BranchAction::Rebase.item(
-                            can_write
-                                && !branch.is_current
-                                && !rebase_paused
-                                && menu.tip.as_ref().is_some_and(|tip| !tip.is_empty()),
-                            None,
-                        ),
+                        BranchAction::Merge.item(can_merge_or_rebase, None),
+                        BranchAction::Rebase.item(can_merge_or_rebase, None),
                         BranchAction::InteractiveRebase
                             .item(can_write && !branch.is_current && !rebase_paused, None),
                     ],

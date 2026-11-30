@@ -24,6 +24,7 @@ mod history_time;
 mod ignore;
 mod image_diff;
 mod locale;
+mod merge_dialog;
 mod partial_stage;
 mod preferences;
 mod pull_dialog;

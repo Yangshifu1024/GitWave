@@ -17,6 +17,7 @@ use gitwave_core::{
             CheckoutChoice, CheckoutOutcome, CheckoutPlan, CheckoutStash, checkout_clean,
             checkout_dirty,
             commit_rewrite::{CommitRewritePlan, rewrite_prepared},
+            merge::MergePlan,
             rebase::{
                 InteractiveRebasePlan, PausedRebasePlan, prepare_paused_rebase, prepare_rebase,
             },
@@ -40,6 +41,7 @@ use gitwave_core::{
             InteractiveRebaseKind, InteractiveRebaseResult, InteractiveRebaseTodo,
             interactive_rebase_paused,
         },
+        merge::{MergeKind, MergeResult},
         rebase::{RebaseKind, RebaseResult},
         remote::{PullOptions, PushRequest},
         working_copy,
@@ -73,6 +75,29 @@ impl Mode {
             Self::Changes => "Changes",
         }
     }
+}
+
+fn merge_notice(result: &MergeResult, branch: &str) -> (String, bool) {
+    if !result.conflicts.is_empty() {
+        let count = result.conflicts.len().to_string();
+        let paths = result.conflicts.join(", ");
+        return (
+            locale::branch_message(
+                "merge.withConflicts",
+                &[("name", branch), ("n", &count), ("files", &paths)],
+            ),
+            false,
+        );
+    }
+    let kind = match result.kind {
+        MergeKind::FastForward => "fast forward",
+        MergeKind::AlreadyUpToDate => "already up to date",
+        MergeKind::ThreeWay => "three way",
+    };
+    (
+        locale::branch_message("merge.success", &[("name", branch), ("kind", kind)]),
+        true,
+    )
 }
 
 fn rebase_result_notice(
@@ -727,21 +752,70 @@ impl RepoView {
         self.refresh_after_write(cx);
     }
 
-    pub(crate) fn rebase_dirty_count(&self) -> usize {
+    pub(crate) fn working_copy_change_count(&self) -> usize {
         self.status.as_ref().map_or(0, |status| status.files.len())
+    }
+
+    pub(crate) fn displayed_branch(&self) -> Option<(String, String)> {
+        let copy = self.status.as_ref()?;
+        Some((copy.branch.clone(), copy.sha.clone()))
     }
 
     pub(crate) fn is_rebase_paused(&self) -> bool {
         self.rebase_pause.is_some()
     }
 
-    fn begin_rebase_write(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.can_save_stash(cx) || !status::begin_quiet_write(cx) {
+    fn begin_branch_write(
+        &mut self,
+        progress: Option<&'static str>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.can_save_stash(cx) {
+            return false;
+        }
+        let started = match progress {
+            Some(progress) => status::begin_local_write(progress, cx),
+            None => status::begin_quiet_write(cx),
+        };
+        if !started {
             return false;
         }
         self.begin_write();
         self.write_error = None;
         cx.notify();
+        true
+    }
+
+    pub(crate) fn merge_branch(
+        &mut self,
+        plan: Arc<MergePlan>,
+        branch: String,
+        no_ff: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.is_rebase_paused() || !self.begin_branch_write(Some(locale::sync("merging")), cx) {
+            return false;
+        }
+        let target = self.target.clone();
+        let task = cx
+            .background_executor()
+            .spawn(async move { plan.execute(&target.core, no_ff) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            cx.update(status::end_sync);
+            _ = this.update(cx, |view, cx| {
+                if view.is_active() {
+                    let (message, success) = match &result {
+                        Ok(result) => merge_notice(result, &branch),
+                        Err(error) => (locale::app_error(error), false),
+                    };
+                    status::notice(message, success, cx);
+                }
+                view.conflicts.update(cx, |panel, cx| panel.reload(cx));
+                view.refresh_commit_rewrite(cx);
+            });
+        })
+        .detach();
         true
     }
 
@@ -770,7 +844,7 @@ impl RepoView {
             return;
         }
         let current = (copy.branch.clone(), copy.sha.clone());
-        if !self.begin_rebase_write(cx) {
+        if !self.begin_branch_write(None, cx) {
             return;
         }
         let target = self.target.clone();
@@ -808,7 +882,7 @@ impl RepoView {
         todos: Vec<InteractiveRebaseTodo>,
         cx: &mut Context<Self>,
     ) -> Option<Task<Result<InteractiveRebaseResult, AppError>>> {
-        if self.is_rebase_paused() || !self.begin_rebase_write(cx) {
+        if self.is_rebase_paused() || !self.begin_branch_write(None, cx) {
             return None;
         }
         let target = self.target.clone();
@@ -841,7 +915,7 @@ impl RepoView {
         discard: bool,
         cx: &mut Context<Self>,
     ) {
-        if !self.begin_rebase_write(cx) {
+        if !self.begin_branch_write(None, cx) {
             return;
         }
         let target = self.target.clone();

@@ -1179,3 +1179,11 @@ Core 在临时工作目录生成冲突文件和含冲突阶段的 index。确认
 Linux 定向测试核对合并标记、index 阶段和两侧的 blob，证明 `git merge --abort` 能恢复原工作树。modify/delete 用例保留了未改写的 CRLF 文件，同时核对按属性生成的 CRLF 新文件、index 中的原始 blob 和新 gitlink 的空目录。模拟 checkout 后同一工作区改指其他仓库时，测试核对了原工作树、原 index、`ORIG_HEAD` 和暂存的 Merge 标记回滚。GPUI 菜单和确认对话框随后接入。
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、495 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
+
+## 第一百五十三步 · GPUI 分支侧栏 Merge
+
+本地非当前分支菜单可打开 Merge。对话框展示来源、目标和两个合并选项。预检期间显示 Checking 并允许关闭。脏工作树或已包含来源提交时禁用确认。执行期间显示合并状态，完成后刷新分支、History、工作树和冲突面板。[菜单](linux-branch-merge-gpui/gpui-merge-menu.png) · [确认框](linux-branch-merge-gpui/gpui-preview.png)
+
+Linux 1200 × 920 的七个场景与原版对照通过。自动快进与强制 merge commit 得到相同的结果树。分叉合并核对两条父提交和文件树。冲突核对原 HEAD、MERGE_HEAD、三层 index，并从横幅进入解决面板。未提交改动及已是最新两组点击禁用按钮后仍可用 Esc 退出。取消保持 Git 状态。额外回放让外部 Git 在预检期间改指来源分支，GPUI 拒绝执行并保留改指后的仓库状态。[原版冲突面板](linux-branch-merge-gpui/tauri-conflict-panel.png) · [GPUI 冲突面板](linux-branch-merge-gpui/gpui-conflict-panel.png) · [过期提示](linux-branch-merge-gpui/gpui-stale-target.png) · [双端回放数据](linux-branch-merge-gpui/result.json)
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、495 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。History 引用标签菜单、遮罩和预检提示的样式精确对齐，以及 macOS、Windows 实机验收仍待完成。

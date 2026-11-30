@@ -242,6 +242,11 @@ impl Panel {
         self.explanation = None;
     }
 
+    pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
+        self.poll_read = None;
+        self.refresh(cx);
+    }
+
     fn refresh(&mut self, cx: &mut Context<Self>) {
         if self.poll.is_none() || self.poll_read.is_some() || self.busy {
             return;

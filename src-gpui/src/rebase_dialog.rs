@@ -238,7 +238,7 @@ impl Form {
             && !self.rows.is_empty()
             && owner.can_save_stash(cx)
             && !owner.is_rebase_paused()
-            && owner.rebase_dirty_count() == 0
+            && owner.working_copy_change_count() == 0
     }
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -413,7 +413,7 @@ impl Render for Form {
             }
             list = list.child(item);
         }
-        let dirty_count = self.owner.read(cx).rebase_dirty_count();
+        let dirty_count = self.owner.read(cx).working_copy_change_count();
         let body = if self.rows.is_empty() {
             div()
                 .text_size(px(14.))
