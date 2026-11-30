@@ -126,13 +126,19 @@ pub struct Panel {
     selected: Option<(BranchKind, String)>,
     active: bool,
     load: Option<Task<()>>,
-    preparing: Option<Task<()>>,
+    preparing: Option<(DialogSource, Task<()>)>,
     writing: bool,
     error: Option<String>,
     heading_focus: FocusHandle,
     local_group_focus: FocusHandle,
     row_focus: HashMap<(BranchKind, String), FocusHandle>,
     menu: Option<BranchMenu>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum DialogSource {
+    Sidebar,
+    History,
 }
 
 struct BranchMenu {
@@ -217,6 +223,13 @@ impl Panel {
         self.error = None;
         self.menu = None;
         cx.notify();
+    }
+
+    pub(crate) fn cancel_history_preparation(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.preparing, Some((DialogSource::History, _))) {
+            self.preparing = None;
+            cx.notify();
+        }
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -308,7 +321,7 @@ impl Panel {
         cx.notify();
     }
 
-    fn checkout_idle(&self) -> bool {
+    pub(crate) fn checkout_idle(&self) -> bool {
         self.active && self.load.is_none() && self.preparing.is_none() && !self.writing
     }
 
@@ -341,7 +354,7 @@ impl Panel {
                 &requested,
             )
         });
-        self.preparing = Some(cx.spawn_in(window, async move |this, cx| {
+        let completion = cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             _ = this.update_in(cx, |panel, window, cx| {
                 panel.preparing = None;
@@ -374,7 +387,8 @@ impl Panel {
                 }
                 cx.notify();
             });
-        }));
+        });
+        self.preparing = Some((DialogSource::Sidebar, completion));
         cx.notify();
     }
 
@@ -387,9 +401,10 @@ impl Panel {
         cx: &mut Context<Self>,
     ) {
         if self.active && !window.has_active_dialog(cx) {
-            _ = self
-                .owner
-                .update(cx, |owner, cx| owner.clear_file_context(cx));
+            _ = self.owner.update(cx, |owner, cx| {
+                owner.clear_file_context(cx);
+                owner.clear_history_menu(cx);
+            });
             let (kind, name) = branch;
             let popup = match kind {
                 BranchKind::Remote => {
@@ -445,7 +460,13 @@ impl Panel {
                     && !branch.last_commit_sha.is_empty()
                 {
                     let tip = branch.last_commit_sha.clone();
-                    self.open_metadata(branch_metadata::Kind::Create { tip }, name, window, cx);
+                    self.open_metadata(
+                        branch_metadata::Kind::Create { tip },
+                        name,
+                        DialogSource::Sidebar,
+                        window,
+                        cx,
+                    );
                 }
             }
             BranchAction::NewTag => {
@@ -453,34 +474,35 @@ impl Panel {
                     && !branch.last_commit_sha.is_empty()
                 {
                     let tip = branch.last_commit_sha.clone();
-                    let owner = self.owner.clone();
-                    let action_target = self.target.clone();
-                    self.prepare_dialog(
-                        move |target| {
-                            prepare_tags(&target.core, &target.workspace, &target.repo, &tip)
-                        },
-                        move |plan, _, window, cx| {
-                            if let Some(owner) = owner.upgrade() {
-                                tag_manager::open(&owner, action_target, plan, window, cx);
-                            }
-                        },
-                        window,
-                        cx,
-                    );
+                    self.open_tags(tip, DialogSource::Sidebar, window, cx);
                 }
             }
-            BranchAction::Tracking => {
-                self.open_metadata(branch_metadata::Kind::Tracking, name, window, cx)
-            }
-            BranchAction::Rename => {
-                self.open_metadata(branch_metadata::Kind::Rename, name, window, cx)
-            }
+            BranchAction::Tracking => self.open_metadata(
+                branch_metadata::Kind::Tracking,
+                name,
+                DialogSource::Sidebar,
+                window,
+                cx,
+            ),
+            BranchAction::Rename => self.open_metadata(
+                branch_metadata::Kind::Rename,
+                name,
+                DialogSource::Sidebar,
+                window,
+                cx,
+            ),
             BranchAction::Delete => {
                 if self
                     .local_branch(&name)
                     .is_some_and(|branch| !branch.is_current)
                 {
-                    self.open_metadata(branch_metadata::Kind::Delete, name, window, cx);
+                    self.open_metadata(
+                        branch_metadata::Kind::Delete,
+                        name,
+                        DialogSource::Sidebar,
+                        window,
+                        cx,
+                    );
                 }
             }
             BranchAction::CopyName => {
@@ -565,14 +587,38 @@ impl Panel {
         })
     }
 
-    fn open_metadata(
+    pub(crate) fn open_tags(
+        &mut self,
+        tip: String,
+        source: DialogSource,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let owner = self.owner.clone();
+        let action_target = self.target.clone();
+        self.prepare_dialog(
+            source,
+            move |target| prepare_tags(&target.core, &target.workspace, &target.repo, &tip),
+            move |plan, _, window, cx| {
+                if let Some(owner) = owner.upgrade() {
+                    tag_manager::open(&owner, action_target, plan, window, cx);
+                }
+            },
+            window,
+            cx,
+        );
+    }
+
+    pub(crate) fn open_metadata(
         &mut self,
         kind: branch_metadata::Kind,
         name: String,
+        source: DialogSource,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.prepare_dialog(
+            source,
             move |target| kind.prepare(target, &name),
             |plan, panel, window, cx| branch_metadata::open(panel, plan, window, cx),
             window,
@@ -582,6 +628,7 @@ impl Panel {
 
     fn prepare_dialog<T: Send + 'static>(
         &mut self,
+        source: DialogSource,
         prepare: impl FnOnce(&Repository) -> Result<T> + Send + 'static,
         open: impl FnOnce(T, &Entity<Panel>, &mut Window, &mut App) + 'static,
         window: &mut Window,
@@ -594,7 +641,7 @@ impl Panel {
         let task = cx
             .background_executor()
             .spawn(async move { prepare(&target) });
-        self.preparing = Some(cx.spawn_in(window, async move |this, cx| {
+        let completion = cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             _ = this.update_in(cx, |panel, window, cx| {
                 panel.preparing = None;
@@ -606,7 +653,8 @@ impl Panel {
                 }
                 cx.notify();
             });
-        }));
+        });
+        self.preparing = Some((source, completion));
         cx.notify();
     }
 

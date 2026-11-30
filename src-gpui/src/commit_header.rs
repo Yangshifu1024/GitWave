@@ -27,6 +27,7 @@ pub fn header(
     refs: &[CommitRef],
     current_branch: Option<&str>,
     expanded: bool,
+    actions: impl IntoElement,
     toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
     let (subject, body) = details
@@ -110,7 +111,7 @@ pub fn header(
         .aria_expanded(expanded)
         .focusable()
         .tab_stop(true)
-        .w_full()
+        .flex_1()
         .min_w_0()
         .flex()
         .gap(px(6.))
@@ -146,7 +147,15 @@ pub fn header(
         .border_b_1()
         .border_color(rgb(0xdbdbdd))
         .bg(rgb(0xf4f4f5))
-        .child(title)
+        .child(
+            div()
+                .flex()
+                .items_start()
+                .justify_between()
+                .gap_3()
+                .child(title)
+                .child(actions),
+        )
         .when(expanded && !body.is_empty(), |d| {
             d.child(
                 div()

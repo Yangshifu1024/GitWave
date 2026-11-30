@@ -225,10 +225,42 @@ pub struct RepoView {
 }
 
 impl RepoView {
-    pub fn render_branch_menu(&self, cx: &App) -> Option<AnyElement> {
-        self.branches
-            .read(cx)
-            .render_menu(self.branches.downgrade(), self.can_save_stash(cx))
+    pub fn render_workbench_menu(&self, cx: &App) -> Option<AnyElement> {
+        let can_write = self.can_save_stash(cx);
+        let branch_menu = || {
+            self.branches
+                .read(cx)
+                .render_menu(self.branches.downgrade(), can_write)
+        };
+        if self.shows_history() {
+            self.history
+                .read(cx)
+                .render_commit_menu(
+                    self.history.downgrade(),
+                    can_write && self.branches.read(cx).checkout_idle(),
+                )
+                .or_else(branch_menu)
+        } else {
+            branch_menu()
+        }
+    }
+
+    pub(crate) fn branch_panel(&self) -> Entity<crate::branch_panel::Panel> {
+        self.branches.clone()
+    }
+
+    pub(crate) fn shows_history(&self) -> bool {
+        self.mode == Mode::History && self.is_active()
+    }
+
+    pub(crate) fn clear_history_menu(&mut self, cx: &mut Context<Self>) {
+        self.history
+            .update(cx, |history, cx| history.clear_commit_menu(cx));
+    }
+
+    pub(crate) fn clear_sidebar_menus(&mut self, cx: &mut Context<Self>) {
+        self.clear_file_context(cx);
+        self.branches.update(cx, |panel, cx| panel.clear_menu(cx));
     }
 
     pub fn new(
@@ -239,8 +271,8 @@ impl RepoView {
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&layout, |_, _, cx| cx.notify()).detach();
-        let history = cx.new(|cx| History::new(target.clone(), layout.clone(), cx));
         let owner = cx.weak_entity();
+        let history = cx.new(|cx| History::new(target.clone(), layout.clone(), owner.clone(), cx));
         let branches = cx.new(|cx| {
             crate::branch_panel::Panel::new(target.clone(), owner.clone(), branch_disclosure, cx)
         });
@@ -1394,6 +1426,11 @@ impl RepoView {
     }
 
     fn navigate(&mut self, mode: Mode, cx: &mut Context<Self>) {
+        if self.mode == Mode::History && mode != Mode::History {
+            self.clear_history_menu(cx);
+            self.branches
+                .update(cx, |panel, cx| panel.cancel_history_preparation(cx));
+        }
         self.mode = mode;
         self.layout.update(cx, |l, cx| {
             l.focused = false;

@@ -891,3 +891,11 @@ Linux 的 `make check`、GPUI 构建、Clippy 和 24 项单测通过。提交详
 Linux v0.12.2 在 History 右键一条未选中的提交时先选中该行。New Tag 位于 New Branch 下方，管理器随即显示触发行的短 SHA。另一条提交通过详情标题右侧的 More actions → Tag 打开同一管理器，标题使用详情所选提交。详情入口输入名称后按 Esc，标签与选中提交保持原样。[History 菜单](linux-commit-tag-baseline/tauri-history-menu.png) · [History 管理器](linux-commit-tag-baseline/tauri-history-tag-open.png) · [详情菜单](linux-commit-tag-baseline/tauri-details-menu.png) · [详情管理器](linux-commit-tag-baseline/tauri-details-tag-open.png)
 
 从两处提交后，Git 分别读到 `from-history` 指向 Atlas checkpoint 310、`from-detail` 指向 Atlas checkpoint 311。Atlas 的 HEAD、index、工作树、Beacon 和原始预览数据库保持原值。1200 × 800 桌面下，两种菜单的入口坐标、创建通知和目标 OID 均已存证。[回放结果](linux-commit-tag-baseline/result.json)
+
+## 第一百一十二步 · GPUI 提交标签入口
+
+History 右键的 New Tag 和详情的 More actions → Tag 已复用标签管理器。Linux 用同一夹具核对了右键选中行、两条入口的目标提交、Esc 取消和实际写入。两端创建的标签分别指向 Atlas checkpoint 310 和 311。History 的 New Branch 也复用分支创建弹窗，回放创建的分支指向触发行。HEAD、index、工作树、Beacon 和预览数据库保持原值。[History 管理器](linux-commit-tag/gpui-history-tag-open.png) · [详情管理器](linux-commit-tag/gpui-details-tag-open.png) · [New Branch](linux-commit-tag/gpui-keyboard-new-branch-open.png)
+
+Linux 实测 Enter 打开 More actions 并激活 Tag，Esc 恢复入口焦点。History 行用 Shift+F10 打开菜单，Tab 与方向键选择 New Tag，弹窗关闭后可在原行重开。独立审查后统一了可用状态与写入准备检查，关闭菜单时若触发行已移出虚拟列表则回到 History 列表。离开 History 会取消尚未完成的菜单操作准备，其他对话框出现时会清除旧菜单。若异步对话框打开前由菜单持有焦点，关闭该对话框后焦点仍可能丢失。[键盘详情菜单](linux-commit-tag/gpui-keyboard-more-menu.png) · [行菜单重开](linux-commit-tag/gpui-keyboard-row-popover-restored.png)
+
+1200 × 800 窗口中，两种入口的空管理器确认按钮填充均为 y497–524。History 菜单两端均宽 196 px，GPUI 顶边高 1 px。详情菜单均宽 180 px，GPUI 顶边高 2 px、左边向右 1 px。剩余动作与分隔线尚待接入，菜单高度分别为原版 373 / 134 px 和 GPUI 93 / 51 px。标题栏的 Preview、Explain，以及遮罩、字形和 macOS、Windows 实机对照仍待补齐。Linux `make check`、GPUI 构建、Clippy、24 项单测和分支 New Tag 回归通过。[菜单与按钮像素记录](linux-commit-tag/result.json)

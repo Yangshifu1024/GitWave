@@ -1,5 +1,6 @@
 use crate::files::Directory;
 use crate::graph::{self, RowArt};
+use crate::repository::RepoView;
 use crate::split::{self, Divider, Layout};
 use gitwave_core::application::{
     AppContext as Core, get_commit_details,
@@ -8,12 +9,16 @@ use gitwave_core::application::{
 use gitwave_core::domain::history::{CommitDetails, CommitPage, CommitSummary};
 
 use crate::diff::Patch;
-use gpui_kit::{prelude::*, *};
+use gpui_kit::{base::ElementExt, prelude::*, *};
 use std::{
+    cell::Cell,
     collections::{HashMap, HashSet},
     rc::Rc,
     sync::Arc,
 };
+
+mod menu;
+use menu::CommitMenu;
 
 pub fn icon(name: &str, size: f32) -> impl IntoElement + use<> {
     svg()
@@ -74,6 +79,7 @@ impl Repository {
 
 pub struct History {
     target: Repository,
+    owner: WeakEntity<RepoView>,
     layout: Entity<Layout>,
     commits: Vec<CommitSummary>,
     art: Vec<RowArt>,
@@ -103,6 +109,8 @@ pub struct History {
     preview_error: Option<String>,
     scroll: UniformListScrollHandle,
     list_focus: FocusHandle,
+    more_focus: FocusHandle,
+    commit_menu: Option<CommitMenu>,
 }
 
 // The release footer has two 8px insets and a 12.5px line box.
@@ -113,10 +121,16 @@ fn footer_extra(window: &Window) -> Pixels {
 }
 
 impl History {
-    pub fn new(target: Repository, layout: Entity<Layout>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        target: Repository,
+        layout: Entity<Layout>,
+        owner: WeakEntity<RepoView>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.observe(&layout, |_, _, cx| cx.notify()).detach();
         let mut view = Self {
             target,
+            owner,
             layout,
             commits: vec![],
             art: vec![],
@@ -146,6 +160,8 @@ impl History {
             preview_error: None,
             scroll: UniformListScrollHandle::new(),
             list_focus: cx.focus_handle(),
+            more_focus: cx.focus_handle(),
+            commit_menu: None,
         };
         view.page(cx);
         view
@@ -167,6 +183,7 @@ impl History {
     }
 
     pub fn reset_inspector(&mut self, cx: &mut Context<Self>) {
+        self.clear_commit_menu(cx);
         self.message_expanded = false;
         self.comparison_base = None;
         self.pending_locate = None;
@@ -202,6 +219,7 @@ impl History {
         cx.notify();
     }
     pub fn reload(&mut self, cx: &mut Context<Self>) {
+        self.clear_commit_menu(cx);
         self.paging = false;
         self.has_more = true;
         self.cursor = None;
@@ -269,6 +287,7 @@ impl History {
         if self.selected.as_ref() == Some(&sha) && self.detail_error.is_none() {
             return;
         }
+        self.clear_commit_menu(cx);
         self.commit_request += 1;
         self.file_request += 1;
         let request_id = self.commit_request;
@@ -427,7 +446,8 @@ impl History {
         width: Pixels,
         rem: Pixels,
         now: i64,
-        cx: &Context<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let commit = &self.commits[i];
         let sha = commit.sha.clone();
@@ -437,6 +457,18 @@ impl History {
         let label = format!("{short_sha} {} {}", commit.message_summary, commit.author);
         let enter_sha = sha.clone();
         let secondary_sha = sha.clone();
+        let keyboard_sha = sha.clone();
+        let source = window
+            .use_keyed_state(
+                SharedString::from(format!("row-focus/{sha}")),
+                cx,
+                |_, cx| cx.focus_handle(),
+            )
+            .read(cx)
+            .clone();
+        let secondary_source = source.clone();
+        let origin = Rc::new(Cell::new(Point::default()));
+        let keyboard_origin = origin.clone();
         div()
             .id(SharedString::from(format!("commit/{sha}")))
             .role(Role::Button)
@@ -447,7 +479,7 @@ impl History {
                 Toggled::False
             })
             .when(head, |row| row.aria_description("HEAD"))
-            .focusable()
+            .track_focus(&source)
             .tab_stop(true)
             .cursor_pointer()
             .w(width.max(px(self.graph_width + 420.)))
@@ -550,13 +582,34 @@ impl History {
                         )
                     }),
             )
-            .on_aux_click(cx.listener(move |view, e: &ClickEvent, _, cx| {
+            .on_prepaint(move |bounds, _, _| {
+                origin.set(point(bounds.left() + px(12.), bounds.bottom() - px(1.)));
+            })
+            .on_aux_click(cx.listener(move |view, e: &ClickEvent, window, cx| {
                 if e.is_secondary() {
-                    view.select(secondary_sha.clone(), cx);
+                    view.open_row_menu(
+                        secondary_sha.clone(),
+                        secondary_source.clone(),
+                        e.position(),
+                        window,
+                        cx,
+                    );
                 }
             }))
             .on_key_down(cx.listener(move |view, e: &KeyDownEvent, window, cx| {
-                if e.keystroke.key == "enter" {
+                let key = e.keystroke.key.as_str();
+                if ((key == "f10" && e.keystroke.modifiers.shift)
+                    || matches!(key, "menu" | "context-menu"))
+                    && source.is_focused(window)
+                {
+                    view.open_row_menu(
+                        keyboard_sha.clone(),
+                        source.clone(),
+                        keyboard_origin.get(),
+                        window,
+                        cx,
+                    );
+                } else if key == "enter" {
                     view.select(enter_sha.clone(), cx);
                     window.prevent_default();
                     cx.stop_propagation();
@@ -604,7 +657,7 @@ impl History {
                     uniform_list(
                         "history",
                         count + usize::from(has_footer),
-                        cx.processor(move |view, range: std::ops::Range<usize>, _, cx| {
+                        cx.processor(move |view, range: std::ops::Range<usize>, window, cx| {
                             if range.end.saturating_add(43) >= count && view.page_error.is_none() {
                                 view.page(cx);
                             }
@@ -612,7 +665,8 @@ impl History {
                             range
                                 .map(|i| {
                                     if i < count {
-                                        view.history_row(i, width, rem, now, cx).into_any_element()
+                                        view.history_row(i, width, rem, now, window, cx)
+                                            .into_any_element()
                                     } else {
                                         view.history_footer(width, footer_height).into_any_element()
                                     }
@@ -702,6 +756,7 @@ impl History {
                     .map_or(&[], |c| c.refs.as_slice()),
                 self.branch.as_deref(),
                 self.message_expanded,
+                self.more_actions(&details.sha, cx),
                 cx.listener(|view, _, _, cx| {
                     view.message_expanded = !view.message_expanded;
                     cx.notify();

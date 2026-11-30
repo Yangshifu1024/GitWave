@@ -23,20 +23,45 @@ pub struct Item<A> {
     pub disabled_hint: Option<&'static str>,
 }
 
+#[derive(Clone, Copy)]
+pub enum MenuLayout {
+    Labelled,
+    History,
+    Dropdown,
+}
+
 pub struct Menu<const N: usize> {
     origin: Point<Pixels>,
+    layout: MenuLayout,
     root: FocusHandle,
     items: [FocusHandle; N],
 }
 
 impl<const N: usize> Menu<N> {
     pub fn open(origin: Point<Pixels>, window: &mut Window, cx: &mut App) -> Self {
+        Self::with_layout(origin, MenuLayout::Labelled, window, cx)
+    }
+
+    pub fn with_layout(
+        origin: Point<Pixels>,
+        layout: MenuLayout,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self {
         let menu = Self {
             origin,
+            layout,
             root: cx.focus_handle(),
             items: std::array::from_fn(|_| cx.focus_handle()),
         };
-        menu.root.focus(window, cx);
+        if matches!(layout, MenuLayout::Dropdown)
+            && window.last_input_was_keyboard()
+            && let Some(first) = menu.items.first()
+        {
+            first.focus(window, cx);
+        } else {
+            menu.root.focus(window, cx);
+        }
         menu
     }
 
@@ -54,6 +79,16 @@ impl<const N: usize> Menu<N> {
         let keyboard_close = close.clone();
         let outside = close.clone();
         let keyboard_apply = apply.clone();
+        let width = px(match self.layout {
+            MenuLayout::History => 196.,
+            MenuLayout::Labelled | MenuLayout::Dropdown => 180.,
+        });
+        let item_height = px(if matches!(self.layout, MenuLayout::Dropdown) {
+            38.
+        } else {
+            40.
+        });
+        let align_right = matches!(self.layout, MenuLayout::Dropdown);
         let menu = div()
             .id(id)
             .key_context(MENU_CONTEXT)
@@ -63,7 +98,7 @@ impl<const N: usize> Menu<N> {
             .occlude()
             .flex()
             .flex_col()
-            .w(px(180.))
+            .w(width)
             .max_w(px(260.))
             .p(px(5.))
             .pb(px(6.))
@@ -104,17 +139,19 @@ impl<const N: usize> Menu<N> {
                 window.prevent_default();
                 cx.stop_propagation();
             })
-            .child(
-                div()
-                    .px(px(10.))
-                    .h(px(35.))
-                    .flex()
-                    .items_center()
-                    .text_size(px(12.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(div().truncate().child(label)),
-            )
-            .child(div().mx_2().mt_1().mb(px(6.)).h(px(1.)).bg(rgb(0xdbdbdd)))
+            .when(matches!(self.layout, MenuLayout::Labelled), |menu| {
+                menu.child(
+                    div()
+                        .px(px(10.))
+                        .h(px(35.))
+                        .flex()
+                        .items_center()
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(div().truncate().child(label)),
+                )
+                .child(div().mx_2().mt_1().mb(px(6.)).h(px(1.)).bg(rgb(0xdbdbdd)))
+            })
             .children(items.into_iter().enumerate().map(|(i, item)| {
                 let apply = apply.clone();
                 let color = rgb(if item.dangerous { 0xff3737 } else { 0x1b1b1d });
@@ -124,7 +161,7 @@ impl<const N: usize> Menu<N> {
                     .aria_label(item.label)
                     .track_focus(&self.items[i])
                     .tab_stop(false)
-                    .h(px(40.))
+                    .h(item_height)
                     .px(px(11.))
                     .flex()
                     .items_center()
@@ -175,7 +212,9 @@ impl<const N: usize> Menu<N> {
                 )
                 .child(
                     anchored()
-                        .position(self.origin + point(px(0.), px(3.)))
+                        .position(
+                            self.origin + point(if align_right { -width } else { px(0.) }, px(3.)),
+                        )
                         .snap_to_window_with_margin(px(6.))
                         .child(menu),
                 ),
