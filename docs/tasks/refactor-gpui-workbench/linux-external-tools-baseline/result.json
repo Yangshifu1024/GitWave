@@ -1,0 +1,55 @@
+{
+  "platform": "Linux",
+  "client_size": [
+    1200,
+    920
+  ],
+  "tauri_baseline": "a9a71f62a3b30109906841fffe7035805f593e0b",
+  "tauri_baseline_result": {
+    "terminal_and_editor_catalogs_visible": true,
+    "escape_did_not_launch": true,
+    "working_tree_passed_as_one_argument": true,
+    "preferred_tools_follow_tab_selection": true,
+    "workspace_catalog_unchanged": true
+  },
+  "tauri_rebuilt_against_shared_core_result": {
+    "terminal_and_editor_catalogs_visible": true,
+    "escape_did_not_launch": true,
+    "working_tree_passed_as_one_argument": true,
+    "preferred_tools_follow_tab_selection": true,
+    "workspace_catalog_unchanged": true
+  },
+  "fixture_invocations_on_both": [
+    {
+      "tool": "gnome-terminal",
+      "cwd": "<profile>/fixtures/Atlas",
+      "args": [
+        "--working-directory",
+        "<profile>/fixtures/Atlas"
+      ]
+    },
+    {
+      "tool": "code",
+      "cwd": "<profile>/fixtures/Atlas",
+      "args": [
+        "<profile>/fixtures/Atlas"
+      ]
+    },
+    {
+      "tool": "gnome-terminal",
+      "cwd": "<profile>/fixtures/Beacon",
+      "args": [
+        "--working-directory",
+        "<profile>/fixtures/Beacon"
+      ]
+    },
+    {
+      "tool": "code",
+      "cwd": "<profile>/fixtures/Beacon",
+      "args": [
+        "<profile>/fixtures/Beacon"
+      ]
+    }
+  ],
+  "shared_external_tool_tests_passed": 6
+}

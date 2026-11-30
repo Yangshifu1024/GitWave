@@ -3,6 +3,7 @@
 //! Concrete use cases consume these via `application::AppContext`.
 
 pub mod ai;
+pub mod external_tools;
 pub mod git;
 pub mod observability;
 pub mod persistence;

@@ -1279,3 +1279,11 @@ Linux 1200 × 920 的取消认证与成功删除结果和原版一致。额外�
 勾选项、遮罩与提示的样式及 macOS、Windows 实机对照留在验收阶段。外部 SSH 认证方式和系统凭据回退提示仍待跨平台验证。
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、503 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
+
+## 第一百六十五步 · 共享终端及编辑器检测与启动
+
+终端和编辑器的平台目录、安装检测、命令构造与启动确认移入共享 Core。原 Tauri 命令继续提供相同的 ID、名称、参数和错误结果。Linux 的原版与使用新 Core 重建的 Tauri 均识别夹具终端和编辑器。Esc 关闭选择菜单时无启动记录。选择 GNOME Terminal 和 Visual Studio Code 后，直接点击记住的工具可打开切换后的仓库。带空格的仓库目录保持单一参数，两端记录的工具、cwd 和 argv 均一致。[终端选择](linux-external-tools-baseline/tauri-terminal-choices.png) · [编辑器选择](linux-external-tools-baseline/tauri-editor-choices.png) · [共享 Core 的 Tauri 回放](linux-external-tools-baseline/tauri-shared-launchers.png) · [进程回放数据](linux-external-tools-baseline/result.json)
+
+Linux 的六项工具定向测试在 Core 中通过，覆盖安装顺序、终端别名、单参数路径、实际启动和即时失败。macOS 应用包及 Windows 安装目录的代码沿用原入口，实机验收待执行。GPUI 工具栏入口、原生偏好和文件管理器随后接入。[共享工具代码](../../../src-tauri/core/src/infrastructure/external_tools/mod.rs)
+
+Linux `make check`、Tauri 前端打包及 custom-protocol 构建、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、509 项 Core 测试和 27 项 GPUI 测试通过，Core 的计数包含本步迁入的 6 项工具测试，另有 2 项按项目配置跳过。

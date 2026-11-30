@@ -201,7 +201,7 @@ fn launch_command(terminal: &Terminal, dir: &Path) -> Command {
             cmd.arg("-a").arg(&terminal.executable);
             if terminal.tool.id == "warp" {
                 let mut url =
-                    tauri::Url::parse("warp://action/new_window").expect("static Warp URI");
+                    reqwest::Url::parse("warp://action/new_window").expect("static Warp URI");
                 url.query_pairs_mut()
                     .append_pair("path", &dir.to_string_lossy());
                 cmd.arg(url.as_str());
@@ -375,14 +375,16 @@ mod launch_tests {
         std::fs::create_dir(&dir).unwrap();
         let mut ok = Command::new("/bin/sh");
         ok.current_dir(&dir).args(["-c", "pwd -P > cwd.txt"]);
-        crate::launch_external(ok, "test launcher").await.unwrap();
+        super::super::launch_external(ok, "test launcher")
+            .await
+            .unwrap();
         assert_eq!(
             std::fs::read_to_string(dir.join("cwd.txt")).unwrap().trim(),
             dir.canonicalize().unwrap().to_str().unwrap()
         );
         let mut failed = Command::new("/bin/sh");
         failed.args(["-c", "exit 9"]);
-        assert!(crate::launch_external(failed, "test launcher")
+        assert!(super::super::launch_external(failed, "test launcher")
             .await
             .unwrap_err()
             .contains("test launcher"));
@@ -399,7 +401,7 @@ mod mac_tests {
             &Terminal::new("warp", "Warp", "/Applications/Warp.app".into()),
             dir,
         );
-        let url = tauri::Url::parse(cmd.get_args().last().unwrap().to_str().unwrap()).unwrap();
+        let url = reqwest::Url::parse(cmd.get_args().last().unwrap().to_str().unwrap()).unwrap();
         assert_eq!(url.query_pairs().next().unwrap().1, dir.to_str().unwrap());
     }
 }
