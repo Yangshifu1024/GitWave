@@ -194,7 +194,10 @@ impl Picker {
             })
             .when(current.is_none(), |button| button.label(label))
             .when(current.is_some(), |button| {
-                button.px_1().border_l_1().border_color(rgb(0xdbdbdd))
+                button
+                    .px_1()
+                    .border_l_1()
+                    .border_color(rgb(crate::palette::border()))
             });
         let chooser = if disabled {
             trigger.into_any_element()
@@ -237,7 +240,7 @@ impl Picker {
             .items_center()
             .rounded(px(6.))
             .border_1()
-            .border_color(rgb(0xdbdbdd))
+            .border_color(rgb(crate::palette::border()))
             .when_some(current, |group, tool| {
                 group.child(
                     Button::new(("open-tool", id))

@@ -733,7 +733,7 @@ impl Render for Workbench {
                 .mr(px(6.))
                 .rounded(px(6.))
                 .border_1()
-                .border_color(rgb(0xdbdbdd))
+                .border_color(rgb(crate::palette::border()))
                 .on_click(move |_, window, cx| {
                     if let Some(target) = &stash_target
                         && target.read(cx).can_stash(cx)
@@ -750,7 +750,7 @@ impl Render for Workbench {
                     .items_center()
                     .rounded(px(6.))
                     .border_1()
-                    .border_color(rgb(0xdbdbdd))
+                    .border_color(rgb(crate::palette::border()))
                     .child(
                         toolbar_button(
                             "fetch",
@@ -774,7 +774,7 @@ impl Render for Workbench {
                         )
                         .w(px(if compact_toolbar { 66. } else { 102. }))
                         .border_l_1()
-                        .border_color(rgb(0xdbdbdd))
+                        .border_color(rgb(crate::palette::border()))
                         .child(sync_count(behind))
                         .on_click(move |_, window, cx| {
                             if let Some(view) = &pull_target {
@@ -792,7 +792,7 @@ impl Render for Workbench {
                         .w(px(if compact_toolbar { 68. } else { 108. }))
                         .rounded_r(px(6.))
                         .border_l_1()
-                        .border_color(rgb(0xdbdbdd))
+                        .border_color(rgb(crate::palette::border()))
                         .child(sync_count(ahead))
                         .on_click(move |_, window, cx| {
                             if let Some(view) = &push_target {

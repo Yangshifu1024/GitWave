@@ -2097,3 +2097,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：未选中的分支行在指针放上去时，原来的悬停是 `#f4f4f5`。原版这一层是抬起色。档案是 tide 时，它应是 `#eef1f4`。没有这项时仍是 `#f4f4f5`。这一步只把指针放在 recovery 行上，不点击。同一抬起色也接到历史文件栏、差异行号、差异工具栏、提交标题、图片缺失标记、未选中标签行、空列表标题和跟踪分支字段。标签删除框里的名称条和 reflog 说明原来用的是画布色，复选框也不是这一层，这三处没有改。按下态和焦点不在这一步。
 
 结果：recovery 行顶部（0,286）–（226,296），文字和指针都不在这一带。改之前 Tide 有 2260 个 `#f4f4f5`，没有 `#eef1f4`。改之后同样是 2260 个 `#eef1f4`，`#f4f4f5` 为 0。未设置调色板时改之后仍是 2260 个 `#f4f4f5`，没有 `#eef1f4`。指针落在这一行的下半段，所以下半段没有计入。没有点击。分支仍是 main、recovery-eaeb70e、replay-wt。`submodule.vendor/replay.url` 仍是 `file:///tmp/gw-sub-src`。测完已删除这条外观记录。历史文件栏、差异和提交标题这一步没有打开。按下态 `#d2d2d4` 没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[改之前](linux-tide-row-hover/tide-before.png) · [Tide](linux-tide-row-hover/tide-after.png) · [原来的灰](linux-tide-row-hover/native-after.png)
+
+## 第二百八十四步 · 浅色 Tide 的工具栏按钮边
+
+场景：工具栏右侧的 Stash、Fetch、Pull、Push，以及终端和编辑器按钮，原来的边是 `#dbdbdd`。原版这一层是分隔线。档案是 tide 时，它应是 `#d5dce2`。没有这项时仍是 `#dbdbdd`。这一步不点击按钮。对话框、输入框和复选框上还写着 `#dbdbdd` 的边不在这一步。
+
+结果：工具栏右侧区域（700,0）–（1200,16）。改之前 Tide 有 374 个 `#dbdbdd`，没有 `#d5dce2`。改之后同样是 374 个 `#d5dce2`，`#dbdbdd` 为 0。未设置调色板时改之后仍是 374 个 `#dbdbdd`，没有 `#d5dce2`。没有点击。分支仍是 main、recovery-eaeb70e、replay-wt。`submodule.vendor/replay.url` 仍是 `file:///tmp/gw-sub-src`。测完已删除这条外观记录。按下态 `#d2d2d4` 没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[改之前](linux-tide-toolbar/tide-before.png) · [Tide](linux-tide-toolbar/tide-after.png) · [原来的灰](linux-tide-toolbar/native-after.png)
