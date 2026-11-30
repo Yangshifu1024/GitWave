@@ -4,5 +4,9 @@
   "main_reset_target": "9f361486d3e5ad76d710f458d538396ec041c0df",
   "index_matches_target_tree": true,
   "untracked_bytes_preserved": true,
-  "reflog": "reset: moving to 9f361486d3e5ad76d710f458d538396ec041c0df"
+  "reflog": "reset: moving to 9f361486d3e5ad76d710f458d538396ec041c0df",
+  "detached_head": {
+    "preview_unchanged": true,
+    "detached_reset_disabled": true
+  }
 }

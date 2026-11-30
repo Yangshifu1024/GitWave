@@ -951,3 +951,7 @@ History 右键菜单已接入 Checkout Commit，并禁用当前 HEAD 行。Linux
 在 Linux v0.12.2 的 History 右键选择 Reset 'main' to Here。确认框标题带分支名和触发行的短 SHA，正文说明 hard reset 与 reflog。夹具同时有已暂存、未暂存和未跟踪文件。初始 Enter 保留确认框，按 Esc 退出后，分支和标签、index、工作树以及三个测试文件的字节均保持原值。[原版菜单](linux-commit-reset-baseline/tauri-reset-menu.png) · [初始 Enter](linux-commit-reset-baseline/tauri-initial-enter-keeps-reset.png)
 
 显式点击 Reset — discard changes 后，HEAD 仍绑定 `main`，分支指向 Atlas checkpoint 310。index 和已跟踪文件与目标树一致，本夹具中无路径冲突的未跟踪文件保留原字节。HEAD reflog 记录完整目标 OID，Beacon 与预览数据库保持原值。此步交付原版常规路径证据，detached HEAD 禁用态和 GPUI 入口仍待验证。[完成状态](linux-commit-reset-baseline/tauri-reset-success.png) · [Git 结果](linux-commit-reset-baseline/result.json)
+
+## 第一百二十一步 · 原版 detached HEAD 的 Reset 禁用态
+
+Linux v0.12.2 在已打开 History 的 Atlas 上切到 detached HEAD 后，右键另一条提交时，菜单里的 Reset 'HEAD' to Here 置灰。点击禁用项后，菜单保持打开且没有确认框。Esc 关闭菜单，detached HEAD、分支和标签、index、工作树、Beacon 及预览数据库保持原值。[禁用项](linux-commit-reset-baseline/tauri-detached-reset-disabled.png) · [点击后的菜单](linux-commit-reset-baseline/tauri-disabled-click-keeps-menu.png) · [回放结果](linux-commit-reset-baseline/result.json)
