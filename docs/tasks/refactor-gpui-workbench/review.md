@@ -2169,3 +2169,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：设置里打开 Network。Ctrl+, 先到 General，再点侧栏 Network。请求点是 (300, 238)，指针尖端大约在请求点上方 23px，点中的是 Network，选中底色在 y 196–235。然后指针移到 (20, 20)。没有点三张卡片，所以没有写入代理模式。当前是 Follow system，第一张选中，Manual 和 Off 未选中。网页里选中卡片是强调色边加 `bg-accent/5`，未选中卡片只有默认边，底色跟着对话框的抬起色。`accent/5` 没有对应色，选中底色留着原来的 `#e0edf9`。
 
 结果：选中卡片内部空白（413,187）–（595,190）是 732 个像素，改之前和改之后都是 `#e0edf9`，整窗仍是 10098 个。未选中第一张（606,187）–（787,190）是 728 个像素，第二张（798,187）–（980,190）是 732 个。Tide 从 `#eaeaea` 变成 `#eef1f4`，未设置调色板时变成 `#f4f4f5`。顶边 y=179：选中 x=420–588 共 169 个，从 `#0088ff` 变成 Tide `#1a8f8a`、未设置时 `#0485f7`。未选中 x=613–780 共 168 个，x=805–973 共 169 个，从 `#dbdbdd` 变成 Tide `#c5cdd4`、未设置时 `#cbcbcf`。Tide 整窗的 `#eaeaea`、`#0088ff` 和 `#dbdbdd` 都变成 0。`#1a8f8a` 从 3 个变成 433 个，多出来的 430 个是卡片边。`#c5cdd4` 整窗 858 个，等于改之前的 `#dbdbdd`。未设置调色板时，`#eaeaea` 从 21018 个变成 8 个，这 8 个在 y=123–132，不在卡片上。`#dbdbdd` 从 3944 个变成 3086 个，少掉的 858 个是两张未选中卡片的边。`#0485f7` 整窗是 433 个。测完已删除这条外观记录。选中底色仍是 `#e0edf9`。未选中卡片悬停时的强边没有改，指针也没有停在卡片上。按下态 `#d2d2d4` 没有改。[Tide 改之前](linux-tide-proxy/tide-before.png) · [Tide](linux-tide-proxy/tide-after.png) · [未设置改之前](linux-tide-proxy/native-before.png) · [未设置](linux-tide-proxy/native-after.png)
+
+## 第二百九十六步 · 浅色 Tide 的关闭按钮悬停
+
+场景：工具栏点 Stash，打开保存贮藏对话框。关闭按钮停在标题右上角，静止时已经是次表面。指针移到这个按钮上。请求点是 (809, 290)，尖端大约在请求点上方 23px，落在按钮里。没有点 Save，也没有按 Enter。网页关闭按钮的悬停是 `bg-default-hover`，档案把它收成抬起色。原来的 `#d2d2d4` 是这一层悬停，不是按下缩放。
+
+结果：按钮里原来的 245 个 `#d2d2d4`，Tide 改之后全部是 `#eef1f4`，未设置调色板时全部是 `#f4f4f5`。整窗的 `#d2d2d4` 从 245 个变成 0。`git stash list` 仍是空的，HEAD 仍是 `eaeb70e`。测完已删除这条外观记录。局部暂存对话框的关闭按钮用了同一层悬停，这次没有打开。深色主题没有改。[Tide 悬停之前](linux-tide-close/tide-before-hover.png) · [Tide](linux-tide-close/tide-after-hover.png) · [未设置悬停之前](linux-tide-close/native-before-hover.png) · [未设置](linux-tide-close/native-after-hover.png)

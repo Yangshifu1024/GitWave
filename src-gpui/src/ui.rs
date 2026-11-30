@@ -231,7 +231,7 @@ pub fn dialog_close(focus: &FocusHandle) -> impl IntoElement + use<> {
                 .cursor_pointer()
                 .rounded_full()
                 .bg(rgb(crate::palette::secondary()))
-                .hover(|d| d.bg(rgb(0xd2d2d4)))
+                .hover(|d| d.bg(rgb(crate::palette::elevated())))
                 .child(
                     svg()
                         .path("icons/x.svg")

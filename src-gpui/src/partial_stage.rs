@@ -93,7 +93,7 @@ pub fn open(
                     .size(px(24.))
                     .rounded_full()
                     .bg(rgb(crate::palette::secondary()))
-                    .hover(|d| d.bg(rgb(0xd2d2d4)))
+                    .hover(|d| d.bg(rgb(crate::palette::elevated())))
                     .child(crate::history::icon("x", 14.))
                     .on_click(move |_, window, cx| {
                         if !pointer_panel.read(cx).applying {
