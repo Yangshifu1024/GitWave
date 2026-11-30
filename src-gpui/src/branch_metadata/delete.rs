@@ -1,6 +1,6 @@
 use crate::locale;
 use gpui_kit::{
-    base::{Button, Checkbox, CheckboxState},
+    base::{Checkbox, CheckboxState},
     component::tooltip::Tooltip,
     prelude::*,
     *,
@@ -122,13 +122,4 @@ pub(super) fn remote(
                     }
                 }),
         )
-}
-
-pub(super) fn confirm(button: Button) -> Button {
-    button
-        .bg(rgb(0xff383c))
-        .border_color(transparent_black())
-        .text_color(white())
-        .hover(|button| button.bg(rgb(0xff5651)))
-        .active(|button| button.bg(rgb(0xff5651)))
 }

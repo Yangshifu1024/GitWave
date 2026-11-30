@@ -875,3 +875,13 @@ Linux 临时 Git 服务验证，网络端通过旧 OID 可以拒绝移动后的�
 Linux 定向回归覆盖切库、触发行移动、同名 packed tag 移动、两行注释、仅删除列表中的标签、二级符号标签和外部引用锁。写入时持有 packed-refs 锁，按 Git 规则拒绝标签为父路径或子路径的冲突，包括打开弹窗后才打包的引用。确认后新建标签、更新符号标签目标或写入指向同一提交的新注释对象均会拒绝旧操作。同路径替换成具有相同提交和标签的克隆也会拒绝。删除后只在标签仍不存在且旧 reflog 内容相同时清理日志。[回归用例](../../../src-tauri/core/src/application/use_cases.rs)
 
 此步交付 Core。GPUI 的管理器、嵌套确认和双端回放在后续接入。
+
+## 第一百一十步 · GPUI 分支标签管理器
+
+本地分支右键的 New Tag 打开触发提交的标签管理器。Linux 双端用同一夹具验证名称框初始焦点、空输入 Enter、Tab 切到多行说明、Enter 换行、关闭与取消、两种标签对象、同名标签移动及内层确认。确认删除后返回管理器，只移除该标签。禁用了 Kit 在说明框用 Tab 缩进的默认行为，键盘关闭也在当前弹窗内完成。[初始焦点](linux-branch-tag/gpui-initial-empty-state.png) · [注释标签](linux-branch-tag/gpui-multiline-annotation.png) · [删除确认](linux-branch-tag/gpui-delete-initial-enter.png) · [返回管理器](linux-branch-tag/gpui-returns-to-tag-manager.png)
+
+标签后台写入前移动触发行，再关闭弹窗并切到 Beacon，验证新标签仍指向 Atlas 原先显示的提交。另一次由外部 Git 在提交前创建同名标签，确认保留外部结果。两次均保持 Beacon 的数据和焦点，原仓库的提示没有出现在 Beacon。共用准备流程调整后，分支 Delete 的本地、文件远端、过期和部分完成回放均通过。[回放结果](linux-branch-tag/result.json)
+
+在 Linux 1200 × 800 默认窗口中，空表单、多行说明、内层确认和返回管理器四个状态的面板与操作按钮填充上下边界一致。说明框拖动 88px 时，两个版本的底部按钮均从 y497 移到 y541。32 项长列表滚动时两端的固定按钮都在 y715–742。初始自动滚动位置仍有差异，最后一行标签文字的 y 坐标在原版为 615，在 GPUI 为 536。遮罩、字形和两个托管平台的实机对照待继续。[说明框拖动](linux-branch-tag/gpui-annotation-resized.png) · [Tauri 长列表](linux-branch-tag/tauri-long-list.png) · [GPUI 长列表](linux-branch-tag/gpui-long-list.png)
+
+Linux 的 `make check`、GPUI 构建、Clippy 和 24 项单测通过。提交详情、History 右键菜单中的标签入口尚未接到这一管理器。

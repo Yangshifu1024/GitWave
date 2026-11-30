@@ -104,6 +104,15 @@ pub fn primary(button: gpui_kit::base::Button) -> gpui_kit::base::Button {
         .hover(|d| d.bg(rgb(0x1477cb)))
 }
 
+pub fn danger(button: gpui_kit::base::Button) -> gpui_kit::base::Button {
+    button
+        .bg(rgb(0xff383c))
+        .border_color(transparent_black())
+        .text_color(white())
+        .hover(|button| button.bg(rgb(0xff5651)))
+        .active(|button| button.bg(rgb(0xff5651)))
+}
+
 pub fn checkbox(
     id: &'static str,
     label: impl Into<SharedString>,

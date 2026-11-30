@@ -1,15 +1,19 @@
 use crate::{
     branch_metadata, branch_switch, context_menu, empty, history::Repository, locale,
-    repository::RepoView, status, ui,
+    repository::RepoView, status, tag_manager, ui,
 };
 use gitwave_core::{
     application::{
         branch_checkout::{
             CheckoutBlock, CheckoutChoice, CheckoutPlan, CheckoutPreparation, prepare_checkout,
         },
+        tag_management::prepare_tags,
         use_cases::selected_repo_path,
     },
-    domain::branch::{BranchInfo, BranchKind},
+    domain::{
+        branch::{BranchInfo, BranchKind},
+        error::Result,
+    },
     infrastructure::git::history::list_branches,
 };
 use gpui_kit::{
@@ -139,13 +143,14 @@ struct BranchMenu {
 
 enum BranchPopup {
     Remote(context_menu::Menu<2>),
-    Local(context_menu::Menu<6>),
+    Local(context_menu::Menu<7>),
 }
 
 #[derive(Clone, Copy)]
 enum BranchAction {
     Checkout,
     Create,
+    NewTag,
     Tracking,
     Rename,
     Delete,
@@ -157,6 +162,7 @@ impl BranchAction {
         let (label, icon) = match self {
             Self::Checkout => ("menu.checkout", "git-branch"),
             Self::Create => ("menu.new", "git-branch"),
+            Self::NewTag => ("menu.newTag", "tag"),
             Self::Tracking => ("menu.tracking", "link-2"),
             Self::Rename => ("menu.rename", "pencil"),
             Self::Delete => ("delete", "trash"),
@@ -442,6 +448,27 @@ impl Panel {
                     self.open_metadata(branch_metadata::Kind::Create { tip }, name, window, cx);
                 }
             }
+            BranchAction::NewTag => {
+                if let Some(branch) = self.local_branch(&name)
+                    && !branch.last_commit_sha.is_empty()
+                {
+                    let tip = branch.last_commit_sha.clone();
+                    let owner = self.owner.clone();
+                    let action_target = self.target.clone();
+                    self.prepare_dialog(
+                        move |target| {
+                            prepare_tags(&target.core, &target.workspace, &target.repo, &tip)
+                        },
+                        move |plan, _, window, cx| {
+                            if let Some(owner) = owner.upgrade() {
+                                tag_manager::open(&owner, action_target, plan, window, cx);
+                            }
+                        },
+                        window,
+                        cx,
+                    );
+                }
+            }
             BranchAction::Tracking => {
                 self.open_metadata(branch_metadata::Kind::Tracking, name, window, cx)
             }
@@ -521,6 +548,8 @@ impl Panel {
                         ),
                         BranchAction::Create
                             .item(can_write && !branch.last_commit_sha.is_empty(), None),
+                        BranchAction::NewTag
+                            .item(can_write && !branch.last_commit_sha.is_empty(), None),
                         BranchAction::Tracking.item(can_write, None),
                         BranchAction::Rename.item(can_write, None),
                         BranchAction::Delete.item(
@@ -543,20 +572,35 @@ impl Panel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.prepare_dialog(
+            move |target| kind.prepare(target, &name),
+            |plan, panel, window, cx| branch_metadata::open(panel, plan, window, cx),
+            window,
+            cx,
+        );
+    }
+
+    fn prepare_dialog<T: Send + 'static>(
+        &mut self,
+        prepare: impl FnOnce(&Repository) -> Result<T> + Send + 'static,
+        open: impl FnOnce(T, &Entity<Panel>, &mut Window, &mut App) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.can_checkout(cx) {
             return;
         }
         let target = self.target.clone();
         let task = cx
             .background_executor()
-            .spawn(async move { kind.prepare(&target, &name) });
+            .spawn(async move { prepare(&target) });
         self.preparing = Some(cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             _ = this.update_in(cx, |panel, window, cx| {
                 panel.preparing = None;
                 if panel.active && !window.has_active_dialog(cx) {
                     match result {
-                        Ok(plan) => branch_metadata::open(&cx.entity(), plan, window, cx),
+                        Ok(plan) => open(plan, &cx.entity(), window, cx),
                         Err(error) => status::notice(locale::app_error(&error), false, cx),
                     }
                 }

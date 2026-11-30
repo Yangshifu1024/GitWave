@@ -38,6 +38,7 @@ mod stash_detail;
 mod stash_dialog;
 mod stash_panel;
 mod status;
+mod tag_manager;
 mod ui;
 mod workspace_menu;
 
@@ -414,6 +415,7 @@ fn main() -> Result<()> {
             gitignore_editor::init(cx);
             ui::init(cx);
             status::init(cx);
+            tag_manager::init(cx);
             workspace_menu::init(cx);
             fonts::register(cx).expect("register bundled workbench fonts");
             gpui_kit::component::Theme::global_mut(cx).colors.overlay = hsla(0., 0., 0., 0.38);

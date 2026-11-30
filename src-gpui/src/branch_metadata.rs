@@ -603,7 +603,7 @@ impl Render for Form {
                     .flex_none(),
                 )
                 .child(if destructive {
-                    delete::confirm(submit)
+                    ui::danger(submit)
                 } else {
                     ui::primary(submit)
                         .when(!enabled, |button| button.opacity(1.).bg(rgb(0x7cbdf6)))

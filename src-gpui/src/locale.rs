@@ -94,6 +94,13 @@ pub fn commit_message(section: &str, key: &str) -> &'static str {
         .expect("bundled commit message")
 }
 
+pub fn tag_delete(key: &str) -> &'static str {
+    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    TEXT.get_or_init(|| messages!("repo"))["repo"]["tags"]["deleteDialog"][key]
+        .as_str()
+        .expect("bundled tag deletion message")
+}
+
 pub fn sync_dialog(key: &str) -> &'static str {
     commit_messages()["sync"][key]
         .as_str()
@@ -213,7 +220,10 @@ pub fn app_error(error: &gitwave_core::domain::error::AppError) -> String {
     interpolate(template, |key| wire["params"][key].as_str())
 }
 
-fn interpolate<'a>(template: &str, value_for: impl Fn(&str) -> Option<&'a str>) -> String {
+pub(crate) fn interpolate<'a>(
+    template: &str,
+    value_for: impl Fn(&str) -> Option<&'a str>,
+) -> String {
     // Interpolate only placeholders in the template. Git paths and error
     // details can themselves contain literal braces.
     let mut parts = template.split("{{");

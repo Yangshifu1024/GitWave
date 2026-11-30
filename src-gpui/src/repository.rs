@@ -945,6 +945,10 @@ impl RepoView {
         self.can_save_stash(cx) && self.begin_conflict_write(cx)
     }
 
+    pub(crate) fn is_active(&self) -> bool {
+        self.poll.is_some()
+    }
+
     pub(crate) fn finish_branch_metadata(&mut self, succeeded: bool, cx: &mut Context<Self>) {
         self.finish_conflict_write(succeeded, cx);
     }
