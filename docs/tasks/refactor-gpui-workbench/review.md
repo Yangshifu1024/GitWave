@@ -1021,3 +1021,9 @@ Linux v0.12.2 在 History 右键选择 Revert Commit 后显示所选提交的短
 Linux v0.12.2 中，撤销 Atlas 一条修改了 `README.md` 首行的提交时，较新的修改与撤销内容发生冲突。History 右键入口保留确认框，按 Esc 后状态栏显示受影响的 `README.md`。操作前后的 HEAD、分支引用、索引和工作树字节一致，工作树仍干净。[冲突后的确认框](linux-revert-errors/tauri-conflict-dialog-remains.png) · [冲突状态栏](linux-revert-errors/tauri-conflict-dismissed.png)
 
 存在暂存改动时，More actions 的 Revert 会自动关闭确认框并提示先提交或 stash 改动。暂存条目和文件内容保留原值。两个场景均未留下 `REVERT_HEAD` 或 `MERGE_MSG`，Beacon 与预览数据库均保持原值。[More actions 确认框](linux-revert-errors/tauri-dirty-more-confirmation.png) · [自动关闭后的状态栏](linux-revert-errors/tauri-dirty-more-dismissed.png) · [回放数据](linux-revert-errors/result.json)
+
+## 第一百三十二步 · 原版 Revert 的 detached HEAD、重复撤销与父提交限制
+
+Linux v0.12.2 在 detached HEAD 上可通过 History 撤销提交。新提交的父提交是原 detached HEAD，HEAD 仍为分离状态，所有分支和标签引用保留原 OID。若当前分支已撤销同一改动，原版再次确认时仍创建一个新 Revert 提交，且新提交与父提交的树 OID 相同。两次操作均写入正确的来源 OID，退出后工作树干净。[detached HEAD 确认](linux-revert-edge-cases/tauri-detached-revert-confirmation.png) · [detached HEAD 结果](linux-revert-edge-cases/tauri-detached-revert-closed.png) · [重复撤销结果](linux-revert-edge-cases/tauri-no-op-revert-closed.png)
+
+根提交和双父提交都可打开 History 的 Revert 确认框。确认后，根提交报告缺少第一个父提交，双父提交提示需使用显式反向 merge。两种错误都保留确认框，按 Esc 后可见状态栏提示。引用、索引和文件字节均保留原值。四个场景均未留下 Revert 状态，Beacon 与预览数据库保持原值。[根提交状态栏](linux-revert-edge-cases/tauri-root-revert-dismissed.png) · [双父提交状态栏](linux-revert-edge-cases/tauri-merge-revert-dismissed.png) · [回放数据](linux-revert-edge-cases/result.json)
