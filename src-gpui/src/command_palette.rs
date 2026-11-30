@@ -67,6 +67,7 @@ pub(crate) fn open(
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Command {
+    Settings,
     Fetch,
     Pull,
     Push,
@@ -75,6 +76,7 @@ enum Command {
 impl Command {
     fn label(self) -> &'static str {
         match self {
+            Self::Settings => locale::palette("command.openSettings"),
             Self::Fetch => locale::palette("command.fetchRemote"),
             Self::Pull => locale::menu("branch.pull.label"),
             Self::Push => locale::menu("branch.push.label"),
@@ -83,19 +85,24 @@ impl Command {
 
     fn glyph(self) -> &'static str {
         match self {
+            Self::Settings => "settings",
             Self::Fetch => "download",
             Self::Pull | Self::Push => "arrow-right",
         }
     }
 
-    fn available(self, repo: &RepoView, cx: &App) -> bool {
-        repo.is_active()
-            && !status::is_sync_busy(cx)
-            && (matches!(self, Self::Fetch) || repo.can_sync_branch())
+    fn available(self, repo: Option<&RepoView>, cx: &App) -> bool {
+        self == Self::Settings
+            || repo.is_some_and(|repo| {
+                repo.is_active()
+                    && !status::is_sync_busy(cx)
+                    && (matches!(self, Self::Fetch) || repo.can_sync_branch())
+            })
     }
 
     fn run(self, repo: &mut RepoView, window: &mut Window, cx: &mut Context<RepoView>) {
         match self {
+            Self::Settings => (),
             Self::Fetch => repo.fetch(window, cx),
             Self::Pull => repo.open_pull(window, cx),
             Self::Push => repo.open_push(window, cx),
@@ -110,6 +117,7 @@ enum Row {
 }
 
 pub(crate) struct Palette {
+    owner: WeakEntity<Workbench>,
     repo: Option<WeakEntity<RepoView>>,
     input: Entity<InputState>,
     matches: Entity<CommitMatches>,
@@ -156,6 +164,7 @@ impl Palette {
         )
         .detach();
         Self {
+            owner: owner.downgrade(),
             repo: repo.map(Entity::downgrade),
             input,
             matches,
@@ -189,9 +198,14 @@ impl Palette {
 
     fn commands(&self, cx: &App) -> impl Iterator<Item = Command> + Clone + use<> {
         let query = self.matches.read(cx).query.to_lowercase();
-        [Command::Fetch, Command::Pull, Command::Push]
-            .into_iter()
-            .filter(move |command| command.label().to_lowercase().contains(&query))
+        [
+            Command::Settings,
+            Command::Fetch,
+            Command::Pull,
+            Command::Push,
+        ]
+        .into_iter()
+        .filter(move |command| command.label().to_lowercase().contains(&query))
     }
 
     fn rows<'a>(&self, cx: &'a App) -> impl Iterator<Item = Row> + Clone + use<'a> {
@@ -238,15 +252,25 @@ impl Palette {
     }
 
     fn run(&mut self, row: &Row, window: &mut Window, cx: &mut Context<Self>) {
+        if self.closed {
+            return;
+        }
+        if *row == Row::Command(Command::Settings) {
+            if let Some(owner) = self.owner.upgrade() {
+                self.close(window, cx);
+                Workbench::open_settings(&owner, window, cx);
+            }
+            return;
+        }
         let Some(repo) = self.repo.as_ref().and_then(WeakEntity::upgrade) else {
             return;
         };
         let active = repo.read(cx);
-        if self.closed || !active.is_active() {
+        if !active.is_active() {
             return;
         }
         if let Row::Command(command) = row
-            && !command.available(active, cx)
+            && !command.available(Some(active), cx)
         {
             return;
         }
@@ -314,17 +338,14 @@ impl Render for Palette {
             .track_scroll(&self.scroll)
             .max_h(window.viewport_size().height * 0.46);
         for (index, command) in commands.into_iter().enumerate() {
-            list = list.child(
-                self.row(
-                    index,
-                    command.label().into(),
-                    Row::Command(command),
-                    repo.as_ref()
-                        .is_some_and(|repo| command.available(repo.read(cx), cx)),
-                    index == selected,
-                    cx,
-                ),
-            );
+            list = list.child(self.row(
+                index,
+                command.label().into(),
+                Row::Command(command),
+                command.available(repo.as_ref().map(|repo| repo.read(cx)), cx),
+                index == selected,
+                cx,
+            ));
         }
         if !matches.rows.is_empty() {
             list = list.child(

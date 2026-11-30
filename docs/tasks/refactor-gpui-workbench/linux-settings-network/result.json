@@ -1,0 +1,12 @@
+{
+  "settings_shortcut_outside_workspace": true,
+  "network_proxy_modes_persist": true,
+  "invalid_manual_url_preserves_previous_value": true,
+  "manual_proxy_is_normalized": true,
+  "reopening_settings_starts_in_general": true,
+  "palette_opens_settings_without_repo": true,
+  "pending_address_saves_before_mode_change": true,
+  "closing_waits_for_pending_save": true,
+  "saved_proxy_visible_in_new_process": true,
+  "stable_database_unchanged": true
+}

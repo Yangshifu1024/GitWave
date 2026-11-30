@@ -1543,3 +1543,9 @@ Linux 桌面回放从 mirror 菜单抓取，仅新增该远程的跟踪引用。
 ## 第一百九十八步 · 原版 Settings 入口基准
 
 Linux 1200 × 920 回放在未选择工作区时按 `Ctrl+,` 打开 Settings。初始页面为 General，侧栏列出 General、Appearance、Network 和 SSH Keys。选择 Appearance 后显示 Theme 与 Palette，按 Esc 可回到工作台。再次使用快捷键时，Settings 从 General 打开。[首次打开](linux-settings-baseline/tauri-general.png) · [Appearance](linux-settings-baseline/tauri-appearance.png) · [再次打开](linux-settings-baseline/tauri-general-reopened.png) · [回放数据](linux-settings-baseline/result.json)
+
+## 第一百九十九步 · GPUI Settings 入口与代理设置
+
+原生 Settings 可从快捷键和命令面板打开，未选工作区时也可使用。空查询的命令面板首项是 Open Settings，关闭后重开回到 General。General 当前显示版本，Network 已接入 Follow system、Manual 和 Off。代理以共享 Core 校验和规范化，预览档案保存在独立的 `app_settings` 表。数据库路径入口仍使用内存应用设置。启动在线程创建前应用已存代理，运行时沿用 Core 的进程环境代理桥。[入口](../../../src-gpui/src/main.rs) · [设置页面](../../../src-gpui/src/settings.rs)
+
+Linux 桌面回放通过三种模式、无效地址、规范化、关闭重开及进程重启。持有 SQLite 写锁时，地址保存完成后再执行排队的模式切换。已提交的写入期间按 Esc，成功后关闭。核对了稳定版数据库的校验值。GPUI 格式检查、构建、Clippy 和 36 项测试通过。General 其余设置、Appearance、SSH Keys、File 菜单入口和三平台逐项对照待补齐。[Network](linux-settings-network/gpui-network-proxy.png) · [无效地址](linux-settings-network/gpui-invalid-url.png) · [重启恢复](linux-settings-network/gpui-restarted-saved-address-display.png) · [回放数据](linux-settings-network/result.json)

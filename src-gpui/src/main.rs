@@ -43,6 +43,7 @@ mod repository_clone;
 mod repository_relink;
 mod revisions;
 mod search;
+mod settings;
 mod split;
 mod stash_confirm;
 mod stash_detail;
@@ -206,6 +207,11 @@ impl Workbench {
     fn active_repo(&self) -> Option<&Entity<RepoView>> {
         let workspace = self.catalog.workspaces.get(self.workspace?)?;
         self.sessions.get(&workspace.repos.get(self.active?)?.id)
+    }
+
+    fn open_settings(owner: &Entity<Self>, window: &mut Window, cx: &mut App) {
+        let core = owner.read(cx).catalog.context.clone();
+        settings::open(core, window, cx);
     }
 
     fn workspace_created(&mut self, workspace: Workspace, cx: &mut Context<Self>) {
@@ -759,6 +765,10 @@ fn main() -> Result<()> {
             .with_context(|| format!("Open Workspace database {}", database.display()))?;
         (catalog, database)
     };
+    match gitwave_core::application::use_cases::get_proxy_settings(&catalog.context) {
+        Ok(proxy) => gitwave_core::infrastructure::proxy::apply_to_env(&proxy),
+        Err(error) => eprintln!("Open preview proxy settings: {error}"),
+    }
     let prefs = preferences::Preferences::load(&database).unwrap_or_else(|error| {
         eprintln!("Open preview preferences: {error}");
         preferences::Preferences::default()
@@ -777,6 +787,7 @@ fn main() -> Result<()> {
             tag_manager::init(cx);
             workspace_menu::init(cx);
             command_palette::init(cx);
+            settings::init(cx);
             if cfg!(target_os = "macos") && catalog.editable {
                 workspace_edit::native_menu(false, cx);
             }
@@ -806,6 +817,12 @@ fn main() -> Result<()> {
                     |owner, window, cx| {
                         owner.update(cx, |workbench, cx| workbench.toggle_palette(window, cx));
                     },
+                );
+                register_workbench_action::<settings::Open>(
+                    &workbench,
+                    window,
+                    cx,
+                    Workbench::open_settings,
                 );
                 register_workbench_action::<workspace_edit::NewWorkspace>(
                     &workbench,
