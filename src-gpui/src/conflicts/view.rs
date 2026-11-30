@@ -341,7 +341,7 @@ impl Panel {
                 .px_3()
                 .gap_2()
                 .border_b_1()
-                .border_color(rgb(0xdbdbdd))
+                .border_color(rgb(crate::palette::border()))
         };
         div()
             .id("conflict-file-editor")
@@ -431,9 +431,9 @@ impl Panel {
                     .max_h(px(144.))
                     .flex()
                     .gap(px(1.))
-                    .bg(rgb(0xdbdbdd))
+                    .bg(rgb(crate::palette::border()))
                     .border_b_1()
-                    .border_color(rgb(0xdbdbdd))
+                    .border_color(rgb(crate::palette::border()))
                     .children(
                         [
                             ("sides.ours", &sides.ours),
@@ -508,7 +508,7 @@ impl Panel {
                                     .flex_none()
                                     .overflow_y_scroll()
                                     .border_l_1()
-                                    .border_color(rgb(0xdbdbdd))
+                                    .border_color(rgb(crate::palette::border()))
                                     .bg(rgb(crate::palette::secondary()))
                                     .p_3()
                                     .child(
@@ -545,7 +545,7 @@ impl Render for Panel {
             .items_center()
             .gap_2()
             .border_b_1()
-            .border_color(rgb(0xdbdbdd))
+            .border_color(rgb(crate::palette::border()))
             .child(warning(16.))
             .child(
                 div()
@@ -582,7 +582,7 @@ impl Render for Panel {
             .min_h_0()
             .overflow_y_scroll()
             .border_r_1()
-            .border_color(rgb(0xdbdbdd))
+            .border_color(rgb(crate::palette::border()))
             .p_1()
             .children(self.resolved.iter().map(|path| {
                 div()
@@ -642,7 +642,7 @@ impl Render for Panel {
             .min_h_0()
             .flex()
             .flex_col()
-            .bg(rgb(0xf8f8f8))
+            .bg(rgb(crate::palette::panel()))
             .on_action(
                 cx.listener(|view, _: &DismissPanel, window, cx| view.request_close(window, cx)),
             )
