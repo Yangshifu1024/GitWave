@@ -1,0 +1,11 @@
+{
+  "platform": "Linux / X11",
+  "baseline": "main@a9a71f6",
+  "tauri": {
+    "edit_form_opens_and_prefills_existing_remote": true,
+    "cancel_preserves_remote_config": true,
+    "edit_changes_fetch_and_push_urls": true,
+    "rename_moves_remote_tracking_ref": true,
+    "repositories_head_index_and_worktree_preserved": true
+  }
+}

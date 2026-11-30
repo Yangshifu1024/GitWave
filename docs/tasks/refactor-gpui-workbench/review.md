@@ -1499,3 +1499,7 @@ Remotes 标题的右键菜单打开名称和 URL 表单，默认聚焦名称，�
 Linux 回放通过了取消、保存、重名错误、切换仓库和裸仓库场景，核对了远程 URL、仓库引用、HEAD、索引、工作树和预览档案隔离。共用 libgit2 在异常配置下仍可能先写入再报错，例如读取到无效的 `fetch.prune` 值。此时 GPUI 保留错误提示并刷新配置，已写入的值仍可能留在 Git 配置中。[新远程](linux-add-remote/gpui-new-remote-visible.png) · [重名错误](linux-add-remote/gpui-duplicate-remote-rejected.png) · [裸仓库](linux-add-remote/gpui-bare-remote-visible.png) · [回放数据](linux-add-remote/result.json)
 
 Linux `make check`、GPUI 构建、Clippy 和测试通过。前端 417 项、Core 534 项、GPUI 36 项通过，2 项 Core 测试按配置跳过。macOS 和 Windows 桌面对照待执行。
+
+## 第一百九十二步 · 原版编辑远程仓库基准
+
+原版从具体远程项的右键菜单打开 Edit。表单预填名称、Fetch URL 和已设置的 Push URL，空 Push URL 表示沿用 Fetch URL。Linux 回放核对了取消后配置保留，以及一次提交中分别修改两条 URL、重命名远程、迁移远程跟踪引用。原仓库与同工作区其他仓库的 HEAD、索引和工作树保持一致。[菜单](linux-edit-remote-baseline/tauri-edit-prefilled-menu.png) · [预填表单](linux-edit-remote-baseline/tauri-edit-prefilled.png) · [保存结果](linux-edit-remote-baseline/tauri-edited-remote-saved.png) · [回放数据](linux-edit-remote-baseline/result.json)
