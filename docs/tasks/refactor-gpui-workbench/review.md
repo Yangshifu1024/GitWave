@@ -917,3 +917,9 @@ History 右键菜单底部接入 Copy Commit SHA 与 Copy Commit Info。打开�
 Linux v0.12.2 在 History 当前 HEAD 行禁用 Checkout Commit。Atlas 存在一处未提交改动时，选择另一条提交会打开确认框，显示 Cancel、Discard 和 Stash & switch。按 Esc 保留文件字节、index 和当前分支。[当前 HEAD 的菜单](linux-commit-checkout-baseline/tauri-head-checkout-disabled.png) · [有改动时的确认框](linux-commit-checkout-baseline/tauri-dirty-checkout-dialog.png)
 
 恢复干净工作树后，从同一行执行 Checkout Commit，进入指向 Atlas checkpoint 310 的 detached HEAD。Git 确认工作树干净、原分支和标签引用保持原值，Beacon 及预览数据库也保持原值。Discard、Stash & switch 和阻止切换的状态需分别回放，GPUI 入口待接入。[切换完成](linux-commit-checkout-baseline/tauri-checked-out-detached.png) · [Git 验证结果](linux-commit-checkout-baseline/result.json)
+
+## 第一百一十六步 · 原版 Checkout Commit 的改动处理
+
+三个独立 Linux v0.12.2 夹具均验证确认框初始 Enter 保持弹窗及改动。点击 Discard 后，HEAD 指向触发行，工作树与目标树一致。对未跟踪文件执行 Stash & switch 时，目标提交检出后原文件字节得到恢复，stash 列表为空。分支和标签、Beacon 及预览数据库保持原值。[初始 Enter](linux-commit-checkout-choices/tauri-dirty-initial-enter-keeps-dialog.png) · [Discard](linux-commit-checkout-choices/tauri-discard-result.png) · [Stash & switch](linux-commit-checkout-choices/tauri-stash-result.png)
+
+修改 README 的测试夹具在目标提交处发生冲突。原版仍显示已恢复 stash，Git 实际记录 README 为 `UU`，index 有阶段 1、2、3，工作树有冲突标记和用户改动，stash 列表为空。后续 GPUI 回放需同时检查通知、冲突状态和备份去向。合并、rebase 阻止切换的原版实机对照仍待补齐。[冲突时的原版通知](linux-commit-checkout-choices/tauri-conflict-result.png) · [Git 与界面记录](linux-commit-checkout-choices/result.json)
