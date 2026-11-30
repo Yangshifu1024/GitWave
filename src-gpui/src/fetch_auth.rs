@@ -37,6 +37,16 @@ pub(crate) fn challenge(error: &AppError) -> Option<(String, String)> {
     Some((param("remote")?, param("credential_origin")?))
 }
 
+/// A user-started attempt with no credentials yet may open the prompt once.
+/// A retry already carrying credentials, and a background refresh, must not.
+pub(crate) fn allow_prompt(supplied_auth: bool, background_refresh: bool) -> bool {
+    !supplied_auth && !background_refresh
+}
+
+pub(crate) fn credentials_accepted(username: &str, token: &str) -> bool {
+    !username.trim().is_empty() && !token.is_empty()
+}
+
 pub(crate) struct Prompt(Entity<Form>);
 
 impl Prompt {
@@ -143,11 +153,12 @@ struct Form {
 
 impl Form {
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let username = self.username.read(cx).value().trim().to_owned();
+        let username = self.username.read(cx).value();
         let token = self.token.read(cx).value();
-        if username.is_empty() || token.is_empty() {
+        if !credentials_accepted(&username, &token) {
             return;
         }
+        let username = username.trim().to_owned();
         let auth = InlineAuth::new(username, token.to_string(), self.remember);
         self.finish(Some(auth), true, window, cx);
     }
@@ -172,8 +183,10 @@ impl Form {
 
 impl Render for Form {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let valid = !self.username.read(cx).value().trim().is_empty()
-            && self.token.read(cx).text().len() > 0;
+        let valid = credentials_accepted(
+            &self.username.read(cx).value(),
+            &self.token.read(cx).value(),
+        );
         let field = |input: &Entity<InputState>, label: &'static str, role: InputContentType| {
             let focused = input.read(cx).focus_handle(cx).is_focused(window);
             Input::new(input)
@@ -259,3 +272,7 @@ impl Render for Form {
             )
     }
 }
+
+#[cfg(test)]
+#[path = "fetch_auth_tests.rs"]
+mod tests;

@@ -1309,7 +1309,7 @@ impl RepoView {
                 ..
             }
         );
-        let can_prompt = auth.is_none() && !refresh;
+        let can_prompt = crate::fetch_auth::allow_prompt(auth.is_some(), refresh);
         let worker_request = request.clone();
         let target = self.target.clone();
         let guard = sync_ops::register(&target.workspace, &cancel);

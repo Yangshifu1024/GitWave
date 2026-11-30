@@ -292,7 +292,7 @@ impl Form {
 
         let CloneRequest { url, destination } = request;
         let worker_url = url.clone();
-        let can_prompt = auth.is_none();
+        let can_prompt = fetch_auth::allow_prompt(auth.is_some(), false);
         let workspace = self.workspace.clone();
         let worker_workspace = workspace.clone();
         let core = self.core.clone();
