@@ -3196,6 +3196,7 @@ fn active_repo_path(ctx: &AppContext, workspace_id: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
+    mod history_remote_transport;
     mod preview_transport;
 
     use super::*;
@@ -4019,6 +4020,170 @@ mod tests {
         assert_eq!(fetch.refname_to_id(&remote_ref).unwrap(), expected);
 
         drop((push, fetch, repo));
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn history_smart_remote_delete_checks_the_advertisement_and_server_result() {
+        use crate::application::branch_delete::prepare_history_network_remote_delete;
+        use std::{
+            net::{TcpListener, TcpStream},
+            os::unix::fs::PermissionsExt,
+            process::{Child, Command, Stdio},
+            time::{Duration, Instant},
+        };
+
+        struct GitDaemon(Child);
+        impl Drop for GitDaemon {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+
+        let (path, repo, expected, head) = cherry_pick_fixture();
+        let destinations = tempfile::tempdir().unwrap();
+        let remote_path = destinations.path().join("remote.git");
+        let remote = git2::build::RepoBuilder::new()
+            .bare(true)
+            .clone(path.to_str().unwrap(), &remote_path)
+            .unwrap();
+        let reference = "refs/heads/candidate/topic";
+        let tracking = "refs/remotes/team/fixture/candidate/topic";
+        remote
+            .reference(reference, expected, false, "fixture")
+            .unwrap();
+        repo.reference(reference, head, false, "independent local branch")
+            .unwrap();
+        repo.reference(tracking, expected, false, "fixture")
+            .unwrap();
+
+        let port = TcpListener::bind(("127.0.0.1", 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let mut daemon = GitDaemon(
+            Command::new("git")
+                .args([
+                    "daemon",
+                    "--listen=127.0.0.1",
+                    &format!("--port={port}"),
+                    "--export-all",
+                    "--enable=receive-pack",
+                ])
+                .arg(format!("--base-path={}", destinations.path().display()))
+                .arg(destinations.path())
+                .stdout(Stdio::null())
+                .stderr(Stdio::inherit())
+                .spawn()
+                .unwrap(),
+        );
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while TcpStream::connect(("127.0.0.1", port)).is_err() {
+            assert!(daemon.0.try_wait().unwrap().is_none(), "Git daemon exited");
+            assert!(Instant::now() < deadline, "Git daemon startup timed out");
+            std::thread::sleep(Duration::from_millis(15));
+        }
+
+        repo.remote(
+            "team/fixture",
+            &format!("git://127.0.0.1:{port}/remote.git"),
+        )
+        .unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "History smart remote deletion".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let plan = prepare_history_network_remote_delete(
+            &ctx,
+            &workspace.id,
+            &selected.id,
+            "team/fixture/candidate/topic",
+            &expected.to_string(),
+        )
+        .unwrap();
+        assert_eq!(plan.remote(), "team/fixture");
+        let delete = || plan.execute(&ctx, None, None);
+        let index = fs::read(repo.path().join("index")).unwrap();
+
+        remote
+            .reference(reference, head, true, "changed before advertisement")
+            .unwrap();
+        assert_eq!(
+            delete().unwrap_err().code(),
+            codes::git::DELETE_REMOTE_CHANGED
+        );
+        assert_eq!(remote.refname_to_id(reference).unwrap(), head);
+        assert_eq!(repo.refname_to_id(tracking).unwrap(), expected);
+        remote
+            .reference(reference, expected, true, "fixture restored")
+            .unwrap();
+
+        let mut config = remote.config().unwrap();
+        config.set_bool("receive.denyDeletes", true).unwrap();
+        assert_eq!(
+            delete().unwrap_err().code(),
+            codes::git::DELETE_REMOTE_BRANCH_FAILED
+        );
+        assert_eq!(remote.refname_to_id(reference).unwrap(), expected);
+        assert_eq!(repo.refname_to_id(tracking).unwrap(), expected);
+        config.remove("receive.denyDeletes").unwrap();
+
+        let hook = remote.path().join("hooks/pre-receive");
+        fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        fs::write(
+            &hook,
+            format!("#!/bin/sh\ncat >/dev/null\ngit update-ref {reference} {head}\n"),
+        )
+        .unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(
+            delete().unwrap_err().code(),
+            codes::git::DELETE_REMOTE_BRANCH_FAILED
+        );
+        assert_eq!(remote.refname_to_id(reference).unwrap(), head);
+        assert_eq!(repo.refname_to_id(tracking).unwrap(), expected);
+        fs::remove_file(hook).unwrap();
+        remote
+            .reference(reference, expected, true, "fixture restored")
+            .unwrap();
+
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        assert_eq!(
+            plan.execute(&ctx, Some(cancel), None).unwrap_err().code(),
+            codes::git::SYNC_CANCELLED
+        );
+        assert_eq!(remote.refname_to_id(reference).unwrap(), expected);
+        delete().unwrap();
+        assert!(remote.find_reference(reference).is_err());
+        assert!(repo.find_reference(tracking).is_err());
+        assert_eq!(repo.refname_to_id(reference).unwrap(), head);
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), head);
+        assert_eq!(fs::read(repo.path().join("index")).unwrap(), index);
+        assert!(repo.statuses(None).unwrap().is_empty());
+
+        remote
+            .reference(reference, expected, false, "fixture restored")
+            .unwrap();
+        repo.reference(tracking, expected, false, "fixture restored")
+            .unwrap();
+        let linked_path = destinations.path().join("linked");
+        let linked = repo.worktree("linked", &linked_path, None).unwrap();
+        let linked_repo = git2::Repository::open(&linked_path).unwrap();
+        let alias = "refs/heads/tracking-alias";
+        repo.reference_symbolic(alias, tracking, false, "fixture")
+            .unwrap();
+        linked_repo
+            .reference_symbolic("HEAD", alias, true, "fixture")
+            .unwrap();
+        delete().unwrap();
+        assert!(remote.find_reference(reference).is_err());
+        assert_eq!(repo.refname_to_id(tracking).unwrap(), expected);
+        assert_eq!(linked_repo.refname_to_id("HEAD").unwrap(), expected);
+
+        drop((daemon, linked_repo, linked, remote, repo));
         fs::remove_dir_all(path).unwrap();
     }
 

@@ -46,7 +46,7 @@ struct BranchDeletion {
 mod remote;
 pub use remote::{
     delete_prepared_file_remote, prepare_file_remote_deletions, prepare_history_file_remote_delete,
-    FileRemoteDeletePlan,
+    prepare_history_network_remote_delete, FileRemoteDeletePlan, HistoryNetworkDeletePlan,
 };
 
 impl DeletePlan {
@@ -139,6 +139,15 @@ fn delete_reference(
     plan: &BranchDeletion,
     revalidate_repository: impl Fn(&Repository) -> Result<()>,
 ) -> Result<()> {
+    delete_reference_checked(main, plan, revalidate_repository, || Ok(()))
+}
+
+fn delete_reference_checked(
+    main: &Repository,
+    plan: &BranchDeletion,
+    revalidate_repository: impl Fn(&Repository) -> Result<()>,
+    revalidate_selection: impl Fn() -> Result<()>,
+) -> Result<()> {
     let mut worktrees =
         WorktreeGuard::new(main, &plan.reference, WorktreeOperation::Delete(&plan.name))?;
     let mut source = main.transaction()?;
@@ -156,6 +165,7 @@ fn delete_reference(
     let mut recovery = RecoveryRef::new(main, plan)?;
     worktrees.check_linked()?;
     revalidate_repository(main)?;
+    revalidate_selection()?;
 
     // The file backend transaction removes the ref while retaining its
     // reflog. Keep both recovery data and the log while rechecking worktrees.

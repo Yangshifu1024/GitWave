@@ -1,4 +1,8 @@
-//! Delete confirmed counterparts in local bare repositories.
+//! Delete confirmed remote-tracking branch counterparts.
+mod network;
+
+pub use network::{prepare_history_network_remote_delete, HistoryNetworkDeletePlan};
+
 use std::{
     collections::HashMap,
     fs, io,
@@ -11,7 +15,7 @@ use percent_encoding::percent_decode_str;
 use same_file::Handle;
 
 use super::{
-    delete_reference, filesystem_error, lock_file, read_file, read_target, remove_old_reflog,
+    delete_reference, delete_reference_checked, filesystem_error, lock_file, read_target,
     BranchDeletion, BranchTarget, DeletePlan, GitFileLock,
 };
 use crate::{
@@ -141,26 +145,16 @@ pub fn prepare_history_file_remote_delete(
 ) -> Result<FileRemoteDeletePlan> {
     let path = selected_repo_path(ctx, workspace, repo_id)?;
     let repo = ctx.open_repo(&path)?;
-    let tracking = format!("refs/remotes/{displayed}");
-    if is_remote_head(displayed) || !git2::Reference::is_valid_name(&tracking) {
-        return Err(remote_changed(displayed));
-    }
-    let tip = Oid::from_str(displayed_tip)?;
-    if read_target(&repo, &tracking)? != Some(BranchTarget::Direct(tip)) {
-        return Err(remote_changed(displayed));
-    }
-    let owner = repo
-        .branch_remote_name(&tracking)
-        .map_err(|_| remote_changed(displayed))?;
-    let remote = owner.as_str().map_err(|_| remote_changed(displayed))?;
-    let branch = displayed
-        .strip_prefix(remote)
-        .and_then(|suffix| suffix.strip_prefix('/'))
-        .ok_or_else(|| remote_changed(displayed))?;
-    let reference = format!("refs/heads/{branch}");
+    let HistoryRemoteRef {
+        remote,
+        branch,
+        reference,
+        tracking,
+        tip,
+    } = resolve_history_remote_ref(&repo, displayed, displayed_tip)?;
     let source = Handle::from_path(repo.commondir()).map_err(filesystem_error)?;
     let counterpart =
-        capture_counterpart(&repo, &repo.config()?, remote, tracking, &reference, tip)?
+        capture_counterpart(&repo, &repo.config()?, &remote, tracking, &reference, tip)?
             .ok_or_else(|| delete_failed("the selected branch has no eligible file remote"))?;
     if counterpart.directory.identity == source {
         return Err(delete_failed(
@@ -173,10 +167,49 @@ pub fn prepare_history_file_remote_delete(
         repo_id: repo_id.to_owned(),
         path,
         source,
-        branch: branch.to_owned(),
+        branch,
         reference,
         counterparts: vec![counterpart],
         complete: true,
+    })
+}
+
+struct HistoryRemoteRef {
+    remote: String,
+    branch: String,
+    reference: String,
+    tracking: String,
+    tip: Oid,
+}
+
+fn resolve_history_remote_ref(
+    repo: &Repository,
+    displayed: &str,
+    displayed_tip: &str,
+) -> Result<HistoryRemoteRef> {
+    let tracking = format!("refs/remotes/{displayed}");
+    if is_remote_head(displayed) || !git2::Reference::is_valid_name(&tracking) {
+        return Err(remote_changed(displayed));
+    }
+    let tip = Oid::from_str(displayed_tip)?;
+    if read_target(repo, &tracking)? != Some(BranchTarget::Direct(tip)) {
+        return Err(remote_changed(displayed));
+    }
+    let owner = repo
+        .branch_remote_name(&tracking)
+        .map_err(|_| remote_changed(displayed))?;
+    let remote = owner.as_str().map_err(|_| remote_changed(displayed))?;
+    let branch = displayed
+        .strip_prefix(remote)
+        .and_then(|suffix| suffix.strip_prefix('/'))
+        .ok_or_else(|| remote_changed(displayed))?;
+    let reference = format!("refs/heads/{branch}");
+    Ok(HistoryRemoteRef {
+        remote: remote.to_owned(),
+        branch: branch.to_owned(),
+        reference,
+        tracking,
+        tip,
     })
 }
 
@@ -188,7 +221,7 @@ fn capture_counterpart(
     reference: &str,
     tip: Oid,
 ) -> Result<Option<Counterpart>> {
-    if !file_remote_config_supported(config, name)? {
+    if !remote_delete_config_supported(config, name)? {
         return Ok(None);
     }
     let remote = repo.find_remote(name)?;
@@ -293,7 +326,7 @@ fn source_matches(
     target: &Counterpart,
 ) -> Result<bool> {
     if Handle::from_path(repo.commondir()).map_err(filesystem_error)? != plan.source
-        || !file_remote_config_supported(&repo.config()?, &target.remote)?
+        || !remote_delete_config_supported(&repo.config()?, &target.remote)?
     {
         return Ok(false);
     }
@@ -309,7 +342,7 @@ fn source_matches(
         && read_target(repo, &target.tracking)? == Some(BranchTarget::Direct(target.tip)))
 }
 
-fn file_remote_config_supported(config: &Config, remote: &str) -> Result<bool> {
+fn remote_delete_config_supported(config: &Config, remote: &str) -> Result<bool> {
     match config.get_string(&format!("remote.{remote}.receivepack")) {
         Ok(command) if command != "git-receive-pack" => return Ok(false),
         Ok(_) => {}
@@ -515,28 +548,56 @@ fn remove_tracking_ref(
     plan: &FileRemoteDeletePlan,
     target: &Counterpart,
 ) -> Result<()> {
+    remove_matching_tracking_ref(
+        repo,
+        &target.tracking,
+        target.tip,
+        &plan.source,
+        &target.remote,
+        |repo| source_matches(repo, plan, target),
+    )
+}
+
+fn remove_matching_tracking_ref(
+    repo: &Repository,
+    tracking: &str,
+    tip: Oid,
+    source: &Handle,
+    remote_name: &str,
+    matches_source: impl Fn(&Repository) -> Result<bool>,
+) -> Result<()> {
     let mut config_locks = HashMap::new();
     lock_source_config(repo, &mut config_locks)?;
-    let mut locked = repo.transaction()?;
-    locked.lock_ref("HEAD")?;
-    locked.lock_ref(&target.tracking)?;
-    if !source_matches(repo, plan, target)? {
+    if !matches_source(repo)? {
         return Ok(());
     }
-    let log = repo.commondir().join("logs").join(&target.tracking);
-    let original_log = read_file(&log)?;
-    locked.remove(&target.tracking)?;
-    locked.commit()?;
-    if let Some(original) = original_log {
-        remove_old_reflog(repo, &target.tracking, &log, &original, || {
-            if Handle::from_path(repo.commondir()).is_ok_and(|current| current == plan.source) {
+    let main = Repository::open(repo.commondir())?;
+    let deletion = BranchDeletion {
+        name: tracking
+            .strip_prefix("refs/remotes/")
+            .unwrap_or(tracking)
+            .to_owned(),
+        reference: tracking.to_owned(),
+        target: BranchTarget::Direct(tip),
+    };
+    delete_reference_checked(
+        &main,
+        &deletion,
+        |main| {
+            if Handle::from_path(main.commondir()).is_ok_and(|current| &current == source) {
                 Ok(())
             } else {
-                Err(remote_changed(&target.remote))
+                Err(remote_changed(remote_name))
             }
-        })?;
-    }
-    Ok(())
+        },
+        || {
+            if matches_source(repo)? {
+                Ok(())
+            } else {
+                Err(remote_changed(remote_name))
+            }
+        },
+    )
 }
 
 fn lock_source_config(repo: &Repository, locks: &mut HashMap<PathBuf, GitFileLock>) -> Result<()> {
@@ -590,7 +651,7 @@ mod tests {
         let path = root.path().join("config");
         fs::write(&path, b"[remote \"origin\"]\nurl = push.git\npushurl\n").unwrap();
         let config = Config::open(&path).unwrap();
-        assert!(!file_remote_config_supported(&config, "origin").unwrap());
+        assert!(!remote_delete_config_supported(&config, "origin").unwrap());
     }
 
     #[cfg(unix)]

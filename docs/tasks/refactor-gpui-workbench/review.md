@@ -1217,3 +1217,11 @@ Linux 原版从图谱选择远程分支时显示 Delete Remote Branch。取消�
 Core 新入口无需同名本地分支，根据图谱显示的跟踪引用和 OID、Git 配置的远程归属和有效 push URL 创建计划。文件传输核对裸仓库身份，在写入目标引用期间持有源端配置和跟踪引用的 Git 锁。定向测试覆盖斜杠远程名称和分支名称、独立 fetch 和 push 目录、源端和远端改指、锁争用、push URL 改指和回指到当前仓库的远程。成功时移除选中 push 目录的引用和对应跟踪引用，保留独立本地分支。网络传输与 GPUI 菜单接入仍在推进。[Core 计划](../../../src-tauri/core/src/application/branch_delete/remote.rs)
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、498 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
+
+## 第一百五十八步 · History 通过 Git 协议删除远程分支
+
+Core 为 `git://` 与 SSH push 地址绑定仓库、图谱跟踪引用和有效 push URL。执行时只允许发送一个指向所选分支及旧 OID 的删除指令，收到完整成功回执后才尝试清理本地跟踪引用。若有关联工作树通过符号分支依赖该跟踪引用，则保留引用。测试使用本机 `git daemon` 验证服务端拒绝、确认后的改指、服务端处理期间的改指、取消和成功。独立的协议夹具验证仅收到逐引用 `ok`、但回执未结束时保留本地跟踪引用。[执行入口](../../../src-tauri/core/src/application/branch_delete/remote/network.rs) · [不完整回执用例](../../../src-tauri/core/src/application/use_cases/tests/history_remote_transport.rs)
+
+本机 HTTP 夹具发现当前 libgit2 在禁止远程重定向的选项下仍会跟随同主机的路径跳转。HTTP(S) 待接入能严格绑定仓库路径的传输。Git 协议按远端公布的分支名和旧 OID 发出删除。标准服务端可能将未公布的符号分支按别名处理，其行为由服务端决定。SSH 实机和 GPUI 菜单回放待执行。
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、500 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。

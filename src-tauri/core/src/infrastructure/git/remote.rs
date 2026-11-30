@@ -725,6 +725,131 @@ pub fn delete_remote_branch(
     Ok(())
 }
 
+/// Delete exactly the advertised branch. The server checks the old OID
+/// again when it applies the push. Only Git and SSH transports reach this
+/// helper: libgit2 also follows same-host HTTP redirects in `None` mode.
+pub(crate) fn delete_advertised_remote_branch(
+    repo: &Repository,
+    remote_name: &str,
+    push_url: &str,
+    reference: &str,
+    expected: Oid,
+    cancel: Option<CancelFlag>,
+    auth: Option<&InlineAuth>,
+) -> Result<()> {
+    let changed = || {
+        AppError::version_conflict_with(
+            codes::git::DELETE_REMOTE_CHANGED,
+            format!("the branch or push target on {remote_name} changed"),
+            &[("remote", remote_name.to_owned())],
+        )
+    };
+    // Hide the configured fetch refspec from libgit2. The caller will prune
+    // the tracking ref using its own checked transaction.
+    let mut remote = repo.remote_anonymous(push_url).map_err(map_git_err)?;
+    if effective_push_url(&remote, remote_name)? != push_url {
+        return Err(changed());
+    }
+    if http_credential_origin(push_url).is_some() {
+        return Err(changed());
+    }
+    restrict_auth_origin(auth, None, codes::git::PUSH_AUTH_FAILED)?;
+    let creds = provider_for_operation(push_url, cancel.clone(), auth);
+    let progress: Option<Box<dyn Fn(SyncProgress) + Send>> = None;
+    let stale = std::cell::Cell::new(false);
+    let negotiated = std::cell::Cell::new(false);
+    let accepted = std::cell::Cell::new(false);
+    let rejected = std::cell::RefCell::new(None::<String>);
+    let mut callbacks = attach_transfer_progress(
+        creds.callbacks(),
+        SyncOperation::Push,
+        &progress,
+        cancel.clone(),
+        "",
+    );
+    callbacks.push_negotiation(|updates| {
+        if cancel
+            .as_deref()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed))
+        {
+            return Err(git2::Error::from_str("cancelled"));
+        }
+        let [update] = updates else {
+            stale.set(true);
+            return Err(git2::Error::from_str("unexpected remote deletion"));
+        };
+        if update.dst_refname()? != reference || update.src() != expected || !update.dst().is_zero()
+        {
+            stale.set(true);
+            return Err(git2::Error::from_str("the remote branch changed"));
+        }
+        negotiated.set(true);
+        Ok(())
+    });
+    callbacks.push_update_reference(|name, status| {
+        if name != reference {
+            return Err(git2::Error::from_str(
+                "unexpected remote reference response",
+            ));
+        }
+        if let Some(status) = status {
+            rejected.replace(Some(status.to_owned()));
+            return Err(git2::Error::from_str(
+                "the server rejected the branch deletion",
+            ));
+        }
+        if accepted.replace(true) {
+            return Err(git2::Error::from_str("duplicate remote reference response"));
+        }
+        Ok(())
+    });
+    let mut options = PushOptions::new();
+    options.remote_callbacks(callbacks);
+    // The confirmation binds this repository URL, including its path.
+    options.follow_redirects(git2::RemoteRedirect::None);
+    attach_auto_proxy(&mut options);
+    let refspec = format!(":{reference}");
+    let result = run_with_credentials(
+        &*creds,
+        || remote.push(&[refspec.as_str()], Some(&mut options)),
+        |e| {
+            AppError::credential_with(
+                codes::git::PUSH_AUTH_FAILED,
+                format!("push auth: {e}"),
+                &auth_params(e, remote_name, None),
+            )
+        },
+        |e| {
+            if stale.get() {
+                changed()
+            } else {
+                let detail = rejected.borrow().clone().unwrap_or_else(|| e.to_string());
+                AppError::network_with(
+                    codes::git::DELETE_REMOTE_BRANCH_FAILED,
+                    format!("delete remote branch failed: {detail}"),
+                    &[("error", detail)],
+                )
+            }
+        },
+    );
+    // After negotiation a lost response may hide a completed deletion.
+    // Keep the transport error and leave the local tracking ref intact.
+    if negotiated.get() {
+        result?;
+    } else {
+        cancelled_if_flagged(cancel.as_deref(), result)?;
+    }
+    if accepted.get() {
+        return Ok(());
+    }
+    let detail = "the server did not acknowledge the branch deletion";
+    Err(AppError::network_with(
+        codes::git::DELETE_REMOTE_BRANCH_FAILED,
+        detail,
+        &[("error", detail.to_owned())],
+    ))
+}
+
 /// Options controlling [`pull_with_options`].
 #[derive(Debug, Clone, Default)]
 pub struct PullOptions {
