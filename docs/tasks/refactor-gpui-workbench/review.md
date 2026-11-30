@@ -1635,3 +1635,9 @@ Linux 环回代理回放验证首次启动检查、失败静默、手动检查�
 ## 第二百一十六步 · 原版发现新版本基准
 
 Linux 隔离回放通过环回 HTTPS 响应提供 v0.12.3 测试清单。原版启动后自动弹出 Update available，显示当前 v0.12.2、目标版本、发布说明和 Open Releases Page。点击 Later 返回工作台，从 Settings → General 的 View update 可重新打开同一弹窗。记录的网络请求仅为发布清单，本回放覆盖 Linux 手动下载界面。[启动弹窗](linux-update-available-baseline/tauri-startup-update-dialog.png) · [Later](linux-update-available-baseline/tauri-later-returns-to-workbench.png) · [设置入口](linux-update-available-baseline/tauri-settings-view-update.png) · [重开弹窗](linux-update-available-baseline/tauri-reopened-update-dialog.png) · [回放数据](linux-update-available-baseline/result.json)
+
+## 第二百一十七步 · GPUI 发现新版本弹窗
+
+启动和手动检查发现新版本时，GPUI 显示当前与目标版本、发布说明、Later 和 Open Releases Page。使用固定的官方仓库路径打开相应版本说明或最新发布页。Settings → General 的 View update 使用缓存结果。其他对话框打开时保留待显示提示，Settings 在 General 可见且写入完成时允许提示。[检查与提示](../../../src-gpui/src/update_check.rs) · [设置入口](../../../src-gpui/src/settings.rs)
+
+Linux 使用隔离 HTTPS 清单通过启动提示、键盘 Enter 激活 Later、Settings 重开、官方链接派发、Esc 回到 Settings、手动检查及 Network 切回 General 后补发提示。另验证启动检查完成时保留已有 About，关闭 About 后显示待处理提示。GPUI 构建、格式检查、Clippy、40 项 GPUI 测试及 Linux `make check` 通过。签名安装和 macOS、Windows 桌面回放待执行。[启动提示](linux-update-available/gpui-startup-update-dialog.png) · [设置重开](linux-update-available/gpui-reopened-update-dialog.png) · [手动检查](linux-update-available/gpui-manual-check-update-dialog.png) · [About 后显示](linux-update-available/gpui-pending-update-after-about.png) · [主回放数据](linux-update-available/result.json) · [已有弹窗回放数据](linux-update-available/existing-dialog-result.json)

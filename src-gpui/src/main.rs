@@ -890,6 +890,23 @@ fn main() -> Result<()> {
                 });
                 let workbench = cx.new(|cx| {
                     let workbench = Workbench::new(catalog, layout, cx);
+                    let present = |workbench: &mut Workbench,
+                                   window: &mut Window,
+                                   cx: &mut Context<Workbench>| {
+                        if !window.has_active_dialog(cx) {
+                            update_check::present_pending(&workbench.updates, window, cx);
+                        }
+                    };
+                    cx.observe_in(
+                        &workbench.updates,
+                        window,
+                        move |workbench, _, window, cx| {
+                            present(workbench, window, cx);
+                        },
+                    )
+                    .detach();
+                    cx.on_focus_in(&workbench.workbench_focus, window, present)
+                        .detach();
                     cx.on_focus_lost(window, |workbench, window, cx| {
                         if !window.has_active_dialog(cx)
                             && window

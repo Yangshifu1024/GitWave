@@ -17,7 +17,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use std::time::Duration;
+use std::{cell::Cell, time::Duration};
 
 actions!(settings, [Open]);
 
@@ -101,11 +101,19 @@ pub(crate) fn open(
             },
         )
         .detach();
-        cx.observe(&updates, |_, _, cx| cx.notify()).detach();
+        let focus = cx.focus_handle();
+        cx.on_focus_in(&focus, window, Settings::present_pending_update)
+            .detach();
+        cx.observe_in(&updates, window, |view: &mut Settings, _, window, cx| {
+            view.present_pending_update(window, cx);
+            cx.notify();
+        })
+        .detach();
         Settings {
             core,
             auto_refresh,
             updates,
+            focus,
             interval,
             interval_minutes,
             section: Section::General,
@@ -134,11 +142,19 @@ pub(crate) fn open(
         })
         .detach();
     });
-    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
+    let initial_focus = settings.read(cx).focus.clone();
+    let first = Cell::new(true);
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
+        if first.replace(false) {
+            initial_focus.focus(window, cx);
+        }
         let cancel = settings.clone();
         ui::dialog_surface(
             dialog
-                .on_ok(|_, _, _| false)
+                .on_ok(|_, _, cx| {
+                    cx.propagate();
+                    false
+                })
                 .on_cancel(move |_, _, cx| {
                     cancel.update(cx, |view, cx| {
                         if view.updates.read(cx).saving_preference() {
@@ -167,6 +183,7 @@ struct Settings {
     core: AppContext,
     auto_refresh: Entity<auto_refresh::State>,
     updates: Entity<update_check::State>,
+    focus: FocusHandle,
     interval: Entity<InputState>,
     interval_minutes: u32,
     section: Section,
@@ -182,6 +199,17 @@ struct Settings {
 }
 
 impl Settings {
+    fn present_pending_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.closing
+            && self.section == Section::General
+            && self.write.is_none()
+            && !self.updates.read(cx).saving_preference()
+            && self.focus.contains_focused(window, cx)
+        {
+            update_check::present_pending(&self.updates, window, cx);
+        }
+    }
+
     fn commit_interval(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.closing || !self.auto_refresh.read(cx).current.enabled {
             return;
@@ -264,9 +292,9 @@ impl Settings {
             Status::Idle => None,
             Status::Checking => Some(text("general.checking").to_owned()),
             Status::Current => Some(text("general.upToDate").to_owned()),
-            Status::Available(version) => {
-                Some(text("general.available").replace("{{version}}", &format!("v{version}")))
-            }
+            Status::Available(release) => Some(
+                text("general.available").replace("{{version}}", &format!("v{}", release.version)),
+            ),
             Status::Failed(error) => Some(format!("{} · {error}", text("general.checkFailed"))),
         };
         let version = crate::about::version_label();
@@ -320,6 +348,17 @@ impl Settings {
                                 view.updates.update(cx, State::check);
                             })),
                     )
+                    .when(matches!(updates.status, Status::Available(_)), |row| {
+                        row.child(
+                            Button::new("view-update")
+                                .small()
+                                .disabled(self.write.is_some() || updates.saving_preference())
+                                .label(text("general.viewUpdate"))
+                                .on_click(cx.listener(|view, _, window, cx| {
+                                    update_check::present_available(&view.updates, window, cx);
+                                })),
+                        )
+                    })
                     .child(
                         div()
                             .id("update-check-status")
@@ -328,25 +367,6 @@ impl Settings {
                             .child(hint_text(status)),
                     ),
             )
-            .when(matches!(updates.status, Status::Available(_)), |section| {
-                section.child(
-                    Button::new("open-releases")
-                        .small()
-                        .disabled(updates.opening_release_link)
-                        .label(locale::open_releases_label())
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            view.updates.update(cx, State::open_releases);
-                        })),
-                )
-            })
-            .when_some(updates.release_link_error.clone(), |section, error| {
-                section.child(
-                    div()
-                        .id("open-releases-error")
-                        .role(Role::Alert)
-                        .child(hint_text(error)),
-                )
-            })
     }
 
     fn commit_url(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -528,6 +548,7 @@ impl Render for Settings {
             (Section::Network, "sections.network", "globe"),
         ];
         div()
+            .track_focus(&self.focus)
             .flex()
             .h(window.viewport_size().height * 0.6)
             .child(
@@ -558,8 +579,9 @@ impl Render for Settings {
                                 .hover(|button| button.bg(rgb(0xe0edf9)))
                                 .child(icon(glyph, 15.))
                                 .child(text(label))
-                                .on_click(cx.listener(move |view, _, _, cx| {
+                                .on_click(cx.listener(move |view, _, window, cx| {
                                     view.section = section;
+                                    view.present_pending_update(window, cx);
                                     cx.notify();
                                 }))
                         },

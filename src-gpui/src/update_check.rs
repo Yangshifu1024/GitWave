@@ -1,16 +1,17 @@
 //! Release checks and their shared state across Settings sessions.
-use crate::{Workbench, about, native_runtime};
+use crate::{Workbench, about, locale, native_runtime, ui};
 use anyhow::{Context as _, Result, ensure};
 use gitwave_core::{
     application::AppContext,
     domain::error::AppError,
     infrastructure::{external_tools, persistence::AppSettingsRepository},
 };
-use gpui_kit::*;
+use gpui_kit::{component::WindowExt, prelude::*, *};
 use semver::Version;
-use std::time::Duration;
+use std::{cell::Cell, time::Duration};
 
-const RELEASES: &str = "https://github.com/Yangshifu1024/GitWave/releases/latest";
+const RELEASES: &str = "https://github.com/Yangshifu1024/GitWave/releases";
+const MAX_NOTES_BYTES: usize = 16 * 1024;
 const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
 const AUTO_UPDATE: &str = "auto_update";
 const STARTUP_DELAY: Duration = Duration::from_secs(3);
@@ -23,8 +24,14 @@ pub(crate) enum Status {
     Idle,
     Checking,
     Current,
-    Available(Version),
+    Available(Release),
     Failed(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Release {
+    pub version: Version,
+    notes: Option<String>,
 }
 
 pub(crate) struct State {
@@ -34,8 +41,7 @@ pub(crate) struct State {
     pub preference_error: Option<AppError>,
     preference_write: Option<Task<()>>,
     pub status: Status,
-    pub release_link_error: Option<String>,
-    pub opening_release_link: bool,
+    prompt_pending: bool,
 }
 
 pub(crate) fn from_menu(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {
@@ -73,8 +79,7 @@ impl State {
             preference_error: preference.err(),
             preference_write: None,
             status: Status::Idle,
-            release_link_error: None,
-            opening_release_link: false,
+            prompt_pending: false,
         }
     }
 
@@ -123,7 +128,7 @@ impl State {
         if matches!(self.status, Status::Checking) {
             return;
         }
-        self.release_link_error = None;
+        self.prompt_pending = false;
         self.status = Status::Checking;
         cx.notify();
         self.start_check(false, cx);
@@ -141,14 +146,16 @@ impl State {
             _ = state.update(cx, |state, cx| {
                 if silent {
                     // A manual check owns the visible state once it starts.
-                    if let (Status::Idle, Ok(Some(version))) = (&state.status, result) {
-                        state.status = Status::Available(version);
+                    if let (Status::Idle, Ok(Some(release))) = (&state.status, result) {
+                        state.status = Status::Available(release);
+                        state.prompt_pending = true;
                         cx.notify();
                     }
                     return;
                 }
+                state.prompt_pending = matches!(result, Ok(Some(_)));
                 state.status = match result {
-                    Ok(Some(version)) => Status::Available(version),
+                    Ok(Some(release)) => Status::Available(release),
                     Ok(None) => Status::Current,
                     Err(error) => Status::Failed(error.to_string()),
                 };
@@ -157,22 +164,76 @@ impl State {
         })
         .detach();
     }
+}
 
-    pub(crate) fn open_releases(&mut self, cx: &mut Context<Self>) {
-        if self.opening_release_link {
+pub(crate) fn present_pending(updates: &Entity<State>, window: &mut Window, cx: &mut App) {
+    if updates.read(cx).prompt_pending {
+        present_available(updates, window, cx);
+    }
+}
+
+pub(crate) fn present_available(updates: &Entity<State>, window: &mut Window, cx: &mut App) {
+    let Status::Available(release) = &updates.read(cx).status else {
+        return;
+    };
+    let release = release.clone();
+    updates.update(cx, |state, _| state.prompt_pending = false);
+    let later_focus = cx.focus_handle();
+    let view = cx.new(|_| UpdatePrompt {
+        release,
+        later_focus: later_focus.clone(),
+        opening_link: false,
+        link_error: None,
+    });
+    let first = Cell::new(true);
+    ui::open_dialog(window, cx, move |dialog, window, cx| {
+        if first.replace(false) {
+            later_focus.focus(window, cx);
+        }
+        ui::dialog_surface(
+            dialog
+                .on_ok(|_, _, cx| {
+                    cx.propagate();
+                    false
+                })
+                .overlay_closable(true),
+            window,
+            locale::updater("title.available"),
+            0.9,
+            480.,
+            view.clone(),
+        )
+    });
+}
+
+struct UpdatePrompt {
+    release: Release,
+    later_focus: FocusHandle,
+    opening_link: bool,
+    link_error: Option<String>,
+}
+
+impl UpdatePrompt {
+    fn open_link(&mut self, release_notes: bool, cx: &mut Context<Self>) {
+        if self.opening_link {
             return;
         }
-        self.opening_release_link = true;
-        self.release_link_error = None;
+        self.opening_link = true;
+        self.link_error = None;
         cx.notify();
+        let url = if release_notes {
+            format!("{RELEASES}/tag/v{}", self.release.version)
+        } else {
+            format!("{RELEASES}/latest")
+        };
         let launch = cx
             .background_executor()
-            .spawn(async { external_tools::open_in_browser(RELEASES) });
-        cx.spawn(async move |state, cx| {
+            .spawn(async move { external_tools::open_in_browser(&url) });
+        cx.spawn(async move |view, cx| {
             let result = launch.await;
-            _ = state.update(cx, |state, cx| {
-                state.opening_release_link = false;
-                state.release_link_error = result.err();
+            _ = view.update(cx, |view, cx| {
+                view.opening_link = false;
+                view.link_error = result.err();
                 cx.notify();
             });
         })
@@ -180,7 +241,73 @@ impl State {
     }
 }
 
-async fn check_release() -> Result<Option<Version>> {
+impl Render for UpdatePrompt {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let text = locale::updater;
+        let current = about::version_label().trim_start_matches('v');
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(format!(
+                "GitWave v{}{}",
+                self.release.version,
+                text("availableSuffix")
+            ))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(0x68686d))
+                    .child(text("runningVersion").replace("{{version}}", current)),
+            )
+            .child(div().flex().child(ui::button(
+                text("viewReleaseNotes"),
+                !self.opening_link,
+                cx.listener(|view, _, _, cx| view.open_link(true, cx)),
+            )))
+            .when_some(self.release.notes.clone(), |body, notes| {
+                body.child(div().text_xs().child(text("notesTitle"))).child(
+                    div()
+                        .id("update-release-notes")
+                        .max_h(px(160.))
+                        .overflow_y_scroll()
+                        .rounded_md()
+                        .bg(rgb(0xe7e7e9))
+                        .px_2()
+                        .py_1()
+                        .text_xs()
+                        .child(notes),
+                )
+            })
+            .when_some(self.link_error.clone(), |body, error| {
+                body.child(
+                    div()
+                        .id("update-release-link-error")
+                        .role(Role::Alert)
+                        .child(error),
+                )
+            })
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .child(
+                        ui::button(text("actions.later"), true, |_, window, cx| {
+                            window.close_dialog(cx)
+                        })
+                        .track_focus(&self.later_focus),
+                    )
+                    .child(ui::primary(ui::button(
+                        text("actions.openReleases"),
+                        !self.opening_link,
+                        cx.listener(|view, _, _, cx| view.open_link(false, cx)),
+                    ))),
+            )
+    }
+}
+
+async fn check_release() -> Result<Option<Release>> {
     let config = about::release_config();
     let endpoint = config["plugins"]["updater"]["endpoints"][0]
         .as_str()
@@ -219,21 +346,29 @@ async fn check_release() -> Result<Option<Version>> {
     compare_manifest(&manifest, &installed)
 }
 
-fn compare_manifest(manifest: &[u8], installed: &Version) -> Result<Option<Version>> {
+fn compare_manifest(manifest: &[u8], installed: &Version) -> Result<Option<Release>> {
     let manifest: serde_json::Value = serde_json::from_slice(manifest)?;
     let version = manifest["version"]
         .as_str()
         .context("Missing release version")?;
     let available = Version::parse(version.strip_prefix('v').unwrap_or(version))?;
-    Ok(available
-        .cmp_precedence(installed)
-        .is_gt()
-        .then_some(available))
+    if !available.cmp_precedence(installed).is_gt() {
+        return Ok(None);
+    }
+    let notes = manifest["notes"]
+        .as_str()
+        .map(str::trim)
+        .filter(|notes| !notes.is_empty())
+        .map(|notes| notes[..notes.floor_char_boundary(MAX_NOTES_BYTES)].to_owned());
+    Ok(Some(Release {
+        version: available,
+        notes,
+    }))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Version, compare_manifest};
+    use super::{MAX_NOTES_BYTES, Version, compare_manifest};
 
     #[test]
     fn compares_release_versions_and_ignores_build_metadata() {
@@ -251,7 +386,10 @@ mod tests {
                 &installed
             )
             .unwrap(),
-            Some(Version::parse("0.12.3").unwrap())
+            Some(super::Release {
+                version: Version::parse("0.12.3").unwrap(),
+                notes: None
+            })
         );
     }
 
@@ -265,5 +403,21 @@ mod tests {
         ] {
             assert!(compare_manifest(manifest, &installed).is_err());
         }
+    }
+
+    #[test]
+    fn caps_release_notes_on_a_utf8_boundary() {
+        let installed = Version::parse("0.12.2").unwrap();
+        let notes = "界".repeat(MAX_NOTES_BYTES);
+        let manifest = serde_json::json!({ "version": "0.12.3", "notes": notes }).to_string();
+        let release = compare_manifest(manifest.as_bytes(), &installed)
+            .unwrap()
+            .unwrap();
+        let notes = release.notes.unwrap();
+        assert_eq!(
+            notes.len(),
+            MAX_NOTES_BYTES / '界'.len_utf8() * '界'.len_utf8()
+        );
+        assert!(notes.chars().all(|character| character == '界'));
     }
 }
