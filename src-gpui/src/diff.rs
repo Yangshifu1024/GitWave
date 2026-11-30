@@ -214,7 +214,7 @@ impl Patch {
                     .flex_none()
                     .pr(px(8.))
                     .text_right()
-                    .bg(rgb(0xf4f4f5))
+                    .bg(rgb(crate::palette::elevated()))
                     .text_color(rgb(crate::palette::text_muted()))
                     .child(number.map(|n| n.to_string()).unwrap_or_default()),
             )
@@ -315,7 +315,7 @@ pub fn viewer_with_notice(
         .gap_2()
         .border_b_1()
         .border_color(rgb(0xdbdbdd))
-        .bg(rgb(0xf4f4f5))
+        .bg(rgb(crate::palette::elevated()))
         .child(div().min_w_0().flex_1().truncate().child(path))
         .when_some(staged, |bar, staged| {
             bar.child(

@@ -146,7 +146,7 @@ pub(crate) fn disclosure(
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(rgb(crate::palette::text_secondary()))
                     .hover(|d| {
-                        d.bg(rgb(0xf4f4f5))
+                        d.bg(rgb(crate::palette::elevated()))
                             .text_color(rgb(crate::palette::text_primary()))
                     })
                     .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))

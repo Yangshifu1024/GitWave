@@ -1270,7 +1270,7 @@ impl Panel {
                 row.bg(if selected {
                     rgb(crate::palette::selection_hover())
                 } else {
-                    rgb(0xf4f4f5)
+                    rgb(crate::palette::elevated())
                 })
             })
             .focus_visible(|row| row.bg(rgb(0xdbeaf7)))

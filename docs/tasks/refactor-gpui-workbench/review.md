@@ -2091,3 +2091,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：当前分支行在选中后再把指针放上去，原来的悬停是 `#c9ddf0`。档案是 tide 时，这一层应是浅色强调色 `#1a8f8a` 以 15% 叠在画布 `#f4f6f8` 上，得到 `#d3e7e7`。没有这项时仍是 `#c9ddf0`。这一步只移动指针，不点击。焦点 `#dbeaf7` 和按下态不在这一步。
 
 结果：当前分支行区域（0,230）–（226,310）。改之前 Tide 有 7950 个 `#c9ddf0`，没有 `#d3e7e7`。改之后同样是 7950 个 `#d3e7e7`，`#c9ddf0` 为 0。未设置调色板时改之后仍是 7950 个 `#c9ddf0`，没有 `#d3e7e7`。没有点击，分支仍是 main、recovery-eaeb70e、replay-wt。测完已删除这条外观记录。按下态 `#d2d2d4` 没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[改之前](linux-tide-select-hover/tide-before.png) · [Tide](linux-tide-select-hover/tide-after.png) · [原来的蓝](linux-tide-select-hover/native-after.png)
+
+## 第二百八十三步 · 浅色 Tide 的未选中悬停
+
+场景：未选中的分支行在指针放上去时，原来的悬停是 `#f4f4f5`。原版这一层是抬起色。档案是 tide 时，它应是 `#eef1f4`。没有这项时仍是 `#f4f4f5`。这一步只把指针放在 recovery 行上，不点击。同一抬起色也接到历史文件栏、差异行号、差异工具栏、提交标题、图片缺失标记、未选中标签行、空列表标题和跟踪分支字段。标签删除框里的名称条和 reflog 说明原来用的是画布色，复选框也不是这一层，这三处没有改。按下态和焦点不在这一步。
+
+结果：recovery 行顶部（0,286）–（226,296），文字和指针都不在这一带。改之前 Tide 有 2260 个 `#f4f4f5`，没有 `#eef1f4`。改之后同样是 2260 个 `#eef1f4`，`#f4f4f5` 为 0。未设置调色板时改之后仍是 2260 个 `#f4f4f5`，没有 `#eef1f4`。指针落在这一行的下半段，所以下半段没有计入。没有点击。分支仍是 main、recovery-eaeb70e、replay-wt。`submodule.vendor/replay.url` 仍是 `file:///tmp/gw-sub-src`。测完已删除这条外观记录。历史文件栏、差异和提交标题这一步没有打开。按下态 `#d2d2d4` 没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[改之前](linux-tide-row-hover/tide-before.png) · [Tide](linux-tide-row-hover/tide-after.png) · [原来的灰](linux-tide-row-hover/native-after.png)

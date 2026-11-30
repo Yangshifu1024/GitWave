@@ -432,7 +432,7 @@ fn pane(id: &'static str, missing: &'static str, value: &Pane) -> Div {
             .object_fit(ObjectFit::ScaleDown)
             .into_any_element(),
         Pane::Missing => div()
-            .bg(rgb(0xf4f4f5))
+            .bg(rgb(crate::palette::elevated()))
             .px_2()
             .child(text(missing))
             .into_any_element(),

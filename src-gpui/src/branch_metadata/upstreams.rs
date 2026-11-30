@@ -267,7 +267,7 @@ impl Render for Upstreams {
                     .rounded(px(6.))
                     .border_1()
                     .border_color(border)
-                    .bg(rgb(0xf4f4f5))
+                    .bg(rgb(crate::palette::elevated()))
                     .shadow(vec![
                         BoxShadow::new(px(0.), px(2.), hsla(0., 0., 0., 0.1)).blur_radius(px(5.)),
                     ])

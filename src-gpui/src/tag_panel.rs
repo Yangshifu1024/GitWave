@@ -501,7 +501,7 @@ fn tag_row(
             row.bg(if highlighted {
                 rgb(crate::palette::selection_hover())
             } else {
-                rgb(0xf4f4f5)
+                rgb(crate::palette::elevated())
             })
         })
         .on_mouse_down(

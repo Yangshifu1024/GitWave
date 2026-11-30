@@ -971,7 +971,7 @@ impl History {
             .min_h_0()
             .flex()
             .flex_col()
-            .bg(rgb(0xf4f4f5))
+            .bg(rgb(crate::palette::elevated()))
             .child(heading)
             .child(
                 div()
