@@ -446,7 +446,7 @@ impl RepoView {
         self.refresh_after_write(cx);
     }
 
-    pub(crate) fn checkout_branch(
+    pub(crate) fn checkout(
         &mut self,
         plan: CheckoutPlan,
         requested: String,
@@ -461,6 +461,7 @@ impl RepoView {
         }
         self.begin_write();
         self.write_error = None;
+        let detached = plan.is_detached();
         let target = self.target.clone();
         let stash_message =
             locale::branches("checkout.stashMessage").replace("{{name}}", plan.local_name());
@@ -479,9 +480,26 @@ impl RepoView {
                 status::end_sync(cx);
                 view.branches
                     .update(cx, |panel, cx| panel.finish_checkout(cx));
-                view.history.update(cx, |history, cx| history.reload(cx));
+                view.history.update(cx, |history, cx| {
+                    if detached {
+                        history.refresh(cx);
+                    } else {
+                        history.reload(cx);
+                    }
+                });
                 if let Some(panel) = &view.health {
                     panel.update(cx, |panel, cx| panel.invalidate(cx));
+                }
+                if detached {
+                    let operation = locale::commit_message("menu", "checkoutCommit");
+                    if result
+                        .as_ref()
+                        .is_ok_and(|outcome| matches!(outcome.stash, CheckoutStash::Kept(_)))
+                    {
+                        status::record_partial(&view.target, &view.label, operation, cx);
+                    } else {
+                        status::record(&view.target, &view.label, operation, result.is_ok(), cx);
+                    }
                 }
                 match result {
                     Ok(CheckoutOutcome { branch, stash }) => {
@@ -499,11 +517,21 @@ impl RepoView {
                         let message = locale::branches(key)
                             .replace("{{name}}", &branch.local_name)
                             .replace("{{remote}}", &requested);
-                        status::notice(message, success, cx);
-                        view.branches
-                            .update(cx, |panel, cx| panel.reveal_checkout(branch.local_name, cx));
+                        if !detached || view.is_active() {
+                            status::notice(message, success, cx);
+                        }
+                        view.branches.update(cx, |panel, cx| {
+                            if detached {
+                                panel.refresh(cx);
+                            } else {
+                                panel.reveal_checkout(branch.local_name, cx);
+                            }
+                        });
                     }
-                    Err(error) => status::notice(locale::app_error(&error), false, cx),
+                    Err(error) if !detached || view.is_active() => {
+                        status::notice(locale::app_error(&error), false, cx);
+                    }
+                    Err(_) => {}
                 }
                 view.stashes.update(cx, |panel, cx| panel.refresh(cx));
                 view.refresh_after_write(cx);

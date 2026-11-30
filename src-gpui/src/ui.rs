@@ -209,7 +209,7 @@ pub fn dialog_close(focus: &FocusHandle) -> impl IntoElement + use<> {
 
 pub fn show_error(message: String, window: &mut Window, cx: &mut App) {
     let focus = std::array::from_fn(|_| cx.focus_handle());
-    open_alert(None, message, None, focus, window, cx);
+    open_alert(None, message, "OK", None, focus, window, cx);
 }
 
 struct ErrorDialog {
@@ -223,12 +223,13 @@ pub fn show_scoped_error<T: 'static>(
     window: &mut Window,
     cx: &mut App,
 ) {
-    show_scoped_alert(None, message, owner, active, window, cx);
+    show_scoped_alert(None, message, "OK", owner, active, window, cx);
 }
 
 pub fn show_scoped_alert<T: 'static>(
     title: Option<String>,
     message: String,
+    button_label: &'static str,
     owner: &Entity<T>,
     active: fn(&T) -> bool,
     window: &mut Window,
@@ -256,12 +257,21 @@ pub fn show_scoped_alert<T: 'static>(
         .detach();
         ErrorDialog { closed: false }
     });
-    open_alert(title, message, Some(dialog), focus, window, cx);
+    open_alert(
+        title,
+        message,
+        button_label,
+        Some(dialog),
+        focus,
+        window,
+        cx,
+    );
 }
 
 fn open_alert(
     title: Option<String>,
     message: String,
+    button_label: &'static str,
     owner: Option<Entity<ErrorDialog>>,
     [header_focus, close_focus, ok_focus]: [FocusHandle; 3],
     window: &mut Window,
@@ -274,6 +284,9 @@ fn open_alert(
         let close = close_focus.clone();
         let ok = ok_focus.clone();
         let owner = owner.clone();
+        let enter_owner = owner.clone();
+        let cancel_owner = owner.clone();
+        let footer_owner = owner.clone();
         let heading = div()
             .id("write-error-header")
             .role(Role::Group)
@@ -309,7 +322,16 @@ fn open_alert(
             })
             .button_props(
                 DialogButtonProps::default()
-                    .on_ok(move |_, window, _| close.is_focused(window) || ok.is_focused(window)),
+                    .on_ok(move |_, window, cx| {
+                        if close.is_focused(window) || ok.is_focused(window) {
+                            dismiss_alert(enter_owner.as_ref(), window, cx);
+                        }
+                        false
+                    })
+                    .on_cancel(move |_, window, cx| {
+                        dismiss_alert(cancel_owner.as_ref(), window, cx);
+                        false
+                    }),
             )
             .child(
                 div()
@@ -327,15 +349,9 @@ fn open_alert(
                     )
                     .child(
                         div().flex().justify_end().child(primary(
-                            button(
-                                if fill_footer {
-                                    crate::locale::branches("ok")
-                                } else {
-                                    "OK"
-                                },
-                                true,
-                                |_, w, cx| w.close_dialog(cx),
-                            )
+                            button(button_label, true, move |_, window, cx| {
+                                dismiss_alert(footer_owner.as_ref(), window, cx);
+                            })
                             .when(fill_footer, |button| button.w_full())
                             .track_focus(&ok_focus),
                         )),
@@ -343,6 +359,14 @@ fn open_alert(
             )
     });
     initial.focus(window, cx);
+}
+
+fn dismiss_alert(owner: Option<&Entity<ErrorDialog>>, window: &mut Window, cx: &mut App) {
+    if owner.is_none_or(|owner| {
+        owner.update(cx, |dialog, _| !std::mem::replace(&mut dialog.closed, true))
+    }) {
+        window.close_dialog(cx);
+    }
 }
 
 pub fn dialog_surface(

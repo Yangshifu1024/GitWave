@@ -937,3 +937,11 @@ Linux 的 33 项 checkout 定向测试、项目全量检查及 GPUI 编译检查
 Linux v0.12.2 下，从实际 `git merge --no-commit --no-ff` 暂停的 Atlas 选择历史提交，原版显示 Cannot switch 和合并尚未结束的说明。Esc 关闭后，MERGE_HEAD、HEAD、分支和标签、index、工作树均保留原值。[原版合并提示](linux-commit-checkout-operations/tauri-merge-checkout-blocked.png)
 
 外部 Git 的交互式 rebase 在 edit 处暂停时，原版允许检出 Atlas checkpoint 310。实际 HEAD 与 index 随之改变，rebase-merge 的 stopped-sha 与分支和标签保持原值，状态栏显示切换成功。两组回放均保留 Beacon 和预览数据库。本组只覆盖外部 Git 暂停，应用内创建的 rebase 暂停尚待独立回放。GPUI 将沿用 Core 对进行中 rebase 的保护。[外部 rebase 时的原版切换结果](linux-commit-checkout-operations/tauri-external-rebase-checkout.png) · [回放数据](linux-commit-checkout-operations/result.json)
+
+## 第一百一十九步 · GPUI History Checkout Commit
+
+History 右键菜单已接入 Checkout Commit，并禁用当前 HEAD 行。Linux 回放涵盖 Esc 与键盘 Cancel、初始 Enter 保持确认、从干净工作树检出目标提交、Discard 和 Stash & switch。键盘测试从触发行打开菜单，确认切换后仍可在原行按 Shift+F10 重开。通过辅助功能切到 Beacon 时，Atlas 的确认框关闭，焦点留在 Beacon，两个仓库和 index 均保留原值。分支侧栏的鼠标与键盘 checkout 回归通过。[切库与焦点](linux-commit-checkout/gpui-repo-switch-keeps-focus.png) · [当前 HEAD](linux-commit-checkout/gpui-head-checkout-disabled.png) · [键盘确认](linux-commit-checkout/gpui-keyboard-initial-enter.png) · [切换后焦点](linux-commit-checkout/gpui-keyboard-focus-after-checkout.png)
+
+两端都在测试夹具中检出预期 OID。GPUI 的 stash 冲突提示保留备份，工作树和 index 留下冲突供处理，备份包含原改动，Operation history 把 Atlas Checkout Commit 记为部分完成。合并与外部 rebase 均阻止切换，保留操作标记、HEAD、index 及工作树。保留冲突备份和拦截外部 rebase 是与 v0.12.2 的两项行为差异。[stash 冲突](linux-commit-checkout/gpui-conflict-result.png) · [部分完成记录](linux-commit-checkout/gpui-partial-operation-record.png) · [外部 rebase 提示](linux-commit-checkout/gpui-rebase-checkout-blocked.png)
+
+在 1200 × 800 的 Linux 窗口中，双端脏工作树确认框和合并拦截提示的填充边界相同，确认按钮高度均为 28 px。Discard 和 Stash & switch 按钮的相邻边缘相差 1 px，合并提示的 Close 按钮填充范围一致。字形、模糊遮罩和未接入操作的菜单高度仍有差异。此回放覆盖第一批加载的 History 行，更早的行在重新取第一页时仍可能失去焦点。macOS、Windows 实机对照待补。Linux 的 `make check`、GPUI 构建、Clippy 和 24 项原生单测通过。[双端像素与回放数据](linux-commit-checkout/result.json)

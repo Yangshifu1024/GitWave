@@ -219,14 +219,18 @@ impl History {
         cx.notify();
     }
     pub fn reload(&mut self, cx: &mut Context<Self>) {
+        self.commits.clear();
+        self.art.clear();
+        self.refs.clear();
+        self.refresh(cx);
+    }
+
+    pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
         self.clear_commit_menu(cx);
         self.paging = false;
         self.has_more = true;
         self.cursor = None;
         self.capped_at = None;
-        self.commits.clear();
-        self.art.clear();
-        self.refs.clear();
         self.page(cx);
     }
 

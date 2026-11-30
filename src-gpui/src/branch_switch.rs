@@ -59,6 +59,7 @@ pub fn open(
     window.open_dialog(cx, move |dialog, window, _| {
         let key_handler = form.clone();
         let dismissed = form.clone();
+        let cancel_handler = form.clone();
         let close = close.clone();
         dialog
             .centered()
@@ -91,12 +92,23 @@ pub fn open(
                     )
                     .child(ui::dialog_close(&close)),
             )
-            .button_props(DialogButtonProps::default().on_ok(move |_, window, cx| {
-                if close.is_focused(window) {
-                    return true;
-                }
-                key_handler.update(cx, |form, cx| form.enter(window, cx))
-            }))
+            .button_props(
+                DialogButtonProps::default()
+                    .on_ok(move |_, window, cx| {
+                        key_handler.update(cx, |form, cx| {
+                            if close.is_focused(window) {
+                                form.dismiss(window, cx);
+                            } else {
+                                form.enter(window, cx);
+                            }
+                        });
+                        false
+                    })
+                    .on_cancel(move |_, window, cx| {
+                        cancel_handler.update(cx, |form, cx| form.dismiss(window, cx));
+                        false
+                    }),
+            )
             .on_close(move |_, _, cx| {
                 dismissed.update(cx, |form, _| form.pending = None);
             })
@@ -129,15 +141,20 @@ struct Form {
 }
 
 impl Form {
-    fn enter(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    fn enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.discard.is_focused(window) {
             self.choose(CheckoutChoice::Discard, window, cx);
         } else if self.stash.is_focused(window) {
             self.choose(CheckoutChoice::StashAndSwitch, window, cx);
-        } else {
-            return self.cancel.is_focused(window);
+        } else if self.cancel.is_focused(window) {
+            self.dismiss(window, cx);
         }
-        false
+    }
+
+    fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pending.take().is_some() {
+            window.close_dialog(cx);
+        }
     }
 
     fn choose(&mut self, choice: CheckoutChoice, window: &mut Window, cx: &mut Context<Self>) {
@@ -152,9 +169,11 @@ impl Form {
 
 impl Render for Form {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let cancel = ui::button(branches("cancel"), true, |_, window, cx| {
-            window.close_dialog(cx);
-        })
+        let cancel = ui::button(
+            branches("cancel"),
+            true,
+            cx.listener(|form, _, window, cx| form.dismiss(window, cx)),
+        )
         .border_color(transparent_black())
         .track_focus(&self.cancel);
         let discard = ui::button(

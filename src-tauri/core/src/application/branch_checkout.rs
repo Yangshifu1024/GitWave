@@ -112,6 +112,10 @@ impl CheckoutPlan {
         self.state.change_count
     }
 
+    pub fn is_detached(&self) -> bool {
+        matches!(self.target, CheckoutTarget::Detached(_))
+    }
+
     fn open_checked(&self, ctx: &AppContext) -> Result<Repository> {
         if selected_repo_path(ctx, &self.workspace, &self.repo_id)? != self.path {
             return Err(checkout_changed());

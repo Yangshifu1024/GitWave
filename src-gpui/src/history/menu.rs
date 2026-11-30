@@ -15,13 +15,14 @@ use std::{cell::Cell, rc::Rc};
 enum Action {
     NewBranch,
     Tag,
+    Checkout,
     CopySha,
     CopyInfo,
 }
 
 enum Popup {
     History {
-        menu: context_menu::Menu<4>,
+        menu: context_menu::Menu<5>,
         copy_info: String,
     },
     More(context_menu::Menu<1>),
@@ -161,6 +162,12 @@ impl History {
                     panel.open_tags(sha, DialogSource::History, window, cx);
                 });
             }
+            Action::Checkout => {
+                if self.head.as_ref() != Some(&sha) {
+                    let branches = owner.read(cx).branch_panel();
+                    branches.update(cx, |panel, cx| panel.checkout_commit(sha, window, cx));
+                }
+            }
             Action::NewBranch => {
                 let branches = owner.read(cx).branch_panel();
                 branches.update(cx, |panel, cx| {
@@ -190,14 +197,20 @@ impl History {
         let apply = move |action, window: &mut Window, cx: &mut App| {
             _ = owner.update(cx, |history, cx| history.apply(action, window, cx));
         };
+        let current = self.head.as_ref() == Some(&menu.sha);
         let item = |action, section, key, icon| context_menu::Item {
             action,
             label: locale::commit_message(section, key),
             icon,
-            enabled: can_write || matches!(action, Action::CopySha | Action::CopyInfo),
+            enabled: match action {
+                Action::CopySha | Action::CopyInfo => true,
+                Action::Checkout => can_write && !current,
+                _ => can_write,
+            },
             dangerous: false,
-            disabled_hint: None,
-            separator_before: matches!(action, Action::CopySha),
+            disabled_hint: (current && matches!(action, Action::Checkout))
+                .then(|| locale::commit_message("menu", "checkoutIsHead")),
+            separator_before: matches!(action, Action::Checkout | Action::CopySha),
         };
         Some(match &menu.popup {
             Popup::History { menu: popup, .. } => popup.render(
@@ -206,6 +219,12 @@ impl History {
                 [
                     item(Action::NewBranch, "menu", "newBranch", "git-branch"),
                     item(Action::Tag, "menu", "newTag", "tag"),
+                    item(
+                        Action::Checkout,
+                        "menu",
+                        "checkoutCommit",
+                        "corner-down-right",
+                    ),
                     item(Action::CopySha, "menu", "copySha", "copy"),
                     item(Action::CopyInfo, "menu", "copyInfo", "file-text"),
                 ],

@@ -6,6 +6,7 @@ use gitwave_core::{
     application::{
         branch_checkout::{
             CheckoutBlock, CheckoutChoice, CheckoutPlan, CheckoutPreparation, prepare_checkout,
+            prepare_commit_checkout,
         },
         tag_management::prepare_tags,
         use_cases::selected_repo_path,
@@ -53,7 +54,28 @@ impl Group {
 
 type Groups = IndexMap<Option<String>, Group>;
 
-fn checkout_block_message(reason: CheckoutBlock) -> String {
+fn checkout_block_message(reason: CheckoutBlock, source: DialogSource) -> String {
+    if matches!(source, DialogSource::History) {
+        match reason {
+            CheckoutBlock::Merge => return locale::commit_message("menu", "blockedMerge").into(),
+            CheckoutBlock::Rebase => return locale::commit_message("menu", "blockedRebase").into(),
+            CheckoutBlock::Unmerged => {
+                return locale::label(
+                    "Resolve the conflicts in the working copy before switching commits.",
+                    "切换提交前请先解决工作区冲突。",
+                )
+                .into();
+            }
+            CheckoutBlock::Operation => {
+                return locale::label(
+                    "Finish the current Git operation before switching commits.",
+                    "切换提交前请先完成当前 Git 操作。",
+                )
+                .into();
+            }
+            CheckoutBlock::Worktree(_) => {}
+        }
+    }
     match reason {
         CheckoutBlock::Merge => {
             "A merge is in progress. Finish or abort it before switching branches.".into()
@@ -334,10 +356,11 @@ impl Panel {
                 .is_some_and(|owner| owner.read(cx).can_save_stash(cx))
     }
 
-    fn checkout(
+    fn prepare_checkout_action(
         &mut self,
-        kind: BranchKind,
-        name: String,
+        source: DialogSource,
+        requested: String,
+        prepare: impl FnOnce(&Repository) -> Result<CheckoutPreparation> + Send + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -345,16 +368,9 @@ impl Panel {
             return;
         }
         let target = self.target.clone();
-        let requested = name.clone();
-        let task = cx.background_executor().spawn(async move {
-            prepare_checkout(
-                &target.core,
-                &target.workspace,
-                &target.repo,
-                kind,
-                &requested,
-            )
-        });
+        let task = cx
+            .background_executor()
+            .spawn(async move { prepare(&target) });
         let completion = cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             _ = this.update_in(cx, |panel, window, cx| {
@@ -370,7 +386,11 @@ impl Panel {
                                 locale::branches("switch.blockedTitle")
                                     .replace("{{name}}", &local_name),
                             ),
-                            checkout_block_message(reason),
+                            checkout_block_message(reason, source),
+                            match source {
+                                DialogSource::Sidebar => locale::branches("ok"),
+                                DialogSource::History => locale::commit_message("action", "close"),
+                            },
                             &cx.entity(),
                             |panel| panel.active,
                             window,
@@ -379,9 +399,9 @@ impl Panel {
                     }
                     Ok(CheckoutPreparation::Ready(plan)) => {
                         if plan.change_count() == 0 {
-                            panel.apply_checkout(plan, name, None, cx);
+                            panel.apply_checkout(plan, requested, None, cx);
                         } else {
-                            branch_switch::open(cx.entity(), plan, name, window, cx);
+                            branch_switch::open(cx.entity(), plan, requested, window, cx);
                         }
                     }
                     Err(error) => status::notice(locale::app_error(&error), false, cx),
@@ -389,8 +409,43 @@ impl Panel {
                 cx.notify();
             });
         });
-        self.preparing = Some((DialogSource::Sidebar, completion));
+        self.preparing = Some((source, completion));
         cx.notify();
+    }
+
+    pub(crate) fn checkout_commit(
+        &mut self,
+        oid: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.prepare_checkout_action(
+            DialogSource::History,
+            oid.chars().take(7).collect(),
+            move |target| {
+                prepare_commit_checkout(&target.core, &target.workspace, &target.repo, &oid)
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn checkout(
+        &mut self,
+        kind: BranchKind,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.prepare_checkout_action(
+            DialogSource::Sidebar,
+            name.clone(),
+            move |target| {
+                prepare_checkout(&target.core, &target.workspace, &target.repo, kind, &name)
+            },
+            window,
+            cx,
+        );
     }
 
     fn open_menu(
@@ -719,9 +774,7 @@ impl Panel {
         if self.active && !self.writing {
             self.writing = self
                 .owner
-                .update(cx, |owner, cx| {
-                    owner.checkout_branch(plan, requested, choice, cx)
-                })
+                .update(cx, |owner, cx| owner.checkout(plan, requested, choice, cx))
                 .unwrap_or(false);
             cx.notify();
         }
