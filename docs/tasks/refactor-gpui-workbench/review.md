@@ -1527,3 +1527,7 @@ Linux 桌面回放通过 Esc 取消、锁冲突拒绝、原确认框中重试以
 预检拒绝会影响本地引用、其他远程跟踪引用或工作树 HEAD 的移除，识别分层上游配置和远程布尔短写。共用 libgit2 按完整的含点分支名清理上游，并跳过缺少值的分支 remote 键。回归覆盖同前缀的两个上游、分层覆盖、布尔短写、锁、共享符号引用和经工作树私有引用的 HEAD 链。libgit2 按阶段写入配置与引用，外部进程在预检之后写入或底层写入失败时仍可能部分完成。[预检与测试](../../../src-tauri/core/src/infrastructure/git/remote.rs) · [含点分支名修复](../../../src-tauri/vendor/libgit2-sys/libgit2/src/libgit2/remote.c)
 
 Linux `make check`、GPUI 格式检查、构建、Clippy 和添加、编辑远程回归通过。417 项前端、540 项 Core 和 36 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。macOS 和 Windows 桌面对照待执行。
+
+## 第一百九十六步 · 原版按远程 Fetch 基准
+
+原版远程项的右键菜单提供 Fetch。Linux 回放为两个独立的本地裸仓库写入不同的分支，然后从 Beacon 的 mirror 菜单执行 Fetch。仅新增 `refs/remotes/mirror/fetch-proof`，其 OID 与测试服务器分支一致。另一个远程未生成跟踪引用，两个远程 URL、两仓库的 HEAD、索引、工作树及目录库记录保持一致。[菜单](linux-fetch-remote-baseline/tauri-fetch-menu.png) · [抓取后](linux-fetch-remote-baseline/tauri-selected-remote-fetched.png) · [回放数据](linux-fetch-remote-baseline/result.json)
