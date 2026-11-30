@@ -544,7 +544,7 @@ impl Render for Manager {
                     .gap_2()
                     .rounded(px(6.))
                     .border_1()
-                    .border_color(rgb(0xdbdbdd))
+                    .border_color(rgb(crate::palette::border()))
                     .child(crate::history::icon("tag", 13.))
                     .child(
                         div()

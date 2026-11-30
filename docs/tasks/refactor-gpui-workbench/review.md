@@ -2109,3 +2109,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：分支菜单里名称和操作之间的分隔线原来是 `#dbdbdd`。原版这一层是分隔线。档案是 tide 时，它应是 `#d5dce2`。没有这项时仍是 `#dbdbdd`。这一步打开分支菜单后按 Escape，不点菜单项。同一分隔线也接到差异工具栏、提交标题、历史文件标题、变更区分隔、图片差异、钩子空点、LFS 行、reflog 卡片、修订栏、设置侧栏和变基列表。输入框、复选框和设置图标格仍是原来的 `#dbdbdd`。
 
 结果：分隔线在 y=326、x 从 123 到 274。改之前 Tide 有 152 个 `#dbdbdd`，没有 `#d5dce2`。改之后同样是 152 个 `#d5dce2`，`#dbdbdd` 为 0。未设置调色板时改之后仍是 152 个 `#dbdbdd`，没有 `#d5dce2`。按 Escape 关掉菜单，没有点 Delete。分支仍是 main、recovery-eaeb70e、replay-wt。`submodule.vendor/replay.url` 仍是 `file:///tmp/gw-sub-src`。测完已删除这条外观记录。差异、提交和设置这一步没有打开。按下态 `#d2d2d4` 没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[改之前](linux-tide-separator/tide-before.png) · [Tide](linux-tide-separator/tide-after.png) · [原来的灰](linux-tide-separator/native-after.png)
+
+## 第二百八十六步 · 浅色 Tide 的子模块表单边
+
+场景：侧栏「Add submodule」展开的表单原来边框是 `#dbdbdd`。原版这一层是分隔线。档案是 tide 时，它应是 `#d5dce2`。没有这项时仍是 `#dbdbdd`。这一步点开表单后按 Escape，不点 Add。同一条边也接到贮藏详情的外框、分隔和标题，以及标签对话框里的名称条。贮藏和标签这一步没有打开。SSH 测试表单在原版是默认边，不在这一步。
+
+结果：侧栏区域（0,540）–（226,680）。改之前 Tide 有 602 个 `#dbdbdd`，没有 `#d5dce2`。改之后同样是 602 个 `#d5dce2`，`#dbdbdd` 为 0。未设置调色板时改之前和改之后都是 602 个 `#dbdbdd`，没有 `#d5dce2`。按 Escape 关掉表单，没有点 Add。分支仍是 main、recovery-eaeb70e、replay-wt。`submodule.vendor/replay.url` 仍是 `file:///tmp/gw-sub-src`。测完已删除这条外观记录。按下态 `#d2d2d4` 没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[改之前](linux-tide-subform/tide-before.png) · [Tide](linux-tide-subform/tide-after.png) · [原来的灰](linux-tide-subform/native-after.png)

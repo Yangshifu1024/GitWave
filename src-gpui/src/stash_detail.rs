@@ -415,7 +415,7 @@ impl Render for Detail {
             .text_size(px(12.))
             .rounded(px(6.))
             .border_1()
-            .border_color(rgb(0xdbdbdd))
+            .border_color(rgb(crate::palette::border()))
             .overflow_hidden()
             .bg(rgb(crate::palette::canvas()))
             .child(
@@ -425,13 +425,13 @@ impl Render for Detail {
                     .flex()
                     .flex_col()
                     .border_r_1()
-                    .border_color(rgb(0xdbdbdd))
+                    .border_color(rgb(crate::palette::border()))
                     .child(
                         div()
                             .px_3()
                             .py_2()
                             .border_b_1()
-                            .border_color(rgb(0xdbdbdd))
+                            .border_color(rgb(crate::palette::border()))
                             .text_color(rgb(crate::palette::text_muted()))
                             .child(summary.unwrap_or_default()),
                     )

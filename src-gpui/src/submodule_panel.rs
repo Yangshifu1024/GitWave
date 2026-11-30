@@ -775,7 +775,7 @@ fn add_form(
         .gap_1()
         .rounded(px(6.))
         .border_1()
-        .border_color(rgb(0xdbdbdd))
+        .border_color(rgb(crate::palette::border()))
         .when_some(url, |form, url| form.child(Input::new(&url)))
         .when_some(path, |form, path| form.child(Input::new(&path)))
         .child(
