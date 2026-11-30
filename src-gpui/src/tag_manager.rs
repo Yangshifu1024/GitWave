@@ -391,6 +391,14 @@ impl Manager {
             _ = form.update_in(cx, |form, window, cx| {
                 form.rows = plan.tags().to_vec();
                 form.plan = Some(plan);
+                if result.is_ok() {
+                    let owner = form.owner.clone();
+                    cx.defer(move |cx| {
+                        if let Some(owner) = owner.upgrade() {
+                            owner.update(cx, |view, cx| view.refresh_tags(cx));
+                        }
+                    });
+                }
                 if form.open && result.is_ok() {
                     match write {
                         Write::Create { .. } => form.close_manager(window, cx),

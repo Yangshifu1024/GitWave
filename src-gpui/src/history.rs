@@ -217,6 +217,10 @@ impl History {
         }
     }
 
+    pub(crate) fn selected_sha(&self) -> Option<&str> {
+        self.selected.as_deref()
+    }
+
     pub fn locate(&mut self, sha: String, cx: &mut Context<Self>) {
         self.layout.update(cx, |l, cx| {
             l.focused = false;

@@ -365,6 +365,7 @@ pub struct RepoView {
     conflicts: Entity<conflicts::Panel>,
     branches: Entity<crate::branch_panel::Panel>,
     stashes: Entity<crate::stash_panel::Panel>,
+    tags: Entity<crate::tag_panel::Panel>,
     worktrees: Entity<crate::worktree_panel::Panel>,
     submodules: Entity<crate::submodule_panel::Panel>,
     remotes: Entity<crate::remotes::Panel>,
@@ -400,6 +401,9 @@ pub struct RepoView {
 
 impl RepoView {
     pub fn render_workbench_menu(&self, cx: &App) -> Option<AnyElement> {
+        if let Some(menu) = self.tags.read(cx).render_menu(self.tags.downgrade()) {
+            return Some(menu);
+        }
         if let Some(menu) = self
             .remotes
             .read(cx)
@@ -445,6 +449,7 @@ impl RepoView {
     pub(crate) fn clear_sidebar_menus(&mut self, cx: &mut Context<Self>) {
         self.clear_file_context(cx);
         self.branches.update(cx, |panel, cx| panel.clear_menu(cx));
+        self.tags.update(cx, |panel, cx| panel.clear_menu(cx));
         self.clear_remote_menu(cx);
     }
 
@@ -479,6 +484,9 @@ impl RepoView {
             crate::branch_panel::Panel::new(target.clone(), owner.clone(), branch_disclosure, cx)
         });
         let stashes = cx.new(|_| crate::stash_panel::Panel::new(target.clone(), owner.clone()));
+        let tags = cx.new(|cx| {
+            crate::tag_panel::Panel::new(target.clone(), owner.clone(), history.clone(), cx)
+        });
         let worktrees =
             cx.new(|_| crate::worktree_panel::Panel::new(target.clone(), workbench, owner.clone()));
         let submodules =
@@ -492,6 +500,7 @@ impl RepoView {
             history,
             branches,
             stashes,
+            tags,
             worktrees,
             submodules,
             remotes,
@@ -534,6 +543,7 @@ impl RepoView {
         self.conflicts.update(cx, |panel, cx| panel.deactivate(cx));
         self.branches.update(cx, |panel, cx| panel.deactivate(cx));
         self.stashes.update(cx, |panel, cx| panel.deactivate(cx));
+        self.tags.update(cx, |panel, _| panel.deactivate());
         self.worktrees.update(cx, |panel, _| panel.deactivate());
         self.submodules.update(cx, |panel, _| panel.deactivate());
         self.clear_remote_menu(cx);
@@ -551,6 +561,7 @@ impl RepoView {
         self.conflicts.update(cx, |panel, cx| panel.activate(cx));
         self.branches.update(cx, |panel, cx| panel.activate(cx));
         self.stashes.update(cx, |panel, cx| panel.activate(cx));
+        self.tags.update(cx, |panel, cx| panel.activate(cx));
         self.worktrees.update(cx, |panel, cx| panel.activate(cx));
         self.submodules.update(cx, |panel, cx| panel.activate(cx));
         if let Some(panel) = &self.health {
@@ -1209,6 +1220,17 @@ impl RepoView {
     pub(crate) fn note_worktree_created(&mut self, cx: &mut Context<Self>) {
         self.refresh_branches(cx);
         self.worktrees.update(cx, |panel, cx| panel.refresh(cx));
+    }
+
+    pub(crate) fn refresh_tags(&mut self, cx: &mut Context<Self>) {
+        self.tags.update(cx, |panel, cx| panel.refresh(cx));
+    }
+
+    pub(crate) fn note_tags_changed(&mut self, cx: &mut Context<Self>) {
+        self.refresh_tags(cx);
+        if self.is_active() {
+            self.history.update(cx, |history, cx| history.reload(cx));
+        }
     }
 
     pub(crate) fn note_submodule_changed(&mut self, cx: &mut Context<Self>) {
@@ -3073,6 +3095,7 @@ impl Render for RepoView {
                         .child(health)
                         .child(self.branches.clone())
                         .child(self.stashes.clone())
+                        .child(self.tags.clone())
                         .child(self.worktrees.clone())
                         .child(self.submodules.clone())
                         .child(self.remotes.clone()),

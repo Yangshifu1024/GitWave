@@ -2296,6 +2296,27 @@ pub fn delete_tag(ctx: &AppContext, workspace_id: &str, name: &str) -> Result<()
     infra_delete_tag(&repo, name)
 }
 
+pub fn list_tags_in_repo(
+    ctx: &AppContext,
+    workspace_id: &str,
+    repo_id: &str,
+) -> Result<Vec<crate::infrastructure::git::tag::TagInfo>> {
+    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
+    let repo = ctx.open_repo(&repo_path)?;
+    infra_list_tags(&repo)
+}
+
+pub fn delete_tag_in_repo(
+    ctx: &AppContext,
+    workspace_id: &str,
+    repo_id: &str,
+    name: &str,
+) -> Result<()> {
+    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
+    let repo = ctx.open_repo(&repo_path)?;
+    infra_delete_tag(&repo, name)
+}
+
 /// List submodules of the active repo (S1).
 pub fn list_submodules(
     ctx: &AppContext,

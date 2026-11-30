@@ -195,6 +195,13 @@ pub fn commit_message(section: &str, key: &str) -> &'static str {
         .expect("bundled commit message")
 }
 
+pub fn tag_label(key: &str) -> &'static str {
+    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    TEXT.get_or_init(|| messages!("repo"))["repo"]["tags"][key]
+        .as_str()
+        .expect("bundled tag message")
+}
+
 pub fn tag_message(section: &str, key: &str) -> &'static str {
     static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
     TEXT.get_or_init(|| messages!("repo"))["repo"]["tags"][section][key]

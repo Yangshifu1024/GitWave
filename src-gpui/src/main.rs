@@ -58,6 +58,7 @@ mod stash_panel;
 mod status;
 mod submodule_panel;
 mod tag_manager;
+mod tag_panel;
 mod ui;
 mod update_check;
 mod workspace_edit;
