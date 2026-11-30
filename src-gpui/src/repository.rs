@@ -495,10 +495,9 @@ impl RepoView {
     }
 
     pub(crate) fn open_file_manager(&self, cx: &mut Context<Self>) {
-        if !self.is_active() {
+        let Some(target) = self.active_target() else {
             return;
-        }
-        let target = self.target.clone();
+        };
         let task = cx.background_executor().spawn(async move {
             let path = selected_repo_path(&target.core, &target.workspace, &target.repo)
                 .map_err(|error| locale::app_error(&error))?;
@@ -1611,6 +1610,10 @@ impl RepoView {
 
     pub(crate) fn is_active(&self) -> bool {
         self.poll.is_some()
+    }
+
+    pub(crate) fn active_target(&self) -> Option<Repository> {
+        self.is_active().then(|| self.target.clone())
     }
 
     pub(crate) fn finish_branch_metadata(&mut self, succeeded: bool, cx: &mut Context<Self>) {

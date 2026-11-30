@@ -1,5 +1,5 @@
 //! Private preview settings. Only this database receives UI preference writes.
-use crate::split::Divider;
+use crate::{external_tool_picker::Kind as ExternalTool, split::Divider};
 use anyhow::{Context as _, Result};
 use rusqlite::Connection;
 use std::{collections::HashMap, path::Path, sync::mpsc, thread};
@@ -7,6 +7,7 @@ use std::{collections::HashMap, path::Path, sync::mpsc, thread};
 enum Change {
     Split(Divider, f32),
     Selection(String, Option<String>),
+    ExternalTool(ExternalTool, String),
 }
 
 struct Writer {
@@ -28,6 +29,7 @@ pub struct Preferences {
     pub ratios: HashMap<Divider, f32>,
     pub last_workspace: Option<String>,
     last_repos: HashMap<String, Option<String>>,
+    external_tools: HashMap<ExternalTool, String>,
     writer: Option<Writer>,
 }
 
@@ -50,7 +52,8 @@ impl Preferences {
             "CREATE TABLE IF NOT EXISTS splits(name TEXT PRIMARY KEY, ratio REAL NOT NULL);
              CREATE TABLE IF NOT EXISTS workspace_history(
                  visit INTEGER PRIMARY KEY, workspace TEXT NOT NULL UNIQUE, repo TEXT
-             );",
+             );
+             CREATE TABLE IF NOT EXISTS external_tools(kind TEXT PRIMARY KEY, tool TEXT NOT NULL);",
         )?;
         let mut prefs = Self::default();
         {
@@ -72,6 +75,15 @@ impl Preferences {
                 prefs.last_repos.insert(workspace, row.get(1)?);
             }
         }
+        {
+            let mut query = db.prepare("SELECT kind, tool FROM external_tools")?;
+            let mut rows = query.query([])?;
+            while let Some(row) = rows.next()? {
+                if let Some(kind) = ExternalTool::from_key(row.get_ref(0)?.as_str()?) {
+                    prefs.external_tools.insert(kind, row.get(1)?);
+                }
+            }
+        }
 
         let (sender, changes) = mpsc::channel();
         let worker = thread::Builder::new().name("preview preferences".into()).spawn(move || {
@@ -88,6 +100,15 @@ impl Preferences {
                                 (workspace, repo),
                             ) {
                                 eprintln!("Save preview selection: {error}");
+                            }
+                        }
+                        Change::ExternalTool(kind, tool) => {
+                            if let Err(error) = db.execute(
+                                "INSERT INTO external_tools(kind,tool) VALUES(?1,?2)
+                                 ON CONFLICT(kind) DO UPDATE SET tool=excluded.tool",
+                                (kind.key(), tool),
+                            ) {
+                                eprintln!("Save preview external tool: {error}");
                             }
                         }
                     }
@@ -123,6 +144,18 @@ impl Preferences {
 
     pub fn last_repo(&self, workspace: &str) -> Option<&str> {
         self.last_repos.get(workspace)?.as_deref()
+    }
+
+    pub(crate) fn external_tool(&self, kind: ExternalTool) -> Option<&str> {
+        self.external_tools.get(&kind).map(String::as_str)
+    }
+
+    pub(crate) fn remember_external_tool(&mut self, kind: ExternalTool, id: String) {
+        if self.external_tool(kind) == Some(&id) {
+            return;
+        }
+        self.external_tools.insert(kind, id.clone());
+        self.send(Change::ExternalTool(kind, id));
     }
 
     pub fn remember(&mut self, workspace: &str, repo: Option<&str>) {
@@ -175,16 +208,22 @@ mod tests {
         let mut state = Preferences::open(&path, &catalog).unwrap();
         assert_eq!(state.ratios[&Divider::History], 72.);
         assert_eq!(state.last_workspace, None);
+        assert_eq!(state.external_tool(ExternalTool::Terminal), None);
         state.set_ratio(Divider::Files, 35.);
         state.remember("replay", Some("atlas"));
         state.remember("observatory", Some("comet"));
         state.remember("replay", Some("beacon"));
+        state.remember_external_tool(ExternalTool::Terminal, "gnome-terminal".to_owned());
+        state.remember_external_tool(ExternalTool::Editor, "vscode".to_owned());
+        state.remember_external_tool(ExternalTool::Terminal, "konsole".to_owned());
         drop(state);
         let mut next = Preferences::open(&path, &catalog).unwrap();
         assert_eq!(next.ratios[&Divider::Files], 35.);
         assert_eq!(next.last_workspace.as_deref(), Some("replay"));
         assert_eq!(next.last_repo("replay"), Some("beacon"));
         assert_eq!(next.last_repo("observatory"), Some("comet"));
+        assert_eq!(next.external_tool(ExternalTool::Terminal), Some("konsole"));
+        assert_eq!(next.external_tool(ExternalTool::Editor), Some("vscode"));
         next.remember("empty", None);
         drop(next);
         assert_eq!(

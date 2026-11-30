@@ -11,6 +11,7 @@ mod data;
 mod diff;
 mod discard;
 mod empty;
+mod external_tool_picker;
 mod fetch_auth;
 mod file_context;
 mod file_selection;
@@ -25,6 +26,7 @@ mod ignore;
 mod image_diff;
 mod locale;
 mod merge_dialog;
+mod native_runtime;
 mod partial_stage;
 mod preferences;
 mod pull_dialog;
@@ -47,6 +49,7 @@ mod workspace_menu;
 
 use anyhow::{Context as _, Result};
 use data::Catalog;
+use external_tool_picker::{Kind as ExternalTool, Picker};
 use gitwave_core::domain::workspace::RepoStatus;
 use gpui_kit::{
     component::{WindowExt, tooltip::Tooltip},
@@ -65,6 +68,7 @@ struct Workbench {
     layout: Entity<split::Layout>,
     branch_disclosure: Entity<branch_panel::Disclosure>,
     stash_draft: Entity<stash_dialog::Draft>,
+    external_tools: [Entity<Picker>; 2],
     workspace: Option<usize>,
     active: Option<usize>,
     opening: Option<Task<()>>,
@@ -81,6 +85,11 @@ impl Workbench {
             .last_workspace
             .as_ref()
             .and_then(|id| catalog.workspaces.iter().position(|ws| &ws.id == id));
+        let external_tools = [ExternalTool::Terminal, ExternalTool::Editor].map(|kind| {
+            let picker = cx.new(|cx| Picker::new(kind, layout.clone(), cx));
+            cx.observe(&picker, |_, _, cx| cx.notify()).detach();
+            picker
+        });
         let mut view = Self {
             sections: Default::default(),
             tabs: Default::default(),
@@ -89,6 +98,7 @@ impl Workbench {
             layout,
             branch_disclosure: cx.new(|_| branch_panel::Disclosure::default()),
             stash_draft: cx.new(|_| stash_dialog::Draft::default()),
+            external_tools,
             workspace: None,
             active: None,
             opening: None,
@@ -210,6 +220,9 @@ impl Workbench {
             view
         });
         view.update(cx, |v, cx| v.activate(cx));
+        for picker in &self.external_tools {
+            picker.update(cx, |picker, cx| picker.detect_initial(cx));
+        }
         cx.notify();
     }
 }
@@ -299,6 +312,13 @@ impl Render for Workbench {
                             }
                         }),
                     ),
+            )
+            .child(
+                div().flex().items_center().gap_1().children(
+                    self.external_tools
+                        .iter()
+                        .map(|picker| Picker::render(picker, active.as_ref(), cx)),
+                ),
             )
             .child(div().flex_1())
             .child(

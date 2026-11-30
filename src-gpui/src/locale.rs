@@ -129,9 +129,19 @@ pub fn sync_dialog(key: &str) -> &'static str {
         .expect("bundled synchronization dialog message")
 }
 
-pub fn auth_prompt(key: &str) -> &'static str {
+fn common_messages() -> &'static serde_json::Value {
     static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    let root = &TEXT.get_or_init(|| messages!("common"))["common"];
+    &TEXT.get_or_init(|| messages!("common"))["common"]
+}
+
+pub fn loading() -> &'static str {
+    common_messages()["loading"]
+        .as_str()
+        .expect("bundled loading message")
+}
+
+pub fn auth_prompt(key: &str) -> &'static str {
+    let root = common_messages();
     let message = if key == "cancel" {
         &root[key]
     } else {

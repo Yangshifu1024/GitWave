@@ -1297,3 +1297,13 @@ Linux 1200 × 920 桌面回放中，原版和 GPUI 在空工作台均未发起�
 代码审查后，目录检查与启动共用同一个绝对路径，Windows 启用原版使用的 ShellExecute 路径。无目录与普通文件拒绝启动的回归用例通过。文件按钮的响应式折叠、错误提示样式及 macOS 和 Windows 实机回放留待验收。
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、510 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
+
+## 第一百六十七步 · GPUI 终端与编辑器选择和首选项
+
+原生 Terminal 与 Editor 下拉菜单从共享 Core 检测工具，支持鼠标和键盘选择。首次成功启动后显示首选工具按钮，可直接打开当前仓库，箭头继续提供可选工具与 Current 标记。启动固定到用户触发时的仓库，错误仅在该仓库仍活跃时提示。工具偏好通过独立 SQLite 写入，可跨进程重启恢复。[菜单和启动](../../../src-gpui/src/external_tool_picker.rs) · [偏好保存](../../../src-gpui/src/preferences.rs)
+
+Linux 1200 × 920 回放中，Esc 关闭后焦点回到触发按钮，Enter 重新打开，方向键和 Enter 启动 GNOME Terminal。切库会关闭旧菜单，直接启动首选工具使用新仓库的路径。移除已选编辑器后显示错误，移除全部支持的编辑器后菜单显示空状态。恢复安装后重新检测并恢复首选，重启后两个首选均可直接启动。进程记录含六次预期启动，cwd 与参数和对应仓库一致，预览目录的 SQLite catalog 保持原状态。[终端键盘回放](linux-external-tools-gpui/gpui-terminal-keyboard-reopened.png) · [编辑器 Current](linux-external-tools-gpui/gpui-current-editor-reappears.png) · [重启恢复](linux-external-tools-gpui/gpui-restart-preferences.png) · [回放数据](linux-external-tools-gpui/result.json)
+
+复核验证忙碌时禁用触发键，菜单状态按仓库切换。控件尺寸、贴边位置与样式纳入后续界面对齐。旧版 WebView 的首选项导入及 macOS、Windows 原生工具回放留在迁移和实机验收阶段。
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、510 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。

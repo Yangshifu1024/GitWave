@@ -1,6 +1,6 @@
 //! Local preview and explicit sends for the selected conflict.
 use super::{Panel, text};
-use crate::{fonts, history::Repository, locale, status, ui};
+use crate::{fonts, history::Repository, locale, native_runtime, status, ui};
 use gitwave_core::application::{
     AppContext,
     use_cases::{
@@ -17,8 +17,6 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use std::sync::OnceLock;
-
 const LANGUAGE: &str = "en";
 const PREVIEW_CONTEXT: &str = "GitWaveConflictPreview";
 const PREVIEW_INPUT: &str = "GitWaveConflictPreview > Input";
@@ -123,14 +121,7 @@ impl Panel {
         if !scope.matches(self) || self.file_busy() {
             return;
         }
-        static RUNTIME: OnceLock<std::io::Result<tokio::runtime::Runtime>> = OnceLock::new();
-        let runtime = RUNTIME.get_or_init(|| {
-            tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(2)
-                .enable_all()
-                .build()
-        });
-        let runtime = match runtime {
+        let runtime = match native_runtime::runtime() {
             Ok(runtime) => runtime,
             Err(error) => {
                 self.error = Some(error.to_string());
