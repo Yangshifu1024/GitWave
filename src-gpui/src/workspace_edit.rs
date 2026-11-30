@@ -58,6 +58,14 @@ pub(crate) fn native_menu(has_workspace: bool, editable: bool, cx: &App) {
             MenuItem::action(locale::menu("app.settings"), crate::settings::Open),
         );
     }
+    if !app_menu.items.iter().any(|item| {
+        matches!(item, MenuItem::Action { action, .. } if action.as_any().is::<crate::about::Open>())
+    }) {
+        app_menu.items.insert(
+            0,
+            MenuItem::action(locale::menu("app.aboutGitWave"), crate::about::Open),
+        );
+    }
     if !editable {
         cx.set_menus(menus);
         return;
@@ -120,6 +128,26 @@ fn platform_menu(menu: OwnedMenu) -> Menu {
             })
             .collect(),
     }
+}
+
+pub(crate) fn file_menu(focus: &FocusHandle) -> impl IntoElement + use<> {
+    let focus = focus.clone();
+    Button::new("file-application-menu")
+        .small()
+        .ghost()
+        .track_focus(&focus)
+        .label(locale::menu("menus.file"))
+        .dropdown_menu(move |menu, _, _| {
+            menu.action_context(focus.clone())
+                .item(
+                    PopupMenuItem::new(locale::menu("file.settings.label"))
+                        .action(Box::new(crate::settings::Open)),
+                )
+                .item(
+                    PopupMenuItem::new(locale::menu("file.about.label"))
+                        .action(Box::new(crate::about::Open)),
+                )
+        })
 }
 
 pub(crate) fn menu(focus: &FocusHandle, has_workspace: bool) -> impl IntoElement + use<> {

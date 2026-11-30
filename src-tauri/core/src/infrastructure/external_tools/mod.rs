@@ -12,6 +12,11 @@ pub fn open_in_file_manager(path: &Path) -> Result<(), String> {
     open::that_detached(absolute).map_err(|error| error.to_string())
 }
 
+/// Open a link in the platform's default browser.
+pub fn open_in_browser(url: &str) -> Result<(), String> {
+    open::that_detached(url).map_err(|error| error.to_string())
+}
+
 /// Discover the terminal choices available in display order.
 pub fn list_terminals() -> Vec<DetectedTool> {
     terminals::list()

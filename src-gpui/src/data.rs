@@ -24,9 +24,10 @@ pub struct Catalog {
 }
 
 pub fn open(path: &Path) -> anyhow::Result<Catalog> {
-    let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let path = path.canonicalize()?;
+    let connection = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let settings = SqliteAppSettingsRepo::open_in_memory()?;
-    load(connection, settings, path.to_path_buf())
+    load(connection, settings, path)
 }
 
 pub fn open_profile() -> anyhow::Result<(Catalog, PathBuf)> {

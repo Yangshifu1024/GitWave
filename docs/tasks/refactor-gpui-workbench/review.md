@@ -1585,3 +1585,9 @@ Linux 桌面回放在两个档案中通过鼠标菜单、键盘菜单、Esc 关�
 ## 第二百零六步 · 原版 About 基准
 
 Linux 回放在未选工作区时从 File → About 打开独立弹窗。弹窗包含应用图标、GitWave、版本号、简介、App Data 和 GitHub。Esc 返回工作台，同一菜单可以重新打开。[菜单](linux-about-baseline/tauri-initial-about-menu-item.png) · [弹窗](linux-about-baseline/tauri-initial-about.png) · [重开](linux-about-baseline/tauri-reopened-about.png) · [回放数据](linux-about-baseline/result.json)
+
+## 第二百零七步 · GPUI About
+
+Windows 和 Linux 的 File 菜单及 macOS 应用菜单提供 About 动作。弹窗沿用项目图标、版本号和翻译。App Data 打开当前预览档案目录或只读数据库实际所在目录，GitHub 交给系统打开项目地址。当前版本行显示 v0.12.2，原版版本行还带有构建提交号，该差异留待对齐。[弹窗](../../../src-gpui/src/about.rs) · [只读入口](../../../src-gpui/src/data.rs)
+
+Linux 桌面回放在独立预览档案和通过符号链接启动的只读副本上通过鼠标、键盘、Esc、重开及 Settings 菜单回归。测试用系统启动器替身核对了目录和项目 URL。稳定版和副本的数据库校验值均一致。Linux `make check`、GPUI 格式检查、构建、Clippy 和 37 项测试通过。前端 417 项、Core 541 项通过，2 项 Core 测试按项目配置跳过。macOS 和 Windows 桌面回放待执行。[弹窗](linux-about/gpui-initial-about.png) · [预览档案](linux-about/gpui-app-data-launched.png) · [只读目录](linux-about/copied-app-data-launched.png) · [GitHub](linux-about/gpui-github-launched.png) · [设置回归](linux-about/gpui-settings-regression.png) · [回放数据](linux-about/result.json)

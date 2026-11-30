@@ -1,0 +1,22 @@
+{
+  "private_preview": {
+    "about_opens_without_workspace": true,
+    "about_opens_with_menu_keyboard": true,
+    "version_description_and_links_displayed": true,
+    "escape_dismisses_about": true,
+    "app_data_opens_active_profile_directory": true,
+    "github_dispatches_fixed_project_url": true,
+    "settings_still_opens_from_file": true
+  },
+  "copied_profile": {
+    "about_opens_without_workspace": true,
+    "about_opens_with_menu_keyboard": true,
+    "version_description_and_links_displayed": true,
+    "escape_dismisses_about": true,
+    "app_data_opens_active_profile_directory": true,
+    "github_dispatches_fixed_project_url": true,
+    "settings_still_opens_from_file": true
+  },
+  "stable_database_unchanged": true,
+  "copied_database_unchanged": true
+}

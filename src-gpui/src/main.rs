@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod about;
 mod auto_refresh;
 mod branch_metadata;
 mod branch_panel;
@@ -241,6 +242,11 @@ impl Workbench {
             window,
             cx,
         );
+    }
+
+    fn open_about(owner: &Entity<Self>, window: &mut Window, cx: &mut App) {
+        let database = owner.read(cx).catalog.database.clone();
+        about::open(&database, window, cx);
     }
 
     fn refresh_repository(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -589,7 +595,7 @@ impl Render for Workbench {
             .border_b_1()
             .border_color(rgb(0xdbdbdd))
             .when(!cfg!(target_os = "macos"), |bar| {
-                bar.child(settings::file_menu(&self.file_action_focus))
+                bar.child(workspace_edit::file_menu(&self.file_action_focus))
             })
             .when(self.catalog.editable && !cfg!(target_os = "macos"), |bar| {
                 bar.child(workspace_edit::menu(
@@ -909,6 +915,12 @@ fn main() -> Result<()> {
                     window,
                     cx,
                     Workbench::open_settings,
+                );
+                register_workbench_action::<about::Open>(
+                    &workbench,
+                    window,
+                    cx,
+                    Workbench::open_about,
                 );
                 register_workbench_action::<workspace_edit::NewWorkspace>(
                     &workbench,

@@ -9,10 +9,8 @@ use gitwave_core::{
 };
 use gpui_kit::{
     component::{
-        Sizable, WindowExt,
-        button::{Button, ButtonVariants},
+        WindowExt,
         input::{Input, InputEvent, InputState},
-        menu::{DropdownMenu, PopupMenuItem},
     },
     prelude::*,
     *,
@@ -31,20 +29,6 @@ pub(crate) fn init(cx: &mut App) {
         Open,
         None,
     )]);
-}
-
-pub(crate) fn file_menu(focus: &FocusHandle) -> impl IntoElement + use<> {
-    let focus = focus.clone();
-    Button::new("file-application-menu")
-        .small()
-        .ghost()
-        .track_focus(&focus)
-        .label(locale::menu("menus.file"))
-        .dropdown_menu(move |menu, _, _| {
-            menu.action_context(focus.clone()).item(
-                PopupMenuItem::new(locale::menu("file.settings.label")).action(Box::new(Open)),
-            )
-        })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -260,15 +244,7 @@ impl Settings {
                         )
                     }),
             )
-            .child(hint_text(
-                serde_json::from_str::<serde_json::Value>(include_str!(
-                    "../../src-tauri/tauri.conf.json"
-                ))
-                .expect("bundled Tauri version")["version"]
-                    .as_str()
-                    .map(|version| format!("v{version}"))
-                    .unwrap_or_default(),
-            ))
+            .child(hint_text(crate::about::version_label()))
     }
 
     fn commit_url(&mut self, window: &mut Window, cx: &mut Context<Self>) {

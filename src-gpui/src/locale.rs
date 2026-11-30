@@ -107,6 +107,13 @@ pub(crate) fn settings(key: &str) -> &'static str {
         .expect("bundled settings message")
 }
 
+pub(crate) fn about(key: &str) -> &'static str {
+    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
+    TEXT.get_or_init(|| messages!("about"))["about"][key]
+        .as_str()
+        .expect("bundled About message")
+}
+
 pub fn menu(key: &str) -> &'static str {
     static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
     key.split('.')
