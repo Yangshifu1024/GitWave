@@ -3,6 +3,7 @@
 mod branch_metadata;
 mod branch_panel;
 mod branch_switch;
+mod command_palette;
 mod commit_header;
 mod composer;
 mod conflicts;
@@ -69,6 +70,7 @@ struct Workbench {
     branch_disclosure: Entity<branch_panel::Disclosure>,
     stash_draft: Entity<stash_dialog::Draft>,
     external_tools: [Entity<Picker>; 2],
+    palette: Option<WeakEntity<command_palette::Palette>>,
     workspace: Option<usize>,
     active: Option<usize>,
     opening: Option<Task<()>>,
@@ -99,6 +101,7 @@ impl Workbench {
             branch_disclosure: cx.new(|_| branch_panel::Disclosure::default()),
             stash_draft: cx.new(|_| stash_dialog::Draft::default()),
             external_tools,
+            palette: None,
             workspace: None,
             active: None,
             opening: None,
@@ -157,6 +160,27 @@ impl Workbench {
             });
         }));
         cx.notify();
+    }
+
+    fn toggle_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(palette) = self.palette.take().and_then(|palette| palette.upgrade())
+            && palette.read(cx).is_open()
+        {
+            palette.update(cx, |palette, cx| palette.close(window, cx));
+            return;
+        }
+        if !window.has_active_dialog(cx) {
+            self.palette = Some(command_palette::open(
+                &cx.entity(),
+                self.active_repo(),
+                window,
+                cx,
+            ));
+        }
+    }
+
+    fn active_repo(&self) -> Option<&Entity<RepoView>> {
+        self.sessions.get(&(self.workspace?, self.active?))
     }
 
     fn deactivate(&mut self, cx: &mut Context<Self>) {
@@ -259,10 +283,7 @@ fn sync_count(count: u32) -> Div {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let active = self
-            .active
-            .and_then(|i| self.sessions.get(&(self.workspace?, i)))
-            .cloned();
+        let active = self.active_repo().cloned();
         let fetch_target = active.clone();
         let pull_target = active.clone();
         let push_target = active.clone();
@@ -475,6 +496,7 @@ fn main() -> Result<()> {
             status::init(cx);
             tag_manager::init(cx);
             workspace_menu::init(cx);
+            command_palette::init(cx);
             fonts::register(cx).expect("register bundled workbench fonts");
             gpui_kit::component::Theme::global_mut(cx).colors.overlay = hsla(0., 0., 0., 0.38);
             let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
@@ -488,12 +510,27 @@ fn main() -> Result<()> {
                 app_id: Some("desktop.gitwave.work.gpui-preview".into()),
                 ..Default::default()
             };
-            gpui_kit::open_window(options, cx, |_, cx| {
+            gpui_kit::open_window(options, cx, |window, cx| {
                 let layout = cx.new(|_| split::Layout {
                     prefs,
                     ..Default::default()
                 });
-                cx.new(|cx| Workbench::new(catalog, layout, cx))
+                let workbench = cx.new(|cx| Workbench::new(catalog, layout, cx));
+                let window_handle = window.window_handle();
+                let owner = workbench.downgrade();
+                cx.on_action(move |_: &command_palette::Toggle, cx| {
+                    if cx.active_window() != Some(window_handle) {
+                        return;
+                    }
+                    let owner = owner.clone();
+                    cx.defer(move |cx| {
+                        _ = window_handle.update(cx, |_, window, cx| {
+                            _ = owner
+                                .update(cx, |workbench, cx| workbench.toggle_palette(window, cx));
+                        });
+                    });
+                });
+                workbench
             })
             .expect("open preview window");
             cx.on_window_closed(|cx, _| {

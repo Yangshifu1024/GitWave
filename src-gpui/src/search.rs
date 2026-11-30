@@ -24,20 +24,11 @@ pub fn open(target: Repository, owner: WeakEntity<History>, window: &mut Window,
 }
 
 struct Search {
-    target: Repository,
     owner: WeakEntity<History>,
     input: Entity<InputState>,
-    query: String,
-    rows: Vec<CommitSummary>,
-    cursor: Option<String>,
-    scanned: u32,
-    total: u32,
-    capped: bool,
-    busy: bool,
-    error: Option<String>,
-    request: Option<Task<()>>,
-    generation: u64,
+    matches: Entity<CommitMatches>,
 }
+
 impl Search {
     fn new(
         target: Repository,
@@ -47,23 +38,49 @@ impl Search {
     ) -> Self {
         let input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Commit message, author or SHA"));
+        let matches = cx.new(|_| CommitMatches::new(Some(target), 30, Duration::from_millis(250)));
+        cx.observe(&matches, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&input, window, |v, input, e: &InputEvent, _, cx| {
             if matches!(e, InputEvent::Change) {
                 let query = input.read(cx).value().trim().to_owned();
-                if v.query != query {
-                    v.change(query, cx);
-                }
+                v.matches.update(cx, |search, cx| search.change(query, cx));
             } else if matches!(e, InputEvent::Focus | InputEvent::Blur) {
                 cx.notify();
             }
         })
         .detach();
         Self {
-            target,
             owner,
             input,
+            matches,
+        }
+    }
+}
+
+pub(crate) struct CommitMatches {
+    target: Option<Repository>,
+    page_size: u32,
+    delay: Duration,
+    pub(crate) query: String,
+    pub(crate) rows: Vec<CommitSummary>,
+    pub(crate) cursor: Option<String>,
+    pub(crate) scanned: u32,
+    pub(crate) total: u32,
+    pub(crate) capped: bool,
+    pub(crate) busy: bool,
+    pub(crate) error: Option<String>,
+    request: Option<Task<()>>,
+    generation: u64,
+}
+
+impl CommitMatches {
+    pub(crate) fn new(target: Option<Repository>, page_size: u32, delay: Duration) -> Self {
+        Self {
+            target,
+            page_size,
+            delay,
             query: String::new(),
-            rows: vec![],
+            rows: Vec::new(),
             cursor: None,
             scanned: 0,
             total: 0,
@@ -74,7 +91,15 @@ impl Search {
             generation: 0,
         }
     }
-    fn change(&mut self, query: String, cx: &mut Context<Self>) {
+    pub(crate) fn rebind(&mut self, target: Option<Repository>, cx: &mut Context<Self>) {
+        self.target = target;
+        self.change(String::new(), cx);
+    }
+
+    pub(crate) fn change(&mut self, query: String, cx: &mut Context<Self>) {
+        if self.query == query {
+            return;
+        }
         self.generation += 1;
         self.request = None;
         self.query = query;
@@ -90,25 +115,28 @@ impl Search {
         }
         cx.notify();
     }
-    fn fetch(&mut self, debounce: bool, cx: &mut Context<Self>) {
+    pub(crate) fn fetch(&mut self, debounce: bool, cx: &mut Context<Self>) {
+        let Some(target) = self.target.as_ref() else {
+            return;
+        };
         if self.busy || self.query.is_empty() {
             return;
         }
         self.busy = true;
         self.error = None;
         let generation = self.generation;
-        let t = self.target.clone();
+        let target = target.clone();
+        let limit = self.page_size;
+        let delay = self.delay;
         let query = self.query.clone();
         let cursor = self.cursor.clone();
         self.request = Some(cx.spawn(async move |this, cx| {
             if debounce {
-                cx.background_executor()
-                    .timer(Duration::from_millis(250))
-                    .await;
+                cx.background_executor().timer(delay).await;
             }
             let result = cx
                 .background_executor()
-                .spawn(async move { t.commit_page(30, Some(&query), cursor.as_deref()) })
+                .spawn(async move { target.commit_page(limit, Some(&query), cursor.as_deref()) })
                 .await;
             _ = this.update(cx, |v, cx| {
                 if generation != v.generation {
@@ -136,11 +164,12 @@ impl Search {
 }
 impl Render for Search {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let matches = self.matches.read(cx);
         let mut results = div()
             .id("search-results")
             .max_h(window.viewport_size().height * 0.45)
             .overflow_y_scroll();
-        for row in &self.rows {
+        for row in &matches.rows {
             let sha = row.sha.clone();
             let short_sha = sha.chars().take(7).collect::<String>();
             let owner = self.owner.clone();
@@ -182,7 +211,7 @@ impl Render for Search {
                     }),
             );
         }
-        let more = if self.error.is_some() {
+        let more = if matches.error.is_some() {
             "Retry"
         } else {
             "Continue searching older commits"
@@ -216,7 +245,7 @@ impl Render for Search {
                     .prefix(icon("search", 16.)),
             )
             .child(results)
-            .when(self.busy, |d| {
+            .when(matches.busy, |d| {
                 d.child(
                     div()
                         .id("search-loading")
@@ -225,7 +254,7 @@ impl Render for Search {
                         .child("Searching commits…"),
                 )
             })
-            .when_some(self.error.as_ref(), |d, e| {
+            .when_some(matches.error.as_ref(), |d, e| {
                 d.child(
                     div()
                         .id("search-error")
@@ -235,10 +264,10 @@ impl Render for Search {
                 )
             })
             .when(
-                !self.query.is_empty()
-                    && !self.busy
-                    && self.error.is_none()
-                    && self.rows.is_empty(),
+                !matches.query.is_empty()
+                    && !matches.busy
+                    && matches.error.is_none()
+                    && matches.rows.is_empty(),
                 |d| {
                     d.child(
                         div()
@@ -249,28 +278,30 @@ impl Render for Search {
                     )
                 },
             )
-            .when(self.total > 0, |d| {
+            .when(matches.total > 0, |d| {
                 d.child(
                     div()
                         .text_size(px(12.))
                         .text_color(rgb(0x85858b))
                         .child(format!(
                             "Searched {} of {} commits",
-                            self.scanned, self.total
+                            matches.scanned, matches.total
                         )),
                 )
             })
-            .when(self.capped, |d| {
+            .when(matches.capped, |d| {
                 d.child(format!(
                     "Search limited to the most recent {} commits.",
-                    self.total
+                    matches.total
                 ))
             })
-            .when(self.error.is_some() || self.cursor.is_some(), |d| {
+            .when(matches.error.is_some() || matches.cursor.is_some(), |d| {
                 d.child(crate::ui::button(
                     more,
-                    !self.busy,
-                    cx.listener(|v, _, _, cx| v.fetch(false, cx)),
+                    !matches.busy,
+                    cx.listener(|v, _, _, cx| {
+                        v.matches.update(cx, |matches, cx| matches.fetch(false, cx));
+                    }),
                 ))
             })
     }

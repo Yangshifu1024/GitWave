@@ -1,0 +1,409 @@
+//! Command dispatch and repository-scoped commit lookup from the workbench.
+use crate::{
+    Workbench, history::icon, locale, repository::RepoView, search::CommitMatches, status, ui,
+};
+use gpui_kit::{
+    component::{
+        WindowExt,
+        input::{Input, InputEvent, InputState},
+    },
+    prelude::*,
+    *,
+};
+use std::{cell::Cell, time::Duration};
+
+const CONTEXT: &str = "GitWaveCommandPalette";
+const INPUT_CONTEXT: &str = "GitWaveCommandPalette > Input";
+
+actions!(command_palette, [Toggle, MoveUp, MoveDown, Run]);
+
+pub(crate) fn init(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-k"
+            } else {
+                "ctrl-k"
+            },
+            Toggle,
+            None,
+        ),
+        KeyBinding::new("up", MoveUp, Some(INPUT_CONTEXT)),
+        KeyBinding::new("down", MoveDown, Some(INPUT_CONTEXT)),
+        KeyBinding::new("enter", Run, Some(INPUT_CONTEXT)),
+        KeyBinding::new("enter", Unbind("ui::Confirm".into()), Some(CONTEXT)),
+    ]);
+}
+
+pub(crate) fn open(
+    owner: &Entity<Workbench>,
+    repo: Option<&Entity<RepoView>>,
+    window: &mut Window,
+    cx: &mut App,
+) -> WeakEntity<Palette> {
+    let palette = cx.new(|cx| Palette::new(owner, repo, window, cx));
+    let result = palette.downgrade();
+    let focus = palette.read(cx).input.read(cx).focus_handle(cx);
+    let first = Cell::new(true);
+    window.open_dialog(cx, move |dialog, window, cx| {
+        if first.replace(false) {
+            focus.focus(window, cx);
+        }
+        dialog
+            .width((window.viewport_size().width * 0.92).min(px(560.)))
+            .margin_top(window.viewport_size().height * 0.12)
+            .close_button(false)
+            .overlay_closable(true)
+            .on_close({
+                let palette = palette.downgrade();
+                move |_, _, cx| {
+                    _ = palette.update(cx, |palette, _| palette.closed = true);
+                }
+            })
+            .child(palette.clone())
+    });
+    result
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Command {
+    Fetch,
+    Pull,
+    Push,
+}
+
+impl Command {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Fetch => locale::palette("command.fetchRemote"),
+            Self::Pull => locale::branch_menu("pull"),
+            Self::Push => locale::branch_menu("push"),
+        }
+    }
+
+    fn glyph(self) -> &'static str {
+        match self {
+            Self::Fetch => "download",
+            Self::Pull | Self::Push => "arrow-right",
+        }
+    }
+
+    fn available(self, repo: &RepoView, cx: &App) -> bool {
+        repo.is_active()
+            && !status::is_sync_busy(cx)
+            && (matches!(self, Self::Fetch) || repo.can_sync_branch())
+    }
+
+    fn run(self, repo: &mut RepoView, window: &mut Window, cx: &mut Context<RepoView>) {
+        match self {
+            Self::Fetch => repo.fetch(window, cx),
+            Self::Pull => repo.open_pull(window, cx),
+            Self::Push => repo.open_push(window, cx),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum Row {
+    Command(Command),
+    Commit(String),
+}
+
+pub(crate) struct Palette {
+    repo: Option<WeakEntity<RepoView>>,
+    input: Entity<InputState>,
+    matches: Entity<CommitMatches>,
+    selected: Option<Row>,
+    scroll: ScrollHandle,
+    closed: bool,
+}
+
+impl Palette {
+    fn new(
+        owner: &Entity<Workbench>,
+        repo: Option<&Entity<RepoView>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let target = repo.and_then(|repo| repo.read(cx).active_target());
+        let matches = cx.new(|_| CommitMatches::new(target, 10, Duration::from_millis(300)));
+        cx.observe(&matches, |_, _, cx| cx.notify()).detach();
+        cx.observe_in(owner, window, |palette, owner, window, cx| {
+            let repo = owner.read(cx).active_repo().cloned();
+            palette.rebind(repo.as_ref(), window, cx);
+        })
+        .detach();
+        let input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(locale::palette("placeholder")));
+        cx.subscribe_in(
+            &input,
+            window,
+            |palette, input, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let query = input
+                        .read(cx)
+                        .value()
+                        .trim_matches(locale::web_whitespace)
+                        .to_owned();
+                    palette.selected = None;
+                    palette.scroll.set_offset(point(px(0.), px(0.)));
+                    palette
+                        .matches
+                        .update(cx, |matches, cx| matches.change(query, cx));
+                    cx.notify();
+                }
+            },
+        )
+        .detach();
+        Self {
+            repo: repo.map(Entity::downgrade),
+            input,
+            matches,
+            selected: None,
+            scroll: ScrollHandle::new(),
+            closed: false,
+        }
+    }
+
+    fn rebind(
+        &mut self,
+        repo: Option<&Entity<RepoView>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.closed
+            || self.repo.as_ref().map(|repo| repo.entity_id()) == repo.map(Entity::entity_id)
+        {
+            return;
+        }
+        self.repo = repo.map(Entity::downgrade);
+        let target = repo.and_then(|repo| repo.read(cx).active_target());
+        self.matches
+            .update(cx, |matches, cx| matches.rebind(target, cx));
+        self.input
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        self.selected = None;
+        self.scroll.set_offset(point(px(0.), px(0.)));
+        cx.notify();
+    }
+
+    fn commands(&self, cx: &App) -> impl Iterator<Item = Command> + Clone + use<> {
+        let query = self.matches.read(cx).query.to_lowercase();
+        [Command::Fetch, Command::Pull, Command::Push]
+            .into_iter()
+            .filter(move |command| command.label().to_lowercase().contains(&query))
+    }
+
+    fn rows<'a>(&self, cx: &'a App) -> impl Iterator<Item = Row> + Clone + use<'a> {
+        self.commands(cx).map(Row::Command).chain(
+            self.matches
+                .read(cx)
+                .rows
+                .iter()
+                .map(|commit| Row::Commit(commit.sha.clone())),
+        )
+    }
+
+    fn selected_index(&self, mut rows: impl Iterator<Item = Row>) -> usize {
+        self.selected
+            .as_ref()
+            .and_then(|selected| rows.position(|row| &row == selected))
+            .unwrap_or(0)
+    }
+
+    fn move_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let mut rows = self.rows(cx);
+        let index = self
+            .selected_index(rows.clone())
+            .saturating_add_signed(delta)
+            .min(rows.clone().count().saturating_sub(1));
+        let selected = rows.nth(index);
+        drop(rows);
+        if let Some(row) = selected {
+            self.scroll
+                .scroll_to_item(index + usize::from(matches!(row, Row::Commit(_))));
+            self.selected = Some(row);
+            cx.notify();
+        }
+    }
+
+    fn run_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let row = {
+            let mut rows = self.rows(cx);
+            rows.nth(self.selected_index(rows.clone()))
+        };
+        if let Some(row) = row {
+            self.run(&row, window, cx);
+        }
+    }
+
+    fn run(&mut self, row: &Row, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(repo) = self.repo.as_ref().and_then(WeakEntity::upgrade) else {
+            return;
+        };
+        let active = repo.read(cx);
+        if self.closed || !active.is_active() {
+            return;
+        }
+        if let Row::Command(command) = row
+            && !command.available(active, cx)
+        {
+            return;
+        }
+        self.close(window, cx);
+        repo.update(cx, |repo, cx| match row {
+            Row::Command(command) => command.run(repo, window, cx),
+            Row::Commit(oid) => repo.locate(oid.clone(), cx),
+        });
+    }
+
+    pub(crate) fn is_open(&self) -> bool {
+        !self.closed
+    }
+
+    pub(crate) fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.closed {
+            self.closed = true;
+            window.close_dialog(cx);
+        }
+    }
+
+    fn row(
+        &self,
+        index: usize,
+        label: SharedString,
+        row: Row,
+        enabled: bool,
+        selected: bool,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let glyph = match row {
+            Row::Command(command) => command.glyph(),
+            Row::Commit(_) => "git-commit-horizontal",
+        };
+        gpui_kit::base::Button::new(("palette-row", index))
+            .disabled(!enabled)
+            .accessibility_label(label.clone())
+            .role(Role::Button)
+            .w_full()
+            .h(px(34.))
+            .px_2()
+            .flex()
+            .items_center()
+            .gap_2()
+            .rounded(px(6.))
+            .when(selected, |button| button.bg(rgb(0xe0edf9)))
+            .when(!enabled, |button| button.opacity(0.5))
+            .hover(|button| button.bg(rgb(0xdfdfdf)))
+            .child(icon(glyph, 14.))
+            .child(div().min_w_0().truncate().child(label))
+            .on_click(cx.listener(move |palette, _, window, cx| palette.run(&row, window, cx)))
+    }
+}
+
+impl Render for Palette {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let matches = self.matches.read(cx);
+        let repo = self.repo.as_ref().and_then(WeakEntity::upgrade);
+        let commands: Vec<_> = self.commands(cx).collect();
+        let command_count = commands.len();
+        let selected = self.selected_index(self.rows(cx));
+        let mut list = div()
+            .id("palette-results")
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .max_h(window.viewport_size().height * 0.46);
+        for (index, command) in commands.into_iter().enumerate() {
+            list = list.child(
+                self.row(
+                    index,
+                    command.label().into(),
+                    Row::Command(command),
+                    repo.as_ref()
+                        .is_some_and(|repo| command.available(repo.read(cx), cx)),
+                    index == selected,
+                    cx,
+                ),
+            );
+        }
+        if !matches.rows.is_empty() {
+            list = list.child(
+                div()
+                    .px_2()
+                    .text_color(rgb(0x85858b))
+                    .child(locale::palette("commitsTitle")),
+            );
+        }
+        for (index, commit) in matches.rows.iter().enumerate() {
+            let short = commit.sha.chars().take(7).collect::<String>();
+            let label = format!("{}  {}", short, commit.message_summary);
+            list = list.child(self.row(
+                index + command_count,
+                label.into(),
+                Row::Commit(commit.sha.clone()),
+                true,
+                index + command_count == selected,
+                cx,
+            ));
+        }
+        div()
+            .id("command-palette")
+            .key_context(CONTEXT)
+            .on_action(cx.listener(|palette, _: &MoveUp, _, cx| palette.move_selection(-1, cx)))
+            .on_action(cx.listener(|palette, _: &MoveDown, _, cx| palette.move_selection(1, cx)))
+            .on_action(cx.listener(|palette, _: &Run, window, cx| palette.run_selected(window, cx)))
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                Input::new(&self.input)
+                    .role(Role::SearchInput)
+                    .aria_label(locale::palette("placeholder"))
+                    .prefix(icon("search", 14.)),
+            )
+            .child(list)
+            .when(matches.busy, |div| {
+                div.child(locale::palette("searchingCommits"))
+            })
+            .when_some(matches.error.as_ref(), |div, error| {
+                div.child(error.clone())
+            })
+            .when(
+                !matches.busy
+                    && matches.error.is_none()
+                    && !matches.query.is_empty()
+                    && command_count == 0
+                    && matches.rows.is_empty(),
+                |div| div.child(locale::palette("noMatch")),
+            )
+            .when(matches.total > 0, |div| {
+                div.child(
+                    locale::palette("searchProgress")
+                        .replace("{{scanned}}", &matches.scanned.to_string())
+                        .replace("{{total}}", &matches.total.to_string()),
+                )
+            })
+            .when(matches.error.is_some() || matches.cursor.is_some(), |div| {
+                let label = if matches.error.is_some() {
+                    locale::label("Retry", "重试")
+                } else {
+                    locale::palette("continueSearch")
+                };
+                div.child(ui::button(
+                    label,
+                    !matches.busy,
+                    cx.listener(|palette, _, _, cx| {
+                        palette
+                            .matches
+                            .update(cx, |matches, cx| matches.fetch(false, cx));
+                    }),
+                ))
+            })
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(rgb(0x85858b))
+                    .child(locale::palette("enterRuns")),
+            )
+    }
+}

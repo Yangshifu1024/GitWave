@@ -74,6 +74,24 @@ pub fn workspace(key: &str) -> &'static str {
         .expect("bundled workspace message")
 }
 
+pub fn palette(key: &str) -> &'static str {
+    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
+    key.split('.')
+        .fold(
+            &TEXT.get_or_init(|| messages!("palette"))["palette"],
+            |node, part| &node[part],
+        )
+        .as_str()
+        .expect("bundled command palette message")
+}
+
+pub fn branch_menu(key: &str) -> &'static str {
+    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
+    TEXT.get_or_init(|| messages!("menu"))["menu"]["branch"][key]["label"]
+        .as_str()
+        .expect("bundled branch menu label")
+}
+
 pub fn branch_message(key: &str, values: &[(&str, &str)]) -> String {
     interpolate(branches(key), |name| {
         values

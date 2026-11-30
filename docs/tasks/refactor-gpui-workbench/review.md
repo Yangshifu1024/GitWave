@@ -1307,3 +1307,13 @@ Linux 1200 × 920 回放中，Esc 关闭后焦点回到触发按钮，Enter 重�
 复核验证忙碌时禁用触发键，菜单状态按仓库切换。控件尺寸、贴边位置与样式纳入后续界面对齐。旧版 WebView 的首选项导入及 macOS、Windows 原生工具回放留在迁移和实机验收阶段。
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、510 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
+
+## 第一百六十八步 · 命令面板本地动作和提交定位
+
+原生窗口使用默认 Ctrl+K 或 Cmd+K 切换命令面板。首次打开时输入框获取焦点，方向键选择，Enter 执行当前行，Esc 或点击遮罩关闭。提交搜索复用 History 工具栏的分页查询，并在仓库切换后清理旧查询、页游标与选中项。同一查询内保留命令 ID 或提交 SHA。Fetch、Pull、Push 复用工作台既有的确认及同步入口。[命令面板](../../../src-gpui/src/command_palette.rs) · [分页搜索](../../../src-gpui/src/search.rs)
+
+Linux 1200 × 920 回放在原版和 GPUI 验证快捷键、Esc、切库搜索，以及从 Beacon 切到 Atlas 后定位第 300 条之外的提交。GPUI 额外验证 Tab 到继续搜索再按 Enter 载入后续页，原有 History 搜索可独立定位同一提交。Fetch 从临时本地远程取回 marker 引用，Pull 和 Push 打开已有确认框并可取消。预览数据库保持原状态。[原版结果](linux-command-palette/tauri-atlas-result.png) · [GPUI 定位](linux-command-palette/gpui-atlas-located.png) · [继续分页](linux-command-palette/gpui-keyboard-continue-search.png) · [回放数据](linux-command-palette/result.json)
+
+设置入口、替代快捷键和 AI 动作及脱敏预览继续补齐。布局、动效、中文输入法和 macOS、Windows 快捷键实机对照在后续验收。
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、510 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
