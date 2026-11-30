@@ -476,7 +476,7 @@ impl Panel {
             .p_3()
             .rounded(px(12.))
             .border_1()
-            .border_color(rgb(0xdbdbdd))
+            .border_color(rgb(crate::palette::border_default()))
             .child(locale::ssh("test.host"))
             .child(
                 Input::new(&self.host)

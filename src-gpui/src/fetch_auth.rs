@@ -221,7 +221,7 @@ impl Render for Form {
                 .border_color(rgb(if focused {
                     crate::palette::accent()
                 } else {
-                    0xdbdbdd
+                    crate::palette::border_default()
                 }))
                 .when(focused, |input| {
                     input.shadow(vec![

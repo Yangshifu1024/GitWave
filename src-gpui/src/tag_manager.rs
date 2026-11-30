@@ -635,7 +635,7 @@ fn field_border(focused: bool) -> Rgba {
     rgb(if focused {
         crate::palette::accent()
     } else {
-        0xdbdbdd
+        crate::palette::border_default()
     })
 }
 

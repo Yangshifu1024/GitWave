@@ -553,7 +553,7 @@ impl Render for Form {
                 } else if focused {
                     crate::palette::accent()
                 } else {
-                    0xdbdbdd
+                    crate::palette::border_default()
                 };
                 let input = Input::new(input)
                     .aria_label(locale::branches(label))
