@@ -4,18 +4,22 @@ use crate::domain::{
     error::{AppError, Result},
     error_codes::{
         git::SYNC_CANCELLED,
-        usecases::{CLONE_DEST_NOT_EMPTY, CLONE_DEST_PARTIAL, CLONE_DEST_UNAVAILABLE},
+        usecases::{
+            CLONE_DEST_NOT_EMPTY, CLONE_DEST_PARTIAL, CLONE_DEST_RECOVERY, CLONE_DEST_UNAVAILABLE,
+        },
     },
 };
 use same_file::Handle;
 use std::{
-    ffi::OsStr,
+    cell::Cell,
+    ffi::{OsStr, OsString},
     fs, io,
     path::{Path, PathBuf},
     sync::atomic::Ordering,
 };
 
 const CHECKOUT_DIR: &str = "repository";
+const PREVIOUS_DIR: &str = "previous";
 
 pub(crate) fn clone_to_destination(
     url: &str,
@@ -24,7 +28,7 @@ pub(crate) fn clone_to_destination(
     cancel: CancelFlag,
     auth: Option<&InlineAuth>,
     storage: CredentialStorageSlot,
-) -> Result<()> {
+) -> Result<Option<PathBuf>> {
     check_cancel(&cancel)?;
     destination.verify_before_transfer()?;
     let stage = CloneScratch::create(destination.staging_parent())?;
@@ -43,13 +47,14 @@ pub(crate) fn clone_to_destination(
     )?;
     check_cancel(&cancel)?;
     stage.verify()?;
-    destination.publish(&stage)
+    destination.publish(&stage, &cancel)
 }
 
 struct CloneScratch {
     // Drop the open handle before TempDir removes the directory on Windows.
     root: PublishDirectory,
     directory: tempfile::TempDir,
+    preserve_scratch: Cell<bool>,
 }
 
 impl CloneScratch {
@@ -63,7 +68,11 @@ impl CloneScratch {
         }
         let mut directory = builder.tempdir_in(parent).map_err(unavailable)?;
         match PublishDirectory::open(directory.path()) {
-            Ok(root) => Ok(Self { root, directory }),
+            Ok(root) => Ok(Self {
+                root,
+                directory,
+                preserve_scratch: Cell::new(false),
+            }),
             Err(error) => {
                 directory.disable_cleanup(true);
                 Err(error)
@@ -85,6 +94,10 @@ impl CloneScratch {
 
 impl Drop for CloneScratch {
     fn drop(&mut self) {
+        if self.preserve_scratch.get() {
+            self.directory.disable_cleanup(true);
+            return;
+        }
         #[cfg(unix)]
         {
             self.directory.disable_cleanup(true);
@@ -107,7 +120,44 @@ pub struct PreparedCloneDestination {
     parent: PathBuf,
     parent_identity: Handle,
     path: PathBuf,
-    existing: Option<Handle>,
+    target: Destination,
+}
+
+enum Destination {
+    Missing,
+    Empty(Handle),
+    NeedsConfirmation(ExistingContents),
+    Replace(ExistingContents),
+}
+
+struct ExistingContents {
+    identity: Handle,
+    entries: Vec<CloneEntry>,
+}
+
+#[derive(PartialEq, Eq)]
+struct CloneEntry {
+    name: OsString,
+    identity: (u128, u128),
+}
+
+impl CloneEntry {
+    fn verify(&self, directory: &PublishDirectory) -> Result<()> {
+        if directory.entry_identity(&self.name)? != self.identity {
+            return Err(unavailable("A clone destination entry changed"));
+        }
+        Ok(())
+    }
+}
+
+impl Destination {
+    fn identity(&self) -> Option<&Handle> {
+        match self {
+            Self::Missing => None,
+            Self::Empty(identity) => Some(identity),
+            Self::NeedsConfirmation(contents) | Self::Replace(contents) => Some(&contents.identity),
+        }
+    }
 }
 
 impl PreparedCloneDestination {
@@ -126,37 +176,43 @@ impl PreparedCloneDestination {
         let resolved = fs::canonicalize(&parent).map_err(unavailable)?;
         let parent_identity = PublishDirectory::capture(&resolved)?.identity()?;
         let path = resolved.join(name);
-        let existing = match ordinary_directory(&path).map_err(unavailable)? {
+        let target = match ordinary_directory(&path).map_err(unavailable)? {
             Some(_) => {
                 let opened = PublishDirectory::capture(&path)?;
                 let identity = opened.identity()?;
-                if opened
-                    .as_dir()
-                    .map_err(unavailable)?
-                    .entries()
-                    .map_err(unavailable)?
-                    .next()
-                    .is_some()
-                {
-                    return Err(not_empty(requested_path));
-                }
+                let entries = opened.snapshot(None)?;
                 if PublishDirectory::capture(&path)?.identity()? != identity {
                     return Err(unavailable("The destination directory changed"));
                 }
-                Some(identity)
+                if entries.is_empty() {
+                    Destination::Empty(identity)
+                } else {
+                    Destination::NeedsConfirmation(ExistingContents { identity, entries })
+                }
             }
-            None => None,
+            None => Destination::Missing,
         };
         Ok(Self {
             requested,
             parent,
             parent_identity,
             path,
-            existing,
+            target,
         })
     }
 
-    pub(crate) fn requested(&self) -> &str {
+    pub fn needs_replacement_confirmation(&self) -> bool {
+        matches!(self.target, Destination::NeedsConfirmation(_))
+    }
+
+    pub fn confirm_replacement(mut self) -> Self {
+        if let Destination::NeedsConfirmation(contents) = self.target {
+            self.target = Destination::Replace(contents);
+        }
+        self
+    }
+
+    pub fn requested(&self) -> &str {
         &self.requested
     }
 
@@ -173,13 +229,23 @@ impl PreparedCloneDestination {
 
     fn verify_before_transfer(&self) -> Result<()> {
         self.verify_identity()?;
-        if self.existing.is_some()
-            && fs::read_dir(&self.path)
-                .map_err(unavailable)?
-                .next()
-                .is_some()
+        if self.needs_replacement_confirmation()
+            || (matches!(self.target, Destination::Empty(_))
+                && fs::read_dir(&self.path)
+                    .map_err(unavailable)?
+                    .next()
+                    .is_some())
         {
             return Err(not_empty(Path::new(&self.requested)));
+        }
+        if let Destination::Replace(contents) = &self.target {
+            let target = PublishDirectory::capture(&self.path)?;
+            if target.identity()? != contents.identity || target.snapshot(None)? != contents.entries
+            {
+                return Err(unavailable(
+                    "The contents of the destination directory changed",
+                ));
+            }
         }
         Ok(())
     }
@@ -187,7 +253,7 @@ impl PreparedCloneDestination {
     fn verify_identity(&self) -> Result<()> {
         self.verified_parent()?;
         let current = ordinary_directory(&self.path).map_err(unavailable)?;
-        match (&self.existing, current) {
+        match (self.target.identity(), current) {
             (None, None) => Ok(()),
             (Some(initial), Some(_)) => {
                 if &PublishDirectory::open(&self.path)?.identity()? != initial {
@@ -199,33 +265,127 @@ impl PreparedCloneDestination {
         }
     }
 
-    fn publish(&self, stage: &CloneScratch) -> Result<()> {
+    fn publish(&self, stage: &CloneScratch, cancel: &CancelFlag) -> Result<Option<PathBuf>> {
         let parent = self.verified_parent()?;
-        if let Some(initial) = &self.existing {
-            return self.publish_inside(stage, initial);
-        }
-        match rename_without_replacing(
-            &stage.root,
-            OsStr::new(CHECKOUT_DIR),
-            &parent,
-            self.path.file_name().expect("destination has a name"),
-        ) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                Err(not_empty(Path::new(&self.requested)))
+        let name = self.path.file_name().expect("destination has a name");
+        match &self.target {
+            Destination::Empty(initial) => self.publish_inside(stage, initial).map(|()| None),
+            Destination::NeedsConfirmation(_) => Err(not_empty(Path::new(&self.requested))),
+            Destination::Replace(contents) => {
+                self.publish_replacement(stage, &parent, name, contents, cancel)
             }
-            Err(error) => Err(unavailable(error)),
+            Destination::Missing => {
+                rename_without_replacing(&stage.root, OsStr::new(CHECKOUT_DIR), &parent, name)
+                    .map(|()| None)
+                    .map_err(|error| {
+                        if error.kind() == io::ErrorKind::AlreadyExists {
+                            not_empty(Path::new(&self.requested))
+                        } else {
+                            unavailable(error)
+                        }
+                    })
+            }
         }
     }
 
     fn staging_parent(&self) -> &Path {
-        if self.existing.is_some() {
+        if self.target.identity().is_some() {
             // Inherit the selected directory's ACLs while keeping libgit2's
             // cleanup confined to a private child.
             &self.path
         } else {
             self.path.parent().expect("destination has a parent")
         }
+    }
+
+    fn publish_replacement(
+        &self,
+        stage: &CloneScratch,
+        parent: &PublishDirectory,
+        name: &OsStr,
+        contents: &ExistingContents,
+        cancel: &CancelFlag,
+    ) -> Result<Option<PathBuf>> {
+        let target = parent.open_child(name)?;
+        if target.identity()? != contents.identity {
+            return Err(unavailable("The destination directory changed"));
+        }
+        let stage_name = stage
+            .directory
+            .path()
+            .file_name()
+            .expect("scratch has a name");
+        if target.snapshot(Some(stage_name))? != contents.entries {
+            return Err(unavailable(
+                "The contents of the destination directory changed",
+            ));
+        }
+        let source = stage.root.open_child(OsStr::new(CHECKOUT_DIR))?;
+        let mut checkout = source.snapshot(None)?;
+        checkout.sort_by_key(|entry| entry.name == ".git");
+        let git_entry = checkout
+            .last()
+            .filter(|entry| entry.name == ".git")
+            .ok_or_else(|| unavailable("The staged clone has no Git directory"))?;
+        let saved_name = OsStr::new(PREVIOUS_DIR);
+        stage
+            .root
+            .as_dir()
+            .and_then(|root| root.create_dir(saved_name))
+            .map_err(unavailable)?;
+        let saved = stage.root.open_child_with_share(saved_name, true)?;
+        let saved_identity = saved.identity()?;
+        let mut archive_name = OsString::from("gitwave-previous-");
+        archive_name.push(stage_name);
+        check_cancel(cancel)?;
+
+        // The old entries remain recoverable while publishing into the same
+        // directory. Keep them in Git's metadata so they cannot be staged.
+        stage.preserve_scratch.set(true);
+        let mut displaced = Vec::new();
+        let mut installed = Vec::new();
+        let published = (|| {
+            move_entries(&target, &saved, &contents.entries, &mut displaced)?;
+            if !target.snapshot(Some(stage_name))?.is_empty() {
+                return Err(unavailable(
+                    "The contents of the destination directory changed",
+                ));
+            }
+            move_entries(&source, &target, &checkout, &mut installed)?;
+            self.verify_identity()?;
+            git_entry.verify(&target)?;
+            let git = target.open_child(&git_entry.name)?;
+            if stage
+                .root
+                .open_child_with_share(saved_name, true)?
+                .identity()?
+                != saved_identity
+            {
+                return Err(unavailable(
+                    "The directory holding the previous files changed",
+                ));
+            }
+            rename_without_replacing(&stage.root, saved_name, &git, &archive_name)
+                .map_err(unavailable)
+        })();
+        if let Err(error) = published {
+            let had_published = !installed.is_empty();
+            let withdraw_error = restore_entries(&target, &source, installed);
+            let restore_error = restore_entries(&saved, &target, displaced);
+            if let Some(error) = withdraw_error.or(restore_error) {
+                return Err(recovery(stage, error));
+            }
+            // An external process may have edited a checked-out file while
+            // it was visible. Keep the withdrawn checkout for recovery.
+            if had_published {
+                return Err(recovery(stage, error));
+            }
+            stage.preserve_scratch.set(false);
+            return Err(error);
+        }
+
+        stage.preserve_scratch.set(false);
+        Ok(Some(self.path.join(".git").join(archive_name)))
     }
 
     fn publish_inside(&self, stage: &CloneScratch, initial: &Handle) -> Result<()> {
@@ -350,8 +510,79 @@ impl PublishDirectory {
         self.file.try_clone().map(cap_std::fs::Dir::from_std_file)
     }
 
+    fn snapshot(&self, exclude: Option<&OsStr>) -> Result<Vec<CloneEntry>> {
+        let mut entries = Vec::new();
+        for entry in self
+            .as_dir()
+            .and_then(|directory| directory.entries())
+            .map_err(unavailable)?
+        {
+            let name = entry.map_err(unavailable)?.file_name();
+            if Some(name.as_os_str()) != exclude {
+                let identity = self.entry_identity(&name)?;
+                entries.push(CloneEntry { name, identity });
+            }
+        }
+        entries.sort_unstable_by(|left, right| left.name.cmp(&right.name));
+        Ok(entries)
+    }
+
     #[cfg(unix)]
+    fn entry_identity(&self, name: &OsStr) -> Result<(u128, u128)> {
+        use rustix::fs::{statat, AtFlags};
+        let stat = statat(&self.file, name, AtFlags::SYMLINK_NOFOLLOW).map_err(unavailable)?;
+        Ok((stat.st_dev as u128, stat.st_ino as u128))
+    }
+
+    #[cfg(windows)]
+    fn entry_identity(&self, name: &OsStr) -> Result<(u128, u128)> {
+        use std::{
+            mem::MaybeUninit,
+            os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
+        };
+        use windows_sys::Win32::Storage::FileSystem::{
+            FileIdInfo, GetFileInformationByHandleEx, FILE_FLAG_BACKUP_SEMANTICS,
+            FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
+            FILE_SHARE_READ, FILE_SHARE_WRITE,
+        };
+        let file = fs::OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(self.path.join(name))
+            .map_err(unavailable)?;
+        let mut info = MaybeUninit::<FILE_ID_INFO>::uninit();
+        // The file and output buffer remain live for the call, and its
+        // success result guarantees that it initialized the entire record.
+        if unsafe {
+            GetFileInformationByHandleEx(
+                file.as_raw_handle(),
+                FileIdInfo,
+                info.as_mut_ptr().cast(),
+                std::mem::size_of::<FILE_ID_INFO>() as u32,
+            )
+        } == 0
+        {
+            return Err(unavailable(io::Error::last_os_error()));
+        }
+        let info = unsafe { info.assume_init() };
+        Ok((
+            u128::from(info.VolumeSerialNumber),
+            u128::from_ne_bytes(info.FileId.Identifier),
+        ))
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    fn entry_identity(&self, _: &OsStr) -> Result<(u128, u128)> {
+        Err(unavailable(io::ErrorKind::Unsupported.to_string()))
+    }
+
     fn open_child(&self, name: &OsStr) -> Result<Self> {
+        self.open_child_with_share(name, false)
+    }
+
+    #[cfg(unix)]
+    fn open_child_with_share(&self, name: &OsStr, _: bool) -> Result<Self> {
         use rustix::fs::{openat, Mode, OFlags};
         let fd = openat(
             &self.file,
@@ -366,14 +597,47 @@ impl PublishDirectory {
     }
 
     #[cfg(windows)]
-    fn open_child(&self, name: &OsStr) -> Result<Self> {
-        Self::open(&self.path.join(name))
+    fn open_child_with_share(&self, name: &OsStr, share_delete: bool) -> Result<Self> {
+        Self::open_with_share(&self.path.join(name), share_delete)
     }
 
     #[cfg(not(any(unix, windows)))]
-    fn open_child(&self, _: &OsStr) -> Result<Self> {
+    fn open_child_with_share(&self, _: &OsStr, _: bool) -> Result<Self> {
         Err(unavailable(io::ErrorKind::Unsupported.to_string()))
     }
+}
+
+fn move_entries<'a>(
+    from: &PublishDirectory,
+    to: &PublishDirectory,
+    entries: &'a [CloneEntry],
+    moved: &mut Vec<&'a CloneEntry>,
+) -> Result<()> {
+    for entry in entries {
+        entry.verify(from)?;
+        rename_without_replacing(from, &entry.name, to, &entry.name).map_err(unavailable)?;
+        moved.push(entry);
+        entry.verify(to)?;
+    }
+    Ok(())
+}
+
+fn restore_entries(
+    from: &PublishDirectory,
+    to: &PublishDirectory,
+    entries: Vec<&CloneEntry>,
+) -> Option<AppError> {
+    let mut failure = None;
+    for entry in entries.into_iter().rev() {
+        let restored = entry.verify(from).and_then(|()| {
+            rename_without_replacing(from, &entry.name, to, &entry.name).map_err(unavailable)?;
+            entry.verify(to)
+        });
+        if let Err(error) = restored {
+            failure = Some(error);
+        }
+    }
+    failure
 }
 
 fn ordinary_directory(path: &Path) -> io::Result<Option<fs::Metadata>> {
@@ -467,6 +731,21 @@ fn unavailable(error: impl std::fmt::Display) -> AppError {
     )
 }
 
+fn recovery(stage: &CloneScratch, error: impl std::fmt::Display) -> AppError {
+    let backup = stage.directory.path();
+    AppError::protocol_with(
+        CLONE_DEST_RECOVERY,
+        format!(
+            "clone replacement failed: {error}. Recovery directory: {}",
+            backup.display()
+        ),
+        &[
+            ("path", backup.display().to_string()),
+            ("error", error.to_string()),
+        ],
+    )
+}
+
 fn not_empty(path: &Path) -> AppError {
     let path = path.display();
     AppError::protocol_with(
@@ -494,6 +773,7 @@ mod tests {
             None,
             CredentialStorageSlot::new(),
         )
+        .map(|_| ())
     }
 
     #[test]
@@ -509,7 +789,10 @@ mod tests {
         fs::write(target.join("unrelated"), b"new content").unwrap();
 
         assert_eq!(
-            destination.publish(&staging).unwrap_err().code(),
+            destination
+                .publish(&staging, &CancelFlag::default())
+                .unwrap_err()
+                .code(),
             CLONE_DEST_NOT_EMPTY
         );
         assert_eq!(fs::read(target.join("unrelated")).unwrap(), b"new content");
@@ -528,7 +811,9 @@ mod tests {
         fs::create_dir_all(staged.join(".git")).unwrap();
         fs::write(staged.join("checkout"), b"clone output").unwrap();
 
-        destination.publish(&staging).unwrap();
+        destination
+            .publish(&staging, &CancelFlag::default())
+            .unwrap();
         assert_eq!(Handle::from_path(&target).unwrap(), identity);
         assert_eq!(fs::read(target.join("checkout")).unwrap(), b"clone output");
         assert!(target.join(".git").is_dir());
@@ -546,7 +831,9 @@ mod tests {
         fs::create_dir(&staged).unwrap();
         fs::write(staged.join("checkout"), b"clone output").unwrap();
 
-        assert!(destination.publish(&staging).is_err());
+        assert!(destination
+            .publish(&staging, &CancelFlag::default())
+            .is_err());
         assert_eq!(Handle::from_path(target).unwrap(), concurrent);
         assert!(staged.is_dir());
     }
@@ -638,6 +925,150 @@ mod tests {
         assert_eq!(Handle::from_path(target).unwrap(), identity);
     }
 
+    #[test]
+    fn only_a_confirmed_clone_can_replace_the_original_nonempty_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("chosen");
+        fs::create_dir(&target).unwrap();
+        let identity = Handle::from_path(&target).unwrap();
+        let sentinel = target.join("existing");
+        fs::write(&sentinel, b"original").unwrap();
+        let plan = prepare(&target);
+        let source = root.path().join("source");
+        git2::Repository::init(&source).unwrap();
+
+        assert!(plan.needs_replacement_confirmation());
+        assert_eq!(
+            clone_with_plan(&source, &plan).unwrap_err().code(),
+            CLONE_DEST_NOT_EMPTY
+        );
+        assert_eq!(fs::read(&sentinel).unwrap(), b"original");
+        let plan = plan.confirm_replacement();
+        assert!(clone_with_plan(&root.path().join("missing-source"), &plan).is_err());
+        assert_eq!(fs::read(&sentinel).unwrap(), b"original");
+        clone_with_plan(&source, &plan).unwrap();
+
+        assert!(!sentinel.exists());
+        assert_eq!(Handle::from_path(&target).unwrap(), identity);
+        let archive = fs::read_dir(target.join(".git"))
+            .unwrap()
+            .map(|entry| entry.unwrap())
+            .find(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("gitwave-previous-")
+            })
+            .expect("previous contents are kept outside the worktree");
+        assert_eq!(
+            fs::read(archive.path().join("existing")).unwrap(),
+            b"original"
+        );
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 2);
+        assert_eq!(fs::read_dir(&target).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_confirmed_replacement_cannot_publish_into_a_different_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("chosen");
+        fs::create_dir(&target).unwrap();
+        fs::write(target.join("existing"), b"original").unwrap();
+        let plan = prepare(&target).confirm_replacement();
+        plan.verify_before_transfer().unwrap();
+        let stage = CloneScratch::create(root.path()).unwrap();
+        fs::create_dir(stage.checkout_path()).unwrap();
+
+        let original = root.path().join("original");
+        fs::rename(&target, &original).unwrap();
+        fs::create_dir(&target).unwrap();
+        fs::write(target.join("existing"), b"replacement").unwrap();
+
+        assert_eq!(
+            plan.publish(&stage, &CancelFlag::default())
+                .unwrap_err()
+                .code(),
+            CLONE_DEST_UNAVAILABLE
+        );
+        assert_eq!(fs::read(original.join("existing")).unwrap(), b"original");
+        assert_eq!(fs::read(target.join("existing")).unwrap(), b"replacement");
+        assert!(stage.checkout_path().is_dir());
+    }
+
+    #[test]
+    fn a_confirmed_replacement_preserves_a_concurrent_addition() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("chosen");
+        fs::create_dir(&target).unwrap();
+        fs::write(target.join("existing"), b"original").unwrap();
+        let plan = prepare(&target).confirm_replacement();
+        plan.verify_before_transfer().unwrap();
+        let stage = CloneScratch::create(plan.staging_parent()).unwrap();
+        fs::create_dir(stage.checkout_path()).unwrap();
+        fs::write(target.join("new-file"), b"unapproved").unwrap();
+
+        assert_eq!(
+            plan.publish(&stage, &CancelFlag::default())
+                .unwrap_err()
+                .code(),
+            CLONE_DEST_UNAVAILABLE
+        );
+        assert_eq!(fs::read(target.join("existing")).unwrap(), b"original");
+        assert_eq!(fs::read(target.join("new-file")).unwrap(), b"unapproved");
+    }
+
+    #[test]
+    fn a_confirmed_replacement_preserves_a_same_name_file_with_a_new_identity() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("chosen");
+        fs::create_dir(&target).unwrap();
+        let existing = target.join("existing");
+        fs::write(&existing, b"original").unwrap();
+        let plan = prepare(&target).confirm_replacement();
+        plan.verify_before_transfer().unwrap();
+        let stage = CloneScratch::create(plan.staging_parent()).unwrap();
+        fs::create_dir(stage.checkout_path()).unwrap();
+        fs::rename(&existing, root.path().join("original")).unwrap();
+        fs::write(&existing, b"external replacement").unwrap();
+
+        assert_eq!(
+            plan.publish(&stage, &CancelFlag::default())
+                .unwrap_err()
+                .code(),
+            CLONE_DEST_UNAVAILABLE
+        );
+        assert_eq!(fs::read(&existing).unwrap(), b"external replacement");
+        assert_eq!(fs::read(root.path().join("original")).unwrap(), b"original");
+    }
+
+    #[test]
+    fn an_interrupted_install_withdraws_its_entries_before_restoring_the_originals() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("source");
+        let saved = root.path().join("previous");
+        let target = root.path().join("chosen");
+        for dir in [&source, &saved, &target] {
+            fs::create_dir(dir).unwrap();
+        }
+        fs::write(source.join("a-overlap"), b"checkout").unwrap();
+        fs::write(source.join("b-conflict"), b"checkout").unwrap();
+        fs::write(saved.join("a-overlap"), b"original").unwrap();
+        fs::write(target.join("b-conflict"), b"external").unwrap();
+
+        let checkout = PublishDirectory::open(&source).unwrap();
+        let destination = PublishDirectory::open(&target).unwrap();
+        let previous = PublishDirectory::open(&saved).unwrap();
+        let new_entries = checkout.snapshot(None).unwrap();
+        let old_entries = previous.snapshot(None).unwrap();
+        let mut installed = Vec::new();
+        assert!(move_entries(&checkout, &destination, &new_entries, &mut installed).is_err());
+        assert_eq!(installed.len(), 1);
+        assert!(restore_entries(&destination, &checkout, installed).is_none());
+        assert!(restore_entries(&previous, &destination, old_entries.iter().collect()).is_none());
+        assert_eq!(fs::read(target.join("a-overlap")).unwrap(), b"original");
+        assert_eq!(fs::read(target.join("b-conflict")).unwrap(), b"external");
+    }
+
     #[cfg(unix)]
     #[test]
     fn replacing_a_clone_scratch_path_keeps_publication_and_cleanup_on_the_open_directory() {
@@ -659,7 +1090,7 @@ mod tests {
         fs::write(replacement.join("checkout"), b"external").unwrap();
 
         assert_eq!(stage.verify().unwrap_err().code(), CLONE_DEST_UNAVAILABLE);
-        plan.publish(&stage).unwrap();
+        plan.publish(&stage, &CancelFlag::default()).unwrap();
         drop(stage);
         assert!(!relocated.exists());
         assert_eq!(fs::read(target.join("checkout")).unwrap(), b"original");

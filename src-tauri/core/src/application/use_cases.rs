@@ -479,6 +479,11 @@ pub fn prepare_staged_clone_destination(
     PreparedCloneDestination::prepare(destination, cancel)
 }
 
+pub struct StagedClone {
+    pub repo: RepoRef,
+    pub retained_previous: Option<PathBuf>,
+}
+
 /// Clone to a previously captured destination, rechecking it before transfer.
 pub fn clone_repo_staged(
     ctx: &AppContext,
@@ -490,7 +495,7 @@ pub fn clone_repo_staged(
     >,
     cancel: CancelFlag,
     auth: Option<InlineAuth>,
-) -> (Result<RepoRef>, Option<CredentialStorageOutcome>) {
+) -> (Result<StagedClone>, Option<CredentialStorageOutcome>) {
     let storage = CredentialStorageSlot::new();
     let result = crate::infrastructure::git::repo_adapter::clone_to_destination(
         &url,
@@ -500,7 +505,24 @@ pub fn clone_repo_staged(
         auth.as_ref(),
         storage.clone(),
     )
-    .and_then(|()| register_cloned_repo(ctx, workspace_id, destination.requested().to_owned()));
+    .and_then(|retained_previous| {
+        let repo = register_cloned_repo(ctx, workspace_id, destination.requested().to_owned())
+            .map_err(|error| match &retained_previous {
+                Some(path) => AppError::protocol_with(
+                    codes::usecases::CLONE_CATALOG_FAILED_WITH_PREVIOUS,
+                    format!("cloned repository could not be registered: {error}"),
+                    &[
+                        ("path", path.display().to_string()),
+                        ("error", error.to_string()),
+                    ],
+                ),
+                None => error,
+            })?;
+        Ok(StagedClone {
+            repo,
+            retained_previous,
+        })
+    });
     (result, storage.take())
 }
 

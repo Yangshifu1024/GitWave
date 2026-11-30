@@ -1,0 +1,18 @@
+{
+  "platform": "Linux / X11 with a disposable fixture profile and repositories",
+  "baseline": "main@a9a71f6",
+  "core_clone_regressions_passed": 21,
+  "gpui": {
+    "first_attempt_leaves_nonempty_directory_unchanged": true,
+    "escape_preserves_existing_files_and_catalog": true,
+    "retry_replaces_the_nonempty_directory": true,
+    "replaced_directory_checkout_and_catalog_match": true,
+    "repeated_enter_cannot_confirm_replacement": true,
+    "failed_transfer_retains_original_files": true,
+    "directory_identity_and_permissions_preserved": true,
+    "staging_directory_cleaned_after_success": true,
+    "previous_files_retained_in_git_metadata_and_excluded_from_git_status": true,
+    "stable_database_unchanged": true,
+    "status_displays_previous_files_path": true
+  }
+}

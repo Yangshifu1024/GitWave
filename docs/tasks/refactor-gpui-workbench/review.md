@@ -1441,3 +1441,15 @@ Linux `make check`、GPUI 构建、格式检查和 Clippy 通过。417 项前端
 Linux 原版在首次提交非空目标时保留表单、来源、目标和已有文件。表单提示目标非空，主按钮切换到 Retry。Esc 关闭表单，目标文件和工作区目录库保持一致。重新提交后点击 Retry，会替换目标目录并把完成的检出加入当前工作区。回放核对了来源 HEAD、检出文件、旧文件移除和活动仓库记录。所有路径位于可丢弃的隔离夹具。[非空提示](linux-clone-nonempty-baseline/tauri-nonempty-warning.png) · [取消](linux-clone-nonempty-baseline/tauri-nonempty-cancelled.png) · [重试结果](linux-clone-nonempty-baseline/tauri-replacement-repo-active.png) · [回放数据](linux-clone-nonempty-baseline/result.json)
 
 原版在开始重试传输前清空目录。GPUI 将用首次提交捕获的目录身份约束重试，并在独立目录完成检出后替换获准的目标。替换前的失败或取消会保留原目录。[原版重试入口](../../../src/components/ActionBar.tsx) · [原版共享用例](../../../src-tauri/core/src/application/use_cases.rs)
+
+## 第一百八十三步 · GPUI Clone 非空目标重试
+
+首次提交非空目录后保留表单，并显示 Retry 及替换说明。确认绑定该按钮渲染时的来源、工作区、目录及其顶层条目。修改来源或目标会清除确认，输入框的 Enter 不触发替换。认证重试仍沿用同一个已确认的请求。[Clone 表单](../../../src-gpui/src/repository_clone.rs)
+
+传输结束后，Core 保留目标根目录及其访问权限，用无覆盖移动发布检出内容。发布前及移动条目前后复核身份，遇到目录被替换、同名条目换成另一个文件或新增顶层条目时退出。部分发布失败时先撤回已经安装的检出条目，再恢复旧条目。已撤回的文件和未能恢复的文件保留在恢复目录，错误提示显示路径。[共享发布流程](../../../src-tauri/core/src/infrastructure/git/repo_adapter/clone_destination.rs)
+
+GPUI 将原文件保存在新仓库 `.git` 下的恢复目录，在完成提示中显示位置。Git 的工作树和暂存操作不会收录该目录。原版的 Retry 会清空目标，此处保留恢复副本。[原版基准](linux-clone-nonempty-baseline/result.json) · [工作区登记与恢复位置](../../../src-tauri/core/src/application/use_cases.rs)
+
+Linux GPUI 回放覆盖非空提示、Enter 重复输入、Esc 取消、Clone 失败后的原文件保留和 Retry 成功。新检出的 HEAD、文件和工作区记录与来源一致，原目录身份和权限保持一致。回放核对了恢复文件内容、提示位置以及 `git status --porcelain` 的干净工作树。Clone 认证回归也通过。[替换提示](linux-clone-nonempty/gpui-nonempty-warning.png) · [传输失败](linux-clone-nonempty/gpui-failed-transfer-retains-original.png) · [完成和恢复路径](linux-clone-nonempty/gpui-replacement-repo-active.png) · [回放数据](linux-clone-nonempty/result.json)
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端、534 项 Core 和 35 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。Core 结果含 21 项 Clone 相关检查。macOS 和 Windows 实机对照待执行。

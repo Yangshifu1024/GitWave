@@ -5,7 +5,10 @@ use gitwave_core::{
         AppContext, sync_ops,
         use_cases::{clone_repo_staged, prepare_staged_clone_destination},
     },
-    domain::error_codes::git::SYNC_CANCELLED,
+    domain::error_codes::{
+        git::SYNC_CANCELLED,
+        usecases::{CLONE_CATALOG_FAILED_WITH_PREVIOUS, CLONE_DEST_NOT_EMPTY, CLONE_DEST_RECOVERY},
+    },
     infrastructure::git::{
         credentials::{CredentialStorageOutcome, InlineAuth},
         remote::CancelFlag,
@@ -102,6 +105,13 @@ struct Form {
     awaiting_credentials: bool,
     progress: Option<CloneProgress>,
     error: Option<String>,
+    replacement: Option<PendingReplacement>,
+}
+
+struct PendingReplacement {
+    url: String,
+    destination: PreparedCloneDestination,
+    confirmation: Arc<()>,
 }
 
 struct CloneRequest {
@@ -128,9 +138,10 @@ impl Form {
             &url,
             window,
             |form, _, event: &InputEvent, window, cx| match event {
-                InputEvent::PressEnter { .. } => form.submit(window, cx),
+                InputEvent::PressEnter { .. } => form.submit(None, window, cx),
                 InputEvent::Change => {
                     form.error = None;
+                    form.replacement = None;
                     cx.notify();
                 }
                 _ => {}
@@ -143,6 +154,7 @@ impl Form {
                 form.picked_path
                     .take_if(|picked| picked.display != value.as_str());
                 form.error = None;
+                form.replacement = None;
                 cx.notify();
             }
         })
@@ -160,6 +172,7 @@ impl Form {
             awaiting_credentials: false,
             progress: None,
             error: None,
+            replacement: None,
         }
     }
 
@@ -195,6 +208,7 @@ impl Form {
                                 });
                                 form.picked_path = Some(picked);
                                 form.error = None;
+                                form.replacement = None;
                             } else {
                                 form.error = Some(
                                     locale::label(
@@ -216,7 +230,12 @@ impl Form {
         .detach();
     }
 
-    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn submit(
+        &mut self,
+        confirmation: Option<&Arc<()>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let url = self.url.read(cx).value();
         let url = url.trim_matches(locale::web_whitespace);
         let destination = self.destination.read(cx).value();
@@ -236,13 +255,25 @@ impl Form {
         {
             return;
         }
+        match (self.replacement.as_ref(), confirmation) {
+            (Some(pending), Some(confirmation))
+                if Arc::ptr_eq(&pending.confirmation, confirmation)
+                    && pending.url == url
+                    && pending.destination.requested() == destination => {}
+            (None, None) => {}
+            _ => return,
+        }
         let Some(cancel) = status::begin_sync(text("cloning").into(), cx) else {
             return;
         };
         self.cancel = Some(cancel.clone());
+        let destination = match self.replacement.take() {
+            Some(pending) => CloneDestination::Prepared(pending.destination.confirm_replacement()),
+            None => CloneDestination::New(destination.to_owned()),
+        };
         let request = CloneRequest {
             url: url.to_owned(),
-            destination: CloneDestination::New(destination.to_owned()),
+            destination,
         };
         self.start(request, cancel, None, window, cx);
     }
@@ -335,19 +366,19 @@ impl Form {
             });
         });
         cx.spawn_in(window, async move |form, cx| {
-            let (result, storage, destination) = worker.await;
+            let (result, storage, mut destination) = worker.await;
             drop(animation);
             drop(deadline);
             _ = cx.update(|window, cx| {
                 if can_prompt
-                    && let Some(destination) = destination
                     && let Err(error) = &result
                     && let Some(challenge) = fetch_auth::challenge(error)
+                    && let Some(destination) = destination.take()
                     && form
                         .update(cx, |form, cx| {
                             form.request_credentials(
                                 CloneRequest {
-                                    url,
+                                    url: url.clone(),
                                     destination: CloneDestination::Prepared(destination),
                                 },
                                 challenge,
@@ -363,6 +394,14 @@ impl Form {
                 let current = form
                     .update(cx, |form, cx| form.settle(&cancel, cx))
                     .unwrap_or(false);
+                let show_recovery = current
+                    || (!status::is_sync_busy(cx)
+                        && owner.upgrade().is_some_and(|owner| {
+                            let owner = owner.read(cx);
+                            owner.workspace.is_some_and(|index| {
+                                owner.catalog.workspaces[index].id == workspace
+                            })
+                        }));
                 if current {
                     match storage {
                         Some(CredentialStorageOutcome::Fallback) => {
@@ -375,16 +414,38 @@ impl Form {
                     }
                 }
                 match result {
-                    Ok(repo) => {
+                    Ok(clone) => {
                         _ = owner.update(cx, |owner, cx| {
-                            owner.repositories_added(&workspace, vec![repo], current, cx)
+                            owner.repositories_added(&workspace, vec![clone.repo], current, cx)
                         });
+                        if let Some(previous) = clone.retained_previous.filter(|_| show_recovery) {
+                            status::notice(
+                                locale::label(
+                                    "Clone finished. Previous files are at {{path}}.",
+                                    "克隆完成。原文件保留在 {{path}}。",
+                                )
+                                .replace("{{path}}", &previous.to_string_lossy()),
+                                true,
+                                cx,
+                            );
+                        }
                         if current {
                             _ = form.update(cx, |form, cx| form.cancel(window, cx));
                         }
                     }
                     Err(error) if current => {
                         _ = form.update(cx, |form, cx| {
+                            if error.code() == CLONE_DEST_NOT_EMPTY
+                                && let Some(destination) = destination.filter(
+                                    PreparedCloneDestination::needs_replacement_confirmation,
+                                )
+                            {
+                                form.replacement = Some(PendingReplacement {
+                                    url,
+                                    destination,
+                                    confirmation: Arc::new(()),
+                                });
+                            }
                             form.error = if error.code() == SYNC_CANCELLED {
                                 status::sync_info(locale::sync("cancelled"), cx);
                                 None
@@ -396,6 +457,15 @@ impl Form {
                             }
                             cx.notify();
                         });
+                    }
+                    Err(error)
+                        if show_recovery
+                            && matches!(
+                                error.code(),
+                                CLONE_DEST_RECOVERY | CLONE_CATALOG_FAILED_WITH_PREVIOUS
+                            ) =>
+                    {
+                        status::notice(locale::app_error(&error), false, cx);
                     }
                     Err(_) => {}
                 }
@@ -536,6 +606,10 @@ impl Render for Form {
         let url = self.url.read(cx).value();
         let destination = self.destination.read(cx).value();
         let busy = self.cancel.is_some();
+        let confirmation = self
+            .replacement
+            .as_ref()
+            .map(|pending| pending.confirmation.clone());
         let can_submit = !url.trim_matches(locale::web_whitespace).is_empty()
             && !destination.trim_matches(locale::web_whitespace).is_empty()
             && !busy
@@ -612,7 +686,13 @@ impl Render for Form {
                         .id("clone-error")
                         .role(Role::Alert)
                         .text_color(rgb(0xc23d43))
-                        .child(error.clone()),
+                        .child(error.clone())
+                        .when(self.replacement.is_some(), |alert| {
+                            alert.child(div().child(locale::label(
+                                "Retry will replace the contents and keep the previous files in a recovery folder.",
+                                "重试将替换目录内容，并将原文件保存在恢复目录。",
+                            )))
+                        }),
                 )
             })
             .when(busy && !self.awaiting_credentials, |body| {
@@ -634,11 +714,15 @@ impl Render for Form {
                         ui::primary(ui::button(
                             if busy {
                                 text("cloning")
+                            } else if self.error.is_some() {
+                                locale::commit_message("action", "retry")
                             } else {
                                 locale::commit_message("action", "clone")
                             },
                             can_submit,
-                            cx.listener(|form, _, window, cx| form.submit(window, cx)),
+                            cx.listener(move |form, _, window, cx| {
+                                form.submit(confirmation.as_ref(), window, cx)
+                            }),
                         ))
                         .flex_1(),
                     ),

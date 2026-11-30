@@ -14,7 +14,9 @@
         "dest_clear_failed": "Failed to clear the destination directory: {{error}}",
         "dest_not_empty": "Clone destination is not empty: {{path}}",
         "dest_unavailable": "Could not prepare the clone destination: {{error}}",
-        "dest_partial": "Could not finish cloning into {{path}}. Files already copied remain there: {{error}}"
+        "dest_partial": "Could not finish cloning into {{path}}. Files already copied remain there: {{error}}",
+        "dest_recovery": "Could not finish replacing the clone destination: {{error}}. Recovery files were kept at {{path}}.",
+        "catalog_failed_with_previous": "Clone finished, but the repository could not be added to the workspace: {{error}}. The previous files are at {{path}}."
       },
       "ai": {
         "preview_expired": "This preview expired. Open the preview again.",

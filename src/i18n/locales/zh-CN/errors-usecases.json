@@ -14,7 +14,9 @@
         "dest_clear_failed": "清理目标目录失败：{{error}}",
         "dest_not_empty": "克隆目标目录非空：{{path}}",
         "dest_unavailable": "无法准备克隆目标目录：{{error}}",
-        "dest_partial": "无法完成克隆到 {{path}}。已复制的文件保留在该目录中：{{error}}"
+        "dest_partial": "无法完成克隆到 {{path}}。已复制的文件保留在该目录中：{{error}}",
+        "dest_recovery": "无法完成替换克隆目标：{{error}}。恢复文件保留在 {{path}}。",
+        "catalog_failed_with_previous": "克隆完成，但无法将仓库加入工作区：{{error}}。原文件保留在 {{path}}。"
       },
       "ai": {
         "preview_expired": "此预览已失效，请重新打开预览。",

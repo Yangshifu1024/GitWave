@@ -33,6 +33,12 @@ pub const CLONE_DEST_UNAVAILABLE: &str = "usecases.clone.dest_unavailable";
 /// Publication was interrupted after at least one checkout entry was moved.
 pub const CLONE_DEST_PARTIAL: &str = "usecases.clone.dest_partial";
 
+/// The previous destination survived an interrupted replacement.
+pub const CLONE_DEST_RECOVERY: &str = "usecases.clone.dest_recovery";
+
+/// The checkout and previous files exist, but the workspace registration failed.
+pub const CLONE_CATALOG_FAILED_WITH_PREVIOUS: &str = "usecases.clone.catalog_failed_with_previous";
+
 // ─── AI provider chain ──────────────────────────────────────────────────────
 
 /// AI 提供商不受支持。
