@@ -1135,3 +1135,11 @@ Linux 测试覆盖外部持有分支锁、切到同 OID 的另一分支、标记
 受影响路径的原始字节若无法从源 Git blob 无损恢复，当前执行会保留文件并拒绝写入。Linux 夹具验证了 Git 归一化的 CRLF 场景。真实进程中断遗留锁、旧版二进制跨版本恢复，以及 GPUI 界面入口待验证。
 
 Linux `make check`、24 项交互式 rebase 定向测试、35 项确认写入定向测试及原字节与权限恢复测试通过。全量检查中 417 项前端测试和 489 项 Core 测试通过，2 项 Core 测试按项目配置跳过。GPUI 格式检查、构建、Clippy 和 27 项原生单测通过。
+
+## 第一百四十八步 · GPUI 交互式 rebase 入口与暂停操作
+
+本地非当前分支的右键菜单可发起交互式 rebase。待办按确认时的仓库和分支创建，支持鼠标拖动手柄和 Alt+方向键重排，提供 Pick、Reword、Edit、Squash、Fixup、Drop。Reword 和 Squash 可输入消息。Squash 留空沿用组合后的默认消息。当前工作树有未提交改动时 Start 禁用。Edit 暂停后，工作台显示绑定到该次暂停的 Continue 和 Discard。旧暂停的按钮遇到替换后的标记会过期。[菜单](linux-interactive-rebase-gpui/gpui-menu.png) · [待办](linux-interactive-rebase-gpui/gpui-todo.png) · [Continue](linux-interactive-rebase-gpui/gpui-continue-button.png)
+
+Linux 1200 × 920 回放通过七个场景。Alt+Down 重排后按 Esc 保留 Git 状态，重新打开后拖动重排按 Poplar、Maple 的顺序写回。Reword 写入自定义消息，空消息 Squash 组合两条原消息。Fixup 合入文件并保留上一笔消息，Drop 丢弃所选提交和文件变化。Continue 合入 Edit 期间的暂存内容，Discard 恢复原 HEAD、引用和工作树。七个场景的预览数据库字节一致。[键盘重排](linux-interactive-rebase-gpui/gpui-keyboard-reorder.png) · [拖动重排](linux-interactive-rebase-gpui/gpui-drag-reorder.png) · [回放数据](linux-interactive-rebase-gpui/result.json)
+
+Linux `make check`、GPUI 构建、Clippy 和 27 项原生单测通过。GPUI 目前在后台读取计划后打开对话框，原版打开后显示加载状态。原版的整行拖动、菜单其余分支操作及界面几何仍待补齐与对照。macOS 和 Windows 桌面验收待执行。[Tauri 基准](linux-interactive-rebase-baseline/result.json)

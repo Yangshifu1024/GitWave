@@ -28,6 +28,7 @@ mod partial_stage;
 mod preferences;
 mod pull_dialog;
 mod push_dialog;
+mod rebase_dialog;
 mod refs;
 mod repo_tabs;
 mod repository;
@@ -354,6 +355,9 @@ impl Render for Workbench {
         let merge_banner = active
             .as_ref()
             .and_then(|view| conflicts::banner(view.read(cx).conflicts(), cx));
+        let rebase_controls = active
+            .as_ref()
+            .and_then(|view| view.read(cx).render_rebase_controls(view.clone(), cx));
         let workbench_menu = if window.has_active_dialog(cx) {
             if let Some(view) = &active {
                 view.update(cx, |view, cx| view.clear_history_menu(cx));
@@ -376,6 +380,7 @@ impl Render for Workbench {
             .text_color(rgb(0x1b1b1d))
             .child(toolbar)
             .children(merge_banner)
+            .children(rebase_controls)
             .children(tabs)
             .child(
                 div()

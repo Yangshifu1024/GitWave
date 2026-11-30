@@ -9,7 +9,7 @@ use gitwave_core::{
     application::{
         branch_checkout::{
             CheckoutBlock, CheckoutChoice, CheckoutPlan, CheckoutPreparation, prepare_checkout,
-            prepare_commit_checkout, reset::prepare_reset,
+            prepare_commit_checkout, rebase::prepare_interactive_rebase, reset::prepare_reset,
         },
         tag_management::prepare_tags,
         use_cases::selected_repo_path,
@@ -175,6 +175,7 @@ struct BranchMenu {
 enum BranchPopup {
     Remote(context_menu::Menu<2>),
     Local(context_menu::Menu<7>),
+    LocalOther(context_menu::Menu<8>),
 }
 
 #[derive(Clone, Copy)]
@@ -186,6 +187,7 @@ enum BranchAction {
     Rename,
     Delete,
     CopyName,
+    InteractiveRebase,
 }
 
 impl BranchAction {
@@ -198,6 +200,7 @@ impl BranchAction {
             Self::Rename => ("menu.rename", "pencil"),
             Self::Delete => ("delete", "trash"),
             Self::CopyName => ("menu.copyName", "copy"),
+            Self::InteractiveRebase => ("menu.interactiveRebase", "list-ordered"),
         };
         context_menu::Item {
             action: self,
@@ -206,7 +209,7 @@ impl BranchAction {
             enabled,
             dangerous: matches!(self, Self::Delete),
             disabled_hint,
-            separator_before: false,
+            separator_before: matches!(self, Self::InteractiveRebase),
         }
     }
 }
@@ -470,7 +473,14 @@ impl Panel {
                     BranchPopup::Remote(context_menu::Menu::open(origin, window, cx))
                 }
                 BranchKind::Local => {
-                    BranchPopup::Local(context_menu::Menu::open(origin, window, cx))
+                    if self
+                        .local_branch(&name)
+                        .is_some_and(|branch| !branch.is_current)
+                    {
+                        BranchPopup::LocalOther(context_menu::Menu::open(origin, window, cx))
+                    } else {
+                        BranchPopup::Local(context_menu::Menu::open(origin, window, cx))
+                    }
                 }
             };
             self.menu = Some(BranchMenu {
@@ -497,7 +507,7 @@ impl Panel {
     ) -> Option<(BranchKind, String)> {
         let menu = self.menu.take()?;
         let kind = match menu.popup {
-            BranchPopup::Local(_) => BranchKind::Local,
+            BranchPopup::Local(_) | BranchPopup::LocalOther(_) => BranchKind::Local,
             BranchPopup::Remote(_) => BranchKind::Remote,
         };
         menu.source.focus(window, cx);
@@ -565,6 +575,7 @@ impl Panel {
                 }
             }
             BranchAction::CopyName => ui::copy_and_report(name, cx),
+            BranchAction::InteractiveRebase => self.open_interactive_rebase(name, window, cx),
         }
     }
 
@@ -575,7 +586,67 @@ impl Panel {
             .find(|branch| branch.name == name)
     }
 
-    pub fn render_menu(&self, owner: WeakEntity<Self>, can_write: bool) -> Option<AnyElement> {
+    fn open_interactive_rebase(
+        &mut self,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .local_branch(&name)
+            .is_none_or(|branch| branch.is_current)
+            || self
+                .owner
+                .upgrade()
+                .is_some_and(|owner| owner.read(cx).is_rebase_paused())
+        {
+            return;
+        }
+        let owner = self.owner.clone();
+        let upstream = name.clone();
+        self.prepare_dialog(
+            DialogSource::Sidebar,
+            move |target| {
+                prepare_interactive_rebase(&target.core, &target.workspace, &target.repo, &upstream)
+            },
+            move |plan, _, window, cx| {
+                if let Some(owner) = owner.upgrade() {
+                    crate::rebase_dialog::open(owner, name, plan, window, cx);
+                }
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn local_menu_items(
+        branch: &BranchInfo,
+        can_write: bool,
+    ) -> [context_menu::Item<BranchAction>; 7] {
+        let current = branch.is_current;
+        [
+            BranchAction::Checkout.item(
+                can_write && !current,
+                current.then(|| locale::branches("guard.current")),
+            ),
+            BranchAction::Create.item(can_write && !branch.last_commit_sha.is_empty(), None),
+            BranchAction::NewTag.item(can_write && !branch.last_commit_sha.is_empty(), None),
+            BranchAction::Tracking.item(can_write, None),
+            BranchAction::Rename.item(can_write, None),
+            BranchAction::Delete.item(
+                can_write && !current,
+                current.then(|| locale::branches("guard.currentBranch")),
+            ),
+            BranchAction::CopyName.item(true, None),
+        ]
+    }
+
+    pub fn render_menu(
+        &self,
+        owner: WeakEntity<Self>,
+        can_write: bool,
+        rebase_paused: bool,
+    ) -> Option<AnyElement> {
         let menu = self.menu.as_ref()?;
         let can_write = self.checkout_idle() && can_write;
         let close_owner = owner.clone();
@@ -599,26 +670,31 @@ impl Panel {
             ),
             BranchPopup::Local(popup) => {
                 let branch = self.local_branch(&menu.name)?;
-                let current = branch.is_current;
+                popup.render(
+                    "local-branch-context-menu",
+                    label,
+                    Self::local_menu_items(branch, can_write),
+                    close,
+                    apply,
+                )
+            }
+            BranchPopup::LocalOther(popup) => {
+                let branch = self.local_branch(&menu.name)?;
+                let [checkout, create, tag, tracking, rename, delete, copy] =
+                    Self::local_menu_items(branch, can_write);
                 popup.render(
                     "local-branch-context-menu",
                     label,
                     [
-                        BranchAction::Checkout.item(
-                            can_write && !current,
-                            current.then(|| locale::branches("guard.current")),
-                        ),
-                        BranchAction::Create
-                            .item(can_write && !branch.last_commit_sha.is_empty(), None),
-                        BranchAction::NewTag
-                            .item(can_write && !branch.last_commit_sha.is_empty(), None),
-                        BranchAction::Tracking.item(can_write, None),
-                        BranchAction::Rename.item(can_write, None),
-                        BranchAction::Delete.item(
-                            can_write && !current,
-                            current.then(|| locale::branches("guard.currentBranch")),
-                        ),
-                        BranchAction::CopyName.item(true, None),
+                        checkout,
+                        create,
+                        tag,
+                        tracking,
+                        rename,
+                        delete,
+                        copy,
+                        BranchAction::InteractiveRebase
+                            .item(can_write && !branch.is_current && !rebase_paused, None),
                     ],
                     close,
                     apply,

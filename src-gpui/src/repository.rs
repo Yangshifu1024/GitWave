@@ -9,6 +9,7 @@ use crate::{
     pull_dialog, push_dialog,
     split::{self, Divider, Layout},
     status::{self, SyncKind},
+    ui,
 };
 use gitwave_core::{
     application::{
@@ -16,6 +17,7 @@ use gitwave_core::{
             CheckoutChoice, CheckoutOutcome, CheckoutPlan, CheckoutStash, checkout_clean,
             checkout_dirty,
             commit_rewrite::{CommitRewritePlan, rewrite_prepared},
+            rebase::{InteractiveRebasePlan, PausedRebasePlan, prepare_paused_rebase},
             reset::{ResetOutcome, ResetPlan, reset_prepared},
         },
         sync_ops,
@@ -32,6 +34,10 @@ use gitwave_core::{
     },
     infrastructure::git::{
         credentials::{CredentialStorageOutcome, InlineAuth, drain_storage_outcome},
+        interactive_rebase::{
+            InteractiveRebaseKind, InteractiveRebaseResult, InteractiveRebaseTodo,
+            interactive_rebase_paused,
+        },
         remote::{PullOptions, PushRequest},
         working_copy,
     },
@@ -62,6 +68,41 @@ impl Mode {
         match self {
             Self::History => "History",
             Self::Changes => "Changes",
+        }
+    }
+}
+
+fn rebase_result_notice(
+    result: &InteractiveRebaseResult,
+    upstream: Option<&str>,
+) -> (String, bool) {
+    match result.kind {
+        InteractiveRebaseKind::AutoAborted => {
+            (locale::branches("irebase.autoAborted").into(), false)
+        }
+        InteractiveRebaseKind::PausedForEdit => (
+            upstream.map_or_else(
+                || locale::branches("irebase.stillPaused").to_owned(),
+                |name| locale::branches("irebase.paused").replace("{{name}}", name),
+            ),
+            true,
+        ),
+        InteractiveRebaseKind::Conflicts => (
+            locale::branches("irebase.continueConflicts")
+                .replace("{{files}}", &result.conflicts.join(", ")),
+            false,
+        ),
+        kind => {
+            let kind = if kind == InteractiveRebaseKind::AlreadyUpToDate {
+                "already up to date"
+            } else {
+                "clean"
+            };
+            let message = upstream.map_or_else(
+                || locale::branches("irebase.continued").to_owned(),
+                |name| locale::branches("irebase.done").replace("{{name}}", name),
+            );
+            (message.replace("{{kind}}", kind), true)
         }
     }
 }
@@ -203,6 +244,7 @@ pub struct RepoView {
     layout: Entity<Layout>,
     mode: Mode,
     status: Option<WorkingCopy>,
+    rebase_pause: Option<Result<Arc<PausedRebasePlan>, AppError>>,
     status_error: Option<String>,
     refreshing: bool,
     status_request: u64,
@@ -231,9 +273,11 @@ impl RepoView {
     pub fn render_workbench_menu(&self, cx: &App) -> Option<AnyElement> {
         let can_write = self.can_save_stash(cx);
         let branch_menu = || {
-            self.branches
-                .read(cx)
-                .render_menu(self.branches.downgrade(), can_write)
+            self.branches.read(cx).render_menu(
+                self.branches.downgrade(),
+                can_write,
+                self.is_rebase_paused(),
+            )
         };
         if self.shows_history() {
             self.history
@@ -293,6 +337,7 @@ impl RepoView {
             layout,
             mode: Mode::History,
             status: None,
+            rebase_pause: None,
             refreshing: false,
             status_request: 0,
             index_write: IndexWrite::Idle,
@@ -652,6 +697,157 @@ impl RepoView {
         self.refresh_after_write(cx);
     }
 
+    pub(crate) fn rebase_dirty_count(&self) -> usize {
+        self.status.as_ref().map_or(0, |status| status.files.len())
+    }
+
+    pub(crate) fn is_rebase_paused(&self) -> bool {
+        self.rebase_pause.is_some()
+    }
+
+    fn begin_rebase_write(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.can_save_stash(cx) || !status::begin_quiet_write(cx) {
+            return false;
+        }
+        self.begin_write();
+        self.write_error = None;
+        cx.notify();
+        true
+    }
+
+    pub(crate) fn start_interactive_rebase(
+        &mut self,
+        plan: Arc<InteractiveRebasePlan>,
+        todos: Vec<InteractiveRebaseTodo>,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Result<InteractiveRebaseResult, AppError>>> {
+        if self.is_rebase_paused() || !self.begin_rebase_write(cx) {
+            return None;
+        }
+        let target = self.target.clone();
+        Some(
+            cx.background_executor()
+                .spawn(async move { plan.execute(&target.core, &todos) }),
+        )
+    }
+
+    pub(crate) fn finish_interactive_rebase(
+        &mut self,
+        result: &Result<InteractiveRebaseResult, AppError>,
+        upstream: &str,
+        cx: &mut Context<Self>,
+    ) {
+        status::end_sync(cx);
+        let (message, success) = match result {
+            Ok(result) => rebase_result_notice(result, Some(upstream)),
+            Err(error) => (locale::app_error(error), false),
+        };
+        if self.is_active() {
+            status::notice(message, success, cx);
+        }
+        self.refresh_commit_rewrite(cx);
+    }
+
+    fn run_rebase_pause(
+        &mut self,
+        plan: Arc<PausedRebasePlan>,
+        discard: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.begin_rebase_write(cx) {
+            return;
+        }
+        let target = self.target.clone();
+        let task = cx.background_executor().spawn(async move {
+            if discard {
+                plan.discard(&target.core).map(|()| None)
+            } else {
+                plan.continue_rebase(&target.core).map(Some)
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            _ = this.update(cx, |view, cx| {
+                status::end_sync(cx);
+                let (message, success) = match result {
+                    Ok(Some(result)) => {
+                        view.rebase_pause = None;
+                        rebase_result_notice(&result, None)
+                    }
+                    Ok(None) => {
+                        view.rebase_pause = None;
+                        (locale::branches("irebase.pauseCleared").to_owned(), true)
+                    }
+                    Err(error) => (locale::app_error(&error), false),
+                };
+                if view.is_active() {
+                    status::notice(message, success, cx);
+                }
+                view.refresh_commit_rewrite(cx);
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn render_rebase_controls(
+        &self,
+        owner: Entity<Self>,
+        cx: &App,
+    ) -> Option<AnyElement> {
+        if !self.is_active() {
+            return None;
+        }
+        let pause = self.rebase_pause.as_ref()?;
+        let plan = pause.as_ref().ok().cloned();
+        let resume_plan = plan.clone();
+        let error = pause.as_ref().err().map(locale::app_error);
+        let enabled = plan.is_some() && self.can_save_stash(cx);
+        let resume = owner.clone();
+        Some(
+            div()
+                .id("interactive-rebase-pause")
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .py_2()
+                .border_b_1()
+                .border_color(rgb(0xdbdbdd))
+                .child(locale::conflicts("rebasePaused"))
+                .child(ui::primary(ui::button(
+                    locale::branches("irebase.continue"),
+                    enabled,
+                    move |_, window, cx| {
+                        if let Some(plan) = &resume_plan
+                            && !window.has_active_dialog(cx)
+                        {
+                            resume.update(cx, |view, cx| {
+                                view.run_rebase_pause(plan.clone(), false, cx)
+                            });
+                        }
+                    },
+                )))
+                .child(ui::button(
+                    locale::branches("irebase.discardPause"),
+                    enabled,
+                    move |_, window, cx| {
+                        if let Some(plan) = &plan
+                            && !window.has_active_dialog(cx)
+                        {
+                            owner.update(cx, |view, cx| {
+                                view.run_rebase_pause(plan.clone(), true, cx)
+                            });
+                        }
+                    },
+                ))
+                .when_some(error, |controls, error| {
+                    controls.child(div().text_color(rgb(0xc23d43)).child(error))
+                })
+                .into_any_element(),
+        )
+    }
+
     pub fn open_pull(&self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.can_sync_branch() || status::is_sync_busy(cx) || window.has_active_dialog(cx) {
             return;
@@ -980,7 +1176,12 @@ impl RepoView {
         let target = self.target.clone();
         let task = cx.background_executor().spawn(async move {
             let path = selected_repo_path(&target.core, &target.workspace, &target.repo)?;
-            working_copy::status(&target.core.open_repo(&path)?, &target.repo)
+            let repo = target.core.open_repo(&path)?;
+            let status = working_copy::status(&repo, &target.repo)?;
+            let pause = interactive_rebase_paused(&repo).then(|| {
+                prepare_paused_rebase(&target.core, &target.workspace, &target.repo).map(Arc::new)
+            });
+            Ok::<_, AppError>((status, pause))
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -992,7 +1193,8 @@ impl RepoView {
                 let refresh_after_write = v.index_write == IndexWrite::Refreshing;
                 v.index_write = IndexWrite::Idle;
                 match result {
-                    Ok(status) => {
+                    Ok((status, rebase_pause)) => {
+                        v.rebase_pause = rebase_pause;
                         let selected = v.selected.as_ref().and_then(|s| {
                             reconcile(
                                 s,
