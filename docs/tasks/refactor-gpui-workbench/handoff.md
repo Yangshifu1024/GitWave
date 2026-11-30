@@ -20,8 +20,8 @@ GitHub Actions 运行 #145 对应 `953186e`。Windows 构建和测试通过。Ub
 | U1 | Linux 界面对齐 | 逐项关闭已有回放中记录的字体、间距、菜单、焦点及其他差异。保存同状态截图和交互证据。 |
 | U2 | macOS 界面对齐 | 在实机对照标题栏、菜单、快捷键、输入法、焦点和工作台各场景。 |
 | U3 | Windows 界面对齐 | 在实机对照自绘窗口按钮、DPI 缩放、快捷键、输入法及工作台各场景。 |
-| P1 | 核对 GitHub Actions 产物 | 运行 46465395934 的 Ubuntu 与 Windows 任务已通过，macOS 仍在排队。已下载 Ubuntu DEB 与 AppImage：版本 `0.12.2~gpui1`，架构 amd64，两个包里的 `gitwave-gpui` 校验值相同。DEB 动态库没有缺失，无参数时打印用法并以退出码 1 结束。DEB 和 AppImage 解包后的 `AppRun` 在 Xvfb 下保持运行并写出预览档案。本机没有 `fusermount`，AppImage 不能挂载启动。这次运行没有 Windows 安装包产物，也没有窗口截图。 |
-| P2 | Linux 分发与签名更新 | 验证 AppImage FUSE 挂载启动、arm64 构建与启动、GitWave 发行签名和自更新，以及 DEB/RPM 更新提示。完成随包许可复核。 |
+| P1 | 核对 GitHub Actions 产物 | 运行 46465395934 的 Ubuntu 与 Windows 任务已通过，macOS 仍在排队。已下载 Ubuntu DEB 与 AppImage：版本 `0.12.2~gpui1`，架构 amd64，两个包里的 `gitwave-gpui` 校验值相同。DEB 动态库没有缺失，无参数时打印用法并以退出码 1 结束。DEB 和 AppImage 解包后的 `AppRun` 在 Xvfb 下保持运行并写出预览档案。本机自带的 `fusermount` 指向 `fusermount3`，AppImage 运行时不接受它。另用 setuid 的 fusermount 2.9.9 挂载启动并截到空档案窗口，见第二百四十八步。这次运行没有 Windows 安装包产物。 |
+| P2 | Linux 分发与签名更新 | AppImage 已用 setuid 的 fusermount 2.9.9 挂载启动。Ubuntu 24.04 自带的 fusermount3 不被该运行时接受，CI 冒烟使用解包模式。仍须验证 arm64 构建与启动、GitWave 发行签名和自更新，以及 DEB/RPM 更新提示。完成随包许可复核。 |
 | P3 | macOS 发行验收 | 验证签名、公证、安装、更新及重启。 |
 | P4 | Windows 发行验收 | 验证 NSIS 安装、签名、升级及回退。 |
 | V1 | 三平台性能与回归验收 | 在相同设备、夹具与缓存条件下比较冷启动、大 History、Diff、滚动和内存，汇总平台构建及回放证据。 |
@@ -55,6 +55,6 @@ Repository → Fetch 已落地：没有仓库或同步进行中时菜单项禁�
 
 原版侧栏里的恢复、worktree、子模块、标签、远端、stash 和分支都已有对应区块。桌面点击回放仍未做。
 
-D1 已开始：旧版启动时写出允许列表，预览再把还没有的工作区、仓库、外部工具、分栏比例和外观偏好填进档案。预览保存或清除过选择之后，导入不再改仓库，也不恢复被清掉的工作区。自动刷新和自动更新会进入现有设置。启动时界面语言、AI 回复语言、调色板快捷键和字体都会按档案生效。主题、调色板颜色和副本比例还没有接到界面。Ubuntu 预览 DEB 和已解包的 AppImage 已在 Xvfb 下启动；AppImage 挂载、macOS 构建和 Windows 安装包还没核对。macOS 和 Windows 的实机界面、签名和公证仍要在对应系统上验收。[验收记录](review.md)
+D1 已开始：旧版启动时写出允许列表，预览再把还没有的工作区、仓库、外部工具、分栏比例和外观偏好填进档案。预览保存或清除过选择之后，导入不再改仓库，也不恢复被清掉的工作区。自动刷新和自动更新会进入现有设置。启动时界面语言、AI 回复语言、调色板快捷键和字体都会按档案生效。主题、调色板颜色和副本比例还没有接到界面。Ubuntu 预览 DEB、已解包的 AppImage，以及用 setuid fusermount 2.9.9 挂载的 AppImage 都已在 Xvfb 下启动。本机 fusermount3 被运行时拒绝，CI 冒烟走解包。macOS 构建仍在排队，这次运行没有 Windows 安装包。macOS 和 Windows 的实机界面、签名和公证仍要在对应系统上验收。[验收记录](review.md)
 
 调试时优先用 `--preview-profile` 或通过 SQLite `.backup` 生成的数据库副本。副本中保存的仓库路径仍指向实际 Git 仓库，写操作使用专门的测试仓库。[数据副本用法](../../../src-gpui/README.md)

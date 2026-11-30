@@ -1880,4 +1880,10 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 
 场景：下载运行 [46465395934](https://github.com/Yangshifu1024/GitWave/actions/runs/46465395934) 已上传的 Ubuntu DEB 和 AppImage，核对包内容、校验值，并在本机启动。macOS 任务当时仍在排队。
 
-结果：DEB 是 `gitwave-gpui-preview_0.12.2~gpui1_amd64.deb`，SHA-256 为 `758ba4dfe222734cc24772ad0de41064a07fa4c965c498ae478b63d36d1fbba0`。AppImage 是 `GitWave-GPUI-Preview-0.12.2-gpui1-x86_64.AppImage`，SHA-256 为 `f9c04dec904431949700db48f9c6f23bdb07b27de4b12964a53757ae05590c1c`。两个包中的 `gitwave-gpui` SHA-256 都是 `5291b43528d4c10426a1702ed3557fdc109a3069f23e3a500fea79edc586e845`。DEB 含桌面项、图标和许可证，动态库没有缺失。桌面项和 AppImage 的 `AppRun` 都用 `--preview-profile` 启动。无参数时程序打印用法并退出码 1。DEB 和已解包的 `AppRun` 在 Xvfb 下持续运行，直到超时被结束，并各自写出 `layout.db` 和 `state.db`。日志里有 EGL DRI3 警告，没有崩溃。直接运行 AppImage 失败，因为本机没有 `fusermount`。Windows 任务通过了，但这次运行没有上传 Windows 安装包。没有保存窗口截图。macOS 构建仍未结束。
+结果：DEB 是 `gitwave-gpui-preview_0.12.2~gpui1_amd64.deb`，SHA-256 为 `758ba4dfe222734cc24772ad0de41064a07fa4c965c498ae478b63d36d1fbba0`。AppImage 是 `GitWave-GPUI-Preview-0.12.2-gpui1-x86_64.AppImage`，SHA-256 为 `f9c04dec904431949700db48f9c6f23bdb07b27de4b12964a53757ae05590c1c`。两个包中的 `gitwave-gpui` SHA-256 都是 `5291b43528d4c10426a1702ed3557fdc109a3069f23e3a500fea79edc586e845`。DEB 含桌面项、图标和许可证，动态库没有缺失。桌面项和 AppImage 的 `AppRun` 都用 `--preview-profile` 启动。无参数时程序打印用法并退出码 1。DEB 和已解包的 `AppRun` 在 Xvfb 下持续运行，直到超时被结束，并各自写出 `layout.db` 和 `state.db`。日志里有 EGL DRI3 警告，没有崩溃。直接运行 AppImage 失败：本机 `/usr/bin/fusermount` 是指向 fusermount3 3.14.0 的符号链接，运行时报告找不到可用的 fusermount。Windows 任务通过了，但这次运行没有上传 Windows 安装包。macOS 构建仍未结束。挂载启动和窗口截图见下一步。
+
+## 第二百四十八步 · AppImage 经 FUSE 挂载后启动
+
+场景：同一份已下载的 `GitWave-GPUI-Preview-0.12.2-gpui1-x86_64.AppImage` 在 Ubuntu 24.04 上直接挂载启动。系统自带的 fusermount3 不被 AppImage 运行时接受。CI 冒烟设置了 `APPIMAGE_EXTRACT_AND_RUN=1`，只证明解包启动。
+
+结果：把 jammy 的 fusermount 2.9.9 放到 `PATH` 并设为 setuid root 后，运行时把它接受为挂载程序。`/proc/mounts` 出现只读项 `fuse.GitWave-GPUI-Preview-0.12.2-gpui1-x86_64.AppImage`。窗口类名是 `desktop.gitwave.work.gpui-preview`，标题是 `GitWave · GPUI Preview`，大小 1200×800。空的预览档案显示未选择工作区。`state.db` 的 `quick_check` 为 ok。日志仍有 EGL DRI3 警告，没有崩溃。结束进程后挂载点消失。没有 setuid 的 fusermount 2.9.9 时，同一文件仍不能挂载：fusermount3 被拒绝，普通权限的 2.9.9 报告 `mount failed: Operation not permitted`。arm64、发行签名、自更新和安装包许可复核没有做。macOS 任务仍在排队，这次运行没有 Windows 安装包。[挂载后的空档案窗口](linux-appimage-fuse/mounted-workbench.png)
