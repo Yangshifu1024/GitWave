@@ -26,6 +26,7 @@ mod graph;
 mod health;
 mod history;
 mod history_time;
+mod hooks_dialog;
 mod ignore;
 mod image_diff;
 mod lfs_dialog;
@@ -1062,6 +1063,12 @@ fn main() -> Result<()> {
                     window,
                     cx,
                     repository_clone::open,
+                );
+                register_workbench_action::<hooks_dialog::OpenHooks>(
+                    &workbench,
+                    window,
+                    cx,
+                    hooks_dialog::from_menu,
                 );
                 register_workbench_action::<lfs_dialog::OpenLfs>(
                     &workbench,

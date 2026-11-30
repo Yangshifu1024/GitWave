@@ -284,6 +284,13 @@ pub fn diff_image(key: &str) -> &'static str {
         .expect("bundled diff image message")
 }
 
+pub(crate) fn hooks(key: &str) -> &'static str {
+    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
+    TEXT.get_or_init(|| messages!("repo"))["repo"]["hooks"][key]
+        .as_str()
+        .expect("bundled Git hooks message")
+}
+
 pub(crate) fn lfs(key: &str) -> &'static str {
     static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
     TEXT.get_or_init(|| messages!("repo"))["repo"]["lfs"][key]
