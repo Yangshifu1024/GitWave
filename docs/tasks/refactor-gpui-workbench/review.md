@@ -1435,3 +1435,9 @@ GPUI 的 HTTP(S) Clone 在收到认证挑战时显示实际主机和端口，复
 Linux 原版和 GPUI 回放通过关闭认证、错误凭证、成功激活仓库以及开启和关闭记住选项。GPUI 另验证等待认证时替换目录会保留替换目录的文件，混合大小写协议仍使用输入凭证，服务器改为匿名后不存储未使用的凭证。回放使用隔离配置、环回 Git HTTP 服务和可丢弃的凭证助手。macOS、Windows 和系统钥匙串的实机对照待执行。[原版凭证弹窗](linux-clone-auth/tauri-cancelled-auth-challenge.png) · [GPUI 凭证弹窗](linux-clone-auth/gpui-cancelled-auth-challenge.png) · [拒绝变更的目标](linux-clone-auth/gpui-changed-destination-rejected.png) · [成功激活](linux-clone-auth/gpui-authenticated-repo-active.png) · [回放数据](linux-clone-auth/result.json)
 
 Linux `make check`、GPUI 构建、格式检查和 Clippy 通过。417 项前端、529 项 Core 和 35 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。Core 结果含 16 项 Clone 来源与目标检查。下一阶段核对非空目标的重试行为。
+
+## 第一百八十二步 · 原版 Clone 非空目标重试基准
+
+Linux 原版在首次提交非空目标时保留表单、来源、目标和已有文件。表单提示目标非空，主按钮切换到 Retry。Esc 关闭表单，目标文件和工作区目录库保持一致。重新提交后点击 Retry，会替换目标目录并把完成的检出加入当前工作区。回放核对了来源 HEAD、检出文件、旧文件移除和活动仓库记录。所有路径位于可丢弃的隔离夹具。[非空提示](linux-clone-nonempty-baseline/tauri-nonempty-warning.png) · [取消](linux-clone-nonempty-baseline/tauri-nonempty-cancelled.png) · [重试结果](linux-clone-nonempty-baseline/tauri-replacement-repo-active.png) · [回放数据](linux-clone-nonempty-baseline/result.json)
+
+原版在开始重试传输前清空目录。GPUI 将用首次提交捕获的目录身份约束重试，并在独立目录完成检出后替换获准的目标。替换前的失败或取消会保留原目录。[原版重试入口](../../../src/components/ActionBar.tsx) · [原版共享用例](../../../src-tauri/core/src/application/use_cases.rs)
