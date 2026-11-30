@@ -1009,3 +1009,9 @@ History 右键与提交详情 More actions 均使用菜单打开时记录的源 
 History 在暂存区有改动、内容冲突或重复应用时保留确认框，Esc 后可看到状态栏错误。补测原版与 GPUI 的 More actions，暂存区拒绝时两端都自动关闭确认框，并给出相同错误。回放核对了当前分支、索引、工作树和 Cherry-pick 状态。detached HEAD 可创建提交并保持分离。外部推进 HEAD 后，GPUI 关闭过期确认框并提示重新打开，保留外部提交。[History 拒绝](linux-cherry-pick-gpui/gpui-dirty-cherry-dialog-remains.png) · [原版 More actions 拒绝](linux-cherry-pick-gpui/tauri-more-dirty-notice.png) · [GPUI More actions 拒绝](linux-cherry-pick-gpui/gpui-more-dirty-notice.png) · [冲突](linux-cherry-pick-gpui/gpui-conflict-cherry-notice.png) · [旧确认](linux-cherry-pick-gpui/gpui-stale-cherry-notice.png)
 
 在 1200 × 800 下，确认框底色、主按钮默认与悬停填充、取消按钮边框的颜色和边界均一致。文字栅格化、模糊遮罩及菜单整体布局仍待对齐，Revert 入口待接入。Linux `make check`、GPUI 构建、Clippy 和 24 项原生单测通过。macOS 和 Windows 的 Cherry-pick 桌面回放待执行。[测量和回放记录](linux-cherry-pick-gpui/result.json)
+
+## 第一百三十步 · 原版 Revert 双入口基准
+
+Linux v0.12.2 在 History 右键选择 Revert Commit 后显示所选提交的短 OID、主题和红色确认按钮。初始 Enter 保留确认框，Esc 保留分支引用、暂存条目和两个夹具文件的原始字节。再次打开并确认后，treeline 的文件被撤销。提交详情的 More actions → Revert 可撤销另一条 shoreline 提交。[History 菜单](linux-revert-baseline/tauri-history-entry-revert.png) · [初始 Enter](linux-revert-baseline/tauri-initial-enter-keeps-revert.png) · [详情菜单](linux-revert-baseline/tauri-detail-entry-revert.png) · [详情确认](linux-revert-baseline/tauri-details-confirmation.png)
+
+两个 Revert 提交依次连接到操作前的 Atlas HEAD，并使用仓库配置的提交者身份。每个提交信息均引用各自正确的源 OID。两次操作后 `main` 仍为当前分支，索引与最终提交树一致，工作树干净，且未留下 `REVERT_HEAD` 或 `MERGE_MSG`。其他 Atlas 引用、Beacon 和预览数据库均保持原值。本组基准覆盖干净工作树的两条成功路径。[成功状态](linux-revert-baseline/tauri-details-success.png) · [源 OID 与父链](linux-revert-baseline/result.json)
