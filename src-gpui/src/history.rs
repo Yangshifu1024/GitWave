@@ -4,11 +4,11 @@ use crate::repository::RepoView;
 use crate::split::{self, Divider, Layout};
 use gitwave_core::application::{
     AppContext as Core, get_commit_details,
-    use_cases::{DiffPreviewRequest, get_commit_page, get_diff_preview},
+    use_cases::{DiffPreviewRequest, get_commit_page},
 };
 use gitwave_core::domain::history::{CommitDetails, CommitPage, CommitSummary};
 
-use crate::diff::Patch;
+use crate::diff::{LoadedPatch, Patch};
 use gpui_kit::{base::ElementExt, prelude::*, *};
 use std::{
     cell::Cell,
@@ -103,6 +103,8 @@ pub struct History {
     pub comparison_base: Option<String>,
     pending_locate: Option<String>,
     preview: Option<Arc<Patch>>,
+    file_task: Option<Task<()>>,
+    show_images: bool,
     split: bool,
     commit_request: u64,
     page_request: u64,
@@ -154,6 +156,8 @@ impl History {
             comparison_base: None,
             pending_locate: None,
             preview: None,
+            file_task: None,
+            show_images: false,
             split: false,
             commit_request: 0,
             page_request: 0,
@@ -195,6 +199,21 @@ impl History {
                 .extend(path.match_indices('/').map(|(i, _)| path[..i].to_owned()));
         }
         cx.notify();
+    }
+
+    pub fn show_image_previews(&mut self, visible: bool, cx: &mut Context<Self>) {
+        if self.show_images == visible {
+            return;
+        }
+        self.show_images = visible;
+        if let Some(path) = self
+            .file
+            .clone()
+            .filter(|path| crate::image_diff::is_image_path(path))
+        {
+            // A hidden inspector keeps the selection, and releases the decoded image.
+            self.select_file(path, cx);
+        }
     }
 
     pub fn locate(&mut self, sha: String, cx: &mut Context<Self>) {
@@ -296,6 +315,7 @@ impl History {
         self.clear_commit_menu(cx);
         self.commit_request += 1;
         self.file_request += 1;
+        self.file_task = None;
         let request_id = self.commit_request;
         self.selected = Some(sha.clone());
         self.details = None;
@@ -357,34 +377,36 @@ impl History {
         self.file = Some(path.clone());
         self.preview = None;
         self.preview_error = None;
+        self.file_task = None;
+        cx.notify();
+        if !self.show_images && crate::image_diff::is_image_path(&path) {
+            return;
+        }
         let request = DiffPreviewRequest {
             compare: None,
-            path: Some(path.clone()),
+            path: Some(path),
             staged: None,
-            commit_oid: Some(sha.clone()),
+            commit_oid: Some(sha),
             stash_oid: None,
             expanded: false,
         };
         let target = self.target.clone();
-        let task = cx.background_executor().spawn(async move {
-            get_diff_preview(&target.core, &target.workspace, &target.repo, &request)
-                .map(|p| Arc::new(Patch::from(p)))
-        });
-        cx.spawn(async move |this, cx| {
+        let task = cx
+            .background_executor()
+            .spawn(async move { LoadedPatch::load(&target, &request).await });
+        self.file_task = Some(cx.spawn(async move |this, cx| {
             let preview = task.await;
             _ = this.update(cx, |view, cx| {
                 if view.file_request != request_id {
                     return;
                 }
                 match preview {
-                    Ok(preview) => view.preview = Some(preview),
+                    Ok(preview) => view.preview = Some(preview.mount(cx)),
                     Err(error) => view.preview_error = Some(error.to_string()),
                 }
                 cx.notify();
             });
-        })
-        .detach();
-        cx.notify();
+        }));
     }
 
     fn scroll_page(

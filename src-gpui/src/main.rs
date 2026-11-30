@@ -22,6 +22,7 @@ mod health;
 mod history;
 mod history_time;
 mod ignore;
+mod image_diff;
 mod locale;
 mod partial_stage;
 mod preferences;

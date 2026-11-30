@@ -325,7 +325,10 @@ impl RepoView {
         if let Some(panel) = &self.health {
             panel.update(cx, |p, cx| p.deactivate(cx));
         }
-        self.history.update(cx, |v, cx| v.reset_inspector(cx));
+        self.history.update(cx, |v, cx| {
+            v.show_image_previews(false, cx);
+            v.reset_inspector(cx);
+        });
         cx.notify();
     }
 
@@ -346,6 +349,9 @@ impl RepoView {
                 }
             }
         }));
+        self.history.update(cx, |v, cx| {
+            v.show_image_previews(self.mode == Mode::History, cx)
+        });
         self.refresh(cx);
     }
 
@@ -1561,6 +1567,8 @@ impl RepoView {
                 .update(cx, |panel, cx| panel.cancel_history_preparation(cx));
         }
         self.mode = mode;
+        self.history
+            .update(cx, |v, cx| v.show_image_previews(mode == Mode::History, cx));
         self.layout.update(cx, |l, cx| {
             l.focused = false;
             cx.notify();

@@ -1230,6 +1230,23 @@ pub fn get_image_content_at(
     path: &str,
     oid: Option<&str>,
 ) -> Result<ImageContent> {
+    let bytes = get_image_bytes_at(ctx, repo_path, path, oid)?;
+    let size = bytes.len() as u64;
+    use base64::Engine as _;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    Ok(ImageContent {
+        base64: encoded,
+        size,
+    })
+}
+
+/// Read image bytes for an explicitly selected repository without JSON encoding.
+pub fn get_image_bytes_at(
+    ctx: &AppContext,
+    repo_path: &str,
+    path: &str,
+    oid: Option<&str>,
+) -> Result<Vec<u8>> {
     let repo = ctx.open_repo(repo_path)?;
     let oid = oid.map(git2::Oid::from_str).transpose().map_err(|e| {
         AppError::protocol_with(
@@ -1238,21 +1255,7 @@ pub fn get_image_content_at(
             &[("error", e.to_string())],
         )
     })?;
-    let bytes = infra_read_file_content(&repo, path, oid)?;
-    if bytes.len() > MAX_IMAGE_BYTES {
-        return Err(AppError::protocol_with(
-            codes::usecases::IMAGE_TOO_LARGE,
-            format!("image too large: {} bytes", bytes.len()),
-            &[("path", path.to_string())],
-        ));
-    }
-    let size = bytes.len() as u64;
-    use base64::Engine as _;
-    let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
-    Ok(ImageContent {
-        base64: encoded,
-        size,
-    })
+    infra_read_file_content(&repo, path, oid, MAX_IMAGE_BYTES)
 }
 
 /// Get blame lines for a file in the active repo.

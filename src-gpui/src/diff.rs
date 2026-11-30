@@ -1,5 +1,10 @@
 //! Indexed row layout for unified and side-by-side views. The text is owned once.
-use gitwave_core::domain::diff::{DiffLine, DiffLineKind};
+use crate::{history::Repository, image_diff::ImageDiff};
+use gitwave_core::application::use_cases::{DiffPreviewRequest, get_diff_preview};
+use gitwave_core::domain::{
+    diff::{DiffLine, DiffLineKind},
+    error::Result,
+};
 use gitwave_core::infrastructure::git::diff_preview::DiffPreview;
 use gpui_kit::{prelude::*, *};
 use std::{ops::Range, sync::Arc};
@@ -29,6 +34,34 @@ pub struct Patch {
     pub deletions: u32,
     pub too_large: bool,
     pub truncated: bool,
+    images: Option<Entity<ImageDiff>>,
+}
+
+pub struct LoadedPatch {
+    patch: Patch,
+    images: Option<ImageDiff>,
+}
+
+impl LoadedPatch {
+    pub async fn load(target: &Repository, request: &DiffPreviewRequest) -> Result<Self> {
+        let preview = get_diff_preview(&target.core, &target.workspace, &target.repo, request)?;
+        let images = match preview.diff.files.first() {
+            Some(file) => ImageDiff::load(target, file).await,
+            None => None,
+        };
+        let mut patch = Patch::from(preview);
+        if images.is_some() {
+            // The image limit is independent of the text preview limit.
+            patch.truncated = false;
+            patch.too_large = false;
+        }
+        Ok(Self { patch, images })
+    }
+
+    pub fn mount(mut self, cx: &mut App) -> Arc<Patch> {
+        self.patch.images = self.images.map(|images| images.mount(cx));
+        Arc::new(self.patch)
+    }
 }
 
 impl From<DiffPreview> for Patch {
@@ -284,7 +317,10 @@ pub fn viewer_with_notice(
             d.child("Diff truncated")
         })
         .children(notice)
-        .child(div().flex_1().min_h_0().child(preview.render(split)))
+        .child(div().flex_1().min_h_0().child(match &preview.images {
+            Some(images) => images.clone().into_any_element(),
+            None => preview.render(split).into_any_element(),
+        }))
         .into_any_element()
 }
 

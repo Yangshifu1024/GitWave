@@ -148,11 +148,21 @@ pub fn changes(section: &str, key: &str) -> &'static str {
         .expect("bundled Changes message")
 }
 
-pub fn diff_preview(key: &str) -> &'static str {
+fn diff_messages() -> &'static serde_json::Value {
     static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    TEXT.get_or_init(|| messages!("diff"))["diff"]["preview"][key]
+    &TEXT.get_or_init(|| messages!("diff"))["diff"]
+}
+
+pub fn diff_preview(key: &str) -> &'static str {
+    diff_messages()["preview"][key]
         .as_str()
         .expect("bundled diff preview message")
+}
+
+pub fn diff_image(key: &str) -> &'static str {
+    diff_messages()["image"][key]
+        .as_str()
+        .expect("bundled diff image message")
 }
 
 pub fn gitignore(key: &str) -> &'static str {

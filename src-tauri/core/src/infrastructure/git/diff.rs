@@ -2,6 +2,7 @@
 //! `docs/tasks/feat-history-graph/plan.md` step 5.
 
 use std::collections::HashSet;
+use std::io::Read;
 
 use git2::{Diff, DiffDelta, DiffOptions, Oid, Repository, Tree};
 
@@ -298,24 +299,56 @@ fn diff_to_files(diff: &Diff) -> Result<Vec<FileDiff>> {
 /// latter is mandatory for the workdir side of an unstaged diff: libgit2
 /// hashes worktree content into the delta OID but never writes that blob to
 /// the ODB, so the hash cannot be looked up (see the ghost-OID test below).
-pub fn read_file_content(repo: &Repository, path: &str, oid: Option<Oid>) -> Result<Vec<u8>> {
+pub fn read_file_content(
+    repo: &Repository,
+    path: &str,
+    oid: Option<Oid>,
+    limit: usize,
+) -> Result<Vec<u8>> {
+    let too_large = |size: u64| {
+        AppError::protocol_with(
+            codes::usecases::IMAGE_TOO_LARGE,
+            format!("image too large: {size} bytes"),
+            &[("path", path.to_string())],
+        )
+    };
     if let Some(oid) = oid {
+        let (size, kind) = repo
+            .odb()
+            .and_then(|odb| odb.read_header(oid))
+            .map_err(map_git_err)?;
+        if kind == git2::ObjectType::Blob && size > limit {
+            return Err(too_large(size as u64));
+        }
         let blob = repo.find_blob(oid).map_err(map_git_err)?;
         return Ok(blob.content().to_vec());
     }
     let wd = repo
         .workdir()
         .ok_or_else(|| AppError::protocol(codes::git::BARE_REPO, "bare repo has no workdir"))?;
-    // `fs::read` below would otherwise follow `..` / absolute paths anywhere
+    // Opening the file below would otherwise follow `..` / absolute paths anywhere
     // on disk.
     ensure_path_in_workdir(wd, path)?;
-    std::fs::read(wd.join(path)).map_err(|e| {
+    let fs_error = |e: std::io::Error| {
         AppError::unknown_with(
             codes::git::FS_ERROR,
             format!("read {path}: {e}"),
             &[("error", e.to_string())],
         )
-    })
+    };
+    let file = std::fs::File::open(wd.join(path)).map_err(fs_error)?;
+    let size = file.metadata().map_err(fs_error)?.len();
+    if size > limit as u64 {
+        return Err(too_large(size));
+    }
+    let mut bytes = Vec::with_capacity(size as usize);
+    file.take((limit as u64).saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(fs_error)?;
+    if bytes.len() > limit {
+        return Err(too_large(bytes.len() as u64));
+    }
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -593,21 +626,33 @@ mod tests {
             .get_path(std::path::Path::new("file1.txt"))
             .unwrap();
 
-        let blob_bytes = read_file_content(&repo, "file1.txt", Some(entry.id())).unwrap();
+        let blob_bytes = read_file_content(&repo, "file1.txt", Some(entry.id()), 1024).unwrap();
         assert_eq!(blob_bytes, b"v1\n");
+        assert_eq!(
+            read_file_content(&repo, "file1.txt", Some(entry.id()), 2)
+                .unwrap_err()
+                .code(),
+            codes::usecases::IMAGE_TOO_LARGE
+        );
 
         // The workdir side of an unstaged diff has no OID — the None branch
         // must read the working-tree bytes instead.
         fs::write(path.join("file1.txt"), "modified\n").unwrap();
-        let workdir_bytes = read_file_content(&repo, "file1.txt", None).unwrap();
+        let workdir_bytes = read_file_content(&repo, "file1.txt", None, 1024).unwrap();
         assert_eq!(workdir_bytes, b"modified\n");
+        assert_eq!(
+            read_file_content(&repo, "file1.txt", None, 8)
+                .unwrap_err()
+                .code(),
+            codes::usecases::IMAGE_TOO_LARGE
+        );
         cleanup(&path);
     }
 
     #[test]
     fn read_file_content_rejects_escaping_workdir_path() {
         let (path, repo) = build_linear_repo(1);
-        let result = read_file_content(&repo, "../outside.txt", None);
+        let result = read_file_content(&repo, "../outside.txt", None, 1024);
         cleanup(&path);
         assert!(result.is_err(), "path traversal must be rejected");
     }

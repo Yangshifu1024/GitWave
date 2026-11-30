@@ -1069,3 +1069,11 @@ Linux v0.12.2 中，`HEAD → refs/heads/rewrite-alias → refs/heads/main` 时�
 准备与执行阶段校验完整的本地分支指向链和末端 OID。Cherry-pick 与 Revert 锁定 HEAD、别名和末端分支，在末端分支创建提交。Linux 用双入口复测原版夹具，匹配 HEAD 与末端分支的两条 reflog 记录，保留别名指向及创建记录。定向测试覆盖同 OID 的外部重指、别名已有外部锁，以及另一个 worktree 正通过同一别名使用末端分支。[Cherry-pick](linux-symbolic-rewrite-gpui/gpui-cherry-details-success.png) · [Revert](linux-symbolic-rewrite-gpui/gpui-revert-details-success.png) · [引用和 reflog 数据](linux-symbolic-rewrite-gpui/result.json)
 
 发布失败后的恢复持续持有 HEAD 与别名锁，重获末端分支锁后复核整条链。文件大小限制测试覆盖直接分支、符号分支及 detached HEAD 的 reflog 部分写入。Linux `make check`、GPUI 构建、Clippy、24 项原生单测以及非别名双端回放通过。[Core 实现](../../../src-tauri/core/src/application/branch_checkout/commit_rewrite.rs)
+
+## 第一百四十步 · History 和 Stash 的图片 diff
+
+GPUI 通过共享 Core 读取所选仓库中的 Git blob，显示 PNG、JPEG、GIF、WebP、BMP、ICO 和基础 SVG。超出 20 MiB 的版本显示原版提示。GIF、WebP 和 APNG 在尺寸、内存和帧数限制内播放。SVG 目前支持基本形状、渐变、文本和受限的内嵌位图，滤镜、裁切、遮罩和引用元素待补齐。切走 History 释放解码图片，返回时按原选中文件重载。[原生图片预览](../../../src-gpui/src/image_diff.rs) · [共享图片读取](../../../src-tauri/core/src/application/use_cases.rs)
+
+Linux 1200 × 800 实机回放中，两端均将绿色旧图显示在左边、紫色新图显示在右边。新增和删除文件均出现对应标记，滚动可查看另一栏。两端对 Git LFS 指针显示读取失败，对 20 MiB 加 1 字节的 blob 显示超限。Stash 详情显示第三父提交中的橙色未跟踪图片，Esc 关闭详情。回放前后两份仓库的引用、索引和工作树状态一致，预览数据库字节保持一致。[History 原版](linux-image-blobs/tauri-history-modified.png) · [History GPUI](linux-image-blobs/gpui-history-modified.png) · [Stash 原版](linux-image-blobs/tauri-stash-added.png) · [Stash GPUI](linux-image-blobs/gpui-stash-added.png) · [回放数据](linux-image-blobs/result.json)
+
+`make check`、GPUI 格式检查、构建、Clippy 和 27 项原生单测通过。下一步接入 Changes 的暂存、未暂存和工作树刷新。复杂 SVG、图片界面精确对照和 macOS、Windows 实机验收仍待完成。

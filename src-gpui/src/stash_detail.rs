@@ -1,12 +1,12 @@
 use crate::{
-    diff::{self, Patch},
+    diff::{self, LoadedPatch, Patch},
     history::Repository,
     locale, stash_confirm,
     stash_panel::{Panel, action_text, text, title},
     ui,
 };
 use gitwave_core::{
-    application::use_cases::{DiffPreviewRequest, get_diff_preview, get_stash_diff},
+    application::use_cases::{DiffPreviewRequest, get_stash_diff},
     domain::{
         diff::FileDiff,
         stash::{StashAction, StashEntry},
@@ -33,7 +33,7 @@ pub fn open(
     let detail = cx.new(|cx| {
         cx.observe_in(&panel, window, |view: &mut Detail, panel, window, cx| {
             if !view.closed && !panel.read(cx).inspecting(&view.entry) {
-                view.closed = true;
+                view.close();
                 if panel.read(cx).is_active() {
                     window.close_dialog(cx);
                 } else {
@@ -51,6 +51,7 @@ pub fn open(
             error: None,
             selected: None,
             patch: None,
+            patch_task: None,
             request: 0,
             split: false,
             expanded: false,
@@ -93,7 +94,7 @@ pub fn open(
                     .on_ok(move |_, window, _| close_focus.is_focused(window)),
             )
             .on_close(move |_, _, cx| {
-                dismissed.update(cx, |view, _| view.closed = true);
+                dismissed.update(cx, |view, _| view.close());
                 panel.update(cx, |view, cx| view.close_detail(cx));
             })
             .child(detail.clone())
@@ -108,6 +109,7 @@ struct Detail {
     error: Option<String>,
     selected: Option<usize>,
     patch: Option<Result<Arc<Patch>, String>>,
+    patch_task: Option<Task<()>>,
     request: u64,
     split: bool,
     expanded: bool,
@@ -115,6 +117,12 @@ struct Detail {
 }
 
 impl Detail {
+    fn close(&mut self) {
+        self.closed = true;
+        self.patch_task = None;
+        self.patch = None;
+    }
+
     fn footer(&self, cx: &Context<Self>) -> Div {
         let available = self.panel.read(cx).can_request(cx);
         div().mt(px(20.)).flex().justify_end().gap_2().children(
@@ -205,20 +213,22 @@ impl Detail {
             stash_oid: Some(self.entry.oid.clone()),
             expanded: self.expanded,
         };
-        let work = cx.background_executor().spawn(async move {
-            get_diff_preview(&target.core, &target.workspace, &target.repo, &options)
-                .map(|data| Arc::new(Patch::from(data)))
-        });
-        cx.spawn(async move |owner, cx| {
+        let work = cx
+            .background_executor()
+            .spawn(async move { LoadedPatch::load(&target, &options).await });
+        self.patch_task = Some(cx.spawn(async move |owner, cx| {
             let result = work.await;
             _ = owner.update(cx, |view, cx| {
                 if !view.closed && view.request == request {
-                    view.patch = Some(result.map_err(|error| locale::app_error(&error)));
+                    view.patch = Some(
+                        result
+                            .map(|preview| preview.mount(cx))
+                            .map_err(|error| locale::app_error(&error)),
+                    );
                     cx.notify();
                 }
             });
-        })
-        .detach();
+        }));
         cx.notify();
     }
 
