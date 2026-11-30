@@ -360,6 +360,7 @@ pub struct RepoView {
     rebase_pause: Option<Result<Arc<PausedRebasePlan>, AppError>>,
     status_error: Option<String>,
     refreshing: bool,
+    refresh_after_activation: bool,
     status_request: u64,
     index_write: IndexWrite,
     pending_index_edits: VecDeque<(bool, Vec<String>)>,
@@ -479,6 +480,7 @@ impl RepoView {
             status: None,
             rebase_pause: None,
             refreshing: false,
+            refresh_after_activation: false,
             status_request: 0,
             index_write: IndexWrite::Idle,
             pending_index_edits: VecDeque::new(),
@@ -541,7 +543,11 @@ impl RepoView {
         self.history.update(cx, |v, cx| {
             v.show_image_previews(self.mode == Mode::History, cx)
         });
-        self.refresh(cx);
+        if std::mem::take(&mut self.refresh_after_activation) {
+            self.workspace_refreshed(cx);
+        } else {
+            self.refresh(cx);
+        }
     }
 
     pub(crate) fn open_file_manager(&self, cx: &mut Context<Self>) {
@@ -1515,6 +1521,15 @@ impl RepoView {
 
     fn record_sync_auth_cancelled(&self, operation: &'static str, cx: &mut App) {
         status::record_cancelled(&self.target, &self.label, operation, cx);
+    }
+
+    pub(crate) fn workspace_refreshed(&mut self, cx: &mut Context<Self>) {
+        if self.is_active() {
+            self.stashes.update(cx, |panel, cx| panel.refresh(cx));
+            self.refresh_after_sync(SyncKind::Fetch, cx);
+        } else {
+            self.refresh_after_activation = true;
+        }
     }
 
     fn refresh_after_sync(&mut self, kind: SyncKind, cx: &mut Context<Self>) {

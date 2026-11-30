@@ -1,5 +1,5 @@
 //! Application-wide settings for the native preview.
-use crate::{history::icon, locale, ui};
+use crate::{auto_refresh, history::icon, locale, ui};
 use gitwave_core::{
     application::use_cases::{AppContext, get_proxy_settings, set_proxy_settings},
     domain::{
@@ -41,13 +41,24 @@ fn text(key: &str) -> &'static str {
     locale::settings(key)
 }
 
-pub(crate) fn open(core: AppContext, window: &mut Window, cx: &mut App) {
+pub(crate) fn open(
+    core: AppContext,
+    auto_refresh: Entity<auto_refresh::State>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     if window.has_active_dialog(cx) {
         return;
     }
     let input =
         cx.new(|cx| InputState::new(window, cx).placeholder(text("network.manualUrlPlaceholder")));
     let read_core = core.clone();
+    let interval_minutes = auto_refresh.read(cx).current.minutes;
+    let interval = cx.new(|cx| {
+        let mut input = InputState::new(window, cx);
+        input.set_value(interval_minutes.to_string(), window, cx);
+        input
+    });
     let load = cx
         .background_executor()
         .spawn(async move { get_proxy_settings(&read_core) });
@@ -62,8 +73,36 @@ pub(crate) fn open(core: AppContext, window: &mut Window, cx: &mut App) {
             },
         )
         .detach();
+        cx.subscribe_in(
+            &interval,
+            window,
+            |view: &mut Settings, _, event, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                    view.commit_interval(window, cx);
+                }
+            },
+        )
+        .detach();
+        cx.observe_in(
+            &auto_refresh,
+            window,
+            |view: &mut Settings, state, window, cx| {
+                let minutes = state.read(cx).current.minutes;
+                if view.interval_minutes != minutes {
+                    view.interval_minutes = minutes;
+                    view.interval.update(cx, |input, cx| {
+                        input.set_value(minutes.to_string(), window, cx)
+                    });
+                }
+                cx.notify();
+            },
+        )
+        .detach();
         Settings {
             core,
+            auto_refresh,
+            interval,
+            interval_minutes,
             section: Section::General,
             proxy: ProxySettings::default(),
             input,
@@ -118,6 +157,9 @@ pub(crate) fn open(core: AppContext, window: &mut Window, cx: &mut App) {
 
 struct Settings {
     core: AppContext,
+    auto_refresh: Entity<auto_refresh::State>,
+    interval: Entity<InputState>,
+    interval_minutes: u32,
     section: Section,
     proxy: ProxySettings,
     input: Entity<InputState>,
@@ -131,6 +173,88 @@ struct Settings {
 }
 
 impl Settings {
+    fn commit_interval(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.closing || !self.auto_refresh.read(cx).current.enabled {
+            return;
+        }
+        let minutes = auto_refresh::minutes(&self.interval.read(cx).value());
+        self.interval.update(cx, |input, cx| {
+            input.set_value(minutes.to_string(), window, cx)
+        });
+        self.auto_refresh.update(cx, |state, cx| {
+            state.change(
+                auto_refresh::Preference {
+                    minutes,
+                    ..state.current
+                },
+                cx,
+            );
+        });
+    }
+
+    fn general(&self, cx: &Context<Self>) -> impl IntoElement {
+        let state = self.auto_refresh.read(cx);
+        let enabled = state.current.enabled;
+        div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(section_heading(text("general.autoRefresh")))
+                    .child(ui::checkbox(
+                        "auto-refresh-toggle",
+                        text("general.autoRefreshCheckbox"),
+                        enabled,
+                        cx.listener(|view, enabled: &bool, _, cx| {
+                            view.auto_refresh.update(cx, |state, cx| {
+                                state.change(
+                                    auto_refresh::Preference {
+                                        enabled: *enabled,
+                                        ..state.current
+                                    },
+                                    cx,
+                                );
+                            });
+                        }),
+                    ))
+                    .child(hint_text(text("general.autoRefreshHint")))
+                    .child(
+                        div()
+                            .w(px(160.))
+                            .child(hint_text(text("general.autoRefreshIntervalLabel"))),
+                    )
+                    .child(
+                        Input::new(&self.interval)
+                            .aria_label(text("general.autoRefreshIntervalLabel"))
+                            .w(px(160.))
+                            .disabled(!enabled),
+                    )
+                    .child(hint_text(text("general.autoRefreshIntervalHint")))
+                    .when_some(state.error.as_ref(), |section, error| {
+                        section.child(
+                            div()
+                                .id("auto-refresh-error")
+                                .role(Role::Alert)
+                                .text_color(rgb(0xc23d43))
+                                .child(locale::app_error(error)),
+                        )
+                    }),
+            )
+            .child(hint_text(
+                serde_json::from_str::<serde_json::Value>(include_str!(
+                    "../../src-tauri/tauri.conf.json"
+                ))
+                .expect("bundled Tauri version")["version"]
+                    .as_str()
+                    .map(|version| format!("v{version}"))
+                    .unwrap_or_default(),
+            ))
+    }
+
     fn commit_url(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.closing || self.loading || self.proxy.mode != ProxyMode::Manual {
             return;
@@ -351,21 +475,7 @@ impl Render for Settings {
                     .overflow_y_scroll()
                     .pl_5()
                     .child(match self.section {
-                        Section::General => div()
-                            .flex()
-                            .flex_col()
-                            .gap_3()
-                            .child(section_heading(text("sections.general")))
-                            .child(hint_text(
-                                serde_json::from_str::<serde_json::Value>(include_str!(
-                                    "../../src-tauri/tauri.conf.json"
-                                ))
-                                .expect("bundled Tauri version")["version"]
-                                    .as_str()
-                                    .map(|version| format!("v{version}"))
-                                    .unwrap_or_default(),
-                            ))
-                            .into_any_element(),
+                        Section::General => self.general(cx).into_any_element(),
                         Section::Network => self.network(cx).into_any_element(),
                     }),
             )

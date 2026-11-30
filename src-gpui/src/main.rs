@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod auto_refresh;
 mod branch_metadata;
 mod branch_panel;
 mod branch_switch;
@@ -67,9 +68,16 @@ use gpui_kit::{
 };
 use history::Repository;
 use repository::RepoView;
-use std::{collections::HashMap, path::PathBuf};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+};
 
 struct Workbench {
+    auto_refresh: Entity<auto_refresh::State>,
+    refresh_period: Option<std::time::Duration>,
+    refresh_timer: Option<Task<()>>,
+    workspace_refresh: HashSet<String>,
     menu: workspace_menu::WorkspaceMenu,
     workspace_action_focus: FocusHandle,
     repository_action_focus: FocusHandle,
@@ -90,6 +98,9 @@ struct Workbench {
 
 impl Workbench {
     fn new(catalog: Catalog, layout: Entity<split::Layout>, cx: &mut Context<Self>) -> Self {
+        let auto_refresh = cx.new(|_| auto_refresh::State::new(catalog.context.clone()));
+        cx.observe(&auto_refresh, |view, _, cx| view.schedule_refresh(cx))
+            .detach();
         cx.observe(&layout, |_, _, cx| cx.notify()).detach();
         let saved = layout
             .read(cx)
@@ -103,6 +114,10 @@ impl Workbench {
             picker
         });
         let mut view = Self {
+            auto_refresh,
+            refresh_period: None,
+            refresh_timer: None,
+            workspace_refresh: HashSet::new(),
             sections: Default::default(),
             tabs: Default::default(),
             menu: workspace_menu::WorkspaceMenu::new(catalog.workspaces.len(), cx),
@@ -119,6 +134,7 @@ impl Workbench {
             opening: None,
             sessions: HashMap::new(),
         };
+        view.schedule_refresh(cx);
         if let Some(index) = saved {
             view.select_workspace(index, cx);
         }
@@ -210,8 +226,13 @@ impl Workbench {
     }
 
     fn open_settings(owner: &Entity<Self>, window: &mut Window, cx: &mut App) {
-        let core = owner.read(cx).catalog.context.clone();
-        settings::open(core, window, cx);
+        let view = owner.read(cx);
+        settings::open(
+            view.catalog.context.clone(),
+            view.auto_refresh.clone(),
+            window,
+            cx,
+        );
     }
 
     fn workspace_created(&mut self, workspace: Workspace, cx: &mut Context<Self>) {

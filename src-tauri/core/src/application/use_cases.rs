@@ -2965,17 +2965,50 @@ pub fn fetch_workspace_repos(
     auth: Option<InlineAuth>,
     request_id: &str,
 ) -> Result<WorkspaceFetchSummary> {
+    fetch_workspace_repos_impl(
+        ctx,
+        workspace_id,
+        on_progress,
+        cancel,
+        auth,
+        request_id,
+        true,
+    )
+}
+
+/// Fetch the workspace referenced by a read-only catalog. Check presence on
+/// disk without writing repository status back to that catalog.
+pub fn fetch_workspace_repos_read_only(
+    ctx: &AppContext,
+    workspace_id: &str,
+    cancel: Option<CancelFlag>,
+    request_id: &str,
+) -> Result<WorkspaceFetchSummary> {
+    fetch_workspace_repos_impl(ctx, workspace_id, None, cancel, None, request_id, false)
+}
+
+fn fetch_workspace_repos_impl(
+    ctx: &AppContext,
+    workspace_id: &str,
+    on_progress: Option<Box<dyn Fn(SyncProgress) + Send>>,
+    cancel: Option<CancelFlag>,
+    auth: Option<InlineAuth>,
+    request_id: &str,
+    persist_presence: bool,
+) -> Result<WorkspaceFetchSummary> {
     let sync_lock = workspace_sync_lock(workspace_id);
     let _serialized = sync_lock
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
 
-    // `list_repos` sweeps filesystem presence first, so Missing repos are
-    // already flagged and get skipped rather than failing the sweep.
-    let repos: Vec<RepoRef> = list_repos(ctx, workspace_id.to_string())?
-        .into_iter()
-        .filter(|r| r.status != RepoStatus::Missing)
-        .collect();
+    let repos = if persist_presence {
+        list_repos(ctx, workspace_id.to_owned())?
+    } else {
+        ctx.workspaces
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .list_repos(workspace_id)?
+    };
 
     // The progress closure is not Clone; share it and re-box per repo.
     let shared = on_progress.map(|f| Arc::new(Mutex::new(f)));
@@ -2987,6 +3020,17 @@ pub fn fetch_workspace_repos(
             .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed))
         {
             break;
+        }
+        let present = if persist_presence {
+            repo_ref.status != RepoStatus::Missing
+        } else {
+            crate::infrastructure::git::git2_adapter::open_local(std::path::Path::new(
+                &repo_ref.path,
+            ))
+            .is_ok()
+        };
+        if !present {
+            continue;
         }
         match ctx.open_repo(&repo_ref.path) {
             Ok(repo) => {
@@ -10219,6 +10263,54 @@ mod tests {
         assert_eq!(summary.failed, 0);
 
         let _ = fs::remove_dir_all(&origin_path);
+    }
+
+    #[test]
+    fn read_only_workspace_fetch_skips_a_stale_entry_and_fetches_available_repos() {
+        let fixture = tempfile::tempdir().unwrap();
+        let catalog = fixture.path().join("state.db");
+        let open_context = |connection| {
+            AppContext::new(
+                Arc::new(Mutex::new(SqliteWorkspaceRepo::new(connection))),
+                Arc::new(Mutex::new(SqliteAppSettingsRepo::open_in_memory().unwrap())),
+            )
+        };
+        let writable = Connection::open(&catalog).unwrap();
+        migrations::apply(&writable).unwrap();
+        let ctx = open_context(writable);
+        let workspace = create_workspace(&ctx, "Read-only refresh".into()).unwrap();
+        let (origin_path, origin) = build_linear_repo(1);
+        let missing = fixture.path().join("missing");
+        let present = fixture.path().join("present");
+        for path in [&missing, &present] {
+            git2::Repository::clone(origin_path.to_str().unwrap(), path).unwrap();
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        }
+        drop(ctx);
+        fs::remove_dir_all(missing).unwrap();
+        let tip = origin.head().unwrap().peel_to_commit().unwrap().id();
+        origin
+            .reference("refs/heads/refresh-marker", tip, false, "fixture")
+            .unwrap();
+        let before = fs::read(&catalog).unwrap();
+        let read_only =
+            Connection::open_with_flags(&catalog, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .unwrap();
+        let ctx = open_context(read_only);
+        let summary =
+            fetch_workspace_repos_read_only(&ctx, &workspace.id, None, "test-req").unwrap();
+        assert_eq!(summary.total, 1);
+        assert_eq!(summary.succeeded, 1);
+        let present = git2::Repository::open(present).unwrap();
+        assert_eq!(
+            present
+                .find_reference("refs/remotes/origin/refresh-marker")
+                .unwrap()
+                .target(),
+            Some(tip)
+        );
+        assert_eq!(fs::read(&catalog).unwrap(), before);
+        let _ = fs::remove_dir_all(origin_path);
     }
 
     #[test]

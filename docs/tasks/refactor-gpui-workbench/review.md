@@ -1553,3 +1553,11 @@ Linux 桌面回放通过三种模式、无效地址、规范化、关闭重开�
 ## 第二百步 · 原版自动刷新设置基准
 
 Linux 在隔离的原版档案打开 Settings → General。初始自动刷新关闭，间隔显示 5 分钟且不可编辑。启用后，按 Enter 将 0 和 1500 分别修正为 1 和 1440，清空后恢复到 5。输入 7 后点击输入框外提交。关闭自动刷新后，间隔保留为 7；重启复核了界面和 WebKit localStorage，再次启用后可继续编辑。[默认状态](linux-auto-refresh-settings-baseline/tauri-default-disabled.png) · [上限](linux-auto-refresh-settings-baseline/tauri-maximum.png) · [失焦提交](linux-auto-refresh-settings-baseline/tauri-blur-saves-interval.png) · [重启](linux-auto-refresh-settings-baseline/tauri-restart-persisted-disabled-toggle.png) · [回放数据](linux-auto-refresh-settings-baseline/result.json)
+
+## 第二百零一步 · GPUI 自动刷新
+
+Settings → General 的自动刷新默认关闭，间隔为 5 分钟。启用后可按 Enter 或失焦保存；间隔限制为 1–1440 分钟，清空恢复为 5。预览档案在独立的应用设置中保存开关和间隔。数据库路径入口中的设置只在当前进程生效。[设置界面](../../../src-gpui/src/settings.rs) · [持久化与调度](../../../src-gpui/src/auto_refresh.rs)
+
+计时器在触发时读取当前工作区，更新面板并使用共享 Core 抓取可用仓库。目录只读探测会跳过过期路径，状态以工作区 ID、仓库 ID 与原路径为准回填；活动仓库消失时恢复可用选择。已超时且仍在收尾的任务只占原工作区的刷新槽。[共享抓取](../../../src-tauri/core/src/application/use_cases.rs)
+
+Linux 真机回放在约 60.2 秒后更新所选工作区的两个测试仓库，核对另一个工作区的跟踪引用、四个仓库的 HEAD、索引和工作树，以及稳定版数据库。禁用后重启保留间隔。只读 SQLite 回归覆盖一条过期路径与一个可用仓库，验证可用仓库仍能抓取且目录库字节一致。Linux `make check`、GPUI 格式检查、构建、Clippy 和 Network 设置回归通过。417 项前端、541 项 Core 和 37 项 GPUI 测试通过，2 项 Core 测试按配置跳过。macOS 和 Windows 回放待执行。[一分钟设置](linux-auto-refresh/gpui-saved-1.png) · [完成状态](linux-auto-refresh/gpui-refresh-status.png) · [重启](linux-auto-refresh/gpui-restart-settings.png) · [回放数据](linux-auto-refresh/result.json)
