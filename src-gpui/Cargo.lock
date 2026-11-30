@@ -2062,6 +2062,7 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "windows-registry 0.100.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -16,6 +16,9 @@ use crate::domain::error_codes as codes;
 use super::credentials::{redacted_url, run_with_credentials, CredentialProvider, InlineAuth};
 use super::remote::{attach_auto_proxy, cancelled_if_flagged, provider_for_operation, CancelFlag};
 
+mod clone_destination;
+pub(crate) use clone_destination::clone_to_destination;
+
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloneProgress {

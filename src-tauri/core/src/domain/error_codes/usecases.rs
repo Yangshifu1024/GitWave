@@ -27,6 +27,12 @@ pub const CLONE_DEST_CLEAR_FAILED: &str = "usecases.clone.dest_clear_failed";
 /// 未经确认 clone 到非空目录。
 pub const CLONE_DEST_NOT_EMPTY: &str = "usecases.clone.dest_not_empty";
 
+/// The selected destination could not safely receive a staged clone.
+pub const CLONE_DEST_UNAVAILABLE: &str = "usecases.clone.dest_unavailable";
+
+/// Publication was interrupted after at least one checkout entry was moved.
+pub const CLONE_DEST_PARTIAL: &str = "usecases.clone.dest_partial";
+
 // ─── AI provider chain ──────────────────────────────────────────────────────
 
 /// AI 提供商不受支持。

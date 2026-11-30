@@ -1387,3 +1387,13 @@ Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端
 Linux 原版和 GPUI 在未选工作区、空输入、取消、目标是普通文件、键盘重试、创建新目录和初始化已有文件的目录等场景对照通过。新仓库的 HEAD 指向尚无提交的 main。已有目录文件、原目录库条目及 GPUI 所在设备的稳定版目录库校验值保持一致。两端均持久化最后初始化的仓库选择。GPUI 用 D-Bus 测试替身验证单目录选择及带制表符路径，系统文件选择器的实机测试待执行。[原版结果](linux-repository-init/tauri-button-initialized.png) · [GPUI 结果](linux-repository-init/gpui-button-initialized.png) · [回放数据](linux-repository-init/result.json)
 
 共享 Core 延续对已有 Git 工作树的处理。libgit2 可以重初始化，成功后目录库会写入新的仓库记录。本阶段回放的新建目标与含普通文件的目录原先均为非 Git 目录。GPUI 的 Add 批量路径回归通过。Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、512 项 Core 测试和 35 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
+
+## 第一百七十七步 · Clone 基本流程与取消
+
+活动工作区的 Repository 菜单可打开 Clone，输入来源和目标目录，支持 Enter、Clone 按钮和目录选择。传输对象、增量和字节计数从共享 Git 回调进入进度区。完成后按固定工作区 ID 写入仓库记录并选中新仓库。认证提示和非空目录的覆盖确认随后实施。[Clone 表单](../../../src-gpui/src/repository_clone.rs)
+
+GPUI 将传输放在专用临时目录，Unix 上以 0700 创建该目录。新目标通过不覆盖重命名发布。已有空目录保留原目录身份及访问控制，使用持有的目录句柄逐项发布，最后写入 .git 标记。并发冲突时，目录里其他程序的文件和已发布的检出文件均保留。提前取消和超时释放表单与同步占用，旧传输收尾时仅更新该次实际结果，保留之后的仓库选择。[共享克隆发布](../../../src-tauri/core/src/infrastructure/git/repo_adapter/clone_destination.rs)
+
+Linux 原版与 GPUI 均通过工作区门槛、取消、非空目录保护、更改目标后重试、全新目录与已有空目录的克隆对照。仓库 HEAD 和检出文件与来源一致，活动仓库记录成功写入。GPUI 的环回 Git 夹具保持连接空闲，取消后下一次克隆先于旧连接完成。目标中并发写入的文件保留，释放连接后临时目录清理完成。慢速环回传输显示了对象、增量和字节计数，克隆后的提交和二进制文件与来源相同。超时沿用同一请求归属，180 秒的实机计时、系统选择器与三端系统验证待执行。[回放数据](linux-repository-clone/result.json) · [取消后恢复](linux-repository-clone/gpui-cancel-releases-foreground.png) · [传输计数](linux-repository-clone/gpui-observed-transfer-counts.png)
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、516 项 Core 测试和 35 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。

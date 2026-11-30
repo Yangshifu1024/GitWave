@@ -1,5 +1,7 @@
 //! Initialize or add local Git working trees in the selected private Workspace.
-use crate::{Workbench, history::icon, locale, status, ui, workspace_edit};
+use crate::{
+    Workbench, history::icon, locale, repository_clone::CloneRepository, status, ui, workspace_edit,
+};
 use gitwave_core::{
     application::{
         AppContext,
@@ -52,6 +54,11 @@ pub(crate) fn native_menu(has_workspace: bool) -> Menu {
             has_workspace,
         ),
         workspace_edit::selected_workspace_item(
+            "repository.clone.label",
+            CloneRepository,
+            has_workspace,
+        ),
+        workspace_edit::selected_workspace_item(
             "repository.add.label",
             AddLocalRepositories,
             has_workspace,
@@ -71,6 +78,11 @@ pub(crate) fn menu(focus: &FocusHandle, has_workspace: bool) -> impl IntoElement
                 .item(
                     PopupMenuItem::new(locale::menu("repository.init.label"))
                         .action(Box::new(InitializeRepository))
+                        .disabled(!has_workspace),
+                )
+                .item(
+                    PopupMenuItem::new(locale::menu("repository.clone.label"))
+                        .action(Box::new(CloneRepository))
                         .disabled(!has_workspace),
                 )
                 .item(
@@ -168,13 +180,13 @@ struct Form {
     error: Option<String>,
 }
 
-struct PickedPath {
-    path: String,
-    display: String,
+pub(crate) struct PickedPath {
+    pub(crate) path: String,
+    pub(crate) display: String,
 }
 
 impl PickedPath {
-    fn new(path: &str) -> Self {
+    pub(crate) fn new(path: &str) -> Self {
         // A single-line Kit input strips these characters from its value.
         let display = path
             .replace('\t', "\\t")
@@ -365,7 +377,7 @@ impl Form {
                 Ok(summary) if !summary.added.is_empty() => {
                     inform_partial(&summary, cx);
                     _ = owner.update(cx, |owner, cx| {
-                        owner.repositories_added(&workspace, summary.added, cx)
+                        owner.repositories_added(&workspace, summary.added, true, cx)
                     });
                     _ = form.update(cx, |form, cx| form.close(window, cx));
                 }

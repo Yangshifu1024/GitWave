@@ -37,6 +37,7 @@ mod refs;
 mod repo_tabs;
 mod repository;
 mod repository_add;
+mod repository_clone;
 mod revisions;
 mod search;
 mod split;
@@ -207,7 +208,13 @@ impl Workbench {
         self.select_workspace(index, cx);
     }
 
-    fn repositories_added(&mut self, workspace: &str, added: Vec<RepoRef>, cx: &mut Context<Self>) {
+    fn repositories_added(
+        &mut self,
+        workspace: &str,
+        added: Vec<RepoRef>,
+        activate: bool,
+        cx: &mut Context<Self>,
+    ) {
         let Some(last) = added.last() else {
             return;
         };
@@ -223,6 +230,10 @@ impl Workbench {
         let entry = &mut self.catalog.workspaces[index];
         entry.repos.extend(added);
         if self.workspace != Some(index) {
+            return;
+        }
+        if !activate {
+            cx.notify();
             return;
         }
         if self.opening.take().is_some() {
@@ -722,6 +733,12 @@ fn main() -> Result<()> {
                     window,
                     cx,
                     repository_add::open_init,
+                );
+                register_workbench_action::<repository_clone::CloneRepository>(
+                    &workbench,
+                    window,
+                    cx,
+                    repository_clone::open,
                 );
                 workbench
             })

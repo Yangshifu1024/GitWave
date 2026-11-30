@@ -12,7 +12,9 @@
       },
       "clone": {
         "dest_clear_failed": "Failed to clear the destination directory: {{error}}",
-        "dest_not_empty": "Clone destination is not empty: {{path}}"
+        "dest_not_empty": "Clone destination is not empty: {{path}}",
+        "dest_unavailable": "Could not prepare the clone destination: {{error}}",
+        "dest_partial": "Could not finish cloning into {{path}}. Files already copied remain there: {{error}}"
       },
       "ai": {
         "preview_expired": "This preview expired. Open the preview again.",

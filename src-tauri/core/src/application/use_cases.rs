@@ -465,7 +465,36 @@ pub fn clone_repo(
         cancel,
         auth.as_ref(),
     )?;
+    register_cloned_repo(ctx, workspace_id, dest_path)
+}
 
+/// Clone with the destination isolated from libgit2's failure cleanup.
+pub fn clone_repo_staged(
+    ctx: &AppContext,
+    workspace_id: String,
+    url: String,
+    dest_path: String,
+    on_progress: Option<
+        Box<dyn Fn(crate::infrastructure::git::repo_adapter::CloneProgress) + Send>,
+    >,
+    cancel: CancelFlag,
+    auth: Option<InlineAuth>,
+) -> Result<RepoRef> {
+    crate::infrastructure::git::repo_adapter::clone_to_destination(
+        &url,
+        &PathBuf::from(&dest_path),
+        on_progress,
+        cancel,
+        auth.as_ref(),
+    )?;
+    register_cloned_repo(ctx, workspace_id, dest_path)
+}
+
+fn register_cloned_repo(
+    ctx: &AppContext,
+    workspace_id: String,
+    dest_path: String,
+) -> Result<RepoRef> {
     let repo = RepoRef {
         id: new_repo_id(),
         workspace_id,
