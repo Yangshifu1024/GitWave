@@ -4,6 +4,10 @@ on:
   push:
     paths:
       - "src-gpui/**"
+      - "src/i18n/locales/**"
+      - "src-tauri/tauri.conf.json"
+      - "public/app-icon.png"
+      - "LICENSE"
       - "src-tauri/core/**"
       - "src-tauri/Cargo.toml"
       - "src-tauri/Cargo.lock"
@@ -12,6 +16,10 @@ on:
   pull_request:
     paths:
       - "src-gpui/**"
+      - "src/i18n/locales/**"
+      - "src-tauri/tauri.conf.json"
+      - "public/app-icon.png"
+      - "LICENSE"
       - "src-tauri/core/**"
       - "src-tauri/Cargo.toml"
       - "src-tauri/Cargo.lock"
@@ -51,7 +59,8 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake libclang-dev libasound2-dev libdbus-1-dev \
+          sudo apt-get install -y binutils clang cmake desktop-file-utils dpkg-dev \
+            libclang-dev libasound2-dev libdbus-1-dev \
             libfontconfig-dev libssl-dev libvulkan-dev libwayland-dev libx11-xcb-dev \
             libxkbcommon-x11-dev libzstd-dev
       - run: cargo fmt -- --check
@@ -62,3 +71,17 @@ jobs:
           NO_PROXY: 127.0.0.1
         run: cargo test --locked --manifest-path ../src-tauri/Cargo.toml --target-dir target -p gitwave-core repo_adapter::clone_
       - run: cargo build --locked
+        if: runner.os != 'Linux'
+      - name: Build Linux preview package
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --release --locked
+          ./packaging/build-deb.sh target/release/gitwave-gpui target/package
+      - name: Upload Linux preview package
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitwave-gpui-preview-deb
+          path: src-gpui/target/package/*.deb
+          if-no-files-found: error
+          compression-level: 0

@@ -1647,3 +1647,9 @@ Linux 使用隔离 HTTPS 清单通过启动提示、键盘 Enter 激活 Later、
 工作台改用 GPUI Kit 的客户端标题栏，把菜单和仓库操作按钮放入同一条 40 px 顶栏。菜单和工具组承担各自的点击命中，中央留白可拖动。窄窗收起 Files 文字并压缩操作组和工作区名称。Linux 自绘关闭按钮与系统关闭请求共用未提交改动守卫。macOS 左侧为系统红黄绿按钮保留位置。桌面回放工具按客户端边界计算截图和鼠标坐标。[标题栏](../../../src-gpui/src/main.rs) · [退出守卫](../../../src-gpui/src/quit_confirm.rs) · [桌面回放](capture-startup.py)
 
 Linux X11 客户端装饰回放通过拖动、双击最大化与还原、按钮最大化与还原、最小化、空工作台关闭，以及有未提交文件时的关闭确认。1024 × 768 窗口中三个窗口按钮可见。归一化后的 Workspace 菜单双端回放和 File → Exit 回归通过。GPUI 格式检查、构建、Clippy、40 项测试及 Linux `make check` 均通过。Windows、macOS 实机对照、Linux 按钮的 Tab 焦点和辅助技术名称，以及 Kit 在 macOS 遵循系统双击设置的差异留待验收。X11 不支持客户端装饰时由 Kit 回退到系统标题栏。[顶栏](linux-titlebar/gpui-client-decorated.png) · [最小尺寸](linux-titlebar/gpui-narrow.png) · [最大化](linux-titlebar/gpui-double-click-maximized.png) · [关闭确认](linux-titlebar/gpui-window-close-confirmation.png) · [回放数据](linux-titlebar/result.json) · [关闭回放数据](linux-titlebar/dirty-close-result.json)
+
+## 第二百一十九步 · Linux GPUI 预览 DEB
+
+预览包使用独立包名 `gitwave-gpui-preview` 和桌面标识 `desktop.gitwave.work.gpui-preview`。启动器用包内路径执行 `gitwave-gpui --preview-profile`。脚本按本机构建架构生成依赖和权限，随包附上日期数据、字体、图标和已核对的组件许可。GPUI preview 工作流配置了 Linux release 构建及 DEB 产物上传。运行文档注明仓库文件选择器需要对应的桌面 portal 后端。[打包脚本](../../../src-gpui/packaging/build-deb.sh) · [CI](../../../.github/workflows/gpui-preview.yml) · [运行文档](../../../src-gpui/README.md)
+
+Debian 13 amd64 用 debug 构建验过包元数据、桌面文件和安装路径。桌面回放将启动器的安装路径映射到解包目录，从该入口打开预览并经 File → Exit 退出。新预览 SQLite 通过 `quick_check`，稳定版数据库校验值一致。Linux `make check` 通过。release 产物、实际安装和发行签名交付待验收。[启动截图](linux-deb-preview/packaged-workbench.png) · [退出菜单](linux-deb-preview/packaged-exit.png) · [回放数据](linux-deb-preview/result.json)

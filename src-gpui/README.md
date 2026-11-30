@@ -12,6 +12,23 @@
 cargo run --locked --manifest-path src-gpui/Cargo.toml -- --preview-profile
 ```
 
+### Debian / Ubuntu 预览包
+
+GPUI preview 工作流的 Linux 构建提供 `gitwave-gpui-preview-deb` 产物。安装后在应用菜单选择 **GitWave GPUI Preview**，桌面入口会使用上面的独立预览档案。
+
+在目标架构的 Debian 或 Ubuntu 构建机上，安装 Rust 构建依赖和 `binutils`、`dpkg-dev`、`desktop-file-utils`、`python3`，然后从仓库根目录运行：
+
+```sh
+cargo build --release --locked --manifest-path src-gpui/Cargo.toml
+src-gpui/packaging/build-deb.sh src-gpui/target/release/gitwave-gpui src-gpui/target/package
+```
+
+用产物的实际路径运行 `sudo apt install ./gitwave-gpui-preview_0.12.2~gpui1_amd64.deb`。替换同一版本号的 CI 快照时用 `sudo apt install --reinstall ./gitwave-gpui-preview_0.12.2~gpui1_amd64.deb`。包名、桌面标识和档案目录均带预览标识，可与稳定版共存。
+
+仓库浏览按钮使用 XDG FileChooser 服务。安装精简桌面时，需要为 `xdg-desktop-portal` 提供匹配桌面环境的文件选择器后端。
+
+### 从 SQLite 副本启动
+
 使用已有测试 Workspace 回放时，可在 SQLite CLI 中打开 GitWave 的 `state.db`，执行 `.backup replay.db` 取得包含已提交 WAL 记录的副本，再传入副本的实际路径。副本中的路径仍指向本机仓库，Changes 的暂存与提交会写入对应的 Git index 和 refs。[测试数据与操作步骤](../docs/tasks/refactor-gpui-workbench/baseline.md)
 
 ```sh
