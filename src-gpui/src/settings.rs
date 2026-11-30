@@ -586,7 +586,9 @@ impl Render for Settings {
                                 .gap_2()
                                 .rounded(px(6.))
                                 .when(self.section == section, |button| {
-                                    button.bg(rgb(0xe0edf9)).text_color(rgb(0x006ec9))
+                                    button
+                                        .bg(rgb(crate::palette::selection()))
+                                        .text_color(rgb(crate::palette::accent()))
                                 })
                                 .hover(|button| button.bg(rgb(0xe0edf9)))
                                 .child(icon(glyph, 15.))

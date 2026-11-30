@@ -2133,3 +2133,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：删除标签对话框里的名称条原来是 `#f4f4f5`。原版这一层是画布色。档案是 tide 时，它应是 `#f4f6f8`。没有这项时是 `#ececee`，不再是 `#f4f4f5`。这一步先补上 `replay-tag`，点开 Tags，右键打开菜单，再点 Delete tag 打开确认框，然后按 Escape。没有点红色的 Delete。测完用 `git tag -d` 去掉这个临时标签。reflog 说明也是画布色，这一步没有打开。
 
 结果：名称条里没有文字的一段（418,394）–（779,397）。改之前 Tide 有 1448 个 `#f4f4f5`，没有 `#f4f6f8`。改之后同样是 1448 个 `#f4f6f8`，`#f4f4f5` 为 0。未设置调色板时改之前是 1448 个 `#f4f4f5`，改之后是 1448 个 `#ececee`。按 Escape 关掉对话框。`git tag` 测完是空的。分支仍是 main、recovery-eaeb70e、replay-wt。`submodule.vendor/replay.url` 仍是 `file:///tmp/gw-sub-src`。测完已删除这条外观记录。按下态 `#d2d2d4` 没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[改之前](linux-tide-tagchip/tide-before.png) · [Tide](linux-tide-tagchip/tide-after.png) · [画布色](linux-tide-tagchip/native-after.png)
+
+## 第二百九十步 · 浅色 Tide 的设置选中项
+
+场景：设置侧栏里当前选中的 General 原来是 `#e0edf9`，文字是 `#006ec9`。原版选中项是强调色以 10% 叠在表面上，文字用强调色。档案是 tide 时，底色应是 `#deeced`，文字是 `#1a8f8a`。没有这项时底色是 `#d5e2ef`，文字是 `#0485f7`。这一步按 Ctrl+, 打开设置，指针移开，再按 Escape。没有改自动刷新，也没有点检查更新。悬停仍是原来的 `#e0edf9`。代理模式卡片仍是原来的蓝。命令面板和钩子列表的选中底色也还是 `#e0edf9`，原版那两处是次表面，不在这一步。
+
+结果：General 行里没有文字的一段（216,178）–（382,185）。改之前 Tide 有 1336 个 `#e0edf9`，没有 `#deeced`。改之后同样是 1336 个 `#deeced`，`#e0edf9` 为 0。未设置调色板时改之前是 1336 个 `#e0edf9`，改之后是 1336 个 `#d5e2ef`。文字里整像素的 `#006ec9` 从 3 个变成 0。Tide 的强调色 `#1a8f8a` 在这一行多出 3 个，未设置调色板时 `#0485f7` 多出 3 个，其余笔画和周围混在一起。按 Escape 关掉设置。分支仍是 main、recovery-eaeb70e、replay-wt。`git tag` 仍是空的。`submodule.vendor/replay.url` 仍是 `file:///tmp/gw-sub-src`。测完已删除这条外观记录。按下态 `#d2d2d4` 没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[改之前](linux-tide-setrail/tide-before.png) · [Tide](linux-tide-setrail/tide-after.png) · [选中色](linux-tide-setrail/native-after.png)
