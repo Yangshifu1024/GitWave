@@ -361,6 +361,7 @@ impl Detail {
                         })
                         .into_any_element()
                 }),
+                None,
             ),
             Some(Err(error)) => div()
                 .p_3()

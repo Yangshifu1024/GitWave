@@ -225,14 +225,18 @@ impl Patch {
         self.unified.len()
     }
 
-    pub fn render(self: &Arc<Self>, split: bool) -> impl IntoElement + use<> {
+    pub fn render(
+        self: &Arc<Self>,
+        split: bool,
+        scroll: Option<&UniformListScrollHandle>,
+    ) -> AnyElement {
         let patch = Arc::clone(self);
         let count = if split {
             self.split.len()
         } else {
             self.unified.len()
         };
-        uniform_list("diff-lines", count, move |range: Range<usize>, _, _| {
+        let list = uniform_list("diff-lines", count, move |range: Range<usize>, _, _| {
             let rows = if split { &patch.split } else { &patch.unified };
             range
                 .map(|i| {
@@ -264,7 +268,19 @@ impl Patch {
                 })
                 .collect()
         })
-        .size_full()
+        .size_full();
+        let Some(scroll) = scroll else {
+            return list.into_any_element();
+        };
+        div()
+            .size_full()
+            .relative()
+            .child(list.track_scroll(scroll))
+            .child(crate::ui::vertical_scrollbar(
+                "history-diff-scrollbar",
+                scroll,
+            ))
+            .into_any_element()
     }
 }
 
@@ -274,8 +290,9 @@ pub fn viewer(
     staged: Option<bool>,
     split: bool,
     toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    scroll: Option<&UniformListScrollHandle>,
 ) -> AnyElement {
-    viewer_with_notice(preview, path, staged, split, toggle, None)
+    viewer_with_notice(preview, path, staged, split, toggle, None, scroll)
 }
 
 pub fn viewer_with_notice(
@@ -285,6 +302,7 @@ pub fn viewer_with_notice(
     split: bool,
     toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     notice: Option<AnyElement>,
+    scroll: Option<&UniformListScrollHandle>,
 ) -> AnyElement {
     use crate::history::icon;
     let custom_notice = notice.is_some();
@@ -342,7 +360,7 @@ pub fn viewer_with_notice(
         .children(notice)
         .child(div().flex_1().min_h_0().child(match &preview.images {
             Some(images) => images.clone().into_any_element(),
-            None => preview.render(split).into_any_element(),
+            None => preview.render(split, scroll),
         }))
         .into_any_element()
 }

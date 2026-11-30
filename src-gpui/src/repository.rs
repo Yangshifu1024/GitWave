@@ -2343,6 +2343,7 @@ impl RepoView {
                     v.side_by_side = !v.side_by_side;
                     cx.notify();
                 }),
+                None,
             ),
             (Some(_), None) => div().p_3().child("Loading…").into_any_element(),
             _ => div()

@@ -1,6 +1,6 @@
 //! Shared workbench controls used in native dialogs and revision tools.
 use gpui_kit::{
-    base::Button,
+    base::{Button, Scrollbar, ScrollbarHandle, ScrollbarMode},
     component::{
         WindowExt,
         dialog::{Dialog, DialogButtonProps, DialogEntrance},
@@ -20,6 +20,20 @@ pub(crate) fn open_dialog(
     window.open_dialog(cx, move |dialog, window, cx| {
         build(dialog, window, cx).entrance(DialogEntrance::Fade)
     });
+}
+
+pub(crate) fn vertical_scrollbar(id: &'static str, handle: &(impl ScrollbarHandle + Clone)) -> Div {
+    div().absolute().inset_0().child(
+        Scrollbar::vertical(handle)
+            .id(id)
+            .mode(ScrollbarMode::Always)
+            .viewport_from_layout()
+            .styles(|styles| {
+                styles
+                    .track(|track| track.width(px(10.)))
+                    .thumb(|thumb| thumb.width(px(6.)).radius(px(3.)).bg(rgb(0xb9b9bd)))
+            }),
+    )
 }
 
 pub fn copy_and_report(text: String, cx: &mut App) {

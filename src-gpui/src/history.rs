@@ -696,7 +696,7 @@ impl History {
                     } else {
                         size.height
                     };
-                    uniform_list(
+                    let list = uniform_list(
                         "history",
                         count + usize::from(has_footer),
                         cx.processor(move |view, range: std::ops::Range<usize>, window, cx| {
@@ -718,8 +718,10 @@ impl History {
                     )
                     .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
                     .track_scroll(&view.scroll)
-                    .w_full()
-                    .h(height)
+                    .size_full();
+                    div().relative().w_full().h(height).child(list).child(
+                        crate::ui::vertical_scrollbar("history-commits-scrollbar", &view.scroll),
+                    )
                 }))
                 .size_full(),
             )
@@ -809,13 +811,13 @@ impl History {
                     .flex_1()
                     .min_h_0()
                     .child(if self.layout.read(cx).focused {
-                        self.diff(cx)
+                        self.diff(window, cx)
                     } else {
                         split::panes(
                             Divider::Files,
                             &self.layout,
-                            self.file_tree(details.files.len(), cx),
-                            self.diff(cx),
+                            self.file_tree(details.files.len(), window, cx),
+                            self.diff(window, cx),
                             window,
                             cx,
                         )
@@ -825,7 +827,16 @@ impl History {
             .into_any_element()
     }
 
-    fn file_tree(&self, count: usize, cx: &Context<Self>) -> impl IntoElement + use<> {
+    fn file_tree(
+        &self,
+        count: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let scroll = window
+            .use_keyed_state("history-files-scroll", cx, |_, _| ScrollHandle::new())
+            .read(cx)
+            .clone();
         let files = self.tree.rows(&self.expanded).into_iter().map(|entry| {
             let path = entry.path;
             let folder = entry.directory;
@@ -951,16 +962,26 @@ impl History {
             .child(heading)
             .child(
                 div()
-                    .id("files")
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .py_1()
-                    .overflow_y_scroll()
-                    .children(files),
+                    .child(
+                        div()
+                            .id("files")
+                            .size_full()
+                            .py_1()
+                            .overflow_y_scroll()
+                            .track_scroll(&scroll)
+                            .children(files),
+                    )
+                    .child(crate::ui::vertical_scrollbar(
+                        "history-files-scrollbar",
+                        &scroll,
+                    )),
             )
     }
 
-    fn diff(&self, cx: &Context<Self>) -> AnyElement {
+    fn diff(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if let Some(error) = &self.preview_error {
             return div().p_2().child(error.clone()).into_any_element();
         }
@@ -974,15 +995,29 @@ impl History {
                 })
                 .into_any_element();
         };
+        let file = self.file.clone().unwrap_or_default();
+        let scroll = window
+            .use_keyed_state(
+                SharedString::from(format!(
+                    "history-diff-scroll/{}/{}",
+                    self.selected.as_deref().unwrap_or_default(),
+                    file
+                )),
+                cx,
+                |_, _| UniformListScrollHandle::new(),
+            )
+            .read(cx)
+            .clone();
         crate::diff::viewer(
             preview,
-            self.file.clone().unwrap_or_default(),
+            file,
             None,
             self.split,
             cx.listener(|view, _, _, cx| {
                 view.split = !view.split;
                 cx.notify();
             }),
+            Some(&scroll),
         )
     }
 }

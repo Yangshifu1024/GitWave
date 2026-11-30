@@ -470,27 +470,41 @@ fn pane(id: &'static str, missing: &'static str, value: &Pane) -> Div {
 }
 
 impl Render for ImageDiff {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let side_by_side =
             !matches!(self.old.pane, Pane::Missing) && !matches!(self.new.pane, Pane::Missing);
         let old = pane("old", "added", &self.old.pane);
         let new = pane("new", "deleted", &self.new.pane).when(side_by_side, |pane| {
             pane.border_l_1().border_color(rgb(0xdbdbdd))
         });
+        let scroll = window
+            .use_keyed_state("image-diff-scroll", cx, |_, _| ScrollHandle::new())
+            .read(cx)
+            .clone();
         div()
-            .id("image-diff")
-            .overflow_y_scroll()
+            .relative()
             .size_full()
             .child(
                 div()
-                    .flex()
-                    .text_color(rgb(0x68686d))
-                    .border_b_1()
-                    .border_color(rgb(0xdbdbdd))
-                    .when(!side_by_side, |d| d.flex_col())
-                    .child(old)
-                    .child(new),
+                    .id("image-diff")
+                    .overflow_y_scroll()
+                    .track_scroll(&scroll)
+                    .size_full()
+                    .child(
+                        div()
+                            .flex()
+                            .text_color(rgb(0x68686d))
+                            .border_b_1()
+                            .border_color(rgb(0xdbdbdd))
+                            .when(!side_by_side, |d| d.flex_col())
+                            .child(old)
+                            .child(new),
+                    ),
             )
+            .child(crate::ui::vertical_scrollbar(
+                "image-diff-scrollbar",
+                &scroll,
+            ))
     }
 }
 

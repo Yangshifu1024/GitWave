@@ -389,7 +389,7 @@ impl Render for Compare {
             div()
                 .h(px((patch.unified_rows() as f32 * 20.).clamp(40., 560.)))
                 .min_h_0()
-                .child(patch.render(false)),
+                .child(patch.render(false, None)),
         )
     }
 }

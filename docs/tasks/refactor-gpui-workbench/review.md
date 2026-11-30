@@ -1619,3 +1619,9 @@ Linux 回放使用实际发布清单确认 v0.12.2 显示已是最新版，并�
 ## 第二百一十三步 · GPUI 对话框 Fade 入场
 
 全部 39 处应用内对话框入口通过同一函数选用 GPUI Kit 的 `DialogEntrance::Fade`，覆盖设置、命令面板、表单、提示和确认框。Kit 默认使用 180 毫秒过渡，退出沿用同一过渡，减少动态效果时直接显示。Linux 逐帧回放在 Settings 和命令面板采到了最终位置上的中间透明度帧，Esc 关闭正常。未提交改动退出回放、Linux `make check`、GPUI 构建、Clippy 和 39 项测试通过。[统一入口](../../../src-gpui/src/ui.rs) · [Settings](linux-dialog-fade/settings-entrance.png) · [命令面板](linux-dialog-fade/command-palette-entrance.png) · [回放数据](linux-dialog-fade/result.json)
+
+## 第二百一十四步 · GPUI History 垂直滚动条
+
+为 History 提交列表、改动文件列表、文本 Diff 和共享图片 Diff 的可滚动区域绑定 GPUI Kit 滚动条。各区域使用自己的句柄和控件标识，溢出时常驻显示，无溢出时隐藏。提交和文本行继续使用虚拟列表。[History](../../../src-gpui/src/history.rs) · [文本 Diff](../../../src-gpui/src/diff.rs) · [图片 Diff](../../../src-gpui/src/image_diff.rs)
+
+Linux 回放用含 49 条提交、62 个改动文件、150 行文本和高图的测试仓库验证。滑块可以拖到最早提交、最后一个文件、最后一行和图片底部。文件列表与文本 Diff 独立滚动，选中短 Diff 后滑块隐藏。只读数据库副本的校验值一致。Linux `make check`、GPUI 格式检查、构建、Clippy 和 39 项测试通过。macOS 和 Windows 的桌面视觉对照待执行。[滑块显示](linux-history-scrollbars/gpui-graph-thumb-visible.png) · [文本末行](linux-history-scrollbars/gpui-diff-end.png) · [文件末项](linux-history-scrollbars/gpui-files-end.png) · [短 Diff](linux-history-scrollbars/gpui-short-diff.png) · [图片底部](linux-history-scrollbars/gpui-image-diff-end.png) · [最早提交](linux-history-scrollbars/gpui-last-commit.png) · [回放数据](linux-history-scrollbars/result.json)
