@@ -416,7 +416,7 @@ impl Panel {
                             .py_1()
                             .rounded(px(6.))
                             .border_1()
-                            .border_color(rgb(0xdbdbdd))
+                            .border_color(rgb(crate::palette::border()))
                             .child(
                                 div()
                                     .min_w_0()

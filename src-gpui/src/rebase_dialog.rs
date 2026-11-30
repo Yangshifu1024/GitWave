@@ -302,7 +302,7 @@ impl Render for Form {
             .gap_1()
             .p_1()
             .border_1()
-            .border_color(rgb(0xdbdbdd))
+            .border_color(rgb(crate::palette::border()))
             .rounded_md()
             .overflow_y_scroll()
             .max_h(window.viewport_size().height * 0.48);

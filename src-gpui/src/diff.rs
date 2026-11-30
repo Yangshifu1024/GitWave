@@ -314,7 +314,7 @@ pub fn viewer_with_notice(
         .items_center()
         .gap_2()
         .border_b_1()
-        .border_color(rgb(0xdbdbdd))
+        .border_color(rgb(crate::palette::border()))
         .bg(rgb(crate::palette::elevated()))
         .child(div().min_w_0().flex_1().truncate().child(path))
         .when_some(staged, |bar, staged| {

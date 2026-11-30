@@ -42,7 +42,7 @@ pub fn toolbar(
         .items_center()
         .gap_1()
         .border_b_1()
-        .border_color(rgb(0xdbdbdd))
+        .border_color(rgb(crate::palette::border()))
         .child(
             button(
                 "Use as comparison base",

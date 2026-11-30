@@ -2774,7 +2774,9 @@ impl RepoView {
                     .flex()
                     .flex_col()
                     .when(!staged, |section| {
-                        section.border_b_1().border_color(rgb(0xdbdbdd))
+                        section
+                            .border_b_1()
+                            .border_color(rgb(crate::palette::border()))
                     })
                     .on_key_down(cx.listener(move |v, e: &KeyDownEvent, w, cx| {
                         let mods = e.keystroke.modifiers;

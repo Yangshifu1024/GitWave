@@ -164,7 +164,7 @@ pub fn header(
         .px_3()
         .py(px(6.))
         .border_b_1()
-        .border_color(rgb(0xdbdbdd))
+        .border_color(rgb(crate::palette::border()))
         .bg(rgb(crate::palette::elevated()))
         .child(
             div()

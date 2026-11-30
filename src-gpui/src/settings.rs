@@ -572,7 +572,7 @@ impl Render for Settings {
                     .gap_1()
                     .pr_2()
                     .border_r_1()
-                    .border_color(rgb(0xdbdbdd))
+                    .border_color(rgb(crate::palette::border()))
                     .children(sections.into_iter().enumerate().map(
                         |(index, (section, label, glyph))| {
                             gpui_kit::base::Button::new(("settings-section", index))

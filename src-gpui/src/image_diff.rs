@@ -475,7 +475,8 @@ impl Render for ImageDiff {
             !matches!(self.old.pane, Pane::Missing) && !matches!(self.new.pane, Pane::Missing);
         let old = pane("old", "added", &self.old.pane);
         let new = pane("new", "deleted", &self.new.pane).when(side_by_side, |pane| {
-            pane.border_l_1().border_color(rgb(0xdbdbdd))
+            pane.border_l_1()
+                .border_color(rgb(crate::palette::border()))
         });
         let scroll = window
             .use_keyed_state("image-diff-scroll", cx, |_, _| ScrollHandle::new())
@@ -495,7 +496,7 @@ impl Render for ImageDiff {
                             .flex()
                             .text_color(rgb(0x68686d))
                             .border_b_1()
-                            .border_color(rgb(0xdbdbdd))
+                            .border_color(rgb(crate::palette::border()))
                             .when(!side_by_side, |d| d.flex_col())
                             .child(old)
                             .child(new),

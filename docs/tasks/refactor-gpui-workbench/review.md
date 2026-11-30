@@ -2103,3 +2103,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：工具栏右侧的 Stash、Fetch、Pull、Push，以及终端和编辑器按钮，原来的边是 `#dbdbdd`。原版这一层是分隔线。档案是 tide 时，它应是 `#d5dce2`。没有这项时仍是 `#dbdbdd`。这一步不点击按钮。对话框、输入框和复选框上还写着 `#dbdbdd` 的边不在这一步。
 
 结果：工具栏右侧区域（700,0）–（1200,16）。改之前 Tide 有 374 个 `#dbdbdd`，没有 `#d5dce2`。改之后同样是 374 个 `#d5dce2`，`#dbdbdd` 为 0。未设置调色板时改之后仍是 374 个 `#dbdbdd`，没有 `#d5dce2`。没有点击。分支仍是 main、recovery-eaeb70e、replay-wt。`submodule.vendor/replay.url` 仍是 `file:///tmp/gw-sub-src`。测完已删除这条外观记录。按下态 `#d2d2d4` 没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[改之前](linux-tide-toolbar/tide-before.png) · [Tide](linux-tide-toolbar/tide-after.png) · [原来的灰](linux-tide-toolbar/native-after.png)
+
+## 第二百八十五步 · 浅色 Tide 的菜单分隔线
+
+场景：分支菜单里名称和操作之间的分隔线原来是 `#dbdbdd`。原版这一层是分隔线。档案是 tide 时，它应是 `#d5dce2`。没有这项时仍是 `#dbdbdd`。这一步打开分支菜单后按 Escape，不点菜单项。同一分隔线也接到差异工具栏、提交标题、历史文件标题、变更区分隔、图片差异、钩子空点、LFS 行、reflog 卡片、修订栏、设置侧栏和变基列表。输入框、复选框和设置图标格仍是原来的 `#dbdbdd`。
+
+结果：分隔线在 y=326、x 从 123 到 274。改之前 Tide 有 152 个 `#dbdbdd`，没有 `#d5dce2`。改之后同样是 152 个 `#d5dce2`，`#dbdbdd` 为 0。未设置调色板时改之后仍是 152 个 `#dbdbdd`，没有 `#d5dce2`。按 Escape 关掉菜单，没有点 Delete。分支仍是 main、recovery-eaeb70e、replay-wt。`submodule.vendor/replay.url` 仍是 `file:///tmp/gw-sub-src`。测完已删除这条外观记录。差异、提交和设置这一步没有打开。按下态 `#d2d2d4` 没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[改之前](linux-tide-separator/tide-before.png) · [Tide](linux-tide-separator/tide-after.png) · [原来的灰](linux-tide-separator/native-after.png)

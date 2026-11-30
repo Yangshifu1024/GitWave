@@ -918,7 +918,7 @@ impl History {
             .justify_between()
             .gap_1()
             .border_b_1()
-            .border_color(rgb(0xdbdbdd))
+            .border_color(rgb(crate::palette::border()))
             .text_color(rgb(crate::palette::text_secondary()))
             .child(
                 div()

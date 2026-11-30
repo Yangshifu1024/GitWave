@@ -418,7 +418,7 @@ impl Panel {
                             .rounded_full()
                             .when(hook.exists, |dot| dot.bg(rgb(0x1f7a3a)))
                             .when(!hook.exists, |dot| {
-                                dot.border_1().border_color(rgb(0xdbdbdd))
+                                dot.border_1().border_color(rgb(crate::palette::border()))
                             }),
                     )
                     .child(

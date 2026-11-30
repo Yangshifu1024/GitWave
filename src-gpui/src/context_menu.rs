@@ -368,7 +368,14 @@ impl<const N: usize> Menu<N> {
                         .font_weight(FontWeight::MEDIUM)
                         .child(div().truncate().child(label)),
                 )
-                .child(div().mx_2().mt_1().mb(px(6.)).h(px(1.)).bg(rgb(0xdbdbdd)))
+                .child(
+                    div()
+                        .mx_2()
+                        .mt_1()
+                        .mb(px(6.))
+                        .h(px(1.))
+                        .bg(rgb(crate::palette::border())),
+                )
             })
             .children(items.into_iter().enumerate().flat_map(|(i, item)| {
                 let apply = apply.clone();
@@ -391,7 +398,7 @@ impl<const N: usize> Menu<N> {
                         .mx(separator_inset)
                         .my(separator_padding)
                         .h(px(1.))
-                        .bg(rgb(0xdbdbdd))
+                        .bg(rgb(crate::palette::border()))
                         .into_any_element()
                 });
                 let row = div()
