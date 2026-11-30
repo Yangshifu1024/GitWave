@@ -1,0 +1,10 @@
+{
+  "platform": "Linux / X11 with isolated fixture profile",
+  "git_credentials": "Disposable git credential helper and unavailable test keyring",
+  "gpui": {
+    "cached_fixture_credential_from_helper_works": true,
+    "helper_approval_failure_is_reported_by_owning_clone": true,
+    "catalog_and_checkout_are_committed_despite_storage_warning": true,
+    "stable_database_unchanged": true
+  }
+}

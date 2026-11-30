@@ -38,7 +38,9 @@ use crate::infrastructure::git::conflict::{
     is_merge_in_progress as infra_merge_in_progress, list_conflicts as infra_list_conflicts,
     resolve_conflict as infra_resolve_conflict, ConflictFile, ConflictSides,
 };
-use crate::infrastructure::git::credentials::InlineAuth;
+use crate::infrastructure::git::credentials::{
+    CredentialStorageOutcome, CredentialStorageSlot, InlineAuth,
+};
 use crate::infrastructure::git::diff::{
     diff_commit_vs_parent as infra_diff_commit_vs_parent,
     diff_commit_vs_parent_files as infra_diff_commit_vs_parent_files,
@@ -479,15 +481,18 @@ pub fn clone_repo_staged(
     >,
     cancel: CancelFlag,
     auth: Option<InlineAuth>,
-) -> Result<RepoRef> {
-    crate::infrastructure::git::repo_adapter::clone_to_destination(
+) -> (Result<RepoRef>, Option<CredentialStorageOutcome>) {
+    let storage = CredentialStorageSlot::new();
+    let result = crate::infrastructure::git::repo_adapter::clone_to_destination(
         &url,
         &PathBuf::from(&dest_path),
         on_progress,
         cancel,
         auth.as_ref(),
-    )?;
-    register_cloned_repo(ctx, workspace_id, dest_path)
+        storage.clone(),
+    )
+    .and_then(|()| register_cloned_repo(ctx, workspace_id, dest_path));
+    (result, storage.take())
 }
 
 fn register_cloned_repo(

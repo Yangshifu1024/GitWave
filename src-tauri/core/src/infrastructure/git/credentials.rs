@@ -80,6 +80,10 @@ impl CredentialStorageSlot {
         }
     }
 
+    fn record_for(operation: Option<&Self>, outcome: CredentialStorageOutcome) {
+        operation.unwrap_or(&STORAGE_SLOT).record(outcome);
+    }
+
     /// Take (and clear) the recorded outcome, if any. Empty means the
     /// operation neither approved nor rejected a credential.
     #[must_use]
@@ -442,6 +446,7 @@ pub struct GitCredentialHelper {
     url: String,
     fill: Arc<Mutex<FillOnce>>,
     cancel: Option<Arc<AtomicBool>>,
+    storage: Option<CredentialStorageSlot>,
 }
 
 impl GitCredentialHelper {
@@ -451,6 +456,7 @@ impl GitCredentialHelper {
             url,
             fill: Arc::new(Mutex::new(FillOnce::new())),
             cancel: None,
+            storage: None,
         }
     }
 
@@ -460,6 +466,11 @@ impl GitCredentialHelper {
     #[must_use]
     pub fn with_cancel(mut self, cancel: Option<Arc<AtomicBool>>) -> Self {
         self.cancel = cancel;
+        self
+    }
+
+    pub(super) fn with_storage(mut self, storage: Option<CredentialStorageSlot>) -> Self {
+        self.storage = storage;
         self
     }
 
@@ -514,7 +525,7 @@ impl CredentialProvider for GitCredentialHelper {
 
     fn approve(&self) {
         if let Some((user, pass)) = self.helper_answer() {
-            remember_credential(&self.url, &user, &pass);
+            remember_credential(&self.url, &user, &pass, self.storage.as_ref());
         }
     }
 
@@ -603,6 +614,7 @@ pub struct InlineCredentialProvider {
     password: String,
     remember: bool,
     remote_origin: Option<String>,
+    storage: Option<CredentialStorageSlot>,
 }
 
 impl InlineCredentialProvider {
@@ -613,7 +625,13 @@ impl InlineCredentialProvider {
             password: auth.password.clone(),
             remember: auth.remember,
             remote_origin: auth.remote_origin.clone(),
+            storage: None,
         }
+    }
+
+    pub(super) fn with_storage(mut self, storage: Option<CredentialStorageSlot>) -> Self {
+        self.storage = storage;
+        self
     }
 
     fn build_callbacks(&self) -> RemoteCallbacks<'_> {
@@ -655,7 +673,12 @@ impl CredentialProvider for InlineCredentialProvider {
 
     fn approve(&self) {
         if self.remember {
-            remember_credential(&self.url, &self.username, &self.password);
+            remember_credential(
+                &self.url,
+                &self.username,
+                &self.password,
+                self.storage.as_ref(),
+            );
         }
     }
 
@@ -825,10 +848,10 @@ fn remember_vault(url: &str) -> Option<(String, String)> {
 /// helper's answer, and the difference is only reported to the UI. A
 /// no-op-keyring write (the vault already holds exactly this credential)
 /// keeps per-fetch approves from churning the OS keychain.
-fn remember_credential(url: &str, user: &str, pass: &str) {
+fn remember_credential(url: &str, user: &str, pass: &str, storage: Option<&CredentialStorageSlot>) {
     let helper = notify_helper("approve", url, user, pass);
     let vault_stored = store_in_vault(url, user, pass);
-    STORAGE_SLOT.record(map_storage_outcome(helper, vault_stored));
+    CredentialStorageSlot::record_for(storage, map_storage_outcome(helper, vault_stored));
 }
 
 /// The UI-facing classification: the helper's word only counts when it says
@@ -1589,5 +1612,24 @@ mod tests {
         // The recorded outcome must be consumed exactly once; a sticky slot
         // would replay stale outcomes on every later sync operation.
         assert!(slot.take().is_none());
+    }
+
+    #[test]
+    fn overlapping_storage_outcomes_are_read_from_their_own_slots() {
+        let first = CredentialStorageSlot::new();
+        let second = CredentialStorageSlot::new();
+        CredentialStorageSlot::record_for(Some(&first), CredentialStorageOutcome::Failed);
+        CredentialStorageSlot::record_for(Some(&second), CredentialStorageOutcome::Fallback);
+
+        assert!(matches!(
+            second.take(),
+            Some(CredentialStorageOutcome::Fallback)
+        ));
+        assert!(matches!(
+            first.take(),
+            Some(CredentialStorageOutcome::Failed)
+        ));
+        assert!(first.take().is_none());
+        assert!(second.take().is_none());
     }
 }

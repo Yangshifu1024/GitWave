@@ -4,9 +4,7 @@ use gitwave_core::{
     application::{AppContext, sync_ops, use_cases::clone_repo_staged},
     domain::error_codes::git::SYNC_CANCELLED,
     infrastructure::git::{
-        credentials::{CredentialStorageOutcome, drain_storage_outcome},
-        remote::CancelFlag,
-        repo_adapter::CloneProgress,
+        credentials::CredentialStorageOutcome, remote::CancelFlag, repo_adapter::CloneProgress,
     },
 };
 use gpui_kit::{
@@ -247,7 +245,7 @@ impl Form {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(update);
             });
-            let result = clone_repo_staged(
+            clone_repo_staged(
                 &core,
                 worker_workspace,
                 url,
@@ -255,8 +253,7 @@ impl Form {
                 Some(handler),
                 worker_cancel,
                 None,
-            );
-            (result, drain_storage_outcome())
+            )
         });
         let progress_cancel = cancel.clone();
         let animation = cx.spawn_in(window, async move |form, cx| {

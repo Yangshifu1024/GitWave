@@ -18,8 +18,8 @@ use serde::Serialize;
 use crate::domain::error::{AppError, ErrorCode, ErrorParams, Result};
 use crate::domain::error_codes as codes;
 use crate::infrastructure::git::credentials::{
-    http_credential_origin, run_with_credentials, CredentialProvider, GitCredentialHelper,
-    InlineAuth, InlineCredentialProvider, SshAgentCredential,
+    http_credential_origin, run_with_credentials, CredentialProvider, CredentialStorageSlot,
+    GitCredentialHelper, InlineAuth, InlineCredentialProvider, SshAgentCredential,
 };
 
 /// Shared cancellation flag for one network sync operation. The command
@@ -74,11 +74,19 @@ fn map_git_err(e: git2::Error) -> AppError {
     }
 }
 
-fn provider_for_url(url: &str, cancel: Option<CancelFlag>) -> Arc<dyn CredentialProvider> {
+fn provider_for_url(
+    url: &str,
+    cancel: Option<CancelFlag>,
+    storage: Option<CredentialStorageSlot>,
+) -> Arc<dyn CredentialProvider> {
     if url.starts_with("git@") || url.starts_with("ssh://") {
         Arc::new(SshAgentCredential::new())
     } else {
-        Arc::new(GitCredentialHelper::new(url.to_string()).with_cancel(cancel))
+        Arc::new(
+            GitCredentialHelper::new(url.to_string())
+                .with_cancel(cancel)
+                .with_storage(storage),
+        )
     }
 }
 
@@ -90,11 +98,20 @@ pub(super) fn provider_for_operation(
     cancel: Option<CancelFlag>,
     auth: Option<&InlineAuth>,
 ) -> Arc<dyn CredentialProvider> {
+    provider_for_operation_in(url, cancel, auth, None)
+}
+
+pub(super) fn provider_for_operation_in(
+    url: &str,
+    cancel: Option<CancelFlag>,
+    auth: Option<&InlineAuth>,
+    storage: Option<CredentialStorageSlot>,
+) -> Arc<dyn CredentialProvider> {
     match auth {
         Some(a) if url.starts_with("http") => {
-            Arc::new(InlineCredentialProvider::new(url.to_string(), a))
+            Arc::new(InlineCredentialProvider::new(url.to_string(), a).with_storage(storage))
         }
-        _ => provider_for_url(url, cancel),
+        _ => provider_for_url(url, cancel, storage),
     }
 }
 

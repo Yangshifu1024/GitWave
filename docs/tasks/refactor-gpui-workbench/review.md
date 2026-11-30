@@ -1397,3 +1397,11 @@ GPUI 将传输放在专用临时目录，Unix 上以 0700 创建该目录。新�
 Linux 原版与 GPUI 均通过工作区门槛、取消、非空目录保护、更改目标后重试、全新目录与已有空目录的克隆对照。仓库 HEAD 和检出文件与来源一致，活动仓库记录成功写入。GPUI 的环回 Git 夹具保持连接空闲，取消后下一次克隆先于旧连接完成。目标中并发写入的文件保留，释放连接后临时目录清理完成。慢速环回传输显示了对象、增量和字节计数，克隆后的提交和二进制文件与来源相同。超时沿用同一请求归属，180 秒的实机计时、系统选择器与三端系统验证待执行。[回放数据](linux-repository-clone/result.json) · [取消后恢复](linux-repository-clone/gpui-cancel-releases-foreground.png) · [传输计数](linux-repository-clone/gpui-observed-transfer-counts.png)
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、516 项 Core 测试和 35 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
+
+## 第一百七十八步 · 隔离 Clone 的凭证存储反馈
+
+每次 GPUI Clone 创建自己的凭证存储结果，随当前请求的仓库结果一起返回。系统凭证助手和应用内凭证提供器共用这个请求内的结果。前一次请求在取消或超时后仍可能收尾，结果继续留在它自己的请求里。现有 Tauri 命令及其他同步入口保留原事件路径。[GPUI 结果处理](../../../src-gpui/src/repository_clone.rs) · [共享存储结果](../../../src-tauri/core/src/infrastructure/git/credentials.rs)
+
+Linux 环回 HTTP 仓库使用独立的凭证助手夹具完成认证和克隆。凭证助手返回存储错误，测试 keyring 不可用，GPUI 在成功检出并激活仓库后显示对应提示。提交、检出文件、目录库和稳定版档案校验通过。Core 增加交错读取两次凭证存储结果的回归测试。[Linux 回放](linux-clone-credential-storage/result.json) · [成功克隆与存储提示](linux-clone-credential-storage/gpui-clone-saved-with-credential-warning.png)
+
+认证弹窗和重试仍待接入。评审确认重定向后 libgit2 的凭证回调可能仍接收原始 URL，待传输层校验实际服务器来源，并绑定重试前后的目标目录身份。Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、517 项 Core 测试和 35 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。

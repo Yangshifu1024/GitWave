@@ -1,5 +1,5 @@
 //! Keep libgit2's recursive failure cleanup inside an app-owned directory.
-use super::{clone_remote, CancelFlag, CloneProgress, InlineAuth};
+use super::{clone_remote_in, CancelFlag, CloneProgress, CredentialStorageSlot, InlineAuth};
 use crate::domain::{
     error::{AppError, Result},
     error_codes::{
@@ -20,6 +20,7 @@ pub(crate) fn clone_to_destination(
     on_progress: Option<Box<dyn Fn(CloneProgress) + Send>>,
     cancel: CancelFlag,
     auth: Option<&InlineAuth>,
+    storage: CredentialStorageSlot,
 ) -> Result<()> {
     check_cancel(&cancel)?;
     let destination = Destination::prepare(destination)?;
@@ -34,7 +35,14 @@ pub(crate) fn clone_to_destination(
         .tempdir_in(destination.staging_parent())
         .map_err(unavailable)?;
     let repository = stage.path().join("repository");
-    clone_remote(url, &repository, on_progress, Some(cancel.clone()), auth)?;
+    clone_remote_in(
+        url,
+        &repository,
+        on_progress,
+        Some(cancel.clone()),
+        auth,
+        Some(storage),
+    )?;
     check_cancel(&cancel)?;
     destination.publish(&repository)
 }
@@ -377,8 +385,15 @@ mod tests {
         let cancel = CancelFlag::default();
         cancel.store(true, Ordering::Relaxed);
 
-        let error =
-            clone_to_destination("unused", &parent.join("chosen"), None, cancel, None).unwrap_err();
+        let error = clone_to_destination(
+            "unused",
+            &parent.join("chosen"),
+            None,
+            cancel,
+            None,
+            CredentialStorageSlot::new(),
+        )
+        .unwrap_err();
         assert_eq!(error.code(), SYNC_CANCELLED);
         assert!(!parent.exists());
     }

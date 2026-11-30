@@ -13,8 +13,12 @@ use git2::{build::RepoBuilder, Repository, RepositoryInitOptions};
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
 
-use super::credentials::{redacted_url, run_with_credentials, CredentialProvider, InlineAuth};
-use super::remote::{attach_auto_proxy, cancelled_if_flagged, provider_for_operation, CancelFlag};
+use super::credentials::{
+    redacted_url, run_with_credentials, CredentialProvider, CredentialStorageSlot, InlineAuth,
+};
+use super::remote::{
+    attach_auto_proxy, cancelled_if_flagged, provider_for_operation_in, CancelFlag,
+};
 
 mod clone_destination;
 pub(crate) use clone_destination::clone_to_destination;
@@ -62,7 +66,18 @@ pub fn clone_remote(
     cancel: Option<CancelFlag>,
     auth: Option<&InlineAuth>,
 ) -> Result<()> {
-    let provider = provider_for_operation(url, cancel.clone(), auth);
+    clone_remote_in(url, dest, on_progress, cancel, auth, None)
+}
+
+fn clone_remote_in(
+    url: &str,
+    dest: &Path,
+    on_progress: Option<Box<dyn Fn(CloneProgress) + Send>>,
+    cancel: Option<CancelFlag>,
+    auth: Option<&InlineAuth>,
+    storage: Option<CredentialStorageSlot>,
+) -> Result<()> {
+    let provider = provider_for_operation_in(url, cancel.clone(), auth, storage);
     clone_with_creds(url, dest, provider, on_progress, cancel)
 }
 
