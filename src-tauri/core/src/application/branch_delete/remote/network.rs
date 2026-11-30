@@ -5,9 +5,9 @@ use git2::{ErrorCode, Repository};
 use same_file::Handle;
 
 use super::{
-    check_cancel, delete_failed, filesystem_error, lock_source_config, owns_tracking_ref,
-    read_target, remote_changed, remote_delete_config_supported, remove_matching_tracking_ref,
-    resolve_history_remote_ref, tracks_branch, BranchTarget, HistoryRemoteRef,
+    check_cancel, filesystem_error, lock_source_config, owns_tracking_ref, read_target,
+    remote_changed, remote_delete_config_supported, remove_matching_tracking_ref, tracks_branch,
+    BranchTarget, HistoryRemoteRef,
 };
 use crate::{
     application::use_cases::{selected_repo_path, workspace_sync_lock, AppContext},
@@ -18,7 +18,7 @@ use crate::{
     },
 };
 
-pub struct HistoryNetworkDeletePlan {
+pub(super) struct HistoryNetworkDeletePlan {
     workspace: String,
     repo_id: String,
     path: String,
@@ -28,39 +28,31 @@ pub struct HistoryNetworkDeletePlan {
     push_url: String,
 }
 
-pub fn prepare_history_network_remote_delete(
-    ctx: &AppContext,
-    workspace: &str,
-    repo_id: &str,
-    displayed: &str,
-    tip: &str,
-) -> Result<HistoryNetworkDeletePlan> {
-    let path = selected_repo_path(ctx, workspace, repo_id)?;
-    let repo = ctx.open_repo(&path)?;
-    let selected = resolve_history_remote_ref(&repo, displayed, tip)?;
-    let remote = repo.find_remote(&selected.remote)?;
-    let push_url = effective_push_url(&remote, &selected.remote)?;
-    if !is_network_url(&push_url) {
-        return Err(delete_failed(
-            "the selected remote does not use a supported Git network transport",
-        ));
-    }
-    let plan = HistoryNetworkDeletePlan {
-        workspace: workspace.to_owned(),
-        repo_id: repo_id.to_owned(),
-        path,
-        source: Handle::from_path(repo.commondir()).map_err(filesystem_error)?,
-        fetch_url: remote.url()?.to_owned(),
-        push_url,
-        selected,
-    };
-    if !plan.matches_source(&repo)? {
-        return Err(remote_changed(plan.remote()));
-    }
-    Ok(plan)
-}
-
 impl HistoryNetworkDeletePlan {
+    pub(super) fn prepare(
+        repo: &Repository,
+        workspace: &str,
+        repo_id: &str,
+        path: String,
+        selected: HistoryRemoteRef,
+        fetch_url: String,
+        push_url: String,
+    ) -> Result<Self> {
+        let plan = Self {
+            workspace: workspace.to_owned(),
+            repo_id: repo_id.to_owned(),
+            path,
+            source: Handle::from_path(repo.commondir()).map_err(filesystem_error)?,
+            fetch_url,
+            push_url,
+            selected,
+        };
+        if !plan.matches_source(repo)? {
+            return Err(remote_changed(plan.remote()));
+        }
+        Ok(plan)
+    }
+
     pub fn remote(&self) -> &str {
         &self.selected.remote
     }
@@ -138,7 +130,7 @@ impl HistoryNetworkDeletePlan {
     }
 }
 
-fn is_network_url(url: &str) -> bool {
+pub(super) fn is_network_url(url: &str) -> bool {
     if url.contains("://") {
         return reqwest::Url::parse(url).is_ok_and(|parsed| {
             parsed.host().is_some() && matches!(parsed.scheme(), "http" | "https" | "ssh" | "git")

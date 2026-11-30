@@ -1233,3 +1233,13 @@ Core 为 HTTP(S) push 地址使用固定仓库路径，从同一端点读取分�
 Linux 本机使用标准 `git http-backend` 回放七种情况。可规范化到其他路径的 URL 不产生请求。发现阶段和写入阶段的同主机跳转均被拦截。错误凭据返回绑定原地址的认证请求。远程引用变化时只有仓库发现请求。错误包长度不会被识别为完整回执。成功场景同时验证路径级代理覆盖、实际远端引用删除及本地跟踪引用清理。只在处理写请求时挑战认证的服务端会返回认证提示，应用重试仍需沿用原确认计划。外部 HTTPS、公司认证方式及图谱入口的桌面回放待验。[自动化回放](../../../src-tauri/core/src/application/use_cases/tests/history_remote_transport.rs)
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、501 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
+
+## 第一百六十步 · 从 GPUI History 删除远程分支
+
+图谱的远程分支标签菜单增加 Delete Remote Branch。确认框绑定选中仓库、远程和图谱显示的提交。文件、Git 和 HTTP(S) 远程共用确认入口。认证挑战从确认框打开用户名和令牌提示，取消认证可回到原确认框，提交凭据只重试原计划。操作在收到实际结果前保持忙碌，避免等待超时后重复提交。[图谱菜单](linux-history-remote-delete-gpui/gpui-menu.png) · [确认框](linux-history-remote-delete-gpui/gpui-confirmation.png) · [认证提示](linux-history-remote-delete-gpui/gpui-auth.png)
+
+Linux 1200 × 920 的文件远程取消及确认结果与原版一致。成功后图谱和侧栏刷新，远端提交、原本地 HEAD、index 和工作区状态均保留。远程分支在确认后改指时，测试核对了新远端引用及原跟踪引用。回环 HTTP 服务验证了取消认证保留引用，重新确认并提交凭据后只收到一次授权的删除请求。[侧栏刷新](linux-history-remote-delete-gpui/gpui-sidebar.png) · [过期提示](linux-history-remote-delete-gpui/gpui-stale.png) · [认证取消](linux-history-remote-delete-gpui/gpui-auth-cancel.png) · [认证重试](linux-history-remote-delete-gpui/gpui-auth-retry.png) · [双端回放数据](linux-history-remote-delete-gpui/result.json)
+
+菜单文字宽度和弹窗布局留在界面对齐阶段逐项对照。SSH、外部 HTTPS 及 macOS 和 Windows 新增流程的桌面验收待执行。
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、501 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。

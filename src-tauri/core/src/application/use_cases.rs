@@ -3896,9 +3896,7 @@ mod tests {
 
     #[test]
     fn history_file_remote_delete_binds_the_badge_without_a_local_counterpart() {
-        use crate::application::branch_delete::{
-            delete_prepared_file_remote, prepare_history_file_remote_delete,
-        };
+        use crate::application::branch_delete::prepare_history_remote_delete;
 
         let (path, repo, expected, head) = cherry_pick_fixture();
         let destinations = tempfile::tempdir().unwrap();
@@ -3931,7 +3929,7 @@ mod tests {
         let selected =
             add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
         let prepare = |oid: git2::Oid| {
-            prepare_history_file_remote_delete(
+            prepare_history_remote_delete(
                 &ctx,
                 &workspace.id,
                 &selected.id,
@@ -3944,8 +3942,8 @@ mod tests {
             Err(error) if error.code() == codes::git::DELETE_REMOTE_CHANGED
         ));
         let plan = prepare(expected).unwrap();
-        assert_eq!(plan.counterparts().collect::<Vec<_>>(), [remote]);
-        let delete = || delete_prepared_file_remote(&ctx, &plan, remote, None);
+        assert_eq!(plan.remote(), remote);
+        let delete = || plan.execute(&ctx, None, None);
         let before_index = fs::read(repo.path().join("index")).unwrap();
 
         let mut held_tracking = repo.transaction().unwrap();
@@ -4012,7 +4010,7 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(
-            prepare_history_file_remote_delete(
+            prepare_history_remote_delete(
                 &ctx, &workspace.id, &bare.id, &format!("loopback/{short}"), &expected.to_string(),
             ),
             Err(error) if error.code() == codes::git::DELETE_REMOTE_BRANCH_FAILED
@@ -4026,7 +4024,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn history_smart_remote_delete_checks_the_advertisement_and_server_result() {
-        use crate::application::branch_delete::prepare_history_network_remote_delete;
+        use crate::application::branch_delete::prepare_history_remote_delete;
         use std::{
             net::{TcpListener, TcpStream},
             os::unix::fs::PermissionsExt,
@@ -4096,7 +4094,7 @@ mod tests {
         let workspace = create_workspace(&ctx, "History smart remote deletion".into()).unwrap();
         let selected =
             add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
-        let plan = prepare_history_network_remote_delete(
+        let plan = prepare_history_remote_delete(
             &ctx,
             &workspace.id,
             &selected.id,

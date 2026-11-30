@@ -8,7 +8,10 @@ use crate::{
 };
 use gitwave_core::{
     application::{
-        branch_delete::{DeletePlan, delete_prepared as delete_branch, prepare_delete_at_tip},
+        branch_delete::{
+            DeletePlan, HistoryRemoteDeletePlan, delete_prepared as delete_branch,
+            prepare_delete_at_tip, prepare_history_remote_delete,
+        },
         tag_management::{TagPlan, delete_prepared as delete_tag, prepare_tags},
         use_cases::AppContext,
     },
@@ -23,14 +26,24 @@ use gpui_kit::{
     *,
 };
 
+use std::sync::Arc;
+
 pub(crate) enum Plan {
     LocalBranch(DeletePlan),
-    Tag { snapshot: TagPlan, name: String },
+    Tag {
+        snapshot: TagPlan,
+        name: String,
+    },
+    RemoteBranch {
+        plan: Arc<HistoryRemoteDeletePlan>,
+        name: String,
+    },
 }
 
 pub(crate) enum Kind {
     LocalBranch,
     Tag,
+    RemoteBranch,
 }
 
 impl Kind {
@@ -43,6 +56,13 @@ impl Kind {
         match self {
             Self::LocalBranch => {
                 prepare_delete_at_tip(core, workspace, repo, &name, tip).map(Plan::LocalBranch)
+            }
+            Self::RemoteBranch => {
+                let plan = prepare_history_remote_delete(core, workspace, repo, &name, tip)?;
+                Ok(Plan::RemoteBranch {
+                    plan: Arc::new(plan),
+                    name,
+                })
             }
             Self::Tag => {
                 let snapshot = prepare_tags(core, workspace, repo, tip)?;
@@ -60,10 +80,11 @@ impl Kind {
 }
 
 impl Plan {
-    fn execute(&mut self, core: &AppContext) -> Result<()> {
+    fn execute_local(&mut self, core: &AppContext) -> Result<()> {
         match self {
             Self::LocalBranch(plan) => delete_branch(core, plan),
             Self::Tag { snapshot, name } => delete_tag(core, snapshot, name),
+            Self::RemoteBranch { .. } => unreachable!("remote deletions use the sync worker"),
         }
     }
 
@@ -71,12 +92,16 @@ impl Plan {
         match self {
             Self::LocalBranch(_) => locale::branches("deleteDialog.title"),
             Self::Tag { .. } => locale::tag_delete("title"),
+            Self::RemoteBranch { .. } => locale::branches("deleteRemote.title"),
         }
     }
 
     fn description(&self) -> String {
         match self {
             Self::LocalBranch(_) => locale::branches("deleteDialog.description").into(),
+            Self::RemoteBranch { name, .. } => {
+                locale::branch_message("deleteRemote.description", &[("name", name)])
+            }
             Self::Tag { name, .. } => {
                 locale::interpolate(locale::tag_delete("description"), |key| {
                     (key == "name").then_some(name.as_str())
@@ -90,6 +115,9 @@ impl Plan {
             Self::LocalBranch(plan) => {
                 locale::branch_message("deleteDialog.deleted", &[("name", plan.local_name())])
             }
+            Self::RemoteBranch { name, .. } => {
+                locale::branch_message("deleteRemote.deleted", &[("name", name)])
+            }
             Self::Tag { name, .. } => locale::interpolate(locale::tag_delete("deleted"), |key| {
                 (key == "name").then_some(name.as_str())
             }),
@@ -97,10 +125,11 @@ impl Plan {
     }
 }
 
-struct Confirmation {
+pub(crate) struct Confirmation {
     owner: WeakEntity<RepoView>,
     target: Repository,
     plan: Option<Plan>,
+    authentication: Option<crate::fetch_auth::Prompt>,
     open: bool,
 }
 
@@ -119,12 +148,41 @@ impl Confirmation {
         self.plan = None;
     }
 
+    pub(crate) fn is_open(&self) -> bool {
+        self.open
+    }
+
+    pub(crate) fn set_authentication(&mut self, prompt: Option<crate::fetch_auth::Prompt>) {
+        self.authentication = prompt;
+    }
+
+    pub(crate) fn close_after_remote_delete(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.open {
+            self.close();
+            window.close_dialog(cx);
+        }
+    }
+
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.can_confirm(cx)
-            || !self
-                .owner
-                .update(cx, |owner, cx| owner.begin_branch_metadata(cx))
-                .unwrap_or(false)
+        if !self.can_confirm(cx) {
+            return;
+        }
+        if let Some(Plan::RemoteBranch { plan, name }) = &self.plan {
+            let dialog = cx.weak_entity();
+            _ = self.owner.update(cx, |owner, cx| {
+                owner.start_history_remote_delete(plan.clone(), name.clone(), dialog, window, cx);
+            });
+            cx.notify();
+            return;
+        }
+        if !self
+            .owner
+            .update(cx, |owner, cx| owner.begin_branch_metadata(cx))
+            .unwrap_or(false)
         {
             return;
         }
@@ -133,7 +191,7 @@ impl Confirmation {
         let owner = self.owner.clone();
         cx.notify();
         let task = cx.background_executor().spawn(async move {
-            let result = plan.execute(&core);
+            let result = plan.execute_local(&core);
             (result, plan)
         });
         cx.spawn_in(window, async move |form, cx| {
@@ -198,7 +256,15 @@ pub(crate) fn open(
             |form: &mut Confirmation, owner, window, cx| {
                 if form.open && !owner.read(cx).shows_history() {
                     form.close();
-                    window.close_dialog(cx);
+                    if let Some(prompt) = form.authentication.take() {
+                        // Completing the credential prompt can update this form.
+                        window.defer(cx, move |window, cx| {
+                            prompt.cancel(window, cx);
+                            window.close_dialog(cx);
+                        });
+                    } else {
+                        window.close_dialog(cx);
+                    }
                 }
                 cx.notify();
             },
@@ -208,6 +274,7 @@ pub(crate) fn open(
             owner: owner.downgrade(),
             target,
             plan: Some(plan),
+            authentication: None,
             open: true,
         }
     });

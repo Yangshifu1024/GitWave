@@ -13,12 +13,21 @@ use gpui_kit::{
 
 type ResultHandler = Box<dyn Fn(Option<InlineAuth>, &mut Window, &mut App)>;
 
-pub fn open(
+pub(crate) struct Prompt(Entity<Form>);
+
+impl Prompt {
+    pub(crate) fn cancel(self, window: &mut Window, cx: &mut App) {
+        self.0
+            .update(cx, |form, cx| form.finish(None, true, window, cx));
+    }
+}
+
+pub(crate) fn open(
     remote: &str,
     window: &mut Window,
     cx: &mut App,
     on_result: impl Fn(Option<InlineAuth>, &mut Window, &mut App) + 'static,
-) {
+) -> Prompt {
     let description = text("description").replace("{{remote}}", remote);
     let close = cx.focus_handle();
     let cancel = cx.focus_handle();
@@ -52,6 +61,7 @@ pub fn open(
         }
     });
     let initial = form.read(cx).username.read(cx).focus_handle(cx);
+    let prompt = Prompt(form.clone());
     let title = text("title");
     window.open_dialog(cx, move |dialog, window, _| {
         let submit = form.clone();
@@ -94,6 +104,7 @@ pub fn open(
             .child(form.clone())
     });
     initial.focus(window, cx);
+    prompt
 }
 
 struct Form {

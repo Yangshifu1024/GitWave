@@ -28,11 +28,12 @@ enum Action {
     RefCopyName,
     RefDeleteTag,
     RefDeleteLocalBranch,
+    RefDeleteRemoteBranch,
 }
 
 enum RefPopup {
     Local(context_menu::Menu<4>),
-    Remote(context_menu::Menu<2>),
+    Remote(context_menu::Menu<3>),
     Tag(context_menu::Menu<2>),
 }
 
@@ -266,7 +267,8 @@ impl History {
             | Action::RefMerge
             | Action::RefCopyName
             | Action::RefDeleteTag
-            | Action::RefDeleteLocalBranch => {
+            | Action::RefDeleteLocalBranch
+            | Action::RefDeleteRemoteBranch => {
                 if let Popup::Reference { reference, .. } = popup {
                     self.apply_ref_action(action, reference, sha, window, cx);
                 }
@@ -346,6 +348,11 @@ impl History {
             (Action::RefDeleteLocalBranch, CommitRefKind::LocalBranch) => {
                 panel.update(cx, |panel, cx| {
                     panel.open_ref_delete(ref_delete::Kind::LocalBranch, name, sha, window, cx)
+                });
+            }
+            (Action::RefDeleteRemoteBranch, CommitRefKind::RemoteBranch) => {
+                panel.update(cx, |panel, cx| {
+                    panel.open_ref_delete(ref_delete::Kind::RemoteBranch, name, sha, window, cx)
                 });
             }
             (Action::RefMerge, CommitRefKind::LocalBranch) if self.branch.is_some() => {
@@ -461,7 +468,20 @@ impl History {
                     RefPopup::Remote(popup) => popup.render(
                         "history-remote-ref-menu",
                         label,
-                        [checkout, copy],
+                        [
+                            checkout,
+                            context_menu::Item {
+                                dangerous: true,
+                                ..item(
+                                    Action::RefDeleteRemoteBranch,
+                                    "deleteRemote.menuItem",
+                                    "trash",
+                                    can_write,
+                                    None,
+                                )
+                            },
+                            copy,
+                        ],
                         close,
                         apply,
                     ),

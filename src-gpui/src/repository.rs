@@ -4,7 +4,7 @@ use crate::{
     diff::{self, LoadedPatch, Patch},
     discard, file_context,
     file_selection::FileGroup,
-    history::{History, Repository, icon},
+    history::{History, Repository, icon, ref_delete::Confirmation},
     locale::{self, changes as text},
     pull_dialog, push_dialog,
     split::{self, Divider, Layout},
@@ -23,6 +23,7 @@ use gitwave_core::{
             },
             reset::{ResetOutcome, ResetPlan, reset_prepared},
         },
+        branch_delete::HistoryRemoteDeletePlan,
         sync_ops,
         use_cases::{
             DiffPreviewRequest, commit, discard_changes, fetch, ignore_path, pull, push,
@@ -31,7 +32,9 @@ use gitwave_core::{
     },
     domain::{
         error::AppError,
-        error_codes::git::{FETCH_AUTH_FAILED, PUSH_AUTH_FAILED, SYNC_CANCELLED},
+        error_codes::git::{
+            DELETE_REMOTE_CHANGED, FETCH_AUTH_FAILED, PUSH_AUTH_FAILED, SYNC_CANCELLED,
+        },
         stash::{StashAction, StashEntry},
         working_copy::{FileChange, FileStatusKind, WorkingCopy},
     },
@@ -234,6 +237,11 @@ enum SyncRequest {
     Fetch(Option<String>),
     Pull(pull_dialog::Request),
     Push(push_dialog::Request),
+    DeleteRemote {
+        plan: Arc<HistoryRemoteDeletePlan>,
+        name: String,
+        dialog: WeakEntity<Confirmation>,
+    },
 }
 
 impl SyncRequest {
@@ -241,7 +249,22 @@ impl SyncRequest {
         match self {
             Self::Fetch(_) => SyncKind::Fetch,
             Self::Pull(_) => SyncKind::Pull,
-            Self::Push(_) => SyncKind::Push,
+            Self::Push(_) | Self::DeleteRemote { .. } => SyncKind::Push,
+        }
+    }
+
+    fn delete_dialog(&self) -> Option<&WeakEntity<Confirmation>> {
+        match self {
+            Self::DeleteRemote { dialog, .. } => Some(dialog),
+            _ => None,
+        }
+    }
+
+    fn operation(&self) -> &'static str {
+        if self.delete_dialog().is_some() {
+            locale::branches("deleteRemote.title")
+        } else {
+            locale::sync(self.kind().operation())
         }
     }
 
@@ -256,6 +279,7 @@ impl SyncRequest {
                 remote,
                 ..request.clone()
             }),
+            Self::DeleteRemote { .. } => self.clone(),
         }
     }
 
@@ -263,6 +287,7 @@ impl SyncRequest {
         match self {
             Self::Fetch(_) => locale::sync("fetching").into(),
             Self::Pull(_) => locale::sync("pulling").into(),
+            Self::DeleteRemote { .. } => locale::sync("remoteOp").into(),
             Self::Push(request) => locale::sync("pushing")
                 .replace("{{remote}}", &request.remote)
                 .into(),
@@ -272,6 +297,9 @@ impl SyncRequest {
     fn success(&self, skipped_tags: &[String]) -> String {
         match self {
             Self::Fetch(_) => locale::sync("fetched").to_owned(),
+            Self::DeleteRemote { name, .. } => {
+                locale::branch_message("deleteRemote.deleted", &[("name", name)])
+            }
             Self::Pull(request) => locale::sync("pulled").replace("{{remote}}", &request.remote),
             Self::Push(request) if skipped_tags.is_empty() => {
                 locale::sync("pushed").replace("{{remote}}", &request.remote)
@@ -1054,6 +1082,22 @@ impl RepoView {
         }
     }
 
+    pub(crate) fn start_history_remote_delete(
+        &mut self,
+        plan: Arc<HistoryRemoteDeletePlan>,
+        name: String,
+        dialog: WeakEntity<Confirmation>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.start_sync(
+            SyncRequest::DeleteRemote { plan, name, dialog },
+            None,
+            window,
+            cx,
+        );
+    }
+
     fn start_sync(
         &mut self,
         request: SyncRequest,
@@ -1061,11 +1105,23 @@ impl RepoView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.poll.is_none() || window.has_active_dialog(cx) {
-            return false;
-        }
         let kind = request.kind();
-        if kind != SyncKind::Fetch && !self.can_sync_branch() {
+        let permitted = match request.delete_dialog() {
+            Some(dialog) => {
+                self.shows_history()
+                    && self.can_save_stash(cx)
+                    && (auth.is_none()
+                        || dialog
+                            .upgrade()
+                            .is_some_and(|dialog| dialog.read(cx).is_open()))
+            }
+            None => {
+                self.poll.is_some()
+                    && !window.has_active_dialog(cx)
+                    && (kind == SyncKind::Fetch || self.can_sync_branch())
+            }
+        };
+        if !permitted {
             return false;
         }
         let Some(cancel) = status::begin_sync(request.progress(), cx) else {
@@ -1130,6 +1186,9 @@ impl RepoView {
                     "gpui-push",
                 )
                 .map(|outcome| outcome.skipped_tags),
+                SyncRequest::DeleteRemote { plan, .. } => plan
+                    .execute(&target.core, Some(worker_flag), auth.as_ref())
+                    .map(|()| Vec::new()),
             };
             (result, drain_storage_outcome())
         });
@@ -1147,9 +1206,20 @@ impl RepoView {
                 Poll::Pending
             })
             .await;
-            let timed_out = settled.is_none();
-            let (result, storage) =
-                settled.unwrap_or_else(|| (Err(sync_ops::timeout_error(kind.operation())), None));
+            let (result, storage, timed_out) = match settled {
+                Some((result, storage)) => (result, storage, false),
+                None if request.delete_dialog().is_some() => {
+                    // The server may have accepted the deletion before the
+                    // timer fired. Keep confirmation disabled until it settles.
+                    let (result, storage) = task.as_mut().await;
+                    (result, storage, false)
+                }
+                None => (Err(sync_ops::timeout_error(kind.operation())), None, true),
+            };
+            let close_confirmation = result.is_ok()
+                || result
+                    .as_ref()
+                    .is_err_and(|error| error.code() == DELETE_REMOTE_CHANGED);
             let dialog = this
                 .update(cx, |view, cx| {
                     if !timed_out {
@@ -1159,6 +1229,11 @@ impl RepoView {
                 })
                 .ok()
                 .flatten();
+            if close_confirmation && let Some(confirmation) = request.delete_dialog() {
+                _ = confirmation.update_in(cx, |dialog, window, cx| {
+                    dialog.close_after_remote_delete(window, cx)
+                });
+            }
             if let Some(dialog) = dialog {
                 let owner = this.clone();
                 // Preserve the focus of any dialog opened while the sync was running.
@@ -1199,7 +1274,8 @@ impl RepoView {
 
         status::end_sync(cx);
         let kind = request.kind();
-        let operation = sync(kind.operation());
+        let operation = request.operation();
+        let show_notice = request.delete_dialog().is_none() || self.is_active();
         match result {
             Ok(skipped_tags) if !skipped_tags.is_empty() => {
                 status::record_partial(&self.target, &self.label, operation, cx);
@@ -1208,20 +1284,24 @@ impl RepoView {
             }
             Ok(skipped_tags) => {
                 status::record(&self.target, &self.label, operation, true, cx);
-                match storage {
-                    Some(CredentialStorageOutcome::Fallback) => {
-                        status::sync_info(sync("credentialFallback"), cx)
+                if show_notice {
+                    match storage {
+                        Some(CredentialStorageOutcome::Fallback) => {
+                            status::sync_info(sync("credentialFallback"), cx)
+                        }
+                        Some(CredentialStorageOutcome::Failed) => {
+                            status::notice(sync("credentialSaveFailed"), false, cx)
+                        }
+                        _ => status::notice(request.success(&skipped_tags), true, cx),
                     }
-                    Some(CredentialStorageOutcome::Failed) => {
-                        status::notice(sync("credentialSaveFailed"), false, cx)
-                    }
-                    _ => status::notice(request.success(&skipped_tags), true, cx),
                 }
                 None
             }
             Err(error) if error.code() == SYNC_CANCELLED => {
                 status::record_cancelled(&self.target, &self.label, operation, cx);
-                status::sync_info(sync("cancelled"), cx);
+                if show_notice {
+                    status::sync_info(sync("cancelled"), cx);
+                }
                 None
             }
             Err(error) => {
@@ -1242,7 +1322,7 @@ impl RepoView {
                         (param("remote"), param("credential_origin"))
                     {
                         if self.poll.is_none() {
-                            self.record_sync_auth_cancelled(kind, cx);
+                            self.record_sync_auth_cancelled(operation, cx);
                             return None;
                         }
                         status::await_sync_credentials(cx);
@@ -1250,6 +1330,12 @@ impl RepoView {
                     }
                 }
                 status::record(&self.target, &self.label, operation, false, cx);
+                if request.delete_dialog().is_some() {
+                    if show_notice {
+                        status::notice(locale::app_error(&error), false, cx);
+                    }
+                    return None;
+                }
                 status::notice(kind.failure(), false, cx);
                 self.poll
                     .is_some()
@@ -1265,15 +1351,18 @@ impl RepoView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let kind = request.kind();
-        if self.poll.is_none() {
+        let operation = request.operation();
+        let host = request.delete_dialog();
+        if self.poll.is_none()
+            || host.is_some_and(|host| !host.upgrade().is_some_and(|form| form.read(cx).is_open()))
+        {
             if matches!(dialog, SyncDialog::Credentials { .. }) {
                 status::end_sync(cx);
-                self.record_sync_auth_cancelled(kind, cx);
+                self.record_sync_auth_cancelled(operation, cx);
             }
             return false;
         }
-        if window.has_active_dialog(cx) {
+        if host.is_none() && window.has_active_dialog(cx) {
             return true;
         }
         match dialog {
@@ -1282,34 +1371,37 @@ impl RepoView {
                 let owner = cx.weak_entity();
                 let retry = request.with_remote(remote.clone());
                 let retry_origin = origin.clone();
-                crate::fetch_auth::open(remote, window, cx, move |auth, window, cx| {
-                    status::end_sync(cx);
-                    _ = owner.update(cx, |view, cx| {
-                        let started = auth.is_some_and(|auth| {
-                            view.start_sync(
-                                retry.clone(),
-                                Some(auth.for_remote_origin(retry_origin.clone())),
-                                window,
-                                cx,
-                            )
-                        });
-                        if !started {
-                            view.record_sync_auth_cancelled(kind, cx);
+                let auth_host = host.cloned();
+                let prompt =
+                    crate::fetch_auth::open(remote, window, cx, move |auth, window, cx| {
+                        if let Some(host) = &auth_host {
+                            _ = host.update(cx, |form, _| form.set_authentication(None));
                         }
+                        status::end_sync(cx);
+                        _ = owner.update(cx, |view, cx| {
+                            let started = auth.is_some_and(|auth| {
+                                view.start_sync(
+                                    retry.clone(),
+                                    Some(auth.for_remote_origin(retry_origin.clone())),
+                                    window,
+                                    cx,
+                                )
+                            });
+                            if !started {
+                                view.record_sync_auth_cancelled(operation, cx);
+                            }
+                        });
                     });
-                });
+                if let Some(host) = host {
+                    _ = host.update(cx, |form, _| form.set_authentication(Some(prompt)));
+                }
             }
         }
         false
     }
 
-    fn record_sync_auth_cancelled(&self, kind: SyncKind, cx: &mut App) {
-        status::record_cancelled(
-            &self.target,
-            &self.label,
-            locale::sync(kind.operation()),
-            cx,
-        );
+    fn record_sync_auth_cancelled(&self, operation: &'static str, cx: &mut App) {
+        status::record_cancelled(&self.target, &self.label, operation, cx);
     }
 
     fn refresh_after_sync(&mut self, kind: SyncKind, cx: &mut Context<Self>) {

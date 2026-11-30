@@ -1,7 +1,7 @@
 //! Delete confirmed remote-tracking branch counterparts.
 mod network;
 
-pub use network::{prepare_history_network_remote_delete, HistoryNetworkDeletePlan};
+use network::HistoryNetworkDeletePlan;
 
 use std::{
     collections::HashMap,
@@ -27,6 +27,7 @@ use crate::{
         },
     },
     infrastructure::git::{
+        credentials::InlineAuth,
         history::is_remote_head,
         remote::{effective_push_url, CancelFlag},
     },
@@ -134,24 +135,70 @@ pub fn prepare_file_remote_deletions(
     })
 }
 
-/// Prepare one file-transport deletion from a remote-tracking History badge.
-/// This does not require a local branch with the same name.
-pub fn prepare_history_file_remote_delete(
+pub struct HistoryRemoteDeletePlan(HistoryRemoteTransport);
+
+enum HistoryRemoteTransport {
+    File(FileRemoteDeletePlan),
+    Network(HistoryNetworkDeletePlan),
+}
+
+impl HistoryRemoteDeletePlan {
+    pub fn remote(&self) -> &str {
+        match &self.0 {
+            HistoryRemoteTransport::File(plan) => &plan.counterparts[0].remote,
+            HistoryRemoteTransport::Network(plan) => plan.remote(),
+        }
+    }
+
+    pub fn execute(
+        &self,
+        ctx: &AppContext,
+        cancel: Option<CancelFlag>,
+        auth: Option<&InlineAuth>,
+    ) -> Result<()> {
+        match &self.0 {
+            HistoryRemoteTransport::File(plan) => {
+                delete_prepared_file_remote(ctx, plan, self.remote(), cancel)
+            }
+            HistoryRemoteTransport::Network(plan) => plan.execute(ctx, cancel, auth),
+        }
+    }
+}
+
+/// Bind a History badge before presenting its deletion confirmation.
+pub fn prepare_history_remote_delete(
     ctx: &AppContext,
     workspace: &str,
     repo_id: &str,
     displayed: &str,
     displayed_tip: &str,
-) -> Result<FileRemoteDeletePlan> {
+) -> Result<HistoryRemoteDeletePlan> {
     let path = selected_repo_path(ctx, workspace, repo_id)?;
     let repo = ctx.open_repo(&path)?;
+    let selected = resolve_history_remote_ref(&repo, displayed, displayed_tip)?;
+    let remote = repo.find_remote(&selected.remote)?;
+    let push_url = effective_push_url(&remote, &selected.remote)?;
+    if network::is_network_url(&push_url) {
+        let plan = HistoryNetworkDeletePlan::prepare(
+            &repo,
+            workspace,
+            repo_id,
+            path,
+            selected,
+            remote.url()?.to_owned(),
+            push_url,
+        )?;
+        return Ok(HistoryRemoteDeletePlan(HistoryRemoteTransport::Network(
+            plan,
+        )));
+    }
     let HistoryRemoteRef {
         remote,
         branch,
         reference,
         tracking,
         tip,
-    } = resolve_history_remote_ref(&repo, displayed, displayed_tip)?;
+    } = selected;
     let source = Handle::from_path(repo.commondir()).map_err(filesystem_error)?;
     let counterpart =
         capture_counterpart(&repo, &repo.config()?, &remote, tracking, &reference, tip)?
@@ -162,7 +209,7 @@ pub fn prepare_history_file_remote_delete(
         ));
     }
 
-    Ok(FileRemoteDeletePlan {
+    let plan = FileRemoteDeletePlan {
         workspace: workspace.to_owned(),
         repo_id: repo_id.to_owned(),
         path,
@@ -171,7 +218,8 @@ pub fn prepare_history_file_remote_delete(
         reference,
         counterparts: vec![counterpart],
         complete: true,
-    })
+    };
+    Ok(HistoryRemoteDeletePlan(HistoryRemoteTransport::File(plan)))
 }
 
 struct HistoryRemoteRef {

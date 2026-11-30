@@ -1,5 +1,5 @@
 use super::*;
-use crate::application::branch_delete::prepare_history_network_remote_delete;
+use crate::application::branch_delete::prepare_history_remote_delete;
 use std::time::Duration;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -33,7 +33,7 @@ async fn incomplete_push_report_keeps_the_local_tracking_ref() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let push_url = format!("git://{}/selected.git", listener.local_addr().unwrap());
     repo.remote("origin", &push_url).unwrap();
-    let plan = prepare_history_network_remote_delete(
+    let plan = prepare_history_remote_delete(
         &ctx,
         &workspace.id,
         &selected.id,
@@ -249,7 +249,7 @@ mod http {
                     .unwrap();
             }
             repo.remote_set_pushurl("origin", Some(&url)).unwrap();
-            let plan = prepare_history_network_remote_delete(
+            let plan = prepare_history_remote_delete(
                 &ctx,
                 &workspace.id,
                 &selected.id,
