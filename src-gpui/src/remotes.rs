@@ -39,12 +39,13 @@ struct RemoteMenu {
 
 enum MenuEntries {
     Header(context_menu::Menu<1>),
-    Row(context_menu::Menu<2>, RemoteInfo),
+    Row(context_menu::Menu<3>, RemoteInfo),
 }
 
 #[derive(Clone, Copy)]
 enum Action {
     Add,
+    Fetch,
     Edit,
     Remove,
 }
@@ -53,6 +54,7 @@ impl Action {
     fn item(self, enabled: bool) -> context_menu::Item<Self> {
         let (label, icon) = match self {
             Self::Add => (text("actions.add"), "plus"),
+            Self::Fetch => (text("actions.fetch"), "download"),
             Self::Edit => (text("actions.edit"), "pencil"),
             Self::Remove => (locale::common("remove"), "trash-2"),
         };
@@ -162,25 +164,33 @@ impl Panel {
         let apply = move |action: Action, window: &mut Window, cx: &mut App| {
             let Some(panel) = panel.upgrade() else { return };
             let request = panel.update(cx, |panel, cx| {
-                let mode = match (action, &panel.menu.as_ref()?.entries) {
-                    (Action::Add, MenuEntries::Header(_)) => FormMode::Add,
-                    (Action::Edit, MenuEntries::Row(_, remote)) => FormMode::Edit(remote.clone()),
-                    (Action::Remove, MenuEntries::Row(_, remote)) => {
-                        FormMode::Remove(remote.clone())
-                    }
-                    _ => return None,
+                let remote = match &panel.menu.as_ref()?.entries {
+                    MenuEntries::Header(_) => None,
+                    MenuEntries::Row(_, remote) => Some(remote.clone()),
                 };
                 panel.close_menu(window, cx);
-                Some((panel.target.clone(), panel.owner.clone(), mode))
+                Some((panel.target.clone(), panel.owner.clone(), remote))
             });
-            if let Some((target, owner, mode)) = request
-                && !window.has_active_dialog(cx)
-                && owner
-                    .upgrade()
-                    .is_some_and(|owner| owner.read(cx).is_active())
-            {
-                open_form(target, owner, mode, window, cx);
+            let Some((target, owner, remote)) = request else {
+                return;
+            };
+            let Some(active) = owner.upgrade().filter(|owner| owner.read(cx).is_active()) else {
+                return;
+            };
+            if window.has_active_dialog(cx) {
+                return;
             }
+            let mode = match (action, remote) {
+                (Action::Add, None) => FormMode::Add,
+                (Action::Edit, Some(remote)) => FormMode::Edit(remote),
+                (Action::Remove, Some(remote)) => FormMode::Remove(remote),
+                (Action::Fetch, Some(remote)) => {
+                    active.update(cx, |view, cx| view.fetch_remote(remote.name, window, cx));
+                    return;
+                }
+                _ => return,
+            };
+            open_form(target, owner, mode, window, cx);
         };
         Some(match entries {
             MenuEntries::Header(menu) => menu.render(
@@ -195,7 +205,11 @@ impl Panel {
                 menu.render(
                     "remote-menu",
                     remote.name.clone().into(),
-                    [Action::Edit.item(enabled), Action::Remove.item(enabled)],
+                    [
+                        Action::Fetch.item(enabled),
+                        Action::Edit.item(enabled),
+                        Action::Remove.item(enabled),
+                    ],
                     dismiss,
                     apply,
                 )

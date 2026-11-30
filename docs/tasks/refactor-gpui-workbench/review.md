@@ -1531,3 +1531,11 @@ Linux `make check`、GPUI 格式检查、构建、Clippy 和添加、编辑远�
 ## 第一百九十六步 · 原版按远程 Fetch 基准
 
 原版远程项的右键菜单提供 Fetch。Linux 回放为两个独立的本地裸仓库写入不同的分支，然后从 Beacon 的 mirror 菜单执行 Fetch。仅新增 `refs/remotes/mirror/fetch-proof`，其 OID 与测试服务器分支一致。另一个远程未生成跟踪引用，两个远程 URL、两仓库的 HEAD、索引、工作树及目录库记录保持一致。[菜单](linux-fetch-remote-baseline/tauri-fetch-menu.png) · [抓取后](linux-fetch-remote-baseline/tauri-selected-remote-fetched.png) · [回放数据](linux-fetch-remote-baseline/result.json)
+
+## 第一百九十七步 · GPUI 按远程 Fetch
+
+远程项的右键菜单按原版顺序提供 Fetch、Edit 和 Remove。Fetch 在现有同步链路中传入所属仓库的 ID 和该项的远程名称，认证重试继续使用此入口。结束时刷新原仓库会话，在底栏显示对应远程的成功消息或具体错误。工具栏和命令面板仍可抓取该仓库的所有远程。[菜单](../../../src-gpui/src/remotes.rs) · [同步链路](../../../src-gpui/src/repository.rs)
+
+Linux 桌面回放从 mirror 菜单抓取，仅新增该远程的跟踪引用。无效地址的错误显示在底栏，随后可直接用工具栏 Fetch 抓取另一远程。核对两仓库的 HEAD、索引、工作树和稳定版数据库。GPUI 格式检查、构建、Clippy 和 36 项测试通过。[成功提示](linux-fetch-remote/gpui-single-remote-notice.png) · [错误提示](linux-fetch-remote/gpui-single-remote-error-notice.png) · [工具栏回归](linux-fetch-remote/gpui-both-remotes-fetched.png) · [回放数据](linux-fetch-remote/result.json)
+
+环回 HTTP 双端回放通过从远程项打开凭证框、Esc 取消和重新提交凭证。两端的操作历史各有一次取消和一次成功，服务端处理了通过认证的 `git-upload-pack` 请求，跟踪引用前进一个提交。核对了目录库、工作树、索引及同工作区的另一个仓库。[凭证表单](linux-fetch-remote/gpui-prompt.png) · [GPUI 操作历史](linux-fetch-remote/gpui-succeeded-history.png) · [Tauri 操作历史](linux-fetch-remote/tauri-succeeded-history.png) · [认证回放数据](linux-fetch-remote/auth-result.json)

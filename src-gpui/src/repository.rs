@@ -236,7 +236,10 @@ impl AmendTarget {
 
 #[derive(Clone)]
 enum SyncRequest {
-    Fetch(Option<String>),
+    Fetch {
+        remote: Option<String>,
+        from_remote_menu: bool,
+    },
     Pull(pull_dialog::Request),
     Push(push_dialog::Request),
     BranchPush(push_dialog::Request),
@@ -248,9 +251,19 @@ enum SyncRequest {
 }
 
 impl SyncRequest {
+    fn is_remote_menu_fetch(&self) -> bool {
+        matches!(
+            self,
+            Self::Fetch {
+                from_remote_menu: true,
+                ..
+            }
+        )
+    }
+
     fn kind(&self) -> SyncKind {
         match self {
-            Self::Fetch(_) => SyncKind::Fetch,
+            Self::Fetch { .. } => SyncKind::Fetch,
             Self::Pull(_) => SyncKind::Pull,
             Self::Push(_) | Self::BranchPush(_) | Self::DeleteRemote { .. } => SyncKind::Push,
         }
@@ -273,7 +286,12 @@ impl SyncRequest {
 
     fn with_remote(&self, remote: String) -> Self {
         match self {
-            Self::Fetch(_) => Self::Fetch(Some(remote)),
+            Self::Fetch {
+                from_remote_menu, ..
+            } => Self::Fetch {
+                remote: Some(remote),
+                from_remote_menu: *from_remote_menu,
+            },
             Self::Pull(request) => Self::Pull(pull_dialog::Request {
                 remote,
                 ..request.clone()
@@ -288,7 +306,7 @@ impl SyncRequest {
 
     fn progress(&self) -> SharedString {
         match self {
-            Self::Fetch(_) => locale::sync("fetching").into(),
+            Self::Fetch { .. } => locale::sync("fetching").into(),
             Self::Pull(_) => locale::sync("pulling").into(),
             Self::DeleteRemote { .. } => locale::sync("remoteOp").into(),
             Self::Push(request) | Self::BranchPush(request) => locale::sync("pushing")
@@ -299,7 +317,11 @@ impl SyncRequest {
 
     fn success(&self, skipped_tags: &[String]) -> String {
         match self {
-            Self::Fetch(_) => locale::sync("fetched").to_owned(),
+            Self::Fetch {
+                remote: Some(remote),
+                from_remote_menu: true,
+            } => locale::remotes("fetched").replace("{{name}}", remote),
+            Self::Fetch { .. } => locale::sync("fetched").to_owned(),
             Self::DeleteRemote { name, .. } => {
                 locale::branch_message("deleteRemote.deleted", &[("name", name)])
             }
@@ -544,7 +566,32 @@ impl RepoView {
     }
 
     pub fn fetch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.start_sync(SyncRequest::Fetch(None), None, window, cx);
+        self.start_sync(
+            SyncRequest::Fetch {
+                remote: None,
+                from_remote_menu: false,
+            },
+            None,
+            window,
+            cx,
+        );
+    }
+
+    pub(crate) fn fetch_remote(
+        &mut self,
+        remote: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.start_sync(
+            SyncRequest::Fetch {
+                remote: Some(remote),
+                from_remote_menu: true,
+            },
+            None,
+            window,
+            cx,
+        );
     }
 
     pub fn tracking_counts(&self) -> Option<(u32, u32)> {
@@ -1209,7 +1256,7 @@ impl RepoView {
         let task = executor.spawn(async move {
             let _guard = guard;
             let result = match worker_request {
-                SyncRequest::Fetch(remote) => fetch(
+                SyncRequest::Fetch { remote, .. } => fetch(
                     &target.core,
                     &target.workspace,
                     Some(&target.repo),
@@ -1344,10 +1391,12 @@ impl RepoView {
         status::end_sync(cx);
         let kind = request.kind();
         let operation = request.operation();
-        let scoped = matches!(
-            request,
-            SyncRequest::BranchPush(_) | SyncRequest::DeleteRemote { .. }
-        );
+        let remote_menu = request.is_remote_menu_fetch();
+        let scoped = remote_menu
+            || matches!(
+                request,
+                SyncRequest::BranchPush(_) | SyncRequest::DeleteRemote { .. }
+            );
         let show_notice = !scoped || self.is_active();
         match result {
             Ok(skipped_tags) if !skipped_tags.is_empty() => {
@@ -1392,7 +1441,7 @@ impl RepoView {
                 if !show_notice {
                     return None;
                 }
-                if request.delete_dialog().is_some() {
+                if remote_menu || request.delete_dialog().is_some() {
                     status::notice(locale::app_error(&error), false, cx);
                     return None;
                 }
@@ -1413,6 +1462,7 @@ impl RepoView {
     ) -> bool {
         let operation = request.operation();
         let host = request.delete_dialog();
+        let remote_menu = request.is_remote_menu_fetch();
         if self.poll.is_none()
             || host.is_some_and(|host| !host.upgrade().is_some_and(|form| form.read(cx).is_open()))
         {
@@ -1449,6 +1499,9 @@ impl RepoView {
                             });
                             if !started {
                                 view.record_sync_auth_cancelled(operation, cx);
+                                if remote_menu && view.is_active() {
+                                    status::sync_info(locale::sync("cancelled"), cx);
+                                }
                             }
                         });
                     });
