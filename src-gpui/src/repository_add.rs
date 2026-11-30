@@ -1,7 +1,10 @@
-//! Add local Git working trees to the selected private Workspace.
+//! Initialize or add local Git working trees in the selected private Workspace.
 use crate::{Workbench, history::icon, locale, status, ui, workspace_edit};
 use gitwave_core::{
-    application::{AppContext, use_cases::add_local_repos},
+    application::{
+        AppContext,
+        use_cases::{add_local_repos, init_repo},
+    },
     domain::workspace::AddReposSummary,
 };
 use gpui_kit::{
@@ -16,7 +19,22 @@ use gpui_kit::{
 };
 use std::cell::Cell;
 
-actions!(repository_add, [AddLocalRepositories]);
+actions!(repository_add, [AddLocalRepositories, InitializeRepository]);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Add,
+    Init,
+}
+
+impl Mode {
+    fn title(self) -> &'static str {
+        text(match self {
+            Self::Add => "addLocalTitle",
+            Self::Init => "initTitle",
+        })
+    }
+}
 
 fn text(key: &str) -> &'static str {
     locale::commit_message("repo", key)
@@ -27,11 +45,18 @@ fn menu_title() -> &'static str {
 }
 
 pub(crate) fn native_menu(has_workspace: bool) -> Menu {
-    Menu::new(menu_title()).items([workspace_edit::selected_workspace_item(
-        "repository.add.label",
-        AddLocalRepositories,
-        has_workspace,
-    )])
+    Menu::new(menu_title()).items([
+        workspace_edit::selected_workspace_item(
+            "repository.init.label",
+            InitializeRepository,
+            has_workspace,
+        ),
+        workspace_edit::selected_workspace_item(
+            "repository.add.label",
+            AddLocalRepositories,
+            has_workspace,
+        ),
+    ])
 }
 
 pub(crate) fn menu(focus: &FocusHandle, has_workspace: bool) -> impl IntoElement + use<> {
@@ -42,15 +67,29 @@ pub(crate) fn menu(focus: &FocusHandle, has_workspace: bool) -> impl IntoElement
         .track_focus(&focus)
         .label(menu_title())
         .dropdown_menu(move |menu, _, _| {
-            menu.action_context(focus.clone()).item(
-                PopupMenuItem::new(locale::menu("repository.add.label"))
-                    .action(Box::new(AddLocalRepositories))
-                    .disabled(!has_workspace),
-            )
+            menu.action_context(focus.clone())
+                .item(
+                    PopupMenuItem::new(locale::menu("repository.init.label"))
+                        .action(Box::new(InitializeRepository))
+                        .disabled(!has_workspace),
+                )
+                .item(
+                    PopupMenuItem::new(locale::menu("repository.add.label"))
+                        .action(Box::new(AddLocalRepositories))
+                        .disabled(!has_workspace),
+                )
         })
 }
 
 pub(crate) fn open(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {
+    open_form(Mode::Add, owner, window, cx);
+}
+
+pub(crate) fn open_init(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {
+    open_form(Mode::Init, owner, window, cx);
+}
+
+fn open_form(mode: Mode, owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {
     if window.has_active_dialog(cx) {
         return;
     }
@@ -62,7 +101,7 @@ pub(crate) fn open(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App)
     let core = view.catalog.context.clone();
     owner.update(cx, |owner, cx| owner.close_workspace_menu(window, cx));
 
-    let form = cx.new(|cx| Form::new(owner.downgrade(), core, id, window, cx));
+    let form = cx.new(|cx| Form::new(mode, owner.downgrade(), core, id, window, cx));
     let focus = form.read(cx).input.read(cx).focus_handle(cx);
     let first = Cell::new(true);
     window.open_dialog(cx, move |dialog, window, cx| {
@@ -80,7 +119,7 @@ pub(crate) fn open(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App)
                 .on_cancel(move |_, _, cx| !cancel.read(cx).submitting)
                 .on_close(move |_, _, cx| dismissed.update(cx, |form, _| form.closed = true)),
             window,
-            text("addLocalTitle"),
+            mode.title(),
             0.9,
             480.,
             form.clone(),
@@ -94,7 +133,7 @@ pub(crate) fn open(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App)
                     div()
                         .id("add-repositories-title")
                         .role(Role::Heading)
-                        .child(text("addLocalTitle")),
+                        .child(mode.title()),
                 )
                 .child(
                     gpui_kit::base::Button::new("close-add-repositories")
@@ -116,15 +155,36 @@ pub(crate) fn open(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App)
 }
 
 struct Form {
+    mode: Mode,
     owner: WeakEntity<Workbench>,
     core: AppContext,
     workspace: String,
     input: Entity<InputState>,
     paths: Vec<String>,
+    picked_path: Option<PickedPath>,
     browsing: bool,
     submitting: bool,
     closed: bool,
     error: Option<String>,
+}
+
+struct PickedPath {
+    path: String,
+    display: String,
+}
+
+impl PickedPath {
+    fn new(path: &str) -> Self {
+        // A single-line Kit input strips these characters from its value.
+        let display = path
+            .replace('\t', "\\t")
+            .replace('\n', "\\n")
+            .replace('\r', "\\r");
+        Self {
+            path: path.to_owned(),
+            display,
+        }
+    }
 }
 
 fn new_path(paths: &[String], path: &str) -> bool {
@@ -139,19 +199,29 @@ fn append_path(paths: &mut Vec<String>, path: &str) {
 
 impl Form {
     fn new(
+        mode: Mode,
         owner: WeakEntity<Workbench>,
         core: AppContext,
         workspace: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("/Users/me/projects/existing"));
+        let placeholder = match mode {
+            Mode::Add => "/Users/me/projects/existing",
+            Mode::Init => "/Users/me/projects/new",
+        };
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         cx.subscribe_in(
             &input,
             window,
             |form, input, event: &InputEvent, window, cx| match event {
-                InputEvent::PressEnter { .. } if !form.closed && !form.submitting => {
+                InputEvent::PressEnter { .. }
+                    if !form.closed && !form.submitting && !form.browsing =>
+                {
+                    if form.mode == Mode::Init {
+                        form.submit(window, cx);
+                        return;
+                    }
                     let input_value = input.read(cx).value();
                     append_path(
                         &mut form.paths,
@@ -161,6 +231,8 @@ impl Form {
                     cx.notify();
                 }
                 InputEvent::Change => {
+                    form.picked_path
+                        .take_if(|picked| picked.display != input.read(cx).value().as_str());
                     form.error = None;
                     cx.notify();
                 }
@@ -169,16 +241,28 @@ impl Form {
         )
         .detach();
         Self {
+            mode,
             owner,
             core,
             workspace,
             input,
             paths: Vec::new(),
+            picked_path: None,
             browsing: false,
             submitting: false,
             closed: false,
             error: None,
         }
+    }
+
+    fn path_input<'a>(&'a self, value: &'a str) -> &'a str {
+        self.picked_path
+            .as_ref()
+            .filter(|picked| picked.display == value)
+            .map_or_else(
+                || value.trim_matches(locale::web_whitespace),
+                |picked| picked.path.as_str(),
+            )
     }
 
     fn browse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -190,8 +274,14 @@ impl Form {
         let picker = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
-            multiple: true,
-            prompt: Some(locale::menu("repository.add.text").into()),
+            multiple: self.mode == Mode::Add,
+            prompt: Some(
+                locale::menu(match self.mode {
+                    Mode::Add => "repository.add.text",
+                    Mode::Init => "repository.init.text",
+                })
+                .into(),
+            ),
         });
         cx.spawn_in(window, async move |form, cx| {
             let selected = picker
@@ -208,7 +298,16 @@ impl Form {
                         form.error = None;
                         for path in paths {
                             if let Some(path) = path.to_str() {
-                                append_path(&mut form.paths, path);
+                                if form.mode == Mode::Add {
+                                    append_path(&mut form.paths, path);
+                                } else {
+                                    let picked = PickedPath::new(path);
+                                    form.input.update(cx, |input, cx| {
+                                        input.set_value(picked.display.clone(), window, cx)
+                                    });
+                                    form.picked_path = Some(picked);
+                                    break;
+                                }
                             } else {
                                 form.error = Some(
                                     locale::label(
@@ -236,7 +335,7 @@ impl Form {
         }
         let mut paths = self.paths.clone();
         let input = self.input.read(cx).value();
-        append_path(&mut paths, input.trim_matches(locale::web_whitespace));
+        append_path(&mut paths, self.path_input(&input));
         if paths.is_empty() {
             return;
         }
@@ -247,9 +346,19 @@ impl Form {
         let workspace = self.workspace.clone();
         let target = workspace.clone();
         let owner = self.owner.clone();
-        let operation = cx
-            .background_executor()
-            .spawn(async move { add_local_repos(&core, &target, paths) });
+        let mode = self.mode;
+        let operation = cx.background_executor().spawn(async move {
+            match mode {
+                Mode::Add => add_local_repos(&core, &target, paths),
+                Mode::Init => {
+                    let path = paths.pop().expect("validated repository destination");
+                    init_repo(&core, target, path).map(|repo| AddReposSummary {
+                        added: vec![repo],
+                        ..Default::default()
+                    })
+                }
+            }
+        });
         cx.spawn_in(window, async move |form, cx| {
             let result = operation.await;
             _ = cx.update(|window, cx| match result {
@@ -312,14 +421,13 @@ fn inform_partial(summary: &AddReposSummary, cx: &mut App) {
 impl Render for Form {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let input = self.input.read(cx).value();
-        let count = self.paths.len()
-            + usize::from(new_path(
-                &self.paths,
-                input.trim_matches(locale::web_whitespace),
-            ));
+        let count = self.paths.len() + usize::from(new_path(&self.paths, self.path_input(&input)));
         let selected = text("addLocalSelected").replace("{{count}}", &self.paths.len().to_string());
-        let confirm = locale::commit_message("action", "addRepositories")
-            .replace("{{count}}", &count.to_string());
+        let confirm = match self.mode {
+            Mode::Add => locale::commit_message("action", "addRepositories")
+                .replace("{{count}}", &count.to_string()),
+            Mode::Init => locale::commit_message("action", "create").into(),
+        };
         let browse = locale::label("Browse for directory", "浏览目录");
         let list = div()
             .id("add-local-paths")
@@ -358,7 +466,10 @@ impl Render for Form {
             .flex()
             .flex_col()
             .gap_3()
-            .child(text("addLocalDescription"))
+            .child(text(match self.mode {
+                Mode::Add => "addLocalDescription",
+                Mode::Init => "initDescription",
+            }))
             .child(
                 div()
                     .flex()
@@ -392,7 +503,7 @@ impl Render for Form {
                                     ),
                             ),
                     )
-                    .when(self.paths.is_empty(), |body| {
+                    .when(self.mode == Mode::Add && self.paths.is_empty(), |body| {
                         body.child(text("addLocalEmptyHint"))
                     })
                     .when(!self.paths.is_empty(), |body| {

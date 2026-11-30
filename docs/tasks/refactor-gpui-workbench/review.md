@@ -1379,3 +1379,11 @@ Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端
 Linux 原版与 GPUI 回放覆盖未选工作区、空输入、取消、无效路径与重复仓库、Enter 暂存、批量添加顺序，以及最后成功仓库的选中和重启恢复。新仓库和既有仓库的 Git HEAD、GPUI 稳定版目录库校验值保持一致。GPUI 通过 Linux 文件选择器的 D-Bus 测试替身验证多目录请求、含尾随空格的路径和标签溢出。系统文件选择器及 macOS、Windows 的实机验收待执行。[回放数据](linux-repository-add/result.json) · [标签溢出](linux-repository-add/gpui-overflow-active-tab.png)
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、512 项 Core 测试和 35 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。弹窗字体、表单间距和遮罩效果待界面对齐阶段处理。[原版表单](linux-repository-add/tauri-empty-form.png) · [GPUI 表单](linux-repository-add/gpui-empty-form.png)
+
+## 第一百七十六步 · 初始化仓库
+
+活动工作区的 Repository 菜单可打开 Init。表单支持手输目标目录或者通过系统选择单个目录，按 Enter 或点击 Create 后在后台调用原版共享用例。完成后按打开时的工作区 ID 加入目录库，激活新仓库并保存选中项。选择器路径保留原始字符，单行输入框对制表符和换行使用转义显示。手动修改后，提交按修改后的文本解析。[初始化入口](../../../src-gpui/src/repository_add.rs) · [共享用例](../../../src-tauri/core/src/application/use_cases.rs)
+
+Linux 原版和 GPUI 在未选工作区、空输入、取消、目标是普通文件、键盘重试、创建新目录和初始化已有文件的目录等场景对照通过。新仓库的 HEAD 指向尚无提交的 main。已有目录文件、原目录库条目及 GPUI 所在设备的稳定版目录库校验值保持一致。两端均持久化最后初始化的仓库选择。GPUI 用 D-Bus 测试替身验证单目录选择及带制表符路径，系统文件选择器的实机测试待执行。[原版结果](linux-repository-init/tauri-button-initialized.png) · [GPUI 结果](linux-repository-init/gpui-button-initialized.png) · [回放数据](linux-repository-init/result.json)
+
+共享 Core 延续对已有 Git 工作树的处理。libgit2 可以重初始化，成功后目录库会写入新的仓库记录。本阶段回放的新建目标与含普通文件的目录原先均为非 Git 目录。GPUI 的 Add 批量路径回归通过。Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、512 项 Core 测试和 35 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。

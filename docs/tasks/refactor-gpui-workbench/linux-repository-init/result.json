@@ -1,0 +1,41 @@
+{
+  "platform": "Linux / X11 with isolated fixture profiles",
+  "reference": "GitWave v0.12.2 (a9a71f6)",
+  "tauri": {
+    "disabled_without_workspace": true,
+    "empty_enter_and_cancel_leave_files_and_catalog_unchanged": true,
+    "invalid_path_error_keeps_the_form_open": true,
+    "enter_creates_and_registers_new_directory": true,
+    "button_preserves_existing_file_and_worktree": true,
+    "both_repositories_are_unborn_main": true,
+    "catalog_order_and_existing_references_preserved": true,
+    "last_initialized_is_persisted_as_active": true
+  },
+  "gpui": {
+    "disabled_without_workspace": true,
+    "empty_enter_and_cancel_leave_files_and_catalog_unchanged": true,
+    "invalid_path_error_keeps_the_form_open": true,
+    "enter_creates_and_registers_new_directory": true,
+    "button_preserves_existing_file_and_worktree": true,
+    "both_repositories_are_unborn_main": true,
+    "catalog_order_and_existing_references_preserved": true,
+    "last_initialized_is_persisted_as_active": true,
+    "stable_database_unchanged": true
+  },
+  "gpui_dbus_portal_fixture": {
+    "single_directory_portal_option": true,
+    "exact_directory_with_tab_initialized": true
+  },
+  "gpui_add_regression": {
+    "disabled_without_workspace": true,
+    "empty_enter_and_escape_leave_database_unchanged": true,
+    "invalid_and_all_duplicates_keep_form_open": true,
+    "enter_stages_and_deduplicates_paths": true,
+    "typed_path_is_included_on_submit": true,
+    "mixed_batch_adds_two_in_order": true,
+    "last_success_selected": true,
+    "git_head_unchanged": true,
+    "last_success_restored_after_restart": true,
+    "stable_database_unchanged": true
+  }
+}

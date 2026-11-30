@@ -717,6 +717,12 @@ fn main() -> Result<()> {
                     cx,
                     repository_add::open,
                 );
+                register_workbench_action::<repository_add::InitializeRepository>(
+                    &workbench,
+                    window,
+                    cx,
+                    repository_add::open_init,
+                );
                 workbench
             })
             .expect("open preview window");
