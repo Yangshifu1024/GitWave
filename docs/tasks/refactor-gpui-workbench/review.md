@@ -1691,3 +1691,17 @@ Repository 菜单补上 New worktree。没有打开仓库时该项禁用。表�
 共享实现仍先建分支再检出 worktree。无效目标路径会留下 `.git/worktrees/<name>` 管理目录；现在失败时剪除这次新建的分支和管理目录，已有分支保持不动。因此同名重试不会被上次失败挡住。起始提交按表单选择，源工作树 HEAD 不变。创建不登记为 Workspace 仓库，与原版 `addWorktree` 一致；切换到该 worktree 仍是侧栏里的后续动作。
 
 核心测试覆盖：从 `HEAD~1` 建分支并检出、源 HEAD 仍为 `main`、无效文件路径不留下新分支、同名已有分支保留、失败后换有效路径重试成功、活动仓库切走后仍写入打开表单时的仓库且 Workspace 路径列表不变。GPUI 格式检查、Clippy 和 40 项测试通过。原版与 GPUI 的桌面点击回放、目录选择器的实机 portal，以及侧栏 worktree 列表仍待补。[表单](../../../src-gpui/src/worktree_dialog.rs) · [共享实现](../../../src-tauri/core/src/infrastructure/git/worktree.rs)
+
+## 第二百二十六步 · Settings SSH Keys
+
+场景：对照原版 Settings → SSH Keys。GPUI 设置原先只有 General 和 Network，没有密钥分区。
+
+结果：设置侧栏增加 SSH Keys，文案使用原版 `ssh.json`。进入该分区时重新查询 agent。添加和测试是互斥的行内表单，不叠第二层对话框。Escape、取消，以及离开该分区，只关掉行内表单；设置对话框保持打开。取消添加会清空路径。
+
+添加表单的占位符是 `~/.ssh/id_ed25519`。路径可手输，也可从文件选择器选一个文件。`~` 仍由共享的 `add_ssh_key` 展开。空路径不能提交。Enter 或添加按钮提交。成功后清空路径、关闭表单并刷新列表。失败时表单保持打开并显示错误，可改路径后重试。
+
+测试表单默认主机 `github.com`、用户 `git`。成功和失败都显示原版标题，以及 ssh 的输出。
+
+列表把 agent 不可达和 agent 为空分开。只有 Windows 显示启动服务按钮，文案与原版相同。启动请求成功后每 2 秒查询一次，最多 8 次；agent 已运行或次数用尽即停止。8 次后仍未运行时显示原版 retryHint。离开分区或再次刷新会使进行中的轮询失效。行标题优先用路径；路径为空时用 comment，再否则用 fingerprint。没有路径的身份不能删除，避免把空路径交给 `delete_ssh_key`。
+
+GPUI 格式检查、Clippy `-D warnings` 和 42 项测试通过。其中两项覆盖轮询停止条件，以及路径、comment、fingerprint 的显示顺序。没有做设置对话框的桌面点击回放，也没有在本机执行 Windows ssh-agent 服务启动或文件选择器 portal。[分区](../../../src-gpui/src/ssh_keys.rs)

@@ -1,5 +1,5 @@
 //! Application-wide settings for the native preview.
-use crate::{auto_refresh, history::icon, locale, ui, update_check};
+use crate::{auto_refresh, history::icon, locale, ssh_keys, ui, update_check};
 use gitwave_core::{
     application::use_cases::{AppContext, get_proxy_settings, set_proxy_settings},
     domain::{
@@ -37,6 +37,7 @@ pub(crate) fn init(cx: &mut App) {
 enum Section {
     General,
     Network,
+    Ssh,
 }
 
 fn text(key: &str) -> &'static str {
@@ -65,6 +66,8 @@ pub(crate) fn open(
     let load = cx
         .background_executor()
         .spawn(async move { get_proxy_settings(&read_core) });
+    let ssh = cx.new(|cx| ssh_keys::Panel::new(window, cx));
+    ssh.update(cx, |panel, cx| panel.refresh(cx));
     let settings = cx.new(|cx| {
         cx.subscribe_in(
             &input,
@@ -116,6 +119,7 @@ pub(crate) fn open(
             focus,
             interval,
             interval_minutes,
+            ssh,
             section: Section::General,
             proxy: ProxySettings::default(),
             input,
@@ -155,8 +159,14 @@ pub(crate) fn open(
                     cx.propagate();
                     false
                 })
-                .on_cancel(move |_, _, cx| {
+                .on_cancel(move |_, window, cx| {
                     cancel.update(cx, |view, cx| {
+                        if view
+                            .ssh
+                            .update(cx, |panel, cx| panel.dismiss_inline(window, cx))
+                        {
+                            return false;
+                        }
                         if view.updates.read(cx).saving_preference() {
                             return false;
                         }
@@ -186,6 +196,7 @@ struct Settings {
     focus: FocusHandle,
     interval: Entity<InputState>,
     interval_minutes: u32,
+    ssh: Entity<ssh_keys::Panel>,
     section: Section,
     proxy: ProxySettings,
     input: Entity<InputState>,
@@ -546,6 +557,7 @@ impl Render for Settings {
         let sections = [
             (Section::General, "sections.general", "settings-2"),
             (Section::Network, "sections.network", "globe"),
+            (Section::Ssh, "sections.ssh", "key"),
         ];
         div()
             .track_focus(&self.focus)
@@ -580,7 +592,17 @@ impl Render for Settings {
                                 .child(icon(glyph, 15.))
                                 .child(text(label))
                                 .on_click(cx.listener(move |view, _, window, cx| {
+                                    if view.section == Section::Ssh && section != Section::Ssh {
+                                        view.ssh.update(cx, |panel, cx| {
+                                            panel.dismiss_inline(window, cx);
+                                        });
+                                    }
+                                    let entering =
+                                        section == Section::Ssh && view.section != section;
                                     view.section = section;
+                                    if entering {
+                                        view.ssh.update(cx, |panel, cx| panel.refresh(cx));
+                                    }
                                     view.present_pending_update(window, cx);
                                     cx.notify();
                                 }))
@@ -597,6 +619,7 @@ impl Render for Settings {
                     .child(match self.section {
                         Section::General => self.general(cx).into_any_element(),
                         Section::Network => self.network(cx).into_any_element(),
+                        Section::Ssh => self.ssh.clone().into_any_element(),
                     }),
             )
     }

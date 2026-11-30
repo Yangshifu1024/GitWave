@@ -96,6 +96,17 @@ pub fn palette(key: &str) -> &'static str {
         .expect("bundled command palette message")
 }
 
+pub(crate) fn ssh(key: &str) -> &'static str {
+    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
+    key.split('.')
+        .fold(
+            &TEXT.get_or_init(|| messages!("ssh"))["ssh"],
+            |node, part| &node[part],
+        )
+        .as_str()
+        .expect("bundled ssh message")
+}
+
 pub(crate) fn settings(key: &str) -> &'static str {
     static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
     key.split('.')

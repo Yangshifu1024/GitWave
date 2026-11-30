@@ -48,6 +48,7 @@ mod revisions;
 mod search;
 mod settings;
 mod split;
+mod ssh_keys;
 mod stash_confirm;
 mod stash_detail;
 mod stash_dialog;
