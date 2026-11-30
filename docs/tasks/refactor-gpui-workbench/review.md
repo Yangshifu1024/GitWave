@@ -815,3 +815,11 @@ Core 准备结果固定仓库、分支 tip 和初始配置。可选上游包含�
 分支配置先在副本中移动，保留上游和多值项。发布失败时按引用与 reflog 的归属恢复已执行的步骤，无法完整恢复时保留原提交的恢复引用和 reflog 副本。独立回放覆盖松散和打包引用的双向父子改名、外部更新源或创建目标、重建源分支与追加日志、主和关联工作树的并发切换，以及配置发布失败后的回滚。Native Rename 和 Tracking 对话框尚待接入。[reflog 恢复](../../../src-tauri/core/src/application/branch_rename/reflog.rs)
 
 补测 Linux 原版弹窗的初始 Enter。Rename 在预填原名时会显示内联重名错误，Tracking 会保持确认框打开。两条路径的引用、index 与预览数据库保持原值。[Rename 初始 Enter](linux-local-branch-metadata-baseline/tauri-rename-default-enter.png) · [Tracking 初始 Enter](linux-local-branch-metadata-baseline/tauri-tracking-default-enter.png)
+
+## 第一百零二步 · GPUI Rename 和 Tracking 弹窗
+
+本地分支右键菜单接入 Rename 与 Tracking。Rename 打开时聚焦并预填完整分支名，原名按 Enter 显示内联重名错误，Tab 后按 Enter 取消。Linux 两端核对取消、重名后编辑重试、重命名保留提交和上游。通过辅助功能切换到 Beacon 时关闭 Atlas 弹窗，并保留 Beacon 焦点。远程菜单和文件菜单相互替换及焦点恢复回归通过。[Rename 默认状态](linux-local-branch-metadata/gpui-rename-default.png) · [重名错误](linux-local-branch-metadata/gpui-rename-existing-error.png)
+
+Tracking 提供已被侧栏隐藏的远程引用、方向键和前缀搜索。列表展开时 Tab 与 Shift+Tab 留在列表内，Esc 或点击外部只收起当前列表。保留已有本地上游的确认与明确选择 No upstream 对应不同写入。独立回放验证直接确认保留 `main`，明确清除后两个配置项均移除。本地与远程分支同名时，仅主动选择远程项才切换跟踪目标。正常回放核对 Atlas 的 HEAD 和 index、Beacon 的引用和工作树状态及预览数据库。[原版选项](linux-local-branch-metadata/tauri-tracking-options.png) · [GPUI 选项](linux-local-branch-metadata/gpui-tracking-options.png) · [本地上游](linux-local-branch-metadata/gpui-local-upstream.png)
+
+Linux 1200 × 800 实测两端 Rename 常态、重名错误态和 Tracking 常态的面板背景上下边界及输入区背景边界一致。Tracking 选项背景相差 1 px，遮罩模糊、阴影、字形和重名错误行内换行仍有差异。本地菜单当前还包含 Checkout 和 Copy Branch Name，其他操作和 macOS、Windows 对照待后续交付。[双端记录与像素位置](linux-local-branch-metadata/result.json)

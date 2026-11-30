@@ -3905,6 +3905,38 @@ mod tests {
     }
 
     #[test]
+    fn tracking_keeps_unlisted_local_upstream_until_explicitly_cleared() {
+        use crate::application::branch_tracking::{keep_tracking, prepare_tracking, set_tracking};
+
+        let (path, repo) = build_linear_repo(1);
+        let commit = repo.head().unwrap().peel_to_commit().unwrap();
+        repo.branch("base", &commit, false).unwrap();
+        let mut topic = repo.branch("topic", &commit, false).unwrap();
+        topic.set_upstream(Some("base")).unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Local tracking".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let plan = prepare_tracking(&ctx, &workspace.id, &selected.id, "topic").unwrap();
+        assert_eq!(plan.current_upstream(), Some("base"));
+        assert!(!plan.current_is_remote());
+        assert_eq!(plan.remote_branches().len(), 0);
+        let config = repo.commondir().join("config");
+        let bytes = fs::read(&config).unwrap();
+        keep_tracking(&ctx, &plan).unwrap();
+        assert_eq!(fs::read(&config).unwrap(), bytes);
+        set_tracking(&ctx, &plan, None).unwrap();
+        assert!(topic.upstream().is_err());
+        assert_eq!(
+            keep_tracking(&ctx, &plan).unwrap_err().code(),
+            codes::git::TRACKING_CHANGED
+        );
+        drop((topic, commit));
+        drop(repo);
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
     fn tracking_plan_stops_if_either_ref_disappears_or_the_branch_moves() {
         use crate::application::branch_tracking::{prepare_tracking, set_tracking};
         let (path, repo) = build_linear_repo(2);

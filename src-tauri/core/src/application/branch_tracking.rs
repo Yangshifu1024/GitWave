@@ -24,6 +24,7 @@ pub struct TrackingPlan {
     tip: Oid,
     original: [Vec<TrackingEntry>; 2],
     current: Option<String>,
+    current_ref: Option<String>,
     remotes: Vec<RemoteBranch>,
 }
 
@@ -49,6 +50,12 @@ impl TrackingPlan {
         self.current.as_deref()
     }
 
+    pub fn current_is_remote(&self) -> bool {
+        self.current_ref
+            .as_deref()
+            .is_some_and(|name| name.starts_with("refs/remotes/"))
+    }
+
     pub fn remote_branches(&self) -> impl ExactSizeIterator<Item = &str> {
         self.remotes.iter().map(|branch| branch.name.as_str())
     }
@@ -65,10 +72,13 @@ pub fn prepare_tracking(
     let local = repo.find_branch(name, BranchType::Local)?;
     let tip = local.get().resolve()?.target().ok_or_else(changed)?;
     let original = tracking_entries(&repo.config()?, &tracking_keys(name))?;
-    let current = local
-        .upstream()
-        .ok()
+    let upstream = local.upstream().ok();
+    let current = upstream
+        .as_ref()
         .and_then(|branch| branch.name().ok().flatten().map(str::to_owned));
+    let current_ref = upstream
+        .as_ref()
+        .and_then(|branch| branch.get().name().ok().map(str::to_owned));
     let mut remotes = Vec::new();
     for remote in repo.branches(Some(BranchType::Remote))? {
         let (branch, _) = remote?;
@@ -87,11 +97,30 @@ pub fn prepare_tracking(
         tip,
         original,
         current,
+        current_ref,
         remotes,
     })
 }
 
 pub fn set_tracking(ctx: &AppContext, plan: &TrackingPlan, upstream: Option<&str>) -> Result<()> {
+    update_tracking(ctx, plan, TrackingUpdate::Set(upstream))
+}
+
+/// Revalidate the prepared upstream and keep the existing configuration.
+pub fn keep_tracking(ctx: &AppContext, plan: &TrackingPlan) -> Result<()> {
+    update_tracking(ctx, plan, TrackingUpdate::Keep)
+}
+
+enum TrackingUpdate<'a> {
+    Keep,
+    Set(Option<&'a str>),
+}
+
+fn update_tracking(
+    ctx: &AppContext,
+    plan: &TrackingPlan,
+    choice: TrackingUpdate<'_>,
+) -> Result<()> {
     let workspace = workspace_sync_lock(&plan.workspace);
     let _guard = workspace
         .lock()
@@ -127,8 +156,25 @@ pub fn set_tracking(ctx: &AppContext, plan: &TrackingPlan, upstream: Option<&str
                 .retain(|entry| entry.level != ConfigLevel::Worktree || entry.include_depth != 0);
         }
     }
-    let values = match upstream {
-        Some(name) => {
+    let values = match choice {
+        TrackingUpdate::Keep => {
+            let expected = plan.current_ref.as_deref().ok_or_else(changed)?;
+            if expected != local_ref {
+                locked_refs.lock_ref(expected)?;
+            }
+            let branch = repo.find_branch(&plan.name, BranchType::Local)?;
+            if branch
+                .upstream()
+                .ok()
+                .as_ref()
+                .and_then(|branch| branch.get().name().ok())
+                != Some(expected)
+            {
+                return Err(changed());
+            }
+            return Ok(());
+        }
+        TrackingUpdate::Set(Some(name)) => {
             let prepared = plan
                 .remotes
                 .iter()
@@ -145,7 +191,7 @@ pub fn set_tracking(ctx: &AppContext, plan: &TrackingPlan, upstream: Option<&str
             }
             mapping.map(Some)
         }
-        None => [None, None],
+        TrackingUpdate::Set(None) => [None, None],
     };
     if original.iter().any(|entries| entries.len() > 1) {
         return Err(config_conflict());

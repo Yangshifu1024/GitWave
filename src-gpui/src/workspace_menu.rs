@@ -1,16 +1,9 @@
 //! The action bar's workspace selector. GitWave's menu uses the document's
 //! keyboard navigation and shows the active workspace independently of focus.
+use crate::locale::matches_search_prefix as matches_query;
 use crate::{Workbench, commit_header::chinese_ui, history::icon};
 use gpui_kit::{base::Popup, prelude::*, *};
-use icu_collator::{
-    Collator, CollatorBorrowed, CollatorPreferences,
-    options::{CollatorOptions, Strength},
-    preferences::CollationType,
-};
-use std::{
-    sync::OnceLock,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 const MENU_CONTEXT: &str = "GitWaveWorkspaceMenu";
 pub(super) fn init(cx: &mut App) {
@@ -22,32 +15,6 @@ pub(super) fn init(cx: &mut App) {
             Some(MENU_CONTEXT),
         ),
     ]);
-}
-
-// React Aria compares a prefix of the same UTF-16 length with base sensitivity.
-fn matches_query(name: &str, query: &[u16]) -> bool {
-    static COLLATOR: OnceLock<CollatorBorrowed<'static>> = OnceLock::new();
-    let collator = COLLATOR.get_or_init(|| {
-        let mut options = CollatorOptions::default();
-        options.strength = Some(Strength::Primary);
-        let mut prefs: CollatorPreferences = crate::locale::system()
-            .map(|mut locale| {
-                // POSIX file ordering distinguishes case even at primary strength.
-                // The menu uses the language’s case-insensitive search tailoring.
-                locale
-                    .id
-                    .variants
-                    .remove(&icu_locale_core::subtags::variant!("posix"));
-                locale.into()
-            })
-            .unwrap_or_default();
-        prefs.collation_type = Some(CollationType::Search);
-        Collator::try_new(prefs, options).unwrap_or_else(|_| {
-            Collator::try_new(Default::default(), options).expect("compiled root collation")
-        })
-    });
-    let prefix: Vec<_> = name.encode_utf16().take(query.len()).collect();
-    collator.compare_utf16(&prefix, query).is_eq()
 }
 
 pub(super) struct WorkspaceMenu {

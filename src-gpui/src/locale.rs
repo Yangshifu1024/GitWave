@@ -1,4 +1,10 @@
+use icu_collator::{
+    Collator, CollatorBorrowed, CollatorPreferences,
+    options::{CollatorOptions, Strength},
+    preferences::CollationType,
+};
 use icu_locale_core::Locale;
+use std::sync::OnceLock;
 
 pub fn web_whitespace(ch: char) -> bool {
     // JavaScript trim includes BOM and excludes the Unicode next-line character.
@@ -55,6 +61,15 @@ pub fn branches(key: &str) -> &'static str {
         .fold(branch_messages(), |node, part| &node[part])
         .as_str()
         .expect("bundled branch message")
+}
+
+pub fn branch_message(key: &str, values: &[(&str, &str)]) -> String {
+    interpolate(branches(key), |name| {
+        values
+            .iter()
+            .find(|(key, _)| *key == name)
+            .map(|(_, value)| *value)
+    })
 }
 
 pub fn graph_count(key: &str, count: usize) -> String {
@@ -149,6 +164,32 @@ pub fn ai_preview(key: &str) -> &'static str {
         .expect("bundled AI preview message")
 }
 
+// React Aria compares a prefix of the same UTF-16 length with base sensitivity.
+pub fn matches_search_prefix(name: &str, query: &[u16]) -> bool {
+    static COLLATOR: OnceLock<CollatorBorrowed<'static>> = OnceLock::new();
+    let collator = COLLATOR.get_or_init(|| {
+        let mut options = CollatorOptions::default();
+        options.strength = Some(Strength::Primary);
+        let mut prefs: CollatorPreferences = system()
+            .map(|mut locale| {
+                // POSIX file ordering distinguishes case even at primary strength.
+                // The menu uses the language’s case-insensitive search tailoring.
+                locale
+                    .id
+                    .variants
+                    .remove(&icu_locale_core::subtags::variant!("posix"));
+                locale.into()
+            })
+            .unwrap_or_default();
+        prefs.collation_type = Some(CollationType::Search);
+        Collator::try_new(prefs, options).unwrap_or_else(|_| {
+            Collator::try_new(Default::default(), options).expect("compiled root collation")
+        })
+    });
+    let prefix: Vec<_> = name.encode_utf16().take(query.len()).collect();
+    collator.compare_utf16(&prefix, query).is_eq()
+}
+
 pub fn app_error(error: &gitwave_core::domain::error::AppError) -> String {
     static ERRORS: std::sync::OnceLock<[serde_json::Value; 3]> = std::sync::OnceLock::new();
     let catalogs = ERRORS.get_or_init(|| {
@@ -169,13 +210,17 @@ pub fn app_error(error: &gitwave_core::domain::error::AppError) -> String {
         return format!("{}: {}", error.category(), error.message());
     };
     let wire = serde_json::to_value(error).expect("serializable core error");
+    interpolate(template, |key| wire["params"][key].as_str())
+}
+
+fn interpolate<'a>(template: &str, value_for: impl Fn(&str) -> Option<&'a str>) -> String {
     // Interpolate only placeholders in the template. Git paths and error
     // details can themselves contain literal braces.
     let mut parts = template.split("{{");
     let mut text = parts.next().unwrap_or_default().to_owned();
     for part in parts {
         if let Some((key, rest)) = part.split_once("}}")
-            && let Some(value) = wire["params"][key].as_str()
+            && let Some(value) = value_for(key)
         {
             text.push_str(value);
             text.push_str(rest);

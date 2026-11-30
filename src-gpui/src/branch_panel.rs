@@ -1,6 +1,6 @@
 use crate::{
-    branch_switch, context_menu, empty, history::Repository, locale, repository::RepoView, status,
-    ui,
+    branch_metadata, branch_switch, context_menu, empty, history::Repository, locale,
+    repository::RepoView, status, ui,
 };
 use gitwave_core::{
     application::{
@@ -125,20 +125,46 @@ pub struct Panel {
     preparing: Option<Task<()>>,
     writing: bool,
     error: Option<String>,
-    remote_focus: HashMap<String, FocusHandle>,
-    remote_menu: Option<RemoteMenu>,
+    row_focus: HashMap<(BranchKind, String), FocusHandle>,
+    menu: Option<BranchMenu>,
 }
 
-struct RemoteMenu {
+struct BranchMenu {
     name: String,
     source: FocusHandle,
-    popup: context_menu::Menu<2>,
+    popup: BranchPopup,
+}
+
+enum BranchPopup {
+    Remote(context_menu::Menu<2>),
+    Local(context_menu::Menu<4>),
 }
 
 #[derive(Clone, Copy)]
-enum RemoteAction {
+enum BranchAction {
     Checkout,
+    Tracking,
+    Rename,
     CopyName,
+}
+
+impl BranchAction {
+    fn item(self, enabled: bool, disabled_hint: Option<&'static str>) -> context_menu::Item<Self> {
+        let (label, icon) = match self {
+            Self::Checkout => ("menu.checkout", "git-branch"),
+            Self::Tracking => ("menu.tracking", "link-2"),
+            Self::Rename => ("menu.rename", "pencil"),
+            Self::CopyName => ("menu.copyName", "copy"),
+        };
+        context_menu::Item {
+            action: self,
+            label: locale::branches(label),
+            icon,
+            enabled,
+            dangerous: false,
+            disabled_hint,
+        }
+    }
 }
 
 impl Panel {
@@ -158,8 +184,8 @@ impl Panel {
             preparing: None,
             writing: false,
             error: None,
-            remote_focus: HashMap::new(),
-            remote_menu: None,
+            row_focus: HashMap::new(),
+            menu: None,
         }
     }
 
@@ -174,7 +200,7 @@ impl Panel {
         self.load = None;
         self.preparing = None;
         self.error = None;
-        self.remote_menu = None;
+        self.menu = None;
         cx.notify();
     }
 
@@ -195,16 +221,15 @@ impl Panel {
                 panel.load = None;
                 match result {
                     Ok(groups) => {
-                        let mut previous = std::mem::take(&mut panel.remote_focus);
-                        panel.remote_focus = groups
-                            .iter()
-                            .filter(|(remote, _)| remote.is_some())
-                            .flat_map(|(_, group)| group.branches())
+                        let mut previous = std::mem::take(&mut panel.row_focus);
+                        panel.row_focus = groups
+                            .values()
+                            .flat_map(Group::branches)
                             .map(|branch| {
-                                let name = branch.name.clone();
+                                let key = (branch.kind, branch.name.clone());
                                 let focus =
-                                    previous.remove(&name).unwrap_or_else(|| cx.focus_handle());
-                                (name, focus)
+                                    previous.remove(&key).unwrap_or_else(|| cx.focus_handle());
+                                (key, focus)
                             })
                             .collect();
                         panel.groups = groups;
@@ -338,9 +363,9 @@ impl Panel {
         cx.notify();
     }
 
-    fn open_remote_menu(
+    fn open_menu(
         &mut self,
-        name: String,
+        branch: (BranchKind, String),
         source: FocusHandle,
         origin: Point<Pixels>,
         window: &mut Window,
@@ -350,10 +375,19 @@ impl Panel {
             _ = self
                 .owner
                 .update(cx, |owner, cx| owner.clear_file_context(cx));
-            self.remote_menu = Some(RemoteMenu {
+            let (kind, name) = branch;
+            let popup = match kind {
+                BranchKind::Remote => {
+                    BranchPopup::Remote(context_menu::Menu::open(origin, window, cx))
+                }
+                BranchKind::Local => {
+                    BranchPopup::Local(context_menu::Menu::open(origin, window, cx))
+                }
+            };
+            self.menu = Some(BranchMenu {
                 name,
                 source,
-                popup: context_menu::Menu::open(origin, window, cx),
+                popup,
             });
             window.prevent_default();
             cx.stop_propagation();
@@ -361,38 +395,43 @@ impl Panel {
         }
     }
 
-    pub fn clear_remote_menu(&mut self, cx: &mut Context<Self>) {
-        if self.remote_menu.take().is_some() {
+    pub fn clear_menu(&mut self, cx: &mut Context<Self>) {
+        if self.menu.take().is_some() {
             cx.notify();
         }
     }
 
-    fn dismiss_remote_menu(
+    fn dismiss_menu(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<String> {
-        let menu = self.remote_menu.take()?;
+    ) -> Option<(BranchKind, String)> {
+        let menu = self.menu.take()?;
+        let kind = match menu.popup {
+            BranchPopup::Local(_) => BranchKind::Local,
+            BranchPopup::Remote(_) => BranchKind::Remote,
+        };
         menu.source.focus(window, cx);
         cx.notify();
-        Some(menu.name)
+        Some((kind, menu.name))
     }
 
-    fn apply_remote_menu(
-        &mut self,
-        action: RemoteAction,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(name) = self.dismiss_remote_menu(window, cx) else {
+    fn apply_menu(&mut self, action: BranchAction, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((kind, name)) = self.dismiss_menu(window, cx) else {
             return;
         };
         if !self.active || window.has_active_dialog(cx) {
             return;
         }
         match action {
-            RemoteAction::Checkout => self.checkout(BranchKind::Remote, name, window, cx),
-            RemoteAction::CopyName => {
+            BranchAction::Checkout => self.checkout(kind, name, window, cx),
+            BranchAction::Tracking => {
+                self.open_metadata(branch_metadata::Kind::Tracking, name, window, cx)
+            }
+            BranchAction::Rename => {
+                self.open_metadata(branch_metadata::Kind::Rename, name, window, cx)
+            }
+            BranchAction::CopyName => {
                 cx.write_to_clipboard(ClipboardItem::new_string(name.clone()));
                 let clipboard = cx.read_from_clipboard_async();
                 cx.spawn(async move |_, cx| {
@@ -415,41 +454,128 @@ impl Panel {
         }
     }
 
-    pub fn render_remote_menu(
-        &self,
-        owner: WeakEntity<Self>,
-        can_write: bool,
-    ) -> Option<AnyElement> {
-        let menu = self.remote_menu.as_ref()?;
-        let close = owner.clone();
-        Some(menu.popup.render(
-            "remote-branch-context-menu",
-            menu.name.clone().into(),
-            [
-                context_menu::Item {
-                    action: RemoteAction::Checkout,
-                    label: locale::branches("menu.checkout"),
-                    icon: "git-branch",
-                    enabled: self.checkout_idle() && can_write,
-                    dangerous: false,
-                    disabled_hint: None,
-                },
-                context_menu::Item {
-                    action: RemoteAction::CopyName,
-                    label: locale::branches("menu.copyName"),
-                    icon: "copy",
-                    enabled: true,
-                    dangerous: false,
-                    disabled_hint: None,
-                },
-            ],
-            move |window, cx| {
-                _ = close.update(cx, |panel, cx| panel.dismiss_remote_menu(window, cx));
-            },
-            move |action, window, cx| {
-                _ = owner.update(cx, |panel, cx| panel.apply_remote_menu(action, window, cx));
-            },
-        ))
+    pub fn render_menu(&self, owner: WeakEntity<Self>, can_write: bool) -> Option<AnyElement> {
+        let menu = self.menu.as_ref()?;
+        let can_write = self.checkout_idle() && can_write;
+        let close_owner = owner.clone();
+        let close = move |window: &mut Window, cx: &mut App| {
+            _ = close_owner.update(cx, |panel, cx| panel.dismiss_menu(window, cx));
+        };
+        let apply = move |action, window: &mut Window, cx: &mut App| {
+            _ = owner.update(cx, |panel, cx| panel.apply_menu(action, window, cx));
+        };
+        let label = menu.name.clone().into();
+        Some(match &menu.popup {
+            BranchPopup::Remote(popup) => popup.render(
+                "remote-branch-context-menu",
+                label,
+                [
+                    BranchAction::Checkout.item(can_write, None),
+                    BranchAction::CopyName.item(true, None),
+                ],
+                close,
+                apply,
+            ),
+            BranchPopup::Local(popup) => {
+                let current = self
+                    .groups
+                    .get(&None)?
+                    .branches()
+                    .find(|branch| branch.name == menu.name)?
+                    .is_current;
+                popup.render(
+                    "local-branch-context-menu",
+                    label,
+                    [
+                        BranchAction::Checkout.item(
+                            can_write && !current,
+                            current.then(|| locale::branches("guard.current")),
+                        ),
+                        BranchAction::Tracking.item(can_write, None),
+                        BranchAction::Rename.item(can_write, None),
+                        BranchAction::CopyName.item(true, None),
+                    ],
+                    close,
+                    apply,
+                )
+            }
+        })
+    }
+
+    fn open_metadata(
+        &mut self,
+        kind: branch_metadata::Kind,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.can_checkout(cx) {
+            return;
+        }
+        let target = self.target.clone();
+        let task = cx
+            .background_executor()
+            .spawn(async move { kind.prepare(&target, &name) });
+        self.preparing = Some(cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            _ = this.update_in(cx, |panel, window, cx| {
+                panel.preparing = None;
+                if panel.active && !window.has_active_dialog(cx) {
+                    match result {
+                        Ok(plan) => branch_metadata::open(&cx.entity(), plan, window, cx),
+                        Err(error) => status::notice(locale::app_error(&error), false, cx),
+                    }
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    pub(crate) fn start_metadata_write(
+        &mut self,
+        request: branch_metadata::Request,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Result<(), gitwave_core::domain::error::AppError>>> {
+        if !self.checkout_idle()
+            || !self
+                .owner
+                .update(cx, |owner, cx| owner.begin_branch_metadata(cx))
+                .unwrap_or(false)
+        {
+            return None;
+        }
+        self.writing = true;
+        cx.notify();
+        let target = self.target.clone();
+        Some(
+            cx.background_executor()
+                .spawn(async move { request.apply(&target) }),
+        )
+    }
+
+    pub(crate) fn finish_metadata_write(
+        &mut self,
+        request: &branch_metadata::Request,
+        succeeded: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.writing = false;
+        _ = self
+            .owner
+            .update(cx, |owner, cx| owner.finish_branch_metadata(succeeded, cx));
+        if succeeded {
+            if let Some((old, new)) = request.renamed()
+                && self
+                    .selected
+                    .as_ref()
+                    .is_some_and(|(kind, name)| *kind == BranchKind::Local && name == old)
+            {
+                self.selected = Some((BranchKind::Local, new.to_owned()));
+            }
+            self.refresh(cx);
+        }
+        cx.notify();
     }
 
     pub(crate) fn is_active(&self) -> bool {
@@ -568,11 +694,11 @@ impl Panel {
         let name = branch.name.clone();
         let key_name = name.clone();
         let menu_name = name.clone();
-        let remote_focus = self.remote_focus.get(&name).cloned();
-        let keyboard_origin = remote_focus
+        let row_focus = self.row_focus.get(&(kind, name.clone())).cloned();
+        let keyboard_origin = row_focus
             .as_ref()
             .map(|_| Rc::new(Cell::new(Point::default())));
-        let key_context = remote_focus.clone().zip(keyboard_origin.clone());
+        let key_context = row_focus.clone().zip(keyboard_origin.clone());
         let display = match kind {
             BranchKind::Local => branch.name.as_str(),
             BranchKind::Remote => branch
@@ -600,7 +726,7 @@ impl Panel {
             .aria_label(name.clone())
             .aria_selected(selected)
             .focusable()
-            .when_some(remote_focus.as_ref(), |row, focus| row.track_focus(focus))
+            .when_some(row_focus.as_ref(), |row, focus| row.track_focus(focus))
             .tab_stop(true)
             .cursor_pointer()
             .h(px(if selected { 40. } else { 32. }))
@@ -695,12 +821,12 @@ impl Panel {
                     origin.set(point(bounds.left() + px(12.), bounds.bottom() - px(1.)));
                 })
             })
-            .when_some(remote_focus, |row, focus| {
+            .when_some(row_focus, |row, focus| {
                 row.on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |panel, event: &MouseDownEvent, window, cx| {
-                        panel.open_remote_menu(
-                            menu_name.clone(),
+                        panel.open_menu(
+                            (kind, menu_name.clone()),
                             focus.clone(),
                             event.position,
                             window,
@@ -722,8 +848,8 @@ impl Panel {
                     && let Some((focus, origin)) = &key_context
                     && focus.is_focused(window)
                 {
-                    panel.open_remote_menu(
-                        key_name.clone(),
+                    panel.open_menu(
+                        (kind, key_name.clone()),
                         focus.clone(),
                         origin.get(),
                         window,
@@ -872,7 +998,7 @@ fn count_badge(text: String, color: u32) -> Div {
 impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if window.has_active_dialog(cx) {
-            self.remote_menu = None;
+            self.menu = None;
         }
         if self.active && self.error.is_some() && !window.has_active_dialog(cx) {
             cx.defer_in(window, |panel, window, cx| {
@@ -893,7 +1019,7 @@ impl Render for Panel {
         let label = locale::branches("title");
         let tooltips = self.preparing.is_none()
             && !self.writing
-            && self.remote_menu.is_none()
+            && self.menu.is_none()
             && !window.has_active_dialog(cx);
         let state = self.disclosure.read(cx);
         let expanded = !state.closed;

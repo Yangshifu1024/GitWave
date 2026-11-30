@@ -188,9 +188,14 @@ fn contains_branch(parent: &str, child: &str) -> bool {
 
 fn require_available(repo: &Repository, name: &str) -> Result<()> {
     match repo.find_reference(name) {
-        Ok(_) => Err(git_error(format!(
-            "failed to write reference '{name}': a reference with that name already exists."
-        ))),
+        Ok(_) => Err(git_error(
+            git2::Error::new(
+                ErrorCode::Exists,
+                git2::ErrorClass::Reference,
+                format!("failed to write reference '{name}': a reference with that name already exists."),
+            )
+            .to_string(),
+        )),
         Err(error) if error.code() == ErrorCode::NotFound => Ok(()),
         Err(error) => Err(error.into()),
     }

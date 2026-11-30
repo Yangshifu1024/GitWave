@@ -228,7 +228,7 @@ impl RepoView {
     pub fn render_branch_menu(&self, cx: &App) -> Option<AnyElement> {
         self.branches
             .read(cx)
-            .render_remote_menu(self.branches.downgrade(), self.can_save_stash(cx))
+            .render_menu(self.branches.downgrade(), self.can_save_stash(cx))
     }
 
     pub fn new(
@@ -941,6 +941,14 @@ impl RepoView {
         &self.conflicts
     }
 
+    pub(crate) fn begin_branch_metadata(&mut self, cx: &mut Context<Self>) -> bool {
+        self.can_save_stash(cx) && self.begin_conflict_write(cx)
+    }
+
+    pub(crate) fn finish_branch_metadata(&mut self, succeeded: bool, cx: &mut Context<Self>) {
+        self.finish_conflict_write(succeeded, cx);
+    }
+
     pub(crate) fn begin_conflict_write(&mut self, cx: &mut Context<Self>) -> bool {
         if self.poll.is_none() || !self.can_start_index_write() {
             return false;
@@ -1085,8 +1093,7 @@ impl RepoView {
         if !self.context_available(window, cx) {
             return false;
         }
-        self.branches
-            .update(cx, |panel, cx| panel.clear_remote_menu(cx));
+        self.branches.update(cx, |panel, cx| panel.clear_menu(cx));
         self.file_context = Some(file_context::Menu::open(
             file.clone(),
             source.clone(),
