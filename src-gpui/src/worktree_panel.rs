@@ -47,6 +47,18 @@ pub(crate) fn same_checkout(left: &str, right: &str) -> bool {
     checkout_key(left) == checkout_key(right)
 }
 
+/// First Workspace row that is this checkout and can be opened.
+/// A Missing row with the same path does not hide a later usable one.
+pub(crate) fn usable_checkout_index<'a>(
+    repos: impl IntoIterator<Item = (gitwave_core::domain::workspace::RepoStatus, &'a str)>,
+    path: &str,
+) -> Option<usize> {
+    use gitwave_core::domain::workspace::RepoStatus;
+    repos.into_iter().position(|(status, repo_path)| {
+        status != RepoStatus::Missing && same_checkout(repo_path, path)
+    })
+}
+
 fn checkout_key(path: &str) -> String {
     let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| std::path::PathBuf::from(path));
     let text = resolved.to_string_lossy().into_owned();

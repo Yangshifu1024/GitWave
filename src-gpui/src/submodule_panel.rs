@@ -25,7 +25,12 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use std::sync::atomic::Ordering;
+use std::{
+    future::{Future, poll_fn},
+    pin::pin,
+    sync::atomic::Ordering,
+    task::Poll,
+};
 
 #[derive(Clone)]
 enum Job {
@@ -65,8 +70,30 @@ pub(crate) fn prompt_host(url: &str, fallback: &str) -> String {
     }
 }
 
+pub(crate) fn job_is_current(started: u64, current: u64) -> bool {
+    started == current
+}
+
+pub(crate) fn present_job_result(started: u64, current: u64, active: bool) -> bool {
+    job_is_current(started, current) && active
+}
+
 fn fill(template: &str, key: &str, value: &str) -> String {
     template.replace(&format!("{{{{{key}}}}}"), value)
+}
+
+fn job_progress(job: &Job) -> &'static str {
+    match job {
+        Job::Add { .. } => locale::submodule("add", "button"),
+        _ => locale::submodule("actions", "update"),
+    }
+}
+
+fn job_operation(job: &Job) -> &'static str {
+    match job {
+        Job::Add { .. } => "add submodule",
+        _ => "update submodule",
+    }
 }
 
 pub struct Panel {
@@ -80,6 +107,10 @@ pub struct Panel {
     url: Option<Entity<InputState>>,
     path: Option<Entity<InputState>>,
     busy: bool,
+    holds_sync: bool,
+    awaiting_prompt: bool,
+    cancel: Option<CancelFlag>,
+    job_generation: u64,
     generation: u64,
     active: bool,
 }
@@ -100,6 +131,10 @@ impl Panel {
             url: None,
             path: None,
             busy: false,
+            holds_sync: false,
+            awaiting_prompt: false,
+            cancel: None,
+            job_generation: 0,
             generation: 0,
             active: false,
         }
@@ -110,10 +145,19 @@ impl Panel {
         self.refresh(cx);
     }
 
-    pub fn deactivate(&mut self) {
+    pub fn deactivate(&mut self, cx: &mut Context<Self>) {
         self.active = false;
         self.generation += 1;
-        self.busy = false;
+        if let Some(flag) = &self.cancel {
+            flag.store(true, Ordering::Relaxed);
+        }
+        // A credential dialog is not a running transfer. Drop the sync slot
+        // so the repository now on screen can fetch. The callback sees the
+        // bumped generation and does not retry the hidden checkout.
+        if self.awaiting_prompt {
+            self.job_generation += 1;
+            self.release_slot(cx);
+        }
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -187,50 +231,147 @@ impl Panel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.busy {
+            return;
+        }
+        let network = job.prompts();
+        let cancel = if network {
+            let Some(flag) = status::begin_sync(job_progress(&job).into(), cx) else {
+                return;
+            };
+            flag
+        } else {
+            CancelFlag::default()
+        };
         self.busy = true;
+        self.holds_sync = network;
+        self.awaiting_prompt = false;
+        self.job_generation += 1;
+        let started = self.job_generation;
+        self.cancel = Some(cancel.clone());
         cx.notify();
         let supplied = auth.is_some();
         let target = self.target.clone();
-        let cancel = CancelFlag::default();
-        let flag = cancel.clone();
-        let timeout = cx.background_executor().timer(sync_ops::SYNC_OP_TIMEOUT);
-        cx.spawn(async move |_, _| {
-            timeout.await;
-            flag.store(true, Ordering::Relaxed);
+        let operation_name = job_operation(&job);
+        let guard = network.then(|| sync_ops::register(&target.workspace, &cancel));
+        let operation = job.clone();
+        let worker_flag = cancel.clone();
+        let task = cx.background_executor().spawn(async move {
+            let _guard = guard;
+            run_job(&target, operation, worker_flag, auth)
+        });
+        let timeout = network.then(|| cx.background_executor().timer(sync_ops::SYNC_OP_TIMEOUT));
+        let timeout_flag = cancel.clone();
+        cx.spawn_in(window, async move |panel, cx| {
+            if let Some(timeout) = timeout {
+                let mut task = pin!(task);
+                let mut timeout = pin!(timeout);
+                let settled = poll_fn(|poll_cx| {
+                    if let Poll::Ready(result) = task.as_mut().poll(poll_cx) {
+                        return Poll::Ready(Some(result));
+                    }
+                    if timeout.as_mut().poll(poll_cx).is_ready() {
+                        timeout_flag.store(true, Ordering::Relaxed);
+                        return Poll::Ready(None);
+                    }
+                    Poll::Pending
+                })
+                .await;
+                let timed_out = settled.is_none();
+                let result = match settled {
+                    Some(result) => result,
+                    None => Err(sync_ops::timeout_error(operation_name)),
+                };
+                _ = panel.update_in(cx, |panel, window, cx| {
+                    panel.apply_result(started, result, &job, supplied, window, cx);
+                });
+                if timed_out {
+                    // The UI already moved on. Refresh only if this job is still
+                    // the latest one and the view is showing it again.
+                    _ = task.await;
+                    _ = panel.update(cx, |panel, cx| {
+                        if job_is_current(started, panel.job_generation)
+                            && panel.active
+                            && !panel.busy
+                        {
+                            panel.refresh_owner(cx);
+                        }
+                    });
+                }
+            } else {
+                let result = task.await;
+                _ = panel.update_in(cx, |panel, window, cx| {
+                    panel.apply_result(started, result, &job, supplied, window, cx);
+                });
+            }
         })
         .detach();
-        let operation = job.clone();
-        let task = cx
-            .background_executor()
-            .spawn(async move { run_job(&target, operation, cancel, auth) });
-        let retry = job.clone();
-        cx.spawn_in(window, async move |panel, cx| {
-            let result = task.await;
-            _ = panel.update_in(cx, |panel, window, cx| match result {
-                Ok(()) => panel.finish_ok(&job, window, cx),
-                Err(error)
-                    if !supplied
-                        && job.prompts()
-                        && error.code() == SUBMODULE_AUTH_FAILED
-                        && !window.has_active_dialog(cx) =>
-                {
-                    panel.prompt(retry, window, cx);
+    }
+
+    fn apply_result(
+        &mut self,
+        started: u64,
+        result: Result<(), gitwave_core::domain::error::AppError>,
+        job: &Job,
+        supplied: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !job_is_current(started, self.job_generation) {
+            return;
+        }
+        self.cancel = None;
+        let present = present_job_result(started, self.job_generation, self.active);
+        match result {
+            Ok(()) => {
+                self.release_slot(cx);
+                if present {
+                    self.finish_ok(job, window, cx);
                 }
-                Err(error) => {
-                    panel.busy = false;
+            }
+            Err(error)
+                if present
+                    && !supplied
+                    && job.prompts()
+                    && error.code() == SUBMODULE_AUTH_FAILED
+                    && !window.has_active_dialog(cx) =>
+            {
+                self.awaiting_prompt = true;
+                status::await_sync_credentials(cx);
+                self.prompt(job.clone(), started, window, cx);
+            }
+            Err(error) => {
+                self.release_slot(cx);
+                if present {
                     if error.code() == SYNC_CANCELLED {
                         status::sync_info(locale::sync("cancelled"), cx);
                     } else {
                         status::notice(locale::app_error(&error), false, cx);
                     }
-                    cx.notify();
                 }
-            });
-        })
-        .detach();
+            }
+        }
     }
 
-    fn prompt(&mut self, job: Job, window: &mut Window, cx: &mut Context<Self>) {
+    fn release_slot(&mut self, cx: &mut Context<Self>) {
+        self.busy = false;
+        self.awaiting_prompt = false;
+        self.cancel = None;
+        if self.holds_sync {
+            self.holds_sync = false;
+            status::end_sync(cx);
+        }
+        cx.notify();
+    }
+
+    fn refresh_owner(&self, cx: &mut App) {
+        let owner = self.owner.clone();
+        if let Some(owner) = owner.upgrade() {
+            owner.update(cx, |view, cx| view.note_submodule_changed(cx));
+        }
+    }
+
+    fn prompt(&mut self, job: Job, started: u64, window: &mut Window, cx: &mut Context<Self>) {
         let url = job.url().to_owned();
         let host = prompt_host(&url, &url);
         let panel = cx.entity().downgrade();
@@ -239,16 +380,24 @@ impl Panel {
                 return;
             };
             panel.update(cx, |panel, cx| {
+                if !job_is_current(started, panel.job_generation) || !panel.active {
+                    return;
+                }
                 let Some(auth) = auth else {
-                    panel.busy = false;
+                    panel.release_slot(cx);
                     status::sync_info(locale::sync("cancelled"), cx);
-                    cx.notify();
                     return;
                 };
                 let auth = match credentials::http_credential_origin(&url) {
                     Some(origin) => auth.for_remote_origin(origin),
                     None => auth,
                 };
+                panel.busy = false;
+                panel.awaiting_prompt = false;
+                if panel.holds_sync {
+                    panel.holds_sync = false;
+                    status::end_sync(cx);
+                }
                 panel.perform(job, Some(auth), window, cx);
             });
         });
@@ -388,6 +537,7 @@ impl Render for Panel {
         };
         let show_body = count == 0 || self.expanded;
         let busy = self.busy;
+        let network_blocked = status::is_sync_busy(cx) && !self.holds_sync;
         let adding = self.adding;
         let url = self.url.clone();
         let path = self.path.clone();
@@ -422,14 +572,11 @@ impl Render for Panel {
                                 .child(locale::submodule("", "empty")),
                         )
                     })
-                    .children(
-                        self.entries
-                            .iter()
-                            .enumerate()
-                            .map(|(index, entry)| submodule_row(index, entry, busy, cx)),
-                    )
+                    .children(self.entries.iter().enumerate().map(|(index, entry)| {
+                        submodule_row(index, entry, busy, network_blocked, cx)
+                    }))
                     .child(if adding {
-                        add_form(url, path, ready, busy, cx).into_any_element()
+                        add_form(url, path, ready, busy, network_blocked, cx).into_any_element()
                     } else {
                         add_button(busy, cx).into_any_element()
                     })
@@ -437,7 +584,13 @@ impl Render for Panel {
     }
 }
 
-fn submodule_row(index: usize, entry: &SubmoduleInfo, busy: bool, cx: &mut Context<Panel>) -> Div {
+fn submodule_row(
+    index: usize,
+    entry: &SubmoduleInfo,
+    busy: bool,
+    network_blocked: bool,
+    cx: &mut Context<Panel>,
+) -> Div {
     let name = entry.name.clone();
     let url = entry.url.clone().unwrap_or_default();
     let initialized = entry.initialized;
@@ -515,7 +668,7 @@ fn submodule_row(index: usize, entry: &SubmoduleInfo, busy: bool, cx: &mut Conte
                 ("submodule-update", index),
                 update_action(in_sync),
                 "git submodule update --init --recursive",
-                !busy,
+                !busy && !network_blocked,
                 cx.listener(move |panel, _, window, cx| {
                     panel.start(
                         Job::Update {
@@ -554,6 +707,7 @@ fn add_form(
     path: Option<Entity<InputState>>,
     ready: bool,
     busy: bool,
+    network_blocked: bool,
     cx: &mut Context<Panel>,
 ) -> Div {
     let url_value = url.clone();
@@ -588,7 +742,7 @@ fn add_form(
                     ("submodule-add-submit", 0usize),
                     locale::common("add"),
                     locale::common("add"),
-                    ready && !busy,
+                    ready && !busy && !network_blocked,
                     cx.listener(move |panel, _, window, cx| {
                         let Some(url) = url_value.as_ref() else {
                             return;

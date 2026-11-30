@@ -307,16 +307,15 @@ impl Workbench {
         if self.workspace != Some(index) {
             return false;
         }
-        let Some(repo_index) = self.catalog.workspaces[index]
-            .repos
-            .iter()
-            .position(|repo| crate::worktree_panel::same_checkout(&repo.path, path))
-        else {
+        let Some(repo_index) = crate::worktree_panel::usable_checkout_index(
+            self.catalog.workspaces[index]
+                .repos
+                .iter()
+                .map(|repo| (repo.status, repo.path.as_str())),
+            path,
+        ) else {
             return false;
         };
-        if self.catalog.workspaces[index].repos[repo_index].status == RepoStatus::Missing {
-            return false;
-        }
         self.select_repo(repo_index, cx);
         true
     }

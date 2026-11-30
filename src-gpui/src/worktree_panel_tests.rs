@@ -1,4 +1,5 @@
-use super::{SectionState, linked_actions, same_checkout};
+use super::{SectionState, linked_actions, same_checkout, usable_checkout_index};
+use gitwave_core::domain::workspace::RepoStatus;
 
 #[test]
 fn the_section_opens_for_a_second_worktree_and_resets_when_that_count_changes() {
@@ -25,6 +26,23 @@ fn the_section_opens_for_a_second_worktree_and_resets_when_that_count_changes() 
 fn only_a_linked_worktree_can_be_switched_or_removed() {
     assert!(!linked_actions(true));
     assert!(linked_actions(false));
+}
+
+#[test]
+fn switch_opens_a_later_usable_checkout_when_the_first_match_is_missing() {
+    let repos = [
+        (RepoStatus::Missing, "/missing-checkout"),
+        (RepoStatus::Active, "/missing-checkout"),
+        (RepoStatus::Active, "/other-checkout"),
+    ];
+    assert_eq!(usable_checkout_index(repos, "/missing-checkout"), Some(1));
+    assert_eq!(
+        usable_checkout_index(
+            [(RepoStatus::Missing, "/missing-checkout")],
+            "/missing-checkout"
+        ),
+        None
+    );
 }
 
 #[test]

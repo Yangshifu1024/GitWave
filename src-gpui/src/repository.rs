@@ -545,7 +545,7 @@ impl RepoView {
         self.stashes.update(cx, |panel, cx| panel.deactivate(cx));
         self.tags.update(cx, |panel, _| panel.deactivate());
         self.worktrees.update(cx, |panel, _| panel.deactivate());
-        self.submodules.update(cx, |panel, _| panel.deactivate());
+        self.submodules.update(cx, |panel, cx| panel.deactivate(cx));
         self.clear_remote_menu(cx);
         if let Some(panel) = &self.health {
             panel.update(cx, |p, cx| p.deactivate(cx));
