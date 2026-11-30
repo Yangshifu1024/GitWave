@@ -2181,3 +2181,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：侧栏点 Changes，请求点是 (100, 129)。再点未暂存的 `.gitattributes` 文件名，请求点是 (400, 168)。没有点状态字母，也没有点 Stage All 或 Commit。选中行停在变更栏里，父层是面板。网页这一行是 `bg-accent/10`。历史提交的选中色就是强调色 10% 叠在面板上：Tide `#deeced`，未设置调色板时 `#dfedf8`。原来的 `#dcebf7` 不是这一层。点完指针移开，所以记的是静止选中，不是悬停。
 
 结果：行区域（234,127）–（577,158）。原来的 10602 个 `#dcebf7`，Tide 改之后全部是 `#deeced`，未设置调色板时全部是 `#dfedf8`。整窗的 `#dcebf7` 变成 0。未设置调色板时侧栏选中色 `#d5e2ef` 仍是 14873 个，和这一行的 `#dfedf8` 分开。`.gitattributes` 仍是未跟踪，`.gitmodules` 和 `vendor/replay` 仍是已暂存。HEAD 仍是 `eaeb70e`。测完已删除这条外观记录。历史文件树的选中行仍是 `#dcebf7`，它的父层是抬起色，这一步没有打开。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-filerow/tide-before.png) · [Tide](linux-tide-filerow/tide-after.png) · [未设置改之前](linux-tide-filerow/native-before.png) · [未设置](linux-tide-filerow/native-after.png)
+
+## 第二百九十八步 · 浅色 Tide 的滚动条滑块
+
+场景：工作区差异原来不滚动，长文件会被裁掉，滑块也就不出现。这一步让它和历史差异一样带上滚动条。临时写入 160 行的 `replay-scroll.txt`，侧栏点 Changes，请求点 (100, 129)，再点这一行的文件名，请求点 (400, 200)。没有点状态字母，也没有点 Stage All。指针随后移开。网页滑块是 `--color-scrollbar-thumb`，浅色 Tide 是 `#b4bec6`，未设置调色板时是 `#b9b9bd`。悬停时的强边没有改。
+
+结果：滑块在 x=1189–1194、y=136–242，共 634 个像素。改颜色之前，两种档案都是 `#b9b9bd`。改之后 Tide 这 634 个全部是 `#b4bec6`，整窗的 `#b9b9bd` 变成 0。未设置调色板时这 634 个仍是 `#b9b9bd`。测完删除了 `replay-scroll.txt`。工作区回到 `.gitmodules`、`vendor/replay` 已暂存，`.gitattributes` 未跟踪。HEAD 仍是 `eaeb70e`。历史列表和图片差异用同一个滑块，这次内容不够长，没有单独打开。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-scroll/tide-before.png) · [Tide](linux-tide-scroll/tide-after.png) · [未设置改之前](linux-tide-scroll/native-before.png) · [未设置](linux-tide-scroll/native-after.png)

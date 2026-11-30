@@ -2409,7 +2409,7 @@ impl RepoView {
             .on_click(cx.listener(move |v, _, _, cx| v.navigate(mode, cx)))
     }
 
-    fn diff(&self, cx: &Context<Self>) -> AnyElement {
+    fn diff(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if let Some(error) = &self.patch_error {
             return div()
                 .p_3()
@@ -2426,17 +2426,30 @@ impl RepoView {
                 .into_any_element();
         }
         match (&self.selected, &self.patch) {
-            (Some(file), Some(patch)) => diff::viewer(
-                patch,
-                file.path.clone(),
-                Some(file.staged),
-                self.side_by_side,
-                cx.listener(|v, _, _, cx| {
-                    v.side_by_side = !v.side_by_side;
-                    cx.notify();
-                }),
-                None,
-            ),
+            (Some(file), Some(patch)) => {
+                let scroll = window
+                    .use_keyed_state(
+                        SharedString::from(format!(
+                            "changes-diff-scroll/{}/{}",
+                            file.path, file.staged
+                        )),
+                        cx,
+                        |_, _| UniformListScrollHandle::new(),
+                    )
+                    .read(cx)
+                    .clone();
+                diff::viewer(
+                    patch,
+                    file.path.clone(),
+                    Some(file.staged),
+                    self.side_by_side,
+                    cx.listener(|v, _, _, cx| {
+                        v.side_by_side = !v.side_by_side;
+                        cx.notify();
+                    }),
+                    Some(&scroll),
+                )
+            }
             (Some(_), None) => div().p_3().child("Loading…").into_any_element(),
             _ => div()
                 .size_full()
@@ -2475,7 +2488,7 @@ impl RepoView {
         let Some(wc) = &self.status else {
             return div().p_3().child("Loading…").into_any_element();
         };
-        let mut diff = self.diff(cx);
+        let mut diff = self.diff(window, cx);
         if let Some(selected) = &self.selected
             && self.is_partial_target(&selected.path, selected.staged)
         {

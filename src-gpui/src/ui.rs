@@ -29,9 +29,12 @@ pub(crate) fn vertical_scrollbar(id: &'static str, handle: &(impl ScrollbarHandl
             .mode(ScrollbarMode::Always)
             .viewport_from_layout()
             .styles(|styles| {
-                styles
-                    .track(|track| track.width(px(10.)))
-                    .thumb(|thumb| thumb.width(px(6.)).radius(px(3.)).bg(rgb(0xb9b9bd)))
+                styles.track(|track| track.width(px(10.))).thumb(|thumb| {
+                    thumb
+                        .width(px(6.))
+                        .radius(px(3.))
+                        .bg(rgb(crate::palette::scrollbar_thumb()))
+                })
             }),
     )
 }

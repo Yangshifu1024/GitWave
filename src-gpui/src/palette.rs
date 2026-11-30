@@ -39,6 +39,9 @@ const TIDE_SELECTION: u32 = 0xdeeced;
 // #c9ddf0. Tide is the light accent at 15% over the tide canvas #f4f6f8.
 const NATIVE_SELECTION_HOVER: u32 = 0xc9ddf0;
 const TIDE_SELECTION_HOVER: u32 = 0xd3e7e7;
+// Scrollbar thumbs use the light token. Tide is #b4bec6. Native stays #b9b9bd.
+const NATIVE_SCROLLBAR: u32 = 0xb9b9bd;
+const TIDE_SCROLLBAR: u32 = 0xb4bec6;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Chrome {
@@ -221,6 +224,17 @@ pub(crate) fn selection_hover() -> u32 {
     selection_hover_color(if is_tide() { Some("tide") } else { None })
 }
 
+pub(crate) fn scrollbar_thumb_color(stored: Option<&str>) -> u32 {
+    match stored {
+        Some("tide") => TIDE_SCROLLBAR,
+        _ => NATIVE_SCROLLBAR,
+    }
+}
+
+pub(crate) fn scrollbar_thumb() -> u32 {
+    scrollbar_thumb_color(if is_tide() { Some("tide") } else { None })
+}
+
 pub(crate) fn canvas_rgba(alpha: u32) -> u32 {
     (canvas() << 8) | (alpha & 0xff)
 }
@@ -312,6 +326,10 @@ mod tests {
         assert_eq!(selection_hover(), 0xc9ddf0);
         assert_eq!(selection_hover_color(Some("tide")), 0xd3e7e7);
         assert_eq!(selection_hover_color(None), 0xc9ddf0);
+        assert_eq!(scrollbar_thumb(), 0xb9b9bd);
+        assert_eq!(scrollbar_thumb_color(None), 0xb9b9bd);
+        assert_eq!(scrollbar_thumb_color(Some("dark")), 0xb9b9bd);
+        assert_eq!(scrollbar_thumb_color(Some("tide")), 0xb4bec6);
         assert_eq!(chrome(None), native);
         assert_eq!(chrome(Some("native-blue")), native);
         assert_eq!(chrome(Some("dark")), native);
