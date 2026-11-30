@@ -1,0 +1,7 @@
+{
+  "file_opens_settings_and_starts_check": true,
+  "request_failure_visible_inline": true,
+  "retry_starts_another_check": true,
+  "reopening_settings_retains_failure": true,
+  "all_requests_target_release_host": true
+}

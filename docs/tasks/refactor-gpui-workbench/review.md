@@ -1609,3 +1609,9 @@ Linux 空工作台和只读目录副本回放通过，覆盖直接退出、菜�
 ## 第二百一十一步 · 原版检查更新失败基准
 
 Linux 回放使用环回代理让发布清单请求失败。启动检查失败后工作台保持正常。File → Check for Updates 打开 Settings → General，Updates 显示检查中，失败后在版本号旁显示错误。点击该页面的 Check for updates 发起新请求，右上角关闭按钮返回工作台。该回放覆盖请求失败路径。[启动](linux-update-check-baseline/tauri-startup-settled.png) · [File 菜单](linux-update-check-baseline/tauri-file-update-item.png) · [检查中](linux-update-check-baseline/tauri-manual-checking.png) · [错误](linux-update-check-baseline/tauri-inline-error.png) · [重试](linux-update-check-baseline/tauri-retry-checking.png) · [返回工作台](linux-update-check-baseline/tauri-returned-to-workbench.png) · [回放数据](linux-update-check-baseline/result.json)
+
+## 第二百一十二步 · GPUI 手动检查更新
+
+File → Check for Updates 打开 Settings → General 并发起检查，General 的按钮复用同一检查状态。macOS 应用菜单也登记了该动作。HTTPS 请求使用系统信任根、现有代理配置与 15 秒超时，限制清单大小，按 SemVer 比较版本。检查完成后可重试，关闭并重开 Settings 保留本次进程的结果。有较新版本时提供官方 Releases 页面入口。启动自动检查、更新弹窗与签名安装留待后续。[检查器](../../../src-gpui/src/update_check.rs) · [设置](../../../src-gpui/src/settings.rs)
+
+Linux 回放使用实际发布清单确认 v0.12.2 显示已是最新版，并用环回代理验证检查中、连接失败、重开保留状态和再次请求。较新、较旧、预发布、构建元数据及无效版本由测试覆盖。Linux `make check`、GPUI 构建、Clippy 和 39 项测试通过。macOS 和 Windows 桌面回放待执行。[已是最新版](linux-update-check/gpui-current-version.png) · [检查中](linux-update-check/gpui-manual-checking.png) · [失败](linux-update-check/gpui-inline-error.png) · [重开](linux-update-check/gpui-reopened-error.png) · [重试](linux-update-check/gpui-retry-checking.png) · [成功回放数据](linux-update-check/current-result.json) · [失败回放数据](linux-update-check/result.json)

@@ -1,5 +1,5 @@
 //! Application-wide settings for the native preview.
-use crate::{auto_refresh, history::icon, locale, ui};
+use crate::{auto_refresh, history::icon, locale, ui, update_check};
 use gitwave_core::{
     application::use_cases::{AppContext, get_proxy_settings, set_proxy_settings},
     domain::{
@@ -8,8 +8,10 @@ use gitwave_core::{
     },
 };
 use gpui_kit::{
+    base::Disableable,
     component::{
-        WindowExt,
+        Sizable, WindowExt,
+        button::Button,
         input::{Input, InputEvent, InputState},
     },
     prelude::*,
@@ -44,6 +46,7 @@ fn text(key: &str) -> &'static str {
 pub(crate) fn open(
     core: AppContext,
     auto_refresh: Entity<auto_refresh::State>,
+    updates: Entity<update_check::State>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -98,9 +101,11 @@ pub(crate) fn open(
             },
         )
         .detach();
+        cx.observe(&updates, |_, _, cx| cx.notify()).detach();
         Settings {
             core,
             auto_refresh,
+            updates,
             interval,
             interval_minutes,
             section: Section::General,
@@ -158,6 +163,7 @@ pub(crate) fn open(
 struct Settings {
     core: AppContext,
     auto_refresh: Entity<auto_refresh::State>,
+    updates: Entity<update_check::State>,
     interval: Entity<InputState>,
     interval_minutes: u32,
     section: Section,
@@ -244,7 +250,74 @@ impl Settings {
                         )
                     }),
             )
-            .child(hint_text(crate::about::version_label()))
+            .child(self.updates_section(cx))
+    }
+
+    fn updates_section(&self, cx: &Context<Self>) -> impl IntoElement {
+        use update_check::{State, Status};
+
+        let updates = self.updates.read(cx);
+        let detail = match &updates.status {
+            Status::Idle => None,
+            Status::Checking => Some(text("general.checking").to_owned()),
+            Status::Current => Some(text("general.upToDate").to_owned()),
+            Status::Available(version) => {
+                Some(text("general.available").replace("{{version}}", &format!("v{version}")))
+            }
+            Status::Failed(error) => Some(format!("{} · {error}", text("general.checkFailed"))),
+        };
+        let version = crate::about::version_label();
+        let status = detail.map_or_else(
+            || version.to_owned(),
+            |detail| format!("{version} · {detail}"),
+        );
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(section_heading(text("general.updates")))
+            .child(hint_text(text("general.updatesHint")))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        Button::new("check-for-updates")
+                            .small()
+                            .disabled(matches!(updates.status, Status::Checking))
+                            .label(text("general.checkForUpdates"))
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.updates.update(cx, State::check);
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id("update-check-status")
+                            .role(Role::Status)
+                            .min_w_0()
+                            .child(hint_text(status)),
+                    ),
+            )
+            .when(matches!(updates.status, Status::Available(_)), |section| {
+                section.child(
+                    Button::new("open-releases")
+                        .small()
+                        .disabled(updates.opening_release_link)
+                        .label(locale::open_releases_label())
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.updates.update(cx, State::open_releases);
+                        })),
+                )
+            })
+            .when_some(updates.release_link_error.clone(), |section, error| {
+                section.child(
+                    div()
+                        .id("open-releases-error")
+                        .role(Role::Alert)
+                        .child(hint_text(error)),
+                )
+            })
     }
 
     fn commit_url(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -114,6 +114,13 @@ pub(crate) fn quit_guard(key: &str) -> &'static str {
         .expect("bundled quit guard message")
 }
 
+pub(crate) fn open_releases_label() -> &'static str {
+    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
+    TEXT.get_or_init(|| messages!("updater"))["updater"]["actions"]["openReleases"]
+        .as_str()
+        .expect("bundled open releases message")
+}
+
 pub(crate) fn about(key: &str) -> &'static str {
     static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
     TEXT.get_or_init(|| messages!("about"))["about"][key]

@@ -66,6 +66,14 @@ pub(crate) fn native_menu(has_workspace: bool, editable: bool, cx: &App) {
             MenuItem::action(locale::menu("app.aboutGitWave"), crate::about::Open),
         );
     }
+    if !app_menu.items.iter().any(|item| {
+        matches!(item, MenuItem::Action { action, .. } if action.as_any().is::<crate::update_check::Check>())
+    }) {
+        app_menu.items.insert(
+            1,
+            MenuItem::action(locale::menu("app.checkUpdates"), crate::update_check::Check),
+        );
+    }
     if !editable {
         cx.set_menus(menus);
         return;
@@ -146,6 +154,11 @@ pub(crate) fn file_menu(focus: &FocusHandle) -> impl IntoElement + use<> {
                 .item(
                     PopupMenuItem::new(locale::menu("file.about.label"))
                         .action(Box::new(crate::about::Open)),
+                )
+                .item(
+                    PopupMenuItem::new(locale::menu("file.checkUpdates.label"))
+                        .icon(gpui_kit::assets::IconName::RefreshCw)
+                        .action(Box::new(crate::update_check::Check)),
                 )
                 .separator()
                 .item(

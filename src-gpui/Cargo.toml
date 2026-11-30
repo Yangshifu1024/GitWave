@@ -21,8 +21,10 @@ icu_locale = "2.4"
 icu_locale_core = "2.4"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
 indexmap = "2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "system-proxy"] }
 resvg = "0.46"
 same-file = "1.0"
+semver = "1"
 serde_json = "1"
 sys-locale = "0.3"
 tempfile = "3"

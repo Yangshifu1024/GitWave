@@ -55,6 +55,7 @@ mod stash_panel;
 mod status;
 mod tag_manager;
 mod ui;
+mod update_check;
 mod workspace_edit;
 mod workspace_menu;
 mod workspace_transfer;
@@ -77,6 +78,7 @@ use std::{
 
 struct Workbench {
     auto_refresh: Entity<auto_refresh::State>,
+    updates: Entity<update_check::State>,
     refresh_period: Option<std::time::Duration>,
     refresh_timer: Option<Task<()>>,
     workspace_refresh: HashSet<String>,
@@ -122,6 +124,7 @@ impl Workbench {
         });
         let mut view = Self {
             auto_refresh,
+            updates: cx.new(|_| update_check::State::default()),
             refresh_period: None,
             refresh_timer: None,
             workspace_refresh: HashSet::new(),
@@ -242,6 +245,7 @@ impl Workbench {
         settings::open(
             view.catalog.context.clone(),
             view.auto_refresh.clone(),
+            view.updates.clone(),
             window,
             cx,
         );
@@ -924,6 +928,12 @@ fn main() -> Result<()> {
                     window,
                     cx,
                     Workbench::open_about,
+                );
+                register_workbench_action::<update_check::Check>(
+                    &workbench,
+                    window,
+                    cx,
+                    update_check::from_menu,
                 );
                 register_workbench_action::<quit_confirm::Request>(
                     &workbench,

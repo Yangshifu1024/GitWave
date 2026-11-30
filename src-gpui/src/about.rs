@@ -14,13 +14,20 @@ actions!(about, [Open]);
 pub(crate) fn version_label() -> &'static str {
     static VERSION: OnceLock<String> = OnceLock::new();
     VERSION.get_or_init(|| {
-        let config: serde_json::Value =
-            serde_json::from_str(include_str!("../../src-tauri/tauri.conf.json"))
-                .expect("bundled Tauri config");
         format!(
             "v{}",
-            config["version"].as_str().expect("application version")
+            release_config()["version"]
+                .as_str()
+                .expect("application version")
         )
+    })
+}
+
+pub(crate) fn release_config() -> &'static serde_json::Value {
+    static CONFIG: OnceLock<serde_json::Value> = OnceLock::new();
+    CONFIG.get_or_init(|| {
+        serde_json::from_str(include_str!("../../src-tauri/tauri.conf.json"))
+            .expect("bundled Tauri config")
     })
 }
 
