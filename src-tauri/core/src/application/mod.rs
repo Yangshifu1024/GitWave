@@ -12,6 +12,7 @@ mod ref_reflog;
 pub mod sync_ops;
 pub mod tag_management;
 pub mod use_cases;
+pub mod webview_preferences;
 
 pub use use_cases::{
     abort_interactive_rebase_pause, abort_merge, add_local_repo, add_remote, add_ssh_key,

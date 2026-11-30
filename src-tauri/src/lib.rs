@@ -1220,6 +1220,13 @@ async fn cmd_write_gitignore(
 }
 
 #[tauri::command]
+fn cmd_export_gpui_preferences(
+    entries: std::collections::HashMap<String, String>,
+) -> Result<(), AppError> {
+    application::webview_preferences::export_for_preview(entries).map(|_| ())
+}
+
+#[tauri::command]
 async fn cmd_export_workspace(
     ctx: tauri::State<'_, AppContext>,
     workspace_id: String,
@@ -2053,6 +2060,7 @@ pub fn run() {
             cmd_get_hook,
             cmd_save_hook,
             cmd_write_gitignore,
+            cmd_export_gpui_preferences,
             cmd_export_workspace,
             cmd_import_workspace,
             cmd_plan_interactive_rebase,

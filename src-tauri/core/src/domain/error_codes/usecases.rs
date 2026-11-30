@@ -166,6 +166,12 @@ pub const TRANSFER_WRITE_FAILED: &str = "usecases.transfer.write_failed";
 /// 导入后的工作区随即消失（持久化异常）。
 pub const TRANSFER_WORKSPACE_VANISHED: &str = "usecases.transfer.workspace_vanished";
 
+/// 偏好导出的目标落在稳定版数据里，或和稳定版数据库是同一个文件。
+pub const PREFERENCES_EXPORT_PROTECTED: &str = "usecases.preferences.export_protected";
+
+/// 偏好导出文件没有写成。
+pub const PREFERENCES_EXPORT_WRITE_FAILED: &str = "usecases.preferences.export_write_failed";
+
 // ─── Tests ──────────────────────────────────────────────────────────────────
 
 /// 测试用：网络类错误样本。

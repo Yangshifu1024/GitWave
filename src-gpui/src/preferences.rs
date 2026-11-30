@@ -354,15 +354,7 @@ fn filled(value: &str) -> Option<&str> {
 }
 
 fn webview_key_allowed(key: &str) -> bool {
-    matches!(
-        key,
-        "gitwave.lastActiveWorkspaceId" | "gitwave.lastActiveRepoId"
-    ) || matches!(
-        key,
-        "gitwave.externalTool.terminal" | "gitwave.externalTool.editor"
-    ) || key
-        .strip_prefix("gitwave.split.")
-        .is_some_and(|name| Divider::from_key(name).is_some())
+    gitwave_core::application::webview_preferences::is_migration_key(key)
 }
 
 fn save_selection(

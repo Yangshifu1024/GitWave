@@ -11,6 +11,7 @@ import { invoke } from "@tauri-apps/api/core";
 import i18next from "i18next";
 
 import { readStoredAiLanguage } from "@/i18n/aiLanguage";
+import { collectWebviewPreferences } from "@/lib/webviewPreferenceExport";
 
 /**
  * The AI reply-language preference rides every prose-producing AI command
@@ -18,6 +19,22 @@ import { readStoredAiLanguage } from "@/i18n/aiLanguage";
  */
 function aiLanguage(): string | null {
   return readStoredAiLanguage();
+}
+
+/** Write the allowlisted WebView preferences beside the GPUI preview layout database. */
+export async function exportGpuiPreferences(): Promise<void> {
+  try {
+    const entries = collectWebviewPreferences((key) => {
+      try {
+        return localStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    });
+    await invoke("cmd_export_gpui_preferences", { entries });
+  } catch {
+    // A browser preview, or a missing preference directory, still leaves the session usable.
+  }
 }
 
 export interface PromptTemplates {

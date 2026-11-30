@@ -19,7 +19,7 @@ import { useAutoRefreshLoop } from "@/hooks/useAutoRefresh";
 import { useStartupUpdateCheck } from "@/hooks/useUpdater";
 import { UpdateModal } from "@/components/UpdateModal";
 import type { BranchInfo, RepoRef } from "@/lib/api";
-import { listRepos, listWorkspaces } from "@/lib/api";
+import { exportGpuiPreferences, listRepos, listWorkspaces } from "@/lib/api";
 import { pickRestoredRepo } from "@/lib/repoSelection";
 import type { LocateRequest } from "@/lib/commitLocate";
 import { BranchList } from "@/components/BranchList";
@@ -63,6 +63,10 @@ function App(): React.JSX.Element {
   useEffect(() => {
     setInspectorMaximized(false);
   }, [activeWorkspaceId, activeRepoId, setInspectorMaximized]);
+
+  useEffect(() => {
+    void exportGpuiPreferences();
+  }, []);
 
   // PM 1.4 restart restore: land on the last active workspace/repo once the
   // persisted workspace list is in. Skips stale ids (deleted workspace/repo)
