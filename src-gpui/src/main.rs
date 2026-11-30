@@ -853,6 +853,14 @@ impl Render for Workbench {
         } else {
             self.render_repo_menu(cx)
         };
+        let (sans_font, text_size) = {
+            let prefs = &self.layout.read(cx).prefs;
+            let sans = prefs.appearance("gitwave-font-sans").map(str::to_owned);
+            let size = prefs
+                .appearance("gitwave-font-sans-size")
+                .and_then(|value| value.parse().ok());
+            (sans, crate::fonts::ui_text_size(size))
+        };
         div()
             .size_full()
             .track_focus(&self.workbench_focus)
@@ -883,7 +891,8 @@ impl Render for Workbench {
             // The reference document aligns English and Chinese UI text to the left.
             // Keep the Kit input widget’s locale-sensitive cursor movement.
             .text_left()
-            .text_size(px(12.))
+            .text_size(px(text_size))
+            .when_some(sans_font, |root, name| root.font(crate::fonts::sans(&name)))
             .text_color(rgb(0x1b1b1d))
             .child(title_bar)
             .children(merge_banner)

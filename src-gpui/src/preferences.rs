@@ -230,6 +230,7 @@ impl Preferences {
     pub(crate) fn apply_launch(&self) {
         crate::commit_header::use_stored_ui_language(self.appearance("gitwave.language"));
         let _ = AI_LANGUAGE.set(reply_language(self.appearance("gitwave.aiLanguage")));
+        crate::fonts::use_stored_mono(self.appearance("gitwave-font-mono"));
     }
 
     fn remember_appearance(&mut self, name: &str, value: String) {
