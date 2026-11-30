@@ -5189,6 +5189,487 @@ mod tests {
         let _ = fs::remove_dir_all(path);
     }
 
+    fn cherry_pick_fixture() -> (std::path::PathBuf, git2::Repository, git2::Oid, git2::Oid) {
+        let (path, repo) = build_linear_repo(2);
+        let source = repo.refname_to_id("HEAD").unwrap();
+        let base = repo.find_commit(source).unwrap().parent_id(0).unwrap();
+        repo.reference("refs/heads/pick-source", source, false, "fixture")
+            .unwrap();
+        repo.reset(
+            &repo.find_object(base, None).unwrap(),
+            git2::ResetType::Hard,
+            None,
+        )
+        .unwrap();
+        (path, repo, source, base)
+    }
+
+    #[test]
+    fn prepared_cherry_pick_preserves_metadata_and_targets_branch_or_detached_head() {
+        use crate::application::branch_checkout::cherry_pick::{
+            cherry_pick_prepared, prepare_cherry_pick,
+        };
+
+        let (path, repo, source, base) = cherry_pick_fixture();
+        let (other_path, other) = build_linear_repo(1);
+        let other_tip = other.refname_to_id("HEAD").unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Prepared Cherry-pick".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let other_id = add_local_repo(
+            &ctx,
+            workspace.id.clone(),
+            other_path.to_string_lossy().into(),
+        )
+        .unwrap()
+        .id;
+        set_active_repo(&ctx, workspace.id.clone(), Some(other_id)).unwrap();
+        let prepare =
+            || prepare_cherry_pick(&ctx, &workspace.id, &selected.id, &source.to_string());
+
+        let plan = prepare().unwrap();
+        let new_tip = cherry_pick_prepared(&ctx, &plan).unwrap();
+        let result = repo.find_commit(new_tip.parse().unwrap()).unwrap();
+        let original = repo.find_commit(source).unwrap();
+        assert_ne!(result.id(), source);
+        assert_eq!(result.parent_id(0).unwrap(), base);
+        assert_eq!(result.parent_count(), 1);
+        assert_eq!(result.author().name(), original.author().name());
+        assert_eq!(result.author().email(), original.author().email());
+        assert_eq!(result.author().when(), original.author().when());
+        assert_eq!(result.tree_id(), original.tree_id());
+        assert!(result
+            .message()
+            .unwrap()
+            .starts_with(&format!("commit 1\n\n(cherry picked from commit {source})")));
+        assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), result.id());
+        assert_eq!(
+            repo.refname_to_id("refs/heads/pick-source").unwrap(),
+            source
+        );
+        assert_eq!(other.refname_to_id("HEAD").unwrap(), other_tip);
+        assert_eq!(fs::read(path.join("file1.txt")).unwrap(), b"v1\n");
+        assert!(repo.statuses(None).unwrap().is_empty());
+        for name in ["HEAD", "refs/heads/main"] {
+            let log = repo.reflog(name).unwrap();
+            let entry = log.get(0).unwrap();
+            assert_eq!((entry.id_old(), entry.id_new()), (base, result.id()));
+            assert_eq!(entry.message().unwrap(), Some("commit: commit 1"));
+        }
+
+        let index = fs::read(repo.path().join("index")).unwrap();
+        assert_eq!(
+            cherry_pick_prepared(&ctx, &prepare().unwrap())
+                .unwrap_err()
+                .code(),
+            codes::git::CHERRY_PICK_NO_CHANGES
+        );
+        assert_eq!(fs::read(repo.path().join("index")).unwrap(), index);
+
+        repo.set_head_detached(base).unwrap();
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        let detached = cherry_pick_prepared(&ctx, &prepare().unwrap()).unwrap();
+        assert!(repo.head_detached().unwrap());
+        assert_eq!(repo.refname_to_id("HEAD").unwrap().to_string(), detached);
+        assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), result.id());
+        assert_eq!(
+            repo.refname_to_id("refs/heads/pick-source").unwrap(),
+            source
+        );
+        assert_eq!(repo.state(), git2::RepositoryState::Clean);
+        assert!(repo.statuses(None).unwrap().is_empty());
+        assert!(!repo.path().join("MERGE_MSG").exists());
+        assert!(!repo.path().join("CHERRY_PICK_HEAD").exists());
+
+        let linked_root = tempfile::tempdir().unwrap();
+        let linked_path = linked_root.path().join("linked");
+        let branch = repo
+            .reference("refs/heads/linked", base, false, "linked fixture")
+            .unwrap();
+        let mut options = git2::WorktreeAddOptions::new();
+        options.reference(Some(&branch));
+        let linked = repo
+            .worktree("linked", &linked_path, Some(&options))
+            .unwrap();
+        let linked_repo = git2::Repository::open_from_worktree(&linked).unwrap();
+        let linked_selection = add_local_repo(
+            &ctx,
+            workspace.id.clone(),
+            linked_path.to_string_lossy().into(),
+        )
+        .unwrap();
+        let linked_plan = prepare_cherry_pick(
+            &ctx,
+            &workspace.id,
+            &linked_selection.id,
+            &source.to_string(),
+        )
+        .unwrap();
+        let linked_result = cherry_pick_prepared(&ctx, &linked_plan).unwrap();
+        assert_eq!(
+            linked_repo.refname_to_id("HEAD").unwrap().to_string(),
+            linked_result
+        );
+        assert_eq!(
+            repo.refname_to_id("refs/heads/linked").unwrap().to_string(),
+            linked_result
+        );
+        assert_eq!(repo.refname_to_id("HEAD").unwrap().to_string(), detached);
+        assert_eq!(fs::read(linked_path.join("file1.txt")).unwrap(), b"v1\n");
+        assert_eq!(
+            linked_repo
+                .reflog("HEAD")
+                .unwrap()
+                .get(0)
+                .unwrap()
+                .message()
+                .unwrap(),
+            Some("commit: commit 1")
+        );
+        drop((linked_plan, linked_repo, linked, options));
+        drop(branch);
+
+        drop((plan, original, result));
+        drop((repo, other));
+        let _ = fs::remove_dir_all(path);
+        let _ = fs::remove_dir_all(other_path);
+    }
+
+    #[test]
+    fn prepared_cherry_pick_rejects_dirty_conflicted_and_stale_destinations() {
+        use crate::application::branch_checkout::cherry_pick::{
+            cherry_pick_prepared, prepare_cherry_pick,
+        };
+        use crate::infrastructure::git::test_helpers::{make_commit, write_and_stage};
+
+        let (path, repo, source, base) = cherry_pick_fixture();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Cherry-pick rejection".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let prepare =
+            || prepare_cherry_pick(&ctx, &workspace.id, &selected.id, &source.to_string());
+        let plan = prepare().unwrap();
+        for name in [
+            "HEAD.lock",
+            "refs/heads/main.lock",
+            "index.lock",
+            "logs/HEAD.lock",
+            "logs/refs/heads/main.lock",
+        ] {
+            let lock = repo.path().join(name);
+            fs::write(&lock, b"other writer").unwrap();
+            assert!(cherry_pick_prepared(&ctx, &plan).is_err(), "{name}");
+            assert_eq!(fs::read(&lock).unwrap(), b"other writer");
+            fs::remove_file(lock).unwrap();
+            assert!(!path.join("file1.txt").exists());
+            assert_eq!(repo.refname_to_id("HEAD").unwrap(), base);
+        }
+
+        let merge_head = repo.path().join("MERGE_HEAD");
+        let merge_marker = format!("{source}\n");
+        fs::write(&merge_head, &merge_marker).unwrap();
+        assert_eq!(
+            cherry_pick_prepared(&ctx, &plan).unwrap_err().code(),
+            codes::git::CHERRY_PICK_BLOCKED
+        );
+        assert_eq!(fs::read_to_string(&merge_head).unwrap(), merge_marker);
+        fs::remove_file(merge_head).unwrap();
+        let sequencer = repo.path().join("sequencer");
+        let todo = format!("pick {source} fixture\n");
+        fs::create_dir(&sequencer).unwrap();
+        fs::write(sequencer.join("todo"), &todo).unwrap();
+        assert_eq!(repo.state(), git2::RepositoryState::Clean);
+        assert_eq!(
+            cherry_pick_prepared(&ctx, &plan).unwrap_err().code(),
+            codes::git::CHERRY_PICK_BLOCKED
+        );
+        assert_eq!(fs::read_to_string(sequencer.join("todo")).unwrap(), todo);
+        fs::remove_dir_all(sequencer).unwrap();
+        let exclude = repo.path().join("info/exclude");
+        let previous_excludes = fs::read(&exclude).unwrap();
+        fs::write(&exclude, b"file1.txt\n").unwrap();
+        let ignored = path.join("file1.txt");
+        fs::write(&ignored, b"ignored bytes\n").unwrap();
+        assert_eq!(
+            cherry_pick_prepared(&ctx, &plan).unwrap_err().code(),
+            codes::git::CHECKOUT_PROTECTED_PATH
+        );
+        assert_eq!(fs::read(&ignored).unwrap(), b"ignored bytes\n");
+        fs::remove_file(ignored).unwrap();
+        fs::write(&exclude, previous_excludes).unwrap();
+
+        let dirty = path.join("file0.txt");
+        fs::write(&dirty, b"existing work\n").unwrap();
+        stage_paths_for_checkout_fixture(&repo, "file0.txt");
+        let index = fs::read(repo.path().join("index")).unwrap();
+        assert_eq!(
+            cherry_pick_prepared(&ctx, &plan).unwrap_err().code(),
+            codes::git::DIRTY_WORKTREE
+        );
+        assert_eq!(fs::read(&dirty).unwrap(), b"existing work\n");
+        assert_eq!(fs::read(repo.path().join("index")).unwrap(), index);
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), base);
+
+        let tree = write_and_stage(&repo, "file1.txt", "different addition\n");
+        let sig =
+            git2::Signature::now("Destination Author", "destination@example.invalid").unwrap();
+        let destination = make_commit(&repo, &sig, "Different addition", tree, &[base]);
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        assert_eq!(
+            cherry_pick_prepared(&ctx, &plan).unwrap_err().code(),
+            codes::git::CHERRY_PICK_TARGET_CHANGED
+        );
+        drop(plan);
+        let plan = prepare().unwrap();
+        let index = fs::read(repo.path().join("index")).unwrap();
+        let error = cherry_pick_prepared(&ctx, &plan).unwrap_err();
+        assert_eq!(error.code(), codes::git::CHERRY_PICK_CONFLICTS);
+        assert!(error.to_string().contains("file1.txt"));
+        assert_eq!(
+            fs::read(path.join("file1.txt")).unwrap(),
+            b"different addition\n"
+        );
+        assert_eq!(fs::read(repo.path().join("index")).unwrap(), index);
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), destination);
+        assert_eq!(repo.state(), git2::RepositoryState::Clean);
+        assert!(repo.statuses(None).unwrap().is_empty());
+        assert!(!repo.path().join("MERGE_MSG").exists());
+        assert!(!repo.path().join("CHERRY_PICK_HEAD").exists());
+
+        repo.set_head_detached(destination).unwrap();
+        assert_eq!(
+            cherry_pick_prepared(&ctx, &plan).unwrap_err().code(),
+            codes::git::CHERRY_PICK_TARGET_CHANGED
+        );
+        assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), destination);
+        drop((plan, repo));
+        let _ = fs::remove_dir_all(path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn prepared_cherry_pick_keeps_git_metadata_inside_the_confirmed_repository() {
+        use crate::application::branch_checkout::cherry_pick::{
+            cherry_pick_prepared, prepare_cherry_pick,
+        };
+        use std::os::unix::fs::symlink;
+
+        let (path, repo, source, base) = cherry_pick_fixture();
+        let outside = tempfile::tempdir().unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Cherry-pick metadata paths".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let prepare =
+            || prepare_cherry_pick(&ctx, &workspace.id, &selected.id, &source.to_string());
+        let plan = prepare().unwrap();
+
+        for name in ["index", "logs/HEAD"] {
+            let local = repo.path().join(name);
+            let foreign = outside.path().join(local.file_name().unwrap());
+            let original = fs::read(&local).unwrap();
+            fs::write(&foreign, &original).unwrap();
+            fs::remove_file(&local).unwrap();
+            symlink(&foreign, &local).unwrap();
+            assert_eq!(
+                cherry_pick_prepared(&ctx, &plan).unwrap_err().code(),
+                codes::git::FS_ERROR
+            );
+            assert!(fs::symlink_metadata(&local).unwrap().is_symlink());
+            assert_eq!(fs::read(foreign).unwrap(), original);
+            assert!(!path.join("file1.txt").exists());
+            assert_eq!(repo.refname_to_id("HEAD").unwrap(), base);
+            fs::remove_file(&local).unwrap();
+            fs::write(local, original).unwrap();
+        }
+
+        let foreign_ref = outside.path().join("main");
+        fs::write(&foreign_ref, format!("{base}\n")).unwrap();
+        symlink(outside.path(), repo.path().join("refs/heads/outside")).unwrap();
+        fs::write(repo.path().join("HEAD"), b"ref: refs/heads/outside/main\n").unwrap();
+        assert_eq!(prepare().unwrap_err().code(), codes::git::FS_ERROR);
+        assert_eq!(
+            fs::read_to_string(foreign_ref).unwrap(),
+            format!("{base}\n")
+        );
+        assert!(!outside.path().join("main.lock").exists());
+        drop((plan, repo));
+        let _ = fs::remove_dir_all(path);
+    }
+
+    #[test]
+    fn prepared_cherry_pick_records_gitlinks_without_changing_the_submodule_worktree() {
+        use crate::application::branch_checkout::cherry_pick::{
+            cherry_pick_prepared, prepare_cherry_pick,
+        };
+        use crate::infrastructure::git::test_helpers::{make_commit, write_and_stage};
+        use std::path::Path;
+
+        let (path, repo) = build_linear_repo(1);
+        let sig = git2::Signature::now("Test", "test@local").unwrap();
+        let nested_path = path.join("library");
+        let nested = git2::Repository::init(&nested_path).unwrap();
+        let tree = write_and_stage(&nested, "nested.txt", "original\n");
+        let first = make_commit(&nested, &sig, "Original", tree, &[]);
+        let tree = write_and_stage(&nested, "nested.txt", "incoming\n");
+        let second = make_commit(&nested, &sig, "Incoming", tree, &[first]);
+        nested
+            .reset(
+                &nested.find_object(first, None).unwrap(),
+                git2::ResetType::Hard,
+                None,
+            )
+            .unwrap();
+
+        let tree = write_and_stage(
+            &repo,
+            ".gitmodules",
+            "[submodule \"library\"]\n\tpath = library\n\turl = https://example.invalid/library.git\n",
+        );
+        let with_gitlink = |tree, oid, extra_file: Option<_>| {
+            let tree = repo.find_tree(tree).unwrap();
+            let mut builder = repo.treebuilder(Some(&tree)).unwrap();
+            builder
+                .insert("library", oid, i32::from(git2::FileMode::Commit))
+                .unwrap();
+            if let Some(blob) = extra_file {
+                builder
+                    .insert("picked.txt", blob, i32::from(git2::FileMode::Blob))
+                    .unwrap();
+            }
+            builder.write().unwrap()
+        };
+        let base_tree = with_gitlink(tree, first, None);
+        let parent = repo.refname_to_id("HEAD").unwrap();
+        let base = make_commit(&repo, &sig, "Submodule base", base_tree, &[parent]);
+        let base_tree = repo.find_tree(base_tree).unwrap();
+        let restore_index = || {
+            let mut index = repo.index().unwrap();
+            index.read_tree(&base_tree).unwrap();
+            index.write().unwrap();
+        };
+        restore_index();
+        assert!(repo.statuses(None).unwrap().is_empty());
+        let add_file = repo.blob(b"incoming file\n").unwrap();
+
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Cherry-pick submodule".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        for extra_file in [None, Some(add_file)] {
+            let target_tree = with_gitlink(base_tree.id(), second, extra_file);
+            let source = repo
+                .commit(
+                    None,
+                    &sig,
+                    &sig,
+                    "Update gitlink",
+                    &repo.find_tree(target_tree).unwrap(),
+                    &[&repo.find_commit(base).unwrap()],
+                )
+                .unwrap();
+            let plan = prepare_cherry_pick(&ctx, &workspace.id, &selected.id, &source.to_string())
+                .unwrap();
+            cherry_pick_prepared(&ctx, &plan).unwrap();
+            let new_head = repo.head().unwrap().peel_to_commit().unwrap();
+            assert_eq!(new_head.parent_id(0).unwrap(), base);
+            assert_eq!(new_head.tree_id(), target_tree);
+            let mut index = repo.index().unwrap();
+            index.read(true).unwrap();
+            assert_eq!(index.get_path(Path::new("library"), 0).unwrap().id, second);
+            assert_eq!(repo.refname_to_id("HEAD").unwrap(), new_head.id());
+            assert_eq!(nested.refname_to_id("HEAD").unwrap(), first);
+            assert_eq!(
+                fs::read(nested_path.join("nested.txt")).unwrap(),
+                b"original\n"
+            );
+            let picked_file = path.join("picked.txt");
+            if extra_file.is_some() {
+                assert_eq!(fs::read(&picked_file).unwrap(), b"incoming file\n");
+                fs::remove_file(picked_file).unwrap();
+            } else {
+                assert!(!picked_file.exists());
+            }
+            repo.reference("refs/heads/main", base, true, "restore fixture")
+                .unwrap();
+            restore_index();
+        }
+        drop(base_tree);
+        drop((repo, nested));
+        let _ = fs::remove_dir_all(path);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn prepared_cherry_pick_recovers_after_a_reflog_io_failure() {
+        use crate::application::branch_checkout::cherry_pick::{
+            cherry_pick_prepared, prepare_cherry_pick,
+        };
+
+        const CHILD: &str = "GITWAVE_CHERRY_PICK_FILE_LIMIT_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let outcome = std::process::Command::new("sh")
+                .args(["-c", "ulimit -f 16 && trap '' XFSZ && exec \"$@\"", "sh"])
+                .arg(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "application::use_cases::tests::prepared_cherry_pick_recovers_after_a_reflog_io_failure",
+                    "--nocapture",
+                ])
+                .env(CHILD, "1")
+                .env("LC_ALL", "C")
+                .output()
+                .unwrap();
+            assert!(
+                outcome.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&outcome.stdout),
+                String::from_utf8_lossy(&outcome.stderr)
+            );
+            return;
+        }
+
+        let limit = fs::read_to_string("/proc/self/limits").unwrap();
+        let limit: usize = limit
+            .lines()
+            .find_map(|line| line.strip_prefix("Max file size"))
+            .unwrap()
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let (path, repo, source, base) = cherry_pick_fixture();
+        let log = repo.path().join("logs/HEAD");
+        let mut prior_head_log = fs::read(&log).unwrap();
+        prior_head_log.resize(limit - 24, b'x');
+        fs::write(&log, &prior_head_log).unwrap();
+        let branch_log = repo.path().join("logs/refs/heads/main");
+        let prior_branch_log = fs::read(&branch_log).unwrap();
+        let index = repo.path().join("index");
+        let prior_index = fs::read(&index).unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Cherry-pick log failure".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let plan =
+            prepare_cherry_pick(&ctx, &workspace.id, &selected.id, &source.to_string()).unwrap();
+        let error = cherry_pick_prepared(&ctx, &plan).unwrap_err();
+        assert!(error.to_string().contains("File too large"), "{error}");
+        assert_eq!(fs::read(log).unwrap(), prior_head_log);
+        assert_eq!(fs::read(branch_log).unwrap(), prior_branch_log);
+        assert_eq!(fs::read(index).unwrap(), prior_index);
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), base);
+        assert!(!path.join("file1.txt").exists());
+        assert!(repo.statuses(None).unwrap().is_empty());
+        drop((plan, repo));
+        let _ = fs::remove_dir_all(path);
+    }
+
     #[test]
     fn prepared_reset_moves_only_the_confirmed_branch_and_keeps_untracked_files() {
         use crate::application::branch_checkout::reset::{

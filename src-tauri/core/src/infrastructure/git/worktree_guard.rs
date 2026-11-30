@@ -60,6 +60,20 @@ impl GitFileLock {
         self.path = None;
         Ok(())
     }
+
+    /// Publish a file prepared on the same volume while retaining the Git lock.
+    pub(crate) fn replace_locked(&self, temporary: &Path, target: &Path) -> io::Result<()> {
+        assert!(self.file.is_some(), "Git file lock held");
+        let file = OpenOptions::new().read(true).write(true).open(temporary)?;
+        match fs::metadata(target) {
+            Ok(metadata) => file.set_permissions(metadata.permissions())?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        file.sync_all()?;
+        drop(file);
+        fs::rename(temporary, target)
+    }
 }
 
 impl Drop for GitFileLock {

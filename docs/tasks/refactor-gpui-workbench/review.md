@@ -993,3 +993,11 @@ Linux v0.12.2 在 History 右键选中 Pick treeline fixture，Cherry-pick Commi
 Linux v0.12.2 的 detached HEAD 仍可从 History 打开 Cherry-pick 确认框。确认后，新提交的父提交是操作前的 detached HEAD，HEAD 指向新提交并保持 detached。预期文件内容已写入，工作树干净，源分支及本地和远端引用保留原 OID。状态栏仍使用 “onto the current branch” 文案。[确认框](linux-cherry-pick-edge-cases/tauri-detached-cherry-confirmation.png) · [成功状态](linux-cherry-pick-edge-cases/tauri-detached-cherry-success.png)
 
 当当前分支已由另一个 OID 引入同样的文件内容时，选中原源提交执行 Cherry-pick，确认框仍打开。按 Esc 后状态栏提示该操作没有产生改动。HEAD、分支引用和暂存条目均保持原值，工作树仍干净。两个场景都未留下 Cherry-pick 状态，Beacon 和预览数据库均保持原值。[确认框中的源 OID](linux-cherry-pick-edge-cases/tauri-no-op-cherry-dialog-remains.png) · [空应用提示](linux-cherry-pick-edge-cases/tauri-no-op-cherry-notice.png) · [回放数据](linux-cherry-pick-edge-cases/result.json)
+
+## 第一百二十八步 · 共享 Core 执行 Cherry-pick
+
+确认计划绑定所选 Workspace、仓库、Git 目录、工作树、源提交和当前 HEAD。普通分支、linked worktree 中的当前分支及 detached HEAD 均可作为目标。提交复用源作者和原提交信息，添加来源 OID，并与原版一样写入 `commit: <subject>` 格式的 reflog。暂存区或工作树存在改动时拒绝执行。冲突在内存计算阶段返回路径，空应用返回原版错误。两种情况的索引和工作树均保持原值。[Core 入口](../../../src-tauri/core/src/application/branch_checkout/cherry_pick.rs)
+
+执行阶段持有 HEAD、分支、索引和 reflog 锁，复核当前目标、关联工作树和 Git 操作状态。存在尚未完成的合并或 CLI sequencer 时会拦截并保留操作状态。只有现有 gitlink 的 OID 更新时，超项目提交和索引记录新的指针，子模块的 HEAD 和文件保持原值。普通文件和 gitlink 同时变更时也通过了该夹具。[Core 定向测试](../../../src-tauri/core/src/application/use_cases.rs)
+
+Linux 在文件大小上限下实测 reflog 部分写入，验证恢复后两个日志、索引、HEAD 和工作树与操作前一致。恢复逻辑会检查受影响路径，遇到无法安全判定归属的部分内容时报告具体路径。Core 会拦截元数据路径中的符号链接，以及可能覆盖现有内容的大小写路径别名。大小写折叠文件系统上的同名重命名还需与原版同机对照。本步交付 Core，两个 GPUI 入口及桌面回放在后续接入。

@@ -1,17 +1,13 @@
 //! Confirm and apply a hard reset against the same branch and worktree.
-use std::{
-    fs,
-    io::{self, ErrorKind},
-    path::Path,
-};
+use std::{fs, io::ErrorKind};
 
 use git2::{build::CheckoutBuilder, Index, ObjectType, Oid, Repository};
 
 use super::changes::Changes;
 use super::{
     checkout_block, checkout_error, commit_signature, filesystem_error, lock_head_reflog,
-    lock_reflog, selected_repo_path, undo_clean_checkout, workspace_sync_lock, AppContext,
-    CheckoutDirectory,
+    lock_reflog, restore_index, selected_repo_path, undo_clean_checkout, workspace_sync_lock,
+    AppContext, CheckoutDirectory,
 };
 use crate::{
     application::branch_delete::WorktreeGuard,
@@ -151,7 +147,8 @@ fn execute_reset(
     branch.lock_ref(&plan.reference)?;
     let selected = repo.path().to_owned();
     let main = Repository::open(repo.commondir())?;
-    let mut worktrees = WorktreeGuard::for_reset(&main, &plan.reference, &selected)?;
+    let mut worktrees =
+        WorktreeGuard::for_branch_update(&main, &plan.reference, &selected, errors::RESET_BLOCKED)?;
     worktrees.check_main()?;
     worktrees.check_linked()?;
 
@@ -277,16 +274,6 @@ fn execute_reset(
         }
     }
     Ok(ResetOutcome::Complete)
-}
-
-fn restore_index(lock: &mut GitFileLock, backup: &Path, target: &Path) -> Result<()> {
-    match fs::metadata(backup) {
-        Ok(_) => lock.publish(backup, target).map_err(filesystem_error),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            fs::remove_file(target).map_err(filesystem_error)
-        }
-        Err(error) => Err(filesystem_error(error)),
-    }
 }
 
 fn check_changes(

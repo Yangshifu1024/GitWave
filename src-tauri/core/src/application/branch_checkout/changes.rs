@@ -6,8 +6,8 @@ use std::{
 };
 
 use git2::{
-    DiffFile, FileMode, Index, IndexEntryExtendedFlag, IndexEntryFlag, ObjectType, Oid, Repository,
-    Status, Tree,
+    DiffDelta, DiffFile, FileMode, Index, IndexEntryExtendedFlag, IndexEntryFlag, ObjectType, Oid,
+    Repository, Status, Tree,
 };
 
 use super::{checkout_changed, filesystem_error};
@@ -114,7 +114,7 @@ impl Changes {
         source: &Tree<'_>,
         destination: &Tree<'_>,
     ) -> Result<()> {
-        self.check_paths(repo, source, destination, None)
+        self.check_paths(repo, source, destination, None, false)
     }
 
     pub(super) fn guard_reset_paths(
@@ -123,7 +123,16 @@ impl Changes {
         source: &Tree<'_>,
         destination: &Tree<'_>,
     ) -> Result<()> {
-        self.check_paths(repo, source, destination, Some(HashMap::new()))
+        self.check_paths(repo, source, destination, Some(HashMap::new()), false)
+    }
+
+    pub(super) fn guard_cherry_pick_paths(
+        &self,
+        repo: &Repository,
+        source: &Tree<'_>,
+        destination: &Tree<'_>,
+    ) -> Result<()> {
+        self.check_paths(repo, source, destination, Some(HashMap::new()), true)
     }
 
     fn check_paths(
@@ -132,6 +141,7 @@ impl Changes {
         source: &Tree<'_>,
         destination: &Tree<'_>,
         mut directory_entries: Option<HashMap<PathBuf, HashSet<OsString>>>,
+        skip_gitlink_updates: bool,
     ) -> Result<()> {
         let root = repo.workdir().ok_or_else(checkout_changed)?;
         let index = repo.index()?;
@@ -162,11 +172,16 @@ impl Changes {
         let affected: BTreeSet<_> = approved
             .iter()
             .copied()
-            .chain(delta.deltas().flat_map(|delta| {
-                [delta.old_file().path(), delta.new_file().path()]
-                    .into_iter()
-                    .flatten()
-            }))
+            .chain(
+                delta
+                    .deltas()
+                    .filter(|delta| !(skip_gitlink_updates && updates_gitlink(delta)))
+                    .flat_map(|delta| {
+                        [delta.old_file().path(), delta.new_file().path()]
+                            .into_iter()
+                            .flatten()
+                    }),
+            )
             .collect();
         for relative in affected {
             check_worktree_path(
@@ -215,6 +230,13 @@ fn reset_overlaps(target: &Tree<'_>, relative: &Path) -> bool {
                 .get_path(ancestor)
                 .is_ok_and(|entry| entry.kind() != Some(ObjectType::Tree))
     })
+}
+
+/// An updated gitlink records a new submodule OID in the index only.
+pub(super) fn updates_gitlink(delta: &DiffDelta<'_>) -> bool {
+    delta.old_file().mode() == FileMode::Commit
+        && delta.new_file().mode() == FileMode::Commit
+        && delta.old_file().path_bytes() == delta.new_file().path_bytes()
 }
 
 fn check_worktree_path(

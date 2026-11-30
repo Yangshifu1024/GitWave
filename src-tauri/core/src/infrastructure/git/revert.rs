@@ -1,11 +1,10 @@
 //! Revert and cherry-pick single commits (PM 1.1 "Core Git Operations").
 //!
-//! Both ops refuse a dirty index/worktree so user staging work can never be
-//! silently mixed into the result, and both clean libgit2's persistent state
-//! on conflict (the app's conflict flow is merge-based; standalone
-//! revert/cherry-pick conflicts surface as a plain error listing paths).
+//! Both operations require a clean index and worktree. Standalone conflicts
+//! surface as errors listing paths. The legacy cherry-pick restores its
+//! on-disk state on conflict, while the prepared flow merges in memory.
 
-use git2::Repository;
+use git2::{Commit, Index, Oid, Repository, Tree};
 
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
@@ -111,14 +110,7 @@ pub fn revert_commit(repo: &Repository, oid_str: &str) -> Result<String> {
 /// commit preserving the original author, message and a picked-from trailer.
 pub fn cherry_pick_commit(repo: &Repository, oid_str: &str) -> Result<String> {
     ensure_clean(repo)?;
-    let oid = parse_oid(oid_str)?;
-    let commit = repo.find_commit(oid).map_err(|_| {
-        AppError::protocol_with(
-            codes::git::COMMIT_NOT_FOUND,
-            format!("commit not found: {oid_str}"),
-            &[("oid", oid_str.to_string())],
-        )
-    })?;
+    let commit = cherry_pick_source(repo, oid_str)?;
 
     repo.cherrypick(&commit, None).map_err(map_git_err)?;
     let on_disk = repo.index().map_err(map_git_err)?;
@@ -131,11 +123,7 @@ pub fn cherry_pick_commit(repo: &Repository, oid_str: &str) -> Result<String> {
             let _ = repo.reset(&obj, git2::ResetType::Hard, None);
         }
         let _ = repo.cleanup_state();
-        return Err(AppError::protocol_with(
-            codes::git::CHERRY_PICK_CONFLICTS,
-            format!("cherry-pick hit conflicts in: {}", conflicts.join(", ")),
-            &[("conflicts", conflicts.join(", "))],
-        ));
+        return Err(cherry_pick_conflict(&conflicts));
     }
 
     let mut index = repo.index().map_err(map_git_err)?;
@@ -148,19 +136,12 @@ pub fn cherry_pick_commit(repo: &Repository, oid_str: &str) -> Result<String> {
     // Refuse empty picks: the commit is already contained in HEAD (e.g. it
     // arrived via a merge). Git stops here with "nothing to commit" — so do
     // we, instead of silently creating a no-change commit.
-    if tree_oid == head.tree_id() {
+    if let Err(error) = check_cherry_pick_changes(tree_oid, &head) {
         let _ = repo.cleanup_state();
-        return Err(AppError::protocol(
-            codes::git::CHERRY_PICK_NO_CHANGES,
-            "cherry-pick produced no changes — this commit is already contained in the current branch",
-        ));
+        return Err(error);
     }
     let tree = repo.find_tree(tree_oid).map_err(map_git_err)?;
-    let message = format!(
-        "{}\n\n(cherry picked from commit {})",
-        commit.message().unwrap_or("").trim_end(),
-        oid
-    );
+    let message = cherry_pick_message(&commit);
     let sig = commit_signature(repo)?;
     let new_oid = repo
         .commit(
@@ -174,6 +155,63 @@ pub fn cherry_pick_commit(repo: &Repository, oid_str: &str) -> Result<String> {
         .map_err(map_git_err)?;
     let _ = repo.cleanup_state();
     Ok(new_oid.to_string())
+}
+
+pub(crate) fn cherry_pick_source<'repo>(
+    repo: &'repo Repository,
+    oid: &str,
+) -> Result<Commit<'repo>> {
+    repo.find_commit(parse_oid(oid)?).map_err(|_| {
+        AppError::protocol_with(
+            codes::git::COMMIT_NOT_FOUND,
+            format!("commit not found: {oid}"),
+            &[("oid", oid.to_owned())],
+        )
+    })
+}
+
+pub(crate) fn cherry_pick_tree<'repo>(
+    repo: &'repo Repository,
+    source: &Commit<'_>,
+    head: &Commit<'_>,
+) -> Result<Tree<'repo>> {
+    let mut index: Index = repo
+        .cherrypick_commit(source, head, 0, None)
+        .map_err(map_git_err)?;
+    let conflicts = index_conflicts(&index)?;
+    if !conflicts.is_empty() {
+        return Err(cherry_pick_conflict(&conflicts));
+    }
+    let tree = index.write_tree_to(repo).map_err(map_git_err)?;
+    check_cherry_pick_changes(tree, head)?;
+    repo.find_tree(tree).map_err(map_git_err)
+}
+
+pub(crate) fn cherry_pick_message(commit: &Commit<'_>) -> String {
+    format!(
+        "{}\n\n(cherry picked from commit {})",
+        commit.message().unwrap_or("").trim_end(),
+        commit.id()
+    )
+}
+
+fn cherry_pick_conflict(paths: &[String]) -> AppError {
+    let conflicts = paths.join(", ");
+    AppError::protocol_with(
+        codes::git::CHERRY_PICK_CONFLICTS,
+        format!("cherry-pick hit conflicts in: {conflicts}"),
+        &[("conflicts", conflicts)],
+    )
+}
+
+fn check_cherry_pick_changes(tree: Oid, head: &Commit<'_>) -> Result<()> {
+    if tree == head.tree_id() {
+        return Err(AppError::protocol(
+            codes::git::CHERRY_PICK_NO_CHANGES,
+            "cherry-pick produced no changes — this commit is already contained in the current branch",
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

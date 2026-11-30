@@ -1,5 +1,6 @@
 //! Prepare and apply a checkout in the repository selected by the caller.
 mod changes;
+pub mod cherry_pick;
 pub mod reset;
 use std::{
     collections::BTreeSet,
@@ -460,12 +461,7 @@ fn execute_checkout(
                 return Err(checkout_changed());
             }
             let worktree = undo_clean_checkout(&repo, &source_tree, &destination_tree);
-            let index = if backup.is_file() {
-                index_lock.publish(&backup, &index_path)
-            } else {
-                fs::remove_file(&index_path)
-            };
-            worktree.and(index.map_err(filesystem_error))
+            worktree.and(restore_index(&mut index_lock, &backup, &index_path))
         })();
         return Err(checkout_error(error.into(), recovery));
     }
@@ -564,6 +560,15 @@ fn source_tree(repo: &Repository, head: Option<Oid>) -> Result<Tree<'_>> {
 }
 
 fn undo_clean_checkout(repo: &Repository, source: &Tree<'_>, destination: &Tree<'_>) -> Result<()> {
+    undo_checkout_paths(repo, source, destination, |_| true)
+}
+
+fn undo_checkout_paths(
+    repo: &Repository,
+    source: &Tree<'_>,
+    destination: &Tree<'_>,
+    includes: impl Fn(&Path) -> bool,
+) -> Result<()> {
     let changes = repo.diff_tree_to_tree(Some(source), Some(destination), None)?;
     let mut options = DiffOptions::new();
     options
@@ -596,7 +601,8 @@ fn undo_clean_checkout(repo: &Repository, source: &Tree<'_>, destination: &Tree<
     let mut any = false;
     for delta in changes.deltas() {
         if let Some(path) = delta.old_file().path().or_else(|| delta.new_file().path()) {
-            if !protected_parents.contains(path)
+            if includes(path)
+                && !protected_parents.contains(path)
                 && !path
                     .ancestors()
                     .any(|ancestor| protected.contains(ancestor))
@@ -622,13 +628,33 @@ fn checkout_error(error: AppError, recovery: Result<()>) -> AppError {
     }
 }
 
+fn restore_index(
+    lock: &mut worktree_guard::GitFileLock,
+    backup: &Path,
+    target: &Path,
+) -> Result<()> {
+    match fs::metadata(backup) {
+        Ok(_) => lock.publish(backup, target).map_err(filesystem_error),
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            fs::remove_file(target).map_err(filesystem_error)
+        }
+        Err(error) => Err(filesystem_error(error)),
+    }
+}
+
 fn lock_head_reflog(repo: &Repository) -> Result<worktree_guard::GitFileLock> {
     let path = repo.path().join("logs").join("HEAD");
     lock_reflog(&path)
 }
 
 fn lock_reflog(path: &Path) -> Result<worktree_guard::GitFileLock> {
-    match fs::metadata(path) {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if !metadata.is_file() => {
+            return Err(filesystem_error(io::Error::new(
+                ErrorKind::InvalidInput,
+                "reflog is not a regular file",
+            )));
+        }
         Ok(metadata) if metadata.permissions().readonly() => {
             return Err(filesystem_error(io::Error::new(
                 ErrorKind::PermissionDenied,

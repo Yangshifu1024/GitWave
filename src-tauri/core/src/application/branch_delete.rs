@@ -187,7 +187,10 @@ fn read_target(repo: &Repository, reference: &str) -> Result<Option<BranchTarget
 
 enum WorktreeOperation<'a> {
     Delete(&'a str),
-    Reset { selected: &'a Path },
+    Update {
+        selected: &'a Path,
+        error_code: &'static str,
+    },
 }
 
 pub(super) struct WorktreeGuard<'repo, 'plan> {
@@ -223,21 +226,29 @@ impl<'repo, 'plan> WorktreeGuard<'repo, 'plan> {
         Ok(guard)
     }
 
-    pub(super) fn for_reset(
+    pub(super) fn for_branch_update(
         repo: &'repo Repository,
         reference: &'plan str,
         selected: &'plan Path,
+        error_code: &'static str,
     ) -> Result<Self> {
-        Self::new(repo, reference, WorktreeOperation::Reset { selected })
+        Self::new(
+            repo,
+            reference,
+            WorktreeOperation::Update {
+                selected,
+                error_code,
+            },
+        )
     }
 
     fn excluded(&self, gitdir: &Path) -> bool {
-        matches!(self.operation, WorktreeOperation::Reset { selected } if gitdir == selected)
+        matches!(self.operation, WorktreeOperation::Update { selected, .. } if gitdir == selected)
     }
 
     pub(super) fn check_main(&mut self) -> Result<()> {
         if self.excluded(self.repo.path())
-            || (self.repo.is_bare() && matches!(self.operation, WorktreeOperation::Reset { .. }))
+            || (self.repo.is_bare() && matches!(self.operation, WorktreeOperation::Update { .. }))
         {
             return Ok(());
         }
@@ -250,7 +261,7 @@ impl<'repo, 'plan> WorktreeGuard<'repo, 'plan> {
                     format!("cannot delete checked-out branch: {name}"),
                     &[("name", name.to_owned())],
                 ),
-                WorktreeOperation::Reset { .. } => self.branch_in_use("(main)"),
+                WorktreeOperation::Update { .. } => self.branch_in_use("(main)"),
             });
         }
         self.check_operation(self.repo.path(), "(main)")
@@ -373,8 +384,8 @@ impl<'repo, 'plan> WorktreeGuard<'repo, 'plan> {
         match fs::symlink_metadata(path) {
             Ok(entry) if entry.file_type().is_symlink() => Err(match self.operation {
                 WorktreeOperation::Delete(_) => changed(),
-                WorktreeOperation::Reset { .. } => AppError::protocol(
-                    errors::RESET_BLOCKED,
+                WorktreeOperation::Update { error_code, .. } => AppError::protocol(
+                    error_code,
                     "The branch usage cannot be verified through a filesystem symlink.",
                 ),
             }),
@@ -391,8 +402,8 @@ impl<'repo, 'plan> WorktreeGuard<'repo, 'plan> {
                 format!("cannot delete {name}: in use in worktree {worktree}"),
                 &[("name", name.to_owned()), ("worktree", worktree.to_owned())],
             ),
-            WorktreeOperation::Reset { .. } => AppError::protocol_with(
-                errors::RESET_BLOCKED,
+            WorktreeOperation::Update { error_code, .. } => AppError::protocol_with(
+                error_code,
                 format!("The branch is in use in worktree {worktree}."),
                 &[("worktree", worktree.to_owned())],
             ),
@@ -402,7 +413,7 @@ impl<'repo, 'plan> WorktreeGuard<'repo, 'plan> {
     fn registration_in_progress(&self, worktree: &str) -> AppError {
         match self.operation {
             WorktreeOperation::Delete(_) => registration_in_progress(worktree),
-            WorktreeOperation::Reset { .. } => self.branch_in_use(worktree),
+            WorktreeOperation::Update { .. } => self.branch_in_use(worktree),
         }
     }
 }

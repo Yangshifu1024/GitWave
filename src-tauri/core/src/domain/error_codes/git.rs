@@ -187,6 +187,8 @@ pub const REVERT_CONFLICTS: &str = "git.revert_conflicts";
 
 /// cherry-pick 遇到冲突。
 pub const CHERRY_PICK_CONFLICTS: &str = "git.cherry_pick_conflicts";
+pub const CHERRY_PICK_TARGET_CHANGED: &str = "git.cherry_pick_target_changed";
+pub const CHERRY_PICK_BLOCKED: &str = "git.cherry_pick_blocked";
 
 /// cherry-pick 没有产生变更（提交已包含在当前分支）。
 pub const CHERRY_PICK_NO_CHANGES: &str = "git.cherry_pick_no_changes";

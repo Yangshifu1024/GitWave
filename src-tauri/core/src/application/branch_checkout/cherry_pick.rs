@@ -1,0 +1,443 @@
+//! Apply a single commit to the branch or detached HEAD selected at confirmation.
+mod reflog;
+
+use std::{
+    collections::BTreeSet,
+    fs,
+    io::ErrorKind,
+    path::{Component, Path, PathBuf},
+};
+
+use git2::{
+    build::CheckoutBuilder, DiffOptions, Index, ObjectType, Oid, Repository, Transaction, Tree,
+};
+use reflog::ReflogAppend;
+
+use super::changes::updates_gitlink;
+use super::{
+    checkout_block, checkout_error, commit_signature, filesystem_error, lock_reflog, restore_index,
+    selected_repo_path, undo_checkout_paths, workspace_sync_lock, AppContext, Changes,
+    CheckoutDirectory,
+};
+use crate::{
+    application::branch_delete::WorktreeGuard,
+    domain::{
+        error::{AppError, Result},
+        error_codes::git as errors,
+    },
+    infrastructure::git::{
+        revert::{cherry_pick_message, cherry_pick_source, cherry_pick_tree},
+        worktree_guard::{ensure_clean, GitFileLock},
+    },
+};
+
+#[derive(Debug)]
+pub struct CherryPickPlan {
+    workspace: String,
+    repo_id: String,
+    path: String,
+    directory: CheckoutDirectory,
+    head: PickHead,
+    source: Oid,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct PickHead {
+    branch: Option<String>,
+    tip: Oid,
+}
+
+impl PickHead {
+    fn read(repo: &Repository) -> Result<Self> {
+        require_git_file(repo.path(), &repo.path().join("HEAD"))?;
+        let head = repo.find_reference("HEAD")?;
+        let Some(branch) = head.symbolic_target_bytes() else {
+            return Ok(Self {
+                branch: None,
+                tip: head.target().ok_or_else(changed)?,
+            });
+        };
+        let branch = std::str::from_utf8(branch).map_err(|_| changed())?;
+        if !branch.starts_with("refs/heads/") {
+            return Err(changed());
+        }
+        require_git_file(repo.commondir(), &repo.commondir().join(branch))?;
+        Ok(Self {
+            branch: Some(branch.to_owned()),
+            tip: repo.find_reference(branch)?.target().ok_or_else(changed)?,
+        })
+    }
+}
+
+impl CherryPickPlan {
+    fn open_checked(&self, ctx: &AppContext) -> Result<Repository> {
+        if selected_repo_path(ctx, &self.workspace, &self.repo_id)? != self.path {
+            return Err(changed());
+        }
+        let repo = ctx.open_repo(&self.path).map_err(|_| changed())?;
+        self.check_directory(&repo)?;
+        Ok(repo)
+    }
+
+    fn check_directory(&self, repo: &Repository) -> Result<()> {
+        if CheckoutDirectory::read(repo).is_ok_and(|directory| directory == self.directory) {
+            Ok(())
+        } else {
+            Err(changed())
+        }
+    }
+
+    fn lock_target<'repo>(
+        &self,
+        repo: &'repo Repository,
+    ) -> Result<(Option<Transaction<'repo>>, Transaction<'repo>)> {
+        require_git_file(repo.path(), &repo.path().join("HEAD"))?;
+        let mut head = repo.transaction()?;
+        head.lock_ref("HEAD")?;
+        let locks = if let Some(branch) = &self.head.branch {
+            require_git_file(repo.commondir(), &repo.commondir().join(branch))?;
+            let mut update = repo.transaction()?;
+            update.lock_ref(branch)?;
+            (Some(head), update)
+        } else {
+            (None, head)
+        };
+        if !PickHead::read(repo).is_ok_and(|head| head == self.head) {
+            return Err(changed());
+        }
+        Ok(locks)
+    }
+}
+
+pub fn prepare_cherry_pick(
+    ctx: &AppContext,
+    workspace: &str,
+    repo_id: &str,
+    oid: &str,
+) -> Result<CherryPickPlan> {
+    let path = selected_repo_path(ctx, workspace, repo_id)?;
+    let repo = ctx.open_repo(&path)?;
+    let source = cherry_pick_source(&repo, oid)?.id();
+    Ok(CherryPickPlan {
+        workspace: workspace.to_owned(),
+        repo_id: repo_id.to_owned(),
+        path,
+        directory: CheckoutDirectory::read(&repo)?,
+        head: PickHead::read(&repo)?,
+        source,
+    })
+}
+
+pub fn cherry_pick_prepared(ctx: &AppContext, plan: &CherryPickPlan) -> Result<String> {
+    let workspace = workspace_sync_lock(&plan.workspace);
+    let _serialized = workspace
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let repo = plan.open_checked(ctx)?;
+    let refs = Repository::open(repo.path())?;
+    let (head_lock, mut publication) = plan.lock_target(&refs)?;
+    let common = Repository::open(repo.commondir())?;
+    let mut worktrees = plan
+        .head
+        .branch
+        .as_deref()
+        .map(|branch| {
+            WorktreeGuard::for_branch_update(
+                &common,
+                branch,
+                repo.path(),
+                errors::CHERRY_PICK_BLOCKED,
+            )
+        })
+        .transpose()?;
+    if let Some(worktrees) = &mut worktrees {
+        worktrees.check_main()?;
+        worktrees.check_linked()?;
+    }
+
+    let index_path = repo.path().join("index");
+    require_git_file(repo.path(), &index_path)?;
+    let mut index_lock = GitFileLock::acquire(&index_path).map_err(filesystem_error)?;
+    require_git_file(repo.path(), &index_path)?;
+    let mut index = repo.index()?;
+    if index.path() != Some(index_path.as_path()) {
+        return Err(changed());
+    }
+    index.read(true)?;
+    drop(index);
+    ensure_clean(&repo)?;
+    check_operation(&repo)?;
+
+    let head = repo.find_commit(plan.head.tip)?;
+    let picked = repo.find_commit(plan.source)?;
+    let source = head.tree()?;
+    let target = cherry_pick_tree(&repo, &picked, &head)?;
+    Changes::read_reset(&repo, &source, &target)?
+        .guard_cherry_pick_paths(&repo, &source, &target)?;
+    let diff = repo.diff_tree_to_tree(Some(&source), Some(&target), None)?;
+    let updates_submodule = diff.deltas().any(|delta| updates_gitlink(&delta));
+    let worktree_paths = worktree_paths(&diff);
+
+    let head_log = ReflogAppend::lock(repo.path(), repo.path().join("logs/HEAD"))?;
+    let branch_log = plan
+        .head
+        .branch
+        .as_ref()
+        .map(|branch| {
+            ReflogAppend::lock(repo.commondir(), repo.commondir().join("logs").join(branch))
+        })
+        .transpose()?;
+    let signature = commit_signature(&repo)?;
+    let message = cherry_pick_message(&picked);
+    let new_commit = repo.commit(
+        None,
+        &picked.author(),
+        &signature,
+        &message,
+        &target,
+        &[&head],
+    )?;
+    let summary = repo.find_commit(new_commit)?;
+    let reflog = format!("commit: {}", summary.summary().ok().flatten().unwrap_or(""));
+    publication.set_target(
+        plan.head.branch.as_deref().unwrap_or("HEAD"),
+        new_commit,
+        Some(&signature),
+        &reflog,
+    )?;
+
+    let temp = tempfile::tempdir_in(repo.path()).map_err(filesystem_error)?;
+    let original_index = temp.path().join("original-index");
+    let private_index = temp.path().join("index");
+    match fs::copy(&index_path, &original_index) {
+        Ok(_) => {
+            fs::copy(&original_index, &private_index).map_err(filesystem_error)?;
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => return Err(filesystem_error(error)),
+    }
+    let mut pending_index = Index::open(&private_index)?;
+    pending_index.read_tree(&target)?;
+    pending_index.write()?;
+
+    plan.open_checked(ctx)?;
+    ensure_clean(&repo)?;
+    check_operation(&repo)?;
+    let index_write = (|| -> Result<Oid> {
+        if !worktree_paths.is_empty() {
+            let mut options = CheckoutBuilder::new();
+            options.safe().overwrite_ignored(false).update_index(false);
+            if updates_submodule {
+                options.disable_pathspec_match(true);
+                for path in &worktree_paths {
+                    options.path(path);
+                }
+            }
+            repo.checkout_tree(target.as_object(), Some(&mut options))?;
+            verify_worktree(&repo, &worktree_paths, &target)?;
+        }
+        plan.check_directory(&repo)?;
+        require_git_file(repo.path(), &index_path)?;
+        let updated_index = Oid::hash_file(ObjectType::Blob, &private_index)?;
+        index_lock
+            .replace_locked(&private_index, &index_path)
+            .map_err(filesystem_error)?;
+        Ok(updated_index)
+    })();
+    let updated_index = index_write.map_err(|error| {
+        checkout_error(
+            error,
+            plan.check_directory(&repo)
+                .and_then(|_| restore_worktree(&repo, &source, &target, &worktree_paths)),
+        )
+    })?;
+
+    let mut attempted_publication = false;
+    let published = (|| -> Result<()> {
+        plan.open_checked(ctx)?;
+        if PickHead::read(&refs)? != plan.head {
+            return Err(changed());
+        }
+        check_operation(&repo)?;
+        if let Some(worktrees) = &mut worktrees {
+            worktrees.check_linked()?;
+        }
+        head_log.check(repo.path())?;
+        if let Some(log) = &branch_log {
+            log.check(repo.commondir())?;
+        }
+        attempted_publication = true;
+        publication.commit().map_err(AppError::from)
+    })();
+    if let Err(error) = published {
+        drop(head_lock);
+        let recovery = (|| -> Result<()> {
+            plan.check_directory(&repo)?;
+            let _head = plan.lock_target(&refs)?;
+            require_git_file(repo.path(), &index_path)?;
+            if Oid::hash_file(ObjectType::Blob, &index_path)? != updated_index {
+                return Err(changed());
+            }
+            let worktree = restore_worktree(&repo, &source, &target, &worktree_paths);
+            let logs = if attempted_publication {
+                let expected = reflog::entry(plan.head.tip, new_commit, &signature, &reflog);
+                let head_log = head_log.undo(repo.path(), &expected);
+                let branch_log = branch_log
+                    .as_ref()
+                    .map(|log| log.undo(repo.commondir(), &expected))
+                    .transpose();
+                head_log.and(branch_log.map(|_| ()))
+            } else {
+                Ok(())
+            };
+            let index = restore_index(&mut index_lock, &original_index, &index_path);
+            worktree.and(logs).and(index)
+        })();
+        return Err(checkout_error(error, recovery));
+    }
+    Ok(new_commit.to_string())
+}
+
+fn check_operation(repo: &Repository) -> Result<()> {
+    // A multi-commit pick can have a todo list after the user commits a conflict resolution.
+    let has_sequencer = match fs::symlink_metadata(repo.path().join("sequencer")) {
+        Ok(_) => true,
+        Err(error) if error.kind() == ErrorKind::NotFound => false,
+        Err(error) => return Err(filesystem_error(error)),
+    };
+    if has_sequencer || checkout_block(repo, None)?.is_some() {
+        return Err(AppError::protocol(
+            errors::CHERRY_PICK_BLOCKED,
+            "Finish the current Git operation before cherry-picking.",
+        ));
+    }
+    Ok(())
+}
+
+fn require_git_file(root: &Path, path: &Path) -> Result<()> {
+    let relative = path.strip_prefix(root).map_err(|_| changed())?;
+    let mut current = root.to_owned();
+    let mut components = relative.components().peekable();
+    while let Some(component) = components.next() {
+        let Component::Normal(name) = component else {
+            return Err(changed());
+        };
+        current.push(name);
+        let entry = match fs::symlink_metadata(&current) {
+            Ok(entry) => entry,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(filesystem_error(error)),
+        };
+        let expected_type = if components.peek().is_some() {
+            entry.is_dir()
+        } else {
+            entry.is_file()
+        };
+        if !expected_type {
+            return Err(filesystem_error(std::io::Error::new(
+                ErrorKind::InvalidInput,
+                format!("Unexpected Git metadata path: {}", current.display()),
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn worktree_paths(diff: &git2::Diff<'_>) -> BTreeSet<PathBuf> {
+    diff.deltas()
+        .filter(|delta| !updates_gitlink(delta))
+        .flat_map(|delta| {
+            [delta.old_file().path(), delta.new_file().path()]
+                .into_iter()
+                .flatten()
+                .map(Path::to_owned)
+        })
+        .collect()
+}
+
+fn restore_worktree(
+    repo: &Repository,
+    source: &Tree<'_>,
+    target: &Tree<'_>,
+    paths: &BTreeSet<PathBuf>,
+) -> Result<()> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    undo_checkout_paths(repo, source, target, |path| paths.contains(path))?;
+    verify_worktree(repo, paths, source)
+}
+
+fn verify_worktree(
+    repo: &Repository,
+    paths: &BTreeSet<PathBuf>,
+    expected: &Tree<'_>,
+) -> Result<()> {
+    let mut options = DiffOptions::new();
+    options
+        .include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .include_ignored(true)
+        .recurse_ignored_dirs(true)
+        .disable_pathspec_match(true);
+    // The superproject checkout records gitlinks without updating nested HEADs.
+    let mut materialized = paths
+        .iter()
+        .filter(|path| {
+            !expected
+                .get_path(path)
+                .is_ok_and(|entry| entry.kind() == Some(ObjectType::Commit))
+        })
+        .peekable();
+    if materialized.peek().is_none() {
+        return Ok(());
+    }
+    for path in materialized {
+        options.pathspec(path.as_path());
+    }
+    let difference = repo.diff_tree_to_workdir(Some(expected), Some(&mut options))?;
+    if let Some(delta) = difference.get_delta(0) {
+        let path = delta.new_file().path().or_else(|| delta.old_file().path());
+        return Err(filesystem_error(std::io::Error::other(format!(
+            "Unexpected worktree contents at {}",
+            path.map_or_else(String::new, |path| path.display().to_string())
+        ))));
+    }
+    Ok(())
+}
+
+fn changed() -> AppError {
+    AppError::version_conflict(
+        errors::CHERRY_PICK_TARGET_CHANGED,
+        "The checked-out commit changed. Reopen the Cherry-pick confirmation.",
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::infrastructure::git::test_helpers::build_linear_repo;
+
+    #[test]
+    fn recovery_reports_partially_written_worktree_paths() {
+        let (path, repo) = build_linear_repo(2);
+        let tip = repo.head().unwrap().peel_to_commit().unwrap();
+        let source = tip.parent(0).unwrap();
+        repo.reset(source.as_object(), git2::ResetType::Hard, None)
+            .unwrap();
+        let partial = path.join("file1.txt");
+        fs::write(&partial, b"v").unwrap();
+        let error = restore_worktree(
+            &repo,
+            &source.tree().unwrap(),
+            &tip.tree().unwrap(),
+            &["file1.txt".into()].into(),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("file1.txt"));
+        assert_eq!(fs::read(partial).unwrap(), b"v");
+        drop((source, tip));
+        drop(repo);
+        let _ = fs::remove_dir_all(path);
+    }
+}

@@ -62,6 +62,8 @@
       "revert_merge_commit": "Reverting a merge commit is not supported — use an explicit reverse merge",
       "revert_conflicts": "Revert hit conflicts in: {{conflicts}}",
       "cherry_pick_conflicts": "Cherry-pick hit conflicts in: {{conflicts}}",
+      "cherry_pick_target_changed": "The checked-out commit changed. Reopen the Cherry-pick confirmation.",
+      "cherry_pick_blocked": "Finish the current Git operation or release the branch from the other worktree before cherry-picking.",
       "cherry_pick_no_changes": "Cherry-pick produced no changes — this commit is already contained in the current branch",
       "bad_oid": "Invalid commit id {{oid}}: {{error}}",
       "apply_conflict": "Conflict while applying {{commit}}: {{conflicts}}",
