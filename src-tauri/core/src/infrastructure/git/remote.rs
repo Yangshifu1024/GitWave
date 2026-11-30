@@ -1,6 +1,10 @@
 //! Fetch / push / pull against a named remote (default `origin`).
 
 mod http_delete;
+mod push_target;
+
+pub(crate) use push_target::file_push_path;
+pub use push_target::{prepare_branch_push_destination, PushDestination};
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -301,6 +305,8 @@ pub struct PushRequest {
     pub branch: Option<String>,
     /// Exact source objects shown by a confirmation dialog.
     pub confirmed: Option<ConfirmedPush>,
+    /// Selected destination from a branch-sidebar confirmation.
+    pub destination: Option<PushDestination>,
 }
 
 #[derive(Debug, Clone)]
@@ -357,6 +363,20 @@ pub fn push_with_options(
     let mut remote = repo.find_remote(remote_name).map_err(map_git_err)?;
     // Git can send to a different server than the configured Fetch URL.
     let url = effective_push_url(&remote, remote_name)?;
+    let mut tracking = None;
+    if let Some(destination) = &opts.destination {
+        destination.check(
+            repo,
+            remote_name,
+            &url,
+            opts.branch.as_deref(),
+            opts.confirmed.as_ref(),
+        )?;
+        if let Some(file) = destination.file_transport(repo)? {
+            tracking = destination.tracking_update(repo, &remote)?;
+            remote = file;
+        }
+    }
     let credential_origin = http_credential_origin(&url);
     let restrict_redirects = restrict_auth_origin(
         auth,
@@ -505,7 +525,14 @@ pub fn push_with_options(
     // Fast path: branch + tags at once. Unchanged tags are remote no-ops, so
     // the common case stays a single network push.
     match push_once(&refspecs, true) {
-        Ok(()) => return Ok(PushOutcome::default()),
+        Ok(()) => {
+            if let (Some(destination), Some(tracking)) = (&opts.destination, tracking) {
+                if let Err(error) = destination.update_tracking(repo, tracking) {
+                    tracing::warn!(%error, remote = remote_name, "pushed branch but could not refresh its tracking ref");
+                }
+            }
+            return Ok(PushOutcome::default());
+        }
         // Recovery only makes sense for a tag-conflict rejection with tags
         // enabled; everything else surfaces mapped as-is.
         Err(e) if e.code() == git2::ErrorCode::NotFastForward && opts.tags => {}
@@ -1385,6 +1412,105 @@ mod tests {
     }
 
     #[test]
+    fn branch_push_does_not_follow_a_reconfigured_destination_or_moved_branch() {
+        let (path, repo) = build_linear_repo(2);
+        let directories = tempfile::tempdir_in(path.parent().unwrap()).unwrap();
+        let clone_bare = |name| {
+            let directory = directories.path().join(name);
+            let repo = git2::build::RepoBuilder::new()
+                .bare(true)
+                .clone(path.to_str().unwrap(), &directory)
+                .unwrap();
+            (directory, repo)
+        };
+        let (intended_path, intended) = clone_bare("intended.git");
+        let (other_path, other) = clone_bare("other.git");
+        let (read_path, read) = clone_bare("fetch.git");
+        #[cfg(unix)]
+        let path_to_push = {
+            let alias = directories.path().join("push.git");
+            std::os::unix::fs::symlink(&intended_path, &alias).unwrap();
+            alias
+        };
+        #[cfg(not(unix))]
+        let path_to_push = intended_path.clone();
+        let original_url = format!(
+            "../{}/{}",
+            directories.path().file_name().unwrap().to_str().unwrap(),
+            path_to_push.file_name().unwrap().to_str().unwrap(),
+        );
+        repo.remote("origin", read_path.to_str().unwrap()).unwrap();
+        repo.remote_set_pushurl("origin", Some(&original_url))
+            .unwrap();
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        let topic = head.parent(0).unwrap();
+        repo.branch("topic", &topic, false).unwrap();
+        let tip = topic.id().to_string();
+        let destination = prepare_branch_push_destination(&repo, "origin", "topic", &tip).unwrap();
+        let push = || {
+            push_with_options(
+                &repo,
+                "origin",
+                PushRequest {
+                    branch: Some("topic".into()),
+                    confirmed: Some(ConfirmedPush {
+                        tip: tip.clone(),
+                        tags: Vec::new(),
+                    }),
+                    destination: Some(destination.clone()),
+                    ..PushRequest::default()
+                },
+                &None,
+                None,
+                None,
+                "branch-menu",
+            )
+        };
+        repo.remote_set_pushurl("origin", Some(other_path.to_str().unwrap()))
+            .unwrap();
+        assert_eq!(push().unwrap_err().code(), codes::git::PUSH_CHANGED);
+        assert!(other.find_reference("refs/heads/topic").is_err());
+        repo.remote_set_pushurl("origin", Some(&original_url))
+            .unwrap();
+
+        let saved = directories.path().join("saved.git");
+        fs::rename(&intended_path, &saved).unwrap();
+        fs::rename(&other_path, &intended_path).unwrap();
+        assert_eq!(push().unwrap_err().code(), codes::git::PUSH_CHANGED);
+        #[cfg(unix)]
+        {
+            fs::remove_file(&path_to_push).unwrap();
+            std::os::unix::fs::symlink(&saved, &path_to_push).unwrap();
+            assert_eq!(push().unwrap_err().code(), codes::git::PUSH_CHANGED);
+            fs::remove_file(&path_to_push).unwrap();
+            std::os::unix::fs::symlink(&intended_path, &path_to_push).unwrap();
+        }
+        fs::rename(&intended_path, &other_path).unwrap();
+        fs::rename(&saved, &intended_path).unwrap();
+        assert!(other.find_reference("refs/heads/topic").is_err());
+
+        let reference = "refs/heads/topic";
+        repo.reference(reference, head.id(), true, "moved").unwrap();
+        assert_eq!(push().unwrap_err().code(), codes::git::PUSH_CHANGED);
+        assert!(intended.find_reference(reference).is_err());
+        repo.reference(reference, topic.id(), true, "restored")
+            .unwrap();
+        repo.set_head_detached(head.id()).unwrap();
+        push().unwrap();
+        assert_eq!(intended.refname_to_id(reference).unwrap(), topic.id());
+        assert!(read.find_reference(reference).is_err());
+        assert_eq!(
+            repo.refname_to_id("refs/remotes/origin/topic").unwrap(),
+            topic.id()
+        );
+        assert_eq!(repo.head().unwrap().target(), Some(head.id()));
+        assert!(repo.head_detached().unwrap());
+        drop((topic, head));
+        drop(repo);
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
     fn force_push_uses_only_the_confirmed_objects() {
         let (path, repo) = build_linear_repo(3);
         let server_path = path.with_extension("bare");
@@ -1432,6 +1558,7 @@ mod tests {
                 force: true,
                 branch: Some("main".into()),
                 confirmed: Some(confirmed),
+                ..PushRequest::default()
             },
             &None,
             None,

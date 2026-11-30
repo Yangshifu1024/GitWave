@@ -1,7 +1,7 @@
 use crate::{
     branch_metadata, branch_switch, context_menu, empty,
     history::{Repository, commit_rewrite_dialog, ref_delete},
-    locale,
+    locale, push_dialog,
     repository::RepoView,
     status, tag_manager, ui,
 };
@@ -19,7 +19,10 @@ use gitwave_core::{
         branch::{BranchInfo, BranchKind},
         error::Result,
     },
-    infrastructure::git::history::list_branches,
+    infrastructure::git::{
+        history::list_branches,
+        remote::{ConfirmedPush, list_remotes, prepare_branch_push_destination},
+    },
 };
 use gpui_kit::{
     base::{Button, ElementExt},
@@ -149,6 +152,7 @@ pub struct Panel {
     owner: WeakEntity<RepoView>,
     disclosure: Entity<Disclosure>,
     groups: Groups,
+    remotes: Vec<String>,
     selected: Option<(BranchKind, String)>,
     active: bool,
     load: Option<Task<()>>,
@@ -176,13 +180,14 @@ struct BranchMenu {
 
 enum BranchPopup {
     Remote(context_menu::Menu<2>),
-    Local(context_menu::Menu<7>),
-    LocalOther(context_menu::Menu<10>),
+    Local(context_menu::Menu<8>),
+    LocalOther(context_menu::Menu<11>),
 }
 
 #[derive(Clone, Copy)]
 enum BranchAction {
     Checkout,
+    Push,
     Create,
     NewTag,
     Tracking,
@@ -198,6 +203,7 @@ impl BranchAction {
     fn item(self, enabled: bool, disabled_hint: Option<&'static str>) -> context_menu::Item<Self> {
         let (label, icon) = match self {
             Self::Checkout => ("menu.checkout", "git-branch"),
+            Self::Push => ("menu.pushGeneric", "arrow-up"),
             Self::Create => ("menu.new", "git-branch"),
             Self::NewTag => ("menu.newTag", "tag"),
             Self::Tracking => ("menu.tracking", "link-2"),
@@ -232,6 +238,7 @@ impl Panel {
             owner,
             disclosure,
             groups: Groups::new(),
+            remotes: Vec::new(),
             selected: None,
             active: false,
             load: None,
@@ -260,6 +267,13 @@ impl Panel {
         cx.notify();
     }
 
+    pub(crate) fn update_remotes(&mut self, remotes: Vec<String>, cx: &mut Context<Self>) {
+        if self.active && self.remotes != remotes {
+            self.remotes = remotes;
+            cx.notify();
+        }
+    }
+
     pub(crate) fn cancel_history_preparation(&mut self, cx: &mut Context<Self>) {
         if matches!(self.preparing, Some((DialogSource::History, _))) {
             self.preparing = None;
@@ -276,14 +290,16 @@ impl Panel {
         let task = cx.background_executor().spawn(async move {
             let path = selected_repo_path(&target.core, &target.workspace, &target.repo)?;
             let repo = target.core.open_repo(&path)?;
-            list_branches(&repo).map(group_branches)
+            let branches = group_branches(list_branches(&repo)?);
+            let remotes = list_remotes(&repo).unwrap_or_default();
+            Ok::<_, gitwave_core::domain::error::AppError>((branches, remotes))
         });
         self.load = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
             _ = this.update(cx, |panel, cx| {
                 panel.load = None;
                 match result {
-                    Ok(groups) => {
+                    Ok((groups, remotes)) => {
                         let mut previous = std::mem::take(&mut panel.row_focus);
                         panel.row_focus = groups
                             .values()
@@ -296,6 +312,7 @@ impl Panel {
                             })
                             .collect();
                         panel.groups = groups;
+                        panel.remotes = remotes;
                         if !panel
                             .groups
                             .values()
@@ -547,6 +564,11 @@ impl Panel {
             BranchAction::Checkout => {
                 self.checkout(kind, name, DialogSource::Sidebar, None, window, cx)
             }
+            BranchAction::Push => {
+                if let ([remote], Some(tip)) = (self.remotes.as_slice(), tip) {
+                    self.open_push(name, tip, remote.clone(), window, cx);
+                }
+            }
             BranchAction::Create => {
                 if let Some(branch) = self.local_branch(&name)
                     && !branch.last_commit_sha.is_empty()
@@ -626,6 +648,46 @@ impl Panel {
             .find(|branch| branch.name == name)
     }
 
+    fn open_push(
+        &mut self,
+        branch: String,
+        tip: String,
+        remote: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let owner = self.owner.clone();
+        self.prepare_dialog(
+            DialogSource::Sidebar,
+            move |target| {
+                let path = selected_repo_path(&target.core, &target.workspace, &target.repo)?;
+                let repo = target.core.open_repo(&path)?;
+                let destination = prepare_branch_push_destination(&repo, &remote, &branch, &tip)?;
+                Ok(push_dialog::Request {
+                    remote,
+                    branch,
+                    tags: false,
+                    force: false,
+                    confirmed: ConfirmedPush {
+                        tip,
+                        tags: Vec::new(),
+                    },
+                    destination: Some(destination),
+                })
+            },
+            move |request, _, window, cx| {
+                if let Some(owner) = owner
+                    .upgrade()
+                    .filter(|owner| owner.read(cx).can_save_stash(cx))
+                {
+                    push_dialog::open_branch(owner, request, window, cx);
+                }
+            },
+            window,
+            cx,
+        );
+    }
+
     pub(crate) fn open_merge(
         &mut self,
         name: String,
@@ -686,15 +748,24 @@ impl Panel {
     }
 
     fn local_menu_items(
+        &self,
         branch: &BranchInfo,
         can_write: bool,
-    ) -> [context_menu::Item<BranchAction>; 7] {
+    ) -> [context_menu::Item<BranchAction>; 8] {
         let current = branch.is_current;
+        let mut push = BranchAction::Push.item(
+            can_write && !branch.last_commit_sha.is_empty() && self.remotes.len() == 1,
+            None,
+        );
+        if let [remote] = self.remotes.as_slice() {
+            push.label = locale::branch_message("menu.push", &[("remote", remote)]).into();
+        }
         [
             BranchAction::Checkout.item(
                 can_write && !current,
                 current.then(|| locale::branches("guard.current")),
             ),
+            push,
             BranchAction::Create.item(can_write && !branch.last_commit_sha.is_empty(), None),
             BranchAction::NewTag.item(can_write && !branch.last_commit_sha.is_empty(), None),
             BranchAction::Tracking.item(can_write, None),
@@ -739,15 +810,15 @@ impl Panel {
                 popup.render(
                     "local-branch-context-menu",
                     label,
-                    Self::local_menu_items(branch, can_write),
+                    self.local_menu_items(branch, can_write),
                     close,
                     apply,
                 )
             }
             BranchPopup::LocalOther(popup) => {
                 let branch = self.local_branch(&menu.name)?;
-                let [checkout, create, tag, tracking, rename, delete, copy] =
-                    Self::local_menu_items(branch, can_write);
+                let [checkout, push, create, tag, tracking, rename, delete, copy] =
+                    self.local_menu_items(branch, can_write);
                 let can_merge_or_rebase = can_write
                     && !branch.is_current
                     && !rebase_paused
@@ -757,6 +828,7 @@ impl Panel {
                     label,
                     [
                         checkout,
+                        push,
                         create,
                         tag,
                         tracking,

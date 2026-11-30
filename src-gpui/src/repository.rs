@@ -46,7 +46,7 @@ use gitwave_core::{
         },
         merge::{MergeKind, MergeResult},
         rebase::{RebaseKind, RebaseResult},
-        remote::{PullOptions, PushRequest},
+        remote::{PullOptions, PushRequest, list_remotes},
         working_copy,
     },
 };
@@ -237,6 +237,7 @@ enum SyncRequest {
     Fetch(Option<String>),
     Pull(pull_dialog::Request),
     Push(push_dialog::Request),
+    BranchPush(push_dialog::Request),
     DeleteRemote {
         plan: Arc<HistoryRemoteDeletePlan>,
         name: String,
@@ -249,7 +250,7 @@ impl SyncRequest {
         match self {
             Self::Fetch(_) => SyncKind::Fetch,
             Self::Pull(_) => SyncKind::Pull,
-            Self::Push(_) | Self::DeleteRemote { .. } => SyncKind::Push,
+            Self::Push(_) | Self::BranchPush(_) | Self::DeleteRemote { .. } => SyncKind::Push,
         }
     }
 
@@ -279,7 +280,7 @@ impl SyncRequest {
                 remote,
                 ..request.clone()
             }),
-            Self::DeleteRemote { .. } => self.clone(),
+            Self::BranchPush(_) | Self::DeleteRemote { .. } => self.clone(),
         }
     }
 
@@ -288,7 +289,7 @@ impl SyncRequest {
             Self::Fetch(_) => locale::sync("fetching").into(),
             Self::Pull(_) => locale::sync("pulling").into(),
             Self::DeleteRemote { .. } => locale::sync("remoteOp").into(),
-            Self::Push(request) => locale::sync("pushing")
+            Self::Push(request) | Self::BranchPush(request) => locale::sync("pushing")
                 .replace("{{remote}}", &request.remote)
                 .into(),
         }
@@ -301,6 +302,10 @@ impl SyncRequest {
                 locale::branch_message("deleteRemote.deleted", &[("name", name)])
             }
             Self::Pull(request) => locale::sync("pulled").replace("{{remote}}", &request.remote),
+            Self::BranchPush(request) => locale::branch_message(
+                "push.done",
+                &[("name", &request.branch), ("remote", &request.remote)],
+            ),
             Self::Push(request) if skipped_tags.is_empty() => {
                 locale::sync("pushed").replace("{{remote}}", &request.remote)
             }
@@ -1098,6 +1103,15 @@ impl RepoView {
         );
     }
 
+    pub(crate) fn start_branch_push(
+        &mut self,
+        request: push_dialog::Request,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.start_sync(SyncRequest::BranchPush(request), None, window, cx);
+    }
+
     fn start_sync(
         &mut self,
         request: SyncRequest,
@@ -1114,6 +1128,9 @@ impl RepoView {
                         || dialog
                             .upgrade()
                             .is_some_and(|dialog| dialog.read(cx).is_open()))
+            }
+            None if matches!(request, SyncRequest::BranchPush(_)) => {
+                self.can_save_stash(cx) && !window.has_active_dialog(cx)
             }
             None => {
                 self.poll.is_some()
@@ -1169,7 +1186,7 @@ impl RepoView {
                     "gpui-pull",
                 )
                 .map(|()| Vec::new()),
-                SyncRequest::Push(request) => push(
+                SyncRequest::Push(request) | SyncRequest::BranchPush(request) => push(
                     &target.core,
                     &target.workspace,
                     Some(&target.repo),
@@ -1179,6 +1196,7 @@ impl RepoView {
                         force: request.force,
                         branch: Some(request.branch),
                         confirmed: Some(request.confirmed),
+                        destination: request.destination,
                     },
                     None,
                     Some(worker_flag),
@@ -1275,11 +1293,17 @@ impl RepoView {
         status::end_sync(cx);
         let kind = request.kind();
         let operation = request.operation();
-        let show_notice = request.delete_dialog().is_none() || self.is_active();
+        let scoped = matches!(
+            request,
+            SyncRequest::BranchPush(_) | SyncRequest::DeleteRemote { .. }
+        );
+        let show_notice = !scoped || self.is_active();
         match result {
             Ok(skipped_tags) if !skipped_tags.is_empty() => {
                 status::record_partial(&self.target, &self.label, operation, cx);
-                status::sync_info(request.success(&skipped_tags), cx);
+                if show_notice {
+                    status::sync_info(request.success(&skipped_tags), cx);
+                }
                 None
             }
             Ok(skipped_tags) => {
@@ -1330,10 +1354,11 @@ impl RepoView {
                     }
                 }
                 status::record(&self.target, &self.label, operation, false, cx);
+                if !show_notice {
+                    return None;
+                }
                 if request.delete_dialog().is_some() {
-                    if show_notice {
-                        status::notice(locale::app_error(&error), false, cx);
-                    }
+                    status::notice(locale::app_error(&error), false, cx);
                     return None;
                 }
                 status::notice(kind.failure(), false, cx);
@@ -1435,7 +1460,8 @@ impl RepoView {
             let pause = interactive_rebase_paused(&repo).then(|| {
                 prepare_paused_rebase(&target.core, &target.workspace, &target.repo).map(Arc::new)
             });
-            Ok::<_, AppError>((status, pause))
+            let remotes = list_remotes(&repo).unwrap_or_default();
+            Ok::<_, AppError>((status, pause, remotes))
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -1447,7 +1473,9 @@ impl RepoView {
                 let refresh_after_write = v.index_write == IndexWrite::Refreshing;
                 v.index_write = IndexWrite::Idle;
                 match result {
-                    Ok((status, rebase_pause)) => {
+                    Ok((status, rebase_pause, remotes)) => {
+                        v.branches
+                            .update(cx, |panel, cx| panel.update_remotes(remotes, cx));
                         v.rebase_pause = rebase_pause;
                         let selected = v.selected.as_ref().and_then(|s| {
                             reconcile(

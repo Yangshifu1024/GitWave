@@ -1,9 +1,9 @@
 //! Confirmation for sending one local branch to a configured remote.
-use crate::{history::Repository, locale, ui};
+use crate::{history::Repository, locale, repository::RepoView, ui};
 use gitwave_core::{
     application::use_cases::selected_repo_path,
     domain::working_copy::WorkingCopy,
-    infrastructure::git::remote::{ConfirmedPush, list_remotes, push_tip_tags},
+    infrastructure::git::remote::{ConfirmedPush, PushDestination, list_remotes, push_tip_tags},
 };
 use gpui_kit::{
     component::{
@@ -22,9 +22,123 @@ pub struct Request {
     pub tags: bool,
     pub force: bool,
     pub confirmed: ConfirmedPush,
+    pub destination: Option<PushDestination>,
 }
 
 type Submit = Box<dyn Fn(Request, &mut Window, &mut App)>;
+
+struct BranchConfirmation {
+    owner: WeakEntity<RepoView>,
+    request: Option<Request>,
+}
+
+impl BranchConfirmation {
+    fn can_submit(&self, cx: &App) -> bool {
+        self.request.is_some()
+            && self
+                .owner
+                .upgrade()
+                .is_some_and(|owner| owner.read(cx).can_save_stash(cx))
+    }
+
+    fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.request.take().is_some() {
+            window.close_dialog(cx);
+        }
+    }
+
+    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_submit(cx) {
+            return;
+        }
+        if let Some(request) = self.request.take() {
+            window.close_dialog(cx);
+            _ = self
+                .owner
+                .update(cx, |view, cx| view.start_branch_push(request, window, cx));
+        }
+    }
+}
+
+pub(crate) fn open_branch(
+    owner: Entity<RepoView>,
+    request: Request,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let description = locale::branch_message(
+        "push.confirmDescription",
+        &[("name", &request.branch), ("remote", &request.remote)],
+    );
+    let heading = cx.focus_handle();
+    let close = cx.focus_handle();
+    let cancel = cx.focus_handle();
+    let push = cx.focus_handle();
+    let initial = heading.clone();
+    let form = cx.new(|cx| {
+        cx.observe_in(
+            &owner,
+            window,
+            |form: &mut BranchConfirmation, owner, window, cx| {
+                if !owner.read(cx).is_active() {
+                    form.dismiss(window, cx);
+                }
+                cx.notify();
+            },
+        )
+        .detach();
+        BranchConfirmation {
+            owner: owner.downgrade(),
+            request: Some(request),
+        }
+    });
+    window.open_dialog(cx, move |dialog, window, cx| {
+        let keyboard = form.clone();
+        let closed = form.clone();
+        let cancelled = form.clone();
+        let accepted = form.clone();
+        let (close_focus, cancel_focus, push_focus) = (close.clone(), cancel.clone(), push.clone());
+        let enabled = form.read(cx).can_submit(cx);
+        ui::ref_dialog_shell(dialog, window)
+            .title(ui::ref_dialog_heading(
+                "sidebar-push-title",
+                locale::sync_dialog("pushTitle"),
+                &heading,
+                &close,
+            ))
+            .button_props(DialogButtonProps::default().on_ok(move |_, window, cx| {
+                if push_focus.is_focused(window) {
+                    keyboard.update(cx, |form, cx| form.submit(window, cx));
+                    false
+                } else {
+                    close_focus.is_focused(window) || cancel_focus.is_focused(window)
+                }
+            }))
+            .on_close(move |_, _, cx| closed.update(cx, |form, _| form.request = None))
+            .child(
+                div()
+                    .text_size(px(14.))
+                    .line_height(px(20.))
+                    .text_color(rgb(0x535359))
+                    .child(description.clone()),
+            )
+            .footer(ui::ref_dialog_footer(
+                ui::button(locale::branches("cancel"), true, move |_, window, cx| {
+                    cancelled.update(cx, |form, cx| form.dismiss(window, cx));
+                })
+                .track_focus(&cancel),
+                ui::primary(ui::button(
+                    locale::sync_dialog("push"),
+                    enabled,
+                    move |_, window, cx| {
+                        accepted.update(cx, |form, cx| form.submit(window, cx));
+                    },
+                ))
+                .track_focus(&push),
+            ))
+    });
+    initial.focus(window, cx);
+}
 
 pub fn open(
     target: Repository,
@@ -70,6 +184,7 @@ pub fn open(
                     tip: copy.sha.clone(),
                     tags: Vec::new(),
                 },
+                destination: None,
             },
             remotes,
             submit: Some(Box::new(submit)),
@@ -298,7 +413,7 @@ impl Render for Form {
                     )
                     .child(
                         ui::primary(ui::button(
-                            text("push"),
+                            locale::sync_dialog("push"),
                             true,
                             cx.listener(|form, _, window, cx| form.confirm(window, cx)),
                         ))

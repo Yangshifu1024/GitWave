@@ -11,7 +11,6 @@ use std::{
 };
 
 use git2::{Config, Direction, ErrorCode, Oid, Remote, Repository};
-use percent_encoding::percent_decode_str;
 use same_file::Handle;
 
 use super::{
@@ -29,7 +28,7 @@ use crate::{
     infrastructure::git::{
         credentials::InlineAuth,
         history::is_remote_head,
-        remote::{effective_push_url, CancelFlag},
+        remote::{effective_push_url, file_push_path, CancelFlag},
     },
 };
 
@@ -278,7 +277,7 @@ fn capture_counterpart(
     }
     let push_url = effective_push_url(&remote, name)?;
     let Some(directory) =
-        file_path(repo, &push_url).and_then(|path| Destination::capture(path).ok())
+        file_push_path(repo, &push_url).and_then(|path| Destination::capture(path).ok())
     else {
         return Ok(None);
     };
@@ -470,39 +469,6 @@ fn open_file_repo(path: &Path) -> Result<Repository> {
     Ok(Repository::open(physical)?)
 }
 
-fn file_path(repo: &Repository, url: &str) -> Option<PathBuf> {
-    if let Some(uri) = url.strip_prefix("file://") {
-        let encoded = uri.strip_prefix("localhost").unwrap_or(uri);
-        let remainder = encoded.strip_prefix('/')?;
-        if remainder.is_empty() || remainder.starts_with('/') {
-            return None;
-        }
-        let file = if cfg!(windows) { remainder } else { encoded };
-        let bytes: Vec<_> = percent_decode_str(file).collect();
-        if bytes.contains(&0) {
-            return None;
-        }
-        let path = make_native_path(bytes)?;
-        return path.is_absolute().then_some(path);
-    }
-    let path = Path::new(url);
-    if url.contains(':') && !(cfg!(windows) && path.is_absolute() && !url.contains("://")) {
-        return None;
-    }
-    Some(repo.workdir().unwrap_or_else(|| repo.path()).join(path))
-}
-
-#[cfg(unix)]
-fn make_native_path(bytes: Vec<u8>) -> Option<PathBuf> {
-    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
-    Some(OsString::from_vec(bytes).into())
-}
-
-#[cfg(not(unix))]
-fn make_native_path(bytes: Vec<u8>) -> Option<PathBuf> {
-    String::from_utf8(bytes).ok().map(PathBuf::from)
-}
-
 fn require_local_receive_policy(repo: &Repository) -> Result<()> {
     let config = repo.config()?;
     match config.get_bool("receive.denyDeletes") {
@@ -686,11 +652,11 @@ mod tests {
         let worktree = root.path().join("worktree");
         let repo = Repository::init(&worktree).unwrap();
         assert_eq!(
-            file_path(&repo, "push.git").unwrap(),
+            file_push_path(&repo, "push.git").unwrap(),
             worktree.join("push.git")
         );
-        assert!(file_path(&repo, "ssh://host/push.git").is_none());
-        assert!(file_path(&repo, "file://host/push.git").is_none());
+        assert!(file_push_path(&repo, "ssh://host/push.git").is_none());
+        assert!(file_push_path(&repo, "file://host/push.git").is_none());
     }
 
     #[test]
@@ -715,7 +681,7 @@ mod tests {
         Repository::init_bare(&decoy).unwrap();
         let repo = Repository::init(root.path().join("worktree")).unwrap();
         let url = format!("file://{}/alias/../push.git", root.path().display());
-        let path = file_path(&repo, &url).unwrap();
+        let path = file_push_path(&repo, &url).unwrap();
         let expected = Handle::from_path(destination).unwrap();
         assert_eq!(Destination::capture(path).unwrap().identity, expected);
     }

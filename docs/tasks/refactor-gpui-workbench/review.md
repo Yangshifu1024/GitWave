@@ -1243,3 +1243,13 @@ Linux 1200 × 920 的文件远程取消及确认结果与原版一致。成功�
 菜单文字宽度和弹窗布局留在界面对齐阶段逐项对照。SSH、外部 HTTPS 及 macOS 和 Windows 新增流程的桌面验收待执行。
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、501 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
+
+## 第一百六十一步 · 从侧栏推送选中的本地分支
+
+侧栏从当前仓库读取远程列表。无远程时 Push 禁用；只有一个远程时，菜单显示远程名称，确认框展示所选本地分支和目标。确认提交普通分支 Push，沿用认证和进度状态。核心在确认时保存所选源分支的 OID、仓库身份和有效 push URL。认证重试继续使用该计划。[原版菜单](linux-sidebar-branch-push/tauri-single-menu.png) · [GPUI 确认框](linux-sidebar-branch-push/gpui-confirmation.png)
+
+Linux 双端回放核对无远程状态、取消以及推送非当前分支。远端获得所选分支，当前分支、index、工作树和标签保持原状态。GPUI 回放还覆盖确认后修改 push URL。Core 针对文件远程验证独立 fetch 与 push 地址、相对路径、目标换址、源分支改指和 detached HEAD。文件传输使用同一规范路径完成协商和写入，并按配置映射更新原跟踪引用。普通网络 Push 仍沿用共享 Git 传输的服务端跳转规则。[目标变化提示](linux-sidebar-branch-push/gpui-destination-changed.png) · [回放数据](linux-sidebar-branch-push/result.json) · [目标绑定](../../../src-tauri/core/src/infrastructure/git/remote/push_target.rs)
+
+原版的多远程子菜单已经回放，GPUI 对应选择仍待接入。菜单宽度、确认框样式和新流程的 macOS、Windows 实机验收留待界面对齐阶段。[原版多远程子菜单](linux-sidebar-branch-push/tauri-remote-options.png)
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、502 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
