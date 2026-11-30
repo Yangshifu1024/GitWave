@@ -945,3 +945,9 @@ History 右键菜单已接入 Checkout Commit，并禁用当前 HEAD 行。Linux
 两端都在测试夹具中检出预期 OID。GPUI 的 stash 冲突提示保留备份，工作树和 index 留下冲突供处理，备份包含原改动，Operation history 把 Atlas Checkout Commit 记为部分完成。合并与外部 rebase 均阻止切换，保留操作标记、HEAD、index 及工作树。保留冲突备份和拦截外部 rebase 是与 v0.12.2 的两项行为差异。[stash 冲突](linux-commit-checkout/gpui-conflict-result.png) · [部分完成记录](linux-commit-checkout/gpui-partial-operation-record.png) · [外部 rebase 提示](linux-commit-checkout/gpui-rebase-checkout-blocked.png)
 
 在 1200 × 800 的 Linux 窗口中，双端脏工作树确认框和合并拦截提示的填充边界相同，确认按钮高度均为 28 px。Discard 和 Stash & switch 按钮的相邻边缘相差 1 px，合并提示的 Close 按钮填充范围一致。字形、模糊遮罩和未接入操作的菜单高度仍有差异。此回放覆盖第一批加载的 History 行，更早的行在重新取第一页时仍可能失去焦点。macOS、Windows 实机对照待补。Linux 的 `make check`、GPUI 构建、Clippy 和 24 项原生单测通过。[双端像素与回放数据](linux-commit-checkout/result.json)
+
+## 第一百二十步 · 原版 Reset to Here 基准
+
+在 Linux v0.12.2 的 History 右键选择 Reset 'main' to Here。确认框标题带分支名和触发行的短 SHA，正文说明 hard reset 与 reflog。夹具同时有已暂存、未暂存和未跟踪文件。初始 Enter 保留确认框，按 Esc 退出后，分支和标签、index、工作树以及三个测试文件的字节均保持原值。[原版菜单](linux-commit-reset-baseline/tauri-reset-menu.png) · [初始 Enter](linux-commit-reset-baseline/tauri-initial-enter-keeps-reset.png)
+
+显式点击 Reset — discard changes 后，HEAD 仍绑定 `main`，分支指向 Atlas checkpoint 310。index 和已跟踪文件与目标树一致，本夹具中无路径冲突的未跟踪文件保留原字节。HEAD reflog 记录完整目标 OID，Beacon 与预览数据库保持原值。此步交付原版常规路径证据，detached HEAD 禁用态和 GPUI 入口仍待验证。[完成状态](linux-commit-reset-baseline/tauri-reset-success.png) · [Git 结果](linux-commit-reset-baseline/result.json)
