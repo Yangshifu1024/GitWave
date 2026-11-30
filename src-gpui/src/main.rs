@@ -48,7 +48,11 @@ mod workspace_menu;
 use anyhow::{Context as _, Result};
 use data::Catalog;
 use gitwave_core::domain::workspace::RepoStatus;
-use gpui_kit::{component::WindowExt, prelude::*, *};
+use gpui_kit::{
+    component::{WindowExt, tooltip::Tooltip},
+    prelude::*,
+    *,
+};
 use history::Repository;
 use repository::RepoView;
 use std::{collections::HashMap, path::PathBuf};
@@ -250,6 +254,7 @@ impl Render for Workbench {
         let pull_target = active.clone();
         let push_target = active.clone();
         let stash_target = active.clone();
+        let files_target = active.clone();
         let stash_draft = self.stash_draft.clone();
         let stash_disabled = !active
             .as_ref()
@@ -272,6 +277,29 @@ impl Render for Workbench {
             .border_b_1()
             .border_color(rgb(0xdbdbdd))
             .child(self.workspace_menu(window, cx))
+            .child(
+                div()
+                    .id("open-files-tooltip")
+                    .flex_none()
+                    .tooltip(|window, cx| {
+                        Tooltip::new(locale::workspace("openFileManager.title")).build(window, cx)
+                    })
+                    .child(
+                        toolbar_button(
+                            "open-files",
+                            locale::workspace("openFileManager.label"),
+                            "folder-open",
+                            files_target.is_none(),
+                        )
+                        .accessibility_label(locale::workspace("openFileManager.title"))
+                        .rounded(px(6.))
+                        .on_click(move |_, _, cx| {
+                            if let Some(view) = &files_target {
+                                view.update(cx, |repo, cx| repo.open_file_manager(cx));
+                            }
+                        }),
+                    ),
+            )
             .child(div().flex_1())
             .child(
                 toolbar_button(

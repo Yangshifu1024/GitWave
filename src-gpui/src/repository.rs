@@ -36,16 +36,19 @@ use gitwave_core::{
         stash::{StashAction, StashEntry},
         working_copy::{FileChange, FileStatusKind, WorkingCopy},
     },
-    infrastructure::git::{
-        credentials::{CredentialStorageOutcome, InlineAuth, drain_storage_outcome},
-        interactive_rebase::{
-            InteractiveRebaseKind, InteractiveRebaseResult, InteractiveRebaseTodo,
-            interactive_rebase_paused,
+    infrastructure::{
+        external_tools,
+        git::{
+            credentials::{CredentialStorageOutcome, InlineAuth, drain_storage_outcome},
+            interactive_rebase::{
+                InteractiveRebaseKind, InteractiveRebaseResult, InteractiveRebaseTodo,
+                interactive_rebase_paused,
+            },
+            merge::{MergeKind, MergeResult},
+            rebase::{RebaseKind, RebaseResult},
+            remote::{PullOptions, PushRequest, list_remotes},
+            working_copy,
         },
-        merge::{MergeKind, MergeResult},
-        rebase::{RebaseKind, RebaseResult},
-        remote::{PullOptions, PushRequest, list_remotes},
-        working_copy,
     },
 };
 use gpui_kit::{
@@ -58,6 +61,7 @@ use std::{
     cell::Cell,
     collections::{HashSet, VecDeque},
     future::{Future, poll_fn},
+    path::Path,
     pin::pin,
     rc::Rc,
     sync::{Arc, atomic::Ordering},
@@ -488,6 +492,28 @@ impl RepoView {
             v.show_image_previews(self.mode == Mode::History, cx)
         });
         self.refresh(cx);
+    }
+
+    pub(crate) fn open_file_manager(&self, cx: &mut Context<Self>) {
+        if !self.is_active() {
+            return;
+        }
+        let target = self.target.clone();
+        let task = cx.background_executor().spawn(async move {
+            let path = selected_repo_path(&target.core, &target.workspace, &target.repo)
+                .map_err(|error| locale::app_error(&error))?;
+            external_tools::open_in_file_manager(Path::new(&path))
+        });
+        cx.spawn(async move |view, cx| {
+            if let Err(error) = task.await {
+                _ = view.update(cx, |repo, cx| {
+                    if repo.is_active() {
+                        status::notice(error, false, cx);
+                    }
+                });
+            }
+        })
+        .detach();
     }
 
     pub fn fetch(&mut self, window: &mut Window, cx: &mut Context<Self>) {

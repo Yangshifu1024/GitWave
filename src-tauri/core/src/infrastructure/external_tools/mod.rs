@@ -1,7 +1,16 @@
 //! Platform catalogs and launcher for opening a repository in desktop tools.
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 
 mod terminals;
+
+/// Reveal the selected working tree in the platform's default file manager.
+pub fn open_in_file_manager(path: &Path) -> Result<(), String> {
+    let absolute = std::path::absolute(path).map_err(|error| error.to_string())?;
+    if !absolute.is_dir() {
+        return Err(format!("not a directory: {}", path.display()));
+    }
+    open::that_detached(absolute).map_err(|error| error.to_string())
+}
 
 /// Discover the terminal choices available in display order.
 pub fn list_terminals() -> Vec<DetectedTool> {
@@ -227,8 +236,21 @@ async fn launch_external(cmd: std::process::Command, name: &str) -> Result<(), S
 }
 
 #[cfg(test)]
-mod editor_tests {
-    use super::{detect_editors, editor_launch, SUPPORTED_EDITORS};
+mod tests {
+    use super::{detect_editors, editor_launch, open_in_file_manager, SUPPORTED_EDITORS};
+
+    #[test]
+    fn file_manager_rejects_missing_paths_and_files() {
+        let folder = tempfile::tempdir().unwrap();
+        let missing = folder.path().join("missing");
+        let file = tempfile::NamedTempFile::new_in(folder.path()).unwrap();
+        for path in [file.path(), &missing] {
+            assert_eq!(
+                open_in_file_manager(path).unwrap_err(),
+                format!("not a directory: {}", path.display())
+            );
+        }
+    }
 
     #[test]
     fn supported_editors_have_stable_default_order() {

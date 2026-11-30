@@ -1494,6 +1494,7 @@ dependencies = [
  "dirs",
  "git2",
  "keyring",
+ "open",
  "percent-encoding",
  "regex",
  "reqwest 0.12.28",

@@ -1287,3 +1287,13 @@ Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端
 Linux 的六项工具定向测试在 Core 中通过，覆盖安装顺序、终端别名、单参数路径、实际启动和即时失败。macOS 应用包及 Windows 安装目录的代码沿用原入口，实机验收待执行。GPUI 工具栏入口、原生偏好和文件管理器随后接入。[共享工具代码](../../../src-tauri/core/src/infrastructure/external_tools/mod.rs)
 
 Linux `make check`、Tauri 前端打包及 custom-protocol 构建、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、509 项 Core 测试和 27 项 GPUI 测试通过，Core 的计数包含本步迁入的 6 项工具测试，另有 2 项按项目配置跳过。
+
+## 第一百六十六步 · GPUI 工具栏打开文件管理器
+
+工作区选择右侧的 Files 入口使用原版中英文文案和辅助功能名称。无可用仓库时禁用。点击将仓库固定在该次操作，后台解析工作树目录，交由默认文件管理器打开。失效目录会返回错误，由当前仓库的状态栏显示。[工具栏入口](../../../src-gpui/src/main.rs) · [原生启动器](../../../src-tauri/core/src/infrastructure/external_tools/mod.rs)
+
+Linux 1200 × 920 桌面回放中，原版和 GPUI 在空工作台均未发起调用。选中 Atlas 后打开该目录，再切换到 Beacon 后打开新目录。夹具记录两次 `xdg-open` 均以单一参数收到带空格的完整路径。两次回放的预览数据库保持原状态。[原版空工作台](linux-file-manager/tauri-empty-files.png) · [GPUI 空工作台](linux-file-manager/gpui-empty-files.png) · [GPUI 切库回放](linux-file-manager/gpui-beacon-opened.png) · [回放数据](linux-file-manager/result.json)
+
+代码审查后，目录检查与启动共用同一个绝对路径，Windows 启用原版使用的 ShellExecute 路径。无目录与普通文件拒绝启动的回归用例通过。文件按钮的响应式折叠、错误提示样式及 macOS 和 Windows 实机回放留待验收。
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、510 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。

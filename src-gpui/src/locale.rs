@@ -63,6 +63,17 @@ pub fn branches(key: &str) -> &'static str {
         .expect("bundled branch message")
 }
 
+pub fn workspace(key: &str) -> &'static str {
+    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
+    key.split('.')
+        .fold(
+            &TEXT.get_or_init(|| messages!("workspace"))["workspace"],
+            |node, part| &node[part],
+        )
+        .as_str()
+        .expect("bundled workspace message")
+}
+
 pub fn branch_message(key: &str, values: &[(&str, &str)]) -> String {
     interpolate(branches(key), |name| {
         values
