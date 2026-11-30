@@ -1677,3 +1677,9 @@ Debian 13 amd64 通过 `APPIMAGE_EXTRACT_AND_RUN=1` 启动 28,043,768 字节的�
 GPUI preview 工作流在 Ubuntu 24.04 amd64 复用 release 二进制。DEB 先独立上传，AppImage 打包验证 appimagetool 的固定校验值，以及 Type 2 runtime 对应的上游签名。Xvfb 启动测试通过后上传 `gitwave-gpui-preview-appimage`。签名检查覆盖上游 runtime 的来源，GitWave 发行签名另行验收。[工作流](../../../.github/workflows/gpui-preview.yml) · [启动检查](../../../src-gpui/packaging/smoke-appimage.py)
 
 Debian 13 amd64 本地回放工作流的下载校验和打包命令，使用上一步 release 二进制生成两种包。AppImage 在无窗口管理器的 Xvfb 会话中打开工作台，独立 SQLite 档案通过 `quick_check`，稳定版档案目录未创建。输入提前退出的程序时检查正确失败。actionlint 和 Linux `make check` 通过。GitHub runner 的实际执行和产物上传单独记录。
+
+## 第二百二十四步 · Ubuntu release DEB 实际安装与卸载
+
+从干净的 Ubuntu 24.04.5 LTS amd64 容器用 APT 安装 release DEB，核对了 dpkg 安装状态、文件完整性和许可文件。容器精简规则默认过滤文档，本次为 GitWave 预览包保留该目录。以普通用户在隔离的 D-Bus 与 Xvfb 会话中用 GIO 执行已安装的桌面入口，进程从 `/usr/bin/gitwave-gpui` 启动并打开独立档案。预览库通过 SQLite `quick_check`，稳定版夹具数据库校验值一致。APT 卸载移除了二进制和桌面入口，两份数据库校验值均保持不变。[安装回放](linux-ubuntu-deb-install/result.json)
+
+Linux `make check` 和 40 项 GPUI 测试通过。真实版本之间的升级回退、实体桌面文件选择器、AppImage FUSE 挂载启动和跨平台发行仍待验收。GitHub Actions 本轮查验时仍在排队。[AppImage CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46465395934)
