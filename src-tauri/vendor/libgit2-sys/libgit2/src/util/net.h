@@ -82,11 +82,15 @@ extern bool git_net_url_is_default_port(git_net_url *url);
 /** Returns true if the host portion of the URL is an ipv6 address. */
 extern bool git_net_url_is_ipv6(git_net_url *url);
 
+/** Compare the scheme, host and effective port of two parsed URLs. */
+extern bool git_net_url_same_origin(const git_net_url *a, const git_net_url *b);
+
 /* Applies a redirect to the URL with a git-aware service suffix. */
 extern int git_net_url_apply_redirect(
 	git_net_url *url,
 	const char *redirect_location,
 	bool allow_offsite,
+	bool require_same_origin,
 	const char *service_suffix);
 
 /** Swaps the contents of one URL for another.  */

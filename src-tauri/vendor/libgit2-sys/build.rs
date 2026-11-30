@@ -95,6 +95,10 @@ fn main() {
     println!("cargo:rerun-if-env-changed=LIBGIT2_NO_VENDOR");
     let forced_no_vendor = env::var_os("LIBGIT2_NO_VENDOR").map_or(false, |s| s != "0");
 
+    if vendored && forced_no_vendor {
+        panic!("GitWave's vendored libgit2 is required for Clone origin checks. Unset LIBGIT2_NO_VENDOR.");
+    }
+
     if forced_no_vendor {
         if try_system_libgit2(unstable_sha256).is_err() {
             panic!(

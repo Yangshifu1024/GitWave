@@ -1405,3 +1405,13 @@ Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端
 Linux 环回 HTTP 仓库使用独立的凭证助手夹具完成认证和克隆。凭证助手返回存储错误，测试 keyring 不可用，GPUI 在成功检出并激活仓库后显示对应提示。提交、检出文件、目录库和稳定版档案校验通过。Core 增加交错读取两次凭证存储结果的回归测试。[Linux 回放](linux-clone-credential-storage/result.json) · [成功克隆与存储提示](linux-clone-credential-storage/gpui-clone-saved-with-credential-warning.png)
 
 认证弹窗和重试仍待接入。评审确认重定向后 libgit2 的凭证回调可能仍接收原始 URL，待传输层校验实际服务器来源，并绑定重试前后的目标目录身份。Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、517 项 Core 测试和 35 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
+
+## 第一百七十九步 · 固定 Clone 的 HTTP 来源
+
+GPUI Clone 选择 libgit2 的同来源限制。传输层在初次连接前检查 `insteadOf` 改写的实际 URL，在 HTTP 和 WinHTTP 重放前检查重定向目标。协议、主机和有效端口必须一致，同来源的路径变更继续支持。来源拒绝会返回网络错误，保留凭证助手中已有的记录。现有 Tauri Clone 使用原有重定向策略。[共享入口](../../../src-tauri/core/src/infrastructure/git/repo_adapter.rs) · [依赖补丁和来源](../../../src-tauri/vendor/README.md)
+
+固定版本的 libgit2 源包按注册表校验值存入独立提交 `d87282d`。两个 Cargo 工作区使用这份源码，Core 编译时要求补丁标记。Linux 构建验证强制链接系统 libgit2 的请求会失败。预览 CI 的三端矩阵运行 `clone_origin`，依赖源码和锁文件变更均触发此矩阵。[CI 配置](../../../.github/workflows/gpui-preview.yml)
+
+Linux Core 的四个环回测试覆盖跨端口重定向、同来源重定向、跨端口 `insteadOf` 和同来源 `insteadOf`。GPUI 桌面回放确认两条跨来源路径的替代服务器均收到零请求，失败保留目标目录与目录库。同来源重定向后，Git HEAD 与检出内容匹配并激活新仓库。[回放数据](linux-clone-origin/result.json) · [拒绝重定向](linux-clone-origin/gpui-cross-origin-redirect-rejected.png) · [拒绝 URL 改写](linux-clone-origin/gpui-cross-origin-url-rule-rejected.png) · [同来源成功](linux-clone-origin/gpui-same-origin-clone-complete.png)
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端、521 项 Core 和 35 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。macOS 与 Windows 运行结果由预览 CI 验证。认证重试还需复用初次提交绑定的目标目录身份，再接入应用内凭证弹窗。

@@ -324,6 +324,33 @@ static int default_remote_create(
  * submodules?
  */
 
+static bool is_http_url(const char *url)
+{
+	return url && (git__prefixcmp_icase(url, "http://") == 0 ||
+		       git__prefixcmp_icase(url, "https://") == 0);
+}
+
+static int verify_clone_origin(const char *requested, const char *effective)
+{
+	git_net_url source = GIT_NET_URL_INIT, actual = GIT_NET_URL_INIT;
+	int error = 0;
+
+	if (!is_http_url(requested) && !is_http_url(effective))
+		return 0;
+
+	if (!is_http_url(requested) || !is_http_url(effective) ||
+	    git_net_url_parse(&source, requested) < 0 ||
+	    git_net_url_parse(&actual, effective) < 0 ||
+	    !git_net_url_same_origin(&source, &actual)) {
+		git_error_set(GIT_ERROR_NET, "Git URL rewriting changed the clone server origin");
+		error = -1;
+	}
+
+	git_net_url_dispose(&source);
+	git_net_url_dispose(&actual);
+	return error;
+}
+
 static int create_and_configure_origin(
 		git_remote **out,
 		git_repository *repo,
@@ -351,6 +378,10 @@ static int create_and_configure_origin(
 	}
 
 	if ((error = remote_create(&origin, repo, "origin", url, payload)) < 0)
+		goto on_error;
+
+	if (options->fetch_opts.follow_redirects == GIT_REMOTE_REDIRECT_NONE &&
+	    (error = verify_clone_origin(url, git_remote_url(origin))) < 0)
 		goto on_error;
 
 	*out = origin;

@@ -930,10 +930,19 @@ static void remove_service_suffix(
 	}
 }
 
+bool git_net_url_same_origin(const git_net_url *a, const git_net_url *b)
+{
+	return a->scheme && b->scheme && a->host && b->host && a->port && b->port &&
+		git__strcasecmp(a->scheme, b->scheme) == 0 &&
+		git__strcasecmp(a->host, b->host) == 0 &&
+		strcmp(a->port, b->port) == 0;
+}
+
 int git_net_url_apply_redirect(
 	git_net_url *url,
 	const char *redirect_location,
 	bool allow_offsite,
+	bool require_same_origin,
 	const char *service_suffix)
 {
 	git_net_url tmp = GIT_NET_URL_INIT;
@@ -941,6 +950,13 @@ int git_net_url_apply_redirect(
 
 	GIT_ASSERT(url);
 	GIT_ASSERT(redirect_location);
+
+	if (require_same_origin &&
+	    ((redirect_location[0] == '/' && redirect_location[1] == '/') ||
+	     strchr(redirect_location, '\\') != NULL)) {
+		git_error_set(GIT_ERROR_NET, "ambiguous redirect target");
+		return -1;
+	}
 
 	if (redirect_location[0] == '/') {
 		git__free(url->path);
@@ -954,6 +970,12 @@ int git_net_url_apply_redirect(
 
 		if ((error = git_net_url_parse(&tmp, redirect_location)) < 0)
 			goto done;
+
+		if (require_same_origin && !git_net_url_same_origin(original, &tmp)) {
+			git_error_set(GIT_ERROR_NET, "cannot redirect to a different origin");
+			error = -1;
+			goto done;
+		}
 
 		/* Validate that this is a legal redirection */
 

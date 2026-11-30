@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use git2::{build::RepoBuilder, Repository, RepositoryInitOptions};
+use git2::{build::RepoBuilder, RemoteRedirect, Repository, RepositoryInitOptions};
 
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
@@ -20,8 +20,12 @@ use super::remote::{
     attach_auto_proxy, cancelled_if_flagged, provider_for_operation_in, CancelFlag,
 };
 
+const _: () = assert!(libgit2_sys::GITWAVE_CLONE_ORIGIN_GUARD);
+
 mod clone_destination;
 pub(crate) use clone_destination::clone_to_destination;
+#[cfg(test)]
+mod clone_origin;
 
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -66,7 +70,7 @@ pub fn clone_remote(
     cancel: Option<CancelFlag>,
     auth: Option<&InlineAuth>,
 ) -> Result<()> {
-    clone_remote_in(url, dest, on_progress, cancel, auth, None)
+    clone_remote_in(url, dest, on_progress, cancel, auth, None, false)
 }
 
 fn clone_remote_in(
@@ -76,9 +80,10 @@ fn clone_remote_in(
     cancel: Option<CancelFlag>,
     auth: Option<&InlineAuth>,
     storage: Option<CredentialStorageSlot>,
+    pin_origin: bool,
 ) -> Result<()> {
     let provider = provider_for_operation_in(url, cancel.clone(), auth, storage);
-    clone_with_creds(url, dest, provider, on_progress, cancel)
+    clone_with_creds(url, dest, provider, on_progress, cancel, pin_origin)
 }
 
 fn clone_with_creds(
@@ -87,6 +92,7 @@ fn clone_with_creds(
     creds: Arc<dyn CredentialProvider>,
     on_progress: Option<Box<dyn Fn(CloneProgress) + Send>>,
     cancel: Option<CancelFlag>,
+    pin_origin: bool,
 ) -> Result<()> {
     let mut cb = creds.callbacks();
     if on_progress.is_some() || cancel.is_some() {
@@ -116,6 +122,11 @@ fn clone_with_creds(
     fo.remote_callbacks(cb);
     attach_auto_proxy(&mut fo);
 
+    if pin_origin {
+        // The bundled libgit2 checks both the effective initial URL and
+        // HTTP redirects before connecting or replaying authentication.
+        fo.follow_redirects(RemoteRedirect::None);
+    }
     let mut builder = RepoBuilder::new();
     builder.fetch_options(fo);
 
@@ -128,10 +139,11 @@ fn clone_with_creds(
                 // Strip userinfo: tokens pasted into the URL must not reach
                 // error messages, params, or logs.
                 let safe_url = redacted_url(url);
+                let detail = e.to_string().replace(url, &safe_url);
                 AppError::credential_with(
                     codes::git::CLONE_AUTH_FAILED,
-                    format!("auth failed for {safe_url}: {e}"),
-                    &[("url", safe_url.clone()), ("error", e.to_string())],
+                    format!("auth failed for {safe_url}: {detail}"),
+                    &[("url", safe_url.clone()), ("error", detail)],
                 )
             },
             |e| match e.code() {
@@ -145,10 +157,11 @@ fn clone_with_creds(
                 }
                 _ => {
                     let safe_url = redacted_url(url);
+                    let detail = e.to_string().replace(url, &safe_url);
                     AppError::network_with(
                         codes::git::CLONE_NETWORK,
-                        format!("network error cloning {safe_url}: {e}"),
-                        &[("url", safe_url), ("error", e.to_string())],
+                        format!("network error cloning {safe_url}: {detail}"),
+                        &[("url", safe_url), ("error", detail)],
                     )
                 }
             },

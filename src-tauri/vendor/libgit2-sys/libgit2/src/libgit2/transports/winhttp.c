@@ -1181,6 +1181,8 @@ replay:
 			wchar_t *location;
 			DWORD location_length;
 			char *location8;
+			const bool require_same_origin =
+				t->owner->connect_opts.follow_redirects == GIT_REMOTE_REDIRECT_NONE;
 
 			/* OK, fetch the Location header from the redirect. */
 			if (WinHttpQueryHeaders(s->request,
@@ -1220,11 +1222,12 @@ replay:
 			/* Replay the request */
 			winhttp_stream_close(s);
 
-			if (!git__prefixcmp_icase(location8, prefix_https)) {
+			if (require_same_origin || !git__prefixcmp_icase(location8, prefix_https)) {
 				bool follow = (t->owner->connect_opts.follow_redirects != GIT_REMOTE_REDIRECT_NONE);
 
-				/* Upgrade to secure connection; disconnect and start over */
-				if (git_net_url_apply_redirect(&t->server.url, location8, follow, s->service_url) < 0) {
+				/* Validate the new URL before reconnecting and replaying. */
+				if (git_net_url_apply_redirect(&t->server.url, location8, follow,
+				    require_same_origin, s->service_url) < 0) {
 					git__free(location8);
 					return -1;
 				}

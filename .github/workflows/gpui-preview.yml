@@ -6,12 +6,16 @@ on:
       - "src-gpui/**"
       - "src-tauri/core/**"
       - "src-tauri/Cargo.toml"
+      - "src-tauri/Cargo.lock"
+      - "src-tauri/vendor/**"
       - ".github/workflows/gpui-preview.yml"
   pull_request:
     paths:
       - "src-gpui/**"
       - "src-tauri/core/**"
       - "src-tauri/Cargo.toml"
+      - "src-tauri/Cargo.lock"
+      - "src-tauri/vendor/**"
       - ".github/workflows/gpui-preview.yml"
 
 permissions:
@@ -53,4 +57,8 @@ jobs:
       - run: cargo fmt -- --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - name: Test native Clone origin enforcement
+        env:
+          NO_PROXY: 127.0.0.1
+        run: cargo test --locked --manifest-path ../src-tauri/Cargo.toml --target-dir target -p gitwave-core clone_origin
       - run: cargo build --locked

@@ -10,6 +10,10 @@ edition = "2021"
 resolver = "2"
 members = ["core"]
 default-members = [".", "core"]
+exclude = ["vendor/libgit2-sys"]
+
+[patch.crates-io]
+libgit2-sys = { path = "vendor/libgit2-sys" }
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

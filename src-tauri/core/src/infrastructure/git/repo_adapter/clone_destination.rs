@@ -42,6 +42,7 @@ pub(crate) fn clone_to_destination(
         Some(cancel.clone()),
         auth,
         Some(storage),
+        true,
     )?;
     check_cancel(&cancel)?;
     destination.publish(&repository)

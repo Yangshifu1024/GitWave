@@ -9,6 +9,9 @@ use libc::{c_char, c_int, c_uchar, c_uint, c_ushort, c_void, size_t};
 use libssh2_sys as libssh2;
 use std::ffi::CStr;
 
+/// The built-in libgit2 contains GitWave's Clone transport origin check.
+pub const GITWAVE_CLONE_ORIGIN_GUARD: bool = cfg!(libgit2_vendored);
+
 #[cfg(not(feature = "unstable-sha256"))]
 #[deprecated(note = "use `GIT_OID_SHA1_SIZE` instead")]
 pub const GIT_OID_RAWSZ: usize = GIT_OID_SHA1_SIZE;

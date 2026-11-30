@@ -244,12 +244,16 @@ static int handle_response(
 	*complete = false;
 
 	if (allow_replay && git_http_response_is_redirect(response)) {
+		const bool require_same_origin =
+			transport->owner->connect_opts.follow_redirects == GIT_REMOTE_REDIRECT_NONE;
+
 		if (!response->location) {
 			git_error_set(GIT_ERROR_HTTP, "redirect without location");
 			return -1;
 		}
 
-		if (git_net_url_apply_redirect(&transport->server.url, response->location, allow_redirect(stream), stream->service->url) < 0) {
+		if (git_net_url_apply_redirect(&transport->server.url, response->location,
+		    allow_redirect(stream), require_same_origin, stream->service->url) < 0) {
 			return -1;
 		}
 
