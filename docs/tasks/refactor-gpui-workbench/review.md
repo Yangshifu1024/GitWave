@@ -1581,3 +1581,7 @@ Linux 1200 × 920 回放在未选择工作区时打开 File。菜单依次显示
 Windows 和 Linux 的 File 菜单使用现有 Settings 动作。macOS 在应用菜单中登记 Settings，保留 GPUI 已有的系统菜单项；动作防重复登记。菜单入口、快捷键和命令面板打开同一设置窗口。独立预览档案和只读数据库入口均提供 Settings。[原生菜单](../../../src-gpui/src/workspace_edit.rs) · [工作台入口](../../../src-gpui/src/main.rs)
 
 Linux 桌面回放在两个档案中通过鼠标菜单、键盘菜单、Esc 关闭、重开返回 General 和直接使用设置快捷键。核对了稳定版数据库与只读副本的校验值。原有工作区菜单回放、GPUI 格式检查、构建、Clippy 和 37 项测试通过。About、Check for Updates、Exit 以及菜单的三平台对照留待后续。[File 菜单](linux-file-settings/gpui-initial-file-menu.png) · [重开 General](linux-file-settings/gpui-reopened-general.png) · [只读档案](linux-file-settings/copied-reopened-general.png) · [回放数据](linux-file-settings/result.json)
+
+## 第二百零六步 · 原版 About 基准
+
+Linux 回放在未选工作区时从 File → About 打开独立弹窗。弹窗包含应用图标、GitWave、版本号、简介、App Data 和 GitHub。Esc 返回工作台，同一菜单可以重新打开。[菜单](linux-about-baseline/tauri-initial-about-menu-item.png) · [弹窗](linux-about-baseline/tauri-initial-about.png) · [重开](linux-about-baseline/tauri-reopened-about.png) · [回放数据](linux-about-baseline/result.json)
