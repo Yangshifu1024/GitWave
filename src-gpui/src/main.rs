@@ -78,6 +78,9 @@ struct Workbench {
     refresh_period: Option<std::time::Duration>,
     refresh_timer: Option<Task<()>>,
     workspace_refresh: HashSet<String>,
+    refresh_presence: Option<Task<()>>,
+    workbench_focus: FocusHandle,
+    refresh_key_down: bool,
     menu: workspace_menu::WorkspaceMenu,
     workspace_action_focus: FocusHandle,
     repository_action_focus: FocusHandle,
@@ -118,6 +121,9 @@ impl Workbench {
             refresh_period: None,
             refresh_timer: None,
             workspace_refresh: HashSet::new(),
+            refresh_presence: None,
+            workbench_focus: cx.focus_handle(),
+            refresh_key_down: false,
             sections: Default::default(),
             tabs: Default::default(),
             menu: workspace_menu::WorkspaceMenu::new(catalog.workspaces.len(), cx),
@@ -233,6 +239,18 @@ impl Workbench {
             window,
             cx,
         );
+    }
+
+    fn refresh_repository(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if window.has_active_dialog(cx) {
+            return;
+        }
+        self.reprobe_selected_workspace(cx);
+        if let Some(repo) = self.active_repo().cloned() {
+            repo.update(cx, |repo, cx| repo.refresh_now(window, cx));
+        } else {
+            status::notice(locale::sync("refreshed"), true, cx);
+        }
     }
 
     fn workspace_created(&mut self, workspace: Workspace, cx: &mut Context<Self>) {
@@ -718,6 +736,28 @@ impl Render for Workbench {
         };
         div()
             .size_full()
+            .track_focus(&self.workbench_focus)
+            .capture_key_down(cx.listener(|workbench, event: &KeyDownEvent, window, cx| {
+                let key = &event.keystroke;
+                let primary = if cfg!(target_os = "macos") {
+                    key.modifiers.platform
+                } else {
+                    key.modifiers.control
+                };
+                if primary && key.key == "r" && !window.has_active_dialog(cx) {
+                    // X11 can report repeated presses without setting is_held.
+                    if !std::mem::replace(&mut workbench.refresh_key_down, true) && !event.is_held {
+                        workbench.refresh_repository(window, cx);
+                    }
+                    window.prevent_default();
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_key_up(cx.listener(|workbench, event: &KeyUpEvent, _, _| {
+                if event.keystroke.key == "r" {
+                    workbench.refresh_key_down = false;
+                }
+            }))
             .flex()
             .flex_col()
             .bg(rgb(0xececee))
@@ -830,7 +870,27 @@ fn main() -> Result<()> {
                     prefs,
                     ..Default::default()
                 });
-                let workbench = cx.new(|cx| Workbench::new(catalog, layout, cx));
+                let workbench = cx.new(|cx| {
+                    let workbench = Workbench::new(catalog, layout, cx);
+                    cx.on_focus_lost(window, |workbench, window, cx| {
+                        if !window.has_active_dialog(cx)
+                            && window
+                                .focused(cx)
+                                .is_none_or(|focus| !focus.is_rendered(window))
+                        {
+                            workbench.workbench_focus.focus(window, cx);
+                        }
+                    })
+                    .detach();
+                    cx.observe_window_activation(window, |workbench, window, _| {
+                        if !window.is_window_active() {
+                            workbench.refresh_key_down = false;
+                        }
+                    })
+                    .detach();
+                    workbench
+                });
+                workbench.read(cx).workbench_focus.clone().focus(window, cx);
                 register_workbench_action::<command_palette::Toggle>(
                     &workbench,
                     window,

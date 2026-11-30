@@ -234,11 +234,18 @@ impl AmendTarget {
     }
 }
 
+#[derive(Clone, Copy)]
+enum FetchSource {
+    Toolbar,
+    RemoteMenu,
+    Refresh,
+}
+
 #[derive(Clone)]
 enum SyncRequest {
     Fetch {
         remote: Option<String>,
-        from_remote_menu: bool,
+        source: FetchSource,
     },
     Pull(pull_dialog::Request),
     Push(push_dialog::Request),
@@ -255,7 +262,7 @@ impl SyncRequest {
         matches!(
             self,
             Self::Fetch {
-                from_remote_menu: true,
+                source: FetchSource::RemoteMenu,
                 ..
             }
         )
@@ -286,11 +293,9 @@ impl SyncRequest {
 
     fn with_remote(&self, remote: String) -> Self {
         match self {
-            Self::Fetch {
-                from_remote_menu, ..
-            } => Self::Fetch {
+            Self::Fetch { source, .. } => Self::Fetch {
                 remote: Some(remote),
-                from_remote_menu: *from_remote_menu,
+                source: *source,
             },
             Self::Pull(request) => Self::Pull(pull_dialog::Request {
                 remote,
@@ -306,6 +311,10 @@ impl SyncRequest {
 
     fn progress(&self) -> SharedString {
         match self {
+            Self::Fetch {
+                source: FetchSource::Refresh,
+                ..
+            } => locale::sync("refreshing").into(),
             Self::Fetch { .. } => locale::sync("fetching").into(),
             Self::Pull(_) => locale::sync("pulling").into(),
             Self::DeleteRemote { .. } => locale::sync("remoteOp").into(),
@@ -318,8 +327,12 @@ impl SyncRequest {
     fn success(&self, skipped_tags: &[String]) -> String {
         match self {
             Self::Fetch {
+                source: FetchSource::Refresh,
+                ..
+            } => locale::sync("refreshed").to_owned(),
+            Self::Fetch {
                 remote: Some(remote),
-                from_remote_menu: true,
+                source: FetchSource::RemoteMenu,
             } => locale::remotes("fetched").replace("{{name}}", remote),
             Self::Fetch { .. } => locale::sync("fetched").to_owned(),
             Self::DeleteRemote { name, .. } => {
@@ -571,11 +584,26 @@ impl RepoView {
         .detach();
     }
 
+    pub(crate) fn refresh_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.workspace_refreshed(cx);
+        if !self.start_sync(
+            SyncRequest::Fetch {
+                remote: None,
+                source: FetchSource::Refresh,
+            },
+            None,
+            window,
+            cx,
+        ) {
+            status::notice(locale::sync("refreshed"), true, cx);
+        }
+    }
+
     pub fn fetch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.start_sync(
             SyncRequest::Fetch {
                 remote: None,
-                from_remote_menu: false,
+                source: FetchSource::Toolbar,
             },
             None,
             window,
@@ -592,7 +620,7 @@ impl RepoView {
         self.start_sync(
             SyncRequest::Fetch {
                 remote: Some(remote),
-                from_remote_menu: true,
+                source: FetchSource::RemoteMenu,
             },
             None,
             window,
@@ -1252,7 +1280,14 @@ impl RepoView {
             self.begin_write();
             cx.notify();
         }
-        let can_prompt = auth.is_none();
+        let refresh = matches!(
+            request,
+            SyncRequest::Fetch {
+                source: FetchSource::Refresh,
+                ..
+            }
+        );
+        let can_prompt = auth.is_none() && !refresh;
         let worker_request = request.clone();
         let target = self.target.clone();
         let guard = sync_ops::register(&target.workspace, &cancel);
@@ -1344,7 +1379,11 @@ impl RepoView {
                     .is_err_and(|error| error.code() == DELETE_REMOTE_CHANGED);
             let dialog = this
                 .update(cx, |view, cx| {
-                    if !timed_out {
+                    if refresh {
+                        if !timed_out {
+                            view.workspace_refreshed(cx);
+                        }
+                    } else if !timed_out {
                         view.refresh_after_sync(kind, cx);
                     }
                     view.finish_sync(&request, result, storage, can_prompt, cx)
@@ -1377,7 +1416,13 @@ impl RepoView {
                 // A remote earlier in the same batch may have changed refs.
                 // Refresh the original target when libgit2 actually returns.
                 _ = task.await;
-                _ = this.update(cx, |view, cx| view.refresh_after_sync(kind, cx));
+                _ = this.update(cx, |view, cx| {
+                    if refresh {
+                        view.workspace_refreshed(cx);
+                    } else {
+                        view.refresh_after_sync(kind, cx);
+                    }
+                });
             }
         })
         .detach();
@@ -1398,7 +1443,15 @@ impl RepoView {
         let kind = request.kind();
         let operation = request.operation();
         let remote_menu = request.is_remote_menu_fetch();
-        let scoped = remote_menu
+        let refresh = matches!(
+            request,
+            SyncRequest::Fetch {
+                source: FetchSource::Refresh,
+                ..
+            }
+        );
+        let scoped = refresh
+            || remote_menu
             || matches!(
                 request,
                 SyncRequest::BranchPush(_) | SyncRequest::DeleteRemote { .. }
@@ -1447,7 +1500,7 @@ impl RepoView {
                 if !show_notice {
                     return None;
                 }
-                if remote_menu || request.delete_dialog().is_some() {
+                if refresh || remote_menu || request.delete_dialog().is_some() {
                     status::notice(locale::app_error(&error), false, cx);
                     return None;
                 }

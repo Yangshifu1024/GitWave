@@ -133,6 +133,27 @@ impl State {
 }
 
 impl Workbench {
+    pub(super) fn reprobe_selected_workspace(&mut self, cx: &mut Context<Self>) {
+        let Some(ws) = self
+            .workspace
+            .and_then(|index| self.catalog.workspaces.get(index))
+        else {
+            return;
+        };
+        let workspace = ws.id.clone();
+        let paths = repository_paths(ws);
+        let task = cx
+            .background_executor()
+            .spawn(async move { probe_paths(paths) });
+        self.refresh_presence = Some(cx.spawn(async move |owner, cx| {
+            let presence = task.await;
+            _ = owner.update(cx, |view, cx| {
+                view.refresh_presence = None;
+                view.apply_refresh_presence(&workspace, presence, cx);
+            });
+        }));
+    }
+
     pub(super) fn schedule_refresh(&mut self, cx: &mut Context<Self>) {
         let pref = self.auto_refresh.read(cx).saved;
         let period = pref
@@ -182,11 +203,7 @@ impl Workbench {
         let worker_cancel = cancel.clone();
         let target = workspace.clone();
         let core = self.catalog.context.clone();
-        let paths = ws
-            .repos
-            .iter()
-            .map(|repo| (repo.id.clone(), repo.path.clone()))
-            .collect::<Vec<_>>();
+        let paths = repository_paths(ws);
         let executor = cx.background_executor();
         let timeout = executor.timer(sync_ops::WORKSPACE_FETCH_TIMEOUT);
         let task = executor.spawn(async move {
@@ -197,14 +214,7 @@ impl Workbench {
                 Some(worker_cancel),
                 "gpui-auto-refresh",
             );
-            let presence = paths
-                .into_iter()
-                .map(|(id, path)| {
-                    let status = data::repo_status(&path);
-                    (id, path, status)
-                })
-                .collect::<Vec<_>>();
-            (result, presence)
+            (result, probe_paths(paths))
         });
         self.workspace_refresh.insert(workspace.clone());
         cx.spawn(async move |owner, cx| {
@@ -324,6 +334,26 @@ impl Workbench {
         }
         cx.notify();
     }
+}
+
+fn repository_paths(
+    workspace: &gitwave_core::domain::workspace::Workspace,
+) -> Vec<(String, String)> {
+    workspace
+        .repos
+        .iter()
+        .map(|repo| (repo.id.clone(), repo.path.clone()))
+        .collect()
+}
+
+fn probe_paths(paths: Vec<(String, String)>) -> Vec<(String, String, RepoStatus)> {
+    paths
+        .into_iter()
+        .map(|(id, path)| {
+            let status = data::repo_status(&path);
+            (id, path, status)
+        })
+        .collect()
 }
 
 #[cfg(test)]

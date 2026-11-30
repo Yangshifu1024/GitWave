@@ -1565,3 +1565,9 @@ Linux 桌面回放在约 60.2 秒后更新所选工作区的两个测试仓库�
 ## 第二百零二步 · 原版手动刷新快捷键基准
 
 Linux 回放在 Beacon 为当前仓库时按 `Ctrl+R`，从两个本地裸仓库分别更新该仓库的跟踪引用。同工作区的 Atlas 配有另一个远程，其跟踪引用未被更新。两仓库的 HEAD、索引、工作树和目录库记录经回放核对。[刷新后](linux-refresh-now-baseline/tauri-active-repository-fetched.png) · [回放数据](linux-refresh-now-baseline/result.json)
+
+## 第二百零三步 · GPUI 手动刷新
+
+工作台使用 Linux 和 Windows 的 `Ctrl+R`，以及 macOS 的 `Cmd+R`。快捷键先刷新本地面板并探测当前工作区的仓库路径。网络抓取使用按键时的活动仓库及其全部远程；已有同步任务占用时只刷新本地数据。结果刷新原仓库会话，状态栏提示按活动仓库呈现。工作台根焦点支持空工作台和控件卸载后的键盘操作，长按按下与释放状态过滤重复抓取。[快捷键](../../../src-gpui/src/main.rs) · [同步链路](../../../src-gpui/src/repository.rs) · [目录探测](../../../src-gpui/src/auto_refresh.rs)
+
+Linux 回放通过空工作台、当前仓库的两条远程、忙时本地刷新、切库期间的延迟网络响应、长按仅发起一次 HTTP 发现请求，以及将缺失目录恢复后重新选中仓库。核对了另一个仓库的跟踪引用、两仓库的 HEAD、索引、工作树和稳定版数据库。GPUI 格式检查、构建、Clippy、37 项测试及 Network 设置回归通过。macOS 和 Windows 桌面验收待执行。[抓取完成](linux-refresh-now/gpui-refresh-completed-footer.png) · [切库期间](linux-refresh-now/gpui-atlas-while-refreshing.png) · [目录恢复](linux-refresh-now/gpui-restored-repository-after-refresh.png) · [回放数据](linux-refresh-now/result.json)
