@@ -14,7 +14,7 @@ GitHub Actions 运行 #145 对应 `953186e`。Windows 构建和测试通过。Ub
 
 | 编号 | 任务 | 现状与验收条件 |
 | --- | --- | --- |
-| F1 | 补齐原版功能与系统集成 | New worktree 的菜单、表单、固定仓库和失败回滚已实现。回滚只清理本次新建的管理目录，已有 worktree 和越界名称不会被删除。Settings → SSH Keys 已接到共享 ssh-agent 查询、添加、删除和连接测试；Windows 启动服务的 8 次轮询有单元测试，桌面点击回放未做。接下来核对原生文件选择器、系统菜单、外部终端与编辑器、认证重试及错误恢复。侧栏 worktree 列表仍待补。 |
+| F1 | 补齐原版功能与系统集成 | New worktree 的菜单、表单、固定仓库和失败回滚已实现。回滚只清理本次新建的管理目录，已有 worktree 和越界名称不会被删除。Settings → SSH Keys 已接到共享 ssh-agent 查询、添加、删除和连接测试。Repository → Git LFS 已打开原版面板：安装过滤器、跟踪和停止跟踪。桌面点击回放未做。接下来核对原生文件选择器、系统菜单里的 Fetch / Hooks、外部终端与编辑器、认证重试及错误恢复。侧栏 worktree 列表仍待补。 |
 | D1 | 旧版数据与偏好迁移 | 预览已有独立档案和 SQLite 副本入口。验证允许迁移的 WebView 偏好、Workspace 和活动仓库，覆盖重复导入与稳定版数据保护。 |
 | D2 | 真实版本升级与回退 | Ubuntu release DEB 安装和卸载已通过。现有升级回退是隔离 dpkg 根演练，使用同一 debug 二进制。用不同的实际构建验证升级、中断重试、回退及数据可读。 |
 | U1 | Linux 界面对齐 | 逐项关闭已有回放中记录的字体、间距、菜单、焦点及其他差异。保存同状态截图和交互证据。 |
@@ -33,6 +33,8 @@ New worktree 的代码和核心测试已经落地，见验收记录。无效路�
 
 Settings → SSH Keys 已落地：行内添加和测试、失败后保持表单、Escape 不关闭设置对话框，以及 Windows 上启动 agent 后最多 8 次、每次间隔 2 秒的轮询。桌面点击回放未做。
 
-下一项回到 F1 的其余缺口：原生文件选择器的覆盖范围、系统菜单里尚未迁过来的 Fetch / LFS / Hooks、外部终端与编辑器、认证重试及错误恢复。New worktree 的桌面点击回放和侧栏列表仍待补。[验收记录](review.md) · [SSH Keys](../../../src-gpui/src/ssh_keys.rs)
+Repository → Git LFS 已落地：没有仓库时菜单禁用；对话框查询活动仓库的 LFS 状态，安装过滤器，并增删 `.gitattributes` 模式。空白模式不能提交。桌面点击回放未做。
+
+下一项回到 F1 的其余缺口：原生文件选择器的覆盖范围、系统菜单里尚未迁过来的 Fetch / Hooks、外部终端与编辑器、认证重试及错误恢复。New worktree 的桌面点击回放和侧栏列表仍待补。[验收记录](review.md) · [Git LFS](../../../src-gpui/src/lfs_dialog.rs)
 
 调试时优先用 `--preview-profile` 或通过 SQLite `.backup` 生成的数据库副本。副本中保存的仓库路径仍指向实际 Git 仓库，写操作使用专门的测试仓库。[数据副本用法](../../../src-gpui/README.md)

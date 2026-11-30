@@ -1713,3 +1713,11 @@ GPUI 格式检查、Clippy `-D warnings` 和 42 项测试通过。其中两项�
 结果：名称必须是单个普通路径分量，否则直接拒绝，不创建分支、不删目录。回滚只处理这次调用之前不存在的管理目录，目录位置改用 `commondir()/worktrees/<name>`，并且不跟随符号链接。已有 worktree（含其中的文件和注册信息）保持不动。这次新建的分支仍会删除。
 
 核心测试覆盖：同名已有 worktree 在失败后仍可打开且标记文件还在、新建分支不留下；绝对路径和 `../` 名称不删除目标目录或 `config`；从链接 worktree 失败后公共管理目录被清掉，同名重试成功。`infrastructure::git::worktree::tests` 8 项通过。core 库和测试目标的 Clippy `-D warnings` 通过。[共享实现](../../../src-tauri/core/src/infrastructure/git/worktree.rs)
+
+## 第二百二十八步 · Repository Git LFS
+
+场景：对照原版 Repository → Git LFS。没有打开仓库时菜单项禁用。打开后是一层对话框，不执行 `git lfs` 以外的写入：安装本仓库过滤器，并增删 `.gitattributes` 里的 `filter=lfs` 规则。
+
+结果：状态查询走共享的 `lfs_status`，跟随当前活动仓库，与原版按 Workspace 调用一致。对话框打开期间若切走活动仓库，下一次安装或跟踪会作用到新的活动仓库。`git lfs` 不在 PATH 上时显示原版提示和 `https://git-lfs.com`。已接入过滤器时显示已安装说明；否则提供安装按钮。安装成功后用原版文案提示，并刷新状态和工作区文件列表。模式列表为空时显示原文案。输入会去掉首尾空白；空白不能跟踪，并提示先输入模式。Enter 或 Track 提交。停止跟踪使用每个模式自己的无障碍名称。查询或写入失败时对话框保持打开并显示错误。查询失败会单独显示，原版在查询失败时仍显示“还没有模式”。
+
+GPUI 格式检查、Clippy `-D warnings` 和 44 项测试通过。其中两项覆盖空白模式被拒绝，以及缺失二进制的提示包含命令名和安装地址。没有做对话框的桌面点击回放，也没有在本机安装或卸载 Git LFS 二进制。[对话框](../../../src-gpui/src/lfs_dialog.rs)

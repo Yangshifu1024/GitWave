@@ -1193,6 +1193,10 @@ impl RepoView {
         self.branches.update(cx, |panel, cx| panel.refresh(cx));
     }
 
+    pub(crate) fn note_lfs_changed(&mut self, cx: &mut Context<Self>) {
+        self.refresh(cx);
+    }
+
     pub fn open_pull(&self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.can_sync_branch() || status::is_sync_busy(cx) || window.has_active_dialog(cx) {
             return;

@@ -28,6 +28,7 @@ mod history;
 mod history_time;
 mod ignore;
 mod image_diff;
+mod lfs_dialog;
 mod locale;
 mod merge_dialog;
 mod native_runtime;
@@ -1061,6 +1062,12 @@ fn main() -> Result<()> {
                     window,
                     cx,
                     repository_clone::open,
+                );
+                register_workbench_action::<lfs_dialog::OpenLfs>(
+                    &workbench,
+                    window,
+                    cx,
+                    lfs_dialog::from_menu,
                 );
                 register_workbench_action::<worktree_dialog::CreateWorktree>(
                     &workbench,

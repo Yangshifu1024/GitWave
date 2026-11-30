@@ -1,7 +1,7 @@
 //! Initialize or add local Git working trees in the selected private Workspace.
 use crate::{
-    Workbench, history::icon, locale, repository_clone::CloneRepository, status, ui,
-    workspace_edit, worktree_dialog::CreateWorktree,
+    Workbench, history::icon, lfs_dialog::OpenLfs, locale, repository_clone::CloneRepository,
+    status, ui, workspace_edit, worktree_dialog::CreateWorktree,
 };
 use gitwave_core::{
     application::{
@@ -64,6 +64,7 @@ pub(crate) fn native_menu(has_workspace: bool, has_repo: bool) -> Menu {
             AddLocalRepositories,
             has_workspace,
         ),
+        workspace_edit::selected_workspace_item("repository.lfs.label", OpenLfs, has_repo),
         workspace_edit::selected_workspace_item(
             "repository.worktreeNew.label",
             CreateWorktree,
@@ -99,6 +100,11 @@ pub(crate) fn menu(
                     PopupMenuItem::new(locale::menu("repository.add.label"))
                         .action(Box::new(AddLocalRepositories))
                         .disabled(!has_workspace),
+                )
+                .item(
+                    PopupMenuItem::new(locale::menu("repository.lfs.label"))
+                        .action(Box::new(OpenLfs))
+                        .disabled(!has_repo),
                 )
                 .item(
                     PopupMenuItem::new(locale::menu("repository.worktreeNew.label"))

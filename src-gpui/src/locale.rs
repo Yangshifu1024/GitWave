@@ -284,6 +284,13 @@ pub fn diff_image(key: &str) -> &'static str {
         .expect("bundled diff image message")
 }
 
+pub(crate) fn lfs(key: &str) -> &'static str {
+    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
+    TEXT.get_or_init(|| messages!("repo"))["repo"]["lfs"][key]
+        .as_str()
+        .expect("bundled Git LFS message")
+}
+
 pub fn gitignore(key: &str) -> &'static str {
     static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
     TEXT.get_or_init(|| messages!("repo"))["repo"]["gitignore"][key]
