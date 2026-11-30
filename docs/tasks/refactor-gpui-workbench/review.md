@@ -981,3 +981,9 @@ History 菜单显示所选仓库的分支名，detached HEAD 显示禁用的 Res
 Linux v0.12.2 在 History 右键选中 Pick treeline fixture，Cherry-pick Commit 打开显示该提交和主题的确认框。初始 Enter 保留确认框。Esc 后，引用、index 和工作树均保持原值。重新打开并明确确认，第一条提交被应用到当前分支。选择 Pick shoreline fixture 后，提交详情的 More actions → Cherry-pick 打开另一条提交的确认框。[History 菜单](linux-cherry-pick-baseline/tauri-history-entry-cherry.png) · [History 初始 Enter](linux-cherry-pick-baseline/tauri-initial-enter-keeps-cherry.png) · [详情菜单](linux-cherry-pick-baseline/tauri-detail-entry-cherry.png) · [详情确认](linux-cherry-pick-baseline/tauri-details-confirmation.png)
 
 两个入口生成的提交依次连接到 Atlas 原 HEAD，并分别应用预期文件字节。作者姓名和邮箱与源提交一致。HEAD 继续绑定 `main`，源分支、Beacon 和预览数据库保持原值。此组基准覆盖干净工作树，脏工作树和冲突状态在后续独立核对。[成功状态](linux-cherry-pick-baseline/tauri-details-success.png) · [源 OID 与父链](linux-cherry-pick-baseline/result.json)
+
+## 第一百二十六步 · 原版 Cherry-pick 拒绝和冲突
+
+在 Linux v0.12.2 的 History 中，Atlas 的 `README.md` 只有暂存改动时，点击 Cherry-pick 后确认框仍打开。按 Esc 关闭后，状态栏提示先提交或 stash 改动。当前分支和所有引用、暂存条目、工作树字节均保持原值，未创建目标提交或 Cherry-pick 状态。[拒绝后的确认框](linux-cherry-pick-errors/tauri-dirty-cherry-dialog-remains.png) · [Esc 后的提示](linux-cherry-pick-errors/tauri-dirty-cherry-notice.png)
+
+另一份干净夹具中，源提交与当前分支分别改写同一份 `README.md` 的首行。Cherry-pick 发生冲突，确认框仍打开，按 Esc 后状态栏列出 `README.md`。源引用和当前分支未移动，暂存条目和文件内容恢复为操作前状态，未留下 `CHERRY_PICK_HEAD` 或 `MERGE_MSG`。两个场景中，Beacon 和预览数据库均保持原值。本步记录原版行为，后续对照 GPUI 同组操作。[冲突后的确认框](linux-cherry-pick-errors/tauri-conflict-cherry-dialog-remains.png) · [Esc 后的冲突路径](linux-cherry-pick-errors/tauri-conflict-cherry-notice.png) · [回放数据](linux-cherry-pick-errors/result.json)
