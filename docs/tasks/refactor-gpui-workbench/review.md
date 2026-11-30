@@ -1469,3 +1469,11 @@ Linux 回放核对了取消、移除活动仓库、移除最后一个仓库、�
 ## 第一百八十六步 · 原版仓库重定位基准
 
 将隔离夹具中的 Beacon 移到新目录后，原版标出缺失标签并提供重定位操作。表单预填原路径。取消或提交无效路径后，目录库保留原引用。提交有效路径时更新同一仓库 ID 的路径，保留仓库昵称、标签顺序和当前活动的 Atlas。手动切到 Beacon 后显示原仓库历史和工作树。[预填路径](linux-repository-relink-baseline/tauri-prefilled-relink.png) · [拒绝无效路径](linux-repository-relink-baseline/tauri-rejected-path.png) · [重定位后打开仓库](linux-repository-relink-baseline/tauri-linked-repository-opens.png) · [回放数据](linux-repository-relink-baseline/result.json)
+
+## 第一百八十七步 · GPUI 仓库重定位
+
+缺失的仓库标签提供重定位入口，表单支持原路径预填、目录选择和手动输入。确认绑定工作区与仓库 ID，复用 Core 的路径校验及 SQLite 更新。成功后保留昵称、顺序和其他仓库的当前选中项，并释放目标仓库的旧会话。当前 Git 操作或仍有索引写入等待完成时，表单会提示重试。复核覆盖了旧写入的仓库归属和提交结果的会话归属。[表单与写入保护](../../../src-gpui/src/repository_relink.rs) · [会话更新](../../../src-gpui/src/main.rs)
+
+Linux 核对了取消、无效路径、有效路径、切到原仓库历史和稳定版数据库隔离。无效路径提示在表单内显示。目录选择器和 macOS、Windows 桌面对照待执行。Linux `make check`、GPUI 构建、Clippy 和测试通过。前端 417 项、Core 534 项、GPUI 36 项通过，2 项 Core 测试按配置跳过。[预填](linux-repository-relink/gpui-prefilled-relink.png) · [无效路径](linux-repository-relink/gpui-rejected-path.png) · [重定位后打开仓库](linux-repository-relink/gpui-linked-repository-opens.png) · [回放数据](linux-repository-relink/result.json)
+
+延迟的本地 Fetch 回放验证重定位写入在同步期间被拒绝，目录库保留原引用。同步结束后继续提交，原仓库 ID 更新到新路径。[写入等待提示](linux-repository-relink/gpui-busy-relink-rejected.png)

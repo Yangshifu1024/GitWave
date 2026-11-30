@@ -1,5 +1,8 @@
 //! The repository tab strip keeps the active item in view and pages through overflow.
-use crate::{Workbench, catalog_remove, commit_header, context_menu, data, history::icon, locale};
+use crate::{
+    Workbench, catalog_remove, commit_header, context_menu, data, history::icon, locale,
+    repository_relink,
+};
 use gitwave_core::domain::workspace::{RepoStatus, Workspace};
 use gpui_kit::{
     component::{WindowExt, tooltip::Tooltip},
@@ -14,8 +17,19 @@ struct Motion {
     to: Pixels,
 }
 
+enum RepoMenuItems {
+    Available(context_menu::Menu<1>),
+    Missing(context_menu::Menu<2>),
+}
+
+#[derive(Clone, Copy)]
+enum RepoAction {
+    Remove,
+    Relink,
+}
+
 struct RepoMenu {
-    menu: context_menu::Menu<1>,
+    menu: RepoMenuItems,
     workspace: String,
     repo: String,
     label: SharedString,
@@ -147,28 +161,54 @@ impl Workbench {
         let action = close.clone();
         let workspace = selected.workspace.clone();
         let repo = selected.repo.clone();
-        Some(selected.menu.render(
-            "repository-tab-menu",
-            selected.label.clone(),
-            [context_menu::Item {
-                action: (),
-                label: locale::common("remove").into(),
-                icon: "trash",
-                enabled: true,
-                dangerous: true,
-                disabled_hint: None,
-                separator_before: false,
-            }],
-            move |window, cx| {
-                _ = close.update(cx, |view, cx| view.close_repo_menu(window, cx));
-            },
-            move |(), window, cx| {
-                if let Some(owner) = action.upgrade() {
-                    owner.update(cx, |view, cx| view.close_repo_menu(window, cx));
-                    catalog_remove::open_repository(&owner, &workspace, &repo, window, cx);
+        let close = move |window: &mut Window, cx: &mut App| {
+            _ = close.update(cx, |view, cx| view.close_repo_menu(window, cx));
+        };
+        let apply = move |command, window: &mut Window, cx: &mut App| {
+            if let Some(owner) = action.upgrade() {
+                owner.update(cx, |view, cx| view.close_repo_menu(window, cx));
+                match command {
+                    RepoAction::Remove => {
+                        catalog_remove::open_repository(&owner, &workspace, &repo, window, cx)
+                    }
+                    RepoAction::Relink => {
+                        repository_relink::open(&owner, &workspace, &repo, window, cx)
+                    }
                 }
-            },
-        ))
+            }
+        };
+        let remove = context_menu::Item {
+            action: RepoAction::Remove,
+            label: locale::common("remove").into(),
+            icon: "trash",
+            enabled: true,
+            dangerous: true,
+            disabled_hint: None,
+            separator_before: false,
+        };
+        let label = selected.label.clone();
+        let id = "repository-tab-menu";
+        Some(match &selected.menu {
+            RepoMenuItems::Available(menu) => menu.render(id, label, [remove], close, apply),
+            RepoMenuItems::Missing(menu) => menu.render(
+                id,
+                label,
+                [
+                    context_menu::Item {
+                        action: RepoAction::Relink,
+                        label: locale::workspace("menu.relink").into(),
+                        icon: "folder-open",
+                        enabled: true,
+                        dangerous: false,
+                        disabled_hint: None,
+                        separator_before: false,
+                    },
+                    remove,
+                ],
+                close,
+                apply,
+            ),
+        })
     }
 
     pub(super) fn repo_tabs(&mut self, window: &Window, cx: &Context<Self>) -> Div {
@@ -282,7 +322,19 @@ impl Workbench {
                                     }
                                     let restore_focus = window.focused(cx);
                                     view.tabs.menu = Some(RepoMenu {
-                                        menu: context_menu::Menu::open(event.position, window, cx),
+                                        menu: if missing {
+                                            RepoMenuItems::Missing(context_menu::Menu::open(
+                                                event.position,
+                                                window,
+                                                cx,
+                                            ))
+                                        } else {
+                                            RepoMenuItems::Available(context_menu::Menu::open(
+                                                event.position,
+                                                window,
+                                                cx,
+                                            ))
+                                        },
                                         workspace: menu.0.clone(),
                                         repo: menu.1.clone(),
                                         label: menu_label.clone(),

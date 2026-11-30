@@ -1672,6 +1672,10 @@ impl RepoView {
         self.index_write == IndexWrite::Idle
     }
 
+    pub(crate) fn has_pending_index_write(&self) -> bool {
+        self.index_write == IndexWrite::Writing || !self.pending_index_edits.is_empty()
+    }
+
     pub(crate) fn partial_refresh_complete(&self) -> bool {
         self.can_start_index_write() && !self.loading_patch
     }

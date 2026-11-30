@@ -1,0 +1,16 @@
+{
+  "platform": "Linux / X11",
+  "baseline": "main@a9a71f6",
+  "gpui": {
+    "cancel_keeps_reference": true,
+    "invalid_path_keeps_reference": true,
+    "valid_path_preserves_repo_id_and_tab_order": true,
+    "active_repo_preserved_until_switch": true,
+    "linked_repository_opens_with_original_files": true,
+    "stable_database_unchanged": true
+  },
+  "gpui_fetch_in_progress": {
+    "submission_blocked_and_original_reference_preserved": true,
+    "retry_after_fetch_relinks_original_id": true
+  }
+}

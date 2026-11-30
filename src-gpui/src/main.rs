@@ -39,6 +39,7 @@ mod repo_tabs;
 mod repository;
 mod repository_add;
 mod repository_clone;
+mod repository_relink;
 mod revisions;
 mod search;
 mod split;
@@ -339,6 +340,59 @@ impl Workbench {
                     .update(cx, |layout, _| layout.prefs.remember(workspace, None));
             } else {
                 self.select_workspace(index, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn repository_relinked(
+        &mut self,
+        workspace: &str,
+        repo_id: &str,
+        path: String,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(workspace_index) = self
+            .catalog
+            .workspaces
+            .iter()
+            .position(|entry| entry.id == workspace)
+        else {
+            return;
+        };
+        let Some(index) = self.catalog.workspaces[workspace_index]
+            .repos
+            .iter()
+            .position(|repo| repo.id == repo_id)
+        else {
+            return;
+        };
+        let selected = self.workspace == Some(workspace_index);
+        let active = selected && self.active == Some(index);
+        if active {
+            self.deactivate(cx);
+        }
+        let repo = &mut self.catalog.workspaces[workspace_index].repos[index];
+        repo.path = path;
+        repo.status = RepoStatus::Active;
+        repo.missing_since = None;
+        self.release_repo_session(repo_id, cx);
+        if selected {
+            if self.opening.take().is_some() {
+                self.select_workspace(workspace_index, cx);
+            } else if let Some(next) = active.then_some(index).or_else(|| {
+                self.active
+                    .is_none()
+                    .then(|| {
+                        data::restored_repo(&self.catalog.workspaces[workspace_index].repos, None)
+                    })
+                    .flatten()
+            }) {
+                let id = self.catalog.workspaces[workspace_index].repos[next]
+                    .id
+                    .clone();
+                self.select_repo(next, cx);
+                self.tabs.reveal_when_ready(id);
             }
         }
         cx.notify();
