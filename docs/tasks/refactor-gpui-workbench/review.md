@@ -1059,3 +1059,7 @@ Linux 的 Tauri 和 GPUI 使用这套入口完整通过，最终树 OID 均为 `
 History 和 More actions 使用原版的两层 `shadow-modal` 参数。CSS 的模糊半径为 32 px 和 4 px，GPUI 按高斯标准差 16 px 和 2 px 绘制。Linux 1200 × 800，按菜单左侧和底部各九个距离采样，将打开前后的亮度变化与原版比较。History 的平均绝对亮度误差从 6.500 降至 0.222，More actions 从 6.444 降至 0.056。采样中仍有单点 1 级亮度差异。[History 阴影](linux-history-menu-shadows/gpui-history-entry-revert.png) · [More actions 阴影](linux-history-menu-shadows/gpui-detail-entry-revert.png) · [采样数据](linux-history-menu-shadows/result.json)
 
 Linux 的 Revert 键盘操作、Revert 和 Cherry-pick 双入口回归通过，`make check`、GPUI 构建、Clippy 和 24 项原生单测通过。字体渲染、菜单锚点和跨平台像素对照继续验证。
+
+## 第一百三十八步 · 原版分支别名写入基准
+
+Linux v0.12.2 中，`HEAD → refs/heads/rewrite-alias → refs/heads/main` 时，History 与 More actions 均可执行 Cherry-pick 和 Revert。初始 Enter 后按 Esc 保留 Git 状态。两种操作均将新提交依次发布到末端分支，HEAD 和分支别名的符号引用仍指向原来的目标。HEAD 与末端分支新增相同的 reflog 记录，分支别名的 reflog 保留创建记录。GPUI 对此类分支的写入即将按基准处理。[Cherry-pick](linux-symbolic-rewrite-baseline/tauri-cherry-details-success.png) · [Revert](linux-symbolic-rewrite-baseline/tauri-revert-details-success.png) · [引用、父链及 reflog 数据](linux-symbolic-rewrite-baseline/result.json)
