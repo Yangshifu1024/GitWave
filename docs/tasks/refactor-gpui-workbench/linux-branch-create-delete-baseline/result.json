@@ -1,0 +1,28 @@
+{
+  "platform": "Linux",
+  "baseline": "GitWave v0.12.2",
+  "viewport": {
+    "width": 1200,
+    "height": 800,
+    "scale": 1
+  },
+  "new_branch_empty_enter_keeps_dialog": true,
+  "initial_delete_enter_keeps_dialog": true,
+  "result": {
+    "preview_unchanged": true,
+    "new_branch_on_selected_non_head_tip": true,
+    "new_branch_duplicate_and_cancel_keep_refs": true,
+    "delete_cancel_keeps_ref": true,
+    "local_delete_without_remote": true,
+    "explicit_pair_delete": true,
+    "other_remote_refs_beacon_head_index_and_worktree_remain": true
+  },
+  "screenshots": {
+    "new_branch_blank_focused_input": "tauri-new-branch-default.png",
+    "new_branch_duplicate_keeps_refs": "tauri-new-branch-duplicate-error.png",
+    "delete_without_remote_counterpart": "tauri-delete-local-only-default.png",
+    "delete_with_remote_counterpart_unchecked": "tauri-delete-remote-controlled.png",
+    "delete_with_remote_counterpart_checked": "tauri-delete-remote-checked.png",
+    "delete_pair_success_notice": "tauri-delete-with-remote-notice.png"
+  }
+}

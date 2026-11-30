@@ -823,3 +823,9 @@ Core 准备结果固定仓库、分支 tip 和初始配置。可选上游包含�
 Tracking 提供已被侧栏隐藏的远程引用、方向键和前缀搜索。列表展开时 Tab 与 Shift+Tab 留在列表内，Esc 或点击外部只收起当前列表。保留已有本地上游的确认与明确选择 No upstream 对应不同写入。独立回放验证直接确认保留 `main`，明确清除后两个配置项均移除。本地与远程分支同名时，仅主动选择远程项才切换跟踪目标。正常回放核对 Atlas 的 HEAD 和 index、Beacon 的引用和工作树状态及预览数据库。[原版选项](linux-local-branch-metadata/tauri-tracking-options.png) · [GPUI 选项](linux-local-branch-metadata/gpui-tracking-options.png) · [本地上游](linux-local-branch-metadata/gpui-local-upstream.png)
 
 Linux 1200 × 800 实测两端 Rename 常态、重名错误态和 Tracking 常态的面板背景上下边界及输入区背景边界一致。Tracking 选项背景相差 1 px，遮罩模糊、阴影、字形和重名错误行内换行仍有差异。本地菜单当前还包含 Checkout 和 Copy Branch Name，其他操作和 macOS、Windows 对照待后续交付。[双端记录与像素位置](linux-local-branch-metadata/result.json)
+
+## 第一百零三步 · 原版 New Branch 和 Delete 基准
+
+在 Linux v0.12.2 从未检出的 `feature/localize` 打开 New Branch。输入框初始聚焦且为空，按 Enter 保持弹窗。改填名称后按 Esc 会取消，提交已存在的 `main` 会显示内联错误。改填 `feature/created-replay` 后成功创建，分支指向触发行的提交，HEAD 保持原值。[初始弹窗](linux-branch-create-delete-baseline/tauri-new-branch-default.png) · [重名错误](linux-branch-create-delete-baseline/tauri-new-branch-duplicate-error.png)
+
+Delete 初始 Enter 保持弹窗，Esc 保留引用。无远程对应分支时复选框禁用，确认只删除本地引用。存在远程对应分支时复选框默认未勾选。勾选后确认，回放验证本地与测试远端的对应引用都被删除，其他远端分支、Atlas 的 HEAD、index 和工作树，以及 Beacon 与预览数据库保持原值。[无对应分支](linux-branch-create-delete-baseline/tauri-delete-local-only-default.png) · [远程选项](linux-branch-create-delete-baseline/tauri-delete-remote-controlled.png) · [回放结果](linux-branch-create-delete-baseline/result.json)
