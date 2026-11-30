@@ -1,0 +1,7 @@
+{
+  "preview_unchanged": true,
+  "head_checkout_is_disabled": true,
+  "dirty_checkout_escape_preserves_main_index_and_file": true,
+  "clean_checkout_detaches_head_at_trigger_commit": "9f361486d3e5ad76d710f458d538396ec041c0df",
+  "local_refs_and_beacon_unchanged": true
+}

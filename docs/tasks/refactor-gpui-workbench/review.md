@@ -911,3 +911,9 @@ Linux v0.12.2 的 History 菜单底部有 Copy Commit SHA 与 Copy Commit Info�
 History 右键菜单底部接入 Copy Commit SHA 与 Copy Commit Info。打开菜单时就保存触发行的复制文本，后续分页替换列表也能复制同一条提交。Linux 通过 X11 剪贴板读取两个版本实际写入的内容，完整 SHA 和五行 UTF-8 字节逐项一致。确认时间中的 AM 使用普通空格、主题后无换行。两条路径均保留触发行和 Git 数据，分支 Copy Branch Name 也通过剪贴板回归。[GPUI 菜单](linux-commit-copy/gpui-copy-sha-entry.png) · [复制后的状态栏](linux-commit-copy/gpui-copied-info.png) · [原始输出](linux-commit-copy/result.json)
 
 1200 × 800 窗口中 GPUI 菜单宽 196 px、高 182 px，新分组的分隔线位于 y387。原版高 373 px，待接入剩余操作后再逐行对齐。Linux 的文件菜单、History 键盘及标签入口回归通过，`make check`、GPUI 构建、Clippy 和 24 项单测通过。其他 locale 及 macOS、Windows 的剪贴板实测待执行。
+
+## 第一百一十五步 · 原版 Checkout Commit 基准
+
+Linux v0.12.2 在 History 当前 HEAD 行禁用 Checkout Commit。Atlas 存在一处未提交改动时，选择另一条提交会打开确认框，显示 Cancel、Discard 和 Stash & switch。按 Esc 保留文件字节、index 和当前分支。[当前 HEAD 的菜单](linux-commit-checkout-baseline/tauri-head-checkout-disabled.png) · [有改动时的确认框](linux-commit-checkout-baseline/tauri-dirty-checkout-dialog.png)
+
+恢复干净工作树后，从同一行执行 Checkout Commit，进入指向 Atlas checkpoint 310 的 detached HEAD。Git 确认工作树干净、原分支和标签引用保持原值，Beacon 及预览数据库也保持原值。Discard、Stash & switch 和阻止切换的状态需分别回放，GPUI 入口待接入。[切换完成](linux-commit-checkout-baseline/tauri-checked-out-detached.png) · [Git 验证结果](linux-commit-checkout-baseline/result.json)
