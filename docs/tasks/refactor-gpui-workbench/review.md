@@ -1415,3 +1415,13 @@ GPUI Clone 选择 libgit2 的同来源限制。传输层在初次连接前检查
 Linux Core 的四个环回测试覆盖跨端口重定向、同来源重定向、跨端口 `insteadOf` 和同来源 `insteadOf`。GPUI 桌面回放确认两条跨来源路径的替代服务器均收到零请求，失败保留目标目录与目录库。同来源重定向后，Git HEAD 与检出内容匹配并激活新仓库。[回放数据](linux-clone-origin/result.json) · [拒绝重定向](linux-clone-origin/gpui-cross-origin-redirect-rejected.png) · [拒绝 URL 改写](linux-clone-origin/gpui-cross-origin-url-rule-rejected.png) · [同来源成功](linux-clone-origin/gpui-same-origin-clone-complete.png)
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端、521 项 Core 和 35 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。macOS 与 Windows 运行结果由预览 CI 验证。认证重试还需复用初次提交绑定的目标目录身份，再接入应用内凭证弹窗。
+
+## 第一百八十步 · 保存 Clone 的目标目录身份
+
+GPUI 在首次提交后于后台捕获目标及父目录的身份，用这份计划执行 Clone。后续传输复用计划，重新检查目标和父目录。原来为空的目标被替换、原来缺失的目标被创建，或父目录发生变化时，当前请求会提示目标变更并保留已有文件。[GPUI 提交](../../../src-gpui/src/repository_clone.rs) · [目录身份检查](../../../src-tauri/core/src/infrastructure/git/repo_adapter/clone_destination.rs)
+
+传输前再次核对临时目录身份。libgit2 传输仍通过路径执行，发布使用已打开的临时目录与目标目录。Unix 通过目录描述符逐项发布并清理临时目录，Windows 在发布期间持有禁止删除共享的句柄。测试模拟校验后替换临时目录，确认原检出内容进入目标，替换目录的文件保留，原临时目录清理完成。[Core 回归](../../../src-tauri/core/src/infrastructure/git/repo_adapter/clone_destination.rs)
+
+Linux Core 的 13 项 Clone 相关检查通过。GPUI 回放通过全新目录、已有空目录、非空保护、取消后立即重试及临时目录清理。Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端、526 项 Core 和 35 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。[回放数据](linux-clone-destination-plan/result.json) · [已有空目录](linux-clone-destination-plan/gpui-empty-destination.png) · [取消后恢复](linux-clone-destination-plan/gpui-new-clone-while-prior-socket-stalled.png)
+
+三端预览 CI 使用同一筛选包含来源和目标目录测试。下一阶段使用这份目标目录计划接入一次性凭证弹窗和重试。

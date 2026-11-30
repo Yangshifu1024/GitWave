@@ -24,6 +24,7 @@ const _: () = assert!(libgit2_sys::GITWAVE_CLONE_ORIGIN_GUARD);
 
 mod clone_destination;
 pub(crate) use clone_destination::clone_to_destination;
+pub use clone_destination::PreparedCloneDestination;
 #[cfg(test)]
 mod clone_origin;
 

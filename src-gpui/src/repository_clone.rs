@@ -1,7 +1,10 @@
 //! Run the shared clone operation from the private workbench.
 use crate::{Workbench, locale, repository_add::PickedPath, status, ui};
 use gitwave_core::{
-    application::{AppContext, sync_ops, use_cases::clone_repo_staged},
+    application::{
+        AppContext, sync_ops,
+        use_cases::{clone_repo_staged, prepare_staged_clone_destination},
+    },
     domain::error_codes::git::SYNC_CANCELLED,
     infrastructure::git::{
         credentials::CredentialStorageOutcome, remote::CancelFlag, repo_adapter::CloneProgress,
@@ -240,6 +243,10 @@ impl Form {
         let registration = sync_ops::register(&workspace, &cancel);
         let worker = executor.spawn(async move {
             let _registration = registration;
+            let destination = match prepare_staged_clone_destination(destination, &worker_cancel) {
+                Ok(destination) => destination,
+                Err(error) => return (Err(error), None),
+            };
             let handler = Box::new(move |update| {
                 *posted
                     .lock()
@@ -249,7 +256,7 @@ impl Form {
                 &core,
                 worker_workspace,
                 url,
-                destination,
+                &destination,
                 Some(handler),
                 worker_cancel,
                 None,

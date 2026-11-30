@@ -57,8 +57,8 @@ jobs:
       - run: cargo fmt -- --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
-      - name: Test native Clone origin enforcement
+      - name: Test native Clone origin and destination enforcement
         env:
           NO_PROXY: 127.0.0.1
-        run: cargo test --locked --manifest-path ../src-tauri/Cargo.toml --target-dir target -p gitwave-core clone_origin
+        run: cargo test --locked --manifest-path ../src-tauri/Cargo.toml --target-dir target -p gitwave-core repo_adapter::clone_
       - run: cargo build --locked

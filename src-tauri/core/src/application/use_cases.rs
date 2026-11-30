@@ -90,6 +90,7 @@ use crate::infrastructure::git::remote::{
     push_with_options as infra_push_with_options, worktree_is_dirty, CancelFlag, PullOptions,
     PushOutcome, PushRequest, SyncProgress,
 };
+use crate::infrastructure::git::repo_adapter::PreparedCloneDestination;
 use crate::infrastructure::git::revert::{
     cherry_pick_commit as infra_cherry_pick_commit, revert_commit as infra_revert_commit,
 };
@@ -470,12 +471,20 @@ pub fn clone_repo(
     register_cloned_repo(ctx, workspace_id, dest_path)
 }
 
-/// Clone with the destination isolated from libgit2's failure cleanup.
+/// Capture the destination once after the user submits a staged clone.
+pub fn prepare_staged_clone_destination(
+    destination: String,
+    cancel: &CancelFlag,
+) -> Result<PreparedCloneDestination> {
+    PreparedCloneDestination::prepare(destination, cancel)
+}
+
+/// Clone to a previously captured destination, rechecking it before transfer.
 pub fn clone_repo_staged(
     ctx: &AppContext,
     workspace_id: String,
     url: String,
-    dest_path: String,
+    destination: &PreparedCloneDestination,
     on_progress: Option<
         Box<dyn Fn(crate::infrastructure::git::repo_adapter::CloneProgress) + Send>,
     >,
@@ -485,13 +494,13 @@ pub fn clone_repo_staged(
     let storage = CredentialStorageSlot::new();
     let result = crate::infrastructure::git::repo_adapter::clone_to_destination(
         &url,
-        &PathBuf::from(&dest_path),
+        destination,
         on_progress,
         cancel,
         auth.as_ref(),
         storage.clone(),
     )
-    .and_then(|()| register_cloned_repo(ctx, workspace_id, dest_path));
+    .and_then(|()| register_cloned_repo(ctx, workspace_id, destination.requested().to_owned()));
     (result, storage.take())
 }
 
