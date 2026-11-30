@@ -21,7 +21,12 @@ use std::cell::Cell;
 
 actions!(
     workspace_edit,
-    [NewWorkspace, RenameWorkspace, UnavailableWorkspaceAction]
+    [
+        NewWorkspace,
+        RenameWorkspace,
+        DeleteWorkspace,
+        UnavailableWorkspaceAction
+    ]
 );
 
 pub(crate) fn menu_title() -> &'static str {
@@ -32,7 +37,7 @@ fn create_label() -> &'static str {
     locale::menu("workspace.new.label")
 }
 
-pub(crate) fn native_menu(can_rename: bool, cx: &App) {
+pub(crate) fn native_menu(has_workspace: bool, cx: &App) {
     let mut menus: Vec<_> = cx
         .get_menus()
         .unwrap_or_default()
@@ -42,15 +47,11 @@ pub(crate) fn native_menu(can_rename: bool, cx: &App) {
     if menus.is_empty() {
         menus.push(Menu::new("GitWave"));
     }
-    let rename_label = locale::menu("workspace.rename.label");
-    // AppKit validates a menu item's action whenever it opens the menu.
-    let rename = if can_rename {
-        MenuItem::action(rename_label, RenameWorkspace)
-    } else {
-        MenuItem::action(rename_label, UnavailableWorkspaceAction).disabled(true)
-    };
-    let workspace =
-        Menu::new(menu_title()).items([MenuItem::action(create_label(), NewWorkspace), rename]);
+    let workspace = Menu::new(menu_title()).items([
+        MenuItem::action(create_label(), NewWorkspace),
+        selected_workspace_item("workspace.rename.label", RenameWorkspace, has_workspace),
+        selected_workspace_item("workspace.delete.label", DeleteWorkspace, has_workspace),
+    ]);
     if let Some(existing) = menus
         .iter_mut()
         .skip(1)
@@ -61,6 +62,16 @@ pub(crate) fn native_menu(can_rename: bool, cx: &App) {
         menus.push(workspace);
     }
     cx.set_menus(menus);
+}
+
+fn selected_workspace_item(key: &str, action: impl Action, enabled: bool) -> MenuItem {
+    let label = locale::menu(key);
+    if enabled {
+        MenuItem::action(label, action)
+    } else {
+        // AppKit validates the action whenever it opens the menu.
+        MenuItem::action(label, UnavailableWorkspaceAction).disabled(true)
+    }
 }
 
 fn platform_menu(menu: OwnedMenu) -> Menu {
@@ -92,7 +103,7 @@ fn platform_menu(menu: OwnedMenu) -> Menu {
     }
 }
 
-pub(crate) fn menu(focus: &FocusHandle, can_rename: bool) -> impl IntoElement + use<> {
+pub(crate) fn menu(focus: &FocusHandle, has_workspace: bool) -> impl IntoElement + use<> {
     let focus = focus.clone();
     Button::new("workspace-application-menu")
         .small()
@@ -105,7 +116,12 @@ pub(crate) fn menu(focus: &FocusHandle, can_rename: bool) -> impl IntoElement + 
                 .item(
                     PopupMenuItem::new(locale::menu("workspace.rename.label"))
                         .action(Box::new(RenameWorkspace))
-                        .disabled(!can_rename),
+                        .disabled(!has_workspace),
+                )
+                .item(
+                    PopupMenuItem::new(locale::menu("workspace.delete.label"))
+                        .action(Box::new(DeleteWorkspace))
+                        .disabled(!has_workspace),
                 )
         })
 }

@@ -7,6 +7,7 @@ use std::{collections::HashMap, path::Path, sync::mpsc, thread};
 enum Change {
     Split(Divider, f32),
     Selection(String, Option<String>),
+    ForgetWorkspace(String),
     ExternalTool(ExternalTool, String),
 }
 
@@ -47,12 +48,17 @@ impl Preferences {
 
     fn open(path: &Path, catalog: &Path, stable: Option<&Path>) -> Result<Self> {
         data::prepare_private_database(path, stable, Some(catalog))?;
-        let db = Connection::open(path)?;
+        let mut db = Connection::open(path)?;
         db.execute_batch(
             "CREATE TABLE IF NOT EXISTS splits(name TEXT PRIMARY KEY, ratio REAL NOT NULL);
              CREATE TABLE IF NOT EXISTS workspace_history(
                  visit INTEGER PRIMARY KEY, workspace TEXT NOT NULL UNIQUE, repo TEXT
              );
+             CREATE TABLE IF NOT EXISTS workspace_selection(
+                 singleton INTEGER PRIMARY KEY CHECK (singleton = 1), workspace TEXT
+             );
+             INSERT OR IGNORE INTO workspace_selection(singleton, workspace)
+                 VALUES (1, (SELECT workspace FROM workspace_history ORDER BY visit DESC LIMIT 1));
              CREATE TABLE IF NOT EXISTS external_tools(kind TEXT PRIMARY KEY, tool TEXT NOT NULL);",
         )?;
         let mut prefs = Self::default();
@@ -66,12 +72,15 @@ impl Preferences {
             }
         }
         {
-            let mut query =
-                db.prepare("SELECT workspace, repo FROM workspace_history ORDER BY visit")?;
+            prefs.last_workspace = db.query_row(
+                "SELECT workspace FROM workspace_selection WHERE singleton = 1",
+                [],
+                |row| row.get(0),
+            )?;
+            let mut query = db.prepare("SELECT workspace, repo FROM workspace_history")?;
             let mut rows = query.query([])?;
             while let Some(row) = rows.next()? {
                 let workspace: String = row.get(0)?;
-                prefs.last_workspace = Some(workspace.clone());
                 prefs.last_repos.insert(workspace, row.get(1)?);
             }
         }
@@ -86,44 +95,48 @@ impl Preferences {
         }
 
         let (sender, changes) = mpsc::channel();
-        let worker = thread::Builder::new().name("preview preferences".into()).spawn(move || {
-            while let Ok(first) = changes.recv() {
-                let mut ratios = HashMap::new();
-                for change in std::iter::once(first).chain(changes.try_iter()) {
-                    match change {
-                        Change::Split(id, ratio) => { ratios.insert(id, ratio); }
-                        Change::Selection(workspace, repo) => {
-                            // Replacing a row assigns a fresh visit number. A single SQL
-                            // statement updates the active workspace and its last repository.
-                            if let Err(error) = db.execute(
-                                "INSERT OR REPLACE INTO workspace_history(workspace,repo) VALUES(?1,?2)",
-                                (workspace, repo),
-                            ) {
-                                eprintln!("Save preview selection: {error}");
+        let worker = thread::Builder::new()
+            .name("preview preferences".into())
+            .spawn(move || {
+                while let Ok(first) = changes.recv() {
+                    let mut ratios = HashMap::new();
+                    for change in std::iter::once(first).chain(changes.try_iter()) {
+                        match change {
+                            Change::Split(id, ratio) => {
+                                ratios.insert(id, ratio);
                             }
-                        }
-                        Change::ExternalTool(kind, tool) => {
-                            if let Err(error) = db.execute(
-                                "INSERT INTO external_tools(kind,tool) VALUES(?1,?2)
+                            Change::Selection(workspace, repo) => {
+                                if let Err(error) = save_selection(&mut db, workspace, repo) {
+                                    eprintln!("Save preview selection: {error}");
+                                }
+                            }
+                            Change::ForgetWorkspace(workspace) => {
+                                if let Err(error) = forget_workspace(&mut db, workspace) {
+                                    eprintln!("Forget preview workspace: {error}");
+                                }
+                            }
+                            Change::ExternalTool(kind, tool) => {
+                                if let Err(error) = db.execute(
+                                    "INSERT INTO external_tools(kind,tool) VALUES(?1,?2)
                                  ON CONFLICT(kind) DO UPDATE SET tool=excluded.tool",
-                                (kind.key(), tool),
-                            ) {
-                                eprintln!("Save preview external tool: {error}");
+                                    (kind.key(), tool),
+                                ) {
+                                    eprintln!("Save preview external tool: {error}");
+                                }
                             }
                         }
                     }
-                }
-                for (id, value) in ratios {
-                    if let Err(error) = db.execute(
-                        "INSERT INTO splits(name,ratio) VALUES(?1,?2)
+                    for (id, value) in ratios {
+                        if let Err(error) = db.execute(
+                            "INSERT INTO splits(name,ratio) VALUES(?1,?2)
                          ON CONFLICT(name) DO UPDATE SET ratio=excluded.ratio",
-                        (id.key(), value),
-                    ) {
-                        eprintln!("Save preview divider: {error}");
+                            (id.key(), value),
+                        ) {
+                            eprintln!("Save preview divider: {error}");
+                        }
                     }
                 }
-            }
-        })?;
+            })?;
         prefs.writer = Some(Writer {
             sender: Some(sender),
             worker: Some(worker),
@@ -170,6 +183,44 @@ impl Preferences {
             repo.map(str::to_owned),
         ));
     }
+
+    pub(crate) fn forget_workspace(&mut self, workspace: &str) {
+        self.last_repos.remove(workspace);
+        if self.last_workspace.as_deref() == Some(workspace) {
+            self.last_workspace = None;
+        }
+        self.send(Change::ForgetWorkspace(workspace.to_owned()));
+    }
+}
+
+fn save_selection(
+    db: &mut Connection,
+    workspace: String,
+    repo: Option<String>,
+) -> rusqlite::Result<()> {
+    let transaction = db.transaction()?;
+    transaction.execute(
+        "INSERT OR REPLACE INTO workspace_history(workspace,repo) VALUES(?1,?2)",
+        (&workspace, repo),
+    )?;
+    transaction.execute(
+        "UPDATE workspace_selection SET workspace = ?1 WHERE singleton = 1",
+        [&workspace],
+    )?;
+    transaction.commit()
+}
+
+fn forget_workspace(db: &mut Connection, workspace: String) -> rusqlite::Result<()> {
+    let transaction = db.transaction()?;
+    transaction.execute(
+        "DELETE FROM workspace_history WHERE workspace = ?1",
+        [&workspace],
+    )?;
+    transaction.execute(
+        "UPDATE workspace_selection SET workspace = NULL WHERE singleton = 1 AND workspace = ?1",
+        [&workspace],
+    )?;
+    transaction.commit()
 }
 
 #[cfg(test)]
@@ -233,6 +284,27 @@ mod tests {
                 .as_deref(),
             Some("empty")
         );
+    }
+
+    #[test]
+    fn removing_the_active_workspace_keeps_other_repo_choices_and_restores_no_selection() {
+        let root = tempfile::tempdir().unwrap();
+        let catalog = root.path().join("catalog.db");
+        std::fs::File::create(&catalog).unwrap();
+        let layout = root.path().join("layout.db");
+        Connection::open(&layout).unwrap().execute_batch(
+            "CREATE TABLE workspace_history(visit INTEGER PRIMARY KEY, workspace TEXT NOT NULL UNIQUE, repo TEXT);
+             INSERT INTO workspace_history(workspace,repo) VALUES('other','beacon'),('removed','atlas');",
+        ).unwrap();
+        let mut prefs = Preferences::open(&layout, &catalog, None).unwrap();
+        assert_eq!(prefs.last_workspace.as_deref(), Some("removed"));
+        prefs.forget_workspace("removed");
+        drop(prefs);
+
+        let prefs = Preferences::open(&layout, &catalog, None).unwrap();
+        assert_eq!(prefs.last_workspace, None);
+        assert_eq!(prefs.last_repo("other"), Some("beacon"));
+        assert_eq!(prefs.last_repo("removed"), None);
     }
 
     #[test]

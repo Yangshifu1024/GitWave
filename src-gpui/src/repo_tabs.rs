@@ -1,5 +1,5 @@
 //! The repository tab strip keeps the active item in view and pages through overflow.
-use crate::{Workbench, commit_header, history::icon};
+use crate::{Workbench, commit_header, data, history::icon};
 use gitwave_core::domain::workspace::RepoStatus;
 use gpui_kit::{component::tooltip::Tooltip, prelude::*, *};
 use std::{collections::HashSet, path::Path, time::Instant};
@@ -33,6 +33,14 @@ impl RepoTabs {
 
     pub fn loaded(&mut self, index: usize) {
         self.visited.insert(index);
+    }
+
+    pub fn remove_workspace(&mut self, removed: usize) {
+        self.visited = self
+            .visited
+            .drain()
+            .filter_map(|index| data::workspace_index_after_removal(index, removed))
+            .collect();
     }
 
     fn move_to(&mut self, x: Pixels) {

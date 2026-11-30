@@ -1345,3 +1345,13 @@ Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端
 Linux 原版与 GPUI 均验证未选工作区时禁用 Rename、预填、取消、输入两侧空格并保存，以及切换工作区后按新名称返回。重启恢复工作区和 Atlas，SQLite 工作区 ID 与仓库引用保持一致，Atlas 的 HEAD、index 和工作树状态相同。GPUI 独立档案的操作保持稳定版数据库原校验值。共享表单回归覆盖 New 的创建、提交等待和重启恢复。[原版表单](linux-workspace-rename/tauri-confirmed-form.png) · [GPUI 保存后](linux-workspace-rename/gpui-workspace-renamed.png) · [GPUI 重启](linux-workspace-rename/gpui-restart-restored.png) · [回放数据](linux-workspace-rename/result.json)
 
 macOS 按活动工作区更新菜单可用性，实际平台验收待执行。Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、510 项 Core 测试和 32 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
+
+## 第一百七十二步 · 删除工作区并保留仓库
+
+Workspace 的 Delete 为活动工作区打开原版确认说明。确认按打开时的 ID 调用共享 Core，移除工作区及其仓库记录。成功后清空活动选择并保留其余工作区的会话和上次仓库。独立偏好表持久化空选择，已有预览偏好迁移后继续恢复原工作区。[确认框](../../../src-gpui/src/workspace_delete.rs) · [偏好](../../../src-gpui/src/preferences.rs)
+
+Linux 原版与 GPUI 的回放覆盖未选工作区、Esc 取消、确认、重启后的空选择，以及切回其他工作区时恢复 Aurora。SQLite 中仅移除了目标工作区和它的仓库引用。四个夹具仓库的文件校验值、HEAD、index、配置和工作树状态保持一致，GPUI 的稳定版数据库校验值也保持一致。[原版确认](linux-workspace-delete/tauri-confirm-form.png) · [GPUI 确认](linux-workspace-delete/gpui-confirm-form.png) · [重启后的选择](linux-workspace-delete/gpui-restart-no-selection.png) · [回放数据](linux-workspace-delete/result.json)
+
+额外用延迟响应的环回 HTTP 夹具在 Fetch 期间完成工作区删除，原仓库视图保持到同步正常收尾。服务返回失败后，操作历史记录结果并释放全局同步状态。macOS 和 Windows 的菜单、焦点和实际配置目录验收仍待执行。[同步收尾](linux-workspace-delete/gpui-fetch-finished-after-delete.png)
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、510 项 Core 测试和 33 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。

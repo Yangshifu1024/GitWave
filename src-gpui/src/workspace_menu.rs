@@ -1,7 +1,7 @@
 //! The action bar's workspace selector. GitWave's menu uses the document's
 //! keyboard navigation and shows the active workspace independently of focus.
 use crate::locale::matches_search_prefix as matches_query;
-use crate::{Workbench, commit_header::chinese_ui, history::icon};
+use crate::{Workbench, commit_header::chinese_ui, data, history::icon};
 use gitwave_core::domain::workspace::Workspace;
 use gpui_kit::{base::Popup, prelude::*, *};
 use std::time::{Duration, Instant};
@@ -50,6 +50,18 @@ impl WorkspaceMenu {
     pub(super) fn sort_by_last_update(&mut self, workspaces: &[Workspace]) {
         self.rows
             .sort_by_key(|(index, _)| std::cmp::Reverse(workspaces[*index].updated_at));
+    }
+
+    pub(super) fn remove_workspace(&mut self, removed: usize) {
+        self.rows.retain_mut(|(index, _)| {
+            if let Some(next) = data::workspace_index_after_removal(*index, removed) {
+                *index = next;
+                true
+            } else {
+                false
+            }
+        });
+        self.focused = None;
     }
 
     fn focus(&mut self, i: Option<usize>, window: &mut Window, cx: &mut App) {

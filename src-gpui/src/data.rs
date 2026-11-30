@@ -202,6 +202,10 @@ pub fn restored_repo(repos: &[RepoRef], target: Option<&str>) -> Option<usize> {
         .or_else(|| repos.iter().position(|r| r.status == RepoStatus::Active))
 }
 
+pub(crate) fn workspace_index_after_removal(index: usize, removed: usize) -> Option<usize> {
+    (index != removed).then_some(index - usize::from(index > removed))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

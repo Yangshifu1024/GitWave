@@ -50,6 +50,11 @@ enum SyncStatus {
 
 impl Global for SyncStatus {}
 
+#[derive(Default)]
+struct SyncOwners(Vec<AnyEntity>);
+
+impl Global for SyncOwners {}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SyncKind {
     Fetch,
@@ -79,6 +84,7 @@ pub fn init(cx: &mut App) {
     cx.set_global(OperationLog::default());
     cx.set_global(Notice::default());
     cx.set_global(SyncStatus::default());
+    cx.set_global(SyncOwners::default());
     cx.bind_keys([
         KeyBinding::new("tab", FocusClose, Some(HISTORY_HEADER)),
         KeyBinding::new("shift-tab", FocusClose, Some(HISTORY_HEADER)),
@@ -178,7 +184,14 @@ pub(crate) fn resume_sync(progress: SharedString, flag: CancelFlag, cx: &mut App
 
 pub fn end_sync(cx: &mut App) {
     *cx.global_mut::<SyncStatus>() = SyncStatus::Idle;
+    cx.global_mut::<SyncOwners>().0.clear();
     cx.refresh_windows();
+}
+
+pub(crate) fn retain_sync_owner(owner: AnyEntity, cx: &mut App) {
+    if is_sync_busy(cx) {
+        cx.global_mut::<SyncOwners>().0.push(owner);
+    }
 }
 
 pub fn sync_info(text: impl Into<SharedString>, cx: &mut App) {

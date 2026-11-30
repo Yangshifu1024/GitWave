@@ -46,6 +46,7 @@ mod stash_panel;
 mod status;
 mod tag_manager;
 mod ui;
+mod workspace_delete;
 mod workspace_edit;
 mod workspace_menu;
 
@@ -214,6 +215,54 @@ impl Workbench {
             self.menu.sort_by_last_update(&self.catalog.workspaces);
             cx.notify();
         }
+    }
+
+    fn workspace_removed(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(removed) = self
+            .catalog
+            .workspaces
+            .iter()
+            .position(|workspace| workspace.id == id)
+        else {
+            return;
+        };
+        let was_selected = self.workspace == Some(removed);
+        let restart_loading =
+            self.opening.is_some() && self.workspace.is_some_and(|index| index > removed);
+        if was_selected {
+            self.deactivate(cx);
+        }
+        if was_selected || restart_loading {
+            self.opening = None;
+        }
+        self.workspace = self
+            .workspace
+            .and_then(|index| data::workspace_index_after_removal(index, removed));
+        self.catalog.workspaces.remove(removed);
+        self.sessions = self
+            .sessions
+            .drain()
+            .filter_map(|((workspace, repo), view)| {
+                if let Some(index) = data::workspace_index_after_removal(workspace, removed) {
+                    Some(((index, repo), view))
+                } else {
+                    // An active operation still needs its owner to report and clear the status.
+                    status::retain_sync_owner(view.into(), cx);
+                    None
+                }
+            })
+            .collect();
+        self.menu.remove_workspace(removed);
+        self.tabs.remove_workspace(removed);
+        self.layout
+            .update(cx, |layout, _| layout.prefs.forget_workspace(id));
+        if cfg!(target_os = "macos") && was_selected {
+            workspace_edit::native_menu(false, cx);
+        }
+        if restart_loading && let Some(index) = self.workspace {
+            self.select_workspace(index, cx);
+        }
+        cx.notify();
     }
 
     fn deactivate(&mut self, cx: &mut Context<Self>) {
@@ -605,6 +654,12 @@ fn main() -> Result<()> {
                     window,
                     cx,
                     workspace_edit::open_rename,
+                );
+                register_workbench_action::<workspace_edit::DeleteWorkspace>(
+                    &workbench,
+                    window,
+                    cx,
+                    workspace_delete::open,
                 );
                 workbench
             })
