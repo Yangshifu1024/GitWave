@@ -124,7 +124,7 @@ impl Workbench {
         });
         let mut view = Self {
             auto_refresh,
-            updates: cx.new(|_| update_check::State::default()),
+            updates: cx.new(|cx| update_check::State::new(catalog.context.clone(), cx)),
             refresh_period: None,
             refresh_timer: None,
             workspace_refresh: HashSet::new(),

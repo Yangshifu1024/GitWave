@@ -1625,3 +1625,9 @@ Linux 回放使用实际发布清单确认 v0.12.2 显示已是最新版，并�
 为 History 提交列表、改动文件列表、文本 Diff 和共享图片 Diff 的可滚动区域绑定 GPUI Kit 滚动条。各区域使用自己的句柄和控件标识，溢出时常驻显示，无溢出时隐藏。提交和文本行继续使用虚拟列表。[History](../../../src-gpui/src/history.rs) · [文本 Diff](../../../src-gpui/src/diff.rs) · [图片 Diff](../../../src-gpui/src/image_diff.rs)
 
 Linux 回放用含 49 条提交、62 个改动文件、150 行文本和高图的测试仓库验证。滑块可以拖到最早提交、最后一个文件、最后一行和图片底部。文件列表与文本 Diff 独立滚动，选中短 Diff 后滑块隐藏。只读数据库副本的校验值一致。Linux `make check`、GPUI 格式检查、构建、Clippy 和 39 项测试通过。macOS 和 Windows 的桌面视觉对照待执行。[滑块显示](linux-history-scrollbars/gpui-graph-thumb-visible.png) · [文本末行](linux-history-scrollbars/gpui-diff-end.png) · [文件末项](linux-history-scrollbars/gpui-files-end.png) · [短 Diff](linux-history-scrollbars/gpui-short-diff.png) · [图片底部](linux-history-scrollbars/gpui-image-diff-end.png) · [最早提交](linux-history-scrollbars/gpui-last-commit.png) · [回放数据](linux-history-scrollbars/result.json)
+
+## 第二百一十五步 · GPUI 启动自动检查更新
+
+Settings → General → Updates 的自动检查开关默认开启。预览档案在自己的 `app_settings` 保存开关，只读目录入口在当前进程保存。启动读取设置，约三秒后检查。无更新和检查失败保持静默，迟到的启动请求结果不会覆盖手动检查。保存期间 Settings 显示保存中，完成后可再次关闭。有新版本时当前结果可在 Settings 查询，更新提示弹窗与签名安装留待后续。[检查与持久化](../../../src-gpui/src/update_check.rs) · [设置](../../../src-gpui/src/settings.rs)
+
+Linux 环回代理回放验证首次启动检查、失败静默、手动检查、关闭后重启不发请求，以及重新启用后只在下次启动检查。持有 SQLite 写锁时按 Esc 保留设置窗口，释放写锁并保存后可关闭，重启确认保存值。Linux `make check`、GPUI 格式检查、构建、Clippy 和 39 项测试通过。macOS 和 Windows 桌面回放待执行。[默认开关](linux-startup-update-check/gpui-initial-settings.png) · [保存等待](linux-startup-update-check/gpui-initial-waiting-for-save.png) · [保存后关闭](linux-startup-update-check/gpui-initial-closed-after-save.png) · [重启仍关闭](linux-startup-update-check/gpui-disabled-settings.png) · [重启恢复检查](linux-startup-update-check/gpui-restarted-enabled-background-failed.png) · [回放数据](linux-startup-update-check/result.json)

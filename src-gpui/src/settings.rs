@@ -140,7 +140,10 @@ pub(crate) fn open(
             dialog
                 .on_ok(|_, _, _| false)
                 .on_cancel(move |_, _, cx| {
-                    cancel.update(cx, |view, _| {
+                    cancel.update(cx, |view, cx| {
+                        if view.updates.read(cx).saving_preference() {
+                            return false;
+                        }
                         if view.write.is_some() {
                             view.close_on_success = true;
                             false
@@ -276,7 +279,33 @@ impl Settings {
             .flex_col()
             .gap_2()
             .child(section_heading(text("general.updates")))
+            .child(ui::checkbox(
+                "auto-update-toggle",
+                text("general.autoUpdateCheckbox"),
+                updates.auto_update,
+                cx.listener(|view, enabled: &bool, _, cx| {
+                    view.updates
+                        .update(cx, |updates, cx| updates.set_auto_update(*enabled, cx));
+                }),
+            ))
             .child(hint_text(text("general.updatesHint")))
+            .when(updates.saving_preference(), |section| {
+                section.child(
+                    div()
+                        .id("auto-update-saving")
+                        .role(Role::Status)
+                        .child(hint_text(locale::label("Saving…", "保存中…"))),
+                )
+            })
+            .when_some(updates.preference_error.as_ref(), |section, error| {
+                section.child(
+                    div()
+                        .id("auto-update-error")
+                        .role(Role::Alert)
+                        .text_color(rgb(0xc23d43))
+                        .child(locale::app_error(error)),
+                )
+            })
             .child(
                 div()
                     .flex()
@@ -406,7 +435,11 @@ impl Settings {
                         cx,
                     );
                 }
-                if view.write.is_none() && std::mem::take(&mut view.close_on_success) && succeeded {
+                if view.write.is_none()
+                    && std::mem::take(&mut view.close_on_success)
+                    && succeeded
+                    && !view.updates.read(cx).saving_preference()
+                {
                     view.closing = true;
                     window.close_dialog(cx);
                 }

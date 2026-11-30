@@ -1,13 +1,19 @@
 //! Release checks and their shared state across Settings sessions.
 use crate::{Workbench, about, native_runtime};
 use anyhow::{Context as _, Result, ensure};
-use gitwave_core::infrastructure::external_tools;
+use gitwave_core::{
+    application::AppContext,
+    domain::error::AppError,
+    infrastructure::{external_tools, persistence::AppSettingsRepository},
+};
 use gpui_kit::*;
 use semver::Version;
 use std::time::Duration;
 
 const RELEASES: &str = "https://github.com/Yangshifu1024/GitWave/releases/latest";
 const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
+const AUTO_UPDATE: &str = "auto_update";
+const STARTUP_DELAY: Duration = Duration::from_secs(3);
 
 actions!(update_check, [Check]);
 
@@ -21,8 +27,12 @@ pub(crate) enum Status {
     Failed(String),
 }
 
-#[derive(Default)]
 pub(crate) struct State {
+    core: AppContext,
+    pub auto_update: bool,
+    saved_auto_update: bool,
+    pub preference_error: Option<AppError>,
+    preference_write: Option<Task<()>>,
     pub status: Status,
     pub release_link_error: Option<String>,
     pub opening_release_link: bool,
@@ -35,6 +45,80 @@ pub(crate) fn from_menu(owner: &Entity<Workbench>, window: &mut Window, cx: &mut
 }
 
 impl State {
+    pub(crate) fn new(core: AppContext, cx: &mut Context<Self>) -> Self {
+        let preference = core
+            .app_settings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(AUTO_UPDATE);
+        let auto_update =
+            preference.as_ref().ok().and_then(|value| value.as_deref()) != Some("false");
+        // The stored preference is sampled once per launch.
+        if auto_update {
+            let timer = cx.background_executor().timer(STARTUP_DELAY);
+            cx.spawn(async move |state, cx| {
+                timer.await;
+                _ = state.update(cx, |state, cx| {
+                    if matches!(state.status, Status::Idle) {
+                        state.start_check(true, cx);
+                    }
+                });
+            })
+            .detach();
+        }
+        Self {
+            core,
+            auto_update,
+            saved_auto_update: auto_update,
+            preference_error: preference.err(),
+            preference_write: None,
+            status: Status::Idle,
+            release_link_error: None,
+            opening_release_link: false,
+        }
+    }
+
+    pub(crate) fn set_auto_update(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.auto_update = enabled;
+        self.preference_error = None;
+        self.save_auto_update(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn saving_preference(&self) -> bool {
+        self.preference_write.is_some()
+    }
+
+    fn save_auto_update(&mut self, cx: &mut Context<Self>) {
+        if self.preference_write.is_some() || self.auto_update == self.saved_auto_update {
+            return;
+        }
+        let enabled = self.auto_update;
+        let core = self.core.clone();
+        let write = cx.background_executor().spawn(async move {
+            core.app_settings
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .set(AUTO_UPDATE, if enabled { "true" } else { "false" })
+        });
+        self.preference_write = Some(cx.spawn(async move |state, cx| {
+            let result = write.await;
+            _ = state.update(cx, |state, cx| {
+                state.preference_write = None;
+                match result {
+                    Ok(()) => state.saved_auto_update = enabled,
+                    Err(error) if state.auto_update == enabled => {
+                        state.auto_update = state.saved_auto_update;
+                        state.preference_error = Some(error);
+                    }
+                    Err(_) => {}
+                }
+                state.save_auto_update(cx);
+                cx.notify();
+            });
+        }));
+    }
+
     pub(crate) fn check(&mut self, cx: &mut Context<Self>) {
         if matches!(self.status, Status::Checking) {
             return;
@@ -42,6 +126,10 @@ impl State {
         self.release_link_error = None;
         self.status = Status::Checking;
         cx.notify();
+        self.start_check(false, cx);
+    }
+
+    fn start_check(&self, silent: bool, cx: &mut Context<Self>) {
         cx.spawn(async move |state, cx| {
             let result = match native_runtime::runtime() {
                 Ok(runtime) => match runtime.spawn(check_release()).await {
@@ -51,6 +139,14 @@ impl State {
                 Err(error) => Err(anyhow::anyhow!("{error}")),
             };
             _ = state.update(cx, |state, cx| {
+                if silent {
+                    // A manual check owns the visible state once it starts.
+                    if let (Status::Idle, Ok(Some(version))) = (&state.status, result) {
+                        state.status = Status::Available(version);
+                        cx.notify();
+                    }
+                    return;
+                }
                 state.status = match result {
                     Ok(Some(version)) => Status::Available(version),
                     Ok(None) => Status::Current,
