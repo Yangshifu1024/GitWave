@@ -1653,3 +1653,9 @@ Linux X11 客户端装饰回放通过拖动、双击最大化与还原、按钮�
 预览包使用独立包名 `gitwave-gpui-preview` 和桌面标识 `desktop.gitwave.work.gpui-preview`。启动器用包内路径执行 `gitwave-gpui --preview-profile`。脚本按本机构建架构生成依赖和权限，随包附上日期数据、字体、图标和已核对的组件许可。GPUI preview 工作流配置了 Linux release 构建及 DEB 产物上传。运行文档注明仓库文件选择器需要对应的桌面 portal 后端。[打包脚本](../../../src-gpui/packaging/build-deb.sh) · [CI](../../../.github/workflows/gpui-preview.yml) · [运行文档](../../../src-gpui/README.md)
 
 Debian 13 amd64 用 debug 构建验过包元数据、桌面文件和安装路径。桌面回放将启动器的安装路径映射到解包目录，从该入口打开预览并经 File → Exit 退出。新预览 SQLite 通过 `quick_check`，稳定版数据库校验值一致。Linux `make check` 通过。release 产物、实际安装和发行签名交付待验收。[启动截图](linux-deb-preview/packaged-workbench.png) · [退出菜单](linux-deb-preview/packaged-exit.png) · [回放数据](linux-deb-preview/result.json)
+
+## 第二百二十步 · Linux 预览包升级与回退演练
+
+在隔离的 dpkg 根目录安装 `0.12.2~gpui1`，升级到 `0.12.2~gpui2`，再回退到 `0.12.2~gpui1`。每次核对包状态和实际解包的修订标记。两个测试包使用同一 debug 二进制和当前 UID/GID，以便在无 root 环境运行包事务。临时根的依赖由宿主运行环境提供。[回放数据](linux-deb-package-cycle/result.json)
+
+升级和回退后的预览均能打开已有工作区。预览工作区、仓库路径和自动检查开关保持一致，SQLite 完整性检查通过。移除包后，执行文件随包移除，预览档案仍保留。稳定版数据库校验值一致。真实 release 包的系统安装、应用数据迁移和签名发布仍待验收。[升级前](linux-deb-package-cycle/before-upgrade-saved-workspace.png) · [升级后](linux-deb-package-cycle/after-upgrade-saved-workspace.png) · [回退后](linux-deb-package-cycle/after-downgrade-saved-workspace.png)
