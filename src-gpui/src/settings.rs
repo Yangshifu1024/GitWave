@@ -9,8 +9,10 @@ use gitwave_core::{
 };
 use gpui_kit::{
     component::{
-        WindowExt,
+        Sizable, WindowExt,
+        button::{Button, ButtonVariants},
         input::{Input, InputEvent, InputState},
+        menu::{DropdownMenu, PopupMenuItem},
     },
     prelude::*,
     *,
@@ -29,6 +31,20 @@ pub(crate) fn init(cx: &mut App) {
         Open,
         None,
     )]);
+}
+
+pub(crate) fn file_menu(focus: &FocusHandle) -> impl IntoElement + use<> {
+    let focus = focus.clone();
+    Button::new("file-application-menu")
+        .small()
+        .ghost()
+        .track_focus(&focus)
+        .label(locale::menu("menus.file"))
+        .dropdown_menu(move |menu, _, _| {
+            menu.action_context(focus.clone()).item(
+                PopupMenuItem::new(locale::menu("file.settings.label")).action(Box::new(Open)),
+            )
+        })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

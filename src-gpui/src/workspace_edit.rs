@@ -39,7 +39,7 @@ fn create_label() -> &'static str {
     locale::menu("workspace.new.label")
 }
 
-pub(crate) fn native_menu(has_workspace: bool, cx: &App) {
+pub(crate) fn native_menu(has_workspace: bool, editable: bool, cx: &App) {
     let mut menus: Vec<_> = cx
         .get_menus()
         .unwrap_or_default()
@@ -48,6 +48,19 @@ pub(crate) fn native_menu(has_workspace: bool, cx: &App) {
         .collect();
     if menus.is_empty() {
         menus.push(Menu::new("GitWave"));
+    }
+    let app_menu = &mut menus[0];
+    if !app_menu.items.iter().any(|item| {
+        matches!(item, MenuItem::Action { action, .. } if action.as_any().is::<crate::settings::Open>())
+    }) {
+        app_menu.items.insert(
+            0,
+            MenuItem::action(locale::menu("app.settings"), crate::settings::Open),
+        );
+    }
+    if !editable {
+        cx.set_menus(menus);
+        return;
     }
     let workspace = Menu::new(menu_title()).items([
         MenuItem::action(create_label(), NewWorkspace),

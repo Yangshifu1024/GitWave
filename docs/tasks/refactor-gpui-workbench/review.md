@@ -1575,3 +1575,9 @@ Linux 回放通过空工作台、当前仓库的两条远程、忙时本地刷�
 ## 第二百零四步 · 原版 File 菜单的 Settings 入口基准
 
 Linux 1200 × 920 回放在未选择工作区时打开 File。菜单依次显示 Settings、About、Check for Updates 和 Exit，Settings 行带 `Ctrl+,` 快捷键提示。用鼠标选择 Settings 后进入 General，按 Esc 关闭，再从 File 打开时仍显示 General。[File 菜单](linux-file-settings-baseline/tauri-file-menu.png) · [打开设置](linux-file-settings-baseline/tauri-general.png) · [重开](linux-file-settings-baseline/tauri-general-reopened.png) · [回放数据](linux-file-settings-baseline/result.json)
+
+## 第二百零五步 · GPUI 菜单中的 Settings
+
+Windows 和 Linux 的 File 菜单使用现有 Settings 动作。macOS 在应用菜单中登记 Settings，保留 GPUI 已有的系统菜单项；动作防重复登记。菜单入口、快捷键和命令面板打开同一设置窗口。独立预览档案和只读数据库入口均提供 Settings。[原生菜单](../../../src-gpui/src/workspace_edit.rs) · [工作台入口](../../../src-gpui/src/main.rs)
+
+Linux 桌面回放在两个档案中通过鼠标菜单、键盘菜单、Esc 关闭、重开返回 General 和直接使用设置快捷键。核对了稳定版数据库与只读副本的校验值。原有工作区菜单回放、GPUI 格式检查、构建、Clippy 和 37 项测试通过。About、Check for Updates、Exit 以及菜单的三平台对照留待后续。[File 菜单](linux-file-settings/gpui-initial-file-menu.png) · [重开 General](linux-file-settings/gpui-reopened-general.png) · [只读档案](linux-file-settings/copied-reopened-general.png) · [回放数据](linux-file-settings/result.json)

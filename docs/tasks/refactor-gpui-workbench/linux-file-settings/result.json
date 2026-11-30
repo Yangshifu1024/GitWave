@@ -1,0 +1,18 @@
+{
+  "private_preview": {
+    "file_menu_opens_settings_before_workspace_selection": true,
+    "keyboard_menu_activation": true,
+    "escape_dismisses_settings": true,
+    "settings_reopen_on_general": true,
+    "direct_shortcut_still_works": true
+  },
+  "copied_profile": {
+    "file_menu_opens_settings_before_workspace_selection": true,
+    "keyboard_menu_activation": true,
+    "escape_dismisses_settings": true,
+    "settings_reopen_on_general": true,
+    "direct_shortcut_still_works": true
+  },
+  "stable_database_unchanged": true,
+  "copied_database_unchanged": true
+}

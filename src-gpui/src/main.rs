@@ -81,6 +81,7 @@ struct Workbench {
     refresh_presence: Option<Task<()>>,
     workbench_focus: FocusHandle,
     refresh_key_down: bool,
+    file_action_focus: FocusHandle,
     menu: workspace_menu::WorkspaceMenu,
     workspace_action_focus: FocusHandle,
     repository_action_focus: FocusHandle,
@@ -124,6 +125,7 @@ impl Workbench {
             refresh_presence: None,
             workbench_focus: cx.focus_handle(),
             refresh_key_down: false,
+            file_action_focus: cx.focus_handle(),
             sections: Default::default(),
             tabs: Default::default(),
             menu: workspace_menu::WorkspaceMenu::new(catalog.workspaces.len(), cx),
@@ -155,7 +157,7 @@ impl Workbench {
         self.tabs.enter(index);
         let had_workspace = self.workspace.replace(index).is_some();
         if cfg!(target_os = "macos") && self.catalog.editable && !had_workspace {
-            workspace_edit::native_menu(true, cx);
+            workspace_edit::native_menu(true, true, cx);
         }
         let ws = &self.catalog.workspaces[index];
         let target = self
@@ -349,7 +351,7 @@ impl Workbench {
         self.layout
             .update(cx, |layout, _| layout.prefs.forget_workspace(id));
         if cfg!(target_os = "macos") && was_selected {
-            workspace_edit::native_menu(false, cx);
+            workspace_edit::native_menu(false, true, cx);
         }
         if restart_loading && let Some(index) = self.workspace {
             self.select_workspace(index, cx);
@@ -586,6 +588,9 @@ impl Render for Workbench {
             .flex_none()
             .border_b_1()
             .border_color(rgb(0xdbdbdd))
+            .when(!cfg!(target_os = "macos"), |bar| {
+                bar.child(settings::file_menu(&self.file_action_focus))
+            })
             .when(self.catalog.editable && !cfg!(target_os = "macos"), |bar| {
                 bar.child(workspace_edit::menu(
                     &self.workspace_action_focus,
@@ -849,8 +854,8 @@ fn main() -> Result<()> {
             workspace_menu::init(cx);
             command_palette::init(cx);
             settings::init(cx);
-            if cfg!(target_os = "macos") && catalog.editable {
-                workspace_edit::native_menu(false, cx);
+            if cfg!(target_os = "macos") {
+                workspace_edit::native_menu(false, catalog.editable, cx);
             }
             fonts::register(cx).expect("register bundled workbench fonts");
             gpui_kit::component::Theme::global_mut(cx).colors.overlay = hsla(0., 0., 0., 0.38);
