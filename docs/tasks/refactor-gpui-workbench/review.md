@@ -1941,3 +1941,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：主仓库 `/tmp/gw-wt-repo` 在 `main`，另有链接工作树 `replay-wt` 在 `/tmp/gw-wt-out/linked`。Workspace 里只有主仓库。切换应把该路径加入 Workspace 并激活。移除应删掉 git worktree 和目录，但不删 Workspace 条目。
 
 结果：主工作树一行只有蓝色 main 标记，没有切换和移除图标。replay-wt 一行有两个图标。点在切换图标正中没有反应。指针再往下一点后，标签栏出现 linked 并处于选中，历史页标题变成 replay-wt，分支 replay-wt 标着 HEAD，变更数从 1 变成 0。档案新增 `/tmp/gw-wt-out/linked`。点回 seed 标签后，HEAD 回到 main，变更数回到 1，replay-wt 一行仍在。点移除图标后，`git worktree list` 只剩主工作树，`/tmp/gw-wt-out/linked` 目录不存在，侧栏列表收起。linked 标签还在，档案里的仓库行也还在，状态仍是 active，这次没有标成 Missing。分支 replay-wt 还在。已在 Workspace 中的路径直接打开，以及丢失条目不挡住后面的检出，这次没有在桌面点开。[切换前](linux-worktree-sidebar-replay/before.png) · [已切换](linux-worktree-sidebar-replay/switched.png) · [回到主仓库](linux-worktree-sidebar-replay/back.png) · [已移除](linux-worktree-sidebar-replay/removed.png)
+
+## 第二百五十八步 · 点开侧栏恢复面板并创建恢复分支
+
+场景：测试仓库的 reflog 只有初始提交 `eaeb70e seed`。打开侧栏 Recovery，应看到 HEAD 范围和这一条记录。选中后可以创建恢复分支。默认名称是 `recovery-` 加上提交的前七位。创建后 HEAD 仍停在 `main`。
+
+结果：Recovery 默认收起。点在标题上之后，范围按钮是选中的 HEAD 和 main，列表有一行 “Initial commit”，时间是 11/30/2026, 6:56:46 PM。点这一行后高亮，详情是 “Initial commit · commit (initial): seed”，下面有 Recovery branch、Reset branch here 和 AI explain。点 Recovery branch 打开 “Create recovery branch”，说明是 “Branch the current state at eaeb70e so the commits stay reachable.”，输入框预填 `recovery-eaeb70e`。点在 Create branch 文字上没有提交。指针再往下一点后对话框关闭，状态栏显示 Recovery branch "recovery-eaeb70e" created，分支列表从 LOCAL (2) 变成 LOCAL (3)，历史里的 main 从 +1 变成 +2。`git branch` 多出 `recovery-eaeb70e`，指向 `eaeb70e3c5248fdd876fa3b3c60d60080ecad717`。HEAD 仍是 main，提交历史没有新提交，未跟踪的 `.gitattributes` 还在。没有点 main 范围，没有点 Reset branch here，也没有点 AI explain。[已展开](linux-reflog-replay/opened.png) · [已选中](linux-reflog-replay/selected.png) · [创建对话框](linux-reflog-replay/dialog.png) · [已创建](linux-reflog-replay/created.png)
