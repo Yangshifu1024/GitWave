@@ -1032,7 +1032,10 @@ impl Panel {
         &mut self,
         request: branch_metadata::Request,
         cx: &mut Context<Self>,
-    ) -> Option<Task<gitwave_core::domain::error::Result<branch_metadata::WriteOutcome>>> {
+    ) -> Option<(
+        Repository,
+        Task<gitwave_core::domain::error::Result<branch_metadata::WriteOutcome>>,
+    )> {
         if !self.checkout_idle()
             || !self
                 .owner
@@ -1044,10 +1047,11 @@ impl Panel {
         self.writing = true;
         cx.notify();
         let target = self.target.clone();
-        Some(
-            cx.background_executor()
-                .spawn(async move { request.apply(&target) }),
-        )
+        let operation_target = target.clone();
+        let task = cx
+            .background_executor()
+            .spawn(async move { request.apply(&operation_target) });
+        Some((target, task))
     }
 
     pub(crate) fn finish_metadata_write(

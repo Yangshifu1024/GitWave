@@ -32,9 +32,7 @@ use gitwave_core::{
     },
     domain::{
         error::AppError,
-        error_codes::git::{
-            DELETE_REMOTE_CHANGED, FETCH_AUTH_FAILED, PUSH_AUTH_FAILED, SYNC_CANCELLED,
-        },
+        error_codes::git::{DELETE_REMOTE_CHANGED, SYNC_CANCELLED},
         stash::{StashAction, StashEntry},
         working_copy::{FileChange, FileStatusKind, WorkingCopy},
     },
@@ -1329,29 +1327,13 @@ impl RepoView {
                 None
             }
             Err(error) => {
-                if can_prompt
-                    && let AppError::Credential {
-                        code: FETCH_AUTH_FAILED | PUSH_AUTH_FAILED,
-                        params,
-                        ..
-                    } = &error
-                {
-                    let param = |name| {
-                        params
-                            .iter()
-                            .find(|(key, _)| *key == name)
-                            .map(|(_, value)| value.clone())
-                    };
-                    if let (Some(remote), Some(origin)) =
-                        (param("remote"), param("credential_origin"))
-                    {
-                        if self.poll.is_none() {
-                            self.record_sync_auth_cancelled(operation, cx);
-                            return None;
-                        }
-                        status::await_sync_credentials(cx);
-                        return Some(SyncDialog::Credentials { remote, origin });
+                if can_prompt && let Some((remote, origin)) = crate::fetch_auth::challenge(&error) {
+                    if self.poll.is_none() {
+                        self.record_sync_auth_cancelled(operation, cx);
+                        return None;
                     }
+                    status::await_sync_credentials(cx);
+                    return Some(SyncDialog::Credentials { remote, origin });
                 }
                 status::record(&self.target, &self.label, operation, false, cx);
                 if !show_notice {

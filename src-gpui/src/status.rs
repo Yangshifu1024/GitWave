@@ -171,6 +171,11 @@ pub fn await_sync_credentials(cx: &mut App) {
     cx.refresh_windows();
 }
 
+pub(crate) fn resume_sync(progress: SharedString, flag: CancelFlag, cx: &mut App) {
+    *cx.global_mut::<SyncStatus>() = SyncStatus::Running(progress, Some(flag));
+    cx.refresh_windows();
+}
+
 pub fn end_sync(cx: &mut App) {
     *cx.global_mut::<SyncStatus>() = SyncStatus::Idle;
     cx.refresh_windows();

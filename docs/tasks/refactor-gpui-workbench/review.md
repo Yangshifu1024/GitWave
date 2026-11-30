@@ -1269,3 +1269,13 @@ Core 在本地删除前按跟踪引用归属准备文件、Git、SSH 和 HTTP(S)
 原版 Linux 桌面回放勾选同时删除远程分支。本地引用在服务器发出认证提示前已删除。取消认证保留远程及跟踪引用，输入凭据成功时一并删除。另用本地文件 fetch 与独立 HTTP push 地址回放，原版重试仍未向 push 服务提供凭据。新 Core 绑定实际 push 地址，侧栏认证调度随后接入。[原版确认框](linux-sidebar-network-delete-baseline/tauri-confirmation.png) · [原版认证](linux-sidebar-network-delete-baseline/tauri-authentication.png) · [原版分离地址错误](linux-sidebar-network-delete-baseline/tauri-distinct-push-auth-error.png) · [回放数据](linux-sidebar-network-delete-baseline/result.json)
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、503 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
+
+## 第一百六十四步 · 从侧栏同时删除本地和网络远程分支
+
+侧栏勾选项使用确认前准备的对应分支序列。本地分支只删除一次。文件与网络远程按序执行，认证提示仅对当前远程打开，输入凭据后继续同一确认计划。认证取消或错误保留已完成的本地删除，并在状态栏说明部分完成。关闭忙碌的确认框会发出远程取消信号，已发送的操作仍等待实际结果。[GPUI 确认框](linux-sidebar-network-delete-gpui/gpui-confirmation.png) · [GPUI 认证](linux-sidebar-network-delete-gpui/gpui-authentication.png) · [远程调度](../../../src-gpui/src/branch_metadata/remote_batch.rs)
+
+Linux 1200 × 920 的取消认证与成功删除结果和原版一致。额外回放覆盖混合文件和 HTTP 对应分支、单独文件远程、不同 fetch 和 push 地址、错误凭据及认证期间远端改指。混合回放在认证前确认文件分支已删除，重试时服务器只收到一次授权删除请求。延迟 HTTP 仓库发现时分别用 Cancel 和 Esc 关闭确认，随后放行服务器，两组均只有发现请求，远端分支及跟踪引用均保留。预览数据库、HEAD、index 和工作树保持原状态。[成功结果](linux-sidebar-network-delete-gpui/gpui-deleted.png) · [认证取消](linux-sidebar-network-delete-gpui/gpui-auth-cancelled.png) · [过期提示](linux-sidebar-network-delete-gpui/gpui-stale-result.png) · [执行中取消](linux-sidebar-network-delete-gpui/gpui-cancelled-in-flight.png) · [回放数据](linux-sidebar-network-delete-gpui/result.json)
+
+勾选项、遮罩与提示的样式及 macOS、Windows 实机对照留在验收阶段。外部 SSH 认证方式和系统凭据回退提示仍待跨平台验证。
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、503 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。

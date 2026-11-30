@@ -1,6 +1,12 @@
 //! One-time credential recovery for a remote that challenged a Fetch.
 use crate::{locale::auth_prompt as text, ui};
-use gitwave_core::infrastructure::git::credentials::InlineAuth;
+use gitwave_core::{
+    domain::{
+        error::AppError,
+        error_codes::git::{FETCH_AUTH_FAILED, PUSH_AUTH_FAILED},
+    },
+    infrastructure::git::credentials::InlineAuth,
+};
 use gpui_kit::{
     component::{
         WindowExt,
@@ -11,7 +17,25 @@ use gpui_kit::{
     *,
 };
 
-type ResultHandler = Box<dyn Fn(Option<InlineAuth>, &mut Window, &mut App)>;
+type ResultHandler = Box<dyn FnOnce(Option<InlineAuth>, &mut Window, &mut App)>;
+
+pub(crate) fn challenge(error: &AppError) -> Option<(String, String)> {
+    let AppError::Credential {
+        code: FETCH_AUTH_FAILED | PUSH_AUTH_FAILED,
+        params,
+        ..
+    } = error
+    else {
+        return None;
+    };
+    let param = |name| {
+        params
+            .iter()
+            .find(|(key, _)| *key == name)
+            .map(|(_, value)| value.clone())
+    };
+    Some((param("remote")?, param("credential_origin")?))
+}
 
 pub(crate) struct Prompt(Entity<Form>);
 
@@ -26,7 +50,7 @@ pub(crate) fn open(
     remote: &str,
     window: &mut Window,
     cx: &mut App,
-    on_result: impl Fn(Option<InlineAuth>, &mut Window, &mut App) + 'static,
+    on_result: impl FnOnce(Option<InlineAuth>, &mut Window, &mut App) + 'static,
 ) -> Prompt {
     let description = text("description").replace("{{remote}}", remote);
     let close = cx.focus_handle();

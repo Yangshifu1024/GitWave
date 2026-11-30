@@ -4,13 +4,14 @@ use gitwave_core::{
     application::{
         branch_create::{CreatePlan, create_prepared, prepare_create},
         branch_delete::{
-            DeletePlan, FileRemoteDeletePlan, delete_prepared, delete_prepared_file_remote,
-            prepare_delete, prepare_file_remote_deletions,
+            BranchRemoteDeletePlans, DeletePlan, delete_prepared, prepare_branch_remote_deletions,
+            prepare_delete,
         },
         branch_rename::{RenamePlan, prepare_rename, rename_prepared},
         branch_tracking::{TrackingPlan, keep_tracking, prepare_tracking, set_tracking},
     },
     domain::error::{AppError, Result},
+    infrastructure::git::{credentials::CredentialStorageOutcome, remote::CancelFlag},
 };
 use gpui_kit::{
     component::{
@@ -21,9 +22,10 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use std::sync::Arc;
+use std::sync::{Arc, atomic::Ordering};
 
 mod delete;
+mod remote_batch;
 mod upstreams;
 use upstreams::{Choice, Upstreams};
 
@@ -46,14 +48,14 @@ pub enum Plan {
 
 pub struct Deletion {
     local: DeletePlan,
-    remote: Option<FileRemoteDeletePlan>,
+    remote: Option<BranchRemoteDeletePlans>,
 }
 
 impl Deletion {
     fn can_delete_all(&self) -> bool {
         self.remote
             .as_ref()
-            .is_some_and(FileRemoteDeletePlan::can_delete_all)
+            .is_some_and(BranchRemoteDeletePlans::can_delete_all)
     }
 }
 
@@ -92,7 +94,7 @@ impl Kind {
             Self::Tracking => prepare_tracking(core, workspace, repo, name).map(Plan::Tracking),
             Self::Delete => {
                 let local = prepare_delete(core, workspace, repo, name)?;
-                let remote = prepare_file_remote_deletions(core, &local).ok();
+                let remote = prepare_branch_remote_deletions(core, &local).ok();
                 Ok(Plan::Delete(Arc::new(Deletion { local, remote })))
             }
         }
@@ -109,12 +111,14 @@ pub(crate) enum Request {
 #[derive(Default)]
 pub(crate) struct WriteOutcome {
     remote_deleted: bool,
+    remote_cancelled: bool,
     remote_error: Option<AppError>,
+    credential_storage: Option<CredentialStorageOutcome>,
 }
 
 impl WriteOutcome {
     pub fn is_partial(&self) -> bool {
-        self.remote_error.is_some()
+        self.remote_cancelled || self.remote_error.is_some()
     }
 }
 
@@ -130,22 +134,7 @@ impl Request {
             Self::Tracking(plan, Choice::Remote(name)) => {
                 set_tracking(&target.core, plan, Some(name))
             }
-            Self::Delete(plan, delete_remote) => {
-                delete_prepared(&target.core, &plan.local)?;
-                let mut outcome = WriteOutcome::default();
-                if *delete_remote && let Some(remote) = &plan.remote {
-                    for name in remote.counterparts() {
-                        match delete_prepared_file_remote(&target.core, remote, name, None) {
-                            Ok(()) => outcome.remote_deleted = true,
-                            Err(error) => {
-                                outcome.remote_error = Some(error);
-                                break;
-                            }
-                        }
-                    }
-                }
-                return Ok(outcome);
-            }
+            Self::Delete(plan, _) => delete_prepared(&target.core, &plan.local),
         }
         .map(|()| WriteOutcome::default())
     }
@@ -229,6 +218,8 @@ struct Form {
     confirm: FocusHandle,
     open: bool,
     writing: bool,
+    authentication: Option<crate::fetch_auth::Prompt>,
+    remote_cancel: Option<CancelFlag>,
     error: Option<String>,
 }
 
@@ -298,7 +289,8 @@ pub fn open(panel: &Entity<Panel>, plan: Plan, window: &mut Window, cx: &mut App
         cx.observe_in(panel, window, |form: &mut Form, panel, window, cx| {
             if form.open && !panel.read(cx).is_active() {
                 let switched = window.focused(cx).filter(|focus| {
-                    !form.scope.contains_focused(window, cx)
+                    form.authentication.is_none()
+                        && !form.scope.contains_focused(window, cx)
                         && *focus != form.close
                         && *focus != form.heading
                 });
@@ -319,6 +311,8 @@ pub fn open(panel: &Entity<Panel>, plan: Plan, window: &mut Window, cx: &mut App
             confirm: cx.focus_handle(),
             open: true,
             writing: false,
+            authentication: None,
+            remote_cancel: None,
             error: None,
         }
     });
@@ -363,7 +357,10 @@ pub fn open(panel: &Entity<Panel>, plan: Plan, window: &mut Window, cx: &mut App
                 })
             }))
             .on_close(move |_, _, cx| {
-                dismissed.update(cx, |form, _| form.open = false);
+                dismissed.update(cx, |form, _| {
+                    form.cancel_remote_work();
+                    form.open = false;
+                });
             })
             .child(form.clone())
     });
@@ -371,9 +368,22 @@ pub fn open(panel: &Entity<Panel>, plan: Plan, window: &mut Window, cx: &mut App
 }
 
 impl Form {
+    fn cancel_remote_work(&self) {
+        if let Some(cancel) = &self.remote_cancel {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open = false;
-        window.close_dialog(cx);
+        if let Some(prompt) = self.authentication.take() {
+            window.defer(cx, move |window, cx| {
+                prompt.cancel(window, cx);
+                window.close_dialog(cx);
+            });
+        } else {
+            window.close_dialog(cx);
+        }
     }
 
     fn can_confirm(&self, cx: &App) -> bool {
@@ -417,7 +427,7 @@ impl Form {
                 Request::Delete(plan.clone(), *checked && plan.can_delete_all())
             }
         };
-        let Some(task) = self
+        let Some((target, task)) = self
             .panel
             .update(cx, |panel, cx| {
                 panel.start_metadata_write(request.clone(), cx)
@@ -431,25 +441,61 @@ impl Form {
         self.error = None;
         self.set_picker_disabled(true, cx);
         cx.notify();
+        let delete_remote = matches!(request, Request::Delete(_, true));
+        let cancel = if delete_remote {
+            status::begin_sync(locale::sync("deletingBranch").into(), cx)
+        } else {
+            None
+        };
+        self.remote_cancel = cancel.clone();
 
         let panel = self.panel.clone();
         cx.spawn_in(window, async move |owner, cx| {
-            let result = task.await;
+            let mut result = task.await;
+            if let Some(cancel) = cancel {
+                if let Ok(outcome) = &mut result {
+                    remote_batch::execute(&target, &request, outcome, &cancel, &owner, cx).await;
+                }
+                _ = cx.update(|_, cx| status::end_sync(cx));
+            } else if delete_remote && let Ok(outcome) = &mut result {
+                outcome.remote_cancelled = true;
+            }
             let notice = match &result {
                 Ok(outcome) => {
-                    let message = request.success(outcome);
-                    Some(match &outcome.remote_error {
-                        Some(error) => (format!("{message} · {}", locale::app_error(error)), false),
-                        None => (message, true),
-                    })
+                    let mut parts = vec![request.success(outcome)];
+                    if outcome.remote_cancelled {
+                        parts.push(locale::sync("cancelled").to_owned());
+                    }
+                    if let Some(error) = &outcome.remote_error {
+                        parts.push(locale::app_error(error));
+                    }
+                    let credential_notice = match outcome.credential_storage {
+                        Some(CredentialStorageOutcome::Fallback) => Some("credentialFallback"),
+                        Some(CredentialStorageOutcome::Failed) => Some("credentialSaveFailed"),
+                        _ => None,
+                    };
+                    if let Some(key) = credential_notice {
+                        parts.push(locale::sync(key).to_owned());
+                    }
+                    let success = outcome.remote_error.is_none()
+                        && !matches!(
+                            outcome.credential_storage,
+                            Some(CredentialStorageOutcome::Failed)
+                        );
+                    Some((
+                        parts.join(" · "),
+                        success,
+                        outcome.remote_cancelled && success,
+                    ))
                 }
                 Err(error) if matches!(request, Request::Tracking(..) | Request::Delete(..)) => {
-                    Some((locale::app_error(error), false))
+                    Some((locale::app_error(error), false, false))
                 }
                 Err(_) => None,
             };
             _ = owner.update_in(cx, |form, window, cx| {
                 form.writing = false;
+                form.remote_cancel = None;
                 form.set_picker_disabled(false, cx);
                 if form.open {
                     match &result {
@@ -468,9 +514,13 @@ impl Form {
                 _ = panel.update(cx, |panel, cx| {
                     panel.finish_metadata_write(&request, &result, window, cx);
                     if panel.is_active()
-                        && let Some((message, success)) = notice
+                        && let Some((message, success, cancelled)) = notice
                     {
-                        status::notice(message, success, cx);
+                        if cancelled {
+                            status::inform(message, cx);
+                        } else {
+                            status::notice(message, success, cx);
+                        }
                     }
                 });
             });
@@ -596,7 +646,10 @@ impl Render for Form {
                     ui::button(
                         locale::branches("cancel"),
                         true,
-                        cx.listener(|form, _, window, cx| form.close(window, cx)),
+                        cx.listener(|form, _, window, cx| {
+                            form.cancel_remote_work();
+                            form.close(window, cx);
+                        }),
                     )
                     .track_focus(&self.cancel)
                     .w(relative(if destructive { 0.3125 } else { 0.31 }))
