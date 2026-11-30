@@ -128,7 +128,8 @@
         "network": "克隆 {{url}} 时发生网络错误：{{error}}"
       },
       "worktree": {
-        "remove_main": "主 worktree 不能删除"
+        "remove_main": "主 worktree 不能删除",
+        "invalid_name": "worktree 名称必须是单个路径分量：{{name}}"
       },
       "stash": {
         "invalid_oid": "贮藏 id 无效：{{error}}",

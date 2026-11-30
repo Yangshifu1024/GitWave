@@ -1705,3 +1705,11 @@ Repository 菜单补上 New worktree。没有打开仓库时该项禁用。表�
 列表把 agent 不可达和 agent 为空分开。只有 Windows 显示启动服务按钮，文案与原版相同。启动请求成功后每 2 秒查询一次，最多 8 次；agent 已运行或次数用尽即停止。8 次后仍未运行时显示原版 retryHint。离开分区或再次刷新会使进行中的轮询失效。行标题优先用路径；路径为空时用 comment，再否则用 fingerprint。没有路径的身份不能删除，避免把空路径交给 `delete_ssh_key`。
 
 GPUI 格式检查、Clippy `-D warnings` 和 42 项测试通过。其中两项覆盖轮询停止条件，以及路径、comment、fingerprint 的显示顺序。没有做设置对话框的桌面点击回放，也没有在本机执行 Windows ssh-agent 服务启动或文件选择器 portal。[分区](../../../src-gpui/src/ssh_keys.rs)
+
+## 第二百二十七步 · 失败的 worktree 创建不再误删已有检出
+
+场景：新建 worktree 失败时的回滚。评审指出三类误删：同名 worktree 已经存在时会把它剪除；从链接 worktree 发起时，管理目录被算到私有 gitdir 而不是公共 git 目录；名称是绝对路径时，`remove_dir_all` 会删到该路径。
+
+结果：名称必须是单个普通路径分量，否则直接拒绝，不创建分支、不删目录。回滚只处理这次调用之前不存在的管理目录，目录位置改用 `commondir()/worktrees/<name>`，并且不跟随符号链接。已有 worktree（含其中的文件和注册信息）保持不动。这次新建的分支仍会删除。
+
+核心测试覆盖：同名已有 worktree 在失败后仍可打开且标记文件还在、新建分支不留下；绝对路径和 `../` 名称不删除目标目录或 `config`；从链接 worktree 失败后公共管理目录被清掉，同名重试成功。`infrastructure::git::worktree::tests` 8 项通过。core 库和测试目标的 Clippy `-D warnings` 通过。[共享实现](../../../src-tauri/core/src/infrastructure/git/worktree.rs)

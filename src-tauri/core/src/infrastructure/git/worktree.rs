@@ -1,6 +1,7 @@
 //! Worktree list / add / remove via libgit2.
 
-use std::path::Path;
+use std::ffi::OsStr;
+use std::path::{Component, Path, PathBuf};
 
 use git2::{Repository, WorktreeAddOptions, WorktreePruneOptions};
 
@@ -71,6 +72,18 @@ pub fn add_worktree(
     create_branch: bool,
     start_point: Option<&str>,
 ) -> Result<WorktreeInfo> {
+    if !single_worktree_name(name) {
+        return Err(AppError::protocol_with(
+            codes::git::INVALID_WORKTREE_NAME,
+            format!("invalid worktree name: {name}"),
+            &[("name", name.to_string())],
+        ));
+    }
+    // A linked worktree's `path()` is its private gitdir. New administrative
+    // directories always live under the common git directory.
+    let admin = worktree_admin(repo, name);
+    let admin_existed = admin.exists();
+
     if create_branch {
         let sp = start_point.unwrap_or("HEAD");
         let commit = repo
@@ -90,25 +103,43 @@ pub fn add_worktree(
             branch: Some(branch.to_string()),
         }),
         Err(error) => {
-            // libgit2 creates the branch, then the worktree administrative
-            // directory, and only then checks out `path`. A rejected path
-            // must not keep either one: the next attempt uses the same name.
-            // A branch that already existed stays, so an unrelated checkout
-            // failure can be retried without losing it.
-            let _ = repo.find_worktree(name).and_then(|wt| {
-                let mut opts = WorktreePruneOptions::new();
-                opts.valid(true).locked(true);
-                wt.prune(Some(&mut opts))
-            });
-            let admin = repo.path().join("worktrees").join(name);
-            if admin.exists() {
-                let _ = std::fs::remove_dir_all(admin);
+            // libgit2 creates the administrative directory before it accepts
+            // `path`. Only a directory this attempt created is removed. An
+            // existing worktree with the same name, including a locked one,
+            // stays registered. A branch this call created is still deleted.
+            if !admin_existed {
+                rollback_new_admin(repo, name, &admin);
             }
             if create_branch {
                 let _ = crate::infrastructure::git::branch::delete_branch(repo, branch);
             }
             Err(error)
         }
+    }
+}
+
+fn single_worktree_name(name: &str) -> bool {
+    let mut components = Path::new(name).components();
+    match (components.next(), components.next()) {
+        (Some(Component::Normal(part)), None) => part == OsStr::new(name),
+        _ => false,
+    }
+}
+
+fn worktree_admin(repo: &Repository, name: &str) -> PathBuf {
+    repo.commondir().join("worktrees").join(name)
+}
+
+fn rollback_new_admin(repo: &Repository, name: &str, admin: &Path) {
+    let _ = repo.find_worktree(name).and_then(|wt| {
+        let mut opts = WorktreePruneOptions::new();
+        opts.valid(true).locked(true);
+        wt.prune(Some(&mut opts))
+    });
+    if std::fs::symlink_metadata(admin)
+        .is_ok_and(|meta| meta.is_dir() && !meta.file_type().is_symlink())
+    {
+        let _ = std::fs::remove_dir_all(admin);
     }
 }
 
@@ -277,5 +308,90 @@ mod tests {
 
         assert_eq!(info.branch.as_deref(), Some("retry-wt"));
         assert_eq!(linked_name, "retry-wt");
+    }
+
+    #[test]
+    fn failed_add_keeps_a_worktree_that_already_used_the_name() {
+        let (path, repo) = build_linear_repo(1);
+        let parent = path.parent().unwrap();
+        let live_path = parent.join(format!("gitwave-wt-live-{}", std::process::id()));
+        let blocker = parent.join(format!("gitwave-wt-live-file-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&live_path);
+        fs::write(&blocker, "not a directory").unwrap();
+
+        add_worktree(&repo, "live", &live_path, "live", true, None).unwrap();
+        fs::write(live_path.join("marker.txt"), "kept").unwrap();
+        let failed = add_worktree(&repo, "live", &blocker, "fresh", true, None);
+        let still_open = Repository::open(&live_path).is_ok();
+        let marker = fs::read_to_string(live_path.join("marker.txt")).ok();
+        let listed = list_worktrees(&repo)
+            .unwrap()
+            .iter()
+            .any(|worktree| worktree.name == "live");
+        let fresh_left = repo.find_branch("fresh", git2::BranchType::Local).is_ok();
+        let admin = repo.commondir().join("worktrees").join("live").is_dir();
+        let _ = fs::remove_dir_all(&path);
+        let _ = fs::remove_dir_all(&live_path);
+        let _ = fs::remove_file(&blocker);
+
+        assert!(failed.is_err());
+        assert!(still_open);
+        assert_eq!(marker.as_deref(), Some("kept"));
+        assert!(listed);
+        assert!(admin);
+        assert!(!fresh_left);
+    }
+
+    #[test]
+    fn unsafe_name_does_not_delete_the_named_directory() {
+        let (path, repo) = build_linear_repo(1);
+        let parent = path.parent().unwrap();
+        let target = parent.join(format!("gitwave-wt-abs-{}", std::process::id()));
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join("marker.txt"), "kept").unwrap();
+        let name = target.to_str().unwrap();
+
+        let absolute = add_worktree(&repo, name, &target, "missing", false, None);
+        let escaped = add_worktree(&repo, "../gitwave-escaped", &target, "missing", false, None);
+        let marker = fs::read_to_string(target.join("marker.txt")).ok();
+        let config = repo.commondir().join("config").is_file();
+        let _ = fs::remove_dir_all(&path);
+        let _ = fs::remove_dir_all(&target);
+
+        assert!(absolute.is_err());
+        assert!(escaped.is_err());
+        assert_eq!(marker.as_deref(), Some("kept"));
+        assert!(config);
+        assert_eq!(
+            absolute.unwrap_err().code(),
+            codes::git::INVALID_WORKTREE_NAME
+        );
+    }
+
+    #[test]
+    fn linked_repo_retries_after_cleaning_the_common_admin_dir() {
+        let (path, repo) = build_linear_repo(1);
+        let parent = path.parent().unwrap();
+        let linked_path = parent.join(format!("gitwave-wt-linked-{}", std::process::id()));
+        let blocker = parent.join(format!("gitwave-wt-linked-file-{}", std::process::id()));
+        let again_path = parent.join(format!("gitwave-wt-again-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&linked_path);
+        let _ = fs::remove_dir_all(&again_path);
+        fs::write(&blocker, "not a directory").unwrap();
+
+        add_worktree(&repo, "linked", &linked_path, "linked", true, None).unwrap();
+        let linked = Repository::open(&linked_path).unwrap();
+        assert!(add_worktree(&linked, "again", &blocker, "again", true, None).is_err());
+        let leftover = repo.commondir().join("worktrees").join("again").exists();
+        let info = add_worktree(&linked, "again", &again_path, "again", true, None).unwrap();
+        let opened = Repository::open(&again_path).is_ok();
+        let _ = fs::remove_dir_all(&path);
+        let _ = fs::remove_dir_all(&linked_path);
+        let _ = fs::remove_dir_all(&again_path);
+        let _ = fs::remove_file(&blocker);
+
+        assert!(!leftover);
+        assert_eq!(info.name, "again");
+        assert!(opened);
     }
 }

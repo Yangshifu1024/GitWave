@@ -348,6 +348,9 @@ pub const OPEN_FAILED: &str = "git.open_failed";
 /// 主 worktree 不能删除。
 pub const REMOVE_MAIN_WORKTREE: &str = "git.worktree.remove_main";
 
+/// worktree 名称不是单个路径分量，不能用于管理目录。
+pub const INVALID_WORKTREE_NAME: &str = "git.worktree.invalid_name";
+
 // ─── stash（stash.rs） ────────────────────────────────────────────────
 
 /// 贮藏 id（oid）无效。

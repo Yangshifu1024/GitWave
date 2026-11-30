@@ -128,7 +128,8 @@
         "network": "Network error while cloning {{url}}: {{error}}"
       },
       "worktree": {
-        "remove_main": "The main worktree cannot be removed"
+        "remove_main": "The main worktree cannot be removed",
+        "invalid_name": "Worktree name must be a single path component: {{name}}"
       },
       "stash": {
         "invalid_oid": "Invalid stash id: {{error}}",
