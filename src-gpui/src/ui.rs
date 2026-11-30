@@ -81,9 +81,9 @@ pub fn workbench_header(layout: &Entity<crate::split::Layout>, cx: &App) -> Div 
         .gap_2()
         .flex()
         .items_center()
-        .bg(rgb(0xf4f4f5))
+        .bg(rgb(crate::palette::elevated()))
         .border_b_1()
-        .border_color(rgb(0xdbdbdd))
+        .border_color(rgb(crate::palette::border()))
         .child(
             gpui_kit::base::Button::new("toggle-sidebar")
                 .h(px(28.))

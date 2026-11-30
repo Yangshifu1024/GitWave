@@ -137,7 +137,7 @@ pub fn cell(
             circle(
                 if head { RADIUS + 1. } else { RADIUS },
                 color,
-                rgb(0xf8f8f8).into(),
+                rgb(crate::palette::panel()).into(),
                 1.5,
             );
             if head {

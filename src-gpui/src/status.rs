@@ -261,9 +261,9 @@ pub fn footer(branch: Option<&str>, cx: &App) -> impl IntoElement + use<> {
         .px_2()
         .flex()
         .items_center()
-        .bg(rgb(0xececee))
+        .bg(rgb(crate::palette::canvas()))
         .border_t_1()
-        .border_color(rgb(0xdbdbdd))
+        .border_color(rgb(crate::palette::border()))
         .child(
             div()
                 .id("sync-status")

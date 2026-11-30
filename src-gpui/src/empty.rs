@@ -274,7 +274,7 @@ pub fn workbench(view: &Workbench, window: &mut Window, cx: &mut Context<Workben
         .size_full()
         .flex()
         .flex_col()
-        .bg(rgb(0xf8f8f8))
+        .bg(rgb(crate::palette::panel()))
         .child(header)
         .child(if selected {
             prompt(
@@ -302,7 +302,7 @@ pub fn workbench(view: &Workbench, window: &mut Window, cx: &mut Context<Workben
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(0xececee))
+            .bg(rgb(crate::palette::canvas()))
             .child(
                 div()
                     .id("empty-navigation")
@@ -314,7 +314,7 @@ pub fn workbench(view: &Workbench, window: &mut Window, cx: &mut Context<Workben
                     .flex()
                     .flex_col()
                     .border_b_1()
-                    .border_color(rgb(0xdbdbdd))
+                    .border_color(rgb(crate::palette::border()))
                     .child(mode_button(true, false))
                     .child(mode_button(false, false)),
             )

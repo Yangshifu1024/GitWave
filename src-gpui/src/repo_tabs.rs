@@ -495,7 +495,7 @@ impl Workbench {
             .track_scroll(&self.tabs.scroll)
             .overflow_x_scroll()
             .border_b_1()
-            .border_color(rgb(0xdbdbdd));
+            .border_color(rgb(crate::palette::border()));
         if let Some(ws) = self
             .workspace
             .filter(|_| self.opening.is_none())
@@ -810,8 +810,8 @@ impl Workbench {
                     let left = side == 0;
                     let fade = linear_gradient(
                         if left { 90. } else { 270. },
-                        linear_color_stop(rgb(0xececee), 0.),
-                        linear_color_stop(rgba(0xececee00), 1.),
+                        linear_color_stop(rgb(crate::palette::canvas()), 0.),
+                        linear_color_stop(rgba(crate::palette::canvas_rgba(0)), 1.),
                     );
                     div()
                         .absolute()

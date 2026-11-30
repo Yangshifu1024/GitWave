@@ -134,8 +134,8 @@ pub fn panes(
         })
         .flex_none()
         .border_1()
-        .border_color(rgb(0xdbdbdd))
-        .bg(rgb(0xececee))
+        .border_color(rgb(crate::palette::border()))
+        .bg(rgb(crate::palette::canvas()))
         .hover(|d| d.bg(rgb(crate::palette::accent())))
         .focus_visible(|d| {
             d.bg(rgb(crate::palette::accent()))

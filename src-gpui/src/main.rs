@@ -812,15 +812,15 @@ impl Render for Workbench {
                 .h(px(40.))
                 .flex_none()
                 .border_b_1()
-                .border_color(rgb(0xdbdbdd))
+                .border_color(rgb(crate::palette::border()))
                 .child(toolbar)
                 .into_any_element()
         } else {
             TitleBar::new()
                 .h(px(40.))
                 .pl(px(if cfg!(target_os = "macos") { 70. } else { 0. }))
-                .bg(rgb(0xececee))
-                .border_color(rgb(0xdbdbdd))
+                .bg(rgb(crate::palette::canvas()))
+                .border_color(rgb(crate::palette::border()))
                 .on_close_window(move |_, window, cx| {
                     quit_confirm::defer_request(close_owner.clone(), window, cx);
                 })
@@ -888,7 +888,7 @@ impl Render for Workbench {
             }))
             .flex()
             .flex_col()
-            .bg(rgb(0xececee))
+            .bg(rgb(crate::palette::canvas()))
             // The reference document aligns English and Chinese UI text to the left.
             // Keep the Kit input widget’s locale-sensitive cursor movement.
             .text_left()
@@ -903,7 +903,7 @@ impl Render for Workbench {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .bg(rgb(0xf8f8f8))
+                    .bg(rgb(crate::palette::panel()))
                     .map(|panel| match active {
                         Some(history) => panel.child(history),
                         None => panel.child(empty::workbench(self, window, cx)),

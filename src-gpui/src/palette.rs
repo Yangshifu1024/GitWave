@@ -7,12 +7,43 @@ use std::sync::OnceLock;
 const NATIVE: u32 = 0x0485f7;
 const NATIVE_HOVER: u32 = 0x1477cb;
 const NATIVE_DISABLED: u32 = 0x78b9ee;
+const NATIVE_CANVAS: u32 = 0xececee;
+const NATIVE_PANEL: u32 = 0xf8f8f8;
+const NATIVE_ELEVATED: u32 = 0xf4f4f5;
+const NATIVE_BORDER: u32 = 0xdbdbdd;
 const TIDE: u32 = 0x1a8f8a;
 const TIDE_HOVER: u32 = 0x157873;
 // The credential form uses a solid pale primary while the fields are empty.
 // Tide is the light accent mixed about halfway toward the dialog background
 // `0xf4f4f5`, which is the same kind of pale fill as the existing native blue.
 const TIDE_DISABLED: u32 = 0x83c0be;
+const TIDE_CANVAS: u32 = 0xf4f6f8;
+const TIDE_PANEL: u32 = 0xf4f6f8;
+const TIDE_ELEVATED: u32 = 0xeef1f4;
+const TIDE_BORDER: u32 = 0xd5dce2;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Chrome {
+    canvas: u32,
+    panel: u32,
+    elevated: u32,
+    border: u32,
+}
+
+const NATIVE_CHROME: Chrome = Chrome {
+    canvas: NATIVE_CANVAS,
+    panel: NATIVE_PANEL,
+    elevated: NATIVE_ELEVATED,
+    border: NATIVE_BORDER,
+};
+const TIDE_CHROME: Chrome = Chrome {
+    canvas: TIDE_CANVAS,
+    panel: TIDE_PANEL,
+    elevated: TIDE_ELEVATED,
+    border: TIDE_BORDER,
+};
+
+static CHROME: OnceLock<Chrome> = OnceLock::new();
 
 static ACCENT: OnceLock<u32> = OnceLock::new();
 
@@ -30,8 +61,40 @@ pub(crate) fn hover(stored: Option<&str>) -> u32 {
     }
 }
 
+fn chrome(stored: Option<&str>) -> Chrome {
+    match stored {
+        Some("tide") => TIDE_CHROME,
+        _ => NATIVE_CHROME,
+    }
+}
+
 pub(crate) fn use_stored(stored: Option<&str>) {
     let _ = ACCENT.set(color(stored));
+    let _ = CHROME.set(chrome(stored));
+}
+
+fn current_chrome() -> Chrome {
+    *CHROME.get().unwrap_or(&NATIVE_CHROME)
+}
+
+pub(crate) fn canvas() -> u32 {
+    current_chrome().canvas
+}
+
+pub(crate) fn panel() -> u32 {
+    current_chrome().panel
+}
+
+pub(crate) fn elevated() -> u32 {
+    current_chrome().elevated
+}
+
+pub(crate) fn border() -> u32 {
+    current_chrome().border
+}
+
+pub(crate) fn canvas_rgba(alpha: u32) -> u32 {
+    (canvas() << 8) | (alpha & 0xff)
 }
 
 pub(crate) fn accent() -> u32 {
@@ -80,5 +143,31 @@ mod tests {
         assert_eq!(disabled(None), 0x78b9ee);
         assert_eq!(disabled(Some("native-blue")), 0x78b9ee);
         assert_eq!(disabled(Some("tide")), 0x83c0be);
+    }
+
+    #[test]
+    fn light_tide_chrome_uses_the_token_surfaces() {
+        assert_eq!(
+            chrome(Some("tide")),
+            Chrome {
+                canvas: 0xf4f6f8,
+                panel: 0xf4f6f8,
+                elevated: 0xeef1f4,
+                border: 0xd5dce2,
+            }
+        );
+    }
+
+    #[test]
+    fn native_chrome_keeps_the_current_surfaces() {
+        let native = Chrome {
+            canvas: 0xececee,
+            panel: 0xf8f8f8,
+            elevated: 0xf4f4f5,
+            border: 0xdbdbdd,
+        };
+        assert_eq!(chrome(None), native);
+        assert_eq!(chrome(Some("native-blue")), native);
+        assert_eq!(chrome(Some("dark")), native);
     }
 }

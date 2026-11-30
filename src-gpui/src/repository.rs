@@ -2987,7 +2987,7 @@ impl Render for RepoView {
         if let Some(wc) = &self.status {
             branch = branch
                 .border_l_1()
-                .border_color(rgb(0xdbdbdd))
+                .border_color(rgb(crate::palette::border()))
                 .pl_3()
                 .child(icon("git-branch", 14.))
                 .child(if wc.branch == "(detached)" {
@@ -3091,7 +3091,7 @@ impl Render for RepoView {
         } else {
             let nav = div()
                 .size_full()
-                .bg(rgb(0xececee))
+                .bg(rgb(crate::palette::canvas()))
                 .flex()
                 .flex_col()
                 .child(
@@ -3104,7 +3104,7 @@ impl Render for RepoView {
                         .flex_col()
                         .gap_1()
                         .border_b_1()
-                        .border_color(rgb(0xdbdbdd))
+                        .border_color(rgb(crate::palette::border()))
                         .child(self.nav_action(Mode::History, false, cx))
                         .child(self.nav_action(Mode::Changes, false, cx)),
                 )

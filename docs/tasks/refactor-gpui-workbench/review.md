@@ -2031,3 +2031,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：档案是 tide 时，凭证框在用户名或令牌为空时仍显示主按钮，但颜色应是浅 Tide，而不是原来的浅蓝。填满后的实心强调色不在这一步点开。关掉框不应保存凭证，也不应改仓库。
 
 结果：空表单的 Save and retry 有 7991 个 `#83c0be` 像素，没有 `#78b9ee`，也没有实心的 `#0485f7`。用户名框的焦点边框是 Tide。按 Escape 关掉对话框，没有提交。随后删掉临时远端 `auth-replay` 和 tide 外观记录。origin 仍是 `/tmp/gw-fetch-origin`。HEAD 仍是 `eaeb70e`，工作区未变。GPUI 格式检查、Clippy `-D warnings` 和 80 项测试通过。[空凭证框](linux-tide-disabled/empty.png)
+
+## 第二百七十三步 · 浅色 Tide 的窗口和侧栏表面
+
+场景：档案是 tide 时，窗口、侧栏、历史内容区、工具栏和它们的分隔线应使用原版浅色 Tide 表面。没有这项时应保持现在的灰。深色主题、文字色和对话框不在这一步。
+
+结果：未设置调色板时，侧栏主色是 `#ececee`（14072 像素），历史区是 `#f8f8f8`，分隔线是 `#dbdbdd`（680 像素），工具栏抬起色是 `#f4f4f5`（892 像素）。写入 tide 后，侧栏和历史区都是 `#f4f6f8`，分隔线变成 `#d5dce2`（同样 680 像素），工具栏是 `#eef1f4`（同样 892 像素）。选中行仍是原来的 `#d5e2ef`。测完已删除这条外观记录。对话框、深色主题和 Tide 文字色没有改。GPUI 格式检查、Clippy `-D warnings` 和 82 项测试通过。[原来的灰](linux-tide-surface/native.png) · [浅色 Tide](linux-tide-surface/tide.png)
