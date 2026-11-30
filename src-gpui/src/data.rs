@@ -20,12 +20,13 @@ pub struct Catalog {
     pub context: AppContext,
     pub workspaces: Vec<Workspace>,
     pub editable: bool,
+    pub database: PathBuf,
 }
 
 pub fn open(path: &Path) -> anyhow::Result<Catalog> {
     let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let settings = SqliteAppSettingsRepo::open_in_memory()?;
-    load(connection, settings)
+    load(connection, settings, path.to_path_buf())
 }
 
 pub fn open_profile() -> anyhow::Result<(Catalog, PathBuf)> {
@@ -41,12 +42,19 @@ pub(crate) fn stable_directory() -> anyhow::Result<PathBuf> {
         .join("GitWave"))
 }
 
+pub(crate) fn preferences_path() -> anyhow::Result<PathBuf> {
+    Ok(dirs::config_local_dir()
+        .context("Locate preview preferences")?
+        .join("GitWave-GPUI-Preview")
+        .join("layout.db"))
+}
+
 fn open_profile_at(preview: &Path, stable: &Path) -> anyhow::Result<(Catalog, PathBuf)> {
     let database = preview.join("state.db");
     prepare_private_database(&database, Some(stable), None)?;
     let connection = sqlite::open_at(&database)?;
     let settings = SqliteAppSettingsRepo::open_at(&database)?;
-    Ok((load(connection, settings)?, database))
+    Ok((load(connection, settings, database.clone())?, database))
 }
 
 /// Ensure both the private database and SQLite's sidecars are outside stable data.
@@ -84,16 +92,7 @@ pub(crate) fn prepare_private_database(
         .into_iter()
         .chain(supplied_catalog.map(Path::to_path_buf))
     {
-        let canonical = match protected.canonicalize() {
-            Ok(path) if path != protected => Some(path),
-            Ok(_) => None,
-            Err(error) if error.kind() == ErrorKind::NotFound => None,
-            Err(error) => return Err(error.into()),
-        };
-        for path in sqlite_files(&protected)
-            .into_iter()
-            .chain(canonical.into_iter().flat_map(|path| sqlite_files(&path)))
-        {
+        for path in protected_sqlite_files(&protected)? {
             if let Some(handle) = file_identity(&path, true)? {
                 ensure!(
                     !private.contains(&handle),
@@ -103,6 +102,73 @@ pub(crate) fn prepare_private_database(
         }
     }
     Ok(())
+}
+
+pub(crate) fn workspace_export_destination(path: &Path, catalog: &Path) -> anyhow::Result<PathBuf> {
+    let protected = [
+        catalog.to_path_buf(),
+        stable_directory()?.join("state.db"),
+        preferences_path()?,
+    ];
+    check_workspace_export_destination(path, &protected)
+}
+
+fn check_workspace_export_destination(
+    path: &Path,
+    databases: &[PathBuf],
+) -> anyhow::Result<PathBuf> {
+    let destination = with_canonical_parent(path)?;
+    let output_directory = destination
+        .parent()
+        .context("Choose a destination directory")?;
+    let output_name = destination
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy();
+    let identity = file_identity(&destination, false)?;
+    if identity.is_some() {
+        ensure!(
+            !destination.symlink_metadata()?.permissions().readonly(),
+            "The export file is read-only"
+        );
+    }
+    for database in databases {
+        for protected in protected_sqlite_files(database)? {
+            let name = match with_canonical_parent(&protected) {
+                Ok(name) => name,
+                Err(error)
+                    if error
+                        .downcast_ref::<std::io::Error>()
+                        .is_some_and(|error| error.kind() == ErrorKind::NotFound) =>
+                {
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            let protected_name = name.file_name().unwrap_or_default().to_string_lossy();
+            let protected_directory = name.parent().context("Locate protected data directory")?;
+            let reserved = protected_name.eq_ignore_ascii_case(&output_name)
+                && (protected_directory == output_directory
+                    || same_file::is_same_file(protected_directory, output_directory)?);
+            ensure!(!reserved, "The export path is reserved for GitWave data");
+            if let Some(identity) = &identity {
+                ensure!(
+                    file_identity(&name, true)?.as_ref() != Some(identity),
+                    "The export path refers to a GitWave database or SQLite sidecar"
+                );
+            }
+        }
+    }
+    Ok(destination)
+}
+
+fn with_canonical_parent(path: &Path) -> anyhow::Result<PathBuf> {
+    let absolute = std::path::absolute(path)?;
+    let file = absolute.file_name().context("Choose a file path")?;
+    let parent = absolute
+        .parent()
+        .context("Choose a destination directory")?;
+    Ok(parent.canonicalize()?.join(file))
 }
 
 fn check_private_directory(directory: &Path, stable: Option<&Path>) -> anyhow::Result<()> {
@@ -139,6 +205,17 @@ fn sqlite_files(database: &Path) -> [PathBuf; 4] {
     })
 }
 
+fn protected_sqlite_files(database: &Path) -> anyhow::Result<Vec<PathBuf>> {
+    let mut names = sqlite_files(database).to_vec();
+    match database.canonicalize() {
+        Ok(path) if path != database => names.extend(sqlite_files(&path)),
+        Ok(_) => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    Ok(names)
+}
+
 fn file_identity(path: &Path, follow_links: bool) -> anyhow::Result<Option<FileIdentity>> {
     let metadata = if follow_links {
         path.metadata()
@@ -169,7 +246,11 @@ fn file_identity(path: &Path, follow_links: bool) -> anyhow::Result<Option<FileI
     }
 }
 
-fn load(connection: Connection, settings: SqliteAppSettingsRepo) -> anyhow::Result<Catalog> {
+fn load(
+    connection: Connection,
+    settings: SqliteAppSettingsRepo,
+    database: PathBuf,
+) -> anyhow::Result<Catalog> {
     let editable = !connection.is_readonly("main")?;
     let context = AppContext::new(
         Arc::new(Mutex::new(SqliteWorkspaceRepo::new(connection))),
@@ -183,6 +264,7 @@ fn load(connection: Connection, settings: SqliteAppSettingsRepo) -> anyhow::Resu
         context,
         workspaces,
         editable,
+        database,
     })
 }
 
@@ -357,5 +439,27 @@ mod tests {
         fs::hard_link(&wal, &layout).unwrap();
         assert!(prepare_private_database(&layout, None, Some(&catalog)).is_err());
         assert_eq!(fs::read(&wal).unwrap(), contents);
+    }
+
+    #[test]
+    fn workspace_export_rejects_protected_filenames_and_hardlinks() {
+        let folder = tempfile::tempdir().unwrap();
+        let database = folder.path().join("state.db");
+        let settings = folder.path().join("layout.db");
+        fs::write(&database, b"catalog fixture").unwrap();
+        fs::write(&settings, b"settings fixture").unwrap();
+        let alias = folder.path().join("transfer.json");
+        fs::hard_link(&settings, &alias).unwrap();
+        let protected = [database.clone(), settings];
+        for destination in [
+            database,
+            alias,
+            folder.path().join("state.db-wal"),
+            folder.path().join("STATE.DB-WAL"),
+        ] {
+            assert!(check_workspace_export_destination(&destination, &protected).is_err());
+        }
+        let portable = folder.path().join("normal transfer.json");
+        assert!(check_workspace_export_destination(&portable, &protected).is_ok());
     }
 }

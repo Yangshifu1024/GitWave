@@ -48,6 +48,7 @@ mod tag_manager;
 mod ui;
 mod workspace_delete;
 mod workspace_edit;
+mod workspace_export;
 mod workspace_menu;
 
 use anyhow::{Context as _, Result};
@@ -654,6 +655,12 @@ fn main() -> Result<()> {
                     window,
                     cx,
                     workspace_edit::open_rename,
+                );
+                register_workbench_action::<workspace_edit::ExportWorkspace>(
+                    &workbench,
+                    window,
+                    cx,
+                    workspace_export::open,
                 );
                 register_workbench_action::<workspace_edit::DeleteWorkspace>(
                     &workbench,

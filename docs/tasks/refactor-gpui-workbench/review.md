@@ -1355,3 +1355,11 @@ Linux 原版与 GPUI 的回放覆盖未选工作区、Esc 取消、确认、重�
 额外用延迟响应的环回 HTTP 夹具在 Fetch 期间完成工作区删除，原仓库视图保持到同步正常收尾。服务返回失败后，操作历史记录结果并释放全局同步状态。macOS 和 Windows 的菜单、焦点和实际配置目录验收仍待执行。[同步收尾](linux-workspace-delete/gpui-fetch-finished-after-delete.png)
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、510 项 Core 测试和 33 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
+
+## 第一百七十三步 · 导出工作区传输文件
+
+活动工作区的 Export 打开原版文案、工作区名称预填、路径输入和键盘提交。共享 Core 序列化 `version`、`name` 和按顺序排列的仓库路径。GPUI 将文件写入同目录临时文件，复核输入解析后原子发布。默认名称转成单个可移植文件名。现有稳定库、预览目录库、偏好库、SQLite sidecar 和文件别名受保护，目标须是普通文件或尚未创建的文件。[导出表单](../../../src-gpui/src/workspace_export.rs) · [共享格式](../../../src-tauri/core/src/application/use_cases.rs) · [目标检查](../../../src-gpui/src/data.rs)
+
+Linux 原版和 GPUI 均通过空工作区禁用、默认名称、取消、输出目录不存在时的错误与重试。覆盖的带空格路径内原有文件后，归一化 JSON 内容与顺序一致，夹具 AI 模型和提示词留在目录库。GPUI 额外拒绝活动数据库、尚未生成的不同大小写 WAL 文件名、稳定库硬链接和 FIFO，并能继续键盘更正路径。两端目录库和 GPUI 稳定版数据库校验值保持一致。[原版预填](linux-workspace-export/tauri-default-filename.png) · [GPUI 结果](linux-workspace-export/gpui-exported.png) · [稳定库硬链接](linux-workspace-export/gpui-stable-database-alias-protected.png) · [回放数据](linux-workspace-export/result.json)
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、510 项 Core 测试和 35 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。导入、macOS 和 Windows 的文件发布实机回放随后完成。

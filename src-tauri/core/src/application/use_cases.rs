@@ -2414,19 +2414,7 @@ pub struct WorkspaceTransfer {
 
 /// Export a workspace (name + repo paths) as a transfer JSON file (S6).
 pub fn export_workspace(ctx: &AppContext, workspace_id: &str, dest_path: &str) -> Result<String> {
-    let ws = get_workspace(ctx, workspace_id.to_string())?;
-    let transfer = WorkspaceTransfer {
-        version: 1,
-        name: ws.name.clone(),
-        repos: ws.repos.iter().map(|r| r.path.clone()).collect(),
-    };
-    let json = serde_json::to_string_pretty(&transfer).map_err(|e| {
-        AppError::unknown_with(
-            codes::usecases::TRANSFER_SERIALIZE_FAILED,
-            format!("serialize workspace: {e}"),
-            &[("error", e.to_string())],
-        )
-    })?;
+    let json = workspace_export_json(ctx, workspace_id)?;
     std::fs::write(dest_path, json).map_err(|e| {
         AppError::unknown_with(
             codes::usecases::TRANSFER_WRITE_FAILED,
@@ -2435,6 +2423,23 @@ pub fn export_workspace(ctx: &AppContext, workspace_id: &str, dest_path: &str) -
         )
     })?;
     Ok(dest_path.to_string())
+}
+
+/// Serialize the shared transfer payload for a desktop file publisher.
+pub fn workspace_export_json(ctx: &AppContext, workspace_id: &str) -> Result<String> {
+    let ws = get_workspace(ctx, workspace_id.to_string())?;
+    let transfer = WorkspaceTransfer {
+        version: 1,
+        name: ws.name.clone(),
+        repos: ws.repos.iter().map(|r| r.path.clone()).collect(),
+    };
+    serde_json::to_string_pretty(&transfer).map_err(|e| {
+        AppError::unknown_with(
+            codes::usecases::TRANSFER_SERIALIZE_FAILED,
+            format!("serialize workspace: {e}"),
+            &[("error", e.to_string())],
+        )
+    })
 }
 
 /// Import a transfer JSON file: creates a new workspace and re-adds every

@@ -1,6 +1,6 @@
 //! Private preview settings. Only this database receives UI preference writes.
 use crate::{data, external_tool_picker::Kind as ExternalTool, split::Divider};
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use rusqlite::Connection;
 use std::{collections::HashMap, path::Path, sync::mpsc, thread};
 
@@ -36,11 +36,8 @@ pub struct Preferences {
 
 impl Preferences {
     pub fn load(catalog: &Path) -> Result<Self> {
-        let dir = dirs::config_local_dir()
-            .context("Locate preview preferences")?
-            .join("GitWave-GPUI-Preview");
         Self::open(
-            &dir.join("layout.db"),
+            &data::preferences_path()?,
             catalog,
             Some(&data::stable_directory()?),
         )
