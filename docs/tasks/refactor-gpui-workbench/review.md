@@ -1665,3 +1665,9 @@ Debian 13 amd64 用 debug 构建验过包元数据、桌面文件和安装路径
 Debian 13 amd64 完成 `cargo build --release --locked --offline`。同一 release 二进制独立生成两份 DEB，逐字节比较一致。产物 `gitwave-gpui-preview_0.12.2~gpui1_amd64.deb` 为 28,426,586 字节，SHA-256 记录在回放数据中。[打包脚本](../../../src-gpui/packaging/build-deb.sh) · [回放数据与校验值](linux-release-deb/result.json)
 
 从解包目录映射桌面启动路径后，使用宿主运行依赖启动 release 预览。核对了运行的是包内二进制、独立预览数据库通过 SQLite `quick_check`、稳定版数据库校验值一致，并验证 File → Exit。真实系统安装、Linux AppImage 签名更新及 macOS、Windows 发行验收仍待完成。[release 启动](linux-release-deb/packaged-workbench.png) · [退出菜单](linux-release-deb/packaged-exit.png)
+
+## 第二百二十二步 · Linux GPUI 预览 AppImage
+
+AppImage 脚本从现有 release 二进制生成 Type 2 预览包，使用显式传入的本地 appimagetool 和 runtime。DEB 和 AppImage 共用应用二进制、图标和许可文件的安装逻辑，重构后的 release DEB 校验值与上一步一致。AppImage 的 AppRun 默认开启独立档案，也可接收 SQLite 副本路径。[打包脚本](../../../src-gpui/packaging/build-appimage.sh) · [运行文档](../../../src-gpui/README.md)
+
+Debian 13 amd64 通过 `APPIMAGE_EXTRACT_AND_RUN=1` 启动 28,043,768 字节的产物，核对了进程二进制、默认档案、SQLite `quick_check`、稳定版数据库校验值和 File → Exit。另用 SQLite backup 生成副本，通过同一 AppImage 的参数启动，副本和预览档案校验值保持不变。Linux `make check` 及 40 项 GPUI 测试通过。此次产物使用宿主运行依赖，FUSE 挂载启动、arm64、CI 产物、发行许可复核和签名更新待验收。[启动截图](linux-appimage-preview/packaged-workbench.png) · [退出截图](linux-appimage-preview/packaged-exit.png) · [回放数据与校验值](linux-appimage-preview/result.json)

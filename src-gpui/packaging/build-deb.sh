@@ -10,6 +10,7 @@ fi
 export LC_ALL=C
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 repo_dir=$(cd -- "$script_dir/../.." && pwd)
+source "$script_dir/preview-files.sh"
 binary=$(realpath -- "$1")
 if [[ ! -f "$binary" || ! -x "$binary" ]]; then
     echo "Expected a built GitWave GPUI executable: $binary" >&2
@@ -26,18 +27,7 @@ case "$arch:$machine" in
         ;;
 esac
 
-version=$(python3 - "$repo_dir/src-tauri/tauri.conf.json" <<'PY'
-import json
-import re
-import sys
-
-with open(sys.argv[1], encoding="utf-8") as config:
-    version = json.load(config)["version"]
-if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
-    sys.exit("Expected a three-component GitWave release version")
-print(f"{version}~gpui1")
-PY
-)
+version="$(preview_version "$repo_dir")~gpui1"
 dpkg --validate-version "$version"
 
 package=gitwave-gpui-preview
@@ -49,18 +39,8 @@ stage=$(mktemp -d -- "$output/.$package-XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 
 root="$stage/debian/$package"
-install -Dm755 -- "$binary" "$root/usr/bin/gitwave-gpui"
-strip --strip-debug "$root/usr/bin/gitwave-gpui"
+install_preview_files "$root" "$binary" "$repo_dir" "$script_dir"
 install -Dm644 -- "$script_dir/$desktop_id.desktop" "$root/usr/share/applications/$desktop_id.desktop"
-install -Dm644 -- "$repo_dir/public/app-icon.png" "$root/usr/share/icons/hicolor/128x128/apps/$desktop_id.png"
-install -Dm644 -- "$repo_dir/LICENSE" "$root/usr/share/doc/$package/copyright"
-install -Dm644 -- "$repo_dir/src-gpui/assets/roboto-mono/OFL.txt" "$root/usr/share/doc/$package/Roboto-Mono-OFL.txt"
-install -Dm644 -- "$repo_dir/src-gpui/assets/history-dates/LICENSE" "$root/usr/share/doc/$package/CLDR-LICENSE.txt"
-install -Dm644 -- "$repo_dir/src-tauri/vendor/libgit2-sys/libgit2/COPYING" "$root/usr/share/doc/$package/libgit2-COPYING.txt"
-install -Dm644 -- "$repo_dir/src-tauri/vendor/libgit2-sys/LICENSE-APACHE" "$root/usr/share/doc/$package/libgit2-sys-APACHE.txt"
-install -Dm644 -- "$repo_dir/src-tauri/vendor/libgit2-sys/LICENSE-MIT" "$root/usr/share/doc/$package/libgit2-sys-MIT.txt"
-install -Dm644 -- "$repo_dir/src-tauri/vendor/libgit2-sys/libgit2/deps/llhttp/LICENSE-MIT" "$root/usr/share/doc/$package/llhttp-MIT.txt"
-install -m644 -- "$script_dir"/licenses/*.txt "$root/usr/share/doc/$package/"
 desktop-file-validate "$root/usr/share/applications/$desktop_id.desktop"
 
 mkdir -p -- "$stage/debian" "$root/DEBIAN"

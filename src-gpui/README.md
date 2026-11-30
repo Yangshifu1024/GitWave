@@ -27,6 +27,30 @@ src-gpui/packaging/build-deb.sh src-gpui/target/release/gitwave-gpui src-gpui/ta
 
 仓库浏览按钮使用 XDG FileChooser 服务。安装精简桌面时，需要为 `xdg-desktop-portal` 提供匹配桌面环境的文件选择器后端。
 
+### Linux AppImage 预览包
+
+AppImage 可直接运行，默认打开独立的 GPUI 预览档案。启动时传入 SQLite 副本路径可回放现有工作区。预览包使用宿主机的共享库、X11 或 Wayland、Vulkan 驱动、Git 和 XDG 桌面服务。已验证的 Debian 13 amd64 构建需要 glibc 2.39 或更高版本。
+
+从仓库根目录运行以下命令。打包需要 `binutils`、`desktop-file-utils`、`python3`、可执行的 AppImage 格式 `appimagetool`，以及与应用二进制架构匹配的 Type 2 runtime。[appimagetool](https://github.com/AppImage/appimagetool/releases) · [Type 2 runtime](https://github.com/AppImage/type2-runtime/releases)
+
+```sh
+cargo build --release --locked --manifest-path src-gpui/Cargo.toml
+src-gpui/packaging/build-appimage.sh src-gpui/target/release/gitwave-gpui \
+  src-gpui/target/package /path/to/appimagetool-x86_64.AppImage /path/to/runtime-x86_64
+src-gpui/target/package/GitWave-GPUI-Preview-0.12.2-gpui1-x86_64.AppImage
+```
+
+没有 FUSE 时，可用权限受限的临时目录解包并运行。
+
+```sh
+(
+  tmp_dir=$(mktemp -d) || exit 1
+  trap 'rm -rf -- "$tmp_dir"' EXIT
+  TMPDIR="$tmp_dir" APPIMAGE_EXTRACT_AND_RUN=1 \
+    src-gpui/target/package/GitWave-GPUI-Preview-0.12.2-gpui1-x86_64.AppImage
+)
+```
+
 ### 从 SQLite 副本启动
 
 使用已有测试 Workspace 回放时，可在 SQLite CLI 中打开 GitWave 的 `state.db`，执行 `.backup replay.db` 取得包含已提交 WAL 记录的副本，再传入副本的实际路径。副本中的路径仍指向本机仓库，Changes 的暂存与提交会写入对应的 Git index 和 refs。[测试数据与操作步骤](../docs/tasks/refactor-gpui-workbench/baseline.md)
