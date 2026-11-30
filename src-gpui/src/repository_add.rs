@@ -22,7 +22,24 @@ use gpui_kit::{
 };
 use std::cell::Cell;
 
-actions!(repository_add, [AddLocalRepositories, InitializeRepository]);
+actions!(
+    repository_add,
+    [AddLocalRepositories, InitializeRepository, FetchRepository]
+);
+
+pub(crate) fn fetch_from_menu(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {
+    if !fetch_menu_enabled(owner.read(cx).active.is_some(), status::is_sync_busy(cx)) {
+        return;
+    }
+    let Some(repo) = owner.read(cx).active_repo().cloned() else {
+        return;
+    };
+    repo.update(cx, |view, cx| view.fetch(window, cx));
+}
+
+pub(crate) fn fetch_menu_enabled(has_repo: bool, sync_busy: bool) -> bool {
+    has_repo && !sync_busy
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -47,7 +64,7 @@ fn menu_title() -> &'static str {
     locale::menu("menus.repository")
 }
 
-pub(crate) fn native_menu(has_workspace: bool, has_repo: bool) -> Menu {
+pub(crate) fn native_menu(has_workspace: bool, has_repo: bool, can_fetch: bool) -> Menu {
     Menu::new(menu_title()).items([
         workspace_edit::selected_workspace_item(
             "repository.init.label",
@@ -64,6 +81,11 @@ pub(crate) fn native_menu(has_workspace: bool, has_repo: bool) -> Menu {
             AddLocalRepositories,
             has_workspace,
         ),
+        workspace_edit::selected_workspace_item(
+            "repository.fetch.label",
+            FetchRepository,
+            can_fetch,
+        ),
         workspace_edit::selected_workspace_item("repository.lfs.label", OpenLfs, has_repo),
         workspace_edit::selected_workspace_item("repository.hooks.label", OpenHooks, has_repo),
         workspace_edit::selected_workspace_item(
@@ -78,6 +100,7 @@ pub(crate) fn menu(
     focus: &FocusHandle,
     has_workspace: bool,
     has_repo: bool,
+    can_fetch: bool,
 ) -> impl IntoElement + use<> {
     let focus = focus.clone();
     Button::new("repository-application-menu")
@@ -101,6 +124,11 @@ pub(crate) fn menu(
                     PopupMenuItem::new(locale::menu("repository.add.label"))
                         .action(Box::new(AddLocalRepositories))
                         .disabled(!has_workspace),
+                )
+                .item(
+                    PopupMenuItem::new(locale::menu("repository.fetch.label"))
+                        .action(Box::new(FetchRepository))
+                        .disabled(!can_fetch),
                 )
                 .item(
                     PopupMenuItem::new(locale::menu("repository.lfs.label"))
@@ -581,3 +609,7 @@ impl Render for Form {
             )
     }
 }
+
+#[cfg(test)]
+#[path = "repository_add_fetch_tests.rs"]
+mod fetch_tests;

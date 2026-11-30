@@ -104,6 +104,7 @@ struct Workbench {
     palette: Option<WeakEntity<command_palette::Palette>>,
     workspace: Option<usize>,
     active: Option<usize>,
+    native_menu_key: Option<(bool, bool, bool)>,
     opening: Option<Task<()>>,
     // Entities survive tab switches. A result for Atlas can only update Atlas.
     sessions: HashMap<String, Entity<RepoView>>,
@@ -150,6 +151,7 @@ impl Workbench {
             palette: None,
             workspace: None,
             active: None,
+            native_menu_key: None,
             opening: None,
             sessions: HashMap::new(),
         };
@@ -597,6 +599,17 @@ impl Render for Workbench {
             .as_ref()
             .is_some_and(|view| view.read(cx).can_stash(cx));
         let sync_busy = status::is_sync_busy(cx);
+        if cfg!(target_os = "macos") && self.catalog.editable {
+            let menu_key = (
+                self.workspace.is_some(),
+                active.is_some(),
+                repository_add::fetch_menu_enabled(active.is_some(), sync_busy),
+            );
+            if self.native_menu_key != Some(menu_key) {
+                self.native_menu_key = Some(menu_key);
+                workspace_edit::native_menu(menu_key.0, menu_key.1, true, cx);
+            }
+        }
         let (ahead, behind) = active
             .as_ref()
             .and_then(|view| view.read(cx).tracking_counts())
@@ -624,6 +637,7 @@ impl Render for Workbench {
                     &self.repository_action_focus,
                     self.workspace.is_some(),
                     active.is_some(),
+                    repository_add::fetch_menu_enabled(active.is_some(), sync_busy),
                 ))
             })
             .child(self.workspace_menu(window, cx, compact_toolbar))
@@ -1063,6 +1077,12 @@ fn main() -> Result<()> {
                     window,
                     cx,
                     repository_clone::open,
+                );
+                register_workbench_action::<repository_add::FetchRepository>(
+                    &workbench,
+                    window,
+                    cx,
+                    repository_add::fetch_from_menu,
                 );
                 register_workbench_action::<hooks_dialog::OpenHooks>(
                     &workbench,
