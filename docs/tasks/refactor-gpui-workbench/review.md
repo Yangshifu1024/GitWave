@@ -2085,3 +2085,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：侧栏 History 和当前分支行的选中底色，原来是强调色 `#0485f7` 以 10% 叠在画布 `#ececee` 上，得到 `#d5e2ef`。档案是 tide 时，同一叠法用浅色强调色 `#1a8f8a` 和画布 `#f4f6f8`，得到 `#deeced`。没有这项时仍是 `#d5e2ef`。这一步不点击，历史详情仍是未选中提交。选中行悬停 `#c9ddf0`、焦点 `#dbeaf7` 和按下态不在这一步。
 
 结果：History 行区域（0,59）–（226,91）有 6805 个选中像素。当前分支行（0,246）–（226,286）有 8188 个。改之前 Tide 这两处都是 `#d5e2ef`，没有 `#deeced`。改之后同样是 6805 和 8188 个 `#deeced`，`#d5e2ef` 为 0。未设置调色板时改之后仍是 6805 和 8188 个 `#d5e2ef`，没有 `#deeced`。没有点历史提交，详情仍写着 No commit selected。测完已删除这条外观记录。按下态 `#d2d2d4` 没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[改之前](linux-tide-selection/tide-before.png) · [Tide](linux-tide-selection/tide-after.png) · [原来的蓝](linux-tide-selection/native-after.png)
+
+## 第二百八十二步 · 浅色 Tide 的选中悬停
+
+场景：当前分支行在选中后再把指针放上去，原来的悬停是 `#c9ddf0`。档案是 tide 时，这一层应是浅色强调色 `#1a8f8a` 以 15% 叠在画布 `#f4f6f8` 上，得到 `#d3e7e7`。没有这项时仍是 `#c9ddf0`。这一步只移动指针，不点击。焦点 `#dbeaf7` 和按下态不在这一步。
+
+结果：当前分支行区域（0,230）–（226,310）。改之前 Tide 有 7950 个 `#c9ddf0`，没有 `#d3e7e7`。改之后同样是 7950 个 `#d3e7e7`，`#c9ddf0` 为 0。未设置调色板时改之后仍是 7950 个 `#c9ddf0`，没有 `#d3e7e7`。没有点击，分支仍是 main、recovery-eaeb70e、replay-wt。测完已删除这条外观记录。按下态 `#d2d2d4` 没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[改之前](linux-tide-select-hover/tide-before.png) · [Tide](linux-tide-select-hover/tide-after.png) · [原来的蓝](linux-tide-select-hover/native-after.png)

@@ -35,6 +35,10 @@ const NATIVE_ROW_HOVER: u32 = 0xdfdfe1;
 const NATIVE_SELECTION: u32 = 0xd5e2ef;
 const NATIVE_HISTORY_SELECTION: u32 = 0xdfedf8;
 const TIDE_SELECTION: u32 = 0xdeeced;
+// Selected-row hover is the stronger wash. Native stays the measured
+// #c9ddf0. Tide is the light accent at 15% over the tide canvas #f4f6f8.
+const NATIVE_SELECTION_HOVER: u32 = 0xc9ddf0;
+const TIDE_SELECTION_HOVER: u32 = 0xd3e7e7;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Chrome {
@@ -206,6 +210,17 @@ pub(crate) fn history_selection() -> u32 {
     history_selection_color(if is_tide() { Some("tide") } else { None })
 }
 
+pub(crate) fn selection_hover_color(stored: Option<&str>) -> u32 {
+    match stored {
+        Some("tide") => TIDE_SELECTION_HOVER,
+        _ => NATIVE_SELECTION_HOVER,
+    }
+}
+
+pub(crate) fn selection_hover() -> u32 {
+    selection_hover_color(if is_tide() { Some("tide") } else { None })
+}
+
 pub(crate) fn canvas_rgba(alpha: u32) -> u32 {
     (canvas() << 8) | (alpha & 0xff)
 }
@@ -294,6 +309,9 @@ mod tests {
         assert_eq!(history_selection_color(Some("tide")), 0xdeeced);
         assert_eq!(selection_color(None), 0xd5e2ef);
         assert_eq!(history_selection_color(Some("dark")), 0xdfedf8);
+        assert_eq!(selection_hover(), 0xc9ddf0);
+        assert_eq!(selection_hover_color(Some("tide")), 0xd3e7e7);
+        assert_eq!(selection_hover_color(None), 0xc9ddf0);
         assert_eq!(chrome(None), native);
         assert_eq!(chrome(Some("native-blue")), native);
         assert_eq!(chrome(Some("dark")), native);

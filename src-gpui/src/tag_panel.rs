@@ -499,7 +499,7 @@ fn tag_row(
         .when(highlighted, |row| row.bg(rgb(crate::palette::selection())))
         .hover(move |row| {
             row.bg(if highlighted {
-                rgb(0xc9ddf0)
+                rgb(crate::palette::selection_hover())
             } else {
                 rgb(0xf4f4f5)
             })
