@@ -1659,3 +1659,9 @@ Debian 13 amd64 用 debug 构建验过包元数据、桌面文件和安装路径
 在隔离的 dpkg 根目录安装 `0.12.2~gpui1`，升级到 `0.12.2~gpui2`，再回退到 `0.12.2~gpui1`。每次核对包状态和实际解包的修订标记。两个测试包使用同一 debug 二进制和当前 UID/GID，以便在无 root 环境运行包事务。临时根的依赖由宿主运行环境提供。[回放数据](linux-deb-package-cycle/result.json)
 
 升级和回退后的预览均能打开已有工作区。预览工作区、仓库路径和自动检查开关保持一致，SQLite 完整性检查通过。移除包后，执行文件随包移除，预览档案仍保留。稳定版数据库校验值一致。真实 release 包的系统安装、应用数据迁移和签名发布仍待验收。[升级前](linux-deb-package-cycle/before-upgrade-saved-workspace.png) · [升级后](linux-deb-package-cycle/after-upgrade-saved-workspace.png) · [回退后](linux-deb-package-cycle/after-downgrade-saved-workspace.png)
+
+## 第二百二十一步 · Linux release 预览 DEB
+
+Debian 13 amd64 完成 `cargo build --release --locked --offline`。同一 release 二进制独立生成两份 DEB，逐字节比较一致。产物 `gitwave-gpui-preview_0.12.2~gpui1_amd64.deb` 为 28,426,586 字节，SHA-256 记录在回放数据中。[打包脚本](../../../src-gpui/packaging/build-deb.sh) · [回放数据与校验值](linux-release-deb/result.json)
+
+从解包目录映射桌面启动路径后，使用宿主运行依赖启动 release 预览。核对了运行的是包内二进制、独立预览数据库通过 SQLite `quick_check`、稳定版数据库校验值一致，并验证 File → Exit。真实系统安装、Linux AppImage 签名更新及 macOS、Windows 发行验收仍待完成。[release 启动](linux-release-deb/packaged-workbench.png) · [退出菜单](linux-release-deb/packaged-exit.png)
