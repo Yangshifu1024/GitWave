@@ -167,15 +167,9 @@ impl Picker {
         let picker = entity.read(cx);
         let kind = picker.kind;
         let preferred = picker.layout.read(cx).prefs.external_tool(kind);
-        let current = picker
-            .choices
-            .as_deref()
-            .unwrap_or_default()
-            .iter()
-            .find(|tool| Some(tool.id.as_str()) == preferred)
-            .cloned();
+        let current = direct_launch(picker.choices.as_deref(), preferred).cloned();
         let repo = repo.map(Entity::downgrade);
-        let disabled = repo.is_none() || picker.opening;
+        let disabled = !picker_enabled(repo.is_some(), picker.opening);
         let label = kind.message("label");
         let id = entity.entity_id();
         let direct = repo.clone();
@@ -328,3 +322,19 @@ fn tool_menu(
     }
     menu
 }
+
+pub(crate) fn direct_launch<'a>(
+    choices: Option<&'a [DetectedTool]>,
+    preferred: Option<&str>,
+) -> Option<&'a DetectedTool> {
+    let preferred = preferred?;
+    choices?.iter().find(|tool| tool.id == preferred)
+}
+
+pub(crate) fn picker_enabled(has_repo: bool, opening: bool) -> bool {
+    has_repo && !opening
+}
+
+#[cfg(test)]
+#[path = "external_tool_picker_tests.rs"]
+mod tests;
