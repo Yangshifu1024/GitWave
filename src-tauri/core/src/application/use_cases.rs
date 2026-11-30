@@ -2352,6 +2352,66 @@ pub fn deinit_submodule(ctx: &AppContext, workspace_id: &str, name: &str) -> Res
     infra_submodule_deinit(&repo, name)
 }
 
+pub fn list_submodules_in_repo(
+    ctx: &AppContext,
+    workspace_id: &str,
+    repo_id: &str,
+) -> Result<Vec<crate::infrastructure::git::submodule::SubmoduleInfo>> {
+    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
+    let repo = ctx.open_repo(&repo_path)?;
+    infra_list_submodules(&repo)
+}
+
+pub fn init_submodule_in_repo(
+    ctx: &AppContext,
+    workspace_id: &str,
+    repo_id: &str,
+    name: &str,
+) -> Result<()> {
+    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
+    let repo = ctx.open_repo(&repo_path)?;
+    infra_submodule_init(&repo, name)
+}
+
+pub fn update_submodule_in_repo(
+    ctx: &AppContext,
+    workspace_id: &str,
+    repo_id: &str,
+    name: &str,
+    recursive: bool,
+    cancel: Option<CancelFlag>,
+    auth: Option<InlineAuth>,
+) -> Result<()> {
+    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
+    let repo = ctx.open_repo(&repo_path)?;
+    infra_submodule_update(&repo, name, recursive, cancel, auth.as_ref())
+}
+
+pub fn add_submodule_in_repo(
+    ctx: &AppContext,
+    workspace_id: &str,
+    repo_id: &str,
+    url: String,
+    path: String,
+    cancel: Option<CancelFlag>,
+    auth: Option<InlineAuth>,
+) -> Result<()> {
+    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
+    let repo = ctx.open_repo(&repo_path)?;
+    infra_submodule_add(&repo, &url, &path, cancel, auth.as_ref())
+}
+
+pub fn deinit_submodule_in_repo(
+    ctx: &AppContext,
+    workspace_id: &str,
+    repo_id: &str,
+    name: &str,
+) -> Result<()> {
+    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
+    let repo = ctx.open_repo(&repo_path)?;
+    infra_submodule_deinit(&repo, name)
+}
+
 // ─── Git LFS use cases ──────────────────────────────────────────────────────
 
 /// Snapshot of the active repo's LFS state (binary available, local filters

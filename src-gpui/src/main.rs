@@ -56,6 +56,7 @@ mod stash_detail;
 mod stash_dialog;
 mod stash_panel;
 mod status;
+mod submodule_panel;
 mod tag_manager;
 mod ui;
 mod update_check;

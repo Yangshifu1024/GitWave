@@ -587,9 +587,24 @@ impl InlineAuth {
     }
 }
 
-pub(super) fn http_credential_origin(url: &str) -> Option<String> {
+pub fn http_credential_origin(url: &str) -> Option<String> {
     let url = reqwest::Url::parse(url).ok()?;
     matches!(url.scheme(), "http" | "https").then(|| url.origin().ascii_serialization())
+}
+
+/// Display name for an auth prompt: the URL host, including its port, or the
+/// raw value when it is not an absolute URL (scp-style remotes included).
+pub fn remote_host(url: &str) -> String {
+    let Ok(parsed) = reqwest::Url::parse(url) else {
+        return url.to_owned();
+    };
+    let Some(host) = parsed.host_str().filter(|host| !host.is_empty()) else {
+        return url.to_owned();
+    };
+    match parsed.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.to_owned(),
+    }
 }
 
 /// Debug never prints the password — one stray `{auth:?}` in a log line
@@ -1644,5 +1659,19 @@ mod tests {
         ));
         assert!(first.take().is_none());
         assert!(second.take().is_none());
+    }
+
+    #[test]
+    fn remote_host_keeps_the_port_and_leaves_scp_urls_unchanged() {
+        assert_eq!(
+            remote_host("https://git.example.com/user/repo.git"),
+            "git.example.com"
+        );
+        assert_eq!(remote_host("http://localhost:3000/repo"), "localhost:3000");
+        assert_eq!(
+            remote_host("git@github.com:user/repo.git"),
+            "git@github.com:user/repo.git"
+        );
+        assert_eq!(remote_host("not a url"), "not a url");
     }
 }

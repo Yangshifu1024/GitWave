@@ -298,6 +298,17 @@ pub(crate) fn worktrees(key: &str) -> &'static str {
         .expect("bundled worktree message")
 }
 
+pub(crate) fn submodule(section: &str, key: &str) -> &'static str {
+    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
+    let root = &TEXT.get_or_init(|| messages!("submodules"))["submodules"];
+    let value = if section.is_empty() {
+        &root[key]
+    } else {
+        &root[section][key]
+    };
+    value.as_str().expect("bundled submodule message")
+}
+
 pub(crate) fn lfs(key: &str) -> &'static str {
     static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
     TEXT.get_or_init(|| messages!("repo"))["repo"]["lfs"][key]
