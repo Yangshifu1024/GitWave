@@ -1605,3 +1605,7 @@ Linux 回放从 File → Exit 发起退出。确认窗口列出当前工作区�
 Windows 和 Linux 的 File → Exit 与窗口关闭操作使用同一退出检查。当前工作区无改动、未选工作区或检查超过 500 毫秒时直接退出。有改动时按仓库显示名称和文件数，Cancel 或 Esc 返回工作台，Quit anyway 退出。退出扫描使用共享 Core 读取注册路径，仍在磁盘上的仓库可以纳入检查。其他对话框打开时，GPUI 保留当前对话框，关闭它后可重新请求退出。此行为及确认框按钮样式留待逐项对齐。[退出入口](../../../src-gpui/src/quit_confirm.rs) · [共享扫描](../../../src-tauri/core/src/application/use_cases.rs)
 
 Linux 空工作台和只读目录副本回放通过，覆盖直接退出、菜单取消、窗口关闭、Esc 和确认退出。目录已恢复而副本仍标记为 Missing 的 Atlas 列入确认框，其他工作区的 Aurora 未列入。回放核对了只读副本校验值及测试仓库的 HEAD、索引和工作树。Linux `make check`、GPUI 格式检查、构建、Clippy 和 37 项测试通过，macOS 和 Windows 桌面待验收。[空工作台](linux-exit/gpui-empty-exit-menu.png) · [退出确认](linux-exit/gpui-menu-confirmation.png) · [窗口关闭触发](linux-exit/gpui-window-close-confirmation.png) · [保留 About](linux-exit/gpui-about-kept-open.png) · [空档案回放数据](linux-exit/empty-result.json) · [只读副本回放数据](linux-exit/result.json)
+
+## 第二百一十一步 · 原版检查更新失败基准
+
+Linux 回放使用环回代理让发布清单请求失败。启动检查失败后工作台保持正常。File → Check for Updates 打开 Settings → General，Updates 显示检查中，失败后在版本号旁显示错误。点击该页面的 Check for updates 发起新请求，右上角关闭按钮返回工作台。该回放覆盖请求失败路径。[启动](linux-update-check-baseline/tauri-startup-settled.png) · [File 菜单](linux-update-check-baseline/tauri-file-update-item.png) · [检查中](linux-update-check-baseline/tauri-manual-checking.png) · [错误](linux-update-check-baseline/tauri-inline-error.png) · [重试](linux-update-check-baseline/tauri-retry-checking.png) · [返回工作台](linux-update-check-baseline/tauri-returned-to-workbench.png) · [回放数据](linux-update-check-baseline/result.json)
