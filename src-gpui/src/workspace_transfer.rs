@@ -1,9 +1,12 @@
-//! Export a selected workspace through the existing transfer file protocol.
+//! Import and export Workspaces through the existing transfer file protocol.
 use crate::{Workbench, data, history::icon, locale, status, ui};
 use anyhow::{Context as _, ensure};
 use gitwave_core::{
-    application::{AppContext, use_cases::workspace_export_json},
-    domain::{error::AppError, error_codes::usecases::TRANSFER_WRITE_FAILED},
+    application::{
+        AppContext,
+        use_cases::{import_workspace_with_repos, workspace_export_json},
+    },
+    domain::{error::AppError, error_codes::usecases::TRANSFER_WRITE_FAILED, workspace::Workspace},
 };
 use gpui_kit::{
     component::{
@@ -23,31 +26,49 @@ fn text(key: &str) -> &'static str {
     locale::commit_message("workspace", key)
 }
 
-pub(crate) fn open(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {
-    if window.has_active_dialog(cx) {
-        return;
-    }
+pub(crate) fn open_export(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {
     let view = owner.read(cx);
-    let Some(index) = view.workspace.filter(|_| view.catalog.editable) else {
+    let Some(index) = view.workspace else {
         return;
     };
     let workspace = &view.catalog.workspaces[index];
     let filename = default_filename(&workspace.name);
-    let id = workspace.id.clone();
-    let core = view.catalog.context.clone();
-    let database = view.catalog.database.clone();
+    let request = Request::Export {
+        id: workspace.id.clone(),
+        database: view.catalog.database.clone(),
+    };
+    open(owner, request, filename, window, cx);
+}
+
+pub(crate) fn open_import(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {
+    open(owner, Request::Import, String::new(), window, cx);
+}
+
+fn open(
+    owner: &Entity<Workbench>,
+    request: Request,
+    initial: String,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if window.has_active_dialog(cx) || !owner.read(cx).catalog.editable {
+        return;
+    }
+    let core = owner.read(cx).catalog.context.clone();
     owner.update(cx, |owner, cx| owner.close_workspace_menu(window, cx));
-    let export = cx.new(|cx| Export::new(core, id, database, filename, window, cx));
-    let focus = export.read(cx).input.read(cx).focus_handle(cx);
+    let title = request.title();
+    let transfer =
+        cx.new(|cx| Transfer::new(owner.downgrade(), core, request, initial, window, cx));
+    let focus = transfer.read(cx).input.read(cx).focus_handle(cx);
     let first = Cell::new(true);
     window.open_dialog(cx, move |dialog, window, cx| {
         if first.replace(false) {
             focus.focus(window, cx);
         }
-        let busy = export.read(cx).busy;
-        let cancel = export.clone();
-        let dismissed = export.clone();
-        let close = export.clone();
+        let busy = transfer.read(cx).busy;
+        let cancel = transfer.clone();
+        let dismissed = transfer.clone();
+        let close = transfer.clone();
         ui::dialog_surface(
             dialog
                 .close_button(false)
@@ -55,10 +76,10 @@ pub(crate) fn open(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App)
                 .on_cancel(move |_, _, cx| !cancel.read(cx).busy)
                 .on_close(move |_, _, cx| dismissed.update(cx, |export, _| export.closed = true)),
             window,
-            text("exportTitle"),
+            title,
             0.9,
             480.,
-            export.clone(),
+            transfer.clone(),
         )
         .title(
             div()
@@ -67,12 +88,12 @@ pub(crate) fn open(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App)
                 .justify_between()
                 .child(
                     div()
-                        .id("export-workspace-heading")
+                        .id("workspace-transfer-heading")
                         .role(Role::Heading)
-                        .child(text("exportTitle")),
+                        .child(title),
                 )
                 .child(
-                    gpui_kit::base::Button::new("close-export-workspace")
+                    gpui_kit::base::Button::new("close-workspace-transfer")
                         .disabled(busy)
                         .accessibility_label(locale::commit_message("action", "close"))
                         .size(px(24.))
@@ -151,21 +172,84 @@ fn publish(path: &Path, catalog: &Path, payload: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-struct Export {
+#[derive(Clone)]
+enum Request {
+    Export { id: String, database: PathBuf },
+    Import,
+}
+
+enum Completed {
+    Exported(String),
+    Imported(Box<Workspace>),
+}
+
+impl Request {
+    fn title(&self) -> &'static str {
+        text(match self {
+            Self::Export { .. } => "exportTitle",
+            Self::Import => "importTitle",
+        })
+    }
+
+    fn description(&self) -> &'static str {
+        text(match self {
+            Self::Export { .. } => "exportDescription",
+            Self::Import => "importDescription",
+        })
+    }
+
+    fn placeholder(&self) -> &'static str {
+        text(match self {
+            Self::Export { .. } => "exportPathPlaceholder",
+            Self::Import => "importPathPlaceholder",
+        })
+    }
+
+    fn action(&self) -> &'static str {
+        locale::commit_message(
+            "action",
+            match self {
+                Self::Export { .. } => "export",
+                Self::Import => "import",
+            },
+        )
+    }
+
+    fn run(self, core: &AppContext, path: String) -> Result<Completed, AppError> {
+        match self {
+            Self::Export { id, database } => {
+                let exported = workspace_export_json(core, &id)?;
+                publish(Path::new(&path), &database, &exported).map_err(|error| {
+                    AppError::unknown_with(
+                        TRANSFER_WRITE_FAILED,
+                        format!("write transfer file: {error}"),
+                        &[("error", error.to_string())],
+                    )
+                })?;
+                Ok(Completed::Exported(path))
+            }
+            Self::Import => import_workspace_with_repos(core, &path, None)
+                .map(Box::new)
+                .map(Completed::Imported),
+        }
+    }
+}
+
+struct Transfer {
+    owner: WeakEntity<Workbench>,
     core: AppContext,
-    id: String,
-    database: PathBuf,
+    request: Request,
     input: Entity<InputState>,
     busy: bool,
     closed: bool,
     error: Option<String>,
 }
 
-impl Export {
+impl Transfer {
     fn new(
+        owner: WeakEntity<Workbench>,
         core: AppContext,
-        id: String,
-        database: PathBuf,
+        request: Request,
         initial: String,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -173,15 +257,15 @@ impl Export {
         let input = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(initial)
-                .placeholder(text("exportPathPlaceholder"))
+                .placeholder(request.placeholder())
         });
         cx.subscribe_in(
             &input,
             window,
-            |export, _, event: &InputEvent, window, cx| match event {
-                InputEvent::PressEnter { .. } => export.submit(window, cx),
+            |transfer, _, event: &InputEvent, window, cx| match event {
+                InputEvent::PressEnter { .. } => transfer.submit(window, cx),
                 InputEvent::Change => {
-                    export.error = None;
+                    transfer.error = None;
                     cx.notify();
                 }
                 _ => {}
@@ -189,9 +273,9 @@ impl Export {
         )
         .detach();
         Self {
+            owner,
             core,
-            id,
-            database,
+            request,
             input,
             busy: false,
             closed: false,
@@ -213,31 +297,32 @@ impl Export {
         self.error = None;
         cx.notify();
         let core = self.core.clone();
-        let id = self.id.clone();
-        let database = self.database.clone();
-        let operation = cx.background_executor().spawn(async move {
-            let exported = workspace_export_json(&core, &id)?;
-            publish(Path::new(&path), &database, &exported).map_err(|error| {
-                AppError::unknown_with(
-                    TRANSFER_WRITE_FAILED,
-                    format!("write transfer file: {error}"),
-                    &[("error", error.to_string())],
-                )
-            })?;
-            Ok::<_, AppError>(path)
-        });
-        cx.spawn_in(window, async move |export, cx| {
+        let request = self.request.clone();
+        let owner = self.owner.clone();
+        let operation = cx
+            .background_executor()
+            .spawn(async move { request.run(&core, path) });
+        cx.spawn_in(window, async move |transfer, cx| {
             let result = operation.await;
             _ = cx.update(|window, cx| match result {
-                Ok(path) => {
-                    status::notice(text("exported").replace("{{path}}", &path), true, cx);
-                    _ = export.update(cx, |export, cx| export.close(window, cx));
+                Ok(completed) => {
+                    let message = match completed {
+                        Completed::Exported(path) => text("exported").replace("{{path}}", &path),
+                        Completed::Imported(workspace) => {
+                            let message = text("imported").replace("{{name}}", &workspace.name);
+                            _ = owner
+                                .update(cx, |owner, cx| owner.workspace_created(*workspace, cx));
+                            message
+                        }
+                    };
+                    status::notice(message, true, cx);
+                    _ = transfer.update(cx, |transfer, cx| transfer.close(window, cx));
                 }
                 Err(error) => {
-                    _ = export.update(cx, |export, cx| {
-                        export.busy = false;
-                        export.error = Some(locale::app_error(&error));
-                        export.input.read(cx).focus_handle(cx).focus(window, cx);
+                    _ = transfer.update(cx, |transfer, cx| {
+                        transfer.busy = false;
+                        transfer.error = Some(locale::app_error(&error));
+                        transfer.input.read(cx).focus_handle(cx).focus(window, cx);
                         cx.notify();
                     });
                 }
@@ -260,7 +345,7 @@ impl Export {
     }
 }
 
-impl Render for Export {
+impl Render for Transfer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let enabled = !self.busy
             && !self
@@ -270,20 +355,20 @@ impl Render for Export {
                 .trim_matches(locale::web_whitespace)
                 .is_empty();
         div()
-            .id("export-workspace")
+            .id("workspace-transfer")
             .flex()
             .flex_col()
             .gap_3()
-            .child(text("exportDescription"))
+            .child(self.request.description())
             .child(
                 Input::new(&self.input)
                     .disabled(self.busy)
-                    .aria_label(text("exportPathPlaceholder")),
+                    .aria_label(self.request.placeholder()),
             )
             .when_some(self.error.as_ref(), |body, error| {
                 body.child(
                     div()
-                        .id("export-workspace-error")
+                        .id("workspace-transfer-error")
                         .role(Role::Alert)
                         .text_color(rgb(0xc23d43))
                         .child(error.clone()),
@@ -297,15 +382,15 @@ impl Render for Export {
                         ui::button(
                             locale::commit_message("action", "cancel"),
                             !self.busy,
-                            cx.listener(|export, _, window, cx| export.cancel(window, cx)),
+                            cx.listener(|transfer, _, window, cx| transfer.cancel(window, cx)),
                         )
                         .w(px(110.)),
                     )
                     .child(
                         ui::primary(ui::button(
-                            locale::commit_message("action", "export"),
+                            self.request.action(),
                             enabled,
-                            cx.listener(|export, _, window, cx| export.submit(window, cx)),
+                            cx.listener(|transfer, _, window, cx| transfer.submit(window, cx)),
                         ))
                         .flex_1(),
                     ),

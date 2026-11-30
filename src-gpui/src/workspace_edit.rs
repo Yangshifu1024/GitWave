@@ -25,6 +25,7 @@ actions!(
         NewWorkspace,
         RenameWorkspace,
         ExportWorkspace,
+        ImportWorkspace,
         DeleteWorkspace,
         UnavailableWorkspaceAction
     ]
@@ -52,6 +53,7 @@ pub(crate) fn native_menu(has_workspace: bool, cx: &App) {
         MenuItem::action(create_label(), NewWorkspace),
         selected_workspace_item("workspace.rename.label", RenameWorkspace, has_workspace),
         selected_workspace_item("workspace.export.label", ExportWorkspace, has_workspace),
+        MenuItem::action(locale::menu("workspace.import.label"), ImportWorkspace),
         selected_workspace_item("workspace.delete.label", DeleteWorkspace, has_workspace),
     ]);
     if let Some(existing) = menus
@@ -124,6 +126,10 @@ pub(crate) fn menu(focus: &FocusHandle, has_workspace: bool) -> impl IntoElement
                     PopupMenuItem::new(locale::menu("workspace.export.label"))
                         .action(Box::new(ExportWorkspace))
                         .disabled(!has_workspace),
+                )
+                .item(
+                    PopupMenuItem::new(locale::menu("workspace.import.label"))
+                        .action(Box::new(ImportWorkspace)),
                 )
                 .item(
                     PopupMenuItem::new(locale::menu("workspace.delete.label"))

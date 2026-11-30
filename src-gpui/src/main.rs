@@ -48,8 +48,8 @@ mod tag_manager;
 mod ui;
 mod workspace_delete;
 mod workspace_edit;
-mod workspace_export;
 mod workspace_menu;
+mod workspace_transfer;
 
 use anyhow::{Context as _, Result};
 use data::Catalog;
@@ -660,7 +660,13 @@ fn main() -> Result<()> {
                     &workbench,
                     window,
                     cx,
-                    workspace_export::open,
+                    workspace_transfer::open_export,
+                );
+                register_workbench_action::<workspace_edit::ImportWorkspace>(
+                    &workbench,
+                    window,
+                    cx,
+                    workspace_transfer::open_import,
                 );
                 register_workbench_action::<workspace_edit::DeleteWorkspace>(
                     &workbench,

@@ -1358,8 +1358,16 @@ Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端
 
 ## 第一百七十三步 · 导出工作区传输文件
 
-活动工作区的 Export 打开原版文案、工作区名称预填、路径输入和键盘提交。共享 Core 序列化 `version`、`name` 和按顺序排列的仓库路径。GPUI 将文件写入同目录临时文件，复核输入解析后原子发布。默认名称转成单个可移植文件名。现有稳定库、预览目录库、偏好库、SQLite sidecar 和文件别名受保护，目标须是普通文件或尚未创建的文件。[导出表单](../../../src-gpui/src/workspace_export.rs) · [共享格式](../../../src-tauri/core/src/application/use_cases.rs) · [目标检查](../../../src-gpui/src/data.rs)
+活动工作区的 Export 打开原版文案、工作区名称预填、路径输入和键盘提交。共享 Core 序列化 `version`、`name` 和按顺序排列的仓库路径。GPUI 将文件写入同目录临时文件，复核输入解析后原子发布。默认名称转成单个可移植文件名。现有稳定库、预览目录库、偏好库、SQLite sidecar 和文件别名受保护，目标须是普通文件或尚未创建的文件。[导出表单](../../../src-gpui/src/workspace_transfer.rs) · [共享格式](../../../src-tauri/core/src/application/use_cases.rs) · [目标检查](../../../src-gpui/src/data.rs)
 
 Linux 原版和 GPUI 均通过空工作区禁用、默认名称、取消、输出目录不存在时的错误与重试。覆盖的带空格路径内原有文件后，归一化 JSON 内容与顺序一致，夹具 AI 模型和提示词留在目录库。GPUI 额外拒绝活动数据库、尚未生成的不同大小写 WAL 文件名、稳定库硬链接和 FIFO，并能继续键盘更正路径。两端目录库和 GPUI 稳定版数据库校验值保持一致。[原版预填](linux-workspace-export/tauri-default-filename.png) · [GPUI 结果](linux-workspace-export/gpui-exported.png) · [稳定库硬链接](linux-workspace-export/gpui-stable-database-alias-protected.png) · [回放数据](linux-workspace-export/result.json)
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、510 项 Core 测试和 35 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。导入、macOS 和 Windows 的文件发布实机回放随后完成。
+
+## 第一百七十四步 · 导入工作区传输文件
+
+独立预览档案的 Workspace 菜单可直接打开 Import。输入路径后由共享 Core 读取 v1 文件，创建工作区并按文件顺序添加现存的 Git 仓库。跳过缺失路径，直接返回已写入的仓库记录。原版 Tauri 的 Summary 字段保持一致。GPUI 复用工作区选择流程，激活导入的工作区和首个可用仓库。[传输表单](../../../src-gpui/src/workspace_transfer.rs) · [导入用例](../../../src-tauri/core/src/application/use_cases.rs)
+
+Linux 原版与 GPUI 均验证空输入、取消、无效文件提示、重试、仓库顺序与初始选择。GPUI 同时回放 FIFO 和超过 64 MiB 的稀疏文件，两个错误均可从原输入继续更正。导入路径只读普通文件，Core 对打开的文件限制实际读取量，避免过大文件占用内存。源 JSON 和 GPUI 稳定版目录库校验值保持一致。共享表单的导出回归也通过。[GPUI 导入结果](linux-workspace-import/gpui-first-valid-repository-selected.png) · [超限提示](linux-workspace-import/gpui-oversized-file-rejected.png) · [回放数据](linux-workspace-import/result.json)
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、512 项 Core 测试和 35 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。macOS、Windows 实机验收仍待执行。

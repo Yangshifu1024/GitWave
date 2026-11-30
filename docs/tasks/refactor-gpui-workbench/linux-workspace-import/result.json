@@ -1,0 +1,49 @@
+{
+  "platform": "Linux",
+  "client_size": [
+    1200,
+    920
+  ],
+  "tauri_baseline": "a9a71f62a3b30109906841fffe7035805f593e0b",
+  "tauri": {
+    "import_available_without_selection": true,
+    "cancel_and_empty_enter_safe": true,
+    "invalid_file_allows_retry": true,
+    "existing_repos_keep_manifest_order": true,
+    "missing_repo_skipped": true,
+    "new_workspace_and_first_repo_activated": true,
+    "transfer_file_unchanged": true
+  },
+  "gpui": {
+    "import_available_without_selection": true,
+    "cancel_and_empty_enter_safe": true,
+    "invalid_file_allows_retry": true,
+    "existing_repos_keep_manifest_order": true,
+    "missing_repo_skipped": true,
+    "new_workspace_and_first_repo_activated": true,
+    "transfer_file_unchanged": true,
+    "fifo_rejected": true,
+    "oversized_file_rejected": true,
+    "stable_database_unchanged": true
+  },
+  "gpui_export_regression": {
+    "without_active_workspace_disabled": true,
+    "default_filename_uses_workspace_name": true,
+    "escape_writes_no_file": true,
+    "write_failure_allows_retry": true,
+    "spaced_destination_and_ordered_repo_paths": true,
+    "only_transfer_protocol_fields_written": true,
+    "catalog_unchanged": true,
+    "protected_live_database_alias_and_fifo_rejected": true,
+    "inactive_case_variant_sidecar_rejected": true,
+    "normalized_transfer": {
+      "version": 1,
+      "name": "GPUI Replay",
+      "repos": [
+        "Atlas",
+        "Beacon"
+      ]
+    },
+    "stable_database_unchanged": true
+  }
+}

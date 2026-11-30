@@ -2450,7 +2450,22 @@ pub fn import_workspace(
     src_path: &str,
     new_name: Option<String>,
 ) -> Result<WorkspaceSummary> {
-    let raw = std::fs::read_to_string(src_path).map_err(|e| {
+    let workspace = import_workspace_with_repos(ctx, src_path, new_name)?;
+    Ok(WorkspaceSummary {
+        id: workspace.id,
+        name: workspace.name,
+        last_active_repo_id: workspace.last_active_repo_id,
+        updated_at: workspace.updated_at,
+    })
+}
+
+/// Import a transfer file and return the workspace plus the repository rows it saved.
+pub fn import_workspace_with_repos(
+    ctx: &AppContext,
+    src_path: &str,
+    new_name: Option<String>,
+) -> Result<Workspace> {
+    let raw = read_workspace_transfer(src_path).map_err(|e| {
         AppError::unknown_with(
             codes::usecases::TRANSFER_READ_FAILED,
             format!("read transfer file: {e}"),
@@ -2475,29 +2490,67 @@ pub fn import_workspace(
         .map(|n| n.trim().to_string())
         .filter(|n| !n.is_empty())
         .unwrap_or(transfer.name.clone());
-    let ws = create_workspace(ctx, name)?;
+    let mut ws = create_workspace(ctx, name)?;
 
     let mut missing = 0usize;
-    for path in &transfer.repos {
-        if std::path::Path::new(path).join(".git").exists()
-            && add_local_repo(ctx, ws.id.clone(), path.clone()).is_ok()
-        {
-            continue;
+    for path in transfer.repos {
+        if std::path::Path::new(&path).join(".git").exists() {
+            if let Ok(repo) = add_local_repo(ctx, ws.id.clone(), path) {
+                ws.repos.push(repo);
+                continue;
+            }
         }
         missing += 1;
     }
     if missing > 0 {
         eprintln!("workspace import skipped {missing} missing repo path(s)");
     }
-    list_workspaces(ctx)?
-        .into_iter()
-        .find(|sum| sum.id == ws.id)
-        .ok_or_else(|| {
-            AppError::unknown(
-                codes::usecases::TRANSFER_WORKSPACE_VANISHED,
-                "imported workspace vanished",
-            )
-        })
+    Ok(ws)
+}
+
+fn read_workspace_transfer(path: &str) -> std::io::Result<String> {
+    use std::io::{Error, ErrorKind, Read};
+
+    const MAX_TRANSFER_BYTES: u64 = 64 * 1024 * 1024;
+    let too_large = || {
+        Error::new(
+            ErrorKind::InvalidData,
+            "The workspace transfer exceeds 64 MiB",
+        )
+    };
+    let require_file = |metadata: std::fs::Metadata| {
+        if metadata.is_file() {
+            Ok(())
+        } else {
+            Err(Error::new(
+                ErrorKind::InvalidInput,
+                "The transfer must be a regular file",
+            ))
+        }
+    };
+    require_file(std::fs::metadata(path)?)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    // A path replaced by a FIFO between stat and open must not block the dialog.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32);
+    }
+    let file = options.open(path)?;
+    let metadata = file.metadata()?;
+    let length = metadata.len();
+    require_file(metadata)?;
+    if length > MAX_TRANSFER_BYTES {
+        return Err(too_large());
+    }
+    let mut text = String::new();
+    file.take(MAX_TRANSFER_BYTES + 1)
+        .read_to_string(&mut text)?;
+    if text.len() as u64 > MAX_TRANSFER_BYTES {
+        return Err(too_large());
+    }
+    Ok(text)
 }
 
 pub fn plan_interactive_rebase(
@@ -8961,6 +9014,52 @@ mod tests {
         delete_workspace(&ctx, ws.id.clone()).expect("delete");
         let after = ctx.workspaces.lock().unwrap().get(&ws.id).unwrap();
         assert!(after.is_none());
+    }
+
+    #[test]
+    fn workspace_import_returns_saved_repository_rows_in_transfer_order() {
+        let context = fresh_ctx();
+        let directory = tempfile::tempdir().unwrap();
+        let atlas = directory.path().join("Atlas");
+        let beacon = directory.path().join("Beacon");
+        git2::Repository::init(&atlas).unwrap();
+        git2::Repository::init(&beacon).unwrap();
+        let path = directory.path().join("workspace.json");
+        let repos = [&atlas, &directory.path().join("Missing"), &beacon]
+            .into_iter()
+            .map(|path| path.to_str().unwrap().to_owned())
+            .collect();
+        let transfer = WorkspaceTransfer {
+            version: 1,
+            name: "Import".into(),
+            repos,
+        };
+        std::fs::write(&path, serde_json::to_vec(&transfer).unwrap()).unwrap();
+
+        let workspace =
+            import_workspace_with_repos(&context, path.to_str().unwrap(), None).unwrap();
+        assert_eq!(workspace.name, "Import");
+        assert_eq!(
+            workspace
+                .repos
+                .iter()
+                .map(|repo| repo.path.as_str())
+                .collect::<Vec<_>>(),
+            [atlas.to_str().unwrap(), beacon.to_str().unwrap()]
+        );
+        assert_eq!(
+            workspace,
+            get_workspace(&context, workspace.id.clone()).unwrap()
+        );
+    }
+
+    #[test]
+    fn workspace_import_rejects_transfer_files_larger_than_64_mib() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        file.as_file().set_len(64 * 1024 * 1024 + 1).unwrap();
+        let error = read_workspace_transfer(file.path().to_str().unwrap()).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains("64 MiB"));
     }
 
     #[test]
