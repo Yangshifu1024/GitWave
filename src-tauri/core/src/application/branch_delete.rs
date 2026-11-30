@@ -45,7 +45,8 @@ struct BranchDeletion {
 
 mod remote;
 pub use remote::{
-    delete_prepared_file_remote, prepare_file_remote_deletions, FileRemoteDeletePlan,
+    delete_prepared_file_remote, prepare_file_remote_deletions, prepare_history_file_remote_delete,
+    FileRemoteDeletePlan,
 };
 
 impl DeletePlan {

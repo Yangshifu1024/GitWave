@@ -12,7 +12,7 @@ use same_file::Handle;
 
 use super::{
     delete_reference, filesystem_error, lock_file, read_file, read_target, remove_old_reflog,
-    BranchDeletion, BranchTarget, DeletePlan,
+    BranchDeletion, BranchTarget, DeletePlan, GitFileLock,
 };
 use crate::{
     application::use_cases::{selected_repo_path, workspace_sync_lock, AppContext},
@@ -89,29 +89,10 @@ pub fn prepare_file_remote_deletions(
         let Some(BranchTarget::Direct(tip)) = read_target(&repo, &tracking)? else {
             continue;
         };
-        if !file_remote_config_supported(&config, name)? {
-            continue;
-        }
-        let remote = repo.find_remote(name)?;
-        if !owns_tracking_ref(&repo, name, &tracking)
-            || !tracks_branch(&remote, &tracking, &reference)?
+        if let Some(target) = capture_counterpart(&repo, &config, name, tracking, &reference, tip)?
         {
-            continue;
+            counterparts.push(target);
         }
-        let push_url = effective_push_url(&remote, name)?;
-        let Some(directory) =
-            file_path(&repo, &push_url).and_then(|path| Destination::capture(path).ok())
-        else {
-            continue;
-        };
-        counterparts.push(Counterpart {
-            remote: name.to_owned(),
-            tracking,
-            tip,
-            fetch_url: remote.url()?.to_owned(),
-            push_url,
-            directory,
-        });
     }
     let mut matching = 0;
     let mut complete = true;
@@ -149,6 +130,87 @@ pub fn prepare_file_remote_deletions(
     })
 }
 
+/// Prepare one file-transport deletion from a remote-tracking History badge.
+/// This does not require a local branch with the same name.
+pub fn prepare_history_file_remote_delete(
+    ctx: &AppContext,
+    workspace: &str,
+    repo_id: &str,
+    displayed: &str,
+    displayed_tip: &str,
+) -> Result<FileRemoteDeletePlan> {
+    let path = selected_repo_path(ctx, workspace, repo_id)?;
+    let repo = ctx.open_repo(&path)?;
+    let tracking = format!("refs/remotes/{displayed}");
+    if is_remote_head(displayed) || !git2::Reference::is_valid_name(&tracking) {
+        return Err(remote_changed(displayed));
+    }
+    let tip = Oid::from_str(displayed_tip)?;
+    if read_target(&repo, &tracking)? != Some(BranchTarget::Direct(tip)) {
+        return Err(remote_changed(displayed));
+    }
+    let owner = repo
+        .branch_remote_name(&tracking)
+        .map_err(|_| remote_changed(displayed))?;
+    let remote = owner.as_str().map_err(|_| remote_changed(displayed))?;
+    let branch = displayed
+        .strip_prefix(remote)
+        .and_then(|suffix| suffix.strip_prefix('/'))
+        .ok_or_else(|| remote_changed(displayed))?;
+    let reference = format!("refs/heads/{branch}");
+    let source = Handle::from_path(repo.commondir()).map_err(filesystem_error)?;
+    let counterpart =
+        capture_counterpart(&repo, &repo.config()?, remote, tracking, &reference, tip)?
+            .ok_or_else(|| delete_failed("the selected branch has no eligible file remote"))?;
+    if counterpart.directory.identity == source {
+        return Err(delete_failed(
+            "the push destination is the selected local repository",
+        ));
+    }
+
+    Ok(FileRemoteDeletePlan {
+        workspace: workspace.to_owned(),
+        repo_id: repo_id.to_owned(),
+        path,
+        source,
+        branch: branch.to_owned(),
+        reference,
+        counterparts: vec![counterpart],
+        complete: true,
+    })
+}
+
+fn capture_counterpart(
+    repo: &Repository,
+    config: &Config,
+    name: &str,
+    tracking: String,
+    reference: &str,
+    tip: Oid,
+) -> Result<Option<Counterpart>> {
+    if !file_remote_config_supported(config, name)? {
+        return Ok(None);
+    }
+    let remote = repo.find_remote(name)?;
+    if !owns_tracking_ref(repo, name, &tracking) || !tracks_branch(&remote, &tracking, reference)? {
+        return Ok(None);
+    }
+    let push_url = effective_push_url(&remote, name)?;
+    let Some(directory) =
+        file_path(repo, &push_url).and_then(|path| Destination::capture(path).ok())
+    else {
+        return Ok(None);
+    };
+    Ok(Some(Counterpart {
+        remote: name.to_owned(),
+        tracking,
+        tip,
+        fetch_url: remote.url()?.to_owned(),
+        push_url,
+        directory,
+    }))
+}
+
 pub fn delete_prepared_file_remote(
     ctx: &AppContext,
     plan: &FileRemoteDeletePlan,
@@ -169,6 +231,10 @@ pub fn delete_prepared_file_remote(
         return Err(remote_changed(remote_name));
     }
     let repo = ctx.open_repo(&plan.path)?;
+    let mut config_locks = HashMap::new();
+    lock_source_config(&repo, &mut config_locks)?;
+    let mut tracking = repo.transaction()?;
+    tracking.lock_ref(&target.tracking)?;
     if !source_matches(&repo, plan, target)? {
         return Err(remote_changed(remote_name));
     }
@@ -178,7 +244,6 @@ pub fn delete_prepared_file_remote(
     if !destination.is_bare() {
         return Err(delete_failed("local push requires a bare repository"));
     }
-    let mut config_locks = HashMap::new();
     lock_file(destination.commondir(), "config", &mut config_locks)?;
     let deletion = BranchDeletion {
         name: plan.branch.clone(),
@@ -187,7 +252,9 @@ pub fn delete_prepared_file_remote(
     };
     delete_reference(&destination, &deletion, |destination| {
         require_destination(destination, target)?;
-        if !source_matches(&repo, plan, target)? {
+        if selected_repo_path(ctx, &plan.workspace, &plan.repo_id)? != plan.path
+            || !source_matches(&repo, plan, target)?
+        {
             return Err(remote_changed(remote_name));
         }
         let current =
@@ -203,7 +270,7 @@ pub fn delete_prepared_file_remote(
             error
         }
     })?;
-    drop(config_locks);
+    drop((tracking, config_locks));
     if let Err(error) = remove_tracking_ref(&repo, plan, target) {
         tracing::warn!(%error, remote = remote_name, "remote branch was deleted but its tracking ref could not be pruned");
     }
@@ -449,14 +516,7 @@ fn remove_tracking_ref(
     target: &Counterpart,
 ) -> Result<()> {
     let mut config_locks = HashMap::new();
-    lock_file(repo.commondir(), "config", &mut config_locks)?;
-    if repo
-        .config()?
-        .open_level(git2::ConfigLevel::Worktree)
-        .is_ok()
-    {
-        lock_file(repo.path(), "config.worktree", &mut config_locks)?;
-    }
+    lock_source_config(repo, &mut config_locks)?;
     let mut locked = repo.transaction()?;
     locked.lock_ref("HEAD")?;
     locked.lock_ref(&target.tracking)?;
@@ -475,6 +535,18 @@ fn remove_tracking_ref(
                 Err(remote_changed(&target.remote))
             }
         })?;
+    }
+    Ok(())
+}
+
+fn lock_source_config(repo: &Repository, locks: &mut HashMap<PathBuf, GitFileLock>) -> Result<()> {
+    lock_file(repo.commondir(), "config", locks)?;
+    if repo
+        .config()?
+        .open_level(git2::ConfigLevel::Worktree)
+        .is_ok()
+    {
+        lock_file(repo.path(), "config.worktree", locks)?;
     }
     Ok(())
 }

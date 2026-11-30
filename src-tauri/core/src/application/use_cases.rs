@@ -3894,6 +3894,135 @@ mod tests {
     }
 
     #[test]
+    fn history_file_remote_delete_binds_the_badge_without_a_local_counterpart() {
+        use crate::application::branch_delete::{
+            delete_prepared_file_remote, prepare_history_file_remote_delete,
+        };
+
+        let (path, repo, expected, head) = cherry_pick_fixture();
+        let destinations = tempfile::tempdir().unwrap();
+        let remote = "team/fixture";
+        let short = "candidate/topic";
+        let selected_ref = format!("{remote}/{short}");
+        let remote_ref = format!("refs/heads/{short}");
+        let tracking = format!("refs/remotes/{selected_ref}");
+        let clone_bare = |name: &str| {
+            let directory = destinations.path().join(name);
+            let bare = git2::build::RepoBuilder::new()
+                .bare(true)
+                .clone(path.to_str().unwrap(), &directory)
+                .unwrap();
+            bare.reference(&remote_ref, expected, false, "fixture")
+                .unwrap();
+            (bare, reqwest::Url::from_file_path(directory).unwrap())
+        };
+        let (fetch, fetch_url) = clone_bare("fetch.git");
+        let (push, push_url) = clone_bare("push.git");
+        repo.remote(remote, fetch_url.as_str()).unwrap();
+        repo.remote_set_pushurl(remote, Some(push_url.as_str()))
+            .unwrap();
+        repo.reference(&tracking, expected, false, "fixture")
+            .unwrap();
+        assert!(repo.find_branch(short, git2::BranchType::Local).is_err());
+
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "History remote deletion".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let prepare = |oid: git2::Oid| {
+            prepare_history_file_remote_delete(
+                &ctx,
+                &workspace.id,
+                &selected.id,
+                &selected_ref,
+                &oid.to_string(),
+            )
+        };
+        assert!(matches!(
+            prepare(head),
+            Err(error) if error.code() == codes::git::DELETE_REMOTE_CHANGED
+        ));
+        let plan = prepare(expected).unwrap();
+        assert_eq!(plan.counterparts().collect::<Vec<_>>(), [remote]);
+        let delete = || delete_prepared_file_remote(&ctx, &plan, remote, None);
+        let before_index = fs::read(repo.path().join("index")).unwrap();
+
+        let mut held_tracking = repo.transaction().unwrap();
+        held_tracking.lock_ref(&tracking).unwrap();
+        assert!(delete().is_err());
+        assert_eq!(push.refname_to_id(&remote_ref).unwrap(), expected);
+        drop(held_tracking);
+        repo.reference(&tracking, head, true, "changed local tracking reference")
+            .unwrap();
+        assert_eq!(
+            delete().unwrap_err().code(),
+            codes::git::DELETE_REMOTE_CHANGED
+        );
+        assert_eq!(push.refname_to_id(&remote_ref).unwrap(), expected);
+        assert_eq!(repo.refname_to_id(&tracking).unwrap(), head);
+        repo.reference(&tracking, expected, true, "fixture restored")
+            .unwrap();
+
+        push.reference(&remote_ref, head, true, "actor changed target")
+            .unwrap();
+        assert_eq!(
+            delete().unwrap_err().code(),
+            codes::git::DELETE_REMOTE_CHANGED
+        );
+        assert_eq!(push.refname_to_id(&remote_ref).unwrap(), head);
+        assert_eq!(repo.refname_to_id(&tracking).unwrap(), expected);
+        push.reference(&remote_ref, expected, true, "fixture restored")
+            .unwrap();
+        repo.remote_set_pushurl(remote, Some(fetch_url.as_str()))
+            .unwrap();
+        assert_eq!(
+            delete().unwrap_err().code(),
+            codes::git::DELETE_REMOTE_CHANGED
+        );
+        assert_eq!(fetch.refname_to_id(&remote_ref).unwrap(), expected);
+        assert_eq!(push.refname_to_id(&remote_ref).unwrap(), expected);
+
+        repo.remote_set_pushurl(remote, Some(push_url.as_str()))
+            .unwrap();
+        repo.reference(&remote_ref, head, false, "independent local branch")
+            .unwrap();
+        delete().unwrap();
+        assert!(push.find_reference(&remote_ref).is_err());
+        assert!(repo.find_reference(&tracking).is_err());
+        assert_eq!(fetch.refname_to_id(&remote_ref).unwrap(), expected);
+        assert_eq!(repo.refname_to_id(&remote_ref).unwrap(), head);
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), head);
+        assert_eq!(fs::read(repo.path().join("index")).unwrap(), before_index);
+        assert!(repo.statuses(None).unwrap().is_empty());
+
+        fetch.remote("loopback", fetch_url.as_str()).unwrap();
+        fetch
+            .reference(
+                &format!("refs/remotes/loopback/{short}"),
+                expected,
+                false,
+                "fixture",
+            )
+            .unwrap();
+        let bare = add_local_repo(
+            &ctx,
+            workspace.id.clone(),
+            fetch.path().to_string_lossy().into(),
+        )
+        .unwrap();
+        assert!(matches!(
+            prepare_history_file_remote_delete(
+                &ctx, &workspace.id, &bare.id, &format!("loopback/{short}"), &expected.to_string(),
+            ),
+            Err(error) if error.code() == codes::git::DELETE_REMOTE_BRANCH_FAILED
+        ));
+        assert_eq!(fetch.refname_to_id(&remote_ref).unwrap(), expected);
+
+        drop((push, fetch, repo));
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
     fn prepared_remote_delete_uses_only_the_confirmed_push_destination_and_tip() {
         use crate::application::branch_delete::{
             delete_prepared_file_remote, prepare_delete, prepare_file_remote_deletions,

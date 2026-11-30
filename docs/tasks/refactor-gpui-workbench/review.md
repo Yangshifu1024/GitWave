@@ -1209,3 +1209,11 @@ Linux 两端均通过 Esc 取消和确认删除。回放核对目标引用、原
 Linux 双端通过当前分支保护、取消和确认删除。删除后图谱及侧栏刷新，原提交、HEAD、index 和工作树保持原状态。Core 定向测试核对了旧 reflog 清理。GPUI 回放也验证外部改指后保留新引用，以及共用弹窗调整后的标签删除回归。[原版确认框](linux-history-local-delete/tauri-delete-dialog.png) · [GPUI 侧栏刷新](linux-history-local-delete/gpui-sidebar.png) · [双端回放数据](linux-history-local-delete/result.json)
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、497 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。远程分支删除待接入。
+
+## 第一百五十七步 · History 的本地文件远程分支删除
+
+Linux 原版从图谱选择远程分支时显示 Delete Remote Branch。取消保留两端引用。确认后删除临时裸仓库的分支和本地跟踪引用，保留原提交以及本地 HEAD、index 和工作树。[原版确认框](linux-history-remote-delete-baseline/tauri-confirmation.png) · [回放数据](linux-history-remote-delete-baseline/result.json)
+
+Core 新入口无需同名本地分支，根据图谱显示的跟踪引用和 OID、Git 配置的远程归属和有效 push URL 创建计划。文件传输核对裸仓库身份，在写入目标引用期间持有源端配置和跟踪引用的 Git 锁。定向测试覆盖斜杠远程名称和分支名称、独立 fetch 和 push 目录、源端和远端改指、锁争用、push URL 改指和回指到当前仓库的远程。成功时移除选中 push 目录的引用和对应跟踪引用，保留独立本地分支。网络传输与 GPUI 菜单接入仍在推进。[Core 计划](../../../src-tauri/core/src/application/branch_delete/remote.rs)
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、498 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
