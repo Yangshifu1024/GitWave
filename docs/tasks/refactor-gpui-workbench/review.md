@@ -861,3 +861,9 @@ Linux 临时 Git 服务验证，网络端通过旧 OID 可以拒绝移动后的�
 已验证本地删除、勾选后删除匹配的文件远端及 tracking ref、确认后本地引用被移动、同路径替换仓库，以及远端引用更新后的部分完成状态。先删除本地再处理文件远端。写入中切库时，部分完成记录仍归原仓库。受保护的本地引用保留，错误显示在弹窗中。远端在本地删除之后失败时，GPUI 关闭弹窗、刷新列表并报告部分完成，原版在该错误路径保留弹窗。[勾选文件远端](linux-branch-delete/gpui-file-option-checked.png) · [本地引用变更](linux-branch-delete/gpui-stale-local-error.png) · [切库后的操作记录](linux-branch-delete/gpui-history-partial.png)
 
 默认 1200 × 800 测得两个内容块、红色确认按钮的填充范围和复选框焦点环的像素边界一致。遮罩、字形与抗锯齿仍有差异。已通过 Linux `make check`、GPUI 构建、Clippy 和 24 项单测。网络远端对应分支会禁用 GPUI 的远端复选框，macOS、Windows 的 Delete 回放仍待执行。[回放与像素记录](linux-branch-delete/result.json)
+
+## 第一百零八步 · 原版分支 New Tag 基准
+
+在 Linux v0.12.2 从未检出的 `feature/localize` 右键打开 New Tag。弹窗标题使用该分支 tip 的短 SHA，只列出指向这个提交的标签。名称框初始聚焦，空名称按 Enter 保持弹窗，Esc 退出并保留引用。填写名称后按 Enter 得到 lightweight tag。Tab 从名称到可选说明，Enter 在说明框插入换行，点击 Create tag 得到保留两行说明的 annotated tag。[菜单](linux-branch-tag-baseline/tauri-empty-menu-tag.png) · [空列表](linux-branch-tag-baseline/tauri-initial-empty-state.png) · [多行说明](linux-branch-tag-baseline/tauri-multiline-annotation.png)
+
+提交已有名称会把该标签移动到选中提交，原版无二次确认。列表行的删除按钮打开内层确认框，初始 Enter 与 Esc 不删除。显式点击 Delete 后回到标签管理器，只移除选中标签引用。回放核对了两种对象类型、目标提交与说明字节，Atlas 的 HEAD、index、工作树及 Beacon、预览数据库保持原值。[删除确认](linux-branch-tag-baseline/tauri-delete-confirmation.png) · [回到管理器](linux-branch-tag-baseline/tauri-returns-to-tag-manager.png) · [十项检查](linux-branch-tag-baseline/result.json)
