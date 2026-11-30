@@ -20,7 +20,7 @@ impl Divider {
             Self::ChangesEditor => "changes-editor",
         }
     }
-    pub(crate) fn from_key(name: &str) -> Option<Self> {
+    pub(crate) fn all() -> [Self; 5] {
         [
             Self::History,
             Self::Files,
@@ -28,8 +28,10 @@ impl Divider {
             Self::ChangesFiles,
             Self::ChangesEditor,
         ]
-        .into_iter()
-        .find(|id| id.key() == name)
+    }
+
+    pub(crate) fn from_key(name: &str) -> Option<Self> {
+        Self::all().into_iter().find(|id| id.key() == name)
     }
     fn label(self) -> &'static str {
         match self {

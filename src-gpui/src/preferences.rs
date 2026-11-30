@@ -1,6 +1,6 @@
 //! Private preview settings. Only this database receives UI preference writes.
 use crate::{data, external_tool_picker::Kind as ExternalTool, split::Divider};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use rusqlite::Connection;
 use std::{collections::HashMap, path::Path, sync::mpsc, thread};
 
@@ -209,6 +209,128 @@ impl Preferences {
         self.send(Change::ForgetWorkspace(workspace.to_owned()));
     }
 
+    /// Fill missing preview settings from an exported WebView `localStorage` object.
+    /// A value the preview already has stays. Keys outside the allowlist are ignored.
+    pub(crate) fn import_webview_json(&mut self, text: &str) -> Result<WebviewImport> {
+        let value: serde_json::Value = serde_json::from_str(text)?;
+        let entries = value
+            .as_object()
+            .context("WebView preference export must be a JSON object")?;
+        let mut report = WebviewImport::default();
+        let mut strings = HashMap::new();
+        for (key, value) in entries {
+            match value.as_str() {
+                Some(text) => {
+                    strings.insert(key.clone(), text.to_owned());
+                }
+                None => report.skipped += 1,
+            }
+        }
+        self.import_webview_entries(strings, &mut report);
+        Ok(report)
+    }
+
+    /// Read `webview-preferences.json` beside the preview layout database.
+    /// Missing file imports nothing.
+    pub(crate) fn import_saved_webview_export(&mut self) -> Result<Option<WebviewImport>> {
+        let export = data::preferences_path()?.with_file_name("webview-preferences.json");
+        if !export.is_file() {
+            return Ok(None);
+        }
+        let text = std::fs::read_to_string(&export)
+            .with_context(|| format!("Read WebView preferences {}", export.display()))?;
+        self.import_webview_json(&text).map(Some)
+    }
+
+    fn import_webview_entries(
+        &mut self,
+        entries: HashMap<String, String>,
+        report: &mut WebviewImport,
+    ) {
+        for kind in [ExternalTool::Terminal, ExternalTool::Editor] {
+            let key = format!("gitwave.externalTool.{}", kind.key());
+            let Some(raw) = entries.get(&key) else {
+                continue;
+            };
+            let Some(id) = filled(raw) else {
+                report.skipped += 1;
+                continue;
+            };
+            if self.external_tool(kind).is_some() {
+                report.kept += 1;
+            } else {
+                self.remember_external_tool(kind, id.to_owned());
+                report.applied += 1;
+            }
+        }
+        for divider in Divider::all() {
+            let key = format!("gitwave.split.{}", divider.key());
+            let Some(raw) = entries.get(&key) else {
+                continue;
+            };
+            let Some(ratio) = filled(raw).and_then(|text| text.parse::<f32>().ok()) else {
+                report.skipped += 1;
+                continue;
+            };
+            if !ratio.is_finite() {
+                report.skipped += 1;
+                continue;
+            }
+            if self.ratios.contains_key(&divider) {
+                report.kept += 1;
+            } else {
+                self.set_ratio(divider, divider.clamp(ratio));
+                report.applied += 1;
+            }
+        }
+        let workspace_key = entries.get("gitwave.lastActiveWorkspaceId");
+        let repo_key = entries.get("gitwave.lastActiveRepoId");
+        let imported_workspace = workspace_key.and_then(|value| filled(value));
+        let imported_repo = repo_key.and_then(|value| filled(value));
+        match (self.last_workspace.clone(), imported_workspace) {
+            (None, Some(workspace)) => {
+                self.remember(workspace, imported_repo);
+                report.applied += 1;
+                if imported_repo.is_some() {
+                    report.applied += 1;
+                } else if repo_key.is_some() {
+                    report.skipped += 1;
+                }
+            }
+            (Some(current), Some(workspace)) if current == workspace => {
+                report.kept += 1;
+                match (self.last_repo(workspace), imported_repo) {
+                    (None, Some(repo)) => {
+                        self.remember(workspace, Some(repo));
+                        report.applied += 1;
+                    }
+                    (Some(_), Some(_)) => report.kept += 1,
+                    (_, None) if repo_key.is_some() => report.skipped += 1,
+                    _ => {}
+                }
+            }
+            (Some(_), Some(_)) => {
+                report.kept += 1;
+                if repo_key.is_some() {
+                    report.kept += 1;
+                }
+            }
+            (_, None) => {
+                if workspace_key.is_some() {
+                    report.skipped += 1;
+                }
+                if repo_key.is_some() {
+                    report.skipped += 1;
+                }
+            }
+        }
+        for key in entries.keys() {
+            if !webview_key_allowed(key) {
+                report.skipped += 1;
+            }
+        }
+    }
+
     pub(crate) fn forget_repo(&mut self, workspace: &str, repo: &str) {
         if let Some(saved) = self.last_repos.get_mut(workspace)
             && saved.as_deref() == Some(repo)
@@ -217,6 +339,30 @@ impl Preferences {
             self.send(Change::ForgetRepo(workspace.to_owned(), repo.to_owned()));
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct WebviewImport {
+    pub applied: u32,
+    pub kept: u32,
+    pub skipped: u32,
+}
+
+fn filled(value: &str) -> Option<&str> {
+    let value = value.trim();
+    (!value.is_empty()).then_some(value)
+}
+
+fn webview_key_allowed(key: &str) -> bool {
+    matches!(
+        key,
+        "gitwave.lastActiveWorkspaceId" | "gitwave.lastActiveRepoId"
+    ) || matches!(
+        key,
+        "gitwave.externalTool.terminal" | "gitwave.externalTool.editor"
+    ) || key
+        .strip_prefix("gitwave.split.")
+        .is_some_and(|name| Divider::from_key(name).is_some())
 }
 
 fn save_selection(
@@ -377,5 +523,79 @@ mod tests {
             assert_eq!(std::fs::read(&state).unwrap(), before);
             std::fs::remove_file(&alias).unwrap();
         }
+    }
+
+    #[test]
+    fn webview_import_fills_missing_preview_settings_and_leaves_stable_data() {
+        let root = tempfile::tempdir().unwrap();
+        let stable = root.path().join("GitWave");
+        std::fs::create_dir(&stable).unwrap();
+        let state = stable.join("state.db");
+        Connection::open(&state)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE workspaces(id TEXT); INSERT INTO workspaces VALUES('kept');",
+            )
+            .unwrap();
+        let stable_bytes = std::fs::read(&state).unwrap();
+        let catalog = root.path().join("copied.db");
+        std::fs::write(&catalog, &stable_bytes).unwrap();
+        let layout = root.path().join("layout.db");
+        let export = r#"{
+            "gitwave.lastActiveWorkspaceId": " replay ",
+            "gitwave.lastActiveRepoId": "atlas",
+            "gitwave.externalTool.terminal": "gnome-terminal",
+            "gitwave.externalTool.editor": " ",
+            "gitwave.split.history-details": "100",
+            "gitwave.split.navigator": "nope",
+            "gitwave-theme": "dark",
+            "gitwave.aiLanguage": "zh-CN",
+            "not-a-string": 1
+        }"#;
+        let mut prefs = Preferences::open(&layout, &catalog, Some(&stable)).unwrap();
+        let first = prefs.import_webview_json(export).unwrap();
+        assert_eq!(first.applied, 4);
+        assert_eq!(first.kept, 0);
+        assert_eq!(prefs.last_workspace.as_deref(), Some("replay"));
+        assert_eq!(prefs.last_repo("replay"), Some("atlas"));
+        assert_eq!(
+            prefs.external_tool(ExternalTool::Terminal),
+            Some("gnome-terminal")
+        );
+        assert_eq!(prefs.external_tool(ExternalTool::Editor), None);
+        assert_eq!(prefs.ratios[&Divider::History], 72.);
+        assert!(!prefs.ratios.contains_key(&Divider::Navigator));
+        prefs.remember("current", Some("beacon"));
+        prefs.remember_external_tool(ExternalTool::Editor, "vscode".to_owned());
+        let second = prefs.import_webview_json(export).unwrap();
+        assert_eq!(second.applied, 0);
+        assert_eq!(prefs.last_workspace.as_deref(), Some("current"));
+        assert_eq!(prefs.last_repo("current"), Some("beacon"));
+        assert_eq!(prefs.external_tool(ExternalTool::Editor), Some("vscode"));
+        assert_eq!(
+            prefs.external_tool(ExternalTool::Terminal),
+            Some("gnome-terminal")
+        );
+        drop(prefs);
+        let reopened = Preferences::open(&layout, &catalog, Some(&stable)).unwrap();
+        assert_eq!(reopened.last_workspace.as_deref(), Some("current"));
+        assert_eq!(reopened.ratios[&Divider::History], 72.);
+        assert_eq!(std::fs::read(&state).unwrap(), stable_bytes);
+        assert_eq!(std::fs::read(&catalog).unwrap(), stable_bytes);
+    }
+
+    #[test]
+    fn a_repo_without_a_workspace_is_not_imported() {
+        let root = tempfile::tempdir().unwrap();
+        let catalog = root.path().join("catalog.db");
+        std::fs::File::create(&catalog).unwrap();
+        let layout = root.path().join("layout.db");
+        let mut prefs = Preferences::open(&layout, &catalog, None).unwrap();
+        let report = prefs
+            .import_webview_json(r#"{"gitwave.lastActiveRepoId":"atlas"}"#)
+            .unwrap();
+        assert_eq!(report.applied, 0);
+        assert_eq!(report.skipped, 1);
+        assert_eq!(prefs.last_workspace, None);
     }
 }

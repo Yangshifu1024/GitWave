@@ -949,10 +949,23 @@ fn main() -> Result<()> {
         Ok(proxy) => gitwave_core::infrastructure::proxy::apply_to_env(&proxy),
         Err(error) => eprintln!("Open preview proxy settings: {error}"),
     }
-    let prefs = preferences::Preferences::load(&database).unwrap_or_else(|error| {
-        eprintln!("Open preview preferences: {error}");
-        preferences::Preferences::default()
-    });
+    let prefs = match preferences::Preferences::load(&database) {
+        Ok(mut prefs) => {
+            match prefs.import_saved_webview_export() {
+                Ok(Some(report)) if report.applied > 0 => eprintln!(
+                    "Imported {} WebView preferences ({} already in the preview, {} skipped)",
+                    report.applied, report.kept, report.skipped
+                ),
+                Ok(_) => {}
+                Err(error) => eprintln!("Import WebView preferences: {error:#}"),
+            }
+            prefs
+        }
+        Err(error) => {
+            eprintln!("Open preview preferences: {error}");
+            preferences::Preferences::default()
+        }
+    };
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
