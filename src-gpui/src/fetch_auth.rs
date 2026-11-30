@@ -1,9 +1,9 @@
-//! One-time credential recovery for a remote that challenged a Fetch.
+//! One-time credential recovery for an HTTP Git operation.
 use crate::{locale::auth_prompt as text, ui};
 use gitwave_core::{
     domain::{
         error::AppError,
-        error_codes::git::{FETCH_AUTH_FAILED, PUSH_AUTH_FAILED},
+        error_codes::git::{CLONE_AUTH_FAILED, FETCH_AUTH_FAILED, PUSH_AUTH_FAILED},
     },
     infrastructure::git::credentials::InlineAuth,
 };
@@ -21,7 +21,7 @@ type ResultHandler = Box<dyn FnOnce(Option<InlineAuth>, &mut Window, &mut App)>;
 
 pub(crate) fn challenge(error: &AppError) -> Option<(String, String)> {
     let AppError::Credential {
-        code: FETCH_AUTH_FAILED | PUSH_AUTH_FAILED,
+        code: CLONE_AUTH_FAILED | FETCH_AUTH_FAILED | PUSH_AUTH_FAILED,
         params,
         ..
     } = error

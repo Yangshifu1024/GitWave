@@ -1,5 +1,5 @@
 //! Run the shared clone operation from the private workbench.
-use crate::{Workbench, locale, repository_add::PickedPath, status, ui};
+use crate::{Workbench, fetch_auth, locale, repository_add::PickedPath, status, ui};
 use gitwave_core::{
     application::{
         AppContext, sync_ops,
@@ -7,7 +7,9 @@ use gitwave_core::{
     },
     domain::error_codes::git::SYNC_CANCELLED,
     infrastructure::git::{
-        credentials::CredentialStorageOutcome, remote::CancelFlag, repo_adapter::CloneProgress,
+        credentials::{CredentialStorageOutcome, InlineAuth},
+        remote::CancelFlag,
+        repo_adapter::{CloneProgress, PreparedCloneDestination},
     },
 };
 use gpui_kit::{
@@ -97,8 +99,19 @@ struct Form {
     browsing: bool,
     closed: bool,
     cancel: Option<CancelFlag>,
+    awaiting_credentials: bool,
     progress: Option<CloneProgress>,
     error: Option<String>,
+}
+
+struct CloneRequest {
+    url: String,
+    destination: CloneDestination,
+}
+
+enum CloneDestination {
+    New(String),
+    Prepared(PreparedCloneDestination),
 }
 
 impl Form {
@@ -144,6 +157,7 @@ impl Form {
             browsing: false,
             closed: false,
             cancel: None,
+            awaiting_credentials: false,
             progress: None,
             error: None,
         }
@@ -226,12 +240,28 @@ impl Form {
             return;
         };
         self.cancel = Some(cancel.clone());
+        let request = CloneRequest {
+            url: url.to_owned(),
+            destination: CloneDestination::New(destination.to_owned()),
+        };
+        self.start(request, cancel, None, window, cx);
+    }
+
+    fn start(
+        &mut self,
+        request: CloneRequest,
+        cancel: CancelFlag,
+        auth: Option<InlineAuth>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.error = None;
         self.progress = None;
         cx.notify();
 
-        let url = url.to_owned();
-        let destination = destination.to_owned();
+        let CloneRequest { url, destination } = request;
+        let worker_url = url.clone();
+        let can_prompt = auth.is_none();
         let workspace = self.workspace.clone();
         let worker_workspace = workspace.clone();
         let core = self.core.clone();
@@ -243,24 +273,30 @@ impl Form {
         let registration = sync_ops::register(&workspace, &cancel);
         let worker = executor.spawn(async move {
             let _registration = registration;
-            let destination = match prepare_staged_clone_destination(destination, &worker_cancel) {
-                Ok(destination) => destination,
-                Err(error) => return (Err(error), None),
+            let destination = match destination {
+                CloneDestination::Prepared(destination) => destination,
+                CloneDestination::New(path) => {
+                    match prepare_staged_clone_destination(path, &worker_cancel) {
+                        Ok(destination) => destination,
+                        Err(error) => return (Err(error), None, None),
+                    }
+                }
             };
             let handler = Box::new(move |update| {
                 *posted
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(update);
             });
-            clone_repo_staged(
+            let (result, storage) = clone_repo_staged(
                 &core,
                 worker_workspace,
-                url,
+                worker_url,
                 &destination,
                 Some(handler),
                 worker_cancel,
-                None,
-            )
+                auth,
+            );
+            (result, storage, Some(destination))
         });
         let progress_cancel = cancel.clone();
         let animation = cx.spawn_in(window, async move |form, cx| {
@@ -299,10 +335,31 @@ impl Form {
             });
         });
         cx.spawn_in(window, async move |form, cx| {
-            let (result, storage) = worker.await;
+            let (result, storage, destination) = worker.await;
             drop(animation);
             drop(deadline);
             _ = cx.update(|window, cx| {
+                if can_prompt
+                    && let Some(destination) = destination
+                    && let Err(error) = &result
+                    && let Some(challenge) = fetch_auth::challenge(error)
+                    && form
+                        .update(cx, |form, cx| {
+                            form.request_credentials(
+                                CloneRequest {
+                                    url,
+                                    destination: CloneDestination::Prepared(destination),
+                                },
+                                challenge,
+                                &cancel,
+                                window,
+                                cx,
+                            )
+                        })
+                        .unwrap_or(false)
+                {
+                    return;
+                }
                 let current = form
                     .update(cx, |form, cx| form.settle(&cancel, cx))
                     .unwrap_or(false);
@@ -347,6 +404,47 @@ impl Form {
         .detach();
     }
 
+    fn request_credentials(
+        &mut self,
+        request: CloneRequest,
+        (remote, origin): (String, String),
+        cancel: &CancelFlag,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.closed || !self.owns(cancel) || cancel.load(Ordering::Relaxed) {
+            return false;
+        }
+        self.awaiting_credentials = true;
+        self.progress = None;
+        status::await_sync_credentials(cx);
+        let form = cx.weak_entity();
+        let cancel = cancel.clone();
+        fetch_auth::open(&remote, window, cx, move |auth, window, cx| {
+            _ = form.update(cx, |form, cx| {
+                if !form.owns(&cancel) {
+                    return;
+                }
+                form.awaiting_credentials = false;
+                let Some(auth) = auth.filter(|_| !form.closed && !cancel.load(Ordering::Relaxed))
+                else {
+                    form.cancel(window, cx);
+                    return;
+                };
+                status::resume_sync(text("cloning").into(), cancel.clone(), cx);
+                form.start(
+                    request,
+                    cancel,
+                    Some(auth.for_remote_origin(origin)),
+                    window,
+                    cx,
+                );
+            });
+        });
+        cx.notify();
+        true
+    }
+
     fn owns(&self, flag: &CancelFlag) -> bool {
         self.cancel
             .as_ref()
@@ -358,6 +456,7 @@ impl Form {
             return false;
         }
         self.cancel = None;
+        self.awaiting_credentials = false;
         self.progress = None;
         status::end_sync(cx);
         cx.notify();
@@ -365,6 +464,9 @@ impl Form {
     }
 
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.awaiting_credentials {
+            return;
+        }
         if let Some(cancel) = self.cancel.clone() {
             cancel.store(true, Ordering::Relaxed);
             self.settle(&cancel, cx);
@@ -513,7 +615,9 @@ impl Render for Form {
                         .child(error.clone()),
                 )
             })
-            .when(busy, |body| body.child(self.progress_bar()))
+            .when(busy && !self.awaiting_credentials, |body| {
+                body.child(self.progress_bar())
+            })
             .child(
                 div()
                     .flex()

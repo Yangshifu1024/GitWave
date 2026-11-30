@@ -13,7 +13,7 @@
 
 use std::io::Write;
 use std::process::{Command, Stdio};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
@@ -615,6 +615,8 @@ pub struct InlineCredentialProvider {
     remember: bool,
     remote_origin: Option<String>,
     storage: Option<CredentialStorageSlot>,
+    issued_userpass: AtomicBool,
+    require_issued_userpass: bool,
 }
 
 impl InlineCredentialProvider {
@@ -626,11 +628,18 @@ impl InlineCredentialProvider {
             remember: auth.remember,
             remote_origin: auth.remote_origin.clone(),
             storage: None,
+            issued_userpass: AtomicBool::new(false),
+            require_issued_userpass: false,
         }
     }
 
     pub(super) fn with_storage(mut self, storage: Option<CredentialStorageSlot>) -> Self {
         self.storage = storage;
+        self
+    }
+
+    pub(super) fn remember_only_if_issued(mut self) -> Self {
+        self.require_issued_userpass = true;
         self
     }
 
@@ -656,7 +665,9 @@ impl InlineCredentialProvider {
                 return Cred::username(&user);
             }
             if allowed_types.contains(CredentialType::USER_PASS_PLAINTEXT) {
-                return Cred::userpass_plaintext(&username, &password);
+                let credential = Cred::userpass_plaintext(&username, &password)?;
+                self.issued_userpass.store(true, Ordering::Relaxed);
+                return Ok(credential);
             }
             Err(auth_error(
                 "inline credentials only cover HTTPS user/pass auth",
@@ -672,7 +683,9 @@ impl CredentialProvider for InlineCredentialProvider {
     }
 
     fn approve(&self) {
-        if self.remember {
+        if self.remember
+            && (!self.require_issued_userpass || self.issued_userpass.load(Ordering::Relaxed))
+        {
             remember_credential(
                 &self.url,
                 &self.username,

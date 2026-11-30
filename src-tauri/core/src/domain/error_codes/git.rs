@@ -303,6 +303,9 @@ pub const INIT_FAILED: &str = "git.init.failed";
 /// 克隆认证失败。
 pub const CLONE_AUTH_FAILED: &str = "git.clone.auth_failed";
 
+/// The HTTP clone URL does not identify an unambiguous server.
+pub const CLONE_HTTP_URL_INVALID: &str = "git.clone.http_url_invalid";
+
 /// 克隆目标不存在。
 pub const CLONE_NOT_FOUND: &str = "git.clone.not_found";
 

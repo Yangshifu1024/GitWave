@@ -122,6 +122,7 @@
       },
       "clone": {
         "auth_failed": "克隆认证失败：{{url}}：{{error}}",
+        "http_url_invalid": "请输入包含有效服务器地址的完整 HTTP 或 HTTPS 克隆 URL。",
         "not_found": "仓库不存在：{{url}}",
         "network": "克隆 {{url}} 时发生网络错误：{{error}}"
       },

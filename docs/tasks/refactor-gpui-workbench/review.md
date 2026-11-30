@@ -1425,3 +1425,13 @@ GPUI 在首次提交后于后台捕获目标及父目录的身份，用这份计
 Linux Core 的 13 项 Clone 相关检查通过。GPUI 回放通过全新目录、已有空目录、非空保护、取消后立即重试及临时目录清理。Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端、526 项 Core 和 35 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。[回放数据](linux-clone-destination-plan/result.json) · [已有空目录](linux-clone-destination-plan/gpui-empty-destination.png) · [取消后恢复](linux-clone-destination-plan/gpui-new-clone-while-prior-socket-stalled.png)
 
 三端预览 CI 使用同一筛选包含来源和目标目录测试。下一阶段使用这份目标目录计划接入一次性凭证弹窗和重试。
+
+## 第一百八十一步 · Clone 凭证弹窗与一次重试
+
+GPUI 的 HTTP(S) Clone 在收到认证挑战时显示实际主机和端口，复用 Fetch、Pull 和 Push 的凭证表单。提交凭证后沿用首次提交的来源、工作区和目标目录计划。关闭凭证表单会回到 Clone 表单，认证重试失败时保留原输入并显示错误。认证等待与传输共用同一个操作标识。[Clone 表单与重试](../../../src-gpui/src/repository_clone.rs) · [凭证表单](../../../src-gpui/src/fetch_auth.rs)
+
+共享 Core 在连接前校验 HTTP 地址，要求应用与原生传输对协议、主机和端口的解释一致，并拒绝来源不匹配的重试凭证。带记住选项的凭证在成功传输且实际提供给原生 HTTP 回调后提交给存储。现有应用钥匙串回退按主机与账户索引。评审复核了来源、混合大小写协议的凭证选择和存储条件。[来源校验](../../../src-tauri/core/src/infrastructure/git/repo_adapter.rs) · [凭证提供器](../../../src-tauri/core/src/infrastructure/git/credentials.rs)
+
+Linux 原版和 GPUI 回放通过关闭认证、错误凭证、成功激活仓库以及开启和关闭记住选项。GPUI 另验证等待认证时替换目录会保留替换目录的文件，混合大小写协议仍使用输入凭证，服务器改为匿名后不存储未使用的凭证。回放使用隔离配置、环回 Git HTTP 服务和可丢弃的凭证助手。macOS、Windows 和系统钥匙串的实机对照待执行。[原版凭证弹窗](linux-clone-auth/tauri-cancelled-auth-challenge.png) · [GPUI 凭证弹窗](linux-clone-auth/gpui-cancelled-auth-challenge.png) · [拒绝变更的目标](linux-clone-auth/gpui-changed-destination-rejected.png) · [成功激活](linux-clone-auth/gpui-authenticated-repo-active.png) · [回放数据](linux-clone-auth/result.json)
+
+Linux `make check`、GPUI 构建、格式检查和 Clippy 通过。417 项前端、529 项 Core 和 35 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。Core 结果含 16 项 Clone 来源与目标检查。下一阶段核对非空目标的重试行为。

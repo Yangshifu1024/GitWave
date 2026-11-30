@@ -1,0 +1,26 @@
+{
+  "platform": "Linux / X11 with isolated fixture profiles and a disposable credential helper",
+  "baseline": "main@a9a71f6",
+  "tauri": {
+    "host_bound_challenge_shown": true,
+    "escape_cancels_without_retry_or_catalog_write": true,
+    "wrong_token_fails_once_without_reopening_prompt": true,
+    "successful_retry_activates_cloned_repository": true,
+    "successful_explicit_remember_calls_disposable_helper": true,
+    "cancelled_and_rejected_credentials_not_stored": true,
+    "remember_unchecked_clones_without_persisting": true
+  },
+  "gpui": {
+    "host_bound_challenge_shown": true,
+    "escape_cancels_without_retry_or_catalog_write": true,
+    "wrong_token_fails_once_without_reopening_prompt": true,
+    "successful_retry_activates_cloned_repository": true,
+    "successful_explicit_remember_calls_disposable_helper": true,
+    "cancelled_and_rejected_credentials_not_stored": true,
+    "remember_unchecked_clones_without_persisting": true,
+    "directory_swap_refused_before_authenticated_request": true,
+    "success_without_use_does_not_store_remembered_credentials": true,
+    "mixed_case_http_scheme_retries_with_entered_credentials": true,
+    "stable_database_unchanged": true
+  }
+}

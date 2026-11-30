@@ -137,7 +137,7 @@ pub(crate) fn effective_push_url(remote: &git2::Remote<'_>, remote_name: &str) -
     }
 }
 
-fn restrict_auth_origin(
+pub(super) fn restrict_auth_origin(
     auth: Option<&InlineAuth>,
     actual: Option<&str>,
     code: ErrorCode,

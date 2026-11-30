@@ -122,6 +122,7 @@
       },
       "clone": {
         "auth_failed": "Authentication failed for {{url}}: {{error}}",
+        "http_url_invalid": "Use a complete HTTP or HTTPS clone URL with a valid server address.",
         "not_found": "Repository not found: {{url}}",
         "network": "Network error while cloning {{url}}: {{error}}"
       },

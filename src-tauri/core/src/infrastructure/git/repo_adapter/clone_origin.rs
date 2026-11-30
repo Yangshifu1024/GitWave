@@ -202,3 +202,60 @@ fn a_git_url_rule_can_rewrite_the_path_on_the_same_origin() {
     let _ = rewrite_clone(&requested, substitute);
     origin.join().unwrap();
 }
+
+#[test]
+fn a_staged_retry_rejects_credentials_bound_to_a_different_origin() {
+    let source = listen();
+    let requested = format!("http://{}/fixture.git", source.local_addr().unwrap());
+    let (finished, observer) = observe_connections(source);
+    let root = tempfile::tempdir().unwrap();
+    let auth = InlineAuth::new("gitwave-fixture".into(), "dummy-token".into(), false)
+        .for_remote_origin("https://another-origin.example.test".into());
+    let error = clone_remote_in(
+        &requested,
+        &root.path().join("clone"),
+        None,
+        None,
+        Some(&auth),
+        Some(CredentialStorageSlot::new()),
+        true,
+    )
+    .unwrap_err();
+    finished.store(true, Ordering::Relaxed);
+    assert!(!observer.join().unwrap());
+    assert_eq!(error.code(), codes::git::CLONE_AUTH_FAILED);
+    assert!(!root.path().join("clone").exists());
+}
+
+#[test]
+fn staged_http_origin_rejects_ambiguous_authorities() {
+    for url in [
+        r"https://before.test\@after.test/repo.git",
+        "https://before.test?@after.test/repo.git",
+        "https://before.test#@after.test/repo.git",
+        "https://a@b@host.test/repo.git",
+        "https://%65xample.test/repo.git",
+        "http:example.test/repo.git",
+    ] {
+        assert_eq!(
+            staged_http_origin(url).unwrap_err().code(),
+            codes::git::CLONE_HTTP_URL_INVALID,
+            "{url}"
+        );
+    }
+}
+
+#[test]
+fn staged_http_origin_accepts_canonical_hosts_and_ports() {
+    for (url, origin) in [
+        ("HTTP://LOCALHOST:80/repo.git", "http://localhost"),
+        (
+            "https://user@example.test:8443/repo.git",
+            "https://example.test:8443",
+        ),
+        ("https://[::1]/repo.git", "https://[::1]"),
+    ] {
+        assert_eq!(staged_http_origin(url).unwrap().as_deref(), Some(origin));
+    }
+    assert_eq!(staged_http_origin("git@host.test:repo.git").unwrap(), None);
+}

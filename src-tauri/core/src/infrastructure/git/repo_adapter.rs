@@ -15,9 +15,11 @@ use crate::domain::error_codes as codes;
 
 use super::credentials::{
     redacted_url, run_with_credentials, CredentialProvider, CredentialStorageSlot, InlineAuth,
+    InlineCredentialProvider,
 };
 use super::remote::{
-    attach_auto_proxy, cancelled_if_flagged, provider_for_operation_in, CancelFlag,
+    attach_auto_proxy, cancelled_if_flagged, provider_for_operation_in, restrict_auth_origin,
+    CancelFlag,
 };
 
 const _: () = assert!(libgit2_sys::GITWAVE_CLONE_ORIGIN_GUARD);
@@ -74,6 +76,53 @@ pub fn clone_remote(
     clone_remote_in(url, dest, on_progress, cancel, auth, None, false)
 }
 
+fn staged_http_origin(url: &str) -> Result<Option<String>> {
+    let is_http =
+        |scheme: &str| scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https");
+    let parsed = reqwest::Url::parse(url).ok();
+    if !url
+        .split_once(':')
+        .is_some_and(|(scheme, _)| is_http(scheme))
+        && !parsed.as_ref().is_some_and(|url| is_http(url.scheme()))
+    {
+        return Ok(None);
+    }
+    let invalid = || {
+        AppError::protocol(
+            codes::git::CLONE_HTTP_URL_INVALID,
+            "the HTTP clone URL must identify an unambiguous server",
+        )
+    };
+    let parsed = parsed.ok_or_else(invalid)?;
+    let (scheme, tail) = url.split_once("://").ok_or_else(invalid)?;
+    if !is_http(scheme)
+        || !parsed.scheme().eq_ignore_ascii_case(scheme)
+        || url.contains('\\')
+        || url.chars().any(char::is_control)
+    {
+        return Err(invalid());
+    }
+
+    // libgit2 ends the authority at the first slash and decodes its host
+    // separately. Require a spelling shared by both parsers before using a
+    // Rust URL origin for the auth prompt or accepting a credential retry.
+    let authority = tail.split('/').next().unwrap_or_default();
+    if authority.contains(['?', '#']) || authority.matches('@').count() > 1 {
+        return Err(invalid());
+    }
+    let host_port = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    let host = parsed.host_str().ok_or_else(invalid)?;
+    let port = parsed.port_or_known_default().ok_or_else(invalid)?;
+    if !(host_port.eq_ignore_ascii_case(&format!("{host}:{port}"))
+        || (parsed.port().is_none() && host_port.eq_ignore_ascii_case(host)))
+    {
+        return Err(invalid());
+    }
+    Ok(Some(parsed.origin().ascii_serialization()))
+}
+
 fn clone_remote_in(
     url: &str,
     dest: &Path,
@@ -83,8 +132,31 @@ fn clone_remote_in(
     storage: Option<CredentialStorageSlot>,
     pin_origin: bool,
 ) -> Result<()> {
-    let provider = provider_for_operation_in(url, cancel.clone(), auth, storage);
-    clone_with_creds(url, dest, provider, on_progress, cancel, pin_origin)
+    let origin = if pin_origin {
+        staged_http_origin(url)?
+    } else {
+        None
+    };
+    if pin_origin {
+        restrict_auth_origin(auth, origin.as_deref(), codes::git::CLONE_AUTH_FAILED)?;
+    }
+    let provider: Arc<dyn CredentialProvider> = match (origin.as_ref(), auth) {
+        (Some(_), Some(auth)) => Arc::new(
+            InlineCredentialProvider::new(url.to_owned(), auth)
+                .with_storage(storage)
+                .remember_only_if_issued(),
+        ),
+        _ => provider_for_operation_in(url, cancel.clone(), auth, storage),
+    };
+    clone_with_creds(
+        url,
+        dest,
+        provider,
+        on_progress,
+        cancel,
+        pin_origin,
+        origin.as_deref(),
+    )
 }
 
 fn clone_with_creds(
@@ -94,6 +166,7 @@ fn clone_with_creds(
     on_progress: Option<Box<dyn Fn(CloneProgress) + Send>>,
     cancel: Option<CancelFlag>,
     pin_origin: bool,
+    origin: Option<&str>,
 ) -> Result<()> {
     let mut cb = creds.callbacks();
     if on_progress.is_some() || cancel.is_some() {
@@ -141,10 +214,17 @@ fn clone_with_creds(
                 // error messages, params, or logs.
                 let safe_url = redacted_url(url);
                 let detail = e.to_string().replace(url, &safe_url);
+                let mut params = vec![("url", safe_url.clone()), ("error", detail.clone())];
+                if let Some(origin) = origin {
+                    if let Some((_, authority)) = origin.split_once("://") {
+                        params.push(("remote", authority.to_owned()));
+                    }
+                    params.push(("credential_origin", origin.to_owned()));
+                }
                 AppError::credential_with(
                     codes::git::CLONE_AUTH_FAILED,
                     format!("auth failed for {safe_url}: {detail}"),
-                    &[("url", safe_url.clone()), ("error", detail)],
+                    &params,
                 )
             },
             |e| match e.code() {
