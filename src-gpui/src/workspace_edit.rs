@@ -56,19 +56,21 @@ pub(crate) fn native_menu(has_workspace: bool, cx: &App) {
         MenuItem::action(locale::menu("workspace.import.label"), ImportWorkspace),
         selected_workspace_item("workspace.delete.label", DeleteWorkspace, has_workspace),
     ]);
-    if let Some(existing) = menus
-        .iter_mut()
-        .skip(1)
-        .find(|menu| menu.name == menu_title())
-    {
-        *existing = workspace;
-    } else {
-        menus.push(workspace);
+    for menu in [workspace, crate::repository_add::native_menu(has_workspace)] {
+        if let Some(existing) = menus
+            .iter_mut()
+            .skip(1)
+            .find(|entry| entry.name == menu.name)
+        {
+            *existing = menu;
+        } else {
+            menus.push(menu);
+        }
     }
     cx.set_menus(menus);
 }
 
-fn selected_workspace_item(key: &str, action: impl Action, enabled: bool) -> MenuItem {
+pub(crate) fn selected_workspace_item(key: &str, action: impl Action, enabled: bool) -> MenuItem {
     let label = locale::menu(key);
     if enabled {
         MenuItem::action(label, action)

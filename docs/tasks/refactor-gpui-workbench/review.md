@@ -1371,3 +1371,11 @@ Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端
 Linux 原版与 GPUI 均验证空输入、取消、无效文件提示、重试、仓库顺序与初始选择。GPUI 同时回放 FIFO 和超过 64 MiB 的稀疏文件，两个错误均可从原输入继续更正。导入路径只读普通文件，Core 对打开的文件限制实际读取量，避免过大文件占用内存。源 JSON 和 GPUI 稳定版目录库校验值保持一致。共享表单的导出回归也通过。[GPUI 导入结果](linux-workspace-import/gpui-first-valid-repository-selected.png) · [超限提示](linux-workspace-import/gpui-oversized-file-rejected.png) · [回放数据](linux-workspace-import/result.json)
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、512 项 Core 测试和 35 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。macOS、Windows 实机验收仍待执行。
+
+## 第一百七十五步 · 添加现有 Git 仓库
+
+独立预览档案的 Repository 菜单可为活动工作区注册本地仓库。手输路径可按 Enter 放入待选列表，确认时也会收录仍在输入框里的路径。目录选择器支持多选并保留系统返回的原始路径。共享 Core 按输入顺序处理路径、跳过重复项并报告失败。全部未添加时保留表单，部分成功时显示计数，选中最后成功的仓库，并在标签溢出时滚动到它。[添加表单](../../../src-gpui/src/repository_add.rs) · [共享用例](../../../src-tauri/core/src/application/use_cases.rs) · [标签定位](../../../src-gpui/src/repo_tabs.rs)
+
+Linux 原版与 GPUI 回放覆盖未选工作区、空输入、取消、无效路径与重复仓库、Enter 暂存、批量添加顺序，以及最后成功仓库的选中和重启恢复。新仓库和既有仓库的 Git HEAD、GPUI 稳定版目录库校验值保持一致。GPUI 通过 Linux 文件选择器的 D-Bus 测试替身验证多目录请求、含尾随空格的路径和标签溢出。系统文件选择器及 macOS、Windows 的实机验收待执行。[回放数据](linux-repository-add/result.json) · [标签溢出](linux-repository-add/gpui-overflow-active-tab.png)
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、512 项 Core 测试和 35 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。弹窗字体、表单间距和遮罩效果待界面对齐阶段处理。[原版表单](linux-repository-add/tauri-empty-form.png) · [GPUI 表单](linux-repository-add/gpui-empty-form.png)

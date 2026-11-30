@@ -18,6 +18,7 @@ pub(super) struct RepoTabs {
     motion: Option<Motion>,
     visited: HashSet<usize>,
     restore_offset: Option<Pixels>,
+    reveal_repo: Option<String>,
 }
 
 impl RepoTabs {
@@ -27,12 +28,17 @@ impl RepoTabs {
             .contains(&index)
             .then(|| self.scroll.offset().x);
         self.motion = None;
+        self.reveal_repo = None;
         self.edges = [false; 2];
         self.scroll = ScrollHandle::new();
     }
 
     pub fn loaded(&mut self, index: usize) {
         self.visited.insert(index);
+    }
+
+    pub fn reveal_when_ready(&mut self, id: String) {
+        self.reveal_repo = Some(id);
     }
 
     pub fn remove_workspace(&mut self, removed: usize) {
@@ -258,7 +264,7 @@ impl Workbench {
                 // workspace's tab list is replaced with a shorter one in this frame.
                 w.defer(cx, move |_, cx| {
                     _ = entity.update(cx, |view, cx| {
-                        let scroll = &view.tabs.scroll;
+                        let scroll = view.tabs.scroll.clone();
                         if view.opening.is_none()
                             && let Some(offset) = view.tabs.restore_offset.take()
                         {
@@ -267,6 +273,16 @@ impl Workbench {
                                 scroll.set_offset(point(x, px(0.)));
                                 cx.notify();
                             }
+                        }
+                        if view.opening.is_none()
+                            && let Some(id) = view.tabs.reveal_repo.take()
+                            && let Some(index) = view.active
+                            && let Some(workspace) = view.workspace
+                            && view.catalog.workspaces[workspace].repos[index].id == id
+                            && scroll.bounds_for_item(index).is_some()
+                        {
+                            view.tabs.reveal(index, false);
+                            cx.notify();
                         }
                         let x = -scroll.offset().x;
                         let edges = [x > px(0.), x < scroll.max_offset().x - px(1.)];

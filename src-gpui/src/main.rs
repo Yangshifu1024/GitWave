@@ -36,6 +36,7 @@ mod rebase_dialog;
 mod refs;
 mod repo_tabs;
 mod repository;
+mod repository_add;
 mod revisions;
 mod search;
 mod split;
@@ -54,7 +55,7 @@ mod workspace_transfer;
 use anyhow::{Context as _, Result};
 use data::Catalog;
 use external_tool_picker::{Kind as ExternalTool, Picker};
-use gitwave_core::domain::workspace::{RenamedWorkspace, RepoStatus, Workspace};
+use gitwave_core::domain::workspace::{RenamedWorkspace, RepoRef, RepoStatus, Workspace};
 use gpui_kit::{
     component::{WindowExt, tooltip::Tooltip},
     prelude::*,
@@ -67,6 +68,7 @@ use std::{collections::HashMap, path::PathBuf};
 struct Workbench {
     menu: workspace_menu::WorkspaceMenu,
     workspace_action_focus: FocusHandle,
+    repository_action_focus: FocusHandle,
     sections: empty::Sections,
     tabs: repo_tabs::RepoTabs,
     catalog: Catalog,
@@ -101,6 +103,7 @@ impl Workbench {
             tabs: Default::default(),
             menu: workspace_menu::WorkspaceMenu::new(catalog.workspaces.len(), cx),
             workspace_action_focus: cx.focus_handle(),
+            repository_action_focus: cx.focus_handle(),
             catalog,
             layout,
             branch_disclosure: cx.new(|_| branch_panel::Disclosure::default()),
@@ -202,6 +205,36 @@ impl Workbench {
         self.catalog.workspaces.push(workspace);
         self.menu.add_workspace(index, position, cx);
         self.select_workspace(index, cx);
+    }
+
+    fn repositories_added(&mut self, workspace: &str, added: Vec<RepoRef>, cx: &mut Context<Self>) {
+        let Some(last) = added.last() else {
+            return;
+        };
+        let Some(index) = self
+            .catalog
+            .workspaces
+            .iter()
+            .position(|entry| entry.id == workspace)
+        else {
+            return;
+        };
+        let last_id = last.id.clone();
+        let entry = &mut self.catalog.workspaces[index];
+        entry.repos.extend(added);
+        if self.workspace != Some(index) {
+            return;
+        }
+        if self.opening.take().is_some() {
+            self.layout.update(cx, |layout, _| {
+                layout.prefs.remember(workspace, Some(&last_id));
+            });
+            self.select_workspace(index, cx);
+        } else {
+            let last_index = entry.repos.len() - 1;
+            self.select_repo(last_index, cx);
+        }
+        self.tabs.reveal_when_ready(last_id);
     }
 
     fn workspace_renamed(&mut self, renamed: RenamedWorkspace, cx: &mut Context<Self>) {
@@ -396,6 +429,10 @@ impl Render for Workbench {
             .when(self.catalog.editable && !cfg!(target_os = "macos"), |bar| {
                 bar.child(workspace_edit::menu(
                     &self.workspace_action_focus,
+                    self.workspace.is_some(),
+                ))
+                .child(repository_add::menu(
+                    &self.repository_action_focus,
                     self.workspace.is_some(),
                 ))
             })
@@ -673,6 +710,12 @@ fn main() -> Result<()> {
                     window,
                     cx,
                     workspace_delete::open,
+                );
+                register_workbench_action::<repository_add::AddLocalRepositories>(
+                    &workbench,
+                    window,
+                    cx,
+                    repository_add::open,
                 );
                 workbench
             })

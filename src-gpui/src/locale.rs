@@ -109,9 +109,19 @@ pub fn graph_count(key: &str, count: usize) -> String {
     graph(key).replace("{{total}}", &count.to_string())
 }
 
-pub fn sync(key: &str) -> &'static str {
+fn status_messages() -> &'static serde_json::Value {
     static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    TEXT.get_or_init(|| messages!("status"))["status"]["sync"][key]
+    &TEXT.get_or_init(|| messages!("status"))["status"]
+}
+
+pub(crate) fn status_message(key: &str) -> &'static str {
+    status_messages()[key]
+        .as_str()
+        .expect("bundled status message")
+}
+
+pub fn sync(key: &str) -> &'static str {
+    status_messages()["sync"][key]
         .as_str()
         .expect("bundled sync message")
 }
@@ -156,10 +166,14 @@ fn common_messages() -> &'static serde_json::Value {
     &TEXT.get_or_init(|| messages!("common"))["common"]
 }
 
-pub fn loading() -> &'static str {
-    common_messages()["loading"]
+pub(crate) fn common(key: &str) -> &'static str {
+    common_messages()[key]
         .as_str()
-        .expect("bundled loading message")
+        .expect("bundled common message")
+}
+
+pub fn loading() -> &'static str {
+    common("loading")
 }
 
 pub fn auth_prompt(key: &str) -> &'static str {
