@@ -885,3 +885,9 @@ Linux 定向回归覆盖切库、触发行移动、同名 packed tag 移动、�
 在 Linux 1200 × 800 默认窗口中，空表单、多行说明、内层确认和返回管理器四个状态的面板与操作按钮填充上下边界一致。说明框拖动 88px 时，两个版本的底部按钮均从 y497 移到 y541。32 项长列表滚动时两端的固定按钮都在 y715–742。初始自动滚动位置仍有差异，最后一行标签文字的 y 坐标在原版为 615，在 GPUI 为 536。遮罩、字形和两个托管平台的实机对照待继续。[说明框拖动](linux-branch-tag/gpui-annotation-resized.png) · [Tauri 长列表](linux-branch-tag/tauri-long-list.png) · [GPUI 长列表](linux-branch-tag/gpui-long-list.png)
 
 Linux 的 `make check`、GPUI 构建、Clippy 和 24 项单测通过。提交详情、History 右键菜单中的标签入口尚未接到这一管理器。
+
+## 第一百一十一步 · 原版提交标签入口基准
+
+Linux v0.12.2 在 History 右键一条未选中的提交时先选中该行。New Tag 位于 New Branch 下方，管理器随即显示触发行的短 SHA。另一条提交通过详情标题右侧的 More actions → Tag 打开同一管理器，标题使用详情所选提交。详情入口输入名称后按 Esc，标签与选中提交保持原样。[History 菜单](linux-commit-tag-baseline/tauri-history-menu.png) · [History 管理器](linux-commit-tag-baseline/tauri-history-tag-open.png) · [详情菜单](linux-commit-tag-baseline/tauri-details-menu.png) · [详情管理器](linux-commit-tag-baseline/tauri-details-tag-open.png)
+
+从两处提交后，Git 分别读到 `from-history` 指向 Atlas checkpoint 310、`from-detail` 指向 Atlas checkpoint 311。Atlas 的 HEAD、index、工作树、Beacon 和原始预览数据库保持原值。1200 × 800 桌面下，两种菜单的入口坐标、创建通知和目标 OID 均已存证。[回放结果](linux-commit-tag-baseline/result.json)
