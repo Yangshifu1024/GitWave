@@ -3285,6 +3285,27 @@ pub fn remove_worktree(ctx: &AppContext, workspace_id: &str, name: String) -> Re
     infra_remove_worktree(&repo, &name)
 }
 
+pub fn list_worktrees_in_repo(
+    ctx: &AppContext,
+    workspace_id: &str,
+    repo_id: &str,
+) -> Result<Vec<WorktreeInfo>> {
+    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
+    let repo = ctx.open_repo(&repo_path)?;
+    infra_list_worktrees(&repo)
+}
+
+pub fn remove_worktree_in_repo(
+    ctx: &AppContext,
+    workspace_id: &str,
+    repo_id: &str,
+    name: String,
+) -> Result<()> {
+    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
+    let repo = ctx.open_repo(&repo_path)?;
+    infra_remove_worktree(&repo, &name)
+}
+
 // ─── Helper ─────────────────────────────────────────────────────────────────
 
 /// Resolve an explicit repository, rather than a mutable active selection.

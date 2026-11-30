@@ -365,6 +365,7 @@ pub struct RepoView {
     conflicts: Entity<conflicts::Panel>,
     branches: Entity<crate::branch_panel::Panel>,
     stashes: Entity<crate::stash_panel::Panel>,
+    worktrees: Entity<crate::worktree_panel::Panel>,
     remotes: Entity<crate::remotes::Panel>,
     health: Option<Entity<crate::health::Panel>>,
     layout: Entity<Layout>,
@@ -467,6 +468,7 @@ impl RepoView {
         label: String,
         layout: Entity<Layout>,
         branch_disclosure: Entity<crate::branch_panel::Disclosure>,
+        workbench: WeakEntity<crate::Workbench>,
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&layout, |_, _, cx| cx.notify()).detach();
@@ -476,6 +478,8 @@ impl RepoView {
             crate::branch_panel::Panel::new(target.clone(), owner.clone(), branch_disclosure, cx)
         });
         let stashes = cx.new(|_| crate::stash_panel::Panel::new(target.clone(), owner.clone()));
+        let worktrees =
+            cx.new(|_| crate::worktree_panel::Panel::new(target.clone(), workbench, owner.clone()));
         let remotes = cx.new(|_| crate::remotes::Panel::new(target.clone(), owner.clone()));
         let conflicts = cx.new(|cx| conflicts::Panel::new(target.clone(), owner, cx));
         cx.observe(&conflicts, |_, _, cx| cx.notify()).detach();
@@ -485,6 +489,7 @@ impl RepoView {
             history,
             branches,
             stashes,
+            worktrees,
             remotes,
             conflicts,
             health: None,
@@ -525,6 +530,7 @@ impl RepoView {
         self.conflicts.update(cx, |panel, cx| panel.deactivate(cx));
         self.branches.update(cx, |panel, cx| panel.deactivate(cx));
         self.stashes.update(cx, |panel, cx| panel.deactivate(cx));
+        self.worktrees.update(cx, |panel, _| panel.deactivate());
         self.clear_remote_menu(cx);
         if let Some(panel) = &self.health {
             panel.update(cx, |p, cx| p.deactivate(cx));
@@ -540,6 +546,7 @@ impl RepoView {
         self.conflicts.update(cx, |panel, cx| panel.activate(cx));
         self.branches.update(cx, |panel, cx| panel.activate(cx));
         self.stashes.update(cx, |panel, cx| panel.activate(cx));
+        self.worktrees.update(cx, |panel, cx| panel.activate(cx));
         if let Some(panel) = &self.health {
             panel.update(cx, |p, cx| p.activate(cx));
         }
@@ -1189,8 +1196,13 @@ impl RepoView {
         crate::worktree_dialog::open(self.target.clone(), branch, cx.weak_entity(), window, cx);
     }
 
-    pub(crate) fn note_worktree_created(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn refresh_branches(&mut self, cx: &mut Context<Self>) {
         self.branches.update(cx, |panel, cx| panel.refresh(cx));
+    }
+
+    pub(crate) fn note_worktree_created(&mut self, cx: &mut Context<Self>) {
+        self.refresh_branches(cx);
+        self.worktrees.update(cx, |panel, cx| panel.refresh(cx));
     }
 
     pub(crate) fn note_lfs_changed(&mut self, cx: &mut Context<Self>) {
@@ -3050,6 +3062,7 @@ impl Render for RepoView {
                         .child(health)
                         .child(self.branches.clone())
                         .child(self.stashes.clone())
+                        .child(self.worktrees.clone())
                         .child(self.remotes.clone()),
                 );
             split::panes(Divider::Navigator, &self.layout, nav, main, window, cx).into_any_element()

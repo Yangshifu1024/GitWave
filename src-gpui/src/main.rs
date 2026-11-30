@@ -63,6 +63,7 @@ mod workspace_edit;
 mod workspace_menu;
 mod workspace_transfer;
 mod worktree_dialog;
+mod worktree_panel;
 
 use anyhow::{Context as _, Result};
 use data::Catalog;
@@ -285,6 +286,37 @@ impl Workbench {
         self.catalog.workspaces.push(workspace);
         self.menu.add_workspace(index, position, cx);
         self.select_workspace(index, cx);
+    }
+
+    pub(crate) fn activate_checkout(
+        &mut self,
+        workspace_id: &str,
+        path: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(index) = self
+            .catalog
+            .workspaces
+            .iter()
+            .position(|workspace| workspace.id == workspace_id)
+        else {
+            return false;
+        };
+        if self.workspace != Some(index) {
+            return false;
+        }
+        let Some(repo_index) = self.catalog.workspaces[index]
+            .repos
+            .iter()
+            .position(|repo| crate::worktree_panel::same_checkout(&repo.path, path))
+        else {
+            return false;
+        };
+        if self.catalog.workspaces[index].repos[repo_index].status == RepoStatus::Missing {
+            return false;
+        }
+        self.select_repo(repo_index, cx);
+        true
     }
 
     fn repositories_added(
@@ -534,12 +566,14 @@ impl Workbench {
                 .filter(|name| !name.is_empty())
                 .unwrap_or(&repo.path)
                 .to_owned();
+            let workbench = cx.weak_entity();
             let view = cx.new(|cx| {
                 RepoView::new(
                     target,
                     label,
                     self.layout.clone(),
                     self.branch_disclosure.clone(),
+                    workbench,
                     cx,
                 )
             });

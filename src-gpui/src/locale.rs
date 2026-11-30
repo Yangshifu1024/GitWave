@@ -291,6 +291,13 @@ pub(crate) fn hooks(key: &str) -> &'static str {
         .expect("bundled Git hooks message")
 }
 
+pub(crate) fn worktrees(key: &str) -> &'static str {
+    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
+    TEXT.get_or_init(|| messages!("repo"))["repo"]["worktrees"][key]
+        .as_str()
+        .expect("bundled worktree message")
+}
+
 pub(crate) fn lfs(key: &str) -> &'static str {
     static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
     TEXT.get_or_init(|| messages!("repo"))["repo"]["lfs"][key]
