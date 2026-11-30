@@ -409,8 +409,10 @@ impl Panel {
                     .items_center()
                     .gap_2()
                     .rounded(px(6.))
-                    .when(selected, |button| button.bg(rgb(0xe0edf9)))
-                    .hover(|button| button.bg(rgb(0xececee)))
+                    .when(selected, |button| {
+                        button.bg(rgb(crate::palette::secondary()))
+                    })
+                    .hover(|button| button.bg(rgb(crate::palette::secondary())))
                     .child(
                         div()
                             .size(px(6.))

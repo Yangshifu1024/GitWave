@@ -2151,3 +2151,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：设置侧栏里当前选中的 General，指针停在上面时，悬停会盖住选中底色，变成 `#e0edf9`。原版选中项没有另一套悬停底色。档案是 tide 时，指针停在上面仍应是 `#deeced`。没有这项时仍是 `#d5e2ef`。未选中项的悬停仍是原来的 `#e0edf9`，因为原版的强调色 5% 没有单独的色值。这一步按 Ctrl+, 打开设置，指针停在 General 上，再按 Escape。没有改自动刷新，也没有点检查更新。
 
 结果：General 行里没有文字、也没有指针的一段（216,158）–（382,161）。改之前 Tide 有 668 个 `#e0edf9`，没有 `#deeced`。改之后同样是 668 个 `#deeced`，整窗的 `#e0edf9` 从 6034 个变成 0。未设置调色板时改之前是 668 个 `#e0edf9`，改之后是 668 个 `#d5e2ef`，整窗的 `#e0edf9` 也是 0。按 Escape 关掉设置。分支仍是 main、recovery-eaeb70e、replay-wt。`git tag` 仍是空的。`submodule.vendor/replay.url` 仍是 `file:///tmp/gw-sub-src`。测完已删除这条外观记录。按下态 `#d2d2d4` 没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[改之前](linux-tide-sethover/tide-before.png) · [Tide](linux-tide-sethover/tide-after.png) · [选中色](linux-tide-sethover/native-after.png)
+
+## 第二百九十三步 · 浅色 Tide 的钩子行
+
+场景：Git hooks 左侧选中的一行原来是 `#e0edf9`。指针停在下一行时，那一行是 `#ececee`。原版选中和未选中悬停都是次表面。档案是 tide 时，两处都应是 `#e6ebef`。没有这项时是 `#dfdfdf`。这一步从 Repository 打开 Git hooks，Tab 两次再按 Space，选中的是 `prepare-commit-msg`。指针先移开，再停到下一行 `commit-msg` 上，然后按两次 Escape。没有点 Insert sample，也没有保存。
+
+结果：选中行里没有文字的一段（360,250）–（427,258）。改之前 Tide 有 612 个 `#e0edf9`，没有 `#e6ebef`。改之后同样是 612 个 `#e6ebef`，整窗的 `#e0edf9` 为 0。未设置调色板时改之前是 612 个 `#e0edf9`，改之后是 612 个 `#dfdfdf`。下一行同样的一段（360,280）–（427,288），指针停在上面时，改之前 Tide 有 612 个 `#ececee`。改之后是 612 个 `#e6ebef`。未设置调色板时改之后是 612 个 `#dfdfdf`。按 Escape 关掉对话框。没有写出 `prepare-commit-msg`。`pre-commit` 的修改时间仍是测这一步之前。分支仍是 main、recovery-eaeb70e、replay-wt。`git tag` 仍是空的。`submodule.vendor/replay.url` 仍是 `file:///tmp/gw-sub-src`。测完已删除这条外观记录。按下态 `#d2d2d4` 没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[改之前](linux-tide-hookrow/tide-before.png) · [Tide](linux-tide-hookrow/tide-after.png) · [次表面](linux-tide-hookrow/native-after.png) · [悬停之前](linux-tide-hookrow/tide-hover-before.png) · [悬停](linux-tide-hookrow/tide-hover-after.png) · [悬停次表面](linux-tide-hookrow/native-hover-after.png)
