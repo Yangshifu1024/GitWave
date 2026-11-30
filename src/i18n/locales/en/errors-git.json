@@ -22,7 +22,7 @@
       },
       "remote_exists": "Remote already exists: {{error}}",
       "remote_duplicate": "Remote “{{name}}” already exists",
-      "remote_config_changed": "Remote “{{name}}” changed. Close and reopen Edit Remote to review the current configuration.",
+      "remote_config_changed": "Remote “{{name}}” changed. Reopen the remote action to review the current configuration.",
       "remote_name_empty": "Remote name cannot be empty",
       "remote_url_empty": "Remote URL cannot be empty",
       "remote_op_failed": "Remote operation failed: {{error}}",

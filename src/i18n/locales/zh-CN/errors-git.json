@@ -22,7 +22,7 @@
       },
       "remote_exists": "远程已存在：{{error}}",
       "remote_duplicate": "远程「{{name}}」已存在",
-      "remote_config_changed": "远程「{{name}}」已变更。请关闭并重新打开编辑远程，查看当前配置。",
+      "remote_config_changed": "远程「{{name}}」已变更。请关闭并重新打开操作，查看当前配置。",
       "remote_name_empty": "远程名不能为空",
       "remote_url_empty": "远程 URL 不能为空",
       "remote_op_failed": "远程操作失败：{{error}}",

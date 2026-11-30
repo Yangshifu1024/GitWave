@@ -8,7 +8,7 @@ pub use push_target::{prepare_branch_push_destination, PushDestination};
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::{fs, io, path::Path};
+use std::{collections::HashSet, fs, io, path::Path};
 
 use git2::{
     AutotagOption, BranchType, FetchOptions, Oid, ProxyOptions, PushOptions, Repository,
@@ -731,14 +731,7 @@ pub fn edit_remote(
     if let Some(url) = push_url.filter(|url| Some(*url) != original.push_url.as_deref()) {
         validate_remote_url(url)?;
     }
-    let current = repo.find_remote(&original.name).map_err(remote_op_err)?;
-    if &RemoteInfo::from_remote(&original.name, &current) != original {
-        return Err(AppError::protocol_with(
-            codes::git::REMOTE_CONFIG_CHANGED,
-            format!("remote '{}' changed since the form opened", original.name),
-            &[("name", original.name.clone())],
-        ));
-    }
+    find_unchanged_remote(repo, original)?;
     let rename = name != original.name;
     if rename {
         if !git2::Remote::is_valid_name(name) {
@@ -755,7 +748,7 @@ pub fn edit_remote(
             Err(e) if e.code() == git2::ErrorCode::NotFound => {}
             Err(e) => return Err(remote_op_err(e)),
         }
-        check_remote_rename_config(repo, &original.name, name)?;
+        check_remote_section_change(repo, &original.name, Some(name))?;
         check_remote_rename_refs(repo, &original.name, name)?;
     }
     if Some(fetch_url) != original.fetch_url.as_deref() {
@@ -770,23 +763,81 @@ pub fn edit_remote(
     Ok(())
 }
 
-fn check_remote_rename_config(repo: &Repository, old_name: &str, new_name: &str) -> Result<()> {
+fn find_unchanged_remote<'repo>(
+    repo: &'repo Repository,
+    original: &RemoteInfo,
+) -> Result<git2::Remote<'repo>> {
+    let current = repo.find_remote(&original.name).map_err(remote_op_err)?;
+    if &RemoteInfo::from_remote(&original.name, &current) != original {
+        return Err(AppError::protocol_with(
+            codes::git::REMOTE_CONFIG_CHANGED,
+            format!("remote '{}' changed since the form opened", original.name),
+            &[("name", original.name.clone())],
+        ));
+    }
+    Ok(current)
+}
+
+fn check_remote_section_change(
+    repo: &Repository,
+    old_name: &str,
+    new_name: Option<&str>,
+) -> Result<()> {
     let old_prefix = format!("remote.{old_name}.");
-    let new_prefix = format!("remote.{new_name}.");
+    let new_prefix = new_name.map(|name| format!("remote.{name}."));
     let config = repo.config().map_err(remote_op_err)?;
     let mut entries = config.entries(None).map_err(remote_op_err)?;
     while let Some(entry) = entries.next() {
         let entry = entry.map_err(remote_op_err)?;
         let key = entry.name().map_err(remote_op_err)?;
+        if new_name.is_none()
+            && key.starts_with("branch.")
+            && key.ends_with(".remote")
+            && entry.has_value()
+            && entry.value_bytes() == old_name.as_bytes()
+        {
+            check_removable_upstream_key(&config, key)?;
+            let branch_key = &key[..key.len() - ".remote".len()];
+            check_removable_upstream_key(&config, &format!("{branch_key}.merge"))?;
+        }
         // libgit2's unanchored section match includes dotted subsections.
         let safe_source = key
             .strip_prefix(&old_prefix)
             .is_some_and(|setting| !setting.contains('.'))
             && entry.level() == git2::ConfigLevel::Local
             && entry.include_depth() == 0;
-        if key.starts_with(&new_prefix) || (key.contains(&old_prefix) && !safe_source) {
+        if safe_source && !entry.has_value() {
+            return Err(remote_op_err(git2::Error::from_str(
+                "remote configuration contains an implicit value; use an explicit value before changing the remote",
+            )));
+        }
+        if new_prefix
+            .as_ref()
+            .is_some_and(|prefix| key.starts_with(prefix))
+            || (key.contains(&old_prefix) && !safe_source)
+        {
             return Err(remote_op_err(git2::Error::from_str(
                 "remote configuration sections overlap or are defined outside the local config",
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn check_removable_upstream_key(config: &git2::Config, key: &str) -> Result<()> {
+    let mut values = match config.multivar(key, None) {
+        Ok(values) => values,
+        Err(error) if error.code() == git2::ErrorCode::NotFound => return Ok(()),
+        Err(error) => return Err(remote_op_err(error)),
+    };
+    if let Some(entry) = values.next() {
+        let entry = entry.map_err(remote_op_err)?;
+        if entry.level() != git2::ConfigLevel::Local
+            || entry.include_depth() != 0
+            || values.next().is_some()
+        {
+            return Err(remote_op_err(git2::Error::from_str(
+                "branch upstream configuration is shared or has multiple values",
             )));
         }
     }
@@ -881,6 +932,112 @@ fn check_remote_rename_target(common: &Path, target: &Path) -> Result<()> {
 pub fn remove_remote(repo: &Repository, name: &str) -> Result<()> {
     validate_remote_name(name)?;
     repo.remote_delete(name.trim()).map_err(remote_op_err)?;
+    Ok(())
+}
+
+/// Remove the remote confirmed by the user while protecting refs outside its
+/// tracking namespace and refs also claimed by another remote.
+pub fn remove_remote_checked(repo: &Repository, original: &RemoteInfo) -> Result<()> {
+    let current = find_unchanged_remote(repo, original)?;
+    check_remote_section_change(repo, &original.name, None)?;
+    let tracking = format!("refs/remotes/{}/", original.name);
+    let common = repo.commondir();
+    if common.join("config.lock").exists() {
+        return Err(remote_op_err(git2::Error::from_str(
+            "repository config is locked",
+        )));
+    }
+    let mut other_remotes = Vec::new();
+    for name in repo
+        .remotes()
+        .map_err(remote_op_err)?
+        .iter()
+        .flatten()
+        .flatten()
+    {
+        if name != original.name {
+            other_remotes.push(repo.find_remote(name).map_err(remote_op_err)?);
+        }
+    }
+    let mut removed = HashSet::new();
+    let mut retained_targets = Vec::new();
+    for reference in repo.references().map_err(remote_op_err)? {
+        let reference = reference.map_err(remote_op_err)?;
+        let name = reference.name().map_err(remote_op_err)?;
+        // libgit2 remote_delete uses every configured refspec destination.
+        if !current.refspecs().any(|spec| spec.dst_matches(name)) {
+            retained_targets.extend(reference.symbolic_target_bytes().map(<[u8]>::to_vec));
+            continue;
+        }
+        if !name.starts_with(&tracking)
+            || other_remotes
+                .iter()
+                .any(|remote| remote.refspecs().any(|spec| spec.dst_matches(name)))
+        {
+            return Err(remote_op_err(git2::Error::from_str(
+                "remote refspec covers references outside its exclusive tracking namespace",
+            )));
+        }
+        if common.join("packed-refs.lock").exists() || common.join(format!("{name}.lock")).exists()
+        {
+            return Err(remote_op_err(git2::Error::from_str(
+                "remote tracking references are locked",
+            )));
+        }
+        removed.insert(reference.name_bytes().to_vec());
+    }
+    if !removed.is_empty() {
+        if retained_targets
+            .iter()
+            .any(|target| removed.contains(target))
+        {
+            return Err(remote_tracking_in_use());
+        }
+        check_remove_worktree_heads(repo, &removed)?;
+    }
+    remove_remote(repo, &original.name)
+}
+
+fn remote_tracking_in_use() -> AppError {
+    remote_op_err(git2::Error::from_str(
+        "a retained reference or worktree HEAD uses a tracking reference",
+    ))
+}
+
+fn check_remove_worktree_heads(repo: &Repository, removed: &HashSet<Vec<u8>>) -> Result<()> {
+    let check_head = |repo: &Repository| {
+        let mut reference = repo.find_reference("HEAD").map_err(remote_op_err)?;
+        let mut visited = HashSet::new();
+        while let Some(target) = reference.symbolic_target().map_err(remote_op_err)? {
+            if removed.contains(target.as_bytes()) {
+                return Err(remote_tracking_in_use());
+            }
+            if !visited.insert(target.to_owned()) {
+                break;
+            }
+            reference = match repo.find_reference(target) {
+                Ok(reference) => reference,
+                Err(error) if error.code() == git2::ErrorCode::NotFound => break,
+                Err(error) => return Err(remote_op_err(error)),
+            };
+        }
+        Ok(())
+    };
+    check_head(repo)?;
+    if repo.is_worktree() {
+        check_head(&Repository::open(repo.commondir()).map_err(remote_op_err)?)?;
+    }
+    for name in repo.worktrees().map_err(remote_op_err)?.iter() {
+        let Some(name) = name.map_err(remote_op_err)? else {
+            continue;
+        };
+        let worktree = repo.find_worktree(name).map_err(remote_op_err)?;
+        if !worktree.path().exists() {
+            continue;
+        }
+        let worktree_repo = Repository::open_from_worktree(&worktree).map_err(remote_op_err)?;
+        check_head(&worktree_repo)?;
+    }
     Ok(())
 }
 
@@ -1572,6 +1729,152 @@ mod tests {
             repo.find_remote("mirror").unwrap().url().unwrap(),
             "https://example.com/new.git"
         );
+        cleanup(&path);
+    }
+
+    #[test]
+    fn remove_remote_checked_preserves_local_refs_and_other_remotes() {
+        let (path, repo) = build_linear_repo(1);
+        let tip = repo.head().unwrap().target().unwrap();
+        let source = "refs/remotes/origin/main";
+        let unrelated = "refs/remotes/mirror/main";
+        add_remote(&repo, "origin", "file:///origin.git").unwrap();
+        add_remote(&repo, "mirror", "file:///mirror.git").unwrap();
+        repo.reference(source, tip, false, "source").unwrap();
+        repo.reference(unrelated, tip, false, "unrelated").unwrap();
+        let original = RemoteInfo::from_remote("origin", &repo.find_remote("origin").unwrap());
+        let mut config = repo.config().unwrap();
+        let branch = repo.head().unwrap();
+        let local_ref = branch.name().unwrap();
+        config
+            .set_str("branch.release/v1.0.remote", "origin")
+            .unwrap();
+        config
+            .set_str("branch.release/v1.0.merge", "refs/heads/main")
+            .unwrap();
+        config
+            .set_str("branch.release/v1.remote", "mirror")
+            .unwrap();
+        config
+            .set_str("branch.release/v1.merge", "refs/heads/main")
+            .unwrap();
+
+        config
+            .set_str("remote.origin.push", &format!("+{local_ref}:{local_ref}"))
+            .unwrap();
+        assert!(remove_remote_checked(&repo, &original).is_err());
+        assert_eq!(repo.head().unwrap().target(), Some(tip));
+        assert_eq!(repo.find_reference(source).unwrap().target(), Some(tip));
+        config.remove("remote.origin.push").unwrap();
+
+        config
+            .set_str("remote.mirror.fetch", "+refs/heads/*:refs/remotes/origin/*")
+            .unwrap();
+        assert!(remove_remote_checked(&repo, &original).is_err());
+        assert_eq!(repo.find_reference(source).unwrap().target(), Some(tip));
+        config
+            .set_str("remote.mirror.fetch", "+refs/heads/*:refs/remotes/mirror/*")
+            .unwrap();
+
+        let mut alias = repo
+            .reference_symbolic("refs/heads/alias", source, false, "alias")
+            .unwrap();
+        assert!(remove_remote_checked(&repo, &original).is_err());
+        assert_eq!(alias.resolve().unwrap().target(), Some(tip));
+        alias.delete().unwrap();
+
+        let config_path = repo.commondir().join("config");
+        let original_config = fs::read(&config_path).unwrap();
+        let mut implicit_config = original_config.clone();
+        implicit_config.extend(b"\n[remote \"origin\"]\n\tprune\n");
+        fs::write(&config_path, implicit_config).unwrap();
+        assert!(remove_remote_checked(&repo, &original).is_err());
+        assert_eq!(repo.find_reference(source).unwrap().target(), Some(tip));
+        fs::write(&config_path, original_config).unwrap();
+
+        let included = repo.commondir().join("included");
+        fs::write(&included, b"[branch \"layered\"]\n\tremote = origin\n").unwrap();
+        let before_include = fs::read(&config_path).unwrap();
+        let mut layered = before_include.clone();
+        layered
+            .extend(b"\n[include]\n\tpath = included\n[branch \"layered\"]\n\tremote = mirror\n");
+        fs::write(&config_path, &layered).unwrap();
+        assert!(remove_remote_checked(&repo, &original).is_err());
+        assert_eq!(
+            config.get_string("branch.layered.remote").unwrap(),
+            "mirror"
+        );
+        assert_eq!(repo.find_reference(source).unwrap().target(), Some(tip));
+        assert_eq!(fs::read(&config_path).unwrap(), layered);
+        fs::write(&config_path, before_include).unwrap();
+
+        let lock = repo.commondir().join(format!("{source}.lock"));
+        fs::write(&lock, []).unwrap();
+        assert!(remove_remote_checked(&repo, &original).is_err());
+        assert_eq!(repo.find_reference(source).unwrap().target(), Some(tip));
+        fs::remove_file(lock).unwrap();
+        assert_eq!(
+            config.get_string("branch.release/v1.0.remote").unwrap(),
+            "origin"
+        );
+        assert_eq!(
+            config.get_string("branch.release/v1.remote").unwrap(),
+            "mirror"
+        );
+
+        set_remote_url(&repo, "origin", "file:///replacement.git").unwrap();
+        assert_eq!(
+            remove_remote_checked(&repo, &original).unwrap_err().code(),
+            codes::git::REMOTE_CONFIG_CHANGED
+        );
+        set_remote_url(&repo, "origin", "file:///origin.git").unwrap();
+        remove_remote_checked(&repo, &original).unwrap();
+        assert!(repo.find_remote("origin").is_err());
+        assert!(repo.find_reference(source).is_err());
+        assert!(config.get_string("branch.release/v1.0.remote").is_err());
+        assert!(config.get_string("branch.release/v1.0.merge").is_err());
+        assert_eq!(
+            config.get_string("branch.release/v1.remote").unwrap(),
+            "mirror"
+        );
+        assert_eq!(
+            config.get_string("branch.release/v1.merge").unwrap(),
+            "refs/heads/main"
+        );
+        assert_eq!(repo.find_reference(unrelated).unwrap().target(), Some(tip));
+        assert_eq!(
+            repo.find_remote("mirror").unwrap().url().unwrap(),
+            "file:///mirror.git"
+        );
+        assert_eq!(repo.head().unwrap().target(), Some(tip));
+        cleanup(&path);
+    }
+
+    #[test]
+    fn remove_remote_checked_protects_linked_worktree_head_chains() {
+        let (path, repo) = build_linear_repo(1);
+        let tip = repo.head().unwrap().target().unwrap();
+        let tracking = "refs/remotes/origin/main";
+        add_remote(&repo, "origin", "file:///origin.git").unwrap();
+        repo.reference(tracking, tip, false, "tracking").unwrap();
+        let original = RemoteInfo::from_remote("origin", &repo.find_remote("origin").unwrap());
+        let linked_root = tempfile::tempdir().unwrap();
+        let linked = repo
+            .worktree("linked", &linked_root.path().join("linked"), None)
+            .unwrap();
+        let linked_repo = Repository::open_from_worktree(&linked).unwrap();
+        let alias = "refs/worktree/tracking-alias";
+        linked_repo
+            .reference_symbolic(alias, tracking, false, "alias")
+            .unwrap();
+        linked_repo
+            .reference_symbolic("HEAD", alias, true, "head alias")
+            .unwrap();
+        let error = remove_remote_checked(&repo, &original).unwrap_err();
+        assert!(error.message().contains("worktree HEAD"));
+        assert_eq!(linked_repo.head().unwrap().target(), Some(tip));
+        assert_eq!(repo.find_reference(tracking).unwrap().target(), Some(tip));
+        assert!(repo.find_remote("origin").is_ok());
         cleanup(&path);
     }
 

@@ -1517,3 +1517,13 @@ Linux `make check`、GPUI 格式检查、构建、Clippy 和添加远程回归�
 ## 第一百九十四步 · 原版移除远程仓库基准
 
 原版从具体远程项的右键菜单打开 Remove，确认框以远程名称为标题的一部分，说明移除配置会保留本地分支和提交。Linux 回放用同一仓库的两个远程验证 Esc 取消保留配置和跟踪引用，确认移除后仅目标远程的配置与跟踪引用消失。另一个远程的 URL 与跟踪引用，以及两仓库的 HEAD、索引、工作树和工作区目录记录保持一致。[菜单](linux-remove-remote-baseline/tauri-remove-confirmation-menu.png) · [确认框](linux-remove-remote-baseline/tauri-remove-confirmation.png) · [取消](linux-remove-remote-baseline/tauri-remove-cancelled.png) · [移除结果](linux-remove-remote-baseline/tauri-remote-removed.png) · [回放数据](linux-remove-remote-baseline/result.json)
+
+## 第一百九十五步 · GPUI 移除远程仓库
+
+远程项的右键菜单提供 Remove，确认框显示目标名称。取消后保留配置。确认时使用打开对话框时的仓库与远程，后台完成后刷新 Remotes、Branches 和 History。移除两项中的一项后，展开的列表继续显示另一项。[菜单和确认流程](../../../src-gpui/src/remotes.rs)
+
+Linux 桌面回放通过 Esc 取消、锁冲突拒绝、原确认框中重试以及成功移除。核对了剩余远程的 URL 与跟踪引用、原仓库和同工作区另一个仓库的 HEAD、索引、工作树、目录库记录和稳定版数据库。[确认框](linux-remove-remote/gpui-remove-confirmation.png) · [锁冲突](linux-remove-remote/gpui-remove-locked.png) · [移除后](linux-remove-remote/gpui-unrelated-remote-visible.png) · [回放数据](linux-remove-remote/result.json)
+
+预检拒绝会影响本地引用、其他远程跟踪引用或工作树 HEAD 的移除，识别分层上游配置和远程布尔短写。共用 libgit2 按完整的含点分支名清理上游，并跳过缺少值的分支 remote 键。回归覆盖同前缀的两个上游、分层覆盖、布尔短写、锁、共享符号引用和经工作树私有引用的 HEAD 链。libgit2 按阶段写入配置与引用，外部进程在预检之后写入或底层写入失败时仍可能部分完成。[预检与测试](../../../src-tauri/core/src/infrastructure/git/remote.rs) · [含点分支名修复](../../../src-tauri/vendor/libgit2-sys/libgit2/src/libgit2/remote.c)
+
+Linux `make check`、GPUI 格式检查、构建、Clippy 和添加、编辑远程回归通过。417 项前端、540 项 Core 和 36 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。macOS 和 Windows 桌面对照待执行。

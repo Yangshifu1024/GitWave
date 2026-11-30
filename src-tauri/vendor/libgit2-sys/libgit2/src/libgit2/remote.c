@@ -2741,8 +2741,8 @@ static const char *name_offset(size_t *len_out, const char *name)
 	size_t prefix_len;
 	const char *dot;
 
-	prefix_len = strlen("remote.");
-	dot = strchr(name + prefix_len, '.');
+	prefix_len = strlen("branch.");
+	dot = strrchr(name + prefix_len, '.');
 
 	GIT_ASSERT_ARG_WITH_RETVAL(dot, NULL);
 
@@ -2763,7 +2763,7 @@ static int remove_branch_config_related_entries(
 	if ((error = git_repository_config__weakptr(&config, repo)) < 0)
 		return error;
 
-	if ((error = git_config_iterator_glob_new(&iter, config, "branch\\..+\\.remote")) < 0)
+	if ((error = git_config_iterator_glob_new(&iter, config, "^branch\\..+\\.remote$")) < 0)
 		return error;
 
 	/* find any branches with us as upstream and remove that config */
@@ -2771,7 +2771,7 @@ static int remove_branch_config_related_entries(
 		const char *branch;
 		size_t branch_len;
 
-		if (strcmp(remote_name, entry->value))
+		if (!entry->value || strcmp(remote_name, entry->value))
 			continue;
 
 		if ((branch = name_offset(&branch_len, entry->name)) == NULL) {

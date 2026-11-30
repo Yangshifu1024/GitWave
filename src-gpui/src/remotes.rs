@@ -9,7 +9,7 @@ use crate::{
 use gitwave_core::{
     application::use_cases::selected_repo_path,
     domain::error::Result,
-    infrastructure::git::remote::{RemoteInfo, add_remote, edit_remote},
+    infrastructure::git::remote::{RemoteInfo, add_remote, edit_remote, remove_remote_checked},
 };
 use gpui_kit::{
     component::{
@@ -33,9 +33,40 @@ pub(crate) struct Panel {
 }
 
 struct RemoteMenu {
-    menu: context_menu::Menu<1>,
+    entries: MenuEntries,
     trigger: Option<FocusHandle>,
-    remote: Option<RemoteInfo>,
+}
+
+enum MenuEntries {
+    Header(context_menu::Menu<1>),
+    Row(context_menu::Menu<2>, RemoteInfo),
+}
+
+#[derive(Clone, Copy)]
+enum Action {
+    Add,
+    Edit,
+    Remove,
+}
+
+impl Action {
+    fn item(self, enabled: bool) -> context_menu::Item<Self> {
+        let (label, icon) = match self {
+            Self::Add => (text("actions.add"), "plus"),
+            Self::Edit => (text("actions.edit"), "pencil"),
+            Self::Remove => (locale::common("remove"), "trash-2"),
+        };
+        let remove = matches!(self, Self::Remove);
+        context_menu::Item {
+            action: self,
+            label: label.into(),
+            icon,
+            enabled,
+            dangerous: remove,
+            disabled_hint: None,
+            separator_before: remove,
+        }
+    }
 }
 
 impl Panel {
@@ -58,8 +89,10 @@ impl Panel {
         match result {
             Ok(entries) => {
                 let changed = self.entries != entries || self.error.take().is_some();
-                if (entries.len() > 1) != (self.entries.len() > 1) {
-                    self.expanded = entries.len() > 1;
+                if entries.is_empty() {
+                    self.expanded = false;
+                } else if entries.len() > 1 && self.entries.len() <= 1 {
+                    self.expanded = true;
                 }
                 self.entries = entries;
                 self.error = None;
@@ -103,63 +136,71 @@ impl Panel {
             return;
         }
         let trigger = window.focused(cx);
-        let layout = if remote.is_some() {
-            context_menu::MenuLayout::Labelled
-        } else {
-            context_menu::MenuLayout::Context
+        let entries = match remote {
+            Some(remote) => {
+                MenuEntries::Row(context_menu::Menu::open(event.position, window, cx), remote)
+            }
+            None => MenuEntries::Header(context_menu::Menu::with_layout(
+                event.position,
+                context_menu::MenuLayout::Context,
+                window,
+                cx,
+            )),
         };
-        self.menu = Some(RemoteMenu {
-            menu: context_menu::Menu::with_layout(event.position, layout, window, cx),
-            trigger,
-            remote,
-        });
+        self.menu = Some(RemoteMenu { entries, trigger });
         window.prevent_default();
         cx.stop_propagation();
         cx.notify();
     }
 
     pub(crate) fn render_menu(&self, panel: WeakEntity<Self>, cx: &App) -> Option<AnyElement> {
-        let RemoteMenu { menu, remote, .. } = self.menu.as_ref()?;
+        let entries = &self.menu.as_ref()?.entries;
         let close = panel.clone();
-        let title = remote
-            .as_ref()
-            .map_or_else(|| text("title").to_owned(), |remote| remote.name.clone());
-        let (label, icon) = if remote.is_some() {
-            (text("actions.edit"), "pencil")
-        } else {
-            (text("actions.add"), "plus")
+        let dismiss = move |window: &mut Window, cx: &mut App| {
+            _ = close.update(cx, |panel, cx| panel.close_menu(window, cx));
         };
-        let remote = remote.clone();
-        Some(menu.render(
-            "remote-menu",
-            title.into(),
-            [context_menu::Item {
-                action: (),
-                label: label.into(),
-                icon,
-                enabled: remote.is_none() || !status::is_sync_busy(cx),
-                dangerous: false,
-                disabled_hint: None,
-                separator_before: false,
-            }],
-            move |window, cx| {
-                _ = close.update(cx, |panel, cx| panel.close_menu(window, cx));
-            },
-            move |(), window, cx| {
-                let Some(panel) = panel.upgrade() else { return };
-                let (target, owner) = panel.update(cx, |panel, cx| {
-                    panel.close_menu(window, cx);
-                    (panel.target.clone(), panel.owner.clone())
-                });
-                if !window.has_active_dialog(cx)
-                    && owner
-                        .upgrade()
-                        .is_some_and(|owner| owner.read(cx).is_active())
-                {
-                    open_form(target, owner, remote.clone(), window, cx);
-                }
-            },
-        ))
+        let apply = move |action: Action, window: &mut Window, cx: &mut App| {
+            let Some(panel) = panel.upgrade() else { return };
+            let request = panel.update(cx, |panel, cx| {
+                let mode = match (action, &panel.menu.as_ref()?.entries) {
+                    (Action::Add, MenuEntries::Header(_)) => FormMode::Add,
+                    (Action::Edit, MenuEntries::Row(_, remote)) => FormMode::Edit(remote.clone()),
+                    (Action::Remove, MenuEntries::Row(_, remote)) => {
+                        FormMode::Remove(remote.clone())
+                    }
+                    _ => return None,
+                };
+                panel.close_menu(window, cx);
+                Some((panel.target.clone(), panel.owner.clone(), mode))
+            });
+            if let Some((target, owner, mode)) = request
+                && !window.has_active_dialog(cx)
+                && owner
+                    .upgrade()
+                    .is_some_and(|owner| owner.read(cx).is_active())
+            {
+                open_form(target, owner, mode, window, cx);
+            }
+        };
+        Some(match entries {
+            MenuEntries::Header(menu) => menu.render(
+                "remote-menu",
+                text("title").into(),
+                [Action::Add.item(true)],
+                dismiss,
+                apply,
+            ),
+            MenuEntries::Row(menu, remote) => {
+                let enabled = !status::is_sync_busy(cx);
+                menu.render(
+                    "remote-menu",
+                    remote.name.clone().into(),
+                    [Action::Edit.item(enabled), Action::Remove.item(enabled)],
+                    dismiss,
+                    apply,
+                )
+            }
+        })
     }
 }
 
@@ -229,75 +270,70 @@ impl Render for Panel {
     }
 }
 
+enum FormMode {
+    Add,
+    Edit(RemoteInfo),
+    Remove(RemoteInfo),
+}
+
 fn open_form(
     target: Repository,
     owner: WeakEntity<RepoView>,
-    remote: Option<RemoteInfo>,
+    mode: FormMode,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let mode = if remote.is_some() { "edit" } else { "add" };
-    let title = text(&format!("{mode}.title")).replace(
-        "{{name}}",
-        remote.as_ref().map_or("", |remote| remote.name.as_str()),
-    );
-    let name_placeholder = text(&format!("{mode}.namePlaceholder"));
-    let url_placeholder = if remote.is_some() {
-        text("edit.fetchPlaceholder")
-    } else {
-        text("add.urlPlaceholder")
-    };
-    let mut make_input = |placeholder, value: Option<&str>| {
-        cx.new(|cx| {
-            let mut input = InputState::new(window, cx).placeholder(placeholder);
-            if let Some(value) = value {
-                input.set_value(value, window, cx);
-            }
-            input
-        })
-    };
-    let name = make_input(name_placeholder, remote.as_ref().map(|r| r.name.as_str()));
-    let url = make_input(
-        url_placeholder,
-        remote.as_ref().and_then(|r| r.fetch_url.as_deref()),
-    );
-    let push = remote
-        .as_ref()
-        .map(|original| make_input(text("edit.pushPlaceholder"), original.push_url.as_deref()));
-    let edit = remote.zip(push).map(|(original, push)| Edit {
-        prefilled_fetch: url.read(cx).value(),
-        prefilled_push: push.read(cx).value(),
-        push,
-        original,
-    });
-    let focus = edit.is_none().then(|| name.read(cx).focus_handle(cx));
-    let form = cx.new(|cx| {
-        let push = edit.as_ref().map(|edit| &edit.push);
-        for input in [&name, &url].into_iter().chain(push) {
-            cx.subscribe_in(
-                input,
-                window,
-                |form: &mut Form, input, event, window, cx| match event {
-                    InputEvent::PressEnter { .. } if form.edit.is_none() && *input == form.url => {
-                        form.submit(window, cx)
-                    }
-                    InputEvent::Change => {
-                        form.error = None;
-                        cx.notify();
-                    }
-                    _ => {}
-                },
+    let (kind, title, autofocus) = match mode {
+        FormMode::Add => (
+            FormKind::Fields(Fields::new(None, window, cx)),
+            text("add.title").to_owned(),
+            true,
+        ),
+        FormMode::Edit(original) => {
+            let title = text("edit.title").replace("{{name}}", &original.name);
+            (
+                FormKind::Fields(Fields::new(Some(original), window, cx)),
+                title,
+                false,
             )
-            .detach();
+        }
+        FormMode::Remove(original) => {
+            let title = text("delete.title").replace("{{name}}", &original.name);
+            (FormKind::Remove(original), title, false)
+        }
+    };
+    let focus = match &kind {
+        FormKind::Fields(fields) if autofocus => Some(fields.name.read(cx).focus_handle(cx)),
+        _ => None,
+    };
+    let form = cx.new(|cx| {
+        if let FormKind::Fields(fields) = &kind {
+            let push = fields.edit.as_ref().map(|edit| &edit.push);
+            for input in [&fields.name, &fields.url].into_iter().chain(push) {
+                cx.subscribe_in(
+                    input,
+                    window,
+                    |form: &mut Form, input, event, window, cx| match event {
+                        InputEvent::PressEnter { .. }
+                            if matches!(&form.kind, FormKind::Fields(fields)
+                                if fields.edit.is_none() && *input == fields.url) =>
+                        {
+                            form.submit(window, cx)
+                        }
+                        InputEvent::Change => {
+                            form.error = None;
+                            cx.notify();
+                        }
+                        _ => {}
+                    },
+                )
+                .detach();
+            }
         }
         Form {
             target,
             owner,
-            name,
-            name_placeholder,
-            url,
-            url_placeholder,
-            edit,
+            kind,
             submitting: false,
             closed: false,
             error: None,
@@ -364,14 +400,128 @@ struct Edit {
     prefilled_push: SharedString,
 }
 
-struct Form {
-    target: Repository,
-    owner: WeakEntity<RepoView>,
+struct Fields {
     name: Entity<InputState>,
     name_placeholder: &'static str,
     url: Entity<InputState>,
     url_placeholder: &'static str,
     edit: Option<Edit>,
+}
+
+impl Fields {
+    fn new(remote: Option<RemoteInfo>, window: &mut Window, cx: &mut App) -> Self {
+        let (name_placeholder, url_placeholder) = if remote.is_some() {
+            (text("edit.namePlaceholder"), text("edit.fetchPlaceholder"))
+        } else {
+            (text("add.namePlaceholder"), text("add.urlPlaceholder"))
+        };
+        let mut make_input = |placeholder, value: Option<&str>| {
+            cx.new(|cx| {
+                let mut input = InputState::new(window, cx).placeholder(placeholder);
+                if let Some(value) = value {
+                    input.set_value(value, window, cx);
+                }
+                input
+            })
+        };
+        let name = make_input(name_placeholder, remote.as_ref().map(|r| r.name.as_str()));
+        let url = make_input(
+            url_placeholder,
+            remote.as_ref().and_then(|r| r.fetch_url.as_deref()),
+        );
+        let push = remote
+            .as_ref()
+            .map(|original| make_input(text("edit.pushPlaceholder"), original.push_url.as_deref()));
+        let edit = remote.zip(push).map(|(original, push)| Edit {
+            prefilled_fetch: url.read(cx).value(),
+            prefilled_push: push.read(cx).value(),
+            push,
+            original,
+        });
+        Self {
+            name,
+            name_placeholder,
+            url,
+            url_placeholder,
+            edit,
+        }
+    }
+
+    fn filled(&self, cx: &App) -> bool {
+        [&self.name, &self.url].into_iter().all(|input| {
+            !input
+                .read(cx)
+                .value()
+                .trim_matches(locale::web_whitespace)
+                .is_empty()
+        })
+    }
+
+    fn submission(&self, cx: &App) -> Option<Submission> {
+        let name = self
+            .name
+            .read(cx)
+            .value()
+            .trim_matches(locale::web_whitespace)
+            .to_owned();
+        let url = self.url.read(cx).value();
+        let trimmed_url = url.trim_matches(locale::web_whitespace);
+        if name.is_empty() || trimmed_url.is_empty() {
+            return None;
+        }
+        let Some(edit) = &self.edit else {
+            return Some(Submission::Add {
+                name,
+                url: trimmed_url.to_owned(),
+            });
+        };
+        let fetch = if edit.prefilled_fetch == url {
+            edit.original
+                .fetch_url
+                .clone()
+                .unwrap_or_else(|| trimmed_url.to_owned())
+        } else {
+            trimmed_url.to_owned()
+        };
+        let push = edit.push.read(cx).value();
+        let push = if edit.prefilled_push == push {
+            edit.original.push_url.clone()
+        } else {
+            let trimmed = push.trim_matches(locale::web_whitespace);
+            (!trimmed.is_empty()).then(|| trimmed.to_owned())
+        };
+        Some(Submission::Edit {
+            original: edit.original.clone(),
+            name,
+            fetch,
+            push,
+        })
+    }
+}
+
+enum FormKind {
+    Fields(Fields),
+    Remove(RemoteInfo),
+}
+
+enum Submission {
+    Add {
+        name: String,
+        url: String,
+    },
+    Edit {
+        original: RemoteInfo,
+        name: String,
+        fetch: String,
+        push: Option<String>,
+    },
+    Remove(RemoteInfo),
+}
+
+struct Form {
+    target: Repository,
+    owner: WeakEntity<RepoView>,
+    kind: FormKind,
     submitting: bool,
     closed: bool,
     error: Option<String>,
@@ -386,23 +536,14 @@ impl Form {
     }
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let name = self
-            .name
-            .read(cx)
-            .value()
-            .trim_matches(locale::web_whitespace)
-            .to_owned();
-        let url = self.url.read(cx).value();
-        let trimmed_url = url.trim_matches(locale::web_whitespace);
-        if self.submitting || self.closed || name.is_empty() || trimmed_url.is_empty() {
+        if self.submitting || self.closed {
             return;
         }
-        let url = self
-            .edit
-            .as_ref()
-            .filter(|edit| edit.prefilled_fetch == url)
-            .and_then(|edit| edit.original.fetch_url.clone())
-            .unwrap_or_else(|| trimmed_url.to_owned());
+        let submission = match &self.kind {
+            FormKind::Fields(fields) => fields.submission(cx),
+            FormKind::Remove(original) => Some(Submission::Remove(original.clone())),
+        };
+        let Some(submission) = submission else { return };
         if !status::begin_quiet_write(cx) {
             self.error = Some(
                 locale::label(
@@ -419,29 +560,26 @@ impl Form {
         cx.notify();
         let target = self.target.clone();
         let owner = self.owner.clone();
-        let edit = self.edit.as_ref().map(|edit| {
-            let push = edit.push.read(cx).value();
-            let push = if edit.prefilled_push == push {
-                edit.original.push_url.clone()
-            } else {
-                let trimmed = push.trim_matches(locale::web_whitespace);
-                (!trimmed.is_empty()).then(|| trimmed.to_owned())
-            };
-            (edit.original.clone(), push)
-        });
-        let refresh_refs = edit.as_ref().is_some_and(|(remote, _)| remote.name != name);
-        let label = match &edit {
-            Some((original, _)) => text("updated").replace("{{name}}", &original.name),
-            None => text("added").replace("{{name}}", &name),
+        let (label, name, refresh_refs) = match &submission {
+            Submission::Add { name, .. } => ("added", name, false),
+            Submission::Edit { original, name, .. } => {
+                ("updated", &original.name, original.name != *name)
+            }
+            Submission::Remove(original) => ("removed", &original.name, true),
         };
+        let label = text(label).replace("{{name}}", name);
         let write = cx.background_executor().spawn(async move {
             let path = selected_repo_path(&target.core, &target.workspace, &target.repo)?;
             let repo = target.core.open_repo(&path)?;
-            match edit {
-                Some((original, push)) => {
-                    edit_remote(&repo, &original, &name, &url, push.as_deref())
-                }
-                None => add_remote(&repo, &name, &url),
+            match submission {
+                Submission::Add { name, url } => add_remote(&repo, &name, &url),
+                Submission::Edit {
+                    original,
+                    name,
+                    fetch,
+                    push,
+                } => edit_remote(&repo, &original, &name, &fetch, push.as_deref()),
+                Submission::Remove(original) => remove_remote_checked(&repo, &original),
             }
         });
         cx.spawn_in(window, async move |form, cx| {
@@ -475,34 +613,57 @@ impl Form {
 
 impl Render for Form {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let filled = [&self.name, &self.url].into_iter().all(|input| {
-            !input
-                .read(cx)
-                .value()
-                .trim_matches(locale::web_whitespace)
-                .is_empty()
-        });
+        let (content, button, enabled) = match &self.kind {
+            FormKind::Fields(fields) => (
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        Input::new(&fields.name)
+                            .aria_label(fields.name_placeholder)
+                            .disabled(self.submitting),
+                    )
+                    .child(
+                        Input::new(&fields.url)
+                            .aria_label(fields.url_placeholder)
+                            .disabled(self.submitting),
+                    )
+                    .when_some(fields.edit.as_ref(), |form, edit| {
+                        form.child(
+                            Input::new(&edit.push)
+                                .aria_label(text("edit.pushPlaceholder"))
+                                .disabled(self.submitting),
+                        )
+                    }),
+                if fields.edit.is_some() { "save" } else { "add" },
+                fields.filled(cx),
+            ),
+            FormKind::Remove(_) => (
+                div()
+                    .text_size(px(14.))
+                    .line_height(px(20.))
+                    .text_color(rgb(0x535359))
+                    .child(text("delete.description")),
+                "remove",
+                true,
+            ),
+        };
+        let confirm = ui::button(
+            locale::common(button),
+            enabled && !self.submitting,
+            cx.listener(|form, _, window, cx| form.submit(window, cx)),
+        );
+        let confirm = if matches!(self.kind, FormKind::Remove(_)) {
+            ui::danger(confirm)
+        } else {
+            ui::primary(confirm)
+        };
         div()
             .flex()
             .flex_col()
             .gap_3()
-            .child(
-                Input::new(&self.name)
-                    .aria_label(self.name_placeholder)
-                    .disabled(self.submitting),
-            )
-            .child(
-                Input::new(&self.url)
-                    .aria_label(self.url_placeholder)
-                    .disabled(self.submitting),
-            )
-            .when_some(self.edit.as_ref(), |form, edit| {
-                form.child(
-                    Input::new(&edit.push)
-                        .aria_label(text("edit.pushPlaceholder"))
-                        .disabled(self.submitting),
-                )
-            })
+            .child(content)
             .when_some(self.error.clone(), |form, error| {
                 form.child(
                     div()
@@ -518,11 +679,7 @@ impl Render for Form {
                     !self.submitting,
                     cx.listener(|form, _, window, cx| form.cancel(window, cx)),
                 ),
-                ui::primary(ui::button(
-                    locale::common(if self.edit.is_some() { "save" } else { "add" }),
-                    filled && !self.submitting,
-                    cx.listener(|form, _, window, cx| form.submit(window, cx)),
-                )),
+                confirm,
             ))
     }
 }
