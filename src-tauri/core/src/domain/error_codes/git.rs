@@ -320,6 +320,11 @@ pub const CREATE_BRANCH_CHANGED: &str = "git.branch.create_changed";
 /// 不能删除当前检出的分支。
 pub const DELETE_CHECKED_OUT_BRANCH: &str = "git.branch.delete_checked_out";
 
+pub const DELETE_CHANGED: &str = "git.branch.delete_changed";
+pub const DELETE_IN_WORKTREE: &str = "git.branch.delete_in_worktree";
+pub const DELETE_WORKTREE_INITIALIZING: &str = "git.branch.delete_worktree_initializing";
+pub const DELETE_RESTORE_FAILED: &str = "git.branch.delete_restore_failed";
+
 /// 分支被链接 worktree 占用，不能重命名。
 pub const RENAME_IN_WORKTREE: &str = "git.branch.rename_in_worktree";
 pub const RENAME_CHANGED: &str = "git.branch.rename_changed";

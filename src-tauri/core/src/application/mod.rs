@@ -5,6 +5,7 @@
 pub mod branch_checkout;
 mod branch_config;
 pub mod branch_create;
+pub mod branch_delete;
 pub mod branch_rename;
 pub mod branch_tracking;
 pub mod sync_ops;

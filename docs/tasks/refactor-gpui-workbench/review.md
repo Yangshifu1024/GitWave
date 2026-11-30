@@ -837,3 +837,11 @@ Delete 初始 Enter 保持弹窗，Esc 保留引用。无远程对应分支时�
 Core 在 Git 的目标引用锁内要求目标不存在。独立进程抢先创建普通或符号引用时，新建操作失败，抢先写入的引用和 reflog 保持原值。已打包重名和目标锁被占用也会拒绝创建。通过辅助功能在提交创建后切换到 Beacon，成功与失败两条路径均保留 Beacon 焦点，写入与提示仍归属原仓库。[创建用例](../../../src-tauri/core/src/application/branch_create.rs) · [并发回放结果](linux-branch-create/result.json)
 
 在 Linux 1200 × 800 默认窗口中，两端面板与输入区背景上下边界、确认按钮上下边界和填色一致。输入焦点边框上下边界各相差 1 px，遮罩模糊、字形和错误换行仍有差异。GPUI Delete 以及 macOS、Windows 的 New Branch 对照待后续交付。[创建完成](linux-branch-create/gpui-new-branch-notice.png)
+
+## 第一百零五步 · 本地 Delete 的 Core 写入保护
+
+Delete 的准备结果固定仓库、分支和原引用值。提交时持有 Git 的目标引用、HEAD 与 index 锁，保护主工作树和已登记的关联工作树。检查同时覆盖符号引用链、正在登记的工作树、rebase、bisect，以及 `rebase --update-refs` 将更新的分支。独立 Git 回放覆盖主和关联工作树的 18 项操作保留用例。Linux v0.12.2 原版删除关联工作树正在使用的分支后，那个工作树的 HEAD 无法解析。[原版结果](linux-branch-delete-core/tauri-delete-occupied-outcome.png) · [Core 入口](../../../src-tauri/core/src/application/branch_delete.rs)
+
+删除期间保留原提交的临时恢复引用和 reflog。如果删除时完成了新的工作树登记，复核会尝试恢复原引用。如果第三方已重建同名分支，保留外部引用和日志，并在错误中给出原提交的恢复引用。普通成功删除确认目标仍为空且日志仍为原值后，清理旧日志。原版保留的分支配置也保留。[回放记录](linux-branch-delete-core/result.json)
+
+外部 Git 仍可在验证分支存在后、创建工作树登记目录前暂停。此时 `git branch -D` 也会成功，随后恢复运行的 `git worktree add --no-checkout` 可以留下悬空 HEAD。该进程在登记目录出现前没有可供复核的 Git 文件。此步交付本地 Core，GPUI 删除弹窗和远端删除仍待接入。[Git 竞态记录](linux-branch-delete-core/result.json)

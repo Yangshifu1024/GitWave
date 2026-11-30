@@ -3642,6 +3642,178 @@ mod tests {
     }
 
     #[test]
+    fn prepared_delete_is_scoped_to_its_repository_and_requires_the_original_ref() {
+        use crate::application::branch_delete::{delete_prepared, prepare_delete};
+
+        let (path, repo) = build_linear_repo(2);
+        let (other_path, other) = build_linear_repo(1);
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        let original = head.parent(0).unwrap();
+        let mut branch = repo.branch("feature/local", &original, false).unwrap();
+        let other_commit = other.head().unwrap().peel_to_commit().unwrap();
+        other.branch("feature/local", &other_commit, false).unwrap();
+        let reference = "refs/heads/feature/local";
+        let log = repo.commondir().join("logs").join(reference);
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Delete branch".into()).unwrap();
+        let entry =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let other_entry = add_local_repo(
+            &ctx,
+            workspace.id.clone(),
+            other_path.to_string_lossy().into(),
+        )
+        .unwrap();
+        let prepare = || prepare_delete(&ctx, &workspace.id, &entry.id, "feature/local").unwrap();
+        let stale = prepare();
+        branch
+            .get_mut()
+            .set_target(head.id(), "external move")
+            .unwrap();
+        let external_log = fs::read(&log).unwrap();
+        assert_eq!(
+            delete_prepared(&ctx, &stale).unwrap_err().code(),
+            codes::git::DELETE_CHANGED
+        );
+        assert_eq!(fs::read(&log).unwrap(), external_log);
+
+        set_active_repo(&ctx, workspace.id.clone(), Some(other_entry.id)).unwrap();
+        repo.refdb().unwrap().compress().unwrap();
+        repo.config()
+            .unwrap()
+            .set_bool("branch.feature/local.rebase", true)
+            .unwrap();
+        let path_to_config = repo.commondir().join("config");
+        let previous_config = fs::read(&path_to_config).unwrap();
+        let previous_head = fs::read(repo.path().join("HEAD")).unwrap();
+        delete_prepared(&ctx, &prepare()).unwrap();
+        assert!(repo.find_reference(reference).is_err());
+        assert!(!log.exists());
+        assert_eq!(other.refname_to_id(reference).unwrap(), other_commit.id());
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), head.id());
+        assert_eq!(fs::read(repo.path().join("HEAD")).unwrap(), previous_head);
+        assert_eq!(fs::read(path_to_config).unwrap(), previous_config);
+        drop((branch, original, head, other_commit));
+        drop((repo, other));
+        let _ = fs::remove_dir_all(path);
+        let _ = fs::remove_dir_all(other_path);
+    }
+
+    #[test]
+    fn prepared_delete_protects_main_and_linked_worktree_heads_and_registration() {
+        use crate::application::branch_delete::{delete_prepared, prepare_delete};
+
+        let (path, repo) = build_linear_repo(2);
+        let main = repo.head().unwrap();
+        let main_name = main.shorthand().unwrap();
+        let commit = main.peel_to_commit().unwrap();
+        repo.branch("occupied", &commit, false).unwrap();
+        repo.branch("scratch", &commit, false).unwrap();
+        let fixture = tempfile::tempdir().unwrap();
+        let linked_path = fixture.path().join("linked");
+        crate::infrastructure::git::worktree::add_worktree(
+            &repo,
+            "linked",
+            &linked_path,
+            "occupied",
+            false,
+            None,
+        )
+        .unwrap();
+        let linked = git2::Repository::open(linked_path).unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Worktree protection".into()).unwrap();
+        let entry =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let prepare = |name| prepare_delete(&ctx, &workspace.id, &entry.id, name).unwrap();
+        assert_eq!(
+            delete_prepared(&ctx, &prepare(main_name))
+                .unwrap_err()
+                .code(),
+            codes::git::DELETE_CHECKED_OUT_BRANCH
+        );
+        let occupied = prepare("occupied");
+        let linked_index = fs::read(linked.path().join("index")).unwrap();
+        assert_eq!(
+            delete_prepared(&ctx, &occupied).unwrap_err().code(),
+            codes::git::DELETE_IN_WORKTREE
+        );
+        repo.reference_symbolic("refs/heads/alias", "refs/heads/occupied", false, "fixture")
+            .unwrap();
+        fs::write(linked.path().join("HEAD"), b"ref: refs/heads/alias\n").unwrap();
+        assert_eq!(
+            delete_prepared(&ctx, &occupied).unwrap_err().code(),
+            codes::git::DELETE_IN_WORKTREE
+        );
+        assert_eq!(linked.refname_to_id("HEAD").unwrap(), commit.id());
+        assert_eq!(fs::read(linked.path().join("index")).unwrap(), linked_index);
+
+        let linked_head = fs::read(linked.path().join("HEAD")).unwrap();
+        fs::write(linked.path().join("HEAD"), format!("{}\n", commit.id())).unwrap();
+        for gitdir in [linked.path(), repo.path()] {
+            let previous_head = fs::read(gitdir.join("HEAD")).unwrap();
+            fs::write(gitdir.join("HEAD"), format!("{}\n", commit.id())).unwrap();
+            let metadata = [
+                ("rebase-merge/head-name", "refs/heads/occupied\n".into()),
+                ("rebase-apply/head-name", "refs/heads/occupied\n".into()),
+                ("BISECT_START", "occupied\n".into()),
+                (
+                    "rebase-merge/update-refs",
+                    format!(
+                        "refs/heads/occupied\n{}\n{}\n",
+                        commit.id(),
+                        git2::Oid::ZERO_SHA1
+                    ),
+                ),
+            ];
+            for (file, contents) in metadata {
+                let path = gitdir.join(file);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(&path, contents).unwrap();
+                assert_eq!(
+                    delete_prepared(&ctx, &occupied).unwrap_err().code(),
+                    codes::git::DELETE_IN_WORKTREE
+                );
+                assert_eq!(
+                    repo.refname_to_id("refs/heads/occupied").unwrap(),
+                    commit.id()
+                );
+                fs::remove_file(path).unwrap();
+            }
+            fs::write(gitdir.join("HEAD"), previous_head).unwrap();
+        }
+
+        fs::write(linked.path().join("HEAD"), linked_head).unwrap();
+
+        let pending = repo.commondir().join("worktrees").join("pending");
+        fs::create_dir(&pending).unwrap();
+        fs::write(pending.join("locked"), b"initializing\n").unwrap();
+        let scratch = prepare("scratch");
+        assert_eq!(
+            delete_prepared(&ctx, &scratch).unwrap_err().code(),
+            codes::git::DELETE_WORKTREE_INITIALIZING
+        );
+        assert_eq!(
+            repo.refname_to_id("refs/heads/scratch").unwrap(),
+            commit.id()
+        );
+        assert!(!pending.join("HEAD.lock").exists());
+        fs::remove_dir_all(pending).unwrap();
+        delete_prepared(&ctx, &scratch).unwrap();
+        assert!(repo.find_reference("refs/heads/scratch").is_err());
+        assert_eq!(linked.refname_to_id("HEAD").unwrap(), commit.id());
+        assert_eq!(
+            repo.references_glob("refs/gitwave/delete/*")
+                .unwrap()
+                .count(),
+            0
+        );
+        drop((linked, commit, main));
+        drop(repo);
+        let _ = fs::remove_dir_all(path);
+    }
+
+    #[test]
     fn prepared_branch_creation_keeps_the_displayed_tip_and_repository() {
         use crate::application::branch_create::{create_prepared, prepare_create};
 

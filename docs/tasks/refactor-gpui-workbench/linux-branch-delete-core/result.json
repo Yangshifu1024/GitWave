@@ -1,0 +1,35 @@
+{
+  "platform": "Linux",
+  "original_desktop": {
+    "version": "v0.12.2",
+    "occupied_branch_removed": true,
+    "linked_head_resolves_after": false,
+    "notice": "deleted feature/occupied operation history",
+    "preview_unchanged": true
+  },
+  "git_registration": {
+    "version": "2.56.1",
+    "no_checkout_can_register_while_branch_ref_locked": true,
+    "observable_registration_initializes_before_HEAD": true,
+    "before_registration_directory_exists": {
+      "registration_exists_when_branch_deleted": false,
+      "system_git_branch_delete_status": 0,
+      "system_git_worktree_add_status": 0,
+      "linked_HEAD_resolves": false
+    }
+  },
+  "prepared_local_delete": {
+    "locked_target_must_match_original": true,
+    "active_repo_switch_does_not_redirect_deletion": true,
+    "packed_reference_can_be_deleted": true,
+    "main_and_linked_checkout_refused": true,
+    "symbolic_head_alias_checked": true,
+    "main_and_linked_operation_reservations_cases": 18,
+    "registered_before_head_refused": true,
+    "late_registration_rolls_back_ref_and_reflog": true,
+    "rollback_preserves_absence_of_reflog": true,
+    "external_recreated_ref_and_reflog_preserved": true,
+    "external_recreation_during_rollback_retains_recovery_ref": true,
+    "legacy_branch_config_unchanged": true
+  }
+}

@@ -119,6 +119,10 @@
       "branch": {
         "create_changed": "仓库已变更。请重新打开新建分支对话框后再创建。",
         "delete_checked_out": "不能删除当前检出的分支：{{name}}",
+        "delete_changed": "仓库或分支已变更。请重新打开删除分支对话框后再删除。",
+        "delete_in_worktree": "无法删除 {{name}}，工作树 {{worktree}} 正在使用该分支。",
+        "delete_worktree_initializing": "Git 正在登记工作树 {{worktree}}。请等登记结束后重试。",
+        "delete_restore_failed": "删除中断后 Git 无法恢复 {{name}}。恢复目标为 {{recovery}}。{{error}}",
         "rename_in_worktree": "无法重命名 {{name}}：该分支已在 worktree「{{worktree}}」中检出",
         "rename_changed": "仓库或分支已变更。请重新打开重命名对话框后再应用。",
         "rename_config_conflict": "分支设置来自其他配置文件。",
