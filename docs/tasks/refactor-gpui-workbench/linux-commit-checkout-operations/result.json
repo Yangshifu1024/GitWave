@@ -1,0 +1,16 @@
+{
+  "merge": {
+    "preview_unchanged": true,
+    "choice": "merge",
+    "blocked_checkout_preserves_operation_refs_and_files": true
+  },
+  "rebase": {
+    "preview_unchanged": true,
+    "choice": "rebase",
+    "operation_marker_preserved": true,
+    "branch_refs_preserved": true,
+    "head_moved": true,
+    "target_commit": "9f361486d3e5ad76d710f458d538396ec041c0df",
+    "index_changed": true
+  }
+}

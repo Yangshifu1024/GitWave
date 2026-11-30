@@ -931,3 +931,9 @@ Linux v0.12.2 在 History 当前 HEAD 行禁用 Checkout Commit。Atlas 存在�
 定向回归核对切库、同路径克隆替换、符号引用链、HEAD、index 和 reflog 锁争用、同长度改动、无冲突恢复及 Discard。发生冲突时，目标提交保持已检出，index 保留冲突，恢复 stash 仍包含原文件字节。原版在同场景下提示成功并移除 stash。没有初始提交的工作树存在改动时，准备阶段返回脏工作树错误，避免进入无法创建备份的确认流程。[回归用例](../../../src-tauri/core/src/application/use_cases.rs)
 
 Linux 的 33 项 checkout 定向测试、项目全量检查及 GPUI 编译检查通过。操作中对物理目录的外部替换无法通过基于路径的 Git 接口完全原子化，现有身份检查覆盖准备、写入和恢复的关键边界。GPUI 的 History 菜单与弹窗接入在后续步骤交付。
+
+## 第一百一十八步 · 原版 Checkout Commit 对进行中操作的处理
+
+Linux v0.12.2 下，从实际 `git merge --no-commit --no-ff` 暂停的 Atlas 选择历史提交，原版显示 Cannot switch 和合并尚未结束的说明。Esc 关闭后，MERGE_HEAD、HEAD、分支和标签、index、工作树均保留原值。[原版合并提示](linux-commit-checkout-operations/tauri-merge-checkout-blocked.png)
+
+外部 Git 的交互式 rebase 在 edit 处暂停时，原版允许检出 Atlas checkpoint 310。实际 HEAD 与 index 随之改变，rebase-merge 的 stopped-sha 与分支和标签保持原值，状态栏显示切换成功。两组回放均保留 Beacon 和预览数据库。本组只覆盖外部 Git 暂停，应用内创建的 rebase 暂停尚待独立回放。GPUI 将沿用 Core 对进行中 rebase 的保护。[外部 rebase 时的原版切换结果](linux-commit-checkout-operations/tauri-external-rebase-checkout.png) · [回放数据](linux-commit-checkout-operations/result.json)
