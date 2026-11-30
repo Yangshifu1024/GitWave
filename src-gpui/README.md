@@ -6,9 +6,13 @@
 
 安装 GPUI Kit 的平台构建依赖和 GitWave Rust 核心所需的 Git、TLS、系统凭证库依赖。[GPUI Kit 安装指南](https://gpui-kit.com/docs/installation) · [项目构建说明](../CONTRIBUTING.md)
 
-从已有测试 Workspace 创建一致的数据库副本。在 SQLite CLI 中打开 GitWave 的 `state.db` 后执行 `.backup replay.db`，即可包含已提交到 WAL 的记录。副本中的路径仍指向本机仓库，Changes 的暂存与提交会写入对应的 Git index 和 refs。回放夹具提供两份有固定内容的仓库。[测试数据与操作步骤](../docs/tasks/refactor-gpui-workbench/baseline.md)
+从项目根目录启动独立的预览档案。首次运行会创建空档案，可通过 Workspace → New 创建工作区，再通过 Repository → Add 添加本地仓库。工作区目录库保存在平台本地数据目录的 `GitWave-GPUI-Preview/state.db`。
 
-从项目根目录运行，传入副本的实际路径。
+```sh
+cargo run --locked --manifest-path src-gpui/Cargo.toml -- --preview-profile
+```
+
+使用已有测试 Workspace 回放时，可在 SQLite CLI 中打开 GitWave 的 `state.db`，执行 `.backup replay.db` 取得包含已提交 WAL 记录的副本，再传入副本的实际路径。副本中的路径仍指向本机仓库，Changes 的暂存与提交会写入对应的 Git index 和 refs。[测试数据与操作步骤](../docs/tasks/refactor-gpui-workbench/baseline.md)
 
 ```sh
 cargo run --locked --manifest-path src-gpui/Cargo.toml -- /path/to/replay.db

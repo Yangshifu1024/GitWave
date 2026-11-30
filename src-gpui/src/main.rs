@@ -143,24 +143,34 @@ impl Workbench {
         self.layout.update(cx, |layout, _| {
             layout.prefs.remember(&ws.id, target.as_deref())
         });
-        let paths: Vec<_> = ws.repos.iter().map(|r| r.path.clone()).collect();
+        let paths: Vec<_> = ws
+            .repos
+            .iter()
+            .map(|repo| (repo.id.clone(), repo.path.clone()))
+            .collect();
         let executor = cx.background_executor().clone();
         // A switch cancels this task and leaves at most one path check in flight.
         self.opening = Some(cx.spawn(async move |this, cx| {
-            let mut presence = Vec::with_capacity(paths.len());
-            for path in paths {
-                presence.push(
-                    executor
-                        .spawn(async move { data::repo_status(&path) })
-                        .await,
-                );
+            let mut presence = HashMap::with_capacity(paths.len());
+            for (id, path) in paths {
+                let status = executor
+                    .spawn(async move {
+                        let status = data::repo_status(&path);
+                        (path, status)
+                    })
+                    .await;
+                presence.insert(id, status);
             }
             _ = this.update(cx, |v, cx| {
                 v.opening = None;
                 v.tabs.loaded(index);
                 let ws = &mut v.catalog.workspaces[index];
-                for (repo, status) in ws.repos.iter_mut().zip(presence) {
-                    repo.status = status;
+                for repo in &mut ws.repos {
+                    if let Some((path, status)) = presence.remove(&repo.id)
+                        && path == repo.path
+                    {
+                        repo.status = status;
+                    }
                 }
                 if let Some(repo) = data::restored_repo(&ws.repos, target.as_deref()) {
                     v.tabs.reveal_when_ready(ws.repos[repo].id.clone());
@@ -670,6 +680,7 @@ impl Render for Workbench {
         };
         let repo_menu = if window.has_active_dialog(cx) {
             self.tabs.clear_menu();
+            self.tabs.cancel_drag();
             None
         } else {
             self.render_repo_menu(cx)
