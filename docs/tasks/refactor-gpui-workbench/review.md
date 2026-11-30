@@ -1935,3 +1935,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：测试仓库先没有远端。从 Repository 菜单点击 Fetch，应走现有获取并在状态栏提示完成。再把一个本地 origin 的 main 推进一次空提交，再次获取后历史应出现该远端提交，本地 HEAD 保持不动。
 
 结果：菜单在 Add 和 LFS 之间列出 Fetch。没有远端时点击后菜单关闭，状态栏显示 Fetched，历史仍是一条 seed。随后 `origin` 指向本地裸仓库，另一份克隆推送空提交 `fetch-replay`（`1f49f4e`）。再次点击 Fetch，状态栏仍是 Fetched，历史变成两条：`origin/main` 为 `fetch-replay`，本地 `main` 仍是 HEAD `eaeb70e seed`。工作区仍是原来的 1 项未跟踪变更，没有新的提交。没有仓库或同步进行中时的禁用，以及认证失败弹框，这次没有在桌面点开。[菜单](linux-fetch-replay/menu.png) · [没有远端](linux-fetch-replay/fetched-empty.png) · [已获取远端](linux-fetch-replay/fetched-remote.png)
+
+## 第二百五十七步 · 点开侧栏 worktree 的切换和移除
+
+场景：主仓库 `/tmp/gw-wt-repo` 在 `main`，另有链接工作树 `replay-wt` 在 `/tmp/gw-wt-out/linked`。Workspace 里只有主仓库。切换应把该路径加入 Workspace 并激活。移除应删掉 git worktree 和目录，但不删 Workspace 条目。
+
+结果：主工作树一行只有蓝色 main 标记，没有切换和移除图标。replay-wt 一行有两个图标。点在切换图标正中没有反应。指针再往下一点后，标签栏出现 linked 并处于选中，历史页标题变成 replay-wt，分支 replay-wt 标着 HEAD，变更数从 1 变成 0。档案新增 `/tmp/gw-wt-out/linked`。点回 seed 标签后，HEAD 回到 main，变更数回到 1，replay-wt 一行仍在。点移除图标后，`git worktree list` 只剩主工作树，`/tmp/gw-wt-out/linked` 目录不存在，侧栏列表收起。linked 标签还在，档案里的仓库行也还在，状态仍是 active，这次没有标成 Missing。分支 replay-wt 还在。已在 Workspace 中的路径直接打开，以及丢失条目不挡住后面的检出，这次没有在桌面点开。[切换前](linux-worktree-sidebar-replay/before.png) · [已切换](linux-worktree-sidebar-replay/switched.png) · [回到主仓库](linux-worktree-sidebar-replay/back.png) · [已移除](linux-worktree-sidebar-replay/removed.png)
