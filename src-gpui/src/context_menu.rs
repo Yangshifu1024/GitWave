@@ -139,7 +139,7 @@ impl<A: Copy + 'static> Submenu<A> {
             .aria_label(label)
             .rounded(px(8.))
             .border_1()
-            .border_color(rgb(0xcbcbcf))
+            .border_color(rgb(crate::palette::border_default()))
             .bg(rgb(crate::palette::elevated()))
             .p(px(5.))
             .shadow_lg()
@@ -283,7 +283,7 @@ impl<const N: usize> Menu<N> {
             .pb(px(padding_bottom))
             .rounded(px(8.))
             .border_1()
-            .border_color(rgb(0xcbcbcf))
+            .border_color(rgb(crate::palette::border_default()))
             .bg(rgb(crate::palette::elevated()))
             .when(matches!(self.layout, MenuLayout::Labelled), |menu| {
                 menu.shadow_lg()

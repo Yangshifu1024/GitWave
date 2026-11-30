@@ -72,7 +72,8 @@ fn mode_button(history: bool, compact: bool) -> impl IntoElement {
             })
         })
         .when(compact && history, |d| {
-            d.border_1().border_color(rgb(0xcbcbcf))
+            d.border_1()
+                .border_color(rgb(crate::palette::border_default()))
         })
         .when(!compact, |d| {
             d.w_full()

@@ -2067,3 +2067,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：档案是 tide 时，侧栏未选中的 Changes 行在指针悬停时应使用原版浅色 Tide 的次表面 `#e6ebef`。没有这项时，这一行保持现在的 `#dfdfe1`。这一步不点击，所以仍停在 History。按下态和没有自设底色的确认框不在这一步。
 
 结果：Changes 行区域有 6410 个悬停像素。未设置调色板时它们是 `#dfdfe1`，没有 `#e6ebef`。写入 tide 后同样是 6410 个 `#e6ebef`，`#dfdfe1` 和 `#dfdfdf` 都是 0。指针只停在这一行上，History 仍是选中项。测完已删除这条外观记录。按下态 `#d2d2d4` 和没有自设底色的确认框没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[原来的灰](linux-tide-hover/native-nav.png) · [浅色 Tide](linux-tide-hover/tide-nav.png)
+
+## 第二百七十九步 · 浅色 Tide 的菜单边框
+
+场景：档案是 tide 时，侧栏分支菜单的边框应使用原版浅色 Tide 的默认边 `#c5cdd4`。没有这项时边框保持 `#cbcbcf`。这一步不点菜单项。按下态和没有自设底色的确认框不在这一步。
+
+结果：分支菜单区域（80,260）–（360,560）。改之前 Tide 有 696 个 `#cbcbcf`，没有 `#c5cdd4`，底色是 46363 个 `#eef1f4`。改之后 `#cbcbcf` 为 0，`#c5cdd4` 是 696，底色仍是 46363 个 `#eef1f4`。未设置调色板时同一区域有 696 个 `#cbcbcf` 和 46363 个 `#f4f4f5`，没有 `#c5cdd4`。按 Escape 关掉菜单。分支仍是 main、recovery-eaeb70e、replay-wt，没有点 Delete。测完已删除这条外观记录。按下态 `#d2d2d4` 和没有自设底色的确认框没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[改之前](linux-tide-border/tide-before.png) · [Tide](linux-tide-border/tide-after.png) · [原来的灰](linux-tide-border/native.png)

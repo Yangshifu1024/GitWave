@@ -121,7 +121,7 @@ pub fn more(
                 .p(px(9.))
                 .rounded(px(8.))
                 .border_1()
-                .border_color(rgb(0xcbcbcf))
+                .border_color(rgb(crate::palette::border_default()))
                 .bg(rgb(crate::palette::elevated()))
                 .shadow_lg()
                 .capture_key_down(cx.listener(move |state, event: &KeyDownEvent, window, cx| {

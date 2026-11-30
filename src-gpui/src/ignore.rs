@@ -79,7 +79,7 @@ impl Render for Choice {
                     .border_color(rgb(if selected {
                         crate::palette::accent()
                     } else {
-                        0xcbcbcf
+                        crate::palette::border_default()
                     }))
                     .when(selected, |item| {
                         item.bg(rgb(0xdfe7f0)).shadow(vec![

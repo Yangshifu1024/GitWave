@@ -229,7 +229,7 @@ impl Render for Search {
                     .focus_bordered(false)
                     .rounded(px(6.))
                     .bg(rgb(crate::palette::elevated()))
-                    .border_color(rgb(0xcbcbcf))
+                    .border_color(rgb(crate::palette::border_default()))
                     .px(px(8.))
                     .when(
                         self.input.read(cx).focus_handle(cx).is_focused(window),

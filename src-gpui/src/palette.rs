@@ -11,6 +11,7 @@ const NATIVE_CANVAS: u32 = 0xececee;
 const NATIVE_PANEL: u32 = 0xf8f8f8;
 const NATIVE_ELEVATED: u32 = 0xf4f4f5;
 const NATIVE_BORDER: u32 = 0xdbdbdd;
+const NATIVE_BORDER_DEFAULT: u32 = 0xcbcbcf;
 const TIDE: u32 = 0x1a8f8a;
 const TIDE_HOVER: u32 = 0x157873;
 // The credential form uses a solid pale primary while the fields are empty.
@@ -21,6 +22,7 @@ const TIDE_CANVAS: u32 = 0xf4f6f8;
 const TIDE_PANEL: u32 = 0xf4f6f8;
 const TIDE_ELEVATED: u32 = 0xeef1f4;
 const TIDE_BORDER: u32 = 0xd5dce2;
+const TIDE_BORDER_DEFAULT: u32 = 0xc5cdd4;
 const NATIVE_SECONDARY: u32 = 0xdfdfdf;
 const TIDE_SECONDARY: u32 = 0xe6ebef;
 // Menu and list rows use a hover one step off the native secondary token.
@@ -33,6 +35,7 @@ struct Chrome {
     panel: u32,
     elevated: u32,
     border: u32,
+    border_default: u32,
     secondary: u32,
 }
 
@@ -41,6 +44,7 @@ const NATIVE_CHROME: Chrome = Chrome {
     panel: NATIVE_PANEL,
     elevated: NATIVE_ELEVATED,
     border: NATIVE_BORDER,
+    border_default: NATIVE_BORDER_DEFAULT,
     secondary: NATIVE_SECONDARY,
 };
 const TIDE_CHROME: Chrome = Chrome {
@@ -48,6 +52,7 @@ const TIDE_CHROME: Chrome = Chrome {
     panel: TIDE_PANEL,
     elevated: TIDE_ELEVATED,
     border: TIDE_BORDER,
+    border_default: TIDE_BORDER_DEFAULT,
     secondary: TIDE_SECONDARY,
 };
 
@@ -156,6 +161,10 @@ pub(crate) fn border() -> u32 {
     current_chrome().border
 }
 
+pub(crate) fn border_default() -> u32 {
+    current_chrome().border_default
+}
+
 pub(crate) fn secondary() -> u32 {
     current_chrome().secondary
 }
@@ -233,6 +242,7 @@ mod tests {
                 panel: 0xf4f6f8,
                 elevated: 0xeef1f4,
                 border: 0xd5dce2,
+                border_default: 0xc5cdd4,
                 secondary: 0xe6ebef,
             }
         );
@@ -245,6 +255,7 @@ mod tests {
             panel: 0xf8f8f8,
             elevated: 0xf4f4f5,
             border: 0xdbdbdd,
+            border_default: 0xcbcbcf,
             secondary: 0xdfdfdf,
         };
         assert_eq!(row_hover(), 0xdfdfe1);

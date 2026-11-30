@@ -221,7 +221,7 @@ impl Render for Upstreams {
         let border = rgb(if focused {
             crate::palette::accent()
         } else {
-            0xcbcbcf
+            crate::palette::border_default()
         });
         let select = Select::new("tracking-upstream")
             .open(open)

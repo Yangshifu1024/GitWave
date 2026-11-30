@@ -129,7 +129,7 @@ pub fn button(
         .px(px(8.))
         .rounded(px(6.))
         .border_1()
-        .border_color(rgb(0xcbcbcf))
+        .border_color(rgb(crate::palette::border_default()))
         .font_weight(FontWeight::MEDIUM)
         .text_size(px(12.))
         .flex()
