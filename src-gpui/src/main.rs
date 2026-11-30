@@ -35,6 +35,7 @@ mod partial_stage;
 mod preferences;
 mod pull_dialog;
 mod push_dialog;
+mod quit_confirm;
 mod rebase_dialog;
 mod refs;
 mod remotes;
@@ -83,6 +84,7 @@ struct Workbench {
     workbench_focus: FocusHandle,
     refresh_key_down: bool,
     file_action_focus: FocusHandle,
+    quit_checking: bool,
     menu: workspace_menu::WorkspaceMenu,
     workspace_action_focus: FocusHandle,
     repository_action_focus: FocusHandle,
@@ -127,6 +129,7 @@ impl Workbench {
             workbench_focus: cx.focus_handle(),
             refresh_key_down: false,
             file_action_focus: cx.focus_handle(),
+            quit_checking: false,
             sections: Default::default(),
             tabs: Default::default(),
             menu: workspace_menu::WorkspaceMenu::new(catalog.workspaces.len(), cx),
@@ -922,6 +925,22 @@ fn main() -> Result<()> {
                     cx,
                     Workbench::open_about,
                 );
+                register_workbench_action::<quit_confirm::Request>(
+                    &workbench,
+                    window,
+                    cx,
+                    quit_confirm::request,
+                );
+                let owner = workbench.downgrade();
+                window.on_window_should_close(cx, move |window, cx| {
+                    let owner = owner.clone();
+                    window.defer(cx, move |window, cx| {
+                        if let Some(owner) = owner.upgrade() {
+                            quit_confirm::request(&owner, window, cx);
+                        }
+                    });
+                    false
+                });
                 register_workbench_action::<workspace_edit::NewWorkspace>(
                     &workbench,
                     window,

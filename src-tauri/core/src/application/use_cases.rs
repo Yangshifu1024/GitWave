@@ -2719,12 +2719,21 @@ pub fn get_dirty_repos(ctx: &AppContext, workspace_id: &str) -> Result<Vec<Dirty
     let _ = ws;
     let repos = workspaces.list_repos(workspace_id)?;
     drop(workspaces);
+    Ok(summarize_dirty_repos(
+        ctx,
+        repos
+            .iter()
+            .filter(|repo| repo.status == RepoStatus::Active),
+    ))
+}
 
+/// Inspect registered paths on disk without reading or updating the catalog.
+pub fn summarize_dirty_repos<'a>(
+    ctx: &AppContext,
+    repos: impl IntoIterator<Item = &'a RepoRef>,
+) -> Vec<DirtyRepoSummary> {
     let mut dirty = Vec::new();
     for repo_ref in repos {
-        if repo_ref.status != RepoStatus::Active {
-            continue;
-        }
         let Ok(repo) = ctx.open_repo(&repo_ref.path) else {
             continue;
         };
@@ -2741,7 +2750,7 @@ pub fn get_dirty_repos(ctx: &AppContext, workspace_id: &str) -> Result<Vec<Dirty
             });
         }
     }
-    Ok(dirty)
+    dirty
 }
 
 pub fn stage_files(

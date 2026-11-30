@@ -147,6 +147,12 @@ pub(crate) fn file_menu(focus: &FocusHandle) -> impl IntoElement + use<> {
                     PopupMenuItem::new(locale::menu("file.about.label"))
                         .action(Box::new(crate::about::Open)),
                 )
+                .separator()
+                .item(
+                    PopupMenuItem::new(locale::menu("file.quit.label"))
+                        .icon(gpui_kit::assets::IconName::Power)
+                        .action(Box::new(crate::quit_confirm::Request)),
+                )
         })
 }
 

@@ -1599,3 +1599,9 @@ Linux 回放在未选工作区时打开 File 菜单。按 Esc 收起菜单，应
 ## 第二百零九步 · 原版未提交改动退出基准
 
 Linux 回放从 File → Exit 发起退出。确认窗口列出当前工作区的 Atlas 和 Beacon，以及各自的 4 项与 2 项改动，另一个工作区有改动的 Aurora 未列出。点击 Cancel 后继续运行，使用系统窗口关闭操作再次弹出同一确认，按 Esc 可取消。再次打开确认并选择 Quit anyway 后，进程以状态码 0 退出。回放核对了仓库的 HEAD、暂存区和工作树。[菜单触发](linux-dirty-exit-baseline/tauri-menu-confirmation.png) · [Cancel](linux-dirty-exit-baseline/tauri-cancelled.png) · [窗口关闭触发](linux-dirty-exit-baseline/tauri-window-close-confirmation.png) · [Esc](linux-dirty-exit-baseline/tauri-escape-cancelled.png) · [回放数据](linux-dirty-exit-baseline/result.json)
+
+## 第二百一十步 · GPUI 退出及未提交改动确认
+
+Windows 和 Linux 的 File → Exit 与窗口关闭操作使用同一退出检查。当前工作区无改动、未选工作区或检查超过 500 毫秒时直接退出。有改动时按仓库显示名称和文件数，Cancel 或 Esc 返回工作台，Quit anyway 退出。退出扫描使用共享 Core 读取注册路径，仍在磁盘上的仓库可以纳入检查。其他对话框打开时，GPUI 保留当前对话框，关闭它后可重新请求退出。此行为及确认框按钮样式留待逐项对齐。[退出入口](../../../src-gpui/src/quit_confirm.rs) · [共享扫描](../../../src-tauri/core/src/application/use_cases.rs)
+
+Linux 空工作台和只读目录副本回放通过，覆盖直接退出、菜单取消、窗口关闭、Esc 和确认退出。目录已恢复而副本仍标记为 Missing 的 Atlas 列入确认框，其他工作区的 Aurora 未列入。回放核对了只读副本校验值及测试仓库的 HEAD、索引和工作树。Linux `make check`、GPUI 格式检查、构建、Clippy 和 37 项测试通过，macOS 和 Windows 桌面待验收。[空工作台](linux-exit/gpui-empty-exit-menu.png) · [退出确认](linux-exit/gpui-menu-confirmation.png) · [窗口关闭触发](linux-exit/gpui-window-close-confirmation.png) · [保留 About](linux-exit/gpui-about-kept-open.png) · [空档案回放数据](linux-exit/empty-result.json) · [只读副本回放数据](linux-exit/result.json)
