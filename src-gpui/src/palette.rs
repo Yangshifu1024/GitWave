@@ -6,8 +6,13 @@ use std::sync::OnceLock;
 
 const NATIVE: u32 = 0x0485f7;
 const NATIVE_HOVER: u32 = 0x1477cb;
+const NATIVE_DISABLED: u32 = 0x78b9ee;
 const TIDE: u32 = 0x1a8f8a;
 const TIDE_HOVER: u32 = 0x157873;
+// The credential form uses a solid pale primary while the fields are empty.
+// Tide is the light accent mixed about halfway toward the dialog background
+// `0xf4f4f5`, which is the same kind of pale fill as the existing native blue.
+const TIDE_DISABLED: u32 = 0x83c0be;
 
 static ACCENT: OnceLock<u32> = OnceLock::new();
 
@@ -41,6 +46,17 @@ pub(crate) fn accent_rgba(alpha: u32) -> u32 {
     (accent() << 8) | (alpha & 0xff)
 }
 
+pub(crate) fn disabled(stored: Option<&str>) -> u32 {
+    match stored {
+        Some("tide") => TIDE_DISABLED,
+        _ => NATIVE_DISABLED,
+    }
+}
+
+pub(crate) fn accent_disabled() -> u32 {
+    disabled(if accent() == TIDE { Some("tide") } else { None })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -57,5 +73,12 @@ mod tests {
         assert_eq!(color(Some("native-blue")), 0x0485f7);
         assert_eq!(color(Some("dark")), 0x0485f7);
         assert_eq!(hover(None), 0x1477cb);
+    }
+
+    #[test]
+    fn disabled_fill_follows_the_palette() {
+        assert_eq!(disabled(None), 0x78b9ee);
+        assert_eq!(disabled(Some("native-blue")), 0x78b9ee);
+        assert_eq!(disabled(Some("tide")), 0x83c0be);
     }
 }

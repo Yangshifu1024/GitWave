@@ -294,7 +294,11 @@ impl Render for Form {
                         ))
                         .track_focus(&self.save)
                         .flex_1()
-                        .when(!valid, |button| button.opacity(1.).bg(rgb(0x78b9ee))),
+                        .when(!valid, |button| {
+                            button
+                                .opacity(1.)
+                                .bg(rgb(crate::palette::accent_disabled()))
+                        }),
                     ),
             )
     }

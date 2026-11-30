@@ -2025,3 +2025,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：隔离的 dpkg 根里先安装 GitHub Actions 的 release 包 `0.12.2~gpui1`，再升级到另一份实际构建。升级应能停在已解包、尚未配置，随后配置完成。回退后应回到前一份二进制。每一版都要打开同一份预览档案。卸载后执行文件消失，档案仍可读。
 
 结果：CI 包里的 `gitwave-gpui` 校验值是 `5291b43528d4c10426a1702ed3557fdc109a3069f23e3a500fea79edc586e845`。当前调试二进制经打包脚本去掉调试符号后，控制文件版本从 `0.12.2~gpui1` 改成 `0.12.2~gpui2`，校验值是 `fbca0342e1afd09232b0a77621c4235049bf764553fbcddb07a48a34be836386`。两份二进制不同。先安装 CI 包，状态是 `install ok installed`。预览档案写入工作区 Replay 和仓库 seed，路径 `/tmp/gw-wt-repo`。CI 二进制打开后历史显示 seed，分支 main 指向 `eaeb70e`。`dpkg --unpack` 换成 `0.12.2~gpui2` 后，状态是 `install ok unpacked`，安装目录里的二进制已经是新校验值。`dpkg --configure` 之后状态变成 `install ok installed`。新二进制打开同一档案，侧栏在 Remotes 下面还能看到 Tags、Worktrees、Submodules 和 Recovery，历史仍是 seed。`--force-downgrade` 装回 CI 包后，校验值回到 CI 包，窗口又打开 seed，可见侧栏停在 Remotes。卸载后隔离根里没有 `gitwave-gpui`。预览库 `quick_check` 为 ok，工作区和仓库行不变。这次使用的私有家目录里没有稳定版 `GitWave` 目录。依赖检查被强制跳过，因为隔离根没有 libc 等包记录，运行时用的是宿主库。没有在解包写到一半时杀掉 dpkg。`gpui2` 不是第二份 CI release 产物，两个包都没有签名。系统级安装两份 release、以及签名后的升级回退，仍待验收。测试仓库仍是 `eaeb70e`，工作区未提交。[升级前](linux-deb-version-cycle/before-upgrade.png) · [升级后](linux-deb-version-cycle/after-upgrade.png) · [回退后](linux-deb-version-cycle/after-downgrade.png) · [回放数据](linux-deb-version-cycle/result.json)
+
+## 第二百七十二步 · 空凭证按钮跟随 Tide
+
+场景：档案是 tide 时，凭证框在用户名或令牌为空时仍显示主按钮，但颜色应是浅 Tide，而不是原来的浅蓝。填满后的实心强调色不在这一步点开。关掉框不应保存凭证，也不应改仓库。
+
+结果：空表单的 Save and retry 有 7991 个 `#83c0be` 像素，没有 `#78b9ee`，也没有实心的 `#0485f7`。用户名框的焦点边框是 Tide。按 Escape 关掉对话框，没有提交。随后删掉临时远端 `auth-replay` 和 tide 外观记录。origin 仍是 `/tmp/gw-fetch-origin`。HEAD 仍是 `eaeb70e`，工作区未变。GPUI 格式检查、Clippy `-D warnings` 和 80 项测试通过。[空凭证框](linux-tide-disabled/empty.png)
