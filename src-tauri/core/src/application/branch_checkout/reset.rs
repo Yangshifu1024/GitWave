@@ -147,8 +147,13 @@ fn execute_reset(
     branch.lock_ref(&plan.reference)?;
     let selected = repo.path().to_owned();
     let main = Repository::open(repo.commondir())?;
-    let mut worktrees =
-        WorktreeGuard::for_branch_update(&main, &plan.reference, &selected, errors::RESET_BLOCKED)?;
+    let mut worktrees = WorktreeGuard::for_branch_update(
+        &main,
+        &plan.reference,
+        &[],
+        &selected,
+        errors::RESET_BLOCKED,
+    )?;
     worktrees.check_main()?;
     worktrees.check_linked()?;
 

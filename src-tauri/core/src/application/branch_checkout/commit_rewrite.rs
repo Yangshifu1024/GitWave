@@ -76,32 +76,36 @@ impl Rewrite {
 
 #[derive(Debug, PartialEq, Eq)]
 struct RewriteHead {
-    branch: Option<String>,
+    branch_chain: Vec<String>,
     tip: Oid,
 }
 
 impl RewriteHead {
     fn read(repo: &Repository, rewrite: Rewrite) -> Result<Self> {
         require_git_file(repo.path(), &repo.path().join("HEAD"))?;
-        let head = repo.find_reference("HEAD")?;
-        let Some(branch) = head.symbolic_target_bytes() else {
-            return Ok(Self {
-                branch: None,
-                tip: head.target().ok_or_else(|| rewrite.changed())?,
-            });
-        };
-        let branch = std::str::from_utf8(branch).map_err(|_| rewrite.changed())?;
-        if !branch.starts_with("refs/heads/") {
-            return Err(rewrite.changed());
+        let mut reference = repo.find_reference("HEAD")?;
+        let mut branch_chain = Vec::new();
+        for _ in 0..=16 {
+            let Some(target) = reference.symbolic_target_bytes() else {
+                return Ok(Self {
+                    branch_chain,
+                    tip: reference.target().ok_or_else(|| rewrite.changed())?,
+                });
+            };
+            let name = std::str::from_utf8(target).map_err(|_| rewrite.changed())?;
+            if !name.starts_with("refs/heads/") || branch_chain.iter().any(|branch| branch == name)
+            {
+                return Err(rewrite.changed());
+            }
+            require_git_file(repo.commondir(), &repo.commondir().join(name))?;
+            branch_chain.push(name.to_owned());
+            reference = repo.find_reference(name)?;
         }
-        require_git_file(repo.commondir(), &repo.commondir().join(branch))?;
-        Ok(Self {
-            branch: Some(branch.to_owned()),
-            tip: repo
-                .find_reference(branch)?
-                .target()
-                .ok_or_else(|| rewrite.changed())?,
-        })
+        Err(rewrite.changed())
+    }
+
+    fn terminal_branch(&self) -> Option<&str> {
+        self.branch_chain.last().map(String::as_str)
     }
 }
 
@@ -132,19 +136,37 @@ impl CommitRewritePlan {
         require_git_file(repo.path(), &repo.path().join("HEAD"))?;
         let mut head = repo.transaction()?;
         head.lock_ref("HEAD")?;
-        let locks = if let Some(branch) = &self.head.branch {
-            require_git_file(repo.commondir(), &repo.commondir().join(branch))?;
-            let mut update = repo.transaction()?;
-            update.lock_ref(branch)?;
+        let locks = if let Some((branch, aliases)) = self.head.branch_chain.split_last() {
+            // The HEAD transaction keeps the aliases locked through branch publication.
+            for alias in aliases {
+                require_git_file(repo.commondir(), &repo.commondir().join(alias))?;
+                head.lock_ref(alias)?;
+            }
+            let update = lock_terminal_branch(repo, branch)?;
             (Some(head), update)
         } else {
             (None, head)
         };
+        self.check_head(repo)?;
+        Ok(locks)
+    }
+
+    fn check_head(&self, repo: &Repository) -> Result<()> {
         if !RewriteHead::read(repo, self.rewrite).is_ok_and(|head| head == self.head) {
             return Err(self.rewrite.changed());
         }
-        Ok(locks)
+        Ok(())
     }
+}
+
+fn lock_terminal_branch<'repo>(
+    repo: &'repo Repository,
+    branch: &str,
+) -> Result<Transaction<'repo>> {
+    require_git_file(repo.commondir(), &repo.commondir().join(branch))?;
+    let mut update = repo.transaction()?;
+    update.lock_ref(branch)?;
+    Ok(update)
 }
 
 pub fn prepare_cherry_pick(
@@ -197,12 +219,13 @@ pub fn rewrite_prepared(ctx: &AppContext, plan: &CommitRewritePlan) -> Result<St
     let common = Repository::open(repo.commondir())?;
     let mut worktrees = plan
         .head
-        .branch
-        .as_deref()
-        .map(|branch| {
+        .branch_chain
+        .split_last()
+        .map(|(branch, aliases)| {
             WorktreeGuard::for_branch_update(
                 &common,
                 branch,
+                aliases,
                 repo.path(),
                 plan.rewrite.blocked_code(),
             )
@@ -248,8 +271,7 @@ pub fn rewrite_prepared(ctx: &AppContext, plan: &CommitRewritePlan) -> Result<St
     let head_log = ReflogAppend::lock(repo.path(), repo.path().join("logs/HEAD"))?;
     let branch_log = plan
         .head
-        .branch
-        .as_ref()
+        .terminal_branch()
         .map(|branch| {
             ReflogAppend::lock(repo.commondir(), repo.commondir().join("logs").join(branch))
         })
@@ -264,7 +286,7 @@ pub fn rewrite_prepared(ctx: &AppContext, plan: &CommitRewritePlan) -> Result<St
     let summary = repo.find_commit(new_commit)?;
     let reflog = format!("commit: {}", summary.summary().ok().flatten().unwrap_or(""));
     publication.set_target(
-        plan.head.branch.as_deref().unwrap_or("HEAD"),
+        plan.head.terminal_branch().unwrap_or("HEAD"),
         new_commit,
         Some(&signature),
         &reflog,
@@ -342,10 +364,17 @@ pub fn rewrite_prepared(ctx: &AppContext, plan: &CommitRewritePlan) -> Result<St
         publication.commit().map_err(AppError::from)
     })();
     if let Err(error) = published {
-        drop(head_lock);
         let recovery = (|| -> Result<()> {
             plan.check_directory(&repo)?;
-            let _head = plan.lock_target(&refs)?;
+            // Attached HEAD and its aliases are still locked. Only the
+            // publication transaction's terminal write lock was consumed.
+            let _target = if let Some(branch) = plan.head.terminal_branch() {
+                let lock = lock_terminal_branch(&refs, branch)?;
+                plan.check_head(&refs)?;
+                lock
+            } else {
+                plan.lock_target(&refs)?.1
+            };
             require_git_file(repo.path(), &index_path)?;
             if let Some((expected, _)) = updated_index {
                 if Oid::hash_file(ObjectType::Blob, &index_path)? != expected {
@@ -369,6 +398,7 @@ pub fn rewrite_prepared(ctx: &AppContext, plan: &CommitRewritePlan) -> Result<St
             });
             worktree.and(logs).and(index)
         })();
+        drop(head_lock);
         return Err(checkout_error(error, recovery));
     }
     Ok(new_commit.to_string())

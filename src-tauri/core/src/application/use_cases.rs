@@ -5375,6 +5375,123 @@ mod tests {
     }
 
     #[test]
+    fn prepared_rewrites_follow_locked_branch_aliases_and_preserve_their_links() {
+        use crate::application::branch_checkout::commit_rewrite::{
+            prepare_cherry_pick, prepare_revert, rewrite_prepared,
+        };
+
+        let (path, repo, source, base) = cherry_pick_fixture();
+        const OUTER: &str = "refs/heads/rewrite-outer";
+        const INNER: &str = "refs/heads/rewrite-inner";
+        const TERMINAL: &str = "refs/heads/main";
+        const OTHER: &str = "refs/heads/other";
+        repo.reference_symbolic(INNER, TERMINAL, false, "fixture")
+            .unwrap();
+        repo.reference_symbolic(OUTER, INNER, false, "fixture")
+            .unwrap();
+        repo.reference_symbolic("HEAD", OUTER, true, "fixture")
+            .unwrap();
+        repo.reference(OTHER, base, false, "fixture").unwrap();
+
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Prepared symbolic rewrite".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let source = source.to_string();
+        let pick = || prepare_cherry_pick(&ctx, &workspace.id, &selected.id, &source).unwrap();
+        let stale = pick();
+        repo.reference_symbolic(INNER, OTHER, true, "external change")
+            .unwrap();
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), base);
+        assert_eq!(
+            rewrite_prepared(&ctx, &stale).unwrap_err().code(),
+            codes::git::CHERRY_PICK_TARGET_CHANGED
+        );
+        assert_eq!(repo.refname_to_id(TERMINAL).unwrap(), base);
+        assert!(!path.join("file1.txt").exists());
+        repo.reference_symbolic(INNER, TERMINAL, true, "fixture")
+            .unwrap();
+
+        let plan = pick();
+        let lock = repo.path().join(format!("{INNER}.lock"));
+        fs::write(&lock, b"held elsewhere").unwrap();
+        assert!(rewrite_prepared(&ctx, &plan).is_err());
+        assert_eq!(fs::read(&lock).unwrap(), b"held elsewhere");
+        fs::remove_file(lock).unwrap();
+        let alias_logs =
+            [OUTER, INNER].map(|name| fs::read(repo.path().join("logs").join(name)).ok());
+        let picked: git2::Oid = rewrite_prepared(&ctx, &plan).unwrap().parse().unwrap();
+        assert_eq!(repo.refname_to_id(TERMINAL).unwrap(), picked);
+        assert_eq!(fs::read(path.join("file1.txt")).unwrap(), b"v1\n");
+        let revert = prepare_revert(&ctx, &workspace.id, &selected.id, &source).unwrap();
+        let reverted: git2::Oid = rewrite_prepared(&ctx, &revert).unwrap().parse().unwrap();
+        assert!(!path.join("file1.txt").exists());
+        assert_eq!(
+            repo.find_commit(reverted).unwrap().parent_id(0).unwrap(),
+            picked
+        );
+        assert_eq!(repo.refname_to_id(TERMINAL).unwrap(), reverted);
+        assert_eq!(repo.refname_to_id(OTHER).unwrap(), base);
+        for (from, to) in [("HEAD", OUTER), (OUTER, INNER), (INNER, TERMINAL)] {
+            let reference = repo.find_reference(from).unwrap();
+            assert_eq!(reference.symbolic_target().unwrap(), Some(to));
+            assert_eq!(repo.refname_to_id(from).unwrap(), reverted);
+        }
+        for (name, original) in [OUTER, INNER].into_iter().zip(alias_logs) {
+            assert_eq!(fs::read(repo.path().join("logs").join(name)).ok(), original);
+        }
+        for name in ["HEAD", TERMINAL] {
+            let log = repo.reflog(name).unwrap();
+            assert_eq!(log.get(0).unwrap().id_new(), reverted);
+            assert_eq!(log.get(1).unwrap().id_new(), picked);
+        }
+        assert!(repo.statuses(None).unwrap().is_empty());
+        drop((plan, stale, revert, repo));
+        let _ = fs::remove_dir_all(path);
+    }
+
+    #[test]
+    fn prepared_rewrite_protects_an_alias_checked_out_in_another_worktree() {
+        use crate::application::branch_checkout::commit_rewrite::{
+            prepare_cherry_pick, rewrite_prepared,
+        };
+        use crate::infrastructure::git::worktree::add_worktree;
+
+        let (path, repo, source, base) = cherry_pick_fixture();
+        const ALIAS: &str = "refs/heads/rewrite-alias";
+        repo.reference_symbolic(ALIAS, "refs/heads/main", false, "fixture")
+            .unwrap();
+        repo.reference_symbolic("HEAD", ALIAS, true, "fixture")
+            .unwrap();
+        repo.reference("refs/heads/other", base, false, "fixture")
+            .unwrap();
+        let linked_path = path.with_extension("linked-rewrite-alias");
+        add_worktree(&repo, "linked", &linked_path, "other", false, None).unwrap();
+        let linked = git2::Repository::open(&linked_path).unwrap();
+        linked
+            .reference_symbolic("HEAD", ALIAS, true, "fixture")
+            .unwrap();
+        let index = fs::read(linked.path().join("index")).unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Rewrites protect shared aliases".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let plan =
+            prepare_cherry_pick(&ctx, &workspace.id, &selected.id, &source.to_string()).unwrap();
+        assert_eq!(
+            rewrite_prepared(&ctx, &plan).unwrap_err().code(),
+            codes::git::CHERRY_PICK_BLOCKED
+        );
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), base);
+        assert_eq!(linked.refname_to_id("HEAD").unwrap(), base);
+        assert_eq!(fs::read(linked.path().join("index")).unwrap(), index);
+        assert!(!path.join("file1.txt").exists() && !linked_path.join("file1.txt").exists());
+        drop((plan, linked, repo));
+        let _ = fs::remove_dir_all(linked_path);
+        let _ = fs::remove_dir_all(path);
+    }
+
+    #[test]
     fn prepared_cherry_pick_preserves_metadata_and_targets_branch_or_detached_head() {
         use crate::application::branch_checkout::commit_rewrite::{
             prepare_cherry_pick, rewrite_prepared,
@@ -5781,27 +5898,29 @@ mod tests {
         };
 
         const CHILD: &str = "GITWAVE_REWRITE_FILE_LIMIT_CHILD";
-        if std::env::var_os(CHILD).is_none() {
-            let outcome = std::process::Command::new("sh")
-                .args(["-c", "ulimit -f 16 && trap '' XFSZ && exec \"$@\"", "sh"])
-                .arg(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "application::use_cases::tests::prepared_rewrite_recovers_after_a_reflog_io_failure",
-                    "--nocapture",
-                ])
-                .env(CHILD, "1")
-                .env("LC_ALL", "C")
-                .output()
-                .unwrap();
-            assert!(
-                outcome.status.success(),
-                "{}\n{}",
-                String::from_utf8_lossy(&outcome.stdout),
-                String::from_utf8_lossy(&outcome.stderr)
-            );
+        let Ok(mode) = std::env::var(CHILD) else {
+            for mode in ["direct", "alias", "detached"] {
+                let outcome = std::process::Command::new("sh")
+                    .args(["-c", "ulimit -f 16 && trap '' XFSZ && exec \"$@\"", "sh"])
+                    .arg(std::env::current_exe().unwrap())
+                    .args([
+                        "--exact",
+                        "application::use_cases::tests::prepared_rewrite_recovers_after_a_reflog_io_failure",
+                        "--nocapture",
+                    ])
+                    .env(CHILD, mode)
+                    .env("LC_ALL", "C")
+                    .output()
+                    .unwrap();
+                assert!(
+                    outcome.status.success(),
+                    "{mode}: {}\n{}",
+                    String::from_utf8_lossy(&outcome.stdout),
+                    String::from_utf8_lossy(&outcome.stderr)
+                );
+            }
             return;
-        }
+        };
 
         let limit = fs::read_to_string("/proc/self/limits").unwrap();
         let limit: usize = limit
@@ -5814,6 +5933,16 @@ mod tests {
             .parse()
             .unwrap();
         let (path, repo, source, base) = cherry_pick_fixture();
+        let alias = "refs/heads/rewrite-alias";
+        if mode == "alias" {
+            repo.reference_symbolic(alias, "refs/heads/main", false, "fixture")
+                .unwrap();
+            repo.reference_symbolic("HEAD", alias, true, "fixture")
+                .unwrap();
+        } else if mode == "detached" {
+            repo.set_head_detached(base).unwrap();
+        }
+        let head = fs::read(repo.path().join("HEAD")).unwrap();
         let log = repo.path().join("logs/HEAD");
         let mut prior_head_log = fs::read(&log).unwrap();
         prior_head_log.resize(limit - 24, b'x');
@@ -5837,7 +5966,9 @@ mod tests {
             assert_eq!(fs::read(&log).unwrap(), prior_head_log);
             assert_eq!(fs::read(&branch_log).unwrap(), prior_branch_log);
             assert_eq!(fs::read(&index).unwrap(), prior_index);
+            assert_eq!(fs::read(repo.path().join("HEAD")).unwrap(), head);
             assert_eq!(repo.refname_to_id("HEAD").unwrap(), base);
+            assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), base);
             assert!(!path.join("file1.txt").exists());
             assert!(repo.statuses(None).unwrap().is_empty());
         }

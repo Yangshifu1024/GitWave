@@ -1063,3 +1063,9 @@ Linux 的 Revert 键盘操作、Revert 和 Cherry-pick 双入口回归通过，`
 ## 第一百三十八步 · 原版分支别名写入基准
 
 Linux v0.12.2 中，`HEAD → refs/heads/rewrite-alias → refs/heads/main` 时，History 与 More actions 均可执行 Cherry-pick 和 Revert。初始 Enter 后按 Esc 保留 Git 状态。两种操作均将新提交依次发布到末端分支，HEAD 和分支别名的符号引用仍指向原来的目标。HEAD 与末端分支新增相同的 reflog 记录，分支别名的 reflog 保留创建记录。GPUI 对此类分支的写入即将按基准处理。[Cherry-pick](linux-symbolic-rewrite-baseline/tauri-cherry-details-success.png) · [Revert](linux-symbolic-rewrite-baseline/tauri-revert-details-success.png) · [引用、父链及 reflog 数据](linux-symbolic-rewrite-baseline/result.json)
+
+## 第一百三十九步 · GPUI 支持本地符号分支链
+
+准备与执行阶段校验完整的本地分支指向链和末端 OID。Cherry-pick 与 Revert 锁定 HEAD、别名和末端分支，在末端分支创建提交。Linux 用双入口复测原版夹具，匹配 HEAD 与末端分支的两条 reflog 记录，保留别名指向及创建记录。定向测试覆盖同 OID 的外部重指、别名已有外部锁，以及另一个 worktree 正通过同一别名使用末端分支。[Cherry-pick](linux-symbolic-rewrite-gpui/gpui-cherry-details-success.png) · [Revert](linux-symbolic-rewrite-gpui/gpui-revert-details-success.png) · [引用和 reflog 数据](linux-symbolic-rewrite-gpui/result.json)
+
+发布失败后的恢复持续持有 HEAD 与别名锁，重获末端分支锁后复核整条链。文件大小限制测试覆盖直接分支、符号分支及 detached HEAD 的 reflog 部分写入。Linux `make check`、GPUI 构建、Clippy、24 项原生单测以及非别名双端回放通过。[Core 实现](../../../src-tauri/core/src/application/branch_checkout/commit_rewrite.rs)

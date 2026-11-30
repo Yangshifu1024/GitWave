@@ -189,6 +189,7 @@ enum WorktreeOperation<'a> {
     Delete(&'a str),
     Update {
         selected: &'a Path,
+        locked_aliases: &'a [String],
         error_code: &'static str,
     },
 }
@@ -229,6 +230,7 @@ impl<'repo, 'plan> WorktreeGuard<'repo, 'plan> {
     pub(super) fn for_branch_update(
         repo: &'repo Repository,
         reference: &'plan str,
+        locked_aliases: &'plan [String],
         selected: &'plan Path,
         error_code: &'static str,
     ) -> Result<Self> {
@@ -237,6 +239,7 @@ impl<'repo, 'plan> WorktreeGuard<'repo, 'plan> {
             reference,
             WorktreeOperation::Update {
                 selected,
+                locked_aliases,
                 error_code,
             },
         )
@@ -340,7 +343,11 @@ impl<'repo, 'plan> WorktreeGuard<'repo, 'plan> {
         let mut seen = HashSet::new();
         while let Some(current) = name.take() {
             let current = Reference::normalize_name(&current, ReferenceFormat::ALLOW_ONELEVEL)?;
-            if current == self.reference {
+            // The caller already locked these aliases and verified their terminal branch.
+            if current == self.reference
+                || matches!(self.operation, WorktreeOperation::Update { locked_aliases, .. }
+                    if locked_aliases.contains(&current))
+            {
                 return Ok(true);
             }
             if current == "HEAD" || !seen.insert(current.clone()) {
