@@ -6,7 +6,7 @@ use crate::{
         error_codes::git as errors,
     },
     infrastructure::git::interactive_rebase::{
-        plan_between, replay_objects, InteractiveRebaseTodo, RebaseReplay,
+        calculate_replay, plan_between, InteractiveRebaseTodo, RebaseReplay,
     },
     infrastructure::git::worktree_guard::ensure_clean,
 };
@@ -52,9 +52,10 @@ impl InteractiveRebasePlan {
             ));
         }
         ensure_clean(&repo)?;
-        let result = replay_objects(&repo, self.upstream_commit, todos)?;
-        self.recheck(ctx)?;
-        Ok(result)
+        let candidate = calculate_replay(&repo, self.upstream_commit, todos)?;
+        ensure_clean(&self.open_checked(ctx)?)?;
+        candidate.verify_attributes()?;
+        Ok(candidate.outcome)
     }
 
     fn open_checked(&self, ctx: &AppContext) -> Result<Repository> {

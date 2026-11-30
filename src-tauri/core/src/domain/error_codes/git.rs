@@ -230,6 +230,9 @@ pub const IREBASE_TODOS_CHANGED: &str = "git.irebase_todos_changed";
 /// Replaying worktree attributes would require an ambiguous or mutable alias.
 pub const IREBASE_ATTRIBUTES_UNSUPPORTED: &str = "git.irebase_attributes_unsupported";
 
+/// A relevant ignored attribute file changed while replay was being computed.
+pub const IREBASE_ATTRIBUTES_CHANGED: &str = "git.irebase_attributes_changed";
+
 /// 不能对 todo 列表的第一个提交执行 squash/fixup。
 pub const SQUASH_FIRST_COMMIT: &str = "git.squash_first_commit";
 

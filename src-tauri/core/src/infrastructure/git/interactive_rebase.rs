@@ -14,7 +14,7 @@ use crate::infrastructure::git::git2_adapter::commit_signature;
 use crate::infrastructure::git::worktree_guard::{classify_dirty, ensure_clean};
 
 mod replay;
-pub(crate) use replay::replay_objects;
+pub(crate) use replay::calculate_replay;
 pub use replay::RebaseReplay;
 
 fn map_git_err(e: git2::Error) -> AppError {
@@ -575,6 +575,16 @@ mod tests {
         build_linear_repo, make_commit, write_and_stage,
     };
     use std::fs;
+
+    fn replay_objects(
+        repo: &Repository,
+        starting_tip: Oid,
+        todos: &[InteractiveRebaseTodo],
+    ) -> Result<RebaseReplay> {
+        let candidate = calculate_replay(repo, starting_tip, todos)?;
+        candidate.verify_attributes()?;
+        Ok(candidate.outcome)
+    }
 
     fn cleanup(path: &std::path::Path) {
         let _ = fs::remove_dir_all(path);

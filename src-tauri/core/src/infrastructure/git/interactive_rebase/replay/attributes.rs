@@ -13,7 +13,7 @@ use cap_std::{
 use git2::{Commit, ErrorCode, Index, ObjectType, Oid, Repository, Tree};
 
 use super::{AppError, Result, FS_ERROR};
-use crate::domain::error_codes::git::IREBASE_ATTRIBUTES_UNSUPPORTED;
+use crate::domain::error_codes::git::{IREBASE_ATTRIBUTES_CHANGED, IREBASE_ATTRIBUTES_UNSUPPORTED};
 
 const ATTRIBUTES: &str = ".gitattributes";
 // The same per-file limit used by libgit2's attribute loader.
@@ -21,19 +21,39 @@ const MAX_ATTR_BYTES: u64 = 100 * 1024 * 1024;
 
 pub(super) struct IgnoredAttributes<'a> {
     repo: &'a Repository,
-    root: Option<Dir>,
     original_index: Index,
     scratch: &'a Path,
-    ignore_case: bool,
     checked_trees: Vec<Oid>,
     known: BTreeSet<PathBuf>,
     copied: BTreeMap<PathBuf, SourcePath>,
     tracked_aliases: Vec<PathBuf>,
+    pub(super) observations: AttributeObservations,
 }
 
-#[derive(Debug)]
+pub(super) struct AttributeObservations {
+    root: Option<Dir>,
+    ignore_case: bool,
+    files: BTreeMap<PathBuf, Option<AttributeStamp>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct SourcePath {
     ignore_case: bool,
+}
+
+#[derive(PartialEq, Eq)]
+struct AttributeStamp {
+    content: Oid,
+    source: SourcePath,
+}
+
+impl AttributeStamp {
+    fn from_contents(contents: &[u8], source: SourcePath) -> Result<Self> {
+        Ok(Self {
+            content: Oid::hash_object(ObjectType::Blob, contents)?,
+            source,
+        })
+    }
 }
 
 impl<'a> IgnoredAttributes<'a> {
@@ -50,21 +70,25 @@ impl<'a> IgnoredAttributes<'a> {
             .is_some_and(|root| same_worktree_file(root, Path::new(".git"), Path::new(".GIT")));
         Ok(Self {
             repo,
-            root,
             original_index: repo.index()?,
             scratch,
-            ignore_case,
             checked_trees: Vec::new(),
             known: BTreeSet::new(),
             copied: BTreeMap::new(),
             tracked_aliases: Vec::new(),
+            observations: AttributeObservations {
+                root,
+                ignore_case,
+                files: BTreeMap::new(),
+            },
         })
     }
 
     pub(super) fn prepare(&mut self, head: &Tree<'_>, incoming: &Commit<'_>) -> Result<()> {
-        let Some(root) = &self.root else {
+        let Some(root) = &self.observations.root else {
             return Ok(());
         };
+        let ignore_case = self.observations.ignore_case;
         for path in self.tracked_aliases.drain(..) {
             remove_scratch_file(self.scratch, &path)?;
         }
@@ -109,7 +133,7 @@ impl<'a> IgnoredAttributes<'a> {
             }
         }
         for path in paths {
-            if let Some(oid) = tracked_alias(self.repo, head, &path, self.ignore_case)? {
+            if let Some(oid) = tracked_alias(self.repo, head, &path, ignore_case)? {
                 let blob = self.repo.find_blob(oid)?;
                 if blob.size() as u64 <= MAX_ATTR_BYTES {
                     fs::write(scratch_file(self.scratch, &path)?, blob.content())
@@ -124,7 +148,8 @@ impl<'a> IgnoredAttributes<'a> {
             }
             // The confirmed replay requires a clean checkout. Existing files
             // outside the index are its ignored worktree files.
-            let Some((input, source)) = open_attributes(root, &path, self.ignore_case)? else {
+            let Some((input, source)) = open_attributes(root, &path, ignore_case)? else {
+                self.observations.files.insert(path, None);
                 continue;
             };
             // A path discovered on a later todo might have been overwritten
@@ -136,8 +161,44 @@ impl<'a> IgnoredAttributes<'a> {
                     break;
                 }
             }
-            if survives && copy_attributes(input, &path, self.scratch)? {
+            if !survives {
+                continue;
+            }
+            if let Some(contents) = read_contents(input, &path)? {
+                fs::write(scratch_file(self.scratch, &path)?, &contents)
+                    .map_err(|error| io_error(&path, error))?;
+                let stamp = AttributeStamp::from_contents(&contents, source)?;
+                self.observations.files.insert(path.clone(), Some(stamp));
                 self.copied.insert(path, source);
+            } else {
+                self.observations.files.insert(path, None);
+            }
+        }
+        Ok(())
+    }
+}
+
+impl AttributeObservations {
+    pub(super) fn verify(&self) -> Result<()> {
+        let Some(root) = &self.root else {
+            return Ok(());
+        };
+        for (path, expected) in &self.files {
+            let actual = match open_attributes(root, path, self.ignore_case)? {
+                Some((input, source)) => read_contents(input, path)?
+                    .map(|contents| AttributeStamp::from_contents(&contents, source))
+                    .transpose()?,
+                None => None,
+            };
+            if actual != *expected {
+                let path = path.display().to_string();
+                return Err(AppError::version_conflict_with(
+                    IREBASE_ATTRIBUTES_CHANGED,
+                    format!(
+                        "Rebase merge attributes changed at {path}. Reopen Interactive rebase."
+                    ),
+                    &[("path", path)],
+                ));
             }
         }
         Ok(())
@@ -277,6 +338,18 @@ fn open_attributes(
     Ok(Some((input, SourcePath { ignore_case })))
 }
 
+fn read_contents(input: File, path: &Path) -> Result<Option<Vec<u8>>> {
+    let mut contents = Vec::new();
+    input
+        .take(MAX_ATTR_BYTES + 1)
+        .read_to_end(&mut contents)
+        .map_err(|error| io_error(path, error))?;
+    if contents.len() as u64 > MAX_ATTR_BYTES {
+        return Ok(None);
+    }
+    Ok(Some(contents))
+}
+
 fn same_worktree_file(root: &Dir, path: &Path, alias: &Path) -> bool {
     let options = read_options();
     let handle = |path: &Path| {
@@ -299,19 +372,6 @@ fn read_options() -> OpenOptions {
         options.custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32);
     }
     options
-}
-
-fn copy_attributes(input: File, path: &Path, scratch: &Path) -> Result<bool> {
-    let target = scratch_file(scratch, path)?;
-    let mut output = fs::File::create(&target).map_err(|error| io_error(path, error))?;
-    let count = io::copy(&mut input.take(MAX_ATTR_BYTES + 1), &mut output)
-        .map_err(|error| io_error(path, error))?;
-    drop(output);
-    if count > MAX_ATTR_BYTES {
-        fs::remove_file(target).map_err(|error| io_error(path, error))?;
-        return Ok(false);
-    }
-    Ok(true)
 }
 
 fn scratch_file(scratch: &Path, path: &Path) -> Result<PathBuf> {
@@ -350,8 +410,12 @@ fn io_error(path: &Path, error: io::Error) -> AppError {
 
 #[cfg(test)]
 mod tests {
-    use super::{checkout_replaces, tracked_alias, SourcePath};
+    use super::{checkout_replaces, tracked_alias, SourcePath, IREBASE_ATTRIBUTES_CHANGED};
+    use crate::infrastructure::git::interactive_rebase::{
+        calculate_replay, plan_interactive_rebase,
+    };
     use crate::infrastructure::git::test_helpers::{build_linear_repo, write_and_stage};
+    use crate::infrastructure::git::worktree_guard::ensure_clean;
     use std::{fs, path::Path};
 
     #[test]
@@ -370,6 +434,49 @@ mod tests {
         assert_eq!(blob.content(), b"f -merge\n");
         drop(blob);
         drop(tree);
+        drop(repo);
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn candidate_rechecks_changed_removed_and_new_ignored_rules() {
+        let (path, repo) = build_linear_repo(2);
+        let tip = repo.head().unwrap().peel_to_commit().unwrap();
+        let base = tip.parent(0).unwrap();
+        repo.branch("base", &base, false).unwrap();
+        let todos = plan_interactive_rebase(&repo, "base").unwrap();
+        let info = repo.path().join("info");
+        fs::create_dir_all(&info).unwrap();
+        fs::write(info.join("exclude"), "/.gitattributes\n").unwrap();
+        let rules = path.join(".gitattributes");
+        fs::write(&rules, "file1.txt merge=union\n").unwrap();
+        let candidate = calculate_replay(&repo, base.id(), &todos).unwrap();
+        candidate.verify_attributes().unwrap();
+
+        fs::write(&rules, "file1.txt merge=other\n").unwrap();
+        ensure_clean(&repo).unwrap();
+        assert_eq!(
+            candidate.verify_attributes().unwrap_err().code(),
+            IREBASE_ATTRIBUTES_CHANGED
+        );
+        fs::remove_file(&rules).unwrap();
+        ensure_clean(&repo).unwrap();
+        assert_eq!(
+            candidate.verify_attributes().unwrap_err().code(),
+            IREBASE_ATTRIBUTES_CHANGED
+        );
+
+        let absent = calculate_replay(&repo, base.id(), &todos).unwrap();
+        absent.verify_attributes().unwrap();
+        fs::write(&rules, "file1.txt merge=union\n").unwrap();
+        ensure_clean(&repo).unwrap();
+        assert_eq!(
+            absent.verify_attributes().unwrap_err().code(),
+            IREBASE_ATTRIBUTES_CHANGED
+        );
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), tip.id());
+
+        drop((absent, candidate, base, tip));
         drop(repo);
         fs::remove_dir_all(path).unwrap();
     }

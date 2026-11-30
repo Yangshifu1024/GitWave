@@ -1109,3 +1109,9 @@ Linux 原版在 `.git/info/exclude` 忽略 `.gitattributes` 的情况下使用 `
 大小写折叠按工作树文件身份判断。Linux 对大小写别名的树查找进行了单测，真实折叠卷的桌面回放待验证。经符号链接读取属性以及折叠后出现歧义的属性暂时会给出中英文错误，仍待补齐原版行为。忽略规则可在不改变 Git 状态的情况下被外部修改，发布步骤还需重验规则。[候选属性读取](../../../src-tauri/core/src/infrastructure/git/interactive_rebase/replay/attributes.rs)
 
 Linux `make check` 和 20 项交互式 rebase 定向测试通过，其中 417 项前端测试和 482 项 Core 测试通过。GPUI 格式检查、编译、Clippy 和 27 项原生单测通过。复核覆盖跟踪属性与忽略规则的覆盖顺序、大小写配置与卷行为不一致的情况，以及符号链接错误范围。
+
+## 第一百四十五步 · 候选回放重验忽略的属性
+
+计算结束前，Core 对照读取过的忽略规则内容及未找到的规则路径。工作树写入同字节数的新规则、移除旧规则或新增原先缺失的规则时，即使 Git 状态仍干净，旧候选也会被判定过期。回归用例覆盖三种变更并核对 HEAD。返回候选前同时重读工作树状态和两条引用链。此处重验覆盖候选计算期间，写回分支前仍需在发布流程中衔接校验。[属性重验及回归用例](../../../src-tauri/core/src/infrastructure/git/interactive_rebase/replay/attributes.rs) · [Core 确认入口](../../../src-tauri/core/src/application/branch_checkout/rebase.rs)
+
+Linux `make check`、21 项交互式 rebase 定向测试、GPUI 构建、Clippy 和 27 项原生单测通过。候选销毁临时 merge 目录后仍可重验，代码复核同时核对了覆盖文件的读取顺序。
