@@ -1153,3 +1153,11 @@ Linux 在 1200 × 920 窗口回放原版与 GPUI。快进和分叉重放分别�
 Core 回归覆盖上游改指、外部 Git 锁、普通 linked worktree 与私有浅历史变更。仅由公用 Git 目录记录浅历史的 linked worktree 仍需验证 libgit2 的计算行为。GPUI 菜单在当前宽度会截断 rebase 文案，界面精确对照和 macOS、Windows 桌面验收待完成。
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、491 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
+
+## 第一百五十步 · Merge 预检与 Tauri 基准
+
+原版从本地非当前分支菜单打开 Merge 对话框，显示来源、目标、默认自动快进选项和冲突预检。Linux 分别回放自动快进、强制生成 merge commit、分叉合并、进入冲突解决、未提交改动、已经是最新和 Esc 取消。快进与强制生成 merge commit 的结果树一致。冲突场景保留原 HEAD，写入正确的 MERGE_HEAD 和三层 index，随后显示冲突横幅。[默认选项](linux-branch-merge-baseline/tauri-preview.png) · [强制 merge commit 选项](linux-branch-merge-baseline/tauri-no-fast-forward.png) · [冲突横幅](linux-branch-merge-baseline/tauri-conflict.png) · [回放数据](linux-branch-merge-baseline/result.json)
+
+共享 Core 以指定仓库、当前 HEAD 和所选分支创建预检，复用原版合并算法。libgit2 可能写入尚未被引用的自动合并 blob。测试在另一仓库活跃时成功读取指定仓库的冲突路径，并核对 HEAD、index、reflog 和工作树。合并目标移到其他提交，或 HEAD 切到同一提交上的其他分支时，原预检会过期。确认执行时需要重新计算，以纳入其间发生的合并属性变化。下一步接入确认、写入和冲突解决面板。[预检入口](../../../src-tauri/core/src/application/branch_checkout/merge.rs)
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、492 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。

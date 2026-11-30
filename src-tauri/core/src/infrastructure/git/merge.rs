@@ -1,7 +1,7 @@
 //! Branch merge operations. See
 //! `docs/tasks/feat-history-graph/plan.md` step 4.
 
-use git2::Repository;
+use git2::{Oid, Repository};
 
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
@@ -51,6 +51,14 @@ pub struct MergePreview {
 /// tree is touched.
 pub fn merge_preview(repo: &Repository, branch_name: &str) -> Result<MergePreview> {
     let (our_oid, their_oid) = resolve_tips(repo, branch_name)?;
+    merge_preview_between(repo, our_oid, their_oid)
+}
+
+pub(crate) fn merge_preview_between(
+    repo: &Repository,
+    our_oid: Oid,
+    their_oid: Oid,
+) -> Result<MergePreview> {
     let (ahead, behind) = repo
         .graph_ahead_behind(our_oid, their_oid)
         .map_err(map_git_err)?;

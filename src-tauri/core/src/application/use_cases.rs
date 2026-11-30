@@ -5526,6 +5526,90 @@ mod tests {
     }
 
     #[test]
+    fn prepared_merge_reads_the_selected_repository_and_binds_the_preview() {
+        use crate::{
+            application::branch_checkout::merge::prepare_merge,
+            infrastructure::git::test_helpers::{make_commit, write_and_stage},
+        };
+
+        let (path, repo, incoming, base) = cherry_pick_fixture();
+        let (other_path, other, _, _) = cherry_pick_fixture();
+        let tree = write_and_stage(&repo, "file1.txt", "local change\n");
+        let local = make_commit(
+            &repo,
+            &repo.signature().unwrap(),
+            "Local change",
+            tree,
+            &[base],
+        );
+        repo.reset(
+            &repo.find_object(local, None).unwrap(),
+            git2::ResetType::Hard,
+            None,
+        )
+        .unwrap();
+
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Merge preview".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let other_selection = add_local_repo(
+            &ctx,
+            workspace.id.clone(),
+            other_path.to_string_lossy().into(),
+        )
+        .unwrap();
+        set_active_repo(&ctx, workspace.id.clone(), Some(other_selection.id)).unwrap();
+
+        let index = repo.path().join("index");
+        let reflog = repo.path().join("logs/HEAD");
+        let preimage = (fs::read(&index).unwrap(), fs::read(&reflog).unwrap());
+        let plan = prepare_merge(
+            &ctx,
+            &workspace.id,
+            &selected.id,
+            ("main", &local.to_string()),
+            ("pick-source", &incoming.to_string()),
+        )
+        .unwrap();
+        let preview = plan.preview();
+        assert_eq!(preview.conflicts, ["file1.txt"]);
+        assert!(!preview.fast_forward && !preview.up_to_date);
+        plan.verify(&ctx).unwrap();
+        assert_eq!(fs::read(&index).unwrap(), preimage.0);
+        assert_eq!(fs::read(&reflog).unwrap(), preimage.1);
+        assert_eq!(fs::read(path.join("file1.txt")).unwrap(), b"local change\n");
+        assert!(!repo.path().join("MERGE_HEAD").exists());
+        assert_eq!(repo.state(), git2::RepositoryState::Clean);
+
+        repo.reference("refs/heads/pick-source", base, true, "incoming changed")
+            .unwrap();
+        assert_eq!(
+            plan.verify(&ctx).unwrap_err().code(),
+            codes::git::MERGE_TARGET_CHANGED
+        );
+        repo.reference(
+            "refs/heads/pick-source",
+            incoming,
+            true,
+            "incoming restored",
+        )
+        .unwrap();
+        repo.reference("refs/heads/another", local, false, "same tip")
+            .unwrap();
+        repo.set_head("refs/heads/another").unwrap();
+        assert_eq!(
+            plan.verify(&ctx).unwrap_err().code(),
+            codes::git::MERGE_TARGET_CHANGED
+        );
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), local);
+
+        drop((plan, repo, other));
+        fs::remove_dir_all(path).unwrap();
+        fs::remove_dir_all(other_path).unwrap();
+    }
+
+    #[test]
     fn prepared_regular_rebase_lands_successes_and_leaves_conflicts_unpublished() {
         use crate::application::branch_checkout::rebase::prepare_rebase;
         use crate::infrastructure::git::{

@@ -107,6 +107,9 @@ pub const REBASE_TARGET_CHANGED: &str = "git.rebase_target_changed";
 /// An existing Git operation or another worktree blocks publication.
 pub const REBASE_BLOCKED: &str = "git.rebase_blocked";
 
+/// The displayed current or incoming branch changed after opening Merge.
+pub const MERGE_TARGET_CHANGED: &str = "git.merge_target_changed";
+
 // ─── working copy（working_copy.rs） ──────────────────────────────────
 
 /// 提交信息不能为空。

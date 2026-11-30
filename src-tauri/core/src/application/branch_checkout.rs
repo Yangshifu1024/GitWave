@@ -2,6 +2,7 @@
 mod branch_target;
 mod changes;
 pub mod commit_rewrite;
+pub mod merge;
 pub mod rebase;
 mod reference_chain;
 pub mod reset;
