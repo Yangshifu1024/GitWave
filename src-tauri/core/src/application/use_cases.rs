@@ -5610,7 +5610,7 @@ mod tests {
     }
 
     #[test]
-    fn prepared_merge_publishes_fixed_clean_commits_and_preserves_conflict_state() {
+    fn prepared_merge_publishes_fixed_commits_or_standard_conflict_state() {
         use crate::{
             application::branch_checkout::merge::prepare_merge,
             infrastructure::git::{
@@ -5701,6 +5701,62 @@ mod tests {
                 assert_eq!(fs::read(&head_log).unwrap(), before.1);
                 assert_eq!(fs::read(&orig_head).unwrap(), old_original);
                 assert_eq!(fs::read(path.join("file1.txt")).unwrap(), b"local change\n");
+
+                let lock = repo.path().join("MERGE_HEAD.lock");
+                fs::write(&lock, b"another Git command").unwrap();
+                assert!(plan.execute(&ctx, no_ff).is_err());
+                assert_eq!(fs::read(&lock).unwrap(), b"another Git command");
+                assert_eq!(fs::read(&index).unwrap(), before.0);
+                assert_eq!(fs::read(&orig_head).unwrap(), old_original);
+                assert!(!repo.path().join("MERGE_HEAD").exists());
+                assert_eq!(fs::read(path.join("file1.txt")).unwrap(), b"local change\n");
+                fs::remove_file(lock).unwrap();
+
+                let pending = plan.execute(&ctx, no_ff).unwrap();
+                assert_eq!(pending.conflicts, ["file1.txt"]);
+                assert_eq!(pending.new_head, head.to_string());
+                assert_eq!(repo.refname_to_id("HEAD").unwrap(), head);
+                assert_eq!(repo.state(), git2::RepositoryState::Merge);
+                assert_eq!(fs::read(&head_log).unwrap(), before.1);
+                assert_eq!(
+                    fs::read(&orig_head).unwrap(),
+                    format!("{head}\n").as_bytes()
+                );
+                assert_eq!(
+                    fs::read(repo.path().join("MERGE_HEAD")).unwrap(),
+                    format!("{incoming}\n").as_bytes(),
+                );
+                assert_eq!(fs::read(repo.path().join("MERGE_MODE")).unwrap(), b"no-ff");
+                assert_eq!(
+                    fs::read(repo.path().join("MERGE_MSG")).unwrap(),
+                    b"Merge branch \"pick-source\"\n",
+                );
+                assert_eq!(
+                    fs::read(path.join("file1.txt")).unwrap(),
+                    format!("<<<<<<< HEAD\nlocal change\n=======\nv1\n>>>>>>> {incoming}\n")
+                        .as_bytes(),
+                );
+                let mut staged = repo.index().unwrap();
+                staged.read(true).unwrap();
+                let conflict = staged
+                    .conflict_get(std::path::Path::new("file1.txt"))
+                    .unwrap();
+                assert!(conflict.ancestor.is_none());
+                assert_eq!(
+                    repo.find_blob(conflict.our.unwrap().id).unwrap().content(),
+                    b"local change\n",
+                );
+                assert_eq!(
+                    repo.find_blob(conflict.their.unwrap().id)
+                        .unwrap()
+                        .content(),
+                    b"v1\n",
+                );
+                drop(staged);
+                crate::infrastructure::git::conflict::abort_merge_preserving_worktree(&repo)
+                    .unwrap();
+                assert_eq!(repo.refname_to_id("HEAD").unwrap(), head);
+                assert_eq!(fs::read(path.join("file1.txt")).unwrap(), b"local change\n");
             } else {
                 assert!(result.conflicts.is_empty());
                 assert_eq!(fs::read(path.join("file1.txt")).unwrap(), b"v1\n");
@@ -5765,6 +5821,116 @@ mod tests {
             drop(repo);
             fs::remove_dir_all(path).unwrap();
         }
+    }
+
+    #[test]
+    fn prepared_modify_delete_merge_preserves_unchanged_conflict_file_bytes() {
+        use crate::{
+            application::branch_checkout::merge::prepare_merge,
+            infrastructure::git::test_helpers::{make_commit, write_and_stage},
+        };
+        let (path, repo) = build_linear_repo(1);
+        let initial = repo.refname_to_id("HEAD").unwrap();
+        let sig = repo.signature().unwrap();
+        let attributes = write_and_stage(&repo, ".gitattributes", "*.win text eol=crlf\n");
+        let base = make_commit(
+            &repo,
+            &sig,
+            "Set checkout attributes",
+            attributes,
+            &[initial],
+        );
+        let base = repo.find_commit(base).unwrap();
+        let canonical = repo.blob(b"incoming text\n").unwrap();
+        let incoming_tree = {
+            let mut builder = repo.treebuilder(Some(&base.tree().unwrap())).unwrap();
+            builder.remove("file0.txt").unwrap();
+            builder.insert("library", base.id(), 0o160000).unwrap();
+            builder.insert("incoming.win", canonical, 0o100644).unwrap();
+            repo.find_tree(builder.write().unwrap()).unwrap()
+        };
+        let incoming = repo
+            .commit(
+                None,
+                &sig,
+                &sig,
+                "Delete file0 and add a gitlink",
+                &incoming_tree,
+                &[&base],
+            )
+            .unwrap();
+        repo.reference("refs/heads/incoming", incoming, false, "fixture")
+            .unwrap();
+        let tree = write_and_stage(&repo, "file0.txt", "local text\n");
+        let head = make_commit(&repo, &sig, "Edit file0", tree, &[base.id()]);
+        let file = path.join("file0.txt");
+        repo.config()
+            .unwrap()
+            .set_bool("core.autocrlf", true)
+            .unwrap();
+        fs::remove_file(&file).unwrap();
+        {
+            let view = git2::Repository::open(&path).unwrap();
+            view.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+                .unwrap();
+            assert_eq!(fs::read(&file).unwrap(), b"local text\r\n");
+        }
+        repo.config()
+            .unwrap()
+            .set_str("core.autocrlf", "input")
+            .unwrap();
+        assert!(git2::Repository::open(&path)
+            .unwrap()
+            .statuses(None)
+            .unwrap()
+            .is_empty());
+
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Modify/delete merge".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let plan = prepare_merge(
+            &ctx,
+            &workspace.id,
+            &selected.id,
+            ("main", &head.to_string()),
+            ("incoming", &incoming.to_string()),
+        )
+        .unwrap();
+        assert_eq!(plan.preview().conflicts, ["file0.txt"]);
+        let result = plan.execute(&ctx, false).unwrap();
+        assert_eq!(result.conflicts, ["file0.txt"]);
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), head);
+        assert_eq!(repo.state(), git2::RepositoryState::Merge);
+        assert_eq!(fs::read(&file).unwrap(), b"local text\r\n");
+        let mut index = repo.index().unwrap();
+        index.read(true).unwrap();
+        let conflict = index
+            .conflict_get(std::path::Path::new("file0.txt"))
+            .unwrap();
+        assert!(conflict.ancestor.is_some());
+        assert!(conflict.our.is_some());
+        assert!(conflict.their.is_none());
+        let library = path.join("library");
+        assert!(library.is_dir());
+        assert!(fs::read_dir(library).unwrap().next().is_none());
+        let gitlink = index.get_path(std::path::Path::new("library"), 0).unwrap();
+        assert_eq!(gitlink.mode, 0o160000);
+        assert_eq!(gitlink.id, base.id());
+        assert_eq!(
+            fs::read(path.join("incoming.win")).unwrap(),
+            b"incoming text\r\n"
+        );
+        assert_eq!(
+            index
+                .get_path(std::path::Path::new("incoming.win"), 0)
+                .unwrap()
+                .id,
+            canonical,
+        );
+        drop((index, incoming_tree, base));
+        drop(repo);
+        fs::remove_dir_all(path).unwrap();
     }
 
     #[test]

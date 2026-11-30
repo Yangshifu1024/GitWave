@@ -1,4 +1,8 @@
 //! Prepare a merge in the repository selected by the caller.
+mod conflict;
+
+pub(super) use conflict::ConflictCandidate;
+
 use crate::{
     domain::error_codes as codes,
     infrastructure::git::merge::{
@@ -50,6 +54,43 @@ impl MergePlan {
         Ok(())
     }
 
+    /// Merge the confirmed branch. Conflicts enter the standard Git merge state.
+    pub fn execute(&self, ctx: &AppContext, no_ff: bool) -> Result<MergeResult> {
+        if self.preview.conflicts.is_empty() {
+            return self.execute_clean(ctx, no_ff);
+        }
+        let target = &self.target;
+        let repo = target.open_checked(ctx, changed)?;
+        let _shallow_locks = target.lock_shallow(&repo)?;
+        super::commit_rewrite::merge_conflict::publish(
+            self.publication(),
+            || target.open_checked(ctx, changed),
+            |repo| target.check_directory(repo, changed),
+            changed,
+            |repo| {
+                ConflictCandidate::calculate(
+                    repo,
+                    target.head.tip,
+                    target.branch_commit,
+                    &self.branch_name,
+                    &self.preview.conflicts,
+                )
+            },
+            self.preview.conflicts.clone(),
+        )
+    }
+
+    fn publication(&self) -> WorktreePublication<'_> {
+        WorktreePublication {
+            workspace: &self.target.workspace,
+            head: &self.target.head,
+            extra_refs: &self.target.branch.branch_chain,
+            existing_pause: None,
+            blocked_code: codes::git::MERGE_BLOCKED,
+            blocked_message: "Finish the current Git operation before merging.",
+        }
+    }
+
     /// Publish a fresh merge candidate. A conflicting merge leaves the worktree
     /// untouched and reports the paths to be handled by the conflict workflow.
     pub fn execute_clean(&self, ctx: &AppContext, no_ff: bool) -> Result<MergeResult> {
@@ -70,14 +111,7 @@ impl MergePlan {
         }
         let _shallow_locks = target.lock_shallow(&repo)?;
         publish_candidate(
-            WorktreePublication {
-                workspace: &target.workspace,
-                head: &target.head,
-                extra_refs: &target.branch.branch_chain,
-                existing_pause: None,
-                blocked_code: codes::git::MERGE_BLOCKED,
-                blocked_message: "Finish the current Git operation before merging.",
-            },
+            self.publication(),
             || target.open_checked(ctx, changed),
             |repo| target.check_directory(repo, changed),
             changed,

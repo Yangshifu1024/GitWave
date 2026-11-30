@@ -152,7 +152,7 @@ pub(crate) fn calculate_merge(
     })
 }
 
-fn merge_commit_index(
+pub(crate) fn merge_commit_index(
     repo: &Repository,
     ours: &git2::Commit<'_>,
     theirs: &git2::Commit<'_>,
@@ -188,7 +188,7 @@ fn resolve_tips(repo: &Repository, branch_name: &str) -> Result<(git2::Oid, git2
     Ok((our_oid, their_oid))
 }
 
-fn index_conflicts(index: &git2::Index) -> Result<Vec<String>> {
+pub(crate) fn index_conflicts(index: &git2::Index) -> Result<Vec<String>> {
     Ok(index
         .conflicts()
         .map_err(map_git_err)?
@@ -285,20 +285,12 @@ pub fn merge_branch(repo: &Repository, branch_name: &str, no_ff: bool) -> Result
 
     // Real 3-way merge via libgit2 `merge` so MERGE_HEAD + on-disk index
     // are set up correctly (including conflict stages).
-    let their_annotated = repo.find_annotated_commit(their_oid).map_err(map_git_err)?;
-    let mut merge_opts = git2::MergeOptions::new();
-    merge_opts.find_renames(true);
     let mut checkout = git2::build::CheckoutBuilder::new();
     checkout
         .force()
         .allow_conflicts(true)
         .conflict_style_merge(true);
-    repo.merge(
-        &[&their_annotated],
-        Some(&mut merge_opts),
-        Some(&mut checkout),
-    )
-    .map_err(map_git_err)?;
+    start_three_way(repo, their_oid, &mut checkout)?;
 
     let mut index = repo.index().map_err(map_git_err)?;
     let conflicts = index_conflicts(&index)?;
@@ -336,6 +328,18 @@ pub fn merge_branch(repo: &Repository, branch_name: &str, no_ff: bool) -> Result
         conflicts: Vec::new(),
         new_head: new_head_oid.to_string(),
     })
+}
+
+pub(crate) fn start_three_way(
+    repo: &Repository,
+    incoming: Oid,
+    checkout: &mut git2::build::CheckoutBuilder<'_>,
+) -> Result<()> {
+    let annotated = repo.find_annotated_commit(incoming).map_err(map_git_err)?;
+    let mut opts = git2::MergeOptions::new();
+    opts.find_renames(true);
+    repo.merge(&[&annotated], Some(&mut opts), Some(checkout))
+        .map_err(map_git_err)
 }
 
 fn map_git_err(e: git2::Error) -> AppError {

@@ -11,6 +11,10 @@ use super::{commit_signature, filesystem_error, protected_path, AppError, Result
 
 pub(super) struct PausedCheckout {
     pub(super) view: Repository,
+    pub(super) recovery: WorktreeRecovery,
+}
+
+pub(super) struct WorktreeRecovery {
     temp: Option<tempfile::TempDir>,
     target: BTreeMap<PathBuf, FileStamp>,
 }
@@ -35,32 +39,9 @@ impl PausedCheckout {
         target: &Tree<'_>,
         paths: &BTreeSet<PathBuf>,
     ) -> Result<Self> {
-        verify_literal_source(repo, paths, source)?;
-        let temp = tempfile::Builder::new()
-            .prefix("gitwave-rebase-recovery-")
-            .tempdir_in(repo.path())
-            .map_err(filesystem_error)?;
-        let original = temp.path().join("original");
+        let temp = backup_original(repo, source, paths)?;
         let materialized = temp.path().join("target");
-        fs::create_dir(&original).map_err(filesystem_error)?;
         fs::create_dir(&materialized).map_err(filesystem_error)?;
-        for path in paths {
-            let file = workdir(repo)?.join(path);
-            let FileStamp::Regular { .. } = file_stamp(&file)? else {
-                continue;
-            };
-            let backup = original.join(path);
-            fs::create_dir_all(backup.parent().expect("backup has a parent"))
-                .map_err(filesystem_error)?;
-            fs::copy(file, &backup).map_err(filesystem_error)?;
-            let entry = source.get_path(path).map_err(|_| protected_path(path))?;
-            if Oid::hash_file(ObjectType::Blob, &backup)? != entry.id() {
-                return Err(protected_path(path));
-            }
-            fs::File::open(backup)
-                .and_then(|file| file.sync_all())
-                .map_err(filesystem_error)?;
-        }
 
         // A handle with its own HEAD lets safe checkout use the staged or
         // tracked worktree tree without updating the selected repository.
@@ -100,12 +81,33 @@ impl PausedCheckout {
             options.path(path);
         }
         view.checkout_tree(view.find_tree(target.id())?.as_object(), Some(&mut options))?;
-        let target = paths
-            .iter()
-            .map(|path| Ok((path.clone(), file_stamp(&materialized.join(path))?)))
-            .collect::<Result<_>>()?;
         Ok(Self {
             view,
+            recovery: WorktreeRecovery::from_output(temp, &materialized, paths)?,
+        })
+    }
+}
+
+impl WorktreeRecovery {
+    pub(super) fn prepare(
+        repo: &Repository,
+        source: &Tree<'_>,
+        paths: &BTreeSet<PathBuf>,
+        output: &Path,
+    ) -> Result<Self> {
+        Self::from_output(backup_original(repo, source, paths)?, output, paths)
+    }
+
+    fn from_output(
+        temp: tempfile::TempDir,
+        output: &Path,
+        paths: &BTreeSet<PathBuf>,
+    ) -> Result<Self> {
+        let target = paths
+            .iter()
+            .map(|path| Ok((path.clone(), file_stamp(&output.join(path))?)))
+            .collect::<Result<_>>()?;
+        Ok(Self {
             temp: Some(temp),
             target,
         })
@@ -114,6 +116,26 @@ impl PausedCheckout {
     pub(super) fn matches_target(&self, repo: &Repository, path: &Path) -> bool {
         let actual = workdir(repo).and_then(|root| file_stamp(&root.join(path)));
         actual.is_ok_and(|actual| self.target.get(path) == Some(&actual))
+    }
+
+    pub(super) fn verify_output(&self, repo: &Repository, paths: &BTreeSet<PathBuf>) -> Result<()> {
+        let root = workdir(repo)?;
+        for path in paths {
+            let actual = file_stamp(&root.join(path))?;
+            let matches = match (self.target.get(path), &actual) {
+                (
+                    Some(FileStamp::Regular {
+                        content: expected, ..
+                    }),
+                    FileStamp::Regular { content, .. },
+                ) => expected == content,
+                (expected, actual) => expected == Some(actual),
+            };
+            if !matches {
+                return Err(protected_path(path));
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn restore_permissions(
@@ -125,7 +147,7 @@ impl PausedCheckout {
         let original = self
             .temp
             .as_ref()
-            .expect("prepared rebase snapshot")
+            .expect("prepared checkout snapshot")
             .path()
             .join("original");
         let root = workdir(repo)?;
@@ -167,7 +189,7 @@ impl PausedCheckout {
 
     pub(super) fn retain_on_error(&mut self, restored: Result<()>) -> Result<()> {
         restored.map_err(|error| {
-            let dir = self.temp.take().expect("prepared rebase snapshot").keep();
+            let dir = self.temp.take().expect("prepared checkout snapshot").keep();
             let recovery = dir.join("original");
             let message = format!(
                 "{error}. Original file bytes are preserved in {}",
@@ -180,6 +202,39 @@ impl PausedCheckout {
             )
         })
     }
+}
+
+fn backup_original(
+    repo: &Repository,
+    source: &Tree<'_>,
+    paths: &BTreeSet<PathBuf>,
+) -> Result<tempfile::TempDir> {
+    verify_literal_source(repo, paths, source)?;
+    let temp = tempfile::Builder::new()
+        .prefix("gitwave-checkout-recovery-")
+        .tempdir_in(repo.path())
+        .map_err(filesystem_error)?;
+    let original = temp.path().join("original");
+    fs::create_dir(&original).map_err(filesystem_error)?;
+    for path in paths {
+        let file = workdir(repo)?.join(path);
+        let FileStamp::Regular { .. } = file_stamp(&file)? else {
+            continue;
+        };
+        let backup = original.join(path);
+        fs::create_dir_all(backup.parent().expect("backup has a parent"))
+            .map_err(filesystem_error)?;
+        fs::copy(file, &backup).map_err(filesystem_error)?;
+        let entry = source.get_path(path).map_err(|_| protected_path(path))?;
+        if Oid::hash_file(ObjectType::Blob, &backup)? != entry.id() {
+            return Err(protected_path(path));
+        }
+        fs::File::open(backup)
+            .and_then(|file| file.sync_all())
+            .map_err(filesystem_error)?;
+    }
+
+    Ok(temp)
 }
 
 fn open_without_following_link(path: &Path) -> Result<fs::File> {
@@ -305,8 +360,14 @@ mod tests {
         )
         .unwrap();
         assert_eq!(fs::read(&file).unwrap(), b"target\n");
-        super::super::restore_worktree(&repo, &source, &target, &paths, Some((&snapshot, &paths)))
-            .unwrap();
+        super::super::restore_worktree(
+            &repo,
+            &source,
+            &target,
+            &paths,
+            Some((&snapshot.recovery, &paths)),
+        )
+        .unwrap();
         assert_eq!(fs::read(&file).unwrap(), b"original\n");
         assert_eq!(
             fs::metadata(&file).unwrap().permissions().mode() & 0o777,
@@ -339,10 +400,18 @@ mod tests {
             let paths = BTreeSet::from(["file0.txt".into()]);
             let mut prepared =
                 PausedCheckout::prepare(&repo, &before_tree, &after_tree, &paths).unwrap();
-            let backup = prepared.temp.as_ref().unwrap().path().join("original");
+            let backup = prepared
+                .recovery
+                .temp
+                .as_ref()
+                .unwrap()
+                .path()
+                .join("original");
             let file = root.join("file0.txt");
             fs::write(&file, b"candidate line\n").unwrap();
-            assert!(prepared.matches_target(&repo, std::path::Path::new("file0.txt")));
+            assert!(prepared
+                .recovery
+                .matches_target(&repo, std::path::Path::new("file0.txt")));
             fs::write(&file, observed).unwrap();
             let written = if progress {
                 paths.clone()
@@ -354,9 +423,9 @@ mod tests {
                 &before_tree,
                 &after_tree,
                 &paths,
-                Some((&prepared, &written)),
+                Some((&prepared.recovery, &written)),
             );
-            let error = prepared.retain_on_error(restored).unwrap_err();
+            let error = prepared.recovery.retain_on_error(restored).unwrap_err();
             assert!(error.to_string().contains(backup.to_str().unwrap()));
             assert_eq!(fs::read(backup.join("file0.txt")).unwrap(), b"v0\n");
             assert_eq!(fs::read(file).unwrap(), observed);

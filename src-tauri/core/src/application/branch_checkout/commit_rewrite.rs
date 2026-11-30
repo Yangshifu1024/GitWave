@@ -1,7 +1,8 @@
 //! Cherry-pick or revert on the branch or detached HEAD selected at confirmation.
-mod orig_head;
+pub(super) mod merge_conflict;
 mod paused_checkout;
 mod reflog;
+mod state_file;
 
 use std::{
     collections::BTreeSet,
@@ -14,9 +15,9 @@ use git2::{
     build::CheckoutBuilder, DiffOptions, Index, ObjectType, Oid, Repository, Signature,
     Transaction, Tree,
 };
-use orig_head::OriginalHead;
-use paused_checkout::{verify_literal_source, PausedCheckout};
+use paused_checkout::{verify_literal_source, PausedCheckout, WorktreeRecovery};
 use reflog::ReflogAppend;
+use state_file::StateFile;
 
 use super::changes::{protected_path, updates_gitlink};
 use super::rebase::pause::{PausePublication, PauseSnapshot};
@@ -400,7 +401,14 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
         None
     };
     let mut original_head = record_original_head
-        .then(|| OriginalHead::prepare(&repo, worktree.head.tip))
+        .then(|| {
+            StateFile::prepare(
+                &repo,
+                "ORIG_HEAD",
+                format!("{}\n", worktree.head.tip).into_bytes(),
+                false,
+            )
+        })
         .transpose()?;
 
     open_checked()?;
@@ -454,13 +462,15 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
                 &source,
                 &target,
                 &worktree_paths,
-                checkout.as_ref().map(|snapshot| (snapshot, &written)),
+                checkout
+                    .as_ref()
+                    .map(|snapshot| (&snapshot.recovery, &written)),
             );
             let pause = pause.as_mut().map_or(Ok(()), |pause| pause.undo(&repo));
             restored.and(pause)
         });
         let recovery = match &mut checkout {
-            Some(snapshot) => snapshot.retain_on_error(recovery),
+            Some(snapshot) => snapshot.recovery.retain_on_error(recovery),
             None => recovery,
         };
         checkout_error(error, recovery)
@@ -511,7 +521,9 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
                 &source,
                 &target,
                 &worktree_paths,
-                checkout.as_ref().map(|snapshot| (snapshot, &written)),
+                checkout
+                    .as_ref()
+                    .map(|snapshot| (&snapshot.recovery, &written)),
             );
             let logs = if attempted_publication {
                 let expected = reflog::entry(worktree.head.tip, new_commit, &signature, &reflog);
@@ -534,7 +546,7 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
             restored.and(logs).and(index).and(pause).and(original)
         })();
         let recovery = match &mut checkout {
-            Some(snapshot) => snapshot.retain_on_error(recovery),
+            Some(snapshot) => snapshot.recovery.retain_on_error(recovery),
             None => recovery,
         };
         return Err(checkout_error(error, recovery));
@@ -623,7 +635,7 @@ fn restore_worktree(
     source: &Tree<'_>,
     target: &Tree<'_>,
     paths: &BTreeSet<PathBuf>,
-    written: Option<(&PausedCheckout, &BTreeSet<PathBuf>)>,
+    written: Option<(&WorktreeRecovery, &BTreeSet<PathBuf>)>,
 ) -> Result<()> {
     if paths.is_empty() {
         return Ok(());

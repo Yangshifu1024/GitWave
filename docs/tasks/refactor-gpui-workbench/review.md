@@ -1171,3 +1171,11 @@ Linux 定向测试覆盖两种快进选项、分叉合并、冲突结果和脏�
 冲突结果当前由 Core 返回，建立合并状态和接入 GPUI 面板仍在推进。
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、493 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
+
+## 第一百五十二步 · 写入 Git Merge 冲突状态
+
+Core 在临时工作目录生成冲突文件和含冲突阶段的 index。确认将改变的路径后，只写入已经生成的文件内容，并保留未受影响的工作树字节。发布沿用 Git 的 `MERGE_HEAD`、`MERGE_MODE`、`MERGE_MSG` 和 `ORIG_HEAD`，保持当前分支和 reflog。若完成前仓库选择已变化，按原工作树的目录身份执行回滚。[发布](../../../src-tauri/core/src/application/branch_checkout/commit_rewrite/merge_conflict.rs) · [冲突候选](../../../src-tauri/core/src/application/branch_checkout/merge/conflict.rs)
+
+Linux 定向测试核对合并标记、index 阶段和两侧的 blob，证明 `git merge --abort` 能恢复原工作树。modify/delete 用例保留了未改写的 CRLF 文件，同时核对按属性生成的 CRLF 新文件、index 中的原始 blob 和新 gitlink 的空目录。模拟 checkout 后同一工作区改指其他仓库时，测试核对了原工作树、原 index、`ORIG_HEAD` 和暂存的 Merge 标记回滚。GPUI 菜单和确认对话框随后接入。
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、495 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
