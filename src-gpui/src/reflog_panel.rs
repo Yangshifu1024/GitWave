@@ -191,17 +191,26 @@ impl Panel {
         .detach();
     }
 
-    fn sync_reference(&mut self, cx: &App) {
-        let branch = self
-            .owner
-            .upgrade()
-            .and_then(|owner| owner.read(cx).checkout_branch());
-        let reference = reflog_reference(self.branch_scope, branch.as_deref());
-        if self.reference != reference {
-            self.reference = reference;
-            self.selected = None;
-            self.ai_text = None;
-        }
+    fn sync_reference(&mut self, cx: &mut Context<Self>) {
+        // Activation runs inside the repository update, so the branch is read
+        // after that update ends. A nested read panics.
+        let owner = self.owner.clone();
+        let panel = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            let branch = owner
+                .upgrade()
+                .and_then(|owner| owner.read(cx).checkout_branch());
+            _ = panel.update(cx, |panel, cx| {
+                let reference = reflog_reference(panel.branch_scope, branch.as_deref());
+                if panel.reference == reference {
+                    return;
+                }
+                panel.reference = reference;
+                panel.selected = None;
+                panel.ai_text = None;
+                panel.refresh(cx);
+            });
+        });
     }
 
     fn set_scope(&mut self, branch_scope: bool, cx: &mut Context<Self>) {

@@ -1893,3 +1893,15 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：运行 [46465395934](https://github.com/Yangshifu1024/GitWave/actions/runs/46465395934) 的 DEB 和 AppImage 把文档目录装进 `usr/share/doc/gitwave-gpui-preview/`。这些文件应当等于打包脚本从仓库复制的原文。该提交之后，这些源文件没有改动。
 
 结果：DEB 与 AppImage 共有的 9 个文件逐字节相同，并且等于仓库里的对应文件。`copyright` 是仓库根目录的 MIT 许可，SHA-256 为 `e8333f0da2bb463d4a0829495e48dcf8eba0e133aeb0a8fd96ba67b0a05e2e40`。其余为 Roboto Mono OFL `b489132782690f2cc1ed23ab56d7057bbb08c42573603e8e704ae2e2ea9c8216`、CLDR `65eb33419e22a297550a811b5b535f5e532f9a7e0114b516c0ea18afd53c3804`、libgit2 COPYING `e0938121c0554985fe17196ac38fc590d149268e9c46e0c0e7a2eae1354fae71`、libgit2-sys Apache `a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2`、libgit2-sys MIT `378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397`、llhttp MIT `ebca854e0134cd256d673627c20499f42577eb74bacf08b9f25b626a73c91277`、GPUI Kit Lucide `b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57`、GPUI fast Apache `5f78a733701db49b73da93addad8cb74f816f3789ef30c3c0e959e943ecd99b4`。AppImage 另有 `AppImage-Type2-LICENSE.txt`，SHA-256 为 `aa154fc9070614bbe7921f89db11efd1dba7a1f3a41685958110e2230f9c0ca1`，等于仓库里的同一文件；DEB 没有这份 runtime 许可。DEB 的 control 没有 License 字段，`copyright` 是 MIT 原文，不是机器可读的 Debian copyright。Type 2 许可对 musl、libfuse、squashfuse、zstd 和 zlib 只给了上游链接，没有附上那些文本。签名和自更新没有做。[打包复制](../../../src-gpui/packaging/preview-files.sh)
+
+## 第二百五十步 · 打开已保存的工作区不再崩溃
+
+场景：预览档案里已经有一个工作区和它的仓库。启动时应直接打开这个仓库，而不是停在空工作台。
+
+结果：修复前，恢复面板在仓库视图还在更新时读取当前分支，进程以 `cannot read RepoView while it is already being updated` 退出。现在这次读取延后到该次更新结束之后。同一档案再次启动，窗口打开仓库 `seed`，历史里有提交 `seed`，分支是 `main`。GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。没有在这次修复里改恢复面板的查询结果。[恢复面板](../../../src-gpui/src/reflog_panel.rs)
+
+## 第二百五十一步 · 点开 New worktree
+
+场景：在已打开的仓库上，从 Repository 菜单进入 New worktree。起始分支应是当前本地分支。取消不能留下分支。目录指向一个已有文件时，表单留下错误，并且不留下新分支。换一个还不存在的目录后，用同一个分支名可以创建成功。源仓库仍停在原来的分支。
+
+结果：菜单列出 New worktree。表单的 Start from 是 `main`。输入 `should-not-exist` 后按 Escape，对话框关闭，`git branch` 仍只有 `main`。再次打开后，分支名 `replay-wt`、目录 `/tmp/gw-wt-repo/README.md` 提交失败，表单显示无法在该文件上创建目录，分支列表和工作树列表都没有变化。把目录改成 `/tmp/gw-wt-out/linked` 后创建成功：新工作树的 HEAD 是 `replay-wt`，源仓库仍是 `main`。侧栏出现这条工作树，状态栏显示已创建。目录是键入的，没有点浏览按钮，也没有打开系统文件选择器。SSH、LFS、hooks、Fetch、外部程序和凭证框的桌面回放仍未做。[菜单](linux-new-worktree-replay/menu.png) · [起始分支](linux-new-worktree-replay/dialog.png) · [取消](linux-new-worktree-replay/cancelled.png) · [失败留在表单](linux-new-worktree-replay/failed.png) · [创建成功](linux-new-worktree-replay/created.png)
