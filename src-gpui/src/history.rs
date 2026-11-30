@@ -17,6 +17,7 @@ use std::{
     sync::Arc,
 };
 
+pub(crate) mod cherry_pick_dialog;
 mod menu;
 pub(crate) mod reset_dialog;
 use menu::CommitMenu;

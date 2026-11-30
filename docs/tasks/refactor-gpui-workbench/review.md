@@ -1001,3 +1001,11 @@ Linux v0.12.2 的 detached HEAD 仍可从 History 打开 Cherry-pick 确认框�
 执行阶段持有 HEAD、分支、索引和 reflog 锁，复核当前目标、关联工作树和 Git 操作状态。存在尚未完成的合并或 CLI sequencer 时会拦截并保留操作状态。只有现有 gitlink 的 OID 更新时，超项目提交和索引记录新的指针，子模块的 HEAD 和文件保持原值。普通文件和 gitlink 同时变更时也通过了该夹具。[Core 定向测试](../../../src-tauri/core/src/application/use_cases.rs)
 
 Linux 在文件大小上限下实测 reflog 部分写入，验证恢复后两个日志、索引、HEAD 和工作树与操作前一致。恢复逻辑会检查受影响路径，遇到无法安全判定归属的部分内容时报告具体路径。Core 会拦截元数据路径中的符号链接，以及可能覆盖现有内容的大小写路径别名。大小写折叠文件系统上的同名重命名还需与原版同机对照。本步交付 Core，两个 GPUI 入口及桌面回放在后续接入。
+
+## 第一百二十九步 · GPUI Cherry-pick 双入口
+
+History 右键与提交详情 More actions 均使用菜单打开时记录的源 OID 和主题。Linux 双入口回放先从 History 应用 treeline，再从 More actions 应用 shoreline。按初始 Enter 会保留确认框，Esc 和键盘 Cancel 保留原来的 Git 状态，键盘移到确认按钮后按 Enter 可执行。两个新提交均保留源作者和来源 OID，并依次连接到 Atlas 原 HEAD。Beacon 和预览数据库保持原值。[History 确认框](linux-cherry-pick-gpui/gpui-initial-enter-keeps-cherry.png) · [键盘取消](linux-cherry-pick-gpui/gpui-history-keyboard-cancelled.png) · [详情菜单](linux-cherry-pick-gpui/gpui-detail-entry-cherry.png) · [两次执行结果](linux-cherry-pick-gpui/result.json)
+
+History 在暂存区有改动、内容冲突或重复应用时保留确认框，Esc 后可看到状态栏错误。补测原版与 GPUI 的 More actions，暂存区拒绝时两端都自动关闭确认框，并给出相同错误。回放核对了当前分支、索引、工作树和 Cherry-pick 状态。detached HEAD 可创建提交并保持分离。外部推进 HEAD 后，GPUI 关闭过期确认框并提示重新打开，保留外部提交。[History 拒绝](linux-cherry-pick-gpui/gpui-dirty-cherry-dialog-remains.png) · [原版 More actions 拒绝](linux-cherry-pick-gpui/tauri-more-dirty-notice.png) · [GPUI More actions 拒绝](linux-cherry-pick-gpui/gpui-more-dirty-notice.png) · [冲突](linux-cherry-pick-gpui/gpui-conflict-cherry-notice.png) · [旧确认](linux-cherry-pick-gpui/gpui-stale-cherry-notice.png)
+
+在 1200 × 800 下，确认框底色、主按钮默认与悬停填充、取消按钮边框的颜色和边界均一致。文字栅格化、模糊遮罩及菜单整体布局仍待对齐，Revert 入口待接入。Linux `make check`、GPUI 构建、Clippy 和 24 项原生单测通过。macOS 和 Windows 的 Cherry-pick 桌面回放待执行。[测量和回放记录](linux-cherry-pick-gpui/result.json)

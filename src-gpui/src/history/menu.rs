@@ -17,21 +17,23 @@ enum Action {
     Tag,
     Checkout,
     Reset,
+    CherryPick,
     CopySha,
     CopyInfo,
 }
 
 enum Popup {
     History {
-        menu: Box<context_menu::Menu<6>>,
+        menu: Box<context_menu::Menu<7>>,
         copy_info: String,
         branch: Option<String>,
     },
-    More(context_menu::Menu<1>),
+    More(context_menu::Menu<2>),
 }
 
 pub(super) struct CommitMenu {
     sha: String,
+    subject: String,
     source: FocusHandle,
     popup: Popup,
 }
@@ -74,6 +76,7 @@ impl History {
             return;
         };
         let copy_info = commit_info_text(commit);
+        let subject = commit.message_summary.clone();
         self.select(sha.clone(), cx);
         let popup = Popup::History {
             menu: Box::new(context_menu::Menu::with_layout(
@@ -85,7 +88,16 @@ impl History {
             copy_info,
             branch: self.branch.clone(),
         };
-        self.show_menu(sha, source, popup, window, cx);
+        self.show_menu(
+            CommitMenu {
+                sha,
+                subject,
+                source,
+                popup,
+            },
+            window,
+            cx,
+        );
     }
 
     fn open_more_menu(
@@ -98,27 +110,38 @@ impl History {
         if self.selected.as_deref() != Some(sha.as_str()) || !self.menu_available(window, cx) {
             return;
         }
+        let Some(details) = self.details.as_ref().filter(|details| details.sha == sha) else {
+            return;
+        };
+        let subject = details
+            .message_full
+            .split('\n')
+            .next()
+            .unwrap_or_default()
+            .to_owned();
         let popup = Popup::More(context_menu::Menu::with_layout(
             anchor,
             context_menu::MenuLayout::Dropdown,
             window,
             cx,
         ));
-        self.show_menu(sha, self.more_focus.clone(), popup, window, cx);
+        self.show_menu(
+            CommitMenu {
+                sha,
+                subject,
+                source: self.more_focus.clone(),
+                popup,
+            },
+            window,
+            cx,
+        );
     }
 
-    fn show_menu(
-        &mut self,
-        sha: String,
-        source: FocusHandle,
-        popup: Popup,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn show_menu(&mut self, menu: CommitMenu, window: &mut Window, cx: &mut Context<Self>) {
         _ = self
             .owner
             .update(cx, |owner, cx| owner.clear_sidebar_menus(cx));
-        self.commit_menu = Some(CommitMenu { sha, source, popup });
+        self.commit_menu = Some(menu);
         window.prevent_default();
         cx.stop_propagation();
         cx.notify();
@@ -143,7 +166,13 @@ impl History {
     }
 
     fn apply(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(CommitMenu { sha, popup, .. }) = self.dismiss_menu(window, cx) else {
+        let Some(CommitMenu {
+            sha,
+            subject,
+            popup,
+            ..
+        }) = self.dismiss_menu(window, cx)
+        else {
             return;
         };
         let Some(owner) = self.owner.upgrade() else {
@@ -181,6 +210,12 @@ impl History {
                     let branches = owner.read(cx).branch_panel();
                     branches.update(cx, |panel, cx| panel.open_reset(branch, sha, window, cx));
                 }
+            }
+            Action::CherryPick => {
+                let close_on_error = matches!(popup, Popup::More(_));
+                owner.read(cx).branch_panel().update(cx, |panel, cx| {
+                    panel.open_cherry_pick(sha, subject, close_on_error, window, cx)
+                });
             }
             Action::NewBranch => {
                 let branches = owner.read(cx).branch_panel();
@@ -224,7 +259,10 @@ impl History {
             dangerous: false,
             disabled_hint: (current && matches!(action, Action::Checkout))
                 .then(|| locale::commit_message("menu", "checkoutIsHead")),
-            separator_before: matches!(action, Action::Checkout | Action::CopySha),
+            separator_before: matches!(
+                action,
+                Action::Checkout | Action::CherryPick | Action::CopySha
+            ),
         };
         Some(match &menu.popup {
             Popup::History {
@@ -254,6 +292,7 @@ impl History {
                             .then(|| locale::commit_message("menu", "resetDetached")),
                         ..item(Action::Reset, "menu", "resetToHere", "rotate-ccw")
                     },
+                    item(Action::CherryPick, "menu", "cherryPick", "cherry"),
                     item(Action::CopySha, "menu", "copySha", "copy"),
                     item(Action::CopyInfo, "menu", "copyInfo", "file-text"),
                 ],
@@ -263,7 +302,13 @@ impl History {
             Popup::More(popup) => popup.render(
                 "commit-more-menu",
                 locale::commit_message("header", "moreActions").into(),
-                [item(Action::Tag, "header", "tag", "tag")],
+                [
+                    item(Action::Tag, "header", "tag", "tag"),
+                    context_menu::Item {
+                        separator_before: false,
+                        ..item(Action::CherryPick, "action", "cherryPick", "cherry")
+                    },
+                ],
                 close,
                 apply,
             ),

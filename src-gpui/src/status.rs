@@ -44,6 +44,7 @@ enum SyncStatus {
     #[default]
     Idle,
     Running(SharedString, Option<CancelFlag>),
+    QuietWrite,
     Credentials,
 }
 
@@ -149,10 +150,18 @@ pub fn begin_sync(progress: SharedString, cx: &mut App) -> Option<CancelFlag> {
 }
 
 pub fn begin_local_write(progress: &'static str, cx: &mut App) -> bool {
+    begin_write(SyncStatus::Running(progress.into(), None), cx)
+}
+
+pub(crate) fn begin_quiet_write(cx: &mut App) -> bool {
+    begin_write(SyncStatus::QuietWrite, cx)
+}
+
+fn begin_write(state: SyncStatus, cx: &mut App) -> bool {
     if is_sync_busy(cx) {
         return false;
     }
-    *cx.global_mut::<SyncStatus>() = SyncStatus::Running(progress.into(), None);
+    *cx.global_mut::<SyncStatus>() = state;
     cx.refresh_windows();
     true
 }

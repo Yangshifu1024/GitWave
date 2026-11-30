@@ -15,6 +15,7 @@ use gitwave_core::{
         branch_checkout::{
             CheckoutChoice, CheckoutOutcome, CheckoutPlan, CheckoutStash, checkout_clean,
             checkout_dirty,
+            cherry_pick::{CherryPickPlan, cherry_pick_prepared},
             reset::{ResetOutcome, ResetPlan, reset_prepared},
         },
         sync_ops,
@@ -594,6 +595,45 @@ impl RepoView {
         if self.is_active() {
             status::notice(message, succeeded, cx);
         }
+        self.refresh_commit_rewrite(cx);
+    }
+
+    pub(crate) fn start_history_cherry_pick(
+        &mut self,
+        plan: Arc<CherryPickPlan>,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Result<String, AppError>>> {
+        if !self.shows_history() || !self.can_save_stash(cx) || !status::begin_quiet_write(cx) {
+            return None;
+        }
+        self.begin_write();
+        self.write_error = None;
+        cx.notify();
+        let target = self.target.clone();
+        Some(
+            cx.background_executor()
+                .spawn(async move { cherry_pick_prepared(&target.core, &plan) }),
+        )
+    }
+
+    pub(crate) fn finish_history_cherry_pick(
+        &mut self,
+        result: &Result<String, AppError>,
+        short: &str,
+        cx: &mut Context<Self>,
+    ) {
+        status::end_sync(cx);
+        if self.is_active() {
+            let message = match result {
+                Ok(_) => locale::commit_message("cherryPick", "done").replace("{{sha}}", short),
+                Err(error) => locale::app_error(error),
+            };
+            status::notice(message, result.is_ok(), cx);
+        }
+        self.refresh_commit_rewrite(cx);
+    }
+
+    fn refresh_commit_rewrite(&mut self, cx: &mut Context<Self>) {
         self.history.update(cx, |history, cx| history.refresh(cx));
         self.branches.update(cx, |panel, cx| panel.refresh(cx));
         self.stashes.update(cx, |panel, cx| panel.refresh(cx));

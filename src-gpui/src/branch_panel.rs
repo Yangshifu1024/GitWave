@@ -5,8 +5,9 @@ use crate::{
 use gitwave_core::{
     application::{
         branch_checkout::{
-            CheckoutBlock, CheckoutChoice, CheckoutPlan, CheckoutPreparation, prepare_checkout,
-            prepare_commit_checkout, reset::prepare_reset,
+            CheckoutBlock, CheckoutChoice, CheckoutPlan, CheckoutPreparation,
+            cherry_pick::prepare_cherry_pick, prepare_checkout, prepare_commit_checkout,
+            reset::prepare_reset,
         },
         tag_management::prepare_tags,
         use_cases::selected_repo_path,
@@ -662,6 +663,40 @@ impl Panel {
             move |plan, _, window, cx| {
                 if let Some(owner) = owner.upgrade() {
                     crate::history::reset_dialog::open(owner, plan, window, cx);
+                }
+            },
+            window,
+            cx,
+        );
+    }
+
+    pub(crate) fn open_cherry_pick(
+        &mut self,
+        oid: String,
+        subject: String,
+        close_on_error: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let owner = self.owner.clone();
+        let short = oid.chars().take(7).collect();
+        self.prepare_dialog(
+            DialogSource::History,
+            move |target| prepare_cherry_pick(&target.core, &target.workspace, &target.repo, &oid),
+            move |plan, _, window, cx| {
+                if let Some(owner) = owner
+                    .upgrade()
+                    .filter(|owner| owner.read(cx).shows_history())
+                {
+                    crate::history::cherry_pick_dialog::open(
+                        owner,
+                        plan,
+                        short,
+                        subject,
+                        close_on_error,
+                        window,
+                        cx,
+                    );
                 }
             },
             window,
