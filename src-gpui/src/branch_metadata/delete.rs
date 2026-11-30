@@ -33,7 +33,7 @@ pub(super) fn branch(group: Div, name: &str) -> Div {
                         .path("icons/git-branch.svg")
                         .size(px(12.))
                         .flex_none()
-                        .text_color(rgb(0x0485f7)),
+                        .text_color(rgb(crate::palette::accent())),
                 )
                 .child(div().truncate().child(name.to_owned()))
                 .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx)),
@@ -56,7 +56,7 @@ pub(super) fn remote(
         .justify_center()
         .rounded(px(6.))
         .bg(rgb(if checked {
-            0x0485f7
+            crate::palette::accent()
         } else if enabled {
             0xf4f4f5
         } else {
@@ -109,7 +109,7 @@ pub(super) fn remote(
                                     .size(px(24.))
                                     .rounded(px(10.))
                                     .border_2()
-                                    .border_color(rgb(0x0485f7)),
+                                    .border_color(rgb(crate::palette::accent())),
                             )
                         })
                         .child(control),

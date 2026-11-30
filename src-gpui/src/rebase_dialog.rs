@@ -337,7 +337,7 @@ impl Render for Form {
                 .rounded_md()
                 .border_1()
                 .border_color(if focus.is_focused(window) {
-                    rgb(0x0485f7)
+                    rgb(crate::palette::accent())
                 } else {
                     rgb(0xf1f1f2)
                 })

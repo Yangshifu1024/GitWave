@@ -79,7 +79,7 @@ fn mode_button(history: bool, compact: bool) -> impl IntoElement {
                 .justify_start()
                 .border_l(px(3.))
                 .border_color(if history {
-                    rgb(0x0485f7).into()
+                    rgb(crate::palette::accent()).into()
                 } else {
                     transparent_black()
                 })
@@ -144,7 +144,7 @@ pub(crate) fn disclosure(
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(rgb(0x55555b))
                     .hover(|d| d.bg(rgb(0xf4f4f5)).text_color(rgb(0x1b1b1d)))
-                    .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
+                    .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
                     .child(text)
                     .on_click(click),
             ),

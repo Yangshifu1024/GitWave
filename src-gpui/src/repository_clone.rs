@@ -595,7 +595,12 @@ impl Form {
                     .overflow_hidden()
                     .rounded(px(3.))
                     .bg(rgb(0xe3e3e7))
-                    .child(div().h_full().w(relative(proportion)).bg(rgb(0x0485f7))),
+                    .child(
+                        div()
+                            .h_full()
+                            .w(relative(proportion))
+                            .bg(rgb(crate::palette::accent())),
+                    ),
             )
             .child(div().text_size(px(11.)).child(label))
     }

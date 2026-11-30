@@ -99,7 +99,7 @@ pub fn workbench_header(layout: &Entity<crate::split::Layout>, cx: &App) -> Div 
                     Toggled::True
                 })
                 .hover(|d| d.bg(rgb(0xdfdfdf)))
-                .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
+                .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
                 .child(crate::history::icon(
                     if hidden {
                         "panel-left-open"
@@ -136,7 +136,7 @@ pub fn button(
         .items_center()
         .justify_center()
         .hover(|d| d.bg(rgb(0xdfdfdf)))
-        .focus_visible(|d| d.border_color(rgb(0x0485f7)))
+        .focus_visible(|d| d.border_color(rgb(crate::palette::accent())))
         .when(!enabled, |d| d.opacity(0.45))
         .accessibility_label(label.clone())
         .child(label)
@@ -145,10 +145,10 @@ pub fn button(
 
 pub fn primary(button: gpui_kit::base::Button) -> gpui_kit::base::Button {
     button
-        .bg(rgb(0x0485f7))
+        .bg(rgb(crate::palette::accent()))
         .border_color(transparent_black())
         .text_color(white())
-        .hover(|d| d.bg(rgb(0x1477cb)))
+        .hover(|d| d.bg(rgb(crate::palette::accent_hover())))
 }
 
 pub fn danger(button: gpui_kit::base::Button) -> gpui_kit::base::Button {
@@ -195,8 +195,16 @@ pub fn checkbox_control(
                 .justify_center()
                 .rounded_full()
                 .border_1()
-                .border_color(rgb(if checked { 0x0485f7 } else { 0xdbdbdd }))
-                .bg(rgb(if checked { 0x0485f7 } else { 0xf4f4f5 }))
+                .border_color(rgb(if checked {
+                    crate::palette::accent()
+                } else {
+                    0xdbdbdd
+                }))
+                .bg(rgb(if checked {
+                    crate::palette::accent()
+                } else {
+                    0xf4f4f5
+                }))
                 .when(checked, |mark| {
                     mark.child(
                         svg()

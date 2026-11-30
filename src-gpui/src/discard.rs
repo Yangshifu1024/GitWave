@@ -62,7 +62,7 @@ pub fn more(
                 button
                     .cursor_pointer()
                     .hover(|d| d.bg(rgb(0xdfdfdf)))
-                    .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
+                    .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
                     .on_key_down(move |event, window, cx| {
                         let key = event.keystroke.key.as_str();
                         if matches!(key, "up" | "down") {

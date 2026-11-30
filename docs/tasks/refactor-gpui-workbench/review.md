@@ -2013,3 +2013,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：被删掉的 worktree 目录不存在，但档案里的状态仍是 active。启动后内存里的路径检查应把标签标成缺失，右键应出现 Relink。打开表单不应改档案。目录选择器取消后，预填路径应留着。关掉表单不应把仓库指到新目录。
 
 结果：等待启动检查后，linked 标签比 seed 淡。右键后提示是 `linked — missing, right-click to relink`。菜单是 Move Left、Move Right、Relink… 和红色 Remove。点 Relink… 打开标题 Relink "/tmp/gw-wt-out/linked"。路径框预填 `/tmp/gw-wt-out/linked`，Relink 按钮是实心蓝色。没有点这个按钮。Tab 再按 Space 打开 Open Folder，侧栏有 Home、Desktop 和 workspace，接受按钮写着 Relink。对选择器按 Escape 后选择器关掉，路径框仍是 `/tmp/gw-wt-out/linked`，对话框还在。再按 Escape 关掉表单。档案里这一行的路径仍是 `/tmp/gw-wt-out/linked`，status 仍是 active。该目录仍不存在。没有选新目录，也没有提交。HEAD 和工作区未变。[缺失菜单](linux-relink-replay/menu.png) · [预填表单](linux-relink-replay/form.png) · [目录选择器](linux-relink-replay/chooser.png) · [取消后](linux-relink-replay/after-cancel.png) · [已关闭](linux-relink-replay/closed.png)
+
+## 第二百七十步 · 把 Tide 强调色接到界面
+
+场景：档案里的 `gitwave-palette` 为 tide 时，预览应使用原版浅色 Tide 强调色。没有这项，或值是 native-blue，或值无法识别时，保持原来的蓝色。主题表面、深色主题和工作区副本比例不在这一步。
+
+结果：外观表写入 tide 后启动。选中的 seed 标签下划线是 `#1a8f8a`，这一带有 114 个该颜色的像素，没有 `#0485f7`。历史里的 main 标记也是这个青色。测完已删除这条外观记录，表恢复为空。单元测试覆盖 tide、native-blue、缺省和无法识别的值。GPUI 79 项测试通过，Clippy 在 `-D warnings` 下通过。深色主题、Tide 的画布和侧栏，以及工作区副本比例，仍然没有接到界面。运行 46465395934 的 macOS 任务从 16:45 UTC 排队到 21:02 UTC 复查时仍未开始。[Tide 窗口](linux-tide-accent/tide.png)

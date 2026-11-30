@@ -138,7 +138,7 @@ pub fn field(draft: &Draft, busy: bool, amending: bool, window: &Window, cx: &Ap
                 .rounded(px(6.))
                 .border_1()
                 .border_color(rgb(match (focused, amending) {
-                    (true, _) => 0x0485f7,
+                    (true, _) => crate::palette::accent(),
                     (false, true) => 0xf5ce96,
                     (false, false) => 0xf1f1f2,
                 }))

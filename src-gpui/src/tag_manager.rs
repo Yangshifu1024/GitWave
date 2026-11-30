@@ -527,7 +527,11 @@ impl Render for Manager {
                     .items_center()
                     .justify_center()
                     .hover(|button| button.bg(rgb(0xdfdfdf)))
-                    .focus_visible(|button| button.border_1().border_color(rgb(0x0485f7)))
+                    .focus_visible(|button| {
+                        button
+                            .border_1()
+                            .border_color(rgb(crate::palette::accent()))
+                    })
                     .child(crate::history::icon("trash", 13.))
                     .on_click(cx.listener(move |form, _, window, cx| {
                         form.confirm_delete(name.clone(), window, cx);
@@ -628,9 +632,16 @@ fn group() -> Div {
 }
 
 fn field_border(focused: bool) -> Rgba {
-    rgb(if focused { 0x0485f7 } else { 0xdbdbdd })
+    rgb(if focused {
+        crate::palette::accent()
+    } else {
+        0xdbdbdd
+    })
 }
 
 fn field_ring(spread: f32) -> Vec<BoxShadow> {
-    vec![BoxShadow::new(px(0.), px(0.), rgb(0x0485f7).into()).spread_radius(px(spread))]
+    vec![
+        BoxShadow::new(px(0.), px(0.), rgb(crate::palette::accent()).into())
+            .spread_radius(px(spread)),
+    ]
 }

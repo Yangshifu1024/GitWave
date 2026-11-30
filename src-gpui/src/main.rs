@@ -33,6 +33,7 @@ mod lfs_dialog;
 mod locale;
 mod merge_dialog;
 mod native_runtime;
+mod palette;
 mod partial_stage;
 mod preferences;
 mod pull_dialog;

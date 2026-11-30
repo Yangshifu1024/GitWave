@@ -2380,12 +2380,12 @@ impl RepoView {
             .px_2()
             .text_size(px(14.))
             .hover(|d| d.bg(rgb(0xdfdfe1)))
-            .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)));
+            .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())));
         button
             .when(!compact, |d| {
                 d.border_l(px(3.))
                     .border_color(if selected {
-                        rgb(0x0485f7).into()
+                        rgb(crate::palette::accent()).into()
                     } else {
                         transparent_black()
                     })
@@ -2418,7 +2418,7 @@ impl RepoView {
                         .id("retry-diff")
                         .focusable()
                         .tab_stop(true)
-                        .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
+                        .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
                         .child("Retry")
                         .on_click(cx.listener(|v, _, _, cx| v.select(v.selected.clone(), cx))),
                 )
@@ -2465,7 +2465,7 @@ impl RepoView {
                         .id("retry-status")
                         .focusable()
                         .tab_stop(true)
-                        .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
+                        .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
                         .child("Retry")
                         .on_click(cx.listener(|v, _, _, cx| v.refresh(cx))),
                 )
@@ -2585,7 +2585,7 @@ impl RepoView {
                                 }),
                             )
                         })
-                        .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
+                        .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
                         .h(px(32.))
                         .flex()
                         .items_center()
@@ -2597,7 +2597,7 @@ impl RepoView {
                         .when(
                             self.selected.as_ref() == Some(&selected)
                                 || state.marked.contains(&file.path),
-                            |d| d.border_color(rgb(0x0485f7)),
+                            |d| d.border_color(rgb(crate::palette::accent())),
                         )
                         .when(state.marked.contains(&file.path), |d| {
                             d.bg(rgb(0xdcebf7)).font_weight(FontWeight::MEDIUM)
@@ -2618,7 +2618,9 @@ impl RepoView {
                                         .text_color(rgb(tint))
                                         .when(!staged, |d| d.opacity(0.8))
                                         .hover(|d| d.bg(rgb(0xdfdfdf)))
-                                        .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
+                                        .focus_visible(|d| {
+                                            d.border_1().border_color(rgb(crate::palette::accent()))
+                                        })
                                         .child(letter)
                                         .on_click(cx.listener(move |v, _, window, cx| {
                                             cx.stop_propagation();
@@ -3018,7 +3020,7 @@ impl Render for RepoView {
                     .items_center()
                     .rounded(px(6.))
                     .hover(|d| d.bg(rgb(0xdfdfdf)))
-                    .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
+                    .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
                     .child(icon("search", 14.))
                     .child("Search commits")
                     .on_click(cx.listener(|v, _, w, cx| {
@@ -3031,7 +3033,7 @@ impl Render for RepoView {
                 .id("focus-diff")
                 .focusable()
                 .tab_stop(true)
-                .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
+                .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
                 .role(Role::Button)
                 .flex()
                 .items_center()

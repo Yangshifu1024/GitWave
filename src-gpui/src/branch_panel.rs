@@ -1257,7 +1257,7 @@ impl Panel {
             .pr_3()
             .border_l(px(3.))
             .border_color(if selected {
-                rgb(0x0485f7).into()
+                rgb(crate::palette::accent()).into()
             } else {
                 transparent_black()
             })
@@ -1332,7 +1332,7 @@ impl Panel {
                             })
                             .text_size(px(10.))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(0x0485f7))
+                            .text_color(rgb(crate::palette::accent()))
                             .child("HEAD")
                     })),
             )

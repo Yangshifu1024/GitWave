@@ -195,7 +195,7 @@ pub(crate) fn retain_sync_owner(owner: AnyEntity, cx: &mut App) {
 }
 
 pub fn sync_info(text: impl Into<SharedString>, cx: &mut App) {
-    show_notice(text, 0x0485f7, cx);
+    show_notice(text, crate::palette::accent(), cx);
 }
 
 pub fn notice(text: impl Into<SharedString>, success: bool, cx: &mut App) {
@@ -238,7 +238,7 @@ pub fn footer(branch: Option<&str>, cx: &App) -> impl IntoElement + use<> {
         _ => (None, None),
     };
     let (status, color) = if let Some(ref progress) = running {
-        (progress.clone(), rgb(0x0485f7))
+        (progress.clone(), rgb(crate::palette::accent()))
     } else {
         notice.clone().unwrap_or_else(|| {
             (

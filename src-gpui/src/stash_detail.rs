@@ -235,7 +235,7 @@ impl Detail {
     fn file(&self, file: &FileDiff, index: usize, cx: &mut Context<Self>) -> impl IntoElement {
         let untracked = file.untracked == Some(true);
         let (mark, color) = match (untracked, file.old_sha.is_some(), file.new_sha.is_some()) {
-            (true, _, _) => ("?", 0x0485f7),
+            (true, _, _) => ("?", crate::palette::accent()),
             (_, false, _) => ("A", 0x22834c),
             (_, _, false) => ("D", 0xc53e51),
             _ => ("M", 0x9e6700),
@@ -254,7 +254,7 @@ impl Detail {
             .gap_2()
             .when(selected, |row| row.bg(rgb(0xd5e2ef)))
             .when(!selected, |row| row.hover(|row| row.bg(rgb(0xe4e4e6))))
-            .focus_visible(|row| row.border_1().border_color(rgb(0x0485f7)))
+            .focus_visible(|row| row.border_1().border_color(rgb(crate::palette::accent())))
             .child(
                 div()
                     .w(px(14.))
@@ -273,7 +273,7 @@ impl Detail {
                         .bg(rgb(0xd5e2ef))
                         .px_1()
                         .text_size(px(10.))
-                        .text_color(rgb(0x0485f7))
+                        .text_color(rgb(crate::palette::accent()))
                         .child(text("untracked")),
                 )
             })

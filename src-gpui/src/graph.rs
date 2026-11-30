@@ -74,7 +74,7 @@ pub fn cell(
         move |bounds, (), window, _| {
             let at = |lane, y| bounds.origin + point(px(lane_x(lane)), px(y));
             let color = if head {
-                rgb(0x0485f7).into()
+                rgb(crate::palette::accent()).into()
             } else {
                 lane_color(lane)
             };

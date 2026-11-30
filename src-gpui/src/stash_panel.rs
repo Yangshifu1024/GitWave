@@ -401,13 +401,13 @@ impl Panel {
                     .gap_2()
                     .when(selected, |row| row.bg(rgb(0xd5e2ef)))
                     .hover(|row| row.bg(rgb(0xe4e4e6)))
-                    .focus_visible(|row| row.border_1().border_color(rgb(0x0485f7)))
+                    .focus_visible(|row| row.border_1().border_color(rgb(crate::palette::accent())))
                     .child(
                         svg()
                             .path("icons/archive.svg")
                             .size(px(14.))
                             .flex_none()
-                            .text_color(rgb(0x0485f7)),
+                            .text_color(rgb(crate::palette::accent())),
                     )
                     .child(
                         div()
@@ -452,7 +452,11 @@ impl Panel {
                             .text_size(px(11.))
                             .text_color(rgb(0x535359))
                             .hover(|button| button.bg(rgb(0xdfdfdf)))
-                            .focus_visible(|button| button.border_1().border_color(rgb(0x0485f7)))
+                            .focus_visible(|button| {
+                                button
+                                    .border_1()
+                                    .border_color(rgb(crate::palette::accent()))
+                            })
                             .child(text("view"))
                             .on_click(cx.listener(move |panel, _, window, cx| {
                                 panel.show(view.clone(), window, cx)
@@ -482,7 +486,9 @@ impl Panel {
                                     button.bg(rgb(if danger { 0xf8dbe0 } else { 0xdfdfdf }))
                                 })
                                 .focus_visible(|button| {
-                                    button.border_1().border_color(rgb(0x0485f7))
+                                    button
+                                        .border_1()
+                                        .border_color(rgb(crate::palette::accent()))
                                 })
                                 .child(label)
                                 .on_click(cx.listener(move |view, _, window, cx| {

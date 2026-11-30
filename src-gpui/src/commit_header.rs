@@ -135,7 +135,7 @@ pub fn header(
         .flex()
         .gap(px(6.))
         .items_start()
-        .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
+        .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
         .child(div().mt(px(2.)).child(icon(
             if expanded {
                 "chevron-down"

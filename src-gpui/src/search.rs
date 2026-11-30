@@ -191,7 +191,7 @@ impl Render for Search {
                     .items_center()
                     .cursor_pointer()
                     .hover(|d| d.bg(rgb(0xdfdfdf)))
-                    .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
+                    .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
                     .child(
                         div()
                             .font(crate::fonts::mono())
@@ -235,8 +235,12 @@ impl Render for Search {
                         self.input.read(cx).focus_handle(cx).is_focused(window),
                         |d| {
                             d.border_color(rgb(0xf4f4f5)).shadow(vec![
-                                BoxShadow::new(px(0.), px(0.), rgb(0x0485f7).into())
-                                    .spread_radius(px(2.)),
+                                BoxShadow::new(
+                                    px(0.),
+                                    px(0.),
+                                    rgb(crate::palette::accent()).into(),
+                                )
+                                .spread_radius(px(2.)),
                             ])
                         },
                     )

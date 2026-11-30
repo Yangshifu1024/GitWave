@@ -40,7 +40,11 @@ fn abort_button(
         .bg(rgb(0xff3737))
         .text_color(white())
         .hover(|button| button.bg(rgb(0xe62e2e)))
-        .focus_visible(|button| button.border_1().border_color(rgb(0x0485f7)))
+        .focus_visible(|button| {
+            button
+                .border_1()
+                .border_color(rgb(crate::palette::accent()))
+        })
         .when(!enabled, |button| button.opacity(0.45))
         .child(
             svg()
@@ -406,7 +410,9 @@ impl Panel {
                             .border_color(transparent_black())
                             .font_weight(FontWeight::MEDIUM)
                             .hover(|button| button.bg(rgb(0xdfdfdf)))
-                            .focus_visible(|button| button.border_color(rgb(0x0485f7)))
+                            .focus_visible(|button| {
+                                button.border_color(rgb(crate::palette::accent()))
+                            })
                             .when(busy, |button| button.opacity(0.45))
                             .child(icon("sparkles", 14.))
                             .child(text("explain"))

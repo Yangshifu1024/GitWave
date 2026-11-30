@@ -524,7 +524,7 @@ impl History {
             .px(px(8.))
             .border_l(px(3.))
             .border_color(if selected || head {
-                rgb(0x0485f7).into()
+                rgb(crate::palette::accent()).into()
             } else {
                 transparent_black()
             })
@@ -852,7 +852,7 @@ impl History {
                 .focusable()
                 .tab_stop(true)
                 .when(folder, |d| d.aria_expanded(self.expanded.contains(&path)))
-                .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
+                .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
                 .h(px(28.))
                 .w_full()
                 .flex()
@@ -864,7 +864,8 @@ impl History {
                 .border_color(transparent_black())
                 .hover(|d| d.bg(rgb(0xdfdfdf)))
                 .when(selected, |d| {
-                    d.bg(rgb(0xdcebf7)).border_color(rgb(0x0485f7))
+                    d.bg(rgb(0xdcebf7))
+                        .border_color(rgb(crate::palette::accent()))
                 })
                 .when(folder, |d| {
                     d.child(icon(
@@ -937,7 +938,7 @@ impl History {
                         .justify_center()
                         .rounded(px(4.))
                         .hover(|d| d.bg(rgb(0xdfdfdf)))
-                        .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
+                        .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
                         .child(icon(symbol, 14.))
                         .on_click(cx.listener(move |v, _, _, cx| {
                             if expand {

@@ -384,7 +384,7 @@ fn row(index: usize, entry: &WorktreeInfo, busy: bool, cx: &mut Context<Panel>) 
                 div()
                     .text_size(px(10.))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(0x0485f7))
+                    .text_color(rgb(crate::palette::accent()))
                     .child(locale::worktrees("main")),
             )
         })

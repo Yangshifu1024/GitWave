@@ -67,7 +67,11 @@ pub fn badge(r: &CommitRef, synced: bool, truncate: bool, accent: bool) -> State
     } else {
         full_name.clone()
     };
-    let color = if accent { rgb(0x0485f7) } else { rgb(0x55555b) };
+    let color = if accent {
+        rgb(crate::palette::accent())
+    } else {
+        rgb(0x55555b)
+    };
     div()
         .id(SharedString::from(format!("{icon}/{}", r.name)))
         .role(Role::Label)
@@ -86,7 +90,7 @@ pub fn badge(r: &CommitRef, synced: bool, truncate: bool, accent: bool) -> State
         .line_height(px(11.))
         .text_color(color)
         .bg(if accent {
-            rgba(0x0485f71a)
+            rgba(crate::palette::accent_rgba(0x1a))
         } else {
             rgba(0x85858b0d)
         })

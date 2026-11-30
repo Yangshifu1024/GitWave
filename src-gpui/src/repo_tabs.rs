@@ -544,7 +544,7 @@ impl Workbench {
                         .border_b_2()
                         .border_color(transparent_black())
                         .when(self.active == Some(i), |d| {
-                            d.border_color(rgb(0x0485f7))
+                            d.border_color(rgb(crate::palette::accent()))
                                 .font_weight(FontWeight::MEDIUM)
                         })
                         .when(missing, |d| d.opacity(0.6))

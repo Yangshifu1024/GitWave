@@ -414,7 +414,7 @@ impl Render for Panel {
                                                 .size(px(12.))
                                                 .rounded(px(4.))
                                                 .bg(if checked {
-                                                    rgb(0x0485f7)
+                                                    rgb(crate::palette::accent())
                                                 } else {
                                                     rgb(0xf8f8f8)
                                                 })

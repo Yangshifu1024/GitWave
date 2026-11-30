@@ -339,7 +339,7 @@ pub fn viewer_with_notice(
                 .id("diff-mode")
                 .focusable()
                 .tab_stop(true)
-                .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
+                .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
                 .role(Role::Button)
                 .aria_label(if split { "Unified view" } else { "Split view" })
                 .p_1()

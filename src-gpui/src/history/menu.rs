@@ -606,7 +606,11 @@ impl History {
                     .font_weight(FontWeight::MEDIUM)
                     .cursor_pointer()
                     .hover(|button| button.bg(rgb(0xececee)))
-                    .focus_visible(|button| button.border_1().border_color(rgb(0x0485f7)))
+                    .focus_visible(|button| {
+                        button
+                            .border_1()
+                            .border_color(rgb(crate::palette::accent()))
+                    })
                     .child(label)
                     .child(icon("chevron-down", 12.))
                     .on_click(cx.listener(move |history, _, window, cx| {

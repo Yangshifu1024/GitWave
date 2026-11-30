@@ -76,11 +76,19 @@ impl Render for Choice {
                     .w_full()
                     .rounded(px(6.))
                     .border_1()
-                    .border_color(rgb(if selected { 0x0485f7 } else { 0xcbcbcf }))
+                    .border_color(rgb(if selected {
+                        crate::palette::accent()
+                    } else {
+                        0xcbcbcf
+                    }))
                     .when(selected, |item| {
                         item.bg(rgb(0xdfe7f0)).shadow(vec![
-                            BoxShadow::new(px(0.), px(0.), rgba(0x0485f74d).into())
-                                .spread_radius(px(1.)),
+                            BoxShadow::new(
+                                px(0.),
+                                px(0.),
+                                rgba(crate::palette::accent_rgba(0x4d)).into(),
+                            )
+                            .spread_radius(px(1.)),
                         ])
                     })
                     .cursor_pointer()

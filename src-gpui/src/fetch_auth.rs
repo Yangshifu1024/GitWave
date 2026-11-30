@@ -218,10 +218,15 @@ impl Render for Form {
                 .h(px(34.))
                 .px(px(12.))
                 .rounded(px(6.))
-                .border_color(rgb(if focused { 0x0485f7 } else { 0xdbdbdd }))
+                .border_color(rgb(if focused {
+                    crate::palette::accent()
+                } else {
+                    0xdbdbdd
+                }))
                 .when(focused, |input| {
                     input.shadow(vec![
-                        BoxShadow::new(px(0.), px(0.), rgb(0x0485f7).into()).spread_radius(px(1.)),
+                        BoxShadow::new(px(0.), px(0.), rgb(crate::palette::accent()).into())
+                            .spread_radius(px(1.)),
                     ])
                 })
                 .bg(rgb(0xf4f4f5))

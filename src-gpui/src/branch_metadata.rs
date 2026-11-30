@@ -548,7 +548,7 @@ impl Render for Form {
                 let border = if self.error.is_some() {
                     0xff383c
                 } else if focused {
-                    0x0485f7
+                    crate::palette::accent()
                 } else {
                     0xdbdbdd
                 };

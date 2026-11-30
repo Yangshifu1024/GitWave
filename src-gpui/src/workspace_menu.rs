@@ -248,7 +248,7 @@ impl Workbench {
             .text_color(rgb(0x55555b))
             .hover(|d| d.bg(rgb(0xdfdfdf)))
             .when(open, |d| d.bg(rgb(0xdfdfdf)))
-            .focus_visible(|d| d.border_color(rgb(0x0485f7)))
+            .focus_visible(|d| d.border_color(rgb(crate::palette::accent())))
             .child(icon("folder-git-2", 14.))
             .child(
                 div()

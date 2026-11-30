@@ -155,7 +155,7 @@ impl Render for PathLog {
                     .cursor_pointer()
                     .text_left()
                     .line_height(px(24.))
-                    .focus_visible(|d| d.border_1().border_color(rgb(0x0485f7)))
+                    .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
                     .child(format!(
                         "{} {subject}",
                         oid.chars().take(7).collect::<String>()

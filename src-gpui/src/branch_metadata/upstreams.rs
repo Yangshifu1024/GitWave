@@ -218,7 +218,11 @@ impl Render for Upstreams {
             |index| self.options[index].clone(),
         );
         let focused = self.trigger.is_focused(window);
-        let border = rgb(if focused { 0x0485f7 } else { 0xcbcbcf });
+        let border = rgb(if focused {
+            crate::palette::accent()
+        } else {
+            0xcbcbcf
+        });
         let select = Select::new("tracking-upstream")
             .open(open)
             .accessibility_label(locale::branches("tracking.aria"))

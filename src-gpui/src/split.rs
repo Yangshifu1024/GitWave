@@ -136,8 +136,11 @@ pub fn panes(
         .border_1()
         .border_color(rgb(0xdbdbdd))
         .bg(rgb(0xececee))
-        .hover(|d| d.bg(rgb(0x0485f7)))
-        .focus_visible(|d| d.bg(rgb(0x0485f7)).border_color(rgb(0x0485f7)))
+        .hover(|d| d.bg(rgb(crate::palette::accent())))
+        .focus_visible(|d| {
+            d.bg(rgb(crate::palette::accent()))
+                .border_color(rgb(crate::palette::accent()))
+        })
         .map(|d| {
             if horizontal {
                 d.h_full().w(px(5.)).cursor(CursorStyle::ResizeLeftRight)
