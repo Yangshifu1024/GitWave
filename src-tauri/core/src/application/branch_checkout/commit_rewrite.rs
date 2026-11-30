@@ -1,4 +1,4 @@
-//! Apply a single commit to the branch or detached HEAD selected at confirmation.
+//! Cherry-pick or revert on the branch or detached HEAD selected at confirmation.
 mod reflog;
 
 use std::{
@@ -26,55 +26,93 @@ use crate::{
         error_codes::git as errors,
     },
     infrastructure::git::{
-        revert::{cherry_pick_message, cherry_pick_source, cherry_pick_tree},
+        revert::{
+            cherry_pick_message, cherry_pick_tree, revert_message, revert_tree, rewrite_source,
+            validate_revert_source,
+        },
         worktree_guard::{ensure_clean, GitFileLock},
     },
 };
 
 #[derive(Debug)]
-pub struct CherryPickPlan {
+pub struct CommitRewritePlan {
     workspace: String,
     repo_id: String,
     path: String,
     directory: CheckoutDirectory,
-    head: PickHead,
+    head: RewriteHead,
     source: Oid,
+    rewrite: Rewrite,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Rewrite {
+    CherryPick,
+    Revert,
+}
+
+impl Rewrite {
+    fn changed(self) -> AppError {
+        let (code, message) = match self {
+            Self::CherryPick => (
+                errors::CHERRY_PICK_TARGET_CHANGED,
+                "The checked-out commit changed. Reopen the Cherry-pick confirmation.",
+            ),
+            Self::Revert => (
+                errors::REVERT_TARGET_CHANGED,
+                "The checked-out commit changed. Reopen the Revert confirmation.",
+            ),
+        };
+        AppError::version_conflict(code, message)
+    }
+
+    fn blocked_code(self) -> &'static str {
+        match self {
+            Self::CherryPick => errors::CHERRY_PICK_BLOCKED,
+            Self::Revert => errors::REVERT_BLOCKED,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
-struct PickHead {
+struct RewriteHead {
     branch: Option<String>,
     tip: Oid,
 }
 
-impl PickHead {
-    fn read(repo: &Repository) -> Result<Self> {
+impl RewriteHead {
+    fn read(repo: &Repository, rewrite: Rewrite) -> Result<Self> {
         require_git_file(repo.path(), &repo.path().join("HEAD"))?;
         let head = repo.find_reference("HEAD")?;
         let Some(branch) = head.symbolic_target_bytes() else {
             return Ok(Self {
                 branch: None,
-                tip: head.target().ok_or_else(changed)?,
+                tip: head.target().ok_or_else(|| rewrite.changed())?,
             });
         };
-        let branch = std::str::from_utf8(branch).map_err(|_| changed())?;
+        let branch = std::str::from_utf8(branch).map_err(|_| rewrite.changed())?;
         if !branch.starts_with("refs/heads/") {
-            return Err(changed());
+            return Err(rewrite.changed());
         }
         require_git_file(repo.commondir(), &repo.commondir().join(branch))?;
         Ok(Self {
             branch: Some(branch.to_owned()),
-            tip: repo.find_reference(branch)?.target().ok_or_else(changed)?,
+            tip: repo
+                .find_reference(branch)?
+                .target()
+                .ok_or_else(|| rewrite.changed())?,
         })
     }
 }
 
-impl CherryPickPlan {
+impl CommitRewritePlan {
     fn open_checked(&self, ctx: &AppContext) -> Result<Repository> {
         if selected_repo_path(ctx, &self.workspace, &self.repo_id)? != self.path {
-            return Err(changed());
+            return Err(self.rewrite.changed());
         }
-        let repo = ctx.open_repo(&self.path).map_err(|_| changed())?;
+        let repo = ctx
+            .open_repo(&self.path)
+            .map_err(|_| self.rewrite.changed())?;
         self.check_directory(&repo)?;
         Ok(repo)
     }
@@ -83,7 +121,7 @@ impl CherryPickPlan {
         if CheckoutDirectory::read(repo).is_ok_and(|directory| directory == self.directory) {
             Ok(())
         } else {
-            Err(changed())
+            Err(self.rewrite.changed())
         }
     }
 
@@ -102,8 +140,8 @@ impl CherryPickPlan {
         } else {
             (None, head)
         };
-        if !PickHead::read(repo).is_ok_and(|head| head == self.head) {
-            return Err(changed());
+        if !RewriteHead::read(repo, self.rewrite).is_ok_and(|head| head == self.head) {
+            return Err(self.rewrite.changed());
         }
         Ok(locks)
     }
@@ -114,21 +152,41 @@ pub fn prepare_cherry_pick(
     workspace: &str,
     repo_id: &str,
     oid: &str,
-) -> Result<CherryPickPlan> {
+) -> Result<CommitRewritePlan> {
+    prepare_rewrite(ctx, workspace, repo_id, oid, Rewrite::CherryPick)
+}
+
+pub fn prepare_revert(
+    ctx: &AppContext,
+    workspace: &str,
+    repo_id: &str,
+    oid: &str,
+) -> Result<CommitRewritePlan> {
+    prepare_rewrite(ctx, workspace, repo_id, oid, Rewrite::Revert)
+}
+
+fn prepare_rewrite(
+    ctx: &AppContext,
+    workspace: &str,
+    repo_id: &str,
+    oid: &str,
+    rewrite: Rewrite,
+) -> Result<CommitRewritePlan> {
     let path = selected_repo_path(ctx, workspace, repo_id)?;
     let repo = ctx.open_repo(&path)?;
-    let source = cherry_pick_source(&repo, oid)?.id();
-    Ok(CherryPickPlan {
+    let source = rewrite_source(&repo, oid)?.id();
+    Ok(CommitRewritePlan {
         workspace: workspace.to_owned(),
         repo_id: repo_id.to_owned(),
         path,
         directory: CheckoutDirectory::read(&repo)?,
-        head: PickHead::read(&repo)?,
+        head: RewriteHead::read(&repo, rewrite)?,
         source,
+        rewrite,
     })
 }
 
-pub fn cherry_pick_prepared(ctx: &AppContext, plan: &CherryPickPlan) -> Result<String> {
+pub fn rewrite_prepared(ctx: &AppContext, plan: &CommitRewritePlan) -> Result<String> {
     let workspace = workspace_sync_lock(&plan.workspace);
     let _serialized = workspace
         .lock()
@@ -146,7 +204,7 @@ pub fn cherry_pick_prepared(ctx: &AppContext, plan: &CherryPickPlan) -> Result<S
                 &common,
                 branch,
                 repo.path(),
-                errors::CHERRY_PICK_BLOCKED,
+                plan.rewrite.blocked_code(),
             )
         })
         .transpose()?;
@@ -161,19 +219,28 @@ pub fn cherry_pick_prepared(ctx: &AppContext, plan: &CherryPickPlan) -> Result<S
     require_git_file(repo.path(), &index_path)?;
     let mut index = repo.index()?;
     if index.path() != Some(index_path.as_path()) {
-        return Err(changed());
+        return Err(plan.rewrite.changed());
     }
     index.read(true)?;
     drop(index);
     ensure_clean(&repo)?;
-    check_operation(&repo)?;
+    check_operation(&repo, plan.rewrite)?;
 
     let head = repo.find_commit(plan.head.tip)?;
-    let picked = repo.find_commit(plan.source)?;
+    let commit = repo.find_commit(plan.source)?;
     let source = head.tree()?;
-    let target = cherry_pick_tree(&repo, &picked, &head)?;
-    Changes::read_reset(&repo, &source, &target)?
-        .guard_cherry_pick_paths(&repo, &source, &target)?;
+    let target = match plan.rewrite {
+        Rewrite::CherryPick => cherry_pick_tree(&repo, &commit, &head)?,
+        Rewrite::Revert => {
+            validate_revert_source(&commit)?;
+            revert_tree(&repo, &commit, &head)?
+        }
+    };
+    let trees_differ = source.id() != target.id();
+    if trees_differ {
+        Changes::read_reset(&repo, &source, &target)?
+            .guard_rewrite_paths(&repo, &source, &target)?;
+    }
     let diff = repo.diff_tree_to_tree(Some(&source), Some(&target), None)?;
     let updates_submodule = diff.deltas().any(|delta| updates_gitlink(&delta));
     let worktree_paths = worktree_paths(&diff);
@@ -188,15 +255,12 @@ pub fn cherry_pick_prepared(ctx: &AppContext, plan: &CherryPickPlan) -> Result<S
         })
         .transpose()?;
     let signature = commit_signature(&repo)?;
-    let message = cherry_pick_message(&picked);
-    let new_commit = repo.commit(
-        None,
-        &picked.author(),
-        &signature,
-        &message,
-        &target,
-        &[&head],
-    )?;
+    let source_author = commit.author();
+    let (author, message) = match plan.rewrite {
+        Rewrite::CherryPick => (&source_author, cherry_pick_message(&commit)),
+        Rewrite::Revert => (&signature, revert_message(&commit)),
+    };
+    let new_commit = repo.commit(None, author, &signature, &message, &target, &[&head])?;
     let summary = repo.find_commit(new_commit)?;
     let reflog = format!("commit: {}", summary.summary().ok().flatten().unwrap_or(""));
     publication.set_target(
@@ -206,24 +270,32 @@ pub fn cherry_pick_prepared(ctx: &AppContext, plan: &CherryPickPlan) -> Result<S
         &reflog,
     )?;
 
-    let temp = tempfile::tempdir_in(repo.path()).map_err(filesystem_error)?;
-    let original_index = temp.path().join("original-index");
-    let private_index = temp.path().join("index");
-    match fs::copy(&index_path, &original_index) {
-        Ok(_) => {
-            fs::copy(&original_index, &private_index).map_err(filesystem_error)?;
+    let index_files = if trees_differ {
+        let temp = tempfile::tempdir_in(repo.path()).map_err(filesystem_error)?;
+        let original_index = temp.path().join("original-index");
+        let private_index = temp.path().join("index");
+        match fs::copy(&index_path, &original_index) {
+            Ok(_) => {
+                fs::copy(&original_index, &private_index).map_err(filesystem_error)?;
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(filesystem_error(error)),
         }
-        Err(error) if error.kind() == ErrorKind::NotFound => {}
-        Err(error) => return Err(filesystem_error(error)),
-    }
-    let mut pending_index = Index::open(&private_index)?;
-    pending_index.read_tree(&target)?;
-    pending_index.write()?;
+        let mut pending_index = Index::open(&private_index)?;
+        pending_index.read_tree(&target)?;
+        pending_index.write()?;
+        Some((temp, original_index, private_index))
+    } else {
+        None
+    };
 
     plan.open_checked(ctx)?;
     ensure_clean(&repo)?;
-    check_operation(&repo)?;
-    let index_write = (|| -> Result<Oid> {
+    check_operation(&repo, plan.rewrite)?;
+    let index_write = (|| -> Result<Option<(Oid, &Path)>> {
+        let Some((_, original_index, private_index)) = &index_files else {
+            return Ok(None);
+        };
         if !worktree_paths.is_empty() {
             let mut options = CheckoutBuilder::new();
             options.safe().overwrite_ignored(false).update_index(false);
@@ -238,11 +310,11 @@ pub fn cherry_pick_prepared(ctx: &AppContext, plan: &CherryPickPlan) -> Result<S
         }
         plan.check_directory(&repo)?;
         require_git_file(repo.path(), &index_path)?;
-        let updated_index = Oid::hash_file(ObjectType::Blob, &private_index)?;
+        let updated_index = Oid::hash_file(ObjectType::Blob, private_index)?;
         index_lock
-            .replace_locked(&private_index, &index_path)
+            .replace_locked(private_index, &index_path)
             .map_err(filesystem_error)?;
-        Ok(updated_index)
+        Ok(Some((updated_index, original_index)))
     })();
     let updated_index = index_write.map_err(|error| {
         checkout_error(
@@ -255,10 +327,10 @@ pub fn cherry_pick_prepared(ctx: &AppContext, plan: &CherryPickPlan) -> Result<S
     let mut attempted_publication = false;
     let published = (|| -> Result<()> {
         plan.open_checked(ctx)?;
-        if PickHead::read(&refs)? != plan.head {
-            return Err(changed());
+        if RewriteHead::read(&refs, plan.rewrite)? != plan.head {
+            return Err(plan.rewrite.changed());
         }
-        check_operation(&repo)?;
+        check_operation(&repo, plan.rewrite)?;
         if let Some(worktrees) = &mut worktrees {
             worktrees.check_linked()?;
         }
@@ -275,8 +347,10 @@ pub fn cherry_pick_prepared(ctx: &AppContext, plan: &CherryPickPlan) -> Result<S
             plan.check_directory(&repo)?;
             let _head = plan.lock_target(&refs)?;
             require_git_file(repo.path(), &index_path)?;
-            if Oid::hash_file(ObjectType::Blob, &index_path)? != updated_index {
-                return Err(changed());
+            if let Some((expected, _)) = updated_index {
+                if Oid::hash_file(ObjectType::Blob, &index_path)? != expected {
+                    return Err(plan.rewrite.changed());
+                }
             }
             let worktree = restore_worktree(&repo, &source, &target, &worktree_paths);
             let logs = if attempted_publication {
@@ -290,7 +364,9 @@ pub fn cherry_pick_prepared(ctx: &AppContext, plan: &CherryPickPlan) -> Result<S
             } else {
                 Ok(())
             };
-            let index = restore_index(&mut index_lock, &original_index, &index_path);
+            let index = updated_index.map_or(Ok(()), |(_, original_index)| {
+                restore_index(&mut index_lock, original_index, &index_path)
+            });
             worktree.and(logs).and(index)
         })();
         return Err(checkout_error(error, recovery));
@@ -298,29 +374,36 @@ pub fn cherry_pick_prepared(ctx: &AppContext, plan: &CherryPickPlan) -> Result<S
     Ok(new_commit.to_string())
 }
 
-fn check_operation(repo: &Repository) -> Result<()> {
-    // A multi-commit pick can have a todo list after the user commits a conflict resolution.
+fn check_operation(repo: &Repository, rewrite: Rewrite) -> Result<()> {
+    // A sequencer can have a todo list after the user commits a conflict resolution.
     let has_sequencer = match fs::symlink_metadata(repo.path().join("sequencer")) {
         Ok(_) => true,
         Err(error) if error.kind() == ErrorKind::NotFound => false,
         Err(error) => return Err(filesystem_error(error)),
     };
     if has_sequencer || checkout_block(repo, None)?.is_some() {
-        return Err(AppError::protocol(
-            errors::CHERRY_PICK_BLOCKED,
-            "Finish the current Git operation before cherry-picking.",
-        ));
+        let message = match rewrite {
+            Rewrite::CherryPick => "Finish the current Git operation before cherry-picking.",
+            Rewrite::Revert => "Finish the current Git operation before reverting.",
+        };
+        return Err(AppError::protocol(rewrite.blocked_code(), message));
     }
     Ok(())
 }
 
 fn require_git_file(root: &Path, path: &Path) -> Result<()> {
-    let relative = path.strip_prefix(root).map_err(|_| changed())?;
+    let invalid = |path: &Path| {
+        filesystem_error(std::io::Error::new(
+            ErrorKind::InvalidInput,
+            format!("Unexpected Git metadata path: {}", path.display()),
+        ))
+    };
+    let relative = path.strip_prefix(root).map_err(|_| invalid(path))?;
     let mut current = root.to_owned();
     let mut components = relative.components().peekable();
     while let Some(component) = components.next() {
         let Component::Normal(name) = component else {
-            return Err(changed());
+            return Err(invalid(path));
         };
         current.push(name);
         let entry = match fs::symlink_metadata(&current) {
@@ -334,10 +417,7 @@ fn require_git_file(root: &Path, path: &Path) -> Result<()> {
             entry.is_file()
         };
         if !expected_type {
-            return Err(filesystem_error(std::io::Error::new(
-                ErrorKind::InvalidInput,
-                format!("Unexpected Git metadata path: {}", current.display()),
-            )));
+            return Err(invalid(&current));
         }
     }
     Ok(())
@@ -404,13 +484,6 @@ fn verify_worktree(
         ))));
     }
     Ok(())
-}
-
-fn changed() -> AppError {
-    AppError::version_conflict(
-        errors::CHERRY_PICK_TARGET_CHANGED,
-        "The checked-out commit changed. Reopen the Cherry-pick confirmation.",
-    )
 }
 
 #[cfg(test)]

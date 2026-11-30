@@ -61,6 +61,8 @@
       "write_gitattributes": "写入 .gitattributes 失败：{{error}}",
       "revert_merge_commit": "不支持 revert merge commit——请使用显式的反向合并",
       "revert_conflicts": "revert 在以下路径遇到冲突：{{conflicts}}",
+      "revert_target_changed": "当前检出的提交已更改。请重新打开 Revert 确认框。",
+      "revert_blocked": "请先完成当前 Git 操作，或在其他工作树释放此分支，再执行 Revert。",
       "cherry_pick_conflicts": "cherry-pick 在以下路径遇到冲突：{{conflicts}}",
       "cherry_pick_target_changed": "当前检出的提交已更改。请重新打开 Cherry-pick 确认框。",
       "cherry_pick_blocked": "请先完成当前 Git 操作，或在其他工作树释放此分支，再执行 Cherry-pick。",

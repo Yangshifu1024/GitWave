@@ -184,6 +184,8 @@ pub const REVERT_MERGE_COMMIT: &str = "git.revert_merge_commit";
 
 /// revert 遇到冲突。
 pub const REVERT_CONFLICTS: &str = "git.revert_conflicts";
+pub const REVERT_TARGET_CHANGED: &str = "git.revert_target_changed";
+pub const REVERT_BLOCKED: &str = "git.revert_blocked";
 
 /// cherry-pick 遇到冲突。
 pub const CHERRY_PICK_CONFLICTS: &str = "git.cherry_pick_conflicts";

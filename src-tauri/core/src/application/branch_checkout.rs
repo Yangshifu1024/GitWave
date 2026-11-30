@@ -1,6 +1,6 @@
 //! Prepare and apply a checkout in the repository selected by the caller.
 mod changes;
-pub mod cherry_pick;
+pub mod commit_rewrite;
 pub mod reset;
 use std::{
     collections::BTreeSet,

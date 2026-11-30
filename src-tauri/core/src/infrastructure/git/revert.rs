@@ -49,26 +49,41 @@ fn index_conflicts(index: &git2::Index) -> Result<Vec<String>> {
 /// memory until the commit, so conflicts need no persistent-state cleanup.
 pub fn revert_commit(repo: &Repository, oid_str: &str) -> Result<String> {
     ensure_clean(repo)?;
-    let oid = parse_oid(oid_str)?;
-    let commit = repo.find_commit(oid).map_err(|_| {
-        AppError::protocol_with(
-            codes::git::COMMIT_NOT_FOUND,
-            format!("commit not found: {oid_str}"),
-            &[("oid", oid_str.to_string())],
-        )
-    })?;
+    let commit = rewrite_source(repo, oid_str)?;
+    validate_revert_source(&commit)?;
+    let head = repo
+        .head()
+        .map_err(map_git_err)?
+        .peel_to_commit()
+        .map_err(map_git_err)?;
+    let tree = revert_tree(repo, &commit, &head)?;
+    let message = revert_message(&commit);
+    let sig = commit_signature(repo)?;
+    let new_oid = repo
+        .commit(Some("HEAD"), &sig, &sig, &message, &tree, &[&head])
+        .map_err(map_git_err)?;
+    // Refresh index + worktree to the reverted tree (same pattern as the
+    // merge fast-forward path).
+    repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+        .map_err(map_git_err)?;
+    Ok(new_oid.to_string())
+}
+
+pub(crate) fn validate_revert_source(commit: &Commit<'_>) -> Result<()> {
     if commit.parent_count() > 1 {
         return Err(AppError::protocol(
             codes::git::REVERT_MERGE_COMMIT,
             "reverting a merge commit is not supported (use an explicit reverse merge)",
         ));
     }
-    let head = repo
-        .head()
-        .map_err(map_git_err)?
-        .peel_to_commit()
-        .map_err(map_git_err)?;
+    Ok(())
+}
 
+pub(crate) fn revert_tree<'repo>(
+    repo: &'repo Repository,
+    commit: &Commit<'_>,
+    head: &Commit<'_>,
+) -> Result<Tree<'repo>> {
     let parent_tree = commit
         .parent(0)
         .map_err(map_git_err)?
@@ -92,25 +107,22 @@ pub fn revert_commit(repo: &Repository, oid_str: &str) -> Result<String> {
     }
 
     let tree_oid = merged.write_tree_to(repo).map_err(map_git_err)?;
-    let tree = repo.find_tree(tree_oid).map_err(map_git_err)?;
+    repo.find_tree(tree_oid).map_err(map_git_err)
+}
+
+pub(crate) fn revert_message(commit: &Commit<'_>) -> String {
     let subject = commit.summary().ok().flatten().unwrap_or("");
-    let message = format!("Revert \"{subject}\"\n\nThis reverts commit {oid}.");
-    let sig = commit_signature(repo)?;
-    let new_oid = repo
-        .commit(Some("HEAD"), &sig, &sig, &message, &tree, &[&head])
-        .map_err(map_git_err)?;
-    // Refresh index + worktree to the reverted tree (same pattern as the
-    // merge fast-forward path).
-    repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
-        .map_err(map_git_err)?;
-    Ok(new_oid.to_string())
+    format!(
+        "Revert \"{subject}\"\n\nThis reverts commit {}.",
+        commit.id()
+    )
 }
 
 /// Cherry-pick `oid` onto HEAD: applies to index + worktree and creates a
 /// commit preserving the original author, message and a picked-from trailer.
 pub fn cherry_pick_commit(repo: &Repository, oid_str: &str) -> Result<String> {
     ensure_clean(repo)?;
-    let commit = cherry_pick_source(repo, oid_str)?;
+    let commit = rewrite_source(repo, oid_str)?;
 
     repo.cherrypick(&commit, None).map_err(map_git_err)?;
     let on_disk = repo.index().map_err(map_git_err)?;
@@ -157,10 +169,7 @@ pub fn cherry_pick_commit(repo: &Repository, oid_str: &str) -> Result<String> {
     Ok(new_oid.to_string())
 }
 
-pub(crate) fn cherry_pick_source<'repo>(
-    repo: &'repo Repository,
-    oid: &str,
-) -> Result<Commit<'repo>> {
+pub(crate) fn rewrite_source<'repo>(repo: &'repo Repository, oid: &str) -> Result<Commit<'repo>> {
     repo.find_commit(parse_oid(oid)?).map_err(|_| {
         AppError::protocol_with(
             codes::git::COMMIT_NOT_FOUND,

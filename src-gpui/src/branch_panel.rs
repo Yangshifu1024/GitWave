@@ -6,7 +6,7 @@ use gitwave_core::{
     application::{
         branch_checkout::{
             CheckoutBlock, CheckoutChoice, CheckoutPlan, CheckoutPreparation,
-            cherry_pick::prepare_cherry_pick, prepare_checkout, prepare_commit_checkout,
+            commit_rewrite::prepare_cherry_pick, prepare_checkout, prepare_commit_checkout,
             reset::prepare_reset,
         },
         tag_management::prepare_tags,

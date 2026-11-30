@@ -2,7 +2,7 @@
 use std::sync::Arc;
 
 use gitwave_core::{
-    application::branch_checkout::cherry_pick::CherryPickPlan,
+    application::branch_checkout::commit_rewrite::CommitRewritePlan,
     domain::error_codes::git::CHERRY_PICK_TARGET_CHANGED,
 };
 use gpui_kit::{
@@ -15,7 +15,7 @@ use crate::{locale, repository::RepoView, ui};
 
 pub(crate) fn open(
     owner: Entity<RepoView>,
-    plan: CherryPickPlan,
+    plan: CommitRewritePlan,
     short: String,
     subject: String,
     close_on_error: bool,
@@ -125,7 +125,7 @@ pub(crate) fn open(
 
 struct Form {
     owner: Entity<RepoView>,
-    plan: Arc<CherryPickPlan>,
+    plan: Arc<CommitRewritePlan>,
     short: String,
     close_on_error: bool,
     open: bool,

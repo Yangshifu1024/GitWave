@@ -5189,6 +5189,176 @@ mod tests {
         let _ = fs::remove_dir_all(path);
     }
 
+    #[test]
+    fn prepared_revert_preserves_authorship_and_creates_an_empty_repeat_commit() {
+        use crate::application::branch_checkout::commit_rewrite::{
+            prepare_revert, rewrite_prepared,
+        };
+
+        let (path, repo) = build_linear_repo(2);
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        let source = repo.refname_to_id("HEAD").unwrap();
+        let previous_tree = repo
+            .find_commit(source)
+            .unwrap()
+            .parent(0)
+            .unwrap()
+            .tree_id();
+        let mut config = repo.config().unwrap();
+        config.set_str("user.name", "Fixture Reverter").unwrap();
+        config
+            .set_str("user.email", "reverter@example.invalid")
+            .unwrap();
+        repo.reference("refs/heads/keep", source, false, "fixture")
+            .unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Prepared Revert".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let prepare = || prepare_revert(&ctx, &workspace.id, &selected.id, &source.to_string());
+
+        let first: git2::Oid = rewrite_prepared(&ctx, &prepare().unwrap())
+            .unwrap()
+            .parse()
+            .unwrap();
+        let commit = repo.find_commit(first).unwrap();
+        assert_eq!(commit.tree_id(), previous_tree);
+        assert_eq!(commit.parent_id(0).unwrap(), source);
+        assert_eq!(commit.author().name().unwrap(), "Fixture Reverter");
+        assert_eq!(commit.author().email().unwrap(), "reverter@example.invalid");
+        assert_eq!(
+            commit.committer().name().unwrap(),
+            commit.author().name().unwrap()
+        );
+        assert_eq!(
+            commit.message().unwrap().trim_end(),
+            format!("Revert \"commit 1\"\n\nThis reverts commit {source}.")
+        );
+        assert!(!path.join("file1.txt").exists());
+        let log = repo.reflog("HEAD").unwrap();
+        assert_eq!(
+            log.get(0).unwrap().message().unwrap(),
+            Some("commit: Revert \"commit 1\"")
+        );
+        let index = fs::read(repo.path().join("index")).unwrap();
+        let repeat: git2::Oid = rewrite_prepared(&ctx, &prepare().unwrap())
+            .unwrap()
+            .parse()
+            .unwrap();
+        let repeated = repo.find_commit(repeat).unwrap();
+        assert_eq!(repeated.parent_id(0).unwrap(), first);
+        assert_eq!(repeated.tree_id(), previous_tree);
+        assert_eq!(fs::read(repo.path().join("index")).unwrap(), index);
+        assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), repeat);
+
+        repo.set_head_detached(source).unwrap();
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        let detached: git2::Oid = rewrite_prepared(&ctx, &prepare().unwrap())
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(repo.head_detached().unwrap());
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), detached);
+        assert_eq!(
+            repo.find_commit(detached).unwrap().parent_id(0).unwrap(),
+            source
+        );
+        assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), repeat);
+        assert_eq!(repo.refname_to_id("refs/heads/keep").unwrap(), source);
+        assert!(repo.statuses(None).unwrap().is_empty());
+        assert_eq!(repo.state(), git2::RepositoryState::Clean);
+        drop((commit, repeated, log, config));
+        drop(repo);
+        let _ = fs::remove_dir_all(path);
+    }
+
+    #[test]
+    fn prepared_revert_keeps_git_state_on_conflict_and_checks_the_confirmed_head() {
+        use crate::application::branch_checkout::commit_rewrite::{
+            prepare_revert, rewrite_prepared,
+        };
+        use crate::infrastructure::git::test_helpers::{make_commit, write_and_stage};
+
+        let (path, repo) = build_linear_repo(2);
+        let source = repo.refname_to_id("HEAD").unwrap();
+        let root = repo.find_commit(source).unwrap().parent_id(0).unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Revert rejection".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let prepare = |oid: git2::Oid| {
+            prepare_revert(&ctx, &workspace.id, &selected.id, &oid.to_string()).unwrap()
+        };
+        let stale = prepare(source);
+        let sig = git2::Signature::now("Fixture Editor", "editor@example.invalid").unwrap();
+        let edited = b"Newer content to keep\n";
+        let tree = write_and_stage(&repo, "file1.txt", std::str::from_utf8(edited).unwrap());
+        let tip = make_commit(
+            &repo,
+            &sig,
+            "Edit file before reverting its addition",
+            tree,
+            &[source],
+        );
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        assert_eq!(
+            rewrite_prepared(&ctx, &stale).unwrap_err().code(),
+            codes::git::REVERT_TARGET_CHANGED
+        );
+        let tree = repo.find_tree(tree).unwrap();
+        let merge = repo
+            .commit(
+                None,
+                &sig,
+                &sig,
+                "Two parents",
+                &tree,
+                &[
+                    &repo.find_commit(tip).unwrap(),
+                    &repo.find_commit(root).unwrap(),
+                ],
+            )
+            .unwrap();
+        let index = fs::read(repo.path().join("index")).unwrap();
+        for (oid, code, message) in [
+            (source, codes::git::REVERT_CONFLICTS, "file1.txt"),
+            (root, codes::git::GIT_ERROR, "parent 0"),
+            (
+                merge,
+                codes::git::REVERT_MERGE_COMMIT,
+                "explicit reverse merge",
+            ),
+        ] {
+            let error = rewrite_prepared(&ctx, &prepare(oid)).unwrap_err();
+            assert_eq!(error.code(), code);
+            assert!(error.to_string().contains(message), "{error}");
+            assert_eq!(repo.refname_to_id("HEAD").unwrap(), tip);
+            assert_eq!(fs::read(repo.path().join("index")).unwrap(), index);
+            assert_eq!(fs::read(path.join("file1.txt")).unwrap(), edited);
+            assert_eq!(repo.state(), git2::RepositoryState::Clean);
+            assert!(repo.statuses(None).unwrap().is_empty());
+        }
+        fs::write(path.join("file0.txt"), b"Existing staged change\n").unwrap();
+        stage_paths_for_checkout_fixture(&repo, "file0.txt");
+        let dirty_index = fs::read(repo.path().join("index")).unwrap();
+        assert_eq!(
+            rewrite_prepared(&ctx, &prepare(source)).unwrap_err().code(),
+            codes::git::DIRTY_WORKTREE
+        );
+        assert_eq!(fs::read(repo.path().join("index")).unwrap(), dirty_index);
+        assert_eq!(
+            fs::read(path.join("file0.txt")).unwrap(),
+            b"Existing staged change\n"
+        );
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), tip);
+        drop((stale, tree));
+        drop(repo);
+        let _ = fs::remove_dir_all(path);
+    }
+
     fn cherry_pick_fixture() -> (std::path::PathBuf, git2::Repository, git2::Oid, git2::Oid) {
         let (path, repo) = build_linear_repo(2);
         let source = repo.refname_to_id("HEAD").unwrap();
@@ -5206,8 +5376,8 @@ mod tests {
 
     #[test]
     fn prepared_cherry_pick_preserves_metadata_and_targets_branch_or_detached_head() {
-        use crate::application::branch_checkout::cherry_pick::{
-            cherry_pick_prepared, prepare_cherry_pick,
+        use crate::application::branch_checkout::commit_rewrite::{
+            prepare_cherry_pick, rewrite_prepared,
         };
 
         let (path, repo, source, base) = cherry_pick_fixture();
@@ -5229,7 +5399,7 @@ mod tests {
             || prepare_cherry_pick(&ctx, &workspace.id, &selected.id, &source.to_string());
 
         let plan = prepare().unwrap();
-        let new_tip = cherry_pick_prepared(&ctx, &plan).unwrap();
+        let new_tip = rewrite_prepared(&ctx, &plan).unwrap();
         let result = repo.find_commit(new_tip.parse().unwrap()).unwrap();
         let original = repo.find_commit(source).unwrap();
         assert_ne!(result.id(), source);
@@ -5260,7 +5430,7 @@ mod tests {
 
         let index = fs::read(repo.path().join("index")).unwrap();
         assert_eq!(
-            cherry_pick_prepared(&ctx, &prepare().unwrap())
+            rewrite_prepared(&ctx, &prepare().unwrap())
                 .unwrap_err()
                 .code(),
             codes::git::CHERRY_PICK_NO_CHANGES
@@ -5270,7 +5440,7 @@ mod tests {
         repo.set_head_detached(base).unwrap();
         repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
             .unwrap();
-        let detached = cherry_pick_prepared(&ctx, &prepare().unwrap()).unwrap();
+        let detached = rewrite_prepared(&ctx, &prepare().unwrap()).unwrap();
         assert!(repo.head_detached().unwrap());
         assert_eq!(repo.refname_to_id("HEAD").unwrap().to_string(), detached);
         assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), result.id());
@@ -5307,7 +5477,7 @@ mod tests {
             &source.to_string(),
         )
         .unwrap();
-        let linked_result = cherry_pick_prepared(&ctx, &linked_plan).unwrap();
+        let linked_result = rewrite_prepared(&ctx, &linked_plan).unwrap();
         assert_eq!(
             linked_repo.refname_to_id("HEAD").unwrap().to_string(),
             linked_result
@@ -5339,8 +5509,8 @@ mod tests {
 
     #[test]
     fn prepared_cherry_pick_rejects_dirty_conflicted_and_stale_destinations() {
-        use crate::application::branch_checkout::cherry_pick::{
-            cherry_pick_prepared, prepare_cherry_pick,
+        use crate::application::branch_checkout::commit_rewrite::{
+            prepare_cherry_pick, rewrite_prepared,
         };
         use crate::infrastructure::git::test_helpers::{make_commit, write_and_stage};
 
@@ -5361,7 +5531,7 @@ mod tests {
         ] {
             let lock = repo.path().join(name);
             fs::write(&lock, b"other writer").unwrap();
-            assert!(cherry_pick_prepared(&ctx, &plan).is_err(), "{name}");
+            assert!(rewrite_prepared(&ctx, &plan).is_err(), "{name}");
             assert_eq!(fs::read(&lock).unwrap(), b"other writer");
             fs::remove_file(lock).unwrap();
             assert!(!path.join("file1.txt").exists());
@@ -5372,7 +5542,7 @@ mod tests {
         let merge_marker = format!("{source}\n");
         fs::write(&merge_head, &merge_marker).unwrap();
         assert_eq!(
-            cherry_pick_prepared(&ctx, &plan).unwrap_err().code(),
+            rewrite_prepared(&ctx, &plan).unwrap_err().code(),
             codes::git::CHERRY_PICK_BLOCKED
         );
         assert_eq!(fs::read_to_string(&merge_head).unwrap(), merge_marker);
@@ -5383,7 +5553,7 @@ mod tests {
         fs::write(sequencer.join("todo"), &todo).unwrap();
         assert_eq!(repo.state(), git2::RepositoryState::Clean);
         assert_eq!(
-            cherry_pick_prepared(&ctx, &plan).unwrap_err().code(),
+            rewrite_prepared(&ctx, &plan).unwrap_err().code(),
             codes::git::CHERRY_PICK_BLOCKED
         );
         assert_eq!(fs::read_to_string(sequencer.join("todo")).unwrap(), todo);
@@ -5394,7 +5564,7 @@ mod tests {
         let ignored = path.join("file1.txt");
         fs::write(&ignored, b"ignored bytes\n").unwrap();
         assert_eq!(
-            cherry_pick_prepared(&ctx, &plan).unwrap_err().code(),
+            rewrite_prepared(&ctx, &plan).unwrap_err().code(),
             codes::git::CHECKOUT_PROTECTED_PATH
         );
         assert_eq!(fs::read(&ignored).unwrap(), b"ignored bytes\n");
@@ -5406,7 +5576,7 @@ mod tests {
         stage_paths_for_checkout_fixture(&repo, "file0.txt");
         let index = fs::read(repo.path().join("index")).unwrap();
         assert_eq!(
-            cherry_pick_prepared(&ctx, &plan).unwrap_err().code(),
+            rewrite_prepared(&ctx, &plan).unwrap_err().code(),
             codes::git::DIRTY_WORKTREE
         );
         assert_eq!(fs::read(&dirty).unwrap(), b"existing work\n");
@@ -5420,13 +5590,13 @@ mod tests {
         repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
             .unwrap();
         assert_eq!(
-            cherry_pick_prepared(&ctx, &plan).unwrap_err().code(),
+            rewrite_prepared(&ctx, &plan).unwrap_err().code(),
             codes::git::CHERRY_PICK_TARGET_CHANGED
         );
         drop(plan);
         let plan = prepare().unwrap();
         let index = fs::read(repo.path().join("index")).unwrap();
-        let error = cherry_pick_prepared(&ctx, &plan).unwrap_err();
+        let error = rewrite_prepared(&ctx, &plan).unwrap_err();
         assert_eq!(error.code(), codes::git::CHERRY_PICK_CONFLICTS);
         assert!(error.to_string().contains("file1.txt"));
         assert_eq!(
@@ -5442,7 +5612,7 @@ mod tests {
 
         repo.set_head_detached(destination).unwrap();
         assert_eq!(
-            cherry_pick_prepared(&ctx, &plan).unwrap_err().code(),
+            rewrite_prepared(&ctx, &plan).unwrap_err().code(),
             codes::git::CHERRY_PICK_TARGET_CHANGED
         );
         assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), destination);
@@ -5453,8 +5623,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn prepared_cherry_pick_keeps_git_metadata_inside_the_confirmed_repository() {
-        use crate::application::branch_checkout::cherry_pick::{
-            cherry_pick_prepared, prepare_cherry_pick,
+        use crate::application::branch_checkout::commit_rewrite::{
+            prepare_cherry_pick, rewrite_prepared,
         };
         use std::os::unix::fs::symlink;
 
@@ -5476,7 +5646,7 @@ mod tests {
             fs::remove_file(&local).unwrap();
             symlink(&foreign, &local).unwrap();
             assert_eq!(
-                cherry_pick_prepared(&ctx, &plan).unwrap_err().code(),
+                rewrite_prepared(&ctx, &plan).unwrap_err().code(),
                 codes::git::FS_ERROR
             );
             assert!(fs::symlink_metadata(&local).unwrap().is_symlink());
@@ -5503,8 +5673,8 @@ mod tests {
 
     #[test]
     fn prepared_cherry_pick_records_gitlinks_without_changing_the_submodule_worktree() {
-        use crate::application::branch_checkout::cherry_pick::{
-            cherry_pick_prepared, prepare_cherry_pick,
+        use crate::application::branch_checkout::commit_rewrite::{
+            prepare_cherry_pick, rewrite_prepared,
         };
         use crate::infrastructure::git::test_helpers::{make_commit, write_and_stage};
         use std::path::Path;
@@ -5574,7 +5744,7 @@ mod tests {
                 .unwrap();
             let plan = prepare_cherry_pick(&ctx, &workspace.id, &selected.id, &source.to_string())
                 .unwrap();
-            cherry_pick_prepared(&ctx, &plan).unwrap();
+            rewrite_prepared(&ctx, &plan).unwrap();
             let new_head = repo.head().unwrap().peel_to_commit().unwrap();
             assert_eq!(new_head.parent_id(0).unwrap(), base);
             assert_eq!(new_head.tree_id(), target_tree);
@@ -5605,19 +5775,19 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn prepared_cherry_pick_recovers_after_a_reflog_io_failure() {
-        use crate::application::branch_checkout::cherry_pick::{
-            cherry_pick_prepared, prepare_cherry_pick,
+    fn prepared_rewrite_recovers_after_a_reflog_io_failure() {
+        use crate::application::branch_checkout::commit_rewrite::{
+            prepare_cherry_pick, prepare_revert, rewrite_prepared,
         };
 
-        const CHILD: &str = "GITWAVE_CHERRY_PICK_FILE_LIMIT_CHILD";
+        const CHILD: &str = "GITWAVE_REWRITE_FILE_LIMIT_CHILD";
         if std::env::var_os(CHILD).is_none() {
             let outcome = std::process::Command::new("sh")
                 .args(["-c", "ulimit -f 16 && trap '' XFSZ && exec \"$@\"", "sh"])
                 .arg(std::env::current_exe().unwrap())
                 .args([
                     "--exact",
-                    "application::use_cases::tests::prepared_cherry_pick_recovers_after_a_reflog_io_failure",
+                    "application::use_cases::tests::prepared_rewrite_recovers_after_a_reflog_io_failure",
                     "--nocapture",
                 ])
                 .env(CHILD, "1")
@@ -5653,20 +5823,25 @@ mod tests {
         let index = repo.path().join("index");
         let prior_index = fs::read(&index).unwrap();
         let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Cherry-pick log failure".into()).unwrap();
+        let workspace = create_workspace(&ctx, "Rewrite log failure".into()).unwrap();
         let selected =
             add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
-        let plan =
-            prepare_cherry_pick(&ctx, &workspace.id, &selected.id, &source.to_string()).unwrap();
-        let error = cherry_pick_prepared(&ctx, &plan).unwrap_err();
-        assert!(error.to_string().contains("File too large"), "{error}");
-        assert_eq!(fs::read(log).unwrap(), prior_head_log);
-        assert_eq!(fs::read(branch_log).unwrap(), prior_branch_log);
-        assert_eq!(fs::read(index).unwrap(), prior_index);
-        assert_eq!(repo.refname_to_id("HEAD").unwrap(), base);
-        assert!(!path.join("file1.txt").exists());
-        assert!(repo.statuses(None).unwrap().is_empty());
-        drop((plan, repo));
+        let source = source.to_string();
+        // Cherry-pick adds file1. Revert has an empty result because file1 is already absent.
+        for plan in [
+            prepare_cherry_pick(&ctx, &workspace.id, &selected.id, &source).unwrap(),
+            prepare_revert(&ctx, &workspace.id, &selected.id, &source).unwrap(),
+        ] {
+            let error = rewrite_prepared(&ctx, &plan).unwrap_err();
+            assert!(error.to_string().contains("File too large"), "{error}");
+            assert_eq!(fs::read(&log).unwrap(), prior_head_log);
+            assert_eq!(fs::read(&branch_log).unwrap(), prior_branch_log);
+            assert_eq!(fs::read(&index).unwrap(), prior_index);
+            assert_eq!(repo.refname_to_id("HEAD").unwrap(), base);
+            assert!(!path.join("file1.txt").exists());
+            assert!(repo.statuses(None).unwrap().is_empty());
+        }
+        drop(repo);
         let _ = fs::remove_dir_all(path);
     }
 

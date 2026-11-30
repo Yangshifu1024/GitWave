@@ -15,7 +15,7 @@ use gitwave_core::{
         branch_checkout::{
             CheckoutChoice, CheckoutOutcome, CheckoutPlan, CheckoutStash, checkout_clean,
             checkout_dirty,
-            cherry_pick::{CherryPickPlan, cherry_pick_prepared},
+            commit_rewrite::{CommitRewritePlan, rewrite_prepared},
             reset::{ResetOutcome, ResetPlan, reset_prepared},
         },
         sync_ops,
@@ -600,7 +600,7 @@ impl RepoView {
 
     pub(crate) fn start_history_cherry_pick(
         &mut self,
-        plan: Arc<CherryPickPlan>,
+        plan: Arc<CommitRewritePlan>,
         cx: &mut Context<Self>,
     ) -> Option<Task<Result<String, AppError>>> {
         if !self.shows_history() || !self.can_save_stash(cx) || !status::begin_quiet_write(cx) {
@@ -612,7 +612,7 @@ impl RepoView {
         let target = self.target.clone();
         Some(
             cx.background_executor()
-                .spawn(async move { cherry_pick_prepared(&target.core, &plan) }),
+                .spawn(async move { rewrite_prepared(&target.core, &plan) }),
         )
     }
 

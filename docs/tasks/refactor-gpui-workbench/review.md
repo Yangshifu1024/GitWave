@@ -996,7 +996,7 @@ Linux v0.12.2 的 detached HEAD 仍可从 History 打开 Cherry-pick 确认框�
 
 ## 第一百二十八步 · 共享 Core 执行 Cherry-pick
 
-确认计划绑定所选 Workspace、仓库、Git 目录、工作树、源提交和当前 HEAD。普通分支、linked worktree 中的当前分支及 detached HEAD 均可作为目标。提交复用源作者和原提交信息，添加来源 OID，并与原版一样写入 `commit: <subject>` 格式的 reflog。暂存区或工作树存在改动时拒绝执行。冲突在内存计算阶段返回路径，空应用返回原版错误。两种情况的索引和工作树均保持原值。[Core 入口](../../../src-tauri/core/src/application/branch_checkout/cherry_pick.rs)
+确认计划绑定所选 Workspace、仓库、Git 目录、工作树、源提交和当前 HEAD。普通分支、linked worktree 中的当前分支及 detached HEAD 均可作为目标。提交复用源作者和原提交信息，添加来源 OID，并与原版一样写入 `commit: <subject>` 格式的 reflog。暂存区或工作树存在改动时拒绝执行。冲突在内存计算阶段返回路径，空应用返回原版错误。两种情况的索引和工作树均保持原值。[Core 入口](../../../src-tauri/core/src/application/branch_checkout/commit_rewrite.rs)
 
 执行阶段持有 HEAD、分支、索引和 reflog 锁，复核当前目标、关联工作树和 Git 操作状态。存在尚未完成的合并或 CLI sequencer 时会拦截并保留操作状态。只有现有 gitlink 的 OID 更新时，超项目提交和索引记录新的指针，子模块的 HEAD 和文件保持原值。普通文件和 gitlink 同时变更时也通过了该夹具。[Core 定向测试](../../../src-tauri/core/src/application/use_cases.rs)
 
@@ -1027,3 +1027,9 @@ Linux v0.12.2 中，撤销 Atlas 一条修改了 `README.md` 首行的提交时�
 Linux v0.12.2 在 detached HEAD 上可通过 History 撤销提交。新提交的父提交是原 detached HEAD，HEAD 仍为分离状态，所有分支和标签引用保留原 OID。若当前分支已撤销同一改动，原版再次确认时仍创建一个新 Revert 提交，且新提交与父提交的树 OID 相同。两次操作均写入正确的来源 OID，退出后工作树干净。[detached HEAD 确认](linux-revert-edge-cases/tauri-detached-revert-confirmation.png) · [detached HEAD 结果](linux-revert-edge-cases/tauri-detached-revert-closed.png) · [重复撤销结果](linux-revert-edge-cases/tauri-no-op-revert-closed.png)
 
 根提交和双父提交都可打开 History 的 Revert 确认框。确认后，根提交报告缺少第一个父提交，双父提交提示需使用显式反向 merge。两种错误都保留确认框，按 Esc 后可见状态栏提示。引用、索引和文件字节均保留原值。四个场景均未留下 Revert 状态，Beacon 与预览数据库保持原值。[根提交状态栏](linux-revert-edge-cases/tauri-root-revert-dismissed.png) · [双父提交状态栏](linux-revert-edge-cases/tauri-merge-revert-dismissed.png) · [回放数据](linux-revert-edge-cases/result.json)
+
+## 第一百三十三步 · 共享 Core 执行 Revert
+
+Revert 复用 Cherry-pick 的确认目标和写入流程。确认计划绑定 Workspace、仓库、工作树、源提交及当前 HEAD。计算阶段沿用原版反向三方 merge 和错误文案，发布阶段锁定引用、索引及 reflog。成功时使用仓库配置的提交者身份，并写入原版的标题和来源 OID。冲突、暂存改动、根提交及双父提交均保留操作前的 Git 状态。[共享执行入口](../../../src-tauri/core/src/application/branch_checkout/commit_rewrite.rs) · [原版计算与文案](../../../src-tauri/core/src/infrastructure/git/revert.rs)
+
+普通分支和 detached HEAD 执行成功。重复撤销时创建新提交，树 OID 和原索引字节保持原值。Linux 文件大小限制测试覆盖修改树的 Cherry-pick 和空 Revert，核对发布失败后两个 reflog、索引、HEAD 及文件状态均恢复。符号分支别名会在准备阶段被拦截，待补齐原版对终端分支的解析行为。本步交付共享 Core，GPUI 的 Revert 入口在后续接入。[Core 测试](../../../src-tauri/core/src/application/use_cases.rs)

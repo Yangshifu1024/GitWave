@@ -126,7 +126,7 @@ impl Changes {
         self.check_paths(repo, source, destination, Some(HashMap::new()), false)
     }
 
-    pub(super) fn guard_cherry_pick_paths(
+    pub(super) fn guard_rewrite_paths(
         &self,
         repo: &Repository,
         source: &Tree<'_>,
