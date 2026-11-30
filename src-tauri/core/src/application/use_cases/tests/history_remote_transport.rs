@@ -88,3 +88,319 @@ async fn incomplete_push_report_keeps_the_local_tracking_ref() {
     drop(repo);
     cleanup(&path);
 }
+
+#[cfg(target_os = "linux")]
+mod http {
+    use super::*;
+    use crate::infrastructure::git::credentials::InlineAuth;
+    use std::{
+        io::Write,
+        path::Path,
+        process::{Command, Stdio},
+    };
+    use tokio::io::{AsyncBufReadExt, BufReader};
+
+    #[derive(Clone, Copy)]
+    enum Case {
+        RewrittenPath,
+        DiscoveryRedirect,
+        PostRedirect,
+        WrongCredentials,
+        Stale,
+        InvalidReport,
+        Complete,
+    }
+
+    struct Request {
+        socket: TcpStream,
+        method: String,
+        path: String,
+        query: String,
+        content_type: String,
+        content_length: usize,
+        authenticated: bool,
+        body: Vec<u8>,
+    }
+
+    async fn request(listener: &TcpListener) -> Request {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut input = BufReader::new(&mut socket);
+        let request_line = read_line(&mut input).await;
+        let mut parts = request_line.split_ascii_whitespace();
+        let method = parts.next().unwrap().to_owned();
+        let route = parts.next().unwrap();
+        let (path, query) = route.split_once('?').unwrap_or((route, ""));
+        let mut content_length = 0;
+        let mut content_type = String::new();
+        let mut authenticated = false;
+        loop {
+            let header = read_line(&mut input).await;
+            if header.is_empty() {
+                break;
+            }
+            let (name, value) = header.split_once(':').unwrap();
+            match name.to_ascii_lowercase().as_str() {
+                "content-length" => content_length = value.trim().parse().unwrap(),
+                "content-type" => content_type = value.trim().to_owned(),
+                "authorization" => authenticated = value.trim() == "Basic Zml4dHVyZTpwYXNz",
+                _ => {}
+            }
+        }
+        let mut body = vec![0; content_length];
+        input.read_exact(&mut body).await.unwrap();
+        Request {
+            socket,
+            method,
+            path: path.to_owned(),
+            query: query.to_owned(),
+            content_type,
+            content_length,
+            authenticated,
+            body,
+        }
+    }
+
+    async fn read_line(input: &mut BufReader<&mut TcpStream>) -> String {
+        let mut line = String::new();
+        assert_ne!(input.read_line(&mut line).await.unwrap(), 0);
+        line.trim_end_matches(['\r', '\n']).to_owned()
+    }
+
+    impl Request {
+        async fn respond(mut self, status: &str, headers: &str, bytes: &[u8]) {
+            let response = format!(
+                "HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n",
+                bytes.len(),
+            );
+            self.socket.write_all(response.as_bytes()).await.unwrap();
+            self.socket.write_all(bytes).await.unwrap();
+        }
+
+        async fn backend(self, root: &Path) {
+            let mut backend = Command::new("git")
+                .arg("http-backend")
+                .env("GIT_PROJECT_ROOT", root)
+                .env("GIT_HTTP_EXPORT_ALL", "1")
+                .env("PATH_INFO", &self.path)
+                .env("QUERY_STRING", &self.query)
+                .env("REQUEST_METHOD", &self.method)
+                .env("CONTENT_TYPE", &self.content_type)
+                .env("CONTENT_LENGTH", self.content_length.to_string())
+                .env("REMOTE_USER", "fixture")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            backend.stdin.take().unwrap().write_all(&self.body).unwrap();
+            let output = backend.wait_with_output().unwrap();
+            assert!(output.status.success());
+            let boundary = output
+                .stdout
+                .windows(4)
+                .position(|bytes| bytes == b"\r\n\r\n")
+                .unwrap();
+            let (headers, body) = output.stdout.split_at(boundary);
+            assert!(!headers.starts_with(b"Status:"), "{headers:?}");
+            let headers = format!("{}\r\n", std::str::from_utf8(headers).unwrap());
+            self.respond("200 OK", &headers, &body[4..]).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn history_smart_http_delete_binds_the_endpoint_and_checks_the_stock_server_result() {
+        let (path, repo, tip, head) = cherry_pick_fixture();
+        let root = tempfile::tempdir().unwrap();
+        let remote_path = root.path().join("selected.git");
+        let remote = git2::build::RepoBuilder::new()
+            .bare(true)
+            .clone(path.to_str().unwrap(), &remote_path)
+            .unwrap();
+        remote.reference(REMOTE_REF, tip, false, "fixture").unwrap();
+        repo.reference(TRACKING_REF, tip, false, "fixture").unwrap();
+        repo.remote("origin", "https://example.invalid/repository")
+            .unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "History HTTP protocol delete".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+
+        for case in [
+            Case::RewrittenPath,
+            Case::DiscoveryRedirect,
+            Case::PostRedirect,
+            Case::WrongCredentials,
+            Case::Stale,
+            Case::InvalidReport,
+            Case::Complete,
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let origin = format!("http://{}", listener.local_addr().unwrap());
+            let repository_path = match case {
+                Case::RewrittenPath => "/directory/%2e%2e/selected.git",
+                Case::Complete => "/selected.git?ignored=legacy",
+                _ => "/selected.git",
+            };
+            let url = format!("{origin}{repository_path}");
+            if matches!(case, Case::Complete) {
+                let mut config = repo.config().unwrap();
+                config.set_str("http.proxy", "http://127.0.0.1:1").unwrap();
+                config
+                    .set_str(&format!("http.{origin}/selected.git.proxy"), "")
+                    .unwrap();
+            }
+            repo.remote_set_pushurl("origin", Some(&url)).unwrap();
+            let plan = prepare_history_network_remote_delete(
+                &ctx,
+                &workspace.id,
+                &selected.id,
+                "origin/candidate",
+                &tip.to_string(),
+            )
+            .unwrap();
+            if matches!(case, Case::Stale) {
+                remote
+                    .reference(REMOTE_REF, head, true, "new remote tip")
+                    .unwrap();
+            }
+            let fixture_root = root.path().to_owned();
+            let server = tokio::spawn(async move {
+                tokio::time::timeout(Duration::from_secs(5), async move {
+                    let no_more_requests = || async {
+                        assert!(tokio::time::timeout(
+                            Duration::from_millis(250),
+                            listener.accept()
+                        )
+                        .await
+                        .is_err());
+                    };
+                    if matches!(case, Case::RewrittenPath) {
+                        no_more_requests().await;
+                        return;
+                    }
+                    let get = request(&listener).await;
+                    assert_eq!(get.method, "GET");
+                    assert_eq!(get.path, "/selected.git/info/refs");
+                    assert_eq!(get.query, "service=git-receive-pack");
+                    match case {
+                        Case::DiscoveryRedirect => {
+                            get.respond(
+                                "302 Found",
+                                "Location: /other.git/info/refs?service=git-receive-pack\r\n",
+                                b"",
+                            )
+                            .await;
+                            no_more_requests().await;
+                            return;
+                        }
+                        Case::WrongCredentials => {
+                            assert!(!get.authenticated);
+                            get.respond(
+                                "401 Unauthorized",
+                                "WWW-Authenticate: Basic realm=\"fixture\"\r\n",
+                                b"",
+                            )
+                            .await;
+                            no_more_requests().await;
+                            return;
+                        }
+                        _ => assert!(get.authenticated),
+                    }
+                    get.backend(&fixture_root).await;
+                    if matches!(case, Case::Stale) {
+                        no_more_requests().await;
+                        return;
+                    }
+                    let post = request(&listener).await;
+                    assert_eq!(post.method, "POST");
+                    assert_eq!(post.path, "/selected.git/git-receive-pack");
+                    assert!(post.query.is_empty());
+                    assert!(post.authenticated);
+                    let command = std::str::from_utf8(&post.body[4..]).unwrap();
+                    assert!(command
+                        .starts_with(&format!("{tip} {} {REMOTE_REF}\0", git2::Oid::ZERO_SHA1)));
+                    assert!(command.ends_with("0000"));
+                    match case {
+                        Case::PostRedirect => {
+                            post.respond(
+                                "307 Temporary Redirect",
+                                "Location: /other.git/git-receive-pack\r\n",
+                                b"",
+                            )
+                            .await;
+                            no_more_requests().await;
+                        }
+                        Case::InvalidReport => {
+                            let report = format!(
+                                "{}{}+000",
+                                packet("unpack ok\n"),
+                                packet(&format!("ok {REMOTE_REF}\n"))
+                            );
+                            post.respond(
+                                "200 OK",
+                                "Content-Type: application/x-git-receive-pack-result\r\n",
+                                report.as_bytes(),
+                            )
+                            .await;
+                        }
+                        _ => post.backend(&fixture_root).await,
+                    }
+                })
+                .await
+                .expect("HTTP Git fixture timed out");
+            });
+            let worker_ctx = ctx.clone();
+            let password = if matches!(case, Case::WrongCredentials) {
+                "wrong"
+            } else {
+                "pass"
+            };
+            let auth = InlineAuth::new("fixture".into(), password.into(), false)
+                .for_remote_origin(origin.clone());
+            let result =
+                tokio::task::spawn_blocking(move || plan.execute(&worker_ctx, None, Some(&auth)))
+                    .await
+                    .unwrap();
+            server.await.unwrap();
+            match case {
+                Case::Stale => {
+                    assert_eq!(
+                        result.unwrap_err().code(),
+                        codes::git::DELETE_REMOTE_CHANGED
+                    );
+                    assert_eq!(remote.refname_to_id(REMOTE_REF).unwrap(), head);
+                    remote
+                        .reference(REMOTE_REF, tip, true, "restored remote")
+                        .unwrap();
+                }
+                Case::WrongCredentials => {
+                    let AppError::Credential { code, params, .. } = result.unwrap_err() else {
+                        panic!("expected an HTTP authentication challenge");
+                    };
+                    assert_eq!(code, codes::git::PUSH_AUTH_FAILED);
+                    assert!(params.contains(&("credential_origin", origin)));
+                    assert_eq!(remote.refname_to_id(REMOTE_REF).unwrap(), tip);
+                }
+                Case::Complete => {
+                    result.unwrap();
+                    assert!(remote.find_reference(REMOTE_REF).is_err());
+                    assert!(repo.find_reference(TRACKING_REF).is_err());
+                    break;
+                }
+                Case::RewrittenPath
+                | Case::DiscoveryRedirect
+                | Case::PostRedirect
+                | Case::InvalidReport => {
+                    assert_eq!(
+                        result.unwrap_err().code(),
+                        codes::git::DELETE_REMOTE_BRANCH_FAILED
+                    );
+                    assert_eq!(remote.refname_to_id(REMOTE_REF).unwrap(), tip);
+                }
+            }
+            assert_eq!(repo.refname_to_id(TRACKING_REF).unwrap(), tip);
+        }
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), head);
+        drop((remote, repo));
+        cleanup(&path);
+    }
+}

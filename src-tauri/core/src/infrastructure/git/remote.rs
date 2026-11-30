@@ -1,5 +1,7 @@
 //! Fetch / push / pull against a named remote (default `origin`).
 
+mod http_delete;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -726,8 +728,8 @@ pub fn delete_remote_branch(
 }
 
 /// Delete exactly the advertised branch. The server checks the old OID
-/// again when it applies the push. Only Git and SSH transports reach this
-/// helper: libgit2 also follows same-host HTTP redirects in `None` mode.
+/// again when it applies the push. HTTP needs a separate transport because
+/// libgit2 follows same-host redirects even in `None` mode.
 pub(crate) fn delete_advertised_remote_branch(
     repo: &Repository,
     remote_name: &str,
@@ -737,6 +739,17 @@ pub(crate) fn delete_advertised_remote_branch(
     cancel: Option<CancelFlag>,
     auth: Option<&InlineAuth>,
 ) -> Result<()> {
+    if http_credential_origin(push_url).is_some() {
+        return http_delete::delete(
+            repo,
+            remote_name,
+            push_url,
+            reference,
+            expected,
+            cancel,
+            auth,
+        );
+    }
     let changed = || {
         AppError::version_conflict_with(
             codes::git::DELETE_REMOTE_CHANGED,
@@ -748,9 +761,6 @@ pub(crate) fn delete_advertised_remote_branch(
     // the tracking ref using its own checked transaction.
     let mut remote = repo.remote_anonymous(push_url).map_err(map_git_err)?;
     if effective_push_url(&remote, remote_name)? != push_url {
-        return Err(changed());
-    }
-    if http_credential_origin(push_url).is_some() {
         return Err(changed());
     }
     restrict_auth_origin(auth, None, codes::git::PUSH_AUTH_FAILED)?;

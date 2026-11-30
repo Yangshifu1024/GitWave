@@ -47,7 +47,7 @@ keyring = { version = "3", default-features = false }
 # `system-proxy` lets reqwest read the OS proxy (Windows registry / macOS
 # SystemConfiguration) as a fallback on top of the env vars injected by
 # infrastructure/proxy.rs — covers formats our own parser rejects.
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "system-proxy"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls", "system-proxy"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 # System proxy probe (F013). Version range matches hyper-util's optional dep

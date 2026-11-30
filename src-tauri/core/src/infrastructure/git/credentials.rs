@@ -469,10 +469,22 @@ impl GitCredentialHelper {
         self.fill.lock().ok()?.answer.clone()
     }
 
+    pub(super) fn user_pass(&self) -> std::result::Result<(String, String), git2::Error> {
+        let Ok(mut gate) = self.fill.lock() else {
+            return Err(auth_error("credential fill state poisoned"));
+        };
+        match gate.take(
+            |url| query_helper(url, self.cancel.as_deref()),
+            remember_vault,
+            &self.url,
+        ) {
+            Fill::Answer(pair) => Ok(pair),
+            Fill::AlreadyQueried => Err(auth_error("credentials rejected by the remote")),
+            Fill::Empty => Err(auth_error("no credentials available")),
+        }
+    }
+
     fn build_callbacks(&self) -> RemoteCallbacks<'_> {
-        let url = self.url.clone();
-        let gate = Arc::clone(&self.fill);
-        let cancel = self.cancel.clone();
         let mut cb = RemoteCallbacks::new();
         cb.credentials(move |_url, username_from_url, allowed_types| {
             if allowed_types.contains(CredentialType::SSH_KEY) {
@@ -482,29 +494,8 @@ impl GitCredentialHelper {
                 }
             }
             if allowed_types.contains(CredentialType::USER_PASS_PLAINTEXT) {
-                let Ok(mut gate) = gate.lock() else {
-                    return Err(auth_error("credential fill state poisoned"));
-                };
-                match gate.take(
-                    |url| query_helper(url, cancel.as_deref()),
-                    remember_vault,
-                    &url,
-                ) {
-                    Fill::Answer((user, pass)) => {
-                        return Cred::userpass_plaintext(&user, &pass);
-                    }
-                    // The remote rejected the first answer; asking the
-                    // helper again would pop the same prompt.
-                    Fill::AlreadyQueried => {
-                        return Err(auth_error("credentials rejected by the remote"));
-                    }
-                    // Cancelled or absent helper: the HTTPS transports never
-                    // ask for a bare USERNAME (only the ssh one does), so
-                    // surface the auth failure instead of retrying.
-                    Fill::Empty => {
-                        return Err(auth_error("no credentials available"));
-                    }
-                }
+                let (user, pass) = self.user_pass()?;
+                return Cred::userpass_plaintext(&user, &pass);
             }
             if allowed_types.contains(CredentialType::USERNAME) {
                 let user = username_from_url.unwrap_or("anonymous").to_string();

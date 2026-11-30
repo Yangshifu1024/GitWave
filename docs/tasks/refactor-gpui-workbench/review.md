@@ -1225,3 +1225,11 @@ Core 为 `git://` 与 SSH push 地址绑定仓库、图谱跟踪引用和有效 
 本机 HTTP 夹具发现当前 libgit2 在禁止远程重定向的选项下仍会跟随同主机的路径跳转。HTTP(S) 待接入能严格绑定仓库路径的传输。Git 协议按远端公布的分支名和旧 OID 发出删除。标准服务端可能将未公布的符号分支按别名处理，其行为由服务端决定。SSH 实机和 GPUI 菜单回放待执行。
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、500 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
+
+## 第一百五十九步 · History 的 HTTP(S) 远程分支删除
+
+Core 为 HTTP(S) push 地址使用固定仓库路径，从同一端点读取分支公布的 OID 并提交删除。仓库发现与删除请求均禁用跳转和自动重发，能改变原始仓库路径的 URL 改写在发出请求前拦截。收到有效的完整 Git 回执后沿用工作树保护清理跟踪引用。HTTP 传输接入 Git 路径级代理配置及原生凭据提供方，Basic 认证可使用系统凭据或输入的用户名和令牌。[执行入口](../../../src-tauri/core/src/infrastructure/git/remote/http_delete.rs) · [凭据提供方](../../../src-tauri/core/src/infrastructure/git/credentials.rs)
+
+Linux 本机使用标准 `git http-backend` 回放七种情况。可规范化到其他路径的 URL 不产生请求。发现阶段和写入阶段的同主机跳转均被拦截。错误凭据返回绑定原地址的认证请求。远程引用变化时只有仓库发现请求。错误包长度不会被识别为完整回执。成功场景同时验证路径级代理覆盖、实际远端引用删除及本地跟踪引用清理。只在处理写请求时挑战认证的服务端会返回认证提示，应用重试仍需沿用原确认计划。外部 HTTPS、公司认证方式及图谱入口的桌面回放待验。[自动化回放](../../../src-tauri/core/src/application/use_cases/tests/history_remote_transport.rs)
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、501 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。

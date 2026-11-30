@@ -141,7 +141,7 @@ impl HistoryNetworkDeletePlan {
 fn is_network_url(url: &str) -> bool {
     if url.contains("://") {
         return reqwest::Url::parse(url).is_ok_and(|parsed| {
-            parsed.host().is_some() && matches!(parsed.scheme(), "ssh" | "git")
+            parsed.host().is_some() && matches!(parsed.scheme(), "http" | "https" | "ssh" | "git")
         });
     }
     // Git's SCP-like SSH forms, including bracketed IPv6. A one-character
