@@ -27,7 +27,7 @@ pub fn icon(name: &str, size: f32) -> impl IntoElement + use<> {
     svg()
         .path(format!("icons/{name}.svg"))
         .size(px(size))
-        .text_color(rgb(0x55555b))
+        .text_color(rgb(crate::palette::text_secondary()))
 }
 
 // HTML uses the document's LTR paragraph direction even when a subject begins
@@ -573,7 +573,7 @@ impl History {
                                 .flex_none()
                                 .font(crate::fonts::mono())
                                 .text_size(px(11.))
-                                .text_color(rgb(0x85858b))
+                                .text_color(rgb(crate::palette::text_muted()))
                                 .child(short_sha),
                         )
                     })
@@ -591,7 +591,7 @@ impl History {
                                 .flex_none()
                                 .truncate()
                                 .text_size(px(11.))
-                                .text_color(rgb(0x85858b))
+                                .text_color(rgb(crate::palette::text_muted()))
                                 .when(show_tooltips, |label| {
                                     label.tooltip({
                                         let author = author.clone();
@@ -614,7 +614,7 @@ impl History {
                                 .truncate()
                                 .text_right()
                                 .text_size(px(11.))
-                                .text_color(rgb(0x85858b))
+                                .text_color(rgb(crate::palette::text_muted()))
                                 .when(show_tooltips, |label| {
                                     label.tooltip({
                                         let date = date.clone();
@@ -752,7 +752,7 @@ impl History {
             .text_center()
             .text_size(px(10.))
             .line_height(px(12.5))
-            .text_color(rgb(0x85858b))
+            .text_color(rgb(crate::palette::text_muted()))
             .child(text)
     }
 
@@ -782,7 +782,11 @@ impl History {
                         .font_weight(FontWeight::MEDIUM)
                         .child(title),
                 )
-                .child(div().text_color(rgb(0x55555b)).child(description))
+                .child(
+                    div()
+                        .text_color(rgb(crate::palette::text_secondary()))
+                        .child(description),
+                )
                 .into_any_element();
         };
         div()
@@ -911,7 +915,7 @@ impl History {
             .gap_1()
             .border_b_1()
             .border_color(rgb(0xdbdbdd))
-            .text_color(rgb(0x55555b))
+            .text_color(rgb(crate::palette::text_secondary()))
             .child(
                 div()
                     .min_w_0()
@@ -1098,7 +1102,7 @@ impl Render for History {
                         .items_center()
                         .justify_center()
                         .text_size(px(14.))
-                        .text_color(rgb(0x85858b))
+                        .text_color(rgb(crate::palette::text_muted()))
                         .child(
                             div()
                                 .id("history-state")

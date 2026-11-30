@@ -22,7 +22,7 @@ pub(super) fn parse(value: &str) -> (Vec<Hunk>, Vec<TextDecoration>) {
         let style = if ours || theirs {
             Some(marker_style(0xff383c))
         } else if is_marker(line, "|||||||") || matches!(line, "=======" | "=======\r") {
-            Some(marker_style(0x55555b))
+            Some(marker_style(crate::palette::text_secondary()))
         } else {
             start.map(|_| HighlightStyle {
                 background_color: Some(rgb(0xffe7e8).into()),
@@ -89,7 +89,10 @@ mod tests {
             decorations[1].style.background_color,
             Some(rgb(0xffe7e8).into())
         );
-        assert_eq!(decorations[3].style.color, Some(rgb(0x55555b).into()));
+        assert_eq!(
+            decorations[3].style.color,
+            Some(rgb(crate::palette::text_secondary()).into())
+        );
         assert_eq!(&value[decorations[6].range.clone()], "👋");
     }
 }

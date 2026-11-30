@@ -312,7 +312,7 @@ impl Render for Editor {
                                 .top_2()
                                 .left(px(10.))
                                 .text_size(px(14.))
-                                .text_color(rgb(0x85858b))
+                                .text_color(rgb(crate::palette::text_muted()))
                                 .child(locale::label("Loading…", "正在加载…")),
                         )
                     })

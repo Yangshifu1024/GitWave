@@ -130,7 +130,11 @@ fn metric(key: &'static str, value: String, warning: bool, detail: Option<&'stat
         .child(
             div()
                 .flex_none()
-                .text_color(rgb(if warning { 0xf5a524 } else { 0x85858b }))
+                .text_color(rgb(if warning {
+                    0xf5a524
+                } else {
+                    crate::palette::text_muted()
+                }))
                 .child(label),
         )
         .child(
@@ -142,7 +146,11 @@ fn metric(key: &'static str, value: String, warning: bool, detail: Option<&'stat
                 .min_w_0()
                 .truncate()
                 .text_right()
-                .text_color(rgb(if warning { 0xf5a524 } else { 0x55555b }))
+                .text_color(rgb(if warning {
+                    0xf5a524
+                } else {
+                    crate::palette::text_secondary()
+                }))
                 .when(warning, |d| d.font_weight(FontWeight::MEDIUM))
                 .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
                 .child(value),
@@ -271,7 +279,7 @@ impl Render for Panel {
             .items_center()
             .gap_2()
             .text_size(px(12.))
-            .text_color(rgb(0x55555b))
+            .text_color(rgb(crate::palette::text_secondary()))
             .child(crate::history::icon("activity", 14.))
             .child(div().flex_none().child(title))
             .child(
@@ -285,7 +293,7 @@ impl Render for Panel {
                     .text_color(rgb(if residue.is_some() {
                         0xff383c
                     } else {
-                        0x85858b
+                        crate::palette::text_muted()
                     }))
                     .when_some(residue, |d, r| {
                         let detail = r.conflict_residue.join(", ");
@@ -301,7 +309,7 @@ impl Render for Panel {
                         "icons/chevron-down.svg"
                     })
                     .size(px(12.))
-                    .text_color(rgb(0x85858b)),
+                    .text_color(rgb(crate::palette::text_muted())),
             )
             .on_click(cx.listener(|panel, _, _, cx| {
                 panel.expanded = !panel.expanded;
@@ -319,7 +327,7 @@ impl Render for Panel {
                         .py_1()
                         .italic()
                         .text_size(px(12.))
-                        .text_color(rgb(0x85858b))
+                        .text_color(rgb(crate::palette::text_muted()))
                         .child(text("measuring")),
                 ),
             })

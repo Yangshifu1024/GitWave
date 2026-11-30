@@ -620,7 +620,7 @@ impl Render for Panel {
                                 .py_1()
                                 .text_size(px(12.))
                                 .italic()
-                                .text_color(rgb(0x55555b))
+                                .text_color(rgb(crate::palette::text_secondary()))
                                 .child(locale::submodule("", "empty")),
                         )
                     })
@@ -679,7 +679,7 @@ fn submodule_row(
                         .gap_1()
                         .min_w_0()
                         .text_size(px(11.))
-                        .text_color(rgb(0x55555b))
+                        .text_color(rgb(crate::palette::text_secondary()))
                         .when(initialized, |line| {
                             line.child(icon(
                                 if in_sync {

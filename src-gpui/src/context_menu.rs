@@ -381,7 +381,11 @@ impl<const N: usize> Menu<N> {
                     self.root.clone()
                 };
                 let submenu_label = item.label.clone();
-                let color = rgb(if item.dangerous { 0xff3737 } else { 0x1b1b1d });
+                let color = rgb(if item.dangerous {
+                    0xff3737
+                } else {
+                    crate::palette::text_primary()
+                });
                 let separator = item.separator_before.then(|| {
                     div()
                         .mx(separator_inset)

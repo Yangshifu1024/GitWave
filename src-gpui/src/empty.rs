@@ -42,7 +42,7 @@ fn prompt(title: &'static str, description: &'static str, folder: bool) -> Div {
                         .max_w(px(320.))
                         .text_size(px(12.))
                         .line_height(px(16.))
-                        .text_color(rgb(0x55555b))
+                        .text_color(rgb(crate::palette::text_secondary()))
                         .child(description),
                 ),
         )
@@ -112,7 +112,7 @@ pub(crate) fn section_title(text: &'static str) -> Div {
         .px_3()
         .text_size(px(11.))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(0x55555b))
+        .text_color(rgb(crate::palette::text_secondary()))
         .child(text)
 }
 
@@ -142,8 +142,11 @@ pub(crate) fn disclosure(
                     .px_3()
                     .text_size(px(11.))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(0x55555b))
-                    .hover(|d| d.bg(rgb(0xf4f4f5)).text_color(rgb(0x1b1b1d)))
+                    .text_color(rgb(crate::palette::text_secondary()))
+                    .hover(|d| {
+                        d.bg(rgb(0xf4f4f5))
+                            .text_color(rgb(crate::palette::text_primary()))
+                    })
                     .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
                     .child(text)
                     .on_click(click),
@@ -191,7 +194,7 @@ fn repository_sections(view: &Workbench, cx: &Context<Workbench>) -> Stateful<Di
                             .text_center()
                             .text_size(px(14.))
                             .line_height(px(20.))
-                            .text_color(rgb(0x85858b))
+                            .text_color(rgb(crate::palette::text_muted()))
                             .child(label(
                                 "Select a repository to view branches",
                                 "选择仓库以查看分支",

@@ -289,7 +289,7 @@ impl Panel {
                 .items_center()
                 .justify_center()
                 .text_size(px(14.))
-                .text_color(rgb(0x85858b))
+                .text_color(rgb(crate::palette::text_muted()))
                 .child(message)
                 .into_any_element();
         };
@@ -454,7 +454,7 @@ impl Panel {
                                         .text_size(px(10.))
                                         .line_height(px(11.))
                                         .mb_1()
-                                        .text_color(rgb(0x85858b))
+                                        .text_color(rgb(crate::palette::text_muted()))
                                         .child(text(label).to_uppercase()),
                                 )
                                 .child(
@@ -512,7 +512,7 @@ impl Panel {
                                             .id("conflict-explanation-heading")
                                             .role(Role::Heading)
                                             .mb_2()
-                                            .text_color(rgb(0x55555b))
+                                            .text_color(rgb(crate::palette::text_secondary()))
                                             .font_weight(FontWeight::MEDIUM)
                                             .child(text("explainHeading")),
                                     )
@@ -583,14 +583,14 @@ impl Render for Panel {
             .children(self.resolved.iter().map(|path| {
                 div()
                     .p_2()
-                    .text_color(rgb(0x85858b))
+                    .text_color(rgb(crate::palette::text_muted()))
                     .child(text("marked").replace("{{path}}", path))
             }))
             .when(self.snapshot.files.is_empty(), |list| {
                 list.child(
                     div()
                         .p_3()
-                        .text_color(rgb(0x85858b))
+                        .text_color(rgb(crate::palette::text_muted()))
                         .child(text("emptyList")),
                 )
             })

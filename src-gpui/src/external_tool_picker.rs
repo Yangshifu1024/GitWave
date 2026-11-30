@@ -307,7 +307,7 @@ fn tool_menu(
                     .child(name.clone())
                     .child(
                         div()
-                            .text_color(rgb(0x55555b))
+                            .text_color(rgb(crate::palette::text_secondary()))
                             .child(locale::workspace("toolCurrent")),
                     )
             })

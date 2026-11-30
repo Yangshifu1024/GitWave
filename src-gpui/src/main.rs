@@ -609,8 +609,12 @@ fn toolbar_button(
         .items_center()
         .gap(px(6.))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(0x55555b))
-        .hover(|button| button.bg(rgb(0xdfdfdf)).text_color(rgb(0x1b1b1d)))
+        .text_color(rgb(crate::palette::text_secondary()))
+        .hover(|button| {
+            button
+                .bg(rgb(0xdfdfdf))
+                .text_color(rgb(crate::palette::text_primary()))
+        })
         .focus_visible(|button| button.bg(rgb(0xdbeaf7)))
         .child(history::icon(glyph, 14.))
         .when(!label.is_empty(), |button| button.child(label))
@@ -894,7 +898,7 @@ impl Render for Workbench {
             .text_left()
             .text_size(px(text_size))
             .when_some(sans_font, |root, name| root.font(crate::fonts::sans(&name)))
-            .text_color(rgb(0x1b1b1d))
+            .text_color(rgb(crate::palette::text_primary()))
             .child(title_bar)
             .children(merge_banner)
             .children(rebase_controls)

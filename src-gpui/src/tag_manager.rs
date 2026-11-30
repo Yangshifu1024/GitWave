@@ -508,7 +508,7 @@ impl Render for Manager {
                         .text_size(px(12.))
                         .line_height(px(16.))
                         .italic()
-                        .text_color(rgb(0x85858b))
+                        .text_color(rgb(crate::palette::text_muted()))
                         .child(tag("none")),
                 )
             })
@@ -575,7 +575,7 @@ impl Render for Manager {
                                                 info.name
                                             )))
                                             .flex_none()
-                                            .text_color(rgb(0x85858b))
+                                            .text_color(rgb(crate::palette::text_muted()))
                                             .child(tag("annotated"))
                                             .tooltip(move |w, cx| {
                                                 Tooltip::new(annotation.clone()).build(w, cx)

@@ -1144,7 +1144,11 @@ impl Panel {
         folder: bool,
         cx: &Context<Self>,
     ) -> Button {
-        let color = if folder { rgb(0x55555b) } else { rgb(0x85858b) };
+        let color = if folder {
+            rgb(crate::palette::text_secondary())
+        } else {
+            rgb(crate::palette::text_muted())
+        };
         let accessible_label = format!("{label} ({count})");
         Button::new(SharedString::from(format!("branch-group/{key}")))
             .accessibility_label(accessible_label)
@@ -1164,7 +1168,7 @@ impl Panel {
             .text_size(px(11.))
             .line_height(px(16.))
             .text_color(color)
-            .hover(|button| button.text_color(rgb(0x1b1b1d)))
+            .hover(|button| button.text_color(rgb(crate::palette::text_primary())))
             .focus_visible(|button| button.bg(rgb(0xdbeaf7)))
             .child(
                 svg()
@@ -1191,7 +1195,7 @@ impl Panel {
             .child(
                 div()
                     .flex_none()
-                    .text_color(rgb(0x85858b))
+                    .text_color(rgb(crate::palette::text_muted()))
                     .child(format!("({count})")),
             )
             .on_click(cx.listener(move |panel, _, _, cx| {
@@ -1276,9 +1280,9 @@ impl Panel {
                     .size(px(14.))
                     .flex_none()
                     .text_color(if kind == BranchKind::Local {
-                        rgb(0x55555b)
+                        rgb(crate::palette::text_secondary())
                     } else {
-                        rgb(0x85858b)
+                        rgb(crate::palette::text_muted())
                     }),
             )
             .child(
@@ -1300,9 +1304,9 @@ impl Panel {
                                 name.font_weight(FontWeight::MEDIUM)
                             })
                             .text_color(if selected || branch.is_current {
-                                rgb(0x1b1b1d)
+                                rgb(crate::palette::text_primary())
                             } else {
-                                rgb(0x55555b)
+                                rgb(crate::palette::text_secondary())
                             })
                             .child(display.to_owned()),
                     )
@@ -1449,7 +1453,7 @@ fn metadata(branch: &BranchInfo, tooltips: bool) -> Stateful<Div> {
         .min_w_0()
         .text_size(px(11.))
         .line_height(px(16.))
-        .text_color(rgb(0x85858b));
+        .text_color(rgb(crate::palette::text_muted()));
     if let Some(upstream) = &branch.upstream {
         let tooltip = upstream.clone();
         element = element
@@ -1461,7 +1465,7 @@ fn metadata(branch: &BranchInfo, tooltips: bool) -> Stateful<Div> {
                     .path("icons/arrow-right.svg")
                     .size(px(10.))
                     .flex_none()
-                    .text_color(rgb(0x85858b)),
+                    .text_color(rgb(crate::palette::text_muted())),
             )
             .child(div().min_w_0().truncate().child(upstream.clone()));
     } else if !branch.last_commit_sha.is_empty() {
@@ -1576,7 +1580,7 @@ impl Render for Panel {
                                         .py_6()
                                         .text_center()
                                         .text_size(px(14.))
-                                        .text_color(rgb(0x85858b))
+                                        .text_color(rgb(crate::palette::text_muted()))
                                         .child(locale::branches("list.empty")),
                                 )
                             }

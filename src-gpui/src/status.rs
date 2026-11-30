@@ -247,7 +247,7 @@ pub fn footer(branch: Option<&str>, cx: &App) -> impl IntoElement + use<> {
                         .unwrap_or_else(|| label("No repository selected", "未选择仓库"))
                         .to_owned(),
                 ),
-                rgb(0x85858b),
+                rgb(crate::palette::text_muted()),
             )
         })
     };
@@ -339,7 +339,7 @@ pub fn footer(branch: Option<&str>, cx: &App) -> impl IntoElement + use<> {
                             .items_center()
                             .justify_center()
                             .cursor_pointer()
-                            .text_color(rgb(0x85858b))
+                            .text_color(rgb(crate::palette::text_muted()))
                             .hover(|button| {
                                 button
                                     .bg(rgb(0xc53e51).opacity(0.1))
@@ -349,7 +349,7 @@ pub fn footer(branch: Option<&str>, cx: &App) -> impl IntoElement + use<> {
                                 svg()
                                     .path("icons/x.svg")
                                     .size(px(12.))
-                                    .text_color(rgb(0x85858b)),
+                                    .text_color(rgb(crate::palette::text_muted())),
                             )
                             .on_click(move |_, _, cx| {
                                 flag.store(true, Ordering::Relaxed);
@@ -420,7 +420,7 @@ fn history_dialog(
                 .aria_level(2)
                 .aria_label(title)
                 .mr(px(40.))
-                .text_color(rgb(0x1b1b1d))
+                .text_color(rgb(crate::palette::text_primary()))
                 .text_size(px(15.5))
                 .line_height(px(24.))
                 .font_weight(FontWeight::MEDIUM)
@@ -449,7 +449,7 @@ fn history_dialog(
                     .mt(px(3.))
                     .text_size(px(13.25))
                     .line_height(px(20.))
-                    .text_color(rgb(0x85858b))
+                    .text_color(rgb(crate::palette::text_muted()))
                     .child(empty),
             )
         })

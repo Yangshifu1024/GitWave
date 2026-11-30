@@ -420,7 +420,7 @@ impl Panel {
                                 div()
                                     .text_size(px(10.))
                                     .font(crate::fonts::mono())
-                                    .text_color(rgb(0x85858b))
+                                    .text_color(rgb(crate::palette::text_muted()))
                                     .child(short_oid),
                             ),
                     )

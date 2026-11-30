@@ -182,7 +182,7 @@ impl Render for Search {
                     .tab_stop(true)
                     .h(px(28.))
                     .text_size(px(12.))
-                    .text_color(rgb(0x1b1b1d))
+                    .text_color(rgb(crate::palette::text_primary()))
                     .border_l(px(3.))
                     .border_color(transparent_black())
                     .px_2()
@@ -195,7 +195,7 @@ impl Render for Search {
                     .child(
                         div()
                             .font(crate::fonts::mono())
-                            .text_color(rgb(0x85858b))
+                            .text_color(rgb(crate::palette::text_muted()))
                             .child(short_sha),
                     )
                     .child(
@@ -286,7 +286,7 @@ impl Render for Search {
                 d.child(
                     div()
                         .text_size(px(12.))
-                        .text_color(rgb(0x85858b))
+                        .text_color(rgb(crate::palette::text_muted()))
                         .child(format!(
                             "Searched {} of {} commits",
                             matches.scanned, matches.total

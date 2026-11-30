@@ -270,7 +270,7 @@ impl Render for Panel {
                                     div()
                                         .truncate()
                                         .text_size(px(11.))
-                                        .text_color(rgb(0x55555b))
+                                        .text_color(rgb(crate::palette::text_secondary()))
                                         .child(
                                             entry
                                                 .fetch_url

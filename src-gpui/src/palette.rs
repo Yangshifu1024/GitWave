@@ -45,6 +45,33 @@ const TIDE_CHROME: Chrome = Chrome {
 
 static CHROME: OnceLock<Chrome> = OnceLock::new();
 
+const NATIVE_TEXT: u32 = 0x1b1b1d;
+const NATIVE_TEXT_SECONDARY: u32 = 0x55555b;
+const NATIVE_TEXT_MUTED: u32 = 0x85858b;
+const TIDE_TEXT: u32 = 0x1b2228;
+const TIDE_TEXT_SECONDARY: u32 = 0x4a5560;
+const TIDE_TEXT_MUTED: u32 = 0x7a8692;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Ink {
+    primary: u32,
+    secondary: u32,
+    muted: u32,
+}
+
+const NATIVE_INK: Ink = Ink {
+    primary: NATIVE_TEXT,
+    secondary: NATIVE_TEXT_SECONDARY,
+    muted: NATIVE_TEXT_MUTED,
+};
+const TIDE_INK: Ink = Ink {
+    primary: TIDE_TEXT,
+    secondary: TIDE_TEXT_SECONDARY,
+    muted: TIDE_TEXT_MUTED,
+};
+
+static INK: OnceLock<Ink> = OnceLock::new();
+
 static ACCENT: OnceLock<u32> = OnceLock::new();
 
 pub(crate) fn color(stored: Option<&str>) -> u32 {
@@ -68,9 +95,37 @@ fn chrome(stored: Option<&str>) -> Chrome {
     }
 }
 
+fn ink(stored: Option<&str>) -> Ink {
+    match stored {
+        Some("tide") => TIDE_INK,
+        _ => NATIVE_INK,
+    }
+}
+
 pub(crate) fn use_stored(stored: Option<&str>) {
     let _ = ACCENT.set(color(stored));
     let _ = CHROME.set(chrome(stored));
+    let _ = INK.set(ink(stored));
+}
+
+fn current_ink() -> Ink {
+    *INK.get().unwrap_or(&NATIVE_INK)
+}
+
+pub(crate) fn text_primary() -> u32 {
+    current_ink().primary
+}
+
+pub(crate) fn text_secondary() -> u32 {
+    current_ink().secondary
+}
+
+pub(crate) fn text_muted() -> u32 {
+    current_ink().muted
+}
+
+pub(crate) fn text_muted_rgba(alpha: u32) -> u32 {
+    (text_muted() << 8) | (alpha & 0xff)
 }
 
 fn current_chrome() -> Chrome {
@@ -169,5 +224,29 @@ mod tests {
         assert_eq!(chrome(None), native);
         assert_eq!(chrome(Some("native-blue")), native);
         assert_eq!(chrome(Some("dark")), native);
+    }
+
+    #[test]
+    fn tide_text_uses_the_light_tokens() {
+        assert_eq!(
+            ink(Some("tide")),
+            Ink {
+                primary: 0x1b2228,
+                secondary: 0x4a5560,
+                muted: 0x7a8692,
+            }
+        );
+    }
+
+    #[test]
+    fn native_text_keeps_the_current_ink() {
+        let native = Ink {
+            primary: 0x1b1b1d,
+            secondary: 0x55555b,
+            muted: 0x85858b,
+        };
+        assert_eq!(ink(None), native);
+        assert_eq!(ink(Some("native-blue")), native);
+        assert_eq!(ink(Some("dark")), native);
     }
 }

@@ -76,7 +76,7 @@ pub fn header(
         .gap_x_2()
         .gap_y_1()
         .text_size(px(11.))
-        .text_color(rgb(0x85858b))
+        .text_color(rgb(crate::palette::text_muted()))
         .child(
             div()
                 .id("full-commit-sha")
@@ -90,7 +90,7 @@ pub fn header(
                 .tooltip(move |w, cx| Tooltip::new(email.clone()).build(w, cx))
                 .min_w_0()
                 .truncate()
-                .text_color(rgb(0x55555b))
+                .text_color(rgb(crate::palette::text_secondary()))
                 .child(details.author.clone()),
         )
         .child("·")
@@ -181,7 +181,7 @@ pub fn header(
                     .mt_1()
                     .text_size(px(12.))
                     .line_height(px(20.))
-                    .text_color(rgb(0x55555b))
+                    .text_color(rgb(crate::palette::text_secondary()))
                     .child(body),
             )
         })

@@ -70,7 +70,7 @@ pub fn badge(r: &CommitRef, synced: bool, truncate: bool, accent: bool) -> State
     let color = if accent {
         rgb(crate::palette::accent())
     } else {
-        rgb(0x55555b)
+        rgb(crate::palette::text_secondary())
     };
     div()
         .id(SharedString::from(format!("{icon}/{}", r.name)))
@@ -92,7 +92,7 @@ pub fn badge(r: &CommitRef, synced: bool, truncate: bool, accent: bool) -> State
         .bg(if accent {
             rgba(crate::palette::accent_rgba(0x1a))
         } else {
-            rgba(0x85858b0d)
+            rgba(crate::palette::text_muted_rgba(0x0d))
         })
         .when(accent, |d| d.font_weight(FontWeight::MEDIUM))
         .child(
@@ -190,7 +190,7 @@ pub fn column(refs: Option<&Rc<GraphRefs>>, head: bool, open: &OnContextMenu) ->
             .rounded(px(4.))
             .px_1()
             .text_size(px(11.))
-            .text_color(rgb(0x55555b))
+            .text_color(rgb(crate::palette::text_secondary()))
             .hover(|d| d.bg(rgb(0xf4f4f5)))
             .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
             .child(format!("+{count}"))

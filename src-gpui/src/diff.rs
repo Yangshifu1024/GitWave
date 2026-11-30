@@ -215,7 +215,7 @@ impl Patch {
                     .pr(px(8.))
                     .text_right()
                     .bg(rgb(0xf4f4f5))
-                    .text_color(rgb(0x85858b))
+                    .text_color(rgb(crate::palette::text_muted()))
                     .child(number.map(|n| n.to_string()).unwrap_or_default()),
             )
             .child(div().px(px(8.)).whitespace_nowrap().child(text))
@@ -251,7 +251,7 @@ impl Patch {
                         Row::Header(header) => row
                             .px_2()
                             .bg(rgb(0xf0f0f3))
-                            .text_color(rgb(0x85858b))
+                            .text_color(rgb(crate::palette::text_muted()))
                             .child(header.clone()),
                         Row::Lines { left, right, show } => {
                             if split {

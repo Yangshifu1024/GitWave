@@ -291,7 +291,7 @@ impl Render for Panel {
                         .px_3()
                         .py_1()
                         .text_size(px(12.))
-                        .text_color(rgb(0x55555b))
+                        .text_color(rgb(crate::palette::text_secondary()))
                         .child(locale::worktrees("empty")),
                 )
             })
@@ -336,7 +336,7 @@ fn row(index: usize, entry: &WorktreeInfo, busy: bool, cx: &mut Context<Panel>) 
                     div()
                         .truncate()
                         .text_size(px(10.))
-                        .text_color(rgb(0x55555b))
+                        .text_color(rgb(crate::palette::text_secondary()))
                         .child(path.clone()),
                 ),
         )

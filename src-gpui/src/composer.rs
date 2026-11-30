@@ -160,7 +160,7 @@ pub fn field(draft: &Draft, busy: bool, amending: bool, window: &Window, cx: &Ap
                     .flex_none()
                     .text_right()
                     .text_size(px(12.))
-                    .text_color(rgb(0x85858b))
+                    .text_color(rgb(crate::palette::text_muted()))
                     .child(hint),
             )
         })

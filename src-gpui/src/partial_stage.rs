@@ -292,7 +292,7 @@ impl Render for Panel {
                 div()
                     .truncate()
                     .text_size(px(12.))
-                    .text_color(rgb(0x85858b))
+                    .text_color(rgb(crate::palette::text_muted()))
                     .child(self.path.clone()),
             )
             .when(self.loading, |d| {
@@ -316,7 +316,7 @@ impl Render for Panel {
                                 .w_full()
                                 .text_size(px(14.))
                                 .line_height(px(20.))
-                                .text_color(rgb(0x85858b))
+                                .text_color(rgb(crate::palette::text_muted()))
                                 .child(message),
                         )
                         .child(
@@ -389,7 +389,7 @@ impl Render for Panel {
                                     .font(crate::fonts::mono())
                                     .text_size(px(12.))
                                     .line_height(px(16.))
-                                    .text_color(rgb(0x85858b))
+                                    .text_color(rgb(crate::palette::text_muted()))
                                     .h(px(16.))
                                     .when(change_line(line, raw), |row| {
                                         let check_token = token.clone();

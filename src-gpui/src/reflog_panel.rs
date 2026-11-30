@@ -653,7 +653,7 @@ impl Render for Panel {
                                 .py_1()
                                 .text_size(px(12.))
                                 .italic()
-                                .text_color(rgb(0x55555b))
+                                .text_color(rgb(crate::palette::text_secondary()))
                                 .child(locale::loading()),
                         )
                     })
@@ -666,7 +666,7 @@ impl Render for Panel {
                                     .py_1()
                                     .text_size(px(12.))
                                     .italic()
-                                    .text_color(rgb(0x55555b))
+                                    .text_color(rgb(crate::palette::text_secondary()))
                                     .child(locale::reflog("empty")),
                             )
                         },
@@ -767,14 +767,14 @@ fn reflog_row(
                 .flex_1()
                 .truncate()
                 .text_size(px(11.))
-                .text_color(rgb(0x55555b))
+                .text_color(rgb(crate::palette::text_secondary()))
                 .child(message),
         )
         .child(
             div()
                 .flex_none()
                 .text_size(px(10.))
-                .text_color(rgb(0x85858b))
+                .text_color(rgb(crate::palette::text_muted()))
                 .child(when),
         )
         .into_any_element()
@@ -846,7 +846,7 @@ fn detail(
                 div()
                     .text_size(px(11.))
                     .italic()
-                    .text_color(rgb(0x55555b))
+                    .text_color(rgb(crate::palette::text_secondary()))
                     .child(locale::reflog("thinking")),
             )
         })

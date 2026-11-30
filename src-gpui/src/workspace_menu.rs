@@ -245,7 +245,7 @@ impl Workbench {
             .border_color(rgb(0xcbcbcf))
             .cursor_pointer()
             .text_size(px(12.))
-            .text_color(rgb(0x55555b))
+            .text_color(rgb(crate::palette::text_secondary()))
             .hover(|d| d.bg(rgb(0xdfdfdf)))
             .when(open, |d| d.bg(rgb(0xdfdfdf)))
             .focus_visible(|d| d.border_color(rgb(crate::palette::accent())))
@@ -301,7 +301,7 @@ impl Workbench {
                     .items_center()
                     .text_size(px(12.))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(0x85858b))
+                    .text_color(rgb(crate::palette::text_muted()))
                     .child(title()),
             );
         if self.catalog.workspaces.is_empty() {

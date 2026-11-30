@@ -236,7 +236,7 @@ pub fn dialog_close(focus: &FocusHandle) -> impl IntoElement + use<> {
                     svg()
                         .path("icons/x.svg")
                         .size(px(14.))
-                        .text_color(rgb(0x85858b)),
+                        .text_color(rgb(crate::palette::text_muted())),
                 )
         })
 }

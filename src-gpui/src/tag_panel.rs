@@ -365,7 +365,7 @@ impl Render for DeletePrompt {
                         div()
                             .w(px(64.))
                             .text_size(px(13.))
-                            .text_color(rgb(0x55555b))
+                            .text_color(rgb(crate::palette::text_secondary()))
                             .child(locale::tag_label("title")),
                     )
                     .child(icon("tag", 12.))
@@ -454,7 +454,7 @@ impl Render for Panel {
                                 .px_3()
                                 .py_1()
                                 .text_size(px(12.))
-                                .text_color(rgb(0x55555b))
+                                .text_color(rgb(crate::palette::text_secondary()))
                                 .child(locale::tag_label("empty")),
                         )
                     })
@@ -518,7 +518,7 @@ fn tag_row(
                 .flex_1()
                 .truncate()
                 .text_size(px(12.))
-                .text_color(rgb(0x55555b))
+                .text_color(rgb(crate::palette::text_secondary()))
                 .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
                 .child(name),
         )
@@ -528,7 +528,7 @@ fn tag_row(
                     .flex_none()
                     .font_family("monospace")
                     .text_size(px(11.))
-                    .text_color(rgb(0x85858b))
+                    .text_color(rgb(crate::palette::text_muted()))
                     .child(format!("({short})")),
             )
         })

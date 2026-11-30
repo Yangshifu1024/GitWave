@@ -362,7 +362,11 @@ impl Messages {
             .flex()
             .flex_col()
             .gap_1()
-            .child(div().text_color(rgb(0x55555b)).child(label))
+            .child(
+                div()
+                    .text_color(rgb(crate::palette::text_secondary()))
+                    .child(label),
+            )
             .child(
                 div().rounded(px(6.)).bg(rgb(0xececee)).child(
                     Textarea::new(input)
@@ -374,7 +378,7 @@ impl Messages {
                         .w_full()
                         .font(fonts::mono())
                         .text_size(px(12.))
-                        .text_color(rgb(0x85858b))
+                        .text_color(rgb(crate::palette::text_muted()))
                         .line_height(px(16.)),
                 ),
             )
@@ -425,7 +429,7 @@ impl Render for PreviewDialog {
                 .gap_3()
                 .child(
                     div()
-                        .text_color(rgb(0x55555b))
+                        .text_color(rgb(crate::palette::text_secondary()))
                         .child(messages.counts.clone()),
                 )
                 .child(
@@ -454,7 +458,7 @@ impl Render for PreviewDialog {
                 .text_color(rgb(if self.error.is_some() {
                     0xc53e51
                 } else {
-                    0x85858b
+                    crate::palette::text_muted()
                 }))
                 .child(
                     self.error
@@ -480,7 +484,7 @@ impl Render for PreviewDialog {
                 div()
                     .text_size(px(14.))
                     .line_height(px(20.))
-                    .text_color(rgb(0x55555b))
+                    .text_color(rgb(crate::palette::text_secondary()))
                     .child(locale::ai_preview("description")),
             )
             .child(body)

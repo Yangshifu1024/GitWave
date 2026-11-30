@@ -316,7 +316,7 @@ impl Detail {
                 )
                 .child(
                     div()
-                        .text_color(rgb(0x85858b))
+                        .text_color(rgb(crate::palette::text_muted()))
                         .child(text("detailNoFileSelectedDescription")),
                 )
                 .into_any_element();
@@ -340,7 +340,7 @@ impl Detail {
                         .py_2()
                         .flex_none()
                         .bg(rgb(0xf4f4f5))
-                        .text_color(rgb(0x85858b))
+                        .text_color(rgb(crate::palette::text_muted()))
                         .child(text(if patch.too_large {
                             "tooLarge"
                         } else {
@@ -390,10 +390,14 @@ impl Render for Detail {
             .p_1();
         let empty = match (self.error.as_ref(), self.summary.as_ref()) {
             (Some(error), _) => Some((error.clone(), 0xc53e51)),
-            (_, None) => Some((text("detailLoading").to_owned(), 0x85858b)),
-            (_, Some(summary)) if summary.files.is_empty() => {
-                Some((text("detailEmptyFiles").to_owned(), 0x85858b))
-            }
+            (_, None) => Some((
+                text("detailLoading").to_owned(),
+                crate::palette::text_muted(),
+            )),
+            (_, Some(summary)) if summary.files.is_empty() => Some((
+                text("detailEmptyFiles").to_owned(),
+                crate::palette::text_muted(),
+            )),
             _ => None,
         };
         if let Some((message, color)) = empty {
@@ -428,7 +432,7 @@ impl Render for Detail {
                             .py_2()
                             .border_b_1()
                             .border_color(rgb(0xdbdbdd))
-                            .text_color(rgb(0x85858b))
+                            .text_color(rgb(crate::palette::text_muted()))
                             .child(summary.unwrap_or_default()),
                     )
                     .child(files),
