@@ -516,8 +516,16 @@ impl Settings {
                                 .gap_1()
                                 .rounded(px(8.))
                                 .border_1()
-                                .border_color(rgb(if selected { 0x0088ff } else { 0xdbdbdd }))
-                                .bg(rgb(if selected { 0xe0edf9 } else { 0xeaeaea }))
+                                .border_color(rgb(if selected {
+                                    crate::palette::accent()
+                                } else {
+                                    crate::palette::border_default()
+                                }))
+                                .bg(rgb(if selected {
+                                    0xe0edf9
+                                } else {
+                                    crate::palette::elevated()
+                                }))
                                 .child(icon(glyph, 18.))
                                 .child(text(label))
                                 .on_click(cx.listener(move |view, _, window, cx| {

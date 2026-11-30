@@ -2163,3 +2163,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：History 里还没点提交时，seed 这一行用内容区的底色。点中之后用历史选中色。它叠在历史面板上。档案是 tide 时，面板和画布同色，所以这一行是 `#deeced`。没有这项时，历史面板是 `#f8f8f8`，选中行是 `#dfedf8`，侧栏选中仍是 `#d5e2ef`。这一步点在 seed 行文字右边的空白处，指针再移开。另一次把指针留在这一行上。没有打开行菜单。HEAD 仍是 `eaeb70e`。这一步没有改代码。
 
 结果：空白一段（400,96）–（699,111）。Tide 点之前是 4800 个 `#f4f6f8`，没有 `#deeced`。点之后是 4800 个 `#deeced`。未设置调色板时，点之前是 4800 个 `#f8f8f8`，点之后是 4800 个 `#dfedf8`，这一段里没有 `#d5e2ef`。整窗的 `#d5e2ef` 仍是 14995，`#dfedf8` 从 577 个变成 25280 个。指针留在 Tide 的这一行上时，同一段仍是 4800 个 `#deeced`。HEAD 仍是 `eaeb70e`。分支仍是 main、recovery-eaeb70e、replay-wt。`git tag` 仍是空的。测完已删除这条外观记录。按下态 `#d2d2d4` 没有改。[点之前](linux-tide-history/tide-before.png) · [Tide](linux-tide-history/tide-after.png) · [历史选中色](linux-tide-history/native-after.png) · [指针停在行上](linux-tide-history/tide-hover.png)
+
+## 第二百九十五步 · 浅色 Tide 的代理卡片
+
+场景：设置里打开 Network。Ctrl+, 先到 General，再点侧栏 Network。请求点是 (300, 238)，指针尖端大约在请求点上方 23px，点中的是 Network，选中底色在 y 196–235。然后指针移到 (20, 20)。没有点三张卡片，所以没有写入代理模式。当前是 Follow system，第一张选中，Manual 和 Off 未选中。网页里选中卡片是强调色边加 `bg-accent/5`，未选中卡片只有默认边，底色跟着对话框的抬起色。`accent/5` 没有对应色，选中底色留着原来的 `#e0edf9`。
+
+结果：选中卡片内部空白（413,187）–（595,190）是 732 个像素，改之前和改之后都是 `#e0edf9`，整窗仍是 10098 个。未选中第一张（606,187）–（787,190）是 728 个像素，第二张（798,187）–（980,190）是 732 个。Tide 从 `#eaeaea` 变成 `#eef1f4`，未设置调色板时变成 `#f4f4f5`。顶边 y=179：选中 x=420–588 共 169 个，从 `#0088ff` 变成 Tide `#1a8f8a`、未设置时 `#0485f7`。未选中 x=613–780 共 168 个，x=805–973 共 169 个，从 `#dbdbdd` 变成 Tide `#c5cdd4`、未设置时 `#cbcbcf`。Tide 整窗的 `#eaeaea`、`#0088ff` 和 `#dbdbdd` 都变成 0。`#1a8f8a` 从 3 个变成 433 个，多出来的 430 个是卡片边。`#c5cdd4` 整窗 858 个，等于改之前的 `#dbdbdd`。未设置调色板时，`#eaeaea` 从 21018 个变成 8 个，这 8 个在 y=123–132，不在卡片上。`#dbdbdd` 从 3944 个变成 3086 个，少掉的 858 个是两张未选中卡片的边。`#0485f7` 整窗是 433 个。测完已删除这条外观记录。选中底色仍是 `#e0edf9`。未选中卡片悬停时的强边没有改，指针也没有停在卡片上。按下态 `#d2d2d4` 没有改。[Tide 改之前](linux-tide-proxy/tide-before.png) · [Tide](linux-tide-proxy/tide-after.png) · [未设置改之前](linux-tide-proxy/native-before.png) · [未设置](linux-tide-proxy/native-after.png)
