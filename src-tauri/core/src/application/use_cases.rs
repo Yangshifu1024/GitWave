@@ -7906,6 +7906,56 @@ mod tests {
     }
 
     #[test]
+    fn history_checkout_rejects_local_and_remote_badges_that_no_longer_point_to_their_commit() {
+        use crate::application::branch_checkout::{
+            checkout_clean, prepare_checkout_at_tip, CheckoutPreparation,
+        };
+        use crate::domain::branch::BranchKind;
+
+        let (path, repo, original_tip, base) = cherry_pick_fixture();
+        repo.remote("origin", path.to_str().unwrap()).unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "History checkout badges".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        for (kind, name, full) in [
+            (BranchKind::Local, "pick-source", "refs/heads/pick-source"),
+            (
+                BranchKind::Remote,
+                "origin/pick-remote",
+                "refs/remotes/origin/pick-remote",
+            ),
+        ] {
+            repo.reference(full, original_tip, true, "fixture").unwrap();
+            let prepare = || {
+                prepare_checkout_at_tip(
+                    &ctx,
+                    &workspace.id,
+                    &selected.id,
+                    kind,
+                    name,
+                    &original_tip.to_string(),
+                )
+            };
+            let CheckoutPreparation::Ready(plan) = prepare().unwrap() else {
+                panic!("expected a checkout plan");
+            };
+            repo.reference(full, base, true, "changed outside GitWave")
+                .unwrap();
+            assert_eq!(prepare().unwrap_err().code(), codes::git::CHECKOUT_CHANGED);
+            assert_eq!(
+                checkout_clean(&ctx, &plan).unwrap_err().code(),
+                codes::git::CHECKOUT_CHANGED
+            );
+            assert_eq!(repo.refname_to_id("HEAD").unwrap(), base);
+            assert!(!path.join("file1.txt").exists());
+            assert!(repo.statuses(None).unwrap().is_empty());
+        }
+        drop(repo);
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
     fn prepared_checkout_keeps_its_repo_and_rechecks_changes_and_refs() {
         use crate::application::branch_checkout::{
             checkout_clean, prepare_checkout, CheckoutPreparation,

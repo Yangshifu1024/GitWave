@@ -2,7 +2,10 @@
 
 use super::{History, commit_rewrite_dialog::Operation};
 use crate::{branch_metadata, branch_panel::DialogSource, context_menu, history::icon, locale};
-use gitwave_core::domain::history::CommitSummary;
+use gitwave_core::domain::{
+    branch::BranchKind,
+    history::{CommitRef, CommitRefKind, CommitSummary},
+};
 use gpui_kit::{
     base::{Button, ElementExt},
     component::WindowExt,
@@ -20,6 +23,15 @@ enum Action {
     Rewrite(Operation),
     CopySha,
     CopyInfo,
+    RefCheckout,
+    RefMerge,
+    RefCopyName,
+}
+
+enum RefPopup {
+    Local(context_menu::Menu<3>),
+    Remote(context_menu::Menu<2>),
+    Tag(context_menu::Menu<1>),
 }
 
 enum Popup {
@@ -29,6 +41,10 @@ enum Popup {
         branch: Option<String>,
     },
     More(context_menu::Menu<3>),
+    Reference {
+        reference: CommitRef,
+        menu: RefPopup,
+    },
 }
 
 pub(super) struct CommitMenu {
@@ -53,12 +69,68 @@ fn commit_info_text(commit: &CommitSummary) -> String {
 }
 
 impl History {
+    pub(super) fn ref_context(
+        &self,
+        sha: String,
+        source: FocusHandle,
+        cx: &Context<Self>,
+    ) -> crate::refs::OnContextMenu {
+        let owner = cx.entity().downgrade();
+        Rc::new(move |reference, origin, window, cx| {
+            _ = owner.update(cx, |history, cx| {
+                history.open_ref_menu(sha.clone(), reference, source.clone(), origin, window, cx);
+            });
+        })
+    }
+
     fn menu_available(&self, window: &mut Window, cx: &mut App) -> bool {
         !window.has_active_dialog(cx)
             && self
                 .owner
                 .upgrade()
                 .is_some_and(|owner| owner.read(cx).shows_history())
+    }
+
+    pub(super) fn open_ref_menu(
+        &mut self,
+        sha: String,
+        reference: CommitRef,
+        source: FocusHandle,
+        origin: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.menu_available(window, cx)
+            || !self.commits.iter().any(|commit| {
+                commit.sha == sha
+                    && commit
+                        .refs
+                        .iter()
+                        .any(|item| item.name == reference.name && item.kind == reference.kind)
+            })
+        {
+            return;
+        }
+        self.select(sha.clone(), cx);
+        let menu = match reference.kind {
+            CommitRefKind::LocalBranch => {
+                RefPopup::Local(context_menu::Menu::open(origin, window, cx))
+            }
+            CommitRefKind::RemoteBranch => {
+                RefPopup::Remote(context_menu::Menu::open(origin, window, cx))
+            }
+            CommitRefKind::Tag => RefPopup::Tag(context_menu::Menu::open(origin, window, cx)),
+        };
+        self.show_menu(
+            CommitMenu {
+                sha,
+                subject: String::new(),
+                source,
+                popup: Popup::Reference { reference, menu },
+            },
+            window,
+            cx,
+        );
     }
 
     pub(super) fn open_row_menu(
@@ -188,6 +260,11 @@ impl History {
                     crate::ui::copy_and_report(copy_info, cx);
                 }
             }
+            Action::RefCheckout | Action::RefMerge | Action::RefCopyName => {
+                if let Popup::Reference { reference, .. } = popup {
+                    self.apply_ref_action(action, reference, sha, window, cx);
+                }
+            }
             Action::Tag => {
                 let branches = owner.read(cx).branch_panel();
                 branches.update(cx, |panel, cx| {
@@ -233,10 +310,48 @@ impl History {
         }
     }
 
+    fn apply_ref_action(
+        &mut self,
+        action: Action,
+        reference: CommitRef,
+        sha: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if matches!(action, Action::RefCopyName) {
+            return crate::ui::copy_and_report(reference.name, cx);
+        }
+        let Some(owner) = self.owner.upgrade() else {
+            return;
+        };
+        let name = reference.name;
+        if reference.kind == CommitRefKind::LocalBranch
+            && self.branch.as_deref() == Some(name.as_str())
+        {
+            return;
+        }
+        let panel = owner.read(cx).branch_panel();
+        if matches!(action, Action::RefMerge) {
+            if reference.kind == CommitRefKind::LocalBranch && self.branch.is_some() {
+                panel.update(cx, |panel, cx| panel.open_merge(name, sha, window, cx));
+            }
+        } else {
+            let kind = match reference.kind {
+                CommitRefKind::LocalBranch => BranchKind::Local,
+                CommitRefKind::RemoteBranch => BranchKind::Remote,
+                CommitRefKind::Tag => return,
+            };
+            panel.update(cx, |panel, cx| {
+                panel.checkout(kind, name, DialogSource::History, Some(sha), window, cx);
+            });
+        }
+    }
+
     pub(crate) fn render_commit_menu(
         &self,
         owner: WeakEntity<Self>,
         can_write: bool,
+        rebase_paused: bool,
     ) -> Option<AnyElement> {
         let menu = self.commit_menu.as_ref()?;
         let close_owner = owner.clone();
@@ -265,6 +380,68 @@ impl History {
             ),
         };
         Some(match &menu.popup {
+            Popup::Reference { reference, menu } => {
+                let current = reference.kind == CommitRefKind::LocalBranch
+                    && self.branch.as_deref() == Some(reference.name.as_str());
+                let item = |action, key, icon, enabled, disabled_hint| context_menu::Item {
+                    action,
+                    label: locale::branches(key).into(),
+                    icon,
+                    enabled,
+                    dangerous: false,
+                    disabled_hint,
+                    separator_before: false,
+                };
+                let checkout = item(
+                    Action::RefCheckout,
+                    "menu.checkout",
+                    "git-branch",
+                    can_write && !current,
+                    current.then(|| locale::branches("row.current")),
+                );
+                let copy = item(
+                    Action::RefCopyName,
+                    if reference.kind == CommitRefKind::Tag {
+                        "menu.copyTagName"
+                    } else {
+                        "menu.copyName"
+                    },
+                    "copy",
+                    true,
+                    None,
+                );
+                let label = reference.name.clone().into();
+                match menu {
+                    RefPopup::Local(popup) => popup.render(
+                        "history-local-ref-menu",
+                        label,
+                        [
+                            checkout,
+                            item(
+                                Action::RefMerge,
+                                "menu.mergeIntoCurrent",
+                                "git-merge",
+                                can_write && !rebase_paused && !current && self.branch.is_some(),
+                                (current || self.branch.is_none())
+                                    .then(|| locale::branches("guard.current")),
+                            ),
+                            copy,
+                        ],
+                        close,
+                        apply,
+                    ),
+                    RefPopup::Remote(popup) => popup.render(
+                        "history-remote-ref-menu",
+                        label,
+                        [checkout, copy],
+                        close,
+                        apply,
+                    ),
+                    RefPopup::Tag(popup) => {
+                        popup.render("history-tag-ref-menu", label, [copy], close, apply)
+                    }
+                }
+            }
             Popup::History {
                 menu: popup,
                 branch,

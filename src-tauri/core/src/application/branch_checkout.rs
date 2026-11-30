@@ -174,6 +174,24 @@ pub fn prepare_checkout(
     )
 }
 
+/// A History badge identifies a branch at the displayed commit.
+pub fn prepare_checkout_at_tip(
+    ctx: &AppContext,
+    workspace: &str,
+    repo_id: &str,
+    kind: BranchKind,
+    name: &str,
+    tip: &str,
+) -> Result<CheckoutPreparation> {
+    let expected = Oid::from_str(tip)?;
+    let preparation = prepare_checkout(ctx, workspace, repo_id, kind, name)?;
+    if matches!(&preparation, CheckoutPreparation::Ready(plan) if plan.state.selected_tip != expected)
+    {
+        return Err(checkout_changed());
+    }
+    Ok(preparation)
+}
+
 /// Prepare a checkout of the selected commit without updating any branch ref.
 pub fn prepare_commit_checkout(
     ctx: &AppContext,

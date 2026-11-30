@@ -556,7 +556,11 @@ impl History {
                             })
                             .child(row_text(&commit.message_summary)),
                     )
-                    .child(crate::refs::column(self.refs.get(&sha), head))
+                    .child(crate::refs::column(
+                        self.refs.get(&sha),
+                        head,
+                        &self.ref_context(sha.clone(), source.clone(), cx),
+                    ))
                     .when(width >= rem * 32., |row| {
                         row.child(
                             div()

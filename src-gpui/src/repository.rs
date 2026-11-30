@@ -340,6 +340,7 @@ impl RepoView {
                 .render_commit_menu(
                     self.history.downgrade(),
                     can_write && self.branches.read(cx).checkout_idle(),
+                    self.is_rebase_paused(),
                 )
                 .or_else(branch_menu)
         } else {

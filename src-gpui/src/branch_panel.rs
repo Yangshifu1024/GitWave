@@ -9,7 +9,8 @@ use gitwave_core::{
     application::{
         branch_checkout::{
             CheckoutBlock, CheckoutChoice, CheckoutPlan, CheckoutPreparation, prepare_checkout,
-            prepare_commit_checkout, rebase::prepare_interactive_rebase, reset::prepare_reset,
+            prepare_checkout_at_tip, prepare_commit_checkout, rebase::prepare_interactive_rebase,
+            reset::prepare_reset,
         },
         tag_management::prepare_tags,
         use_cases::selected_repo_path,
@@ -441,18 +442,30 @@ impl Panel {
         );
     }
 
-    fn checkout(
+    pub(crate) fn checkout(
         &mut self,
         kind: BranchKind,
         name: String,
+        source: DialogSource,
+        tip: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.prepare_checkout_action(
-            DialogSource::Sidebar,
+            source,
             name.clone(),
-            move |target| {
-                prepare_checkout(&target.core, &target.workspace, &target.repo, kind, &name)
+            move |target| match tip {
+                Some(tip) => prepare_checkout_at_tip(
+                    &target.core,
+                    &target.workspace,
+                    &target.repo,
+                    kind,
+                    &name,
+                    &tip,
+                ),
+                None => {
+                    prepare_checkout(&target.core, &target.workspace, &target.repo, kind, &name)
+                }
             },
             window,
             cx,
@@ -531,7 +544,9 @@ impl Panel {
             return;
         }
         match action {
-            BranchAction::Checkout => self.checkout(kind, name, window, cx),
+            BranchAction::Checkout => {
+                self.checkout(kind, name, DialogSource::Sidebar, None, window, cx)
+            }
             BranchAction::Create => {
                 if let Some(branch) = self.local_branch(&name)
                     && !branch.last_commit_sha.is_empty()
@@ -611,7 +626,7 @@ impl Panel {
             .find(|branch| branch.name == name)
     }
 
-    fn open_merge(
+    pub(crate) fn open_merge(
         &mut self,
         name: String,
         tip: String,
@@ -1212,7 +1227,7 @@ impl Panel {
             .on_click(cx.listener(move |panel, event: &ClickEvent, window, cx| {
                 panel.select(kind, &name, window, cx);
                 if event.click_count() == 2 {
-                    panel.checkout(kind, name.clone(), window, cx);
+                    panel.checkout(kind, name.clone(), DialogSource::Sidebar, None, window, cx);
                 }
             }))
             .on_key_down(cx.listener(move |panel, event: &KeyDownEvent, window, cx| {

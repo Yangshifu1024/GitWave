@@ -7,6 +7,8 @@ use gpui_kit::{
 };
 use std::{collections::HashSet, rc::Rc};
 
+pub(crate) type OnContextMenu = Rc<dyn Fn(CommitRef, Point<Pixels>, &mut Window, &mut App)>;
+
 fn short_remote(name: &str) -> &str {
     name.split_once('/').map_or(name, |(_, branch)| branch)
 }
@@ -52,12 +54,7 @@ fn short_label(name: &str) -> String {
     }
 }
 
-pub fn badge(
-    r: &CommitRef,
-    synced: bool,
-    truncate: bool,
-    accent: bool,
-) -> impl IntoElement + use<> {
+pub fn badge(r: &CommitRef, synced: bool, truncate: bool, accent: bool) -> Stateful<Div> {
     let icon = match r.kind {
         CommitRefKind::Tag => "tag",
         CommitRefKind::RemoteBranch => "circle",
@@ -104,6 +101,24 @@ pub fn badge(
         .child(div().min_w_0().when(truncate, |d| d.truncate()).child(name))
 }
 
+pub(crate) fn context_badge(
+    reference: &CommitRef,
+    synced: bool,
+    truncate: bool,
+    accent: bool,
+    open: &OnContextMenu,
+) -> Stateful<Div> {
+    let action = open.clone();
+    let selected = reference.clone();
+    badge(reference, synced, truncate, accent).on_aux_click(move |event, window, cx| {
+        if event.is_secondary() {
+            window.prevent_default();
+            cx.stop_propagation();
+            action(selected.clone(), event.position(), window, cx);
+        }
+    })
+}
+
 pub struct GraphRefs {
     entries: Vec<(CommitRef, bool)>,
     tooltip: SharedString,
@@ -126,7 +141,7 @@ impl GraphRefs {
     }
 }
 
-pub fn column(refs: Option<&Rc<GraphRefs>>, head: bool) -> Div {
+pub fn column(refs: Option<&Rc<GraphRefs>>, head: bool, open: &OnContextMenu) -> Div {
     let column = div()
         .w(relative(0.2))
         .min_w_0()
@@ -141,11 +156,12 @@ pub fn column(refs: Option<&Rc<GraphRefs>>, head: bool) -> Div {
     let Some((first, synced)) = refs.entries.first() else {
         return column;
     };
-    let column = column.child(div().flex_none().flex().child(badge(
+    let column = column.child(div().flex_none().flex().child(context_badge(
         first,
         *synced,
         true,
         head && first.kind != CommitRefKind::RemoteBranch,
+        open,
     )));
     if refs.entries.len() == 1 {
         return column;
@@ -158,6 +174,7 @@ pub fn column(refs: Option<&Rc<GraphRefs>>, head: bool) -> Div {
     let tooltip = refs.tooltip.clone();
     let count = refs.entries.len() - 1;
     let refs = Rc::clone(refs);
+    let open = open.clone();
     column.child(
         div()
             .id("more-refs")
@@ -178,7 +195,13 @@ pub fn column(refs: Option<&Rc<GraphRefs>>, head: bool) -> Div {
                 cx.stop_propagation();
                 let refs = refs.clone();
                 let title = title.clone();
+                let open = open.clone();
                 w.open_dialog(cx, move |d, w, _| {
+                    let parent = open.clone();
+                    let from_dialog: OnContextMenu = Rc::new(move |reference, origin, w, cx| {
+                        w.close_dialog(cx);
+                        parent(reference, origin, w, cx);
+                    });
                     let list = div()
                         .id("all-refs")
                         .pt(px(10.))
@@ -187,11 +210,12 @@ pub fn column(refs: Option<&Rc<GraphRefs>>, head: bool) -> Div {
                         .items_start()
                         .gap_2()
                         .children(refs.entries.iter().map(|(r, synced)| {
-                            badge(
+                            context_badge(
                                 r,
                                 *synced,
                                 false,
                                 head && r.kind == CommitRefKind::LocalBranch,
+                                &from_dialog,
                             )
                         }));
                     crate::ui::dialog_surface(d, w, title.clone(), 0.9, 480., list)

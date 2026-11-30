@@ -1187,3 +1187,11 @@ Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端
 Linux 1200 × 920 的七个场景与原版对照通过。自动快进与强制 merge commit 得到相同的结果树。分叉合并核对两条父提交和文件树。冲突核对原 HEAD、MERGE_HEAD、三层 index，并从横幅进入解决面板。未提交改动及已是最新两组点击禁用按钮后仍可用 Esc 退出。取消保持 Git 状态。额外回放让外部 Git 在预检期间改指来源分支，GPUI 拒绝执行并保留改指后的仓库状态。[原版冲突面板](linux-branch-merge-gpui/tauri-conflict-panel.png) · [GPUI 冲突面板](linux-branch-merge-gpui/gpui-conflict-panel.png) · [过期提示](linux-branch-merge-gpui/gpui-stale-target.png) · [双端回放数据](linux-branch-merge-gpui/result.json)
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、495 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。History 引用标签菜单、遮罩和预检提示的样式精确对齐，以及 macOS、Windows 实机验收仍待完成。
+
+## 第一百五十四步 · History 引用标签的 Checkout、Merge 与复制
+
+右击图谱引用标签会选中对应提交并打开该引用的菜单。本地分支支持 Checkout、Merge 和复制名称，远程分支支持 Checkout 和复制完整名称，标签支持复制。当前分支的 Checkout 和 Merge 禁用，暂停中的 interactive rebase 也会禁用 Merge。Core 对本地和远程 Checkout 检查标签所显示的提交，测试验证准备前或准备后同名引用移动都会拦截写入。[本地分支菜单](linux-history-ref-menus/gpui-graph-local-menu.png) · [Merge 弹窗](linux-history-ref-menus/gpui-graph-merge-dialog.png)
+
+Linux 回放核对了两端的本地分支切换、祖先分支 Merge 预检和三类引用的完整剪贴板内容。通过远程标签 Checkout 的两端均创建了指向同一 OID 的本地 `inspect`，并跟踪 `demo/inspect`。两端均可从 `+N` 列表打开隐藏分支的菜单，提交详情中的标签继续用于展示。GPUI 从 `+N` 打开右键菜单时会先关闭列表，原版保留列表和菜单的嵌套。三个删除入口和菜单几何对齐仍待补齐。[原版展开列表](linux-history-ref-menus/tauri-all-refs-menu.png) · [GPUI 展开列表入口](linux-history-ref-menus/gpui-all-refs-menu.png) · [双端回放数据](linux-history-ref-menus/result.json)
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、496 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
