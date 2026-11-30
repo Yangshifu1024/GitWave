@@ -323,7 +323,9 @@ impl Palette {
             .items_center()
             .gap_2()
             .rounded(px(6.))
-            .when(selected, |button| button.bg(rgb(0xe0edf9)))
+            .when(selected, |button| {
+                button.bg(rgb(crate::palette::secondary()))
+            })
             .when(!enabled, |button| button.opacity(0.5))
             .hover(|button| button.bg(rgb(crate::palette::secondary())))
             .child(icon(glyph, 14.))
