@@ -40,6 +40,8 @@ struct DeletePrompt {
     name: String,
     deleting: bool,
     error: Option<String>,
+    dismissed: bool,
+    closing: bool,
     panel: WeakEntity<Panel>,
 }
 
@@ -91,12 +93,22 @@ impl Panel {
         self.refresh(cx);
     }
 
-    pub fn deactivate(&mut self) {
+    pub fn deactivate(&mut self, cx: &mut Context<Self>) {
         self.active = false;
         self.generation += 1;
-        self.delete_generation += 1;
-        self.deleting = false;
         self.menu = None;
+        // Leave an in-flight delete's generation alone so its result still
+        // refreshes this repository. Close the confirmation so it cannot
+        // delete a tag from the repository that just left the screen.
+        if self.dialog_open {
+            self.dialog_open = false;
+            if let Some(prompt) = &self.prompt {
+                prompt.update(cx, |prompt, cx| {
+                    prompt.dismissed = true;
+                    cx.notify();
+                });
+            }
+        }
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -209,6 +221,8 @@ impl Panel {
             name: name.clone(),
             deleting: false,
             error: None,
+            dismissed: false,
+            closing: false,
             panel: panel.clone(),
         });
         self.prompt = Some(prompt.clone());
@@ -284,8 +298,10 @@ impl Panel {
                                 prompt.error = Some(error);
                                 cx.notify();
                             });
-                        } else {
+                        } else if panel.active {
                             ui::show_error(error, window, cx);
+                        } else {
+                            status::notice(error, false, cx);
                         }
                         panel.refresh_after_delete(cx);
                     }
@@ -316,7 +332,13 @@ impl Panel {
 }
 
 impl Render for DeletePrompt {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.dismissed && !self.closing {
+            self.closing = true;
+            cx.defer_in(window, |_, window, cx| {
+                window.close_dialog(cx);
+            });
+        }
         let name = self.name.clone();
         let deleting = self.deleting;
         let description = locale::interpolate(locale::tag_delete("description"), |key| {

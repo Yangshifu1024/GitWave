@@ -543,7 +543,7 @@ impl RepoView {
         self.conflicts.update(cx, |panel, cx| panel.deactivate(cx));
         self.branches.update(cx, |panel, cx| panel.deactivate(cx));
         self.stashes.update(cx, |panel, cx| panel.deactivate(cx));
-        self.tags.update(cx, |panel, _| panel.deactivate());
+        self.tags.update(cx, |panel, cx| panel.deactivate(cx));
         self.worktrees.update(cx, |panel, _| panel.deactivate());
         self.submodules.update(cx, |panel, cx| panel.deactivate(cx));
         self.clear_remote_menu(cx);
@@ -1228,9 +1228,9 @@ impl RepoView {
 
     pub(crate) fn note_tags_changed(&mut self, cx: &mut Context<Self>) {
         self.refresh_tags(cx);
-        if self.is_active() {
-            self.history.update(cx, |history, cx| history.reload(cx));
-        }
+        // Reload even when this repository is not on screen, so a delete that
+        // finishes after a switch does not leave the old tag on the graph.
+        self.history.update(cx, |history, cx| history.reload(cx));
     }
 
     pub(crate) fn note_submodule_changed(&mut self, cx: &mut Context<Self>) {
