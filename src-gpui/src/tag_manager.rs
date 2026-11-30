@@ -1,14 +1,20 @@
 //! Tag editor and nested confirmation for a commit chosen in the workbench.
 use std::collections::HashMap;
 
-use crate::{history::Repository, locale, repository::RepoView, status, ui};
+use crate::{
+    history::Repository,
+    locale,
+    repository::RepoView,
+    status, ui,
+    ui::{ref_dialog_footer, ref_dialog_heading, ref_dialog_shell},
+};
 use gitwave_core::application::tag_management::{TagPlan, create_prepared, delete_prepared};
 use gitwave_core::infrastructure::git::tag::TagInfo;
 use gpui_kit::{
     base::Button,
     component::{
         WindowExt,
-        dialog::{Dialog, DialogButtonProps},
+        dialog::DialogButtonProps,
         input::{Input, InputEvent, InputState, Textarea, TextareaState},
         tooltip::Tooltip,
     },
@@ -37,173 +43,6 @@ fn action(key: &str) -> &'static str {
 enum Write {
     Create { name: String, annotation: String },
     Delete(String),
-}
-
-struct HistoryDelete {
-    owner: WeakEntity<RepoView>,
-    target: Repository,
-    plan: Option<TagPlan>,
-    name: String,
-    open: bool,
-}
-
-impl HistoryDelete {
-    fn can_confirm(&self, cx: &App) -> bool {
-        self.open
-            && self.plan.is_some()
-            && self.owner.upgrade().is_some_and(|owner| {
-                let owner = owner.read(cx);
-                owner.shows_history() && owner.can_save_stash(cx)
-            })
-    }
-
-    fn close(&mut self) {
-        self.open = false;
-        self.plan = None;
-    }
-
-    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.can_confirm(cx)
-            || !self
-                .owner
-                .update(cx, |owner, cx| owner.begin_branch_metadata(cx))
-                .unwrap_or(false)
-        {
-            return;
-        }
-        let mut plan = self.plan.take().expect("prepared tag deletion");
-        let core = self.target.core.clone();
-        let owner = self.owner.clone();
-        let name = self.name.clone();
-        cx.notify();
-        let task = cx.background_executor().spawn(async move {
-            let result = delete_prepared(&core, &mut plan, &name);
-            (result, plan, name)
-        });
-        cx.spawn_in(window, async move |form, cx| {
-            let (result, plan, name) = task.await;
-            let active = owner
-                .update(cx, |owner, cx| {
-                    owner.finish_branch_metadata(result.is_ok(), cx);
-                    owner.is_active()
-                })
-                .unwrap_or(false);
-            _ = form.update_in(cx, |form, window, cx| {
-                if form.open {
-                    if result.is_ok()
-                        || result.as_ref().is_err_and(|error| {
-                            error.code() == gitwave_core::domain::error_codes::git::TAG_CHANGED
-                        })
-                    {
-                        form.close();
-                        window.close_dialog(cx);
-                    } else {
-                        form.plan = Some(plan);
-                    }
-                    cx.notify();
-                }
-            });
-            if active {
-                let message = match &result {
-                    Ok(()) => locale::interpolate(locale::tag_delete("deleted"), |key| {
-                        (key == "name").then_some(name.as_str())
-                    }),
-                    Err(error) => locale::app_error(error),
-                };
-                _ = cx.update(|_, cx| status::notice(message, result.is_ok(), cx));
-            }
-        })
-        .detach();
-    }
-}
-
-pub(crate) fn open_history_delete(
-    owner: Entity<RepoView>,
-    target: Repository,
-    plan: TagPlan,
-    name: String,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let description = locale::interpolate(locale::tag_delete("description"), |key| {
-        (key == "name").then_some(name.as_str())
-    });
-    let title_focus = cx.focus_handle();
-    let initial = title_focus.clone();
-    let cancel = cx.focus_handle();
-    let close = cx.focus_handle();
-    let confirm = cx.focus_handle();
-    let form = cx.new(|cx| {
-        cx.observe_in(
-            &owner,
-            window,
-            |form: &mut HistoryDelete, owner, window, cx| {
-                if form.open && !owner.read(cx).shows_history() {
-                    form.close();
-                    window.close_dialog(cx);
-                }
-                cx.notify();
-            },
-        )
-        .detach();
-        HistoryDelete {
-            owner: owner.downgrade(),
-            target,
-            plan: Some(plan),
-            name,
-            open: true,
-        }
-    });
-    window.open_dialog(cx, move |dialog, window, cx| {
-        let enter = form.clone();
-        let dismiss = form.clone();
-        let cancel_form = form.clone();
-        let confirm_form = form.clone();
-        let (cancel, close, confirm) = (cancel.clone(), close.clone(), confirm.clone());
-        let enabled = form.read(cx).can_confirm(cx);
-        shell(dialog, window)
-            .title(heading(
-                "history-tag-delete-title",
-                locale::tag_delete("title"),
-                &title_focus,
-                &close,
-            ))
-            .button_props(DialogButtonProps::default().on_ok({
-                let (cancel, close, confirm) = (cancel.clone(), close.clone(), confirm.clone());
-                move |_, window, cx| {
-                    if confirm.is_focused(window) {
-                        enter.update(cx, |form, cx| form.submit(window, cx));
-                        false
-                    } else {
-                        cancel.is_focused(window) || close.is_focused(window)
-                    }
-                }
-            }))
-            .on_close(move |_, _, cx| dismiss.update(cx, |form, _| form.close()))
-            .child(
-                div()
-                    .text_size(px(14.))
-                    .line_height(px(20.))
-                    .text_color(rgb(0x535359))
-                    .child(description.clone()),
-            )
-            .footer(footer(
-                ui::button(action("cancel"), true, move |_, window, cx| {
-                    cancel_form.update(cx, |form, _| form.close());
-                    window.close_dialog(cx);
-                })
-                .track_focus(&cancel),
-                ui::danger(ui::button(
-                    action("delete"),
-                    enabled,
-                    move |_, window, cx| {
-                        confirm_form.update(cx, |form, cx| form.submit(window, cx));
-                    },
-                ))
-                .track_focus(&confirm),
-            ))
-    });
-    initial.focus(window, cx);
 }
 
 struct Manager {
@@ -327,8 +166,8 @@ pub(crate) fn open(
         let close = form.clone();
         let create = form.clone();
         let ready = state.can_create(cx);
-        shell(dialog, window)
-            .title(heading(
+        ref_dialog_shell(dialog, window)
+            .title(ref_dialog_heading(
                 "tag-manager-title",
                 &title,
                 &state.header,
@@ -347,7 +186,7 @@ pub(crate) fn open(
             .on_close(move |_, _, cx| dismiss.update(cx, |form, _| form.open = false))
             .child(form.clone())
             .footer(
-                footer(
+                ref_dialog_footer(
                     ui::button(action("close"), true, move |_, window, cx| {
                         close.update(cx, |form, cx| form.close_manager(window, cx));
                     })
@@ -428,12 +267,12 @@ impl Manager {
             let dismissed = form.clone();
             let cancel = form.clone();
             let delete = form.clone();
-            shell(dialog, window)
+            ref_dialog_shell(dialog, window)
                 // Kit cascades stacked dialogs downward. The original confirmation
                 // overlays the workbench center, like the manager beneath it.
                 .relative()
                 .top(px(-16.))
-                .title(heading(
+                .title(ref_dialog_heading(
                     "tag-delete-title",
                     locale::tag_delete("title"),
                     &state.confirm_header,
@@ -473,7 +312,7 @@ impl Manager {
                         ),
                 )
                 .footer(
-                    footer(
+                    ref_dialog_footer(
                         ui::button(action("cancel"), true, move |_, window, cx| {
                             cancel.update(cx, |form, cx| form.close_confirmation(window, cx));
                         })
@@ -771,35 +610,6 @@ impl Render for Manager {
     }
 }
 
-fn shell(dialog: Dialog, window: &Window) -> Dialog {
-    dialog
-        .centered()
-        .width((window.viewport_size().width * 0.9).min(px(480.)))
-        .rounded(px(12.))
-        .bg(rgb(0xf4f4f5))
-        .border_color(rgb(0xdbdbdd))
-        .close_button(false)
-}
-
-fn heading(id: &'static str, title: &str, focus: &FocusHandle, close: &FocusHandle) -> Div {
-    div()
-        .track_focus(focus)
-        .relative()
-        .min_h(px(24.))
-        .child(
-            div()
-                .id(id)
-                .role(Role::Heading)
-                .aria_level(2)
-                .font_weight(FontWeight::MEDIUM)
-                .text_size(px(15.5))
-                .line_height(px(24.))
-                .pr(px(40.))
-                .child(title.to_owned()),
-        )
-        .child(ui::dialog_close(close))
-}
-
 fn group() -> Div {
     div()
         .flex()
@@ -807,14 +617,6 @@ fn group() -> Div {
         .rounded(px(12.))
         .bg(rgb(0xececee))
         .p_3()
-}
-
-fn footer(close: Button, action: Button) -> Div {
-    div()
-        .flex()
-        .gap_2()
-        .child(close.w(relative(0.3125)).flex_none())
-        .child(action.flex_1())
 }
 
 fn field_border(focused: bool) -> Rgba {

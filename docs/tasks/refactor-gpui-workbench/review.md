@@ -1201,3 +1201,11 @@ Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端
 图谱标签菜单增加 Delete Tag，打开独立确认框。准备时根据图谱显示的提交选择标签，确认后按记录的 Git 引用删除。并发写入时禁用确认，Git 锁冲突可在同一窗口重试。标签被外部改指后，旧确认会过期并保留新引用。[确认框](linux-history-tag-delete/gpui-delete-dialog.png) · [Git 锁重试](linux-history-tag-delete/gpui-retry-dialog.png) · [过期提示](linux-history-tag-delete/gpui-stale-tag.png)
 
 Linux 两端均通过 Esc 取消和确认删除。回放核对目标引用、原提交、HEAD、index 和工作树，并验证 GPUI 的锁冲突重试和标签改指。Linux `make check`、GPUI 格式检查、构建和 Clippy 通过，共通过 417 项前端测试、496 项 Core 测试和 27 项 GPUI 测试，另有 2 项 Core 测试按项目配置跳过。本地分支与远程分支删除入口待补齐。[原版确认框](linux-history-tag-delete/tauri-delete-dialog.png) · [双端回放数据](linux-history-tag-delete/result.json)
+
+## 第一百五十六步 · 从 History 删除本地分支
+
+图谱本地分支菜单增加 Delete，和标签删除共用确认、写入和重试流程。当前分支的 Delete 禁用。确认时 Core 在 Git 引用锁下核对图谱显示的直接引用及提交。外部移动分支或将同一提交上的直接引用改成符号引用后，旧确认会过期。[GPUI 确认框](linux-history-local-delete/gpui-delete-dialog.png) · [Core 保护](../../../src-tauri/core/src/application/branch_delete.rs)
+
+Linux 双端通过当前分支保护、取消和确认删除。删除后图谱及侧栏刷新，原提交、HEAD、index 和工作树保持原状态。Core 定向测试核对了旧 reflog 清理。GPUI 回放也验证外部改指后保留新引用，以及共用弹窗调整后的标签删除回归。[原版确认框](linux-history-local-delete/tauri-delete-dialog.png) · [GPUI 侧栏刷新](linux-history-local-delete/gpui-sidebar.png) · [双端回放数据](linux-history-local-delete/result.json)
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、497 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。远程分支删除待接入。

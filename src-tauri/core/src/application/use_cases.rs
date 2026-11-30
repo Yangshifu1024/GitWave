@@ -7906,6 +7906,71 @@ mod tests {
     }
 
     #[test]
+    fn history_branch_deletion_rejects_moved_badges_and_keeps_their_commit() {
+        use crate::application::branch_delete::{delete_prepared, prepare_delete_at_tip};
+
+        let (path, repo, tip, base) = cherry_pick_fixture();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "History branch deletion".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let reference = "refs/heads/pick-source";
+        let prepare = || {
+            prepare_delete_at_tip(
+                &ctx,
+                &workspace.id,
+                &selected.id,
+                "pick-source",
+                &tip.to_string(),
+            )
+        };
+        let direct_plan = prepare().unwrap();
+        let index = fs::read(repo.path().join("index")).unwrap();
+        repo.reference(reference, base, true, "fixture moved")
+            .unwrap();
+        assert_eq!(prepare().unwrap_err().code(), codes::git::DELETE_CHANGED);
+        assert_eq!(
+            delete_prepared(&ctx, &direct_plan).unwrap_err().code(),
+            codes::git::DELETE_CHANGED
+        );
+        assert_eq!(repo.refname_to_id(reference).unwrap(), base);
+
+        // Replacing the direct ref with a symbolic ref is stale even when the
+        // replacement resolves to the same commit advertised in History.
+        let alternative = "refs/heads/alternative";
+        repo.reference(alternative, tip, false, "fixture").unwrap();
+        repo.reference_symbolic(reference, alternative, true, "fixture alias")
+            .unwrap();
+        assert_eq!(prepare().unwrap_err().code(), codes::git::DELETE_CHANGED);
+        assert_eq!(
+            delete_prepared(&ctx, &direct_plan).unwrap_err().code(),
+            codes::git::DELETE_CHANGED
+        );
+        assert_eq!(
+            repo.find_reference(reference)
+                .unwrap()
+                .symbolic_target_bytes(),
+            Some(alternative.as_bytes())
+        );
+        repo.reference(reference, tip, true, "fixture restored")
+            .unwrap();
+        let log = repo.commondir().join("logs").join(reference);
+        assert!(log.is_file());
+        delete_prepared(&ctx, &prepare().unwrap()).unwrap();
+        assert_eq!(
+            repo.find_reference(reference).err().unwrap().code(),
+            git2::ErrorCode::NotFound
+        );
+        assert!(!log.exists());
+        assert_eq!(repo.find_commit(tip).unwrap().id(), tip);
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), base);
+        assert_eq!(fs::read(repo.path().join("index")).unwrap(), index);
+        assert!(repo.statuses(None).unwrap().is_empty());
+        drop(repo);
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
     fn history_checkout_rejects_local_and_remote_badges_that_no_longer_point_to_their_commit() {
         use crate::application::branch_checkout::{
             checkout_clean, prepare_checkout_at_tip, CheckoutPreparation,

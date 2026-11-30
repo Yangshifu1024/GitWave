@@ -1,6 +1,6 @@
 use crate::{
     branch_metadata, branch_switch, context_menu, empty,
-    history::{Repository, commit_rewrite_dialog},
+    history::{Repository, commit_rewrite_dialog, ref_delete},
     locale,
     repository::RepoView,
     status, tag_manager, ui,
@@ -797,8 +797,9 @@ impl Panel {
         );
     }
 
-    pub(crate) fn open_tag_delete(
+    pub(crate) fn open_ref_delete(
         &mut self,
+        kind: ref_delete::Kind,
         name: String,
         tip: String,
         window: &mut Window,
@@ -806,26 +807,15 @@ impl Panel {
     ) {
         let owner = self.owner.clone();
         let destination = self.target.clone();
-        let expected = name.clone();
         self.prepare_dialog(
             DialogSource::History,
-            move |target| {
-                let plan = prepare_tags(&target.core, &target.workspace, &target.repo, &tip)?;
-                if plan.tags().iter().any(|tag| tag.name == expected) {
-                    Ok(plan)
-                } else {
-                    Err(gitwave_core::domain::error::AppError::version_conflict(
-                        gitwave_core::domain::error_codes::git::TAG_CHANGED,
-                        "The displayed tag changed. Select the tag again.",
-                    ))
-                }
-            },
+            move |target| kind.prepare(target, name, &tip),
             move |plan, _, window, cx| {
                 if let Some(owner) = owner.upgrade().filter(|owner| {
                     let owner = owner.read(cx);
                     owner.shows_history() && owner.can_save_stash(cx)
                 }) {
-                    tag_manager::open_history_delete(owner, destination, plan, name, window, cx);
+                    ref_delete::open(owner, destination, plan, window, cx);
                 }
             },
             window,

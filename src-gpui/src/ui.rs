@@ -1,5 +1,6 @@
 //! Shared workbench controls used in native dialogs and revision tools.
 use gpui_kit::{
+    base::Button,
     component::{
         WindowExt,
         dialog::{Dialog, DialogButtonProps},
@@ -393,4 +394,46 @@ pub fn dialog_surface(
         .border_color(rgb(0xdbdbdd))
         .width(px(width.min(maximum)))
         .child(div().key_context(LOOKUP_DIALOG).child(content))
+}
+
+pub(crate) fn ref_dialog_shell(dialog: Dialog, window: &Window) -> Dialog {
+    dialog
+        .centered()
+        .width((window.viewport_size().width * 0.9).min(px(480.)))
+        .rounded(px(12.))
+        .bg(rgb(0xf4f4f5))
+        .border_color(rgb(0xdbdbdd))
+        .close_button(false)
+}
+
+pub(crate) fn ref_dialog_heading(
+    id: &'static str,
+    title: &str,
+    focus: &FocusHandle,
+    close: &FocusHandle,
+) -> Div {
+    div()
+        .track_focus(focus)
+        .relative()
+        .min_h(px(24.))
+        .child(
+            div()
+                .id(id)
+                .role(Role::Heading)
+                .aria_level(2)
+                .font_weight(FontWeight::MEDIUM)
+                .text_size(px(15.5))
+                .line_height(px(24.))
+                .pr(px(40.))
+                .child(title.to_owned()),
+        )
+        .child(dialog_close(close))
+}
+
+pub(crate) fn ref_dialog_footer(close: Button, action: Button) -> Div {
+    div()
+        .flex()
+        .gap_2()
+        .child(close.w(relative(0.3125)).flex_none())
+        .child(action.flex_1())
 }

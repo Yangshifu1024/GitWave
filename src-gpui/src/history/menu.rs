@@ -1,6 +1,6 @@
 //! History row and commit header actions.
 
-use super::{History, commit_rewrite_dialog::Operation};
+use super::{History, commit_rewrite_dialog::Operation, ref_delete};
 use crate::{branch_metadata, branch_panel::DialogSource, context_menu, history::icon, locale};
 use gitwave_core::domain::{
     branch::BranchKind,
@@ -27,10 +27,11 @@ enum Action {
     RefMerge,
     RefCopyName,
     RefDeleteTag,
+    RefDeleteLocalBranch,
 }
 
 enum RefPopup {
-    Local(context_menu::Menu<3>),
+    Local(context_menu::Menu<4>),
     Remote(context_menu::Menu<2>),
     Tag(context_menu::Menu<2>),
 }
@@ -261,7 +262,11 @@ impl History {
                     crate::ui::copy_and_report(copy_info, cx);
                 }
             }
-            Action::RefCheckout | Action::RefMerge | Action::RefCopyName | Action::RefDeleteTag => {
+            Action::RefCheckout
+            | Action::RefMerge
+            | Action::RefCopyName
+            | Action::RefDeleteTag
+            | Action::RefDeleteLocalBranch => {
                 if let Popup::Reference { reference, .. } = popup {
                     self.apply_ref_action(action, reference, sha, window, cx);
                 }
@@ -334,7 +339,14 @@ impl History {
         let panel = owner.read(cx).branch_panel();
         match (action, reference.kind) {
             (Action::RefDeleteTag, CommitRefKind::Tag) => {
-                panel.update(cx, |panel, cx| panel.open_tag_delete(name, sha, window, cx));
+                panel.update(cx, |panel, cx| {
+                    panel.open_ref_delete(ref_delete::Kind::Tag, name, sha, window, cx)
+                });
+            }
+            (Action::RefDeleteLocalBranch, CommitRefKind::LocalBranch) => {
+                panel.update(cx, |panel, cx| {
+                    panel.open_ref_delete(ref_delete::Kind::LocalBranch, name, sha, window, cx)
+                });
             }
             (Action::RefMerge, CommitRefKind::LocalBranch) if self.branch.is_some() => {
                 panel.update(cx, |panel, cx| panel.open_merge(name, sha, window, cx));
@@ -431,6 +443,16 @@ impl History {
                                 (current || self.branch.is_none())
                                     .then(|| locale::branches("guard.current")),
                             ),
+                            context_menu::Item {
+                                dangerous: true,
+                                ..item(
+                                    Action::RefDeleteLocalBranch,
+                                    "delete",
+                                    "trash",
+                                    can_write && !current,
+                                    current.then(|| locale::branches("guard.currentBranch")),
+                                )
+                            },
                             copy,
                         ],
                         close,

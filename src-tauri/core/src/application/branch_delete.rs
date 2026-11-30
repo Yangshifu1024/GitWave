@@ -86,6 +86,24 @@ pub fn prepare_delete(
     Ok(plan)
 }
 
+/// Prepare deletion of the local branch shown on a particular History commit.
+pub fn prepare_delete_at_tip(
+    ctx: &AppContext,
+    workspace: &str,
+    repo_id: &str,
+    name: &str,
+    tip: &str,
+) -> Result<DeletePlan> {
+    let expected = Oid::from_str(tip)?;
+    let plan = prepare_delete(ctx, workspace, repo_id, name)?;
+    // History emits badges for direct local refs. The deletion transaction
+    // revalidates this exact OID under the selected ref lock.
+    if plan.deletion.target != BranchTarget::Direct(expected) {
+        return Err(changed());
+    }
+    Ok(plan)
+}
+
 pub fn delete_prepared(ctx: &AppContext, plan: &DeletePlan) -> Result<()> {
     let workspace = workspace_sync_lock(&plan.workspace);
     let _guard = workspace
