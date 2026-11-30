@@ -5525,6 +5525,211 @@ mod tests {
     }
 
     #[test]
+    fn prepared_interactive_rebase_publishes_to_the_bound_branch() {
+        use crate::application::branch_checkout::rebase::prepare_interactive_rebase;
+        use crate::infrastructure::git::{
+            interactive_rebase::{InteractiveRebaseAction, InteractiveRebaseKind},
+            test_helpers::{make_commit, write_and_stage},
+        };
+
+        let (path, repo, upstream, base) = cherry_pick_fixture();
+        let tree = write_and_stage(&repo, "topic.txt", "topic change\n");
+        let topic = make_commit(&repo, &repo.signature().unwrap(), "topic", tree, &[base]);
+        repo.reset(
+            &repo.find_object(topic, None).unwrap(),
+            git2::ResetType::Hard,
+            None,
+        )
+        .unwrap();
+        repo.reference_symbolic(
+            "refs/heads/topic-alias",
+            "refs/heads/main",
+            false,
+            "fixture",
+        )
+        .unwrap();
+        repo.reference_symbolic("HEAD", "refs/heads/topic-alias", true, "fixture")
+            .unwrap();
+        repo.reference_symbolic(
+            "refs/heads/upstream",
+            "refs/heads/pick-source",
+            false,
+            "fixture",
+        )
+        .unwrap();
+        let linked_root = tempfile::tempdir().unwrap();
+        let linked_path = linked_root.path().join("upstream");
+        let upstream_branch = repo.find_reference("refs/heads/pick-source").unwrap();
+        let mut options = git2::WorktreeAddOptions::new();
+        options.reference(Some(&upstream_branch));
+        let linked = repo
+            .worktree("upstream", &linked_path, Some(&options))
+            .unwrap();
+        let linked_repo = git2::Repository::open_from_worktree(&linked).unwrap();
+        linked_repo
+            .reference_symbolic("HEAD", "refs/heads/upstream", true, "fixture")
+            .unwrap();
+        let linked_index = fs::read(linked_repo.path().join("index")).unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Prepared interactive rebase".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let prepare =
+            || prepare_interactive_rebase(&ctx, &workspace.id, &selected.id, "upstream").unwrap();
+        let plan = prepare();
+        let mut todos = plan.todos().to_vec();
+        assert_eq!(todos.len(), 1);
+        todos[0].action = InteractiveRebaseAction::Reword;
+        todos[0].message = Some("reworded topic".into());
+        let index = fs::read(repo.path().join("index")).unwrap();
+        for name in ["refs/heads/upstream", "refs/heads/pick-source"] {
+            let mut lock = repo.transaction().unwrap();
+            lock.lock_ref(name).unwrap();
+            assert!(plan.execute_complete(&ctx, &todos).is_err());
+            assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), topic);
+            assert_eq!(fs::read(repo.path().join("index")).unwrap(), index);
+            assert!(!path.join("file1.txt").exists());
+        }
+
+        let executed = plan.execute_complete(&ctx, &todos).unwrap();
+        assert_eq!(executed.kind, InteractiveRebaseKind::Clean);
+        let tip = repo
+            .find_commit(executed.new_head.unwrap().parse().unwrap())
+            .unwrap();
+        assert_eq!(tip.parent_id(0).unwrap(), upstream);
+        assert_eq!(tip.message().unwrap(), "reworded topic");
+        assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), tip.id());
+        assert_eq!(
+            repo.find_reference("HEAD")
+                .unwrap()
+                .symbolic_target()
+                .unwrap(),
+            Some("refs/heads/topic-alias")
+        );
+        assert_eq!(
+            repo.find_reference("refs/heads/topic-alias")
+                .unwrap()
+                .symbolic_target()
+                .unwrap(),
+            Some("refs/heads/main")
+        );
+        assert_eq!(
+            repo.find_reference("refs/heads/upstream")
+                .unwrap()
+                .symbolic_target()
+                .unwrap(),
+            Some("refs/heads/pick-source")
+        );
+        assert_eq!(
+            repo.refname_to_id("refs/heads/pick-source").unwrap(),
+            upstream
+        );
+        assert_eq!(linked_repo.refname_to_id("HEAD").unwrap(), upstream);
+        assert_eq!(
+            fs::read(linked_repo.path().join("index")).unwrap(),
+            linked_index
+        );
+        assert_eq!(fs::read(path.join("file1.txt")).unwrap(), b"v1\n");
+        assert_eq!(fs::read(path.join("topic.txt")).unwrap(), b"topic change\n");
+        assert!(repo.statuses(None).unwrap().is_empty());
+        for name in ["HEAD", "refs/heads/main"] {
+            let log = repo.reflog(name).unwrap();
+            let entry = log.get(0).unwrap();
+            assert_eq!((entry.id_old(), entry.id_new()), (topic, tip.id()));
+            assert_eq!(entry.message().unwrap(), Some("commit: reworded topic"));
+        }
+        assert_eq!(
+            plan.execute_complete(&ctx, &todos).unwrap_err().code(),
+            codes::git::IREBASE_TARGET_CHANGED
+        );
+
+        let drop_plan = prepare();
+        let mut dropped = drop_plan.todos().to_vec();
+        assert_eq!(dropped.len(), 1);
+        dropped[0].action = InteractiveRebaseAction::Drop;
+        let executed = drop_plan.execute_complete(&ctx, &dropped).unwrap();
+        assert_eq!(executed.kind, InteractiveRebaseKind::Clean);
+        assert_eq!(executed.new_head, Some(upstream.to_string()));
+        assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), upstream);
+        assert!(!path.join("topic.txt").exists());
+        assert!(repo.statuses(None).unwrap().is_empty());
+        assert!(!repo.path().join("gitwave-interactive-rebase.json").exists());
+        drop((tip, linked_repo, linked, upstream_branch));
+        drop(repo);
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn prepared_interactive_rebase_conflict_preserves_git_state() {
+        use crate::application::branch_checkout::rebase::prepare_interactive_rebase;
+        use crate::infrastructure::git::{
+            interactive_rebase::{InteractiveRebaseAction, InteractiveRebaseKind},
+            test_helpers::{make_commit, write_and_stage},
+        };
+
+        let (path, repo, upstream, base) = cherry_pick_fixture();
+        let tree = write_and_stage(&repo, "file1.txt", "topic change\n");
+        let topic = make_commit(&repo, &repo.signature().unwrap(), "topic", tree, &[base]);
+        repo.reset(
+            &repo.find_object(topic, None).unwrap(),
+            git2::ResetType::Hard,
+            None,
+        )
+        .unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Conflicting prepared rebase".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let plan =
+            prepare_interactive_rebase(&ctx, &workspace.id, &selected.id, "pick-source").unwrap();
+        let paths = [
+            "HEAD",
+            "index",
+            "refs/heads/main",
+            "logs/HEAD",
+            "logs/refs/heads/main",
+        ];
+        let state = || paths.map(|name| fs::read(repo.path().join(name)).unwrap());
+        let before = state();
+        let mut edit = plan.todos().to_vec();
+        assert_eq!(edit.len(), 1);
+        edit[0].action = InteractiveRebaseAction::Edit;
+        assert_eq!(
+            plan.execute_complete(&ctx, &edit).unwrap_err().code(),
+            codes::git::IREBASE_PAUSE_REQUIRED
+        );
+        let pause = repo.path().join("gitwave-interactive-rebase.json");
+        fs::write(&pause, b"{}").unwrap();
+        assert_eq!(
+            plan.execute_complete(&ctx, plan.todos())
+                .unwrap_err()
+                .code(),
+            codes::git::IREBASE_BLOCKED
+        );
+        assert_eq!(fs::read(&pause).unwrap(), b"{}");
+        assert_eq!(state(), before);
+        fs::remove_file(&pause).unwrap();
+        let result = plan.execute_complete(&ctx, plan.todos()).unwrap();
+        assert_eq!(result.kind, InteractiveRebaseKind::AutoAborted);
+        assert_eq!(result.new_head, None);
+        assert!(result
+            .conflicts
+            .iter()
+            .any(|conflict| conflict.contains("file1.txt")));
+        assert_eq!(state(), before);
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), topic);
+        assert_eq!(
+            repo.refname_to_id("refs/heads/pick-source").unwrap(),
+            upstream
+        );
+        assert_eq!(fs::read(path.join("file1.txt")).unwrap(), b"topic change\n");
+        assert!(repo.statuses(None).unwrap().is_empty());
+        assert!(!repo.path().join("gitwave-interactive-rebase.json").exists());
+        drop(repo);
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
     fn prepared_rewrites_follow_locked_branch_aliases_and_preserve_their_links() {
         use crate::application::branch_checkout::commit_rewrite::{
             prepare_cherry_pick, prepare_revert, rewrite_prepared,

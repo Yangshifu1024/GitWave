@@ -190,6 +190,7 @@ enum WorktreeOperation<'a> {
     Update {
         selected: &'a Path,
         locked_aliases: &'a [String],
+        retained_refs: &'a [String],
         error_code: &'static str,
     },
 }
@@ -231,6 +232,7 @@ impl<'repo, 'plan> WorktreeGuard<'repo, 'plan> {
         repo: &'repo Repository,
         reference: &'plan str,
         locked_aliases: &'plan [String],
+        retained_refs: &'plan [String],
         selected: &'plan Path,
         error_code: &'static str,
     ) -> Result<Self> {
@@ -240,6 +242,7 @@ impl<'repo, 'plan> WorktreeGuard<'repo, 'plan> {
             WorktreeOperation::Update {
                 selected,
                 locked_aliases,
+                retained_refs,
                 error_code,
             },
         )
@@ -374,7 +377,11 @@ impl<'repo, 'plan> WorktreeGuard<'repo, 'plan> {
             } else if let Some(next) = self.aliases.get(&current) {
                 next.clone()
             } else {
-                self.ref_locks.lock_ref(&current)?;
+                if !matches!(self.operation, WorktreeOperation::Update { retained_refs, .. }
+                    if retained_refs.contains(&current))
+                {
+                    self.ref_locks.lock_ref(&current)?;
+                }
                 self.require_plain_ref(&self.repo.commondir().join(&current))?;
                 let next = match read_target(self.repo, &current)? {
                     Some(BranchTarget::Symbolic(symbolic)) => Some(symbolic),

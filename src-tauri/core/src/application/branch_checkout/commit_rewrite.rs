@@ -9,7 +9,8 @@ use std::{
 };
 
 use git2::{
-    build::CheckoutBuilder, DiffOptions, Index, ObjectType, Oid, Repository, Transaction, Tree,
+    build::CheckoutBuilder, DiffOptions, Index, ObjectType, Oid, Repository, Signature,
+    Transaction, Tree,
 };
 use reflog::ReflogAppend;
 
@@ -75,6 +76,26 @@ impl Rewrite {
     }
 }
 
+pub(super) struct WorktreePublication<'a> {
+    pub(super) workspace: &'a str,
+    pub(super) head: &'a ReferenceChain,
+    pub(super) extra_refs: &'a [String],
+    pub(super) blocked_code: &'static str,
+    pub(super) blocked_message: &'static str,
+}
+
+pub(super) struct CandidateUpdate<T, Verify> {
+    pub(super) result: T,
+    pub(super) update: Option<RefUpdate>,
+    pub(super) verify: Verify,
+}
+
+pub(super) struct RefUpdate {
+    pub(super) tip: Oid,
+    pub(super) signature: Signature<'static>,
+    pub(super) reflog: String,
+}
+
 impl CommitRewritePlan {
     fn open_checked(&self, ctx: &AppContext) -> Result<Repository> {
         if selected_repo_path(ctx, &self.workspace, &self.repo_id)? != self.path {
@@ -94,34 +115,38 @@ impl CommitRewritePlan {
             Err(self.rewrite.changed())
         }
     }
+}
 
+impl WorktreePublication<'_> {
     fn lock_target<'repo>(
         &self,
         repo: &'repo Repository,
-    ) -> Result<(Option<Transaction<'repo>>, Transaction<'repo>)> {
+        changed: &impl Fn() -> AppError,
+    ) -> Result<(Transaction<'repo>, Transaction<'repo>)> {
         require_git_file(repo.path(), &repo.path().join("HEAD"))?;
-        let mut head = repo.transaction()?;
-        head.lock_ref("HEAD")?;
-        let locks = if let Some((branch, aliases)) = self.head.branch_chain.split_last() {
-            // The HEAD transaction keeps the aliases locked through branch publication.
-            for alias in aliases {
-                require_git_file(repo.commondir(), &repo.commondir().join(alias))?;
-                head.lock_ref(alias)?;
-            }
-            let update = lock_terminal_branch(repo, branch)?;
-            (Some(head), update)
+        let mut retained = repo.transaction()?;
+        let mut extra: BTreeSet<_> = self.extra_refs.iter().map(String::as_str).collect();
+        let publication = if let Some((branch, aliases)) = self.head.branch_chain.split_last() {
+            retained.lock_ref("HEAD")?;
+            extra.extend(aliases.iter().map(String::as_str));
+            extra.remove(branch.as_str());
+            lock_terminal_branch(repo, branch)?
         } else {
-            (None, head)
+            let mut publication = repo.transaction()?;
+            publication.lock_ref("HEAD")?;
+            publication
         };
-        self.check_head(repo)?;
-        Ok(locks)
+        for reference in extra {
+            require_git_file(repo.commondir(), &repo.commondir().join(reference))?;
+            retained.lock_ref(reference)?;
+        }
+        self.check_head(repo, changed)?;
+        Ok((retained, publication))
     }
 
-    fn check_head(&self, repo: &Repository) -> Result<()> {
-        if !ReferenceChain::read(repo, "HEAD", || self.rewrite.changed())
-            .is_ok_and(|head| head == self.head)
-        {
-            return Err(self.rewrite.changed());
+    fn check_head(&self, repo: &Repository, changed: &impl Fn() -> AppError) -> Result<()> {
+        if !ReferenceChain::read(repo, "HEAD", changed).is_ok_and(|head| head == *self.head) {
+            return Err(changed());
         }
         Ok(())
     }
@@ -177,15 +202,69 @@ fn prepare_rewrite(
 }
 
 pub fn rewrite_prepared(ctx: &AppContext, plan: &CommitRewritePlan) -> Result<String> {
-    let workspace = workspace_sync_lock(&plan.workspace);
+    let blocked_message = match plan.rewrite {
+        Rewrite::CherryPick => "Finish the current Git operation before cherry-picking.",
+        Rewrite::Revert => "Finish the current Git operation before reverting.",
+    };
+    publish_candidate(
+        WorktreePublication {
+            workspace: &plan.workspace,
+            head: &plan.head,
+            extra_refs: &[],
+            blocked_code: plan.rewrite.blocked_code(),
+            blocked_message,
+        },
+        || plan.open_checked(ctx),
+        |repo| plan.check_directory(repo),
+        || plan.rewrite.changed(),
+        |repo| {
+            let head = repo.find_commit(plan.head.tip)?;
+            let commit = repo.find_commit(plan.source)?;
+            let target = match plan.rewrite {
+                Rewrite::CherryPick => cherry_pick_tree(repo, &commit, &head)?,
+                Rewrite::Revert => {
+                    validate_revert_source(&commit)?;
+                    revert_tree(repo, &commit, &head)?
+                }
+            };
+            let signature = commit_signature(repo)?;
+            let source_author = commit.author();
+            let (author, message) = match plan.rewrite {
+                Rewrite::CherryPick => (&source_author, cherry_pick_message(&commit)),
+                Rewrite::Revert => (&signature, revert_message(&commit)),
+            };
+            let tip = repo.commit(None, author, &signature, &message, &target, &[&head])?;
+            let summary = repo.find_commit(tip)?;
+            let reflog = format!("commit: {}", summary.summary().ok().flatten().unwrap_or(""));
+            Ok(CandidateUpdate {
+                update: Some(RefUpdate {
+                    tip,
+                    signature,
+                    reflog,
+                }),
+                result: tip.to_string(),
+                verify: || Ok(()),
+            })
+        },
+    )
+}
+
+pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
+    worktree: WorktreePublication<'_>,
+    open_checked: impl Fn() -> Result<Repository>,
+    check_directory: impl Fn(&Repository) -> Result<()>,
+    changed: impl Fn() -> AppError,
+    calculate: impl FnOnce(&Repository) -> Result<CandidateUpdate<T, Verify>>,
+) -> Result<T> {
+    let workspace = workspace_sync_lock(worktree.workspace);
     let _serialized = workspace
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let repo = plan.open_checked(ctx)?;
-    let refs = Repository::open(repo.path())?;
-    let (head_lock, mut publication) = plan.lock_target(&refs)?;
+    let refs = Repository::open(open_checked()?.path())?;
+    let (_retained, mut publication) = worktree.lock_target(&refs, &changed)?;
+    let repo = open_checked()?;
     let common = Repository::open(repo.commondir())?;
-    let mut worktrees = plan
+    let mut worktrees = worktree
         .head
         .branch_chain
         .split_last()
@@ -194,8 +273,9 @@ pub fn rewrite_prepared(ctx: &AppContext, plan: &CommitRewritePlan) -> Result<St
                 &common,
                 branch,
                 aliases,
+                worktree.extra_refs,
                 repo.path(),
-                plan.rewrite.blocked_code(),
+                worktree.blocked_code,
             )
         })
         .transpose()?;
@@ -210,23 +290,31 @@ pub fn rewrite_prepared(ctx: &AppContext, plan: &CommitRewritePlan) -> Result<St
     require_git_file(repo.path(), &index_path)?;
     let mut index = repo.index()?;
     if index.path() != Some(index_path.as_path()) {
-        return Err(plan.rewrite.changed());
+        return Err(changed());
     }
     index.read(true)?;
     drop(index);
     ensure_clean(&repo)?;
-    check_operation(&repo, plan.rewrite)?;
+    worktree.check_operation(&repo)?;
 
-    let head = repo.find_commit(plan.head.tip)?;
-    let commit = repo.find_commit(plan.source)?;
-    let source = head.tree()?;
-    let target = match plan.rewrite {
-        Rewrite::CherryPick => cherry_pick_tree(&repo, &commit, &head)?,
-        Rewrite::Revert => {
-            validate_revert_source(&commit)?;
-            revert_tree(&repo, &commit, &head)?
-        }
+    let CandidateUpdate {
+        result,
+        update,
+        verify,
+    } = calculate(&repo)?;
+    let Some(RefUpdate {
+        tip: new_commit,
+        signature,
+        reflog,
+    }) = update
+    else {
+        ensure_clean(&open_checked()?)?;
+        worktree.check_operation(&repo)?;
+        verify()?;
+        return Ok(result);
     };
+    let source = repo.find_commit(worktree.head.tip)?.tree()?;
+    let target = repo.find_commit(new_commit)?.tree()?;
     let trees_differ = source.id() != target.id();
     if trees_differ {
         Changes::read_reset(&repo, &source, &target)?
@@ -237,24 +325,15 @@ pub fn rewrite_prepared(ctx: &AppContext, plan: &CommitRewritePlan) -> Result<St
     let worktree_paths = worktree_paths(&diff);
 
     let head_log = ReflogAppend::lock(repo.path(), repo.path().join("logs/HEAD"))?;
-    let branch_log = plan
+    let branch_log = worktree
         .head
         .terminal_branch()
         .map(|branch| {
             ReflogAppend::lock(repo.commondir(), repo.commondir().join("logs").join(branch))
         })
         .transpose()?;
-    let signature = commit_signature(&repo)?;
-    let source_author = commit.author();
-    let (author, message) = match plan.rewrite {
-        Rewrite::CherryPick => (&source_author, cherry_pick_message(&commit)),
-        Rewrite::Revert => (&signature, revert_message(&commit)),
-    };
-    let new_commit = repo.commit(None, author, &signature, &message, &target, &[&head])?;
-    let summary = repo.find_commit(new_commit)?;
-    let reflog = format!("commit: {}", summary.summary().ok().flatten().unwrap_or(""));
     publication.set_target(
-        plan.head.terminal_branch().unwrap_or("HEAD"),
+        worktree.head.terminal_branch().unwrap_or("HEAD"),
         new_commit,
         Some(&signature),
         &reflog,
@@ -279,9 +358,10 @@ pub fn rewrite_prepared(ctx: &AppContext, plan: &CommitRewritePlan) -> Result<St
         None
     };
 
-    plan.open_checked(ctx)?;
+    open_checked()?;
     ensure_clean(&repo)?;
-    check_operation(&repo, plan.rewrite)?;
+    worktree.check_operation(&repo)?;
+    verify()?;
     let index_write = (|| -> Result<Option<(Oid, &Path)>> {
         let Some((_, original_index, private_index)) = &index_files else {
             return Ok(None);
@@ -298,7 +378,7 @@ pub fn rewrite_prepared(ctx: &AppContext, plan: &CommitRewritePlan) -> Result<St
             repo.checkout_tree(target.as_object(), Some(&mut options))?;
             verify_worktree(&repo, &worktree_paths, &target)?;
         }
-        plan.check_directory(&repo)?;
+        check_directory(&repo)?;
         require_git_file(repo.path(), &index_path)?;
         let updated_index = Oid::hash_file(ObjectType::Blob, private_index)?;
         index_lock
@@ -309,18 +389,16 @@ pub fn rewrite_prepared(ctx: &AppContext, plan: &CommitRewritePlan) -> Result<St
     let updated_index = index_write.map_err(|error| {
         checkout_error(
             error,
-            plan.check_directory(&repo)
+            check_directory(&repo)
                 .and_then(|_| restore_worktree(&repo, &source, &target, &worktree_paths)),
         )
     })?;
 
     let mut attempted_publication = false;
     let published = (|| -> Result<()> {
-        plan.open_checked(ctx)?;
-        if ReferenceChain::read(&refs, "HEAD", || plan.rewrite.changed())? != plan.head {
-            return Err(plan.rewrite.changed());
-        }
-        check_operation(&repo, plan.rewrite)?;
+        open_checked()?;
+        worktree.check_head(&refs, &changed)?;
+        worktree.check_operation(&repo)?;
         if let Some(worktrees) = &mut worktrees {
             worktrees.check_linked()?;
         }
@@ -333,25 +411,29 @@ pub fn rewrite_prepared(ctx: &AppContext, plan: &CommitRewritePlan) -> Result<St
     })();
     if let Err(error) = published {
         let recovery = (|| -> Result<()> {
-            plan.check_directory(&repo)?;
+            check_directory(&repo)?;
             // Attached HEAD and its aliases are still locked. Only the
             // publication transaction's terminal write lock was consumed.
-            let _target = if let Some(branch) = plan.head.terminal_branch() {
+            let _target = if let Some(branch) = worktree.head.terminal_branch() {
                 let lock = lock_terminal_branch(&refs, branch)?;
-                plan.check_head(&refs)?;
+                worktree.check_head(&refs, &changed)?;
                 lock
             } else {
-                plan.lock_target(&refs)?.1
+                require_git_file(refs.path(), &refs.path().join("HEAD"))?;
+                let mut lock = refs.transaction()?;
+                lock.lock_ref("HEAD")?;
+                worktree.check_head(&refs, &changed)?;
+                lock
             };
             require_git_file(repo.path(), &index_path)?;
             if let Some((expected, _)) = updated_index {
                 if Oid::hash_file(ObjectType::Blob, &index_path)? != expected {
-                    return Err(plan.rewrite.changed());
+                    return Err(changed());
                 }
             }
-            let worktree = restore_worktree(&repo, &source, &target, &worktree_paths);
+            let restored = restore_worktree(&repo, &source, &target, &worktree_paths);
             let logs = if attempted_publication {
-                let expected = reflog::entry(plan.head.tip, new_commit, &signature, &reflog);
+                let expected = reflog::entry(worktree.head.tip, new_commit, &signature, &reflog);
                 let head_log = head_log.undo(repo.path(), &expected);
                 let branch_log = branch_log
                     .as_ref()
@@ -364,29 +446,26 @@ pub fn rewrite_prepared(ctx: &AppContext, plan: &CommitRewritePlan) -> Result<St
             let index = updated_index.map_or(Ok(()), |(_, original_index)| {
                 restore_index(&mut index_lock, original_index, &index_path)
             });
-            worktree.and(logs).and(index)
+            restored.and(logs).and(index)
         })();
-        drop(head_lock);
         return Err(checkout_error(error, recovery));
     }
-    Ok(new_commit.to_string())
+    Ok(result)
 }
 
-fn check_operation(repo: &Repository, rewrite: Rewrite) -> Result<()> {
-    // A sequencer can have a todo list after the user commits a conflict resolution.
-    let has_sequencer = match fs::symlink_metadata(repo.path().join("sequencer")) {
-        Ok(_) => true,
-        Err(error) if error.kind() == ErrorKind::NotFound => false,
-        Err(error) => return Err(filesystem_error(error)),
-    };
-    if has_sequencer || checkout_block(repo, None)?.is_some() {
-        let message = match rewrite {
-            Rewrite::CherryPick => "Finish the current Git operation before cherry-picking.",
-            Rewrite::Revert => "Finish the current Git operation before reverting.",
+impl WorktreePublication<'_> {
+    fn check_operation(&self, repo: &Repository) -> Result<()> {
+        // A sequencer can have a todo list after the user commits a conflict resolution.
+        let has_sequencer = match fs::symlink_metadata(repo.path().join("sequencer")) {
+            Ok(_) => true,
+            Err(error) if error.kind() == ErrorKind::NotFound => false,
+            Err(error) => return Err(filesystem_error(error)),
         };
-        return Err(AppError::protocol(rewrite.blocked_code(), message));
+        if has_sequencer || checkout_block(repo, None)?.is_some() {
+            return Err(AppError::protocol(self.blocked_code, self.blocked_message));
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 fn worktree_paths(diff: &git2::Diff<'_>) -> BTreeSet<PathBuf> {

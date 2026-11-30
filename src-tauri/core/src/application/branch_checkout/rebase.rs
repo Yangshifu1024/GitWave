@@ -1,12 +1,18 @@
 //! Prepare an interactive rebase against a specific worktree and ref snapshot.
-use super::{reference_chain::ReferenceChain, selected_repo_path, AppContext, CheckoutDirectory};
+use super::{
+    commit_rewrite::{publish_candidate, CandidateUpdate, RefUpdate, WorktreePublication},
+    commit_signature,
+    reference_chain::ReferenceChain,
+    selected_repo_path, AppContext, CheckoutDirectory,
+};
 use crate::{
     domain::{
         error::{AppError, Result},
         error_codes::git as errors,
     },
     infrastructure::git::interactive_rebase::{
-        calculate_replay, plan_between, InteractiveRebaseTodo, RebaseReplay,
+        calculate_replay, plan_between, InteractiveRebaseAction, InteractiveRebaseKind,
+        InteractiveRebaseResult, InteractiveRebaseTodo, RebaseReplay,
     },
     infrastructure::git::worktree_guard::ensure_clean,
 };
@@ -44,6 +50,84 @@ impl InteractiveRebasePlan {
         todos: &[InteractiveRebaseTodo],
     ) -> Result<RebaseReplay> {
         let repo = self.open_checked(ctx)?;
+        self.validate_todos(todos)?;
+        ensure_clean(&repo)?;
+        let candidate = calculate_replay(&repo, self.upstream_commit, todos)?;
+        ensure_clean(&self.open_checked(ctx)?)?;
+        candidate.verify_attributes()?;
+        Ok(candidate.outcome)
+    }
+
+    /// Execute a sequence that can finish without an Edit pause.
+    pub fn execute_complete(
+        &self,
+        ctx: &AppContext,
+        todos: &[InteractiveRebaseTodo],
+    ) -> Result<InteractiveRebaseResult> {
+        self.validate_todos(todos)?;
+        if todos
+            .iter()
+            .any(|todo| todo.action == InteractiveRebaseAction::Edit)
+        {
+            return Err(edit_requires_pause());
+        }
+        publish_candidate(
+            WorktreePublication {
+                workspace: &self.workspace,
+                head: &self.head,
+                extra_refs: &self.upstream.branch_chain,
+                blocked_code: errors::IREBASE_BLOCKED,
+                blocked_message: "Finish the current Git operation before rebasing.",
+            },
+            || self.open_checked(ctx),
+            |repo| self.check_directory(repo),
+            changed,
+            |repo| {
+                let candidate = calculate_replay(repo, self.upstream_commit, todos)?;
+                let (result, update) = match &candidate.outcome {
+                    RebaseReplay::Complete { tip } => {
+                        let result = InteractiveRebaseResult {
+                            kind: InteractiveRebaseKind::Clean,
+                            conflicts: Vec::new(),
+                            new_head: Some(tip.to_string()),
+                        };
+                        let update = if *tip == self.head.tip {
+                            None
+                        } else {
+                            let reflog = if *tip == self.upstream_commit {
+                                format!("reset: moving to {tip}")
+                            } else {
+                                let commit = repo.find_commit(*tip)?;
+                                format!("commit: {}", commit.summary().ok().flatten().unwrap_or(""))
+                            };
+                            Some(RefUpdate {
+                                tip: *tip,
+                                signature: commit_signature(repo)?,
+                                reflog,
+                            })
+                        };
+                        (result, update)
+                    }
+                    RebaseReplay::AutoAborted { reason } => (
+                        InteractiveRebaseResult {
+                            kind: InteractiveRebaseKind::AutoAborted,
+                            conflicts: vec![reason.clone()],
+                            new_head: None,
+                        },
+                        None,
+                    ),
+                    RebaseReplay::Paused { .. } => return Err(edit_requires_pause()),
+                };
+                Ok(CandidateUpdate {
+                    result,
+                    update,
+                    verify: move || candidate.verify_attributes(),
+                })
+            },
+        )
+    }
+
+    fn validate_todos(&self, todos: &[InteractiveRebaseTodo]) -> Result<()> {
         let mut expected: BTreeSet<_> = self.todos.iter().map(|todo| &todo.oid).collect();
         if !todos.iter().all(|todo| expected.remove(&todo.oid)) || !expected.is_empty() {
             return Err(AppError::version_conflict(
@@ -51,11 +135,15 @@ impl InteractiveRebasePlan {
                 "The rebase list no longer matches the selected commits. Reopen Interactive rebase.",
             ));
         }
-        ensure_clean(&repo)?;
-        let candidate = calculate_replay(&repo, self.upstream_commit, todos)?;
-        ensure_clean(&self.open_checked(ctx)?)?;
-        candidate.verify_attributes()?;
-        Ok(candidate.outcome)
+        Ok(())
+    }
+
+    fn check_directory(&self, repo: &Repository) -> Result<()> {
+        if CheckoutDirectory::read(repo).is_ok_and(|directory| directory == self.directory) {
+            Ok(())
+        } else {
+            Err(changed())
+        }
     }
 
     fn open_checked(&self, ctx: &AppContext) -> Result<Repository> {
@@ -65,8 +153,8 @@ impl InteractiveRebasePlan {
             return Err(changed());
         }
         let repo = ctx.open_repo(&self.path).map_err(|_| changed())?;
-        if CheckoutDirectory::read(&repo).map_err(|_| changed())? != self.directory
-            || ReferenceChain::read(&repo, "HEAD", changed).map_err(|_| changed())? != self.head
+        self.check_directory(&repo)?;
+        if ReferenceChain::read(&repo, "HEAD", changed).map_err(|_| changed())? != self.head
             || ReferenceChain::read(&repo, &self.upstream_reference, changed)
                 .map_err(|_| changed())?
                 != self.upstream
@@ -125,5 +213,12 @@ fn changed() -> AppError {
     AppError::version_conflict(
         errors::IREBASE_TARGET_CHANGED,
         "The checked-out branch or rebase target changed. Reopen Interactive rebase.",
+    )
+}
+
+fn edit_requires_pause() -> AppError {
+    AppError::protocol(
+        errors::IREBASE_PAUSE_REQUIRED,
+        "The Edit action requires a rebase that can pause.",
     )
 }

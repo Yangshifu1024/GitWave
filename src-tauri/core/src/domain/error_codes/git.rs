@@ -233,6 +233,12 @@ pub const IREBASE_ATTRIBUTES_UNSUPPORTED: &str = "git.irebase_attributes_unsuppo
 /// A relevant ignored attribute file changed while replay was being computed.
 pub const IREBASE_ATTRIBUTES_CHANGED: &str = "git.irebase_attributes_changed";
 
+/// Another Git operation or worktree prevents the confirmed rebase.
+pub const IREBASE_BLOCKED: &str = "git.irebase_blocked";
+
+/// The complete-only executor cannot publish an Edit pause.
+pub const IREBASE_PAUSE_REQUIRED: &str = "git.irebase_pause_required";
+
 /// 不能对 todo 列表的第一个提交执行 squash/fixup。
 pub const SQUASH_FIRST_COMMIT: &str = "git.squash_first_commit";
 

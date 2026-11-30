@@ -1115,3 +1115,13 @@ Linux `make check` 和 20 项交互式 rebase 定向测试通过，其中 417 �
 计算结束前，Core 对照读取过的忽略规则内容及未找到的规则路径。工作树写入同字节数的新规则、移除旧规则或新增原先缺失的规则时，即使 Git 状态仍干净，旧候选也会被判定过期。回归用例覆盖三种变更并核对 HEAD。返回候选前同时重读工作树状态和两条引用链。此处重验覆盖候选计算期间，写回分支前仍需在发布流程中衔接校验。[属性重验及回归用例](../../../src-tauri/core/src/infrastructure/git/interactive_rebase/replay/attributes.rs) · [Core 确认入口](../../../src-tauri/core/src/application/branch_checkout/rebase.rs)
 
 Linux `make check`、21 项交互式 rebase 定向测试、GPUI 构建、Clippy 和 27 项原生单测通过。候选销毁临时 merge 目录后仍可重验，代码复核同时核对了覆盖文件的读取顺序。
+
+## 第一百四十六步 · 发布非暂停的交互式 rebase
+
+Core 执行路径锁定确认时的 HEAD、目标分支和上游引用链。写入前重验仓库、index 状态和已读取的忽略属性。完成时复用 Cherry-pick 与 Revert 的安全 checkout、index 和 reflog 写入及错误恢复。新路径只发布最终提交和一条 reflog 记录。原版 Tauri 可以留下 reset 和各回放提交的中间 reflog 记录。目标路径与本地忽略文件冲突时沿用保护检查，原版在部分情形下会覆盖本地文件。[发布实现](../../../src-tauri/core/src/application/branch_checkout/commit_rewrite.rs) · [rebase 执行入口](../../../src-tauri/core/src/application/branch_checkout/rebase.rs)
+
+用含当前分支别名、上游别名和独立 worktree 的夹具验证 Reword 与全部 Drop。上游引用被外部锁定时拒绝写入。上游通过别名检出在另一个 worktree 时可完成，另一工作树的 HEAD 与 index 保持原状态。冲突场景核对 HEAD、分支引用、index、工作树、reflog 及暂停文件。已有暂停文件也会拦截此路径。Edit 的持久化暂停、继续与丢弃，以及 GPUI 的交互式入口仍待接入。[Core 回归用例](../../../src-tauri/core/src/application/use_cases.rs)
+
+Linux `make check`、23 项交互式 rebase 定向测试和 33 项确认写入定向测试通过。全量检查中 417 项前端测试和 485 项 Core 测试通过，2 项 Core 测试按项目配置跳过。GPUI 格式检查、构建、Clippy 和 27 项原生单测通过。
+
+共享发布逻辑改动后，在 Linux 重新走完原版与 GPUI 的 Cherry-pick 和 Revert 桌面流程。取消操作保留 Git 状态，两端最终文件树均为 `fb5e5f5b204ef4d2f27a4a3af2d5ac81bcbe3639`，预览数据库字节一致。[双端回放数据](linux-rebase-publication-regression.json)

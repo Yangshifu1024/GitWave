@@ -151,6 +151,7 @@ fn execute_reset(
         &main,
         &plan.reference,
         &[],
+        &[],
         &selected,
         errors::RESET_BLOCKED,
     )?;
