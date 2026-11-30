@@ -336,8 +336,25 @@ pub fn read_file_content(
             &[("error", e.to_string())],
         )
     };
-    let file = std::fs::File::open(wd.join(path)).map_err(fs_error)?;
-    let size = file.metadata().map_err(fs_error)?.len();
+    let root =
+        cap_std::fs::Dir::open_ambient_dir(wd, cap_std::ambient_authority()).map_err(fs_error)?;
+    let mut options = cap_std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use cap_std::fs::OpenOptionsExt as _;
+        // An open FIFO can block before metadata is available.
+        options.custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32);
+    }
+    let file = root.open_with(path, &options).map_err(fs_error)?;
+    let metadata = file.metadata().map_err(fs_error)?;
+    if !metadata.is_file() {
+        return Err(fs_error(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "working-copy image is not a regular file",
+        )));
+    }
+    let size = metadata.len();
     if size > limit as u64 {
         return Err(too_large(size));
     }
@@ -655,6 +672,32 @@ mod tests {
         let result = read_file_content(&repo, "../outside.txt", None, 1024);
         cleanup(&path);
         assert!(result.is_err(), "path traversal must be rejected");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn image_worktree_read_keeps_symlink_targets_inside_the_repository() {
+        let (root, repo) = build_linear_repo(1);
+        let other = tempfile::tempdir().unwrap();
+        let image = other.path().join("photo.png");
+        fs::write(&image, b"sample").unwrap();
+        std::os::unix::fs::symlink(&image, root.join("photo.png")).unwrap();
+        assert!(read_file_content(&repo, "photo.png", None, 1024).is_err());
+        fs::write(root.join("local.png"), b"inside").unwrap();
+        fs::remove_file(root.join("photo.png")).unwrap();
+        std::os::unix::fs::symlink("local.png", root.join("photo.png")).unwrap();
+        assert_eq!(
+            read_file_content(&repo, "photo.png", None, 1024).unwrap(),
+            b"inside"
+        );
+        rustix::fs::mkfifoat(
+            rustix::fs::CWD,
+            root.join("fifo.png"),
+            rustix::fs::Mode::RUSR,
+        )
+        .unwrap();
+        assert!(read_file_content(&repo, "fifo.png", None, 1024).is_err());
+        cleanup(&root);
     }
 
     /// libgit2 hashes worktree content into the unstaged delta's `new` OID

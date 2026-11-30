@@ -19,6 +19,7 @@ tracing-appender = "0.2"
 thiserror = "2"
 tempfile = "3"
 same-file = "1.0"
+cap-std = "4"
 percent-encoding = "2"
 
 # Sprint 2 step 6: persistence + git backend
@@ -64,3 +65,6 @@ keyring = { version = "3", default-features = false, features = ["apple-native"]
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 # Secret Service (D-Bus) credential store for Linux/BSD only.
 keyring = { version = "3", default-features = false, features = ["sync-secret-service"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }

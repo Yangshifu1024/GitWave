@@ -1077,3 +1077,11 @@ GPUI 通过共享 Core 读取所选仓库中的 Git blob，显示 PNG、JPEG、G
 Linux 1200 × 800 实机回放中，两端均将绿色旧图显示在左边、紫色新图显示在右边。新增和删除文件均出现对应标记，滚动可查看另一栏。两端对 Git LFS 指针显示读取失败，对 20 MiB 加 1 字节的 blob 显示超限。Stash 详情显示第三父提交中的橙色未跟踪图片，Esc 关闭详情。回放前后两份仓库的引用、索引和工作树状态一致，预览数据库字节保持一致。[History 原版](linux-image-blobs/tauri-history-modified.png) · [History GPUI](linux-image-blobs/gpui-history-modified.png) · [Stash 原版](linux-image-blobs/tauri-stash-added.png) · [Stash GPUI](linux-image-blobs/gpui-stash-added.png) · [回放数据](linux-image-blobs/result.json)
 
 `make check`、GPUI 格式检查、构建、Clippy 和 27 项原生单测通过。下一步接入 Changes 的暂存、未暂存和工作树刷新。复杂 SVG、图片界面精确对照和 macOS、Windows 实机验收仍待完成。
+
+## 第一百四十一步 · Changes 的图片 diff
+
+Changes 根据所选分组解析版本。暂存侧比较 HEAD 和 index 的 blob，未暂存侧比较 index blob 和工作树文件，删除标记取自生成预览的同一次 Git diff。工作树读取限定在已打开的仓库目录内并检查文件类型。Linux 支持指向仓库内部的相对符号链接，绝对符号链接会显示无法预览。自动刷新时复用未变更的解码结果，只替换发生变化的图片。切走 Changes 或切换仓库时释放图片，重新进入时根据原选择重载。[版本读取](../../../src-gpui/src/image_diff.rs) · [Changes 请求归属](../../../src-gpui/src/repository.rs)
+
+Linux 回放让 `picture.png` 同时出现在 Staged 和 Unstaged。两端分别显示绿 → 紫与紫 → 橙。将工作树 PNG 替换成同为 228 字节的蓝图后，两端刷新为紫 → 蓝，HEAD 和 index 的文件字节保持一致。未跟踪 BMP 显示新增，删除的 PNG 显示旧图及删除标记。[暂存](linux-image-worktree/gpui-staged.png) · [未暂存](linux-image-worktree/gpui-unstaged.png) · [外部修改后](linux-image-worktree/gpui-worktree-reloaded.png) · [双端回放数据](linux-image-worktree/result.json)
+
+GPUI 从 Atlas 切到 Beacon 后不再显示 Atlas 的图片，返回 Atlas 后恢复原文件和未暂存分组。Linux 普通文本的单文件、多选、批量暂存与取消暂存双端回归通过，预览目录数据库保持一致。项目 `make check`、GPUI 格式检查、构建、Clippy 和 27 项原生单测通过。复杂 SVG 与三平台精确界面对照待验收。[切换 Beacon](linux-image-worktree/gpui-beacon-after-switch.png) · [恢复 Atlas](linux-image-worktree/gpui-atlas-restored.png)

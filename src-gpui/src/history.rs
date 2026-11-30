@@ -393,7 +393,7 @@ impl History {
         let target = self.target.clone();
         let task = cx
             .background_executor()
-            .spawn(async move { LoadedPatch::load(&target, &request).await });
+            .spawn(async move { LoadedPatch::load(&target, &request, None).await });
         self.file_task = Some(cx.spawn(async move |this, cx| {
             let preview = task.await;
             _ = this.update(cx, |view, cx| {
@@ -401,7 +401,7 @@ impl History {
                     return;
                 }
                 match preview {
-                    Ok(preview) => view.preview = Some(preview.mount(cx)),
+                    Ok(preview) => view.preview = Some(preview.mount(None, cx)),
                     Err(error) => view.preview_error = Some(error.to_string()),
                 }
                 cx.notify();

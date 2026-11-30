@@ -275,6 +275,7 @@ fn decode_svg(bytes: &[u8]) -> anyhow::Result<Frame> {
     Ok(Frame::new(buffer))
 }
 
+#[derive(Clone)]
 enum Pane {
     Missing,
     TooLarge,
@@ -282,9 +283,34 @@ enum Pane {
     Image(Arc<RenderImage>),
 }
 
+enum Source<'a> {
+    Absent,
+    Blob(&'a str),
+    Worktree,
+}
+
+#[derive(Clone)]
+enum VersionKey {
+    Blob(String),
+    Worktree(Arc<Vec<u8>>),
+}
+
+#[derive(Clone)]
+struct Version {
+    key: Option<VersionKey>,
+    pane: Pane,
+}
+
+impl Version {
+    fn with_pane(pane: Pane) -> Self {
+        Self { key: None, pane }
+    }
+}
+
+#[derive(Clone)]
 pub(super) struct ImageDiff {
-    old: Pane,
-    new: Pane,
+    old: Version,
+    new: Version,
 }
 
 pub(super) fn is_image_path(path: &str) -> bool {
@@ -292,7 +318,12 @@ pub(super) fn is_image_path(path: &str) -> bool {
 }
 
 impl ImageDiff {
-    pub(super) async fn load(target: &Repository, file: &FileDiff) -> Option<Self> {
+    pub(super) async fn load(
+        target: &Repository,
+        file: &FileDiff,
+        worktree_deleted: bool,
+        previous: Option<&Self>,
+    ) -> Option<Self> {
         let format = Format::from_path(&file.path)?;
         let _permit = IMAGE_DECODER
             .acquire()
@@ -304,31 +335,82 @@ impl ImageDiff {
             &target.workspace,
             &target.repo,
         );
-        let version = |oid: Option<&str>| {
-            let Some(oid) = oid else { return Pane::Missing };
-            let Ok(repo) = &repo else {
-                return Pane::Unreadable;
+        let version = |source: Source<'_>, previous: Option<&Version>| {
+            let oid = match source {
+                Source::Absent => return Version::with_pane(Pane::Missing),
+                Source::Worktree => None,
+                Source::Blob(oid) => {
+                    if let Some(prior) = previous
+                        && matches!(&prior.key, Some(VersionKey::Blob(key)) if key == oid)
+                    {
+                        return prior.clone();
+                    }
+                    Some(oid)
+                }
             };
-            match get_image_bytes_at(&target.core, repo, path, Some(oid)) {
-                Ok(bytes) => match format.decode(&bytes) {
-                    Ok(image) => Pane::Image(Arc::new(image)),
-                    Err(_) => Pane::Unreadable,
-                },
-                Err(error) if error.code() == IMAGE_TOO_LARGE => Pane::TooLarge,
+            let Ok(repo) = &repo else {
+                return Version::with_pane(Pane::Unreadable);
+            };
+            let bytes = match get_image_bytes_at(&target.core, repo, path, oid) {
+                Ok(bytes) => bytes,
+                Err(error) if error.code() == IMAGE_TOO_LARGE => {
+                    return Version::with_pane(Pane::TooLarge);
+                }
+                Err(_) => return Version::with_pane(Pane::Unreadable),
+            };
+            if oid.is_none()
+                && let Some(prior) = previous
+                && matches!(&prior.key, Some(VersionKey::Worktree(key)) if **key == bytes)
+            {
+                return prior.clone();
+            }
+            let pane = match format.decode(&bytes) {
+                Ok(image) => Pane::Image(Arc::new(image)),
                 Err(_) => Pane::Unreadable,
+            };
+            let key = match oid {
+                Some(oid) => VersionKey::Blob(oid.to_owned()),
+                None => VersionKey::Worktree(Arc::new(bytes)),
+            };
+            Version {
+                key: Some(key),
+                pane,
             }
         };
+        let old = file.old_sha.as_deref().map_or(Source::Absent, Source::Blob);
+        let new = if file.staged == Some(false) {
+            // libgit2 can report an OID here that was never written to the ODB.
+            if worktree_deleted {
+                Source::Absent
+            } else {
+                Source::Worktree
+            }
+        } else {
+            file.new_sha.as_deref().map_or(Source::Absent, Source::Blob)
+        };
         Some(Self {
-            old: version(file.old_sha.as_deref()),
-            new: version(file.new_sha.as_deref()),
+            old: version(old, previous.map(|diff| &diff.old)),
+            new: version(new, previous.map(|diff| &diff.new)),
         })
+    }
+
+    pub(super) fn replace(&mut self, next: Self, cx: &mut Context<Self>) {
+        for (previous, next) in [(&self.old, &next.old), (&self.new, &next.new)] {
+            if let Pane::Image(image) = &previous.pane
+                && !matches!(&next.pane, Pane::Image(next) if Arc::ptr_eq(image, next))
+            {
+                cx.drop_image(image.clone(), None);
+            }
+        }
+        *self = next;
+        cx.notify();
     }
 
     pub(super) fn mount(self, cx: &mut App) -> Entity<Self> {
         cx.new(|cx: &mut Context<Self>| {
             cx.on_release(|diff, cx| {
                 for pane in [&diff.old, &diff.new] {
-                    if let Pane::Image(image) = pane {
+                    if let Pane::Image(image) = &pane.pane {
                         cx.drop_image(image.clone(), None);
                     }
                 }
@@ -389,9 +471,10 @@ fn pane(id: &'static str, missing: &'static str, value: &Pane) -> Div {
 
 impl Render for ImageDiff {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let side_by_side = !matches!(self.old, Pane::Missing) && !matches!(self.new, Pane::Missing);
-        let old = pane("old", "added", &self.old);
-        let new = pane("new", "deleted", &self.new).when(side_by_side, |pane| {
+        let side_by_side =
+            !matches!(self.old.pane, Pane::Missing) && !matches!(self.new.pane, Pane::Missing);
+        let old = pane("old", "added", &self.old.pane);
+        let new = pane("new", "deleted", &self.new.pane).when(side_by_side, |pane| {
             pane.border_l_1().border_color(rgb(0xdbdbdd))
         });
         div()

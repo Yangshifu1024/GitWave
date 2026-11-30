@@ -215,14 +215,14 @@ impl Detail {
         };
         let work = cx
             .background_executor()
-            .spawn(async move { LoadedPatch::load(&target, &options).await });
+            .spawn(async move { LoadedPatch::load(&target, &options, None).await });
         self.patch_task = Some(cx.spawn(async move |owner, cx| {
             let result = work.await;
             _ = owner.update(cx, |view, cx| {
                 if !view.closed && view.request == request {
                     view.patch = Some(
                         result
-                            .map(|preview| preview.mount(cx))
+                            .map(|preview| preview.mount(None, cx))
                             .map_err(|error| locale::app_error(&error)),
                     );
                     cx.notify();

@@ -1,7 +1,7 @@
 //! Native navigation and working copy for one pinned Workspace repository.
 use crate::{
     composer, conflicts,
-    diff::{self, Patch},
+    diff::{self, LoadedPatch, Patch},
     discard, file_context,
     file_selection::FileGroup,
     history::{History, Repository, icon},
@@ -20,8 +20,8 @@ use gitwave_core::{
         },
         sync_ops,
         use_cases::{
-            DiffPreviewRequest, commit, discard_changes, fetch, get_diff_preview, ignore_path,
-            pull, push, save_stash, selected_repo_path, stage_files, unstage_files, update_stash,
+            DiffPreviewRequest, commit, discard_changes, fetch, ignore_path, pull, push,
+            save_stash, selected_repo_path, stage_files, unstage_files, update_stash,
         },
     },
     domain::{
@@ -220,6 +220,7 @@ pub struct RepoView {
     file_count: usize,
     selected: Option<Selection>,
     patch: Option<Arc<Patch>>,
+    patch_task: Option<Task<()>>,
     patch_error: Option<String>,
     patch_request: u64,
     loading_patch: bool,
@@ -309,6 +310,7 @@ impl RepoView {
             status_error: None,
             selected: None,
             patch: None,
+            patch_task: None,
             patch_error: None,
             patch_request: 0,
             loading_patch: false,
@@ -319,6 +321,7 @@ impl RepoView {
     pub fn deactivate(&mut self, cx: &mut Context<Self>) {
         self.file_context = None;
         self.poll = None;
+        self.release_image_patch();
         self.conflicts.update(cx, |panel, cx| panel.deactivate(cx));
         self.branches.update(cx, |panel, cx| panel.deactivate(cx));
         self.stashes.update(cx, |panel, cx| panel.deactivate(cx));
@@ -1037,6 +1040,7 @@ impl RepoView {
                     Err(e) => {
                         v.status_error = Some(e.to_string());
                         v.patch_request += 1;
+                        v.patch_task = None;
                         v.loading_patch = false;
                     }
                 }
@@ -1075,6 +1079,7 @@ impl RepoView {
         self.refreshing = false;
         // Prevent a preview read in flight from publishing the old index snapshot.
         self.patch_request += 1;
+        self.patch_task = None;
         self.loading_patch = false;
     }
 
@@ -1516,6 +1521,7 @@ impl RepoView {
 
     fn select(&mut self, selected: Option<Selection>, cx: &mut Context<Self>) {
         self.patch_request += 1;
+        self.patch_task = None;
         let id = self.patch_request;
         if self.selected != selected {
             self.patch = None;
@@ -1524,13 +1530,17 @@ impl RepoView {
         self.loading_patch = false;
         self.patch_error = None;
         cx.notify();
-        let Some(file) =
-            selected.filter(|_| self.mode == Mode::Changes && self.index_write == IndexWrite::Idle)
-        else {
+        let Some(file) = selected.filter(|_| {
+            self.is_active() && self.mode == Mode::Changes && self.index_write == IndexWrite::Idle
+        }) else {
             return;
         };
         self.loading_patch = true;
         let target = self.target.clone();
+        let previous = self
+            .patch
+            .as_ref()
+            .and_then(|patch| patch.image_snapshot(cx));
         let task = cx.background_executor().spawn(async move {
             let req = DiffPreviewRequest {
                 path: Some(file.path),
@@ -1540,10 +1550,9 @@ impl RepoView {
                 stash_oid: None,
                 expanded: false,
             };
-            get_diff_preview(&target.core, &target.workspace, &target.repo, &req)
-                .map(|p| Arc::new(Patch::from(p)))
+            LoadedPatch::load(&target, &req, previous).await
         });
-        cx.spawn(async move |this, cx| {
+        self.patch_task = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
             _ = this.update(cx, |v, cx| {
                 if v.patch_request != id {
@@ -1551,13 +1560,26 @@ impl RepoView {
                 }
                 v.loading_patch = false;
                 match result {
-                    Ok(patch) => v.patch = Some(patch),
+                    Ok(patch) => v.patch = Some(patch.mount(v.patch.as_deref(), cx)),
                     Err(e) => v.patch_error = Some(e.to_string()),
                 }
                 cx.notify();
             });
-        })
-        .detach();
+        }));
+    }
+
+    fn release_image_patch(&mut self) {
+        if self
+            .selected
+            .as_ref()
+            .is_some_and(|file| crate::image_diff::is_image_path(&file.path))
+        {
+            self.patch_request += 1;
+            self.patch_task = None;
+            self.patch = None;
+            self.patch_error = None;
+            self.loading_patch = false;
+        }
     }
 
     fn navigate(&mut self, mode: Mode, cx: &mut Context<Self>) {
@@ -1565,6 +1587,9 @@ impl RepoView {
             self.clear_history_menu(cx);
             self.branches
                 .update(cx, |panel, cx| panel.cancel_history_preparation(cx));
+        }
+        if self.mode == Mode::Changes && mode != Mode::Changes {
+            self.release_image_patch();
         }
         self.mode = mode;
         self.history

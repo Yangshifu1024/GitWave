@@ -11,6 +11,9 @@ pub struct DiffPreview {
     pub diff: DiffSummary,
     pub truncated: bool,
     pub too_large: bool,
+    /// True when the selected literal path was deleted from the worktree.
+    #[serde(skip)]
+    pub selected_worktree_deleted: bool,
 }
 
 fn err(e: git2::Error) -> AppError {
@@ -36,6 +39,7 @@ fn collect(
     let mut files = Vec::new();
     let mut truncated = false;
     let mut too_large = false;
+    let mut selected_worktree_deleted = false;
     let byte_limit = if expanded {
         8 * 1024 * 1024
     } else {
@@ -62,6 +66,8 @@ fn collect(
             untracked: untracked.then_some(true),
         };
         if only_path.is_some() {
+            selected_worktree_deleted =
+                staged == Some(false) && delta.status() == git2::Delta::Deleted;
             let work_size = if staged == Some(false) {
                 repo.workdir()
                     .and_then(|wd| std::fs::symlink_metadata(wd.join(path)).ok())
@@ -142,6 +148,7 @@ fn collect(
         diff: DiffSummary::new(files),
         truncated,
         too_large,
+        selected_worktree_deleted,
     })
 }
 
@@ -214,6 +221,7 @@ pub fn preview(
         diff: DiffSummary::new(Vec::new()),
         truncated: false,
         too_large: false,
+        selected_worktree_deleted: false,
     };
     if staged != Some(false) {
         let tree = match repo.head() {
@@ -234,6 +242,7 @@ pub fn preview(
         result.diff = result.diff.merge(other.diff);
         result.truncated |= other.truncated;
         result.too_large |= other.too_large;
+        result.selected_worktree_deleted = other.selected_worktree_deleted;
     }
     Ok(result)
 }
@@ -275,6 +284,10 @@ mod tests {
         std::fs::write(dir.join("file0.txt"), "another\n").unwrap();
         let next = preview(&repo, Some("file0.txt"), Some(false), None, None, false).unwrap();
         assert_ne!(first.diff.files, next.diff.files);
+        assert!(!next.selected_worktree_deleted);
+        std::fs::remove_file(dir.join("file0.txt")).unwrap();
+        let deleted = preview(&repo, Some("file0.txt"), Some(false), None, None, false).unwrap();
+        assert!(deleted.selected_worktree_deleted);
         let list = preview(&repo, None, None, None, None, false).unwrap();
         assert!(list.diff.files.iter().all(|f| f.hunks.is_empty()));
         assert!(preview(&repo, Some("../escape"), None, None, None, false).is_err());

@@ -43,10 +43,22 @@ pub struct LoadedPatch {
 }
 
 impl LoadedPatch {
-    pub async fn load(target: &Repository, request: &DiffPreviewRequest) -> Result<Self> {
+    pub async fn load(
+        target: &Repository,
+        request: &DiffPreviewRequest,
+        previous: Option<ImageDiff>,
+    ) -> Result<Self> {
         let preview = get_diff_preview(&target.core, &target.workspace, &target.repo, request)?;
         let images = match preview.diff.files.first() {
-            Some(file) => ImageDiff::load(target, file).await,
+            Some(file) => {
+                ImageDiff::load(
+                    target,
+                    file,
+                    preview.selected_worktree_deleted,
+                    previous.as_ref(),
+                )
+                .await
+            }
             None => None,
         };
         let mut patch = Patch::from(preview);
@@ -58,8 +70,15 @@ impl LoadedPatch {
         Ok(Self { patch, images })
     }
 
-    pub fn mount(mut self, cx: &mut App) -> Arc<Patch> {
-        self.patch.images = self.images.map(|images| images.mount(cx));
+    pub fn mount(mut self, previous: Option<&Patch>, cx: &mut App) -> Arc<Patch> {
+        self.patch.images = self.images.map(|images| {
+            if let Some(previous) = previous.and_then(|patch| patch.images.as_ref()) {
+                previous.update(cx, |view, cx| view.replace(images, cx));
+                previous.clone()
+            } else {
+                images.mount(cx)
+            }
+        });
         Arc::new(self.patch)
     }
 }
@@ -152,6 +171,10 @@ fn changed(text: &str, other: &str) -> Range<usize> {
 }
 
 impl Patch {
+    pub fn image_snapshot(&self, cx: &App) -> Option<ImageDiff> {
+        self.images.as_ref().map(|images| images.read(cx).clone())
+    }
+
     fn cell(&self, index: Option<usize>, counterpart: Option<usize>, side: Side) -> Div {
         let line = index.map(|i| &self.lines[i]);
         let number = line.and_then(|l| match side {
