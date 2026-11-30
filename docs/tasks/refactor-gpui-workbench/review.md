@@ -1875,3 +1875,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 75 项测试通过。新增三项�
 结果：根节点在有无衬线字体时设置字体，并始终按上面的比例设置字号。等宽字体在第一次使用前读档案。单独写死字号的控件不会跟着缩放。主题颜色、调色板颜色和副本比例仍然没有接到界面。
 
 GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项覆盖默认字号保持 12、20px 缩到 15，以及自定义等宽字体领在内置字体之前且不重复系统回退。没有在桌面核对字体回退。[字体](../../../src-gpui/src/fonts.rs)
+
+## 第二百四十七步 · 核对 Ubuntu 预览包
+
+场景：下载运行 [46465395934](https://github.com/Yangshifu1024/GitWave/actions/runs/46465395934) 已上传的 Ubuntu DEB 和 AppImage，核对包内容、校验值，并在本机启动。macOS 任务当时仍在排队。
+
+结果：DEB 是 `gitwave-gpui-preview_0.12.2~gpui1_amd64.deb`，SHA-256 为 `758ba4dfe222734cc24772ad0de41064a07fa4c965c498ae478b63d36d1fbba0`。AppImage 是 `GitWave-GPUI-Preview-0.12.2-gpui1-x86_64.AppImage`，SHA-256 为 `f9c04dec904431949700db48f9c6f23bdb07b27de4b12964a53757ae05590c1c`。两个包中的 `gitwave-gpui` SHA-256 都是 `5291b43528d4c10426a1702ed3557fdc109a3069f23e3a500fea79edc586e845`。DEB 含桌面项、图标和许可证，动态库没有缺失。桌面项和 AppImage 的 `AppRun` 都用 `--preview-profile` 启动。无参数时程序打印用法并退出码 1。DEB 和已解包的 `AppRun` 在 Xvfb 下持续运行，直到超时被结束，并各自写出 `layout.db` 和 `state.db`。日志里有 EGL DRI3 警告，没有崩溃。直接运行 AppImage 失败，因为本机没有 `fusermount`。Windows 任务通过了，但这次运行没有上传 Windows 安装包。没有保存窗口截图。macOS 构建仍未结束。
