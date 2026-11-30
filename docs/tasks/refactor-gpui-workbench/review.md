@@ -2007,3 +2007,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Settings → SSH Keys 的测试按钮应打开主机和用户表单。填入本机地址后运行，应把 ssh 的结果留在表单上。没有 ssh-agent 时页面仍应说明 agent 未运行。
 
 结果：点信号图标后表单出现，Host 预填 github.com，User 预填 git。点在 Host 文字上没有聚焦；再往下一点后 Ctrl+A 换成 `127.0.0.1`，Tab 再 Ctrl+A 把用户换成 `replay`。Tab 到 Run test 再按 Space，粉红结果写着 Failed，下面是 `ssh: connect to host 127.0.0.1 port 22: Connection refused`。页面下方仍是 ssh-agent is not running。没有点 Close，也没有添加密钥。HEAD 和工作区未变。[空表单](linux-ssh-test-replay/empty.png) · [已填写](linux-ssh-test-replay/filled.png) · [连接被拒](linux-ssh-test-replay/failed.png)
+
+## 第二百六十九步 · 点开重新关联
+
+场景：被删掉的 worktree 目录不存在，但档案里的状态仍是 active。启动后内存里的路径检查应把标签标成缺失，右键应出现 Relink。打开表单不应改档案。目录选择器取消后，预填路径应留着。关掉表单不应把仓库指到新目录。
+
+结果：等待启动检查后，linked 标签比 seed 淡。右键后提示是 `linked — missing, right-click to relink`。菜单是 Move Left、Move Right、Relink… 和红色 Remove。点 Relink… 打开标题 Relink "/tmp/gw-wt-out/linked"。路径框预填 `/tmp/gw-wt-out/linked`，Relink 按钮是实心蓝色。没有点这个按钮。Tab 再按 Space 打开 Open Folder，侧栏有 Home、Desktop 和 workspace，接受按钮写着 Relink。对选择器按 Escape 后选择器关掉，路径框仍是 `/tmp/gw-wt-out/linked`，对话框还在。再按 Escape 关掉表单。档案里这一行的路径仍是 `/tmp/gw-wt-out/linked`，status 仍是 active。该目录仍不存在。没有选新目录，也没有提交。HEAD 和工作区未变。[缺失菜单](linux-relink-replay/menu.png) · [预填表单](linux-relink-replay/form.png) · [目录选择器](linux-relink-replay/chooser.png) · [取消后](linux-relink-replay/after-cancel.png) · [已关闭](linux-relink-replay/closed.png)
