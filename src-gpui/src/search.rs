@@ -234,7 +234,7 @@ impl Render for Search {
                     .when(
                         self.input.read(cx).focus_handle(cx).is_focused(window),
                         |d| {
-                            d.border_color(rgb(0xf4f4f5)).shadow(vec![
+                            d.border_color(rgb(crate::palette::elevated())).shadow(vec![
                                 BoxShadow::new(
                                     px(0.),
                                     px(0.),
