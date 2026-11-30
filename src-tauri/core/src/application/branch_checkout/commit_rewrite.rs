@@ -1,4 +1,5 @@
 //! Cherry-pick or revert on the branch or detached HEAD selected at confirmation.
+mod orig_head;
 mod paused_checkout;
 mod reflog;
 
@@ -13,6 +14,7 @@ use git2::{
     build::CheckoutBuilder, DiffOptions, Index, ObjectType, Oid, Repository, Signature,
     Transaction, Tree,
 };
+use orig_head::OriginalHead;
 use paused_checkout::{verify_literal_source, PausedCheckout};
 use reflog::ReflogAppend;
 
@@ -111,6 +113,8 @@ pub(super) struct RefUpdate {
     pub(super) tip: Oid,
     pub(super) signature: Signature<'static>,
     pub(super) reflog: String,
+    pub(super) record_original_head: bool,
+    pub(super) protect_literal_worktree: bool,
     pub(super) pause: Option<PausePublication>,
 }
 
@@ -260,6 +264,8 @@ pub fn rewrite_prepared(ctx: &AppContext, plan: &CommitRewritePlan) -> Result<St
                     tip,
                     signature,
                     reflog,
+                    record_original_head: false,
+                    protect_literal_worktree: false,
                     pause: None,
                 }),
                 result: tip.to_string(),
@@ -327,6 +333,8 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
         tip: new_commit,
         signature,
         reflog,
+        record_original_head,
+        protect_literal_worktree,
         mut pause,
     }) = update
     else {
@@ -345,8 +353,9 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
     let diff = repo.diff_tree_to_tree(Some(&source), Some(&target), None)?;
     let updates_submodule = diff.deltas().any(|delta| updates_gitlink(&delta));
     let worktree_paths = worktree_paths(&diff);
-    let paused = worktree.existing_pause.is_some() || pause.is_some();
-    let mut checkout = if paused && !worktree_paths.is_empty() {
+    let protect_worktree =
+        protect_literal_worktree || worktree.existing_pause.is_some() || pause.is_some();
+    let mut checkout = if protect_worktree && !worktree_paths.is_empty() {
         Some(PausedCheckout::prepare(
             &repo,
             &source,
@@ -390,6 +399,9 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
     } else {
         None
     };
+    let mut original_head = record_original_head
+        .then(|| OriginalHead::prepare(&repo, worktree.head.tip))
+        .transpose()?;
 
     open_checked()?;
     worktree.check_source(&repo, source_tip, &changed)?;
@@ -406,7 +418,7 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
         if !worktree_paths.is_empty() {
             let mut options = CheckoutBuilder::new();
             options.safe().overwrite_ignored(false).update_index(false);
-            if updates_submodule || paused {
+            if updates_submodule || protect_worktree {
                 options.disable_pathspec_match(true);
                 for path in &worktree_paths {
                     options.path(path);
@@ -466,6 +478,9 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
         if let Some(log) = &branch_log {
             log.check(repo.commondir())?;
         }
+        if let Some(original_head) = &mut original_head {
+            original_head.install(&repo)?;
+        }
         attempted_publication = true;
         publication.commit().map_err(AppError::from)
     })();
@@ -513,7 +528,10 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
                 restore_index(&mut index_lock, original_index, &index_path)
             });
             let pause = pause.as_mut().map_or(Ok(()), |pause| pause.undo(&repo));
-            restored.and(logs).and(index).and(pause)
+            let original = original_head
+                .as_ref()
+                .map_or(Ok(()), |head| head.undo(&repo));
+            restored.and(logs).and(index).and(pause).and(original)
         })();
         let recovery = match &mut checkout {
             Some(snapshot) => snapshot.retain_on_error(recovery),

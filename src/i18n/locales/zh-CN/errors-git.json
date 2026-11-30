@@ -86,6 +86,7 @@
       "rebase_target_changed": "当前分支或变基目标已更改。请重新选择上游分支。",
       "rebase_blocked": "请先完成当前 Git 操作，再执行变基。",
       "merge_target_changed": "当前分支或合并目标已更改。请重新打开合并对话框。",
+      "merge_blocked": "请先完成当前 Git 操作，再执行合并。",
       "ref_no_name": "分支引用没有名称",
       "ref_not_found": "引用不存在：{{reference}}",
       "reflog_empty": "该引用没有 reflog 记录：{{reference}}",

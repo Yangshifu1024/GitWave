@@ -65,6 +65,8 @@ impl RebasePlan {
                             tip: new_head.parse::<Oid>()?,
                             signature: commit_signature(&repo)?,
                             reflog: "rebase".to_owned(),
+                            record_original_head: false,
+                            protect_literal_worktree: false,
                             pause: None,
                         })
                     }

@@ -86,6 +86,7 @@
       "rebase_target_changed": "The checked-out branch or rebase target changed. Select the upstream branch again.",
       "rebase_blocked": "Finish the current Git operation before rebasing.",
       "merge_target_changed": "The checked-out branch or merge target changed. Open the Merge dialog again.",
+      "merge_blocked": "Finish the current Git operation before merging.",
       "ref_no_name": "The branch ref has no name",
       "ref_not_found": "Reference not found: {{reference}}",
       "reflog_empty": "No reflog entries for reference: {{reference}}",

@@ -5610,6 +5610,164 @@ mod tests {
     }
 
     #[test]
+    fn prepared_merge_publishes_fixed_clean_commits_and_preserves_conflict_state() {
+        use crate::{
+            application::branch_checkout::merge::prepare_merge,
+            infrastructure::git::{
+                merge::MergeKind,
+                test_helpers::{make_commit, write_and_stage},
+            },
+        };
+
+        for (topic, no_ff, expected) in [
+            (None, false, MergeKind::FastForward),
+            (None, true, MergeKind::ThreeWay),
+            (Some("topic.txt"), false, MergeKind::ThreeWay),
+            (Some("file1.txt"), false, MergeKind::ThreeWay),
+        ] {
+            let (path, repo, incoming, base) = cherry_pick_fixture();
+            let head = if let Some(file) = topic {
+                let tree = write_and_stage(&repo, file, "local change\n");
+                let local = make_commit(
+                    &repo,
+                    &repo.signature().unwrap(),
+                    "Local change",
+                    tree,
+                    &[base],
+                );
+                repo.reset(
+                    &repo.find_object(local, None).unwrap(),
+                    git2::ResetType::Hard,
+                    None,
+                )
+                .unwrap();
+                local
+            } else {
+                base
+            };
+            let ctx = fresh_ctx();
+            let workspace = create_workspace(&ctx, "Publish clean merge".into()).unwrap();
+            let selected =
+                add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+            let prepare = |current: git2::Oid| {
+                prepare_merge(
+                    &ctx,
+                    &workspace.id,
+                    &selected.id,
+                    ("main", &current.to_string()),
+                    ("pick-source", &incoming.to_string()),
+                )
+                .unwrap()
+            };
+            let plan = prepare(head);
+
+            let orig_head = repo.path().join("ORIG_HEAD");
+            let index = repo.path().join("index");
+            let head_log = repo.path().join("logs/HEAD");
+            let old_original = format!("{incoming}\n").into_bytes();
+            fs::write(&orig_head, &old_original).unwrap();
+            let before = (fs::read(&index).unwrap(), fs::read(&head_log).unwrap());
+            let dirty = path.join("untracked.txt");
+            fs::write(&dirty, b"keep me\n").unwrap();
+            assert_eq!(
+                plan.execute_clean(&ctx, no_ff).unwrap_err().code(),
+                codes::git::DIRTY_WORKTREE
+            );
+            assert_eq!(fs::read(&dirty).unwrap(), b"keep me\n");
+            fs::remove_file(&dirty).unwrap();
+
+            let original_head_lock = repo.path().join("ORIG_HEAD.lock");
+            if topic == Some("topic.txt") {
+                fs::write(&original_head_lock, b"another Git command").unwrap();
+                assert!(plan.execute_clean(&ctx, no_ff).is_err());
+                assert_eq!(
+                    fs::read(&original_head_lock).unwrap(),
+                    b"another Git command"
+                );
+                assert_eq!(repo.refname_to_id("HEAD").unwrap(), head);
+                assert_eq!(fs::read(&index).unwrap(), before.0);
+                assert_eq!(fs::read(&orig_head).unwrap(), old_original);
+                fs::remove_file(&original_head_lock).unwrap();
+            }
+
+            let result = plan.execute_clean(&ctx, no_ff).unwrap();
+            assert_eq!(result.kind, expected);
+            let current = repo.head().unwrap().peel_to_commit().unwrap();
+            assert_eq!(current.id().to_string(), result.new_head);
+            if topic == Some("file1.txt") {
+                assert_eq!(result.conflicts, ["file1.txt"]);
+                assert_eq!(current.id(), head);
+                assert_eq!(fs::read(&index).unwrap(), before.0);
+                assert_eq!(fs::read(&head_log).unwrap(), before.1);
+                assert_eq!(fs::read(&orig_head).unwrap(), old_original);
+                assert_eq!(fs::read(path.join("file1.txt")).unwrap(), b"local change\n");
+            } else {
+                assert!(result.conflicts.is_empty());
+                assert_eq!(fs::read(path.join("file1.txt")).unwrap(), b"v1\n");
+                let reflog = repo.reflog("HEAD").unwrap();
+                let entry = reflog.get(0).unwrap();
+                let message = entry.message().unwrap();
+                if expected == MergeKind::FastForward {
+                    assert_eq!(current.id(), incoming);
+                    assert_eq!(fs::read(&orig_head).unwrap(), old_original);
+                    assert_eq!(message, Some("gitwave: merge"));
+                } else {
+                    assert_eq!(current.parent_count(), 2);
+                    assert_eq!(current.parent_id(0).unwrap(), head);
+                    assert_eq!(current.parent_id(1).unwrap(), incoming);
+                    assert_eq!(
+                        current.summary().unwrap(),
+                        Some("Merge branch \"pick-source\"")
+                    );
+                    assert_eq!(
+                        message,
+                        Some("commit (merge): Merge branch \"pick-source\"")
+                    );
+                    if topic.is_some() {
+                        assert_eq!(fs::read(path.join("topic.txt")).unwrap(), b"local change\n");
+                        assert_eq!(
+                            fs::read(&orig_head).unwrap(),
+                            format!("{head}\n").as_bytes()
+                        );
+                    } else {
+                        assert_eq!(
+                            current.tree_id(),
+                            repo.find_commit(incoming).unwrap().tree_id()
+                        );
+                        assert_eq!(fs::read(&orig_head).unwrap(), old_original);
+                    }
+                }
+                fs::write(&dirty, b"still untracked").unwrap();
+                let shallow_lock = repo.path().join("shallow.lock");
+                fs::write(&shallow_lock, b"unrelated fetch").unwrap();
+                let log = fs::read(&head_log).unwrap();
+                assert_eq!(
+                    prepare(current.id())
+                        .execute_clean(&ctx, true)
+                        .unwrap()
+                        .kind,
+                    MergeKind::AlreadyUpToDate
+                );
+                assert_eq!(log, fs::read(&head_log).unwrap());
+                assert_eq!(fs::read(&shallow_lock).unwrap(), b"unrelated fetch");
+                assert_eq!(fs::read(&dirty).unwrap(), b"still untracked");
+                fs::remove_file(&shallow_lock).unwrap();
+                fs::remove_file(&dirty).unwrap();
+            }
+            assert!(!original_head_lock.exists());
+            assert_eq!(
+                repo.refname_to_id("refs/heads/pick-source").unwrap(),
+                incoming
+            );
+            assert_eq!(repo.state(), git2::RepositoryState::Clean);
+            assert!(repo.statuses(None).unwrap().is_empty());
+            drop(current);
+            drop(repo);
+            fs::remove_dir_all(path).unwrap();
+        }
+    }
+
+    #[test]
     fn prepared_regular_rebase_lands_successes_and_leaves_conflicts_unpublished() {
         use crate::application::branch_checkout::rebase::prepare_rebase;
         use crate::infrastructure::git::{
@@ -6749,15 +6907,17 @@ mod tests {
         use crate::application::branch_checkout::commit_rewrite::{
             prepare_cherry_pick, prepare_revert, rewrite_prepared,
         };
+        use crate::application::branch_checkout::merge::prepare_merge;
         use crate::application::branch_checkout::rebase::prepare_interactive_rebase;
         use crate::infrastructure::git::{
             interactive_rebase::InteractiveRebaseAction,
             test_helpers::{make_commit, write_and_stage},
         };
+        use std::os::unix::fs::PermissionsExt as _;
 
         const CHILD: &str = "GITWAVE_REWRITE_FILE_LIMIT_CHILD";
         let Ok(mode) = std::env::var(CHILD) else {
-            for mode in ["direct", "alias", "detached", "pause"] {
+            for mode in ["direct", "alias", "detached", "pause", "merge"] {
                 let outcome = std::process::Command::new("sh")
                     .args(["-c", "ulimit -f 16 && trap '' XFSZ && exec \"$@\"", "sh"])
                     .arg(std::env::current_exe().unwrap())
@@ -6790,8 +6950,31 @@ mod tests {
             .unwrap()
             .parse()
             .unwrap();
-        let (path, repo, source, base) = cherry_pick_fixture();
-        let original = if mode == "pause" {
+        let (path, repo, mut source, base) = cherry_pick_fixture();
+        let tracked = path.join("file0.txt");
+        if mode == "merge" {
+            let current = repo.find_commit(source).unwrap();
+            let tree = current.tree().unwrap();
+            let mut builder = repo.treebuilder(Some(&tree)).unwrap();
+            let blob = repo.blob(b"incoming change\n").unwrap();
+            builder.insert("file0.txt", blob, 0o100644).unwrap();
+            let signature = repo.signature().unwrap();
+            source = repo
+                .commit(
+                    None,
+                    &signature,
+                    &signature,
+                    "Update file0",
+                    &repo.find_tree(builder.write().unwrap()).unwrap(),
+                    &[&current],
+                )
+                .unwrap();
+            repo.reference("refs/heads/pick-source", source, true, "fixture")
+                .unwrap();
+            fs::set_permissions(&tracked, fs::Permissions::from_mode(0o700)).unwrap();
+            stage_paths_for_checkout_fixture(&repo, "file0.txt");
+        }
+        let original = if matches!(mode.as_str(), "pause" | "merge") {
             let tree = write_and_stage(&repo, "topic.txt", "edit me\n");
             let topic = make_commit(&repo, &repo.signature().unwrap(), "topic", tree, &[base]);
             repo.reset(
@@ -6804,6 +6987,12 @@ mod tests {
         } else {
             base
         };
+        let original_head_file = repo.path().join("ORIG_HEAD");
+        let prior_original_head = format!("{source}\n");
+        if mode == "merge" {
+            fs::set_permissions(&tracked, fs::Permissions::from_mode(0o700)).unwrap();
+            fs::write(&original_head_file, &prior_original_head).unwrap();
+        }
         let alias = "refs/heads/rewrite-alias";
         if mode == "alias" {
             repo.reference_symbolic(alias, "refs/heads/main", false, "fixture")
@@ -6845,6 +7034,55 @@ mod tests {
             assert_eq!(todos.len(), 1);
             todos[0].action = InteractiveRebaseAction::Edit;
             assert_restored(plan.execute(&ctx, &todos).unwrap_err());
+            assert_eq!(fs::read(path.join("topic.txt")).unwrap(), b"edit me\n");
+        } else if mode == "merge" {
+            let plan = prepare_merge(
+                &ctx,
+                &workspace.id,
+                &selected.id,
+                ("main", &original.to_string()),
+                ("pick-source", &source.to_string()),
+            )
+            .unwrap();
+            assert!(plan.preview().conflicts.is_empty());
+            repo.config()
+                .unwrap()
+                .set_bool("core.autocrlf", true)
+                .unwrap();
+            fs::remove_file(&tracked).unwrap();
+            {
+                let view = git2::Repository::open(&path).unwrap();
+                view.checkout_head(Some(
+                    git2::build::CheckoutBuilder::new()
+                        .force()
+                        .path("file0.txt"),
+                ))
+                .unwrap();
+                assert_eq!(fs::read(&tracked).unwrap(), b"v0\r\n");
+                assert!(view.statuses(None).unwrap().is_empty());
+            }
+            assert_eq!(
+                plan.execute_clean(&ctx, false).unwrap_err().code(),
+                codes::git::CHECKOUT_PROTECTED_PATH,
+            );
+            assert_eq!(fs::read(&tracked).unwrap(), b"v0\r\n");
+            repo.config()
+                .unwrap()
+                .set_bool("core.autocrlf", false)
+                .unwrap();
+            fs::write(&tracked, b"v0\n").unwrap();
+            fs::set_permissions(&tracked, fs::Permissions::from_mode(0o700)).unwrap();
+            fs::write(&index, &prior_index).unwrap();
+            assert_restored(plan.execute_clean(&ctx, false).unwrap_err());
+            assert_eq!(
+                fs::read_to_string(original_head_file).unwrap(),
+                prior_original_head
+            );
+            assert_eq!(fs::read(&tracked).unwrap(), b"v0\n");
+            assert_eq!(
+                fs::metadata(tracked).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
             assert_eq!(fs::read(path.join("topic.txt")).unwrap(), b"edit me\n");
         } else {
             let source = source.to_string();

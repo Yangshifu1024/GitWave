@@ -69,11 +69,7 @@ pub(crate) fn merge_preview_between(
     } else {
         let ours = repo.find_commit(our_oid).map_err(map_git_err)?;
         let theirs = repo.find_commit(their_oid).map_err(map_git_err)?;
-        let mut opts = git2::MergeOptions::new();
-        opts.find_renames(true);
-        let index = repo
-            .merge_commits(&ours, &theirs, Some(&opts))
-            .map_err(map_git_err)?;
+        let index = merge_commit_index(repo, &ours, &theirs)?;
         index_conflicts(&index)?
     };
     Ok(MergePreview {
@@ -83,9 +79,93 @@ pub(crate) fn merge_preview_between(
     })
 }
 
+/// Compute a fixed merge result without changing refs, index or worktree.
+pub(crate) struct MergeCandidate {
+    pub result: MergeResult,
+    pub fast_forward: bool,
+}
+
+pub(crate) fn calculate_merge(
+    repo: &Repository,
+    branch_name: &str,
+    our_oid: Oid,
+    their_oid: Oid,
+    no_ff: bool,
+) -> Result<MergeCandidate> {
+    let (ahead, behind) = repo
+        .graph_ahead_behind(our_oid, their_oid)
+        .map_err(map_git_err)?;
+    if behind == 0 || (ahead == 0 && !no_ff) {
+        let (kind, tip) = if behind == 0 {
+            (MergeKind::AlreadyUpToDate, our_oid)
+        } else {
+            (MergeKind::FastForward, their_oid)
+        };
+        return Ok(MergeCandidate {
+            result: MergeResult {
+                kind,
+                conflicts: Vec::new(),
+                new_head: tip.to_string(),
+            },
+            fast_forward: ahead == 0 && behind != 0,
+        });
+    }
+
+    let ours = repo.find_commit(our_oid).map_err(map_git_err)?;
+    let theirs = repo.find_commit(their_oid).map_err(map_git_err)?;
+    let tree = if ahead == 0 {
+        theirs.tree().map_err(map_git_err)?
+    } else {
+        let mut index = merge_commit_index(repo, &ours, &theirs)?;
+        let conflicts = index_conflicts(&index)?;
+        if !conflicts.is_empty() {
+            return Ok(MergeCandidate {
+                result: MergeResult {
+                    kind: MergeKind::ThreeWay,
+                    conflicts,
+                    new_head: our_oid.to_string(),
+                },
+                fast_forward: false,
+            });
+        }
+        let merged = index.write_tree_to(repo).map_err(map_git_err)?;
+        repo.find_tree(merged).map_err(map_git_err)?
+    };
+    let sig = commit_signature(repo)?;
+    let tip = repo
+        .commit(
+            None,
+            &sig,
+            &sig,
+            &merge_message(branch_name),
+            &tree,
+            &[&ours, &theirs],
+        )
+        .map_err(map_git_err)?;
+    Ok(MergeCandidate {
+        result: MergeResult {
+            kind: MergeKind::ThreeWay,
+            conflicts: Vec::new(),
+            new_head: tip.to_string(),
+        },
+        fast_forward: ahead == 0,
+    })
+}
+
+fn merge_commit_index(
+    repo: &Repository,
+    ours: &git2::Commit<'_>,
+    theirs: &git2::Commit<'_>,
+) -> Result<git2::Index> {
+    let mut opts = git2::MergeOptions::new();
+    opts.find_renames(true);
+    repo.merge_commits(ours, theirs, Some(&opts))
+        .map_err(map_git_err)
+}
+
 /// Merge commit subject, mirroring git's default `Merge branch 'x'` style
 /// (double quotes per user preference).
-fn merge_message(branch_name: &str) -> String {
+pub(crate) fn merge_message(branch_name: &str) -> String {
     format!("Merge branch \"{branch_name}\"")
 }
 

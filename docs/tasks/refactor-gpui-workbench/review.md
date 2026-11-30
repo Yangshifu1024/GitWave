@@ -1161,3 +1161,13 @@ Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端
 共享 Core 以指定仓库、当前 HEAD 和所选分支创建预检，复用原版合并算法。libgit2 可能写入尚未被引用的自动合并 blob。测试在另一仓库活跃时成功读取指定仓库的冲突路径，并核对 HEAD、index、reflog 和工作树。合并目标移到其他提交，或 HEAD 切到同一提交上的其他分支时，原预检会过期。确认执行时需要重新计算，以纳入其间发生的合并属性变化。下一步接入确认、写入和冲突解决面板。[预检入口](../../../src-tauri/core/src/application/branch_checkout/merge.rs)
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、492 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
+
+## 第一百五十一步 · 写入无冲突的 Merge
+
+Core 按预检中的两个分支重新计算合并。自动快进更新到来源分支的提交，强制生成 merge commit 使用来源分支的文件树，分叉合并保留双方父提交并记录合并前的 `ORIG_HEAD`。确认时若快进条件或冲突路径已变化，需重新预检。已包含来源提交时沿用原版的无写入结果，有未提交改动或其他操作持有浅历史锁时也可返回。[执行入口](../../../src-tauri/core/src/application/branch_checkout/merge.rs)
+
+Linux 定向测试覆盖两种快进选项、分叉合并、冲突结果和脏工作树。阻塞 `ORIG_HEAD.lock` 会保留原工作树和 index。reflog 写入故障注入验证了当时写入的 `ORIG_HEAD` 可以还原，同时核对 HEAD、两份 reflog、index、文件字节和 `0700` 权限。Git 认为干净但本地字节经过过滤的 CRLF 文件在目标路径上会触发保护，保留原始文件。[故障回归](../../../src-tauri/core/src/application/use_cases.rs)
+
+冲突结果当前由 Core 返回，建立合并状态和接入 GPUI 面板仍在推进。
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、493 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。

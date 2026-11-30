@@ -1,13 +1,20 @@
 //! Prepare a merge in the repository selected by the caller.
 use crate::{
     domain::error_codes as codes,
-    infrastructure::git::merge::{merge_preview_between, MergePreview},
+    infrastructure::git::merge::{
+        calculate_merge, merge_message, merge_preview_between, MergeKind, MergePreview, MergeResult,
+    },
 };
 
-use super::{branch_target::BranchTarget, AppContext, AppError, Result};
+use super::{
+    branch_target::BranchTarget,
+    commit_rewrite::{publish_candidate, CandidateUpdate, RefUpdate, WorktreePublication},
+    commit_signature, AppContext, AppError, Result,
+};
 
 #[derive(Debug)]
 pub struct MergePlan {
+    branch_name: String,
     target: BranchTarget,
     preview: MergePreview,
 }
@@ -25,7 +32,11 @@ pub fn prepare_merge(
     let repo = target.open_checked(ctx, changed)?;
     let preview = merge_preview_between(&repo, target.head.tip, target.branch_commit)?;
     target.open_checked(ctx, changed)?;
-    Ok(MergePlan { target, preview })
+    Ok(MergePlan {
+        branch_name: selected.0.to_owned(),
+        target,
+        preview,
+    })
 }
 
 impl MergePlan {
@@ -37,6 +48,80 @@ impl MergePlan {
     pub fn verify(&self, ctx: &AppContext) -> Result<()> {
         self.target.open_checked(ctx, changed)?;
         Ok(())
+    }
+
+    /// Publish a fresh merge candidate. A conflicting merge leaves the worktree
+    /// untouched and reports the paths to be handled by the conflict workflow.
+    pub fn execute_clean(&self, ctx: &AppContext, no_ff: bool) -> Result<MergeResult> {
+        let target = &self.target;
+        let repo = target.open_checked(ctx, changed)?;
+        // Match Git's no-op even when the working copy has uncommitted changes.
+        if self.preview.up_to_date {
+            let (_, behind) = repo.graph_ahead_behind(target.head.tip, target.branch_commit)?;
+            self.verify(ctx)?;
+            if behind != 0 {
+                return Err(changed());
+            }
+            return Ok(MergeResult {
+                kind: MergeKind::AlreadyUpToDate,
+                conflicts: Vec::new(),
+                new_head: target.head.tip.to_string(),
+            });
+        }
+        let _shallow_locks = target.lock_shallow(&repo)?;
+        publish_candidate(
+            WorktreePublication {
+                workspace: &target.workspace,
+                head: &target.head,
+                extra_refs: &target.branch.branch_chain,
+                existing_pause: None,
+                blocked_code: codes::git::MERGE_BLOCKED,
+                blocked_message: "Finish the current Git operation before merging.",
+            },
+            || target.open_checked(ctx, changed),
+            |repo| target.check_directory(repo, changed),
+            changed,
+            |repo, _| {
+                let candidate = calculate_merge(
+                    repo,
+                    &self.branch_name,
+                    target.head.tip,
+                    target.branch_commit,
+                    no_ff,
+                )?;
+                let result = candidate.result;
+                if candidate.fast_forward != self.preview.fast_forward
+                    || result.conflicts != self.preview.conflicts
+                {
+                    return Err(changed());
+                }
+                let update = if !result.conflicts.is_empty() {
+                    None
+                } else {
+                    let reflog = match result.kind {
+                        MergeKind::FastForward => "gitwave: merge".to_owned(),
+                        MergeKind::ThreeWay => {
+                            format!("commit (merge): {}", merge_message(&self.branch_name))
+                        }
+                        MergeKind::AlreadyUpToDate => return Err(changed()),
+                    };
+                    Some(RefUpdate {
+                        tip: result.new_head.parse()?,
+                        signature: commit_signature(repo)?,
+                        reflog,
+                        record_original_head: result.kind == MergeKind::ThreeWay
+                            && !candidate.fast_forward,
+                        protect_literal_worktree: true,
+                        pause: None,
+                    })
+                };
+                Ok(CandidateUpdate {
+                    result,
+                    update,
+                    verify: || Ok(()),
+                })
+            },
+        )
     }
 }
 

@@ -106,6 +106,8 @@ impl InteractiveRebasePlan {
                                 tip: *tip,
                                 signature: commit_signature(repo)?,
                                 reflog,
+                                record_original_head: false,
+                                protect_literal_worktree: false,
                                 pause: None,
                             })
                         };
@@ -144,6 +146,8 @@ impl InteractiveRebasePlan {
                                     "commit: {}",
                                     commit.summary().ok().flatten().unwrap_or("")
                                 ),
+                                record_original_head: false,
+                                protect_literal_worktree: false,
                                 pause: Some(marker),
                             }),
                         )
