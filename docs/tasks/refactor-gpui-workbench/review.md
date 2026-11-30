@@ -1041,3 +1041,9 @@ History 右键和 More actions 都可使用菜单打开时记录的提交 OID �
 More actions 在暂存改动拒绝后自动关闭确认框。History 在冲突、根提交和双父提交失败时保留确认框，Esc 后显示与原版相同的错误详情。detached HEAD 可创建撤销提交，重复撤销仍创建树 OID 相同的新提交。外部推进 HEAD 后，GPUI 关闭过期确认并保留外部提交。[冲突](linux-revert-gpui/gpui-conflict-revert-dismissed.png) · [根提交](linux-revert-gpui/gpui-root-revert-dismissed.png) · [重复撤销](linux-revert-gpui/gpui-no-op-revert-closed.png) · [过期确认](linux-revert-gpui/gpui-stale-revert-dismissed.png)
 
 Linux 1200 × 800 下，确认框底色、红色按钮默认与悬停填充、取消按钮边框的颜色和边界一致。补齐动作后的 History 菜单高度为 360 px，原版为 373 px。More actions 菜单高度为 127 px，原版为 134 px。菜单高度、文字栅格化和模糊遮罩仍待对齐。Linux `make check`、GPUI 构建、Clippy、24 项原生单测以及 Cherry-pick 双入口回归通过。macOS 和 Windows 的 Revert 桌面回放待执行。[像素、状态与父链记录](linux-revert-gpui/result.json)
+
+## 第一百三十五步 · History 动作菜单几何对齐
+
+Linux 1200 × 800 回放中，History 右键菜单两端均为 196 × 373 px，三个分隔线距菜单顶部均为 93、186、279 px。More actions 菜单两端均为 180 × 134 px，GPUI 的锚点间距和图标大小已按原版调整。本次截图中 History 菜单距原版垂直位置 1 px，分隔线右端多 1 px。More actions 菜单距原版水平、垂直位置各 1 px。文字栅格化和阴影仍有可见差异。[History 菜单](linux-history-menu-geometry/gpui-history-entry-revert.png) · [More actions 菜单](linux-history-menu-geometry/gpui-detail-entry-revert.png) · [像素测量](linux-history-menu-geometry/result.json)
+
+History 用 Tab、方向键和 Enter 选中 Revert，再用键盘确认，实际生成了所选提交的撤销提交。Cherry-pick 双入口以及文件菜单的忽略和还原回归通过。Linux `make check`、GPUI 构建、Clippy 和 24 项原生单测通过。macOS 和 Windows 仍待同机对照。

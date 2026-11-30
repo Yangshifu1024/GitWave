@@ -80,16 +80,17 @@ impl<const N: usize> Menu<N> {
         let keyboard_close = close.clone();
         let outside = close.clone();
         let keyboard_apply = apply.clone();
-        let width = px(match self.layout {
-            MenuLayout::History => 196.,
-            MenuLayout::Labelled | MenuLayout::Dropdown => 180.,
-        });
-        let item_height = px(if matches!(self.layout, MenuLayout::Dropdown) {
-            38.
-        } else {
-            40.
-        });
+        let (width, item_height, padding_top, padding_bottom, offset) = match self.layout {
+            MenuLayout::Labelled => (180., 40., 5., 6., 3.),
+            MenuLayout::History => (196., 40., 6., 6., 3.),
+            MenuLayout::Dropdown => (180., 39., 7., 8., 6.),
+        };
+        let width = px(width);
+        let history = matches!(self.layout, MenuLayout::History);
+        let separator_padding = px(if history { 6. } else { 4. });
+        let separator_inset = px(if history { 8. } else { 0. });
         let align_right = matches!(self.layout, MenuLayout::Dropdown);
+        let icon_size = px(if align_right { 13. } else { 14. });
         let menu = div()
             .id(id)
             .key_context(MENU_CONTEXT)
@@ -101,8 +102,9 @@ impl<const N: usize> Menu<N> {
             .flex_col()
             .w(width)
             .max_w(px(260.))
-            .p(px(5.))
-            .pb(px(6.))
+            .px(px(5.))
+            .pt(px(padding_top))
+            .pb(px(padding_bottom))
             .rounded(px(8.))
             .border_1()
             .border_color(rgb(0xcbcbcf))
@@ -156,20 +158,23 @@ impl<const N: usize> Menu<N> {
             .children(items.into_iter().enumerate().flat_map(|(i, item)| {
                 let apply = apply.clone();
                 let color = rgb(if item.dangerous { 0xff3737 } else { 0x1b1b1d });
-                let separator = item
-                    .separator_before
-                    .then(|| div().my_1().h(px(1.)).bg(rgb(0xdbdbdd)).into_any_element());
+                let separator = item.separator_before.then(|| {
+                    div()
+                        .mx(separator_inset)
+                        .my(separator_padding)
+                        .h(px(1.))
+                        .bg(rgb(0xdbdbdd))
+                        .into_any_element()
+                });
                 let row = div()
                     .id(("context-menu-action", i))
                     .role(Role::MenuItem)
                     .aria_label(item.label.clone())
                     .track_focus(&self.items[i])
                     .tab_stop(false)
-                    .h(item_height)
+                    .h(px(item_height))
                     .px(px(11.))
-                    .when(matches!(self.layout, MenuLayout::History), |row| {
-                        row.pr(px(4.))
-                    })
+                    .when(history, |row| row.pr(px(4.)))
                     .flex()
                     .items_center()
                     .gap_2()
@@ -192,7 +197,7 @@ impl<const N: usize> Menu<N> {
                     .child(
                         svg()
                             .path(format!("icons/{}.svg", item.icon))
-                            .size(px(14.))
+                            .size(icon_size)
                             .text_color(color),
                     )
                     .child(div().min_w_0().truncate().child(item.label));
@@ -221,7 +226,8 @@ impl<const N: usize> Menu<N> {
                 .child(
                     anchored()
                         .position(
-                            self.origin + point(if align_right { -width } else { px(0.) }, px(3.)),
+                            self.origin
+                                + point(if align_right { -width } else { px(0.) }, px(offset)),
                         )
                         .snap_to_window_with_margin(px(6.))
                         .child(menu),
