@@ -18,6 +18,13 @@ pub struct Workspace {
     pub updated_at: i64,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct RenamedWorkspace {
+    pub id: String,
+    pub name: String,
+    pub updated_at: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct WorkspaceSettings {
     /// `openai` | `anthropic` | `ollama`

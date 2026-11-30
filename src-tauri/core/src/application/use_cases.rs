@@ -18,8 +18,8 @@ use crate::domain::lfs::LfsStatus;
 use crate::domain::stash::{StashAction, StashEntry};
 use crate::domain::working_copy::WorkingCopy;
 use crate::domain::workspace::{
-    AddRepoFailure, AddReposSummary, RepoRef, RepoStatus, Workspace, WorkspaceFetchSummary,
-    WorkspaceSettings, WorkspaceSummary,
+    AddRepoFailure, AddReposSummary, RenamedWorkspace, RepoRef, RepoStatus, Workspace,
+    WorkspaceFetchSummary, WorkspaceSettings, WorkspaceSummary,
 };
 use crate::domain::worktree::WorktreeInfo;
 use crate::infrastructure::ai::read_ai_rules as infra_read_ai_rules;
@@ -228,7 +228,11 @@ pub fn list_workspaces(ctx: &AppContext) -> Result<Vec<WorkspaceSummary>> {
         .list_summaries()
 }
 
-pub fn rename_workspace(ctx: &AppContext, id: String, new_name: String) -> Result<()> {
+pub fn rename_workspace(
+    ctx: &AppContext,
+    id: String,
+    new_name: String,
+) -> Result<RenamedWorkspace> {
     let trimmed = new_name.trim();
     if trimmed.is_empty() {
         return Err(AppError::protocol(
@@ -236,10 +240,16 @@ pub fn rename_workspace(ctx: &AppContext, id: String, new_name: String) -> Resul
             "workspace name cannot be empty",
         ));
     }
-    ctx.workspaces
+    let updated_at = ctx
+        .workspaces
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .rename(&id, trimmed)
+        .rename(&id, trimmed)?;
+    Ok(RenamedWorkspace {
+        id,
+        name: trimmed.to_owned(),
+        updated_at,
+    })
 }
 
 pub fn delete_workspace(ctx: &AppContext, id: String) -> Result<()> {
@@ -8937,9 +8947,12 @@ mod tests {
     fn rename_then_delete() {
         let ctx = fresh_ctx();
         let ws = create_workspace(&ctx, "Default".into()).unwrap();
-        rename_workspace(&ctx, ws.id.clone(), "Renamed".into()).expect("rename");
+        let renamed = rename_workspace(&ctx, ws.id.clone(), "  Renamed  ".into()).expect("rename");
         let ws_after = ctx.workspaces.lock().unwrap().get(&ws.id).unwrap().unwrap();
         assert_eq!(ws_after.name, "Renamed");
+        assert_eq!(renamed.id, ws_after.id);
+        assert_eq!(renamed.name, ws_after.name);
+        assert_eq!(renamed.updated_at, ws_after.updated_at);
         delete_workspace(&ctx, ws.id.clone()).expect("delete");
         let after = ctx.workspaces.lock().unwrap().get(&ws.id).unwrap();
         assert!(after.is_none());

@@ -163,7 +163,7 @@ fn cmd_rename_workspace(
     id: String,
     new_name: String,
 ) -> Result<(), AppError> {
-    rename_workspace(&ctx, id, new_name)
+    rename_workspace(&ctx, id, new_name).map(drop)
 }
 
 #[tauri::command]

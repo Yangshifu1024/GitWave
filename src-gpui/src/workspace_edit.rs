@@ -1,6 +1,12 @@
-//! Creation of a Workspace in the private native profile.
+//! Workspace name editing and its application menu actions.
 use crate::{Workbench, locale, ui};
-use gitwave_core::application::{AppContext, create_workspace};
+use gitwave_core::{
+    application::{AppContext, create_workspace, rename_workspace},
+    domain::{
+        error::Result,
+        workspace::{RenamedWorkspace, Workspace},
+    },
+};
 use gpui_kit::{
     component::{
         Sizable, WindowExt,
@@ -13,17 +19,20 @@ use gpui_kit::{
 };
 use std::cell::Cell;
 
-actions!(workspace_create, [NewWorkspace]);
+actions!(
+    workspace_edit,
+    [NewWorkspace, RenameWorkspace, UnavailableWorkspaceAction]
+);
 
 pub(crate) fn menu_title() -> &'static str {
     locale::menu("menus.workspace")
 }
 
-fn item_label() -> &'static str {
+fn create_label() -> &'static str {
     locale::menu("workspace.new.label")
 }
 
-pub(crate) fn native_menu(cx: &App) {
+pub(crate) fn native_menu(can_rename: bool, cx: &App) {
     let mut menus: Vec<_> = cx
         .get_menus()
         .unwrap_or_default()
@@ -33,7 +42,24 @@ pub(crate) fn native_menu(cx: &App) {
     if menus.is_empty() {
         menus.push(Menu::new("GitWave"));
     }
-    menus.push(Menu::new(menu_title()).items([MenuItem::action(item_label(), NewWorkspace)]));
+    let rename_label = locale::menu("workspace.rename.label");
+    // AppKit validates a menu item's action whenever it opens the menu.
+    let rename = if can_rename {
+        MenuItem::action(rename_label, RenameWorkspace)
+    } else {
+        MenuItem::action(rename_label, UnavailableWorkspaceAction).disabled(true)
+    };
+    let workspace =
+        Menu::new(menu_title()).items([MenuItem::action(create_label(), NewWorkspace), rename]);
+    if let Some(existing) = menus
+        .iter_mut()
+        .skip(1)
+        .find(|menu| menu.name == menu_title())
+    {
+        *existing = workspace;
+    } else {
+        menus.push(workspace);
+    }
     cx.set_menus(menus);
 }
 
@@ -66,7 +92,7 @@ fn platform_menu(menu: OwnedMenu) -> Menu {
     }
 }
 
-pub(crate) fn menu(focus: &FocusHandle) -> impl IntoElement + use<> {
+pub(crate) fn menu(focus: &FocusHandle, can_rename: bool) -> impl IntoElement + use<> {
     let focus = focus.clone();
     Button::new("workspace-application-menu")
         .small()
@@ -75,17 +101,39 @@ pub(crate) fn menu(focus: &FocusHandle) -> impl IntoElement + use<> {
         .label(menu_title())
         .dropdown_menu(move |menu, _, _| {
             menu.action_context(focus.clone())
-                .item(PopupMenuItem::new(item_label()).action(Box::new(NewWorkspace)))
+                .item(PopupMenuItem::new(create_label()).action(Box::new(NewWorkspace)))
+                .item(
+                    PopupMenuItem::new(locale::menu("workspace.rename.label"))
+                        .action(Box::new(RenameWorkspace))
+                        .disabled(!can_rename),
+                )
         })
 }
 
-pub(crate) fn open(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {
+pub(crate) fn open_create(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {
+    open(owner, Edit::Create, window, cx);
+}
+
+pub(crate) fn open_rename(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {
+    let view = owner.read(cx);
+    if let Some(index) = view.workspace {
+        let workspace = &view.catalog.workspaces[index];
+        let edit = Edit::Rename {
+            id: workspace.id.clone(),
+            original: workspace.name.clone(),
+        };
+        open(owner, edit, window, cx);
+    }
+}
+
+fn open(owner: &Entity<Workbench>, edit: Edit, window: &mut Window, cx: &mut App) {
     if window.has_active_dialog(cx) || !owner.read(cx).catalog.editable {
         return;
     }
     owner.update(cx, |owner, cx| owner.close_workspace_menu(window, cx));
     let core = owner.read(cx).catalog.context.clone();
-    let form = cx.new(|cx| Form::new(core, owner.downgrade(), window, cx));
+    let title = edit.title();
+    let form = cx.new(|cx| Form::new(core, owner.downgrade(), edit, window, cx));
     let focus = form.read(cx).input.read(cx).focus_handle(cx);
     let first = Cell::new(true);
     window.open_dialog(cx, move |dialog, window, cx| {
@@ -96,7 +144,7 @@ pub(crate) fn open(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App)
         let cancel = form.clone();
         let closed = form.clone();
         let close = form.clone();
-        let title = locale::commit_message("workspace", "createTitle");
+        let title = title.clone();
         ui::dialog_surface(
             dialog
                 .close_button(false)
@@ -106,7 +154,7 @@ pub(crate) fn open(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App)
                     closed.update(cx, |form, _| form.closed = true);
                 }),
             window,
-            title,
+            title.clone(),
             0.9,
             480.,
             form.clone(),
@@ -118,12 +166,12 @@ pub(crate) fn open(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App)
                 .justify_between()
                 .child(
                     div()
-                        .id("new-workspace-heading")
+                        .id("workspace-name-heading")
                         .role(Role::Heading)
                         .child(title),
                 )
                 .child(
-                    gpui_kit::base::Button::new("close-new-workspace")
+                    gpui_kit::base::Button::new("close-workspace-name")
                         .disabled(!idle)
                         .accessibility_label(locale::label("Close", "关闭"))
                         .size(px(24.))
@@ -141,9 +189,51 @@ pub(crate) fn open(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App)
     });
 }
 
+#[derive(Clone)]
+enum Edit {
+    Create,
+    Rename { id: String, original: String },
+}
+
+enum Saved {
+    Created(Box<Workspace>),
+    Renamed(RenamedWorkspace),
+}
+
+impl Edit {
+    fn title(&self) -> SharedString {
+        match self {
+            Self::Create => locale::commit_message("workspace", "createTitle").into(),
+            Self::Rename { original, .. } => locale::commit_message("workspace", "renameTitle")
+                .replace("{{name}}", original)
+                .into(),
+        }
+    }
+
+    fn save_label(&self) -> &'static str {
+        locale::commit_message(
+            "action",
+            match self {
+                Self::Create => "create",
+                Self::Rename { .. } => "save",
+            },
+        )
+    }
+
+    fn save(self, core: &AppContext, name: String) -> Result<Saved> {
+        match self {
+            Self::Create => create_workspace(core, name)
+                .map(Box::new)
+                .map(Saved::Created),
+            Self::Rename { id, .. } => rename_workspace(core, id, name).map(Saved::Renamed),
+        }
+    }
+}
+
 struct Form {
     owner: WeakEntity<Workbench>,
     core: AppContext,
+    edit: Edit,
     input: Entity<InputState>,
     busy: bool,
     closed: bool,
@@ -154,12 +244,18 @@ impl Form {
     fn new(
         core: AppContext,
         owner: WeakEntity<Workbench>,
+        edit: Edit,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(locale::commit_message("workspace", "namePlaceholder"))
+            let input = InputState::new(window, cx);
+            match &edit {
+                Edit::Create => {
+                    input.placeholder(locale::commit_message("workspace", "namePlaceholder"))
+                }
+                Edit::Rename { original, .. } => input.default_value(original.clone()),
+            }
         });
         cx.subscribe_in(
             &input,
@@ -177,6 +273,7 @@ impl Form {
         Self {
             owner,
             core,
+            edit,
             input,
             busy: false,
             closed: false,
@@ -198,14 +295,18 @@ impl Form {
         self.error = None;
         cx.notify();
         let core = self.core.clone();
+        let edit = self.edit.clone();
         let operation = cx
             .background_executor()
-            .spawn(async move { create_workspace(&core, name) });
+            .spawn(async move { edit.save(&core, name) });
         let owner = self.owner.clone();
         cx.spawn_in(window, async move |form, cx| match operation.await {
-            Ok(workspace) => {
+            Ok(saved) => {
                 _ = cx.update(|window, cx| {
-                    _ = owner.update(cx, |owner, cx| owner.workspace_created(workspace, cx));
+                    _ = owner.update(cx, |owner, cx| match saved {
+                        Saved::Created(workspace) => owner.workspace_created(*workspace, cx),
+                        Saved::Renamed(workspace) => owner.workspace_renamed(workspace, cx),
+                    });
                     _ = form.update(cx, |form, cx| form.close(window, cx));
                 });
             }
@@ -239,7 +340,7 @@ impl Render for Form {
         let name = self.input.read(cx).value();
         let enabled = !self.busy && !name.trim_matches(locale::web_whitespace).is_empty();
         div()
-            .id("create-workspace")
+            .id("edit-workspace-name")
             .flex()
             .flex_col()
             .gap_3()
@@ -251,7 +352,7 @@ impl Render for Form {
             .when_some(self.error.as_ref(), |form, error| {
                 form.child(
                     div()
-                        .id("create-workspace-error")
+                        .id("edit-workspace-name-error")
                         .role(Role::Alert)
                         .text_color(rgb(0xc23d43))
                         .child(error.clone()),
@@ -271,7 +372,7 @@ impl Render for Form {
                     )
                     .child(
                         ui::primary(ui::button(
-                            locale::commit_message("action", "create"),
+                            self.edit.save_label(),
                             enabled,
                             cx.listener(|form, _, window, cx| form.submit(window, cx)),
                         ))

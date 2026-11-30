@@ -1330,10 +1330,18 @@ Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端
 
 ## 第一百七十步 · Workspace 菜单中新建工作区
 
-GPUI 的独立预览档案通过 Workspace 菜单打开新建表单，使用原版中英文标签、空输入禁用及 Enter 提交。提交走共享 Core，成功后选中新工作区并写入预览选择。工作区选择器按显示顺序映射到稳定会话索引，保留已打开的其他会话。macOS 代码保留既有原生菜单，并单独加入 Workspace。只读副本继续使用工作区选择器。[新建表单和菜单](../../../src-gpui/src/workspace_create.rs) · [选择器](../../../src-gpui/src/workspace_menu.rs)
+GPUI 的独立预览档案通过 Workspace 菜单打开新建表单，使用原版中英文标签、空输入禁用及 Enter 提交。提交走共享 Core，成功后选中新工作区并写入预览选择。工作区选择器按显示顺序映射到稳定会话索引，保留已打开的其他会话。macOS 代码保留既有原生菜单，并单独加入 Workspace。只读副本继续使用工作区选择器。[新建表单和菜单](../../../src-gpui/src/workspace_edit.rs) · [选择器](../../../src-gpui/src/workspace_menu.rs)
 
 Linux 原版和 GPUI 均通过空输入、取消、带空格名称、Enter 与按钮创建、自动选择和重启恢复。GPUI 额外验证 SQLite 写锁延迟提交期间，Cancel、Esc 和遮罩点击均保持表单，放行后保存一次并选中新工作区。键盘按名称切换两个新工作区和空工作台命令面板的回归通过。稳定库与只读数据副本的校验值保持一致。[原版新建](linux-workspace-create/tauri-new-form-2.png) · [GPUI 提交等待](linux-workspace-create/gpui-commit-in-flight-keeps-form.png) · [工作区列表](linux-workspace-create/gpui-two-workspaces.png) · [回放数据](linux-workspace-create/result.json)
 
 菜单的其他操作、准确的界面对齐、macOS 和 Windows 菜单实机验收随后推进。
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、510 项 Core 测试和 32 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
+
+## 第一百七十一步 · 重命名当前工作区
+
+独立预览档案的 Workspace 菜单包含 Rename，选中工作区后可用。表单预填名称，支持 Esc 取消和 Enter 保存，按打开时的工作区 ID 提交。Core 在同一次更新返回 ID、名称和时间戳。工作台更新名称和选择器排序，保留仓库引用、当前仓库及会话。原版 Tauri 的 IPC 返回类型保持一致。[工作区表单和菜单](../../../src-gpui/src/workspace_edit.rs) · [共享用例](../../../src-tauri/core/src/application/use_cases.rs)
+
+Linux 原版与 GPUI 均验证未选工作区时禁用 Rename、预填、取消、输入两侧空格并保存，以及切换工作区后按新名称返回。重启恢复工作区和 Atlas，SQLite 工作区 ID 与仓库引用保持一致，Atlas 的 HEAD、index 和工作树状态相同。GPUI 独立档案的操作保持稳定版数据库原校验值。共享表单回归覆盖 New 的创建、提交等待和重启恢复。[原版表单](linux-workspace-rename/tauri-confirmed-form.png) · [GPUI 保存后](linux-workspace-rename/gpui-workspace-renamed.png) · [GPUI 重启](linux-workspace-rename/gpui-restart-restored.png) · [回放数据](linux-workspace-rename/result.json)
+
+macOS 按活动工作区更新菜单可用性，实际平台验收待执行。Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、510 项 Core 测试和 32 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。

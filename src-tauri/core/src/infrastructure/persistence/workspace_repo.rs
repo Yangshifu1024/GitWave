@@ -17,7 +17,7 @@ pub trait WorkspaceRepository: Send {
     fn create(&self, workspace: &Workspace) -> Result<()>;
     fn get(&self, id: &str) -> Result<Option<Workspace>>;
     fn list_summaries(&self) -> Result<Vec<WorkspaceSummary>>;
-    fn rename(&self, id: &str, new_name: &str) -> Result<()>;
+    fn rename(&self, id: &str, new_name: &str) -> Result<i64>;
     fn delete(&self, id: &str) -> Result<()>;
     fn set_active_repo(&self, workspace_id: &str, repo_id: Option<&str>) -> Result<()>;
     fn update_settings(&self, id: &str, settings: &WorkspaceSettings) -> Result<()>;
@@ -116,12 +116,13 @@ impl WorkspaceRepository for SqliteWorkspaceRepo {
         Ok(rows)
     }
 
-    fn rename(&self, id: &str, new_name: &str) -> Result<()> {
+    fn rename(&self, id: &str, new_name: &str) -> Result<i64> {
+        let updated_at = now_unix();
         let affected = self
             .conn
             .execute(
                 "UPDATE workspaces SET name = ?1, updated_at = ?2 WHERE id = ?3",
-                params![new_name, now_unix(), id],
+                params![new_name, updated_at, id],
             )
             .map_err(map_sqlite_err)?;
         if affected == 0 {
@@ -131,7 +132,7 @@ impl WorkspaceRepository for SqliteWorkspaceRepo {
                 &[("id", id.to_string())],
             ));
         }
-        Ok(())
+        Ok(updated_at)
     }
 
     fn delete(&self, id: &str) -> Result<()> {

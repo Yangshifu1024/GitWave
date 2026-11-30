@@ -2,6 +2,7 @@
 //! keyboard navigation and shows the active workspace independently of focus.
 use crate::locale::matches_search_prefix as matches_query;
 use crate::{Workbench, commit_header::chinese_ui, history::icon};
+use gitwave_core::domain::workspace::Workspace;
 use gpui_kit::{base::Popup, prelude::*, *};
 use std::time::{Duration, Instant};
 
@@ -44,6 +45,11 @@ impl WorkspaceMenu {
 
     pub(super) fn add_workspace(&mut self, index: usize, position: usize, cx: &mut App) {
         self.rows.insert(position, (index, cx.focus_handle()));
+    }
+
+    pub(super) fn sort_by_last_update(&mut self, workspaces: &[Workspace]) {
+        self.rows
+            .sort_by_key(|(index, _)| std::cmp::Reverse(workspaces[*index].updated_at));
     }
 
     fn focus(&mut self, i: Option<usize>, window: &mut Window, cx: &mut App) {

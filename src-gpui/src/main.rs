@@ -46,13 +46,13 @@ mod stash_panel;
 mod status;
 mod tag_manager;
 mod ui;
-mod workspace_create;
+mod workspace_edit;
 mod workspace_menu;
 
 use anyhow::{Context as _, Result};
 use data::Catalog;
 use external_tool_picker::{Kind as ExternalTool, Picker};
-use gitwave_core::domain::workspace::{RepoStatus, Workspace};
+use gitwave_core::domain::workspace::{RenamedWorkspace, RepoStatus, Workspace};
 use gpui_kit::{
     component::{WindowExt, tooltip::Tooltip},
     prelude::*,
@@ -122,7 +122,10 @@ impl Workbench {
         }
         self.deactivate(cx);
         self.tabs.enter(index);
-        self.workspace = Some(index);
+        let had_workspace = self.workspace.replace(index).is_some();
+        if cfg!(target_os = "macos") && self.catalog.editable && !had_workspace {
+            workspace_edit::native_menu(true, cx);
+        }
         let ws = &self.catalog.workspaces[index];
         let target = self
             .layout
@@ -197,6 +200,20 @@ impl Workbench {
         self.catalog.workspaces.push(workspace);
         self.menu.add_workspace(index, position, cx);
         self.select_workspace(index, cx);
+    }
+
+    fn workspace_renamed(&mut self, renamed: RenamedWorkspace, cx: &mut Context<Self>) {
+        if let Some(workspace) = self
+            .catalog
+            .workspaces
+            .iter_mut()
+            .find(|workspace| workspace.id == renamed.id)
+        {
+            workspace.name = renamed.name;
+            workspace.updated_at = renamed.updated_at;
+            self.menu.sort_by_last_update(&self.catalog.workspaces);
+            cx.notify();
+        }
     }
 
     fn deactivate(&mut self, cx: &mut Context<Self>) {
@@ -327,7 +344,10 @@ impl Render for Workbench {
             .border_b_1()
             .border_color(rgb(0xdbdbdd))
             .when(self.catalog.editable && !cfg!(target_os = "macos"), |bar| {
-                bar.child(workspace_create::menu(&self.workspace_action_focus))
+                bar.child(workspace_edit::menu(
+                    &self.workspace_action_focus,
+                    self.workspace.is_some(),
+                ))
             })
             .child(self.workspace_menu(window, cx))
             .child(
@@ -545,7 +565,7 @@ fn main() -> Result<()> {
             workspace_menu::init(cx);
             command_palette::init(cx);
             if cfg!(target_os = "macos") && catalog.editable {
-                workspace_create::native_menu(cx);
+                workspace_edit::native_menu(false, cx);
             }
             fonts::register(cx).expect("register bundled workbench fonts");
             gpui_kit::component::Theme::global_mut(cx).colors.overlay = hsla(0., 0., 0., 0.38);
@@ -574,11 +594,17 @@ fn main() -> Result<()> {
                         owner.update(cx, |workbench, cx| workbench.toggle_palette(window, cx));
                     },
                 );
-                register_workbench_action::<workspace_create::NewWorkspace>(
+                register_workbench_action::<workspace_edit::NewWorkspace>(
                     &workbench,
                     window,
                     cx,
-                    workspace_create::open,
+                    workspace_edit::open_create,
+                );
+                register_workbench_action::<workspace_edit::RenameWorkspace>(
+                    &workbench,
+                    window,
+                    cx,
+                    workspace_edit::open_rename,
                 );
                 workbench
             })
