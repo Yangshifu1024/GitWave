@@ -34,6 +34,9 @@ Cargo.lock        -text
 composer.lock     -text
 Gemfile.lock      -text
 
+# Upstream dependency sources
+src-tauri/vendor/libgit2-sys/** linguist-vendored
+
 # Explicit binary declarations (do not touch)
 *.png   binary
 *.jpg   binary

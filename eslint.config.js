@@ -11,6 +11,7 @@ export default tseslint.config(
       "src-tauri/target",
       "src-gpui/target",
       "src-tauri/gen",
+      "src-tauri/vendor",
       "node_modules",
       "src/bindings",
       "**/*.d.ts",
