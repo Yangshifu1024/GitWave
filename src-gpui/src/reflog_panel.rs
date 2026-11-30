@@ -404,11 +404,7 @@ impl Panel {
         let generation = self.ai_generation;
         let key = self.selected.clone();
         let target = self.target.clone();
-        let language = if crate::commit_header::chinese_ui() {
-            "zh-CN"
-        } else {
-            "en"
-        };
+        let language = crate::preferences::ai_language();
         cx.notify();
         let response = runtime.spawn(async move {
             explain_reflog(

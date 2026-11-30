@@ -227,6 +227,11 @@ impl Preferences {
         self.appearance.get(name).map(String::as_str)
     }
 
+    pub(crate) fn apply_launch(&self) {
+        crate::commit_header::use_stored_ui_language(self.appearance("gitwave.language"));
+        let _ = AI_LANGUAGE.set(reply_language(self.appearance("gitwave.aiLanguage")));
+    }
+
     fn remember_appearance(&mut self, name: &str, value: String) {
         if self.appearance(name) == Some(&value) {
             return;
@@ -501,6 +506,16 @@ fn palette_chord(raw: &str) -> Option<&str> {
     CHORDS.iter().copied().find(|item| *item == chord)
 }
 
+static AI_LANGUAGE: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+
+pub(crate) fn reply_language(stored: Option<&str>) -> &'static str {
+    gitwave_core::infrastructure::ai::sanitize_ai_language(stored).unwrap_or("en")
+}
+
+pub(crate) fn ai_language() -> &'static str {
+    AI_LANGUAGE.get().copied().unwrap_or("en")
+}
+
 fn filled(value: &str) -> Option<&str> {
     let value = value.trim();
     (!value.is_empty()).then_some(value)
@@ -750,6 +765,14 @@ mod tests {
         assert_eq!(reopened.ratios[&Divider::History], 72.);
         assert_eq!(std::fs::read(&state).unwrap(), stable_bytes);
         assert_eq!(std::fs::read(&catalog).unwrap(), stable_bytes);
+    }
+
+    #[test]
+    fn reply_language_uses_the_stored_choice_or_english() {
+        assert_eq!(reply_language(Some("zh")), "zh");
+        assert_eq!(reply_language(Some("ja")), "ja");
+        assert_eq!(reply_language(Some("zh-CN")), "en");
+        assert_eq!(reply_language(None), "en");
     }
 
     #[test]

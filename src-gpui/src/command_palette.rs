@@ -17,14 +17,21 @@ const INPUT_CONTEXT: &str = "GitWaveCommandPalette > Input";
 
 actions!(command_palette, [Toggle, MoveUp, MoveDown, Run]);
 
-pub(crate) fn init(cx: &mut App) {
+pub(crate) fn palette_key(shortcut: Option<&str>, macos: bool) -> &'static str {
+    match (macos, shortcut) {
+        (true, Some("Mod+Shift+K")) => "cmd-shift-k",
+        (true, Some("Mod+Alt+K")) => "cmd-alt-k",
+        (true, _) => "cmd-k",
+        (false, Some("Mod+Shift+K")) => "ctrl-shift-k",
+        (false, Some("Mod+Alt+K")) => "ctrl-alt-k",
+        (false, _) => "ctrl-k",
+    }
+}
+
+pub(crate) fn init(cx: &mut App, shortcut: Option<&str>) {
     cx.bind_keys([
         KeyBinding::new(
-            if cfg!(target_os = "macos") {
-                "cmd-k"
-            } else {
-                "ctrl-k"
-            },
+            palette_key(shortcut, cfg!(target_os = "macos")),
             Toggle,
             None,
         ),
@@ -426,5 +433,21 @@ impl Render for Palette {
                     .text_color(rgb(0x85858b))
                     .child(locale::palette("enterRuns")),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::palette_key;
+
+    #[test]
+    fn the_palette_shortcut_uses_the_platform_modifier() {
+        assert_eq!(palette_key(None, true), "cmd-k");
+        assert_eq!(palette_key(Some("Mod+K"), false), "ctrl-k");
+        assert_eq!(palette_key(Some("Mod+Shift+K"), true), "cmd-shift-k");
+        assert_eq!(palette_key(Some("Mod+Shift+K"), false), "ctrl-shift-k");
+        assert_eq!(palette_key(Some("Mod+Alt+K"), true), "cmd-alt-k");
+        assert_eq!(palette_key(Some("Mod+Alt+K"), false), "ctrl-alt-k");
+        assert_eq!(palette_key(Some("Delete"), true), "cmd-k");
     }
 }

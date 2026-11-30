@@ -17,7 +17,6 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-const LANGUAGE: &str = "en";
 const PREVIEW_CONTEXT: &str = "GitWaveConflictPreview";
 const PREVIEW_INPUT: &str = "GitWaveConflictPreview > Input";
 
@@ -134,7 +133,7 @@ impl Panel {
         let request = scope.clone();
         let response = runtime.spawn(async move {
             let target = &request.target;
-            let language = Some(LANGUAGE.to_owned());
+            let language = Some(crate::preferences::ai_language().to_owned());
             if let Some(handle) = &mut preview {
                 let id = handle.id.take().ok_or_else(|| {
                     locale::label(
@@ -300,7 +299,7 @@ fn open_preview(panel: Entity<Panel>, scope: Scope, window: &mut Window, cx: &mu
             &target.core,
             &target.workspace,
             &scope.task(),
-            Some(LANGUAGE.to_owned()),
+            Some(crate::preferences::ai_language().to_owned()),
             Some(&target.repo),
         )?;
         let handle = PreviewHandle {

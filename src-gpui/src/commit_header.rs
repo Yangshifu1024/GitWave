@@ -5,9 +5,27 @@ use gitwave_core::domain::history::{CommitDetails, CommitRef, CommitRefKind};
 use gpui_kit::{component::tooltip::Tooltip, prelude::*, *};
 use std::sync::OnceLock;
 
+static STORED_LANGUAGE: OnceLock<Option<&'static str>> = OnceLock::new();
+
+pub(crate) fn prefers_chinese(language: Option<&str>, system_chinese: bool) -> bool {
+    match language {
+        Some("zh-CN") => true,
+        Some("en") => false,
+        _ => system_chinese,
+    }
+}
+
+pub(crate) fn use_stored_ui_language(language: Option<&str>) {
+    let _ = STORED_LANGUAGE.set(match language {
+        Some("zh-CN") => Some("zh-CN"),
+        Some("en") => Some("en"),
+        _ => None,
+    });
+}
+
 pub(crate) fn chinese_ui() -> bool {
     static CHINESE: OnceLock<bool> = OnceLock::new();
-    *CHINESE.get_or_init(|| {
+    let system = *CHINESE.get_or_init(|| {
         sys_locale::get_locales()
             .find_map(|tag| {
                 if tag.to_ascii_lowercase().starts_with("zh") {
@@ -19,7 +37,8 @@ pub(crate) fn chinese_ui() -> bool {
                 }
             })
             .unwrap_or(false)
-    })
+    });
+    prefers_chinese(STORED_LANGUAGE.get().copied().flatten(), system)
 }
 
 pub fn header(
@@ -167,4 +186,17 @@ pub fn header(
             )
         })
         .child(metadata)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::prefers_chinese;
+
+    #[test]
+    fn an_explicit_ui_language_wins_over_the_system() {
+        assert!(prefers_chinese(Some("zh-CN"), false));
+        assert!(!prefers_chinese(Some("en"), true));
+        assert!(prefers_chinese(None, true));
+        assert!(!prefers_chinese(Some("zh"), false));
+    }
 }

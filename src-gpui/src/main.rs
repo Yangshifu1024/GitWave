@@ -989,6 +989,10 @@ fn main() -> Result<()> {
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
+            prefs.apply_launch();
+            let palette_shortcut = prefs
+                .appearance("gitwave.palette-shortcut")
+                .map(str::to_owned);
             gpui_kit::init(cx);
             branch_metadata::init(cx);
             branch_switch::init(cx);
@@ -999,7 +1003,7 @@ fn main() -> Result<()> {
             status::init(cx);
             tag_manager::init(cx);
             workspace_menu::init(cx);
-            command_palette::init(cx);
+            command_palette::init(cx, palette_shortcut.as_deref());
             settings::init(cx);
             if cfg!(target_os = "macos") {
                 workspace_edit::native_menu(false, false, catalog.editable, cx);
