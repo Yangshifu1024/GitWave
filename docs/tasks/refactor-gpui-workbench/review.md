@@ -1595,3 +1595,7 @@ Linux 桌面回放在独立预览档案和通过符号链接启动的只读副�
 ## 第二百零八步 · 原版 File 菜单 Exit 基准
 
 Linux 回放在未选工作区时打开 File 菜单。按 Esc 收起菜单，应用进程继续运行。重开菜单后用鼠标选择 Exit，进程自行退出，状态码为 0。[菜单](linux-exit-baseline/tauri-initial-exit-menu.png) · [Esc 收起](linux-exit-baseline/tauri-menu-dismissed.png) · [重开菜单](linux-exit-baseline/tauri-reopened-exit-menu.png) · [回放数据](linux-exit-baseline/result.json)
+
+## 第二百零九步 · 原版未提交改动退出基准
+
+Linux 回放从 File → Exit 发起退出。确认窗口列出当前工作区的 Atlas 和 Beacon，以及各自的 4 项与 2 项改动，另一个工作区有改动的 Aurora 未列出。点击 Cancel 后继续运行，使用系统窗口关闭操作再次弹出同一确认，按 Esc 可取消。再次打开确认并选择 Quit anyway 后，进程以状态码 0 退出。回放核对了仓库的 HEAD、暂存区和工作树。[菜单触发](linux-dirty-exit-baseline/tauri-menu-confirmation.png) · [Cancel](linux-dirty-exit-baseline/tauri-cancelled.png) · [窗口关闭触发](linux-dirty-exit-baseline/tauri-window-close-confirmation.png) · [Esc](linux-dirty-exit-baseline/tauri-escape-cancelled.png) · [回放数据](linux-dirty-exit-baseline/result.json)
