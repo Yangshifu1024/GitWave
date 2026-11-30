@@ -224,6 +224,9 @@ pub const IREBASE_AUTO_ABORTED: &str = "git.irebase_auto_aborted";
 /// 交互式变基确认时，工作树、当前引用或上游引用已变化。
 pub const IREBASE_TARGET_CHANGED: &str = "git.irebase_target_changed";
 
+/// 提交待办列表包含重复、缺失或额外的提交。
+pub const IREBASE_TODOS_CHANGED: &str = "git.irebase_todos_changed";
+
 /// 不能对 todo 列表的第一个提交执行 squash/fixup。
 pub const SQUASH_FIRST_COMMIT: &str = "git.squash_first_commit";
 

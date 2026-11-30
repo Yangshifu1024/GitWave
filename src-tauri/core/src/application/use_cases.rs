@@ -5423,6 +5423,21 @@ mod tests {
         assert_eq!(todo_ids, [parent.id().to_string(), head.id().to_string()]);
         plan.recheck(&ctx).unwrap();
 
+        let mut reordered = plan.todos().to_vec();
+        reordered.swap(0, 1);
+        let result = plan.calculate(&ctx, &reordered).unwrap();
+        let crate::infrastructure::git::interactive_rebase::RebaseReplay::Complete { tip } = result
+        else {
+            panic!("prepared rebase did not finish computing");
+        };
+        assert_eq!(repo.find_commit(tip).unwrap().message(), parent.message());
+        assert_eq!(repo.find_commit(tip).unwrap().tree_id(), head.tree_id());
+        reordered[0] = reordered[1].clone();
+        assert_eq!(
+            plan.calculate(&ctx, &reordered).unwrap_err().code(),
+            codes::git::IREBASE_TODOS_CHANGED
+        );
+
         let shallow_file = repo.path().join("shallow");
         fs::write(&shallow_file, format!("{}\n", head.id())).unwrap();
         assert_eq!(

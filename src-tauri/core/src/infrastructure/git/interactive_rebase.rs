@@ -13,6 +13,10 @@ use crate::domain::error_codes as codes;
 use crate::infrastructure::git::git2_adapter::commit_signature;
 use crate::infrastructure::git::worktree_guard::{classify_dirty, ensure_clean};
 
+mod replay;
+pub(crate) use replay::replay_objects;
+pub use replay::RebaseReplay;
+
 fn map_git_err(e: git2::Error) -> AppError {
     AppError::unknown_with(
         codes::git::GIT_ERROR,
@@ -203,8 +207,7 @@ pub(crate) fn plan_between(
     Ok(todos)
 }
 
-fn collect_index_conflicts(repo: &Repository) -> Result<Vec<String>> {
-    let index = repo.index().map_err(map_git_err)?;
+fn collect_index_conflicts(index: &git2::Index) -> Result<Vec<String>> {
     let mut out = Vec::new();
     for c in index.conflicts().map_err(map_git_err)? {
         let ic = c.map_err(map_git_err)?;
@@ -224,20 +227,22 @@ fn cherry_pick_onto_head(repo: &Repository, commit_oid: Oid) -> Result<()> {
     let mut opts = git2::CherrypickOptions::new();
     repo.cherrypick(&commit, Some(&mut opts))
         .map_err(map_git_err)?;
-    let conflicts = collect_index_conflicts(repo)?;
+    let conflicts = collect_index_conflicts(&repo.index().map_err(map_git_err)?)?;
     if !conflicts.is_empty() {
         abort_cherry_pick_state(repo);
-        let oid_short = commit_oid.to_string()[..7.min(commit_oid.to_string().len())].to_string();
-        return Err(AppError::protocol_with(
-            codes::git::APPLY_CONFLICT,
-            format!(
-                "conflict while applying {oid_short}: {}",
-                conflicts.join(", ")
-            ),
-            &[("commit", oid_short), ("conflicts", conflicts.join(", "))],
-        ));
+        return Err(replay_conflict(commit_oid, &conflicts));
     }
     Ok(())
+}
+
+fn replay_conflict(oid: Oid, paths: &[String]) -> AppError {
+    let oid = oid.to_string()[..7].to_owned();
+    let paths = paths.join(", ");
+    AppError::protocol_with(
+        codes::git::APPLY_CONFLICT,
+        format!("conflict while applying {oid}: {paths}"),
+        &[("commit", oid), ("conflicts", paths)],
+    )
 }
 
 fn commit_index(repo: &Repository, parents: &[&git2::Commit], message: &str) -> Result<Oid> {
@@ -259,6 +264,40 @@ fn message_for(todo: &InteractiveRebaseTodo, commit: &git2::Commit<'_>) -> Strin
         }
     }
     commit.message().unwrap_or("").to_string()
+}
+
+fn combined_message(
+    todo: &InteractiveRebaseTodo,
+    head: &git2::Commit<'_>,
+    commit: &git2::Commit<'_>,
+) -> String {
+    let previous = head.message().unwrap_or("");
+    if todo.action == InteractiveRebaseAction::Fixup {
+        previous.to_owned()
+    } else if let Some(message) = &todo.message {
+        message.clone()
+    } else {
+        format!(
+            "{}\n\n{}",
+            previous.trim_end(),
+            commit.message().unwrap_or("").trim_end()
+        )
+    }
+}
+
+fn validate_first_action(first: Option<&InteractiveRebaseTodo>) -> Result<()> {
+    if first.is_some_and(|todo| {
+        matches!(
+            todo.action,
+            InteractiveRebaseAction::Squash | InteractiveRebaseAction::Fixup
+        )
+    }) {
+        return Err(AppError::protocol(
+            codes::git::SQUASH_FIRST_COMMIT,
+            "cannot squash/fixup the first commit in the todo list",
+        ));
+    }
+    Ok(())
 }
 
 /// Reset HEAD to `upstream` and replay `todos` in order.
@@ -285,16 +324,7 @@ pub fn execute_interactive_rebase(
         .collect();
     // Validate before anything destructive: the replay-time check would fire
     // only after the branch was already reset onto upstream.
-    if let Some(first) = active.first() {
-        if first.action == InteractiveRebaseAction::Squash
-            || first.action == InteractiveRebaseAction::Fixup
-        {
-            return Err(AppError::protocol(
-                codes::git::SQUASH_FIRST_COMMIT,
-                "cannot squash/fixup the first commit in the todo list",
-            ));
-        }
-    }
+    validate_first_action(active.first().copied())?;
     if active.is_empty() {
         // All dropped → move HEAD to upstream.
         let obj = repo.find_object(upstream_oid, None).map_err(map_git_err)?;
@@ -423,17 +453,7 @@ fn replay_todos(
                 let tree_oid = index.write_tree().map_err(map_git_err)?;
                 let tree = repo.find_tree(tree_oid).map_err(map_git_err)?;
                 let sig = commit_signature(repo)?;
-                let msg = if todo.action == InteractiveRebaseAction::Fixup {
-                    head.message().unwrap_or("").to_string()
-                } else if let Some(ref m) = todo.message {
-                    m.clone()
-                } else {
-                    format!(
-                        "{}\n\n{}",
-                        head.message().unwrap_or("").trim_end(),
-                        commit.message().unwrap_or("").trim_end()
-                    )
-                };
+                let msg = combined_message(todo, &head, &commit);
                 // Detach and replace HEAD commit.
                 repo.commit(Some("HEAD"), &sig, &sig, &msg, &tree, &parent_refs)
                     .map_err(map_git_err)?;
@@ -470,15 +490,18 @@ fn replay_todos(
 /// surface as `AutoAborted` (not `Conflicts`) so the UI never asks the user
 /// to resolve conflicts that do not exist on disk.
 fn auto_aborted_from_err(e: AppError) -> Result<InteractiveRebaseResult> {
-    let msg = match &e {
-        AppError::Protocol { message: s, .. } | AppError::Unknown { message: s, .. } => s.clone(),
-        other => format!("{other:?}"),
-    };
     Ok(InteractiveRebaseResult {
         kind: InteractiveRebaseKind::AutoAborted,
-        conflicts: vec![msg],
+        conflicts: vec![replay_error_message(&e)],
         new_head: None,
     })
+}
+
+fn replay_error_message(error: &AppError) -> String {
+    match error {
+        AppError::Protocol { message, .. } | AppError::Unknown { message, .. } => message.clone(),
+        other => format!("{other:?}"),
+    }
 }
 
 pub fn continue_interactive_rebase(repo: &Repository) -> Result<InteractiveRebaseResult> {
@@ -571,6 +594,156 @@ mod tests {
         assert_eq!(res.kind, InteractiveRebaseKind::PausedForEdit);
         assert!(pause_path(&repo).exists());
         (path, repo, tip)
+    }
+
+    #[test]
+    fn calculated_replay_matches_legacy_commit_results_without_changing_checkout() {
+        use InteractiveRebaseAction::{Drop, Edit, Fixup, Pick, Reword, Squash};
+
+        let (path, repo) = build_linear_repo(6);
+        let original = repo.head().unwrap().target().unwrap();
+        repo.reset(
+            &repo.find_object(original, None).unwrap(),
+            ResetType::Hard,
+            None,
+        )
+        .unwrap();
+        let base = repo.revparse_single("HEAD~5").unwrap().id();
+        repo.branch("base", &repo.find_commit(base).unwrap(), false)
+            .unwrap();
+        let mut todos = plan_interactive_rebase(&repo, "base").unwrap();
+        todos.swap(0, 1);
+        for (todo, action) in todos.iter_mut().zip([Pick, Reword, Squash, Fixup, Drop]) {
+            todo.action = action;
+        }
+        todos[1].message = Some("reworded".into());
+        let metadata = [
+            "HEAD",
+            "index",
+            "config",
+            "logs/HEAD",
+            "logs/refs/heads/main",
+        ];
+        let snapshot = || metadata.map(|name| fs::read(repo.path().join(name)).unwrap());
+        let before = snapshot();
+
+        let RebaseReplay::Complete { tip } = replay_objects(&repo, base, &todos).unwrap() else {
+            panic!("calculation did not finish");
+        };
+        let complete = repo.find_commit(tip).unwrap();
+        assert_eq!(complete.message().unwrap(), "reworded\n\ncommit 3");
+        assert!(complete
+            .tree()
+            .unwrap()
+            .get_path(std::path::Path::new("file5.txt"))
+            .is_err());
+
+        let mut edited = todos.clone();
+        edited[0].action = Edit;
+        let RebaseReplay::Paused { tip, remaining } = replay_objects(&repo, base, &edited).unwrap()
+        else {
+            panic!("calculation did not stop at Edit");
+        };
+        let paused = repo.find_commit(tip).unwrap();
+        let first = complete.parent(0).unwrap();
+        assert_eq!(paused.tree_id(), first.tree_id());
+        assert_eq!(paused.message(), first.message());
+        assert_eq!(paused.parent_id(0).unwrap(), base);
+        assert_eq!(
+            remaining.iter().map(|todo| &todo.oid).collect::<Vec<_>>(),
+            todos[1..4].iter().map(|todo| &todo.oid).collect::<Vec<_>>()
+        );
+        assert_eq!(snapshot(), before);
+        assert_eq!(repo.head().unwrap().target(), Some(original));
+        assert_eq!(fs::read(path.join("file5.txt")).unwrap(), b"v5\n");
+        assert!(!interactive_rebase_paused(&repo));
+
+        let mut pick_order = todos.clone();
+        // The legacy executor cannot move HEAD to an amended commit using
+        // commit(Some("HEAD")); compare its supported write path separately.
+        pick_order[2].action = Pick;
+        pick_order[3].action = Pick;
+        let RebaseReplay::Complete { tip } = replay_objects(&repo, base, &pick_order).unwrap()
+        else {
+            panic!("pick sequence did not finish");
+        };
+        let calculated = repo.find_commit(tip).unwrap();
+        let legacy = execute_interactive_rebase(&repo, "base", &pick_order).unwrap();
+        assert_eq!(legacy.kind, InteractiveRebaseKind::Clean);
+        let actual = repo.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(calculated.tree_id(), actual.tree_id());
+        assert_eq!(complete.tree_id(), actual.tree_id());
+        let history = |mut commit: git2::Commit<'_>| {
+            let mut history = Vec::new();
+            while commit.id() != base {
+                history.push((commit.message().unwrap().to_owned(), commit.tree_id()));
+                commit = commit.parent(0).unwrap();
+            }
+            history
+        };
+        assert_eq!(calculated.author().name(), actual.author().name());
+        assert_eq!(calculated.committer().email(), actual.committer().email());
+        assert_eq!(history(calculated), history(actual));
+        drop((complete, paused, first));
+        drop(repo);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn calculated_replay_reads_merge_attributes_from_the_candidate_parent() {
+        for upstream_uses_union in [true, false] {
+            let (path, repo) = build_linear_repo(1);
+            let base = repo.refname_to_id("HEAD").unwrap();
+            let signature = repo.signature().unwrap();
+            let attributes = "[attr]rebase-union merge=union\nfile0.txt rebase-union\n";
+            repo.branch("upstream", &repo.find_commit(base).unwrap(), false)
+                .unwrap();
+            let mut upstream = base;
+            for (branch, text, uses_union) in [
+                ("refs/heads/upstream", "upstream\n", upstream_uses_union),
+                ("refs/heads/main", "topic\n", !upstream_uses_union),
+            ] {
+                repo.set_head(branch).unwrap();
+                repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+                    .unwrap();
+                let mut tree = write_and_stage(&repo, "file0.txt", text);
+                if uses_union {
+                    tree = write_and_stage(&repo, ".gitattributes", attributes);
+                }
+                let tip = make_commit(&repo, &signature, text.trim_end(), tree, &[base]);
+                repo.reset(&repo.find_object(tip, None).unwrap(), ResetType::Hard, None)
+                    .unwrap();
+                if branch == "refs/heads/upstream" {
+                    upstream = tip;
+                }
+            }
+
+            let todos = plan_interactive_rebase(&repo, "upstream").unwrap();
+            let original = repo.refname_to_id("HEAD").unwrap();
+            let replay = replay_objects(&repo, upstream, &todos).unwrap();
+            assert_eq!(repo.refname_to_id("HEAD").unwrap(), original);
+            assert_eq!(fs::read(path.join("file0.txt")).unwrap(), b"topic\n");
+            let legacy = execute_interactive_rebase(&repo, "upstream", &todos).unwrap();
+            match (upstream_uses_union, replay) {
+                (true, RebaseReplay::Complete { tip }) => {
+                    assert_eq!(legacy.kind, InteractiveRebaseKind::Clean);
+                    let expected_tree = repo.find_commit(tip).unwrap().tree_id();
+                    assert_eq!(
+                        repo.head().unwrap().peel_to_commit().unwrap().tree_id(),
+                        expected_tree
+                    );
+                    let merged = fs::read_to_string(path.join("file0.txt")).unwrap();
+                    assert!(merged.contains("upstream\n") && merged.contains("topic\n"));
+                }
+                (false, RebaseReplay::AutoAborted { reason }) => {
+                    assert_eq!(legacy.kind, InteractiveRebaseKind::AutoAborted);
+                    assert_eq!(legacy.conflicts, [reason]);
+                }
+                (_, replay) => panic!("unexpected calculation: {replay:?}"),
+            }
+            drop(repo);
+            cleanup(&path);
+        }
     }
 
     #[test]
@@ -790,8 +963,16 @@ mod tests {
 
         let todos = plan_interactive_rebase(&repo, "upstream").unwrap();
         assert_eq!(todos.len(), 1);
+        let upstream = repo.refname_to_id("refs/heads/upstream").unwrap();
+        let replay = replay_objects(&repo, upstream, &todos).unwrap();
+        let RebaseReplay::AutoAborted { reason } = replay else {
+            panic!("calculation did not report the replay conflict");
+        };
+        assert_eq!(repo.head().unwrap().target(), Some(tip));
+        assert!(!pause_path(&repo).exists());
         let res = execute_interactive_rebase(&repo, "upstream", &todos).unwrap();
         assert_eq!(res.kind, InteractiveRebaseKind::AutoAborted);
+        assert_eq!(res.conflicts, [reason]);
         assert_eq!(
             repo.head().unwrap().peel_to_commit().unwrap().id(),
             tip,
@@ -843,6 +1024,8 @@ mod tests {
         for t in &mut todos {
             t.action = InteractiveRebaseAction::Drop;
         }
+        assert!(matches!(replay_objects(&repo, first, &todos).unwrap(),
+            RebaseReplay::Complete { tip } if tip == first));
         let res = execute_interactive_rebase(&repo, "base", &todos).unwrap();
         assert_eq!(res.kind, InteractiveRebaseKind::Clean);
         assert_eq!(repo.head().unwrap().peel_to_commit().unwrap().id(), first);

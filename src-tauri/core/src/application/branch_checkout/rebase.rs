@@ -5,9 +5,12 @@ use crate::{
         error::{AppError, Result},
         error_codes::git as errors,
     },
-    infrastructure::git::interactive_rebase::{plan_between, InteractiveRebaseTodo},
+    infrastructure::git::interactive_rebase::{
+        plan_between, replay_objects, InteractiveRebaseTodo, RebaseReplay,
+    },
 };
-use git2::Oid;
+use git2::{Oid, Repository};
+use std::collections::BTreeSet;
 
 #[derive(Debug)]
 pub struct InteractiveRebasePlan {
@@ -30,6 +33,29 @@ impl InteractiveRebasePlan {
 
     /// Reopen the same worktree and verify both refs, including aliases.
     pub fn recheck(&self, ctx: &AppContext) -> Result<()> {
+        self.open_checked(ctx).map(drop)
+    }
+
+    /// Compute the confirmed sequence as unreferenced Git objects.
+    pub fn calculate(
+        &self,
+        ctx: &AppContext,
+        todos: &[InteractiveRebaseTodo],
+    ) -> Result<RebaseReplay> {
+        let repo = self.open_checked(ctx)?;
+        let mut expected: BTreeSet<_> = self.todos.iter().map(|todo| &todo.oid).collect();
+        if !todos.iter().all(|todo| expected.remove(&todo.oid)) || !expected.is_empty() {
+            return Err(AppError::version_conflict(
+                errors::IREBASE_TODOS_CHANGED,
+                "The rebase list no longer matches the selected commits. Reopen Interactive rebase.",
+            ));
+        }
+        let result = replay_objects(&repo, self.upstream_commit, todos)?;
+        self.recheck(ctx)?;
+        Ok(result)
+    }
+
+    fn open_checked(&self, ctx: &AppContext) -> Result<Repository> {
         if selected_repo_path(ctx, &self.workspace, &self.repo_id).map_err(|_| changed())?
             != self.path
         {
@@ -56,7 +82,7 @@ impl InteractiveRebasePlan {
                 return Err(changed());
             }
         }
-        Ok(())
+        Ok(repo)
     }
 }
 

@@ -1093,3 +1093,11 @@ Linux 原版在 `main` 上选择 `rebase-target`，按从旧到新显示 Maple�
 共享 Core 新增只读计划，按工作区和仓库 ID 固定工作树、当前引用链和上游引用链。准备入口接收侧栏本地分支，本地符号引用可以指向常见的本地分支、远程追踪分支和标签。计划从固定的提交 OID 计算待办，重验时识别同 OID 的分支切换、上游别名改指和浅克隆历史加深造成的待办变化。原版 Tauri 入口继续支持原有 revision 参数，Cherry-pick 和 Revert 复用同一引用链读取。后续接入 GPUI 确认与执行。[Core 计划](../../../src-tauri/core/src/application/branch_checkout/rebase.rs)
 
 `make check`、GPUI 构建、Clippy 和 27 项原生单测通过。Core 定向测试还验证了不同仓库中的同名上游和指向 annotated tag 的本地别名。Linux Cherry-pick 和 Revert 双端回归的最终文件树 OID 一致，预览目录数据库保持一致。
+
+## 第一百四十三步 · 计算交互式 rebase 的候选提交
+
+Core 按确认顺序计算 Pick、Reword、Edit、Squash、Fixup 和 Drop。提交列表必须与计划里的 OID 一一对应。每笔回放用候选父树建立内存 index，并在临时工作目录中计算合并。测试验证跟踪的 `.gitattributes` 能从正确的父树决定合并或冲突。计算只向 Git 对象库写入候选对象，测试逐项核对 HEAD、index、配置、reflog、工作树和暂停文件。被 Git 忽略的工作树 `.gitattributes` 仍待对照。[候选回放](../../../src-tauri/core/src/infrastructure/git/interactive_rebase/replay.rs)
+
+Linux 原版将第一笔设为 Edit 后暂停。Continue 把暂停时的暂存改动合入该笔提交，再回放余下提交并清理暂停文件。Discard pause 恢复变基前的 HEAD、引用和工作树。原版将第二笔设为 Squash 后报非快进错误，HEAD 已前移到第一笔，暂停文件仍在。候选计算按 Squash 与 Fixup 的合并语义生成提交，后续仍需接入受保护的分支发布和 GPUI 对话框。[原版暂停](linux-interactive-rebase-pause/tauri-continue-button.png) · [继续后](linux-interactive-rebase-pause/tauri-continued.png) · [丢弃后](linux-interactive-rebase-pause/tauri-discarded.png) · [Squash 错误](linux-interactive-rebase-pause/tauri-squash-error.png) · [回放数据](linux-interactive-rebase-pause/result.json)
+
+`make check`、GPUI 构建、Clippy、27 项原生单测和 17 项交互式 rebase 定向测试通过。候选计算与旧入口完成的 Pick、Reword、Drop 流程对照了文件树、提交顺序、消息和签名。
