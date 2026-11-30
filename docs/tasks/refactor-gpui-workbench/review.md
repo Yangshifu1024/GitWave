@@ -2121,3 +2121,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：保存贮藏的消息框在失去焦点时原来是 `#dbdbdd`。原版输入框的边是默认边，不是分隔线。档案是 tide 时，它应是 `#c5cdd4`。没有这项时是 `#cbcbcf`，不再是 `#dbdbdd`。这一步打开保存贮藏，按 Tab 移开焦点，再按 Escape。没有点 Save Stash。同一条默认边也接到凭证框、分支名称、标签名称，以及 SSH 测试表单的外框。这四块这一步没有打开。
 
 结果：输入框区域（380,320）–（820,380）。改之前 Tide 有 860 个 `#dbdbdd`，没有 `#c5cdd4`。改之后同样是 860 个 `#c5cdd4`，`#dbdbdd` 为 0。未设置调色板时改之前是 860 个 `#dbdbdd`，改之后是 860 个 `#cbcbcf`。按 Escape 关掉对话框。`git stash list` 仍是空的。分支仍是 main、recovery-eaeb70e、replay-wt。`submodule.vendor/replay.url` 仍是 `file:///tmp/gw-sub-src`。测完已删除这条外观记录。按下态 `#d2d2d4` 没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[改之前](linux-tide-field/tide-before.png) · [Tide](linux-tide-field/tide-after.png) · [默认边](linux-tide-field/native-after.png)
+
+## 第二百八十八步 · 浅色 Tide 的未勾选复选框
+
+场景：保存贮藏里「Stage new files」取消勾选后，方块底色原来是 `#f4f4f5`。原版这一层是抬起色。档案是 tide 时，它应是 `#eef1f4`。没有这项时仍是 `#f4f4f5`。边改接到默认边，但这一像素和周围混在一起，没有整像素可数。这一步点开保存贮藏，点一下复选框取消勾选，再按 Escape。没有点 Save Stash。删除分支对话框里的远程复选框用了同一块底色，这一步没有打开。
+
+结果：方块区域（384,400）–（408,422）。改之前 Tide 有 124 个 `#f4f4f5`，没有 `#eef1f4`。改之后同样是 124 个 `#eef1f4`，`#f4f4f5` 为 0。未设置调色板时改之前和改之后都是 124 个 `#f4f4f5`，没有 `#eef1f4`。按 Escape 关掉对话框。`git stash list` 仍是空的。分支仍是 main、recovery-eaeb70e、replay-wt。`submodule.vendor/replay.url` 仍是 `file:///tmp/gw-sub-src`。测完已删除这条外观记录。按下态 `#d2d2d4` 没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[改之前](linux-tide-check/tide-before.png) · [Tide](linux-tide-check/tide-after.png) · [原来的灰](linux-tide-check/native-after.png)

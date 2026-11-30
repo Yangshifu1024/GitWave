@@ -58,7 +58,7 @@ pub(super) fn remote(
         .bg(rgb(if checked {
             crate::palette::accent()
         } else if enabled {
-            0xf4f4f5
+            crate::palette::elevated()
         } else {
             0xf0f0f2
         }))

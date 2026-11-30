@@ -198,12 +198,12 @@ pub fn checkbox_control(
                 .border_color(rgb(if checked {
                     crate::palette::accent()
                 } else {
-                    0xdbdbdd
+                    crate::palette::border_default()
                 }))
                 .bg(rgb(if checked {
                     crate::palette::accent()
                 } else {
-                    0xf4f4f5
+                    crate::palette::elevated()
                 }))
                 .when(checked, |mark| {
                     mark.child(
