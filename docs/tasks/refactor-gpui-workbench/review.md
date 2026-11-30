@@ -1253,3 +1253,11 @@ Linux 双端回放核对无远程状态、取消以及推送非当前分支。�
 原版的多远程子菜单已经回放，GPUI 对应选择仍待接入。菜单宽度、确认框样式和新流程的 macOS、Windows 实机验收留待界面对齐阶段。[原版多远程子菜单](linux-sidebar-branch-push/tauri-remote-options.png)
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、502 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
+
+## 第一百六十二步 · 侧栏 Push 的多远程选择
+
+配置多个远程时，侧栏 Push 展开目标子菜单。鼠标悬停或键盘进入后选择目标，沿用上一阶段绑定分支和目的地的确认。Esc 与左方向键返回主菜单。鼠标移到其他菜单项时，焦点回到可见的主菜单。长列表支持滚动和 Home、End 导航。[GPUI 远程选择](linux-sidebar-branch-push-multiple/gpui-remote-options.png) · [确认目标](linux-sidebar-branch-push-multiple/gpui-target-confirmation.png)
+
+Linux 1200 × 920 回放中，原版和 GPUI 都只向选中的远程推送该分支，取消保持各远程引用。GPUI 回放覆盖键盘选项、Esc 返回主菜单、鼠标关闭子菜单后重新用键盘打开，以及配置 12 个远程时用 End 滚动并选择最后一项。无远程与单远程回归均通过。当前分支、index、工作树、标签与预览库保持原状态。[原版子菜单](linux-sidebar-branch-push/tauri-remote-options.png) · [返回主菜单](linux-sidebar-branch-push-multiple/gpui-return-to-parent.png) · [键盘回放](linux-sidebar-branch-push-multiple/gpui-keyboard-after-hover.png) · [长列表](linux-sidebar-branch-push-multiple/gpui-last-remote.png) · [回放数据](linux-sidebar-branch-push-multiple/result.json)
+
+主菜单与子菜单的尺寸、位置和字体留待界面对齐阶段，macOS 与 Windows 的新增流程待实机验收。Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、502 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。

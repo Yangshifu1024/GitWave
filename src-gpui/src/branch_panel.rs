@@ -176,6 +176,8 @@ struct BranchMenu {
     tip: Option<String>,
     source: FocusHandle,
     popup: BranchPopup,
+    push_remotes: Vec<String>,
+    push_submenu: Option<context_menu::Submenu<BranchAction>>,
 }
 
 enum BranchPopup {
@@ -188,6 +190,7 @@ enum BranchPopup {
 enum BranchAction {
     Checkout,
     Push,
+    PushRemote(usize),
     Create,
     NewTag,
     Tracking,
@@ -203,7 +206,7 @@ impl BranchAction {
     fn item(self, enabled: bool, disabled_hint: Option<&'static str>) -> context_menu::Item<Self> {
         let (label, icon) = match self {
             Self::Checkout => ("menu.checkout", "git-branch"),
-            Self::Push => ("menu.pushGeneric", "arrow-up"),
+            Self::Push | Self::PushRemote(_) => ("menu.pushGeneric", "arrow-up"),
             Self::Create => ("menu.new", "git-branch"),
             Self::NewTag => ("menu.newTag", "tag"),
             Self::Tracking => ("menu.tracking", "link-2"),
@@ -518,6 +521,20 @@ impl Panel {
                     }
                 }
             };
+            let push_remotes = if kind == BranchKind::Local {
+                self.remotes.clone()
+            } else {
+                Vec::new()
+            };
+            let push_submenu = (push_remotes.len() > 1).then(|| {
+                context_menu::Submenu::new(
+                    1,
+                    push_remotes.iter().enumerate().map(|(index, remote)| {
+                        (BranchAction::PushRemote(index), remote.clone().into())
+                    }),
+                    cx,
+                )
+            });
             self.menu = Some(BranchMenu {
                 tip: self
                     .local_branch(&name)
@@ -525,6 +542,8 @@ impl Panel {
                 name,
                 source,
                 popup,
+                push_remotes,
+                push_submenu,
             });
             window.prevent_default();
             cx.stop_propagation();
@@ -554,6 +573,14 @@ impl Panel {
     }
 
     fn apply_menu(&mut self, action: BranchAction, window: &mut Window, cx: &mut Context<Self>) {
+        let selected_remote = self.menu.as_ref().and_then(|menu| match action {
+            BranchAction::Push => match menu.push_remotes.as_slice() {
+                [remote] => Some(remote.clone()),
+                _ => None,
+            },
+            BranchAction::PushRemote(index) => menu.push_remotes.get(index).cloned(),
+            _ => None,
+        });
         let Some((kind, name, tip)) = self.dismiss_menu(window, cx) else {
             return;
         };
@@ -564,9 +591,9 @@ impl Panel {
             BranchAction::Checkout => {
                 self.checkout(kind, name, DialogSource::Sidebar, None, window, cx)
             }
-            BranchAction::Push => {
-                if let ([remote], Some(tip)) = (self.remotes.as_slice(), tip) {
-                    self.open_push(name, tip, remote.clone(), window, cx);
+            BranchAction::Push | BranchAction::PushRemote(_) => {
+                if let (Some(remote), Some(tip)) = (selected_remote, tip) {
+                    self.open_push(name, tip, remote, window, cx);
                 }
             }
             BranchAction::Create => {
@@ -748,16 +775,16 @@ impl Panel {
     }
 
     fn local_menu_items(
-        &self,
         branch: &BranchInfo,
+        remotes: &[String],
         can_write: bool,
     ) -> [context_menu::Item<BranchAction>; 8] {
         let current = branch.is_current;
         let mut push = BranchAction::Push.item(
-            can_write && !branch.last_commit_sha.is_empty() && self.remotes.len() == 1,
+            can_write && !branch.last_commit_sha.is_empty() && !remotes.is_empty(),
             None,
         );
-        if let [remote] = self.remotes.as_slice() {
+        if let [remote] = remotes {
             push.label = locale::branch_message("menu.push", &[("remote", remote)]).into();
         }
         [
@@ -807,10 +834,11 @@ impl Panel {
             ),
             BranchPopup::Local(popup) => {
                 let branch = self.local_branch(&menu.name)?;
-                popup.render(
+                popup.render_with_submenu(
                     "local-branch-context-menu",
                     label,
-                    self.local_menu_items(branch, can_write),
+                    Self::local_menu_items(branch, &menu.push_remotes, can_write),
+                    menu.push_submenu.as_ref(),
                     close,
                     apply,
                 )
@@ -818,12 +846,12 @@ impl Panel {
             BranchPopup::LocalOther(popup) => {
                 let branch = self.local_branch(&menu.name)?;
                 let [checkout, push, create, tag, tracking, rename, delete, copy] =
-                    self.local_menu_items(branch, can_write);
+                    Self::local_menu_items(branch, &menu.push_remotes, can_write);
                 let can_merge_or_rebase = can_write
                     && !branch.is_current
                     && !rebase_paused
                     && menu.tip.as_ref().is_some_and(|tip| !tip.is_empty());
-                popup.render(
+                popup.render_with_submenu(
                     "local-branch-context-menu",
                     label,
                     [
@@ -840,6 +868,7 @@ impl Panel {
                         BranchAction::InteractiveRebase
                             .item(can_write && !branch.is_current && !rebase_paused, None),
                     ],
+                    menu.push_submenu.as_ref(),
                     close,
                     apply,
                 )

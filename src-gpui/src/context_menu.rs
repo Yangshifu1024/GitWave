@@ -1,5 +1,6 @@
 //! The pointer-anchored context menu shared by the file and branch panels.
 use gpui_kit::{component::tooltip::Tooltip, prelude::*, *};
+use std::{cell::Cell, rc::Rc};
 
 pub const MENU_CONTEXT: &str = "GitWaveContextMenu";
 
@@ -22,6 +23,166 @@ pub struct Item<A> {
     pub dangerous: bool,
     pub disabled_hint: Option<&'static str>,
     pub separator_before: bool,
+}
+
+#[derive(Clone)]
+pub(crate) struct Submenu<A> {
+    parent: usize,
+    entries: Rc<[(A, SharedString, FocusHandle)]>,
+    open: Rc<Cell<bool>>,
+    scroll: ScrollHandle,
+}
+
+impl<A: Copy + 'static> Submenu<A> {
+    pub(crate) fn new(
+        parent: usize,
+        entries: impl IntoIterator<Item = (A, SharedString)>,
+        cx: &mut App,
+    ) -> Self {
+        Self {
+            parent,
+            entries: entries
+                .into_iter()
+                .map(|(action, label)| (action, label, cx.focus_handle()))
+                .collect::<Vec<_>>()
+                .into(),
+            open: Rc::new(Cell::new(false)),
+            scroll: ScrollHandle::new(),
+        }
+    }
+
+    fn set_open(&self, open: bool, window: &mut Window) {
+        if open != self.open.replace(open) {
+            if open {
+                self.scroll.scroll_to_item(0);
+            }
+            window.refresh();
+        }
+    }
+
+    fn focus_first(&self, window: &mut Window, cx: &mut App) {
+        self.set_open(true, window);
+        if let Some((_, _, focus)) = self.entries.first() {
+            focus.focus(window, cx);
+        }
+    }
+
+    fn has_focus(&self, window: &Window) -> bool {
+        self.entries
+            .iter()
+            .any(|(_, _, focus)| focus.is_focused(window))
+    }
+
+    fn keyboard(
+        &self,
+        key: &str,
+        parent: &FocusHandle,
+        apply: &impl Fn(A, &mut Window, &mut App),
+        enabled: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> bool {
+        let Some(index) = self
+            .entries
+            .iter()
+            .position(|(_, _, focus)| focus.is_focused(window))
+        else {
+            return false;
+        };
+        if !enabled {
+            parent.focus(window, cx);
+            self.set_open(false, window);
+            return true;
+        }
+        let len = self.entries.len();
+        let target = match key {
+            "home" => 0,
+            "end" => len - 1,
+            "down" => (index + 1) % len,
+            "up" => (index + len - 1) % len,
+            "left" | "escape" => {
+                parent.focus(window, cx);
+                self.set_open(false, window);
+                return true;
+            }
+            "enter" | "space" => {
+                apply(self.entries[index].0, window, cx);
+                return true;
+            }
+            "tab" => return true,
+            _ => return false,
+        };
+        self.entries[target].2.focus(window, cx);
+        self.scroll.scroll_to_item(target);
+        true
+    }
+
+    fn render(
+        &self,
+        id: &'static str,
+        label: SharedString,
+        enabled: bool,
+        apply: impl Fn(A, &mut Window, &mut App) + Clone + 'static,
+    ) -> impl IntoElement {
+        div()
+            .id((id, 1u32))
+            .absolute()
+            .top_0()
+            .left_full()
+            .ml(px(2.))
+            .w(px(160.))
+            .max_h(px(300.))
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .occlude()
+            .role(Role::Menu)
+            .aria_label(label)
+            .rounded(px(8.))
+            .border_1()
+            .border_color(rgb(0xcbcbcf))
+            .bg(rgb(0xf4f4f5))
+            .p(px(5.))
+            .shadow_lg()
+            .children(
+                self.entries
+                    .iter()
+                    .enumerate()
+                    .map(|(index, (action, label, focus))| {
+                        let action = *action;
+                        let apply = apply.clone();
+                        div()
+                            .id(("context-submenu-action", index))
+                            .role(Role::MenuItem)
+                            .aria_label(label.clone())
+                            .track_focus(focus)
+                            .tab_stop(false)
+                            .flex()
+                            .items_center()
+                            .h(px(36.))
+                            .px(px(10.))
+                            .rounded(px(6.))
+                            .text_size(px(14.))
+                            .when(enabled, |row| {
+                                row.cursor_pointer()
+                                    .hover(|row| row.bg(rgb(0xdfdfe1)))
+                                    .focus_visible(|row| row.bg(rgb(0xdfdfe1)))
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation()
+                                    })
+                                    .on_click(move |_, window, cx| {
+                                        cx.stop_propagation();
+                                        apply(action, window, cx);
+                                    })
+                            })
+                            .when(!enabled, |row| {
+                                row.opacity(0.5).a11y_synthetic_children(|tree| {
+                                    tree.parent_node().set_disabled()
+                                })
+                            })
+                            .child(div().truncate().child(label.clone()))
+                    }),
+            )
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -74,12 +235,25 @@ impl<const N: usize> Menu<N> {
         close: impl Fn(&mut Window, &mut App) + Clone + 'static,
         apply: impl Fn(A, &mut Window, &mut App) + Clone + 'static,
     ) -> AnyElement {
+        self.render_with_submenu(id, label, items, None, close, apply)
+    }
+
+    pub(crate) fn render_with_submenu<A: Copy + 'static>(
+        &self,
+        id: &'static str,
+        label: SharedString,
+        items: [Item<A>; N],
+        submenu: Option<&Submenu<A>>,
+        close: impl Fn(&mut Window, &mut App) + Clone + 'static,
+        apply: impl Fn(A, &mut Window, &mut App) + Clone + 'static,
+    ) -> AnyElement {
         let keys = self.items.clone();
         let actions = items.each_ref().map(|item| item.action);
         let enabled = items.each_ref().map(|item| item.enabled);
         let keyboard_close = close.clone();
         let outside = close.clone();
         let keyboard_apply = apply.clone();
+        let keyboard_submenu = submenu.cloned();
         let (width, item_height, padding_top, padding_bottom, offset) = match self.layout {
             MenuLayout::Labelled => (180., 40., 5., 6., 3.),
             MenuLayout::History => (196., 40., 6., 6., 3.),
@@ -125,6 +299,31 @@ impl<const N: usize> Menu<N> {
                 let first = candidates().next();
                 let last = candidates().next_back();
                 let current = keys.iter().position(|item| item.is_focused(window));
+                if let Some(submenu) = keyboard_submenu.as_ref() {
+                    if submenu.open.get()
+                        && submenu.keyboard(
+                            key,
+                            &keys[submenu.parent],
+                            &keyboard_apply,
+                            enabled[submenu.parent],
+                            window,
+                            cx,
+                        )
+                    {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                        return;
+                    }
+                    if current == Some(submenu.parent)
+                        && enabled[submenu.parent]
+                        && matches!(key, "right" | "enter" | "space")
+                    {
+                        submenu.focus_first(window, cx);
+                        window.prevent_default();
+                        cx.stop_propagation();
+                        return;
+                    }
+                }
                 let next = match (key, current) {
                     ("home", Some(_)) => first,
                     ("end", Some(_)) => last,
@@ -147,6 +346,11 @@ impl<const N: usize> Menu<N> {
                 };
                 if let Some(i) = next {
                     keys[i].focus(window, cx);
+                    if let Some(submenu) = &keyboard_submenu
+                        && i != submenu.parent
+                    {
+                        submenu.set_open(false, window);
+                    }
                 }
                 window.prevent_default();
                 cx.stop_propagation();
@@ -166,6 +370,15 @@ impl<const N: usize> Menu<N> {
             })
             .children(items.into_iter().enumerate().flat_map(|(i, item)| {
                 let apply = apply.clone();
+                let parent = submenu.filter(|menu| menu.parent == i);
+                let clicked = parent.cloned();
+                let hovered = submenu.cloned();
+                let sibling_focus = if item.enabled {
+                    self.items[i].clone()
+                } else {
+                    self.root.clone()
+                };
+                let submenu_label = item.label.clone();
                 let color = rgb(if item.dangerous { 0xff3737 } else { 0x1b1b1d });
                 let separator = item.separator_before.then(|| {
                     div()
@@ -182,6 +395,17 @@ impl<const N: usize> Menu<N> {
                     .track_focus(&self.items[i])
                     .tab_stop(false)
                     .h(px(item_height))
+                    .when(submenu.is_some(), |row| {
+                        row.relative().on_hover(move |hovered_now, window, cx| {
+                            if *hovered_now && let Some(menu) = hovered.as_ref() {
+                                let show = menu.parent == i && item.enabled;
+                                if !show && menu.has_focus(window) {
+                                    sibling_focus.focus(window, cx);
+                                }
+                                menu.set_open(show, window);
+                            }
+                        })
+                    })
                     .px(px(11.))
                     .when(history, |row| row.pr(px(4.)))
                     .flex()
@@ -194,7 +418,16 @@ impl<const N: usize> Menu<N> {
                         row.cursor_pointer()
                             .hover(|row| row.bg(rgb(0xdfdfe1)))
                             .focus_visible(|row| row.bg(rgb(0xdfdfe1)))
-                            .on_click(move |_, window, cx| apply(item.action, window, cx))
+                            .on_click({
+                                let apply = apply.clone();
+                                move |_, window, cx| {
+                                    if let Some(menu) = &clicked {
+                                        menu.focus_first(window, cx);
+                                    } else {
+                                        apply(item.action, window, cx);
+                                    }
+                                }
+                            })
                     })
                     .when(!item.enabled, |row| {
                         row.opacity(0.5)
@@ -209,7 +442,24 @@ impl<const N: usize> Menu<N> {
                             .size(icon_size)
                             .text_color(color),
                     )
-                    .child(div().min_w_0().truncate().child(item.label));
+                    .child(div().min_w_0().truncate().child(item.label))
+                    .when_some(parent, |row, menu| {
+                        row.child(div().flex_1())
+                            .child(
+                                svg()
+                                    .path("icons/chevron-right.svg")
+                                    .size(px(14.))
+                                    .text_color(color),
+                            )
+                            .when(menu.open.get(), |row| {
+                                row.child(menu.render(
+                                    id,
+                                    submenu_label,
+                                    item.enabled,
+                                    apply.clone(),
+                                ))
+                            })
+                    });
                 separator.into_iter().chain([row.into_any_element()])
             }));
 
