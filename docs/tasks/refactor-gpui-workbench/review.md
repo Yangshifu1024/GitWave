@@ -1911,3 +1911,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：这台机器没有 ssh-agent。打开 Settings → SSH Keys，应看到未运行。用加号打开添加表单，填一个不存在的私钥。失败应留在表单上，并且不创建这个文件。Escape 只关掉行内表单，设置对话框保持打开。
 
 结果：`Ctrl+,` 打开 Settings。点 SSH Keys 后标题是 “ssh-agent is not running”，说明要求在 macOS/Linux 上运行 `eval $(ssh-agent)`。页面没有 Windows 才有的启动按钮。点加号打开 Key path，占位符是 `~/.ssh/id_ed25519`。键入 `/tmp/gw-ssh-missing-key`。指针放在 Add 上点击，一次和两次都没有提交。从路径框 Tab 三次到 Add，再按 Space，表单留下红色错误 “ssh-agent is not running — start it … and try again”，路径还在。Escape 之后表单消失，Settings 仍停在 SSH Keys。这个路径没有被创建成文件。`ssh-add -l` 仍然报无法连接 agent。没有点浏览，也没有提交测试连接。[未运行](linux-ssh-keys-replay/section.png) · [添加表单](linux-ssh-keys-replay/add-form.png) · [已填路径](linux-ssh-keys-replay/typed.png) · [指针未提交](linux-ssh-keys-replay/pointer-add.png) · [错误留在表单](linux-ssh-keys-replay/add-error.png) · [Escape 后](linux-ssh-keys-replay/after-escape.png)
+
+## 第二百五十三步 · 恢复列表等引用更新后再查询
+
+场景：恢复面板为了避免在仓库更新过程中读取仓库，把当前分支的读取延后了。延后之后，第一次查询仍带着上一次的引用发出。从 HEAD 切到当前分支，或当前分支已经变了，会先查旧范围。
+
+结果：刷新先排队，等这次更新结束后再读分支，然后只用新的引用查询。同一次更新里重复刷新只排一次。面板已经关掉时，排队的刷新不再查询。GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。桌面点击回放未做。[恢复面板](../../../src-gpui/src/reflog_panel.rs)

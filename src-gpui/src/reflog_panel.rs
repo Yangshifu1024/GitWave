@@ -99,6 +99,8 @@ pub struct Panel {
     dialog_open: bool,
     generation: u64,
     active: bool,
+    // A refresh is already waiting to read the branch outside this update.
+    refresh_queued: bool,
 }
 
 impl Panel {
@@ -125,12 +127,12 @@ impl Panel {
             dialog_open: false,
             generation: 0,
             active: false,
+            refresh_queued: false,
         }
     }
 
     pub fn activate(&mut self, cx: &mut Context<Self>) {
         self.active = true;
-        self.sync_reference(cx);
         self.refresh(cx);
     }
 
@@ -151,10 +153,35 @@ impl Panel {
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
-        if !self.active {
+        if !self.active || self.refresh_queued {
             return;
         }
-        self.sync_reference(cx);
+        // Callers run inside the repository update, so the branch is read
+        // after that update ends. The list is queried only with that result.
+        self.refresh_queued = true;
+        let owner = self.owner.clone();
+        let panel = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            let branch = owner
+                .upgrade()
+                .and_then(|owner| owner.read(cx).checkout_branch());
+            _ = panel.update(cx, |panel, cx| {
+                panel.refresh_queued = false;
+                if !panel.active {
+                    return;
+                }
+                let reference = reflog_reference(panel.branch_scope, branch.as_deref());
+                if panel.reference != reference {
+                    panel.reference = reference;
+                    panel.selected = None;
+                    panel.ai_text = None;
+                }
+                panel.begin_load(cx);
+            });
+        });
+    }
+
+    fn begin_load(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
         let generation = self.generation;
         let reference = self.reference.clone();
@@ -191,28 +218,6 @@ impl Panel {
         .detach();
     }
 
-    fn sync_reference(&mut self, cx: &mut Context<Self>) {
-        // Activation runs inside the repository update, so the branch is read
-        // after that update ends. A nested read panics.
-        let owner = self.owner.clone();
-        let panel = cx.entity().downgrade();
-        cx.defer(move |cx| {
-            let branch = owner
-                .upgrade()
-                .and_then(|owner| owner.read(cx).checkout_branch());
-            _ = panel.update(cx, |panel, cx| {
-                let reference = reflog_reference(panel.branch_scope, branch.as_deref());
-                if panel.reference == reference {
-                    return;
-                }
-                panel.reference = reference;
-                panel.selected = None;
-                panel.ai_text = None;
-                panel.refresh(cx);
-            });
-        });
-    }
-
     fn set_scope(&mut self, branch_scope: bool, cx: &mut Context<Self>) {
         if self.branch_scope == branch_scope {
             return;
@@ -220,7 +225,6 @@ impl Panel {
         self.branch_scope = branch_scope;
         self.selected = None;
         self.ai_text = None;
-        self.sync_reference(cx);
         self.refresh(cx);
     }
 
@@ -596,7 +600,7 @@ impl Render for Panel {
             .upgrade()
             .and_then(|owner| owner.read(cx).checkout_branch());
         let desired = reflog_reference(self.branch_scope, branch.as_deref());
-        if self.active && self.reference != desired {
+        if self.active && !self.refresh_queued && self.reference != desired {
             self.reference = desired;
             self.selected = None;
             self.ai_text = None;
