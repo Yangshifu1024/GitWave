@@ -1,6 +1,7 @@
 //! Initialize or add local Git working trees in the selected private Workspace.
 use crate::{
-    Workbench, history::icon, locale, repository_clone::CloneRepository, status, ui, workspace_edit,
+    Workbench, history::icon, locale, repository_clone::CloneRepository, status, ui,
+    workspace_edit, worktree_dialog::CreateWorktree,
 };
 use gitwave_core::{
     application::{
@@ -46,7 +47,7 @@ fn menu_title() -> &'static str {
     locale::menu("menus.repository")
 }
 
-pub(crate) fn native_menu(has_workspace: bool) -> Menu {
+pub(crate) fn native_menu(has_workspace: bool, has_repo: bool) -> Menu {
     Menu::new(menu_title()).items([
         workspace_edit::selected_workspace_item(
             "repository.init.label",
@@ -63,10 +64,19 @@ pub(crate) fn native_menu(has_workspace: bool) -> Menu {
             AddLocalRepositories,
             has_workspace,
         ),
+        workspace_edit::selected_workspace_item(
+            "repository.worktreeNew.label",
+            CreateWorktree,
+            has_repo,
+        ),
     ])
 }
 
-pub(crate) fn menu(focus: &FocusHandle, has_workspace: bool) -> impl IntoElement + use<> {
+pub(crate) fn menu(
+    focus: &FocusHandle,
+    has_workspace: bool,
+    has_repo: bool,
+) -> impl IntoElement + use<> {
     let focus = focus.clone();
     Button::new("repository-application-menu")
         .small()
@@ -89,6 +99,11 @@ pub(crate) fn menu(focus: &FocusHandle, has_workspace: bool) -> impl IntoElement
                     PopupMenuItem::new(locale::menu("repository.add.label"))
                         .action(Box::new(AddLocalRepositories))
                         .disabled(!has_workspace),
+                )
+                .item(
+                    PopupMenuItem::new(locale::menu("repository.worktreeNew.label"))
+                        .action(Box::new(CreateWorktree))
+                        .disabled(!has_repo),
                 )
         })
 }

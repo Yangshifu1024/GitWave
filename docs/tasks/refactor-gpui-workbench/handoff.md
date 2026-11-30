@@ -14,7 +14,7 @@ GitHub Actions 运行 #145 对应 `953186e`。Windows 构建和测试通过。Ub
 
 | 编号 | 任务 | 现状与验收条件 |
 | --- | --- | --- |
-| F1 | 补齐原版功能与系统集成 | 首个已定位缺口是 `Repository → New worktree`。另外核对 Settings 的 SSH Keys、原生文件选择器、系统菜单、外部终端与编辑器、认证重试及错误恢复。按 v0.12.2 场景记录入口、取消、失败重试和实际副作用。 |
+| F1 | 补齐原版功能与系统集成 | New worktree 的菜单、表单、固定仓库和失败回滚已实现，核心测试通过。桌面点击回放和侧栏 worktree 列表未做。接下来核对 Settings 的 SSH Keys、原生文件选择器、系统菜单、外部终端与编辑器、认证重试及错误恢复。 |
 | D1 | 旧版数据与偏好迁移 | 预览已有独立档案和 SQLite 副本入口。验证允许迁移的 WebView 偏好、Workspace 和活动仓库，覆盖重复导入与稳定版数据保护。 |
 | D2 | 真实版本升级与回退 | Ubuntu release DEB 安装和卸载已通过。现有升级回退是隔离 dpkg 根演练，使用同一 debug 二进制。用不同的实际构建验证升级、中断重试、回退及数据可读。 |
 | U1 | Linux 界面对齐 | 逐项关闭已有回放中记录的字体、间距、菜单、焦点及其他差异。保存同状态截图和交互证据。 |
@@ -27,12 +27,10 @@ GitHub Actions 运行 #145 对应 `953186e`。Windows 构建和测试通过。Ub
 | V1 | 三平台性能与回归验收 | 在相同设备、夹具与缓存条件下比较冷启动、大 History、Diff、滚动和内存，汇总平台构建及回放证据。 |
 | C1 | 切换默认入口 | 功能、数据、界面与发行验收均通过后，切换默认入口，再清理 React、Vite 和 WebView 依赖。 |
 
-## 恢复后的第一个交付
+## 恢复后的下一个交付
 
-从 F1 的 New worktree 开始。静态核对确认原版 Repository 菜单含此入口，Create Worktree 表单包含本地起始分支、新分支名和带目录选择器的位置输入。GPUI 对应入口尚未实现。原版桌面回放与代码改动在交接时均未开始。[原版菜单](../../../src/lib/appMenuSpec.ts) · [原版表单](../../../src/components/ActionBar.tsx) · [GPUI 工作台](../../../src-gpui/src/main.rs)
+New worktree 的代码和核心测试已经落地，见验收记录。无效路径会留下 worktree 管理目录；失败路径现在删掉本次新建的分支和该目录，已有分支保留，同名可以重试。打开表单时选中的仓库在提交时保持不变，Workspace 仓库列表不因创建而增加。
 
-1. 用独立的 v0.12.2 桌面与临时仓库回放菜单入口、起始分支选择、目录浏览、取消、成功和失败后重试。记录新分支指向、linked worktree 的 HEAD、源工作树和 Workspace 目录记录的变化。[回放基线](baseline.md)
-2. 实现 GPUI 入口时复用共享 Git 核心，提交时固定用户打开表单时选中的仓库。共享实现目前先建分支，再建 worktree。先用无效目标路径验证是否留下分支，再决定如何处理重试和失败后的 Git 状态。[共享实现](../../../src-tauri/core/src/infrastructure/git/worktree.rs)
-3. 在两端使用独立夹具回放，记录功能结果及留给 U1–U3 的视觉差异。跑 `make check`、GPUI 的格式检查、Clippy 和测试。相关命令见 [GPUI README](../../../src-gpui/README.md)。
+下一项回到 F1 的其余缺口：Settings 的 SSH Keys、原生文件选择器、系统菜单里尚未迁过来的 Fetch / LFS / Hooks、外部终端与编辑器、认证重试及错误恢复。New worktree 的桌面点击回放和侧栏列表仍待补。[验收记录](review.md) · [GPUI 表单](../../../src-gpui/src/worktree_dialog.rs)
 
 调试时优先用 `--preview-profile` 或通过 SQLite `.backup` 生成的数据库副本。副本中保存的仓库路径仍指向实际 Git 仓库，写操作使用专门的测试仓库。[数据副本用法](../../../src-gpui/README.md)

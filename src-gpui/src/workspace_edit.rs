@@ -39,7 +39,7 @@ fn create_label() -> &'static str {
     locale::menu("workspace.new.label")
 }
 
-pub(crate) fn native_menu(has_workspace: bool, editable: bool, cx: &App) {
+pub(crate) fn native_menu(has_workspace: bool, has_repo: bool, editable: bool, cx: &App) {
     let mut menus: Vec<_> = cx
         .get_menus()
         .unwrap_or_default()
@@ -85,7 +85,10 @@ pub(crate) fn native_menu(has_workspace: bool, editable: bool, cx: &App) {
         MenuItem::action(locale::menu("workspace.import.label"), ImportWorkspace),
         selected_workspace_item("workspace.delete.label", DeleteWorkspace, has_workspace),
     ]);
-    for menu in [workspace, crate::repository_add::native_menu(has_workspace)] {
+    for menu in [
+        workspace,
+        crate::repository_add::native_menu(has_workspace, has_repo),
+    ] {
         if let Some(existing) = menus
             .iter_mut()
             .skip(1)

@@ -1175,6 +1175,24 @@ impl RepoView {
         )
     }
 
+    pub(crate) fn open_worktree(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if window.has_active_dialog(cx) {
+            return;
+        }
+        let branch = self
+            .status
+            .as_ref()
+            .and_then(|copy| match copy.branch.as_str() {
+                "(detached)" | "(unborn)" => None,
+                name => Some(name.to_owned()),
+            });
+        crate::worktree_dialog::open(self.target.clone(), branch, cx.weak_entity(), window, cx);
+    }
+
+    pub(crate) fn note_worktree_created(&mut self, cx: &mut Context<Self>) {
+        self.branches.update(cx, |panel, cx| panel.refresh(cx));
+    }
+
     pub fn open_pull(&self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.can_sync_branch() || status::is_sync_busy(cx) || window.has_active_dialog(cx) {
             return;

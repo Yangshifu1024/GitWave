@@ -3252,6 +3252,33 @@ pub fn add_worktree(
     )
 }
 
+/// Create a worktree in one repository chosen before the form was submitted.
+///
+/// `add_worktree` follows the Workspace's active repository at call time. A
+/// form that stays open across a repository switch must keep the selection
+/// captured when it opened.
+pub fn add_worktree_in_repo(
+    ctx: &AppContext,
+    workspace_id: &str,
+    repo_id: &str,
+    name: String,
+    path: String,
+    branch: String,
+    create_branch: bool,
+    start_point: Option<String>,
+) -> Result<WorktreeInfo> {
+    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
+    let repo = ctx.open_repo(&repo_path)?;
+    infra_add_worktree(
+        &repo,
+        &name,
+        PathBuf::from(&path).as_path(),
+        &branch,
+        create_branch,
+        start_point.as_deref(),
+    )
+}
+
 pub fn remove_worktree(ctx: &AppContext, workspace_id: &str, name: String) -> Result<()> {
     let repo_path = active_repo_path(ctx, workspace_id)?;
     let repo = ctx.open_repo(&repo_path)?;
@@ -9463,6 +9490,74 @@ mod tests {
         for c in &log {
             assert!(!c.sha.is_empty());
         }
+    }
+
+    #[test]
+    fn add_worktree_in_repo_ignores_a_later_active_repository() {
+        let (active_path, active) = build_linear_repo(1);
+        let (selected_path, selected) = build_linear_repo(1);
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Pinned worktree".into()).unwrap();
+        let active_entry = add_local_repo(
+            &ctx,
+            workspace.id.clone(),
+            active_path.to_string_lossy().into_owned(),
+        )
+        .unwrap();
+        let selected_entry = add_local_repo(
+            &ctx,
+            workspace.id.clone(),
+            selected_path.to_string_lossy().into_owned(),
+        )
+        .unwrap();
+        set_active_repo(&ctx, workspace.id.clone(), Some(active_entry.id)).unwrap();
+        let before: Vec<_> = list_repos(&ctx, workspace.id.clone())
+            .unwrap()
+            .into_iter()
+            .map(|repo| repo.path)
+            .collect();
+        let destination = selected_path
+            .parent()
+            .unwrap()
+            .join(format!("gitwave-pinned-wt-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&destination);
+
+        let info = add_worktree_in_repo(
+            &ctx,
+            &workspace.id,
+            &selected_entry.id,
+            "pinned".into(),
+            destination.to_string_lossy().into_owned(),
+            "pinned".into(),
+            true,
+            None,
+        )
+        .unwrap();
+        let linked = git2::Repository::open(&destination).unwrap();
+        let linked_branch = linked.head().unwrap().shorthand().unwrap().to_string();
+        let selected_head = selected.head().unwrap().shorthand().unwrap().to_string();
+        let selected_has_branch = selected
+            .find_branch("pinned", git2::BranchType::Local)
+            .is_ok();
+        let active_has_branch = active
+            .find_branch("pinned", git2::BranchType::Local)
+            .is_ok();
+        let after: Vec<_> = list_repos(&ctx, workspace.id.clone())
+            .unwrap()
+            .into_iter()
+            .map(|repo| repo.path)
+            .collect();
+        drop(linked);
+        let _ = fs::remove_dir_all(&active_path);
+        let _ = fs::remove_dir_all(&selected_path);
+        let _ = fs::remove_dir_all(&destination);
+
+        assert_eq!(info.branch.as_deref(), Some("pinned"));
+        assert_eq!(linked_branch, "pinned");
+        assert_eq!(selected_head, "main");
+        assert!(selected_has_branch);
+        assert!(!active_has_branch);
+        assert_eq!(before, after);
     }
 
     // ─── fetch: remote=None fans out to every configured remote ─────────

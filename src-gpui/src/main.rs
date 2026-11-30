@@ -59,6 +59,7 @@ mod update_check;
 mod workspace_edit;
 mod workspace_menu;
 mod workspace_transfer;
+mod worktree_dialog;
 
 use anyhow::{Context as _, Result};
 use data::Catalog;
@@ -164,7 +165,7 @@ impl Workbench {
         self.tabs.enter(index);
         let had_workspace = self.workspace.replace(index).is_some();
         if cfg!(target_os = "macos") && self.catalog.editable && !had_workspace {
-            workspace_edit::native_menu(true, true, cx);
+            workspace_edit::native_menu(true, false, true, cx);
         }
         let ws = &self.catalog.workspaces[index];
         let target = self
@@ -364,7 +365,7 @@ impl Workbench {
         self.layout
             .update(cx, |layout, _| layout.prefs.forget_workspace(id));
         if cfg!(target_os = "macos") && was_selected {
-            workspace_edit::native_menu(false, true, cx);
+            workspace_edit::native_menu(false, false, true, cx);
         }
         if restart_loading && let Some(index) = self.workspace {
             self.select_workspace(index, cx);
@@ -476,9 +477,16 @@ impl Workbench {
         }
     }
 
+    fn sync_native_menu(&self, cx: &App) {
+        if cfg!(target_os = "macos") && self.catalog.editable {
+            workspace_edit::native_menu(self.workspace.is_some(), self.active.is_some(), true, cx);
+        }
+    }
+
     fn deactivate(&mut self, cx: &mut Context<Self>) {
         let view = self.active_repo().cloned();
         self.active = None;
+        self.sync_native_menu(cx);
         if let Some(view) = view {
             view.update(cx, |v, cx| v.deactivate(cx));
             if self.layout.read(cx).focused {
@@ -535,6 +543,7 @@ impl Workbench {
             view
         });
         view.update(cx, |v, cx| v.activate(cx));
+        self.sync_native_menu(cx);
         for picker in &self.external_tools {
             picker.update(cx, |picker, cx| picker.detect_initial(cx));
         }
@@ -611,6 +620,7 @@ impl Render for Workbench {
                 .child(repository_add::menu(
                     &self.repository_action_focus,
                     self.workspace.is_some(),
+                    active.is_some(),
                 ))
             })
             .child(self.workspace_menu(window, cx, compact_toolbar))
@@ -906,7 +916,7 @@ fn main() -> Result<()> {
             command_palette::init(cx);
             settings::init(cx);
             if cfg!(target_os = "macos") {
-                workspace_edit::native_menu(false, catalog.editable, cx);
+                workspace_edit::native_menu(false, false, catalog.editable, cx);
             }
             fonts::register(cx).expect("register bundled workbench fonts");
             gpui_kit::component::Theme::global_mut(cx).colors.overlay = hsla(0., 0., 0., 0.38);
@@ -1050,6 +1060,12 @@ fn main() -> Result<()> {
                     window,
                     cx,
                     repository_clone::open,
+                );
+                register_workbench_action::<worktree_dialog::CreateWorktree>(
+                    &workbench,
+                    window,
+                    cx,
+                    worktree_dialog::from_menu,
                 );
                 workbench
             })

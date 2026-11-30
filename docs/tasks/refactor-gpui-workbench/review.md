@@ -1683,3 +1683,11 @@ Debian 13 amd64 本地回放工作流的下载校验和打包命令，使用上�
 从干净的 Ubuntu 24.04.5 LTS amd64 容器用 APT 安装 release DEB，核对了 dpkg 安装状态、文件完整性和许可文件。容器精简规则默认过滤文档，本次为 GitWave 预览包保留该目录。以普通用户在隔离的 D-Bus 与 Xvfb 会话中用 GIO 执行已安装的桌面入口，进程从 `/usr/bin/gitwave-gpui` 启动并打开独立档案。预览库通过 SQLite `quick_check`，稳定版夹具数据库校验值一致。APT 卸载移除了二进制和桌面入口，两份数据库校验值均保持不变。[安装回放](linux-ubuntu-deb-install/result.json)
 
 Linux `make check` 和 40 项 GPUI 测试通过。真实版本之间的升级回退、实体桌面文件选择器、AppImage FUSE 挂载启动和跨平台发行仍待验收。GitHub Actions 本轮查验时仍在排队。[AppImage CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46465395934)
+
+## 第二百二十五步 · 新建 worktree
+
+Repository 菜单补上 New worktree。没有打开仓库时该项禁用。表单在打开时固定 Workspace 和仓库，不跟随之后切换的活动仓库。字段与原版一致：本地起始分支、新分支名、带目录选择器的位置。分支名同时作为 worktree 名。取消和关闭不写 Git。成功后刷新分支列表，并用原版文案提示已创建。失败时对话框保持打开，显示错误，可改路径后重试。
+
+共享实现仍先建分支再检出 worktree。无效目标路径会留下 `.git/worktrees/<name>` 管理目录；现在失败时剪除这次新建的分支和管理目录，已有分支保持不动。因此同名重试不会被上次失败挡住。起始提交按表单选择，源工作树 HEAD 不变。创建不登记为 Workspace 仓库，与原版 `addWorktree` 一致；切换到该 worktree 仍是侧栏里的后续动作。
+
+核心测试覆盖：从 `HEAD~1` 建分支并检出、源 HEAD 仍为 `main`、无效文件路径不留下新分支、同名已有分支保留、失败后换有效路径重试成功、活动仓库切走后仍写入打开表单时的仓库且 Workspace 路径列表不变。GPUI 格式检查、Clippy 和 40 项测试通过。原版与 GPUI 的桌面点击回放、目录选择器的实机 portal，以及侧栏 worktree 列表仍待补。[表单](../../../src-gpui/src/worktree_dialog.rs) · [共享实现](../../../src-tauri/core/src/infrastructure/git/worktree.rs)
