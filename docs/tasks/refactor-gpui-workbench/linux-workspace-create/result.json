@@ -1,0 +1,25 @@
+{
+  "platform": "Linux",
+  "client_size": [
+    1200,
+    920
+  ],
+  "tauri_baseline": "a9a71f62a3b30109906841fffe7035805f593e0b",
+  "tauri": {
+    "cancel_and_blank_enter_leave_no_workspace": true,
+    "enter_creates_trimmed_name_and_selects_workspace": true,
+    "button_creates_workspace": true,
+    "selected_workspace_restored": true
+  },
+  "gpui": {
+    "cancel_and_blank_enter_leave_no_workspace": true,
+    "enter_creates_trimmed_name_and_selects_workspace": true,
+    "button_creates_workspace": true,
+    "keyboard_switcher_resolves_created_workspaces": true,
+    "pending_commit_rejects_cancel_escape_and_backdrop": true,
+    "palette_still_opens_before_repo_selection": true,
+    "selected_workspace_restored": true,
+    "copied_catalog_retains_read_only_selector": true,
+    "stable_database_unchanged": true
+  }
+}

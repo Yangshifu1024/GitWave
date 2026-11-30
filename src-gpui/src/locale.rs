@@ -85,11 +85,15 @@ pub fn palette(key: &str) -> &'static str {
         .expect("bundled command palette message")
 }
 
-pub fn branch_menu(key: &str) -> &'static str {
+pub fn menu(key: &str) -> &'static str {
     static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
-    TEXT.get_or_init(|| messages!("menu"))["menu"]["branch"][key]["label"]
+    key.split('.')
+        .fold(
+            &TEXT.get_or_init(|| messages!("menu"))["menu"],
+            |node, part| &node[part],
+        )
         .as_str()
-        .expect("bundled branch menu label")
+        .expect("bundled menu message")
 }
 
 pub fn branch_message(key: &str, values: &[(&str, &str)]) -> String {

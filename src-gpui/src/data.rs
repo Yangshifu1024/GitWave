@@ -19,6 +19,7 @@ type FileIdentity = same_file::Handle;
 pub struct Catalog {
     pub context: AppContext,
     pub workspaces: Vec<Workspace>,
+    pub editable: bool,
 }
 
 pub fn open(path: &Path) -> anyhow::Result<Catalog> {
@@ -169,6 +170,7 @@ fn file_identity(path: &Path, follow_links: bool) -> anyhow::Result<Option<FileI
 }
 
 fn load(connection: Connection, settings: SqliteAppSettingsRepo) -> anyhow::Result<Catalog> {
+    let editable = !connection.is_readonly("main")?;
     let context = AppContext::new(
         Arc::new(Mutex::new(SqliteWorkspaceRepo::new(connection))),
         Arc::new(Mutex::new(settings)),
@@ -180,6 +182,7 @@ fn load(connection: Connection, settings: SqliteAppSettingsRepo) -> anyhow::Resu
     Ok(Catalog {
         context,
         workspaces,
+        editable,
     })
 }
 
@@ -242,6 +245,7 @@ mod tests {
         drop(connection);
         let catalog = open(&path).unwrap();
         assert!(catalog.workspaces.is_empty());
+        assert!(!catalog.editable);
         assert!(create_workspace(&catalog.context, "unexpected".into()).is_err());
         assert!(open(&path).unwrap().workspaces.is_empty());
     }
@@ -259,6 +263,7 @@ mod tests {
         let (catalog, database) = open_profile_at(&preview, &stable).unwrap();
         assert_eq!(database, preview.join("state.db"));
         assert!(catalog.workspaces.is_empty());
+        assert!(catalog.editable);
         let workspace = create_workspace(&catalog.context, "Preview only".into()).unwrap();
         catalog
             .context

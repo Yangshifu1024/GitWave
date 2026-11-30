@@ -46,12 +46,13 @@ mod stash_panel;
 mod status;
 mod tag_manager;
 mod ui;
+mod workspace_create;
 mod workspace_menu;
 
 use anyhow::{Context as _, Result};
 use data::Catalog;
 use external_tool_picker::{Kind as ExternalTool, Picker};
-use gitwave_core::domain::workspace::RepoStatus;
+use gitwave_core::domain::workspace::{RepoStatus, Workspace};
 use gpui_kit::{
     component::{WindowExt, tooltip::Tooltip},
     prelude::*,
@@ -63,6 +64,7 @@ use std::{collections::HashMap, path::PathBuf};
 
 struct Workbench {
     menu: workspace_menu::WorkspaceMenu,
+    workspace_action_focus: FocusHandle,
     sections: empty::Sections,
     tabs: repo_tabs::RepoTabs,
     catalog: Catalog,
@@ -96,6 +98,7 @@ impl Workbench {
             sections: Default::default(),
             tabs: Default::default(),
             menu: workspace_menu::WorkspaceMenu::new(catalog.workspaces.len(), cx),
+            workspace_action_focus: cx.focus_handle(),
             catalog,
             layout,
             branch_disclosure: cx.new(|_| branch_panel::Disclosure::default()),
@@ -181,6 +184,19 @@ impl Workbench {
 
     fn active_repo(&self) -> Option<&Entity<RepoView>> {
         self.sessions.get(&(self.workspace?, self.active?))
+    }
+
+    fn workspace_created(&mut self, workspace: Workspace, cx: &mut Context<Self>) {
+        let index = self.catalog.workspaces.len();
+        let position = self
+            .catalog
+            .workspaces
+            .iter()
+            .filter(|other| other.updated_at >= workspace.updated_at)
+            .count();
+        self.catalog.workspaces.push(workspace);
+        self.menu.add_workspace(index, position, cx);
+        self.select_workspace(index, cx);
     }
 
     fn deactivate(&mut self, cx: &mut Context<Self>) {
@@ -310,6 +326,9 @@ impl Render for Workbench {
             .flex_none()
             .border_b_1()
             .border_color(rgb(0xdbdbdd))
+            .when(self.catalog.editable && !cfg!(target_os = "macos"), |bar| {
+                bar.child(workspace_create::menu(&self.workspace_action_focus))
+            })
             .child(self.workspace_menu(window, cx))
             .child(
                 div()
@@ -467,6 +486,29 @@ impl Render for Workbench {
     }
 }
 
+fn register_workbench_action<A: Action>(
+    owner: &Entity<Workbench>,
+    window: &Window,
+    cx: &mut App,
+    run: fn(&Entity<Workbench>, &mut Window, &mut App),
+) {
+    let handle = window.window_handle();
+    let owner = owner.downgrade();
+    cx.on_action(move |_: &A, cx| {
+        if cx.active_window() != Some(handle) {
+            return;
+        }
+        let owner = owner.clone();
+        cx.defer(move |cx| {
+            _ = handle.update(cx, |_, window, cx| {
+                if let Some(owner) = owner.upgrade() {
+                    run(&owner, window, cx);
+                }
+            });
+        });
+    });
+}
+
 fn main() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
     let target = args
@@ -502,6 +544,9 @@ fn main() -> Result<()> {
             tag_manager::init(cx);
             workspace_menu::init(cx);
             command_palette::init(cx);
+            if cfg!(target_os = "macos") && catalog.editable {
+                workspace_create::native_menu(cx);
+            }
             fonts::register(cx).expect("register bundled workbench fonts");
             gpui_kit::component::Theme::global_mut(cx).colors.overlay = hsla(0., 0., 0., 0.38);
             let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
@@ -521,20 +566,20 @@ fn main() -> Result<()> {
                     ..Default::default()
                 });
                 let workbench = cx.new(|cx| Workbench::new(catalog, layout, cx));
-                let window_handle = window.window_handle();
-                let owner = workbench.downgrade();
-                cx.on_action(move |_: &command_palette::Toggle, cx| {
-                    if cx.active_window() != Some(window_handle) {
-                        return;
-                    }
-                    let owner = owner.clone();
-                    cx.defer(move |cx| {
-                        _ = window_handle.update(cx, |_, window, cx| {
-                            _ = owner
-                                .update(cx, |workbench, cx| workbench.toggle_palette(window, cx));
-                        });
-                    });
-                });
+                register_workbench_action::<command_palette::Toggle>(
+                    &workbench,
+                    window,
+                    cx,
+                    |owner, window, cx| {
+                        owner.update(cx, |workbench, cx| workbench.toggle_palette(window, cx));
+                    },
+                );
+                register_workbench_action::<workspace_create::NewWorkspace>(
+                    &workbench,
+                    window,
+                    cx,
+                    workspace_create::open,
+                );
                 workbench
             })
             .expect("open preview window");

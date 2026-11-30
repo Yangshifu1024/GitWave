@@ -20,7 +20,7 @@ pub(super) fn init(cx: &mut App) {
 pub(super) struct WorkspaceMenu {
     trigger: FocusHandle,
     menu: FocusHandle,
-    rows: Vec<FocusHandle>,
+    rows: Vec<(usize, FocusHandle)>,
     scroll: ScrollHandle,
     open: bool,
     focused: Option<usize>,
@@ -33,7 +33,7 @@ impl WorkspaceMenu {
         Self {
             trigger: cx.focus_handle(),
             menu: cx.focus_handle(),
-            rows: (0..count).map(|_| cx.focus_handle()).collect(),
+            rows: (0..count).map(|index| (index, cx.focus_handle())).collect(),
             scroll: ScrollHandle::new(),
             open: false,
             focused: None,
@@ -42,10 +42,14 @@ impl WorkspaceMenu {
         }
     }
 
+    pub(super) fn add_workspace(&mut self, index: usize, position: usize, cx: &mut App) {
+        self.rows.insert(position, (index, cx.focus_handle()));
+    }
+
     fn focus(&mut self, i: Option<usize>, window: &mut Window, cx: &mut App) {
         self.focused = i;
         if let Some(i) = i {
-            self.rows[i].focus(window, cx);
+            self.rows[i].1.focus(window, cx);
             self.scroll.scroll_to_item(i + 1); // header is the first child
         } else {
             self.menu.focus(window, cx);
@@ -76,7 +80,10 @@ impl Workbench {
         cx.notify();
     }
 
-    fn close_workspace_menu(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_workspace_menu(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.menu.open {
+            return;
+        }
         self.menu.open = false;
         self.menu.focused = None;
         self.menu.trigger.focus(w, cx);
@@ -110,7 +117,7 @@ impl Workbench {
                 "tab" => {}
                 "enter" | "space" if key.key == "enter" || self.menu.typed.is_empty() => {
                     if let Some(i) = self.menu.focused {
-                        self.select_workspace(i, cx);
+                        self.select_workspace(self.menu.rows[i].0, cx);
                         self.close_workspace_menu(w, cx);
                     }
                 }
@@ -146,9 +153,9 @@ impl Workbench {
                     self.menu.typed.push_str(character);
                     let query: Vec<_> = self.menu.typed.encode_utf16().collect();
                     let start = self.menu.focused.unwrap_or(0);
-                    let matched = (start..count)
-                        .chain(0..start)
-                        .find(|&i| matches_query(&self.catalog.workspaces[i].name, &query));
+                    let matched = (start..count).chain(0..start).find(|&i| {
+                        matches_query(&self.catalog.workspaces[self.menu.rows[i].0].name, &query)
+                    });
                     if let Some(i) = matched {
                         self.menu.focus(Some(i), w, cx);
                     } else if key.key != "space" {
@@ -291,10 +298,12 @@ impl Workbench {
                     .child(empty),
             );
         }
-        for (i, ws) in self.catalog.workspaces.iter().enumerate() {
+        for (i, (index, focus)) in self.menu.rows.iter().enumerate() {
+            let index = *index;
+            let ws = &self.catalog.workspaces[index];
             let row = div()
-                .id(("workspace-item", i))
-                .track_focus(&self.menu.rows[i])
+                .id(("workspace-item", index))
+                .track_focus(focus)
                 .role(Role::MenuItem)
                 .aria_label(ws.name.clone())
                 .flex_none()
@@ -312,7 +321,9 @@ impl Workbench {
                     div()
                         .w(px(14.))
                         .flex_none()
-                        .when(Some(i) == self.workspace, |d| d.child(icon("check", 13.))),
+                        .when(Some(index) == self.workspace, |d| {
+                            d.child(icon("check", 13.))
+                        }),
                 )
                 .child(div().min_w_0().truncate().child(ws.name.clone()))
                 .on_mouse_move(cx.listener(move |v, _, w, cx| {
@@ -322,7 +333,7 @@ impl Workbench {
                     }
                 }))
                 .on_click(cx.listener(move |v, _, w, cx| {
-                    v.select_workspace(i, cx);
+                    v.select_workspace(index, cx);
                     v.close_workspace_menu(w, cx);
                 }));
             menu = menu.child(row);

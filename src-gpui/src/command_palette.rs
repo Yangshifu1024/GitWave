@@ -76,8 +76,8 @@ impl Command {
     fn label(self) -> &'static str {
         match self {
             Self::Fetch => locale::palette("command.fetchRemote"),
-            Self::Pull => locale::branch_menu("pull"),
-            Self::Push => locale::branch_menu("push"),
+            Self::Pull => locale::menu("branch.pull.label"),
+            Self::Push => locale::menu("branch.push.label"),
         }
     }
 
