@@ -5190,6 +5190,409 @@ mod tests {
     }
 
     #[test]
+    fn prepared_reset_moves_only_the_confirmed_branch_and_keeps_untracked_files() {
+        use crate::application::branch_checkout::reset::{
+            prepare_reset, reset_prepared, ResetOutcome,
+        };
+        use crate::infrastructure::git::stash::{list_stashes, save_stash};
+
+        let (atlas_path, mut atlas) = build_linear_repo(2);
+        atlas
+            .checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        let (beacon_path, beacon) = build_linear_repo(1);
+        let old = atlas.refname_to_id("HEAD").unwrap();
+        let target = atlas.find_commit(old).unwrap().parent_id(0).unwrap();
+        let beacon_head = beacon.refname_to_id("HEAD").unwrap();
+        atlas
+            .reference("refs/heads/keep", old, false, "fixture")
+            .unwrap();
+        fs::write(atlas_path.join("earlier-stash.txt"), b"earlier backup").unwrap();
+        let existing_stash = save_stash(&mut atlas, Some("earlier"), true).unwrap();
+        fs::write(atlas_path.join("file0.txt"), b"staged changes\n").unwrap();
+        stage_paths_for_checkout_fixture(&atlas, "file0.txt");
+        fs::write(atlas_path.join("file1.txt"), b"unstaged changes\n").unwrap();
+        fs::write(atlas_path.join("local-only.txt"), b"keep untracked").unwrap();
+        let nested = git2::Repository::init(atlas_path.join("nested")).unwrap();
+        fs::write(atlas_path.join("nested/scratch"), b"keep nested bytes").unwrap();
+
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Prepared reset".into()).unwrap();
+        let selected = add_local_repo(
+            &ctx,
+            workspace.id.clone(),
+            atlas_path.to_string_lossy().into(),
+        )
+        .unwrap();
+        let active = add_local_repo(
+            &ctx,
+            workspace.id.clone(),
+            beacon_path.to_string_lossy().into(),
+        )
+        .unwrap();
+        let plan = prepare_reset(
+            &ctx,
+            &workspace.id,
+            &selected.id,
+            "main",
+            &target.to_string(),
+        )
+        .unwrap();
+        assert_eq!(plan.branch(), "main");
+        assert_eq!(plan.target(), target);
+        set_active_repo(&ctx, workspace.id.clone(), Some(active.id)).unwrap();
+        assert!(matches!(
+            reset_prepared(&ctx, &plan).unwrap(),
+            ResetOutcome::Complete
+        ));
+
+        assert_eq!(
+            atlas
+                .find_reference("HEAD")
+                .unwrap()
+                .symbolic_target()
+                .unwrap(),
+            Some("refs/heads/main")
+        );
+        assert_eq!(atlas.refname_to_id("HEAD").unwrap(), target);
+        assert_eq!(atlas.refname_to_id("refs/heads/keep").unwrap(), old);
+        assert_eq!(beacon.refname_to_id("HEAD").unwrap(), beacon_head);
+        let mut index = atlas.index().unwrap();
+        index.read(true).unwrap();
+        assert_eq!(
+            index.write_tree().unwrap(),
+            atlas.find_commit(target).unwrap().tree_id()
+        );
+        assert_eq!(fs::read(atlas_path.join("file0.txt")).unwrap(), b"v0\n");
+        assert!(!atlas_path.join("file1.txt").exists());
+        assert_eq!(
+            fs::read(atlas_path.join("local-only.txt")).unwrap(),
+            b"keep untracked"
+        );
+        assert_eq!(
+            fs::read(atlas_path.join("nested/scratch")).unwrap(),
+            b"keep nested bytes"
+        );
+        let stashes = list_stashes(&mut atlas).unwrap();
+        assert_eq!(
+            stashes
+                .iter()
+                .map(|entry| entry.oid.as_str())
+                .collect::<Vec<_>>(),
+            [existing_stash]
+        );
+        for reference in ["HEAD", "refs/heads/main"] {
+            let log = atlas.reflog(reference).unwrap();
+            let entry = log.get(0).unwrap();
+            assert_eq!((entry.id_old(), entry.id_new()), (old, target));
+            assert_eq!(
+                entry.message().unwrap(),
+                Some(format!("reset: moving to {target}").as_str())
+            );
+        }
+        drop((plan, index, nested, atlas, beacon));
+        let _ = fs::remove_dir_all(atlas_path);
+        let _ = fs::remove_dir_all(beacon_path);
+    }
+
+    #[test]
+    fn prepared_reset_rechecks_branch_git_locks_and_dirty_bytes() {
+        use crate::application::branch_checkout::reset::{prepare_reset, reset_prepared};
+
+        let (path, repo) = build_linear_repo(2);
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        let old = repo.refname_to_id("HEAD").unwrap();
+        let target = repo.find_commit(old).unwrap().parent_id(0).unwrap();
+        let file = path.join("file1.txt");
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Stale reset".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let prepare = || {
+            prepare_reset(
+                &ctx,
+                &workspace.id,
+                &selected.id,
+                "main",
+                &target.to_string(),
+            )
+        };
+        fs::write(&file, b"change A\n").unwrap();
+        let plan = prepare().unwrap();
+        fs::write(&file, b"change B\n").unwrap();
+        assert_eq!(
+            reset_prepared(&ctx, &plan).unwrap_err().code(),
+            codes::git::RESET_TARGET_CHANGED
+        );
+        assert_eq!(fs::read(&file).unwrap(), b"change B\n");
+        let plan = prepare().unwrap();
+        let index = fs::read(repo.path().join("index")).unwrap();
+        for name in [
+            "HEAD.lock",
+            "refs/heads/main.lock",
+            "index.lock",
+            "logs/HEAD.lock",
+            "logs/refs/heads/main.lock",
+        ] {
+            let lock = repo.path().join(name);
+            fs::write(&lock, b"other writer").unwrap();
+            assert!(reset_prepared(&ctx, &plan).is_err(), "{name}");
+            assert_eq!(fs::read(&lock).unwrap(), b"other writer");
+            fs::remove_file(lock).unwrap();
+            assert_eq!(fs::read(repo.path().join("index")).unwrap(), index);
+            assert_eq!(fs::read(&file).unwrap(), b"change B\n");
+            assert_eq!(repo.refname_to_id("HEAD").unwrap(), old);
+        }
+        fs::write(repo.path().join("MERGE_HEAD"), target.to_string()).unwrap();
+        assert_eq!(
+            reset_prepared(&ctx, &plan).unwrap_err().code(),
+            codes::git::RESET_BLOCKED
+        );
+        assert!(repo.path().join("MERGE_HEAD").exists());
+        fs::remove_file(repo.path().join("MERGE_HEAD")).unwrap();
+        repo.set_head_detached(old).unwrap();
+        assert_eq!(
+            prepare().unwrap_err().code(),
+            codes::git::RESET_DETACHED_HEAD
+        );
+        assert_eq!(
+            reset_prepared(&ctx, &plan).unwrap_err().code(),
+            codes::git::RESET_TARGET_CHANGED
+        );
+        assert_eq!(fs::read(repo.path().join("index")).unwrap(), index);
+        assert_eq!(fs::read(&file).unwrap(), b"change B\n");
+        assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), old);
+        drop((plan, repo));
+        let _ = fs::remove_dir_all(path);
+    }
+
+    #[test]
+    fn prepared_reset_validates_untracked_source_path_after_staged_rename() {
+        use crate::application::branch_checkout::reset::{
+            prepare_reset, reset_prepared, ResetOutcome,
+        };
+        let (path, repo) = build_linear_repo(2);
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        let old = repo.refname_to_id("HEAD").unwrap();
+        let target = repo.find_commit(old).unwrap().parent_id(0).unwrap();
+        let source = path.join("file1.txt");
+        fs::rename(&source, path.join("moved.txt")).unwrap();
+        let mut index = repo.index().unwrap();
+        index
+            .remove_path(std::path::Path::new("file1.txt"))
+            .unwrap();
+        index.add_path(std::path::Path::new("moved.txt")).unwrap();
+        index.write().unwrap();
+        fs::write(&source, b"untracked A\n").unwrap();
+
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Reset after rename".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let prepare = || {
+            prepare_reset(
+                &ctx,
+                &workspace.id,
+                &selected.id,
+                "main",
+                &target.to_string(),
+            )
+            .unwrap()
+        };
+        let plan = prepare();
+        fs::write(&source, b"untracked B\n").unwrap();
+        assert_eq!(
+            reset_prepared(&ctx, &plan).unwrap_err().code(),
+            codes::git::RESET_TARGET_CHANGED
+        );
+        assert_eq!(fs::read(&source).unwrap(), b"untracked B\n");
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), old);
+        assert!(matches!(
+            reset_prepared(&ctx, &prepare()).unwrap(),
+            ResetOutcome::Complete
+        ));
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), target);
+        assert!(!path.join("moved.txt").exists());
+        assert!(!source.exists());
+        drop((plan, index, repo));
+        let _ = fs::remove_dir_all(path);
+    }
+
+    #[test]
+    fn prepared_reset_preserves_untracked_case_aliases() {
+        use crate::application::branch_checkout::reset::{
+            prepare_reset, reset_prepared, ResetOutcome,
+        };
+        let (path, repo) = build_linear_repo(2);
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        let old = repo.refname_to_id("HEAD").unwrap();
+        let target = repo.find_commit(old).unwrap().parent_id(0).unwrap();
+        let source = path.join("file1.txt");
+        let alias = path.join("FILE1.txt");
+        fs::rename(&source, path.join("moved.txt")).unwrap();
+        let mut index = repo.index().unwrap();
+        index
+            .remove_path(std::path::Path::new("file1.txt"))
+            .unwrap();
+        index.add_path(std::path::Path::new("moved.txt")).unwrap();
+        index.write().unwrap();
+        fs::write(&alias, b"preserve this untracked file").unwrap();
+        let folded = source.exists();
+
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Reset filename spelling".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let plan = prepare_reset(
+            &ctx,
+            &workspace.id,
+            &selected.id,
+            "main",
+            &target.to_string(),
+        )
+        .unwrap();
+        let result = reset_prepared(&ctx, &plan);
+        if folded {
+            assert_eq!(
+                result.unwrap_err().code(),
+                codes::git::CHECKOUT_PROTECTED_PATH
+            );
+            assert_eq!(repo.refname_to_id("HEAD").unwrap(), old);
+        } else {
+            assert!(matches!(result.unwrap(), ResetOutcome::Complete));
+            assert_eq!(repo.refname_to_id("HEAD").unwrap(), target);
+        }
+        assert_eq!(fs::read(&alias).unwrap(), b"preserve this untracked file");
+        drop((plan, index, repo));
+        let _ = fs::remove_dir_all(path);
+    }
+
+    #[test]
+    fn prepared_reset_protects_other_worktrees_using_the_branch_through_aliases() {
+        use crate::application::branch_checkout::reset::{
+            prepare_reset, reset_prepared, ResetOutcome,
+        };
+        use crate::infrastructure::git::worktree::add_worktree;
+        let (path, main) = build_linear_repo(2);
+        main.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        let old = main.refname_to_id("HEAD").unwrap();
+        let target = main.find_commit(old).unwrap().parent_id(0).unwrap();
+        main.reference("refs/heads/other", old, false, "fixture")
+            .unwrap();
+        let linked_path = path.with_extension("linked-reset-fixture");
+        add_worktree(&main, "linked", &linked_path, "other", false, None).unwrap();
+        let linked = git2::Repository::open(&linked_path).unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Reset protected worktrees".into()).unwrap();
+        let primary =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let secondary = add_local_repo(
+            &ctx,
+            workspace.id.clone(),
+            linked_path.to_string_lossy().into(),
+        )
+        .unwrap();
+        let prepare = |id: &str, branch| {
+            prepare_reset(&ctx, &workspace.id, id, branch, &target.to_string()).unwrap()
+        };
+
+        main.reference_symbolic("refs/heads/alias-main", "refs/heads/main", false, "fixture")
+            .unwrap();
+        linked
+            .reference_symbolic("HEAD", "refs/heads/alias-main", true, "fixture")
+            .unwrap();
+        let plan = prepare(&primary.id, "main");
+        assert_eq!(
+            reset_prepared(&ctx, &plan).unwrap_err().code(),
+            codes::git::RESET_BLOCKED
+        );
+        assert_eq!(main.refname_to_id("HEAD").unwrap(), old);
+        assert_eq!(linked.refname_to_id("HEAD").unwrap(), old);
+        assert!(path.join("file1.txt").exists() && linked_path.join("file1.txt").exists());
+
+        main.reference_symbolic(
+            "refs/heads/alias-private",
+            "refs/worktree/selected",
+            false,
+            "fixture",
+        )
+        .unwrap();
+        linked
+            .reference_symbolic(
+                "refs/worktree/selected",
+                "refs/heads/main",
+                false,
+                "fixture",
+            )
+            .unwrap();
+        linked
+            .reference_symbolic("HEAD", "refs/heads/alias-private", true, "fixture")
+            .unwrap();
+        assert_eq!(linked.refname_to_id("HEAD").unwrap(), old);
+        assert!(main.find_reference("refs/worktree/selected").is_err());
+        assert_eq!(
+            reset_prepared(&ctx, &plan).unwrap_err().code(),
+            codes::git::RESET_BLOCKED
+        );
+        assert_eq!(main.refname_to_id("HEAD").unwrap(), old);
+
+        linked
+            .reference_symbolic("HEAD", "refs/heads/other", true, "fixture")
+            .unwrap();
+        main.reference_symbolic(
+            "refs/heads/alias-other",
+            "refs/heads/other",
+            false,
+            "fixture",
+        )
+        .unwrap();
+        main.reference_symbolic("HEAD", "refs/heads/alias-other", true, "fixture")
+            .unwrap();
+        let plan = prepare(&secondary.id, "other");
+        assert_eq!(
+            reset_prepared(&ctx, &plan).unwrap_err().code(),
+            codes::git::RESET_BLOCKED
+        );
+        main.reference_symbolic("HEAD", "refs/heads/main", true, "fixture")
+            .unwrap();
+        #[cfg(unix)]
+        {
+            let head_path = main.path().join("HEAD");
+            let original = fs::read(&head_path).unwrap();
+            fs::remove_file(&head_path).unwrap();
+            std::os::unix::fs::symlink("refs/heads/other", &head_path).unwrap();
+            assert_eq!(
+                reset_prepared(&ctx, &plan).unwrap_err().code(),
+                codes::git::RESET_BLOCKED
+            );
+            assert_eq!(linked.refname_to_id("HEAD").unwrap(), old);
+            fs::remove_file(&head_path).unwrap();
+            fs::write(&head_path, original).unwrap();
+        }
+        fs::write(main.path().join("BISECT_START"), "alias-other\n").unwrap();
+        assert_eq!(
+            reset_prepared(&ctx, &plan).unwrap_err().code(),
+            codes::git::RESET_BLOCKED
+        );
+        fs::remove_file(main.path().join("BISECT_START")).unwrap();
+        assert!(matches!(
+            reset_prepared(&ctx, &plan).unwrap(),
+            ResetOutcome::Complete
+        ));
+        assert_eq!(main.refname_to_id("HEAD").unwrap(), old);
+        assert_eq!(linked.refname_to_id("HEAD").unwrap(), target);
+        assert!(path.join("file1.txt").exists());
+        assert!(!linked_path.join("file1.txt").exists());
+        drop((plan, linked, main));
+        let _ = fs::remove_dir_all(linked_path);
+        let _ = fs::remove_dir_all(path);
+    }
+
+    #[test]
     fn prepared_detached_checkout_locks_source_and_uses_selected_repository() {
         use crate::application::branch_checkout::{
             checkout_clean, prepare_commit_checkout, CheckoutPreparation,

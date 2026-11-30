@@ -53,6 +53,10 @@ pub(crate) fn backup_stash(repo: &mut Repository, message: &str) -> Result<Strin
     )
 }
 
+pub(crate) fn backup_tracked(repo: &mut Repository, message: &str) -> Result<String> {
+    save_with_flags(repo, message, Some(StashFlags::KEEP_ALL))
+}
+
 fn save_with_flags(
     repo: &mut Repository,
     message: &str,

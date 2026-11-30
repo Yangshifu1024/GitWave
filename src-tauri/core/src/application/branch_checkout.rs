@@ -1,5 +1,6 @@
 //! Prepare and apply a checkout in the repository selected by the caller.
 mod changes;
+pub mod reset;
 use std::{
     collections::BTreeSet,
     fs::{self, OpenOptions},
@@ -623,17 +624,21 @@ fn checkout_error(error: AppError, recovery: Result<()>) -> AppError {
 
 fn lock_head_reflog(repo: &Repository) -> Result<worktree_guard::GitFileLock> {
     let path = repo.path().join("logs").join("HEAD");
-    match fs::metadata(&path) {
+    lock_reflog(&path)
+}
+
+fn lock_reflog(path: &Path) -> Result<worktree_guard::GitFileLock> {
+    match fs::metadata(path) {
         Ok(metadata) if metadata.permissions().readonly() => {
             return Err(filesystem_error(io::Error::new(
                 ErrorKind::PermissionDenied,
-                "HEAD reflog is read-only",
+                "reflog is read-only",
             )));
         }
         Ok(_) => {
             OpenOptions::new()
                 .append(true)
-                .open(&path)
+                .open(path)
                 .map_err(filesystem_error)?;
         }
         Err(error) if error.kind() == ErrorKind::NotFound => {
@@ -643,7 +648,7 @@ fn lock_head_reflog(repo: &Repository) -> Result<worktree_guard::GitFileLock> {
         }
         Err(error) => return Err(filesystem_error(error)),
     }
-    worktree_guard::GitFileLock::acquire(&path).map_err(filesystem_error)
+    worktree_guard::GitFileLock::acquire(path).map_err(filesystem_error)
 }
 
 fn filesystem_error(error: io::Error) -> AppError {

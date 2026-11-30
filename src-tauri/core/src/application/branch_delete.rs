@@ -120,7 +120,8 @@ fn delete_reference(
     plan: &BranchDeletion,
     revalidate_repository: impl Fn(&Repository) -> Result<()>,
 ) -> Result<()> {
-    let mut worktrees = WorktreeGuard::new(main, plan)?;
+    let mut worktrees =
+        WorktreeGuard::new(main, &plan.reference, WorktreeOperation::Delete(&plan.name))?;
     let mut source = main.transaction()?;
     source.lock_ref(&plan.reference)?;
     revalidate_repository(main)?;
@@ -184,44 +185,78 @@ fn read_target(repo: &Repository, reference: &str) -> Result<Option<BranchTarget
     }))
 }
 
-struct WorktreeGuard<'repo, 'plan> {
+enum WorktreeOperation<'a> {
+    Delete(&'a str),
+    Reset { selected: &'a Path },
+}
+
+pub(super) struct WorktreeGuard<'repo, 'plan> {
     repo: &'repo Repository,
-    plan: &'plan BranchDeletion,
+    reference: &'plan str,
+    operation: WorktreeOperation<'plan>,
     file_locks: HashMap<PathBuf, GitFileLock>,
     ref_locks: Transaction<'repo>,
     aliases: HashMap<String, Option<String>>,
 }
 
 impl<'repo, 'plan> WorktreeGuard<'repo, 'plan> {
-    fn new(repo: &'repo Repository, plan: &'plan BranchDeletion) -> Result<Self> {
-        let mut file_locks = HashMap::new();
-        if !repo.is_bare() {
-            lock_file(repo.path(), "index", &mut file_locks)?;
-        }
-        let mut ref_locks = repo.transaction()?;
-        ref_locks.lock_ref("HEAD")?;
-        Ok(Self {
+    fn new(
+        repo: &'repo Repository,
+        reference: &'plan str,
+        operation: WorktreeOperation<'plan>,
+    ) -> Result<Self> {
+        let mut guard = Self {
             repo,
-            plan,
-            file_locks,
-            ref_locks,
+            reference,
+            operation,
+            file_locks: HashMap::new(),
+            ref_locks: repo.transaction()?,
             aliases: HashMap::new(),
-        })
+        };
+        if !guard.excluded(repo.path()) {
+            guard.require_plain_ref(&repo.path().join("HEAD"))?;
+            if !repo.is_bare() {
+                lock_file(repo.path(), "index", &mut guard.file_locks)?;
+            }
+            guard.ref_locks.lock_ref("HEAD")?;
+        }
+        Ok(guard)
     }
 
-    fn check_main(&mut self) -> Result<()> {
+    pub(super) fn for_reset(
+        repo: &'repo Repository,
+        reference: &'plan str,
+        selected: &'plan Path,
+    ) -> Result<Self> {
+        Self::new(repo, reference, WorktreeOperation::Reset { selected })
+    }
+
+    fn excluded(&self, gitdir: &Path) -> bool {
+        matches!(self.operation, WorktreeOperation::Reset { selected } if gitdir == selected)
+    }
+
+    pub(super) fn check_main(&mut self) -> Result<()> {
+        if self.excluded(self.repo.path())
+            || (self.repo.is_bare() && matches!(self.operation, WorktreeOperation::Reset { .. }))
+        {
+            return Ok(());
+        }
+        self.require_plain_ref(&self.repo.path().join("HEAD"))?;
         let head = self.repo.find_reference("HEAD")?;
-        if self.points_to_branch(head.symbolic_target()?)? {
-            return Err(AppError::protocol_with(
-                errors::DELETE_CHECKED_OUT_BRANCH,
-                format!("cannot delete checked-out branch: {}", self.plan.name),
-                &[("name", self.plan.name.clone())],
-            ));
+        if self.points_to_branch(head.symbolic_target()?, self.repo.path())? {
+            return Err(match self.operation {
+                WorktreeOperation::Delete(name) => AppError::protocol_with(
+                    errors::DELETE_CHECKED_OUT_BRANCH,
+                    format!("cannot delete checked-out branch: {name}"),
+                    &[("name", name.to_owned())],
+                ),
+                WorktreeOperation::Reset { .. } => self.branch_in_use("(main)"),
+            });
         }
         self.check_operation(self.repo.path(), "(main)")
     }
 
-    fn check_linked(&mut self) -> Result<()> {
+    pub(super) fn check_linked(&mut self) -> Result<()> {
         let worktrees = match fs::read_dir(self.repo.commondir().join("worktrees")) {
             Ok(worktrees) => worktrees,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -230,7 +265,7 @@ impl<'repo, 'plan> WorktreeGuard<'repo, 'plan> {
         for entry in worktrees {
             let entry = entry.map_err(filesystem_error)?;
             let dir = entry.path();
-            if !fs::metadata(&dir).map_err(filesystem_error)?.is_dir() {
+            if self.excluded(&dir) || !fs::metadata(&dir).map_err(filesystem_error)?.is_dir() {
                 continue;
             }
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -238,15 +273,18 @@ impl<'repo, 'plan> WorktreeGuard<'repo, 'plan> {
             if read_file(&dir.join("locked"))?
                 .is_some_and(|reason| reason.trim_ascii() == b"initializing")
             {
-                return Err(registration_in_progress(&name));
+                return Err(self.registration_in_progress(&name));
             }
             // Git switch can write the index and files before trying HEAD.
+            let head_path = dir.join("HEAD");
+            self.require_plain_ref(&head_path)?;
             lock_file(&dir, "index", &mut self.file_locks)?;
             lock_file(&dir, "HEAD", &mut self.file_locks)?;
+            self.require_plain_ref(&head_path)?;
             let head =
-                read_file(&dir.join("HEAD"))?.ok_or_else(|| registration_in_progress(&name))?;
+                read_file(&head_path)?.ok_or_else(|| self.registration_in_progress(&name))?;
             let head = std::str::from_utf8(head.trim_ascii()).map_err(|_| changed())?;
-            if self.points_to_branch(head.strip_prefix("ref:").map(str::trim_start))? {
+            if self.points_to_branch(head.strip_prefix("ref:").map(str::trim_start), &dir)? {
                 return Err(self.branch_in_use(&name));
             }
             self.check_operation(&dir, &name)?;
@@ -263,7 +301,7 @@ impl<'repo, 'plan> WorktreeGuard<'repo, 'plan> {
             }
             if let Some(bytes) = read_file(&directory.join("head-name"))? {
                 let name = std::str::from_utf8(bytes.trim_ascii()).map_err(|_| changed())?;
-                if name.starts_with("refs/") && self.points_to_branch(Some(name))? {
+                if name.starts_with("refs/") && self.points_to_branch(Some(name), gitdir)? {
                     return Err(self.branch_in_use(worktree));
                 }
             }
@@ -271,14 +309,14 @@ impl<'repo, 'plan> WorktreeGuard<'repo, 'plan> {
         if let Some(bytes) = read_file(&gitdir.join("BISECT_START"))? {
             let name = std::str::from_utf8(bytes.trim_ascii()).map_err(|_| changed())?;
             let reference = format!("refs/heads/{name}");
-            if !name.is_empty() && self.points_to_branch(Some(&reference))? {
+            if !name.is_empty() && self.points_to_branch(Some(&reference), gitdir)? {
                 return Err(self.branch_in_use(worktree));
             }
         }
         if let Some(bytes) = read_file(&gitdir.join("rebase-merge/update-refs"))? {
             let refs = std::str::from_utf8(&bytes).map_err(|_| changed())?;
             for name in refs.lines().filter(|name| name.starts_with("refs/")) {
-                if self.points_to_branch(Some(name))? {
+                if self.points_to_branch(Some(name), gitdir)? {
                     return Err(self.branch_in_use(worktree));
                 }
             }
@@ -286,21 +324,40 @@ impl<'repo, 'plan> WorktreeGuard<'repo, 'plan> {
         Ok(())
     }
 
-    fn points_to_branch(&mut self, name: Option<&str>) -> Result<bool> {
+    fn points_to_branch(&mut self, name: Option<&str>, gitdir: &Path) -> Result<bool> {
         let mut name = name.map(str::to_owned);
         let mut seen = HashSet::new();
         while let Some(current) = name.take() {
             let current = Reference::normalize_name(&current, ReferenceFormat::ALLOW_ONELEVEL)?;
-            if current == self.plan.reference {
+            if current == self.reference {
                 return Ok(true);
             }
             if current == "HEAD" || !seen.insert(current.clone()) {
                 return Err(changed());
             }
-            name = if let Some(next) = self.aliases.get(&current) {
+            name = if worktree_local_reference(&current) {
+                let requested = gitdir.join(&current);
+                self.require_plain_ref(&requested)?;
+                let path = lock_file(gitdir, &current, &mut self.file_locks)?;
+                self.require_plain_ref(&requested)?;
+                match read_file(&path)? {
+                    Some(bytes) => {
+                        let value =
+                            std::str::from_utf8(bytes.trim_ascii()).map_err(|_| changed())?;
+                        if let Some(next) = value.strip_prefix("ref: ") {
+                            Some(next.to_owned())
+                        } else {
+                            Oid::from_str(value).map_err(|_| changed())?;
+                            None
+                        }
+                    }
+                    None => None,
+                }
+            } else if let Some(next) = self.aliases.get(&current) {
                 next.clone()
             } else {
                 self.ref_locks.lock_ref(&current)?;
+                self.require_plain_ref(&self.repo.commondir().join(&current))?;
                 let next = match read_target(self.repo, &current)? {
                     Some(BranchTarget::Symbolic(symbolic)) => Some(symbolic),
                     _ => None,
@@ -312,19 +369,49 @@ impl<'repo, 'plan> WorktreeGuard<'repo, 'plan> {
         Ok(false)
     }
 
-    fn branch_in_use(&self, worktree: &str) -> AppError {
-        AppError::protocol_with(
-            errors::DELETE_IN_WORKTREE,
-            format!(
-                "cannot delete {}: in use in worktree {worktree}",
-                self.plan.name
-            ),
-            &[
-                ("name", self.plan.name.clone()),
-                ("worktree", worktree.to_owned()),
-            ],
-        )
+    fn require_plain_ref(&self, path: &Path) -> Result<()> {
+        match fs::symlink_metadata(path) {
+            Ok(entry) if entry.file_type().is_symlink() => Err(match self.operation {
+                WorktreeOperation::Delete(_) => changed(),
+                WorktreeOperation::Reset { .. } => AppError::protocol(
+                    errors::RESET_BLOCKED,
+                    "The branch usage cannot be verified through a filesystem symlink.",
+                ),
+            }),
+            Ok(_) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(filesystem_error(error)),
+        }
     }
+
+    fn branch_in_use(&self, worktree: &str) -> AppError {
+        match self.operation {
+            WorktreeOperation::Delete(name) => AppError::protocol_with(
+                errors::DELETE_IN_WORKTREE,
+                format!("cannot delete {name}: in use in worktree {worktree}"),
+                &[("name", name.to_owned()), ("worktree", worktree.to_owned())],
+            ),
+            WorktreeOperation::Reset { .. } => AppError::protocol_with(
+                errors::RESET_BLOCKED,
+                format!("The branch is in use in worktree {worktree}."),
+                &[("worktree", worktree.to_owned())],
+            ),
+        }
+    }
+
+    fn registration_in_progress(&self, worktree: &str) -> AppError {
+        match self.operation {
+            WorktreeOperation::Delete(_) => registration_in_progress(worktree),
+            WorktreeOperation::Reset { .. } => self.branch_in_use(worktree),
+        }
+    }
+}
+
+fn worktree_local_reference(name: &str) -> bool {
+    !name.starts_with("refs/")
+        || ["refs/bisect/", "refs/rewritten/", "refs/worktree/"]
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
 }
 
 struct RecoveryRef<'repo> {

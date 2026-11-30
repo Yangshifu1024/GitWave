@@ -955,3 +955,11 @@ History 右键菜单已接入 Checkout Commit，并禁用当前 HEAD 行。Linux
 ## 第一百二十一步 · 原版 detached HEAD 的 Reset 禁用态
 
 Linux v0.12.2 在已打开 History 的 Atlas 上切到 detached HEAD 后，右键另一条提交时，菜单里的 Reset 'HEAD' to Here 置灰。点击禁用项后，菜单保持打开且没有确认框。Esc 关闭菜单，detached HEAD、分支和标签、index、工作树、Beacon 及预览数据库保持原值。[禁用项](linux-commit-reset-baseline/tauri-detached-reset-disabled.png) · [点击后的菜单](linux-commit-reset-baseline/tauri-disabled-click-keeps-menu.png) · [回放结果](linux-commit-reset-baseline/result.json)
+
+## 第一百二十二步 · 按确认内容执行 Reset 的 Core
+
+重置计划固定 Workspace、仓库与 Git 目录、工作树、当前分支、原 HEAD、目标 OID，以及会受影响的改动。写入前持有 HEAD、分支、index 和 reflog 锁，并复核所选仓库和改动字节。临时 index 对齐目标树后才发布分支，HEAD 继续绑定原分支，HEAD 和分支 reflog 均写入完整目标 OID。写入前为可能丢弃的内容创建临时备份，成功后只清理本次备份。[Core 入口](../../../src-tauri/core/src/application/branch_checkout/reset.rs)
+
+测试核对切库、Git 锁争用、确认后同长度改动、暂存重命名后重建原路径，以及无冲突的未跟踪文件和嵌套仓库。重置复用分支删除的关联工作树保护，锁定其他 HEAD 和 index，跟踪共享与各工作树私有的符号引用，也检查 rebase、bisect 和正在登记的工作树。无法可靠解析的文件系统符号链接、不同拼写指向同一路径的内容，以及正在进行的 Git 操作会拦截重置。Linux 用例实测了符号链接形式的 HEAD 和大小写不同但指向不同文件的路径。大小写折叠文件系统仍需在 macOS、Windows 实机验证。[工作树保护](../../../src-tauri/core/src/application/branch_delete.rs) · [定向测试](../../../src-tauri/core/src/application/use_cases.rs)
+
+本步交付共享 Core。History 菜单、确认框及回放在后续接入。原版在 detached HEAD 下的禁用行为已单独记录。

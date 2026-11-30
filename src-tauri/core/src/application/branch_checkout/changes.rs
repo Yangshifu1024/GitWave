@@ -1,5 +1,6 @@
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, HashMap, HashSet},
+    ffi::OsString,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -45,11 +46,31 @@ impl From<DiffFile<'_>> for Version {
 
 impl Changes {
     pub(super) fn read(repo: &Repository) -> Result<Self> {
+        Self::read_affected(repo, None)
+    }
+
+    pub(super) fn read_reset(
+        repo: &Repository,
+        source: &Tree<'_>,
+        destination: &Tree<'_>,
+    ) -> Result<Self> {
+        Self::read_affected(repo, Some((source, destination)))
+    }
+
+    fn read_affected(repo: &Repository, reset: Option<(&Tree<'_>, &Tree<'_>)>) -> Result<Self> {
         let root = repo.workdir().ok_or_else(checkout_changed)?;
         let root = root.canonicalize().map_err(filesystem_error)?;
         let mut changes = Vec::new();
         // Keep the physical addition and deletion of a worktree rename separate.
         for entry in status_entries(repo, false)?.iter() {
+            if let Some((source, target)) = reset.filter(|_| entry.status() == Status::WT_NEW) {
+                let delta = entry.index_to_workdir().ok_or_else(checkout_changed)?;
+                let file = delta.new_file();
+                let relative = file.path().ok_or_else(checkout_changed)?;
+                if !reset_overlaps(source, relative) && !reset_overlaps(target, relative) {
+                    continue;
+                }
+            }
             let staged = entry
                 .head_to_index()
                 .map(|delta| [delta.old_file().into(), delta.new_file().into()]);
@@ -77,11 +98,40 @@ impl Changes {
         Ok(Self(changes))
     }
 
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(super) fn has_untracked(&self) -> bool {
+        self.0
+            .iter()
+            .any(|change| change.flags.contains(Status::WT_NEW))
+    }
+
     pub(super) fn guard_paths(
         &self,
         repo: &Repository,
         source: &Tree<'_>,
         destination: &Tree<'_>,
+    ) -> Result<()> {
+        self.check_paths(repo, source, destination, None)
+    }
+
+    pub(super) fn guard_reset_paths(
+        &self,
+        repo: &Repository,
+        source: &Tree<'_>,
+        destination: &Tree<'_>,
+    ) -> Result<()> {
+        self.check_paths(repo, source, destination, Some(HashMap::new()))
+    }
+
+    fn check_paths(
+        &self,
+        repo: &Repository,
+        source: &Tree<'_>,
+        destination: &Tree<'_>,
+        mut directory_entries: Option<HashMap<PathBuf, HashSet<OsString>>>,
     ) -> Result<()> {
         let root = repo.workdir().ok_or_else(checkout_changed)?;
         let index = repo.index()?;
@@ -119,7 +169,15 @@ impl Changes {
             }))
             .collect();
         for relative in affected {
-            check_worktree_path(repo, &index, root, relative, source, &approved)?;
+            check_worktree_path(
+                repo,
+                &index,
+                root,
+                relative,
+                source,
+                &approved,
+                directory_entries.as_mut(),
+            )?;
         }
         Ok(())
     }
@@ -147,6 +205,18 @@ impl Changes {
     }
 }
 
+fn reset_overlaps(target: &Tree<'_>, relative: &Path) -> bool {
+    if target.get_path(relative).is_ok() {
+        return true;
+    }
+    relative.ancestors().skip(1).any(|ancestor| {
+        !ancestor.as_os_str().is_empty()
+            && target
+                .get_path(ancestor)
+                .is_ok_and(|entry| entry.kind() != Some(ObjectType::Tree))
+    })
+}
+
 fn check_worktree_path(
     repo: &Repository,
     index: &Index,
@@ -154,6 +224,7 @@ fn check_worktree_path(
     relative: &Path,
     source: &Tree<'_>,
     approved: &BTreeSet<&Path>,
+    mut directory_entries: Option<&mut HashMap<PathBuf, HashSet<OsString>>>,
 ) -> Result<()> {
     let mut prefix = PathBuf::new();
     for component in relative.components() {
@@ -167,6 +238,26 @@ fn check_worktree_path(
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(filesystem_error(error)),
         };
+        // A case-folding or normalizing filesystem can resolve the Git path
+        // to an untracked entry spelled differently. Reject that ambiguity
+        // before a force checkout can overwrite it without a backup.
+        if let Some(entries) = directory_entries.as_deref_mut() {
+            let parent = path.parent().ok_or_else(checkout_changed)?;
+            if !entries.contains_key(parent) {
+                let names = fs::read_dir(parent)
+                    .map_err(filesystem_error)?
+                    .map(|entry| entry.map(|entry| entry.file_name()))
+                    .collect::<io::Result<HashSet<_>>>()
+                    .map_err(filesystem_error)?;
+                entries.insert(parent.to_owned(), names);
+            }
+            if !entries
+                .get(parent)
+                .is_some_and(|names| names.contains(name))
+            {
+                return Err(protected_path(&prefix));
+            }
+        }
         if !metadata.is_dir() {
             return check_leaf(repo, index, &prefix, source, approved);
         }
