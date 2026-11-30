@@ -1,4 +1,4 @@
-//! Prepare and apply a branch switch in the repository selected by the caller.
+//! Prepare and apply a checkout in the repository selected by the caller.
 mod changes;
 use std::{
     collections::BTreeSet,
@@ -9,8 +9,9 @@ use std::{
 
 use git2::{
     build::CheckoutBuilder, BranchType, DiffOptions, ObjectType, Oid, Repository, RepositoryState,
-    StashApplyOptions, Tree,
+    StashApplyOptions, Transaction, Tree,
 };
+use same_file::Handle;
 
 use super::use_cases::{selected_repo_path, workspace_sync_lock, AppContext};
 use crate::domain::branch::{BranchKind, CheckoutRemoteOutcome};
@@ -46,10 +47,40 @@ pub struct CheckoutPlan {
     workspace: String,
     repo_id: String,
     path: String,
-    kind: BranchKind,
-    name: String,
-    state: CheckoutState,
+    directory: CheckoutDirectory,
+    target: CheckoutTarget,
+    state: Box<CheckoutState>,
     changes: Option<Changes>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum CheckoutTarget {
+    Branch { kind: BranchKind, name: String },
+    Detached(Oid),
+}
+
+impl CheckoutTarget {
+    fn local_ref(&self, name: &str) -> Option<String> {
+        matches!(self, Self::Branch { .. }).then(|| format!("refs/heads/{name}"))
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct CheckoutDirectory {
+    common: Handle,
+    git: Handle,
+    worktree: Handle,
+}
+
+impl CheckoutDirectory {
+    fn read(repo: &Repository) -> Result<Self> {
+        let worktree = repo.workdir().ok_or_else(checkout_changed)?;
+        Ok(Self {
+            common: Handle::from_path(repo.commondir()).map_err(filesystem_error)?,
+            git: Handle::from_path(repo.path()).map_err(filesystem_error)?,
+            worktree: Handle::from_path(worktree).map_err(filesystem_error)?,
+        })
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -80,6 +111,23 @@ impl CheckoutPlan {
     pub fn change_count(&self) -> usize {
         self.state.change_count
     }
+
+    fn open_checked(&self, ctx: &AppContext) -> Result<Repository> {
+        if selected_repo_path(ctx, &self.workspace, &self.repo_id)? != self.path {
+            return Err(checkout_changed());
+        }
+        let repo = ctx.open_repo(&self.path).map_err(|_| checkout_changed())?;
+        self.check_directory(&repo)?;
+        Ok(repo)
+    }
+
+    fn check_directory(&self, repo: &Repository) -> Result<()> {
+        if CheckoutDirectory::read(repo).is_ok_and(|directory| directory == self.directory) {
+            Ok(())
+        } else {
+            Err(checkout_changed())
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -105,22 +153,59 @@ pub fn prepare_checkout(
     kind: BranchKind,
     name: &str,
 ) -> Result<CheckoutPreparation> {
-    let path = selected_repo_path(ctx, workspace, repo_id)?;
-    let repo = ctx.open_repo(&path)?;
-    Ok(match probe(&repo, repo_id, kind, name)? {
-        Probe::Current => CheckoutPreparation::Current,
-        Probe::Blocked(local_name, reason) => CheckoutPreparation::Blocked { local_name, reason },
-        Probe::Ready(state) => CheckoutPreparation::Ready(CheckoutPlan {
-            workspace: workspace.into(),
-            repo_id: repo_id.into(),
-            path,
+    prepare_target(
+        ctx,
+        workspace,
+        repo_id,
+        CheckoutTarget::Branch {
             kind,
             name: name.into(),
-            changes: (state.change_count != 0)
-                .then(|| Changes::read(&repo))
-                .transpose()?,
-            state,
-        }),
+        },
+    )
+}
+
+/// Prepare a checkout of the selected commit without updating any branch ref.
+pub fn prepare_commit_checkout(
+    ctx: &AppContext,
+    workspace: &str,
+    repo_id: &str,
+    oid: &str,
+) -> Result<CheckoutPreparation> {
+    prepare_target(
+        ctx,
+        workspace,
+        repo_id,
+        CheckoutTarget::Detached(Oid::from_str(oid)?),
+    )
+}
+
+fn prepare_target(
+    ctx: &AppContext,
+    workspace: &str,
+    repo_id: &str,
+    target: CheckoutTarget,
+) -> Result<CheckoutPreparation> {
+    let path = selected_repo_path(ctx, workspace, repo_id)?;
+    let repo = ctx.open_repo(&path)?;
+    let directory = CheckoutDirectory::read(&repo)?;
+    Ok(match probe(&repo, repo_id, &target)? {
+        Probe::Current => CheckoutPreparation::Current,
+        Probe::Blocked(local_name, reason) => CheckoutPreparation::Blocked { local_name, reason },
+        Probe::Ready(state) => {
+            let plan = CheckoutPlan {
+                workspace: workspace.into(),
+                repo_id: repo_id.into(),
+                path,
+                directory,
+                target,
+                changes: (state.change_count != 0)
+                    .then(|| Changes::read(&repo))
+                    .transpose()?,
+                state: Box::new(state),
+            };
+            plan.open_checked(ctx)?;
+            CheckoutPreparation::Ready(plan)
+        }
     })
 }
 
@@ -172,33 +257,39 @@ fn execute_checkout(
     let _serialized = sync_lock
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if selected_repo_path(ctx, &plan.workspace, &plan.repo_id)? != plan.path {
-        return Err(checkout_changed());
-    }
-    let mut repo = ctx.open_repo(&plan.path)?;
+    let mut repo = plan.open_checked(ctx)?;
     // Keep the source and destination ref locks held through the separate
     // HEAD transaction. Failure to lock HEAD must precede worktree writes.
     let refs = Repository::open(repo.path())?;
     let mut head = refs.transaction()?;
     let mut locked_refs = refs.transaction()?;
     head.lock_ref("HEAD")?;
-    let local = format!("refs/heads/{}", plan.local_name());
+    let local = plan.target.local_ref(plan.local_name());
     if let Some(source) = &plan.state.head_ref {
-        locked_refs.lock_ref(std::str::from_utf8(source).map_err(|_| checkout_changed())?)?;
+        if matches!(plan.target, CheckoutTarget::Detached(_)) {
+            lock_checkout_source(&mut locked_refs, &refs, source)?;
+        } else {
+            locked_refs.lock_ref(std::str::from_utf8(source).map_err(|_| checkout_changed())?)?;
+        }
     }
-    if plan.kind == BranchKind::Remote {
-        locked_refs.lock_ref(&format!("refs/remotes/{}", plan.name))?;
+    if let CheckoutTarget::Branch {
+        kind: BranchKind::Remote,
+        name,
+    } = &plan.target
+    {
+        locked_refs.lock_ref(&format!("refs/remotes/{name}"))?;
     }
-    if plan.state.local_tip.is_some() {
-        locked_refs.lock_ref(&local)?;
+    if let Some(local) = local.as_deref().filter(|_| plan.state.local_tip.is_some()) {
+        locked_refs.lock_ref(local)?;
     }
     let mut index = repo.index()?;
     let index_path = index.path().ok_or_else(checkout_changed)?.to_owned();
     let mut index_lock =
         worktree_guard::GitFileLock::acquire(&index_path).map_err(filesystem_error)?;
     index.read(true)?;
-    match probe(&repo, &plan.repo_id, plan.kind, &plan.name)? {
-        Probe::Ready(current) if current == plan.state => {}
+    plan.open_checked(ctx)?;
+    match probe(&repo, &plan.repo_id, &plan.target)? {
+        Probe::Ready(current) if current == *plan.state => {}
         Probe::Ready(current) if action.is_none() && current.change_count > 0 => {
             return Err(dirty_checkout());
         }
@@ -212,18 +303,34 @@ fn execute_checkout(
         worktree_guard::ensure_clean(&repo)?;
     }
     let target = plan.state.local_tip.unwrap_or(plan.state.selected_tip);
-    check_head_reflog(&repo)?;
-    let from = repo
-        .head()
-        .ok()
-        .and_then(|head| head.shorthand().ok().map(str::to_owned));
-    let message = format!(
-        "checkout: moving from {} to {}",
-        from.as_deref().unwrap_or("(unborn)"),
-        plan.local_name(),
-    );
-    head.set_symbolic_target("HEAD", &local, Some(&commit_signature(&repo)?), &message)?;
-    let created = plan.state.local_tip.is_none();
+    let head_log = lock_head_reflog(&repo)?;
+    let signature = commit_signature(&repo)?;
+    if let Some(local) = &local {
+        let from = repo
+            .head()
+            .ok()
+            .and_then(|head| head.shorthand().ok().map(str::to_owned));
+        let message = format!(
+            "checkout: moving from {} to {}",
+            from.as_deref().unwrap_or("(unborn)"),
+            plan.local_name(),
+        );
+        head.set_symbolic_target("HEAD", local, Some(&signature), &message)?;
+    } else {
+        let from = if let Some(source) = &plan.state.head_ref {
+            let name = std::str::from_utf8(source).map_err(|_| checkout_changed())?;
+            ["refs/heads/", "refs/remotes/", "refs/tags/"]
+                .iter()
+                .find_map(|prefix| name.strip_prefix(prefix))
+                .unwrap_or(name)
+                .to_owned()
+        } else {
+            plan.state.head.ok_or_else(checkout_changed)?.to_string()
+        };
+        let message = format!("checkout: moving from {from} to {target}");
+        head.set_target("HEAD", target, Some(&signature), &message)?;
+    }
+    let created = local.is_some() && plan.state.local_tip.is_none();
     if created {
         // Fail before creating a local ref if the existing config transaction
         // cannot run. If the config changes during the subsequent write,
@@ -253,6 +360,7 @@ fn execute_checkout(
             let changes = plan.changes.as_ref().ok_or_else(checkout_changed)?;
             changes.guard_paths(&repo, &source, &destination)?;
             drop((source, destination));
+            plan.open_checked(ctx)?;
             let oid = stash::backup_stash(&mut repo, stash_message)?;
             let entry = stash::list_stashes(&mut repo)?
                 .into_iter()
@@ -266,15 +374,20 @@ fn execute_checkout(
         None => None,
     };
     let commit = repo.find_commit(target)?;
-    if created {
+    if let (Some(local), CheckoutTarget::Branch { name, .. }) =
+        (local.as_deref().filter(|_| created), &plan.target)
+    {
+        if action.is_none() {
+            plan.open_checked(ctx)?;
+        }
+        plan.check_directory(&repo)?;
         repo.branch(plan.local_name(), &commit, false)?;
-        locked_refs.lock_ref(&local)?;
-        if repo.refname_to_id(&local)? != target {
+        locked_refs.lock_ref(local)?;
+        if repo.refname_to_id(local)? != target {
             return Err(checkout_changed());
         }
-        if let Err(error) = branch::set_branch_upstream(&repo, plan.local_name(), Some(&plan.name))
-        {
-            locked_refs.remove(&local)?;
+        if let Err(error) = branch::set_branch_upstream(&repo, plan.local_name(), Some(name)) {
+            locked_refs.remove(local)?;
             locked_refs.commit()?;
             return Err(error);
         }
@@ -288,11 +401,20 @@ fn execute_checkout(
             return Err(checkout_changed());
         }
         changes.guard_paths(&repo, &source_tree, &destination_tree)?;
+        plan.check_directory(&repo)?;
         changes.remove_untracked(&repo)?;
         options.force();
     }
+    if action.is_none() && !created {
+        plan.open_checked(ctx)?;
+    }
+    // Once a write has started, stay with the original Git and worktree
+    // directories even if the registered alias is changed elsewhere.
+    plan.check_directory(&repo)?;
     if let Err(error) = repo.checkout_tree(commit.as_object(), Some(&mut options)) {
-        let recovery = undo_clean_checkout(&repo, &source_tree, &destination_tree);
+        let recovery = plan
+            .check_directory(&repo)
+            .and_then(|_| undo_clean_checkout(&repo, &source_tree, &destination_tree));
         return Err(checkout_error(error.into(), recovery));
     }
     if action.is_some() {
@@ -304,14 +426,19 @@ fn execute_checkout(
             index.write()?;
         }
     }
+    plan.check_directory(&repo)?;
     if let Err(error) = index_lock.publish(&path, &index_path) {
-        let recovery = undo_clean_checkout(&repo, &source_tree, &destination_tree);
+        let recovery = plan
+            .check_directory(&repo)
+            .and_then(|_| undo_clean_checkout(&repo, &source_tree, &destination_tree));
         return Err(checkout_error(filesystem_error(error), recovery));
     }
+    plan.check_directory(&repo)?;
     if let Err(error) = head.commit() {
         // HEAD may already have been retargeted, or another Git process may
         // have staged changes since index publication. Do not undo either.
         let recovery = (|| -> Result<()> {
+            plan.check_directory(&repo)?;
             let mut head = refs.transaction()?;
             head.lock_ref("HEAD")?;
             let current = repo.find_reference("HEAD")?;
@@ -337,18 +464,20 @@ fn execute_checkout(
         })();
         return Err(checkout_error(error.into(), recovery));
     }
-    drop((commit, source_tree, destination_tree));
+    drop((head_log, commit, source_tree, destination_tree));
     let stash = match (action, backup_entry) {
         (Some((choice, _)), Some(backup)) => {
-            let result = settle_stash(
-                &mut repo,
-                &refs,
-                &index_path,
-                &local,
-                target,
-                backup,
-                choice,
-            );
+            let result = plan.check_directory(&repo).and_then(|_| {
+                settle_stash(
+                    &mut repo,
+                    &refs,
+                    &index_path,
+                    local.as_deref(),
+                    target,
+                    backup,
+                    choice,
+                )
+            });
             match result {
                 Err(error) => CheckoutStash::Kept(error),
                 Ok(()) if matches!(choice, CheckoutChoice::Discard) => CheckoutStash::Discarded,
@@ -367,18 +496,41 @@ fn execute_checkout(
     })
 }
 
+fn lock_checkout_source(
+    transaction: &mut Transaction<'_>,
+    repo: &Repository,
+    source: &[u8],
+) -> Result<()> {
+    let mut source = source.to_vec();
+    // Git may resolve HEAD through symbolic refs. Hold the whole source chain
+    // while it defines the source tree and the reflog's starting state.
+    for _ in 0..16 {
+        let name = std::str::from_utf8(&source).map_err(|_| checkout_changed())?;
+        transaction.lock_ref(name)?;
+        match repo.find_reference(name) {
+            Ok(reference) => match reference.symbolic_target_bytes() {
+                Some(next) => source = next.to_vec(),
+                None => return Ok(()),
+            },
+            Err(error) if error.code() == git2::ErrorCode::NotFound => return Ok(()),
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(checkout_changed())
+}
+
 fn settle_stash(
     repo: &mut Repository,
     refs: &Repository,
     index: &Path,
-    local: &str,
+    local: Option<&str>,
     target: Oid,
     backup: stash::LockedStash<'_>,
     choice: CheckoutChoice,
 ) -> Result<()> {
     let mut head = refs.transaction()?;
     head.lock_ref("HEAD")?;
-    if repo.find_reference("HEAD")?.symbolic_target_bytes() != Some(local.as_bytes())
+    if repo.find_reference("HEAD")?.symbolic_target_bytes() != local.map(str::as_bytes)
         || repo.refname_to_id("HEAD")? != target
     {
         return Err(checkout_changed());
@@ -465,7 +617,7 @@ fn checkout_error(error: AppError, recovery: Result<()>) -> AppError {
     }
 }
 
-fn check_head_reflog(repo: &Repository) -> Result<()> {
+fn lock_head_reflog(repo: &Repository) -> Result<worktree_guard::GitFileLock> {
     let path = repo.path().join("logs").join("HEAD");
     match fs::metadata(&path) {
         Ok(metadata) if metadata.permissions().readonly() => {
@@ -487,8 +639,7 @@ fn check_head_reflog(repo: &Repository) -> Result<()> {
         }
         Err(error) => return Err(filesystem_error(error)),
     }
-    let _check = worktree_guard::GitFileLock::acquire(&path).map_err(filesystem_error)?;
-    Ok(())
+    worktree_guard::GitFileLock::acquire(&path).map_err(filesystem_error)
 }
 
 fn filesystem_error(error: io::Error) -> AppError {
@@ -513,42 +664,60 @@ fn checkout_changed() -> AppError {
     )
 }
 
-fn probe(repo: &Repository, repo_id: &str, kind: BranchKind, name: &str) -> Result<Probe> {
-    let local_name = match kind {
-        BranchKind::Local => name.to_owned(),
-        BranchKind::Remote => branch::local_name_for_remote(repo, name)?,
+fn probe(repo: &Repository, repo_id: &str, target: &CheckoutTarget) -> Result<Probe> {
+    let local_name = match target {
+        CheckoutTarget::Branch {
+            kind: BranchKind::Local,
+            name,
+        } => name.clone(),
+        CheckoutTarget::Branch {
+            kind: BranchKind::Remote,
+            name,
+        } => branch::local_name_for_remote(repo, name)?,
+        CheckoutTarget::Detached(oid) => oid.to_string()[..7].to_owned(),
     };
     let head_ref = repo
         .find_reference("HEAD")?
         .symbolic_target_bytes()
         .map(<[u8]>::to_vec);
-    let local_ref = format!("refs/heads/{local_name}");
-    if head_ref.as_deref() == Some(local_ref.as_bytes())
-        || (kind == BranchKind::Remote && local_name == "HEAD")
-    {
+    let local_ref = target.local_ref(&local_name);
+    let current = match target {
+        CheckoutTarget::Branch { kind, .. } => {
+            head_ref.as_deref() == local_ref.as_deref().map(str::as_bytes)
+                || (*kind == BranchKind::Remote && local_name == "HEAD")
+        }
+        CheckoutTarget::Detached(oid) => repo.refname_to_id("HEAD").ok() == Some(*oid),
+    };
+    if current {
         return Ok(Probe::Current);
     }
 
-    if let Some(reason) = checkout_block(repo, &local_ref)? {
+    if let Some(reason) = checkout_block(repo, local_ref.as_deref())? {
         return Ok(Probe::Blocked(local_name, reason));
     }
 
-    let selected_tip = repo
-        .find_branch(
-            name,
-            if kind == BranchKind::Remote {
-                BranchType::Remote
-            } else {
-                BranchType::Local
-            },
-        )?
-        .get()
-        .peel_to_commit()?
-        .id();
-    let local_tip = match repo.refname_to_id(&local_ref) {
-        Ok(oid) => Some(oid),
-        Err(error) if error.code() == git2::ErrorCode::NotFound => None,
-        Err(error) => return Err(error.into()),
+    let selected_tip = match target {
+        CheckoutTarget::Branch { kind, name } => repo
+            .find_branch(
+                name,
+                if *kind == BranchKind::Remote {
+                    BranchType::Remote
+                } else {
+                    BranchType::Local
+                },
+            )?
+            .get()
+            .peel_to_commit()?
+            .id(),
+        CheckoutTarget::Detached(oid) => repo.find_commit(*oid)?.id(),
+    };
+    let local_tip = match local_ref {
+        Some(reference) => match repo.refname_to_id(&reference) {
+            Ok(oid) => Some(oid),
+            Err(error) if error.code() == git2::ErrorCode::NotFound => None,
+            Err(error) => return Err(error.into()),
+        },
+        None => None,
     };
     let copy = working_copy::status(repo, repo_id)?;
     let head = if copy.sha.is_empty() {
@@ -556,6 +725,9 @@ fn probe(repo: &Repository, repo_id: &str, kind: BranchKind, name: &str) -> Resu
     } else {
         Some(Oid::from_str(&copy.sha)?)
     };
+    if matches!(target, CheckoutTarget::Detached(_)) && head.is_none() && !copy.files.is_empty() {
+        return Err(dirty_checkout());
+    }
 
     Ok(Probe::Ready(CheckoutState {
         local_name,
@@ -567,7 +739,7 @@ fn probe(repo: &Repository, repo_id: &str, kind: BranchKind, name: &str) -> Resu
     }))
 }
 
-fn checkout_block(repo: &Repository, local_ref: &str) -> Result<Option<CheckoutBlock>> {
+fn checkout_block(repo: &Repository, local_ref: Option<&str>) -> Result<Option<CheckoutBlock>> {
     match repo.state() {
         RepositoryState::Merge => return Ok(Some(CheckoutBlock::Merge)),
         RepositoryState::Rebase
@@ -581,12 +753,25 @@ fn checkout_block(repo: &Repository, local_ref: &str) -> Result<Option<CheckoutB
         return Ok(Some(CheckoutBlock::Rebase));
     }
 
+    if let Some(local_ref) = local_ref {
+        if let Some(occupant) = occupied_worktree(repo, local_ref)? {
+            return Ok(Some(CheckoutBlock::Worktree(occupant)));
+        }
+    }
+
+    if repo.index()?.has_conflicts() {
+        return Ok(Some(CheckoutBlock::Unmerged));
+    }
+    Ok(None)
+}
+
+fn occupied_worktree(repo: &Repository, local_ref: &str) -> Result<Option<String>> {
     if repo.is_worktree() {
         let main = Repository::open(repo.commondir())?;
         if !main.is_bare()
             && main.find_reference("HEAD")?.symbolic_target_bytes() == Some(local_ref.as_bytes())
         {
-            return Ok(Some(CheckoutBlock::Worktree("(main)".into())));
+            return Ok(Some("(main)".into()));
         }
     }
     let linked = repo.commondir().join("worktrees");
@@ -605,12 +790,8 @@ fn checkout_block(repo: &Repository, local_ref: &str) -> Result<Option<CheckoutB
             }
         };
         if head.trim_ascii().strip_prefix(b"ref: ") == Some(local_ref.as_bytes()) {
-            return Ok(Some(CheckoutBlock::Worktree(name.to_owned())));
+            return Ok(Some(name.to_owned()));
         }
-    }
-
-    if repo.index()?.has_conflicts() {
-        return Ok(Some(CheckoutBlock::Unmerged));
     }
     Ok(None)
 }

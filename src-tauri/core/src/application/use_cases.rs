@@ -5190,6 +5190,244 @@ mod tests {
     }
 
     #[test]
+    fn prepared_detached_checkout_locks_source_and_uses_selected_repository() {
+        use crate::application::branch_checkout::{
+            checkout_clean, prepare_commit_checkout, CheckoutPreparation,
+        };
+
+        let (atlas_path, atlas) = build_linear_repo(2);
+        let (beacon_path, beacon) = build_linear_repo(1);
+        atlas
+            .checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        let head = atlas.refname_to_id("HEAD").unwrap();
+        let older = atlas.find_commit(head).unwrap().parent_id(0).unwrap();
+        let beacon_head = beacon.refname_to_id("HEAD").unwrap();
+        atlas
+            .reference_symbolic("refs/heads/alias", "refs/heads/main", false, "fixture")
+            .unwrap();
+        atlas
+            .reference_symbolic("HEAD", "refs/heads/alias", true, "fixture")
+            .unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Detached checkout".into()).unwrap();
+        let selected = add_local_repo(
+            &ctx,
+            workspace.id.clone(),
+            atlas_path.to_string_lossy().into(),
+        )
+        .unwrap();
+        let active = add_local_repo(
+            &ctx,
+            workspace.id.clone(),
+            beacon_path.to_string_lossy().into(),
+        )
+        .unwrap();
+        assert!(matches!(
+            prepare_commit_checkout(&ctx, &workspace.id, &selected.id, &head.to_string()).unwrap(),
+            CheckoutPreparation::Current
+        ));
+        let CheckoutPreparation::Ready(plan) =
+            prepare_commit_checkout(&ctx, &workspace.id, &selected.id, &older.to_string()).unwrap()
+        else {
+            panic!("older commit should be ready");
+        };
+        assert_eq!(plan.change_count(), 0);
+        assert_eq!(plan.local_name(), &older.to_string()[..7]);
+        set_active_repo(&ctx, workspace.id.clone(), Some(active.id)).unwrap();
+        let index = fs::read(atlas.path().join("index")).unwrap();
+        let source = fs::read(atlas_path.join("file1.txt")).unwrap();
+        for name in [
+            "refs/heads/main.lock",
+            "HEAD.lock",
+            "index.lock",
+            "logs/HEAD.lock",
+        ] {
+            let lock = atlas.path().join(name);
+            fs::write(&lock, b"other writer").unwrap();
+            assert!(checkout_clean(&ctx, &plan).is_err(), "{name}");
+            assert_eq!(fs::read(&lock).unwrap(), b"other writer");
+            fs::remove_file(lock).unwrap();
+            assert_eq!(atlas.refname_to_id("HEAD").unwrap(), head);
+            assert_eq!(fs::read(atlas.path().join("index")).unwrap(), index);
+            assert_eq!(fs::read(atlas_path.join("file1.txt")).unwrap(), source);
+        }
+        let result = checkout_clean(&ctx, &plan).unwrap();
+        assert!(!result.created);
+        assert!(atlas.head_detached().unwrap());
+        assert_eq!(atlas.refname_to_id("HEAD").unwrap(), older);
+        assert_eq!(atlas.refname_to_id("refs/heads/main").unwrap(), head);
+        assert_eq!(atlas.refname_to_id("refs/heads/alias").unwrap(), head);
+        assert_eq!(beacon.refname_to_id("HEAD").unwrap(), beacon_head);
+        assert!(!atlas_path.join("file1.txt").exists());
+        let mut current_index = atlas.index().unwrap();
+        current_index.read(true).unwrap();
+        assert_eq!(
+            current_index.write_tree().unwrap(),
+            atlas.find_commit(older).unwrap().tree_id()
+        );
+        let log = atlas.reflog("HEAD").unwrap();
+        let entry = log.get(0).unwrap();
+        assert_eq!((entry.id_old(), entry.id_new()), (head, older));
+        assert_eq!(
+            entry.message().unwrap(),
+            Some(format!("checkout: moving from alias to {older}").as_str())
+        );
+        drop((log, plan, atlas, beacon));
+        let _ = fs::remove_dir_all(atlas_path);
+        let _ = fs::remove_dir_all(beacon_path);
+    }
+
+    #[test]
+    fn prepared_detached_checkout_keeps_recovery_stash_on_conflicts() {
+        use crate::application::branch_checkout::{
+            checkout_dirty, prepare_commit_checkout, CheckoutChoice, CheckoutPreparation,
+            CheckoutStash,
+        };
+        use crate::infrastructure::git::stash::list_stashes;
+
+        let (path, mut repo) = build_linear_repo(2);
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        let head = repo.refname_to_id("HEAD").unwrap();
+        let older = repo.find_commit(head).unwrap().parent_id(0).unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Detached checkout conflicts".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let prepare = |oid: git2::Oid| {
+            let CheckoutPreparation::Ready(plan) =
+                prepare_commit_checkout(&ctx, &workspace.id, &selected.id, &oid.to_string())
+                    .unwrap()
+            else {
+                panic!("checkout plan expected");
+            };
+            plan
+        };
+
+        fs::write(path.join("local-only.txt"), b"restore this").unwrap();
+        let success = checkout_dirty(
+            &ctx,
+            &prepare(older),
+            CheckoutChoice::StashAndSwitch,
+            "backup",
+        )
+        .unwrap();
+        assert!(matches!(success.stash, CheckoutStash::Reapplied));
+        assert!(list_stashes(&mut repo).unwrap().is_empty());
+        assert_eq!(
+            fs::read(path.join("local-only.txt")).unwrap(),
+            b"restore this"
+        );
+        let discard =
+            checkout_dirty(&ctx, &prepare(head), CheckoutChoice::Discard, "backup").unwrap();
+        assert!(matches!(discard.stash, CheckoutStash::Discarded));
+        assert!(repo.head_detached().unwrap());
+        assert!(!path.join("local-only.txt").exists());
+        assert!(list_stashes(&mut repo).unwrap().is_empty());
+        {
+            let log = repo.reflog("HEAD").unwrap();
+            assert_eq!(
+                log.get(0).unwrap().message().unwrap(),
+                Some(format!("checkout: moving from {older} to {head}").as_str())
+            );
+        }
+
+        let edited = path.join("file1.txt");
+        fs::write(&edited, b"local edit A\n").unwrap();
+        let pending = prepare(older);
+        fs::write(&edited, b"local edit B\n").unwrap();
+        assert_eq!(
+            checkout_dirty(&ctx, &pending, CheckoutChoice::Discard, "backup")
+                .unwrap_err()
+                .code(),
+            codes::git::CHECKOUT_CHANGED
+        );
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), head);
+        assert_eq!(fs::read(&edited).unwrap(), b"local edit B\n");
+        let conflict = checkout_dirty(
+            &ctx,
+            &prepare(older),
+            CheckoutChoice::StashAndSwitch,
+            "backup",
+        )
+        .unwrap();
+        let CheckoutStash::Kept(error) = conflict.stash else {
+            panic!("stash conflict must retain backup: {conflict:?}");
+        };
+        assert_eq!(error.code(), codes::git::STASH_APPLY_CONFLICTS);
+        assert!(repo.head_detached().unwrap());
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), older);
+        assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), head);
+        let mut index = repo.index().unwrap();
+        index.read(true).unwrap();
+        assert!(index.has_conflicts());
+        let stashes = list_stashes(&mut repo).unwrap();
+        assert_eq!(stashes.len(), 1);
+        let saved = repo
+            .find_commit(stashes[0].oid.parse().unwrap())
+            .unwrap()
+            .tree()
+            .unwrap();
+        let entry = saved.get_path(std::path::Path::new("file1.txt")).unwrap();
+        assert_eq!(
+            repo.find_blob(entry.id()).unwrap().content(),
+            b"local edit B\n"
+        );
+        drop((entry, saved, index, pending));
+        drop(repo);
+        let _ = fs::remove_dir_all(path);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn prepared_detached_checkout_rejects_a_replacement_at_the_same_path() {
+        use crate::application::branch_checkout::{
+            checkout_clean, prepare_commit_checkout, CheckoutPreparation,
+        };
+        let (path, repo) = build_linear_repo(2);
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        let head = repo.refname_to_id("HEAD").unwrap();
+        let older = repo.find_commit(head).unwrap().parent_id(0).unwrap();
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, "Replacing a checkout directory".into()).unwrap();
+        let selected =
+            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let prepare = || {
+            let CheckoutPreparation::Ready(plan) =
+                prepare_commit_checkout(&ctx, &workspace.id, &selected.id, &older.to_string())
+                    .unwrap()
+            else {
+                panic!("expected the older commit to be ready");
+            };
+            plan
+        };
+        let original_plan = prepare();
+        assert_eq!(original_plan.change_count(), 0);
+        drop(repo);
+        let temp = tempfile::tempdir().unwrap();
+        let replacement = temp.path().join("replacement");
+        drop(git2::Repository::clone(path.to_str().unwrap(), &replacement).unwrap());
+        fs::rename(&path, temp.path().join("original")).unwrap();
+        fs::rename(replacement, &path).unwrap();
+        let repo = git2::Repository::open(&path).unwrap();
+        let index = fs::read(repo.path().join("index")).unwrap();
+        assert_eq!(
+            checkout_clean(&ctx, &original_plan).unwrap_err().code(),
+            codes::git::CHECKOUT_CHANGED
+        );
+        assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), head);
+        assert!(!repo.head_detached().unwrap());
+        assert_eq!(fs::read(repo.path().join("index")).unwrap(), index);
+        checkout_clean(&ctx, &prepare()).unwrap();
+        assert_eq!(repo.refname_to_id("HEAD").unwrap(), older);
+        assert!(repo.head_detached().unwrap());
+        drop((original_plan, repo));
+        let _ = fs::remove_dir_all(path);
+    }
+
+    #[test]
     fn prepared_checkout_keeps_its_repo_and_rechecks_changes_and_refs() {
         use crate::application::branch_checkout::{
             checkout_clean, prepare_checkout, CheckoutPreparation,

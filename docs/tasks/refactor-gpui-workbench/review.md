@@ -923,3 +923,11 @@ Linux v0.12.2 在 History 当前 HEAD 行禁用 Checkout Commit。Atlas 存在�
 三个独立 Linux v0.12.2 夹具均验证确认框初始 Enter 保持弹窗及改动。点击 Discard 后，HEAD 指向触发行，工作树与目标树一致。对未跟踪文件执行 Stash & switch 时，目标提交检出后原文件字节得到恢复，stash 列表为空。分支和标签、Beacon 及预览数据库保持原值。[初始 Enter](linux-commit-checkout-choices/tauri-dirty-initial-enter-keeps-dialog.png) · [Discard](linux-commit-checkout-choices/tauri-discard-result.png) · [Stash & switch](linux-commit-checkout-choices/tauri-stash-result.png)
 
 修改 README 的测试夹具在目标提交处发生冲突。原版仍显示已恢复 stash，Git 实际记录 README 为 `UU`，index 有阶段 1、2、3，工作树有冲突标记和用户改动，stash 列表为空。后续 GPUI 回放需同时检查通知、冲突状态和备份去向。合并、rebase 阻止切换的原版实机对照仍待补齐。[冲突时的原版通知](linux-commit-checkout-choices/tauri-conflict-result.png) · [Git 与界面记录](linux-commit-checkout-choices/result.json)
+
+## 第一百一十七步 · 指定提交 Checkout 的 Core
+
+准备阶段固定 Workspace、仓库、Git 目录及工作树身份，以及完整目标 OID、原 HEAD 和待确认的改动。写入持有 Git 的 HEAD、源引用链、index 和 HEAD reflog 锁。持锁后重新核对目录和内容，切换标签也继续处理触发操作的原仓库。目标以 detached HEAD 发布。reflog 沿用原版的符号源名称或完整来源 OID 和完整目标 OID。已开始的写入继续核对最初打开的 Git 目录和工作树，避免注册路径在操作中改指后把写入或回滚转移到其他仓库。[Core 实现](../../../src-tauri/core/src/application/branch_checkout.rs)
+
+定向回归核对切库、同路径克隆替换、符号引用链、HEAD、index 和 reflog 锁争用、同长度改动、无冲突恢复及 Discard。发生冲突时，目标提交保持已检出，index 保留冲突，恢复 stash 仍包含原文件字节。原版在同场景下提示成功并移除 stash。没有初始提交的工作树存在改动时，准备阶段返回脏工作树错误，避免进入无法创建备份的确认流程。[回归用例](../../../src-tauri/core/src/application/use_cases.rs)
+
+Linux 的 33 项 checkout 定向测试、项目全量检查及 GPUI 编译检查通过。操作中对物理目录的外部替换无法通过基于路径的 Git 接口完全原子化，现有身份检查覆盖准备、写入和恢复的关键边界。GPUI 的 History 菜单与弹窗接入在后续步骤交付。
