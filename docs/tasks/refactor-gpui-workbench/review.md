@@ -1539,3 +1539,7 @@ Linux `make check`、GPUI 格式检查、构建、Clippy 和添加、编辑远�
 Linux 桌面回放从 mirror 菜单抓取，仅新增该远程的跟踪引用。无效地址的错误显示在底栏，随后可直接用工具栏 Fetch 抓取另一远程。核对两仓库的 HEAD、索引、工作树和稳定版数据库。GPUI 格式检查、构建、Clippy 和 36 项测试通过。[成功提示](linux-fetch-remote/gpui-single-remote-notice.png) · [错误提示](linux-fetch-remote/gpui-single-remote-error-notice.png) · [工具栏回归](linux-fetch-remote/gpui-both-remotes-fetched.png) · [回放数据](linux-fetch-remote/result.json)
 
 环回 HTTP 双端回放通过从远程项打开凭证框、Esc 取消和重新提交凭证。两端的操作历史各有一次取消和一次成功，服务端处理了通过认证的 `git-upload-pack` 请求，跟踪引用前进一个提交。核对了目录库、工作树、索引及同工作区的另一个仓库。[凭证表单](linux-fetch-remote/gpui-prompt.png) · [GPUI 操作历史](linux-fetch-remote/gpui-succeeded-history.png) · [Tauri 操作历史](linux-fetch-remote/tauri-succeeded-history.png) · [认证回放数据](linux-fetch-remote/auth-result.json)
+
+## 第一百九十八步 · 原版 Settings 入口基准
+
+Linux 1200 × 920 回放在未选择工作区时按 `Ctrl+,` 打开 Settings。初始页面为 General，侧栏列出 General、Appearance、Network 和 SSH Keys。选择 Appearance 后显示 Theme 与 Palette，按 Esc 可回到工作台。再次使用快捷键时，Settings 从 General 打开。[首次打开](linux-settings-baseline/tauri-general.png) · [Appearance](linux-settings-baseline/tauri-appearance.png) · [再次打开](linux-settings-baseline/tauri-general-reopened.png) · [回放数据](linux-settings-baseline/result.json)
