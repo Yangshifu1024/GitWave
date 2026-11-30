@@ -987,3 +987,9 @@ Linux v0.12.2 在 History 右键选中 Pick treeline fixture，Cherry-pick Commi
 在 Linux v0.12.2 的 History 中，Atlas 的 `README.md` 只有暂存改动时，点击 Cherry-pick 后确认框仍打开。按 Esc 关闭后，状态栏提示先提交或 stash 改动。当前分支和所有引用、暂存条目、工作树字节均保持原值，未创建目标提交或 Cherry-pick 状态。[拒绝后的确认框](linux-cherry-pick-errors/tauri-dirty-cherry-dialog-remains.png) · [Esc 后的提示](linux-cherry-pick-errors/tauri-dirty-cherry-notice.png)
 
 另一份干净夹具中，源提交与当前分支分别改写同一份 `README.md` 的首行。Cherry-pick 发生冲突，确认框仍打开，按 Esc 后状态栏列出 `README.md`。源引用和当前分支未移动，暂存条目和文件内容恢复为操作前状态，未留下 `CHERRY_PICK_HEAD` 或 `MERGE_MSG`。两个场景中，Beacon 和预览数据库均保持原值。本步记录原版行为，后续对照 GPUI 同组操作。[冲突后的确认框](linux-cherry-pick-errors/tauri-conflict-cherry-dialog-remains.png) · [Esc 后的冲突路径](linux-cherry-pick-errors/tauri-conflict-cherry-notice.png) · [回放数据](linux-cherry-pick-errors/result.json)
+
+## 第一百二十七步 · 原版 Cherry-pick 的 detached HEAD 和空应用
+
+Linux v0.12.2 的 detached HEAD 仍可从 History 打开 Cherry-pick 确认框。确认后，新提交的父提交是操作前的 detached HEAD，HEAD 指向新提交并保持 detached。预期文件内容已写入，工作树干净，源分支及本地和远端引用保留原 OID。状态栏仍使用 “onto the current branch” 文案。[确认框](linux-cherry-pick-edge-cases/tauri-detached-cherry-confirmation.png) · [成功状态](linux-cherry-pick-edge-cases/tauri-detached-cherry-success.png)
+
+当当前分支已由另一个 OID 引入同样的文件内容时，选中原源提交执行 Cherry-pick，确认框仍打开。按 Esc 后状态栏提示该操作没有产生改动。HEAD、分支引用和暂存条目均保持原值，工作树仍干净。两个场景都未留下 Cherry-pick 状态，Beacon 和预览数据库均保持原值。[确认框中的源 OID](linux-cherry-pick-edge-cases/tauri-no-op-cherry-dialog-remains.png) · [空应用提示](linux-cherry-pick-edge-cases/tauri-no-op-cherry-notice.png) · [回放数据](linux-cherry-pick-edge-cases/result.json)
