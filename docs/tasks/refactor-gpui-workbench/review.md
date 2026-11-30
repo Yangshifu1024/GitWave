@@ -1047,3 +1047,9 @@ Linux 1200 × 800 下，确认框底色、红色按钮默认与悬停填充、�
 Linux 1200 × 800 回放中，History 右键菜单两端均为 196 × 373 px，三个分隔线距菜单顶部均为 93、186、279 px。More actions 菜单两端均为 180 × 134 px，GPUI 的锚点间距和图标大小已按原版调整。本次截图中 History 菜单距原版垂直位置 1 px，分隔线右端多 1 px。More actions 菜单距原版水平、垂直位置各 1 px。文字栅格化和阴影仍有可见差异。[History 菜单](linux-history-menu-geometry/gpui-history-entry-revert.png) · [More actions 菜单](linux-history-menu-geometry/gpui-detail-entry-revert.png) · [像素测量](linux-history-menu-geometry/result.json)
 
 History 用 Tab、方向键和 Enter 选中 Revert，再用键盘确认，实际生成了所选提交的撤销提交。Cherry-pick 双入口以及文件菜单的忽略和还原回归通过。Linux `make check`、GPUI 构建、Clippy 和 24 项原生单测通过。macOS 和 Windows 仍待同机对照。
+
+## 第一百三十六步 · Cherry-pick 和 Revert 的跨平台桌面回放入口
+
+桌面回放新增 `--commit-rewrite`，已纳入 macOS 和 Windows 的工作流矩阵。场景在各自的临时仓库中用 History 取消并执行 Cedar 的 Cherry-pick，再从 More actions 执行 Willow 的 Revert。回放核对初始 Enter 和 Esc 期间的 Git 状态、显式确认前的 HEAD、两个新提交的父链与作者、索引、Beacon 及预览数据库。两个应用的最终树还分别与 Cedar 的预期树比较。[回放脚本](commit_rewrite_replay.py) · [桌面工作流](../../../.github/workflows/gpui-desktop-replay.yml)
+
+Linux 的 Tauri 和 GPUI 使用这套入口完整通过，最终树 OID 均为 `fb5e5f5b204ef4d2f27a4a3af2d5ac81bcbe3639`。macOS 和 Windows 的运行结果待回收。[Linux 回放数据](linux-commit-rewrite-matrix/result.json)

@@ -231,13 +231,15 @@ def main():
                          help="Compare inspecting tracked, untracked, and large stash diffs")
     fixture.add_argument("--stash-actions", action="store_true",
                          help="Compare applying and deleting selected stash entries")
+    fixture.add_argument("--commit-rewrite", action="store_true",
+                         help="Compare History Cherry-pick and More actions Revert")
     args = parser.parse_args()
     args.output = args.output.resolve()
     uses_fixture = (args.workspace_selection or args.index_edit or args.commit_composer
                     or args.partial_stage or args.file_context or args.gitignore_editor
                     or args.merge_conflict or args.finish_merge or args.conflict_ai or args.fetch_auth
                     or args.pull or args.push or args.stash_save or args.stash_detail
-                    or args.stash_actions)
+                    or args.stash_actions or args.commit_rewrite)
     if uses_fixture and sys.platform == "linux":
         with tempfile.TemporaryDirectory(prefix="gitwave-selection-profile-") as temp:
             for kind in ("DATA", "CONFIG", "CACHE", "STATE"):
@@ -436,6 +438,15 @@ def capture_profiles(args, parser):
                 save()
 
             run(args.baseline, args.candidate, database, backup, args.output, capture, save_stash_actions)
+        if args.commit_rewrite:
+            from commit_rewrite_replay import run
+            phase = "commit rewrite"
+
+            def save_rewrite(result):
+                info["commit_rewrite"] = result
+                save()
+
+            run(args.baseline, args.candidate, database, backup, args.output, capture, save_rewrite)
     except Exception as error:
         info["failure"] = {"phase": phase, "error": f"{type(error).__name__}: {error}"}
         raise

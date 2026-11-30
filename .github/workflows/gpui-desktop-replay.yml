@@ -7,6 +7,7 @@ on:
     paths:
       - ".github/workflows/gpui-desktop-replay.yml"
       - "docs/tasks/refactor-gpui-workbench/capture-startup.py"
+      - "docs/tasks/refactor-gpui-workbench/commit_rewrite_replay.py"
       - "docs/tasks/refactor-gpui-workbench/conflict_ai_replay.py"
       - "docs/tasks/refactor-gpui-workbench/fetch_auth_replay.py"
       - "docs/tasks/refactor-gpui-workbench/composer_replay.py"
@@ -28,6 +29,9 @@ on:
       - "docs/tasks/refactor-gpui-workbench/history_replay.py"
       - "docs/tasks/refactor-gpui-workbench/merge_conflict_replay.py"
       - "src-gpui/src/history.rs"
+      - "src-gpui/src/history/**"
+      - "src-gpui/src/context_menu.rs"
+      - "src-gpui/src/branch_panel.rs"
       - "src-gpui/src/diff.rs"
       - "src-gpui/src/composer.rs"
       - "src-gpui/src/discard.rs"
@@ -53,9 +57,12 @@ on:
       - "src-tauri/core/src/infrastructure/git/diff_preview.rs"
       - "src-tauri/core/src/infrastructure/git/partial.rs"
       - "src-tauri/core/src/infrastructure/git/remote.rs"
+      - "src-tauri/core/src/infrastructure/git/revert.rs"
       - "src-tauri/core/src/infrastructure/git/stash.rs"
       - "src-tauri/core/src/infrastructure/git/working_copy.rs"
       - "src-tauri/core/src/application/use_cases.rs"
+      - "src-tauri/core/src/application/branch_checkout.rs"
+      - "src-tauri/core/src/application/branch_checkout/**"
       - "src/i18n/locales/en/health.json"
       - "src-gpui/src/status.rs"
       - "src-gpui/src/main.rs"
@@ -69,7 +76,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, windows-latest]
-        scenario: [workspace-selection, index-edit, commit-composer, partial-stage, file-context, gitignore-editor, merge-conflict, finish-merge, conflict-ai, fetch-auth, pull, push, stash-save, stash-detail, stash-actions]
+        scenario: [workspace-selection, index-edit, commit-composer, partial-stage, file-context, gitignore-editor, merge-conflict, finish-merge, conflict-ai, fetch-auth, pull, push, stash-save, stash-detail, stash-actions, commit-rewrite]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
