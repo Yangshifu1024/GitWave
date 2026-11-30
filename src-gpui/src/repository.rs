@@ -46,7 +46,7 @@ use gitwave_core::{
             },
             merge::{MergeKind, MergeResult},
             rebase::{RebaseKind, RebaseResult},
-            remote::{PullOptions, PushRequest, list_remotes},
+            remote::{PullOptions, PushRequest, list_remote_details, list_remotes},
             working_copy,
         },
     },
@@ -330,6 +330,7 @@ pub struct RepoView {
     conflicts: Entity<conflicts::Panel>,
     branches: Entity<crate::branch_panel::Panel>,
     stashes: Entity<crate::stash_panel::Panel>,
+    remotes: Entity<crate::remotes::Panel>,
     health: Option<Entity<crate::health::Panel>>,
     layout: Entity<Layout>,
     mode: Mode,
@@ -361,6 +362,9 @@ pub struct RepoView {
 
 impl RepoView {
     pub fn render_workbench_menu(&self, cx: &App) -> Option<AnyElement> {
+        if let Some(menu) = self.remotes.read(cx).render_menu(self.remotes.downgrade()) {
+            return Some(menu);
+        }
         let can_write = self.can_save_stash(cx);
         let branch_menu = || {
             self.branches.read(cx).render_menu(
@@ -399,6 +403,19 @@ impl RepoView {
     pub(crate) fn clear_sidebar_menus(&mut self, cx: &mut Context<Self>) {
         self.clear_file_context(cx);
         self.branches.update(cx, |panel, cx| panel.clear_menu(cx));
+        self.clear_remote_menu(cx);
+    }
+
+    pub(crate) fn clear_remote_menu(&self, cx: &mut App) {
+        self.remotes.update(cx, |panel, cx| panel.clear_menu(cx));
+    }
+
+    pub(crate) fn refresh_remote_config(&mut self, cx: &mut Context<Self>) {
+        if self.is_active() {
+            self.status_request += 1;
+            self.refreshing = false;
+            self.refresh(cx);
+        }
     }
 
     pub fn new(
@@ -415,6 +432,7 @@ impl RepoView {
             crate::branch_panel::Panel::new(target.clone(), owner.clone(), branch_disclosure, cx)
         });
         let stashes = cx.new(|_| crate::stash_panel::Panel::new(target.clone(), owner.clone()));
+        let remotes = cx.new(|_| crate::remotes::Panel::new(target.clone(), owner.clone()));
         let conflicts = cx.new(|cx| conflicts::Panel::new(target.clone(), owner, cx));
         cx.observe(&conflicts, |_, _, cx| cx.notify()).detach();
         Self {
@@ -423,6 +441,7 @@ impl RepoView {
             history,
             branches,
             stashes,
+            remotes,
             conflicts,
             health: None,
             layout,
@@ -461,6 +480,7 @@ impl RepoView {
         self.conflicts.update(cx, |panel, cx| panel.deactivate(cx));
         self.branches.update(cx, |panel, cx| panel.deactivate(cx));
         self.stashes.update(cx, |panel, cx| panel.deactivate(cx));
+        self.clear_remote_menu(cx);
         if let Some(panel) = &self.health {
             panel.update(cx, |p, cx| p.deactivate(cx));
         }
@@ -1463,12 +1483,16 @@ impl RepoView {
         let task = cx.background_executor().spawn(async move {
             let path = selected_repo_path(&target.core, &target.workspace, &target.repo)?;
             let repo = target.core.open_repo(&path)?;
-            let status = working_copy::status(&repo, &target.repo)?;
-            let pause = interactive_rebase_paused(&repo).then(|| {
+            let status = working_copy::status(&repo, &target.repo);
+            let pause = (status.is_ok() && interactive_rebase_paused(&repo)).then(|| {
                 prepare_paused_rebase(&target.core, &target.workspace, &target.repo).map(Arc::new)
             });
-            let remotes = list_remotes(&repo).unwrap_or_default();
-            Ok::<_, AppError>((status, pause, remotes))
+            let details = list_remote_details(&repo);
+            let remotes = details.as_ref().map_or_else(
+                |_| list_remotes(&repo).unwrap_or_default(),
+                |entries| entries.iter().map(|entry| entry.name.clone()).collect(),
+            );
+            Ok::<_, AppError>((status, pause, remotes, details))
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -1479,10 +1503,15 @@ impl RepoView {
                 v.refreshing = false;
                 let refresh_after_write = v.index_write == IndexWrite::Refreshing;
                 v.index_write = IndexWrite::Idle;
+                let result = result.and_then(|(status, rebase_pause, remotes, details)| {
+                    v.remotes
+                        .update(cx, |panel, cx| panel.update_entries(details, cx));
+                    v.branches
+                        .update(cx, |panel, cx| panel.update_remotes(remotes, cx));
+                    status.map(|status| (status, rebase_pause))
+                });
                 match result {
-                    Ok((status, rebase_pause, remotes)) => {
-                        v.branches
-                            .update(cx, |panel, cx| panel.update_remotes(remotes, cx));
+                    Ok((status, rebase_pause)) => {
                         v.rebase_pause = rebase_pause;
                         let selected = v.selected.as_ref().and_then(|s| {
                             reconcile(
@@ -2868,7 +2897,8 @@ impl Render for RepoView {
                         .gap_2()
                         .child(health)
                         .child(self.branches.clone())
-                        .child(self.stashes.clone()),
+                        .child(self.stashes.clone())
+                        .child(self.remotes.clone()),
                 );
             split::panes(Divider::Navigator, &self.layout, nav, main, window, cx).into_any_element()
         };

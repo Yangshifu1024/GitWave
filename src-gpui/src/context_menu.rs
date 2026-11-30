@@ -190,6 +190,7 @@ pub enum MenuLayout {
     Labelled,
     History,
     Dropdown,
+    Context,
 }
 
 pub struct Menu<const N: usize> {
@@ -258,6 +259,7 @@ impl<const N: usize> Menu<N> {
             MenuLayout::Labelled => (180., 40., 5., 6., 3.),
             MenuLayout::History => (196., 40., 6., 6., 3.),
             MenuLayout::Dropdown => (180., 39., 7., 8., 6.),
+            MenuLayout::Context => (160., 32., 4., 4., 2.),
         };
         let width = px(width);
         let history = matches!(self.layout, MenuLayout::History);
@@ -436,12 +438,14 @@ impl<const N: usize> Menu<N> {
                                 row.tooltip(move |w, cx| Tooltip::new(hint).build(w, cx))
                             })
                     })
-                    .child(
-                        svg()
-                            .path(format!("icons/{}.svg", item.icon))
-                            .size(icon_size)
-                            .text_color(color),
-                    )
+                    .when(!matches!(self.layout, MenuLayout::Context), |row| {
+                        row.child(
+                            svg()
+                                .path(format!("icons/{}.svg", item.icon))
+                                .size(icon_size)
+                                .text_color(color),
+                        )
+                    })
                     .child(div().min_w_0().truncate().child(item.label))
                     .when_some(parent, |row, menu| {
                         row.child(div().flex_1())

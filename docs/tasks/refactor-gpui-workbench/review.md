@@ -1491,3 +1491,11 @@ Linux 回放核对了菜单移动、来回拖动、取消释放、遮挡时的�
 ## 第一百九十步 · 原版添加远程仓库基准
 
 在原版工作台中，右键 Remotes 标题可以打开添加表单。表单自动聚焦名称，输入 URL 后按 Enter 可以保存。Esc 取消后配置保持原样。Linux 回放使用本地裸仓库 URL，核对了新远程的名称和拉取 URL、其他仓库的配置、工作区引用，以及两个仓库的 HEAD、索引和工作树。[菜单](linux-add-remote-baseline/tauri-add-remote-cancel-menu.png) · [表单](linux-add-remote-baseline/tauri-add-remote-fields.png) · [保存](linux-add-remote-baseline/tauri-remote-config-saved.png) · [回放数据](linux-add-remote-baseline/result.json)
+
+## 第一百九十一步 · GPUI 添加远程仓库
+
+Remotes 标题的右键菜单打开名称和 URL 表单，默认聚焦名称，在 URL 输入框按 Enter 可提交。后台使用打开表单时的工作区和仓库 ID，配置写入期间占用现有 Git 写入状态。成功或报错后刷新原活动会话，远程列表独立于工作树状态读取。[菜单与表单](../../../src-gpui/src/remotes.rs) · [仓库刷新](../../../src-gpui/src/repository.rs)
+
+Linux 回放通过了取消、保存、重名错误、切换仓库和裸仓库场景，核对了远程 URL、仓库引用、HEAD、索引、工作树和预览档案隔离。共用 libgit2 在异常配置下仍可能先写入再报错，例如读取到无效的 `fetch.prune` 值。此时 GPUI 保留错误提示并刷新配置，已写入的值仍可能留在 Git 配置中。[新远程](linux-add-remote/gpui-new-remote-visible.png) · [重名错误](linux-add-remote/gpui-duplicate-remote-rejected.png) · [裸仓库](linux-add-remote/gpui-bare-remote-visible.png) · [回放数据](linux-add-remote/result.json)
+
+Linux `make check`、GPUI 构建、Clippy 和测试通过。前端 417 项、Core 534 项、GPUI 36 项通过，2 项 Core 测试按配置跳过。macOS 和 Windows 桌面对照待执行。

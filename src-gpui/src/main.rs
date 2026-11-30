@@ -35,6 +35,7 @@ mod pull_dialog;
 mod push_dialog;
 mod rebase_dialog;
 mod refs;
+mod remotes;
 mod repo_tabs;
 mod repository;
 mod repository_add;
@@ -670,7 +671,10 @@ impl Render for Workbench {
             .and_then(|view| view.read(cx).render_rebase_controls(view.clone(), cx));
         let workbench_menu = if window.has_active_dialog(cx) {
             if let Some(view) = &active {
-                view.update(cx, |view, cx| view.clear_history_menu(cx));
+                view.update(cx, |view, cx| {
+                    view.clear_history_menu(cx);
+                    view.clear_remote_menu(cx);
+                });
             }
             None
         } else {

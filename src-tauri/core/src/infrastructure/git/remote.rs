@@ -597,7 +597,7 @@ pub fn list_remotes(repo: &Repository) -> Result<Vec<String>> {
 }
 
 /// One configured remote with its URLs (`git remote -v` equivalent).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RemoteInfo {
     pub name: String,
     pub fetch_url: Option<String>,
