@@ -2127,3 +2127,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：保存贮藏里「Stage new files」取消勾选后，方块底色原来是 `#f4f4f5`。原版这一层是抬起色。档案是 tide 时，它应是 `#eef1f4`。没有这项时仍是 `#f4f4f5`。边改接到默认边，但这一像素和周围混在一起，没有整像素可数。这一步点开保存贮藏，点一下复选框取消勾选，再按 Escape。没有点 Save Stash。删除分支对话框里的远程复选框用了同一块底色，这一步没有打开。
 
 结果：方块区域（384,400）–（408,422）。改之前 Tide 有 124 个 `#f4f4f5`，没有 `#eef1f4`。改之后同样是 124 个 `#eef1f4`，`#f4f4f5` 为 0。未设置调色板时改之前和改之后都是 124 个 `#f4f4f5`，没有 `#eef1f4`。按 Escape 关掉对话框。`git stash list` 仍是空的。分支仍是 main、recovery-eaeb70e、replay-wt。`submodule.vendor/replay.url` 仍是 `file:///tmp/gw-sub-src`。测完已删除这条外观记录。按下态 `#d2d2d4` 没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[改之前](linux-tide-check/tide-before.png) · [Tide](linux-tide-check/tide-after.png) · [原来的灰](linux-tide-check/native-after.png)
+
+## 第二百八十九步 · 浅色 Tide 的标签名称条
+
+场景：删除标签对话框里的名称条原来是 `#f4f4f5`。原版这一层是画布色。档案是 tide 时，它应是 `#f4f6f8`。没有这项时是 `#ececee`，不再是 `#f4f4f5`。这一步先补上 `replay-tag`，点开 Tags，右键打开菜单，再点 Delete tag 打开确认框，然后按 Escape。没有点红色的 Delete。测完用 `git tag -d` 去掉这个临时标签。reflog 说明也是画布色，这一步没有打开。
+
+结果：名称条里没有文字的一段（418,394）–（779,397）。改之前 Tide 有 1448 个 `#f4f4f5`，没有 `#f4f6f8`。改之后同样是 1448 个 `#f4f6f8`，`#f4f4f5` 为 0。未设置调色板时改之前是 1448 个 `#f4f4f5`，改之后是 1448 个 `#ececee`。按 Escape 关掉对话框。`git tag` 测完是空的。分支仍是 main、recovery-eaeb70e、replay-wt。`submodule.vendor/replay.url` 仍是 `file:///tmp/gw-sub-src`。测完已删除这条外观记录。按下态 `#d2d2d4` 没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[改之前](linux-tide-tagchip/tide-before.png) · [Tide](linux-tide-tagchip/tide-after.png) · [画布色](linux-tide-tagchip/native-after.png)

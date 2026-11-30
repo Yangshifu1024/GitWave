@@ -363,7 +363,7 @@ impl Render for DeletePrompt {
                     .px_3()
                     .py_2()
                     .rounded(px(12.))
-                    .bg(rgb(0xf4f4f5))
+                    .bg(rgb(crate::palette::canvas()))
                     .child(
                         div()
                             .w(px(64.))
