@@ -1487,3 +1487,7 @@ Linux 整理了右键左移、右移及鼠标拖动的回放。用菜单移动�
 右键左移、右移会保留活动仓库，边界项按当前位置禁用。鼠标拖过阈值后预览顺序，并选中可用的被拖动仓库。松开保存到原工作区。Esc 和命令面板可取消拖动，工作区菜单遮挡时标签不会接受拖动。保存期间按可见顺序导航，后台路径检查按仓库 ID 和路径回写。[排序实现](../../../src-gpui/src/repo_tabs.rs) · [工作区路径检查](../../../src-gpui/src/main.rs)
 
 Linux 回放核对了菜单移动、来回拖动、取消释放、遮挡时的拖动以及活动仓库、Git 状态和稳定版数据库。Linux `make check`、GPUI 构建、Clippy 和测试通过。前端 417 项、Core 534 项、GPUI 36 项通过，2 项 Core 测试按配置跳过。macOS 和 Windows 桌面对照待执行。[拖动后](linux-repository-order/gpui-drag-order-swapped.png) · [Esc 取消](linux-repository-order/gpui-escape-cancels-drag.png) · [回放数据](linux-repository-order/result.json)
+
+## 第一百九十步 · 原版添加远程仓库基准
+
+在原版工作台中，右键 Remotes 标题可以打开添加表单。表单自动聚焦名称，输入 URL 后按 Enter 可以保存。Esc 取消后配置保持原样。Linux 回放使用本地裸仓库 URL，核对了新远程的名称和拉取 URL、其他仓库的配置、工作区引用，以及两个仓库的 HEAD、索引和工作树。[菜单](linux-add-remote-baseline/tauri-add-remote-cancel-menu.png) · [表单](linux-add-remote-baseline/tauri-add-remote-fields.png) · [保存](linux-add-remote-baseline/tauri-remote-config-saved.png) · [回放数据](linux-add-remote-baseline/result.json)
