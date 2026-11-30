@@ -1317,3 +1317,13 @@ Linux 1200 × 920 回放在原版和 GPUI 验证快捷键、Esc、切库搜索�
 设置入口、替代快捷键和 AI 动作及脱敏预览继续补齐。布局、动效、中文输入法和 macOS、Windows 快捷键实机对照在后续验收。
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、510 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
+
+## 第一百六十九步 · 独立可写的 GPUI 预览档案
+
+`gitwave-gpui --preview-profile` 从平台本地数据目录下的 `GitWave-GPUI-Preview/state.db` 启动。工作区和应用设置共用原有 SQLite schema、WAL、迁移及写入设置。带数据库路径的入口继续使用只读工作区和内存应用设置。独立档案为应用菜单及工作区管理提供持久化后端。[预览档案入口](../../../src-gpui/src/main.rs) · [隔离校验](../../../src-gpui/src/data.rs) · [共享 SQLite 初始化](../../../src-tauri/core/src/infrastructure/persistence/sqlite.rs)
+
+目录创建前后校验实际路径，防止稳定版目录与预览目录指到同一位置。预览工作区库与偏好库都核对主文件和 SQLite sidecar，覆盖稳定版及传入数据库的词法和实际路径。Unix 用文件元数据比较身份，避免对活动 SQLite 文件的锁产生影响。发现偏好路径冲突时，装载独立档案并在内存中保留当次偏好。
+
+Linux 1200 × 920 回放验证首次启动创建独立空档案，夹具写入的工作区和应用设置跨进程保留，位置参数继续展示原数据副本。另将预览偏好文件硬链接到稳定数据库，应用检测冲突后仍能显示独立工作区。各轮验证在临时目录内执行，稳定数据库和输入副本的校验值一致。macOS、Windows 的实际应用数据路径和旧数据导入留待实机迁移验收。[首次启动](linux-private-preview-profile/gpui-profile-empty-workspaces.png) · [重启恢复](linux-private-preview-profile/gpui-profile-reopened-workspaces.png) · [偏好别名回放](linux-private-preview-profile/gpui-layout-alias-workspaces.png) · [回放数据](linux-private-preview-profile/result.json)
+
+Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、510 项 Core 测试和 32 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。

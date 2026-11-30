@@ -469,16 +469,21 @@ impl Render for Workbench {
 
 fn main() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
-    let database = args
+    let target = args
         .next()
-        .map(PathBuf::from)
-        .context("Usage: gitwave-gpui <path-to-copied-state.db>")?;
+        .context("Usage: gitwave-gpui <path-to-copied-state.db> | --preview-profile")?;
     anyhow::ensure!(
         args.next().is_none(),
-        "Expected one Workspace database path"
+        "Expected one Workspace database path or --preview-profile"
     );
-    let catalog = data::open(&database)
-        .with_context(|| format!("Open Workspace database {}", database.display()))?;
+    let (catalog, database) = if target == "--preview-profile" {
+        data::open_profile().context("Open private GitWave preview profile")?
+    } else {
+        let database = PathBuf::from(target);
+        let catalog = data::open(&database)
+            .with_context(|| format!("Open Workspace database {}", database.display()))?;
+        (catalog, database)
+    };
     let prefs = preferences::Preferences::load(&database).unwrap_or_else(|error| {
         eprintln!("Open preview preferences: {error}");
         preferences::Preferences::default()

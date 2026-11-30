@@ -40,8 +40,12 @@ fn ensure_dir(dir: &Path) -> Result<()> {
 /// Open the SQLite database at `<state_dir>/state.db`, configuring WAL
 /// journal mode and foreign keys. Migrations are applied automatically.
 pub fn open() -> Result<Connection> {
-    let path = state_dir()?.join("state.db");
-    let conn = Connection::open(&path).map_err(map_sqlite_err)?;
+    open_at(&state_dir()?.join("state.db"))
+}
+
+/// Open a caller-selected state database using the normal GitWave schema and settings.
+pub fn open_at(path: &Path) -> Result<Connection> {
+    let conn = Connection::open(path).map_err(map_sqlite_err)?;
     // WAL allows multiple readers + one writer concurrently — important
     // for multi-Workspace scenarios where the SQLite connection may be
     // accessed from async tokio tasks.
@@ -55,7 +59,7 @@ pub fn open() -> Result<Connection> {
     conn.busy_timeout(std::time::Duration::from_secs(5))
         .map_err(map_sqlite_err)?;
     super::migrations::apply(&conn)?;
-    lock_down_db_files(&path);
+    lock_down_db_files(path);
     Ok(conn)
 }
 

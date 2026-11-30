@@ -1,5 +1,5 @@
 //! Private preview settings. Only this database receives UI preference writes.
-use crate::{external_tool_picker::Kind as ExternalTool, split::Divider};
+use crate::{data, external_tool_picker::Kind as ExternalTool, split::Divider};
 use anyhow::{Context as _, Result};
 use rusqlite::Connection;
 use std::{collections::HashMap, path::Path, sync::mpsc, thread};
@@ -38,15 +38,15 @@ impl Preferences {
         let dir = dirs::config_local_dir()
             .context("Locate preview preferences")?
             .join("GitWave-GPUI-Preview");
-        std::fs::create_dir_all(&dir)?;
-        Self::open(&dir.join("layout.db"), catalog)
+        Self::open(
+            &dir.join("layout.db"),
+            catalog,
+            Some(&data::stable_directory()?),
+        )
     }
 
-    fn open(path: &Path, catalog: &Path) -> Result<Self> {
-        anyhow::ensure!(
-            !path.try_exists()? || !same_file::is_same_file(path, catalog)?,
-            "The preview preferences file and supplied workspace database refer to the same file"
-        );
+    fn open(path: &Path, catalog: &Path, stable: Option<&Path>) -> Result<Self> {
+        data::prepare_private_database(path, stable, Some(catalog))?;
         let db = Connection::open(path)?;
         db.execute_batch(
             "CREATE TABLE IF NOT EXISTS splits(name TEXT PRIMARY KEY, ratio REAL NOT NULL);
@@ -187,8 +187,8 @@ mod tests {
         let original = std::fs::read(&catalog).unwrap();
         let alias = temp.path().join("layout.db");
         std::fs::hard_link(&catalog, &alias).unwrap();
-        assert!(Preferences::open(&catalog, &catalog).is_err());
-        assert!(Preferences::open(&alias, &catalog).is_err());
+        assert!(Preferences::open(&catalog, &catalog, None).is_err());
+        assert!(Preferences::open(&alias, &catalog, None).is_err());
         assert_eq!(std::fs::read(&catalog).unwrap(), original);
     }
 
@@ -205,7 +205,7 @@ mod tests {
         )
         .unwrap();
         drop(db);
-        let mut state = Preferences::open(&path, &catalog).unwrap();
+        let mut state = Preferences::open(&path, &catalog, None).unwrap();
         assert_eq!(state.ratios[&Divider::History], 72.);
         assert_eq!(state.last_workspace, None);
         assert_eq!(state.external_tool(ExternalTool::Terminal), None);
@@ -217,7 +217,7 @@ mod tests {
         state.remember_external_tool(ExternalTool::Editor, "vscode".to_owned());
         state.remember_external_tool(ExternalTool::Terminal, "konsole".to_owned());
         drop(state);
-        let mut next = Preferences::open(&path, &catalog).unwrap();
+        let mut next = Preferences::open(&path, &catalog, None).unwrap();
         assert_eq!(next.ratios[&Divider::Files], 35.);
         assert_eq!(next.last_workspace.as_deref(), Some("replay"));
         assert_eq!(next.last_repo("replay"), Some("beacon"));
@@ -227,11 +227,34 @@ mod tests {
         next.remember("empty", None);
         drop(next);
         assert_eq!(
-            Preferences::open(&path, &catalog)
+            Preferences::open(&path, &catalog, None)
                 .unwrap()
                 .last_workspace
                 .as_deref(),
             Some("empty")
         );
+    }
+
+    #[test]
+    fn opens_no_preferences_file_or_sidecar_that_aliases_stable_data() {
+        let root = tempfile::tempdir().unwrap();
+        let stable = root.path().join("GitWave");
+        std::fs::create_dir(&stable).unwrap();
+        let state = stable.join("state.db");
+        Connection::open(&state)
+            .unwrap()
+            .execute_batch("CREATE TABLE workspaces(id TEXT);")
+            .unwrap();
+        let before = std::fs::read(&state).unwrap();
+        let catalog = root.path().join("copied.db");
+        std::fs::File::create(&catalog).unwrap();
+        let layout = root.path().join("layout.db");
+        let journal = root.path().join("layout.db-journal");
+        for alias in [layout.clone(), journal] {
+            std::fs::hard_link(&state, &alias).unwrap();
+            assert!(Preferences::open(&layout, &catalog, Some(&stable)).is_err());
+            assert_eq!(std::fs::read(&state).unwrap(), before);
+            std::fs::remove_file(&alias).unwrap();
+        }
     }
 }

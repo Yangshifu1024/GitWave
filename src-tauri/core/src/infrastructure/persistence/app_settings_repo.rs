@@ -33,6 +33,13 @@ impl SqliteAppSettingsRepo {
         })
     }
 
+    /// Open application settings in a caller-selected GitWave state database.
+    pub fn open_at(path: &std::path::Path) -> Result<Self> {
+        Ok(Self {
+            conn: super::sqlite::open_at(path)?,
+        })
+    }
+
     /// In-memory store for the fallback path (disk state unavailable).
     pub fn open_in_memory() -> Result<Self> {
         let conn = Connection::open_in_memory().map_err(|e| {
