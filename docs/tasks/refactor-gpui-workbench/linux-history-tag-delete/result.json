@@ -1,0 +1,40 @@
+{
+  "platform": "Linux",
+  "client_size": [
+    1200,
+    920
+  ],
+  "tauri_baseline": "a9a71f62a3b30109906841fffe7035805f593e0b",
+  "scenarios": {
+    "tauri": {
+      "tag": {
+        "cancel_preserved_refs": true,
+        "deleted_selected_ref": true,
+        "commit_preserved": true
+      },
+      "preview_catalog_unchanged": true
+    },
+    "gpui": {
+      "tag": {
+        "cancel_preserved_refs": true,
+        "deleted_selected_ref": true,
+        "commit_preserved": true
+      },
+      "preview_catalog_unchanged": true
+    },
+    "retry": {
+      "tag": {
+        "cancel_preserved_refs": true,
+        "deleted_selected_ref": true,
+        "commit_preserved": true
+      },
+      "retried_in_same_dialog": true,
+      "preview_catalog_unchanged": true
+    },
+    "stale": {
+      "stale_tag_rejected": true,
+      "externally_moved_tag_preserved": true,
+      "preview_catalog_unchanged": true
+    }
+  }
+}

@@ -1195,3 +1195,9 @@ Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端
 Linux 回放核对了两端的本地分支切换、祖先分支 Merge 预检和三类引用的完整剪贴板内容。通过远程标签 Checkout 的两端均创建了指向同一 OID 的本地 `inspect`，并跟踪 `demo/inspect`。两端均可从 `+N` 列表打开隐藏分支的菜单，提交详情中的标签继续用于展示。GPUI 从 `+N` 打开右键菜单时会先关闭列表，原版保留列表和菜单的嵌套。三个删除入口和菜单几何对齐仍待补齐。[原版展开列表](linux-history-ref-menus/tauri-all-refs-menu.png) · [GPUI 展开列表入口](linux-history-ref-menus/gpui-all-refs-menu.png) · [双端回放数据](linux-history-ref-menus/result.json)
 
 Linux `make check`、GPUI 格式检查、构建和 Clippy 通过。417 项前端测试、496 项 Core 测试和 27 项 GPUI 测试通过，2 项 Core 测试按项目配置跳过。
+
+## 第一百五十五步 · 从 History 删除标签
+
+图谱标签菜单增加 Delete Tag，打开独立确认框。准备时根据图谱显示的提交选择标签，确认后按记录的 Git 引用删除。并发写入时禁用确认，Git 锁冲突可在同一窗口重试。标签被外部改指后，旧确认会过期并保留新引用。[确认框](linux-history-tag-delete/gpui-delete-dialog.png) · [Git 锁重试](linux-history-tag-delete/gpui-retry-dialog.png) · [过期提示](linux-history-tag-delete/gpui-stale-tag.png)
+
+Linux 两端均通过 Esc 取消和确认删除。回放核对目标引用、原提交、HEAD、index 和工作树，并验证 GPUI 的锁冲突重试和标签改指。Linux `make check`、GPUI 格式检查、构建和 Clippy 通过，共通过 417 项前端测试、496 项 Core 测试和 27 项 GPUI 测试，另有 2 项 Core 测试按项目配置跳过。本地分支与远程分支删除入口待补齐。[原版确认框](linux-history-tag-delete/tauri-delete-dialog.png) · [双端回放数据](linux-history-tag-delete/result.json)

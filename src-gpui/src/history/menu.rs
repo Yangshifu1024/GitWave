@@ -26,12 +26,13 @@ enum Action {
     RefCheckout,
     RefMerge,
     RefCopyName,
+    RefDeleteTag,
 }
 
 enum RefPopup {
     Local(context_menu::Menu<3>),
     Remote(context_menu::Menu<2>),
-    Tag(context_menu::Menu<1>),
+    Tag(context_menu::Menu<2>),
 }
 
 enum Popup {
@@ -260,7 +261,7 @@ impl History {
                     crate::ui::copy_and_report(copy_info, cx);
                 }
             }
-            Action::RefCheckout | Action::RefMerge | Action::RefCopyName => {
+            Action::RefCheckout | Action::RefMerge | Action::RefCopyName | Action::RefDeleteTag => {
                 if let Popup::Reference { reference, .. } = popup {
                     self.apply_ref_action(action, reference, sha, window, cx);
                 }
@@ -331,19 +332,24 @@ impl History {
             return;
         }
         let panel = owner.read(cx).branch_panel();
-        if matches!(action, Action::RefMerge) {
-            if reference.kind == CommitRefKind::LocalBranch && self.branch.is_some() {
+        match (action, reference.kind) {
+            (Action::RefDeleteTag, CommitRefKind::Tag) => {
+                panel.update(cx, |panel, cx| panel.open_tag_delete(name, sha, window, cx));
+            }
+            (Action::RefMerge, CommitRefKind::LocalBranch) if self.branch.is_some() => {
                 panel.update(cx, |panel, cx| panel.open_merge(name, sha, window, cx));
             }
-        } else {
-            let kind = match reference.kind {
-                CommitRefKind::LocalBranch => BranchKind::Local,
-                CommitRefKind::RemoteBranch => BranchKind::Remote,
-                CommitRefKind::Tag => return,
-            };
-            panel.update(cx, |panel, cx| {
-                panel.checkout(kind, name, DialogSource::History, Some(sha), window, cx);
-            });
+            (Action::RefCheckout, CommitRefKind::LocalBranch | CommitRefKind::RemoteBranch) => {
+                let kind = if reference.kind == CommitRefKind::LocalBranch {
+                    BranchKind::Local
+                } else {
+                    BranchKind::Remote
+                };
+                panel.update(cx, |panel, cx| {
+                    panel.checkout(kind, name, DialogSource::History, Some(sha), window, cx);
+                });
+            }
+            _ => {}
         }
     }
 
@@ -437,9 +443,24 @@ impl History {
                         close,
                         apply,
                     ),
-                    RefPopup::Tag(popup) => {
-                        popup.render("history-tag-ref-menu", label, [copy], close, apply)
-                    }
+                    RefPopup::Tag(popup) => popup.render(
+                        "history-tag-ref-menu",
+                        label,
+                        [
+                            context_menu::Item {
+                                action: Action::RefDeleteTag,
+                                label: locale::tag_message("menu", "delete").into(),
+                                icon: "trash",
+                                enabled: can_write,
+                                dangerous: true,
+                                disabled_hint: None,
+                                separator_before: false,
+                            },
+                            copy,
+                        ],
+                        close,
+                        apply,
+                    ),
                 }
             }
             Popup::History {

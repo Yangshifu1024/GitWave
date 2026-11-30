@@ -94,11 +94,15 @@ pub fn commit_message(section: &str, key: &str) -> &'static str {
         .expect("bundled commit message")
 }
 
-pub fn tag_delete(key: &str) -> &'static str {
+pub fn tag_message(section: &str, key: &str) -> &'static str {
     static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    TEXT.get_or_init(|| messages!("repo"))["repo"]["tags"]["deleteDialog"][key]
+    TEXT.get_or_init(|| messages!("repo"))["repo"]["tags"][section][key]
         .as_str()
-        .expect("bundled tag deletion message")
+        .expect("bundled tag message")
+}
+
+pub fn tag_delete(key: &str) -> &'static str {
+    tag_message("deleteDialog", key)
 }
 
 pub fn reflog(key: &str) -> &'static str {

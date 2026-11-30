@@ -39,6 +39,173 @@ enum Write {
     Delete(String),
 }
 
+struct HistoryDelete {
+    owner: WeakEntity<RepoView>,
+    target: Repository,
+    plan: Option<TagPlan>,
+    name: String,
+    open: bool,
+}
+
+impl HistoryDelete {
+    fn can_confirm(&self, cx: &App) -> bool {
+        self.open
+            && self.plan.is_some()
+            && self.owner.upgrade().is_some_and(|owner| {
+                let owner = owner.read(cx);
+                owner.shows_history() && owner.can_save_stash(cx)
+            })
+    }
+
+    fn close(&mut self) {
+        self.open = false;
+        self.plan = None;
+    }
+
+    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_confirm(cx)
+            || !self
+                .owner
+                .update(cx, |owner, cx| owner.begin_branch_metadata(cx))
+                .unwrap_or(false)
+        {
+            return;
+        }
+        let mut plan = self.plan.take().expect("prepared tag deletion");
+        let core = self.target.core.clone();
+        let owner = self.owner.clone();
+        let name = self.name.clone();
+        cx.notify();
+        let task = cx.background_executor().spawn(async move {
+            let result = delete_prepared(&core, &mut plan, &name);
+            (result, plan, name)
+        });
+        cx.spawn_in(window, async move |form, cx| {
+            let (result, plan, name) = task.await;
+            let active = owner
+                .update(cx, |owner, cx| {
+                    owner.finish_branch_metadata(result.is_ok(), cx);
+                    owner.is_active()
+                })
+                .unwrap_or(false);
+            _ = form.update_in(cx, |form, window, cx| {
+                if form.open {
+                    if result.is_ok()
+                        || result.as_ref().is_err_and(|error| {
+                            error.code() == gitwave_core::domain::error_codes::git::TAG_CHANGED
+                        })
+                    {
+                        form.close();
+                        window.close_dialog(cx);
+                    } else {
+                        form.plan = Some(plan);
+                    }
+                    cx.notify();
+                }
+            });
+            if active {
+                let message = match &result {
+                    Ok(()) => locale::interpolate(locale::tag_delete("deleted"), |key| {
+                        (key == "name").then_some(name.as_str())
+                    }),
+                    Err(error) => locale::app_error(error),
+                };
+                _ = cx.update(|_, cx| status::notice(message, result.is_ok(), cx));
+            }
+        })
+        .detach();
+    }
+}
+
+pub(crate) fn open_history_delete(
+    owner: Entity<RepoView>,
+    target: Repository,
+    plan: TagPlan,
+    name: String,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let description = locale::interpolate(locale::tag_delete("description"), |key| {
+        (key == "name").then_some(name.as_str())
+    });
+    let title_focus = cx.focus_handle();
+    let initial = title_focus.clone();
+    let cancel = cx.focus_handle();
+    let close = cx.focus_handle();
+    let confirm = cx.focus_handle();
+    let form = cx.new(|cx| {
+        cx.observe_in(
+            &owner,
+            window,
+            |form: &mut HistoryDelete, owner, window, cx| {
+                if form.open && !owner.read(cx).shows_history() {
+                    form.close();
+                    window.close_dialog(cx);
+                }
+                cx.notify();
+            },
+        )
+        .detach();
+        HistoryDelete {
+            owner: owner.downgrade(),
+            target,
+            plan: Some(plan),
+            name,
+            open: true,
+        }
+    });
+    window.open_dialog(cx, move |dialog, window, cx| {
+        let enter = form.clone();
+        let dismiss = form.clone();
+        let cancel_form = form.clone();
+        let confirm_form = form.clone();
+        let (cancel, close, confirm) = (cancel.clone(), close.clone(), confirm.clone());
+        let enabled = form.read(cx).can_confirm(cx);
+        shell(dialog, window)
+            .title(heading(
+                "history-tag-delete-title",
+                locale::tag_delete("title"),
+                &title_focus,
+                &close,
+            ))
+            .button_props(DialogButtonProps::default().on_ok({
+                let (cancel, close, confirm) = (cancel.clone(), close.clone(), confirm.clone());
+                move |_, window, cx| {
+                    if confirm.is_focused(window) {
+                        enter.update(cx, |form, cx| form.submit(window, cx));
+                        false
+                    } else {
+                        cancel.is_focused(window) || close.is_focused(window)
+                    }
+                }
+            }))
+            .on_close(move |_, _, cx| dismiss.update(cx, |form, _| form.close()))
+            .child(
+                div()
+                    .text_size(px(14.))
+                    .line_height(px(20.))
+                    .text_color(rgb(0x535359))
+                    .child(description.clone()),
+            )
+            .footer(footer(
+                ui::button(action("cancel"), true, move |_, window, cx| {
+                    cancel_form.update(cx, |form, _| form.close());
+                    window.close_dialog(cx);
+                })
+                .track_focus(&cancel),
+                ui::danger(ui::button(
+                    action("delete"),
+                    enabled,
+                    move |_, window, cx| {
+                        confirm_form.update(cx, |form, cx| form.submit(window, cx));
+                    },
+                ))
+                .track_focus(&confirm),
+            ))
+    });
+    initial.focus(window, cx);
+}
+
 struct Manager {
     owner: WeakEntity<RepoView>,
     target: Repository,

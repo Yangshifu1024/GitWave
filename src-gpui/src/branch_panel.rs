@@ -797,6 +797,42 @@ impl Panel {
         );
     }
 
+    pub(crate) fn open_tag_delete(
+        &mut self,
+        name: String,
+        tip: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let owner = self.owner.clone();
+        let destination = self.target.clone();
+        let expected = name.clone();
+        self.prepare_dialog(
+            DialogSource::History,
+            move |target| {
+                let plan = prepare_tags(&target.core, &target.workspace, &target.repo, &tip)?;
+                if plan.tags().iter().any(|tag| tag.name == expected) {
+                    Ok(plan)
+                } else {
+                    Err(gitwave_core::domain::error::AppError::version_conflict(
+                        gitwave_core::domain::error_codes::git::TAG_CHANGED,
+                        "The displayed tag changed. Select the tag again.",
+                    ))
+                }
+            },
+            move |plan, _, window, cx| {
+                if let Some(owner) = owner.upgrade().filter(|owner| {
+                    let owner = owner.read(cx);
+                    owner.shows_history() && owner.can_save_stash(cx)
+                }) {
+                    tag_manager::open_history_delete(owner, destination, plan, name, window, cx);
+                }
+            },
+            window,
+            cx,
+        );
+    }
+
     pub(crate) fn open_reset(
         &mut self,
         branch: String,
