@@ -134,7 +134,7 @@ pub(crate) fn open(
         })
         .detach();
     });
-    window.open_dialog(cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
         let cancel = settings.clone();
         ui::dialog_surface(
             dialog

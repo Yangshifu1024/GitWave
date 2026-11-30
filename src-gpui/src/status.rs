@@ -379,7 +379,7 @@ pub fn footer(branch: Option<&str>, cx: &App) -> impl IntoElement + use<> {
                     let close_focus = cx.focus_handle();
                     let entry_focus = cx.focus_handle();
                     let header_focus = entry_focus.clone();
-                    window.open_dialog(cx, move |dialog, window, cx| {
+                    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
                         history_dialog(
                             dialog,
                             log_title,

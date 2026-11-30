@@ -1615,3 +1615,7 @@ Linux 回放使用环回代理让发布清单请求失败。启动检查失败�
 File → Check for Updates 打开 Settings → General 并发起检查，General 的按钮复用同一检查状态。macOS 应用菜单也登记了该动作。HTTPS 请求使用系统信任根、现有代理配置与 15 秒超时，限制清单大小，按 SemVer 比较版本。检查完成后可重试，关闭并重开 Settings 保留本次进程的结果。有较新版本时提供官方 Releases 页面入口。启动自动检查、更新弹窗与签名安装留待后续。[检查器](../../../src-gpui/src/update_check.rs) · [设置](../../../src-gpui/src/settings.rs)
 
 Linux 回放使用实际发布清单确认 v0.12.2 显示已是最新版，并用环回代理验证检查中、连接失败、重开保留状态和再次请求。较新、较旧、预发布、构建元数据及无效版本由测试覆盖。Linux `make check`、GPUI 构建、Clippy 和 39 项测试通过。macOS 和 Windows 桌面回放待执行。[已是最新版](linux-update-check/gpui-current-version.png) · [检查中](linux-update-check/gpui-manual-checking.png) · [失败](linux-update-check/gpui-inline-error.png) · [重开](linux-update-check/gpui-reopened-error.png) · [重试](linux-update-check/gpui-retry-checking.png) · [成功回放数据](linux-update-check/current-result.json) · [失败回放数据](linux-update-check/result.json)
+
+## 第二百一十三步 · GPUI 对话框 Fade 入场
+
+全部 39 处应用内对话框入口通过同一函数选用 GPUI Kit 的 `DialogEntrance::Fade`，覆盖设置、命令面板、表单、提示和确认框。Kit 默认使用 180 毫秒过渡，退出沿用同一过渡，减少动态效果时直接显示。Linux 逐帧回放在 Settings 和命令面板采到了最终位置上的中间透明度帧，Esc 关闭正常。未提交改动退出回放、Linux `make check`、GPUI 构建、Clippy 和 39 项测试通过。[统一入口](../../../src-gpui/src/ui.rs) · [Settings](linux-dialog-fade/settings-entrance.png) · [命令面板](linux-dialog-fade/command-palette-entrance.png) · [回放数据](linux-dialog-fade/result.json)

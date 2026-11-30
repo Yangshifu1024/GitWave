@@ -44,7 +44,7 @@ pub(crate) fn open(owner: Entity<RepoView>, plan: ResetPlan, window: &mut Window
             confirm,
         }
     });
-    window.open_dialog(cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
         let enter = form.clone();
         let cancel = form.clone();
         let dismissed = form.clone();

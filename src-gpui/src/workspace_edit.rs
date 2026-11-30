@@ -227,7 +227,7 @@ fn open(owner: &Entity<Workbench>, edit: Edit, window: &mut Window, cx: &mut App
     let form = cx.new(|cx| Form::new(core, owner.downgrade(), edit, window, cx));
     let focus = form.read(cx).input.read(cx).focus_handle(cx);
     let first = Cell::new(true);
-    window.open_dialog(cx, move |dialog, window, cx| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         if first.replace(false) {
             focus.focus(window, cx);
         }

@@ -123,7 +123,7 @@ pub fn open(
     } else {
         cancel.clone()
     };
-    window.open_dialog(cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
         let cancel = cancel.clone();
         let confirm = confirm.clone();
         let close = close.clone();

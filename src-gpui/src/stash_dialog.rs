@@ -68,7 +68,7 @@ pub fn open(target: WeakEntity<RepoView>, draft: Entity<Draft>, window: &mut Win
     });
     draft.update(cx, |draft, _| draft.form = Some(form.downgrade()));
     let initial = form.read(cx).input.read(cx).focus_handle(cx);
-    window.open_dialog(cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
         let submit = form.clone();
         let dismissed = form.clone();
         let (cancel, save, close) = (cancel.clone(), save.clone(), close.clone());

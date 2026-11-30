@@ -71,7 +71,7 @@ pub fn toolbar(
 }
 
 fn dialog<V: Render>(window: &mut Window, cx: &mut App, title: &'static str, panel: Entity<V>) {
-    window.open_dialog(cx, move |d, window, _| {
+    crate::ui::open_dialog(window, cx, move |d, window, _| {
         dialog_surface(d, window, title, 0.92, 1200., panel.clone())
     });
 }

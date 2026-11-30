@@ -3,13 +3,24 @@ use gpui_kit::{
     base::Button,
     component::{
         WindowExt,
-        dialog::{Dialog, DialogButtonProps},
+        dialog::{Dialog, DialogButtonProps, DialogEntrance},
     },
     prelude::*,
     *,
 };
 
 const LOOKUP_DIALOG: &str = "GitWaveLookup";
+
+/// Open an application dialog with the workbench's common fade transition.
+pub(crate) fn open_dialog(
+    window: &mut Window,
+    cx: &mut App,
+    build: impl Fn(Dialog, &mut Window, &mut App) -> Dialog + 'static,
+) {
+    window.open_dialog(cx, move |dialog, window, cx| {
+        build(dialog, window, cx).entrance(DialogEntrance::Fade)
+    });
+}
 
 pub fn copy_and_report(text: String, cx: &mut App) {
     cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
@@ -281,7 +292,7 @@ fn open_alert(
     let initial = header_focus.clone();
     let fill_footer = title.is_some();
     let title = title.unwrap_or_else(|| "Error".into());
-    window.open_dialog(cx, move |dialog, window, _| {
+    open_dialog(window, cx, move |dialog, window, _| {
         let close = close_focus.clone();
         let ok = ok_focus.clone();
         let owner = owner.clone();

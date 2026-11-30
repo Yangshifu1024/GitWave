@@ -15,7 +15,7 @@ pub fn open(target: Repository, owner: WeakEntity<History>, window: &mut Window,
     let search = cx.new(|cx| Search::new(target, owner, window, cx));
     let focus = search.read(cx).input.read(cx).focus_handle(cx);
     let first = Cell::new(true);
-    window.open_dialog(cx, move |d, w, cx| {
+    crate::ui::open_dialog(window, cx, move |d, w, cx| {
         if first.replace(false) {
             focus.focus(w, cx);
         }

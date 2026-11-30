@@ -172,7 +172,7 @@ pub(super) fn confirm_close(panel: Entity<Panel>, window: &mut Window, cx: &mut 
         .detach();
         false
     });
-    window.open_dialog(cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
         let click = panel.clone();
         let keys = panel.clone();
         let on_close = confirmation.clone();

@@ -196,7 +196,7 @@ pub fn column(refs: Option<&Rc<GraphRefs>>, head: bool, open: &OnContextMenu) ->
                 let refs = refs.clone();
                 let title = title.clone();
                 let open = open.clone();
-                w.open_dialog(cx, move |d, w, _| {
+                crate::ui::open_dialog(w, cx, move |d, w, _| {
                     let parent = open.clone();
                     let from_dialog: OnContextMenu = Rc::new(move |reference, origin, w, cx| {
                         w.close_dialog(cx);

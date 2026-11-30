@@ -56,7 +56,7 @@ pub fn open(
             stash,
         }
     });
-    window.open_dialog(cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
         let key_handler = form.clone();
         let dismissed = form.clone();
         let cancel_handler = form.clone();

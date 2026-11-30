@@ -60,7 +60,7 @@ pub fn open(
         view.load(cx);
         view
     });
-    window.open_dialog(cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
         let close_focus = close.clone();
         let dismissed = detail.clone();
         let panel = panel.clone();

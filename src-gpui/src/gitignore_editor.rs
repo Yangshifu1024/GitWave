@@ -58,7 +58,7 @@ pub fn open(repo: Repository, owner: WeakEntity<RepoView>, window: &mut Window, 
 
     let initial = heading.clone();
     let title = locale::gitignore("title");
-    window.open_dialog(cx, move |dialog, window, cx| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         let panel = editor.read(cx);
         let ready = panel.loaded && !panel.saving;
         let saving = panel.saving;

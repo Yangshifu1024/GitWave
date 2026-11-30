@@ -246,7 +246,7 @@ fn open_preview(panel: Entity<Panel>, scope: Scope, window: &mut Window, cx: &mu
 
     let title = locale::ai_preview("open");
     let view = dialog.clone();
-    window.open_dialog(cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
         let keys = view.clone();
         let on_close = view.clone();
         let next_focus = view.clone();

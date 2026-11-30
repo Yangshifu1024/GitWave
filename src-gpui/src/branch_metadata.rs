@@ -320,7 +320,7 @@ pub fn open(panel: &Entity<Panel>, plan: Plan, window: &mut Window, cx: &mut App
         Field::Name { input, .. } => input.read(cx).focus_handle(cx),
         Field::Tracking { .. } | Field::Delete { .. } => heading.clone(),
     };
-    window.open_dialog(cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
         let enter = form.clone();
         let dismissed = form.clone();
         dialog

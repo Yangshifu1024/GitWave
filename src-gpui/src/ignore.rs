@@ -124,7 +124,7 @@ pub fn confirm(
         selected: 0,
     });
 
-    window.open_dialog(cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
         let keys = (close.clone(), cancel.clone(), add.clone());
         let click_submit = submit.clone();
         let key_submit = submit.clone();

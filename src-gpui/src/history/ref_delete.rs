@@ -278,7 +278,7 @@ pub(crate) fn open(
             open: true,
         }
     });
-    window.open_dialog(cx, move |dialog, window, cx| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         let enter = form.clone();
         let dismiss = form.clone();
         let cancel_form = form.clone();

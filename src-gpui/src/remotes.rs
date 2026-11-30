@@ -355,7 +355,7 @@ fn open_form(
     });
 
     let first = Cell::new(true);
-    window.open_dialog(cx, move |dialog, window, cx| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         if first.replace(false)
             && let Some(focus) = &focus
         {

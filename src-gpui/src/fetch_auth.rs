@@ -87,7 +87,7 @@ pub(crate) fn open(
     let initial = form.read(cx).username.read(cx).focus_handle(cx);
     let prompt = Prompt(form.clone());
     let title = text("title");
-    window.open_dialog(cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
         let submit = form.clone();
         let dismissed = form.clone();
         let (close_focus, cancel_focus, save_focus) = (close.clone(), cancel.clone(), save.clone());

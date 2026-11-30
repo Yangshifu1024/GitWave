@@ -45,7 +45,7 @@ pub(crate) fn open(
     let result = palette.downgrade();
     let focus = palette.read(cx).input.read(cx).focus_handle(cx);
     let first = Cell::new(true);
-    window.open_dialog(cx, move |dialog, window, cx| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         if first.replace(false) {
             focus.focus(window, cx);
         }

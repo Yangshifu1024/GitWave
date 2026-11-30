@@ -47,7 +47,7 @@ pub(crate) fn open(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App)
     owner.update(cx, |owner, cx| owner.close_workspace_menu(window, cx));
     let form = cx.new(|cx| Form::new(owner.downgrade(), core, id, window, cx));
     let initial = form.read(cx).url.read(cx).focus_handle(cx);
-    window.open_dialog(cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
         let cancel = form.clone();
         let dismissed = form.clone();
         let close = form.clone();

@@ -45,7 +45,7 @@ pub(crate) fn open(database: &Path, window: &mut Window, cx: &mut App) {
         error: None,
         opening: false,
     });
-    window.open_dialog(cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
         ui::dialog_surface(
             dialog.on_ok(|_, _, _| false).overlay_closable(true),
             window,

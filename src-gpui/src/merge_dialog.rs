@@ -72,7 +72,7 @@ pub(crate) fn open(
         }
     });
     let form = state.clone();
-    window.open_dialog(cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
         let submitted = form.clone();
         let closed = form.clone();
         let (cancel, confirm, close) = (cancel.clone(), confirm.clone(), close.clone());

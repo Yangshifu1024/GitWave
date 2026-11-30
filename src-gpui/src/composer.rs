@@ -179,7 +179,7 @@ pub fn confirm_amend(
     let amend = cx.focus_handle();
     let confirm = Rc::new(confirm);
     let title = text("amend", "title");
-    window.open_dialog(cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
         let (close_key, cancel_key, amend_key) = (close.clone(), cancel.clone(), amend.clone());
         let pointer_confirm = confirm.clone();
         let keyboard_confirm = confirm.clone();

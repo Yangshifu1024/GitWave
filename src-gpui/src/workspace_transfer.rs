@@ -61,7 +61,7 @@ fn open(
         cx.new(|cx| Transfer::new(owner.downgrade(), core, request, initial, window, cx));
     let focus = transfer.read(cx).input.read(cx).focus_handle(cx);
     let first = Cell::new(true);
-    window.open_dialog(cx, move |dialog, window, cx| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         if first.replace(false) {
             focus.focus(window, cx);
         }

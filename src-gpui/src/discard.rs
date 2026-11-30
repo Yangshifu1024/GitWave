@@ -234,7 +234,7 @@ pub fn confirm(
     let cancel = cx.focus_handle();
     let discard = cx.focus_handle();
     let submit = Rc::new(submit);
-    window.open_dialog(cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
         let close_key = close.clone();
         let cancel_key = cancel.clone();
         let discard_key = discard.clone();

@@ -58,7 +58,7 @@ pub fn open(
     let initial = cx.focus_handle();
     let head = initial.clone();
     let close = cx.focus_handle();
-    window.open_dialog(cx, move |dialog, window, cx| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         let can_close = !panel.read(cx).applying;
         let close_focus = close.clone();
         let pointer_panel = panel.clone();

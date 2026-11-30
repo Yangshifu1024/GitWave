@@ -92,7 +92,7 @@ pub(crate) fn open_branch(
             request: Some(request),
         }
     });
-    window.open_dialog(cx, move |dialog, window, cx| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         let keyboard = form.clone();
         let closed = form.clone();
         let cancelled = form.clone();
@@ -194,7 +194,7 @@ pub fn open(
     });
     let initial = heading.clone();
     let form = state.clone();
-    window.open_dialog(cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
         let accepted = form.clone();
         let dismissed = form.clone();
         let (close, cancel, confirm) = (close.clone(), cancel.clone(), confirm.clone());

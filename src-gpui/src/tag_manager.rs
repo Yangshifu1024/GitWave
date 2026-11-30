@@ -159,7 +159,7 @@ pub(crate) fn open(
     let state = form.read(cx);
     let initial = state.name.read(cx).focus_handle(cx);
     state.scroll.scroll_to_item(1);
-    window.open_dialog(cx, move |dialog, window, cx| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         let state = form.read(cx);
         let dismiss = form.clone();
         let enter = form.clone();
@@ -261,7 +261,7 @@ impl Manager {
         let description = locale::tag_delete("description").replace("{{name}}", &name);
         self.pending = Some(name);
         let form = cx.entity();
-        window.open_dialog(cx, move |dialog, window, cx| {
+        crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
             let state = form.read(cx);
             let enter = form.clone();
             let dismissed = form.clone();
