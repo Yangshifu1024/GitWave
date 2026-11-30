@@ -1,0 +1,9 @@
+{
+  "linux_client_decoration_active": true,
+  "file_menu_clickable": true,
+  "double_click_maximizes_and_restores": true,
+  "maximize_and_restore_buttons_work": true,
+  "drag_area_moves_window": true,
+  "minimize_button_works": true,
+  "close_button_exits_clean_workbench": true
+}

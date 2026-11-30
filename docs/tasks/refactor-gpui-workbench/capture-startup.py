@@ -139,10 +139,12 @@ def window_image(handle):
     def field(label):
         return int(re.search(rf"{label}:\s*(-?\d+)", geometry).group(1))
 
+    from workspace_menu_replay import linux_client_insets
+
     x, y = field("Absolute upper-left X"), field("Absolute upper-left Y")
-    return ImageGrab.grab((x, y, x + field("Width"), y + field("Height"))).convert(
-        "RGB"
-    )
+    left, right, top, bottom = linux_client_insets(handle)
+    bounds = (x + left, y + top, x + field("Width") - right, y + field("Height") - bottom)
+    return ImageGrab.grab(bounds).convert("RGB")
 
 
 def capture(command, target, interaction=None):

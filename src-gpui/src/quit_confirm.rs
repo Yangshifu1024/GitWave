@@ -17,6 +17,14 @@ use std::{
 
 actions!(quit_confirm, [Request]);
 
+pub(crate) fn defer_request(owner: WeakEntity<Workbench>, window: &mut Window, cx: &mut App) {
+    window.defer(cx, move |window, cx| {
+        if let Some(owner) = owner.upgrade() {
+            request(&owner, window, cx);
+        }
+    });
+}
+
 pub(crate) fn request(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {
     owner.update(cx, |view, cx| {
         // Other forms may close the top dialog after an asynchronous write.

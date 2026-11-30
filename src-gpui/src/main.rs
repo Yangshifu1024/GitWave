@@ -65,7 +65,7 @@ use data::Catalog;
 use external_tool_picker::{Kind as ExternalTool, Picker};
 use gitwave_core::domain::workspace::{RenamedWorkspace, RepoRef, RepoStatus, Workspace};
 use gpui_kit::{
-    component::{WindowExt, tooltip::Tooltip},
+    component::{TitleBar, WindowExt, tooltip::Tooltip},
     prelude::*,
     *,
 };
@@ -562,7 +562,7 @@ fn toolbar_button(
         .hover(|button| button.bg(rgb(0xdfdfdf)).text_color(rgb(0x1b1b1d)))
         .focus_visible(|button| button.bg(rgb(0xdbeaf7)))
         .child(history::icon(glyph, 14.))
-        .child(label)
+        .when(!label.is_empty(), |button| button.child(label))
 }
 
 fn sync_count(count: u32) -> Div {
@@ -593,14 +593,13 @@ impl Render for Workbench {
             || !active
                 .as_ref()
                 .is_some_and(|view| view.read(cx).can_sync_branch());
-        let toolbar = div()
-            .h(px(40.))
+        let compact_toolbar = window.viewport_size().width <= px(1140.);
+        let menu_tools = div()
+            .min_w_0()
             .flex()
             .items_center()
-            .px_2()
-            .flex_none()
-            .border_b_1()
-            .border_color(rgb(0xdbdbdd))
+            .occlude()
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .when(!cfg!(target_os = "macos"), |bar| {
                 bar.child(workspace_edit::file_menu(&self.file_action_focus))
             })
@@ -614,7 +613,7 @@ impl Render for Workbench {
                     self.workspace.is_some(),
                 ))
             })
-            .child(self.workspace_menu(window, cx))
+            .child(self.workspace_menu(window, cx, compact_toolbar))
             .child(
                 div()
                     .id("open-files-tooltip")
@@ -625,7 +624,11 @@ impl Render for Workbench {
                     .child(
                         toolbar_button(
                             "open-files",
-                            locale::workspace("openFileManager.label"),
+                            if compact_toolbar {
+                                ""
+                            } else {
+                                locale::workspace("openFileManager.label")
+                            },
                             "folder-open",
                             files_target.is_none(),
                         )
@@ -644,8 +647,13 @@ impl Render for Workbench {
                         .iter()
                         .map(|picker| Picker::render(picker, active.as_ref(), cx)),
                 ),
-            )
-            .child(div().flex_1())
+            );
+        let repo_tools = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .occlude()
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .child(
                 toolbar_button(
                     "stash",
@@ -696,7 +704,7 @@ impl Render for Workbench {
                             "arrow-down",
                             branch_sync_disabled,
                         )
-                        .w(px(102.))
+                        .w(px(if compact_toolbar { 66. } else { 102. }))
                         .border_l_1()
                         .border_color(rgb(0xdbdbdd))
                         .child(sync_count(behind))
@@ -713,7 +721,7 @@ impl Render for Workbench {
                             "arrow-up",
                             branch_sync_disabled,
                         )
-                        .w(px(108.))
+                        .w(px(if compact_toolbar { 68. } else { 108. }))
                         .rounded_r(px(6.))
                         .border_l_1()
                         .border_color(rgb(0xdbdbdd))
@@ -725,6 +733,36 @@ impl Render for Workbench {
                         }),
                     ),
             );
+        let toolbar = div()
+            .size_full()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .px_2()
+            .child(menu_tools)
+            .child(div().flex_1())
+            .child(repo_tools);
+        let close_owner = cx.entity().downgrade();
+        let title_bar = if window.is_fullscreen() {
+            div()
+                .h(px(40.))
+                .flex_none()
+                .border_b_1()
+                .border_color(rgb(0xdbdbdd))
+                .child(toolbar)
+                .into_any_element()
+        } else {
+            TitleBar::new()
+                .h(px(40.))
+                .pl(px(if cfg!(target_os = "macos") { 70. } else { 0. }))
+                .bg(rgb(0xececee))
+                .border_color(rgb(0xdbdbdd))
+                .on_close_window(move |_, window, cx| {
+                    quit_confirm::defer_request(close_owner.clone(), window, cx);
+                })
+                .child(toolbar)
+                .into_any_element()
+        };
         let tabs = self.workspace.map(|_| self.repo_tabs(window, cx));
         let merge_banner = active
             .as_ref()
@@ -784,7 +822,7 @@ impl Render for Workbench {
             .text_left()
             .text_size(px(12.))
             .text_color(rgb(0x1b1b1d))
-            .child(toolbar)
+            .child(title_bar)
             .children(merge_banner)
             .children(rebase_controls)
             .children(tabs)
@@ -878,10 +916,12 @@ fn main() -> Result<()> {
                 window_min_size: Some(size(px(1024.), px(768.))),
                 titlebar: Some(TitlebarOptions {
                     title: Some("GitWave · GPUI Preview".into()),
-                    ..Default::default()
+                    traffic_light_position: Some(point(px(14.), px(10.))),
+                    ..TitleBar::title_bar_options()
                 }),
+                window_decorations: Some(WindowDecorations::Client),
                 app_id: Some("desktop.gitwave.work.gpui-preview".into()),
-                ..Default::default()
+                ..TitleBar::window_options()
             };
             gpui_kit::open_window(options, cx, |window, cx| {
                 let layout = cx.new(|_| split::Layout {
@@ -960,12 +1000,7 @@ fn main() -> Result<()> {
                 );
                 let owner = workbench.downgrade();
                 window.on_window_should_close(cx, move |window, cx| {
-                    let owner = owner.clone();
-                    window.defer(cx, move |window, cx| {
-                        if let Some(owner) = owner.upgrade() {
-                            quit_confirm::request(&owner, window, cx);
-                        }
-                    });
+                    quit_confirm::defer_request(owner.clone(), window, cx);
                     false
                 });
                 register_workbench_action::<workspace_edit::NewWorkspace>(

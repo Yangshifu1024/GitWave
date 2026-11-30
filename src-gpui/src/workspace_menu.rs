@@ -219,6 +219,7 @@ impl Workbench {
         &self,
         w: &Window,
         cx: &Context<Self>,
+        compact: bool,
     ) -> impl IntoElement + use<> {
         let text = self
             .workspace
@@ -249,7 +250,12 @@ impl Workbench {
             .when(open, |d| d.bg(rgb(0xdfdfdf)))
             .focus_visible(|d| d.border_color(rgb(0x0485f7)))
             .child(icon("folder-git-2", 14.))
-            .child(div().max_w(px(180.)).truncate().child(text.clone()))
+            .child(
+                div()
+                    .max_w(px(if compact { 96. } else { 180. }))
+                    .truncate()
+                    .child(text.clone()),
+            )
             .child(div().opacity(0.7).child(icon("chevron-down", 12.)))
             .capture_key_down(cx.listener(Self::menu_key))
             .on_click(cx.listener(|v, _, w, cx| {

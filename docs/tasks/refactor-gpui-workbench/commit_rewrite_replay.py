@@ -69,7 +69,7 @@ def replay(handle, pid, screenshot, capture, *, atlas, result):
             lambda intensity: 255 if intensity > 144 else 0
         ).getbbox()
         scale_to_mac = (right - left) / mac_width
-        return round(mac_width), round((bottom - top) / scale_to_mac) - (0 if baseline else 28)
+        return round(mac_width), round((bottom - top) / scale_to_mac)
 
     def wait(stage, predicate):
         deadline = time.monotonic() + 18

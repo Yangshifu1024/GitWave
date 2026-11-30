@@ -12,6 +12,15 @@ from pathlib import Path
 from PIL import ImageChops, ImageOps
 
 
+def linux_client_insets(handle):
+    """GTK frame extents include the shadow outside the app's content."""
+    result = subprocess.run(
+        ["xprop", "-id", handle, "_GTK_FRAME_EXTENTS"], capture_output=True, text=True,
+    )
+    values = re.search(r"=\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+)", result.stdout)
+    return tuple(map(int, values.groups())) if values else (0, 0, 0, 0)
+
+
 def controls(handle, pid, baseline, *, footer_x=100):
     # Positions inside the workbench, in logical pixels before the OS title bar.
     workbench_points = {
@@ -30,11 +39,13 @@ def controls(handle, pid, baseline, *, footer_x=100):
 
         def point_at(target="workspace", *, activate, shift=False, right=False):
             x, y = coordinates(target, (345 if baseline else 65, 20))
+            left, _, top, bottom = linux_client_insets(handle)
+            x, y = x + left, y + top
             if target == "footer":
                 geometry = subprocess.check_output(
                     ["xdotool", "getwindowgeometry", "--shell", handle], text=True
                 )
-                x, y = footer_x, int(re.search(r"^HEIGHT=(\d+)$", geometry, re.M)[1]) - 16
+                x, y = footer_x + left, int(re.search(r"^HEIGHT=(\d+)$", geometry, re.M)[1]) - bottom - 16
             subprocess.run(
                 ["xdotool", "mousemove", "--window", handle, str(x), str(y)],
                 check=True,
@@ -177,10 +188,9 @@ def controls(handle, pid, baseline, *, footer_x=100):
                 point = (bounds["X"] + footer_x, bounds["Y"] + bounds["Height"] - 16)
             elif isinstance(target, tuple) or target in workbench_points:
                 x, y = coordinates(target, (0, 0))
-                point = (bounds["X"] + x, bounds["Y"] + y + (0 if baseline else 28))
+                point = (bounds["X"] + x, bounds["Y"] + y)
             else:
-                point = (bounds["X"] + (120 if baseline else 65),
-                         bounds["Y"] + (18 if baseline else 48))
+                point = (bounds["X"] + (120 if baseline else 130), bounds["Y"] + 18)
             if target == "footer":
                 display = Quartz.CGDisplayBounds(Quartz.CGMainDisplayID())
                 print(f"Footer point={point}, window={dict(bounds)}, display={display}", flush=True)
@@ -268,8 +278,6 @@ def workbench_crop(frame, bounds, *, baseline, mac_width, scale):
     if mac_width:
         x, y, right, _ = frame.convert("L").point(lambda value: 255 if value > 144 else 0).getbbox()
         scale = (right - x) / mac_width
-        if not baseline:
-            y += round(28 * scale)
     return frame.crop(tuple(origin + round(value * scale)
                             for origin, value in zip((x, y, x, y), bounds)))
 
@@ -293,8 +301,8 @@ def menu_region(image, baseline, mac_window_width=None, toolbar=False, rows=1):
         if bounds:
             x, y, right, _ = bounds
             scale = (right - x) / mac_window_width
-            left = 80 if baseline else 8
-            top = 0 if baseline else 28
+            left = 78
+            top = 0
             offsets = ((left, top, left + 145, top + 37) if toolbar
                        else (left + 5, top + 44, left + 195, top + 119 + (rows - 1) * 38))
             return image.crop(tuple(round(origin + v * scale)

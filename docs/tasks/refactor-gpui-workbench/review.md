@@ -1641,3 +1641,9 @@ Linux 隔离回放通过环回 HTTPS 响应提供 v0.12.3 测试清单。原版�
 启动和手动检查发现新版本时，GPUI 显示当前与目标版本、发布说明、Later 和 Open Releases Page。使用固定的官方仓库路径打开相应版本说明或最新发布页。Settings → General 的 View update 使用缓存结果。其他对话框打开时保留待显示提示，Settings 在 General 可见且写入完成时允许提示。[检查与提示](../../../src-gpui/src/update_check.rs) · [设置入口](../../../src-gpui/src/settings.rs)
 
 Linux 使用隔离 HTTPS 清单通过启动提示、键盘 Enter 激活 Later、Settings 重开、官方链接派发、Esc 回到 Settings、手动检查及 Network 切回 General 后补发提示。另验证启动检查完成时保留已有 About，关闭 About 后显示待处理提示。GPUI 构建、格式检查、Clippy、40 项 GPUI 测试及 Linux `make check` 通过。签名安装和 macOS、Windows 桌面回放待执行。[启动提示](linux-update-available/gpui-startup-update-dialog.png) · [设置重开](linux-update-available/gpui-reopened-update-dialog.png) · [手动检查](linux-update-available/gpui-manual-check-update-dialog.png) · [About 后显示](linux-update-available/gpui-pending-update-after-about.png) · [主回放数据](linux-update-available/result.json) · [已有弹窗回放数据](linux-update-available/existing-dialog-result.json)
+
+## 第二百一十八步 · GPUI 自绘标题栏
+
+工作台改用 GPUI Kit 的客户端标题栏，把菜单和仓库操作按钮放入同一条 40 px 顶栏。菜单和工具组承担各自的点击命中，中央留白可拖动。窄窗收起 Files 文字并压缩操作组和工作区名称。Linux 自绘关闭按钮与系统关闭请求共用未提交改动守卫。macOS 左侧为系统红黄绿按钮保留位置。桌面回放工具按客户端边界计算截图和鼠标坐标。[标题栏](../../../src-gpui/src/main.rs) · [退出守卫](../../../src-gpui/src/quit_confirm.rs) · [桌面回放](capture-startup.py)
+
+Linux X11 客户端装饰回放通过拖动、双击最大化与还原、按钮最大化与还原、最小化、空工作台关闭，以及有未提交文件时的关闭确认。1024 × 768 窗口中三个窗口按钮可见。归一化后的 Workspace 菜单双端回放和 File → Exit 回归通过。GPUI 格式检查、构建、Clippy、40 项测试及 Linux `make check` 均通过。Windows、macOS 实机对照、Linux 按钮的 Tab 焦点和辅助技术名称，以及 Kit 在 macOS 遵循系统双击设置的差异留待验收。X11 不支持客户端装饰时由 Kit 回退到系统标题栏。[顶栏](linux-titlebar/gpui-client-decorated.png) · [最小尺寸](linux-titlebar/gpui-narrow.png) · [最大化](linux-titlebar/gpui-double-click-maximized.png) · [关闭确认](linux-titlebar/gpui-window-close-confirmation.png) · [回放数据](linux-titlebar/result.json) · [关闭回放数据](linux-titlebar/dirty-close-result.json)
