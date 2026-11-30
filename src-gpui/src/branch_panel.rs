@@ -1265,7 +1265,7 @@ impl Panel {
             } else {
                 transparent_black()
             })
-            .when(selected, |row| row.bg(rgb(0xd5e2ef)))
+            .when(selected, |row| row.bg(rgb(crate::palette::selection())))
             .hover(move |row| {
                 row.bg(if selected {
                     rgb(0xc9ddf0)

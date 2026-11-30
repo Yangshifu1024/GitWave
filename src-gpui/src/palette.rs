@@ -28,6 +28,13 @@ const TIDE_SECONDARY: u32 = 0xe6ebef;
 // Menu and list rows use a hover one step off the native secondary token.
 // Tide uses the secondary token itself.
 const NATIVE_ROW_HOVER: u32 = 0xdfdfe1;
+// Selected rows are the accent at 10% over the surface behind them.
+// The sidebar wash matches #0485f7 over the canvas #ececee. History rows sit
+// on the panel and keep the measured #dfedf8. Tide canvas and panel are both
+// #f4f6f8, so both washes are #1a8f8a at 10% over that surface.
+const NATIVE_SELECTION: u32 = 0xd5e2ef;
+const NATIVE_HISTORY_SELECTION: u32 = 0xdfedf8;
+const TIDE_SELECTION: u32 = 0xdeeced;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Chrome {
@@ -177,6 +184,28 @@ pub(crate) fn row_hover() -> u32 {
     }
 }
 
+pub(crate) fn selection_color(stored: Option<&str>) -> u32 {
+    match stored {
+        Some("tide") => TIDE_SELECTION,
+        _ => NATIVE_SELECTION,
+    }
+}
+
+pub(crate) fn history_selection_color(stored: Option<&str>) -> u32 {
+    match stored {
+        Some("tide") => TIDE_SELECTION,
+        _ => NATIVE_HISTORY_SELECTION,
+    }
+}
+
+pub(crate) fn selection() -> u32 {
+    selection_color(if is_tide() { Some("tide") } else { None })
+}
+
+pub(crate) fn history_selection() -> u32 {
+    history_selection_color(if is_tide() { Some("tide") } else { None })
+}
+
 pub(crate) fn canvas_rgba(alpha: u32) -> u32 {
     (canvas() << 8) | (alpha & 0xff)
 }
@@ -259,6 +288,12 @@ mod tests {
             secondary: 0xdfdfdf,
         };
         assert_eq!(row_hover(), 0xdfdfe1);
+        assert_eq!(selection(), 0xd5e2ef);
+        assert_eq!(history_selection(), 0xdfedf8);
+        assert_eq!(selection_color(Some("tide")), 0xdeeced);
+        assert_eq!(history_selection_color(Some("tide")), 0xdeeced);
+        assert_eq!(selection_color(None), 0xd5e2ef);
+        assert_eq!(history_selection_color(Some("dark")), 0xdfedf8);
         assert_eq!(chrome(None), native);
         assert_eq!(chrome(Some("native-blue")), native);
         assert_eq!(chrome(Some("dark")), native);

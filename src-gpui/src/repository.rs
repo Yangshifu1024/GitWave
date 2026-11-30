@@ -2399,7 +2399,8 @@ impl RepoView {
                     ))
             })
             .when(selected, |d| {
-                d.bg(rgb(0xd5e2ef)).font_weight(FontWeight::MEDIUM)
+                d.bg(rgb(crate::palette::selection()))
+                    .font_weight(FontWeight::MEDIUM)
             })
             .child(div().flex_1().child(mode.label()))
             .when(!compact && mode == Mode::Changes, |d| {

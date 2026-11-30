@@ -252,7 +252,7 @@ impl Detail {
             .flex()
             .items_center()
             .gap_2()
-            .when(selected, |row| row.bg(rgb(0xd5e2ef)))
+            .when(selected, |row| row.bg(rgb(crate::palette::selection())))
             .when(!selected, |row| row.hover(|row| row.bg(rgb(0xe4e4e6))))
             .focus_visible(|row| row.border_1().border_color(rgb(crate::palette::accent())))
             .child(
@@ -270,7 +270,7 @@ impl Detail {
                     div()
                         .flex_none()
                         .rounded(px(3.))
-                        .bg(rgb(0xd5e2ef))
+                        .bg(rgb(crate::palette::selection()))
                         .px_1()
                         .text_size(px(10.))
                         .text_color(rgb(crate::palette::accent()))

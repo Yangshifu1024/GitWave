@@ -94,7 +94,8 @@ fn mode_button(history: bool, compact: bool) -> impl IntoElement {
                 ))
         })
         .when(history && !compact, |d| {
-            d.bg(rgb(0xd5e2ef)).font_weight(FontWeight::MEDIUM)
+            d.bg(rgb(crate::palette::selection()))
+                .font_weight(FontWeight::MEDIUM)
         })
         .child(text)
 }

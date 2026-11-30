@@ -528,7 +528,9 @@ impl History {
             } else {
                 transparent_black()
             })
-            .when(selected, |row| row.bg(rgb(0xdfedf8)))
+            .when(selected, |row| {
+                row.bg(rgb(crate::palette::history_selection()))
+            })
             .when(!selected, |row| {
                 row.hover(|d| d.bg(rgb(crate::palette::elevated())))
             })
