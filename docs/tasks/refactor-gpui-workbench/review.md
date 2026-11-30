@@ -867,3 +867,11 @@ Linux 临时 Git 服务验证，网络端通过旧 OID 可以拒绝移动后的�
 在 Linux v0.12.2 从未检出的 `feature/localize` 右键打开 New Tag。弹窗标题使用该分支 tip 的短 SHA，只列出指向这个提交的标签。名称框初始聚焦，空名称按 Enter 保持弹窗，Esc 退出并保留引用。填写名称后按 Enter 得到 lightweight tag。Tab 从名称到可选说明，Enter 在说明框插入换行，点击 Create tag 得到保留两行说明的 annotated tag。[菜单](linux-branch-tag-baseline/tauri-empty-menu-tag.png) · [空列表](linux-branch-tag-baseline/tauri-initial-empty-state.png) · [多行说明](linux-branch-tag-baseline/tauri-multiline-annotation.png)
 
 提交已有名称会把该标签移动到选中提交，原版无二次确认。列表行的删除按钮打开内层确认框，初始 Enter 与 Esc 不删除。显式点击 Delete 后回到标签管理器，只移除选中标签引用。回放核对了两种对象类型、目标提交与说明字节，Atlas 的 HEAD、index、工作树及 Beacon、预览数据库保持原值。[删除确认](linux-branch-tag-baseline/tauri-delete-confirmation.png) · [回到管理器](linux-branch-tag-baseline/tauri-returns-to-tag-manager.png) · [十项检查](linux-branch-tag-baseline/result.json)
+
+## 第一百零九步 · 标签管理的 Core 仓库绑定
+
+准备操作记录 Workspace、仓库、Git 目录身份、触发行的提交及打开时的标签引用。列表只返回指向该提交的现有标签。已存在且未变更的同名标签可移动，轻量与注释标签沿用 Git 对象格式，注释标签使用已有的身份配置。提交时在实际 Git 引用锁内核对旧值，符号标签的解析链持锁至写入结束。[Core 用例](../../../src-tauri/core/src/application/tag_management.rs)
+
+Linux 定向回归覆盖切库、触发行移动、同名 packed tag 移动、两行注释、仅删除列表中的标签、二级符号标签和外部引用锁。写入时持有 packed-refs 锁，按 Git 规则拒绝标签为父路径或子路径的冲突，包括打开弹窗后才打包的引用。确认后新建标签、更新符号标签目标或写入指向同一提交的新注释对象均会拒绝旧操作。同路径替换成具有相同提交和标签的克隆也会拒绝。删除后只在标签仍不存在且旧 reflog 内容相同时清理日志。[回归用例](../../../src-tauri/core/src/application/use_cases.rs)
+
+此步交付 Core。GPUI 的管理器、嵌套确认和双端回放在后续接入。

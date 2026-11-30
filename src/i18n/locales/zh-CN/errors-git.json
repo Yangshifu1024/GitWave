@@ -136,7 +136,8 @@
         "tracking_config_conflict": "上游设置有多个值，或来自其他配置文件。"
       },
       "tag": {
-        "name_empty": "标签名不能为空"
+        "name_empty": "标签名不能为空",
+        "changed": "仓库或标签已变更。请重新打开标签管理器后重试。"
       }
     }
   }

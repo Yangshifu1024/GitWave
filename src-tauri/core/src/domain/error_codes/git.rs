@@ -342,3 +342,4 @@ pub const TRACKING_CONFIG_CONFLICT: &str = "git.branch.tracking_config_conflict"
 
 /// 标签名不能为空。
 pub const TAG_NAME_EMPTY: &str = "git.tag.name_empty";
+pub const TAG_CHANGED: &str = "git.tag.changed";

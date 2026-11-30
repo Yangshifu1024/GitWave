@@ -468,7 +468,13 @@ fn remove_tracking_ref(
     locked.remove(&target.tracking)?;
     locked.commit()?;
     if let Some(original) = original_log {
-        remove_old_reflog(repo, &target.tracking, &log, &original)?;
+        remove_old_reflog(repo, &target.tracking, &log, &original, || {
+            if Handle::from_path(repo.commondir()).is_ok_and(|current| current == plan.source) {
+                Ok(())
+            } else {
+                Err(remote_changed(&target.remote))
+            }
+        })?;
     }
     Ok(())
 }

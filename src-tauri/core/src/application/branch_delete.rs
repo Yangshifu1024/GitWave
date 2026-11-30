@@ -10,6 +10,7 @@ use same_file::Handle;
 
 use super::{
     branch_config::{filesystem_error, lock_file},
+    ref_reflog::{read_file, remove_old_reflog},
     use_cases::{selected_repo_path, workspace_sync_lock, AppContext},
 };
 use crate::{
@@ -161,10 +162,11 @@ fn delete_reference(
 
     // A new writer can acquire the ref lock after deletion. Its new branch
     // and reflog belong to that writer.
-    if let Some(Err(error)) = original_log
-        .as_deref()
-        .map(|original| remove_old_reflog(main, &plan.reference, &log, original))
-    {
+    if let Some(Err(error)) = original_log.as_deref().map(|original| {
+        remove_old_reflog(main, &plan.reference, &log, original, || {
+            revalidate_repository(main)
+        })
+    }) {
         tracing::warn!(%error, branch = %plan.name, "deleted branch reflog could not be removed");
     }
     Ok(())
@@ -437,28 +439,6 @@ fn restore_reference(repo: &Repository, plan: &BranchDeletion, log: &Path) -> Re
         }
     }
     Ok(())
-}
-
-fn remove_old_reflog(
-    repo: &Repository,
-    reference: &str,
-    path: &Path,
-    original: &[u8],
-) -> Result<()> {
-    let mut transaction = repo.transaction()?;
-    transaction.lock_ref(reference)?;
-    if read_target(repo, reference)?.is_none() && read_file(path)?.as_deref() == Some(original) {
-        fs::remove_file(path).map_err(filesystem_error)?;
-    }
-    Ok(())
-}
-
-fn read_file(path: &Path) -> Result<Option<Vec<u8>>> {
-    match fs::read(path) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(filesystem_error(error)),
-    }
 }
 
 fn changed() -> AppError {

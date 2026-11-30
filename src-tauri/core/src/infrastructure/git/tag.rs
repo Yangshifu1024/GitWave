@@ -1,13 +1,13 @@
 //! Tag management: list / create (lightweight + annotated) / delete (S3).
 
-use git2::{Repository, Signature};
+use git2::{Object, Repository, Signature};
 use serde::Serialize;
 
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
 use crate::infrastructure::git::git2_adapter::commit_signature;
 
-fn map_git_err(e: git2::Error) -> AppError {
+pub(crate) fn map_git_err(e: git2::Error) -> AppError {
     AppError::unknown_with(
         codes::git::GIT_ERROR,
         format!("git: {e}"),
@@ -25,11 +25,21 @@ pub struct TagInfo {
     pub annotation: Option<String>,
 }
 
-fn tag_target_sha(repo: &Repository, name: &str) -> Option<String> {
-    repo.find_reference(&format!("refs/tags/{name}"))
-        .ok()
-        .and_then(|r| r.peel_to_commit().ok())
-        .map(|c| c.id().to_string())
+pub(crate) fn describe_tag(name: String, object: Option<Object<'_>>) -> TagInfo {
+    let sha = object
+        .as_ref()
+        .and_then(|object| object.peel_to_commit().ok())
+        .map(|commit| commit.id().to_string())
+        .unwrap_or_default();
+    let annotation = object
+        .as_ref()
+        .and_then(|object| object.peel_to_tag().ok())
+        .and_then(|tag| tag.message().ok().flatten().map(str::to_owned));
+    TagInfo {
+        name,
+        sha,
+        annotation,
+    }
 }
 
 /// All tags, sorted by name.
@@ -46,17 +56,11 @@ pub fn list_tags(repo: &Repository) -> Result<Vec<TagInfo>> {
 
     let mut out = Vec::with_capacity(names.len());
     for name in names {
-        // Annotated tags resolve to tag objects; read their message.
-        let annotation = repo
-            .find_reference(&format!("refs/tags/{name}"))
+        let object = repo
+            .refname_to_id(&format!("refs/tags/{name}"))
             .ok()
-            .and_then(|r| r.peel_to_tag().ok())
-            .and_then(|t| t.message().ok().flatten().map(str::to_string));
-        out.push(TagInfo {
-            sha: tag_target_sha(repo, &name).unwrap_or_default(),
-            name,
-            annotation,
-        });
+            .and_then(|oid| repo.find_object(oid, None).ok());
+        out.push(describe_tag(name, object));
     }
     Ok(out)
 }

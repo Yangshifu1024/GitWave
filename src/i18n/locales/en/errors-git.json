@@ -136,7 +136,8 @@
         "tracking_config_conflict": "Upstream settings have multiple values or come from another configuration file."
       },
       "tag": {
-        "name_empty": "Tag name cannot be empty"
+        "name_empty": "Tag name cannot be empty",
+        "changed": "The repository or tag changed. Reopen the tag manager to try again."
       }
     }
   }

@@ -8,7 +8,9 @@ pub mod branch_create;
 pub mod branch_delete;
 pub mod branch_rename;
 pub mod branch_tracking;
+mod ref_reflog;
 pub mod sync_ops;
+pub mod tag_management;
 pub mod use_cases;
 
 pub use use_cases::{
