@@ -1477,3 +1477,7 @@ Linux 回放核对了取消、移除活动仓库、移除最后一个仓库、�
 Linux 核对了取消、无效路径、有效路径、切到原仓库历史和稳定版数据库隔离。无效路径提示在表单内显示。目录选择器和 macOS、Windows 桌面对照待执行。Linux `make check`、GPUI 构建、Clippy 和测试通过。前端 417 项、Core 534 项、GPUI 36 项通过，2 项 Core 测试按配置跳过。[预填](linux-repository-relink/gpui-prefilled-relink.png) · [无效路径](linux-repository-relink/gpui-rejected-path.png) · [重定位后打开仓库](linux-repository-relink/gpui-linked-repository-opens.png) · [回放数据](linux-repository-relink/result.json)
 
 延迟的本地 Fetch 回放验证重定位写入在同步期间被拒绝，目录库保留原引用。同步结束后继续提交，原仓库 ID 更新到新路径。[写入等待提示](linux-repository-relink/gpui-busy-relink-rejected.png)
+
+## 第一百八十八步 · 原版仓库标签排序基准
+
+Linux 整理了右键左移、右移及鼠标拖动的回放。用菜单移动非活动的 Atlas 时，Beacon 保持选中。鼠标从 Atlas 标签按下并拖到 Beacon 另一侧后，Atlas 成为活动仓库。两种入口都会将顺序写入目录库，第二次反向操作恢复原顺序。回放同时核对了路径、仓库 ID、HEAD、索引和工作树。[排序菜单](linux-repository-order-baseline/tauri-atlas-right-menu.png) · [菜单移动后](linux-repository-order-baseline/tauri-order-swapped.png) · [鼠标拖动后](linux-repository-order-baseline/tauri-drag-order-swapped.png) · [回放数据](linux-repository-order-baseline/result.json)

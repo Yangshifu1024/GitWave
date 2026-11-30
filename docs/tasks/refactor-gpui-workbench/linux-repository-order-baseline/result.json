@@ -1,0 +1,10 @@
+{
+  "platform": "Linux / X11",
+  "baseline": "main@a9a71f6",
+  "tauri": {
+    "move_left_and_right_persist_catalog_order": true,
+    "drag_reorders_and_selects_dragged_repository": true,
+    "inactive_move_preserves_active_repository": true,
+    "repository_contents_and_git_state_preserved": true
+  }
+}
