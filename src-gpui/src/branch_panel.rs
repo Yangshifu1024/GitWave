@@ -181,6 +181,7 @@ impl BranchAction {
             enabled,
             dangerous: matches!(self, Self::Delete),
             disabled_hint,
+            separator_before: false,
         }
     }
 }
@@ -505,26 +506,7 @@ impl Panel {
                     );
                 }
             }
-            BranchAction::CopyName => {
-                cx.write_to_clipboard(ClipboardItem::new_string(name.clone()));
-                let clipboard = cx.read_from_clipboard_async();
-                cx.spawn(async move |_, cx| {
-                    let copied = clipboard
-                        .await
-                        .ok()
-                        .flatten()
-                        .and_then(|item| item.text())
-                        .as_deref()
-                        == Some(name.as_str());
-                    let message = if copied {
-                        locale::commit_message("menu", "copied")
-                    } else {
-                        locale::commit_message("explain", "clipboardUnavailable")
-                    };
-                    cx.update(|cx| status::notice(message, copied, cx));
-                })
-                .detach();
-            }
+            BranchAction::CopyName => ui::copy_and_report(name, cx),
         }
     }
 

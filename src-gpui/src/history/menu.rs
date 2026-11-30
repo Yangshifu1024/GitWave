@@ -2,6 +2,7 @@
 
 use super::History;
 use crate::{branch_metadata, branch_panel::DialogSource, context_menu, history::icon, locale};
+use gitwave_core::domain::history::CommitSummary;
 use gpui_kit::{
     base::{Button, ElementExt},
     component::WindowExt,
@@ -14,10 +15,15 @@ use std::{cell::Cell, rc::Rc};
 enum Action {
     NewBranch,
     Tag,
+    CopySha,
+    CopyInfo,
 }
 
 enum Popup {
-    History(context_menu::Menu<2>),
+    History {
+        menu: context_menu::Menu<4>,
+        copy_info: String,
+    },
     More(context_menu::Menu<1>),
 }
 
@@ -25,6 +31,20 @@ pub(super) struct CommitMenu {
     sha: String,
     source: FocusHandle,
     popup: Popup,
+}
+
+fn commit_info_text(commit: &CommitSummary) -> String {
+    let date = crate::history_time::absolute_timestamp(commit.time)
+        // WebKit separates the English day period with ASCII space.
+        .map(|text| {
+            text.replace("\u{202f}AM", " AM")
+                .replace("\u{202f}PM", " PM")
+        })
+        .unwrap_or_else(|| "(unknown date)".to_owned());
+    format!(
+        "{}\nAuthor: {}\nDate: {date}\n\n{}",
+        commit.sha, commit.author, commit.message_summary
+    )
 }
 
 impl History {
@@ -47,13 +67,20 @@ impl History {
         if !self.menu_available(window, cx) {
             return;
         }
+        let Some(commit) = self.commits.iter().find(|commit| commit.sha == sha) else {
+            return;
+        };
+        let copy_info = commit_info_text(commit);
         self.select(sha.clone(), cx);
-        let popup = Popup::History(context_menu::Menu::with_layout(
-            origin,
-            context_menu::MenuLayout::History,
-            window,
-            cx,
-        ));
+        let popup = Popup::History {
+            menu: context_menu::Menu::with_layout(
+                origin,
+                context_menu::MenuLayout::History,
+                window,
+                cx,
+            ),
+            copy_info,
+        };
         self.show_menu(sha, source, popup, window, cx);
     }
 
@@ -99,7 +126,7 @@ impl History {
         }
     }
 
-    fn dismiss_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+    fn dismiss_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<CommitMenu> {
         let menu = self.commit_menu.take()?;
         let source = if menu.source.is_rendered(window) {
             &menu.source
@@ -108,11 +135,11 @@ impl History {
         };
         source.focus(window, cx);
         cx.notify();
-        Some(menu.sha)
+        Some(menu)
     }
 
     fn apply(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(sha) = self.dismiss_menu(window, cx) else {
+        let Some(CommitMenu { sha, popup, .. }) = self.dismiss_menu(window, cx) else {
             return;
         };
         let Some(owner) = self.owner.upgrade() else {
@@ -121,20 +148,33 @@ impl History {
         if window.has_active_dialog(cx) || !owner.read(cx).shows_history() {
             return;
         }
-        let branches = owner.read(cx).branch_panel();
-        branches.update(cx, |panel, cx| match action {
-            Action::Tag => panel.open_tags(sha, DialogSource::History, window, cx),
-            Action::NewBranch => {
-                let short = sha.chars().take(7).collect();
-                panel.open_metadata(
-                    branch_metadata::Kind::Create { tip: sha },
-                    short,
-                    DialogSource::History,
-                    window,
-                    cx,
-                );
+        match action {
+            Action::CopySha => crate::ui::copy_and_report(sha, cx),
+            Action::CopyInfo => {
+                if let Popup::History { copy_info, .. } = popup {
+                    crate::ui::copy_and_report(copy_info, cx);
+                }
             }
-        });
+            Action::Tag => {
+                let branches = owner.read(cx).branch_panel();
+                branches.update(cx, |panel, cx| {
+                    panel.open_tags(sha, DialogSource::History, window, cx);
+                });
+            }
+            Action::NewBranch => {
+                let branches = owner.read(cx).branch_panel();
+                branches.update(cx, |panel, cx| {
+                    let short = sha.chars().take(7).collect();
+                    panel.open_metadata(
+                        branch_metadata::Kind::Create { tip: sha },
+                        short,
+                        DialogSource::History,
+                        window,
+                        cx,
+                    );
+                });
+            }
+        }
     }
 
     pub(crate) fn render_commit_menu(
@@ -154,17 +194,20 @@ impl History {
             action,
             label: locale::commit_message(section, key),
             icon,
-            enabled: can_write,
+            enabled: can_write || matches!(action, Action::CopySha | Action::CopyInfo),
             dangerous: false,
             disabled_hint: None,
+            separator_before: matches!(action, Action::CopySha),
         };
         Some(match &menu.popup {
-            Popup::History(popup) => popup.render(
+            Popup::History { menu: popup, .. } => popup.render(
                 "history-commit-menu",
                 menu.sha.clone().into(),
                 [
                     item(Action::NewBranch, "menu", "newBranch", "git-branch"),
                     item(Action::Tag, "menu", "newTag", "tag"),
+                    item(Action::CopySha, "menu", "copySha", "copy"),
+                    item(Action::CopyInfo, "menu", "copyInfo", "file-text"),
                 ],
                 close,
                 apply,

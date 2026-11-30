@@ -905,3 +905,9 @@ Linux 实测 Enter 打开 More actions 并激活 Tag，Esc 恢复入口焦点。
 Linux v0.12.2 的 History 菜单底部有 Copy Commit SHA 与 Copy Commit Info。分别在 Atlas checkpoint 310 和 311 上右键，执行操作后状态栏显示 Copied，详情保留触发行。通过 X11 的 CLIPBOARD selection 读取实际文本，SHA 入口写入完整 40 位 OID，Info 入口依次写入完整 OID、作者、本地日期时间、空行和提交主题，末尾无换行。[原版菜单](linux-commit-copy-baseline/tauri-copy-sha-entry.png) · [复制后的状态栏](linux-commit-copy-baseline/tauri-copied-info.png)
 
 1200 × 800、英文及 UTC 条件下，Info 的日期行为 `Date: 1/1/2024, 5:11:00 AM`。两次操作均保持引用、HEAD、index、工作树、Beacon 和预览数据库。已保存完整文本字节供同条件的 GPUI 回放使用，其他 locale 和系统剪贴板实机表现另行核对。[剪贴板内容与数据检查](linux-commit-copy-baseline/result.json)
+
+## 第一百一十四步 · GPUI 提交剪贴板
+
+History 右键菜单底部接入 Copy Commit SHA 与 Copy Commit Info。打开菜单时就保存触发行的复制文本，后续分页替换列表也能复制同一条提交。Linux 通过 X11 剪贴板读取两个版本实际写入的内容，完整 SHA 和五行 UTF-8 字节逐项一致。确认时间中的 AM 使用普通空格、主题后无换行。两条路径均保留触发行和 Git 数据，分支 Copy Branch Name 也通过剪贴板回归。[GPUI 菜单](linux-commit-copy/gpui-copy-sha-entry.png) · [复制后的状态栏](linux-commit-copy/gpui-copied-info.png) · [原始输出](linux-commit-copy/result.json)
+
+1200 × 800 窗口中 GPUI 菜单宽 196 px、高 182 px，新分组的分隔线位于 y387。原版高 373 px，待接入剩余操作后再逐行对齐。Linux 的文件菜单、History 键盘及标签入口回归通过，`make check`、GPUI 构建、Clippy 和 24 项单测通过。其他 locale 及 macOS、Windows 的剪贴板实测待执行。

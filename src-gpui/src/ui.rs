@@ -10,6 +10,27 @@ use gpui_kit::{
 
 const LOOKUP_DIALOG: &str = "GitWaveLookup";
 
+pub fn copy_and_report(text: String, cx: &mut App) {
+    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+    let clipboard = cx.read_from_clipboard_async();
+    cx.spawn(async move |cx| {
+        let copied = clipboard
+            .await
+            .ok()
+            .flatten()
+            .and_then(|item| item.text())
+            .as_deref()
+            == Some(text.as_str());
+        let message = if copied {
+            crate::locale::commit_message("menu", "copied")
+        } else {
+            crate::locale::commit_message("explain", "clipboardUnavailable")
+        };
+        cx.update(|cx| crate::status::notice(message, copied, cx));
+    })
+    .detach();
+}
+
 pub fn init(cx: &mut App) {
     // Lookup dialogs have no default submit. Enter belongs to the focused control.
     cx.bind_keys([KeyBinding::new(

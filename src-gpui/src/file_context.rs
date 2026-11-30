@@ -46,6 +46,7 @@ impl Menu {
                     enabled: self.file.kind != FileStatusKind::Renamed,
                     dangerous: true,
                     disabled_hint: Some(locale::changes("discard", "renamedDisabled")),
+                    separator_before: false,
                 },
                 context_menu::Item {
                     action: Action::Ignore,
@@ -54,6 +55,7 @@ impl Menu {
                     enabled: self.file.kind == FileStatusKind::Untracked
                         && self.file.path != ".gitignore",
                     dangerous: false,
+                    separator_before: false,
                     disabled_hint: Some(locale::changes(
                         "ignore",
                         if self.file.path == ".gitignore" {

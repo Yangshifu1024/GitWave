@@ -21,6 +21,7 @@ pub struct Item<A> {
     pub enabled: bool,
     pub dangerous: bool,
     pub disabled_hint: Option<&'static str>,
+    pub separator_before: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -152,10 +153,13 @@ impl<const N: usize> Menu<N> {
                 )
                 .child(div().mx_2().mt_1().mb(px(6.)).h(px(1.)).bg(rgb(0xdbdbdd)))
             })
-            .children(items.into_iter().enumerate().map(|(i, item)| {
+            .children(items.into_iter().enumerate().flat_map(|(i, item)| {
                 let apply = apply.clone();
                 let color = rgb(if item.dangerous { 0xff3737 } else { 0x1b1b1d });
-                div()
+                let separator = item
+                    .separator_before
+                    .then(|| div().my_1().h(px(1.)).bg(rgb(0xdbdbdd)).into_any_element());
+                let row = div()
                     .id(("context-menu-action", i))
                     .role(Role::MenuItem)
                     .aria_label(item.label)
@@ -188,7 +192,8 @@ impl<const N: usize> Menu<N> {
                             .size(px(14.))
                             .text_color(color),
                     )
-                    .child(item.label)
+                    .child(item.label);
+                separator.into_iter().chain([row.into_any_element()])
             }));
 
         deferred(
