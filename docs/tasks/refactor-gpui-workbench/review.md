@@ -2187,3 +2187,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：工作区差异原来不滚动，长文件会被裁掉，滑块也就不出现。这一步让它和历史差异一样带上滚动条。临时写入 160 行的 `replay-scroll.txt`，侧栏点 Changes，请求点 (100, 129)，再点这一行的文件名，请求点 (400, 200)。没有点状态字母，也没有点 Stage All。指针随后移开。网页滑块是 `--color-scrollbar-thumb`，浅色 Tide 是 `#b4bec6`，未设置调色板时是 `#b9b9bd`。悬停时的强边没有改。
 
 结果：滑块在 x=1189–1194、y=136–242，共 634 个像素。改颜色之前，两种档案都是 `#b9b9bd`。改之后 Tide 这 634 个全部是 `#b4bec6`，整窗的 `#b9b9bd` 变成 0。未设置调色板时这 634 个仍是 `#b9b9bd`。测完删除了 `replay-scroll.txt`。工作区回到 `.gitmodules`、`vendor/replay` 已暂存，`.gitattributes` 未跟踪。HEAD 仍是 `eaeb70e`。历史列表和图片差异用同一个滑块，这次内容不够长，没有单独打开。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-scroll/tide-before.png) · [Tide](linux-tide-scroll/tide-after.png) · [未设置改之前](linux-tide-scroll/native-before.png) · [未设置](linux-tide-scroll/native-after.png)
+
+## 第二百九十九步 · 浅色 Tide 的合并横幅底边
+
+场景：另建 `/tmp/gw-merge-repo`，`main` 与 `other` 在 `note.txt` 上冲突，`MERGE_HEAD` 还在。预览档案临时把 seed 的路径指到这个仓库，截完后把档案字节恢复。回放仓库 `/tmp/gw-wt-repo` 没有被改。没有点 Resolve，也没有点 Abort merge。网页横幅是 `border-b border-border-subtle`，也就是分隔线。
+
+结果：底边在 y=59，整行 1199 个像素。Tide 改之前是 `#dbdbdd`，整窗只有这一行。改之后这 1199 个是 `#d5dce2`，整窗的 `#dbdbdd` 变成 0。未设置调色板时改前改后都是 1199 个 `#dbdbdd`，整窗仍是 9745。冲突面板和变基暂停条里其余的 `#dbdbdd` 没有打开。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-banner/tide-before.png) · [Tide](linux-tide-banner/tide-after.png) · [未设置改之前](linux-tide-banner/native-before.png) · [未设置](linux-tide-banner/native-after.png)
