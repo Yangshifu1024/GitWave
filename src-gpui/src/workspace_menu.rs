@@ -288,7 +288,7 @@ impl Workbench {
             .rounded(px(8.))
             .border_1()
             .border_color(rgb(0xcbcbcf))
-            .bg(rgb(0xf4f4f5))
+            .bg(rgb(crate::palette::elevated()))
             .shadow_lg()
             .capture_key_down(cx.listener(Self::menu_key))
             .child(

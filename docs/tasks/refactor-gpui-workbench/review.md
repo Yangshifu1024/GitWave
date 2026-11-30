@@ -2049,3 +2049,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：档案是 tide 时，新建 worktree 对话框的底色、边框和内层卡片应使用原版浅色 Tide 的抬起色、分隔线和画布色。没有这项时应保持现在的灰。这一步不提交创建。菜单和悬停不在这一步。
 
 结果：未设置调色板时，对话框区域有 73920 个 `#f4f4f5`、50866 个 `#ececee`、1590 个 `#dbdbdd`，没有 `#eef1f4`、`#f4f6f8` 或 `#d5dce2`。写入 tide 后，分别是 73920 个 `#eef1f4`、50858 个 `#f4f6f8`、1586 个 `#d5dce2`，原来的三色为 0。按 Escape 关掉对话框。`git worktree list` 仍只有 `/tmp/gw-wt-repo`，分支仍是 main、recovery-eaeb70e、replay-wt。测完已删除这条外观记录。菜单、悬停，以及没有自设底色的确认框没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[原来的灰](linux-tide-dialog/native.png) · [浅色 Tide](linux-tide-dialog/tide.png)
+
+## 第二百七十六步 · 浅色 Tide 的菜单
+
+场景：档案是 tide 时，工具栏 Repository 菜单和侧栏分支菜单的底色应使用原版浅色 Tide 的抬起色。没有这项时，工具栏菜单保持现在的白，分支菜单保持现在的灰。这一步不点菜单项。菜单边框、悬停和没有自设底色的确认框不在这一步。
+
+结果：未设置调色板时，Repository 菜单区域有 21513 个 `#ffffff`，没有 `#eef1f4`。写入 tide 后，同一区域有 22066 个 `#eef1f4`，没有 `#ffffff`。分支菜单在原来的档案里有 46363 个 `#f4f4f5` 和 696 个 `#cbcbcf`；tide 后底色换成同样 46363 个 `#eef1f4`，`#f4f4f5` 为 0，边框仍是 696 个 `#cbcbcf`。按 Escape 关掉菜单。分支仍是 main、recovery-eaeb70e、replay-wt，没有点 Delete。测完已删除这条外观记录。悬停和没有自设底色的确认框没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[原来的工具栏菜单](linux-tide-menu/native-menu.png) · [Tide 工具栏菜单](linux-tide-menu/tide-menu.png) · [原来的分支菜单](linux-tide-menu/native-context.png) · [Tide 分支菜单](linux-tide-menu/tide-context.png)

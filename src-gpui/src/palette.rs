@@ -156,6 +156,10 @@ pub(crate) fn accent() -> u32 {
     *ACCENT.get().unwrap_or(&NATIVE)
 }
 
+pub(crate) fn is_tide() -> bool {
+    accent() == TIDE
+}
+
 pub(crate) fn accent_hover() -> u32 {
     hover(if accent() == TIDE { Some("tide") } else { None })
 }

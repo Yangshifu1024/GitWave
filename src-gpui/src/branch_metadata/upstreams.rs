@@ -348,7 +348,7 @@ impl Upstreams {
             .overflow_y_scroll()
             .p_1()
             .rounded(px(24.))
-            .bg(rgb(0xf4f4f5))
+            .bg(rgb(crate::palette::elevated()))
             .shadow_lg()
             .on_key_down(cx.listener(Self::move_cursor))
             .children(self.options.iter().enumerate().map(|(index, name)| {

@@ -1024,6 +1024,11 @@ fn main() -> Result<()> {
             }
             fonts::register(cx).expect("register bundled workbench fonts");
             gpui_kit::component::Theme::global_mut(cx).colors.overlay = hsla(0., 0., 0., 0.38);
+            if crate::palette::is_tide() {
+                gpui_kit::component::Theme::update(cx, |theme| {
+                    theme.colors.popover = menu_popover(crate::palette::elevated());
+                });
+            }
             let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -1201,4 +1206,14 @@ fn main() -> Result<()> {
             cx.activate(true);
         });
     Ok(())
+}
+
+fn menu_popover(color: u32) -> Hsla {
+    Rgba {
+        r: ((color >> 16) & 0xff) as f32 / 255.,
+        g: ((color >> 8) & 0xff) as f32 / 255.,
+        b: (color & 0xff) as f32 / 255.,
+        a: 1.,
+    }
+    .into()
 }
