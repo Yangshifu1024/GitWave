@@ -49,6 +49,27 @@ pub(crate) fn minutes(raw: &str) -> u32 {
         })
 }
 
+pub(crate) fn import_if_absent(
+    settings: &gitwave_core::infrastructure::persistence::SqliteAppSettingsRepo,
+    prefs: &crate::preferences::Preferences,
+) -> Result<()> {
+    let enabled = prefs.appearance("gitwave-auto-refresh");
+    let interval = prefs.appearance("gitwave-auto-refresh-interval");
+    if enabled.is_none() && interval.is_none() {
+        return Ok(());
+    }
+    if settings.get(KEY)?.is_some() {
+        return Ok(());
+    }
+    let value = json!({
+        "enabled": enabled == Some("true"),
+        "interval_minutes": interval
+            .and_then(|minutes| minutes.parse::<u32>().ok())
+            .unwrap_or(Preference::default().minutes),
+    });
+    settings.set(KEY, &value.to_string())
+}
+
 fn load(core: &AppContext) -> Result<Preference> {
     let stored = core
         .app_settings

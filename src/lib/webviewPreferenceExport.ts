@@ -10,12 +10,29 @@ const SPLIT_IDS = [
 const WORKSPACE = "gitwave.lastActiveWorkspaceId";
 const REPOSITORY = "gitwave.lastActiveRepoId";
 
+const APPEARANCE_KEYS = [
+  "gitwave-theme",
+  "gitwave.language",
+  "gitwave.aiLanguage",
+  "gitwave-font-sans",
+  "gitwave-font-mono",
+  "gitwave-font-sans-size",
+  "gitwave-font-mono-size",
+  "gitwave-auto-refresh",
+  "gitwave-auto-refresh-interval",
+  "gitwave-palette",
+  "gitwave-auto-update",
+  "gitwave.palette-shortcut",
+  "gitwave.workingCopy.ratio",
+] as const;
+
 const MIGRATION_KEYS = [
   WORKSPACE,
   REPOSITORY,
   "gitwave.externalTool.terminal",
   "gitwave.externalTool.editor",
   ...SPLIT_IDS.map((id) => `gitwave.split.${id}`),
+  ...APPEARANCE_KEYS,
 ];
 
 /** Snapshot of allowlisted localStorage values. Empty values and a lone repository id are omitted. */

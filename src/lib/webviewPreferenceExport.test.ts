@@ -10,14 +10,17 @@ describe("collectWebviewPreferences", () => {
       ["gitwave.externalTool.terminal", "gnome-terminal"],
       ["gitwave.externalTool.editor", " "],
       ["gitwave.split.history-details", "42"],
-      ["gitwave-theme", "dark"],
-      ["gitwave.aiLanguage", "zh-CN"],
+      ["gitwave-theme", " dark "],
+      ["gitwave.aiLanguage", "zh"],
+      ["gitwave.not-a-preference", "kept-out"],
     ]);
     expect(collectWebviewPreferences((key) => stored.get(key) ?? null)).toEqual({
       "gitwave.lastActiveWorkspaceId": "replay",
       "gitwave.lastActiveRepoId": "atlas",
       "gitwave.externalTool.terminal": "gnome-terminal",
       "gitwave.split.history-details": "42",
+      "gitwave-theme": "dark",
+      "gitwave.aiLanguage": "zh",
     });
   });
 

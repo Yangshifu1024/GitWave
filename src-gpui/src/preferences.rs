@@ -10,6 +10,7 @@ enum Change {
     ForgetWorkspace(String),
     ForgetRepo(String, String),
     ExternalTool(ExternalTool, String),
+    Appearance(String, String),
 }
 
 struct Writer {
@@ -32,6 +33,7 @@ pub struct Preferences {
     pub last_workspace: Option<String>,
     last_repos: HashMap<String, Option<String>>,
     external_tools: HashMap<ExternalTool, String>,
+    appearance: HashMap<String, String>,
     selection_owned: bool,
     writer: Option<Writer>,
 }
@@ -59,7 +61,8 @@ impl Preferences {
              INSERT OR IGNORE INTO workspace_selection(singleton, workspace)
                  VALUES (1, (SELECT workspace FROM workspace_history ORDER BY visit DESC LIMIT 1));
              CREATE TABLE IF NOT EXISTS external_tools(kind TEXT PRIMARY KEY, tool TEXT NOT NULL);
-             CREATE TABLE IF NOT EXISTS preference_flags(name TEXT PRIMARY KEY, value INTEGER NOT NULL);",
+             CREATE TABLE IF NOT EXISTS preference_flags(name TEXT PRIMARY KEY, value INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS appearance(name TEXT PRIMARY KEY, value TEXT NOT NULL);",
         )?;
         let mut prefs = Self::default();
         {
@@ -109,6 +112,15 @@ impl Preferences {
                 }
             }
         }
+        {
+            let mut query = db.prepare("SELECT name, value FROM appearance")?;
+            let mut rows = query.query([])?;
+            while let Some(row) = rows.next()? {
+                prefs
+                    .appearance
+                    .insert(row.get::<_, String>(0)?, row.get(1)?);
+            }
+        }
 
         let (sender, changes) = mpsc::channel();
         let worker = thread::Builder::new()
@@ -143,6 +155,15 @@ impl Preferences {
                                     (kind.key(), tool),
                                 ) {
                                     eprintln!("Save preview external tool: {error}");
+                                }
+                            }
+                            Change::Appearance(name, value) => {
+                                if let Err(error) = db.execute(
+                                    "INSERT INTO appearance(name,value) VALUES(?1,?2)
+                                 ON CONFLICT(name) DO UPDATE SET value=excluded.value",
+                                    (name, value),
+                                ) {
+                                    eprintln!("Save preview appearance: {error}");
                                 }
                             }
                         }
@@ -200,6 +221,18 @@ impl Preferences {
         }
         self.external_tools.insert(kind, id.clone());
         self.send(Change::ExternalTool(kind, id));
+    }
+
+    pub(crate) fn appearance(&self, name: &str) -> Option<&str> {
+        self.appearance.get(name).map(String::as_str)
+    }
+
+    fn remember_appearance(&mut self, name: &str, value: String) {
+        if self.appearance(name) == Some(&value) {
+            return;
+        }
+        self.appearance.insert(name.to_owned(), value.clone());
+        self.send(Change::Appearance(name.to_owned(), value));
     }
 
     pub fn remember(&mut self, workspace: &str, repo: Option<&str>) {
@@ -301,6 +334,21 @@ impl Preferences {
                 report.applied += 1;
             }
         }
+        for key in APPEARANCE {
+            let Some(raw) = entries.get(key) else {
+                continue;
+            };
+            let Some(value) = appearance_value(key, raw) else {
+                report.skipped += 1;
+                continue;
+            };
+            if self.appearance.contains_key(key) {
+                report.kept += 1;
+            } else {
+                self.remember_appearance(key, value);
+                report.applied += 1;
+            }
+        }
         let workspace_key = entries.get("gitwave.lastActiveWorkspaceId");
         let repo_key = entries.get("gitwave.lastActiveRepoId");
         let imported_workspace = workspace_key.and_then(|value| filled(value));
@@ -353,6 +401,104 @@ pub(crate) struct WebviewImport {
     pub applied: u32,
     pub kept: u32,
     pub skipped: u32,
+}
+
+const APPEARANCE: [&str; 13] = [
+    "gitwave-theme",
+    "gitwave.language",
+    "gitwave.aiLanguage",
+    "gitwave-font-sans",
+    "gitwave-font-mono",
+    "gitwave-font-sans-size",
+    "gitwave-font-mono-size",
+    "gitwave-auto-refresh",
+    "gitwave-auto-refresh-interval",
+    "gitwave-palette",
+    "gitwave-auto-update",
+    "gitwave.palette-shortcut",
+    "gitwave.workingCopy.ratio",
+];
+
+fn appearance_value(key: &str, raw: &str) -> Option<String> {
+    let value = filled(raw)?;
+    match key {
+        "gitwave-theme" => matches!(value, "light" | "dark" | "system").then(|| value.to_owned()),
+        "gitwave.language" => matches!(value, "en" | "zh-CN").then(|| value.to_owned()),
+        "gitwave.aiLanguage" => {
+            matches!(value, "en" | "zh" | "ja" | "ko").then(|| value.to_owned())
+        }
+        "gitwave-palette" => matches!(value, "native-blue" | "tide").then(|| value.to_owned()),
+        "gitwave-auto-refresh" | "gitwave-auto-update" => {
+            matches!(value, "true" | "false").then(|| value.to_owned())
+        }
+        "gitwave-auto-refresh-interval" => {
+            refresh_minutes(value).map(|minutes| minutes.to_string())
+        }
+        "gitwave-font-sans" | "gitwave-font-mono" => {
+            let cleaned = sanitize_font_list(value);
+            (!cleaned.is_empty()).then_some(cleaned)
+        }
+        "gitwave-font-sans-size" => leading_size(value, 12, 20),
+        "gitwave-font-mono-size" => leading_size(value, 10, 20),
+        "gitwave.workingCopy.ratio" => {
+            let ratio = value
+                .parse::<f32>()
+                .ok()
+                .filter(|ratio| ratio.is_finite())?;
+            Some(ratio.clamp(25., 65.).to_string())
+        }
+        "gitwave.palette-shortcut" => palette_chord(value).map(str::to_owned),
+        _ => None,
+    }
+}
+
+fn refresh_minutes(raw: &str) -> Option<u32> {
+    let number = raw
+        .parse::<f64>()
+        .ok()
+        .filter(|number| number.is_finite())?;
+    Some(number.round().clamp(1., 1440.) as u32)
+}
+
+fn leading_size(raw: &str, min: i32, max: i32) -> Option<String> {
+    let mut digits = raw;
+    if let Some(rest) = digits.strip_prefix('+') {
+        digits = rest;
+    }
+    let end = digits
+        .find(|ch: char| !ch.is_ascii_digit())
+        .unwrap_or(digits.len());
+    let value = digits[..end].parse::<i32>().ok()?;
+    Some(value.clamp(min, max).to_string())
+}
+
+fn sanitize_font_list(input: &str) -> String {
+    input
+        .split(',')
+        .filter_map(|segment| {
+            let cleaned: String = segment.chars().filter(|ch| !forbidden_font(*ch)).collect();
+            let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+            (!collapsed.is_empty()).then_some(collapsed)
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn forbidden_font(ch: char) -> bool {
+    matches!(ch, '"' | '\'' | '\\' | ';' | '{' | '}' | '<' | '>')
+        || ch == '\u{2028}'
+        || ch == '\u{2029}'
+        || ch.is_control()
+}
+
+fn palette_chord(raw: &str) -> Option<&str> {
+    const CHORDS: [&str; 3] = ["Mod+K", "Mod+Shift+K", "Mod+Alt+K"];
+    if let Some(chord) = CHORDS.iter().copied().find(|chord| *chord == raw) {
+        return Some(chord);
+    }
+    let value: serde_json::Value = serde_json::from_str(raw).ok()?;
+    let chord = value.get("state")?.get("chord")?.as_str()?;
+    CHORDS.iter().copied().find(|item| *item == chord)
 }
 
 fn filled(value: &str) -> Option<&str> {
@@ -574,8 +720,10 @@ mod tests {
         }"#;
         let mut prefs = Preferences::open(&layout, &catalog, Some(&stable)).unwrap();
         let first = prefs.import_webview_json(export).unwrap();
-        assert_eq!(first.applied, 4);
+        assert_eq!(first.applied, 5);
         assert_eq!(first.kept, 0);
+        assert_eq!(prefs.appearance("gitwave-theme"), Some("dark"));
+        assert!(prefs.appearance("gitwave.aiLanguage").is_none());
         assert_eq!(prefs.last_workspace.as_deref(), Some("replay"));
         assert_eq!(prefs.last_repo("replay"), Some("atlas"));
         assert_eq!(
@@ -661,5 +809,104 @@ mod tests {
         assert_eq!(reopened.last_workspace.as_deref(), Some("kept"));
         assert_eq!(reopened.last_repo("kept"), None);
         assert!(!reopened.last_repos.contains_key("removed"));
+    }
+
+    #[test]
+    fn appearance_import_fills_missing_values_and_keeps_a_later_choice() {
+        let root = tempfile::tempdir().unwrap();
+        let catalog = root.path().join("catalog.db");
+        std::fs::File::create(&catalog).unwrap();
+        let layout = root.path().join("layout.db");
+        let export = r#"{
+            "gitwave-theme": "dark",
+            "gitwave.language": "zh-CN",
+            "gitwave.aiLanguage": "zh-CN",
+            "gitwave-font-sans": " Inter , \"Roboto\" ",
+            "gitwave-font-mono": ";",
+            "gitwave-font-sans-size": "16.7",
+            "gitwave-font-mono-size": "99",
+            "gitwave-auto-refresh": "true",
+            "gitwave-auto-refresh-interval": "1500",
+            "gitwave-palette": "tide",
+            "gitwave-auto-update": "false",
+            "gitwave.palette-shortcut": "{\"state\":{\"chord\":\"Mod+Shift+K\"},\"version\":0}",
+            "gitwave.workingCopy.ratio": "90"
+        }"#;
+        let mut prefs = Preferences::open(&layout, &catalog, None).unwrap();
+        prefs.remember_appearance("gitwave-theme", "light".to_owned());
+        let report = prefs.import_webview_json(export).unwrap();
+        assert_eq!(report.applied, 10);
+        assert_eq!(prefs.appearance("gitwave-theme"), Some("light"));
+        assert_eq!(prefs.appearance("gitwave.language"), Some("zh-CN"));
+        assert!(prefs.appearance("gitwave.aiLanguage").is_none());
+        assert_eq!(prefs.appearance("gitwave-font-sans"), Some("Inter, Roboto"));
+        assert!(prefs.appearance("gitwave-font-mono").is_none());
+        assert_eq!(prefs.appearance("gitwave-font-sans-size"), Some("16"));
+        assert_eq!(prefs.appearance("gitwave-font-mono-size"), Some("20"));
+        assert_eq!(prefs.appearance("gitwave-auto-refresh"), Some("true"));
+        assert_eq!(
+            prefs.appearance("gitwave-auto-refresh-interval"),
+            Some("1440")
+        );
+        assert_eq!(prefs.appearance("gitwave-palette"), Some("tide"));
+        assert_eq!(prefs.appearance("gitwave-auto-update"), Some("false"));
+        assert_eq!(
+            prefs.appearance("gitwave.palette-shortcut"),
+            Some("Mod+Shift+K")
+        );
+        assert_eq!(prefs.appearance("gitwave.workingCopy.ratio"), Some("65"));
+        drop(prefs);
+
+        let reopened = Preferences::open(&layout, &catalog, None).unwrap();
+        assert_eq!(reopened.appearance("gitwave-theme"), Some("light"));
+        assert_eq!(reopened.appearance("gitwave.language"), Some("zh-CN"));
+        assert_eq!(reopened.appearance("gitwave-auto-refresh"), Some("true"));
+    }
+
+    #[test]
+    fn imported_refresh_and_update_fill_missing_runtime_settings() {
+        use gitwave_core::infrastructure::persistence::{
+            AppSettingsRepository, SqliteAppSettingsRepo,
+        };
+
+        let root = tempfile::tempdir().unwrap();
+        let catalog = root.path().join("catalog.db");
+        std::fs::File::create(&catalog).unwrap();
+        let layout = root.path().join("layout.db");
+        let mut prefs = Preferences::open(&layout, &catalog, None).unwrap();
+        prefs
+            .import_webview_json(
+                r#"{
+                    "gitwave-auto-refresh": "true",
+                    "gitwave-auto-refresh-interval": "7",
+                    "gitwave-auto-update": "false"
+                }"#,
+            )
+            .unwrap();
+        let settings = SqliteAppSettingsRepo::open_in_memory().unwrap();
+        crate::auto_refresh::import_if_absent(&settings, &prefs).unwrap();
+        crate::update_check::import_if_absent(&settings, &prefs).unwrap();
+        let refresh: serde_json::Value =
+            serde_json::from_str(&settings.get("auto_refresh").unwrap().unwrap()).unwrap();
+        assert_eq!(refresh["enabled"], true);
+        assert_eq!(refresh["interval_minutes"], 7);
+        assert_eq!(
+            settings.get("auto_update").unwrap().as_deref(),
+            Some("false")
+        );
+        settings
+            .set("auto_refresh", r#"{"enabled":false,"interval_minutes":1}"#)
+            .unwrap();
+        settings.set("auto_update", "true").unwrap();
+        crate::auto_refresh::import_if_absent(&settings, &prefs).unwrap();
+        crate::update_check::import_if_absent(&settings, &prefs).unwrap();
+        let refresh: serde_json::Value =
+            serde_json::from_str(&settings.get("auto_refresh").unwrap().unwrap()).unwrap();
+        assert_eq!(refresh["enabled"], false);
+        assert_eq!(refresh["interval_minutes"], 1);
+        assert_eq!(
+            settings.get("auto_update").unwrap().as_deref(),
+            Some("true")
+        );
     }
 }

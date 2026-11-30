@@ -966,6 +966,26 @@ fn main() -> Result<()> {
             preferences::Preferences::default()
         }
     };
+    if let Err(error) = auto_refresh::import_if_absent(
+        &catalog
+            .context
+            .app_settings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+        &prefs,
+    ) {
+        eprintln!("Import WebView auto refresh: {error}");
+    }
+    if let Err(error) = update_check::import_if_absent(
+        &catalog
+            .context
+            .app_settings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+        &prefs,
+    ) {
+        eprintln!("Import WebView auto update: {error}");
+    }
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {

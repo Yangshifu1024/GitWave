@@ -26,12 +26,28 @@ const SPLITS: [&str; 5] = [
     "changes-files",
     "changes-editor",
 ];
+const APPEARANCE: [&str; 13] = [
+    "gitwave-theme",
+    "gitwave.language",
+    "gitwave.aiLanguage",
+    "gitwave-font-sans",
+    "gitwave-font-mono",
+    "gitwave-font-sans-size",
+    "gitwave-font-mono-size",
+    "gitwave-auto-refresh",
+    "gitwave-auto-refresh-interval",
+    "gitwave-palette",
+    "gitwave-auto-update",
+    "gitwave.palette-shortcut",
+    "gitwave.workingCopy.ratio",
+];
 
 pub fn is_migration_key(key: &str) -> bool {
     matches!(key, WORKSPACE | REPOSITORY | TERMINAL | EDITOR)
         || key
             .strip_prefix("gitwave.split.")
             .is_some_and(|name| SPLITS.contains(&name))
+        || APPEARANCE.contains(&key)
 }
 
 /// Keep allowlisted, non-empty values. A repository id without a workspace is omitted.
@@ -217,16 +233,19 @@ mod tests {
             (EDITOR, " "),
             ("gitwave.split.history-details", "42"),
             ("gitwave.split.not-a-pane", "10"),
-            ("gitwave-theme", "dark"),
-            ("gitwave.aiLanguage", "zh-CN"),
+            ("gitwave-theme", " dark "),
+            ("gitwave.aiLanguage", "zh"),
+            ("gitwave.not-a-preference", "kept-out"),
         ]);
         assert_eq!(document[WORKSPACE], "replay");
         assert_eq!(document[REPOSITORY], "atlas");
         assert_eq!(document[TERMINAL], "gnome-terminal");
         assert_eq!(document["gitwave.split.history-details"], "42");
+        assert_eq!(document["gitwave-theme"], "dark");
+        assert_eq!(document["gitwave.aiLanguage"], "zh");
         assert!(!document.contains_key(EDITOR));
-        assert!(!document.contains_key("gitwave-theme"));
         assert!(!document.contains_key("gitwave.split.not-a-pane"));
+        assert!(!document.contains_key("gitwave.not-a-preference"));
     }
 
     #[test]

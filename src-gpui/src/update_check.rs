@@ -50,6 +50,19 @@ pub(crate) fn from_menu(owner: &Entity<Workbench>, window: &mut Window, cx: &mut
     updates.update(cx, State::check);
 }
 
+pub(crate) fn import_if_absent(
+    settings: &gitwave_core::infrastructure::persistence::SqliteAppSettingsRepo,
+    prefs: &crate::preferences::Preferences,
+) -> gitwave_core::domain::error::Result<()> {
+    let Some(value) = prefs.appearance("gitwave-auto-update") else {
+        return Ok(());
+    };
+    if settings.get(AUTO_UPDATE)?.is_some() {
+        return Ok(());
+    }
+    settings.set(AUTO_UPDATE, value)
+}
+
 impl State {
     pub(crate) fn new(core: AppContext, cx: &mut Context<Self>) -> Self {
         let preference = core
