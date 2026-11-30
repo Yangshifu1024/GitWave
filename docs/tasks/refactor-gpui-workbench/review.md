@@ -1033,3 +1033,11 @@ Linux v0.12.2 在 detached HEAD 上可通过 History 撤销提交。新提交的
 Revert 复用 Cherry-pick 的确认目标和写入流程。确认计划绑定 Workspace、仓库、工作树、源提交及当前 HEAD。计算阶段沿用原版反向三方 merge 和错误文案，发布阶段锁定引用、索引及 reflog。成功时使用仓库配置的提交者身份，并写入原版的标题和来源 OID。冲突、暂存改动、根提交及双父提交均保留操作前的 Git 状态。[共享执行入口](../../../src-tauri/core/src/application/branch_checkout/commit_rewrite.rs) · [原版计算与文案](../../../src-tauri/core/src/infrastructure/git/revert.rs)
 
 普通分支和 detached HEAD 执行成功。重复撤销时创建新提交，树 OID 和原索引字节保持原值。Linux 文件大小限制测试覆盖修改树的 Cherry-pick 和空 Revert，核对发布失败后两个 reflog、索引、HEAD 及文件状态均恢复。符号分支别名会在准备阶段被拦截，待补齐原版对终端分支的解析行为。本步交付共享 Core，GPUI 的 Revert 入口在后续接入。[Core 测试](../../../src-tauri/core/src/application/use_cases.rs)
+
+## 第一百三十四步 · GPUI Revert 双入口
+
+History 右键和 More actions 都可使用菜单打开时记录的提交 OID 和主题发起 Revert。初始 Enter 保留确认框，Esc 与键盘 Cancel 保留 Git 状态，键盘移到红色确认按钮后按 Enter 可执行。两条成功路径按预期生成撤销提交，其父链、提交者、来源 OID 和索引均与基准语义一致。[History 菜单](linux-revert-gpui/gpui-history-entry-revert.png) · [键盘确认框](linux-revert-gpui/gpui-initial-enter-keeps-revert.png) · [详情菜单](linux-revert-gpui/gpui-detail-entry-revert.png) · [执行结果](linux-revert-gpui/gpui-details-success.png)
+
+More actions 在暂存改动拒绝后自动关闭确认框。History 在冲突、根提交和双父提交失败时保留确认框，Esc 后显示与原版相同的错误详情。detached HEAD 可创建撤销提交，重复撤销仍创建树 OID 相同的新提交。外部推进 HEAD 后，GPUI 关闭过期确认并保留外部提交。[冲突](linux-revert-gpui/gpui-conflict-revert-dismissed.png) · [根提交](linux-revert-gpui/gpui-root-revert-dismissed.png) · [重复撤销](linux-revert-gpui/gpui-no-op-revert-closed.png) · [过期确认](linux-revert-gpui/gpui-stale-revert-dismissed.png)
+
+Linux 1200 × 800 下，确认框底色、红色按钮默认与悬停填充、取消按钮边框的颜色和边界一致。补齐动作后的 History 菜单高度为 360 px，原版为 373 px。More actions 菜单高度为 127 px，原版为 134 px。菜单高度、文字栅格化和模糊遮罩仍待对齐。Linux `make check`、GPUI 构建、Clippy、24 项原生单测以及 Cherry-pick 双入口回归通过。macOS 和 Windows 的 Revert 桌面回放待执行。[像素、状态与父链记录](linux-revert-gpui/result.json)

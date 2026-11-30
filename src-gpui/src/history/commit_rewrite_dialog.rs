@@ -2,8 +2,13 @@
 use std::sync::Arc;
 
 use gitwave_core::{
-    application::branch_checkout::commit_rewrite::CommitRewritePlan,
-    domain::error_codes::git::CHERRY_PICK_TARGET_CHANGED,
+    application::branch_checkout::commit_rewrite::{
+        CommitRewritePlan, prepare_cherry_pick, prepare_revert,
+    },
+    domain::{
+        error::Result,
+        error_codes::git::{CHERRY_PICK_TARGET_CHANGED, REVERT_TARGET_CHANGED},
+    },
 };
 use gpui_kit::{
     component::{WindowExt, dialog::DialogButtonProps},
@@ -13,19 +18,63 @@ use gpui_kit::{
 
 use crate::{locale, repository::RepoView, ui};
 
+use super::Repository;
+
+#[derive(Clone, Copy)]
+pub(crate) enum Operation {
+    CherryPick,
+    Revert,
+}
+
+impl Operation {
+    pub(crate) fn prepare(self, target: &Repository, oid: &str) -> Result<CommitRewritePlan> {
+        let prepare = match self {
+            Self::CherryPick => prepare_cherry_pick,
+            Self::Revert => prepare_revert,
+        };
+        prepare(&target.core, &target.workspace, &target.repo, oid)
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::CherryPick => "cherryPick",
+            Self::Revert => "revert",
+        }
+    }
+
+    fn stale_code(self) -> &'static str {
+        match self {
+            Self::CherryPick => CHERRY_PICK_TARGET_CHANGED,
+            Self::Revert => REVERT_TARGET_CHANGED,
+        }
+    }
+}
+
+pub(crate) struct Confirmation {
+    pub operation: Operation,
+    pub short: String,
+    pub subject: String,
+    pub close_on_error: bool,
+}
+
 pub(crate) fn open(
     owner: Entity<RepoView>,
     plan: CommitRewritePlan,
-    short: String,
-    subject: String,
-    close_on_error: bool,
+    confirmation: Confirmation,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let title = locale::commit_message("cherryPick", "confirmTitle").replace("{{sha}}", &short);
-    let description: SharedString = locale::commit_message("cherryPick", "confirmDescription")
+    let Confirmation {
+        operation,
+        short,
+        subject,
+        close_on_error,
+    } = confirmation;
+    let title = locale::commit_message(operation.key(), "confirmTitle").replace("{{sha}}", &short);
+    let description: SharedString = locale::commit_message(operation.key(), "confirmDescription")
         .replace("{{subject}}", &subject)
         .into();
+    let success = locale::commit_message(operation.key(), "done").replace("{{sha}}", &short);
     let focus: [FocusHandle; 4] = std::array::from_fn(|_| cx.focus_handle());
     let [heading, close, cancel, confirm] = focus.clone();
     let initial = heading.clone();
@@ -43,7 +92,8 @@ pub(crate) fn open(
         Form {
             owner,
             plan: Arc::new(plan),
-            short,
+            operation,
+            success,
             close_on_error,
             open: true,
             writing: false,
@@ -65,7 +115,7 @@ pub(crate) fn open(
             .close_button(false)
             .title(
                 div()
-                    .id("cherry-pick-heading")
+                    .id("commit-rewrite-heading")
                     .role(Role::Group)
                     .aria_label(title.clone())
                     .aria_description(description.clone())
@@ -74,7 +124,7 @@ pub(crate) fn open(
                     .min_h(px(24.))
                     .child(
                         div()
-                            .id("cherry-pick-title")
+                            .id("commit-rewrite-title")
                             .role(Role::Heading)
                             .aria_level(2)
                             .font_weight(FontWeight::MEDIUM)
@@ -126,7 +176,8 @@ pub(crate) fn open(
 struct Form {
     owner: Entity<RepoView>,
     plan: Arc<CommitRewritePlan>,
-    short: String,
+    operation: Operation,
+    success: String,
     close_on_error: bool,
     open: bool,
     writing: bool,
@@ -147,13 +198,13 @@ impl Form {
         }
         let owner = self.owner.clone();
         let Some(task) = owner.update(cx, |owner, cx| {
-            owner.start_history_cherry_pick(self.plan.clone(), cx)
+            owner.start_history_rewrite(self.plan.clone(), cx)
         }) else {
             return;
         };
         self.writing = true;
         cx.notify();
-        let short = self.short.clone();
+        let success = self.success.clone();
         cx.spawn_in(window, async move |form, cx| {
             let result = task.await;
             _ = form.update_in(cx, |form, window, cx| {
@@ -162,7 +213,7 @@ impl Form {
                     || result.is_ok()
                     || result
                         .as_ref()
-                        .is_err_and(|error| error.code() == CHERRY_PICK_TARGET_CHANGED)
+                        .is_err_and(|error| error.code() == form.operation.stale_code())
                 {
                     form.dismiss(window, cx);
                 }
@@ -170,7 +221,7 @@ impl Form {
             });
             _ = cx.update(|_, cx| {
                 owner.update(cx, |owner, cx| {
-                    owner.finish_history_cherry_pick(&result, &short, cx)
+                    owner.finish_history_rewrite(&result, success, cx)
                 })
             });
         })
@@ -190,13 +241,17 @@ impl Render for Form {
         .min_w_0()
         .flex_basis(px(18.))
         .flex_grow(3.);
-        let confirm = ui::primary(ui::button(
-            locale::commit_message("action", "cherryPick"),
+        let confirm = ui::button(
+            locale::commit_message("action", self.operation.key()),
             !self.writing,
             cx.listener(|form, _, window, cx| form.submit(window, cx)),
-        ))
-        .hover(|button| button.bg(rgb(0x3592f9)))
-        .active(|button| button.bg(rgb(0x3592f9)))
+        );
+        let confirm = match self.operation {
+            Operation::CherryPick => ui::primary(confirm)
+                .hover(|button| button.bg(rgb(0x3592f9)))
+                .active(|button| button.bg(rgb(0x3592f9))),
+            Operation::Revert => ui::danger(confirm),
+        }
         .track_focus(&self.confirm)
         .min_w_0()
         .flex_basis(px(18.))

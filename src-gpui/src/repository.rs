@@ -598,7 +598,7 @@ impl RepoView {
         self.refresh_commit_rewrite(cx);
     }
 
-    pub(crate) fn start_history_cherry_pick(
+    pub(crate) fn start_history_rewrite(
         &mut self,
         plan: Arc<CommitRewritePlan>,
         cx: &mut Context<Self>,
@@ -616,16 +616,16 @@ impl RepoView {
         )
     }
 
-    pub(crate) fn finish_history_cherry_pick(
+    pub(crate) fn finish_history_rewrite(
         &mut self,
         result: &Result<String, AppError>,
-        short: &str,
+        success: String,
         cx: &mut Context<Self>,
     ) {
         status::end_sync(cx);
         if self.is_active() {
             let message = match result {
-                Ok(_) => locale::commit_message("cherryPick", "done").replace("{{sha}}", short),
+                Ok(_) => success,
                 Err(error) => locale::app_error(error),
             };
             status::notice(message, result.is_ok(), cx);

@@ -1,13 +1,15 @@
 use crate::{
-    branch_metadata, branch_switch, context_menu, empty, history::Repository, locale,
-    repository::RepoView, status, tag_manager, ui,
+    branch_metadata, branch_switch, context_menu, empty,
+    history::{Repository, commit_rewrite_dialog},
+    locale,
+    repository::RepoView,
+    status, tag_manager, ui,
 };
 use gitwave_core::{
     application::{
         branch_checkout::{
-            CheckoutBlock, CheckoutChoice, CheckoutPlan, CheckoutPreparation,
-            commit_rewrite::prepare_cherry_pick, prepare_checkout, prepare_commit_checkout,
-            reset::prepare_reset,
+            CheckoutBlock, CheckoutChoice, CheckoutPlan, CheckoutPreparation, prepare_checkout,
+            prepare_commit_checkout, reset::prepare_reset,
         },
         tag_management::prepare_tags,
         use_cases::selected_repo_path,
@@ -670,8 +672,9 @@ impl Panel {
         );
     }
 
-    pub(crate) fn open_cherry_pick(
+    pub(crate) fn open_rewrite(
         &mut self,
+        operation: commit_rewrite_dialog::Operation,
         oid: String,
         subject: String,
         close_on_error: bool,
@@ -679,24 +682,21 @@ impl Panel {
         cx: &mut Context<Self>,
     ) {
         let owner = self.owner.clone();
-        let short = oid.chars().take(7).collect();
+        let confirmation = commit_rewrite_dialog::Confirmation {
+            operation,
+            short: oid.chars().take(7).collect(),
+            subject,
+            close_on_error,
+        };
         self.prepare_dialog(
             DialogSource::History,
-            move |target| prepare_cherry_pick(&target.core, &target.workspace, &target.repo, &oid),
+            move |target| operation.prepare(target, &oid),
             move |plan, _, window, cx| {
                 if let Some(owner) = owner
                     .upgrade()
                     .filter(|owner| owner.read(cx).shows_history())
                 {
-                    crate::history::cherry_pick_dialog::open(
-                        owner,
-                        plan,
-                        short,
-                        subject,
-                        close_on_error,
-                        window,
-                        cx,
-                    );
+                    commit_rewrite_dialog::open(owner, plan, confirmation, window, cx);
                 }
             },
             window,

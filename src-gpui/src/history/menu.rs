@@ -1,6 +1,6 @@
 //! History row and commit header actions.
 
-use super::History;
+use super::{History, commit_rewrite_dialog::Operation};
 use crate::{branch_metadata, branch_panel::DialogSource, context_menu, history::icon, locale};
 use gitwave_core::domain::history::CommitSummary;
 use gpui_kit::{
@@ -17,18 +17,18 @@ enum Action {
     Tag,
     Checkout,
     Reset,
-    CherryPick,
+    Rewrite(Operation),
     CopySha,
     CopyInfo,
 }
 
 enum Popup {
     History {
-        menu: Box<context_menu::Menu<7>>,
+        menu: Box<context_menu::Menu<8>>,
         copy_info: String,
         branch: Option<String>,
     },
-    More(context_menu::Menu<2>),
+    More(context_menu::Menu<3>),
 }
 
 pub(super) struct CommitMenu {
@@ -211,10 +211,10 @@ impl History {
                     branches.update(cx, |panel, cx| panel.open_reset(branch, sha, window, cx));
                 }
             }
-            Action::CherryPick => {
+            Action::Rewrite(operation) => {
                 let close_on_error = matches!(popup, Popup::More(_));
                 owner.read(cx).branch_panel().update(cx, |panel, cx| {
-                    panel.open_cherry_pick(sha, subject, close_on_error, window, cx)
+                    panel.open_rewrite(operation, sha, subject, close_on_error, window, cx)
                 });
             }
             Action::NewBranch => {
@@ -261,7 +261,7 @@ impl History {
                 .then(|| locale::commit_message("menu", "checkoutIsHead")),
             separator_before: matches!(
                 action,
-                Action::Checkout | Action::CherryPick | Action::CopySha
+                Action::Checkout | Action::Rewrite(Operation::CherryPick) | Action::CopySha
             ),
         };
         Some(match &menu.popup {
@@ -292,7 +292,18 @@ impl History {
                             .then(|| locale::commit_message("menu", "resetDetached")),
                         ..item(Action::Reset, "menu", "resetToHere", "rotate-ccw")
                     },
-                    item(Action::CherryPick, "menu", "cherryPick", "cherry"),
+                    item(
+                        Action::Rewrite(Operation::CherryPick),
+                        "menu",
+                        "cherryPick",
+                        "cherry",
+                    ),
+                    item(
+                        Action::Rewrite(Operation::Revert),
+                        "menu",
+                        "revert",
+                        "undo-2",
+                    ),
                     item(Action::CopySha, "menu", "copySha", "copy"),
                     item(Action::CopyInfo, "menu", "copyInfo", "file-text"),
                 ],
@@ -306,8 +317,19 @@ impl History {
                     item(Action::Tag, "header", "tag", "tag"),
                     context_menu::Item {
                         separator_before: false,
-                        ..item(Action::CherryPick, "action", "cherryPick", "cherry")
+                        ..item(
+                            Action::Rewrite(Operation::CherryPick),
+                            "action",
+                            "cherryPick",
+                            "cherry",
+                        )
                     },
+                    item(
+                        Action::Rewrite(Operation::Revert),
+                        "action",
+                        "revert",
+                        "undo-2",
+                    ),
                 ],
                 close,
                 apply,
