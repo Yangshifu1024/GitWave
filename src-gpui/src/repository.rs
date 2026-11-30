@@ -2601,7 +2601,8 @@ impl RepoView {
                             |d| d.border_color(rgb(crate::palette::accent())),
                         )
                         .when(state.marked.contains(&file.path), |d| {
-                            d.bg(rgb(0xdcebf7)).font_weight(FontWeight::MEDIUM)
+                            d.bg(rgb(crate::palette::history_selection()))
+                                .font_weight(FontWeight::MEDIUM)
                         })
                         .child(
                             div()

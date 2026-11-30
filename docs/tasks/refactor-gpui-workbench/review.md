@@ -2175,3 +2175,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：工具栏点 Stash，打开保存贮藏对话框。关闭按钮停在标题右上角，静止时已经是次表面。指针移到这个按钮上。请求点是 (809, 290)，尖端大约在请求点上方 23px，落在按钮里。没有点 Save，也没有按 Enter。网页关闭按钮的悬停是 `bg-default-hover`，档案把它收成抬起色。原来的 `#d2d2d4` 是这一层悬停，不是按下缩放。
 
 结果：按钮里原来的 245 个 `#d2d2d4`，Tide 改之后全部是 `#eef1f4`，未设置调色板时全部是 `#f4f4f5`。整窗的 `#d2d2d4` 从 245 个变成 0。`git stash list` 仍是空的，HEAD 仍是 `eaeb70e`。测完已删除这条外观记录。局部暂存对话框的关闭按钮用了同一层悬停，这次没有打开。深色主题没有改。[Tide 悬停之前](linux-tide-close/tide-before-hover.png) · [Tide](linux-tide-close/tide-after-hover.png) · [未设置悬停之前](linux-tide-close/native-before-hover.png) · [未设置](linux-tide-close/native-after-hover.png)
+
+## 第二百九十七步 · 浅色 Tide 的变更文件选中行
+
+场景：侧栏点 Changes，请求点是 (100, 129)。再点未暂存的 `.gitattributes` 文件名，请求点是 (400, 168)。没有点状态字母，也没有点 Stage All 或 Commit。选中行停在变更栏里，父层是面板。网页这一行是 `bg-accent/10`。历史提交的选中色就是强调色 10% 叠在面板上：Tide `#deeced`，未设置调色板时 `#dfedf8`。原来的 `#dcebf7` 不是这一层。点完指针移开，所以记的是静止选中，不是悬停。
+
+结果：行区域（234,127）–（577,158）。原来的 10602 个 `#dcebf7`，Tide 改之后全部是 `#deeced`，未设置调色板时全部是 `#dfedf8`。整窗的 `#dcebf7` 变成 0。未设置调色板时侧栏选中色 `#d5e2ef` 仍是 14873 个，和这一行的 `#dfedf8` 分开。`.gitattributes` 仍是未跟踪，`.gitmodules` 和 `vendor/replay` 仍是已暂存。HEAD 仍是 `eaeb70e`。测完已删除这条外观记录。历史文件树的选中行仍是 `#dcebf7`，它的父层是抬起色，这一步没有打开。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-filerow/tide-before.png) · [Tide](linux-tide-filerow/tide-after.png) · [未设置改之前](linux-tide-filerow/native-before.png) · [未设置](linux-tide-filerow/native-after.png)
