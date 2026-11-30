@@ -975,3 +975,9 @@ History 菜单显示所选仓库的分支名，detached HEAD 显示禁用的 Res
 当确认后出现同长度新编辑时，GPUI 保留新内容、index 和分支，关闭过期确认并在状态栏提示重新打开。合并中触发 Reset 会提示当前操作仍在进行，MERGE_HEAD、HEAD 和 index 保留原值。原版在明确确认后结束合并。这两项是已记录的行为差异。[过期确认](linux-commit-reset/gpui-stale-confirmation-error.png) · [合并拦截](linux-commit-reset/gpui-merge-blocked.png) · [detached HEAD](linux-commit-reset/gpui-detached-disabled.png)
 
 在 1200 × 800 的 Linux 窗口，双端确认框、红色确认按钮与 Cancel 悬停态的填充边界和颜色均一致。文字栅格化、模糊遮罩和完整菜单高度仍有差异。History 的键盘 checkout、提交和分支剪贴板、文件菜单回归通过，`make check`、GPUI 构建、Clippy 和 24 项原生测试均通过。macOS 和 Windows 的 Reset 回放待执行。[回放及像素记录](linux-commit-reset/result.json)
+
+## 第一百二十五步 · 原版 Cherry-pick 双入口基准
+
+Linux v0.12.2 在 History 右键选中 Pick treeline fixture，Cherry-pick Commit 打开显示该提交和主题的确认框。初始 Enter 保留确认框。Esc 后，引用、index 和工作树均保持原值。重新打开并明确确认，第一条提交被应用到当前分支。选择 Pick shoreline fixture 后，提交详情的 More actions → Cherry-pick 打开另一条提交的确认框。[History 菜单](linux-cherry-pick-baseline/tauri-history-entry-cherry.png) · [History 初始 Enter](linux-cherry-pick-baseline/tauri-initial-enter-keeps-cherry.png) · [详情菜单](linux-cherry-pick-baseline/tauri-detail-entry-cherry.png) · [详情确认](linux-cherry-pick-baseline/tauri-details-confirmation.png)
+
+两个入口生成的提交依次连接到 Atlas 原 HEAD，并分别应用预期文件字节。作者姓名和邮箱与源提交一致。HEAD 继续绑定 `main`，源分支、Beacon 和预览数据库保持原值。此组基准覆盖干净工作树，脏工作树和冲突状态在后续独立核对。[成功状态](linux-cherry-pick-baseline/tauri-details-success.png) · [源 OID 与父链](linux-cherry-pick-baseline/result.json)
