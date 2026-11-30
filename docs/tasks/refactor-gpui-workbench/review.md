@@ -1947,3 +1947,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：测试仓库的 reflog 只有初始提交 `eaeb70e seed`。打开侧栏 Recovery，应看到 HEAD 范围和这一条记录。选中后可以创建恢复分支。默认名称是 `recovery-` 加上提交的前七位。创建后 HEAD 仍停在 `main`。
 
 结果：Recovery 默认收起。点在标题上之后，范围按钮是选中的 HEAD 和 main，列表有一行 “Initial commit”，时间是 11/30/2026, 6:56:46 PM。点这一行后高亮，详情是 “Initial commit · commit (initial): seed”，下面有 Recovery branch、Reset branch here 和 AI explain。点 Recovery branch 打开 “Create recovery branch”，说明是 “Branch the current state at eaeb70e so the commits stay reachable.”，输入框预填 `recovery-eaeb70e`。点在 Create branch 文字上没有提交。指针再往下一点后对话框关闭，状态栏显示 Recovery branch "recovery-eaeb70e" created，分支列表从 LOCAL (2) 变成 LOCAL (3)，历史里的 main 从 +1 变成 +2。`git branch` 多出 `recovery-eaeb70e`，指向 `eaeb70e3c5248fdd876fa3b3c60d60080ecad717`。HEAD 仍是 main，提交历史没有新提交，未跟踪的 `.gitattributes` 还在。没有点 main 范围，没有点 Reset branch here，也没有点 AI explain。[已展开](linux-reflog-replay/opened.png) · [已选中](linux-reflog-replay/selected.png) · [创建对话框](linux-reflog-replay/dialog.png) · [已创建](linux-reflog-replay/created.png)
+
+## 第二百五十九步 · 点开侧栏标签并删除
+
+场景：测试仓库在 `eaeb70e` 上有附注标签 `replay-tag`。Tags 有记录时应默认收起。点开后点这一行，历史应切到该提交并选中。右键删除应先确认，确认后只去掉标签引用，提交还在。
+
+结果：启动后 Tags 只有标题。点在标题文字上没有展开，指针再往下一点后出现 `replay-tag (eaeb70e)`。点这一行后，历史里的 seed 被选中，下方显示这次提交和 `README.md`，图上标着 `replay-tag`。这一行同时高亮。右键菜单上方是 `replay-tag`，下面是红色 Delete tag。点在 Delete tag 文字上没有打开确认。再往下一点后出现 Delete Tag，说明写着删除 `replay-tag` 且提交保留，框里也显示这个标签名。确认后对话框关闭，状态栏显示 Deleted tag replay-tag。侧栏变成 No tags yet。历史仍选中 seed 和 `README.md`，引用里不再有 `replay-tag`。`git tag` 为空，HEAD 仍是 `eaeb70e3c5248fdd876fa3b3c60d60080ecad717`，`git log` 仍是 seed。没有点没有提交号的标签，也没有在切走仓库后删除。[收起](linux-tag-replay/collapsed.png) · [已展开](linux-tag-replay/expanded.png) · [已定位](linux-tag-replay/located.png) · [右键菜单](linux-tag-replay/menu.png) · [确认删除](linux-tag-replay/dialog.png) · [已删除](linux-tag-replay/deleted.png)
