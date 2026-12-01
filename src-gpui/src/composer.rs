@@ -97,7 +97,8 @@ fn commit_type(draft: &Draft, busy: bool) -> impl IntoElement {
         .max_w_full()
         .h(px(28.))
         .text_size(px(12.))
-        .bg(rgb(0xf1f1f2))
+        .bg(rgb(crate::palette::panel()))
+        .border_color(rgb(crate::palette::border()))
 }
 
 fn count_hint(value: &str) -> Option<String> {
