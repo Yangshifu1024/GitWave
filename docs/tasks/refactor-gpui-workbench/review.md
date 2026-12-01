@@ -2945,3 +2945,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History，没有另选提交。按 Ctrl+, 打开设置。点 Check for updates，请求点 (478, 474)。没有勾自动刷新，没有下载，也没有打开发布页。然后按 Escape。
 
 结果：点之前旁边只写着 v0.12.2。连拍的第一帧指针在按钮上，旁边已经是 v0.12.2 · You're up to date。后面七帧的状态文字没有再变，没有截到 Checking…。没有出现更新对话框，也没有打开浏览器。自动刷新仍没勾上。Escape 后回到 History。仓库标签仍是 seed。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[点之前](linux-update-button/before.png) · [点之后](linux-update-button/clicked.png) · [关掉之后](linux-update-button/after.png)
+
+## 第四百二十五步 · 检查更新停住后失败
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History，没有另选提交。预览进程的 `HTTPS_PROXY` 指到本机一个只接受连接、不回应的端口。按 Ctrl+, 打开设置。点 Check for updates，请求点 (478, 474)。没有勾自动刷新，没有下载，也没有打开发布页。然后按 Escape。
+
+结果：点下去之后按钮发灰，旁边是 v0.12.2 · Checking…。那个端口接受了一次连接。大约 16 秒后旁边变成 v0.12.2 · Check failed · error sending request，按钮不再发灰。没有出现更新对话框，也没有打开浏览器。自动刷新仍没勾上。Escape 后回到 History。仓库标签仍是 seed。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。[检查中](linux-update-failed/checking.png) · [失败](linux-update-failed/failed.png) · [关掉之后](linux-update-failed/after.png)
