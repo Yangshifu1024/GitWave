@@ -653,13 +653,13 @@ fn section_heading(text: &'static str) -> Div {
     div()
         .text_size(px(12.))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(0x535359))
+        .text_color(rgb(crate::palette::text_muted()))
         .child(text)
 }
 
 fn hint_text(text: impl Into<SharedString>) -> Div {
     div()
         .text_size(px(12.))
-        .text_color(rgb(0x535359))
+        .text_color(rgb(crate::palette::text_muted()))
         .child(text.into())
 }

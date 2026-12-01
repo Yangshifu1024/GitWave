@@ -3017,3 +3017,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：网页的版本号是弱文字，说明是次文字。预览原来分别写死 `#626269` 和 `#535359`。这一步改成调色板的 `text_muted` 和 `text_secondary`。档案写成 `gitwave-theme=dark`，清掉调色板。点 File (28, 27) 再点 About (49, 86)。没有点 App Data，也没有点 GitHub。然后按 Escape。截完删掉主题档案。
 
 结果：版本号 `v0.12.2` 附近有接近弱文字 `#78787e` 的像素。说明附近有接近次文字 `#a8a8ad` 的像素。旧的 `#535359` 是 0，`#626269` 只剩 1 个。两个按钮仍是深色描边。没有打开文件管理器，也没有打开浏览器。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。测完没有主题档案。[文字](linux-about-text/about.png)
+
+## 第四百三十七步 · 设置里的分区标题和说明
+
+场景：历史行的次要文字已经走弱文字。设置里的分区标题和说明仍写死 `#535359`。网页这两处是 `text-text-muted`。这一步改成调色板的弱文字。档案写成 `gitwave-theme=dark`，清掉调色板。按 Ctrl+, 打开设置。没有点 Check for updates。然后按 Escape。截完删掉主题档案。
+
+结果：说明文字附近有 112 个接近 `#78787e` 的像素。旧的 `#535359` 只剩 8 个。旁边只写 `v0.12.2`，没有 Checking。General 仍是选中的。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。测完没有主题档案。[说明](linux-settings-muted/settings.png)
