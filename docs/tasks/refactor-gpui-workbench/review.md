@@ -3545,3 +3545,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库的 origin 是本地路径，Review 会拒绝。另建 `/tmp/gw-gh-repo`，分支 `feature-proof`，`origin/main` 只是本地引用，origin URL 是 `https://github.com/Yangshifu1024/GitWave.git`。把它临时设成预览工作区的当前仓库。Linux 上点 Branch → PR，再点 Review GitHub PR。没有点 Create on GitHub，没有调用 `gh`，也没有 fetch。
 
 结果：核对只读本地 remote。对话框写出 `Yangshifu1024/GitWave · feature-proof (76265c7) → main`，基线框是 main，下面出现 Create on GitHub。标题是空的，没有点这个按钮。生成仍提示没有 AI 服务商。Escape 关掉对话框。测完删掉这个仓库和 `repo-gh-proof` 行，当前仓库改回 `repo-replay`。回放仓库 origin 仍是 `/tmp/gw-fetch-origin`，HEAD 仍是 `eaeb70e`，状态仍是原来的三行。截图在 `linux-pr-target/menu.png`、`dialog.png` 和 `reviewed.png`。没有点 Check for updates，没有回复 Bugbot。
+
+## 第五百二十五步 · 假 gh 上点 Create on GitHub
+
+场景：另建 `/tmp/gw-gh-repo`，分支 `feature-proof`，origin URL 是 `https://github.com/Yangshifu1024/GitWave.git`。PATH 最前面是只记录参数的假 `gh`，不调用本机真正的 `gh`。Linux 上点 Branch → PR，点 Review GitHub PR，在标题框键入 `proof title`，没有按 Enter，再点 Create on GitHub。
+
+结果：标题框写成 `proof title`，Create 变成实心。假 `gh` 先收到 `api --hostname github.com repos/Yangshifu1024/GitWave/git/ref/heads/feature-proof`，再收到 POST `repos/Yangshifu1024/GitWave/pulls`，正文是 `{"head":"feature-proof","base":"main","title":"proof title","body":""}`。对话框换成 `https://github.com/Yangshifu1024/GitWave/pull/4242`。核对行是 `Yangshifu1024/GitWave · feature-proof (5cd044b) → main`。生成仍提示没有 AI 服务商。Escape 关掉对话框。测完删掉这个仓库和 `repo-gh-proof`。回放仓库 origin 仍是 `/tmp/gw-fetch-origin`，HEAD 仍是 `eaeb70e`，状态仍是原来的三行。截图在 `linux-pr-target/titled.png` 和 `created.png`。没有点 Check for updates，没有回复 Bugbot。
