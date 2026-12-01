@@ -2603,3 +2603,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：同一次打开里，先按上一步点开已暂存的 `.gitmodules`，请求点 (300, 368)。点并排按钮，请求点 (1175, 136)，看到左右两列。再点同一个按钮，请求点仍是 (1175, 136)。没有点 Stage、Unstage、Commit 或 Amend。
 
 结果：第二次点下去之后，三行新增又从左边排起。绿色文字的起点和点之前一样，都在 x=785；并排时起点在 x=1093。标题仍是 `.gitmodules`，STAGED +3 -0。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[点之前](linux-diff-unified/before.png) · [并排](linux-diff-unified/split.png) · [回到单列](linux-diff-unified/unified.png)
+
+## 第三百六十八步 · 聚焦差异后再恢复布局
+
+场景：回放仓库 `/tmp/gw-wt-repo` 已打开。点 Changes，请求点 (60, 138)。文件列表还在。点右上角 Focus diff，请求点 (1147, 96)。再点变成的 Restore layout，请求点 (1134, 96)。没有点 Stage、Unstage、Commit 或 Amend。
+
+结果：点 Focus diff 后，Unstaged 和 Staged 都收起，内容区只剩 No file selected，按钮写成 Restore layout。点 Restore layout 后，未暂存的 `.gitattributes` 和已暂存的 `.gitmodules`、`vendor/replay` 都回来了，按钮变回 Focus diff。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[收起之前](linux-focus-diff/before.png) · [只剩差异](linux-focus-diff/focused.png) · [恢复之后](linux-focus-diff/restored.png)
