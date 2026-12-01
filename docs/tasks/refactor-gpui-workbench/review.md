@@ -2345,3 +2345,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：提交 `befc3e9` 的预览。push 运行 [46565398247](https://github.com/Yangshifu1024/GitWave/actions/runs/46565398247) 的 Windows 任务 [142363012500](https://github.com/Yangshifu1024/GitWave/actions/runs/46565398247/job/142363012500)，以及 PR 运行 [46565406292](https://github.com/Yangshifu1024/GitWave/actions/runs/46565406292) 的 Windows 任务 [142362999992](https://github.com/Yangshifu1024/GitWave/actions/runs/46565406292/job/142362999992)，都在编译 `gitwave-core` 测试时失败。两次运行里另外两个平台通过。PR 这次的 Windows Clippy 已经通过，同一文件判断不再挡住编译。运行 46465395934 仍然没有 Windows 安装包。
 
 结果：失败是 `error[E0433]`，`diff.rs` 的 `make_fifo` 在非 Apple 上都调用 `rustix::fs::mkfifoat`。`rustix` 只写在 Unix 依赖里，Windows 编译这个函数时找不到 crate。调用它的测试本来就只在 Unix 上跑，所以这个函数也改为只在 Unix 上编译。Apple 仍走系统 `mkfifo`，其它 Unix 仍走 rustix。本机 Linux 上 `image_worktree_read_keeps_symlink_targets_inside_the_repository` 通过。这次提交之后的 Windows 任务还没有结果。
+
+## 第三百二十五步 · 已打开的 worktree 直接切换
+
+场景：回放仓库只有主工作树。临时用已有分支 `replay-wt` 在 `/tmp/gw-wt-replay-wt` 加一份工作树，并把预览里第二条仓库的路径指到这里。启动后标签是 seed 和 qw-wt-replay-wt，当前是 seed，分支是 main，变更数是 3。侧栏 Worktrees 已展开。点第二行的切换图标，请求点 (170, 556)。没有点删除图标。
+
+结果：当前标签变成 qw-wt-replay-wt，分支是 replay-wt，变更数是 0。标签仍是两条，档案里的仓库行仍是两条。`workspace_history` 记的是原来的第二条 `r-18ece9fe86ad1ad7`，没有新仓库。主工作树仍是 `main`，`eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。测完删掉这份临时工作树，档案路径恢复成 `/tmp/gw-wt-out/linked`，选择恢复成 seed。丢失的条目会不会挡住后面的检出，这次没有在桌面点开。[切换前](linux-worktree-switch/before.png) · [切换后](linux-worktree-switch/after.png)
