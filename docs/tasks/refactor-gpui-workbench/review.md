@@ -2837,3 +2837,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。指针停在提交详情条的 origin/replay-wt 上，请求点 (765, 471)。再右键同一点。然后按 Escape。
 
 结果：悬停提示是 origin/replay-wt。右键没有打开菜单，提示也消失。详情仍是 seed。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git branch` 仍是 main、recovery-eaeb70e、replay-wt。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[悬停](linux-origin-detail/hover.png) · [右键之后](linux-origin-detail/click.png)
+
+## 第四百零七步 · 空闲仓库的获取项
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History，没有另选提交。点菜单栏 Repository，请求点 (169, 27)，没有点菜单项。然后按 Escape。
+
+结果：菜单里 Init、Clone、Add、Fetch、LFS、Hooks、New worktree 都是深色。Escape 后菜单消失。没有执行获取。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[菜单](linux-repo-fetch/menu.png) · [关掉之后](linux-repo-fetch/after.png)
