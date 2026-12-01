@@ -3323,3 +3323,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：原版 Branch 菜单有 PR，用来起草说明并核对 GitHub 目标，只有再点创建才会调用 `gh`。GPUI 之前没有这个菜单。回放仓库的 origin 不是 github.com，工作区也没有 AI 服务商。Linux 上点 Branch → PR，再点 Review GitHub PR，然后按 Escape。没有点 Create on GitHub。
 
 结果：对话框标题是 AI PR description。生成立刻失败，红字是 No AI provider is configured for this workspace，没有发出请求。Review 只读本地 origin，红字是 A github.com origin remote is required。创建按钮没有出现。Escape 后对话框关掉。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。已配置服务商且 origin 是 github.com 时，创建仍要再点一次 Create on GitHub；这次两条都没满足，所以没有调用 `gh`。[菜单](linux-pr/menu.png) · [说明](linux-pr/dialog.png) · [核对](linux-pr/review.png) · [关掉](linux-pr/closed.png)
+
+## 第四百八十八步 · 生成说明时不能提交，提交后不再恢复旧草稿
+
+场景：Bugbot 在 `8b47179` 上指出两件事。Generate 还在飞的时候 Commit 和 Amend 仍能点，返回的建议会写进已经开始提交的输入框。Generate 成功后记住的旧草稿只在点 Restore draft 时清掉，提交成功并清空输入框后，这个按钮还在，下一次会把生成前的文字贴回去。
+
+结果：`can_commit` 在生成期间返回 false，Amend 同样停用。开始提交时作废这一次生成请求。建议返回时如果请求已经作废，或者索引写入还没结束，就不再写入输入框。提交成功并清空输入框时同时清掉 `previous_message`。没有在回放仓库里点 Commit 或 Amend。`cargo clippy --all-targets -- -D warnings` 通过。

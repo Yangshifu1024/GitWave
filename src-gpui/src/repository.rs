@@ -2183,7 +2183,10 @@ impl RepoView {
         let Some(message) = &status.head_message else {
             return;
         };
-        if self.mode != Mode::Changes || self.index_write == IndexWrite::Writing {
+        if self.mode != Mode::Changes
+            || self.index_write == IndexWrite::Writing
+            || self.generating_message
+        {
             return;
         }
         if self.amend_for_current_head().is_some() {
@@ -2222,6 +2225,7 @@ impl RepoView {
     fn can_commit(&self, cx: &App) -> bool {
         self.mode == Mode::Changes
             && self.index_write == IndexWrite::Idle
+            && !self.generating_message
             && self.status_error.is_none()
             && (self.amend_for_current_head().is_some()
                 || self
@@ -2303,7 +2307,10 @@ impl RepoView {
             let result = response.await;
             _ = cx.update(|window, cx| {
                 _ = this.update(cx, |view, cx| {
-                    if view.message_request != request {
+                    if view.message_request != request || view.index_write != IndexWrite::Idle {
+                        if view.message_request == request {
+                            view.generating_message = false;
+                        }
                         return;
                     }
                     view.generating_message = false;
@@ -2350,6 +2357,8 @@ impl RepoView {
         let message = submitted.to_string();
         let repo = self.target.clone();
         let amend = self.amend_for_current_head().cloned();
+        self.message_request += 1;
+        self.generating_message = false;
         self.begin_write();
         let task = cx.background_executor().spawn(async move {
             if let Some(target) = amend {
@@ -2373,6 +2382,7 @@ impl RepoView {
                             if draft.read(cx).value() == submitted {
                                 draft.update(cx, |input, cx| input.set_value("", window, cx));
                                 view.amend_target = None;
+                                view.previous_message = None;
                             }
                             view.last_commit = Some(oid);
                             view.history.update(cx, |history, cx| history.reload(cx));
@@ -3164,7 +3174,8 @@ impl RepoView {
                                         .child(crate::ui::button(
                                             cx,
                                             label,
-                                            self.index_write != IndexWrite::Writing,
+                                            self.index_write != IndexWrite::Writing
+                                                && !self.generating_message,
                                             cx.listener(|view, _, w, cx| view.prepare_amend(w, cx)),
                                         )),
                                 )
