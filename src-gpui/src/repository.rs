@@ -74,11 +74,18 @@ enum Mode {
     Changes,
 }
 impl Mode {
-    fn label(self) -> &'static str {
+    fn id(self) -> &'static str {
         match self {
             Self::History => "History",
             Self::Changes => "Changes",
         }
+    }
+
+    fn label(self) -> &'static str {
+        locale::workbench(match self {
+            Self::History => "history",
+            Self::Changes => "changes",
+        })
     }
 }
 
@@ -2538,7 +2545,7 @@ impl RepoView {
         let count = self.status.as_ref().map(|_| self.file_count);
         let selected = self.mode == mode;
         let button = div()
-            .id(mode.label())
+            .id(mode.id())
             .role(Role::Button)
             .aria_label(mode.label())
             .focusable()
@@ -3330,7 +3337,7 @@ impl Render for RepoView {
                 div()
                     .id("search-commits")
                     .role(Role::Button)
-                    .aria_label("Search commits")
+                    .aria_label(locale::workbench("search"))
                     .focusable()
                     .tab_stop(true)
                     .h(px(28.))
@@ -3345,7 +3352,7 @@ impl Render for RepoView {
                     .hover(|d| d.bg(rgb(crate::palette::secondary())))
                     .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
                     .child(branch_mark("search", crate::palette::text_primary()))
-                    .child("Search commits")
+                    .child(locale::workbench("search"))
                     .on_click(cx.listener(|v, _, w, cx| {
                         crate::search::open(v.target.clone(), v.history.downgrade(), w, cx)
                     })),
@@ -3372,9 +3379,9 @@ impl Render for RepoView {
                     crate::palette::text_primary(),
                 ))
                 .child(if focused {
-                    "Restore layout"
+                    locale::workbench("restore")
                 } else {
-                    "Focus diff"
+                    locale::workbench("focus")
                 })
                 .on_click(cx.listener(|v, _, _, cx| {
                     v.layout.update(cx, |l, cx| {

@@ -784,11 +784,11 @@ impl History {
         }
         let Some(details) = &self.details else {
             let (title, description) = if self.selected.is_some() {
-                ("Loading…", "")
+                (crate::locale::loading(), "")
             } else {
                 (
-                    "No commit selected",
-                    "Click a commit in the history graph to see its diff.",
+                    crate::locale::empty_state("noCommitTitle"),
+                    crate::locale::empty_state("noCommitDescription"),
                 )
             };
             return div()

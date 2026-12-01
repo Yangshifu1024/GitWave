@@ -19,7 +19,15 @@ pub fn open(target: Repository, owner: WeakEntity<History>, window: &mut Window,
         if first.replace(false) {
             focus.focus(w, cx);
         }
-        crate::ui::dialog_surface(cx, d, w, "Search commits", 0.9, 640., search.clone())
+        crate::ui::dialog_surface(
+            cx,
+            d,
+            w,
+            crate::locale::workbench("search"),
+            0.9,
+            640.,
+            search.clone(),
+        )
     });
 }
 
@@ -224,7 +232,7 @@ impl Render for Search {
             .child(
                 Input::new(&self.input)
                     .role(Role::SearchInput)
-                    .aria_label("Search commits")
+                    .aria_label(crate::locale::workbench("search"))
                     .cleanable(true)
                     .focus_bordered(false)
                     .rounded(px(6.))

@@ -279,6 +279,12 @@ pub fn health(key: &str) -> &'static str {
         .expect("bundled health message")
 }
 
+pub fn empty_state(key: &str) -> &'static str {
+    catalog!("app")["app"]["emptyState"][key]
+        .as_str()
+        .expect("bundled empty state message")
+}
+
 pub fn workbench(key: &str) -> &'static str {
     catalog!("app")["app"]["workbench"][key]
         .as_str()
@@ -439,6 +445,28 @@ pub(crate) fn interpolate<'a>(
 mod tests {
     use super::*;
     use gitwave_core::domain::{error::AppError, error_codes};
+
+    #[test]
+    fn the_history_tab_and_empty_commit_follow_the_ui_language() {
+        let history = workbench("history");
+        let changes = workbench("changes");
+        let title = empty_state("noCommitTitle");
+        let description = empty_state("noCommitDescription");
+        if crate::commit_header::chinese_ui() {
+            assert_eq!(history, "历史");
+            assert_eq!(changes, "变更");
+            assert_eq!(title, "未选择提交");
+            assert_eq!(description, "点击历史图中的提交即可查看其 diff。");
+        } else {
+            assert_eq!(history, "History");
+            assert_eq!(changes, "Changes");
+            assert_eq!(title, "No commit selected");
+            assert_eq!(
+                description,
+                "Click a commit in the history graph to see its diff."
+            );
+        }
+    }
 
     #[test]
     fn history_errors_preserve_git_details_with_literal_template_syntax() {

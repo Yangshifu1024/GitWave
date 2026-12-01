@@ -49,12 +49,8 @@ fn prompt(title: &'static str, description: &'static str, folder: bool) -> Div {
 }
 
 fn mode_button(history: bool, compact: bool) -> impl IntoElement {
-    let text = if history {
-        label("History", "历史")
-    } else {
-        label("Changes", "变更")
-    };
-    gpui_kit::base::Button::new(text)
+    let text = crate::locale::workbench(if history { "history" } else { "changes" });
+    gpui_kit::base::Button::new(if history { "History" } else { "Changes" })
         .disabled(true)
         .accessibility_label(text)
         .flex()
