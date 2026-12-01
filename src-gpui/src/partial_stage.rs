@@ -327,8 +327,7 @@ impl Render for Panel {
                             )
                             .h(px(32.))
                             .px_3()
-                            .text_size(px(14.))
-                            .bg(rgb(0xe7e7e7)),
+                            .text_size(px(14.)),
                         ),
                 )
             });

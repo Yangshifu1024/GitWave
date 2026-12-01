@@ -2351,3 +2351,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库只有主工作树。临时用已有分支 `replay-wt` 在 `/tmp/gw-wt-replay-wt` 加一份工作树，并把预览里第二条仓库的路径指到这里。启动后标签是 seed 和 qw-wt-replay-wt，当前是 seed，分支是 main，变更数是 3。侧栏 Worktrees 已展开。点第二行的切换图标，请求点 (170, 556)。没有点删除图标。
 
 结果：当前标签变成 qw-wt-replay-wt，分支是 replay-wt，变更数是 0。标签仍是两条，档案里的仓库行仍是两条。`workspace_history` 记的是原来的第二条 `r-18ece9fe86ad1ad7`，没有新仓库。主工作树仍是 `main`，`eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。测完删掉这份临时工作树，档案路径恢复成 `/tmp/gw-wt-out/linked`，选择恢复成 seed。丢失的条目会不会挡住后面的检出，这次没有在桌面点开。[切换前](linux-worktree-switch/before.png) · [切换后](linux-worktree-switch/after.png)
+
+## 第三百二十六步 · 浅色 Tide 的逐行暂存重试按钮
+
+场景：临时把回放仓库的 `README.md` 改成可执行，并在末尾加一行。点 Changes，请求点 (100, 129)，再点 `README.md`，请求点 (320, 200)，再点 Stage selected changes，请求点 (650, 133)。对话框只显示说明和 Retry，没有 hunk。没有点 Retry。网页这一处是默认的次要按钮，没有单独的灰底。预览原来把 Retry 涂成 `#e7e7e7`。测完执行 `git checkout -- README.md`。
+
+结果：按钮（297,403）–（354,432）里，未设置调色板时的 1521 个 `#e7e7e7` 变成 1513 个抬起色 `#f4f4f5`。Tide 同一块的 1513 个 `#e7e7e7` 变成 1513 个抬起色 `#eef1f4`。改完后整窗还剩 1 个 `#e7e7e7`，在标题角 (23, 13)，不在按钮上。回放仓库仍是 `eaeb70e`，状态回到 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`，`README.md` 恢复成 0644。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-partial-retry/tide-before.png) · [Tide](linux-tide-partial-retry/tide-after.png) · [未设置改之前](linux-tide-partial-retry/native-before.png) · [未设置](linux-tide-partial-retry/native-after.png)
