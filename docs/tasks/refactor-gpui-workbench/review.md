@@ -4107,3 +4107,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 Changes，请求点 (70, 145)。再点已暂存的 `vendor/replay`，请求点 (320, 384)。点差异右上角的分栏图标，请求点 (1176, 124)，再点同一个图标。没有点 Unstage，也没有点 Unstage All 或 Blame。
 
 结果：单列时标题是 vendor/replay，STAGED +1 -0，新增行是 `Subproject commit e0ded9d0eabb07dd7628cd4dc95a74e4cfef478e`，绿字大约从 x801 起。并排后左边空着，行号和这一行挪到右边，大约从 x993 起。再点一次，绿字回到 x801。这一行仍标着 A，还在暂存区。侧栏 main 仍标着 HEAD。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。`git submodule status` 仍是 `e0ded9d` 的 vendor/replay。截图在 `linux-gitlink-split/unified.png`、`split.png` 和 `back.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第六百一十八步 · 取消重命名当前工作区
+
+场景：Linux 上点 Workspace，请求点 (105, 27)。点 Rename，请求点 (80, 88)。没有改名称框里的字，没有点 Save，按 Escape。
+
+结果：菜单五项是 New、Rename、Export、Import、Delete。对话框标题是 Rename "Replay"，名称框里是 Replay，按钮是 Cancel 和蓝色 Save。Escape 后对话框消失，历史仍停在未选中提交。档案里 `ws-replay` 的名字仍是 Replay，`updated_at` 仍是 1796119496，`last_active_repo_id` 仍是 `repo-replay`。`workspace_history` 仍是 visit 7、`ws-replay`、`repo-replay`。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是 main、recovery-eaeb70e、replay-wt。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。`git submodule status` 仍是 `e0ded9d` 的 vendor/replay。截图在 `linux-workspace-rename-cancel/menu.png`、`dialog.png` 和 `after.png`。没有点 New、Export、Import、Delete 或 Save。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
