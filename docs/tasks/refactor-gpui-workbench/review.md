@@ -3953,3 +3953,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 Changes，点已暂存的 `.gitmodules`。按住 Ctrl 再按向下键，再按空格。没有点 Unstage，也没有点 Unstage All。
 
 结果：按住 Ctrl 按向下键之后，画面和按键之前相同。只有 `.gitmodules` 是 (223, 237, 248)，蓝色从 y325 到 y356。再按空格，`vendor/replay` 也标上，蓝色从 y325 连到 y388。未跟踪的 `.gitattributes` 仍是白的。差异换成 `vendor/replay`，STAGED +1 -0，新增行是 `Subproject commit e0ded9d0eabb07dd7628cd4dc95a74e4cfef478e`。`.gitmodules` 仍标着。两行旁边仍是 A，还在暂存区。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-changes-ctrl-down/before.png`、`ctrl.png` 和 `space.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百九十三步 · Shift+F10 打开历史行菜单
+
+场景：Linux 上点 History，点 `fetch-replay`。这一行被选中，蓝色从 y91 到 y118。再按 Shift+F10。然后按 Escape。没有点菜单里的任何一项。
+
+结果：菜单列出 New Branch…、New Tag…、Checkout Commit、Reset 'main' to Here…、Cherry-pick Commit…、Revert Commit…、Copy Commit SHA 和 Copy Commit Info。Escape 之后菜单消失，画面回到按键之前。详情仍是 No file changes in this commit。侧栏 main 仍标着 HEAD。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。`1f49f4e` 本身没有文件差异。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-history-shift-f10/before.png`、`menu.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
