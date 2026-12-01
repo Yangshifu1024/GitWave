@@ -3341,3 +3341,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Bugbot 在 `29ec87c` 上指出两件事。Branch → PR 一开始就生成说明，但标题、正文和 Review 仍能改，返回结果总是写回输入框，包括用户已经改过、核对过或创建成功之后。创建成功后 `published` 记下了地址，创建按钮却还在，再点会再开一个 pull request。原版在生成期间停用这些字段，创建成功后用地址换掉创建按钮。
 
 结果：生成期间标题、正文和 Review 停用。返回的说明只在标题和正文都还是空的、而且尚未核对或创建时写入。创建条件把已创建、正在创建和正在生成都排除。创建成功后不再渲染创建按钮，只留下地址。两条单元测试覆盖空草稿、已改草稿、已核对、已创建，以及创建按钮在成功后和生成期间保持关闭。没有在回放仓库里点 Create on GitHub。`cargo clippy --all-targets -- -D warnings` 通过。
+
+## 第四百九十一步 · Branch 菜单可以先在本机预览 PR 说明
+
+场景：原版 Branch 菜单有 Preview PR description prompt。它只在本机准备说明，不发给服务商。GPUI 的 Branch 菜单之前只有 PR，一点开就去生成。回放仓库的 `main` 是 `eaeb70e`，`origin/main` 是它后面的 `1f49f4e`，当前分支没有可描述的新提交。Linux 上点 Branch，再点 Preview PR description prompt，然后按 Escape。没有点旁边的 PR。
+
+结果：对话框标题是 Preview prompt。红字是 No commits ahead of origin/main — nothing to describe。没有出现 AI provider，也没有创建按钮。Escape 后对话框关掉。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[菜单](linux-pr-preview/menu.png) · [预览](linux-pr-preview/dialog.png) · [关掉](linux-pr-preview/closed.png)

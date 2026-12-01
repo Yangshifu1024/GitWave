@@ -14,14 +14,24 @@ use gpui_kit::{
     *,
 };
 
-actions!(pr_dialog, [OpenPr]);
+actions!(pr_dialog, [OpenPr, OpenPrPreview]);
 
 fn text(key: &str) -> &'static str {
     locale::commit_message("pr", key)
 }
 
 pub(crate) fn native_menu(has_repo: bool) -> Menu {
-    Menu::new(locale::menu("menus.branch")).items([workspace_edit_item(has_repo)])
+    Menu::new(locale::menu("menus.branch"))
+        .items([preview_item(has_repo), workspace_edit_item(has_repo)])
+}
+
+fn preview_item(enabled: bool) -> MenuItem {
+    let label = locale::ai_preview("pr");
+    if enabled {
+        MenuItem::action(label, OpenPrPreview)
+    } else {
+        MenuItem::action(label, crate::workspace_edit::UnavailableWorkspaceAction).disabled(true)
+    }
 }
 
 fn workspace_edit_item(enabled: bool) -> MenuItem {
@@ -36,11 +46,17 @@ pub(crate) fn menu(focus: &FocusHandle, enabled: bool) -> impl IntoElement + use
         .track_focus(&focus)
         .label(locale::menu("menus.branch"))
         .dropdown_menu(move |menu, _, _| {
-            menu.action_context(focus.clone()).item(
-                PopupMenuItem::new(locale::menu("branch.pr.label"))
-                    .action(Box::new(OpenPr))
-                    .disabled(!enabled),
-            )
+            menu.action_context(focus.clone())
+                .item(
+                    PopupMenuItem::new(locale::ai_preview("pr"))
+                        .action(Box::new(OpenPrPreview))
+                        .disabled(!enabled),
+                )
+                .item(
+                    PopupMenuItem::new(locale::menu("branch.pr.label"))
+                        .action(Box::new(OpenPr))
+                        .disabled(!enabled),
+                )
         })
 }
 
@@ -49,6 +65,22 @@ pub(crate) fn from_menu(owner: &Entity<Workbench>, window: &mut Window, cx: &mut
         return;
     };
     open(core, workspace, repo, window, cx);
+}
+
+pub(crate) fn from_preview(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {
+    let Some((core, workspace, repo)) = owner.read(cx).active_pr_target(cx) else {
+        return;
+    };
+    crate::commit_explain::open_task(
+        crate::history::Repository {
+            core,
+            workspace,
+            repo,
+        },
+        gitwave_core::application::use_cases::ai_preview::AiTask::Pr { base: None },
+        window,
+        cx,
+    );
 }
 
 fn open(

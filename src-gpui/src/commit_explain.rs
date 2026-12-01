@@ -1,10 +1,14 @@
-//! Local preview of the prompt that would explain one commit.
-//! Closing the dialog discards the handle. Nothing is sent.
+//! Local preview of a prompt. Closing the dialog discards the handle.
+//! Nothing is sent.
 use crate::{history::Repository, locale, ui};
 use gitwave_core::application::use_cases::ai_preview::{self, AiTask};
 use gpui_kit::{component::WindowExt, prelude::*, *};
 
 pub(crate) fn open(target: Repository, sha: String, window: &mut Window, cx: &mut App) {
+    open_task(target, AiTask::Commit { sha }, window, cx);
+}
+
+pub(crate) fn open_task(target: Repository, task: AiTask, window: &mut Window, cx: &mut App) {
     if window.has_active_dialog(cx) {
         return;
     }
@@ -16,7 +20,7 @@ pub(crate) fn open(target: Repository, sha: String, window: &mut Window, cx: &mu
         error: None,
         closed: false,
     });
-    let task = cx.background_executor().spawn({
+    let prepared = cx.background_executor().spawn({
         let core = target.core.clone();
         let workspace = target.workspace.clone();
         let repo = target.repo.clone();
@@ -24,7 +28,7 @@ pub(crate) fn open(target: Repository, sha: String, window: &mut Window, cx: &mu
             ai_preview::preview(
                 &core,
                 &workspace,
-                &AiTask::Commit { sha },
+                &task,
                 Some(crate::preferences::ai_language().to_owned()),
                 Some(&repo),
             )
@@ -32,7 +36,7 @@ pub(crate) fn open(target: Repository, sha: String, window: &mut Window, cx: &mu
     });
     panel.update(cx, |_, cx| {
         cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
+            let result = prepared.await;
             _ = cx.update(|_, cx| {
                 _ = this.update(cx, |prompt, cx| {
                     if prompt.closed {

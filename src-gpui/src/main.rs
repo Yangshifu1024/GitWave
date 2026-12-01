@@ -1277,6 +1277,12 @@ fn main() -> Result<()> {
                     cx,
                     pr_dialog::from_menu,
                 );
+                register_workbench_action::<pr_dialog::OpenPrPreview>(
+                    &workbench,
+                    window,
+                    cx,
+                    pr_dialog::from_preview,
+                );
                 workbench
             })
             .expect("open preview window");
