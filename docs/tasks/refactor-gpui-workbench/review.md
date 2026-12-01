@@ -2771,3 +2771,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。右键图上 fetch-replay 这一行的 origin/main 标记，请求点 (890, 131)。没有点菜单里的项，然后按 Escape。
 
 结果：菜单标题是 origin/main。下面是 Checkout、红色的 Delete Remote Br…、Copy Branch Name。红色一项在菜单宽度里被截断，完整文案是 Delete Remote Branch。Escape 后菜单消失，图上 origin/main 还在。详情停在 fetch-replay。侧栏 main 仍标着 HEAD。`git rev-parse --short=7 origin/main` 仍是 `1f49f4e`。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[标记菜单](linux-remote-ref-menu/menu.png) · [关掉之后](linux-remote-ref-menu/after.png)
+
+## 第三百九十六步 · 复制 origin/main 的分支名
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。右键图上 fetch-replay 这一行的 origin/main 标记，请求点 (890, 131)，再点 Copy Branch Name，请求点 (977, 291)。没有点 Checkout，也没有点红色删除。
+
+结果：菜单关掉，状态栏写成 Copied to clipboard。X11 剪贴板是 `origin/main`。图上 origin/main 还在。详情停在 fetch-replay。侧栏 main 仍标着 HEAD。`git rev-parse --short=7 origin/main` 仍是 `1f49f4e`。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[已复制](linux-copy-branch-name/copied.png)
