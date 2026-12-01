@@ -1,6 +1,6 @@
 # GitWave GPUI 工作台预览
 
-此入口使用 GPUI Kit 0.11.0 和共享的 `gitwave-core`，供 v0.12.2 的桌面对照测试使用。可从 Workspace 切换仓库、翻页浏览 History、查看提交及文件 diff，并在 Changes 中暂存、取消暂存和提交。稳定版仍由 Tauri 入口构建。
+此入口使用 GPUI Kit 0.12.0 和共享的 `gitwave-core`，供 v0.12.2 的桌面对照测试使用。可从 Workspace 切换仓库、翻页浏览 History、查看提交及文件 diff，并在 Changes 中暂存、取消暂存和提交。稳定版仍由 Tauri 入口构建。
 
 ## 运行
 
