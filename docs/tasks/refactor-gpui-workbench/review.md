@@ -2849,3 +2849,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History，没有另选提交。点菜单栏 Repository，请求点 (169, 27)。指针停在 Fetch 上，请求点 (161, 140)，没有点击。然后按 Escape。
 
 结果：Fetch 这一行变灰，旁边没有提示。Escape 后菜单消失。没有执行获取。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[停在上面](linux-fetch-hover/hover.png) · [关掉之后](linux-fetch-hover/after.png)
+
+## 第四百零九步 · 停在工具栏的获取按钮上
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History，没有另选提交。指针停在窗口右上角工具栏的 Fetch 上，请求点 (954, 27)，没有点击。然后把指针移开。
+
+结果：按钮变成白色，没有提示。指针移开后按钮恢复。没有执行获取。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[停在上面](linux-toolbar-fetch/hover.png) · [移开之后](linux-toolbar-fetch/after.png)
