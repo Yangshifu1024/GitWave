@@ -2915,3 +2915,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History，没有另选提交。点菜单栏 File，请求点 (28, 27)，没有点菜单项。然后按 Escape。
 
 结果：菜单是 Settings，旁边写着 Ctrl+,，然后是 About、Check for Updates、Exit。Escape 后菜单消失，窗口还在。仓库标签仍是 seed。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[菜单](linux-file-menu/menu.png) · [关掉之后](linux-file-menu/after.png)
+
+## 第四百二十步 · 打开关于对话框
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History，没有另选提交。点菜单栏 File，请求点 (28, 27)。点 About，请求点 (49, 86)。没有点 App Data 或 GitHub。然后按 Escape。
+
+结果：对话框标题是 About GitWave。下面是 GitWave、v0.12.2、Local-first Git client with AI collaboration.，以及 App Data 和 GitHub。`src-tauri/Cargo.toml` 的 version 是 0.12.2。Escape 后对话框消失，窗口还在。仓库标签仍是 seed。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[对话框](linux-about/dialog.png) · [关掉之后](linux-about/after.png)
