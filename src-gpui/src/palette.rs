@@ -2,7 +2,9 @@
 //!
 //! Native Blue keeps the preview's existing blue. Tide uses the accent from
 //! the original tokens. `gitwave-theme=dark` uses the dark surface tokens.
-//! `system` still follows the light surfaces.
+//! `system` and a missing value follow the OS color scheme.
+use std::path::PathBuf;
+use std::process::Command;
 use std::sync::OnceLock;
 
 const NATIVE: u32 = 0x0485f7;
@@ -196,9 +198,83 @@ pub(crate) fn use_stored(stored: Option<&str>) {
     let _ = INK.set(ink(stored));
 }
 
-/// `dark` uses the dark tokens. `light`, `system`, and a missing value stay light.
+/// `dark` uses the dark tokens. `light` stays light. `system` and a missing
+/// value follow the OS color scheme.
 pub(crate) fn use_theme(stored: Option<&str>) {
-    let _ = DARK.set(stored == Some("dark"));
+    let dark = match stored {
+        Some("dark") => true,
+        Some("light") => false,
+        Some("system") | None => system_prefers_dark(),
+        _ => false,
+    };
+    let _ = DARK.set(dark);
+}
+
+fn system_prefers_dark() -> bool {
+    resolve_system(gsettings_color_scheme().as_deref(), gtk_prefer_dark())
+}
+
+/// `prefer-dark` and `prefer-light` decide. `default` and a missing value
+/// fall through to the GTK dark flag, which is off when that flag is absent.
+fn resolve_system(color_scheme: Option<&str>, gtk_prefer_dark: Option<bool>) -> bool {
+    let scheme = color_scheme.map(|value| value.trim().trim_matches('\''));
+    match scheme {
+        Some("prefer-dark") => true,
+        Some("prefer-light") => false,
+        _ => gtk_prefer_dark.unwrap_or(false),
+    }
+}
+
+fn gsettings_color_scheme() -> Option<String> {
+    let output = Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "color-scheme"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(output.stdout).ok()?;
+    let text = text.trim().trim_matches('\'').trim();
+    if text.is_empty() {
+        None
+    } else {
+        Some(text.to_owned())
+    }
+}
+
+fn gtk_prefer_dark() -> Option<bool> {
+    let mut paths = Vec::new();
+    if let Some(config) = std::env::var_os("XDG_CONFIG_HOME") {
+        let config = PathBuf::from(config);
+        paths.push(config.join("gtk-4.0/settings.ini"));
+        paths.push(config.join("gtk-3.0/settings.ini"));
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        let config = PathBuf::from(home).join(".config");
+        paths.push(config.join("gtk-4.0/settings.ini"));
+        paths.push(config.join("gtk-3.0/settings.ini"));
+    }
+    for path in paths {
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        if let Some(value) = prefers_dark_from_gtk_ini(&text) {
+            return Some(value);
+        }
+    }
+    None
+}
+
+fn prefers_dark_from_gtk_ini(text: &str) -> Option<bool> {
+    for line in text.lines() {
+        let line = line.trim();
+        let Some(value) = line.strip_prefix("gtk-application-prefer-dark-theme") else {
+            continue;
+        };
+        let value = value.trim().trim_start_matches('=').trim();
+        return Some(value == "1" || value.eq_ignore_ascii_case("true"));
+    }
+    None
 }
 
 fn tide_now() -> bool {
@@ -668,6 +744,29 @@ mod tests {
                 themed_chrome(false, true).canvas
             ),
             0x23303d
+        );
+    }
+
+    #[test]
+    fn system_theme_follows_the_os_signal() {
+        assert!(resolve_system(Some("prefer-dark"), Some(false)));
+        assert!(!resolve_system(Some("prefer-light"), Some(true)));
+        assert!(resolve_system(Some("'default'"), Some(true)));
+        assert!(!resolve_system(Some("default"), Some(false)));
+        assert!(!resolve_system(None, None));
+        assert_eq!(
+            prefers_dark_from_gtk_ini(
+                "gtk-theme-name=WhiteSur-Light\ngtk-application-prefer-dark-theme=1\n"
+            ),
+            Some(true)
+        );
+        assert_eq!(
+            prefers_dark_from_gtk_ini("gtk-application-prefer-dark-theme=0"),
+            Some(false)
+        );
+        assert_eq!(
+            prefers_dark_from_gtk_ini("gtk-theme-name=WhiteSur-Light"),
+            None
         );
     }
 

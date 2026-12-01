@@ -2987,3 +2987,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：预览档案写入 `gitwave-theme=dark` 和 `gitwave-palette=tide`。回放仓库 `/tmp/gw-wt-repo` 打开后停在 History。没有点击。截完图删掉这两条档案。
 
 结果：标题栏和侧栏是画布色 `#161b20`，整窗有 232638 个这种像素。历史内容区是面板色 `#191f25`。选中标签的下边是强调色 `#3ebab3`，整窗有 382 个这种像素，没有 `#262628`。侧栏选中行是 `#1a2b2f`。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。测完档案里没有这两条。`system` 仍用浅色。[深色 Tide](linux-dark-tide/history.png)
+
+## 第四百三十二步 · system 跟随 GTK 深色开关
+
+场景：`gsettings` 的 `color-scheme` 是 `default`。写成 `prefer-dark` 时 dconf 报 dbus-launch 失败，值没有变。预览配置 `/tmp/gw-wt-home/.config/gtk-3.0/settings.ini` 写成 `gtk-application-prefer-dark-theme=1`。档案写成 `gitwave-theme=system`，并清掉调色板。回放仓库打开后停在 History。没有点击。截完删掉这个文件和主题档案。
+
+结果：标题栏和侧栏是画布色 `#262628`，整窗 232655 个。历史内容是 `#2a2a2d`。浅色画布 `#ececee` 是 0 个。`prefer-dark` 压过 GTK 开关、`prefer-light` 保持浅色，由单元测试锁住，这次桌面没有改到 gsettings。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。测完没有这个 ini，档案里也没有主题。[跟随系统](linux-system-dark/history.png)
