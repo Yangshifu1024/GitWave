@@ -232,6 +232,7 @@ impl Preferences {
         let _ = AI_LANGUAGE.set(reply_language(self.appearance("gitwave.aiLanguage")));
         crate::fonts::use_stored_mono(self.appearance("gitwave-font-mono"));
         crate::palette::use_stored(self.appearance("gitwave-palette"));
+        crate::palette::use_theme(self.appearance("gitwave-theme"));
     }
 
     fn remember_appearance(&mut self, name: &str, value: String) {

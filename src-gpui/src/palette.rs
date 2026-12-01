@@ -1,7 +1,8 @@
-//! Light-theme accent from the stored WebView palette.
+//! Accent and surfaces from the stored WebView palette and theme.
 //!
-//! Native Blue keeps the preview's existing blue. Tide uses the light accent
-//! from the original tokens. Dark surfaces are not applied here.
+//! Native Blue keeps the preview's existing blue. Tide uses the accent from
+//! the original tokens. `gitwave-theme=dark` uses the dark surface tokens.
+//! `system` still follows the light surfaces.
 use std::sync::OnceLock;
 
 const NATIVE: u32 = 0x0485f7;
@@ -44,6 +45,30 @@ const TIDE_SELECTION_HOVER: u32 = 0xd3e7e7;
 // Scrollbar thumbs use the light token. Tide is #b4bec6. Native stays #b9b9bd.
 const NATIVE_SCROLLBAR: u32 = 0xb9b9bd;
 const TIDE_SCROLLBAR: u32 = 0xb4bec6;
+const DARK_NATIVE_CANVAS: u32 = 0x262628;
+const DARK_NATIVE_PANEL: u32 = 0x2a2a2d;
+const DARK_NATIVE_ELEVATED: u32 = 0x313134;
+const DARK_NATIVE_BORDER: u32 = 0x333336;
+const DARK_NATIVE_BORDER_DEFAULT: u32 = 0x444448;
+const DARK_NATIVE_BORDER_STRONG: u32 = 0x5c5c61;
+const DARK_NATIVE_SECONDARY: u32 = 0x202022;
+const DARK_NATIVE_SCROLLBAR: u32 = 0x57575c;
+const DARK_TIDE: u32 = 0x3ebab3;
+const DARK_TIDE_HOVER: u32 = 0x5ec9c2;
+const DARK_TIDE_CANVAS: u32 = 0x161b20;
+const DARK_TIDE_PANEL: u32 = 0x191f25;
+const DARK_TIDE_ELEVATED: u32 = 0x1c2329;
+const DARK_TIDE_BORDER: u32 = 0x2a323a;
+const DARK_TIDE_BORDER_DEFAULT: u32 = 0x3a444e;
+const DARK_TIDE_BORDER_STRONG: u32 = 0x5a6570;
+const DARK_TIDE_SECONDARY: u32 = 0x12161a;
+const DARK_TIDE_SCROLLBAR: u32 = 0x5a6570;
+const DARK_NATIVE_TEXT: u32 = 0xefeff1;
+const DARK_NATIVE_TEXT_SECONDARY: u32 = 0xa8a8ad;
+const DARK_NATIVE_TEXT_MUTED: u32 = 0x78787e;
+const DARK_TIDE_TEXT: u32 = 0xe8ecf0;
+const DARK_TIDE_TEXT_SECONDARY: u32 = 0xb4bec8;
+const DARK_TIDE_TEXT_MUTED: u32 = 0x8b97a3;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Chrome {
@@ -74,8 +99,28 @@ const TIDE_CHROME: Chrome = Chrome {
     border_strong: TIDE_BORDER_STRONG,
     secondary: TIDE_SECONDARY,
 };
+const DARK_NATIVE_CHROME: Chrome = Chrome {
+    canvas: DARK_NATIVE_CANVAS,
+    panel: DARK_NATIVE_PANEL,
+    elevated: DARK_NATIVE_ELEVATED,
+    border: DARK_NATIVE_BORDER,
+    border_default: DARK_NATIVE_BORDER_DEFAULT,
+    border_strong: DARK_NATIVE_BORDER_STRONG,
+    secondary: DARK_NATIVE_SECONDARY,
+};
+const DARK_TIDE_CHROME: Chrome = Chrome {
+    canvas: DARK_TIDE_CANVAS,
+    panel: DARK_TIDE_PANEL,
+    elevated: DARK_TIDE_ELEVATED,
+    border: DARK_TIDE_BORDER,
+    border_default: DARK_TIDE_BORDER_DEFAULT,
+    border_strong: DARK_TIDE_BORDER_STRONG,
+    secondary: DARK_TIDE_SECONDARY,
+};
 
 static CHROME: OnceLock<Chrome> = OnceLock::new();
+static PALETTE_TIDE: OnceLock<bool> = OnceLock::new();
+static DARK: OnceLock<bool> = OnceLock::new();
 
 const NATIVE_TEXT: u32 = 0x1b1b1d;
 const NATIVE_TEXT_SECONDARY: u32 = 0x55555b;
@@ -100,6 +145,16 @@ const TIDE_INK: Ink = Ink {
     primary: TIDE_TEXT,
     secondary: TIDE_TEXT_SECONDARY,
     muted: TIDE_TEXT_MUTED,
+};
+const DARK_NATIVE_INK: Ink = Ink {
+    primary: DARK_NATIVE_TEXT,
+    secondary: DARK_NATIVE_TEXT_SECONDARY,
+    muted: DARK_NATIVE_TEXT_MUTED,
+};
+const DARK_TIDE_INK: Ink = Ink {
+    primary: DARK_TIDE_TEXT,
+    secondary: DARK_TIDE_TEXT_SECONDARY,
+    muted: DARK_TIDE_TEXT_MUTED,
 };
 
 static INK: OnceLock<Ink> = OnceLock::new();
@@ -135,13 +190,57 @@ fn ink(stored: Option<&str>) -> Ink {
 }
 
 pub(crate) fn use_stored(stored: Option<&str>) {
+    let _ = PALETTE_TIDE.set(stored == Some("tide"));
     let _ = ACCENT.set(color(stored));
     let _ = CHROME.set(chrome(stored));
     let _ = INK.set(ink(stored));
 }
 
+/// `dark` uses the dark tokens. `light`, `system`, and a missing value stay light.
+pub(crate) fn use_theme(stored: Option<&str>) {
+    let _ = DARK.set(stored == Some("dark"));
+}
+
+fn tide_now() -> bool {
+    PALETTE_TIDE.get().copied().unwrap_or(false)
+}
+
+fn dark_now() -> bool {
+    DARK.get().copied().unwrap_or(false)
+}
+
+fn themed_chrome(tide: bool, dark: bool) -> Chrome {
+    match (tide, dark) {
+        (true, true) => DARK_TIDE_CHROME,
+        (false, true) => DARK_NATIVE_CHROME,
+        (true, false) => TIDE_CHROME,
+        (false, false) => NATIVE_CHROME,
+    }
+}
+
+fn themed_ink(tide: bool, dark: bool) -> Ink {
+    match (tide, dark) {
+        (true, true) => DARK_TIDE_INK,
+        (false, true) => DARK_NATIVE_INK,
+        (true, false) => TIDE_INK,
+        (false, false) => NATIVE_INK,
+    }
+}
+
+fn themed_accent(tide: bool, dark: bool) -> u32 {
+    match (tide, dark) {
+        (true, true) => DARK_TIDE,
+        (true, false) => TIDE,
+        (false, _) => NATIVE,
+    }
+}
+
 fn current_ink() -> Ink {
-    *INK.get().unwrap_or(&NATIVE_INK)
+    if dark_now() {
+        themed_ink(tide_now(), true)
+    } else {
+        *INK.get().unwrap_or(&NATIVE_INK)
+    }
 }
 
 pub(crate) fn text_primary() -> u32 {
@@ -161,7 +260,11 @@ pub(crate) fn text_muted_rgba(alpha: u32) -> u32 {
 }
 
 fn current_chrome() -> Chrome {
-    *CHROME.get().unwrap_or(&NATIVE_CHROME)
+    if dark_now() {
+        themed_chrome(tide_now(), true)
+    } else {
+        *CHROME.get().unwrap_or(&NATIVE_CHROME)
+    }
 }
 
 pub(crate) fn canvas() -> u32 {
@@ -193,7 +296,9 @@ pub(crate) fn secondary() -> u32 {
 }
 
 pub(crate) fn row_hover() -> u32 {
-    if is_tide() {
+    if dark_now() {
+        secondary()
+    } else if is_tide() {
         TIDE_SECONDARY
     } else {
         NATIVE_ROW_HOVER
@@ -215,24 +320,36 @@ pub(crate) fn history_selection_color(stored: Option<&str>) -> u32 {
 }
 
 pub(crate) fn selection() -> u32 {
-    selection_color(if is_tide() { Some("tide") } else { None })
+    if dark_now() {
+        mix10(accent(), canvas())
+    } else {
+        selection_color(if is_tide() { Some("tide") } else { None })
+    }
 }
 
 pub(crate) fn history_selection() -> u32 {
-    history_selection_color(if is_tide() { Some("tide") } else { None })
+    if dark_now() {
+        mix10(accent(), panel())
+    } else {
+        history_selection_color(if is_tide() { Some("tide") } else { None })
+    }
 }
 
 /// Accent at 10% over a surface, in sRGB. This is the mix that already
 /// matches the sidebar wash. History rows keep their measured color because
 /// that sample is one channel off this mix.
-fn mix10(color: u32, surface: u32) -> u32 {
-    fn channel(color: u32, surface: u32) -> u32 {
-        (color * 10 + surface * 90 + 50) / 100
+fn mix_at(color: u32, surface: u32, percent: u32) -> u32 {
+    fn channel(color: u32, surface: u32, percent: u32) -> u32 {
+        (color * percent + surface * (100 - percent) + 50) / 100
     }
-    let red = channel((color >> 16) & 0xff, (surface >> 16) & 0xff);
-    let green = channel((color >> 8) & 0xff, (surface >> 8) & 0xff);
-    let blue = channel(color & 0xff, surface & 0xff);
+    let red = channel((color >> 16) & 0xff, (surface >> 16) & 0xff, percent);
+    let green = channel((color >> 8) & 0xff, (surface >> 8) & 0xff, percent);
+    let blue = channel(color & 0xff, surface & 0xff, percent);
     (red << 16) | (green << 8) | blue
+}
+
+fn mix10(color: u32, surface: u32) -> u32 {
+    mix_at(color, surface, 10)
 }
 
 pub(crate) fn elevated_selection_color(stored: Option<&str>) -> u32 {
@@ -240,7 +357,11 @@ pub(crate) fn elevated_selection_color(stored: Option<&str>) -> u32 {
 }
 
 pub(crate) fn elevated_selection() -> u32 {
-    elevated_selection_color(if is_tide() { Some("tide") } else { None })
+    if dark_now() {
+        mix10(accent(), elevated())
+    } else {
+        elevated_selection_color(if is_tide() { Some("tide") } else { None })
+    }
 }
 
 pub(crate) fn selection_hover_color(stored: Option<&str>) -> u32 {
@@ -251,7 +372,11 @@ pub(crate) fn selection_hover_color(stored: Option<&str>) -> u32 {
 }
 
 pub(crate) fn selection_hover() -> u32 {
-    selection_hover_color(if is_tide() { Some("tide") } else { None })
+    if dark_now() {
+        mix_at(accent(), canvas(), 15)
+    } else {
+        selection_hover_color(if is_tide() { Some("tide") } else { None })
+    }
 }
 
 pub(crate) fn scrollbar_thumb_color(stored: Option<&str>) -> u32 {
@@ -262,7 +387,15 @@ pub(crate) fn scrollbar_thumb_color(stored: Option<&str>) -> u32 {
 }
 
 pub(crate) fn scrollbar_thumb() -> u32 {
-    scrollbar_thumb_color(if is_tide() { Some("tide") } else { None })
+    if dark_now() {
+        if is_tide() {
+            DARK_TIDE_SCROLLBAR
+        } else {
+            DARK_NATIVE_SCROLLBAR
+        }
+    } else {
+        scrollbar_thumb_color(if is_tide() { Some("tide") } else { None })
+    }
 }
 
 pub(crate) fn canvas_rgba(alpha: u32) -> u32 {
@@ -270,15 +403,23 @@ pub(crate) fn canvas_rgba(alpha: u32) -> u32 {
 }
 
 pub(crate) fn accent() -> u32 {
-    *ACCENT.get().unwrap_or(&NATIVE)
+    if dark_now() {
+        themed_accent(tide_now(), true)
+    } else {
+        *ACCENT.get().unwrap_or(&NATIVE)
+    }
 }
 
 pub(crate) fn is_tide() -> bool {
-    accent() == TIDE
+    tide_now() || accent() == TIDE
 }
 
 pub(crate) fn accent_hover() -> u32 {
-    hover(if accent() == TIDE { Some("tide") } else { None })
+    if dark_now() && is_tide() {
+        DARK_TIDE_HOVER
+    } else {
+        hover(if is_tide() { Some("tide") } else { None })
+    }
 }
 
 pub(crate) fn accent_rgba(alpha: u32) -> u32 {
@@ -293,7 +434,12 @@ pub(crate) fn disabled(stored: Option<&str>) -> u32 {
 }
 
 pub(crate) fn accent_disabled() -> u32 {
-    disabled(if accent() == TIDE { Some("tide") } else { None })
+    if dark_now() {
+        // The light disabled fill is the accent halfway toward the dialog.
+        mix_at(accent(), elevated(), 50)
+    } else {
+        disabled(if is_tide() { Some("tide") } else { None })
+    }
 }
 
 fn solid(color: u32) -> gpui_kit::Hsla {
@@ -506,5 +652,31 @@ mod tests {
         assert_eq!(ink(None), native);
         assert_eq!(ink(Some("native-blue")), native);
         assert_eq!(ink(Some("dark")), native);
+    }
+
+    #[test]
+    fn dark_native_uses_the_dark_surface_tokens() {
+        assert_eq!(themed_chrome(false, true), DARK_NATIVE_CHROME);
+        assert_eq!(themed_chrome(false, true).canvas, 0x262628);
+        assert_eq!(themed_chrome(false, true).panel, 0x2a2a2d);
+        assert_eq!(themed_chrome(false, true).elevated, 0x313134);
+        assert_eq!(themed_ink(false, true).primary, 0xefeff1);
+        assert_eq!(themed_accent(false, true), 0x0485f7);
+        assert_eq!(
+            mix10(
+                themed_accent(false, true),
+                themed_chrome(false, true).canvas
+            ),
+            0x23303d
+        );
+    }
+
+    #[test]
+    fn dark_tide_uses_the_dark_tide_tokens() {
+        assert_eq!(themed_chrome(true, true).canvas, 0x161b20);
+        assert_eq!(themed_chrome(true, true).panel, 0x191f25);
+        assert_eq!(themed_accent(true, true), 0x3ebab3);
+        assert_eq!(themed_ink(true, true).primary, 0xe8ecf0);
+        assert_eq!(themed_chrome(true, false), TIDE_CHROME);
     }
 }

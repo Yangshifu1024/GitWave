@@ -2975,3 +2975,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。网页的分支行没有键盘焦点底色。预览原来在 `focus_visible` 上铺 `#dbeaf7`。这一步去掉这层底色。然后点 recovery-eaeb70e，请求点 (90, 328)，只点一次。再按一次 Tab。没有双击，没有检出。
 
 结果：这一行被选中，指针还停在上面，底色是选中悬停 `#c9ddf0`，不是 `#dbeaf7`。历史图里 seed 被选中。Tab 之后焦点框到 Worktrees，分支行没有变成 `#dbeaf7`。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[点中](linux-branch-focus/selected.png) · [下一停](linux-branch-focus/next.png)
+
+## 第四百三十步 · 显式深色主题接到表面
+
+场景：预览档案写入 `gitwave-theme=dark`，并清掉 `gitwave-palette`。回放仓库 `/tmp/gw-wt-repo` 打开后停在 History。没有点击。截完图删掉这条档案。
+
+结果：标题栏和侧栏是画布色 `#262628`。历史内容区是面板色 `#2a2a2d`。选中的 History 和 main 是强调色 10% 叠在画布上的 `#23303d`。文字走深色主文字 `#efeff1`。`system` 和缺省仍用浅色。浅色 Tide 的深色表面只由单元测试锁住。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。测完档案里没有 `gitwave-theme`。[深色历史](linux-dark-theme/history.png)
