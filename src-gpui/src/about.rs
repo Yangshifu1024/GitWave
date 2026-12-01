@@ -134,7 +134,7 @@ impl Render for About {
                     .child(
                         div()
                             .text_size(px(14.))
-                            .text_color(rgb(0x626269))
+                            .text_color(rgb(crate::palette::text_muted()))
                             .child(version_label()),
                     ),
             )
@@ -142,7 +142,7 @@ impl Render for About {
                 div()
                     .max_w(px(320.))
                     .text_size(px(14.))
-                    .text_color(rgb(0x535359))
+                    .text_color(rgb(crate::palette::text_secondary()))
                     .child(locale::about("slogan")),
             )
             .child(

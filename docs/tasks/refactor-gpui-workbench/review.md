@@ -3011,3 +3011,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：档案写成 `gitwave-theme=dark`，清掉调色板。点 File，请求点 (28, 27)，再点 About，请求点 (49, 86)。没有点 App Data，也没有点 GitHub。然后按 Escape。截完删掉主题档案。
 
 结果：这两个按钮是深色描边。边是 `#444448`，底色和对话框一样是 `#313134`。按钮带上没有白色。整窗的白色在应用图标上，图标大约在 y 279 到 390。没有打开文件管理器，也没有打开浏览器。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。测完没有主题档案。[关于](linux-about-dark/about.png)
+
+## 第四百三十六步 · 关于框的版本号和说明
+
+场景：网页的版本号是弱文字，说明是次文字。预览原来分别写死 `#626269` 和 `#535359`。这一步改成调色板的 `text_muted` 和 `text_secondary`。档案写成 `gitwave-theme=dark`，清掉调色板。点 File (28, 27) 再点 About (49, 86)。没有点 App Data，也没有点 GitHub。然后按 Escape。截完删掉主题档案。
+
+结果：版本号 `v0.12.2` 附近有接近弱文字 `#78787e` 的像素。说明附近有接近次文字 `#a8a8ad` 的像素。旧的 `#535359` 是 0，`#626269` 只剩 1 个。两个按钮仍是深色描边。没有打开文件管理器，也没有打开浏览器。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。测完没有主题档案。[文字](linux-about-text/about.png)
