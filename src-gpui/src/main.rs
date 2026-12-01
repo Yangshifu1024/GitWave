@@ -617,7 +617,8 @@ fn toolbar_button(
                 .bg(rgb(crate::palette::elevated()))
                 .text_color(rgb(crate::palette::text_primary()))
         })
-        .focus_visible(|button| button.bg(rgb(0xdbeaf7)))
+        // The web action bar paints no keyboard fill. A fixed blue stayed
+        // #dbeaf7 under Tide and covered the title-bar surface.
         .child(history::icon(glyph, 14.))
         .when(!label.is_empty(), |button| button.child(label))
 }
