@@ -248,9 +248,9 @@ impl Render for Form {
             cx.listener(|form, _, window, cx| form.submit(window, cx)),
         );
         let confirm = match self.operation {
-            Operation::CherryPick => ui::primary(confirm)
-                .hover(|button| button.bg(rgb(0x3592f9)))
-                .active(|button| button.bg(rgb(0x3592f9))),
+            // `ui::primary` already hovers with the palette accent.
+            // The fixed blue stayed #3592f9 under Tide.
+            Operation::CherryPick => ui::primary(confirm),
             Operation::Revert => ui::danger(confirm),
         }
         .track_focus(&self.confirm)

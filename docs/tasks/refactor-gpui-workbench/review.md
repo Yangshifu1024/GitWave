@@ -2387,3 +2387,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：点 Repository，请求点 (180, 12)，再点 Hooks，请求点 (160, 186)。对话框列出钩子。已安装的 `pre-commit`、`post-commit`、`post-merge`、`pre-push`、`post-checkout` 带实心圆点。没有点 Save，也没有执行脚本。`pre-commit` 的修改时间仍是测之前的。网页这一处是 `bg-success`。原来写成 `#1f7a3a`。浅色 Tide 不改成功色。
 
 结果：圆点在 x=265–268、y=283–496。Tide 和未设置调色板原来都是 80 个 `#1f7a3a`。改成成功色之后，这两种调色板都是 80 个 `#17c964`，整窗的 `#1f7a3a` 变成 0。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-hook-dot/tide-before.png) · [Tide](linux-tide-hook-dot/tide-after.png) · [未设置改之前](linux-tide-hook-dot/native-before.png) · [未设置](linux-tide-hook-dot/native-after.png)
+
+## 第三百三十二步 · 浅色 Tide 的拣选确认悬停
+
+场景：在历史里右键种子提交，请求点 (400, 131)，再点 Cherry-pick Commit，请求点 (550, 352)。对话框是「Cherry-pick eaeb70e?」。指针停在蓝色确认按钮上，请求点 (672, 458)，没有点下去。网页这一处是 primary 按钮。原来悬停和按下都写成固定的 `#3592f9`，盖住了 `ui::primary` 已有的强调色悬停。
+
+结果：按钮范围 (523, 419)–(821, 446)。Tide 和未设置调色板原来都是 7935 个 `#3592f9`。去掉这两层覆盖之后，未设置调色板是 7931 个 `#1477cb`，Tide 是 7931 个 `#157873`，整窗的 `#3592f9` 变成 0。没有点确认。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-cherry-hover/tide-before.png) · [Tide](linux-tide-cherry-hover/tide-after.png) · [未设置改之前](linux-tide-cherry-hover/native-before.png) · [未设置](linux-tide-cherry-hover/native-after.png)
