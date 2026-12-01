@@ -25,6 +25,10 @@ Linux 已用独立档案回放已发布的 Tauri v0.12.2、含导出功能的 Ta
 
 Debian 13 amd64 隔离根已用两份不同的 release 二进制，通过 dpkg 的安装、解包后配置、回退和卸载。旧版能读取新版保存的活动仓库。回放使用宿主依赖版本并保持 dpkg 依赖检查，测试归档调整了所有权和新包版本。系统级签名包的升级回退及 macOS、Windows 实机仍待验收。[升级回退证据](review.md#第六百九十步--linux-release-deb-升级和回退)
 
+### U1 当前核对项
+
+Linux 已核对四个应用菜单的悬停切换、Escape 焦点恢复和外部点击关闭。File 和 Workspace 的悬停宽度及 File 左右边缘的点击行为已与 Tauri 对照通过。本轮验证了 File 菜单的正向 Tab 焦点路径。Shift+Tab 的 Tauri 回放结果有波动，File 分隔线和 Exit 行位置也待核对。U1 其余字体、间距和界面差异仍按回放逐项核对。[悬停与点击证据](review.md#第七百一十四步--应用菜单的悬停宽度与侧边留白) · [Tab 回放](review.md#第七百一十五步--应用菜单的-tab-焦点)
+
 ## 原交接状态
 
 这次停下时，工作分支是 `cursor/gpui-new-worktree-181d`，基线是 `feature/gpui-workbench`，对应 PR #279。最新提交是 `e52d7dd`，验收记到 [review.md](review.md) 的「第六百七十七步 · Tab 把焦点移到搜索结果但不定位」。下一句要接在本文出现两次的那句后面：`Linux 上点 Search commits，请求点 (1051, 95)，键入 seed。结果行是 eaeb70e seed。按一次 Tab……没有回复 Bugbot。` 第一处紧跟着「侧栏远端已在」，第二处是换行后再接「侧栏标签已在」。不要改这两处后面更早的旧句子。不要改写 PR #279 的说明，不要回复 Bugbot。默认发行入口仍是 Tauri。更早的安装、CI 和发行证据仍在下面的任务表里。

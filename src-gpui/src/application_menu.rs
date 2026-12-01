@@ -17,9 +17,12 @@ use gpui_kit::{
 };
 
 const KEY_CONTEXT: &str = "GitWaveApplicationMenu";
+actions!(application_menu, [TabForward, TabBackward]);
 
 pub(crate) fn init(cx: &mut App) {
     cx.bind_keys([
+        KeyBinding::new("tab", TabForward, Some(KEY_CONTEXT)),
+        KeyBinding::new("shift-tab", TabBackward, Some(KEY_CONTEXT)),
         KeyBinding::new("down", SelectDown, Some(KEY_CONTEXT)),
         KeyBinding::new("up", SelectUp, Some(KEY_CONTEXT)),
         KeyBinding::new("enter", Confirm { secondary: false }, Some(KEY_CONTEXT)),
@@ -126,6 +129,7 @@ where
                 entries: entries.0,
                 selected,
                 hovered: None,
+                browsing: false,
             });
             menu_state.update(cx, |slot, _| *slot = Some(menu.clone()));
             // Controlled Popover moves focus after render. Then focus the menu
@@ -269,6 +273,7 @@ struct Menu {
     entries: Vec<Entry>,
     selected: Option<usize>,
     hovered: Option<usize>,
+    browsing: bool,
 }
 
 impl EventEmitter<DismissEvent> for Menu {}
@@ -293,9 +298,19 @@ impl Menu {
 
     fn select(&mut self, forward: bool, cx: &mut Context<Self>) {
         cx.stop_propagation();
-        // A click opens the menu without an active command. Hover or a
-        // keyboard open establishes where arrow navigation starts.
-        let Some(index) = self.selected else { return };
+        // A click opens without a command. Forward Tab starts keyboard
+        // browsing, and the next arrow chooses the first or last command.
+        let Some(index) = self.selected else {
+            if self.browsing {
+                self.selected = if forward {
+                    self.entries.iter().position(Entry::enabled)
+                } else {
+                    self.entries.iter().rposition(Entry::enabled)
+                };
+                cx.notify();
+            }
+            return;
+        };
         let count = self.entries.len();
         self.selected = (1..=count)
             .map(|step| {
@@ -313,9 +328,14 @@ impl Menu {
         cx.stop_propagation();
         if let Some(index) = self.selected {
             self.activate(index, window, cx);
-        } else {
+        } else if !self.browsing {
             self.dismiss(window, cx);
         }
+    }
+
+    fn tab(&mut self, forward: bool, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        self.browsing = forward;
     }
 }
 
@@ -335,6 +355,8 @@ impl Render for Menu {
             .track_focus(&self.focus)
             .on_mouse_down_out(cx.listener(|menu, _, window, cx| menu.dismiss(window, cx)))
             .key_context(KEY_CONTEXT)
+            .on_action(cx.listener(|menu, _: &TabForward, _, cx| menu.tab(true, cx)))
+            .on_action(cx.listener(|menu, _: &TabBackward, _, cx| menu.tab(false, cx)))
             .on_action(cx.listener(|menu, _: &SelectDown, _, cx| menu.select(true, cx)))
             .on_action(cx.listener(|menu, _: &SelectUp, _, cx| menu.select(false, cx)))
             .on_action(cx.listener(|menu, _: &Confirm, window, cx| menu.confirm(window, cx)))

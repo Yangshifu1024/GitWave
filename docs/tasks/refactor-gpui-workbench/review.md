@@ -4770,3 +4770,11 @@ Linux `make check`、GPUI 调试构建、格式检查、Clippy 和 130 项 GPUI 
 在 File 左右留白各点一次，两端均保持菜单打开。点击悬停区内靠近左右边缘的位置均打开 Settings。GPUI 四菜单切换、快速重开、焦点恢复和 Repository Fetch 忙时禁用、认证重试均通过。File 的 Tab → Enter 路径仍属 U1 差异。
 
 Linux `make check`、GPUI 调试构建、格式检查、Clippy 和 130 项 GPUI 测试通过。
+
+## 第七百一十五步 · 应用菜单的 Tab 焦点
+
+Tab 和 Shift+Tab 由应用菜单处理，焦点留在弹层。Linux X11 默认浅色英文下，鼠标打开 File 后，按 Tab 再按 Enter 或 Space，双端均保持菜单打开。Tab 后按 Escape 关闭，随后 Enter 可从标题重开。GPUI 在 Shift+Tab 后直接按 Enter 会关闭菜单，Tauri 三轮回放中两次关闭、一次保持打开，继续保留这个差异。截图左列为 Tauri，中列为修改前的 GPUI，右列为修改后的 GPUI。[状态截图](linux-app-menu-tab-focus/comparison.png) · [逐键记录](linux-app-menu-tab-focus/result.json)
+
+Tab 后按 Down 再按 Enter，双端均打开 Settings。先悬停 Settings 或用键盘重开 File 后，Tab 保留当前命令，Enter 打开 Settings。对话框结果在转场稳定后取样。GPUI 通过四菜单悬停切换、快速重开、外部点击关闭，以及 Repository Fetch 忙时禁用和认证重试回归。File 分隔线和 Exit 行位置继续纳入 U1。
+
+Linux `make check`、GPUI 调试构建、格式检查、Clippy 和 130 项 GPUI 测试通过。
