@@ -3989,3 +3989,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 History，点 `fetch-replay`，按 Shift+F10 打开菜单。再按 Tab，按一次向下键，按 Enter。没有输入标签名，没有点 Create tag。按 Escape。
 
 结果：对话框标题是 Tags on 1f49f4e。上面写着 No tags on this commit。名字框的占位符是 tag name (e.g. v1.2.0)，说明框写着注释可留空。Escape 之后对话框消失。`git tag` 仍是空的。侧栏 main 仍标着 HEAD。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-history-new-tag/menu.png`、`dialog.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百九十九步 · 键盘打开重置确认后取消
+
+场景：Linux 上点 History，点 `fetch-replay`，按 Shift+F10 打开菜单。再按 Tab，按三次向下键，按 Enter。确认框出来后按 Escape。没有点红色的 Reset — discard changes。
+
+结果：对话框标题是 Reset "main" to 1f49f4e?。说明写着这是硬重置，分支会移动，未提交的改动会被丢掉，不能自动撤销，reflog 留着记录。红色按钮是 Reset — discard changes。Escape 之后对话框消失，红色按钮也不见了。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是 main、recovery-eaeb70e、replay-wt。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。截图在 `linux-history-reset-cancel/menu.png`、`dialog.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
