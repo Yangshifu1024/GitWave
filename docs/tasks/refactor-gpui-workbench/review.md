@@ -2981,3 +2981,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：预览档案写入 `gitwave-theme=dark`，并清掉 `gitwave-palette`。回放仓库 `/tmp/gw-wt-repo` 打开后停在 History。没有点击。截完图删掉这条档案。
 
 结果：标题栏和侧栏是画布色 `#262628`。历史内容区是面板色 `#2a2a2d`。选中的 History 和 main 是强调色 10% 叠在画布上的 `#23303d`。文字走深色主文字 `#efeff1`。`system` 和缺省仍用浅色。浅色 Tide 的深色表面只由单元测试锁住。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。测完档案里没有 `gitwave-theme`。[深色历史](linux-dark-theme/history.png)
+
+## 第四百三十一步 · 深色 Tide 的画布和强调色
+
+场景：预览档案写入 `gitwave-theme=dark` 和 `gitwave-palette=tide`。回放仓库 `/tmp/gw-wt-repo` 打开后停在 History。没有点击。截完图删掉这两条档案。
+
+结果：标题栏和侧栏是画布色 `#161b20`，整窗有 232638 个这种像素。历史内容区是面板色 `#191f25`。选中标签的下边是强调色 `#3ebab3`，整窗有 382 个这种像素，没有 `#262628`。侧栏选中行是 `#1a2b2f`。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。测完档案里没有这两条。`system` 仍用浅色。[深色 Tide](linux-dark-tide/history.png)
