@@ -4854,3 +4854,9 @@ Linux `make check` 通过。
 项目负责人同意将 GPUI preview 矩阵中的 macOS runner 从 `macos-15` 改为 `macos-latest`。推送前，旧运行的 Ubuntu 和 Windows 已通过，macOS 仍在排队。新矩阵为 `ubuntu-24.04`、`macos-latest`、`windows-latest`。已核对 YAML、runner 矩阵和工作流变更的 push 触发路径。[旧候选运行](https://github.com/Yangshifu1024/GitWave/actions/runs/46726120289)
 
 Linux `make check` 通过。
+
+## 第七百二十四步 · P1 新矩阵的 Windows 构建
+
+候选提交 `e3b15261` 的预览运行已使用 `macos-latest`。Windows 的格式检查、Clippy、原生测试、Clone 边界测试和锁定依赖的构建均通过。Ubuntu 尚未上传产物，macOS 仍在等待 runner。旧运行中的 macOS 15 任务在取得 runner 前被取消。[新运行](https://github.com/Yangshifu1024/GitWave/actions/runs/46732902166) · [Windows 任务](https://github.com/Yangshifu1024/GitWave/actions/runs/46732902166/job/142948808332)
+
+Linux `make check` 通过。
