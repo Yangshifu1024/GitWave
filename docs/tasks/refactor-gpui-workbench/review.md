@@ -4149,3 +4149,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上右键收起的 Remotes，请求点 (40, 632)。菜单出来后按 Tab，再按 Enter。没有输入名称或地址，没有点 Add，按 Escape。
 
 结果：菜单只有 Add remote。对话框标题是 Add remote。名称框占位符是 name (e.g. origin)，地址框占位符是 URL (https:// or git@…)。两个框都是空的。Add 是浅色 (136, 194, 246)，在 y424 到 y451、x523 到 x821，不是实心蓝。Escape 后对话框消失，Remotes 仍收着。`git remote -v` 仍只有 origin，取和推都是 `/tmp/gw-fetch-origin`。FETCH_HEAD 仍是 `1f49f4e` 的 main 和 `eaeb70e` 的 replay-wt，两条都是 not-for-merge。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是 main、recovery-eaeb70e、replay-wt。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。`git submodule status` 仍是 `e0ded9d` 的 vendor/replay。截图在 `linux-add-remote-cancel/menu.png`、`dialog.png` 和 `after.png`。没有点 Add，也没有获取。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第六百二十五步 · 取消空的克隆表单
+
+场景：Linux 上点 Repository，请求点 (180, 27)。点 Clone，请求点 (160, 88)。两个框都留空，没有点 Clone，也没有点 Fetch，按 Escape。
+
+结果：对话框标题是 Clone remote repo。说明是 Copy a remote repository into a local folder.。URL 框是空的，占位符是 https://github.com/user/repo.git or git@github.com:user/repo.git。检测到的协议是 —。目标路径框是空的，占位符是 ./repo。Clone 是浅色 (136, 194, 246)，在 y485 到 y512、x494 到 x821，不是实心 (4, 133, 247)。Escape 后对话框消失，历史仍停在未选中提交。没有出现名为 repo 的目录。档案里仍只有 `ws-replay`，名字仍是 Replay，`updated_at` 仍是 1796119496，`last_active_repo_id` 仍是 `repo-replay`。`repo-replay` 仍是 active、位置 0，`r-18ece9fe86ad1ad7` 仍是 missing、位置 1，`missing_at` 仍是 1796099843。`workspace_history` 仍是 visit 7、`ws-replay`、`repo-replay`。`git remote -v` 仍只有 origin，取和推都是 `/tmp/gw-fetch-origin`。FETCH_HEAD 仍是 `1f49f4e` 的 main 和 `eaeb70e` 的 replay-wt，两条都是 not-for-merge。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是 main、recovery-eaeb70e、replay-wt。HEAD 的 reflog 第一条仍是 `eaeb70e`。`origin/main` 仍是 `1f49f4e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。`git submodule status` 仍是 `e0ded9d` 的 vendor/replay。截图在 `linux-clone-empty-cancel/menu.png`、`dialog.png` 和 `after.png`。没有输入，也没有点 Clone。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
