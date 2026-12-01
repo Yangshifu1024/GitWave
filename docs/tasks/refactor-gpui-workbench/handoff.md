@@ -27,7 +27,7 @@ Debian 13 amd64 隔离根已用两份不同的 release 二进制，通过 dpkg �
 
 ### U1 当前核对项
 
-Linux 已核对四个应用菜单的悬停切换、Escape 焦点恢复和外部点击关闭。File 和 Workspace 的悬停宽度及 File 左右边缘的点击行为已与 Tauri 对照通过。本轮验证了 File 菜单的正向 Tab 焦点路径。Shift+Tab 的 Tauri 回放结果有波动，File 分隔线和 Exit 行位置也待核对。U1 其余字体、间距和界面差异仍按回放逐项核对。[悬停与点击证据](review.md#第七百一十四步--应用菜单的悬停宽度与侧边留白) · [Tab 回放](review.md#第七百一十五步--应用菜单的-tab-焦点)
+Linux 已核对四个应用菜单的悬停切换、Escape 焦点恢复和外部点击关闭。File 和 Workspace 的悬停宽度及 File 左右边缘的点击行为已与 Tauri 对照通过。本轮验证了 File 菜单的正向 Tab 焦点路径。File 分隔线和 Exit 行位置已对齐。Shift+Tab 的 Tauri 回放结果有波动，Branch 英文弹层宽度仍有差异。U1 其余字体、间距和界面差异仍按回放逐项核对。[悬停与点击证据](review.md#第七百一十四步--应用菜单的悬停宽度与侧边留白) · [Tab 回放](review.md#第七百一十五步--应用菜单的-tab-焦点) · [File 分隔线回放](review.md#第七百一十六步--file-分隔线和-exit-行)
 
 ## 原交接状态
 

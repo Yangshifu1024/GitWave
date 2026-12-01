@@ -4778,3 +4778,11 @@ Tab 和 Shift+Tab 由应用菜单处理，焦点留在弹层。Linux X11 默认�
 Tab 后按 Down 再按 Enter，双端均打开 Settings。先悬停 Settings 或用键盘重开 File 后，Tab 保留当前命令，Enter 打开 Settings。对话框结果在转场稳定后取样。GPUI 通过四菜单悬停切换、快速重开、外部点击关闭，以及 Repository Fetch 忙时禁用和认证重试回归。File 分隔线和 Exit 行位置继续纳入 U1。
 
 Linux `make check`、GPUI 调试构建、格式检查、Clippy 和 130 项 GPUI 测试通过。
+
+## 第七百一十六步 · File 分隔线和 Exit 行
+
+File 分隔线改为 1 px 高，使用与 Tauri 一致的细边框色及两侧留白。Linux X11 英文下，默认浅色、默认深色和 Tide 浅色均在两端测得 x=28–175、y=168，弹层填充区仍为 y=40–220。默认浅色下，Exit 悬停区均为 y=175–210，图标与文字的像素边界也相同。[截图](linux-file-menu-divider/comparison.png) · [坐标与回放](linux-file-menu-divider/result.json)
+
+默认浅色双端回放确认点击分隔线前后和底部留白均保持菜单打开。Tab 后连续按三次 Up 再按 Enter，方向键跳过分隔线并打开 About。Escape 关闭、鼠标点击 Settings、GPUI 四菜单悬停切换和快速重开也通过。后续继续核对 Branch 英文弹层宽度及 Shift+Tab 的基准差异。
+
+Linux `make check`、GPUI 调试构建、格式检查、Clippy 和 130 项 GPUI 测试通过。

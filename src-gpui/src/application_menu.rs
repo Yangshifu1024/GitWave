@@ -122,7 +122,6 @@ where
                 .flatten();
             let menu_focus = cx.focus_handle();
             let menu = cx.new(|_| Menu {
-                id,
                 title,
                 trigger: focus.clone(),
                 focus: menu_focus.clone(),
@@ -266,7 +265,6 @@ impl Entry {
 }
 
 struct Menu {
-    id: MenuId,
     title: &'static str,
     trigger: FocusHandle,
     focus: FocusHandle,
@@ -372,14 +370,14 @@ impl Render for Menu {
             .max_w(rems(31.25))
             .px_1()
             .pt(px(10.))
-            .pb(px(if self.id == MenuId::File { 13. } else { 10. }))
+            .pb(px(10.))
             .children(self.entries.iter().enumerate().map(|(index, entry)| {
                 match entry {
                     Entry::Separator => div()
-                        .my_0p5()
-                        .mx_neg_1()
-                        .h(px(2.))
-                        .bg(cx.theme().border)
+                        .my_1()
+                        .mx(px(11.))
+                        .h(px(1.))
+                        .bg(rgb(palette::border()))
                         .into_any_element(),
                     Entry::Command(command) => {
                         position += 1;
