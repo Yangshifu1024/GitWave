@@ -140,9 +140,9 @@ pub fn field(draft: &Draft, busy: bool, amending: bool, window: &Window, cx: &Ap
                 .border_color(rgb(match (focused, amending) {
                     (true, _) => crate::palette::accent(),
                     (false, true) => 0xf5ce96,
-                    (false, false) => 0xf1f1f2,
+                    (false, false) => crate::palette::border_default(),
                 }))
-                .bg(rgb(0xf1f1f2))
+                .bg(rgb(crate::palette::elevated()))
                 .child(
                     Textarea::new(&draft.input)
                         .aria_label(text("messageBox", "ariaLabel"))

@@ -2229,3 +2229,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：把 `replay-hover-a.txt` 和 `replay-hover-b.txt` 放进 `stash@{0}`。点开这一行后，详情列出 4 个文件，第一行 `.gitmodules` 被选中。指针停在未选中的 `replay-hover-b.txt` 上。没有点 Delete、Apply & delete 或 Apply。网页未选中的贮藏文件悬停是 `hover:bg-bg-secondary`。测完丢掉这条贮藏，两个文件没有回到工作区。
 
 结果：这一行在 y=259–290。Tide 改之前这 15499 个像素是 `#e4e4e6`，整窗也是 15499。改之后全部是 `#e6ebef`，整窗 `#e4e4e6` 变成 0，次表面从 376 增到 15875。未设置调色板时这 15499 个从 `#e4e4e6` 变成 `#dfdfdf`，整窗 `#e4e4e6` 从 15500 剩 1，那 1 个改之前就在行外。次表面从 376 增到 15876。选中的 `.gitmodules` 仍是 16250 个 `#deeced`，未设置调色板时是 16251 个 `#d5e2ef`。贮藏已删除。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-stashfile/tide-before.png) · [Tide](linux-tide-stashfile/tide-after.png) · [未设置改之前](linux-tide-stashfile/native-before.png) · [未设置](linux-tide-stashfile/native-after.png)
+
+## 第三百零六步 · 浅色 Tide 的提交说明框
+
+场景：侧栏点 Changes，请求点 (100, 129)。说明框没有焦点，也没有文字。没有点进框里，没有输入，也没有点 Commit。网页说明框是输入框：底色是抬起色，未聚焦边框是默认边。提交类型下拉仍是原来的 `#f1f1f2`，这一步没有改。
+
+结果：说明框内部 y=590–698、x=241–567，共 35643 个像素。Tide 改之前是 `#f1f1f2`，改之后全部是 `#eef1f4`。未设置调色板时这 35643 个从 `#f1f1f2` 变成 `#f4f4f5`。顶边 y=562、x=241–567 是 319 个像素，Tide 从 `#f1f1f2` 变成 `#c5cdd4`，未设置调色板时变成 `#cbcbcf`。圆角上各有 2 个抗锯齿，所以比整行少 2 个。Tide 整窗的 `#f1f1f2` 从 49019 剩 3769，剩下的是类型下拉。未设置调色板时从 49020 剩 3774。没有写入提交。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-composer/tide-before.png) · [Tide](linux-tide-composer/tide-after.png) · [未设置改之前](linux-tide-composer/native-before.png) · [未设置](linux-tide-composer/native-after.png)
