@@ -3665,3 +3665,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上右键历史里的 fetch-replay，点 Cherry-pick Commit。
 
 结果：对话框标题是 Cherry-pick 1f49f4e?。说明是 Applies "fetch-replay" onto the current branch as a new commit (original author preserved). The working copy must be clean. 只点了 Cancel，没有点蓝色 Cherry-pick。对话框关掉后侧栏 main 仍标着 HEAD。分支仍是 main，HEAD 仍是 `eaeb70e`，reflog 仍停在 `eaeb70e`，状态仍是原来的三行。截图在 `linux-cherry-other/dialog.png` 和 `cancelled.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百四十五步 · 还原另一条提交前取消
+
+场景：Linux 上右键历史里的 fetch-replay，点 Revert Commit。
+
+结果：对话框标题是 Revert 1f49f4e?。说明是 Creates a commit that undoes "fetch-replay" on the current branch. The working copy must be clean. 只点了 Cancel，没有点红色 Revert。对话框关掉后侧栏 main 仍标着 HEAD。分支仍是 main，HEAD 仍是 `eaeb70e`，reflog 仍停在 `eaeb70e`，状态仍是原来的三行。截图在 `linux-revert-other/dialog.png` 和 `cancelled.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
