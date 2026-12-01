@@ -670,8 +670,9 @@ pub(crate) fn install(cx: &mut gpui_kit::App) {
     colors.secondary_foreground = text_secondary;
     colors.muted = secondary;
     colors.muted_foreground = muted;
-    // Kit uses `accent` for a row hover, not for the brand color.
-    colors.accent = row_hover;
+    // Kit popup menus and list box controls use `accent` for their hover
+    // surface. The WebView paints those rows with the secondary surface.
+    colors.accent = secondary;
     colors.accent_foreground = text;
     colors.list = panel;
     colors.list_hover = row_hover;

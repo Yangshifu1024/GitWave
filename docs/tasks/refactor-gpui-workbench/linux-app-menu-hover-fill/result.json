@@ -1,0 +1,295 @@
+{
+  "desktop": "Linux X11 96 dpi",
+  "tauri_version": "0.12.2",
+  "hover": {
+    "native-blue": {
+      "tauri": {
+        "file_settings_mouse_fill": [
+          223,
+          223,
+          223
+        ],
+        "file_keyboard_row_samples": [
+          [
+            244,
+            244,
+            245
+          ],
+          [
+            244,
+            244,
+            245
+          ],
+          [
+            244,
+            244,
+            245
+          ],
+          [
+            244,
+            244,
+            245
+          ],
+          [
+            244,
+            244,
+            245
+          ],
+          [
+            244,
+            244,
+            245
+          ],
+          [
+            244,
+            244,
+            245
+          ]
+        ],
+        "workspace_disabled_rename_no_hover": true
+      },
+      "gpui": {
+        "file_settings_mouse_fill": [
+          223,
+          223,
+          223
+        ],
+        "file_keyboard_row_samples": [
+          [
+            244,
+            244,
+            245
+          ],
+          [
+            223,
+            223,
+            223
+          ],
+          [
+            223,
+            223,
+            223
+          ],
+          [
+            223,
+            223,
+            223
+          ],
+          [
+            244,
+            244,
+            245
+          ],
+          [
+            244,
+            244,
+            245
+          ],
+          [
+            244,
+            244,
+            245
+          ]
+        ],
+        "file_reopened_with_enter_after_escape": true,
+        "workspace_disabled_rename_no_hover": true
+      }
+    },
+    "tide": {
+      "tauri": {
+        "file_settings_mouse_fill": [
+          230,
+          235,
+          239
+        ],
+        "file_keyboard_row_samples": [
+          [
+            238,
+            241,
+            244
+          ],
+          [
+            238,
+            241,
+            244
+          ],
+          [
+            238,
+            241,
+            244
+          ],
+          [
+            238,
+            241,
+            244
+          ],
+          [
+            238,
+            241,
+            244
+          ],
+          [
+            238,
+            241,
+            244
+          ],
+          [
+            238,
+            241,
+            244
+          ]
+        ],
+        "workspace_disabled_rename_no_hover": true
+      },
+      "gpui": {
+        "file_settings_mouse_fill": [
+          230,
+          235,
+          239
+        ],
+        "file_keyboard_row_samples": [
+          [
+            238,
+            241,
+            244
+          ],
+          [
+            230,
+            235,
+            239
+          ],
+          [
+            230,
+            235,
+            239
+          ],
+          [
+            230,
+            235,
+            239
+          ],
+          [
+            238,
+            241,
+            244
+          ],
+          [
+            238,
+            241,
+            244
+          ],
+          [
+            238,
+            241,
+            244
+          ]
+        ],
+        "file_reopened_with_enter_after_escape": true,
+        "workspace_disabled_rename_no_hover": true
+      }
+    },
+    "dark-native-blue": {
+      "tauri": {
+        "file_settings_mouse_fill": [
+          32,
+          32,
+          34
+        ],
+        "file_keyboard_row_samples": [
+          [
+            49,
+            49,
+            52
+          ],
+          [
+            49,
+            49,
+            52
+          ],
+          [
+            49,
+            49,
+            52
+          ],
+          [
+            49,
+            49,
+            52
+          ],
+          [
+            49,
+            49,
+            52
+          ],
+          [
+            49,
+            49,
+            52
+          ],
+          [
+            49,
+            49,
+            52
+          ]
+        ],
+        "workspace_disabled_rename_no_hover": true
+      },
+      "gpui": {
+        "file_settings_mouse_fill": [
+          32,
+          32,
+          34
+        ],
+        "file_keyboard_row_samples": [
+          [
+            49,
+            49,
+            52
+          ],
+          [
+            32,
+            32,
+            34
+          ],
+          [
+            32,
+            32,
+            34
+          ],
+          [
+            32,
+            32,
+            34
+          ],
+          [
+            49,
+            49,
+            52
+          ],
+          [
+            49,
+            49,
+            52
+          ],
+          [
+            49,
+            49,
+            52
+          ]
+        ],
+        "file_reopened_with_enter_after_escape": true,
+        "workspace_disabled_rename_no_hover": true
+      }
+    }
+  },
+  "gpui_switch_and_keyboard_regression": {
+    "idle_hover_does_not_open": true,
+    "hover_rotates_all_four_popups_and_keeps_one_active": true,
+    "pointer_outside_titles_keeps_menu_open": true,
+    "escape_closes_and_subsequent_hover_stays_closed": true,
+    "settings_from_hovered_file_menu": true,
+    "outside_click_closes_and_subsequent_hover_stays_closed": true,
+    "escape_restores_the_new_trigger_for_keyboard_reopen": true,
+    "arrow_enter_dispatch_after_hover_and_rapid_reopen": true
+  }
+}

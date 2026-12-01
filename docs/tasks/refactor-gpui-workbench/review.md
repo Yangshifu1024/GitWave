@@ -4738,3 +4738,11 @@ Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试
 File Settings 悬停底色在 Tide 和默认深色一致，默认浅色的蓝色通道相差两个等级。鼠标打开 File 后移出菜单并按 Down，GPUI 会给 Settings 填充高亮，Tauri 本次回放的该行保持弹层底色。默认浅色下，两端均在 Esc 后用 Enter 重开，随后按 Down 时也观察到高亮差异。该图上排为 Enter 重开后，下排为按 Down 后。悬停底色和键盘高亮仍待对齐。[键盘回放](linux-app-menu-disabled-ink/native-blue-keyboard-reopen.png)
 
 Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试通过。
+
+## 第七百一十一步 · 菜单项的鼠标悬停底色
+
+Kit 的共享悬停色取自次级表面，对应 Tauri 菜单项和列表项使用的 `bg-default`。这次实测 File Settings 的悬停底色在两端均为默认浅色 RGB (223, 223, 223)、Tide (230, 235, 239)、默认深色 (32, 32, 34)。截图左侧为 Tauri，右侧为 GPUI，三行分别是默认浅色、Tide、默认深色。该主题值也供 Kit 的工具选择按钮和列表控件使用。[截图](linux-app-menu-hover-fill/comparison.png) · [测量与回放](linux-app-menu-hover-fill/result.json)
+
+GPUI 的四菜单悬停切换、快速重开、方向键与 Enter 派发 Settings、关闭后焦点恢复均通过回归。用键盘选中时，GPUI 仍绘制 Kit 的整行底色，Tauri 在对照路径下保持弹层底色，仍列为 U1 差异。
+
+Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试通过。
