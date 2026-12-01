@@ -2513,3 +2513,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：在 `/tmp/gw-wt-repo` 上用 `commit-tree` 从 `eaeb70e` 的树做出提交 `725d10a`，挂到本地分支 `f1-merge`。没有改索引，也没有切换分支。HEAD 仍是 main，工作区仍是 3 个未提交文件。右键 `f1-merge`，请求点 (70, 289)。点 Merge into current，请求点 (150, 692)。对话框出来后点浅色的 Merge，请求点 (671, 522)。没有点 Discard、Stash、Checkout 或 Push。测完执行 `git branch -D f1-merge`。
 
 结果：菜单标题是 f1-merge，里面有 Merge into current。对话框标题是 Merge branch，说明是 Merge f1-merge into main，Into 是 main，选项是 Auto — fast-forward when possible。红字是 Working copy has 3 uncommitted files — commit or stash before merging。Merge 按钮是浅色，点下去对话框还在，没有开始合并。HEAD 仍是 `eaeb70e`，最近提交仍是 seed，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。删掉分支后列表回到 main、recovery-eaeb70e、replay-wt。没有点 Push 或 Rebase。[菜单](linux-branch-merge/menu.png) · [对话框](linux-branch-merge/dialog.png) · [点 Merge 之后](linux-branch-merge/clicked.png)
+
+## 第三百五十三步 · 工作区不干净时变基被挡住
+
+场景：在 `/tmp/gw-wt-repo` 上用 `commit-tree` 从 `eaeb70e` 的树做出提交 `014670d`，挂到本地分支 `f1-rebase`。没有改索引，也没有切换分支。HEAD 仍是 main，工作区仍是 3 个未提交文件。右键 `f1-rebase`，请求点 (70, 289)。点 Rebase current onto this，请求点 (150, 732)。没有点 Discard、Stash、Checkout、Merge 或 Push。测完执行 `git branch -D f1-rebase`。
+
+结果：菜单标题是 f1-rebase，里面有 Rebase current onto this。点下去没有对话框。状态栏红字是 Working copy has 3 uncommitted files. Discard them, or stash, switch, and re-apply the stash on the new branch。历史图里 main 仍停在 seed，`f1-rebase` 仍单独指着 `014670d`。HEAD 仍是 `eaeb70e`，最近提交仍是 seed，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。删掉分支后列表回到 main、recovery-eaeb70e、replay-wt。没有点 Push 或 Interactive rebase。[菜单](linux-branch-rebase/menu.png) · [点 Rebase 之后](linux-branch-rebase/after.png)
