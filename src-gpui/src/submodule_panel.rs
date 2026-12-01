@@ -228,6 +228,10 @@ impl Panel {
             self.path = Some(path);
         }
         self.adding = true;
+        self.expanded = true;
+        if let Some(url) = &self.url {
+            url.read(cx).focus_handle(cx).focus(window, cx);
+        }
         cx.notify();
     }
 
@@ -581,21 +585,15 @@ fn run_job(
 impl Render for Panel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let count = self.entries.len();
-        let header = if count == 0 {
-            crate::empty::section_title(locale::submodule("", "title")).into_any_element()
-        } else {
-            crate::empty::disclosure(
-                locale::submodule("", "title"),
-                self.expanded,
-                None,
-                cx.listener(|panel, _, _, cx| {
-                    panel.expanded = !panel.expanded;
-                    cx.notify();
-                }),
-            )
-            .into_any_element()
-        };
-        let show_body = count == 0 || self.expanded;
+        let disclosure = crate::empty::disclosure(
+            locale::submodule("", "title"),
+            self.expanded,
+            None,
+            cx.listener(|panel, _, _, cx| {
+                panel.expanded = !panel.expanded;
+                cx.notify();
+            }),
+        );
         let busy = self.busy;
         let network_blocked = status::is_sync_busy(cx) && !self.holds_sync;
         let adding = self.adding;
@@ -609,8 +607,15 @@ impl Render for Panel {
             .flex()
             .flex_col()
             .gap_1()
-            .child(header)
-            .when(show_body, |section| {
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .pr_2()
+                    .child(div().flex_1().min_w_0().child(disclosure))
+                    .child(add_button(busy, cx)),
+            )
+            .when(self.expanded, |section| {
                 section
                     .when_some(self.load_error.clone(), |section, error| {
                         section.child(
@@ -635,10 +640,8 @@ impl Render for Panel {
                     .children(self.entries.iter().enumerate().map(|(index, entry)| {
                         submodule_row(index, entry, busy, network_blocked, cx)
                     }))
-                    .child(if adding {
-                        add_form(url, path, ready, busy, network_blocked, cx).into_any_element()
-                    } else {
-                        add_button(busy, cx).into_any_element()
+                    .when(adding, |section| {
+                        section.child(add_form(url, path, ready, busy, network_blocked, cx))
                     })
             })
     }
@@ -771,17 +774,26 @@ fn submodule_row(
         })
 }
 
-fn add_button(busy: bool, cx: &mut Context<Panel>) -> Div {
-    div().px_2().child(
-        text_button(
-            ("submodule-add", 0usize),
-            locale::submodule("add", "button"),
-            locale::submodule("add", "button"),
-            !busy,
-            cx.listener(|panel, _, window, cx| panel.begin_add(window, cx)),
-        )
-        .text_color(rgb(crate::palette::text_muted())),
-    )
+fn add_button(busy: bool, cx: &mut Context<Panel>) -> Button {
+    let label = locale::submodule("add", "button");
+    Button::new("submodule-add")
+        .accessibility_label(label)
+        .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
+        .disabled(busy)
+        .size(px(24.))
+        .flex_none()
+        .rounded(px(6.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .hover(|button| button.bg(rgb(crate::palette::elevated())))
+        .focus_visible(|button| {
+            button
+                .border_1()
+                .border_color(rgb(crate::palette::accent()))
+        })
+        .child(crate::history::icon("plus", 14.))
+        .on_click(cx.listener(|panel, _, window, cx| panel.begin_add(window, cx)))
 }
 
 fn add_form(

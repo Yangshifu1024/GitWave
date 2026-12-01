@@ -4544,3 +4544,11 @@ Linux `make check` 通过。F1 的 Windows ssh-agent 服务启动和 macOS 系�
 使用与第六百七十八步相同的 Linux Beacon 夹具回放 Tauri v0.12.2。打开工作区时 `Stale Alias` 的目录还不存在，标签显示缺失圆点。补建指向 `Live Checkout` 所用检出的符号链接后，两条路径解析到同一检出目录，此时原版界面仍显示缺失圆点。从 Beacon 的侧栏 Worktrees 点击切换，两端都打开了 `review-proof`。原版新增并切到 `linked-checkout` 标签，工作区从四个条目变为五个，并在刷新时将 `Stale Alias` 标为有效。GPUI 按 F1 的验收目标切到工作区已有的 `Live Checkout`，保留四个条目和缺失条目的原状态。两端回放前后的 Git HEAD、refs、worktree 列表和状态一致。[原版切换前](linux-worktree-same-checkout/tauri-same-path-still-missing.png) · [原版切换按钮](linux-worktree-same-checkout/tauri-switch-action.png) · [原版切换后](linux-worktree-same-checkout/tauri-after-switch.png) · [GPUI 切换后](linux-worktree-same-checkout/gpui-after-switch.png) · [原版回放数据](linux-worktree-same-checkout/tauri-result.json) · [GPUI 回放数据](linux-worktree-same-checkout/result.json)
 
 Linux `make check` 通过。
+
+## 第六百八十七步 · 子模块折叠与标题栏添加入口
+
+GPUI 侧栏的子模块分组在空状态和已有条目时都可以折叠。标题右侧独立的 `+` 打开原有表单。从折叠状态点击会展开并聚焦 URL 输入框。折叠时隐藏表单，重新打开时保留输入草稿。[空状态](linux-submodule-disclosure/empty-expanded.png) · [折叠状态](linux-submodule-disclosure/empty-collapsed.png) · [添加表单](linux-submodule-disclosure/add-from-collapsed.png)
+
+Linux X11 的隔离预览回放验证了空状态的折叠、从 `+` 打开表单、草稿保留和取消。使用本地夹具添加子模块后列表刷新，分组可再次折叠和展开。取消时工作树干净。添加时只暂存 `.gitmodules` 和子模块路径，HEAD 和稳定版数据库保持一致。[添加后](linux-submodule-disclosure/populated-expanded.png) · [回放结果](linux-submodule-disclosure/result.json)
+
+Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试通过。
