@@ -2384,6 +2384,14 @@ impl RepoView {
             .min_h(px(32.))
             .px_2()
             .text_size(px(14.))
+            // Web paints the whole item primary only while it is selected.
+            // The shared icon keeps its own secondary paint, so the mark below
+            // sets this same color itself.
+            .text_color(rgb(if selected {
+                crate::palette::text_primary()
+            } else {
+                crate::palette::text_secondary()
+            }))
             .hover(|d| d.bg(rgb(crate::palette::row_hover())))
             .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())));
         button
@@ -2394,14 +2402,21 @@ impl RepoView {
                     } else {
                         transparent_black()
                     })
-                    .child(icon(
-                        if mode == Mode::History {
+                    .child({
+                        let name = if mode == Mode::History {
                             "rotate-ccw-clock"
                         } else {
                             "file-diff"
-                        },
-                        16.,
-                    ))
+                        };
+                        svg()
+                            .path(format!("icons/{name}.svg"))
+                            .size(px(16.))
+                            .text_color(rgb(if selected {
+                                crate::palette::text_primary()
+                            } else {
+                                crate::palette::text_secondary()
+                            }))
+                    })
             })
             .when(selected, |d| {
                 d.bg(rgb(crate::palette::selection()))
