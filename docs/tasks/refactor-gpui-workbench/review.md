@@ -3521,3 +3521,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：字号按 20/12 放大后，blame 行仍是 20px、短 SHA 列仍是 72px；逐行暂存的行仍是 16px，文字和行盒已经放大；冲突预览的字号放大了，行高仍是 16px。历史列表的短 SHA 列是固定的 4rem，20 号等宽字会把 `eaeb70e` 折成两行。
 
 结果：blame 的行高、行盒和 SHA、作者、行号列都改走 `mono_px`。逐行暂存的行高改成和行盒同一个 `mono_px(16)`。冲突预览的行高也改成 `mono_px(16)`。历史短 SHA 列宽改成 `mono_px(4)` rem，并且不换行。Linux 上把 `gitwave-font-mono-size` 设成 20 再启动，`1f49f4e` 和 `eaeb70e` 各占一行。测完删掉这一行。截图在 `linux-fonts/sha-wrapped.png` 和 `sha-one-line.png`。工作区档案仍是 `{"prompt_templates":{}}`，仓库覆盖仍是 NULL。回放仓库 HEAD 仍是 `eaeb70e`，状态仍是原来的三行。没有点 Check for updates，没有回复 Bugbot。
+
+## 第五百二十一步 · 历史搜索定位到 seed
+
+场景：工具栏 Search commits 打开搜索框。原版的占位、进度、空结果、继续搜索和重试都在文案表里，GPUI 这几句写死了英文。
+
+结果：这几句改走 `workbench`、`palette` 和 `common`。Linux 上点开搜索，占位是 Commit message, author or SHA。键入 seed 后列出 `eaeb70e seed`，下面是 Searched 2 of 2 commits。点这一行后对话框关掉，历史选中 seed，详情是 README.md 里的一行 seed。没有按 Enter。截图在 `linux-history-search/open.png`、`seed.png` 和 `located.png`。工作区档案仍是 `{"prompt_templates":{}}`，仓库覆盖仍是 NULL。回放仓库 HEAD 仍是 `eaeb70e`，状态仍是原来的三行。没有点 Check for updates，没有回复 Bugbot。

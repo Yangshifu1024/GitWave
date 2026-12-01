@@ -44,8 +44,9 @@ impl Search {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Commit message, author or SHA"));
+        let input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(crate::locale::workbench("searchHint"))
+        });
         let matches = cx.new(|_| CommitMatches::new(Some(target), 30, Duration::from_millis(250)));
         cx.observe(&matches, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&input, window, |v, input, e: &InputEvent, _, cx| {
@@ -220,9 +221,9 @@ impl Render for Search {
             );
         }
         let more = if matches.error.is_some() {
-            "Retry"
+            crate::locale::common("retry")
         } else {
-            "Continue searching older commits"
+            crate::locale::palette("continueSearch")
         };
         div()
             .flex()
@@ -267,8 +268,8 @@ impl Render for Search {
                     div()
                         .id("search-loading")
                         .role(Role::Status)
-                        .aria_label("Searching commits…")
-                        .child("Searching commits…"),
+                        .aria_label(crate::locale::palette("searchingCommits"))
+                        .child(crate::locale::palette("searchingCommits")),
                 )
             })
             .when_some(matches.error.as_ref(), |d, e| {
@@ -290,8 +291,8 @@ impl Render for Search {
                         div()
                             .id("no-search-results")
                             .role(Role::Status)
-                            .aria_label("No matches in the commits searched.")
-                            .child("No matches in the commits searched."),
+                            .aria_label(crate::locale::workbench("noSearchResults"))
+                            .child(crate::locale::workbench("noSearchResults")),
                     )
                 },
             )
@@ -300,17 +301,18 @@ impl Render for Search {
                     div()
                         .text_size(px(12.))
                         .text_color(rgb(crate::palette::text_muted()))
-                        .child(format!(
-                            "Searched {} of {} commits",
-                            matches.scanned, matches.total
-                        )),
+                        .child(
+                            crate::locale::palette("searchProgress")
+                                .replace("{{scanned}}", &matches.scanned.to_string())
+                                .replace("{{total}}", &matches.total.to_string()),
+                        ),
                 )
             })
             .when(matches.capped, |d| {
-                d.child(format!(
-                    "Search limited to the most recent {} commits.",
-                    matches.total
-                ))
+                d.child(
+                    crate::locale::workbench("searchLimit")
+                        .replace("{{count}}", &matches.total.to_string()),
+                )
             })
             .when(matches.error.is_some() || matches.cursor.is_some(), |d| {
                 d.child(crate::ui::button(
