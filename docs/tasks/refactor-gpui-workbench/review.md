@@ -3347,3 +3347,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：原版 Branch 菜单有 Preview PR description prompt。它只在本机准备说明，不发给服务商。GPUI 的 Branch 菜单之前只有 PR，一点开就去生成。回放仓库的 `main` 是 `eaeb70e`，`origin/main` 是它后面的 `1f49f4e`，当前分支没有可描述的新提交。Linux 上点 Branch，再点 Preview PR description prompt，然后按 Escape。没有点旁边的 PR。
 
 结果：对话框标题是 Preview prompt。红字是 No commits ahead of origin/main — nothing to describe。没有出现 AI provider，也没有创建按钮。Escape 后对话框关掉。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[菜单](linux-pr-preview/menu.png) · [预览](linux-pr-preview/dialog.png) · [关掉](linux-pr-preview/closed.png)
+
+## 第四百九十二步 · PR 说明可以复制到剪贴板
+
+场景：原版 PR 对话框可以复制标题、正文和全部。空的时候按钮停用，生成期间也停用。GPUI 之前没有这些按钮。Linux 上点 Branch → PR。没有服务商，标题和正文都空着，三个复制按钮都是停用的。在正文里键入 `replay-title`，点 Copy description。没有点 Review，也没有点 Create on GitHub。
+
+结果：状态栏是 Description copied to clipboard。系统剪贴板读出来是 `replay-title`。标题仍是空的，Copy title 保持停用。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[空表单](linux-pr-copy/dialog.png) · [键入](linux-pr-copy/typed.png) · [已复制](linux-pr-copy/copied.png)

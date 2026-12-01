@@ -342,6 +342,7 @@ impl Draft {
 impl Render for Draft {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let title = self.title.read(cx).value().to_string();
+        let body = self.body.read(cx).value().to_string();
         let base = self.base.read(cx).value().to_string();
         let head = self
             .reviewed
@@ -392,6 +393,7 @@ impl Render for Draft {
             .when_some(self.generate_error.clone(), |column, error| {
                 column.child(note(error, 0xff383c))
             })
+            .child(self.copy_actions(cx, &title, &body))
             .child(div().flex().gap_2().child(ui::button(
                 cx,
                 text("review"),
@@ -437,6 +439,69 @@ impl Render for Draft {
     }
 }
 
+fn copy_payload(title: &str, body: &str) -> String {
+    format!("{title}\n\n{body}").trim().to_owned()
+}
+
+fn can_copy(generating: bool, text: &str) -> bool {
+    !generating && !text.trim().is_empty()
+}
+
+impl Draft {
+    fn copy_actions(&self, cx: &mut Context<Self>, title: &str, body: &str) -> Div {
+        let title_value = title.to_owned();
+        let body_value = body.to_owned();
+        let all = copy_payload(title, body);
+        div()
+            .flex()
+            .flex_wrap()
+            .gap_2()
+            .child(ui::button(
+                cx,
+                locale::commit_message("action", "copyTitle"),
+                can_copy(self.generating, title),
+                cx.listener(move |_, _, _, cx| {
+                    copy_pr(text("titleLabel"), title_value.clone(), cx);
+                }),
+            ))
+            .child(ui::button(
+                cx,
+                locale::commit_message("action", "copyDescription"),
+                can_copy(self.generating, body),
+                cx.listener(move |_, _, _, cx| {
+                    copy_pr(text("descriptionLabel"), body_value.clone(), cx);
+                }),
+            ))
+            .child(ui::button(
+                cx,
+                locale::commit_message("action", "copyAll"),
+                can_copy(self.generating, &all),
+                cx.listener(move |_, _, _, cx| copy_pr(text("allLabel"), all.clone(), cx)),
+            ))
+    }
+}
+
+fn copy_pr(label: &'static str, value: String, cx: &mut App) {
+    cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
+    let clipboard = cx.read_from_clipboard_async();
+    cx.spawn(async move |cx| {
+        let copied = clipboard
+            .await
+            .ok()
+            .flatten()
+            .and_then(|item| item.text())
+            .as_deref()
+            == Some(value.as_str());
+        let message = if copied {
+            text("copied").replace("{{label}}", label)
+        } else {
+            text("clipboardUnavailable").to_owned()
+        };
+        cx.update(|cx| crate::status::notice(message, copied, cx));
+    })
+    .detach();
+}
+
 fn accept_suggestion(reviewed: bool, published: bool, title: &str, body: &str) -> bool {
     !reviewed && !published && title.trim().is_empty() && body.trim().is_empty()
 }
@@ -469,7 +534,7 @@ fn note(text: String, color: u32) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{accept_suggestion, can_create_pull_request};
+    use super::{accept_suggestion, can_copy, can_create_pull_request, copy_payload};
 
     #[test]
     fn a_late_suggestion_does_not_replace_an_edited_reviewed_or_published_draft() {
@@ -501,5 +566,18 @@ mod tests {
         assert!(!can_create_pull_request(
             false, false, false, false, "title", "main", "feature"
         ));
+    }
+
+    #[test]
+    fn copy_uses_the_filled_fields_and_stays_off_while_generating() {
+        assert_eq!(copy_payload("Title", "Body"), "Title\n\nBody");
+        assert_eq!(copy_payload("Title", ""), "Title");
+        assert_eq!(copy_payload("", "Body"), "Body");
+        assert_eq!(copy_payload("  ", "\n"), "");
+        assert!(can_copy(false, "Title"));
+        assert!(!can_copy(true, "Title"));
+        assert!(!can_copy(false, "  "));
+        assert!(can_copy(false, &copy_payload("Title", "")));
+        assert!(!can_copy(false, &copy_payload("", "")));
     }
 }
