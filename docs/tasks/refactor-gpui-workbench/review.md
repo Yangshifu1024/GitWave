@@ -3959,3 +3959,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 History，点 `fetch-replay`。这一行被选中，蓝色从 y91 到 y118。再按 Shift+F10。然后按 Escape。没有点菜单里的任何一项。
 
 结果：菜单列出 New Branch…、New Tag…、Checkout Commit、Reset 'main' to Here…、Cherry-pick Commit…、Revert Commit…、Copy Commit SHA 和 Copy Commit Info。Escape 之后菜单消失，画面回到按键之前。详情仍是 No file changes in this commit。侧栏 main 仍标着 HEAD。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。`1f49f4e` 本身没有文件差异。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-history-shift-f10/before.png`、`menu.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百九十四步 · 键盘复制历史行的完整提交号
+
+场景：Linux 上点 History，点 `fetch-replay`，按 Shift+F10 打开菜单。再按 Tab，按六次向下键，按 Enter。没有点 Checkout、Reset、Cherry-pick 或 Revert。
+
+结果：剪贴板是 `1f49f4e7fa2fa6b51d136da1f5c33b8a3f2f80eb`，和 `git rev-parse 1f49f4e` 相同。菜单关掉，没有弹出确认框。详情仍是 fetch-replay，变更文件是 0。侧栏 main 仍标着 HEAD。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-history-copy-sha/menu.png` 和 `copied.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
