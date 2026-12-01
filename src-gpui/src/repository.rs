@@ -2386,6 +2386,7 @@ impl RepoView {
         self.blame = Some(crate::blame::Session {
             path: path.clone(),
             lines: None,
+            scroll: UniformListScrollHandle::new(),
         });
         let target = self.target.clone();
         let expected = path.clone();
@@ -2601,11 +2602,11 @@ impl RepoView {
                 {
                     return crate::blame::view(
                         session,
-                        &scroll,
                         cx.listener(|view, _, _, cx| {
                             view.blame = None;
                             cx.notify();
                         }),
+                        cx,
                     );
                 }
                 let blame_path = file.path.clone();

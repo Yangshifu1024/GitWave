@@ -3311,3 +3311,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：原版 Changes 的提交框有 Generate。没有配置 AI 服务商时先问要不要去设置，不把差异发出去。GPUI 之前没有这个按钮。回放工作区的 `settings_json` 是 `{"prompt_templates":{}}`。Linux 上打开 Changes，点 Generate，再点 Not now。没有点 Configure、Commit、Amend、Stage 或 Unstage。
 
 结果：对话框标题是 AI provider not configured，说明是 This workspace has no AI provider. Would you like to configure one now? 点 Not now 后对话框关掉，提交框仍是占位符 `feat: your commit message here…`。工作区设置仍是 `{"prompt_templates":{}}`。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`.gitattributes` 仍是 0 字节。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`，`git stash list` 是空的，子模块仍是 `e0ded9d`。已配置服务商时会调用原来的 `generate_commit_message` 把建议写入提交框，这次没有服务商，所以没有发出请求。没有点 Configure，设置窗口没有打开。[提交框](linux-commit-message/changes.png) · [询问](linux-commit-message/dialog.png) · [关掉之后](linux-commit-message/dismissed.png)
+
+## 第四百八十六步 · Blame 单独滚动，返回按钮跟随语言
+
+场景：Bugbot 在 `39bb6a5` 上指出两件事。Blame 和差异共用同一个 `UniformListScrollHandle`，差异按区块滚动，Blame 按行，滚过的差异再打开 Blame 可能停在最后一行之后，而且列表没有滚动条。返回按钮写死了 `Show diff`，中文界面也会显示英文。
+
+结果：每次打开 Blame 都新建自己的滚动位置，列表外包了一条垂直滚动条。返回按钮改用已有的 `diff.preview.back`，英文是 Back to diff，中文是返回 diff。Linux 上再次打开 seed 的 README.md 注释，第一行 `seed` 就在视口里，右上角是 Back to diff。没有点它。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[返回](linux-blame/back.png)

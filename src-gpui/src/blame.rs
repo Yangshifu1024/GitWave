@@ -9,6 +9,7 @@ use std::ops::Range;
 pub struct Session {
     pub path: String,
     pub lines: Option<Result<Vec<BlameLine>, String>>,
+    pub scroll: UniformListScrollHandle,
 }
 
 pub fn load(target: &Repository, path: &str) -> Result<Vec<BlameLine>, String> {
@@ -30,7 +31,7 @@ pub fn short_sha(sha: &str) -> &str {
     &sha[..end]
 }
 
-pub fn view<B>(session: &Session, scroll: &UniformListScrollHandle, on_back: B) -> AnyElement
+pub fn view<B>(session: &Session, on_back: B, cx: &App) -> AnyElement
 where
     B: Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 {
@@ -70,7 +71,7 @@ where
             .into_any_element(),
         Some(Ok(lines)) => {
             let lines = lines.clone();
-            uniform_list(
+            let list = uniform_list(
                 "blame-lines",
                 lines.len(),
                 move |range: Range<usize>, _, _| {
@@ -80,8 +81,17 @@ where
                 },
             )
             .size_full()
-            .track_scroll(scroll)
-            .into_any_element()
+            .track_scroll(&session.scroll);
+            div()
+                .size_full()
+                .relative()
+                .child(list)
+                .child(crate::ui::vertical_scrollbar(
+                    cx,
+                    "blame-scrollbar",
+                    &session.scroll,
+                ))
+                .into_any_element()
         }
     };
     div()
@@ -103,11 +113,11 @@ where
         .tab_stop(true)
         .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
         .role(Role::Button)
-        .aria_label("Show diff")
+        .aria_label(crate::locale::diff_preview("back"))
         .px_2()
         .text_size(px(12.))
         .text_color(rgb(crate::palette::text_secondary()))
-        .child("Show diff")
+        .child(crate::locale::diff_preview("back"))
         .on_click(on_back)
 }
 
