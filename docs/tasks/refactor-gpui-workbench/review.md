@@ -2465,3 +2465,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：档案里 `r-18ece9fe86ad1ad7` 指向已经不存在的 `/tmp/gw-wt-out/linked`，状态是 missing。右键标签 linked，请求点 (95, 59)。菜单里点 Relink…，请求点 (160, 217)。路径框里换成 `/tmp/gw-f1-relink`，这是一个另建的空仓库。点蓝色 Relink，请求点 (635, 436)。没有切到这条仓库，也没有改 seed。
 
 结果：对话框关掉。标签从变淡的 linked 变成 qw-f1-relink。档案里同一条 id 的路径是 `/tmp/gw-f1-relink`，状态是 active，missing_at 被清掉。当前仓库仍是 repo-replay，HEAD 仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。测完把这条档案行改回原来的缺失路径，并删掉临时仓库。[菜单](linux-relink-submit/menu.png) · [填好路径](linux-relink-submit/form.png) · [提交后](linux-relink-submit/after.png)
+
+## 第三百四十五步 · SSH 测试的 Close 与 Fetch 禁用
+
+场景：连接测试失败后点 Close，应该只关掉这一张表单。不能调用 ssh-add，也不能把已经加载的密钥清掉。没有打开窗口。Fetch 在没有仓库时禁用，同步进行中也禁用，只有仓库开着且空闲时才能点。
+
+结果：`close_drops_a_refused_connection_without_adding_or_clearing_keys` 通过。失败结果和错误被清掉，密钥列表还在，表单回到关闭。表单本来就关着时 Close 返回 false。`fetch_is_enabled_only_while_a_repository_is_open_and_sync_is_idle` 通过，这条规则这次没有改代码。macOS 系统菜单本来就按同一条规则禁用 Fetch，并且只在仓库或同步状态变化时重建。Linux 上还没有点 SSH 的 Close，也没有在没有仓库时点开 Fetch 菜单。
