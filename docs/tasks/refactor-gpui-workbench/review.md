@@ -3851,3 +3851,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 Changes，在空的说明框里键入 `feat: first`，按两次 Enter，再键入 `second`。打开 Commit type 列表，点 style。没有点 Commit，没有按 Ctrl+Enter，没有点 Amend、Generate、Stage All 或 Unstage All。
 
 结果：键入之后说明框是 `feat: first`，中间空一行，然后是 `second`。点 style 后第一行变成 `style: first`，空行和 `second` 还在，没有并成一行，也没有写成 `style: feat: first`。下拉框回到 Commit type (optional)。满 10 个字符，字数提示没有出现。Commit 仍是实心，没有点它。Amend 和 Generate 仍是浅色。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-commit-type-lines/typed.png`、`menu.png` 和 `replaced.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百七十六步 · 中文说明换类型时整段留在前缀后面
+
+场景：Linux 上点 Changes。说明框还是空的。把「更新说明」、一个空行和「正文」贴进去。下面是 8 chars。打开 Commit type 列表，点 chore。没有点 Commit，没有按 Ctrl+Enter，没有点 Amend、Generate、Stage All 或 Unstage All。
+
+结果：第一行变成 `chore: 更新说明`，空行和「正文」还在。开头的中文不是英文字母，没有被当成原来的类型前缀切掉，也没有写成 `chore: chore:`。下拉框回到 Commit type (optional)。加上前缀之后满 10 个字符，字数提示不再出现。Commit 变成实心，没有点它。Amend 和 Generate 仍是浅色。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-commit-type-zh/typed.png`、`menu.png` 和 `replaced.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
