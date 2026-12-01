@@ -2687,3 +2687,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。点标题 seed，请求点 (270, 441)。没有点 More actions。
 
 结果：点之前标题左边是向右的箭头。点之后变成向下。`git log -1` 的说明是 seed，后面只有一个空行，所以没有多出正文。详情仍是 README.md 的一行新增 seed。侧栏 main 仍标着 HEAD。`git log -1` 仍是 `eaeb70e seed`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[收起](linux-commit-message/collapsed.png) · [展开](linux-commit-message/expanded.png)
+
+## 第三百八十二步 · 打开提交的更多操作后关掉
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。点 More actions，请求点 (1126, 446)。没有点菜单里的项，然后按 Escape。
+
+结果：菜单三项是 Tag、Cherry-pick、Revert。Escape 后菜单消失，详情仍是 seed，变更文件仍是 README.md。侧栏 main 仍标着 HEAD。`git log -1` 仍是 `eaeb70e seed`。`git tag` 为空。`git reflog show HEAD` 仍是 3 条。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[菜单](linux-more-actions/menu.png) · [关掉之后](linux-more-actions/after.png)
