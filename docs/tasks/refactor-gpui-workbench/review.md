@@ -3905,3 +3905,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 Changes。两行已暂存文件都标上之后，普通点 `.gitmodules`。没有按 Ctrl，也没有按 Shift。没有点 Unstage，也没有点 Unstage All。
 
 结果：只剩 `.gitmodules` 是 (223, 237, 248)，蓝色从 y325 到 y356。`vendor/replay` 回到白的。未跟踪的 `.gitattributes` 仍是白的。差异是 `.gitmodules`，STAGED +3 -0，三行新增是 `[submodule "vendor/replay"]`、`path = vendor/replay`、`url = file:///tmp/gw-sub-src`。两行旁边仍是 A，还在暂存区。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-changes-plain-select/both.png` 和 `one.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百八十五步 · 空格拿掉当前行的标记
+
+场景：Linux 上点 Changes，普通点已暂存的 `.gitmodules`，这一行标上。再按空格。没有点 Unstage，也没有点 Unstage All。
+
+结果：空格之后，`.gitmodules` 的底色回到白的，列表里没有 (223, 237, 248)。`vendor/replay` 和未跟踪的 `.gitattributes` 也是白的。差异仍是 `.gitmodules`，STAGED +3 -0，三行新增是 `[submodule "vendor/replay"]`、`path = vendor/replay`、`url = file:///tmp/gw-sub-src`。两行旁边仍是 A，还在暂存区。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-changes-space/marked.png` 和 `space.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
