@@ -2927,3 +2927,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History，没有另选提交。点菜单栏 File，请求点 (28, 27)。点 About，请求点 (49, 86)。点 App Data，请求点 (580, 518)。没有点 GitHub。然后关掉文件管理器，没有在里面改文件。
 
 结果：Thunar 标题是 `GitWave-GPUI-Preview - Thunar`，地址栏是 `/tmp/gw-wt-home/.local/share/GitWave-GPUI-Preview/`，里面是 `state.db`、`state.db-shm`、`state.db-wal`。关掉 Thunar 后关于对话框还在。没有打开浏览器。仓库标签仍是 seed。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[打开](linux-app-data/open.png) · [关掉文件管理器](linux-app-data/after.png)
+
+## 第四百二十二步 · 从关于对话框打开 GitHub
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History，没有另选提交。点菜单栏 File，请求点 (28, 27)。点 About，请求点 (49, 86)。点 GitHub，请求点 (645, 518)。没有点 Accept，没有登录。然后关掉浏览器。
+
+结果：`xdg-open` 和 `google-chrome-stable` 的参数都是 `https://github.com/Yangshifu1024/GitWave`。屏幕上先出现的窗口标题是 Google Chrome and ChromeOS Additional Terms of Service，仓库页面还没画出来。关掉浏览器后关于对话框还在，没有留下浏览器进程。仓库标签仍是 seed。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[条款窗口](linux-github/terms.png) · [关掉之后](linux-github/after.png)
