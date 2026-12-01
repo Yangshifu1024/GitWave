@@ -2740,7 +2740,8 @@ impl RepoView {
                         .px_1()
                         .flex_none()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(0x535359))
+                        // Web `text-text-secondary`. Light Tide is #4a5560.
+                        .text_color(rgb(crate::palette::text_secondary()))
                         .child(
                             text("fileSection", "titleWithCount")
                                 .replace("{{title}}", name)

@@ -2441,3 +2441,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：点 Changes，请求点 (100, 129)。未暂存的 `.gitattributes` 左边是一个 `?`。网页是 `text-text-muted`，未暂存再乘 80% 透明度。原来写成 `#737378`。弱文字未设置调色板是 `#85858b`，浅色 Tide 是 `#7a8692`。没有点这个按钮，所以文件没有被暂存。
 
 结果：问号没有整块纯色。取样框里偏暗像素的平均色，改之前未设置是 (187, 187, 193)，Tide 是 (189, 189, 194)。改成弱文字之后，未设置是 (194, 192, 198)，Tide 是 (188, 193, 203)。Tide 的蓝通道明显高于红通道。改前改后只差 (253, 139)–(258, 147)，未设置 36 个像素，Tide 35 个。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。修改的 M、删除的 D 还是旧颜色。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-untracked-letter/tide-before.png) · [Tide](linux-tide-untracked-letter/tide-after.png) · [未设置改之前](linux-tide-untracked-letter/native-before.png) · [未设置](linux-tide-untracked-letter/native-after.png)
+
+## 第三百四十一步 · 浅色 Tide 的变更分区标题
+
+场景：点 Changes，请求点 (100, 129)。Unstaged (1) 和 Staged (2) 是分区标题。网页是 `text-text-secondary`。原来写成 `#535359`。次文字未设置调色板是 `#55555b`，浅色 Tide 是 `#4a5560`。没有点 Stage All 或 Unstage All。
+
+结果：整窗的 `#535359` 原来两种调色板都是 10 个。改完之后是 0。未设置调色板的 `#55555b` 从 120 变成 130，Tide 的 `#4a5560` 从 120 变成 130。Tide 窗口里的 `#55555b` 仍是 0。改前改后落在 (243, 104)–(310, 313)，盖住两行标题。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。别的 `#535359` 还写在各自的文件里。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-section-title/tide-before.png) · [Tide](linux-tide-section-title/tide-after.png) · [未设置改之前](linux-tide-section-title/native-before.png) · [未设置](linux-tide-section-title/native-after.png)
