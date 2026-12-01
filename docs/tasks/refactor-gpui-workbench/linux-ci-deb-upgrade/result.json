@@ -1,0 +1,44 @@
+{
+  "host": "Debian GNU/Linux 13 amd64",
+  "old_ci_run": 46608445247,
+  "new_ci_run": 46726120289,
+  "new_source_commit": "3399a996a831ef25afdefec07b181b9315a2faf1",
+  "old_original_deb_sha256": "71f9dbf24676f5ce5d3b3607c2db8c35df08acf4a8d0d6e095999cf2e19c506d",
+  "new_original_deb_sha256": "62fe3068baae025900c9d638dda7f48cc628771527f05f2ae90125922bf925cd",
+  "old_installed_binary_sha256": "b4de1cabecd0e8995ef034d99dccc9a395d64207bf133a3705d87942e0e9b40d",
+  "new_installed_binary_sha256": "83965d63971ae010935cb17893f157c694ce62f14c897281dc7221df75f25296",
+  "build_profiles": [
+    "Ubuntu GitHub Actions cargo release",
+    "Ubuntu GitHub Actions cargo release"
+  ],
+  "repack_changes": "Archive ownership for rootless dpkg and test-only version 0.12.2~gpui2 on the new package",
+  "installed_dependency_versions": {
+    "ca-certificates": "20250419+deb13u1",
+    "git": "1:2.47.3-0+deb13u1",
+    "libc6": "2.41-12+deb13u4",
+    "libdbus-1-3": "1.16.2-2",
+    "libfontconfig1": "2.15.0-2.3",
+    "libgcc-s1": "14.2.0-19",
+    "libvulkan1": "1.4.309.0-1",
+    "libwayland-client0": "1.23.1-3",
+    "libxcb1": "1.17.0-2+b1",
+    "libxkbcommon-x11-0": "1.7.0-2",
+    "libxkbcommon0": "1.7.0-2",
+    "zlib1g": "1:1.3.dfsg+really1.3.1-1+deb13u1"
+  },
+  "dependency_checks_bypassed": false,
+  "states": [
+    "0.12.2~gpui1 install ok installed",
+    "0.12.2~gpui2 install ok unpacked",
+    "0.12.2~gpui2 install ok installed",
+    "0.12.2~gpui1 install ok installed"
+  ],
+  "original_release_binary_restored_on_downgrade": true,
+  "workspace_and_git_state_unchanged": true,
+  "new_selection_survived_downgrade_and_uninstall": true,
+  "catalog_integrity_after_uninstall": "ok",
+  "stable_catalog_backup_and_host_dpkg_status_unchanged": true,
+  "signed": false,
+  "system_install": false,
+  "killed_mid_unpack": false
+}

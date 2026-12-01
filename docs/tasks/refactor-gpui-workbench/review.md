@@ -4840,3 +4840,11 @@ GitHub Actions 运行 `46726120289` 的候选提交为 `3399a996`。Ubuntu 任�
 解包后二进制逐字节一致，桌面启动项和许可文件检查通过。DEB 声明 `libc6 (>= 2.39)`。在 Debian 13 的独立 X11 配置中，用 DEB 桌面入口的参数启动解包后的程序，并以解包模式运行 AppImage。两端均打开预览窗口，SQLite `quick_check` 通过，未创建稳定版档案。Windows 候选 CI 已通过，macOS 仍在等待 runner，P1 尚待最后一个任务的结论。[候选运行](https://github.com/Yangshifu1024/GitWave/actions/runs/46726120289)
 
 Linux `make check` 通过。
+
+## 第七百二十二步 · 两份 Ubuntu CI DEB 的升级回退
+
+在 Debian 13 amd64 的隔离 dpkg 根目录中，用较早运行 `46608445247` 的 DEB 安装并打开 Atlas，再用候选运行 `46726120289` 的 DEB 解包、配置和打开。两份包都来自 Ubuntu CI 的 release 构建，已核对原始包和安装后二进制的 SHA-256。两份 CI 快照的原始版本号相同，回放仅调整归档所有权，并将候选包的测试版本号改为 `0.12.2~gpui2`。使用宿主依赖记录，保留 dpkg 依赖检查。[回放结果](linux-ci-deb-upgrade/result.json)
+
+候选版切到 Beacon 后回退，较早版仍打开 Beacon，安装后的二进制也恢复为较早版。卸载后预览 SQLite `quick_check` 通过，仓库和工作区记录、稳定版档案及宿主 dpkg 记录保持原值。本轮覆盖隔离升级回退，系统级签名包仍待验收。[选库截图](linux-ci-deb-upgrade/selection.png)
+
+Linux `make check` 通过。

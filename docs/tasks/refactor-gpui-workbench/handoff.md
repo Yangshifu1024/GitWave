@@ -23,7 +23,7 @@ Linux 已用独立档案回放已发布的 Tauri v0.12.2、含导出功能的 Ta
 
 ### D2 已验证的 Linux 升级回退
 
-Debian 13 amd64 隔离根已用两份不同的 release 二进制，通过 dpkg 的安装、解包后配置、回退和卸载。旧版能读取新版保存的活动仓库。回放使用宿主依赖版本并保持 dpkg 依赖检查，测试归档调整了所有权和新包版本。系统级签名包的升级回退及 macOS、Windows 实机仍待验收。[升级回退证据](review.md#第六百九十步--linux-release-deb-升级和回退)
+Debian 13 amd64 隔离根已用两份不同的 release 二进制，通过 dpkg 的安装、解包后配置、回退和卸载。旧版能读取新版保存的活动仓库。回放使用宿主依赖版本并保持 dpkg 依赖检查，测试归档调整了所有权和新包版本。当前候选 DEB 此后已与较早的 Ubuntu CI DEB 复测同一流程。系统级签名包的升级回退及 macOS、Windows 实机仍待验收。[升级回退证据](review.md#第六百九十步--linux-release-deb-升级和回退) · [两份 CI 包的回放](linux-ci-deb-upgrade/result.json)
 
 ### 界面对照记录
 
