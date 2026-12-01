@@ -4093,3 +4093,10 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上页签 seed 是可用检出，旁边的 linked 路径 `/tmp/gw-wt-out/linked` 不存在。左键点 linked，请求点 (100, 40)。再在同一点右键。没有点 Move Left、Move Right、Relink... 或 Remove。按 Escape。
 
 结果：左键之后选中的页签仍是 seed，蓝色下划线仍在 y48，从 x0 到 x56。这一帧和点之前的像素一致。历史仍是 fetch-replay 和 seed。侧栏 main 仍标着 HEAD。右键菜单标题是 linked，下面是 Move Left、Move Right、Relink... 和红色的 Remove。Escape 之后菜单消失，画面回到点之前。缺失行仍是 missing，位置仍是 1，上次打开的仓库仍是 `repo-replay`。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。`git submodule status` 仍是 `e0ded9d` 的 vendor/replay。截图在 `linux-missing-tab-click/before.png`、`clicked.png`、`menu.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+
+## 第六百一十六步 · 取消修订最近一次提交
+
+场景：Linux 上点 Changes，请求点 (70, 145)。再点下面的 Amend，请求点 (470, 750)。没有点对话框里的蓝色 Amend，也没有点 Commit。按 Escape。
+
+结果：对话框标题是 Amend the most recent commit?。说明是 This rewrites history: staged changes and the edited message will replace your last commit. The previous commit stays recoverable from the Reflog.。没有上游警告。蓝色 Amend 在 y429 到 y456、x523 到 x821。Escape 之后对话框消失。说明框仍是占位符 feat: your commit message here…，下面的按钮仍是 Amend 和 Commit。侧栏 main 仍标着 HEAD。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。`git submodule status` 仍是 `e0ded9d` 的 vendor/replay。截图在 `linux-amend-cancel/changes.png`、`amend.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
