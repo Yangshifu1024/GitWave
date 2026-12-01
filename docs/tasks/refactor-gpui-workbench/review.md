@@ -3839,3 +3839,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 Changes。说明框还是占位符 feat: your commit message here…。点进说明框，键入三个空格。没有点 Commit，没有按 Ctrl+Enter，没有点 Amend、Generate、Stage All 或 Unstage All。
 
 结果：占位符消失，下面显示 3 chars。已有暂存文件，但 Commit 仍是浅色 (138, 196, 247)，和键入之前同一个颜色，没有变成有正文时的实心 (4, 133, 248)。Amend 和 Generate 仍是浅色。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-commit-blank/before.png` 和 `spaces.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百七十四步 · 第一行超过 72 个字符时给出提示
+
+场景：Linux 上点 Changes，在空的说明框里键入 73 个 a。没有换行。没有点 Commit，没有按 Ctrl+Enter，没有点 Amend、Generate、Stage All 或 Unstage All。
+
+结果：说明框里这一行在画面上折成两行。下面写着 `73 chars (first line > 72: 73)`。第一行计数仍是 73，没有被折行切成两行。已有暂存文件，Commit 变成实心 (4, 133, 247)，没有点它。Amend 和 Generate 仍是浅色。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-commit-long-line/long.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
