@@ -4538,3 +4538,9 @@ Linux X11 使用独立的临时工作区和本机回环 Git HTTP 远端，对照
 远端返回 401 后，两端均打开凭证框，空表单按 Enter 不发请求，按 Escape 后操作历史记录一次取消。重新从同一菜单发起 Fetch，取消勾选保存选项并填入一次性测试凭证，遮罩显示令牌，远端接受请求。两端的操作历史均新增一次成功，Atlas 的 `origin/main` 前进一条提交。Atlas 的 HEAD、索引、工作树内容与状态、Beacon 的 refs 以及 GPUI 回放使用的稳定版数据库校验值均未改变。[原版操作历史](linux-repository-menu-fetch/tauri-succeeded-history.png) · [GPUI 操作历史](linux-repository-menu-fetch/gpui-succeeded-history.png) · [请求与校验结果](linux-repository-menu-fetch/result.json)
 
 Linux `make check` 通过。F1 的 Windows ssh-agent 服务启动和 macOS 系统菜单仍待实机验收。
+
+## 第六百八十六步 · 同一检出路径的 Tauri 对照
+
+使用与第六百七十八步相同的 Linux Beacon 夹具回放 Tauri v0.12.2。打开工作区时 `Stale Alias` 的目录还不存在，标签显示缺失圆点。补建指向 `Live Checkout` 所用检出的符号链接后，两条路径解析到同一检出目录，此时原版界面仍显示缺失圆点。从 Beacon 的侧栏 Worktrees 点击切换，两端都打开了 `review-proof`。原版新增并切到 `linked-checkout` 标签，工作区从四个条目变为五个，并在刷新时将 `Stale Alias` 标为有效。GPUI 按 F1 的验收目标切到工作区已有的 `Live Checkout`，保留四个条目和缺失条目的原状态。两端回放前后的 Git HEAD、refs、worktree 列表和状态一致。[原版切换前](linux-worktree-same-checkout/tauri-same-path-still-missing.png) · [原版切换按钮](linux-worktree-same-checkout/tauri-switch-action.png) · [原版切换后](linux-worktree-same-checkout/tauri-after-switch.png) · [GPUI 切换后](linux-worktree-same-checkout/gpui-after-switch.png) · [原版回放数据](linux-worktree-same-checkout/tauri-result.json) · [GPUI 回放数据](linux-worktree-same-checkout/result.json)
+
+Linux `make check` 通过。

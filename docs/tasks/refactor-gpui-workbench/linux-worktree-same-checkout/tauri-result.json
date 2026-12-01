@@ -1,0 +1,16 @@
+{
+  "tauri_version": "v0.12.2",
+  "tauri_binary_sha256": "8236e528d3cdb5d9371290d8c54ff7d09229418940a5da336b2c20cd13583521",
+  "desktop": "Linux X11, Xvfb with Xfwm4",
+  "earlier_alias_did_not_exist_at_workspace_selection": true,
+  "both_paths_resolve_to_the_same_checkout_before_switch": true,
+  "missing_alias_precedes_active_checkout_in_catalog": true,
+  "earlier_tab_reports_missing_after_alias_appears": true,
+  "sidebar_switch_persisted_live_checkout_id": false,
+  "sidebar_switch_added_another_tab_for_the_same_checkout": true,
+  "other_original_workspace_rows_unchanged": true,
+  "alias_refreshed_from_missing_to_active": true,
+  "workspace_rows_before": 4,
+  "workspace_rows_after": 5,
+  "both_checkouts_refs_heads_worktrees_and_status_unchanged": true
+}

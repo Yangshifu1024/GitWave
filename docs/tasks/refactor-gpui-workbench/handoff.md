@@ -1,5 +1,9 @@
 # GitWave v0.12.2 GPUI Kit 迁移交接
 
+## 当前迁移进度
+
+继续在 `feature/gpui-workbench` 上执行。F1 已补齐 Linux 同一检出路径的双端对照，以及 Repository → Fetch 的禁用、认证取消和重试。GPUI 跳过缺失标签并选中已有的有效仓库。Windows ssh-agent 的 UAC 流程和 macOS 系统菜单仍待实机对照。后续保持 F1 → D1 → D2 → U1 → U2 → U3 → P1 → P2 → P3 → P4 → V1 → C1 顺序。[最新验收记录](review.md#第六百八十六步--同一检出路径的-tauri-对照)
+
 ## 当前状态
 
 这次停下时，工作分支是 `cursor/gpui-new-worktree-181d`，基线是 `feature/gpui-workbench`，对应 PR #279。最新提交是 `e52d7dd`，验收记到 [review.md](review.md) 的「第六百七十七步 · Tab 把焦点移到搜索结果但不定位」。下一句要接在本文出现两次的那句后面：`Linux 上点 Search commits，请求点 (1051, 95)，键入 seed。结果行是 eaeb70e seed。按一次 Tab……没有回复 Bugbot。` 第一处紧跟着「侧栏远端已在」，第二处是换行后再接「侧栏标签已在」。不要改这两处后面更早的旧句子。不要改写 PR #279 的说明，不要回复 Bugbot。默认发行入口仍是 Tauri。更早的安装、CI 和发行证据仍在下面的任务表里。
