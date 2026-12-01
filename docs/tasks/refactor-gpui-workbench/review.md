@@ -4794,3 +4794,11 @@ Linux 默认拉丁字体的应用菜单行使用 14.2 px 补偿 WebKit 和 GPUI 
 默认简体中文的 Branch 宽度仍为 Tauri 208 px、GPUI 209 px，GPUI 只有 ASCII 的 PR 字样像素发生变化。显式使用 DejaVu Sans 时，GPUI 的 File 和 Branch 截图裁区逐像素一致，双端 Branch 仍为 273 px。默认英文 File 保持 178 px，分隔线和 Exit 行的坐标、点击和方向键回放均通过。四个应用菜单的悬停切换、关闭、快速重开和 Settings 派发也通过。
 
 Linux `make check`、GPUI 调试构建、格式检查、Clippy 和 130 项 GPUI 测试通过。
+
+## 第七百一十八步 · 进入发行验收
+
+项目负责人决定跳过 U1、U2、U3，接受已记录的界面细节差异。后续按 P1 → P2 → P3 → P4 → V1 → C1 推进，macOS 和 Windows 的功能、迁移、升级回退和发行实机验证留到最后。
+
+P1 以 `3399a996` 为候选代码。已核对 GitHub Actions 的运行编号与完整提交一致。预览工作流包含 Ubuntu、macOS 和 Windows 的构建与测试，Ubuntu 还会上传 DEB 和 AppImage，并对 AppImage 运行 X11 启动检查。候选运行尚未结束，产物和最终结论留待回写。[候选运行](https://github.com/Yangshifu1024/GitWave/actions/runs/46726120289)
+
+交接和计划已更新。Linux `make check` 通过。
