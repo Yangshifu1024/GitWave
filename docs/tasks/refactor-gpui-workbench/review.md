@@ -3125,3 +3125,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：网页这个复选框在没有对应远端时禁用。方框本身仍是字段底色，禁用只是把整行变淡。预览把未勾选且禁用的方框写成浅色 `#f0f0f2`。已启用未勾选用的是抬升表面。这一步让禁用未勾选也用抬升表面。档案写成 `gitwave-theme=dark`，清掉调色板。右键 recovery-eaeb70e，请求点 (90, 328)，再点红色 Delete，请求点 (150, 596)。没有勾选 Also delete corresponding remote branch。没有点红色 Delete，没有按 Enter。点 Cancel，请求点 (446, 495)。截完删掉主题档案。
 
 结果：对话框标题仍是 Delete Branch。方框没有勾。方框一带（x 370 到 430，y 400 到 430）没有亮度超过 220 的像素，也没有接近 `#f0f0f2` 的像素。y 406 到 421 每一行比上下的卡片边缘多出来的正好是 `#313134`，加起来 208 个像素。Cancel 之后对话框消失。`git branch -vv` 仍是 main、recovery-eaeb70e、replay-wt，三条都指向 `eaeb70e`，当前分支是 main。`git rev-parse origin/main` 仍是 `1f49f4e`。`git log -1` 仍是 `eaeb70e seed`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git worktree list` 仍只有 `/tmp/gw-wt-repo`。`git stash list` 是空的。测完没有主题档案。这一行的说明仍写死成 `#848486`，网页无对应远端时用的是 `text-text-muted`。[删除框](linux-branch-delete-check/dialog.png) · [取消之后](linux-branch-delete-check/after.png)
+
+## 第四百五十五步 · 深色删除分支的禁用说明
+
+场景：网页在没有对应远端时，Also delete corresponding remote branch 用 `text-text-muted`。预览把这句禁用说明写死成 `#848486`。这一步改成弱文字。档案写成 `gitwave-theme=dark`，清掉调色板。右键 recovery-eaeb70e，请求点 (90, 328)，再点红色 Delete，请求点 (150, 596)。没有勾选。没有点红色 Delete，没有按 Enter。点 Cancel，请求点 (446, 495)。截完删掉主题档案。
+
+结果：对话框标题仍是 Delete Branch。说明 Also delete corresponding remote branch 一带，y 405 到 426、x 412 到 760，距离弱文字 `#78787e` 在 18 以内的有 87 个像素。其中 (414, 415) 是 (120, 119, 125)，距离不超过 2 的一共 4 个。同样范围内距离旧色 `#848486` 的是 0。Cancel 之后对话框消失。`git branch -vv` 仍是 main、recovery-eaeb70e、replay-wt，三条都指向 `eaeb70e`，当前分支是 main。`git rev-parse origin/main` 仍是 `1f49f4e`。`git log -1` 仍是 `eaeb70e seed`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git worktree list` 仍只有 `/tmp/gw-wt-repo`。`git stash list` 是空的。测完没有主题档案。[删除框](linux-branch-delete-label/dialog.png) · [取消之后](linux-branch-delete-label/after.png)

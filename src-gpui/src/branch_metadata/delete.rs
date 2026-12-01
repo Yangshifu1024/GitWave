@@ -91,7 +91,11 @@ pub(super) fn remote(
                 .text_size(px(13.5))
                 .line_height(px(20.))
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(rgb(if enabled { crate::palette::text_primary() } else { 0x848486 }))
+                .text_color(rgb(if enabled {
+                    crate::palette::text_primary()
+                } else {
+                    crate::palette::text_muted()
+                }))
                 .when(enabled, |checkbox| checkbox.cursor_pointer())
                 .child(
                     div()
