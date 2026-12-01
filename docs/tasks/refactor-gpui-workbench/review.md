@@ -4824,3 +4824,19 @@ Linux `make check` 通过。
 DEB 按包内桌面启动项的参数运行，AppImage 以解包模式运行。两个隔离 X11 测试均显示预览窗口，SQLite `quick_check` 通过，未创建稳定版档案。DEB 构建出现宿主 glibc 路径重定向警告，依赖字段声明 `libc6 (>= 2.39)`。本地证据覆盖解包启动，Ubuntu CI 产物仍需单独验证。[候选运行](https://github.com/Yangshifu1024/GitWave/actions/runs/46726120289)
 
 Linux `make check` 通过。
+
+## 第七百二十一步 · P1 验收 Ubuntu CI 产物
+
+GitHub Actions 运行 `46726120289` 的候选提交为 `3399a996`。Ubuntu 任务通过格式检查、Clippy、测试、Clone 边界测试、release 构建、DEB 和 AppImage 打包，以及 CI 的 AppImage 冒烟。两份归档通过 GitHub 连接器下载，计算出的归档 SHA-256 与 GitHub 元数据一致。[Ubuntu 任务](https://github.com/Yangshifu1024/GitWave/actions/runs/46726120289/job/142924653840)
+
+| CI 文件 | SHA-256 |
+| --- | --- |
+| DEB ZIP，产物 ID `15531676759` | `856bef7cdc52625c3bfc081f3199b4d5c8a219b089e58974810d361cd9a85661` |
+| AppImage ZIP，产物 ID `15532506554` | `69588e35d44e903f4555d34cd252013afb1659aa3b06d3c8c01d8879046f38f4` |
+| `gitwave-gpui-preview_0.12.2~gpui1_amd64.deb` | `62fe3068baae025900c9d638dda7f48cc628771527f05f2ae90125922bf925cd` |
+| `GitWave-GPUI-Preview-0.12.2-gpui1-x86_64.AppImage` | `d70cd5326162b5159ecee251e50fc6899ac6154bf864f17ff7b42ab27e85931e` |
+| 两个包内的 `gitwave-gpui` | `83965d63971ae010935cb17893f157c694ce62f14c897281dc7221df75f25296` |
+
+解包后二进制逐字节一致，桌面启动项和许可文件检查通过。DEB 声明 `libc6 (>= 2.39)`。在 Debian 13 的独立 X11 配置中，用 DEB 桌面入口的参数启动解包后的程序，并以解包模式运行 AppImage。两端均打开预览窗口，SQLite `quick_check` 通过，未创建稳定版档案。Windows 候选 CI 已通过，macOS 仍在等待 runner，P1 尚待最后一个任务的结论。[候选运行](https://github.com/Yangshifu1024/GitWave/actions/runs/46726120289)
+
+Linux `make check` 通过。
