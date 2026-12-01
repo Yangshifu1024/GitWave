@@ -123,7 +123,7 @@ pub fn open(
                             .pr(px(24.))
                             .text_size(px(14.))
                             .line_height(px(20.))
-                            .text_color(rgb(0x535359))
+                            .text_color(rgb(crate::palette::text_secondary()))
                             .child(description.clone()),
                     )
                     .child(form.clone()),
