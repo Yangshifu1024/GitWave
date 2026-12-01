@@ -184,7 +184,7 @@ impl Patch {
         let (fill, mark) = match line.map(|l| &l.kind) {
             Some(DiffLineKind::Added) => (0xe4f8eb, 0xc0edce),
             Some(DiffLineKind::Removed) => (0xfde7e9, 0xf9bfc5),
-            _ => (0xf8f8f8, 0xf8f8f8),
+            _ => (crate::palette::panel(), crate::palette::panel()),
         };
         let raw = line.map_or("", |l| l.content.trim_end_matches(['\r', '\n']));
         let span = counterpart

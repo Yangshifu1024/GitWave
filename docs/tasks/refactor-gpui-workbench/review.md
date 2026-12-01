@@ -2265,3 +2265,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：点历史里的 seed，请求点 (550, 122)，再点 More actions，请求点 (1133, 444)，再点 Tag，请求点 (1048, 495)。名称框是空的，没有输入。没有点 Create tag，也没有点 Close。新建分支对话框里的同一颗禁用按钮没有打开。
 
 结果：按钮内 y=479–484、x=524–820 的 1782 个像素从 `#7cbdf6` 变成 Tide `#83c0be`，未设置调色板时变成 `#78b9ee`。Tide 整窗 `#7cbdf6` 从 8043 变成 0。未设置时整窗也从 8043 变成 0。`git tag` 仍是空的。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-tagbtn/tide-before.png) · [Tide](linux-tide-tagbtn/tide-after.png) · [未设置改之前](linux-tide-tagbtn/native-before.png) · [未设置](linux-tide-tagbtn/native-after.png)
+
+## 第三百一十二步 · 浅色 Tide 的差异上下文行
+
+场景：临时把 `README.md` 从一行 `seed` 改成再加一行 `extra`，让工作区差异出现一行未改动的上下文。点 Changes，请求点 (100, 129)，再点 `README.md`，请求点 (400, 200)。没有点 Stage、Stage All 或 Commit。网页上下文行没有单独的底色类，继承所在的面板。块头 `#f0f0f3` 和新增、删除行的颜色没有改。截图后执行 `git checkout -- README.md`。
+
+结果：上下文行内 y=179–184、x=700–1099 的 2400 个像素从 `#f8f8f8` 变成 Tide `#f4f6f8`。Tide 整窗 `#f8f8f8` 从 11196 变成 0，面板色 `#f4f6f8` 从 731262 变成 742458，增加的 11196 就是原先整块上下文。未设置调色板时这一带仍是 2400 个 `#f8f8f8`，整窗计数仍是 510042，因为原来的颜色就是未设置时的面板色。`README.md` 已还原成 `seed`。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-context/tide-before.png) · [Tide](linux-tide-context/tide-after.png) · [未设置改之前](linux-tide-context/native-before.png) · [未设置](linux-tide-context/native-after.png)
