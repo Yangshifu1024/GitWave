@@ -3593,3 +3593,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上新建 `switchproof`，打开工作区菜单。菜单里同时有 `switchproof`（带勾）和 Replay。点 Replay，再点回 `switchproof`，然后删掉它，再点剩下的 Replay。
 
 结果：高度按标题 31、每行 38、留白和边框 46 计算。两个名字的卡片贴着 Replay 结束，不再在下面留出空档。点 Replay 后历史是 seed，选择是 `ws-replay`。删掉 `switchproof` 后再点 Replay，历史又回到 seed。十五行在 800 像素高的窗口里仍放得下，十九行才需要滚动。Replay 的名字和设置没变。回放仓库 origin 仍是 `/tmp/gw-fetch-origin`，HEAD 仍是 `eaeb70e`，状态仍是原来的三行。截图在 `linux-workspace-switch/fitted.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百三十三步 · 脏工作副本切换前取消
+
+场景：Linux 上右键本地分支 `recovery-eaeb70e`，点 Checkout。工作副本里有已暂存的 `.gitmodules`、`vendor/replay` 和未跟踪的 `.gitattributes`。
+
+结果：对话框标题是 Switch to recovery-eaeb70e?，说明写着 Working copy has 3 uncommitted files。按钮是 Cancel、红色 Discard 和蓝色 Stash & switch。只点了 Cancel。对话框关闭后仍停在 main，HEAD 仍是 `eaeb70e`，状态仍是原来的三行，没有新的 stash。回放仓库 origin 仍是 `/tmp/gw-fetch-origin`。截图在 `linux-dirty-switch/dialog.png` 和 `cancelled.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
