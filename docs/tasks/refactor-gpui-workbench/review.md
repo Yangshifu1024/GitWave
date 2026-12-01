@@ -3785,3 +3785,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上按 Ctrl+K，在命令面板里键入 fetch，按 Enter。origin 已经指向 `/tmp/gw-fetch-origin`，`origin/main` 已是 `1f49f4e`。
 
 结果：面板第一行是 Fetch from remote，下面的 Commits 里还有 `1f49f4e fetch-replay`。按 Enter 执行的是第一行。0.35 秒后的第一帧底栏已经是绿色的 Fetched，没有截到 Fetching…。历史仍是 fetch-replay 和 seed，没有选中提交，侧栏 main 仍标着 HEAD。没有点那条提交，也没有点 Ask AI。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-palette-fetch/palette.png`、`fetched.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百六十五步 · 从命令面板定位另一条提交
+
+场景：Linux 上按 Ctrl+K，键入 fetch，按向下键，再按 Enter。
+
+结果：面板第一行是 Fetch from remote，下面的 Commits 里是 `1f49f4e fetch-replay`。向下键之后灰色选中从第一行换到这条提交。按 Enter 后面板关掉。历史图里 fetch-replay 被选中。详情标题是 fetch-replay，短哈希 1f49f4e，作者 Replay，变更文件是 0，差异写着 No file changes in this commit。侧栏 main 仍标着 HEAD。底栏仍是 main，没有变成 Fetched。没有点 Ask AI，也没有点 Preview prompt 或 Explain。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-palette-locate/palette.png`、`selected.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
