@@ -235,7 +235,7 @@ impl Render for Form {
                     div()
                         .w(px(64.))
                         .flex_none()
-                        .text_color(rgb(0x535359))
+                        .text_color(rgb(crate::palette::text_secondary()))
                         .child(label),
                 )
                 .child(div().flex_1().min_w_0().child(content))
@@ -286,7 +286,7 @@ impl Render for Form {
                 div()
                     .text_size(px(14.))
                     .line_height(px(20.))
-                    .text_color(rgb(0x535359))
+                    .text_color(rgb(crate::palette::text_secondary()))
                     .child(row("pullDescription")),
             )
             .child(
