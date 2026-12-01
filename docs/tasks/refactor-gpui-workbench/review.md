@@ -3797,3 +3797,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点历史里的 seed，再点 README.md 差异工具栏的 Blame，然后点 Back to diff。
 
 结果：选中 seed 后，变更文件是 README.md，差异是 +1 -0，新增行是 seed，工具栏右边是 Blame。点 Blame 后标题仍是 README.md，右边换成 Back to diff。注释一行是短提交号 eaeb70e、作者 Replay、行号 1、内容 seed。再点 Back to diff，差异回到 +1 -0 和绿色的 seed，Blame 按钮也回来了。没有点 Show diff，没有点 Explain，没有点 More actions。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。`git tag` 仍是空的。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-history-blame/diff.png`、`blame.png` 和 `returned.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百六十七步 · 把历史差异切成并排再切回单列
+
+场景：Linux 上点历史里的 seed。README.md 的差异先是单列。点标题右侧的分栏图标，请求点 (1176, 497)，再点同一个图标。没有点 Blame，没有点 Explain，没有点 More actions。
+
+结果：单列时绿色新增行从 x=520 铺起，seed 的文字在 x=525 到 550。点一次后左边只剩 `@@ -0,0 +1,1 @@`，绿色从 x=868 铺起，seed 的文字在 x=891 到 916。再点一次，绿色又从 x=520 铺起，文字回到 x=525。标题仍是 README.md，+1 -0。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-history-split/unified.png`、`split.png` 和 `unified-again.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
