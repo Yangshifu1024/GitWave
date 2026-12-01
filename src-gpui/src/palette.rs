@@ -335,6 +335,18 @@ pub(crate) fn text_muted_rgba(alpha: u32) -> u32 {
     (text_muted() << 8) | (alpha & 0xff)
 }
 
+/// Web `--color-success`. Dark is the explicit token; light stays the
+/// existing HeroUI green.
+pub(crate) fn status_success() -> u32 {
+    if dark_now() { 0x3ecf8e } else { 0x17c964 }
+}
+
+/// Web `--color-warning`. Dark is the explicit token; light stays the
+/// existing HeroUI amber.
+pub(crate) fn status_warning() -> u32 {
+    if dark_now() { 0xe0a04a } else { 0xf5a524 }
+}
+
 fn current_chrome() -> Chrome {
     if dark_now() {
         themed_chrome(tide_now(), true)

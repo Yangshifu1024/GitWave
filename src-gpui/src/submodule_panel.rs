@@ -1,5 +1,5 @@
 //! Sidebar list of `.gitmodules` entries, with init, update, add, and deinit.
-use crate::{fetch_auth, history::icon, locale, status, ui};
+use crate::{fetch_auth, locale, status, ui};
 use gitwave_core::{
     application::{
         sync_ops,
@@ -691,20 +691,31 @@ fn submodule_row(
                         .items_center()
                         .gap_1()
                         .min_w_0()
-                        .text_size(px(11.))
-                        .text_color(rgb(crate::palette::text_muted()))
                         .when(initialized, |line| {
-                            line.child(icon(
-                                if in_sync {
-                                    "circle-check"
-                                } else {
-                                    "circle-alert"
-                                },
-                                10.,
-                            ))
+                            let (mark, color) = if in_sync {
+                                ("circle-check", crate::palette::status_success())
+                            } else {
+                                ("circle-alert", crate::palette::status_warning())
+                            };
+                            // The mark sits outside the muted text node. A
+                            // parent text color replaces the svg's own color.
+                            line.child(
+                                svg()
+                                    .path(format!("icons/{mark}.svg"))
+                                    .size(px(10.))
+                                    .flex_none()
+                                    .text_color(rgb(color)),
+                            )
                         })
-                        .child(div().truncate().child(detail))
-                        .when_some(sha, |line, sha| line.child(sha)),
+                        .child(
+                            div()
+                                .flex()
+                                .min_w_0()
+                                .text_size(px(11.))
+                                .text_color(rgb(crate::palette::text_muted()))
+                                .child(div().truncate().child(detail))
+                                .when_some(sha, |line, sha| line.child(sha)),
+                        ),
                 ),
         )
         .when(!initialized, |row| {

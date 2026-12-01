@@ -3209,3 +3209,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：子模块行的方块图标走共用 `icon()`，颜色是次文字。网页这一枚是 `text-text-muted`。只改这一行，共用函数不动。档案写成 `gitwave-theme=dark`，清掉调色板。侧栏打开时这一行已经展开。没有点 Update，没有点 Deinit，没有点 Add。截完删掉主题档案。
 
 结果：图标一带 y 540 到 562、x 4 到 28，距离弱文字 `#78787e` 在 8 以内的有 24 个像素，次文字 `#a8a8ad` 是 0。(14, 547) 正好是 `#78787e`。`git submodule status` 仍是 `e0ded9d` 的 `vendor/replay`。`git worktree list` 仍只有 `/tmp/gw-wt-repo`。`git log -1` 仍是 `eaeb70e seed`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git branch -vv` 仍是 main、recovery-eaeb70e、replay-wt，三条都指向 `eaeb70e`，当前分支是 main。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git stash list` 是空的。`.gitattributes` 仍是 0 字节，没有 `.gitignore`。测完没有主题档案。同步状态图标仍走共用的次文字。[侧栏](linux-submodule-icon/sidebar.png)
+
+## 第四百六十九步 · 深色子模块同步勾
+
+场景：子模块已同步时的勾原先走共用 `icon()` 的次文字。网页用 `text-success`，深色令牌是 `#3ecf8e`；未同步的警告是 `#e0a04a`。勾放在弱文字节点里面时，父级颜色会盖掉它自己的颜色，所以把它挪到外面。共用 `icon()` 不动。档案写成 `gitwave-theme=dark`，清掉调色板。没有点 Update，没有点 Deinit，没有点 Add。截完删掉主题档案。
+
+结果：`vendor/replay` 下面的勾是绿色。勾一带 y 552 到 570、x 24 到 44，距离 `#3ecf8e` 在 40 以内的有 10 个像素，次文字 `#a8a8ad` 是 0。最近的像素在 (32, 561)，颜色是 (58, 183, 128)。`git submodule status` 仍是 `e0ded9d` 的 `vendor/replay`，所以警告图标不在画面上。`git worktree list` 仍只有 `/tmp/gw-wt-repo`。`git log -1` 仍是 `eaeb70e seed`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git branch -vv` 仍是 main、recovery-eaeb70e、replay-wt，三条都指向 `eaeb70e`，当前分支是 main。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git stash list` 是空的。`.gitattributes` 仍是 0 字节，没有 `.gitignore`。测完没有主题档案。[侧栏](linux-submodule-sync/sidebar.png)
