@@ -4031,3 +4031,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 History，点 `seed`。再点详情里的 More actions，请求点 (1124, 428)。菜单打开后按 Tab，再按两次向下键，再按 Enter。没有点红色的 Revert。按 Escape。
 
 结果：对话框标题是 Revert eaeb70e?。说明写着会在当前分支生成一条撤销 seed 的提交，工作副本必须干净。红色按钮是 Revert，大约在 y419 到 y446。Escape 之后对话框消失，红色按钮也不见了，More actions 留下一圈蓝边，大约在 x1080 到 x1179、y404 到 y431。没有 REVERT_HEAD，也没有 CHERRY_PICK_HEAD。详情仍是 README.md，新增行是 seed。侧栏 main 仍标着 HEAD。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。截图在 `linux-history-more-revert/before.png`、`menu.png`、`dialog.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第六百零六步 · 用键盘从搜索定位到 seed
+
+场景：Linux 上点 History，先点 `fetch-replay`，请求点 (290, 121)。再点 Search commits，请求点 (1051, 95)。键入 seed。结果出来后按 Tab，再按 Enter。没有点结果行。
+
+结果：搜索框里是 seed。结果行是 eaeb70e seed。下面写着 Searched 2 of 2 commits。按键之前历史选中的是 fetch-replay，详情是 No file changes in this commit。Enter 之后对话框关掉，选中改到 seed，蓝色从 y119 到 y146。详情是 README.md，+1 -0，新增行是 seed。Search commits 留下一圈蓝边。侧栏 main 仍标着 HEAD。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。截图在 `linux-history-search-key/before.png`、`open.png`、`typed.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
