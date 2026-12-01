@@ -4468,3 +4468,11 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History，没有选中提交。点 Search commits，请求点 (1051, 95)，键入 seed。按一次 Tab。没有按 Enter，没有点结果行。再按 Escape。
 
 结果：键入之后结果行是 `eaeb70e seed`，下面写着 Searched 2 of 2 commits，蓝框在输入框上。Tab 之后蓝框落到这一行，范围是 x296 到 x901、y388 到 y415。对话框还在，查询仍是 seed。Escape 后对话框消失，历史仍没有选中提交。没有弹出检出确认。HEAD 仍是 main 的 `eaeb70e`，最近提交仍是 seed。HEAD 的 reflog 仍是 3 条，第一条仍是 `eaeb70e`，第二条仍是 `bc652f7`。本地分支仍是 main、recovery-eaeb70e、replay-wt，三条都指向 `eaeb70e`，都没有上游。stash 是空的。档案里仍只有 `ws-replay`，名字仍是 Replay，`updated_at` 仍是 1796119496，`last_active_repo_id` 仍是 `repo-replay`。工作区设置仍是 `{"prompt_templates":{}}`。`repo-replay` 仍是 active、位置 0，`r-18ece9fe86ad1ad7` 仍是 missing、位置 1，路径仍是 `/tmp/gw-wt-out/linked`，`missing_at` 仍是 1796099843。`workspace_history` 仍是 visit 7、`ws-replay`、`repo-replay`。状态仍是原来的三行。没有 `.gitignore`。`git tag` 仍是空的。`git submodule status` 仍是 `e0ded9d` 的 vendor/replay。截图在 `linux-search-tab/typed.png`、`tab.png` 和 `closed.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第六百七十八步 · Worktrees 跳过同一检出的缺失条目
+
+Linux 使用独立预览档案与 Beacon 夹具。工作区先登记未创建的别名路径为 `Stale Alias`，再登记已有的 linked worktree 为 `Live Checkout`。选择工作区后创建指向 linked worktree 的符号链接，使两条路径解析到同一检出目录。此时较早的别名标签仍显示缺失圆点。[切换前的缺失标记](linux-worktree-same-checkout/gpui-same-path-still-missing.png)
+
+点击侧栏 Worktrees 的切换按钮后，`Live Checkout` 成为活动标签，状态栏显示 `review-proof`，预览档案记录的仓库 ID 为 `live-checkout`。工作区条目的顺序、数量和缺失状态一致。两棵工作树的 HEAD、状态、refs、worktree 列表以及稳定版数据库校验值一致。此回放覆盖 GPUI 对已有条目的选择，Tauri 对照由平台验收另行核对。[切换按钮](linux-worktree-same-checkout/gpui-switch-action.png) · [切换后](linux-worktree-same-checkout/gpui-after-switch.png) · [回放数据](linux-worktree-same-checkout/result.json)
+
+本轮补齐了两种语言的 WebView 偏好导出错误文案，语言一致性检查和 Linux `make check` 通过。GPUI 构建和 124 项 GPUI 测试通过。
