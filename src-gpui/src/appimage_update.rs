@@ -46,14 +46,12 @@ impl Update {
         let key = crate::about::release_config()["plugins"]["updater"]["pubkey"]
             .as_str()
             .context("Missing GitWave release verification key")?;
-        let public_key = PublicKey::decode(&decode(key)?)?;
-        let signature = Signature::decode(&decode(&self.signature)?)?;
         let mut staged = tempfile::NamedTempFile::new_in(parent)?;
         let mut response = reqwest::Client::builder()
             .https_only(true)
             .timeout(Duration::from_secs(180))
             .build()?
-            .get(self.url)
+            .get(&self.url)
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)
@@ -68,27 +66,41 @@ impl Update {
             ensure!(size <= MAX_APPIMAGE_BYTES, "AppImage update is too large");
             staged.write_all(&chunk)?;
         }
+        self.replace_download(staged, &destination, &installed, key, &version)?;
+        Ok(destination)
+    }
+
+    fn replace_download(
+        &self,
+        mut staged: tempfile::NamedTempFile,
+        destination: &Path,
+        installed: &Metadata,
+        key: &str,
+        version: &Version,
+    ) -> Result<()> {
+        let public_key = PublicKey::decode(&decode(key)?)?;
+        let signature = Signature::decode(&decode(&self.signature)?)?;
         verify_release(
             staged.as_file_mut(),
             &public_key,
             &signature,
             &self.name,
-            &version,
+            version,
         )?;
         check_header(staged.as_file_mut())?;
         staged
             .as_file()
             .set_permissions(fs::Permissions::from_mode(installed.mode() & 0o777))?;
         staged.as_file().sync_all()?;
-        let current = executable_metadata(&destination)?;
+        let current = executable_metadata(destination)?;
         ensure!(
             (current.dev(), current.ino()) == (installed.dev(), installed.ino()),
             "The installed AppImage changed during the update"
         );
         staged
-            .persist(&destination)
+            .persist(destination)
             .context("Replace installed AppImage")?;
-        Ok(destination)
+        Ok(())
     }
 }
 
@@ -220,8 +232,9 @@ mod tests {
             "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTa1ppVXp4Z2JiS2k4d3BJdG1LeGRBVVVPUGdRa3NielI0ajA0clp1dUFORlpMdVU5L1pnOXZDcHd6cFRZaFhvSzBXaTZ3T3dQVVBJTmxNcDkyMXlSYWFVSEp2VGtwa0E4PQ",
             "p0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MTY4MjExCWZpbGU6R2l0V2F2ZS1HUFVJLVByZXZpZXctMC4xMi4zLWdwdWkxLXg4Nl82NC5BcHBJbWFnZQl2ZXJzaW9uOjAuMTIuMwpMeDVZbm42bDQ4OGNBZzVNVXdMVE4zNEZBS2JCYTgvT2FlQldGcUtMZlNyQ0Fxc0ZsV0NHM0xkZzBDc2RUY1EvcElCWjAzdTh6Mitrb0t3L2JOUFNCZz09Cg==",
         );
+        const IMAGE: &[u8] = b"\x7fELF\x02\x01\x01\0AI\x02\0\0\0\0\0\x02\0\x3e\0GitWave update verification test fixture";
         let mut image = tempfile::tempfile().unwrap();
-        image.write_all(b"\x7fELF\x02\x01\x01\0AI\x02\0\0\0\0\0\x02\0\x3e\0GitWave update verification test fixture").unwrap();
+        image.write_all(IMAGE).unwrap();
         let key = PublicKey::decode(&decode(KEY).unwrap()).unwrap();
         let signature = Signature::decode(&decode(SIGNATURE).unwrap()).unwrap();
         let name = "GitWave-GPUI-Preview-0.12.3-gpui1-x86_64.AppImage";
@@ -233,5 +246,38 @@ mod tests {
         );
         image.write_all(b"tampered").unwrap();
         assert!(verify_release(&mut image, &key, &signature, name, &version).is_err());
+
+        #[cfg(target_arch = "x86_64")]
+        {
+            let directory = tempfile::tempdir().unwrap();
+            let destination = directory.path().join("Installed.AppImage");
+            fs::write(&destination, b"old image").unwrap();
+            fs::set_permissions(&destination, fs::Permissions::from_mode(0o751)).unwrap();
+            let installed = executable_metadata(&destination).unwrap();
+            let update = Update {
+                name: name.to_owned(),
+                url: String::new(),
+                signature: SIGNATURE.to_owned(),
+            };
+            let mut download = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
+            download.write_all(b"tampered").unwrap();
+            assert!(
+                update
+                    .replace_download(download, &destination, &installed, KEY, &version)
+                    .is_err()
+            );
+            assert_eq!(fs::read(&destination).unwrap(), b"old image");
+
+            let mut download = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
+            download.write_all(IMAGE).unwrap();
+            update
+                .replace_download(download, &destination, &installed, KEY, &version)
+                .unwrap();
+            assert_eq!(fs::read(&destination).unwrap(), IMAGE);
+            assert_eq!(
+                executable_metadata(&destination).unwrap().mode() & 0o777,
+                0o751
+            );
+        }
     }
 }

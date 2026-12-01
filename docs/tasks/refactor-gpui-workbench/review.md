@@ -4896,3 +4896,11 @@ GPUI 只为当前架构的 `gpui-linux-*` 发行条目提供 AppImage 安装。�
 使用临时密钥签出的测试夹具验证签名、文件名和版本，并覆盖篡改负例。用 P1 的实际 AppImage 核对了解包运行时提供的 `APPIMAGE`、`APPDIR` 和程序路径。当前公开的稳定版发行清单只提供 Tauri 产物，GPUI 签名条目的生成与整包更新、失败保留旧包、重启回放仍待后续验收。
 
 Linux `make check`、GPUI Clippy 和 132 项原生测试通过。
+
+## 第七百二十九步 · P2 整包签名校验与替换回放
+
+用 `3399a996` 和 `e3b15261` 的两个 CI AppImage 做隔离回放。用临时密钥对 `e3b15261` 整包签名，签名版本 `0.12.3` 仅用于回放，包内二进制为原候选。给签名包追加字节后，生产代码的替换函数拒绝更新，安装路径里的旧包字节保持原样。用原始签名包重试后，安装路径换成新版包，权限保持 `0751`。重新运行该路径，在隔离 X11 中打开窗口，SQLite `quick_check` 通过。[旧候选 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46726120289) · [新候选 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46732902166)
+
+在 Rust 测试中固化了拒绝后保留旧包、成功后保留权限的检查。这个回放覆盖签名验证、整包替换和重新打开，正式发行签名、应用内 HTTPS 下载与重启按钮仍待验收。
+
+Linux `make check`、GPUI Clippy 和 132 项原生测试通过。
