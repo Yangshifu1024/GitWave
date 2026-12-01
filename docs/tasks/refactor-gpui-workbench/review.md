@@ -3719,3 +3719,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点历史里的 fetch-replay，再点标题上的 Explain。
 
 结果：对话框标题是 Explain: fetch-replay。说明是 What this commit changed, in plain language. AI advice only — nothing is applied。红字是 No AI provider is configured for this workspace。下面是 Regenerate、浅色的 Copy 和 Cancel。没有点 Regenerate，也没有点 Copy。按 Escape 后对话框关掉，详情仍是 fetch-replay，变更文件是 0。工作区设置仍是 `{"prompt_templates":{}}`。HEAD 仍是 main 的 `eaeb70e`，`origin/main` 仍是 `1f49f4e`。本地分支仍是三条。reflog 仍是这一条，状态仍是原来的三行，stash 是空的，`git tag` 仍是空的。截图在 `linux-explain-fetch/dialog.png` 和 `closed.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百五十四步 · 从更多操作打开另一条提交的标签后关闭
+
+场景：Linux 上点历史里的 fetch-replay，点 More actions，再点 Tag。
+
+结果：菜单三项是 Tag、Cherry-pick、Revert。点 Tag 后对话框标题是 Tags on 1f49f4e。上面写着 No tags on this commit。名称框是空的，占位符是 tag name (e.g. v1.2.0)。Create tag 是浅色。只点了 Close，没有输入名字，也没有点 Create tag。对话框关掉后详情仍是 fetch-replay，变更文件是 0。`git tag` 仍是空的。本地分支仍是三条。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`。reflog 仍是这一条，状态仍是原来的三行，stash 是空的。截图在 `linux-more-fetch/menu.png`、`dialog.png` 和 `closed.png`。没有点 Cherry-pick，没有点 Revert，没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
