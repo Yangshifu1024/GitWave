@@ -3863,3 +3863,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 Changes，点已暂存的 `.gitmodules`。差异是单列，标题是 STAGED +3 -0，三行新增是 `[submodule "vendor/replay"]`、`path = vendor/replay`、`url = file:///tmp/gw-sub-src`。点标题上的 Blame。再点 Back to diff。没有点 Unstage、Stage All、Unstage All 或 Commit。
 
 结果：Blame 没有列出行。红字是 `unknown error: git: the path '.gitmodules' does not exist in the given tree; class=Tree (14); code=NotFound (-3)`。标题仍是 `.gitmodules`，右边是 Back to diff。点回去之后，单列差异和原来的三行新增都回来了。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-changes-blame/diff.png`、`blame.png` 和 `returned.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百七十八步 · 给未跟踪的空文件看 Blame
+
+场景：Linux 上点 Changes，点未跟踪的 `.gitattributes`。这一行旁边出现 Stage。差异标题是 UNSTAGED +0 -0，没有新增行。点 Blame。再点 Back to diff。没有点 Stage，也没有点 Stage All。
+
+结果：红字是 `unknown error: git: the path '.gitattributes' does not exist in the given tree; class=Tree (14); code=NotFound (-3)`。标题仍是 `.gitattributes`，右边是 Back to diff。点回去之后，空的 UNSTAGED +0 -0 差异回来了。文件仍是 0 字节。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-changes-blame-untracked/diff.png`、`blame.png` 和 `returned.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
