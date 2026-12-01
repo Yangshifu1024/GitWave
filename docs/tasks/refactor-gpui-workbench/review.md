@@ -3365,3 +3365,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：原版 Branch 菜单有 New、Pull、Push。GPUI 的 Branch 菜单之前只有预览说明和 PR。New 要从当前检出的提交打开创建框，并且不能在仓库视图的 update 里再读它，否则会 panic。Linux 上点 Branch，再点 New，然后按 Escape。没有点 Pull、Push 或 Create。
 
 结果：菜单五项是 New、Pull、Push、Preview PR description prompt、PR。对话框标题是 New branch from "main"，说明会在这个提交上建本地分支，当前分支保持检出。Escape 后对话框关掉。分支仍是 main、recovery-eaeb70e、replay-wt。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。Pull 和 Push 只出现在菜单里，这次没有点开。[菜单](linux-branch-menu/menu.png) · [新建](linux-branch-menu/new.png) · [关掉](linux-branch-menu/closed.png)
+
+## 第四百九十五步 · Branch 菜单的 Pull 可以打开，取消不会快进
+
+场景：Branch 菜单的第二项是 Pull。打开后只点 Cancel，确认回放仓库的 main 没有从 `eaeb70e` 快进到 `origin/main` 的 `1f49f4e`。
+
+结果：对话框标题是 Pull，远程是 origin，分支是 origin/main，目标是 main。Rebase instead of merge 和 Stash and reapply local changes 都没有勾上。点了左边的 Cancel，没有点蓝色的 Pull，也没有按 Enter。对话框关掉。HEAD 仍是 `eaeb70e`，reflog 仍停在 `eaeb70e`，`origin/main` 仍是 `1f49f4e`。分支仍是 main、recovery-eaeb70e、replay-wt。状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。Push 仍只出现在菜单里，这次没有点开。[菜单](linux-branch-pull/menu.png) · [对话框](linux-branch-pull/dialog.png) · [关掉](linux-branch-pull/closed.png)
