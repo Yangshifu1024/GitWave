@@ -111,14 +111,21 @@ pub fn workbench_header(layout: &Entity<crate::split::Layout>, cx: &App) -> Div 
                 })
                 .hover(move |d| d.bg(hover))
                 .focus_visible(move |d| d.border_1().border_color(focus))
-                .child(crate::history::icon(
-                    if hidden {
-                        "panel-left-open"
-                    } else {
-                        "panel-left-close"
-                    },
-                    16.,
-                ))
+                .child(
+                    svg()
+                        .path(format!(
+                            "icons/{}.svg",
+                            if hidden {
+                                "panel-left-open"
+                            } else {
+                                "panel-left-close"
+                            }
+                        ))
+                        .size(px(16.))
+                        // Ghost buttons use primary ink. The shared icon
+                        // helper keeps painting secondary for other callers.
+                        .text_color(rgb(crate::palette::text_primary())),
+                )
                 .on_click(move |_, _, cx| {
                     layout.update(cx, |l, cx| {
                         l.sidebar_hidden = !l.sidebar_hidden;

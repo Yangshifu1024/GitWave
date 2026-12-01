@@ -3245,3 +3245,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：网页上 Search commits 和 Focus diff 都是小号幽灵按钮。幽灵按钮的前景是 `--default-foreground`，也就是主文字，图标跟着按钮走。字号是 12px，字重是 medium。共享图标函数仍固定画次文字，所以这两个按钮自己画图标。档案写成 `gitwave-theme=dark`，清掉调色板。没有点击。截完删掉主题档案。
 
 结果：搜索图标一带 y 62 到 76、x 970 到 1010，距离主文字 `#efeff1` 在 32 以内的有 16 个像素。最近像素在 (994, 71)，颜色是 (235, 235, 237)。搜索文字一带 y 64 到 76、x 1008 到 1095，主文字 13 个像素，距离次文字 `#a8a8ad` 在 12 以内的是 0。Focus 图标一带 y 62 到 76、x 1095 到 1140，主文字 27 个像素，次文字是 0。最近像素在 (1123, 65)，颜色是 (238, 238, 240)。Focus 文字一带 y 64 到 76、x 1145 到 1190，主文字 4 个像素，次文字是 0。最近像素在 (1175, 69)，颜色是 (233, 237, 232)。没有点搜索，没有点 Focus。悬停底色这次没有把指针放上去。`git submodule status` 仍是 `e0ded9d` vendor/replay，前面有空格。`git worktree list` 仍只有 `/tmp/gw-wt-repo`。`git log -1` 仍是 `eaeb70e seed`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git branch -vv` 仍是 main、recovery-eaeb70e、replay-wt，三条都指向 `eaeb70e`，当前分支是 main。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git stash list` 是空的。`.gitattributes` 仍是 0 字节，没有 `.gitignore`。测完没有主题档案。[工具栏](linux-toolbar-ghost/toolbar.png)
+
+## 第四百七十五步 · 侧栏开关用主文字
+
+场景：网页上收起侧栏是小号幽灵按钮，里面只有 `PanelLeftClose`。幽灵按钮的前景是主文字，图标跟着按钮走。共享图标函数仍固定画次文字，所以这个按钮自己画图标。档案写成 `gitwave-theme=dark`，清掉调色板。没有点击，侧栏保持打开。截完删掉主题档案。
+
+结果：图标一带 y 60 到 78、x 230 到 270，距离主文字 `#efeff1` 在 32 以内的有 12 个像素，距离次文字 `#a8a8ad` 在 12 以内的是 0。最近的主文字像素在 (247, 64)，颜色是 (233, 233, 235)。侧栏里的 History 标题仍在，说明没有收起。没有点开关。`git submodule status` 仍是 `e0ded9d` vendor/replay，前面有空格。`git worktree list` 仍只有 `/tmp/gw-wt-repo`。`git log -1` 仍是 `eaeb70e seed`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git branch -vv` 仍是 main、recovery-eaeb70e、replay-wt，三条都指向 `eaeb70e`，当前分支是 main。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git stash list` 是空的。`.gitattributes` 仍是 0 字节，没有 `.gitignore`。测完没有主题档案。[工具栏](linux-sidebar-toggle/toolbar.png)
