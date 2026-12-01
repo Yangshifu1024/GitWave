@@ -4918,3 +4918,11 @@ Linux `make check`、GPUI Clippy 和 132 项原生测试通过。
 `951892cd` 的 `ubuntu-24.04-arm` 任务通过锁定依赖的 release 构建，生成 `gitwave-gpui-preview_0.12.2~gpui1_arm64.deb` 和 `GitWave-GPUI-Preview-0.12.2-gpui1-aarch64.AppImage`。两个包分别在隔离 X11 中打开预览窗口并通过 SQLite `quick_check`。AppImage 的构建步骤也验证了上游 Type 2 runtime 的签名。[arm64 任务](https://github.com/Yangshifu1024/GitWave/actions/runs/46771046777/job/143084320601)
 
 归档 `15552766829` 为 56,061,358 字节。上传日志与 GitHub API 显示相同的 SHA-256 `b741b01e9d3c6177e8f7c440ab1710cfff30c9d9ff9c5b4bec99a1885a5313f2`。ZIP 超出工作区 32 MiB 单文件传输上限，本地未解包。该轮验收覆盖 `951892cd` 的原生构建和分发，签名自更新是后续候选中的改动。[归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46771046777/artifacts/15552766829)
+
+## 第七百三十二步 · P2 回放 AppImage 更新重启与 DEB 更新提示
+
+从 `ed169017` 的隔离源码副本打出 `0.12.2` 和 `0.12.3` 测试包，副本的发行端点指向本地 HTTPS 服务，并使用临时签名密钥和 CA。在 X11 启动 `0.12.2` AppImage，更新弹窗显示新版本。点击 Download & Install 后，原路径上的包 SHA-256 变为新版的 `2e838538faa5ec77532e2404d07e204d1ae7225073851f845af04e2693c6bac8`。点击 Restart Now，旧进程退出，新进程启动并沿用 `--preview-profile`，SQLite `quick_check` 通过。[AppImage 重启界面](linux-gpui-updater/appimage-restart.png)
+
+从 `0.12.2` DEB 解包启动，更新弹窗显示 DEB/RPM 手动下载说明。点击 Open Releases Page 后，测试打开器收到了本地发行页地址，隔离档案完整性检查通过。RPM 共用此界面路径，RPM 安装包尚待回放。两次回放均使用测试发行端点，正式 GPUI 签名产物仍待验证。[DEB 更新界面](linux-gpui-updater/deb-manual-update.png)
+
+Linux `make check` 通过。
