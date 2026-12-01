@@ -2729,3 +2729,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。右键图上的 seed，请求点 (275, 159)。指针移到浅色的 Checkout Commit 上，请求点 (370, 287)，没有点击。然后按 Escape。
 
 结果：提示写成 Already the current HEAD。Escape 后菜单和提示都消失，详情仍是 seed，变更文件仍是 README.md。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git reflog show HEAD` 仍是 3 条。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[提示](linux-head-checkout-hint/hint.png) · [关掉之后](linux-head-checkout-hint/after.png)
+
+## 第三百八十九步 · 复制 seed 的完整提交号
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。右键图上的 seed，请求点 (275, 159)，再点 Copy Commit SHA，请求点 (360, 471)。没有点 Reset，也没有点 Checkout。
+
+结果：菜单关掉，状态栏写成 Copied to clipboard。X11 剪贴板读出 `eaeb70e3c5248fdd876fa3b3c60d60080ecad717`，和 `git rev-parse HEAD` 相同。详情仍是 seed，变更文件仍是 README.md。侧栏 main 仍标着 HEAD。`git reflog show HEAD` 仍是 3 条。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[已复制](linux-copy-sha/copied.png)
