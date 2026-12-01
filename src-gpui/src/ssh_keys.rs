@@ -617,7 +617,7 @@ impl Panel {
                         .font_weight(FontWeight::MEDIUM)
                         .child(locale::ssh("agentDown.title")),
                 )
-                .child(hint(locale::ssh("agentDown.description")))
+                .child(description(locale::ssh("agentDown.description")))
                 .when(cfg!(target_os = "windows"), |body| {
                     body.child(ui::button(
                         cx,
@@ -646,7 +646,7 @@ impl Panel {
                         .font_weight(FontWeight::MEDIUM)
                         .child(locale::ssh("empty.title")),
                 )
-                .child(hint(locale::ssh("empty.description")))
+                .child(description(locale::ssh("empty.description")))
                 .into_any_element();
         }
         div()
@@ -680,7 +680,7 @@ impl Panel {
                                     .truncate()
                                     .font_family("Roboto Mono")
                                     .text_size(px(12.))
-                                    .text_color(rgb(0x535359))
+                                    .text_color(rgb(crate::palette::text_muted()))
                                     .child(key.fingerprint.clone()),
                             ),
                     )
@@ -726,9 +726,17 @@ fn icon_action(
 }
 
 fn hint(text: impl Into<SharedString>) -> Div {
+    note(text, crate::palette::text_muted())
+}
+
+fn description(text: impl Into<SharedString>) -> Div {
+    note(text, crate::palette::text_secondary())
+}
+
+fn note(text: impl Into<SharedString>, color: u32) -> Div {
     div()
         .text_size(px(12.))
-        .text_color(rgb(0x535359))
+        .text_color(rgb(color))
         .child(text.into())
 }
 

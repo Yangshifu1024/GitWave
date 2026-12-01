@@ -3071,3 +3071,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：网页新建 worktree 的说明是对话框说明，字段标签也是 `text-text-secondary`。预览把这两处写死成 `#535359`。这一步改成次文字。档案写成 `gitwave-theme=dark`，清掉调色板。点 Repository，请求点 (180, 27)，再点菜单最后一项 New worktree，请求点 (160, 230)。没有点 Create，没有按 Enter，没有点浏览。点 Cancel，请求点 (454, 553)。截完删掉主题档案。
 
 结果：标题是 Create Worktree。说明是 Create branch and check out it in a separate worktree。起始分支显示 main，分支名和目录仍是占位符。说明一带接近次文字 `#a8a8ad` 的有 39 个像素，旧的 `#535359` 是 0。Start from 是 53 对 0，Branch name 是 35 对 0。Cancel 的指针落在按钮下沿，对话框关掉，仍停在 History，侧栏 main 仍标 HEAD。`git worktree list` 仍只有 `/tmp/gw-wt-repo`。本地分支仍是 main、recovery-eaeb70e、replay-wt。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git stash list` 是空的。测完没有主题档案。[确认框](linux-worktree-text/dialog.png) · [取消之后](linux-worktree-text/after.png)
+
+## 第四百四十六步 · 深色 SSH 密钥的说明
+
+场景：网页里 agent 未运行和空列表的说明走空状态，是 `text-text-secondary`。添加提示、加载中和指纹是 `text-text-muted`。预览这几处都写死 `#535359`。这一步把前两处说明改成次文字，把提示、加载中和指纹改成弱文字。档案写成 `gitwave-theme=dark`，清掉调色板。按 Ctrl+, 打开 Settings，点 SSH Keys，请求点 (300, 270)。本机没有 ssh-agent，所以页面停在未运行，指纹和添加提示不在画面上。没有点加号，没有点测试，没有点浏览，也没有点 Check for updates。按 Escape 关掉。截完删掉主题档案。
+
+结果：标题是 ssh-agent is not running。说明是 SSH key features are unavailable. On Windows: start the "OpenSSH Authentication Agent" service; on macOS/Linux: run eval $(ssh-agent) in a terminal。说明一带接近次文字 `#a8a8ad` 的有 452 个像素，旧的 `#535359` 有 1 个。没有 Windows 的启动按钮。Escape 之后设置对话框消失，仍停在 History，侧栏 main 仍标 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git stash list` 是空的。测完没有主题档案。[未运行](linux-ssh-text/dialog.png) · [关掉之后](linux-ssh-text/after.png)
