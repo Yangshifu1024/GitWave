@@ -3689,3 +3689,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上右键历史里的 fetch-replay，点 New Branch。
 
 结果：对话框标题是 New branch from "1f49f4e"。说明是 Creates a local branch at this tip; the current branch stays checked out. 名称框是空的，占位符是 feature/my-branch，Create 是浅色。没有输入名字，只点了 Cancel，没有点 Create。对话框关掉后，本地分支仍是 main、recovery-eaeb70e、replay-wt。HEAD 仍是 `eaeb70e`，状态仍是原来的三行。截图在 `linux-new-branch-other/dialog.png` 和 `cancelled.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百四十九步 · 从另一条提交打开标签后关闭
+
+场景：Linux 上右键历史里的 fetch-replay，点 New Tag。
+
+结果：对话框标题是 Tags on 1f49f4e。上面写着 No tags on this commit。名称框是空的，占位符是 tag name (e.g. v1.2.0)。Create tag 是浅色。只点了 Close，没有输入名字，也没有点 Create tag。对话框关掉后 `git tag` 仍是空的。本地分支仍是三条。HEAD 仍是 `eaeb70e`，状态仍是原来的三行。截图在 `linux-new-tag-other/dialog.png` 和 `closed.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
