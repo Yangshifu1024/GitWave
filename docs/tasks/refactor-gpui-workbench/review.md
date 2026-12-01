@@ -3743,3 +3743,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上打开 Changes，右键未暂存的 `.gitattributes`，点 Add to .gitignore…。
 
 结果：菜单标题是 `.gitattributes`，下面是红色的 Discard changes… 和 Add to .gitignore…。对话框标题是 Add to .gitignore。说明是 Appends the chosen pattern to the repo-root .gitignore (shared with collaborators). The file stays on disk but leaves the change list if untracked。范围只有 File path `.gitattributes`，已经选中。蓝色按钮是 Add。只点了左边的 Cancel。对话框关掉后这一行仍在 Unstaged。没有 `.gitignore`。`.gitattributes` 仍是 0 字节。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`。本地分支仍是三条。reflog 仍是这一条，状态仍是原来的三行，stash 是空的。截图在 `linux-ignore-cancel/menu.png`、`dialog.png` 和 `cancelled.png`。没有点 Stage All、Unstage All 或 Edit .gitignore，没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百五十八步 · 打开忽略规则编辑器后取消
+
+场景：Linux 上打开 Changes，点 Edit .gitignore。
+
+结果：对话框标题是 Edit .gitignore。说明是 One pattern per line, relative to the repository root。编辑区是空的，没有已有规则。蓝色按钮是 Save。只点了 Cancel，没有输入，也没有点 Save。对话框关掉后 `.gitattributes` 仍在 Unstaged。没有 `.gitignore`。文件仍是 0 字节。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`。本地分支仍是三条。reflog 仍是这一条，状态仍是原来的三行，stash 是空的。截图在 `linux-gitignore-edit/dialog.png` 和 `cancelled.png`。没有点 Stage All 或 Unstage All，没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
