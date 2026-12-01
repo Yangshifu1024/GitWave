@@ -4934,3 +4934,11 @@ Linux `make check` 通过。
 包含 AppImage 更新代码的候选 `ed169017` 已通过 Ubuntu、macOS 和 Windows 的同轮 GPUI preview 构建与测试。P2 还待正式 GPUI 发行签名验收。[候选 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46772954327)
 
 Linux `make check` 通过。
+
+## 第七百三十四步 · P2 建立正式 AppImage 签名候选验收
+
+用独立工作流核对已通过的 `ed169017` 三平台运行，并把其中的 AMD64 AppImage SHA-256 固定为 `4a78b8fa90a460c32e4e6753de72001be29fb2f5c3e8af97e2918a17bbb76869`。签名步骤使用仓库现有的发行密钥。另一个步骤使用 GitWave 公钥验证签名，并检查签名绑定的文件名和版本，生成 `gpui-linux-x86_64` 清单条目。签名和清单随候选包作为 Actions 产物上传。[输入候选](https://github.com/Yangshifu1024/GitWave/actions/runs/46772954327) · [签名工作流](../../../.github/workflows/gpui-linux-signing.yml)
+
+在本地下载并核对了输入 ZIP 摘要。用临时密钥对实际候选包签名后，清单生成通过。签名版本错误和使用不匹配的正式公钥验证时均被拒绝。同一公钥可验证已发布的 Tauri `0.12.2` AppImage 签名和签名中的文件名、版本。正式 GPUI 签名候选待 GitHub Actions 验证。[稳定版产物](https://github.com/Yangshifu1024/GitWave/releases/tag/v0.12.2)
+
+Linux `make check`、工作流 YAML 和 Shell 语法检查通过。

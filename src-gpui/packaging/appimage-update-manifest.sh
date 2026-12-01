@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# != 1 ]]; then
+    echo "Usage: $0 PATH_TO_SIGNED_GPUI_APPIMAGE" >&2
+    exit 2
+fi
+
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+repo_dir=$(cd -- "$script_dir/../.." && pwd)
+source "$script_dir/preview-files.sh"
+version=$(preview_version "$repo_dir")
+asset=$(realpath -- "$1")
+name=${asset##*/}
+
+case "$name" in
+    "GitWave-GPUI-Preview-$version-gpui1-x86_64.AppImage") arch=x86_64 ;;
+    "GitWave-GPUI-Preview-$version-gpui1-aarch64.AppImage") arch=aarch64 ;;
+    *) echo "Unexpected GitWave AppImage name: $name" >&2; exit 1 ;;
+esac
+
+verification=$(mktemp -d)
+trap 'rm -rf -- "$verification"' EXIT
+jq -er '.plugins.updater.pubkey' "$repo_dir/src-tauri/tauri.conf.json" | base64 --decode > "$verification/public.key"
+base64 --decode < "$asset.sig" > "$verification/asset.sig"
+minisign -Vm "$asset" -p "$verification/public.key" -x "$verification/asset.sig" >&2
+
+# The verifier has authenticated the trusted comment. Require one matching
+# value for each field, as the app does when installing an update.
+awk -F '\t' -v name="$name" -v version="$version" '
+    NR == 3 {
+        sub(/^trusted comment: /, "")
+        for (i = 1; i <= NF; i++) {
+            if ($i ~ /^file:/ && (++files != 1 || $i != "file:" name)) exit 1
+            if ($i ~ /^version:/ && (++versions != 1 || $i != "version:" version)) exit 1
+        }
+    }
+    END { if (files != 1 || versions != 1) exit 1 }
+' "$verification/asset.sig"
+
+sig=$(tr -d '\r\n' < "$asset.sig")
+url="https://github.com/Yangshifu1024/GitWave/releases/download/v$version/$name"
+jq -n --arg version "$version" --arg target "gpui-linux-$arch" --arg url "$url" --arg signature "$sig" \
+    '{version: $version, platforms: {($target): {url: $url, signature: $signature}}}'
