@@ -1,5 +1,5 @@
 //! Workspace name editing and its application menu actions.
-use crate::{Workbench, locale, ui};
+use crate::{Workbench, application_menu, locale, ui};
 use gitwave_core::{
     application::{AppContext, create_workspace, rename_workspace},
     domain::{
@@ -228,50 +228,57 @@ pub(crate) fn file_menu(focus: &FocusHandle) -> impl IntoElement + use<> {
         })
 }
 
-pub(crate) fn menu(focus: &FocusHandle, has_workspace: bool) -> impl IntoElement + use<> {
-    let focus = focus.clone();
-    Button::new("workspace-application-menu")
-        .small()
-        .ghost()
-        .track_focus(&focus)
-        .label(menu_title())
-        .dropdown_menu(move |menu, _, _| {
-            menu.action_context(focus.clone())
-                .item(
-                    PopupMenuItem::new(create_label())
-                        .icon(Icon::new(IconName::FolderPlus).with_size(px(14.)))
-                        .action(Box::new(NewWorkspace)),
-                )
-                .item(
-                    PopupMenuItem::new(locale::menu("workspace.rename.label"))
-                        .icon(Icon::new(IconName::Pencil).with_size(px(14.)))
-                        .action(Box::new(RenameWorkspace))
-                        .disabled(!has_workspace),
-                )
-                .item(
-                    PopupMenuItem::new(locale::menu("workspace.ai.label"))
-                        .icon(Icon::new(IconName::Sparkles).with_size(px(14.)))
-                        .action(Box::new(OpenWorkspaceAi))
-                        .disabled(!has_workspace),
-                )
-                .item(
-                    PopupMenuItem::new(locale::menu("workspace.export.label"))
-                        .icon(Icon::new(IconName::ArrowUpFromLine).with_size(px(14.)))
-                        .action(Box::new(ExportWorkspace))
-                        .disabled(!has_workspace),
-                )
-                .item(
-                    PopupMenuItem::new(locale::menu("workspace.import.label"))
-                        .icon(Icon::new(IconName::ArrowDownToLine).with_size(px(14.)))
-                        .action(Box::new(ImportWorkspace)),
-                )
-                .item(
-                    PopupMenuItem::new(locale::menu("workspace.delete.label"))
-                        .icon(Icon::new(IconName::Trash).with_size(px(14.)))
-                        .action(Box::new(DeleteWorkspace))
-                        .disabled(!has_workspace),
-                )
-        })
+pub(crate) fn menu(
+    focus: &FocusHandle,
+    has_workspace: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement + use<> {
+    application_menu::popup(
+        "workspace-application-menu",
+        menu_title(),
+        focus,
+        window,
+        cx,
+        move |menu| {
+            menu.item(application_menu::item(
+                create_label(),
+                IconName::FolderPlus,
+                NewWorkspace,
+                true,
+            ))
+            .item(application_menu::item(
+                locale::menu("workspace.rename.label"),
+                IconName::Pencil,
+                RenameWorkspace,
+                has_workspace,
+            ))
+            .item(application_menu::item(
+                locale::menu("workspace.ai.label"),
+                IconName::Sparkles,
+                OpenWorkspaceAi,
+                has_workspace,
+            ))
+            .item(application_menu::item(
+                locale::menu("workspace.export.label"),
+                IconName::ArrowUpFromLine,
+                ExportWorkspace,
+                has_workspace,
+            ))
+            .item(application_menu::item(
+                locale::menu("workspace.import.label"),
+                IconName::ArrowDownToLine,
+                ImportWorkspace,
+                true,
+            ))
+            .item(application_menu::item(
+                locale::menu("workspace.delete.label"),
+                IconName::Trash,
+                DeleteWorkspace,
+                has_workspace,
+            ))
+        },
+    )
 }
 
 pub(crate) fn open_create(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {

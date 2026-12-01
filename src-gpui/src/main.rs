@@ -2,6 +2,7 @@
 
 mod about;
 mod ai_settings;
+mod application_menu;
 mod auto_refresh;
 mod blame;
 mod branch_metadata;
@@ -809,6 +810,8 @@ impl Render for Workbench {
                 bar.child(workspace_edit::menu(
                     &self.workspace_action_focus,
                     self.workspace.is_some(),
+                    window,
+                    cx,
                 ))
                 .child(repository_add::menu(
                     &self.repository_action_focus,

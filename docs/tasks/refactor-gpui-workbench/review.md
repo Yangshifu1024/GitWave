@@ -4648,3 +4648,11 @@ Linux X11 回放验证了 Tauri 鼠标和键盘折叠、从折叠状态激活 `+
 新增的 Web 回归测试使用实际的 Disclosure，覆盖空列表从 `+` 展开、输入焦点、取消和切库清理草稿。
 
 Linux `make check` 通过。
+
+## 第七百步 · Workspace 菜单的弹层和行高
+
+Workspace 菜单复用 Repository 的弹层、打开态标题字色和行高。在 Linux X11 的默认浅色对照中，两端填充区均为 178 × 246 px，顶部填充均从窗口第 40 行开始，底边描边 RGB 一致。六个图标的纵向像素范围一致，菜单项中心间距为 38 px。本轮测得 Workspace 弹层左缘相差 3 px，行内的图标及文字水平位置与删除项颜色继续纳入 U1。[Tauri](linux-workspace-menu-popup/tauri-empty-workspace-menu.png) · [GPUI](linux-workspace-menu-popup/gpui-empty-workspace-menu.png) · [测量与回放](linux-workspace-menu-popup/result.json)
+
+双端回放验证了无 Workspace 时 AI 项禁用，分别选中两个 Workspace 后直接进入各自的 AI 设置，未保存时配置无写入。Repository 回放复核了常态、悬停、打开字色、圆角、描边、上／下留白点击和 Esc 关闭。
+
+GPUI Repository → Fetch 的无仓库禁用、防止重复派发、认证取消与重试、Escape 焦点恢复和点击外部关闭均通过。Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试通过。

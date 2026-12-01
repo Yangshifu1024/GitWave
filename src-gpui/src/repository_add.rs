@@ -1,7 +1,8 @@
 //! Initialize or add local Git working trees in the selected private Workspace.
 use crate::{
-    Workbench, history::icon, hooks_dialog::OpenHooks, lfs_dialog::OpenLfs, locale, palette,
-    repository_clone::CloneRepository, status, ui, workspace_edit, worktree_dialog::CreateWorktree,
+    Workbench, application_menu, history::icon, hooks_dialog::OpenHooks, lfs_dialog::OpenLfs,
+    locale, repository_clone::CloneRepository, status, ui, workspace_edit,
+    worktree_dialog::CreateWorktree,
 };
 use gitwave_core::{
     application::{
@@ -13,11 +14,8 @@ use gitwave_core::{
 use gpui_kit::{
     assets::IconName,
     component::{
-        ActiveTheme as _, Icon, Selectable, Sizable, WindowExt,
-        button::{Button, ButtonCustomVariant, ButtonVariants},
+        WindowExt,
         input::{Input, InputEvent, InputState},
-        menu::{PopupMenu, PopupMenuItem},
-        popover::Popover,
     },
     prelude::*,
     *,
@@ -106,184 +104,57 @@ pub(crate) fn menu(
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement + use<> {
-    let menu_state = window.use_keyed_state("repository-menu-content", cx, |_, _| None);
-    let close_menu = menu_state.clone();
-    let focus = focus.clone();
-    let elevated = rgb(palette::elevated());
-    Popover::new("repository-application-menu")
-        .appearance(false)
-        .overlay_closable(false)
-        .offset(px(6.))
-        // The outside outline adds 1px to the surface's 7px corner radius.
-        .rounded(px(7.))
-        .bg(elevated)
-        // The compiled Tauri .shadow-modal class uses the same ink in both themes.
-        // Clip the Kit shadow and keep the outline outside the surface bounds.
-        .overflow_hidden()
-        .shadow(vec![
-            BoxShadow::new(px(0.), px(12.), hsla(0., 0., 0., 0.18)).blur_radius(px(16.)),
-            BoxShadow::new(px(0.), px(2.), hsla(0., 0., 0., 0.08)).blur_radius(px(2.)),
-            BoxShadow::new(px(0.), px(0.), rgb(palette::border_default()).into())
-                .spread_radius(px(1.)),
-        ])
-        .trigger(RepositoryMenuTrigger {
-            focus: focus.clone(),
-            open: false,
-        })
-        .on_open_change(move |open, _, cx| {
-            if !open {
-                close_menu.update(cx, |menu, _| *menu = None);
-            }
-        })
-        .content(move |_, window, cx| {
-            if let Some(menu) = menu_state.read(cx).clone() {
-                return repository_menu_surface(menu);
-            }
-            let menu = PopupMenu::build(window, cx, |menu, _, _| {
-                // PopupMenu applies this to its items container inside the 1px border.
-                menu.min_w(px(178.))
-                    .accessibility_label(menu_title())
-                    .action_context(focus.clone())
-                    .item(repository_menu_item(
-                        "repository.init.label",
-                        IconName::FolderGit2,
-                        InitializeRepository,
-                        has_workspace,
-                    ))
-                    .item(repository_menu_item(
-                        "repository.clone.label",
-                        IconName::Download,
-                        CloneRepository,
-                        has_workspace,
-                    ))
-                    .item(repository_menu_item(
-                        "repository.add.label",
-                        IconName::FolderOpen,
-                        AddLocalRepositories,
-                        has_workspace,
-                    ))
-                    .item(repository_menu_item(
-                        "repository.fetch.label",
-                        IconName::ArrowDownUp,
-                        FetchRepository,
-                        can_fetch,
-                    ))
-                    .item(repository_menu_item(
-                        "repository.lfs.label",
-                        IconName::Package,
-                        OpenLfs,
-                        has_repo,
-                    ))
-                    .item(repository_menu_item(
-                        "repository.hooks.label",
-                        IconName::Webhook,
-                        OpenHooks,
-                        has_repo,
-                    ))
-                    .item(repository_menu_item(
-                        "repository.worktreeNew.label",
-                        IconName::FolderTree,
-                        CreateWorktree,
-                        has_repo,
-                    ))
-            });
-            menu_state.update(cx, |slot, _| *slot = Some(menu.clone()));
-            menu.focus_handle(cx).focus(window, cx);
-
-            let popover = cx.weak_entity();
-            window
-                .subscribe(&menu, cx, move |_, _: &DismissEvent, window, cx| {
-                    _ = popover.update(cx, |popover, cx| popover.dismiss(window, cx));
-                })
-                .detach();
-            repository_menu_surface(menu)
-        })
-}
-
-#[derive(IntoElement)]
-struct RepositoryMenuTrigger {
-    focus: FocusHandle,
-    open: bool,
-}
-
-impl Selectable for RepositoryMenuTrigger {
-    fn selected(mut self, open: bool) -> Self {
-        self.open = open;
-        self
-    }
-
-    fn is_selected(&self) -> bool {
-        self.open
-    }
-}
-
-impl RenderOnce for RepositoryMenuTrigger {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let elevated = rgb(palette::elevated()).into();
-        let primary = rgb(palette::text_primary()).into();
-        let foreground = if self.open {
-            primary
-        } else {
-            cx.theme().secondary_foreground
-        };
-        Button::new("repository-menu-trigger")
-            .small()
-            .custom(
-                ButtonCustomVariant::new(cx)
-                    .foreground(foreground)
-                    .hover_foreground(primary)
-                    .hover(elevated)
-                    .active(elevated),
-            )
-            .open(self.open)
-            .h(px(28.))
-            .track_focus(&self.focus)
-            .label(menu_title())
-    }
-}
-
-fn repository_menu_surface(menu: Entity<PopupMenu>) -> Div {
-    let padding_height = px(6.);
-    let padding = || {
-        div()
-            .absolute()
-            .left_0()
-            .right_0()
-            .h(padding_height)
-            .capture_any_mouse_down(|_, window, cx| {
-                cx.stop_propagation();
-                window.prevent_default();
-            })
-    };
-    // Register the strips before PopupMenu's outside-press handler.
-    div()
-        .relative()
-        .py(padding_height)
-        .child(padding().top_0())
-        .child(padding().bottom_0())
-        .child(div().overflow_hidden().child(menu))
-}
-
-fn repository_menu_item(
-    key: &'static str,
-    icon: IconName,
-    action: impl Action,
-    enabled: bool,
-) -> PopupMenuItem {
-    let label = locale::menu(key);
-    // GPUI Kit adds a 2px gap between rows.
-    PopupMenuItem::element(move |_, _| {
-        div()
-            .h(px(36.))
-            .min_w_0()
-            .flex()
-            .items_center()
-            .child(div().truncate().child(label))
-    })
-    .accessibility_label(label)
-    .icon(Icon::new(icon).with_size(px(14.)))
-    .action(Box::new(action))
-    .disabled(!enabled)
+    application_menu::popup(
+        "repository-application-menu",
+        menu_title(),
+        focus,
+        window,
+        cx,
+        move |menu| {
+            menu.item(application_menu::item(
+                locale::menu("repository.init.label"),
+                IconName::FolderGit2,
+                InitializeRepository,
+                has_workspace,
+            ))
+            .item(application_menu::item(
+                locale::menu("repository.clone.label"),
+                IconName::Download,
+                CloneRepository,
+                has_workspace,
+            ))
+            .item(application_menu::item(
+                locale::menu("repository.add.label"),
+                IconName::FolderOpen,
+                AddLocalRepositories,
+                has_workspace,
+            ))
+            .item(application_menu::item(
+                locale::menu("repository.fetch.label"),
+                IconName::ArrowDownUp,
+                FetchRepository,
+                can_fetch,
+            ))
+            .item(application_menu::item(
+                locale::menu("repository.lfs.label"),
+                IconName::Package,
+                OpenLfs,
+                has_repo,
+            ))
+            .item(application_menu::item(
+                locale::menu("repository.hooks.label"),
+                IconName::Webhook,
+                OpenHooks,
+                has_repo,
+            ))
+            .item(application_menu::item(
+                locale::menu("repository.worktreeNew.label"),
+                IconName::FolderTree,
+                CreateWorktree,
+                has_repo,
+            ))
+        },
+    )
 }
 
 pub(crate) fn open(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {
