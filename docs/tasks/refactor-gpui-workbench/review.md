@@ -2489,3 +2489,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 已打开。临时加上远端 `hang-replay`，地址 `http://127.0.0.1:8765/hang.git`。本机有一个接受连接但不回应的服务。先在空闲时打开 Repository。再点 Fetch，请求点 (161, 142)。底栏出现 Fetching… 后再次打开 Repository，点同一位置。没有点 Pull、Push 或 Commit。测完删掉这个远端，并停掉那个服务。
 
 结果：空闲时 Fetch 文字最深是 (27, 27, 29)。同步中同一行变成 (133, 133, 139)，Add 和 LFS 仍是 (27, 27, 29)。再点 Fetch 后菜单没有关掉，底栏仍是一条 Fetching…，没有第二条同步。HEAD 仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。远端只剩原来的 origin。[空闲菜单](linux-fetch-busy/idle-menu.png) · [获取中](linux-fetch-busy/status.png) · [同步中的菜单](linux-fetch-busy/menu.png) · [再点 Fetch](linux-fetch-busy/after-click.png)
+
+## 第三百四十九步 · 从分支菜单新建标签
+
+场景：回放仓库 `/tmp/gw-wt-repo` 已打开，HEAD 是 `eaeb70e`，当时没有标签。右键侧栏 main，请求点 (80, 285)。菜单标题是 main。点 New Tag…，请求点 (140, 483)。名称框已聚焦，键入 `f1-replay-tag`，注释留空。点 Create tag，请求点 (672, 514)。没有点 Push、New Branch、Tracking、Rename 或 Delete。测完执行 `git tag -d f1-replay-tag`。
+
+结果：对话框标题是 Tags on eaeb70e，里面写着 No tags on this commit。创建后对话框关掉，状态栏是 Tagged eaeb70e as f1-replay-tag。历史图 seed 这一行出现 f1-replay-tag，旁边是 eaeb70e。`git rev-parse f1-replay-tag` 是 `eaeb70e`，`git cat-file -t` 是 commit，所以这是轻量标签。有标签时 Tags 默认收起，点标题后侧栏列出 f1-replay-tag（eaeb70e）。删掉标签后 HEAD 仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。没有点 Push、Tracking、Rename、Merge 或 Rebase。[菜单](linux-new-tag/menu.png) · [对话框](linux-new-tag/dialog.png) · [填好名称](linux-new-tag/filled.png) · [创建之后](linux-new-tag/created.png) · [侧栏](linux-new-tag/sidebar.png)
