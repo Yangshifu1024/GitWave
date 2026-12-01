@@ -1032,6 +1032,9 @@ impl Settings {
                                     })
                                     .child(label)
                                     .on_click(cx.listener(move |view, _, window, cx| {
+                                        if !view.ai_editable() {
+                                            return;
+                                        }
                                         view.ai_choice = choice;
                                         view.ai_saved = false;
                                         view.ai_notice = None;

@@ -3419,3 +3419,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：选了 OpenAI 或 Anthropic 之后，模型下面出现掩码输入框。空白不写入，Ollama 和未配置不出现这个框。Linux 上点到 Anthropic，输入一把一次性密钥并保存。没有点 Offline mode。
 
 结果：第一次保存时预览会话没有默认钥匙串，界面是红色的 Secret Service: no result found，服务商已经写成 anthropic，钥匙串里没有条目。把会话集合设成默认后再保存，钥匙串里有 `gitwave.ai` / `ws-replay:anthropic`，内容和输入一致，界面写 AI settings saved。截图在 `linux-ai-key/typed.png`、`saved.png`。点 Clear stored key 之后这条没了，占位符回到 API key。再把主服务商改回未配置并保存。测完把 Replay 的 `settings_json` 写回 `{"prompt_templates":{}}`。验收记录不收录密钥原文。回放仓库 HEAD 仍是 `eaeb70e`。
+
+## 第五百零四步 · 保存过程中不能改服务商
+
+场景：Bugbot 在 `3d64968` 上指出主服务商按钮的点击处理没有检查页面是否可编辑。按钮本身在加载和保存时是禁用的，但处理函数仍会写入 `ai_choice`。进行中的保存用的是点保存时抄下来的选择，不会自动重试。
+
+结果：点击处理现在和离线开关、故障转移一样，不可编辑时直接返回。已经交给这次保存的选择不会被中途点选换掉。没有在桌面改回放档案，也没有回复 Bugbot。
