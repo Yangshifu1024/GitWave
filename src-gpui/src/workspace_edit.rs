@@ -32,6 +32,53 @@ actions!(
     ]
 );
 
+actions!(
+    native_menu,
+    [
+        HideApplication,
+        HideOtherApplications,
+        ShowAllApplications,
+        MinimizeWindow,
+        ZoomWindow,
+        ToggleFullScreen,
+        BringAllToFront
+    ]
+);
+
+pub(crate) fn init_native_menu_actions(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("cmd-h", HideApplication, None),
+        KeyBinding::new("cmd-alt-h", HideOtherApplications, None),
+        KeyBinding::new("cmd-q", crate::quit_confirm::Request, None),
+        KeyBinding::new("cmd-m", MinimizeWindow, None),
+        KeyBinding::new("ctrl-cmd-f", ToggleFullScreen, None),
+    ]);
+    cx.on_action(|_: &HideApplication, cx| cx.hide());
+    cx.on_action(|_: &HideOtherApplications, cx| cx.hide_other_apps());
+    cx.on_action(|_: &ShowAllApplications, cx| cx.unhide_other_apps());
+    cx.on_action(|_: &BringAllToFront, cx| {
+        cx.defer(|cx| {
+            cx.activate(true);
+            for handle in cx.windows() {
+                _ = handle.update(cx, |_, window, _| window.activate_window());
+            }
+        });
+    });
+    on_active_window::<MinimizeWindow>(Window::minimize_window, cx);
+    on_active_window::<ZoomWindow>(Window::zoom_window, cx);
+    on_active_window::<ToggleFullScreen>(Window::toggle_fullscreen, cx);
+}
+
+fn on_active_window<A: Action>(run: fn(&Window), cx: &mut App) {
+    cx.on_action(move |_: &A, cx| {
+        if let Some(handle) = cx.active_window() {
+            cx.defer(move |cx| {
+                _ = handle.update(cx, |_, window, _| run(window));
+            });
+        }
+    });
+}
+
 pub(crate) fn menu_title() -> &'static str {
     locale::menu("menus.workspace")
 }
@@ -59,52 +106,59 @@ pub(crate) fn native_menu(
     editable: bool,
     cx: &App,
 ) {
-    let mut menus: Vec<_> = cx
-        .get_menus()
-        .unwrap_or_default()
-        .into_iter()
-        .map(platform_menu)
-        .collect();
-    if menus.is_empty() {
-        menus.push(Menu::new("GitWave"));
-    }
-    let app_menu = &mut menus[0];
-    ensure_app_item(
-        app_menu,
-        |action| action.is::<crate::settings::Open>(),
-        locale::menu("app.settings"),
-        MenuItem::action(locale::menu("app.settings"), crate::settings::Open),
-        0,
-    );
-    ensure_app_item(
-        app_menu,
-        |action| action.is::<crate::about::Open>(),
-        locale::menu("app.aboutGitWave"),
+    let workbench = editable.then(|| {
+        [
+            native_workspace_menu(has_workspace),
+            crate::repository_add::native_menu(
+                has_workspace,
+                has_repo,
+                has_repo && !crate::status::is_sync_busy(cx),
+            ),
+            crate::pr_dialog::native_menu(branch),
+        ]
+    });
+    cx.set_menus(native_menus(workbench));
+}
+
+fn native_menus(workbench: Option<[Menu; 3]>) -> Vec<Menu> {
+    let mut menus = vec![native_application_menu(), native_edit_menu()];
+    menus.extend(workbench.into_iter().flatten());
+    menus.push(native_window_menu());
+    menus
+}
+
+fn native_application_menu() -> Menu {
+    Menu::new("GitWave").items([
         MenuItem::action(locale::menu("app.aboutGitWave"), crate::about::Open),
-        0,
-    );
-    ensure_app_item(
-        app_menu,
-        |action| action.is::<crate::update_check::Check>(),
-        locale::menu("app.checkUpdates"),
         MenuItem::action(locale::menu("app.checkUpdates"), crate::update_check::Check),
-        1,
-    );
-    install_workbench_menus(
-        &mut menus,
-        editable.then(|| {
-            [
-                native_workspace_menu(has_workspace),
-                crate::repository_add::native_menu(
-                    has_workspace,
-                    has_repo,
-                    has_repo && !crate::status::is_sync_busy(cx),
-                ),
-                crate::pr_dialog::native_menu(branch),
-            ]
-        }),
-    );
-    cx.set_menus(menus);
+        MenuItem::Separator,
+        MenuItem::action(locale::menu("app.settings"), crate::settings::Open),
+        MenuItem::Separator,
+        MenuItem::action(
+            locale::label("Hide GitWave", "隐藏 GitWave"),
+            HideApplication,
+        ),
+        MenuItem::action(
+            locale::label("Hide Others", "隐藏其他应用"),
+            HideOtherApplications,
+        ),
+        MenuItem::action(locale::label("Show All", "显示全部"), ShowAllApplications),
+        MenuItem::Separator,
+        MenuItem::action(
+            locale::label("Quit GitWave", "退出 GitWave"),
+            crate::quit_confirm::Request,
+        ),
+    ])
+}
+
+fn native_window_menu() -> Menu {
+    Menu::new(locale::menu("menus.window")).items([
+        MenuItem::action("Minimize", MinimizeWindow),
+        MenuItem::action("Zoom", ZoomWindow),
+        MenuItem::action("Enter Full Screen", ToggleFullScreen),
+        MenuItem::Separator,
+        MenuItem::action("Bring All to Front", BringAllToFront),
+    ])
 }
 
 fn native_workspace_menu(has_workspace: bool) -> Menu {
@@ -116,32 +170,6 @@ fn native_workspace_menu(has_workspace: bool) -> Menu {
         MenuItem::action(locale::menu("workspace.import.label"), ImportWorkspace),
         selected_workspace_item("workspace.delete.label", DeleteWorkspace, has_workspace),
     ])
-}
-
-fn ensure_app_item(
-    menu: &mut Menu,
-    is_action: impl Fn(&dyn std::any::Any) -> bool,
-    title: &'static str,
-    item: MenuItem,
-    insert_at: usize,
-) {
-    if let Some(existing) = menu.items.iter_mut().find(
-        |entry| matches!(entry, MenuItem::Action { action, .. } if is_action(action.as_any())),
-    ) && let MenuItem::Action { name, .. } = existing
-    {
-        *name = title.into();
-        return;
-    }
-    let at = insert_at.min(menu.items.len());
-    menu.items.insert(at, item);
-}
-
-/// Rebuild translated menu slots after the application menu. Editing the
-/// focused input is also available when the Workspace catalog is read-only.
-fn install_workbench_menus(menus: &mut Vec<Menu>, workbench: Option<[Menu; 3]>) {
-    menus.truncate(1);
-    menus.push(native_edit_menu());
-    menus.extend(workbench.into_iter().flatten());
 }
 
 fn native_edit_menu() -> Menu {
@@ -163,35 +191,6 @@ pub(crate) fn selected_workspace_item(key: &str, action: impl Action, enabled: b
     } else {
         // AppKit validates the action whenever it opens the menu.
         MenuItem::action(label, UnavailableWorkspaceAction).disabled(true)
-    }
-}
-
-fn platform_menu(menu: OwnedMenu) -> Menu {
-    Menu {
-        name: menu.name,
-        disabled: menu.disabled,
-        items: menu
-            .items
-            .into_iter()
-            .map(|item| match item {
-                OwnedMenuItem::Separator => MenuItem::Separator,
-                OwnedMenuItem::Submenu(menu) => MenuItem::Submenu(platform_menu(menu)),
-                OwnedMenuItem::SystemMenu(menu) => MenuItem::os_submenu(menu.name, menu.menu_type),
-                OwnedMenuItem::Action {
-                    name,
-                    action,
-                    os_action,
-                    checked,
-                    disabled,
-                } => MenuItem::Action {
-                    name: name.into(),
-                    action,
-                    os_action,
-                    checked,
-                    disabled,
-                },
-            })
-            .collect(),
     }
 }
 
@@ -544,10 +543,12 @@ impl Render for Form {
 #[cfg(test)]
 mod tests {
     use super::{
-        Copy, Cut, OpenWorkspaceAi, Paste, Redo, SelectAll, Undo, install_workbench_menus,
-        native_workspace_menu,
+        BringAllToFront, Copy, Cut, HideApplication, HideOtherApplications, MinimizeWindow,
+        OpenWorkspaceAi, Paste, Redo, SelectAll, ShowAllApplications, ToggleFullScreen, Undo,
+        ZoomWindow, native_menus, native_workspace_menu,
     };
     use gpui_kit::{Menu, MenuItem, OsAction};
+    use std::any::TypeId;
 
     #[test]
     fn workspace_ai_native_menu_requires_a_selected_workspace() {
@@ -569,33 +570,31 @@ mod tests {
     }
 
     #[test]
-    fn a_translated_title_replaces_the_menu_in_its_slot() {
-        let mut menus = vec![
-            Menu::new("GitWave"),
-            Menu::new("Workspace"),
-            Menu::new("Repository"),
-            Menu::new("Branch"),
-            Menu::new("Workspace"),
-        ];
-        install_workbench_menus(
-            &mut menus,
-            Some([Menu::new("工作区"), Menu::new("仓库"), Menu::new("分支")]),
+    fn translated_workbench_menus_stay_between_edit_and_window() {
+        let menus = native_menus(Some([
+            Menu::new("工作区"),
+            Menu::new("仓库"),
+            Menu::new("分支"),
+        ]));
+        let titles: Vec<_> = menus.iter().map(|menu| menu.name.as_ref()).collect();
+        assert_eq!(
+            titles,
+            [
+                "GitWave",
+                crate::locale::menu("menus.edit"),
+                "工作区",
+                "仓库",
+                "分支",
+                crate::locale::menu("menus.window"),
+            ]
         );
-        assert_eq!(menus.len(), 5);
-        assert_eq!(menus[0].name.as_ref(), "GitWave");
-        assert_eq!(menus[1].name.as_ref(), crate::locale::menu("menus.edit"));
-        assert_eq!(menus[2].name.as_ref(), "工作区");
-        assert_eq!(menus[3].name.as_ref(), "仓库");
-        assert_eq!(menus[4].name.as_ref(), "分支");
     }
 
     #[test]
     fn read_only_menu_still_routes_editing_to_the_focused_input() {
-        use std::any::TypeId;
-
-        let mut menus = vec![Menu::new("GitWave"), Menu::new("Workspace")];
-        install_workbench_menus(&mut menus, None);
-        assert_eq!(menus.len(), 2);
+        let menus = native_menus(None);
+        assert_eq!(menus.len(), 3);
+        assert_eq!(menus[2].name.as_ref(), crate::locale::menu("menus.window"));
         let items = &menus[1].items;
         assert_eq!(items.len(), 7);
         assert!(matches!(items[2], MenuItem::Separator));
@@ -616,5 +615,50 @@ mod tests {
             assert!(*os_action == Some(selector));
             assert_eq!(action.as_any().type_id(), input_action);
         }
+    }
+
+    #[test]
+    fn application_and_window_menus_keep_system_actions_and_guarded_quit() {
+        let menus = native_menus(None);
+        let action_types = |menu: &Menu| -> Vec<_> {
+            menu.items
+                .iter()
+                .map(|item| match item {
+                    MenuItem::Action {
+                        action, disabled, ..
+                    } => {
+                        assert!(!disabled);
+                        Some(action.as_any().type_id())
+                    }
+                    MenuItem::Separator => None,
+                    _ => panic!("expected a system action or a separator"),
+                })
+                .collect()
+        };
+        assert_eq!(
+            action_types(&menus[0]),
+            [
+                Some(TypeId::of::<crate::about::Open>()),
+                Some(TypeId::of::<crate::update_check::Check>()),
+                None,
+                Some(TypeId::of::<crate::settings::Open>()),
+                None,
+                Some(TypeId::of::<HideApplication>()),
+                Some(TypeId::of::<HideOtherApplications>()),
+                Some(TypeId::of::<ShowAllApplications>()),
+                None,
+                Some(TypeId::of::<crate::quit_confirm::Request>()),
+            ]
+        );
+        assert_eq!(
+            action_types(&menus[2]),
+            [
+                Some(TypeId::of::<MinimizeWindow>()),
+                Some(TypeId::of::<ZoomWindow>()),
+                Some(TypeId::of::<ToggleFullScreen>()),
+                None,
+                Some(TypeId::of::<BringAllToFront>()),
+            ]
+        );
     }
 }

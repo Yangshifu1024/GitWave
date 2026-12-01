@@ -4508,3 +4508,11 @@ Linux `make check`、GPUI 构建、格式检查、Clippy 和 126 项 GPUI 测试
 Linux 上的构造测试验证菜单顺序、重建后无重复项、只读目录中的 Edit 及六项动作类型。点击原生菜单、焦点、剪贴板和快捷键的实际行为仍需在 macOS 上对照。Window 和应用菜单的系统动作继续纳入原生菜单验收。
 
 Linux `make check`、GPUI 构建、格式检查、Clippy 和 127 项 GPUI 测试通过。
+
+## 第六百八十三步 · macOS 应用菜单和 Window 动作
+
+原生菜单按 Tauri 规格生成 GitWave、Edit、工作台菜单和 Window。应用菜单接入 Hide GitWave、Hide Others、Show All 和 Quit GitWave。Quit 与 ⌘Q 使用工作台已有的未提交改动确认入口。没有活动窗口时，About、Settings、检查更新和 Quit 仍可使用现有工作台窗口。Window 接入 Minimize、Zoom、全屏切换和 Bring All to Front。新增 ⌘H、⌥⌘H、⌘M 和 ⌃⌘F 键位。只读目录也保留应用、Edit 与 Window 菜单。[原版菜单规格](../../../src/lib/nativeMenuBuild.ts) · [GPUI 菜单构造](../../../src-gpui/src/workspace_edit.rs)
+
+Linux 构造测试核对菜单顺序、分隔线、系统动作的绑定类型和 Quit 守卫。GPUI 的 AppKit 后端按英文 Window 标题登记系统窗口列表。中文菜单仍显示「窗口」，系统列表的登记列入 Kit 适配验收。AppKit 点击、最小化后的焦点恢复、全屏文案和快捷键仍需在 macOS 实机对照。
+
+Linux `make check`、GPUI 构建、格式检查、Clippy 和 128 项 GPUI 测试通过。

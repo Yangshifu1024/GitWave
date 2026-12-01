@@ -1062,16 +1062,41 @@ fn register_workbench_action<A: Action>(
     cx: &mut App,
     run: fn(&Entity<Workbench>, &mut Window, &mut App),
 ) {
+    register_window_action::<A>(owner, window, cx, false, run);
+}
+
+fn register_application_action<A: Action>(
+    owner: &Entity<Workbench>,
+    window: &Window,
+    cx: &mut App,
+    run: fn(&Entity<Workbench>, &mut Window, &mut App),
+) {
+    register_window_action::<A>(owner, window, cx, cfg!(target_os = "macos"), run);
+}
+
+fn register_window_action<A: Action>(
+    owner: &Entity<Workbench>,
+    window: &Window,
+    cx: &mut App,
+    allow_inactive_window: bool,
+    run: fn(&Entity<Workbench>, &mut Window, &mut App),
+) {
     let handle = window.window_handle();
     let owner = owner.downgrade();
     cx.on_action(move |_: &A, cx| {
-        if cx.active_window() != Some(handle) {
+        let active = cx.active_window();
+        // The macOS application menu remains usable when its only window is minimized.
+        let needs_activation = allow_inactive_window && active.is_none();
+        if active != Some(handle) && !needs_activation {
             return;
         }
         let owner = owner.clone();
         cx.defer(move |cx| {
             _ = handle.update(cx, |_, window, cx| {
                 if let Some(owner) = owner.upgrade() {
+                    if needs_activation {
+                        window.activate_window();
+                    }
                     run(&owner, window, cx);
                 }
             });
@@ -1157,6 +1182,7 @@ fn main() -> Result<()> {
             command_palette::init(cx, palette_shortcut.as_deref());
             settings::init(cx);
             if cfg!(target_os = "macos") {
+                workspace_edit::init_native_menu_actions(cx);
                 workspace_edit::native_menu(
                     false,
                     false,
@@ -1231,25 +1257,25 @@ fn main() -> Result<()> {
                         owner.update(cx, |workbench, cx| workbench.toggle_palette(window, cx));
                     },
                 );
-                register_workbench_action::<settings::Open>(
+                register_application_action::<settings::Open>(
                     &workbench,
                     window,
                     cx,
                     Workbench::open_settings,
                 );
-                register_workbench_action::<about::Open>(
+                register_application_action::<about::Open>(
                     &workbench,
                     window,
                     cx,
                     Workbench::open_about,
                 );
-                register_workbench_action::<update_check::Check>(
+                register_application_action::<update_check::Check>(
                     &workbench,
                     window,
                     cx,
                     update_check::from_menu,
                 );
-                register_workbench_action::<quit_confirm::Request>(
+                register_application_action::<quit_confirm::Request>(
                     &workbench,
                     window,
                     cx,
