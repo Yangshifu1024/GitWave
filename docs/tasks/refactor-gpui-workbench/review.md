@@ -2477,3 +2477,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：设置里打开 SSH Keys。本机 ssh-agent 没在跑。点测试图标，Host 改成 `127.0.0.1`，User 改成 `replay`，点 Run test。失败后再点 Close。没有点加号。
 
 结果：失败条写着 Failed，下面是 `ssh: connect to host 127.0.0.1 port 22: Connection refused`。点 Close 后这张表单消失，设置对话框还在，仍停在 SSH Keys。页面回到 ssh-agent is not running，说明还在。没有出现密钥列表，也没有执行 ssh-add。HEAD 仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[失败](linux-ssh-close/failed.png) · [关掉之后](linux-ssh-close/closed.png)
+
+## 第三百四十七步 · 没有仓库时 Fetch 禁用
+
+场景：单独的预览档案里只有工作区 Empty，没有仓库。点 Repository，请求点 (150, 12)。再点 Fetch，请求点 (165, 139)。没有点 Init、Clone 或 Add。回放仓库 `/tmp/gw-wt-repo` 没有打开。
+
+结果：Init、Clone、Add 的文字能到 (27, 27, 29)。Fetch 最深约 (133, 134, 141)，LFS、Hooks、New worktree 同样是浅色。点 Fetch 后菜单还在，中间仍是 No repository selected，底栏也是 No repository selected，没有弹出获取或错误框。同步进行中的禁用仍只由 `fetch_is_enabled_only_while_a_repository_is_open_and_sync_is_idle` 覆盖，这次没有把一次同步停在半截再点。[菜单](linux-fetch-disabled/menu.png) · [点 Fetch 之后](linux-fetch-disabled/after-click.png)
