@@ -4530,3 +4530,11 @@ Linux 真实 agent 回归验证密钥加载、误选公钥后重试和按项移�
 GPUI Kit 0.12.0 锁定的 `gpui-pre-macros` 使用 `str::trim_prefix`，Rust 1.100.0 才稳定该 API。Rust 1.99.0 的单行编译探针复现 `E0658`。GPUI crate 现声明 `rust-version = "1.100"`，同一旧工具链运行 Cargo 时会直接报告最低版本。README 提供 stable 更新命令，运行和构建示例使用 `cargo +stable`。[GPUI manifest](../../../src-gpui/Cargo.toml) · [运行说明](../../../src-gpui/README.md)
 
 Rust 1.100.1 上 GPUI 构建与 129 项测试通过。
+
+## 第六百八十五步 · Repository 菜单 Fetch 的认证取消与重试
+
+Linux X11 使用独立的临时工作区和本机回环 Git HTTP 远端，对照 Tauri v0.12.2 与 GPUI `--preview-profile`。两端均在没有活动仓库时禁用 Fetch。服务端扣住首次响应期间，再点菜单中的 Fetch 没有发出第二个请求。[原版禁用](linux-repository-menu-fetch/tauri-no-repo-menu.png) · [GPUI 禁用](linux-repository-menu-fetch/gpui-no-repo-menu.png) · [原版传输中](linux-repository-menu-fetch/tauri-busy-fetch-menu.png) · [GPUI 传输中](linux-repository-menu-fetch/gpui-busy-fetch-menu.png)
+
+远端返回 401 后，两端均打开凭证框，空表单按 Enter 不发请求，按 Escape 后操作历史记录一次取消。重新从同一菜单发起 Fetch，取消勾选保存选项并填入一次性测试凭证，遮罩显示令牌，远端接受请求。两端的操作历史均新增一次成功，Atlas 的 `origin/main` 前进一条提交。Atlas 的 HEAD、索引、工作树内容与状态、Beacon 的 refs 以及 GPUI 回放使用的稳定版数据库校验值均未改变。[原版操作历史](linux-repository-menu-fetch/tauri-succeeded-history.png) · [GPUI 操作历史](linux-repository-menu-fetch/gpui-succeeded-history.png) · [请求与校验结果](linux-repository-menu-fetch/result.json)
+
+Linux `make check` 通过。F1 的 Windows ssh-agent 服务启动和 macOS 系统菜单仍待实机验收。
