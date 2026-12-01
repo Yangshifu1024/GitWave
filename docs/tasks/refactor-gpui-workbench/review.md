@@ -3821,3 +3821,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 Changes，点 feat，把光标移到行尾，键入 keep，再打开列表点 chore。没有点 Commit，没有按 Ctrl+Enter，没有点 Amend、Generate、Stage All 或 Unstage All。
 
 结果：键入之后说明框是 `feat: keep`。列表再打开时这一行还在，第一行仍是 Commit type (optional)，后面是 feat、fix、chore、docs、style、refactor、perf、test、build。点 chore 后说明框变成 `chore: keep`，keep 还在，没有写成 `chore: feat: keep`。下拉框回到 Commit type (optional)。满 10 个字符后不再显示字数。Commit 仍是实心，没有点它。Amend 和 Generate 仍是浅色。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-commit-type-body/body.png`、`reopen.png` 和 `replaced.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百七十一步 · 带作用域的前缀换类型时留下正文
+
+场景：Linux 上点 Changes，在空的说明框里键入 `feat(ui): keep`，再打开列表点 chore。没有点 Commit，没有按 Ctrl+Enter，没有点 Amend、Generate、Stage All 或 Unstage All。
+
+结果：键入之后说明框是 `feat(ui): keep`。列表打开时这一行还在，第一行仍是 Commit type (optional)，后面是 feat、fix、chore、docs、style、refactor、perf、test、build。点 chore 后说明框变成 `chore: keep`。作用域 `(ui)` 被拿掉，keep 还在，没有写成 `chore: feat(ui): keep`。下拉框回到 Commit type (optional)。Commit 仍是实心，没有点它。Amend 和 Generate 仍是浅色。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-commit-type-scope/typed.png`、`menu.png` 和 `replaced.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
