@@ -3143,3 +3143,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：网页退出确认里，每个仓库右边的文件数是 `text-xs text-text-muted`。预览把这句写死成 `#535359`。这一步改成弱文字。档案写成 `gitwave-theme=dark`，清掉调色板。打开 File，点 Exit，请求点 (40, 143)。没有点 Check for Updates。点 Cancel，请求点 (695, 470)。没有点蓝色 Quit anyway，没有按 Enter。截完删掉主题档案。
 
 结果：对话框标题仍是 Uncommitted changes。说明一带仍有 415 个接近 `#a8a8ad` 的像素。文件数 `3 uncommitted file(s)` 一带，y 385 到 420、x 640 到 860，距离弱文字 `#78787e` 在 20 以内的有 19 个像素。最近的 (699, 401) 是 (115, 118, 126)。距离旧色 `#535359` 在 12 以内的是 1。Cancel 之后蓝色按钮消失，窗口还在。`git branch -vv` 仍是 main、recovery-eaeb70e、replay-wt，三条都指向 `eaeb70e`，当前分支是 main。`git rev-parse origin/main` 仍是 `1f49f4e`。`git log -1` 仍是 `eaeb70e seed`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git worktree list` 仍只有 `/tmp/gw-wt-repo`。`git stash list` 是空的。测完没有主题档案。[退出框](linux-quit-count/dialog.png) · [取消之后](linux-quit-count/after.png)
+
+## 第四百五十八步 · 深色丢弃文件的说明
+
+场景：网页丢弃确认的说明是对话框说明，也就是 `text-sm text-text-secondary`。预览把这句说明写死成 `#535359`。这一步改成次文字。`git stash list` 是空的，所以没有打开贮藏确认。档案写成 `gitwave-theme=dark`，清掉调色板。点 Changes，请求点 (70, 145)。右键未跟踪的 `.gitattributes`，请求点 (300, 165)。红色 Discard changes… 的文字在 y 212 到 224。点它，请求点 (385, 239)。没有点 Add to .gitignore。点 Cancel，请求点 (445, 455)。没有点红色 Delete file，没有按 Enter。截完删掉主题档案。
+
+结果：对话框标题是 Discard changes in ".gitattributes"?。说明是 ".gitattributes" is not tracked by git — discarding deletes the file from disk permanently。说明一带 y 340 到 400，接近次文字 `#a8a8ad` 的有 505 个像素，旧色 `#535359` 是 4。Cancel 之后红色按钮消失，仍停在 Changes。`.gitattributes` 仍是 0 字节，仍是未跟踪。没有生成 `.gitignore`。`git branch -vv` 仍是 main、recovery-eaeb70e、replay-wt，三条都指向 `eaeb70e`，当前分支是 main。`git rev-parse origin/main` 仍是 `1f49f4e`。`git log -1` 仍是 `eaeb70e seed`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git worktree list` 仍只有 `/tmp/gw-wt-repo`。`git stash list` 是空的。测完没有主题档案。[丢弃框](linux-discard-text/dialog.png) · [取消之后](linux-discard-text/after.png)
