@@ -3479,3 +3479,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：原版 Settings → Appearance 可以马上切换 Light / Dark / System 和 Native Blue / Tide Studio。GPUI 以前把 `gitwave-theme` 和 `gitwave-palette` 只在启动时读一次。Linux 上打开 Settings → Appearance，点 Dark，再点 Tide Studio，然后点回 Native Blue 和 System。没有点 Check for updates。
 
 结果：点 Dark 后档案是 `gitwave-theme=dark`，窗口马上变深，提交列表从 rgb(154, 154, 154) 变成 rgb(26, 26, 28)。再点 Tide Studio 后档案加上 `gitwave-palette=tide`，选中色变成青色，列表变成 rgb(15, 19, 23)。点回 Native Blue 后调色板是 `native-blue`，点 System 后主题是 `system`，列表回到 rgb(154, 154, 154)。测完删掉这两行。截图在 `linux-appearance/dark.png`、`tide.png` 和 `restored.png`。字体和 Working Copy 比例仍只在启动时读取，这次没有改。工作区档案仍是 `{"prompt_templates":{}}`，仓库覆盖仍是 NULL。回放仓库 HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是原来的三行。没有回复 Bugbot。
+
+## 第五百一十四步 · 界面语言写入档案，并按位置换掉 macOS 菜单
+
+场景：Bugbot 指出两处。点已经高亮的界面语言时，如果高亮来自系统语言而 `gitwave.language` 还没写，这次点击不会保存，换一台系统语言不同的机器就丢了。macOS 菜单在换语言后不重建，之后按翻译过的标题去找 Workspace、Repository、Branch，找不到就再加一份。Linux 上系统语言是英语，打开 Settings，English 已经高亮且档案是空的，再点一次 English。没有点 Check for updates。
+
+结果：点下去后档案写成 `gitwave.language=en`，测完删掉这一行。界面没有变化，因为本来就是英语。macOS 菜单栏在这台机器上不存在，替换逻辑用单元测试锁住：旧的 Workspace、Repository、Branch 以及多出来的一份 Workspace，换成中文标题后仍是应用菜单后面的三格。应用菜单里已有的 Settings、About、Check for Updates 会改标题，不再因为动作已经存在就留着旧文案。语言真正变化时会让下一次窗口绘制重建这套菜单。截图在 `linux-language/current-english.png`。工作区档案仍是 `{"prompt_templates":{}}`，仓库覆盖仍是 NULL。回放仓库 HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是原来的三行。没有回复 Bugbot。

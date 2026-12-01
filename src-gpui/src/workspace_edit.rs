@@ -35,6 +35,18 @@ pub(crate) fn menu_title() -> &'static str {
     locale::menu("menus.workspace")
 }
 
+static MENU_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The macOS menu bar is rebuilt when this changes. A language switch does
+/// not change workspace or repository state, so the render key includes it.
+pub(crate) fn menu_epoch() -> u64 {
+    MENU_EPOCH.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub(crate) fn refresh_native_menus() {
+    MENU_EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn create_label() -> &'static str {
     locale::menu("workspace.new.label")
 }
@@ -57,30 +69,27 @@ pub(crate) fn native_menu(
         menus.push(Menu::new("GitWave"));
     }
     let app_menu = &mut menus[0];
-    if !app_menu.items.iter().any(|item| {
-        matches!(item, MenuItem::Action { action, .. } if action.as_any().is::<crate::settings::Open>())
-    }) {
-        app_menu.items.insert(
-            0,
-            MenuItem::action(locale::menu("app.settings"), crate::settings::Open),
-        );
-    }
-    if !app_menu.items.iter().any(|item| {
-        matches!(item, MenuItem::Action { action, .. } if action.as_any().is::<crate::about::Open>())
-    }) {
-        app_menu.items.insert(
-            0,
-            MenuItem::action(locale::menu("app.aboutGitWave"), crate::about::Open),
-        );
-    }
-    if !app_menu.items.iter().any(|item| {
-        matches!(item, MenuItem::Action { action, .. } if action.as_any().is::<crate::update_check::Check>())
-    }) {
-        app_menu.items.insert(
-            1,
-            MenuItem::action(locale::menu("app.checkUpdates"), crate::update_check::Check),
-        );
-    }
+    ensure_app_item(
+        app_menu,
+        |action| action.is::<crate::settings::Open>(),
+        locale::menu("app.settings"),
+        MenuItem::action(locale::menu("app.settings"), crate::settings::Open),
+        0,
+    );
+    ensure_app_item(
+        app_menu,
+        |action| action.is::<crate::about::Open>(),
+        locale::menu("app.aboutGitWave"),
+        MenuItem::action(locale::menu("app.aboutGitWave"), crate::about::Open),
+        0,
+    );
+    ensure_app_item(
+        app_menu,
+        |action| action.is::<crate::update_check::Check>(),
+        locale::menu("app.checkUpdates"),
+        MenuItem::action(locale::menu("app.checkUpdates"), crate::update_check::Check),
+        1,
+    );
     if !editable {
         cx.set_menus(menus);
         return;
@@ -92,26 +101,53 @@ pub(crate) fn native_menu(
         MenuItem::action(locale::menu("workspace.import.label"), ImportWorkspace),
         selected_workspace_item("workspace.delete.label", DeleteWorkspace, has_workspace),
     ]);
-    for menu in [
-        workspace,
-        crate::repository_add::native_menu(
-            has_workspace,
-            has_repo,
-            has_repo && !crate::status::is_sync_busy(cx),
-        ),
-        crate::pr_dialog::native_menu(can_new, can_sync, has_repo),
-    ] {
-        if let Some(existing) = menus
-            .iter_mut()
-            .skip(1)
-            .find(|entry| entry.name == menu.name)
-        {
-            *existing = menu;
+    install_workbench_menus(
+        &mut menus,
+        [
+            workspace,
+            crate::repository_add::native_menu(
+                has_workspace,
+                has_repo,
+                has_repo && !crate::status::is_sync_busy(cx),
+            ),
+            crate::pr_dialog::native_menu(can_new, can_sync, has_repo),
+        ],
+    );
+    cx.set_menus(menus);
+}
+
+fn ensure_app_item(
+    menu: &mut Menu,
+    is_action: impl Fn(&dyn std::any::Any) -> bool,
+    title: &'static str,
+    item: MenuItem,
+    insert_at: usize,
+) {
+    if let Some(existing) = menu.items.iter_mut().find(
+        |entry| matches!(entry, MenuItem::Action { action, .. } if is_action(action.as_any())),
+    ) && let MenuItem::Action { name, .. } = existing
+    {
+        *name = title.into();
+        return;
+    }
+    let at = insert_at.min(menu.items.len());
+    menu.items.insert(at, item);
+}
+
+/// The three workbench menus stay in the slots after the application menu.
+/// Their titles change with the UI language, so a later rebuild replaces
+/// those slots instead of adding a second copy under the new title.
+fn install_workbench_menus(menus: &mut Vec<Menu>, workbench: [Menu; 3]) {
+    let mut slot = 1;
+    for menu in workbench {
+        if slot < menus.len() {
+            menus[slot] = menu;
         } else {
             menus.push(menu);
         }
+        slot += 1;
     }
-    cx.set_menus(menus);
+    menus.truncate(slot);
 }
 
 pub(crate) fn selected_workspace_item(key: &str, action: impl Action, enabled: bool) -> MenuItem {
@@ -491,5 +527,31 @@ impl Render for Form {
                         .flex_1(),
                     ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::install_workbench_menus;
+    use gpui_kit::Menu;
+
+    #[test]
+    fn a_translated_title_replaces_the_menu_in_its_slot() {
+        let mut menus = vec![
+            Menu::new("GitWave"),
+            Menu::new("Workspace"),
+            Menu::new("Repository"),
+            Menu::new("Branch"),
+            Menu::new("Workspace"),
+        ];
+        install_workbench_menus(
+            &mut menus,
+            [Menu::new("工作区"), Menu::new("仓库"), Menu::new("分支")],
+        );
+        assert_eq!(menus.len(), 4);
+        assert_eq!(menus[0].name.as_ref(), "GitWave");
+        assert_eq!(menus[1].name.as_ref(), "工作区");
+        assert_eq!(menus[2].name.as_ref(), "仓库");
+        assert_eq!(menus[3].name.as_ref(), "分支");
     }
 }

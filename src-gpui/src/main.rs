@@ -114,7 +114,7 @@ struct Workbench {
     palette: Option<WeakEntity<command_palette::Palette>>,
     workspace: Option<usize>,
     active: Option<usize>,
-    native_menu_key: Option<(bool, bool, bool, bool, bool)>,
+    native_menu_key: Option<(bool, bool, bool, bool, bool, u64)>,
     opening: Option<Task<()>>,
     // Entities survive tab switches. A result for Atlas can only update Atlas.
     sessions: HashMap<String, Entity<RepoView>>,
@@ -749,6 +749,7 @@ impl Render for Workbench {
                 repository_add::fetch_menu_enabled(active.is_some(), sync_busy),
                 can_new,
                 can_sync,
+                workspace_edit::menu_epoch(),
             );
             if self.native_menu_key != Some(menu_key) {
                 self.native_menu_key = Some(menu_key);

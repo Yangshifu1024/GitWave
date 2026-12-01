@@ -704,15 +704,19 @@ impl Settings {
     }
 
     fn set_ui_language(&mut self, language: &'static str, cx: &mut Context<Self>) {
-        let chinese = language == "zh-CN";
-        if chinese == crate::commit_header::chinese_ui() {
+        let stored = self.layout.read(cx).prefs.appearance("gitwave.language");
+        if ui_language_is_saved(stored, language) {
             return;
         }
+        let visible = (language == "zh-CN") != crate::commit_header::chinese_ui();
         self.layout.update(cx, |layout, _| {
             layout.prefs.set_ui_language(language);
         });
         crate::commit_header::use_stored_ui_language(Some(language));
-        cx.refresh_windows();
+        if visible {
+            crate::workspace_edit::refresh_native_menus();
+            cx.refresh_windows();
+        }
         cx.notify();
     }
 
@@ -1883,6 +1887,10 @@ impl Render for Settings {
     }
 }
 
+fn ui_language_is_saved(stored: Option<&str>, language: &str) -> bool {
+    stored == Some(language)
+}
+
 fn theme_choice(stored: Option<&str>) -> &'static str {
     match stored {
         Some("dark") => "dark",
@@ -1952,7 +1960,7 @@ fn repo_rules_notice(rules: &str) -> Option<String> {
 mod tests {
     use super::{
         key_status_current, palette_choice, repo_policy_key, repo_rules_notice,
-        take_close_when_idle, theme_choice,
+        take_close_when_idle, theme_choice, ui_language_is_saved,
     };
 
     #[test]
@@ -1982,6 +1990,14 @@ mod tests {
         assert!(notice.contains(".gitwave/AI.md"));
         assert!(notice.contains('5'));
         assert!(!notice.contains("hello"));
+    }
+
+    #[test]
+    fn an_unset_ui_language_still_needs_to_be_saved() {
+        assert!(!ui_language_is_saved(None, "en"));
+        assert!(!ui_language_is_saved(None, "zh-CN"));
+        assert!(ui_language_is_saved(Some("en"), "en"));
+        assert!(!ui_language_is_saved(Some("zh-CN"), "en"));
     }
 
     #[test]
