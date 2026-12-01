@@ -10,6 +10,10 @@
         "name_empty": "Workspace name cannot be empty",
         "not_found": "Workspace not found: {{id}}"
       },
+      "preferences": {
+        "export_protected": "The preference export destination overlaps with protected GitWave data.",
+        "export_write_failed": "Could not write the preference export file."
+      },
       "clone": {
         "dest_clear_failed": "Failed to clear the destination directory: {{error}}",
         "dest_not_empty": "Clone destination is not empty: {{path}}",

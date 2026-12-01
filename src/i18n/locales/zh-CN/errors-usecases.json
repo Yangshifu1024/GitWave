@@ -10,6 +10,10 @@
         "name_empty": "工作区名称不能为空",
         "not_found": "工作区不存在：{{id}}"
       },
+      "preferences": {
+        "export_protected": "偏好导出的目标与受保护的 GitWave 数据重叠。",
+        "export_write_failed": "无法写入偏好导出文件。"
+      },
       "clone": {
         "dest_clear_failed": "清理目标目录失败：{{error}}",
         "dest_not_empty": "克隆目标目录非空：{{path}}",
