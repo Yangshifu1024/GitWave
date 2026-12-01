@@ -3029,3 +3029,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：网页 Pull 的说明和 Remote、Branch、Into 标签是 `text-text-secondary`。预览这两处写死 `#535359`。这一步改成调色板的次文字。档案写成 `gitwave-theme=dark`，清掉调色板。点工具栏 Pull，请求点 (1031, 27)。没有勾 Rebase instead of merge，也没有勾 Stash and reapply local changes。点 Cancel，没有点蓝色 Pull。截完删掉主题档案。
 
 结果：说明那几行接近次文字 `#a8a8ad`。整段说明和标签里，接近 `#a8a8ad` 的有 80 个像素，旧的 `#535359` 有 36 个，多在短标签边缘。Remote 是 origin，Branch 是 origin/main，Into 是 main。两个选项都没勾。Cancel 之后对话框消失，仍停在 History，侧栏 main 仍标 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。测完没有主题档案。[确认框](linux-pull-text/dialog.png) · [取消之后](linux-pull-text/after.png)
+
+## 第四百三十九步 · 深色 Push 确认框的说明
+
+场景：网页 Push 的说明和 Remote、Branch、To 标签是 `text-text-secondary`。预览这两处写死 `#535359`。侧栏分支推送确认框的说明也是同一处写死颜色，这一步一并改成次文字，但没有点开那个确认框。档案写成 `gitwave-theme=dark`，清掉调色板。点工具栏 Push，请求点 (1134, 27)。没有勾 Push tags on this commit，也没有勾 Force push。点 Cancel，没有点蓝色 Push。截完删掉主题档案。
+
+结果：说明那几行接近次文字 `#a8a8ad`。整段说明和标签里，接近 `#a8a8ad` 的有 98 个像素，旧的 `#535359` 有 21 个，多在短标签边缘。Remote 是 origin，Branch 是 main，To 是 origin/main。两个选项都没勾。Cancel 之后对话框消失，仍停在 History，侧栏 main 仍标 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。测完没有主题档案。[确认框](linux-push-text/dialog.png) · [取消之后](linux-push-text/after.png)
