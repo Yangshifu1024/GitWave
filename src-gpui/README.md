@@ -4,12 +4,19 @@
 
 ## 运行
 
+GPUI 预览版需要 Rust 1.100 或更新版本。GPUI Kit 依赖的 `gpui-pre-macros` 使用了 Rust 1.100 稳定的 `str::trim_prefix`。如果编译时报 `E0658` 或 `trim_prefix_suffix`，先更新 rustup 的 stable 工具链，再用 `cargo +stable` 启动以避开旧的目录工具链设置。[Rust 1.100 标准库](https://github.com/rust-lang/rust/blob/1.100.0/library/core/src/str/mod.rs)
+
+```sh
+rustup update stable
+rustc +stable --version
+```
+
 安装 GPUI Kit 的平台构建依赖和 GitWave Rust 核心所需的 Git、TLS、系统凭证库依赖。[GPUI Kit 安装指南](https://gpui-kit.com/docs/installation) · [项目构建说明](../CONTRIBUTING.md)
 
 从项目根目录启动独立的预览档案。首次运行会创建空档案，可通过 Workspace → New 创建工作区，再通过 Repository → Add 添加本地仓库。工作区目录库保存在平台本地数据目录的 `GitWave-GPUI-Preview/state.db`。
 
 ```sh
-cargo run --locked --manifest-path src-gpui/Cargo.toml -- --preview-profile
+cargo +stable run --locked --manifest-path src-gpui/Cargo.toml -- --preview-profile
 ```
 
 ### Debian / Ubuntu 预览包
@@ -19,7 +26,7 @@ GPUI preview 工作流的 Linux 构建提供 `gitwave-gpui-preview-deb` 产物�
 在目标架构的 Debian 或 Ubuntu 构建机上，安装 Rust 构建依赖和 `binutils`、`dpkg-dev`、`desktop-file-utils`、`python3`，然后从仓库根目录运行：
 
 ```sh
-cargo build --release --locked --manifest-path src-gpui/Cargo.toml
+cargo +stable build --release --locked --manifest-path src-gpui/Cargo.toml
 src-gpui/packaging/build-deb.sh src-gpui/target/release/gitwave-gpui src-gpui/target/package
 ```
 
@@ -36,7 +43,7 @@ AppImage 可直接运行，默认打开独立的 GPUI 预览档案。启动时�
 从仓库根目录运行以下命令。打包需要 `binutils`、`desktop-file-utils`、`python3`、可执行的 AppImage 格式 `appimagetool`，以及与应用二进制架构匹配的 Type 2 runtime。[appimagetool](https://github.com/AppImage/appimagetool/releases) · [Type 2 runtime](https://github.com/AppImage/type2-runtime/releases)
 
 ```sh
-cargo build --release --locked --manifest-path src-gpui/Cargo.toml
+cargo +stable build --release --locked --manifest-path src-gpui/Cargo.toml
 src-gpui/packaging/build-appimage.sh src-gpui/target/release/gitwave-gpui \
   src-gpui/target/package /path/to/appimagetool-x86_64.AppImage /path/to/runtime-x86_64
 src-gpui/target/package/GitWave-GPUI-Preview-0.12.2-gpui1-x86_64.AppImage
@@ -58,7 +65,7 @@ src-gpui/target/package/GitWave-GPUI-Preview-0.12.2-gpui1-x86_64.AppImage
 使用已有测试 Workspace 回放时，可在 SQLite CLI 中打开 GitWave 的 `state.db`，执行 `.backup replay.db` 取得包含已提交 WAL 记录的副本，再传入副本的实际路径。副本中的路径仍指向本机仓库，Changes 的暂存与提交会写入对应的 Git index 和 refs。[测试数据与操作步骤](../docs/tasks/refactor-gpui-workbench/baseline.md)
 
 ```sh
-cargo run --locked --manifest-path src-gpui/Cargo.toml -- /path/to/replay.db
+cargo +stable run --locked --manifest-path src-gpui/Cargo.toml -- /path/to/replay.db
 ```
 
 打开仓库后，侧栏的 Repo health 可用鼠标、Enter 或 Space 展开，查看当前仓库的未推送提交、冲突残留、变更文件、陈旧分支、大文件、分支和标签数量。底栏显示当前分支，Operation history 可打开本次会话的操作记录。
@@ -90,10 +97,10 @@ Changes 的 Edit .gitignore 打开当前仓库的规则编辑器。右下角可�
 ## 验证
 
 ```sh
-cargo fmt --manifest-path src-gpui/Cargo.toml -- --check
-cargo clippy --locked --manifest-path src-gpui/Cargo.toml --all-targets -- -D warnings
-cargo test --locked --manifest-path src-gpui/Cargo.toml
-cargo build --locked --manifest-path src-gpui/Cargo.toml
+cargo +stable fmt --manifest-path src-gpui/Cargo.toml -- --check
+cargo +stable clippy --locked --manifest-path src-gpui/Cargo.toml --all-targets -- -D warnings
+cargo +stable test --locked --manifest-path src-gpui/Cargo.toml
+cargo +stable build --locked --manifest-path src-gpui/Cargo.toml
 ```
 
 代码字体随预览打包。其 Roboto Mono regular / medium 与前端来自同一份锁定的 `@fontsource/roboto-mono`，六组字符子集合并为两份 TrueType。更新前端字体依赖时，运行 `pnpm install --frozen-lockfile` 后，用安装了 fontTools 4.61.1 的 Python 执行 `python src-gpui/assets/roboto-mono/build.py`。日常原生构建直接使用已提交的字体。[字体授权](assets/roboto-mono/OFL.txt)

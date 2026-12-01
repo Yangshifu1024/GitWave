@@ -4524,3 +4524,9 @@ Settings → SSH Keys 在发出 Windows 服务启动请求前进入等待状态�
 Linux 单元测试覆盖正在处理请求时的重复启动，以及服务就绪或重试到期时停止轮询。真实 UAC 的接受、拒绝、超时提示和 Windows 服务状态仍待实机验收。
 
 Linux 真实 agent 回归验证密钥加载、误选公钥后重试和按项移除，另一条身份和密钥文件均保留。`make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试通过。
+
+## GPUI 预览的 Rust 版本要求
+
+GPUI Kit 0.12.0 锁定的 `gpui-pre-macros` 使用 `str::trim_prefix`，Rust 1.100.0 才稳定该 API。Rust 1.99.0 的单行编译探针复现 `E0658`。GPUI crate 现声明 `rust-version = "1.100"`，同一旧工具链运行 Cargo 时会直接报告最低版本。README 提供 stable 更新命令，运行和构建示例使用 `cargo +stable`。[GPUI manifest](../../../src-gpui/Cargo.toml) · [运行说明](../../../src-gpui/README.md)
+
+Rust 1.100.1 上 GPUI 构建与 129 项测试通过。
