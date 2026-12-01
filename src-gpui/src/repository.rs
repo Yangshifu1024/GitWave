@@ -673,17 +673,14 @@ impl RepoView {
     }
 
     pub fn can_create_branch(&self) -> bool {
-        self.status.as_ref().is_some_and(|copy| {
-            !matches!(copy.branch.as_str(), "" | "(detached)" | "(unborn)") && !copy.sha.is_empty()
-        })
+        self.status
+            .as_ref()
+            .is_some_and(|copy| branch_create_target(&copy.branch, &copy.sha).is_some())
     }
 
     pub fn new_branch_tip(&self) -> Option<(String, String)> {
-        if !self.can_create_branch() {
-            return None;
-        }
         let copy = self.status.as_ref()?;
-        Some((copy.sha.clone(), copy.branch.clone()))
+        branch_create_target(&copy.branch, &copy.sha)
     }
 
     pub fn can_describe_pr(&self) -> bool {
@@ -3494,6 +3491,18 @@ fn branch_mark(name: &str, color: u32) -> impl IntoElement + use<> {
         .text_color(rgb(color))
 }
 
+fn branch_create_target(branch: &str, sha: &str) -> Option<(String, String)> {
+    if branch.is_empty() || branch == "(unborn)" || sha.is_empty() {
+        return None;
+    }
+    let name = if branch == "(detached)" {
+        sha.chars().take(7).collect()
+    } else {
+        branch.to_owned()
+    };
+    Some((sha.to_owned(), name))
+}
+
 fn tracking_chip(text: String, color: u32) -> Div {
     div()
         .flex_none()
@@ -3509,7 +3518,7 @@ fn tracking_chip(text: String, color: u32) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{FileChange, FileStatusKind, Selection, reconcile};
+    use super::{FileChange, FileStatusKind, Selection, branch_create_target, reconcile};
     fn file(path: &str, staged: bool) -> FileChange {
         FileChange {
             path: path.into(),
@@ -3547,5 +3556,17 @@ mod tests {
                 wanted.as_ref().map(Selection::from)
             );
         }
+    }
+
+    #[test]
+    fn a_detached_checkout_can_start_a_branch_at_its_commit() {
+        let (sha, name) = branch_create_target("(detached)", "eaeb70eabc").unwrap();
+        assert_eq!(sha, "eaeb70eabc");
+        assert_eq!(name, "eaeb70e");
+        let (sha, name) = branch_create_target("main", "eaeb70eabc").unwrap();
+        assert_eq!((sha.as_str(), name.as_str()), ("eaeb70eabc", "main"));
+        assert!(branch_create_target("(unborn)", "").is_none());
+        assert!(branch_create_target("main", "").is_none());
+        assert!(branch_create_target("", "eaeb70eabc").is_none());
     }
 }

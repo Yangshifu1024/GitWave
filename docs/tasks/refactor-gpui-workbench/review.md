@@ -3389,3 +3389,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：原版可以给工作区选择 OpenAI、Anthropic 或 Ollama。GPUI 的设置之前只有 General、Network、SSH Keys。Linux 上从 File → Settings 打开 AI provider。先保存 Ollama，再保存 Not configured。没有点 Offline mode，也没有点 Check for updates。密钥、备用服务商和提示模板不在这一节里。
 
 结果：页面标题是 AI provider · Replay。一开始选中 Not configured。选 Ollama 再点 Save 后，状态栏式提示是 AI settings saved，档案里的 `ai_provider` 是 `ollama`，原有提示模板还在。再选 Not configured 并保存后，`ai_provider` 是空。没有填写模型，也没有改离线开关。HEAD 仍是 `eaeb70e`，reflog 没变，`origin/main` 仍是 `1f49f4e`。测完把档案写回原来的 `{"prompt_templates":{}}`。[未配置](linux-ai-settings/empty.png) · [已保存 Ollama](linux-ai-settings/ollama.png) · [已清掉](linux-ai-settings/cleared.png)
+
+## 第四百九十九步 · 分离头可以新建分支，系统菜单按准备状态启用
+
+场景：Bugbot 指出 Branch → New 在分离头上直接禁用，即使当前提交还在。macOS 系统菜单则只要选了仓库就把 New、Pull、Push 都启用，点下去没有反应。
+
+结果：有提交的分离头可以打开新建框，建议名是短 sha。未出生或没有提交仍然禁用。有名字的分支仍用分支名。macOS 菜单的这三项跟窗口菜单使用同一组条件，仓库状态或同步忙闲变化时会重建。单测覆盖分离头、具名分支、未出生和空提交。没有在桌面把回放仓库切成分离头。订阅回报提交 `58ed21e` 的九项检查都通过；这一步的修复在那次检查之后。

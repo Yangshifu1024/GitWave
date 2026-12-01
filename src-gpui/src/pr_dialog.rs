@@ -23,13 +23,13 @@ fn text(key: &str) -> &'static str {
     locale::commit_message("pr", key)
 }
 
-pub(crate) fn native_menu(has_repo: bool) -> Menu {
+pub(crate) fn native_menu(can_new: bool, can_sync: bool, can_pr: bool) -> Menu {
     Menu::new(locale::menu("menus.branch")).items([
-        branch_item("branch.new.label", NewBranch, has_repo),
-        branch_item("branch.pull.label", PullBranch, has_repo),
-        branch_item("branch.push.label", PushBranch, has_repo),
-        preview_item(has_repo),
-        workspace_edit_item(has_repo),
+        branch_item("branch.new.label", NewBranch, can_new),
+        branch_item("branch.pull.label", PullBranch, can_sync),
+        branch_item("branch.push.label", PushBranch, can_sync),
+        preview_item(can_pr),
+        workspace_edit_item(can_pr),
     ])
 }
 

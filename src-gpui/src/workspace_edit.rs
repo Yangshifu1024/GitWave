@@ -39,7 +39,14 @@ fn create_label() -> &'static str {
     locale::menu("workspace.new.label")
 }
 
-pub(crate) fn native_menu(has_workspace: bool, has_repo: bool, editable: bool, cx: &App) {
+pub(crate) fn native_menu(
+    has_workspace: bool,
+    has_repo: bool,
+    can_new: bool,
+    can_sync: bool,
+    editable: bool,
+    cx: &App,
+) {
     let mut menus: Vec<_> = cx
         .get_menus()
         .unwrap_or_default()
@@ -92,7 +99,7 @@ pub(crate) fn native_menu(has_workspace: bool, has_repo: bool, editable: bool, c
             has_repo,
             has_repo && !crate::status::is_sync_busy(cx),
         ),
-        crate::pr_dialog::native_menu(has_repo),
+        crate::pr_dialog::native_menu(can_new, can_sync, has_repo),
     ] {
         if let Some(existing) = menus
             .iter_mut()
