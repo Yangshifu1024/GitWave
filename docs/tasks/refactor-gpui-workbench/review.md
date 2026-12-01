@@ -4067,3 +4067,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点侧栏 `vendor/replay` 的 Deinit，请求点 (194, 568)。没有点红色的 Deinit。按 Escape。
 
 结果：对话框标题是 Deinit submodule vendor/replay?。说明写着会从 `.git/config` 去掉登记，检出不动，`.gitmodules` 里的条目还在，要再 Init 才恢复。红色 Deinit 在 y423 到 y450。Escape 之后红色按钮消失。`git config --get submodule.vendor/replay.url` 仍是 `file:///tmp/gw-sub-src`。`git submodule status` 仍是 `e0ded9d` 的 vendor/replay。关掉之后历史详情写成 No commit selected，x320 上没有选中行的蓝色。侧栏 main 仍标着 HEAD。HEAD 仍是 main 的 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。截图在 `linux-submodule-deinit-cancel/dialog.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第六百一十二步 · 用键盘收起添加子模块的表单
+
+场景：Linux 上点侧栏 Add submodule，请求点 (110, 600)。表单出来后点进路径框，请求点 (140, 645)。按 Tab，再按 Space。没有在两个框里输入，没有点 Add。
+
+结果：表单里两个占位符是 Submodule URL 和 Path, e.g. libs/util。Tab 再 Space 之后这两个框消失，侧栏回到 Add submodule。`git submodule status` 仍是 `e0ded9d` 的 vendor/replay。`submodule.vendor/replay.url` 仍是 `file:///tmp/gw-sub-src`。侧栏 main 仍标着 HEAD。HEAD 仍是 main 的 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。截图在 `linux-submodule-add-cancel/form.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
