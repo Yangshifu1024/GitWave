@@ -2543,3 +2543,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 已打开。鼠标停在工具栏 Files 上，请求点 (343, 12)。点下去。没有点 Terminal、Editor、Stash、Fetch、Pull 或 Push。
 
 结果：提示是 Reveal in file manager。Thunar 窗口标题是 gw-wt-repo - Thunar，地址栏是 `/tmp/gw-wt-repo/`。进程是 `/usr/bin/thunar /tmp/gw-wt-repo`，由 `xdg-open /tmp/gw-wt-repo` 拉起。默认视图不显示点开头的文件，窗口里是 vendor 和 README.md，状态栏是 1 folder、1 file。没有弹出凭证框。GitWave 仍停在这个仓库，状态栏是 main。HEAD 仍是 `eaeb70e`，最近提交仍是 seed，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。关掉 Thunar 后工作区没有变化。[提示](linux-files-toolbar/tooltip.png) · [文件管理器](linux-files-toolbar/opened.png) · [叠在仓库上](linux-files-toolbar/after.png)
+
+## 第三百五十八步 · 查看已暂存的 .gitmodules 差异
+
+场景：回放仓库 `/tmp/gw-wt-repo` 已打开。侧栏 Changes 显示 3。点 Changes，请求点 (60, 138)。未暂存是 `.gitattributes`，已暂存是 `.gitmodules` 和 `vendor/replay`。点 `.gitmodules`，请求点 (300, 368)。没有点 Stage All、Unstage All 或 Unstage。
+
+结果：`.gitmodules` 这一行被选中，Staged 标题旁多出 Unstage。右侧标题是 `.gitmodules`，标记 STAGED +3 -0。区块是 `@@ -0,0 +1,3 @@`。三行新增是 `[submodule "vendor/replay"]`、`path = vendor/replay`、`url = file:///tmp/gw-sub-src`，和 `git diff --cached -- .gitmodules` 一致。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。暂存统计仍是 `.gitmodules` 增加 3 行、`vendor/replay` 增加 1 行。[文件列表](linux-changes-diff/list.png) · [已暂存差异](linux-changes-diff/diff.png)
