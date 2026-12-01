@@ -2471,3 +2471,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：连接测试失败后点 Close，应该只关掉这一张表单。不能调用 ssh-add，也不能把已经加载的密钥清掉。没有打开窗口。Fetch 在没有仓库时禁用，同步进行中也禁用，只有仓库开着且空闲时才能点。
 
 结果：`close_drops_a_refused_connection_without_adding_or_clearing_keys` 通过。失败结果和错误被清掉，密钥列表还在，表单回到关闭。表单本来就关着时 Close 返回 false。`fetch_is_enabled_only_while_a_repository_is_open_and_sync_is_idle` 通过，这条规则这次没有改代码。macOS 系统菜单本来就按同一条规则禁用 Fetch，并且只在仓库或同步状态变化时重建。Linux 上还没有点 SSH 的 Close，也没有在没有仓库时点开 Fetch 菜单。
+
+## 第三百四十六步 · Linux 上关掉失败的 SSH 测试
+
+场景：设置里打开 SSH Keys。本机 ssh-agent 没在跑。点测试图标，Host 改成 `127.0.0.1`，User 改成 `replay`，点 Run test。失败后再点 Close。没有点加号。
+
+结果：失败条写着 Failed，下面是 `ssh: connect to host 127.0.0.1 port 22: Connection refused`。点 Close 后这张表单消失，设置对话框还在，仍停在 SSH Keys。页面回到 ssh-agent is not running，说明还在。没有出现密钥列表，也没有执行 ssh-add。HEAD 仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[失败](linux-ssh-close/failed.png) · [关掉之后](linux-ssh-close/closed.png)
