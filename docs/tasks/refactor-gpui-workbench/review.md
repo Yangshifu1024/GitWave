@@ -4860,3 +4860,9 @@ Linux `make check` 通过。
 候选提交 `e3b15261` 的预览运行已使用 `macos-latest`。Windows 的格式检查、Clippy、原生测试、Clone 边界测试和锁定依赖的构建均通过。Ubuntu 尚未上传产物，macOS 仍在等待 runner。旧运行中的 macOS 15 任务在取得 runner 前被取消。[新运行](https://github.com/Yangshifu1024/GitWave/actions/runs/46732902166) · [Windows 任务](https://github.com/Yangshifu1024/GitWave/actions/runs/46732902166/job/142948808332)
 
 Linux `make check` 通过。
+
+## 第七百二十五步 · P1 通过 macos-latest 构建
+
+候选提交 `e3b15261` 的 macOS 任务已通过格式检查、Clippy、原生测试、Clone 边界测试和锁定依赖的构建。该预览工作流的 macOS 任务提供构建与测试结论，P3 再验收安装包、签名、公证和实机启动。Windows 同轮已经通过，Ubuntu 尚在安装构建依赖。[macOS 任务](https://github.com/Yangshifu1024/GitWave/actions/runs/46732902166/job/142948807543) · [候选运行](https://github.com/Yangshifu1024/GitWave/actions/runs/46732902166)
+
+Linux `make check` 通过。

@@ -49,7 +49,7 @@ Linux 已核对四个应用菜单的悬停切换、Escape 焦点恢复和外部�
 | U1 | Linux 界面对齐 | 按项目负责人决定跳过。保留既有截图和交互记录。 |
 | U2 | macOS 界面对齐 | 按项目负责人决定跳过。 |
 | U3 | Windows 界面对齐 | 按项目负责人决定跳过。 |
-| P1 | 核对 GitHub Actions 产物 | 候选代码 `3399a996` 的 Ubuntu 和 Windows 已通过，Ubuntu 的 DEB 和 AppImage 已校验并在隔离 X11 启动。由于 macOS 15 任务持续排队，GPUI preview 矩阵改用 `macos-latest`，新候选 `e3b15261` 的 Windows 已通过，Ubuntu 与 macOS 待核对。macOS 和 Windows 的安装包分别纳入 P3 和 P4。[新候选 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46732902166) · [旧候选 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46726120289) |
+| P1 | 核对 GitHub Actions 产物 | 候选代码 `3399a996` 的 Ubuntu 和 Windows 已通过，Ubuntu 的 DEB 和 AppImage 已校验并在隔离 X11 启动。由于 macOS 15 任务持续排队，GPUI preview 矩阵改用 `macos-latest`，新候选 `e3b15261` 的 Windows 和 macOS 已通过，待 Ubuntu 结论和产物。macOS 和 Windows 的安装包分别纳入 P3 和 P4。[新候选 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46732902166) · [旧候选 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46726120289) |
 | P2 | Linux 分发与签名更新 | AppImage 已用 setuid 的 fusermount 2.9.9 挂载启动。Ubuntu 24.04 自带的 fusermount3 不被该运行时接受，CI 冒烟使用解包模式。运行 46465395934 的 DEB 与 AppImage 文档目录和仓库许可文件逐字节一致，AppImage 另含 Type 2 runtime 许可。DEB control 没有 License 字段。仍须验证 arm64 构建与启动、GitWave 发行签名和自更新，以及 DEB/RPM 更新提示。 |
 | P3 | macOS 发行验收 | 验证签名、公证、安装、更新及重启。 |
 | P4 | Windows 发行验收 | 验证 NSIS 安装、签名、升级及回退。 |
