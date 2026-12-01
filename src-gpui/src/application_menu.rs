@@ -2,6 +2,7 @@
 use crate::palette;
 use gpui_kit::{
     assets::IconName,
+    base::LogicalStyledExt as _,
     component::{
         ActiveTheme as _, Icon, Selectable, Sizable,
         button::{Button, ButtonCustomVariant, ButtonVariants},
@@ -151,7 +152,7 @@ pub(crate) fn item(
     action: impl Action,
     enabled: bool,
 ) -> PopupMenuItem {
-    styled_item(label, icon, action, enabled, None)
+    styled_item(label, icon, action, enabled, false)
 }
 
 pub(crate) fn danger_item(
@@ -160,8 +161,7 @@ pub(crate) fn danger_item(
     action: impl Action,
     enabled: bool,
 ) -> PopupMenuItem {
-    let color = rgb(palette::status_danger()).opacity(if enabled { 1. } else { 0.5 });
-    styled_item(label, icon, action, enabled, Some(color.into()))
+    styled_item(label, icon, action, enabled, true)
 }
 
 fn styled_item(
@@ -169,23 +169,30 @@ fn styled_item(
     icon: IconName,
     action: impl Action,
     enabled: bool,
-    color: Option<Hsla>,
+    danger: bool,
 ) -> PopupMenuItem {
-    // GPUI Kit adds a 2px gap between rows.
-    PopupMenuItem::element(move |_, _| {
-        div().h(px(36.)).min_w_0().flex().items_center().child(
-            div()
-                .truncate()
-                .when_some(color, |label, color| label.text_color(color))
-                .child(label),
-        )
+    PopupMenuItem::element(move |_, cx| {
+        // Kit supplies the outer inset and 2px vertical gap. The WebView
+        // adds another 6px of inset and an 8px gap before the label.
+        div()
+            .h(px(36.))
+            .px(px(6.))
+            .min_w_0()
+            .flex()
+            .flex_row_dir(cx)
+            .items_center()
+            .gap_2()
+            .when(danger, |row| {
+                row.text_color(rgb(palette::status_danger()).opacity(if enabled {
+                    1.
+                } else {
+                    0.5
+                }))
+            })
+            .child(Icon::new(icon).with_size(px(14.)).flex_none())
+            .child(div().truncate().child(label))
     })
     .accessibility_label(label)
-    .icon(
-        Icon::new(icon)
-            .with_size(px(14.))
-            .when_some(color, |icon, color| icon.text_color(color)),
-    )
     .action(Box::new(action))
     .disabled(!enabled)
 }

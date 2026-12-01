@@ -4674,3 +4674,11 @@ Linux X11 在系统深色环境下启动两端。选择跟随系统或手动深�
 在无 GTK 深色设置的独立 D-Bus 会话中，GPUI 启动后收到 XDG Settings 门户的浅色 → 深色 → 浅色通知。工作台即时重绘，每次重新打开 Workspace 菜单时，删除文字像素依次为 `#ff383c`、`#e05a5a`、`#ff383c`。[门户回放](linux-workspace-delete-system-theme/portal-live-switch.png)
 
 Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试通过。
+
+## 第七百零三步 · Workspace 与 Repository 菜单的行内水平间距
+
+两个 GPUI 菜单的自定义行增加 6 px 水平内边距，图标与文字之间使用 8 px 间隔。Linux X11 默认浅色下，以各自弹层的填充左缘为基准，13 行的图标两侧和文字起点与 Tauri 的差值均在 1 px 以内。整个弹层的左缘仍有差异，本轮实测 Workspace 为 4 px、Repository 为 2 px。[Workspace 原版](linux-app-menu-row-spacing/tauri-workspace.png) · [Workspace 预览](linux-app-menu-row-spacing/gpui-workspace.png) · [Repository 原版](linux-app-menu-row-spacing/tauri-repository.png) · [Repository 预览](linux-app-menu-row-spacing/gpui-repository.png)
+
+删除项在绘制时取色。Linux 的独立 XDG Settings 门户回放保持菜单打开，浅色 → 深色 → 浅色期间图标和文字均随主题更新。禁用时点击无动作，启用后的确认可用 Esc 取消，Workspace 数据不变。双端通过 Workspace AI 入口检查，GPUI 也通过 Repository 的 Auth 取消与重试、忙时禁用、Esc 恢复焦点及点击外部关闭。[打开状态下的主题回放](linux-app-menu-row-spacing/gpui-open-menu-portal.png) · [测量与回放](linux-app-menu-row-spacing/result.json)
+
+Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试通过。

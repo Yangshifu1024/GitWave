@@ -1,0 +1,452 @@
+{
+  "desktop": "Linux X11 96 dpi, light Native Blue",
+  "tauri_version": "0.12.2",
+  "geometry": {
+    "workspace": {
+      "tauri": {
+        "panel_left_fill_x": 52,
+        "rows_relative_to_fill_start": [
+          {
+            "icon_first_x": 18,
+            "icon_last_x": 31,
+            "label_first_x": 41
+          },
+          {
+            "icon_first_x": 18,
+            "icon_last_x": 31,
+            "label_first_x": 41
+          },
+          {
+            "icon_first_x": 18,
+            "icon_last_x": 31,
+            "label_first_x": 40
+          },
+          {
+            "icon_first_x": 20,
+            "icon_last_x": 29,
+            "label_first_x": 41
+          },
+          {
+            "icon_first_x": 20,
+            "icon_last_x": 29,
+            "label_first_x": 41
+          },
+          {
+            "icon_first_x": 19,
+            "icon_last_x": 30,
+            "label_first_x": 41
+          }
+        ]
+      },
+      "gpui": {
+        "panel_left_fill_x": 48,
+        "rows_relative_to_fill_start": [
+          {
+            "icon_first_x": 18,
+            "icon_last_x": 31,
+            "label_first_x": 41
+          },
+          {
+            "icon_first_x": 18,
+            "icon_last_x": 31,
+            "label_first_x": 41
+          },
+          {
+            "icon_first_x": 18,
+            "icon_last_x": 31,
+            "label_first_x": 40
+          },
+          {
+            "icon_first_x": 20,
+            "icon_last_x": 29,
+            "label_first_x": 41
+          },
+          {
+            "icon_first_x": 20,
+            "icon_last_x": 29,
+            "label_first_x": 40
+          },
+          {
+            "icon_first_x": 19,
+            "icon_last_x": 30,
+            "label_first_x": 41
+          }
+        ]
+      }
+    },
+    "repository": {
+      "tauri": {
+        "panel_left_fill_x": 135,
+        "rows_relative_to_fill_start": [
+          {
+            "icon_first_x": 18,
+            "icon_last_x": 31,
+            "label_first_x": 41
+          },
+          {
+            "icon_first_x": 19,
+            "icon_last_x": 30,
+            "label_first_x": 41
+          },
+          {
+            "icon_first_x": 18,
+            "icon_last_x": 30,
+            "label_first_x": 40
+          },
+          {
+            "icon_first_x": 19,
+            "icon_last_x": 30,
+            "label_first_x": 41
+          },
+          {
+            "icon_first_x": 19,
+            "icon_last_x": 30,
+            "label_first_x": 41
+          },
+          {
+            "icon_first_x": 19,
+            "icon_last_x": 30,
+            "label_first_x": 41
+          },
+          {
+            "icon_first_x": 19,
+            "icon_last_x": 30,
+            "label_first_x": 41
+          }
+        ]
+      },
+      "gpui": {
+        "panel_left_fill_x": 137,
+        "rows_relative_to_fill_start": [
+          {
+            "icon_first_x": 18,
+            "icon_last_x": 31,
+            "label_first_x": 40
+          },
+          {
+            "icon_first_x": 19,
+            "icon_last_x": 30,
+            "label_first_x": 40
+          },
+          {
+            "icon_first_x": 18,
+            "icon_last_x": 31,
+            "label_first_x": 40
+          },
+          {
+            "icon_first_x": 19,
+            "icon_last_x": 30,
+            "label_first_x": 41
+          },
+          {
+            "icon_first_x": 19,
+            "icon_last_x": 30,
+            "label_first_x": 41
+          },
+          {
+            "icon_first_x": 18,
+            "icon_last_x": 31,
+            "label_first_x": 41
+          },
+          {
+            "icon_first_x": 19,
+            "icon_last_x": 30,
+            "label_first_x": 41
+          }
+        ]
+      }
+    }
+  },
+  "workspace_replay": {
+    "tauri": {
+      "file_about_opened_from_menu": true,
+      "disabled_without_workspace": true,
+      "directly_opens_ai_for_each_selected_workspace": true,
+      "general_settings_shortcut_still_opens_general": true,
+      "workspace_settings_unchanged_without_save": true
+    },
+    "gpui": {
+      "file_about_opened_from_menu": true,
+      "disabled_without_workspace": true,
+      "directly_opens_ai_for_each_selected_workspace": true,
+      "general_settings_shortcut_still_opens_general": true,
+      "workspace_settings_unchanged_without_save": true
+    }
+  },
+  "repository_style_replay": {
+    "palette": "native-blue",
+    "backgrounds": {
+      "tauri": {
+        "idle": {
+          "background": [
+            236,
+            236,
+            238
+          ],
+          "foreground": [
+            85,
+            85,
+            91
+          ]
+        },
+        "hover": {
+          "background": [
+            244,
+            244,
+            245
+          ],
+          "foreground": [
+            27,
+            27,
+            29
+          ]
+        },
+        "open": {
+          "background": [
+            244,
+            244,
+            245
+          ],
+          "foreground": [
+            31,
+            31,
+            33
+          ]
+        },
+        "open-unhovered": {
+          "background": [
+            244,
+            244,
+            245
+          ],
+          "foreground": [
+            31,
+            31,
+            33
+          ]
+        },
+        "top_padding_click_kept_menu_open": true,
+        "bottom_padding_click_kept_menu_open": true,
+        "closed": {
+          "background": [
+            236,
+            236,
+            238
+          ],
+          "foreground": [
+            85,
+            85,
+            91
+          ]
+        },
+        "popup": {
+          "first_fill_row": 40,
+          "last_fill_row": 323,
+          "top_left_corner_inset_px": 7,
+          "bottom_edge_rgb": [
+            203,
+            203,
+            207
+          ],
+          "shadow_darkening_below_fill": {
+            "1": [
+              45,
+              45,
+              41
+            ],
+            "3": [
+              43,
+              43,
+              43
+            ],
+            "6": [
+              32,
+              32,
+              32
+            ],
+            "12": [
+              24,
+              24,
+              24
+            ],
+            "18": [
+              18,
+              18,
+              18
+            ],
+            "26": [
+              10,
+              10,
+              10
+            ],
+            "34": [
+              5,
+              5,
+              5
+            ]
+          }
+        }
+      },
+      "gpui": {
+        "idle": {
+          "background": [
+            236,
+            236,
+            238
+          ],
+          "foreground": [
+            85,
+            85,
+            91
+          ]
+        },
+        "hover": {
+          "background": [
+            244,
+            244,
+            245
+          ],
+          "foreground": [
+            27,
+            27,
+            29
+          ]
+        },
+        "open": {
+          "background": [
+            244,
+            244,
+            245
+          ],
+          "foreground": [
+            27,
+            27,
+            29
+          ]
+        },
+        "open-unhovered": {
+          "background": [
+            244,
+            244,
+            245
+          ],
+          "foreground": [
+            27,
+            27,
+            29
+          ]
+        },
+        "top_padding_click_kept_menu_open": true,
+        "bottom_padding_click_kept_menu_open": true,
+        "closed": {
+          "background": [
+            236,
+            236,
+            238
+          ],
+          "foreground": [
+            85,
+            85,
+            91
+          ]
+        },
+        "popup": {
+          "first_fill_row": 40,
+          "last_fill_row": 323,
+          "top_left_corner_inset_px": 7,
+          "bottom_edge_rgb": [
+            203,
+            203,
+            207
+          ],
+          "shadow_darkening_below_fill": {
+            "1": [
+              45,
+              45,
+              41
+            ],
+            "3": [
+              39,
+              39,
+              39
+            ],
+            "6": [
+              30,
+              30,
+              30
+            ],
+            "12": [
+              23,
+              23,
+              23
+            ],
+            "18": [
+              17,
+              17,
+              17
+            ],
+            "26": [
+              9,
+              9,
+              9
+            ],
+            "34": [
+              4,
+              4,
+              4
+            ]
+          }
+        }
+      }
+    },
+    "stable_database_unchanged": true
+  },
+  "gpui_repository_fetch_replay": {
+    "requests": [
+      {
+        "path": "/origin.git/info/refs",
+        "authorized": false,
+        "credentials_supplied": false
+      },
+      {
+        "path": "/origin.git/info/refs",
+        "authorized": false,
+        "credentials_supplied": false
+      },
+      {
+        "path": "/origin.git/info/refs",
+        "authorized": false,
+        "credentials_supplied": false
+      },
+      {
+        "path": "/origin.git/info/refs",
+        "authorized": true,
+        "credentials_supplied": true
+      },
+      {
+        "path": "/origin.git/git-upload-pack",
+        "authorized": true,
+        "credentials_supplied": true
+      },
+      {
+        "path": "/origin.git/git-upload-pack",
+        "authorized": true,
+        "credentials_supplied": true
+      }
+    ],
+    "operation_history": "operation history 6:20:24pm atlas fetch succeeded 6:20:16 pm atlas fetch cancelled",
+    "worktree_index_and_beacon_unchanged": true,
+    "behind": 1,
+    "repository_fetch_disabled_without_repo": true,
+    "repository_fetch_prevents_a_second_request_while_busy": true,
+    "keyboard_skips_fetch_while_busy_and_retries_after_cancel": true,
+    "escape_returns_trigger_focus_and_click_outside_dismisses": true,
+    "stable_database_unchanged": true
+  },
+  "gpui_open_menu_portal_replay": {
+    "disabled_delete_does_not_dispatch": true,
+    "enabled_delete_opens_confirmation": true,
+    "cancel_preserves_workspace_names_ids_and_settings": true,
+    "open_menu_portal_live_light_dark_light": true
+  }
+}
