@@ -4682,3 +4682,11 @@ Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试
 删除项在绘制时取色。Linux 的独立 XDG Settings 门户回放保持菜单打开，浅色 → 深色 → 浅色期间图标和文字均随主题更新。禁用时点击无动作，启用后的确认可用 Esc 取消，Workspace 数据不变。双端通过 Workspace AI 入口检查，GPUI 也通过 Repository 的 Auth 取消与重试、忙时禁用、Esc 恢复焦点及点击外部关闭。[打开状态下的主题回放](linux-app-menu-row-spacing/gpui-open-menu-portal.png) · [测量与回放](linux-app-menu-row-spacing/result.json)
 
 Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试通过。
+
+## 第七百零四步 · 应用菜单标题与弹层的横向位置
+
+窗口内四个应用菜单标题统一使用 12 px 字号、两侧各 10 px 内边距，按钮间隔 2 px。Linux X11 在默认浅色下双端对照，Workspace 弹层的填充左缘在英文均为 x=51、简体中文均为 x=55。Repository 在英文均为 x=135、简体中文均为 x=113。File 弹层的左缘仍相差 4 px，继续纳入 File 弹层样式对齐。截图上排为 Tauri，下排为 GPUI，左列为 Workspace，右列为 Repository。[英文](linux-app-menu-trigger-placement/en.png) · [简体中文](linux-app-menu-trigger-placement/zh-CN.png) · [坐标与回放](linux-app-menu-trigger-placement/result.json)
+
+两个语言的四个菜单均通过点击打开及 Esc 关闭。另在 GPUI 回放了 File 的 About 与 General 快捷键、Workspace 切换后的 AI 设置入口，以及 Repository Fetch 的忙时禁用、认证重试与关闭后焦点恢复。
+
+Branch 回放验证 detached HEAD 禁用五项操作，有分支的仓库可打开 PR 预览。Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试通过。

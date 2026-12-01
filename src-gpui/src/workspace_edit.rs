@@ -11,7 +11,7 @@ use gpui_kit::{
     assets::IconName,
     component::{
         Icon, Sizable, WindowExt,
-        button::{Button, ButtonVariants},
+        button::ButtonVariants,
         input::{Copy, Cut, Input, InputEvent, InputState, Paste, Redo, SelectAll, Undo},
         menu::{DropdownMenu, PopupMenuItem},
     },
@@ -197,11 +197,8 @@ pub(crate) fn selected_workspace_item(key: &str, action: impl Action, enabled: b
 
 pub(crate) fn file_menu(focus: &FocusHandle) -> impl IntoElement + use<> {
     let focus = focus.clone();
-    Button::new("file-application-menu")
-        .small()
+    application_menu::title_button("file-application-menu", locale::menu("menus.file"), &focus)
         .ghost()
-        .track_focus(&focus)
-        .label(locale::menu("menus.file"))
         .dropdown_menu(move |menu, _, _| {
             menu.action_context(focus.clone())
                 .item(

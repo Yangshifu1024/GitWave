@@ -108,20 +108,39 @@ impl RenderOnce for MenuTrigger {
         } else {
             cx.theme().secondary_foreground
         };
-        Button::new((ElementId::from(self.id), "trigger"))
-            .small()
-            .custom(
-                ButtonCustomVariant::new(cx)
-                    .foreground(foreground)
-                    .hover_foreground(primary)
-                    .hover(elevated)
-                    .active(elevated),
-            )
-            .open(self.open)
-            .h(px(28.))
-            .track_focus(&self.focus)
-            .label(self.title)
+        title_button(
+            (ElementId::from(self.id), "trigger"),
+            self.title,
+            &self.focus,
+        )
+        .custom(
+            ButtonCustomVariant::new(cx)
+                .foreground(foreground)
+                .hover_foreground(primary)
+                .hover(elevated)
+                .active(elevated),
+        )
+        .open(self.open)
     }
+}
+
+pub(crate) fn title_button(
+    id: impl Into<ElementId>,
+    title: &'static str,
+    focus: &FocusHandle,
+) -> Button {
+    Button::new(id)
+        .small()
+        .h(px(28.))
+        .px(px(10.))
+        .track_focus(focus)
+        .accessibility_label(title)
+        .child(
+            div()
+                .text_size(px(12.))
+                .font_weight(FontWeight::MEDIUM)
+                .child(title),
+        )
 }
 
 fn menu_surface(menu: Entity<PopupMenu>) -> Div {

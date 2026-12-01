@@ -1,13 +1,13 @@
 //! Branch → PR. Drafts a description and reviews a GitHub target.
 //! Creating the pull request waits for an explicit click.
-use crate::{Workbench, locale, native_runtime, ui};
+use crate::{Workbench, application_menu, locale, native_runtime, ui};
 use gitwave_core::application::use_cases::{generate_pr_description, selected_repo_path};
 use gitwave_core::infrastructure::github_pr::{self, Target};
 use gpui_kit::{
     assets::IconName,
     component::{
         Icon, Sizable, WindowExt,
-        button::{Button, ButtonVariants},
+        button::ButtonVariants,
         input::{Input, InputEvent, InputState, Textarea, TextareaState},
         menu::{DropdownMenu, PopupMenuItem},
     },
@@ -81,44 +81,45 @@ pub(crate) fn menu(
     availability: MenuAvailability,
 ) -> impl IntoElement + use<> {
     let focus = focus.clone();
-    Button::new("branch-application-menu")
-        .small()
-        .ghost()
-        .track_focus(&focus)
-        .label(locale::menu("menus.branch"))
-        .dropdown_menu(move |menu, _, _| {
-            menu.action_context(focus.clone())
-                .item(branch_popup(
-                    locale::menu("branch.new.label"),
-                    IconName::GitBranch,
-                    NewBranch,
-                    availability.new_branch,
-                ))
-                .item(branch_popup(
-                    locale::menu("branch.pull.label"),
-                    IconName::ArrowDown,
-                    PullBranch,
-                    availability.sync,
-                ))
-                .item(branch_popup(
-                    locale::menu("branch.push.label"),
-                    IconName::ArrowUp,
-                    PushBranch,
-                    availability.sync,
-                ))
-                .item(branch_popup(
-                    locale::ai_preview("pr"),
-                    IconName::GitPullRequest,
-                    OpenPrPreview,
-                    availability.pr,
-                ))
-                .item(branch_popup(
-                    locale::menu("branch.pr.label"),
-                    IconName::GitPullRequest,
-                    OpenPr,
-                    availability.pr,
-                ))
-        })
+    application_menu::title_button(
+        "branch-application-menu",
+        locale::menu("menus.branch"),
+        &focus,
+    )
+    .ghost()
+    .dropdown_menu(move |menu, _, _| {
+        menu.action_context(focus.clone())
+            .item(branch_popup(
+                locale::menu("branch.new.label"),
+                IconName::GitBranch,
+                NewBranch,
+                availability.new_branch,
+            ))
+            .item(branch_popup(
+                locale::menu("branch.pull.label"),
+                IconName::ArrowDown,
+                PullBranch,
+                availability.sync,
+            ))
+            .item(branch_popup(
+                locale::menu("branch.push.label"),
+                IconName::ArrowUp,
+                PushBranch,
+                availability.sync,
+            ))
+            .item(branch_popup(
+                locale::ai_preview("pr"),
+                IconName::GitPullRequest,
+                OpenPrPreview,
+                availability.pr,
+            ))
+            .item(branch_popup(
+                locale::menu("branch.pr.label"),
+                IconName::GitPullRequest,
+                OpenPr,
+                availability.pr,
+            ))
+    })
 }
 
 fn branch_popup(

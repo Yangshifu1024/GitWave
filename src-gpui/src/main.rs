@@ -804,24 +804,31 @@ impl Render for Workbench {
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .when(!cfg!(target_os = "macos"), |bar| {
-                bar.child(workspace_edit::file_menu(&self.file_action_focus))
-            })
-            .when(self.catalog.editable && !cfg!(target_os = "macos"), |bar| {
-                bar.child(workspace_edit::menu(
-                    &self.workspace_action_focus,
-                    self.workspace.is_some(),
-                    window,
-                    cx,
-                ))
-                .child(repository_add::menu(
-                    &self.repository_action_focus,
-                    self.workspace.is_some(),
-                    active.is_some(),
-                    repository_add::fetch_menu_enabled(active.is_some(), sync_busy),
-                    window,
-                    cx,
-                ))
-                .child(pr_dialog::menu(&self.branch_action_focus, branch_menu))
+                bar.child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(2.))
+                        .child(workspace_edit::file_menu(&self.file_action_focus))
+                        .when(self.catalog.editable, |bar| {
+                            bar.child(workspace_edit::menu(
+                                &self.workspace_action_focus,
+                                self.workspace.is_some(),
+                                window,
+                                cx,
+                            ))
+                            .child(repository_add::menu(
+                                &self.repository_action_focus,
+                                self.workspace.is_some(),
+                                active.is_some(),
+                                repository_add::fetch_menu_enabled(active.is_some(), sync_busy),
+                                window,
+                                cx,
+                            ))
+                            .child(pr_dialog::menu(&self.branch_action_focus, branch_menu))
+                        }),
+                )
             })
             .child(self.workspace_menu(window, cx, compact_toolbar))
             .child(
