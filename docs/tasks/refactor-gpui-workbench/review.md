@@ -2693,3 +2693,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。点 More actions，请求点 (1126, 446)。没有点菜单里的项，然后按 Escape。
 
 结果：菜单三项是 Tag、Cherry-pick、Revert。Escape 后菜单消失，详情仍是 seed，变更文件仍是 README.md。侧栏 main 仍标着 HEAD。`git log -1` 仍是 `eaeb70e seed`。`git tag` 为空。`git reflog show HEAD` 仍是 3 条。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[菜单](linux-more-actions/menu.png) · [关掉之后](linux-more-actions/after.png)
+
+## 第三百八十三步 · 取消 seed 的拣选确认
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History，工作区仍有未提交改动。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。点 More actions，请求点 (1126, 446)，再点 Cherry-pick，请求点 (1070, 532)。点灰色 Cancel，请求点 (448, 458)。没有点蓝色 Cherry-pick。
+
+结果：确认标题是 Cherry-pick eaeb70e?。说明是 Applies "seed" onto the current branch as a new commit (original author preserved). The working copy must be clean.。点 Cancel 后对话框消失，详情仍是 seed。侧栏 main 仍标着 HEAD。`git log -1` 仍是 `eaeb70e seed`。`git reflog show HEAD` 仍是 3 条。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[拣选确认](linux-cherry-pick-cancel/dialog.png) · [取消之后](linux-cherry-pick-cancel/after.png)
