@@ -3,7 +3,8 @@ use crate::{auto_refresh, history::icon, locale, ssh_keys, ui, update_check};
 use gitwave_core::{
     application::use_cases::{
         AppContext, clear_ai_api_key, get_ai_key_status, get_proxy_settings, get_repo_ai_rules,
-        get_workspace, probe_ollama, set_ai_api_key, set_proxy_settings, update_workspace_settings,
+        get_workspace, probe_ollama, set_ai_api_key, set_proxy_settings, set_repo_ai_offline,
+        update_workspace_settings,
     },
     domain::{
         app_settings::{ProxyMode, ProxySettings},
@@ -187,6 +188,11 @@ pub(crate) fn open(
             ai_choice: None,
             ai_offline: false,
             ai_rules: None,
+            repo_id: None,
+            repo_label: String::new(),
+            repo_offline: false,
+            repo_error: None,
+            repo_write: None,
             ai_loaded: workspace.is_none(),
             ai_error: None,
             ai_saved: false,
@@ -231,6 +237,7 @@ pub(crate) fn open(
                 _ = view.update_in(cx, |view, window, cx| {
                     match result {
                         Ok((found, rules)) => {
+                            view.show_repo_policy(&found);
                             view.show_provider(found.settings, window, cx);
                             view.ai_rules = rules.filter(|text| !text.trim().is_empty());
                             view.ai_loaded = true;
@@ -270,7 +277,10 @@ pub(crate) fn open(
                         if view.updates.read(cx).saving_preference() {
                             return false;
                         }
-                        if view.write.is_some() || view.ai_write.is_some() {
+                        if view.write.is_some()
+                            || view.ai_write.is_some()
+                            || view.repo_write.is_some()
+                        {
                             view.close_on_success = true;
                             false
                         } else {
@@ -317,6 +327,11 @@ struct Settings {
     ai_choice: Option<&'static str>,
     ai_offline: bool,
     ai_rules: Option<String>,
+    repo_id: Option<String>,
+    repo_label: String,
+    repo_offline: bool,
+    repo_error: Option<String>,
+    repo_write: Option<Task<()>>,
     ai_loaded: bool,
     ai_error: Option<String>,
     ai_saved: bool,
@@ -338,6 +353,7 @@ impl Settings {
         if !self.closing
             && self.section == Section::General
             && self.write.is_none()
+            && self.repo_write.is_none()
             && !self.updates.read(cx).saving_preference()
             && self.focus.contains_focused(window, cx)
         {
@@ -418,6 +434,146 @@ impl Settings {
                     }),
             )
             .child(self.updates_section(cx))
+            .when(self.repo_id.is_some(), |section| {
+                let forced = self.repo_offline;
+                let busy = self.repo_write.is_some();
+                section.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(section_heading(format!(
+                            "{} · {}",
+                            text("scoped.offline"),
+                            self.repo_label
+                        )))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .items_start()
+                                .gap_2()
+                                .child(self.policy_choice(
+                                    0,
+                                    text("scoped.inherit"),
+                                    !forced,
+                                    false,
+                                    busy,
+                                    cx,
+                                ))
+                                .child(self.policy_choice(
+                                    1,
+                                    text("scoped.force"),
+                                    forced,
+                                    true,
+                                    busy,
+                                    cx,
+                                )),
+                        )
+                        .child(hint_text(text(repo_policy_key(self.ai_offline, forced))))
+                        .when_some(self.repo_error.clone(), |section, error| {
+                            section.child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(rgb(0xc23d43))
+                                    .child(error),
+                            )
+                        }),
+                )
+            })
+    }
+
+    fn policy_choice(
+        &self,
+        index: usize,
+        label: &'static str,
+        selected: bool,
+        force: bool,
+        busy: bool,
+        cx: &Context<Self>,
+    ) -> gpui_kit::base::Button {
+        gpui_kit::base::Button::new(("repo-offline", index))
+            .disabled(busy || self.repo_id.is_none())
+            .accessibility_label(label)
+            .h(px(28.))
+            .px(px(8.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(rgb(crate::palette::border()))
+            .text_size(px(12.))
+            .text_color(rgb(if selected {
+                crate::palette::accent()
+            } else {
+                crate::palette::text_primary()
+            }))
+            .when(selected, |button| {
+                button.bg(rgb(crate::palette::selection()))
+            })
+            .child(label)
+            .on_click(cx.listener(move |view, _, window, cx| {
+                view.set_repo_offline(force, window, cx);
+            }))
+    }
+
+    fn show_repo_policy(&mut self, workspace: &gitwave_core::domain::workspace::Workspace) {
+        let repo = workspace
+            .last_active_repo_id
+            .as_deref()
+            .and_then(|id| workspace.repos.iter().find(|repo| repo.id == id));
+        let Some(repo) = repo else {
+            self.repo_id = None;
+            self.repo_label.clear();
+            self.repo_offline = false;
+            return;
+        };
+        self.repo_id = Some(repo.id.clone());
+        self.repo_label = repo
+            .nickname
+            .clone()
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| repo.path.clone());
+        self.repo_offline = repo
+            .settings_override
+            .as_ref()
+            .is_some_and(|settings| settings.ai_offline);
+    }
+
+    fn set_repo_offline(&mut self, offline: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.repo_write.is_some() || self.repo_offline == offline {
+            return;
+        }
+        let Some(workspace_id) = self.workspace_id.clone() else {
+            return;
+        };
+        let Some(repo_id) = self.repo_id.clone() else {
+            return;
+        };
+        self.repo_error = None;
+        let core = self.core.clone();
+        self.repo_write = Some(cx.spawn_in(window, async move |view, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { set_repo_ai_offline(&core, &workspace_id, &repo_id, offline) })
+                .await;
+            _ = view.update_in(cx, |view, window, cx| {
+                view.repo_write = None;
+                let succeeded = result.is_ok();
+                match result {
+                    Ok(()) => view.repo_offline = offline,
+                    Err(error) => view.repo_error = Some(locale::app_error(&error)),
+                }
+                let still_busy = view.write.is_some()
+                    || view.ai_write.is_some()
+                    || view.repo_write.is_some()
+                    || view.updates.read(cx).saving_preference();
+                if take_close_when_idle(still_busy, succeeded, &mut view.close_on_success) {
+                    view.closing = true;
+                    window.close_dialog(cx);
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
     }
 
     fn updates_section(&self, cx: &Context<Self>) -> impl IntoElement {
@@ -596,6 +752,7 @@ impl Settings {
                 }
                 let still_busy = view.write.is_some()
                     || view.ai_write.is_some()
+                    || view.repo_write.is_some()
                     || view.updates.read(cx).saving_preference();
                 if take_close_when_idle(still_busy, succeeded, &mut view.close_on_success) {
                     view.closing = true;
@@ -725,6 +882,7 @@ impl Settings {
                 }
                 let still_busy = view.write.is_some()
                     || view.ai_write.is_some()
+                    || view.repo_write.is_some()
                     || view.updates.read(cx).saving_preference();
                 if take_close_when_idle(still_busy, succeeded, &mut view.close_on_success) {
                     view.closing = true;
@@ -776,6 +934,7 @@ impl Settings {
                 }
                 let still_busy = view.write.is_some()
                     || view.ai_write.is_some()
+                    || view.repo_write.is_some()
                     || view.updates.read(cx).saving_preference();
                 if take_close_when_idle(still_busy, succeeded, &mut view.close_on_success) {
                     view.closing = true;
@@ -929,6 +1088,7 @@ impl Settings {
                 }
                 let still_busy = view.write.is_some()
                     || view.ai_write.is_some()
+                    || view.repo_write.is_some()
                     || view.updates.read(cx).saving_preference();
                 if take_close_when_idle(still_busy, succeeded, &mut view.close_on_success) {
                     view.closing = true;
@@ -1436,12 +1596,20 @@ impl Render for Settings {
     }
 }
 
-fn section_heading(text: &'static str) -> Div {
+fn repo_policy_key(workspace_offline: bool, repo_forced: bool) -> &'static str {
+    if workspace_offline || repo_forced {
+        "scoped.local"
+    } else {
+        "scoped.online"
+    }
+}
+
+fn section_heading(text: impl Into<SharedString>) -> Div {
     div()
         .text_size(px(12.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(rgb(crate::palette::text_muted()))
-        .child(text)
+        .child(text.into())
 }
 
 fn hint_text(text: impl Into<SharedString>) -> Div {
@@ -1479,7 +1647,7 @@ fn repo_rules_notice(rules: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{key_status_current, repo_rules_notice, take_close_when_idle};
+    use super::{key_status_current, repo_policy_key, repo_rules_notice, take_close_when_idle};
 
     #[test]
     fn a_busy_or_failed_write_keeps_the_close_request() {
@@ -1508,5 +1676,13 @@ mod tests {
         assert!(notice.contains(".gitwave/AI.md"));
         assert!(notice.contains('5'));
         assert!(!notice.contains("hello"));
+    }
+
+    #[test]
+    fn a_repo_force_makes_the_effective_policy_offline() {
+        assert_eq!(repo_policy_key(false, false), "scoped.online");
+        assert_eq!(repo_policy_key(false, true), "scoped.local");
+        assert_eq!(repo_policy_key(true, false), "scoped.local");
+        assert_eq!(repo_policy_key(true, true), "scoped.local");
     }
 }

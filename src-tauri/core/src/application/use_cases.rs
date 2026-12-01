@@ -403,6 +403,18 @@ pub fn set_active_repo(
         .set_active_repo(&workspace_id, repo_id.as_deref())
 }
 
+pub fn set_repo_ai_offline(
+    ctx: &AppContext,
+    workspace_id: &str,
+    repo_id: &str,
+    offline: bool,
+) -> Result<()> {
+    ctx.workspaces
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .set_repo_offline(workspace_id, repo_id, offline)
+}
+
 // ─── Repo use cases (Sprint 2) ──────────────────────────────────────────────
 
 pub fn init_repo(ctx: &AppContext, workspace_id: String, path: String) -> Result<RepoRef> {

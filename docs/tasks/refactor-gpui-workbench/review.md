@@ -3449,3 +3449,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：原版 AI provider 页在仓库有 `.gitwave/AI.md` 时，在顶部说明这些规则会附加到每个提示词，并给出字符数。GPUI 之前不读这个文件。Linux 上给回放仓库临时写了 `Replay rules stay local.`，打开 Settings → AI provider。没有点保存，也没有改服务商。
 
 结果：说明是 Per-repo AI rules active — .gitwave/AI.md (24 chars) is appended to every AI prompt for the active repo。空白内容不显示。读取规则失败不会挡住服务商设置。截图在 `linux-ai-rules/notice.png`。当时侧栏是 4 changed，因为这个未跟踪目录还在。测完删掉 `.gitwave/`，状态回到 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。档案仍是 `{"prompt_templates":{}}`。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`。没有回复 Bugbot。
+
+## 第五百零九步 · 可以按仓库强制离线 AI，再改回继承
+
+场景：原版 General 里可以对当前仓库单独要求离线 AI，写入仓库的 `settings_override_json`，不改工作区档案。GPUI 之前没有这个入口。Linux 上打开 Settings → General，当前仓库是 seed。点 Require offline AI。没有点 Check for updates。然后再点 Use workspace setting。
+
+结果：强制之后覆盖是 `ai_offline: true`，下面写 Effective policy: offline AI only。工作区 `settings_json` 仍是 `{"prompt_templates":{}}`。改回继承后，覆盖列是 NULL，策略回到 Effective policy: workspace provider settings。工作区已经离线，或仓库被强制离线，生效策略都是仅离线。截图在 `linux-repo-offline/inherit.png`、`forced.png`、`cleared.png`。回放仓库 HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是原来的三行。没有回复 Bugbot。
