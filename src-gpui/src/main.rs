@@ -1191,6 +1191,7 @@ fn main() -> Result<()> {
                 .appearance("gitwave.palette-shortcut")
                 .map(str::to_owned);
             gpui_kit::init(cx);
+            application_menu::init(cx);
             branch_metadata::init(cx);
             branch_switch::init(cx);
             conflicts::init(cx);

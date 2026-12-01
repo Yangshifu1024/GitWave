@@ -4754,3 +4754,11 @@ Linux X11 默认浅色英文下，鼠标打开 File 并移到菜单外，按 Dow
 五组场景中，Tab 后弹层在两端都保持打开。直接按 Enter 后，Tauri 仍显示 File，GPUI 回到工作台。经 Escape → Enter 重开，再按 Down → Enter，本轮两次 Tauri 回放打开 About，GPUI 打开 Settings。先前的连续回放中 Tauri 的重开和触发结果曾变化，后续需继续检查焦点目标与打开方式。Kit 的 PopupMenu 共用当前项来绘制高亮和派发动作，本次只记录差异，交接表 U1 仍待对齐。
 
 Linux `make check` 通过。
+
+## 第七百一十三步 · 应用菜单的悬停与键盘目标
+
+标题栏的四个应用菜单继续使用 GPUI Kit 的 Popover，菜单行独立跟踪鼠标悬停和键盘目标。鼠标打开 File 后移出菜单，按 Down 时底色不变，随后 Enter 关闭菜单并回到工作台。鼠标停在 Settings 时，Down 将键盘目标移到 About，底色留在 Settings，Enter 打开 About。Escape → Enter 重开后，再按 Down → Enter 也打开 About。这三条路径与 Linux 上的 Tauri v0.12.2 对照一致。键盘目标作为活动项提供给辅助技术。[前后对照](linux-app-menu-keyboard-alignment/comparison.png) · [测量与回放](linux-app-menu-keyboard-alignment/result.json)
+
+GPUI 通过四菜单悬停切换、Escape 后回到标题、快速重开、外部点击关闭，以及 Repository Fetch 无仓库时禁用、忙时跳过、认证取消和键盘重试回归。File 的鼠标打开 → Tab → Enter 路径仍有差异，Tauri 保持菜单打开，GPUI 关闭。悬停填充的水平范围在中心行仍是 Tauri x=23–180、GPUI x=17–186，继续纳入 U1。
+
+Linux `make check`、GPUI 调试构建、格式检查、Clippy 和 130 项 GPUI 测试通过。
