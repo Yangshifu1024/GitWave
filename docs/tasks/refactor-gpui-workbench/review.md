@@ -4143,3 +4143,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上右键 linked 页签，请求点 (100, 40)。点 Remove，请求点 (150, 234)。没有点红色 Remove，也没有点 Move Left，按 Escape。
 
 结果：菜单标题是 linked。Move Left 最深是 (27, 27, 29)，Move Right 最深是 (136, 136, 137)，Relink... 是深色，Remove 是红色 (255, 55, 55)。对话框标题是 Remove "linked"?。路径是 `/tmp/gw-wt-out/linked`。说明是 Removes the workspace reference.，以及 The local directory and its .git/ folder are not touched.。按钮是 Cancel 和红色 Remove，红色 (255, 56, 60) 在 y437 到 y464、x494 到 x821。Escape 后对话框消失，页签仍是 seed 和 linked。档案里 `r-18ece9fe86ad1ad7` 仍是 missing、位置 1，路径仍是 `/tmp/gw-wt-out/linked`，`missing_at` 仍是 1796099843。`repo-replay` 仍是 active、位置 0。`last_active_repo_id` 仍是 `repo-replay`，`updated_at` 仍是 1796119496。`workspace_history` 仍是 visit 7、`ws-replay`、`repo-replay`。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是 main、recovery-eaeb70e、replay-wt。HEAD 的 reflog 第一条仍是 `eaeb70e`。`origin/main` 仍是 `1f49f4e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。`git submodule status` 仍是 `e0ded9d` 的 vendor/replay。截图在 `linux-missing-remove-cancel/menu.png`、`dialog.png` 和 `after.png`。没有点红色 Remove，也没有点 Move Left。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第六百二十四步 · 取消添加远端
+
+场景：Linux 上右键收起的 Remotes，请求点 (40, 632)。菜单出来后按 Tab，再按 Enter。没有输入名称或地址，没有点 Add，按 Escape。
+
+结果：菜单只有 Add remote。对话框标题是 Add remote。名称框占位符是 name (e.g. origin)，地址框占位符是 URL (https:// or git@…)。两个框都是空的。Add 是浅色 (136, 194, 246)，在 y424 到 y451、x523 到 x821，不是实心蓝。Escape 后对话框消失，Remotes 仍收着。`git remote -v` 仍只有 origin，取和推都是 `/tmp/gw-fetch-origin`。FETCH_HEAD 仍是 `1f49f4e` 的 main 和 `eaeb70e` 的 replay-wt，两条都是 not-for-merge。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是 main、recovery-eaeb70e、replay-wt。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。`git submodule status` 仍是 `e0ded9d` 的 vendor/replay。截图在 `linux-add-remote-cancel/menu.png`、`dialog.png` 和 `after.png`。没有点 Add，也没有获取。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
