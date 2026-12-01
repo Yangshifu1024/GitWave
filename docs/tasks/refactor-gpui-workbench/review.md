@@ -2525,3 +2525,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：在 `/tmp/gw-wt-repo` 上从 `eaeb70e` 建出本地分支 `f1-push`，并加上远端 `f1-sink`，地址是空的裸仓库 `/tmp/gw-f1-push-sink`。原来的 origin 还指着 `/tmp/gw-fetch-origin`。HEAD 仍是 main。右键 `f1-push`，请求点 (70, 289)。点 Push…，请求点 (140, 403)。子菜单里点 f1-sink，请求点 (280, 407)，没有点 origin。确认框出来后点 Push，请求点 (672, 438)。测完删掉 `f1-push`、远端 `f1-sink` 和那个裸仓库。
 
 结果：两个远端时菜单写的是 Push…，子菜单先列出 f1-sink，下面才是 origin。确认框标题是 Push，正文是 Push local branch "f1-push" to "f1-sink"?。点下去对话框关掉，状态栏是 Pushed f1-push to f1-sink。裸仓库的 `refs/heads/f1-push` 是 `eaeb70e`。origin 仍是 main `1f49f4e` 和 replay-wt `eaeb70e`，没有 `f1-push`。HEAD 仍是 `eaeb70e`，最近提交仍是 seed，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。删掉之后远端只剩 origin，分支回到 main、recovery-eaeb70e、replay-wt。没有点 Interactive rebase。[菜单](linux-branch-push/menu.png) · [子菜单](linux-branch-push/submenu.png) · [确认](linux-branch-push/dialog.png) · [推送之后](linux-branch-push/done.png)
+
+## 第三百五十五步 · 交互式变基在空列表和脏工作区上停住
+
+场景：在 `/tmp/gw-wt-repo` 上用 `commit-tree` 从 `eaeb70e` 的树做出提交 `71fcf06`，挂到本地分支 `f1-irebase`。它是当前 main 的子提交。没有改索引，也没有切换分支。工作区仍是 3 个未提交文件。右键 `f1-irebase`，请求点 (70, 289)。点 Interactive rebase，请求点 (160, 760)。对话框出来后点浅色的 Start rebase，请求点 (876, 469)。没有点 Cancel 以外的确认，也没有点 Push。测完执行 `git branch -D f1-irebase`。
+
+结果：对话框标题是 Interactive rebase onto f1-irebase。说明是 Drag to reorder. Actions: pick / reword / edit / squash / fixup / drop. Does not auto-push。红字是 Working copy has 3 uncommitted files — commit or stash before rebasing。因为 main 是这条分支的祖先，待重放的提交是空的，正文还有 Already up to date with f1-irebase。Start rebase 是浅色 (136, 194, 246)。点下去对话框还在。没有 `.git/rebase-merge` 或 `.git/rebase-apply`。HEAD 仍是 `eaeb70e`，最近提交仍是 seed，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。删掉分支后列表回到 main、recovery-eaeb70e、replay-wt。[菜单](linux-branch-irebase/menu.png) · [对话框](linux-branch-irebase/dialog.png) · [点 Start rebase 之后](linux-branch-irebase/clicked.png)
