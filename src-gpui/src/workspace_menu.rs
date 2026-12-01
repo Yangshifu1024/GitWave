@@ -7,6 +7,17 @@ use gpui_kit::{base::Popup, prelude::*, *};
 use std::time::{Duration, Instant};
 
 const MENU_CONTEXT: &str = "GitWaveWorkspaceMenu";
+const MENU_HEADER_HEIGHT: f32 = 31.;
+const MENU_ROW_HEIGHT: f32 = 38.;
+/// Top padding, the taller bottom padding, and the top and bottom borders.
+const MENU_CHROME_HEIGHT: f32 = 4. + 9. + 2.;
+
+/// Painted height of the workspace menu. Matches the header, each row, the
+/// padding, and the border, so the card does not grow a scrollbar while the
+/// rows still fit.
+fn menu_content_height(listed: usize) -> f32 {
+    MENU_CHROME_HEIGHT + MENU_HEADER_HEIGHT + MENU_ROW_HEIGHT * listed.max(1) as f32
+}
 pub(super) fn init(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("tab", Unbind("root::Tab".into()), Some(MENU_CONTEXT)),
@@ -272,8 +283,8 @@ impl Workbench {
         let listed = self.menu.rows.len().max(1);
         let max_height = (w.viewport_size().height - px(52.)).max(px(40.));
         // A scrolling flex column collapses to the first workspace and clips
-        // the rest, so they cannot be selected. Size the menu to every row.
-        let full_height = px(70. + 46. * listed as f32);
+        // the rest, so they cannot be selected. Size the menu to its rows.
+        let full_height = px(menu_content_height(listed));
         let menu_height = full_height.min(max_height);
         let mut menu = div()
             .id("workspace-menu")
@@ -380,7 +391,7 @@ impl Workbench {
 
 #[cfg(test)]
 mod tests {
-    use super::matches_query;
+    use super::{matches_query, menu_content_height};
     #[test]
     fn menu_search_ignores_case_and_combines_words_in_a_single_prefix() {
         for (name, query) in [
@@ -394,5 +405,14 @@ mod tests {
                 "{name}: {query}"
             );
         }
+    }
+
+    #[test]
+    fn menu_height_fits_the_painted_rows_before_it_scrolls() {
+        assert_eq!(menu_content_height(1), 84.);
+        assert_eq!(menu_content_height(2), 122.);
+        let cap = 800. - 52.;
+        assert!(menu_content_height(15) <= cap);
+        assert!(menu_content_height(19) > cap);
     }
 }

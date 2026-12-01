@@ -3587,3 +3587,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上给回放仓库临时加上远程 `auth-proof`，地址是 `http://127.0.0.1:8766/repo.git`。本机服务对任何请求返回 401。展开 Remotes，右键 `auth-proof`，点 Fetch。
 
 结果：对话框标题是 Authentication required，说明写着 The remote 'auth-proof' requires authentication。用户名和访问令牌都空着。没有输入，没有点 Save and retry。点 Cancel 后对话框关闭，状态栏写 Cancelled。然后删掉 `auth-proof`。origin 仍是 `/tmp/gw-fetch-origin`，HEAD 仍是 `eaeb70e`，状态仍是原来的三行。Replay 的名字和设置没变。截图在 `linux-fetch-auth/dialog.png` 和 `cancelled.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百三十二步 · 工作区菜单按行数收高
+
+场景：Linux 上新建 `switchproof`，打开工作区菜单。菜单里同时有 `switchproof`（带勾）和 Replay。点 Replay，再点回 `switchproof`，然后删掉它，再点剩下的 Replay。
+
+结果：高度按标题 31、每行 38、留白和边框 46 计算。两个名字的卡片贴着 Replay 结束，不再在下面留出空档。点 Replay 后历史是 seed，选择是 `ws-replay`。删掉 `switchproof` 后再点 Replay，历史又回到 seed。十五行在 800 像素高的窗口里仍放得下，十九行才需要滚动。Replay 的名字和设置没变。回放仓库 origin 仍是 `/tmp/gw-fetch-origin`，HEAD 仍是 `eaeb70e`，状态仍是原来的三行。截图在 `linux-workspace-switch/fitted.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
