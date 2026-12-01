@@ -182,12 +182,21 @@ impl Draft {
                     draft.generating = false;
                     match result {
                         Ok(Ok(outcome)) => {
-                            draft.title.update(cx, |input, cx| {
-                                input.set_value(outcome.title, window, cx);
-                            });
-                            draft.body.update(cx, |input, cx| {
-                                input.set_value(outcome.body, window, cx);
-                            });
+                            let title = draft.title.read(cx).value().to_string();
+                            let body = draft.body.read(cx).value().to_string();
+                            if accept_suggestion(
+                                draft.reviewed.is_some(),
+                                draft.published.is_some(),
+                                &title,
+                                &body,
+                            ) {
+                                draft.title.update(cx, |input, cx| {
+                                    input.set_value(outcome.title, window, cx);
+                                });
+                                draft.body.update(cx, |input, cx| {
+                                    input.set_value(outcome.body, window, cx);
+                                });
+                            }
                         }
                         Ok(Err(error)) => draft.generate_error = Some(error),
                         Err(error) => draft.generate_error = Some(error.to_string()),
@@ -201,7 +210,7 @@ impl Draft {
     }
 
     fn review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.reviewing || self.publishing {
+        if self.reviewing || self.publishing || self.generating || self.published.is_some() {
             return;
         }
         self.reviewing = true;
@@ -223,6 +232,10 @@ impl Draft {
                         return;
                     }
                     draft.reviewing = false;
+                    if draft.published.is_some() {
+                        cx.notify();
+                        return;
+                    }
                     match result {
                         Ok(target) => {
                             let base = target.base.clone();
@@ -254,11 +267,15 @@ impl Draft {
         let title = self.title.read(cx).value().to_string();
         let body = self.body.read(cx).value().to_string();
         let base = self.base.read(cx).value().to_string();
-        if self.publishing
-            || title.trim().is_empty()
-            || base.trim().is_empty()
-            || base == expected.head
-        {
+        if !can_create_pull_request(
+            true,
+            self.publishing,
+            self.published.is_some(),
+            self.generating,
+            &title,
+            &base,
+            &expected.head,
+        ) {
             return;
         }
         self.publishing = true;
@@ -299,11 +316,17 @@ impl Render for Draft {
             .as_ref()
             .map(|target| target.head.clone())
             .unwrap_or_default();
-        let can_publish = self.reviewed.is_some()
-            && !self.publishing
-            && !title.trim().is_empty()
-            && !base.trim().is_empty()
-            && base != head;
+        let can_publish = can_create_pull_request(
+            self.reviewed.is_some(),
+            self.publishing,
+            self.published.is_some(),
+            self.generating,
+            &title,
+            &base,
+            &head,
+        );
+        let can_review =
+            !self.reviewing && !self.publishing && !self.generating && self.published.is_none();
         div()
             .flex()
             .flex_col()
@@ -315,11 +338,16 @@ impl Render for Draft {
                     .text_color(rgb(crate::palette::text_secondary()))
                     .child(text("description")),
             )
-            .child(Input::new(&self.title).aria_label(text("titleLabel")))
+            .child(
+                Input::new(&self.title)
+                    .aria_label(text("titleLabel"))
+                    .disabled(self.generating),
+            )
             .child(
                 Textarea::new(&self.body)
                     .aria_label(text("descriptionMarkdown"))
-                    .h(px(140.)),
+                    .h(px(140.))
+                    .disabled(self.generating),
             )
             .when(self.generating, |column| {
                 column.child(
@@ -335,38 +363,68 @@ impl Render for Draft {
             .child(div().flex().gap_2().child(ui::button(
                 cx,
                 text("review"),
-                !self.reviewing && !self.publishing,
+                can_review,
                 cx.listener(|draft, _, window, cx| draft.review(window, cx)),
             )))
             .when_some(self.review_error.clone(), |column, error| {
                 column.child(note(error, 0xff383c))
             })
-            .when(self.reviewed.is_some(), |column| {
-                let target = self.reviewed.as_ref().expect("reviewed target");
-                let summary = format!(
-                    "{} · {} ({}) → {}",
-                    target.repository,
-                    target.head,
-                    crate::blame::short_sha(&target.oid),
-                    base
-                );
-                column
-                    .child(note(summary, crate::palette::text_secondary()))
-                    .child(Input::new(&self.base).aria_label(text("base")))
-                    .child(ui::primary(
-                        cx,
-                        ui::button(
+            .when(
+                self.reviewed.is_some() && self.published.is_none(),
+                |column| {
+                    let publishing = self.publishing;
+                    let target = self.reviewed.as_ref().expect("reviewed target");
+                    let summary = format!(
+                        "{} · {} ({}) → {}",
+                        target.repository,
+                        target.head,
+                        crate::blame::short_sha(&target.oid),
+                        base
+                    );
+                    column
+                        .child(note(summary, crate::palette::text_secondary()))
+                        .child(
+                            Input::new(&self.base)
+                                .aria_label(text("base"))
+                                .disabled(publishing),
+                        )
+                        .child(ui::primary(
                             cx,
-                            text("publish"),
-                            can_publish,
-                            cx.listener(|draft, _, window, cx| draft.publish(window, cx)),
-                        ),
-                    ))
-            })
+                            ui::button(
+                                cx,
+                                text("publish"),
+                                can_publish,
+                                cx.listener(|draft, _, window, cx| draft.publish(window, cx)),
+                            ),
+                        ))
+                },
+            )
             .when_some(self.published.clone(), |column, url| {
                 column.child(note(url, crate::palette::text_primary()))
             })
     }
+}
+
+fn accept_suggestion(reviewed: bool, published: bool, title: &str, body: &str) -> bool {
+    !reviewed && !published && title.trim().is_empty() && body.trim().is_empty()
+}
+
+fn can_create_pull_request(
+    reviewed: bool,
+    publishing: bool,
+    published: bool,
+    generating: bool,
+    title: &str,
+    base: &str,
+    head: &str,
+) -> bool {
+    reviewed
+        && !publishing
+        && !published
+        && !generating
+        && !title.trim().is_empty()
+        && !base.trim().is_empty()
+        && base != head
 }
 
 fn note(text: String, color: u32) -> Div {
@@ -375,4 +433,41 @@ fn note(text: String, color: u32) -> Div {
         .line_height(px(16.))
         .text_color(rgb(color))
         .child(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{accept_suggestion, can_create_pull_request};
+
+    #[test]
+    fn a_late_suggestion_does_not_replace_an_edited_reviewed_or_published_draft() {
+        assert!(accept_suggestion(false, false, "", ""));
+        assert!(accept_suggestion(false, false, "  ", "\n"));
+        assert!(!accept_suggestion(false, false, "kept", ""));
+        assert!(!accept_suggestion(false, false, "", "kept"));
+        assert!(!accept_suggestion(true, false, "", ""));
+        assert!(!accept_suggestion(false, true, "", ""));
+    }
+
+    #[test]
+    fn create_stays_off_after_success_and_while_a_suggestion_is_in_flight() {
+        assert!(can_create_pull_request(
+            true, false, false, false, "title", "main", "feature"
+        ));
+        assert!(!can_create_pull_request(
+            true, false, true, false, "title", "main", "feature"
+        ));
+        assert!(!can_create_pull_request(
+            true, true, false, false, "title", "main", "feature"
+        ));
+        assert!(!can_create_pull_request(
+            true, false, false, true, "title", "main", "feature"
+        ));
+        assert!(!can_create_pull_request(
+            true, false, false, false, "title", "feature", "feature"
+        ));
+        assert!(!can_create_pull_request(
+            false, false, false, false, "title", "main", "feature"
+        ));
+    }
 }

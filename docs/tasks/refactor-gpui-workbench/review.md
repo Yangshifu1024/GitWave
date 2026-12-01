@@ -3335,3 +3335,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：原版在提交标题上有 Preview prompt。它先在本机拼好解释这条提交的系统消息和用户消息，关掉就丢掉，不发给服务商。GPUI 的提交标题之前没有这个入口。Linux 上选中 seed，点 Preview prompt，再点 Cancel。
 
 结果：对话框标题是 Preview prompt。系统消息是解释提交的说明，并写着 Always respond in English。用户消息里有提交说明 seed，以及 README.md 的变更。点 Cancel 后对话框关掉。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。这个对话框没有发送按钮。[标题](linux-commit-explain/header.png) · [预览](linux-commit-explain/dialog.png) · [关掉](linux-commit-explain/closed.png)
+
+## 第四百九十步 · 迟到的 PR 说明不盖草稿，创建成功后不能再创建
+
+场景：Bugbot 在 `29ec87c` 上指出两件事。Branch → PR 一开始就生成说明，但标题、正文和 Review 仍能改，返回结果总是写回输入框，包括用户已经改过、核对过或创建成功之后。创建成功后 `published` 记下了地址，创建按钮却还在，再点会再开一个 pull request。原版在生成期间停用这些字段，创建成功后用地址换掉创建按钮。
+
+结果：生成期间标题、正文和 Review 停用。返回的说明只在标题和正文都还是空的、而且尚未核对或创建时写入。创建条件把已创建、正在创建和正在生成都排除。创建成功后不再渲染创建按钮，只留下地址。两条单元测试覆盖空草稿、已改草稿、已核对、已创建，以及创建按钮在成功后和生成期间保持关闭。没有在回放仓库里点 Create on GitHub。`cargo clippy --all-targets -- -D warnings` 通过。
