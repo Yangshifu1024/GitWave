@@ -2417,3 +2417,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：点历史里的 seed，请求点 (400, 165)。右侧 diff 工具栏是 README.md、`+1`、`-0` 和分栏图标。网页这一处是 `text-success` 和 `text-danger`。原来写成 `#16924b` 和 `#d22f48`。浅色 Tide 不改成功色和危险色。没有改提交。
 
 结果：计数在 (1123, 476)–(1155, 484)。12px 文字没有整块纯色。加号平均色的绿：未设置和 Tide 都从 158 变成 208。减号平均色的红：未设置从 225 变成 249，Tide 从 222 变成 249。改前改后只差这一小块。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。文件列表和贮藏详情里的增减数还是旧颜色。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-diff-count/tide-before.png) · [Tide](linux-tide-diff-count/tide-after.png) · [未设置改之前](linux-tide-diff-count/native-before.png) · [未设置](linux-tide-diff-count/native-after.png)
+
+## 第三百三十七步 · 浅色 Tide 的已暂存 A
+
+场景：点 Changes，请求点 (100, 129)。Staged 里有 `.gitmodules` 和 `vendor/replay`，左边各有一个 A。网页这个字母是 `text-status-active`。原来写成 `#22834c`。浅色 Tide 不改成功色。没有点 Stage、Unstage 或 Commit。
+
+结果：两行 A 的实心像素在 x=254–256，y=343 和 y=375。Tide 和未设置调色板原来都是 6 个 `#22834c`，整窗的 `#17c964` 是 0。改成成功色之后，两种调色板都是 6 个 `#17c964`，`#22834c` 变成 0。改前改后只差 (252, 337)–(259, 377)。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。未暂存的 `?`、修改的 M、删除的 D 还是旧颜色。文件名旁边的增减数这次没有出现。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-added-letter/tide-before.png) · [Tide](linux-tide-added-letter/tide-after.png) · [未设置改之前](linux-tide-added-letter/native-before.png) · [未设置](linux-tide-added-letter/native-after.png)

@@ -2566,7 +2566,8 @@ impl RepoView {
                 )
                 .replace("{{path}}", &file.path);
                 let (letter, tint) = match file.kind {
-                    FileStatusKind::Added => ("A", 0x22834c),
+                    // Web `text-status-active`. Light success stays #17c964.
+                    FileStatusKind::Added => ("A", 0x17c964),
                     FileStatusKind::Modified => ("M", 0xa96b12),
                     FileStatusKind::Deleted => ("D", 0xc53e51),
                     FileStatusKind::Renamed => ("R", 0x158c93),
