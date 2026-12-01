@@ -4904,3 +4904,17 @@ Linux `make check`、GPUI Clippy 和 132 项原生测试通过。
 在 Rust 测试中固化了拒绝后保留旧包、成功后保留权限的检查。这个回放覆盖签名验证、整包替换和重新打开，正式发行签名、应用内 HTTPS 下载与重启按钮仍待验收。
 
 Linux `make check`、GPUI Clippy 和 132 项原生测试通过。
+
+## 第七百三十步 · P2 回放 AppImage HTTPS 下载
+
+在本地 HTTPS 服务上用上一步的真实 CI AppImage 和临时签名，执行 GPUI 下载及替换逻辑。未信任的 TLS 证书、HTTP 404 和包内容篡改均被拒绝，三次失败后安装路径里的旧包字节保持原样。使用测试 CA、正确的签名和完整包后，整包经 HTTPS 下载并成功替换。重新打开已替换的 AppImage，隔离 X11 启动和 SQLite `quick_check` 均通过。
+
+回放直接调用 GPUI 下载逻辑，测试客户端仅信任本地 CA。正式 GitHub 更新端点、发行私钥对应的签名产物和界面重启按钮仍待验收。
+
+Linux `make check`、GPUI Clippy 和 132 项原生测试通过。
+
+## 第七百三十一步 · P2 Linux arm64 原生候选通过
+
+`951892cd` 的 `ubuntu-24.04-arm` 任务通过锁定依赖的 release 构建，生成 `gitwave-gpui-preview_0.12.2~gpui1_arm64.deb` 和 `GitWave-GPUI-Preview-0.12.2-gpui1-aarch64.AppImage`。两个包分别在隔离 X11 中打开预览窗口并通过 SQLite `quick_check`。AppImage 的构建步骤也验证了上游 Type 2 runtime 的签名。[arm64 任务](https://github.com/Yangshifu1024/GitWave/actions/runs/46771046777/job/143084320601)
+
+归档 `15552766829` 为 56,061,358 字节。上传日志与 GitHub API 显示相同的 SHA-256 `b741b01e9d3c6177e8f7c440ab1710cfff30c9d9ff9c5b4bec99a1885a5313f2`。ZIP 超出工作区 32 MiB 单文件传输上限，本地未解包。该轮验收覆盖 `951892cd` 的原生构建和分发，签名自更新是后续候选中的改动。[归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46771046777/artifacts/15552766829)

@@ -41,16 +41,29 @@ impl Update {
     }
 
     pub(crate) async fn install(self, version: Version, destination: PathBuf) -> Result<PathBuf> {
-        let installed = executable_metadata(&destination)?;
-        let parent = destination.parent().context("Missing AppImage directory")?;
         let key = crate::about::release_config()["plugins"]["updater"]["pubkey"]
             .as_str()
             .context("Missing GitWave release verification key")?;
-        let mut staged = tempfile::NamedTempFile::new_in(parent)?;
-        let mut response = reqwest::Client::builder()
+        let client = reqwest::Client::builder()
             .https_only(true)
             .timeout(Duration::from_secs(180))
-            .build()?
+            .build()?;
+        self.download_and_replace(&client, key, &version, &destination)
+            .await?;
+        Ok(destination)
+    }
+
+    async fn download_and_replace(
+        &self,
+        client: &reqwest::Client,
+        key: &str,
+        version: &Version,
+        destination: &Path,
+    ) -> Result<()> {
+        let installed = executable_metadata(destination)?;
+        let parent = destination.parent().context("Missing AppImage directory")?;
+        let mut staged = tempfile::NamedTempFile::new_in(parent)?;
+        let mut response = client
             .get(&self.url)
             .send()
             .await
@@ -66,8 +79,7 @@ impl Update {
             ensure!(size <= MAX_APPIMAGE_BYTES, "AppImage update is too large");
             staged.write_all(&chunk)?;
         }
-        self.replace_download(staged, &destination, &installed, key, &version)?;
-        Ok(destination)
+        self.replace_download(staged, destination, &installed, key, version)
     }
 
     fn replace_download(
