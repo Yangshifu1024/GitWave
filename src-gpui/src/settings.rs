@@ -2,8 +2,8 @@
 use crate::{auto_refresh, history::icon, locale, ssh_keys, ui, update_check};
 use gitwave_core::{
     application::use_cases::{
-        AppContext, clear_ai_api_key, get_ai_key_status, get_proxy_settings, get_workspace,
-        probe_ollama, set_ai_api_key, set_proxy_settings, update_workspace_settings,
+        AppContext, clear_ai_api_key, get_ai_key_status, get_proxy_settings, get_repo_ai_rules,
+        get_workspace, probe_ollama, set_ai_api_key, set_proxy_settings, update_workspace_settings,
     },
     domain::{
         app_settings::{ProxyMode, ProxySettings},
@@ -186,6 +186,7 @@ pub(crate) fn open(
             failover: Vec::new(),
             ai_choice: None,
             ai_offline: false,
+            ai_rules: None,
             ai_loaded: workspace.is_none(),
             ai_error: None,
             ai_saved: false,
@@ -217,16 +218,21 @@ pub(crate) fn open(
         .detach();
     });
     if let Some((id, _)) = workspace {
-        let load_ai = cx
-            .background_executor()
-            .spawn(async move { get_workspace(&ai_core, id) });
+        let rules_core = ai_core.clone();
+        let rules_id = id.clone();
+        let load_ai = cx.background_executor().spawn(async move {
+            let found = get_workspace(&ai_core, id);
+            let rules = get_repo_ai_rules(&rules_core, &rules_id).ok().flatten();
+            found.map(|found| (found, rules))
+        });
         settings.update(cx, |_, cx| {
             cx.spawn_in(window, async move |view, cx| {
                 let result = load_ai.await;
                 _ = view.update_in(cx, |view, window, cx| {
                     match result {
-                        Ok(found) => {
+                        Ok((found, rules)) => {
                             view.show_provider(found.settings, window, cx);
+                            view.ai_rules = rules.filter(|text| !text.trim().is_empty());
                             view.ai_loaded = true;
                         }
                         Err(error) => view.ai_error = Some(locale::app_error(&error)),
@@ -310,6 +316,7 @@ struct Settings {
     failover: Vec<FailoverDraft>,
     ai_choice: Option<&'static str>,
     ai_offline: bool,
+    ai_rules: Option<String>,
     ai_loaded: bool,
     ai_error: Option<String>,
     ai_saved: bool,
@@ -1084,6 +1091,10 @@ impl Settings {
                     .text_color(rgb(crate::palette::text_secondary()))
                     .child(locale::ai("description")),
             )
+            .when_some(
+                self.ai_rules.as_deref().and_then(repo_rules_notice),
+                |section, notice| section.child(hint_text(notice)),
+            )
             .child(
                 div()
                     .flex()
@@ -1452,9 +1463,23 @@ fn key_status_current(epoch: u64, expected: u64, choice: Option<&str>, queried: 
     epoch == expected && crate::ai_settings::key_provider(choice) == Some(queried)
 }
 
+fn repo_rules_notice(rules: &str) -> Option<String> {
+    let trimmed = rules.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let chars = trimmed.chars().count();
+    Some(format!(
+        "{}{}{}",
+        locale::ai("repoRules.prefix"),
+        ".gitwave/AI.md",
+        locale::ai("repoRules.suffix").replace("{{chars}}", &chars.to_string()),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{key_status_current, take_close_when_idle};
+    use super::{key_status_current, repo_rules_notice, take_close_when_idle};
 
     #[test]
     fn a_busy_or_failed_write_keeps_the_close_request() {
@@ -1474,5 +1499,14 @@ mod tests {
         assert!(!key_status_current(2, 2, Some("anthropic"), "openai"));
         assert!(!key_status_current(2, 2, Some("ollama"), "openai"));
         assert!(!key_status_current(2, 2, None, "anthropic"));
+    }
+
+    #[test]
+    fn a_blank_rules_file_has_no_notice_and_text_is_counted() {
+        assert!(repo_rules_notice(" \n ").is_none());
+        let notice = repo_rules_notice("  hello  ").expect("notice");
+        assert!(notice.contains(".gitwave/AI.md"));
+        assert!(notice.contains('5'));
+        assert!(!notice.contains("hello"));
     }
 }

@@ -3443,3 +3443,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：AI provider 页上的 Offline mode 之前只在单测里跟着服务商一起写入，桌面没有单独点过。Linux 上打开 Settings → AI provider，滚到这个开关，勾上后点 Save。没有改主服务商，没有点 Add fallback，也没有输入密钥。然后再取消勾选并保存。
 
 结果：勾上后圆点变成蓝色，档案里 `ai_offline` 是 true，`ai_provider` 仍是 null。取消勾选后圆点是空的，再保存 `ai_offline` 是 false，服务商仍是空。截图在 `linux-ai-offline/checked.png`、`saved.png`、`cleared.png`。测完把 Replay 的 `settings_json` 写回 `{"prompt_templates":{}}`。回放仓库 HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`。没有回复 Bugbot。
+
+## 第五百零八步 · 设置页显示当前仓库的 AI 规则
+
+场景：原版 AI provider 页在仓库有 `.gitwave/AI.md` 时，在顶部说明这些规则会附加到每个提示词，并给出字符数。GPUI 之前不读这个文件。Linux 上给回放仓库临时写了 `Replay rules stay local.`，打开 Settings → AI provider。没有点保存，也没有改服务商。
+
+结果：说明是 Per-repo AI rules active — .gitwave/AI.md (24 chars) is appended to every AI prompt for the active repo。空白内容不显示。读取规则失败不会挡住服务商设置。截图在 `linux-ai-rules/notice.png`。当时侧栏是 4 changed，因为这个未跟踪目录还在。测完删掉 `.gitwave/`，状态回到 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。档案仍是 `{"prompt_templates":{}}`。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`。没有回复 Bugbot。
