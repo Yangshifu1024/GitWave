@@ -326,12 +326,14 @@ pub fn viewer_with_notice(
         })
         .child(
             div()
-                .text_color(rgb(0x16924b))
+                // Web `text-success`. Light success stays #17c964.
+                .text_color(rgb(0x17c964))
                 .child(format!("+{}", preview.additions)),
         )
         .child(
             div()
-                .text_color(rgb(0xd22f48))
+                // Web `text-danger`. Light danger stays #ff383c.
+                .text_color(rgb(0xff383c))
                 .child(format!("-{}", preview.deletions)),
         )
         .child(

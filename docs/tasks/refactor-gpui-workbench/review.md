@@ -2411,3 +2411,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：点 Repository，请求点 (180, 12)，再点 LFS，请求点 (160, 168)。对话框写着 Git LFS，下面一行是 “LFS filters are wired into this repository”。网页这一处是 `text-success`。原来写成 `#1f7a3a`。浅色 Tide 不改成功色。没有点 Track，也没有改 `.gitattributes`。
 
 结果：说明在 (399, 356)–(606, 367)。12px 文字没有整块纯色，整窗的 `#1f7a3a` 和 `#17c964` 都是 0。绿字平均色：未设置调色板从 (81, 142, 100) 变成 (102, 206, 140)，Tide 从 (80, 142, 99) 变成 (101, 206, 140)。G 不低于 180 的像素原来是 0，改后未设置是 288，Tide 是 291。改前改后只差这一行。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-lfs-note/tide-before.png) · [Tide](linux-tide-lfs-note/tide-after.png) · [未设置改之前](linux-tide-lfs-note/native-before.png) · [未设置](linux-tide-lfs-note/native-after.png)
+
+## 第三百三十六步 · 浅色 Tide 的历史 diff 增减计数
+
+场景：点历史里的 seed，请求点 (400, 165)。右侧 diff 工具栏是 README.md、`+1`、`-0` 和分栏图标。网页这一处是 `text-success` 和 `text-danger`。原来写成 `#16924b` 和 `#d22f48`。浅色 Tide 不改成功色和危险色。没有改提交。
+
+结果：计数在 (1123, 476)–(1155, 484)。12px 文字没有整块纯色。加号平均色的绿：未设置和 Tide 都从 158 变成 208。减号平均色的红：未设置从 225 变成 249，Tide 从 222 变成 249。改前改后只差这一小块。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。文件列表和贮藏详情里的增减数还是旧颜色。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-diff-count/tide-before.png) · [Tide](linux-tide-diff-count/tide-after.png) · [未设置改之前](linux-tide-diff-count/native-before.png) · [未设置](linux-tide-diff-count/native-after.png)
