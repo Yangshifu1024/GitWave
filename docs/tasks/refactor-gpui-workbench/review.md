@@ -4125,3 +4125,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 Workspace，请求点 (105, 27)。点 Export，请求点 (80, 116)。没有改路径，没有点蓝色 Export，按 Escape。
 
 结果：对话框标题是 Export workspace。说明是 Writes a .gitwave-workspace.json with the workspace name and repo paths. API keys are never included.。路径框预填 `Replay.gitwave-workspace.json`。按钮是 Cancel 和蓝色 Export，蓝色在 y434 到 y461、x494 到 x821。Escape 后对话框消失。磁盘上没有 `Replay.gitwave-workspace.json`。档案里 `ws-replay` 的名字仍是 Replay，`updated_at` 仍是 1796119496，`last_active_repo_id` 仍是 `repo-replay`。两条仓库还在。`workspace_history` 仍是 visit 7、`ws-replay`、`repo-replay`。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是 main、recovery-eaeb70e、replay-wt。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。`git submodule status` 仍是 `e0ded9d` 的 vendor/replay。截图在 `linux-workspace-export-cancel/menu.png`、`dialog.png` 和 `after.png`。没有点蓝色 Export。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第六百二十一步 · 取消导入工作区
+
+场景：Linux 上点 Workspace，请求点 (105, 27)。点 Import，请求点 (78, 144)。路径框留空，没有点 Import，按 Escape。
+
+结果：对话框标题是 Import workspace。说明是 Reads a .gitwave-workspace.json, creates a new workspace and re-adds repos that exist on disk.。路径框是空的，占位符是 source .gitwave-workspace.json path。Import 是浅色 (136, 194, 246)，在 y434 到 y461、x494 到 x821，不是实心 (4, 133, 247)。Escape 后对话框消失。档案里仍只有 `ws-replay`，名字仍是 Replay，`updated_at` 仍是 1796119496，`last_active_repo_id` 仍是 `repo-replay`。两条仓库还在。`workspace_history` 仍是 visit 7、`ws-replay`、`repo-replay`。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是 main、recovery-eaeb70e、replay-wt。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。`git submodule status` 仍是 `e0ded9d` 的 vendor/replay。截图在 `linux-workspace-import-cancel/menu.png`、`dialog.png` 和 `after.png`。没有输入路径，也没有点 Import。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
