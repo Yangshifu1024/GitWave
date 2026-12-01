@@ -4061,3 +4061,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点侧栏 `recovery-eaeb70e`，请求点 (80, 320)。再按 Shift+F10。按 Tab，再按七次向下键，再按 Enter。没有点 Checkout、Delete、Merge 或 Rebase。
 
 结果：菜单关掉。状态栏写着 Copied to clipboard。X11 剪贴板是 `recovery-eaeb70e`。侧栏这一行还在，main 仍标着 HEAD。HEAD 仍是 main 的 `eaeb70e`，最近提交仍是 seed。本地分支仍是 main、recovery-eaeb70e、replay-wt。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。截图在 `linux-branch-copy-key/before.png`、`menu.png` 和 `copied.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第六百一十一步 · 取消停用子模块
+
+场景：Linux 上点侧栏 `vendor/replay` 的 Deinit，请求点 (194, 568)。没有点红色的 Deinit。按 Escape。
+
+结果：对话框标题是 Deinit submodule vendor/replay?。说明写着会从 `.git/config` 去掉登记，检出不动，`.gitmodules` 里的条目还在，要再 Init 才恢复。红色 Deinit 在 y423 到 y450。Escape 之后红色按钮消失。`git config --get submodule.vendor/replay.url` 仍是 `file:///tmp/gw-sub-src`。`git submodule status` 仍是 `e0ded9d` 的 vendor/replay。关掉之后历史详情写成 No commit selected，x320 上没有选中行的蓝色。侧栏 main 仍标着 HEAD。HEAD 仍是 main 的 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。截图在 `linux-submodule-deinit-cancel/dialog.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
