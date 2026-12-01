@@ -1,7 +1,10 @@
 //! Application-wide settings for the native preview.
 use crate::{auto_refresh, history::icon, locale, ssh_keys, ui, update_check};
 use gitwave_core::{
-    application::use_cases::{AppContext, get_proxy_settings, set_proxy_settings},
+    application::use_cases::{
+        AppContext, get_proxy_settings, get_workspace, set_proxy_settings,
+        update_workspace_settings,
+    },
     domain::{
         app_settings::{ProxyMode, ProxySettings},
         error::AppError,
@@ -38,6 +41,7 @@ enum Section {
     General,
     Network,
     Ssh,
+    Ai,
 }
 
 fn text(key: &str) -> &'static str {
@@ -48,6 +52,7 @@ pub(crate) fn open(
     core: AppContext,
     auto_refresh: Entity<auto_refresh::State>,
     updates: Entity<update_check::State>,
+    workspace: Option<(String, String)>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -57,6 +62,7 @@ pub(crate) fn open(
     let input =
         cx.new(|cx| InputState::new(window, cx).placeholder(text("network.manualUrlPlaceholder")));
     let read_core = core.clone();
+    let ai_core = core.clone();
     let interval_minutes = auto_refresh.read(cx).current.minutes;
     let interval = cx.new(|cx| {
         let mut input = InputState::new(window, cx);
@@ -66,6 +72,8 @@ pub(crate) fn open(
     let load = cx
         .background_executor()
         .spawn(async move { get_proxy_settings(&read_core) });
+    let model =
+        cx.new(|cx| InputState::new(window, cx).placeholder(locale::ai("modelPlaceholder")));
     let ssh = cx.new(|cx| ssh_keys::Panel::new(window, cx));
     ssh.update(cx, |panel, cx| panel.refresh(cx));
     let settings = cx.new(|cx| {
@@ -120,6 +128,18 @@ pub(crate) fn open(
             interval,
             interval_minutes,
             ssh,
+            workspace_id: workspace.as_ref().map(|(id, _)| id.clone()),
+            workspace_name: workspace
+                .as_ref()
+                .map(|(_, name)| name.clone())
+                .unwrap_or_default(),
+            ai_model: model,
+            ai_choice: None,
+            ai_offline: false,
+            ai_loaded: workspace.is_none(),
+            ai_error: None,
+            ai_saved: false,
+            ai_write: None,
             section: Section::General,
             proxy: ProxySettings::default(),
             input,
@@ -146,6 +166,27 @@ pub(crate) fn open(
         })
         .detach();
     });
+    if let Some((id, _)) = workspace {
+        let load_ai = cx
+            .background_executor()
+            .spawn(async move { get_workspace(&ai_core, id) });
+        settings.update(cx, |_, cx| {
+            cx.spawn_in(window, async move |view, cx| {
+                let result = load_ai.await;
+                _ = view.update_in(cx, |view, window, cx| {
+                    view.ai_loaded = true;
+                    match result {
+                        Ok(found) => view.show_provider(found.settings, window, cx),
+                        Err(error) => view.ai_error = Some(locale::app_error(&error)),
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        });
+    } else {
+        drop(ai_core);
+    }
     let initial_focus = settings.read(cx).focus.clone();
     let first = Cell::new(true);
     crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
@@ -171,7 +212,7 @@ pub(crate) fn open(
                         if view.updates.read(cx).saving_preference() {
                             return false;
                         }
-                        if view.write.is_some() {
+                        if view.write.is_some() || view.ai_write.is_some() {
                             view.close_on_success = true;
                             false
                         } else {
@@ -198,6 +239,15 @@ struct Settings {
     interval: Entity<InputState>,
     interval_minutes: u32,
     ssh: Entity<ssh_keys::Panel>,
+    workspace_id: Option<String>,
+    workspace_name: String,
+    ai_model: Entity<InputState>,
+    ai_choice: Option<&'static str>,
+    ai_offline: bool,
+    ai_loaded: bool,
+    ai_error: Option<String>,
+    ai_saved: bool,
+    ai_write: Option<Task<()>>,
     section: Section,
     proxy: ProxySettings,
     input: Entity<InputState>,
@@ -485,6 +535,176 @@ impl Settings {
         cx.notify();
     }
 
+    fn show_provider(
+        &mut self,
+        settings: gitwave_core::domain::workspace::WorkspaceSettings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ai_choice = crate::ai_settings::provider_choice(settings.ai_provider.as_deref());
+        self.ai_offline = settings.ai_offline;
+        let model = settings.ai_model.unwrap_or_default();
+        self.ai_model
+            .update(cx, |input, cx| input.set_value(model, window, cx));
+    }
+
+    fn save_provider(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ai_write.is_some() || !self.ai_loaded {
+            return;
+        }
+        let Some(id) = self.workspace_id.clone() else {
+            return;
+        };
+        self.ai_error = None;
+        self.ai_saved = false;
+        let choice = self.ai_choice;
+        let offline = self.ai_offline;
+        let model = self.ai_model.read(cx).value().to_string();
+        let core = self.core.clone();
+        self.ai_write = Some(cx.spawn_in(window, async move |view, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut found = get_workspace(&core, id.clone())?;
+                    crate::ai_settings::apply_provider(
+                        &mut found.settings,
+                        choice,
+                        &model,
+                        offline,
+                    );
+                    update_workspace_settings(&core, id.clone(), found.settings)?;
+                    get_workspace(&core, id)
+                })
+                .await;
+            _ = view.update_in(cx, |view, window, cx| {
+                view.ai_write = None;
+                let succeeded = result.is_ok();
+                match result {
+                    Ok(found) => {
+                        view.show_provider(found.settings, window, cx);
+                        view.ai_saved = true;
+                    }
+                    Err(error) => view.ai_error = Some(locale::app_error(&error)),
+                }
+                if view.ai_write.is_none()
+                    && std::mem::take(&mut view.close_on_success)
+                    && succeeded
+                    && view.write.is_none()
+                {
+                    view.closing = true;
+                    window.close_dialog(cx);
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    fn ai_section(&self, cx: &Context<Self>) -> impl IntoElement {
+        let title = if self.workspace_name.is_empty() {
+            locale::ai("title").to_owned()
+        } else {
+            locale::ai("titleWithWorkspace").replace("{{name}}", &self.workspace_name)
+        };
+        let busy = self.ai_write.is_some() || !self.ai_loaded;
+        let choices = [
+            (None, locale::label("Not configured", "未配置")),
+            (Some("openai"), locale::ai("provider.openai")),
+            (Some("anthropic"), locale::ai("provider.anthropic")),
+            (Some("ollama"), locale::ai("provider.ollama")),
+        ];
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .text_size(px(14.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(title),
+            )
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .line_height(px(18.))
+                    .text_color(rgb(crate::palette::text_secondary()))
+                    .child(locale::ai("description")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .children(
+                        choices
+                            .into_iter()
+                            .enumerate()
+                            .map(|(index, (choice, label))| {
+                                let selected = self.ai_choice == choice;
+                                gpui_kit::base::Button::new(("ai-choice", index))
+                                    .disabled(busy || self.workspace_id.is_none())
+                                    .accessibility_label(label)
+                                    .h(px(28.))
+                                    .px(px(8.))
+                                    .rounded(px(6.))
+                                    .border_1()
+                                    .border_color(rgb(crate::palette::border()))
+                                    .text_size(px(12.))
+                                    .when(selected, |button| {
+                                        button
+                                            .bg(rgb(crate::palette::selection()))
+                                            .text_color(rgb(crate::palette::accent()))
+                                    })
+                                    .child(label)
+                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                        view.ai_choice = choice;
+                                        view.ai_saved = false;
+                                        cx.notify();
+                                    }))
+                            }),
+                    ),
+            )
+            .child(
+                Input::new(&self.ai_model)
+                    .aria_label(locale::ai("modelPlaceholder"))
+                    .disabled(busy || self.workspace_id.is_none()),
+            )
+            .child(ui::checkbox(
+                cx,
+                "ai-offline",
+                locale::ai("offlineMode"),
+                self.ai_offline,
+                cx.listener(|view, checked: &bool, _, cx| {
+                    view.ai_offline = *checked;
+                    view.ai_saved = false;
+                    cx.notify();
+                }),
+            ))
+            .child(ui::primary(
+                cx,
+                ui::button(
+                    cx,
+                    locale::ai("actions.save"),
+                    self.workspace_id.is_some() && !busy,
+                    cx.listener(|view, _, window, cx| view.save_provider(window, cx)),
+                ),
+            ))
+            .when(!self.ai_loaded, |section| {
+                section.child(hint_text(locale::label("Loading…", "正在加载…")))
+            })
+            .when(self.ai_saved, |section| {
+                section.child(hint_text(locale::ai("saved")))
+            })
+            .when_some(self.ai_error.clone(), |section, error| {
+                section.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(rgb(0xff383c))
+                        .child(error),
+                )
+            })
+    }
+
     fn network(&self, cx: &Context<Self>) -> impl IntoElement {
         let options = [
             (ProxyMode::System, "network.modeSystem", "globe"),
@@ -573,9 +793,10 @@ impl Settings {
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let sections = [
-            (Section::General, "sections.general", "settings-2"),
-            (Section::Network, "sections.network", "globe"),
-            (Section::Ssh, "sections.ssh", "key"),
+            (Section::General, text("sections.general"), "settings-2"),
+            (Section::Ai, locale::ai("title"), "sparkles"),
+            (Section::Network, text("sections.network"), "globe"),
+            (Section::Ssh, text("sections.ssh"), "key"),
         ];
         div()
             .track_focus(&self.focus)
@@ -594,8 +815,8 @@ impl Render for Settings {
                     .children(sections.into_iter().enumerate().map(
                         |(index, (section, label, glyph))| {
                             gpui_kit::base::Button::new(("settings-section", index))
-                                .disabled(self.write.is_some())
-                                .accessibility_label(text(label))
+                                .disabled(self.write.is_some() || self.ai_write.is_some())
+                                .accessibility_label(label)
                                 .w_full()
                                 .h(px(40.))
                                 .px_3()
@@ -614,7 +835,7 @@ impl Render for Settings {
                                     })
                                 })
                                 .child(icon(glyph, 15.))
-                                .child(text(label))
+                                .child(label)
                                 .on_click(cx.listener(move |view, _, window, cx| {
                                     if view.section == Section::Ssh && section != Section::Ssh {
                                         view.ssh.update(cx, |panel, cx| {
@@ -644,6 +865,7 @@ impl Render for Settings {
                         Section::General => self.general(cx).into_any_element(),
                         Section::Network => self.network(cx).into_any_element(),
                         Section::Ssh => self.ssh.clone().into_any_element(),
+                        Section::Ai => self.ai_section(cx).into_any_element(),
                     }),
             )
     }

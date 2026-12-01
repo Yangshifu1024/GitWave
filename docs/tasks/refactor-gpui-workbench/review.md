@@ -3383,3 +3383,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：原版提交头的 Explain 会立刻请求说明。回放工作区没有 AI 服务商。Linux 上选中 seed，点 Explain，再点 Cancel。没有点 Regenerate 或 Copy。
 
 结果：对话框标题是 Explain: seed，说明这只是建议，不会改仓库。红字是 No AI provider is configured for this workspace。Cancel 关掉对话框。请求在解析服务商时就失败，没有发出网络请求。较新的一次请求会丢掉上一次结果。HEAD 仍是 `eaeb70e`，reflog 没变，`origin/main` 仍是 `1f49f4e`。状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[提交头](linux-commit-explain-send/header.png) · [错误](linux-commit-explain-send/dialog.png) · [关掉](linux-commit-explain-send/closed.png)
+
+## 第四百九十八步 · 设置可以保存并清掉工作区的 AI 服务商
+
+场景：原版可以给工作区选择 OpenAI、Anthropic 或 Ollama。GPUI 的设置之前只有 General、Network、SSH Keys。Linux 上从 File → Settings 打开 AI provider。先保存 Ollama，再保存 Not configured。没有点 Offline mode，也没有点 Check for updates。密钥、备用服务商和提示模板不在这一节里。
+
+结果：页面标题是 AI provider · Replay。一开始选中 Not configured。选 Ollama 再点 Save 后，状态栏式提示是 AI settings saved，档案里的 `ai_provider` 是 `ollama`，原有提示模板还在。再选 Not configured 并保存后，`ai_provider` 是空。没有填写模型，也没有改离线开关。HEAD 仍是 `eaeb70e`，reflog 没变，`origin/main` 仍是 `1f49f4e`。测完把档案写回原来的 `{"prompt_templates":{}}`。[未配置](linux-ai-settings/empty.png) · [已保存 Ollama](linux-ai-settings/ollama.png) · [已清掉](linux-ai-settings/cleared.png)

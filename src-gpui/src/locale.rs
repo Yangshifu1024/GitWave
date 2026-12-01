@@ -107,6 +107,16 @@ pub(crate) fn ssh(key: &str) -> &'static str {
         .expect("bundled ssh message")
 }
 
+pub(crate) fn ai(key: &str) -> &'static str {
+    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
+    key.split('.')
+        .fold(&TEXT.get_or_init(|| messages!("ai"))["ai"], |node, part| {
+            &node[part]
+        })
+        .as_str()
+        .expect("bundled ai message")
+}
+
 pub(crate) fn settings(key: &str) -> &'static str {
     static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
     key.split('.')

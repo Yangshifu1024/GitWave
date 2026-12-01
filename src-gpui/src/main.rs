@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod about;
+mod ai_settings;
 mod auto_refresh;
 mod blame;
 mod branch_metadata;
@@ -279,10 +280,15 @@ impl Workbench {
 
     fn open_settings(owner: &Entity<Self>, window: &mut Window, cx: &mut App) {
         let view = owner.read(cx);
+        let workspace = view
+            .workspace
+            .and_then(|index| view.catalog.workspaces.get(index))
+            .map(|workspace| (workspace.id.clone(), workspace.name.clone()));
         settings::open(
             view.catalog.context.clone(),
             view.auto_refresh.clone(),
             view.updates.clone(),
+            workspace,
             window,
             cx,
         );
