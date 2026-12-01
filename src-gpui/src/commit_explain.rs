@@ -188,6 +188,232 @@ impl Render for Prompt {
     }
 }
 
+pub(crate) fn explain(
+    target: Repository,
+    sha: String,
+    subject: String,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if window.has_active_dialog(cx) {
+        return;
+    }
+    let title = explain_title(&subject, &sha);
+    let panel = cx.new(|_| Explanation {
+        target,
+        sha,
+        text: None,
+        provider: None,
+        error: None,
+        pending: true,
+        generation: 1,
+    });
+    panel.update(cx, |view, cx| view.start(window, cx));
+    ui::open_dialog(window, cx, move |dialog, window, cx| {
+        let dismissed = panel.clone();
+        ui::dialog_surface(
+            cx,
+            dialog
+                .close_button(false)
+                .on_ok(|_, _, _| false)
+                .on_cancel(|_, _, _| true)
+                .on_close(move |_, _, cx| dismissed.update(cx, |view, _| view.dismiss())),
+            window,
+            title.clone(),
+            0.9,
+            720.,
+            panel.clone(),
+        )
+    });
+}
+
+fn explain_title(subject: &str, sha: &str) -> String {
+    let raw = if subject.trim().is_empty() {
+        locale::commit_message("explain", "titleWithSha")
+            .replace("{{sha}}", &sha.chars().take(7).collect::<String>())
+    } else {
+        locale::commit_message("explain", "titleWithSubject").replace("{{subject}}", subject.trim())
+    };
+    truncate_title(&raw)
+}
+
+fn truncate_title(title: &str) -> String {
+    let mut chars = title.chars();
+    let head: String = chars.by_ref().take(77).collect();
+    if chars.next().is_some() {
+        format!("{head}…")
+    } else {
+        title.to_owned()
+    }
+}
+
+fn accept_explanation(current: u64, delivered: u64) -> bool {
+    current == delivered
+}
+
+struct Explanation {
+    target: Repository,
+    sha: String,
+    text: Option<String>,
+    provider: Option<String>,
+    error: Option<String>,
+    pending: bool,
+    generation: u64,
+}
+
+impl Explanation {
+    fn dismiss(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let generation = self.generation;
+        let core = self.target.core.clone();
+        let workspace = self.target.workspace.clone();
+        let sha = self.sha.clone();
+        let prepared = cx.background_executor().spawn(async move {
+            gitwave_core::application::use_cases::explain_commit(
+                &core,
+                workspace,
+                sha,
+                Some(crate::preferences::ai_language().to_owned()),
+            )
+            .await
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = prepared.await;
+            _ = this.update(cx, |view, cx| view.deliver(generation, result, cx));
+        })
+        .detach();
+    }
+
+    fn deliver(
+        &mut self,
+        generation: u64,
+        result: Result<
+            gitwave_core::application::use_cases::AiGenerateOutcome,
+            gitwave_core::domain::error::AppError,
+        >,
+        cx: &mut Context<Self>,
+    ) {
+        if !accept_explanation(self.generation, generation) {
+            return;
+        }
+        self.pending = false;
+        match result {
+            Ok(outcome) => {
+                self.text = Some(outcome.text);
+                self.provider = Some(outcome.provider_used);
+                self.error = None;
+            }
+            Err(error) => {
+                self.text = None;
+                self.provider = None;
+                self.error = Some(locale::app_error(&error));
+            }
+        }
+        cx.notify();
+    }
+
+    fn regenerate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pending {
+            return;
+        }
+        self.generation = self.generation.wrapping_add(1);
+        self.pending = true;
+        self.text = None;
+        self.provider = None;
+        self.error = None;
+        self.start(window, cx);
+        cx.notify();
+    }
+}
+
+impl Render for Explanation {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let text = self.text.clone().filter(|value| !value.trim().is_empty());
+        let can_copy = text.is_some() && !self.pending;
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .line_height(px(18.))
+                    .text_color(rgb(crate::palette::text_secondary()))
+                    .child(locale::commit_message("explain", "description")),
+            )
+            .when(self.pending, |column| {
+                column.child(
+                    div()
+                        .id("commit-explain-thinking")
+                        .text_size(px(12.))
+                        .text_color(rgb(crate::palette::text_muted()))
+                        .child(locale::commit_message("explain", "thinking")),
+                )
+            })
+            .when_some(self.error.clone(), |column, error| {
+                column.child(
+                    div()
+                        .id("commit-explain-result-error")
+                        .text_size(px(12.))
+                        .text_color(rgb(0xff383c))
+                        .child(error),
+                )
+            })
+            .when_some(text.clone(), |column, body| {
+                column.child(message(
+                    "commit-explain-result",
+                    locale::commit_message("header", "explain"),
+                    body,
+                ))
+            })
+            .when_some(self.provider.clone(), |column, provider| {
+                column.child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(rgb(crate::palette::text_muted()))
+                        .child(
+                            locale::commit_message("explain", "generatedBy")
+                                .replace("{{provider}}", &provider),
+                        ),
+                )
+            })
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .child(ui::button(
+                        cx,
+                        locale::commit_message("action", "regenerate"),
+                        !self.pending,
+                        cx.listener(|view, _, window, cx| view.regenerate(window, cx)),
+                    ))
+                    .child(ui::button(
+                        cx,
+                        locale::commit_message("action", "copy"),
+                        can_copy,
+                        cx.listener(move |_, _, _, cx| {
+                            if let Some(body) = text.clone() {
+                                ui::copy_and_report(body, cx);
+                            }
+                        }),
+                    ))
+                    .child(ui::button(
+                        cx,
+                        locale::common("cancel"),
+                        true,
+                        cx.listener(|view, _, window, cx| {
+                            view.dismiss();
+                            window.close_dialog(cx);
+                        }),
+                    )),
+            )
+    }
+}
+
 fn message(id: &'static str, label: &'static str, text: String) -> Div {
     div()
         .flex()
@@ -216,12 +442,27 @@ fn message(id: &'static str, label: &'static str, text: String) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::held_after_delivery;
+    use super::{accept_explanation, held_after_delivery, truncate_title};
 
     #[test]
     fn a_closed_or_dropped_dialog_still_releases_the_prepared_prompt() {
         assert_eq!(held_after_delivery(Some(7), true), None);
         assert_eq!(held_after_delivery(Some(7), false), Some(7));
         assert_eq!(held_after_delivery(None, false), None);
+    }
+
+    #[test]
+    fn a_newer_request_ignores_the_previous_explanation() {
+        assert!(accept_explanation(2, 2));
+        assert!(!accept_explanation(3, 2));
+    }
+
+    #[test]
+    fn long_explain_titles_keep_the_dialog_heading_short() {
+        let long = format!("Explain: {}", "a".repeat(80));
+        let title = truncate_title(&long);
+        assert!(title.chars().count() <= 80);
+        assert!(title.ends_with('…'));
+        assert_eq!(truncate_title("Explain: seed"), "Explain: seed");
     }
 }

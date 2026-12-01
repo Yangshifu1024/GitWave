@@ -833,9 +833,20 @@ impl History {
                 {
                     let sha = details.sha.clone();
                     let target = self.target.clone();
+                    let subject = details
+                        .message_full
+                        .lines()
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .to_owned();
+                    let explain_sha = sha.clone();
+                    let explain_target = target.clone();
                     div()
                         .flex()
+                        .flex_wrap()
                         .items_center()
+                        .justify_end()
                         .gap_1()
                         .child(crate::ui::button(
                             cx,
@@ -845,6 +856,20 @@ impl History {
                                 crate::commit_explain::open(
                                     target.clone(),
                                     sha.clone(),
+                                    window,
+                                    cx,
+                                );
+                            },
+                        ))
+                        .child(crate::ui::button(
+                            cx,
+                            crate::locale::commit_message("header", "explain"),
+                            true,
+                            move |_, window, cx| {
+                                crate::commit_explain::explain(
+                                    explain_target.clone(),
+                                    explain_sha.clone(),
+                                    subject.clone(),
                                     window,
                                     cx,
                                 );

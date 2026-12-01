@@ -3377,3 +3377,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Branch 菜单的第三项是 Push。打开后只点 Cancel，确认回放仓库和远端都没有被改写。
 
 结果：对话框标题是 Push，远程是 origin，分支是 main，目标是 origin/main。Push tags on this commit 和 Force push 都没有勾上。点了左边的 Cancel，没有点蓝色的 Push，也没有按 Enter。对话框关掉。HEAD 仍是 `eaeb70e`，reflog 仍停在 `eaeb70e`，`origin/main` 和远端仓库仍是 `1f49f4e`。分支仍是 main、recovery-eaeb70e、replay-wt。状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[菜单](linux-branch-push/menu.png) · [对话框](linux-branch-push/dialog.png) · [关掉](linux-branch-push/closed.png)
+
+## 第四百九十七步 · 提交头的 Explain 在没有服务商时只显示错误
+
+场景：原版提交头的 Explain 会立刻请求说明。回放工作区没有 AI 服务商。Linux 上选中 seed，点 Explain，再点 Cancel。没有点 Regenerate 或 Copy。
+
+结果：对话框标题是 Explain: seed，说明这只是建议，不会改仓库。红字是 No AI provider is configured for this workspace。Cancel 关掉对话框。请求在解析服务商时就失败，没有发出网络请求。较新的一次请求会丢掉上一次结果。HEAD 仍是 `eaeb70e`，reflog 没变，`origin/main` 仍是 `1f49f4e`。状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[提交头](linux-commit-explain-send/header.png) · [错误](linux-commit-explain-send/dialog.png) · [关掉](linux-commit-explain-send/closed.png)
