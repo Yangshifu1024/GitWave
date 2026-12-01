@@ -3515,3 +3515,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：原版命令面板在查询不为空时可以 Ask AI。模型只提议白名单动作；创建分支、切换分支、建标签、贮藏和获取要再点确认才执行。Linux 上按 Ctrl+K，键入 `explain seed`，点 Ask AI。没有配置提供商，也没有点确认。
 
 结果：查询旁出现 Ask AI。点下去之后，红色文字是 No AI provider is configured for this workspace。没有意图卡片，所以没有点 Run 或 Confirm。截图在 `linux-palette/ask-ready.png` 和 `ask-no-provider.png`。需要确认的动作在没点确认时不会执行，单测 `a_mutating_palette_action_does_not_run_until_it_is_confirmed` 通过。工作区档案仍是 `{"prompt_templates":{}}`，仓库覆盖仍是 NULL。回放仓库 HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是原来的三行。没有点 Check for updates，没有回复 Bugbot。
+
+## 第五百二十步 · 等宽字号变大时，行高和短 SHA 列一起变宽
+
+场景：字号按 20/12 放大后，blame 行仍是 20px、短 SHA 列仍是 72px；逐行暂存的行仍是 16px，文字和行盒已经放大；冲突预览的字号放大了，行高仍是 16px。历史列表的短 SHA 列是固定的 4rem，20 号等宽字会把 `eaeb70e` 折成两行。
+
+结果：blame 的行高、行盒和 SHA、作者、行号列都改走 `mono_px`。逐行暂存的行高改成和行盒同一个 `mono_px(16)`。冲突预览的行高也改成 `mono_px(16)`。历史短 SHA 列宽改成 `mono_px(4)` rem，并且不换行。Linux 上把 `gitwave-font-mono-size` 设成 20 再启动，`1f49f4e` 和 `eaeb70e` 各占一行。测完删掉这一行。截图在 `linux-fonts/sha-wrapped.png` 和 `sha-one-line.png`。工作区档案仍是 `{"prompt_templates":{}}`，仓库覆盖仍是 NULL。回放仓库 HEAD 仍是 `eaeb70e`，状态仍是原来的三行。没有点 Check for updates，没有回复 Bugbot。

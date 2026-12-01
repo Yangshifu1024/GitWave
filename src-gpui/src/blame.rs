@@ -123,15 +123,16 @@ where
 
 fn row(line: &BlameLine) -> Div {
     div()
-        .h(px(20.))
+        .h(px(crate::fonts::mono_px(20.)))
         .w_full()
         .flex()
         .items_center()
         .font(crate::fonts::mono())
         .text_size(px(crate::fonts::mono_px(12.)))
+        .line_height(px(crate::fonts::mono_px(20.)))
         .child(
             div()
-                .w(px(72.))
+                .w(px(crate::fonts::mono_px(72.)))
                 .flex_none()
                 .px_2()
                 .text_color(rgb(crate::palette::accent()))
@@ -139,7 +140,7 @@ fn row(line: &BlameLine) -> Div {
         )
         .child(
             div()
-                .w(px(140.))
+                .w(px(crate::fonts::mono_px(140.)))
                 .flex_none()
                 .truncate()
                 .text_color(rgb(crate::palette::text_secondary()))
@@ -147,7 +148,7 @@ fn row(line: &BlameLine) -> Div {
         )
         .child(
             div()
-                .w(px(40.))
+                .w(px(crate::fonts::mono_px(40.)))
                 .flex_none()
                 .pr_2()
                 .text_right()

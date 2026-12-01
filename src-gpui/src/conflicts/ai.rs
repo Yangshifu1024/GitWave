@@ -382,7 +382,7 @@ impl Messages {
                             .font(fonts::mono())
                             .text_size(px(fonts::mono_px(12.)))
                             .text_color(rgb(crate::palette::text_muted()))
-                            .line_height(px(16.)),
+                            .line_height(px(fonts::mono_px(16.))),
                     ),
             )
     }

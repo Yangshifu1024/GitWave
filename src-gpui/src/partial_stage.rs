@@ -392,7 +392,7 @@ impl Render for Panel {
                                     .text_size(px(crate::fonts::mono_px(12.)))
                                     .line_height(px(crate::fonts::mono_px(16.)))
                                     .text_color(rgb(crate::palette::text_muted()))
-                                    .h(px(16.))
+                                    .h(px(crate::fonts::mono_px(16.)))
                                     .when(change_line(line, raw), |row| {
                                         let check_token = token.clone();
                                         let label_token = token.clone();

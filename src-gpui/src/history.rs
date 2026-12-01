@@ -587,8 +587,9 @@ impl History {
                     .when(width >= rem * 32., |row| {
                         row.child(
                             div()
-                                .w(rems(4.))
+                                .w(rems(crate::fonts::mono_px(4.)))
                                 .flex_none()
+                                .whitespace_nowrap()
                                 .font(crate::fonts::mono())
                                 .text_size(px(crate::fonts::mono_px(11.)))
                                 .text_color(rgb(crate::palette::text_muted()))
