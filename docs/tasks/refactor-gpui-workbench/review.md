@@ -3053,3 +3053,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：网页 Save stash 的说明是 `text-text-secondary`，Stage new files 下面的小字是 `text-text-muted`。预览分别写死 `#535359` 和 `#6e6e75`。这一步改成次文字和弱文字。档案写成 `gitwave-theme=dark`，清掉调色板。点工具栏 Stash，请求点 (866, 27)。没有输入说明，没有改勾选，没有点 Save Stash，也没有按 Enter。点 Cancel，请求点 (440, 512)。截完删掉主题档案。
 
 结果：标题是 Save stash。说明是 Save your local changes to a new stash。说明那一带接近次文字 `#a8a8ad` 的有 49 个像素，旧的 `#535359` 只有 1 个。小字是 By default stash ignores new files until you stage them，勾选仍是 Stage new files。小字边缘还有接近旧色 `#6e6e75` 的像素。没有点蓝色 Save Stash。Cancel 之后对话框消失，仍停在 History，侧栏 main 仍标 HEAD。`git stash list` 是空的。本地分支仍是 main、recovery-eaeb70e、replay-wt。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。测完没有主题档案。[确认框](linux-stash-text/dialog.png) · [取消之后](linux-stash-text/after.png)
+
+## 第四百四十三步 · 深色新建分支的说明
+
+场景：重命名框没有说明。网页新建分支的说明是对话框说明，也就是 `text-text-secondary`。预览写死 `#535359`。跟踪和删除确认用的是同一段说明，这一步一起改成次文字，但没有点开那两个框。档案写成 `gitwave-theme=dark`，清掉调色板。右键 `recovery-eaeb70e`，请求点 (90, 328)，再点 New Branch，请求点 (150, 443)。没有点 Create，没有按 Enter。点 Cancel，请求点 (455, 483)。截完删掉主题档案。
+
+结果：标题是 New branch from "recovery-eaeb70e"。说明是 Creates a local branch at this tip; the current branch stays checked out。说明那一带接近次文字 `#a8a8ad` 的有 90 个像素，旧的 `#535359` 是 0。输入框里是 `feature/my-branch`。没有点蓝色 Create。Cancel 之后对话框消失，仍停在 History，侧栏 main 仍标 HEAD。本地分支仍是 main、recovery-eaeb70e、replay-wt，没有 `feature/my-branch`。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。测完没有主题档案。[确认框](linux-branch-text/dialog.png) · [取消之后](linux-branch-text/after.png)
