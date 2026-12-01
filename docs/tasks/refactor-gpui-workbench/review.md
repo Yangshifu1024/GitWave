@@ -3329,3 +3329,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Bugbot 在 `8b47179` 上指出两件事。Generate 还在飞的时候 Commit 和 Amend 仍能点，返回的建议会写进已经开始提交的输入框。Generate 成功后记住的旧草稿只在点 Restore draft 时清掉，提交成功并清空输入框后，这个按钮还在，下一次会把生成前的文字贴回去。
 
 结果：`can_commit` 在生成期间返回 false，Amend 同样停用。开始提交时作废这一次生成请求。建议返回时如果请求已经作废，或者索引写入还没结束，就不再写入输入框。提交成功并清空输入框时同时清掉 `previous_message`。没有在回放仓库里点 Commit 或 Amend。`cargo clippy --all-targets -- -D warnings` 通过。
+
+## 第四百八十九步 · 提交说明可以先在本机预览
+
+场景：原版在提交标题上有 Preview prompt。它先在本机拼好解释这条提交的系统消息和用户消息，关掉就丢掉，不发给服务商。GPUI 的提交标题之前没有这个入口。Linux 上选中 seed，点 Preview prompt，再点 Cancel。
+
+结果：对话框标题是 Preview prompt。系统消息是解释提交的说明，并写着 Always respond in English。用户消息里有提交说明 seed，以及 README.md 的变更。点 Cancel 后对话框关掉。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。这个对话框没有发送按钮。[标题](linux-commit-explain/header.png) · [预览](linux-commit-explain/dialog.png) · [关掉](linux-commit-explain/closed.png)

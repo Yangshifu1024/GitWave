@@ -830,7 +830,28 @@ impl History {
                     .map_or(&[], |c| c.refs.as_slice()),
                 self.branch.as_deref(),
                 self.message_expanded,
-                self.more_actions(&details.sha, cx),
+                {
+                    let sha = details.sha.clone();
+                    let target = self.target.clone();
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(crate::ui::button(
+                            cx,
+                            crate::locale::ai_preview("open"),
+                            true,
+                            move |_, window, cx| {
+                                crate::commit_explain::open(
+                                    target.clone(),
+                                    sha.clone(),
+                                    window,
+                                    cx,
+                                );
+                            },
+                        ))
+                        .child(self.more_actions(&details.sha, cx))
+                },
                 cx.listener(|view, _, _, cx| {
                     view.message_expanded = !view.message_expanded;
                     cx.notify();

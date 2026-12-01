@@ -8,6 +8,7 @@ mod branch_panel;
 mod branch_switch;
 mod catalog_remove;
 mod command_palette;
+mod commit_explain;
 mod commit_header;
 mod composer;
 mod conflicts;
