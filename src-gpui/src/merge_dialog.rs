@@ -189,14 +189,14 @@ impl Form {
     fn preview_message(&self, cx: &App) -> (String, u32) {
         let Some(plan) = &self.plan else {
             return self.error.as_ref().map_or_else(
-                || (text("checking").into(), 0x535359),
+                || (text("checking").into(), crate::palette::text_muted()),
                 |error| (error.clone(), 0xc8232e),
             );
         };
         let preview = plan.preview();
         let dirty = self.owner.read(cx).working_copy_change_count();
         if preview.up_to_date {
-            return (text("upToDate").into(), 0x535359);
+            return (text("upToDate").into(), crate::palette::text_muted());
         }
         if dirty > 0 {
             let key = if dirty == 1 {
@@ -231,7 +231,7 @@ impl Render for Form {
                     div()
                         .w(px(64.))
                         .flex_none()
-                        .text_color(rgb(0x535359))
+                        .text_color(rgb(crate::palette::text_secondary()))
                         .child(label),
                 )
                 .child(div().flex_1().min_w_0().child(value))
@@ -258,7 +258,7 @@ impl Render for Form {
                 div()
                     .text_size(px(14.))
                     .line_height(px(20.))
-                    .text_color(rgb(0x535359))
+                    .text_color(rgb(crate::palette::text_secondary()))
                     .child(description),
             )
             .child(

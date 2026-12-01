@@ -3035,3 +3035,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：网页 Push 的说明和 Remote、Branch、To 标签是 `text-text-secondary`。预览这两处写死 `#535359`。侧栏分支推送确认框的说明也是同一处写死颜色，这一步一并改成次文字，但没有点开那个确认框。档案写成 `gitwave-theme=dark`，清掉调色板。点工具栏 Push，请求点 (1134, 27)。没有勾 Push tags on this commit，也没有勾 Force push。点 Cancel，没有点蓝色 Push。截完删掉主题档案。
 
 结果：说明那几行接近次文字 `#a8a8ad`。整段说明和标签里，接近 `#a8a8ad` 的有 98 个像素，旧的 `#535359` 有 21 个，多在短标签边缘。Remote 是 origin，Branch 是 main，To 是 origin/main。两个选项都没勾。Cancel 之后对话框消失，仍停在 History，侧栏 main 仍标 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。测完没有主题档案。[确认框](linux-push-text/dialog.png) · [取消之后](linux-push-text/after.png)
+
+## 第四百四十步 · 深色 Merge 确认框的说明
+
+场景：网页 Merge 的说明和 Merge、Into、Option 标签是 `text-text-secondary`。Already up to date 和检查中是 `text-text-muted`。预览这些地方写死 `#535359`。这一步说明和标签改成次文字，那两条状态改成弱文字。档案写成 `gitwave-theme=dark`，清掉调色板。右键 `recovery-eaeb70e`，请求点 (90, 328)，再点 Merge into current，请求点 (150, 692)。没有改选项，没有点蓝色 Merge。点 Cancel，请求点 (464, 522)。截完删掉主题档案。
+
+结果：说明那一行接近次文字 `#a8a8ad`，说明带里接近 `#a8a8ad` 的有 46 个像素，旧的 `#535359` 只有 1 个。状态 Already up to date 接近弱文字 `#78787e`，那一带有 18 个。来源是 `recovery-eaeb70e`，目标是 main，选项仍是 Auto — fast-forward when possible。蓝色 Merge 是灰的，没有点。Cancel 之后对话框消失，仍停在 History，侧栏 main 仍标 HEAD。本地分支仍是 main、recovery-eaeb70e、replay-wt。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。测完没有主题档案。[菜单](linux-merge-text/menu.png) · [确认框](linux-merge-text/dialog.png) · [取消之后](linux-merge-text/after.png)
