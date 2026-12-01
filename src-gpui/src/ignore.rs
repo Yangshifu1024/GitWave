@@ -104,7 +104,7 @@ impl Render for Choice {
                             .truncate()
                             .font(fonts::mono())
                             .text_size(px(12.))
-                            .text_color(rgb(0x535359))
+                            .text_color(rgb(crate::palette::text_secondary()))
                             .child(value.clone()),
                     )
             }))
@@ -147,7 +147,7 @@ pub fn confirm(
                     .pr(px(13.))
                     .text_size(px(14.))
                     .line_height(px(20.))
-                    .text_color(rgb(0x535359))
+                    .text_color(rgb(crate::palette::text_secondary()))
                     .child(description),
             )
             .child(choice.clone())
