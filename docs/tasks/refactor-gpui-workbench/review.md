@@ -4722,3 +4722,11 @@ Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试
 双端默认英文 File 的填充宽度均为 178 px。Branch 从 GPUI 261 px 缩至 251 px，本轮 Tauri 为 253 px。简体中文 File 均为 178 px，Branch 相差 1 px。英文和简体中文均通过 File、Branch 打开与 Esc 关闭，GPUI 复测了四菜单悬停切换、快捷重开和方向键打开 Settings。File 分隔线和底部高度继续纳入 U1。
 
 Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试通过。
+
+## 第七百零九步 · File 弹层底边与退出项外留白
+
+File 的弹层底部增加 3 px 留白，填充区与 Tauri 一样从 y=40 到 y=220。留白由弹层接收，Exit 保持原有的菜单项和命中区域。Linux X11 双端点击分隔线周围的 y=167、168、169 和底部的 y=211、217、219 时，菜单均保持打开。截图左侧为打开后，右侧为点过 y=219 后。[Tauri](linux-file-menu-clearance/tauri.png) · [GPUI](linux-file-menu-clearance/gpui.png) · [测量与回放](linux-file-menu-clearance/result.json)
+
+按 Esc 关闭及点击 Settings 均通过。GPUI 的四菜单悬停切换、快捷重开和键盘派发也通过回归检查。Kit 分隔线仍在 y=167，Tauri 在 y=168，线条长度和 Exit 文字位置仍有差异。
+
+Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试通过。

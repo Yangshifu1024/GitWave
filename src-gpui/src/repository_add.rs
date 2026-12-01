@@ -105,7 +105,7 @@ pub(crate) fn menu(
     cx: &mut App,
 ) -> impl IntoElement + use<> {
     application_menu::popup(
-        "repository-application-menu",
+        application_menu::MenuId::Repository,
         menu_title(),
         focus,
         window,

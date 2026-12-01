@@ -199,7 +199,7 @@ pub(crate) fn file_menu(
     cx: &mut App,
 ) -> impl IntoElement + use<> {
     application_menu::popup(
-        "file-application-menu",
+        application_menu::MenuId::File,
         locale::menu("menus.file"),
         focus,
         window,
@@ -241,7 +241,7 @@ pub(crate) fn menu(
     cx: &mut App,
 ) -> impl IntoElement + use<> {
     application_menu::popup(
-        "workspace-application-menu",
+        application_menu::MenuId::Workspace,
         menu_title(),
         focus,
         window,

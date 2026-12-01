@@ -81,7 +81,7 @@ pub(crate) fn menu(
     cx: &mut App,
 ) -> impl IntoElement + use<> {
     application_menu::popup(
-        "branch-application-menu",
+        application_menu::MenuId::Branch,
         locale::menu("menus.branch"),
         focus,
         window,

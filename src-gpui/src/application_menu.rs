@@ -14,8 +14,28 @@ use gpui_kit::{
     *,
 };
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MenuId {
+    File,
+    Workspace,
+    Repository,
+    Branch,
+}
+
+impl MenuId {
+    fn element_id(self) -> ElementId {
+        match self {
+            Self::File => "file-application-menu",
+            Self::Workspace => "workspace-application-menu",
+            Self::Repository => "repository-application-menu",
+            Self::Branch => "branch-application-menu",
+        }
+        .into()
+    }
+}
+
 pub(crate) fn popup<F>(
-    id: &'static str,
+    id: MenuId,
     title: &'static str,
     focus: &FocusHandle,
     window: &mut Window,
@@ -26,9 +46,9 @@ where
     F: Fn(PopupMenu) -> PopupMenu + 'static,
 {
     // The four buttons share one open menu in this window.
-    let active = window.use_keyed_state("active-application-menu", cx, |_, _| None::<&'static str>);
+    let active = window.use_keyed_state("active-application-menu", cx, |_, _| None::<MenuId>);
     let open = *active.read(cx) == Some(id);
-    let menu_state = window.use_keyed_state((ElementId::from(id), "content"), cx, |_, _| None);
+    let menu_state = window.use_keyed_state((id.element_id(), "content"), cx, |_, _| None);
     if !open && menu_state.read(cx).is_some() {
         menu_state.update(cx, |menu, _| *menu = None);
     }
@@ -36,7 +56,7 @@ where
     let active_on_toggle = active.clone();
     let focus = focus.clone();
     let elevated = rgb(palette::elevated());
-    Popover::new(id)
+    Popover::new(id.element_id())
         .boundary(menu_boundary(window))
         .appearance(false)
         .overlay_closable(false)
@@ -77,7 +97,7 @@ where
         })
         .content(move |_, window, cx| {
             if let Some(menu) = menu_state.read(cx).clone() {
-                return menu_surface(menu);
+                return menu_surface(menu, id);
             }
             let menu = PopupMenu::build(window, cx, |menu, _, _| {
                 // The items container sits inside the 1px outline.
@@ -104,7 +124,7 @@ where
                     _ = popover.update(cx, |popover, cx| popover.dismiss(window, cx));
                 })
                 .detach();
-            menu_surface(menu)
+            menu_surface(menu, id)
         })
 }
 
@@ -128,11 +148,11 @@ fn menu_boundary(window: &Window) -> Bounds<Pixels> {
 
 #[derive(IntoElement)]
 struct MenuTrigger {
-    id: &'static str,
+    id: MenuId,
     title: &'static str,
     focus: FocusHandle,
     open: bool,
-    active: Entity<Option<&'static str>>,
+    active: Entity<Option<MenuId>>,
 }
 
 impl Selectable for MenuTrigger {
@@ -155,29 +175,25 @@ impl RenderOnce for MenuTrigger {
         } else {
             cx.theme().secondary_foreground
         };
-        title_button(
-            (ElementId::from(self.id), "trigger"),
-            self.title,
-            &self.focus,
-        )
-        .custom(
-            ButtonCustomVariant::new(cx)
-                .foreground(foreground)
-                .hover_foreground(primary)
-                .hover(elevated)
-                .active(elevated),
-        )
-        .open(self.open)
-        .on_hover(move |hovered, window, cx| {
-            if *hovered && self.active.read(cx).is_some_and(|id| id != self.id) {
-                // Escape should return focus to the newly selected title.
-                self.focus.focus(window, cx);
-                self.active.update(cx, |active, cx| {
-                    *active = Some(self.id);
-                    cx.notify();
-                });
-            }
-        })
+        title_button((self.id.element_id(), "trigger"), self.title, &self.focus)
+            .custom(
+                ButtonCustomVariant::new(cx)
+                    .foreground(foreground)
+                    .hover_foreground(primary)
+                    .hover(elevated)
+                    .active(elevated),
+            )
+            .open(self.open)
+            .on_hover(move |hovered, window, cx| {
+                if *hovered && self.active.read(cx).is_some_and(|id| id != self.id) {
+                    // Escape should return focus to the newly selected title.
+                    self.focus.focus(window, cx);
+                    self.active.update(cx, |active, cx| {
+                        *active = Some(self.id);
+                        cx.notify();
+                    });
+                }
+            })
     }
 }
 
@@ -200,14 +216,17 @@ pub(crate) fn title_button(
         )
 }
 
-fn menu_surface(menu: Entity<PopupMenu>) -> Div {
-    let padding_height = px(6.);
-    let padding = || {
+fn menu_surface(menu: Entity<PopupMenu>, id: MenuId) -> Div {
+    let top = px(6.);
+    // Compensate for the shorter Kit divider in File without enlarging the
+    // Exit hit area into the separator clearance.
+    let bottom = if id == MenuId::File { px(9.) } else { top };
+    let padding = |height| {
         div()
             .absolute()
             .left_0()
             .right_0()
-            .h(padding_height)
+            .h(height)
             .capture_any_mouse_down(|_, window, cx| {
                 cx.stop_propagation();
                 window.prevent_default();
@@ -216,9 +235,10 @@ fn menu_surface(menu: Entity<PopupMenu>) -> Div {
     // Register the strips before PopupMenu's outside-press handler.
     div()
         .relative()
-        .py(padding_height)
-        .child(padding().top_0())
-        .child(padding().bottom_0())
+        .pt(top)
+        .pb(bottom)
+        .child(padding(top).top_0())
+        .child(padding(bottom).bottom_0())
         .child(div().overflow_hidden().child(menu))
 }
 
