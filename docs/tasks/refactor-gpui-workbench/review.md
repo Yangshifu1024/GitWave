@@ -2747,3 +2747,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。右键图上的 seed，请求点 (275, 159)，再点 New Branch…，请求点 (345, 192)。没有输入名字，也没有点 Create。然后按 Escape。
 
 结果：标题是 New branch from "eaeb70e"。说明是 Creates a local branch at this tip; the current branch stays checked out.。名称框是空的，占位符是 feature/my-branch，边框是蓝色。名称为空时 Create 是浅色。Escape 后对话框消失，详情仍是 seed。侧栏 main 仍标着 HEAD。`git branch` 仍是 main、recovery-eaeb70e、replay-wt。`git log -1` 仍是 `eaeb70e seed`。`git reflog show HEAD` 仍是 3 条。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[新建分支](linux-history-new-branch/dialog.png) · [取消之后](linux-history-new-branch/after.png)
+
+## 第三百九十二步 · 从 seed 打开新建标签后取消
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。右键图上的 seed，请求点 (275, 159)，再点 New Tag…，请求点 (330, 232)。没有输入名字，也没有点 Create tag。然后按 Escape。
+
+结果：标题是 Tags on eaeb70e。里面写着 No tags on this commit.。名称框是空的，占位符是 tag name (e.g. v1.2.0)，边框是蓝色。注释框占位符是 Annotation (optional — leave empty for a lightweight tag)。名称为空时 Create tag 是浅色。Escape 后对话框消失，详情仍是 seed。侧栏 main 仍标着 HEAD，侧栏 Tags 仍是 No tags yet。`git tag` 为空。`git log -1` 仍是 `eaeb70e seed`。`git reflog show HEAD` 仍是 3 条。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[新建标签](linux-history-new-tag/dialog.png) · [取消之后](linux-history-new-tag/after.png)
