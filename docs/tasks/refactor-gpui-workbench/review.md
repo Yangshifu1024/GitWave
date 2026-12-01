@@ -4746,3 +4746,11 @@ Kit 的共享悬停色取自次级表面，对应 Tauri 菜单项和列表项使
 GPUI 的四菜单悬停切换、快速重开、方向键与 Enter 派发 Settings、关闭后焦点恢复均通过回归。用键盘选中时，GPUI 仍绘制 Kit 的整行底色，Tauri 在对照路径下保持弹层底色，仍列为 U1 差异。
 
 Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试通过。
+
+## 第七百一十二步 · File 菜单的键盘焦点与派发
+
+Linux X11 默认浅色英文下，鼠标打开 File 并移到菜单外，按 Down 后 Tauri 的弹层像素保持不变，随后 Enter 回到工作台。GPUI 给 Settings 填充底色，Enter 打开 Settings。鼠标停在 Settings 上再按 Down 时，Tauri 的底色仍留在 Settings，GPUI 将底色移到 About。此时两端按 Enter 都打开 About。Tauri 的两次独立回放均复现这两条路径。截图左列为 Tauri，右列为 GPUI，上排鼠标在菜单外，下排鼠标停在 Settings，均取按 Down 后的状态。[对照截图](linux-app-menu-keyboard-routing/comparison.png) · [逐键记录](linux-app-menu-keyboard-routing/result.json)
+
+五组场景中，Tab 后弹层在两端都保持打开。直接按 Enter 后，Tauri 仍显示 File，GPUI 回到工作台。经 Escape → Enter 重开，再按 Down → Enter，本轮两次 Tauri 回放打开 About，GPUI 打开 Settings。先前的连续回放中 Tauri 的重开和触发结果曾变化，后续需继续检查焦点目标与打开方式。Kit 的 PopupMenu 共用当前项来绘制高亮和派发动作，本次只记录差异，交接表 U1 仍待对齐。
+
+Linux `make check` 通过。
