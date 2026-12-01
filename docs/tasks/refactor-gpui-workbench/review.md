@@ -2315,3 +2315,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：点开 seed，请求点 (550, 122)，指针再移到窗口左上角。历史详情里 `README.md` 是选中的文件。没有点这个文件名，也没有点比较或 More actions。网页选中文件是强调色 10% 叠在透明上，父层是抬起色。同一套 10% 混合已经对上侧栏选中色。历史提交行仍用测得的 `#dfedf8`，没有改。选中后再悬停这次没有测。
 
 结果：文件行（234,501）–（461,528）的 5857 个像素从 `#dcebf7` 变成 Tide `#d9e7e9`，未设置调色板时变成 `#dce9f5`。整窗原来的 `#dcebf7` 从 5857 变成 0。行外的文件栏仍是抬起色，Tide `#eef1f4`，未设置调色板时 `#f4f4f5`。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-filetree/tide-before.png) · [Tide](linux-tide-filetree/tide-after.png) · [未设置改之前](linux-tide-filetree/native-before.png) · [未设置](linux-tide-filetree/native-after.png)
+
+## 第三百二十步 · 浅色 Tide 的冲突文件选中行
+
+场景：另建的 `/tmp/gw-merge-repo` 仍停在 `note.txt` 冲突，`MERGE_HEAD` 还在。预览档案临时把 seed 的路径指到这个仓库。点 Resolve，请求点 (1036, 63)，再点左侧 `note.txt`，请求点 (80, 190)。指针随后移开。没有点 Abort merge，没有点 Mark resolved，也没有点 Explain。截完后把档案字节恢复。回放仓库没有被改。网页这一行是 `bg-accent/10`，父层是面板。历史提交的选中色就是这一层：Tide `#deeced`，未设置调色板时 `#dfedf8`。选中后再悬停这次没有测。
+
+结果：文件行（3,149）–（249,176）的 6672 个像素从 `#dfe7f0` 变成 Tide `#deeced`，未设置调色板时变成 `#dfedf8`。整窗原来的 `#dfe7f0` 从 6672 变成 0。行外仍是面板色，Tide `#f4f6f8`，未设置调色板时 `#f8f8f8`。`MERGE_HEAD` 还在，`note.txt` 仍是未合并。预览档案里的 seed 路径已恢复成 `/tmp/gw-wt-repo`。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。忽略规则的选中卡仍是 `#dfe7f0`，这次没有打开。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-conflictrow/tide-before.png) · [Tide](linux-tide-conflictrow/tide-after.png) · [未设置改之前](linux-tide-conflictrow/native-before.png) · [未设置](linux-tide-conflictrow/native-after.png)

@@ -628,7 +628,9 @@ impl Render for Panel {
                     .justify_start()
                     .rounded(px(6.))
                     .hover(|row| row.bg(rgb(crate::palette::row_hover())))
-                    .when(Some(path.as_str()) == selected, |row| row.bg(rgb(0xdfe7f0)))
+                    .when(Some(path.as_str()) == selected, |row| {
+                        row.bg(rgb(crate::palette::history_selection()))
+                    })
                     .child(div().truncate().child(label))
                     .on_click(cx.listener(move |view, _, window, cx| {
                         view.select(target.clone(), window, cx)
