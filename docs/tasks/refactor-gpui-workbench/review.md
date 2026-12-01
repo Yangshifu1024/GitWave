@@ -4073,3 +4073,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点侧栏 Add submodule，请求点 (110, 600)。表单出来后点进路径框，请求点 (140, 645)。按 Tab，再按 Space。没有在两个框里输入，没有点 Add。
 
 结果：表单里两个占位符是 Submodule URL 和 Path, e.g. libs/util。Tab 再 Space 之后这两个框消失，侧栏回到 Add submodule。`git submodule status` 仍是 `e0ded9d` 的 vendor/replay。`submodule.vendor/replay.url` 仍是 `file:///tmp/gw-sub-src`。侧栏 main 仍标着 HEAD。HEAD 仍是 main 的 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。截图在 `linux-submodule-add-cancel/form.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第六百一十三步 · 搜索没有匹配的提交
+
+场景：Linux 上点 History，点 `seed`，请求点 (280, 149)。再点 Search commits，请求点 (1051, 95)。键入 zzzz。没有点结果，也没有按 Enter。按 Escape。
+
+结果：搜索框里是 zzzz。下面写着 No matches in the commits searched.，再下面是 Searched 2 of 2 commits。没有结果行。Escape 之后对话框消失。历史仍选中 seed，蓝色从 y119 到 y146。详情仍是 README.md，新增行是 seed。侧栏 main 仍标着 HEAD。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。截图在 `linux-history-search-empty/before.png`、`typed.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
