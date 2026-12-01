@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 use std::{path::Path, time::Duration};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Inline {
     None,
     Add,
@@ -33,6 +33,33 @@ pub(crate) struct Panel {
     browsing: bool,
     starting: bool,
     generation: u64,
+}
+
+/// Add form or connection test, plus the agent identities Close must keep.
+///
+/// `keys` is part of this snapshot so closing a failed test can be checked
+/// without a window: Close drops the failure and leaves the list in place.
+/// It does not ask ssh-add to load a key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct InlineForm {
+    inline: Inline,
+    action_error: Option<String>,
+    test_result: Option<SshTestResult>,
+    keys: Option<SshKeyList>,
+}
+
+/// Close the add form or a connection test.
+///
+/// Returns false when nothing is open, so Escape can close Settings.
+/// A true result clears the failure text and does not replace `keys`.
+fn dismiss_inline_form(form: &mut InlineForm) -> bool {
+    if form.inline == Inline::None {
+        return false;
+    }
+    form.inline = Inline::None;
+    form.action_error = None;
+    form.test_result = None;
+    true
 }
 
 impl Panel {
@@ -78,14 +105,23 @@ impl Panel {
     }
 
     /// Close the inline add or test form. Escape uses this so the settings
-    /// dialog itself stays open.
+    /// dialog itself stays open. A failed connection test is dropped here
+    /// and is not an ssh-add; the loaded key list stays as it was.
     pub(crate) fn dismiss_inline(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.inline == Inline::None {
+        let mut form = InlineForm {
+            inline: self.inline,
+            action_error: self.action_error.take(),
+            test_result: self.test_result.take(),
+            keys: self.keys.take(),
+        };
+        let dismissed = dismiss_inline_form(&mut form);
+        self.inline = form.inline;
+        self.action_error = form.action_error;
+        self.test_result = form.test_result;
+        self.keys = form.keys;
+        if !dismissed {
             return false;
         }
-        self.inline = Inline::None;
-        self.action_error = None;
-        self.test_result = None;
         self.path
             .update(cx, |input, cx| input.set_value("", window, cx));
         cx.notify();

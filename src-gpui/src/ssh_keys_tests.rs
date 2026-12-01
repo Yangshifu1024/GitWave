@@ -1,6 +1,9 @@
 use std::path::Path;
 
-use super::{SshKey, can_remove, key_label, poll_should_stop};
+use super::{
+    Inline, InlineForm, SshKey, SshKeyList, SshTestResult, can_remove, dismiss_inline_form,
+    key_label, poll_should_stop,
+};
 
 #[test]
 fn agent_poll_stops_when_the_service_is_up_or_eight_tries_pass() {
@@ -32,4 +35,43 @@ fn key_row_prefers_a_path_then_the_comment() {
     assert_eq!(key_label(&fingerprint_only), "SHA256:abc");
     assert!(!can_remove(Path::new("")));
     assert!(can_remove(Path::new("~/.ssh/id_ed25519")));
+}
+
+#[test]
+fn close_drops_a_refused_connection_without_adding_or_clearing_keys() {
+    let keys = SshKeyList {
+        agent_running: false,
+        keys: vec![SshKey {
+            path: Path::new("~/.ssh/id_ed25519").into(),
+            fingerprint: "SHA256:abc".into(),
+            comment: "replay".into(),
+        }],
+    };
+    let mut open = InlineForm {
+        inline: Inline::Test,
+        action_error: None,
+        test_result: Some(SshTestResult {
+            host: "127.0.0.1".into(),
+            user: "replay".into(),
+            success: false,
+            message: "ssh: connect to host 127.0.0.1 port 22: Connection refused".into(),
+        }),
+        keys: Some(keys.clone()),
+    };
+    // Close only rewrites the form. It has no ssh-add request.
+    assert!(dismiss_inline_form(&mut open));
+    assert_eq!(open.inline, Inline::None);
+    assert!(open.test_result.is_none());
+    assert!(open.action_error.is_none());
+    assert_eq!(open.keys, Some(keys.clone()));
+
+    let mut idle = InlineForm {
+        inline: Inline::None,
+        action_error: None,
+        test_result: None,
+        keys: Some(keys),
+    };
+    assert!(!dismiss_inline_form(&mut idle));
+    assert_eq!(idle.inline, Inline::None);
+    assert!(idle.keys.is_some());
 }
