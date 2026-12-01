@@ -3707,3 +3707,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上右键历史里 fetch-replay 这一行的 origin/main 标记，点 Checkout。
 
 结果：菜单标题是 origin/main，下面是 Checkout、红色的 Delete Remote Br…、Copy Branch Name。点 Checkout 后菜单关掉，没有出现 Switch to main?，也没有红色 Discard 或蓝色 Stash & switch，状态栏没有错误。本地 main 已经是当前分支，检出 origin/main 不会把 main 移到 `1f49f4e`。`git symbolic-ref --short HEAD` 仍是 main，HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`。本地分支仍是三条。reflog 仍是这一条，状态仍是原来的三行，stash 是空的，`git tag` 仍是空的。截图在 `linux-remote-checkout/menu.png` 和 `after.png`。没有点 Delete，没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百五十二步 · 预览另一条提交的解释提示
+
+场景：Linux 上点历史里的 fetch-replay，再点标题上的 Preview prompt。
+
+结果：对话框标题是 Preview prompt。说明是 Prepared on this device. Your provider receives the two messages shown below。系统消息写着解释提交，并有 Always respond in English。用户消息是 Commit message: fetch-replay，Changed files: (none)，Diff 下面是空的。只有 Cancel，没有发送按钮。按 Escape 后对话框关掉，详情仍是 fetch-replay，变更文件是 0。HEAD 仍是 main 的 `eaeb70e`，`origin/main` 仍是 `1f49f4e`。本地分支仍是三条。reflog 仍是这一条，状态仍是原来的三行，stash 是空的，`git tag` 仍是空的。截图在 `linux-explain-other/dialog.png` 和 `closed.png`。没有点 Explain，没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
