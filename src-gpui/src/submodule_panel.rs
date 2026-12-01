@@ -666,7 +666,12 @@ fn submodule_row(
         .gap_2()
         .px_2()
         .py_1()
-        .child(icon("blocks", 13.))
+        .child(
+            svg()
+                .path("icons/blocks.svg")
+                .size(px(13.))
+                .text_color(rgb(crate::palette::text_muted())),
+        )
         .child(
             div()
                 .min_w_0()
