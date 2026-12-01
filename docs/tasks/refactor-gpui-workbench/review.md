@@ -3065,3 +3065,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：网页脏工作区切换框的说明是对话框说明，也就是 `text-text-secondary`。预览写死 `#535359`。这一步改成次文字。档案写成 `gitwave-theme=dark`，清掉调色板。右键 `recovery-eaeb70e`，请求点 (90, 328)，再点 Checkout，请求点 (150, 354)。没有点红色 Discard，也没有点蓝色 Stash & switch。点 Cancel，请求点 (440, 453)。截完删掉主题档案。
 
 结果：标题是 Switch to recovery-eaeb70e?。说明是 Working copy has 3 uncommitted files. Discard them, or stash, switch, and re-apply the stash on the new branch。说明那一带接近次文字 `#a8a8ad` 的有 147 个像素，旧的 `#535359` 有 4 个。Cancel 之后对话框消失，仍停在 History，侧栏 main 仍标 HEAD。`git stash list` 是空的。本地分支仍是 main、recovery-eaeb70e、replay-wt。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。测完没有主题档案。[确认框](linux-switch-text/dialog.png) · [取消之后](linux-switch-text/after.png)
+
+## 第四百四十五步 · 深色新建 worktree 的说明
+
+场景：网页新建 worktree 的说明是对话框说明，字段标签也是 `text-text-secondary`。预览把这两处写死成 `#535359`。这一步改成次文字。档案写成 `gitwave-theme=dark`，清掉调色板。点 Repository，请求点 (180, 27)，再点菜单最后一项 New worktree，请求点 (160, 230)。没有点 Create，没有按 Enter，没有点浏览。点 Cancel，请求点 (454, 553)。截完删掉主题档案。
+
+结果：标题是 Create Worktree。说明是 Create branch and check out it in a separate worktree。起始分支显示 main，分支名和目录仍是占位符。说明一带接近次文字 `#a8a8ad` 的有 39 个像素，旧的 `#535359` 是 0。Start from 是 53 对 0，Branch name 是 35 对 0。Cancel 的指针落在按钮下沿，对话框关掉，仍停在 History，侧栏 main 仍标 HEAD。`git worktree list` 仍只有 `/tmp/gw-wt-repo`。本地分支仍是 main、recovery-eaeb70e、replay-wt。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git stash list` 是空的。测完没有主题档案。[确认框](linux-worktree-text/dialog.png) · [取消之后](linux-worktree-text/after.png)
