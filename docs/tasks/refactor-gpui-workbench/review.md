@@ -2271,3 +2271,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：临时把 `README.md` 从一行 `seed` 改成再加一行 `extra`，让工作区差异出现一行未改动的上下文。点 Changes，请求点 (100, 129)，再点 `README.md`，请求点 (400, 200)。没有点 Stage、Stage All 或 Commit。网页上下文行没有单独的底色类，继承所在的面板。块头 `#f0f0f3` 和新增、删除行的颜色没有改。截图后执行 `git checkout -- README.md`。
 
 结果：上下文行内 y=179–184、x=700–1099 的 2400 个像素从 `#f8f8f8` 变成 Tide `#f4f6f8`。Tide 整窗 `#f8f8f8` 从 11196 变成 0，面板色 `#f4f6f8` 从 731262 变成 742458，增加的 11196 就是原先整块上下文。未设置调色板时这一带仍是 2400 个 `#f8f8f8`，整窗计数仍是 510042，因为原来的颜色就是未设置时的面板色。`README.md` 已还原成 `seed`。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-context/tide-before.png) · [Tide](linux-tide-context/tide-after.png) · [未设置改之前](linux-tide-context/native-before.png) · [未设置](linux-tide-context/native-after.png)
+
+## 第三百一十三步 · 浅色 Tide 的拣选取消按钮
+
+场景：在历史里右键 seed，请求点 (550, 122)，再点 Cherry-pick Commit，请求点 (640, 342)。指针停在 Cancel 上时请求点是 (445, 458)。没有点 Cherry-pick。网页这个取消按钮是 secondary：静止是次表面，悬停是抬起色。重置确认框用同一套颜色，这次没有打开。
+
+结果：悬停时按钮内 y=420–427、x=386–503 的 944 个像素从 `#e8e8e8` 变成 Tide `#eef1f4`，未设置调色板时变成 `#f4f4f5`。Tide 整窗 `#e8e8e8` 从 3263 变成 0。未设置时从 3271 变成 0。指针移开后，同一带 944 个像素是次表面，Tide `#e6ebef`，未设置调色板时 `#dfdfdf`。Tide 下改之前、指针不在按钮上时，这一带是对话框透出的 `#eef1f4`。没有点 Cherry-pick。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 悬停改之前](linux-tide-cancel/tide-before.png) · [Tide 悬停](linux-tide-cancel/tide-after.png) · [未设置悬停改之前](linux-tide-cancel/native-before.png) · [未设置悬停](linux-tide-cancel/native-after.png) · [Tide 静止](linux-tide-cancel/tide-rest.png) · [未设置静止](linux-tide-cancel/native-rest.png)

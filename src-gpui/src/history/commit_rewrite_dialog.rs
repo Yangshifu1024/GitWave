@@ -237,7 +237,8 @@ impl Render for Form {
             cx.listener(|form, _, window, cx| form.dismiss(window, cx)),
         )
         .track_focus(&self.cancel)
-        .hover(|button| button.bg(rgb(0xe8e8e8)))
+        .bg(rgb(crate::palette::secondary()))
+        .hover(|button| button.bg(rgb(crate::palette::elevated())))
         .min_w_0()
         .flex_basis(px(18.))
         .flex_grow(3.);
