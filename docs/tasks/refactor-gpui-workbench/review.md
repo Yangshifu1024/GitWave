@@ -3551,3 +3551,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：另建 `/tmp/gw-gh-repo`，分支 `feature-proof`，origin URL 是 `https://github.com/Yangshifu1024/GitWave.git`。PATH 最前面是只记录参数的假 `gh`，不调用本机真正的 `gh`。Linux 上点 Branch → PR，点 Review GitHub PR，在标题框键入 `proof title`，没有按 Enter，再点 Create on GitHub。
 
 结果：标题框写成 `proof title`，Create 变成实心。假 `gh` 先收到 `api --hostname github.com repos/Yangshifu1024/GitWave/git/ref/heads/feature-proof`，再收到 POST `repos/Yangshifu1024/GitWave/pulls`，正文是 `{"head":"feature-proof","base":"main","title":"proof title","body":""}`。对话框换成 `https://github.com/Yangshifu1024/GitWave/pull/4242`。核对行是 `Yangshifu1024/GitWave · feature-proof (5cd044b) → main`。生成仍提示没有 AI 服务商。Escape 关掉对话框。测完删掉这个仓库和 `repo-gh-proof`。回放仓库 origin 仍是 `/tmp/gw-fetch-origin`，HEAD 仍是 `eaeb70e`，状态仍是原来的三行。截图在 `linux-pr-target/titled.png` 和 `created.png`。没有点 Check for updates，没有回复 Bugbot。
+
+## 第五百二十六步 · 导出当前工作区
+
+场景：Linux 上点 Workspace → Export。路径框预填 `Replay.gitwave-workspace.json`。全选后改成 `/tmp/gw-ws-export/Replay.gitwave-workspace.json`，没有按 Enter，再点实心的 Export。没有点 Import、Rename、Delete 或 New。
+
+结果：对话框关掉。状态栏写成 `Workspace exported to /tmp/gw-ws-export/Replay.gitwave-workspace.json`。文件是版本 1，名称 Replay，仓库路径是 `/tmp/gw-wt-repo` 和 `/tmp/gw-wt-out/linked`。测完删掉这个文件。档案仍是 `ws-replay` 和原来的两行仓库，设置仍是 `{"prompt_templates":{}}`。回放仓库 origin 仍是 `/tmp/gw-fetch-origin`，HEAD 仍是 `eaeb70e`，状态仍是原来的三行。截图在 `linux-workspace-export/dialog.png`、`typed.png` 和 `done.png`。没有点 Check for updates，没有回复 Bugbot。
