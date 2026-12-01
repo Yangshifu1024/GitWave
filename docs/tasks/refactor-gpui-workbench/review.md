@@ -4624,3 +4624,9 @@ Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试
 两端点击上方或下方留白时菜单继续打开。鼠标或键盘派发 Fetch、跳过禁用项、认证重试、Esc 和点击菜单外关闭均通过。鼠标点击打开后的首帧标题字色继续纳入 U1。[点击上方留白](linux-repository-menu-insets/gpui-top-padding-click.png) · [点击下方留白](linux-repository-menu-insets/gpui-bottom-padding-click.png)
 
 Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试通过。
+
+## 第六百九十七步 · Repository 菜单打开时的标题字色
+
+标题按钮直接使用 GPUI Kit 传入的菜单打开状态来计算字色。展开时在按钮首次绘制就选用主文字色，关闭时恢复次文字色。Linux X11 回放在首次捕获到菜单完整可见的画面时取样，期间指针仍在标题按钮上。默认浅色、浅色 Tide 和默认深色均达到主文字色取样范围，移动指针前后字色一致。Tauri 截图中的最实色字形像素与 GPUI 相差 4 个 RGB 等级。[原版开启](linux-repository-menu-opening-text/native-blue-tauri-open.png) · [GPUI 默认](linux-repository-menu-opening-text/native-blue-gpui-open.png) · [GPUI Tide](linux-repository-menu-opening-text/tide-gpui-open.png) · [GPUI 深色](linux-repository-menu-opening-text/dark-native-blue-gpui-open.png) · [取样记录](linux-repository-menu-opening-text/result.json)
+
+上下留白点击、Esc 与外部点击关闭、Enter 重开、禁用中跳过 Fetch 和认证重试均通过。Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试通过。

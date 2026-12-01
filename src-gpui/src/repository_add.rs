@@ -13,7 +13,7 @@ use gitwave_core::{
 use gpui_kit::{
     assets::IconName,
     component::{
-        ActiveTheme as _, Icon, Sizable, WindowExt,
+        ActiveTheme as _, Icon, Selectable, Sizable, WindowExt,
         button::{Button, ButtonCustomVariant, ButtonVariants},
         input::{Input, InputEvent, InputState},
         menu::{PopupMenu, PopupMenuItem},
@@ -109,13 +109,7 @@ pub(crate) fn menu(
     let menu_state = window.use_keyed_state("repository-menu-content", cx, |_, _| None);
     let close_menu = menu_state.clone();
     let focus = focus.clone();
-    let elevated = rgb(palette::elevated()).into();
-    let primary = rgb(palette::text_primary()).into();
-    let foreground = if menu_state.read(cx).is_some() {
-        primary
-    } else {
-        cx.theme().secondary_foreground
-    };
+    let elevated = rgb(palette::elevated());
     Popover::new("repository-application-menu")
         .appearance(false)
         .overlay_closable(false)
@@ -132,27 +126,13 @@ pub(crate) fn menu(
             BoxShadow::new(px(0.), px(0.), rgb(palette::border_default()).into())
                 .spread_radius(px(1.)),
         ])
-        .trigger(
-            Button::new("repository-menu-trigger")
-                .small()
-                .custom(
-                    ButtonCustomVariant::new(cx)
-                        .foreground(foreground)
-                        .hover_foreground(primary)
-                        .hover(elevated)
-                        .active(elevated),
-                )
-                .h(px(28.))
-                .track_focus(&focus)
-                .label(menu_title()),
-        )
+        .trigger(RepositoryMenuTrigger {
+            focus: focus.clone(),
+            open: false,
+        })
         .on_open_change(move |open, _, cx| {
             if !open {
-                close_menu.update(cx, |menu, cx| {
-                    if menu.take().is_some() {
-                        cx.notify();
-                    }
-                });
+                close_menu.update(cx, |menu, _| *menu = None);
             }
         })
         .content(move |_, window, cx| {
@@ -207,10 +187,7 @@ pub(crate) fn menu(
                         has_repo,
                     ))
             });
-            menu_state.update(cx, |slot, cx| {
-                *slot = Some(menu.clone());
-                cx.notify();
-            });
+            menu_state.update(cx, |slot, _| *slot = Some(menu.clone()));
             menu.focus_handle(cx).focus(window, cx);
 
             let popover = cx.weak_entity();
@@ -221,6 +198,48 @@ pub(crate) fn menu(
                 .detach();
             repository_menu_surface(menu)
         })
+}
+
+#[derive(IntoElement)]
+struct RepositoryMenuTrigger {
+    focus: FocusHandle,
+    open: bool,
+}
+
+impl Selectable for RepositoryMenuTrigger {
+    fn selected(mut self, open: bool) -> Self {
+        self.open = open;
+        self
+    }
+
+    fn is_selected(&self) -> bool {
+        self.open
+    }
+}
+
+impl RenderOnce for RepositoryMenuTrigger {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let elevated = rgb(palette::elevated()).into();
+        let primary = rgb(palette::text_primary()).into();
+        let foreground = if self.open {
+            primary
+        } else {
+            cx.theme().secondary_foreground
+        };
+        Button::new("repository-menu-trigger")
+            .small()
+            .custom(
+                ButtonCustomVariant::new(cx)
+                    .foreground(foreground)
+                    .hover_foreground(primary)
+                    .hover(elevated)
+                    .active(elevated),
+            )
+            .open(self.open)
+            .h(px(28.))
+            .track_focus(&self.focus)
+            .label(menu_title())
+    }
 }
 
 fn repository_menu_surface(menu: Entity<PopupMenu>) -> Div {

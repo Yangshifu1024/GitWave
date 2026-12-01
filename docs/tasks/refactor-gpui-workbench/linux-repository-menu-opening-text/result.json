@@ -1,0 +1,174 @@
+{
+  "desktop": "Linux X11 / 96 dpi",
+  "opening_sample": "first captured frame with popup visible, before moving pointer",
+  "glyph_samples": {
+    "native-blue": {
+      "tauri": {
+        "idle": [
+          85,
+          85,
+          91
+        ],
+        "hover": [
+          27,
+          27,
+          29
+        ],
+        "open": [
+          31,
+          31,
+          33
+        ],
+        "open-unhovered": [
+          31,
+          31,
+          33
+        ],
+        "closed": [
+          85,
+          85,
+          91
+        ]
+      },
+      "gpui": {
+        "idle": [
+          85,
+          85,
+          91
+        ],
+        "hover": [
+          27,
+          27,
+          29
+        ],
+        "open": [
+          27,
+          27,
+          29
+        ],
+        "open-unhovered": [
+          27,
+          27,
+          29
+        ],
+        "closed": [
+          85,
+          85,
+          91
+        ]
+      }
+    },
+    "tide": {
+      "tauri": {
+        "idle": [
+          74,
+          85,
+          96
+        ],
+        "hover": [
+          27,
+          34,
+          40
+        ],
+        "open": [
+          31,
+          38,
+          44
+        ],
+        "open-unhovered": [
+          31,
+          38,
+          44
+        ],
+        "closed": [
+          74,
+          85,
+          96
+        ]
+      },
+      "gpui": {
+        "idle": [
+          74,
+          85,
+          96
+        ],
+        "hover": [
+          27,
+          34,
+          40
+        ],
+        "open": [
+          27,
+          34,
+          40
+        ],
+        "open-unhovered": [
+          27,
+          34,
+          40
+        ],
+        "closed": [
+          74,
+          85,
+          96
+        ]
+      }
+    },
+    "dark-native-blue": {
+      "tauri": {
+        "idle": [
+          168,
+          168,
+          173
+        ],
+        "hover": [
+          239,
+          239,
+          241
+        ],
+        "open": [
+          235,
+          235,
+          237
+        ],
+        "open-unhovered": [
+          235,
+          235,
+          237
+        ],
+        "closed": [
+          168,
+          168,
+          173
+        ]
+      },
+      "gpui": {
+        "idle": [
+          168,
+          168,
+          173
+        ],
+        "hover": [
+          239,
+          239,
+          241
+        ],
+        "open": [
+          239,
+          239,
+          241
+        ],
+        "open-unhovered": [
+          239,
+          239,
+          241
+        ],
+        "closed": [
+          168,
+          168,
+          173
+        ]
+      }
+    }
+  }
+}
