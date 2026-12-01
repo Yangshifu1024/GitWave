@@ -3869,3 +3869,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 Changes，点未跟踪的 `.gitattributes`。这一行旁边出现 Stage。差异标题是 UNSTAGED +0 -0，没有新增行。点 Blame。再点 Back to diff。没有点 Stage，也没有点 Stage All。
 
 结果：红字是 `unknown error: git: the path '.gitattributes' does not exist in the given tree; class=Tree (14); code=NotFound (-3)`。标题仍是 `.gitattributes`，右边是 Back to diff。点回去之后，空的 UNSTAGED +0 -0 差异回来了。文件仍是 0 字节。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-changes-blame-untracked/diff.png`、`blame.png` 和 `returned.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百七十九步 · 给子模块链接看 Blame
+
+场景：Linux 上点 Changes，点已暂存的 `vendor/replay`。差异是 STAGED +1 -0，新增行是 `Subproject commit e0ded9d0eabb07dd7628cd4dc95a74e4cfef478e`。点 Blame。再点 Back to diff。没有点 Unstage，也没有点 Unstage All。
+
+结果：红字是 `unknown error: git: the path 'vendor' does not exist in the given tree; class=Tree (14); code=NotFound (-3)`。引号里是 `vendor`，不是 `vendor/replay`。标题仍是 `vendor/replay`，右边是 Back to diff。点回去之后，原来的 Subproject commit 那一行回来了。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-changes-blame-gitlink/diff.png`、`blame.png` 和 `returned.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
