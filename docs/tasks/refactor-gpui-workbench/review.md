@@ -2873,3 +2873,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History，没有另选提交。指针停在窗口右上角工具栏的 Stash 上，请求点 (866, 27)，没有点击。然后把指针移开。
 
 结果：按钮变成白色，没有提示。指针移开后按钮恢复。没有执行贮藏。`git stash list` 仍是空的。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[停在上面](linux-toolbar-stash/hover.png) · [移开之后](linux-toolbar-stash/after.png)
+
+## 第四百一十三步 · 点开外部终端
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History，没有另选提交。点菜单栏 Terminal，请求点 (427, 27)。然后按 Escape。
+
+结果：没有下拉菜单。xfce4-terminal 打开，标题是 Terminal，提示符停在 `/tmp/gw-wt-repo`。标准错误里有：Failed to connect to session manager: SESSION_MANAGER environment variable not defined。没有在终端里输入命令。Escape 后窗口还在。预览进程结束后，`pgrep xfce4-terminal` 没有结果。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[打开](linux-terminal-launch/open.png) · [Escape 之后](linux-terminal-launch/after-escape.png)
