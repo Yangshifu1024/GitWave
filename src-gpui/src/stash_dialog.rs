@@ -68,7 +68,7 @@ pub fn open(target: WeakEntity<RepoView>, draft: Entity<Draft>, window: &mut Win
     });
     draft.update(cx, |draft, _| draft.form = Some(form.downgrade()));
     let initial = form.read(cx).input.read(cx).focus_handle(cx);
-    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         let submit = form.clone();
         let dismissed = form.clone();
         let (cancel, save, close) = (cancel.clone(), save.clone(), close.clone());
@@ -93,7 +93,7 @@ pub fn open(target: WeakEntity<RepoView>, draft: Entity<Draft>, window: &mut Win
                             .line_height(px(24.))
                             .child(text("saveTitle")),
                     )
-                    .child(ui::dialog_close(&close)),
+                    .child(ui::dialog_close(cx, &close)),
             )
             .button_props(DialogButtonProps::default().on_ok(move |_, window, cx| {
                 if save.is_focused(window) {
@@ -233,6 +233,7 @@ impl Render for Form {
             .bg(rgb(crate::palette::elevated()))
             .text_size(px(14.));
         let checkbox = ui::checkbox_control(
+            cx,
             "stash-stage-new",
             text("stageNewFiles"),
             self.draft.read(cx).include_untracked,
@@ -293,6 +294,7 @@ impl Render for Form {
                     .mt(px(9.))
                     .child(
                         ui::button(
+                            cx,
                             locale::changes("action", "cancel"),
                             true,
                             cx.listener(|form, _, window, cx| {
@@ -305,11 +307,15 @@ impl Render for Form {
                         .flex_none(),
                     )
                     .child(
-                        ui::primary(ui::button(
-                            text("saveButton"),
-                            can_save,
-                            cx.listener(|form, _, window, cx| form.submit(window, cx)),
-                        ))
+                        ui::primary(
+                            cx,
+                            ui::button(
+                                cx,
+                                text("saveButton"),
+                                can_save,
+                                cx.listener(|form, _, window, cx| form.submit(window, cx)),
+                            ),
+                        )
                         .track_focus(&self.save)
                         .flex_1(),
                     ),

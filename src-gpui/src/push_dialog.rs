@@ -99,8 +99,9 @@ pub(crate) fn open_branch(
         let accepted = form.clone();
         let (close_focus, cancel_focus, push_focus) = (close.clone(), cancel.clone(), push.clone());
         let enabled = form.read(cx).can_submit(cx);
-        ui::ref_dialog_shell(dialog, window)
+        ui::ref_dialog_shell(cx, dialog, window)
             .title(ui::ref_dialog_heading(
+                cx,
                 "sidebar-push-title",
                 locale::sync_dialog("pushTitle"),
                 &heading,
@@ -123,17 +124,26 @@ pub(crate) fn open_branch(
                     .child(description.clone()),
             )
             .footer(ui::ref_dialog_footer(
-                ui::button(locale::branches("cancel"), true, move |_, window, cx| {
-                    cancelled.update(cx, |form, cx| form.dismiss(window, cx));
-                })
-                .track_focus(&cancel),
-                ui::primary(ui::button(
-                    locale::sync_dialog("push"),
-                    enabled,
+                ui::button(
+                    cx,
+                    locale::branches("cancel"),
+                    true,
                     move |_, window, cx| {
-                        accepted.update(cx, |form, cx| form.submit(window, cx));
+                        cancelled.update(cx, |form, cx| form.dismiss(window, cx));
                     },
-                ))
+                )
+                .track_focus(&cancel),
+                ui::primary(
+                    cx,
+                    ui::button(
+                        cx,
+                        locale::sync_dialog("push"),
+                        enabled,
+                        move |_, window, cx| {
+                            accepted.update(cx, |form, cx| form.submit(window, cx));
+                        },
+                    ),
+                )
                 .track_focus(&push),
             ))
     });
@@ -194,7 +204,7 @@ pub fn open(
     });
     let initial = heading.clone();
     let form = state.clone();
-    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         let accepted = form.clone();
         let dismissed = form.clone();
         let (close, cancel, confirm) = (close.clone(), cancel.clone(), confirm.clone());
@@ -220,7 +230,7 @@ pub fn open(
                             .line_height(px(24.))
                             .child(locale::sync_dialog("pushTitle")),
                     )
-                    .child(ui::dialog_close(&close)),
+                    .child(ui::dialog_close(cx, &close)),
             )
             .button_props(DialogButtonProps::default().on_ok(move |_, window, cx| {
                 if confirm.is_focused(window) {
@@ -372,6 +382,7 @@ impl Render for Form {
                     .bg(rgb(crate::palette::canvas()))
                     .child(
                         ui::checkbox(
+                            cx,
                             "push-tags",
                             tags,
                             self.request.tags,
@@ -384,6 +395,7 @@ impl Render for Form {
                         .when(tip_tags.is_empty(), |checkbox| checkbox.opacity(0.45)),
                     )
                     .child(ui::checkbox(
+                        cx,
                         "force-push",
                         text("forcePush"),
                         self.request.force,
@@ -400,6 +412,7 @@ impl Render for Form {
                     .mt_3()
                     .child(
                         ui::button(
+                            cx,
                             locale::auth_prompt("cancel"),
                             true,
                             cx.listener(|form, _, window, cx| {
@@ -412,11 +425,15 @@ impl Render for Form {
                         .flex_none(),
                     )
                     .child(
-                        ui::primary(ui::button(
-                            locale::sync_dialog("push"),
-                            true,
-                            cx.listener(|form, _, window, cx| form.confirm(window, cx)),
-                        ))
+                        ui::primary(
+                            cx,
+                            ui::button(
+                                cx,
+                                locale::sync_dialog("push"),
+                                true,
+                                cx.listener(|form, _, window, cx| form.confirm(window, cx)),
+                            ),
+                        )
                         .track_focus(&self.confirm)
                         .flex_1(),
                     ),

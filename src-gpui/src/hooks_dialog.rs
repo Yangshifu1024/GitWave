@@ -64,6 +64,7 @@ pub(crate) fn open(
         let dismissed = panel.clone();
         let close = panel.clone();
         ui::dialog_surface(
+            cx,
             dialog
                 .close_button(false)
                 .on_ok(|_, _, _| false)
@@ -381,11 +382,15 @@ impl Panel {
             .when_some(self.action_error.clone(), |body, error| {
                 body.child(alert("hooks-action-error", error))
             })
-            .child(div().flex().justify_end().child(ui::primary(ui::button(
-                save_label,
-                can_save,
-                cx.listener(|panel, _, _, cx| panel.save(cx)),
-            ))))
+            .child(div().flex().justify_end().child(ui::primary(
+                cx,
+                ui::button(
+                    cx,
+                    save_label,
+                    can_save,
+                    cx.listener(|panel, _, _, cx| panel.save(cx)),
+                ),
+            )))
             .into_any_element()
     }
 
@@ -490,6 +495,7 @@ impl Panel {
             .when(show_sample, |column| {
                 column.child(
                     ui::button(
+                        cx,
                         locale::hooks("insertSample"),
                         !self.saving,
                         cx.listener(|panel, _, window, cx| panel.insert_sample(window, cx)),

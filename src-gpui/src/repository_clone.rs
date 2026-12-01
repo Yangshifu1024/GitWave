@@ -47,12 +47,13 @@ pub(crate) fn open(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App)
     owner.update(cx, |owner, cx| owner.close_workspace_menu(window, cx));
     let form = cx.new(|cx| Form::new(owner.downgrade(), core, id, window, cx));
     let initial = form.read(cx).url.read(cx).focus_handle(cx);
-    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         let cancel = form.clone();
         let dismissed = form.clone();
         let close = form.clone();
         ui::dialog_surface(
-            ui::ref_dialog_shell(dialog, window)
+            cx,
+            ui::ref_dialog_shell(cx, dialog, window)
                 .on_ok(|_, _, _| false)
                 .on_cancel(move |_, _, cx| cancel.read(cx).cancel.is_none())
                 .on_close(move |_, _, cx| dismissed.update(cx, |form, _| form.closed = true)),
@@ -708,7 +709,7 @@ impl Render for Form {
                     .flex()
                     .gap_2()
                     .child(
-                        ui::button(
+                        ui::button(cx,
                             locale::commit_message("action", "cancel"),
                             true,
                             cx.listener(|form, _, window, cx| form.cancel(window, cx)),
@@ -716,7 +717,7 @@ impl Render for Form {
                         .w(px(110.)),
                     )
                     .child(
-                        ui::primary(ui::button(
+                        ui::primary(cx, ui::button(cx,
                             if busy {
                                 text("cloning")
                             } else if self.error.is_some() {

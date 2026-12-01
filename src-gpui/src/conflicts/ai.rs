@@ -245,13 +245,13 @@ fn open_preview(panel: Entity<Panel>, scope: Scope, window: &mut Window, cx: &mu
 
     let title = locale::ai_preview("open");
     let view = dialog.clone();
-    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         let keys = view.clone();
         let on_close = view.clone();
         let next_focus = view.clone();
         let previous_focus = view.clone();
         let close_on_enter = close.clone();
-        ui::dialog_surface(dialog, window, title, 0.9, 800., view.clone())
+        ui::dialog_surface(cx, dialog, window, title, 0.9, 800., view.clone())
             .title(
                 div()
                     .id("conflict-prompt-heading")
@@ -278,7 +278,7 @@ fn open_preview(panel: Entity<Panel>, scope: Scope, window: &mut Window, cx: &mu
                             .font_weight(FontWeight::MEDIUM)
                             .child(title),
                     )
-                    .child(ui::dialog_close(&close)),
+                    .child(ui::dialog_close(cx, &close)),
             )
             .close_button(false)
             .button_props(DialogButtonProps::default().on_ok(move |_, window, cx| {
@@ -499,6 +499,7 @@ impl Render for PreviewDialog {
                     .pt_2()
                     .child(
                         ui::button(
+                            cx,
                             locale::label("Cancel", "取消"),
                             true,
                             cx.listener(|dialog, _, window, cx| {
@@ -509,11 +510,15 @@ impl Render for PreviewDialog {
                         .track_focus(&self.cancel),
                     )
                     .child(
-                        ui::primary(ui::button(
-                            locale::ai_preview("send"),
-                            self.messages.is_some(),
-                            cx.listener(|dialog, _, window, cx| dialog.send(window, cx)),
-                        ))
+                        ui::primary(
+                            cx,
+                            ui::button(
+                                cx,
+                                locale::ai_preview("send"),
+                                self.messages.is_some(),
+                                cx.listener(|dialog, _, window, cx| dialog.send(window, cx)),
+                            ),
+                        )
                         .track_focus(&self.send),
                     ),
             )

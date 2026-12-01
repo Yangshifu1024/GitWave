@@ -2,7 +2,7 @@
 use gpui_kit::{
     base::{Button, Scrollbar, ScrollbarHandle, ScrollbarMode},
     component::{
-        WindowExt,
+        ActiveTheme as _, WindowExt,
         dialog::{Dialog, DialogButtonProps, DialogEntrance},
     },
     prelude::*,
@@ -22,22 +22,23 @@ pub(crate) fn open_dialog(
     });
 }
 
-pub(crate) fn vertical_scrollbar(id: &'static str, handle: &(impl ScrollbarHandle + Clone)) -> Div {
+pub(crate) fn vertical_scrollbar(
+    cx: &App,
+    id: &'static str,
+    handle: &(impl ScrollbarHandle + Clone),
+) -> Div {
+    let thumb = cx.theme().scrollbar_thumb;
+    let hover = cx.theme().scrollbar_thumb_hover;
     div().absolute().inset_0().child(
         Scrollbar::vertical(handle)
             .id(id)
             .mode(ScrollbarMode::Always)
             .viewport_from_layout()
-            .styles(|styles| {
+            .styles(move |styles| {
                 styles
                     .track(|track| track.width(px(10.)))
-                    .thumb(|thumb| {
-                        thumb
-                            .width(px(6.))
-                            .radius(px(3.))
-                            .bg(rgb(crate::palette::scrollbar_thumb()))
-                    })
-                    .thumb_hover(|thumb| thumb.bg(rgb(crate::palette::border_strong())))
+                    .thumb(|thumb_style| thumb_style.width(px(6.)).radius(px(3.)).bg(thumb))
+                    .thumb_hover(move |thumb_style| thumb_style.bg(hover))
             }),
     )
 }
@@ -80,6 +81,10 @@ pub fn workbench_header(layout: &Entity<crate::split::Layout>, cx: &App) -> Div 
     } else {
         "Toggle navigator"
     };
+    let surface = cx.theme().popover;
+    let border = cx.theme().border;
+    let hover = cx.theme().secondary;
+    let focus = cx.theme().ring;
     div()
         .flex_none()
         .h(px(40.))
@@ -87,9 +92,9 @@ pub fn workbench_header(layout: &Entity<crate::split::Layout>, cx: &App) -> Div 
         .gap_2()
         .flex()
         .items_center()
-        .bg(rgb(crate::palette::elevated()))
+        .bg(surface)
         .border_b_1()
-        .border_color(rgb(crate::palette::border()))
+        .border_color(border)
         .child(
             gpui_kit::base::Button::new("toggle-sidebar")
                 .h(px(28.))
@@ -104,8 +109,8 @@ pub fn workbench_header(layout: &Entity<crate::split::Layout>, cx: &App) -> Div 
                 } else {
                     Toggled::True
                 })
-                .hover(|d| d.bg(rgb(crate::palette::secondary())))
-                .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
+                .hover(move |d| d.bg(hover))
+                .focus_visible(move |d| d.border_1().border_color(focus))
                 .child(crate::history::icon(
                     if hidden {
                         "panel-left-open"
@@ -124,59 +129,67 @@ pub fn workbench_header(layout: &Entity<crate::split::Layout>, cx: &App) -> Div 
 }
 
 pub fn button(
+    cx: &App,
     label: impl Into<SharedString>,
     enabled: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> gpui_kit::base::Button {
     let label = label.into();
+    let border = cx.theme().input;
+    let hover = cx.theme().secondary;
+    let focus = cx.theme().ring;
     gpui_kit::base::Button::new(label.clone())
         .disabled(!enabled)
         .h(px(28.))
         .px(px(8.))
         .rounded(px(6.))
         .border_1()
-        .border_color(rgb(crate::palette::border_default()))
+        .border_color(border)
         .font_weight(FontWeight::MEDIUM)
         .text_size(px(12.))
         .flex()
         .items_center()
         .justify_center()
-        .hover(|d| d.bg(rgb(crate::palette::secondary())))
-        .focus_visible(|d| d.border_color(rgb(crate::palette::accent())))
+        .hover(move |d| d.bg(hover))
+        .focus_visible(move |d| d.border_color(focus))
         .when(!enabled, |d| d.opacity(0.45))
         .accessibility_label(label.clone())
         .child(label)
         .on_click(on_click)
 }
 
-pub fn primary(button: gpui_kit::base::Button) -> gpui_kit::base::Button {
+pub fn primary(cx: &App, button: gpui_kit::base::Button) -> gpui_kit::base::Button {
+    let hover = cx.theme().primary_hover;
     button
-        .bg(rgb(crate::palette::accent()))
+        .bg(cx.theme().primary)
         .border_color(transparent_black())
-        .text_color(white())
-        .hover(|d| d.bg(rgb(crate::palette::accent_hover())))
+        .text_color(cx.theme().primary_foreground)
+        .hover(move |d| d.bg(hover))
 }
 
-pub fn danger(button: gpui_kit::base::Button) -> gpui_kit::base::Button {
+pub fn danger(cx: &App, button: gpui_kit::base::Button) -> gpui_kit::base::Button {
+    let hover = cx.theme().danger_hover;
     button
-        .bg(rgb(0xff383c))
+        .bg(cx.theme().danger)
         .border_color(transparent_black())
-        .text_color(white())
-        .hover(|button| button.bg(rgb(0xff5651)))
-        .active(|button| button.bg(rgb(0xff5651)))
+        .text_color(cx.theme().danger_foreground)
+        .hover(move |d| d.bg(hover))
+        .active(move |d| d.bg(hover))
 }
 
 pub fn checkbox(
+    cx: &App,
     id: &'static str,
     label: impl Into<SharedString>,
     checked: bool,
     on_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
 ) -> gpui_kit::base::Checkbox {
     let label = label.into();
-    checkbox_control(id, label.clone(), checked, on_change).child(label)
+    checkbox_control(cx, id, label.clone(), checked, on_change).child(label)
 }
 
 pub fn checkbox_control(
+    cx: &App,
     id: &'static str,
     label: impl Into<SharedString>,
     checked: bool,
@@ -201,16 +214,16 @@ pub fn checkbox_control(
                 .justify_center()
                 .rounded_full()
                 .border_1()
-                .border_color(rgb(if checked {
-                    crate::palette::accent()
+                .border_color(if checked {
+                    cx.theme().primary
                 } else {
-                    crate::palette::border_default()
-                }))
-                .bg(rgb(if checked {
-                    crate::palette::accent()
+                    cx.theme().input
+                })
+                .bg(if checked {
+                    cx.theme().primary
                 } else {
-                    crate::palette::elevated()
-                }))
+                    cx.theme().popover
+                })
                 .when(checked, |mark| {
                     mark.child(
                         svg()
@@ -225,25 +238,23 @@ pub fn checkbox_control(
         })
 }
 
-pub fn dialog_close(focus: &FocusHandle) -> impl IntoElement + use<> {
+pub fn dialog_close(cx: &App, focus: &FocusHandle) -> impl IntoElement + use<> {
+    let rest = cx.theme().secondary;
+    let hover = cx.theme().popover;
+    let icon = cx.theme().muted_foreground;
     gpui_kit::base::DialogClose::new()
         .absolute()
         .right_0()
         .top_0()
-        .trigger(|button| {
+        .trigger(move |button| {
             button
                 .track_focus(focus)
                 .size(px(24.))
                 .cursor_pointer()
                 .rounded_full()
-                .bg(rgb(crate::palette::secondary()))
-                .hover(|d| d.bg(rgb(crate::palette::elevated())))
-                .child(
-                    svg()
-                        .path("icons/x.svg")
-                        .size(px(14.))
-                        .text_color(rgb(crate::palette::text_muted())),
-                )
+                .bg(rest)
+                .hover(move |d| d.bg(hover))
+                .child(svg().path("icons/x.svg").size(px(14.)).text_color(icon))
         })
 }
 
@@ -320,7 +331,7 @@ fn open_alert(
     let initial = header_focus.clone();
     let fill_footer = title.is_some();
     let title = title.unwrap_or_else(|| "Error".into());
-    open_dialog(window, cx, move |dialog, window, _| {
+    open_dialog(window, cx, move |dialog, window, cx| {
         let close = close_focus.clone();
         let ok = ok_focus.clone();
         let owner = owner.clone();
@@ -346,13 +357,13 @@ fn open_alert(
                     .truncate()
                     .child(title.clone()),
             )
-            .child(dialog_close(&close_focus));
+            .child(dialog_close(cx, &close_focus));
         dialog
             .centered()
             .width((window.viewport_size().width * 0.9).min(px(480.)))
-            .bg(rgb(crate::palette::elevated()))
+            .bg(cx.theme().popover)
             .rounded(px(12.))
-            .border_color(rgb(crate::palette::border()))
+            .border_color(cx.theme().border)
             .close_button(false)
             .title(heading)
             .on_close(move |_, _, cx| {
@@ -389,7 +400,8 @@ fn open_alert(
                     )
                     .child(
                         div().flex().justify_end().child(primary(
-                            button(button_label, true, move |_, window, cx| {
+                            cx,
+                            button(cx, button_label, true, move |_, window, cx| {
                                 dismiss_alert(footer_owner.as_ref(), window, cx);
                             })
                             .when(fill_footer, |button| button.w_full())
@@ -410,6 +422,7 @@ fn dismiss_alert(owner: Option<&Entity<ErrorDialog>>, window: &mut Window, cx: &
 }
 
 pub fn dialog_surface(
+    cx: &App,
     dialog: Dialog,
     window: &Window,
     title: impl Into<SharedString>,
@@ -428,24 +441,25 @@ pub fn dialog_surface(
                 .child(title),
         )
         .centered()
-        .bg(rgb(crate::palette::elevated()))
+        .bg(cx.theme().popover)
         .rounded(px(12.))
-        .border_color(rgb(crate::palette::border()))
+        .border_color(cx.theme().border)
         .width(px(width.min(maximum)))
         .child(div().key_context(LOOKUP_DIALOG).child(content))
 }
 
-pub(crate) fn ref_dialog_shell(dialog: Dialog, window: &Window) -> Dialog {
+pub(crate) fn ref_dialog_shell(cx: &App, dialog: Dialog, window: &Window) -> Dialog {
     dialog
         .centered()
         .width((window.viewport_size().width * 0.9).min(px(480.)))
         .rounded(px(12.))
-        .bg(rgb(crate::palette::elevated()))
-        .border_color(rgb(crate::palette::border()))
+        .bg(cx.theme().popover)
+        .border_color(cx.theme().border)
         .close_button(false)
 }
 
 pub(crate) fn ref_dialog_heading(
+    cx: &App,
     id: &'static str,
     title: &str,
     focus: &FocusHandle,
@@ -466,7 +480,7 @@ pub(crate) fn ref_dialog_heading(
                 .pr(px(40.))
                 .child(title.to_owned()),
         )
-        .child(dialog_close(close))
+        .child(dialog_close(cx, close))
 }
 
 pub(crate) fn ref_dialog_footer(close: Button, action: Button) -> Div {

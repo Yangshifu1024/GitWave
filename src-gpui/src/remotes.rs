@@ -366,6 +366,7 @@ fn open_form(
         let closed = form.clone();
         let close = form.clone();
         ui::dialog_surface(
+            cx,
             dialog
                 .close_button(false)
                 .on_ok(|_, _, _| false)
@@ -664,14 +665,15 @@ impl Render for Form {
             ),
         };
         let confirm = ui::button(
+            cx,
             locale::common(button),
             enabled && !self.submitting,
             cx.listener(|form, _, window, cx| form.submit(window, cx)),
         );
         let confirm = if matches!(self.kind, FormKind::Remove(_)) {
-            ui::danger(confirm)
+            ui::danger(cx, confirm)
         } else {
-            ui::primary(confirm)
+            ui::primary(cx, confirm)
         };
         div()
             .flex()
@@ -689,6 +691,7 @@ impl Render for Form {
             })
             .child(ui::ref_dialog_footer(
                 ui::button(
+                    cx,
                     locale::common("cancel"),
                     !self.submitting,
                     cx.listener(|form, _, window, cx| form.cancel(window, cx)),

@@ -285,8 +285,9 @@ pub(crate) fn open(
         let confirm_form = form.clone();
         let (cancel, close, confirm) = (cancel.clone(), close.clone(), confirm.clone());
         let enabled = form.read(cx).can_confirm(cx);
-        ref_dialog_shell(dialog, window)
+        ref_dialog_shell(cx, dialog, window)
             .title(ref_dialog_heading(
+                cx,
                 "history-ref-delete-title",
                 title,
                 &title_focus,
@@ -312,18 +313,27 @@ pub(crate) fn open(
                     .child(description.clone()),
             )
             .footer(ref_dialog_footer(
-                ui::button(locale::branches("cancel"), true, move |_, window, cx| {
-                    cancel_form.update(cx, |form, _| form.close());
-                    window.close_dialog(cx);
-                })
-                .track_focus(&cancel),
-                ui::danger(ui::button(
-                    locale::branches("delete"),
-                    enabled,
+                ui::button(
+                    cx,
+                    locale::branches("cancel"),
+                    true,
                     move |_, window, cx| {
-                        confirm_form.update(cx, |form, cx| form.submit(window, cx));
+                        cancel_form.update(cx, |form, _| form.close());
+                        window.close_dialog(cx);
                     },
-                ))
+                )
+                .track_focus(&cancel),
+                ui::danger(
+                    cx,
+                    ui::button(
+                        cx,
+                        locale::branches("delete"),
+                        enabled,
+                        move |_, window, cx| {
+                            confirm_form.update(cx, |form, cx| form.submit(window, cx));
+                        },
+                    ),
+                )
                 .track_focus(&confirm),
             ))
     });

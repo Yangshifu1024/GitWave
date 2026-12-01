@@ -111,7 +111,7 @@ pub(crate) fn open(
     let initial = form.read(cx).username.read(cx).focus_handle(cx);
     let prompt = Prompt(form.clone());
     let title = text("title");
-    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         let submit = form.clone();
         let dismissed = form.clone();
         let (close_focus, cancel_focus, save_focus) = (close.clone(), cancel.clone(), save.clone());
@@ -136,7 +136,7 @@ pub(crate) fn open(
                             .line_height(px(24.))
                             .child(title),
                     )
-                    .child(ui::dialog_close(&close)),
+                    .child(ui::dialog_close(cx, &close)),
             )
             .button_props(DialogButtonProps::default().on_ok(move |_, window, cx| {
                 if save_focus.is_focused(window) {
@@ -262,6 +262,7 @@ impl Render for Form {
                         InputContentType::Password,
                     ))
                     .child(ui::checkbox(
+                        cx,
                         "fetch-auth-remember",
                         text("remember"),
                         self.remember,
@@ -278,6 +279,7 @@ impl Render for Form {
                     .mt_3()
                     .child(
                         ui::button(
+                            cx,
                             text("cancel"),
                             true,
                             cx.listener(|form, _, window, cx| form.finish(None, true, window, cx)),
@@ -287,11 +289,15 @@ impl Render for Form {
                         .flex_none(),
                     )
                     .child(
-                        ui::primary(ui::button(
-                            text("submit"),
-                            valid,
-                            cx.listener(|form, _, window, cx| form.submit(window, cx)),
-                        ))
+                        ui::primary(
+                            cx,
+                            ui::button(
+                                cx,
+                                text("submit"),
+                                valid,
+                                cx.listener(|form, _, window, cx| form.submit(window, cx)),
+                            ),
+                        )
                         .track_focus(&self.save)
                         .flex_1()
                         .when(!valid, |button| {

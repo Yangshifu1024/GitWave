@@ -166,8 +166,9 @@ pub(crate) fn open(
         let close = form.clone();
         let create = form.clone();
         let ready = state.can_create(cx);
-        ref_dialog_shell(dialog, window)
+        ref_dialog_shell(cx, dialog, window)
             .title(ref_dialog_heading(
+                cx,
                 "tag-manager-title",
                 &title,
                 &state.header,
@@ -187,17 +188,16 @@ pub(crate) fn open(
             .child(form.clone())
             .footer(
                 ref_dialog_footer(
-                    ui::button(action("close"), true, move |_, window, cx| {
+                    ui::button(cx, action("close"), true, move |_, window, cx| {
                         close.update(cx, |form, cx| form.close_manager(window, cx));
                     })
                     .track_focus(&state.close),
-                    ui::primary(ui::button(
-                        tag("createButton"),
-                        ready,
-                        move |_, window, cx| {
+                    ui::primary(
+                        cx,
+                        ui::button(cx, tag("createButton"), ready, move |_, window, cx| {
                             create.update(cx, |form, cx| form.create(window, cx));
-                        },
-                    ))
+                        }),
+                    )
                     .when(!ready, |button| {
                         button
                             .opacity(1.)
@@ -271,12 +271,13 @@ impl Manager {
             let dismissed = form.clone();
             let cancel = form.clone();
             let delete = form.clone();
-            ref_dialog_shell(dialog, window)
+            ref_dialog_shell(cx, dialog, window)
                 // Kit cascades stacked dialogs downward. The original confirmation
                 // overlays the workbench center, like the manager beneath it.
                 .relative()
                 .top(px(-16.))
                 .title(ref_dialog_heading(
+                    cx,
                     "tag-delete-title",
                     locale::tag_delete("title"),
                     &state.confirm_header,
@@ -317,17 +318,21 @@ impl Manager {
                 )
                 .footer(
                     ref_dialog_footer(
-                        ui::button(action("cancel"), true, move |_, window, cx| {
+                        ui::button(cx, action("cancel"), true, move |_, window, cx| {
                             cancel.update(cx, |form, cx| form.close_confirmation(window, cx));
                         })
                         .track_focus(&state.cancel),
-                        ui::danger(ui::button(
-                            action("delete"),
-                            state.plan.is_some(),
-                            move |_, window, cx| {
-                                delete.update(cx, |form, cx| form.delete(window, cx));
-                            },
-                        ))
+                        ui::danger(
+                            cx,
+                            ui::button(
+                                cx,
+                                action("delete"),
+                                state.plan.is_some(),
+                                move |_, window, cx| {
+                                    delete.update(cx, |form, cx| form.delete(window, cx));
+                                },
+                            ),
+                        )
                         .track_focus(&state.delete),
                     )
                     .mt(px(19.)),

@@ -75,10 +75,11 @@ fn show(repos: Vec<DirtyRepoSummary>, window: &mut Window, cx: &mut App) {
     let cancel = cx.focus_handle();
     let confirm = cx.focus_handle();
     let initial = cancel.clone();
-    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         let cancel_key = cancel.clone();
         let confirm_key = confirm.clone();
         ui::dialog_surface(
+            cx,
             dialog
                 .overlay_closable(true)
                 .on_ok(move |_, window, cx| {

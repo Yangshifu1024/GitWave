@@ -91,6 +91,7 @@ pub(crate) fn open(
         let dismiss = form.clone();
         let close = form.clone();
         ui::dialog_surface(
+            cx,
             dialog
                 .close_button(false)
                 .on_ok(|_, _, _| false)
@@ -317,15 +318,20 @@ impl Render for Form {
             })
             .child(ui::ref_dialog_footer(
                 ui::button(
+                    cx,
                     locale::common("cancel"),
                     !self.submitting,
                     cx.listener(|form, _, window, cx| form.cancel(window, cx)),
                 ),
-                ui::primary(ui::button(
-                    locale::workspace("relink.submit"),
-                    !busy && !self.path(cx).is_empty(),
-                    cx.listener(|form, _, window, cx| form.submit(window, cx)),
-                )),
+                ui::primary(
+                    cx,
+                    ui::button(
+                        cx,
+                        locale::workspace("relink.submit"),
+                        !busy && !self.path(cx).is_empty(),
+                        cx.listener(|form, _, window, cx| form.submit(window, cx)),
+                    ),
+                ),
             ))
     }
 }

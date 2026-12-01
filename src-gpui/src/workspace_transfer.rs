@@ -70,6 +70,7 @@ fn open(
         let dismissed = transfer.clone();
         let close = transfer.clone();
         ui::dialog_surface(
+            cx,
             dialog
                 .close_button(false)
                 .on_ok(|_, _, _| false)
@@ -380,6 +381,7 @@ impl Render for Transfer {
                     .gap_2()
                     .child(
                         ui::button(
+                            cx,
                             locale::commit_message("action", "cancel"),
                             !self.busy,
                             cx.listener(|transfer, _, window, cx| transfer.cancel(window, cx)),
@@ -387,11 +389,15 @@ impl Render for Transfer {
                         .w(px(110.)),
                     )
                     .child(
-                        ui::primary(ui::button(
-                            self.request.action(),
-                            enabled,
-                            cx.listener(|transfer, _, window, cx| transfer.submit(window, cx)),
-                        ))
+                        ui::primary(
+                            cx,
+                            ui::button(
+                                cx,
+                                self.request.action(),
+                                enabled,
+                                cx.listener(|transfer, _, window, cx| transfer.submit(window, cx)),
+                            ),
+                        )
                         .flex_1(),
                     ),
             )

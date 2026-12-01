@@ -50,6 +50,7 @@ pub(crate) fn open(
         let dismissed = panel.clone();
         let close = panel.clone();
         ui::dialog_surface(
+            cx,
             dialog
                 .close_button(false)
                 .on_ok(|_, _, _| false)
@@ -331,6 +332,7 @@ impl Panel {
                         ),
                     )
                     .child(ui::button(
+                        cx,
                         locale::lfs("track"),
                         ready && !self.busy,
                         cx.listener(|panel, _, window, cx| panel.track(window, cx)),
@@ -379,6 +381,7 @@ impl Panel {
         }
         Some(
             ui::button(
+                cx,
                 locale::lfs("installButton"),
                 !self.busy,
                 cx.listener(|panel, _, window, cx| panel.install(window, cx)),

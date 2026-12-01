@@ -2423,3 +2423,15 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：点 Changes，请求点 (100, 129)。Staged 里有 `.gitmodules` 和 `vendor/replay`，左边各有一个 A。网页这个字母是 `text-status-active`。原来写成 `#22834c`。浅色 Tide 不改成功色。没有点 Stage、Unstage 或 Commit。
 
 结果：两行 A 的实心像素在 x=254–256，y=343 和 y=375。Tide 和未设置调色板原来都是 6 个 `#22834c`，整窗的 `#17c964` 是 0。改成成功色之后，两种调色板都是 6 个 `#17c964`，`#22834c` 变成 0。改前改后只差 (252, 337)–(259, 377)。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。未暂存的 `?`、修改的 M、删除的 D 还是旧颜色。文件名旁边的增减数这次没有出现。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-added-letter/tide-before.png) · [Tide](linux-tide-added-letter/tide-after.png) · [未设置改之前](linux-tide-added-letter/native-before.png) · [未设置](linux-tide-added-letter/native-after.png)
+
+## 第三百三十八步 · 浅色 Tide 的新增行底色
+
+场景：点历史里的 seed，请求点 (400, 165)。README 的新增行铺满一块绿色。网页这条底色是 `--color-diff-add-bg`，成功色 12% 混白色，算出来是 `#e3f9ec`。原来写成 `#e4f8eb`。浅色 Tide 不改成功色，混色的另一端是白色。没有点到文件或提交。
+
+结果：这块底色在 (515, 521)–(1198, 540)。Tide 和未设置调色板原来都是 13516 个 `#e4f8eb`，`#e3f9ec` 是 0。改完之后两种调色板都是 13516 个 `#e3f9ec`，`#e4f8eb` 是 0。改前改后的像素都落在同一块里。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。删除行和词内高亮这次没有出现。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-diff-add/tide-before.png) · [Tide](linux-tide-diff-add/tide-after.png) · [未设置改之前](linux-tide-diff-add/native-before.png) · [未设置](linux-tide-diff-add/native-after.png)
+
+## 第三百三十九步 · 共享控件改读 GPUI Kit 主题
+
+场景：颜色原先有两套。`palette.rs` 用进程里的调色板，大约 45 个文件另外写死 `rgb(0x…)`。GPUI Kit 的 `Theme` 只改过遮罩，Tide 时再改弹出层。Kit 的输入框、对话框和按钮读的是主题，不是这些散落的色值。启动时把工作台调色板写进 `Theme::update`：画布、抬起色、文字、边、强调色、成功色、危险色、警告色、滚动条和行悬停。共享按钮、对话框、复选框、滚动条和窗口底色改从 `cx.theme()` 读取。点历史 seed，请求点 (400, 165)。没有点提交。
+
+结果：标题栏取样仍是画布色。未设置调色板是 `#ececee`，Tide 是 `#f4f6f8`。新增行仍是 13516 个 `#e3f9ec`。和写上主题之前的同一画面相比，两种浅色都只差 830 个标题栏文字的抗锯齿像素，没有整块表面变色。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。文件状态字母、diff 词内高亮和各屏里没有主题槽的色值还写在原地。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-theme/tide-before.png) · [Tide](linux-tide-theme/tide-after.png) · [未设置改之前](linux-tide-theme/native-before.png) · [未设置](linux-tide-theme/native-after.png)

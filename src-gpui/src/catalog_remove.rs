@@ -114,6 +114,7 @@ fn show(owner: &Entity<Workbench>, prompt: Prompt, window: &mut Window, cx: &mut
         let dismissed = confirmation.clone();
         let close = confirmation.clone();
         ui::dialog_surface(
+            cx,
             dialog
                 .close_button(false)
                 .on_ok(|_, _, _| false)
@@ -267,6 +268,7 @@ impl Render for Confirmation {
                     .gap_2()
                     .child(
                         ui::button(
+                            cx,
                             locale::commit_message("action", "cancel"),
                             !self.submitting,
                             cx.listener(|dialog, _, window, cx| dialog.cancel(window, cx)),
@@ -274,11 +276,15 @@ impl Render for Confirmation {
                         .w(px(110.)),
                     )
                     .child(
-                        ui::danger(ui::button(
-                            self.prompt.button,
-                            !self.submitting,
-                            cx.listener(|dialog, _, window, cx| dialog.submit(window, cx)),
-                        ))
+                        ui::danger(
+                            cx,
+                            ui::button(
+                                cx,
+                                self.prompt.button,
+                                !self.submitting,
+                                cx.listener(|dialog, _, window, cx| dialog.submit(window, cx)),
+                            ),
+                        )
                         .flex_1(),
                     ),
             )

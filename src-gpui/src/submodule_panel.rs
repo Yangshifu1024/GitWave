@@ -514,6 +514,7 @@ impl Render for DeinitPrompt {
                     .gap_2()
                     .justify_end()
                     .child(ui::button(
+                        cx,
                         locale::common("cancel"),
                         true,
                         move |_, window, cx| {
@@ -526,22 +527,26 @@ impl Render for DeinitPrompt {
                             window.close_dialog(cx);
                         },
                     ))
-                    .child(ui::danger(ui::button(
-                        locale::submodule("actions", "deinit"),
-                        true,
-                        move |_, window, cx| {
-                            window.close_dialog(cx);
-                            if let Some(panel) = confirm.upgrade() {
-                                panel.update(cx, |panel, cx| {
-                                    if !panel.active {
-                                        return;
-                                    }
-                                    panel.deinit = None;
-                                    panel.start(Job::Deinit { name: name.clone() }, window, cx);
-                                });
-                            }
-                        },
-                    ))),
+                    .child(ui::danger(
+                        cx,
+                        ui::button(
+                            cx,
+                            locale::submodule("actions", "deinit"),
+                            true,
+                            move |_, window, cx| {
+                                window.close_dialog(cx);
+                                if let Some(panel) = confirm.upgrade() {
+                                    panel.update(cx, |panel, cx| {
+                                        if !panel.active {
+                                            return;
+                                        }
+                                        panel.deinit = None;
+                                        panel.start(Job::Deinit { name: name.clone() }, window, cx);
+                                    });
+                                }
+                            },
+                        ),
+                    )),
             )
     }
 }

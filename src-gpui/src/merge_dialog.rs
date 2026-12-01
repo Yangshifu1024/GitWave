@@ -72,7 +72,7 @@ pub(crate) fn open(
         }
     });
     let form = state.clone();
-    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         let submitted = form.clone();
         let closed = form.clone();
         let (cancel, confirm, close) = (cancel.clone(), confirm.clone(), close.clone());
@@ -98,7 +98,7 @@ pub(crate) fn open(
                             .line_height(px(24.))
                             .child(text("title")),
                     )
-                    .child(ui::dialog_close(&close)),
+                    .child(ui::dialog_close(cx, &close)),
             )
             .button_props(DialogButtonProps::default().on_ok(move |_, window, cx| {
                 if confirm.is_focused(window) {
@@ -297,6 +297,7 @@ impl Render for Form {
                     .mt_3()
                     .child(
                         ui::button(
+                            cx,
                             locale::branches("cancel"),
                             true,
                             cx.listener(|v, _, window, cx| {
@@ -309,11 +310,15 @@ impl Render for Form {
                         .flex_none(),
                     )
                     .child(
-                        ui::primary(ui::button(
-                            text("confirm"),
-                            self.can_merge(cx),
-                            cx.listener(|v, _, window, cx| v.submit(window, cx)),
-                        ))
+                        ui::primary(
+                            cx,
+                            ui::button(
+                                cx,
+                                text("confirm"),
+                                self.can_merge(cx),
+                                cx.listener(|v, _, window, cx| v.submit(window, cx)),
+                            ),
+                        )
                         .track_focus(&self.confirm)
                         .flex_1(),
                     ),

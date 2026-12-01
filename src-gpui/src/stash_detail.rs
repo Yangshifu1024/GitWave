@@ -60,7 +60,7 @@ pub fn open(
         view.load(cx);
         view
     });
-    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         let close_focus = close.clone();
         let dismissed = detail.clone();
         let panel = panel.clone();
@@ -87,7 +87,7 @@ pub fn open(
                             .truncate()
                             .child(heading.clone()),
                     )
-                    .child(ui::dialog_close(&close)),
+                    .child(ui::dialog_close(cx, &close)),
             )
             .button_props(
                 DialogButtonProps::default()
@@ -130,7 +130,7 @@ impl Detail {
                 let (label, hint, _) = action_text(action);
                 let panel = self.panel.clone();
                 let entry = self.entry.clone();
-                let button = ui::button(label, available, move |_, window, cx| {
+                let button = ui::button(cx, label, available, move |_, window, cx| {
                     panel.update(cx, |view, cx| {
                         view.request_action(entry.clone(), action, true, window, cx)
                     });
@@ -139,7 +139,7 @@ impl Detail {
                     button.tooltip(move |window, cx| Tooltip::new(hint).build(window, cx))
                 });
                 match action {
-                    StashAction::Apply => ui::primary(button),
+                    StashAction::Apply => ui::primary(cx, button),
                     StashAction::Pop => button,
                     StashAction::Drop => stash_confirm::danger(button),
                 }
@@ -325,6 +325,7 @@ impl Detail {
         };
         match &self.patch {
             Some(Ok(patch)) => diff::viewer_with_notice(
+                cx,
                 patch,
                 file.path.clone(),
                 None,
@@ -353,6 +354,7 @@ impl Detail {
                         })
                         .when(!self.expanded, |notice| {
                             notice.child(div().mt_1().flex().child(ui::button(
+                                cx,
                                 text("loadMore"),
                                 true,
                                 cx.listener(|view, _, _, cx| {

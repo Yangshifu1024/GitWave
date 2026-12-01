@@ -386,6 +386,7 @@ pub fn footer(branch: Option<&str>, cx: &App) -> impl IntoElement + use<> {
                             &header_focus,
                             close_focus.clone(),
                             window,
+                            cx,
                             &cx.global::<OperationLog>().entries,
                         )
                     });
@@ -400,6 +401,7 @@ fn history_dialog(
     header_focus: &FocusHandle,
     close_focus: FocusHandle,
     window: &Window,
+    cx: &App,
     entries: &VecDeque<OperationEntry>,
 ) -> Dialog {
     let empty = label("No operations in this session.", "本次会话还没有操作。");
@@ -426,7 +428,7 @@ fn history_dialog(
                 .font_weight(FontWeight::MEDIUM)
                 .child(title),
         )
-        .child(crate::ui::dialog_close(&close_focus));
+        .child(crate::ui::dialog_close(cx, &close_focus));
     dialog
         .centered()
         .width((window.viewport_size().width * 0.9).min(px(640.)))

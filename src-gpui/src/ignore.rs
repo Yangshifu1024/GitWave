@@ -132,7 +132,7 @@ pub fn confirm(
         selected: 0,
     });
 
-    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         let keys = (close.clone(), cancel.clone(), add.clone());
         let click_submit = submit.clone();
         let key_submit = submit.clone();
@@ -158,6 +158,7 @@ pub fn confirm(
                     .gap_2()
                     .child(
                         ui::button(
+                            cx,
                             locale::changes("action", "cancel"),
                             true,
                             |_, window, cx| {
@@ -169,20 +170,24 @@ pub fn confirm(
                         .flex_grow(3.),
                     )
                     .child(
-                        ui::primary(ui::button(
-                            locale::changes("action", "add"),
-                            true,
-                            move |_, window, cx| {
-                                click_submit(click_choice.read(cx).pattern(), window, cx);
-                                window.close_dialog(cx);
-                            },
-                        ))
+                        ui::primary(
+                            cx,
+                            ui::button(
+                                cx,
+                                locale::changes("action", "add"),
+                                true,
+                                move |_, window, cx| {
+                                    click_submit(click_choice.read(cx).pattern(), window, cx);
+                                    window.close_dialog(cx);
+                                },
+                            ),
+                        )
                         .track_focus(&add)
                         .flex_basis(px(0.))
                         .flex_grow(7.),
                     ),
             );
-        ui::dialog_surface(dialog, window, title, 0.9, 480., content)
+        ui::dialog_surface(cx, dialog, window, title, 0.9, 480., content)
             .close_button(false)
             .title(
                 div()
@@ -201,7 +206,7 @@ pub fn confirm(
                             .font_weight(FontWeight::MEDIUM)
                             .child(title),
                     )
-                    .child(ui::dialog_close(&close)),
+                    .child(ui::dialog_close(cx, &close)),
             )
             .button_props(DialogButtonProps::default().on_ok(move |_, window, cx| {
                 if keys.2.is_focused(window) {

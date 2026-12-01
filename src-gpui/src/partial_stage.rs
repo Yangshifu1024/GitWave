@@ -102,7 +102,7 @@ pub fn open(
                         }
                     }),
             );
-        ui::dialog_surface(dialog, window, title, 0.9, 640., panel.clone())
+        ui::dialog_surface(cx, dialog, window, title, 0.9, 640., panel.clone())
             .title(heading)
             .close_button(false)
             .overlay_closable(can_close)
@@ -321,6 +321,7 @@ impl Render for Panel {
                         )
                         .child(
                             ui::button(
+                                cx,
                                 locale::label("Retry", "重试"),
                                 !self.applying && !self.loading,
                                 cx.listener(|panel, _, _, cx| panel.load(cx)),
@@ -363,6 +364,7 @@ impl Render for Panel {
                                     .flex()
                                     .gap_2()
                                     .child(ui::button(
+                                        cx,
                                         locale::changes("partial", "hunk"),
                                         !disabled && !whole.is_empty(),
                                         cx.listener(move |panel, _, _, cx| {
@@ -370,6 +372,7 @@ impl Render for Panel {
                                         }),
                                     ))
                                     .child(ui::button(
+                                        cx,
                                         count,
                                         !disabled && !selected.is_empty(),
                                         cx.listener(move |panel, _, _, cx| {

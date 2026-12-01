@@ -296,6 +296,113 @@ pub(crate) fn accent_disabled() -> u32 {
     disabled(if accent() == TIDE { Some("tide") } else { None })
 }
 
+fn solid(color: u32) -> gpui_kit::Hsla {
+    gpui_kit::rgb(color).into()
+}
+
+/// Project the workbench palette onto the GPUI Kit theme.
+///
+/// Kit inputs, dialogs, menus, and buttons read [`gpui_kit::component::Theme`].
+/// Call this after `gpui_kit::init` and after [`use_stored`]. Surfaces that
+/// this module already names stay the same colors; the kit theme is the copy
+/// those components paint from.
+pub(crate) fn install(cx: &mut gpui_kit::App) {
+    use gpui_kit::component::{Theme, ThemeColor};
+
+    let mut colors = *ThemeColor::light();
+    let accent = solid(accent());
+    let accent_hover = solid(accent_hover());
+    let canvas = solid(canvas());
+    let panel = solid(panel());
+    let elevated = solid(elevated());
+    let border = solid(border());
+    let border_default = solid(border_default());
+    let border_strong = solid(border_strong());
+    let secondary = solid(secondary());
+    let row_hover = solid(row_hover());
+    let selection = solid(selection());
+    let text = solid(text_primary());
+    let text_secondary = solid(text_secondary());
+    let muted = solid(text_muted());
+    let thumb = solid(scrollbar_thumb());
+    let white = solid(0xffffff);
+    // Light success, danger, and warning. Tide does not override these.
+    let success = solid(0x17c964);
+    let danger = solid(0xff383c);
+    let danger_hover = solid(0xff5651);
+    let warning = solid(0xf5a524);
+
+    colors.background = canvas;
+    colors.foreground = text;
+    colors.caret = text;
+    colors.popover = elevated;
+    colors.popover_foreground = text;
+    colors.border = border;
+    colors.input = border_default;
+    colors.window_border = border;
+    colors.drag_border = border_strong;
+    colors.ring = accent;
+    colors.link = accent;
+    colors.link_hover = accent_hover;
+    colors.link_active = accent_hover;
+    colors.primary = accent;
+    colors.primary_hover = accent_hover;
+    colors.primary_active = accent_hover;
+    colors.primary_foreground = white;
+    colors.button_primary = accent;
+    colors.button_primary_hover = accent_hover;
+    colors.button_primary_active = accent_hover;
+    colors.button_primary_foreground = white;
+    colors.danger = danger;
+    colors.danger_hover = danger_hover;
+    colors.danger_active = danger_hover;
+    colors.danger_foreground = white;
+    colors.button_danger = danger;
+    colors.button_danger_hover = danger_hover;
+    colors.button_danger_active = danger_hover;
+    colors.button_danger_foreground = white;
+    colors.success = success;
+    colors.success_hover = success;
+    colors.success_active = success;
+    colors.success_foreground = white;
+    colors.warning = warning;
+    colors.warning_hover = warning;
+    colors.warning_active = warning;
+    colors.secondary = secondary;
+    colors.secondary_hover = row_hover;
+    colors.secondary_active = row_hover;
+    colors.secondary_foreground = text_secondary;
+    colors.muted = secondary;
+    colors.muted_foreground = muted;
+    // Kit uses `accent` for a row hover, not for the brand color.
+    colors.accent = row_hover;
+    colors.accent_foreground = text;
+    colors.list = panel;
+    colors.list_hover = row_hover;
+    colors.list_active = selection;
+    colors.list_active_border = border;
+    colors.selection = selection;
+    colors.sidebar = canvas;
+    colors.sidebar_foreground = text;
+    colors.sidebar_border = border;
+    colors.sidebar_accent = selection;
+    colors.sidebar_accent_foreground = text;
+    colors.sidebar_primary = accent;
+    colors.sidebar_primary_foreground = white;
+    colors.title_bar = canvas;
+    colors.title_bar_border = border;
+    colors.status_bar = panel;
+    colors.status_bar_border = border;
+    colors.scrollbar = canvas;
+    colors.scrollbar_thumb = thumb;
+    colors.scrollbar_thumb_hover = border_strong;
+    colors.group_box = elevated;
+    colors.group_box_foreground = text;
+    colors.overlay = gpui_kit::hsla(0., 0., 0., 0.38);
+
+    Theme::update(cx, |theme| theme.colors = colors);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

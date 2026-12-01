@@ -87,6 +87,7 @@ pub fn open(repo: Repository, owner: WeakEntity<RepoView>, window: &mut Window, 
                     .gap_2()
                     .child(
                         ui::button(
+                            cx,
                             locale::changes("action", "cancel"),
                             true,
                             move |_, window, cx| {
@@ -97,21 +98,25 @@ pub fn open(repo: Repository, owner: WeakEntity<RepoView>, window: &mut Window, 
                         .track_focus(&cancel),
                     )
                     .child(
-                        ui::primary(ui::button(
-                            if saving {
-                                locale::gitignore("saving")
-                            } else {
-                                locale::label("Save", "保存")
-                            },
-                            ready,
-                            move |_, window, cx| {
-                                pointer_save.update(cx, |editor, cx| editor.save(window, cx))
-                            },
-                        ))
+                        ui::primary(
+                            cx,
+                            ui::button(
+                                cx,
+                                if saving {
+                                    locale::gitignore("saving")
+                                } else {
+                                    locale::label("Save", "保存")
+                                },
+                                ready,
+                                move |_, window, cx| {
+                                    pointer_save.update(cx, |editor, cx| editor.save(window, cx))
+                                },
+                            ),
+                        )
                         .track_focus(&save),
                     ),
             );
-        ui::dialog_surface(dialog, window, title, 0.9, 640., body)
+        ui::dialog_surface(cx, dialog, window, title, 0.9, 640., body)
             .close_button(false)
             .title(
                 div()
@@ -130,7 +135,7 @@ pub fn open(repo: Repository, owner: WeakEntity<RepoView>, window: &mut Window, 
                             .font_weight(FontWeight::MEDIUM)
                             .child(title),
                     )
-                    .child(ui::dialog_close(&close)),
+                    .child(ui::dialog_close(cx, &close)),
             )
             .button_props(DialogButtonProps::default().on_ok(move |_, window, cx| {
                 if keys.2.is_focused(window) {

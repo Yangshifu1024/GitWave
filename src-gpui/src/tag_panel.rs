@@ -387,6 +387,7 @@ impl Render for DeletePrompt {
                     .flex()
                     .gap_2()
                     .child(div().w(px(108.)).child(ui::button(
+                        cx,
                         locale::common("cancel"),
                         true,
                         move |_, window, cx| {
@@ -399,15 +400,19 @@ impl Render for DeletePrompt {
                             window.close_dialog(cx);
                         },
                     )))
-                    .child(div().flex_1().child(ui::danger(ui::button(
-                        locale::common("delete"),
-                        !deleting,
-                        move |_, window, cx| {
-                            if let Some(panel) = panel.upgrade() {
-                                panel.update(cx, |panel, cx| panel.delete_named(window, cx));
-                            }
-                        },
-                    )))),
+                    .child(div().flex_1().child(ui::danger(
+                        cx,
+                        ui::button(
+                            cx,
+                            locale::common("delete"),
+                            !deleting,
+                            move |_, window, cx| {
+                                if let Some(panel) = panel.upgrade() {
+                                    panel.update(cx, |panel, cx| panel.delete_named(window, cx));
+                                }
+                            },
+                        ),
+                    ))),
             )
     }
 }

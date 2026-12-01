@@ -45,8 +45,9 @@ pub(crate) fn open(database: &Path, window: &mut Window, cx: &mut App) {
         error: None,
         opening: false,
     });
-    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         ui::dialog_surface(
+            cx,
             dialog.on_ok(|_, _, _| false).overlay_closable(true),
             window,
             locale::about("title"),
@@ -151,6 +152,7 @@ impl Render for About {
                     .mt_2()
                     .child(
                         ui::button(
+                            cx,
                             locale::about("appData"),
                             !self.opening,
                             cx.listener(|view, _, _, cx| view.open_link(Link::AppData, cx)),
@@ -161,6 +163,7 @@ impl Render for About {
                     )
                     .child(
                         ui::button(
+                            cx,
                             locale::about("github"),
                             !self.opening,
                             cx.listener(|view, _, _, cx| view.open_link(Link::GitHub, cx)),

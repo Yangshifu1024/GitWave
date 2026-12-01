@@ -164,7 +164,7 @@ pub(crate) fn open(
             error: None,
         }
     });
-    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         let enter = form.clone();
         let cancel = form.clone();
         let dismiss = form.clone();
@@ -187,7 +187,7 @@ pub(crate) fn open(
                             .aria_level(2)
                             .child(title.clone()),
                     )
-                    .child(ui::dialog_close(&close)),
+                    .child(ui::dialog_close(cx, &close)),
             )
             .button_props(
                 DialogButtonProps::default()
@@ -450,6 +450,7 @@ impl Render for Form {
                     .gap_2()
                     .child(
                         ui::button(
+                            cx,
                             locale::branches("cancel"),
                             !self.writing,
                             cx.listener(|form, _, window, cx| form.dismiss(window, cx)),
@@ -457,11 +458,15 @@ impl Render for Form {
                         .track_focus(&self.cancel),
                     )
                     .child(
-                        ui::primary(ui::button(
-                            text("start"),
-                            self.can_submit(cx),
-                            cx.listener(|form, _, window, cx| form.submit(window, cx)),
-                        ))
+                        ui::primary(
+                            cx,
+                            ui::button(
+                                cx,
+                                text("start"),
+                                self.can_submit(cx),
+                                cx.listener(|form, _, window, cx| form.submit(window, cx)),
+                            ),
+                        )
                         .track_focus(&self.start),
                     ),
             )

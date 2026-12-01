@@ -234,7 +234,7 @@ pub fn confirm(
     let cancel = cx.focus_handle();
     let discard = cx.focus_handle();
     let submit = Rc::new(submit);
-    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         let close_key = close.clone();
         let cancel_key = cancel.clone();
         let discard_key = discard.clone();
@@ -257,7 +257,7 @@ pub fn confirm(
                     .gap_2()
                     .mt(px(38.))
                     .child(
-                        ui::button(locale::changes("action", "cancel"), true, |_, w, cx| {
+                        ui::button(cx, locale::changes("action", "cancel"), true, |_, w, cx| {
                             w.close_dialog(cx);
                         })
                         .track_focus(&cancel)
@@ -265,7 +265,7 @@ pub fn confirm(
                         .flex_grow(3.),
                     )
                     .child(
-                        ui::button(label.clone(), true, move |_, w, cx| {
+                        ui::button(cx, label.clone(), true, move |_, w, cx| {
                             pointer(w, cx);
                             w.close_dialog(cx);
                         })
@@ -278,7 +278,7 @@ pub fn confirm(
                         .hover(|button| button.bg(rgb(0xe62e2e))),
                     ),
             );
-        ui::dialog_surface(dialog, window, title.clone(), 0.9, 480., body)
+        ui::dialog_surface(cx, dialog, window, title.clone(), 0.9, 480., body)
             .close_button(false)
             .title(
                 div()
@@ -298,7 +298,7 @@ pub fn confirm(
                             .font_weight(FontWeight::MEDIUM)
                             .child(title.clone()),
                     )
-                    .child(ui::dialog_close(&close)),
+                    .child(ui::dialog_close(cx, &close)),
             )
             .button_props(DialogButtonProps::default().on_ok(move |_, w, cx| {
                 if discard_key.is_focused(w) {

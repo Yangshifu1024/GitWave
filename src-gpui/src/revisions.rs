@@ -45,6 +45,7 @@ pub fn toolbar(
         .border_color(rgb(crate::palette::border()))
         .child(
             button(
+                cx,
                 "Use as comparison base",
                 true,
                 cx.listener(move |v, _, _, cx| {
@@ -55,6 +56,7 @@ pub fn toolbar(
             .border_color(transparent_black()),
         )
         .child(button(
+            cx,
             label,
             base.is_some_and(|b| b != sha),
             move |_, w, cx| {
@@ -62,17 +64,23 @@ pub fn toolbar(
                 dialog(w, cx, "Compare to selected commit", panel);
             },
         ))
-        .child(button("Path history", path.is_some(), move |_, w, cx| {
-            let Some(path) = path.clone() else { return };
-            let panel =
-                cx.new(|cx| PathLog::new(for_path.clone(), owner.clone(), start.clone(), path, cx));
-            dialog(w, cx, "Path history", panel);
-        }))
+        .child(button(
+            cx,
+            "Path history",
+            path.is_some(),
+            move |_, w, cx| {
+                let Some(path) = path.clone() else { return };
+                let panel = cx.new(|cx| {
+                    PathLog::new(for_path.clone(), owner.clone(), start.clone(), path, cx)
+                });
+                dialog(w, cx, "Path history", panel);
+            },
+        ))
 }
 
 fn dialog<V: Render>(window: &mut Window, cx: &mut App, title: &'static str, panel: Entity<V>) {
-    crate::ui::open_dialog(window, cx, move |d, window, _| {
-        dialog_surface(d, window, title, 0.92, 1200., panel.clone())
+    crate::ui::open_dialog(window, cx, move |d, window, cx| {
+        dialog_surface(cx, d, window, title, 0.92, 1200., panel.clone())
     });
 }
 
@@ -183,6 +191,7 @@ impl Render for PathLog {
             )
             .when_some(self.error.as_ref(), |d, e| {
                 d.child(e.clone()).child(button(
+                    cx,
                     "Retry",
                     true,
                     cx.listener(|v, _, _, cx| v.load(cx)),
@@ -190,6 +199,7 @@ impl Render for PathLog {
             })
             .when(self.error.is_none() && self.next.is_some(), |d| {
                 d.child(button(
+                    cx,
                     "Continue searching older commits",
                     !self.busy,
                     cx.listener(|v, _, _, cx| v.load(cx)),
@@ -344,6 +354,7 @@ impl Render for Compare {
         }
         if let Some(e) = &self.error {
             return panel.child(e.clone()).child(button(
+                cx,
                 "Retry",
                 true,
                 cx.listener(|v, _, _, cx| {
@@ -370,6 +381,7 @@ impl Render for Compare {
                 })
                 .when(self.expanded_path.as_ref() != self.selected.as_ref(), |d| {
                     d.child(button(
+                        cx,
                         "Load a larger preview",
                         true,
                         cx.listener(|v, _, _, cx| {
@@ -389,7 +401,7 @@ impl Render for Compare {
             div()
                 .h(px((patch.unified_rows() as f32 * 20.).clamp(40., 560.)))
                 .min_h_0()
-                .child(patch.render(false, None)),
+                .child(patch.render(cx, false, None)),
         )
     }
 }

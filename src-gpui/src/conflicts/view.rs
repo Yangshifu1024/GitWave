@@ -12,11 +12,12 @@ const EDITOR_LINE_HEIGHT: f64 = 20.;
 const EDITOR_TOP_PADDING: f64 = 8.;
 
 fn danger(
+    cx: &App,
     label: &'static str,
     enabled: bool,
     action: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
-    ui::button(label, enabled, action)
+    ui::button(cx, label, enabled, action)
         .bg(rgb(0xff3737))
         .border_color(transparent_black())
         .text_color(white())
@@ -105,13 +106,17 @@ pub fn banner(entity: &Entity<Panel>, cx: &App) -> Option<AnyElement> {
                     .child(banner_message(&panel.snapshot)),
             )
             .child(
-                ui::primary(ui::button(
-                    text("banner.resolve"),
-                    !panel.busy && !panel.snapshot.files.is_empty(),
-                    move |_, window, cx| {
-                        open.update(cx, |p, cx| p.open(trigger.clone(), window, cx))
-                    },
-                ))
+                ui::primary(
+                    cx,
+                    ui::button(
+                        cx,
+                        text("banner.resolve"),
+                        !panel.busy && !panel.snapshot.files.is_empty(),
+                        move |_, window, cx| {
+                            open.update(cx, |p, cx| p.open(trigger.clone(), window, cx))
+                        },
+                    ),
+                )
                 .track_focus(&focus),
             )
             .when(panel.snapshot.merging(), |bar| {
@@ -149,6 +154,7 @@ pub fn changes_banner(entity: &Entity<Panel>, cx: &App) -> Option<AnyElement> {
             .child(locale::workbench("conflicts").replace("{{count}}", &count.to_string()))
             .child(
                 ui::button(
+                    cx,
                     locale::workbench("resolve"),
                     !panel.busy,
                     move |_, window, cx| {
@@ -178,7 +184,7 @@ pub(super) fn confirm_close(panel: Entity<Panel>, window: &mut Window, cx: &mut 
         .detach();
         false
     });
-    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         let click = panel.clone();
         let keys = panel.clone();
         let on_close = confirmation.clone();
@@ -200,13 +206,13 @@ pub(super) fn confirm_close(panel: Entity<Panel>, window: &mut Window, cx: &mut 
                     .justify_end()
                     .gap_2()
                     .child(
-                        ui::button(text("discard.keepEditing"), true, |_, window, cx| {
+                        ui::button(cx, text("discard.keepEditing"), true, |_, window, cx| {
                             window.close_dialog(cx)
                         })
                         .track_focus(&keep),
                     )
                     .child(
-                        danger(text("discard.confirm"), true, move |_, window, cx| {
+                        danger(cx, text("discard.confirm"), true, move |_, window, cx| {
                             window.close_dialog(cx);
                             click.update(cx, |panel, cx| {
                                 if panel.is_open() {
@@ -217,7 +223,7 @@ pub(super) fn confirm_close(panel: Entity<Panel>, window: &mut Window, cx: &mut 
                         .track_focus(&discard),
                     ),
             );
-        ui::dialog_surface(dialog, window, title, 0.9, 480., content)
+        ui::dialog_surface(cx, dialog, window, title, 0.9, 480., content)
             .close_button(false)
             .title(
                 div()
@@ -230,7 +236,7 @@ pub(super) fn confirm_close(panel: Entity<Panel>, window: &mut Window, cx: &mut 
                     .line_height(px(24.))
                     .font_weight(FontWeight::MEDIUM)
                     .child(title)
-                    .child(ui::dialog_close(&x)),
+                    .child(ui::dialog_close(cx, &x)),
             )
             .button_props(DialogButtonProps::default().on_ok(move |_, window, cx| {
                 if key_focus.2.is_focused(window) {
@@ -376,6 +382,7 @@ impl Panel {
                 toolbar(41.)
                     .child(
                         ui::button(
+                            cx,
                             text("useOurs"),
                             !busy,
                             cx.listener(|view, _, w, cx| view.change_side(true, w, cx)),
@@ -384,6 +391,7 @@ impl Panel {
                     )
                     .child(
                         ui::button(
+                            cx,
                             text("useTheirs"),
                             !busy,
                             cx.listener(|view, _, w, cx| view.change_side(false, w, cx)),
@@ -392,6 +400,7 @@ impl Panel {
                     )
                     .child(
                         ui::button(
+                            cx,
                             locale::ai_preview("open"),
                             !busy,
                             cx.listener(|view, _, window, cx| view.preview_explanation(window, cx)),
@@ -420,11 +429,15 @@ impl Panel {
                             .child(text("explain"))
                             .on_click(cx.listener(|view, _, window, cx| view.explain(window, cx))),
                     )
-                    .child(ui::primary(ui::button(
-                        text("markResolved"),
-                        !busy,
-                        cx.listener(|view, _, window, cx| view.resolve(window, cx)),
-                    ))),
+                    .child(ui::primary(
+                        cx,
+                        ui::button(
+                            cx,
+                            text("markResolved"),
+                            !busy,
+                            cx.listener(|view, _, window, cx| view.resolve(window, cx)),
+                        ),
+                    )),
             )
             .child(
                 div()

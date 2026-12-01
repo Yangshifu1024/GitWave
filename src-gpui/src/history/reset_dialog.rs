@@ -44,7 +44,7 @@ pub(crate) fn open(owner: Entity<RepoView>, plan: ResetPlan, window: &mut Window
             confirm,
         }
     });
-    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         let enter = form.clone();
         let cancel = form.clone();
         let dismissed = form.clone();
@@ -77,7 +77,7 @@ pub(crate) fn open(owner: Entity<RepoView>, plan: ResetPlan, window: &mut Window
                             .whitespace_normal()
                             .child(title.clone()),
                     )
-                    .child(ui::dialog_close(&close)),
+                    .child(ui::dialog_close(cx, &close)),
             )
             .button_props(
                 DialogButtonProps::default()
@@ -173,6 +173,7 @@ impl Form {
 impl Render for Form {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let cancel = ui::button(
+            cx,
             locale::commit_message("action", "cancel"),
             true,
             cx.listener(|form, _, window, cx| form.dismiss(window, cx)),
@@ -181,11 +182,15 @@ impl Render for Form {
         .bg(rgb(crate::palette::secondary()))
         .hover(|button| button.bg(rgb(crate::palette::elevated())))
         .flex_basis(px(139.));
-        let confirm = ui::danger(ui::button(
-            locale::reflog("resetConfirm"),
-            !self.writing,
-            cx.listener(|form, _, window, cx| form.submit(window, cx)),
-        ))
+        let confirm = ui::danger(
+            cx,
+            ui::button(
+                cx,
+                locale::reflog("resetConfirm"),
+                !self.writing,
+                cx.listener(|form, _, window, cx| form.submit(window, cx)),
+            ),
+        )
         .track_focus(&self.confirm)
         .flex_1();
         div()

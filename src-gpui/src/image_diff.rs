@@ -503,6 +503,7 @@ impl Render for ImageDiff {
                     ),
             )
             .child(crate::ui::vertical_scrollbar(
+                cx,
                 "image-diff-scrollbar",
                 &scroll,
             ))

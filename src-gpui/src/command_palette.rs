@@ -420,6 +420,7 @@ impl Render for Palette {
                     locale::palette("continueSearch")
                 };
                 div.child(ui::button(
+                    cx,
                     label,
                     !matches.busy,
                     cx.listener(|palette, _, _, cx| {

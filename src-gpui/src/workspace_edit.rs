@@ -244,6 +244,7 @@ fn open(owner: &Entity<Workbench>, edit: Edit, window: &mut Window, cx: &mut App
         let close = form.clone();
         let title = title.clone();
         ui::dialog_surface(
+            cx,
             dialog
                 .close_button(false)
                 .on_ok(|_, _, _| false)
@@ -462,6 +463,7 @@ impl Render for Form {
                     .gap_2()
                     .child(
                         ui::button(
+                            cx,
                             locale::commit_message("action", "cancel"),
                             !self.busy,
                             cx.listener(|form, _, window, cx| form.cancel(window, cx)),
@@ -469,11 +471,15 @@ impl Render for Form {
                         .w(px(110.)),
                     )
                     .child(
-                        ui::primary(ui::button(
-                            self.edit.save_label(),
-                            enabled,
-                            cx.listener(|form, _, window, cx| form.submit(window, cx)),
-                        ))
+                        ui::primary(
+                            cx,
+                            ui::button(
+                                cx,
+                                self.edit.save_label(),
+                                enabled,
+                                cx.listener(|form, _, window, cx| form.submit(window, cx)),
+                            ),
+                        )
                         .flex_1(),
                     ),
             )

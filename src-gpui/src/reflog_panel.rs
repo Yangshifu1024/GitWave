@@ -518,6 +518,7 @@ impl Render for RecoveryPrompt {
                     .child(description)
                     .child(Input::new(name))
                     .child(dialog_actions(
+                        cx,
                         locale::reflog("createBranchButton"),
                         false,
                         ready && !busy,
@@ -544,6 +545,7 @@ impl Render for RecoveryPrompt {
                     .gap_3()
                     .child(description)
                     .child(dialog_actions(
+                        cx,
                         locale::reflog("resetConfirm"),
                         true,
                         !busy,
@@ -562,25 +564,27 @@ impl Render for RecoveryPrompt {
 }
 
 fn dialog_actions(
+    cx: &App,
     confirm: &'static str,
     danger: bool,
     enabled: bool,
     dismiss: WeakEntity<Panel>,
     on_confirm: impl Fn(&mut Window, &mut App) + 'static,
 ) -> Div {
-    let button = ui::button(confirm, enabled, move |_, window, cx| {
+    let button = ui::button(cx, confirm, enabled, move |_, window, cx| {
         on_confirm(window, cx)
     });
     let button = if danger {
-        ui::danger(button)
+        ui::danger(cx, button)
     } else {
-        ui::primary(button)
+        ui::primary(cx, button)
     };
     div()
         .flex()
         .gap_2()
         .justify_end()
         .child(ui::button(
+            cx,
             locale::common("cancel"),
             true,
             move |_, window, cx| {

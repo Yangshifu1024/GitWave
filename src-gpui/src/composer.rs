@@ -182,7 +182,7 @@ pub fn confirm_amend(
     let amend = cx.focus_handle();
     let confirm = Rc::new(confirm);
     let title = text("amend", "title");
-    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         let (close_key, cancel_key, amend_key) = (close.clone(), cancel.clone(), amend.clone());
         let pointer_confirm = confirm.clone();
         let keyboard_confirm = confirm.clone();
@@ -211,7 +211,7 @@ pub fn confirm_amend(
                             .line_height(px(24.))
                             .child(title),
                     )
-                    .child(crate::ui::dialog_close(&close)),
+                    .child(crate::ui::dialog_close(cx, &close)),
             )
             .button_props(DialogButtonProps::default().on_ok(move |_, w, cx| {
                 if amend_key.is_focused(w) {
@@ -256,22 +256,31 @@ pub fn confirm_amend(
                             .gap_2()
                             .mt(px(if upstream { 6. } else { 22. }))
                             .child(
-                                crate::ui::button(text("action", "cancel"), true, |_, w, cx| {
-                                    w.close_dialog(cx);
-                                })
+                                crate::ui::button(
+                                    cx,
+                                    text("action", "cancel"),
+                                    true,
+                                    |_, w, cx| {
+                                        w.close_dialog(cx);
+                                    },
+                                )
                                 .track_focus(&cancel)
                                 .flex_basis(px(0.))
                                 .flex_grow(3.),
                             )
                             .child(
-                                crate::ui::primary(crate::ui::button(
-                                    text("amend", "confirm"),
-                                    true,
-                                    move |_, w, cx| {
-                                        pointer_confirm(w, cx);
-                                        w.close_dialog(cx);
-                                    },
-                                ))
+                                crate::ui::primary(
+                                    cx,
+                                    crate::ui::button(
+                                        cx,
+                                        text("amend", "confirm"),
+                                        true,
+                                        move |_, w, cx| {
+                                            pointer_confirm(w, cx);
+                                            w.close_dialog(cx);
+                                        },
+                                    ),
+                                )
                                 .track_focus(&amend)
                                 .flex_basis(px(0.))
                                 .flex_grow(7.),

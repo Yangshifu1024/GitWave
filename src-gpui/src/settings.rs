@@ -154,6 +154,7 @@ pub(crate) fn open(
         }
         let cancel = settings.clone();
         ui::dialog_surface(
+            cx,
             dialog
                 .on_ok(|_, _, cx| {
                     cx.propagate();
@@ -254,6 +255,7 @@ impl Settings {
                     .gap_2()
                     .child(section_heading(text("general.autoRefresh")))
                     .child(ui::checkbox(
+                        cx,
                         "auto-refresh-toggle",
                         text("general.autoRefreshCheckbox"),
                         enabled,
@@ -319,6 +321,7 @@ impl Settings {
             .gap_2()
             .child(section_heading(text("general.updates")))
             .child(ui::checkbox(
+                cx,
                 "auto-update-toggle",
                 text("general.autoUpdateCheckbox"),
                 updates.auto_update,

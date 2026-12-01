@@ -56,7 +56,7 @@ pub fn open(
             stash,
         }
     });
-    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         let key_handler = form.clone();
         let dismissed = form.clone();
         let cancel_handler = form.clone();
@@ -90,7 +90,7 @@ pub fn open(
                             .whitespace_normal()
                             .child(heading.clone()),
                     )
-                    .child(ui::dialog_close(&close)),
+                    .child(ui::dialog_close(cx, &close)),
             )
             .button_props(
                 DialogButtonProps::default()
@@ -170,6 +170,7 @@ impl Form {
 impl Render for Form {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let cancel = ui::button(
+            cx,
             branches("cancel"),
             true,
             cx.listener(|form, _, window, cx| form.dismiss(window, cx)),
@@ -177,6 +178,7 @@ impl Render for Form {
         .border_color(transparent_black())
         .track_focus(&self.cancel);
         let discard = ui::button(
+            cx,
             branches("switch.discard"),
             true,
             cx.listener(|form, _, window, cx| form.choose(CheckoutChoice::Discard, window, cx)),
@@ -186,13 +188,17 @@ impl Render for Form {
         .text_color(white())
         .hover(|button| button.bg(rgb(0xff5655)))
         .track_focus(&self.discard);
-        let stash = ui::primary(ui::button(
-            branches("switch.stashAndSwitch"),
-            true,
-            cx.listener(|form, _, window, cx| {
-                form.choose(CheckoutChoice::StashAndSwitch, window, cx);
-            }),
-        ))
+        let stash = ui::primary(
+            cx,
+            ui::button(
+                cx,
+                branches("switch.stashAndSwitch"),
+                true,
+                cx.listener(|form, _, window, cx| {
+                    form.choose(CheckoutChoice::StashAndSwitch, window, cx);
+                }),
+            ),
+        )
         .track_focus(&self.stash);
         div()
             .flex()

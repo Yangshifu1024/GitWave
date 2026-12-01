@@ -182,7 +182,10 @@ impl Patch {
             Side::Right => l.new_line_no,
         });
         let (fill, mark) = match line.map(|l| &l.kind) {
-            Some(DiffLineKind::Added) => (0xe4f8eb, 0xc0edce),
+            // Web `--color-diff-add-bg`: color-mix(in srgb, success 12%, white).
+            // Light success stays #17c964, and the mix is with white, so Tide
+            // does not change it. 12% of #17c964 over white is #e3f9ec.
+            Some(DiffLineKind::Added) => (0xe3f9ec, 0xc0edce),
             Some(DiffLineKind::Removed) => (0xfde7e9, 0xf9bfc5),
             _ => (crate::palette::panel(), crate::palette::panel()),
         };
@@ -227,6 +230,7 @@ impl Patch {
 
     pub fn render(
         self: &Arc<Self>,
+        cx: &App,
         split: bool,
         scroll: Option<&UniformListScrollHandle>,
     ) -> AnyElement {
@@ -277,6 +281,7 @@ impl Patch {
             .relative()
             .child(list.track_scroll(scroll))
             .child(crate::ui::vertical_scrollbar(
+                cx,
                 "history-diff-scrollbar",
                 scroll,
             ))
@@ -285,6 +290,7 @@ impl Patch {
 }
 
 pub fn viewer(
+    cx: &App,
     preview: &Arc<Patch>,
     path: String,
     staged: Option<bool>,
@@ -292,10 +298,12 @@ pub fn viewer(
     toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     scroll: Option<&UniformListScrollHandle>,
 ) -> AnyElement {
-    viewer_with_notice(preview, path, staged, split, toggle, None, scroll)
+    viewer_with_notice(cx, preview, path, staged, split, toggle, None, scroll)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn viewer_with_notice(
+    cx: &App,
     preview: &Arc<Patch>,
     path: String,
     staged: Option<bool>,
@@ -362,7 +370,7 @@ pub fn viewer_with_notice(
         .children(notice)
         .child(div().flex_1().min_h_0().child(match &preview.images {
             Some(images) => images.clone().into_any_element(),
-            None => preview.render(split, scroll),
+            None => preview.render(cx, split, scroll),
         }))
         .into_any_element()
 }

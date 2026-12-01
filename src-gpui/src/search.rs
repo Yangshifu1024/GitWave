@@ -19,7 +19,7 @@ pub fn open(target: Repository, owner: WeakEntity<History>, window: &mut Window,
         if first.replace(false) {
             focus.focus(w, cx);
         }
-        crate::ui::dialog_surface(d, w, "Search commits", 0.9, 640., search.clone())
+        crate::ui::dialog_surface(cx, d, w, "Search commits", 0.9, 640., search.clone())
     });
 }
 
@@ -306,6 +306,7 @@ impl Render for Search {
             })
             .when(matches.error.is_some() || matches.cursor.is_some(), |d| {
                 d.child(crate::ui::button(
+                    cx,
                     more,
                     !matches.busy,
                     cx.listener(|v, _, _, cx| {

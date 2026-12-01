@@ -101,7 +101,7 @@ pub fn open(
     });
     let initial = heading.clone();
     let form = state.clone();
-    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         let submitted = form.clone();
         let closed = form.clone();
         let (close, cancel, confirm) = (close.clone(), cancel.clone(), confirm.clone());
@@ -127,7 +127,7 @@ pub fn open(
                             .line_height(px(24.))
                             .child(locale::sync_dialog("pullTitle")),
                     )
-                    .child(ui::dialog_close(&close)),
+                    .child(ui::dialog_close(cx, &close)),
             )
             .button_props(DialogButtonProps::default().on_ok(move |_, window, cx| {
                 if confirm.is_focused(window) {
@@ -259,6 +259,7 @@ impl Render for Form {
             .rounded(px(12.))
             .bg(rgb(crate::palette::canvas()))
             .child(ui::checkbox(
+                cx,
                 "pull-rebase",
                 row("rebaseInstead"),
                 self.request.rebase,
@@ -268,6 +269,7 @@ impl Render for Form {
                 }),
             ))
             .child(ui::checkbox(
+                cx,
                 "pull-stash",
                 row("stashAndReapply"),
                 self.request.stash,
@@ -315,6 +317,7 @@ impl Render for Form {
                     .mt_3()
                     .child(
                         ui::button(
+                            cx,
                             locale::auth_prompt("cancel"),
                             true,
                             cx.listener(|v, _, window, cx| {
@@ -327,11 +330,15 @@ impl Render for Form {
                         .flex_none(),
                     )
                     .child(
-                        ui::primary(ui::button(
-                            row("pull"),
-                            true,
-                            cx.listener(|v, _, window, cx| v.confirm(window, cx)),
-                        ))
+                        ui::primary(
+                            cx,
+                            ui::button(
+                                cx,
+                                row("pull"),
+                                true,
+                                cx.listener(|v, _, window, cx| v.confirm(window, cx)),
+                            ),
+                        )
                         .track_focus(&self.confirm)
                         .flex_1(),
                     ),

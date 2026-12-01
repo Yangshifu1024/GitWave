@@ -728,7 +728,11 @@ impl History {
                     .track_scroll(&view.scroll)
                     .size_full();
                     div().relative().w_full().h(height).child(list).child(
-                        crate::ui::vertical_scrollbar("history-commits-scrollbar", &view.scroll),
+                        crate::ui::vertical_scrollbar(
+                            cx,
+                            "history-commits-scrollbar",
+                            &view.scroll,
+                        ),
                     )
                 }))
                 .size_full(),
@@ -988,6 +992,7 @@ impl History {
                             .children(files),
                     )
                     .child(crate::ui::vertical_scrollbar(
+                        cx,
                         "history-files-scrollbar",
                         &scroll,
                     )),
@@ -1022,6 +1027,7 @@ impl History {
             .read(cx)
             .clone();
         crate::diff::viewer(
+            cx,
             preview,
             file,
             None,

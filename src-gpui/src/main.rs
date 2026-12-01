@@ -74,7 +74,7 @@ use data::Catalog;
 use external_tool_picker::{Kind as ExternalTool, Picker};
 use gitwave_core::domain::workspace::{RenamedWorkspace, RepoRef, RepoStatus, Workspace};
 use gpui_kit::{
-    component::{TitleBar, WindowExt, tooltip::Tooltip},
+    component::{ActiveTheme as _, TitleBar, WindowExt, tooltip::Tooltip},
     prelude::*,
     *,
 };
@@ -819,15 +819,15 @@ impl Render for Workbench {
                 .h(px(40.))
                 .flex_none()
                 .border_b_1()
-                .border_color(rgb(crate::palette::border()))
+                .border_color(cx.theme().border)
                 .child(toolbar)
                 .into_any_element()
         } else {
             TitleBar::new()
                 .h(px(40.))
                 .pl(px(if cfg!(target_os = "macos") { 70. } else { 0. }))
-                .bg(rgb(crate::palette::canvas()))
-                .border_color(rgb(crate::palette::border()))
+                .bg(cx.theme().background)
+                .border_color(cx.theme().border)
                 .on_close_window(move |_, window, cx| {
                     quit_confirm::defer_request(close_owner.clone(), window, cx);
                 })
@@ -895,7 +895,7 @@ impl Render for Workbench {
             }))
             .flex()
             .flex_col()
-            .bg(rgb(crate::palette::canvas()))
+            .bg(cx.theme().background)
             // The reference document aligns English and Chinese UI text to the left.
             // Keep the Kit input widget’s locale-sensitive cursor movement.
             .text_left()
@@ -1026,12 +1026,7 @@ fn main() -> Result<()> {
                 workspace_edit::native_menu(false, false, catalog.editable, cx);
             }
             fonts::register(cx).expect("register bundled workbench fonts");
-            gpui_kit::component::Theme::global_mut(cx).colors.overlay = hsla(0., 0., 0., 0.38);
-            if crate::palette::is_tide() {
-                gpui_kit::component::Theme::update(cx, |theme| {
-                    theme.colors.popover = menu_popover(crate::palette::elevated());
-                });
-            }
+            crate::palette::install(cx);
             let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -1209,14 +1204,4 @@ fn main() -> Result<()> {
             cx.activate(true);
         });
     Ok(())
-}
-
-fn menu_popover(color: u32) -> Hsla {
-    Rgba {
-        r: ((color >> 16) & 0xff) as f32 / 255.,
-        g: ((color >> 8) & 0xff) as f32 / 255.,
-        b: (color & 0xff) as f32 / 255.,
-        a: 1.,
-    }
-    .into()
 }

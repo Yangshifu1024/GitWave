@@ -320,7 +320,7 @@ pub fn open(panel: &Entity<Panel>, plan: Plan, window: &mut Window, cx: &mut App
         Field::Name { input, .. } => input.read(cx).focus_handle(cx),
         Field::Tracking { .. } | Field::Delete { .. } => heading.clone(),
     };
-    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         let enter = form.clone();
         let dismissed = form.clone();
         dialog
@@ -346,7 +346,7 @@ pub fn open(panel: &Entity<Panel>, plan: Plan, window: &mut Window, cx: &mut App
                             .pr(px(40.))
                             .child(title.clone()),
                     )
-                    .child(ui::dialog_close(&close)),
+                    .child(ui::dialog_close(cx, &close)),
             )
             .button_props(DialogButtonProps::default().on_ok(move |_, window, cx| {
                 enter.update(cx, |form, cx| {
@@ -634,6 +634,7 @@ impl Render for Form {
         let enabled = self.can_confirm(cx);
         let destructive = matches!(self.field, Field::Delete { .. });
         let submit = ui::button(
+            cx,
             confirm,
             enabled,
             cx.listener(|form, _, window, cx| form.submit(window, cx)),
@@ -647,6 +648,7 @@ impl Render for Form {
                 .mt(px(23.))
                 .child(
                     ui::button(
+                        cx,
                         locale::branches("cancel"),
                         true,
                         cx.listener(|form, _, window, cx| {
@@ -659,9 +661,9 @@ impl Render for Form {
                     .flex_none(),
                 )
                 .child(if destructive {
-                    ui::danger(submit)
+                    ui::danger(cx, submit)
                 } else {
-                    ui::primary(submit).when(!enabled, |button| {
+                    ui::primary(cx, submit).when(!enabled, |button| {
                         button
                             .opacity(1.)
                             .bg(rgb(crate::palette::accent_disabled()))

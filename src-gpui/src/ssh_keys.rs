@@ -453,17 +453,22 @@ impl Panel {
                     .justify_end()
                     .gap_2()
                     .child(ui::button(
+                        cx,
                         locale::ssh("actions.cancel"),
                         !self.busy,
                         cx.listener(|panel, _, window, cx| {
                             panel.dismiss_inline(window, cx);
                         }),
                     ))
-                    .child(ui::primary(ui::button(
-                        locale::ssh("actions.add"),
-                        ready && !self.busy && !self.browsing,
-                        cx.listener(|panel, _, window, cx| panel.add_key(window, cx)),
-                    ))),
+                    .child(ui::primary(
+                        cx,
+                        ui::button(
+                            cx,
+                            locale::ssh("actions.add"),
+                            ready && !self.busy && !self.browsing,
+                            cx.listener(|panel, _, window, cx| panel.add_key(window, cx)),
+                        ),
+                    )),
             )
             .into_any_element()
     }
@@ -527,6 +532,7 @@ impl Panel {
                     .flex()
                     .justify_between()
                     .child(ui::button(
+                        cx,
                         if self.busy {
                             locale::ssh("test.testing")
                         } else {
@@ -536,6 +542,7 @@ impl Panel {
                         cx.listener(|panel, _, _, cx| panel.run_test(cx)),
                     ))
                     .child(ui::button(
+                        cx,
                         locale::ssh("actions.close"),
                         !self.busy,
                         cx.listener(|panel, _, window, cx| {
@@ -577,6 +584,7 @@ impl Panel {
                 .child(hint(locale::ssh("agentDown.description")))
                 .when(cfg!(target_os = "windows"), |body| {
                     body.child(ui::button(
+                        cx,
                         if self.starting {
                             locale::ssh("agentDown.starting")
                         } else {

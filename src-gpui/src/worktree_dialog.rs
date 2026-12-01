@@ -50,6 +50,7 @@ pub(crate) fn open(
         let dismissed = form.clone();
         let close = form.clone();
         ui::dialog_surface(
+            cx,
             dialog
                 .close_button(false)
                 .on_ok(|_, _, _| false)
@@ -514,6 +515,7 @@ impl Render for Form {
                     .gap_2()
                     .child(
                         ui::button(
+                            cx,
                             locale::commit_message("action", "cancel"),
                             !self.submitting,
                             cx.listener(|form, _, window, cx| form.cancel(window, cx)),
@@ -521,11 +523,15 @@ impl Render for Form {
                         .w(relative(0.3)),
                     )
                     .child(
-                        ui::primary(ui::button(
-                            locale::commit_message("action", "create"),
-                            ready,
-                            cx.listener(|form, _, window, cx| form.submit(window, cx)),
-                        ))
+                        ui::primary(
+                            cx,
+                            ui::button(
+                                cx,
+                                locale::commit_message("action", "create"),
+                                ready,
+                                cx.listener(|form, _, window, cx| form.submit(window, cx)),
+                            ),
+                        )
                         .flex_1(),
                     ),
             )

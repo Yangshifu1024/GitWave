@@ -101,7 +101,7 @@ pub(crate) fn open(
             confirm,
         }
     });
-    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         let enter = form.clone();
         let cancel = form.clone();
         let dismissed = form.clone();
@@ -134,7 +134,7 @@ pub(crate) fn open(
                             .whitespace_normal()
                             .child(title.clone()),
                     )
-                    .child(ui::dialog_close(&close)),
+                    .child(ui::dialog_close(cx, &close)),
             )
             .button_props(
                 DialogButtonProps::default()
@@ -232,6 +232,7 @@ impl Form {
 impl Render for Form {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let cancel = ui::button(
+            cx,
             locale::commit_message("action", "cancel"),
             true,
             cx.listener(|form, _, window, cx| form.dismiss(window, cx)),
@@ -243,6 +244,7 @@ impl Render for Form {
         .flex_basis(px(18.))
         .flex_grow(3.);
         let confirm = ui::button(
+            cx,
             locale::commit_message("action", self.operation.key()),
             !self.writing,
             cx.listener(|form, _, window, cx| form.submit(window, cx)),
@@ -250,8 +252,8 @@ impl Render for Form {
         let confirm = match self.operation {
             // `ui::primary` already hovers with the palette accent.
             // The fixed blue stayed #3592f9 under Tide.
-            Operation::CherryPick => ui::primary(confirm),
-            Operation::Revert => ui::danger(confirm),
+            Operation::CherryPick => ui::primary(cx, confirm),
+            Operation::Revert => ui::danger(cx, confirm),
         }
         .track_focus(&self.confirm)
         .min_w_0()

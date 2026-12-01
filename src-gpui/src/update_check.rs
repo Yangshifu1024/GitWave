@@ -204,6 +204,7 @@ pub(crate) fn present_available(updates: &Entity<State>, window: &mut Window, cx
             later_focus.focus(window, cx);
         }
         ui::dialog_surface(
+            cx,
             dialog
                 .on_ok(|_, _, cx| {
                     cx.propagate();
@@ -274,6 +275,7 @@ impl Render for UpdatePrompt {
                     .child(text("runningVersion").replace("{{version}}", current)),
             )
             .child(div().flex().child(ui::button(
+                cx,
                 text("viewReleaseNotes"),
                 !self.opening_link,
                 cx.listener(|view, _, _, cx| view.open_link(true, cx)),
@@ -306,16 +308,20 @@ impl Render for UpdatePrompt {
                     .justify_end()
                     .gap_2()
                     .child(
-                        ui::button(text("actions.later"), true, |_, window, cx| {
+                        ui::button(cx, text("actions.later"), true, |_, window, cx| {
                             window.close_dialog(cx)
                         })
                         .track_focus(&self.later_focus),
                     )
-                    .child(ui::primary(ui::button(
-                        text("actions.openReleases"),
-                        !self.opening_link,
-                        cx.listener(|view, _, _, cx| view.open_link(false, cx)),
-                    ))),
+                    .child(ui::primary(
+                        cx,
+                        ui::button(
+                            cx,
+                            text("actions.openReleases"),
+                            !self.opening_link,
+                            cx.listener(|view, _, _, cx| view.open_link(false, cx)),
+                        ),
+                    )),
             )
     }
 }

@@ -123,7 +123,7 @@ pub fn open(
     } else {
         cancel.clone()
     };
-    crate::ui::open_dialog(window, cx, move |dialog, window, _| {
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
         let cancel = cancel.clone();
         let confirm = confirm.clone();
         let close = close.clone();
@@ -153,7 +153,7 @@ pub fn open(
                             .truncate()
                             .child(heading.clone()),
                     )
-                    .child(ui::dialog_close(&close)),
+                    .child(ui::dialog_close(cx, &close)),
             )
             .button_props(DialogButtonProps::default().on_ok(move |_, window, cx| {
                 if confirm.is_focused(window) {
@@ -252,6 +252,7 @@ impl Form {
 impl Render for Form {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let submit = ui::button(
+            cx,
             match self.layout {
                 Layout::Dirty => text("dirtyContinue"),
                 Layout::Delete => text("dropConfirm"),
@@ -295,6 +296,7 @@ impl Render for Form {
                     .when(self.layout != Layout::Error, |footer| {
                         footer.child(
                             ui::button(
+                                cx,
                                 text("dirtyCancel"),
                                 true,
                                 cx.listener(|form, _, window, cx| form.finish(false, window, cx)),
@@ -305,7 +307,7 @@ impl Render for Form {
                     .child(if self.layout == Layout::Delete {
                         danger(submit)
                     } else {
-                        ui::primary(submit)
+                        ui::primary(cx, submit)
                     }),
             )
     }

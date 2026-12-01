@@ -180,6 +180,7 @@ fn open_form(mode: Mode, owner: &Entity<Workbench>, window: &mut Window, cx: &mu
         let dismissed = form.clone();
         let close = form.clone();
         ui::dialog_surface(
+            cx,
             dialog
                 .close_button(false)
                 .on_ok(|_, _, _| false)
@@ -592,6 +593,7 @@ impl Render for Form {
                     .gap_2()
                     .child(
                         ui::button(
+                            cx,
                             locale::commit_message("action", "cancel"),
                             !self.submitting,
                             cx.listener(|form, _, window, cx| form.cancel(window, cx)),
@@ -599,11 +601,15 @@ impl Render for Form {
                         .w(px(110.)),
                     )
                     .child(
-                        ui::primary(ui::button(
-                            confirm,
-                            count != 0 && !self.submitting && !self.browsing,
-                            cx.listener(|form, _, window, cx| form.submit(window, cx)),
-                        ))
+                        ui::primary(
+                            cx,
+                            ui::button(
+                                cx,
+                                confirm,
+                                count != 0 && !self.submitting && !self.browsing,
+                                cx.listener(|form, _, window, cx| form.submit(window, cx)),
+                            ),
+                        )
                         .flex_1(),
                     ),
             )

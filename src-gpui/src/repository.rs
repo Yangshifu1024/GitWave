@@ -1171,20 +1171,25 @@ impl RepoView {
                 .border_b_1()
                 .border_color(rgb(crate::palette::border()))
                 .child(locale::conflicts("rebasePaused"))
-                .child(ui::primary(ui::button(
-                    locale::branches("irebase.continue"),
-                    enabled,
-                    move |_, window, cx| {
-                        if let Some(plan) = &resume_plan
-                            && !window.has_active_dialog(cx)
-                        {
-                            resume.update(cx, |view, cx| {
-                                view.run_rebase_pause(plan.clone(), false, cx)
-                            });
-                        }
-                    },
-                )))
+                .child(ui::primary(
+                    cx,
+                    ui::button(
+                        cx,
+                        locale::branches("irebase.continue"),
+                        enabled,
+                        move |_, window, cx| {
+                            if let Some(plan) = &resume_plan
+                                && !window.has_active_dialog(cx)
+                            {
+                                resume.update(cx, |view, cx| {
+                                    view.run_rebase_pause(plan.clone(), false, cx)
+                                });
+                            }
+                        },
+                    ),
+                ))
                 .child(ui::button(
+                    cx,
                     locale::branches("irebase.discardPause"),
                     enabled,
                     move |_, window, cx| {
@@ -2439,6 +2444,7 @@ impl RepoView {
                     .read(cx)
                     .clone();
                 diff::viewer(
+                    cx,
                     patch,
                     file.path.clone(),
                     Some(file.staged),
@@ -2499,6 +2505,7 @@ impl RepoView {
                 .flex_col()
                 .child(
                     crate::ui::button(
+                        cx,
                         crate::partial_stage::title(selected.staged),
                         self.can_start_index_write() && self.write_error.is_none(),
                         cx.listener(move |view, _, window, cx| {
@@ -2742,6 +2749,7 @@ impl RepoView {
             let all: Vec<_> = group.iter().map(|file| file.path.clone()).collect();
             let all_action = text("action", if staged { "unstageAll" } else { "stageAll" });
             header = header.child(index_button(
+                cx,
                 all_action,
                 text("fileSection", "allFilesTooltip"),
                 true,
@@ -2757,6 +2765,7 @@ impl RepoView {
                 .collect();
             if !marked.is_empty() {
                 header = header.child(index_button(
+                    cx,
                     action,
                     text("fileSection", "selectedFilesTooltip"),
                     false,
@@ -2812,6 +2821,7 @@ impl RepoView {
         let files = files.child(
             div().flex().flex_none().justify_end().px_2().child(
                 crate::ui::button(
+                    cx,
                     locale::gitignore("title"),
                     self.can_start_index_write() && self.write_error.is_none(),
                     cx.listener(|view, _, window, cx| {
@@ -2896,6 +2906,7 @@ impl RepoView {
                 editor.child(
                     div().flex().flex_none().child(
                         crate::ui::button(
+                            cx,
                             label,
                             true,
                             cx.listener(move |v, _, _, cx| {
@@ -2931,25 +2942,31 @@ impl RepoView {
                                 .id("amend-button-tooltip")
                                 .tooltip(move |w, cx| Tooltip::new(tooltip).build(w, cx))
                                 .child(crate::ui::button(
+                                    cx,
                                     label,
                                     self.index_write != IndexWrite::Writing,
                                     cx.listener(|view, _, w, cx| view.prepare_amend(w, cx)),
                                 )),
                         )
                     })
-                    .child(crate::ui::primary(crate::ui::button(
-                        text(
-                            "messageBox",
-                            if amending { "amendCommit" } else { "commit" },
+                    .child(crate::ui::primary(
+                        cx,
+                        crate::ui::button(
+                            cx,
+                            text(
+                                "messageBox",
+                                if amending { "amendCommit" } else { "commit" },
+                            ),
+                            self.can_commit(cx),
+                            cx.listener(|v, _, window, cx| v.commit_message(window, cx)),
                         ),
-                        self.can_commit(cx),
-                        cx.listener(|v, _, window, cx| v.commit_message(window, cx)),
-                    ))),
+                    )),
             )
     }
 }
 
 fn index_button(
+    cx: &App,
     label: &'static str,
     tooltip: &'static str,
     primary: bool,
@@ -2961,7 +2978,10 @@ fn index_button(
         .id(label)
         .flex_none()
         .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-        .child(crate::ui::button(label, enabled, on_click).when(primary, crate::ui::primary))
+        .child(
+            crate::ui::button(cx, label, enabled, on_click)
+                .when(primary, |button| crate::ui::primary(cx, button)),
+        )
 }
 
 impl Render for RepoView {
