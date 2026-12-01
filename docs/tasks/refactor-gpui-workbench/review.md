@@ -2447,3 +2447,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：点 Changes，请求点 (100, 129)。Unstaged (1) 和 Staged (2) 是分区标题。网页是 `text-text-secondary`。原来写成 `#535359`。次文字未设置调色板是 `#55555b`，浅色 Tide 是 `#4a5560`。没有点 Stage All 或 Unstage All。
 
 结果：整窗的 `#535359` 原来两种调色板都是 10 个。改完之后是 0。未设置调色板的 `#55555b` 从 120 变成 130，Tide 的 `#4a5560` 从 120 变成 130。Tide 窗口里的 `#55555b` 仍是 0。改前改后落在 (243, 104)–(310, 313)，盖住两行标题。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。别的 `#535359` 还写在各自的文件里。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-section-title/tide-before.png) · [Tide](linux-tide-section-title/tide-after.png) · [未设置改之前](linux-tide-section-title/native-before.png) · [未设置](linux-tide-section-title/native-after.png)
+
+## 第三百四十二步 · 移除 worktree 后标成缺失
+
+场景：`/tmp/gw-wt-repo` 上新建链接工作树 `/tmp/gw-f1-linked`，分支 `f1-linked`，并在预览档案里加一行 active。启动后 Worktrees 列出主工作树和这一行，右侧有垃圾桶。点垃圾桶，请求点 (202, 555)。没有点切换，没有提交。
+
+结果：`git worktree list` 只剩主工作树，目录 `/tmp/gw-f1-linked` 消失。档案里 `r-f1-linked` 从 active 变成 missing。标签栏有两个警告点，一个在原来的 linked，一个在 `qw-f1-linked`。同一次仓库列表读取把已经不存在的 `/tmp/gw-wt-out/linked` 也写成 missing。HEAD 仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。测完删除了临时仓库行和 `f1-linked` 分支。GPUI 格式检查、Clippy `-D warnings` 和 85 项测试通过。[移除前](linux-worktree-missing/before.png) · [移除后](linux-worktree-missing/after.png)

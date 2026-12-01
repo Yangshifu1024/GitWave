@@ -322,6 +322,53 @@ impl Workbench {
         true
     }
 
+    /// Re-read repository presence after a checkout disappears.
+    /// `list_repos` persists Active→Missing when the path no longer opens.
+    pub(crate) fn refresh_repo_presence(&mut self, workspace_id: &str, cx: &mut Context<Self>) {
+        if !self.catalog.editable {
+            return;
+        }
+        if !self
+            .catalog
+            .workspaces
+            .iter()
+            .any(|workspace| workspace.id == workspace_id)
+        {
+            return;
+        }
+        let core = self.catalog.context.clone();
+        let workspace_id = workspace_id.to_owned();
+        let executor = cx.background_executor().clone();
+        cx.spawn(async move |this, cx| {
+            let listed =
+                executor
+                    .spawn({
+                        let core = core.clone();
+                        let workspace_id = workspace_id.clone();
+                        async move {
+                            gitwave_core::application::use_cases::list_repos(&core, workspace_id)
+                        }
+                    })
+                    .await;
+            let Ok(listed) = listed else {
+                return;
+            };
+            _ = this.update(cx, |view, cx| {
+                let Some(workspace) = view
+                    .catalog
+                    .workspaces
+                    .iter_mut()
+                    .find(|workspace| workspace.id == workspace_id)
+                else {
+                    return;
+                };
+                crate::worktree_panel::apply_listed_repos(&mut workspace.repos, &listed);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn repositories_added(
         &mut self,
         workspace: &str,

@@ -1,5 +1,20 @@
-use super::{SectionState, linked_actions, same_checkout, usable_checkout_index};
-use gitwave_core::domain::workspace::RepoStatus;
+use super::{
+    SectionState, apply_listed_repos, linked_actions, same_checkout, usable_checkout_index,
+};
+use gitwave_core::domain::workspace::{RepoRef, RepoStatus};
+
+fn repo(id: &str, path: &str, status: RepoStatus) -> RepoRef {
+    RepoRef {
+        id: id.to_owned(),
+        workspace_id: "ws".to_owned(),
+        path: path.to_owned(),
+        nickname: None,
+        settings_override: None,
+        status,
+        missing_since: None,
+        added_at: 0,
+    }
+}
 
 #[test]
 fn the_section_opens_for_a_second_worktree_and_resets_when_that_count_changes() {
@@ -57,4 +72,23 @@ fn the_same_checkout_matches_after_canonicalizing_the_path() {
         .into_owned();
     assert!(same_checkout(&absolute, &relative));
     assert!(!same_checkout(&absolute, "/missing/gitwave-worktree"));
+}
+
+#[test]
+fn a_removed_checkout_copies_the_missing_status_and_leaves_other_rows() {
+    let mut open = vec![
+        repo("main", "/repo", RepoStatus::Active),
+        repo("linked", "/repo-wt", RepoStatus::Active),
+        repo("gone", "/old", RepoStatus::Active),
+    ];
+    let listed = vec![
+        repo("main", "/repo", RepoStatus::Active),
+        repo("linked", "/repo-wt", RepoStatus::Missing),
+    ];
+    apply_listed_repos(&mut open, &listed);
+    assert_eq!(open[0].status, RepoStatus::Active);
+    assert_eq!(open[1].status, RepoStatus::Missing);
+    assert_eq!(open[1].path, "/repo-wt");
+    assert_eq!(open[2].status, RepoStatus::Active);
+    assert_eq!(open[2].path, "/old");
 }

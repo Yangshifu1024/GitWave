@@ -59,6 +59,20 @@ pub(crate) fn usable_checkout_index<'a>(
     })
 }
 
+/// Copy status and path from a fresh `list_repos` result onto the open catalog.
+/// Rows the listing no longer contains are left as they are.
+pub(crate) fn apply_listed_repos(
+    repos: &mut [gitwave_core::domain::workspace::RepoRef],
+    listed: &[gitwave_core::domain::workspace::RepoRef],
+) {
+    for repo in repos.iter_mut() {
+        if let Some(next) = listed.iter().find(|item| item.id == repo.id) {
+            repo.status = next.status;
+            repo.path = next.path.clone();
+        }
+    }
+}
+
 fn checkout_key(path: &str) -> String {
     let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| std::path::PathBuf::from(path));
     let text = resolved.to_string_lossy().into_owned();
@@ -215,10 +229,12 @@ impl Panel {
         cx.notify();
         let target = self.target.clone();
         let owner = self.owner.clone();
+        let workbench = self.workbench.clone();
         let task = cx.background_executor().spawn(async move {
             remove_worktree_in_repo(&target.core, &target.workspace, &target.repo, name)
                 .map_err(|error| locale::app_error(&error))
         });
+        let workspace = self.target.workspace.clone();
         cx.spawn(async move |panel, cx| {
             let result = task.await;
             let again = panel.clone();
@@ -227,9 +243,16 @@ impl Panel {
                 match result {
                     Ok(()) => {
                         let owner = owner.clone();
+                        let workbench = workbench.clone();
+                        let workspace = workspace.clone();
                         cx.defer(move |cx| {
                             if let Some(owner) = owner.upgrade() {
                                 owner.update(cx, |view, cx| view.refresh_branches(cx));
+                            }
+                            if let Some(workbench) = workbench.upgrade() {
+                                workbench.update(cx, |view, cx| {
+                                    view.refresh_repo_presence(&workspace, cx);
+                                });
                             }
                             _ = again.update(cx, |panel, cx| panel.refresh(cx));
                         });
