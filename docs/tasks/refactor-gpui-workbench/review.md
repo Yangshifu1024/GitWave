@@ -2453,3 +2453,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：`/tmp/gw-wt-repo` 上新建链接工作树 `/tmp/gw-f1-linked`，分支 `f1-linked`，并在预览档案里加一行 active。启动后 Worktrees 列出主工作树和这一行，右侧有垃圾桶。点垃圾桶，请求点 (202, 555)。没有点切换，没有提交。
 
 结果：`git worktree list` 只剩主工作树，目录 `/tmp/gw-f1-linked` 消失。档案里 `r-f1-linked` 从 active 变成 missing。标签栏有两个警告点，一个在原来的 linked，一个在 `qw-f1-linked`。同一次仓库列表读取把已经不存在的 `/tmp/gw-wt-out/linked` 也写成 missing。HEAD 仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。测完删除了临时仓库行和 `f1-linked` 分支。GPUI 格式检查、Clippy `-D warnings` 和 85 项测试通过。[移除前](linux-worktree-missing/before.png) · [移除后](linux-worktree-missing/after.png)
+
+## 第三百四十三步 · 重新关联写入新路径
+
+场景：一条仓库先标成缺失，再关联到另一个已经存在的 Git 目录。同一工作区里还有一条不受影响的仓库。临时目录在测试结束时删掉。没有打开预览窗口，也没有点 Relink。
+
+结果：`relink_repo_stores_replacement_path_and_marks_active` 通过。原来的 id 还在，路径换成新目录，状态是 Active，`missing_since` 被清掉。另一行的路径和 Active 状态不变。再列一次仓库，结果相同。界面上的 Relink 按钮这次没有点。
