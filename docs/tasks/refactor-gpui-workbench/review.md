@@ -3641,3 +3641,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上打开 Changes，右键未暂存的 `.gitattributes`，点 Discard changes。
 
 结果：对话框标题是 Discard changes in ".gitattributes"?。说明是 ".gitattributes" is not tracked by git — discarding deletes the file from disk permanently. 只点了 Cancel，没有点红色 Delete file。对话框关掉后，这一行仍在 Unstaged，文件仍是 0 字节，没有新建 `.gitignore`。已暂存的 `.gitmodules` 和 `vendor/replay` 还在。HEAD 仍是 `eaeb70e`，状态仍是原来的三行。截图在 `linux-discard-cancel/dialog.png` 和 `cancelled.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百四十一步 · 复制分支名
+
+场景：Linux 上右键本地分支 `recovery-eaeb70e`，点 Copy Branch Name。
+
+结果：菜单关掉，状态栏写 Copied to clipboard。同一块 X 剪贴板读出来是 `recovery-eaeb70e`。本地分支仍是 main、recovery-eaeb70e、replay-wt。HEAD 仍是 `eaeb70e`，状态仍是原来的三行。截图在 `linux-copy-branch/copied.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
