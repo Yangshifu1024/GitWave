@@ -366,7 +366,7 @@ impl Panel {
                 div()
                     .text_size(px(14.))
                     .line_height(px(20.))
-                    .text_color(rgb(0x535359))
+                    .text_color(rgb(crate::palette::text_secondary()))
                     .child(locale::hooks("description")),
             )
             .child(
@@ -458,7 +458,7 @@ impl Panel {
             return div()
                 .flex_1()
                 .text_size(px(12.))
-                .text_color(rgb(0x535359))
+                .text_color(rgb(crate::palette::text_muted()))
                 .child(locale::hooks("selectHint"))
                 .into_any_element();
         };
@@ -479,7 +479,7 @@ impl Panel {
                 div()
                     .font(fonts::mono())
                     .text_size(px(11.))
-                    .text_color(rgb(0x535359))
+                    .text_color(rgb(crate::palette::text_muted()))
                     .child(locale::hooks("actualPath").replace("{{path}}", &path)),
             )
             .child(

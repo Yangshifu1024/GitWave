@@ -3077,3 +3077,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：网页里 agent 未运行和空列表的说明走空状态，是 `text-text-secondary`。添加提示、加载中和指纹是 `text-text-muted`。预览这几处都写死 `#535359`。这一步把前两处说明改成次文字，把提示、加载中和指纹改成弱文字。档案写成 `gitwave-theme=dark`，清掉调色板。按 Ctrl+, 打开 Settings，点 SSH Keys，请求点 (300, 270)。本机没有 ssh-agent，所以页面停在未运行，指纹和添加提示不在画面上。没有点加号，没有点测试，没有点浏览，也没有点 Check for updates。按 Escape 关掉。截完删掉主题档案。
 
 结果：标题是 ssh-agent is not running。说明是 SSH key features are unavailable. On Windows: start the "OpenSSH Authentication Agent" service; on macOS/Linux: run eval $(ssh-agent) in a terminal。说明一带接近次文字 `#a8a8ad` 的有 452 个像素，旧的 `#535359` 有 1 个。没有 Windows 的启动按钮。Escape 之后设置对话框消失，仍停在 History，侧栏 main 仍标 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git stash list` 是空的。测完没有主题档案。[未运行](linux-ssh-text/dialog.png) · [关掉之后](linux-ssh-text/after.png)
+
+## 第四百四十七步 · 深色 Git hooks 的说明
+
+场景：网页钩子对话框的说明是 `text-sm text-text-secondary`。未选钩子时的提示和实际路径是 `text-text-muted`。预览三处都写死 `#535359`。这一步说明改成次文字，提示和路径改成弱文字。档案写成 `gitwave-theme=dark`，清掉调色板。点 Repository，请求点 (180, 27)，再点 Hooks，请求点 (160, 200)。没有选钩子，所以路径行不在画面上。没有点 Save，没有插入示例。按 Escape 关掉。截完删掉主题档案。
+
+结果：标题是 Git hooks。说明是 Edit scripts in the repository's configured hooks directory. GitWave edits hooks without executing them。未选提示是 Select a hook on the left to edit it。说明一带接近次文字 `#a8a8ad` 的有 453 个像素，旧的 `#535359` 有 8 个。提示接近弱文字 `#78787e` 的有 112 个，旧色有 2 个。Escape 之后对话框消失，仍停在 History，侧栏 main 仍标 HEAD。`.git/hooks` 里的文件时间仍是 11 月 30 日，没有写入。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git stash list` 是空的。`git worktree list` 仍只有 `/tmp/gw-wt-repo`。测完没有主题档案。[钩子框](linux-hooks-text/dialog.png) · [关掉之后](linux-hooks-text/after.png)
