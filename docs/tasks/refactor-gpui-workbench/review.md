@@ -2807,3 +2807,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。右键图上 seed 这一行的 main 标记，请求点 (883, 159)。点 Copy Branch Name，请求点 (970, 357)。
 
 结果：`xclip -selection clipboard -o` 只有 `main`。底栏出现 Copied to clipboard。菜单随后消失。详情仍是 seed。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git branch` 仍是 main、recovery-eaeb70e、replay-wt。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[菜单](linux-local-copy-name/menu.png) · [复制之后](linux-local-copy-name/after.png)
+
+## 第四百零二步 · 打开 seed 的全部引用
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。点图上 seed 这一行 main 标记右边的 +2，请求点 (918, 160)。然后按 Escape。
+
+结果：对话框标题是 All refs (3)，里面是 main、recovery-eaeb70e、replay-wt。指针还停在 +2 上，旁边也列出同样三个名字。origin/replay-wt 仍在提交详情条上，不在这个对话框里。Escape 后对话框和旁边的名单都消失。详情仍是 seed。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git branch` 仍是 main、recovery-eaeb70e、replay-wt。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[对话框](linux-all-refs/dialog.png) · [关掉之后](linux-all-refs/after.png)
