@@ -2,11 +2,11 @@
 
 ## 当前状态
 
-迁移分支为 `feature/gpui-workbench`。交接前最新提交为 `1636d00`，记录了 Ubuntu 24.04.5 amd64 容器中 release DEB 的安装、普通用户从桌面入口启动和卸载。独立预览库通过 SQLite `quick_check`，卸载后稳定版与预览版数据库校验值一致。默认发行入口仍为 Tauri。[安装回放](linux-ubuntu-deb-install/result.json)
+这次停下时，工作分支是 `cursor/gpui-new-worktree-181d`，基线是 `feature/gpui-workbench`，对应 PR #279。最新提交是 `e52d7dd`，验收记到 [review.md](review.md) 的「第六百七十七步 · Tab 把焦点移到搜索结果但不定位」。下一句要接在本文出现两次的那句后面：`Linux 上点 Search commits，请求点 (1051, 95)，键入 seed。结果行是 eaeb70e seed。按一次 Tab……没有回复 Bugbot。` 第一处紧跟着「侧栏远端已在」，第二处是换行后再接「侧栏标签已在」。不要改这两处后面更早的旧句子。不要改写 PR #279 的说明，不要回复 Bugbot。默认发行入口仍是 Tauri。更早的安装、CI 和发行证据仍在下面的任务表里。
 
-GPUI 已接入共享 Rust 核心。Linux 已回放自绘标题栏、对话框 Fade 和 History 滚动条，并验证 AppImage 解包模式启动。此前 Linux `make check` 与 40 项 GPUI 测试通过。[逐项验收记录](review.md) · [本地运行说明](../../../src-gpui/README.md)
+回放仓库是 `/tmp/gw-wt-repo`，工作区 `ws-replay`，名字 Replay，活动仓库 `repo-replay`。HEAD 停在 main 的 `eaeb70e`，主题是 seed。HEAD reflog 仍是 3 条，第一条 `eaeb70e`，第二条 `bc652f7`。状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。本地分支 main、recovery-eaeb70e、replay-wt 都指向 `eaeb70e`，都没有上游。没有 stash，没有 tag，没有 `.gitignore`。子模块仍是行首空格加 `e0ded9d` 的 vendor/replay。origin 只指向 `/tmp/gw-fetch-origin`。缺失行 `r-18ece9fe86ad1ad7` 的路径仍是 `/tmp/gw-wt-out/linked`，`missing_at` 仍是 1796099843。`updated_at` 仍是 1796119496，`last_active_repo_id` 仍是 `repo-replay`。`workspace_history` 仍是 visit 7。设置 JSON 仍是 `{"prompt_templates":{}}`。预览进程用 `HOME=/tmp/gw-wt-home`，D-Bus 是 `unix:path=/tmp/dbus-FcCdqy3wdQ`，窗口类是 `desktop.gitwave.work.gpui-preview`。不要把 `last_active` 指到缺失行，不要重排标签，不要 fetch，不要改远端。
 
-GitHub Actions 运行 #145 对应 `953186e`。Windows 构建和测试通过。Ubuntu 已通过 release 构建、AppImage 的 Xvfb 启动检查，并上传 DEB 和 AppImage。交接查询时 macOS 仍在等待 runner。产物条目已确认，独立下载验包仍待完成。[CI 运行](https://github.com/Yangshifu1024/GitWave/actions/runs/46465395934) · [DEB](https://github.com/Yangshifu1024/GitWave/actions/runs/46465395934/artifacts/15400703810) · [AppImage](https://github.com/Yangshifu1024/GitWave/actions/runs/46465395934/artifacts/15401726882)
+第六百七十七步之后试过 Tab 再 Shift+Tab，想把焦点从结果行送回输入框。两张图只差一块约 16×24 的区域，像指针，不是输入框重新出现蓝框。这次没有写成第六百七十八步。下一步不要在已聚焦的搜索结果上按 Enter，不要双击历史行，不要点状态字母，不要悬停短哈希、作者或问号，不要再折侧栏，不要点提交标题，也不要在已暂存文件之间按上下键或把 Tab 落到字母 A。同一检出键的缺失行仍没有诚实的桌面证明。D2、U2、U3、P1 到 P4、V1、C1、Windows 的 ssh-agent 启动按钮、macOS 系统菜单仍然是缺口。不要点 Check for updates。
 
 ## 剩余任务
 
