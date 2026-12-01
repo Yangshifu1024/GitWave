@@ -4079,3 +4079,10 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 History，点 `seed`，请求点 (280, 149)。再点 Search commits，请求点 (1051, 95)。键入 zzzz。没有点结果，也没有按 Enter。按 Escape。
 
 结果：搜索框里是 zzzz。下面写着 No matches in the commits searched.，再下面是 Searched 2 of 2 commits。没有结果行。Escape 之后对话框消失。历史仍选中 seed，蓝色从 y119 到 y146。详情仍是 README.md，新增行是 seed。侧栏 main 仍标着 HEAD。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。截图在 `linux-history-search-empty/before.png`、`typed.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+
+## 第六百一十四步 · 缺失的上次仓库不挡住启动
+
+场景：Linux 上工作区里 seed 是可用检出，后面还有缺失的 linked，路径 `/tmp/gw-wt-out/linked` 不存在。把工作区上次打开的仓库和布局里记住的仓库都改成这条缺失记录，再启动。没有点 linked。退出后把记住的仓库改回 `repo-replay`。
+
+结果：启动后选中的页签是 seed，蓝色下划线在 y48，从 x0 到 x56。旁边的 linked 带着橙色缺失点，大约 x113 到 x118、y31 到 y34。历史列出 fetch-replay 和 seed。侧栏 main 标着 HEAD。没有选中提交。退出后上次打开的仓库是 `repo-replay`，缺失行仍是 missing，位置仍是 1。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。`git submodule status` 仍是 `e0ded9d` 的 vendor/replay。截图在 `linux-missing-saved-repo/opened.png` 和 `history.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
