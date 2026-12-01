@@ -2253,3 +2253,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：点 Repository，请求点 (180, 12)，再点 Add，请求点 (165, 116)。位置框已有焦点，键入 `/tmp/gw-chip` 后按 Enter，路径进入 Selected (1)。没有点 Add 1 repositories。指针随后移开。网页这条是 `bg-bg-secondary`。
 
 结果：条内 y=448–452、x=390–779 的 1950 个像素从 `#eeeeef` 变成 Tide `#e6ebef`，未设置调色板时变成 `#dfdfdf`。Tide 整窗 `#eeeeef` 从 10925 变成 0。未设置时整窗从 10926 剩 1。档案仍是原来的两条仓库，没有登记 `/tmp/gw-chip`。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-pathchip/tide-before.png) · [Tide](linux-tide-pathchip/tide-after.png) · [未设置改之前](linux-tide-pathchip/native-before.png) · [未设置](linux-tide-pathchip/native-after.png)
+
+## 第三百一十步 · 浅色 Tide 的 More actions 悬停
+
+场景：点历史里的 seed，请求点 (550, 122)，再把指针停在提交头的 More actions 上，请求点 (1133, 444)。没有点开菜单。网页这个按钮是 ghost，悬停底色是 `--default`，也就是次表面。
+
+结果：按钮内 y=408–413、x=1083–1185 的 618 个像素从 `#ececee` 变成 Tide `#e6ebef`，未设置调色板时变成 `#dfdfdf`。Tide 整窗 `#ececee` 从 2376 变成 0。未设置时整窗 `#ececee` 从 235863 变成 233487，少掉的 2376 是整颗按钮，画布本身仍是 `#ececee`。没有点 Tag、Cherry-pick 或 Revert。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-more/tide-before.png) · [Tide](linux-tide-more/tide-after.png) · [未设置改之前](linux-tide-more/native-before.png) · [未设置](linux-tide-more/native-after.png)

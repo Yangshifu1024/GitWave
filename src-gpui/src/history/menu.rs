@@ -605,7 +605,7 @@ impl History {
                     .text_size(px(12.))
                     .font_weight(FontWeight::MEDIUM)
                     .cursor_pointer()
-                    .hover(|button| button.bg(rgb(0xececee)))
+                    .hover(|button| button.bg(rgb(crate::palette::secondary())))
                     .focus_visible(|button| {
                         button
                             .border_1()
