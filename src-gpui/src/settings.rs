@@ -356,6 +356,7 @@ impl Settings {
                     .child(
                         Button::new("check-for-updates")
                             .small()
+                            .outline()
                             .disabled(matches!(updates.status, Status::Checking))
                             .label(text("general.checkForUpdates"))
                             .on_click(cx.listener(|view, _, _, cx| {
@@ -366,6 +367,7 @@ impl Settings {
                         row.child(
                             Button::new("view-update")
                                 .small()
+                                .outline()
                                 .disabled(self.write.is_some() || updates.saving_preference())
                                 .label(text("general.viewUpdate"))
                                 .on_click(cx.listener(|view, _, window, cx| {

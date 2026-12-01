@@ -577,6 +577,8 @@ pub(crate) fn install(cx: &mut gpui_kit::App) {
     colors.primary_hover = accent_hover;
     colors.primary_active = accent_hover;
     colors.primary_foreground = white;
+    colors.button = elevated;
+    colors.button_foreground = text;
     colors.button_primary = accent;
     colors.button_primary_hover = accent_hover;
     colors.button_primary_active = accent_hover;
@@ -628,6 +630,13 @@ pub(crate) fn install(cx: &mut gpui_kit::App) {
     colors.group_box_foreground = text;
     colors.overlay = gpui_kit::hsla(0., 0., 0., 0.38);
 
+    // Switching mode reloads the registered theme, so the workbench colors
+    // are written in a second update and stay in place.
+    if dark_now() {
+        Theme::update(cx, |theme| {
+            theme.mode = gpui_kit::component::ThemeMode::Dark;
+        });
+    }
     Theme::update(cx, |theme| theme.colors = colors);
 }
 

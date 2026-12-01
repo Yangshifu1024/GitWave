@@ -2999,3 +2999,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：档案写成 `gitwave-theme=dark`，清掉调色板。回放仓库打开后按 Ctrl+,。指针停在未选中的 Network 上，请求点 (320, 242)，没有点击。网页这一行是强调色 5%。原来预览写死 `#e0edf9`。然后按 Escape。截完删掉主题档案。
 
 结果：悬停前整窗没有 `#2f353e`。停上去之后有 5918 个，`#e0edf9` 是 0 个。General 仍是选中的，右边仍是自动刷新，没有地址框。Check for updates 按钮仍是白色 `#ffffff`。Escape 后主题档案已删。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[悬停前](linux-settings-hover/before.png) · [悬停](linux-settings-hover/hover.png)
+
+## 第四百三十四步 · 深色设置里的检查更新按钮
+
+场景：网页的 Check for updates 是描边的次级按钮。预览原来用组件库的默认实心按钮，深色主题也没标成 dark，所以这块是白色 `#ffffff`。这一步改成描边，并把深色主题标成 dark。档案写成 `gitwave-theme=dark`，清掉调色板。打开设置后没有点这个按钮。截完删掉主题档案。
+
+结果：按钮区域的白色 `#ffffff` 从上次的 1889 个变成 0。对话框底色仍是 `#313134`。按钮是深色描边，文字仍是 Check for updates。旁边只写 `v0.12.2`，没有 Checking，也没有 You're up to date。General 仍是选中的。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。测完没有主题档案。[检查更新](linux-update-button-dark/button.png)
