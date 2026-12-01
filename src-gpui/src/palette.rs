@@ -509,6 +509,12 @@ pub(crate) fn disabled(stored: Option<&str>) -> u32 {
     }
 }
 
+/// Accent mixed over the dialog surface. Settings rows use 5%, matching the
+/// web `hover:bg-accent/5`.
+pub(crate) fn accent_wash(percent: u32) -> u32 {
+    mix_at(accent(), elevated(), percent)
+}
+
 pub(crate) fn accent_disabled() -> u32 {
     if dark_now() {
         // The light disabled fill is the accent halfway toward the dialog.
@@ -745,6 +751,12 @@ mod tests {
             ),
             0x23303d
         );
+    }
+
+    #[test]
+    fn settings_row_hover_is_accent_at_five_percent() {
+        assert_eq!(mix_at(0x0485f7, 0xf4f4f5, 5), 0xe8eef5);
+        assert_eq!(mix_at(0x0485f7, 0x313134, 5), 0x2f353e);
     }
 
     #[test]

@@ -2993,3 +2993,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：`gsettings` 的 `color-scheme` 是 `default`。写成 `prefer-dark` 时 dconf 报 dbus-launch 失败，值没有变。预览配置 `/tmp/gw-wt-home/.config/gtk-3.0/settings.ini` 写成 `gtk-application-prefer-dark-theme=1`。档案写成 `gitwave-theme=system`，并清掉调色板。回放仓库打开后停在 History。没有点击。截完删掉这个文件和主题档案。
 
 结果：标题栏和侧栏是画布色 `#262628`，整窗 232655 个。历史内容是 `#2a2a2d`。浅色画布 `#ececee` 是 0 个。`prefer-dark` 压过 GTK 开关、`prefer-light` 保持浅色，由单元测试锁住，这次桌面没有改到 gsettings。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。测完没有这个 ini，档案里也没有主题。[跟随系统](linux-system-dark/history.png)
+
+## 第四百三十三步 · 深色设置里未选中行的悬停
+
+场景：档案写成 `gitwave-theme=dark`，清掉调色板。回放仓库打开后按 Ctrl+,。指针停在未选中的 Network 上，请求点 (320, 242)，没有点击。网页这一行是强调色 5%。原来预览写死 `#e0edf9`。然后按 Escape。截完删掉主题档案。
+
+结果：悬停前整窗没有 `#2f353e`。停上去之后有 5918 个，`#e0edf9` 是 0 个。General 仍是选中的，右边仍是自动刷新，没有地址框。Check for updates 按钮仍是白色 `#ffffff`。Escape 后主题档案已删。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[悬停前](linux-settings-hover/before.png) · [悬停](linux-settings-hover/hover.png)

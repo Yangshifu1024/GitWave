@@ -607,7 +607,9 @@ impl Render for Settings {
                                         .text_color(rgb(crate::palette::accent()))
                                 })
                                 .when(self.section != section, |button| {
-                                    button.hover(|button| button.bg(rgb(0xe0edf9)))
+                                    button.hover(|button| {
+                                        button.bg(rgb(crate::palette::accent_wash(5)))
+                                    })
                                 })
                                 .child(icon(glyph, 15.))
                                 .child(text(label))
