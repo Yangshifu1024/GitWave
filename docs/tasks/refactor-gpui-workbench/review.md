@@ -4848,3 +4848,9 @@ Linux `make check` 通过。
 候选版切到 Beacon 后回退，较早版仍打开 Beacon，安装后的二进制也恢复为较早版。卸载后预览 SQLite `quick_check` 通过，仓库和工作区记录、稳定版档案及宿主 dpkg 记录保持原值。本轮覆盖隔离升级回退，系统级签名包仍待验收。[选库截图](linux-ci-deb-upgrade/selection.png)
 
 Linux `make check` 通过。
+
+## 第七百二十三步 · P1 切换 macOS 预览 runner
+
+项目负责人同意将 GPUI preview 矩阵中的 macOS runner 从 `macos-15` 改为 `macos-latest`。推送前，旧运行的 Ubuntu 和 Windows 已通过，macOS 仍在排队。新矩阵为 `ubuntu-24.04`、`macos-latest`、`windows-latest`。已核对 YAML、runner 矩阵和工作流变更的 push 触发路径。[旧候选运行](https://github.com/Yangshifu1024/GitWave/actions/runs/46726120289)
+
+Linux `make check` 通过。
