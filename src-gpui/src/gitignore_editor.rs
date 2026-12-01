@@ -297,13 +297,13 @@ impl Render for Editor {
                             .w_full()
                             .rounded(px(6.))
                             .border_1()
-                            .border_color(rgb(0xe1e1e3))
+                            .border_color(rgb(crate::palette::border_default()))
                             .px(px(10.))
                             .py_2()
                             .font(fonts::mono())
                             .text_size(px(14.))
                             .line_height(px(20.))
-                            .bg(rgb(0xeeeeef)),
+                            .bg(rgb(crate::palette::elevated())),
                     )
                     .when(self.reading, |field| {
                         field.child(

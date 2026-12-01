@@ -2241,3 +2241,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：侧栏点 Changes，请求点 (100, 129)。类型下拉没有打开，说明框也没有焦点。没有点下拉，没有输入，也没有点 Commit。网页这个下拉是 `bg-bg-panel`，边是 `border-border-subtle`。说明框仍是上一步的抬起色和默认边。
 
 结果：下拉里原来的 3769 个 `#f1f1f2`，Tide 改之后全部是 `#f4f6f8`，整窗 `#f1f1f2` 变成 0。未设置调色板时这 3769 个变成 `#f8f8f8`，整窗 `#f1f1f2` 从 3774 剩 13，那 13 个在圆角上。顶边 y=526、x=245–407 是 163 个像素，底边 y=553 同样是 163 个，从 `#e5e5e5` 变成 Tide `#d5dce2`、未设置时 `#dbdbdd`。左右在 y=532–547，x=239 和 x=413，共 32 个像素，也是这条分隔线。说明框内部 y=590–698 仍是 35643 个抬起色。没有写入提交。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-typeselect/tide-before.png) · [Tide](linux-tide-typeselect/tide-after.png) · [未设置改之前](linux-tide-typeselect/native-before.png) · [未设置](linux-tide-typeselect/native-after.png)
+
+## 第三百零八步 · 浅色 Tide 的 .gitignore 编辑框
+
+场景：侧栏点 Changes，请求点 (100, 129)，再点 Edit .gitignore，请求点 (523, 526)。指针随后移开，编辑框没有悬停，也没有焦点。没有点 Save，也没有点 Cancel。网页这个框是 HeroUI 主文本框，底色是字段底（抬起色），边是字段边（默认边）。
+
+结果：框内 y=250–510、x=330–860 的 138591 个像素从 `#eeeeef` 变成 Tide `#eef1f4`，未设置调色板时变成 `#f4f4f5`。两边整窗 `#eeeeef` 都从 171597 变成 0。顶边 y=233、x=309–888 的 570 个像素从 `#e1e1e3` 变成 Tide `#c5cdd4`、未设置时 `#cbcbcf`。整窗旧边 `#e1e1e3` 从 1712 变成 0。没有写入 `.gitignore`。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-gitignore/tide-before.png) · [Tide](linux-tide-gitignore/tide-after.png) · [未设置改之前](linux-tide-gitignore/native-before.png) · [未设置](linux-tide-gitignore/native-after.png)
