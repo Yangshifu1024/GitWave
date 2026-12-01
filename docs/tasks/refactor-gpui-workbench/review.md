@@ -3935,3 +3935,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 Changes，点未跟踪的 `.gitattributes`，按 Shift+F10 打开菜单。再按 Escape。没有点 Discard changes…，也没有点 Add to .gitignore…。
 
 结果：菜单开着时，红色的 Discard changes… 在 y227 到 y239，下面还有 Add to .gitignore…。按 Escape 之后，这块红色文字消失，没有弹出删除确认。差异仍是 `.gitattributes`，UNSTAGED +0 -0。文件仍是 0 字节。已暂存的 `.gitmodules` 和 `vendor/replay` 还在。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-changes-menu-escape/menu.png` 和 `closed.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百九十步 · 键盘把未跟踪文件菜单移到加入忽略
+
+场景：Linux 上点 Changes，点未跟踪的 `.gitattributes`，按 Shift+F10 打开菜单。再按 Tab，按向下键，按 Enter。对话框出来后按 Escape。没有点 Add。
+
+结果：打开的是 Add to .gitignore。说明是把所选模式追加到仓库根的 .gitignore。范围是 File path `.gitattributes`。蓝色按钮在 y384 到 y487。没有出现红色的删除确认。Escape 之后对话框消失，`.gitattributes` 仍在未暂存，差异仍是 UNSTAGED +0 -0。文件仍是 0 字节。没有 `.gitignore`。已暂存的 `.gitmodules` 和 `vendor/replay` 还在。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。截图在 `linux-changes-menu-keyboard/menu.png`、`dialog.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
