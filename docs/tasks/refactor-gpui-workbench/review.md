@@ -2549,3 +2549,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 已打开。侧栏 Changes 显示 3。点 Changes，请求点 (60, 138)。未暂存是 `.gitattributes`，已暂存是 `.gitmodules` 和 `vendor/replay`。点 `.gitmodules`，请求点 (300, 368)。没有点 Stage All、Unstage All 或 Unstage。
 
 结果：`.gitmodules` 这一行被选中，Staged 标题旁多出 Unstage。右侧标题是 `.gitmodules`，标记 STAGED +3 -0。区块是 `@@ -0,0 +1,3 @@`。三行新增是 `[submodule "vendor/replay"]`、`path = vendor/replay`、`url = file:///tmp/gw-sub-src`，和 `git diff --cached -- .gitmodules` 一致。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。暂存统计仍是 `.gitmodules` 增加 3 行、`vendor/replay` 增加 1 行。[文件列表](linux-changes-diff/list.png) · [已暂存差异](linux-changes-diff/diff.png)
+
+## 第三百五十九步 · 查看未暂存的空 .gitattributes
+
+场景：回放仓库 `/tmp/gw-wt-repo` 已打开。`.gitattributes` 是 0 字节的未跟踪文件。点 Changes，请求点 (60, 138)。再点 `.gitattributes`，请求点 (310, 172)。没有点 Stage、Stage All 或 Unstage All。
+
+结果：这一行被选中，Unstaged 标题旁多出 Stage。右侧标题是 `.gitattributes`，标记 UNSTAGED +0 -0，下面没有新增行。文件仍是 0 字节。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。暂存统计仍是 `.gitmodules` 增加 3 行、`vendor/replay` 增加 1 行。[未暂存差异](linux-changes-attrs/diff.png)
