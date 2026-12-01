@@ -3833,3 +3833,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 Changes，在空的说明框里键入 `feat(api)`。括号没有闭合，也没有冒号。再打开列表点 chore。没有点 Commit，没有按 Ctrl+Enter，没有点 Amend、Generate、Stage All 或 Unstage All。
 
 结果：键入之后说明框是 `feat(api)`，下面是 9 chars。点 chore 后说明框变成 `chore: feat(api)`。原来的 `feat(api)` 整段留在冒号后面，没有被切成作用域。下拉框回到 Commit type (optional)。满 10 个字符后字数提示不再出现。Commit 仍是实心，没有点它。Amend 和 Generate 仍是浅色。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-commit-type-open-scope/typed.png`、`menu.png` 和 `replaced.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百七十三步 · 只有空格时不能提交
+
+场景：Linux 上点 Changes。说明框还是占位符 feat: your commit message here…。点进说明框，键入三个空格。没有点 Commit，没有按 Ctrl+Enter，没有点 Amend、Generate、Stage All 或 Unstage All。
+
+结果：占位符消失，下面显示 3 chars。已有暂存文件，但 Commit 仍是浅色 (138, 196, 247)，和键入之前同一个颜色，没有变成有正文时的实心 (4, 133, 248)。Amend 和 Generate 仍是浅色。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-commit-blank/before.png` 和 `spaces.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
