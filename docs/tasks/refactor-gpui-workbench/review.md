@@ -4880,3 +4880,11 @@ Linux `make check` 通过。
 在两个独立的 Xvfb 会话中，分别用 DEB 桌面入口的参数启动解包程序，以及以解包模式启动 AppImage。两者均打开预览窗口，隔离的 SQLite 档案通过 `quick_check`。P1 完成，进入 P2。
 
 Linux `make check` 通过。
+
+## 第七百二十七步 · P2 建立 Linux arm64 原生验收
+
+新增独立的 GPUI Linux arm64 preview 工作流，在 `ubuntu-24.04-arm` 使用锁定依赖构建 release，复用现有脚本打包 arm64 DEB 和 AppImage。分别在隔离 X11 中启动并检查 SQLite 档案，成功后上传两个包。工作流固定 arm64 appimagetool 的 SHA-256，并验证上游 Type 2 runtime 的签名。[arm64 工作流](../../../.github/workflows/gpui-linux-arm64.yml)
+
+本地校验了 YAML、Shell 语法和 arm64 appimagetool 的 ELF 架构及 SHA-256。原生构建、打包和启动结论待 GitHub Actions 返回。GitWave 发行签名与自更新验收仍在 P2。
+
+Linux `make check` 通过。
