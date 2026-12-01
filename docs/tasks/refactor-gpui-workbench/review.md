@@ -2753,3 +2753,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。右键图上的 seed，请求点 (275, 159)，再点 New Tag…，请求点 (330, 232)。没有输入名字，也没有点 Create tag。然后按 Escape。
 
 结果：标题是 Tags on eaeb70e。里面写着 No tags on this commit.。名称框是空的，占位符是 tag name (e.g. v1.2.0)，边框是蓝色。注释框占位符是 Annotation (optional — leave empty for a lightweight tag)。名称为空时 Create tag 是浅色。Escape 后对话框消失，详情仍是 seed。侧栏 main 仍标着 HEAD，侧栏 Tags 仍是 No tags yet。`git tag` 为空。`git log -1` 仍是 `eaeb70e seed`。`git reflog show HEAD` 仍是 3 条。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[新建标签](linux-history-new-tag/dialog.png) · [取消之后](linux-history-new-tag/after.png)
+
+## 第三百九十三步 · 取消把 main 重置到 seed
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History，工作区仍有未提交改动。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。右键图上的 seed，请求点 (275, 159)，再点 Reset 'main' to Here…，请求点 (371, 325)。点灰色 Cancel，请求点 (448, 468)。没有点红色 Reset — discard changes。
+
+结果：确认标题是 Reset "main" to eaeb70e?。说明是 Hard reset: the branch moves and uncommitted changes are discarded. This cannot be undone automatically — the reflog keeps a record.。点 Cancel 后对话框消失，详情仍是 seed。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main。`git log -1` 仍是 `eaeb70e seed`。`git reflog show HEAD` 仍是 3 条。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[重置确认](linux-history-reset-cancel/dialog.png) · [取消之后](linux-history-reset-cancel/after.png)
