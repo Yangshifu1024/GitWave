@@ -1170,7 +1170,7 @@ fn main() -> Result<()> {
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
-            prefs.apply_launch();
+            prefs.apply_launch(cx);
             let palette_shortcut = prefs
                 .appearance("gitwave.palette-shortcut")
                 .map(str::to_owned);
@@ -1248,6 +1248,14 @@ fn main() -> Result<()> {
                     cx.observe_window_activation(window, |workbench, window, _| {
                         if !window.is_window_active() {
                             workbench.refresh_key_down = false;
+                        }
+                    })
+                    .detach();
+                    cx.observe_window_appearance(window, |workbench, _, cx| {
+                        let theme = workbench.layout.read(cx).prefs.appearance("gitwave-theme");
+                        if palette::use_theme(theme, cx) {
+                            palette::install(cx);
+                            cx.refresh_windows();
                         }
                     })
                     .detach();

@@ -122,7 +122,32 @@ const DARK_TIDE_CHROME: Chrome = Chrome {
 
 static CHROME: RwLock<Chrome> = RwLock::new(NATIVE_CHROME);
 static PALETTE_TIDE: RwLock<bool> = RwLock::new(false);
-static DARK: RwLock<bool> = RwLock::new(false);
+static THEME: RwLock<Appearance> = RwLock::new(Appearance::Light);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Appearance {
+    Light,
+    Dark,
+    SystemDark,
+}
+
+impl Appearance {
+    fn from_preference(stored: Option<&str>, system_dark: bool) -> Self {
+        match stored {
+            Some("dark" | "system") | None if system_dark => Self::SystemDark,
+            Some("dark") => Self::Dark,
+            _ => Self::Light,
+        }
+    }
+
+    fn danger(self) -> u32 {
+        match self {
+            Self::Light => 0xff383c,
+            Self::Dark => 0xdb3b3e,
+            Self::SystemDark => 0xe05a5a,
+        }
+    }
+}
 
 const NATIVE_TEXT: u32 = 0x1b1b1d;
 const NATIVE_TEXT_SECONDARY: u32 = 0x55555b;
@@ -200,14 +225,16 @@ pub(crate) fn use_stored(stored: Option<&str>) {
 
 /// `dark` uses the dark tokens. `light` stays light. `system` and a missing
 /// value follow the OS color scheme.
-pub(crate) fn use_theme(stored: Option<&str>) {
-    let dark = match stored {
-        Some("dark") => true,
-        Some("light") => false,
-        Some("system") | None => system_prefers_dark(),
+pub(crate) fn use_theme(stored: Option<&str>, cx: &gpui_kit::App) -> bool {
+    let system_dark = match stored {
+        Some("dark" | "system") | None => system_prefers_dark(cx),
         _ => false,
     };
-    *write(&DARK) = dark;
+    let mut theme = write(&THEME);
+    let next = Appearance::from_preference(stored, system_dark);
+    let changed = *theme != next;
+    *theme = next;
+    changed
 }
 
 fn write<T>(lock: &RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
@@ -220,8 +247,20 @@ fn read<T>(lock: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn system_prefers_dark() -> bool {
-    resolve_system(gsettings_color_scheme().as_deref(), gtk_prefer_dark())
+fn system_prefers_dark(cx: &gpui_kit::App) -> bool {
+    use gpui_kit::WindowAppearance;
+    let native_dark = matches!(
+        cx.window_appearance(),
+        WindowAppearance::Dark | WindowAppearance::VibrantDark
+    );
+    if cfg!(target_os = "linux") {
+        resolve_system(
+            gsettings_color_scheme().as_deref(),
+            gtk_prefer_dark().or(Some(native_dark)),
+        )
+    } else {
+        native_dark
+    }
 }
 
 /// `prefer-dark` and `prefer-light` decide. `default` and a missing value
@@ -292,7 +331,7 @@ fn tide_now() -> bool {
 }
 
 fn dark_now() -> bool {
-    *read(&DARK)
+    !matches!(*read(&THEME), Appearance::Light)
 }
 
 fn themed_chrome(tide: bool, dark: bool) -> Chrome {
@@ -357,9 +396,9 @@ pub(crate) fn status_warning() -> u32 {
     if dark_now() { 0xe0a04a } else { 0xf5a524 }
 }
 
-/// sRGB equivalents of the WebView's light and explicit dark danger tokens.
+/// The WebView media query overrides the dark class token on a dark desktop.
 pub(crate) fn status_danger() -> u32 {
-    if dark_now() { 0xdb3b3e } else { 0xff383c }
+    read(&THEME).danger()
 }
 
 fn current_chrome() -> Chrome {
@@ -679,6 +718,18 @@ fn kit_mode(dark: bool) -> gpui_kit::component::ThemeMode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn danger_matches_the_webview_theme_and_desktop_combination() {
+        let danger =
+            |preference, system_dark| Appearance::from_preference(preference, system_dark).danger();
+        assert_eq!(danger(Some("light"), true), 0xff383c);
+        assert_eq!(danger(Some("dark"), false), 0xdb3b3e);
+        assert_eq!(danger(Some("dark"), true), 0xe05a5a);
+        assert_eq!(danger(Some("system"), true), 0xe05a5a);
+        assert_eq!(danger(Some("system"), false), 0xff383c);
+        assert_eq!(danger(None, true), 0xe05a5a);
+    }
 
     #[test]
     fn a_light_choice_selects_the_light_kit_mode() {

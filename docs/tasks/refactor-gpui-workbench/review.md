@@ -4664,3 +4664,13 @@ GPUI Repository → Fetch 的无仓库禁用、防止重复派发、认证取消
 双端点击禁用项均未打开删除确认。选中临时 Workspace 后，删除项打开确认框，按 Esc 取消后 Workspace ID、名称和设置均未变化。Workspace 菜单的横向位置与行内水平间距仍待对齐。
 
 Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试通过。
+
+## 第七百零二步 · 系统深色下的 Workspace 删除项
+
+Linux X11 在系统深色环境下启动两端。选择跟随系统或手动深色时，删除项的文字和图标均取到 Tauri 的 `#e05a5a`，禁用时取到 `#884547`。强制使用应用浅色时仍取到浅色值。系统浅色下手动深色的 GPUI 也复测了上一轮的 `#db3b3e`。截图上排为 Tauri，下排为 GPUI，左列为启用，右列为禁用。[系统深色](linux-workspace-delete-system-theme/system.png) · [手动深色](linux-workspace-delete-system-theme/dark.png) · [强制浅色](linux-workspace-delete-system-theme/light.png) · [取样与回放](linux-workspace-delete-system-theme/result.json)
+
+三种设置的双端回放均确认禁用项不弹出确认框，启用项打开确认框，Esc 取消后 Workspace ID、名称和设置不变。GPUI 由工作台监听系统外观事件，已打开的 Workspace 菜单需重开才会重取删除项颜色。Windows 原生外观取值仍待实机验证。
+
+在无 GTK 深色设置的独立 D-Bus 会话中，GPUI 启动后收到 XDG Settings 门户的浅色 → 深色 → 浅色通知。工作台即时重绘，每次重新打开 Workspace 菜单时，删除文字像素依次为 `#ff383c`、`#e05a5a`、`#ff383c`。[门户回放](linux-workspace-delete-system-theme/portal-live-switch.png)
+
+Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试通过。

@@ -777,7 +777,7 @@ impl Settings {
         }
         self.layout
             .update(cx, |layout, _| layout.prefs.set_theme(theme));
-        crate::palette::use_theme(Some(theme));
+        crate::palette::use_theme(Some(theme), cx);
         crate::palette::install(cx);
         cx.refresh_windows();
         cx.notify();

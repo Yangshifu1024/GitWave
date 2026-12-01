@@ -288,13 +288,13 @@ impl Preferences {
         self.appearance.get(name).map(String::as_str)
     }
 
-    pub(crate) fn apply_launch(&self) {
+    pub(crate) fn apply_launch(&self, cx: &gpui_kit::App) {
         crate::commit_header::use_stored_ui_language(self.appearance("gitwave.language"));
         use_ai_language(self.appearance("gitwave.aiLanguage"));
         crate::fonts::use_stored_mono(self.appearance("gitwave-font-mono"));
         crate::fonts::use_stored_mono_size(self.appearance("gitwave-font-mono-size"));
         crate::palette::use_stored(self.appearance("gitwave-palette"));
-        crate::palette::use_theme(self.appearance("gitwave-theme"));
+        crate::palette::use_theme(self.appearance("gitwave-theme"), cx);
     }
 
     pub(crate) fn set_theme(&mut self, theme: &str) {
