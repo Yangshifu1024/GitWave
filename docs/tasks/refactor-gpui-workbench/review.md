@@ -2277,3 +2277,11 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：在历史里右键 seed，请求点 (550, 122)，再点 Cherry-pick Commit，请求点 (640, 342)。指针停在 Cancel 上时请求点是 (445, 458)。没有点 Cherry-pick。网页这个取消按钮是 secondary：静止是次表面，悬停是抬起色。重置确认框用同一套颜色，这次没有打开。
 
 结果：悬停时按钮内 y=420–427、x=386–503 的 944 个像素从 `#e8e8e8` 变成 Tide `#eef1f4`，未设置调色板时变成 `#f4f4f5`。Tide 整窗 `#e8e8e8` 从 3263 变成 0。未设置时从 3271 变成 0。指针移开后，同一带 944 个像素是次表面，Tide `#e6ebef`，未设置调色板时 `#dfdfdf`。Tide 下改之前、指针不在按钮上时，这一带是对话框透出的 `#eef1f4`。没有点 Cherry-pick。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 悬停改之前](linux-tide-cancel/tide-before.png) · [Tide 悬停](linux-tide-cancel/tide-after.png) · [未设置悬停改之前](linux-tide-cancel/native-before.png) · [未设置悬停](linux-tide-cancel/native-after.png) · [Tide 静止](linux-tide-cancel/tide-rest.png) · [未设置静止](linux-tide-cancel/native-rest.png)
+
+## 第三百一十四步 · 浅色 Tide 的变基待办行
+
+场景：用 `commit-tree` 让 `main` 暂时比 `recovery-eaeb70e` 多一个空提交 `bc652f7`，工作区和索引没有改。右键 `recovery-eaeb70e`，请求点 (120, 328)，再点 Interactive rebase，请求点 (240, 759)。没有点 Start，也没有点 Merge、Rebase 或 Delete。网页待办行是 `bg-bg-secondary`，行本身没有边。截图后把 `main` 指回 `eaeb70e`。拖拽预览用了同一色，这次没有拖。
+
+结果：行内 y=390–394、x=300–899 的 3000 个像素从 `#f1f1f2` 变成 Tide `#e6ebef`，未设置调色板时变成 `#dfdfdf`。Tide 和未设置调色板的整窗 `#f1f1f2` 都从 18420 变成 0。没有进入 `rebase-merge`。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-todo/tide-before.png) · [Tide](linux-tide-todo/tide-after.png) · [未设置改之前](linux-tide-todo/native-before.png) · [未设置](linux-tide-todo/native-after.png)
+
+运行 46465395934 已结束，结论是失败。Ubuntu 与 Windows 任务通过。macOS 任务在 22:25 UTC 才开始，22:30 UTC 结束，失败在 Test native Clone origin and destination enforcement：编译 `gitwave-core` 测试时 `rustix::fs::mkfifoat` 不在 `rustix::fs` 里，位置是 `core/src/infrastructure/git/diff.rs:693`。这次运行没有 Windows 安装包产物。本机没有改这段测试。

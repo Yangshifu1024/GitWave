@@ -75,7 +75,7 @@ impl Render for DragPreview {
         div()
             .px_2()
             .py_1()
-            .bg(rgb(0xf1f1f2))
+            .bg(rgb(crate::palette::secondary()))
             .text_size(px(12.))
             .child(self.0.clone())
     }
@@ -339,9 +339,9 @@ impl Render for Form {
                 .border_color(if focus.is_focused(window) {
                     rgb(crate::palette::accent())
                 } else {
-                    rgb(0xf1f1f2)
+                    rgb(crate::palette::secondary())
                 })
-                .bg(rgb(0xf1f1f2))
+                .bg(rgb(crate::palette::secondary()))
                 .on_key_down(cx.listener(move |form, event: &KeyDownEvent, window, cx| {
                     if !focus.is_focused(window) || !event.keystroke.modifiers.alt {
                         return;
