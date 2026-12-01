@@ -3701,3 +3701,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上右键历史里 fetch-replay 这一行的 origin/main 标记，点红色的 Delete Remote Br…。
 
 结果：菜单标题是 origin/main，下面是 Checkout、红色的 Delete Remote Br…、Copy Branch Name。点删除后对话框标题是 Delete Remote Branch。说明是 Delete remote branch "origin/main" from the remote. Local branches are not affected。红色按钮是 Delete。只点了左边的 Cancel。对话框关掉后图上仍有 origin/main。`git rev-parse origin/main` 仍是 `1f49f4e`，地址仍是 `/tmp/gw-fetch-origin`。本地分支仍是三条。HEAD 仍是 `eaeb70e`，reflog 仍是这一条，状态仍是原来的三行，stash 是空的。截图在 `linux-remote-delete/dialog.png` 和 `cancelled.png`。没有点 Checkout，没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百五十一步 · 检出当前远端分支没有切换
+
+场景：Linux 上右键历史里 fetch-replay 这一行的 origin/main 标记，点 Checkout。
+
+结果：菜单标题是 origin/main，下面是 Checkout、红色的 Delete Remote Br…、Copy Branch Name。点 Checkout 后菜单关掉，没有出现 Switch to main?，也没有红色 Discard 或蓝色 Stash & switch，状态栏没有错误。本地 main 已经是当前分支，检出 origin/main 不会把 main 移到 `1f49f4e`。`git symbolic-ref --short HEAD` 仍是 main，HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`。本地分支仍是三条。reflog 仍是这一条，状态仍是原来的三行，stash 是空的，`git tag` 仍是空的。截图在 `linux-remote-checkout/menu.png` 和 `after.png`。没有点 Delete，没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
