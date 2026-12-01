@@ -2963,3 +2963,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History，没有另选提交。按 Ctrl+, 打开设置。点 Network，请求点 (320, 242)。没有点 Follow system、Manual 或 Off。然后按 Escape。
 
 结果：Network 被选中。Proxy 下面选中的是 Follow system，旁边是 Manual 和 Off。说明写着 Uses the proxy configured in the OS network settings. Linux follows proxy environment variables. 没有地址框。没有打开浏览器。Escape 后回到 History。仓库标签仍是 seed。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。[网络](linux-network/open.png) · [关掉之后](linux-network/after.png)
+
+## 第四百二十八步 · 悬停手动代理卡片
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History，没有另选提交。按 Ctrl+, 打开设置。点 Network，请求点 (320, 242)。把指针停在 Manual 上，请求点 (697, 236)，没有点击。然后按 Escape。
+
+结果：Follow system 仍是选中的蓝框，边框色仍是 `#0485f7`。Manual 的上边框从 `#cbcbcf` 变成 `#a9a9ae`，底色仍是 `#f4f4f5`。说明文字没变，没有地址框。Escape 后回到 History。仓库标签仍是 seed。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。[悬停](linux-network-hover/hover.png) · [关掉之后](linux-network-hover/after.png)
