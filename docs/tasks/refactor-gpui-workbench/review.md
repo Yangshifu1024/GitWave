@@ -2259,3 +2259,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：点历史里的 seed，请求点 (550, 122)，再把指针停在提交头的 More actions 上，请求点 (1133, 444)。没有点开菜单。网页这个按钮是 ghost，悬停底色是 `--default`，也就是次表面。
 
 结果：按钮内 y=408–413、x=1083–1185 的 618 个像素从 `#ececee` 变成 Tide `#e6ebef`，未设置调色板时变成 `#dfdfdf`。Tide 整窗 `#ececee` 从 2376 变成 0。未设置时整窗 `#ececee` 从 235863 变成 233487，少掉的 2376 是整颗按钮，画布本身仍是 `#ececee`。没有点 Tag、Cherry-pick 或 Revert。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-more/tide-before.png) · [Tide](linux-tide-more/tide-after.png) · [未设置改之前](linux-tide-more/native-before.png) · [未设置](linux-tide-more/native-after.png)
+
+## 第三百一十一步 · 浅色 Tide 的空标签按钮
+
+场景：点历史里的 seed，请求点 (550, 122)，再点 More actions，请求点 (1133, 444)，再点 Tag，请求点 (1048, 495)。名称框是空的，没有输入。没有点 Create tag，也没有点 Close。新建分支对话框里的同一颗禁用按钮没有打开。
+
+结果：按钮内 y=479–484、x=524–820 的 1782 个像素从 `#7cbdf6` 变成 Tide `#83c0be`，未设置调色板时变成 `#78b9ee`。Tide 整窗 `#7cbdf6` 从 8043 变成 0。未设置时整窗也从 8043 变成 0。`git tag` 仍是空的。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-tagbtn/tide-before.png) · [Tide](linux-tide-tagbtn/tide-after.png) · [未设置改之前](linux-tide-tagbtn/native-before.png) · [未设置](linux-tide-tagbtn/native-after.png)

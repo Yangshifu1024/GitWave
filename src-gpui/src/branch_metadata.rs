@@ -661,8 +661,11 @@ impl Render for Form {
                 .child(if destructive {
                     ui::danger(submit)
                 } else {
-                    ui::primary(submit)
-                        .when(!enabled, |button| button.opacity(1.).bg(rgb(0x7cbdf6)))
+                    ui::primary(submit).when(!enabled, |button| {
+                        button
+                            .opacity(1.)
+                            .bg(rgb(crate::palette::accent_disabled()))
+                    })
                 }),
         )
     }

@@ -198,7 +198,11 @@ pub(crate) fn open(
                             create.update(cx, |form, cx| form.create(window, cx));
                         },
                     ))
-                    .when(!ready, |button| button.opacity(1.).bg(rgb(0x7cbdf6)))
+                    .when(!ready, |button| {
+                        button
+                            .opacity(1.)
+                            .bg(rgb(crate::palette::accent_disabled()))
+                    })
                     .track_focus(&state.create),
                 )
                 .mt(px(7.)),
