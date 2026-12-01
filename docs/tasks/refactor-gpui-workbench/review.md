@@ -2705,3 +2705,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History，工作区仍有未提交改动。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。点 More actions，请求点 (1126, 446)，再点 Revert，请求点 (1055, 571)。点灰色 Cancel，请求点 (448, 458)。没有点红色 Revert。
 
 结果：确认标题是 Revert eaeb70e?。说明是 Creates a commit that undoes "seed" on the current branch. The working copy must be clean.。点 Cancel 后对话框消失，详情仍是 seed。侧栏 main 仍标着 HEAD。`git log -1` 仍是 `eaeb70e seed`。`git reflog show HEAD` 仍是 3 条。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[还原确认](linux-revert-cancel/dialog.png) · [取消之后](linux-revert-cancel/after.png)
+
+## 第三百八十五步 · 在历史里专注差异再恢复
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。点 Focus diff，请求点 (1147, 96)。再点变成的 Restore layout，请求点 (1143, 97)。没有点 More actions。
+
+结果：点 Focus diff 后，提交图和左侧变更文件列表都收起，内容区只剩 README.md 的差异，新增行仍是 seed，按钮写成 Restore layout。点 Restore layout 后，fetch-replay 和 seed 两条提交回来，变更文件列表里的 README.md 也回来，按钮变回 Focus diff。侧栏 main 仍标着 HEAD。`git log -1` 仍是 `eaeb70e seed`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[专注之前](linux-history-focus/before.png) · [只剩差异](linux-history-focus/focused.png) · [恢复之后](linux-history-focus/restored.png)
