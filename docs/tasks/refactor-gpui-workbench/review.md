@@ -3269,3 +3269,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：这台机器没有 vscode、zed 或 vscodium。外部编辑器按 PATH 上的 `code`、`zed`、`codium` 识别。这次只在 `/tmp/gw-editor-bin` 放了一个可执行的 `code`，它把工作目录和参数写到文件里然后等待，不改仓库。预览进程的 PATH 把这个目录放在前面。标题栏点 Editor，请求点 (534, 27)，菜单出现 Visual Studio Code。再点这一项，请求点 (580, 51)。没有点 Terminal、Fetch、Pull、Push 或 Stash。启动后杀掉这个进程。档案写成 `gitwave-theme=dark`，清掉调色板。测完删掉主题档案。
 
 结果：菜单只列出 Visual Studio Code。进程命令是 `/bin/sh /tmp/gw-editor-bin/code /tmp/gw-wt-repo`。脚本记下的工作目录和 `/proc/<pid>/cwd` 都是 `/tmp/gw-wt-repo`，参数只有这个路径。关掉后进程不在。`external_tools` 增加 `editor|vscode`，原来的 `terminal|xfce4-terminal` 还在。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git worktree list` 仍只有 `/tmp/gw-wt-repo`。`git branch -vv` 仍是 main、recovery-eaeb70e、replay-wt，三条都指向 `eaeb70e`，当前分支是 main。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git submodule status` 仍是 `e0ded9d` vendor/replay，前面有空格。`git stash list` 是空的。`.gitattributes` 仍是 0 字节，没有 `.gitignore`。测完没有主题档案。这不是安装好的 Visual Studio Code，只证明工作台会按这个名字启动 PATH 上的程序。[菜单](linux-external-editor/menu.png) · [点开之后](linux-external-editor/after.png)
+
+## 第四百七十九步 · 三端预览任务在 40bec1d 通过
+
+场景：P1 里早先的 Windows 预览任务失败过，后来的修改还没有结果，而且那次运行没有 Windows 安装包。查 `cursor/gpui-new-worktree-181d` 上最近一次成功的 GPUI preview，运行号 46596938000，提交 `40bec1d`。这个提交是当前 HEAD 的祖先。之后的提交是字色和验收记录。查询时当前 HEAD `59ae4ad` 的运行 46608236984 还在排队，不能当成这次的结果。
+
+结果：三个任务都是 success。Ubuntu `preview (ubuntu-24.04)` 上传了 Linux preview DEB 和 AppImage，AppImage 冒烟通过。macOS `preview (macos-15)` 跑完 `cargo fmt`、Clippy、`cargo test`、Clone 边界测试和 `cargo build --locked`，安装包步骤被跳过。Windows `preview (windows-latest)` 同样跑完这几项，`cargo build --locked` 在 07:20 UTC 结束。DEB、AppImage 和它们的上传步骤在 Windows 上是 skipped。工作流只在 Ubuntu 上打包，没有 Windows 安装包步骤，所以这次成功运行仍然没有 Windows 安装包。签名、arm64 和当前 HEAD 的三端结果还不在这次记录里。[运行](https://github.com/Yangshifu1024/GitWave/actions/runs/46596938000)
