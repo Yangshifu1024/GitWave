@@ -2501,3 +2501,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：在 `/tmp/gw-wt-repo` 上从 `eaeb70e` 建出本地分支 `f1-track`，HEAD 仍是 main。右键这条分支，请求点 (70, 289)。菜单标题是 f1-track。点 Tracking…，请求点 (123, 523)。下拉框打开后点 origin/main，请求点 (440, 512)，再点 Set tracking，请求点 (671, 488)。没有点 Checkout、Push、Rename、Delete、Merge 或 Rebase。测完执行 `git branch -D f1-track`。
 
 结果：对话框标题是 Tracking — f1-track，说明是 Current upstream: No upstream。选中后框里变成 origin/main。提交后对话框关掉，状态栏是 f1-track now tracks origin/main。侧栏这条分支出现落后 1 的标记。`git branch -vv` 写着 `f1-track eaeb70e [origin/main: behind 1]`。`main` 没有上游。删掉分支后本地不再有 `branch.f1-track` 配置，分支列表回到 main、recovery-eaeb70e、replay-wt。HEAD 仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。没有点 Push、Rename、Merge 或 Rebase。[菜单](linux-branch-tracking/menu.png) · [对话框](linux-branch-tracking/dialog.png) · [列表](linux-branch-tracking/list.png) · [选中 origin/main](linux-branch-tracking/picked.png) · [设置之后](linux-branch-tracking/done.png)
+
+## 第三百五十一步 · 重命名临时分支
+
+场景：在 `/tmp/gw-wt-repo` 上从 `eaeb70e` 建出本地分支 `f1-rename`，HEAD 仍是 main。右键这条分支，请求点 (70, 289)。菜单标题是 f1-rename。点 Rename…，请求点 (128, 563)。名称框里已是 `f1-rename`。全选后键入 `f1-renamed`，点 Rename，请求点 (671, 460)。没有点 Checkout、Push、Delete、Merge 或 Rebase。测完执行 `git branch -D f1-renamed`。
+
+结果：名称还是原名时 Rename 是浅色 (120, 185, 238)。改成新名字后按钮变成实心蓝。提交后对话框关掉，状态栏是 Renamed f1-rename to f1-renamed。侧栏 LOCAL 里原来的 f1-rename 变成 f1-renamed，历史图 seed 上也换成这个名字。`git branch` 不再有 `f1-rename`，`f1-renamed` 指向 `eaeb70e`。删掉之后分支回到 main、recovery-eaeb70e、replay-wt。HEAD 仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。没有点 Push、Merge 或 Rebase。[菜单](linux-branch-rename/menu.png) · [原名](linux-branch-rename/dialog.png) · [新名字](linux-branch-rename/filled.png) · [改名之后](linux-branch-rename/done.png)
