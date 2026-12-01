@@ -19,6 +19,10 @@ Linux 的构造和状态测试可以核对 GPUI 的菜单绑定和启动等待�
 
 Linux 已用独立档案回放已发布的 Tauri v0.12.2、含导出功能的 Tauri 过渡构建、GPUI 首次导入和重启。旧偏好通过过渡构建导出，工作区目录使用 SQLite 备份。Windows、macOS 的实际数据目录和迁移回放仍待验收。[迁移证据](review.md#第六百八十九步--linux-webview-偏好迁移)
 
+### D2 已验证的 Linux 升级回退
+
+Debian 13 amd64 隔离根已用两份不同的 release 二进制，通过 dpkg 的安装、解包后配置、回退和卸载。旧版能读取新版保存的活动仓库。回放使用宿主依赖版本并保持 dpkg 依赖检查，测试归档调整了所有权和新包版本。系统级签名包的升级回退及 macOS、Windows 实机仍待验收。[升级回退证据](review.md#第六百九十步--linux-release-deb-升级和回退)
+
 ## 原交接状态
 
 这次停下时，工作分支是 `cursor/gpui-new-worktree-181d`，基线是 `feature/gpui-workbench`，对应 PR #279。最新提交是 `e52d7dd`，验收记到 [review.md](review.md) 的「第六百七十七步 · Tab 把焦点移到搜索结果但不定位」。下一句要接在本文出现两次的那句后面：`Linux 上点 Search commits，请求点 (1051, 95)，键入 seed。结果行是 eaeb70e seed。按一次 Tab……没有回复 Bugbot。` 第一处紧跟着「侧栏远端已在」，第二处是换行后再接「侧栏标签已在」。不要改这两处后面更早的旧句子。不要改写 PR #279 的说明，不要回复 Bugbot。默认发行入口仍是 Tauri。更早的安装、CI 和发行证据仍在下面的任务表里。

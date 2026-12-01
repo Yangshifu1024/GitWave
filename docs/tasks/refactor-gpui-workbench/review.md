@@ -4568,3 +4568,11 @@ GPUI 使用稳定版目录的 SQLite 副本启动，显示 Atlas 的 History 和
 Windows、macOS 使用各自系统数据目录的迁移仍待验收。F1 的 Windows UAC 和 macOS 菜单继续保留为实机待验收项。
 
 Linux `make check`、Tauri 过渡构建、GPUI 构建与 129 项 GPUI 测试通过。
+
+## 第六百九十步 · Linux release DEB 升级和回退
+
+在 Debian 13 amd64 的隔离 dpkg 根中，使用第二百二十一步保留的 release DEB 和 `0a1b4212` 的新 release 构建。两份包的二进制校验值不同。为无 root 的回放调整归档所有权，并将新包的测试版本设为 `0.12.2~gpui2`。dpkg 启用依赖检查，使用宿主已安装的依赖版本，回放没有写入宿主的包数据库。[旧包来源](linux-release-deb/result.json) · [依赖版本和二进制校验值](linux-release-deb-upgrade/result.json)
+
+安装 `gpui1` 后在桌面选择 Atlas。将 `gpui2` 解包并停在 `install ok unpacked`，再单独配置，状态变为 `install ok installed`。打开新版仍进入 Atlas，改选 Beacon 后装回 `gpui1`，核对旧二进制校验值恢复，启动后显示 Beacon。卸载移除了应用与桌面入口，预览档案仍保留 Beacon 并通过 SQLite `quick_check`。测试仓库的 HEAD、refs、索引与状态、工作区条目、稳定版数据库与副本保持一致。[升级前](linux-release-deb-upgrade/before-upgrade.png) · [升级后](linux-release-deb-upgrade/after-upgrade.png) · [新版切换到 Beacon](linux-release-deb-upgrade/latest-selected-beacon.png) · [回退后](linux-release-deb-upgrade/after-rollback.png)
+
+Linux `make check` 和 GPUI release 构建通过。D2 仍需系统级签名发行包的升级与回退，以及 macOS、Windows 实机对照。
