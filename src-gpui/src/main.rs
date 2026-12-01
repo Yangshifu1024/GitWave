@@ -610,9 +610,11 @@ fn toolbar_button(
         .gap(px(6.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(rgb(crate::palette::text_secondary()))
+        // Title-bar actions follow ActionBarButton: the hover fill is the
+        // elevated surface, not the secondary row fill.
         .hover(|button| {
             button
-                .bg(rgb(crate::palette::secondary()))
+                .bg(rgb(crate::palette::elevated()))
                 .text_color(rgb(crate::palette::text_primary()))
         })
         .focus_visible(|button| button.bg(rgb(0xdbeaf7)))

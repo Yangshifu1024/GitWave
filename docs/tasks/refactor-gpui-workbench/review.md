@@ -2297,3 +2297,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：界面语言仍是英语，进程的 `LANGUAGE` 设为 `ar_EG`，布局方向因此从右向左。点开 Search commits，请求点 (1040, 96)，输入 `seed`。没有点结果行。网页搜索框的放大镜在左侧，清除按钮在右侧。光标仍按系统方向移动，这次没有再测方向键。
 
 结果：修改前，输入框在 x=297–900、y=344–379。清除按钮的墨迹在左侧 x=310–315，文字和放大镜在右侧 x=844–889。修改后，Tide 和未设置调色板都是放大镜 x=309–319，文字 `seed` x=331–358，清除按钮 x=884–889。从左到右时放大镜仍从 x=307 开始。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-search-rtl/tide-before.png) · [Tide](linux-search-rtl/tide-after.png) · [未设置](linux-search-rtl/native-after.png) · [从左到右](linux-search-rtl/tide-ltr.png)
+
+## 第三百一十七步 · 浅色 Tide 的标题栏按钮悬停
+
+场景：指针停在标题栏的 Fetch 上，请求点 (945, 8)。没有点击，所以没有发起获取。网页 `ActionBarButton` 的悬停是 `hover:bg-bg-elevated`。贮藏、拉取和推送走同一个按钮函数，这次只把指针放在 Fetch 上。
+
+结果：按钮内 y=9–10、x=916–978 的 126 个像素从次表面变成抬起色。Tide 从 `#e6ebef` 变成 `#eef1f4`，未设置调色板时从 `#dfdfdf` 变成 `#f4f4f5`。整窗原来的次表面像素是 608，两边都变成 0。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-toolbar-hover/tide-before.png) · [Tide](linux-tide-toolbar-hover/tide-after.png) · [未设置改之前](linux-tide-toolbar-hover/native-before.png) · [未设置](linux-tide-toolbar-hover/native-after.png)
