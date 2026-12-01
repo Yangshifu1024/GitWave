@@ -148,7 +148,7 @@ fn show(repos: Vec<DirtyRepoSummary>, window: &mut Window, cx: &mut App) {
                                     div()
                                         .flex_shrink_0()
                                         .text_xs()
-                                        .text_color(rgb(0x535359))
+                                        .text_color(rgb(crate::palette::text_muted()))
                                         .child(
                                             locale::quit_guard("fileCount")
                                                 .replace("{{count}}", &repo.file_count.to_string()),
