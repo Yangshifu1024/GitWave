@@ -2247,3 +2247,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：侧栏点 Changes，请求点 (100, 129)，再点 Edit .gitignore，请求点 (523, 526)。指针随后移开，编辑框没有悬停，也没有焦点。没有点 Save，也没有点 Cancel。网页这个框是 HeroUI 主文本框，底色是字段底（抬起色），边是字段边（默认边）。
 
 结果：框内 y=250–510、x=330–860 的 138591 个像素从 `#eeeeef` 变成 Tide `#eef1f4`，未设置调色板时变成 `#f4f4f5`。两边整窗 `#eeeeef` 都从 171597 变成 0。顶边 y=233、x=309–888 的 570 个像素从 `#e1e1e3` 变成 Tide `#c5cdd4`、未设置时 `#cbcbcf`。整窗旧边 `#e1e1e3` 从 1712 变成 0。没有写入 `.gitignore`。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-gitignore/tide-before.png) · [Tide](linux-tide-gitignore/tide-after.png) · [未设置改之前](linux-tide-gitignore/native-before.png) · [未设置](linux-tide-gitignore/native-after.png)
+
+## 第三百零九步 · 浅色 Tide 的已选路径条
+
+场景：点 Repository，请求点 (180, 12)，再点 Add，请求点 (165, 116)。位置框已有焦点，键入 `/tmp/gw-chip` 后按 Enter，路径进入 Selected (1)。没有点 Add 1 repositories。指针随后移开。网页这条是 `bg-bg-secondary`。
+
+结果：条内 y=448–452、x=390–779 的 1950 个像素从 `#eeeeef` 变成 Tide `#e6ebef`，未设置调色板时变成 `#dfdfdf`。Tide 整窗 `#eeeeef` 从 10925 变成 0。未设置时整窗从 10926 剩 1。档案仍是原来的两条仓库，没有登记 `/tmp/gw-chip`。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-pathchip/tide-before.png) · [Tide](linux-tide-pathchip/tide-after.png) · [未设置改之前](linux-tide-pathchip/native-before.png) · [未设置](linux-tide-pathchip/native-after.png)

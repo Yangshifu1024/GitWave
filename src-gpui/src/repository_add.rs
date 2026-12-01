@@ -508,7 +508,7 @@ impl Render for Form {
                     .gap_2()
                     .rounded(px(6.))
                     .px_2()
-                    .bg(rgb(0xeeeeef))
+                    .bg(rgb(crate::palette::secondary()))
                     .child(div().min_w_0().flex_1().truncate().child(path.clone()))
                     .child(
                         gpui_kit::base::Button::new(("remove-add-repo-path", index))
