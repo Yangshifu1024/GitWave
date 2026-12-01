@@ -2483,3 +2483,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：单独的预览档案里只有工作区 Empty，没有仓库。点 Repository，请求点 (150, 12)。再点 Fetch，请求点 (165, 139)。没有点 Init、Clone 或 Add。回放仓库 `/tmp/gw-wt-repo` 没有打开。
 
 结果：Init、Clone、Add 的文字能到 (27, 27, 29)。Fetch 最深约 (133, 134, 141)，LFS、Hooks、New worktree 同样是浅色。点 Fetch 后菜单还在，中间仍是 No repository selected，底栏也是 No repository selected，没有弹出获取或错误框。同步进行中的禁用仍只由 `fetch_is_enabled_only_while_a_repository_is_open_and_sync_is_idle` 覆盖，这次没有把一次同步停在半截再点。[菜单](linux-fetch-disabled/menu.png) · [点 Fetch 之后](linux-fetch-disabled/after-click.png)
+
+## 第三百四十八步 · 同步进行中时 Fetch 禁用
+
+场景：回放仓库 `/tmp/gw-wt-repo` 已打开。临时加上远端 `hang-replay`，地址 `http://127.0.0.1:8765/hang.git`。本机有一个接受连接但不回应的服务。先在空闲时打开 Repository。再点 Fetch，请求点 (161, 142)。底栏出现 Fetching… 后再次打开 Repository，点同一位置。没有点 Pull、Push 或 Commit。测完删掉这个远端，并停掉那个服务。
+
+结果：空闲时 Fetch 文字最深是 (27, 27, 29)。同步中同一行变成 (133, 133, 139)，Add 和 LFS 仍是 (27, 27, 29)。再点 Fetch 后菜单没有关掉，底栏仍是一条 Fetching…，没有第二条同步。HEAD 仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。远端只剩原来的 origin。[空闲菜单](linux-fetch-busy/idle-menu.png) · [获取中](linux-fetch-busy/status.png) · [同步中的菜单](linux-fetch-busy/menu.png) · [再点 Fetch](linux-fetch-busy/after-click.png)
