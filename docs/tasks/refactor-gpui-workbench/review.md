@@ -2669,3 +2669,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 停在 main，main 没有上游。点工具栏 Pull，请求点 (1013, 12)。点 Cancel，请求点 (446, 556)。没有勾选 Rebase instead of merge 或 Stash and reapply local changes，也没有点蓝色 Pull。
 
 结果：对话框标题是 Pull。说明是 Pull remote branches and merge them into your local branch。Remote 是 origin，Branch 是 origin/main，Into 是 main。两个选项都没勾。点 Cancel 后对话框消失。侧栏 main 仍标着 HEAD。`git rev-parse HEAD` 仍是 `eaeb70e`，当前分支仍是 main。origin 仍是 `1f49f4e refs/heads/main` 和 `eaeb70e refs/heads/replay-wt`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[拉取确认](linux-pull-dialog/dialog.png) · [取消之后](linux-pull-dialog/after.png)
+
+## 第三百七十九步 · 取消工具栏推送
+
+场景：回放仓库 `/tmp/gw-wt-repo` 停在 main，main 没有上游。点工具栏 Push，请求点 (1126, 12)。点 Cancel，请求点 (446, 548)。没有勾选 Push tags on this commit 或 Force push，也没有点蓝色 Push。
+
+结果：对话框标题是 Push。说明是 Push your local changes to remote repository。Remote 是 origin，Branch 是 main，To 是 origin/main。Push tags on this commit 是浅色且没勾，Force push 没勾。点 Cancel 后对话框消失。侧栏 main 仍标着 HEAD。`git rev-parse HEAD` 仍是 `eaeb70e`，当前分支仍是 main。origin 仍是 `1f49f4e refs/heads/main` 和 `eaeb70e refs/heads/replay-wt`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[推送确认](linux-push-dialog/dialog.png) · [取消之后](linux-push-dialog/after.png)
