@@ -57,10 +57,8 @@ pub(super) fn remote(
         .rounded(px(6.))
         .bg(rgb(if checked {
             crate::palette::accent()
-        } else if enabled {
-            crate::palette::elevated()
         } else {
-            0xf0f0f2
+            crate::palette::elevated()
         }))
         .shadow(vec![
             BoxShadow::new(px(0.), px(1.), hsla(0., 0., 0., 0.10)).blur_radius(px(2.)),
