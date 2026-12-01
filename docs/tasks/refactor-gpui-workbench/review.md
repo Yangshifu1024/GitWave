@@ -3401,3 +3401,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：AI provider 页原先只能改服务商、模型和离线开关，五条提示模板还留在原处。Linux 上打开 Settings → AI provider，在 Commit message 写入 `replay-rule`，滚到蓝色 Save 后保存。没有点 Offline mode，也没有改服务商。
 
 结果：档案里 `prompt_templates.commit` 是 `replay-rule`，其余四条是空，`ai_provider` 仍是 null。再选中这条并清空后保存，五条都是空，状态栏出现 AI settings saved。截图在 `linux-ai-templates/typed.png`、`saved.png`、`cleared.png`。测完把 Replay 的 `settings_json` 写回 `{"prompt_templates":{}}`。密钥和故障转移仍没有编辑入口。回放仓库 HEAD 仍是 `eaeb70e`。
+
+## 第五百零一步 · 设置保存不再互相打断
+
+场景：Bugbot 在 `9e278eb` 上指出四处。工作区读取失败后 Save 仍可用，会把空白默认值写回去。Escape 等待 AI 保存，但代理保存结束时不等 AI，还会提前清掉关闭请求。改模型后 “AI settings saved” 还留着。离线开关在加载、保存或没有工作区时仍能点。
+
+结果：读取失败时不把页面标成已加载，Save 保持禁用。两边的保存都要等对方和偏好写入结束，失败或仍在忙时不取走关闭请求。模型框和五条模板一改就清掉已保存提示。离线开关跟其他控件使用同一组禁用条件，处理函数里再挡一次。单测覆盖忙碌、失败和成功三种关闭请求。没有在桌面改回放档案，也没有回复 Bugbot。

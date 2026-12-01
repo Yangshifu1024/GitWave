@@ -129,6 +129,20 @@ pub(crate) fn open(
             cx.notify();
         })
         .detach();
+        cx.subscribe_in(&model, window, |view: &mut Settings, _, event, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                view.mark_ai_dirty(cx);
+            }
+        })
+        .detach();
+        for template in &ai_templates {
+            cx.subscribe_in(template, window, |view: &mut Settings, _, event, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    view.mark_ai_dirty(cx);
+                }
+            })
+            .detach();
+        }
         Settings {
             core,
             auto_refresh,
@@ -184,9 +198,11 @@ pub(crate) fn open(
             cx.spawn_in(window, async move |view, cx| {
                 let result = load_ai.await;
                 _ = view.update_in(cx, |view, window, cx| {
-                    view.ai_loaded = true;
                     match result {
-                        Ok(found) => view.show_provider(found.settings, window, cx),
+                        Ok(found) => {
+                            view.show_provider(found.settings, window, cx);
+                            view.ai_loaded = true;
+                        }
                         Err(error) => view.ai_error = Some(locale::app_error(&error)),
                     }
                     cx.notify();
@@ -532,11 +548,10 @@ impl Settings {
                         cx,
                     );
                 }
-                if view.write.is_none()
-                    && std::mem::take(&mut view.close_on_success)
-                    && succeeded
-                    && !view.updates.read(cx).saving_preference()
-                {
+                let still_busy = view.write.is_some()
+                    || view.ai_write.is_some()
+                    || view.updates.read(cx).saving_preference();
+                if take_close_when_idle(still_busy, succeeded, &mut view.close_on_success) {
                     view.closing = true;
                     window.close_dialog(cx);
                 }
@@ -620,11 +635,10 @@ impl Settings {
                     }
                     Err(error) => view.ai_error = Some(locale::app_error(&error)),
                 }
-                if view.ai_write.is_none()
-                    && std::mem::take(&mut view.close_on_success)
-                    && succeeded
-                    && view.write.is_none()
-                {
+                let still_busy = view.write.is_some()
+                    || view.ai_write.is_some()
+                    || view.updates.read(cx).saving_preference();
+                if take_close_when_idle(still_busy, succeeded, &mut view.close_on_success) {
                     view.closing = true;
                     window.close_dialog(cx);
                 }
@@ -632,6 +646,13 @@ impl Settings {
             });
         }));
         cx.notify();
+    }
+
+    fn mark_ai_dirty(&mut self, cx: &mut Context<Self>) {
+        if self.ai_saved {
+            self.ai_saved = false;
+            cx.notify();
+        }
     }
 
     fn template_row(
@@ -660,7 +681,7 @@ impl Settings {
         } else {
             locale::ai("titleWithWorkspace").replace("{{name}}", &self.workspace_name)
         };
-        let busy = self.ai_write.is_some() || !self.ai_loaded;
+        let busy = self.ai_write.is_some() || self.write.is_some() || !self.ai_loaded;
         let choices = [
             (None, locale::label("Not configured", "未配置")),
             (Some("openai"), locale::ai("provider.openai")),
@@ -729,17 +750,26 @@ impl Settings {
             .child(self.template_row(2, "templates.prLabel", busy, cx))
             .child(self.template_row(3, "templates.reflogLabel", busy, cx))
             .child(self.template_row(4, "templates.healthLabel", busy, cx))
-            .child(ui::checkbox(
-                cx,
-                "ai-offline",
-                locale::ai("offlineMode"),
-                self.ai_offline,
-                cx.listener(|view, checked: &bool, _, cx| {
-                    view.ai_offline = *checked;
-                    view.ai_saved = false;
-                    cx.notify();
-                }),
-            ))
+            .child(
+                ui::checkbox(
+                    cx,
+                    "ai-offline",
+                    locale::ai("offlineMode"),
+                    self.ai_offline,
+                    cx.listener(|view, checked: &bool, _, cx| {
+                        if view.ai_write.is_some()
+                            || view.write.is_some()
+                            || !view.ai_loaded
+                            || view.workspace_id.is_none()
+                        {
+                            return;
+                        }
+                        view.ai_offline = *checked;
+                        view.mark_ai_dirty(cx);
+                    }),
+                )
+                .disabled(busy || self.workspace_id.is_none()),
+            )
             .child(ui::primary(
                 cx,
                 ui::button(
@@ -749,7 +779,7 @@ impl Settings {
                     cx.listener(|view, _, window, cx| view.save_provider(window, cx)),
                 ),
             ))
-            .when(!self.ai_loaded, |section| {
+            .when(!self.ai_loaded && self.ai_error.is_none(), |section| {
                 section.child(hint_text(locale::label("Loading…", "正在加载…")))
             })
             .when(self.ai_saved, |section| {
@@ -944,4 +974,28 @@ fn hint_text(text: impl Into<SharedString>) -> Div {
         .text_size(px(12.))
         .text_color(rgb(crate::palette::text_muted()))
         .child(text.into())
+}
+
+fn take_close_when_idle(busy: bool, succeeded: bool, close_requested: &mut bool) -> bool {
+    if busy || !succeeded {
+        false
+    } else {
+        std::mem::take(close_requested)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::take_close_when_idle;
+
+    #[test]
+    fn a_busy_or_failed_write_keeps_the_close_request() {
+        let mut close = true;
+        assert!(!take_close_when_idle(true, true, &mut close));
+        assert!(close);
+        assert!(!take_close_when_idle(false, false, &mut close));
+        assert!(close);
+        assert!(take_close_when_idle(false, true, &mut close));
+        assert!(!close);
+    }
 }
