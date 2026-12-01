@@ -2507,3 +2507,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：在 `/tmp/gw-wt-repo` 上从 `eaeb70e` 建出本地分支 `f1-rename`，HEAD 仍是 main。右键这条分支，请求点 (70, 289)。菜单标题是 f1-rename。点 Rename…，请求点 (128, 563)。名称框里已是 `f1-rename`。全选后键入 `f1-renamed`，点 Rename，请求点 (671, 460)。没有点 Checkout、Push、Delete、Merge 或 Rebase。测完执行 `git branch -D f1-renamed`。
 
 结果：名称还是原名时 Rename 是浅色 (120, 185, 238)。改成新名字后按钮变成实心蓝。提交后对话框关掉，状态栏是 Renamed f1-rename to f1-renamed。侧栏 LOCAL 里原来的 f1-rename 变成 f1-renamed，历史图 seed 上也换成这个名字。`git branch` 不再有 `f1-rename`，`f1-renamed` 指向 `eaeb70e`。删掉之后分支回到 main、recovery-eaeb70e、replay-wt。HEAD 仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。没有点 Push、Merge 或 Rebase。[菜单](linux-branch-rename/menu.png) · [原名](linux-branch-rename/dialog.png) · [新名字](linux-branch-rename/filled.png) · [改名之后](linux-branch-rename/done.png)
+
+## 第三百五十二步 · 工作区不干净时合并被挡住
+
+场景：在 `/tmp/gw-wt-repo` 上用 `commit-tree` 从 `eaeb70e` 的树做出提交 `725d10a`，挂到本地分支 `f1-merge`。没有改索引，也没有切换分支。HEAD 仍是 main，工作区仍是 3 个未提交文件。右键 `f1-merge`，请求点 (70, 289)。点 Merge into current，请求点 (150, 692)。对话框出来后点浅色的 Merge，请求点 (671, 522)。没有点 Discard、Stash、Checkout 或 Push。测完执行 `git branch -D f1-merge`。
+
+结果：菜单标题是 f1-merge，里面有 Merge into current。对话框标题是 Merge branch，说明是 Merge f1-merge into main，Into 是 main，选项是 Auto — fast-forward when possible。红字是 Working copy has 3 uncommitted files — commit or stash before merging。Merge 按钮是浅色，点下去对话框还在，没有开始合并。HEAD 仍是 `eaeb70e`，最近提交仍是 seed，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。删掉分支后列表回到 main、recovery-eaeb70e、replay-wt。没有点 Push 或 Rebase。[菜单](linux-branch-merge/menu.png) · [对话框](linux-branch-merge/dialog.png) · [点 Merge 之后](linux-branch-merge/clicked.png)
