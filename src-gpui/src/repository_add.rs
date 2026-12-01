@@ -120,6 +120,16 @@ pub(crate) fn menu(
         .appearance(false)
         .overlay_closable(false)
         .offset(px(6.))
+        .rounded(cx.theme().radius)
+        // The compiled Tauri .shadow-modal class uses the same ink in both themes.
+        // Clip the Kit shadow and keep the outline outside the surface bounds.
+        .overflow_hidden()
+        .shadow(vec![
+            BoxShadow::new(px(0.), px(12.), hsla(0., 0., 0., 0.18)).blur_radius(px(16.)),
+            BoxShadow::new(px(0.), px(2.), hsla(0., 0., 0., 0.08)).blur_radius(px(2.)),
+            BoxShadow::new(px(0.), px(0.), rgb(palette::border_default()).into())
+                .spread_radius(px(1.)),
+        ])
         .trigger(
             Button::new("repository-menu-trigger")
                 .small()

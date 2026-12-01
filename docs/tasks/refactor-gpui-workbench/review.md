@@ -4608,3 +4608,11 @@ Repository 标题按钮在悬停和菜单打开时使用抬起色和主文字色
 桌面回放继续通过 Esc 后键盘重开、点击外部关闭、跳过传输中的 Fetch 和认证重试。菜单本身的阴影还在 U1 的对齐范围。[取样和回放结果](linux-repository-menu-trigger-colors/result.json)
 
 Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试通过。
+
+## 第六百九十五步 · Repository 菜单阴影和边框
+
+对 Repository 菜单单独绘制 Tauri v0.12.2 成品所用的双层阴影，并在菜单内容外绘制 1 px 边框。Linux X11 的默认浅色、浅色 Tide、默认深色回放中，底边框颜色逐通道一致。以各自菜单底边为基准，外部采样点的阴影明暗差在浅色下最多 4 个 RGB 等级，默认深色最多 1 个。菜单内容底边在 GPUI 中仍比原版高 12 px，圆角和上下留白继续列入 U1。[默认浅色](linux-repository-menu-shadow/native-blue-gpui-open.png) · [浅色 Tide](linux-repository-menu-shadow/tide-gpui-open.png) · [默认深色](linux-repository-menu-shadow/dark-native-blue-gpui-open.png) · [两端测量](linux-repository-menu-shadow/result.json)
+
+本轮在确认弹层完整显示后重新取样，补上前一步的 Tauri 展开状态截图。移开指针后标题仍使用主文字色，按 Esc 关闭后恢复次文字色。鼠标点击打开的初始帧字色，仍需与原版核对。Fetch 的禁用、键盘重试、Esc 与外部点击关闭均通过。[原版浅色实测](linux-repository-menu-shadow/native-blue-tauri-open.png) · [原版 Tide 实测](linux-repository-menu-shadow/tide-tauri-open.png) · [原版深色实测](linux-repository-menu-shadow/dark-native-blue-tauri-open.png)
+
+Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试通过。
