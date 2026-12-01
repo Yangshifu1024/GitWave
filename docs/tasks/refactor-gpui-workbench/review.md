@@ -2681,3 +2681,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 停在 main，main 没有上游。点 Changes，请求点 (60, 138)。点 Amend，请求点 (466, 750)。点 Cancel，请求点 (446, 468)。没有点蓝色 Amend，也没有点 Commit。
 
 结果：对话框标题是 Amend the most recent commit?。说明是 This rewrites history: staged changes and the edited message will replace your last commit. The previous commit stays recoverable from the Reflog.。没有出现已推送的警告。点 Cancel 后对话框消失，说明框仍是 feat: your commit message here…，按钮仍是 Commit。`git log -1` 仍是 `eaeb70e seed`。`git reflog show HEAD` 仍是 3 条。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[修订确认](linux-amend-cancel/dialog.png) · [取消之后](linux-amend-cancel/after.png)
+
+## 第三百八十一步 · 展开 seed 的提交说明
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。点标题 seed，请求点 (270, 441)。没有点 More actions。
+
+结果：点之前标题左边是向右的箭头。点之后变成向下。`git log -1` 的说明是 seed，后面只有一个空行，所以没有多出正文。详情仍是 README.md 的一行新增 seed。侧栏 main 仍标着 HEAD。`git log -1` 仍是 `eaeb70e seed`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[收起](linux-commit-message/collapsed.png) · [展开](linux-commit-message/expanded.png)
