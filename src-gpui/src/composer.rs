@@ -240,8 +240,10 @@ pub fn confirm_amend(
                                 .line_height(px(16.))
                                 .rounded(px(6.))
                                 .border_1()
-                                .border_color(rgb(0xf5ce96))
-                                .bg(rgb(0xfaf2e7))
+                                // Web `border-warning/50` and `bg-warning/5`. Light
+                                // warning stays #f5a524; the wash follows the dialog.
+                                .border_color(rgb(0xf5a524).opacity(0.5))
+                                .bg(rgb(0xf5a524).opacity(0.05))
                                 .text_color(rgb(0x535359))
                                 .child(text("amend", "pushedWarning")),
                         )
