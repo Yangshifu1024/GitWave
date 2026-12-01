@@ -416,7 +416,7 @@ impl Render for Panel {
                                                 .bg(if checked {
                                                     rgb(crate::palette::accent())
                                                 } else {
-                                                    rgb(0xf8f8f8)
+                                                    rgb(crate::palette::panel())
                                                 })
                                                 .border_1()
                                                 .border_color(rgb(0xc7c7cb))

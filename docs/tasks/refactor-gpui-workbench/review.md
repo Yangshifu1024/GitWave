@@ -2321,3 +2321,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：另建的 `/tmp/gw-merge-repo` 仍停在 `note.txt` 冲突，`MERGE_HEAD` 还在。预览档案临时把 seed 的路径指到这个仓库。点 Resolve，请求点 (1036, 63)，再点左侧 `note.txt`，请求点 (80, 190)。指针随后移开。没有点 Abort merge，没有点 Mark resolved，也没有点 Explain。截完后把档案字节恢复。回放仓库没有被改。网页这一行是 `bg-accent/10`，父层是面板。历史提交的选中色就是这一层：Tide `#deeced`，未设置调色板时 `#dfedf8`。选中后再悬停这次没有测。
 
 结果：文件行（3,149）–（249,176）的 6672 个像素从 `#dfe7f0` 变成 Tide `#deeced`，未设置调色板时变成 `#dfedf8`。整窗原来的 `#dfe7f0` 从 6672 变成 0。行外仍是面板色，Tide `#f4f6f8`，未设置调色板时 `#f8f8f8`。`MERGE_HEAD` 还在，`note.txt` 仍是未合并。预览档案里的 seed 路径已恢复成 `/tmp/gw-wt-repo`。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。忽略规则的选中卡仍是 `#dfe7f0`，这次没有打开。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-conflictrow/tide-before.png) · [Tide](linux-tide-conflictrow/tide-after.png) · [未设置改之前](linux-tide-conflictrow/native-before.png) · [未设置](linux-tide-conflictrow/native-after.png)
+
+## 第三百二十一步 · 浅色 Tide 的逐行暂存复选框
+
+场景：临时把 `README.md` 从一行 `seed` 改成再加一行 `extra`。点 Changes，请求点 (100, 129)，再点 `README.md`，请求点 (300, 200)，再点 Stage selected changes，请求点 (620, 136)。对话框里有两个未勾选的方框，分别对着 `seed` 和 `+extra`。没有点 Apply whole hunk，也没有点 Apply selected lines。截完后执行 `git checkout -- README.md`。网页这一处是系统复选框。预览原来把未勾选的底色写成 `#f8f8f8`，这就是未设置调色板时的面板色。边框 `#c7c7cb` 没有改。
+
+结果：两个方框（290,421）–（310,446）的 160 个像素从 `#f8f8f8` 变成 Tide `#f4f6f8`。Tide 整窗的 `#f8f8f8` 从 162 变成 2，剩下的不在方框里。未设置调色板时这一带仍是 160 个 `#f8f8f8`。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-partial/tide-before.png) · [Tide](linux-tide-partial/tide-after.png) · [未设置改之前](linux-tide-partial/native-before.png) · [未设置](linux-tide-partial/native-after.png)
