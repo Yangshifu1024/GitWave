@@ -28,6 +28,30 @@ pub(crate) fn palette_key(shortcut: Option<&str>, macos: bool) -> &'static str {
     }
 }
 
+pub(crate) fn chord_label(chord: &str, macos: bool) -> &'static str {
+    match (macos, chord) {
+        (false, "Mod+Shift+K") => "Ctrl+Shift+K",
+        (false, "Mod+Alt+K") => "Ctrl+Alt+K",
+        (false, _) => "Ctrl+K",
+        (true, "Mod+Shift+K") => "⌘+Shift+K",
+        (true, "Mod+Alt+K") => "⌘+Alt+K",
+        (true, _) => "⌘+K",
+    }
+}
+
+pub(crate) fn apply_shortcut(previous: &str, next: &str, cx: &mut App) {
+    let macos = cfg!(target_os = "macos");
+    let old = palette_key(Some(previous), macos);
+    let new = palette_key(Some(next), macos);
+    if old == new {
+        return;
+    }
+    cx.bind_keys([
+        KeyBinding::new(old, Unbind("command_palette::Toggle".into()), None),
+        KeyBinding::new(new, Toggle, None),
+    ]);
+}
+
 pub(crate) fn init(cx: &mut App, shortcut: Option<&str>) {
     cx.bind_keys([
         KeyBinding::new(
@@ -452,5 +476,15 @@ mod tests {
         assert_eq!(palette_key(Some("Mod+Alt+K"), true), "cmd-alt-k");
         assert_eq!(palette_key(Some("Mod+Alt+K"), false), "ctrl-alt-k");
         assert_eq!(palette_key(Some("Delete"), true), "cmd-k");
+    }
+
+    #[test]
+    fn chord_labels_follow_the_platform_modifier() {
+        assert_eq!(super::chord_label("Mod+K", false), "Ctrl+K");
+        assert_eq!(super::chord_label("Mod+Shift+K", false), "Ctrl+Shift+K");
+        assert_eq!(super::chord_label("Mod+Alt+K", false), "Ctrl+Alt+K");
+        assert_eq!(super::chord_label("Mod+K", true), "⌘+K");
+        assert_eq!(super::chord_label("Mod+Shift+K", true), "⌘+Shift+K");
+        assert_eq!(super::chord_label("nope", false), "Ctrl+K");
     }
 }

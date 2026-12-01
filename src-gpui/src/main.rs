@@ -284,10 +284,12 @@ impl Workbench {
             .workspace
             .and_then(|index| view.catalog.workspaces.get(index))
             .map(|workspace| (workspace.id.clone(), workspace.name.clone()));
+        let layout = view.layout.clone();
         settings::open(
             view.catalog.context.clone(),
             view.auto_refresh.clone(),
             view.updates.clone(),
+            layout,
             workspace,
             window,
             cx,

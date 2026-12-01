@@ -53,6 +53,7 @@ pub(crate) fn open(
     core: AppContext,
     auto_refresh: Entity<auto_refresh::State>,
     updates: Entity<update_check::State>,
+    layout: Entity<crate::split::Layout>,
     workspace: Option<(String, String)>,
     window: &mut Window,
     cx: &mut App,
@@ -91,6 +92,9 @@ pub(crate) fn open(
     ];
     let ai_templates = template_keys
         .map(|key| cx.new(|cx| InputState::new(window, cx).placeholder(locale::ai(key))));
+    let palette_chord = crate::preferences::stored_palette_chord(
+        layout.read(cx).prefs.appearance("gitwave.palette-shortcut"),
+    );
     let ssh = cx.new(|cx| ssh_keys::Panel::new(window, cx));
     ssh.update(cx, |panel, cx| panel.refresh(cx));
     let settings = cx.new(|cx| {
@@ -165,6 +169,8 @@ pub(crate) fn open(
         }
         Settings {
             core,
+            layout,
+            palette_chord,
             auto_refresh,
             updates,
             focus,
@@ -307,6 +313,8 @@ struct FailoverDraft {
 
 struct Settings {
     core: AppContext,
+    layout: Entity<crate::split::Layout>,
+    palette_chord: &'static str,
     auto_refresh: Entity<auto_refresh::State>,
     updates: Entity<update_check::State>,
     focus: FocusHandle,
@@ -434,6 +442,17 @@ impl Settings {
                     }),
             )
             .child(self.updates_section(cx))
+            .child(section_heading(text("scoped.chord")))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap_2()
+                    .child(self.chord_choice(0, "Mod+K", cx))
+                    .child(self.chord_choice(1, "Mod+Shift+K", cx))
+                    .child(self.chord_choice(2, "Mod+Alt+K", cx)),
+            )
             .when(self.repo_id.is_some(), |section| {
                 let forced = self.repo_offline;
                 let busy = self.repo_write.is_some();
@@ -481,6 +500,47 @@ impl Settings {
                         }),
                 )
             })
+    }
+
+    fn chord_choice(
+        &self,
+        index: usize,
+        chord: &'static str,
+        cx: &Context<Self>,
+    ) -> gpui_kit::base::Button {
+        let selected = self.palette_chord == chord;
+        let label = crate::command_palette::chord_label(chord, cfg!(target_os = "macos"));
+        gpui_kit::base::Button::new(("palette-chord", index))
+            .accessibility_label(label)
+            .h(px(28.))
+            .px(px(8.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(rgb(crate::palette::border()))
+            .text_size(px(12.))
+            .text_color(rgb(if selected {
+                crate::palette::accent()
+            } else {
+                crate::palette::text_primary()
+            }))
+            .when(selected, |button| {
+                button.bg(rgb(crate::palette::selection()))
+            })
+            .child(label)
+            .on_click(cx.listener(move |view, _, _, cx| view.set_palette_chord(chord, cx)))
+    }
+
+    fn set_palette_chord(&mut self, chord: &'static str, cx: &mut Context<Self>) {
+        if self.palette_chord == chord {
+            return;
+        }
+        let previous = self.palette_chord;
+        self.layout.update(cx, |layout, _| {
+            layout.prefs.set_palette_shortcut(chord);
+        });
+        self.palette_chord = chord;
+        crate::command_palette::apply_shortcut(previous, chord, cx);
+        cx.notify();
     }
 
     fn policy_choice(
@@ -1676,6 +1736,18 @@ mod tests {
         assert!(notice.contains(".gitwave/AI.md"));
         assert!(notice.contains('5'));
         assert!(!notice.contains("hello"));
+    }
+
+    #[test]
+    fn an_unknown_palette_chord_stays_on_the_default() {
+        use crate::preferences::stored_palette_chord;
+        assert_eq!(stored_palette_chord(None), "Mod+K");
+        assert_eq!(stored_palette_chord(Some("Mod+Alt+K")), "Mod+Alt+K");
+        assert_eq!(stored_palette_chord(Some("Delete")), "Mod+K");
+        assert_eq!(
+            stored_palette_chord(Some(r#"{"state":{"chord":"Mod+Shift+K"},"version":0}"#)),
+            "Mod+Shift+K"
+        );
     }
 
     #[test]

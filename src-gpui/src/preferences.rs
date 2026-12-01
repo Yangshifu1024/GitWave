@@ -235,6 +235,13 @@ impl Preferences {
         crate::palette::use_theme(self.appearance("gitwave-theme"));
     }
 
+    pub(crate) fn set_palette_shortcut(&mut self, chord: &str) {
+        let Some(chord) = palette_chord(chord) else {
+            return;
+        };
+        self.remember_appearance("gitwave.palette-shortcut", chord.to_owned());
+    }
+
     fn remember_appearance(&mut self, name: &str, value: String) {
         if self.appearance(name) == Some(&value) {
             return;
@@ -497,6 +504,14 @@ fn forbidden_font(ch: char) -> bool {
         || ch == '\u{2028}'
         || ch == '\u{2029}'
         || ch.is_control()
+}
+
+pub(crate) fn stored_palette_chord(raw: Option<&str>) -> &'static str {
+    match raw.and_then(palette_chord) {
+        Some("Mod+Shift+K") => "Mod+Shift+K",
+        Some("Mod+Alt+K") => "Mod+Alt+K",
+        _ => "Mod+K",
+    }
 }
 
 fn palette_chord(raw: &str) -> Option<&str> {

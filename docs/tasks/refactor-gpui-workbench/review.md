@@ -3455,3 +3455,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：原版 General 里可以对当前仓库单独要求离线 AI，写入仓库的 `settings_override_json`，不改工作区档案。GPUI 之前没有这个入口。Linux 上打开 Settings → General，当前仓库是 seed。点 Require offline AI。没有点 Check for updates。然后再点 Use workspace setting。
 
 结果：强制之后覆盖是 `ai_offline: true`，下面写 Effective policy: offline AI only。工作区 `settings_json` 仍是 `{"prompt_templates":{}}`。改回继承后，覆盖列是 NULL，策略回到 Effective policy: workspace provider settings。工作区已经离线，或仓库被强制离线，生效策略都是仅离线。截图在 `linux-repo-offline/inherit.png`、`forced.png`、`cleared.png`。回放仓库 HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是原来的三行。没有回复 Bugbot。
+
+## 第五百一十步 · 命令面板快捷键可以改，旧键不再打开
+
+场景：原版 General 可以选择命令面板快捷键，三个值是 `Mod+K`、`Mod+Shift+K`、`Mod+Alt+K`，存在 `gitwave.palette-shortcut`。GPUI 启动时会读这个值，但设置里不能改，而且后加的键位不会取消原来的键。Linux 上打开 Settings → General，点 Ctrl+Shift+K。关掉设置后按 Ctrl+K，再按 Ctrl+Shift+K。然后点回 Ctrl+K，关掉设置后再按 Ctrl+K。没有点 Check for updates，没有在面板里按 Enter。
+
+结果：点 Ctrl+Shift+K 后这一行写成 `Mod+Shift+K`，按钮高亮换到 Ctrl+Shift+K。Ctrl+K 不再打开面板，Ctrl+Shift+K 打开。点回 Ctrl+K 后档案是 `Mod+K`，Ctrl+K 又能打开面板。旧键用 Unbind 卸掉，没有清掉整张键位表。未知值仍回到 `Mod+K`。测完删掉 `gitwave.palette-shortcut`。截图在 `linux-palette-shortcut/shift.png`、`old-key.png`、`new-key.png`、`restored.png`、`default-key.png`。工作区档案仍是 `{"prompt_templates":{}}`，仓库覆盖仍是 NULL。回放仓库 HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是原来的三行。没有回复 Bugbot。
