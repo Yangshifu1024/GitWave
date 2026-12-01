@@ -387,7 +387,7 @@ impl Render for Form {
                         div()
                             .text_size(px(11.))
                             .flex_none()
-                            .text_color(rgb(0x646469))
+                            .text_color(rgb(crate::palette::text_muted()))
                             .child(row.todo.oid.chars().take(7).collect::<String>()),
                     )
                     .child(
@@ -417,6 +417,7 @@ impl Render for Form {
         let body = if self.rows.is_empty() {
             div()
                 .text_size(px(14.))
+                .text_color(rgb(crate::palette::text_muted()))
                 .child(text("upToDate").replace("{{name}}", &self.upstream))
                 .into_any_element()
         } else {
@@ -426,7 +427,12 @@ impl Render for Form {
             .flex()
             .flex_col()
             .gap_3()
-            .child(div().text_size(px(12.)).child(text("hint")))
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(rgb(crate::palette::text_muted()))
+                    .child(text("hint")),
+            )
             .when(dirty_count > 0, |dialog| {
                 dialog.child(
                     div().text_color(rgb(0xc23d43)).child(
