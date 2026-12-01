@@ -3569,3 +3569,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 Workspace → New。标题是 New Workspace，名称框是占位符 Workspace name，Create 是浅色。键入 `newproof`，没有按 Enter，点实心 Create。再点 Workspace → Rename。标题是 `Rename "newproof"`，框里是 `newproof`。全选后改成 `renamedproof`，点 Save。确认框标题是 `Delete "renamedproof"?`。点红色 Delete。没有改 Replay 的名字。
 
 结果：创建后标签是 newproof，中间是 No repository selected，档案里同一条 id 的名字后来变成 `renamedproof`，没有第二条新工作区。Replay 的名字、设置和 `last_active_repo_id` 没变。删掉 `renamedproof` 后档案只剩 Replay。画面在删掉当前工作区后仍是未选择，和上一步一样。测完把工作区选择写回 `ws-replay`。回放仓库 origin 仍是 `/tmp/gw-fetch-origin`，HEAD 仍是 `eaeb70e`，状态仍是原来的三行。截图在 `linux-workspace-new/dialog.png`、`typed.png`、`created.png`、`rename.png` 和 `delete.png`。没有点 Check for updates，没有回复 Bugbot。
+
+## 第五百二十九步 · 拖动工作副本比例
+
+场景：Linux 上打开 Changes。文件列表和右侧差异之间的分隔停在默认位置。按住这条分隔向右拖。没有点 Stage、Unstage、Generate 或 Commit。
+
+结果：分隔从 x 578 移到 x 715。`splits` 的 `changes-files` 和 `appearance` 的 `gitwave.workingCopy.ratio` 都写成 `50.207745`。测完删掉这两行。回放仓库 origin 仍是 `/tmp/gw-fetch-origin`，HEAD 仍是 `eaeb70e`，状态仍是原来的三行。截图在 `linux-working-copy/drag-before.png` 和 `drag-after.png`。没有点 Check for updates，没有回复 Bugbot。
