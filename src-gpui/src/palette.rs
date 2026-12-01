@@ -357,6 +357,11 @@ pub(crate) fn status_warning() -> u32 {
     if dark_now() { 0xe0a04a } else { 0xf5a524 }
 }
 
+/// sRGB equivalents of the WebView's light and explicit dark danger tokens.
+pub(crate) fn status_danger() -> u32 {
+    if dark_now() { 0xdb3b3e } else { 0xff383c }
+}
+
 fn current_chrome() -> Chrome {
     if dark_now() {
         themed_chrome(tide_now(), true)

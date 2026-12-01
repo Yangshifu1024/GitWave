@@ -151,17 +151,41 @@ pub(crate) fn item(
     action: impl Action,
     enabled: bool,
 ) -> PopupMenuItem {
+    styled_item(label, icon, action, enabled, None)
+}
+
+pub(crate) fn danger_item(
+    label: &'static str,
+    icon: IconName,
+    action: impl Action,
+    enabled: bool,
+) -> PopupMenuItem {
+    let color = rgb(palette::status_danger()).opacity(if enabled { 1. } else { 0.5 });
+    styled_item(label, icon, action, enabled, Some(color.into()))
+}
+
+fn styled_item(
+    label: &'static str,
+    icon: IconName,
+    action: impl Action,
+    enabled: bool,
+    color: Option<Hsla>,
+) -> PopupMenuItem {
     // GPUI Kit adds a 2px gap between rows.
     PopupMenuItem::element(move |_, _| {
-        div()
-            .h(px(36.))
-            .min_w_0()
-            .flex()
-            .items_center()
-            .child(div().truncate().child(label))
+        div().h(px(36.)).min_w_0().flex().items_center().child(
+            div()
+                .truncate()
+                .when_some(color, |label, color| label.text_color(color))
+                .child(label),
+        )
     })
     .accessibility_label(label)
-    .icon(Icon::new(icon).with_size(px(14.)))
+    .icon(
+        Icon::new(icon)
+            .with_size(px(14.))
+            .when_some(color, |icon, color| icon.text_color(color)),
+    )
     .action(Box::new(action))
     .disabled(!enabled)
 }

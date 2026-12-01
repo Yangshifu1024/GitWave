@@ -4656,3 +4656,11 @@ Workspace 菜单复用 Repository 的弹层、打开态标题字色和行高。�
 双端回放验证了无 Workspace 时 AI 项禁用，分别选中两个 Workspace 后直接进入各自的 AI 设置，未保存时配置无写入。Repository 回放复核了常态、悬停、打开字色、圆角、描边、上／下留白点击和 Esc 关闭。
 
 GPUI Repository → Fetch 的无仓库禁用、防止重复派发、认证取消与重试、Escape 焦点恢复和点击外部关闭均通过。Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试通过。
+
+## 第七百零一步 · Workspace 删除项的文字与图标颜色
+
+删除项的文字和图标使用危险色，禁用时保留红色并降到 50% 不透明度。Linux X11 在系统浅色环境下切换应用浅色和手动深色，GPUI 与 Tauri v0.12.2 的四个状态都取到了相同的目标 RGB。截图上排为 Tauri，下排为 GPUI，左列为启用，右列为禁用。系统跟随深色时 Tauri 另有媒体查询颜色，仍待对照。[浅色](linux-workspace-delete-color/light.png) · [手动深色](linux-workspace-delete-color/dark.png) · [像素取样](linux-workspace-delete-color/result.json)
+
+双端点击禁用项均未打开删除确认。选中临时 Workspace 后，删除项打开确认框，按 Esc 取消后 Workspace ID、名称和设置均未变化。Workspace 菜单的横向位置与行内水平间距仍待对齐。
+
+Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试通过。

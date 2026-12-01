@@ -271,7 +271,7 @@ pub(crate) fn menu(
                 ImportWorkspace,
                 true,
             ))
-            .item(application_menu::item(
+            .item(application_menu::danger_item(
                 locale::menu("workspace.delete.label"),
                 IconName::Trash,
                 DeleteWorkspace,
