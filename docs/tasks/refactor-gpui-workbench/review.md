@@ -3431,3 +3431,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Ollama 需要一个基址，并列出本机模型。GPUI 的后台执行器不是 Tokio，直接 `await probe_ollama` 会在没有 reactor 时 panic。Linux 上打开 Settings → AI provider，选 Ollama，在基址框写入 `http://127.0.0.1:11435`。本机这个端口上的桩只回答 `GET /api/tags`，模型名是 `llama3.2`。点 Detect Ollama，再滚到 Save 保存。然后改回 Not configured，清空基址再保存。没有点 Offline mode，也没有输入密钥。
 
 结果：探测改到本机 Tokio 运行时上 `block_on`。界面列出 `llama3.2`，Save 上方是 Found 1 local model(s)。保存后档案里 `ai_provider` 是 `ollama`，`ai_base_url` 是 `http://127.0.0.1:11435`，`ai_offline` 仍是 false。清空后再保存，服务商和基址都是 null。空白基址会清掉已存地址，前后空格会被去掉，服务商和提示模板不动。截图在 `linux-ai-detect/typed.png`、`found.png`、`notice.png`、`saved.png`、`cleared-field.png`。测完把 Replay 的 `settings_json` 写回 `{"prompt_templates":{}}`，并停掉本机桩。回放仓库 HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`。没有回复 Bugbot。
+
+## 第五百零六步 · 过期的钥匙串查询不能写回当前服务商
+
+场景：Bugbot 在 `8fee3b7` 上指出 `refresh_key_status` 回来时不看当前选择。较慢的上一次查询，或清除开始之前发出的查询，会把 `ai_has_key` 和占位符写到另一个服务商上，或者在清除成功后又把 Clear 按钮放回来。查询本身不占用保存中的状态，所以页面仍可换服务商。
+
+结果：每次查询和每次清除都把代号加一。结果只在代号仍是这一次、并且当前选择仍是被查询的云服务商时写回。换到 Ollama、未配置或另一个云服务商会先清掉 Clear 按钮和保留占位符。清除完成后若选择已经换过，不再改界面，关闭请求仍按这次清除是否成功处理。单测覆盖同一次命中、较新代号、另一个云服务商、Ollama 和未配置。没有在桌面改回放档案，也没有回复 Bugbot。

@@ -180,6 +180,7 @@ pub(crate) fn open(
             ai_models: Vec::new(),
             ai_key,
             ai_has_key: false,
+            ai_key_epoch: 0,
             ai_notice: None,
             ai_templates,
             failover: Vec::new(),
@@ -303,6 +304,7 @@ struct Settings {
     ai_models: Vec<String>,
     ai_key: Entity<InputState>,
     ai_has_key: bool,
+    ai_key_epoch: u64,
     ai_notice: Option<String>,
     ai_templates: [Entity<InputState>; 5],
     failover: Vec<FailoverDraft>,
@@ -641,21 +643,29 @@ impl Settings {
     }
 
     fn refresh_key_status(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ai_key_epoch = self.ai_key_epoch.wrapping_add(1);
+        let epoch = self.ai_key_epoch;
+        self.ai_has_key = false;
+        self.ai_key.update(cx, |input, cx| {
+            input.set_placeholder(locale::ai("apiKey"), window, cx);
+        });
         let Some(provider) = crate::ai_settings::key_provider(self.ai_choice) else {
-            self.ai_has_key = false;
             return;
         };
         let Some(id) = self.workspace_id.clone() else {
-            self.ai_has_key = false;
             return;
         };
         let provider = provider.to_owned();
+        let queried = provider.clone();
         cx.spawn_in(window, async move |view, cx| {
             let status = cx
                 .background_executor()
                 .spawn(async move { get_ai_key_status(id, provider) })
                 .await;
             _ = view.update_in(cx, |view, window, cx| {
+                if !key_status_current(view.ai_key_epoch, epoch, view.ai_choice, &queried) {
+                    return;
+                }
                 let has_key = status.as_ref().ok().is_some_and(|status| status.has_key);
                 view.ai_has_key = has_key;
                 let placeholder = if has_key {
@@ -732,7 +742,10 @@ impl Settings {
         self.ai_error = None;
         self.ai_notice = None;
         self.ai_saved = false;
+        self.ai_key_epoch = self.ai_key_epoch.wrapping_add(1);
+        let epoch = self.ai_key_epoch;
         let provider = provider.to_owned();
+        let queried = provider.clone();
         self.ai_write = Some(cx.spawn_in(window, async move |view, cx| {
             let result = cx
                 .background_executor()
@@ -741,16 +754,18 @@ impl Settings {
             _ = view.update_in(cx, |view, window, cx| {
                 view.ai_write = None;
                 let succeeded = result.is_ok();
-                match result {
-                    Ok(()) => {
-                        view.ai_has_key = false;
-                        view.ai_notice = Some(locale::ai("apiKeyCleared").to_owned());
-                        view.ai_key.update(cx, |input, cx| {
-                            input.set_value(String::new(), window, cx);
-                            input.set_placeholder(locale::ai("apiKey"), window, cx);
-                        });
+                if key_status_current(view.ai_key_epoch, epoch, view.ai_choice, &queried) {
+                    match &result {
+                        Ok(()) => {
+                            view.ai_has_key = false;
+                            view.ai_notice = Some(locale::ai("apiKeyCleared").to_owned());
+                            view.ai_key.update(cx, |input, cx| {
+                                input.set_value(String::new(), window, cx);
+                                input.set_placeholder(locale::ai("apiKey"), window, cx);
+                            });
+                        }
+                        Err(error) => view.ai_error = Some(locale::app_error(error)),
                     }
-                    Err(error) => view.ai_error = Some(locale::app_error(&error)),
                 }
                 let still_busy = view.write.is_some()
                     || view.ai_write.is_some()
@@ -1433,9 +1448,13 @@ fn take_close_when_idle(busy: bool, succeeded: bool, close_requested: &mut bool)
     }
 }
 
+fn key_status_current(epoch: u64, expected: u64, choice: Option<&str>, queried: &str) -> bool {
+    epoch == expected && crate::ai_settings::key_provider(choice) == Some(queried)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::take_close_when_idle;
+    use super::{key_status_current, take_close_when_idle};
 
     #[test]
     fn a_busy_or_failed_write_keeps_the_close_request() {
@@ -1446,5 +1465,14 @@ mod tests {
         assert!(close);
         assert!(take_close_when_idle(false, true, &mut close));
         assert!(!close);
+    }
+
+    #[test]
+    fn a_stale_key_lookup_does_not_apply() {
+        assert!(key_status_current(2, 2, Some("openai"), "openai"));
+        assert!(!key_status_current(3, 2, Some("openai"), "openai"));
+        assert!(!key_status_current(2, 2, Some("anthropic"), "openai"));
+        assert!(!key_status_current(2, 2, Some("ollama"), "openai"));
+        assert!(!key_status_current(2, 2, None, "anthropic"));
     }
 }
