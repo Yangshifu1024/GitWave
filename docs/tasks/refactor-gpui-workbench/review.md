@@ -2813,3 +2813,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。点图上 seed 这一行 main 标记右边的 +2，请求点 (918, 160)。然后按 Escape。
 
 结果：对话框标题是 All refs (3)，里面是 main、recovery-eaeb70e、replay-wt。指针还停在 +2 上，旁边也列出同样三个名字。origin/replay-wt 仍在提交详情条上，不在这个对话框里。Escape 后对话框和旁边的名单都消失。详情仍是 seed。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git branch` 仍是 main、recovery-eaeb70e、replay-wt。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[对话框](linux-all-refs/dialog.png) · [关掉之后](linux-all-refs/after.png)
+
+## 第四百零三步 · 打开 recovery-eaeb70e 的菜单
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。点图上 seed 这一行 main 标记右边的 +2，请求点 (918, 160)。右键对话框里的 recovery-eaeb70e，请求点 (435, 423)，没有点菜单项。然后按 Escape。
+
+结果：对话框让开，菜单标题是 recovery-eaeb70e。Checkout 和 Merge into current 是深色，Delete 是红色。Escape 后菜单消失。详情仍是 seed。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git branch` 仍是 main、recovery-eaeb70e、replay-wt。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[菜单](linux-recovery-menu/menu.png) · [关掉之后](linux-recovery-menu/after.png)
