@@ -521,6 +521,11 @@ impl Settings {
                                 } else {
                                     crate::palette::border_default()
                                 }))
+                                .when(!selected, |button| {
+                                    button.hover(|button| {
+                                        button.border_color(rgb(crate::palette::border_strong()))
+                                    })
+                                })
                                 .bg(rgb(if selected {
                                     0xe0edf9
                                 } else {

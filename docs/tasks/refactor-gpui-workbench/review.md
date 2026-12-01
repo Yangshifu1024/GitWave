@@ -2205,3 +2205,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：在回放仓库的 `.git` 里放了一份无法解析的 `gitwave-interactive-rebase.json`，让暂停条出现。没有点 Continue，也没有点 Discard。截完后删掉这份文件。回放仓库的暂存状态和 HEAD 没有变。网页暂停条是 `border-b border-border-subtle`。暂停条本身没有单独的底色，底边才是这条分隔线。
 
 结果：Tide 改之前，底边 y=62 是 1199 个 `#dbdbdd`，整窗也只有这 1199 个。改之后这 1199 个变成 `#d5dce2`，整窗 `#dbdbdd` 是 0，`#d5dce2` 从 8618 增到 9817。未设置调色板时改前改后都是整窗 9817 个 `#dbdbdd`，其中 y=62 是 1199 个。没有点 Continue 或 Discard。暂停文件已删除。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-rebase/tide-before.png) · [Tide](linux-tide-rebase/tide-after.png) · [未设置改之前](linux-tide-rebase/native-before.png) · [未设置](linux-tide-rebase/native-after.png)
+
+## 第三百零二步 · 浅色 Tide 的代理卡片悬停边
+
+场景：设置打开在 Network。Follow system 仍是选中。指针停在未选中的 Manual 上，没有点击任何模式卡片。旁边的 Off 没有指针。网页未选中卡片平时是 `border-border-default`，悬停改成 `border-border-strong`，底色不变。强边取自 `tokens.css` 的 `--color-border-strong`：浅色 Tide 是 `#9aa4ae`，未设置调色板是 `#a9a9ae`。
+
+结果：Tide 下 Manual 的边从 428 个 `#c5cdd4` 变成 428 个 `#9aa4ae`。整窗 `#c5cdd4` 从 858 降到 430，剩下的是 Off，仍是 430 个。选中卡片的边仍是 430 个 `#1a8f8a`（整窗 433），底色仍是 10098 个 `#e0edf9`。顶边 y=179 上，Manual 的 x=613–780 是 168 个 `#9aa4ae`，Off 的 x=805–973 仍是 169 个 `#c5cdd4`，选中的 x=420–588 仍是 169 个 `#1a8f8a`。未设置调色板时，Manual 的 428 个从 `#cbcbcf` 变成 `#a9a9ae`，Off 仍是 430 个 `#cbcbcf`，选中边仍是 `#0485f7`。没有写入代理设置。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-proxy-hover/tide-before.png) · [Tide](linux-tide-proxy-hover/tide-after.png) · [未设置改之前](linux-tide-proxy-hover/native-before.png) · [未设置](linux-tide-proxy-hover/native-after.png)
