@@ -3281,3 +3281,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：第四百七十七步的整屏截图是 Openbox。窗口上面有一条浅色系统标题栏。应用启动时请求的是客户端装饰。GPUI 在 X11 上要窗口管理器公布 `_GTK_FRAME_EXTENTS`，才会去掉系统标题栏并画出自己的最小化、最大化和关闭。这次预览改在 xfwm4 下打开，没有点击。档案写成 `gitwave-theme=dark`，清掉调色板。测完删掉主题档案。
 
 结果：Openbox 那张整屏在 y 38 到 48 有一条浅色栏，采样是 (234, 233, 232)。xfwm4 的 `_NET_SUPPORTED` 里有 `_GTK_FRAME_EXTENTS`。同一窗口的 `_MOTIF_WM_HINTS` 是 `0x2, 0x0, 0x0, 0x0, 0x0`，`_GTK_FRAME_EXTENTS` 是 20, 20, 20, 20，`_NET_FRAME_EXTENTS` 是 0, 0, 0, 0。整屏 y 0 到 48 没有那条浅色栏。深色栏右端、Push 右边是最小化、最大化和关闭。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git rev-parse origin/main` 仍是 `1f49f4e`。测完没有主题档案。Openbox 上的浅色栏还在第四百七十七步那张图里。[xfwm4](linux-client-decorations/xfwm4.png) · [窗口按钮](linux-client-decorations/controls.png)
+
+## 第四百八十一步 · f5695cf 的三端预览通过
+
+场景：P1 上次记下的成功运行是 `40bec1d` 的 46596938000。之后的字色、终端、编辑器和那次记录都进了 `f5695cf`。查这个提交的 GPUI preview，运行号 46608445247。记录时更新的 `e158bfc` 运行 46609228317 还在排队，不能当成这次的结果。
+
+结果：三个任务都是 success。Ubuntu `preview (ubuntu-24.04)` 跑完格式、Clippy、测试和 Clone 边界测试，构建了 DEB 和 AppImage，上传两份产物，AppImage 冒烟通过。macOS `preview (macos-15)` 和 Windows `preview (windows-latest)` 都跑完格式、Clippy、测试、Clone 边界测试和 `cargo build --locked`。DEB、AppImage 和上传步骤在这两个系统上是 skipped。工作流没有 Windows 安装包步骤，所以这次成功运行仍然没有 Windows 安装包。没有把这两份 Linux 产物下载到本机再解包。签名、arm64 和 `e158bfc` 的结果还不在这次记录里。[运行](https://github.com/Yangshifu1024/GitWave/actions/runs/46608445247)
