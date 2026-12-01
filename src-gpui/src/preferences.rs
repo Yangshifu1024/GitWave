@@ -11,6 +11,7 @@ enum Change {
     ForgetRepo(String, String),
     ExternalTool(ExternalTool, String),
     Appearance(String, String),
+    ForgetAppearance(String),
 }
 
 struct Writer {
@@ -166,6 +167,13 @@ impl Preferences {
                                     eprintln!("Save preview appearance: {error}");
                                 }
                             }
+                            Change::ForgetAppearance(name) => {
+                                if let Err(error) =
+                                    db.execute("DELETE FROM appearance WHERE name=?1", (name,))
+                                {
+                                    eprintln!("Clear preview appearance: {error}");
+                                }
+                            }
                         }
                     }
                     for (id, value) in ratios {
@@ -262,6 +270,29 @@ impl Preferences {
             return;
         };
         self.remember_appearance("gitwave.aiLanguage", language.to_owned());
+    }
+
+    pub(crate) fn write_font(&mut self, key: &str, raw: &str) {
+        if !matches!(
+            key,
+            "gitwave-font-sans"
+                | "gitwave-font-mono"
+                | "gitwave-font-sans-size"
+                | "gitwave-font-mono-size"
+        ) {
+            return;
+        }
+        match appearance_value(key, raw) {
+            Some(value) => self.remember_appearance(key, value),
+            None => self.clear_appearance(key),
+        }
+    }
+
+    pub(crate) fn clear_appearance(&mut self, name: &str) {
+        if self.appearance.remove(name).is_none() {
+            return;
+        }
+        self.send(Change::ForgetAppearance(name.to_owned()));
     }
 
     pub(crate) fn set_palette_shortcut(&mut self, chord: &str) {
@@ -985,6 +1016,30 @@ mod tests {
         assert_eq!(
             settings.get("auto_update").unwrap().as_deref(),
             Some("true")
+        );
+    }
+
+    #[test]
+    fn a_blank_font_size_clears_the_saved_value() {
+        let root = tempfile::tempdir().unwrap();
+        let catalog = root.path().join("catalog.db");
+        std::fs::File::create(&catalog).unwrap();
+        let layout = root.path().join("layout.db");
+        let mut prefs = Preferences::open(&layout, &catalog, None).unwrap();
+        prefs.write_font("gitwave-font-sans-size", "20.4");
+        assert_eq!(prefs.appearance("gitwave-font-sans-size"), Some("20"));
+        prefs.write_font("gitwave-font-sans", " Ubuntu Mono ");
+        assert_eq!(prefs.appearance("gitwave-font-sans"), Some("Ubuntu Mono"));
+        prefs.write_font("gitwave-font-sans-size", "");
+        assert!(prefs.appearance("gitwave-font-sans-size").is_none());
+        prefs.write_font("gitwave-theme", "dark");
+        assert!(prefs.appearance("gitwave-theme").is_none());
+        drop(prefs);
+        let reopened = Preferences::open(&layout, &catalog, None).unwrap();
+        assert!(reopened.appearance("gitwave-font-sans-size").is_none());
+        assert_eq!(
+            reopened.appearance("gitwave-font-sans"),
+            Some("Ubuntu Mono")
         );
     }
 }

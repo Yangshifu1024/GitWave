@@ -3491,3 +3491,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Bugbot 指出切到 Dark 会把 GPUI Kit 的 `ThemeMode` 设成 Dark，再点 Light 或 System（系统是浅色）只改了工作台颜色，Kit 模式仍停在 Dark。Linux 上打开 Appearance，点 Dark，再点 System。没有点 Check for updates。
 
 结果：Dark 时提交列表是 rgb(26, 26, 28)，侧栏是 rgb(24, 24, 25)，档案是 `gitwave-theme=dark`。点 System 后列表回到 rgb(154, 154, 154)，侧栏回到 rgb(146, 146, 147)，设置对话框和后面的工作台都是浅色，档案是 `system`。测完删掉这一行。Kit 模式现在按当前主题显式写成 Light 或 Dark，不再只在深色时写入。截图在 `linux-appearance/kit-dark.png` 和 `back-to-light.png`。工作区档案仍是 `{"prompt_templates":{}}`，仓库覆盖仍是 NULL。回放仓库 HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是原来的三行。没有回复 Bugbot。
+
+## 第五百一十六步 · 设置里的界面字号和等宽字体立刻生效
+
+场景：原版 Appearance 可以改 UI 字体、字号和等宽字体，空着就回到默认。GPUI 以前只在启动时读这些档案。Linux 上打开 Settings → Appearance，在 Size 里键入 20 并回车，再清空。然后在 Mono font 里键入 `noto sans` 并回车，再清空。没有点 Check for updates。
+
+结果：字号 20 写入 `gitwave-font-sans-size`，窗口文字变高，History 标签的字形从大约 6px 变成 8px。清空后这一行消失，输入框回到占位的 16，字形也回到原来的高度。等宽字体写入 `gitwave-font-mono=noto sans`，清空后这一行也消失。空字号和非法字体不会留下档案。等宽字号这次没有单独的输入框，diff 和 blame 仍用各自原来的行高。截图在 `linux-fonts/before.png`、`size-20.png` 和 `cleared.png`。工作区档案仍是 `{"prompt_templates":{}}`，仓库覆盖仍是 NULL。回放仓库 HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是原来的三行。没有回复 Bugbot。

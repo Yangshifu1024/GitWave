@@ -26,10 +26,17 @@ const MONO_FALLBACKS: [&str; 8] = [
 const BUNDLED_MONO: &str = "GitWave Roboto Mono";
 const SANS_FALLBACKS: [&str; 4] = ["system-ui", "Ubuntu", "Segoe UI", "sans-serif"];
 
-static STORED_MONO: OnceLock<Option<String>> = OnceLock::new();
+static STORED_MONO: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+static FACE: std::sync::Mutex<Option<(String, Font)>> = std::sync::Mutex::new(None);
 
 pub(crate) fn use_stored_mono(stored: Option<&str>) {
-    let _ = STORED_MONO.set(stored.map(str::to_owned));
+    let next = stored
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned);
+    *STORED_MONO
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = next;
 }
 
 pub(crate) fn family_list(stored: Option<&str>) -> Vec<String> {
@@ -61,16 +68,26 @@ pub(crate) fn sans(stored: &str) -> Font {
 }
 
 pub fn mono() -> Font {
-    static FACE: OnceLock<Font> = OnceLock::new();
-    FACE.get_or_init(|| {
-        let stored = STORED_MONO.get().and_then(|value| value.as_deref());
-        let (family, fallbacks) = mono_faces(stored);
-        Font {
-            fallbacks: Some(FontFallbacks::from_fonts(fallbacks)),
-            ..font(family)
-        }
-    })
-    .clone()
+    let stored = STORED_MONO
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    let key = stored.clone().unwrap_or_default();
+    let mut cached = FACE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((current, face)) = cached.as_ref()
+        && current == &key
+    {
+        return face.clone();
+    }
+    let (family, fallbacks) = mono_faces(stored.as_deref());
+    let built = Font {
+        fallbacks: Some(FontFallbacks::from_fonts(fallbacks)),
+        ..font(family)
+    };
+    *cached = Some((key, built.clone()));
+    built
 }
 
 pub(crate) fn mono_faces(stored: Option<&str>) -> (String, Vec<String>) {

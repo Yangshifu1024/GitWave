@@ -96,6 +96,39 @@ pub(crate) fn open(
     let palette_chord = crate::preferences::stored_palette_chord(
         layout.read(cx).prefs.appearance("gitwave.palette-shortcut"),
     );
+    let sans_name = layout
+        .read(cx)
+        .prefs
+        .appearance("gitwave-font-sans")
+        .unwrap_or("")
+        .to_owned();
+    let sans_size_value = layout
+        .read(cx)
+        .prefs
+        .appearance("gitwave-font-sans-size")
+        .unwrap_or("")
+        .to_owned();
+    let mono_name = layout
+        .read(cx)
+        .prefs
+        .appearance("gitwave-font-mono")
+        .unwrap_or("")
+        .to_owned();
+    let sans_font = cx.new(|cx| {
+        let mut input = InputState::new(window, cx).placeholder(text("appearance.uiFont"));
+        input.set_value(sans_name, window, cx);
+        input
+    });
+    let sans_size = cx.new(|cx| {
+        let mut input = InputState::new(window, cx).placeholder("16");
+        input.set_value(sans_size_value, window, cx);
+        input
+    });
+    let mono_font = cx.new(|cx| {
+        let mut input = InputState::new(window, cx).placeholder(text("appearance.monoFont"));
+        input.set_value(mono_name, window, cx);
+        input
+    });
     let ssh = cx.new(|cx| ssh_keys::Panel::new(window, cx));
     ssh.update(cx, |panel, cx| panel.refresh(cx));
     let settings = cx.new(|cx| {
@@ -119,6 +152,22 @@ pub(crate) fn open(
             },
         )
         .detach();
+        for (field, key) in [
+            (&sans_font, "gitwave-font-sans"),
+            (&sans_size, "gitwave-font-sans-size"),
+            (&mono_font, "gitwave-font-mono"),
+        ] {
+            cx.subscribe_in(
+                field,
+                window,
+                move |view: &mut Settings, _, event, window, cx| {
+                    if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                        view.commit_font(key, window, cx);
+                    }
+                },
+            )
+            .detach();
+        }
         cx.observe_in(
             &auto_refresh,
             window,
@@ -172,6 +221,9 @@ pub(crate) fn open(
             core,
             layout,
             palette_chord,
+            sans_font,
+            sans_size,
+            mono_font,
             auto_refresh,
             updates,
             focus,
@@ -316,6 +368,9 @@ struct Settings {
     core: AppContext,
     layout: Entity<crate::split::Layout>,
     palette_chord: &'static str,
+    sans_font: Entity<InputState>,
+    sans_size: Entity<InputState>,
+    mono_font: Entity<InputState>,
     auto_refresh: Entity<auto_refresh::State>,
     updates: Entity<update_check::State>,
     focus: FocusHandle,
@@ -567,6 +622,64 @@ impl Settings {
                         cx,
                     )),
             )
+            .child(section_heading(text("appearance.fonts")))
+            .child(hint_text(text("appearance.uiFont")))
+            .child(
+                Input::new(&self.sans_font)
+                    .aria_label(text("appearance.uiFont"))
+                    .w(px(280.)),
+            )
+            .child(hint_text(text("appearance.size")))
+            .child(
+                Input::new(&self.sans_size)
+                    .aria_label(text("appearance.size"))
+                    .w(px(80.)),
+            )
+            .child(hint_text(text("appearance.monoFont")))
+            .child(
+                Input::new(&self.mono_font)
+                    .aria_label(text("appearance.monoFont"))
+                    .w(px(280.)),
+            )
+    }
+
+    fn commit_font(&mut self, key: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        let field = match key {
+            "gitwave-font-sans" => self.sans_font.clone(),
+            "gitwave-font-sans-size" => self.sans_size.clone(),
+            "gitwave-font-mono" => self.mono_font.clone(),
+            _ => return,
+        };
+        let raw = field.read(cx).value().to_string();
+        let before = self
+            .layout
+            .read(cx)
+            .prefs
+            .appearance(key)
+            .map(str::to_owned);
+        self.layout
+            .update(cx, |layout, _| layout.prefs.write_font(key, &raw));
+        if key == "gitwave-font-mono" {
+            let stored = self
+                .layout
+                .read(cx)
+                .prefs
+                .appearance(key)
+                .map(str::to_owned);
+            crate::fonts::use_stored_mono(stored.as_deref());
+        }
+        let after = self
+            .layout
+            .read(cx)
+            .prefs
+            .appearance(key)
+            .map(str::to_owned);
+        let shown = after.clone().unwrap_or_default();
+        field.update(cx, |input, cx| input.set_value(shown, window, cx));
+        if before != after {
+            cx.refresh_windows();
+        }
+        cx.notify();
     }
 
     fn appearance_choice(
