@@ -4,7 +4,7 @@ use crate::{
     diff::{self, LoadedPatch, Patch},
     discard, file_context,
     file_selection::FileGroup,
-    history::{History, Repository, icon, ref_delete::Confirmation},
+    history::{History, Repository, ref_delete::Confirmation},
     locale::{self, changes as text},
     pull_dialog, push_dialog,
     split::{self, Divider, Layout},
@@ -3113,9 +3113,12 @@ impl Render for RepoView {
                     .flex()
                     .items_center()
                     .rounded(px(6.))
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgb(crate::palette::text_primary()))
                     .hover(|d| d.bg(rgb(crate::palette::secondary())))
                     .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
-                    .child(icon("search", 14.))
+                    .child(branch_mark("search", crate::palette::text_primary()))
                     .child("Search commits")
                     .on_click(cx.listener(|v, _, w, cx| {
                         crate::search::open(v.target.clone(), v.history.downgrade(), w, cx)
@@ -3132,8 +3135,16 @@ impl Render for RepoView {
                 .flex()
                 .items_center()
                 .gap_1()
+                .h(px(28.))
                 .px_2()
-                .child(icon(if focused { "minimize-2" } else { "maximize-2" }, 14.))
+                .text_size(px(12.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgb(crate::palette::text_primary()))
+                .hover(|d| d.bg(rgb(crate::palette::secondary())))
+                .child(branch_mark(
+                    if focused { "minimize-2" } else { "maximize-2" },
+                    crate::palette::text_primary(),
+                ))
                 .child(if focused {
                     "Restore layout"
                 } else {
