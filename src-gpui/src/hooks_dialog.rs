@@ -418,7 +418,11 @@ impl Panel {
                             .size(px(6.))
                             .flex_none()
                             .rounded_full()
-                            .when(hook.exists, |dot| dot.bg(rgb(0x1f7a3a)))
+                            .when(hook.exists, |dot| {
+                                // Web `bg-success`. Light success stays #17c964
+                                // under Tide.
+                                dot.bg(rgb(0x17c964))
+                            })
                             .when(!hook.exists, |dot| {
                                 dot.border_1().border_color(rgb(crate::palette::border()))
                             }),

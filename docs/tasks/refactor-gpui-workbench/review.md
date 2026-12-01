@@ -2381,3 +2381,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：点 Changes，请求点 (100, 129)，再点下面的 Amend，请求点 (470, 750)。对话框里的 Amend 在 (672, 442)，请求点 (672, 468)。确认后说明变成 `seed`，按钮写成 Amend commit。再点空白差异区 (900, 400)，让说明框失焦。没有点 Amend commit。进程退出后修订状态只在内存里，下一次启动是空的。网页这一圈是 `border-warning/50`。原来未聚焦时写成固定的 `#f5ce96`，Tide 下也不变。聚焦时仍是强调色。
 
 结果：说明框（239,562）–（569,674）的边，Tide 和未设置调色板原来都是 840 个 `#f5ce96`。改成警告色 50% 之后仍是 840 个像素：Tide `#f2cb8c`，未设置调色板时 `#f5cd8c`。整窗的 `#f5ce96` 从 840 变成 0。框内仍是抬起色，Tide `#eef1f4`，未设置调色板时 `#f4f4f5`。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-amend-border/tide-before.png) · [Tide](linux-tide-amend-border/tide-after.png) · [未设置改之前](linux-tide-amend-border/native-before.png) · [未设置](linux-tide-amend-border/native-after.png)
+
+## 第三百三十一步 · 浅色 Tide 的钩子圆点
+
+场景：点 Repository，请求点 (180, 12)，再点 Hooks，请求点 (160, 186)。对话框列出钩子。已安装的 `pre-commit`、`post-commit`、`post-merge`、`pre-push`、`post-checkout` 带实心圆点。没有点 Save，也没有执行脚本。`pre-commit` 的修改时间仍是测之前的。网页这一处是 `bg-success`。原来写成 `#1f7a3a`。浅色 Tide 不改成功色。
+
+结果：圆点在 x=265–268、y=283–496。Tide 和未设置调色板原来都是 80 个 `#1f7a3a`。改成成功色之后，这两种调色板都是 80 个 `#17c964`，整窗的 `#1f7a3a` 变成 0。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-hook-dot/tide-before.png) · [Tide](linux-tide-hook-dot/tide-after.png) · [未设置改之前](linux-tide-hook-dot/native-before.png) · [未设置](linux-tide-hook-dot/native-after.png)
