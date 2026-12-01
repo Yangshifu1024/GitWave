@@ -1,5 +1,5 @@
 //! Desktop title-bar menus drawn with the workbench's popup styling.
-use crate::palette;
+use crate::{fonts, palette};
 use gpui_kit::{
     assets::IconName,
     base::LogicalStyledExt as _,
@@ -257,7 +257,7 @@ fn styled_item(
     danger: bool,
     shortcut: Option<&'static str>,
 ) -> PopupMenuItem {
-    PopupMenuItem::element(move |_, cx| {
+    PopupMenuItem::element(move |window, cx| {
         // Kit supplies the outer inset and 2px vertical gap. The WebView
         // adds another 6px of inset and an 8px gap before the label.
         div()
@@ -268,6 +268,11 @@ fn styled_item(
             .flex_row_dir(cx)
             .items_center()
             .gap_2()
+            .when(label.is_ascii(), |row| {
+                row.when_some(fonts::application_menu_sans(window, cx), |row, font| {
+                    row.font(font)
+                })
+            })
             .when(danger, |row| {
                 row.text_color(rgb(palette::status_danger()).opacity(if enabled {
                     1.

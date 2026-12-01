@@ -4714,3 +4714,11 @@ Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试
 GPUI 回放额外确认，切换到 Workspace 后按 Esc 将焦点交还 Workspace 标题，Enter 能重开。切换到 File 后连续发送 Esc 与 Enter，再用方向键与 Enter，仍可打开 Settings。Repository 的 Fetch 忙时禁用、认证取消后重试和外部点击关闭也通过回归检查。
 
 Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试通过。
+
+## 第七百零八步 · Linux 应用菜单的拉丁文字宽度
+
+默认字体下，Linux 应用菜单为 ASCII 标签选用已安装的 Arial 或 Liberation Sans，以贴近 WebView 的字宽。非 ASCII 标签沿用原字体。显式字体优先，回放用 DejaVu Sans 对照确认两组菜单的宽度和左缘在修改前后相同。WebKit 字宽探针、两端截图及 GPUI 诊断确认，默认英文标签的宽度差异主要来自字体。[英文](linux-app-menu-latin-metrics/applied-en.png) · [简体中文](linux-app-menu-latin-metrics/applied-zh-CN.png) · [自定义 DejaVu Sans](linux-app-menu-latin-metrics/custom-final-en.png) · [测量与回放](linux-app-menu-latin-metrics/result.json)
+
+双端默认英文 File 的填充宽度均为 178 px。Branch 从 GPUI 261 px 缩至 251 px，本轮 Tauri 为 253 px。简体中文 File 均为 178 px，Branch 相差 1 px。英文和简体中文均通过 File、Branch 打开与 Esc 关闭，GPUI 复测了四菜单悬停切换、快捷重开和方向键打开 Settings。File 分隔线和底部高度继续纳入 U1。
+
+Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试通过。

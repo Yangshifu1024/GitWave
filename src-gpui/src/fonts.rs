@@ -1,5 +1,5 @@
 //! Native equivalents of the bundled code faces and fallback chain in tokens.css.
-use gpui_kit::{App, Font, FontFallbacks, font};
+use gpui_kit::{App, Font, FontFallbacks, component::ActiveTheme as _, font};
 use std::{borrow::Cow, sync::OnceLock};
 
 pub fn register(cx: &App) -> anyhow::Result<()> {
@@ -90,6 +90,28 @@ pub(crate) fn sans(stored: &str) -> Font {
         .cloned()
         .unwrap_or_else(|| SANS_FALLBACKS[0].to_owned());
     face(family, names.into_iter().skip(1).collect(), &SANS_FALLBACKS)
+}
+
+/// Match the WebView's Latin menu metrics on Linux when the workbench uses
+/// its default face. Non-ASCII labels and explicit fonts stay inherited.
+pub(crate) fn application_menu_sans(window: &gpui_kit::Window, cx: &App) -> Option<Font> {
+    let inherited = window.text_style();
+    if !cfg!(target_os = "linux")
+        || inherited.font_family != cx.theme().font_family
+        || inherited.font_fallbacks.is_some()
+    {
+        return None;
+    }
+    static MENU_SANS: OnceLock<Option<Font>> = OnceLock::new();
+    MENU_SANS
+        .get_or_init(|| {
+            let families = cx.text_system().all_font_names();
+            ["Arial", "Liberation Sans"]
+                .into_iter()
+                .find(|name| families.iter().any(|family| family == name))
+                .map(font)
+        })
+        .clone()
 }
 
 pub fn mono() -> Font {
