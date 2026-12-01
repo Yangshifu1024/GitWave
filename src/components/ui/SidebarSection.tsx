@@ -6,6 +6,8 @@ export interface SidebarSectionProps {
   actions?: React.ReactNode;
   children: React.ReactNode;
   defaultOpen?: boolean;
+  isExpanded?: boolean;
+  onExpandedChange?: (expanded: boolean) => void;
   /** false = static header: no toggle, never expands (empty datasets). */
   collapsible?: boolean;
   /** Right-click handler for the header row (group-level actions). */
@@ -24,6 +26,8 @@ export function SidebarSection({
   actions,
   children,
   defaultOpen = true,
+  isExpanded,
+  onExpandedChange,
   collapsible = true,
   onHeaderContextMenu,
   className,
@@ -47,7 +51,12 @@ export function SidebarSection({
 
   return (
     <section className={sectionClass}>
-      <Disclosure defaultExpanded={defaultOpen} className="flex min-h-0 flex-1 flex-col">
+      <Disclosure
+        defaultExpanded={defaultOpen}
+        isExpanded={isExpanded}
+        onExpandedChange={onExpandedChange}
+        className="flex min-h-0 flex-1 flex-col"
+      >
         <div className="shrink-0 flex items-center gap-1" onContextMenu={onHeaderContextMenu}>
           <Disclosure.Heading className="m-0 flex-1 min-w-0 text-inherit font-inherit leading-inherit">
             <Disclosure.Trigger

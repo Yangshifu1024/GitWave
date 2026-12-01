@@ -40,18 +40,23 @@ vi.mock("@/components/ui/ContextMenu", () => ({
   ContextMenuSeparator: () => null,
 }));
 vi.mock("@/components/ui/SidebarSection", () => ({
-  // Preserve the section's uncontrolled disclosure contract: remounting a
-  // section applies defaultOpen again and loses the user's collapsed state.
   SidebarSection: function Section({
     children,
     defaultOpen = true,
     collapsible = true,
+    isExpanded,
+    onExpandedChange,
   }: SidebarSectionProps) {
-    const [open, setOpen] = useState(defaultOpen);
+    const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
+    const open = isExpanded ?? uncontrolledOpen;
     return (
       <section>
         {collapsible ? (
-          <button aria-label="section" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <button
+            aria-label="section"
+            aria-expanded={open}
+            onClick={() => (onExpandedChange ?? setUncontrolledOpen)(!open)}
+          >
             toggle
           </button>
         ) : null}

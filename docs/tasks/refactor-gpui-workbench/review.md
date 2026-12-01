@@ -4638,3 +4638,13 @@ Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试
 Linux X11 双端回放打开了 About，并验证无 Workspace 时禁用 Workspace AI、选中不同 Workspace 后直接进入 AI 设置，以及使用快捷键进入 General。GPUI 在 detached HEAD 时禁用 Branch 的全部五项操作，切回有分支的仓库后可打开本地 PR 预览。[GPUI Branch](linux-app-menu-icons/gpui-branch-detached.png) · [回放结果](linux-app-menu-icons/result.json)
 
 Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试通过。
+
+## 第六百九十九步 · 子模块折叠和添加入口的双端对照
+
+GPUI 已在第六百八十七步提供可折叠标题和右侧 `+`。Tauri 分支的子模块侧栏采用同样的操作。空状态和已有条目都能折叠。`+` 在折叠时仍可使用，激活后展开并聚焦 URL。同一仓库折叠时保留草稿，切换仓库时清除旧添加草稿和待确认的停用操作。[Tauri 空状态](linux-submodule-header-parity/tauri-empty-expanded.png) · [Tauri 折叠状态](linux-submodule-header-parity/tauri-empty-collapsed.png) · [Tauri 添加表单](linux-submodule-header-parity/tauri-add-from-collapsed.png) · [GPUI 折叠状态](linux-submodule-disclosure/empty-collapsed.png)
+
+Linux X11 回放验证了 Tauri 鼠标和键盘折叠、从折叠状态激活 `+`、URL 焦点、草稿恢复和取消。两端都用本地夹具实际添加了子模块，索引仅新增 `.gitmodules` 和子模块路径，HEAD 保持原值。添加后的列表均可再次折叠和展开。[Tauri 添加后](linux-submodule-header-parity/tauri-populated-reopened.png) · [双端回放](linux-submodule-header-parity/result.json)
+
+新增的 Web 回归测试使用实际的 Disclosure，覆盖空列表从 `+` 展开、输入焦点、取消和切库清理草稿。
+
+Linux `make check` 通过。

@@ -1,7 +1,7 @@
 // Sidebar section listing `.gitmodules` entries with init / update
 // (recursive) / deinit actions and an inline "add submodule" form.
 
-import { useCallback, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
@@ -32,11 +32,22 @@ export function SubmodulesPanel(): React.JSX.Element {
 
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setError] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(true);
   const [adding, setAdding] = useState(false);
   const [url, setUrl] = useState("");
+  const urlInput = useRef<HTMLInputElement>(null);
+  const focusUrlOnOpen = useRef(false);
   const [path, setPath] = useState("");
   /** Submodule awaiting deinit confirmation (clears its worktree config). */
   const [pendingDeinit, setPendingDeinit] = useState<string | null>(null);
+  const [formRepo, setFormRepo] = useState({ workspaceId, repoId });
+  if (formRepo.workspaceId !== workspaceId || formRepo.repoId !== repoId) {
+    setFormRepo({ workspaceId, repoId });
+    setAdding(false);
+    setUrl("");
+    setPath("");
+    setPendingDeinit(null);
+  }
 
   // epoch in deps: auto-refresh bumps it to re-run this manual effect.
   const historyEpoch = useWorkspaceUiStore((s) => s.historyEpoch);
@@ -63,6 +74,13 @@ export function SubmodulesPanel(): React.JSX.Element {
     await refetch({ throwOnError: true });
     setError(null);
   }, [refetch]);
+
+  useLayoutEffect(() => {
+    if (expanded && adding && focusUrlOnOpen.current) {
+      focusUrlOnOpen.current = false;
+      urlInput.current?.focus();
+    }
+  }, [expanded, adding]);
 
   const run = async (name: string, op: "init" | "update"): Promise<void> => {
     if (!workspaceId || busy) return;
@@ -137,7 +155,30 @@ export function SubmodulesPanel(): React.JSX.Element {
   if (!workspaceId || !repoId) return <></>;
 
   return (
-    <SidebarSection title={t("submodules.title")} collapsible={items.length > 0}>
+    <SidebarSection
+      title={t("submodules.title")}
+      isExpanded={expanded}
+      onExpandedChange={setExpanded}
+      actions={
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="size-6 p-0 text-text-muted"
+          disabled={busy !== null}
+          aria-label={t("submodules.add.button")}
+          title={t("submodules.add.button")}
+          onClick={() => {
+            if (expanded && adding) urlInput.current?.focus();
+            else focusUrlOnOpen.current = true;
+            setExpanded(true);
+            setAdding(true);
+          }}
+        >
+          <Plus size={14} aria-hidden="true" />
+        </Button>
+      }
+    >
       <div className="flex flex-col gap-1 px-1">
         {error ? <p className="px-2 text-xs text-danger">{error}</p> : null}
         {items.length === 0 ? (
@@ -205,9 +246,14 @@ export function SubmodulesPanel(): React.JSX.Element {
           ))
         )}
 
-        {adding ? (
+        {adding && expanded ? (
           <div className="flex flex-col gap-1 rounded-md border border-border-subtle p-1.5">
-            <Input value={url} onChange={setUrl} placeholder={t("submodules.add.urlPlaceholder")} />
+            <Input
+              ref={urlInput}
+              value={url}
+              onChange={setUrl}
+              placeholder={t("submodules.add.urlPlaceholder")}
+            />
             <Input
               value={path}
               onChange={setPath}
@@ -232,18 +278,7 @@ export function SubmodulesPanel(): React.JSX.Element {
               </Button>
             </div>
           </div>
-        ) : (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="self-start px-2 text-text-muted"
-            disabled={busy !== null}
-            onClick={() => setAdding(true)}
-          >
-            <Plus size={12} />
-            {t("submodules.add.button")}
-          </Button>
-        )}
+        ) : null}
 
         {pendingDeinit ? (
           <Modal

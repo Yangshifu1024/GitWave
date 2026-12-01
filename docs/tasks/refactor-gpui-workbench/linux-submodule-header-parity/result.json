@@ -1,0 +1,23 @@
+{
+  "desktop": "Linux X11",
+  "tauri_frontend": "branch development WebView",
+  "tauri": {
+    "empty_keyboard_and_mouse_disclosure": true,
+    "header_add_keyboard_activation_opens_collapsed_form": true,
+    "url_focused": true,
+    "draft_preserved": true,
+    "cancel_keeps_worktree_clean": true,
+    "populated_disclosure": true,
+    "header_plus_mouse_add_stages_submodule": true
+  },
+  "gpui": {
+    "empty_collapse_and_expand": true,
+    "add_opens_from_collapsed_and_focuses_url": true,
+    "collapse_keeps_form_draft": true,
+    "cancel_did_not_write": true,
+    "add_staged_submodule": true,
+    "populated_collapse_and_expand": true,
+    "original_head_unchanged": true,
+    "stable_database_unchanged": true
+  }
+}
