@@ -2897,3 +2897,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History，没有另选提交。点菜单栏 Xfce Terminal 右边的小箭头，请求点 (503, 27)，没有点菜单项。然后按 Escape。
 
 结果：菜单写着 Xfce Terminal，旁边标着 Current。Escape 后菜单消失。没有再打开终端。`pgrep xfce4-terminal` 没有结果。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[菜单](linux-terminal-current/menu.png) · [关掉之后](linux-terminal-current/after.png)
+
+## 第四百一十七步 · 打开工作区列表
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History，没有另选提交。点菜单栏 Replay 右边的小箭头，请求点 (305, 27)，没有点菜单项。然后按 Escape。
+
+结果：菜单标题是 Workspaces，下面是打了勾的 Replay。Escape 后菜单消失。仓库标签仍是 seed。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[菜单](linux-replay-menu/menu.png) · [关掉之后](linux-replay-menu/after.png)
