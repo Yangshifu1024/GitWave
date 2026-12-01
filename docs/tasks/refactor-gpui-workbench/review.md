@@ -2495,3 +2495,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 已打开，HEAD 是 `eaeb70e`，当时没有标签。右键侧栏 main，请求点 (80, 285)。菜单标题是 main。点 New Tag…，请求点 (140, 483)。名称框已聚焦，键入 `f1-replay-tag`，注释留空。点 Create tag，请求点 (672, 514)。没有点 Push、New Branch、Tracking、Rename 或 Delete。测完执行 `git tag -d f1-replay-tag`。
 
 结果：对话框标题是 Tags on eaeb70e，里面写着 No tags on this commit。创建后对话框关掉，状态栏是 Tagged eaeb70e as f1-replay-tag。历史图 seed 这一行出现 f1-replay-tag，旁边是 eaeb70e。`git rev-parse f1-replay-tag` 是 `eaeb70e`，`git cat-file -t` 是 commit，所以这是轻量标签。有标签时 Tags 默认收起，点标题后侧栏列出 f1-replay-tag（eaeb70e）。删掉标签后 HEAD 仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。没有点 Push、Tracking、Rename、Merge 或 Rebase。[菜单](linux-new-tag/menu.png) · [对话框](linux-new-tag/dialog.png) · [填好名称](linux-new-tag/filled.png) · [创建之后](linux-new-tag/created.png) · [侧栏](linux-new-tag/sidebar.png)
+
+## 第三百五十步 · 给临时分支设置跟踪
+
+场景：在 `/tmp/gw-wt-repo` 上从 `eaeb70e` 建出本地分支 `f1-track`，HEAD 仍是 main。右键这条分支，请求点 (70, 289)。菜单标题是 f1-track。点 Tracking…，请求点 (123, 523)。下拉框打开后点 origin/main，请求点 (440, 512)，再点 Set tracking，请求点 (671, 488)。没有点 Checkout、Push、Rename、Delete、Merge 或 Rebase。测完执行 `git branch -D f1-track`。
+
+结果：对话框标题是 Tracking — f1-track，说明是 Current upstream: No upstream。选中后框里变成 origin/main。提交后对话框关掉，状态栏是 f1-track now tracks origin/main。侧栏这条分支出现落后 1 的标记。`git branch -vv` 写着 `f1-track eaeb70e [origin/main: behind 1]`。`main` 没有上游。删掉分支后本地不再有 `branch.f1-track` 配置，分支列表回到 main、recovery-eaeb70e、replay-wt。HEAD 仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。没有点 Push、Rename、Merge 或 Rebase。[菜单](linux-branch-tracking/menu.png) · [对话框](linux-branch-tracking/dialog.png) · [列表](linux-branch-tracking/list.png) · [选中 origin/main](linux-branch-tracking/picked.png) · [设置之后](linux-branch-tracking/done.png)
