@@ -2711,3 +2711,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。点 Focus diff，请求点 (1147, 96)。再点变成的 Restore layout，请求点 (1143, 97)。没有点 More actions。
 
 结果：点 Focus diff 后，提交图和左侧变更文件列表都收起，内容区只剩 README.md 的差异，新增行仍是 seed，按钮写成 Restore layout。点 Restore layout 后，fetch-replay 和 seed 两条提交回来，变更文件列表里的 README.md 也回来，按钮变回 Focus diff。侧栏 main 仍标着 HEAD。`git log -1` 仍是 `eaeb70e seed`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[专注之前](linux-history-focus/before.png) · [只剩差异](linux-history-focus/focused.png) · [恢复之后](linux-history-focus/restored.png)
+
+## 第三百八十六步 · 当前 HEAD 的检出项是浅色
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。右键图上的 seed，请求点 (275, 159)。没有点菜单里的项，然后按 Escape。
+
+结果：菜单列出 New Branch…、New Tag…、Checkout Commit、Reset 'main' to Here…、Cherry-pick Commit…、Revert Commit…、Copy Commit SHA、Copy Commit Info。Checkout Commit 的文字最浅，其余项是深色。Escape 后菜单消失，seed 仍选中，侧栏 main 仍标着 HEAD。`git log -1` 仍是 `eaeb70e seed`。`git reflog show HEAD` 仍是 3 条。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[行菜单](linux-head-checkout-disabled/menu.png) · [关掉之后](linux-head-checkout-disabled/after.png)
