@@ -191,25 +191,9 @@ fn existing_ancestor(path: &Path) -> Option<&Path> {
 }
 
 fn same_file(left: &Path, right: &Path) -> bool {
-    let (Ok(left), Ok(right)) = (fs::metadata(left), fs::metadata(right)) else {
-        return false;
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        left.dev() == right.dev() && left.ino() == right.ino()
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        left.volume_serial_number() == right.volume_serial_number()
-            && left.file_index() == right.file_index()
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = (left, right);
-        false
-    }
+    // `same_file` uses the stable file identity on Windows. The std
+    // `volume_serial_number` and `file_index` methods are still unstable.
+    same_file::is_same_file(left, right).unwrap_or(false)
 }
 
 fn protected(message: &str) -> AppError {

@@ -2290,7 +2290,7 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 
 场景：macOS 任务编译 `gitwave-core` 的测试时，`rustix::fs::mkfifoat` 不存在。rustix 1.1 把 `mkfifoat` 实现成 `mknodat`，并在 Apple 上整个不导出。失败的那一步会编译全部 core 测试，过滤词只决定跑哪些。
 
-结果：Apple 上改为调用系统 `mkfifo`，其它 Unix 仍用 `rustix::fs::mkfifoat`。本机 Linux 上 `image_worktree_read_keeps_symlink_targets_inside_the_repository` 通过。core 的 Clippy `-D warnings` 通过。这次没有重跑 macOS 任务，所以还不能说那一步已经变绿。
+结果：Apple 上改为调用系统 `mkfifo`，其它 Unix 仍用 `rustix::fs::mkfifoat`。本机 Linux 上 `image_worktree_read_keeps_symlink_targets_inside_the_repository` 通过。core 的 Clippy `-D warnings` 通过。这次提交当时没有重跑 macOS 任务。提交 `affac06` 的预览任务 [46561577743](https://github.com/Yangshifu1024/GitWave/actions/runs/46561577743) 里 macOS 已通过，见第三百一十八步。
 
 ## 第三百一十六步 · 从右向左时的搜索框装饰
 
@@ -2303,3 +2303,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：指针停在标题栏的 Fetch 上，请求点 (945, 8)。没有点击，所以没有发起获取。网页 `ActionBarButton` 的悬停是 `hover:bg-bg-elevated`。贮藏、拉取和推送走同一个按钮函数，这次只把指针放在 Fetch 上。
 
 结果：按钮内 y=9–10、x=916–978 的 126 个像素从次表面变成抬起色。Tide 从 `#e6ebef` 变成 `#eef1f4`，未设置调色板时从 `#dfdfdf` 变成 `#f4f4f5`。整窗原来的次表面像素是 608，两边都变成 0。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-toolbar-hover/tide-before.png) · [Tide](linux-tide-toolbar-hover/tide-after.png) · [未设置改之前](linux-tide-toolbar-hover/native-before.png) · [未设置](linux-tide-toolbar-hover/native-after.png)
+
+## 第三百一十八步 · Windows 预览的稳定文件判断
+
+场景：提交 `affac06` 的预览任务 [46561577743](https://github.com/Yangshifu1024/GitWave/actions/runs/46561577743)。macOS 任务 [142350207322](https://github.com/Yangshifu1024/GitWave/actions/runs/46561577743/job/142350207322) 和 Ubuntu 任务 [142350207031](https://github.com/Yangshifu1024/GitWave/actions/runs/46561577743/job/142350207031) 通过。Windows 任务 [142350206840](https://github.com/Yangshifu1024/GitWave/actions/runs/46561577743/job/142350206840) 在 Clippy 编译 `gitwave-core` 时失败，还没跑到测试。同一提交的 push 运行 [46561568860](https://github.com/Yangshifu1024/GitWave/actions/runs/46561568860) 也是 macOS 和 Ubuntu 通过、Windows 失败。运行 46465395934 的结论没有改，那次仍然没有 Windows 安装包。
+
+结果：失败是 `error[E0658]`，`webview_preferences.rs` 用了仍不稳定的 `volume_serial_number` 和 `file_index`。同一文件判断改走已经依赖的 `same-file`。硬链接测试 `the_export_refuses_a_path_inside_stable_data_or_a_link_to_it` 在本机 Linux 通过，稳定库文件没有被改写。`conflict.rs` 里只在 Unix 上需要的 `mut` 拆开了，否则 `-D warnings` 会在 Windows 上再停一次。本机 core 的 Clippy `-D warnings` 通过。这次提交之后的 Windows 任务还没有结果。

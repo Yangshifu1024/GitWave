@@ -150,7 +150,10 @@ fn text_file(
     permissions: Option<fs::Permissions>,
     file_mode: u32,
 ) -> io::Result<tempfile::NamedTempFile> {
+    #[cfg(unix)]
     let mut builder = tempfile::Builder::new();
+    #[cfg(not(unix))]
+    let builder = tempfile::Builder::new();
     #[cfg(unix)]
     if permissions.is_none() {
         use std::os::unix::fs::PermissionsExt;
