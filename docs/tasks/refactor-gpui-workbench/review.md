@@ -3461,3 +3461,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：原版 General 可以选择命令面板快捷键，三个值是 `Mod+K`、`Mod+Shift+K`、`Mod+Alt+K`，存在 `gitwave.palette-shortcut`。GPUI 启动时会读这个值，但设置里不能改，而且后加的键位不会取消原来的键。Linux 上打开 Settings → General，点 Ctrl+Shift+K。关掉设置后按 Ctrl+K，再按 Ctrl+Shift+K。然后点回 Ctrl+K，关掉设置后再按 Ctrl+K。没有点 Check for updates，没有在面板里按 Enter。
 
 结果：点 Ctrl+Shift+K 后这一行写成 `Mod+Shift+K`，按钮高亮换到 Ctrl+Shift+K。Ctrl+K 不再打开面板，Ctrl+Shift+K 打开。点回 Ctrl+K 后档案是 `Mod+K`，Ctrl+K 又能打开面板。旧键用 Unbind 卸掉，没有清掉整张键位表。未知值仍回到 `Mod+K`。测完删掉 `gitwave.palette-shortcut`。截图在 `linux-palette-shortcut/shift.png`、`old-key.png`、`new-key.png`、`restored.png`、`default-key.png`。工作区档案仍是 `{"prompt_templates":{}}`，仓库覆盖仍是 NULL。回放仓库 HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是原来的三行。没有回复 Bugbot。
+
+## 第五百一十一步 · 界面语言和 AI 语言可以立刻切换
+
+场景：原版 General 里可以改界面语言和 AI 回复语言，改完当前进程就生效。GPUI 以前只在启动时读一次，文案目录也只装载第一次用到的语言。Linux 上打开 Settings → General，点中文。关掉设置看菜单和侧栏。再打开设置，点 AI 语言的日本語，然后点回 English。界面语言也点回 English。没有点 Check for updates。
+
+结果：点中文后 `gitwave.language` 是 `zh-CN`。设置标题变成设置，侧栏这一项变成通用，菜单栏变成文件，历史末尾写成已到历史末尾。点日本語后 `gitwave.aiLanguage` 是 `ja`，按钮高亮换过去，界面仍是中文。点回 English 后 AI 语言是 `en`，界面语言也是 `en`，设置标题回到 Settings。未知的 AI 语言标记仍按英语。测完删掉这两行。截图在 `linux-language/chinese.png`、`menu.png`、`japanese.png`、`restored.png`。History 和 Changes 这两个标签，以及 “No commit selected”，仍是写死的英文。工作区档案仍是 `{"prompt_templates":{}}`，仓库覆盖仍是 NULL。回放仓库 HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是原来的三行。没有回复 Bugbot。

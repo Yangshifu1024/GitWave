@@ -229,10 +229,25 @@ impl Preferences {
 
     pub(crate) fn apply_launch(&self) {
         crate::commit_header::use_stored_ui_language(self.appearance("gitwave.language"));
-        let _ = AI_LANGUAGE.set(reply_language(self.appearance("gitwave.aiLanguage")));
+        use_ai_language(self.appearance("gitwave.aiLanguage"));
         crate::fonts::use_stored_mono(self.appearance("gitwave-font-mono"));
         crate::palette::use_stored(self.appearance("gitwave-palette"));
         crate::palette::use_theme(self.appearance("gitwave-theme"));
+    }
+
+    pub(crate) fn set_ui_language(&mut self, language: &str) {
+        if !matches!(language, "en" | "zh-CN") {
+            return;
+        }
+        self.remember_appearance("gitwave.language", language.to_owned());
+    }
+
+    pub(crate) fn set_ai_language(&mut self, language: &str) {
+        let Some(language) = gitwave_core::infrastructure::ai::sanitize_ai_language(Some(language))
+        else {
+            return;
+        };
+        self.remember_appearance("gitwave.aiLanguage", language.to_owned());
     }
 
     pub(crate) fn set_palette_shortcut(&mut self, chord: &str) {
@@ -524,14 +539,22 @@ fn palette_chord(raw: &str) -> Option<&str> {
     CHORDS.iter().copied().find(|item| *item == chord)
 }
 
-static AI_LANGUAGE: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+static AI_LANGUAGE: std::sync::RwLock<&'static str> = std::sync::RwLock::new("en");
 
 pub(crate) fn reply_language(stored: Option<&str>) -> &'static str {
     gitwave_core::infrastructure::ai::sanitize_ai_language(stored).unwrap_or("en")
 }
 
+pub(crate) fn use_ai_language(stored: Option<&str>) {
+    *AI_LANGUAGE
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = reply_language(stored);
+}
+
 pub(crate) fn ai_language() -> &'static str {
-    AI_LANGUAGE.get().copied().unwrap_or("en")
+    *AI_LANGUAGE
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn filled(value: &str) -> Option<&str> {

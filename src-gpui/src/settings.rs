@@ -395,6 +395,7 @@ impl Settings {
             .flex()
             .flex_col()
             .gap_4()
+            .child(self.language_section(cx))
             .child(
                 div()
                     .flex()
@@ -500,6 +501,102 @@ impl Settings {
                         }),
                 )
             })
+    }
+
+    fn language_section(&self, cx: &Context<Self>) -> Div {
+        let chinese = crate::commit_header::chinese_ui();
+        let ai = crate::preferences::ai_language();
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(section_heading(text("general.uiLanguage")))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap_2()
+                    .child(self.language_choice("ui-language", 0, "English", !chinese, cx))
+                    .child(self.language_choice("ui-language", 1, "中文", chinese, cx)),
+            )
+            .child(hint_text(text("general.uiLanguageHint")))
+            .child(section_heading(text("general.aiLanguage")))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap_2()
+                    .child(self.language_choice("ai-language", 0, "English", ai == "en", cx))
+                    .child(self.language_choice("ai-language", 1, "中文", ai == "zh", cx))
+                    .child(self.language_choice("ai-language", 2, "日本語", ai == "ja", cx))
+                    .child(self.language_choice("ai-language", 3, "한국어", ai == "ko", cx)),
+            )
+            .child(hint_text(text("general.aiLanguageHint")))
+    }
+
+    fn language_choice(
+        &self,
+        group: &'static str,
+        index: usize,
+        label: &'static str,
+        selected: bool,
+        cx: &Context<Self>,
+    ) -> gpui_kit::base::Button {
+        gpui_kit::base::Button::new((group, index))
+            .accessibility_label(label)
+            .h(px(28.))
+            .px(px(8.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(rgb(crate::palette::border()))
+            .text_size(px(12.))
+            .text_color(rgb(if selected {
+                crate::palette::accent()
+            } else {
+                crate::palette::text_primary()
+            }))
+            .when(selected, |button| {
+                button.bg(rgb(crate::palette::selection()))
+            })
+            .child(label)
+            .on_click(cx.listener(move |view, _, _, cx| match group {
+                "ui-language" => view.set_ui_language(if index == 1 { "zh-CN" } else { "en" }, cx),
+                _ => view.set_ai_language(
+                    match index {
+                        1 => "zh",
+                        2 => "ja",
+                        3 => "ko",
+                        _ => "en",
+                    },
+                    cx,
+                ),
+            }))
+    }
+
+    fn set_ui_language(&mut self, language: &'static str, cx: &mut Context<Self>) {
+        let chinese = language == "zh-CN";
+        if chinese == crate::commit_header::chinese_ui() {
+            return;
+        }
+        self.layout.update(cx, |layout, _| {
+            layout.prefs.set_ui_language(language);
+        });
+        crate::commit_header::use_stored_ui_language(Some(language));
+        cx.refresh_windows();
+        cx.notify();
+    }
+
+    fn set_ai_language(&mut self, language: &'static str, cx: &mut Context<Self>) {
+        if crate::preferences::ai_language() == language {
+            return;
+        }
+        self.layout.update(cx, |layout, _| {
+            layout.prefs.set_ai_language(language);
+        });
+        crate::preferences::use_ai_language(Some(language));
+        cx.notify();
     }
 
     fn chord_choice(
@@ -1736,6 +1833,13 @@ mod tests {
         assert!(notice.contains(".gitwave/AI.md"));
         assert!(notice.contains('5'));
         assert!(!notice.contains("hello"));
+    }
+
+    #[test]
+    fn an_unknown_ai_language_stays_english() {
+        assert_eq!(crate::preferences::reply_language(Some("ja")), "ja");
+        assert_eq!(crate::preferences::reply_language(Some("zh-CN")), "en");
+        assert_eq!(crate::preferences::reply_language(None), "en");
     }
 
     #[test]

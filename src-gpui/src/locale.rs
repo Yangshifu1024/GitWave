@@ -33,15 +33,32 @@ pub fn system() -> Option<Locale> {
     sys_locale::get_locales().find_map(|s| locale_for_tag(&s))
 }
 
-// Resolve workbench text from the same locale files as the release.
-macro_rules! messages {
+// Both catalogs stay loaded so a Settings change can switch the next lookup.
+macro_rules! catalog {
     ($file:literal) => {{
-        let json = if crate::commit_header::chinese_ui() {
-            include_str!(concat!("../../src/i18n/locales/zh-CN/", $file, ".json"))
+        static PAIR: std::sync::OnceLock<(serde_json::Value, serde_json::Value)> =
+            std::sync::OnceLock::new();
+        let pair = PAIR.get_or_init(|| {
+            (
+                serde_json::from_str(include_str!(concat!(
+                    "../../src/i18n/locales/en/",
+                    $file,
+                    ".json"
+                )))
+                .expect(concat!("english ", $file)),
+                serde_json::from_str(include_str!(concat!(
+                    "../../src/i18n/locales/zh-CN/",
+                    $file,
+                    ".json"
+                )))
+                .expect(concat!("chinese ", $file)),
+            )
+        });
+        if crate::commit_header::chinese_ui() {
+            &pair.1
         } else {
-            include_str!(concat!("../../src/i18n/locales/en/", $file, ".json"))
-        };
-        serde_json::from_str(json).expect("valid bundled translations")
+            &pair.0
+        }
     }};
 }
 
@@ -52,8 +69,7 @@ pub fn graph(key: &str) -> &'static str {
 }
 
 fn branch_messages() -> &'static serde_json::Value {
-    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    &TEXT.get_or_init(|| messages!("branches"))["branches"]
+    &catalog!("branches")["branches"]
 }
 
 pub fn branches(key: &str) -> &'static str {
@@ -64,102 +80,73 @@ pub fn branches(key: &str) -> &'static str {
 }
 
 pub(crate) fn remotes(key: &str) -> &'static str {
-    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
     key.split('.')
-        .fold(
-            &TEXT.get_or_init(|| messages!("remotes"))["remotes"],
-            |node, part| &node[part],
-        )
+        .fold(&catalog!("remotes")["remotes"], |node, part| &node[part])
         .as_str()
         .expect("bundled remote message")
 }
 
 pub fn workspace(key: &str) -> &'static str {
-    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
     key.split('.')
-        .fold(
-            &TEXT.get_or_init(|| messages!("workspace"))["workspace"],
-            |node, part| &node[part],
-        )
+        .fold(&catalog!("workspace")["workspace"], |node, part| {
+            &node[part]
+        })
         .as_str()
         .expect("bundled workspace message")
 }
 
 pub fn palette(key: &str) -> &'static str {
-    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
     key.split('.')
-        .fold(
-            &TEXT.get_or_init(|| messages!("palette"))["palette"],
-            |node, part| &node[part],
-        )
+        .fold(&catalog!("palette")["palette"], |node, part| &node[part])
         .as_str()
         .expect("bundled command palette message")
 }
 
 pub(crate) fn ssh(key: &str) -> &'static str {
-    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
     key.split('.')
-        .fold(
-            &TEXT.get_or_init(|| messages!("ssh"))["ssh"],
-            |node, part| &node[part],
-        )
+        .fold(&catalog!("ssh")["ssh"], |node, part| &node[part])
         .as_str()
         .expect("bundled ssh message")
 }
 
 pub(crate) fn ai(key: &str) -> &'static str {
-    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
     key.split('.')
-        .fold(&TEXT.get_or_init(|| messages!("ai"))["ai"], |node, part| {
-            &node[part]
-        })
+        .fold(&catalog!("ai")["ai"], |node, part| &node[part])
         .as_str()
         .expect("bundled ai message")
 }
 
 pub(crate) fn settings(key: &str) -> &'static str {
-    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
     key.split('.')
-        .fold(
-            &TEXT.get_or_init(|| messages!("settings"))["settings"],
-            |node, part| &node[part],
-        )
+        .fold(&catalog!("settings")["settings"], |node, part| &node[part])
         .as_str()
         .expect("bundled settings message")
 }
 
 pub(crate) fn quit_guard(key: &str) -> &'static str {
-    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
-    TEXT.get_or_init(|| messages!("quitGuard"))["quitGuard"][key]
+    catalog!("quitGuard")["quitGuard"][key]
         .as_str()
         .expect("bundled quit guard message")
 }
 
 pub(crate) fn updater(key: &str) -> &'static str {
-    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
     key.split('.')
-        .fold(
-            &TEXT.get_or_init(|| messages!("updater"))["updater"],
-            |value, field| &value[field],
-        )
+        .fold(&catalog!("updater")["updater"], |value, field| {
+            &value[field]
+        })
         .as_str()
         .expect("bundled updater message")
 }
 
 pub(crate) fn about(key: &str) -> &'static str {
-    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
-    TEXT.get_or_init(|| messages!("about"))["about"][key]
+    catalog!("about")["about"][key]
         .as_str()
         .expect("bundled About message")
 }
 
 pub fn menu(key: &str) -> &'static str {
-    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
     key.split('.')
-        .fold(
-            &TEXT.get_or_init(|| messages!("menu"))["menu"],
-            |node, part| &node[part],
-        )
+        .fold(&catalog!("menu")["menu"], |node, part| &node[part])
         .as_str()
         .expect("bundled menu message")
 }
@@ -178,8 +165,7 @@ pub fn graph_count(key: &str, count: usize) -> String {
 }
 
 fn status_messages() -> &'static serde_json::Value {
-    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    &TEXT.get_or_init(|| messages!("status"))["status"]
+    &catalog!("status")["status"]
 }
 
 pub(crate) fn status_message(key: &str) -> &'static str {
@@ -195,8 +181,7 @@ pub fn sync(key: &str) -> &'static str {
 }
 
 fn commit_messages() -> &'static serde_json::Value {
-    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    &TEXT.get_or_init(|| messages!("commits"))["commits"]
+    &catalog!("commits")["commits"]
 }
 
 pub fn commit_message(section: &str, key: &str) -> &'static str {
@@ -206,15 +191,13 @@ pub fn commit_message(section: &str, key: &str) -> &'static str {
 }
 
 pub fn tag_label(key: &str) -> &'static str {
-    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    TEXT.get_or_init(|| messages!("repo"))["repo"]["tags"][key]
+    catalog!("repo")["repo"]["tags"][key]
         .as_str()
         .expect("bundled tag message")
 }
 
 pub fn tag_message(section: &str, key: &str) -> &'static str {
-    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    TEXT.get_or_init(|| messages!("repo"))["repo"]["tags"][section][key]
+    catalog!("repo")["repo"]["tags"][section][key]
         .as_str()
         .expect("bundled tag message")
 }
@@ -224,8 +207,7 @@ pub fn tag_delete(key: &str) -> &'static str {
 }
 
 pub fn reflog(key: &str) -> &'static str {
-    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    TEXT.get_or_init(|| messages!("repo"))["repo"]["reflog"][key]
+    catalog!("repo")["repo"]["reflog"][key]
         .as_str()
         .expect("bundled reflog message")
 }
@@ -248,15 +230,13 @@ pub fn reflog_action(action: &str) -> &'static str {
         "clone" => "clone",
         _ => "other",
     };
-    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    TEXT.get_or_init(|| messages!("repo"))["repo"]["reflog"]["actions"][key]
+    catalog!("repo")["repo"]["reflog"]["actions"][key]
         .as_str()
         .expect("bundled reflog action")
 }
 
 pub fn sidebar(key: &str) -> &'static str {
-    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    TEXT.get_or_init(|| messages!("app"))["app"]["sidebar"][key]
+    catalog!("app")["app"]["sidebar"][key]
         .as_str()
         .expect("bundled sidebar message")
 }
@@ -268,8 +248,7 @@ pub fn sync_dialog(key: &str) -> &'static str {
 }
 
 fn common_messages() -> &'static serde_json::Value {
-    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    &TEXT.get_or_init(|| messages!("common"))["common"]
+    &catalog!("common")["common"]
 }
 
 pub(crate) fn common(key: &str) -> &'static str {
@@ -293,8 +272,7 @@ pub fn auth_prompt(key: &str) -> &'static str {
 }
 
 pub fn health(key: &str) -> &'static str {
-    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    let root = &TEXT.get_or_init(|| messages!("health"))["health"];
+    let root = &catalog!("health")["health"];
     key.split('.')
         .fold(root, |node, part| &node[part])
         .as_str()
@@ -302,22 +280,19 @@ pub fn health(key: &str) -> &'static str {
 }
 
 pub fn workbench(key: &str) -> &'static str {
-    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    TEXT.get_or_init(|| messages!("app"))["app"]["workbench"][key]
+    catalog!("app")["app"]["workbench"][key]
         .as_str()
         .expect("bundled workbench message")
 }
 
 pub fn changes(section: &str, key: &str) -> &'static str {
-    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    TEXT.get_or_init(|| messages!("changes"))["changes"][section][key]
+    catalog!("changes")["changes"][section][key]
         .as_str()
         .expect("bundled Changes message")
 }
 
 fn diff_messages() -> &'static serde_json::Value {
-    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    &TEXT.get_or_init(|| messages!("diff"))["diff"]
+    &catalog!("diff")["diff"]
 }
 
 pub fn diff_preview(key: &str) -> &'static str {
@@ -339,29 +314,25 @@ pub fn diff_file(key: &str) -> &'static str {
 }
 
 pub fn repo_blame(key: &str) -> &'static str {
-    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    TEXT.get_or_init(|| messages!("repo"))["repo"]["blame"][key]
+    catalog!("repo")["repo"]["blame"][key]
         .as_str()
         .expect("bundled blame message")
 }
 
 pub(crate) fn hooks(key: &str) -> &'static str {
-    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
-    TEXT.get_or_init(|| messages!("repo"))["repo"]["hooks"][key]
+    catalog!("repo")["repo"]["hooks"][key]
         .as_str()
         .expect("bundled Git hooks message")
 }
 
 pub(crate) fn worktrees(key: &str) -> &'static str {
-    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
-    TEXT.get_or_init(|| messages!("repo"))["repo"]["worktrees"][key]
+    catalog!("repo")["repo"]["worktrees"][key]
         .as_str()
         .expect("bundled worktree message")
 }
 
 pub(crate) fn submodule(section: &str, key: &str) -> &'static str {
-    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
-    let root = &TEXT.get_or_init(|| messages!("submodules"))["submodules"];
+    let root = &catalog!("submodules")["submodules"];
     let value = if section.is_empty() {
         &root[key]
     } else {
@@ -371,22 +342,19 @@ pub(crate) fn submodule(section: &str, key: &str) -> &'static str {
 }
 
 pub(crate) fn lfs(key: &str) -> &'static str {
-    static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
-    TEXT.get_or_init(|| messages!("repo"))["repo"]["lfs"][key]
+    catalog!("repo")["repo"]["lfs"][key]
         .as_str()
         .expect("bundled Git LFS message")
 }
 
 pub fn gitignore(key: &str) -> &'static str {
-    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    TEXT.get_or_init(|| messages!("repo"))["repo"]["gitignore"][key]
+    catalog!("repo")["repo"]["gitignore"][key]
         .as_str()
         .expect("bundled Gitignore editor message")
 }
 
 pub fn conflicts(key: &str) -> &'static str {
-    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    let root = &TEXT.get_or_init(|| messages!("conflicts"))["conflicts"];
+    let root = &catalog!("conflicts")["conflicts"];
     key.split('.')
         .fold(root, |entry, part| &entry[part])
         .as_str()
@@ -394,8 +362,7 @@ pub fn conflicts(key: &str) -> &'static str {
 }
 
 pub fn ai_preview(key: &str) -> &'static str {
-    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    TEXT.get_or_init(|| messages!("ai"))["ai"]["preview"][key]
+    catalog!("ai")["ai"]["preview"][key]
         .as_str()
         .expect("bundled AI preview message")
 }
@@ -427,14 +394,11 @@ pub fn matches_search_prefix(name: &str, query: &[u16]) -> bool {
 }
 
 pub fn app_error(error: &gitwave_core::domain::error::AppError) -> String {
-    static ERRORS: std::sync::OnceLock<[serde_json::Value; 3]> = std::sync::OnceLock::new();
-    let catalogs = ERRORS.get_or_init(|| {
-        [
-            messages!("errors-git"),
-            messages!("errors-usecases"),
-            messages!("errors-infra"),
-        ]
-    });
+    let catalogs = [
+        catalog!("errors-git"),
+        catalog!("errors-usecases"),
+        catalog!("errors-infra"),
+    ];
     let template = catalogs.iter().find_map(|catalog| {
         error
             .code()

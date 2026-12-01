@@ -3,9 +3,9 @@ use crate::history::icon;
 use chrono::{DateTime, Local};
 use gitwave_core::domain::history::{CommitDetails, CommitRef, CommitRefKind};
 use gpui_kit::{component::tooltip::Tooltip, prelude::*, *};
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
 
-static STORED_LANGUAGE: OnceLock<Option<&'static str>> = OnceLock::new();
+static STORED_LANGUAGE: RwLock<Option<&'static str>> = RwLock::new(None);
 
 pub(crate) fn prefers_chinese(language: Option<&str>, system_chinese: bool) -> bool {
     match language {
@@ -16,11 +16,14 @@ pub(crate) fn prefers_chinese(language: Option<&str>, system_chinese: bool) -> b
 }
 
 pub(crate) fn use_stored_ui_language(language: Option<&str>) {
-    let _ = STORED_LANGUAGE.set(match language {
+    let value = match language {
         Some("zh-CN") => Some("zh-CN"),
         Some("en") => Some("en"),
         _ => None,
-    });
+    };
+    *STORED_LANGUAGE
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = value;
 }
 
 pub(crate) fn chinese_ui() -> bool {
@@ -38,7 +41,10 @@ pub(crate) fn chinese_ui() -> bool {
             })
             .unwrap_or(false)
     });
-    prefers_chinese(STORED_LANGUAGE.get().copied().flatten(), system)
+    let stored = *STORED_LANGUAGE
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    prefers_chinese(stored, system)
 }
 
 pub fn header(
