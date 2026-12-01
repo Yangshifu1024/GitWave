@@ -3923,3 +3923,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 Changes，点已暂存的 `.gitmodules`。再按 Ctrl+A。没有点 Unstage，也没有点 Unstage All。
 
 结果：按键之前只有 `.gitmodules` 是 (223, 237, 248)，蓝色从 y325 到 y356。按 Ctrl+A 之后，`.gitmodules` 和 `vendor/replay` 都是这个底色，蓝色从 y325 到 y388。未跟踪的 `.gitattributes` 仍是白的。差异没有跟着换，仍是 `.gitmodules`，STAGED +3 -0，三行新增是 `[submodule "vendor/replay"]`、`path = vendor/replay`、`url = file:///tmp/gw-sub-src`。两行旁边仍是 A，还在暂存区。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-changes-ctrl-a/before.png` 和 `all.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百八十八步 · Shift+F10 打开未跟踪文件的菜单
+
+场景：Linux 上点 Changes，点未跟踪的 `.gitattributes`。再按 Shift+F10。没有点 Discard changes…，也没有点 Add to .gitignore…。
+
+结果：按键之前没有菜单。差异是 `.gitattributes`，UNSTAGED +0 -0。按 Shift+F10 之后，菜单标题是 `.gitattributes`，下面是红色的 Discard changes… 和 Add to .gitignore…。红色文字在 y227 到 y238。文件仍是 0 字节。已暂存的 `.gitmodules` 和 `vendor/replay` 还在。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-changes-shift-f10/before.png` 和 `menu.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
