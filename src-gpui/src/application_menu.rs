@@ -494,7 +494,8 @@ impl Command {
             .text_color(rgb(ink).opacity(if self.enabled { 1. } else { 0.5 }))
             .when(label.is_ascii(), |row| {
                 row.when_some(fonts::application_menu_sans(window, cx), |row, font| {
-                    row.font(font)
+                    // Compensate for the WebKit Linux advance rounding at 14px.
+                    row.font(font).text_size(px(14.2))
                 })
             })
             .child(Icon::new(self.icon).with_size(px(14.)).flex_none())

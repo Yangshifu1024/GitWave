@@ -4786,3 +4786,11 @@ File 分隔线改为 1 px 高，使用与 Tauri 一致的细边框色及两侧�
 默认浅色双端回放确认点击分隔线前后和底部留白均保持菜单打开。Tab 后连续按三次 Up 再按 Enter，方向键跳过分隔线并打开 About。Escape 关闭、鼠标点击 Settings、GPUI 四菜单悬停切换和快速重开也通过。后续继续核对 Branch 英文弹层宽度及 Shift+Tab 的基准差异。
 
 Linux `make check`、GPUI 调试构建、格式检查、Clippy 和 130 项 GPUI 测试通过。
+
+## 第七百一十七步 · Branch 英文弹层宽度
+
+Linux 默认拉丁字体的应用菜单行使用 14.2 px 补偿 WebKit 和 GPUI 的文字宽度差。默认英文的 Branch 弹层从 251 px 调整到 253 px，和 Tauri v0.12.2 一致。最长一行的文字像素宽度由 192 px 增至 194 px，Tauri 为 195 px。这轮两端弹层左缘分别为 Tauri x=217、GPUI x=218。[截图](linux-branch-menu-english-width/comparison.png) · [坐标与回放](linux-branch-menu-english-width/result.json)
+
+默认简体中文的 Branch 宽度仍为 Tauri 208 px、GPUI 209 px，GPUI 只有 ASCII 的 PR 字样像素发生变化。显式使用 DejaVu Sans 时，GPUI 的 File 和 Branch 截图裁区逐像素一致，双端 Branch 仍为 273 px。默认英文 File 保持 178 px，分隔线和 Exit 行的坐标、点击和方向键回放均通过。四个应用菜单的悬停切换、关闭、快速重开和 Settings 派发也通过。
+
+Linux `make check`、GPUI 调试构建、格式检查、Clippy 和 130 项 GPUI 测试通过。
