@@ -3509,3 +3509,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：空的字体或字号会删掉 `appearance` 里的那一行。下次启动仍会读 `webview-preferences.json`，缺的键会被当成从没设置过，再把导出里的旧值抄回来。
 
 结果：清空时把键记进 `appearance_cleared`。同一份导出再导入，已清空的 `gitwave-font-sans-size` 仍是空的，没清过的 `gitwave-font-mono` 留在原来的值。关掉数据库再打开，导入仍然不写回。从没设置过的 `gitwave-font-sans` 仍会补上。之后重新写入 14，清空标记被删掉，再导入也不会覆盖 14。单测 `a_cleared_font_is_not_restored_from_the_webview_export` 通过。没有点 Check for updates，没有改回放仓库，也没有回复 Bugbot。
+
+## 第五百一十九步 · 命令面板可以 Ask AI，没有提供商时只报错
+
+场景：原版命令面板在查询不为空时可以 Ask AI。模型只提议白名单动作；创建分支、切换分支、建标签、贮藏和获取要再点确认才执行。Linux 上按 Ctrl+K，键入 `explain seed`，点 Ask AI。没有配置提供商，也没有点确认。
+
+结果：查询旁出现 Ask AI。点下去之后，红色文字是 No AI provider is configured for this workspace。没有意图卡片，所以没有点 Run 或 Confirm。截图在 `linux-palette/ask-ready.png` 和 `ask-no-provider.png`。需要确认的动作在没点确认时不会执行，单测 `a_mutating_palette_action_does_not_run_until_it_is_confirmed` 通过。工作区档案仍是 `{"prompt_templates":{}}`，仓库覆盖仍是 NULL。回放仓库 HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是原来的三行。没有点 Check for updates，没有回复 Bugbot。

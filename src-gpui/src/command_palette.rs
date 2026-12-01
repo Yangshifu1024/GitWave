@@ -147,6 +147,14 @@ enum Row {
     Commit(String),
 }
 
+#[derive(Clone)]
+struct Intent {
+    action: String,
+    params: serde_json::Value,
+    explanation: String,
+    requires_confirm: bool,
+}
+
 pub(crate) struct Palette {
     owner: WeakEntity<Workbench>,
     repo: Option<WeakEntity<RepoView>>,
@@ -155,6 +163,10 @@ pub(crate) struct Palette {
     selected: Option<Row>,
     scroll: ScrollHandle,
     closed: bool,
+    intent: Option<Intent>,
+    intent_error: Option<String>,
+    asking: bool,
+    ask_generation: u64,
 }
 
 impl Palette {
@@ -185,6 +197,10 @@ impl Palette {
                         .trim_matches(locale::web_whitespace)
                         .to_owned();
                     palette.selected = None;
+                    palette.intent = None;
+                    palette.intent_error = None;
+                    palette.asking = false;
+                    palette.ask_generation = palette.ask_generation.wrapping_add(1);
                     palette.scroll.set_offset(point(px(0.), px(0.)));
                     palette
                         .matches
@@ -202,6 +218,10 @@ impl Palette {
             selected: None,
             scroll: ScrollHandle::new(),
             closed: false,
+            intent: None,
+            intent_error: None,
+            asking: false,
+            ask_generation: 0,
         }
     }
 
@@ -319,8 +339,250 @@ impl Palette {
     pub(crate) fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.closed {
             self.closed = true;
+            self.ask_generation = self.ask_generation.wrapping_add(1);
             window.close_dialog(cx);
         }
+    }
+
+    fn ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.asking || self.closed {
+            return;
+        }
+        let query = self.matches.read(cx).query.clone();
+        if query.trim().is_empty() {
+            return;
+        }
+        let Some(target) = self
+            .repo
+            .as_ref()
+            .and_then(WeakEntity::upgrade)
+            .and_then(|repo| repo.read(cx).active_target())
+        else {
+            self.intent_error = Some(locale::palette("noWorkspace").to_owned());
+            cx.notify();
+            return;
+        };
+        let runtime = match crate::native_runtime::runtime() {
+            Ok(runtime) => runtime,
+            Err(error) => {
+                self.intent_error = Some(error.to_string());
+                cx.notify();
+                return;
+            }
+        };
+        self.asking = true;
+        self.intent = None;
+        self.intent_error = None;
+        self.ask_generation = self.ask_generation.wrapping_add(1);
+        let generation = self.ask_generation;
+        let response = runtime.spawn(async move {
+            gitwave_core::application::use_cases::ai_palette_intent(
+                &target.core,
+                target.workspace,
+                query,
+            )
+            .await
+            .map_err(|error| locale::app_error(&error))
+        });
+        cx.spawn_in(window, async move |palette, cx| {
+            let result = response.await;
+            _ = palette.update(cx, |palette, cx| {
+                if palette.ask_generation != generation || palette.closed {
+                    return;
+                }
+                palette.asking = false;
+                match result {
+                    Ok(Ok(intent)) => {
+                        palette.intent = Some(Intent {
+                            action: intent.action,
+                            params: intent.params,
+                            explanation: intent.explanation,
+                            requires_confirm: intent.requires_confirm,
+                        });
+                    }
+                    Ok(Err(error)) => palette.intent_error = Some(error),
+                    Err(error) => palette.intent_error = Some(error.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn execute(&mut self, confirmed: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(intent) = self.intent.clone() else {
+            return;
+        };
+        if !may_run(intent.requires_confirm, confirmed) {
+            return;
+        }
+        let Some(repo) = self.repo.as_ref().and_then(WeakEntity::upgrade) else {
+            return;
+        };
+        match intent.action.as_str() {
+            "locate_commit" => {
+                let sha = param_text(&intent.params, "sha");
+                self.close(window, cx);
+                repo.update(cx, |repo, cx| repo.locate(sha, cx));
+            }
+            "explain_commit" => {
+                let sha = param_text(&intent.params, "sha");
+                let Some(target) = repo.read(cx).active_target() else {
+                    return;
+                };
+                self.close(window, cx);
+                crate::commit_explain::explain(target, sha, String::new(), window, cx);
+            }
+            "none" => {
+                let text = if intent.explanation.is_empty() {
+                    locale::palette("noMatch").to_owned()
+                } else {
+                    intent.explanation
+                };
+                self.close(window, cx);
+                status::inform(text, cx);
+            }
+            "fetch_remotes" => {
+                self.close(window, cx);
+                repo.update(cx, |repo, cx| repo.fetch(window, cx));
+            }
+            "checkout_branch" if repo.read(cx).working_copy_change_count() > 0 => {
+                self.intent_error = Some(
+                    locale::label(
+                        "Resolve or stash working copy changes before switching branches.",
+                        "切换分支前先处理或贮藏工作区改动。",
+                    )
+                    .to_owned(),
+                );
+                cx.notify();
+            }
+            "create_branch" | "checkout_branch" | "create_tag" | "stash_changes" => {
+                self.run_git(intent, repo, window, cx);
+            }
+            _ => {}
+        }
+    }
+
+    fn run_git(
+        &mut self,
+        intent: Intent,
+        repo: Entity<RepoView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.asking {
+            return;
+        }
+        let Some(target) = repo.read(cx).active_target() else {
+            return;
+        };
+        self.asking = true;
+        self.intent_error = None;
+        self.ask_generation = self.ask_generation.wrapping_add(1);
+        let generation = self.ask_generation;
+        let action = intent.action.clone();
+        let git_action = action.clone();
+        let done = cx
+            .background_executor()
+            .spawn(async move { apply_palette_git(&target, &git_action, &intent.params) });
+        cx.spawn_in(window, async move |palette, cx| {
+            let result = done.await;
+            _ = cx.update(|window, cx| {
+                _ = palette.update(cx, |palette, cx| {
+                    if palette.ask_generation != generation || palette.closed {
+                        return;
+                    }
+                    palette.asking = false;
+                    match result {
+                        Ok(message) => {
+                            repo.update(cx, |repo, cx| repo.workspace_refreshed(cx));
+                            if action == "create_tag" {
+                                repo.update(cx, |repo, cx| repo.refresh_tags(cx));
+                            }
+                            palette.close(window, cx);
+                            status::inform(message, cx);
+                        }
+                        Err(error) => {
+                            palette.intent_error = Some(error);
+                            cx.notify();
+                        }
+                    }
+                });
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn intent_card(&self, intent: Intent, cx: &Context<Self>) -> impl IntoElement {
+        let title = locale::palette(&format!("action.{}", intent.action));
+        let details = intent
+            .params
+            .as_object()
+            .map(|object| {
+                object
+                    .iter()
+                    .filter_map(|(key, value)| value.as_str().map(|text| format!("{key}: {text}")))
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            })
+            .unwrap_or_default();
+        let explanation = if intent.explanation.is_empty() {
+            locale::palette("runAction").to_owned()
+        } else {
+            intent.explanation.clone()
+        };
+        let run_label = if intent.requires_confirm {
+            locale::common("confirm")
+        } else {
+            locale::palette("run")
+        };
+        div()
+            .id("palette-intent")
+            .flex()
+            .flex_col()
+            .gap_1()
+            .p_2()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(rgb(crate::palette::border()))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(title)
+                    .when(intent.requires_confirm, |row| {
+                        row.child(locale::palette("needsConfirmation"))
+                    }),
+            )
+            .child(explanation)
+            .when(!details.is_empty(), |card| card.child(details))
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .child(ui::button(
+                        cx,
+                        locale::common("cancel"),
+                        !self.asking,
+                        cx.listener(|palette, _, _, cx| {
+                            palette.intent = None;
+                            cx.notify();
+                        }),
+                    ))
+                    .child(ui::primary(
+                        cx,
+                        ui::button(
+                            cx,
+                            run_label,
+                            !self.asking,
+                            cx.listener(|palette, _, window, cx| palette.execute(true, window, cx)),
+                        ),
+                    )),
+            )
     }
 
     fn row(
@@ -400,6 +662,8 @@ impl Render for Palette {
                 cx,
             ));
         }
+        let query = matches.query.clone();
+        let ask = !query.trim().is_empty();
         div()
             .id("command-palette")
             .key_context(CONTEXT)
@@ -410,11 +674,49 @@ impl Render for Palette {
             .flex_col()
             .gap_2()
             .child(
-                Input::new(&self.input)
-                    .role(Role::SearchInput)
-                    .aria_label(locale::palette("placeholder"))
-                    .prefix(icon("search", 14.)),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div().flex_1().min_w_0().child(
+                            Input::new(&self.input)
+                                .role(Role::SearchInput)
+                                .aria_label(locale::palette("placeholder"))
+                                .prefix(icon("search", 14.)),
+                        ),
+                    )
+                    .when(ask, |row| {
+                        row.child(ui::primary(
+                            cx,
+                            ui::button(
+                                cx,
+                                if self.asking {
+                                    locale::palette("thinking")
+                                } else {
+                                    locale::palette("askAi")
+                                },
+                                !self.asking,
+                                cx.listener(|palette, _, window, cx| palette.ask(window, cx)),
+                            ),
+                        ))
+                    }),
             )
+            .when(self.asking, |column| {
+                column.child(locale::palette("interpreting"))
+            })
+            .when_some(self.intent.clone(), |column, intent| {
+                column.child(self.intent_card(intent, cx))
+            })
+            .when_some(self.intent_error.clone(), |column, error| {
+                column.child(
+                    div()
+                        .id("palette-intent-error")
+                        .text_size(px(12.))
+                        .text_color(rgb(0xff383c))
+                        .child(error),
+                )
+            })
             .child(list)
             .when(matches.busy, |div| {
                 div.child(locale::palette("searchingCommits"))
@@ -463,9 +765,80 @@ impl Render for Palette {
     }
 }
 
+fn may_run(requires_confirm: bool, confirmed: bool) -> bool {
+    !requires_confirm || confirmed
+}
+
+fn param_text(params: &serde_json::Value, key: &str) -> String {
+    params
+        .get(key)
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_owned()
+}
+
+fn apply_palette_git(
+    target: &crate::history::Repository,
+    action: &str,
+    params: &serde_json::Value,
+) -> Result<String, String> {
+    let core = &target.core;
+    let workspace = target.workspace.as_str();
+    let name = param_text(params, "name");
+    match action {
+        "create_branch" => {
+            let from = {
+                let given = param_text(params, "from");
+                if given.is_empty() {
+                    gitwave_core::application::use_cases::get_working_copy(core, workspace)
+                        .map(|copy| copy.sha)
+                        .map_err(|error| locale::app_error(&error))?
+                } else {
+                    given
+                }
+            };
+            if from.is_empty() {
+                return Err(locale::palette("noBaseCommit").to_owned());
+            }
+            gitwave_core::application::use_cases::create_branch(core, workspace, &name, &from)
+                .map(|_| locale::status_message("createdBranch").replace("{{name}}", &name))
+                .map_err(|error| locale::app_error(&error))
+        }
+        "checkout_branch" => {
+            gitwave_core::application::use_cases::checkout_branch(core, workspace, &name, false)
+                .map(|_| locale::status_message("checkedOut").replace("{{name}}", &name))
+                .map_err(|error| locale::app_error(&error))
+        }
+        "create_tag" => {
+            let sha = param_text(params, "sha");
+            let target_oid = (!sha.is_empty()).then_some(sha);
+            gitwave_core::application::use_cases::create_tag(
+                core, workspace, &name, target_oid, None,
+            )
+            .map(|_| locale::status_message("createdTag").replace("{{name}}", &name))
+            .map_err(|error| locale::app_error(&error))
+        }
+        "stash_changes" => {
+            let message = param_text(params, "message");
+            let message = (!message.is_empty()).then_some(message);
+            gitwave_core::application::use_cases::save_stash(
+                core,
+                workspace,
+                Some(&target.repo),
+                message,
+                true,
+            )
+            .map(|_| locale::status_message("changesStashed").to_owned())
+            .map_err(|error| locale::app_error(&error))
+        }
+        _ => Err(locale::palette("noMatch").to_owned()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::palette_key;
+    use super::{may_run, palette_key};
 
     #[test]
     fn the_palette_shortcut_uses_the_platform_modifier() {
@@ -476,6 +849,14 @@ mod tests {
         assert_eq!(palette_key(Some("Mod+Alt+K"), true), "cmd-alt-k");
         assert_eq!(palette_key(Some("Mod+Alt+K"), false), "ctrl-alt-k");
         assert_eq!(palette_key(Some("Delete"), true), "cmd-k");
+    }
+
+    #[test]
+    fn a_mutating_palette_action_does_not_run_until_it_is_confirmed() {
+        assert!(may_run(false, false));
+        assert!(may_run(false, true));
+        assert!(!may_run(true, false));
+        assert!(may_run(true, true));
     }
 
     #[test]
