@@ -419,7 +419,7 @@ impl Render for Panel {
                                                     rgb(crate::palette::panel())
                                                 })
                                                 .border_1()
-                                                .border_color(rgb(0xc7c7cb))
+                                                .border_color(rgb(crate::palette::border_default()))
                                                 .when(checked, |d| {
                                                     d.child(crate::history::icon("check", 10.))
                                                 })

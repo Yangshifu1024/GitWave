@@ -2327,3 +2327,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：临时把 `README.md` 从一行 `seed` 改成再加一行 `extra`。点 Changes，请求点 (100, 129)，再点 `README.md`，请求点 (300, 200)，再点 Stage selected changes，请求点 (620, 136)。对话框里有两个未勾选的方框，分别对着 `seed` 和 `+extra`。没有点 Apply whole hunk，也没有点 Apply selected lines。截完后执行 `git checkout -- README.md`。网页这一处是系统复选框。预览原来把未勾选的底色写成 `#f8f8f8`，这就是未设置调色板时的面板色。边框 `#c7c7cb` 没有改。
 
 结果：两个方框（290,421）–（310,446）的 160 个像素从 `#f8f8f8` 变成 Tide `#f4f6f8`。Tide 整窗的 `#f8f8f8` 从 162 变成 2，剩下的不在方框里。未设置调色板时这一带仍是 160 个 `#f8f8f8`。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-partial/tide-before.png) · [Tide](linux-tide-partial/tide-after.png) · [未设置改之前](linux-tide-partial/native-before.png) · [未设置](linux-tide-partial/native-after.png)
+
+## 第三百二十二步 · 浅色 Tide 的逐行暂存复选框边
+
+场景：仍临时把 `README.md` 加上一行 `extra`，再打开 Stage selected changes。请求点仍是 Changes (100, 129)、`README.md` (300, 200)、按钮 (620, 136)。没有点 Apply whole hunk，也没有点 Apply selected lines。截完后执行 `git checkout -- README.md`。其它复选框的未选中边是默认边。这一对方框原来是 `#c7c7cb`。网页这一处是系统复选框，没有单独的边色。
+
+结果：边（296,420）–（307,447）的 32 个像素从 `#c7c7cb` 变成 Tide `#c5cdd4`，未设置调色板时变成 `#cbcbcf`。整窗原来的 `#c7c7cb` 从 32 变成 0。方框内部仍是上一步的面板色。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-partial-border/tide-before.png) · [Tide](linux-tide-partial-border/tide-after.png) · [未设置改之前](linux-tide-partial-border/native-before.png) · [未设置](linux-tide-partial-border/native-after.png)
