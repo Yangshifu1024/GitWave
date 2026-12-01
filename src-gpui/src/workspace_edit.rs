@@ -8,8 +8,9 @@ use gitwave_core::{
     },
 };
 use gpui_kit::{
+    assets::IconName,
     component::{
-        Sizable, WindowExt,
+        Icon, Sizable, WindowExt,
         button::{Button, ButtonVariants},
         input::{Copy, Cut, Input, InputEvent, InputState, Paste, Redo, SelectAll, Undo},
         menu::{DropdownMenu, PopupMenuItem},
@@ -205,21 +206,23 @@ pub(crate) fn file_menu(focus: &FocusHandle) -> impl IntoElement + use<> {
             menu.action_context(focus.clone())
                 .item(
                     PopupMenuItem::new(locale::menu("file.settings.label"))
+                        .icon(Icon::new(IconName::Settings).with_size(px(14.)))
                         .action(Box::new(crate::settings::Open)),
                 )
                 .item(
                     PopupMenuItem::new(locale::menu("file.about.label"))
+                        .icon(Icon::new(IconName::Info).with_size(px(14.)))
                         .action(Box::new(crate::about::Open)),
                 )
                 .item(
                     PopupMenuItem::new(locale::menu("file.checkUpdates.label"))
-                        .icon(gpui_kit::assets::IconName::RefreshCw)
+                        .icon(Icon::new(IconName::RefreshCw).with_size(px(14.)))
                         .action(Box::new(crate::update_check::Check)),
                 )
                 .separator()
                 .item(
                     PopupMenuItem::new(locale::menu("file.quit.label"))
-                        .icon(gpui_kit::assets::IconName::Power)
+                        .icon(Icon::new(IconName::Power).with_size(px(14.)))
                         .action(Box::new(crate::quit_confirm::Request)),
                 )
         })
@@ -234,28 +237,37 @@ pub(crate) fn menu(focus: &FocusHandle, has_workspace: bool) -> impl IntoElement
         .label(menu_title())
         .dropdown_menu(move |menu, _, _| {
             menu.action_context(focus.clone())
-                .item(PopupMenuItem::new(create_label()).action(Box::new(NewWorkspace)))
+                .item(
+                    PopupMenuItem::new(create_label())
+                        .icon(Icon::new(IconName::FolderPlus).with_size(px(14.)))
+                        .action(Box::new(NewWorkspace)),
+                )
                 .item(
                     PopupMenuItem::new(locale::menu("workspace.rename.label"))
+                        .icon(Icon::new(IconName::Pencil).with_size(px(14.)))
                         .action(Box::new(RenameWorkspace))
                         .disabled(!has_workspace),
                 )
                 .item(
                     PopupMenuItem::new(locale::menu("workspace.ai.label"))
+                        .icon(Icon::new(IconName::Sparkles).with_size(px(14.)))
                         .action(Box::new(OpenWorkspaceAi))
                         .disabled(!has_workspace),
                 )
                 .item(
                     PopupMenuItem::new(locale::menu("workspace.export.label"))
+                        .icon(Icon::new(IconName::ArrowUpFromLine).with_size(px(14.)))
                         .action(Box::new(ExportWorkspace))
                         .disabled(!has_workspace),
                 )
                 .item(
                     PopupMenuItem::new(locale::menu("workspace.import.label"))
+                        .icon(Icon::new(IconName::ArrowDownToLine).with_size(px(14.)))
                         .action(Box::new(ImportWorkspace)),
                 )
                 .item(
                     PopupMenuItem::new(locale::menu("workspace.delete.label"))
+                        .icon(Icon::new(IconName::Trash).with_size(px(14.)))
                         .action(Box::new(DeleteWorkspace))
                         .disabled(!has_workspace),
                 )

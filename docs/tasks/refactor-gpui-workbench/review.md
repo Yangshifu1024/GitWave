@@ -4630,3 +4630,11 @@ Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试
 标题按钮直接使用 GPUI Kit 传入的菜单打开状态来计算字色。展开时在按钮首次绘制就选用主文字色，关闭时恢复次文字色。Linux X11 回放在首次捕获到菜单完整可见的画面时取样，期间指针仍在标题按钮上。默认浅色、浅色 Tide 和默认深色均达到主文字色取样范围，移动指针前后字色一致。Tauri 截图中的最实色字形像素与 GPUI 相差 4 个 RGB 等级。[原版开启](linux-repository-menu-opening-text/native-blue-tauri-open.png) · [GPUI 默认](linux-repository-menu-opening-text/native-blue-gpui-open.png) · [GPUI Tide](linux-repository-menu-opening-text/tide-gpui-open.png) · [GPUI 深色](linux-repository-menu-opening-text/dark-native-blue-gpui-open.png) · [取样记录](linux-repository-menu-opening-text/result.json)
 
 上下留白点击、Esc 与外部点击关闭、Enter 重开、禁用中跳过 Fetch 和认证重试均通过。Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试通过。
+
+## 第六百九十八步 · File、Workspace 和 Branch 菜单图标
+
+按 Tauri v0.12.2 基准为三个 GPUI 菜单的 15 项操作配上 14 px 图标。静态复核确认 14 种图标的 SVG 路径一致，菜单排序、禁用条件与 Settings 快捷键均保持原有行为。[Tauri File](linux-app-menu-icons/tauri-file-menu.png) · [GPUI File](linux-app-menu-icons/gpui-file-menu.png) · [Tauri Workspace](linux-app-menu-icons/tauri-workspace-menu.png) · [GPUI Workspace](linux-app-menu-icons/gpui-workspace-menu.png)
+
+Linux X11 双端回放打开了 About，并验证无 Workspace 时禁用 Workspace AI、选中不同 Workspace 后直接进入 AI 设置，以及使用快捷键进入 General。GPUI 在 detached HEAD 时禁用 Branch 的全部五项操作，切回有分支的仓库后可打开本地 PR 预览。[GPUI Branch](linux-app-menu-icons/gpui-branch-detached.png) · [回放结果](linux-app-menu-icons/result.json)
+
+Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试通过。
