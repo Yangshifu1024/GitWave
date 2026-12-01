@@ -380,7 +380,7 @@ impl Messages {
                             .bordered(false)
                             .w_full()
                             .font(fonts::mono())
-                            .text_size(px(12.))
+                            .text_size(px(fonts::mono_px(12.)))
                             .text_color(rgb(crate::palette::text_muted()))
                             .line_height(px(16.)),
                     ),

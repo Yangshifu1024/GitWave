@@ -103,7 +103,7 @@ impl Render for Choice {
                             .min_w_0()
                             .truncate()
                             .font(fonts::mono())
-                            .text_size(px(12.))
+                            .text_size(px(fonts::mono_px(12.)))
                             .text_color(rgb(crate::palette::text_secondary()))
                             .child(value.clone()),
                     )

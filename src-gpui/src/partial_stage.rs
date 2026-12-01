@@ -389,8 +389,8 @@ impl Render for Panel {
                                     .items_center()
                                     .whitespace_nowrap()
                                     .font(crate::fonts::mono())
-                                    .text_size(px(12.))
-                                    .line_height(px(16.))
+                                    .text_size(px(crate::fonts::mono_px(12.)))
+                                    .line_height(px(crate::fonts::mono_px(16.)))
                                     .text_color(rgb(crate::palette::text_muted()))
                                     .h(px(16.))
                                     .when(change_line(line, raw), |row| {

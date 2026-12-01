@@ -438,7 +438,7 @@ impl Panel {
                             .flex_1()
                             .truncate()
                             .font(fonts::mono())
-                            .text_size(px(12.))
+                            .text_size(px(fonts::mono_px(12.)))
                             .child(hook.name.clone()),
                     )
                     .on_click(cx.listener(move |panel, _, window, cx| {
@@ -478,7 +478,7 @@ impl Panel {
             .child(
                 div()
                     .font(fonts::mono())
-                    .text_size(px(11.))
+                    .text_size(px(fonts::mono_px(11.)))
                     .text_color(rgb(crate::palette::text_muted()))
                     .child(locale::hooks("actualPath").replace("{{path}}", &path)),
             )
@@ -489,8 +489,8 @@ impl Panel {
                     .h(px(280.))
                     .w_full()
                     .font(fonts::mono())
-                    .text_size(px(12.))
-                    .line_height(px(20.)),
+                    .text_size(px(fonts::mono_px(12.)))
+                    .line_height(px(fonts::mono_px(20.))),
             )
             .when(show_sample, |column| {
                 column.child(

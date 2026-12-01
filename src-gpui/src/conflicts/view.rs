@@ -270,7 +270,8 @@ impl Panel {
             input.update(cx, |input, cx| {
                 input.focus(window, cx);
                 input.set_selected_range(hunk.selection.clone(), cx);
-                let top = hunk.line as f64 * EDITOR_LINE_HEIGHT - EDITOR_TOP_PADDING;
+                let top = hunk.line as f64 * fonts::mono_px(EDITOR_LINE_HEIGHT as f32) as f64
+                    - EDITOR_TOP_PADDING;
                 input.set_scroll_y_f64(-top.max(0.), cx);
             });
         }
@@ -509,8 +510,8 @@ impl Panel {
                                     .px(px(2.))
                                     .py(px(2.))
                                     .font(fonts::mono())
-                                    .text_size(px(12.))
-                                    .line_height(px(EDITOR_LINE_HEIGHT as f32)),
+                                    .text_size(px(fonts::mono_px(12.)))
+                                    .line_height(px(fonts::mono_px(EDITOR_LINE_HEIGHT as f32))),
                             ),
                     )
                     .when_some(

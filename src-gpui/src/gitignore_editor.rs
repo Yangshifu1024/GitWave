@@ -306,8 +306,8 @@ impl Render for Editor {
                             .px(px(10.))
                             .py_2()
                             .font(fonts::mono())
-                            .text_size(px(14.))
-                            .line_height(px(20.))
+                            .text_size(px(fonts::mono_px(14.)))
+                            .line_height(px(fonts::mono_px(20.)))
                             .bg(rgb(crate::palette::elevated())),
                     )
                     .when(self.reading, |field| {

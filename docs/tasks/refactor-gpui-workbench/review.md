@@ -3497,3 +3497,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：原版 Appearance 可以改 UI 字体、字号和等宽字体，空着就回到默认。GPUI 以前只在启动时读这些档案。Linux 上打开 Settings → Appearance，在 Size 里键入 20 并回车，再清空。然后在 Mono font 里键入 `noto sans` 并回车，再清空。没有点 Check for updates。
 
 结果：字号 20 写入 `gitwave-font-sans-size`，窗口文字变高，History 标签的字形从大约 6px 变成 8px。清空后这一行消失，输入框回到占位的 16，字形也回到原来的高度。等宽字体写入 `gitwave-font-mono=noto sans`，清空后这一行也消失。空字号和非法字体不会留下档案。等宽字号这次没有单独的输入框，diff 和 blame 仍用各自原来的行高。截图在 `linux-fonts/before.png`、`size-20.png` 和 `cleared.png`。工作区档案仍是 `{"prompt_templates":{}}`，仓库覆盖仍是 NULL。回放仓库 HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是原来的三行。没有回复 Bugbot。
+
+## 第五百一十七步 · 等宽字号按 12px 基准立刻缩放
+
+场景：原版等宽字号默认 12，范围 10–20，按 `size/12` 缩放带有等宽字号的文字。GPUI 把字体名和字号排在同一行，避免字号框被对话框裁掉。Linux 上打开 Settings → Appearance，在 Mono font 右侧的 Size 里键入 20 并回车，关掉对话框，再打开并清空。没有点 Check for updates。
+
+结果：`gitwave-font-mono-size=20`。History 短 SHA 的字形从 6px 变成 10px，正好是 20/12。清空后这一行消失，字形回到 6px。界面字号那一行没有被改到。截图在 `linux-fonts/mono-size-field.png`、`mono-size-20.png` 和 `mono-size-cleared.png`。工作区档案仍是 `{"prompt_templates":{}}`，仓库覆盖仍是 NULL。回放仓库 HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是原来的三行。没有回复 Bugbot。

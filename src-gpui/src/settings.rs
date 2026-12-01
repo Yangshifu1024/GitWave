@@ -114,6 +114,12 @@ pub(crate) fn open(
         .appearance("gitwave-font-mono")
         .unwrap_or("")
         .to_owned();
+    let mono_size_value = layout
+        .read(cx)
+        .prefs
+        .appearance("gitwave-font-mono-size")
+        .unwrap_or("")
+        .to_owned();
     let sans_font = cx.new(|cx| {
         let mut input = InputState::new(window, cx).placeholder(text("appearance.uiFont"));
         input.set_value(sans_name, window, cx);
@@ -127,6 +133,11 @@ pub(crate) fn open(
     let mono_font = cx.new(|cx| {
         let mut input = InputState::new(window, cx).placeholder(text("appearance.monoFont"));
         input.set_value(mono_name, window, cx);
+        input
+    });
+    let mono_size = cx.new(|cx| {
+        let mut input = InputState::new(window, cx).placeholder("12");
+        input.set_value(mono_size_value, window, cx);
         input
     });
     let ssh = cx.new(|cx| ssh_keys::Panel::new(window, cx));
@@ -156,6 +167,7 @@ pub(crate) fn open(
             (&sans_font, "gitwave-font-sans"),
             (&sans_size, "gitwave-font-sans-size"),
             (&mono_font, "gitwave-font-mono"),
+            (&mono_size, "gitwave-font-mono-size"),
         ] {
             cx.subscribe_in(
                 field,
@@ -224,6 +236,7 @@ pub(crate) fn open(
             sans_font,
             sans_size,
             mono_font,
+            mono_size,
             auto_refresh,
             updates,
             focus,
@@ -371,6 +384,7 @@ struct Settings {
     sans_font: Entity<InputState>,
     sans_size: Entity<InputState>,
     mono_font: Entity<InputState>,
+    mono_size: Entity<InputState>,
     auto_refresh: Entity<auto_refresh::State>,
     updates: Entity<update_check::State>,
     focus: FocusHandle,
@@ -623,23 +637,41 @@ impl Settings {
                     )),
             )
             .child(section_heading(text("appearance.fonts")))
-            .child(hint_text(text("appearance.uiFont")))
+            .child(self.font_row(text("appearance.uiFont"), &self.sans_font, &self.sans_size))
+            .child(self.font_row(
+                text("appearance.monoFont"),
+                &self.mono_font,
+                &self.mono_size,
+            ))
+    }
+
+    fn font_row(
+        &self,
+        label: &'static str,
+        name: &Entity<InputState>,
+        size: &Entity<InputState>,
+    ) -> Div {
+        div()
+            .flex()
+            .items_end()
+            .gap_2()
             .child(
-                Input::new(&self.sans_font)
-                    .aria_label(text("appearance.uiFont"))
-                    .w(px(280.)),
+                div()
+                    .w(px(280.))
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(hint_text(label))
+                    .child(Input::new(name).aria_label(label)),
             )
-            .child(hint_text(text("appearance.size")))
             .child(
-                Input::new(&self.sans_size)
-                    .aria_label(text("appearance.size"))
-                    .w(px(80.)),
-            )
-            .child(hint_text(text("appearance.monoFont")))
-            .child(
-                Input::new(&self.mono_font)
-                    .aria_label(text("appearance.monoFont"))
-                    .w(px(280.)),
+                div()
+                    .w(px(72.))
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(hint_text(text("appearance.size")))
+                    .child(Input::new(size).aria_label(text("appearance.size"))),
             )
     }
 
@@ -648,6 +680,7 @@ impl Settings {
             "gitwave-font-sans" => self.sans_font.clone(),
             "gitwave-font-sans-size" => self.sans_size.clone(),
             "gitwave-font-mono" => self.mono_font.clone(),
+            "gitwave-font-mono-size" => self.mono_size.clone(),
             _ => return,
         };
         let raw = field.read(cx).value().to_string();
@@ -667,6 +700,15 @@ impl Settings {
                 .appearance(key)
                 .map(str::to_owned);
             crate::fonts::use_stored_mono(stored.as_deref());
+        }
+        if key == "gitwave-font-mono-size" {
+            let stored = self
+                .layout
+                .read(cx)
+                .prefs
+                .appearance(key)
+                .map(str::to_owned);
+            crate::fonts::use_stored_mono_size(stored.as_deref());
         }
         let after = self
             .layout

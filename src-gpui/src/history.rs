@@ -590,7 +590,7 @@ impl History {
                                 .w(rems(4.))
                                 .flex_none()
                                 .font(crate::fonts::mono())
-                                .text_size(px(11.))
+                                .text_size(px(crate::fonts::mono_px(11.)))
                                 .text_color(rgb(crate::palette::text_muted()))
                                 .child(short_sha),
                         )

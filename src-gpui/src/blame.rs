@@ -128,7 +128,7 @@ fn row(line: &BlameLine) -> Div {
         .flex()
         .items_center()
         .font(crate::fonts::mono())
-        .text_size(px(12.))
+        .text_size(px(crate::fonts::mono_px(12.)))
         .child(
             div()
                 .w(px(72.))

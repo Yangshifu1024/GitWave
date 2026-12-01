@@ -245,12 +245,12 @@ impl Patch {
             range
                 .map(|i| {
                     let row = div()
-                        .h(px(20.))
+                        .h(px(crate::fonts::mono_px(20.)))
                         .w_full()
                         .flex()
                         .items_center()
                         .font(crate::fonts::mono())
-                        .text_size(px(12.));
+                        .text_size(px(crate::fonts::mono_px(12.)));
                     match &rows[i] {
                         Row::Header(header) => row
                             .px_2()

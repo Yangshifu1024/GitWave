@@ -27,7 +27,32 @@ const BUNDLED_MONO: &str = "GitWave Roboto Mono";
 const SANS_FALLBACKS: [&str; 4] = ["system-ui", "Ubuntu", "Segoe UI", "sans-serif"];
 
 static STORED_MONO: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+static MONO_PX: std::sync::RwLock<f32> = std::sync::RwLock::new(12.);
 static FACE: std::sync::Mutex<Option<(String, Font)>> = std::sync::Mutex::new(None);
+
+pub(crate) fn use_stored_mono_size(stored: Option<&str>) {
+    let parsed = stored.and_then(|value| value.parse::<f32>().ok());
+    *MONO_PX
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = mono_scale(parsed) * 12.;
+}
+
+/// The web mono size is a scale against the 12px code size. `base` is that
+/// unscaled size, so 12 stays 12 until a larger preference is stored.
+pub(crate) fn mono_px(base: f32) -> f32 {
+    let size = *MONO_PX
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    base * size / 12.
+}
+
+pub(crate) fn mono_scale(stored_px: Option<f32>) -> f32 {
+    stored_px
+        .filter(|value| value.is_finite())
+        .unwrap_or(12.)
+        .clamp(10., 20.)
+        / 12.
+}
 
 pub(crate) fn use_stored_mono(stored: Option<&str>) {
     let next = stored
@@ -128,7 +153,16 @@ pub fn tabular_digits() -> gpui_kit::FontFeatures {
 
 #[cfg(test)]
 mod tests {
-    use super::{family_list, mono_faces, ui_text_size};
+    use super::{family_list, mono_faces, mono_scale, ui_text_size};
+
+    #[test]
+    fn mono_size_scales_from_the_twelve_pixel_base() {
+        assert_eq!(mono_scale(None), 1.);
+        assert_eq!(mono_scale(Some(12.)), 1.);
+        assert_eq!(mono_scale(Some(18.)), 1.5);
+        assert_eq!(mono_scale(Some(20.)), 20. / 12.);
+        assert_eq!(mono_scale(Some(8.)), 10. / 12.);
+    }
 
     #[test]
     fn the_web_default_size_keeps_the_preview_root() {
