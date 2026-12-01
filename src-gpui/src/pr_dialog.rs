@@ -1,0 +1,378 @@
+//! Branch → PR. Drafts a description and reviews a GitHub target.
+//! Creating the pull request waits for an explicit click.
+use crate::{Workbench, locale, native_runtime, ui};
+use gitwave_core::application::use_cases::{generate_pr_description, selected_repo_path};
+use gitwave_core::infrastructure::github_pr::{self, Target};
+use gpui_kit::{
+    component::{
+        Sizable, WindowExt,
+        button::{Button, ButtonVariants},
+        input::{Input, InputEvent, InputState, Textarea, TextareaState},
+        menu::{DropdownMenu, PopupMenuItem},
+    },
+    prelude::*,
+    *,
+};
+
+actions!(pr_dialog, [OpenPr]);
+
+fn text(key: &str) -> &'static str {
+    locale::commit_message("pr", key)
+}
+
+pub(crate) fn native_menu(has_repo: bool) -> Menu {
+    Menu::new(locale::menu("menus.branch")).items([workspace_edit_item(has_repo)])
+}
+
+fn workspace_edit_item(enabled: bool) -> MenuItem {
+    crate::workspace_edit::selected_workspace_item("branch.pr.label", OpenPr, enabled)
+}
+
+pub(crate) fn menu(focus: &FocusHandle, enabled: bool) -> impl IntoElement + use<> {
+    let focus = focus.clone();
+    Button::new("branch-application-menu")
+        .small()
+        .ghost()
+        .track_focus(&focus)
+        .label(locale::menu("menus.branch"))
+        .dropdown_menu(move |menu, _, _| {
+            menu.action_context(focus.clone()).item(
+                PopupMenuItem::new(locale::menu("branch.pr.label"))
+                    .action(Box::new(OpenPr))
+                    .disabled(!enabled),
+            )
+        })
+}
+
+pub(crate) fn from_menu(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {
+    let Some((core, workspace, repo)) = owner.read(cx).active_pr_target(cx) else {
+        return;
+    };
+    open(core, workspace, repo, window, cx);
+}
+
+fn open(
+    core: gitwave_core::application::AppContext,
+    workspace: String,
+    repo: String,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if window.has_active_dialog(cx) {
+        return;
+    }
+    let panel = cx.new(|cx| Draft::new(core, workspace, repo, window, cx));
+    panel.update(cx, |draft, cx| draft.generate(window, cx));
+    let first = std::cell::Cell::new(true);
+    ui::open_dialog(window, cx, move |dialog, window, cx| {
+        if first.replace(false) {
+            let heading = panel.read(cx).heading.clone();
+            heading.focus(window, cx);
+        }
+        let dismissed = panel.clone();
+        ui::dialog_surface(
+            cx,
+            dialog
+                .close_button(false)
+                .on_ok(|_, _, _| false)
+                .on_cancel(|_, _, _| true)
+                .on_close(move |_, _, cx| dismissed.update(cx, |draft, _| draft.closed = true)),
+            window,
+            text("title"),
+            0.9,
+            640.,
+            panel.clone(),
+        )
+    });
+}
+
+struct Draft {
+    core: gitwave_core::application::AppContext,
+    workspace: String,
+    repo: String,
+    title: Entity<InputState>,
+    body: Entity<TextareaState>,
+    base: Entity<InputState>,
+    heading: FocusHandle,
+    generating: bool,
+    generation: u64,
+    generate_error: Option<String>,
+    reviewing: bool,
+    review_error: Option<String>,
+    reviewed: Option<Target>,
+    publishing: bool,
+    published: Option<String>,
+    closed: bool,
+}
+
+impl Draft {
+    fn new(
+        core: gitwave_core::application::AppContext,
+        workspace: String,
+        repo: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let title = cx.new(|cx| InputState::new(window, cx).placeholder(text("titlePlaceholder")));
+        let body = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .rows(6)
+                .placeholder(text("bodyPlaceholder"))
+        });
+        let base = cx.new(|cx| InputState::new(window, cx));
+        cx.subscribe_in(&title, window, |_: &mut Self, _, _: &InputEvent, _, cx| {
+            cx.notify()
+        })
+        .detach();
+        cx.subscribe_in(&base, window, |_: &mut Self, _, _: &InputEvent, _, cx| {
+            cx.notify()
+        })
+        .detach();
+        Self {
+            core,
+            workspace,
+            repo,
+            title,
+            body,
+            base,
+            heading: cx.focus_handle(),
+            generating: false,
+            generation: 0,
+            generate_error: None,
+            reviewing: false,
+            review_error: None,
+            reviewed: None,
+            publishing: false,
+            published: None,
+            closed: false,
+        }
+    }
+
+    fn generate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.generating || self.publishing {
+            return;
+        }
+        let runtime = match native_runtime::runtime() {
+            Ok(runtime) => runtime,
+            Err(error) => {
+                self.generate_error = Some(error.to_string());
+                cx.notify();
+                return;
+            }
+        };
+        self.generating = true;
+        self.generation += 1;
+        self.generate_error = None;
+        let generation = self.generation;
+        let core = self.core.clone();
+        let workspace = self.workspace.clone();
+        let language = Some(crate::preferences::ai_language().to_owned());
+        let response = runtime.spawn(async move {
+            generate_pr_description(&core, workspace, None, language)
+                .await
+                .map_err(|error| locale::app_error(&error))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = response.await;
+            _ = cx.update(|window, cx| {
+                _ = this.update(cx, |draft, cx| {
+                    if draft.closed || draft.generation != generation {
+                        return;
+                    }
+                    draft.generating = false;
+                    match result {
+                        Ok(Ok(outcome)) => {
+                            draft.title.update(cx, |input, cx| {
+                                input.set_value(outcome.title, window, cx);
+                            });
+                            draft.body.update(cx, |input, cx| {
+                                input.set_value(outcome.body, window, cx);
+                            });
+                        }
+                        Ok(Err(error)) => draft.generate_error = Some(error),
+                        Err(error) => draft.generate_error = Some(error.to_string()),
+                    }
+                    cx.notify();
+                });
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.reviewing || self.publishing {
+            return;
+        }
+        self.reviewing = true;
+        self.review_error = None;
+        self.reviewed = None;
+        let core = self.core.clone();
+        let workspace = self.workspace.clone();
+        let repo_id = self.repo.clone();
+        let task = cx.background_executor().spawn(async move {
+            let path = selected_repo_path(&core, &workspace, &repo_id)?;
+            let repo = core.open_repo(&path)?;
+            github_pr::target(&repo)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            _ = cx.update(|window, cx| {
+                _ = this.update(cx, |draft, cx| {
+                    if draft.closed {
+                        return;
+                    }
+                    draft.reviewing = false;
+                    match result {
+                        Ok(target) => {
+                            let base = target.base.clone();
+                            draft.base.update(cx, |input, cx| {
+                                input.set_value(base, window, cx);
+                            });
+                            draft.reviewed = Some(target);
+                        }
+                        Err(error) => draft.review_error = Some(locale::app_error(&error)),
+                    }
+                    cx.notify();
+                });
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn publish(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(current) = &self.reviewed else {
+            return;
+        };
+        let expected = Target {
+            repository: current.repository.clone(),
+            head: current.head.clone(),
+            oid: current.oid.clone(),
+            base: current.base.clone(),
+        };
+        let title = self.title.read(cx).value().to_string();
+        let body = self.body.read(cx).value().to_string();
+        let base = self.base.read(cx).value().to_string();
+        if self.publishing
+            || title.trim().is_empty()
+            || base.trim().is_empty()
+            || base == expected.head
+        {
+            return;
+        }
+        self.publishing = true;
+        self.review_error = None;
+        let core = self.core.clone();
+        let workspace = self.workspace.clone();
+        let repo_id = self.repo.clone();
+        let task = cx.background_executor().spawn(async move {
+            let path = selected_repo_path(&core, &workspace, &repo_id)?;
+            let repo = core.open_repo(&path)?;
+            github_pr::create(&repo, &expected, &base, &title, &body)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            _ = this.update(cx, |draft, cx| {
+                if draft.closed {
+                    return;
+                }
+                draft.publishing = false;
+                match result {
+                    Ok(url) => draft.published = Some(url),
+                    Err(error) => draft.review_error = Some(locale::app_error(&error)),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+}
+
+impl Render for Draft {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let title = self.title.read(cx).value().to_string();
+        let base = self.base.read(cx).value().to_string();
+        let head = self
+            .reviewed
+            .as_ref()
+            .map(|target| target.head.clone())
+            .unwrap_or_default();
+        let can_publish = self.reviewed.is_some()
+            && !self.publishing
+            && !title.trim().is_empty()
+            && !base.trim().is_empty()
+            && base != head;
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .line_height(px(18.))
+                    .text_color(rgb(crate::palette::text_secondary()))
+                    .child(text("description")),
+            )
+            .child(Input::new(&self.title).aria_label(text("titleLabel")))
+            .child(
+                Textarea::new(&self.body)
+                    .aria_label(text("descriptionMarkdown"))
+                    .h(px(140.)),
+            )
+            .when(self.generating, |column| {
+                column.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(rgb(crate::palette::text_muted()))
+                        .child(text("generating")),
+                )
+            })
+            .when_some(self.generate_error.clone(), |column, error| {
+                column.child(note(error, 0xff383c))
+            })
+            .child(div().flex().gap_2().child(ui::button(
+                cx,
+                text("review"),
+                !self.reviewing && !self.publishing,
+                cx.listener(|draft, _, window, cx| draft.review(window, cx)),
+            )))
+            .when_some(self.review_error.clone(), |column, error| {
+                column.child(note(error, 0xff383c))
+            })
+            .when(self.reviewed.is_some(), |column| {
+                let target = self.reviewed.as_ref().expect("reviewed target");
+                let summary = format!(
+                    "{} · {} ({}) → {}",
+                    target.repository,
+                    target.head,
+                    crate::blame::short_sha(&target.oid),
+                    base
+                );
+                column
+                    .child(note(summary, crate::palette::text_secondary()))
+                    .child(Input::new(&self.base).aria_label(text("base")))
+                    .child(ui::primary(
+                        cx,
+                        ui::button(
+                            cx,
+                            text("publish"),
+                            can_publish,
+                            cx.listener(|draft, _, window, cx| draft.publish(window, cx)),
+                        ),
+                    ))
+            })
+            .when_some(self.published.clone(), |column, url| {
+                column.child(note(url, crate::palette::text_primary()))
+            })
+    }
+}
+
+fn note(text: String, color: u32) -> Div {
+    div()
+        .text_size(px(12.))
+        .line_height(px(16.))
+        .text_color(rgb(color))
+        .child(text)
+}

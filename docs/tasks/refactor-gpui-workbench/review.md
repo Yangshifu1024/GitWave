@@ -3317,3 +3317,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Bugbot 在 `39bb6a5` 上指出两件事。Blame 和差异共用同一个 `UniformListScrollHandle`，差异按区块滚动，Blame 按行，滚过的差异再打开 Blame 可能停在最后一行之后，而且列表没有滚动条。返回按钮写死了 `Show diff`，中文界面也会显示英文。
 
 结果：每次打开 Blame 都新建自己的滚动位置，列表外包了一条垂直滚动条。返回按钮改用已有的 `diff.preview.back`，英文是 Back to diff，中文是返回 diff。Linux 上再次打开 seed 的 README.md 注释，第一行 `seed` 就在视口里，右上角是 Back to diff。没有点它。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[返回](linux-blame/back.png)
+
+## 第四百八十七步 · Branch 菜单打开 PR 描述
+
+场景：原版 Branch 菜单有 PR，用来起草说明并核对 GitHub 目标，只有再点创建才会调用 `gh`。GPUI 之前没有这个菜单。回放仓库的 origin 不是 github.com，工作区也没有 AI 服务商。Linux 上点 Branch → PR，再点 Review GitHub PR，然后按 Escape。没有点 Create on GitHub。
+
+结果：对话框标题是 AI PR description。生成立刻失败，红字是 No AI provider is configured for this workspace，没有发出请求。Review 只读本地 origin，红字是 A github.com origin remote is required。创建按钮没有出现。Escape 后对话框关掉。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。已配置服务商且 origin 是 github.com 时，创建仍要再点一次 Create on GitHub；这次两条都没满足，所以没有调用 `gh`。[菜单](linux-pr/menu.png) · [说明](linux-pr/dialog.png) · [核对](linux-pr/review.png) · [关掉](linux-pr/closed.png)

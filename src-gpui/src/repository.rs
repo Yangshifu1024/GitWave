@@ -672,6 +672,12 @@ impl RepoView {
             .map(|copy| (copy.ahead, copy.behind))
     }
 
+    pub fn can_describe_pr(&self) -> bool {
+        self.status
+            .as_ref()
+            .is_some_and(|copy| copy.head_message.is_some())
+    }
+
     pub fn can_sync_branch(&self) -> bool {
         self.poll.is_some()
             && self.tracking_counts().is_some()

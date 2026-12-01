@@ -36,6 +36,7 @@ mod merge_dialog;
 mod native_runtime;
 mod palette;
 mod partial_stage;
+mod pr_dialog;
 mod preferences;
 mod pull_dialog;
 mod push_dialog;
@@ -100,6 +101,7 @@ struct Workbench {
     menu: workspace_menu::WorkspaceMenu,
     workspace_action_focus: FocusHandle,
     repository_action_focus: FocusHandle,
+    branch_action_focus: FocusHandle,
     sections: empty::Sections,
     tabs: repo_tabs::RepoTabs,
     catalog: Catalog,
@@ -149,6 +151,7 @@ impl Workbench {
             menu: workspace_menu::WorkspaceMenu::new(catalog.workspaces.len(), cx),
             workspace_action_focus: cx.focus_handle(),
             repository_action_focus: cx.focus_handle(),
+            branch_action_focus: cx.focus_handle(),
             catalog,
             layout,
             branch_disclosure: cx.new(|_| branch_panel::Disclosure::default()),
@@ -245,6 +248,27 @@ impl Workbench {
                 cx,
             ));
         }
+    }
+
+    pub(crate) fn can_describe_active_pr(&self, cx: &App) -> bool {
+        self.active_repo()
+            .is_some_and(|view| view.read(cx).can_describe_pr())
+    }
+
+    pub(crate) fn active_pr_target(
+        &self,
+        cx: &App,
+    ) -> Option<(gitwave_core::application::AppContext, String, String)> {
+        if !self.can_describe_active_pr(cx) {
+            return None;
+        }
+        let workspace = self.catalog.workspaces.get(self.workspace?)?;
+        let repo = workspace.repos.get(self.active?)?;
+        Some((
+            self.catalog.context.clone(),
+            workspace.id.clone(),
+            repo.id.clone(),
+        ))
     }
 
     fn active_repo(&self) -> Option<&Entity<RepoView>> {
@@ -730,6 +754,12 @@ impl Render for Workbench {
                     self.workspace.is_some(),
                     active.is_some(),
                     repository_add::fetch_menu_enabled(active.is_some(), sync_busy),
+                ))
+                .child(pr_dialog::menu(
+                    &self.branch_action_focus,
+                    active
+                        .as_ref()
+                        .is_some_and(|view| view.read(cx).can_describe_pr()),
                 ))
             })
             .child(self.workspace_menu(window, cx, compact_toolbar))
@@ -1239,6 +1269,12 @@ fn main() -> Result<()> {
                     window,
                     cx,
                     worktree_dialog::from_menu,
+                );
+                register_workbench_action::<pr_dialog::OpenPr>(
+                    &workbench,
+                    window,
+                    cx,
+                    pr_dialog::from_menu,
                 );
                 workbench
             })
