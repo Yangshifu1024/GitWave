@@ -2531,3 +2531,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：在 `/tmp/gw-wt-repo` 上用 `commit-tree` 从 `eaeb70e` 的树做出提交 `71fcf06`，挂到本地分支 `f1-irebase`。它是当前 main 的子提交。没有改索引，也没有切换分支。工作区仍是 3 个未提交文件。右键 `f1-irebase`，请求点 (70, 289)。点 Interactive rebase，请求点 (160, 760)。对话框出来后点浅色的 Start rebase，请求点 (876, 469)。没有点 Cancel 以外的确认，也没有点 Push。测完执行 `git branch -D f1-irebase`。
 
 结果：对话框标题是 Interactive rebase onto f1-irebase。说明是 Drag to reorder. Actions: pick / reword / edit / squash / fixup / drop. Does not auto-push。红字是 Working copy has 3 uncommitted files — commit or stash before rebasing。因为 main 是这条分支的祖先，待重放的提交是空的，正文还有 Already up to date with f1-irebase。Start rebase 是浅色 (136, 194, 246)。点下去对话框还在。没有 `.git/rebase-merge` 或 `.git/rebase-apply`。HEAD 仍是 `eaeb70e`，最近提交仍是 seed，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。删掉分支后列表回到 main、recovery-eaeb70e、replay-wt。[菜单](linux-branch-irebase/menu.png) · [对话框](linux-branch-irebase/dialog.png) · [点 Start rebase 之后](linux-branch-irebase/clicked.png)
+
+## 第三百五十六步 · 更新已经对齐的子模块
+
+场景：回放仓库 `/tmp/gw-wt-repo` 已打开。子模块 `vendor/replay` 的地址是 `file:///tmp/gw-sub-src`，`git submodule status` 是 `e0ded9d`，和索引一致。点侧栏这一行的 Update，请求点 (134, 577)。没有点 Deinit，也没有点 Add submodule。
+
+结果：鼠标停在 Update 上时提示 git submodule update --init --recursive。状态栏是 Submodule vendor/replay updated。没有弹出凭证框，也没有切走仓库。HEAD 仍是 `eaeb70e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git submodule status` 仍是 `e0ded9d`，子模块仓库 HEAD 也还是这一提交。暂存差异仍是 `.gitmodules` 增加 3 行、`vendor/replay` 增加 1 行。[更新之前](linux-submodule-update/before.png) · [更新之后](linux-submodule-update/after.png)
