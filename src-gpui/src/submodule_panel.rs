@@ -687,7 +687,7 @@ fn submodule_row(
                         .gap_1()
                         .min_w_0()
                         .text_size(px(11.))
-                        .text_color(rgb(crate::palette::text_secondary()))
+                        .text_color(rgb(crate::palette::text_muted()))
                         .when(initialized, |line| {
                             line.child(icon(
                                 if in_sync {

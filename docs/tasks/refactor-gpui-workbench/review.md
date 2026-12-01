@@ -3197,3 +3197,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：worktree 行的 `· 分支名` 原先和标题写在同一句主文字里。网页把分支放在 `text-text-muted font-normal` 里，所以拆出来，改成弱文字、正常字重。档案写成 `gitwave-theme=dark`，清掉调色板。点 Worktrees 标题，请求点 (48, 492)。没有点切换，没有点删除。截完删掉主题档案。
 
 结果：展开后标题是 `(main)`，后面的 `· main` 更暗，右侧仍是 main 标记。标题一带 y 496 到 508、x 30 到 72，距离主文字 `#efeff1` 在 48 以内的有 15 个像素，弱文字是 1。最近的像素在 (51, 501)，颜色是 (229, 232, 233)。分支一带同一高度、x 74 到 130，距离弱文字 `#78787e` 在 48 以内的有 38 个像素，主文字是 0。最近的像素在 (93, 501)，颜色是 (115, 116, 122)。`git worktree list` 仍只有 `/tmp/gw-wt-repo`。`git log -1` 仍是 `eaeb70e seed`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git branch -vv` 仍是 main、recovery-eaeb70e、replay-wt，三条都指向 `eaeb70e`，当前分支是 main。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git stash list` 是空的。`.gitattributes` 仍是 0 字节，没有 `.gitignore`。测完没有主题档案。[侧栏](linux-worktree-branch/sidebar.png)
+
+## 第四百六十七步 · 深色子模块详情
+
+场景：子模块行的地址和短 SHA 原先用次文字。网页这一行是 `text-[11px] text-text-muted`，所以改成弱文字。档案写成 `gitwave-theme=dark`，清掉调色板。侧栏打开时这一行已经展开。没有点 Update，没有点 Deinit，没有点 Add。截完删掉主题档案。
+
+结果：能看到 `vendor/replay`，下面是地址和 `e0ded9d`。详情一带 y 556 到 570、x 40 到 170，距离弱文字 `#78787e` 在 42 以内的有 61 个像素，次文字 `#a8a8ad` 是 0。最近的像素在 (90, 560)，颜色是 (99, 113, 120)。`git submodule status` 仍是 `e0ded9d` 的 `vendor/replay`。`git worktree list` 仍只有 `/tmp/gw-wt-repo`。`git log -1` 仍是 `eaeb70e seed`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git branch -vv` 仍是 main、recovery-eaeb70e、replay-wt，三条都指向 `eaeb70e`，当前分支是 main。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git stash list` 是空的。`.gitattributes` 仍是 0 字节，没有 `.gitignore`。测完没有主题档案。方块图标仍走共用的次文字。[侧栏](linux-submodule-detail/sidebar.png)
