@@ -2795,3 +2795,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。右键图上 seed 这一行的 main 标记，请求点 (883, 159)。指针移到浅色的 Merge into current 上，请求点 (968, 279)，没有点击。然后按 Escape。
 
 结果：提示是 Already the current branch。Escape 后菜单和提示都消失。详情仍是 seed。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git branch` 仍是 main、recovery-eaeb70e、replay-wt。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[提示](linux-local-merge-hint/hint.png) · [关掉之后](linux-local-merge-hint/after.png)
+
+## 第四百步 · 当前分支的删除提示
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。右键图上 seed 这一行的 main 标记，请求点 (883, 159)。指针移到浅色的 Delete 上，请求点 (930, 317)，没有点击。然后按 Escape。
+
+结果：提示是 Cannot delete the current branch。Escape 后菜单和提示都消失。详情仍是 seed。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git branch` 仍是 main、recovery-eaeb70e、replay-wt。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[提示](linux-local-delete-hint/hint.png) · [关掉之后](linux-local-delete-hint/after.png)
