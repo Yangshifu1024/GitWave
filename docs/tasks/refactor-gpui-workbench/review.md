@@ -2585,3 +2585,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 已打开，提交说明还是空的占位符。点 Changes，请求点 (60, 138)。点 Commit type (optional)，请求点 (320, 566)。没有点列表里的类型，也没有点 Commit 或 Amend，然后按 Escape。
 
 结果：列表向上展开。看得见的行是 Commit type (optional)、feat、fix、chore、docs、style、refactor、perf、test、build。build 是最后一行，紧挨着下拉框，ci 没有露出来。Escape 后框里仍写 Commit type (optional)，说明区仍是占位符 feat: your commit message here…。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[列表](linux-commit-type/open.png) · [关掉之后](linux-commit-type/after.png)
+
+## 第三百六十五步 · 滚动提交类型列表看到 ci
+
+场景：回放仓库 `/tmp/gw-wt-repo` 已打开。点 Changes，请求点 (60, 138)。点 Commit type (optional)，请求点 (320, 566)。指针移到列表上，请求点 (340, 460)，向下滚动四次。没有点任何一行，也没有点 Commit 或 Amend，然后按 Escape。
+
+结果：滚动后第一行是 feat，后面是 fix、chore、docs、style、refactor、perf、test、build，最后一行是 ci。指针停在 test 上，这一行是浅灰悬停。Escape 后下拉框仍写 Commit type (optional)，说明区仍是占位符 feat: your commit message here…。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[滚到 ci](linux-commit-type-scroll/scrolled.png) · [关掉之后](linux-commit-type-scroll/after.png)
