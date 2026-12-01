@@ -2567,3 +2567,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 已打开。`.gitattributes` 是 0 字节的未跟踪文件。点 Changes，请求点 (60, 138)。在这一行右键，请求点 (310, 172)。没有点菜单里的任何一项，然后按 Escape。
 
 结果：菜单标题是 `.gitattributes`。下面两项是红色的 Discard changes… 和 Add to .gitignore…。Escape 后菜单消失，右侧回到 No file selected。文件仍列在 Unstaged，仍是 0 字节。没有新建 `.gitignore`。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[菜单](linux-file-menu/menu.png) · [关掉之后](linux-file-menu/after.png)
+
+## 第三百六十二步 · 打开未暂存区的 More 菜单
+
+场景：回放仓库 `/tmp/gw-wt-repo` 已打开。未暂存只有 0 字节的 `.gitattributes`。点 Changes，请求点 (60, 138)。点 Unstaged 标题旁的 More，请求点 (522, 134)。没有点菜单里的任何一项，然后按 Escape。
+
+结果：More 变成按下的灰色。菜单里两项都是红色：Discard All，下面是 Discard。Escape 后红字消失。`.gitattributes` 仍在，仍是 0 字节。没有新建 `.gitignore`。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[菜单](linux-discard-menu/menu.png) · [关掉之后](linux-discard-menu/after.png)
