@@ -293,12 +293,13 @@ fn styled_item(
                     row.font(font)
                 })
             })
-            .when(danger, |row| {
-                row.text_color(rgb(palette::status_danger()).opacity(if enabled {
-                    1.
+            .when(danger || !enabled, |row| {
+                let ink = if danger {
+                    palette::status_danger()
                 } else {
-                    0.5
-                }))
+                    palette::text_primary()
+                };
+                row.text_color(rgb(ink).opacity(if enabled { 1. } else { 0.5 }))
             })
             .child(Icon::new(icon).with_size(px(14.)).flex_none())
             .child(div().min_w_0().truncate().child(label))

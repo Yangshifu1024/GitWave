@@ -4730,3 +4730,11 @@ File 的弹层底部增加 3 px 留白，填充区与 Tauri 一样从 y=40 到 y
 按 Esc 关闭及点击 Settings 均通过。GPUI 的四菜单悬停切换、快捷重开和键盘派发也通过回归检查。Kit 分隔线仍在 y=167，Tauri 在 y=168，线条长度和 Exit 文字位置仍有差异。
 
 Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试通过。
+
+## 第七百一十步 · 禁用菜单项的文字与图标颜色
+
+普通禁用项的文字和图标以主文字色和 50% 不透明度绘制。Linux X11 双端在 Workspace 的禁用 Rename 上取样，默认浅色均为 RGB (136, 136, 137)，Tide 为 (133, 137, 142)，默认深色为 (144, 144, 147)。鼠标移到禁用项时取样区域保持相同。截图左侧为 Tauri，右侧为 GPUI，下排为悬停状态。[默认浅色](linux-app-menu-disabled-ink/native-blue.png) · [Tide](linux-app-menu-disabled-ink/tide.png) · [默认深色](linux-app-menu-disabled-ink/dark-native-blue.png) · [测量与回放](linux-app-menu-disabled-ink/result.json)
+
+File Settings 悬停底色在 Tide 和默认深色一致，默认浅色的蓝色通道相差两个等级。鼠标打开 File 后移出菜单并按 Down，GPUI 会给 Settings 填充高亮，Tauri 本次回放的该行保持弹层底色。默认浅色下，两端均在 Esc 后用 Enter 重开，随后按 Down 时也观察到高亮差异。该图上排为 Enter 重开后，下排为按 Down 后。悬停底色和键盘高亮仍待对齐。[键盘回放](linux-app-menu-disabled-ink/native-blue-keyboard-reopen.png)
+
+Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试通过。
