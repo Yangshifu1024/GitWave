@@ -347,14 +347,24 @@ fn row(index: usize, entry: &WorktreeInfo, busy: bool, cx: &mut Context<Panel>) 
                 .flex_1()
                 .flex()
                 .flex_col()
-                .child(div().truncate().text_size(px(13.)).child({
-                    let mut label = name.clone();
-                    if let Some(branch) = branch.filter(|branch| !branch.is_empty()) {
-                        label.push_str(" · ");
-                        label.push_str(&branch);
-                    }
-                    label
-                }))
+                .child({
+                    let branch_label = branch
+                        .filter(|branch| !branch.is_empty())
+                        .map(|branch| format!(" · {branch}"));
+                    div()
+                        .truncate()
+                        .text_size(px(13.))
+                        .flex()
+                        .child(name.clone())
+                        .when_some(branch_label, |title, branch| {
+                            title.child(
+                                div()
+                                    .text_color(rgb(crate::palette::text_muted()))
+                                    .font_weight(FontWeight::NORMAL)
+                                    .child(branch),
+                            )
+                        })
+                })
                 .child(
                     div()
                         .truncate()
