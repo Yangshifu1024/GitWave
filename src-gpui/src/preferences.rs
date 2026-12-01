@@ -235,6 +235,20 @@ impl Preferences {
         crate::palette::use_theme(self.appearance("gitwave-theme"));
     }
 
+    pub(crate) fn set_theme(&mut self, theme: &str) {
+        if !matches!(theme, "light" | "dark" | "system") {
+            return;
+        }
+        self.remember_appearance("gitwave-theme", theme.to_owned());
+    }
+
+    pub(crate) fn set_color_palette(&mut self, palette: &str) {
+        if !matches!(palette, "native-blue" | "tide") {
+            return;
+        }
+        self.remember_appearance("gitwave-palette", palette.to_owned());
+    }
+
     pub(crate) fn set_ui_language(&mut self, language: &str) {
         if !matches!(language, "en" | "zh-CN") {
             return;

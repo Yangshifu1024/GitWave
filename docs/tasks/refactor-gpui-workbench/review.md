@@ -3473,3 +3473,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：上一步切到中文后，历史页的 History、Changes、Search commits、Focus diff 和 “No commit selected” 还是英文。这些文案本来就在语言包里。Linux 上再把界面点成中文，看历史页，然后点回 English。没有点搜索，没有点 Check for updates。
 
 结果：中文下标签是历史和变更，右上角是搜索 commit 和专注 diff，空白详情是未选择提交，说明是点击历史图中的提交即可查看其 diff。点回 English 后这些都回到原来的英文。按钮的元素编号仍是 History 和 Changes，不随文案改变。搜索对话框的标题也改用同一句文案，这次没有点开。测完删掉 `gitwave.language`。截图在 `linux-history-chrome/chinese.png` 和 `english.png`。工作区档案仍是 `{"prompt_templates":{}}`，仓库覆盖仍是 NULL。回放仓库 HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是原来的三行。没有回复 Bugbot。
+
+## 第五百一十三步 · 设置里的主题和调色板立刻作用到当前窗口
+
+场景：原版 Settings → Appearance 可以马上切换 Light / Dark / System 和 Native Blue / Tide Studio。GPUI 以前把 `gitwave-theme` 和 `gitwave-palette` 只在启动时读一次。Linux 上打开 Settings → Appearance，点 Dark，再点 Tide Studio，然后点回 Native Blue 和 System。没有点 Check for updates。
+
+结果：点 Dark 后档案是 `gitwave-theme=dark`，窗口马上变深，提交列表从 rgb(154, 154, 154) 变成 rgb(26, 26, 28)。再点 Tide Studio 后档案加上 `gitwave-palette=tide`，选中色变成青色，列表变成 rgb(15, 19, 23)。点回 Native Blue 后调色板是 `native-blue`，点 System 后主题是 `system`，列表回到 rgb(154, 154, 154)。测完删掉这两行。截图在 `linux-appearance/dark.png`、`tide.png` 和 `restored.png`。字体和 Working Copy 比例仍只在启动时读取，这次没有改。工作区档案仍是 `{"prompt_templates":{}}`，仓库覆盖仍是 NULL。回放仓库 HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是原来的三行。没有回复 Bugbot。

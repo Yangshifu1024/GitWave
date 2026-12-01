@@ -5,7 +5,7 @@
 //! `system` and a missing value follow the OS color scheme.
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::OnceLock;
+use std::sync::RwLock;
 
 const NATIVE: u32 = 0x0485f7;
 const NATIVE_HOVER: u32 = 0x1477cb;
@@ -120,9 +120,9 @@ const DARK_TIDE_CHROME: Chrome = Chrome {
     secondary: DARK_TIDE_SECONDARY,
 };
 
-static CHROME: OnceLock<Chrome> = OnceLock::new();
-static PALETTE_TIDE: OnceLock<bool> = OnceLock::new();
-static DARK: OnceLock<bool> = OnceLock::new();
+static CHROME: RwLock<Chrome> = RwLock::new(NATIVE_CHROME);
+static PALETTE_TIDE: RwLock<bool> = RwLock::new(false);
+static DARK: RwLock<bool> = RwLock::new(false);
 
 const NATIVE_TEXT: u32 = 0x1b1b1d;
 const NATIVE_TEXT_SECONDARY: u32 = 0x55555b;
@@ -159,9 +159,9 @@ const DARK_TIDE_INK: Ink = Ink {
     muted: DARK_TIDE_TEXT_MUTED,
 };
 
-static INK: OnceLock<Ink> = OnceLock::new();
+static INK: RwLock<Ink> = RwLock::new(NATIVE_INK);
 
-static ACCENT: OnceLock<u32> = OnceLock::new();
+static ACCENT: RwLock<u32> = RwLock::new(NATIVE);
 
 pub(crate) fn color(stored: Option<&str>) -> u32 {
     match stored {
@@ -192,10 +192,10 @@ fn ink(stored: Option<&str>) -> Ink {
 }
 
 pub(crate) fn use_stored(stored: Option<&str>) {
-    let _ = PALETTE_TIDE.set(stored == Some("tide"));
-    let _ = ACCENT.set(color(stored));
-    let _ = CHROME.set(chrome(stored));
-    let _ = INK.set(ink(stored));
+    *write(&PALETTE_TIDE) = stored == Some("tide");
+    *write(&ACCENT) = color(stored);
+    *write(&CHROME) = chrome(stored);
+    *write(&INK) = ink(stored);
 }
 
 /// `dark` uses the dark tokens. `light` stays light. `system` and a missing
@@ -207,7 +207,17 @@ pub(crate) fn use_theme(stored: Option<&str>) {
         Some("system") | None => system_prefers_dark(),
         _ => false,
     };
-    let _ = DARK.set(dark);
+    *write(&DARK) = dark;
+}
+
+fn write<T>(lock: &RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
+    lock.write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn read<T>(lock: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
+    lock.read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn system_prefers_dark() -> bool {
@@ -278,11 +288,11 @@ fn prefers_dark_from_gtk_ini(text: &str) -> Option<bool> {
 }
 
 fn tide_now() -> bool {
-    PALETTE_TIDE.get().copied().unwrap_or(false)
+    *read(&PALETTE_TIDE)
 }
 
 fn dark_now() -> bool {
-    DARK.get().copied().unwrap_or(false)
+    *read(&DARK)
 }
 
 fn themed_chrome(tide: bool, dark: bool) -> Chrome {
@@ -315,7 +325,7 @@ fn current_ink() -> Ink {
     if dark_now() {
         themed_ink(tide_now(), true)
     } else {
-        *INK.get().unwrap_or(&NATIVE_INK)
+        *read(&INK)
     }
 }
 
@@ -351,7 +361,7 @@ fn current_chrome() -> Chrome {
     if dark_now() {
         themed_chrome(tide_now(), true)
     } else {
-        *CHROME.get().unwrap_or(&NATIVE_CHROME)
+        *read(&CHROME)
     }
 }
 
@@ -494,7 +504,7 @@ pub(crate) fn accent() -> u32 {
     if dark_now() {
         themed_accent(tide_now(), true)
     } else {
-        *ACCENT.get().unwrap_or(&NATIVE)
+        *read(&ACCENT)
     }
 }
 

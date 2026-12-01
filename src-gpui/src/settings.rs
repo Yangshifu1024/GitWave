@@ -40,6 +40,7 @@ pub(crate) fn init(cx: &mut App) {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Section {
     General,
+    Appearance,
     Network,
     Ssh,
     Ai,
@@ -501,6 +502,133 @@ impl Settings {
                         }),
                 )
             })
+    }
+
+    fn appearance(&self, cx: &Context<Self>) -> Div {
+        let (theme, palette) = {
+            let prefs = &self.layout.read(cx).prefs;
+            (
+                theme_choice(prefs.appearance("gitwave-theme")),
+                palette_choice(prefs.appearance("gitwave-palette")),
+            )
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(section_heading(text("appearance.theme")))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap_2()
+                    .child(self.appearance_choice(
+                        "theme",
+                        0,
+                        text("appearance.themeLight"),
+                        theme == "light",
+                        cx,
+                    ))
+                    .child(self.appearance_choice(
+                        "theme",
+                        1,
+                        text("appearance.themeDark"),
+                        theme == "dark",
+                        cx,
+                    ))
+                    .child(self.appearance_choice(
+                        "theme",
+                        2,
+                        text("appearance.themeSystem"),
+                        theme == "system",
+                        cx,
+                    )),
+            )
+            .child(section_heading(text("appearance.colorPalette")))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap_2()
+                    .child(self.appearance_choice(
+                        "palette",
+                        0,
+                        "Native Blue",
+                        palette == "native-blue",
+                        cx,
+                    ))
+                    .child(self.appearance_choice(
+                        "palette",
+                        1,
+                        "Tide Studio",
+                        palette == "tide",
+                        cx,
+                    )),
+            )
+    }
+
+    fn appearance_choice(
+        &self,
+        group: &'static str,
+        index: usize,
+        label: &'static str,
+        selected: bool,
+        cx: &Context<Self>,
+    ) -> gpui_kit::base::Button {
+        gpui_kit::base::Button::new((group, index))
+            .accessibility_label(label)
+            .h(px(28.))
+            .px(px(8.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(rgb(crate::palette::border()))
+            .text_size(px(12.))
+            .text_color(rgb(if selected {
+                crate::palette::accent()
+            } else {
+                crate::palette::text_primary()
+            }))
+            .when(selected, |button| {
+                button.bg(rgb(crate::palette::selection()))
+            })
+            .child(label)
+            .on_click(cx.listener(move |view, _, _, cx| match group {
+                "theme" => view.set_theme(
+                    match index {
+                        0 => "light",
+                        1 => "dark",
+                        _ => "system",
+                    },
+                    cx,
+                ),
+                _ => view.set_palette(if index == 1 { "tide" } else { "native-blue" }, cx),
+            }))
+    }
+
+    fn set_theme(&mut self, theme: &'static str, cx: &mut Context<Self>) {
+        if theme_choice(self.layout.read(cx).prefs.appearance("gitwave-theme")) == theme {
+            return;
+        }
+        self.layout
+            .update(cx, |layout, _| layout.prefs.set_theme(theme));
+        crate::palette::use_theme(Some(theme));
+        crate::palette::install(cx);
+        cx.refresh_windows();
+        cx.notify();
+    }
+
+    fn set_palette(&mut self, palette: &'static str, cx: &mut Context<Self>) {
+        if palette_choice(self.layout.read(cx).prefs.appearance("gitwave-palette")) == palette {
+            return;
+        }
+        self.layout
+            .update(cx, |layout, _| layout.prefs.set_color_palette(palette));
+        crate::palette::use_stored(Some(palette));
+        crate::palette::install(cx);
+        cx.refresh_windows();
+        cx.notify();
     }
 
     fn language_section(&self, cx: &Context<Self>) -> Div {
@@ -1676,6 +1804,7 @@ impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let sections = [
             (Section::General, text("sections.general"), "settings-2"),
+            (Section::Appearance, text("sections.appearance"), "monitor"),
             (Section::Ai, locale::ai("title"), "sparkles"),
             (Section::Network, text("sections.network"), "globe"),
             (Section::Ssh, text("sections.ssh"), "key"),
@@ -1745,11 +1874,28 @@ impl Render for Settings {
                     .pl_5()
                     .child(match self.section {
                         Section::General => self.general(cx).into_any_element(),
+                        Section::Appearance => self.appearance(cx).into_any_element(),
                         Section::Network => self.network(cx).into_any_element(),
                         Section::Ssh => self.ssh.clone().into_any_element(),
                         Section::Ai => self.ai_section(cx).into_any_element(),
                     }),
             )
+    }
+}
+
+fn theme_choice(stored: Option<&str>) -> &'static str {
+    match stored {
+        Some("dark") => "dark",
+        Some("light") => "light",
+        _ => "system",
+    }
+}
+
+fn palette_choice(stored: Option<&str>) -> &'static str {
+    if stored == Some("tide") {
+        "tide"
+    } else {
+        "native-blue"
     }
 }
 
@@ -1804,7 +1950,10 @@ fn repo_rules_notice(rules: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{key_status_current, repo_policy_key, repo_rules_notice, take_close_when_idle};
+    use super::{
+        key_status_current, palette_choice, repo_policy_key, repo_rules_notice,
+        take_close_when_idle, theme_choice,
+    };
 
     #[test]
     fn a_busy_or_failed_write_keeps_the_close_request() {
@@ -1833,6 +1982,17 @@ mod tests {
         assert!(notice.contains(".gitwave/AI.md"));
         assert!(notice.contains('5'));
         assert!(!notice.contains("hello"));
+    }
+
+    #[test]
+    fn an_unset_theme_follows_the_system_and_native_blue() {
+        assert_eq!(theme_choice(None), "system");
+        assert_eq!(theme_choice(Some("dark")), "dark");
+        assert_eq!(theme_choice(Some("light")), "light");
+        assert_eq!(theme_choice(Some("nope")), "system");
+        assert_eq!(palette_choice(None), "native-blue");
+        assert_eq!(palette_choice(Some("tide")), "tide");
+        assert_eq!(palette_choice(Some("native-blue")), "native-blue");
     }
 
     #[test]
