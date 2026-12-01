@@ -2573,3 +2573,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 已打开。未暂存只有 0 字节的 `.gitattributes`。点 Changes，请求点 (60, 138)。点 Unstaged 标题旁的 More，请求点 (522, 134)。没有点菜单里的任何一项，然后按 Escape。
 
 结果：More 变成按下的灰色。菜单里两项都是红色：Discard All，下面是 Discard。Escape 后红字消失。`.gitattributes` 仍在，仍是 0 字节。没有新建 `.gitignore`。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[菜单](linux-discard-menu/menu.png) · [关掉之后](linux-discard-menu/after.png)
+
+## 第三百六十三步 · 打开 .gitignore 编辑器后取消
+
+场景：回放仓库 `/tmp/gw-wt-repo` 没有 `.gitignore`。点 Changes，请求点 (60, 138)。点文件列表下面的 Edit .gitignore，请求点 (522, 526)。没有在编辑区打字，也没有点 Save，然后按 Escape。
+
+结果：对话框标题是 Edit .gitignore。说明是 One pattern per line, relative to the repository root。编辑区是空的。下面是 Cancel 和实心的 Save。Escape 后对话框消失，后面仍是变更页。没有新建 `.gitignore`。`.gitattributes` 仍是 0 字节。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[对话框](linux-gitignore-editor/dialog.png) · [关掉之后](linux-gitignore-editor/after.png)
