@@ -2735,3 +2735,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。右键图上的 seed，请求点 (275, 159)，再点 Copy Commit SHA，请求点 (360, 471)。没有点 Reset，也没有点 Checkout。
 
 结果：菜单关掉，状态栏写成 Copied to clipboard。X11 剪贴板读出 `eaeb70e3c5248fdd876fa3b3c60d60080ecad717`，和 `git rev-parse HEAD` 相同。详情仍是 seed，变更文件仍是 README.md。侧栏 main 仍标着 HEAD。`git reflog show HEAD` 仍是 3 条。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[已复制](linux-copy-sha/copied.png)
+
+## 第三百九十步 · 复制 seed 的提交说明
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。右键图上的 seed，请求点 (275, 159)，再点 Copy Commit Info，请求点 (360, 511)。没有点 Reset，也没有点 Checkout。
+
+结果：菜单关掉，状态栏写成 Copied to clipboard。X11 剪贴板是五行：`eaeb70e3c5248fdd876fa3b3c60d60080ecad717`、`Author: Replay`、`Date: 11/30/2026, 6:56:46 PM`、空行、`seed`。主题后面没有换行。提交时间 `2026-11-30T18:56:46+00:00` 对上这个日期。详情仍是 seed。侧栏 main 仍标着 HEAD。`git rev-parse HEAD` 仍是这个提交号。`git reflog show HEAD` 仍是 3 条。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[已复制](linux-copy-info/copied.png)
