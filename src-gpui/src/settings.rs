@@ -46,6 +46,11 @@ enum Section {
     Ai,
 }
 
+pub(crate) enum Target {
+    General(Option<(String, String)>),
+    WorkspaceAi((String, String)),
+}
+
 fn text(key: &str) -> &'static str {
     locale::settings(key)
 }
@@ -55,13 +60,17 @@ pub(crate) fn open(
     auto_refresh: Entity<auto_refresh::State>,
     updates: Entity<update_check::State>,
     layout: Entity<crate::split::Layout>,
-    workspace: Option<(String, String)>,
+    target: Target,
     window: &mut Window,
     cx: &mut App,
 ) {
     if window.has_active_dialog(cx) {
         return;
     }
+    let (section, workspace) = match target {
+        Target::General(workspace) => (Section::General, workspace),
+        Target::WorkspaceAi(workspace) => (Section::Ai, Some(workspace)),
+    };
     let input =
         cx.new(|cx| InputState::new(window, cx).placeholder(text("network.manualUrlPlaceholder")));
     let read_core = core.clone();
@@ -269,7 +278,7 @@ pub(crate) fn open(
             ai_error: None,
             ai_saved: false,
             ai_write: None,
-            section: Section::General,
+            section,
             proxy: ProxySettings::default(),
             input,
             error: None,

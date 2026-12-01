@@ -24,6 +24,7 @@ actions!(
     [
         NewWorkspace,
         RenameWorkspace,
+        OpenWorkspaceAi,
         ExportWorkspace,
         ImportWorkspace,
         DeleteWorkspace,
@@ -94,17 +95,10 @@ pub(crate) fn native_menu(
         cx.set_menus(menus);
         return;
     }
-    let workspace = Menu::new(menu_title()).items([
-        MenuItem::action(create_label(), NewWorkspace),
-        selected_workspace_item("workspace.rename.label", RenameWorkspace, has_workspace),
-        selected_workspace_item("workspace.export.label", ExportWorkspace, has_workspace),
-        MenuItem::action(locale::menu("workspace.import.label"), ImportWorkspace),
-        selected_workspace_item("workspace.delete.label", DeleteWorkspace, has_workspace),
-    ]);
     install_workbench_menus(
         &mut menus,
         [
-            workspace,
+            native_workspace_menu(has_workspace),
             crate::repository_add::native_menu(
                 has_workspace,
                 has_repo,
@@ -114,6 +108,17 @@ pub(crate) fn native_menu(
         ],
     );
     cx.set_menus(menus);
+}
+
+fn native_workspace_menu(has_workspace: bool) -> Menu {
+    Menu::new(menu_title()).items([
+        MenuItem::action(create_label(), NewWorkspace),
+        selected_workspace_item("workspace.rename.label", RenameWorkspace, has_workspace),
+        selected_workspace_item("workspace.ai.label", OpenWorkspaceAi, has_workspace),
+        selected_workspace_item("workspace.export.label", ExportWorkspace, has_workspace),
+        MenuItem::action(locale::menu("workspace.import.label"), ImportWorkspace),
+        selected_workspace_item("workspace.delete.label", DeleteWorkspace, has_workspace),
+    ])
 }
 
 fn ensure_app_item(
@@ -233,6 +238,11 @@ pub(crate) fn menu(focus: &FocusHandle, has_workspace: bool) -> impl IntoElement
                 .item(
                     PopupMenuItem::new(locale::menu("workspace.rename.label"))
                         .action(Box::new(RenameWorkspace))
+                        .disabled(!has_workspace),
+                )
+                .item(
+                    PopupMenuItem::new(locale::menu("workspace.ai.label"))
+                        .action(Box::new(OpenWorkspaceAi))
                         .disabled(!has_workspace),
                 )
                 .item(
@@ -532,8 +542,27 @@ impl Render for Form {
 
 #[cfg(test)]
 mod tests {
-    use super::install_workbench_menus;
-    use gpui_kit::Menu;
+    use super::{OpenWorkspaceAi, install_workbench_menus, native_workspace_menu};
+    use gpui_kit::{Menu, MenuItem};
+
+    #[test]
+    fn workspace_ai_native_menu_requires_a_selected_workspace() {
+        for has_workspace in [false, true] {
+            let menu = native_workspace_menu(has_workspace);
+            let MenuItem::Action {
+                name,
+                disabled,
+                action,
+                ..
+            } = &menu.items[2]
+            else {
+                panic!("expected an AI settings action");
+            };
+            assert_eq!(name.as_ref(), crate::locale::menu("workspace.ai.label"));
+            assert_eq!(*disabled, !has_workspace);
+            assert_eq!(action.as_any().is::<OpenWorkspaceAi>(), has_workspace);
+        }
+    }
 
     #[test]
     fn a_translated_title_replaces_the_menu_in_its_slot() {

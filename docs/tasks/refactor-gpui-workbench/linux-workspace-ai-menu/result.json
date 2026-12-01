@@ -1,0 +1,19 @@
+{
+  "desktop": "Linux X11, Xvfb with Xfwm4",
+  "workspaces": [
+    "GPUI Replay",
+    "Observatory"
+  ],
+  "tauri": {
+    "disabled_without_workspace": true,
+    "directly_opens_ai_for_each_selected_workspace": true,
+    "general_settings_shortcut_still_opens_general": true,
+    "workspace_settings_unchanged_without_save": true
+  },
+  "gpui": {
+    "disabled_without_workspace": true,
+    "directly_opens_ai_for_each_selected_workspace": true,
+    "general_settings_shortcut_still_opens_general": true,
+    "workspace_settings_unchanged_without_save": true
+  }
+}

@@ -4484,3 +4484,11 @@ Linux X11 分别用独立的真实 OpenSSH agent 回放 Tauri v0.12.2 和 GPUI�
 点击第二条身份的移除按钮后，分别用 `ssh-add -l` 核对另一条身份仍在。四个临时密钥文件的校验值一致。两端对只有注释、没有路径的身份显示不同，原版显示指纹，GPUI 同时显示注释与指纹并禁用移除。本次移除回放使用带路径的条目。Windows 的启动服务按钮和 macOS 系统菜单仍待实机验收。[原版移除](linux-ssh-agent-key-lifecycle/tauri-removed.png) · [GPUI 移除](linux-ssh-agent-key-lifecycle/gpui-removed.png) · [回放数据和二进制校验值](linux-ssh-agent-key-lifecycle/result.json)
 
 Linux `make check` 通过。
+
+## 第六百八十步 · 从 Workspace 菜单打开 AI 设置
+
+窗口菜单和 macOS 原生菜单的 Workspace → AI 使用原版文案和顺序。选定工作区后直接打开现有 Settings 的 AI provider 分区。通用设置入口继续打开 General。原生菜单构造测试覆盖没有工作区时禁用和选中时派发工作区 AI 动作。[动作路由](../../../src-gpui/src/main.rs) · [菜单](../../../src-gpui/src/workspace_edit.rs)
+
+Linux 双端回放通过无工作区时禁用，依次打开 GPUI Replay 和 Observatory 的 AI 设置，以及普通设置快捷键打开 General。两套工作区设置 JSON 在打开和取消后保持一致。原版使用独立弹窗，GPUI 使用现有设置侧栏。macOS AppKit 菜单实机和已有模态时的派发行为仍待对照。[原版入口](linux-workspace-ai-menu/tauri-disabled.png) · [GPUI 入口](linux-workspace-ai-menu/gpui-disabled.png) · [原版 Observatory](linux-workspace-ai-menu/tauri-observatory.png) · [GPUI Observatory](linux-workspace-ai-menu/gpui-observatory.png) · [回放数据](linux-workspace-ai-menu/result.json)
+
+Linux `make check`、GPUI 构建、格式检查、Clippy 和 125 项 GPUI 测试通过。

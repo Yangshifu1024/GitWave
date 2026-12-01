@@ -279,18 +279,39 @@ impl Workbench {
     }
 
     fn open_settings(owner: &Entity<Self>, window: &mut Window, cx: &mut App) {
+        let target = settings::Target::General(owner.read(cx).settings_workspace());
+        Self::show_settings(owner, target, window, cx);
+    }
+
+    fn open_workspace_ai(owner: &Entity<Self>, window: &mut Window, cx: &mut App) {
         let view = owner.read(cx);
-        let workspace = view
-            .workspace
-            .and_then(|index| view.catalog.workspaces.get(index))
-            .map(|workspace| (workspace.id.clone(), workspace.name.clone()));
-        let layout = view.layout.clone();
+        if view.catalog.editable
+            && let Some(workspace) = view.settings_workspace()
+        {
+            Self::show_settings(owner, settings::Target::WorkspaceAi(workspace), window, cx);
+        }
+    }
+
+    fn settings_workspace(&self) -> Option<(String, String)> {
+        self.catalog
+            .workspaces
+            .get(self.workspace?)
+            .map(|workspace| (workspace.id.clone(), workspace.name.clone()))
+    }
+
+    fn show_settings(
+        owner: &Entity<Self>,
+        target: settings::Target,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let view = owner.read(cx);
         settings::open(
             view.catalog.context.clone(),
             view.auto_refresh.clone(),
             view.updates.clone(),
-            layout,
-            workspace,
+            view.layout.clone(),
+            target,
             window,
             cx,
         );
@@ -1243,6 +1264,12 @@ fn main() -> Result<()> {
                     window,
                     cx,
                     workspace_edit::open_rename,
+                );
+                register_workbench_action::<workspace_edit::OpenWorkspaceAi>(
+                    &workbench,
+                    window,
+                    cx,
+                    Workbench::open_workspace_ai,
                 );
                 register_workbench_action::<workspace_edit::ExportWorkspace>(
                     &workbench,
