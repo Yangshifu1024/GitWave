@@ -3803,3 +3803,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点历史里的 seed。README.md 的差异先是单列。点标题右侧的分栏图标，请求点 (1176, 497)，再点同一个图标。没有点 Blame，没有点 Explain，没有点 More actions。
 
 结果：单列时绿色新增行从 x=520 铺起，seed 的文字在 x=525 到 550。点一次后左边只剩 `@@ -0,0 +1,1 @@`，绿色从 x=868 铺起，seed 的文字在 x=891 到 916。再点一次，绿色又从 x=520 铺起，文字回到 x=525。标题仍是 README.md，+1 -0。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-history-split/unified.png`、`split.png` 和 `unified-again.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百六十八步 · 选中提交类型 feat，没有提交
+
+场景：Linux 上点 Changes，再点 Commit type (optional)。列表打开后点 feat。没有点 Commit、Amend、Generate、Stage All 或 Unstage All。
+
+结果：列表向上展开。第一行是 Commit type (optional)，后面是 feat、fix、chore、docs、style、refactor、perf、test、build。ci 没露出来。点 feat 后列表关掉，下拉框回到 Commit type (optional)。说明框写成 `feat: `，下面显示 6 chars。因为已有暂存文件，Commit 从浅色变成实心，没有点它。Amend 和 Generate 仍是浅色。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-commit-type-feat/open.png` 和 `selected.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
