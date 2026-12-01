@@ -3287,3 +3287,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：P1 上次记下的成功运行是 `40bec1d` 的 46596938000。之后的字色、终端、编辑器和那次记录都进了 `f5695cf`。查这个提交的 GPUI preview，运行号 46608445247。记录时更新的 `e158bfc` 运行 46609228317 还在排队，不能当成这次的结果。
 
 结果：三个任务都是 success。Ubuntu `preview (ubuntu-24.04)` 跑完格式、Clippy、测试和 Clone 边界测试，构建了 DEB 和 AppImage，上传两份产物，AppImage 冒烟通过。macOS `preview (macos-15)` 和 Windows `preview (windows-latest)` 都跑完格式、Clippy、测试、Clone 边界测试和 `cargo build --locked`。DEB、AppImage 和上传步骤在这两个系统上是 skipped。工作流没有 Windows 安装包步骤，所以这次成功运行仍然没有 Windows 安装包。没有把这两份 Linux 产物下载到本机再解包。签名、arm64 和 `e158bfc` 的结果还不在这次记录里。[运行](https://github.com/Yangshifu1024/GitWave/actions/runs/46608445247)
+
+## 第四百八十二步 · 解包 f5695cf 的 Linux 预览产物
+
+场景：运行 46608445247 上传了 Linux preview DEB 和 AppImage。下载这两个 artifact，解包，比较里面的 `gitwave-gpui`，看动态库和用法，再用一个空的家目录在 Xvfb 下启动 8 秒。不用回放仓库的家目录。
+
+结果：DEB 是 `gitwave-gpui-preview_0.12.2~gpui1_amd64.deb`，23,785,356 字节，SHA-256 是 `71f9dbf24676f5ce5d3b3607c2db8c35df08acf4a8d0d6e095999cf2e19c506d`。AppImage 是 `GitWave-GPUI-Preview-0.12.2-gpui1-x86_64.AppImage`，29,833,720 字节，SHA-256 是 `3fe4b668eab8aa0987bca30e6b40a5a58821e3518cc5050e0cfc7121757b44be`。两个包里的 `gitwave-gpui` SHA-256 都是 `b4de1cabecd0e8995ef034d99dccc9a395d64207bf133a3705d87942e0e9b40d`，和运行 46465395934 里那份 `5291b43528d4c10426a1702ed3557fdc109a3069f23e3a500fea79edc586e845` 不同。版本号仍写着 `0.12.2~gpui1`。桌面项和 `AppRun` 都用 `--preview-profile`。`ldd` 没有缺失库。无参数退出码是 1，输出是用法。Xvfb 下启动到超时被结束，退出码 124，标准错误是空的。`layout.db` 和 `state.db` 的 `quick_check` 都是 ok。回放仓库仍是 `eaeb70e`，origin/main 仍是 `1f49f4e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。产物 zip 里没有签名文件。没有 Windows 安装包。
