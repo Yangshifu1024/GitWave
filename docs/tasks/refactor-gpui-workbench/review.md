@@ -4888,3 +4888,11 @@ Linux `make check` 通过。
 本地校验了 YAML、Shell 语法和 arm64 appimagetool 的 ELF 架构及 SHA-256。原生构建、打包和启动结论待 GitHub Actions 返回。GitWave 发行签名与自更新验收仍在 P2。
 
 Linux `make check` 通过。
+
+## 第七百二十八步 · P2 接入 Linux AppImage 签名安装
+
+GPUI 只为当前架构的 `gpui-linux-*` 发行条目提供 AppImage 安装。下载目标是对应 GitHub Release 上的 GPUI AppImage。安装前使用 GitWave 发行公钥验证 Minisign 签名，再核对签名中的文件名、版本以及 Type 2 ELF 架构。通过后在原目录用临时文件原子替换，保留执行权限。安装结果跨更新弹窗保留，可从弹窗重启，重启沿用原启动参数。Linux 的 DEB/RPM 路径显示更新提示并打开发行页。
+
+使用临时密钥签出的测试夹具验证签名、文件名和版本，并覆盖篡改负例。用 P1 的实际 AppImage 核对了解包运行时提供的 `APPIMAGE`、`APPDIR` 和程序路径。当前公开的稳定版发行清单只提供 Tauri 产物，GPUI 签名条目的生成与整包更新、失败保留旧包、重启回放仍待后续验收。
+
+Linux `make check`、GPUI Clippy 和 132 项原生测试通过。

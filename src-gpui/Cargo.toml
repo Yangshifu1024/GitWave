@@ -33,3 +33,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
 unicode-bidi = "0.3"
 writeable = "0.6"
 rusqlite = { version = "0.40", features = ["bundled"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+base64 = "0.22"
+minisign-verify = "0.3"

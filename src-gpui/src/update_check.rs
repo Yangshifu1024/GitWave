@@ -10,7 +10,7 @@ use gpui_kit::{component::WindowExt, prelude::*, *};
 use semver::Version;
 use std::{cell::Cell, time::Duration};
 
-const RELEASES: &str = "https://github.com/Yangshifu1024/GitWave/releases";
+pub(crate) const RELEASES: &str = "https://github.com/Yangshifu1024/GitWave/releases";
 const MAX_NOTES_BYTES: usize = 16 * 1024;
 const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
 const AUTO_UPDATE: &str = "auto_update";
@@ -32,6 +32,8 @@ pub(crate) enum Status {
 pub(crate) struct Release {
     pub version: Version,
     notes: Option<String>,
+    #[cfg(target_os = "linux")]
+    appimage: Option<crate::appimage_update::Update>,
 }
 
 pub(crate) struct State {
@@ -42,6 +44,18 @@ pub(crate) struct State {
     preference_write: Option<Task<()>>,
     pub status: Status,
     prompt_pending: bool,
+    #[cfg(target_os = "linux")]
+    appimage_install: AppImageInstall,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Default)]
+enum AppImageInstall {
+    #[default]
+    Idle,
+    Installing,
+    Installed(std::path::PathBuf),
+    Failed(String),
 }
 
 pub(crate) fn from_menu(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {
@@ -93,6 +107,8 @@ impl State {
             preference_write: None,
             status: Status::Idle,
             prompt_pending: false,
+            #[cfg(target_os = "linux")]
+            appimage_install: AppImageInstall::Idle,
         }
     }
 
@@ -192,11 +208,19 @@ pub(crate) fn present_available(updates: &Entity<State>, window: &mut Window, cx
     let release = release.clone();
     updates.update(cx, |state, _| state.prompt_pending = false);
     let later_focus = cx.focus_handle();
-    let view = cx.new(|_| UpdatePrompt {
-        release,
-        later_focus: later_focus.clone(),
-        opening_link: false,
-        link_error: None,
+    let view = cx.new(|_cx| {
+        #[cfg(target_os = "linux")]
+        _cx.observe(updates, |_, _, cx| cx.notify()).detach();
+        UpdatePrompt {
+            release,
+            later_focus: later_focus.clone(),
+            opening_link: false,
+            link_error: None,
+            #[cfg(target_os = "linux")]
+            updates: updates.clone(),
+            #[cfg(target_os = "linux")]
+            appimage_path: crate::appimage_update::running_path(),
+        }
     });
     let first = Cell::new(true);
     ui::open_dialog(window, cx, move |dialog, window, cx| {
@@ -225,9 +249,97 @@ struct UpdatePrompt {
     later_focus: FocusHandle,
     opening_link: bool,
     link_error: Option<String>,
+    #[cfg(target_os = "linux")]
+    updates: Entity<State>,
+    #[cfg(target_os = "linux")]
+    appimage_path: Option<std::path::PathBuf>,
 }
 
 impl UpdatePrompt {
+    #[cfg(target_os = "linux")]
+    fn install_appimage(&mut self, cx: &mut Context<Self>) {
+        let (Some(update), Some(path)) =
+            (self.release.appimage.clone(), self.appimage_path.clone())
+        else {
+            return;
+        };
+        self.link_error = None;
+        let version = self.release.version.clone();
+        self.updates.update(cx, |state, cx| {
+            if matches!(
+                state.appimage_install,
+                AppImageInstall::Installing | AppImageInstall::Installed(_)
+            ) {
+                return;
+            }
+            state.appimage_install = AppImageInstall::Installing;
+            cx.notify();
+            cx.spawn(async move |state, cx| {
+                let result = match native_runtime::runtime() {
+                    Ok(runtime) => match runtime.spawn(update.install(version, path)).await {
+                        Ok(result) => result,
+                        Err(error) => Err(error.into()),
+                    },
+                    Err(error) => Err(anyhow::anyhow!("{error}")),
+                };
+                _ = state.update(cx, |state, cx| {
+                    state.appimage_install = match result {
+                        Ok(path) => AppImageInstall::Installed(path),
+                        Err(error) => AppImageInstall::Failed(format!("{error:#}")),
+                    };
+                    cx.notify();
+                });
+            })
+            .detach();
+        });
+    }
+
+    fn primary_action(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let text = locale::updater;
+        #[cfg(target_os = "linux")]
+        {
+            let install = &self.updates.read(cx).appimage_install;
+            if let AppImageInstall::Installed(path) = install {
+                let path = path.clone();
+                return ui::primary(
+                    cx,
+                    ui::button(cx, text("actions.restartNow"), true, move |_, _, cx| {
+                        cx.set_restart_path(path.clone());
+                        cx.restart();
+                    }),
+                );
+            }
+            if self.appimage_path.is_some() && self.release.appimage.is_some() {
+                let installing = matches!(install, AppImageInstall::Installing);
+                let label = if installing {
+                    text("downloadingAria")
+                } else if matches!(install, AppImageInstall::Failed(_)) {
+                    text("actions.tryAgain")
+                } else {
+                    text("actions.downloadInstall")
+                };
+                return ui::primary(
+                    cx,
+                    ui::button(
+                        cx,
+                        label,
+                        !installing,
+                        cx.listener(|view, _, _, cx| view.install_appimage(cx)),
+                    ),
+                );
+            }
+        }
+        ui::primary(
+            cx,
+            ui::button(
+                cx,
+                text("actions.openReleases"),
+                !self.opening_link,
+                cx.listener(|view, _, _, cx| view.open_link(false, cx)),
+            ),
+        )
+    }
+
     fn open_link(&mut self, release_notes: bool, cx: &mut Context<Self>) {
         if self.opening_link {
             return;
@@ -259,6 +371,18 @@ impl Render for UpdatePrompt {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let text = locale::updater;
         let current = about::version_label().trim_start_matches('v');
+        #[cfg(target_os = "linux")]
+        let install_feedback = match &self.updates.read(cx).appimage_install {
+            AppImageInstall::Installed(_) => Some(text("restartToApply").to_owned()),
+            AppImageInstall::Failed(error) => Some(error.clone()),
+            _ => None,
+        };
+        #[cfg(not(target_os = "linux"))]
+        let install_feedback = None::<String>;
+        #[cfg(target_os = "linux")]
+        let show_package_note = self.appimage_path.is_none();
+        #[cfg(not(target_os = "linux"))]
+        let show_package_note = false;
         div()
             .flex()
             .flex_col()
@@ -294,12 +418,23 @@ impl Render for UpdatePrompt {
                         .child(notes),
                 )
             })
+            .when(show_package_note, |body| {
+                body.child(div().text_xs().child(text("manualDownloadNote")))
+            })
             .when_some(self.link_error.clone(), |body, error| {
                 body.child(
                     div()
                         .id("update-release-link-error")
                         .role(Role::Alert)
                         .child(error),
+                )
+            })
+            .when_some(install_feedback, |body, message| {
+                body.child(
+                    div()
+                        .id("update-install-status")
+                        .role(Role::Alert)
+                        .child(message),
                 )
             })
             .child(
@@ -313,15 +448,7 @@ impl Render for UpdatePrompt {
                         })
                         .track_focus(&self.later_focus),
                     )
-                    .child(ui::primary(
-                        cx,
-                        ui::button(
-                            cx,
-                            text("actions.openReleases"),
-                            !self.opening_link,
-                            cx.listener(|view, _, _, cx| view.open_link(false, cx)),
-                        ),
-                    )),
+                    .child(self.primary_action(cx)),
             )
     }
 }
@@ -380,6 +507,8 @@ fn compare_manifest(manifest: &[u8], installed: &Version) -> Result<Option<Relea
         .filter(|notes| !notes.is_empty())
         .map(|notes| notes[..notes.floor_char_boundary(MAX_NOTES_BYTES)].to_owned());
     Ok(Some(Release {
+        #[cfg(target_os = "linux")]
+        appimage: crate::appimage_update::Update::from_manifest(&manifest, &available),
         version: available,
         notes,
     }))
@@ -407,7 +536,9 @@ mod tests {
             .unwrap(),
             Some(super::Release {
                 version: Version::parse("0.12.3").unwrap(),
-                notes: None
+                notes: None,
+                #[cfg(target_os = "linux")]
+                appimage: None,
             })
         );
     }

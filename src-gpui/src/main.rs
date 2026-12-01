@@ -2,6 +2,8 @@
 
 mod about;
 mod ai_settings;
+#[cfg(target_os = "linux")]
+mod appimage_update;
 mod application_menu;
 mod auto_refresh;
 mod blame;
@@ -1185,6 +1187,7 @@ fn main() -> Result<()> {
     }
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
+        .with_restart_arguments(std::env::args_os().skip(1).collect())
         .run(move |cx| {
             prefs.apply_launch(cx);
             let palette_shortcut = prefs
