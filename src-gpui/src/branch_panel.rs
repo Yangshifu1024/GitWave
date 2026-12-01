@@ -1169,7 +1169,8 @@ impl Panel {
             .line_height(px(16.))
             .text_color(color)
             .hover(|button| button.text_color(rgb(crate::palette::text_primary())))
-            .focus_visible(|button| button.bg(rgb(0xdbeaf7)))
+            // The web group header stays transparent when focused. A fixed
+            // blue stayed #dbeaf7 under Tide and covered the sidebar.
             .child(
                 svg()
                     .path(if open {

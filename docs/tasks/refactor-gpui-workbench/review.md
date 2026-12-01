@@ -2399,3 +2399,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：预览窗口连按四次 Tab。第四次停在工具栏 Files。网页的操作按钮没有键盘焦点底色，全局 `:focus-visible` 也不画轮廓。原来这里写成固定的 `#dbeaf7`。没有点这个按钮，所以没有打开文件管理器。
 
 结果：焦点底在 (311, 0)–(375, 10)。Tide 和未设置调色板原来都是 625 个 `#dbeaf7`。去掉这层之后，整窗的 `#dbeaf7` 变成 0。同一块里未设置调色板是 653 个画布色 `#ececee`，Tide 是 653 个 `#f4f6f8`。两张改之后的图和改之前只差这一块。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。侧栏分支行的键盘焦点还是这只蓝色，这次没有 Tab 到。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-files-focus/tide-before.png) · [Tide](linux-tide-files-focus/tide-after.png) · [未设置改之前](linux-tide-files-focus/native-before.png) · [未设置](linux-tide-files-focus/native-after.png)
+
+## 第三百三十四步 · 浅色 Tide 的 LOCAL 分组焦点
+
+场景：预览窗口连按十七次 Tab。第十七次停在侧栏 LOCAL 分组。网页这个分组按钮是透明底，全局 `:focus-visible` 不画轮廓。原来这里写成固定的 `#dbeaf7`。没有按 Enter，分组没有收起。下一次 Tab 离开这一行，没有改到分支行。
+
+结果：分组在 y=216–245、x=0–225。Tide 和未设置调色板原来都是 6462 个 `#dbeaf7`。去掉这层之后，整窗的 `#dbeaf7` 变成 0。同一块里两种调色板都有 6462 个画布色：未设置是 `#ececee`，Tide 是 `#f4f6f8`。改前改后只差这一块。下面选中的 `main` 仍是选中色。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。分支行的键盘焦点还是 `#dbeaf7`，这次没有 Tab 到。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-local-focus/tide-before.png) · [Tide](linux-tide-local-focus/tide-after.png) · [未设置改之前](linux-tide-local-focus/native-before.png) · [未设置](linux-tide-local-focus/native-after.png)
