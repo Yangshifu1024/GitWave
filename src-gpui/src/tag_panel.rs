@@ -462,7 +462,7 @@ impl Render for Panel {
                                 .px_3()
                                 .py_1()
                                 .text_size(px(12.))
-                                .text_color(rgb(crate::palette::text_secondary()))
+                                .text_color(rgb(crate::palette::text_muted()))
                                 .child(locale::tag_label("empty")),
                         )
                     })

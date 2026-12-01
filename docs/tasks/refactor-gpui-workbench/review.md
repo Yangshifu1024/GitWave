@@ -3179,3 +3179,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：历史图右键远程分支后的删除确认，说明原先写死 `#535359`。网页同一句走 Modal 的 `text-text-secondary`，所以改成次文字。档案写成 `gitwave-theme=dark`，清掉调色板。右键图上 fetch-replay 这一行的 origin/main，请求点 (890, 131)，再点红色 Delete Remote Branch，请求点 (970, 244)。点 Cancel，请求点 (445, 444)。没有点红色 Delete，没有按 Enter。截完删掉主题档案。
 
 结果：对话框标题是 Delete Remote Branch。说明是 Delete remote branch "origin/main" from the remote. Local branches are not affected。说明一带 y 350 到 400，接近次文字 `#a8a8ad` 的有 449 个像素，旧色 `#535359` 是 2。Cancel 之后红色按钮消失。`git rev-parse origin/main` 仍是 `1f49f4e`。`git log -1` 仍是 `eaeb70e seed`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git branch -vv` 仍是 main、recovery-eaeb70e、replay-wt，三条都指向 `eaeb70e`，当前分支是 main。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git worktree list` 仍只有 `/tmp/gw-wt-repo`。`git stash list` 是空的。`.gitattributes` 仍是 0 字节，没有 `.gitignore`。测完没有主题档案。[删除框](linux-ref-delete-text/dialog.png) · [取消之后](linux-ref-delete-text/after.png)
+
+## 第四百六十四步 · 深色空标签行
+
+场景：空的 Stash 区只有标题，View、Apply、Pop、Drop 不在画面上，那些按钮的旧灰色这次碰不到。旁边 Tags 没有标签，空行原先用次文字。网页这句的类是 `text-xs text-text-muted`，所以改成弱文字。档案写成 `gitwave-theme=dark`，清掉调色板。没有点击。截完删掉主题档案。
+
+结果：侧栏能看到 No tags yet。这一带 y 428 到 452、x 8 到 160，距离弱文字 `#78787e` 在 42 以内的有 92 个像素，次文字 `#a8a8ad` 是 0。最近的像素在 (68, 438)，颜色是 (112, 116, 124)。`git log -1` 仍是 `eaeb70e seed`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git branch -vv` 仍是 main、recovery-eaeb70e、replay-wt，三条都指向 `eaeb70e`，当前分支是 main。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git worktree list` 仍只有 `/tmp/gw-wt-repo`。`git stash list` 是空的。`.gitattributes` 仍是 0 字节，没有 `.gitignore`。测完没有主题档案。网页空列表时静态分区不画出这句，GPUI 侧栏看得到。[侧栏](linux-tag-empty/sidebar.png)
