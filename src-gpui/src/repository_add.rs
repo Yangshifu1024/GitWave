@@ -1,6 +1,6 @@
 //! Initialize or add local Git working trees in the selected private Workspace.
 use crate::{
-    Workbench, history::icon, hooks_dialog::OpenHooks, lfs_dialog::OpenLfs, locale,
+    Workbench, history::icon, hooks_dialog::OpenHooks, lfs_dialog::OpenLfs, locale, palette,
     repository_clone::CloneRepository, status, ui, workspace_edit, worktree_dialog::CreateWorktree,
 };
 use gitwave_core::{
@@ -13,8 +13,8 @@ use gitwave_core::{
 use gpui_kit::{
     assets::IconName,
     component::{
-        Icon, Sizable, WindowExt,
-        button::{Button, ButtonVariants},
+        ActiveTheme as _, Icon, Sizable, WindowExt,
+        button::{Button, ButtonCustomVariant, ButtonVariants},
         input::{Input, InputEvent, InputState},
         menu::{PopupMenu, PopupMenuItem},
         popover::Popover,
@@ -109,6 +109,13 @@ pub(crate) fn menu(
     let menu_state = window.use_keyed_state("repository-menu-content", cx, |_, _| None);
     let close_menu = menu_state.clone();
     let focus = focus.clone();
+    let elevated = rgb(palette::elevated()).into();
+    let primary = rgb(palette::text_primary()).into();
+    let foreground = if menu_state.read(cx).is_some() {
+        primary
+    } else {
+        cx.theme().secondary_foreground
+    };
     Popover::new("repository-application-menu")
         .appearance(false)
         .overlay_closable(false)
@@ -116,14 +123,24 @@ pub(crate) fn menu(
         .trigger(
             Button::new("repository-menu-trigger")
                 .small()
-                .ghost()
+                .custom(
+                    ButtonCustomVariant::new(cx)
+                        .foreground(foreground)
+                        .hover_foreground(primary)
+                        .hover(elevated)
+                        .active(elevated),
+                )
                 .h(px(28.))
                 .track_focus(&focus)
                 .label(menu_title()),
         )
         .on_open_change(move |open, _, cx| {
             if !open {
-                close_menu.update(cx, |menu, _| *menu = None);
+                close_menu.update(cx, |menu, cx| {
+                    if menu.take().is_some() {
+                        cx.notify();
+                    }
+                });
             }
         })
         .content(move |_, window, cx| {
@@ -178,7 +195,10 @@ pub(crate) fn menu(
                         has_repo,
                     ))
             });
-            menu_state.update(cx, |slot, _| *slot = Some(menu.clone()));
+            menu_state.update(cx, |slot, cx| {
+                *slot = Some(menu.clone());
+                cx.notify();
+            });
             menu.focus_handle(cx).focus(window, cx);
 
             let popover = cx.weak_entity();

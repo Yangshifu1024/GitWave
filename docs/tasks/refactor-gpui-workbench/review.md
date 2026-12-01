@@ -4600,3 +4600,11 @@ GPUI 窗口菜单使用 GPUI Kit 的 Popover 设置标题按钮高度和弹出�
 桌面回放通过 Esc 关闭、Enter 重新打开和点击菜单外关闭。继续用临时 Git HTTP 远端验证传输期间跳过禁用的 Fetch，认证取消后通过键盘发起 Fetch 并重试成功。稳定版数据库、工作树和索引均保持一致。菜单的选中背景和阴影继续列在 U1。[键盘重新打开](linux-repository-menu-position/gpui-keyboard-reopened-menu.png) · [点击外部关闭](linux-repository-menu-position/gpui-outside-dismissed-menu.png) · [测量与回放结果](linux-repository-menu-position/result.json)
 
 Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试通过。
+
+## 第六百九十四步 · Repository 标题按钮配色
+
+Repository 标题按钮在悬停和菜单打开时使用抬起色和主文字色，关闭后恢复画布背景和次文字色。Linux X11 用 Tauri v0.12.2 和 GPUI 对照默认浅色、浅色 Tide。菜单打开后移开指针，两端默认浅色均测得底色 `#f4f4f5`、字色 `#1b1b1d`，浅色 Tide 均为 `#eef1f4`、`#1b2228`。悬停、静止和 Esc 关闭后的采样也一致。[原版默认浅色](linux-repository-menu-trigger-colors/native-blue-tauri-open.png) · [GPUI 默认浅色](linux-repository-menu-trigger-colors/native-blue-gpui-open.png) · [原版 Tide](linux-repository-menu-trigger-colors/tide-tauri-open.png) · [GPUI Tide](linux-repository-menu-trigger-colors/tide-gpui-open.png)
+
+桌面回放继续通过 Esc 后键盘重开、点击外部关闭、跳过传输中的 Fetch 和认证重试。菜单本身的阴影还在 U1 的对齐范围。[取样和回放结果](linux-repository-menu-trigger-colors/result.json)
+
+Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试通过。
