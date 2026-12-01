@@ -142,8 +142,10 @@ pub fn changes_banner(entity: &Entity<Panel>, cx: &App) -> Option<AnyElement> {
             .px_3()
             .py_1()
             .border_b_1()
-            .border_color(rgb(0xe9d9be))
-            .bg(rgb(0xf8f4eb))
+            // Web `border-warning/30` and `bg-warning/5`. Light warning
+            // stays #f5a524; the wash follows the surface behind the bar.
+            .border_color(rgb(0xf5a524).opacity(0.3))
+            .bg(rgb(0xf5a524).opacity(0.05))
             .child(locale::workbench("conflicts").replace("{{count}}", &count.to_string()))
             .child(
                 ui::button(
