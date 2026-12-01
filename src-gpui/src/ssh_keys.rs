@@ -508,7 +508,10 @@ impl Panel {
                         .bg(if result.success {
                             rgb(0xe5f6ea)
                         } else {
-                            rgb(0xfde8e8)
+                            // Web `bg-danger/10`. Light danger does not change
+                            // with Tide; the wash does, because it sits on the
+                            // dialog surface.
+                            rgb(0xff383c).opacity(0.1)
                         })
                         .child(div().font_weight(FontWeight::MEDIUM).child(heading))
                         .child(

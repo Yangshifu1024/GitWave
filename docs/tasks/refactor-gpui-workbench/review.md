@@ -2357,3 +2357,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：临时把回放仓库的 `README.md` 改成可执行，并在末尾加一行。点 Changes，请求点 (100, 129)，再点 `README.md`，请求点 (320, 200)，再点 Stage selected changes，请求点 (650, 133)。对话框只显示说明和 Retry，没有 hunk。没有点 Retry。网页这一处是默认的次要按钮，没有单独的灰底。预览原来把 Retry 涂成 `#e7e7e7`。测完执行 `git checkout -- README.md`。
 
 结果：按钮（297,403）–（354,432）里，未设置调色板时的 1521 个 `#e7e7e7` 变成 1513 个抬起色 `#f4f4f5`。Tide 同一块的 1513 个 `#e7e7e7` 变成 1513 个抬起色 `#eef1f4`。改完后整窗还剩 1 个 `#e7e7e7`，在标题角 (23, 13)，不在按钮上。回放仓库仍是 `eaeb70e`，状态回到 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`，`README.md` 恢复成 0644。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-partial-retry/tide-before.png) · [Tide](linux-tide-partial-retry/tide-after.png) · [未设置改之前](linux-tide-partial-retry/native-before.png) · [未设置](linux-tide-partial-retry/native-after.png)
+
+## 第三百二十七步 · 浅色 Tide 的连接失败结果
+
+场景：`Ctrl+,` 打开 Settings，点 SSH Keys，再点测试图标。Host 换成 `127.0.0.1`，User 换成 `replay`，Tab 到 Run test 再按 Space。结果写着 Failed，下面是 `ssh: connect to host 127.0.0.1 port 22: Connection refused`。没有点 Close，也没有添加密钥。网页这一块是 `bg-danger/10`。原来涂成固定的 `#fde8e8`，Tide 下也不变。成功时的绿色 `#e5f6ea` 这次没有出现。
+
+结果：结果块（425,353）–（968,444）里，Tide 和未设置调色板原来都是 48263 个 `#fde8e8`。改成危险色 10% 之后，这一块变成 48255 个像素：Tide `#f0dee1`，未设置调色板时 `#f5e1e2`。整窗的 `#fde8e8` 从 48263 变成 0。旁边的卡片仍是对话框抬起色，Tide `#eef1f4`，未设置调色板时 `#f4f4f5`。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-ssh-fail/tide-before.png) · [Tide](linux-tide-ssh-fail/tide-after.png) · [未设置改之前](linux-tide-ssh-fail/native-before.png) · [未设置](linux-tide-ssh-fail/native-after.png)
