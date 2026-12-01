@@ -4552,3 +4552,9 @@ GPUI 侧栏的子模块分组在空状态和已有条目时都可以折叠。标
 Linux X11 的隔离预览回放验证了空状态的折叠、从 `+` 打开表单、草稿保留和取消。使用本地夹具添加子模块后列表刷新，分组可再次折叠和展开。取消时工作树干净。添加时只暂存 `.gitmodules` 和子模块路径，HEAD 和稳定版数据库保持一致。[添加后](linux-submodule-disclosure/populated-expanded.png) · [回放结果](linux-submodule-disclosure/result.json)
 
 Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试通过。
+
+## 第六百八十八步 · F1 实机回放准备
+
+在 `18f9e416` 的 Linux 环境复跑了 4 项原生菜单构造测试和 4 项 SSH Keys 状态测试，全部通过。交接文档增加两端的回放起点和核对项，涵盖 Windows UAC 的拒绝、接受及服务未就绪，以及 macOS 输入焦点、菜单派发、窗口列表和退出确认。两项仍待各自系统的桌面对照。[回放步骤](handoff.md#f1-实机回放)
+
+Linux `make check` 通过。

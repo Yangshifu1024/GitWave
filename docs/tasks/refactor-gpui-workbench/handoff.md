@@ -4,7 +4,18 @@
 
 继续在 `feature/gpui-workbench` 上执行。F1 已补齐 Linux 同一检出路径的双端对照，以及 Repository → Fetch 的禁用、认证取消和重试。GPUI 跳过缺失标签并选中已有的有效仓库。Windows ssh-agent 的 UAC 流程和 macOS 系统菜单仍待实机对照。后续保持 F1 → D1 → D2 → U1 → U2 → U3 → P1 → P2 → P3 → P4 → V1 → C1 顺序。[最新验收记录](review.md#第六百八十六步--同一检出路径的-tauri-对照)
 
-## 当前状态
+### F1 实机回放
+
+两端都使用临时仓库和独立的应用数据。Tauri 以 v0.12.2 为基准，GPUI 记录测试提交并以 `--preview-profile` 启动。记录系统版本、每个动作的结果和相关截图。Windows 使用可还原服务初始状态的测试环境。[GPUI 启动方式](../../../src-gpui/README.md)
+
+| 平台 | 起点和动作 | 核对结果 |
+| --- | --- | --- |
+| Windows | 停止的 OpenSSH Authentication Agent。分别在两端从 Settings → SSH Keys 启动，先拒绝 UAC，再重新发起并接受。 | 拒绝后检查错误提示和重试入口。接受后核对 `Get-Service ssh-agent`、`ssh-add -l` 与界面状态。另在获准启动但服务未就绪的测试场景核对超时提示和按钮恢复。记录 GPUI 等待时的禁用状态，并在轮询期间切换设置分区再返回，确认原请求继续。 |
+| macOS | 在空工作台和含活动仓库的工作台分别打开系统菜单。用临时输入测试 Edit，用临时仓库测试 Repository、Branch 和退出确认，在英语和简体中文各核对一次 Window。 | 对照各菜单顺序、可用状态和快捷键。检查 Edit 是否作用于当前输入焦点，切换仓库后 Repository 和 Branch 是否更新。核对最小化、Zoom、进出全屏、窗口列表及焦点恢复。用未提交改动触发退出确认，取消后检查仓库状态。 |
+
+Linux 的构造和状态测试可以核对 GPUI 的菜单绑定和启动等待逻辑。Windows 安全桌面的 UAC 与 macOS AppKit 的派发结果需要上述平台回放记录。[菜单实现记录](review.md#第六百八十二步--macos-原生-edit-菜单) · [Windows 启动等待记录](review.md#第六百八十四步--windows-ssh-agent-启动等待状态)
+
+## 原交接状态
 
 这次停下时，工作分支是 `cursor/gpui-new-worktree-181d`，基线是 `feature/gpui-workbench`，对应 PR #279。最新提交是 `e52d7dd`，验收记到 [review.md](review.md) 的「第六百七十七步 · Tab 把焦点移到搜索结果但不定位」。下一句要接在本文出现两次的那句后面：`Linux 上点 Search commits，请求点 (1051, 95)，键入 seed。结果行是 eaeb70e seed。按一次 Tab……没有回复 Bugbot。` 第一处紧跟着「侧栏远端已在」，第二处是换行后再接「侧栏标签已在」。不要改这两处后面更早的旧句子。不要改写 PR #279 的说明，不要回复 Bugbot。默认发行入口仍是 Tauri。更早的安装、CI 和发行证据仍在下面的任务表里。
 
