@@ -4476,3 +4476,11 @@ Linux 使用独立预览档案与 Beacon 夹具。工作区先登记未创建的
 点击侧栏 Worktrees 的切换按钮后，`Live Checkout` 成为活动标签，状态栏显示 `review-proof`，预览档案记录的仓库 ID 为 `live-checkout`。工作区条目的顺序、数量和缺失状态一致。两棵工作树的 HEAD、状态、refs、worktree 列表以及稳定版数据库校验值一致。此回放覆盖 GPUI 对已有条目的选择，Tauri 对照由平台验收另行核对。[切换按钮](linux-worktree-same-checkout/gpui-switch-action.png) · [切换后](linux-worktree-same-checkout/gpui-after-switch.png) · [回放数据](linux-worktree-same-checkout/result.json)
 
 本轮补齐了两种语言的 WebView 偏好导出错误文案，语言一致性检查和 Linux `make check` 通过。GPUI 构建和 124 项 GPUI 测试通过。
+
+## 第六百七十九步 · SSH Keys 的加载、重试和移除
+
+Linux X11 分别用独立的真实 OpenSSH agent 回放 Tauri v0.12.2 和 GPUI。进入 Settings → SSH Keys 时显示 agent 正在运行但列表为空。从终端加载一条临时身份后，离开再回到 SSH Keys，两端均刷新列表。添加第二条身份时先填其 `.pub` 路径，两端均显示需要私钥的错误，表单保留，agent 中原有身份仍在。将同一输入改成私钥路径并按 Enter 后，两端均关闭表单并显示新行。[原版添加错误](linux-ssh-agent-key-lifecycle/tauri-public-error.png) · [GPUI 添加错误](linux-ssh-agent-key-lifecycle/gpui-public-error.png) · [原版加载](linux-ssh-agent-key-lifecycle/tauri-loaded.png) · [GPUI 加载](linux-ssh-agent-key-lifecycle/gpui-loaded.png)
+
+点击第二条身份的移除按钮后，分别用 `ssh-add -l` 核对另一条身份仍在。四个临时密钥文件的校验值一致。两端对只有注释、没有路径的身份显示不同，原版显示指纹，GPUI 同时显示注释与指纹并禁用移除。本次移除回放使用带路径的条目。Windows 的启动服务按钮和 macOS 系统菜单仍待实机验收。[原版移除](linux-ssh-agent-key-lifecycle/tauri-removed.png) · [GPUI 移除](linux-ssh-agent-key-lifecycle/gpui-removed.png) · [回放数据和二进制校验值](linux-ssh-agent-key-lifecycle/result.json)
+
+Linux `make check` 通过。
