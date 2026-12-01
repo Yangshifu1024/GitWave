@@ -2591,3 +2591,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 已打开。点 Changes，请求点 (60, 138)。点 Commit type (optional)，请求点 (320, 566)。指针移到列表上，请求点 (340, 460)，向下滚动四次。没有点任何一行，也没有点 Commit 或 Amend，然后按 Escape。
 
 结果：滚动后第一行是 feat，后面是 fix、chore、docs、style、refactor、perf、test、build，最后一行是 ci。指针停在 test 上，这一行是浅灰悬停。Escape 后下拉框仍写 Commit type (optional)，说明区仍是占位符 feat: your commit message here…。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[滚到 ci](linux-commit-type-scroll/scrolled.png) · [关掉之后](linux-commit-type-scroll/after.png)
+
+## 第三百六十六步 · 把已暂存差异切成并排
+
+场景：回放仓库 `/tmp/gw-wt-repo` 已打开。点 Changes，请求点 (60, 138)。点已暂存的 `.gitmodules`，请求点 (300, 368)。等差异出来后，点标题右侧的并排按钮，请求点 (1175, 136)。没有点 Stage、Unstage、Commit 或 Amend。
+
+结果：点之前是单列。区块 `@@ -0,0 +1,3 @@` 和三行新增 `[submodule "vendor/replay"]`、`path = vendor/replay`、`url = file:///tmp/gw-sub-src` 从左边排起。点之后左边留空，行号和同样三行新增排在右边。标题仍是 `.gitmodules`，STAGED +3 -0。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[单列](linux-diff-split/unified.png) · [并排](linux-diff-split/split.png)
