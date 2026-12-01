@@ -272,7 +272,7 @@ impl Workbench {
         ))
     }
 
-    fn active_repo(&self) -> Option<&Entity<RepoView>> {
+    pub(crate) fn active_repo(&self) -> Option<&Entity<RepoView>> {
         let workspace = self.catalog.workspaces.get(self.workspace?)?;
         self.sessions.get(&workspace.repos.get(self.active?)?.id)
     }
@@ -758,6 +758,13 @@ impl Render for Workbench {
                 ))
                 .child(pr_dialog::menu(
                     &self.branch_action_focus,
+                    active
+                        .as_ref()
+                        .is_some_and(|view| view.read(cx).can_create_branch()),
+                    active
+                        .as_ref()
+                        .is_some_and(|view| view.read(cx).can_sync_branch())
+                        && !sync_busy,
                     active
                         .as_ref()
                         .is_some_and(|view| view.read(cx).can_describe_pr()),
@@ -1270,6 +1277,24 @@ fn main() -> Result<()> {
                     window,
                     cx,
                     worktree_dialog::from_menu,
+                );
+                register_workbench_action::<pr_dialog::NewBranch>(
+                    &workbench,
+                    window,
+                    cx,
+                    pr_dialog::from_new,
+                );
+                register_workbench_action::<pr_dialog::PullBranch>(
+                    &workbench,
+                    window,
+                    cx,
+                    pr_dialog::from_pull,
+                );
+                register_workbench_action::<pr_dialog::PushBranch>(
+                    &workbench,
+                    window,
+                    cx,
+                    pr_dialog::from_push,
                 );
                 register_workbench_action::<pr_dialog::OpenPr>(
                     &workbench,

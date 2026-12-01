@@ -14,15 +14,32 @@ use gpui_kit::{
     *,
 };
 
-actions!(pr_dialog, [OpenPr, OpenPrPreview]);
+actions!(
+    pr_dialog,
+    [NewBranch, PullBranch, PushBranch, OpenPr, OpenPrPreview]
+);
 
 fn text(key: &str) -> &'static str {
     locale::commit_message("pr", key)
 }
 
 pub(crate) fn native_menu(has_repo: bool) -> Menu {
-    Menu::new(locale::menu("menus.branch"))
-        .items([preview_item(has_repo), workspace_edit_item(has_repo)])
+    Menu::new(locale::menu("menus.branch")).items([
+        branch_item("branch.new.label", NewBranch, has_repo),
+        branch_item("branch.pull.label", PullBranch, has_repo),
+        branch_item("branch.push.label", PushBranch, has_repo),
+        preview_item(has_repo),
+        workspace_edit_item(has_repo),
+    ])
+}
+
+fn branch_item(key: &'static str, action: impl Action, enabled: bool) -> MenuItem {
+    let label = locale::menu(key);
+    if enabled {
+        MenuItem::action(label, action)
+    } else {
+        MenuItem::action(label, crate::workspace_edit::UnavailableWorkspaceAction).disabled(true)
+    }
 }
 
 fn preview_item(enabled: bool) -> MenuItem {
@@ -38,7 +55,12 @@ fn workspace_edit_item(enabled: bool) -> MenuItem {
     crate::workspace_edit::selected_workspace_item("branch.pr.label", OpenPr, enabled)
 }
 
-pub(crate) fn menu(focus: &FocusHandle, enabled: bool) -> impl IntoElement + use<> {
+pub(crate) fn menu(
+    focus: &FocusHandle,
+    can_new: bool,
+    can_sync: bool,
+    can_pr: bool,
+) -> impl IntoElement + use<> {
     let focus = focus.clone();
     Button::new("branch-application-menu")
         .small()
@@ -47,17 +69,64 @@ pub(crate) fn menu(focus: &FocusHandle, enabled: bool) -> impl IntoElement + use
         .label(locale::menu("menus.branch"))
         .dropdown_menu(move |menu, _, _| {
             menu.action_context(focus.clone())
+                .item(branch_popup("branch.new.label", NewBranch, can_new))
+                .item(branch_popup("branch.pull.label", PullBranch, can_sync))
+                .item(branch_popup("branch.push.label", PushBranch, can_sync))
                 .item(
                     PopupMenuItem::new(locale::ai_preview("pr"))
                         .action(Box::new(OpenPrPreview))
-                        .disabled(!enabled),
+                        .disabled(!can_pr),
                 )
                 .item(
                     PopupMenuItem::new(locale::menu("branch.pr.label"))
                         .action(Box::new(OpenPr))
-                        .disabled(!enabled),
+                        .disabled(!can_pr),
                 )
         })
+}
+
+fn branch_popup(key: &'static str, action: impl Action, enabled: bool) -> PopupMenuItem {
+    PopupMenuItem::new(locale::menu(key))
+        .action(Box::new(action))
+        .disabled(!enabled)
+}
+
+pub(crate) fn from_new(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {
+    let Some(repo) = owner.read(cx).active_repo().cloned() else {
+        return;
+    };
+    let Some((sha, name)) = repo.read(cx).new_branch_tip() else {
+        return;
+    };
+    if window.has_active_dialog(cx) {
+        return;
+    }
+    // The branch panel reads the repository. Do not call this from inside
+    // that repository's update, or the read panics.
+    let panel = repo.read(cx).branch_panel();
+    panel.update(cx, |panel, cx| {
+        panel.open_metadata(
+            crate::branch_metadata::Kind::Create { tip: sha },
+            name,
+            crate::branch_panel::DialogSource::Sidebar,
+            window,
+            cx,
+        );
+    });
+}
+
+pub(crate) fn from_pull(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {
+    let Some(repo) = owner.read(cx).active_repo().cloned() else {
+        return;
+    };
+    repo.update(cx, |view, cx| view.open_pull(window, cx));
+}
+
+pub(crate) fn from_push(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {
+    let Some(repo) = owner.read(cx).active_repo().cloned() else {
+        return;
+    };
+    repo.update(cx, |view, cx| view.open_push(window, cx));
 }
 
 pub(crate) fn from_menu(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {

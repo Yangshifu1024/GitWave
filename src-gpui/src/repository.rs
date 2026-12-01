@@ -672,6 +672,20 @@ impl RepoView {
             .map(|copy| (copy.ahead, copy.behind))
     }
 
+    pub fn can_create_branch(&self) -> bool {
+        self.status.as_ref().is_some_and(|copy| {
+            !matches!(copy.branch.as_str(), "" | "(detached)" | "(unborn)") && !copy.sha.is_empty()
+        })
+    }
+
+    pub fn new_branch_tip(&self) -> Option<(String, String)> {
+        if !self.can_create_branch() {
+            return None;
+        }
+        let copy = self.status.as_ref()?;
+        Some((copy.sha.clone(), copy.branch.clone()))
+    }
+
     pub fn can_describe_pr(&self) -> bool {
         self.status
             .as_ref()

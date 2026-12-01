@@ -3359,3 +3359,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Bugbot 在 `f36ea1c` 上指出，说明还在准备时关掉预览对话框，`preview` 还没记下 id，`dismiss` 不会删进程里的那条。完成回调只在实体还在时丢掉它；实体已经释放时，这个 `Result` 被忽略，后台任务放进进程的说明（含提交或 PR 差异）就留着。
 
 结果：准备好的 id 先放进一个会在 Drop 时 `discard` 的槽。对话框确实接住并显示之后才清掉这个槽，之后仍由关闭时丢掉。对话框已经关掉，或者实体已经不在，槽里的 id 会在回调结束时丢掉。单元测试覆盖接住后清空、没接住时保留待丢的 id。没有在回放仓库里点发送。`cargo clippy --all-targets -- -D warnings` 通过。
+
+## 第四百九十四步 · Branch 菜单可以新建分支，取消不留下分支
+
+场景：原版 Branch 菜单有 New、Pull、Push。GPUI 的 Branch 菜单之前只有预览说明和 PR。New 要从当前检出的提交打开创建框，并且不能在仓库视图的 update 里再读它，否则会 panic。Linux 上点 Branch，再点 New，然后按 Escape。没有点 Pull、Push 或 Create。
+
+结果：菜单五项是 New、Pull、Push、Preview PR description prompt、PR。对话框标题是 New branch from "main"，说明会在这个提交上建本地分支，当前分支保持检出。Escape 后对话框关掉。分支仍是 main、recovery-eaeb70e、replay-wt。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。Pull 和 Push 只出现在菜单里，这次没有点开。[菜单](linux-branch-menu/menu.png) · [新建](linux-branch-menu/new.png) · [关掉](linux-branch-menu/closed.png)
