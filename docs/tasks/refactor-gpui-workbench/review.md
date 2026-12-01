@@ -3581,3 +3581,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上新建 `switchproof`。点标题栏的工作区菜单。菜单里同时有 `switchproof`（带勾）和 Replay。点 Replay。历史出现 seed 后，再点回 `switchproof`。确认框是 `Delete "switchproof"?`。点红色 Delete。菜单里还剩 Replay，再点它。
 
 结果：滚动的弹性列以前只画出第一项，第二项点不到。菜单按行数撑开后，点 Replay 把选择写回 `ws-replay`，历史是 seed 和 `eaeb70e`。点回 `switchproof` 后删掉它，档案只剩 Replay。未选择时再点菜单里的 Replay，历史又回到 seed。Replay 的名字、设置和 `last_active_repo_id` 没变。回放仓库 origin 仍是 `/tmp/gw-fetch-origin`，HEAD 仍是 `eaeb70e`，状态仍是原来的三行。截图在 `linux-workspace-switch/list.png`、`replay.png`、`delete.png` 和 `restored.png`。没有点 Check for updates，没有回复 Bugbot。
+
+## 第五百三十一步 · 认证失败对话框点取消
+
+场景：Linux 上给回放仓库临时加上远程 `auth-proof`，地址是 `http://127.0.0.1:8766/repo.git`。本机服务对任何请求返回 401。展开 Remotes，右键 `auth-proof`，点 Fetch。
+
+结果：对话框标题是 Authentication required，说明写着 The remote 'auth-proof' requires authentication。用户名和访问令牌都空着。没有输入，没有点 Save and retry。点 Cancel 后对话框关闭，状态栏写 Cancelled。然后删掉 `auth-proof`。origin 仍是 `/tmp/gw-fetch-origin`，HEAD 仍是 `eaeb70e`，状态仍是原来的三行。Replay 的名字和设置没变。截图在 `linux-fetch-auth/dialog.png` 和 `cancelled.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
