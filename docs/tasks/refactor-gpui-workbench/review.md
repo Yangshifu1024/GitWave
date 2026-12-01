@@ -3881,3 +3881,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 Changes，点已暂存的 `.gitmodules`，再点 Blame。红字是 `.gitmodules` 不在当前树上。没有点 Back to diff，改点未跟踪的 `.gitattributes`。没有点 Stage 或 Unstage。
 
 结果：红字消失。差异标题换成 `.gitattributes`，是 UNSTAGED +0 -0，没有新增行，右边回到 Blame。未暂存这一行被标上，底色是 (223, 237, 248)。已暂存的 `.gitmodules` 仍是这个底色。两组各自保留标上的行，差异跟着刚点的文件。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-changes-blame-switch/diff.png`、`blame.png` 和 `other.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百八十一步 · 按住 Ctrl 再点同一组的另一行
+
+场景：Linux 上点 Changes，点已暂存的 `.gitmodules`。再按住 Ctrl 点已暂存的 `vendor/replay`。没有点 Unstage，也没有点 Unstage All。
+
+结果：第一下只有 `.gitmodules` 是 (223, 237, 248)，`vendor/replay` 是白的 (248, 248, 248)，差异是 `.gitmodules` 的三行新增。按住 Ctrl 点下去之后，两行都是 (223, 237, 248)，从 y328 连到 y388。未跟踪的 `.gitattributes` 仍是白的。差异换成 `vendor/replay`，STAGED +1 -0，新增行是 `Subproject commit e0ded9d0eabb07dd7628cd4dc95a74e4cfef478e`。两行旁边仍是 A，还在暂存区。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-changes-ctrl-select/one.png` 和 `both.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
