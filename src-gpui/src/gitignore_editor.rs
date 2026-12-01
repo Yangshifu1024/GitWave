@@ -75,7 +75,7 @@ pub fn open(repo: Repository, owner: WeakEntity<RepoView>, window: &mut Window, 
                 div()
                     .text_size(px(14.))
                     .line_height(px(20.))
-                    .text_color(rgb(0x535359))
+                    .text_color(rgb(crate::palette::text_secondary()))
                     .child(locale::gitignore("description")),
             )
             .child(editor.clone())

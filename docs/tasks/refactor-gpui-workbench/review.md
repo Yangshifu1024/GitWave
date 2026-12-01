@@ -3089,3 +3089,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：网页 LFS 对话框的说明是 `text-sm text-text-secondary`。还没有模式时的提示是 `text-xs text-text-muted italic`。预览两处都写死 `#535359`。这一步说明改成次文字，空列表提示改成弱文字。档案写成 `gitwave-theme=dark`，清掉调色板。点 Repository，请求点 (180, 27)，再点 LFS，请求点 (160, 170)。没有点 Install，没有点 Track，没有按 Enter。按 Escape 关掉。截完删掉主题档案。
 
 结果：标题是 Git LFS。说明是 Track large files with Git LFS. Patterns are stored in .gitattributes。下面一行绿色写着 LFS filters are wired into this repository。空列表是 No LFS patterns tracked yet。说明一带接近次文字 `#a8a8ad` 的有 353 个像素，旧的 `#535359` 有 8 个。空列表提示接近弱文字 `#78787e` 的有 96 个，旧色有 4 个。`.gitattributes` 仍是 0 字节。Escape 之后对话框消失，仍停在 History，侧栏 main 仍标 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git stash list` 是空的。`git worktree list` 仍只有 `/tmp/gw-wt-repo`。测完没有主题档案。[LFS 框](linux-lfs-text/dialog.png) · [关掉之后](linux-lfs-text/after.png)
+
+## 第四百四十九步 · 深色 .gitignore 编辑说明
+
+场景：网页编辑 `.gitignore` 的说明是对话框说明，也就是 `text-sm text-text-secondary`。预览写死 `#535359`。这一步改成次文字。档案写成 `gitwave-theme=dark`，清掉调色板。点 Changes，请求点 (70, 145)，再点 Edit .gitignore，请求点 (522, 521)。没有点 Save，没有输入，没有点 Stage All、Unstage All、Amend 或 Commit。按 Escape 关掉。截完删掉主题档案。
+
+结果：标题是 Edit .gitignore。说明是 One pattern per line, relative to the repository root。编辑区是空的。说明一带接近次文字 `#a8a8ad` 的有 323 个像素，旧的 `#535359` 是 0。Escape 之后对话框消失，仍停在 Changes，侧栏 main 仍标 HEAD。仓库里没有 `.gitignore`。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git stash list` 是空的。`git worktree list` 仍只有 `/tmp/gw-wt-repo`。测完没有主题档案。[编辑框](linux-gitignore-text/dialog.png) · [关掉之后](linux-gitignore-text/after.png)
