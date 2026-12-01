@@ -3977,3 +3977,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 History，点 `fetch-replay`，按 Shift+F10 打开菜单。再按 Tab，按 Enter。没有输入分支名，没有点 Create。按 Escape。
 
 结果：对话框标题是 New branch from "1f49f4e"。说明是在这个提交上建本地分支，当前分支保持检出。输入框占位符是 feature/my-branch。Create 按钮在 y447 到 y474。Escape 之后对话框消失。本地分支仍是 main、recovery-eaeb70e、replay-wt。侧栏 main 仍标着 HEAD。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-history-new-branch/menu.png`、`dialog.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百九十七步 · 键盘检出另一条提交时先停在确认框
+
+场景：Linux 上点 History，点 `fetch-replay`，按 Shift+F10 打开菜单。再按 Tab，按两次向下键，按 Enter。确认框出来后按 Escape。没有点 Discard，也没有点 Stash & switch。
+
+结果：对话框标题是 Switch to 1f49f4e?。说明写着工作副本有 3 个未提交文件，可以丢弃，或者贮藏后再切过去。按钮是 Cancel、红色的 Discard、蓝色的 Stash & switch。Escape 之后对话框消失。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-history-checkout-cancel/menu.png`、`dialog.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
