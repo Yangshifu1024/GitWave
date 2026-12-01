@@ -3629,3 +3629,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上右键本地分支 `recovery-eaeb70e`，点 Rename。
 
 结果：对话框标题是 Rename Branch。名称框仍是 recovery-eaeb70e，没有改字，Rename 是浅色。只点了 Cancel，没有点 Rename。对话框关掉后，本地分支仍是 main、recovery-eaeb70e、replay-wt。HEAD 仍是 `eaeb70e`，状态仍是原来的三行。截图在 `linux-rename-cancel/dialog.png` 和 `cancelled.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百三十九步 · 跟踪确认点取消
+
+场景：Linux 上右键本地分支 `recovery-eaeb70e`，点 Tracking。
+
+结果：对话框标题是 Tracking — recovery-eaeb70e。说明是 Current upstream: No upstream. Pick the remote branch this branch should track. 下拉框停在 No upstream。只点了 Cancel，没有点蓝色 Set tracking。对话框关掉后，`git branch -vv` 里 main、recovery-eaeb70e、replay-wt 都没有上游。HEAD 仍是 `eaeb70e`，状态仍是原来的三行。截图在 `linux-tracking-cancel/dialog.png` 和 `cancelled.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
