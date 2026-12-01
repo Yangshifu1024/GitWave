@@ -4037,3 +4037,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 History，先点 `fetch-replay`，请求点 (290, 121)。再点 Search commits，请求点 (1051, 95)。键入 seed。结果出来后按 Tab，再按 Enter。没有点结果行。
 
 结果：搜索框里是 seed。结果行是 eaeb70e seed。下面写着 Searched 2 of 2 commits。按键之前历史选中的是 fetch-replay，详情是 No file changes in this commit。Enter 之后对话框关掉，选中改到 seed，蓝色从 y119 到 y146。详情是 README.md，+1 -0，新增行是 seed。Search commits 留下一圈蓝边。侧栏 main 仍标着 HEAD。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。截图在 `linux-history-search-key/before.png`、`open.png`、`typed.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第六百零七步 · 用短提交号从搜索定位到另一条提交
+
+场景：Linux 上点 History，先点 `seed`，请求点 (280, 149)。再点 Search commits，请求点 (1051, 95)。键入 `1f49f4e`。结果出来后按 Tab，再按 Enter。没有点结果行。
+
+结果：搜索框里是 1f49f4e。结果行是 1f49f4e fetch-replay。下面写着 Searched 2 of 2 commits。按键之前历史选中的是 seed，蓝色从 y119 到 y146，详情是 README.md。Enter 之后对话框关掉，选中改到 fetch-replay，蓝色从 y91 到 y118。详情标题是 fetch-replay，变更文件是 0，差异写着 No file changes in this commit。侧栏 main 仍标着 HEAD。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。截图在 `linux-history-search-sha/before.png`、`open.png`、`typed.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
