@@ -322,6 +322,19 @@ pub fn diff_image(key: &str) -> &'static str {
         .expect("bundled diff image message")
 }
 
+pub fn diff_file(key: &str) -> &'static str {
+    diff_messages()["file"][key]
+        .as_str()
+        .expect("bundled diff file message")
+}
+
+pub fn repo_blame(key: &str) -> &'static str {
+    static TEXT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    TEXT.get_or_init(|| messages!("repo"))["repo"]["blame"][key]
+        .as_str()
+        .expect("bundled blame message")
+}
+
 pub(crate) fn hooks(key: &str) -> &'static str {
     static TEXT: OnceLock<serde_json::Value> = OnceLock::new();
     TEXT.get_or_init(|| messages!("repo"))["repo"]["hooks"][key]

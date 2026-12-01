@@ -3293,3 +3293,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：运行 46608445247 上传了 Linux preview DEB 和 AppImage。下载这两个 artifact，解包，比较里面的 `gitwave-gpui`，看动态库和用法，再用一个空的家目录在 Xvfb 下启动 8 秒。不用回放仓库的家目录。
 
 结果：DEB 是 `gitwave-gpui-preview_0.12.2~gpui1_amd64.deb`，23,785,356 字节，SHA-256 是 `71f9dbf24676f5ce5d3b3607c2db8c35df08acf4a8d0d6e095999cf2e19c506d`。AppImage 是 `GitWave-GPUI-Preview-0.12.2-gpui1-x86_64.AppImage`，29,833,720 字节，SHA-256 是 `3fe4b668eab8aa0987bca30e6b40a5a58821e3518cc5050e0cfc7121757b44be`。两个包里的 `gitwave-gpui` SHA-256 都是 `b4de1cabecd0e8995ef034d99dccc9a395d64207bf133a3705d87942e0e9b40d`，和运行 46465395934 里那份 `5291b43528d4c10426a1702ed3557fdc109a3069f23e3a500fea79edc586e845` 不同。版本号仍写着 `0.12.2~gpui1`。桌面项和 `AppRun` 都用 `--preview-profile`。`ldd` 没有缺失库。无参数退出码是 1，输出是用法。Xvfb 下启动到超时被结束，退出码 124，标准错误是空的。`layout.db` 和 `state.db` 的 `quick_check` 都是 ok。回放仓库仍是 `eaeb70e`，origin/main 仍是 `1f49f4e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。产物 zip 里没有签名文件。没有 Windows 安装包。
+
+## 第四百八十三步 · History 里打开 Blame
+
+场景：原版差异工具栏有 Blame，注释走共享的 `blame_file`，对象是工作区里的当前文件。GPUI 的 History 和 Changes 之前没有这个入口。这次在 Linux 上打开回放仓库 seed 提交的 README.md，点 Blame，再对照 `git blame`。没有点 Show diff，也没有点 Fetch、Pull、Push 或 Stash。
+
+结果：差异工具栏出现 Blame。点开后这一行是蓝色短提交号 `eaeb70e`、作者 Replay、行号 1、内容 `seed`。`git blame README.md` 是 `^eaeb70e 1) seed`。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`.gitattributes` 仍是 0 字节。`git stash list` 是空的，`git reflog -1` 仍是 `eaeb70e HEAD@{0}`，worktree 仍只有 `/tmp/gw-wt-repo`，子模块仍是 `e0ded9d`。Changes 用同一个按钮，这次没有再点。Stash 差异不放这个按钮。注释的是工作区文件，不是所选历史提交单独的那一版；这次 README.md 和工作区一致。[差异](linux-blame/diff.png) · [注释](linux-blame/view.png)

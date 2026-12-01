@@ -398,6 +398,7 @@ pub struct RepoView {
     patch_request: u64,
     loading_patch: bool,
     side_by_side: bool,
+    blame: Option<crate::blame::Session>,
 }
 
 impl RepoView {
@@ -536,6 +537,7 @@ impl RepoView {
             patch_request: 0,
             loading_patch: false,
             side_by_side: false,
+            blame: None,
         }
     }
 
@@ -2272,12 +2274,40 @@ impl RepoView {
         cx.notify();
     }
 
+    fn open_blame(&mut self, path: String, cx: &mut Context<Self>) {
+        self.blame = Some(crate::blame::Session {
+            path: path.clone(),
+            lines: None,
+        });
+        let target = self.target.clone();
+        let expected = path.clone();
+        let task = cx
+            .background_executor()
+            .spawn(async move { crate::blame::load(&target, &path) });
+        cx.spawn(async move |this, cx| {
+            let loaded = task.await;
+            _ = this.update(cx, |view, cx| {
+                let Some(session) = &mut view.blame else {
+                    return;
+                };
+                if session.path != expected {
+                    return;
+                }
+                session.lines = Some(loaded);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     fn select(&mut self, selected: Option<Selection>, cx: &mut Context<Self>) {
         self.patch_request += 1;
         self.patch_task = None;
         let id = self.patch_request;
         if self.selected != selected {
             self.patch = None;
+            self.blame = None;
         }
         self.selected = selected.clone();
         self.loading_patch = false;
@@ -2458,6 +2488,19 @@ impl RepoView {
                     )
                     .read(cx)
                     .clone();
+                if let Some(session) = &self.blame
+                    && session.path == file.path
+                {
+                    return crate::blame::view(
+                        session,
+                        &scroll,
+                        cx.listener(|view, _, _, cx| {
+                            view.blame = None;
+                            cx.notify();
+                        }),
+                    );
+                }
+                let blame_path = file.path.clone();
                 diff::viewer(
                     cx,
                     patch,
@@ -2468,6 +2511,9 @@ impl RepoView {
                         v.side_by_side = !v.side_by_side;
                         cx.notify();
                     }),
+                    Some(Box::new(cx.listener(move |view, _, _, cx| {
+                        view.open_blame(blame_path.clone(), cx);
+                    }))),
                     Some(&scroll),
                 )
             }

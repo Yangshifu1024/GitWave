@@ -122,6 +122,7 @@ pub struct History {
     file_request: u64,
     capped_at: Option<u32>,
     preview_error: Option<String>,
+    blame: Option<crate::blame::Session>,
     scroll: UniformListScrollHandle,
     list_focus: FocusHandle,
     more_focus: FocusHandle,
@@ -175,6 +176,7 @@ impl History {
             file_request: 0,
             capped_at: None,
             preview_error: None,
+            blame: None,
             scroll: UniformListScrollHandle::new(),
             list_focus: cx.focus_handle(),
             more_focus: cx.focus_handle(),
@@ -336,6 +338,7 @@ impl History {
         self.details = None;
         self.detail_error = None;
         self.file = None;
+        self.blame = None;
         self.preview = None;
         self.preview_error = None;
         let target = self.target.clone();
@@ -390,6 +393,7 @@ impl History {
         self.file_request += 1;
         let request_id = self.file_request;
         self.file = Some(path.clone());
+        self.blame = None;
         self.preview = None;
         self.preview_error = None;
         self.file_task = None;
@@ -1036,6 +1040,19 @@ impl History {
             )
             .read(cx)
             .clone();
+        if let Some(session) = &self.blame
+            && self.file.as_deref() == Some(session.path.as_str())
+        {
+            return crate::blame::view(
+                session,
+                &scroll,
+                cx.listener(|view, _, _, cx| {
+                    view.blame = None;
+                    cx.notify();
+                }),
+            );
+        }
+        let blame_path = file.clone();
         crate::diff::viewer(
             cx,
             preview,
@@ -1046,8 +1063,38 @@ impl History {
                 view.split = !view.split;
                 cx.notify();
             }),
+            Some(Box::new(cx.listener(move |view, _, _, cx| {
+                view.open_blame(blame_path.clone(), cx);
+            }))),
             Some(&scroll),
         )
+    }
+
+    fn open_blame(&mut self, path: String, cx: &mut Context<Self>) {
+        self.blame = Some(crate::blame::Session {
+            path: path.clone(),
+            lines: None,
+        });
+        let target = self.target.clone();
+        let expected = path.clone();
+        let task = cx
+            .background_executor()
+            .spawn(async move { crate::blame::load(&target, &path) });
+        cx.spawn(async move |this, cx| {
+            let loaded = task.await;
+            _ = this.update(cx, |view, cx| {
+                let Some(session) = &mut view.blame else {
+                    return;
+                };
+                if session.path != expected {
+                    return;
+                }
+                session.lines = Some(loaded);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
 }
 

@@ -334,6 +334,7 @@ impl Detail {
                     view.split = !view.split;
                     cx.notify();
                 }),
+                None,
                 patch.truncated.then(|| {
                     let text = locale::diff_preview;
                     div()

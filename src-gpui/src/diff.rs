@@ -289,6 +289,9 @@ impl Patch {
     }
 }
 
+type BlameClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+#[allow(clippy::too_many_arguments)]
 pub fn viewer(
     cx: &App,
     preview: &Arc<Patch>,
@@ -296,9 +299,12 @@ pub fn viewer(
     staged: Option<bool>,
     split: bool,
     toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    on_blame: Option<BlameClick>,
     scroll: Option<&UniformListScrollHandle>,
 ) -> AnyElement {
-    viewer_with_notice(cx, preview, path, staged, split, toggle, None, scroll)
+    viewer_with_notice(
+        cx, preview, path, staged, split, toggle, on_blame, None, scroll,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -309,6 +315,7 @@ pub fn viewer_with_notice(
     staged: Option<bool>,
     split: bool,
     toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    on_blame: Option<BlameClick>,
     notice: Option<AnyElement>,
     scroll: Option<&UniformListScrollHandle>,
 ) -> AnyElement {
@@ -344,6 +351,7 @@ pub fn viewer_with_notice(
                 .text_color(rgb(0xff383c))
                 .child(format!("-{}", preview.deletions)),
         )
+        .children(on_blame.map(crate::blame::button))
         .child(
             div()
                 .id("diff-mode")

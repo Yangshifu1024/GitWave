@@ -2,6 +2,7 @@
 
 mod about;
 mod auto_refresh;
+mod blame;
 mod branch_metadata;
 mod branch_panel;
 mod branch_switch;
