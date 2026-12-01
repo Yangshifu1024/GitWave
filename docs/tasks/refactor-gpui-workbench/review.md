@@ -4690,3 +4690,11 @@ Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试
 两个语言的四个菜单均通过点击打开及 Esc 关闭。另在 GPUI 回放了 File 的 About 与 General 快捷键、Workspace 切换后的 AI 设置入口，以及 Repository Fetch 的忙时禁用、认证重试与关闭后焦点恢复。
 
 Branch 回放验证 detached HEAD 禁用五项操作，有分支的仓库可打开 PR 预览。Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试通过。
+
+## 第七百零五步 · File 弹层外观与窗口边界
+
+File 使用应用菜单的弹层、标题打开态和四个自定义行。菜单边界在可见窗口两侧保留 12 px 给外描边。Linux X11 英文与简体中文的双端截图中，File 填充左缘均为 x=13、顶部均为 y=40。英文填充宽度仍相差 2 px，简体中文宽度一致。两种语言的 GPUI 底部比 Tauri 高 3 px，分隔线在 y=167，Tauri 为 y=168，剩余差异继续纳入 U1。截图左侧为 Tauri，右侧为 GPUI。[英文](linux-file-menu-popup/en.png) · [简体中文](linux-file-menu-popup/zh-CN.png) · [像素与回放](linux-file-menu-popup/result.json)
+
+双端截图均可识别 Settings 行右侧的 `Ctrl+,`。点击 Settings、About，以及在菜单关闭后用 `Ctrl+,` 打开 General 均通过。英文和简体中文的 File 菜单均可用 Esc 关闭。Workspace 无选中项的禁用状态、切换后的 AI 入口及未保存时配置无写入通过回归检查。
+
+Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试通过。

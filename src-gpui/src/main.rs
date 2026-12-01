@@ -810,7 +810,11 @@ impl Render for Workbench {
                         .flex()
                         .items_center()
                         .gap(px(2.))
-                        .child(workspace_edit::file_menu(&self.file_action_focus))
+                        .child(workspace_edit::file_menu(
+                            &self.file_action_focus,
+                            window,
+                            cx,
+                        ))
                         .when(self.catalog.editable, |bar| {
                             bar.child(workspace_edit::menu(
                                 &self.workspace_action_focus,

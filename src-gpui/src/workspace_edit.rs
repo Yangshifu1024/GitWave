@@ -10,10 +10,8 @@ use gitwave_core::{
 use gpui_kit::{
     assets::IconName,
     component::{
-        Icon, Sizable, WindowExt,
-        button::ButtonVariants,
+        WindowExt,
         input::{Copy, Cut, Input, InputEvent, InputState, Paste, Redo, SelectAll, Undo},
-        menu::{DropdownMenu, PopupMenuItem},
     },
     prelude::*,
     *,
@@ -195,34 +193,45 @@ pub(crate) fn selected_workspace_item(key: &str, action: impl Action, enabled: b
     }
 }
 
-pub(crate) fn file_menu(focus: &FocusHandle) -> impl IntoElement + use<> {
-    let focus = focus.clone();
-    application_menu::title_button("file-application-menu", locale::menu("menus.file"), &focus)
-        .ghost()
-        .dropdown_menu(move |menu, _, _| {
-            menu.action_context(focus.clone())
-                .item(
-                    PopupMenuItem::new(locale::menu("file.settings.label"))
-                        .icon(Icon::new(IconName::Settings).with_size(px(14.)))
-                        .action(Box::new(crate::settings::Open)),
-                )
-                .item(
-                    PopupMenuItem::new(locale::menu("file.about.label"))
-                        .icon(Icon::new(IconName::Info).with_size(px(14.)))
-                        .action(Box::new(crate::about::Open)),
-                )
-                .item(
-                    PopupMenuItem::new(locale::menu("file.checkUpdates.label"))
-                        .icon(Icon::new(IconName::RefreshCw).with_size(px(14.)))
-                        .action(Box::new(crate::update_check::Check)),
-                )
-                .separator()
-                .item(
-                    PopupMenuItem::new(locale::menu("file.quit.label"))
-                        .icon(Icon::new(IconName::Power).with_size(px(14.)))
-                        .action(Box::new(crate::quit_confirm::Request)),
-                )
-        })
+pub(crate) fn file_menu(
+    focus: &FocusHandle,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement + use<> {
+    application_menu::popup(
+        "file-application-menu",
+        locale::menu("menus.file"),
+        focus,
+        window,
+        cx,
+        |menu| {
+            menu.item(application_menu::item_with_shortcut(
+                locale::menu("file.settings.label"),
+                IconName::Settings,
+                crate::settings::Open,
+                "Ctrl+,",
+            ))
+            .item(application_menu::item(
+                locale::menu("file.about.label"),
+                IconName::Info,
+                crate::about::Open,
+                true,
+            ))
+            .item(application_menu::item(
+                locale::menu("file.checkUpdates.label"),
+                IconName::RefreshCw,
+                crate::update_check::Check,
+                true,
+            ))
+            .separator()
+            .item(application_menu::item(
+                locale::menu("file.quit.label"),
+                IconName::Power,
+                crate::quit_confirm::Request,
+                true,
+            ))
+        },
+    )
 }
 
 pub(crate) fn menu(

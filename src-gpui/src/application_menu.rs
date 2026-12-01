@@ -6,6 +6,7 @@ use gpui_kit::{
     component::{
         ActiveTheme as _, Icon, Selectable, Sizable,
         button::{Button, ButtonCustomVariant, ButtonVariants},
+        kbd::Kbd,
         menu::{PopupMenu, PopupMenuItem},
         popover::Popover,
     },
@@ -29,6 +30,7 @@ where
     let focus = focus.clone();
     let elevated = rgb(palette::elevated());
     Popover::new(id)
+        .boundary(menu_boundary(window))
         .appearance(false)
         .overlay_closable(false)
         .offset(px(6.))
@@ -78,6 +80,24 @@ where
                 .detach();
             menu_surface(menu)
         })
+}
+
+fn menu_boundary(window: &Window) -> Bounds<Pixels> {
+    // React Aria keeps the outside edge of the outline 12px from the viewport.
+    let margin = px(13.);
+    let inset = window.client_inset().unwrap_or(px(0.));
+    let (left, right) = match window.window_decorations() {
+        Decorations::Server => (margin, margin),
+        Decorations::Client { tiling } => (
+            margin + if tiling.left { px(0.) } else { inset },
+            margin + if tiling.right { px(0.) } else { inset },
+        ),
+    };
+    let viewport = window.viewport_size();
+    Bounds::new(
+        point(left, px(0.)),
+        size((viewport.width - left - right).max(px(0.)), viewport.height),
+    )
 }
 
 #[derive(IntoElement)]
@@ -171,7 +191,7 @@ pub(crate) fn item(
     action: impl Action,
     enabled: bool,
 ) -> PopupMenuItem {
-    styled_item(label, icon, action, enabled, false)
+    styled_item(label, icon, action, enabled, false, None)
 }
 
 pub(crate) fn danger_item(
@@ -180,7 +200,16 @@ pub(crate) fn danger_item(
     action: impl Action,
     enabled: bool,
 ) -> PopupMenuItem {
-    styled_item(label, icon, action, enabled, true)
+    styled_item(label, icon, action, enabled, true, None)
+}
+
+pub(crate) fn item_with_shortcut(
+    label: &'static str,
+    icon: IconName,
+    action: impl Action,
+    shortcut: &'static str,
+) -> PopupMenuItem {
+    styled_item(label, icon, action, true, false, Some(shortcut))
 }
 
 fn styled_item(
@@ -189,6 +218,7 @@ fn styled_item(
     action: impl Action,
     enabled: bool,
     danger: bool,
+    shortcut: Option<&'static str>,
 ) -> PopupMenuItem {
     PopupMenuItem::element(move |_, cx| {
         // Kit supplies the outer inset and 2px vertical gap. The WebView
@@ -209,7 +239,18 @@ fn styled_item(
                 }))
             })
             .child(Icon::new(icon).with_size(px(14.)).flex_none())
-            .child(div().truncate().child(label))
+            .child(div().min_w_0().truncate().child(label))
+            .when_some(shortcut, |row, shortcut| {
+                row.w_full().child(div().flex_1()).child(
+                    Kbd::label(shortcut)
+                        .bg(gpui_kit::transparent_black())
+                        .text_color(rgb(palette::text_muted()))
+                        .text_size(px(14.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .px_2()
+                        .whitespace_nowrap(),
+                )
+            })
     })
     .accessibility_label(label)
     .action(Box::new(action))
