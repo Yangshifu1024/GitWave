@@ -4001,3 +4001,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 History，点 `fetch-replay`，按 Shift+F10 打开菜单。再按 Tab，按四次向下键，按 Enter。确认框出来后按 Escape。没有点 Cherry-pick。
 
 结果：对话框标题是 Cherry-pick 1f49f4e?。说明写着会把 fetch-replay 应用到当前分支，保留原作者，工作副本必须干净。蓝色按钮是 Cherry-pick。Escape 之后对话框消失。没有 CHERRY_PICK_HEAD，也没有 REVERT_HEAD。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-history-cherry-cancel/menu.png`、`dialog.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第六百零一步 · 键盘打开还原确认后取消
+
+场景：Linux 上点 History，点 `fetch-replay`，按 Shift+F10 打开菜单。再按 Tab，按五次向下键，按 Enter。确认框出来后按 Escape。没有点红色的 Revert。
+
+结果：对话框标题是 Revert 1f49f4e?。说明写着会在当前分支生成一条撤销 fetch-replay 的提交，工作副本必须干净。红色按钮是 Revert，大约在 y419 到 y446。Escape 之后对话框消失，红色按钮也不见了。没有 REVERT_HEAD，也没有 CHERRY_PICK_HEAD。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-history-revert-cancel/menu.png`、`dialog.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
