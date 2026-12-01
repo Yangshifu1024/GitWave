@@ -2597,3 +2597,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 已打开。点 Changes，请求点 (60, 138)。点已暂存的 `.gitmodules`，请求点 (300, 368)。等差异出来后，点标题右侧的并排按钮，请求点 (1175, 136)。没有点 Stage、Unstage、Commit 或 Amend。
 
 结果：点之前是单列。区块 `@@ -0,0 +1,3 @@` 和三行新增 `[submodule "vendor/replay"]`、`path = vendor/replay`、`url = file:///tmp/gw-sub-src` 从左边排起。点之后左边留空，行号和同样三行新增排在右边。标题仍是 `.gitmodules`，STAGED +3 -0。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[单列](linux-diff-split/unified.png) · [并排](linux-diff-split/split.png)
+
+## 第三百六十七步 · 再点一次，差异回到单列
+
+场景：同一次打开里，先按上一步点开已暂存的 `.gitmodules`，请求点 (300, 368)。点并排按钮，请求点 (1175, 136)，看到左右两列。再点同一个按钮，请求点仍是 (1175, 136)。没有点 Stage、Unstage、Commit 或 Amend。
+
+结果：第二次点下去之后，三行新增又从左边排起。绿色文字的起点和点之前一样，都在 x=785；并排时起点在 x=1093。标题仍是 `.gitmodules`，STAGED +3 -0。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[点之前](linux-diff-unified/before.png) · [并排](linux-diff-unified/split.png) · [回到单列](linux-diff-unified/unified.png)
