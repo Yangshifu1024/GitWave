@@ -3671,3 +3671,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上右键历史里的 fetch-replay，点 Revert Commit。
 
 结果：对话框标题是 Revert 1f49f4e?。说明是 Creates a commit that undoes "fetch-replay" on the current branch. The working copy must be clean. 只点了 Cancel，没有点红色 Revert。对话框关掉后侧栏 main 仍标着 HEAD。分支仍是 main，HEAD 仍是 `eaeb70e`，reflog 仍停在 `eaeb70e`，状态仍是原来的三行。截图在 `linux-revert-other/dialog.png` 和 `cancelled.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百四十六步 · 复制另一条提交的完整号
+
+场景：Linux 上右键历史里的 fetch-replay，点 Copy Commit SHA。
+
+结果：菜单关掉，状态栏写 Copied to clipboard。同一块 X 剪贴板读出来是 `1f49f4e7fa2fa6b51d136da1f5c33b8a3f2f80eb`，和 `git rev-parse origin/main` 相同。侧栏 main 仍标着 HEAD。HEAD 仍是 `eaeb70e`，reflog 仍停在 `eaeb70e`，状态仍是原来的三行。截图在 `linux-copy-sha-other/copied.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
