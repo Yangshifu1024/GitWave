@@ -2579,7 +2579,8 @@ impl RepoView {
                     FileStatusKind::Deleted => ("D", 0xc53e51),
                     FileStatusKind::Renamed => ("R", 0x158c93),
                     FileStatusKind::Copied => ("C", 0x158c93),
-                    FileStatusKind::Untracked => ("?", 0x737378),
+                    // Web `text-text-muted`. Light Tide uses #7a8692.
+                    FileStatusKind::Untracked => ("?", crate::palette::text_muted()),
                 };
                 list = list.child(
                     div()

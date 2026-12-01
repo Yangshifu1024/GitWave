@@ -2435,3 +2435,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：颜色原先有两套。`palette.rs` 用进程里的调色板，大约 45 个文件另外写死 `rgb(0x…)`。GPUI Kit 的 `Theme` 只改过遮罩，Tide 时再改弹出层。Kit 的输入框、对话框和按钮读的是主题，不是这些散落的色值。启动时把工作台调色板写进 `Theme::update`：画布、抬起色、文字、边、强调色、成功色、危险色、警告色、滚动条和行悬停。共享按钮、对话框、复选框、滚动条和窗口底色改从 `cx.theme()` 读取。点历史 seed，请求点 (400, 165)。没有点提交。
 
 结果：标题栏取样仍是画布色。未设置调色板是 `#ececee`，Tide 是 `#f4f6f8`。新增行仍是 13516 个 `#e3f9ec`。和写上主题之前的同一画面相比，两种浅色都只差 830 个标题栏文字的抗锯齿像素，没有整块表面变色。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。文件状态字母、diff 词内高亮和各屏里没有主题槽的色值还写在原地。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-theme/tide-before.png) · [Tide](linux-tide-theme/tide-after.png) · [未设置改之前](linux-tide-theme/native-before.png) · [未设置](linux-tide-theme/native-after.png)
+
+## 第三百四十步 · 浅色 Tide 的未暂存问号
+
+场景：点 Changes，请求点 (100, 129)。未暂存的 `.gitattributes` 左边是一个 `?`。网页是 `text-text-muted`，未暂存再乘 80% 透明度。原来写成 `#737378`。弱文字未设置调色板是 `#85858b`，浅色 Tide 是 `#7a8692`。没有点这个按钮，所以文件没有被暂存。
+
+结果：问号没有整块纯色。取样框里偏暗像素的平均色，改之前未设置是 (187, 187, 193)，Tide 是 (189, 189, 194)。改成弱文字之后，未设置是 (194, 192, 198)，Tide 是 (188, 193, 203)。Tide 的蓝通道明显高于红通道。改前改后只差 (253, 139)–(258, 147)，未设置 36 个像素，Tide 35 个。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。修改的 M、删除的 D 还是旧颜色。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-untracked-letter/tide-before.png) · [Tide](linux-tide-untracked-letter/tide-after.png) · [未设置改之前](linux-tide-untracked-letter/native-before.png) · [未设置](linux-tide-untracked-letter/native-after.png)
