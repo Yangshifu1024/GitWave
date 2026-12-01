@@ -2,6 +2,8 @@
 
 ## 当前迁移进度
 
+macOS 和 Windows 的实机验收由项目负责人在最后统一执行。两端的功能、数据迁移、界面对齐、升级回退及发行核对项继续保留，等待实机结果后核销。当前实施和桌面回放集中在 Linux。
+
 继续在 `feature/gpui-workbench` 上执行。F1 已补齐 Linux 同一检出路径的双端对照，以及 Repository → Fetch 的禁用、认证取消和重试。GPUI 跳过缺失标签并选中已有的有效仓库。Windows ssh-agent 的 UAC 流程和 macOS 系统菜单仍待实机对照。后续保持 F1 → D1 → D2 → U1 → U2 → U3 → P1 → P2 → P3 → P4 → V1 → C1 顺序。[最新验收记录](review.md#第六百八十六步--同一检出路径的-tauri-对照)
 
 ### F1 实机回放
