@@ -4592,3 +4592,11 @@ GPUI 窗口内的 Repository 菜单使用 GPUI Kit 的自定义行内容，将�
 Fetch 的 HTTP 回放验证了鼠标发起、Esc 取消和键盘重试。传输期间按方向键从 Add 跳过禁用的 Fetch，到达 LFS，测试远端未收到重复请求。取消认证后用方向键选择 Fetch 并按 Enter，凭证重试成功。原版和 GPUI 的菜单弹出位置和其余样式继续按 U1 核对。[跳过禁用项](linux-repository-menu-spacing/gpui-busy-fetch-keyboard-selection.png) · [键盘选中 Fetch](linux-repository-menu-spacing/gpui-fetch-after-cancel-keyboard-selection.png) · [测量和回放数据](linux-repository-menu-spacing/result.json)
 
 Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试通过。
+
+## 第六百九十三步 · Repository 菜单弹出位置
+
+GPUI 窗口菜单使用 GPUI Kit 的 Popover 设置标题按钮高度和弹出间隔。Linux X11 测得按钮高 28 px，菜单上缘与按钮下缘相距 6 px，均与 Tauri v0.12.2 一致。原 GPUI 分别为 24 px 和 4 px。窗口内仍通过 PopupMenu 派发各项动作，关闭时释放菜单，重开时重新计算可用状态。[原版](linux-repository-menu-fetch/tauri-no-repo-menu.png) · [GPUI](linux-repository-menu-position/gpui-no-repo-menu.png)
+
+桌面回放通过 Esc 关闭、Enter 重新打开和点击菜单外关闭。继续用临时 Git HTTP 远端验证传输期间跳过禁用的 Fetch，认证取消后通过键盘发起 Fetch 并重试成功。稳定版数据库、工作树和索引均保持一致。菜单的选中背景和阴影继续列在 U1。[键盘重新打开](linux-repository-menu-position/gpui-keyboard-reopened-menu.png) · [点击外部关闭](linux-repository-menu-position/gpui-outside-dismissed-menu.png) · [测量与回放结果](linux-repository-menu-position/result.json)
+
+Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试通过。

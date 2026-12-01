@@ -815,6 +815,8 @@ impl Render for Workbench {
                     self.workspace.is_some(),
                     active.is_some(),
                     repository_add::fetch_menu_enabled(active.is_some(), sync_busy),
+                    window,
+                    cx,
                 ))
                 .child(pr_dialog::menu(&self.branch_action_focus, branch_menu))
             })

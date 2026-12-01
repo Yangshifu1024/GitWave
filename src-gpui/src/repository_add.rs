@@ -16,7 +16,8 @@ use gpui_kit::{
         Icon, Sizable, WindowExt,
         button::{Button, ButtonVariants},
         input::{Input, InputEvent, InputState},
-        menu::{DropdownMenu, PopupMenuItem},
+        menu::{PopupMenu, PopupMenuItem},
+        popover::Popover,
     },
     prelude::*,
     *,
@@ -102,59 +103,91 @@ pub(crate) fn menu(
     has_workspace: bool,
     has_repo: bool,
     can_fetch: bool,
+    window: &mut Window,
+    cx: &mut App,
 ) -> impl IntoElement + use<> {
+    let menu_state = window.use_keyed_state("repository-menu-content", cx, |_, _| None);
+    let close_menu = menu_state.clone();
     let focus = focus.clone();
-    Button::new("repository-application-menu")
-        .small()
-        .ghost()
-        .track_focus(&focus)
-        .label(menu_title())
-        .dropdown_menu(move |menu, _, _| {
-            // PopupMenu applies this to its items container inside the 1px border.
-            menu.min_w(px(178.))
-                .action_context(focus.clone())
-                .item(repository_menu_item(
-                    "repository.init.label",
-                    IconName::FolderGit2,
-                    InitializeRepository,
-                    has_workspace,
-                ))
-                .item(repository_menu_item(
-                    "repository.clone.label",
-                    IconName::Download,
-                    CloneRepository,
-                    has_workspace,
-                ))
-                .item(repository_menu_item(
-                    "repository.add.label",
-                    IconName::FolderOpen,
-                    AddLocalRepositories,
-                    has_workspace,
-                ))
-                .item(repository_menu_item(
-                    "repository.fetch.label",
-                    IconName::ArrowDownUp,
-                    FetchRepository,
-                    can_fetch,
-                ))
-                .item(repository_menu_item(
-                    "repository.lfs.label",
-                    IconName::Package,
-                    OpenLfs,
-                    has_repo,
-                ))
-                .item(repository_menu_item(
-                    "repository.hooks.label",
-                    IconName::Webhook,
-                    OpenHooks,
-                    has_repo,
-                ))
-                .item(repository_menu_item(
-                    "repository.worktreeNew.label",
-                    IconName::FolderTree,
-                    CreateWorktree,
-                    has_repo,
-                ))
+    Popover::new("repository-application-menu")
+        .appearance(false)
+        .overlay_closable(false)
+        .offset(px(6.))
+        .trigger(
+            Button::new("repository-menu-trigger")
+                .small()
+                .ghost()
+                .h(px(28.))
+                .track_focus(&focus)
+                .label(menu_title()),
+        )
+        .on_open_change(move |open, _, cx| {
+            if !open {
+                close_menu.update(cx, |menu, _| *menu = None);
+            }
+        })
+        .content(move |_, window, cx| {
+            if let Some(menu) = menu_state.read(cx).clone() {
+                return menu;
+            }
+            let menu = PopupMenu::build(window, cx, |menu, _, _| {
+                // PopupMenu applies this to its items container inside the 1px border.
+                menu.min_w(px(178.))
+                    .accessibility_label(menu_title())
+                    .action_context(focus.clone())
+                    .item(repository_menu_item(
+                        "repository.init.label",
+                        IconName::FolderGit2,
+                        InitializeRepository,
+                        has_workspace,
+                    ))
+                    .item(repository_menu_item(
+                        "repository.clone.label",
+                        IconName::Download,
+                        CloneRepository,
+                        has_workspace,
+                    ))
+                    .item(repository_menu_item(
+                        "repository.add.label",
+                        IconName::FolderOpen,
+                        AddLocalRepositories,
+                        has_workspace,
+                    ))
+                    .item(repository_menu_item(
+                        "repository.fetch.label",
+                        IconName::ArrowDownUp,
+                        FetchRepository,
+                        can_fetch,
+                    ))
+                    .item(repository_menu_item(
+                        "repository.lfs.label",
+                        IconName::Package,
+                        OpenLfs,
+                        has_repo,
+                    ))
+                    .item(repository_menu_item(
+                        "repository.hooks.label",
+                        IconName::Webhook,
+                        OpenHooks,
+                        has_repo,
+                    ))
+                    .item(repository_menu_item(
+                        "repository.worktreeNew.label",
+                        IconName::FolderTree,
+                        CreateWorktree,
+                        has_repo,
+                    ))
+            });
+            menu_state.update(cx, |slot, _| *slot = Some(menu.clone()));
+            menu.focus_handle(cx).focus(window, cx);
+
+            let popover = cx.weak_entity();
+            window
+                .subscribe(&menu, cx, move |_, _: &DismissEvent, window, cx| {
+                    _ = popover.update(cx, |popover, cx| popover.dismiss(window, cx));
+                })
+                .detach();
+            menu
         })
 }
 
