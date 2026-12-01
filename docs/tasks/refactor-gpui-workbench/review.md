@@ -3485,3 +3485,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Bugbot 指出两处。点已经高亮的界面语言时，如果高亮来自系统语言而 `gitwave.language` 还没写，这次点击不会保存，换一台系统语言不同的机器就丢了。macOS 菜单在换语言后不重建，之后按翻译过的标题去找 Workspace、Repository、Branch，找不到就再加一份。Linux 上系统语言是英语，打开 Settings，English 已经高亮且档案是空的，再点一次 English。没有点 Check for updates。
 
 结果：点下去后档案写成 `gitwave.language=en`，测完删掉这一行。界面没有变化，因为本来就是英语。macOS 菜单栏在这台机器上不存在，替换逻辑用单元测试锁住：旧的 Workspace、Repository、Branch 以及多出来的一份 Workspace，换成中文标题后仍是应用菜单后面的三格。应用菜单里已有的 Settings、About、Check for Updates 会改标题，不再因为动作已经存在就留着旧文案。语言真正变化时会让下一次窗口绘制重建这套菜单。截图在 `linux-language/current-english.png`。工作区档案仍是 `{"prompt_templates":{}}`，仓库覆盖仍是 NULL。回放仓库 HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是原来的三行。没有回复 Bugbot。
+
+## 第五百一十五步 · 从深色切回浅色时 Kit 模式也回到 Light
+
+场景：Bugbot 指出切到 Dark 会把 GPUI Kit 的 `ThemeMode` 设成 Dark，再点 Light 或 System（系统是浅色）只改了工作台颜色，Kit 模式仍停在 Dark。Linux 上打开 Appearance，点 Dark，再点 System。没有点 Check for updates。
+
+结果：Dark 时提交列表是 rgb(26, 26, 28)，侧栏是 rgb(24, 24, 25)，档案是 `gitwave-theme=dark`。点 System 后列表回到 rgb(154, 154, 154)，侧栏回到 rgb(146, 146, 147)，设置对话框和后面的工作台都是浅色，档案是 `system`。测完删掉这一行。Kit 模式现在按当前主题显式写成 Light 或 Dark，不再只在深色时写入。截图在 `linux-appearance/kit-dark.png` 和 `back-to-light.png`。工作区档案仍是 `{"prompt_templates":{}}`，仓库覆盖仍是 NULL。回放仓库 HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是原来的三行。没有回复 Bugbot。

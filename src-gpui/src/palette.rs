@@ -653,18 +653,33 @@ pub(crate) fn install(cx: &mut gpui_kit::App) {
     colors.overlay = gpui_kit::hsla(0., 0., 0., 0.38);
 
     // Switching mode reloads the registered theme, so the workbench colors
-    // are written in a second update and stay in place.
-    if dark_now() {
-        Theme::update(cx, |theme| {
-            theme.mode = gpui_kit::component::ThemeMode::Dark;
-        });
-    }
+    // are written in a second update and stay in place. Light is set
+    // explicitly: leaving the previous Dark mode in place keeps Kit controls
+    // and the window chrome on the dark appearance.
+    let mode = kit_mode(dark_now());
+    Theme::update(cx, |theme| {
+        theme.mode = mode;
+    });
     Theme::update(cx, |theme| theme.colors = colors);
+}
+
+fn kit_mode(dark: bool) -> gpui_kit::component::ThemeMode {
+    if dark {
+        gpui_kit::component::ThemeMode::Dark
+    } else {
+        gpui_kit::component::ThemeMode::Light
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_light_choice_selects_the_light_kit_mode() {
+        assert_eq!(kit_mode(false), gpui_kit::component::ThemeMode::Light);
+        assert_eq!(kit_mode(true), gpui_kit::component::ThemeMode::Dark);
+    }
 
     #[test]
     fn tide_uses_the_light_accent() {
