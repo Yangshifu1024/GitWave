@@ -771,7 +771,7 @@ impl Render for Workbench {
             active.as_ref().map(|view| view.read(cx)),
             sync_busy,
         );
-        if cfg!(target_os = "macos") && self.catalog.editable {
+        if cfg!(target_os = "macos") {
             let menu_key = (
                 self.workspace.is_some(),
                 active.is_some(),
@@ -781,7 +781,13 @@ impl Render for Workbench {
             );
             if self.native_menu_key != Some(menu_key) {
                 self.native_menu_key = Some(menu_key);
-                workspace_edit::native_menu(menu_key.0, menu_key.1, branch_menu, true, cx);
+                workspace_edit::native_menu(
+                    menu_key.0,
+                    menu_key.1,
+                    branch_menu,
+                    self.catalog.editable,
+                    cx,
+                );
             }
         }
         let (ahead, behind) = active

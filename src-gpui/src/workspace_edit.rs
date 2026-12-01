@@ -11,7 +11,7 @@ use gpui_kit::{
     component::{
         Sizable, WindowExt,
         button::{Button, ButtonVariants},
-        input::{Input, InputEvent, InputState},
+        input::{Copy, Cut, Input, InputEvent, InputState, Paste, Redo, SelectAll, Undo},
         menu::{DropdownMenu, PopupMenuItem},
     },
     prelude::*,
@@ -90,21 +90,19 @@ pub(crate) fn native_menu(
         MenuItem::action(locale::menu("app.checkUpdates"), crate::update_check::Check),
         1,
     );
-    if !editable {
-        cx.set_menus(menus);
-        return;
-    }
     install_workbench_menus(
         &mut menus,
-        [
-            native_workspace_menu(has_workspace),
-            crate::repository_add::native_menu(
-                has_workspace,
-                has_repo,
-                has_repo && !crate::status::is_sync_busy(cx),
-            ),
-            crate::pr_dialog::native_menu(branch),
-        ],
+        editable.then(|| {
+            [
+                native_workspace_menu(has_workspace),
+                crate::repository_add::native_menu(
+                    has_workspace,
+                    has_repo,
+                    has_repo && !crate::status::is_sync_busy(cx),
+                ),
+                crate::pr_dialog::native_menu(branch),
+            ]
+        }),
     );
     cx.set_menus(menus);
 }
@@ -138,20 +136,24 @@ fn ensure_app_item(
     menu.items.insert(at, item);
 }
 
-/// The three workbench menus stay in the slots after the application menu.
-/// Their titles change with the UI language, so a later rebuild replaces
-/// those slots instead of adding a second copy under the new title.
-fn install_workbench_menus(menus: &mut Vec<Menu>, workbench: [Menu; 3]) {
-    let mut slot = 1;
-    for menu in workbench {
-        if slot < menus.len() {
-            menus[slot] = menu;
-        } else {
-            menus.push(menu);
-        }
-        slot += 1;
-    }
-    menus.truncate(slot);
+/// Rebuild translated menu slots after the application menu. Editing the
+/// focused input is also available when the Workspace catalog is read-only.
+fn install_workbench_menus(menus: &mut Vec<Menu>, workbench: Option<[Menu; 3]>) {
+    menus.truncate(1);
+    menus.push(native_edit_menu());
+    menus.extend(workbench.into_iter().flatten());
+}
+
+fn native_edit_menu() -> Menu {
+    Menu::new(locale::menu("menus.edit")).items([
+        MenuItem::os_action("Undo", Undo, OsAction::Undo),
+        MenuItem::os_action("Redo", Redo, OsAction::Redo),
+        MenuItem::Separator,
+        MenuItem::os_action("Cut", Cut, OsAction::Cut),
+        MenuItem::os_action("Copy", Copy, OsAction::Copy),
+        MenuItem::os_action("Paste", Paste, OsAction::Paste),
+        MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
+    ])
 }
 
 pub(crate) fn selected_workspace_item(key: &str, action: impl Action, enabled: bool) -> MenuItem {
@@ -541,8 +543,11 @@ impl Render for Form {
 
 #[cfg(test)]
 mod tests {
-    use super::{OpenWorkspaceAi, install_workbench_menus, native_workspace_menu};
-    use gpui_kit::{Menu, MenuItem};
+    use super::{
+        Copy, Cut, OpenWorkspaceAi, Paste, Redo, SelectAll, Undo, install_workbench_menus,
+        native_workspace_menu,
+    };
+    use gpui_kit::{Menu, MenuItem, OsAction};
 
     #[test]
     fn workspace_ai_native_menu_requires_a_selected_workspace() {
@@ -574,12 +579,42 @@ mod tests {
         ];
         install_workbench_menus(
             &mut menus,
-            [Menu::new("工作区"), Menu::new("仓库"), Menu::new("分支")],
+            Some([Menu::new("工作区"), Menu::new("仓库"), Menu::new("分支")]),
         );
-        assert_eq!(menus.len(), 4);
+        assert_eq!(menus.len(), 5);
         assert_eq!(menus[0].name.as_ref(), "GitWave");
-        assert_eq!(menus[1].name.as_ref(), "工作区");
-        assert_eq!(menus[2].name.as_ref(), "仓库");
-        assert_eq!(menus[3].name.as_ref(), "分支");
+        assert_eq!(menus[1].name.as_ref(), crate::locale::menu("menus.edit"));
+        assert_eq!(menus[2].name.as_ref(), "工作区");
+        assert_eq!(menus[3].name.as_ref(), "仓库");
+        assert_eq!(menus[4].name.as_ref(), "分支");
+    }
+
+    #[test]
+    fn read_only_menu_still_routes_editing_to_the_focused_input() {
+        use std::any::TypeId;
+
+        let mut menus = vec![Menu::new("GitWave"), Menu::new("Workspace")];
+        install_workbench_menus(&mut menus, None);
+        assert_eq!(menus.len(), 2);
+        let items = &menus[1].items;
+        assert_eq!(items.len(), 7);
+        assert!(matches!(items[2], MenuItem::Separator));
+        for (index, selector, input_action) in [
+            (0, OsAction::Undo, TypeId::of::<Undo>()),
+            (1, OsAction::Redo, TypeId::of::<Redo>()),
+            (3, OsAction::Cut, TypeId::of::<Cut>()),
+            (4, OsAction::Copy, TypeId::of::<Copy>()),
+            (5, OsAction::Paste, TypeId::of::<Paste>()),
+            (6, OsAction::SelectAll, TypeId::of::<SelectAll>()),
+        ] {
+            let MenuItem::Action {
+                action, os_action, ..
+            } = &items[index]
+            else {
+                panic!("expected an Edit menu action");
+            };
+            assert!(*os_action == Some(selector));
+            assert_eq!(action.as_any().type_id(), input_action);
+        }
     }
 }

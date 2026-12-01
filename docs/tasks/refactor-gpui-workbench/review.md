@@ -4500,3 +4500,11 @@ Linux `make check`、GPUI 构建、格式检查、Clippy 和 125 项 GPUI 测试
 Linux 双端回放在 detached 的 Beacon 分别点击五个菜单项，均未打开对话框。切换到 Atlas 的 main 后，PR 提示词预览窗口可以打开。本场景验收菜单派发，预览内容的生成另有回放。两个仓库的 HEAD、refs 与工作区设置均未改动。macOS AppKit 菜单仍待实机对照。[原版菜单](linux-detached-branch-menu/tauri-detached.png) · [GPUI 菜单](linux-detached-branch-menu/gpui-detached.png) · [原版预览](linux-detached-branch-menu/tauri-attached-preview.png) · [GPUI 预览](linux-detached-branch-menu/gpui-attached-preview.png) · [回放数据](linux-detached-branch-menu/result.json)
 
 Linux `make check`、GPUI 构建、格式检查、Clippy 和 126 项 GPUI 测试通过。
+
+## 第六百八十二步 · macOS 原生 Edit 菜单
+
+按 Tauri 原生菜单的顺序恢复 Edit。该菜单位于应用菜单与 Workspace 之间，包含 Undo、Redo、分隔线、Cut、Copy、Paste 和 Select All。每项绑定 GPUI Kit 输入控件已有的动作，并保留对应的 AppKit 编辑角色。只读目录也提供 Edit，工作台菜单重建继续更新翻译后的标题。[原版菜单规格](../../../src/lib/nativeMenuBuild.ts) · [GPUI 菜单构造](../../../src-gpui/src/workspace_edit.rs)
+
+Linux 上的构造测试验证菜单顺序、重建后无重复项、只读目录中的 Edit 及六项动作类型。点击原生菜单、焦点、剪贴板和快捷键的实际行为仍需在 macOS 上对照。Window 和应用菜单的系统动作继续纳入原生菜单验收。
+
+Linux `make check`、GPUI 构建、格式检查、Clippy 和 127 项 GPUI 测试通过。
