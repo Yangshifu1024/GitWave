@@ -4926,3 +4926,11 @@ Linux `make check`、GPUI Clippy 和 132 项原生测试通过。
 从 `0.12.2` DEB 解包启动，更新弹窗显示 DEB/RPM 手动下载说明。点击 Open Releases Page 后，测试打开器收到了本地发行页地址，隔离档案完整性检查通过。RPM 共用此界面路径，RPM 安装包尚待回放。两次回放均使用测试发行端点，正式 GPUI 签名产物仍待验证。[DEB 更新界面](linux-gpui-updater/deb-manual-update.png)
 
 Linux `make check` 通过。
+
+## 第七百三十三步 · P2 RPM 更新提示与发行页入口通过
+
+使用 `rpmbuild` 将同一个 `ed169017` 的 `0.12.2` 测试二进制打成 `gitwave-gpui-preview-0.12.2-1.x86_64.rpm`。从 RPM 解包后在独立 X11 档案启动，识别到本地 HTTPS 端点的 `0.12.3` 发行条目，弹窗显示 DEB/RPM 手动下载说明。点击 Open Releases Page，测试打开器收到预期的本地发行页地址，SQLite `quick_check` 通过。这次使用解包启动验证应用行为，未执行系统级 RPM 安装。[RPM 更新界面](linux-gpui-updater/rpm-manual-update.png)
+
+包含 AppImage 更新代码的候选 `ed169017` 已通过 Ubuntu、macOS 和 Windows 的同轮 GPUI preview 构建与测试。P2 还待正式 GPUI 发行签名验收。[候选 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46772954327)
+
+Linux `make check` 通过。
