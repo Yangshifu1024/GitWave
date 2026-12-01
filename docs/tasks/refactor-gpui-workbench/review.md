@@ -2645,3 +2645,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 停在 main，工作区有 3 个未提交文件。右键侧栏 recovery-eaeb70e，请求点 (93, 328)。点 Checkout，请求点 (149, 363)。点 Cancel，请求点 (442, 458)。没有点 Discard，也没有点 Stash & switch。
 
 结果：菜单标题是 recovery-eaeb70e，第一项是 Checkout。对话框标题是 Switch to recovery-eaeb70e?。说明是 Working copy has 3 uncommitted files. Discard them, or stash, switch, and re-apply the stash on the new branch.。按钮是 Cancel、红色 Discard 和蓝色 Stash & switch。点 Cancel 后对话框消失。侧栏 main 仍标着 HEAD。`git rev-parse HEAD` 仍是 `eaeb70e`，当前分支仍是 main，最近提交仍是 seed。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git stash list` 为空。[菜单](linux-checkout-cancel/menu.png) · [询问框](linux-checkout-cancel/dialog.png) · [取消之后](linux-checkout-cancel/after.png)
+
+## 第三百七十五步 · 把恢复范围切到当前分支
+
+场景：回放仓库 `/tmp/gw-wt-repo` 停在 main。点侧栏 Recovery，请求点 (40, 683)。范围先是 HEAD。再点 main，请求点 (77, 664)。没有点列表里的行，没有点硬重置，也没有点 AI explain。
+
+结果：HEAD 被选中时列表有三条。前两条动作是 Operation，最后一条是 Initial commit。`git reflog` 里对应的是两条没有说明的记录，以及 commit (initial): seed。点 main 后，选中底色从 HEAD 换到 main。列表仍是这三条，`git reflog show main` 和 `git reflog show HEAD` 内容相同。没有打开重置确认。侧栏 main 仍标着 HEAD。`git rev-parse HEAD` 仍是 `eaeb70e`，当前分支仍是 main。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[HEAD 范围](linux-recovery-scope/head.png) · [main 范围](linux-recovery-scope/main.png)
