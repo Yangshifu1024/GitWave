@@ -2675,3 +2675,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 停在 main，main 没有上游。点工具栏 Push，请求点 (1126, 12)。点 Cancel，请求点 (446, 548)。没有勾选 Push tags on this commit 或 Force push，也没有点蓝色 Push。
 
 结果：对话框标题是 Push。说明是 Push your local changes to remote repository。Remote 是 origin，Branch 是 main，To 是 origin/main。Push tags on this commit 是浅色且没勾，Force push 没勾。点 Cancel 后对话框消失。侧栏 main 仍标着 HEAD。`git rev-parse HEAD` 仍是 `eaeb70e`，当前分支仍是 main。origin 仍是 `1f49f4e refs/heads/main` 和 `eaeb70e refs/heads/replay-wt`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[推送确认](linux-push-dialog/dialog.png) · [取消之后](linux-push-dialog/after.png)
+
+## 第三百八十步 · 取消修订最近一次提交
+
+场景：回放仓库 `/tmp/gw-wt-repo` 停在 main，main 没有上游。点 Changes，请求点 (60, 138)。点 Amend，请求点 (466, 750)。点 Cancel，请求点 (446, 468)。没有点蓝色 Amend，也没有点 Commit。
+
+结果：对话框标题是 Amend the most recent commit?。说明是 This rewrites history: staged changes and the edited message will replace your last commit. The previous commit stays recoverable from the Reflog.。没有出现已推送的警告。点 Cancel 后对话框消失，说明框仍是 feat: your commit message here…，按钮仍是 Commit。`git log -1` 仍是 `eaeb70e seed`。`git reflog show HEAD` 仍是 3 条。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[修订确认](linux-amend-cancel/dialog.png) · [取消之后](linux-amend-cancel/after.png)
