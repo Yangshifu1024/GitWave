@@ -2651,3 +2651,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 停在 main。点侧栏 Recovery，请求点 (40, 683)。范围先是 HEAD。再点 main，请求点 (77, 664)。没有点列表里的行，没有点硬重置，也没有点 AI explain。
 
 结果：HEAD 被选中时列表有三条。前两条动作是 Operation，最后一条是 Initial commit。`git reflog` 里对应的是两条没有说明的记录，以及 commit (initial): seed。点 main 后，选中底色从 HEAD 换到 main。列表仍是这三条，`git reflog show main` 和 `git reflog show HEAD` 内容相同。没有打开重置确认。侧栏 main 仍标着 HEAD。`git rev-parse HEAD` 仍是 `eaeb70e`，当前分支仍是 main。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[HEAD 范围](linux-recovery-scope/head.png) · [main 范围](linux-recovery-scope/main.png)
+
+## 第三百七十六步 · 取消恢复记录上的硬重置
+
+场景：回放仓库 `/tmp/gw-wt-repo` 停在 main。点侧栏 Recovery，请求点 (40, 683)。点第一条 Operation，请求点 (50, 694)。点 Reset branch here，请求点 (68, 757)。点 Cancel，请求点 (605, 462)。没有点红色的 Reset — discard changes，也没有点 Recovery branch 或 AI explain。
+
+结果：详情显示 Operation，下面是 Recovery branch、Reset branch here 和 AI explain。对话框标题是 Reset "main" to eaeb70e?。说明是 Hard reset: the branch moves and uncommitted changes are discarded. This cannot be undone automatically — the reflog keeps a record.。点 Cancel 后对话框消失，第一条仍选中。侧栏 main 仍标着 HEAD。`git rev-parse HEAD` 仍是 `eaeb70e`，当前分支仍是 main。`git reflog show HEAD` 仍是 3 条。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[选中记录](linux-recovery-reset/row.png) · [重置确认](linux-recovery-reset/dialog.png) · [取消之后](linux-recovery-reset/after.png)
