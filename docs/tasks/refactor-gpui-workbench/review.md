@@ -3047,3 +3047,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：网页交互式变基的说明、短提交号和“已经是最新”都是 `text-text-muted`。预览的短提交号写死 `#646469`，说明和“已经是最新”没有指定颜色。这一步三处都改成弱文字。档案写成 `gitwave-theme=dark`，清掉调色板。右键 `recovery-eaeb70e`，请求点 (90, 328)。没有点 Rebase current onto this，那一项会直接变基。点菜单最后一项 Interactive rebase，请求点 (160, 772)。没有点 Start rebase。点 Cancel，请求点 (800, 469)。截完删掉主题档案。
 
 结果：标题是 Interactive rebase onto recovery-eaeb70e。三条本地分支都是 `eaeb70e`，列表是空的，短提交号没有出现在画面上。说明和 Already up to date with recovery-eaeb70e 接近弱文字 `#78787e`。整段里接近 `#78787e` 的有 241 个像素，旧的 `#646469` 有 67 个。状态那一行接近 `#78787e` 的有 116 个，旧色 11 个。脏工作区警告仍是红色，写着 3 个未提交文件。Start rebase 是灰的，没有点。Cancel 之后对话框消失，仍停在 History，侧栏 main 仍标 HEAD。本地分支仍是 main、recovery-eaeb70e、replay-wt。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。测完没有主题档案。[确认框](linux-rebase-text/dialog.png) · [取消之后](linux-rebase-text/after.png)
+
+## 第四百四十二步 · 深色保存 stash 的说明
+
+场景：网页 Save stash 的说明是 `text-text-secondary`，Stage new files 下面的小字是 `text-text-muted`。预览分别写死 `#535359` 和 `#6e6e75`。这一步改成次文字和弱文字。档案写成 `gitwave-theme=dark`，清掉调色板。点工具栏 Stash，请求点 (866, 27)。没有输入说明，没有改勾选，没有点 Save Stash，也没有按 Enter。点 Cancel，请求点 (440, 512)。截完删掉主题档案。
+
+结果：标题是 Save stash。说明是 Save your local changes to a new stash。说明那一带接近次文字 `#a8a8ad` 的有 49 个像素，旧的 `#535359` 只有 1 个。小字是 By default stash ignores new files until you stage them，勾选仍是 Stage new files。小字边缘还有接近旧色 `#6e6e75` 的像素。没有点蓝色 Save Stash。Cancel 之后对话框消失，仍停在 History，侧栏 main 仍标 HEAD。`git stash list` 是空的。本地分支仍是 main、recovery-eaeb70e、replay-wt。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。测完没有主题档案。[确认框](linux-stash-text/dialog.png) · [取消之后](linux-stash-text/after.png)
