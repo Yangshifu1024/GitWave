@@ -3599,3 +3599,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上右键本地分支 `recovery-eaeb70e`，点 Checkout。工作副本里有已暂存的 `.gitmodules`、`vendor/replay` 和未跟踪的 `.gitattributes`。
 
 结果：对话框标题是 Switch to recovery-eaeb70e?，说明写着 Working copy has 3 uncommitted files。按钮是 Cancel、红色 Discard 和蓝色 Stash & switch。只点了 Cancel。对话框关闭后仍停在 main，HEAD 仍是 `eaeb70e`，状态仍是原来的三行，没有新的 stash。回放仓库 origin 仍是 `/tmp/gw-fetch-origin`。截图在 `linux-dirty-switch/dialog.png` 和 `cancelled.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百三十四步 · 编辑 origin 后取消
+
+场景：Linux 上展开 Remotes，右键 origin，点 Edit。
+
+结果：对话框标题是 Edit remote "origin"。名称框是 origin，获取地址是 `/tmp/gw-fetch-origin`，推送地址是空的占位。没有改字，没有点 Save，只点了 Cancel。对话框关闭后，origin 的获取和推送地址仍是 `/tmp/gw-fetch-origin`。HEAD 仍是 `eaeb70e`，状态仍是原来的三行。截图在 `linux-remote-edit/dialog.png` 和 `cancelled.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
