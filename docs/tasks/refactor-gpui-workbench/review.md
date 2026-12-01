@@ -4492,3 +4492,11 @@ Linux `make check` 通过。
 Linux 双端回放通过无工作区时禁用，依次打开 GPUI Replay 和 Observatory 的 AI 设置，以及普通设置快捷键打开 General。两套工作区设置 JSON 在打开和取消后保持一致。原版使用独立弹窗，GPUI 使用现有设置侧栏。macOS AppKit 菜单实机和已有模态时的派发行为仍待对照。[原版入口](linux-workspace-ai-menu/tauri-disabled.png) · [GPUI 入口](linux-workspace-ai-menu/gpui-disabled.png) · [原版 Observatory](linux-workspace-ai-menu/tauri-observatory.png) · [GPUI Observatory](linux-workspace-ai-menu/gpui-observatory.png) · [回放数据](linux-workspace-ai-menu/result.json)
 
 Linux `make check`、GPUI 构建、格式检查、Clippy 和 125 项 GPUI 测试通过。
+
+## 第六百八十一步 · detached HEAD 的 Branch 菜单
+
+窗口菜单和 macOS 原生菜单共用 Branch 动作的可用状态。detached HEAD 时 New、Pull、Push、Preview PR description prompt 和 PR 禁用。New 与 PR 的动作回调再次校验仓库状态。History 中从指定提交创建分支的入口沿用提交菜单的逻辑。macOS 构造测试核对五个菜单项以及 PR 项的启用状态。[Branch 菜单](../../../src-gpui/src/pr_dialog.rs) · [仓库状态](../../../src-gpui/src/repository.rs)
+
+Linux 双端回放在 detached 的 Beacon 分别点击五个菜单项，均未打开对话框。切换到 Atlas 的 main 后，PR 提示词预览窗口可以打开。本场景验收菜单派发，预览内容的生成另有回放。两个仓库的 HEAD、refs 与工作区设置均未改动。macOS AppKit 菜单仍待实机对照。[原版菜单](linux-detached-branch-menu/tauri-detached.png) · [GPUI 菜单](linux-detached-branch-menu/gpui-detached.png) · [原版预览](linux-detached-branch-menu/tauri-attached-preview.png) · [GPUI 预览](linux-detached-branch-menu/gpui-attached-preview.png) · [回放数据](linux-detached-branch-menu/result.json)
+
+Linux `make check`、GPUI 构建、格式检查、Clippy 和 126 项 GPUI 测试通过。

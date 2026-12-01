@@ -693,7 +693,7 @@ impl RepoView {
     pub fn can_describe_pr(&self) -> bool {
         self.status
             .as_ref()
-            .is_some_and(|copy| copy.head_message.is_some())
+            .is_some_and(|copy| copy.branch != "(detached)" && copy.head_message.is_some())
     }
 
     pub fn can_sync_branch(&self) -> bool {
@@ -3499,15 +3499,10 @@ fn branch_mark(name: &str, color: u32) -> impl IntoElement + use<> {
 }
 
 fn branch_create_target(branch: &str, sha: &str) -> Option<(String, String)> {
-    if branch.is_empty() || branch == "(unborn)" || sha.is_empty() {
+    if branch.is_empty() || matches!(branch, "(unborn)" | "(detached)") || sha.is_empty() {
         return None;
     }
-    let name = if branch == "(detached)" {
-        sha.chars().take(7).collect()
-    } else {
-        branch.to_owned()
-    };
-    Some((sha.to_owned(), name))
+    Some((sha.to_owned(), branch.to_owned()))
 }
 
 fn tracking_chip(text: String, color: u32) -> Div {
@@ -3566,12 +3561,10 @@ mod tests {
     }
 
     #[test]
-    fn a_detached_checkout_can_start_a_branch_at_its_commit() {
-        let (sha, name) = branch_create_target("(detached)", "eaeb70eabc").unwrap();
-        assert_eq!(sha, "eaeb70eabc");
-        assert_eq!(name, "eaeb70e");
+    fn the_branch_menu_requires_an_attached_branch_with_a_tip() {
         let (sha, name) = branch_create_target("main", "eaeb70eabc").unwrap();
         assert_eq!((sha.as_str(), name.as_str()), ("eaeb70eabc", "main"));
+        assert!(branch_create_target("(detached)", "eaeb70eabc").is_none());
         assert!(branch_create_target("(unborn)", "").is_none());
         assert!(branch_create_target("main", "").is_none());
         assert!(branch_create_target("", "eaeb70eabc").is_none());

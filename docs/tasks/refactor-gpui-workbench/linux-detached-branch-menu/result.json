@@ -1,0 +1,15 @@
+{
+  "desktop": "Linux X11, Xvfb with Xfwm4",
+  "detached_fixture": "Beacon",
+  "attached_fixture": "Atlas/main",
+  "tauri": {
+    "detached_head_blocks_all_five_branch_menu_entries": true,
+    "attached_head_opens_local_pr_prompt_preview": true,
+    "refs_heads_and_workspace_settings_unchanged": true
+  },
+  "gpui": {
+    "detached_head_blocks_all_five_branch_menu_entries": true,
+    "attached_head_opens_local_pr_prompt_preview": true,
+    "refs_heads_and_workspace_settings_unchanged": true
+  }
+}

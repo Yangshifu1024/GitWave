@@ -23,13 +23,33 @@ fn text(key: &str) -> &'static str {
     locale::commit_message("pr", key)
 }
 
-pub(crate) fn native_menu(can_new: bool, can_sync: bool, can_pr: bool) -> Menu {
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct MenuAvailability {
+    pub(crate) new_branch: bool,
+    pub(crate) sync: bool,
+    pub(crate) pr: bool,
+}
+
+impl MenuAvailability {
+    pub(crate) fn for_repo(repo: Option<&crate::repository::RepoView>, sync_busy: bool) -> Self {
+        let Some(repo) = repo else {
+            return Self::default();
+        };
+        Self {
+            new_branch: repo.can_create_branch(),
+            sync: repo.can_sync_branch() && !sync_busy,
+            pr: repo.can_describe_pr(),
+        }
+    }
+}
+
+pub(crate) fn native_menu(availability: MenuAvailability) -> Menu {
     Menu::new(locale::menu("menus.branch")).items([
-        branch_item("branch.new.label", NewBranch, can_new),
-        branch_item("branch.pull.label", PullBranch, can_sync),
-        branch_item("branch.push.label", PushBranch, can_sync),
-        preview_item(can_pr),
-        workspace_edit_item(can_pr),
+        branch_item("branch.new.label", NewBranch, availability.new_branch),
+        branch_item("branch.pull.label", PullBranch, availability.sync),
+        branch_item("branch.push.label", PushBranch, availability.sync),
+        preview_item(availability.pr),
+        workspace_edit_item(availability.pr),
     ])
 }
 
@@ -57,9 +77,7 @@ fn workspace_edit_item(enabled: bool) -> MenuItem {
 
 pub(crate) fn menu(
     focus: &FocusHandle,
-    can_new: bool,
-    can_sync: bool,
-    can_pr: bool,
+    availability: MenuAvailability,
 ) -> impl IntoElement + use<> {
     let focus = focus.clone();
     Button::new("branch-application-menu")
@@ -69,18 +87,30 @@ pub(crate) fn menu(
         .label(locale::menu("menus.branch"))
         .dropdown_menu(move |menu, _, _| {
             menu.action_context(focus.clone())
-                .item(branch_popup("branch.new.label", NewBranch, can_new))
-                .item(branch_popup("branch.pull.label", PullBranch, can_sync))
-                .item(branch_popup("branch.push.label", PushBranch, can_sync))
+                .item(branch_popup(
+                    "branch.new.label",
+                    NewBranch,
+                    availability.new_branch,
+                ))
+                .item(branch_popup(
+                    "branch.pull.label",
+                    PullBranch,
+                    availability.sync,
+                ))
+                .item(branch_popup(
+                    "branch.push.label",
+                    PushBranch,
+                    availability.sync,
+                ))
                 .item(
                     PopupMenuItem::new(locale::ai_preview("pr"))
                         .action(Box::new(OpenPrPreview))
-                        .disabled(!can_pr),
+                        .disabled(!availability.pr),
                 )
                 .item(
                     PopupMenuItem::new(locale::menu("branch.pr.label"))
                         .action(Box::new(OpenPr))
-                        .disabled(!can_pr),
+                        .disabled(!availability.pr),
                 )
         })
 }
@@ -603,7 +633,33 @@ fn note(text: String, color: u32) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{accept_suggestion, can_copy, can_create_pull_request, copy_payload};
+    use super::{
+        MenuAvailability, OpenPr, OpenPrPreview, accept_suggestion, can_copy,
+        can_create_pull_request, copy_payload, native_menu,
+    };
+    use gpui_kit::MenuItem;
+
+    #[test]
+    fn native_pr_actions_follow_pr_availability_independently_of_sync() {
+        for pr in [false, true] {
+            let menu = native_menu(MenuAvailability {
+                pr,
+                ..MenuAvailability::default()
+            });
+            assert_eq!(menu.items.len(), 5);
+            for (index, item) in menu.items.iter().enumerate() {
+                let MenuItem::Action {
+                    disabled, action, ..
+                } = item
+                else {
+                    panic!("expected a Branch menu action");
+                };
+                assert_eq!(*disabled, index < 3 || !pr);
+                assert_eq!(action.as_any().is::<OpenPrPreview>(), index == 3 && pr);
+                assert_eq!(action.as_any().is::<OpenPr>(), index == 4 && pr);
+            }
+        }
+    }
 
     #[test]
     fn a_late_suggestion_does_not_replace_an_edited_reviewed_or_published_draft() {

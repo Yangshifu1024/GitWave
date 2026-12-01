@@ -114,7 +114,7 @@ struct Workbench {
     palette: Option<WeakEntity<command_palette::Palette>>,
     workspace: Option<usize>,
     active: Option<usize>,
-    native_menu_key: Option<(bool, bool, bool, bool, bool, u64)>,
+    native_menu_key: Option<(bool, bool, bool, pr_dialog::MenuAvailability, u64)>,
     opening: Option<Task<()>>,
     // Entities survive tab switches. A result for Atlas can only update Atlas.
     sessions: HashMap<String, Entity<RepoView>>,
@@ -181,7 +181,13 @@ impl Workbench {
         self.tabs.enter(index);
         let had_workspace = self.workspace.replace(index).is_some();
         if cfg!(target_os = "macos") && self.catalog.editable && !had_workspace {
-            workspace_edit::native_menu(true, false, false, false, true, cx);
+            workspace_edit::native_menu(
+                true,
+                false,
+                pr_dialog::MenuAvailability::default(),
+                true,
+                cx,
+            );
         }
         let ws = &self.catalog.workspaces[index];
         let target = self
@@ -507,7 +513,13 @@ impl Workbench {
         self.layout
             .update(cx, |layout, _| layout.prefs.forget_workspace(id));
         if cfg!(target_os = "macos") && was_selected {
-            workspace_edit::native_menu(false, false, false, false, true, cx);
+            workspace_edit::native_menu(
+                false,
+                false,
+                pr_dialog::MenuAvailability::default(),
+                true,
+                cx,
+            );
         }
         if restart_loading && let Some(index) = self.workspace {
             self.select_workspace(index, cx);
@@ -621,15 +633,14 @@ impl Workbench {
 
     fn sync_native_menu(&self, cx: &App) {
         if cfg!(target_os = "macos") && self.catalog.editable {
-            let repo = self.active_repo();
-            let can_new = repo.is_some_and(|view| view.read(cx).can_create_branch());
-            let can_sync = repo.is_some_and(|view| view.read(cx).can_sync_branch())
-                && !status::is_sync_busy(cx);
+            let branch = pr_dialog::MenuAvailability::for_repo(
+                self.active_repo().map(|view| view.read(cx)),
+                status::is_sync_busy(cx),
+            );
             workspace_edit::native_menu(
                 self.workspace.is_some(),
                 self.active.is_some(),
-                can_new,
-                can_sync,
+                branch,
                 true,
                 cx,
             );
@@ -756,37 +767,28 @@ impl Render for Workbench {
             .as_ref()
             .is_some_and(|view| view.read(cx).can_stash(cx));
         let sync_busy = status::is_sync_busy(cx);
-        let can_new = active
-            .as_ref()
-            .is_some_and(|view| view.read(cx).can_create_branch());
-        let can_sync = active
-            .as_ref()
-            .is_some_and(|view| view.read(cx).can_sync_branch())
-            && !sync_busy;
+        let branch_menu = pr_dialog::MenuAvailability::for_repo(
+            active.as_ref().map(|view| view.read(cx)),
+            sync_busy,
+        );
         if cfg!(target_os = "macos") && self.catalog.editable {
             let menu_key = (
                 self.workspace.is_some(),
                 active.is_some(),
                 repository_add::fetch_menu_enabled(active.is_some(), sync_busy),
-                can_new,
-                can_sync,
+                branch_menu,
                 workspace_edit::menu_epoch(),
             );
             if self.native_menu_key != Some(menu_key) {
                 self.native_menu_key = Some(menu_key);
-                workspace_edit::native_menu(
-                    menu_key.0, menu_key.1, menu_key.3, menu_key.4, true, cx,
-                );
+                workspace_edit::native_menu(menu_key.0, menu_key.1, branch_menu, true, cx);
             }
         }
         let (ahead, behind) = active
             .as_ref()
             .and_then(|view| view.read(cx).tracking_counts())
             .unwrap_or_default();
-        let branch_sync_disabled = sync_busy
-            || !active
-                .as_ref()
-                .is_some_and(|view| view.read(cx).can_sync_branch());
+        let branch_sync_disabled = !branch_menu.sync;
         let compact_toolbar = window.viewport_size().width <= px(1140.);
         let menu_tools = div()
             .min_w_0()
@@ -808,14 +810,7 @@ impl Render for Workbench {
                     active.is_some(),
                     repository_add::fetch_menu_enabled(active.is_some(), sync_busy),
                 ))
-                .child(pr_dialog::menu(
-                    &self.branch_action_focus,
-                    can_new,
-                    can_sync,
-                    active
-                        .as_ref()
-                        .is_some_and(|view| view.read(cx).can_describe_pr()),
-                ))
+                .child(pr_dialog::menu(&self.branch_action_focus, branch_menu))
             })
             .child(self.workspace_menu(window, cx, compact_toolbar))
             .child(
@@ -1156,7 +1151,13 @@ fn main() -> Result<()> {
             command_palette::init(cx, palette_shortcut.as_deref());
             settings::init(cx);
             if cfg!(target_os = "macos") {
-                workspace_edit::native_menu(false, false, false, false, catalog.editable, cx);
+                workspace_edit::native_menu(
+                    false,
+                    false,
+                    pr_dialog::MenuAvailability::default(),
+                    catalog.editable,
+                    cx,
+                );
             }
             fonts::register(cx).expect("register bundled workbench fonts");
             crate::palette::install(cx);

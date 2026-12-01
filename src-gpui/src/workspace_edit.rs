@@ -55,8 +55,7 @@ fn create_label() -> &'static str {
 pub(crate) fn native_menu(
     has_workspace: bool,
     has_repo: bool,
-    can_new: bool,
-    can_sync: bool,
+    branch: crate::pr_dialog::MenuAvailability,
     editable: bool,
     cx: &App,
 ) {
@@ -104,7 +103,7 @@ pub(crate) fn native_menu(
                 has_repo,
                 has_repo && !crate::status::is_sync_busy(cx),
             ),
-            crate::pr_dialog::native_menu(can_new, can_sync, has_repo),
+            crate::pr_dialog::native_menu(branch),
         ],
     );
     cx.set_menus(menus);
