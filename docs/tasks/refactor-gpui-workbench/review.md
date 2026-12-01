@@ -2633,3 +2633,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。详情里 README.md 已选中。点 Path history，请求点 (600, 418)。没有点结果行，也没有点 More actions，然后按 Escape。
 
 结果：对话框标题是 Path history。说明是 Exact path along first parents from this commit. Earlier names are separate. README.md。下面一行是 eaeb70e seed。Escape 后对话框消失，背后仍是 seed 的详情。侧栏 main 仍标着 HEAD。`git rev-parse HEAD` 仍是 `eaeb70e`，最近提交仍是 seed。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[路径历史](linux-path-history/dialog.png) · [关掉之后](linux-path-history/after.png)
+
+## 第三百七十三步 · 把 seed 记成比较基准
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。点 Use as comparison base，请求点 (301, 418)。再点历史图里的 fetch-replay，请求点 (301, 132)。点 Compare to selected commit eaeb70e，请求点 (491, 418)。没有点 More actions，然后按 Escape。
+
+结果：记下基准后，按钮文字变成 Compare to selected commit eaeb70e，详情仍是 seed。点到 fetch-replay 后，详情标题换成 fetch-replay，短哈希 1f49f4e，变更文件是 0，按钮文字仍带着 eaeb70e。对话框标题是 Compare to selected commit。正文是 eaeb70e3c524 → 1f49f4e7fa2f，以及 No file changes in this commit。`git` 里这两个提交的树都是 `2d2805be`。Escape 后对话框消失。侧栏 main 仍标着 HEAD。`git rev-parse HEAD` 仍是 `eaeb70e`，最近提交仍是 seed。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[记下基准](linux-compare-base/base.png) · [选中另一条](linux-compare-base/other.png) · [比较对话框](linux-compare-base/dialog.png) · [关掉之后](linux-compare-base/after.png)
