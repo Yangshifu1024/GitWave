@@ -314,7 +314,7 @@ impl Panel {
                 div()
                     .text_size(px(14.))
                     .line_height(px(20.))
-                    .text_color(rgb(0x535359))
+                    .text_color(rgb(crate::palette::text_secondary()))
                     .child(locale::lfs("description")),
             )
             .children(self.status_line(cx))
@@ -454,7 +454,7 @@ impl Panel {
 fn hint(text: impl Into<SharedString>) -> Div {
     div()
         .text_size(px(12.))
-        .text_color(rgb(0x535359))
+        .text_color(rgb(crate::palette::text_muted()))
         .italic()
         .child(text.into())
 }
