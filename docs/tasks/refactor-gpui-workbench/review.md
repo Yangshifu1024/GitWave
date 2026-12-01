@@ -3395,3 +3395,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Bugbot 指出 Branch → New 在分离头上直接禁用，即使当前提交还在。macOS 系统菜单则只要选了仓库就把 New、Pull、Push 都启用，点下去没有反应。
 
 结果：有提交的分离头可以打开新建框，建议名是短 sha。未出生或没有提交仍然禁用。有名字的分支仍用分支名。macOS 菜单的这三项跟窗口菜单使用同一组条件，仓库状态或同步忙闲变化时会重建。单测覆盖分离头、具名分支、未出生和空提交。没有在桌面把回放仓库切成分离头。订阅回报提交 `58ed21e` 的九项检查都通过；这一步的修复在那次检查之后。
+
+## 第五百步 · 工作区可以保存和清空提示模板
+
+场景：AI provider 页原先只能改服务商、模型和离线开关，五条提示模板还留在原处。Linux 上打开 Settings → AI provider，在 Commit message 写入 `replay-rule`，滚到蓝色 Save 后保存。没有点 Offline mode，也没有改服务商。
+
+结果：档案里 `prompt_templates.commit` 是 `replay-rule`，其余四条是空，`ai_provider` 仍是 null。再选中这条并清空后保存，五条都是空，状态栏出现 AI settings saved。截图在 `linux-ai-templates/typed.png`、`saved.png`、`cleared.png`。测完把 Replay 的 `settings_json` 写回 `{"prompt_templates":{}}`。密钥和故障转移仍没有编辑入口。回放仓库 HEAD 仍是 `eaeb70e`。

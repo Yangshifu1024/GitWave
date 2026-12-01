@@ -1,4 +1,4 @@
-//! Workspace AI provider choice. Keys, failover and prompt templates stay put.
+//! Workspace AI provider and prompt templates. Keys and failover stay put.
 use gitwave_core::domain::workspace::WorkspaceSettings;
 
 pub(crate) fn provider_choice(stored: Option<&str>) -> Option<&'static str> {
@@ -24,6 +24,24 @@ pub(crate) fn apply_provider(
         Some(model.to_owned())
     };
     settings.ai_offline = offline;
+}
+
+pub(crate) fn template_value(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_owned())
+    }
+}
+
+pub(crate) fn apply_templates(settings: &mut WorkspaceSettings, templates: [&str; 5]) {
+    let [commit, conflict, pr, reflog, health] = templates;
+    settings.prompt_templates.commit = template_value(commit);
+    settings.prompt_templates.conflict = template_value(conflict);
+    settings.prompt_templates.pr = template_value(pr);
+    settings.prompt_templates.reflog = template_value(reflog);
+    settings.prompt_templates.health = template_value(health);
 }
 
 #[cfg(test)]
@@ -73,5 +91,26 @@ mod tests {
         assert!(settings.ai_model.is_none());
         assert!(!settings.ai_offline);
         assert_eq!(settings.prompt_templates.commit.as_deref(), Some("keep"));
+    }
+
+    #[test]
+    fn blank_templates_clear_and_text_is_trimmed() {
+        let mut settings = stored();
+        apply_templates(
+            &mut settings,
+            ["  keep the subject  ", " ", "", "reflog", "health"],
+        );
+        assert_eq!(
+            settings.prompt_templates.commit.as_deref(),
+            Some("keep the subject")
+        );
+        assert!(settings.prompt_templates.conflict.is_none());
+        assert!(settings.prompt_templates.pr.is_none());
+        assert_eq!(settings.prompt_templates.reflog.as_deref(), Some("reflog"));
+        assert_eq!(settings.prompt_templates.health.as_deref(), Some("health"));
+        assert_eq!(settings.ai_provider.as_deref(), None);
+        apply_templates(&mut settings, [""; 5]);
+        assert!(settings.prompt_templates.commit.is_none());
+        assert!(settings.prompt_templates.reflog.is_none());
     }
 }

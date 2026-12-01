@@ -74,6 +74,15 @@ pub(crate) fn open(
         .spawn(async move { get_proxy_settings(&read_core) });
     let model =
         cx.new(|cx| InputState::new(window, cx).placeholder(locale::ai("modelPlaceholder")));
+    let template_keys = [
+        "templates.commitPlaceholder",
+        "templates.conflictPlaceholder",
+        "templates.prPlaceholder",
+        "templates.reflogPlaceholder",
+        "templates.healthPlaceholder",
+    ];
+    let ai_templates = template_keys
+        .map(|key| cx.new(|cx| InputState::new(window, cx).placeholder(locale::ai(key))));
     let ssh = cx.new(|cx| ssh_keys::Panel::new(window, cx));
     ssh.update(cx, |panel, cx| panel.refresh(cx));
     let settings = cx.new(|cx| {
@@ -134,6 +143,7 @@ pub(crate) fn open(
                 .map(|(_, name)| name.clone())
                 .unwrap_or_default(),
             ai_model: model,
+            ai_templates,
             ai_choice: None,
             ai_offline: false,
             ai_loaded: workspace.is_none(),
@@ -242,6 +252,7 @@ struct Settings {
     workspace_id: Option<String>,
     workspace_name: String,
     ai_model: Entity<InputState>,
+    ai_templates: [Entity<InputState>; 5],
     ai_choice: Option<&'static str>,
     ai_offline: bool,
     ai_loaded: bool,
@@ -546,6 +557,17 @@ impl Settings {
         let model = settings.ai_model.unwrap_or_default();
         self.ai_model
             .update(cx, |input, cx| input.set_value(model, window, cx));
+        let templates = [
+            settings.prompt_templates.commit,
+            settings.prompt_templates.conflict,
+            settings.prompt_templates.pr,
+            settings.prompt_templates.reflog,
+            settings.prompt_templates.health,
+        ];
+        for (input, value) in self.ai_templates.iter().zip(templates) {
+            let text = value.unwrap_or_default();
+            input.update(cx, |input, cx| input.set_value(text, window, cx));
+        }
     }
 
     fn save_provider(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -560,6 +582,10 @@ impl Settings {
         let choice = self.ai_choice;
         let offline = self.ai_offline;
         let model = self.ai_model.read(cx).value().to_string();
+        let templates = self
+            .ai_templates
+            .clone()
+            .map(|input| input.read(cx).value().to_string());
         let core = self.core.clone();
         self.ai_write = Some(cx.spawn_in(window, async move |view, cx| {
             let result = cx
@@ -572,6 +598,14 @@ impl Settings {
                         &model,
                         offline,
                     );
+                    let templates = [
+                        templates[0].as_str(),
+                        templates[1].as_str(),
+                        templates[2].as_str(),
+                        templates[3].as_str(),
+                        templates[4].as_str(),
+                    ];
+                    crate::ai_settings::apply_templates(&mut found.settings, templates);
                     update_workspace_settings(&core, id.clone(), found.settings)?;
                     get_workspace(&core, id)
                 })
@@ -598,6 +632,26 @@ impl Settings {
             });
         }));
         cx.notify();
+    }
+
+    fn template_row(
+        &self,
+        index: usize,
+        label: &'static str,
+        busy: bool,
+        _cx: &Context<Self>,
+    ) -> Div {
+        let label = locale::ai(label);
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(hint_text(label))
+            .child(
+                Input::new(&self.ai_templates[index])
+                    .aria_label(label)
+                    .disabled(busy || self.workspace_id.is_none()),
+            )
     }
 
     fn ai_section(&self, cx: &Context<Self>) -> impl IntoElement {
@@ -669,6 +723,12 @@ impl Settings {
                     .aria_label(locale::ai("modelPlaceholder"))
                     .disabled(busy || self.workspace_id.is_none()),
             )
+            .child(section_heading(locale::ai("templates.show")))
+            .child(self.template_row(0, "templates.commitLabel", busy, cx))
+            .child(self.template_row(1, "templates.conflictLabel", busy, cx))
+            .child(self.template_row(2, "templates.prLabel", busy, cx))
+            .child(self.template_row(3, "templates.reflogLabel", busy, cx))
+            .child(self.template_row(4, "templates.healthLabel", busy, cx))
             .child(ui::checkbox(
                 cx,
                 "ai-offline",
