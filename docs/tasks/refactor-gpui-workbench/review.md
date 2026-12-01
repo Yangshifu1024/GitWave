@@ -3185,3 +3185,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：空的 Stash 区只有标题，View、Apply、Pop、Drop 不在画面上，那些按钮的旧灰色这次碰不到。旁边 Tags 没有标签，空行原先用次文字。网页这句的类是 `text-xs text-text-muted`，所以改成弱文字。档案写成 `gitwave-theme=dark`，清掉调色板。没有点击。截完删掉主题档案。
 
 结果：侧栏能看到 No tags yet。这一带 y 428 到 452、x 8 到 160，距离弱文字 `#78787e` 在 42 以内的有 92 个像素，次文字 `#a8a8ad` 是 0。最近的像素在 (68, 438)，颜色是 (112, 116, 124)。`git log -1` 仍是 `eaeb70e seed`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git branch -vv` 仍是 main、recovery-eaeb70e、replay-wt，三条都指向 `eaeb70e`，当前分支是 main。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git worktree list` 仍只有 `/tmp/gw-wt-repo`。`git stash list` 是空的。`.gitattributes` 仍是 0 字节，没有 `.gitignore`。测完没有主题档案。网页空列表时静态分区不画出这句，GPUI 侧栏看得到。[侧栏](linux-tag-empty/sidebar.png)
+
+## 第四百六十五步 · 深色 worktree 路径
+
+场景：侧栏只有主 worktree 时 Worktrees 默认收着。路径原先用次文字。网页路径是 `text-[10px] text-text-muted`，所以改成弱文字。档案写成 `gitwave-theme=dark`，清掉调色板。点 Worktrees 标题，请求点 (48, 492)。没有点切换，没有点删除。截完删掉主题档案。
+
+结果：展开后能看到 `(main) · main` 和路径 `/tmp/gw-wt-repo`，右侧是 main 标记。路径一带 y 518 到 532、x 28 到 170，距离弱文字 `#78787e` 在 42 以内的有 45 个像素，次文字 `#a8a8ad` 是 0。最近的像素在 (96, 523)，颜色是 (111, 110, 108)。`git worktree list` 仍只有 `/tmp/gw-wt-repo`。`git log -1` 仍是 `eaeb70e seed`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git branch -vv` 仍是 main、recovery-eaeb70e、replay-wt，三条都指向 `eaeb70e`，当前分支是 main。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git stash list` 是空的。`.gitattributes` 仍是 0 字节，没有 `.gitignore`。测完没有主题档案。分支名仍和标题写在同一句里，网页把 `· main` 单独用弱文字。[侧栏](linux-worktree-path/sidebar.png)

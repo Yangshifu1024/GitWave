@@ -359,7 +359,7 @@ fn row(index: usize, entry: &WorktreeInfo, busy: bool, cx: &mut Context<Panel>) 
                     div()
                         .truncate()
                         .text_size(px(10.))
-                        .text_color(rgb(crate::palette::text_secondary()))
+                        .text_color(rgb(crate::palette::text_muted()))
                         .child(path.clone()),
                 ),
         )
