@@ -594,7 +594,7 @@ impl Form {
                     .h(px(6.))
                     .overflow_hidden()
                     .rounded(px(3.))
-                    .bg(rgb(0xe3e3e7))
+                    .bg(rgb(crate::palette::secondary()))
                     .child(
                         div()
                             .h_full()

@@ -2333,3 +2333,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：仍临时把 `README.md` 加上一行 `extra`，再打开 Stage selected changes。请求点仍是 Changes (100, 129)、`README.md` (300, 200)、按钮 (620, 136)。没有点 Apply whole hunk，也没有点 Apply selected lines。截完后执行 `git checkout -- README.md`。其它复选框的未选中边是默认边。这一对方框原来是 `#c7c7cb`。网页这一处是系统复选框，没有单独的边色。
 
 结果：边（296,420）–（307,447）的 32 个像素从 `#c7c7cb` 变成 Tide `#c5cdd4`，未设置调色板时变成 `#cbcbcf`。整窗原来的 `#c7c7cb` 从 32 变成 0。方框内部仍是上一步的面板色。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-partial-border/tide-before.png) · [Tide](linux-tide-partial-border/tide-after.png) · [未设置改之前](linux-tide-partial-border/native-before.png) · [未设置](linux-tide-partial-border/native-after.png)
+
+## 第三百二十三步 · 浅色 Tide 的克隆进度条底槽
+
+场景：打开 Clone remote repo，地址填本机 `git://127.0.0.1/gw-clone-src`，目标填 `/tmp/gw-clone-dest`，按 Enter 开始克隆。截图时进度条还在走，没有等它结束，也没有点 Cancel。网页这条底槽是 `bg-bg-secondary`。原来写成固定的 `#e3e3e7`。填充仍是强调色。测完把预览档案恢复成原来的两个仓库，并删掉目标目录。回放仓库没有被改。
+
+结果：底槽（412,465）–（821,470）的 2454 个像素从 `#e3e3e7` 变成 Tide `#e6ebef`。整窗原来的 `#e3e3e7` 从 2454 变成 0。未设置调色板时同一块是 2450 个 `#dfdfdf`，另外 4 个是圆角上的抗锯齿。填充仍是 216 个强调色，Tide `#1a8f8a`，未设置调色板时 `#0485f7`。预览档案仍是 `/tmp/gw-wt-repo` 和 `/tmp/gw-wt-out/linked`。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-clone-track/tide-before.png) · [Tide](linux-tide-clone-track/tide-after.png) · [未设置](linux-tide-clone-track/native-after.png)
