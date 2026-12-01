@@ -2459,3 +2459,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：一条仓库先标成缺失，再关联到另一个已经存在的 Git 目录。同一工作区里还有一条不受影响的仓库。临时目录在测试结束时删掉。没有打开预览窗口，也没有点 Relink。
 
 结果：`relink_repo_stores_replacement_path_and_marks_active` 通过。原来的 id 还在，路径换成新目录，状态是 Active，`missing_since` 被清掉。另一行的路径和 Active 状态不变。再列一次仓库，结果相同。界面上的 Relink 按钮这次没有点。
+
+## 第三百四十四步 · Linux 上提交重新关联
+
+场景：档案里 `r-18ece9fe86ad1ad7` 指向已经不存在的 `/tmp/gw-wt-out/linked`，状态是 missing。右键标签 linked，请求点 (95, 59)。菜单里点 Relink…，请求点 (160, 217)。路径框里换成 `/tmp/gw-f1-relink`，这是一个另建的空仓库。点蓝色 Relink，请求点 (635, 436)。没有切到这条仓库，也没有改 seed。
+
+结果：对话框关掉。标签从变淡的 linked 变成 qw-f1-relink。档案里同一条 id 的路径是 `/tmp/gw-f1-relink`，状态是 active，missing_at 被清掉。当前仓库仍是 repo-replay，HEAD 仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。测完把这条档案行改回原来的缺失路径，并删掉临时仓库。[菜单](linux-relink-submit/menu.png) · [填好路径](linux-relink-submit/form.png) · [提交后](linux-relink-submit/after.png)
