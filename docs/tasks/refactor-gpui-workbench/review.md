@@ -3767,3 +3767,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上按 Ctrl+K，在命令面板里键入 pull，按 Enter。
 
 结果：面板只剩一行 Pull，旁边是蓝色的 Ask AI，下面写着 Searched 2 of 2 commits。拉取框标题是 Pull。说明是 Pull remote branches and merge them into your local branch。Remote 是 origin，Branch 是 origin/main，Into 是 main。Rebase instead of merge 和 Stash and reapply local changes 都没勾。只点了 Cancel，没有点蓝色的 Pull，也没有点 Ask AI。对话框关掉后仍停在 History，图里是 fetch-replay 和 seed。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`。本地分支仍是三条。reflog 仍是这一条，状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-palette-pull/palette.png`、`dialog.png` 和 `cancelled.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百六十二步 · 从命令面板打开推送后取消
+
+场景：Linux 上按 Ctrl+K，在命令面板里键入 push，按 Enter。
+
+结果：面板只剩一行 Push，旁边是蓝色的 Ask AI，下面写着 Searched 2 of 2 commits。推送框标题是 Push。说明是 Push your local changes to remote repository。Remote 是 origin，Branch 是 main，To 是 origin/main。Push tags on this commit 是浅色且没勾，Force push 没勾。只点了 Cancel，没有点蓝色的 Push，也没有点 Ask AI。对话框关掉后仍停在 History，图里是 fetch-replay 和 seed。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`。本地分支仍是三条。reflog 仍是这一条，状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-palette-push/palette.png`、`dialog.png` 和 `cancelled.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
