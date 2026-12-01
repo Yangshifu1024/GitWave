@@ -3647,3 +3647,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上右键本地分支 `recovery-eaeb70e`，点 Copy Branch Name。
 
 结果：菜单关掉，状态栏写 Copied to clipboard。同一块 X 剪贴板读出来是 `recovery-eaeb70e`。本地分支仍是 main、recovery-eaeb70e、replay-wt。HEAD 仍是 `eaeb70e`，状态仍是原来的三行。截图在 `linux-copy-branch/copied.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百四十二步 · 检出另一条提交前取消
+
+场景：Linux 上右键历史里的 fetch-replay，点 Checkout Commit。
+
+结果：对话框标题是 Switch to 1f49f4e?。说明是 Working copy has 3 uncommitted files. Discard them, or stash, switch, and re-apply the stash on the new branch. 按钮是 Cancel、红色 Discard 和蓝色 Stash & switch。只点了 Cancel。对话框关掉后侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，HEAD 仍是 `eaeb70e`，reflog 仍停在 `eaeb70e`，`git stash list` 是空的，状态仍是原来的三行。截图在 `linux-checkout-commit/dialog.png` 和 `cancelled.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
