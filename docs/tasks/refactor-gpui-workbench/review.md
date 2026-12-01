@@ -2657,3 +2657,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 停在 main。点侧栏 Recovery，请求点 (40, 683)。点第一条 Operation，请求点 (50, 694)。点 Reset branch here，请求点 (68, 757)。点 Cancel，请求点 (605, 462)。没有点红色的 Reset — discard changes，也没有点 Recovery branch 或 AI explain。
 
 结果：详情显示 Operation，下面是 Recovery branch、Reset branch here 和 AI explain。对话框标题是 Reset "main" to eaeb70e?。说明是 Hard reset: the branch moves and uncommitted changes are discarded. This cannot be undone automatically — the reflog keeps a record.。点 Cancel 后对话框消失，第一条仍选中。侧栏 main 仍标着 HEAD。`git rev-parse HEAD` 仍是 `eaeb70e`，当前分支仍是 main。`git reflog show HEAD` 仍是 3 条。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[选中记录](linux-recovery-reset/row.png) · [重置确认](linux-recovery-reset/dialog.png) · [取消之后](linux-recovery-reset/after.png)
+
+## 第三百七十七步 · 展开仓库健康
+
+场景：回放仓库 `/tmp/gw-wt-repo` 停在 main。点侧栏 Repo health，请求点 (70, 186)。没有点展开后的任何一行。
+
+结果：摘要是 3 changed。展开后六行是 Unpushed no upstream、Conflict residue None、Dirty files 3、Stale branches none (30 days)、Large files none (>1 MB)、Branches / tags 3 / 0。`git status` 是 3 个未提交文件，`git branch` 是 3 条，`git tag` 为空，main 没有上游。侧栏 main 仍标着 HEAD。`git rev-parse HEAD` 仍是 `eaeb70e`，当前分支仍是 main。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[展开之后](linux-repo-health/open.png)
