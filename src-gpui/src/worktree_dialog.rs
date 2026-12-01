@@ -428,7 +428,11 @@ impl Render for Form {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(div().text_color(rgb(crate::palette::text_secondary())).child(label))
+                .child(
+                    div()
+                        .text_color(rgb(crate::palette::text_secondary()))
+                        .child(label),
+                )
                 .child(content)
         };
         div()
