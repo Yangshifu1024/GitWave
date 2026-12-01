@@ -120,7 +120,7 @@ fn show(repos: Vec<DirtyRepoSummary>, window: &mut Window, cx: &mut App) {
                 .child(
                     div()
                         .text_sm()
-                        .text_color(rgb(0x535359))
+                        .text_color(rgb(crate::palette::text_secondary()))
                         .child(locale::quit_guard("description")),
                 )
                 .child(
