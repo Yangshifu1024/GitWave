@@ -269,20 +269,26 @@ impl Workbench {
         if !open {
             return popup;
         }
+        let listed = self.menu.rows.len().max(1);
+        let max_height = (w.viewport_size().height - px(52.)).max(px(40.));
+        // A scrolling flex column collapses to the first workspace and clips
+        // the rest, so they cannot be selected. Size the menu to every row.
+        let full_height = px(70. + 46. * listed as f32);
+        let menu_height = full_height.min(max_height);
         let mut menu = div()
             .id("workspace-menu")
             .key_context(MENU_CONTEXT)
             .role(Role::Menu)
             .aria_label(text)
             .track_focus(&self.menu.menu)
-            .track_scroll(&self.menu.scroll)
-            .overflow_y_scroll()
+            .when(full_height > max_height, |menu| {
+                menu.overflow_y_scroll().track_scroll(&self.menu.scroll)
+            })
             .occlude()
             .min_w(px(200.))
             .max_w(w.viewport_size().width - px(16.))
-            .max_h((w.viewport_size().height - px(52.)).max(px(40.)))
-            .flex()
-            .flex_col()
+            .h(menu_height)
+            .max_h(menu_height)
             .p(px(4.))
             .pb(px(9.))
             .rounded(px(8.))

@@ -3575,3 +3575,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上打开 Changes。文件列表和右侧差异之间的分隔停在默认位置。按住这条分隔向右拖。没有点 Stage、Unstage、Generate 或 Commit。
 
 结果：分隔从 x 578 移到 x 715。`splits` 的 `changes-files` 和 `appearance` 的 `gitwave.workingCopy.ratio` 都写成 `50.207745`。测完删掉这两行。回放仓库 origin 仍是 `/tmp/gw-fetch-origin`，HEAD 仍是 `eaeb70e`，状态仍是原来的三行。截图在 `linux-working-copy/drag-before.png` 和 `drag-after.png`。没有点 Check for updates，没有回复 Bugbot。
+
+## 第五百三十步 · 工作区菜单列出全部并切回
+
+场景：Linux 上新建 `switchproof`。点标题栏的工作区菜单。菜单里同时有 `switchproof`（带勾）和 Replay。点 Replay。历史出现 seed 后，再点回 `switchproof`。确认框是 `Delete "switchproof"?`。点红色 Delete。菜单里还剩 Replay，再点它。
+
+结果：滚动的弹性列以前只画出第一项，第二项点不到。菜单按行数撑开后，点 Replay 把选择写回 `ws-replay`，历史是 seed 和 `eaeb70e`。点回 `switchproof` 后删掉它，档案只剩 Replay。未选择时再点菜单里的 Replay，历史又回到 seed。Replay 的名字、设置和 `last_active_repo_id` 没变。回放仓库 origin 仍是 `/tmp/gw-fetch-origin`，HEAD 仍是 `eaeb70e`，状态仍是原来的三行。截图在 `linux-workspace-switch/list.png`、`replay.png`、`delete.png` 和 `restored.png`。没有点 Check for updates，没有回复 Bugbot。
