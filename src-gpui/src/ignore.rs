@@ -82,7 +82,7 @@ impl Render for Choice {
                         crate::palette::border_default()
                     }))
                     .when(selected, |item| {
-                        item.bg(rgb(0xdfe7f0)).shadow(vec![
+                        item.bg(rgb(crate::palette::accent_wash(5))).shadow(vec![
                             BoxShadow::new(
                                 px(0.),
                                 px(0.),
