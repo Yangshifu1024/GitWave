@@ -158,6 +158,7 @@ pub(crate) fn open(
                 .unwrap_or_default(),
             ai_model: model,
             ai_templates,
+            failover: Vec::new(),
             ai_choice: None,
             ai_offline: false,
             ai_loaded: workspace.is_none(),
@@ -257,6 +258,12 @@ pub(crate) fn open(
     });
 }
 
+struct FailoverDraft {
+    provider: &'static str,
+    model: Entity<InputState>,
+    base_url: Option<String>,
+}
+
 struct Settings {
     core: AppContext,
     auto_refresh: Entity<auto_refresh::State>,
@@ -269,6 +276,7 @@ struct Settings {
     workspace_name: String,
     ai_model: Entity<InputState>,
     ai_templates: [Entity<InputState>; 5],
+    failover: Vec<FailoverDraft>,
     ai_choice: Option<&'static str>,
     ai_offline: bool,
     ai_loaded: bool,
@@ -583,6 +591,81 @@ impl Settings {
             let text = value.unwrap_or_default();
             input.update(cx, |input, cx| input.set_value(text, window, cx));
         }
+        self.failover.clear();
+        for entry in settings.ai_failover {
+            let Some(provider) = crate::ai_settings::provider_choice(Some(&entry.provider)) else {
+                continue;
+            };
+            let model = entry.model.unwrap_or_default();
+            let base_url = entry.base_url;
+            let model = self.failover_model(model, window, cx);
+            self.failover.push(FailoverDraft {
+                provider,
+                model,
+                base_url,
+            });
+        }
+    }
+
+    fn failover_model(
+        &mut self,
+        value: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<InputState> {
+        let model = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(locale::ai("fallback.modelPlaceholder"))
+        });
+        model.update(cx, |input, cx| input.set_value(value, window, cx));
+        cx.subscribe_in(&model, window, |view: &mut Settings, _, event, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                view.mark_ai_dirty(cx);
+            }
+        })
+        .detach();
+        model
+    }
+
+    fn ai_editable(&self) -> bool {
+        self.ai_write.is_none()
+            && self.write.is_none()
+            && self.ai_loaded
+            && self.workspace_id.is_some()
+    }
+
+    fn add_failover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.ai_editable() {
+            return;
+        }
+        let model = self.failover_model(String::new(), window, cx);
+        self.failover.push(FailoverDraft {
+            provider: "ollama",
+            model,
+            base_url: None,
+        });
+        self.mark_ai_dirty(cx);
+    }
+
+    fn remove_failover(&mut self, index: usize, cx: &mut Context<Self>) {
+        if !self.ai_editable() || index >= self.failover.len() {
+            return;
+        }
+        self.failover.remove(index);
+        self.mark_ai_dirty(cx);
+    }
+
+    fn move_failover(&mut self, index: usize, delta: isize, cx: &mut Context<Self>) {
+        if !self.ai_editable() {
+            return;
+        }
+        let Some(next) = index.checked_add_signed(delta) else {
+            return;
+        };
+        if next >= self.failover.len() {
+            return;
+        }
+        self.failover.swap(index, next);
+        self.mark_ai_dirty(cx);
     }
 
     fn save_provider(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -601,6 +684,17 @@ impl Settings {
             .ai_templates
             .clone()
             .map(|input| input.read(cx).value().to_string());
+        let failover = self
+            .failover
+            .iter()
+            .map(|row| {
+                (
+                    row.provider.to_owned(),
+                    row.model.read(cx).value().to_string(),
+                    row.base_url.clone(),
+                )
+            })
+            .collect::<Vec<_>>();
         let core = self.core.clone();
         self.ai_write = Some(cx.spawn_in(window, async move |view, cx| {
             let result = cx
@@ -621,6 +715,13 @@ impl Settings {
                         templates[4].as_str(),
                     ];
                     crate::ai_settings::apply_templates(&mut found.settings, templates);
+                    let failover = failover
+                        .iter()
+                        .map(|(provider, model, base_url)| {
+                            (provider.as_str(), model.as_str(), base_url.as_deref())
+                        })
+                        .collect::<Vec<_>>();
+                    crate::ai_settings::apply_failover(&mut found.settings, &failover);
                     update_workspace_settings(&core, id.clone(), found.settings)?;
                     get_workspace(&core, id)
                 })
@@ -646,6 +747,99 @@ impl Settings {
             });
         }));
         cx.notify();
+    }
+
+    fn failover_row(&self, index: usize, busy: bool, cx: &Context<Self>) -> Div {
+        let row = &self.failover[index];
+        let locked = busy || self.workspace_id.is_none();
+        let choices = [
+            ("openai", locale::ai("provider.openai")),
+            ("anthropic", locale::ai("provider.anthropic")),
+            ("ollama", locale::ai("provider.ollama")),
+        ];
+        let label = locale::ai("fallback.ariaLabel")
+            .replace("{{num}}", &index.saturating_add(1).to_string());
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(
+                div()
+                    .flex()
+                    .gap_1()
+                    .children(choices.into_iter().enumerate().map(
+                        |(choice_index, (choice, name))| {
+                            let selected = row.provider == choice;
+                            gpui_kit::base::Button::new((
+                                "failover-choice",
+                                index * 3 + choice_index,
+                            ))
+                            .disabled(locked)
+                            .accessibility_label(format!("{label} {name}"))
+                            .h(px(28.))
+                            .px(px(6.))
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(rgb(crate::palette::border()))
+                            .text_size(px(12.))
+                            .when(selected, |button| {
+                                button
+                                    .bg(rgb(crate::palette::selection()))
+                                    .text_color(rgb(crate::palette::accent()))
+                            })
+                            .child(name)
+                            .on_click(cx.listener(
+                                move |view, _, _, cx| {
+                                    if !view.ai_editable() {
+                                        return;
+                                    }
+                                    if let Some(row) = view.failover.get_mut(index) {
+                                        row.provider = choice;
+                                        view.mark_ai_dirty(cx);
+                                    }
+                                },
+                            ))
+                        },
+                    )),
+            )
+            .child(
+                div().flex_1().min_w_0().child(
+                    Input::new(&row.model)
+                        .aria_label(label.clone())
+                        .disabled(locked),
+                ),
+            )
+            .child(
+                gpui_kit::base::Button::new(("failover-up", index))
+                    .disabled(locked || index == 0)
+                    .accessibility_label(locale::ai("fallback.moveUp"))
+                    .h(px(28.))
+                    .px(px(6.))
+                    .text_size(px(12.))
+                    .child(locale::ai("fallback.moveUp"))
+                    .on_click(cx.listener(move |view, _, _, cx| view.move_failover(index, -1, cx))),
+            )
+            .child(
+                gpui_kit::base::Button::new(("failover-down", index))
+                    .disabled(locked || index + 1 == self.failover.len())
+                    .accessibility_label(locale::ai("fallback.moveDown"))
+                    .h(px(28.))
+                    .px(px(6.))
+                    .text_size(px(12.))
+                    .child(locale::ai("fallback.moveDown"))
+                    .on_click(cx.listener(move |view, _, _, cx| view.move_failover(index, 1, cx))),
+            )
+            .child(
+                gpui_kit::base::Button::new(("failover-remove", index))
+                    .disabled(locked)
+                    .accessibility_label(locale::ai("fallback.remove"))
+                    .h(px(28.))
+                    .px(px(6.))
+                    .text_size(px(12.))
+                    .text_color(rgb(0xff383c))
+                    .child(locale::ai("fallback.remove"))
+                    .on_click(cx.listener(move |view, _, _, cx| view.remove_failover(index, cx))),
+            )
     }
 
     fn mark_ai_dirty(&mut self, cx: &mut Context<Self>) {
@@ -769,6 +963,23 @@ impl Settings {
                     }),
                 )
                 .disabled(busy || self.workspace_id.is_none()),
+            )
+            .child(section_heading(locale::ai("fallback.label")))
+            .child(hint_text(locale::ai("fallback.hint")))
+            .children({
+                let count = self.failover.len();
+                (0..count).map(|index| self.failover_row(index, busy, cx))
+            })
+            .child(
+                gpui_kit::base::Button::new("failover-add")
+                    .disabled(busy || self.workspace_id.is_none())
+                    .accessibility_label(locale::ai("fallback.add"))
+                    .h(px(28.))
+                    .px(px(8.))
+                    .rounded(px(6.))
+                    .text_size(px(12.))
+                    .child(locale::ai("fallback.add"))
+                    .on_click(cx.listener(|view, _, window, cx| view.add_failover(window, cx))),
             )
             .child(ui::primary(
                 cx,

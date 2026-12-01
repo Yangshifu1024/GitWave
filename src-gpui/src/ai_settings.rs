@@ -1,5 +1,5 @@
-//! Workspace AI provider and prompt templates. Keys and failover stay put.
-use gitwave_core::domain::workspace::WorkspaceSettings;
+//! Workspace AI provider, prompt templates, and failover. Keys stay put.
+use gitwave_core::domain::workspace::{AiProviderConfig, WorkspaceSettings};
 
 pub(crate) fn provider_choice(stored: Option<&str>) -> Option<&'static str> {
     match stored.unwrap_or("").trim() {
@@ -42,6 +42,23 @@ pub(crate) fn apply_templates(settings: &mut WorkspaceSettings, templates: [&str
     settings.prompt_templates.pr = template_value(pr);
     settings.prompt_templates.reflog = template_value(reflog);
     settings.prompt_templates.health = template_value(health);
+}
+
+pub(crate) fn apply_failover(
+    settings: &mut WorkspaceSettings,
+    rows: &[(&str, &str, Option<&str>)],
+) {
+    settings.ai_failover = rows
+        .iter()
+        .filter_map(|(provider, model, base_url)| {
+            let provider = provider_choice(Some(provider))?;
+            Some(AiProviderConfig {
+                provider: provider.to_owned(),
+                model: template_value(model),
+                base_url: base_url.and_then(template_value),
+            })
+        })
+        .collect();
 }
 
 #[cfg(test)]
@@ -112,5 +129,34 @@ mod tests {
         apply_templates(&mut settings, [""; 5]);
         assert!(settings.prompt_templates.commit.is_none());
         assert!(settings.prompt_templates.reflog.is_none());
+    }
+
+    #[test]
+    fn failover_rows_keep_order_and_drop_unknown_providers() {
+        let mut settings = stored();
+        settings.ai_provider = Some("openai".into());
+        apply_failover(
+            &mut settings,
+            &[
+                (" ollama ", " llama3.2 ", Some(" ")),
+                ("azure", "x", None),
+                ("anthropic", "", Some(" https://anthropic.test ")),
+            ],
+        );
+        assert_eq!(settings.ai_provider.as_deref(), Some("openai"));
+        assert_eq!(settings.prompt_templates.commit.as_deref(), Some("keep"));
+        assert_eq!(settings.ai_failover.len(), 2);
+        assert_eq!(settings.ai_failover[0].provider, "ollama");
+        assert_eq!(settings.ai_failover[0].model.as_deref(), Some("llama3.2"));
+        assert!(settings.ai_failover[0].base_url.is_none());
+        assert_eq!(settings.ai_failover[1].provider, "anthropic");
+        assert!(settings.ai_failover[1].model.is_none());
+        assert_eq!(
+            settings.ai_failover[1].base_url.as_deref(),
+            Some("https://anthropic.test")
+        );
+        apply_failover(&mut settings, &[]);
+        assert!(settings.ai_failover.is_empty());
+        assert_eq!(settings.ai_provider.as_deref(), Some("openai"));
     }
 }
