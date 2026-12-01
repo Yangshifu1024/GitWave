@@ -3749,3 +3749,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上打开 Changes，点 Edit .gitignore。
 
 结果：对话框标题是 Edit .gitignore。说明是 One pattern per line, relative to the repository root。编辑区是空的，没有已有规则。蓝色按钮是 Save。只点了 Cancel，没有输入，也没有点 Save。对话框关掉后 `.gitattributes` 仍在 Unstaged。没有 `.gitignore`。文件仍是 0 字节。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`。本地分支仍是三条。reflog 仍是这一条，状态仍是原来的三行，stash 是空的。截图在 `linux-gitignore-edit/dialog.png` 和 `cancelled.png`。没有点 Stage All 或 Unstage All，没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百五十九步 · 取消未暂存的全部丢弃
+
+场景：Linux 上打开 Changes，点 Unstaged 旁的 More，再点 Discard All。没有选中文件。
+
+结果：菜单里 Discard All 是红色，下面的 Discard 是浅色。对话框标题是 Discard changes in ".gitattributes"?。说明是 ".gitattributes" is not tracked by git — discarding deletes the file from disk permanently. 只点了 Cancel，没有点红色 Delete file。对话框关掉后这一行仍在 Unstaged。没有 `.gitignore`。文件仍是 0 字节。已暂存的 `.gitmodules` 和 `vendor/replay` 还在。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`。本地分支仍是三条。reflog 仍是这一条，状态仍是原来的三行，stash 是空的。工作区设置仍是 `{"prompt_templates":{}}`。截图在 `linux-discard-all/menu.png`、`dialog.png` 和 `cancelled.png`。没有点 Stage All 或 Unstage All，没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
