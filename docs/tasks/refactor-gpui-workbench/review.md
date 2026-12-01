@@ -2609,3 +2609,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 已打开。点 Changes，请求点 (60, 138)。文件列表还在。点右上角 Focus diff，请求点 (1147, 96)。再点变成的 Restore layout，请求点 (1134, 96)。没有点 Stage、Unstage、Commit 或 Amend。
 
 结果：点 Focus diff 后，Unstaged 和 Staged 都收起，内容区只剩 No file selected，按钮写成 Restore layout。点 Restore layout 后，未暂存的 `.gitattributes` 和已暂存的 `.gitmodules`、`vendor/replay` 都回来了，按钮变回 Focus diff。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[收起之前](linux-focus-diff/before.png) · [只剩差异](linux-focus-diff/focused.png) · [恢复之后](linux-focus-diff/restored.png)
+
+## 第三百六十九步 · 打开提交搜索后不输入
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。历史里有 fetch-replay 和 seed。点右上角 Search commits，请求点 (1051, 95)。没有打字，也没有点搜索结果，然后按 Escape。
+
+结果：对话框标题是 Search commits。输入框已聚焦，占位符是 Commit message, author or SHA。Escape 后对话框消失，后面仍是 History，图里还是 fetch-replay 和 seed。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[搜索框](linux-commit-search/dialog.png) · [关掉之后](linux-commit-search/after.png)
