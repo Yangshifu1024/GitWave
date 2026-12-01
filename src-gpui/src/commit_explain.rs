@@ -34,16 +34,27 @@ pub(crate) fn open_task(target: Repository, task: AiTask, window: &mut Window, c
             )
         }
     });
+    let pending = std::sync::Arc::new(std::sync::Mutex::new(PendingPreview {
+        core: target.core.clone(),
+        id: None,
+    }));
     panel.update(cx, |_, cx| {
+        let pending = pending.clone();
         cx.spawn_in(window, async move |this, cx| {
             let result = prepared.await;
-            _ = cx.update(|_, cx| {
-                _ = this.update(cx, |prompt, cx| {
+            if let Ok(preview) = &result {
+                pending
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .id = Some(preview.id);
+            }
+            let holder = pending.clone();
+            // The dialog can close, and its entity can drop, before this runs.
+            // Drop discards any id the dialog did not keep.
+            _ = cx.update(move |_, cx| {
+                let stored = this.update(cx, |prompt, cx| {
                     if prompt.closed {
-                        if let Ok(preview) = &result {
-                            ai_preview::discard(&prompt.core, preview.id);
-                        }
-                        return;
+                        return false;
                     }
                     match result {
                         Ok(preview) => {
@@ -54,7 +65,12 @@ pub(crate) fn open_task(target: Repository, task: AiTask, window: &mut Window, c
                         Err(error) => prompt.error = Some(locale::app_error(&error)),
                     }
                     cx.notify();
+                    true
                 });
+                let mut pending = holder
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                pending.id = held_after_delivery(pending.id, matches!(stored, Ok(true)));
             });
         })
         .detach();
@@ -75,6 +91,23 @@ pub(crate) fn open_task(target: Repository, task: AiTask, window: &mut Window, c
             panel.clone(),
         )
     });
+}
+
+struct PendingPreview {
+    core: gitwave_core::application::AppContext,
+    id: Option<u64>,
+}
+
+impl Drop for PendingPreview {
+    fn drop(&mut self) {
+        if let Some(id) = self.id.take() {
+            ai_preview::discard(&self.core, id);
+        }
+    }
+}
+
+fn held_after_delivery(id: Option<u64>, shown: bool) -> Option<u64> {
+    if shown { None } else { id }
 }
 
 struct Prompt {
@@ -179,4 +212,16 @@ fn message(id: &'static str, label: &'static str, text: String) -> Div {
                 .text_color(rgb(crate::palette::text_primary()))
                 .children(text.split('\n').map(|line| div().child(line.to_owned()))),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::held_after_delivery;
+
+    #[test]
+    fn a_closed_or_dropped_dialog_still_releases_the_prepared_prompt() {
+        assert_eq!(held_after_delivery(Some(7), true), None);
+        assert_eq!(held_after_delivery(Some(7), false), Some(7));
+        assert_eq!(held_after_delivery(None, false), None);
+    }
 }

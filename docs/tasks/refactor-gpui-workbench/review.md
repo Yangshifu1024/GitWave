@@ -3353,3 +3353,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：原版 PR 对话框可以复制标题、正文和全部。空的时候按钮停用，生成期间也停用。GPUI 之前没有这些按钮。Linux 上点 Branch → PR。没有服务商，标题和正文都空着，三个复制按钮都是停用的。在正文里键入 `replay-title`，点 Copy description。没有点 Review，也没有点 Create on GitHub。
 
 结果：状态栏是 Description copied to clipboard。系统剪贴板读出来是 `replay-title`。标题仍是空的，Copy title 保持停用。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[空表单](linux-pr-copy/dialog.png) · [键入](linux-pr-copy/typed.png) · [已复制](linux-pr-copy/copied.png)
+
+## 第四百九十三步 · 预览对话框提前关掉时丢掉句柄
+
+场景：Bugbot 在 `f36ea1c` 上指出，说明还在准备时关掉预览对话框，`preview` 还没记下 id，`dismiss` 不会删进程里的那条。完成回调只在实体还在时丢掉它；实体已经释放时，这个 `Result` 被忽略，后台任务放进进程的说明（含提交或 PR 差异）就留着。
+
+结果：准备好的 id 先放进一个会在 Drop 时 `discard` 的槽。对话框确实接住并显示之后才清掉这个槽，之后仍由关闭时丢掉。对话框已经关掉，或者实体已经不在，槽里的 id 会在回调结束时丢掉。单元测试覆盖接住后清空、没接住时保留待丢的 id。没有在回放仓库里点发送。`cargo clippy --all-targets -- -D warnings` 通过。
