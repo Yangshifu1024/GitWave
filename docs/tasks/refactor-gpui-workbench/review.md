@@ -3887,3 +3887,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 Changes，点已暂存的 `.gitmodules`。再按住 Ctrl 点已暂存的 `vendor/replay`。没有点 Unstage，也没有点 Unstage All。
 
 结果：第一下只有 `.gitmodules` 是 (223, 237, 248)，`vendor/replay` 是白的 (248, 248, 248)，差异是 `.gitmodules` 的三行新增。按住 Ctrl 点下去之后，两行都是 (223, 237, 248)，从 y328 连到 y388。未跟踪的 `.gitattributes` 仍是白的。差异换成 `vendor/replay`，STAGED +1 -0，新增行是 `Subproject commit e0ded9d0eabb07dd7628cd4dc95a74e4cfef478e`。两行旁边仍是 A，还在暂存区。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-changes-ctrl-select/one.png` 和 `both.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百八十二步 · 再按住 Ctrl 点已标上的行会拿掉这一行
+
+场景：Linux 上点 Changes。先点已暂存的 `.gitmodules`，再按住 Ctrl 点 `vendor/replay`，两行都标上。然后再按住 Ctrl 点 `.gitmodules`。没有点 Unstage，也没有点 Unstage All。
+
+结果：第二次按住 Ctrl 之后，`.gitmodules` 的底色回到白的，`vendor/replay` 仍是 (223, 237, 248)，蓝色从 y357 到 y388。差异却回到刚点的 `.gitmodules`，STAGED +3 -0，三行新增还在。两行旁边仍是 A，还在暂存区。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-changes-ctrl-toggle/both.png` 和 `toggled.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
