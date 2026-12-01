@@ -4866,3 +4866,17 @@ Linux `make check` 通过。
 候选提交 `e3b15261` 的 macOS 任务已通过格式检查、Clippy、原生测试、Clone 边界测试和锁定依赖的构建。该预览工作流的 macOS 任务提供构建与测试结论，P3 再验收安装包、签名、公证和实机启动。Windows 同轮已经通过，Ubuntu 尚在安装构建依赖。[macOS 任务](https://github.com/Yangshifu1024/GitWave/actions/runs/46732902166/job/142948807543) · [候选运行](https://github.com/Yangshifu1024/GitWave/actions/runs/46732902166)
 
 Linux `make check` 通过。
+
+## 第七百二十六步 · P1 三平台候选和 Ubuntu 产物通过
+
+候选 `e3b15261` 的 Ubuntu、`macos-latest` 和 Windows 均通过预览构建与测试。Ubuntu 通过 release 构建、DEB 和 AppImage 打包及 AppImage 冒烟。两个归档的 SHA-256 与 GitHub 元数据一致。DEB 版本为 `0.12.2~gpui1`，架构为 `amd64`。两个包内的 ELF 二进制逐字节一致，桌面启动项和许可文件通过校验。[候选运行](https://github.com/Yangshifu1024/GitWave/actions/runs/46732902166) · [Ubuntu 任务](https://github.com/Yangshifu1024/GitWave/actions/runs/46732902166/job/142948808300)
+
+| 校验对象 | SHA-256 |
+| --- | --- |
+| DEB 归档 `15535093506` | `b967cc66356c2dcfa8691dab71dc48747101577ee2f0e3e50f35fa6550d694cb` |
+| AppImage 归档 `15536805861` | `bd88b96d38c491b53155f5fed3d3a4050c7c450f9031986adbc481322ba9dee6` |
+| 两个包内的 `gitwave-gpui` | `83965d63971ae010935cb17893f157c694ce62f14c897281dc7221df75f25296` |
+
+在两个独立的 Xvfb 会话中，分别用 DEB 桌面入口的参数启动解包程序，以及以解包模式启动 AppImage。两者均打开预览窗口，隔离的 SQLite 档案通过 `quick_check`。P1 完成，进入 P2。
+
+Linux `make check` 通过。

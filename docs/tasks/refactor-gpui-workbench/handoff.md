@@ -2,7 +2,7 @@
 
 ## 当前迁移进度
 
-项目负责人已决定跳过 U1、U2、U3，接受已记录的界面细节差异。当前进入 P1，随后按 P2 → P3 → P4 → V1 → C1 推进。macOS 和 Windows 的功能、数据迁移、升级回退及发行实机核对由项目负责人在最后统一执行。
+项目负责人已决定跳过 U1、U2、U3，接受已记录的界面细节差异。P1 已通过，按 P2 → P3 → P4 → V1 → C1 继续推进。macOS 和 Windows 的功能、数据迁移、升级回退及发行实机核对由项目负责人在最后统一执行。
 
 继续在 `feature/gpui-workbench` 上执行。F1 已补齐 Linux 同一检出路径的双端对照，以及 Repository → Fetch 的禁用、认证取消和重试。GPUI 跳过缺失标签并选中已有的有效仓库。Windows ssh-agent 的 UAC 流程和 macOS 系统菜单仍待实机对照。F1、D1、D2 按已验证子项核销。[最新验收记录](review.md#第六百八十六步--同一检出路径的-tauri-对照)
 
@@ -49,7 +49,7 @@ Linux 已核对四个应用菜单的悬停切换、Escape 焦点恢复和外部�
 | U1 | Linux 界面对齐 | 按项目负责人决定跳过。保留既有截图和交互记录。 |
 | U2 | macOS 界面对齐 | 按项目负责人决定跳过。 |
 | U3 | Windows 界面对齐 | 按项目负责人决定跳过。 |
-| P1 | 核对 GitHub Actions 产物 | 候选代码 `3399a996` 的 Ubuntu 和 Windows 已通过，Ubuntu 的 DEB 和 AppImage 已校验并在隔离 X11 启动。由于 macOS 15 任务持续排队，GPUI preview 矩阵改用 `macos-latest`，新候选 `e3b15261` 的 Windows 和 macOS 已通过，待 Ubuntu 结论和产物。macOS 和 Windows 的安装包分别纳入 P3 和 P4。[新候选 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46732902166) · [旧候选 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46726120289) |
+| P1 | 核对 GitHub Actions 产物 | 已通过。候选 `e3b15261` 的 Ubuntu、`macos-latest` 和 Windows 同轮成功。Ubuntu 的 DEB 和 AppImage 归档 SHA-256 与 GitHub 元数据一致，均在隔离 X11 中启动并通过 SQLite 完整性检查。macOS 和 Windows 安装包分别纳入 P3 和 P4。[候选 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46732902166) |
 | P2 | Linux 分发与签名更新 | AppImage 已用 setuid 的 fusermount 2.9.9 挂载启动。Ubuntu 24.04 自带的 fusermount3 不被该运行时接受，CI 冒烟使用解包模式。运行 46465395934 的 DEB 与 AppImage 文档目录和仓库许可文件逐字节一致，AppImage 另含 Type 2 runtime 许可。DEB control 没有 License 字段。仍须验证 arm64 构建与启动、GitWave 发行签名和自更新，以及 DEB/RPM 更新提示。 |
 | P3 | macOS 发行验收 | 验证签名、公证、安装、更新及重启。 |
 | P4 | Windows 发行验收 | 验证 NSIS 安装、签名、升级及回退。 |
