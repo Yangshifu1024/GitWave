@@ -3425,3 +3425,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Bugbot 在 `3d64968` 上指出主服务商按钮的点击处理没有检查页面是否可编辑。按钮本身在加载和保存时是禁用的，但处理函数仍会写入 `ai_choice`。进行中的保存用的是点保存时抄下来的选择，不会自动重试。
 
 结果：点击处理现在和离线开关、故障转移一样，不可编辑时直接返回。已经交给这次保存的选择不会被中途点选换掉。没有在桌面改回放档案，也没有回复 Bugbot。
+
+## 第五百零五步 · 可以探测本机 Ollama 并保存基址
+
+场景：Ollama 需要一个基址，并列出本机模型。GPUI 的后台执行器不是 Tokio，直接 `await probe_ollama` 会在没有 reactor 时 panic。Linux 上打开 Settings → AI provider，选 Ollama，在基址框写入 `http://127.0.0.1:11435`。本机这个端口上的桩只回答 `GET /api/tags`，模型名是 `llama3.2`。点 Detect Ollama，再滚到 Save 保存。然后改回 Not configured，清空基址再保存。没有点 Offline mode，也没有输入密钥。
+
+结果：探测改到本机 Tokio 运行时上 `block_on`。界面列出 `llama3.2`，Save 上方是 Found 1 local model(s)。保存后档案里 `ai_provider` 是 `ollama`，`ai_base_url` 是 `http://127.0.0.1:11435`，`ai_offline` 仍是 false。清空后再保存，服务商和基址都是 null。空白基址会清掉已存地址，前后空格会被去掉，服务商和提示模板不动。截图在 `linux-ai-detect/typed.png`、`found.png`、`notice.png`、`saved.png`、`cleared-field.png`。测完把 Replay 的 `settings_json` 写回 `{"prompt_templates":{}}`，并停掉本机桩。回放仓库 HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`。没有回复 Bugbot。

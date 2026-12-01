@@ -3,7 +3,7 @@ use crate::{auto_refresh, history::icon, locale, ssh_keys, ui, update_check};
 use gitwave_core::{
     application::use_cases::{
         AppContext, clear_ai_api_key, get_ai_key_status, get_proxy_settings, get_workspace,
-        set_ai_api_key, set_proxy_settings, update_workspace_settings,
+        probe_ollama, set_ai_api_key, set_proxy_settings, update_workspace_settings,
     },
     domain::{
         app_settings::{ProxyMode, ProxySettings},
@@ -74,6 +74,8 @@ pub(crate) fn open(
         .spawn(async move { get_proxy_settings(&read_core) });
     let model =
         cx.new(|cx| InputState::new(window, cx).placeholder(locale::ai("modelPlaceholder")));
+    let ai_base =
+        cx.new(|cx| InputState::new(window, cx).placeholder(locale::ai("baseUrlPlaceholder")));
     let ai_key = cx.new(|cx| {
         InputState::new(window, cx)
             .placeholder(locale::ai("apiKey"))
@@ -140,6 +142,12 @@ pub(crate) fn open(
             }
         })
         .detach();
+        cx.subscribe_in(&ai_base, window, |view: &mut Settings, _, event, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                view.mark_ai_dirty(cx);
+            }
+        })
+        .detach();
         cx.subscribe_in(&ai_key, window, |view: &mut Settings, _, event, _, cx| {
             if matches!(event, InputEvent::Change) {
                 view.mark_ai_dirty(cx);
@@ -168,6 +176,8 @@ pub(crate) fn open(
                 .map(|(_, name)| name.clone())
                 .unwrap_or_default(),
             ai_model: model,
+            ai_base,
+            ai_models: Vec::new(),
             ai_key,
             ai_has_key: false,
             ai_notice: None,
@@ -289,6 +299,8 @@ struct Settings {
     workspace_id: Option<String>,
     workspace_name: String,
     ai_model: Entity<InputState>,
+    ai_base: Entity<InputState>,
+    ai_models: Vec<String>,
     ai_key: Entity<InputState>,
     ai_has_key: bool,
     ai_notice: Option<String>,
@@ -597,6 +609,9 @@ impl Settings {
         let model = settings.ai_model.unwrap_or_default();
         self.ai_model
             .update(cx, |input, cx| input.set_value(model, window, cx));
+        let base = settings.ai_base_url.unwrap_or_default();
+        self.ai_base
+            .update(cx, |input, cx| input.set_value(base, window, cx));
         let templates = [
             settings.prompt_templates.commit,
             settings.prompt_templates.conflict,
@@ -655,6 +670,53 @@ impl Settings {
             });
         })
         .detach();
+    }
+
+    fn detect_ollama(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.ai_editable() || self.ai_choice != Some("ollama") {
+            return;
+        }
+        let base = crate::ai_settings::template_value(&self.ai_base.read(cx).value());
+        self.ai_error = None;
+        self.ai_notice = None;
+        self.ai_models.clear();
+        self.ai_saved = false;
+        self.ai_write = Some(cx.spawn_in(window, async move |view, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    match crate::native_runtime::runtime() {
+                        Ok(runtime) => runtime.block_on(probe_ollama(base)),
+                        Err(error) => Err(AppError::unknown("ai.runtime", error.to_string())),
+                    }
+                })
+                .await;
+            _ = view.update_in(cx, |view, window, cx| {
+                view.ai_write = None;
+                let succeeded = result.is_ok();
+                match result {
+                    Ok(models) => {
+                        let count = models.len();
+                        view.ai_models = models;
+                        view.ai_notice = Some(if count == 0 {
+                            locale::ai("ollamaNoModels").to_owned()
+                        } else {
+                            locale::ai("ollamaFound").replace("{{num}}", &count.to_string())
+                        });
+                    }
+                    Err(error) => view.ai_error = Some(locale::app_error(&error)),
+                }
+                let still_busy = view.write.is_some()
+                    || view.ai_write.is_some()
+                    || view.updates.read(cx).saving_preference();
+                if take_close_when_idle(still_busy, succeeded, &mut view.close_on_success) {
+                    view.closing = true;
+                    window.close_dialog(cx);
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
     }
 
     fn clear_stored_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -776,6 +838,7 @@ impl Settings {
         let choice = self.ai_choice;
         let offline = self.ai_offline;
         let model = self.ai_model.read(cx).value().to_string();
+        let base = self.ai_base.read(cx).value().to_string();
         let key = self.ai_key.read(cx).value().to_string();
         let templates = self
             .ai_templates
@@ -804,6 +867,7 @@ impl Settings {
                         &model,
                         offline,
                     );
+                    crate::ai_settings::apply_base_url(&mut found.settings, &base);
                     let templates = [
                         templates[0].as_str(),
                         templates[1].as_str(),
@@ -1036,6 +1100,7 @@ impl Settings {
                                             return;
                                         }
                                         view.ai_choice = choice;
+                                        view.ai_models.clear();
                                         view.ai_saved = false;
                                         view.ai_notice = None;
                                         view.refresh_key_status(window, cx);
@@ -1049,6 +1114,34 @@ impl Settings {
                     .aria_label(locale::ai("modelPlaceholder"))
                     .disabled(busy || self.workspace_id.is_none()),
             )
+            .child(
+                Input::new(&self.ai_base)
+                    .aria_label(locale::ai("baseUrlPlaceholder"))
+                    .disabled(busy || self.workspace_id.is_none()),
+            )
+            .child(hint_text(match self.ai_choice {
+                Some("anthropic") => locale::ai("baseUrlHint.anthropic"),
+                Some("ollama") => locale::ai("baseUrlHint.ollama"),
+                _ => locale::ai("baseUrlHint.openai"),
+            }))
+            .when(self.ai_choice == Some("ollama"), |section| {
+                let found = self.ai_models.join(", ");
+                section
+                    .child(
+                        gpui_kit::base::Button::new("ai-detect-ollama")
+                            .disabled(busy || self.workspace_id.is_none())
+                            .accessibility_label(locale::ai("detectOllama"))
+                            .h(px(28.))
+                            .px(px(8.))
+                            .rounded(px(6.))
+                            .text_size(px(12.))
+                            .child(locale::ai("detectOllama"))
+                            .on_click(
+                                cx.listener(|view, _, window, cx| view.detect_ollama(window, cx)),
+                            ),
+                    )
+                    .when(!found.is_empty(), |section| section.child(hint_text(found)))
+            })
             .when(
                 crate::ai_settings::key_provider(self.ai_choice).is_some(),
                 |section| {

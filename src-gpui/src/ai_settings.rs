@@ -61,6 +61,10 @@ pub(crate) fn key_to_store(choice: Option<&str>, raw: &str) -> Option<(&'static 
     }
 }
 
+pub(crate) fn apply_base_url(settings: &mut WorkspaceSettings, raw: &str) {
+    settings.ai_base_url = template_value(raw);
+}
+
 pub(crate) fn apply_failover(
     settings: &mut WorkspaceSettings,
     rows: &[(&str, &str, Option<&str>)],
@@ -187,5 +191,21 @@ mod tests {
             key_to_store(Some(" anthropic "), "  secret  "),
             Some(("anthropic", "secret".to_owned()))
         );
+    }
+
+    #[test]
+    fn a_blank_base_url_clears_and_text_is_trimmed() {
+        let mut settings = stored();
+        settings.ai_provider = Some("ollama".into());
+        apply_base_url(&mut settings, "  http://127.0.0.1:11435  ");
+        assert_eq!(
+            settings.ai_base_url.as_deref(),
+            Some("http://127.0.0.1:11435")
+        );
+        assert_eq!(settings.ai_provider.as_deref(), Some("ollama"));
+        assert_eq!(settings.prompt_templates.commit.as_deref(), Some("keep"));
+        apply_base_url(&mut settings, " ");
+        assert!(settings.ai_base_url.is_none());
+        assert_eq!(settings.ai_provider.as_deref(), Some("ollama"));
     }
 }
