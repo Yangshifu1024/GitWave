@@ -4584,3 +4584,11 @@ Repository 窗口菜单使用 Tauri v0.12.2 对应的七枚 Lucide 图标，尺�
 用临时 HTTP Git 远端复跑 Fetch。没有仓库和传输进行中时 Fetch 禁用，取消认证后从同一菜单重试成功。操作历史各记录一次取消和一次成功，本地 HEAD、索引、工作树和稳定数据库均保持原样。[传输中的菜单](linux-repository-menu-style/gpui-busy-fetch-menu.png) · [操作历史](linux-repository-menu-style/gpui-succeeded-history.png) · [测量和回放数据](linux-repository-menu-style/result.json)
 
 Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试通过。
+
+## 第六百九十二步 · Repository 菜单行距和键盘回放
+
+GPUI 窗口内的 Repository 菜单使用 GPUI Kit 的自定义行内容，将七行内容高度统一为 36 px。Linux X11 回放测得相邻图标中心的间距约 38 px，与 Tauri v0.12.2 一致。菜单内宽仍为 178 px，保留七个图标和各行无障碍名称。[原版截图](linux-repository-menu-fetch/tauri-no-repo-menu.png) · [GPUI 截图](linux-repository-menu-spacing/gpui-no-repo-menu.png)
+
+Fetch 的 HTTP 回放验证了鼠标发起、Esc 取消和键盘重试。传输期间按方向键从 Add 跳过禁用的 Fetch，到达 LFS，测试远端未收到重复请求。取消认证后用方向键选择 Fetch 并按 Enter，凭证重试成功。原版和 GPUI 的菜单弹出位置和其余样式继续按 U1 核对。[跳过禁用项](linux-repository-menu-spacing/gpui-busy-fetch-keyboard-selection.png) · [键盘选中 Fetch](linux-repository-menu-spacing/gpui-fetch-after-cancel-keyboard-selection.png) · [测量和回放数据](linux-repository-menu-spacing/result.json)
+
+Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试通过。

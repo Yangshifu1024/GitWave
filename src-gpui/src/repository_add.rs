@@ -113,49 +113,71 @@ pub(crate) fn menu(
             // PopupMenu applies this to its items container inside the 1px border.
             menu.min_w(px(178.))
                 .action_context(focus.clone())
-                .item(
-                    PopupMenuItem::new(locale::menu("repository.init.label"))
-                        .icon(Icon::new(IconName::FolderGit2).with_size(px(14.)))
-                        .action(Box::new(InitializeRepository))
-                        .disabled(!has_workspace),
-                )
-                .item(
-                    PopupMenuItem::new(locale::menu("repository.clone.label"))
-                        .icon(Icon::new(IconName::Download).with_size(px(14.)))
-                        .action(Box::new(CloneRepository))
-                        .disabled(!has_workspace),
-                )
-                .item(
-                    PopupMenuItem::new(locale::menu("repository.add.label"))
-                        .icon(Icon::new(IconName::FolderOpen).with_size(px(14.)))
-                        .action(Box::new(AddLocalRepositories))
-                        .disabled(!has_workspace),
-                )
-                .item(
-                    PopupMenuItem::new(locale::menu("repository.fetch.label"))
-                        .icon(Icon::new(IconName::ArrowDownUp).with_size(px(14.)))
-                        .action(Box::new(FetchRepository))
-                        .disabled(!can_fetch),
-                )
-                .item(
-                    PopupMenuItem::new(locale::menu("repository.lfs.label"))
-                        .icon(Icon::new(IconName::Package).with_size(px(14.)))
-                        .action(Box::new(OpenLfs))
-                        .disabled(!has_repo),
-                )
-                .item(
-                    PopupMenuItem::new(locale::menu("repository.hooks.label"))
-                        .icon(Icon::new(IconName::Webhook).with_size(px(14.)))
-                        .action(Box::new(OpenHooks))
-                        .disabled(!has_repo),
-                )
-                .item(
-                    PopupMenuItem::new(locale::menu("repository.worktreeNew.label"))
-                        .icon(Icon::new(IconName::FolderTree).with_size(px(14.)))
-                        .action(Box::new(CreateWorktree))
-                        .disabled(!has_repo),
-                )
+                .item(repository_menu_item(
+                    "repository.init.label",
+                    IconName::FolderGit2,
+                    InitializeRepository,
+                    has_workspace,
+                ))
+                .item(repository_menu_item(
+                    "repository.clone.label",
+                    IconName::Download,
+                    CloneRepository,
+                    has_workspace,
+                ))
+                .item(repository_menu_item(
+                    "repository.add.label",
+                    IconName::FolderOpen,
+                    AddLocalRepositories,
+                    has_workspace,
+                ))
+                .item(repository_menu_item(
+                    "repository.fetch.label",
+                    IconName::ArrowDownUp,
+                    FetchRepository,
+                    can_fetch,
+                ))
+                .item(repository_menu_item(
+                    "repository.lfs.label",
+                    IconName::Package,
+                    OpenLfs,
+                    has_repo,
+                ))
+                .item(repository_menu_item(
+                    "repository.hooks.label",
+                    IconName::Webhook,
+                    OpenHooks,
+                    has_repo,
+                ))
+                .item(repository_menu_item(
+                    "repository.worktreeNew.label",
+                    IconName::FolderTree,
+                    CreateWorktree,
+                    has_repo,
+                ))
         })
+}
+
+fn repository_menu_item(
+    key: &'static str,
+    icon: IconName,
+    action: impl Action,
+    enabled: bool,
+) -> PopupMenuItem {
+    let label = locale::menu(key);
+    // GPUI Kit adds a 2px gap between rows.
+    PopupMenuItem::element(move |_, _| {
+        div()
+            .h(px(36.))
+            .min_w_0()
+            .flex()
+            .items_center()
+            .child(div().truncate().child(label))
+    })
+    .accessibility_label(label)
+    .icon(Icon::new(icon).with_size(px(14.)))
+    .action(Box::new(action))
+    .disabled(!enabled)
 }
 
 pub(crate) fn open(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {
