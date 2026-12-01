@@ -3413,3 +3413,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：AI provider 页原先不能编辑故障转移。Linux 上打开 Settings → AI provider，点 Add fallback。新的一行默认是 Ollama。在模型框写入 `llama` 后保存。没有点 Offline mode，也没有改主服务商。
 
 结果：档案里 `ai_failover` 只有 `{provider: ollama, model: llama}`，`ai_provider` 仍是 null，五条模板仍是空。再点 Remove 并保存，`ai_failover` 是空数组。截图在 `linux-ai-failover/typed.png`、`saved.png`、`cleared.png`。未知服务商会被丢掉，空模型和空地址存成 null，顺序保留。测完把 Replay 的 `settings_json` 写回 `{"prompt_templates":{}}`。密钥仍没有编辑入口。回放仓库 HEAD 仍是 `eaeb70e`。
+
+## 第五百零三步 · 工作区可以把 API 密钥放进钥匙串再清掉
+
+场景：选了 OpenAI 或 Anthropic 之后，模型下面出现掩码输入框。空白不写入，Ollama 和未配置不出现这个框。Linux 上点到 Anthropic，输入一把一次性密钥并保存。没有点 Offline mode。
+
+结果：第一次保存时预览会话没有默认钥匙串，界面是红色的 Secret Service: no result found，服务商已经写成 anthropic，钥匙串里没有条目。把会话集合设成默认后再保存，钥匙串里有 `gitwave.ai` / `ws-replay:anthropic`，内容和输入一致，界面写 AI settings saved。截图在 `linux-ai-key/typed.png`、`saved.png`。点 Clear stored key 之后这条没了，占位符回到 API key。再把主服务商改回未配置并保存。测完把 Replay 的 `settings_json` 写回 `{"prompt_templates":{}}`。验收记录不收录密钥原文。回放仓库 HEAD 仍是 `eaeb70e`。

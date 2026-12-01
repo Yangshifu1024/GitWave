@@ -2,8 +2,8 @@
 use crate::{auto_refresh, history::icon, locale, ssh_keys, ui, update_check};
 use gitwave_core::{
     application::use_cases::{
-        AppContext, get_proxy_settings, get_workspace, set_proxy_settings,
-        update_workspace_settings,
+        AppContext, clear_ai_api_key, get_ai_key_status, get_proxy_settings, get_workspace,
+        set_ai_api_key, set_proxy_settings, update_workspace_settings,
     },
     domain::{
         app_settings::{ProxyMode, ProxySettings},
@@ -74,6 +74,11 @@ pub(crate) fn open(
         .spawn(async move { get_proxy_settings(&read_core) });
     let model =
         cx.new(|cx| InputState::new(window, cx).placeholder(locale::ai("modelPlaceholder")));
+    let ai_key = cx.new(|cx| {
+        InputState::new(window, cx)
+            .placeholder(locale::ai("apiKey"))
+            .masked(true)
+    });
     let template_keys = [
         "templates.commitPlaceholder",
         "templates.conflictPlaceholder",
@@ -135,6 +140,12 @@ pub(crate) fn open(
             }
         })
         .detach();
+        cx.subscribe_in(&ai_key, window, |view: &mut Settings, _, event, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                view.mark_ai_dirty(cx);
+            }
+        })
+        .detach();
         for template in &ai_templates {
             cx.subscribe_in(template, window, |view: &mut Settings, _, event, _, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -157,6 +168,9 @@ pub(crate) fn open(
                 .map(|(_, name)| name.clone())
                 .unwrap_or_default(),
             ai_model: model,
+            ai_key,
+            ai_has_key: false,
+            ai_notice: None,
             ai_templates,
             failover: Vec::new(),
             ai_choice: None,
@@ -275,6 +289,9 @@ struct Settings {
     workspace_id: Option<String>,
     workspace_name: String,
     ai_model: Entity<InputState>,
+    ai_key: Entity<InputState>,
+    ai_has_key: bool,
+    ai_notice: Option<String>,
     ai_templates: [Entity<InputState>; 5],
     failover: Vec<FailoverDraft>,
     ai_choice: Option<&'static str>,
@@ -605,6 +622,85 @@ impl Settings {
                 base_url,
             });
         }
+        self.refresh_key_status(window, cx);
+    }
+
+    fn refresh_key_status(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(provider) = crate::ai_settings::key_provider(self.ai_choice) else {
+            self.ai_has_key = false;
+            return;
+        };
+        let Some(id) = self.workspace_id.clone() else {
+            self.ai_has_key = false;
+            return;
+        };
+        let provider = provider.to_owned();
+        cx.spawn_in(window, async move |view, cx| {
+            let status = cx
+                .background_executor()
+                .spawn(async move { get_ai_key_status(id, provider) })
+                .await;
+            _ = view.update_in(cx, |view, window, cx| {
+                let has_key = status.as_ref().ok().is_some_and(|status| status.has_key);
+                view.ai_has_key = has_key;
+                let placeholder = if has_key {
+                    locale::ai("apiKeyKeep")
+                } else {
+                    locale::ai("apiKey")
+                };
+                view.ai_key.update(cx, |input, cx| {
+                    input.set_placeholder(placeholder, window, cx)
+                });
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn clear_stored_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.ai_editable() {
+            return;
+        }
+        let Some(provider) = crate::ai_settings::key_provider(self.ai_choice) else {
+            return;
+        };
+        let Some(id) = self.workspace_id.clone() else {
+            return;
+        };
+        self.ai_error = None;
+        self.ai_notice = None;
+        self.ai_saved = false;
+        let provider = provider.to_owned();
+        self.ai_write = Some(cx.spawn_in(window, async move |view, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { clear_ai_api_key(id, provider) })
+                .await;
+            _ = view.update_in(cx, |view, window, cx| {
+                view.ai_write = None;
+                let succeeded = result.is_ok();
+                match result {
+                    Ok(()) => {
+                        view.ai_has_key = false;
+                        view.ai_notice = Some(locale::ai("apiKeyCleared").to_owned());
+                        view.ai_key.update(cx, |input, cx| {
+                            input.set_value(String::new(), window, cx);
+                            input.set_placeholder(locale::ai("apiKey"), window, cx);
+                        });
+                    }
+                    Err(error) => view.ai_error = Some(locale::app_error(&error)),
+                }
+                let still_busy = view.write.is_some()
+                    || view.ai_write.is_some()
+                    || view.updates.read(cx).saving_preference();
+                if take_close_when_idle(still_busy, succeeded, &mut view.close_on_success) {
+                    view.closing = true;
+                    window.close_dialog(cx);
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
     }
 
     fn failover_model(
@@ -680,6 +776,7 @@ impl Settings {
         let choice = self.ai_choice;
         let offline = self.ai_offline;
         let model = self.ai_model.read(cx).value().to_string();
+        let key = self.ai_key.read(cx).value().to_string();
         let templates = self
             .ai_templates
             .clone()
@@ -723,6 +820,10 @@ impl Settings {
                         .collect::<Vec<_>>();
                     crate::ai_settings::apply_failover(&mut found.settings, &failover);
                     update_workspace_settings(&core, id.clone(), found.settings)?;
+                    if let Some((provider, secret)) = crate::ai_settings::key_to_store(choice, &key)
+                    {
+                        set_ai_api_key(id.clone(), provider.to_owned(), secret)?;
+                    }
                     get_workspace(&core, id)
                 })
                 .await;
@@ -732,6 +833,10 @@ impl Settings {
                 match result {
                     Ok(found) => {
                         view.show_provider(found.settings, window, cx);
+                        view.ai_key.update(cx, |input, cx| {
+                            input.set_value(String::new(), window, cx);
+                        });
+                        view.ai_notice = None;
                         view.ai_saved = true;
                     }
                     Err(error) => view.ai_error = Some(locale::app_error(&error)),
@@ -843,8 +948,9 @@ impl Settings {
     }
 
     fn mark_ai_dirty(&mut self, cx: &mut Context<Self>) {
-        if self.ai_saved {
+        if self.ai_saved || self.ai_notice.is_some() {
             self.ai_saved = false;
+            self.ai_notice = None;
             cx.notify();
         }
     }
@@ -925,9 +1031,11 @@ impl Settings {
                                             .text_color(rgb(crate::palette::accent()))
                                     })
                                     .child(label)
-                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                    .on_click(cx.listener(move |view, _, window, cx| {
                                         view.ai_choice = choice;
                                         view.ai_saved = false;
+                                        view.ai_notice = None;
+                                        view.refresh_key_status(window, cx);
                                         cx.notify();
                                     }))
                             }),
@@ -937,6 +1045,37 @@ impl Settings {
                 Input::new(&self.ai_model)
                     .aria_label(locale::ai("modelPlaceholder"))
                     .disabled(busy || self.workspace_id.is_none()),
+            )
+            .when(
+                crate::ai_settings::key_provider(self.ai_choice).is_some(),
+                |section| {
+                    let label = if self.ai_has_key {
+                        locale::ai("apiKeyKeep")
+                    } else {
+                        locale::ai("apiKey")
+                    };
+                    section
+                        .child(
+                            Input::new(&self.ai_key)
+                                .aria_label(label)
+                                .disabled(busy || self.workspace_id.is_none()),
+                        )
+                        .when(self.ai_has_key, |section| {
+                            section.child(
+                                gpui_kit::base::Button::new("ai-clear-key")
+                                    .disabled(busy || self.workspace_id.is_none())
+                                    .accessibility_label(locale::ai("clearStoredKey"))
+                                    .h(px(28.))
+                                    .px(px(8.))
+                                    .text_size(px(12.))
+                                    .text_color(rgb(0xff383c))
+                                    .child(locale::ai("clearStoredKey"))
+                                    .on_click(cx.listener(|view, _, window, cx| {
+                                        view.clear_stored_key(window, cx)
+                                    })),
+                            )
+                        })
+                },
             )
             .child(section_heading(locale::ai("templates.show")))
             .child(self.template_row(0, "templates.commitLabel", busy, cx))
@@ -995,6 +1134,9 @@ impl Settings {
             })
             .when(self.ai_saved, |section| {
                 section.child(hint_text(locale::ai("saved")))
+            })
+            .when_some(self.ai_notice.clone(), |section, notice| {
+                section.child(hint_text(notice))
             })
             .when_some(self.ai_error.clone(), |section, error| {
                 section.child(

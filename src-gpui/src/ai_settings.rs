@@ -1,4 +1,4 @@
-//! Workspace AI provider, prompt templates, and failover. Keys stay put.
+//! Workspace AI provider, prompt templates, failover, and keychain keys.
 use gitwave_core::domain::workspace::{AiProviderConfig, WorkspaceSettings};
 
 pub(crate) fn provider_choice(stored: Option<&str>) -> Option<&'static str> {
@@ -42,6 +42,23 @@ pub(crate) fn apply_templates(settings: &mut WorkspaceSettings, templates: [&str
     settings.prompt_templates.pr = template_value(pr);
     settings.prompt_templates.reflog = template_value(reflog);
     settings.prompt_templates.health = template_value(health);
+}
+
+pub(crate) fn key_provider(choice: Option<&str>) -> Option<&'static str> {
+    match provider_choice(choice) {
+        Some(provider) if provider != "ollama" => Some(provider),
+        _ => None,
+    }
+}
+
+pub(crate) fn key_to_store(choice: Option<&str>, raw: &str) -> Option<(&'static str, String)> {
+    let provider = key_provider(choice)?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some((provider, trimmed.to_owned()))
+    }
 }
 
 pub(crate) fn apply_failover(
@@ -158,5 +175,17 @@ mod tests {
         apply_failover(&mut settings, &[]);
         assert!(settings.ai_failover.is_empty());
         assert_eq!(settings.ai_provider.as_deref(), Some("openai"));
+    }
+
+    #[test]
+    fn a_blank_or_local_key_is_not_stored() {
+        assert_eq!(key_to_store(None, "secret"), None);
+        assert_eq!(key_to_store(Some("ollama"), "secret"), None);
+        assert_eq!(key_to_store(Some("azure"), "secret"), None);
+        assert_eq!(key_to_store(Some("openai"), "  "), None);
+        assert_eq!(
+            key_to_store(Some(" anthropic "), "  secret  "),
+            Some(("anthropic", "secret".to_owned()))
+        );
     }
 }
