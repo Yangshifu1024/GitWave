@@ -4706,3 +4706,11 @@ Branch 菜单复用应用菜单的外观、打开态和行布局。Linux X11 在
 双端回放验证 detached HEAD 下五项操作均禁用，切回有分支的仓库后可打开本地 PR 提示词预览。取消后 HEAD、refs 和 Workspace 设置均保持原值。File 的宽高和分隔线差异继续保留在 U1，使用 Kit 原生分隔项以保持键盘跳过和点击语义。[File 差异](review.md#第七百零五步--file-弹层外观与窗口边界)
 
 Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试通过。
+
+## 第七百零七步 · 应用菜单悬停切换
+
+窗口内的四个菜单共享打开状态。Linux X11 双端在 File 打开后依次悬停 Workspace、Repository、Branch 和 File，回放中每次只显示一个弹层。移出标题区时当前弹层仍打开。按 Esc 或点击外部关闭后，单纯悬停标题不会再次打开弹层。截图由上到下为 File、Workspace、Repository、Branch。[Tauri](linux-app-menu-hover-switch/tauri-hover-sequence.png) · [GPUI](linux-app-menu-hover-switch/gpui-hover-sequence.png) · [回放结果](linux-app-menu-hover-switch/result.json)
+
+GPUI 回放额外确认，切换到 Workspace 后按 Esc 将焦点交还 Workspace 标题，Enter 能重开。切换到 File 后连续发送 Esc 与 Enter，再用方向键与 Enter，仍可打开 Settings。Repository 的 Fetch 忙时禁用、认证取消后重试和外部点击关闭也通过回归检查。
+
+Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试通过。

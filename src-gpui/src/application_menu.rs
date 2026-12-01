@@ -25,14 +25,22 @@ pub(crate) fn popup<F>(
 where
     F: Fn(PopupMenu) -> PopupMenu + 'static,
 {
+    // The four buttons share one open menu in this window.
+    let active = window.use_keyed_state("active-application-menu", cx, |_, _| None::<&'static str>);
+    let open = *active.read(cx) == Some(id);
     let menu_state = window.use_keyed_state((ElementId::from(id), "content"), cx, |_, _| None);
+    if !open && menu_state.read(cx).is_some() {
+        menu_state.update(cx, |menu, _| *menu = None);
+    }
     let close_menu = menu_state.clone();
+    let active_on_toggle = active.clone();
     let focus = focus.clone();
     let elevated = rgb(palette::elevated());
     Popover::new(id)
         .boundary(menu_boundary(window))
         .appearance(false)
         .overlay_closable(false)
+        .open(open)
         .offset(px(6.))
         // The outside outline adds 1px to the surface's 7px corner radius.
         .rounded(px(7.))
@@ -51,11 +59,21 @@ where
             title,
             focus: focus.clone(),
             open: false,
+            active: active.clone(),
         })
         .on_open_change(move |open, _, cx| {
             if !open {
                 close_menu.update(cx, |menu, _| *menu = None);
             }
+            active_on_toggle.update(cx, |active, cx| {
+                if *open {
+                    *active = Some(id);
+                    cx.notify();
+                } else if *active == Some(id) {
+                    *active = None;
+                    cx.notify();
+                }
+            });
         })
         .content(move |_, window, cx| {
             if let Some(menu) = menu_state.read(cx).clone() {
@@ -70,7 +88,15 @@ where
                 )
             });
             menu_state.update(cx, |slot, _| *slot = Some(menu.clone()));
-            menu.focus_handle(cx).focus(window, cx);
+            // A controlled Popover schedules its own focus move during
+            // render. Focus the menu after that move so its arrows work.
+            let menu_focus = menu.focus_handle(cx);
+            let active = active.clone();
+            window.defer(cx, move |window, cx| {
+                if *active.read(cx) == Some(id) {
+                    menu_focus.focus(window, cx);
+                }
+            });
 
             let popover = cx.weak_entity();
             window
@@ -106,6 +132,7 @@ struct MenuTrigger {
     title: &'static str,
     focus: FocusHandle,
     open: bool,
+    active: Entity<Option<&'static str>>,
 }
 
 impl Selectable for MenuTrigger {
@@ -141,6 +168,16 @@ impl RenderOnce for MenuTrigger {
                 .active(elevated),
         )
         .open(self.open)
+        .on_hover(move |hovered, window, cx| {
+            if *hovered && self.active.read(cx).is_some_and(|id| id != self.id) {
+                // Escape should return focus to the newly selected title.
+                self.focus.focus(window, cx);
+                self.active.update(cx, |active, cx| {
+                    *active = Some(self.id);
+                    cx.notify();
+                });
+            }
+        })
     }
 }
 
