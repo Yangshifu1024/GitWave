@@ -169,6 +169,113 @@ pub fn field(draft: &Draft, busy: bool, amending: bool, window: &Window, cx: &Ap
         })
 }
 
+pub fn prompt_provider(window: &mut Window, cx: &mut App) {
+    let initial_focus = cx.focus_handle();
+    let heading_focus = cx.focus_handle();
+    let close = cx.focus_handle();
+    let dismiss = initial_focus.clone();
+    let configure = cx.focus_handle();
+    let title = text("ai", "notConfiguredTitle");
+    crate::ui::open_dialog(window, cx, move |dialog, window, cx| {
+        let (close_key, dismiss_key, configure_key) =
+            (close.clone(), dismiss.clone(), configure.clone());
+        dialog
+            .centered()
+            .width((window.viewport_size().width * 0.9).min(px(480.)))
+            .bg(rgb(crate::palette::elevated()))
+            .rounded(px(12.))
+            .border_color(rgb(crate::palette::border()))
+            .close_button(false)
+            .title(
+                div()
+                    .id("ai-provider-heading")
+                    .role(Role::Group)
+                    .aria_label(title)
+                    .track_focus(&heading_focus)
+                    .relative()
+                    .h(px(24.))
+                    .child(
+                        div()
+                            .id("ai-provider-title")
+                            .role(Role::Heading)
+                            .aria_level(2)
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_size(px(15.5))
+                            .line_height(px(24.))
+                            .child(title),
+                    )
+                    .child(crate::ui::dialog_close(cx, &close)),
+            )
+            .button_props(DialogButtonProps::default().on_ok(move |_, w, cx| {
+                if configure_key.is_focused(w) {
+                    w.close_dialog(cx);
+                    w.on_next_frame(|window, cx| {
+                        window.dispatch_action(Box::new(crate::settings::Open), cx);
+                    });
+                    true
+                } else {
+                    close_key.is_focused(w) || dismiss_key.is_focused(w)
+                }
+            }))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .child(
+                        div()
+                            .pr(px(40.))
+                            .text_size(px(14.))
+                            .line_height(px(20.))
+                            .text_color(rgb(crate::palette::text_secondary()))
+                            .child(text("ai", "notConfiguredDescription")),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .mt(px(22.))
+                            .child(
+                                crate::ui::button(
+                                    cx,
+                                    text("action", "notNow"),
+                                    true,
+                                    |_, w, cx| {
+                                        w.close_dialog(cx);
+                                    },
+                                )
+                                .track_focus(&dismiss)
+                                .flex_basis(px(0.))
+                                .flex_grow(3.),
+                            )
+                            .child(
+                                crate::ui::primary(
+                                    cx,
+                                    crate::ui::button(
+                                        cx,
+                                        text("action", "configure"),
+                                        true,
+                                        |_, w, cx| {
+                                            w.close_dialog(cx);
+                                            w.on_next_frame(|window, cx| {
+                                                window.dispatch_action(
+                                                    Box::new(crate::settings::Open),
+                                                    cx,
+                                                );
+                                            });
+                                        },
+                                    ),
+                                )
+                                .track_focus(&configure)
+                                .flex_basis(px(0.))
+                                .flex_grow(7.),
+                            ),
+                    ),
+            )
+    });
+    initial_focus.focus(window, cx);
+}
+
 pub fn confirm_amend(
     upstream: bool,
     window: &mut Window,

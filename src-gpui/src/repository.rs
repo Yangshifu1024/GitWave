@@ -383,6 +383,9 @@ pub struct RepoView {
     pending_index_edits: VecDeque<(bool, Vec<String>)>,
     write_error: Option<String>,
     draft: Option<composer::Draft>,
+    generating_message: bool,
+    message_request: u64,
+    previous_message: Option<String>,
     amend_target: Option<AmendTarget>,
     last_commit: Option<String>,
     poll: Option<Task<()>>,
@@ -521,6 +524,9 @@ impl RepoView {
             pending_index_edits: VecDeque::new(),
             write_error: None,
             draft: None,
+            generating_message: false,
+            message_request: 0,
+            previous_message: None,
             amend_target: None,
             last_commit: None,
             poll: None,
@@ -2222,6 +2228,108 @@ impl RepoView {
                 .is_some_and(|draft| composer::has_message(&draft.input.read(cx).value()))
     }
 
+    fn restore_message(&mut self, previous: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.generating_message {
+            return;
+        }
+        if let Some(draft) = &self.draft {
+            draft
+                .input
+                .update(cx, |input, cx| input.set_value(previous, window, cx));
+        }
+        self.previous_message = None;
+        cx.notify();
+    }
+
+    fn request_commit_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.generating_message
+            || self.index_write == IndexWrite::Writing
+            || window.has_active_dialog(cx)
+        {
+            return;
+        }
+        let workspace = match gitwave_core::application::use_cases::get_workspace(
+            &self.target.core,
+            self.target.workspace.clone(),
+        ) {
+            Ok(workspace) => workspace,
+            Err(error) => {
+                self.write_error = Some(locale::app_error(&error));
+                cx.notify();
+                return;
+            }
+        };
+        if workspace
+            .settings
+            .ai_provider
+            .as_deref()
+            .unwrap_or("")
+            .trim()
+            .is_empty()
+        {
+            composer::prompt_provider(window, cx);
+            return;
+        }
+        let runtime = match crate::native_runtime::runtime() {
+            Ok(runtime) => runtime,
+            Err(error) => {
+                self.write_error = Some(error.to_string());
+                cx.notify();
+                return;
+            }
+        };
+        self.generating_message = true;
+        self.message_request += 1;
+        let request = self.message_request;
+        let target = self.target.clone();
+        let language = Some(crate::preferences::ai_language().to_owned());
+        let response = runtime.spawn(async move {
+            gitwave_core::application::use_cases::generate_commit_message(
+                &target.core,
+                target.workspace,
+                Some(target.repo),
+                language,
+            )
+            .await
+            .map_err(|error| locale::app_error(&error))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = response.await;
+            _ = cx.update(|window, cx| {
+                _ = this.update(cx, |view, cx| {
+                    if view.message_request != request {
+                        return;
+                    }
+                    view.generating_message = false;
+                    match result {
+                        Ok(Ok(outcome)) => {
+                            if outcome.used_fallback {
+                                status::inform(
+                                    text("ai", "fallbackNotice")
+                                        .replace("{{provider}}", &outcome.provider_used),
+                                    cx,
+                                );
+                            }
+                            if let Some(draft) = &view.draft {
+                                let current = draft.input.read(cx).value().to_string();
+                                view.previous_message = Some(current);
+                                let suggestion = outcome.text;
+                                draft.input.update(cx, |input, cx| {
+                                    input.set_value(suggestion, window, cx);
+                                });
+                            }
+                        }
+                        Ok(Err(error)) => view.write_error = Some(error),
+                        Err(error) => view.write_error = Some(error.to_string()),
+                    }
+                    cx.notify();
+                });
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     fn commit_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.can_commit(cx) || window.has_active_dialog(cx) {
             return;
@@ -2982,7 +3090,7 @@ impl RepoView {
             })
             .child(composer::field(
                 &draft,
-                self.index_write == IndexWrite::Writing,
+                self.index_write == IndexWrite::Writing || self.generating_message,
                 amending,
                 window,
                 cx,
@@ -2991,39 +3099,82 @@ impl RepoView {
                 div()
                     .flex()
                     .flex_none()
-                    .justify_end()
+                    .items_center()
+                    .justify_between()
                     .gap_2()
-                    .when(amend_available, |row| {
-                        let label = text("amend", "button");
-                        let tooltip = if amending {
-                            text("messageBox", "amendTitle")
-                        } else {
-                            text("amend", "buttonTitle")
-                        };
-                        row.child(
-                            div()
-                                .id("amend-button-tooltip")
-                                .tooltip(move |w, cx| Tooltip::new(tooltip).build(w, cx))
-                                .child(crate::ui::button(
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .id("generate-message-tooltip")
+                                    .tooltip(|w, cx| {
+                                        Tooltip::new(text("messageBox", "generateTitle"))
+                                            .build(w, cx)
+                                    })
+                                    .child(crate::ui::button(
+                                        cx,
+                                        if self.generating_message {
+                                            text("messageBox", "generating")
+                                        } else {
+                                            text("messageBox", "generate")
+                                        },
+                                        self.index_write != IndexWrite::Writing
+                                            && !self.generating_message,
+                                        cx.listener(|view, _, window, cx| {
+                                            view.request_commit_message(window, cx)
+                                        }),
+                                    )),
+                            )
+                            .when_some(self.previous_message.clone(), |row, previous| {
+                                row.child(crate::ui::button(
                                     cx,
-                                    label,
-                                    self.index_write != IndexWrite::Writing,
-                                    cx.listener(|view, _, w, cx| view.prepare_amend(w, cx)),
-                                )),
-                        )
-                    })
-                    .child(crate::ui::primary(
-                        cx,
-                        crate::ui::button(
-                            cx,
-                            text(
-                                "messageBox",
-                                if amending { "amendCommit" } else { "commit" },
-                            ),
-                            self.can_commit(cx),
-                            cx.listener(|v, _, window, cx| v.commit_message(window, cx)),
-                        ),
-                    )),
+                                    text("messageBox", "restoreDraft"),
+                                    !self.generating_message,
+                                    cx.listener(move |view, _, window, cx| {
+                                        view.restore_message(previous.clone(), window, cx);
+                                    }),
+                                ))
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .when(amend_available, |row| {
+                                let label = text("amend", "button");
+                                let tooltip = if amending {
+                                    text("messageBox", "amendTitle")
+                                } else {
+                                    text("amend", "buttonTitle")
+                                };
+                                row.child(
+                                    div()
+                                        .id("amend-button-tooltip")
+                                        .tooltip(move |w, cx| Tooltip::new(tooltip).build(w, cx))
+                                        .child(crate::ui::button(
+                                            cx,
+                                            label,
+                                            self.index_write != IndexWrite::Writing,
+                                            cx.listener(|view, _, w, cx| view.prepare_amend(w, cx)),
+                                        )),
+                                )
+                            })
+                            .child(crate::ui::primary(
+                                cx,
+                                crate::ui::button(
+                                    cx,
+                                    text(
+                                        "messageBox",
+                                        if amending { "amendCommit" } else { "commit" },
+                                    ),
+                                    self.can_commit(cx),
+                                    cx.listener(|v, _, window, cx| v.commit_message(window, cx)),
+                                ),
+                            )),
+                    ),
             )
     }
 }

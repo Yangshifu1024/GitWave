@@ -3299,3 +3299,15 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：原版差异工具栏有 Blame，注释走共享的 `blame_file`，对象是工作区里的当前文件。GPUI 的 History 和 Changes 之前没有这个入口。这次在 Linux 上打开回放仓库 seed 提交的 README.md，点 Blame，再对照 `git blame`。没有点 Show diff，也没有点 Fetch、Pull、Push 或 Stash。
 
 结果：差异工具栏出现 Blame。点开后这一行是蓝色短提交号 `eaeb70e`、作者 Replay、行号 1、内容 `seed`。`git blame README.md` 是 `^eaeb70e 1) seed`。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`.gitattributes` 仍是 0 字节。`git stash list` 是空的，`git reflog -1` 仍是 `eaeb70e HEAD@{0}`，worktree 仍只有 `/tmp/gw-wt-repo`，子模块仍是 `e0ded9d`。Changes 用同一个按钮，这次没有再点。Stash 差异不放这个按钮。注释的是工作区文件，不是所选历史提交单独的那一版；这次 README.md 和工作区一致。[差异](linux-blame/diff.png) · [注释](linux-blame/view.png)
+
+## 第四百八十四步 · ffa9d04 的三端预览通过
+
+场景：Blame 之前的文档提交 `ffa9d04` 跑完 GPUI preview。运行号 46609540386。这次提交没有改 Rust 源码，所以没有再下载 DEB 和 AppImage。
+
+结果：`preview (ubuntu-24.04)`、`preview (macos-15)`、`preview (windows-latest)` 都是 success。Bugbot 完成审查，没有发现问题。Security Reviewer 和 Approval Agent 也是 success。签名、arm64 和 Windows 安装包仍不在这次运行里。[运行](https://github.com/Yangshifu1024/GitWave/actions/runs/46609540386)
+
+## 第四百八十五步 · 没有 AI 服务商时不生成提交说明
+
+场景：原版 Changes 的提交框有 Generate。没有配置 AI 服务商时先问要不要去设置，不把差异发出去。GPUI 之前没有这个按钮。回放工作区的 `settings_json` 是 `{"prompt_templates":{}}`。Linux 上打开 Changes，点 Generate，再点 Not now。没有点 Configure、Commit、Amend、Stage 或 Unstage。
+
+结果：对话框标题是 AI provider not configured，说明是 This workspace has no AI provider. Would you like to configure one now? 点 Not now 后对话框关掉，提交框仍是占位符 `feat: your commit message here…`。工作区设置仍是 `{"prompt_templates":{}}`。HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`.gitattributes` 仍是 0 字节。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`，`git stash list` 是空的，子模块仍是 `e0ded9d`。已配置服务商时会调用原来的 `generate_commit_message` 把建议写入提交框，这次没有服务商，所以没有发出请求。没有点 Configure，设置窗口没有打开。[提交框](linux-commit-message/changes.png) · [询问](linux-commit-message/dialog.png) · [关掉之后](linux-commit-message/dismissed.png)
