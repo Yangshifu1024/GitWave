@@ -3107,3 +3107,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：网页选中的忽略范围是 `bg-accent/5`，边是强调色。预览选中行涂成浅色 `#dfe7f0`。这一步改成强调色 5% 叠在抬起表面上。深色原生下这是 `#2f353e`。档案写成 `gitwave-theme=dark`，清掉调色板。点 Changes，请求点 (70, 145)。右键 `.gitattributes`，请求点 (300, 165)。点 Add to .gitignore，请求点 (385, 279)。没有点红色 Discard，没有点 Add，没有按 Enter。点 Cancel，请求点 (450, 495)。截完删掉主题档案。
 
 结果：选中行是 File path / `.gitattributes`。这一行从 y 385 到 420，有 14282 个像素正好是 `#2f353e`。浅色 `#dfe7f0` 的铺底没有了。Cancel 之后对话框消失，仍停在 Changes。没有生成 `.gitignore`，`.gitattributes` 仍是 0 字节，仍是未跟踪。侧栏 main 仍标 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git worktree list` 仍只有 `/tmp/gw-wt-repo`。测完没有主题档案。[选中行](linux-ignore-row/dialog.png) · [取消之后](linux-ignore-row/after.png)
+
+## 第四百五十二步 · 深色删除远端的说明
+
+场景：网页编辑远端没有说明，只有名字、抓取地址和推送地址。删除远端的说明是对话框说明，也就是 `text-sm text-text-secondary`。预览把删除说明写死成 `#535359`。这一步改成次文字。档案写成 `gitwave-theme=dark`，清掉调色板。展开 Remotes，右键 origin，请求点 (50, 673)。菜单是 Fetch、Edit…、红色 Remove。先点 Edit…，请求点 (100, 716)。没有改字段，没有点 Save，没有点 Fetch。Escape 关掉。再点 Remove，请求点 (110, 767)。没有点红色 Remove，没有按 Enter。点 Cancel，请求点 (450, 441)。截完删掉主题档案。
+
+结果：编辑框标题是 Edit remote "origin"。三个框是 origin、`/tmp/gw-fetch-origin`、push URL 占位符。框里接近旧色 `#535359` 的只有 2 个像素。删除框标题是 Remove remote "origin"?。说明是 The remote configuration is removed. Local branches and commits are not touched。说明一带接近次文字 `#a8a8ad` 的有 510 个像素，旧色有 1 个。Cancel 之后对话框消失。`git remote -v` 仍是 origin 指向 `/tmp/gw-fetch-origin`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git worktree list` 仍只有 `/tmp/gw-wt-repo`。测完没有主题档案。[编辑框](linux-remote-text/edit.png) · [删除框](linux-remote-text/dialog.png) · [取消之后](linux-remote-text/after.png)
