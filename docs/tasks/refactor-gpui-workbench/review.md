@@ -4802,3 +4802,11 @@ Linux `make check`、GPUI 调试构建、格式检查、Clippy 和 130 项 GPUI 
 P1 以 `3399a996` 为候选代码。已核对 GitHub Actions 的运行编号与完整提交一致。预览工作流包含 Ubuntu、macOS 和 Windows 的构建与测试，Ubuntu 还会上传 DEB 和 AppImage，并对 AppImage 运行 X11 启动检查。候选运行尚未结束，产物和最终结论留待回写。[候选运行](https://github.com/Yangshifu1024/GitWave/actions/runs/46726120289)
 
 交接和计划已更新。Linux `make check` 通过。
+
+## 第七百一十九步 · P1 Windows 候选构建与产物校验准备
+
+候选代码 `3399a996` 的 Windows 任务已通过格式检查、Clippy、原生测试、Clone 边界测试及锁定依赖的构建。预览工作流的 Windows 任务构建可执行文件，NSIS 安装包属于 P4。[Windows 候选任务](https://github.com/Yangshifu1024/GitWave/actions/runs/46726120289/job/142924654364)
+
+已用历史运行 `46608445247` 的 DEB 和 AppImage 验证下载与校验流程。两个 ZIP 的 SHA-256 均与 GitHub 元数据一致，解包后的 AMD64 可执行文件逐字节一致，桌面启动项和许可检查通过。历史 AppImage 在隔离 X11 中启动，预览 SQLite 档案通过 `quick_check`。候选运行的 DEB、AppImage 和 macOS 结论仍待核对。[历史产物](https://github.com/Yangshifu1024/GitWave/actions/runs/46608445247) · [候选运行](https://github.com/Yangshifu1024/GitWave/actions/runs/46726120289)
+
+Linux `make check` 通过。
