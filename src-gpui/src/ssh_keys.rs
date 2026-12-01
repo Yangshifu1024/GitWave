@@ -129,7 +129,11 @@ impl Panel {
     }
 
     fn begin_load(&mut self, cx: &mut Context<Self>) {
-        self.starting = false;
+        // A service-start attempt will refresh the list itself, even if the
+        // user leaves this section and selects it again during UAC or polling.
+        if self.starting {
+            return;
+        }
         self.generation += 1;
         let generation = self.generation;
         let task = cx.background_executor().spawn(async { list_ssh_keys() });
@@ -181,7 +185,7 @@ impl Panel {
     }
 
     fn add_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy || self.browsing {
+        if self.busy || self.browsing || self.starting {
             return;
         }
         let path = self.trimmed(&self.path, cx);
@@ -254,7 +258,7 @@ impl Panel {
     }
 
     fn remove_key(&mut self, path: String, cx: &mut Context<Self>) {
-        if self.busy || path.is_empty() {
+        if self.busy || self.starting || path.is_empty() {
             return;
         }
         self.busy = true;
@@ -308,9 +312,10 @@ impl Panel {
     }
 
     fn start_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.starting || self.busy {
+        if !begin_agent_start(&mut self.starting, self.busy || self.browsing) {
             return;
         }
+        self.generation += 1;
         self.action_error = None;
         cx.notify();
         let task = cx
@@ -321,7 +326,9 @@ impl Panel {
             _ = panel.update_in(cx, |panel, window, cx| match started {
                 Ok(()) => panel.poll_agent(window, cx),
                 Err(error) => {
+                    panel.starting = false;
                     panel.action_error = Some(locale::app_error(&error));
+                    panel.begin_load(cx);
                     cx.notify();
                 }
             });
@@ -330,8 +337,6 @@ impl Panel {
     }
 
     fn poll_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.starting = true;
-        self.generation += 1;
         let generation = self.generation;
         cx.notify();
         cx.spawn_in(window, async move |panel, cx| {
@@ -378,6 +383,10 @@ impl Panel {
     }
 }
 
+fn begin_agent_start(starting: &mut bool, busy: bool) -> bool {
+    !busy && !std::mem::replace(starting, true)
+}
+
 pub(crate) fn poll_should_stop(agent_running: bool, tries: u32) -> bool {
     agent_running || tries >= 8
 }
@@ -405,7 +414,7 @@ impl Render for Panel {
 
 impl Panel {
     fn layout(&self, cx: &mut Context<Self>) -> AnyElement {
-        let path_ready = !self.trimmed(&self.path, cx).is_empty();
+        let path_ready = !self.starting && !self.trimmed(&self.path, cx).is_empty();
         let test_ready =
             !self.trimmed(&self.host, cx).is_empty() && !self.trimmed(&self.user, cx).is_empty();
         let form = match self.inline {
@@ -434,7 +443,7 @@ impl Panel {
                         "add-ssh-key",
                         locale::ssh("actions.addKey"),
                         "plus",
-                        !self.busy,
+                        !self.busy && !self.starting,
                         cx.listener(|panel, _, window, cx| panel.show_add(window, cx)),
                     )),
             )
@@ -626,7 +635,7 @@ impl Panel {
                         } else {
                             locale::ssh("agentDown.startButton")
                         },
-                        !self.starting && !self.busy,
+                        !self.starting && !self.busy && !self.browsing,
                         cx.listener(|panel, _, window, cx| panel.start_agent(window, cx)),
                     ))
                 })
@@ -686,7 +695,7 @@ impl Panel {
                     )
                     .child(
                         gpui_kit::base::Button::new(("remove-ssh-key", index))
-                            .disabled(self.busy || !removable)
+                            .disabled(self.busy || self.starting || !removable)
                             .accessibility_label(
                                 locale::ssh("removeKey").replace("{{path}}", &path),
                             )

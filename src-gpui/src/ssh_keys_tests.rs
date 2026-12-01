@@ -1,9 +1,20 @@
 use std::path::Path;
 
 use super::{
-    Inline, InlineForm, SshKey, SshKeyList, SshTestResult, can_remove, dismiss_inline_form,
-    key_label, poll_should_stop,
+    Inline, InlineForm, SshKey, SshKeyList, SshTestResult, begin_agent_start, can_remove,
+    dismiss_inline_form, key_label, poll_should_stop,
 };
+
+#[test]
+fn a_start_pending_during_the_uac_request_blocks_a_second_start() {
+    let mut starting = false;
+    assert!(!begin_agent_start(&mut starting, true));
+    assert!(!starting);
+    assert!(begin_agent_start(&mut starting, false));
+    assert!(starting);
+    assert!(!begin_agent_start(&mut starting, false));
+    assert!(starting);
+}
 
 #[test]
 fn agent_poll_stops_when_the_service_is_up_or_eight_tries_pass() {

@@ -4516,3 +4516,11 @@ Linux `make check`、GPUI 构建、格式检查、Clippy 和 127 项 GPUI 测试
 Linux 构造测试核对菜单顺序、分隔线、系统动作的绑定类型和 Quit 守卫。GPUI 的 AppKit 后端按英文 Window 标题登记系统窗口列表。中文菜单仍显示「窗口」，系统列表的登记列入 Kit 适配验收。AppKit 点击、最小化后的焦点恢复、全屏文案和快捷键仍需在 macOS 实机对照。
 
 Linux `make check`、GPUI 构建、格式检查、Clippy 和 128 项 GPUI 测试通过。
+
+## 第六百八十四步 · Windows ssh-agent 启动等待状态
+
+Settings → SSH Keys 在发出 Windows 服务启动请求前进入等待状态，立即禁用启动按钮。当前设置对话框内切换分区并返回时，原启动请求和轮询继续，普通列表刷新不会解除等待。等待期间暂缓添加和移除密钥，由启动轮询刷新列表。启动调用返回错误时恢复按钮、显示原有错误文案并重新检查 agent。调用成功后继续轮询，服务就绪或达到重试上限时结束等待。[设置动作](../../../src-gpui/src/ssh_keys.rs) · [回归测试](../../../src-gpui/src/ssh_keys_tests.rs)
+
+Linux 单元测试覆盖正在处理请求时的重复启动，以及服务就绪或重试到期时停止轮询。真实 UAC 的接受、拒绝、超时提示和 Windows 服务状态仍待实机验收。
+
+Linux 真实 agent 回归验证密钥加载、误选公钥后重试和按项移除，另一条身份和密钥文件均保留。`make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试通过。
