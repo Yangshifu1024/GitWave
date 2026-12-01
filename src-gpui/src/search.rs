@@ -246,6 +246,11 @@ impl Render for Search {
                     )
                     .text_size(px(14.))
                     .h(px(32.))
+                    // The caret still follows the system direction. The
+                    // magnifier and the clear control stay on the physical
+                    // left and right, as they do in the web search field.
+                    .flex_row()
+                    .text_align(TextAlign::Left)
                     .prefix(icon("search", 16.)),
             )
             .child(results)

@@ -2291,3 +2291,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：macOS 任务编译 `gitwave-core` 的测试时，`rustix::fs::mkfifoat` 不存在。rustix 1.1 把 `mkfifoat` 实现成 `mknodat`，并在 Apple 上整个不导出。失败的那一步会编译全部 core 测试，过滤词只决定跑哪些。
 
 结果：Apple 上改为调用系统 `mkfifo`，其它 Unix 仍用 `rustix::fs::mkfifoat`。本机 Linux 上 `image_worktree_read_keeps_symlink_targets_inside_the_repository` 通过。core 的 Clippy `-D warnings` 通过。这次没有重跑 macOS 任务，所以还不能说那一步已经变绿。
+
+## 第三百一十六步 · 从右向左时的搜索框装饰
+
+场景：界面语言仍是英语，进程的 `LANGUAGE` 设为 `ar_EG`，布局方向因此从右向左。点开 Search commits，请求点 (1040, 96)，输入 `seed`。没有点结果行。网页搜索框的放大镜在左侧，清除按钮在右侧。光标仍按系统方向移动，这次没有再测方向键。
+
+结果：修改前，输入框在 x=297–900、y=344–379。清除按钮的墨迹在左侧 x=310–315，文字和放大镜在右侧 x=844–889。修改后，Tide 和未设置调色板都是放大镜 x=309–319，文字 `seed` x=331–358，清除按钮 x=884–889。从左到右时放大镜仍从 x=307 开始。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-search-rtl/tide-before.png) · [Tide](linux-search-rtl/tide-after.png) · [未设置](linux-search-rtl/native-after.png) · [从左到右](linux-search-rtl/tide-ltr.png)
