@@ -3167,3 +3167,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：网页拣选确认的说明是对话框说明，也就是 `text-sm text-text-secondary`。还原确认用的是同一个说明节点。预览把这句说明写死成 `#535359`。这一步改成次文字。档案写成 `gitwave-theme=dark`，清掉调色板。右键 seed，请求点 (275, 159)，再点 Cherry-pick，请求点 (370, 374)。点 Cancel，请求点 (445, 465)。没有点蓝色 Cherry-pick，没有按 Enter。截完删掉主题档案。
 
 结果：对话框标题是 Cherry-pick eaeb70e?。说明是 Applies "seed" onto the current branch as a new commit (original author preserved). The working copy must be clean。说明一带 y 330 到 400，接近次文字 `#a8a8ad` 的有 560 个像素，旧色 `#535359` 是 1。Cancel 之后蓝色按钮消失。`git log -1` 仍是 `eaeb70e seed`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git branch -vv` 仍是 main、recovery-eaeb70e、replay-wt，三条都指向 `eaeb70e`，当前分支是 main。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git worktree list` 仍只有 `/tmp/gw-wt-repo`。`git stash list` 是空的。`.gitattributes` 仍是 0 字节，没有 `.gitignore`。测完没有主题档案。还原确认这次没有打开。[拣选框](linux-cherry-text/dialog.png) · [取消之后](linux-cherry-text/after.png)
+
+## 第四百六十二步 · 深色还原确认的说明
+
+场景：还原确认和拣选确认共用一句说明，上一句已经改成次文字。这一步在深色下打开还原确认，核对同一句颜色。档案写成 `gitwave-theme=dark`，清掉调色板。右键 seed，请求点 (275, 159)，再点 Revert，请求点 (370, 413)。点 Cancel，请求点 (445, 465)。没有点红色 Revert，没有按 Enter。截完删掉主题档案。
+
+结果：对话框标题是 Revert eaeb70e?。说明是 Creates a commit that undoes "seed" on the current branch. The working copy must be clean。说明一带 y 330 到 400，接近次文字 `#a8a8ad` 的有 488 个像素，旧色 `#535359` 是 2。Cancel 之后红色按钮消失。`git log -1` 仍是 `eaeb70e seed`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。`git branch -vv` 仍是 main、recovery-eaeb70e、replay-wt，三条都指向 `eaeb70e`，当前分支是 main。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git worktree list` 仍只有 `/tmp/gw-wt-repo`。`git stash list` 是空的。`.gitattributes` 仍是 0 字节，没有 `.gitignore`。测完没有主题档案。[还原框](linux-revert-text/dialog.png) · [取消之后](linux-revert-text/after.png)
