@@ -2285,3 +2285,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 结果：行内 y=390–394、x=300–899 的 3000 个像素从 `#f1f1f2` 变成 Tide `#e6ebef`，未设置调色板时变成 `#dfdfdf`。Tide 和未设置调色板的整窗 `#f1f1f2` 都从 18420 变成 0。没有进入 `rebase-merge`。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-todo/tide-before.png) · [Tide](linux-tide-todo/tide-after.png) · [未设置改之前](linux-tide-todo/native-before.png) · [未设置](linux-tide-todo/native-after.png)
 
 运行 46465395934 已结束，结论是失败。Ubuntu 与 Windows 任务通过。macOS 任务在 22:25 UTC 才开始，22:30 UTC 结束，失败在 Test native Clone origin and destination enforcement：编译 `gitwave-core` 测试时 `rustix::fs::mkfifoat` 不在 `rustix::fs` 里，位置是 `core/src/infrastructure/git/diff.rs:693`。这次运行没有 Windows 安装包产物。本机没有改这段测试。
+
+## 第三百一十五步 · Apple 上的 FIFO 测试
+
+场景：macOS 任务编译 `gitwave-core` 的测试时，`rustix::fs::mkfifoat` 不存在。rustix 1.1 把 `mkfifoat` 实现成 `mknodat`，并在 Apple 上整个不导出。失败的那一步会编译全部 core 测试，过滤词只决定跑哪些。
+
+结果：Apple 上改为调用系统 `mkfifo`，其它 Unix 仍用 `rustix::fs::mkfifoat`。本机 Linux 上 `image_worktree_read_keeps_symlink_targets_inside_the_repository` 通过。core 的 Clippy `-D warnings` 通过。这次没有重跑 macOS 任务，所以还不能说那一步已经变绿。

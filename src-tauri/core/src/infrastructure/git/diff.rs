@@ -379,6 +379,24 @@ mod tests {
         let _ = fs::remove_dir_all(path);
     }
 
+    /// rustix 1.1 does not export `mkfifoat` on Apple, because it builds that
+    /// call on `mknodat`, which Apple does not provide. The system `mkfifo`
+    /// creates the same FIFO so this test still compiles and runs there.
+    fn make_fifo(path: &std::path::Path) {
+        #[cfg(not(target_vendor = "apple"))]
+        {
+            rustix::fs::mkfifoat(rustix::fs::CWD, path, rustix::fs::Mode::RUSR).unwrap();
+        }
+        #[cfg(target_vendor = "apple")]
+        {
+            let status = std::process::Command::new("mkfifo")
+                .arg(path)
+                .status()
+                .expect("mkfifo");
+            assert!(status.success(), "mkfifo exited {status}");
+        }
+    }
+
     #[test]
     fn diff_commit_vs_parent_returns_file_diff() {
         let (path, repo) = build_linear_repo(2);
@@ -690,12 +708,7 @@ mod tests {
             read_file_content(&repo, "photo.png", None, 1024).unwrap(),
             b"inside"
         );
-        rustix::fs::mkfifoat(
-            rustix::fs::CWD,
-            root.join("fifo.png"),
-            rustix::fs::Mode::RUSR,
-        )
-        .unwrap();
+        make_fifo(&root.join("fifo.png"));
         assert!(read_file_content(&repo, "fifo.png", None, 1024).is_err());
         cleanup(&root);
     }
