@@ -3040,24 +3040,63 @@ impl Render for RepoView {
             .gap_2()
             .overflow_hidden();
         if let Some(wc) = &self.status {
+            let detached = wc.branch == "(detached)";
             branch = branch
                 .border_l_1()
                 .border_color(rgb(crate::palette::border()))
                 .pl_3()
-                .child(icon("git-branch", 14.))
-                .child(if wc.branch == "(detached)" {
-                    div().truncate().font(crate::fonts::mono()).child(format!(
-                        "detached @ {}",
-                        wc.sha.chars().take(7).collect::<String>()
-                    ))
+                .text_size(px(14.))
+                .child(branch_mark(
+                    if detached {
+                        "git-commit-horizontal"
+                    } else {
+                        "git-branch"
+                    },
+                    if detached {
+                        crate::palette::text_muted()
+                    } else {
+                        crate::palette::accent()
+                    },
+                ))
+                .child(if detached {
+                    div()
+                        .truncate()
+                        .font(crate::fonts::mono())
+                        .text_color(rgb(crate::palette::text_muted()))
+                        .child(format!(
+                            "detached @ {}",
+                            wc.sha.chars().take(7).collect::<String>()
+                        ))
                 } else {
-                    div().truncate().child(wc.branch.clone())
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(crate::palette::text_primary()))
+                        .child(wc.branch.clone())
                 })
-                .when_some(wc.upstream.as_ref(), |d, u| {
-                    d.child(div().truncate().child(format!("→ {u}")))
+                .when_some(wc.upstream.as_ref(), |row, upstream| {
+                    row.child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(12.))
+                            .text_color(rgb(crate::palette::text_muted()))
+                            .child(format!("→ {upstream}")),
+                    )
                 })
-                .when(wc.ahead > 0, |d| d.child(format!("↑{}", wc.ahead)))
-                .when(wc.behind > 0, |d| d.child(format!("↓{}", wc.behind)));
+                .when(wc.ahead > 0 && !detached, |row| {
+                    row.child(tracking_chip(
+                        format!("↑{}", wc.ahead),
+                        crate::palette::status_success(),
+                    ))
+                })
+                .when(wc.behind > 0 && !detached, |row| {
+                    row.child(tracking_chip(
+                        format!("↓{}", wc.behind),
+                        crate::palette::status_warning(),
+                    ))
+                });
         }
         toolbar = toolbar.child(branch);
         if self.mode == Mode::History {
@@ -3205,6 +3244,27 @@ impl Render for RepoView {
             .child(crate::status::footer(branch, cx))
             .children(context_menu)
     }
+}
+
+fn branch_mark(name: &str, color: u32) -> impl IntoElement + use<> {
+    svg()
+        .path(format!("icons/{name}.svg"))
+        .size(px(14.))
+        .flex_none()
+        .text_color(rgb(color))
+}
+
+fn tracking_chip(text: String, color: u32) -> Div {
+    div()
+        .flex_none()
+        .px_1p5()
+        .py_0p5()
+        .rounded(px(2.))
+        .text_size(px(12.))
+        .font_weight(FontWeight::MEDIUM)
+        .bg(rgba((color << 8) | 0x26))
+        .text_color(rgb(color))
+        .child(text)
 }
 
 #[cfg(test)]
