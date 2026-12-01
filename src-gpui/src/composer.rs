@@ -138,11 +138,13 @@ pub fn field(draft: &Draft, busy: bool, amending: bool, window: &Window, cx: &Ap
                 .min_h_0()
                 .rounded(px(6.))
                 .border_1()
-                .border_color(rgb(match (focused, amending) {
-                    (true, _) => crate::palette::accent(),
-                    (false, true) => 0xf5ce96,
-                    (false, false) => crate::palette::border_default(),
-                }))
+                .border_color(match (focused, amending) {
+                    (true, _) => rgb(crate::palette::accent()),
+                    // Web `border-warning/50` while amending. Light warning
+                    // stays #f5a524; the edge follows the box surface.
+                    (false, true) => rgb(0xf5a524).opacity(0.5),
+                    (false, false) => rgb(crate::palette::border_default()),
+                })
                 .bg(rgb(crate::palette::elevated()))
                 .child(
                     Textarea::new(&draft.input)

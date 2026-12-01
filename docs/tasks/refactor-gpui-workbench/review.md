@@ -2375,3 +2375,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：另建一份克隆 `/tmp/gw-conflict`，从 `eaeb70e` 分出 `c1` 和 `c2`，两边都新增 `note.txt` 再合并，形成 add/add 冲突。预览里 `repo-replay` 的路径临时指到这份克隆。点 Changes，请求点 (100, 180)。横幅写着 Conflicts: 1，旁边是 Resolve conflicts。没有点 Resolve，也没有点 Abort merge。测完把路径改回 `/tmp/gw-wt-repo`，并删掉这份克隆。网页这一条是 `bg-warning/5` 和 `border-warning/30`。原来底色是 `#f8f4eb`，底边是 `#e9d9be`，Tide 下也不变。标题栏那条 Merge in progress 这次没有改。
 
 结果：横幅里 Tide 原来是 33853 个 `#f8f4eb`，未设置调色板时整窗是 33855 个。改成警告色 5% 之后，这一块是 33853 个像素：Tide `#f4f1ed`，未设置调色板时 `#f7f3ed`。底边 y=169 原来是 968 个 `#e9d9be`，改成警告色 30% 之后仍是 968 个像素：Tide `#f4dab1`，未设置调色板时 `#f6dcb1`。Tide 整窗的两种旧颜色都变成 0。未设置调色板时还剩 2 个 `#f8f4eb`，在 (915, 450) 和 (803, 474)，不在横幅上。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-conflict-banner/tide-before.png) · [Tide](linux-tide-conflict-banner/tide-after.png) · [未设置改之前](linux-tide-conflict-banner/native-before.png) · [未设置](linux-tide-conflict-banner/native-after.png)
+
+## 第三百三十步 · 浅色 Tide 的修订说明框边
+
+场景：点 Changes，请求点 (100, 129)，再点下面的 Amend，请求点 (470, 750)。对话框里的 Amend 在 (672, 442)，请求点 (672, 468)。确认后说明变成 `seed`，按钮写成 Amend commit。再点空白差异区 (900, 400)，让说明框失焦。没有点 Amend commit。进程退出后修订状态只在内存里，下一次启动是空的。网页这一圈是 `border-warning/50`。原来未聚焦时写成固定的 `#f5ce96`，Tide 下也不变。聚焦时仍是强调色。
+
+结果：说明框（239,562）–（569,674）的边，Tide 和未设置调色板原来都是 840 个 `#f5ce96`。改成警告色 50% 之后仍是 840 个像素：Tide `#f2cb8c`，未设置调色板时 `#f5cd8c`。整窗的 `#f5ce96` 从 840 变成 0。框内仍是抬起色，Tide `#eef1f4`，未设置调色板时 `#f4f4f5`。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-amend-border/tide-before.png) · [Tide](linux-tide-amend-border/tide-after.png) · [未设置改之前](linux-tide-amend-border/native-before.png) · [未设置](linux-tide-amend-border/native-after.png)
