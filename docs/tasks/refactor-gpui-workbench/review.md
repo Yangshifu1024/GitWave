@@ -4810,3 +4810,17 @@ P1 以 `3399a996` 为候选代码。已核对 GitHub Actions 的运行编号与�
 已用历史运行 `46608445247` 的 DEB 和 AppImage 验证下载与校验流程。两个 ZIP 的 SHA-256 均与 GitHub 元数据一致，解包后的 AMD64 可执行文件逐字节一致，桌面启动项和许可检查通过。历史 AppImage 在隔离 X11 中启动，预览 SQLite 档案通过 `quick_check`。候选运行的 DEB、AppImage 和 macOS 结论仍待核对。[历史产物](https://github.com/Yangshifu1024/GitWave/actions/runs/46608445247) · [候选运行](https://github.com/Yangshifu1024/GitWave/actions/runs/46726120289)
 
 Linux `make check` 通过。
+
+## 第七百二十步 · P1 本地候选 release 包复验
+
+在 Debian 13 amd64 用 `3399a996` 的构建输入执行锁定依赖的 release 构建，使用同一个二进制生成 `0.12.2~gpui1` 的 DEB 和 AppImage。核对了 appimagetool 与 AppImage 公钥的固定 SHA-256，并用该公钥验证上游 Type 2 runtime 签名。解包后二进制逐字节相同，两个桌面启动项和许可文件均通过核查。
+
+| 本地文件 | SHA-256 |
+| --- | --- |
+| `gitwave-gpui-preview_0.12.2~gpui1_amd64.deb` | `92b7e51a1be4556a4f0cba1f08ed3fbd1cd7ad8a83b8e14f61e07fa7b378738b` |
+| `GitWave-GPUI-Preview-0.12.2-gpui1-x86_64.AppImage` | `56d255329c7448cd7dda91768174db0fe66a16cf39411d6ffa41a4d2af78c4b7` |
+| 两个包内的 `gitwave-gpui` | `242ff16cc235ceb5ce64d3446c9ba32c7e36195f8e38c3dc068b8f3ed1152c14` |
+
+DEB 按包内桌面启动项的参数运行，AppImage 以解包模式运行。两个隔离 X11 测试均显示预览窗口，SQLite `quick_check` 通过，未创建稳定版档案。DEB 构建出现宿主 glibc 路径重定向警告，依赖字段声明 `libc6 (>= 2.39)`。本地证据覆盖解包启动，Ubuntu CI 产物仍需单独验证。[候选运行](https://github.com/Yangshifu1024/GitWave/actions/runs/46726120289)
+
+Linux `make check` 通过。
