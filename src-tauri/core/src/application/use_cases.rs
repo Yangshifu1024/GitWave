@@ -9574,6 +9574,85 @@ mod tests {
         fs::remove_dir_all(&new_p).ok();
     }
 
+    #[test]
+    fn relink_repo_stores_replacement_path_and_marks_active() {
+        use std::path::PathBuf;
+
+        struct TempTree(PathBuf);
+        impl TempTree {
+            fn create(name: &str) -> Self {
+                let path = std::env::temp_dir()
+                    .join(format!("gitwave-uc-relink-{name}-{}", std::process::id()));
+                let _ = fs::remove_dir_all(&path);
+                fs::create_dir_all(&path).unwrap();
+                Self(path)
+            }
+        }
+        impl Drop for TempTree {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let old = TempTree::create("missing");
+        let replacement = TempTree::create("replacement");
+        let kept = TempTree::create("kept");
+        crate::infrastructure::git::repo_adapter::init(&old.0).expect("init missing checkout");
+        crate::infrastructure::git::repo_adapter::init(&replacement.0)
+            .expect("init replacement checkout");
+        crate::infrastructure::git::repo_adapter::init(&kept.0).expect("init kept checkout");
+
+        let ctx = fresh_ctx();
+        let ws = create_workspace(&ctx, "Default".into()).unwrap();
+        let missing_path = old.0.to_string_lossy().into_owned();
+        let replacement_path = replacement.0.to_string_lossy().into_owned();
+        let kept_path = kept.0.to_string_lossy().into_owned();
+        assert_ne!(missing_path, replacement_path);
+
+        let repo = add_local_repo(&ctx, ws.id.clone(), missing_path.clone()).expect("add missing");
+        let kept_repo = add_local_repo(&ctx, ws.id.clone(), kept_path.clone()).expect("add kept");
+        fs::remove_dir_all(&old.0).expect("delete the original checkout");
+
+        let missing = list_repos(&ctx, ws.id.clone()).expect("mark missing");
+        assert_eq!(missing.len(), 2);
+        assert_eq!(missing[0].id, repo.id);
+        assert_eq!(missing[0].path, missing_path);
+        assert_eq!(missing[0].status, RepoStatus::Missing);
+        assert!(missing[0].missing_since.is_some());
+        assert_eq!(missing[1].id, kept_repo.id);
+        assert_eq!(missing[1].path, kept_path);
+        assert_eq!(missing[1].status, RepoStatus::Active);
+
+        relink_repo(
+            &ctx,
+            ws.id.clone(),
+            repo.id.clone(),
+            replacement_path.clone(),
+        )
+        .expect("relink");
+
+        let stored = get_workspace(&ctx, ws.id.clone())
+            .expect("read stored catalog")
+            .repos;
+        assert_eq!(stored.len(), 2);
+        assert_eq!(stored[0].id, repo.id);
+        assert_eq!(stored[0].path, replacement_path);
+        assert_eq!(stored[0].status, RepoStatus::Active);
+        assert!(stored[0].missing_since.is_none());
+        assert_eq!(stored[1].id, kept_repo.id);
+        assert_eq!(stored[1].path, kept_path);
+        assert_eq!(stored[1].status, RepoStatus::Active);
+
+        let listed = list_repos(&ctx, ws.id).expect("refresh after relink");
+        assert_eq!(listed[0].id, repo.id);
+        assert_eq!(listed[0].path, replacement_path);
+        assert_eq!(listed[0].status, RepoStatus::Active);
+        assert!(listed[0].missing_since.is_none());
+        assert_eq!(listed[1].id, kept_repo.id);
+        assert_eq!(listed[1].path, kept_path);
+        assert_eq!(listed[1].status, RepoStatus::Active);
+    }
+
     // ─── History / diff / blame use case tests ──────────────────────────
 
     #[test]
