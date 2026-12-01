@@ -2339,3 +2339,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：打开 Clone remote repo，地址填本机 `git://127.0.0.1/gw-clone-src`，目标填 `/tmp/gw-clone-dest`，按 Enter 开始克隆。截图时进度条还在走，没有等它结束，也没有点 Cancel。网页这条底槽是 `bg-bg-secondary`。原来写成固定的 `#e3e3e7`。填充仍是强调色。测完把预览档案恢复成原来的两个仓库，并删掉目标目录。回放仓库没有被改。
 
 结果：底槽（412,465）–（821,470）的 2454 个像素从 `#e3e3e7` 变成 Tide `#e6ebef`。整窗原来的 `#e3e3e7` 从 2454 变成 0。未设置调色板时同一块是 2450 个 `#dfdfdf`，另外 4 个是圆角上的抗锯齿。填充仍是 216 个强调色，Tide `#1a8f8a`，未设置调色板时 `#0485f7`。预览档案仍是 `/tmp/gw-wt-repo` 和 `/tmp/gw-wt-out/linked`。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-clone-track/tide-before.png) · [Tide](linux-tide-clone-track/tide-after.png) · [未设置](linux-tide-clone-track/native-after.png)
+
+## 第三百二十四步 · Windows 预览的 FIFO 测试
+
+场景：提交 `befc3e9` 的预览。push 运行 [46565398247](https://github.com/Yangshifu1024/GitWave/actions/runs/46565398247) 的 Windows 任务 [142363012500](https://github.com/Yangshifu1024/GitWave/actions/runs/46565398247/job/142363012500)，以及 PR 运行 [46565406292](https://github.com/Yangshifu1024/GitWave/actions/runs/46565406292) 的 Windows 任务 [142362999992](https://github.com/Yangshifu1024/GitWave/actions/runs/46565406292/job/142362999992)，都在编译 `gitwave-core` 测试时失败。两次运行里另外两个平台通过。PR 这次的 Windows Clippy 已经通过，同一文件判断不再挡住编译。运行 46465395934 仍然没有 Windows 安装包。
+
+结果：失败是 `error[E0433]`，`diff.rs` 的 `make_fifo` 在非 Apple 上都调用 `rustix::fs::mkfifoat`。`rustix` 只写在 Unix 依赖里，Windows 编译这个函数时找不到 crate。调用它的测试本来就只在 Unix 上跑，所以这个函数也改为只在 Unix 上编译。Apple 仍走系统 `mkfifo`，其它 Unix 仍走 rustix。本机 Linux 上 `image_worktree_read_keeps_symlink_targets_inside_the_repository` 通过。这次提交之后的 Windows 任务还没有结果。

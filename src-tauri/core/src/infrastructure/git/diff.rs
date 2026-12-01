@@ -382,6 +382,8 @@ mod tests {
     /// rustix 1.1 does not export `mkfifoat` on Apple, because it builds that
     /// call on `mknodat`, which Apple does not provide. The system `mkfifo`
     /// creates the same FIFO so this test still compiles and runs there.
+    /// Windows does not link rustix, so the helper stays on Unix.
+    #[cfg(unix)]
     fn make_fifo(path: &std::path::Path) {
         #[cfg(not(target_vendor = "apple"))]
         {
