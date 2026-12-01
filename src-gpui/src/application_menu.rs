@@ -371,7 +371,8 @@ impl Render for Menu {
                                 row.aria_active_descendant()
                             })
                             .h(px(36.))
-                            .px(px(14.))
+                            .mx(px(6.))
+                            .px_2()
                             .rounded(radius)
                             .when(command.enabled, |row| {
                                 row.when(self.hovered == Some(index), |row| {

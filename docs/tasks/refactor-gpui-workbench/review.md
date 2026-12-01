@@ -4762,3 +4762,11 @@ Linux `make check` 通过。
 GPUI 通过四菜单悬停切换、Escape 后回到标题、快速重开、外部点击关闭，以及 Repository Fetch 无仓库时禁用、忙时跳过、认证取消和键盘重试回归。File 的鼠标打开 → Tab → Enter 路径仍有差异，Tauri 保持菜单打开，GPUI 关闭。悬停填充的水平范围在中心行仍是 Tauri x=23–180、GPUI x=17–186，继续纳入 U1。
 
 Linux `make check`、GPUI 调试构建、格式检查、Clippy 和 130 项 GPUI 测试通过。
+
+## 第七百一十四步 · 应用菜单的悬停宽度与侧边留白
+
+应用菜单行两侧各增加 6 px 留白，同时减少行内边距。Linux X11 默认浅色英文下，File 的 Settings 悬停区从 x=17–186 收到 x=23–180，与 Tauri v0.12.2 一致。Workspace 的 New 也在双端取到相同的 x=61–218。GPUI 四个菜单在无悬停状态下的截图裁区与修改前逐像素一致，涵盖文字、图标和快捷键提示。[对照截图](linux-app-menu-hover-inset/comparison.png) · [坐标与回放](linux-app-menu-hover-inset/result.json)
+
+在 File 左右留白各点一次，两端均保持菜单打开。点击悬停区内靠近左右边缘的位置均打开 Settings。GPUI 四菜单切换、快速重开、焦点恢复和 Repository Fetch 忙时禁用、认证重试均通过。File 的 Tab → Enter 路径仍属 U1 差异。
+
+Linux `make check`、GPUI 调试构建、格式检查、Clippy 和 130 项 GPUI 测试通过。
