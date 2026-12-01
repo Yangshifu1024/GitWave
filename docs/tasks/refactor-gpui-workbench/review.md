@@ -3617,3 +3617,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上右键本地分支 `recovery-eaeb70e`，点 Delete。
 
 结果：对话框标题是 Delete Branch，说明是 Delete local branch from your repository。分支名是 recovery-eaeb70e。Also delete corresponding remote branch 没有勾上。只点了 Cancel，没有点红色 Delete。对话框关闭后，本地分支仍是 main、recovery-eaeb70e、replay-wt。HEAD 仍是 `eaeb70e`，状态仍是原来的三行。截图在 `linux-delete-cancel/dialog.png` 和 `cancelled.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百三十七步 · 合并确认点取消
+
+场景：Linux 上右键本地分支 `recovery-eaeb70e`，点 Merge into current。
+
+结果：对话框标题是 Merge branch，说明是 Merge recovery-eaeb70e into main.。来源是 recovery-eaeb70e，目标是 main，选项是 Auto — fast-forward when possible。下面写着 Already up to date，Merge 是浅色。只点了 Cancel，没有点 Merge。对话框关掉后没有 `.git/MERGE_HEAD`。HEAD 仍是 `eaeb70e`，本地分支仍是三条，状态仍是原来的三行。截图在 `linux-merge-cancel/dialog.png` 和 `cancelled.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
