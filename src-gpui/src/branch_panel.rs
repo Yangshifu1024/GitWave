@@ -1274,7 +1274,8 @@ impl Panel {
                     rgb(crate::palette::elevated())
                 })
             })
-            .focus_visible(|row| row.bg(rgb(0xdbeaf7)))
+            // The web branch row paints no keyboard fill. A fixed blue stayed
+            // #dbeaf7 under Tide and covered the sidebar or the selection.
             .child(
                 svg()
                     .path("icons/git-branch.svg")

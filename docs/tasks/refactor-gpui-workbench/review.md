@@ -2969,3 +2969,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History，没有另选提交。按 Ctrl+, 打开设置。点 Network，请求点 (320, 242)。把指针停在 Manual 上，请求点 (697, 236)，没有点击。然后按 Escape。
 
 结果：Follow system 仍是选中的蓝框，边框色仍是 `#0485f7`。Manual 的上边框从 `#cbcbcf` 变成 `#a9a9ae`，底色仍是 `#f4f4f5`。说明文字没变，没有地址框。Escape 后回到 History。仓库标签仍是 seed。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。`git reflog -1` 仍是 `eaeb70e HEAD@{0}`。[悬停](linux-network-hover/hover.png) · [关掉之后](linux-network-hover/after.png)
+
+## 第四百二十九步 · 分支行不再铺固定蓝焦点
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。网页的分支行没有键盘焦点底色。预览原来在 `focus_visible` 上铺 `#dbeaf7`。这一步去掉这层底色。然后点 recovery-eaeb70e，请求点 (90, 328)，只点一次。再按一次 Tab。没有双击，没有检出。
+
+结果：这一行被选中，指针还停在上面，底色是选中悬停 `#c9ddf0`，不是 `#dbeaf7`。历史图里 seed 被选中。Tab 之后焦点框到 Worktrees，分支行没有变成 `#dbeaf7`。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git rev-parse origin/main` 仍是 `1f49f4e`。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[点中](linux-branch-focus/selected.png) · [下一停](linux-branch-focus/next.png)
