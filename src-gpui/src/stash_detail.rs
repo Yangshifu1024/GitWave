@@ -253,7 +253,9 @@ impl Detail {
             .items_center()
             .gap_2()
             .when(selected, |row| row.bg(rgb(crate::palette::selection())))
-            .when(!selected, |row| row.hover(|row| row.bg(rgb(0xe4e4e6))))
+            .when(!selected, |row| {
+                row.hover(|row| row.bg(rgb(crate::palette::secondary())))
+            })
             .focus_visible(|row| row.border_1().border_color(rgb(crate::palette::accent())))
             .child(
                 div()
