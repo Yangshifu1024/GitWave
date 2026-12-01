@@ -4049,3 +4049,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 History，点 `seed`，请求点 (280, 149)。再点 Path history，请求点 (600, 392)。列表出来后按 Tab，再按 Enter。没有点那一行，也没有按 Escape。
 
 结果：对话框标题是 Path history。说明是 Exact path along first parents from this commit. Earlier names are separate. README.md。下面一行是 eaeb70e seed。Enter 之后对话框消失。历史仍选中 seed，蓝色从 y119 到 y146。详情仍是 README.md，新增行是 seed。侧栏 main 仍标着 HEAD。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。截图在 `linux-path-history-key/before.png`、`dialog.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第六百零九步 · 用键盘打开切分支确认后取消
+
+场景：Linux 上点侧栏 `recovery-eaeb70e`，请求点 (80, 320)。再按 Shift+F10。按 Tab，再按 Enter。没有点红色 Discard，也没有点蓝色 Stash & switch。按 Escape。
+
+结果：菜单标题是 recovery-eaeb70e。第一项是 Checkout，后面还有 Push、New Branch、New Tag、Tracking、Rename、红色 Delete、Copy Branch Name、Merge into current、Rebase current onto this 和 Interactive rebase。对话框标题是 Switch to recovery-eaeb70e?。说明写着工作副本有 3 个未提交文件。红色 Discard 和蓝色 Stash & switch 都在 y419 到 y446。Escape 之后这两个按钮消失。侧栏 main 仍标着 HEAD。HEAD 仍是 main 的 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。截图在 `linux-branch-checkout-key/before.png`、`menu.png`、`dialog.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
