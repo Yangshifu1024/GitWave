@@ -3809,3 +3809,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 Changes，再点 Commit type (optional)。列表打开后点 feat。没有点 Commit、Amend、Generate、Stage All 或 Unstage All。
 
 结果：列表向上展开。第一行是 Commit type (optional)，后面是 feat、fix、chore、docs、style、refactor、perf、test、build。ci 没露出来。点 feat 后列表关掉，下拉框回到 Commit type (optional)。说明框写成 `feat: `，下面显示 6 chars。因为已有暂存文件，Commit 从浅色变成实心，没有点它。Amend 和 Generate 仍是浅色。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-commit-type-feat/open.png` 和 `selected.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百六十九步 · 再选一个提交类型会换掉前缀
+
+场景：Linux 上点 Changes，先点 Commit type 里的 feat，再打开列表点 chore。没有点 Commit、Amend、Generate、Stage All 或 Unstage All。
+
+结果：点 feat 后说明框是 `feat: `，下面是 6 chars，下拉框回到 Commit type (optional)。再打开时列表仍是这一行打勾，后面是 feat、fix、chore、docs、style、refactor、perf、test、build，说明框还是 `feat: `。点 chore 后说明框变成 `chore: `，下面是 7 chars，没有写成 `chore: feat:`。下拉框又回到 Commit type (optional)。Commit 仍是实心，没有点它。Amend 和 Generate 仍是浅色。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-commit-type-replace/feat.png`、`reopen.png` 和 `chore.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
