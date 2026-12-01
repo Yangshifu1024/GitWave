@@ -18,7 +18,7 @@ pub(super) fn branch(group: Div, name: &str) -> Div {
             div()
                 .w(px(64.))
                 .flex_none()
-                .text_color(rgb(0x535359))
+                .text_color(rgb(crate::palette::text_secondary()))
                 .child(locale::branches("deleteDialog.branchLabel")),
         )
         .child(
