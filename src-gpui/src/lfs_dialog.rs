@@ -369,7 +369,9 @@ impl Panel {
                     .items_center()
                     .gap_2()
                     .text_size(px(12.))
-                    .text_color(rgb(0x1f7a3a))
+                    // Web `text-success`. Light success stays #17c964
+                    // under Tide.
+                    .text_color(rgb(0x17c964))
                     .child(icon("check", 14.))
                     .child(locale::lfs("installedNote"))
                     .into_any_element(),

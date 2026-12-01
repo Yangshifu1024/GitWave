@@ -2405,3 +2405,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：预览窗口连按十七次 Tab。第十七次停在侧栏 LOCAL 分组。网页这个分组按钮是透明底，全局 `:focus-visible` 不画轮廓。原来这里写成固定的 `#dbeaf7`。没有按 Enter，分组没有收起。下一次 Tab 离开这一行，没有改到分支行。
 
 结果：分组在 y=216–245、x=0–225。Tide 和未设置调色板原来都是 6462 个 `#dbeaf7`。去掉这层之后，整窗的 `#dbeaf7` 变成 0。同一块里两种调色板都有 6462 个画布色：未设置是 `#ececee`，Tide 是 `#f4f6f8`。改前改后只差这一块。下面选中的 `main` 仍是选中色。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。分支行的键盘焦点还是 `#dbeaf7`，这次没有 Tab 到。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-local-focus/tide-before.png) · [Tide](linux-tide-local-focus/tide-after.png) · [未设置改之前](linux-tide-local-focus/native-before.png) · [未设置](linux-tide-local-focus/native-after.png)
+
+## 第三百三十五步 · 浅色 Tide 的 LFS 已安装说明
+
+场景：点 Repository，请求点 (180, 12)，再点 LFS，请求点 (160, 168)。对话框写着 Git LFS，下面一行是 “LFS filters are wired into this repository”。网页这一处是 `text-success`。原来写成 `#1f7a3a`。浅色 Tide 不改成功色。没有点 Track，也没有改 `.gitattributes`。
+
+结果：说明在 (399, 356)–(606, 367)。12px 文字没有整块纯色，整窗的 `#1f7a3a` 和 `#17c964` 都是 0。绿字平均色：未设置调色板从 (81, 142, 100) 变成 (102, 206, 140)，Tide 从 (80, 142, 99) 变成 (101, 206, 140)。G 不低于 180 的像素原来是 0，改后未设置是 288，Tide 是 291。改前改后只差这一行。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-lfs-note/tide-before.png) · [Tide](linux-tide-lfs-note/tide-after.png) · [未设置改之前](linux-tide-lfs-note/native-before.png) · [未设置](linux-tide-lfs-note/native-after.png)
