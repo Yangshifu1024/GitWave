@@ -400,7 +400,9 @@ impl Panel {
                     .items_center()
                     .gap_2()
                     .when(selected, |row| row.bg(rgb(crate::palette::selection())))
-                    .hover(|row| row.bg(rgb(0xe4e4e6)))
+                    .when(!selected, |row| {
+                        row.hover(|row| row.bg(rgb(crate::palette::elevated())))
+                    })
                     .focus_visible(|row| row.border_1().border_color(rgb(crate::palette::accent())))
                     .child(
                         svg()

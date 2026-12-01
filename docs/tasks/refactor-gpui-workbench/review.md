@@ -2217,3 +2217,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：临时写入 160 行的 `replay-scroll.txt`，侧栏点 Changes，再点这一行。指针停在滑块上，没有拖动，也没有点状态字母或 Stage All。网页滑块悬停是 `--color-border-strong`。测完删除了这个文件。
 
 结果：滑块仍在 x=1189–1194、y=136–242。指针盖住 y=195–211，两边露出的像素是 513 个。Tide 改之前这 513 个是 `#b4bec6`，改之后全部是 `#9aa4ae`，整窗 `#b4bec6` 变成 0。未设置调色板时这 513 个从 `#b9b9bd` 变成 `#a9a9ae`，整窗 `#b9b9bd` 变成 0。`replay-scroll.txt` 已删除。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-scroll-hover/tide-before.png) · [Tide](linux-tide-scroll-hover/tide-after.png) · [未设置改之前](linux-tide-scroll-hover/native-before.png) · [未设置](linux-tide-scroll-hover/native-after.png)
+
+## 第三百零四步 · 浅色 Tide 的贮藏行悬停
+
+场景：只把未跟踪的 `replay-hover.txt` 放进 `stash@{0}`，消息是 tide-hover。指针停在这一行上，没有点 View、Apply、Apply & delete 或 Delete。网页未选中的列表行悬停是 `hover:bg-bg-elevated`。测完丢掉这条贮藏，文件没有回到工作区。
+
+结果：这一行在 y=386–421，宽到 x=225。Tide 改之前这 6758 个像素是 `#e4e4e6`，整窗也只有这 6758 个。改之后全部是 `#eef1f4`，整窗 `#e4e4e6` 变成 0，抬起色从 36281 增到 43039。未设置调色板时这 6758 个从 `#e4e4e6` 变成 `#f4f4f5`，整窗 `#e4e4e6` 从 6800 剩 42，那 42 个在标题栏，改之前就在行外。抬起色同样从 36281 增到 43039。没有点开这一行，所以选中底色没有测。贮藏已删除。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-stashrow/tide-before.png) · [Tide](linux-tide-stashrow/tide-after.png) · [未设置改之前](linux-tide-stashrow/native-before.png) · [未设置](linux-tide-stashrow/native-after.png)
