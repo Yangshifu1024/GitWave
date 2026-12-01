@@ -2309,3 +2309,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：提交 `affac06` 的预览任务 [46561577743](https://github.com/Yangshifu1024/GitWave/actions/runs/46561577743)。macOS 任务 [142350207322](https://github.com/Yangshifu1024/GitWave/actions/runs/46561577743/job/142350207322) 和 Ubuntu 任务 [142350207031](https://github.com/Yangshifu1024/GitWave/actions/runs/46561577743/job/142350207031) 通过。Windows 任务 [142350206840](https://github.com/Yangshifu1024/GitWave/actions/runs/46561577743/job/142350206840) 在 Clippy 编译 `gitwave-core` 时失败，还没跑到测试。同一提交的 push 运行 [46561568860](https://github.com/Yangshifu1024/GitWave/actions/runs/46561568860) 也是 macOS 和 Ubuntu 通过、Windows 失败。运行 46465395934 的结论没有改，那次仍然没有 Windows 安装包。
 
 结果：失败是 `error[E0658]`，`webview_preferences.rs` 用了仍不稳定的 `volume_serial_number` 和 `file_index`。同一文件判断改走已经依赖的 `same-file`。硬链接测试 `the_export_refuses_a_path_inside_stable_data_or_a_link_to_it` 在本机 Linux 通过，稳定库文件没有被改写。`conflict.rs` 里只在 Unix 上需要的 `mut` 拆开了，否则 `-D warnings` 会在 Windows 上再停一次。本机 core 的 Clippy `-D warnings` 通过。这次提交之后的 Windows 任务还没有结果。
+
+## 第三百一十九步 · 浅色 Tide 的历史文件树选中行
+
+场景：点开 seed，请求点 (550, 122)，指针再移到窗口左上角。历史详情里 `README.md` 是选中的文件。没有点这个文件名，也没有点比较或 More actions。网页选中文件是强调色 10% 叠在透明上，父层是抬起色。同一套 10% 混合已经对上侧栏选中色。历史提交行仍用测得的 `#dfedf8`，没有改。选中后再悬停这次没有测。
+
+结果：文件行（234,501）–（461,528）的 5857 个像素从 `#dcebf7` 变成 Tide `#d9e7e9`，未设置调色板时变成 `#dce9f5`。整窗原来的 `#dcebf7` 从 5857 变成 0。行外的文件栏仍是抬起色，Tide `#eef1f4`，未设置调色板时 `#f4f4f5`。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-filetree/tide-before.png) · [Tide](linux-tide-filetree/tide-after.png) · [未设置改之前](linux-tide-filetree/native-before.png) · [未设置](linux-tide-filetree/native-after.png)

@@ -222,6 +222,27 @@ pub(crate) fn history_selection() -> u32 {
     history_selection_color(if is_tide() { Some("tide") } else { None })
 }
 
+/// Accent at 10% over a surface, in sRGB. This is the mix that already
+/// matches the sidebar wash. History rows keep their measured color because
+/// that sample is one channel off this mix.
+fn mix10(color: u32, surface: u32) -> u32 {
+    fn channel(color: u32, surface: u32) -> u32 {
+        (color * 10 + surface * 90 + 50) / 100
+    }
+    let red = channel((color >> 16) & 0xff, (surface >> 16) & 0xff);
+    let green = channel((color >> 8) & 0xff, (surface >> 8) & 0xff);
+    let blue = channel(color & 0xff, surface & 0xff);
+    (red << 16) | (green << 8) | blue
+}
+
+pub(crate) fn elevated_selection_color(stored: Option<&str>) -> u32 {
+    mix10(color(stored), chrome(stored).elevated)
+}
+
+pub(crate) fn elevated_selection() -> u32 {
+    elevated_selection_color(if is_tide() { Some("tide") } else { None })
+}
+
 pub(crate) fn selection_hover_color(stored: Option<&str>) -> u32 {
     match stored {
         Some("tide") => TIDE_SELECTION_HOVER,
@@ -334,6 +355,15 @@ mod tests {
         assert_eq!(history_selection_color(Some("tide")), 0xdeeced);
         assert_eq!(selection_color(None), 0xd5e2ef);
         assert_eq!(history_selection_color(Some("dark")), 0xdfedf8);
+        assert_eq!(elevated_selection(), 0xdce9f5);
+        assert_eq!(elevated_selection_color(None), 0xdce9f5);
+        assert_eq!(elevated_selection_color(Some("tide")), 0xd9e7e9);
+        assert_eq!(elevated_selection_color(Some("dark")), 0xdce9f5);
+        assert_eq!(mix10(color(None), chrome(None).canvas), selection());
+        assert_eq!(
+            mix10(color(Some("tide")), chrome(Some("tide")).canvas),
+            selection_color(Some("tide"))
+        );
         assert_eq!(selection_hover(), 0xc9ddf0);
         assert_eq!(selection_hover_color(Some("tide")), 0xd3e7e7);
         assert_eq!(selection_hover_color(None), 0xc9ddf0);

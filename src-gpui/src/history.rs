@@ -872,7 +872,7 @@ impl History {
                 .border_color(transparent_black())
                 .hover(|d| d.bg(rgb(crate::palette::secondary())))
                 .when(selected, |d| {
-                    d.bg(rgb(0xdcebf7))
+                    d.bg(rgb(crate::palette::elevated_selection()))
                         .border_color(rgb(crate::palette::accent()))
                 })
                 .when(folder, |d| {
