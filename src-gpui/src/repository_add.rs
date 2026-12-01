@@ -120,7 +120,9 @@ pub(crate) fn menu(
         .appearance(false)
         .overlay_closable(false)
         .offset(px(6.))
-        .rounded(cx.theme().radius)
+        // The outside outline adds 1px to the surface's 7px corner radius.
+        .rounded(px(7.))
+        .bg(elevated)
         // The compiled Tauri .shadow-modal class uses the same ink in both themes.
         // Clip the Kit shadow and keep the outline outside the surface bounds.
         .overflow_hidden()
@@ -155,7 +157,7 @@ pub(crate) fn menu(
         })
         .content(move |_, window, cx| {
             if let Some(menu) = menu_state.read(cx).clone() {
-                return menu;
+                return repository_menu_surface(menu);
             }
             let menu = PopupMenu::build(window, cx, |menu, _, _| {
                 // PopupMenu applies this to its items container inside the 1px border.
@@ -217,8 +219,30 @@ pub(crate) fn menu(
                     _ = popover.update(cx, |popover, cx| popover.dismiss(window, cx));
                 })
                 .detach();
-            menu
+            repository_menu_surface(menu)
         })
+}
+
+fn repository_menu_surface(menu: Entity<PopupMenu>) -> Div {
+    let padding_height = px(6.);
+    let padding = || {
+        div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .h(padding_height)
+            .capture_any_mouse_down(|_, window, cx| {
+                cx.stop_propagation();
+                window.prevent_default();
+            })
+    };
+    // Register the strips before PopupMenu's outside-press handler.
+    div()
+        .relative()
+        .py(padding_height)
+        .child(padding().top_0())
+        .child(padding().bottom_0())
+        .child(div().overflow_hidden().child(menu))
 }
 
 fn repository_menu_item(

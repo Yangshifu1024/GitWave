@@ -4616,3 +4616,11 @@ Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试
 本轮在确认弹层完整显示后重新取样，补上前一步的 Tauri 展开状态截图。移开指针后标题仍使用主文字色，按 Esc 关闭后恢复次文字色。鼠标点击打开的初始帧字色，仍需与原版核对。Fetch 的禁用、键盘重试、Esc 与外部点击关闭均通过。[原版浅色实测](linux-repository-menu-shadow/native-blue-tauri-open.png) · [原版 Tide 实测](linux-repository-menu-shadow/tide-tauri-open.png) · [原版深色实测](linux-repository-menu-shadow/dark-native-blue-tauri-open.png)
 
 Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试通过。
+
+## 第六百九十六步 · Repository 菜单留白和圆角
+
+给菜单的内容区上下各补 6 px，圆角按内侧 7 px 与外侧 1 px 描边绘制。Linux X11 在默认浅色、浅色 Tide、默认深色下，Tauri v0.12.2 与 GPUI 的菜单填充区都从第 40 行像素到第 323 行像素，左上角完全填充点的相对缩进一致。行中心间距仍约 38 px。[原版](linux-repository-menu-insets/tauri-open.png) · [GPUI](linux-repository-menu-insets/gpui-open.png) · [测量](linux-repository-menu-insets/result.json)
+
+两端点击上方或下方留白时菜单继续打开。鼠标或键盘派发 Fetch、跳过禁用项、认证重试、Esc 和点击菜单外关闭均通过。鼠标点击打开后的首帧标题字色继续纳入 U1。[点击上方留白](linux-repository-menu-insets/gpui-top-padding-click.png) · [点击下方留白](linux-repository-menu-insets/gpui-bottom-padding-click.png)
+
+Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试通过。
