@@ -235,6 +235,29 @@ impl Preferences {
         self.send(Change::Split(id, ratio));
     }
 
+    /// The Changes file list | diff separator. A saved split wins. Otherwise
+    /// the working-copy ratio (the old modal's left pane) sizes that same
+    /// separator, clamped to the live splitter.
+    pub(crate) fn divider_ratio(&self, id: Divider) -> f32 {
+        if let Some(saved) = self.ratios.get(&id).copied() {
+            return id.clamp(saved);
+        }
+        if id == Divider::ChangesFiles
+            && let Some(value) = self
+                .appearance("gitwave.workingCopy.ratio")
+                .and_then(|text| text.parse::<f32>().ok())
+                .filter(|value| value.is_finite())
+        {
+            return id.clamp(value);
+        }
+        id.default()
+    }
+
+    pub(crate) fn sync_working_copy_ratio(&mut self, ratio: f32) {
+        let value = Divider::ChangesFiles.clamp(ratio);
+        self.remember_appearance("gitwave.workingCopy.ratio", value.to_string());
+    }
+
     pub fn last_repo(&self, workspace: &str) -> Option<&str> {
         self.last_repos.get(workspace)?.as_deref()
     }
@@ -998,6 +1021,7 @@ mod tests {
             Some("Mod+Shift+K")
         );
         assert_eq!(prefs.appearance("gitwave.workingCopy.ratio"), Some("65"));
+        assert_eq!(prefs.divider_ratio(Divider::ChangesFiles), 58.);
         drop(prefs);
 
         let reopened = Preferences::open(&layout, &catalog, None).unwrap();
@@ -1127,5 +1151,20 @@ mod tests {
         let kept = restored.import_webview_json(export).unwrap();
         assert_eq!(kept.applied, 0);
         assert_eq!(restored.appearance("gitwave-font-sans-size"), Some("14"));
+    }
+
+    #[test]
+    fn working_copy_ratio_sizes_the_changes_split_until_that_split_is_saved() {
+        let mut prefs = Preferences::default();
+        assert_eq!(prefs.divider_ratio(Divider::ChangesFiles), 36.);
+        prefs.remember_appearance("gitwave.workingCopy.ratio", "50".to_owned());
+        assert_eq!(prefs.divider_ratio(Divider::ChangesFiles), 50.);
+        assert_eq!(prefs.divider_ratio(Divider::History), 42.);
+        prefs.remember_appearance("gitwave.workingCopy.ratio", "90".to_owned());
+        assert_eq!(prefs.divider_ratio(Divider::ChangesFiles), 58.);
+        prefs.set_ratio(Divider::ChangesFiles, 32.);
+        assert_eq!(prefs.divider_ratio(Divider::ChangesFiles), 32.);
+        prefs.sync_working_copy_ratio(32.);
+        assert_eq!(prefs.appearance("gitwave.workingCopy.ratio"), Some("32"));
     }
 }

@@ -3527,3 +3527,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：工具栏 Search commits 打开搜索框。原版的占位、进度、空结果、继续搜索和重试都在文案表里，GPUI 这几句写死了英文。
 
 结果：这几句改走 `workbench`、`palette` 和 `common`。Linux 上点开搜索，占位是 Commit message, author or SHA。键入 seed 后列出 `eaeb70e seed`，下面是 Searched 2 of 2 commits。点这一行后对话框关掉，历史选中 seed，详情是 README.md 里的一行 seed。没有按 Enter。截图在 `linux-history-search/open.png`、`seed.png` 和 `located.png`。工作区档案仍是 `{"prompt_templates":{}}`，仓库覆盖仍是 NULL。回放仓库 HEAD 仍是 `eaeb70e`，状态仍是原来的三行。没有点 Check for updates，没有回复 Bugbot。
+
+## 第五百二十二步 · 工作副本比例接到 Changes 分割条
+
+场景：`gitwave.workingCopy.ratio` 原来只给未挂载的 WorkingCopyModal 用，夹在 25 到 65，默认 40。GPUI 的 Changes 已经有文件列表和差异的分割条，键是 `gitwave.split.changes-files`，范围 28 到 58，默认 36。两条不是同一个键。
+
+结果：没有保存过 `changes-files` 时，这条分割读工作副本比例，并夹进 28 到 58。已经保存的分割优先。拖动这条分割时，比例写回 `gitwave.workingCopy.ratio`。没有把旧弹层搬回来。导入 90 会存成 65，分割显示 58。单元测试 `working_copy_ratio_sizes_the_changes_split_until_that_split_is_saved` 和导入测试覆盖这条规则。Linux 上把比例写成 50 再打开 Changes，侧栏右缘在 x=231，分割线在 x=713，左右各 481px。没有拖。测完删掉这一行，splits 表仍是空的。截图在 `linux-working-copy/ratio-50.png`。工作区档案仍是 `{"prompt_templates":{}}`，仓库覆盖仍是 NULL。回放仓库 HEAD 仍是 `eaeb70e`，状态仍是原来的三行。没有点 Stage、Unstage、Generate 或 Commit，没有点 Check for updates，没有回复 Bugbot。

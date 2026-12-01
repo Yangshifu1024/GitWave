@@ -53,7 +53,7 @@ impl Divider {
     fn horizontal(self) -> bool {
         !matches!(self, Self::History | Self::ChangesEditor)
     }
-    fn default(self) -> f32 {
+    pub(crate) fn default(self) -> f32 {
         self.limits().1
     }
     pub(crate) fn clamp(self, value: f32) -> f32 {
@@ -86,11 +86,7 @@ pub struct Layout {
 
 impl Layout {
     fn ratio(&self, id: Divider) -> f32 {
-        self.prefs
-            .ratios
-            .get(&id)
-            .copied()
-            .unwrap_or_else(|| id.default())
+        self.prefs.divider_ratio(id)
     }
     fn set(&mut self, id: Divider, ratio: f32, cx: &mut Context<Self>) {
         let value = id.clamp(ratio);
@@ -98,6 +94,9 @@ impl Layout {
             return;
         }
         self.prefs.set_ratio(id, value);
+        if id == Divider::ChangesFiles {
+            self.prefs.sync_working_copy_ratio(value);
+        }
         cx.notify();
     }
 }
