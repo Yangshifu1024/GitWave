@@ -2627,3 +2627,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed。点结果行 `eaeb70e seed`，请求点 (350, 429)。没有点 More actions，也没有检出。
 
 结果：对话框关掉。历史图里 seed 这一行被选中。详情标题是 seed，短哈希 eaeb70e。变更文件是 README.md，差异是一行新增 seed。侧栏 main 仍标着 HEAD。`git rev-parse HEAD` 仍是 `eaeb70e`，最近提交仍是 seed。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[定位之后](linux-commit-locate/located.png)
+
+## 第三百七十二步 · 查看 README.md 的路径历史
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。详情里 README.md 已选中。点 Path history，请求点 (600, 418)。没有点结果行，也没有点 More actions，然后按 Escape。
+
+结果：对话框标题是 Path history。说明是 Exact path along first parents from this commit. Earlier names are separate. README.md。下面一行是 eaeb70e seed。Escape 后对话框消失，背后仍是 seed 的详情。侧栏 main 仍标着 HEAD。`git rev-parse HEAD` 仍是 `eaeb70e`，最近提交仍是 seed。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[路径历史](linux-path-history/dialog.png) · [关掉之后](linux-path-history/after.png)
