@@ -11,8 +11,9 @@ use gitwave_core::{
     domain::workspace::AddReposSummary,
 };
 use gpui_kit::{
+    assets::IconName,
     component::{
-        Sizable, WindowExt,
+        Icon, Sizable, WindowExt,
         button::{Button, ButtonVariants},
         input::{Input, InputEvent, InputState},
         menu::{DropdownMenu, PopupMenuItem},
@@ -109,39 +110,48 @@ pub(crate) fn menu(
         .track_focus(&focus)
         .label(menu_title())
         .dropdown_menu(move |menu, _, _| {
-            menu.action_context(focus.clone())
+            // PopupMenu applies this to its items container inside the 1px border.
+            menu.min_w(px(178.))
+                .action_context(focus.clone())
                 .item(
                     PopupMenuItem::new(locale::menu("repository.init.label"))
+                        .icon(Icon::new(IconName::FolderGit2).with_size(px(14.)))
                         .action(Box::new(InitializeRepository))
                         .disabled(!has_workspace),
                 )
                 .item(
                     PopupMenuItem::new(locale::menu("repository.clone.label"))
+                        .icon(Icon::new(IconName::Download).with_size(px(14.)))
                         .action(Box::new(CloneRepository))
                         .disabled(!has_workspace),
                 )
                 .item(
                     PopupMenuItem::new(locale::menu("repository.add.label"))
+                        .icon(Icon::new(IconName::FolderOpen).with_size(px(14.)))
                         .action(Box::new(AddLocalRepositories))
                         .disabled(!has_workspace),
                 )
                 .item(
                     PopupMenuItem::new(locale::menu("repository.fetch.label"))
+                        .icon(Icon::new(IconName::ArrowDownUp).with_size(px(14.)))
                         .action(Box::new(FetchRepository))
                         .disabled(!can_fetch),
                 )
                 .item(
                     PopupMenuItem::new(locale::menu("repository.lfs.label"))
+                        .icon(Icon::new(IconName::Package).with_size(px(14.)))
                         .action(Box::new(OpenLfs))
                         .disabled(!has_repo),
                 )
                 .item(
                     PopupMenuItem::new(locale::menu("repository.hooks.label"))
+                        .icon(Icon::new(IconName::Webhook).with_size(px(14.)))
                         .action(Box::new(OpenHooks))
                         .disabled(!has_repo),
                 )
                 .item(
                     PopupMenuItem::new(locale::menu("repository.worktreeNew.label"))
+                        .icon(Icon::new(IconName::FolderTree).with_size(px(14.)))
                         .action(Box::new(CreateWorktree))
                         .disabled(!has_repo),
                 )

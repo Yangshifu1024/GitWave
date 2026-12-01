@@ -4576,3 +4576,11 @@ Linux `make check`、Tauri 过渡构建、GPUI 构建与 129 项 GPUI 测试通�
 安装 `gpui1` 后在桌面选择 Atlas。将 `gpui2` 解包并停在 `install ok unpacked`，再单独配置，状态变为 `install ok installed`。打开新版仍进入 Atlas，改选 Beacon 后装回 `gpui1`，核对旧二进制校验值恢复，启动后显示 Beacon。卸载移除了应用与桌面入口，预览档案仍保留 Beacon 并通过 SQLite `quick_check`。测试仓库的 HEAD、refs、索引与状态、工作区条目、稳定版数据库与副本保持一致。[升级前](linux-release-deb-upgrade/before-upgrade.png) · [升级后](linux-release-deb-upgrade/after-upgrade.png) · [新版切换到 Beacon](linux-release-deb-upgrade/latest-selected-beacon.png) · [回退后](linux-release-deb-upgrade/after-rollback.png)
 
 Linux `make check` 和 GPUI release 构建通过。D2 仍需系统级签名发行包的升级与回退，以及 macOS、Windows 实机对照。
+
+## 第六百九十一步 · Repository 菜单图标与宽度
+
+Repository 窗口菜单使用 Tauri v0.12.2 对应的七枚 Lucide 图标，尺寸为 14 px。Linux X11 的空工作台截图在相同缩放下测得两端菜单的内宽均为 178 px，外框宽约 180 px。逐行核对了 Init、Clone、Add、Fetch、LFS、Hooks、New worktree。行中心间距仍为 Tauri 约 38 px、GPUI 约 28 px，继续留在 U1。[原版菜单](linux-repository-menu-fetch/tauri-no-repo-menu.png) · [对齐前](linux-repository-menu-fetch/gpui-no-repo-menu.png) · [对齐后](linux-repository-menu-style/gpui-no-repo-menu.png)
+
+用临时 HTTP Git 远端复跑 Fetch。没有仓库和传输进行中时 Fetch 禁用，取消认证后从同一菜单重试成功。操作历史各记录一次取消和一次成功，本地 HEAD、索引、工作树和稳定数据库均保持原样。[传输中的菜单](linux-repository-menu-style/gpui-busy-fetch-menu.png) · [操作历史](linux-repository-menu-style/gpui-succeeded-history.png) · [测量和回放数据](linux-repository-menu-style/result.json)
+
+Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试通过。
