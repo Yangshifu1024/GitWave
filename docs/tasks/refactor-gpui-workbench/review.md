@@ -2211,3 +2211,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：设置打开在 Network。Follow system 仍是选中。指针停在未选中的 Manual 上，没有点击任何模式卡片。旁边的 Off 没有指针。网页未选中卡片平时是 `border-border-default`，悬停改成 `border-border-strong`，底色不变。强边取自 `tokens.css` 的 `--color-border-strong`：浅色 Tide 是 `#9aa4ae`，未设置调色板是 `#a9a9ae`。
 
 结果：Tide 下 Manual 的边从 428 个 `#c5cdd4` 变成 428 个 `#9aa4ae`。整窗 `#c5cdd4` 从 858 降到 430，剩下的是 Off，仍是 430 个。选中卡片的边仍是 430 个 `#1a8f8a`（整窗 433），底色仍是 10098 个 `#e0edf9`。顶边 y=179 上，Manual 的 x=613–780 是 168 个 `#9aa4ae`，Off 的 x=805–973 仍是 169 个 `#c5cdd4`，选中的 x=420–588 仍是 169 个 `#1a8f8a`。未设置调色板时，Manual 的 428 个从 `#cbcbcf` 变成 `#a9a9ae`，Off 仍是 430 个 `#cbcbcf`，选中边仍是 `#0485f7`。没有写入代理设置。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-proxy-hover/tide-before.png) · [Tide](linux-tide-proxy-hover/tide-after.png) · [未设置改之前](linux-tide-proxy-hover/native-before.png) · [未设置](linux-tide-proxy-hover/native-after.png)
+
+## 第三百零三步 · 浅色 Tide 的滚动条悬停
+
+场景：临时写入 160 行的 `replay-scroll.txt`，侧栏点 Changes，再点这一行。指针停在滑块上，没有拖动，也没有点状态字母或 Stage All。网页滑块悬停是 `--color-border-strong`。测完删除了这个文件。
+
+结果：滑块仍在 x=1189–1194、y=136–242。指针盖住 y=195–211，两边露出的像素是 513 个。Tide 改之前这 513 个是 `#b4bec6`，改之后全部是 `#9aa4ae`，整窗 `#b4bec6` 变成 0。未设置调色板时这 513 个从 `#b9b9bd` 变成 `#a9a9ae`，整窗 `#b9b9bd` 变成 0。`replay-scroll.txt` 已删除。回放仓库仍是 `eaeb70e`，状态仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。深色主题没有改。GPUI 格式检查、Clippy `-D warnings` 和 84 项测试通过。[Tide 改之前](linux-tide-scroll-hover/tide-before.png) · [Tide](linux-tide-scroll-hover/tide-after.png) · [未设置改之前](linux-tide-scroll-hover/native-before.png) · [未设置](linux-tide-scroll-hover/native-after.png)
