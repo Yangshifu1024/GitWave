@@ -1,5 +1,6 @@
 use super::{
-    SectionState, apply_listed_repos, linked_actions, same_checkout, usable_checkout_index,
+    SectionState, apply_listed_repos, linked_actions, same_checkout, title_label,
+    usable_checkout_index,
 };
 use gitwave_core::domain::workspace::{RepoRef, RepoStatus};
 
@@ -91,4 +92,19 @@ fn a_removed_checkout_copies_the_missing_status_and_leaves_other_rows() {
     assert_eq!(open[1].path, "/repo-wt");
     assert_eq!(open[2].status, RepoStatus::Active);
     assert_eq!(open[2].path, "/old");
+}
+
+#[test]
+fn the_branch_suffix_is_one_span_after_the_name() {
+    let (label, span) = title_label("(main)", None);
+    assert_eq!(label, "(main)");
+    assert!(span.is_none());
+    let (label, span) = title_label("功能", Some(""));
+    assert_eq!(label, "功能");
+    assert!(span.is_none());
+    let (label, span) = title_label("功能", Some("topic"));
+    assert_eq!(label, "功能 · topic");
+    let span = span.unwrap();
+    assert_eq!(span.start, "功能".len());
+    assert_eq!(&label[span.start..span.end], " · topic");
 }

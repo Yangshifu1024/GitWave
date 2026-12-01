@@ -329,6 +329,21 @@ impl Render for Panel {
     }
 }
 
+/// One label so `.truncate()` can ellipsize the whole line. The branch
+/// suffix is a highlight, not a second flex child.
+fn title_label(name: &str, branch: Option<&str>) -> (String, Option<std::ops::Range<usize>>) {
+    let Some(branch) = branch.filter(|branch| !branch.is_empty()) else {
+        return (name.to_owned(), None);
+    };
+    let mut label = String::with_capacity(name.len() + branch.len() + 3);
+    label.push_str(name);
+    let start = label.len();
+    label.push_str(" · ");
+    label.push_str(branch);
+    let end = label.len();
+    (label, Some(start..end))
+}
+
 fn row(index: usize, entry: &WorktreeInfo, busy: bool, cx: &mut Context<Panel>) -> Div {
     let name = entry.name.clone();
     let path = entry.path.clone();
@@ -348,22 +363,20 @@ fn row(index: usize, entry: &WorktreeInfo, busy: bool, cx: &mut Context<Panel>) 
                 .flex()
                 .flex_col()
                 .child({
-                    let branch_label = branch
-                        .filter(|branch| !branch.is_empty())
-                        .map(|branch| format!(" · {branch}"));
-                    div()
-                        .truncate()
-                        .text_size(px(13.))
-                        .flex()
-                        .child(name.clone())
-                        .when_some(branch_label, |title, branch| {
-                            title.child(
-                                div()
-                                    .text_color(rgb(crate::palette::text_muted()))
-                                    .font_weight(FontWeight::NORMAL)
-                                    .child(branch),
+                    let (label, branch_span) = title_label(name.as_str(), branch.as_deref());
+                    let text = StyledText::new(label).with_highlights(
+                        branch_span.filter(|span| !span.is_empty()).map(|span| {
+                            (
+                                span,
+                                HighlightStyle {
+                                    color: Some(rgb(crate::palette::text_muted()).into()),
+                                    font_weight: Some(FontWeight::NORMAL),
+                                    ..Default::default()
+                                },
                             )
-                        })
+                        }),
+                    );
+                    div().min_w_0().truncate().text_size(px(13.)).child(text)
                 })
                 .child(
                     div()
