@@ -2759,3 +2759,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History，工作区仍有未提交改动。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。右键图上的 seed，请求点 (275, 159)，再点 Reset 'main' to Here…，请求点 (371, 325)。点灰色 Cancel，请求点 (448, 468)。没有点红色 Reset — discard changes。
 
 结果：确认标题是 Reset "main" to eaeb70e?。说明是 Hard reset: the branch moves and uncommitted changes are discarded. This cannot be undone automatically — the reflog keeps a record.。点 Cancel 后对话框消失，详情仍是 seed。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main。`git log -1` 仍是 `eaeb70e seed`。`git reflog show HEAD` 仍是 3 条。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[重置确认](linux-history-reset-cancel/dialog.png) · [取消之后](linux-history-reset-cancel/after.png)
+
+## 第三百九十四步 · 取消检出 fetch-replay
+
+场景：回放仓库 `/tmp/gw-wt-repo` 打开时停在 History，工作区仍有未提交改动。点 Search commits，请求点 (1051, 95)，键入 seed，点结果行，请求点 (350, 429)。右键上面的 fetch-replay，请求点 (290, 131)，再点 Checkout Commit，请求点 (373, 257)。点 Cancel，请求点 (440, 459)。没有点红色 Discard，也没有点蓝色 Stash & switch。
+
+结果：确认标题是 Switch to 1f49f4e?。说明是 Working copy has 3 uncommitted files. Discard them, or stash, switch, and re-apply the stash on the new branch.。点 Cancel 后对话框消失。详情停在 fetch-replay，变更文件是 0。侧栏 main 仍标着 HEAD。`git rev-parse --abbrev-ref HEAD` 是 main，`git log -1` 仍是 `eaeb70e seed`。`git stash list` 为空。`.gitmodules` 仍是 80 字节，`.gitattributes` 仍是 0 字节。`git reflog show HEAD` 仍是 3 条。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。[检出确认](linux-history-checkout-cancel/dialog.png) · [取消之后](linux-history-checkout-cancel/after.png)
