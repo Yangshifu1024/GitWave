@@ -271,7 +271,16 @@ impl Explanation {
         let core = self.target.core.clone();
         let workspace = self.target.workspace.clone();
         let sha = self.sha.clone();
-        let prepared = cx.background_executor().spawn(async move {
+        // reqwest needs the process Tokio runtime. The GPUI worker has no reactor.
+        let runtime = match crate::native_runtime::runtime() {
+            Ok(runtime) => runtime,
+            Err(error) => {
+                self.pending = false;
+                self.error = Some(error.to_string());
+                return;
+            }
+        };
+        let response = runtime.spawn(async move {
             gitwave_core::application::use_cases::explain_commit(
                 &core,
                 workspace,
@@ -281,8 +290,17 @@ impl Explanation {
             .await
         });
         cx.spawn_in(window, async move |this, cx| {
-            let result = prepared.await;
-            _ = this.update(cx, |view, cx| view.deliver(generation, result, cx));
+            let result = response.await;
+            _ = this.update(cx, |view, cx| match result {
+                Ok(outcome) => view.deliver(generation, outcome, cx),
+                Err(error) => {
+                    if accept_explanation(view.generation, generation) {
+                        view.pending = false;
+                        view.error = Some(error.to_string());
+                        cx.notify();
+                    }
+                }
+            });
         })
         .detach();
     }
