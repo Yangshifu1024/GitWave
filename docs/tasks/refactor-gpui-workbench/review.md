@@ -3857,3 +3857,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 Changes。说明框还是空的。把「更新说明」、一个空行和「正文」贴进去。下面是 8 chars。打开 Commit type 列表，点 chore。没有点 Commit，没有按 Ctrl+Enter，没有点 Amend、Generate、Stage All 或 Unstage All。
 
 结果：第一行变成 `chore: 更新说明`，空行和「正文」还在。开头的中文不是英文字母，没有被当成原来的类型前缀切掉，也没有写成 `chore: chore:`。下拉框回到 Commit type (optional)。加上前缀之后满 10 个字符，字数提示不再出现。Commit 变成实心，没有点它。Amend 和 Generate 仍是浅色。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-commit-type-zh/typed.png`、`menu.png` 和 `replaced.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第五百七十七步 · 给还没进 HEAD 的文件看 Blame
+
+场景：Linux 上点 Changes，点已暂存的 `.gitmodules`。差异是单列，标题是 STAGED +3 -0，三行新增是 `[submodule "vendor/replay"]`、`path = vendor/replay`、`url = file:///tmp/gw-sub-src`。点标题上的 Blame。再点 Back to diff。没有点 Unstage、Stage All、Unstage All 或 Commit。
+
+结果：Blame 没有列出行。红字是 `unknown error: git: the path '.gitmodules' does not exist in the given tree; class=Tree (14); code=NotFound (-3)`。标题仍是 `.gitmodules`，右边是 Back to diff。点回去之后，单列差异和原来的三行新增都回来了。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。截图在 `linux-changes-blame/diff.png`、`blame.png` 和 `returned.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
