@@ -4558,3 +4558,13 @@ Linux `make check`、GPUI 构建、格式检查、Clippy 和 129 项 GPUI 测试
 在 `18f9e416` 的 Linux 环境复跑了 4 项原生菜单构造测试和 4 项 SSH Keys 状态测试，全部通过。交接文档增加两端的回放起点和核对项，涵盖 Windows UAC 的拒绝、接受及服务未就绪，以及 macOS 输入焦点、菜单派发、窗口列表和退出确认。两项仍待各自系统的桌面对照。[回放步骤](handoff.md#f1-实机回放)
 
 Linux `make check` 通过。
+
+## 第六百八十九步 · Linux WebView 偏好迁移
+
+D1 的 Linux 桌面回放从已发布的 Tauri v0.12.2 开始。在隔离档案里选择 Atlas，再预置外观与刷新等测试值。已发布版启动后没有生成迁移文件。带导出功能的 Tauri 过渡构建读取同一 WebView 档案，导出 12 项允许的偏好并排除测试夹带的键。过渡构建使用独立临时文件发布导出。旧临时路径链接到测试用稳定版数据库时，导出成功且 SQLite 完整性检查通过。Unix 文件身份检查使用元数据，保留 SQLite 已持有的文件锁。[已发布版](linux-webview-preference-migration/legacy-atlas.png) · [Tauri 过渡构建](linux-webview-preference-migration/tauri-export.png)
+
+GPUI 使用稳定版目录的 SQLite 副本启动，显示 Atlas 的 History 和深色 Tide。预览库记录外部编辑器、分栏、字号、自动刷新和自动更新值。切换到 Beacon 后保留旧导出，重启仍进入 Beacon。稳定版数据库、原始副本与导出文件在 GPUI 测试期间的校验值保持一致。[恢复 Atlas](linux-webview-preference-migration/gpui-imported-history.png) · [重启保留 Beacon](linux-webview-preference-migration/gpui-kept-new-selection.png) · [回放结果](linux-webview-preference-migration/result.json)
+
+Windows、macOS 使用各自系统数据目录的迁移仍待验收。F1 的 Windows UAC 和 macOS 菜单继续保留为实机待验收项。
+
+Linux `make check`、Tauri 过渡构建、GPUI 构建与 129 项 GPUI 测试通过。

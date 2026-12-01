@@ -1,0 +1,32 @@
+{
+  "desktop": "Linux X11",
+  "catalog": "SQLite backup of the isolated stable catalog",
+  "published_tauri_version": "v0.12.2",
+  "published_tauri_sha256": "8236e528d3cdb5d9371290d8c54ff7d09229418940a5da336b2c20cd13583521",
+  "exporting_tauri_sha256": "b4f6c0e20463c72f21e804aba8f610ef2cc514159add077285b8358bd072c22f",
+  "gpui_sha256": "8001a5a73461b17aedb95cf2289d31a8077557bfe7302c1414142a702b976486",
+  "published_tauri_left_no_export": true,
+  "exporting_tauri_read_original_webview_selection": true,
+  "bridge_omitted_unlisted_key": true,
+  "bridge_ignored_old_staging_path_alias": true,
+  "gpui_restored_workspace": "GPUI Replay",
+  "gpui_restored_repository": "Atlas",
+  "gpui_imported_dark_tide": true,
+  "gpui_imported_refresh_and_update_settings": true,
+  "later_gpui_selection_survived_reimport_and_restart": true,
+  "stable_catalog_fixture_and_export_unchanged": true,
+  "allowlisted_keys_verified": [
+    "gitwave-auto-refresh",
+    "gitwave-auto-refresh-interval",
+    "gitwave-auto-update",
+    "gitwave-font-sans-size",
+    "gitwave-palette",
+    "gitwave-theme",
+    "gitwave.aiLanguage",
+    "gitwave.externalTool.editor",
+    "gitwave.language",
+    "gitwave.lastActiveRepoId",
+    "gitwave.lastActiveWorkspaceId",
+    "gitwave.split.history-details"
+  ]
+}

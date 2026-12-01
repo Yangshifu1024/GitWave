@@ -68,6 +68,8 @@ src-gpui/target/package/GitWave-GPUI-Preview-0.12.2-gpui1-x86_64.AppImage
 cargo +stable run --locked --manifest-path src-gpui/Cargo.toml -- /path/to/replay.db
 ```
 
+要迁移旧 WebView 的界面偏好，先在同一系统账号下启动含导出功能的 Tauri 过渡构建，再启动 GPUI。过渡构建启动时按允许列表写入 `GitWave-GPUI-Preview/webview-preferences.json`。GPUI 首次读到导出时会补齐缺失项，之后保留已在 GPUI 保存的选择。已发布的 Tauri v0.12.2 需要通过过渡构建导出，工作区目录仍按上面的 SQLite 副本步骤提供。
+
 打开仓库后，侧栏的 Repo health 可用鼠标、Enter 或 Space 展开，查看当前仓库的未推送提交、冲突残留、变更文件、陈旧分支、大文件、分支和标签数量。底栏显示当前分支，Operation history 可打开本次会话的操作记录。
 
 Changes 的提交编辑区支持多行消息、Commit 类型和拖动分隔条。草稿在当前会话按仓库保留。暂存文件并输入消息后，可点击 Commit 或在编辑器内按 Ctrl+Enter 或 Cmd+Enter。提交失败时可继续编辑草稿，提交成功后可以在 History 定位新提交。

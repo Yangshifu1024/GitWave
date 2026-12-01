@@ -14,6 +14,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+use tempfile::NamedTempFile;
 
 const WORKSPACE: &str = "gitwave.lastActiveWorkspaceId";
 const REPOSITORY: &str = "gitwave.lastActiveRepoId";
@@ -119,24 +120,24 @@ where
     V: AsRef<str>,
 {
     reject_protected_destination(destination, stable_directory)?;
-    let parent = destination.parent().ok_or_else(|| {
-        AppError::unknown(
-            PREFERENCES_EXPORT_WRITE_FAILED,
-            "The preference export has no directory",
-        )
-    })?;
+    let (parent, filename) = destination
+        .parent()
+        .zip(destination.file_name())
+        .ok_or_else(|| {
+            AppError::unknown(
+                PREFERENCES_EXPORT_WRITE_FAILED,
+                "The preference export has no directory or filename",
+            )
+        })?;
     fs::create_dir_all(parent).map_err(write_error)?;
-    reject_protected_destination(destination, stable_directory)?;
-    let bytes = serde_json::to_vec_pretty(&migration_document(entries)).map_err(write_error)?;
-    let temporary = parent.join(".webview-preferences.json.tmp");
-    if temporary
-        .symlink_metadata()
-        .is_ok_and(|meta| meta.file_type().is_symlink())
-    {
-        return Err(protected("The preference export temporary file is a link"));
-    }
-    fs::write(&temporary, bytes).map_err(write_error)?;
-    fs::rename(&temporary, destination).map_err(write_error)?;
+    let parent = parent.canonicalize().map_err(write_error)?;
+    let publication = parent.join(filename);
+    reject_protected_destination(&publication, stable_directory)?;
+    let mut temporary = NamedTempFile::new_in(parent).map_err(write_error)?;
+    serde_json::to_writer_pretty(temporary.as_file_mut(), &migration_document(entries))
+        .map_err(write_error)?;
+    reject_protected_destination(&publication, stable_directory)?;
+    temporary.persist(publication).map_err(write_error)?;
     Ok(destination.to_path_buf())
 }
 
@@ -190,9 +191,19 @@ fn existing_ancestor(path: &Path) -> Option<&Path> {
     }
 }
 
+#[cfg(unix)]
 fn same_file(left: &Path, right: &Path) -> bool {
-    // `same_file` uses the stable file identity on Windows. The std
-    // `volume_serial_number` and `file_index` methods are still unstable.
+    use std::os::unix::fs::MetadataExt;
+
+    // Opening and closing a separate descriptor can drop SQLite's process locks.
+    let (Ok(left), Ok(right)) = (fs::metadata(left), fs::metadata(right)) else {
+        return false;
+    };
+    (left.dev(), left.ino()) == (right.dev(), right.ino())
+}
+
+#[cfg(not(unix))]
+fn same_file(left: &Path, right: &Path) -> bool {
     same_file::is_same_file(left, right).unwrap_or(false)
 }
 
@@ -245,7 +256,11 @@ mod tests {
         fs::create_dir(&stable).unwrap();
         let state = stable.join("state.db");
         fs::write(&state, b"stable-bytes").unwrap();
-        let destination = root.path().join("preview").join("webview-preferences.json");
+        let preview = root.path().join("preview");
+        fs::create_dir(&preview).unwrap();
+        let old_staging_path = preview.join(".webview-preferences.json.tmp");
+        fs::hard_link(&state, &old_staging_path).unwrap();
+        let destination = preview.join("webview-preferences.json");
         write_migration_document(
             &destination,
             &stable,
@@ -262,6 +277,7 @@ mod tests {
         assert_eq!(saved[WORKSPACE], "current");
         assert!(saved.get(REPOSITORY).is_none());
         assert_eq!(fs::read(&state).unwrap(), b"stable-bytes");
+        assert_eq!(fs::read(&old_staging_path).unwrap(), b"stable-bytes");
     }
 
     #[test]
