@@ -756,26 +756,32 @@ fn submodule_row(
                     );
                 }),
             ))
-            .child(text_button(
-                ("submodule-deinit", index),
-                locale::submodule("actions", "deinit"),
-                "git submodule deinit",
-                !busy,
-                cx.listener(move |panel, _, window, cx| {
-                    panel.confirm_deinit(deinit.clone(), window, cx);
-                }),
-            ))
+            .child(
+                text_button(
+                    ("submodule-deinit", index),
+                    locale::submodule("actions", "deinit"),
+                    "git submodule deinit",
+                    !busy,
+                    cx.listener(move |panel, _, window, cx| {
+                        panel.confirm_deinit(deinit.clone(), window, cx);
+                    }),
+                )
+                .text_color(rgb(crate::palette::text_muted())),
+            )
         })
 }
 
 fn add_button(busy: bool, cx: &mut Context<Panel>) -> Div {
-    div().px_2().child(text_button(
-        ("submodule-add", 0usize),
-        locale::submodule("add", "button"),
-        locale::submodule("add", "button"),
-        !busy,
-        cx.listener(|panel, _, window, cx| panel.begin_add(window, cx)),
-    ))
+    div().px_2().child(
+        text_button(
+            ("submodule-add", 0usize),
+            locale::submodule("add", "button"),
+            locale::submodule("add", "button"),
+            !busy,
+            cx.listener(|panel, _, window, cx| panel.begin_add(window, cx)),
+        )
+        .text_color(rgb(crate::palette::text_muted())),
+    )
 }
 
 fn add_form(
