@@ -4043,3 +4043,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Linux 上点 History，先点 `seed`，请求点 (280, 149)。再点 Search commits，请求点 (1051, 95)。键入 `1f49f4e`。结果出来后按 Tab，再按 Enter。没有点结果行。
 
 结果：搜索框里是 1f49f4e。结果行是 1f49f4e fetch-replay。下面写着 Searched 2 of 2 commits。按键之前历史选中的是 seed，蓝色从 y119 到 y146，详情是 README.md。Enter 之后对话框关掉，选中改到 fetch-replay，蓝色从 y91 到 y118。详情标题是 fetch-replay，变更文件是 0，差异写着 No file changes in this commit。侧栏 main 仍标着 HEAD。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。截图在 `linux-history-search-sha/before.png`、`open.png`、`typed.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
+
+## 第六百零八步 · 用键盘从路径历史定位回 seed
+
+场景：Linux 上点 History，点 `seed`，请求点 (280, 149)。再点 Path history，请求点 (600, 392)。列表出来后按 Tab，再按 Enter。没有点那一行，也没有按 Escape。
+
+结果：对话框标题是 Path history。说明是 Exact path along first parents from this commit. Earlier names are separate. README.md。下面一行是 eaeb70e seed。Enter 之后对话框消失。历史仍选中 seed，蓝色从 y119 到 y146。详情仍是 README.md，新增行是 seed。侧栏 main 仍标着 HEAD。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。本地分支仍是三条。HEAD 的 reflog 第一条仍是 `eaeb70e`。状态仍是原来的三行，stash 是空的。没有 `.gitignore`。`git tag` 仍是空的。截图在 `linux-path-history-key/before.png`、`dialog.png` 和 `after.png`。没有点 Check for updates，没有改仓库文件，没有回复 Bugbot。
