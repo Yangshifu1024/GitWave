@@ -30,6 +30,16 @@ pub fn icon(name: &str, size: f32) -> impl IntoElement + use<> {
         .text_color(rgb(crate::palette::text_secondary()))
 }
 
+/// File-tree marks inherit the row color on the web. The shared helper
+/// always paints secondary, so these set primary themselves.
+fn tree_icon(name: &str, size: f32) -> impl IntoElement + use<> {
+    svg()
+        .path(format!("icons/{name}.svg"))
+        .size(px(size))
+        .flex_none()
+        .text_color(rgb(crate::palette::text_primary()))
+}
+
 // HTML uses the document's LTR paragraph direction even when a subject begins
 // with Arabic or Hebrew. GPUI derives that direction from the first strong
 // character. The mark is only for shaping the visible, single-line label.
@@ -880,7 +890,7 @@ impl History {
                         .border_color(rgb(crate::palette::accent()))
                 })
                 .when(folder, |d| {
-                    d.child(icon(
+                    d.child(tree_icon(
                         if self.expanded.contains(&path) {
                             "chevron-down"
                         } else {
@@ -892,7 +902,7 @@ impl History {
                 .child(
                     div()
                         .when(!folder, |d| d.ml(px(18.)))
-                        .child(icon(if folder { "folder" } else { "file" }, 14.)),
+                        .child(tree_icon(if folder { "folder" } else { "file" }, 14.)),
                 )
                 .child(
                     div()
@@ -951,7 +961,7 @@ impl History {
                         .rounded(px(4.))
                         .hover(|d| d.bg(rgb(crate::palette::secondary())))
                         .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())))
-                        .child(icon(symbol, 14.))
+                        .child(tree_icon(symbol, 14.))
                         .on_click(cx.listener(move |v, _, _, cx| {
                             if expand {
                                 v.expanded = v
