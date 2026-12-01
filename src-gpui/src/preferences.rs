@@ -2,7 +2,12 @@
 use crate::{data, external_tool_picker::Kind as ExternalTool, split::Divider};
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension};
-use std::{collections::HashMap, path::Path, sync::mpsc, thread};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+    sync::mpsc,
+    thread,
+};
 
 enum Change {
     Split(Divider, f32),
@@ -35,6 +40,8 @@ pub struct Preferences {
     last_repos: HashMap<String, Option<String>>,
     external_tools: HashMap<ExternalTool, String>,
     appearance: HashMap<String, String>,
+    /// Keys the user cleared. A later WebView export must not fill them again.
+    appearance_cleared: HashSet<String>,
     selection_owned: bool,
     writer: Option<Writer>,
 }
@@ -63,7 +70,8 @@ impl Preferences {
                  VALUES (1, (SELECT workspace FROM workspace_history ORDER BY visit DESC LIMIT 1));
              CREATE TABLE IF NOT EXISTS external_tools(kind TEXT PRIMARY KEY, tool TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS preference_flags(name TEXT PRIMARY KEY, value INTEGER NOT NULL);
-             CREATE TABLE IF NOT EXISTS appearance(name TEXT PRIMARY KEY, value TEXT NOT NULL);",
+             CREATE TABLE IF NOT EXISTS appearance(name TEXT PRIMARY KEY, value TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS appearance_cleared(name TEXT PRIMARY KEY);",
         )?;
         let mut prefs = Self::default();
         {
@@ -122,6 +130,16 @@ impl Preferences {
                     .insert(row.get::<_, String>(0)?, row.get(1)?);
             }
         }
+        {
+            let mut query = db.prepare("SELECT name FROM appearance_cleared")?;
+            let mut rows = query.query([])?;
+            while let Some(row) = rows.next()? {
+                let name: String = row.get(0)?;
+                if !prefs.appearance.contains_key(&name) {
+                    prefs.appearance_cleared.insert(name);
+                }
+            }
+        }
 
         let (sender, changes) = mpsc::channel();
         let worker = thread::Builder::new()
@@ -162,16 +180,28 @@ impl Preferences {
                                 if let Err(error) = db.execute(
                                     "INSERT INTO appearance(name,value) VALUES(?1,?2)
                                  ON CONFLICT(name) DO UPDATE SET value=excluded.value",
-                                    (name, value),
+                                    (&name, value),
                                 ) {
                                     eprintln!("Save preview appearance: {error}");
+                                }
+                                if let Err(error) = db.execute(
+                                    "DELETE FROM appearance_cleared WHERE name=?1",
+                                    (&name,),
+                                ) {
+                                    eprintln!("Drop cleared appearance: {error}");
                                 }
                             }
                             Change::ForgetAppearance(name) => {
                                 if let Err(error) =
-                                    db.execute("DELETE FROM appearance WHERE name=?1", (name,))
+                                    db.execute("DELETE FROM appearance WHERE name=?1", (&name,))
                                 {
                                     eprintln!("Clear preview appearance: {error}");
+                                }
+                                if let Err(error) = db.execute(
+                                    "INSERT OR IGNORE INTO appearance_cleared(name) VALUES(?1)",
+                                    (&name,),
+                                ) {
+                                    eprintln!("Remember cleared appearance: {error}");
                                 }
                             }
                         }
@@ -293,6 +323,7 @@ impl Preferences {
         if self.appearance.remove(name).is_none() {
             return;
         }
+        self.appearance_cleared.insert(name.to_owned());
         self.send(Change::ForgetAppearance(name.to_owned()));
     }
 
@@ -304,6 +335,7 @@ impl Preferences {
     }
 
     fn remember_appearance(&mut self, name: &str, value: String) {
+        self.appearance_cleared.remove(name);
         if self.appearance(name) == Some(&value) {
             return;
         }
@@ -335,7 +367,8 @@ impl Preferences {
     }
 
     /// Fill missing preview settings from an exported WebView `localStorage` object.
-    /// A value the preview already has stays. Once a workspace selection has been
+    /// A value the preview already has stays. A key the user cleared stays empty,
+    /// even when this export still contains it. Once a workspace selection has been
     /// stored or cleared, a later export cannot replace that repository or restore
     /// the cleared workspace. Keys outside the allowlist are ignored.
     pub(crate) fn import_webview_json(&mut self, text: &str) -> Result<WebviewImport> {
@@ -418,7 +451,7 @@ impl Preferences {
                 report.skipped += 1;
                 continue;
             };
-            if self.appearance.contains_key(key) {
+            if self.appearance.contains_key(key) || self.appearance_cleared.contains(key) {
                 report.kept += 1;
             } else {
                 self.remember_appearance(key, value);
@@ -1042,5 +1075,57 @@ mod tests {
             reopened.appearance("gitwave-font-sans"),
             Some("Ubuntu Mono")
         );
+    }
+
+    #[test]
+    fn a_cleared_font_is_not_restored_from_the_webview_export() {
+        let root = tempfile::tempdir().unwrap();
+        let catalog = root.path().join("catalog.db");
+        std::fs::File::create(&catalog).unwrap();
+        let layout = root.path().join("layout.db");
+        let export = r#"{
+            "gitwave-font-sans-size": "18",
+            "gitwave-font-mono": "Menlo"
+        }"#;
+        let mut prefs = Preferences::open(&layout, &catalog, None).unwrap();
+        let first = prefs.import_webview_json(export).unwrap();
+        assert_eq!(first.applied, 2);
+        assert_eq!(prefs.appearance("gitwave-font-sans-size"), Some("18"));
+        prefs.write_font("gitwave-font-sans-size", "");
+        assert!(prefs.appearance("gitwave-font-sans-size").is_none());
+        let again = prefs.import_webview_json(export).unwrap();
+        assert_eq!(again.applied, 0);
+        assert!(prefs.appearance("gitwave-font-sans-size").is_none());
+        assert_eq!(prefs.appearance("gitwave-font-mono"), Some("Menlo"));
+        drop(prefs);
+
+        let mut reopened = Preferences::open(&layout, &catalog, None).unwrap();
+        assert!(reopened.appearance("gitwave-font-sans-size").is_none());
+        let third = reopened.import_webview_json(export).unwrap();
+        assert_eq!(third.applied, 0);
+        assert!(reopened.appearance("gitwave-font-sans-size").is_none());
+        assert_eq!(reopened.appearance("gitwave-font-mono"), Some("Menlo"));
+        let sans = reopened
+            .import_webview_json(r#"{"gitwave-font-sans":"Inter"}"#)
+            .unwrap();
+        assert_eq!(sans.applied, 1);
+        assert_eq!(reopened.appearance("gitwave-font-sans"), Some("Inter"));
+        reopened.write_font("gitwave-font-sans-size", "14");
+        assert_eq!(reopened.appearance("gitwave-font-sans-size"), Some("14"));
+        drop(reopened);
+
+        let cleared: i64 = rusqlite::Connection::open(&layout)
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM appearance_cleared WHERE name = 'gitwave-font-sans-size'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(cleared, 0);
+        let mut restored = Preferences::open(&layout, &catalog, None).unwrap();
+        let kept = restored.import_webview_json(export).unwrap();
+        assert_eq!(kept.applied, 0);
+        assert_eq!(restored.appearance("gitwave-font-sans-size"), Some("14"));
     }
 }

@@ -3503,3 +3503,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：原版等宽字号默认 12，范围 10–20，按 `size/12` 缩放带有等宽字号的文字。GPUI 把字体名和字号排在同一行，避免字号框被对话框裁掉。Linux 上打开 Settings → Appearance，在 Mono font 右侧的 Size 里键入 20 并回车，关掉对话框，再打开并清空。没有点 Check for updates。
 
 结果：`gitwave-font-mono-size=20`。History 短 SHA 的字形从 6px 变成 10px，正好是 20/12。清空后这一行消失，字形回到 6px。界面字号那一行没有被改到。截图在 `linux-fonts/mono-size-field.png`、`mono-size-20.png` 和 `mono-size-cleared.png`。工作区档案仍是 `{"prompt_templates":{}}`，仓库覆盖仍是 NULL。回放仓库 HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`，状态仍是原来的三行。没有回复 Bugbot。
+
+## 第五百一十八步 · 清空的字体不会被旧的 WebView 导出写回
+
+场景：空的字体或字号会删掉 `appearance` 里的那一行。下次启动仍会读 `webview-preferences.json`，缺的键会被当成从没设置过，再把导出里的旧值抄回来。
+
+结果：清空时把键记进 `appearance_cleared`。同一份导出再导入，已清空的 `gitwave-font-sans-size` 仍是空的，没清过的 `gitwave-font-mono` 留在原来的值。关掉数据库再打开，导入仍然不写回。从没设置过的 `gitwave-font-sans` 仍会补上。之后重新写入 14，清空标记被删掉，再导入也不会覆盖 14。单测 `a_cleared_font_is_not_restored_from_the_webview_export` 通过。没有点 Check for updates，没有改回放仓库，也没有回复 Bugbot。
