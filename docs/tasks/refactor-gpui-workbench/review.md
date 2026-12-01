@@ -2555,3 +2555,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：回放仓库 `/tmp/gw-wt-repo` 已打开。`.gitattributes` 是 0 字节的未跟踪文件。点 Changes，请求点 (60, 138)。再点 `.gitattributes`，请求点 (310, 172)。没有点 Stage、Stage All 或 Unstage All。
 
 结果：这一行被选中，Unstaged 标题旁多出 Stage。右侧标题是 `.gitattributes`，标记 UNSTAGED +0 -0，下面没有新增行。文件仍是 0 字节。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。暂存统计仍是 `.gitmodules` 增加 3 行、`vendor/replay` 增加 1 行。[未暂存差异](linux-changes-attrs/diff.png)
+
+## 第三百六十步 · 查看已暂存的子模块 gitlink
+
+场景：回放仓库 `/tmp/gw-wt-repo` 已打开。`vendor/replay` 在索引里是新的 gitlink，模式 160000，指向 `e0ded9d`。点 Changes，请求点 (60, 138)。再点 `vendor/replay`，请求点 (320, 400)。没有点 Unstage 或 Unstage All。
+
+结果：这一行被选中，Staged 标题旁多出 Unstage。右侧标题是 `vendor/replay`，标记 STAGED +1 -0。区块是 `@@ -0,0 +1,1 @@`。新增行是 `Subproject commit e0ded9d0eabb07dd7628cd4dc95a74e4cfef478e`，和 `git diff --cached -- vendor/replay` 一致。HEAD 仍是 `eaeb70e`，最近提交仍是 seed。`git status` 仍是 `A .gitmodules`、`A vendor/replay`、`?? .gitattributes`。暂存统计仍是 `.gitmodules` 增加 3 行、`vendor/replay` 增加 1 行。[gitlink 差异](linux-changes-gitlink/diff.png)
