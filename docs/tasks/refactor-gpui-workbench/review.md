@@ -3437,3 +3437,9 @@ GPUI 格式检查、Clippy `-D warnings` 和 77 项测试通过。新增两项�
 场景：Bugbot 在 `8fee3b7` 上指出 `refresh_key_status` 回来时不看当前选择。较慢的上一次查询，或清除开始之前发出的查询，会把 `ai_has_key` 和占位符写到另一个服务商上，或者在清除成功后又把 Clear 按钮放回来。查询本身不占用保存中的状态，所以页面仍可换服务商。
 
 结果：每次查询和每次清除都把代号加一。结果只在代号仍是这一次、并且当前选择仍是被查询的云服务商时写回。换到 Ollama、未配置或另一个云服务商会先清掉 Clear 按钮和保留占位符。清除完成后若选择已经换过，不再改界面，关闭请求仍按这次清除是否成功处理。单测覆盖同一次命中、较新代号、另一个云服务商、Ollama 和未配置。没有在桌面改回放档案，也没有回复 Bugbot。
+
+## 第五百零七步 · 离线开关可以保存再清掉
+
+场景：AI provider 页上的 Offline mode 之前只在单测里跟着服务商一起写入，桌面没有单独点过。Linux 上打开 Settings → AI provider，滚到这个开关，勾上后点 Save。没有改主服务商，没有点 Add fallback，也没有输入密钥。然后再取消勾选并保存。
+
+结果：勾上后圆点变成蓝色，档案里 `ai_offline` 是 true，`ai_provider` 仍是 null。取消勾选后圆点是空的，再保存 `ai_offline` 是 false，服务商仍是空。截图在 `linux-ai-offline/checked.png`、`saved.png`、`cleared.png`。测完把 Replay 的 `settings_json` 写回 `{"prompt_templates":{}}`。回放仓库 HEAD 仍是 `eaeb70e`，`origin/main` 仍是 `1f49f4e`。没有回复 Bugbot。
