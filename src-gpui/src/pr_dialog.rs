@@ -6,10 +6,8 @@ use gitwave_core::infrastructure::github_pr::{self, Target};
 use gpui_kit::{
     assets::IconName,
     component::{
-        Icon, Sizable, WindowExt,
-        button::ButtonVariants,
+        WindowExt,
         input::{Input, InputEvent, InputState, Textarea, TextareaState},
-        menu::{DropdownMenu, PopupMenuItem},
     },
     prelude::*,
     *,
@@ -79,59 +77,48 @@ fn workspace_edit_item(enabled: bool) -> MenuItem {
 pub(crate) fn menu(
     focus: &FocusHandle,
     availability: MenuAvailability,
+    window: &mut Window,
+    cx: &mut App,
 ) -> impl IntoElement + use<> {
-    let focus = focus.clone();
-    application_menu::title_button(
+    application_menu::popup(
         "branch-application-menu",
         locale::menu("menus.branch"),
-        &focus,
-    )
-    .ghost()
-    .dropdown_menu(move |menu, _, _| {
-        menu.action_context(focus.clone())
-            .item(branch_popup(
+        focus,
+        window,
+        cx,
+        move |menu| {
+            menu.item(application_menu::item(
                 locale::menu("branch.new.label"),
                 IconName::GitBranch,
                 NewBranch,
                 availability.new_branch,
             ))
-            .item(branch_popup(
+            .item(application_menu::item(
                 locale::menu("branch.pull.label"),
                 IconName::ArrowDown,
                 PullBranch,
                 availability.sync,
             ))
-            .item(branch_popup(
+            .item(application_menu::item(
                 locale::menu("branch.push.label"),
                 IconName::ArrowUp,
                 PushBranch,
                 availability.sync,
             ))
-            .item(branch_popup(
+            .item(application_menu::item(
                 locale::ai_preview("pr"),
                 IconName::GitPullRequest,
                 OpenPrPreview,
                 availability.pr,
             ))
-            .item(branch_popup(
+            .item(application_menu::item(
                 locale::menu("branch.pr.label"),
                 IconName::GitPullRequest,
                 OpenPr,
                 availability.pr,
             ))
-    })
-}
-
-fn branch_popup(
-    label: &'static str,
-    icon: IconName,
-    action: impl Action,
-    enabled: bool,
-) -> PopupMenuItem {
-    PopupMenuItem::new(label)
-        .icon(Icon::new(icon).with_size(px(14.)))
-        .action(Box::new(action))
-        .disabled(!enabled)
+        },
+    )
 }
 
 pub(crate) fn from_new(owner: &Entity<Workbench>, window: &mut Window, cx: &mut App) {

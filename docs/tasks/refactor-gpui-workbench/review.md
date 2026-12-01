@@ -4698,3 +4698,11 @@ File 使用应用菜单的弹层、标题打开态和四个自定义行。菜单
 双端截图均可识别 Settings 行右侧的 `Ctrl+,`。点击 Settings、About，以及在菜单关闭后用 `Ctrl+,` 打开 General 均通过。英文和简体中文的 File 菜单均可用 Esc 关闭。Workspace 无选中项的禁用状态、切换后的 AI 入口及未保存时配置无写入通过回归检查。
 
 Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试通过。
+
+## 第七百零六步 · Branch 弹层与行高
+
+Branch 菜单复用应用菜单的外观、打开态和行布局。Linux X11 在默认浅色下，Tauri 和 GPUI 的英文填充左缘均为 x=218，简体中文均为 x=159。两种语言的填充区均在 y=40 至 y=247，五行图标的纵向像素范围一致。GPUI 的填充宽度在英文多 8 px、简体中文多 1 px，最长一项的文字宽度仍待对齐。截图左侧为 Tauri，右侧为 GPUI。[英文](linux-branch-menu-popup/en.png) · [简体中文](linux-branch-menu-popup/zh-CN.png) · [测量与回放](linux-branch-menu-popup/result.json)
+
+双端回放验证 detached HEAD 下五项操作均禁用，切回有分支的仓库后可打开本地 PR 提示词预览。取消后 HEAD、refs 和 Workspace 设置均保持原值。File 的宽高和分隔线差异继续保留在 U1，使用 Kit 原生分隔项以保持键盘跳过和点击语义。[File 差异](review.md#第七百零五步--file-弹层外观与窗口边界)
+
+Linux `make check`、GPUI 构建、格式检查、Clippy 和 130 项 GPUI 测试通过。

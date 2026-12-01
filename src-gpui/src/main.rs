@@ -830,7 +830,12 @@ impl Render for Workbench {
                                 window,
                                 cx,
                             ))
-                            .child(pr_dialog::menu(&self.branch_action_focus, branch_menu))
+                            .child(pr_dialog::menu(
+                                &self.branch_action_focus,
+                                branch_menu,
+                                window,
+                                cx,
+                            ))
                         }),
                 )
             })
