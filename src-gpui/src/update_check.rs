@@ -3,6 +3,8 @@
 use crate::appimage_update as native_update;
 #[cfg(target_os = "macos")]
 use crate::macos_update as native_update;
+#[cfg(target_os = "windows")]
+use crate::windows_update as native_update;
 use crate::{Workbench, about, locale, native_runtime, ui};
 use anyhow::{Context as _, Result, ensure};
 use gitwave_core::{
@@ -36,7 +38,7 @@ pub(crate) enum Status {
 pub(crate) struct Release {
     pub version: Version,
     notes: Option<String>,
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     native_update: Option<native_update::Update>,
 }
 
@@ -48,17 +50,22 @@ pub(crate) struct State {
     preference_write: Option<Task<()>>,
     pub status: Status,
     prompt_pending: bool,
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     native_install: NativeInstall,
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+type InstalledUpdate = std::path::PathBuf;
+#[cfg(target_os = "windows")]
+type InstalledUpdate = native_update::StagedUpdate;
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 #[derive(Default)]
 enum NativeInstall {
     #[default]
     Idle,
     Installing,
-    Installed(std::path::PathBuf),
+    Installed(InstalledUpdate),
     Failed(String),
 }
 
@@ -111,7 +118,7 @@ impl State {
             preference_write: None,
             status: Status::Idle,
             prompt_pending: false,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
             native_install: NativeInstall::Idle,
         }
     }
@@ -213,16 +220,16 @@ pub(crate) fn present_available(updates: &Entity<State>, window: &mut Window, cx
     updates.update(cx, |state, _| state.prompt_pending = false);
     let later_focus = cx.focus_handle();
     let view = cx.new(|_cx| {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
         _cx.observe(updates, |_, _, cx| cx.notify()).detach();
         UpdatePrompt {
             release,
             later_focus: later_focus.clone(),
             opening_link: false,
             link_error: None,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
             updates: updates.clone(),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
             install_target: native_update::running_path(),
         }
     });
@@ -253,14 +260,14 @@ struct UpdatePrompt {
     later_focus: FocusHandle,
     opening_link: bool,
     link_error: Option<String>,
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     updates: Entity<State>,
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     install_target: Option<std::path::PathBuf>,
 }
 
 impl UpdatePrompt {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     fn install_update(&mut self, cx: &mut Context<Self>) {
         let (Some(update), Some(path)) = (
             self.release.native_update.clone(),
@@ -299,19 +306,56 @@ impl UpdatePrompt {
         });
     }
 
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn restart_after_update(&mut self, cx: &mut Context<Self>) {
+        if let NativeInstall::Installed(path) = &self.updates.read(cx).native_install {
+            let path = path.clone();
+            cx.set_restart_path(path);
+            cx.restart();
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn restart_after_update(&mut self, cx: &mut Context<Self>) {
+        self.updates.update(cx, |state, cx| {
+            let previous = std::mem::take(&mut state.native_install);
+            let NativeInstall::Installed(installer) = previous else {
+                state.native_install = previous;
+                return;
+            };
+            state.native_install = NativeInstall::Installing;
+            cx.notify();
+            let launch = cx
+                .background_executor()
+                .spawn(async move { installer.launch_after_exit() });
+            cx.spawn(async move |state, cx| {
+                let result = launch.await;
+                _ = state.update(cx, |state, cx| match result {
+                    Ok(()) => cx.quit(),
+                    Err(error) => {
+                        state.native_install = NativeInstall::Failed(format!("{error:#}"));
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        });
+    }
+
     fn primary_action(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let text = locale::updater;
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
         {
             let install = &self.updates.read(cx).native_install;
-            if let NativeInstall::Installed(path) = install {
-                let path = path.clone();
+            if matches!(install, NativeInstall::Installed(_)) {
                 return ui::primary(
                     cx,
-                    ui::button(cx, text("actions.restartNow"), true, move |_, _, cx| {
-                        cx.set_restart_path(path.clone());
-                        cx.restart();
-                    }),
+                    ui::button(
+                        cx,
+                        text("actions.restartNow"),
+                        true,
+                        cx.listener(|view, _, _, cx| view.restart_after_update(cx)),
+                    ),
                 );
             }
             if self.install_target.is_some() && self.release.native_update.is_some() {
@@ -376,13 +420,13 @@ impl Render for UpdatePrompt {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let text = locale::updater;
         let current = about::version_label().trim_start_matches('v');
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
         let install_feedback = match &self.updates.read(cx).native_install {
             NativeInstall::Installed(_) => Some(text("restartToApply").to_owned()),
             NativeInstall::Failed(error) => Some(error.clone()),
             _ => None,
         };
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
         let install_feedback = None::<String>;
         #[cfg(target_os = "linux")]
         let show_package_note = self.install_target.is_none();
@@ -512,7 +556,7 @@ fn compare_manifest(manifest: &[u8], installed: &Version) -> Result<Option<Relea
         .filter(|notes| !notes.is_empty())
         .map(|notes| notes[..notes.floor_char_boundary(MAX_NOTES_BYTES)].to_owned());
     Ok(Some(Release {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
         native_update: native_update::Update::from_manifest(&manifest, &available),
         version: available,
         notes,
@@ -542,7 +586,7 @@ mod tests {
             Some(super::Release {
                 version: Version::parse("0.12.3").unwrap(),
                 notes: None,
-                #[cfg(any(target_os = "linux", target_os = "macos"))]
+                #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
                 native_update: None,
             })
         );

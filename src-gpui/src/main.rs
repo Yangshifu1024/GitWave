@@ -60,7 +60,7 @@ mod repository_relink;
 mod revisions;
 mod search;
 mod settings;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 mod signed_update;
 mod split;
 mod ssh_keys;
@@ -74,6 +74,8 @@ mod tag_manager;
 mod tag_panel;
 mod ui;
 mod update_check;
+#[cfg(target_os = "windows")]
+mod windows_update;
 mod workspace_edit;
 mod workspace_menu;
 mod workspace_transfer;

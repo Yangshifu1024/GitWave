@@ -52,7 +52,7 @@ Linux 已核对四个应用菜单的悬停切换、Escape 焦点恢复和外部�
 | P1 | 核对 GitHub Actions 产物 | 已通过。候选 `e3b15261` 的 Ubuntu、`macos-latest` 和 Windows 同轮成功。Ubuntu 的 DEB 和 AppImage 归档 SHA-256 与 GitHub 元数据一致，均在隔离 X11 中启动并通过 SQLite 完整性检查。macOS 和 Windows 安装包分别纳入 P3 和 P4。[候选 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46732902166) |
 | P2 | Linux 分发与签名更新 | 已通过。AMD64、arm64 的 DEB 和 AppImage 构建及启动已验证。AppImage 应用内下载、整包替换、失败回放及界面重启通过本地 HTTPS 验收。DEB、RPM 的手动更新提示及发行页入口通过。AMD64 候选的正式发行签名、公钥验签、更新条目和隔离启动已复核。稳定更新源留在切换阶段接入。[arm64 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46771046777) · [签名 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46774796557) |
 | P3 | macOS 发行验收 | 候选验收通过。`d97ad15a` 的 Apple Silicon `.app`、`.dmg` 完成签名、公证、Gatekeeper 和挂载校验。原生清单选择、原子替换测试通过。签名 `.app.tar.gz` 已复验，清单、架构和 bundle 内容与安装包一致。实机安装、更新重启和功能核对由项目负责人最后验证。[候选 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46776657827) |
-| P4 | Windows 发行验收 | 已配置 Windows x64 NSIS 打包、每用户安装与卸载回放、预览档案隔离及 GitWave 发行签名。CI 新增两个不同安装版本的升级与回退测试，核对注册表、二进制和同一 SQLite 工作区。Windows 原生结果待验证，实机安装与兼容验收由项目负责人执行。 |
+| P4 | Windows 发行验收 | 已配置 Windows x64 NSIS 打包、每用户安装与卸载回放、预览档案隔离及 GitWave 发行签名。CI 验证两个不同版本的升级与回退。应用内更新使用签名 NSIS 安装器，退出后安装并重启。Windows 原生结果待验证，实机安装、更新与兼容验收由项目负责人执行。 |
 | V1 | 三平台性能与回归验收 | 在相同设备、夹具与缓存条件下比较冷启动、大 History、Diff、滚动和内存，汇总平台构建及回放证据。 |
 | C1 | 切换默认入口 | 功能、数据、界面与发行验收均通过后，切换默认入口，再清理 React、Vite 和 WebView 依赖。 |
 

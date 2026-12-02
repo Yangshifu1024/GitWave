@@ -5019,3 +5019,11 @@ Windows 打包任务先验证候选安装与卸载，再从同一源码构建一
 本地使用替代的安装进程和注册表夹具执行了 PowerShell 回放。真实 SQLite 数据通过三个阶段，版本配置恢复后逐字节一致。Windows 原生 NSIS 执行及升级回退仍待 CI。[首轮 NSIS CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46782098699)
 
 Linux `make check` 通过。
+
+## 第七百四十三步 · P4 接入 Windows 签名更新与重启
+
+Windows x64 预览安装版识别 `gpui-windows-x86_64` 清单条目。用户确认下载后，先在临时目录验证 GitWave 发行签名、签名绑定的名称和版本，以及 NSIS 的 PE 文件头。点击 Restart Now 后等待旧进程退出，再使用 NSIS `/S /R` 安装并重新打开默认预览档案。安装失败时尝试重新打开安装路径中的应用，并清理临时安装器。显式传入数据库副本的启动沿用发行页入口。
+
+在 Linux 夹具中检查了 Windows 更新清单选择、PE 文件头检查和 PowerShell 的等待、参数、失败回退及清理。Windows 原生构建、NSIS 安装和实机重启仍待验证。
+
+Linux `make check`、GPUI Clippy 和 132 项原生测试通过。
