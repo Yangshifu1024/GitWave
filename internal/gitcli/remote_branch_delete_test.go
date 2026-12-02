@@ -28,8 +28,8 @@ func TestRemoteBranchDeleteUsesTheConfirmedRemoteTip(t *testing.T) {
 	}
 	fixtureGit(t, client, "commit", "--allow-empty", "-m", "New commit on the remote branch")
 	advanced := gitValue(t, client, "rev-parse", "HEAD")
-	// Push to the path so the displayed client tracking ref remains stale.
-	fixtureGit(t, client, "push", "--", hub, advanced+":refs/heads/topic")
+	// Advance the bare repository from its own side, preserving the client's reviewed tracking ref.
+	fixtureGit(t, hub, "fetch", "--", client, advanced+":refs/heads/topic")
 	if result, err := plan.Apply(t.Context(), FetchOptions{}); err == nil || len(result.Deleted) != 0 {
 		t.Fatalf("deleted a branch that advanced: %+v, %v", result, err)
 	}
@@ -95,7 +95,7 @@ func TestRemoteBranchDeleteKeepsPartialOutcomeWithLocalDeletion(t *testing.T) {
 	}
 	tree := gitValue(t, client, "rev-parse", "HEAD^{tree}")
 	newer := gitValue(t, client, "commit-tree", tree, "-p", base, "-m", "New tip on the second remote")
-	fixtureGit(t, client, "push", "--", second, newer+":refs/heads/topic")
+	fixtureGit(t, second, "fetch", "--", client, newer+":refs/heads/topic")
 	result, err := plan.Apply(t.Context(), FetchOptions{})
 	if err == nil || result.Local != "topic" || len(result.Deleted) != 1 || result.Deleted[0].Branch != "origin/topic" {
 		t.Fatalf("partial outcome was not reported: %+v, %v", result, err)
