@@ -97,6 +97,7 @@ func TestNativeReflogRecoversPreviousCommitAndResetsWithConfirmation(t *testing.
 	app.Press(item)
 	app.Press("id:reflog-reset")
 	app.WaitFor("id:ref-dialog", timeout)
+	app.WaitUntil(timeout, func() bool { return app.Enabled("id:confirm-ref-action") })
 	app.Press("id:ref-dialog >> label:Cancel")
 	app.WaitForGone("id:ref-dialog", timeout)
 	if data, err := os.ReadFile(file); err != nil || string(data) != "local tracked change\n" {
