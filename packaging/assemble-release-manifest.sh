@@ -8,8 +8,8 @@ fi
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 repo_dir=$(cd -- "$script_dir/.." && pwd)
-source "$script_dir/preview-files.sh"
-version=$(preview_version "$repo_dir")
+source "$script_dir/common.sh"
+version=$(release_version "$repo_dir")
 assets=$(realpath -- "$1")
 notes=$(realpath -- "$2")
 

@@ -34,7 +34,7 @@ jobs:
       - name: Build Linux release and package DEB and RPM
         run: |
           cargo build --release --locked --features stable-bundle
-          ./packaging/build-deb.sh --stable target/release/gitwave target/package/stable
+          ./packaging/build-deb.sh target/release/gitwave target/package/stable
           ./packaging/build-rpm.sh target/release/gitwave target/package/stable
       - name: Build Linux AppImage
         run: |
@@ -60,17 +60,17 @@ jobs:
             sleep 2
           done
           chmod +x "$tool"
-          ./packaging/build-appimage.sh --stable target/release/gitwave target/package/stable "$tool" "$runtime"
+          ./packaging/build-appimage.sh target/release/gitwave target/package/stable "$tool" "$runtime"
       - name: Smoke test Linux package launchers
         run: |
-          xvfb-run -a python3 ./packaging/smoke-appimage.py --stable target/package/stable/*.AppImage
+          xvfb-run -a python3 ./packaging/smoke-linux.py target/package/stable/*.AppImage
           package_roots=$(mktemp -d)
           trap 'rm -rf -- "$package_roots"' EXIT
           mkdir "$package_roots/deb" "$package_roots/rpm"
           dpkg-deb -x target/package/stable/*.deb "$package_roots/deb"
-          xvfb-run -a python3 ./packaging/smoke-appimage.py --stable "$package_roots/deb/usr/bin/gitwave"
+          xvfb-run -a python3 ./packaging/smoke-linux.py "$package_roots/deb/usr/bin/gitwave"
           rpm2cpio target/package/stable/*.rpm | (cd "$package_roots/rpm" && cpio -idm --quiet)
-          xvfb-run -a python3 ./packaging/smoke-appimage.py --stable "$package_roots/rpm/usr/bin/gitwave"
+          xvfb-run -a python3 ./packaging/smoke-linux.py "$package_roots/rpm/usr/bin/gitwave"
           appimage=$(realpath target/package/stable/*.AppImage)
           (cd "$package_roots" && "$appimage" --appimage-extract 'usr/share/doc/git-wave/*')
           for root in "$package_roots/"{deb,rpm,squashfs-root}; do

@@ -1,8 +1,7 @@
 param(
     [Parameter(Mandatory)][string] $BaselineInstaller,
     [Parameter(Mandatory)][string] $Binary,
-    [Parameter(Mandatory)][string] $FixtureDirectory,
-    [switch] $Stable
+    [Parameter(Mandatory)][string] $FixtureDirectory
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,44 +14,31 @@ $upgradeVersion = "$($baselineVersion.Major).$($baselineVersion.Minor).$($baseli
 $first = (Get-Item -LiteralPath $BaselineInstaller).FullName
 $binaryHash = (Get-FileHash -LiteralPath $Binary).Hash
 $baselineHash = (Get-FileHash -LiteralPath $first).Hash
-$bundleArgs = @()
-if ($Stable) { $bundleArgs = @('--features', 'stable-bundle') }
-
 try {
     $config.version = $upgradeVersion
     [IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 32))
     cargo build --release --locked --manifest-path (Join-Path $repo 'Cargo.toml') `
-        --target x86_64-pc-windows-msvc @bundleArgs
+        --target x86_64-pc-windows-msvc --features stable-bundle
     if ($LASTEXITCODE -ne 0) { throw 'The upgrade fixture could not be built' }
     $updatedBinaryHash = (Get-FileHash -LiteralPath $Binary).Hash
     if ($updatedBinaryHash -eq $binaryHash) { throw 'The two binaries must differ' }
-    & (Join-Path $PSScriptRoot 'build-windows.ps1') -Binary $Binary -OutputDirectory $FixtureDirectory -Stable:$Stable
+    & (Join-Path $PSScriptRoot 'build-windows.ps1') -Binary $Binary -OutputDirectory $FixtureDirectory
 } finally {
     [IO.File]::WriteAllBytes($configPath, $original)
 }
 
-$installerName = if ($Stable) {
-    "GitWave_${upgradeVersion}_x64-setup.exe"
-} else {
-    "GitWave-GPUI-Preview-$upgradeVersion-windows-x64-setup.exe"
-}
-$second = Join-Path $FixtureDirectory $installerName
+$second = Join-Path $FixtureDirectory "GitWave_${upgradeVersion}_x64-setup.exe"
 if ((Get-FileHash -LiteralPath $second).Hash -eq $baselineHash) {
     throw 'The two NSIS installers must differ'
 }
 
 $previewDatabase = Join-Path $env:LOCALAPPDATA 'GitWave-GPUI-Preview\state.db'
-$stableDatabase = Join-Path $env:APPDATA 'GitWave\state.db'
-$appName, $executable, $database, $otherDatabase = if ($Stable) {
-    'GitWave', 'gitwave.exe', $stableDatabase, $previewDatabase
-} else {
-    'GitWave GPUI Preview', 'gitwave-gpui.exe', $previewDatabase, $stableDatabase
-}
-$installDirectory = Join-Path $env:LOCALAPPDATA $appName
-$installedBinary = Join-Path $installDirectory $executable
+$database = Join-Path $env:APPDATA 'GitWave\state.db'
+$installDirectory = Join-Path $env:LOCALAPPDATA 'GitWave'
+$installedBinary = Join-Path $installDirectory 'gitwave.exe'
 $uninstaller = Join-Path $installDirectory 'uninstall.exe'
-$registration = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$appName"
-if (-not (Test-Path $database -PathType Leaf) -or (Test-Path $registration) -or (Test-Path $otherDatabase)) {
+$registration = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GitWave'
+if (-not (Test-Path $database -PathType Leaf) -or (Test-Path $registration) -or (Test-Path $previewDatabase)) {
     throw 'Expected the isolated profile left by the installation smoke test'
 }
 
@@ -76,7 +62,7 @@ with sqlite3.connect(database, uri=True) as db:
 function Confirm-Profile([string] $Mode = 'check') {
     $checkProfile | python - $database $Mode
     if ($LASTEXITCODE -ne 0) { throw 'The workspace or SQLite integrity check failed' }
-    if (Test-Path $otherDatabase) { throw 'The other database was created during the replay' }
+    if (Test-Path $previewDatabase) { throw 'The preview database was created during the replay' }
 }
 
 function Install-Candidate([string] $Installer, [string] $Version, [string] $ExpectedHash) {

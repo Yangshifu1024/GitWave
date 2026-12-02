@@ -11,7 +11,7 @@ from contextlib import closing, suppress
 from pathlib import Path
 
 
-def check_startup(launcher: Path, profile: Path, *, stable: bool = False) -> None:
+def check_startup(launcher: Path, profile: Path) -> None:
     env = {
         **os.environ,
         "APPIMAGE_EXTRACT_AND_RUN": "1",
@@ -25,9 +25,8 @@ def check_startup(launcher: Path, profile: Path, *, stable: bool = False) -> Non
         directory.mkdir(mode=0o700)
         env[f"XDG_{part}"] = str(directory)
     data_home = Path(env["XDG_DATA_HOME"])
-    folder, other = ("GitWave", "GitWave-GPUI-Preview") if stable else ("GitWave-GPUI-Preview", "GitWave")
-    database = data_home / folder / "state.db"
-    window_class = r"^desktop\.gitwave\.work$" if stable else r"^desktop\.gitwave\.work\.gpui-preview$"
+    database = data_home / "GitWave" / "state.db"
+    window_class = r"^desktop\.gitwave\.work$"
 
     with subprocess.Popen([launcher], env=env, start_new_session=True) as app:
         try:
@@ -58,8 +57,8 @@ def check_startup(launcher: Path, profile: Path, *, stable: bool = False) -> Non
             with closing(sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True)) as db:
                 if db.execute("PRAGMA quick_check").fetchone() != ("ok",):
                     raise RuntimeError("The SQLite database failed its integrity check")
-            if (data_home / other).exists():
-                raise RuntimeError(f"The packaged app touched the {other} profile during startup")
+            if (data_home / "GitWave-GPUI-Preview").exists():
+                raise RuntimeError("The packaged app touched the preview profile during startup")
         finally:
             with suppress(ProcessLookupError):
                 os.killpg(app.pid, signal.SIGTERM)
@@ -74,8 +73,7 @@ def check_startup(launcher: Path, profile: Path, *, stable: bool = False) -> Non
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("launcher", type=Path)
-    parser.add_argument("--stable", action="store_true", help="Expect the stable GitWave profile")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="gitwave-appimage-smoke-") as directory:
-        check_startup(args.launcher.resolve(strict=True), Path(directory), stable=args.stable)
-    print(f"GitWave started on X11 and its {'stable' if args.stable else 'preview'} database passed quick_check")
+        check_startup(args.launcher.resolve(strict=True), Path(directory))
+    print("GitWave started on X11 and its database passed quick_check")

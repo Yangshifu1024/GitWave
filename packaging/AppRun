@@ -2,7 +2,4 @@
 set -eu
 
 appdir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-if [ "$#" -eq 0 ]; then
-    set -- --preview-profile
-fi
-exec "$appdir/usr/bin/gitwave-gpui" "$@"
+exec "$appdir/usr/bin/gitwave" "$@"
