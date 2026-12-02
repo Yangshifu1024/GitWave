@@ -7,7 +7,7 @@ if [[ $# != 1 ]]; then
 fi
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-repo_dir=$(cd -- "$script_dir/../.." && pwd)
+repo_dir=$(cd -- "$script_dir/.." && pwd)
 source "$script_dir/preview-files.sh"
 version=$(preview_version "$repo_dir")
 asset=$(realpath -- "$1")
@@ -28,7 +28,7 @@ esac
 
 verification=$(mktemp -d)
 trap 'rm -rf -- "$verification"' EXIT
-jq -er '.updater.pubkey' "$repo_dir/src-gpui/release.json" | base64 --decode > "$verification/public.key"
+jq -er '.updater.pubkey' "$repo_dir/release.json" | base64 --decode > "$verification/public.key"
 base64 --decode < "$asset.sig" > "$verification/asset.sig"
 minisign -Vm "$asset" -p "$verification/public.key" -x "$verification/asset.sig" >&2
 

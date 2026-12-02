@@ -6,8 +6,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$configPath = Join-Path $repo 'src-gpui/release.json'
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$configPath = Join-Path $repo 'release.json'
 $original = [IO.File]::ReadAllBytes($configPath)
 $config = [Text.Encoding]::UTF8.GetString($original) | ConvertFrom-Json
 $baselineVersion = [version]$config.version
@@ -20,7 +20,7 @@ $feature = if ($Stable) { 'stable-bundle' } else { 'windows-preview-bundle' }
 try {
     $config.version = $upgradeVersion
     [IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 32))
-    cargo build --release --locked --manifest-path (Join-Path $repo 'src-gpui/Cargo.toml') `
+    cargo build --release --locked --manifest-path (Join-Path $repo 'Cargo.toml') `
         --target x86_64-pc-windows-msvc --features $feature
     if ($LASTEXITCODE -ne 0) { throw 'The upgrade fixture could not be built' }
     $updatedBinaryHash = (Get-FileHash -LiteralPath $Binary).Hash

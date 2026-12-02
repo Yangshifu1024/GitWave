@@ -17,7 +17,6 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: src-gpui
     env:
       CARGO_INCREMENTAL: 0
     steps:
@@ -25,7 +24,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-gpui -> target
+          workspaces: . -> target
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
@@ -82,7 +81,7 @@ jobs:
         with:
           name: gitwave-gpui-preview-linux-arm64
           path: |
-            src-gpui/target/package/*.deb
-            src-gpui/target/package/*.AppImage
+            target/package/*.deb
+            target/package/*.AppImage
           if-no-files-found: error
           compression-level: 0

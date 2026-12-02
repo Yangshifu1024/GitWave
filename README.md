@@ -68,7 +68,7 @@ History groups the selected commit’s changed files by directory. Select a file
 
 ## Development
 
-Install Rust 1.100 or later and the [native build prerequisites](src-gpui/README.md#运行).
+Install Rust 1.100 or later and the [native build prerequisites](docs/native-build.md#运行).
 
 | Command | What it does |
 |---|---|
@@ -76,7 +76,7 @@ Install Rust 1.100 or later and the [native build prerequisites](src-gpui/README
 | `make check` | Check Rust formatting and lint, test the workspace, and check translation parity |
 | `make build` | Build the stable GPUI executable after checks |
 
-Platform packaging commands and stable-profile migration steps are in the [GPUI guide](src-gpui/README.md).
+Platform packaging commands and stable-profile migration steps are in the [GPUI guide](docs/native-build.md).
 
 ## CI and releases
 
@@ -84,7 +84,7 @@ Platform packaging commands and stable-profile migration steps are in the [GPUI 
 - The **build** workflow creates the stable installers and verifies the update manifest. A version tag adds the verified assets to a GitHub draft release.
 - The **pages** workflow deploys the static website from `site/`.
 
-Set the application version in `src-gpui/release.json` and follow the [release skill](.agents/skills/gitwave-release/SKILL.md) for verification, tagging and publication.
+Set the application version in `release.json` and follow the [release skill](.agents/skills/gitwave-release/SKILL.md) for verification, tagging and publication.
 
 ## Documentation
 

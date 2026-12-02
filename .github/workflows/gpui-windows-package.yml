@@ -5,9 +5,9 @@ on:
     branches: [feature/gpui-workbench]
     paths:
       - ".github/workflows/gpui-windows-package.yml"
-      - "src-gpui/packaging/build-windows.ps1"
-      - "src-gpui/packaging/replay-windows-upgrade.ps1"
-      - "src-gpui/src/windows_update.rs"
+      - "packaging/build-windows.ps1"
+      - "packaging/replay-windows-upgrade.ps1"
+      - "src/windows_update.rs"
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -30,7 +30,6 @@ jobs:
     defaults:
       run:
         shell: pwsh
-        working-directory: src-gpui
     env:
       CARGO_INCREMENTAL: 0
       PACKAGE_PROFILE: ${{ matrix.profile }}
@@ -46,7 +45,7 @@ jobs:
           targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-gpui -> target
+          workspaces: . -> target
       - name: Build the x64 executable
         run: cargo build --release --locked --target x86_64-pc-windows-msvc --features $env:CARGO_BUNDLE_FEATURE
       - name: Install cargo-packager
@@ -78,9 +77,9 @@ jobs:
           if (-not (Test-Path $executable -PathType Leaf)) { throw 'Installed binary is missing' }
           $built = 'target/x86_64-pc-windows-msvc/release/gitwave-gpui.exe'
           if ((Get-FileHash $executable).Hash -ne (Get-FileHash $built).Hash) { throw 'Installed binary differs from the release build' }
-          $version = (Get-Content -Raw ../src-gpui/release.json | ConvertFrom-Json).version
+          $version = (Get-Content -Raw release.json | ConvertFrom-Json).version
           if ((Get-ItemProperty $registration).DisplayVersion -ne $version) { throw 'Unexpected installed version' }
-          if ((Get-FileHash ../LICENSE).Hash -ne (Get-FileHash (Join-Path $installDirectory 'licenses\copyright')).Hash) {
+          if ((Get-FileHash LICENSE).Hash -ne (Get-FileHash (Join-Path $installDirectory 'licenses\copyright')).Hash) {
             throw 'The installed license differs from the source license'
           }
 
@@ -135,7 +134,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: gitwave-gpui-${{ matrix.profile }}-windows-nsis-input
-          path: src-gpui/target/package/*-setup.exe
+          path: target/package/*-setup.exe
           if-no-files-found: error
           compression-level: 0
 
@@ -164,16 +163,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y minisign
       - name: Build the release signer
-        run: cargo build --locked --manifest-path src-gpui/Cargo.toml -p gitwave-release-signer
+        run: cargo build --locked -p gitwave-release-signer
       - name: Sign the verified NSIS installer
         env:
           GITWAVE_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           GITWAVE_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           test -n "$GITWAVE_SIGNING_PRIVATE_KEY"
-          src-gpui/target/debug/gitwave-release-signer candidate/*-setup.exe
+          target/debug/gitwave-release-signer candidate/*-setup.exe
       - name: Verify the release signature and manifest
-        run: bash src-gpui/packaging/release-update-manifest.sh candidate/*-setup.exe > candidate/gpui-release-platforms.json
+        run: bash packaging/release-update-manifest.sh candidate/*-setup.exe > candidate/gpui-release-platforms.json
       - uses: actions/upload-artifact@v4
         with:
           name: gitwave-gpui-${{ matrix.profile }}-windows-nsis

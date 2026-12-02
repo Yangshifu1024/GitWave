@@ -23,49 +23,49 @@ on:
       - "docs/tasks/refactor-gpui-workbench/replay_display.py"
       - "docs/tasks/refactor-gpui-workbench/workspace_menu_replay.py"
       - "docs/tasks/refactor-gpui-workbench/workspace_selection_replay.py"
-      - "src-gpui/src/workspace_menu.rs"
-      - "src-gpui/src/empty.rs"
+      - "src/workspace_menu.rs"
+      - "src/empty.rs"
       - "docs/tasks/refactor-gpui-workbench/fixture.mjs"
       - "docs/tasks/refactor-gpui-workbench/history_replay.py"
       - "docs/tasks/refactor-gpui-workbench/merge_conflict_replay.py"
-      - "src-gpui/src/history.rs"
-      - "src-gpui/src/history/**"
-      - "src-gpui/src/context_menu.rs"
-      - "src-gpui/src/branch_panel.rs"
-      - "src-gpui/src/diff.rs"
-      - "src-gpui/src/composer.rs"
-      - "src-gpui/src/discard.rs"
-      - "src-gpui/src/file_context.rs"
-      - "src-gpui/src/fetch_auth.rs"
-      - "src-gpui/src/gitignore_editor.rs"
-      - "src-gpui/src/conflicts.rs"
-      - "src-gpui/src/conflicts/**"
-      - "src-gpui/src/ignore.rs"
-      - "src-gpui/src/split.rs"
-      - "src-gpui/src/health.rs"
-      - "src-gpui/src/partial_stage.rs"
-      - "src-gpui/src/pull_dialog.rs"
-      - "src-gpui/src/push_dialog.rs"
-      - "src-gpui/src/stash_dialog.rs"
-      - "src-gpui/src/stash_confirm.rs"
-      - "src-gpui/src/stash_detail.rs"
-      - "src-gpui/src/stash_panel.rs"
-      - "src-gpui/src/repository.rs"
-      - "src-gpui/core/src/infrastructure/git/health.rs"
-      - "src-gpui/core/src/infrastructure/git/conflict.rs"
-      - "src-gpui/core/src/infrastructure/git/credentials.rs"
-      - "src-gpui/core/src/infrastructure/git/diff_preview.rs"
-      - "src-gpui/core/src/infrastructure/git/partial.rs"
-      - "src-gpui/core/src/infrastructure/git/remote.rs"
-      - "src-gpui/core/src/infrastructure/git/revert.rs"
-      - "src-gpui/core/src/infrastructure/git/stash.rs"
-      - "src-gpui/core/src/infrastructure/git/working_copy.rs"
-      - "src-gpui/core/src/application/use_cases.rs"
-      - "src-gpui/core/src/application/branch_checkout.rs"
-      - "src-gpui/core/src/application/branch_checkout/**"
-      - "src-gpui/assets/locales/en/health.json"
-      - "src-gpui/src/status.rs"
-      - "src-gpui/src/main.rs"
+      - "src/history.rs"
+      - "src/history/**"
+      - "src/context_menu.rs"
+      - "src/branch_panel.rs"
+      - "src/diff.rs"
+      - "src/composer.rs"
+      - "src/discard.rs"
+      - "src/file_context.rs"
+      - "src/fetch_auth.rs"
+      - "src/gitignore_editor.rs"
+      - "src/conflicts.rs"
+      - "src/conflicts/**"
+      - "src/ignore.rs"
+      - "src/split.rs"
+      - "src/health.rs"
+      - "src/partial_stage.rs"
+      - "src/pull_dialog.rs"
+      - "src/push_dialog.rs"
+      - "src/stash_dialog.rs"
+      - "src/stash_confirm.rs"
+      - "src/stash_detail.rs"
+      - "src/stash_panel.rs"
+      - "src/repository.rs"
+      - "crates/gitwave-core/src/infrastructure/git/health.rs"
+      - "crates/gitwave-core/src/infrastructure/git/conflict.rs"
+      - "crates/gitwave-core/src/infrastructure/git/credentials.rs"
+      - "crates/gitwave-core/src/infrastructure/git/diff_preview.rs"
+      - "crates/gitwave-core/src/infrastructure/git/partial.rs"
+      - "crates/gitwave-core/src/infrastructure/git/remote.rs"
+      - "crates/gitwave-core/src/infrastructure/git/revert.rs"
+      - "crates/gitwave-core/src/infrastructure/git/stash.rs"
+      - "crates/gitwave-core/src/infrastructure/git/working_copy.rs"
+      - "crates/gitwave-core/src/application/use_cases.rs"
+      - "crates/gitwave-core/src/application/branch_checkout.rs"
+      - "crates/gitwave-core/src/application/branch_checkout/**"
+      - "assets/locales/en/health.json"
+      - "src/status.rs"
+      - "src/main.rs"
 
 permissions:
   contents: read
@@ -88,8 +88,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-gpui -> target
-      - run: cargo build --locked --manifest-path src-gpui/Cargo.toml
+          workspaces: . -> target
+      - run: cargo build --locked
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -108,7 +108,7 @@ jobs:
           echo "e26586c02c7b1368e597953543297d9c07666eafcf500ac79cce87c9e34ea354  $asset" | shasum -a 256 -c -
           tar -xzf "$asset" -C "$RUNNER_TEMP"
           python docs/tasks/refactor-gpui-workbench/capture-startup.py \
-            "$RUNNER_TEMP/GitWave.app/Contents/MacOS/gitwave" src-gpui/target/debug/gitwave-gpui "$RUNNER_TEMP/first-launch" --workspace-menu --${{ matrix.scenario }}
+            "$RUNNER_TEMP/GitWave.app/Contents/MacOS/gitwave" target/debug/gitwave-gpui "$RUNNER_TEMP/first-launch" --workspace-menu --${{ matrix.scenario }}
       - name: Replay Windows startup
         if: runner.os == 'Windows'
         env:
@@ -144,7 +144,7 @@ jobs:
           7z x $asset "-o$folder" -y
           $exe = @(Get-ChildItem $folder -Recurse -File -Filter gitwave.exe)
           if ($exe.Count -ne 1) { throw 'Expected one GitWave release executable' }
-          python docs/tasks/refactor-gpui-workbench/capture-startup.py $exe[0].FullName src-gpui/target/debug/gitwave-gpui.exe "$env:RUNNER_TEMP/first-launch" --workspace-menu --${{ matrix.scenario }}
+          python docs/tasks/refactor-gpui-workbench/capture-startup.py $exe[0].FullName target/debug/gitwave-gpui.exe "$env:RUNNER_TEMP/first-launch" --workspace-menu --${{ matrix.scenario }}
       - name: Preserve each available window capture
         if: always()
         uses: actions/upload-artifact@v4

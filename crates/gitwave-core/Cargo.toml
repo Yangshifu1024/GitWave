@@ -42,7 +42,7 @@ base64 = "0.23"
 # launch (missing dylib / Team-ID mismatch under library validation).
 git2.workspace = true
 # Ensure git2 links the patched transport used for staged Clone.
-libgit2-sys = { path = "../vendor/libgit2-sys", features = ["vendored"] }
+libgit2-sys = { path = "../../vendor/libgit2-sys", features = ["vendored"] }
 # No compiled-in backend here — each OS enables only its native store via
 # the `[target.*.dependencies]` sections below (keeps e.g. D-Bus off
 # macOS/Windows). Pattern mirrors `reqwest`'s `default-features = false`.

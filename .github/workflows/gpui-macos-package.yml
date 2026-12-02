@@ -5,8 +5,8 @@ on:
     branches: [feature/gpui-workbench]
     paths:
       - ".github/workflows/gpui-macos-package.yml"
-      - "src-gpui/packaging/build-macos.sh"
-      - "src-gpui/src/macos_update.rs"
+      - "packaging/build-macos.sh"
+      - "src/macos_update.rs"
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -29,7 +29,6 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: src-gpui
     env:
       CARGO_INCREMENTAL: 0
       PACKAGE_PROFILE: ${{ matrix.profile }}
@@ -46,7 +45,7 @@ jobs:
           targets: aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-gpui -> target
+          workspaces: . -> target
       - name: Build the bundle executable
         run: cargo build --release --locked --target aarch64-apple-darwin --features "$CARGO_BUNDLE_FEATURE"
       - name: Test macOS native update prerequisites
@@ -102,7 +101,7 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$plist")" = "$APP_EXECUTABLE"
           version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$plist")
           test "$version" = "$(jq -er '.version' release.json)"
-          cmp ../LICENSE "$app/Contents/Resources/licenses/copyright"
+          cmp LICENSE "$app/Contents/Resources/licenses/copyright"
           codesign --verify --deep --strict --verbose=2 "$app"
           xcrun stapler validate "$app"
           spctl --assess --type execute --verbose=2 "$app"
@@ -134,7 +133,7 @@ jobs:
           brew install minisign
       - name: Build the release signer
         working-directory: .
-        run: cargo build --locked --manifest-path src-gpui/Cargo.toml -p gitwave-release-signer
+        run: cargo build --locked -p gitwave-release-signer
       - name: Sign the macOS update archive
         working-directory: .
         env:
@@ -142,7 +141,7 @@ jobs:
           GITWAVE_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           test -n "$GITWAVE_SIGNING_PRIVATE_KEY"
-          src-gpui/target/debug/gitwave-release-signer src-gpui/target/package/*.app.tar.gz
+          target/debug/gitwave-release-signer target/package/*.app.tar.gz
       - name: Verify the signed archive and restored app
         run: |
           archive=(target/package/*.app.tar.gz)
@@ -159,22 +158,22 @@ jobs:
         with:
           name: gitwave-gpui-${{ matrix.profile }}-macos-dmg
           path: |
-            src-gpui/target/package/*.dmg
-            src-gpui/target/package/dmg-notarization.json
+            target/package/*.dmg
+            target/package/dmg-notarization.json
           if-no-files-found: error
           compression-level: 0
       - uses: actions/upload-artifact@v4
         with:
           name: gitwave-gpui-${{ matrix.profile }}-macos-app
-          path: src-gpui/target/package/*.app.zip
+          path: target/package/*.app.zip
           if-no-files-found: error
           compression-level: 0
       - uses: actions/upload-artifact@v4
         with:
           name: gitwave-gpui-${{ matrix.profile }}-macos-update
           path: |
-            src-gpui/target/package/*.app.tar.gz
-            src-gpui/target/package/*.app.tar.gz.sig
-            src-gpui/target/package/gpui-release-platforms.json
+            target/package/*.app.tar.gz
+            target/package/*.app.tar.gz.sig
+            target/package/gpui-release-platforms.json
           if-no-files-found: error
           compression-level: 0

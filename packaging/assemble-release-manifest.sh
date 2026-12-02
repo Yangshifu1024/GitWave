@@ -7,7 +7,7 @@ if [[ $# != 2 ]]; then
 fi
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-repo_dir=$(cd -- "$script_dir/../.." && pwd)
+repo_dir=$(cd -- "$script_dir/.." && pwd)
 source "$script_dir/preview-files.sh"
 version=$(preview_version "$repo_dir")
 assets=$(realpath -- "$1")

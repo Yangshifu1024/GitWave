@@ -35,10 +35,10 @@ Rust 代码使用 rustfmt 和 Clippy。可选的 pre-commit hook 运行这两项
 
 ## 仓库目录
 
-- `src-gpui/src/` 为 GPUI 工作台与更新器。
-- `src-gpui/core/` 为共享 Rust 核心与 SQLite 迁移。
-- `src-gpui/packaging/` 和 `src-gpui/release-signer/` 为原生打包及发行签名工具。
-- `src-gpui/release.json` 提供应用版本和更新配置。
+- `src/` 为 GPUI 工作台与更新器。
+- `crates/gitwave-core/` 为共享 Rust 核心与 SQLite 迁移。
+- `packaging/` 和 `crates/gitwave-release-signer/` 为原生打包及发行签名工具。
+- `release.json` 提供应用版本和更新配置。
 - `site/` 为静态官网。
 
 ## 安全

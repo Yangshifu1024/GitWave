@@ -13,7 +13,7 @@ if [[ $# != 2 || $(uname -s) != Darwin ]]; then
 fi
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-repo_dir=$(cd -- "$script_dir/../.." && pwd)
+repo_dir=$(cd -- "$script_dir/.." && pwd)
 source "$script_dir/preview-files.sh"
 binary=$(realpath "$1")
 if [[ ! -f "$binary" || ! -x "$binary" || $(lipo -archs "$binary") != arm64 ]]; then
@@ -50,7 +50,7 @@ config = {
     "outDir": str(output),
     "binariesDir": str(binary.parent),
     "binaries": [{"path": binary.name, "main": True}],
-    "icons": [str(repo / "src-gpui/assets/icons/icon.icns")],
+    "icons": [str(repo / "assets/icons/icon.icns")],
     "resources": [{"src": str(work / "licenses"), "target": "licenses"}],
 }
 if identity := os.environ.get("APPLE_SIGNING_IDENTITY"):
@@ -58,5 +58,5 @@ if identity := os.environ.get("APPLE_SIGNING_IDENTITY"):
 (work / "packager.json").write_text(json.dumps(config), encoding="utf-8")
 PYTHON
 
-cd "$repo_dir/src-gpui"
+cd "$repo_dir"
 cargo packager --config "$work/packager.json"

@@ -18,7 +18,7 @@ Linux 全量 `make check` 通过。Rust 分别运行桌面包 6 项和 core 412 
 
 Linux X11 原生窗口用相同的 Atlas 和 Beacon 夹具验证了第 315 条提交、库间隔离、默认选中 `docs/greeting.txt`、中文词内高亮和切换 diff 模式。手动选 README.md 并切到 Beacon 再返回时，Atlas 保留原文件和并排模式。只读数据库回归验证了缺失路径不会新建文件，写入尝试会被拒绝。审查发现并修正同 SHA 的过期详情覆盖新选择、临时分页错误丢失已加载前缀，以及默认文件排序的问题。文件名的语言排序和全页面布局仍需对齐。
 
-Linux 的新入口通过格式检查、clippy、4 项单测与实际链接构建，项目的 `make check` 通过。三平台依赖图解析通过。此次交付可用于数据通路验证，界面对照仍有标题栏、侧栏、分栏、菜单、状态栏、主题字体和交互差异。三端基准与候选实机结果分别记录。[运行方法](../../../src-gpui/README.md)
+Linux 的新入口通过格式检查、clippy、4 项单测与实际链接构建，项目的 `make check` 通过。三平台依赖图解析通过。此次交付可用于数据通路验证，界面对照仍有标题栏、侧栏、分栏、菜单、状态栏、主题字体和交互差异。三端基准与候选实机结果分别记录。[运行方法](../../native-build.md)
 
 ## 第五步 · History 与文件分隔条
 
@@ -1650,7 +1650,7 @@ Linux X11 客户端装饰回放通过拖动、双击最大化与还原、按钮�
 
 ## 第二百一十九步 · Linux GPUI 预览 DEB
 
-预览包使用独立包名 `gitwave-gpui-preview` 和桌面标识 `desktop.gitwave.work.gpui-preview`。启动器用包内路径执行 `gitwave-gpui --preview-profile`。脚本按本机构建架构生成依赖和权限，随包附上日期数据、字体、图标和已核对的组件许可。GPUI preview 工作流配置了 Linux release 构建及 DEB 产物上传。运行文档注明仓库文件选择器需要对应的桌面 portal 后端。[打包脚本](../../../src-gpui/packaging/build-deb.sh) · [CI](../../../.github/workflows/gpui-preview.yml) · [运行文档](../../../src-gpui/README.md)
+预览包使用独立包名 `gitwave-gpui-preview` 和桌面标识 `desktop.gitwave.work.gpui-preview`。启动器用包内路径执行 `gitwave-gpui --preview-profile`。脚本按本机构建架构生成依赖和权限，随包附上日期数据、字体、图标和已核对的组件许可。GPUI preview 工作流配置了 Linux release 构建及 DEB 产物上传。运行文档注明仓库文件选择器需要对应的桌面 portal 后端。[打包脚本](../../../src-gpui/packaging/build-deb.sh) · [CI](../../../.github/workflows/gpui-preview.yml) · [运行文档](../../native-build.md)
 
 Debian 13 amd64 用 debug 构建验过包元数据、桌面文件和安装路径。桌面回放将启动器的安装路径映射到解包目录，从该入口打开预览并经 File → Exit 退出。新预览 SQLite 通过 `quick_check`，稳定版数据库校验值一致。Linux `make check` 通过。release 产物、实际安装和发行签名交付待验收。[启动截图](linux-deb-preview/packaged-workbench.png) · [退出菜单](linux-deb-preview/packaged-exit.png) · [回放数据](linux-deb-preview/result.json)
 
@@ -1668,7 +1668,7 @@ Debian 13 amd64 完成 `cargo build --release --locked --offline`。同一 relea
 
 ## 第二百二十二步 · Linux GPUI 预览 AppImage
 
-AppImage 脚本从现有 release 二进制生成 Type 2 预览包，使用显式传入的本地 appimagetool 和 runtime。DEB 和 AppImage 共用应用二进制、图标和许可文件的安装逻辑，重构后的 release DEB 校验值与上一步一致。AppImage 的 AppRun 默认开启独立档案，也可接收 SQLite 副本路径。[打包脚本](../../../src-gpui/packaging/build-appimage.sh) · [运行文档](../../../src-gpui/README.md)
+AppImage 脚本从现有 release 二进制生成 Type 2 预览包，使用显式传入的本地 appimagetool 和 runtime。DEB 和 AppImage 共用应用二进制、图标和许可文件的安装逻辑，重构后的 release DEB 校验值与上一步一致。AppImage 的 AppRun 默认开启独立档案，也可接收 SQLite 副本路径。[打包脚本](../../../src-gpui/packaging/build-appimage.sh) · [运行文档](../../native-build.md)
 
 Debian 13 amd64 通过 `APPIMAGE_EXTRACT_AND_RUN=1` 启动 28,043,768 字节的产物，核对了进程二进制、默认档案、SQLite `quick_check`、稳定版数据库校验值和 File → Exit。另用 SQLite backup 生成副本，通过同一 AppImage 的参数启动，副本和预览档案校验值保持不变。Linux `make check` 及 40 项 GPUI 测试通过。此次产物使用宿主运行依赖，FUSE 挂载启动、arm64、CI 产物、发行许可复核和签名更新待验收。[启动截图](linux-appimage-preview/packaged-workbench.png) · [退出截图](linux-appimage-preview/packaged-exit.png) · [回放数据与校验值](linux-appimage-preview/result.json)
 
@@ -4527,7 +4527,7 @@ Linux 真实 agent 回归验证密钥加载、误选公钥后重试和按项移�
 
 ## GPUI 预览的 Rust 版本要求
 
-GPUI Kit 0.12.0 锁定的 `gpui-pre-macros` 使用 `str::trim_prefix`，Rust 1.100.0 才稳定该 API。Rust 1.99.0 的单行编译探针复现 `E0658`。GPUI crate 现声明 `rust-version = "1.100"`，同一旧工具链运行 Cargo 时会直接报告最低版本。README 提供 stable 更新命令，运行和构建示例使用 `cargo +stable`。[GPUI manifest](../../../src-gpui/Cargo.toml) · [运行说明](../../../src-gpui/README.md)
+GPUI Kit 0.12.0 锁定的 `gpui-pre-macros` 使用 `str::trim_prefix`，Rust 1.100.0 才稳定该 API。Rust 1.99.0 的单行编译探针复现 `E0658`。GPUI crate 现声明 `rust-version = "1.100"`，同一旧工具链运行 Cargo 时会直接报告最低版本。README 提供 stable 更新命令，运行和构建示例使用 `cargo +stable`。[GPUI manifest](../../../src-gpui/Cargo.toml) · [运行说明](../../native-build.md)
 
 Rust 1.100.1 上 GPUI 构建与 129 项测试通过。
 
@@ -4953,7 +4953,7 @@ Linux `make check` 通过。
 
 ## 第七百三十六步 · P3 建立 macOS App 和 DMG 候选构建
 
-Apple Silicon 预览包使用 `cargo-packager 0.11.8` 创建 `.app` 和 `.dmg`。预览包保留独立的 bundle ID 和档案，Finder 启动时使用独立档案。候选工作流使用现有 Apple 凭据签名，将 `.app` 与 `.dmg` 公证并装订，核对签名、Gatekeeper、架构、版本、许可和磁盘映像挂载内容后上传 Actions 产物。[打包说明](../../../src-gpui/README.md) · [macOS 工作流](../../../.github/workflows/gpui-macos-package.yml)
+Apple Silicon 预览包使用 `cargo-packager 0.11.8` 创建 `.app` 和 `.dmg`。预览包保留独立的 bundle ID 和档案，Finder 启动时使用独立档案。候选工作流使用现有 Apple 凭据签名，将 `.app` 与 `.dmg` 公证并装订，核对签名、Gatekeeper、架构、版本、许可和磁盘映像挂载内容后上传 Actions 产物。[打包说明](../../native-build.md) · [macOS 工作流](../../../.github/workflows/gpui-macos-package.yml)
 
 本地验证工作流和 Shell 语法，以及生成配置符合 `cargo-packager 0.11.8` 的配置 schema。复用的许可文件步骤生成的 Linux DEB 文档目录与旧 CI 包一致。macOS 原生打包、签名和公证结论以 CI 为准，更新与实机行为仍待验收。
 
@@ -5006,7 +5006,7 @@ Linux `make check` 通过。
 
 ## 第七百四十一步 · P4 建立 Windows x64 NSIS 候选
 
-使用 `cargo-packager 0.11.8` 生成 Windows x64 每用户 NSIS 安装器。预览包使用独立产品名、开始菜单入口、注册表项和数据目录。CI 将回放静默安装、开始菜单入口、预览数据库初始化和卸载，检查卸载后保留数据，并用 GitWave 发行密钥签名通过回放的安装器。签名和 `gpui-windows-x86_64` 清单作为 Actions 产物上传。[打包说明](../../../src-gpui/README.md) · [工作流](../../../.github/workflows/gpui-windows-package.yml)
+使用 `cargo-packager 0.11.8` 生成 Windows x64 每用户 NSIS 安装器。预览包使用独立产品名、开始菜单入口、注册表项和数据目录。CI 将回放静默安装、开始菜单入口、预览数据库初始化和卸载，检查卸载后保留数据，并用 GitWave 发行密钥签名通过回放的安装器。签名和 `gpui-windows-x86_64` 清单作为 Actions 产物上传。[打包说明](../../native-build.md) · [工作流](../../../.github/workflows/gpui-windows-package.yml)
 
 复验了已发布的 Tauri `0.12.2` NSIS 安装器。发行独立签名有效，绑定文件名与版本，PE 证书表为空。GPUI 候选沿用这一签名方式。本地 PowerShell 和工作流语法、NSIS 配置 schema 及签名清单夹具通过。Windows 原生打包、安装、签名，以及升级回退待后续验收。[稳定版基准](https://github.com/Yangshifu1024/GitWave/releases/tag/v0.12.2)
 
@@ -5374,6 +5374,12 @@ macOS Apple Silicon 稳定应用编译和两项原生更新测试通过。`GitWa
 
 ## 移除旧桌面工具链
 
-GPUI、共享核心和发行签名器归入同一 Cargo 工作区。应用版本与更新配置集中在 `src-gpui/release.json`，沿用原有发行公钥。Tauri 应用、WebView 前端及其 Node 工具链已从当前工程移除。旧 WebView 偏好可通过交接文档中固定的过渡构建导出。版本升级步骤已更新，当前版本仍为 `0.12.2`。[发行技能](../../../.agents/skills/gitwave-release/SKILL.md)
+GPUI、共享核心和发行签名器归入同一 Cargo 工作区。应用版本与更新配置集中在 `release.json`，沿用原有发行公钥。Tauri 应用、WebView 前端及其 Node 工具链已从当前工程移除。旧 WebView 偏好可通过交接文档中固定的过渡构建导出。版本升级步骤已更新，当前版本仍为 `0.12.2`。[发行技能](../../../.agents/skills/gitwave-release/SKILL.md)
 
 代码审查通过。本地 `make check` 通过，覆盖 688 项 Rust 测试与翻译目录检查，另有两项既有测试忽略。Linux 稳定二进制和新打包的 DEB、RPM、AppImage 均通过 X11 启动与 SQLite 完整性检查。签名回放验证了加密密钥与免密密钥、五种资产签名、八个更新条目以及篡改拒绝。CI 在注入签名凭据前编译签名器。
+
+## 标准 Cargo 布局
+
+`Cargo.toml`、`Cargo.lock` 和应用的 `src/` 已迁到仓库根目录。共享核心与签名器位于 `crates/`，资源、打包脚本和发行配置分别位于 `assets/`、`packaging/` 和 `release.json`。从根目录运行 Cargo 默认选择 GPUI。版本、签名公钥、更新地址、SQLite 迁移及依赖锁文件与搬移前一致。
+
+独立代码审查、根目录 `make check` 与 Actions 语法检查通过。macOS 和 Windows 打包脚本在本地用模拟打包器生成配置并核对了应用标识、图标路径及安装包名。[原生构建指南](../../native-build.md)

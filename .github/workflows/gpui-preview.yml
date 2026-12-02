@@ -3,12 +3,12 @@ name: GPUI preview
 on:
   push:
     paths:
-      - "src-gpui/**"
+      - "**"
       - "LICENSE"
       - ".github/workflows/gpui-preview.yml"
   pull_request:
     paths:
-      - "src-gpui/**"
+      - "**"
       - "LICENSE"
       - ".github/workflows/gpui-preview.yml"
   workflow_call:
@@ -31,9 +31,6 @@ jobs:
       matrix:
         os: ${{ fromJSON(inputs.stable_only && '["ubuntu-22.04"]' || '["ubuntu-24.04", "macos-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        working-directory: src-gpui
     env:
       CARGO_PROFILE_DEV_DEBUG: 0
       CARGO_PROFILE_TEST_DEBUG: 0
@@ -48,7 +45,7 @@ jobs:
         with:
           # Native dependencies are linked against the runner image's libc.
           key: ${{ matrix.os }}
-          workspaces: src-gpui -> target
+          workspaces: . -> target
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: |
@@ -91,7 +88,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: gitwave-gpui-preview-deb
-          path: src-gpui/target/package/*.deb
+          path: target/package/*.deb
           if-no-files-found: error
           compression-level: 0
       - name: Build Linux AppImage
@@ -142,7 +139,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: gitwave-gpui-preview-appimage
-          path: src-gpui/target/package/*.AppImage
+          path: target/package/*.AppImage
           if-no-files-found: error
           compression-level: 0
       - name: Upload Linux stable-profile candidates
@@ -150,6 +147,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: gitwave-gpui-linux-stable-candidates
-          path: src-gpui/target/package/stable/*
+          path: target/package/stable/*
           if-no-files-found: error
           compression-level: 0

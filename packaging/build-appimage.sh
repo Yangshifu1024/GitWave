@@ -14,7 +14,7 @@ fi
 
 export LC_ALL=C
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-repo_dir=$(cd -- "$script_dir/../.." && pwd)
+repo_dir=$(cd -- "$script_dir/.." && pwd)
 source "$script_dir/preview-files.sh"
 binary=$(realpath -- "$1")
 tool=$(realpath -- "$3")

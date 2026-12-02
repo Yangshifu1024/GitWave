@@ -9,21 +9,21 @@ on:
       - ".github/workflows/gpui-macos-package.yml"
       - ".github/workflows/gpui-preview.yml"
       - ".github/workflows/gpui-windows-package.yml"
-      - "src-gpui/Cargo.lock"
-      - "src-gpui/release.json"
-      - "src-gpui/release-signer/**"
-      - "src-gpui/packaging/assemble-release-manifest.sh"
-      - "src-gpui/packaging/build-*"
-      - "src-gpui/packaging/git-wave.spec"
-      - "src-gpui/packaging/release-update-manifest.sh"
-      - "src-gpui/packaging/replay-windows-upgrade.ps1"
-      - "src-gpui/src/about.rs"
-      - "src-gpui/src/appimage_update.rs"
-      - "src-gpui/src/macos_update.rs"
-      - "src-gpui/src/main.rs"
-      - "src-gpui/src/signed_update.rs"
-      - "src-gpui/src/update_check.rs"
-      - "src-gpui/src/windows_update.rs"
+      - "Cargo.lock"
+      - "release.json"
+      - "crates/gitwave-release-signer/**"
+      - "packaging/assemble-release-manifest.sh"
+      - "packaging/build-*"
+      - "packaging/git-wave.spec"
+      - "packaging/release-update-manifest.sh"
+      - "packaging/replay-windows-upgrade.ps1"
+      - "src/about.rs"
+      - "src/appimage_update.rs"
+      - "src/macos_update.rs"
+      - "src/main.rs"
+      - "src/signed_update.rs"
+      - "src/update_check.rs"
+      - "src/windows_update.rs"
   workflow_dispatch:
 
 concurrency:
@@ -51,7 +51,7 @@ jobs:
       - name: Read version and build release notes
         id: metadata
         run: |
-          version=$(jq -er '.version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' src-gpui/release.json)
+          version=$(jq -er '.version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' release.json)
           tag="v$version"
           head_tag="$GITHUB_SHA"
           previous_ref=HEAD
@@ -130,14 +130,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y minisign
       - name: Build the release signer
-        run: cargo build --locked --manifest-path src-gpui/Cargo.toml -p gitwave-release-signer
+        run: cargo build --locked -p gitwave-release-signer
       - name: Sign Linux packages
         env:
           GITWAVE_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           GITWAVE_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           test -n "$GITWAVE_SIGNING_PRIVATE_KEY"
-          src-gpui/target/debug/gitwave-release-signer \
+          target/debug/gitwave-release-signer \
             "assets/GitWave_${VERSION}_amd64.AppImage" "assets/GitWave_${VERSION}_amd64.deb" "assets/GitWave-$VERSION-1.x86_64.rpm"
       - name: Assemble and verify the release manifest
         run: |
@@ -145,7 +145,7 @@ jobs:
           cp -- macos-update/GitWave_"${VERSION}"_aarch64.app.tar.gz{,.sig} assets/
           cp -- windows/GitWave_"${VERSION}"_x64-setup.exe{,.sig} assets/
           printf '%s\n' "$RELEASE_NOTES" > release-notes.md
-          bash src-gpui/packaging/assemble-release-manifest.sh assets release-notes.md > assets/latest.json
+          bash packaging/assemble-release-manifest.sh assets release-notes.md > assets/latest.json
           jq -r '.platforms | to_entries[] | "\(.key) -> \(.value.url)"' assets/latest.json
           mv release-notes.md assets/
       - uses: actions/upload-artifact@v4

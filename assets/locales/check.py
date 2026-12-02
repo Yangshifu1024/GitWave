@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 LOCALES = Path(__file__).resolve().parent
-CORE_ERRORS = LOCALES.parents[1] / "core/src/domain/error_codes"
+CORE_ERRORS = LOCALES.parents[1] / "crates/gitwave-core/src/domain/error_codes"
 
 
 def leaves(value, prefix=""):

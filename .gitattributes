@@ -33,7 +33,7 @@ composer.lock     -text
 Gemfile.lock      -text
 
 # Upstream dependency sources
-src-gpui/vendor/libgit2-sys/** linguist-vendored
+vendor/libgit2-sys/** linguist-vendored
 
 # Explicit binary declarations (do not touch)
 *.png   binary

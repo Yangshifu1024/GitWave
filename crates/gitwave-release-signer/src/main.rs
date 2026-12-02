@@ -12,7 +12,7 @@ use std::{
 fn main() -> Result<()> {
     let assets: Vec<_> = env::args_os().skip(1).map(PathBuf::from).collect();
     ensure!(!assets.is_empty(), "Usage: gitwave-release-signer ASSET...");
-    let config: serde_json::Value = serde_json::from_str(include_str!("../../release.json"))?;
+    let config: serde_json::Value = serde_json::from_str(include_str!("../../../release.json"))?;
     let version: semver::Version = config["version"]
         .as_str()
         .context("Missing version")?

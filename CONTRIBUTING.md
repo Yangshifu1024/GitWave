@@ -17,7 +17,7 @@
 
 ## Local quality gates
 
-Install the Rust toolchain and [platform dependencies](src-gpui/README.md#运行). Run:
+Install the Rust toolchain and [platform dependencies](docs/native-build.md#运行). Run:
 
 ```sh
 make check

@@ -8,7 +8,7 @@ license = "MIT"
 
 [workspace]
 resolver = "3"
-members = ["core", "release-signer"]
+members = ["crates/gitwave-core", "crates/gitwave-release-signer"]
 exclude = ["vendor/libgit2-sys"]
 
 [workspace.dependencies]
@@ -34,7 +34,7 @@ libgit2-sys = { path = "vendor/libgit2-sys" }
 
 [dependencies]
 gpui-kit = "=0.12.0"
-gitwave-core = { path = "core" }
+gitwave-core = { path = "crates/gitwave-core" }
 anyhow = "1"
 chrono = "0.4"
 dirs = "7"

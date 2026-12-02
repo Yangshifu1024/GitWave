@@ -140,7 +140,7 @@ Trigger: development done, new code awaiting merge
 
 ## Specialized skills
 
-- **gitwave-release** (`/gitwave-release`): version bump and release synchronization (`src-gpui/release.json`, README status, and site pages) — use it whenever bumping a version, cutting a release, or syncing README / site content
+- **gitwave-release** (`/gitwave-release`): version bump and release synchronization (`release.json`, README status, and site pages) — use it whenever bumping a version, cutting a release, or syncing README / site content
 
 ## Terminology
 
