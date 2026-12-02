@@ -2,30 +2,28 @@
 
 ## 当前迁移进度
 
-项目负责人已决定跳过 U1、U2、U3，接受已记录的界面细节差异。P1 到 P4 的候选验收已通过，按 V1 → C1 继续推进。macOS 和 Windows 的功能、数据迁移、升级回退及发行实机核对由项目负责人在最后统一执行。
+项目负责人已决定跳过 U1、U2、U3，接受已记录的界面细节差异。P1 到 P4 的候选验收与 V1 Linux 性能门槛已通过。macOS 和 Windows 的功能、数据迁移、升级回退及发行实机核对由项目负责人统一执行。
 
-C1 已切换 `make dev`、`make build` 和正式发行工作流至 GPUI。稳定档案沿用原版的 `GitWave/state.db`。Linux 稳定 AppImage 已回放签名更新和工作区保留，稳定 DEB 与 RPM 已回放包替换和回退。剩余工作是完成同一提交的三平台托管发行演练，再交付 macOS 和 Windows 稳定包给项目负责人实机验收。[C1 交付记录](review.md#第七百六十九步--核销-macos-托管回放并切换开发入口)
+C1 已完成。`make dev`、`make build` 和正式发行工作流默认使用 GPUI，稳定安装包沿用原版的 `GitWave/state.db`。`73baea8a` 的三平台托管发行演练通过，安装包、签名和 `latest.json` 已归档。Linux 完成稳定 AppImage 签名更新及 DEB、RPM 同版本替换和回退。Fedora 镜像源返回 HTTP 403，RPM 回放未覆盖依赖解析。[C1 交付记录](review.md#第七百七十八步--c1-正式发行演练) · [完整发行候选](https://github.com/Yangshifu1024/GitWave/actions/runs/46821778710/artifacts/15577723715)
 
-继续在 `feature/gpui-workbench` 上执行。F1 已补齐 Linux 同一检出路径的双端对照，以及 Repository → Fetch 的禁用、认证取消和重试。GPUI 跳过缺失标签并选中已有的有效仓库。Windows ssh-agent 的 UAC 流程和 macOS 系统菜单仍待实机对照。F1、D1、D2 按已验证子项核销。[最新验收记录](review.md#第六百八十六步--同一检出路径的-tauri-对照)
+迁移代码已推送至 `feature/gpui-workbench`。F1 已补齐 Linux 同一检出路径的双端对照，以及 Repository → Fetch 的禁用、认证取消和重试。GPUI 跳过缺失标签并选中已有的有效仓库。Windows ssh-agent 的 UAC 流程和 macOS 系统菜单仍待实机对照。F1、D1、D2 按已验证子项核销。[功能验收记录](review.md#第六百八十六步--同一检出路径的-tauri-对照)
 
 ### macOS 和 Windows 实机验收入口
 
-下载 Actions 归档并解压。使用下表的签名候选做实机回放，记录归档对应的提交。`bb51d014` 的三平台预览 CI 也已通过。[三平台预览 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46790782863)
-
-macOS 与 Windows 的 `0.12.2` 签名候选均已上传，源码提交为 `08e30f73`。[macOS 打包](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428874) · [Windows 打包](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428761)
+下载并解压下表的 Actions 归档。两份稳定候选的版本均为 `0.12.2`，源码提交为 `73baea8a`。实机结果记录系统版本、归档和提交。[C1 发行演练](https://github.com/Yangshifu1024/GitWave/actions/runs/46821778710)
 
 | 平台 | 签名候选及启动方式 |
 | --- | --- |
-| macOS Apple Silicon | `08e30f73`。打开 `.dmg`，将 **GitWave GPUI Preview.app** 拖入 Applications，再从 Finder 启动。[公证 DMG](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428874/artifacts/15565499144) · [签名更新归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428874/artifacts/15565574144) |
-| Windows x64 | `08e30f73`。运行 NSIS 安装程序，从开始菜单打开 **GitWave GPUI Preview**。[安装器与 GitWave 发行签名](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428761/artifacts/15566011064) |
+| macOS Apple Silicon | 打开 `.dmg`，将 **GitWave.app** 拖入 Applications，再从 Finder 启动。[公证 DMG](https://github.com/Yangshifu1024/GitWave/actions/runs/46821778710/artifacts/15578047429) · [签名更新归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46821778710/artifacts/15578171939) |
+| Windows x64 | 运行 NSIS 安装程序，从开始菜单打开 **GitWave**。[安装器与 GitWave 发行签名](https://github.com/Yangshifu1024/GitWave/actions/runs/46821778710/artifacts/15575459934) |
 
-macOS 预览库为 `~/Library/Application Support/GitWave-GPUI-Preview/state.db`。Windows 预览库为 `%LOCALAPPDATA%\GitWave-GPUI-Preview\state.db`。
+macOS 稳定库为 `~/Library/Application Support/GitWave/state.db`。Windows 稳定库为 `%APPDATA%\GitWave\state.db`。从 Finder 或开始菜单启动时自动使用稳定库。
 
 | 验收项 | 实机结果需要覆盖的内容 |
 | --- | --- |
 | F1 与兼容性 | 在临时仓库中对照工作区、History 和 Changes。按下节补测 macOS 系统菜单和 Windows ssh-agent 的 UAC 流程。 |
 | D1 数据迁移 | 从 Tauri v0.12.2 的测试档案取 SQLite 副本，用 Tauri 过渡构建导出旧 WebView 偏好，核对 GPUI 首次导入和重启结果。[导出与副本启动](../../../src-gpui/README.md#从-sqlite-副本启动) |
-| D2 与 P3／P4 发行 | 先核对签名包的安装、首次启动和预览档案。用两个实际版本回放覆盖安装、更新重启和回退，记录每步的版本及同一预览档案中的活动工作区。上表提供 `0.12.2` 签名候选，实机升级回退还需第二个可安装的签名版本。Windows CI 的 `0.12.3` 夹具只用于该工作流的回放。[macOS 签名与公证记录](review.md#第七百四十步--p3-macos-签名更新归档通过) · [Windows 升级回退记录](review.md#第七百四十五步--p4-windows-签名安装器候选通过) |
+| D2 与 P3／P4 发行 | 核对从 Tauri v0.12.2 覆盖安装、首次启动及回退，记录每步的版本和同一稳定档案中的活动工作区。跨版本应用内更新另需第二个可安装的签名发行版本。Windows CI 的 `0.12.3` 用于托管模拟。[C1 托管发行记录](review.md#第七百七十八步--c1-正式发行演练) |
 | V1 性能 | 同一设备、仓库和缓存条件下对照 Tauri 与 GPUI。记录 Apple Silicon 冷启动、History 首次可交互、Diff 正文就绪、滚动和内存。[性能目标](plan.md#原型评审口径) |
 | V1 macOS 冲突 AI 输入 | 在临时冲突仓库中用鼠标打开 Preview prompt，使用 Tab 和 Enter 发送，再用鼠标点 Explain。记录两种说明是否都显示。托管回放同时记录辅助功能输入路径。 |
 

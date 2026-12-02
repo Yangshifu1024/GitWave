@@ -5357,3 +5357,13 @@ Windows 前一轮稳定 NSIS 构建、初次启动、版本替换和回退、发
 ## 第七百七十七步 · 隔离不同 Ubuntu 镜像的原生构建缓存
 
 Ubuntu 22.04 的常规 GPUI 测试通过，单独的共享核心 Clone 回归在链接阶段失败。该作业恢复了 Ubuntu 24.04 的 Rust 缓存，缓存的 OpenSSL 引用了当前系统不存在的 `__isoc23_strtol`。以 runner 镜像区分缓存后重跑。前一轮 macOS 稳定 DMG、应用签名、公证和更新归档均通过。[Ubuntu 链接失败](https://github.com/Yangshifu1024/GitWave/actions/runs/46820456671/job/143254423810) · [macOS 稳定打包](https://github.com/Yangshifu1024/GitWave/actions/runs/46818241820/job/143245162242)
+
+## 第七百七十八步 · C1 正式发行演练
+
+`73baea8a` 在 Ubuntu 22.04 通过 GPUI 测试和单独的 Clone 回归，成功构建 DEB、RPM 和 AppImage，三个包从发行产物启动后均通过稳定档案 SQLite `quick_check`。[Ubuntu 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46821778710/job/143257290030)
+
+同一提交的 Windows 稳定 NSIS 回放依次安装并启动 `0.12.2 → 0.12.3 → 0.12.2`。三个版本进程均打开窗口，二进制散列与对应构建一致，工作区保留，安装器发行签名验证通过。[Windows 回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46821778710/job/143257289840) · [Windows 签名](https://github.com/Yangshifu1024/GitWave/actions/runs/46821778710/job/143260651489)
+
+macOS Apple Silicon 稳定应用编译和两项原生更新测试通过。`GitWave.app` 与 DMG 均获公证。DMG 挂载后复验应用签名和 stapler，更新归档解压后复验签名和公证票据。[macOS 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46821778710/job/143257289808)
+
+最终作业验证了五个更新资产的发行签名，生成包含八个兼容平台键和公开下载链接的 `latest.json`，并归档三平台安装包、签名、更新归档和发行说明。C1 在功能分支完成。macOS 和 Windows 实机验收按交接表由项目负责人执行。[汇总作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46821778710/job/143272124802) · [完整发行候选](https://github.com/Yangshifu1024/GitWave/actions/runs/46821778710/artifacts/15577723715) · [实机交接](handoff.md#macos-和-windows-实机验收入口)

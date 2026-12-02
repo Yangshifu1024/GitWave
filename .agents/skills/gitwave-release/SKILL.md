@@ -5,7 +5,7 @@ description: 'Cut a GitWave release — verify the full gate, bump the version e
 
 # GitWave release
 
-A release is: bump the version everywhere → sync README + site → commit on `main` → push → push a `v*` tag. The tag push triggers `.github/workflows/build.yml`, which builds Windows NSIS, macOS dmg, and Linux AppImage into a **draft** GitHub Release and generates `latest.json` — the in-app updater manifest — at build time. Publishing the draft is a separate, manual step gated by the user.
+The release workflow builds the GPUI Windows NSIS installer, macOS DMG and update archive, and Linux DEB, RPM and AppImage. A `v*` tag triggers `.github/workflows/build.yml`, which verifies the update signatures, generates `latest.json` and uploads the assets to a **draft** GitHub release. Publishing the draft is a separate, manual step gated by the user.
 
 **This skill always stops before pushing.** The tag push triggers builds and produces artifacts users install and update from. Follow AGENTS.md: invoking this skill is the user's explicit request to bump / sync / commit, but never push `main` or a tag without the user's explicit yes — not even with every check green.
 
@@ -17,7 +17,7 @@ A release is: bump the version everywhere → sync README + site → commit on `
   - What's shipping: `git log <latest-tag>..HEAD --oneline`
   - Suggest the next semver from those commits: `feat` → minor, `fix`/`chore`/`docs` → patch; bump the **minor** for anything user-visible while the project is 0.x.
 - State the suggestion and the commits it's based on, then ask the user to confirm or override. Never bump an unconfirmed version.
-- Never reuse a version that already has a tag: CI's prepare-release job asserts the tag name equals `package.json`'s version, and published releases / updater manifests are immutable. If a release went wrong, pick a new number — don't move the tag (`git tag -d vX.Y.Z` + `git push origin :refs/tags/vX.Y.Z` re-triggers, but only before the draft is published).
+- Use a new version for each release. The metadata job checks the tag against the release version in `src-tauri/tauri.conf.json`. Published releases and updater manifests are immutable.
 
 ## 2. Pre-flight — abort on any failure
 
@@ -81,6 +81,6 @@ git push origin main vX.Y.Z
 
 Tag timing is a hard constraint: the tag snapshots HEAD at creation, so it must be created only after the bump commit is merged into `main` and is HEAD. Pushing newer commits never moves an existing tag; a mistagged release gets a new number.
 
-Then offer to monitor the run (`gh run list`, `gh run watch <run-id>`). When CI is green, help the user verify the draft under Releases before they publish: assets present for all three platforms, and `latest.json` carries all three keys (`darwin-aarch64` / `linux-x86_64` / `windows-x86_64`) with non-empty signatures. **Every `platforms.*.url` must be a plain download link** (`https://github.com/<owner>/<repo>/releases/download/<tag>/<file>`), never `api.github.com/.../releases/assets/<id>` — the rewrite-manifest-urls job does that, and asset-API URLs answer 403 without a User-Agent header and burn the unauthenticated API quota (60 requests/hour per IP), which broke the in-app updater on v0.9.2. **Publishing is the user's manual click** — that click flips the draft live and pushes `latest.json` to every installed updater.
+Monitor the run with `gh run watch <run-id>`. After CI passes, check the draft assets for all three platforms and confirm that `latest.json` includes signatures for `darwin-aarch64`, `linux-x86_64` and `windows-x86_64`. The **Verify signed release assets** job builds every `platforms.*.url` as a public `https://github.com/<owner>/<repo>/releases/download/<tag>/<file>` link. The user publishes the draft to make the manifest available to installed apps.
 
-**If that manifest check fails, do not publish.** Split the consequences: a `platforms.*.url` that is not a `releases/download` link — or a red `rewrite-manifest-urls` job — means the draft would ship asset-API URLs, i.e. the v0.9.2 403 breakage, to every installed updater; a **missing platform key** is quieter but no better, because that platform's installs silently stop updating. Repair the draft's `latest.json`, re-verify, and only then publish — the failure modes and a step-by-step repair recipe are in `docs/tasks/fix-rewrite-manifest-draft/plan.md`. Two traps live in this area: a draft release is **not** reachable through `GET /releases/tags/<tag>` (404 — go through the release id; `gh release download/upload` do work on a draft), and a draft asset's `browser_download_url` is an `untagged-<hash>` pseudo path rather than the published `/download/<tag>/<file>`.
+Keep the release in draft until all package and manifest checks pass. If an asset or signature fails validation, read the failing job log and rerun the release workflow once the cause is resolved. Use `gh release download` to verify `latest.json` from a draft. The release-by-tag REST endpoint serves published releases, and draft asset URLs use an `untagged-<hash>` path.
