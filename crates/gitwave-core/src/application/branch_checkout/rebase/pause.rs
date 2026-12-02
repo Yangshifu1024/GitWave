@@ -105,9 +105,7 @@ impl PausePublication {
         let path = pause_path(repo);
         if let Some((snapshot, _)) = &self.previous {
             snapshot.verify(repo)?;
-            staged
-                .persist(path)
-                .map_err(|error| write_error(error.error))?;
+            replace_marker(staged, &path)?;
         } else {
             staged
                 .persist_noclobber(path)
@@ -132,9 +130,7 @@ impl PausePublication {
         if self.installed.is_some() {
             self.verify(repo)?;
             if let Some((_, backup)) = self.previous.take() {
-                backup
-                    .persist(pause_path(repo))
-                    .map_err(|error| write_error(error.error))?;
+                replace_marker(backup, &pause_path(repo))?;
             } else {
                 fs::remove_file(pause_path(repo)).map_err(write_error)?;
             }
@@ -149,6 +145,20 @@ impl PausePublication {
         }
         Ok(())
     }
+}
+
+fn replace_marker(staged: NamedTempFile, path: &Path) -> Result<()> {
+    // The identity handle pins the old file. On Windows, std's rename can
+    // replace a delete-shared file that MoveFileExW alone cannot overwrite.
+    let staged = staged
+        .into_temp_path()
+        .keep()
+        .map_err(|error| write_error(error.error))?;
+    if let Err(error) = fs::rename(&staged, path) {
+        let _ = fs::remove_file(staged);
+        return Err(write_error(error));
+    }
+    Ok(())
 }
 
 fn stage_file(repo: &Repository, bytes: &[u8]) -> Result<NamedTempFile> {
@@ -190,7 +200,7 @@ fn write_error(error: std::io::Error) -> AppError {
 
 #[cfg(test)]
 mod tests {
-    use super::{fs, pause_path, PausePublication, Repository};
+    use super::{fs, pause_path, PausePublication, PauseSnapshot, Repository};
 
     #[test]
     fn installing_a_prepared_pause_preserves_a_competing_marker() {
@@ -203,5 +213,22 @@ mod tests {
         assert!(pause.install(&repo).is_err());
         pause.undo(&repo).unwrap();
         assert_eq!(fs::read(path).unwrap(), b"competing marker");
+    }
+
+    #[test]
+    fn replacing_and_undoing_a_pause_keeps_its_snapshot_open() {
+        let directory = tempfile::tempdir().unwrap();
+        let repo = Repository::init(directory.path()).unwrap();
+        let path = pause_path(&repo);
+        fs::write(&path, b"previous marker").unwrap();
+        let previous = PauseSnapshot::read(&repo).unwrap();
+        let mut pause = PausePublication::replace(&repo, &previous, b"new marker", false).unwrap();
+
+        pause.install(&repo).unwrap();
+        pause.verify(&repo).unwrap();
+        assert!(previous.verify(&repo).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"new marker");
+        pause.undo(&repo).unwrap();
+        assert_eq!(fs::read(path).unwrap(), b"previous marker");
     }
 }

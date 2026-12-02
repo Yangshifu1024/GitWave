@@ -5397,3 +5397,5 @@ GPUI、共享核心和发行签名器归入同一 Cargo 工作区。应用版本
 首轮分支检查暴露了 Windows Clippy 的 enum 大小差异，以及 Ubuntu 默认 `umask 022` 下回滚误判工作区权限的问题。回滚继续匹配文件内容和权限，Git 写入成功时补录实际权限。Linux 容器中的回归测试通过。[首轮分支 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46837117323)
 
 后续检查发现 macOS 和 Windows 使用私有索引生成恢复 stash 时，libgit2 对两份 diff 采用不同的大小写排序。恢复 stash 改用已挂载索引的排序规则，现有 dirty checkout 测试显式启用 `core.ignorecase`。Windows 工作区快照使用仍持有写权限的文件句柄刷盘，配置草稿关闭文件句柄后再交给 libgit2。路径和换行断言使用可移植夹具。[三平台复验](https://github.com/Yangshifu1024/GitWave/actions/runs/46839421904)
+
+Windows 复验只剩交互式 rebase 暂停标记替换失败。保留文件身份句柄用于确认原标记，通过支持 Windows 打开句柄场景的原子重命名替换标记。回归测试覆盖替换和撤销。[Windows 复验](https://github.com/Yangshifu1024/GitWave/actions/runs/46841354240/job/143322495020)
