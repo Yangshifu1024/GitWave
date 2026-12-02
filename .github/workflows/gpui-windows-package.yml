@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/gpui-windows-package.yml"
       - "src-gpui/packaging/build-windows.ps1"
+      - "src-gpui/packaging/replay-windows-upgrade.ps1"
   workflow_dispatch:
 
 permissions:
@@ -104,6 +105,12 @@ jobs:
           }
           if (-not (Test-Path $previewDatabase -PathType Leaf)) { throw 'Uninstall removed the preview database' }
           Get-FileHash $installer.FullName
+      - name: Replay NSIS upgrade and rollback
+        run: |
+          $installer = Get-ChildItem target/package -Filter '*-setup.exe' -File
+          ./packaging/replay-windows-upgrade.ps1 -BaselineInstaller $installer.FullName `
+            -Binary target/x86_64-pc-windows-msvc/release/gitwave-gpui.exe `
+            -FixtureDirectory target/upgrade-fixture
       - uses: actions/upload-artifact@v4
         with:
           name: gitwave-gpui-preview-windows-nsis-input

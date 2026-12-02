@@ -5011,3 +5011,11 @@ Linux `make check` 通过。
 复验了已发布的 Tauri `0.12.2` NSIS 安装器。发行独立签名有效，绑定文件名与版本，PE 证书表为空。GPUI 候选沿用这一签名方式。本地 PowerShell 和工作流语法、NSIS 配置 schema 及签名清单夹具通过。Windows 原生打包、安装、签名，以及升级回退待后续验收。[稳定版基准](https://github.com/Yangshifu1024/GitWave/releases/tag/v0.12.2)
 
 Linux `make check`、GPUI Clippy 和 132 项原生测试通过。
+
+## 第七百四十二步 · P4 接入 NSIS 升级和回退回放
+
+Windows 打包任务先验证候选安装与卸载，再从同一源码构建一个仅版本号递增的独立测试安装器。回放按 `0.12.2 → 0.12.3 → 0.12.2` 静默安装，逐次核对注册表版本、不同的实际二进制 SHA-256、同一工作区和 SQLite 完整性。卸载后仍检查预览档案。测试用版本恢复到构建前的原始文件，仅正式候选进入发行签名任务。[升级回放脚本](../../../src-gpui/packaging/replay-windows-upgrade.ps1)
+
+本地使用替代的安装进程和注册表夹具执行了 PowerShell 回放。真实 SQLite 数据通过三个阶段，版本配置恢复后逐字节一致。Windows 原生 NSIS 执行及升级回退仍待 CI。[首轮 NSIS CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46782098699)
+
+Linux `make check` 通过。

@@ -1,0 +1,87 @@
+param(
+    [Parameter(Mandatory)][string] $BaselineInstaller,
+    [Parameter(Mandatory)][string] $Binary,
+    [Parameter(Mandatory)][string] $FixtureDirectory
+)
+
+$ErrorActionPreference = 'Stop'
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$configPath = Join-Path $repo 'src-tauri/tauri.conf.json'
+$original = [IO.File]::ReadAllBytes($configPath)
+$config = [Text.Encoding]::UTF8.GetString($original) | ConvertFrom-Json
+$baselineVersion = [version]$config.version
+$upgradeVersion = "$($baselineVersion.Major).$($baselineVersion.Minor).$($baselineVersion.Build + 1)"
+$first = (Get-Item -LiteralPath $BaselineInstaller).FullName
+$binaryHash = (Get-FileHash -LiteralPath $Binary).Hash
+$baselineHash = (Get-FileHash -LiteralPath $first).Hash
+
+try {
+    $config.version = $upgradeVersion
+    [IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 32))
+    cargo build --release --locked --manifest-path (Join-Path $repo 'src-gpui/Cargo.toml') `
+        --target x86_64-pc-windows-msvc --features windows-preview-bundle
+    if ($LASTEXITCODE -ne 0) { throw 'The upgrade fixture could not be built' }
+    $updatedBinaryHash = (Get-FileHash -LiteralPath $Binary).Hash
+    if ($updatedBinaryHash -eq $binaryHash) { throw 'The two preview binaries must differ' }
+    & (Join-Path $PSScriptRoot 'build-windows.ps1') -Binary $Binary -OutputDirectory $FixtureDirectory
+} finally {
+    [IO.File]::WriteAllBytes($configPath, $original)
+}
+
+$second = Join-Path $FixtureDirectory "GitWave-GPUI-Preview-$upgradeVersion-windows-x64-setup.exe"
+if ((Get-FileHash -LiteralPath $second).Hash -eq $baselineHash) {
+    throw 'The two NSIS installers must differ'
+}
+
+$installDirectory = Join-Path $env:LOCALAPPDATA 'GitWave GPUI Preview'
+$installedBinary = Join-Path $installDirectory 'gitwave-gpui.exe'
+$uninstaller = Join-Path $installDirectory 'uninstall.exe'
+$registration = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GitWave GPUI Preview'
+$previewDatabase = Join-Path $env:LOCALAPPDATA 'GitWave-GPUI-Preview\state.db'
+$stableDatabase = Join-Path $env:APPDATA 'GitWave\state.db'
+if (-not (Test-Path $previewDatabase -PathType Leaf) -or (Test-Path $registration) -or (Test-Path $stableDatabase)) {
+    throw 'Expected the isolated profile left by the installation smoke test'
+}
+
+$checkProfile = @'
+import sqlite3
+import sys
+from pathlib import Path
+
+database = Path(sys.argv[1]).as_uri() + "?mode=rw"
+workspace = ("0f936352-14c7-4c30-a9d3-02ec2dbe83bc", "NSIS upgrade replay")
+with sqlite3.connect(database, uri=True) as db:
+    if sys.argv[2] == "seed":
+        db.execute("INSERT INTO workspaces (id, name, created_at, updated_at) VALUES (?, ?, 1, 1)", workspace)
+    assert db.execute("SELECT name FROM workspaces WHERE id=?", workspace[:1]).fetchone() == workspace[1:]
+    assert db.execute("PRAGMA quick_check").fetchone() == ("ok",)
+'@
+
+function Confirm-Profile([string] $Mode = 'check') {
+    $checkProfile | python - $previewDatabase $Mode
+    if ($LASTEXITCODE -ne 0) { throw 'The workspace or SQLite integrity check failed' }
+    if (Test-Path $stableDatabase) { throw 'The stable database was created during the replay' }
+}
+
+function Install-Preview([string] $Installer, [string] $Version, [string] $ExpectedHash) {
+    $process = Start-Process -FilePath $Installer -ArgumentList '/S' -PassThru -Wait
+    if ($process.ExitCode -ne 0) { throw "NSIS installation of $Version failed: $($process.ExitCode)" }
+    if ((Get-ItemProperty $registration).DisplayVersion -ne $Version) { throw "Expected installed version $Version" }
+    if ((Get-FileHash -LiteralPath $installedBinary).Hash -ne $ExpectedHash) { throw "Unexpected binary for version $Version" }
+    Confirm-Profile
+    Write-Output "Installed $Version, matched its binary SHA-256 $ExpectedHash, and retained the preview workspace."
+}
+
+Confirm-Profile -Mode seed
+try {
+    Install-Preview -Installer $first -Version ($baselineVersion.ToString()) -ExpectedHash $binaryHash
+    Install-Preview -Installer (Get-Item -LiteralPath $second).FullName -Version $upgradeVersion -ExpectedHash $updatedBinaryHash
+    Install-Preview -Installer $first -Version ($baselineVersion.ToString()) -ExpectedHash $binaryHash
+} finally {
+    if (Test-Path $uninstaller -PathType Leaf) {
+        $process = Start-Process -FilePath $uninstaller -ArgumentList '/S' -PassThru -Wait
+        if ($process.ExitCode -ne 0) { throw "NSIS cleanup failed: $($process.ExitCode)" }
+    }
+}
+if ((Test-Path $installedBinary) -or (Test-Path $registration)) { throw 'NSIS cleanup left installed components' }
+Confirm-Profile
