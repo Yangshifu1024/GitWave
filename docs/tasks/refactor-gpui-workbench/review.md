@@ -5033,3 +5033,13 @@ Linux `make check`、GPUI Clippy 和 132 项原生测试通过。
 `403b1d2b` 的 Windows 预览任务在 Clippy 报出 `TempDir::keep()` 的返回值未处理。显式接收保留的目录路径，供已启动的安装进程继续使用临时安装器。等待新提交的 Windows 原生 Clippy 与更新测试结果。[失败日志](https://github.com/Yangshifu1024/GitWave/actions/runs/46783044211/job/143125992936)
 
 Linux `make check`、Windows 更新模块的 Linux Clippy 夹具和两项更新测试通过。
+
+## 第七百四十五步 · P4 Windows 签名安装器候选通过
+
+`403b1d2b` 在 `windows-latest` 完成 x64 NSIS 打包、安装与卸载回放，验证独立开始菜单入口、预览档案和 SQLite 初始化。升级回退按 `0.12.2 → 0.12.3 → 0.12.2` 执行。中间版本的已安装二进制 SHA-256 与前后两次不同，三个阶段都保留同一预览工作区，SQLite 完整性检查通过。[原生打包、回放和签名](https://github.com/Yangshifu1024/GitWave/actions/runs/46783044239)
+
+已下载原始和签名后的两个 Actions ZIP，分别核对 GitHub 公布的 SHA-256，两份安装器逐字节一致。安装器的 SHA-256 为 `6bb38ba837822c5a3cb8b124e75157a55393153e9eb320d57836636cae1cfe19`。GitWave 发行公钥验证通过，签名绑定 `GitWave-GPUI-Preview-0.12.2-windows-x64-setup.exe` 与版本 `0.12.2`。重新生成的 `gpui-windows-x86_64` 清单与产物一致。[原始归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46783044239/artifacts/15557339480) · [签名归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46783044239/artifacts/15557224689)
+
+`625bdecb` 的 Windows Clippy、130 项 GPUI 原生测试和 20 项共享服务测试通过，覆盖 GPUI 更新清单选择和 NSIS 文件头检查。该提交显式接收 `TempDir::keep()` 的返回值，保留临时目录的行为与签名候选相同。记录时该提交的独立打包复跑仍在执行。Linux `make check` 通过。[Windows 原生测试](https://github.com/Yangshifu1024/GitWave/actions/runs/46784295142/job/143130331676) · [打包复跑](https://github.com/Yangshifu1024/GitWave/actions/runs/46784295169)
+
+P4 候选验收通过，进入 V1。Windows 实机将核对安装、兼容性和通过应用内 Restart Now 完成更新重启。
