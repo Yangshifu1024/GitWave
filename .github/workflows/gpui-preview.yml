@@ -59,7 +59,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y binutils clang cmake desktop-file-utils dpkg-dev gnupg \
+          sudo apt-get install -y binutils clang cmake cpio desktop-file-utils dpkg-dev gnupg rpm \
             libclang-dev libasound2-dev libdbus-1-dev \
             libfontconfig-dev libssl-dev libvulkan-dev libwayland-dev libx11-xcb-dev \
             libxkbcommon-x11-dev libzstd-dev mesa-vulkan-drivers xauth xdotool xvfb
@@ -72,12 +72,13 @@ jobs:
         run: cargo test --locked --manifest-path ../src-tauri/Cargo.toml --target-dir target -p gitwave-core repo_adapter::clone_
       - run: cargo build --locked
         if: runner.os != 'Linux'
-      - name: Build Linux release and preview DEB
+      - name: Build Linux release and package DEB and RPM
         if: runner.os == 'Linux'
         run: |
           cargo build --release --locked
           ./packaging/build-deb.sh target/release/gitwave-gpui target/package
           ./packaging/build-deb.sh --stable target/release/gitwave-gpui target/package/stable
+          ./packaging/build-rpm.sh target/release/gitwave-gpui target/package/stable
       - name: Upload Linux preview DEB
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
@@ -118,10 +119,13 @@ jobs:
         run: |
           xvfb-run -a python3 ./packaging/smoke-appimage.py target/package/*.AppImage
           xvfb-run -a python3 ./packaging/smoke-appimage.py --stable target/package/stable/*.AppImage
-          deb_root=$(mktemp -d)
-          trap 'rm -rf -- "$deb_root"' EXIT
-          dpkg-deb -x target/package/stable/*.deb "$deb_root"
-          xvfb-run -a python3 ./packaging/smoke-appimage.py --stable "$deb_root/usr/bin/gitwave"
+          package_roots=$(mktemp -d)
+          trap 'rm -rf -- "$package_roots"' EXIT
+          mkdir "$package_roots/deb" "$package_roots/rpm"
+          dpkg-deb -x target/package/stable/*.deb "$package_roots/deb"
+          xvfb-run -a python3 ./packaging/smoke-appimage.py --stable "$package_roots/deb/usr/bin/gitwave"
+          rpm2cpio target/package/stable/*.rpm | (cd "$package_roots/rpm" && cpio -idm --quiet)
+          xvfb-run -a python3 ./packaging/smoke-appimage.py --stable "$package_roots/rpm/usr/bin/gitwave"
       - name: Upload Linux preview AppImage
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4

@@ -5317,3 +5317,9 @@ Linux X11 用 Tauri 测试备份预置工作区和设置，并在隔离目录放
 校验 AppImage 工具的固定散列与 Type 2 runtime 签名。稳定 DEB 的桌面启动命令、稳定 AppImage 和预览 AppImage 分别在隔离 X11 启动，所选 SQLite 档案通过 `quick_check`，另一套档案目录保持缺席。稳定与预览 DEB 内的可执行文件均与同一 release ELF 去除调试信息后的内容一致。
 
 在隔离 dpkg 根对测试包重打所有权，保留 `0.12.2` 版本号，先解包 Tauri，再并存安装预览文件并以稳定 GPUI 同版本替换，最后解包 Tauri 回退。旧 `gitwave` 二进制校验和恢复，预览二进制保持存在。此处验证的是同版本解包替换与文件回退。`make check` 通过。
+
+## 第七百七十二步 · 接入 Linux 稳定档案 RPM
+
+在 Debian 13 amd64 用 `rpmbuild` 生成 `GitWave-0.12.2-1.x86_64.rpm`。与官方 Tauri v0.12.2 包核对，名称、版本、发行号和架构均为 `git-wave 0.12.2 1 x86_64`，继续使用 `gitwave` 命令与 `GitWave.desktop`。包内容摘要检查通过。从解包目录运行启动器，X11 窗口正常打开，稳定 SQLite 通过 `quick_check`，未创建预览档案。[原版发行](https://github.com/Yangshifu1024/GitWave/releases/tag/v0.12.2)
+
+Ubuntu CI 已接入 RPM 构建、解包启动和候选归档。当前执行环境禁止 RPM 安装事务所需的 `chroot`，RPM 覆盖安装、回退和发行版依赖解析仍待验证。

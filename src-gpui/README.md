@@ -101,10 +101,11 @@ src-gpui/target/package/GitWave-GPUI-Preview-0.12.2-gpui1-x86_64.AppImage
 
 ### Linux 稳定档案候选包
 
-在相同构建环境用 `--stable` 生成 DEB 与 AppImage 候选。DEB 保留 `git-wave` 包名、`gitwave` 命令和 `GitWave.desktop`。两个候选默认启动 GPUI 并使用 `GitWave/state.db`。GPUI preview 工作流分别上传预览包和稳定档案候选。
+在相同构建环境用 `--stable` 生成 DEB 与 AppImage 候选，并安装 `rpm`（含 `rpmbuild`）以构建稳定 RPM。DEB 与 RPM 保留 `git-wave` 包名、`gitwave` 命令和 `GitWave.desktop`。三个候选默认启动 GPUI 并使用 `GitWave/state.db`。GPUI preview 工作流分别上传预览包和稳定档案候选。
 
 ```sh
 src-gpui/packaging/build-deb.sh --stable src-gpui/target/release/gitwave-gpui src-gpui/target/package/stable
+src-gpui/packaging/build-rpm.sh src-gpui/target/release/gitwave-gpui src-gpui/target/package/stable
 src-gpui/packaging/build-appimage.sh --stable src-gpui/target/release/gitwave-gpui \
   src-gpui/target/package/stable /path/to/appimagetool-x86_64.AppImage /path/to/runtime-x86_64
 ```
