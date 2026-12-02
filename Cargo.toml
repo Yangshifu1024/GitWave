@@ -1,14 +1,10 @@
 [package]
-name = "gitwave-ui"
+name = "gitwave"
 version.workspace = true
 edition.workspace = true
 rust-version = "1.100"
 publish = false
 license = "MIT"
-
-[[bin]]
-name = "gitwave-gpui"
-path = "src/main.rs"
 
 [workspace]
 resolver = "3"

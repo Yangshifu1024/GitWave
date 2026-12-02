@@ -7,7 +7,7 @@ fn main() {
     }
     embed_resource::compile_for(
         "assets/icons/windows.rc",
-        ["gitwave-gpui"],
+        [env!("CARGO_PKG_NAME")],
         embed_resource::ParamsIncludeDirs(["assets/icons"]),
     )
     .manifest_required()

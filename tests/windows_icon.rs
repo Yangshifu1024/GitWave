@@ -5,7 +5,7 @@ use windows_sys::Win32::UI::Shell::ExtractIconExW;
 
 #[test]
 fn application_executable_has_an_icon() {
-    let path: Vec<u16> = OsStr::new(env!("CARGO_BIN_EXE_gitwave-gpui"))
+    let path: Vec<u16> = OsStr::new(env!("CARGO_BIN_EXE_gitwave"))
         .encode_wide()
         .chain([0])
         .collect();

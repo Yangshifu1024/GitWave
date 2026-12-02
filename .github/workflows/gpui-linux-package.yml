@@ -34,8 +34,8 @@ jobs:
       - name: Build Linux release and package DEB and RPM
         run: |
           cargo build --release --locked --features stable-bundle
-          ./packaging/build-deb.sh --stable target/release/gitwave-gpui target/package/stable
-          ./packaging/build-rpm.sh target/release/gitwave-gpui target/package/stable
+          ./packaging/build-deb.sh --stable target/release/gitwave target/package/stable
+          ./packaging/build-rpm.sh target/release/gitwave target/package/stable
       - name: Build Linux AppImage
         run: |
           tools_dir=$(mktemp -d)
@@ -60,7 +60,7 @@ jobs:
             sleep 2
           done
           chmod +x "$tool"
-          ./packaging/build-appimage.sh --stable target/release/gitwave-gpui target/package/stable "$tool" "$runtime"
+          ./packaging/build-appimage.sh --stable target/release/gitwave target/package/stable "$tool" "$runtime"
       - name: Smoke test Linux package launchers
         run: |
           xvfb-run -a python3 ./packaging/smoke-appimage.py --stable target/package/stable/*.AppImage

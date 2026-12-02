@@ -58,7 +58,7 @@ jobs:
           unset APPLE_API_KEY_P8
           grep -q '^-----BEGIN PRIVATE KEY-----$' "$APPLE_API_KEY_PATH"
           grep -q '^-----END PRIVATE KEY-----$' "$APPLE_API_KEY_PATH"
-          bash packaging/build-macos.sh --stable target/aarch64-apple-darwin/release/gitwave-gpui target/package
+          bash packaging/build-macos.sh --stable target/aarch64-apple-darwin/release/gitwave target/package
 
           dmgs=(target/package/*.dmg)
           test "${#dmgs[@]}" = 1

@@ -8,7 +8,7 @@ if [[ ${1:-} == --stable ]]; then
     shift
 fi
 if [[ $# != 2 || $(uname -s) != Darwin ]]; then
-    echo "Usage on macOS: $0 [--stable] PATH_TO_GITWAVE_GPUI OUTPUT_DIRECTORY" >&2
+    echo "Usage on macOS: $0 [--stable] PATH_TO_GITWAVE OUTPUT_DIRECTORY" >&2
     exit 2
 fi
 
@@ -26,10 +26,12 @@ mkdir -p "$2"
 output=$(realpath "$2")
 work=$(mktemp -d "${TMPDIR:-/tmp}/gitwave-macos-package.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
+bundle_executable=gitwave-gpui
 if [[ $profile == stable ]]; then
-    install -m755 "$binary" "$work/gitwave"
-    binary="$work/gitwave"
+    bundle_executable=gitwave
 fi
+install -m755 "$binary" "$work/$bundle_executable"
+binary="$work/$bundle_executable"
 
 python3 - "$binary" "$output" "$repo_dir" "$work" "$version" "$profile" <<'PYTHON'
 import json

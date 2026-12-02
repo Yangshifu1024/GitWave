@@ -11,8 +11,8 @@ if (-not $IsWindows) {
 
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $executable = Get-Item -LiteralPath $Binary
-if ($executable.Name -ne 'gitwave-gpui.exe') {
-    throw 'Expected the built gitwave-gpui.exe.'
+if ($executable.Name -ne 'gitwave.exe') {
+    throw 'Expected the built gitwave.exe.'
 }
 $version = (Get-Content -Raw (Join-Path $repo 'release.json') | ConvertFrom-Json).version
 if ($version -notmatch '^\d+\.\d+\.\d+$') {
@@ -28,17 +28,19 @@ try {
     $identifier = 'desktop.gitwave.work.gpui-preview'
     $publisher = 'GitWave'
     $installerName = "GitWave-GPUI-Preview-$version-windows-x64-setup.exe"
+    $installedExecutable = 'gitwave-gpui.exe'
     if ($Stable) {
         $name = 'gitwave'
         $productName = 'GitWave'
         $identifier = 'desktop.gitwave.work'
         $publisher = 'gitwave'
         $installerName = "GitWave_${version}_x64-setup.exe"
-        $binaries = New-Item -ItemType Directory (Join-Path $work 'bin')
-        $stableExecutable = Join-Path $binaries.FullName 'gitwave.exe'
-        Copy-Item -LiteralPath $executable.FullName -Destination $stableExecutable
-        $executable = Get-Item -LiteralPath $stableExecutable
+        $installedExecutable = 'gitwave.exe'
     }
+    $binaries = New-Item -ItemType Directory (Join-Path $work 'bin')
+    $stagedExecutable = Join-Path $binaries.FullName $installedExecutable
+    Copy-Item -LiteralPath $executable.FullName -Destination $stagedExecutable
+    $executable = Get-Item -LiteralPath $stagedExecutable
 
     $notices = Join-Path $PSScriptRoot 'LICENSES.txt'
     $cleanupLegacyNotices = @'

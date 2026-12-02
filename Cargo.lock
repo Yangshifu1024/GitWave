@@ -2105,6 +2105,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitwave"
+version = "1.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "dirs 7.0.0",
+ "embed-resource",
+ "gitwave-core",
+ "gpui-kit",
+ "icu_collator",
+ "icu_locale_core",
+ "image",
+ "indexmap",
+ "libc",
+ "minisign-verify",
+ "reqwest",
+ "resvg 0.46.0",
+ "rusqlite",
+ "same-file",
+ "semver",
+ "serde_json",
+ "sys-locale",
+ "tempfile",
+ "tokio",
+ "unicode-bidi",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "gitwave-core"
 version = "1.1.0"
 dependencies = [
@@ -2144,36 +2174,6 @@ dependencies = [
  "semver",
  "serde_json",
  "tempfile",
-]
-
-[[package]]
-name = "gitwave-ui"
-version = "1.1.0"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "chrono",
- "dirs 7.0.0",
- "embed-resource",
- "gitwave-core",
- "gpui-kit",
- "icu_collator",
- "icu_locale_core",
- "image",
- "indexmap",
- "libc",
- "minisign-verify",
- "reqwest",
- "resvg 0.46.0",
- "rusqlite",
- "same-file",
- "semver",
- "serde_json",
- "sys-locale",
- "tempfile",
- "tokio",
- "unicode-bidi",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
