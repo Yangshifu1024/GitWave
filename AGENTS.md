@@ -26,7 +26,7 @@ Read in this order:
 
 ## PM / engineering boundary
 
-Technology choices (Tauri / SwiftUI / Electron, …) are engineering decisions and **out of PM scope**. Engineering teams write architecture docs based on the user-perceivable constraints PM provides (performance, platforms, privacy, …). PM does not output tech choices; engineering does not output principles.
+Technology choices are engineering decisions and **out of PM scope**. Engineering teams write architecture docs based on the user-perceivable constraints PM provides (performance, platforms, privacy, …). PM does not output tech choices; engineering does not output principles.
 
 ## Tech docs ownership (`docs/tech/` vs `docs/tasks/`)
 
@@ -80,7 +80,7 @@ Use **Squash and merge** for every PR into `main`. Write the squash commit messa
 Before delivering a task (commit / push / PR), run the CI-equivalent checks and make them pass:
 
 ```bash
-make check   # fmt-check (prettier + cargo fmt) + lint (eslint + clippy + typecheck) + all tests
+make check   # Rust formatting, Clippy, tests, and translation checks
 ```
 
 Use `make fmt-check`, `make lint`, and `make test` for the individual native gates. CI checks the Rust workspace and translation catalog.
