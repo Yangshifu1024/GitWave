@@ -4987,3 +4987,19 @@ Linux `make check` 通过。
 `d97ad15a` 在 `macos-latest` 的预览任务通过 Clippy、编译和 132 项原生测试。日志确认执行了 macOS 的两个更新测试，覆盖选择 GPUI 更新条目，以及原生同卷原子交换失败时保留旧包、成功时交换两个目录。Ubuntu 和 Windows 同轮预览任务也通过。生成签名 `.app.tar.gz` 的独立打包任务仍在排队。[macOS 测试日志](https://github.com/Yangshifu1024/GitWave/actions/runs/46776657687/job/143103955592) · [更新归档 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46776657827)
 
 Linux `make check` 通过。
+
+## 第七百四十步 · P3 macOS 签名更新归档通过
+
+`d97ad15a` 在 `macos-latest` 通过 Apple Silicon release 构建和打包配置下的原生更新测试。`.app` 与 `.dmg` 完成 Apple 签名、公证、票据装订、Gatekeeper 和挂载校验。DMG 公证状态为 `Accepted`，请求号 `d0c533cc-e902-4677-8f3b-d31bec0ce2aa`。用 GitWave 发行密钥签名 `.app.tar.gz` 后，CI 复验归档，还原 `.app` 并验证代码签名和公证票据。[候选 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46776657827)
+
+已下载三个 Actions 归档，ZIP SHA-256 与 GitHub 元数据一致。本地用 GitWave 发行公钥复验更新包，签名绑定文件名与版本 `0.12.2`。重新生成的 `gpui-darwin-aarch64` 清单与归档逐字节一致。`.app.zip` 和更新归档中的 Mach-O arm64 二进制与 Info.plist 逐字节一致，许可文件一致。[App 归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46776657827/artifacts/15556503645) · [DMG 归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46776657827/artifacts/15556568595) · [更新归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46776657827/artifacts/15556483657)
+
+| 产物 | SHA-256 |
+| --- | --- |
+| `.app.zip` | `eb94da0022adc223c6d2a8b29f207ae5802fd9220e4972182b0929c2ccd0a50c` |
+| `.dmg` | `6892a89d9db652f87eca51828c3f5890b0cc5280d4f396c77c6e9f82170bcd63` |
+| `.app.tar.gz` | `e4b0e789605ab9039320ca61aa1792000978369e0c1a1b032ba2622f5fa9dcde` |
+
+P3 候选验收通过，进入 P4。macOS 的实机安装、更新重启和兼容核对由项目负责人最后执行。
+
+Linux `make check` 通过。
