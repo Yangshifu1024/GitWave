@@ -27,8 +27,12 @@ func (r *Repository) PullRequestTarget(ctx context.Context) (PullRequestTarget, 
 	if slug == "" {
 		return PullRequestTarget{}, fmt.Errorf("a github.com origin remote is required")
 	}
-	head, err := r.readLimited(ctx, "", 16<<10, "symbolic-ref", "--short", "HEAD")
+	head, err := r.readLimited(ctx, "", 16<<10, "symbolic-ref", "HEAD")
 	if err != nil {
+		return PullRequestTarget{}, fmt.Errorf("check out a branch before creating a pull request")
+	}
+	name, ok := strings.CutPrefix(strings.TrimSpace(string(head)), "refs/heads/")
+	if !ok || name == "" {
 		return PullRequestTarget{}, fmt.Errorf("check out a branch before creating a pull request")
 	}
 	sha, err := r.ResolveCommit(ctx, "HEAD")
@@ -38,8 +42,10 @@ func (r *Repository) PullRequestTarget(ctx context.Context) (PullRequestTarget, 
 	base := "main"
 	if remoteHead, err := r.readLimited(ctx, "", 16<<10, "symbolic-ref", "refs/remotes/origin/HEAD"); err == nil {
 		base = strings.TrimPrefix(strings.TrimSpace(string(remoteHead)), "refs/remotes/origin/")
+	} else if ref, _, err := r.aiPRBase(ctx, ""); err == nil {
+		base = strings.TrimPrefix(strings.TrimPrefix(ref, "refs/remotes/origin/"), "refs/heads/")
 	}
-	return PullRequestTarget{Repository: slug, Head: strings.TrimSpace(string(head)), SHA: sha, Base: base}, nil
+	return PullRequestTarget{Repository: slug, Head: name, SHA: sha, Base: base}, nil
 }
 
 func githubSlug(remote string) string {

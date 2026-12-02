@@ -51,7 +51,7 @@ func TestAIPullRequestUsesDefaultRemoteBaseAndValidatesBothTips(t *testing.T) {
 	head := strings.TrimSpace(fixtureGit(t, dir, "rev-parse", "HEAD"))
 	writeFixture(t, dir, "feature.txt", "Staged only\n")
 	fixtureGit(t, dir, "add", "feature.txt")
-	context, err := repo.AIPullRequestContext(t.Context(), head, "refs/heads/feature")
+	context, err := repo.AIPullRequestContext(t.Context(), head, "refs/heads/feature", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,12 +60,17 @@ func TestAIPullRequestUsesDefaultRemoteBaseAndValidatesBothTips(t *testing.T) {
 		strings.Contains(context.Context, "Staged only") {
 		t.Fatalf("unexpected PR context: %+v", context)
 	}
+	fixtureGit(t, dir, "update-ref", "refs/heads/release", "refs/heads/main")
+	explicit, err := repo.AIPullRequestContext(t.Context(), head, "refs/heads/feature", "release")
+	if err != nil || explicit.Base != "release" || !strings.Contains(explicit.Context, "Base: release\n") {
+		t.Fatalf("selected base was ignored: %+v, %v", explicit, err)
+	}
 	fixtureGit(t, dir, "update-ref", "refs/remotes/origin/main", common)
 	if err := repo.CheckAIPullRequestContext(t.Context(), context); err != errAIRefsChanged {
 		t.Fatalf("changed remote base did not invalidate the snapshot: %v", err)
 	}
 	fixtureGit(t, dir, "update-ref", "-d", "refs/remotes/origin/main")
-	local, err := repo.AIPullRequestContext(t.Context(), head, "refs/heads/feature")
+	local, err := repo.AIPullRequestContext(t.Context(), head, "refs/heads/feature", "")
 	if err != nil || local.Base != "main" {
 		t.Fatalf("local base fallback = %q, %v", local.Base, err)
 	}
@@ -74,7 +79,7 @@ func TestAIPullRequestUsesDefaultRemoteBaseAndValidatesBothTips(t *testing.T) {
 		t.Fatalf("a new higher-priority base at the same OID did not invalidate the snapshot: %v", err)
 	}
 	fixtureGit(t, dir, "switch", "-c", "renamed-source")
-	if _, err := repo.AIPullRequestContext(t.Context(), head, "refs/heads/feature"); err != errAIRefsChanged {
+	if _, err := repo.AIPullRequestContext(t.Context(), head, "refs/heads/feature", ""); err != errAIRefsChanged {
 		t.Fatalf("same-OID branch switch did not invalidate the snapshot: %v", err)
 	}
 }

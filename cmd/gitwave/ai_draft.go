@@ -111,9 +111,10 @@ func (w *workbench) generateAIDraft(form *aiDraftForm, regenerate bool) {
 	form.status.Set("")
 	ctx, cancel := context.WithCancel(w.repoCtx)
 	form.request = cancel
+	base := strings.TrimSpace(form.base.Get())
 	go func() {
 		defer cancel()
-		outcome, err := form.generate(ctx, regenerate)
+		outcome, err := form.generate(ctx, regenerate, base)
 		w.cx.Post(func() {
 			if w.appCtx.Err() != nil || w.aiDraft.Get() != form || w.core != form.child ||
 				w.workspaceState.Get().Workspace.ID != form.access.id {
@@ -150,7 +151,7 @@ func (w *workbench) copyAIDraft(form *aiDraftForm, text string) {
 	if w.aiDraft.Get() != form || w.core != form.child || form.busy() || form.failure.Get() != "" || strings.TrimSpace(text) == "" {
 		return
 	}
-	if form.target.kind == commitExplanation {
+	if form.target.kind == commitExplanation || form.pr.Head == "" {
 		w.cx.SetClipboard(text)
 		return
 	}
@@ -178,7 +179,7 @@ func (w *workbench) copyAIDraft(form *aiDraftForm, text string) {
 	}()
 }
 
-func (f *aiDraftForm) generate(ctx context.Context, regenerate bool) (aiDraftResult, error) {
+func (f *aiDraftForm) generate(ctx context.Context, regenerate bool, base string) (aiDraftResult, error) {
 	cfg, err := f.access.configured(ctx)
 	if err != nil {
 		return aiDraftResult{}, err
@@ -197,7 +198,7 @@ func (f *aiDraftForm) generate(ctx context.Context, regenerate bool) (aiDraftRes
 			}
 			head = current.Head
 		}
-		snapshot, err := repo.AIPullRequestContext(ctx, head, f.target.ref)
+		snapshot, err := repo.AIPullRequestContext(ctx, head, f.target.ref, base)
 		if err != nil {
 			return aiDraftResult{}, err
 		}

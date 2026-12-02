@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"gitwave.work/internal/gitcli"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -94,9 +96,15 @@ func (w *workbench) aiPRFields(chrome palette, form *aiDraftForm) core.Node {
 	return core.View{Style: core.Style{Gap: 5}, Children: []core.Node{
 		core.Text{ContentFunc: func() string {
 			target := form.remote.Get()
-			return target.Repository + " · " + target.Head
+			return target.Repository + " · " + target.Head + " · " + shortSHA(target.SHA)
 		}, Style: core.Style{Color: chrome.muted}},
-		ui.Input{TestID: "pr-base", Label: w.tr("Base branch", "目标分支"), Value: form.base.Get, OnChange: form.base.Set, Disabled: form.prFieldsLocked},
+		ui.Input{TestID: "pr-base", Label: w.tr("Base branch", "目标分支"), Value: form.base.Get, OnChange: func(base string) {
+			form.base.Set(base)
+			if form.pr.Head != "" && strings.TrimSpace(base) != form.pr.Base {
+				form.pr = gitcli.AIPRContext{}
+				form.status.Set(w.tr("Base changed. Review or regenerate the description for this branch.", "目标分支已变更，请重新检查或生成描述。"))
+			}
+		}, Disabled: form.prFieldsLocked},
 		chrome.label(title, chrome.text, 12),
 		ui.Input{TestID: "ai-pr-title", Label: title, Value: form.title.Get, OnChange: form.title.Set, Disabled: form.prFieldsLocked,
 			Style: core.Style{FontSize: chrome.uiSize(13)}},

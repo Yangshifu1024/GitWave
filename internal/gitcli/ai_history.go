@@ -65,30 +65,34 @@ func (r *Repository) AIExplainCommitContext(ctx context.Context, oid string) (st
 }
 
 type AIPRContext struct {
-	Context string
-	Head    string
-	HeadRef string
-	Base    string
-	baseRef string
-	baseOID string
+	Context    string
+	Head       string
+	HeadRef    string
+	Base       string
+	baseRef    string
+	baseOID    string
+	baseChoice string
 }
 
 // AIPullRequestContext compares only committed objects between the tip and
 // the merge base. The order of default references is the same as GitWave's
 // Tauri workflow.
-func (r *Repository) AIPullRequestContext(ctx context.Context, head, ref string) (AIPRContext, error) {
+func (r *Repository) AIPullRequestContext(ctx context.Context, head, ref, base string) (AIPRContext, error) {
 	if head == "" {
 		return AIPRContext{}, errors.New("the repository has no commits yet")
 	}
 	if err := r.checkAIPRHead(ctx, head, ref); err != nil {
 		return AIPRContext{}, err
 	}
-	baseRef, baseOID, err := r.aiDefaultPRBase(ctx)
+	baseRef, baseOID, err := r.aiPRBase(ctx, base)
 	if err != nil {
 		return AIPRContext{}, err
 	}
-	result := AIPRContext{Head: head, HeadRef: ref, baseRef: baseRef, baseOID: baseOID,
+	result := AIPRContext{Head: head, HeadRef: ref, baseRef: baseRef, baseOID: baseOID, baseChoice: base,
 		Base: strings.TrimPrefix(strings.TrimPrefix(baseRef, "refs/remotes/"), "refs/heads/")}
+	if base != "" {
+		result.Base = base
+	}
 	raw, err := r.readLimited(ctx, "", 256, "merge-base", result.baseOID, head)
 	if gitExitCode(err, 1) {
 		return AIPRContext{}, fmt.Errorf("no common ancestor with %s", result.Base)
@@ -132,7 +136,7 @@ func (r *Repository) CheckAIPullRequestContext(ctx context.Context, result AIPRC
 	if err := r.checkAIPRHead(ctx, result.Head, result.HeadRef); err != nil {
 		return err
 	}
-	ref, oid, err := r.aiDefaultPRBase(ctx)
+	ref, oid, err := r.aiPRBase(ctx, result.baseChoice)
 	if err != nil {
 		return err
 	}
@@ -150,8 +154,15 @@ func (r *Repository) checkAIPRHead(ctx context.Context, head, ref string) error 
 	return err
 }
 
-func (r *Repository) aiDefaultPRBase(ctx context.Context) (string, string, error) {
-	for _, candidate := range []string{"refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master"} {
+func (r *Repository) aiPRBase(ctx context.Context, branch string) (string, string, error) {
+	candidates := []string{"refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master"}
+	if branch != "" {
+		if _, err := r.readLimited(ctx, "", 16<<10, "check-ref-format", "refs/heads/"+branch); err != nil {
+			return "", "", errors.New("invalid base branch")
+		}
+		candidates = []string{"refs/remotes/origin/" + branch, "refs/heads/" + branch}
+	}
+	for _, candidate := range candidates {
 		base, err := r.optionalRef(ctx, "rev-parse", "--verify", "--quiet", candidate+"^{commit}")
 		if err != nil {
 			return "", "", err
@@ -159,6 +170,9 @@ func (r *Repository) aiDefaultPRBase(ctx context.Context) (string, string, error
 		if base != "" {
 			return candidate, base, nil
 		}
+	}
+	if branch != "" {
+		return "", "", fmt.Errorf("base branch %q is unavailable locally; fetch it before generating", branch)
 	}
 	return "", "", errors.New("no base branch found among origin/main, origin/master, main and master")
 }
