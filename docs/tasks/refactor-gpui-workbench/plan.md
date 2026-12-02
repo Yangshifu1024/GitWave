@@ -36,6 +36,6 @@
 
 ## 原型评审口径
 
-同一设备、同一仓库、同一缓存条件下比较 v0.12.2 与 GPUI 的冷启动、History 首次可交互、diff 正文就绪、滚动帧耗时和内存。验收目标为 Apple Silicon 冷启动低于 1 秒、1 万条提交的 History 首次可交互低于 500 毫秒、1 MB 文件 diff 正文就绪低于 200 毫秒。区分 Git 读取、diff 计算与绘制耗时，并记录预览大小限制。最低系统版本或图形驱动有覆盖差异时，记录受影响的安装环境供切换前评审。Linux 实测已归档，多轨软件渲染空着色器缓存仍超出目标。[当前验收记录](handoff.md#剩余任务) · [Tide Workbench 性能预算](../../design/09-workbench-redesign.md) · [GPUI Kit 安装要求](https://gpui-kit.com/docs/installation)
+同一设备、同一仓库、同一缓存条件下比较 v0.12.2 与 GPUI 的冷启动、History 首次可交互、diff 正文就绪、滚动帧耗时和内存。验收目标为 Apple Silicon 冷启动低于 1 秒、1 万条提交的 History 首次可交互低于 500 毫秒、1 MB 文件 diff 正文就绪低于 200 毫秒。项目负责人接受 Linux 软件渲染下 1 万条多轨提交冷缓存首屏在 1 秒内，该场景按此门槛验收。区分 Git 读取、diff 计算与绘制耗时，并记录预览大小限制。最低系统版本或图形驱动有覆盖差异时，记录受影响的安装环境供切换前评审。[当前验收记录](handoff.md#剩余任务) · [Tide Workbench 性能预算](../../design/09-workbench-redesign.md) · [GPUI Kit 安装要求](https://gpui-kit.com/docs/installation)
 
 首轮 History 复刻使用固定双仓库数据和逐项输入序列，两端各运行一份独立夹具。[回放基线](baseline.md)

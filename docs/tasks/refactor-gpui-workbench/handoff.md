@@ -24,7 +24,7 @@ macOS 预览库为 `~/Library/Application Support/GitWave-GPUI-Preview/state.db`
 | D2 与 P3／P4 发行 | 先核对签名包的安装、首次启动和预览档案。用两个实际版本回放覆盖安装、更新重启和回退，记录每步的版本及同一预览档案中的活动工作区。上表提供 `0.12.2` 签名候选，实机升级回退还需第二个可安装的签名版本。Windows CI 的 `0.12.3` 夹具只用于该工作流的回放。[macOS 签名与公证记录](review.md#第七百四十步--p3-macos-签名更新归档通过) · [Windows 升级回退记录](review.md#第七百四十五步--p4-windows-签名安装器候选通过) |
 | V1 性能 | 同一设备、仓库和缓存条件下对照 Tauri 与 GPUI。记录 Apple Silicon 冷启动、History 首次可交互、Diff 正文就绪、滚动和内存。[性能目标](plan.md#原型评审口径) |
 
-每项记录系统版本、架构、包的来源与版本、场景和结果。附相关截图、日志或时间数据，并标明待复测项。C1 还需处理 Linux 软件渲染的多轨冷缓存超时。[Linux 普通预览样本](linux-preview-cache/result.json)
+每项记录系统版本、架构、包的来源与版本、场景和结果。附相关截图、日志或时间数据，并标明待复测项。Linux 软件渲染下多轨 History 冷缓存首屏按 1 秒门槛验收，现有普通预览和优化样本均通过。[Linux 普通预览样本](linux-preview-cache/result.json) · [多轨优化样本](review.md#第七百五十八步--减少-linux-多轨-history-的路径绘制)
 
 #### 生成 V1 性能夹具
 
@@ -83,7 +83,7 @@ Linux 已核对四个应用菜单的悬停切换、Escape 焦点恢复和外部�
 | P2 | Linux 分发与签名更新 | 已通过。AMD64、arm64 的 DEB 和 AppImage 构建及启动已验证。AppImage 应用内下载、整包替换、失败回放及界面重启通过本地 HTTPS 验收。DEB、RPM 的手动更新提示及发行页入口通过。AMD64 候选的正式发行签名、公钥验签、更新条目和隔离启动已复核。稳定更新源留在切换阶段接入。[arm64 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46771046777) · [签名 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46774796557) |
 | P3 | macOS 发行验收 | 候选验收通过。`d97ad15a` 的 Apple Silicon `.app`、`.dmg` 完成签名、公证、Gatekeeper 和挂载校验。原生清单选择、原子替换测试通过。签名 `.app.tar.gz` 已复验，清单、架构和 bundle 内容与安装包一致。实机安装、更新重启和功能核对由项目负责人最后验证。[候选 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46776657827) |
 | P4 | Windows 发行验收 | 候选验收通过。Windows x64 NSIS 在原生 CI 完成安装、卸载、`0.12.2 → 0.12.3 → 0.12.2` 回放及 GitWave 发行签名。`403b1d2b` 的安装器和更新清单已独立复验，`625bdecb` 修复 Clippy 后通过 Windows 原生测试、打包和签名复跑。实机安装、更新重启与兼容验收由项目负责人执行。[打包与升级回退](https://github.com/Yangshifu1024/GitWave/actions/runs/46784295169) · [签名安装器](https://github.com/Yangshifu1024/GitWave/actions/runs/46784295169/artifacts/15558293670) |
-| V1 | 三平台性能与回归验收 | Linux 已完成空工作台启动和大仓库对照。优化后，10,000 条单轨提交的空缓存首屏中位数为 178.65 ms。普通预览首次打开多轨为 574.95 ms，重启复用默认 Mesa 缓存后为 185.10 ms。冷缓存主要开销位于 WGPU 提交后回收资源，软件 OpenGL 和降低 Mesa 工作线程数均仍超出 500 ms。1 MiB Diff 满足 200 ms 目标。已采集 Linux 应用绘制与提交耗时。实机呈现与 Apple Silicon 启动目标留待平台验收。`bb51d014` 三平台预览 CI 和本地 DEB、AppImage 隔离启动均通过。[图谱](linux-history-graph/result.json) · [普通预览缓存](linux-preview-cache/result.json) · [滚动](linux-history-scroll/result.json) · [资源回收与打包](linux-vulkan-cleanup/result.json) · [三平台 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46790782863) |
+| V1 | 三平台性能与回归验收 | Linux 已完成空工作台启动和大仓库对照。10,000 条单轨提交的空缓存首屏中位数为 178.65 ms。普通预览首次打开多轨为 574.95 ms，重启复用默认 Mesa 缓存后为 185.10 ms。优化后多轨冷缓存中位数为 512.40 ms，4 个样本均满足 1 秒目标。1 MiB Diff 满足 200 ms 目标。已采集 Linux 应用绘制与提交耗时。托管回放与实机呈现和 Apple Silicon 启动验收仍待完成。`a73545eb` 的三平台预览 CI 通过。`bb51d014` 的 DEB 与 AppImage 已通过本地隔离启动。[图谱](linux-history-graph/result.json) · [普通预览缓存](linux-preview-cache/result.json) · [滚动](linux-history-scroll/result.json) · [资源回收与打包](linux-vulkan-cleanup/result.json) · [三平台 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46796982643) |
 | C1 | 切换默认入口 | 功能、数据、界面与发行验收均通过后，切换默认入口，再清理 React、Vite 和 WebView 依赖。 |
 
 ## 交接后的历史回放
