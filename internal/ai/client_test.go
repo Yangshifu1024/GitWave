@@ -259,3 +259,15 @@ func TestSecretScrubbingPreservesOrdinaryContext(t *testing.T) {
 		t.Fatal("unexpected full blob classification")
 	}
 }
+
+func TestPromptReviewMasksContactsAndKeepsGitIdentifiers(t *testing.T) {
+	prompt := preparePreview(
+		"Contact owner@example.org: call back\nRemote git@host.example:org/repo.git",
+		"Call +44 1632 960123 (202) 555-0142\nCommit a13800138000bbbeefed1234",
+	)
+	if prompt.System != "Contact [EMAIL]: call back\nRemote git@host.example:org/repo.git" ||
+		prompt.User != "Call [PHONE] [PHONE]\nCommit a13800138000bbbeefed1234" ||
+		prompt.Emails != 1 || prompt.Phones != 2 {
+		t.Fatalf("unexpected prepared prompt: %+v", prompt)
+	}
+}

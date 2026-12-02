@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 var secretLineMarkers = []string{
@@ -118,8 +119,15 @@ type PromptPreview struct {
 	Credentials, Emails, Phones int
 }
 
-var emailAddress = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
-var phoneNumber = regexp.MustCompile(`(?:\+[1-9][0-9 .()-]{6,20}[0-9]|1[3-9][0-9][ -]?[0-9]{4}[ -]?[0-9]{4}|\([0-9]{3}\)[ ]?[0-9]{3}[ -][0-9]{4}|[0-9]{3}[- ][0-9]{3}[- ][0-9]{4})`)
+var emailAddress = regexp.MustCompile(`(?i)[a-z0-9_][a-z0-9._%+'-]*@[a-z0-9-]+(?:[.][a-z0-9-]+)*[.][a-z]{2,}`)
+
+const internationalPhone = `\+[1-9](?:[ ().-]*[0-9]){6,14}`
+const parenthesizedArea = `\([2-9][0-9]{2}\) ?`
+const northAmericanLocal = `[0-9]{3}[ .-][0-9]{4}`
+
+var phoneNumber = regexp.MustCompile(internationalPhone + `( +)` + parenthesizedArea + northAmericanLocal + `\b|` +
+	internationalPhone + `|1[3-9][0-9][ -]?[0-9]{4}[ -]?[0-9]{4}|(?:` + parenthesizedArea +
+	`|[2-9][0-9]{2}[ .-])` + northAmericanLocal)
 
 func preparePreview(system, user string) PromptPreview {
 	var preview PromptPreview
@@ -131,21 +139,9 @@ func preparePreview(system, user string) PromptPreview {
 			}
 		}
 		text, preview.Emails = redactMatches(text, emailAddress, "[EMAIL]", preview.Emails, func(start, end int) bool {
-			// An SCP-style Git URL keeps its SSH username and host.
-			return end == len(text) || text[end] != ':'
+			return !looksLikeGitRemote(text[start:end], text[end:])
 		})
-		text, preview.Phones = redactMatches(text, phoneNumber, "[PHONE]", preview.Phones, func(start, end int) bool {
-			if (start > 0 && digit(text[start-1])) || (end < len(text) && digit(text[end])) {
-				return false
-			}
-			digits := 0
-			for i := start; i < end; i++ {
-				if digit(text[i]) {
-					digits++
-				}
-			}
-			return digits >= 8 && digits <= 15
-		})
+		text, preview.Phones = redactPhoneNumbers(text, preview.Phones)
 		return text
 	}
 	preview.System, preview.User = scrub(system), scrub(user)
@@ -171,4 +167,52 @@ func redactMatches(text string, pattern *regexp.Regexp, marker string, count int
 	return output.String(), count
 }
 
-func digit(b byte) bool { return b >= '0' && b <= '9' }
+func looksLikeGitRemote(address, suffix string) bool {
+	path, ok := strings.CutPrefix(suffix, ":")
+	if !ok {
+		return false
+	}
+	if i := strings.IndexFunc(path, unicode.IsSpace); i >= 0 {
+		path = path[:i]
+	}
+	path = strings.TrimRight(path, "\"')]>.,;")
+	return path != "" && !strings.Contains(path, ":") &&
+		(strings.HasSuffix(path, ".git") || strings.HasPrefix(address, "git@") && (strings.Contains(path, "/") || asciiLetter(path[0])))
+}
+
+func redactPhoneNumbers(text string, count int) (string, int) {
+	var output strings.Builder
+	cursor := 0
+	for _, match := range phoneNumber.FindAllStringSubmatchIndex(text, -1) {
+		start, end := match[0], match[1]
+		insideIdentifier := start > 0 && identifierByte(text[start-1]) ||
+			start > 1 && text[start-1] == '.' && digit(text[start-2])
+		if match[2] >= 0 {
+			output.WriteString(text[cursor:start])
+			if insideIdentifier {
+				output.WriteString(text[start:match[2]])
+			} else {
+				output.WriteString("[PHONE]")
+				count++
+			}
+			output.WriteString(text[match[2]:match[3]])
+		} else {
+			if insideIdentifier || end < len(text) && identifierByte(text[end]) {
+				continue
+			}
+			output.WriteString(text[cursor:start])
+		}
+		output.WriteString("[PHONE]")
+		count++
+		cursor = end
+	}
+	if cursor == 0 {
+		return text, count
+	}
+	output.WriteString(text[cursor:])
+	return output.String(), count
+}
+
+func asciiLetter(b byte) bool    { return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' }
+func digit(b byte) bool          { return b >= '0' && b <= '9' }
+func identifierByte(b byte) bool { return asciiLetter(b) || digit(b) || b == '_' }
