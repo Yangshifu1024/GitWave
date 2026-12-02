@@ -93,7 +93,11 @@ func LFSPrePush() bool {
 		return false
 	}
 	if err := runLFSPrePush(context.Background(), os.Args[2:], os.Stdin); err != nil {
-		fmt.Fprintln(os.Stderr, "error: Git LFS:", err)
+		// Git LFS can write progress and its failure on separate lines. The
+		// parent Git command keeps only lines marked as errors.
+		for _, line := range strings.FieldsFunc(err.Error(), func(r rune) bool { return r == '\n' || r == '\r' }) {
+			fmt.Fprintln(os.Stderr, "error: Git LFS:", line)
+		}
 		os.Exit(1)
 	}
 	return true

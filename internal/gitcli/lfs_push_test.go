@@ -138,9 +138,17 @@ func TestLFSPushUsesTheOperationProxyWithALocalGitDestination(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result, err := plan.Apply(ctx, FetchOptions{}, nil); err == nil || result.Branches != 0 ||
-		!strings.Contains(err.Error(), "Fixture proxy rejected") || strings.Contains(err.Error(), token) || strings.Contains(err.Error(), encoded) {
-		t.Fatal("a failed proxy upload should redact the credentials and leave the ref unchanged")
+	failed, err := plan.Apply(ctx, FetchOptions{}, nil)
+	if err == nil || failed.Branches != 0 {
+		t.Fatalf("rejected proxy upload reported %d updated branches, error present: %t", failed.Branches, err != nil)
+	}
+	if message := err.Error(); strings.Contains(message, token) || strings.Contains(message, encoded) {
+		t.Fatal("rejected proxy upload exposed the fixture credentials")
+	} else if !strings.Contains(message, "Fixture proxy rejected") {
+		t.Fatalf("expected the fixture proxy rejection, got: %s", redactProxyDiagnostic(message, nil, []string{address.String()}))
+	}
+	if tip := gitValue(t, remote, "for-each-ref", "refs/heads/main"); tip != "" {
+		t.Fatalf("rejected proxy upload changed the remote branch: %s", tip)
 	}
 	reject.Store(false)
 	result, err := plan.Apply(ctx, FetchOptions{}, nil)
