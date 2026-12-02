@@ -523,16 +523,19 @@ impl Settings {
             )
             .child(self.updates_section(cx))
             .child(section_heading(text("scoped.chord")))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_start()
-                    .gap_2()
-                    .child(self.chord_choice(0, "Mod+K", cx))
-                    .child(self.chord_choice(1, "Mod+Shift+K", cx))
-                    .child(self.chord_choice(2, "Mod+Alt+K", cx)),
-            )
+            .child(Self::segmented_picker(
+                "palette-chord",
+                text("scoped.chord"),
+                &["Mod+K", "Mod+Shift+K", "Mod+Alt+K"].map(|chord| {
+                    (
+                        chord,
+                        crate::command_palette::chord_label(chord, cfg!(target_os = "macos")),
+                    )
+                }),
+                self.palette_chord,
+                Self::set_palette_chord,
+                cx,
+            ))
             .when(self.repo_id.is_some(), |section| {
                 let forced = self.repo_offline;
                 let busy = self.repo_write.is_some();
@@ -595,56 +598,27 @@ impl Settings {
             .flex_col()
             .gap_2()
             .child(section_heading(text("appearance.theme")))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_start()
-                    .gap_2()
-                    .child(self.appearance_choice(
-                        "theme",
-                        0,
-                        text("appearance.themeLight"),
-                        theme == "light",
-                        cx,
-                    ))
-                    .child(self.appearance_choice(
-                        "theme",
-                        1,
-                        text("appearance.themeDark"),
-                        theme == "dark",
-                        cx,
-                    ))
-                    .child(self.appearance_choice(
-                        "theme",
-                        2,
-                        text("appearance.themeSystem"),
-                        theme == "system",
-                        cx,
-                    )),
-            )
+            .child(Self::segmented_picker(
+                "theme",
+                text("appearance.theme"),
+                &[
+                    ("light", text("appearance.themeLight")),
+                    ("dark", text("appearance.themeDark")),
+                    ("system", text("appearance.themeSystem")),
+                ],
+                theme,
+                Self::set_theme,
+                cx,
+            ))
             .child(section_heading(text("appearance.colorPalette")))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_start()
-                    .gap_2()
-                    .child(self.appearance_choice(
-                        "palette",
-                        0,
-                        "Native Blue",
-                        palette == "native-blue",
-                        cx,
-                    ))
-                    .child(self.appearance_choice(
-                        "palette",
-                        1,
-                        "Tide Studio",
-                        palette == "tide",
-                        cx,
-                    )),
-            )
+            .child(Self::segmented_picker(
+                "palette",
+                text("appearance.colorPalette"),
+                &[("native-blue", "Native Blue"), ("tide", "Tide Studio")],
+                palette,
+                Self::set_palette,
+                cx,
+            ))
             .child(section_heading(text("appearance.fonts")))
             .child(self.font_row(text("appearance.uiFont"), &self.sans_font, &self.sans_size))
             .child(self.font_row(
@@ -733,44 +707,6 @@ impl Settings {
         cx.notify();
     }
 
-    fn appearance_choice(
-        &self,
-        group: &'static str,
-        index: usize,
-        label: &'static str,
-        selected: bool,
-        cx: &Context<Self>,
-    ) -> gpui_kit::base::Button {
-        gpui_kit::base::Button::new((group, index))
-            .accessibility_label(label)
-            .h(px(28.))
-            .px(px(8.))
-            .rounded(px(6.))
-            .border_1()
-            .border_color(rgb(crate::palette::border()))
-            .text_size(px(12.))
-            .text_color(rgb(if selected {
-                crate::palette::accent()
-            } else {
-                crate::palette::text_primary()
-            }))
-            .when(selected, |button| {
-                button.bg(rgb(crate::palette::selection()))
-            })
-            .child(label)
-            .on_click(cx.listener(move |view, _, _, cx| match group {
-                "theme" => view.set_theme(
-                    match index {
-                        0 => "light",
-                        1 => "dark",
-                        _ => "system",
-                    },
-                    cx,
-                ),
-                _ => view.set_palette(if index == 1 { "tide" } else { "native-blue" }, cx),
-            }))
-    }
-
     fn set_theme(&mut self, theme: &'static str, cx: &mut Context<Self>) {
         if theme_choice(self.layout.read(cx).prefs.appearance("gitwave-theme")) == theme {
             return;
@@ -807,7 +743,7 @@ impl Settings {
             .items_start()
             .gap_2()
             .child(section_heading(text("general.uiLanguage")))
-            .child(Self::language_switch(
+            .child(Self::segmented_picker(
                 "ui-language",
                 text("general.uiLanguage"),
                 &[("en", "English"), ("zh-CN", "中文")],
@@ -817,7 +753,7 @@ impl Settings {
             ))
             .child(hint_text(text("general.uiLanguageHint")))
             .child(section_heading(text("general.aiLanguage")))
-            .child(Self::language_switch(
+            .child(Self::segmented_picker(
                 "ai-language",
                 text("general.aiLanguage"),
                 &[
@@ -833,61 +769,56 @@ impl Settings {
             .child(hint_text(text("general.aiLanguageHint")))
     }
 
-    fn language_switch(
+    fn segmented_picker(
         group: &'static str,
         title: &'static str,
-        choices: &'static [(&'static str, &'static str)],
+        choices: &[(&'static str, &'static str)],
         current: &str,
-        set_language: fn(&mut Self, &'static str, &mut Context<Self>),
+        set_value: fn(&mut Self, &'static str, &mut Context<Self>),
         cx: &Context<Self>,
     ) -> ToggleGroup {
         ToggleGroup::new(group)
             .aria_label(title)
             .flex()
+            .self_start()
             .items_center()
             .p(px(2.))
             .rounded(px(8.))
             .border_1()
             .border_color(rgb(crate::palette::border_default()))
             .bg(rgb(crate::palette::elevated()))
-            .children(
-                choices
-                    .iter()
-                    .enumerate()
-                    .map(|(index, &(language, label))| {
-                        let selected = current == language;
-                        let select = cx.listener(move |view, _, _, cx| {
-                            set_language(view, language, cx);
-                        });
-                        Toggle::new((group, index))
-                            .accessibility_label(label)
-                            .pressed(selected)
-                            .h(px(28.))
-                            .px(px(12.))
-                            .flex()
-                            .items_center()
-                            .rounded(px(6.))
-                            .border_1()
-                            .border_color(transparent_black())
-                            .cursor_pointer()
-                            .text_size(px(12.))
-                            .text_color(rgb(crate::palette::text_secondary()))
-                            .focus_visible(|segment| {
-                                segment.border_color(rgb(crate::palette::text_secondary()))
-                            })
-                            .when(selected, |segment| {
-                                segment
-                                    .bg(rgb(crate::palette::elevated_selection()))
-                                    .text_color(rgb(crate::palette::text_primary()))
-                            })
-                            .when(!selected, |segment| {
-                                segment
-                                    .hover(|segment| segment.bg(rgb(crate::palette::row_hover())))
-                            })
-                            .child(label)
-                            .on_change(move |_, event, window, cx| select(event, window, cx))
-                    }),
-            )
+            .children(choices.iter().enumerate().map(|(index, &(value, label))| {
+                let selected = current == value;
+                let select = cx.listener(move |view, _, _, cx| {
+                    set_value(view, value, cx);
+                });
+                Toggle::new((group, index))
+                    .accessibility_label(label)
+                    .pressed(selected)
+                    .h(px(28.))
+                    .px(px(12.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(transparent_black())
+                    .cursor_pointer()
+                    .text_size(px(12.))
+                    .text_color(rgb(crate::palette::text_secondary()))
+                    .focus_visible(|segment| {
+                        segment.border_color(rgb(crate::palette::text_secondary()))
+                    })
+                    .when(selected, |segment| {
+                        segment
+                            .bg(rgb(crate::palette::elevated_selection()))
+                            .text_color(rgb(crate::palette::text_primary()))
+                    })
+                    .when(!selected, |segment| {
+                        segment.hover(|segment| segment.bg(rgb(crate::palette::row_hover())))
+                    })
+                    .child(label)
+                    .on_change(move |_, event, window, cx| select(event, window, cx))
+            }))
     }
 
     fn set_ui_language(&mut self, language: &'static str, cx: &mut Context<Self>) {
@@ -916,34 +847,6 @@ impl Settings {
         });
         crate::preferences::use_ai_language(Some(language));
         cx.notify();
-    }
-
-    fn chord_choice(
-        &self,
-        index: usize,
-        chord: &'static str,
-        cx: &Context<Self>,
-    ) -> gpui_kit::base::Button {
-        let selected = self.palette_chord == chord;
-        let label = crate::command_palette::chord_label(chord, cfg!(target_os = "macos"));
-        gpui_kit::base::Button::new(("palette-chord", index))
-            .accessibility_label(label)
-            .h(px(28.))
-            .px(px(8.))
-            .rounded(px(6.))
-            .border_1()
-            .border_color(rgb(crate::palette::border()))
-            .text_size(px(12.))
-            .text_color(rgb(if selected {
-                crate::palette::accent()
-            } else {
-                crate::palette::text_primary()
-            }))
-            .when(selected, |button| {
-                button.bg(rgb(crate::palette::selection()))
-            })
-            .child(label)
-            .on_click(cx.listener(move |view, _, _, cx| view.set_palette_chord(chord, cx)))
     }
 
     fn set_palette_chord(&mut self, chord: &'static str, cx: &mut Context<Self>) {
@@ -2025,6 +1928,8 @@ impl Render for Settings {
                                 .flex()
                                 .items_center()
                                 .gap_2()
+                                .justify_start()
+                                .text_size(px(13.))
                                 .rounded(px(6.))
                                 .when(self.section == section, |button| {
                                     button
