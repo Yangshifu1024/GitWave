@@ -271,14 +271,6 @@ pub fn auth_prompt(key: &str) -> &'static str {
     message.as_str().expect("bundled authentication message")
 }
 
-pub fn health(key: &str) -> &'static str {
-    let root = &catalog!("health")["health"];
-    key.split('.')
-        .fold(root, |node, part| &node[part])
-        .as_str()
-        .expect("bundled health message")
-}
-
 pub fn empty_state(key: &str) -> &'static str {
     catalog!("app")["app"]["emptyState"][key]
         .as_str()

@@ -377,7 +377,6 @@ pub struct RepoView {
     submodules: Entity<crate::submodule_panel::Panel>,
     remotes: Entity<crate::remotes::Panel>,
     reflog: Entity<crate::reflog_panel::Panel>,
-    health: Option<Entity<crate::health::Panel>>,
     layout: Entity<Layout>,
     mode: Mode,
     status: Option<WorkingCopy>,
@@ -519,7 +518,6 @@ impl RepoView {
             remotes,
             reflog,
             conflicts,
-            health: None,
             layout,
             mode: Mode::History,
             status: None,
@@ -566,9 +564,6 @@ impl RepoView {
         self.submodules.update(cx, |panel, cx| panel.deactivate(cx));
         self.reflog.update(cx, |panel, cx| panel.deactivate(cx));
         self.clear_remote_menu(cx);
-        if let Some(panel) = &self.health {
-            panel.update(cx, |p, cx| p.deactivate(cx));
-        }
         self.history.update(cx, |v, cx| {
             v.show_image_previews(false, cx);
             v.reset_inspector(cx);
@@ -584,9 +579,6 @@ impl RepoView {
         self.worktrees.update(cx, |panel, cx| panel.activate(cx));
         self.submodules.update(cx, |panel, cx| panel.activate(cx));
         self.reflog.update(cx, |panel, cx| panel.activate(cx));
-        if let Some(panel) = &self.health {
-            panel.update(cx, |p, cx| p.activate(cx));
-        }
         self.poll = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -744,9 +736,6 @@ impl RepoView {
         if saved {
             status::notice(text("stash", "saved"), true, cx);
             self.stashes.update(cx, |panel, cx| panel.refresh(cx));
-            if let Some(panel) = &self.health {
-                panel.update(cx, |panel, cx| panel.invalidate(cx));
-            }
         }
         self.refresh_after_write(cx);
         self.poll.is_some()
@@ -778,9 +767,6 @@ impl RepoView {
 
     pub fn finish_stash_action(&mut self, cx: &mut Context<Self>) {
         self.history.update(cx, |history, cx| history.reload(cx));
-        if let Some(panel) = &self.health {
-            panel.update(cx, |panel, cx| panel.invalidate(cx));
-        }
         self.refresh_after_write(cx);
     }
 
@@ -825,9 +811,6 @@ impl RepoView {
                         history.reload(cx);
                     }
                 });
-                if let Some(panel) = &view.health {
-                    panel.update(cx, |panel, cx| panel.invalidate(cx));
-                }
                 if detached {
                     let operation = locale::commit_message("menu", "checkoutCommit");
                     if result
@@ -973,9 +956,6 @@ impl RepoView {
         self.history.update(cx, |history, cx| history.refresh(cx));
         self.branches.update(cx, |panel, cx| panel.refresh(cx));
         self.stashes.update(cx, |panel, cx| panel.refresh(cx));
-        if let Some(panel) = &self.health {
-            panel.update(cx, |panel, cx| panel.invalidate(cx));
-        }
         self.refresh_after_write(cx);
     }
 
@@ -1292,9 +1272,6 @@ impl RepoView {
     pub(crate) fn note_reflog_changed(&mut self, cx: &mut Context<Self>) {
         self.reflog.update(cx, |panel, cx| panel.refresh(cx));
         self.refresh_branches(cx);
-        if let Some(panel) = &self.health {
-            panel.update(cx, |panel, cx| panel.invalidate(cx));
-        }
         self.history.update(cx, |history, cx| history.reload(cx));
         self.refresh(cx);
     }
@@ -1716,9 +1693,6 @@ impl RepoView {
     fn refresh_after_sync(&mut self, kind: SyncKind, cx: &mut Context<Self>) {
         self.history.update(cx, |history, cx| history.reload(cx));
         self.branches.update(cx, |panel, cx| panel.refresh(cx));
-        if let Some(panel) = &self.health {
-            panel.update(cx, |panel, cx| panel.invalidate(cx));
-        }
         if kind == SyncKind::Pull {
             self.stashes.update(cx, |panel, cx| panel.refresh(cx));
             self.refresh_after_write(cx);
@@ -1867,11 +1841,6 @@ impl RepoView {
         cx: &mut Context<Self>,
     ) {
         crate::status::record(&self.target, &self.label, operation, error.is_none(), cx);
-        if error.is_none()
-            && let Some(panel) = &self.health
-        {
-            panel.update(cx, |p, cx| p.invalidate(cx));
-        }
         self.write_error = error.as_ref().map(locale::app_error);
         self.refresh_after_write(cx);
     }
@@ -1931,9 +1900,6 @@ impl RepoView {
     pub(crate) fn finish_conflict_write(&mut self, succeeded: bool, cx: &mut Context<Self>) {
         if succeeded {
             self.history.update(cx, |history, cx| history.reload(cx));
-            if let Some(panel) = &self.health {
-                panel.update(cx, |panel, cx| panel.invalidate(cx));
-            }
         }
         self.refresh_after_write(cx);
     }
@@ -2153,10 +2119,7 @@ impl RepoView {
         true
     }
 
-    pub(crate) fn finish_gitignore_edit(&mut self, saved: bool, cx: &mut Context<Self>) {
-        if saved && let Some(panel) = &self.health {
-            panel.update(cx, |panel, cx| panel.invalidate(cx));
-        }
+    pub(crate) fn finish_gitignore_edit(&mut self, cx: &mut Context<Self>) {
         self.refresh_after_write(cx);
     }
 
@@ -2536,6 +2499,60 @@ impl RepoView {
             .update(cx, |history, cx| history.locate(oid, cx));
     }
 
+    pub(crate) fn status_branch(&self) -> Option<&str> {
+        self.status.as_ref().map(|wc| wc.branch.as_str())
+    }
+
+    pub(crate) fn navigation(&self, cx: &Context<Self>) -> Stateful<Div> {
+        div()
+            .id("repository-navigation-body")
+            .min_h_0()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .id("repository-navigation")
+                    .role(Role::Navigation)
+                    .aria_label(locale::label("Repository navigation", "仓库导航"))
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .border_b_1()
+                    .border_color(rgb(crate::palette::border()))
+                    .pb_2()
+                    .child(crate::empty::section_title(locale::label(
+                        "Current repository",
+                        "当前仓库",
+                    )))
+                    .child(self.nav_action(Mode::History, false, cx))
+                    .child(self.nav_action(Mode::Changes, false, cx)),
+            )
+            .child(
+                div()
+                    .id("repository-sidebar-sections")
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .py_2()
+                    .gap_2()
+                    .child(crate::empty::section_title(locale::label(
+                        "References and resources",
+                        "引用与资源",
+                    )))
+                    .child(self.branches.clone())
+                    .child(self.stashes.clone())
+                    .child(self.tags.clone())
+                    .child(self.worktrees.clone())
+                    .child(self.submodules.clone())
+                    .child(self.remotes.clone())
+                    .child(self.reflog.clone()),
+            )
+    }
+
     fn nav_action(
         &self,
         mode: Mode,
@@ -2569,35 +2586,44 @@ impl RepoView {
             .focus_visible(|d| d.border_1().border_color(rgb(crate::palette::accent())));
         button
             .when(!compact, |d| {
-                d.border_l(px(3.))
+                d.mx_2()
+                    .rounded(px(6.))
+                    .border_1()
                     .border_color(if selected {
-                        rgb(crate::palette::accent()).into()
+                        rgb(crate::palette::border_default()).into()
                     } else {
                         transparent_black()
                     })
-                    .child({
-                        let name = if mode == Mode::History {
+                    .child(crate::history::icon(
+                        if mode == Mode::History {
                             "rotate-ccw-clock"
                         } else {
                             "file-diff"
-                        };
-                        svg()
-                            .path(format!("icons/{name}.svg"))
-                            .size(px(16.))
-                            .text_color(rgb(if selected {
-                                crate::palette::text_primary()
-                            } else {
-                                crate::palette::text_secondary()
-                            }))
-                    })
+                        },
+                        16.,
+                    ))
             })
             .when(selected, |d| {
-                d.bg(rgb(crate::palette::selection()))
-                    .font_weight(FontWeight::MEDIUM)
+                d.bg(rgb(if compact {
+                    crate::palette::selection()
+                } else {
+                    crate::palette::panel()
+                }))
+                .font_weight(FontWeight::MEDIUM)
             })
             .child(div().flex_1().child(mode.label()))
             .when(!compact && mode == Mode::Changes, |d| {
-                d.when_some(count, |d, c| d.child(c.to_string()))
+                d.when_some(count, |d, c| {
+                    d.child(
+                        div()
+                            .rounded(px(4.))
+                            .px_1()
+                            .text_size(px(11.))
+                            .bg(rgb(crate::palette::secondary()))
+                            .text_color(rgb(crate::palette::text_secondary()))
+                            .child(c.to_string()),
+                    )
+                })
             })
             .on_click(cx.listener(move |v, _, _, cx| v.navigate(mode, cx)))
     }
@@ -3237,13 +3263,7 @@ fn index_button(
 impl Render for RepoView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.conflicts.read(cx).is_open() {
-            let branch = self.status.as_ref().map(|wc| wc.branch.as_str());
-            return div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .child(div().flex_1().min_h_0().child(self.conflicts.clone()))
-                .child(crate::status::footer(branch, cx));
+            return div().size_full().child(self.conflicts.clone());
         }
         let hidden = self.layout.read(cx).sidebar_hidden;
         let focused = self.layout.read(cx).focused;
@@ -3418,56 +3438,6 @@ impl Render for RepoView {
             .flex_col()
             .child(toolbar)
             .child(div().flex_1().min_h_0().child(content));
-        let health = self
-            .health
-            .get_or_insert_with(|| {
-                cx.new(|cx| crate::health::Panel::new(self.target.clone(), window, cx))
-            })
-            .clone();
-        let body = if hidden {
-            main.into_any_element()
-        } else {
-            let nav = div()
-                .size_full()
-                .bg(rgb(crate::palette::canvas()))
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .id("repository-navigation")
-                        .role(Role::Navigation)
-                        .aria_label("Repository navigation")
-                        .py_2()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .border_b_1()
-                        .border_color(rgb(crate::palette::border()))
-                        .child(self.nav_action(Mode::History, false, cx))
-                        .child(self.nav_action(Mode::Changes, false, cx)),
-                )
-                .child(
-                    div()
-                        .id("repository-sidebar-sections")
-                        .flex_1()
-                        .flex()
-                        .flex_col()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .py_2()
-                        .gap_2()
-                        .child(health)
-                        .child(self.branches.clone())
-                        .child(self.stashes.clone())
-                        .child(self.tags.clone())
-                        .child(self.worktrees.clone())
-                        .child(self.submodules.clone())
-                        .child(self.remotes.clone())
-                        .child(self.reflog.clone()),
-                );
-            split::panes(Divider::Navigator, &self.layout, nav, main, window, cx).into_any_element()
-        };
-        let branch = self.status.as_ref().map(|wc| wc.branch.as_str());
         let context_menu = self.file_context.as_ref().map(|menu| {
             let owner = cx.weak_entity();
             let close = owner.clone();
@@ -3484,8 +3454,7 @@ impl Render for RepoView {
             .size_full()
             .flex()
             .flex_col()
-            .child(div().flex_1().min_h_0().child(body))
-            .child(crate::status::footer(branch, cx))
+            .child(div().flex_1().min_h_0().child(main))
             .children(context_menu)
     }
 }

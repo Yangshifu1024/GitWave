@@ -345,9 +345,7 @@ impl Workbench {
             let next = data::restored_repo(repos, None);
             self.deactivate(cx);
             if let Some(next) = next {
-                let id = self.catalog.workspaces[index].repos[next].id.clone();
                 self.select_repo(next, cx);
-                self.tabs.reveal_when_ready(id);
             } else {
                 self.layout
                     .update(cx, |layout, _| layout.prefs.remember(workspace, None));

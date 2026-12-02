@@ -1,6 +1,6 @@
-//! The repository tab strip keeps the active item in view and pages through overflow.
+//! The workspace repository list keeps the active item in view and supports reordering.
 use crate::{
-    Workbench, catalog_remove, commit_header, context_menu, data, history::icon, locale,
+    Workbench, catalog_remove, commit_header, context_menu, history::icon, locale,
     repository_relink, status,
 };
 use gitwave_core::{
@@ -12,17 +12,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use std::{
-    collections::{HashMap, HashSet},
-    path::Path,
-    time::Instant,
-};
-
-struct Motion {
-    start: Instant,
-    from: Pixels,
-    to: Pixels,
-}
+use std::{collections::HashMap, path::Path};
 
 enum RepoMenuItems {
     Available(context_menu::Menu<3>),
@@ -31,8 +21,8 @@ enum RepoMenuItems {
 
 #[derive(Clone, Copy)]
 enum RepoAction {
-    MoveLeft,
-    MoveRight,
+    MoveUp,
+    MoveDown,
     Remove,
     Relink,
 }
@@ -45,56 +35,47 @@ struct RepoMenu {
     restore_focus: Option<FocusHandle>,
 }
 
-struct TabDrag {
+struct RepoDrag {
     workspace: String,
     repo: String,
-    start: Point<Pixels>,
+    start_y: Pixels,
     order: Option<Vec<String>>,
     cancelled: bool,
 }
 
 #[derive(Default)]
-pub(super) struct RepoTabs {
+pub(super) struct RepoList {
     scroll: ScrollHandle,
-    // Only rebuild the overlay when an overflow edge appears or disappears.
-    edges: [bool; 2],
-    motion: Option<Motion>,
-    visited: HashSet<usize>,
-    restore_offset: Option<Pixels>,
     reveal_repo: Option<String>,
     menu: Option<RepoMenu>,
-    drag: Option<TabDrag>,
+    drag: Option<RepoDrag>,
     pending_order: Option<(String, Vec<String>)>,
 }
 
-impl RepoTabs {
-    pub fn enter(&mut self, index: usize) {
-        self.restore_offset = self
-            .visited
-            .contains(&index)
-            .then(|| self.scroll.offset().x);
-        self.motion = None;
+fn reorder_destination(
+    source: usize,
+    count: usize,
+    pointer: Pixels,
+    row_center: impl Fn(usize) -> Option<Pixels>,
+) -> Option<usize> {
+    // Leave the item in place until the pointer passes another row's midpoint.
+    (0..source)
+        .find(|&i| row_center(i).is_some_and(|center| pointer < center))
+        .or_else(|| {
+            (source + 1..count).rfind(|&i| row_center(i).is_some_and(|center| pointer > center))
+        })
+}
+
+impl RepoList {
+    pub(super) fn enter(&mut self) {
         self.reveal_repo = None;
         self.menu = None;
         self.drag = None;
-        self.edges = [false; 2];
         self.scroll = ScrollHandle::new();
     }
 
-    pub fn loaded(&mut self, index: usize) {
-        self.visited.insert(index);
-    }
-
-    pub fn reveal_when_ready(&mut self, id: String) {
+    pub(super) fn reveal_when_ready(&mut self, id: String) {
         self.reveal_repo = Some(id);
-    }
-
-    pub fn remove_workspace(&mut self, removed: usize) {
-        self.visited = self
-            .visited
-            .drain()
-            .filter_map(|index| data::workspace_index_after_removal(index, removed))
-            .collect();
     }
 
     pub fn clear_menu(&mut self) {
@@ -146,58 +127,10 @@ impl RepoTabs {
             .iter()
             .position(|&i| i == index)
     }
-
-    fn move_to(&mut self, x: Pixels) {
-        self.motion = None;
-        let to = x.clamp(-self.scroll.max_offset().x, px(0.));
-        let from = self.scroll.offset().x;
-        if to != from {
-            self.motion = Some(Motion {
-                start: Instant::now(),
-                from,
-                to,
-            });
-        }
-    }
-
-    fn reveal(&mut self, i: usize, keyboard: bool) {
-        self.motion = None;
-        let Some(item) = self.scroll.bounds_for_item(i) else {
-            return;
-        };
-        let viewport = self.scroll.bounds();
-        let offset = self.scroll.offset().x;
-        if item.left() + offset < viewport.left() {
-            self.move_to(viewport.left() - item.left());
-        } else if item.right() + offset > viewport.right() {
-            self.move_to(if keyboard {
-                viewport.left() - item.left()
-            } else {
-                viewport.right() - item.right()
-            });
-        }
-    }
-
-    fn tick(&mut self, window: &Window) {
-        if let Some(motion) = &self.motion {
-            // GTK's measured 960px page step has a short onset and eases out.
-            let t = ((motion.start.elapsed().as_secs_f32() - 0.024) / 0.188).clamp(0., 1.);
-            let progress = 1. - (1. - t).powi(3);
-            self.scroll.set_offset(point(
-                motion.from + (motion.to - motion.from) * progress,
-                px(0.),
-            ));
-            if t >= 1. {
-                self.motion = None;
-            } else {
-                window.request_animation_frame();
-            }
-        }
-    }
 }
 
 impl Workbench {
-    fn tab_by_id(&self, workspace: &str, repo: &str) -> Option<(&Workspace, usize)> {
+    fn listed_repo(&self, workspace: &str, repo: &str) -> Option<(&Workspace, usize)> {
         if self.opening.is_some() {
             return None;
         }
@@ -212,7 +145,7 @@ impl Workbench {
     }
 
     fn close_repo_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(menu) = self.tabs.menu.take() {
+        if let Some(menu) = self.repo_list.menu.take() {
             if let Some(focus) = menu.restore_focus {
                 focus.focus(window, cx);
             }
@@ -221,8 +154,8 @@ impl Workbench {
     }
 
     pub(super) fn render_repo_menu(&self, cx: &Context<Self>) -> Option<AnyElement> {
-        let selected = self.tabs.menu.as_ref()?;
-        let (entry, index) = self.tab_by_id(&selected.workspace, &selected.repo)?;
+        let selected = self.repo_list.menu.as_ref()?;
+        let (entry, index) = self.listed_repo(&selected.workspace, &selected.repo)?;
         let close = cx.weak_entity();
         let action = close.clone();
         let workspace = selected.workspace.clone();
@@ -234,12 +167,12 @@ impl Workbench {
             if let Some(owner) = action.upgrade() {
                 owner.update(cx, |view, cx| view.close_repo_menu(window, cx));
                 match command {
-                    RepoAction::MoveLeft | RepoAction::MoveRight => {
+                    RepoAction::MoveUp | RepoAction::MoveDown => {
                         owner.update(cx, |view, cx| {
-                            let Some((entry, index)) = view.tab_by_id(&workspace, &repo) else {
+                            let Some((entry, index)) = view.listed_repo(&workspace, &repo) else {
                                 return;
                             };
-                            let next = if matches!(command, RepoAction::MoveLeft) {
+                            let next = if matches!(command, RepoAction::MoveUp) {
                                 index.checked_sub(1)
                             } else {
                                 (index + 1 < entry.repos.len()).then_some(index + 1)
@@ -248,7 +181,7 @@ impl Workbench {
                                 let mut order: Vec<_> =
                                     entry.repos.iter().map(|repo| repo.id.clone()).collect();
                                 order.swap(index, next);
-                                view.save_tab_order(workspace.clone(), order, window, cx);
+                                view.save_repo_order(workspace.clone(), order, window, cx);
                             }
                         });
                     }
@@ -271,39 +204,39 @@ impl Workbench {
             disabled_hint: None,
             separator_before: true,
         };
-        let move_item = |action, key, icon, enabled| context_menu::Item {
+        let move_item = |action, key: &str, icon, enabled| context_menu::Item {
             action,
-            label: locale::workspace(key).into(),
+            label: key.into(),
             icon,
-            enabled: enabled && self.tabs.pending_order.is_none(),
+            enabled: enabled && self.repo_list.pending_order.is_none(),
             dangerous: false,
             disabled_hint: None,
             separator_before: false,
         };
-        let left = move_item(
-            RepoAction::MoveLeft,
-            "menu.moveLeft",
-            "arrow-left",
+        let up = move_item(
+            RepoAction::MoveUp,
+            locale::label("Move up", "上移"),
+            "arrow-up",
             index > 0,
         );
-        let right = move_item(
-            RepoAction::MoveRight,
-            "menu.moveRight",
-            "arrow-right",
+        let down = move_item(
+            RepoAction::MoveDown,
+            locale::label("Move down", "下移"),
+            "arrow-down",
             index + 1 < entry.repos.len(),
         );
         let label = selected.label.clone();
-        let id = "repository-tab-menu";
+        let id = "repository-list-menu";
         Some(match &selected.menu {
             RepoMenuItems::Available(menu) => {
-                menu.render(id, label, [left, right, remove], close, apply)
+                menu.render(id, label, [up, down, remove], close, apply)
             }
             RepoMenuItems::Missing(menu) => menu.render(
                 id,
                 label,
                 [
-                    left,
-                    right,
+                    up,
+                    down,
                     context_menu::Item {
                         action: RepoAction::Relink,
                         label: locale::workspace("menu.relink").into(),
@@ -321,17 +254,17 @@ impl Workbench {
         })
     }
 
-    fn save_tab_order(
+    fn save_repo_order(
         &mut self,
         workspace: String,
         order: Vec<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.tabs.pending_order.is_some() {
+        if self.repo_list.pending_order.is_some() {
             return;
         }
-        self.tabs.pending_order = Some((workspace.clone(), order.clone()));
+        self.repo_list.pending_order = Some((workspace.clone(), order.clone()));
         cx.notify();
         let core = self.catalog.context.clone();
         let target = workspace.clone();
@@ -342,9 +275,9 @@ impl Workbench {
         cx.spawn_in(window, async move |view, cx| {
             let result = save.await;
             _ = view.update_in(cx, |view, _, cx| {
-                view.tabs.pending_order = None;
+                view.repo_list.pending_order = None;
                 match result {
-                    Ok(order) => view.apply_tab_order(&workspace, &order),
+                    Ok(order) => view.apply_repo_order(&workspace, &order),
                     Err(error)
                         if view.workspace.is_some_and(|index| {
                             view.catalog.workspaces[index].id == workspace
@@ -360,7 +293,7 @@ impl Workbench {
         .detach();
     }
 
-    fn apply_tab_order(&mut self, workspace: &str, order: &[String]) {
+    fn apply_repo_order(&mut self, workspace: &str, order: &[String]) {
         let Some(index) = self
             .catalog
             .workspaces
@@ -387,22 +320,22 @@ impl Workbench {
             .sort_by_key(|repo| ranks.get(repo.id.as_str()).copied().unwrap_or(usize::MAX));
         if let Some(id) = active {
             self.active = entry.repos.iter().position(|repo| repo.id == id);
-            self.tabs.reveal_when_ready(id);
+            self.repo_list.reveal_when_ready(id);
         }
     }
 
-    fn press_tab(&mut self, position: Point<Pixels>) {
+    fn press_repo(&mut self, position: Point<Pixels>) {
         if !self.catalog.editable
             || self.opening.is_some()
-            || self.tabs.pending_order.is_some()
-            || self.tabs.menu.is_some()
+            || self.repo_list.pending_order.is_some()
+            || self.repo_list.menu.is_some()
         {
             return;
         }
         let Some(workspace) = self.workspace.map(|i| &self.catalog.workspaces[i]) else {
             return;
         };
-        let scroll = &self.tabs.scroll;
+        let scroll = &self.repo_list.scroll;
         let viewport = scroll.bounds();
         if !viewport.contains(&position) {
             return;
@@ -421,87 +354,72 @@ impl Workbench {
         else {
             return;
         };
-        self.tabs.drag = Some(TabDrag {
+        self.repo_list.drag = Some(RepoDrag {
             workspace: workspace.id.clone(),
             repo: repo.id.clone(),
-            start: position,
+            start_y: position.y,
             order: None,
             cancelled: false,
         });
     }
 
-    fn drag_tab(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
-        let Some(mut drag) = self.tabs.drag.take() else {
+    fn drag_repo(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(mut drag) = self.repo_list.drag.take() else {
             return;
         };
-        let Some((workspace, source)) = self.tab_by_id(&drag.workspace, &drag.repo) else {
+        let Some((workspace, source)) = self.listed_repo(&drag.workspace, &drag.repo) else {
             return;
         };
         if drag.order.is_none() {
-            let delta = position - drag.start;
-            if f32::from(delta.x).hypot(f32::from(delta.y)) < 5. {
-                self.tabs.drag = Some(drag);
+            if f32::from(position.y - drag.start_y).abs() < 5. {
+                self.repo_list.drag = Some(drag);
                 return;
             }
             drag.order = Some(workspace.repos.iter().map(|repo| repo.id.clone()).collect());
-            self.tabs.motion = None;
             self.select_repo(source, cx);
         }
         let order = drag.order.as_mut().expect("engaged drag");
-        let x = position.x - self.tabs.scroll.offset().x;
-        let target = (0..order.len())
-            .find(|&index| {
-                self.tabs
-                    .scroll
-                    .bounds_for_item(index)
-                    .is_some_and(|bounds| x < bounds.left() + bounds.size.width / 2.)
-            })
-            .unwrap_or(order.len() - 1);
+        let y = position.y - self.repo_list.scroll.offset().y;
         if let Some(source) = order.iter().position(|id| id == &drag.repo)
-            && source != target
+            && let Some(target) = reorder_destination(source, order.len(), y, |i| {
+                self.repo_list
+                    .scroll
+                    .bounds_for_item(i)
+                    .map(|bounds| bounds.top() + bounds.size.height / 2.)
+            })
         {
             let repo = order.remove(source);
             order.insert(target, repo);
         }
-        self.tabs.drag = Some(drag);
+        self.repo_list.drag = Some(drag);
         cx.notify();
     }
 
-    fn drop_tab(&mut self, drag: TabDrag, window: &mut Window, cx: &mut Context<Self>) {
+    fn drop_repo(&mut self, drag: RepoDrag, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(order) = drag.order
-            && let Some((entry, _)) = self.tab_by_id(&drag.workspace, &drag.repo)
+            && let Some((entry, _)) = self.listed_repo(&drag.workspace, &drag.repo)
             && !entry.repos.iter().map(|repo| &repo.id).eq(order.iter())
         {
-            self.save_tab_order(drag.workspace, order, window, cx);
+            self.save_repo_order(drag.workspace, order, window, cx);
         }
         cx.notify();
     }
 
-    pub(super) fn repo_tabs(&mut self, window: &Window, cx: &Context<Self>) -> Div {
-        self.tabs.tick(window);
-        let mut tabs = gpui_kit::base::Tabs::new("repos")
-            .h(px(
-                if self
-                    .workspace
-                    .is_some_and(|i| self.catalog.workspaces[i].repos.is_empty())
-                {
-                    21.
-                } else {
-                    33.
-                },
-            ))
-            .flex_none()
+    pub(super) fn repository_list(&self, cx: &Context<Self>) -> Div {
+        let mut rows = gpui_kit::base::Tabs::new("sidebar-repositories")
+            .axis(Axis::Vertical)
             .flex()
-            .track_scroll(&self.tabs.scroll)
-            .overflow_x_scroll()
-            .border_b_1()
-            .border_color(rgb(crate::palette::border()));
+            .flex_col()
+            .gap_1()
+            .max_h(px(122.))
+            .overflow_y_scroll()
+            .track_scroll(&self.repo_list.scroll);
         if let Some(ws) = self
             .workspace
             .filter(|_| self.opening.is_none())
             .map(|i| &self.catalog.workspaces[i])
         {
-            for i in self.tabs.display_indices(ws) {
+            for i in self.repo_list.display_indices(ws) {
                 let repo = &ws.repos[i];
                 let name = repo
                     .nickname
@@ -532,30 +450,35 @@ impl Workbench {
                 let click = keyboard.clone();
                 let menu = keyboard.clone();
                 let menu_label = SharedString::from(name.to_owned());
-                tabs = tabs.child(
+                rows = rows.child(
                     gpui_kit::base::Tab::new(SharedString::from(format!("repo-{}", repo.id)))
                         .selected(self.active == Some(i))
                         .accessibility_label(label)
                         .flex_none()
-                        .px_4()
-                        .h_full()
+                        .px_2()
+                        .h(px(28.))
                         .flex()
                         .items_center()
-                        .border_b_2()
+                        .gap_2()
+                        .rounded(px(6.))
+                        .border_1()
                         .border_color(transparent_black())
+                        .hover(|d| d.bg(rgb(crate::palette::row_hover())))
                         .when(self.active == Some(i), |d| {
-                            d.border_color(rgb(crate::palette::accent()))
+                            d.bg(rgb(crate::palette::panel()))
+                                .border_color(rgb(crate::palette::border_default()))
                                 .font_weight(FontWeight::MEDIUM)
                         })
                         .when(missing, |d| d.opacity(0.6))
                         .when(
-                            self.tabs
+                            self.repo_list
                                 .drag
                                 .as_ref()
                                 .is_some_and(|drag| drag.order.is_some() && drag.repo == repo.id),
                             |tab| tab.cursor_grabbing().opacity(0.5),
                         )
-                        .child(div().max_w(px(192.)).truncate().child(name.to_owned()))
+                        .child(div().flex_none().child(icon("folder-git-2", 14.)))
+                        .child(div().flex_1().min_w_0().truncate().child(name.to_owned()))
                         .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
                         // Kit moves focus in the enclosing list. The reference also
                         // activates an available repository when the arrow key lands.
@@ -563,25 +486,23 @@ impl Workbench {
                             if event.keystroke.modifiers.modified() {
                                 return;
                             }
-                            let Some((workspace, i)) = view.tab_by_id(&keyboard.0, &keyboard.1)
+                            let Some((workspace, i)) = view.listed_repo(&keyboard.0, &keyboard.1)
                             else {
                                 return;
                             };
-                            let visible = view.tabs.display_indices(workspace);
+                            let visible = view.repo_list.display_indices(workspace);
                             let Some(i) = visible.iter().position(|&index| index == i) else {
                                 return;
                             };
                             let count = visible.len();
-                            let rtl = gpui_kit::base::LayoutDirection::global(cx).is_rtl();
                             let next = match event.keystroke.key.as_str() {
-                                "left" if rtl => (i + 1) % count,
-                                "right" if !rtl => (i + 1) % count,
-                                "left" | "right" => i.checked_sub(1).unwrap_or(count - 1),
+                                "down" => (i + 1) % count,
+                                "up" => i.checked_sub(1).unwrap_or(count - 1),
                                 "home" => 0,
                                 "end" => count - 1,
                                 _ => return,
                             };
-                            view.tabs.reveal(next, true);
+                            view.repo_list.scroll.scroll_to_item(next);
                             cx.notify();
                             view.select_repo(visible[next], cx);
                         }))
@@ -590,7 +511,7 @@ impl Workbench {
                                 MouseButton::Right,
                                 cx.listener(move |view, event: &MouseDownEvent, window, cx| {
                                     if window.has_active_dialog(cx)
-                                        || view.tab_by_id(&menu.0, &menu.1).is_none()
+                                        || view.listed_repo(&menu.0, &menu.1).is_none()
                                     {
                                         return;
                                     }
@@ -599,7 +520,7 @@ impl Workbench {
                                         active.update(cx, |view, cx| view.clear_history_menu(cx));
                                     }
                                     let restore_focus = window.focused(cx);
-                                    view.tabs.menu = Some(RepoMenu {
+                                    view.repo_list.menu = Some(RepoMenu {
                                         menu: if missing {
                                             RepoMenuItems::Missing(context_menu::Menu::open(
                                                 event.position,
@@ -636,11 +557,7 @@ impl Workbench {
                             )
                         })
                         .on_click(cx.listener(move |view, _, _, cx| {
-                            if let Some((workspace, index)) = view.tab_by_id(&click.0, &click.1)
-                                && let Some(visible) = view.tabs.visible_index(workspace, index)
-                            {
-                                view.tabs.reveal(visible, false);
-                                cx.notify();
+                            if let Some((_, index)) = view.listed_repo(&click.0, &click.1) {
                                 view.select_repo(index, cx);
                             }
                         })),
@@ -648,9 +565,8 @@ impl Workbench {
             }
         }
         let entity = cx.weak_entity();
-        let wheel_view = cx.weak_entity();
         let drag_view = cx.weak_entity();
-        let wheel = canvas(
+        let drag = canvas(
             |bounds, w, _| w.insert_hitbox(bounds, HitboxBehavior::Normal),
             move |_, hitbox, w, _| {
                 let press = drag_view.clone();
@@ -661,7 +577,7 @@ impl Workbench {
                         && press_hitbox.is_hovered_at(event.position, window)
                         && !window.has_active_dialog(cx)
                     {
-                        _ = press.update(cx, |view, _| view.press_tab(event.position));
+                        _ = press.update(cx, |view, _| view.press_repo(event.position));
                     }
                 });
                 let movement = drag_view.clone();
@@ -670,19 +586,24 @@ impl Workbench {
                         return;
                     }
                     _ = movement.update(cx, |view, cx| {
-                        if view.tabs.drag.is_none() {
+                        if view.repo_list.drag.is_none() {
                             return;
                         }
                         if event.pressed_button == Some(MouseButton::Left) {
                             if window.has_active_dialog(cx) || !window.is_window_active() {
-                                if view.tabs.cancel_drag() {
+                                if view.repo_list.cancel_drag() {
                                     cx.notify();
                                 }
-                            } else if view.tabs.drag.as_ref().is_some_and(|drag| !drag.cancelled) {
-                                view.drag_tab(event.position, cx);
+                            } else if view
+                                .repo_list
+                                .drag
+                                .as_ref()
+                                .is_some_and(|drag| !drag.cancelled)
+                            {
+                                view.drag_repo(event.position, cx);
                             }
                         } else {
-                            view.tabs.drag = None;
+                            view.repo_list.drag = None;
                             cx.notify();
                         }
                     });
@@ -693,14 +614,14 @@ impl Workbench {
                         return;
                     }
                     _ = release.update(cx, |view, cx| {
-                        if let Some(drag) = view.tabs.drag.take()
+                        if let Some(drag) = view.repo_list.drag.take()
                             && (drag.cancelled || drag.order.is_some())
                         {
                             if !drag.cancelled
                                 && !window.has_active_dialog(cx)
                                 && window.is_window_active()
                             {
-                                view.drop_tab(drag, window, cx);
+                                view.drop_repo(drag, window, cx);
                             } else {
                                 cx.notify();
                             }
@@ -708,55 +629,17 @@ impl Workbench {
                         }
                     });
                 });
-                w.on_mouse_event(move |event: &ScrollEvent, phase, w, cx| {
-                    if !phase.capture() || !hitbox.should_handle_scroll(w) {
-                        return;
-                    }
-                    let delta = match event.delta {
-                        // GPUI X11 sends three lines for a discrete wheel notch.
-                        // WebKitGTK scales that notch to the original viewport axis.
-                        ScrollDelta::Lines(d) if cx.compositor_name() == "X11" => {
-                            let size = w.viewport_size();
-                            let (value, dimension) = if d.x != 0. {
-                                (
-                                    d.x,
-                                    if event.modifiers.shift {
-                                        size.height
-                                    } else {
-                                        size.width
-                                    },
-                                )
-                            } else {
-                                (d.y, size.height)
-                            };
-                            px(value / 3. * f32::from(dimension).powf(2. / 3.).floor())
-                        }
-                        other => {
-                            let d = other.pixel_delta(px(16.));
-                            if d.x != px(0.) { d.x } else { d.y }
-                        }
-                    };
-                    _ = wheel_view.update(cx, |v, cx| {
-                        v.tabs.motion = None;
-                        let scroll = &v.tabs.scroll;
-                        let x = (scroll.offset().x + delta).clamp(-scroll.max_offset().x, px(0.));
-                        scroll.set_offset(point(x, px(0.)));
-                        cx.notify();
-                    });
-                    w.prevent_default();
-                    cx.stop_propagation();
-                });
             },
         )
         .absolute()
         .inset_0();
-        let strip = div()
+        div()
             .relative()
             .flex_none()
-            .child(tabs)
-            .child(wheel)
+            .child(rows)
+            .child(drag)
             .capture_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "escape" && view.tabs.cancel_drag() {
+                if event.keystroke.key == "escape" && view.repo_list.cancel_drag() {
                     window.prevent_default();
                     cx.stop_propagation();
                     cx.notify();
@@ -764,106 +647,37 @@ impl Workbench {
             }))
             .on_children_prepainted(move |_, w, cx| {
                 let entity = entity.clone();
-                // The scroll range can change during layout, including when a previous
-                // workspace's tab list is replaced with a shorter one in this frame.
                 w.defer(cx, move |_, cx| {
                     _ = entity.update(cx, |view, cx| {
-                        let scroll = view.tabs.scroll.clone();
                         if view.opening.is_none()
-                            && let Some(offset) = view.tabs.restore_offset.take()
-                        {
-                            let x = offset.clamp(-scroll.max_offset().x, px(0.));
-                            if scroll.offset().x != x {
-                                scroll.set_offset(point(x, px(0.)));
-                                cx.notify();
-                            }
-                        }
-                        if view.opening.is_none()
-                            && let Some(id) = view.tabs.reveal_repo.take()
+                            && let Some(id) = view.repo_list.reveal_repo.take()
                             && let Some(index) = view.active
                             && let Some(workspace) = view.workspace
                             && view.catalog.workspaces[workspace].repos[index].id == id
                             && let Some(visible) = view
-                                .tabs
+                                .repo_list
                                 .visible_index(&view.catalog.workspaces[workspace], index)
-                            && scroll.bounds_for_item(visible).is_some()
                         {
-                            view.tabs.reveal(visible, false);
-                            cx.notify();
-                        }
-                        let x = -scroll.offset().x;
-                        let edges = [x > px(0.), x < scroll.max_offset().x - px(1.)];
-                        if view.tabs.edges != edges {
-                            view.tabs.edges = edges;
+                            view.repo_list.scroll.scroll_to_item(visible);
                             cx.notify();
                         }
                     });
                 });
-            });
-        strip.children(
-            self.tabs
-                .edges
-                .into_iter()
-                .enumerate()
-                .filter(|(_, show)| *show)
-                .map(|(side, _)| {
-                    let left = side == 0;
-                    let fade = linear_gradient(
-                        if left { 90. } else { 270. },
-                        linear_color_stop(rgb(crate::palette::canvas()), 0.),
-                        linear_color_stop(rgba(crate::palette::canvas_rgba(0)), 1.),
-                    );
-                    div()
-                        .absolute()
-                        .top_0()
-                        .bottom(px(1.))
-                        .w(px(64.))
-                        .when(left, |d| d.left_0())
-                        .when(!left, |d| d.right_0())
-                        .bg(fade)
-                        .child(
-                            gpui_kit::base::Button::new(if left {
-                                "scroll-tabs-left"
-                            } else {
-                                "scroll-tabs-right"
-                            })
-                            .accessibility_label(if left {
-                                "Scroll tabs left"
-                            } else {
-                                "Scroll tabs right"
-                            })
-                            .tab_stop(false)
-                            .absolute()
-                            .top(px(8.))
-                            .size(px(16.))
-                            .rounded_full()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .when(left, |d| d.left(px(4.)))
-                            .when(!left, |d| d.right(px(4.)))
-                            .cursor_pointer()
-                            .block_mouse_except_scroll()
-                            .hover(|d| d.opacity(0.7))
-                            .child(icon(
-                                if left {
-                                    "chevron-left"
-                                } else {
-                                    "chevron-right"
-                                },
-                                16.,
-                            ))
-                            .on_click(cx.listener(
-                                move |v, _, _, cx| {
-                                    let step = v.tabs.scroll.bounds().size.width * 0.8;
-                                    let target =
-                                        v.tabs.scroll.offset().x + if left { step } else { -step };
-                                    v.tabs.move_to(target);
-                                    cx.notify();
-                                },
-                            )),
-                        )
-                }),
-        )
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{px, reorder_destination};
+
+    #[test]
+    fn a_drag_only_reorders_after_crossing_another_row_center() {
+        let row_center = |i| [px(15.), px(45.), px(75.), px(105.)].get(i).copied();
+        assert_eq!(reorder_destination(0, 4, px(27.), row_center), None);
+        assert_eq!(reorder_destination(0, 4, px(44.), row_center), None);
+        assert_eq!(reorder_destination(0, 4, px(46.), row_center), Some(1));
+        assert_eq!(reorder_destination(2, 4, px(28.), row_center), Some(1));
+        assert_eq!(reorder_destination(3, 4, px(10.), row_center), Some(0));
     }
 }

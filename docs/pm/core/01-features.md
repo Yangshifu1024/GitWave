@@ -63,7 +63,7 @@ RepoRef { id, path, nickname?, settingsOverride? }
 - Repo 移除 / 重新链接缺失 repo
 - Workspace 内切换 repo（侧边栏点击主视图，单 active）
 - 新增、init 或 clone 的仓库会保持激活；批量添加激活最后一个新增仓库；worktree 切换保持所选仓库。
-- 仓库标签栏在标签溢出时可用鼠标滚轮横向滚动，并把激活标签带回视野
+- 侧栏工作区选择器与仓库列表支持切换、纵向滚动和拖拽调整顺序，自动滚动到当前仓库
 - 多 Workspace 同时打开，状态并行
 - 自动刷新：按可配置间隔刷新全部仓库的状态（一次刷新工作区里的每个仓库，默认 5 分钟，间隔可在设置里配置）
 - Workspace-scoped 配置：AI provider / prompt 模板 / commit 规范 / 主题 / key binding profile（schema 有字段；v0.12.0 命令面板快捷键保存在本机）
@@ -138,7 +138,7 @@ v0.12.0 支持用已登录的 GitHub CLI 在 github.com 的 origin 仓库创建 
 - macOS 原生菜单可正常打开设置、添加仓库等弹框（启动与菜单重建后保持可用）— **v0.10.1 修复**
 - macOS 更新安装后的重启通过系统重新打开应用；重启请求失败时保留已安装状态并显示可重试的错误提示 — **v0.10.2 修复**，见 [任务计划](../../tasks/fix-updater-restart/plan.md)
 - 应用、关于窗口与官网使用一致的新版图标 — **v0.9.6**
-- 历史优先界面：紧凑 source-list 侧栏与健康摘要、图宽受控且可查看完整拓扑、refs 按需展开、紧凑文件列表、键盘调宽与底栏操作状态 — **v0.10.3**，见 [设计](../../design/08-history-first.md)
+- 历史优先界面：紧凑 source-list 侧栏与健康摘要、图宽受控且可查看完整拓扑、refs 按需展开、紧凑文件列表、键盘调宽与底栏操作状态 — **v0.10.3**，见 [设计](../../design/08-history-first.md)。新版侧栏的调整见 [F021](../features/F021-workbench-design-directions.md)
 - 时间显示统一：各面板的提交时间与操作时间走同一套格式化规则，表现一致 — **已交付**
 
 ---
