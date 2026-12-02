@@ -428,19 +428,14 @@ GIT_INLINE(int) stream_write(
 	return git_stream__write_full(server->stream, data, len, 0);
 }
 
+GIT_INLINE(git_http_server *) active_server(git_http_client *client)
+{
+	return client->current_server == PROXY ? &client->proxy : &client->server;
+}
+
 GIT_INLINE(int) client_write_request(git_http_client *client)
 {
-	git_stream *stream = client->current_server == PROXY ?
-		             client->proxy.stream : client->server.stream;
-
-	git_trace(GIT_TRACE_TRACE,
-	          "Sending request:\n%.*s",
-	          (int)client->request_msg.size, client->request_msg.ptr);
-
-	return git_stream__write_full(stream,
-				      client->request_msg.ptr,
-	                              client->request_msg.size,
-				      0);
+	return stream_write(active_server(client), client->request_msg.ptr, client->request_msg.size);
 }
 
 static const char *name_for_method(git_http_method method)
@@ -724,10 +719,12 @@ static int generate_request(
 	git_str_puts(buf, name_for_method(request->method));
 	git_str_putc(buf, ' ');
 
-	if (request->proxy && strcmp(request->url->scheme, "https"))
-		git_net_url_fmt(buf, request->url);
-	else
-		git_net_url_fmt_path(buf, request->url);
+	if (request->proxy && strcmp(request->url->scheme, "https")) {
+		git_str_puts(buf, request->url->scheme);
+		git_str_puts(buf, "://");
+		puts_host_and_port(buf, request->url, false);
+	}
+	git_net_url_fmt_path(buf, request->url);
 
 	git_str_puts(buf, " HTTP/1.1\r\n");
 
@@ -757,7 +754,7 @@ static int generate_request(
 		git_str_printf(buf, "Expect: 100-continue\r\n");
 
 	if ((error = apply_server_credentials(buf, client, request)) < 0 ||
-	    (!use_connect_proxy(client) &&
+	    (request->proxy && !use_connect_proxy(client) &&
 			(error = apply_proxy_credentials(buf, client, request)) < 0))
 		return error;
 
@@ -919,29 +916,50 @@ static void reset_parser(git_http_client *client)
 	                     http_client_parser_settings());
 }
 
+GIT_INLINE(void) close_stream(git_http_server *server)
+{
+	if (server->stream) {
+		git_stream_close(server->stream);
+		git_stream_free(server->stream);
+		server->stream = NULL;
+	}
+}
+
 static int setup_hosts(
 	git_http_client *client,
 	git_http_request *request)
 {
-	int ret, diff = 0;
+	int server_changed;
+	bool proxy_changed;
 
 	GIT_ASSERT_ARG(client);
 	GIT_ASSERT_ARG(request);
 
 	GIT_ASSERT(request->url);
 
-	if ((ret = server_setup_from_url(&client->server, request->url)) < 0)
-		return ret;
+	if ((server_changed = server_setup_from_url(&client->server, request->url)) < 0)
+		return server_changed;
 
-	diff |= ret;
+	proxy_changed = request->proxy ?
+		!git_net_url_same_proxy(&client->proxy.url, request->proxy) :
+		client->proxy.url.host != NULL;
 
-	if (request->proxy &&
-	    (ret = server_setup_from_url(&client->proxy, request->proxy)) < 0)
-		return ret;
+	if (proxy_changed) {
+		git_net_url_dispose(&client->proxy.url);
 
-	diff |= ret;
+		if (request->proxy && git_net_url_dup(&client->proxy.url, request->proxy) < 0)
+			return -1;
 
-	if (diff) {
+		git_vector_dispose_deep(&client->proxy.auth_challenges);
+	}
+
+	if (proxy_changed || server_changed) {
+		/* The server stream may wrap a proxy CONNECT tunnel. */
+		close_stream(&client->server);
+		close_stream(&client->proxy);
+		client->proxy_connected = 0;
+
+
 		free_auth_context(&client->server);
 		free_auth_context(&client->proxy);
 
@@ -1055,15 +1073,6 @@ done:
 	return error;
 }
 
-GIT_INLINE(void) close_stream(git_http_server *server)
-{
-	if (server->stream) {
-		git_stream_close(server->stream);
-		git_stream_free(server->stream);
-		server->stream = NULL;
-	}
-}
-
 static int http_client_connect(
 	git_http_client *client,
 	git_http_request *request)
@@ -1103,11 +1112,27 @@ static int http_client_connect(
 			goto on_error;
 	}
 
-	git_trace(GIT_TRACE_DEBUG, "Connecting to remote %s port %s",
-	          client->server.url.host, client->server.url.port);
+	if (request->proxy && !use_proxy) {
+		/* Plain HTTP sends the absolute request URL over the proxy stream. */
+		close_stream(&client->proxy);
+		reset_auth_connection(&client->proxy);
 
-	if ((error = server_connect(client)) < 0)
-		goto on_error;
+		error = server_create_stream(&client->proxy);
+		if (!error)
+			error = server_connect_stream(&client->proxy,
+				client->opts.proxy_certificate_check_cb,
+				client->opts.proxy_certificate_check_payload);
+		if (error < 0)
+			goto on_error;
+
+		client->current_server = PROXY;
+	} else {
+		git_trace(GIT_TRACE_DEBUG, "Connecting to remote %s port %s",
+		          client->server.url.host, client->server.url.port);
+
+		if ((error = server_connect(client)) < 0)
+			goto on_error;
+	}
 
 	client->connected = 1;
 	return error;
@@ -1128,8 +1153,7 @@ GIT_INLINE(int) client_read(git_http_client *client)
 	size_t max_len;
 	ssize_t read_len;
 
-	stream = client->current_server == PROXY ?
-		client->proxy.stream : client->server.stream;
+	stream = active_server(client)->stream;
 
 	/*
 	 * We use a git_str for convenience, but statically allocate it and
@@ -1374,7 +1398,7 @@ int git_http_client_send_body(
 	if (!buffer_len)
 		return 0;
 
-	server = &client->server;
+	server = active_server(client);
 
 	if (client->request_body_len) {
 		GIT_ASSERT(buffer_len <= client->request_body_remain);
@@ -1407,7 +1431,7 @@ static int complete_request(git_http_client *client)
 		git_error_set(GIT_ERROR_HTTP, "truncated write");
 		error = -1;
 	} else if (client->request_chunked) {
-		error = stream_write(&client->server, "0\r\n\r\n", 5);
+		error = stream_write(active_server(client), "0\r\n\r\n", 5);
 	}
 
 	client->state = SENT_REQUEST;
@@ -1444,11 +1468,11 @@ int git_http_client_read_response(
 
 	git_http_response_dispose(response);
 
-	if (client->current_server == PROXY) {
+	if (client->current_server == PROXY)
 		git_vector_dispose_deep(&client->proxy.auth_challenges);
-	} else if(client->current_server == SERVER) {
+
+	if (client->current_server == SERVER || !use_connect_proxy(client))
 		git_vector_dispose_deep(&client->server.auth_challenges);
-	}
 
 	client->state = READING_RESPONSE;
 	client->keepalive = 0;

@@ -93,12 +93,16 @@ async fn incomplete_push_report_keeps_the_local_tracking_ref() {
 mod http {
     use super::*;
     use crate::infrastructure::git::credentials::InlineAuth;
+    use crate::infrastructure::git::{remote, test_helpers};
+    use git2::Repository;
     use std::{
         io::Write,
         path::Path,
         process::{Command, Stdio},
     };
     use tokio::io::{AsyncBufReadExt, BufReader};
+
+    const PROXY_TARGET: &str = "http://gitwave-proxy.invalid";
 
     #[derive(Clone, Copy)]
     enum Case {
@@ -119,6 +123,8 @@ mod http {
         content_type: String,
         content_length: usize,
         authenticated: bool,
+        proxied: bool,
+        chunked: bool,
         body: Vec<u8>,
     }
 
@@ -129,10 +135,14 @@ mod http {
         let mut parts = request_line.split_ascii_whitespace();
         let method = parts.next().unwrap().to_owned();
         let route = parts.next().unwrap();
+        let (route, proxied) = route
+            .strip_prefix(PROXY_TARGET)
+            .map_or((route, false), |route| (route, true));
         let (path, query) = route.split_once('?').unwrap_or((route, ""));
         let mut content_length = 0;
         let mut content_type = String::new();
         let mut authenticated = false;
+        let mut chunked = false;
         loop {
             let header = read_line(&mut input).await;
             if header.is_empty() {
@@ -143,19 +153,36 @@ mod http {
                 "content-length" => content_length = value.trim().parse().unwrap(),
                 "content-type" => content_type = value.trim().to_owned(),
                 "authorization" => authenticated = value.trim() == "Basic Zml4dHVyZTpwYXNz",
+                "transfer-encoding" => chunked = value.trim().eq_ignore_ascii_case("chunked"),
                 _ => {}
             }
         }
         let mut body = vec![0; content_length];
-        input.read_exact(&mut body).await.unwrap();
+        if chunked {
+            assert_eq!(content_length, 0);
+            loop {
+                let size = usize::from_str_radix(&read_line(&mut input).await, 16).unwrap();
+                let start = body.len();
+                body.resize(start + size, 0);
+                input.read_exact(&mut body[start..]).await.unwrap();
+                assert!(read_line(&mut input).await.is_empty());
+                if size == 0 {
+                    break;
+                }
+            }
+        } else {
+            input.read_exact(&mut body).await.unwrap();
+        }
         Request {
             socket,
             method,
             path: path.to_owned(),
             query: query.to_owned(),
             content_type,
-            content_length,
+            content_length: body.len(),
             authenticated,
+            proxied,
+            chunked,
             body,
         }
     }
@@ -204,6 +231,87 @@ mod http {
             let headers = format!("{}\r\n", std::str::from_utf8(headers).unwrap());
             self.respond("200 OK", &headers, &body[4..]).await;
         }
+    }
+
+    #[tokio::test]
+    async fn smart_http_proxy_routes_fetch_and_push_bodies() {
+        let root = tempfile::tempdir().unwrap();
+        let upstream = Repository::init_bare(root.path().join("selected.git")).unwrap();
+        upstream.set_head("refs/heads/main").unwrap();
+        let signature = git2::Signature::now("Proxy fixture", "fixture@localhost").unwrap();
+        let tree = upstream.treebuilder(None).unwrap().write().unwrap();
+        let upstream_tip = test_helpers::make_commit(&upstream, &signature, "upstream", tree, &[]);
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let local = tempfile::tempdir().unwrap();
+        let repo = Repository::init(local.path()).unwrap();
+        repo.set_head("refs/heads/main").unwrap();
+        repo.remote("origin", &format!("{PROXY_TARGET}/selected.git"))
+            .unwrap();
+        repo.config()
+            .unwrap()
+            .set_str(
+                "remote.origin.proxy",
+                &format!("http://{}", listener.local_addr().unwrap()),
+            )
+            .unwrap();
+
+        let fixture_root = root.path().to_owned();
+        let server = tokio::spawn(async move {
+            tokio::time::timeout(Duration::from_secs(8), async move {
+                for (service, chunked) in [("git-upload-pack", false), ("git-receive-pack", true)] {
+                    let get = request(&listener).await;
+                    assert!(get.proxied);
+                    assert_eq!(get.method, "GET");
+                    assert_eq!(get.path, "/selected.git/info/refs");
+                    assert_eq!(get.query, format!("service={service}"));
+                    get.backend(&fixture_root).await;
+
+                    let post = request(&listener).await;
+                    assert!(post.proxied);
+                    assert_eq!(post.method, "POST");
+                    assert_eq!(post.path, format!("/selected.git/{service}"));
+                    assert_eq!(post.chunked, chunked);
+                    assert!(!post.body.is_empty());
+                    post.backend(&fixture_root).await;
+                }
+            })
+            .await
+            .expect("Git proxy fixture timed out");
+        });
+
+        let pushed = tokio::task::spawn_blocking(move || {
+            remote::fetch(
+                &repo,
+                "origin",
+                remote::SyncOperation::Fetch,
+                None,
+                None,
+                None,
+                "proxy-fixture",
+            )
+            .unwrap();
+            let tip = repo.refname_to_id("refs/remotes/origin/main").unwrap();
+            assert_eq!(tip, upstream_tip);
+            let tree = test_helpers::write_and_stage(&repo, "fixture.txt", "proxy round trip\n");
+            let signature = git2::Signature::now("Proxy fixture", "fixture@localhost").unwrap();
+            let commit = test_helpers::make_commit(&repo, &signature, "pushed", tree, &[tip]);
+            remote::push_with_options(
+                &repo,
+                "origin",
+                remote::PushRequest::default(),
+                &None,
+                None,
+                None,
+                "proxy-fixture",
+            )
+            .unwrap();
+            commit
+        })
+        .await
+        .unwrap();
+        server.await.unwrap();
+        assert_eq!(upstream.refname_to_id("refs/heads/main").unwrap(), pushed);
     }
 
     #[tokio::test]

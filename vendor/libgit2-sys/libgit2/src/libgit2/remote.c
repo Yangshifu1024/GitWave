@@ -1135,37 +1135,52 @@ done:
 	return error;
 }
 
-static int http_proxy_env(char **out, git_remote *remote, git_net_url *url)
+/* GitWave attaches a per-connection fallback to AUTO options.  Evaluate
+ * this after Git configuration and against the effective transport URL. */
+static int http_proxy_fallback(char **out, git_net_url *url, const git_proxy_options *opts)
 {
 	git_str proxy_env = GIT_STR_INIT, no_proxy_env = GIT_STR_INIT;
 	bool use_ssl = (strcmp(url->scheme, "https") == 0);
 	int error;
+	const char *http = NULL, *https = NULL, *bypass = NULL, *value, *end;
+	static const char prefix[] = "gitwave-proxy\n";
 
-	GIT_UNUSED(remote);
+	if (opts && opts->url && !strncmp(opts->url, prefix, sizeof(prefix) - 1)) {
+		http = opts->url + sizeof(prefix) - 1;
+		if ((https = strchr(http, '\n')) != NULL &&
+		    (bypass = strchr(++https, '\n')) != NULL)
+			bypass++;
+		else
+			http = https = NULL;
+	}
 
-	/* http_proxy / https_proxy environment variables */
-	error = git__getenv(&proxy_env, use_ssl ? "https_proxy" : "http_proxy");
+	if (!bypass) {
+		error = git__getenv(&no_proxy_env, "no_proxy");
+		if (error == GIT_ENOTFOUND)
+			error = git__getenv(&no_proxy_env, "NO_PROXY");
+		if (error && error != GIT_ENOTFOUND)
+			goto done;
+		bypass = no_proxy_env.ptr;
+	}
 
-	/* try uppercase environment variables */
-	if (error == GIT_ENOTFOUND)
-		error = git__getenv(&proxy_env, use_ssl ? "HTTPS_PROXY" : "HTTP_PROXY");
-
-	if (error)
+	if (git_net_url_matches_pattern_list(url, bypass)) {
+		/* An explicit direct route also suppresses WinHTTP's default proxy. */
+		*out = git__strdup("");
+		error = *out ? 0 : -1;
 		goto done;
+	}
 
-	/* no_proxy/NO_PROXY environment variables */
-	error = git__getenv(&no_proxy_env, "no_proxy");
-
-	if (error == GIT_ENOTFOUND)
-		error = git__getenv(&no_proxy_env, "NO_PROXY");
-
-	if (error && error != GIT_ENOTFOUND)
-		goto done;
-
-	if (!git_net_url_matches_pattern_list(url, no_proxy_env.ptr))
+	value = use_ssl ? https : http;
+	end = value ? strchr(value, '\n') : NULL;
+	if (end && end != value) {
+		error = git_str_set(&proxy_env, value, (size_t)(end - value));
+	} else {
+		error = git__getenv(&proxy_env, use_ssl ? "https_proxy" : "http_proxy");
+		if (error == GIT_ENOTFOUND)
+			error = git__getenv(&proxy_env, use_ssl ? "HTTPS_PROXY" : "HTTP_PROXY");
+	}
+	if (!error)
 		*out = git_str_detach(&proxy_env);
-	else
-		error = GIT_ENOTFOUND;
 
 done:
 	git_str_dispose(&proxy_env);
@@ -1173,7 +1188,7 @@ done:
 	return error;
 }
 
-int git_remote__http_proxy(char **out, git_remote *remote, git_net_url *url)
+int git_remote__http_proxy(char **out, git_remote *remote, git_net_url *url, const git_proxy_options *opts)
 {
 	int error;
 
@@ -1185,10 +1200,10 @@ int git_remote__http_proxy(char **out, git_remote *remote, git_net_url *url)
 	/*
 	 * Go through the possible sources for proxy configuration,
 	 * Examine the various git config options first, then
-	 * consult environment variables.
+	 * consult the connection fallback and environment variables.
 	 */
 	if ((error = http_proxy_config(out, remote, url)) != GIT_ENOTFOUND ||
-	    (error = http_proxy_env(out, remote, url)) != GIT_ENOTFOUND)
+	    (error = http_proxy_fallback(out, url, opts)) != GIT_ENOTFOUND)
 		return error;
 
 	return 0;

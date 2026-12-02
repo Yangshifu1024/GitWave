@@ -512,10 +512,10 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
                 lock
             };
             require_git_file(repo.path(), &index_path)?;
-            if let Some((expected, _)) = updated_index {
-                if Oid::hash_file(ObjectType::Blob, &index_path)? != expected {
-                    return Err(changed());
-                }
+            if let Some((expected, _)) = updated_index
+                && Oid::hash_file(ObjectType::Blob, &index_path)? != expected
+            {
+                return Err(changed());
             }
             let restored = restore_worktree(
                 &repo,

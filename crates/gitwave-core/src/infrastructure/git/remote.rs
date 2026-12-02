@@ -23,6 +23,8 @@ use crate::infrastructure::git::credentials::{
     GitCredentialHelper, InlineAuth, InlineCredentialProvider, SshAgentCredential,
 };
 
+use crate::infrastructure::proxy::{self, ProxySnapshot};
+
 /// Shared cancellation flag for one network sync operation. The command
 /// layer flips it on timeout or user cancel; libgit2 observes it at its
 /// transport checkpoints (transfer-progress callback, credential fill
@@ -79,12 +81,13 @@ fn provider_for_url(
     url: &str,
     cancel: Option<CancelFlag>,
     storage: Option<CredentialStorageSlot>,
+    proxy: &ProxySnapshot,
 ) -> Arc<dyn CredentialProvider> {
     if url.starts_with("git@") || url.starts_with("ssh://") {
         Arc::new(SshAgentCredential::new())
     } else {
         Arc::new(
-            GitCredentialHelper::new(url.to_string())
+            GitCredentialHelper::for_operation(url.to_string(), proxy.clone())
                 .with_cancel(cancel)
                 .with_storage(storage),
         )
@@ -98,8 +101,9 @@ pub(super) fn provider_for_operation(
     url: &str,
     cancel: Option<CancelFlag>,
     auth: Option<&InlineAuth>,
+    proxy: &ProxySnapshot,
 ) -> Arc<dyn CredentialProvider> {
-    provider_for_operation_in(url, cancel, auth, None)
+    provider_for_operation_in(url, cancel, auth, None, proxy)
 }
 
 pub(super) fn provider_for_operation_in(
@@ -107,12 +111,14 @@ pub(super) fn provider_for_operation_in(
     cancel: Option<CancelFlag>,
     auth: Option<&InlineAuth>,
     storage: Option<CredentialStorageSlot>,
+    proxy: &ProxySnapshot,
 ) -> Arc<dyn CredentialProvider> {
     match auth {
-        Some(a) if url.starts_with("http") => {
-            Arc::new(InlineCredentialProvider::new(url.to_string(), a).with_storage(storage))
-        }
-        _ => provider_for_url(url, cancel, storage),
+        Some(a) if url.starts_with("http") => Arc::new(
+            InlineCredentialProvider::for_operation(url.to_string(), a, proxy.clone())
+                .with_storage(storage),
+        ),
+        _ => provider_for_url(url, cancel, storage, proxy),
     }
 }
 
@@ -199,33 +205,24 @@ fn attach_transfer_progress<'cb>(
         if cancel.load(Ordering::Relaxed) {
             return false;
         }
-        if let Some(progress) = progress.as_ref() {
-            if let Ok(guard) = progress.lock() {
-                guard(SyncProgress {
-                    operation,
-                    received_objects: stats.received_objects() as u64,
-                    total_objects: stats.total_objects() as u64,
-                    received_bytes: stats.received_bytes() as u64,
-                    // One operation instance; the frontend matches by it.
-                    request_id: request_id.to_string(),
-                });
-            }
+        if let Some(progress) = progress.as_ref()
+            && let Ok(guard) = progress.lock()
+        {
+            guard(SyncProgress {
+                operation,
+                received_objects: stats.received_objects() as u64,
+                total_objects: stats.total_objects() as u64,
+                received_bytes: stats.received_bytes() as u64,
+                // One operation instance; the frontend matches by it.
+                request_id: request_id.to_string(),
+            });
         }
         true
     });
     callbacks
 }
 
-/// Bridge the F013 proxy settings into fetch/push/clone options.
-///
-/// git2's `FetchOptions`/`PushOptions` default to `GIT_PROXY_NONE`, which
-/// tells libgit2 to *never* use a proxy: the git-config → environment
-/// fallback never runs, so the `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` env
-/// vars injected by `infrastructure::proxy` (F013) were silently ignored
-/// by every git network operation — only the AI/updater reqwest paths
-/// honored them. `GIT_PROXY_AUTO` restores git CLI semantics: `http.proxy`
-/// / `remote.<name>.proxy` config first, then the injected environment
-/// (keeping per-host `NO_PROXY` exemptions; loopback always excluded).
+/// Both libgit2 fetch and push options accept the same proxy settings.
 pub(super) trait ProxyOptionsCarrier<'cb> {
     fn set_proxy_options(&mut self, proxy: ProxyOptions<'cb>);
 }
@@ -242,8 +239,16 @@ impl<'cb> ProxyOptionsCarrier<'cb> for PushOptions<'cb> {
     }
 }
 
-pub(super) fn attach_auto_proxy<'cb, O: ProxyOptionsCarrier<'cb>>(options: &mut O) {
+pub(super) fn attach_proxy<'cb>(
+    options: &mut impl ProxyOptionsCarrier<'cb>,
+    snapshot: &ProxySnapshot,
+) {
     let mut proxy = ProxyOptions::new();
+    // git2 keeps the owned URL when setting AUTO. Our patched libgit2
+    // consumes that field only as a fallback after repository config.
+    if let Some(fallback) = snapshot.libgit2_fallback() {
+        proxy.url(&fallback);
+    }
     proxy.auto();
     options.set_proxy_options(proxy);
 }
@@ -270,7 +275,8 @@ pub fn fetch(
         credential_origin.as_deref(),
         codes::git::FETCH_AUTH_FAILED,
     )?;
-    let creds = provider_for_operation(&url, cancel.clone(), auth);
+    let proxy = proxy::snapshot();
+    let creds = provider_for_operation(&url, cancel.clone(), auth, &proxy);
     let mut fo = FetchOptions::new();
     if restrict_redirects {
         fo.follow_redirects(git2::RemoteRedirect::None);
@@ -285,7 +291,7 @@ pub fn fetch(
     fo.remote_callbacks(cb);
     fo.download_tags(AutotagOption::Auto);
     fo.prune(git2::FetchPrune::On);
-    attach_auto_proxy(&mut fo);
+    attach_proxy(&mut fo, &proxy);
     cancelled_if_flagged(
         cancel.as_deref(),
         run_with_credentials(
@@ -401,7 +407,8 @@ pub fn push_with_options(
         credential_origin.as_deref(),
         codes::git::PUSH_AUTH_FAILED,
     )?;
-    let creds = provider_for_operation(&url, cancel.clone(), auth);
+    let proxy = proxy::snapshot();
+    let creds = provider_for_operation(&url, cancel.clone(), auth, &proxy);
     let branch = match opts.branch.as_deref() {
         Some(name) => {
             // Pushing an explicit branch works regardless of where HEAD is.
@@ -497,7 +504,7 @@ pub fn push_with_options(
                     Ok(())
                 });
                 po.remote_callbacks(cb);
-                attach_auto_proxy(&mut po);
+                attach_proxy(&mut po, &proxy);
                 remote.push(&refs, Some(&mut po))
             };
             match result {
@@ -544,10 +551,10 @@ pub fn push_with_options(
     // the common case stays a single network push.
     match push_once(&refspecs, true) {
         Ok(()) => {
-            if let (Some(destination), Some(tracking)) = (&opts.destination, tracking) {
-                if let Err(error) = destination.update_tracking(repo, tracking) {
-                    tracing::warn!(%error, remote = remote_name, "pushed branch but could not refresh its tracking ref");
-                }
+            if let (Some(destination), Some(tracking)) = (&opts.destination, tracking)
+                && let Err(error) = destination.update_tracking(repo, tracking)
+            {
+                tracing::warn!(%error, remote = remote_name, "pushed branch but could not refresh its tracking ref");
             }
             return Ok(PushOutcome::default());
         }
@@ -1051,7 +1058,8 @@ pub fn delete_remote_branch(
     auth: Option<&InlineAuth>,
 ) -> Result<()> {
     let url = remote_url(repo, remote_name)?;
-    let creds = provider_for_operation(&url, cancel.clone(), auth);
+    let proxy = proxy::snapshot();
+    let creds = provider_for_operation(&url, cancel.clone(), auth, &proxy);
     let mut remote = repo.find_remote(remote_name).map_err(map_git_err)?;
     let refspec = format!(":refs/heads/{branch_name}");
     let no_progress: Option<Box<dyn Fn(SyncProgress) + Send>> = None;
@@ -1065,7 +1073,7 @@ pub fn delete_remote_branch(
         "",
     );
     po.remote_callbacks(cb);
-    attach_auto_proxy(&mut po);
+    attach_proxy(&mut po, &proxy);
     cancelled_if_flagged(
         cancel.as_deref(),
         run_with_credentials(
@@ -1139,7 +1147,8 @@ pub(crate) fn delete_advertised_remote_branch(
         return Err(changed());
     }
     restrict_auth_origin(auth, None, codes::git::PUSH_AUTH_FAILED)?;
-    let creds = provider_for_operation(push_url, cancel.clone(), auth);
+    let proxy = proxy::snapshot();
+    let creds = provider_for_operation(push_url, cancel.clone(), auth, &proxy);
     let progress: Option<Box<dyn Fn(SyncProgress) + Send>> = None;
     let stale = std::cell::Cell::new(false);
     let negotiated = std::cell::Cell::new(false);
@@ -1192,7 +1201,7 @@ pub(crate) fn delete_advertised_remote_branch(
     options.remote_callbacks(callbacks);
     // The confirmation binds this repository URL, including its path.
     options.follow_redirects(git2::RemoteRedirect::None);
-    attach_auto_proxy(&mut options);
+    attach_proxy(&mut options, &proxy);
     let refspec = format!(":{reference}");
     let result = run_with_credentials(
         &*creds,
@@ -1900,6 +1909,219 @@ mod tests {
             "Protocol"
         );
         cleanup(&path);
+    }
+
+    #[test]
+    fn proxy_snapshots_preserve_git_configuration_and_bypass() {
+        use crate::domain::app_settings::{ProxyMode, ProxySettings};
+        use crate::infrastructure::proxy;
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+        use std::time::{Duration, Instant};
+
+        const CHILD: &str = "GITWAVE_GIT_PROXY_SNAPSHOT_TEST_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "proxy_snapshots_preserve_git_configuration_and_bypass",
+                    "--nocapture",
+                ])
+                .env(CHILD, "1")
+                .env_remove("NO_PROXY")
+                .env_remove("no_proxy")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env(
+                    "GIT_CONFIG_GLOBAL",
+                    if cfg!(windows) { "NUL" } else { "/dev/null" },
+                )
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr),
+            );
+            return;
+        }
+
+        let route = |listener: &TcpListener| format!("http://{}", listener.local_addr().unwrap());
+        let set_proxy = |listener: &TcpListener| {
+            proxy::apply_settings(&ProxySettings {
+                mode: ProxyMode::Manual,
+                manual_url: Some(route(listener)),
+            });
+            proxy::snapshot()
+        };
+        let first_proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+        let second_proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+        let first = set_proxy(&first_proxy);
+        let second = set_proxy(&second_proxy);
+
+        let dir = tempfile::tempdir().unwrap();
+        let repo = Repository::init(dir.path()).unwrap();
+        let target = "http://fixture:placeholder@gitwave-proxy.invalid/fixture.git";
+        let mut remote = repo.remote("origin", target).unwrap();
+        const NOT_FOUND: &str =
+            "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let serve = |listener: TcpListener, responses: &'static [&'static str]| {
+            listener.set_nonblocking(true).unwrap();
+            std::thread::spawn(move || {
+                responses
+                    .iter()
+                    .map(|response| {
+                        let deadline = Instant::now() + Duration::from_secs(3);
+                        let mut stream = loop {
+                            match listener.accept() {
+                                Ok((stream, _)) => break stream,
+                                Err(error)
+                                    if error.kind() == io::ErrorKind::WouldBlock
+                                        && Instant::now() < deadline =>
+                                {
+                                    std::thread::sleep(Duration::from_millis(10));
+                                }
+                                Err(error) => panic!("expected a proxy test connection: {error}"),
+                            }
+                        };
+                        stream.set_nonblocking(false).unwrap();
+                        stream
+                            .set_read_timeout(Some(Duration::from_secs(3)))
+                            .unwrap();
+                        let mut reader = BufReader::new(&mut stream);
+                        let mut request = String::new();
+                        loop {
+                            let start = request.len();
+                            if reader.read_line(&mut request).unwrap() == 0
+                                || &request[start..] == "\r\n"
+                            {
+                                break;
+                            }
+                        }
+                        reader.get_mut().write_all(response.as_bytes()).unwrap();
+                        request
+                    })
+                    .collect::<Vec<_>>()
+            })
+        };
+        let run = |remote: &mut git2::Remote<'_>,
+                   listener: TcpListener,
+                   snapshot: &proxy::ProxySnapshot,
+                   expected: &str| {
+            let server = serve(listener, &[NOT_FOUND]);
+            let mut options = FetchOptions::new();
+            attach_proxy(&mut options, snapshot);
+            // The fixture deliberately stops after observing the HTTP request.
+            let error = remote
+                .fetch(&[] as &[&str], Some(&mut options), None)
+                .unwrap_err();
+            let request = server
+                .join()
+                .unwrap_or_else(|_| panic!("expected {expected:?}: {error}"));
+            assert!(request[0].starts_with(expected), "{request:?}");
+        };
+        run(
+            &mut remote,
+            first_proxy,
+            &first,
+            "GET http://gitwave-proxy.invalid/fixture.git/info/refs?",
+        );
+        run(
+            &mut remote,
+            second_proxy,
+            &second,
+            "GET http://gitwave-proxy.invalid/fixture.git/info/refs?",
+        );
+
+        let repo_proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+        repo.config()
+            .unwrap()
+            .set_str("remote.origin.proxy", &route(&repo_proxy))
+            .unwrap();
+        drop(remote);
+        repo.remote_set_url("origin", "http://[2001:db8::1]/fixture.git")
+            .unwrap();
+        let mut remote = repo.find_remote("origin").unwrap();
+        run(
+            &mut remote,
+            repo_proxy,
+            &second,
+            "GET http://[2001:db8::1]/fixture.git/info/refs?",
+        );
+        drop(remote);
+
+        let direct = TcpListener::bind("127.0.0.1:0").unwrap();
+        repo.config()
+            .unwrap()
+            .remove("remote.origin.proxy")
+            .unwrap();
+        let direct_url = format!("{}/fixture.git", route(&direct));
+        repo.remote_set_url("origin", &direct_url).unwrap();
+        let mut remote = repo.find_remote("origin").unwrap();
+        run(&mut remote, direct, &second, "GET /fixture.git/info/refs?");
+
+        if let Ok(direct) = TcpListener::bind("[::1]:0") {
+            let direct_url = format!("{}/fixture.git", route(&direct));
+            repo.remote_set_url("origin", &direct_url).unwrap();
+            let mut remote = repo.find_remote("origin").unwrap();
+            run(&mut remote, direct, &second, "GET /fixture.git/info/refs?");
+        }
+
+        // Exercise the bundled HTTP client's authentication replay across
+        // two proxies. WinHTTP handles its own CONNECT exchange.
+        #[cfg(not(windows))]
+        {
+            const CHALLENGE: &str = concat!(
+                "HTTP/1.1 407 Proxy Authentication Required\r\n",
+                "Proxy-Authenticate: Basic realm=fixture\r\n",
+                "Content-Length: 0\r\nConnection: close\r\n\r\n",
+            );
+            const REDIRECT: &str = concat!(
+                "HTTP/1.1 302 Found\r\n",
+                "Location: https://gitwave-secondary.invalid/fixture.git/info/refs?service=git-upload-pack\r\n",
+                "Content-Length: 0\r\nConnection: close\r\n\r\n",
+            );
+            let first = TcpListener::bind("127.0.0.1:0").unwrap();
+            let second = TcpListener::bind("127.0.0.1:0").unwrap();
+            let proxy_url = |user_pass, listener: &TcpListener| {
+                format!("http://{user_pass}@{}", listener.local_addr().unwrap())
+            };
+            proxy::apply_settings(&ProxySettings {
+                mode: ProxyMode::Manual,
+                manual_url: Some(proxy_url("alice:one", &first)),
+            });
+            repo.config()
+                .unwrap()
+                .set_str(
+                    "http.https://gitwave-secondary.invalid.proxy",
+                    &proxy_url("bob:two", &second),
+                )
+                .unwrap();
+            let first = serve(first, &[CHALLENGE, REDIRECT]);
+            let second = serve(second, &[CHALLENGE, NOT_FOUND]);
+            repo.remote_set_url("origin", target).unwrap();
+            let mut remote = repo.find_remote("origin").unwrap();
+            let mut options = FetchOptions::new();
+            options.follow_redirects(git2::RemoteRedirect::All);
+            attach_proxy(&mut options, &proxy::snapshot());
+            let error = remote
+                .fetch(&[] as &[&str], Some(&mut options), None)
+                .unwrap_err();
+            let first = first
+                .join()
+                .unwrap_or_else(|_| panic!("first proxy: {error}"));
+            let second = second
+                .join()
+                .unwrap_or_else(|_| panic!("second proxy: {error}"));
+            let first_auth = "Proxy-Authorization: Basic YWxpY2U6b25l";
+            let second_auth = "Proxy-Authorization: Basic Ym9iOnR3bw==";
+            assert!(first[1].contains(first_auth), "{first:?}");
+            assert!(
+                second[0].starts_with("CONNECT gitwave-secondary.invalid:443 "),
+                "{second:?}"
+            );
+            assert!(!second[0].contains("Proxy-Authorization:"), "{second:?}");
+            assert!(second[1].contains(second_auth), "{second:?}");
+        }
     }
 
     #[test]

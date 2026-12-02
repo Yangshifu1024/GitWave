@@ -230,10 +230,10 @@ fn update_tracking(
     for (key, value) in keys.iter().zip(values) {
         if let Some(value) = value {
             updated.set_str(key, &value)?;
-        } else if let Err(error) = updated.remove(key) {
-            if error.code() != ErrorCode::NotFound {
-                return Err(error.into());
-            }
+        } else if let Err(error) = updated.remove(key)
+            && error.code() != ErrorCode::NotFound
+        {
+            return Err(error.into());
         }
     }
     drop(updated);

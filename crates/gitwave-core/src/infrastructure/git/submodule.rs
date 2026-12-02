@@ -10,8 +10,10 @@ use std::sync::Arc;
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
 
-use super::credentials::{redacted_url, run_with_credentials, CredentialProvider, InlineAuth};
-use super::remote::{attach_auto_proxy, provider_for_operation, CancelFlag};
+use super::credentials::{redacted_url, run_with_credentials, InlineAuth};
+use crate::infrastructure::proxy::{self, ProxySnapshot};
+
+use super::remote::{attach_proxy, provider_for_operation, CancelFlag};
 
 fn map_git_err(e: git2::Error) -> AppError {
     map_git_err_ref(&e)
@@ -36,12 +38,14 @@ fn map_git_err_ref(e: &git2::Error) -> AppError {
 /// progress — the run_sync_op timeout flips it, and an in-flight transfer
 /// aborts at the next callback instead of running to network completion.
 fn update_with_credentials<T>(
-    provider: &dyn CredentialProvider,
     url: &str,
     cancel: Option<CancelFlag>,
+    auth: Option<&InlineAuth>,
+    proxy: &ProxySnapshot,
     build: impl FnOnce(&mut git2::SubmoduleUpdateOptions) -> std::result::Result<T, git2::Error>,
     other_error: impl FnOnce(&git2::Error) -> AppError,
 ) -> Result<T> {
+    let provider = provider_for_operation(url, cancel.clone(), auth, proxy);
     // `.fetch` implies allow_fetch(true), matching `git submodule update`.
     let mut opts = git2::SubmoduleUpdateOptions::new();
     let mut checkout = git2::build::CheckoutBuilder::new();
@@ -53,10 +57,10 @@ fn update_with_credentials<T>(
     }
     let mut fo = git2::FetchOptions::new();
     fo.remote_callbacks(cb);
-    attach_auto_proxy(&mut fo);
+    attach_proxy(&mut fo, proxy);
     opts.fetch(fo).checkout(checkout);
     run_with_credentials(
-        provider,
+        &*provider,
         || build(&mut opts),
         |e| {
             let safe_url = redacted_url(url);
@@ -151,13 +155,24 @@ pub fn update_submodule(
     cancel: Option<CancelFlag>,
     auth: Option<&InlineAuth>,
 ) -> Result<()> {
+    update_submodule_in(repo, name, recursive, cancel, auth, &proxy::snapshot())
+}
+
+fn update_submodule_in(
+    repo: &Repository,
+    name: &str,
+    recursive: bool,
+    cancel: Option<CancelFlag>,
+    auth: Option<&InlineAuth>,
+    proxy: &ProxySnapshot,
+) -> Result<()> {
     let mut sm = find(repo, name)?;
     let url = sm.url().ok().flatten().unwrap_or_default().to_string();
-    let provider = provider_for_operation(&url, cancel.clone(), auth);
     update_with_credentials(
-        &*provider,
         &url,
         cancel.clone(),
+        auth,
+        proxy,
         |opts| sm.update(true, Some(opts)),
         map_git_err_ref,
     )?;
@@ -171,7 +186,7 @@ pub fn update_submodule(
             .map(|s| s.name().unwrap_or("").to_string())
             .collect();
         for nested_name in nested {
-            update_submodule(&sub_repo, &nested_name, true, cancel.clone(), auth)?;
+            update_submodule_in(&sub_repo, &nested_name, true, cancel.clone(), auth, proxy)?;
         }
     }
     Ok(())
@@ -207,11 +222,11 @@ pub fn add_submodule(
             &[("error", e.to_string())],
         )
     })?;
-    let provider = provider_for_operation(url, cancel.clone(), auth);
     let cloned = update_with_credentials(
-        &*provider,
         url,
         cancel,
+        auth,
+        &proxy::snapshot(),
         |opts| sm.clone(Some(opts)).map(|_| ()),
         |e| {
             AppError::unknown_with(
@@ -255,10 +270,10 @@ pub fn deinit_submodule(repo: &Repository, name: &str) -> Result<()> {
             .map_err(map_git_err)?;
         // ConfigEntries has a custom `next()` rather than the Iterator trait.
         while let Some(entry) = entries.next() {
-            if let Ok(entry) = entry {
-                if let Ok(key) = entry.name() {
-                    keys.push(key.to_string());
-                }
+            if let Ok(entry) = entry
+                && let Ok(key) = entry.name()
+            {
+                keys.push(key.to_string());
             }
         }
     }

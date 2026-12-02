@@ -522,9 +522,11 @@ async fn check_release(channel: Option<Channel>) -> Result<Option<Release>> {
         .as_str()
         .context("Missing release manifest URL")?;
     let installed = Version::parse(config["version"].as_str().context("Missing app version")?)?;
-    let mut response = reqwest::Client::builder()
+    let builder = reqwest::Client::builder()
         .https_only(true)
-        .timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(15));
+    let mut response = gitwave_core::infrastructure::proxy::snapshot()
+        .configure_http(builder)
         .build()?
         .get(endpoint)
         .header(reqwest::header::ACCEPT, "application/json")

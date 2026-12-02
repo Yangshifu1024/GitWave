@@ -23,6 +23,7 @@ const DRAIN_JOIN_GRACE: Duration = Duration::from_secs(5);
 /// Build a `Command` that will not flash a console window when spawned from the GUI app.
 pub fn hidden_command(program: &str) -> Command {
     let mut cmd = Command::new(program);
+    super::proxy::snapshot().configure_command(&mut cmd);
     hide_console_window(&mut cmd);
     cmd
 }

@@ -173,19 +173,19 @@ fn write_pause(repo: &Repository, state: &PauseState) -> Result<()> {
 /// being back in its original state.
 fn restore_original(repo: &Repository, original: Option<Oid>) {
     if let Some(orig) = original {
-        if let Ok(obj) = repo.find_object(orig, None) {
-            if let Err(e) = repo.reset(&obj, ResetType::Hard, None) {
-                tracing::warn!(error = %e, "rollback reset failed during rebase restore");
-            }
+        if let Ok(obj) = repo.find_object(orig, None)
+            && let Err(e) = repo.reset(&obj, ResetType::Hard, None)
+        {
+            tracing::warn!(error = %e, "rollback reset failed during rebase restore");
         }
         if let Err(e) = repo.cleanup_state() {
             tracing::warn!(error = %e, "cleanup_state failed during rebase restore");
         }
     }
-    if let Err(e) = fs::remove_file(pause_path(repo)) {
-        if e.kind() != std::io::ErrorKind::NotFound {
-            tracing::warn!(error = %e, "pause file removal failed during rebase restore");
-        }
+    if let Err(e) = fs::remove_file(pause_path(repo))
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!(error = %e, "pause file removal failed during rebase restore");
     }
 }
 
@@ -324,10 +324,10 @@ fn commit_index(repo: &Repository, parents: &[&git2::Commit], message: &str) -> 
 }
 
 fn message_for(todo: &InteractiveRebaseTodo, commit: &git2::Commit<'_>) -> String {
-    if let Some(ref m) = todo.message {
-        if !m.trim().is_empty() {
-            return m.clone();
-        }
+    if let Some(ref m) = todo.message
+        && !m.trim().is_empty()
+    {
+        return m.clone();
     }
     commit.message().unwrap_or("").to_string()
 }
@@ -690,38 +690,38 @@ pub fn abort_interactive_rebase_pause(repo: &Repository) -> Result<()> {
     // A true abort: put the branch back where `execute` found it instead of
     // leaving the already-replayed commits behind. Pause files written
     // before `original_head` existed fall back to the old drop-only path.
-    if let Ok(raw) = fs::read_to_string(&path) {
-        if let Ok(state) = serde_json::from_str::<PauseState>(&raw) {
-            verify_pause_binding(repo, &state, !state.completed())?;
-            if state.completed() {
-                return fs::remove_file(path).map_err(|error| {
-                    AppError::unknown_with(
-                        codes::git::CLEANUP_PAUSE,
-                        error.to_string(),
-                        &[("error", error.to_string())],
-                    )
-                });
+    if let Ok(raw) = fs::read_to_string(&path)
+        && let Ok(state) = serde_json::from_str::<PauseState>(&raw)
+    {
+        verify_pause_binding(repo, &state, !state.completed())?;
+        if state.completed() {
+            return fs::remove_file(path).map_err(|error| {
+                AppError::unknown_with(
+                    codes::git::CLEANUP_PAUSE,
+                    error.to_string(),
+                    &[("error", error.to_string())],
+                )
+            });
+        }
+        if let Some(orig) = state
+            .original_head
+            .as_deref()
+            .and_then(|s| Oid::from_str(s).ok())
+        {
+            if let Ok(obj) = repo.find_object(orig, None) {
+                repo.reset(&obj, ResetType::Hard, None)
+                    .map_err(map_git_err)?;
             }
-            if let Some(orig) = state
-                .original_head
-                .as_deref()
-                .and_then(|s| Oid::from_str(s).ok())
-            {
-                if let Ok(obj) = repo.find_object(orig, None) {
-                    repo.reset(&obj, ResetType::Hard, None)
-                        .map_err(map_git_err)?;
-                }
-                let _ = repo.cleanup_state();
-            }
-            if state.binding.is_some() {
-                return fs::remove_file(path).map_err(|error| {
-                    AppError::unknown_with(
-                        codes::git::CLEANUP_PAUSE,
-                        format!("remove pause file: {error}"),
-                        &[("error", error.to_string())],
-                    )
-                });
-            }
+            let _ = repo.cleanup_state();
+        }
+        if state.binding.is_some() {
+            return fs::remove_file(path).map_err(|error| {
+                AppError::unknown_with(
+                    codes::git::CLEANUP_PAUSE,
+                    format!("remove pause file: {error}"),
+                    &[("error", error.to_string())],
+                )
+            });
         }
     }
     let _ = fs::remove_file(path);

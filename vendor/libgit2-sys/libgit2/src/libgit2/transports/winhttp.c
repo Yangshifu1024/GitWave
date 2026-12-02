@@ -236,7 +236,7 @@ static int acquire_fallback_cred(
 
 	/* If the target URI supports integrated Windows authentication
 	 * as an authentication mechanism */
-	if (GIT_CREDENTIAL_DEFAULT & allowed_types) {
+	if (url && (GIT_CREDENTIAL_DEFAULT & allowed_types)) {
 		wchar_t *wide_url;
 		HRESULT hCoInitResult;
 
@@ -368,11 +368,24 @@ static int apply_credentials(
 	return error;
 }
 
+static int format_proxy_origin(git_str *out, git_net_url *url)
+{
+	bool ipv6 = git_net_url_is_ipv6(url);
+
+	git_str_printf(out, "%s://%s%s%s", url->scheme,
+		ipv6 ? "[" : "", url->host, ipv6 ? "]" : "");
+	if (!git_net_url_is_default_port(url))
+		git_str_printf(out, ":%s", url->port);
+
+	return git_str_oom(out) ? -1 : 0;
+}
+
 static int winhttp_stream_connect(winhttp_stream *s)
 {
 	winhttp_subtransport *t = OWNING_SUBTRANSPORT(s);
 	git_str buf = GIT_STR_INIT;
 	char *proxy_url = NULL;
+	git_net_url next_proxy = GIT_NET_URL_INIT;
 	wchar_t ct[MAX_CONTENT_TYPE_LEN];
 	LPCWSTR types[] = { L"*/*", NULL };
 	BOOL peerdist = FALSE;
@@ -428,7 +441,7 @@ static int winhttp_stream_connect(winhttp_stream *s)
 	proxy_opts = &t->owner->connect_opts.proxy_opts;
 	if (proxy_opts->type == GIT_PROXY_AUTO) {
 		/* Set proxy if necessary */
-		if (git_remote__http_proxy(&proxy_url, t->owner->owner, &t->server.url) < 0)
+		if (git_remote__http_proxy(&proxy_url, t->owner->owner, &t->server.url, proxy_opts) < 0)
 			goto on_error;
 	}
 	else if (proxy_opts->type == GIT_PROXY_SPECIFIED) {
@@ -437,42 +450,45 @@ static int winhttp_stream_connect(winhttp_stream *s)
 	}
 
 	if (proxy_url && *proxy_url) {
+		if (git_net_url_parse_http(&next_proxy, proxy_url) < 0)
+			goto on_error;
+
+		if (!git_net_url_valid(&next_proxy)) {
+			git_error_set(GIT_ERROR_HTTP, "invalid URL: '%s'", proxy_url);
+			goto on_error;
+		}
+	}
+
+	if ((t->proxy.url.host || next_proxy.host) &&
+	    !git_net_url_same_proxy(&t->proxy.url, &next_proxy)) {
+		git_credential_free(t->proxy.cred);
+		t->proxy.cred = NULL;
+		t->proxy.auth_mechanisms = 0;
+		t->proxy.url_cred_presented = false;
+		git_net_url_swap(&t->proxy.url, &next_proxy);
+	}
+
+	if (proxy_url && !*proxy_url) {
+		WINHTTP_PROXY_INFO proxy_info = {
+			WINHTTP_ACCESS_TYPE_NO_PROXY,
+			WINHTTP_NO_PROXY_NAME,
+			WINHTTP_NO_PROXY_BYPASS
+		};
+
+		if (!WinHttpSetOption(s->request, WINHTTP_OPTION_PROXY,
+			&proxy_info, sizeof(proxy_info))) {
+			git_error_set(GIT_ERROR_OS, "failed to bypass proxy");
+			error = -1;
+			goto on_error;
+		}
+	} else if (proxy_url) {
 		git_str processed_url = GIT_STR_INIT;
 		WINHTTP_PROXY_INFO proxy_info;
 		wchar_t *proxy_wide;
 
-		git_net_url_dispose(&t->proxy.url);
-
-		if ((error = git_net_url_parse_http(&t->proxy.url, proxy_url)) < 0)
-			goto on_error;
-
-		if (!git_net_url_valid(&t->proxy.url)) {
-			git_error_set(GIT_ERROR_HTTP, "invalid URL: '%s'", proxy_url);
-			error = -1;
-			goto on_error;
-		}
-
-		git_str_puts(&processed_url, t->proxy.url.scheme);
-		git_str_PUTS(&processed_url, "://");
-
-		if (git_net_url_is_ipv6(&t->proxy.url))
-			git_str_putc(&processed_url, '[');
-
-		git_str_puts(&processed_url, t->proxy.url.host);
-
-		if (git_net_url_is_ipv6(&t->proxy.url))
-			git_str_putc(&processed_url, ']');
-
-		if (!git_net_url_is_default_port(&t->proxy.url))
-			git_str_printf(&processed_url, ":%s", t->proxy.url.port);
-
-		if (git_str_oom(&processed_url)) {
-			error = -1;
-			goto on_error;
-		}
-
-		/* Convert URL to wide characters */
-		error = git_utf8_to_16_alloc(&proxy_wide, processed_url.ptr);
+		error = format_proxy_origin(&processed_url, &t->proxy.url);
+		if (!error)
+			error = git_utf8_to_16_alloc(&proxy_wide, processed_url.ptr);
 		git_str_dispose(&processed_url);
 		if (error < 0)
 			goto on_error;
@@ -487,6 +503,7 @@ static int winhttp_stream_connect(winhttp_stream *s)
 			sizeof(WINHTTP_PROXY_INFO))) {
 			git_error_set(GIT_ERROR_OS, "failed to set proxy");
 			git__free(proxy_wide);
+			error = -1;
 			goto on_error;
 		}
 
@@ -592,6 +609,7 @@ on_error:
 	if (error < 0)
 		winhttp_stream_close(s);
 
+	git_net_url_dispose(&next_proxy);
 	git__free(proxy_url);
 	git_str_dispose(&buf);
 	return error;
@@ -1258,11 +1276,17 @@ replay:
 				goto replay;
 			}
 		} else if (status_code == HTTP_STATUS_PROXY_AUTH_REQ) {
-			int error = acquire_credentials(s->request,
-				&t->proxy,
-				t->owner->connect_opts.proxy_opts.url,
-				t->owner->connect_opts.proxy_opts.credentials,
-				t->owner->connect_opts.proxy_opts.payload);
+			git_str proxy_origin = GIT_STR_INIT;
+			int error = 0;
+
+			if (t->proxy.url.host)
+				error = format_proxy_origin(&proxy_origin, &t->proxy.url);
+			if (!error)
+				error = acquire_credentials(s->request, &t->proxy,
+					proxy_origin.size ? proxy_origin.ptr : NULL,
+					t->owner->connect_opts.proxy_opts.credentials,
+					t->owner->connect_opts.proxy_opts.payload);
+			git_str_dispose(&proxy_origin);
 
 			if (error < 0) {
 				return error;
@@ -1680,10 +1704,10 @@ static int winhttp_close(git_smart_subtransport *subtransport)
 		t->server.cred = NULL;
 	}
 
-	if (t->proxy.cred) {
-		t->proxy.cred->free(t->proxy.cred);
-		t->proxy.cred = NULL;
-	}
+	git_credential_free(t->proxy.cred);
+	t->proxy.cred = NULL;
+	t->proxy.auth_mechanisms = 0;
+	t->proxy.url_cred_presented = false;
 
 	return winhttp_close_connection(t);
 }

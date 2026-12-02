@@ -1,7 +1,7 @@
 [package]
 name = "gitwave-core"
 version.workspace = true
-edition = "2021"
+edition.workspace = true
 license = "MIT"
 publish = false
 
@@ -48,8 +48,7 @@ libgit2-sys = { path = "../../vendor/libgit2-sys", features = ["vendored"] }
 # macOS/Windows). Pattern mirrors `reqwest`'s `default-features = false`.
 keyring = { version = "3", default-features = false }
 # `system-proxy` lets reqwest read the OS proxy (Windows registry / macOS
-# SystemConfiguration) as a fallback on top of the env vars injected by
-# infrastructure/proxy.rs — covers formats our own parser rejects.
+# SystemConfiguration) when the app has no explicit proxy overrides.
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls", "system-proxy"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]

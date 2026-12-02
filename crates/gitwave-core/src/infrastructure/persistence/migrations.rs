@@ -95,18 +95,18 @@ fn apply_inner(conn: &Connection) -> Result<()> {
         .collect();
 
     let latest_known = MIGRATIONS.last().map(|m| m.version).unwrap_or(0);
-    if let Some(&max_applied) = applied.iter().max() {
-        if max_applied > latest_known {
-            // Downgrade run: an older binary on a newer database. Unknown
-            // versions are skipped (loop below only knows MIGRATIONS), and
-            // later queries fail loudly on missing columns instead of
-            // silently misbehaving.
-            tracing::warn!(
-                applied = max_applied,
-                latest_known,
-                "database is newer than this binary; unknown migrations will be skipped"
-            );
-        }
+    if let Some(&max_applied) = applied.iter().max()
+        && max_applied > latest_known
+    {
+        // Downgrade run: an older binary on a newer database. Unknown
+        // versions are skipped (loop below only knows MIGRATIONS), and
+        // later queries fail loudly on missing columns instead of
+        // silently misbehaving.
+        tracing::warn!(
+            applied = max_applied,
+            latest_known,
+            "database is newer than this binary; unknown migrations will be skipped"
+        );
     }
 
     for migration in MIGRATIONS {

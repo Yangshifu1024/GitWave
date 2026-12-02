@@ -172,12 +172,11 @@ pub fn collect_health(repo: &Repository, stale_days: i64) -> Result<HealthReport
             continue;
         };
         if is_current {
-            if let Ok(upstream) = branch.upstream() {
-                if let (Some(a), Some(b)) = (branch.get().target(), upstream.get().target()) {
-                    if let Ok((ahead, _)) = repo.graph_ahead_behind(a, b) {
-                        unpushed = Some(ahead as u32);
-                    }
-                }
+            if let Ok(upstream) = branch.upstream()
+                && let (Some(a), Some(b)) = (branch.get().target(), upstream.get().target())
+                && let Ok((ahead, _)) = repo.graph_ahead_behind(a, b)
+            {
+                unpushed = Some(ahead as u32);
             }
             continue;
         }

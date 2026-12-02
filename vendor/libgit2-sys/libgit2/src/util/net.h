@@ -85,6 +85,9 @@ extern bool git_net_url_is_ipv6(git_net_url *url);
 /** Compare the scheme, host and effective port of two parsed URLs. */
 extern bool git_net_url_same_origin(const git_net_url *a, const git_net_url *b);
 
+/** Whether two explicit proxy URLs name the same endpoint and login. */
+extern bool git_net_url_same_proxy(const git_net_url *a, const git_net_url *b);
+
 /* Applies a redirect to the URL with a git-aware service suffix. */
 extern int git_net_url_apply_redirect(
 	git_net_url *url,

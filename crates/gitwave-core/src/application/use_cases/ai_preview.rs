@@ -155,10 +155,10 @@ pub fn preview(
     expected_repo_id: Option<&str>,
 ) -> Result<Preview> {
     let ws = get_workspace(ctx, workspace_id.to_owned())?;
-    if let Some(expected) = expected_repo_id {
-        if repository(task, &ws)?.id != expected {
-            return Err(expired());
-        }
+    if let Some(expected) = expected_repo_id
+        && repository(task, &ws)?.id != expected
+    {
+        return Err(expired());
     }
     let binding = scope(ctx, &ws, task, &language)?;
     let prompt = prepare(ctx, ws, task, language)?;

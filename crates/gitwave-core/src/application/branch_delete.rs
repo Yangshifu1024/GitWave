@@ -535,10 +535,10 @@ impl<'repo> RecoveryRef<'repo> {
 
 impl Drop for RecoveryRef<'_> {
     fn drop(&mut self) {
-        if let Some(reference) = self.reference.as_mut().filter(|_| !self.keep) {
-            if let Err(error) = reference.delete() {
-                tracing::warn!(%error, recovery = %self.name, "branch deletion recovery reference could not be removed");
-            }
+        if let Some(reference) = self.reference.as_mut().filter(|_| !self.keep)
+            && let Err(error) = reference.delete()
+        {
+            tracing::warn!(%error, recovery = %self.name, "branch deletion recovery reference could not be removed");
         }
     }
 }

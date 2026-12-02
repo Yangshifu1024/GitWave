@@ -23,7 +23,6 @@ use crate::domain::workspace::{
 };
 use crate::domain::worktree::WorktreeInfo;
 use crate::infrastructure::ai::read_ai_rules as infra_read_ai_rules;
-use crate::infrastructure::ai::rebuild_http_client as infra_rebuild_http_client;
 use crate::infrastructure::ai::{with_reply_language, PreparedPrompt};
 
 use crate::infrastructure::git::blame::blame_file as infra_blame_file;
@@ -124,7 +123,7 @@ use crate::infrastructure::persistence::workspace_repo::WorkspaceRepository;
 use crate::infrastructure::persistence::SqliteAppSettingsRepo;
 use crate::infrastructure::persistence::SqliteWorkspaceRepo;
 use crate::infrastructure::proxy::{
-    apply_to_env as infra_apply_proxy_to_env, normalize_manual_url as infra_normalize_proxy_url,
+    apply_settings as infra_apply_proxy_settings, normalize_manual_url as infra_normalize_proxy_url,
 };
 use crate::infrastructure::ssh::keys::{expand_tilde, SshKeyList, SshTestResult};
 pub mod ai_preview;
@@ -341,21 +340,20 @@ pub fn get_proxy_settings(ctx: &AppContext) -> Result<ProxySettings> {
     }
 }
 
-/// Validate + persist proxy settings and make them take effect immediately:
-/// the env bridge feeds libgit2 (re-read per operation), git subprocesses
-/// (inheritance) and any newly constructed reqwest client; the AI singleton
-/// is rebuilt for good measure. Returns the normalized settings.
+/// Persist the new settings and publish a snapshot for subsequent operations.
 pub fn set_proxy_settings(ctx: &AppContext, settings: ProxySettings) -> Result<ProxySettings> {
-    let settings = validate_and_store_proxy_settings(ctx, settings)?;
-    infra_apply_proxy_to_env(&settings);
-    infra_rebuild_http_client();
+    let store = ctx
+        .app_settings
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let settings = validate_and_store_proxy_settings(&store, settings)?;
+    infra_apply_proxy_settings(&settings);
     Ok(settings)
 }
 
-/// Validation + persistence only (no env/client side effects) so tests can
-/// exercise the rules without touching the process environment.
+/// Tests can validate and persist settings without changing the current proxy.
 fn validate_and_store_proxy_settings(
-    ctx: &AppContext,
+    store: &SqliteAppSettingsRepo,
     mut settings: ProxySettings,
 ) -> Result<ProxySettings> {
     if matches!(settings.mode, ProxyMode::Manual) {
@@ -385,10 +383,7 @@ fn validate_and_store_proxy_settings(
             &[("error", e.to_string())],
         )
     })?;
-    ctx.app_settings
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .set(PROXY_SETTINGS_KEY, &json)?;
+    store.set(PROXY_SETTINGS_KEY, &json)?;
     Ok(settings)
 }
 
@@ -2686,11 +2681,11 @@ pub fn import_workspace_with_repos(
 
     let mut missing = 0usize;
     for path in transfer.repos {
-        if std::path::Path::new(&path).join(".git").exists() {
-            if let Ok(repo) = add_local_repo(ctx, ws.id.clone(), path) {
-                ws.repos.push(repo);
-                continue;
-            }
+        if std::path::Path::new(&path).join(".git").exists()
+            && let Ok(repo) = add_local_repo(ctx, ws.id.clone(), path)
+        {
+            ws.repos.push(repo);
+            continue;
         }
         missing += 1;
     }
@@ -3579,7 +3574,7 @@ mod tests {
     fn proxy_settings_manual_url_is_normalized_and_persisted() {
         let ctx = fresh_ctx();
         let stored = validate_and_store_proxy_settings(
-            &ctx,
+            &ctx.app_settings.lock().unwrap(),
             ProxySettings {
                 mode: ProxyMode::Manual,
                 manual_url: Some(" 127.0.0.1:7890 ".to_string()),
@@ -3594,7 +3589,7 @@ mod tests {
     fn proxy_settings_manual_rejects_unusable_url() {
         let ctx = fresh_ctx();
         let err = validate_and_store_proxy_settings(
-            &ctx,
+            &ctx.app_settings.lock().unwrap(),
             ProxySettings {
                 mode: ProxyMode::Manual,
                 manual_url: Some("ftp://proxy:21".to_string()),
@@ -3608,7 +3603,7 @@ mod tests {
     fn proxy_settings_manual_with_blank_url_means_no_proxy() {
         let ctx = fresh_ctx();
         let stored = validate_and_store_proxy_settings(
-            &ctx,
+            &ctx.app_settings.lock().unwrap(),
             ProxySettings {
                 mode: ProxyMode::Manual,
                 manual_url: Some("   ".to_string()),
@@ -3622,7 +3617,7 @@ mod tests {
     fn proxy_settings_off_keeps_stored_url_but_system_blanks_it() {
         let ctx = fresh_ctx();
         let stored = validate_and_store_proxy_settings(
-            &ctx,
+            &ctx.app_settings.lock().unwrap(),
             ProxySettings {
                 mode: ProxyMode::Off,
                 manual_url: Some("http://127.0.0.1:7890".to_string()),
@@ -3632,7 +3627,7 @@ mod tests {
         assert_eq!(stored.manual_url.as_deref(), Some("http://127.0.0.1:7890"));
 
         let stored = validate_and_store_proxy_settings(
-            &ctx,
+            &ctx.app_settings.lock().unwrap(),
             ProxySettings {
                 mode: ProxyMode::System,
                 manual_url: Some("  ".to_string()),
@@ -3758,7 +3753,9 @@ mod tests {
         }
     }
 
-    fn key_lookup_for(keys: &[(&str, Option<&str>)]) -> impl Fn(&str) -> Result<Option<String>> {
+    fn key_lookup_for(
+        keys: &[(&str, Option<&str>)],
+    ) -> impl Fn(&str) -> Result<Option<String>> + use<> {
         let keys: std::collections::HashMap<String, Option<String>> = keys
             .iter()
             .map(|(p, k)| (p.to_string(), k.map(str::to_string)))
