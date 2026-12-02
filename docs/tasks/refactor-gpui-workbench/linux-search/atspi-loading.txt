@@ -1,5 +1,0 @@
-entry Search commits
-button Clear
-status bar Searching commits…
-button Close
-button

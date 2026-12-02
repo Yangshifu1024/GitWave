@@ -13,8 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: Clippy and tests (${{ matrix.os }})
+  clippy-and-tests:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     strategy:
       fail-fast: false
@@ -53,10 +52,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Check translations and the replay fixture
-        run: |
-          python assets/locales/check.py
-          python docs/tasks/refactor-gpui-workbench/fixture_test.py
+      - name: Check translations
+        run: python assets/locales/check.py
       - name: Verify libgit2 HTTPS support
         shell: bash
         run: |

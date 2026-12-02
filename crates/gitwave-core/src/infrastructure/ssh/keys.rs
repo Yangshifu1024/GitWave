@@ -65,14 +65,14 @@ pub fn expand_tilde(path: &str) -> PathBuf {
             .or_else(|| trimmed.strip_prefix("~\\"))
             .map(|rest| rest.to_string())
     };
-    if let Some(rest) = rest {
-        if let Some(home) = dirs::home_dir() {
-            return if rest.is_empty() {
-                home
-            } else {
-                home.join(rest)
-            };
-        }
+    if let Some(rest) = rest
+        && let Some(home) = dirs::home_dir()
+    {
+        return if rest.is_empty() {
+            home
+        } else {
+            home.join(rest)
+        };
     }
     PathBuf::from(trimmed)
 }

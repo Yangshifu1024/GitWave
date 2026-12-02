@@ -1,5 +1,0 @@
-scroll pane '' [0, 0, 1200, 800] focused {'toolkit': 'WebKitGTK'}
-document web 'GitWave' [0, 0, 1200, 800] focused {'toolkit': 'WebKitGTK'}
-landmark '' [0, 768, 1200, 32]  {'tag': 'footer', 'toolkit': 'WebKitGTK', 'computed-role': 'contentinfo', 'xml-roles': 'contentinfo'}
-section 'main' [8, 770, 52, 29]  {'tag': 'div', 'live': 'polite', 'container-relevant': 'additions text', 'container-live': 'polite', 'toolkit': 'WebKitGTK', 'computed-role': 'generic', 'container-live-role': 'generic', 'relevant': 'additions text'}
-button 'Operation history' [60, 770, 114, 29] focused {'tag': 'button', 'toolkit': 'WebKitGTK', 'computed-role': 'button', 'id': 'react-aria5043379871-_r_1b_'}

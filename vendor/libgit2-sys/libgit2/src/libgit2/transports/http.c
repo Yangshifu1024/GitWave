@@ -311,11 +311,11 @@ static int lookup_proxy(
 	git_remote_connect_options *connect_opts = &transport->owner->connect_opts;
 	const char *proxy;
 	git_remote *remote;
+	git_net_url next = GIT_NET_URL_INIT;
 	char *config = NULL;
 	int error = 0;
 
 	*out_use = false;
-	git_net_url_dispose(&transport->proxy.url);
 
 	switch (connect_opts->proxy_opts.type) {
 	case GIT_PROXY_SPECIFIED:
@@ -325,7 +325,7 @@ static int lookup_proxy(
 	case GIT_PROXY_AUTO:
 		remote = transport->owner->owner;
 
-		error = git_remote__http_proxy(&config, remote, &transport->server.url);
+		error = git_remote__http_proxy(&config, remote, &transport->server.url, &connect_opts->proxy_opts);
 
 		if (error || !config)
 			goto done;
@@ -334,14 +334,14 @@ static int lookup_proxy(
 		break;
 
 	default:
-		return 0;
+		goto done;
 	}
 
 	if (!proxy || !*proxy ||
-	    (error = git_net_url_parse_http(&transport->proxy.url, proxy)) < 0)
+	    (error = git_net_url_parse_http(&next, proxy)) < 0)
 		goto done;
 
-	if (!git_net_url_valid(&transport->proxy.url)) {
+	if (!git_net_url_valid(&next)) {
 		git_error_set(GIT_ERROR_HTTP, "invalid URL: '%s'", proxy);
 		error = -1;
 		goto done;
@@ -350,6 +350,14 @@ static int lookup_proxy(
 	*out_use = true;
 
 done:
+	if (!error && !git_net_url_same_proxy(&transport->proxy.url, &next)) {
+		free_cred(&transport->proxy.cred);
+		transport->proxy.auth_schemetypes = 0;
+		transport->proxy.url_cred_presented = false;
+		git_net_url_swap(&transport->proxy.url, &next);
+	}
+
+	git_net_url_dispose(&next);
 	git__free(config);
 	return error;
 }

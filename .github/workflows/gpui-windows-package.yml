@@ -59,9 +59,11 @@ jobs:
           if ((Get-FileHash $executable).Hash -ne (Get-FileHash $built).Hash) { throw 'Installed binary differs from the release build' }
           $version = (Get-Content -Raw release.json | ConvertFrom-Json).version
           if ((Get-ItemProperty $registration).DisplayVersion -ne $version) { throw 'Unexpected installed version' }
-          if ((Get-FileHash LICENSE).Hash -ne (Get-FileHash (Join-Path $installDirectory 'licenses\copyright')).Hash) {
-            throw 'The installed license differs from the source license'
+          $license = Join-Path $installDirectory 'LICENSES.txt'
+          if ((Get-FileHash packaging/LICENSES.txt).Hash -ne (Get-FileHash $license).Hash) {
+            throw 'The installed license notices differ from the source'
           }
+          if (Test-Path (Join-Path $installDirectory 'licenses')) { throw 'Unexpected license directory' }
 
           $startMenu = [Environment]::GetFolderPath('Programs')
           $shortcut = @(Get-ChildItem -LiteralPath $startMenu -Recurse -Filter "$env:APP_NAME.lnk")

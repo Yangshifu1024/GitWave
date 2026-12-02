@@ -1,9 +1,0 @@
-{
-  "first_launch_requests_update": true,
-  "startup_failure_silent_in_workbench_and_settings": true,
-  "manual_check_remains_available": true,
-  "disabled_preference_survives_restart": true,
-  "settings_close_waits_for_pending_write": true,
-  "re_enabling_applies_on_next_launch": true,
-  "all_requests_target_release_host": true
-}

@@ -1,6 +1,5 @@
 //! The selected commit's expandable subject, body, author and ref badges.
 use crate::history::icon;
-use chrono::{DateTime, Local};
 use gitwave_core::domain::history::{CommitDetails, CommitRef, CommitRefKind};
 use gpui_kit::{component::tooltip::Tooltip, prelude::*, *};
 use std::sync::{OnceLock, RwLock};
@@ -61,17 +60,7 @@ pub fn header(
         .unwrap_or((&details.message_full, ""));
     let subject = subject.to_owned();
     let body = body.trim().to_owned();
-    let date = DateTime::from_timestamp(details.time, 0)
-        .map(|d| {
-            d.with_timezone(&Local)
-                .format(if chinese_ui() {
-                    "%Y年%-m月%-d日 %H:%M"
-                } else {
-                    "%b %-d, %Y, %I:%M %p"
-                })
-                .to_string()
-        })
-        .unwrap_or_default();
+    let date = crate::history_time::absolute_timestamp(details.time).unwrap_or_default();
     let sha = details.sha.clone();
     let email = details.author_email.clone();
     let mut metadata = div()

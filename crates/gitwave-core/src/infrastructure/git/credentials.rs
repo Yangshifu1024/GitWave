@@ -21,7 +21,8 @@ use git2::{Cred, CredentialType, RemoteCallbacks};
 
 use crate::domain::error::{AppError, Result};
 use crate::infrastructure::ai::secrets::entry_in_service;
-use crate::infrastructure::process::{hidden_command, wait_timeout, wait_with_output_timeout};
+use crate::infrastructure::process::{hide_console_window, wait_timeout, wait_with_output_timeout};
+use crate::infrastructure::proxy::{self, ProxySnapshot};
 
 /// How a `git credential approve` round trip ended. `ExitFailed` also covers
 /// the exit-0-but-did-not-store case (observed with GCM on Windows): the
@@ -443,6 +444,7 @@ impl FillOnce {
 /// falls through to the app keyring; the F012 in-app prompt is the only
 /// credential UX.
 pub struct GitCredentialHelper {
+    proxy: ProxySnapshot,
     url: String,
     fill: Arc<Mutex<FillOnce>>,
     cancel: Option<Arc<AtomicBool>>,
@@ -452,7 +454,12 @@ pub struct GitCredentialHelper {
 impl GitCredentialHelper {
     #[must_use]
     pub fn new(url: String) -> Self {
+        Self::for_operation(url, proxy::snapshot())
+    }
+
+    pub(super) fn for_operation(url: String, proxy: ProxySnapshot) -> Self {
         Self {
+            proxy,
             url,
             fill: Arc::new(Mutex::new(FillOnce::new())),
             cancel: None,
@@ -485,7 +492,7 @@ impl GitCredentialHelper {
             return Err(auth_error("credential fill state poisoned"));
         };
         match gate.take(
-            |url| query_helper(url, self.cancel.as_deref()),
+            |url| query_helper(url, self.cancel.as_deref(), &self.proxy),
             remember_vault,
             &self.url,
         ) {
@@ -525,13 +532,13 @@ impl CredentialProvider for GitCredentialHelper {
 
     fn approve(&self) {
         if let Some((user, pass)) = self.helper_answer() {
-            remember_credential(&self.url, &user, &pass, self.storage.as_ref());
+            remember_credential(&self.url, &user, &pass, self.storage.as_ref(), &self.proxy);
         }
     }
 
     fn reject(&self) {
         if let Some((user, pass)) = self.helper_answer() {
-            notify_helper("reject", &self.url, &user, &pass);
+            notify_helper("reject", &self.url, &user, &pass, &self.proxy);
             // A refused credential must not keep coming back from the vault:
             // erase the fallback entry too, or the next operation would
             // replay the stale secret forever (the helper's own storage is
@@ -551,10 +558,10 @@ fn erase_vault_entry(url: &str, user: &str) {
     if let Err(e) = vault().erase(&vault_key(&host, user)) {
         tracing::warn!("app keyring erase after reject failed: {e}");
     }
-    if let Ok(Some((stored_user, _))) = vault().load(&host) {
-        if stored_user.eq_ignore_ascii_case(user) {
-            let _ = vault().erase(&host);
-        }
+    if let Ok(Some((stored_user, _))) = vault().load(&host)
+        && stored_user.eq_ignore_ascii_case(user)
+    {
+        let _ = vault().erase(&host);
     }
 }
 
@@ -624,6 +631,7 @@ impl std::fmt::Debug for InlineAuth {
 /// this session and is only stored on `approve`, so there is nothing to
 /// erase and a stored entry for another account must not be touched.
 pub struct InlineCredentialProvider {
+    proxy: ProxySnapshot,
     url: String,
     username: String,
     password: String,
@@ -636,7 +644,12 @@ pub struct InlineCredentialProvider {
 
 impl InlineCredentialProvider {
     pub fn new(url: String, auth: &InlineAuth) -> Self {
+        Self::for_operation(url, auth, proxy::snapshot())
+    }
+
+    pub(super) fn for_operation(url: String, auth: &InlineAuth, proxy: ProxySnapshot) -> Self {
         Self {
+            proxy,
             url,
             username: auth.username.clone(),
             password: auth.password.clone(),
@@ -706,6 +719,7 @@ impl CredentialProvider for InlineCredentialProvider {
                 &self.username,
                 &self.password,
                 self.storage.as_ref(),
+                &self.proxy,
             );
         }
     }
@@ -756,8 +770,10 @@ fn credential_request(url: &str, user: Option<&str>, pass: Option<&str>) -> Opti
 /// Shared by `fill` and `approve`/`reject` so the two call sites cannot
 /// drift apart (approve/reject never prompt today, but the same guarantee
 /// is cheap to enforce).
-fn helper_command(args: &[&str]) -> Command {
-    let mut cmd = hidden_command("git");
+fn helper_command(args: &[&str], proxy: &ProxySnapshot) -> Command {
+    let mut cmd = Command::new("git");
+    hide_console_window(&mut cmd);
+    proxy.configure_command(&mut cmd);
     cmd.args(["-c", "credential.interactive=never"]);
     cmd.args(args);
     cmd.env("GIT_TERMINAL_PROMPT", "0")
@@ -773,8 +789,12 @@ fn helper_command(args: &[&str]) -> Command {
 /// helper interactivity disabled ([`helper_command`]) the realistic timeout
 /// case is a helper that ignores the `interactive` opt-out; a conforming
 /// GCM fails within milliseconds instead of holding the dialog open.
-fn query_helper(url: &str, cancel: Option<&AtomicBool>) -> Option<(String, String)> {
-    let mut child = helper_command(&["credential", "fill"])
+fn query_helper(
+    url: &str,
+    cancel: Option<&AtomicBool>,
+    proxy: &ProxySnapshot,
+) -> Option<(String, String)> {
+    let mut child = helper_command(&["credential", "fill"], proxy)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -845,14 +865,13 @@ fn remember_vault(url: &str) -> Option<(String, String)> {
                 tracing::warn!("app keyring fallback read failed for {host}: {e}");
             }
         }
-        if let Ok(Some((stored_user, stored_pass))) = vault().load(&host) {
-            if stored_user.eq_ignore_ascii_case(&user)
-                && vault().store(&key, &stored_user, &stored_pass).is_ok()
-            {
-                let _ = vault().erase(&host);
-                tracing::info!("migrated app keyring entry to per-account key for {host}");
-                return Some((stored_user, stored_pass));
-            }
+        if let Ok(Some((stored_user, stored_pass))) = vault().load(&host)
+            && stored_user.eq_ignore_ascii_case(&user)
+            && vault().store(&key, &stored_user, &stored_pass).is_ok()
+        {
+            let _ = vault().erase(&host);
+            tracing::info!("migrated app keyring entry to per-account key for {host}");
+            return Some((stored_user, stored_pass));
         }
         return None;
     }
@@ -876,8 +895,14 @@ fn remember_vault(url: &str) -> Option<(String, String)> {
 /// helper's answer, and the difference is only reported to the UI. A
 /// no-op-keyring write (the vault already holds exactly this credential)
 /// keeps per-fetch approves from churning the OS keychain.
-fn remember_credential(url: &str, user: &str, pass: &str, storage: Option<&CredentialStorageSlot>) {
-    let helper = notify_helper("approve", url, user, pass);
+fn remember_credential(
+    url: &str,
+    user: &str,
+    pass: &str,
+    storage: Option<&CredentialStorageSlot>,
+    proxy: &ProxySnapshot,
+) {
+    let helper = notify_helper("approve", url, user, pass, proxy);
     let vault_stored = store_in_vault(url, user, pass);
     CredentialStorageSlot::record_for(storage, map_storage_outcome(helper, vault_stored));
 }
@@ -942,12 +967,18 @@ fn store_in_vault(url: &str, user: &str, pass: &str) -> bool {
 /// prompts again. Best effort: the operation's own result already stands,
 /// failures are logged and classified — a silent one used to degrade back
 /// to prompting on every operation.
-fn notify_helper(action: &str, url: &str, user: &str, pass: &str) -> HelperNotifyOutcome {
+fn notify_helper(
+    action: &str,
+    url: &str,
+    user: &str,
+    pass: &str,
+    proxy: &ProxySnapshot,
+) -> HelperNotifyOutcome {
     let Some(input) = credential_request(url, Some(user), Some(pass)) else {
         tracing::warn!("git credential {action} skipped: value would break the protocol");
         return HelperNotifyOutcome::SpawnFailed;
     };
-    let mut child = match helper_command(&["credential", action])
+    let mut child = match helper_command(&["credential", action], proxy)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -959,10 +990,10 @@ fn notify_helper(action: &str, url: &str, user: &str, pass: &str) -> HelperNotif
             return HelperNotifyOutcome::SpawnFailed;
         }
     };
-    if let Some(stdin) = child.stdin.as_mut() {
-        if let Err(e) = stdin.write_all(input.as_bytes()) {
-            tracing::warn!("git credential {action} stdin write failed: {e}");
-        }
+    if let Some(stdin) = child.stdin.as_mut()
+        && let Err(e) = stdin.write_all(input.as_bytes())
+    {
+        tracing::warn!("git credential {action} stdin write failed: {e}");
     }
     match wait_timeout(&mut child, CREDENTIAL_NOTIFY_TIMEOUT) {
         Ok(Some(status)) if !status.success() => {
@@ -1007,7 +1038,11 @@ mod tests {
 
     #[test]
     fn query_helper_returns_none_for_unconfigured_helper() {
-        let result = query_helper("https://this-domain-does-not-exist.invalid/repo.git", None);
+        let result = query_helper(
+            "https://this-domain-does-not-exist.invalid/repo.git",
+            None,
+            &ProxySnapshot::default(),
+        );
         assert!(result.is_none());
     }
 
@@ -1018,7 +1053,7 @@ mod tests {
         // git's own terminal/askpass chain AND the helper's own GUI (GCM),
         // which otherwise opens its dialog whenever it has no stored
         // credential and holds the fill open for the full timeout.
-        let cmd = helper_command(&["credential", "fill"]);
+        let cmd = helper_command(&["credential", "fill"], &ProxySnapshot::default());
         let args: Vec<String> = cmd
             .get_args()
             .map(|a| a.to_string_lossy().into_owned())

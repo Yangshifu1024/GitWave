@@ -1,5 +1,0 @@
-combo box 'History fixtures' [8, 5, 147, 28]
-button 'History' [0, 81, 227, 32]
-button 'Search commits' [971, 78, 124, 28]
-paragraph 'No commits yet' [664, 239, 104, 20]
-separator 'Resize history and details' [232, 386, 968, 5]

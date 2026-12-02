@@ -17,8 +17,11 @@ use crate::{
         error::{AppError, Result},
         error_codes::git as codes,
     },
-    infrastructure::git::credentials::{
-        CredentialProvider, GitCredentialHelper, InlineAuth, InlineCredentialProvider,
+    infrastructure::{
+        git::credentials::{
+            CredentialProvider, GitCredentialHelper, InlineAuth, InlineCredentialProvider,
+        },
+        proxy::{self, ProxySnapshot},
     },
 };
 
@@ -55,11 +58,13 @@ pub(super) fn delete(
     endpoint
         .set_username("")
         .map_err(|_| failure("invalid HTTP push URL"))?;
-    let client = build_client(repo, remote, &endpoint)?;
+    let proxy = proxy::snapshot();
+    let client = build_client(repo, remote, &endpoint, &proxy)?;
     // The configured query is absent from the service requests in Git's
     // transport. Discovery supplies its own service selector.
     endpoint.set_query(None);
-    let helper = GitCredentialHelper::new(push_url.to_owned()).with_cancel(cancel.clone());
+    let helper = GitCredentialHelper::for_operation(push_url.to_owned(), proxy.clone())
+        .with_cancel(cancel.clone());
     let mut pair = auth
         .map(|auth| (auth.username.clone(), auth.password.clone()))
         .or(embedded);
@@ -123,7 +128,7 @@ pub(super) fn delete(
     let mut response = verify_response(response, REPORT, remote, &origin)?;
     read_report(&mut response, reference)?;
     if let Some(auth) = auth {
-        InlineCredentialProvider::new(push_url.to_owned(), auth).approve();
+        InlineCredentialProvider::for_operation(push_url.to_owned(), auth, proxy).approve();
     } else {
         helper.approve();
     }
@@ -158,7 +163,12 @@ pub(super) fn exact_endpoint(push_url: &str) -> Result<Url> {
     Ok(url)
 }
 
-fn build_client(repo: &Repository, remote: &str, endpoint: &Url) -> Result<Client> {
+fn build_client(
+    repo: &Repository,
+    remote: &str,
+    endpoint: &Url,
+    proxy: &ProxySnapshot,
+) -> Result<Client> {
     let config = repo.config()?;
     let mut builder = Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -172,6 +182,8 @@ fn build_client(repo: &Repository, remote: &str, endpoint: &Url) -> Result<Clien
                 reqwest::Proxy::all(&proxy).map_err(|_| failure("invalid Git HTTP proxy"))?;
             builder = builder.proxy(proxy);
         }
+    } else {
+        builder = proxy.configure_blocking_http(builder);
     }
     builder.build().map_err(request_failure)
 }
@@ -188,10 +200,10 @@ fn configured_proxy(config: &Config, remote: &str, endpoint: &Url) -> Result<Opt
     let origin = endpoint.origin().ascii_serialization();
     let mut path = endpoint.path();
     loop {
-        if let Some(query) = endpoint.query() {
-            if let Some(proxy) = get(&format!("http.{origin}{path}?{query}.proxy"))? {
-                return Ok(Some(proxy));
-            }
+        if let Some(query) = endpoint.query()
+            && let Some(proxy) = get(&format!("http.{origin}{path}?{query}.proxy"))?
+        {
+            return Ok(Some(proxy));
         }
         if let Some(proxy) = get(&format!("http.{origin}{path}.proxy"))? {
             return Ok(Some(proxy));

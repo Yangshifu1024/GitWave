@@ -22,10 +22,10 @@ async fn mock_ollama() -> (String, mpsc::UnboundedReceiver<Value>) {
                 if stream.read_line(&mut header).await.unwrap() == 0 || header == "\r\n" {
                     break;
                 }
-                if let Some((name, value)) = header.split_once(':') {
-                    if name.eq_ignore_ascii_case("content-length") {
-                        length = Some(value.trim().parse::<usize>().unwrap());
-                    }
+                if let Some((name, value)) = header.split_once(':')
+                    && name.eq_ignore_ascii_case("content-length")
+                {
+                    length = Some(value.trim().parse::<usize>().unwrap());
                 }
             }
             let mut body = vec![0; length.expect("reqwest JSON has a content length")];

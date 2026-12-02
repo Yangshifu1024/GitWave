@@ -137,15 +137,15 @@ pub fn commit_recent_messages(repo: &Repository, n: u32) -> Result<Vec<String>> 
 /// ones with the same short name.
 pub fn resolve_ref_oid(repo: &Repository, name: &str) -> Result<git2::Oid> {
     let trimmed = name.trim();
-    if let Ok(branch) = repo.find_branch(trimmed, git2::BranchType::Local) {
-        if let Some(oid) = branch.get().target() {
-            return Ok(oid);
-        }
+    if let Ok(branch) = repo.find_branch(trimmed, git2::BranchType::Local)
+        && let Some(oid) = branch.get().target()
+    {
+        return Ok(oid);
     }
-    if let Ok(branch) = repo.find_branch(trimmed, git2::BranchType::Remote) {
-        if let Some(oid) = branch.get().target() {
-            return Ok(oid);
-        }
+    if let Ok(branch) = repo.find_branch(trimmed, git2::BranchType::Remote)
+        && let Some(oid) = branch.get().target()
+    {
+        return Ok(oid);
     }
     repo.revparse_single(trimmed)
         .map_err(map_git_err)?
@@ -230,14 +230,12 @@ pub fn commit_log(repo: &Repository, max: u32, filter: Option<&str>) -> Result<V
         }
     }
     // Detached HEAD tip (not already covered by a branch).
-    if let Ok(head) = repo.head() {
-        if !head.is_branch() {
-            if let Some(oid) = head.target() {
-                if walk.push(oid).is_ok() {
-                    pushed += 1;
-                }
-            }
-        }
+    if let Ok(head) = repo.head()
+        && !head.is_branch()
+        && let Some(oid) = head.target()
+        && walk.push(oid).is_ok()
+    {
+        pushed += 1;
     }
 
     if pushed == 0 {
@@ -469,12 +467,11 @@ impl HistorySnapshot {
                 walk.push(oid).map_err(map_git_err)?;
             }
         }
-        if let Ok(head) = repo.head() {
-            if !head.is_branch() {
-                if let Some(oid) = head.target() {
-                    walk.push(oid).map_err(map_git_err)?;
-                }
-            }
+        if let Ok(head) = repo.head()
+            && !head.is_branch()
+            && let Some(oid) = head.target()
+        {
+            walk.push(oid).map_err(map_git_err)?;
         }
         let mut oids = walk
             .take(SNAPSHOT_LIMIT + 1)
@@ -801,26 +798,25 @@ pub fn list_branches(repo: &Repository) -> Result<Vec<BranchInfo>> {
     // Empty repository: HEAD points at the (unborn) default branch but
     // `branches()` lists no refs yet. Surface the branch the user will
     // commit onto instead of an empty list ("No branches found").
-    if let Ok(head_ref) = repo.find_reference("HEAD") {
-        if let Some(name) = head_ref
+    if let Ok(head_ref) = repo.find_reference("HEAD")
+        && let Some(name) = head_ref
             .symbolic_target()
             .ok()
             .flatten()
             .and_then(|t| t.strip_prefix("refs/heads/"))
-        {
-            if !name.is_empty() && !local_names.contains(&name.to_string()) {
-                out.push(BranchInfo {
-                    name: name.to_string(),
-                    kind: BranchKind::Local,
-                    is_current: true,
-                    upstream: None,
-                    ahead: 0,
-                    behind: 0,
-                    last_commit_sha: String::new(),
-                    last_commit_time: 0,
-                });
-            }
-        }
+        && !name.is_empty()
+        && !local_names.contains(&name.to_string())
+    {
+        out.push(BranchInfo {
+            name: name.to_string(),
+            kind: BranchKind::Local,
+            is_current: true,
+            upstream: None,
+            ahead: 0,
+            behind: 0,
+            last_commit_sha: String::new(),
+            last_commit_time: 0,
+        });
     }
 
     // Remote branches

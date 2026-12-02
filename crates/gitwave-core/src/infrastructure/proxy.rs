@@ -1,22 +1,5 @@
-//! System proxy detection and the process env bridge (F013).
-//!
-//! One mechanism covers all four outbound paths — AI requests (reqwest
-//! singleton), git fetch/push/clone (libgit2), LFS + credential helper
-//! subprocesses, and update checks (updater plugin's reqwest): resolve the
-//! configured proxy (manual URL or OS system proxy) into `HTTP_PROXY` /
-//! `HTTPS_PROXY` / `NO_PROXY` and set them on the process environment.
-//! reqwest reads env at client build time, libgit2 reads env per operation
-//! (keeping per-host `no_proxy` granularity, which `ProxyOptions::url()`
-//! would lose), and spawned git subprocesses inherit the environment.
-//!
-//! Precedence: manual in-app setting > pre-existing env vars (user intent
-//! from the launch environment — only filled in, never overwritten in
-//! `System` mode) > detected system proxy.
-//!
-//! `NO_PROXY` always contains the loopback hosts so local Ollama / LAN
-//! services are never proxied, no matter what the OS bypass list says.
-
-use std::sync::Mutex;
+//! App proxy settings and immutable snapshots for network operations.
+use std::sync::{Arc, LazyLock, RwLock};
 
 use crate::domain::app_settings::{ProxyMode, ProxySettings};
 
@@ -39,7 +22,7 @@ pub struct SystemProxy {
     pub bypass: Vec<String>,
 }
 
-/// The proxy triplet to inject into the environment.
+/// Proxy endpoints and the bypass list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedProxy {
     pub http: Option<String>,
@@ -47,40 +30,164 @@ pub struct ResolvedProxy {
     pub no_proxy: String,
 }
 
-/// One injected env var: name plus the pre-injection value (`None` = the
-/// var did not exist), so leaving the proxy modes restores the launch
-/// environment exactly instead of leaving ours behind or deleting a
-/// user-set value.
-type InjectedVar = (&'static str, Option<std::ffi::OsString>);
+static ACTIVE: LazyLock<RwLock<ProxySnapshot>> = LazyLock::new(RwLock::default);
 
-static INJECTED_VARS: Mutex<Vec<InjectedVar>> = Mutex::new(Vec::new());
+/// The app-provided overrides for one operation. Empty snapshots leave proxy
+/// discovery to the transport. The launch environment is read-only.
+#[derive(Clone, Default)]
+pub struct ProxySnapshot(Arc<Option<ResolvedProxy>>);
 
-/// Environment mutation surface. The real process env in production; an
-/// in-memory fake in tests — the env is process-global and tests run in
-/// parallel threads, so they must never touch it.
-trait EnvAccess {
-    fn get(&self, name: &str) -> Option<std::ffi::OsString>;
-    fn set(&mut self, name: &'static str, value: &str);
-    /// Put back the pre-injection value, removing the var if there was none.
-    fn restore(&mut self, name: &'static str, original: Option<std::ffi::OsString>);
+pub fn snapshot() -> ProxySnapshot {
+    ACTIVE
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
 }
 
-struct ProcessEnv;
+pub fn apply_settings(settings: &ProxySettings) {
+    let resolved = resolve(settings).and_then(|resolved| {
+        let fills_missing = |name: &str| launch_env(name).is_none();
+        let inherited_bypass = launch_env(ENV_NO_PROXY);
+        select_overrides(
+            settings.mode,
+            resolved,
+            fills_missing,
+            inherited_bypass.as_deref(),
+        )
+    });
+    *ACTIVE
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = ProxySnapshot(Arc::new(resolved));
+}
 
-impl EnvAccess for ProcessEnv {
-    fn get(&self, name: &str) -> Option<std::ffi::OsString> {
-        std::env::var_os(name)
-    }
+fn launch_env(name: &str) -> Option<String> {
+    [name.to_ascii_lowercase(), name.to_owned()]
+        .into_iter()
+        .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
+}
 
-    fn set(&mut self, name: &'static str, value: &str) {
-        std::env::set_var(name, value);
-    }
-
-    fn restore(&mut self, name: &'static str, original: Option<std::ffi::OsString>) {
-        match original {
-            Some(v) => std::env::set_var(name, v),
-            None => std::env::remove_var(name),
+fn select_overrides(
+    mode: ProxyMode,
+    mut resolved: ResolvedProxy,
+    fills_missing: impl Fn(&str) -> bool,
+    inherited_bypass: Option<&str>,
+) -> Option<ResolvedProxy> {
+    if mode == ProxyMode::System {
+        if !fills_missing(ENV_HTTP_PROXY) {
+            resolved.http = None;
         }
+        if !fills_missing(ENV_HTTPS_PROXY) {
+            resolved.https = None;
+        }
+    }
+    if resolved.http.is_none() && resolved.https.is_none() {
+        return None;
+    }
+    if let Some(inherited_bypass) = inherited_bypass {
+        let bypass = resolved
+            .no_proxy
+            .split(',')
+            .chain(inherited_bypass.split(','))
+            .map(str::trim)
+            .filter(|entry| !entry.is_empty() && !entry.chars().any(char::is_control))
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        resolved.no_proxy = build_no_proxy(&bypass);
+    }
+    Some(resolved)
+}
+
+impl ProxySnapshot {
+    pub(crate) fn same_configuration(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    /// Use reqwest's normal discovery when the app has no overrides.
+    pub fn configure_http(&self, builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+        let Some(proxy) = self.0.as_ref() else {
+            return builder;
+        };
+        proxy
+            .http_proxies()
+            .into_iter()
+            .fold(builder.no_proxy(), |builder, proxy| builder.proxy(proxy))
+    }
+
+    pub(crate) fn configure_blocking_http(
+        &self,
+        builder: reqwest::blocking::ClientBuilder,
+    ) -> reqwest::blocking::ClientBuilder {
+        let Some(proxy) = self.0.as_ref() else {
+            return builder;
+        };
+        proxy
+            .http_proxies()
+            .into_iter()
+            .fold(builder.no_proxy(), |builder, proxy| builder.proxy(proxy))
+    }
+
+    /// Pass the overrides only to the launched process and its descendants.
+    pub(crate) fn configure_command(&self, command: &mut std::process::Command) {
+        let Some(proxy) = self.0.as_ref() else { return };
+        for (name, value) in [
+            (ENV_HTTP_PROXY, proxy.http.as_deref()),
+            (ENV_HTTPS_PROXY, proxy.https.as_deref()),
+            (ENV_NO_PROXY, Some(proxy.no_proxy.as_str())),
+        ] {
+            if let Some(value) = value {
+                command.env(name, value);
+                #[cfg(not(windows))]
+                command.env(name.to_ascii_lowercase(), value);
+            }
+        }
+    }
+
+    /// The bundled libgit2 accepts a per-connection fallback in AUTO mode.
+    /// Its lookup still evaluates Git's config and the effective target URL.
+    pub(crate) fn libgit2_fallback(&self) -> Option<String> {
+        let proxy = self.0.as_ref().as_ref()?;
+        Some(format!(
+            "gitwave-proxy\n{}\n{}\n{}",
+            proxy.http.as_deref().unwrap_or_default(),
+            proxy.https.as_deref().unwrap_or_default(),
+            proxy.no_proxy,
+        ))
+    }
+}
+
+impl ResolvedProxy {
+    fn http_proxies(&self) -> impl IntoIterator<Item = reqwest::Proxy> + use<> {
+        // An explicit proxy disables reqwest's automatic discovery for the
+        // entire client. Carry launch proxies over for the other scheme.
+        let inherit = |name: &str| {
+            // Match reqwest's environment precedence and CGI proxy handling.
+            if std::env::var_os("REQUEST_METHOD").is_some() {
+                return None;
+            }
+            std::env::var(name)
+                .or_else(|_| std::env::var(name.to_ascii_lowercase()))
+                .ok()
+        };
+        let fallback = inherit("ALL_PROXY");
+        let configured =
+            |value: Option<&str>, name, make: fn(&str) -> reqwest::Result<reqwest::Proxy>| {
+                let inherited = inherit(name);
+                let proxy = [value, inherited.as_deref(), fallback.as_deref()]
+                    .into_iter()
+                    .flatten()
+                    .find_map(|value| make(value).ok());
+                proxy.map(|proxy| proxy.no_proxy(reqwest::NoProxy::from_string(&self.no_proxy)))
+            };
+        [
+            configured(self.http.as_deref(), ENV_HTTP_PROXY, |url| {
+                reqwest::Proxy::http(url)
+            }),
+            configured(self.https.as_deref(), ENV_HTTPS_PROXY, |url| {
+                reqwest::Proxy::https(url)
+            }),
+        ]
+        .into_iter()
+        .flatten()
     }
 }
 
@@ -197,7 +304,7 @@ pub fn normalize_manual_url(raw: &str) -> Option<String> {
         return None;
     }
     if !url.username().is_empty() {
-        // Proxy credentials are required at runtime (env bridge), so they
+        // Proxy credentials are required at runtime, so they
         // are persisted as-is — but the local database is only as private
         // as its file permissions, hence this notice (no secret is logged).
         // Once per process: `normalize_manual_url` also runs on every proxy
@@ -217,7 +324,7 @@ pub fn normalize_manual_url(raw: &str) -> Option<String> {
     Some(normalized.trim_end_matches('/').to_string())
 }
 
-/// Map the app proxy settings to the env triplet. `None` = no proxy from
+/// Resolve the app proxy settings. `None` = no proxy from
 /// the app (mode Off, or nothing detectable/configured).
 pub fn resolve(settings: &ProxySettings) -> Option<ResolvedProxy> {
     match settings.mode {
@@ -233,100 +340,12 @@ pub fn resolve(settings: &ProxySettings) -> Option<ResolvedProxy> {
         ProxyMode::System => {
             let sys = detect_system_proxy()?;
             Some(ResolvedProxy {
-                http: sys.http,
-                https: sys.https,
+                http: sys.http.filter(|url| !url.chars().any(char::is_control)),
+                https: sys.https.filter(|url| !url.chars().any(char::is_control)),
                 no_proxy: build_no_proxy(&sys.bypass),
             })
         }
     }
-}
-
-/// Apply `settings` to the process environment. Called once at startup and
-/// again whenever the user saves proxy settings (changes take effect
-/// immediately: libgit2 reads env per operation and the AI client is
-/// rebuilt; reqwest reads env when a client is constructed).
-///
-/// Startup runs single-threaded before the Tauri builder. Runtime saves
-/// mutate the environment from a command thread — the same pattern dotenv
-/// loaders use; libgit2/reqwest read the env from other unsynchronized
-/// threads, a theoretical POSIX race accepted here because saves are rare
-/// user actions.
-pub fn apply_to_env(settings: &ProxySettings) {
-    let mut injected = INJECTED_VARS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let resolved = resolve(settings);
-    let force = matches!(settings.mode, ProxyMode::Manual);
-    let mut env = ProcessEnv;
-    bridge_apply(&mut injected, resolved.as_ref(), force, &mut env);
-    match resolved.as_ref() {
-        None => tracing::info!(
-            mode = ?settings.mode,
-            "proxy bridge: no proxy, injected env vars restored"
-        ),
-        Some(rp) => tracing::info!(
-            mode = ?settings.mode,
-            http = rp.http.is_some(),
-            https = rp.https.is_some(),
-            "proxy bridge applied"
-        ),
-    }
-}
-
-/// The mode-switching state machine, parameterized over env access:
-///
-/// - `force` (Manual) is an explicit in-app choice: it overwrites anything,
-///   including values the launch environment provided.
-/// - otherwise (System) only blanks are filled — but values WE injected
-///   earlier count as ours and are replaced, so a stale manual proxy never
-///   outlives its mode.
-/// - a cleared resolution (Off / nothing configured) restores the recorded
-///   pre-injection values; user-set variables come back untouched.
-fn bridge_apply(
-    injected: &mut Vec<InjectedVar>,
-    resolved: Option<&ResolvedProxy>,
-    force: bool,
-    env: &mut impl EnvAccess,
-) {
-    match resolved {
-        None => {
-            for (name, original) in injected.drain(..) {
-                env.restore(name, original);
-            }
-        }
-        Some(rp) => {
-            let any_proxy = set_injected(injected, env, ENV_HTTP_PROXY, rp.http.as_deref(), force)
-                | set_injected(injected, env, ENV_HTTPS_PROXY, rp.https.as_deref(), force);
-            // NO_PROXY only matters when a proxy is in play — and it would
-            // otherwise clobber semantics of an env proxy we did not set.
-            if any_proxy || force {
-                set_injected(injected, env, ENV_NO_PROXY, Some(&rp.no_proxy), force);
-            }
-        }
-    }
-}
-
-/// Set one env var, recording the pre-injection value. Returns whether it
-/// was set.
-fn set_injected(
-    injected: &mut Vec<InjectedVar>,
-    env: &mut impl EnvAccess,
-    name: &'static str,
-    value: Option<&str>,
-    force: bool,
-) -> bool {
-    let Some(value) = value else {
-        return false;
-    };
-    let ours = injected.iter().any(|(n, _)| *n == name);
-    if !force && !ours && env.get(name).is_some_and(|v| !v.is_empty()) {
-        return false;
-    }
-    if !ours {
-        injected.push((name, env.get(name)));
-    }
-    env.set(name, value);
-    true
 }
 
 /// Windows `ProxyServer` → (http, https) proxy URLs.
@@ -410,7 +429,9 @@ fn parse_bypass_entries(raw: &str) -> Vec<String> {
 fn build_no_proxy(bypass: &[String]) -> String {
     let mut out: Vec<String> = LOOPBACK_HOSTS.iter().map(|h| (*h).to_string()).collect();
     for entry in bypass {
-        if !out.iter().any(|e| e.eq_ignore_ascii_case(entry)) {
+        if !entry.chars().any(char::is_control)
+            && !out.iter().any(|e| e.eq_ignore_ascii_case(entry))
+        {
             out.push(entry.clone());
         }
     }
@@ -530,129 +551,82 @@ mod tests {
         }
     }
 
-    // ─── bridge_apply state machine (no real env access) ────────────────────
-
-    #[derive(Default)]
-    struct FakeEnv {
-        vars: std::collections::HashMap<&'static str, std::ffi::OsString>,
-    }
-
-    impl EnvAccess for FakeEnv {
-        fn get(&self, name: &str) -> Option<std::ffi::OsString> {
-            self.vars.get(name).cloned()
-        }
-
-        fn set(&mut self, name: &'static str, value: &str) {
-            self.vars.insert(name, value.into());
-        }
-
-        fn restore(&mut self, name: &'static str, original: Option<std::ffi::OsString>) {
-            match original {
-                Some(v) => {
-                    self.vars.insert(name, v);
-                }
-                None => {
-                    self.vars.remove(name);
-                }
-            }
-        }
-    }
-
-    fn resolved_fixed(url: &str) -> ResolvedProxy {
-        ResolvedProxy {
-            http: Some(url.to_string()),
-            https: Some(url.to_string()),
-            no_proxy: "localhost,127.0.0.1,::1".to_string(),
-        }
-    }
-
-    fn env_value(env: &FakeEnv, name: &str) -> Option<String> {
-        env.get(name).map(|v| v.to_string_lossy().into_owned())
+    #[test]
+    fn system_proxy_only_fills_missing_launch_values() {
+        let system = ResolvedProxy {
+            http: Some("http://system:80".into()),
+            https: Some("http://system:443".into()),
+            no_proxy: "localhost,127.0.0.1,::1".into(),
+        };
+        let fills_missing = |name: &str| name == ENV_HTTP_PROXY;
+        let proxy = select_overrides(
+            ProxyMode::System,
+            system.clone(),
+            fills_missing,
+            Some(".example.test"),
+        )
+        .unwrap();
+        assert_eq!(proxy.http.as_deref(), Some("http://system:80"));
+        assert!(proxy.https.is_none());
+        assert_eq!(proxy.no_proxy, "localhost,127.0.0.1,::1,.example.test");
+        let manual = select_overrides(ProxyMode::Manual, system, fills_missing, None).unwrap();
+        assert_eq!(manual.https.as_deref(), Some("http://system:443"));
     }
 
     #[test]
-    fn bridge_manual_overrides_then_off_restores_user_env() {
-        let mut env = FakeEnv::default();
-        env.set(ENV_HTTP_PROXY, "http://user-env:1");
-        let mut injected: Vec<InjectedVar> = Vec::new();
-
-        // Manual (force) overwrites the user's value and records it.
-        let manual = resolved_fixed("http://manual:2");
-        bridge_apply(&mut injected, Some(&manual), true, &mut env);
-        assert_eq!(
-            env_value(&env, ENV_HTTP_PROXY).as_deref(),
-            Some("http://manual:2")
-        );
-        assert!(injected
-            .iter()
-            .any(|(n, o)| *n == ENV_HTTP_PROXY && o.is_some()));
-
-        // Off restores the recorded pre-injection value instead of deleting.
-        bridge_apply(&mut injected, None, false, &mut env);
-        assert_eq!(
-            env_value(&env, ENV_HTTP_PROXY).as_deref(),
-            Some("http://user-env:1")
-        );
-        assert!(injected.is_empty());
+    fn captured_proxy_configures_only_its_child() {
+        let snapshot = ProxySnapshot(Arc::new(resolve(&ProxySettings {
+            mode: ProxyMode::Manual,
+            manual_url: Some("localhost:17891".into()),
+        })));
+        let original = std::env::var_os(ENV_HTTP_PROXY);
+        let mut cmd = std::process::Command::new("git");
+        snapshot.configure_command(&mut cmd);
+        assert!(cmd.get_envs().any(|(name, value)| {
+            name == ENV_HTTP_PROXY && value == Some(std::ffi::OsStr::new("http://localhost:17891"))
+        }));
+        assert_eq!(std::env::var_os(ENV_HTTP_PROXY), original);
     }
 
-    #[test]
-    fn bridge_manual_to_system_replaces_stale_manual_proxy() {
-        let mut env = FakeEnv::default();
-        let mut injected: Vec<InjectedVar> = Vec::new();
+    #[tokio::test]
+    async fn http_client_applies_the_snapshot_and_bypasses_loopback() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        use tokio::net::TcpListener;
 
-        let manual = resolved_fixed("http://old-manual:1");
-        bridge_apply(&mut injected, Some(&manual), true, &mut env);
-
-        // Switching to System must replace the stale manual proxy — the
-        // value is ours even though the env slot is occupied.
-        let system = resolved_fixed("http://system:2");
-        bridge_apply(&mut injected, Some(&system), false, &mut env);
-        assert_eq!(
-            env_value(&env, ENV_HTTP_PROXY).as_deref(),
-            Some("http://system:2")
-        );
-        assert_eq!(
-            env_value(&env, ENV_HTTPS_PROXY).as_deref(),
-            Some("http://system:2")
-        );
-    }
-
-    #[test]
-    fn bridge_system_keeps_user_env_and_fills_blanks() {
-        let mut env = FakeEnv::default();
-        env.set(ENV_HTTPS_PROXY, "http://user-env:1");
-        let mut injected: Vec<InjectedVar> = Vec::new();
-
-        let system = resolved_fixed("http://system:2");
-        bridge_apply(&mut injected, Some(&system), false, &mut env);
-        // Blank slot filled, user value untouched, NO_PROXY set because a
-        // proxy variable was set by us.
-        assert_eq!(
-            env_value(&env, ENV_HTTP_PROXY).as_deref(),
-            Some("http://system:2")
-        );
-        assert_eq!(
-            env_value(&env, ENV_HTTPS_PROXY).as_deref(),
-            Some("http://user-env:1")
-        );
-        assert_eq!(
-            env_value(&env, ENV_NO_PROXY).as_deref(),
-            Some("localhost,127.0.0.1,::1")
-        );
-    }
-
-    #[test]
-    fn bridge_off_without_injection_is_a_noop() {
-        let mut env = FakeEnv::default();
-        env.set(ENV_HTTP_PROXY, "http://user-env:1");
-        let mut injected: Vec<InjectedVar> = Vec::new();
-
-        bridge_apply(&mut injected, None, false, &mut env);
-        assert_eq!(
-            env_value(&env, ENV_HTTP_PROXY).as_deref(),
-            Some("http://user-env:1")
-        );
-        assert!(injected.is_empty());
+        let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let direct = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let settings = ProxySettings {
+            mode: ProxyMode::Manual,
+            manual_url: Some(format!("http://{}", proxy.local_addr().unwrap())),
+        };
+        let snapshot = ProxySnapshot(Arc::new(resolve(&settings)));
+        let client = snapshot
+            .configure_http(reqwest::Client::builder().timeout(std::time::Duration::from_secs(3)))
+            .build()
+            .unwrap();
+        let local_url = format!("http://{}/fixture", direct.local_addr().unwrap());
+        for (listener, url, expected) in [
+            (
+                proxy,
+                "http://gitwave-proxy.invalid/fixture".to_owned(),
+                "GET http://gitwave-proxy.invalid/fixture HTTP/1.1\r\n",
+            ),
+            (direct, local_url, "GET /fixture HTTP/1.1\r\n"),
+        ] {
+            let server = tokio::spawn(async move {
+                let (stream, _) = listener.accept().await.unwrap();
+                let mut stream = BufReader::new(stream);
+                let mut line = String::new();
+                stream.read_line(&mut line).await.unwrap();
+                stream
+                    .get_mut()
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    .await
+                    .unwrap();
+                line
+            });
+            assert!(client.get(url).send().await.unwrap().status().is_success());
+            assert_eq!(server.await.unwrap(), expected);
+        }
     }
 }

@@ -46,9 +46,11 @@ impl SignedUpdate {
     }
 
     pub(crate) fn client() -> Result<reqwest::Client> {
-        Ok(reqwest::Client::builder()
+        let builder = reqwest::Client::builder()
             .https_only(true)
-            .timeout(Duration::from_secs(180))
+            .timeout(Duration::from_secs(180));
+        Ok(gitwave_core::infrastructure::proxy::snapshot()
+            .configure_http(builder)
             .build()?)
     }
 

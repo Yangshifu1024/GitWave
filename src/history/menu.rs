@@ -59,11 +59,6 @@ pub(super) struct CommitMenu {
 
 fn commit_info_text(commit: &CommitSummary) -> String {
     let date = crate::history_time::absolute_timestamp(commit.time)
-        // WebKit separates the English day period with ASCII space.
-        .map(|text| {
-            text.replace("\u{202f}AM", " AM")
-                .replace("\u{202f}PM", " PM")
-        })
         .unwrap_or_else(|| "(unknown date)".to_owned());
     format!(
         "{}\nAuthor: {}\nDate: {date}\n\n{}",

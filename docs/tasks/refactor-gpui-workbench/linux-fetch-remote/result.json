@@ -1,9 +1,0 @@
-{
-  "fetch_opens_from_remote_context_menu": true,
-  "fetch_updates_only_selected_remote_tracking_refs": true,
-  "repositories_head_index_and_worktree_preserved": true,
-  "both_remote_urls_preserved": true,
-  "menu_success_and_error_use_footer": true,
-  "toolbar_still_fetches_other_remotes": true,
-  "stable_database_unchanged": true
-}

@@ -1190,7 +1190,7 @@ fn main() -> Result<()> {
         (catalog, database)
     };
     match gitwave_core::application::use_cases::get_proxy_settings(&catalog.context) {
-        Ok(proxy) => gitwave_core::infrastructure::proxy::apply_to_env(&proxy),
+        Ok(proxy) => gitwave_core::infrastructure::proxy::apply_settings(&proxy),
         Err(error) => eprintln!("Open GitWave proxy settings: {error}"),
     }
     let prefs = match preferences::Preferences::load(&database, stable_profile) {

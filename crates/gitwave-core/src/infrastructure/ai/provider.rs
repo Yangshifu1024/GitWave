@@ -1,12 +1,13 @@
 //! HTTP clients for OpenAI / Anthropic / Ollama chat completions.
 
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
 
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
 use crate::infrastructure::ai::scrubber::PreparedPrompt;
+use crate::infrastructure::proxy::{self, ProxySnapshot};
 
 /// Hand-rolled `Debug`: `api_key` must never hit logs even if a future
 /// `{:?}` sneaks in (cf. credentials.rs `InlineAuth` masking).
@@ -184,22 +185,12 @@ fn offline_client() -> Result<reqwest::Client> {
         .map_err(|e| AppError::network(codes::infra::AI_CLIENT_BUILD, e.to_string()))
 }
 
-/// Shared AI HTTP client slot. `None` = rebuild on next use (see
-/// [`rebuild_http_client`]).
-static AI_HTTP_CLIENT: RwLock<Option<Arc<reqwest::Client>>> = RwLock::new(None);
+type CachedClient = (ProxySnapshot, Arc<reqwest::Client>);
+static AI_HTTP_CLIENT: Mutex<Option<CachedClient>> = Mutex::new(None);
 
-/// Shared HTTP client: fixed request timeout (a hung provider must not
-/// freeze the UI's generate flow) instead of a fresh client per call.
-///
-/// Rebuildable (F013): saving proxy settings rewrites the process env the
-/// client's proxy config was built from, so [`rebuild_http_client`] drops
-/// this one and the next request constructs a fresh client.
-/// Build a fresh shared client config. Extracted from [`client`] so the
-/// build-failure path (e.g. illegal proxy env) is unit-testable without
-/// touching the process-wide slot.
-fn build_client() -> Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(60))
+fn build_client(proxy: &ProxySnapshot) -> Result<reqwest::Client> {
+    proxy
+        .configure_http(reqwest::Client::builder().timeout(std::time::Duration::from_secs(60)))
         .build()
         .map_err(|e| {
             AppError::network_with(
@@ -211,35 +202,19 @@ fn build_client() -> Result<reqwest::Client> {
 }
 
 fn client() -> Result<Arc<reqwest::Client>> {
-    // A poisoned lock means a previous build panicked — recover with the
-    // inner value instead of cascading the panic into every AI call.
-    // A failed build (e.g. illegal proxy env) is a plain error for the same
-    // reason: it must never poison this process-wide slot.
-    if let Some(client) = AI_HTTP_CLIENT
-        .read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    let proxy = proxy::snapshot();
+    let mut cached = AI_HTTP_CLIENT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((_, client)) = cached
         .as_ref()
+        .filter(|(previous, _)| previous.same_configuration(&proxy))
     {
         return Ok(Arc::clone(client));
     }
-    let mut guard = AI_HTTP_CLIENT
-        .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(client) = guard.as_ref() {
-        return Ok(Arc::clone(client));
-    }
-    let built = build_client()?;
-    let shared = Arc::new(built);
-    *guard = Some(Arc::clone(&shared));
-    Ok(shared)
-}
-
-/// Drop the shared AI HTTP client so the next request rebuilds it (picking
-/// up the current process env, i.e. proxy changes).
-pub fn rebuild_http_client() {
-    *AI_HTTP_CLIENT
-        .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    let client = Arc::new(build_client(&proxy)?);
+    *cached = Some((proxy, Arc::clone(&client)));
+    Ok(client)
 }
 
 /// Generate assistant text. Never auto-applies git mutations (P1).
@@ -924,24 +899,29 @@ mod tests {
         assert!(dbg.contains("***"), "mask marker expected: {dbg}");
     }
 
-    /// Plan-promised regression: the client build must never panic on
-    /// hostile proxy env — the pre-hardening code panicked on
-    /// `expect("poisoned")`/builder errors instead. reqwest 0.12 is lenient
-    /// at build time (malformed http(s)/socks env only surfaces per-request),
-    /// so the lock-in here is the no-panic invariant: `Ok` and `Err` are
-    /// both acceptable outcomes, a panic is not.
     #[test]
     fn client_build_never_panics_on_hostile_proxy_env() {
-        std::env::set_var("http_proxy", "not a url at all");
-        std::env::set_var("https_proxy", "::::");
-        std::env::set_var("ALL_PROXY", "socks5://127.0.0.1:1080");
-        let outcome = std::panic::catch_unwind(build_client);
-        std::env::remove_var("http_proxy");
-        std::env::remove_var("https_proxy");
-        std::env::remove_var("ALL_PROXY");
+        const CHILD: &str = "GITWAVE_AI_INVALID_PROXY_TEST_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let _ = build_client(&ProxySnapshot::default());
+            return;
+        }
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "client_build_never_panics_on_hostile_proxy_env",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .env("http_proxy", "not a url at all")
+            .env("https_proxy", "::::")
+            .env("ALL_PROXY", "socks5://127.0.0.1:1080")
+            .output()
+            .unwrap();
         assert!(
-            outcome.is_ok(),
-            "client build must not panic on garbage proxy env"
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
         );
     }
 }

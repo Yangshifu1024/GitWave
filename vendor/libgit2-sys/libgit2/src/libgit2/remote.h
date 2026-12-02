@@ -42,7 +42,7 @@ struct git_remote {
 };
 
 int git_remote__urlfordirection(git_str *url_out, struct git_remote *remote, int direction, const git_remote_callbacks *callbacks);
-int git_remote__http_proxy(char **out, git_remote *remote, git_net_url *url);
+int git_remote__http_proxy(char **out, git_remote *remote, git_net_url *url, const git_proxy_options *opts);
 
 git_refspec *git_remote__matching_refspec(git_remote *remote, const char *refname);
 git_refspec *git_remote__matching_dst_refspec(git_remote *remote, const char *refname);

@@ -52,19 +52,5 @@ LAUNCHER
         chmod 755 "$root/usr/bin/gitwave"
     fi
     install -Dm644 -- "$repo_dir/assets/icons/app-icon.png" "$root/usr/share/icons/hicolor/128x128/apps/$icon_name.png"
-    install_preview_licenses "$root/usr/share/doc/$package" "$repo_dir" "$script_dir"
-}
-
-install_preview_licenses() {
-    local destination=$1 repo_dir=$2 script_dir=$3
-
-    mkdir -p "$destination"
-    install -m644 "$repo_dir/LICENSE" "$destination/copyright"
-    install -m644 "$repo_dir/assets/roboto-mono/OFL.txt" "$destination/Roboto-Mono-OFL.txt"
-    install -m644 "$repo_dir/assets/history-dates/LICENSE" "$destination/CLDR-LICENSE.txt"
-    install -m644 "$repo_dir/vendor/libgit2-sys/libgit2/COPYING" "$destination/libgit2-COPYING.txt"
-    install -m644 "$repo_dir/vendor/libgit2-sys/LICENSE-APACHE" "$destination/libgit2-sys-APACHE.txt"
-    install -m644 "$repo_dir/vendor/libgit2-sys/LICENSE-MIT" "$destination/libgit2-sys-MIT.txt"
-    install -m644 "$repo_dir/vendor/libgit2-sys/libgit2/deps/llhttp/LICENSE-MIT" "$destination/llhttp-MIT.txt"
-    install -m644 "$script_dir"/licenses/*.txt "$destination/"
+    install -Dm644 -- "$script_dir/LICENSES.txt" "$root/usr/share/doc/$package/copyright"
 }

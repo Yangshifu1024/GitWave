@@ -479,12 +479,7 @@ fn history_dialog(
                             .gap_2()
                             .py_1()
                             .text_size(px(12.))
-                            .child(
-                                entry
-                                    .at
-                                    .format(label("%-I:%M:%S %p", "%H:%M:%S"))
-                                    .to_string(),
-                            )
+                            .child(crate::history_time::format_timestamp(&entry.at))
                             .child(
                                 div()
                                     .id("operation-repository")

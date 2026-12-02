@@ -6,7 +6,9 @@
 
 Rust 代码使用 rustfmt 和 Clippy。可选的 pre-commit hook 运行这两项检查。提交说明遵循 Conventional Commits。
 
-`make check` 检查 Cargo 工作区的格式、Lint 和测试，并校验中英文翻译目录。核心覆盖领域、应用以及 SQLite、libgit2、HTTP、代理和凭证存储适配器。GPUI 工作台有原生单测及桌面回放。
+`make check` 检查 Cargo 工作区的格式、Lint 和测试，并校验中英文翻译目录。核心覆盖领域、应用以及 SQLite、libgit2、HTTP、代理和凭证存储适配器。GPUI 工作台有原生单元测试。
+
+应用保存代理设置后发布新的配置快照。Git 传输、AI 请求、更新下载和子进程按各自操作使用快照。Git 的仓库和远端代理配置优先，启动环境与系统代理提供回退来源。
 
 ## 错误处理与日志
 
@@ -31,7 +33,7 @@ Rust 代码使用 rustfmt 和 Clippy。可选的 pre-commit hook 运行这两项
 
 ## CI 与发行
 
-`ci.yml` 在普通分支推送时执行三平台 Clippy 和测试。桌面回放按需手动触发。版本标签启动 `build.yml` 打包、验证启动和签名并上传发行草稿。发行发布后部署静态官网。macOS 发行额外使用 Developer ID 签名及公证。DEB 和 RPM 使用系统包更新提示，AppImage、macOS .app 和 NSIS 支持应用内更新。[发行步骤](../../../.agents/skills/gitwave-release/SKILL.md)
+`ci.yml` 在普通分支推送时执行三平台 Clippy 和测试。版本标签启动 `build.yml` 打包、验证安装包和签名并上传发行草稿。Windows 打包会验证 NSIS 升级与回退。发行发布后部署静态官网。macOS 发行额外使用 Developer ID 签名及公证。DEB 和 RPM 使用系统包更新提示，AppImage、macOS .app 和 NSIS 支持应用内更新。[发行步骤](../../../.agents/skills/gitwave-release/SKILL.md)
 
 ## 仓库目录
 

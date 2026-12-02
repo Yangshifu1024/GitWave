@@ -63,20 +63,18 @@ pub fn blame_file(repo: &Repository, rel_path: &str) -> Result<Vec<BlameLine>> {
     }
 
     // Fill line content from the working-tree file.
-    if let Ok(head_commit) = repo.head().map_err(map_git_err)?.peel_to_commit() {
-        if let Ok(tree) = head_commit.tree() {
-            if let Ok(entry) = tree.get_path(Path::new(rel_path)) {
-                if let Ok(blob) = repo.find_blob(entry.id()) {
-                    let content = String::from_utf8_lossy(blob.content());
-                    let all_lines: Vec<&str> = content.lines().collect();
-                    for line in &mut lines {
-                        line.content = all_lines
-                            .get((line.line_no - 1) as usize)
-                            .unwrap_or(&"")
-                            .to_string();
-                    }
-                }
-            }
+    if let Ok(head_commit) = repo.head().map_err(map_git_err)?.peel_to_commit()
+        && let Ok(tree) = head_commit.tree()
+        && let Ok(entry) = tree.get_path(Path::new(rel_path))
+        && let Ok(blob) = repo.find_blob(entry.id())
+    {
+        let content = String::from_utf8_lossy(blob.content());
+        let all_lines: Vec<&str> = content.lines().collect();
+        for line in &mut lines {
+            line.content = all_lines
+                .get((line.line_no - 1) as usize)
+                .unwrap_or(&"")
+                .to_string();
         }
     }
 

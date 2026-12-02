@@ -99,9 +99,9 @@ Platform packaging commands and stable-profile migration steps are in the [GPUI 
 
 - Branch pushes run Clippy and tests on macOS, Windows and Linux. Pull requests from forks run the same checks.
 - Version tags run the **build** workflow for installers, signatures and a GitHub release draft.
-- Desktop replay runs on demand. Publishing a release deploys the static website from `site/`.
+- Publishing a release deploys the static website from `site/`.
 
-Set the application version in `release.json` and follow the [release skill](.agents/skills/gitwave-release/SKILL.md) for verification, tagging and publication.
+Update `release.json` and the Cargo workspace version together. See the [release skill](.agents/skills/gitwave-release/SKILL.md) for lockfile updates, verification, tagging and publication.
 
 ## Documentation
 

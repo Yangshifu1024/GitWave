@@ -19,7 +19,7 @@ pub enum ProxyMode {
     System,
     /// Use the user-supplied proxy URL (`manual_url`).
     Manual,
-    /// App injects no proxy of its own (explicitly set env vars still work —
+    /// App supplies no proxy overrides (explicitly set env vars still work —
     /// they are user intent outside the app).
     Off,
 }

@@ -1,6 +1,7 @@
 max_width = 100
 reorder_imports = true
 newline_style = "Unix"
+style_edition = "2021"
 
 # Unstable features (require nightly Rust) — leave commented until we move
 # to nightly or until they stabilize.

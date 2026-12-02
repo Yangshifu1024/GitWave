@@ -18,8 +18,7 @@ use super::credentials::{
     InlineCredentialProvider,
 };
 use super::remote::{
-    attach_auto_proxy, cancelled_if_flagged, provider_for_operation_in, restrict_auth_origin,
-    CancelFlag,
+    attach_proxy, cancelled_if_flagged, provider_for_operation_in, restrict_auth_origin, CancelFlag,
 };
 
 const _: () = assert!(libgit2_sys::GITWAVE_CLONE_ORIGIN_GUARD);
@@ -140,35 +139,17 @@ fn clone_remote_in(
     if pin_origin {
         restrict_auth_origin(auth, origin.as_deref(), codes::git::CLONE_AUTH_FAILED)?;
     }
+    let proxy = crate::infrastructure::proxy::snapshot();
     let provider: Arc<dyn CredentialProvider> = match (origin.as_ref(), auth) {
         (Some(_), Some(auth)) => Arc::new(
-            InlineCredentialProvider::new(url.to_owned(), auth)
+            InlineCredentialProvider::for_operation(url.to_owned(), auth, proxy.clone())
                 .with_storage(storage)
                 .remember_only_if_issued(),
         ),
-        _ => provider_for_operation_in(url, cancel.clone(), auth, storage),
+        _ => provider_for_operation_in(url, cancel.clone(), auth, storage, &proxy),
     };
-    clone_with_creds(
-        url,
-        dest,
-        provider,
-        on_progress,
-        cancel,
-        pin_origin,
-        origin.as_deref(),
-    )
-}
-
-fn clone_with_creds(
-    url: &str,
-    dest: &Path,
-    creds: Arc<dyn CredentialProvider>,
-    on_progress: Option<Box<dyn Fn(CloneProgress) + Send>>,
-    cancel: Option<CancelFlag>,
-    pin_origin: bool,
-    origin: Option<&str>,
-) -> Result<()> {
-    let mut cb = creds.callbacks();
+    let origin = origin.as_deref();
+    let mut cb = provider.callbacks();
     if on_progress.is_some() || cancel.is_some() {
         let progress = on_progress.map(std::sync::Mutex::new);
         let flag = cancel.clone().unwrap_or_default();
@@ -194,7 +175,7 @@ fn clone_with_creds(
 
     let mut fo = git2::FetchOptions::new();
     fo.remote_callbacks(cb);
-    attach_auto_proxy(&mut fo);
+    attach_proxy(&mut fo, &proxy);
 
     if pin_origin {
         // The bundled libgit2 checks both the effective initial URL and
@@ -207,7 +188,7 @@ fn clone_with_creds(
     cancelled_if_flagged(
         cancel.as_deref(),
         run_with_credentials(
-            &*creds,
+            &*provider,
             || builder.clone(url, dest),
             |e| {
                 // Strip userinfo: tokens pasted into the URL must not reach

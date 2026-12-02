@@ -26,7 +26,6 @@ mkdir -p "$2"
 output=$(realpath "$2")
 work=$(mktemp -d "${TMPDIR:-/tmp}/gitwave-macos-package.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
-install_preview_licenses "$work/licenses" "$repo_dir" "$script_dir"
 if [[ $profile == stable ]]; then
     install -m755 "$binary" "$work/gitwave"
     binary="$work/gitwave"
@@ -51,7 +50,7 @@ config = {
     "binariesDir": str(binary.parent),
     "binaries": [{"path": binary.name, "main": True}],
     "icons": [str(repo / "assets/icons/icon.icns")],
-    "resources": [{"src": str(work / "licenses"), "target": "licenses"}],
+    "resources": [{"src": str(repo / "packaging/LICENSES.txt"), "target": "LICENSES.txt"}],
 }
 if identity := os.environ.get("APPLE_SIGNING_IDENTITY"):
     config["macos"] = {"signingIdentity": identity}

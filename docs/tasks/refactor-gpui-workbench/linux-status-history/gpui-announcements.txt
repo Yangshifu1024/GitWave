@@ -1,5 +1,0 @@
-registered True
-git switch detach
-event object:announcement pid 166584 role status bar name '(detached)' detail 1 0 payload '(detached)'
-git switch main
-event object:announcement pid 166584 role status bar name 'main' detail 1 0 payload 'main'

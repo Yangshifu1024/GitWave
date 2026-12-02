@@ -938,6 +938,18 @@ bool git_net_url_same_origin(const git_net_url *a, const git_net_url *b)
 		strcmp(a->port, b->port) == 0;
 }
 
+static bool equal_optional(const char *a, const char *b)
+{
+	return a == b || (a && b && !strcmp(a, b));
+}
+
+bool git_net_url_same_proxy(const git_net_url *a, const git_net_url *b)
+{
+	return git_net_url_same_origin(a, b) &&
+		equal_optional(a->username, b->username) &&
+		equal_optional(a->password, b->password);
+}
+
 int git_net_url_apply_redirect(
 	git_net_url *url,
 	const char *redirect_location,
@@ -1094,7 +1106,7 @@ static bool matches_pattern(
 	const char *pattern,
 	size_t pattern_len)
 {
-	const char *domain, *port = NULL, *colon;
+	const char *domain, *port = NULL, *colon, *end, *bracket;
 	size_t host_len, domain_len, port_len = 0, wildcard = 0;
 
 	GIT_UNUSED(url);
@@ -1111,11 +1123,26 @@ static bool matches_pattern(
 
 	domain = pattern + wildcard;
 	domain_len = pattern_len - wildcard;
+	end = domain + domain_len;
 
-	if ((colon = memchr(domain, ':', domain_len)) != NULL) {
+	if (domain_len && domain[0] == '[') {
+		bracket = memchr(domain + 1, ']', domain_len - 1);
+		if (!bracket || bracket == domain + 1 || wildcard)
+			return false;
+		if (bracket + 1 < end) {
+			if (end - bracket < 3 || bracket[1] != ':')
+				return false;
+			port = bracket + 2;
+			port_len = end - port;
+		}
+		domain++;
+		domain_len = bracket - domain;
+	} else if ((colon = memchr(domain, ':', domain_len)) != NULL &&
+	           memchr(colon + 1, ':', end - (colon + 1)) == NULL) {
+		/* A single colon separates a host from its port. */
 		domain_len = colon - domain;
 		port = colon + 1;
-		port_len = pattern_len - wildcard - domain_len - 1;
+		port_len = end - port;
 	}
 
 	/* A pattern's port *must* match if it's specified */

@@ -1,6 +1,15 @@
 # GitWave · 系统架构
 
-> **v0.9.3 历史架构**。当前 GPUI 工作台直接调用共享 Rust 核心，参见 [原生构建说明](../../native-build.md)。
+## 当前架构
+
+- [GPUI 工作台](../../../src/main.rs)负责窗口、侧栏、History、Changes 和每个仓库的界面状态。界面在同一进程直接调用 [GitWave Core 的 Rust 用例](../../../crates/gitwave-core/src/application/mod.rs)。
+- Core 的 domain 定义 Workspace、仓库及 AI 设置。application 编排用例，infrastructure 负责 libgit2、SQLite、系统凭证库和网络调用。
+- [档案入口](../../../src/data.rs)打开工作区 SQLite 数据库。[界面偏好](../../../src/preferences.rs)单独保存布局和外观，支持从旧版导出的偏好中补齐缺失项。
+- Cargo 构建工作台和发行工具。运行环境、开发档案、稳定包和迁移步骤见[原生构建说明](../../native-build.md)。
+
+## v0.9.3 历史架构
+
+以下章节记录 WebView 迁移前的进程拓扑、IPC 和状态管理。
 
 ## 进程拓扑
 

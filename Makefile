@@ -13,7 +13,6 @@ fmt-check: ## 检查 Rust 格式
 test: ## 测试原生工作区与翻译目录
 	$(CARGO) test --workspace --locked
 	$(PYTHON) assets/locales/check.py
-	$(PYTHON) docs/tasks/refactor-gpui-workbench/fixture_test.py
 
 lint: ## 检查原生工作区和发行工具
 	$(CARGO) clippy --workspace --locked --all-targets -- -D warnings

@@ -1,9 +1,0 @@
-{
-  "remove_opens_confirmation": true,
-  "cancel_preserves_config_and_tracking_refs": true,
-  "remove_deletes_remote_config_and_tracking_ref": true,
-  "repositories_head_index_and_worktree_preserved": true,
-  "unrelated_remote_url_and_tracking_ref_preserved": true,
-  "lock_rejects_before_write_and_retry_succeeds": true,
-  "stable_database_unchanged": true
-}

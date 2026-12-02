@@ -29,7 +29,7 @@ This checks formatting with rustfmt, runs Clippy with warnings denied, tests the
 
 - [ ] Branch is `feature/<name>` or `fix/<name>` (not `main`)
 - [ ] Commit messages follow Conventional Commits
-- [ ] All pre-commit hooks pass locally
+- [ ] `make check` passes locally
 - [ ] All CI jobs pass on the PR
 - [ ] PR description references the proposal (`docs/pm/features/F<编号>.md`) or task (`docs/tasks/<任务名>/plan.md`)
 - [ ] At least one code-reviewer has approved

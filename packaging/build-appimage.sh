@@ -69,8 +69,6 @@ install_linux_files "$appdir" "$binary" "$repo_dir" "$script_dir"
 sed -e "s|/usr/bin/gitwave-gpui|$executable_path|" -e "s|--preview-profile|$profile_argument|" \
     "$script_dir/AppRun" > "$appdir/AppRun"
 chmod 755 "$appdir/AppRun"
-install -m644 -- "$script_dir/AppImage-Type2-LICENSE.txt" \
-    "$appdir/usr/share/doc/$package/AppImage-Type2-LICENSE.txt"
 sed -e '/^TryExec=/d' -e 's|^Exec=/usr/bin/|Exec=|' \
     "$script_dir/$desktop_id.desktop" > "$appdir/$desktop_id.desktop"
 desktop-file-validate "$appdir/$desktop_id.desktop"

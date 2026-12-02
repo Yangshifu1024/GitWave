@@ -629,16 +629,15 @@ fn undo_checkout_paths(
     }
     let mut any = false;
     for delta in changes.deltas() {
-        if let Some(path) = delta.old_file().path().or_else(|| delta.new_file().path()) {
-            if !protected_parents.contains(path)
-                && !path
-                    .ancestors()
-                    .any(|ancestor| protected.contains(ancestor))
-                && includes(path)
-            {
-                recover.path(path);
-                any = true;
-            }
+        if let Some(path) = delta.old_file().path().or_else(|| delta.new_file().path())
+            && !protected_parents.contains(path)
+            && !path
+                .ancestors()
+                .any(|ancestor| protected.contains(ancestor))
+            && includes(path)
+        {
+            recover.path(path);
+            any = true;
         }
     }
     if any {
@@ -825,10 +824,10 @@ fn checkout_block_with_pause(
         return Ok(Some(CheckoutBlock::Rebase));
     }
 
-    if let Some(local_ref) = local_ref {
-        if let Some(occupant) = occupied_worktree(repo, local_ref)? {
-            return Ok(Some(CheckoutBlock::Worktree(occupant)));
-        }
+    if let Some(local_ref) = local_ref
+        && let Some(occupant) = occupied_worktree(repo, local_ref)?
+    {
+        return Ok(Some(CheckoutBlock::Worktree(occupant)));
     }
 
     if repo.index()?.has_conflicts() {
