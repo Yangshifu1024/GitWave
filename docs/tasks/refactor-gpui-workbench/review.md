@@ -5207,3 +5207,9 @@ Linux 窄窗口回放可见 Stash 条目与 View，标题已显示成 `Detail…
 Linux GPUI 的 1160 × 760 截图中，原取样区域的右边界 x128 截掉 `GPUI Replay` 末尾。Linux 和 Windows 的 GPUI 回放把右边界移到 x160，仍要求读到完整工作区名，并核对 History 中的目标提交。新范围在当前 Linux 截图和历史 Windows 1024 × 768、1200 × 800 截图上均读到完整名称。当前 Windows 作业仍待复测。[旧运行的失败日志](https://github.com/Yangshifu1024/GitWave/actions/runs/46787488053/job/143166431559)
 
 Linux 双端通过 `GPUI Replay → Observatory → GPUI Replay` 的工作区名称和提交检查。GPUI 后续通过操作记录的鼠标打开、初次 Enter 保持和 Tab 后 Enter 关闭，随后停在 Space 重开检查，与 macOS 重跑暴露的检查点相同。Linux `make check` 通过。
+
+## 第七百五十七步 · 修复操作记录关闭后的键盘焦点
+
+在旧版 Linux 回放中，关闭动画结束后额外等待 350 ms，Space 仍无法重开。操作记录现在在关闭按钮具备焦点时直接调用 GPUI Kit 的关闭方法，使焦点在 Fade 退出期间回到底栏。标题获得焦点时，Enter 仍保留弹窗。
+
+未增加等待的 Linux 双端完整回放通过。GPUI 的操作记录经 Tab 后 Enter 关闭、Space 重开，再经 Esc 关闭和 Space 重开。History 双端到达 315 条记录后可返回顶部，Atlas 仓库和预览档案的前后校验通过。`make check`、GPUI 构建和 132 个 GPUI 测试通过。macOS 的同一键盘路径待托管复测。

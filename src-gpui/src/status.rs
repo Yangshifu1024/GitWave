@@ -5,7 +5,11 @@ use crate::{
 };
 use gitwave_core::infrastructure::git::remote::CancelFlag;
 use gpui_kit::{
-    component::{WindowExt, dialog::Dialog, tooltip::Tooltip},
+    component::{
+        WindowExt,
+        dialog::{Dialog, DialogButtonProps},
+        tooltip::Tooltip,
+    },
     prelude::*,
     *,
 };
@@ -437,10 +441,13 @@ fn history_dialog(
         .bg(rgb(crate::palette::elevated()))
         .border_color(rgb(crate::palette::border()))
         .close_button(false)
-        .button_props(
-            gpui_kit::component::dialog::DialogButtonProps::default()
-                .on_ok(move |_, window, _| close_focus.is_focused(window)),
-        )
+        .button_props(DialogButtonProps::default().on_ok(move |_, window, cx| {
+            if close_focus.is_focused(window) {
+                // Restore focus to the footer while the dialog fades out, as Esc does.
+                window.close_dialog(cx);
+            }
+            false
+        }))
         .title(header)
         .when(entries.is_empty(), |d| {
             d.child(
