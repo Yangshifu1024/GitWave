@@ -1,5 +1,5 @@
 {
-  "version": "1.0.2",
+  "version": "1.1.0",
   "updater": {
     "endpoints": [
       "https://github.com/Yangshifu1024/GitWave/releases/latest/download/latest.json"
