@@ -1141,7 +1141,12 @@ fn register_window_action<A: Action>(
 
 fn main() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
-    let target = args.next().unwrap_or_else(|| "--preview-profile".into());
+    let default_profile = if cfg!(feature = "stable-bundle") {
+        "--stable-profile"
+    } else {
+        "--preview-profile"
+    };
+    let target = args.next().unwrap_or_else(|| default_profile.into());
     anyhow::ensure!(
         args.next().is_none(),
         "Expected one Workspace database path, --preview-profile, or --stable-profile"

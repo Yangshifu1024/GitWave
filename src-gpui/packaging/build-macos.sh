@@ -2,8 +2,13 @@
 set -euo pipefail
 umask 022
 
+profile=preview
+if [[ ${1:-} == --stable ]]; then
+    profile=stable
+    shift
+fi
 if [[ $# != 2 || $(uname -s) != Darwin ]]; then
-    echo "Usage on macOS: $0 PATH_TO_GITWAVE_GPUI OUTPUT_DIRECTORY" >&2
+    echo "Usage on macOS: $0 [--stable] PATH_TO_GITWAVE_GPUI OUTPUT_DIRECTORY" >&2
     exit 2
 fi
 
@@ -22,19 +27,24 @@ output=$(realpath "$2")
 work=$(mktemp -d "${TMPDIR:-/tmp}/gitwave-macos-package.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 install_preview_licenses "$work/licenses" "$repo_dir" "$script_dir"
+if [[ $profile == stable ]]; then
+    install -m755 "$binary" "$work/gitwave"
+    binary="$work/gitwave"
+fi
 
-python3 - "$binary" "$output" "$repo_dir" "$work" "$version" <<'PYTHON'
+python3 - "$binary" "$output" "$repo_dir" "$work" "$version" "$profile" <<'PYTHON'
 import json
 import os
 import sys
 from pathlib import Path
 
 binary, output, repo, work = map(Path, sys.argv[1:5])
+stable = sys.argv[6] == "stable"
 config = {
-    "name": "gitwave-gpui-preview",
-    "productName": "GitWave GPUI Preview",
+    "name": "gitwave" if stable else "gitwave-gpui-preview",
+    "productName": "GitWave" if stable else "GitWave GPUI Preview",
     "version": sys.argv[5],
-    "identifier": "desktop.gitwave.work.gpui-preview",
+    "identifier": "desktop.gitwave.work" if stable else "desktop.gitwave.work.gpui-preview",
     "formats": ["app", "dmg"],
     "targetTriple": "aarch64-apple-darwin",
     "outDir": str(output),

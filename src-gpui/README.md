@@ -27,7 +27,7 @@ C1 的兼容性回放可在隔离账号或测试数据目录运行以下命令�
 cargo +stable run --locked --manifest-path src-gpui/Cargo.toml -- --stable-profile
 ```
 
-### macOS Apple Silicon 预览包
+### macOS Apple Silicon 安装包
 
 在 macOS 上从仓库根目录构建 `.app` 和 `.dmg`。需要 Xcode Command Line Tools、Python 3 和 Rust stable。
 
@@ -41,6 +41,15 @@ bash src-gpui/packaging/build-macos.sh \
 ```
 
 从 Finder 打开 **GitWave GPUI Preview.app** 会使用独立预览档案。`GPUI macOS packaging` 工作流提供签名公证后的 `.app.zip` 和 `.dmg` 候选。本地命令可用于构建开发包。
+
+稳定安装包使用以下命令。从 Finder 打开 **GitWave.app** 时默认使用原版稳定档案。
+
+```sh
+cargo +stable build --release --locked --manifest-path src-gpui/Cargo.toml \
+  --target aarch64-apple-darwin --features stable-bundle
+bash src-gpui/packaging/build-macos.sh --stable \
+  src-gpui/target/aarch64-apple-darwin/release/gitwave-gpui src-gpui/target/package/stable
+```
 
 ### Windows x64 预览安装包
 

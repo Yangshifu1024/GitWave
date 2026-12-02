@@ -8,6 +8,7 @@ license = "MIT"
 
 [features]
 macos-preview-bundle = []
+stable-bundle = []
 windows-preview-bundle = []
 
 [patch.crates-io]

@@ -5323,3 +5323,9 @@ Linux X11 用 Tauri 测试备份预置工作区和设置，并在隔离目录放
 在 Debian 13 amd64 用 `rpmbuild` 生成 `GitWave-0.12.2-1.x86_64.rpm`。与官方 Tauri v0.12.2 包核对，名称、版本、发行号和架构均为 `git-wave 0.12.2 1 x86_64`，继续使用 `gitwave` 命令与 `GitWave.desktop`。包内容摘要检查通过。从解包目录运行启动器，X11 窗口正常打开，稳定 SQLite 通过 `quick_check`，未创建预览档案。[原版发行](https://github.com/Yangshifu1024/GitWave/releases/tag/v0.12.2)
 
 Ubuntu CI 已接入 RPM 构建、解包启动和候选归档。当前执行环境禁止 RPM 安装事务所需的 `chroot`，RPM 覆盖安装、回退和发行版依赖解析仍待验证。
+
+## 第七百七十三步 · 接入 macOS 稳定档案安装包
+
+Apple Silicon 稳定候选编译时启用 `stable-bundle`，将 Finder 启动指向 `GitWave/state.db`。与官方 v0.12.2 的 Info.plist 核对，沿用 `GitWave.app`、`desktop.gitwave.work` 和 `gitwave`。本地脚本检查覆盖稳定和预览两组 cargo-packager 配置。
+
+macOS CI 分别构建稳定和预览候选并执行签名、公证和归档校验。稳定候选使用原有的 DMG 和更新归档文件名，签名验证以 `darwin-aarch64` 标识归档。托管签名和公证结果由工作流提供，Finder 启动、兼容和升级回退留待实机验收。
