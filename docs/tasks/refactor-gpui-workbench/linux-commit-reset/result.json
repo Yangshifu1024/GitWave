@@ -1,0 +1,91 @@
+{
+  "ordinary": {
+    "preview_unchanged": true,
+    "initial_enter_and_escape_preserve_refs_index_and_files": true,
+    "main_reset_target": "9f361486d3e5ad76d710f458d538396ec041c0df",
+    "index_matches_target_tree": true,
+    "untracked_bytes_preserved": true,
+    "reflog": "reset: moving to 9f361486d3e5ad76d710f458d538396ec041c0df"
+  },
+  "detached": {
+    "preview_unchanged": true,
+    "detached_reset_disabled": true
+  },
+  "merge": {
+    "preview_unchanged": true,
+    "merge_head_and_changes_preserved": true
+  },
+  "stale": {
+    "preview_unchanged": true,
+    "confirm_rejects_same_length_edit": true,
+    "stale_confirmation_dismissed": true,
+    "both_repos_and_index_preserved": true
+  },
+  "keyboard": {
+    "preview_unchanged": true,
+    "keyboard_cancel_preserved_bytes": true,
+    "reset_requires_focused_confirmation": true
+  },
+  "repo_switch": {
+    "preview_unchanged": true,
+    "reset_cancelled_when_switching_repo": true,
+    "focus_stays_in_beacon": true
+  },
+  "pixel_bounds_inclusive": {
+    "tauri": {
+      "dialog": [
+        361,
+        305,
+        838,
+        494
+      ],
+      "confirm": [
+        524,
+        451,
+        822,
+        478
+      ],
+      "cancel_hover": [
+        378,
+        452,
+        514,
+        477
+      ],
+      "cancel_sample_rgb": [
+        232,
+        232,
+        232
+      ]
+    },
+    "gpui": {
+      "dialog": [
+        361,
+        305,
+        838,
+        494
+      ],
+      "confirm": [
+        524,
+        451,
+        822,
+        478
+      ],
+      "cancel_hover": [
+        378,
+        452,
+        514,
+        477
+      ],
+      "cancel_sample_rgb": [
+        232,
+        232,
+        232
+      ]
+    }
+  },
+  "regressions": {
+    "history_checkout_keyboard": true,
+    "history_and_branch_clipboard": true,
+    "file_context": true
+  }
+}

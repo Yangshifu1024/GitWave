@@ -1,0 +1,112 @@
+{
+  "desktop": "Linux X11 96 dpi, Native Blue light",
+  "tauri_version": "0.12.2",
+  "locale": {
+    "en": {
+      "tauri": {
+        "position": {
+          "trigger_changed_extent_x": [
+            8,
+            47
+          ],
+          "first_fill_x_at_y60": 13
+        },
+        "fill_x_range": [
+          13,
+          190
+        ],
+        "fill_y_range": [
+          40,
+          220
+        ],
+        "separator_y": [
+          168
+        ],
+        "shortcut_hint": "ctrl+,"
+      },
+      "gpui": {
+        "position": {
+          "trigger_changed_extent_x": [
+            9,
+            48
+          ],
+          "first_fill_x_at_y60": 13
+        },
+        "fill_x_range": [
+          13,
+          192
+        ],
+        "fill_y_range": [
+          40,
+          217
+        ],
+        "separator_y": [
+          167
+        ],
+        "shortcut_hint": "ctrl+,"
+      }
+    },
+    "zh-CN": {
+      "tauri": {
+        "position": {
+          "trigger_changed_extent_x": [
+            8,
+            51
+          ],
+          "first_fill_x_at_y60": 13
+        },
+        "fill_x_range": [
+          13,
+          190
+        ],
+        "fill_y_range": [
+          40,
+          220
+        ],
+        "separator_y": [
+          168
+        ],
+        "shortcut_hint": "ctrl+,"
+      },
+      "gpui": {
+        "position": {
+          "trigger_changed_extent_x": [
+            9,
+            52
+          ],
+          "first_fill_x_at_y60": 13
+        },
+        "fill_x_range": [
+          13,
+          190
+        ],
+        "fill_y_range": [
+          40,
+          217
+        ],
+        "separator_y": [
+          167
+        ],
+        "shortcut_hint": "ctrl+,"
+      }
+    }
+  },
+  "file_and_workspace_replay": {
+    "tauri": {
+      "file_about_opened_from_menu": true,
+      "settings_opened_from_file_menu": true,
+      "disabled_without_workspace": true,
+      "directly_opens_ai_for_each_selected_workspace": true,
+      "general_settings_shortcut_still_opens_general": true,
+      "workspace_settings_unchanged_without_save": true
+    },
+    "gpui": {
+      "file_about_opened_from_menu": true,
+      "settings_opened_from_file_menu": true,
+      "disabled_without_workspace": true,
+      "directly_opens_ai_for_each_selected_workspace": true,
+      "general_settings_shortcut_still_opens_general": true,
+      "workspace_settings_unchanged_without_save": true
+    }
+  }
+}

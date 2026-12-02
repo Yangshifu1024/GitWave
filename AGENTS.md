@@ -26,7 +26,7 @@ Read in this order:
 
 ## PM / engineering boundary
 
-Technology choices (Tauri / SwiftUI / Electron, …) are engineering decisions and **out of PM scope**. Engineering teams write architecture docs based on the user-perceivable constraints PM provides (performance, platforms, privacy, …). PM does not output tech choices; engineering does not output principles.
+Technology choices are engineering decisions and **out of PM scope**. Engineering teams write architecture docs based on the user-perceivable constraints PM provides (performance, platforms, privacy, …). PM does not output tech choices; engineering does not output principles.
 
 ## Tech docs ownership (`docs/tech/` vs `docs/tasks/`)
 
@@ -80,10 +80,10 @@ Use **Squash and merge** for every PR into `main`. Write the squash commit messa
 Before delivering a task (commit / push / PR), run the CI-equivalent checks and make them pass:
 
 ```bash
-make check   # fmt-check (prettier + cargo fmt) + lint (eslint + clippy + typecheck) + all tests
+make check   # Rust formatting, Clippy, tests, and translation checks
 ```
 
-Or individually — frontend: `pnpm format:check` · `pnpm lint` · `pnpm typecheck` · `pnpm test`; backend: `cargo fmt -- --check` · `cargo clippy --all-targets -- -D warnings` · `cargo test --all-targets`. CI runs the same gates on all three platforms — a red formatting/lint check on the PR means this step was skipped.
+Use `make fmt-check`, `make lint`, and `make test` for the individual native gates. CI checks the Rust workspace and translation catalog.
 
 ## Documentation maintenance
 
@@ -94,7 +94,7 @@ A user-visible change is not done while its docs still describe the old behaviou
 - **`site/index.html`** — the hero version badge and the feature cards
 - **`.agents/skills/gitwave-release/SKILL.md`** — the sync points registered for the release skill
 
-Nothing automated will catch a stale doc: Markdown is outside Prettier (`.prettierignore` excludes `*.md`) and the lint / test workflows skip `site/**`, `docs/**` and `**.md` changes. Verify by hand.
+Nothing automated will catch a stale doc: Documentation is reviewed by hand. Verify by hand.
 
 ## Specialized agents
 
@@ -140,7 +140,7 @@ Trigger: development done, new code awaiting merge
 
 ## Specialized skills
 
-- **gitwave-release** (`/gitwave-release`): version bump and release synchronization (the 4 hardcoded version spots, README status, the site pages) — use it whenever bumping a version, cutting a release, or syncing README / site content
+- **gitwave-release** (`/gitwave-release`): version bump and release synchronization (`release.json`, README status, and site pages) — use it whenever bumping a version, cutting a release, or syncing README / site content
 
 ## Terminology
 

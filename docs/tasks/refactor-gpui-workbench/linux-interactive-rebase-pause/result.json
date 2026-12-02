@@ -1,0 +1,23 @@
+{
+  "baseline": "a9a71f62a3b30109906841fffe7035805f593e0b",
+  "window_px": [
+    1200,
+    920
+  ],
+  "scale": 1,
+  "continue": {
+    "paused_after": "Add maple fixture",
+    "remaining": "Add poplar fixture",
+    "staged_changes_amended": true,
+    "paused_file_removed_after_continue": true
+  },
+  "discard": {
+    "discard_restores_pre_rebase_git_state": true
+  },
+  "squash": {
+    "reports_non_fast_forward_commit_error": true,
+    "branch_already_moved": true,
+    "pause_file_exists": true,
+    "head_subject": "Add maple fixture"
+  }
+}

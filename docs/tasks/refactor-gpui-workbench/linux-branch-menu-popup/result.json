@@ -1,0 +1,150 @@
+{
+  "desktop": "Linux X11 96 dpi, Native Blue light",
+  "tauri_version": "0.12.2",
+  "locale": {
+    "en": {
+      "tauri": {
+        "fill_x_range": [
+          218,
+          470
+        ],
+        "fill_y_range": [
+          40,
+          247
+        ],
+        "row_icon_y_ranges": [
+          [
+            62,
+            73
+          ],
+          [
+            101,
+            110
+          ],
+          [
+            139,
+            148
+          ],
+          [
+            176,
+            187
+          ],
+          [
+            214,
+            225
+          ]
+        ]
+      },
+      "gpui": {
+        "fill_x_range": [
+          218,
+          478
+        ],
+        "fill_y_range": [
+          40,
+          247
+        ],
+        "row_icon_y_ranges": [
+          [
+            62,
+            73
+          ],
+          [
+            101,
+            110
+          ],
+          [
+            139,
+            148
+          ],
+          [
+            176,
+            187
+          ],
+          [
+            214,
+            225
+          ]
+        ]
+      }
+    },
+    "zh-CN": {
+      "tauri": {
+        "fill_x_range": [
+          159,
+          366
+        ],
+        "fill_y_range": [
+          40,
+          247
+        ],
+        "row_icon_y_ranges": [
+          [
+            62,
+            73
+          ],
+          [
+            101,
+            110
+          ],
+          [
+            139,
+            148
+          ],
+          [
+            176,
+            187
+          ],
+          [
+            214,
+            225
+          ]
+        ]
+      },
+      "gpui": {
+        "fill_x_range": [
+          159,
+          367
+        ],
+        "fill_y_range": [
+          40,
+          247
+        ],
+        "row_icon_y_ranges": [
+          [
+            62,
+            73
+          ],
+          [
+            101,
+            110
+          ],
+          [
+            139,
+            148
+          ],
+          [
+            176,
+            187
+          ],
+          [
+            214,
+            225
+          ]
+        ]
+      }
+    }
+  },
+  "branch_replay": {
+    "tauri": {
+      "detached_head_blocks_all_five_branch_menu_entries": true,
+      "attached_head_opens_local_pr_prompt_preview": true,
+      "refs_heads_and_workspace_settings_unchanged": true
+    },
+    "gpui": {
+      "detached_head_blocks_all_five_branch_menu_entries": true,
+      "attached_head_opens_local_pr_prompt_preview": true,
+      "refs_heads_and_workspace_settings_unchanged": true
+    }
+  }
+}

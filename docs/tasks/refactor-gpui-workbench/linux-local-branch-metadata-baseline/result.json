@@ -1,0 +1,30 @@
+{
+  "baseline": "v0.12.2",
+  "preview_unchanged": true,
+  "escape_keeps_old_name": true,
+  "duplicate_name_inline_error_keeps_refs": true,
+  "rename_preserves_commit_and_upstream": true,
+  "set_and_clear_upstream": true,
+  "atlas_head_and_index_unchanged": true,
+  "beacon_refs_and_worktree_status_unchanged": true,
+  "system": "Linux-6.18.57-x86_64-with-glibc2.41",
+  "locale": "C.UTF-8",
+  "viewport": [
+    1200,
+    800
+  ],
+  "dpi": 96,
+  "original_name": "feature/localize",
+  "renamed_to": "feature/relabeled",
+  "tracking_options": [
+    "No upstream",
+    "origin/main",
+    "origin/team/topic"
+  ],
+  "selected_upstream": "origin/team/topic",
+  "initial_enter": {
+    "rename_same_name_shows_inline_duplicate": true,
+    "tracking_keeps_dialog_open": true,
+    "head_index_and_refs_unchanged": true
+  }
+}

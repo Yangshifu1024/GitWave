@@ -1,0 +1,72 @@
+{
+  "baseline": "a9a71f62a3b30109906841fffe7035805f593e0b",
+  "version": "0.12.2",
+  "platform": "Linux X11",
+  "viewport": [
+    1200,
+    800
+  ],
+  "cases": {
+    "cherry": {
+      "symbolic_head": "refs/heads/rewrite-alias",
+      "terminal_branch": "refs/heads/main",
+      "ref_logs": {
+        "HEAD": [
+          "6e7ff49a4dc764d6b0a44f3c82071a4b4a982032\tcommit: Pick shoreline fixture",
+          "0cfeb0a65f2379cf30aa44d529ff48cb0c0a4139\tcommit: Pick treeline fixture"
+        ],
+        "refs/heads/main": [
+          "6e7ff49a4dc764d6b0a44f3c82071a4b4a982032\tcommit: Pick shoreline fixture",
+          "0cfeb0a65f2379cf30aa44d529ff48cb0c0a4139\tcommit: Pick treeline fixture"
+        ],
+        "refs/heads/rewrite-alias": [
+          "b59c34ff50588753c15fc75a31ed9d8594069fff\t"
+        ]
+      },
+      "preview_unchanged": true,
+      "initial_enter_and_escape_preserved_state": true,
+      "selected_source_oids": {
+        "treeline": "7dfb1f67c51153bc01947abe4d3206c71e37b3c9",
+        "shoreline": "f32a3027941942d1086208c21d3b083becb5b41f"
+      },
+      "original_author_preserved": true,
+      "applied_parent_chain": [
+        "b59c34ff50588753c15fc75a31ed9d8594069fff",
+        "0cfeb0a65f2379cf30aa44d529ff48cb0c0a4139",
+        "6e7ff49a4dc764d6b0a44f3c82071a4b4a982032"
+      ]
+    },
+    "revert": {
+      "symbolic_head": "refs/heads/rewrite-alias",
+      "terminal_branch": "refs/heads/main",
+      "ref_logs": {
+        "HEAD": [
+          "abd7073760b0ba477c2475fe4a50d21fffbf5197\tcommit: Revert \"Pick shoreline fixture\"",
+          "656da6835bb742857797e8e62ce57ccc75463519\tcommit: Revert \"Pick treeline fixture\""
+        ],
+        "refs/heads/main": [
+          "abd7073760b0ba477c2475fe4a50d21fffbf5197\tcommit: Revert \"Pick shoreline fixture\"",
+          "656da6835bb742857797e8e62ce57ccc75463519\tcommit: Revert \"Pick treeline fixture\""
+        ],
+        "refs/heads/rewrite-alias": [
+          "f32a3027941942d1086208c21d3b083becb5b41f\t"
+        ]
+      },
+      "preview_unchanged": true,
+      "initial_enter_and_escape_preserved_state": true,
+      "selected_source_oids": {
+        "treeline": "7dfb1f67c51153bc01947abe4d3206c71e37b3c9",
+        "shoreline": "f32a3027941942d1086208c21d3b083becb5b41f"
+      },
+      "revert_uses_configured_author_and_source_trailers": true,
+      "other_refs_and_beacon_unchanged": true,
+      "clean_index_matches_tree": true,
+      "no_revert_state": true,
+      "applied_parent_chain": [
+        "f32a3027941942d1086208c21d3b083becb5b41f",
+        "656da6835bb742857797e8e62ce57ccc75463519",
+        "abd7073760b0ba477c2475fe4a50d21fffbf5197"
+      ]
+    }
+  }
+}

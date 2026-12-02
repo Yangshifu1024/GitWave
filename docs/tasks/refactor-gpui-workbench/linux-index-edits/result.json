@@ -1,0 +1,482 @@
+{
+  "baseline": "v0.12.2",
+  "system": "Linux X11 at 1200 \u00d7 800",
+  "preview_catalog": {
+    "main_file": "16152aa8ed13e248f4db7d0410399379922bb2201a146d1f0a91744eb8f89f89",
+    "visible_contents": "819e5333b0be14950fb6a8917db419f4f8c310ae574cb27465a7e57b9d0b3b07"
+  },
+  "preview_catalog_unchanged": true,
+  "beacon_clean": true,
+  "steps": {
+    "tauri": {
+      "initial": {
+        "index": [
+          "README.md"
+        ],
+        "status": [
+          "M  README.md",
+          " M docs/checklist.txt",
+          "?? notes.txt"
+        ],
+        "index_blobs": {
+          "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+          "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+          "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+          "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+        },
+        "working_files": {
+          "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+          "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358",
+          "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1"
+        }
+      },
+      "row-unstage": {
+        "index": [],
+        "status": [
+          " M README.md",
+          " M docs/checklist.txt",
+          "?? notes.txt"
+        ],
+        "index_blobs": {
+          "README.md": "82532fcdd8281849050f561c16cc60dd0865d9ec",
+          "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+          "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+          "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+        },
+        "working_files": {
+          "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+          "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358",
+          "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1"
+        }
+      },
+      "selection-stage": {
+        "index": [
+          "docs/checklist.txt",
+          "notes.txt"
+        ],
+        "status": [
+          " M README.md",
+          "M  docs/checklist.txt",
+          "A  notes.txt"
+        ],
+        "index_blobs": {
+          "README.md": "82532fcdd8281849050f561c16cc60dd0865d9ec",
+          "docs/checklist.txt": "f5cbbfcc53d178f150a4c914a3637bdd3b834dbb",
+          "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+          "notes.txt": "32cdaa6220c3c3f40e5a5732a22da19b638a0e21",
+          "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+        },
+        "working_files": {
+          "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+          "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358",
+          "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1"
+        }
+      },
+      "row-stage": {
+        "index": [
+          "README.md",
+          "docs/checklist.txt",
+          "notes.txt"
+        ],
+        "status": [
+          "M  README.md",
+          "M  docs/checklist.txt",
+          "A  notes.txt"
+        ],
+        "index_blobs": {
+          "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+          "docs/checklist.txt": "f5cbbfcc53d178f150a4c914a3637bdd3b834dbb",
+          "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+          "notes.txt": "32cdaa6220c3c3f40e5a5732a22da19b638a0e21",
+          "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+        },
+        "working_files": {
+          "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+          "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358",
+          "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1"
+        }
+      },
+      "selection-unstage": {
+        "index": [
+          "README.md"
+        ],
+        "status": [
+          "M  README.md",
+          " M docs/checklist.txt",
+          "?? notes.txt"
+        ],
+        "index_blobs": {
+          "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+          "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+          "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+          "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+        },
+        "working_files": {
+          "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+          "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358",
+          "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1"
+        }
+      },
+      "stage-all": {
+        "index": [
+          "README.md",
+          "docs/checklist.txt",
+          "notes.txt"
+        ],
+        "status": [
+          "M  README.md",
+          "M  docs/checklist.txt",
+          "A  notes.txt"
+        ],
+        "index_blobs": {
+          "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+          "docs/checklist.txt": "f5cbbfcc53d178f150a4c914a3637bdd3b834dbb",
+          "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+          "notes.txt": "32cdaa6220c3c3f40e5a5732a22da19b638a0e21",
+          "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+        },
+        "working_files": {
+          "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+          "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358",
+          "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1"
+        }
+      },
+      "unstage-all": {
+        "index": [],
+        "status": [
+          " M README.md",
+          " M docs/checklist.txt",
+          "?? notes.txt"
+        ],
+        "index_blobs": {
+          "README.md": "82532fcdd8281849050f561c16cc60dd0865d9ec",
+          "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+          "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+          "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+        },
+        "working_files": {
+          "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+          "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358",
+          "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1"
+        }
+      },
+      "restored": {
+        "index": [
+          "README.md"
+        ],
+        "status": [
+          "M  README.md",
+          " M docs/checklist.txt",
+          "?? notes.txt"
+        ],
+        "index_blobs": {
+          "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+          "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+          "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+          "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+        },
+        "working_files": {
+          "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+          "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358",
+          "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1"
+        }
+      },
+      "operations": "operation history\n\n4:16:12 pm\n\natlas\n\nstage succeeded\n\n4:16:11 pm\n\natlas\n\nunstage succeeded\n\n4:16:11 pm\n\natlas\n\nstage succeeded\n\n4:16:10 pm\n\natlas\n\nunstage succeeded\n\n4:16:09 pm\n\natlas\n\nstage succeeded\n\n4:16:08 pm\n\natlas\n\nstage succeeded\n\n4:16:06 pm\n\natlas\n\nunstage succeeded",
+      "retry": {
+        "index": [
+          "README.md",
+          "notes.txt"
+        ],
+        "status": [
+          "M  README.md",
+          " M docs/checklist.txt",
+          "A  notes.txt"
+        ],
+        "index_blobs": {
+          "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+          "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+          "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+          "notes.txt": "32cdaa6220c3c3f40e5a5732a22da19b638a0e21",
+          "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+        },
+        "working_files": {
+          "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+          "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358",
+          "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1"
+        }
+      },
+      "retry-restored": {
+        "index": [
+          "README.md"
+        ],
+        "status": [
+          "M  README.md",
+          " M docs/checklist.txt",
+          "?? notes.txt"
+        ],
+        "index_blobs": {
+          "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+          "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+          "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+          "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+        },
+        "working_files": {
+          "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+          "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358",
+          "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1"
+        }
+      },
+      "lock_error": "error\n\ngit operation failed: the index is locked; this might be due to a\n\nconcurrent or crashed process; class=index (10); code=locked\n\n(-14)",
+      "failure_and_retry_log": "operation history\n\n4:16:22 pm\n\natlas\n\nunstage succeeded\n\n4:16:21 pm\n\natlas\n\nstage succeeded\n\n4:16:15 pm\n\natlas\n\nstage failed\n\n4:16:12 pm\n\natlas\n\nstage succeeded\n\n4:16:11 pm\n\natlas\n\nunstage succeeded\n\n4:16:11 pm\n\natlas\n\nstage succeeded\n\n4:16:10 pm\n\natlas\n\nunstage succeeded\n\n4:16:09 pm\n\natlas\n\nstage succeeded\n\n4:16:08 pm\n\natlas\n\nstage succeeded\n\n4:16:06 pm\n\natlas\n\nunstage succeeded",
+      "restored_atlas": {
+        "head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+        "branch": "main",
+        "count": 315,
+        "refs": "6d3824997d80639be3eff00ecfcaefbf821640000f80e5d7eba4d616e9fc6f47",
+        "index_entries": "290aae87201d60aa46e0d4b72fe218bf80c9cb89cd7cfbda76541e5927c587f7",
+        "unstaged_diff": "12a3eb186ff2c365a592c322ea152595cbb8b530ef98e8dc80f76748f27d2e91",
+        "worktree_status": "800f2807f0e2c688ab178471254ee47292d08b5bba9de2009e461545eb3fc97d",
+        "untracked_note": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+      },
+      "error_keyboard": [
+        "root Enter leaves dialog open",
+        "Tab then Enter closes dialog"
+      ]
+    },
+    "gpui": {
+      "initial": {
+        "index": [
+          "README.md"
+        ],
+        "status": [
+          "M  README.md",
+          " M docs/checklist.txt",
+          "?? notes.txt"
+        ],
+        "index_blobs": {
+          "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+          "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+          "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+          "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+        },
+        "working_files": {
+          "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+          "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358",
+          "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1"
+        }
+      },
+      "row-unstage": {
+        "index": [],
+        "status": [
+          " M README.md",
+          " M docs/checklist.txt",
+          "?? notes.txt"
+        ],
+        "index_blobs": {
+          "README.md": "82532fcdd8281849050f561c16cc60dd0865d9ec",
+          "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+          "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+          "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+        },
+        "working_files": {
+          "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+          "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358",
+          "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1"
+        }
+      },
+      "selection-stage": {
+        "index": [
+          "docs/checklist.txt",
+          "notes.txt"
+        ],
+        "status": [
+          " M README.md",
+          "M  docs/checklist.txt",
+          "A  notes.txt"
+        ],
+        "index_blobs": {
+          "README.md": "82532fcdd8281849050f561c16cc60dd0865d9ec",
+          "docs/checklist.txt": "f5cbbfcc53d178f150a4c914a3637bdd3b834dbb",
+          "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+          "notes.txt": "32cdaa6220c3c3f40e5a5732a22da19b638a0e21",
+          "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+        },
+        "working_files": {
+          "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+          "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358",
+          "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1"
+        }
+      },
+      "row-stage": {
+        "index": [
+          "README.md",
+          "docs/checklist.txt",
+          "notes.txt"
+        ],
+        "status": [
+          "M  README.md",
+          "M  docs/checklist.txt",
+          "A  notes.txt"
+        ],
+        "index_blobs": {
+          "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+          "docs/checklist.txt": "f5cbbfcc53d178f150a4c914a3637bdd3b834dbb",
+          "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+          "notes.txt": "32cdaa6220c3c3f40e5a5732a22da19b638a0e21",
+          "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+        },
+        "working_files": {
+          "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+          "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358",
+          "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1"
+        }
+      },
+      "selection-unstage": {
+        "index": [
+          "README.md"
+        ],
+        "status": [
+          "M  README.md",
+          " M docs/checklist.txt",
+          "?? notes.txt"
+        ],
+        "index_blobs": {
+          "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+          "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+          "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+          "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+        },
+        "working_files": {
+          "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+          "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358",
+          "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1"
+        }
+      },
+      "stage-all": {
+        "index": [
+          "README.md",
+          "docs/checklist.txt",
+          "notes.txt"
+        ],
+        "status": [
+          "M  README.md",
+          "M  docs/checklist.txt",
+          "A  notes.txt"
+        ],
+        "index_blobs": {
+          "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+          "docs/checklist.txt": "f5cbbfcc53d178f150a4c914a3637bdd3b834dbb",
+          "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+          "notes.txt": "32cdaa6220c3c3f40e5a5732a22da19b638a0e21",
+          "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+        },
+        "working_files": {
+          "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+          "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358",
+          "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1"
+        }
+      },
+      "unstage-all": {
+        "index": [],
+        "status": [
+          " M README.md",
+          " M docs/checklist.txt",
+          "?? notes.txt"
+        ],
+        "index_blobs": {
+          "README.md": "82532fcdd8281849050f561c16cc60dd0865d9ec",
+          "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+          "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+          "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+        },
+        "working_files": {
+          "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+          "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358",
+          "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1"
+        }
+      },
+      "restored": {
+        "index": [
+          "README.md"
+        ],
+        "status": [
+          "M  README.md",
+          " M docs/checklist.txt",
+          "?? notes.txt"
+        ],
+        "index_blobs": {
+          "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+          "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+          "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+          "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+        },
+        "working_files": {
+          "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+          "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358",
+          "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1"
+        }
+      },
+      "operations": "operation history\n\n4:16:34 pm\n\natlas\n\nstage succeeded\n\n4:16:34 pm\n\natlas\n\nunstage succeeded\n\n4:16:33 pm\n\natlas\n\nstage succeeded\n\n4:16:32 pm\n\natlas\n\nunstage succeeded\n\n4:16:31 pm\n\natlas\n\nstage succeeded\n\n4:16:30 pm\n\natlas\n\nstage succeeded\n\n4:16:29 pm\n\natlas\n\nunstage succeeded",
+      "retry": {
+        "index": [
+          "README.md",
+          "notes.txt"
+        ],
+        "status": [
+          "M  README.md",
+          " M docs/checklist.txt",
+          "A  notes.txt"
+        ],
+        "index_blobs": {
+          "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+          "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+          "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+          "notes.txt": "32cdaa6220c3c3f40e5a5732a22da19b638a0e21",
+          "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+        },
+        "working_files": {
+          "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+          "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358",
+          "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1"
+        }
+      },
+      "retry-restored": {
+        "index": [
+          "README.md"
+        ],
+        "status": [
+          "M  README.md",
+          " M docs/checklist.txt",
+          "?? notes.txt"
+        ],
+        "index_blobs": {
+          "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+          "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+          "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+          "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+        },
+        "working_files": {
+          "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+          "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358",
+          "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1"
+        }
+      },
+      "lock_error": "error\n\ngit operation failed: the index is locked; this might be due to\n\na concurrent or crashed process; class=index (10);\n\ncode=locked (-14)",
+      "failure_and_retry_log": "operation history\n\n4:16:43 pm\n\natlas\n\nunstage succeeded\n\n4:16:42 pm\n\natlas\n\nstage succeeded\n\n4:16:37 pm\n\natlas\n\nstage failed\n\n4:16:34 pm\n\natlas\n\nstage succeeded\n\n4:16:34 pm\n\natlas\n\nunstage succeeded\n\n4:16:33 pm\n\natlas\n\nstage succeeded\n\n4:16:32 pm\n\natlas\n\nunstage succeeded\n\n4:16:31 pm\n\natlas\n\nstage succeeded\n\n4:16:30 pm\n\natlas\n\nstage succeeded\n\n4:16:29 pm\n\natlas\n\nunstage succeeded",
+      "restored_atlas": {
+        "head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+        "branch": "main",
+        "count": 315,
+        "refs": "6d3824997d80639be3eff00ecfcaefbf821640000f80e5d7eba4d616e9fc6f47",
+        "index_entries": "290aae87201d60aa46e0d4b72fe218bf80c9cb89cd7cfbda76541e5927c587f7",
+        "unstaged_diff": "12a3eb186ff2c365a592c322ea152595cbb8b530ef98e8dc80f76748f27d2e91",
+        "worktree_status": "800f2807f0e2c688ab178471254ee47292d08b5bba9de2009e461545eb3fc97d",
+        "untracked_note": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+      },
+      "error_keyboard": [
+        "root Enter leaves dialog open",
+        "Tab then Enter closes dialog"
+      ]
+    }
+  }
+}

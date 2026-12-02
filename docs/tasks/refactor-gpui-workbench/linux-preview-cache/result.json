@@ -1,0 +1,178 @@
+{
+  "commit": "bb51d014",
+  "executable_sha256": "014ad85deef6719ebf62000fcb93ad4b3bf4f0242ce307423c4247a704d360a1",
+  "environment": "Debian 13 amd64 / Xvfb / Mesa software Vulkan",
+  "preview_argument": "--preview-profile",
+  "cache_location": "Mesa defaults under the disposable XDG_CACHE_HOME",
+  "sqlite_quick_check": "ok on every trial",
+  "stable_profile_absent_after_startup": true,
+  "git_fixture_unchanged": true,
+  "fixture_head": "cd3f5f6cf264045049b32f68c077049c18f8313f",
+  "commits": 10000,
+  "trials": [
+    {
+      "new_profile": {
+        "first_rows_ms": 610.3,
+        "mesa_bytes_before": {
+          "mesa_shader_cache": 0,
+          "mesa_shader_cache_db": 1389821
+        },
+        "mesa_bytes_after": {
+          "mesa_shader_cache": 0,
+          "mesa_shader_cache_db": 1413220
+        }
+      },
+      "retained_cache": {
+        "first_rows_ms": 200.7,
+        "mesa_bytes_before": {
+          "mesa_shader_cache": 0,
+          "mesa_shader_cache_db": 1413220
+        },
+        "mesa_bytes_after": {
+          "mesa_shader_cache": 0,
+          "mesa_shader_cache_db": 1413220
+        }
+      },
+      "deleted_shader_cache": {
+        "first_rows_ms": 664.7,
+        "mesa_bytes_before": {},
+        "mesa_bytes_after": {
+          "mesa_shader_cache": 0,
+          "mesa_shader_cache_db": 1413220
+        }
+      }
+    },
+    {
+      "new_profile": {
+        "first_rows_ms": 601.4,
+        "mesa_bytes_before": {
+          "mesa_shader_cache": 0,
+          "mesa_shader_cache_db": 1389821
+        },
+        "mesa_bytes_after": {
+          "mesa_shader_cache": 0,
+          "mesa_shader_cache_db": 1413220
+        }
+      },
+      "retained_cache": {
+        "first_rows_ms": 169.5,
+        "mesa_bytes_before": {
+          "mesa_shader_cache": 0,
+          "mesa_shader_cache_db": 1413220
+        },
+        "mesa_bytes_after": {
+          "mesa_shader_cache": 0,
+          "mesa_shader_cache_db": 1413220
+        }
+      },
+      "deleted_shader_cache": {
+        "first_rows_ms": 499.2,
+        "mesa_bytes_before": {},
+        "mesa_bytes_after": {
+          "mesa_shader_cache": 0,
+          "mesa_shader_cache_db": 1413220
+        }
+      }
+    },
+    {
+      "new_profile": {
+        "first_rows_ms": 548.5,
+        "mesa_bytes_before": {
+          "mesa_shader_cache": 0,
+          "mesa_shader_cache_db": 1389821
+        },
+        "mesa_bytes_after": {
+          "mesa_shader_cache": 0,
+          "mesa_shader_cache_db": 1413220
+        }
+      },
+      "retained_cache": {
+        "first_rows_ms": 373.3,
+        "mesa_bytes_before": {
+          "mesa_shader_cache": 0,
+          "mesa_shader_cache_db": 1413220
+        },
+        "mesa_bytes_after": {
+          "mesa_shader_cache": 0,
+          "mesa_shader_cache_db": 1413220
+        }
+      },
+      "deleted_shader_cache": {
+        "first_rows_ms": 578.3,
+        "mesa_bytes_before": {},
+        "mesa_bytes_after": {
+          "mesa_shader_cache": 0,
+          "mesa_shader_cache_db": 1413220
+        }
+      }
+    },
+    {
+      "new_profile": {
+        "first_rows_ms": 500.2,
+        "mesa_bytes_before": {
+          "mesa_shader_cache": 0,
+          "mesa_shader_cache_db": 1389821
+        },
+        "mesa_bytes_after": {
+          "mesa_shader_cache": 0,
+          "mesa_shader_cache_db": 1413220
+        }
+      },
+      "retained_cache": {
+        "first_rows_ms": 148.2,
+        "mesa_bytes_before": {
+          "mesa_shader_cache": 0,
+          "mesa_shader_cache_db": 1413220
+        },
+        "mesa_bytes_after": {
+          "mesa_shader_cache": 0,
+          "mesa_shader_cache_db": 1413220
+        }
+      },
+      "deleted_shader_cache": {
+        "first_rows_ms": 700.5,
+        "mesa_bytes_before": {},
+        "mesa_bytes_after": {
+          "mesa_shader_cache": 0,
+          "mesa_shader_cache_db": 1413220
+        }
+      }
+    }
+  ],
+  "medians_ms": {
+    "new_profile": 574.95,
+    "retained_cache": 185.1,
+    "deleted_shader_cache": 621.5
+  },
+  "cold_mesa_worker_probe": {
+    "fixture_head": "cd3f5f6cf264045049b32f68c077049c18f8313f",
+    "pairs": 4,
+    "both_viewports": [
+      1200,
+      800
+    ],
+    "whole_client_rgb_identical_pairs": 4,
+    "samples": {
+      "default": {
+        "history_first_rows_ms": [
+          588.5,
+          617.5,
+          596.9,
+          549.9
+        ],
+        "median_ms": 592.7,
+        "worker_threads_seen_per_process": 10
+      },
+      "lp_num_threads_2": {
+        "history_first_rows_ms": [
+          530.3,
+          542.8,
+          586.9,
+          561.2
+        ],
+        "median_ms": 552.0,
+        "worker_threads_seen_per_process": 4
+      }
+    }
+  }
+}

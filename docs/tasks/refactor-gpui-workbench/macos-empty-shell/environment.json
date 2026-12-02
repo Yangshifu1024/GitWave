@@ -1,0 +1,17 @@
+{
+  "system": "macOS-15.8.2-arm64-arm-64bit",
+  "locale": [
+    "en_US",
+    "UTF-8"
+  ],
+  "baseline": "v0.12.2",
+  "candidate": "5116d5d4007df993a1108fcb6ce58f5ba692222a",
+  "tauri_pixels": [
+    1092,
+    836
+  ],
+  "gpui_pixels": [
+    1136,
+    908
+  ]
+}

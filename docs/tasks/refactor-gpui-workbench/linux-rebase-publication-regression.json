@@ -1,0 +1,44 @@
+{
+  "baseline": "a9a71f62a3b30109906841fffe7035805f593e0b",
+  "version": "0.12.2",
+  "platform": "Linux X11",
+  "viewport": {
+    "tauri": [
+      1200,
+      800
+    ],
+    "gpui": [
+      1200,
+      800
+    ]
+  },
+  "commit_rewrite": {
+    "tauri": {
+      "cancel_preserved_git_state": true,
+      "source_commits": {
+        "cherry_pick": "9ab7be469b93838e6300004e90e1ee7c04bcf251",
+        "revert": "f8fe3bc5924aa8d6d9d082c79e0174b463f547f6"
+      },
+      "parent_chain": [
+        "f8fe3bc5924aa8d6d9d082c79e0174b463f547f6",
+        "0e3f4af19716452c22fd237fc44e5adc6541f8f3",
+        "65215322fd5c61bfd1a97c7c527832735dee4850"
+      ],
+      "final_tree": "fb5e5f5b204ef4d2f27a4a3af2d5ac81bcbe3639"
+    },
+    "gpui": {
+      "cancel_preserved_git_state": true,
+      "source_commits": {
+        "cherry_pick": "b2174d021756733ec71936050c0e25ca2bd5ddf4",
+        "revert": "6a1435dd110761c8703bac73c8f59baa2df8a009"
+      },
+      "parent_chain": [
+        "6a1435dd110761c8703bac73c8f59baa2df8a009",
+        "ce84b9026b162d24ebcecf306cdd79a86d33d43f",
+        "b40732de68a4a3becd92e7296740155afb2c2bbe"
+      ],
+      "final_tree": "fb5e5f5b204ef4d2f27a4a3af2d5ac81bcbe3639"
+    },
+    "preview_catalog_unchanged": true
+  }
+}

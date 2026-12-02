@@ -1,0 +1,57 @@
+{
+  "system": "Linux-6.18.57-x86_64-with-glibc2.41",
+  "locale": "C.UTF-8",
+  "viewport": [
+    1200,
+    800
+  ],
+  "dpi": 96,
+  "baseline": "v0.12.2",
+  "tauri": {
+    "worktree_blocked": "cannot switch to feature/occupied branch is already checked out in worktree \u201coccupied\u201d.",
+    "local_tip": "842a86e45869d1248ba0c24b9add52fa7a8eb4a6",
+    "remote_tip": "1b8c7fa7b8a678a76270c3acc5c10a2efb934318",
+    "checkout_reflog_verified": true,
+    "tracked_upstream": "origin/team/topic",
+    "untargeted_refs_clean": true,
+    "beacon_unchanged": true,
+    "preview_unchanged": true,
+    "dirty_switch_guard": false
+  },
+  "gpui": {
+    "worktree_blocked": "cannot switch to feature/occupied branch is already checked out in worktree \u201coccupied\u201d.",
+    "local_tip": "842a86e45869d1248ba0c24b9add52fa7a8eb4a6",
+    "remote_tip": "1b8c7fa7b8a678a76270c3acc5c10a2efb934318",
+    "checkout_reflog_verified": true,
+    "tracked_upstream": "origin/team/topic",
+    "untargeted_refs_clean": true,
+    "beacon_unchanged": true,
+    "preview_unchanged": true,
+    "dirty_switch_guard": true
+  },
+  "occupied_dialog_vertical_spans": {
+    "tauri": {
+      "button_at_client_x_440": [
+        431,
+        458
+      ],
+      "modal_at_client_x_372": [
+        325,
+        474
+      ]
+    },
+    "gpui": {
+      "button_at_client_x_440": [
+        431,
+        458
+      ],
+      "modal_at_client_x_372": [
+        325,
+        474
+      ]
+    }
+  },
+  "input_during_checkout_kept_the_destination_inspector": true,
+  "switch_during_checkout_preserved_other_repository": true,
+  "occupied_dialog_closed_on_switch_with_target_focus": true
+}

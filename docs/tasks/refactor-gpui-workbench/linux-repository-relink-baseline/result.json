@@ -1,0 +1,11 @@
+{
+  "platform": "Linux / X11",
+  "baseline": "main@a9a71f6",
+  "tauri": {
+    "cancel_keeps_reference": true,
+    "invalid_path_keeps_reference": true,
+    "valid_path_preserves_repo_id_and_tab_order": true,
+    "active_repo_preserved_until_switch": true,
+    "linked_repository_opens_with_original_files": true
+  }
+}

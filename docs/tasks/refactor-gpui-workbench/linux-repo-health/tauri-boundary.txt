@@ -1,0 +1,16 @@
+scroll pane '' [0, 0, 1200, 800] focused,focusable
+document web 'GitWave' [0, 0, 1200, 800] focused,focusable
+unknown 'Repo health Clean' [12, 166, 215, 34] focused,focusable,expanded
+section 'no upstream' [78, 202, 129, 14]
+section 'None' [107, 223, 100, 15]
+section '0' [76, 245, 131, 15]
+section 'none (30 days)' [102, 267, 105, 15]
+section 'over.bin (1.0 MB), exact.bin (1.0 MB)' [81, 289, 126, 14]
+section '1 / 0' [105, 310, 102, 15]
+button 'Preview prompt' [12, 328, 105, 29] focusable
+button 'AI summary' [12, 360, 97, 29] focusable
+heading 'Branches ￼' [0, 400, 227, 27]
+button 'Branches' [0, 400, 227, 27] focusable,expanded,expandable
+panel 'Branches ￼\nmain\n928112a · 11/20/2026\nHEAD' [0, 426, 227, 73]
+button 'LOCAL (1)' [0, 426, 227, 33] focusable,expanded,expandable
+button 'main 928112a · 11/20/2026 HEAD' [0, 458, 227, 41] focusable

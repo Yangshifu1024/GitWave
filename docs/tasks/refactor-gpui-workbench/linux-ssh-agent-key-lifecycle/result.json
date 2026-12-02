@@ -1,0 +1,23 @@
+{
+  "desktop": "Linux X11, Xvfb with Xfwm4",
+  "agent": "separate OpenSSH agent for each application",
+  "fixture": "two generated Ed25519 keys, no existing agent or key files",
+  "tauri": {
+    "binary_sha256": "8236e528d3cdb5d9371290d8c54ff7d09229418940a5da336b2c20cd13583521",
+    "empty_running_agent_detected": true,
+    "reentering_ssh_keys_reloads_an_external_identity": true,
+    "public_key_rejected_with_form_open": true,
+    "private_key_loaded_after_correcting_input": true,
+    "removing_one_key_preserves_the_other_agent_identity": true,
+    "all_key_files_preserved_byte_for_byte": true
+  },
+  "gpui": {
+    "binary_sha256": "7cb69013f844b98f7b60ce0f89d73c211085a4fccc3411d11ecd48f3a2bef3ba",
+    "empty_running_agent_detected": true,
+    "reentering_ssh_keys_reloads_an_external_identity": true,
+    "public_key_rejected_with_form_open": true,
+    "private_key_loaded_after_correcting_input": true,
+    "removing_one_key_preserves_the_other_agent_identity": true,
+    "all_key_files_preserved_byte_for_byte": true
+  }
+}

@@ -1,0 +1,86 @@
+{
+  "candidate": "698e5e6e932520274f40b6a7f8c32d912f9418a3",
+  "system": "macOS-15.8.2-arm64-arm-64bit",
+  "tauri": {
+    "before-tab": {
+      "control": "Operation history",
+      "matches": [
+        {
+          "role": "AXGroup",
+          "focused": true
+        }
+      ],
+      "node_count": 18,
+      "AXRole": "AXGroup",
+      "AXTitle": "Operation history",
+      "AXDescription": "Operation history"
+    },
+    "after-tab": {
+      "control": "Close",
+      "matches": [
+        {
+          "role": "AXButton",
+          "focused": true
+        }
+      ],
+      "node_count": 19,
+      "AXRole": "AXButton",
+      "AXTitle": "Close",
+      "AXDescription": "Close"
+    },
+    "after-enter": {
+      "control": "Operation history",
+      "matches": [
+        {
+          "role": "AXButton",
+          "focused": true
+        }
+      ],
+      "node_count": 73,
+      "AXRole": "AXButton",
+      "AXTitle": "Operation history"
+    }
+  },
+  "gpui": {
+    "before-tab": {
+      "control": "Operation history",
+      "matches": [
+        {
+          "role": "AXGroup",
+          "focused": true
+        },
+        {
+          "role": "AXButton",
+          "focused": false
+        }
+      ],
+      "node_count": 32,
+      "AXRole": "AXWindow",
+      "AXTitle": "GitWave \u00b7 GPUI Preview"
+    },
+    "after-tab": {
+      "control": "Close",
+      "matches": [
+        {
+          "role": "AXButton",
+          "focused": true
+        }
+      ],
+      "node_count": 33,
+      "AXRole": "AXWindow",
+      "AXTitle": "GitWave \u00b7 GPUI Preview"
+    },
+    "after-enter": {
+      "control": "Operation history",
+      "matches": [
+        {
+          "role": "AXButton",
+          "focused": false
+        }
+      ],
+      "node_count": 28,
+      "AXRole": "AXWindow",
+      "AXTitle": "GitWave \u00b7 GPUI Preview"
+    }
+  }
+}

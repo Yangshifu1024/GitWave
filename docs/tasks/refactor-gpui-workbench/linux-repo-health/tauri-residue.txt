@@ -1,0 +1,19 @@
+scroll pane '' [0, 0, 1200, 800] focused,focusable
+document web 'GitWave' [0, 0, 1200, 800] focused,focusable
+button 'Changes 0' [0, 158, 227, 32] focusable
+unknown 'Repo health Operation residue' [12, 207, 215, 34] focused,focusable,expanded
+section 'Operation residue' [109, 215, 86, 16]
+section 'no upstream' [78, 243, 129, 14]
+section 'MERGE_HEAD' [107, 264, 100, 15]
+section '1' [76, 286, 131, 15]
+section 'none (30 days)' [102, 308, 105, 15]
+section 'none (>1 MB)' [81, 330, 126, 14]
+section '2 / 0' [105, 351, 102, 15]
+button 'Preview prompt' [12, 369, 105, 29] focusable
+button 'AI summary' [12, 401, 97, 29] focusable
+heading 'Branches ￼' [0, 441, 227, 27]
+button 'Branches' [0, 441, 227, 27] focusable,expanded,expandable
+panel 'Branches ￼\nmain\n06ee63d · 11/20/2026\nHEAD\ntopic' [0, 467, 227, 78]
+button 'LOCAL (2)' [0, 467, 227, 33] focusable,expanded,expandable
+button 'main 06ee63d · 11/20/2026 HEAD' [0, 499, 227, 41] focusable
+button 'topic' [0, 539, 227, 33] focusable

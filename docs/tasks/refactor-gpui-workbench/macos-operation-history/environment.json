@@ -1,0 +1,122 @@
+{
+  "candidate": "0171e32daade1df72f9965556c4deb28bb2c87c4",
+  "baseline": "v0.12.2",
+  "system": "macOS-15.8.2-arm64-arm-64bit",
+  "locale": [
+    "en_US",
+    "UTF-8"
+  ],
+  "tauri_pixels": [
+    1268,
+    868
+  ],
+  "gpui_pixels": [
+    1312,
+    941
+  ],
+  "gpui": {
+    "log-background": {
+      "idle": 248,
+      "log-open": 154,
+      "log-root-enter": 154,
+      "log-close-enter": 248,
+      "log-reopen": 154,
+      "log-escape": 248,
+      "log-after-escape-reopen": 154,
+      "log-final": 248
+    },
+    "log-entry": "mouse",
+    "log-open": [
+      "operation history no operations in this session."
+    ],
+    "log-root-enter": [
+      "operation history no operations in this session."
+    ],
+    "log-focus": {
+      "before-tab": {
+        "AXRole": "AXWindow",
+        "AXTitle": "GitWave · GPUI Preview"
+      },
+      "after-tab": {
+        "AXRole": "AXWindow",
+        "AXTitle": "GitWave · GPUI Preview"
+      },
+      "after-enter": {
+        "AXRole": "AXWindow",
+        "AXTitle": "GitWave · GPUI Preview"
+      }
+    },
+    "log-close-enter": [
+      "",
+      "4. ¢ history & main q. search commits v” focus diff @ beacon ready main 0"
+    ],
+    "log-reopen": [
+      "operation history no operations in this session."
+    ],
+    "log-escape": [
+      "",
+      "4. ¢ history & main q. search commits v” focus diff @ beacon ready main 0"
+    ],
+    "log-after-escape-reopen": [
+      "operation history no operations in this session."
+    ],
+    "log-final": [
+      "",
+      "4. ¢ history & main q. search commits v” focus diff @ beacon ready main 0"
+    ]
+  },
+  "tauri": {
+    "log-background": {
+      "idle": 248,
+      "log-open": 154,
+      "log-root-enter": 154,
+      "log-close-enter": 248,
+      "log-reopen": 154,
+      "log-escape": 248,
+      "log-after-escape-reopen": 154,
+      "log-final": 248
+    },
+    "log-entry": "mouse",
+    "log-open": [
+      "operation history no operations in this session."
+    ],
+    "log-root-enter": [
+      "operation history no operations in this session."
+    ],
+    "log-focus": {
+      "before-tab": {
+        "AXRole": "AXGroup",
+        "AXTitle": "Operation history",
+        "AXDescription": "Operation history"
+      },
+      "after-tab": {
+        "AXRole": "AXButton",
+        "AXTitle": "Close",
+        "AXDescription": "Close"
+      },
+      "after-enter": {
+        "AXRole": "AXButton",
+        "AXTitle": "Operation history"
+      }
+    },
+    "log-close-enter": [
+      "",
+      "() history k main q search commits v” focus diff 0 @ beacon ready k main head"
+    ],
+    "log-reopen": [
+      "operation history no operations in this session."
+    ],
+    "log-escape": [
+      "",
+      "() history k main q search commits v” focus diff 0 @ beacon ready k main head"
+    ],
+    "log-after-escape-reopen": [
+      "operation history no operations in this session."
+    ],
+    "log-final": [
+      "",
+      "() history k main q search commits v” focus diff 0 @ beacon ready k main head"
+    ]
+  },
+  "preview_catalog_unchanged": true
+}

@@ -1,0 +1,54 @@
+{
+  "tauri": {
+    "select": "® hi\n\nworkspaces\n\n© history\n\nch\n\n-\n\nanges\n\nara es\n\ngpui replay\n\nobservatory",
+    "beacon": "®) beacon ready\n\n2\n\ninitialize beacon",
+    "atlas": "review bilingual wording\n\nmerge bilingual greeting\n\ndescribe atlas\n\na ae ey | er",
+    "open-changes": "commit type (optional)\n\nww",
+    "stage-entry": "stage selected changes\n\n+\n\ndocs/checklist.txt\n\nunstaged +2 -2 blame\n\n+\n\n0",
+    "partial-open": "a\n\nstage selected changes\n\ndocs/checklist.txt\n\napply selected lines (0)\n\napply whole hunk\n\n@® -1,4 +1,4 00\n\n() -item 1: pending\n\n() +item 1: ready\n\nitem 2: pending\n\nitem 3: pending\n\nitem 4: pending\n\napply selected lines (0)\n\napply whole hunk\n\n@@ -21,4 +21,4 @@ item 20: pending\n\nitem 21\n\npending\n\nitem 22\n\npending\n\n=\n\nitem 23\n\npending\n\n_) -item 24: pending\n\n=\n\n| +item 24: ready\n\not",
+    "first-hunk-staged": "stage selected changes\n\ndocs/checklist.txt\n\napply selected lines (0)\n\napply whole hunk\n\n@@ -21,4 +21,4 @@ item 28: pending\n\nitem 21\n\npending\n\nitem 22\n\npending\n\nitem 23\n\npending\n\n() -item 24: pending\n\n() +item 24: ready",
+    "last-lines-selected": "stage selected changes\n\ndocs/checklist.txt\n\napply whole hunk\n\napply selected lines (2)\n\n@@ -21,4 +21,4 @@ item 20: pending\n\nitem 21\n\npending\n\nitem 22\n\npending\n\nitem 23\n\npending\n\ng -item 24: pending\n\ng +item 24: ready",
+    "partial-complete": "untracked note\n\nged (2)\n\nreadme.md\n\ndocs/checklist.txt\n\nedit .gitignore\n\nww\n\nommit type (optional)\n\nat: your commit message here...",
+    "staged-checklist": "readme.md\n\ndocs/checklist.txt",
+    "unstage-entry": "unstage selected changes\n\n+\n\ndocs/checklist.txt\n\nstaged +2 -2 blame\n\n+\n\n0",
+    "unstage-open": "re\n\nunstage selected changes\n\ndocs/checklist.txt\n\napply selected lines (0)\n\napply whole hunk\n\n@® -1,4 +1,4 00\n\n() -item 1: ready\n\n() +item 1: pending\n\nitem 2: pending\n\nitem 3: pending\n\nitem 4: pending\n\napply selected lines (0)\n\napply whole hunk\n\n@@ -21,4 +21,4 @@ item 20: pending\n\nitem 21\n\npending\n\nitem 22\n\npending\n\n=\n\nitem 23\n\npending\n\n_ -item 24: ready\n\n=\n\n| +item 24: pending\n\not",
+    "unstage-next": "unstage selected changes\n\ndocs/checklist.txt\n\napply selected lines (0)\n\napply whole hunk\n\n@@ -21,4 +21,4 @@ item 28: pending\n\nitem 21\n\npending\n\nitem 22\n\npending\n\nitem 23\n\npending\n\n() -item 24: ready\n\n() +item 24: pending",
+    "restored": {
+      "head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+      "branch": "main",
+      "count": 315,
+      "refs": "6d3824997d80639be3eff00ecfcaefbf821640000f80e5d7eba4d616e9fc6f47",
+      "index_entries": "290aae87201d60aa46e0d4b72fe218bf80c9cb89cd7cfbda76541e5927c587f7",
+      "unstaged_diff": "12a3eb186ff2c365a592c322ea152595cbb8b530ef98e8dc80f76748f27d2e91",
+      "worktree_status": "800f2807f0e2c688ab178471254ee47292d08b5bba9de2009e461545eb3fc97d",
+      "untracked_note": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+    },
+    "partial-restored": "notes.txt\n\n@@ -1,2 +1,2 @@\n\n1\n\n# atlas\n\n2\n\nreview history and changes\n\n2\n\nreview staged changes\n\nged (1)\n\nreadme.md\n\nedit .gitignore\n\nww\n\nommit type (optional)\n\nat: your commit message here..."
+  },
+  "gpui": {
+    "select": "(§ history\n\nworkspaces\n\ngpui replay\n\nobservatory",
+    "beacon": "®) beacon ready\n\n» initialize beacon",
+    "atlas": "review bilingual wording\n\n2)\n\nmerge bilingual greeting\n\n»\n\ndescribe atlas\n\n| os pia |p ey -— —--—| | ——--— es",
+    "open-changes": "commit type (optional) v",
+    "stage-entry": "stage selected changes\n\ndocs/checklist.txt\n\nunstaged +2 -2 (j",
+    "partial-open": "eo\n\nstage selected changes\n\ndocs/checklist.txt\n\napply whole hunk\n\napply selected lines (0)\n\n@@ -1,4 +1,4 oo\n\n-item 1: pending\n\n+item 1: ready\n\nitem 2: pending\n\nitem 3: pending\n\nitem 4: pending\n\napply whole hunk\n\napply selected lines (0)\n\n@@ -21,4 +21,4 @@ item 28: pending\n\nitem 21: pending\n\nitem 22: pending\n\nitem 23: pending\n\n-item 24: pending\n\n+item 24: ready\n\nee",
+    "first-hunk-staged": "stage selected changes\n\ndocs/checklist.txt\n\napply whole hunk\n\napply selected lines (0)\n\n@@ -21,4 +21,4 @@ item 28: pending\n\nitem 21: pending\n\nitem 22: pending\n\nitem 23: pending\n\n-item 24: pending\n\n+item 24: ready",
+    "last-lines-selected": "stage selected changes\n\ndocs/checklist.txt\n\napply whole hunk\n\napply selected lines (2)\n\n@@ -21,4 +21,4 @@ item 28: pending\n\nitem 21: pending\n\nitem 22: pending\n\nitem 23: pending\n\n@ -item 24: pending\n\n@ +item 24: ready",
+    "partial-complete": "t\n\nunupacked ole\n\nged (2)\n\nreadme.md\n\ndocs/checklist.txt\n\nmmit type (optional) v\n\nat: your commit message here",
+    "staged-checklist": "readme.md\n\ndocs/checklist.txt",
+    "unstage-entry": "unstage selected changes\n\ndocs/checklist.txt\n\nstaged +2 -2 (j",
+    "unstage-open": "eo\n\nunstage selected changes\n\ndocs/checklist.txt\n\napply whole hunk\n\napply selected lines (0)\n\n@@ -1,4 +1,4 oo\n\n-item 1: ready\n\n+item 1: pending\n\nitem 2: pending\n\nitem 3: pending\n\nitem 4: pending\n\napply whole hunk\n\napply selected lines (0)\n\n@@ -21,4 +21,4 @@ item 28: pending\n\nitem 21: pending\n\nitem 22: pending\n\nitem 23: pending\n\n-item 24: ready\n\n+item 24: pending\n\nee",
+    "unstage-next": "unstage selected changes\n\ndocs/checklist.txt\n\napply whole hunk\n\napply selected lines (0)\n\n@@ -21,4 +21,4 @@ item 28: pending\n\nitem 21: pending\n\nitem 22: pending\n\nitem 23: pending\n\n-item 24: ready\n\n+item 24: pending",
+    "restored": {
+      "head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+      "branch": "main",
+      "count": 315,
+      "refs": "6d3824997d80639be3eff00ecfcaefbf821640000f80e5d7eba4d616e9fc6f47",
+      "index_entries": "290aae87201d60aa46e0d4b72fe218bf80c9cb89cd7cfbda76541e5927c587f7",
+      "unstaged_diff": "12a3eb186ff2c365a592c322ea152595cbb8b530ef98e8dc80f76748f27d2e91",
+      "worktree_status": "800f2807f0e2c688ab178471254ee47292d08b5bba9de2009e461545eb3fc97d",
+      "untracked_note": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+    },
+    "partial-restored": "z\n\nz\n\nnotes.txt\n\n# atlas\n\n2 review history and changes\n\n2 review staged changes\n\nged (1)\n\nreadme.md\n\nmmit type (optional) v\n\nat: your commit message here..."
+  }
+}

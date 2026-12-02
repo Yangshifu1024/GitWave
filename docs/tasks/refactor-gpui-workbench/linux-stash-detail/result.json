@@ -1,0 +1,40 @@
+{
+  "tauri": {
+    "stash_oid": "1d204df43f1150d95fdaf658bda1d6a3d8f33c78",
+    "sidebar": "changes a; repo health clean v branches v local (2) main ee head b59c34f 1/1/2024 > feature (1) stash @ stash@{0} + on main: detail fi... 1d204df view apply apply &delete d tags remotes worktrees submodules recovery",
+    "detail": "a a stash@{0} - on main: detail fixture 3 file(s) -+4-3 » readme.md +1 -1 \" docs/checklist.txt +2 -2 ? notes.txt untracked +1 -@",
+    "untracked_diff": "notes.txt +1/-0 + 1 file changed +1 -0 + 0 vv a notes.txt 666666632cdaa6 +1 -o0 blame @2 -8,0 +1,1 ao 1 untracked note anolv & delete [pears |",
+    "initial_diff": "readme.md +1/-1 + 1 file changed wrth, sl + 0 vm readme.md 82532fc + c4333e1 =ral =al blame 1 # atlas 2 review history and changes 2 review staged changes (penn) anolv & delete [pean |",
+    "keyboard_disclosure": true,
+    "beacon_has_no_entry": true,
+    "stash_worktree_beacon_unchanged": true
+  },
+  "gpui": {
+    "stash_oid": "b390e0545a51c61ce1dc196c7773bbab82cc8c05",
+    "sidebar": "changes ay repo health clean v stash sb stash@{0} * on main: detail fi... view",
+    "detail": "stash@{0} - on main: detail fixture 3 file(s) - +4 —3 m readme.md ou = m_ docs/checklist.txt +2 -2 ? notes.txt untracked +1 -@",
+    "untracked_diff": "notes.txt +1-0 o ©0 -0,6 +1,1 eo 1 untracked note",
+    "initial_diff": "readme.md ul = oo © -1,2 +1,2 eo 1 # atlas 2 review history and changes 2 review staged changes",
+    "keyboard_disclosure": true,
+    "beacon_has_no_entry": true,
+    "stash_worktree_beacon_unchanged": true
+  },
+  "large_preview": {
+    "tauri": {
+      "stash_oid": "c10fa9079d8e0b3ed1873657533dade772838c8e",
+      "default_limit_shown": true,
+      "selected_file_visible_after_expand": true,
+      "stash_worktree_beacon_unchanged": true
+    },
+    "gpui": {
+      "stash_oid": "ffb36dd7778f92b098ae5879324b8096a580f42e",
+      "default_limit_shown": true,
+      "selected_file_visible_after_expand": true,
+      "stash_worktree_beacon_unchanged": true
+    }
+  },
+  "separate_gpui_replays": {
+    "switching_repos_through_accessibility_closed_old_detail": true,
+    "external_drop_reflected_after_window_restore": true
+  }
+}

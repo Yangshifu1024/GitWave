@@ -1,0 +1,4 @@
+page tab 'Long' [147, 40, 61, 32] focused {}
+landmark '' [0, 736, 1024, 32]  {}
+status bar 'feature/customer-reference-01/customer-reference-02/customer-reference-03/customer-reference-04/customer-reference-05/customer-reference-06/customer-reference-07/customer-reference-08/customer-reference-09/customer-reference-10/final-tail' [8, 738, 892, 28]  {}
+button 'Operation history' [900, 738, 116, 28]  {}

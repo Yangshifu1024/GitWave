@@ -1,0 +1,138 @@
+{
+  "desktop": "Linux X11 96 dpi, light system preference",
+  "tauri_version": "0.12.2",
+  "themes": {
+    "light": {
+      "enabled": {
+        "tauri": {
+          "icon": [
+            255,
+            56,
+            60
+          ],
+          "label": [
+            255,
+            56,
+            60
+          ]
+        },
+        "gpui": {
+          "icon": [
+            255,
+            56,
+            60
+          ],
+          "label": [
+            255,
+            56,
+            60
+          ]
+        }
+      },
+      "replay": {
+        "tauri": {
+          "disabled_delete_does_not_dispatch": true,
+          "enabled_delete_opens_confirmation": true,
+          "cancel_preserves_workspace_names_ids_and_settings": true
+        },
+        "gpui": {
+          "disabled_delete_does_not_dispatch": true,
+          "enabled_delete_opens_confirmation": true,
+          "cancel_preserves_workspace_names_ids_and_settings": true
+        }
+      },
+      "disabled": {
+        "tauri": {
+          "icon": [
+            250,
+            150,
+            152
+          ],
+          "label": [
+            250,
+            150,
+            152
+          ]
+        },
+        "gpui": {
+          "icon": [
+            250,
+            150,
+            152
+          ],
+          "label": [
+            250,
+            150,
+            152
+          ]
+        }
+      }
+    },
+    "dark": {
+      "enabled": {
+        "tauri": {
+          "icon": [
+            219,
+            59,
+            62
+          ],
+          "label": [
+            219,
+            59,
+            62
+          ]
+        },
+        "gpui": {
+          "icon": [
+            219,
+            59,
+            62
+          ],
+          "label": [
+            219,
+            59,
+            62
+          ]
+        }
+      },
+      "replay": {
+        "tauri": {
+          "disabled_delete_does_not_dispatch": true,
+          "enabled_delete_opens_confirmation": true,
+          "cancel_preserves_workspace_names_ids_and_settings": true
+        },
+        "gpui": {
+          "disabled_delete_does_not_dispatch": true,
+          "enabled_delete_opens_confirmation": true,
+          "cancel_preserves_workspace_names_ids_and_settings": true
+        }
+      },
+      "disabled": {
+        "tauri": {
+          "icon": [
+            134,
+            54,
+            57
+          ],
+          "label": [
+            134,
+            54,
+            57
+          ]
+        },
+        "gpui": {
+          "icon": [
+            134,
+            54,
+            57
+          ],
+          "label": [
+            134,
+            54,
+            57
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "ctrl_r_fetches_both_remotes_in_current_repo": true,
+  "inactive_repository_tracking_refs_preserved": true,
+  "repositories_head_index_and_worktree_preserved": true,
+  "both_remote_urls_preserved": true,
+  "busy_refresh_permits_only_local_recheck": true,
+  "switch_keeps_network_target": true,
+  "empty_workbench_does_not_fetch": true,
+  "held_key_fetches_once": true,
+  "missing_repository_recovered_without_switch": true,
+  "stable_database_unchanged": true
+}

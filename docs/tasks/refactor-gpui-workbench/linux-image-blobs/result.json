@@ -1,0 +1,60 @@
+{
+  "baseline": "a9a71f62a3b30109906841fffe7035805f593e0b",
+  "window_px": [
+    1200,
+    800
+  ],
+  "display_scale": 1,
+  "palette": "Native Blue light",
+  "locale": "en",
+  "fixture": {
+    "dimensions_px": [
+      126,
+      66
+    ],
+    "picture_commits": [
+      "add green PNG",
+      "replace with purple PNG",
+      "delete"
+    ],
+    "old_rgb": [
+      24,
+      180,
+      68
+    ],
+    "new_rgb": [
+      101,
+      51,
+      210
+    ],
+    "stash_untracked_rgb": [
+      236,
+      126,
+      17
+    ],
+    "oversized_blob_bytes": 20971521,
+    "corrupt_version": "Git LFS pointer text"
+  },
+  "tauri": {
+    "history": [
+      "modified",
+      "corrupt",
+      "over_20_mib",
+      "added",
+      "deleted"
+    ],
+    "stash": "untracked snapshot from third parent",
+    "repositories_and_catalog_unchanged": true
+  },
+  "gpui": {
+    "history": [
+      "modified",
+      "corrupt",
+      "over_20_mib",
+      "added",
+      "deleted"
+    ],
+    "stash": "untracked snapshot from third parent",
+    "repositories_and_catalog_unchanged": true
+  }
+}

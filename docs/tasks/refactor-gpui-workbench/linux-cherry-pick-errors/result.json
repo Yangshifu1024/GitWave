@@ -1,0 +1,38 @@
+{
+  "baseline": "a9a71f62a3b30109906841fffe7035805f593e0b",
+  "version": "0.12.2",
+  "platform": "Linux X11",
+  "viewport": [
+    1200,
+    800
+  ],
+  "entry": "History → Cherry-pick Commit",
+  "cases": {
+    "dirty": {
+      "case": "dirty",
+      "source_commit": "7dfb1f67c51153bc01947abe4d3206c71e37b3c9",
+      "destination_head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+      "destination_branch": "refs/heads/main",
+      "status_before_and_after": "M  README.md",
+      "refs_index_and_readme_unchanged": true,
+      "no_cherry_pick_state": true,
+      "confirmation_remains_open_after_rejection": true,
+      "notice_after_escape": "the working copy is not clean — commit or stash your changes first operation history",
+      "beacon_unchanged": true,
+      "preview_unchanged": true
+    },
+    "conflict": {
+      "case": "conflict",
+      "source_commit": "cc630aea7c8ce070ac3b212d771b844552e5a3ea",
+      "destination_head": "e11bcd095341a7cad1b38825963029e09bb1e3ab",
+      "destination_branch": "refs/heads/main",
+      "status_before_and_after": "",
+      "refs_index_and_readme_unchanged": true,
+      "no_cherry_pick_state": true,
+      "confirmation_remains_open_after_rejection": true,
+      "notice_after_escape": "cherry-pick hit conflicts in: readme.md operation history",
+      "beacon_unchanged": true,
+      "preview_unchanged": true
+    }
+  }
+}

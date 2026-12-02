@@ -1,0 +1,152 @@
+name: GPUI macOS packaging
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.repository == 'Yangshifu1024/GitWave' && github.ref_type == 'tag'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_BUNDLE_FEATURE: stable-bundle
+      APP_NAME: GitWave
+      APP_EXECUTABLE: gitwave
+      APP_IDENTIFIER: desktop.gitwave.work
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+      - name: Build the bundle executable
+        run: cargo build --release --locked --target aarch64-apple-darwin --features "$CARGO_BUNDLE_FEATURE"
+      - name: Test macOS native update prerequisites
+        run: cargo test --locked --target aarch64-apple-darwin --features "$CARGO_BUNDLE_FEATURE" macos_update
+      - name: Install cargo-packager
+        run: cargo install cargo-packager --version 0.11.8 --locked
+      - name: Package, sign, and notarize the App and DMG
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          for credential in APPLE_CERTIFICATE APPLE_SIGNING_IDENTITY APPLE_API_KEY_P8 APPLE_API_KEY APPLE_API_ISSUER; do
+            if [[ -z "${!credential}" ]]; then
+              echo "::error::Missing macOS signing or notarization credential: $credential"
+              exit 1
+            fi
+          done
+          auth=$(mktemp -d "$RUNNER_TEMP/gitwave-notary.XXXXXX")
+          trap 'rm -rf -- "$auth"' EXIT
+          export APPLE_API_KEY_PATH="$auth/AuthKey.p8"
+          (umask 077; printf '%s\n' "$APPLE_API_KEY_P8" > "$APPLE_API_KEY_PATH")
+          unset APPLE_API_KEY_P8
+          grep -q '^-----BEGIN PRIVATE KEY-----$' "$APPLE_API_KEY_PATH"
+          grep -q '^-----END PRIVATE KEY-----$' "$APPLE_API_KEY_PATH"
+          bash packaging/build-macos.sh --stable target/aarch64-apple-darwin/release/gitwave-gpui target/package
+
+          dmgs=(target/package/*.dmg)
+          test "${#dmgs[@]}" = 1
+          dmg=$(realpath "${dmgs[0]}")
+          version=$(jq -er '.version' release.json)
+          stable_dmg="$(dirname "$dmg")/GitWave_${version}_aarch64.dmg"
+          if [[ "$dmg" != "$stable_dmg" ]]; then mv "$dmg" "$stable_dmg"; fi
+          dmg="$stable_dmg"
+          xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" \
+            --issuer "$APPLE_API_ISSUER" --wait --output-format json | tee target/package/dmg-notarization.json
+          jq -e '.status == "Accepted"' target/package/dmg-notarization.json
+          xcrun stapler staple "$dmg"
+      - name: Verify signed and stapled packages
+        run: |
+          app="target/package/$APP_NAME.app"
+          plist="$app/Contents/Info.plist"
+          binary="$app/Contents/MacOS/$APP_EXECUTABLE"
+          test "$(lipo -archs "$binary")" = arm64
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$plist")" = "$APP_IDENTIFIER"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$plist")" = "$APP_EXECUTABLE"
+          version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$plist")
+          test "$version" = "$(jq -er '.version' release.json)"
+          cmp LICENSE "$app/Contents/Resources/licenses/copyright"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          xcrun stapler validate "$app"
+          spctl --assess --type execute --verbose=2 "$app"
+
+          dmgs=(target/package/*.dmg)
+          test "${#dmgs[@]}" = 1
+          dmg=${dmgs[0]}
+          hdiutil verify "$dmg"
+          xcrun stapler validate "$dmg"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
+          mount=$(mktemp -d "$RUNNER_TEMP/gitwave-dmg.XXXXXX")
+          trap 'hdiutil detach "$mount" || true; rmdir "$mount"' EXIT
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg"
+          mounted="$mount/$APP_NAME.app"
+          cmp "$binary" "$mounted/Contents/MacOS/$APP_EXECUTABLE"
+          codesign --verify --deep --strict --verbose=2 "$mounted"
+          xcrun stapler validate "$mounted"
+          archive="target/package/GitWave_${version}_aarch64.app"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$archive.zip"
+          shasum -a 256 "$dmg" "$archive.zip"
+          tar -C target/package -czf "$archive.tar.gz" "$APP_NAME.app"
+      - name: Install update signing and verification tooling
+        run: |
+          brew install minisign
+      - name: Build the release signer
+        run: cargo build --locked -p gitwave-release-signer
+      - name: Sign the macOS update archive
+        env:
+          GITWAVE_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          GITWAVE_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          test -n "$GITWAVE_SIGNING_PRIVATE_KEY"
+          target/debug/gitwave-release-signer target/package/*.app.tar.gz
+      - name: Verify the signed archive and restored app
+        run: |
+          archive=(target/package/*.app.tar.gz)
+          test "${#archive[@]}" = 1
+          bash packaging/release-update-manifest.sh "${archive[0]}" > target/package/gpui-release-platforms.json
+          staged=$(mktemp -d "$RUNNER_TEMP/gitwave-restored.XXXXXX")
+          trap 'rm -rf -- "$staged"' EXIT
+          tar -xzf "${archive[0]}" -C "$staged"
+          restored="$staged/$APP_NAME.app"
+          codesign --verify --deep --strict --verbose=2 "$restored"
+          xcrun stapler validate "$restored"
+          shasum -a 256 "${archive[0]}" "${archive[0]}.sig"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gitwave-gpui-stable-macos-dmg
+          path: |
+            target/package/*.dmg
+            target/package/dmg-notarization.json
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gitwave-gpui-stable-macos-app
+          path: target/package/*.app.zip
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gitwave-gpui-stable-macos-update
+          path: |
+            target/package/*.app.tar.gz
+            target/package/*.app.tar.gz.sig
+            target/package/gpui-release-platforms.json
+          if-no-files-found: error
+          compression-level: 0

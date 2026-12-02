@@ -1,0 +1,89 @@
+{
+  "system": "Linux-6.18.57-x86_64-with-glibc2.41",
+  "dpi": 96,
+  "locale": "C.UTF-8",
+  "baseline": "v0.12.2",
+  "viewport": [
+    1200,
+    800
+  ],
+  "tauri": {
+    "clipboard": "origin/team/topic",
+    "preview_unchanged": true,
+    "dirty_confirmation_canceled": true,
+    "selected_tip": "1b8c7fa7b8a678a76270c3acc5c10a2efb934318",
+    "upstream": "origin/team/topic",
+    "beacon_kept_original_state": true,
+    "keyboard_copy_and_focus_restore": true,
+    "keyboard_menu_labels": [
+      "Checkout",
+      "Copy Branch Name",
+      "Checkout",
+      "Copy Branch Name",
+      "Checkout"
+    ],
+    "initial_down_keeps_menu_focus": true,
+    "menu_border_from_pointer": {
+      "x": [
+        0,
+        179
+      ],
+      "y": [
+        3,
+        141
+      ],
+      "rgb": [
+        203,
+        203,
+        207
+      ]
+    },
+    "separator_at_relative_y_48_x": [
+      14,
+      165
+    ]
+  },
+  "gpui": {
+    "clipboard": "origin/team/topic",
+    "preview_unchanged": true,
+    "dirty_confirmation_canceled": true,
+    "selected_tip": "1b8c7fa7b8a678a76270c3acc5c10a2efb934318",
+    "upstream": "origin/team/topic",
+    "beacon_kept_original_state": true,
+    "keyboard_copy_and_focus_restore": true,
+    "keyboard_menu_labels": [
+      "Checkout",
+      "Copy Branch Name",
+      "Checkout",
+      "Copy Branch Name",
+      "Checkout"
+    ],
+    "initial_down_keeps_menu_focus": true,
+    "menu_border_from_pointer": {
+      "x": [
+        0,
+        179
+      ],
+      "y": [
+        3,
+        141
+      ],
+      "rgb": [
+        203,
+        203,
+        207
+      ]
+    },
+    "separator_at_relative_y_48_x": [
+      14,
+      165
+    ]
+  },
+  "both_apps_click_over_beacon_dismisses_before_switching": true,
+  "gpui_keyboard_switch_between_file_and_branch_menus_keeps_one_popup": true,
+  "gpui_dialog_and_repository_switch_close_the_menu": true,
+  "file_context_linux_replay_passed_after_sharing_the_popup": true,
+  "known_differences": [
+    "Text rasterization and shadow differ; the focused menu is a named menu in GPUI and a dialog in Tauri."
+  ]
+}

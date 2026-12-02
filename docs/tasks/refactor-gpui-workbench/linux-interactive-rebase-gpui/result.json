@@ -1,0 +1,50 @@
+{
+  "baseline": "a9a71f62a3b30109906841fffe7035805f593e0b",
+  "platform": "Linux X11",
+  "window": {
+    "width": 1200,
+    "height": 920,
+    "scale": 1
+  },
+  "scenarios": {
+    "reorder": {
+      "cancel_preserved_state": true,
+      "keyboard_and_drag_reordered": true,
+      "result_commits": [
+        "Add poplar fixture",
+        "Add maple fixture"
+      ],
+      "preview_catalog_unchanged": true
+    },
+    "reword": {
+      "edited_commit_message": "Revise maple commit",
+      "other_commit_preserved": true,
+      "preview_catalog_unchanged": true
+    },
+    "squash": {
+      "empty_squash_message_combines_commits": true,
+      "message": "Add maple fixture\n\nAdd poplar fixture",
+      "preview_catalog_unchanged": true
+    },
+    "fixup": {
+      "fixup_applied": true,
+      "message": "Add maple fixture",
+      "preview_catalog_unchanged": true
+    },
+    "drop": {
+      "drop_applied": true,
+      "message": "Add maple fixture",
+      "preview_catalog_unchanged": true
+    },
+    "continue": {
+      "paused_after": "Add maple fixture",
+      "remaining": "Add poplar fixture",
+      "staged_changes_amended": true,
+      "preview_catalog_unchanged": true
+    },
+    "discard": {
+      "discard_restored_original_head_index_and_worktree": true,
+      "preview_catalog_unchanged": true
+    }
+  }
+}

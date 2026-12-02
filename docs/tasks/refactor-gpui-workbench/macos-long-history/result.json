@@ -1,0 +1,94 @@
+{
+  "baseline": "v0.12.2",
+  "candidate": "e2ec32f15c6f05a385b045bd1a5ffc590b743072",
+  "system": "macOS-15.8.2-arm64-arm-64bit",
+  "preview_catalog_unchanged": true,
+  "atlas_digests": {
+    "before": {
+      "head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+      "branch": "main",
+      "count": 315,
+      "refs": "6d3824997d80639be3eff00ecfcaefbf821640000f80e5d7eba4d616e9fc6f47",
+      "index_entries": "290aae87201d60aa46e0d4b72fe218bf80c9cb89cd7cfbda76541e5927c587f7",
+      "unstaged_diff": "12a3eb186ff2c365a592c322ea152595cbb8b530ef98e8dc80f76748f27d2e91",
+      "worktree_status": "800f2807f0e2c688ab178471254ee47292d08b5bba9de2009e461545eb3fc97d",
+      "untracked_note": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+    },
+    "tauri": {
+      "head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+      "branch": "main",
+      "count": 315,
+      "refs": "6d3824997d80639be3eff00ecfcaefbf821640000f80e5d7eba4d616e9fc6f47",
+      "index_entries": "290aae87201d60aa46e0d4b72fe218bf80c9cb89cd7cfbda76541e5927c587f7",
+      "unstaged_diff": "12a3eb186ff2c365a592c322ea152595cbb8b530ef98e8dc80f76748f27d2e91",
+      "worktree_status": "800f2807f0e2c688ab178471254ee47292d08b5bba9de2009e461545eb3fc97d",
+      "untracked_note": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+    },
+    "gpui": {
+      "head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+      "branch": "main",
+      "count": 315,
+      "refs": "6d3824997d80639be3eff00ecfcaefbf821640000f80e5d7eba4d616e9fc6f47",
+      "index_entries": "290aae87201d60aa46e0d4b72fe218bf80c9cb89cd7cfbda76541e5927c587f7",
+      "unstaged_diff": "12a3eb186ff2c365a592c322ea152595cbb8b530ef98e8dc80f76748f27d2e91",
+      "worktree_status": "800f2807f0e2c688ab178471254ee47292d08b5bba9de2009e461545eb3fc97d",
+      "untracked_note": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+    }
+  },
+  "gpui": {
+    "atlas-head": [
+      "review bilingual wording if merge bilingual greeting describe atlas add bilingual greeting atlas checkpoint 311 i et ee eer"
+    ],
+    "atlas-page-down": [
+      "atlas checkpoint 307 atlas checkpoint 306 atlas checkpoint 305 atlas checkpoint 304 atlas checkpoint 303"
+    ],
+    "atlas-page-up": [
+      "review bilingual wording t merge bilingual greeting describe atlas add bilingual greeting atlas checkpoint 311 i et ee eer"
+    ],
+    "atlas-page-boundary": [
+      "\u2014 atlas checkpoint 025 1543f2b gitwave fixture atlas checkpoint 024 4a6f43e gitwave fixture 724913b gitwave fixture atlas checkpoint 023 atlas checkpoint 022 8134b9c gitwave fixture atlas checkpoint 021 a7bc882 gitwave fixture atlas checkpoint 020 8bca42e gitwave fixture atlas checkpoint 019 ff6254a gitwave fixture 769286c gitwave fixture atlas checkpoint 018 atlas checkpoint 017 1cd4@cc gitwave fixture atlas checkpoint 016 7cd25a5 gitwave fixture"
+    ],
+    "atlas-boundary-selection": [
+      "use as comparison base compare to selected commit path history > atlas checkpoint 025 1543f2b gitwave fixture jan 1, 2024, 12:25 am changed files 1 sequence.txt () sequence. txt @@ -1,1 +1,1 @@ 1 24 1 25"
+    ],
+    "atlas-end": [
+      "\u2014 b7386916 gitwave fixture atlas checkpoint 009 atlas checkpoint 008 7881ef@ gitwave fixture atlas checkpoint 007 566e824 gitwave fixture dfa5a9d gitwave fixture atlas checkpoint 006 atlas checkpoint 005 65c8bfe gitwave fixture atlas checkpoint 004 ee74fd5 gitwave fixture atlas checkpoint 003 3d5f276 gitwave fixture atlas checkpoint 002 6c8667e gitwave fixture initialize atlas a62afa6 gitwave fixture end of history - 315 commits"
+    ],
+    "atlas-footer-count": 315,
+    "atlas-lower-selection": [
+      "use as comparison base compare to selected commit path history > atlas checkpoint 009 b736916 gitwave fixture jan 1, 2024, 12:09 am changed files 1 sequence.txt () sequence. txt @@ -1,1 +1,1 @@ 1 8 1 9"
+    ],
+    "atlas-home": [
+      "review bilingual wording if merge bilingual greeting describe atlas add bilingual greeting atlas checkpoint 311 i et ee eer",
+      "use as comparison base compare to selected commit path history > atlas checkpoint 009 b736916 gitwave fixture jan 1, 2024, 12:09 am changed files 1 sequence.txt () sequence. txt @@ -1,1 +1,1 @@ 1 8 1 9"
+    ]
+  },
+  "tauri": {
+    "atlas-head": [
+      "review bilingual wording merge bilingual greeting describe atlas add bilingual greeting atlas checkpoint 311 pd fe ee a] ed fe, \u201c47947"
+    ],
+    "atlas-page-down": [
+      "atlas checkpoint 307 atlas checkpoint 306 atlas checkpoint 305 atlas checkpoint 304 atlas checkpoint 303 atlas checkpoint 302"
+    ],
+    "atlas-page-up": [
+      "review bilingual wording merge bilingual greeting describe atlas add bilingual greeting atlas checkpoint 311 pd fe ee a] ed fe, \u201c47947"
+    ],
+    "atlas-page-boundary": [
+      "\u2014 1543f2b gitwave fixture atlas checkpoint 025 atlas checkpoint 024 4a0f43e gitwave fixture 724913b gitwave fixture atlas checkpoint 023 atlas checkpoint 022 8134b9c gitwave fixture atlas checkpoint 021 a7bc882 gitwave fixture atlas checkpoint 020 8bca42e gitwave fixture atlas checkpoint 019 ff6254a gitwave fixture atlas checkpoint 018 769288c gitwave fixture atlas checkpoint 017 1cd46cc gitwave fixture atlas checkpoint 016 7cd25a5 gitwave fixture"
+    ],
+    "atlas-boundary-selection": [
+      "use as comparison base compare to selected commit path history > atlas checkpoint 025 preview prompt <> explain 1543f2b gitwave fixture jan 1, 2024 at 12:25 am changed files 1 sequence.txt +1 1 () sequence. txt @@ -1,1 +1,1 @@ 1 24 1 25"
+    ],
+    "atlas-end": [
+      "\u2014 atlas checkpoint 009 b736916 gitwave fixture atlas checkpoint 008 7861ef@ gitwave fixture atlas checkpoint 007 566e824 gitwave fixture atlas checkpoint 006 dfa509d gitwave fixture atlas checkpoint 005 65c8bfa gitwave fixture atlas checkpoint 004 ee74fd5 gitwave fixture 3d5f276 gitwave fixture atlas checkpoint 003 atlas checkpoint 002 6c8667e gitwave fixture initialize atlas a62afa6 gitwave fixture end of history - 315 commits"
+    ],
+    "atlas-footer-count": 315,
+    "atlas-lower-selection": [
+      "use as comparison base compare to selected commit path history > atlas checkpoint 009 preview prompt <> explain b738916 gitwave fixture jan 1, 2024 at 12:09 am changed files 1 sequence.txt +1 1 () sequence. txt @@ -1,1 +1,1 @@ 1 8 1 9"
+    ],
+    "atlas-home": [
+      "review bilingual wording merge bilingual greeting describe atlas add bilingual greeting atlas checkpoint 311 pd fe ee a] ed fe, \u201c47947",
+      "use as comparison base compare to selected commit path history > atlas checkpoint 009 preview prompt <> explain b738916 gitwave fixture jan 1, 2024 at 12:09 am changed files 1 sequence.txt +1 1 () sequence. txt @@ -1,1 +1,1 @@ 1 8 1 9"
+    ]
+  }
+}

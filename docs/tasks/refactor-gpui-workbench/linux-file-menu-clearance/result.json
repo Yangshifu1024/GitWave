@@ -1,0 +1,56 @@
+{
+  "desktop": "Linux X11 96 dpi, Native Blue light",
+  "tauri_version": "0.12.2",
+  "click_y_coordinates": [
+    167,
+    168,
+    169,
+    211,
+    217,
+    219
+  ],
+  "replay": {
+    "tauri": {
+      "fill_y_range": [
+        40,
+        220
+      ],
+      "separator_y": [
+        168
+      ],
+      "separator_and_bottom_clearance_clicks_keep_menu_open": true,
+      "escape_dismisses": true,
+      "settings_row_dispatches": true,
+      "separator_ink_x_range": [
+        28,
+        175
+      ]
+    },
+    "gpui": {
+      "fill_y_range": [
+        40,
+        220
+      ],
+      "separator_y": [
+        167
+      ],
+      "separator_and_bottom_clearance_clicks_keep_menu_open": true,
+      "escape_dismisses": true,
+      "settings_row_dispatches": true,
+      "separator_ink_x_range": [
+        14,
+        189
+      ]
+    }
+  },
+  "gpui_hover_regression": {
+    "idle_hover_does_not_open": true,
+    "hover_rotates_all_four_popups_and_keeps_one_active": true,
+    "pointer_outside_titles_keeps_menu_open": true,
+    "escape_closes_and_subsequent_hover_stays_closed": true,
+    "settings_from_hovered_file_menu": true,
+    "outside_click_closes_and_subsequent_hover_stays_closed": true,
+    "escape_restores_the_new_trigger_for_keyboard_reopen": true,
+    "arrow_enter_dispatch_after_hover_and_rapid_reopen": true
+  }
+}

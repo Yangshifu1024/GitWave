@@ -1,0 +1,49 @@
+{
+  "system": "Linux-6.18.57-x86_64-with-glibc2.41",
+  "locale": "C.UTF-8",
+  "tracked_conflict": {
+    "error_clearly_reports_conflicts_and_retention": "error applying the stash left conflicts. the stash was kept.",
+    "stash_oids_before_and_after": [
+      "2337ec8259c0bfba3b7cfc60fb6f796dff396350",
+      "646b558b7ef81c60bfd2afe3991c03ee7dbde7fe"
+    ],
+    "head": "842a86e45869d1248ba0c24b9add52fa7a8eb4a6",
+    "working_copy_has_conflicts": true,
+    "preview_catalog_unchanged": true,
+    "repository_refs_unchanged": true
+  },
+  "untracked_collision": {
+    "error_clearly_reports_conflicts_and_retention": "error untracked files in the stash conflict with tracked paths. the stash was kept.",
+    "stash_oids_before_and_after": [
+      "8eaad30e65dd37669868e2d38e060304d3c25037",
+      "3e0e04142664842608cb26f34bb4c28b6c6aa6f8"
+    ],
+    "head": "f5244fd2596919298ac8a2b986465c67a577f0fb",
+    "working_copy_unchanged": true,
+    "preview_catalog_unchanged": true,
+    "repository_refs_unchanged": true
+  },
+  "normal_pop_and_delete_replay": {
+    "tauri": {
+      "apply_kept_stash": true,
+      "dirty_enter_cancelled": true,
+      "dirty_continue_preserved_existing_file": true,
+      "delete_enter_cancelled": true,
+      "applied_oid": "54aa1fe41ffbcfc7582978fe8e02389c6316f7f0",
+      "deleted_oid": "0c473d3b19b0db3cb1b9eb46b41fd0c1d98d117c",
+      "unselected_stash_preserved": "e0d613f6f69de9d768634593281c27a863d5e1a6",
+      "worktrees_verified": true
+    },
+    "gpui": {
+      "apply_kept_stash": true,
+      "dirty_enter_cancelled": true,
+      "dirty_continue_preserved_existing_file": true,
+      "delete_enter_cancelled": true,
+      "applied_oid": "1635e9aea53f0d5ef1ba574271d62a1bd7f03685",
+      "deleted_oid": "901401803449c3e15086418daed155715634eef8",
+      "unselected_stash_preserved": "d76250d4dd9a00c8c1fc20d17a39f87801876dbd",
+      "worktrees_verified": true
+    },
+    "preview_catalog_unchanged": true
+  }
+}

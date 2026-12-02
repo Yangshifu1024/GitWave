@@ -1,0 +1,88 @@
+{
+  "baseline": "v0.12.2",
+  "system": "Linux X11 at 1200 \u00d7 800",
+  "tauri": {
+    "select": "\u00ae hi\n\nworkspaces\n\n\u00a9 history\n\nch\n\n-\n\nanges\n\nara es\n\ngpui replay\n\nobservatory",
+    "beacon": "\u00ae) beacon ready\n\n2\n\ninitialize beacon",
+    "atlas": "review bilingual wording\n\nmerge bilingual greeting\n\ndescribe atlas\n\na ae ey | er",
+    "open-changes": "commit type (optional)\n\nww",
+    "atlas-draft": "draft for atlas\n\nbody rl",
+    "beacon-history": ">\n\nbeacon ready\n\n7\n\ninitialize beacon",
+    "beacon-empty": "feat: your commit message here...",
+    "beacon-draft": "draft for beacon]",
+    "atlas-restored": "draft for atlas\n\nbody kept",
+    "commit-error": "error\n\ngit operation failed: failed to lock file '/tmp/gw32-stage-\n\nhrxh/tauri-repos/atlas/.git/refs/heads/main.lock\u2019 for writing: ;\n\nclass=os (2); code=locked (-14)",
+    "draft-after-error": "draft for atlas\n\nbody kept",
+    "after-commit": "view commit in history f222c38\n\ncommit type (optional) w\n\nfeat: your commit message here...\n\namend\n\npreview prompt\n\n<= generate",
+    "view-history": "draft for atlas\n\nreview bilingual wording\n\nmerge bilingual greeting\n\n\u00ae reviev\n\ndescribe atlas\n\nadd bilingual greeting\n\n&\u00b0 feature/lc\n\natlas checkpoint 311\n\natlas checkpoint 310\n\natlas checkpoint 309\n\natlas checkpoint 308\n\natlas checkpoint 307",
+    "commit-log": "operation history\n\n4:40:56 pm atlas commit succeeded\n\n4:40:54 pm atlas commit failed",
+    "git": {
+      "initial_head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+      "commit": "f222c38fa67f518bfc7c1842ed531d92f62f2546",
+      "tree": "a985dbba089cb901252a4304bc65b7e57fbafae8",
+      "index": "100644 c4333e1eb587c1e2674a4b2f42fdfb78eb946118 0\tREADME.md\n100644 a7200c2a54995fa02f6a28e9262e024f0462b6d5 0\tdocs/checklist.txt\n100644 fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3 0\tdocs/greeting.txt\n100644 b661fff6c43469e8a35dff1c35f3581f1901b710 0\tsequence.txt",
+      "remaining": "M docs/checklist.txt\n?? notes.txt",
+      "refs": "842a86e45869d1248ba0c24b9add52fa7a8eb4a6 refs/heads/feature/localize\nf222c38fa67f518bfc7c1842ed531d92f62f2546 refs/heads/main\n1c83c59480ea69ae45b23a3a9a09d36081e70ced refs/tags/review-base",
+      "beacon": "a14dadada2a66ff7d0e44f796e96bf0c6a9f004f",
+      "message": "Draft for Atlas\n\nBody kept",
+      "preview_catalog_unchanged": true,
+      "write_error_trigger": "Click Commit with refs/heads/main.lock held",
+      "retry_trigger": "Ctrl+Shift+Enter"
+    },
+    "type_and_caret": "fix: adjusted original subject",
+    "divider_inner_px": {
+      "composer-resized": [
+        478,
+        479,
+        480
+      ],
+      "composer-reset": [
+        537,
+        538,
+        539
+      ]
+    }
+  },
+  "gpui": {
+    "select": "(\u00a7 history\n\nworkspaces\n\ngpui replay\n\nobservatory",
+    "beacon": "\u00ae) beacon ready\n\n\u00bb initialize beacon",
+    "atlas": "review bilingual wording\n\n2)\n\nmerge bilingual greeting\n\n\u00bb\n\ndescribe atlas\n\n| os pia |p ey -\u2014 \u2014--\u2014| | \u2014\u2014--\u2014 es",
+    "open-changes": "commit type (optional) v",
+    "atlas-draft": "draft for atlas\n\nbody kepi",
+    "beacon-history": ") beacon ready\n\n\u00bb initialize beacon",
+    "beacon-empty": "feat: your commit message here...",
+    "beacon-draft": "draft for beacon",
+    "atlas-restored": "draft for atlas\n\nbody kept",
+    "commit-error": "error\n\ngit operation failed: failed to lock file '\u2018/tmp/gw32-stage-hrxh/\n\ngpui-repos/atlas/.git/refs/heads/main.lock\u2019 for writing: ;\n\nclass=os (2); code=locked (-14)",
+    "draft-after-error": "draft for atlas\n\nbody kept",
+    "after-commit": "view commit in history 9ba8082\n\ncommit type (optional) v\n\nfeat: your commit message here...",
+    "view-history": "draft for atlas\n\nreview bilingual wording\n\nie)\n\nreview\n\nmerge bilingual greeting\n\ndescribe atlas\n\nadd bilingual greeting\n\n& feature/lo\n\n;\n\natlas checkpoint 311\n\natlas checkpoint 310\n\natlas checkpoint 309\n\natlas checkpoint 308\n\natlas checkpoint 307",
+    "commit-log": "operation history\n\n4:41:11pm atlas commit succeeded\n\n4:41:09pm atlas commit failed",
+    "git": {
+      "initial_head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+      "commit": "9ba8082d0b48e466e9c4fb0c7f5f0c7471ea79e8",
+      "tree": "a985dbba089cb901252a4304bc65b7e57fbafae8",
+      "index": "100644 c4333e1eb587c1e2674a4b2f42fdfb78eb946118 0\tREADME.md\n100644 a7200c2a54995fa02f6a28e9262e024f0462b6d5 0\tdocs/checklist.txt\n100644 fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3 0\tdocs/greeting.txt\n100644 b661fff6c43469e8a35dff1c35f3581f1901b710 0\tsequence.txt",
+      "remaining": "M docs/checklist.txt\n?? notes.txt",
+      "refs": "842a86e45869d1248ba0c24b9add52fa7a8eb4a6 refs/heads/feature/localize\n9ba8082d0b48e466e9c4fb0c7f5f0c7471ea79e8 refs/heads/main\n1c83c59480ea69ae45b23a3a9a09d36081e70ced refs/tags/review-base",
+      "beacon": "a14dadada2a66ff7d0e44f796e96bf0c6a9f004f",
+      "message": "Draft for Atlas\n\nBody kept",
+      "preview_catalog_unchanged": true,
+      "write_error_trigger": "Click Commit with refs/heads/main.lock held",
+      "retry_trigger": "Ctrl+Shift+Enter"
+    },
+    "type_and_caret": "fix: adjusted original subject",
+    "divider_inner_px": {
+      "composer-resized": [
+        478,
+        479,
+        480
+      ],
+      "composer-reset": [
+        536,
+        537,
+        538
+      ]
+    }
+  }
+}

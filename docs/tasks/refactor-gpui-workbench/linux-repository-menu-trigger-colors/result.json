@@ -1,0 +1,259 @@
+{
+  "desktop": "Linux X11 / 96 dpi",
+  "palettes": {
+    "native-blue": {
+      "palette": "native-blue",
+      "backgrounds": {
+        "tauri": {
+          "idle": {
+            "background": [
+              236,
+              236,
+              238
+            ],
+            "foreground": [
+              85,
+              85,
+              91
+            ]
+          },
+          "hover": {
+            "background": [
+              244,
+              244,
+              245
+            ],
+            "foreground": [
+              27,
+              27,
+              29
+            ]
+          },
+          "open-unhovered": {
+            "background": [
+              244,
+              244,
+              245
+            ],
+            "foreground": [
+              27,
+              27,
+              29
+            ]
+          },
+          "closed": {
+            "background": [
+              236,
+              236,
+              238
+            ],
+            "foreground": [
+              85,
+              85,
+              91
+            ]
+          }
+        },
+        "gpui": {
+          "idle": {
+            "background": [
+              236,
+              236,
+              238
+            ],
+            "foreground": [
+              85,
+              85,
+              91
+            ]
+          },
+          "hover": {
+            "background": [
+              244,
+              244,
+              245
+            ],
+            "foreground": [
+              27,
+              27,
+              29
+            ]
+          },
+          "open-unhovered": {
+            "background": [
+              244,
+              244,
+              245
+            ],
+            "foreground": [
+              27,
+              27,
+              29
+            ]
+          },
+          "closed": {
+            "background": [
+              236,
+              236,
+              238
+            ],
+            "foreground": [
+              85,
+              85,
+              91
+            ]
+          }
+        }
+      },
+      "stable_database_unchanged": true
+    },
+    "tide": {
+      "palette": "tide",
+      "backgrounds": {
+        "tauri": {
+          "idle": {
+            "background": [
+              244,
+              246,
+              248
+            ],
+            "foreground": [
+              74,
+              85,
+              96
+            ]
+          },
+          "hover": {
+            "background": [
+              238,
+              241,
+              244
+            ],
+            "foreground": [
+              27,
+              34,
+              40
+            ]
+          },
+          "open-unhovered": {
+            "background": [
+              238,
+              241,
+              244
+            ],
+            "foreground": [
+              27,
+              34,
+              40
+            ]
+          },
+          "closed": {
+            "background": [
+              244,
+              246,
+              248
+            ],
+            "foreground": [
+              74,
+              85,
+              96
+            ]
+          }
+        },
+        "gpui": {
+          "idle": {
+            "background": [
+              244,
+              246,
+              248
+            ],
+            "foreground": [
+              74,
+              85,
+              96
+            ]
+          },
+          "hover": {
+            "background": [
+              238,
+              241,
+              244
+            ],
+            "foreground": [
+              27,
+              34,
+              40
+            ]
+          },
+          "open-unhovered": {
+            "background": [
+              238,
+              241,
+              244
+            ],
+            "foreground": [
+              27,
+              34,
+              40
+            ]
+          },
+          "closed": {
+            "background": [
+              244,
+              246,
+              248
+            ],
+            "foreground": [
+              74,
+              85,
+              96
+            ]
+          }
+        }
+      },
+      "stable_database_unchanged": true
+    }
+  },
+  "fetch": {
+    "requests": [
+      {
+        "path": "/origin.git/info/refs",
+        "authorized": false,
+        "credentials_supplied": false
+      },
+      {
+        "path": "/origin.git/info/refs",
+        "authorized": false,
+        "credentials_supplied": false
+      },
+      {
+        "path": "/origin.git/info/refs",
+        "authorized": false,
+        "credentials_supplied": false
+      },
+      {
+        "path": "/origin.git/info/refs",
+        "authorized": true,
+        "credentials_supplied": true
+      },
+      {
+        "path": "/origin.git/git-upload-pack",
+        "authorized": true,
+        "credentials_supplied": true
+      },
+      {
+        "path": "/origin.git/git-upload-pack",
+        "authorized": true,
+        "credentials_supplied": true
+      }
+    ],
+    "operation_history": "operation history 5:43:50 pm atlas fetch succeeded 5:43:43 pm atlas fetch cancelled",
+    "worktree_index_and_beacon_unchanged": true,
+    "behind": 1,
+    "repository_fetch_disabled_without_repo": true,
+    "repository_fetch_prevents_a_second_request_while_busy": true,
+    "keyboard_skips_fetch_while_busy_and_retries_after_cancel": true,
+    "escape_returns_trigger_focus_and_click_outside_dismisses": true,
+    "stable_database_unchanged": true
+  }
+}

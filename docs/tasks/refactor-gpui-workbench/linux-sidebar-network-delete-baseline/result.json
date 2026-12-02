@@ -1,0 +1,31 @@
+{
+  "platform": "Linux",
+  "client_size": [
+    1200,
+    920
+  ],
+  "tauri_baseline": "a9a71f62a3b30109906841fffe7035805f593e0b",
+  "tauri_cancel_auth": {
+    "local_deleted_before_authentication": true,
+    "local_head_index_preserved": true,
+    "auth_cancel_preserved_remote": true,
+    "preview_catalog_unchanged": true
+  },
+  "tauri_enter_credentials": {
+    "local_deleted_before_authentication": true,
+    "local_head_index_preserved": true,
+    "remote_and_tracking_deleted": true,
+    "preview_catalog_unchanged": true
+  },
+  "tauri_distinct_file_fetch_and_http_push": {
+    "local_deleted": true,
+    "remote_and_tracking_preserved_after_auth_error": true,
+    "authorized_delete_requests": 0
+  },
+  "core_mixed_preparation": {
+    "prepares_file_and_network_at_independent_tips": true,
+    "rejects_ambiguous_and_remapped_ownership": true,
+    "rejects_normalized_http_path_before_io": true,
+    "checks_remote_after_local_delete": true
+  }
+}

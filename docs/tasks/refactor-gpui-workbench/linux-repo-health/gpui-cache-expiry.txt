@@ -1,0 +1,8 @@
+Linux X11 preview binary SHA256 f635bf8e40b0f7e9cb8ad6eab52ad483ef9fc52a51cc1fd4d80d4b33ade59011
+Monotonic seconds
+14000.117  initial clean value verified
+14003.918  invalid index and short inactivity still displays previously computed clean
+14008.094  left Probe for Other, beginning inactive timer
+14315.312  expired cached clean, actual Measuring after 305+ seconds away
+14318.399  new metric confirmed from changed working tree
+14322.177  probe restored to clean including index and worktree

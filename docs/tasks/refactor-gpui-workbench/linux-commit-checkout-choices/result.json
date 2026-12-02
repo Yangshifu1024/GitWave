@@ -1,0 +1,39 @@
+{
+  "discard": {
+    "preview_unchanged": true,
+    "choice": "discard",
+    "initial_enter_keeps_dialog": true,
+    "target_commit": "9f361486d3e5ad76d710f458d538396ec041c0df",
+    "local_refs_and_beacon_unchanged": true
+  },
+  "stash": {
+    "preview_unchanged": true,
+    "choice": "stash",
+    "initial_enter_keeps_dialog": true,
+    "target_commit": "9f361486d3e5ad76d710f458d538396ec041c0df",
+    "local_refs_and_beacon_unchanged": true,
+    "status_notice": "checked out 9736148 and re-applied stash operation history",
+    "working_copy": [
+      "?? local-only.txt"
+    ],
+    "index_conflict_stages": [],
+    "remaining_stashes": []
+  },
+  "conflict": {
+    "preview_unchanged": true,
+    "choice": "conflict",
+    "initial_enter_keeps_dialog": true,
+    "target_commit": "9f361486d3e5ad76d710f458d538396ec041c0df",
+    "local_refs_and_beacon_unchanged": true,
+    "status_notice": "checked out 9736148 and re-applied stash operation history",
+    "working_copy": [
+      "UU README.md"
+    ],
+    "index_conflict_stages": [
+      1,
+      2,
+      3
+    ],
+    "remaining_stashes": []
+  }
+}

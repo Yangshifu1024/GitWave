@@ -1,0 +1,2 @@
+page tab 'Broken' [302, 40, 73, 32] focused,focusable
+paragraph 'Git operation failed: invalid data in index - incorrect header signature; class=Index (10)' [0, 166, 227, 56]

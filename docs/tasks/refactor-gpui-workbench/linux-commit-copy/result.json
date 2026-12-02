@@ -1,0 +1,16 @@
+{
+  "preview_unchanged": true,
+  "copy_sha_text": "9f361486d3e5ad76d710f458d538396ec041c0df",
+  "copy_info_text": "0bdfd6237e7ba3c259fb0a6cc9b2c1118672774f\nAuthor: GitWave Fixture\nDate: 1/1/2024, 5:11:00 AM\n\nAtlas checkpoint 311",
+  "history_selects_each_right_clicked_row": true,
+  "native_branch_name_copy_regression": true,
+  "refs_head_index_worktree_and_beacon_unchanged": true,
+  "clipboard_utf8_matches_baseline": true,
+  "history_menu_border_box_inclusive": [
+    391,
+    297,
+    586,
+    478
+  ],
+  "history_menu_copy_separator_y": 387
+}

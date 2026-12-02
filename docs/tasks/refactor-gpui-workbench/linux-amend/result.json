@@ -1,0 +1,75 @@
+{
+  "baseline": "v0.12.2",
+  "system": "Linux X11 at 1200 \u00d7 800",
+  "preview_catalog_unchanged": true,
+  "tauri": {
+    "select": "hi\n\nworkspaces\n\n\u00a9 history\n\n(2) changes\n\ngpui replay\n\nobservatory",
+    "beacon": "\u00ae) beacon ready\n\n2\n\ninitialize beacon",
+    "atlas": "review bilingual wording\n\nmerge bilingual greeting\n\ndescribe atlas\n\na ae ey | er",
+    "open-changes": "commit type (optional)\n\nww",
+    "before-amend": "draft before amend|",
+    "amend-confirm": "amend the most recent commit?\n\nthis rewrites history: staged changes and the edited message\n\nwill replace your last commit. the previous commit stays\n\nrecoverable from the reflog.\n\ncancel",
+    "amend-root-enter": "amend the most recent commit?\n\nthis rewrites history: staged changes and the edited message\n\nwill replace your last commit. the previous commit stays\n\nrecoverable from the reflog.\n\ncancel",
+    "amend-cancel": "draft before amend",
+    "amend-confirm-again": "amend the most recent commit?\n\nthis rewrites history: staged changes and the edited message\n\nwill replace your last commit. the previous commit stays\n\nrecoverable from the reflog.\n\ncancel",
+    "amend-prefill": "review bilingual wording\n\namend\n\npreview prompt\n\n< generate",
+    "amend-edited": "revised atlas subject\n\namend\n\npreview prompt\n\n< generate\n\nfo",
+    "git": {
+      "before": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+      "after": "29aa47bedad40aee39a39316d093078cbee57b41",
+      "tree": "f7b51e5062c7c3e3a1c19be2694fb9c5d582d39f",
+      "parent": "1c83c59480ea69ae45b23a3a9a09d36081e70ced",
+      "author": "GitWave Fixture <fixture@example.invalid> 2024-01-01T05:15:00Z",
+      "message": "Revised Atlas subject",
+      "reflog": "commit (amend): Revised Atlas subject",
+      "index": "100644 82532fcdd8281849050f561c16cc60dd0865d9ec 0\tREADME.md\n100644 a7200c2a54995fa02f6a28e9262e024f0462b6d5 0\tdocs/checklist.txt\n100644 fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3 0\tdocs/greeting.txt\n100644 b661fff6c43469e8a35dff1c35f3581f1901b710 0\tsequence.txt",
+      "remaining": "M README.md\n M docs/checklist.txt\n?? notes.txt"
+    },
+    "warning": "amend the most recent commit?\n\nthis rewrites history: staged changes and the edited message\n\nwill replace your last commit. the previous commit stays\n\nrecoverable from the reflog.\n\nthis commit has an upstream \u2014 it may already be pushed. amending will\n\nrewrite published history and the next push may be rejected.\n\ncancel",
+    "dialog_inset_y": {
+      "amend-confirm": [
+        305,
+        494
+      ],
+      "amend-upstream": [
+        280,
+        519
+      ]
+    }
+  },
+  "gpui": {
+    "select": "(\u00a7 history\n\nworkspaces\n\ngpui replay\n\nobservatory",
+    "beacon": "\u00ae) beacon ready\n\n\u00bb initialize beacon",
+    "atlas": "review bilingual wording\n\n2)\n\nmerge bilingual greeting\n\n\u00bb\n\ndescribe atlas\n\n| os pia |p ey -\u2014 \u2014--\u2014| | \u2014\u2014--\u2014 es",
+    "open-changes": "commit type (optional) v",
+    "before-amend": "draft before amend",
+    "amend-confirm": "amend the most recent commit?\n\nthis rewrites history: staged changes and the edited\n\nmessage will replace your last commit. the previous commit\n\nstays recoverable from the reflog.\n\ncancel",
+    "amend-root-enter": "amend the most recent commit?\n\nthis rewrites history: staged changes and the edited\n\nmessage will replace your last commit. the previous commit\n\nstays recoverable from the reflog.\n\ncancel",
+    "amend-cancel": "draft before amend",
+    "amend-confirm-again": "amend the most recent commit?\n\nthis rewrites history: staged changes and the edited\n\nmessage will replace your last commit. the previous commit\n\nstays recoverable from the reflog.\n\ncancel",
+    "amend-prefill": "review bilingual wording",
+    "amend-edited": "revised atlas subject",
+    "git": {
+      "before": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+      "after": "563d6adc78d66f0ca77d3922f9b37927b49af0c3",
+      "tree": "f7b51e5062c7c3e3a1c19be2694fb9c5d582d39f",
+      "parent": "1c83c59480ea69ae45b23a3a9a09d36081e70ced",
+      "author": "GitWave Fixture <fixture@example.invalid> 2024-01-01T05:15:00Z",
+      "message": "Revised Atlas subject",
+      "reflog": "commit (amend): Revised Atlas subject",
+      "index": "100644 82532fcdd8281849050f561c16cc60dd0865d9ec 0\tREADME.md\n100644 a7200c2a54995fa02f6a28e9262e024f0462b6d5 0\tdocs/checklist.txt\n100644 fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3 0\tdocs/greeting.txt\n100644 b661fff6c43469e8a35dff1c35f3581f1901b710 0\tsequence.txt",
+      "remaining": "M README.md\n M docs/checklist.txt\n?? notes.txt"
+    },
+    "warning": "amend the most recent commit?\n\nthis rewrites history: staged changes and the edited\n\nmessage will replace your last commit. the previous commit\n\nstays recoverable from the reflog.\n\nthis commit has an upstream \u2014 it may already be pushed. amending will\n\nrewrite published history and the next push may be rejected.\n\ncancel",
+    "dialog_inset_y": {
+      "amend-confirm": [
+        305,
+        494
+      ],
+      "amend-upstream": [
+        280,
+        519
+      ]
+    }
+  }
+}

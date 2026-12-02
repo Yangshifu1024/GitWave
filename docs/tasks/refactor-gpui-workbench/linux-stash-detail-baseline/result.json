@@ -1,0 +1,9 @@
+{
+  "stash_oid": "2b147a21f86e92107819557d563503ed3e121294",
+  "sidebar": "changes a; repo health clean v branches v local (2) main ee head b59c34f 1/1/2024 > feature (1) stash = stash@{0} + on main: detail fi... 2b147a2 view apply apply &delete d tags remotes worktrees submodules recovery",
+  "detail": "a stash@{0} - on main: detail fixture 3 file(s) -+4-3 \u00bb readme.md +1 -1 \" docs/checklist.txt +2 -2 ? notes.txt untracked +1 -@",
+  "untracked_diff": "notes.txt +1/-0 + 1 file changed +1 -0 + 0 vv a notes.txt 666666632cdaa6 +1 -0 blame @2 -8,0 +1,1 ao 1 untracked note po aanhs 0 aslota",
+  "delete_confirmation": "delete stash@{0}? stash@{0} - on main: detail fixture 3 files: readme.md, docs/checklist.txt, notes.txt this cannot be undone in the ui.",
+  "enter_cancelled_delete": true,
+  "stash_worktree_beacon_unchanged": true
+}

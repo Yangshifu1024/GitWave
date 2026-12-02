@@ -1,0 +1,152 @@
+{
+  "system": "macOS-15.8.2-arm64-arm-64bit",
+  "locale": [
+    "en_US",
+    "UTF-8"
+  ],
+  "baseline": "v0.12.2",
+  "candidate": "eaf10ee9e7d2dbd27f71079f376ce0a464cc4491",
+  "tauri_pixels": [
+    1268,
+    868
+  ],
+  "tauri_menu": {
+    "changed_pixels": {
+      "mouse_open": 30518,
+      "escape": 30527,
+      "enter_reopen": 30527,
+      "closed_vs_initial": 140,
+      "keyboard_vs_mouse": 0,
+      "disabled_activation": 0
+    },
+    "labels": {
+      "mouse": {
+        "text": "workspaces\n\nno workspaces",
+        "empty_row": true,
+        "heading": true
+      },
+      "dismissed": {
+        "text": "",
+        "empty_row": false,
+        "heading": false
+      },
+      "keyboard": {
+        "text": "workspaces\n\nno workspaces",
+        "empty_row": true,
+        "heading": true
+      },
+      "disabled": {
+        "text": "workspaces\n\nno workspaces",
+        "empty_row": true,
+        "heading": true
+      }
+    }
+  },
+  "gpui_pixels": [
+    1312,
+    941
+  ],
+  "gpui_menu": {
+    "changed_pixels": {
+      "mouse_open": 26488,
+      "escape": 26784,
+      "enter_reopen": 26784,
+      "closed_vs_initial": 324,
+      "keyboard_vs_mouse": 0,
+      "disabled_activation": 0
+    },
+    "labels": {
+      "mouse": {
+        "text": "workspaces\n\nno workspaces",
+        "empty_row": true,
+        "heading": true
+      },
+      "dismissed": {
+        "text": "©) history\n\nchanges",
+        "empty_row": false,
+        "heading": false
+      },
+      "keyboard": {
+        "text": "workspaces\n\nno workspaces",
+        "empty_row": true,
+        "heading": true
+      },
+      "disabled": {
+        "text": "workspaces\n\nno workspaces",
+        "empty_row": true,
+        "heading": true
+      }
+    }
+  },
+  "file_context": {
+    "tauri": {
+      "ignored": {
+        "head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+        "index": {
+          "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+          "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+          "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+          "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+        },
+        "files": {
+          "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1",
+          "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+          "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+        },
+        "status": "M  README.md\n M docs/checklist.txt\n?? .gitignore\n",
+        "gitignore": "*.txt\n"
+      },
+      "restored": {
+        "head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+        "index": {
+          "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+          "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+          "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+          "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+        },
+        "files": {
+          "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1",
+          "docs/checklist.txt": "e74573bbd6fc239e55133ed87d164af5dc6647a82d1e1478eea792cf08515b2f",
+          "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+        },
+        "status": "M  README.md\n?? .gitignore\n",
+        "gitignore": "*.txt\n"
+      }
+    },
+    "gpui": {
+      "ignored": {
+        "head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+        "index": {
+          "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+          "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+          "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+          "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+        },
+        "files": {
+          "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1",
+          "docs/checklist.txt": "a5621c94d711eeca7b4994517ca0ba69fba161384cd5e158dee776a56301c13b",
+          "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+        },
+        "status": "M  README.md\n M docs/checklist.txt\n?? .gitignore\n",
+        "gitignore": "*.txt\n"
+      },
+      "restored": {
+        "head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+        "index": {
+          "README.md": "c4333e1eb587c1e2674a4b2f42fdfb78eb946118",
+          "docs/checklist.txt": "a7200c2a54995fa02f6a28e9262e024f0462b6d5",
+          "docs/greeting.txt": "fd3c93d4d44e42c9c0dd285d3b14ab833dea66f3",
+          "sequence.txt": "b661fff6c43469e8a35dff1c35f3581f1901b710"
+        },
+        "files": {
+          "README.md": "280dcde568d062e55f461277f73a0f1182479a1af8bcc2a32d99bd45e05449a1",
+          "docs/checklist.txt": "e74573bbd6fc239e55133ed87d164af5dc6647a82d1e1478eea792cf08515b2f",
+          "notes.txt": "54aef274a4eb80eafdcda58ec762f5db187bb65a1ed900e1ccd79934999bb358"
+        },
+        "status": "M  README.md\n?? .gitignore\n",
+        "gitignore": "*.txt\n"
+      }
+    },
+    "preview_catalog_unchanged": true
+  }
+}

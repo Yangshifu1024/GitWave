@@ -1,0 +1,10 @@
+{
+  "dialog": "save stash save your local changes to a new stash rv) stage new files by default stash ignores new files until you stage them cancel",
+  "escape_kept_index_worktree": true,
+  "initial_focus_message": true,
+  "message_and_option_retained_on_escape": true,
+  "message_cleared_after_save_option_retained": true,
+  "enter_only_tracked": "c6662328da1083ba02f319b06ca3f6d6859ef6f7",
+  "button_includes_untracked": "1c359b91672bd49e152ae648b4b7b5f415b99c0a",
+  "head_and_beacon_unchanged": true
+}

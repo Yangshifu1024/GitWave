@@ -1,0 +1,10 @@
+{
+  "platform": "Linux / X11",
+  "baseline": "main@a9a71f6",
+  "tauri": {
+    "cancel_preserves_remote_config": true,
+    "valid_input_saves_fetch_url": true,
+    "only_selected_repository_config_changed": true,
+    "repository_head_index_and_worktree_preserved": true
+  }
+}

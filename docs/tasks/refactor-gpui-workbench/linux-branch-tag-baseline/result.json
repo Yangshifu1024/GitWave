@@ -1,0 +1,19 @@
+{
+  "baseline": "GitWave v0.12.2 (main a9a71f6)",
+  "platform": "Linux X11, 1200 x 800, 96 DPI, Native Blue light, en",
+  "selected_branch": "feature/localize",
+  "selected_tip": "842a86e45869d1248ba0c24b9add52fa7a8eb4a6",
+  "checked_out_commit": "b59c34ff50588753c15fc75a31ed9d8594069fff",
+  "checks": {
+    "preview_unchanged": true,
+    "starts_with_no_tags_on_selected_tip": true,
+    "blank_enter_and_escape_keep_refs": true,
+    "lightweight_created_with_enter_on_selected_tip": true,
+    "annotation_tab_and_enter_support_textarea": true,
+    "annotated_tag_points_to_selected_tip_and_keeps_both_lines": true,
+    "preexisting_name_moved_to_tip_without_confirmation": true,
+    "nested_delete_initial_enter_and_escape_preserve_tag": true,
+    "confirmed_delete_returns_to_manager_and_removes_only_tag": true,
+    "head_index_worktree_and_beacon_preserved": true
+  }
+}

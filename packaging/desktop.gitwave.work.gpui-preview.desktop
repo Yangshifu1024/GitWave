@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=GitWave GPUI Preview
+Name[zh_CN]=GitWave GPUI 预览
+Comment=Preview the GitWave desktop workbench
+TryExec=/usr/bin/gitwave-gpui
+Exec=/usr/bin/gitwave-gpui --preview-profile
+Icon=desktop.gitwave.work.gpui-preview
+Terminal=false
+Categories=Development;RevisionControl;

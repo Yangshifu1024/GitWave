@@ -1,0 +1,6 @@
+{
+  "file_menu_contains_settings_about_check_updates_and_exit": true,
+  "file_menu_opens_settings_before_workspace_selection": true,
+  "escape_dismisses_settings": true,
+  "settings_reopen_on_general": true
+}

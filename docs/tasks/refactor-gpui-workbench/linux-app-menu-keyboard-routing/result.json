@@ -1,0 +1,621 @@
+{
+  "desktop": "Linux X11 96 dpi, default Native Blue light, English",
+  "tauri_version": "0.12.2",
+  "gpui_baseline": "ebc0fd06",
+  "settings_row_sample": [
+    174,
+    67
+  ],
+  "about_row_sample": [
+    174,
+    105
+  ],
+  "pixel_diff_coordinates_relative_to_popup_crop": [
+    13,
+    40,
+    191,
+    220
+  ],
+  "replays": {
+    "tauri": {
+      "mouse-down": [
+        {
+          "key": "down",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": null,
+          "settings_and_about_row_rgb": [
+            [
+              244,
+              244,
+              245
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ]
+        },
+        {
+          "key": "enter",
+          "popup_open": false,
+          "visible_view": "workbench"
+        }
+      ],
+      "mouse-tab": [
+        {
+          "key": "tab",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": null,
+          "settings_and_about_row_rgb": [
+            [
+              244,
+              244,
+              245
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ]
+        },
+        {
+          "key": "enter",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": null,
+          "settings_and_about_row_rgb": [
+            [
+              244,
+              244,
+              245
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ],
+          "visible_view": "file_menu"
+        }
+      ],
+      "mouse-tab-down": [
+        {
+          "key": "tab",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": null,
+          "settings_and_about_row_rgb": [
+            [
+              244,
+              244,
+              245
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ]
+        },
+        {
+          "key": "down",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": null,
+          "settings_and_about_row_rgb": [
+            [
+              244,
+              244,
+              245
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ]
+        },
+        {
+          "key": "enter",
+          "popup_open": false,
+          "visible_view": "workbench"
+        }
+      ],
+      "reopen": [
+        {
+          "key": "escape",
+          "popup_open": false
+        },
+        {
+          "key": "enter",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": null,
+          "settings_and_about_row_rgb": [
+            [
+              244,
+              244,
+              245
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ],
+          "visible_view": "file_menu"
+        },
+        {
+          "key": "down",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": null,
+          "settings_and_about_row_rgb": [
+            [
+              244,
+              244,
+              245
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ]
+        },
+        {
+          "key": "enter",
+          "popup_open": false,
+          "visible_view": "about"
+        }
+      ],
+      "mouse-row-down": [
+        {
+          "key": "hover",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": [
+            10,
+            10,
+            168,
+            46
+          ],
+          "settings_and_about_row_rgb": [
+            [
+              223,
+              223,
+              223
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ]
+        },
+        {
+          "key": "down",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": [
+            10,
+            10,
+            168,
+            46
+          ],
+          "settings_and_about_row_rgb": [
+            [
+              223,
+              223,
+              223
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ]
+        },
+        {
+          "key": "enter",
+          "popup_open": false,
+          "visible_view": "about"
+        }
+      ]
+    },
+    "gpui": {
+      "mouse-down": [
+        {
+          "key": "down",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": [
+            4,
+            10,
+            174,
+            46
+          ],
+          "settings_and_about_row_rgb": [
+            [
+              223,
+              223,
+              223
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ]
+        },
+        {
+          "key": "enter",
+          "popup_open": false,
+          "visible_view": "settings"
+        }
+      ],
+      "mouse-tab": [
+        {
+          "key": "tab",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": null,
+          "settings_and_about_row_rgb": [
+            [
+              244,
+              244,
+              245
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ]
+        },
+        {
+          "key": "enter",
+          "popup_open": false,
+          "visible_view": "workbench"
+        }
+      ],
+      "mouse-tab-down": [
+        {
+          "key": "tab",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": null,
+          "settings_and_about_row_rgb": [
+            [
+              244,
+              244,
+              245
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ]
+        },
+        {
+          "key": "down",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": null,
+          "settings_and_about_row_rgb": [
+            [
+              244,
+              244,
+              245
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ]
+        },
+        {
+          "key": "enter",
+          "popup_open": false,
+          "visible_view": "workbench"
+        }
+      ],
+      "reopen": [
+        {
+          "key": "escape",
+          "popup_open": false
+        },
+        {
+          "key": "enter",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": null,
+          "settings_and_about_row_rgb": [
+            [
+              244,
+              244,
+              245
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ],
+          "visible_view": "file_menu"
+        },
+        {
+          "key": "down",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": [
+            4,
+            10,
+            174,
+            46
+          ],
+          "settings_and_about_row_rgb": [
+            [
+              223,
+              223,
+              223
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ]
+        },
+        {
+          "key": "enter",
+          "popup_open": false,
+          "visible_view": "settings"
+        }
+      ],
+      "mouse-row-down": [
+        {
+          "key": "hover",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": [
+            4,
+            10,
+            174,
+            46
+          ],
+          "settings_and_about_row_rgb": [
+            [
+              223,
+              223,
+              223
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ]
+        },
+        {
+          "key": "down",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": [
+            4,
+            48,
+            174,
+            84
+          ],
+          "settings_and_about_row_rgb": [
+            [
+              244,
+              244,
+              245
+            ],
+            [
+              223,
+              223,
+              223
+            ]
+          ]
+        },
+        {
+          "key": "enter",
+          "popup_open": false,
+          "visible_view": "about"
+        }
+      ]
+    },
+    "tauri_repeat": {
+      "mouse-down": [
+        {
+          "key": "down",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": null,
+          "settings_and_about_row_rgb": [
+            [
+              244,
+              244,
+              245
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ]
+        },
+        {
+          "key": "enter",
+          "popup_open": false,
+          "visible_view": "workbench"
+        }
+      ],
+      "mouse-tab": [
+        {
+          "key": "tab",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": null,
+          "settings_and_about_row_rgb": [
+            [
+              244,
+              244,
+              245
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ]
+        },
+        {
+          "key": "enter",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": null,
+          "settings_and_about_row_rgb": [
+            [
+              244,
+              244,
+              245
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ],
+          "visible_view": "file_menu"
+        }
+      ],
+      "mouse-tab-down": [
+        {
+          "key": "tab",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": null,
+          "settings_and_about_row_rgb": [
+            [
+              244,
+              244,
+              245
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ]
+        },
+        {
+          "key": "down",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": null,
+          "settings_and_about_row_rgb": [
+            [
+              244,
+              244,
+              245
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ]
+        },
+        {
+          "key": "enter",
+          "popup_open": false,
+          "visible_view": "workbench"
+        }
+      ],
+      "reopen": [
+        {
+          "key": "escape",
+          "popup_open": false
+        },
+        {
+          "key": "enter",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": null,
+          "settings_and_about_row_rgb": [
+            [
+              244,
+              244,
+              245
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ],
+          "visible_view": "file_menu"
+        },
+        {
+          "key": "down",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": null,
+          "settings_and_about_row_rgb": [
+            [
+              244,
+              244,
+              245
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ]
+        },
+        {
+          "key": "enter",
+          "popup_open": false,
+          "visible_view": "about"
+        }
+      ],
+      "mouse-row-down": [
+        {
+          "key": "hover",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": [
+            10,
+            10,
+            168,
+            46
+          ],
+          "settings_and_about_row_rgb": [
+            [
+              223,
+              223,
+              223
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ]
+        },
+        {
+          "key": "down",
+          "popup_open": true,
+          "popup_pixel_diff_bounds": [
+            10,
+            10,
+            168,
+            46
+          ],
+          "settings_and_about_row_rgb": [
+            [
+              223,
+              223,
+              223
+            ],
+            [
+              244,
+              244,
+              245
+            ]
+          ]
+        },
+        {
+          "key": "enter",
+          "popup_open": false,
+          "visible_view": "about"
+        }
+      ]
+    }
+  }
+}

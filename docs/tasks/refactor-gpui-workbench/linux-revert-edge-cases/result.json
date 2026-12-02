@@ -1,0 +1,77 @@
+{
+  "baseline": "a9a71f62a3b30109906841fffe7035805f593e0b",
+  "version": "0.12.2",
+  "platform": "Linux X11",
+  "viewport": [
+    1200,
+    800
+  ],
+  "entry": "History",
+  "cases": {
+    "detached": {
+      "case": "detached",
+      "source_commit": "7dfb1f67c51153bc01947abe4d3206c71e37b3c9",
+      "before_head": "f32a3027941942d1086208c21d3b083becb5b41f",
+      "result_head": "48fbfd4d6b3bdc2785c80805e57236a3a2e4281e",
+      "head_remains_detached": true,
+      "created_empty_commit": false,
+      "no_revert_state": true,
+      "notice": "reverted 7dfbif6 operation history",
+      "beacon_unchanged": true,
+      "preview_unchanged": true,
+      "source_parents": [
+        "b59c34ff50588753c15fc75a31ed9d8594069fff"
+      ]
+    },
+    "no-op": {
+      "case": "no-op",
+      "source_commit": "7dfb1f67c51153bc01947abe4d3206c71e37b3c9",
+      "before_head": "8632d99f86391336cb878940d43ec8b6b650fa3e",
+      "result_head": "112896540e8d4bfc7f458a949f9bc693b1e3d391",
+      "head_remains_detached": false,
+      "created_empty_commit": true,
+      "no_revert_state": true,
+      "notice": "reverted 7dfbif6 operation history",
+      "beacon_unchanged": true,
+      "preview_unchanged": true,
+      "source_parents": [
+        "b59c34ff50588753c15fc75a31ed9d8594069fff"
+      ],
+      "before_tree": "f9159eb2d157835c4509c1662cd8ddadbc637ffa",
+      "after_tree": "f9159eb2d157835c4509c1662cd8ddadbc637ffa"
+    },
+    "root": {
+      "case": "root",
+      "source_commit": "77561a619728c89a37e6139ec1d2e75250fa93a9",
+      "destination_head": "27773f375a089db1b68974c904fe2d84848ace0d",
+      "destination_branch": "refs/heads/main",
+      "status_before_and_after": "",
+      "refs_index_and_readme_unchanged": true,
+      "no_revert_state": true,
+      "confirmation_remains_open_after_rejection": true,
+      "notice_after_dismissal": "git operation failed: parent o does not exist; class=invalid (3); code=notfound (-3) operation history",
+      "entry": "History",
+      "beacon_unchanged": true,
+      "preview_unchanged": true,
+      "source_parents": []
+    },
+    "merge": {
+      "case": "merge",
+      "source_commit": "03892154472937d6a7d0a871636390ad8529f493",
+      "destination_head": "27773f375a089db1b68974c904fe2d84848ace0d",
+      "destination_branch": "refs/heads/main",
+      "status_before_and_after": "",
+      "refs_index_and_readme_unchanged": true,
+      "no_revert_state": true,
+      "confirmation_remains_open_after_rejection": true,
+      "notice_after_dismissal": "reverting a merge commit is not supported — use an explicit reverse merge operation history",
+      "entry": "History",
+      "beacon_unchanged": true,
+      "preview_unchanged": true,
+      "source_parents": [
+        "27773f375a089db1b68974c904fe2d84848ace0d",
+        "c280256f8681058a3a58fb392d7b245e52246d9b"
+      ]
+    }
+  }
+}

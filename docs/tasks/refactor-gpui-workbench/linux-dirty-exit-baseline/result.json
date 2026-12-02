@@ -1,0 +1,11 @@
+{
+  "active_workspace_repositories_and_counts_listed": true,
+  "other_workspace_excluded": true,
+  "cancel_keeps_application_running": true,
+  "window_close_opens_same_confirmation": true,
+  "escape_keeps_application_running": true,
+  "file_exit_closes_application": true,
+  "exit_code": 0,
+  "repositories_unchanged": true,
+  "copied_database_unchanged": true
+}

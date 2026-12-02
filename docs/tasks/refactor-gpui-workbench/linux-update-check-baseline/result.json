@@ -1,0 +1,8 @@
+{
+  "startup_failure_silent": true,
+  "file_opens_settings_and_starts_check": true,
+  "request_failure_visible_inline": true,
+  "retry_starts_another_check": true,
+  "close_button_returns_to_workbench": true,
+  "all_requests_target_release_host": true
+}

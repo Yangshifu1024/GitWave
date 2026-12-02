@@ -1,0 +1,111 @@
+{
+  "platform": "Linux",
+  "baseline": "GitWave v0.12.2",
+  "viewport": {
+    "width": 1200,
+    "height": 800,
+    "scale": 1
+  },
+  "mouse_and_git": {
+    "app": "GPUI Kit",
+    "preview_unchanged": true,
+    "escape_keeps_old_name": true,
+    "duplicate_name_inline_error_keeps_refs": true,
+    "rename_preserves_commit_and_upstream": true,
+    "set_and_clear_upstream": true,
+    "atlas_head_and_index_unchanged": true,
+    "beacon_refs_and_worktree_status_unchanged": true
+  },
+  "keyboard": {
+    "original": {
+      "preview_unchanged": true,
+      "rename_unchanged_input_tab_enters_cancel": true,
+      "rename_inline_error_persists_while_editing": "x rename branch git operation failed: failed to write reference 'refs/heads/feature/localize’: a reference with that name already exists.; class=reference (4): code=exists (-4) cancel",
+      "tracking_tab_space_options": "tracking — feature/localize current upstream: no upstream. pick the remote branch this branch should track. no upstream no upstream origin/main origin/team/topic",
+      "tracking_escape_dismisses_popup_first": "tracking — feature/localize current upstream: no upstream. pick the remote branch this branch should track. no upstream cancel"
+    },
+    "gpui": {
+      "preview_unchanged": true,
+      "rename_unchanged_input_tab_enters_cancel": true,
+      "rename_inline_error_persists_while_editing": "rename branch x git operation failed: failed to write reference 'refs/heads/feature/localize’: a reference with that name already exists.; class=reference (4); code=exists (-4) cancel",
+      "tracking_tab_space_options": "tracking — feature/localize current upstream: no upstream. pick the remote branch this branch should track. no upstream no upstream origin/main origin/team/topic",
+      "tracking_escape_dismisses_popup_first": "tracking — feature/localize current upstream: no upstream. pick the remote branch this branch should track. cancel"
+    },
+    "arrow_selection": {
+      "preview_unchanged": true,
+      "arrow_keys_select_and_confirm": "origin/team/topic",
+      "outside_press_keeps_dialog_open": true
+    },
+    "prefix_o_sets": "origin/main"
+  },
+  "popup_dismissal": {
+    "original": {
+      "preview_unchanged": true,
+      "outside_pointer_closes_only_listbox": true,
+      "tab_and_reverse_tab_stay_in_listbox": true,
+      "enter_returns_to_tracking_after_tab": true
+    },
+    "gpui": {
+      "preview_unchanged": true,
+      "outside_pointer_closes_only_listbox": true,
+      "tab_and_reverse_tab_stay_in_listbox": true,
+      "enter_returns_to_tracking_after_tab": true
+    }
+  },
+  "pre_existing_local_upstream": {
+    "original": "main",
+    "unchanged_confirmation": "main",
+    "explicit_no_upstream": [
+      "branch.feature/localize.remote removed",
+      "branch.feature/localize.merge removed"
+    ],
+    "same_name_local_remote_refs": "An untouched local upstream stays local. Explicitly choosing the remote option switches the configured upstream."
+  },
+  "scoped_dialogs": "Switching from Atlas to Beacon through accessibility closes either dialog and keeps focus on Beacon.",
+  "pixel_spans_inclusive": {
+    "field_group_background_x380": {
+      "rename_default": [
+        368,
+        415
+      ],
+      "rename_duplicate": [
+        342,
+        441
+      ],
+      "tracking_default": [
+        392,
+        443
+      ]
+    },
+    "dialog_background_x372": {
+      "rename_default": [
+        313,
+        486
+      ],
+      "rename_duplicate": [
+        287,
+        512
+      ],
+      "tracking_default": [
+        285,
+        514
+      ]
+    },
+    "tracking_list_background_x610": {
+      "original": [
+        444,
+        571
+      ],
+      "gpui": [
+        443,
+        570
+      ]
+    }
+  },
+  "remaining_differences": [
+    "Backdrop blur and shadow",
+    "Text rasterization and rename error wrapping",
+    "Other local branch menu actions",
+    "macOS and Windows dialog comparisons"
+  ]
+}

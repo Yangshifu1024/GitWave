@@ -1,0 +1,107 @@
+{
+  "system": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "pairs": 8,
+  "warmups_per_app": 1,
+  "idle_seconds_before_pss": 2,
+  "window_poll_seconds": 0.02,
+  "medians": {
+    "tauri": {
+      "first_painted_window_ms": 1231.75,
+      "process_tree_pss_kib": 349749.0
+    },
+    "gpui": {
+      "first_painted_window_ms": 1414.85,
+      "process_tree_pss_kib": 155710.0
+    }
+  },
+  "executable_sha256": {
+    "tauri": "ecfc352370d14ddd5c932d9fe26a1d21d2c47a885637565e464e0a7de92bb54d",
+    "gpui": "83965d63971ae010935cb17893f157c694ce62f14c897281dc7221df75f25296"
+  },
+  "samples": {
+    "tauri": [
+      {
+        "first_painted_window_ms": 1269.8,
+        "process_tree_pss_kib": 349980,
+        "sampled_processes": 3
+      },
+      {
+        "first_painted_window_ms": 1295.2,
+        "process_tree_pss_kib": 349717,
+        "sampled_processes": 3
+      },
+      {
+        "first_painted_window_ms": 1193.7,
+        "process_tree_pss_kib": 349389,
+        "sampled_processes": 3
+      },
+      {
+        "first_painted_window_ms": 1059.1,
+        "process_tree_pss_kib": 352098,
+        "sampled_processes": 3
+      },
+      {
+        "first_painted_window_ms": 1123.0,
+        "process_tree_pss_kib": 349131,
+        "sampled_processes": 3
+      },
+      {
+        "first_painted_window_ms": 1374.5,
+        "process_tree_pss_kib": 351188,
+        "sampled_processes": 3
+      },
+      {
+        "first_painted_window_ms": 1132.4,
+        "process_tree_pss_kib": 348398,
+        "sampled_processes": 3
+      },
+      {
+        "first_painted_window_ms": 1370.3,
+        "process_tree_pss_kib": 349781,
+        "sampled_processes": 3
+      }
+    ],
+    "gpui": [
+      {
+        "first_painted_window_ms": 1308.7,
+        "process_tree_pss_kib": 155810,
+        "sampled_processes": 1
+      },
+      {
+        "first_painted_window_ms": 1514.3,
+        "process_tree_pss_kib": 157311,
+        "sampled_processes": 1
+      },
+      {
+        "first_painted_window_ms": 1409.4,
+        "process_tree_pss_kib": 153581,
+        "sampled_processes": 1
+      },
+      {
+        "first_painted_window_ms": 1529.7,
+        "process_tree_pss_kib": 151109,
+        "sampled_processes": 1
+      },
+      {
+        "first_painted_window_ms": 1318.7,
+        "process_tree_pss_kib": 149457,
+        "sampled_processes": 1
+      },
+      {
+        "first_painted_window_ms": 1394.6,
+        "process_tree_pss_kib": 156499,
+        "sampled_processes": 1
+      },
+      {
+        "first_painted_window_ms": 1486.6,
+        "process_tree_pss_kib": 155611,
+        "sampled_processes": 1
+      },
+      {
+        "first_painted_window_ms": 1420.3,
+        "process_tree_pss_kib": 155809,
+        "sampled_processes": 1
+      }
+    ]
+  }
+}

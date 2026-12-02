@@ -1,0 +1,53 @@
+{
+  "desktop": "Linux X11 / 96 dpi",
+  "tauri_v0_12_2": {
+    "popup_inner_width_px": 178,
+    "row_icon_count": 7,
+    "median_row_interval_px": 38
+  },
+  "gpui": {
+    "popup_inner_width_px": 178,
+    "row_icon_count": 7,
+    "median_row_interval_px": 28
+  },
+  "gpui_fetch_replay": {
+    "requests": [
+      {
+        "path": "/origin.git/info/refs",
+        "authorized": false,
+        "credentials_supplied": false
+      },
+      {
+        "path": "/origin.git/info/refs",
+        "authorized": false,
+        "credentials_supplied": false
+      },
+      {
+        "path": "/origin.git/info/refs",
+        "authorized": false,
+        "credentials_supplied": false
+      },
+      {
+        "path": "/origin.git/info/refs",
+        "authorized": true,
+        "credentials_supplied": true
+      },
+      {
+        "path": "/origin.git/git-upload-pack",
+        "authorized": true,
+        "credentials_supplied": true
+      },
+      {
+        "path": "/origin.git/git-upload-pack",
+        "authorized": true,
+        "credentials_supplied": true
+      }
+    ],
+    "operation_history": "operation history 5:32:41 pm atlas fetch succeeded 5:32:32 pm atlas fetch cancelled",
+    "worktree_index_and_beacon_unchanged": true,
+    "behind": 1,
+    "repository_fetch_disabled_without_repo": true,
+    "repository_fetch_prevents_a_second_request_while_busy": true,
+    "stable_database_unchanged": true
+  }
+}
