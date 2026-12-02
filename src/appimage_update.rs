@@ -97,7 +97,7 @@ pub(crate) fn running_path(channel: Channel) -> Option<PathBuf> {
     let app_dir = fs::canonicalize(PathBuf::from(env::var_os("APPDIR")?)).ok()?;
     let executable = match channel {
         Channel::Preview => "usr/bin/gitwave-gpui",
-        Channel::Stable => "usr/lib/gitwave/gitwave-gpui",
+        Channel::Stable => "usr/bin/gitwave",
     };
     if env::current_exe().ok()? != app_dir.join(executable) {
         return None;

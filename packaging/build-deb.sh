@@ -2,23 +2,18 @@
 set -euo pipefail
 umask 022
 
-profile=preview
-if [[ ${1:-} == --stable ]]; then
-    profile=stable
-    shift
-fi
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 [--stable] PATH_TO_GITWAVE OUTPUT_DIRECTORY" >&2
+    echo "Usage: $0 PATH_TO_GITWAVE OUTPUT_DIRECTORY" >&2
     exit 2
 fi
 
 export LC_ALL=C
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 repo_dir=$(cd -- "$script_dir/.." && pwd)
-source "$script_dir/preview-files.sh"
+source "$script_dir/common.sh"
 binary=$(realpath -- "$1")
 if [[ ! -f "$binary" || ! -x "$binary" ]]; then
-    echo "Expected a built GitWave GPUI executable: $binary" >&2
+    echo "Expected a built GitWave executable: $binary" >&2
     exit 2
 fi
 
@@ -32,11 +27,8 @@ case "$arch:$machine" in
         ;;
 esac
 
-select_linux_profile "$profile"
-version=$(preview_version "$repo_dir")
-if [[ $profile == preview ]]; then
-    version="$version~gpui1"
-fi
+package=git-wave
+version=$(release_version "$repo_dir")
 dpkg --validate-version "$version"
 
 maintainer='Yangzhenbiao <yangshifu1024@qq.com>'
@@ -47,8 +39,8 @@ trap 'rm -rf -- "$stage"' EXIT
 
 root="$stage/debian/$package"
 install_linux_files "$root" "$binary" "$repo_dir" "$script_dir"
-install -Dm644 -- "$script_dir/$desktop_id.desktop" "$root/usr/share/applications/$desktop_id.desktop"
-desktop-file-validate "$root/usr/share/applications/$desktop_id.desktop"
+install -Dm644 -- "$script_dir/GitWave.desktop" "$root/usr/share/applications/GitWave.desktop"
+desktop-file-validate "$root/usr/share/applications/GitWave.desktop"
 
 mkdir -p -- "$stage/debian" "$root/DEBIAN"
 cat > "$stage/debian/control" <<CONTROL
@@ -59,7 +51,7 @@ Maintainer: $maintainer
 
 Package: $package
 Architecture: any
-Description: $description
+Description: GitWave desktop workbench
 CONTROL
 
 cat > "$root/DEBIAN/control" <<CONTROL
@@ -71,15 +63,15 @@ Architecture: $arch
 Maintainer: $maintainer
 Recommends: mesa-vulkan-drivers | vulkan-icd, xdg-desktop-portal, xdg-utils
 Homepage: https://github.com/Yangshifu1024/GitWave
-Description: $description
+Description: GitWave desktop workbench
  Native desktop workbench for Git repository workspaces and change review.
 CONTROL
 
 # Let dpkg use its symbols database for versioned ELF dependencies.
-shlibdeps=$(cd -- "$stage" && dpkg-shlibdeps -O -e "debian/$package$executable_path")
+shlibdeps=$(cd -- "$stage" && dpkg-shlibdeps -O -e "debian/$package/usr/bin/gitwave")
 shlibdeps=${shlibdeps#shlibs:Depends=}
 if [[ -z "$shlibdeps" ]]; then
-    echo "Could not determine the GPUI shared-library dependencies" >&2
+    echo "Could not determine the GitWave shared-library dependencies" >&2
     exit 1
 fi
 
@@ -88,10 +80,7 @@ printf 'Depends: %s, ca-certificates, git, libfontconfig1, libvulkan1, libwaylan
 
 # Use the binary timestamp when the caller does not supply a build epoch.
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(stat -c '%Y' -- "$binary")}
-artifact="${package}_${version}_${arch}.deb"
-if [[ $profile == stable ]]; then
-    artifact="GitWave_${version}_${arch}.deb"
-fi
+artifact="GitWave_${version}_${arch}.deb"
 dpkg-deb --root-owner-group -Zzstd --build "$root" "$stage/$artifact"
 mv -fT -- "$stage/$artifact" "$output/$artifact"
 printf '%s\n' "$output/$artifact"

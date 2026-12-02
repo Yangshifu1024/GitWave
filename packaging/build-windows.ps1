@@ -1,7 +1,6 @@
 param(
     [Parameter(Mandatory)][string] $Binary,
-    [Parameter(Mandatory)][string] $OutputDirectory,
-    [switch] $Stable
+    [Parameter(Mandatory)][string] $OutputDirectory
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,25 +22,6 @@ $output = (New-Item -ItemType Directory -Force $OutputDirectory).FullName
 $work = Join-Path ([IO.Path]::GetTempPath()) ('gitwave-packager-' + [guid]::NewGuid())
 New-Item -ItemType Directory $work | Out-Null
 try {
-    $name = 'gitwave-gpui-preview'
-    $productName = 'GitWave GPUI Preview'
-    $identifier = 'desktop.gitwave.work.gpui-preview'
-    $publisher = 'GitWave'
-    $installerName = "GitWave-GPUI-Preview-$version-windows-x64-setup.exe"
-    $installedExecutable = 'gitwave-gpui.exe'
-    if ($Stable) {
-        $name = 'gitwave'
-        $productName = 'GitWave'
-        $identifier = 'desktop.gitwave.work'
-        $publisher = 'gitwave'
-        $installerName = "GitWave_${version}_x64-setup.exe"
-        $installedExecutable = 'gitwave.exe'
-    }
-    $binaries = New-Item -ItemType Directory (Join-Path $work 'bin')
-    $stagedExecutable = Join-Path $binaries.FullName $installedExecutable
-    Copy-Item -LiteralPath $executable.FullName -Destination $stagedExecutable
-    $executable = Get-Item -LiteralPath $stagedExecutable
-
     $notices = Join-Path $PSScriptRoot 'LICENSES.txt'
     $cleanupLegacyNotices = @'
 Section -RemoveLegacyNotices
@@ -67,11 +47,11 @@ SectionEnd
 
     $icon = Join-Path $repo 'assets/icons/icon.ico'
     $config = @{
-        name = $name
-        productName = $productName
+        name = 'gitwave'
+        productName = 'GitWave'
         version = $version
-        identifier = $identifier
-        publisher = $publisher
+        identifier = 'desktop.gitwave.work'
+        publisher = 'gitwave'
         formats = @('nsis')
         targetTriple = 'x86_64-pc-windows-msvc'
         outDir = $work
@@ -93,7 +73,7 @@ SectionEnd
 
     $installers = @(Get-ChildItem -LiteralPath $work -Filter '*.exe' -File)
     if ($installers.Count -ne 1) { throw 'Expected exactly one NSIS installer.' }
-    $destination = Join-Path $output $installerName
+    $destination = Join-Path $output "GitWave_${version}_x64-setup.exe"
     Move-Item -Force -LiteralPath $installers[0].FullName -Destination $destination
     Write-Output $destination
 } finally {

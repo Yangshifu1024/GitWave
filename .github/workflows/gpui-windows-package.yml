@@ -36,7 +36,7 @@ jobs:
       - name: Build the NSIS installer
         run: |
           ./packaging/build-windows.ps1 -Binary target/x86_64-pc-windows-msvc/release/gitwave.exe `
-            -OutputDirectory target/package -Stable
+            -OutputDirectory target/package
       - name: Verify install, startup, and uninstall
         run: |
           $installer = Get-ChildItem target/package -Filter '*-setup.exe' -File
@@ -112,7 +112,7 @@ jobs:
           $installer = Get-ChildItem target/package -Filter '*-setup.exe' -File
           ./packaging/replay-windows-upgrade.ps1 -BaselineInstaller $installer.FullName `
             -Binary target/x86_64-pc-windows-msvc/release/gitwave.exe `
-            -FixtureDirectory target/upgrade-fixture -Stable
+            -FixtureDirectory target/upgrade-fixture
       - uses: actions/upload-artifact@v4
         with:
           name: gitwave-gpui-stable-windows-nsis-input

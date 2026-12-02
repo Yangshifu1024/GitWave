@@ -23,7 +23,7 @@ cargo +stable run --locked
 
 ### 验证稳定档案
 
-C1 的兼容性回放可在隔离账号或测试数据目录运行以下命令。GPUI 以可写方式打开与 Tauri 共用的 `GitWave/state.db`，并把 GPUI 布局保存在本地配置目录的 `GitWave/layout-gpui.db`。已由过渡构建导出的 WebView 偏好会在布局缺少值时导入。
+可在隔离账号或测试数据目录运行以下命令，验证稳定档案。GPUI 以可写方式打开与 Tauri 共用的 `GitWave/state.db`，并把 GPUI 布局保存在本地配置目录的 `GitWave/layout-gpui.db`。已由过渡构建导出的 WebView 偏好会在布局缺少值时导入。
 
 ```sh
 cargo +stable run --locked -- --stable-profile
@@ -33,105 +33,54 @@ cargo +stable run --locked -- --stable-profile
 
 ### macOS Apple Silicon 安装包
 
-在 macOS 上从仓库根目录构建 `.app` 和 `.dmg`。需要 Xcode Command Line Tools、Python 3 和 Rust stable。
+在 macOS 上安装 Xcode Command Line Tools、Python 3 和 Rust stable，从仓库根目录构建 `.app` 和 `.dmg`。
 
 ```sh
 rustup target add aarch64-apple-darwin --toolchain stable
 cargo +stable install cargo-packager --version 0.11.8 --locked
 cargo +stable build --release --locked \
-  --target aarch64-apple-darwin
+  --target aarch64-apple-darwin --features stable-bundle
 bash packaging/build-macos.sh \
   target/aarch64-apple-darwin/release/gitwave target/package
 ```
 
-从 Finder 打开 **GitWave GPUI Preview.app** 会使用独立预览档案。版本标签工作流提供签名、公证后的稳定应用和 DMG。
-
-稳定安装包使用以下命令。从 Finder 打开 **GitWave.app** 时默认使用原版稳定档案。
-
-```sh
-cargo +stable build --release --locked \
-  --target aarch64-apple-darwin --features stable-bundle
-bash packaging/build-macos.sh --stable \
-  target/aarch64-apple-darwin/release/gitwave target/package/stable
-```
+从 Finder 打开 **GitWave.app** 时默认使用 `GitWave/state.db`。版本标签工作流签名并公证应用与 DMG。
 
 ### Windows x64 安装包
 
-在安装 Visual Studio C++ Build Tools 和 Windows SDK 的 Windows x64 构建机上，从仓库根目录用 PowerShell 7 运行：
+在安装 Visual Studio C++ Build Tools 和 Windows SDK 的 Windows x64 构建机上，从仓库根目录用 PowerShell 7 运行以下命令。
 
 ```powershell
 rustup target add x86_64-pc-windows-msvc --toolchain stable
 cargo +stable install cargo-packager --version 0.11.8 --locked
 cargo +stable build --release --locked `
-  --target x86_64-pc-windows-msvc
+  --target x86_64-pc-windows-msvc --features stable-bundle
 ./packaging/build-windows.ps1 `
   -Binary target/x86_64-pc-windows-msvc/release/gitwave.exe `
   -OutputDirectory target/package
 ```
 
-安装后从开始菜单打开 **GitWave GPUI Preview**。预览数据库位于 `%LOCALAPPDATA%\GitWave-GPUI-Preview\state.db`。版本标签工作流上传稳定 NSIS 安装器和 GitWave 发行签名。
+安装后从开始菜单打开 **GitWave**，默认使用 `%APPDATA%\GitWave\state.db`。版本标签工作流上传 NSIS 安装器和发行签名。
 
-稳定安装包使用以下命令。安装后从开始菜单打开 **GitWave**，默认使用 `%APPDATA%\GitWave\state.db`。
+### Linux DEB、RPM 与 AppImage
 
-```powershell
-cargo +stable build --release --locked `
-  --target x86_64-pc-windows-msvc --features stable-bundle
-./packaging/build-windows.ps1 `
-  -Binary target/x86_64-pc-windows-msvc/release/gitwave.exe `
-  -OutputDirectory target/package/stable -Stable
-```
-
-### Debian / Ubuntu 预览包
-
-按下文在本地构建预览 DEB。安装后在应用菜单选择 **GitWave GPUI Preview**，桌面入口会使用上面的独立预览档案。
-
-在目标架构的 Debian 或 Ubuntu 构建机上，安装 Rust 构建依赖和 `binutils`、`dpkg-dev`、`desktop-file-utils`、`python3`，然后从仓库根目录运行：
+在目标架构的 Linux 构建机上安装 Rust 构建依赖，以及 `binutils`、`dpkg-dev`、`desktop-file-utils`、`python3` 和 `rpm`（含 `rpmbuild`）。AppImage 还需要可执行的 `appimagetool` 和对应架构的 Type 2 runtime。从仓库根目录运行以下命令。[appimagetool](https://github.com/AppImage/appimagetool/releases) · [Type 2 runtime](https://github.com/AppImage/type2-runtime/releases)
 
 ```sh
-cargo +stable build --release --locked
+cargo +stable build --release --locked --features stable-bundle
 packaging/build-deb.sh target/release/gitwave target/package
-```
-
-用产物的实际路径运行 `sudo apt install ./gitwave-gpui-preview_1.1.0~gpui1_amd64.deb`。替换同一版本号的 CI 快照时用 `sudo apt install --reinstall ./gitwave-gpui-preview_1.1.0~gpui1_amd64.deb`。包名、桌面标识和档案目录均带预览标识，可与稳定版共存。
-
-仓库浏览按钮使用 XDG FileChooser 服务。安装精简桌面时，需要为 `xdg-desktop-portal` 提供匹配桌面环境的文件选择器后端。
-
-### Linux AppImage 预览包
-
-以下命令从仓库根目录构建 Linux x64 预览 AppImage。
-
-AppImage 可直接运行，默认打开独立的 GPUI 预览档案。启动时传入 SQLite 副本路径可回放现有工作区。预览包使用宿主机的共享库、X11 或 Wayland、Vulkan 驱动、Git 和 XDG 桌面服务。已验证的 Debian 13 amd64 构建需要 glibc 2.39 或更高版本。
-
-从仓库根目录运行以下命令。打包需要 `binutils`、`desktop-file-utils`、`python3`、可执行的 AppImage 格式 `appimagetool`，以及与应用二进制架构匹配的 Type 2 runtime。[appimagetool](https://github.com/AppImage/appimagetool/releases) · [Type 2 runtime](https://github.com/AppImage/type2-runtime/releases)
-
-```sh
-cargo +stable build --release --locked
+packaging/build-rpm.sh target/release/gitwave target/package
 packaging/build-appimage.sh target/release/gitwave \
   target/package /path/to/appimagetool-x86_64.AppImage /path/to/runtime-x86_64
-target/package/GitWave-GPUI-Preview-1.1.0-gpui1-x86_64.AppImage
 ```
 
-没有 FUSE 时，可用权限受限的临时目录解包并运行。
+DEB 与 RPM 安装 `/usr/bin/gitwave` 和 `GitWave.desktop`，包名为 `git-wave`。AppImage 也可以直接运行，或在无 FUSE 的环境下以提取模式运行。版本标签工作流在 Ubuntu 22.04 构建和启动检查 Linux x64 安装包。
 
 ```sh
-(
-  tmp_dir=$(mktemp -d) || exit 1
-  trap 'rm -rf -- "$tmp_dir"' EXIT
-  TMPDIR="$tmp_dir" APPIMAGE_EXTRACT_AND_RUN=1 \
-    target/package/GitWave-GPUI-Preview-1.1.0-gpui1-x86_64.AppImage
-)
+APPIMAGE_EXTRACT_AND_RUN=1 target/package/GitWave_1.1.0_amd64.AppImage
 ```
 
-### Linux 稳定档案候选包
-
-在相同构建环境用 `--stable` 生成 DEB 与 AppImage 候选，并安装 `rpm`（含 `rpmbuild`）以构建稳定 RPM。DEB 与 RPM 保留 `git-wave` 包名、`gitwave` 命令和 `GitWave.desktop`。三个候选默认启动 GPUI 并使用 `GitWave/state.db`。版本标签工作流在 Ubuntu 22.04 构建并启动检查 Linux x64 稳定包。
-
-```sh
-packaging/build-deb.sh --stable target/release/gitwave target/package/stable
-packaging/build-rpm.sh target/release/gitwave target/package/stable
-packaging/build-appimage.sh --stable target/release/gitwave \
-  target/package/stable /path/to/appimagetool-x86_64.AppImage /path/to/runtime-x86_64
-```
+仓库浏览按钮使用 XDG FileChooser 服务。安装精简桌面时，需要为 `xdg-desktop-portal` 配置与桌面环境匹配的文件选择器后端。
 
 ### 从 SQLite 副本启动
 
