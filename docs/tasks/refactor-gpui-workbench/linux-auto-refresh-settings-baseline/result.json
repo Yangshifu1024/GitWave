@@ -1,8 +1,0 @@
-{
-  "default_disabled_and_five_minutes": true,
-  "clamps_to_one_through_1440": true,
-  "blank_resets_to_five": true,
-  "blur_applies_interval": true,
-  "disabled_field_keeps_value": true,
-  "interval_and_disabled_toggle_persisted": true
-}

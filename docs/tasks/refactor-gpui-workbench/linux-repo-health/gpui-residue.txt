@@ -1,7 +1,0 @@
-button 'Repo health Operation residue' [12, 166, 203, 32] focused,focusable
-paragraph 'Unpushed no upstream' [82, 202, 125, 14]
-paragraph 'Conflict residue MERGE_HEAD' [109, 224, 98, 14]
-paragraph 'Dirty files 1' [77, 246, 130, 14]
-paragraph 'Stale branches none (30 days)' [104, 268, 103, 14]
-paragraph 'Large files none (>1 MB)' [82, 290, 125, 14]
-paragraph 'Branches / tags 2 / 0' [108, 312, 99, 14]

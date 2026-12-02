@@ -1,3 +1,0 @@
-scroll pane '' [0, 0, 1200, 800] focused,focusable
-document web 'GitWave' [0, 0, 1200, 800] focused,focusable
-dialog 'Error' [360, 324, 480, 152] focused,focusable

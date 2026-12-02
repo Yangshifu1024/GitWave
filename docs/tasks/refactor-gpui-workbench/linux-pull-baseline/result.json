@@ -1,9 +1,0 @@
-{
-  "initial_head": "b59c34ff50588753c15fc75a31ed9d8594069fff",
-  "initial_tracking": "b59c34ff50588753c15fc75a31ed9d8594069fff",
-  "updated_ref": "d9f59379fb1ffa94d2649c2dc365cea36be2749b",
-  "dialog": "pull pull remote branches and merge them into your local branch remote origin branch origin/main into main rebase instead of merge stash and reapply local changes cancel",
-  "history": "operation history 7:56:55 pm atlas pull succeeded",
-  "worktree_clean": true,
-  "beacon_unchanged": true
-}

@@ -8,7 +8,7 @@
 | Git | git2-rs 及带 Clone 来源校验补丁的 libgit2 |
 | 存储 | rusqlite 与内置 SQLite，界面偏好使用独立数据库 |
 | AI 与凭证 | Core 的 provider 接口、平台凭证库与 Git credential helper |
-| 本地化 | 内置中英文 JSON 文案和 ICU4X 日期格式化 |
+| 本地化 | 内置中英文 JSON 文案，ICU4X 用于文件名排序 |
 | 开发与发行 | Cargo、rustfmt、Clippy，tag 触发各平台原生打包与签名 |
 
 依赖版本由 [Cargo.toml](../../../Cargo.toml) 与 Cargo.lock 记录。构建和运行步骤见[原生构建说明](../../native-build.md)。

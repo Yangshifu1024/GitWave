@@ -1,7 +1,0 @@
-button 'Repo health Clean' [12, 166, 203, 32] focused,focusable
-paragraph 'Unpushed no upstream' [82, 202, 125, 14]
-paragraph 'Conflict residue None' [109, 224, 98, 14]
-paragraph 'Dirty files 0' [77, 246, 130, 14]
-paragraph 'Stale branches none (30 days)' [104, 268, 103, 14]
-paragraph 'Large files over.bin (1.0 MB), exact.bin (1.0 MB)' [82, 290, 125, 14]
-paragraph 'Branches / tags 1 / 0' [108, 312, 99, 14]

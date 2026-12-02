@@ -2,6 +2,8 @@
 
 GitWave 使用 GPUI Kit 0.12.0 和共享的 `gitwave-core`。可从 Workspace 切换仓库、翻页浏览 History、查看提交及文件 diff，并在 Changes 中暂存、取消暂存和提交。开发、稳定安装包和发行签名均使用原生构建流程。
 
+界面的 Cargo 包名为 `gitwave-ui`，打包脚本使用 `gitwave-gpui` 可执行目标。
+
 ## 运行
 
 GPUI 预览版需要 Rust 1.100 或更新版本。GPUI Kit 依赖的 `gpui-pre-macros` 使用了 Rust 1.100 稳定的 `str::trim_prefix`。如果编译时报 `E0658` 或 `trim_prefix_suffix`，先更新 rustup 的 stable 工具链，再用 `cargo +stable` 启动以避开旧的目录工具链设置。[Rust 1.100 标准库](https://github.com/rust-lang/rust/blob/1.100.0/library/core/src/str/mod.rs)
@@ -133,7 +135,7 @@ packaging/build-appimage.sh --stable target/release/gitwave-gpui \
 
 ### 从 SQLite 副本启动
 
-使用已有测试 Workspace 回放时，可在 SQLite CLI 中打开 GitWave 的 `state.db`，执行 `.backup replay.db` 取得包含已提交 WAL 记录的副本，再传入副本的实际路径。副本中的路径仍指向本机仓库，Changes 的暂存与提交会写入对应的 Git index 和 refs。[测试数据与操作步骤](tasks/refactor-gpui-workbench/baseline.md)
+使用已有测试 Workspace 回放时，可在 SQLite CLI 中打开 GitWave 的 `state.db`，执行 `.backup replay.db` 取得包含已提交 WAL 记录的副本，再传入副本的实际路径。副本中的路径仍指向本机仓库，Changes 的暂存与提交会写入对应的 Git index 和 refs。
 
 ```sh
 cargo +stable run --locked -- /path/to/replay.db
@@ -178,8 +180,8 @@ cargo +stable build --locked
 
 代码字体使用仓库中已构建的 Roboto Mono 字体。需要重新生成字形时，解压 Fontsource Roboto Mono 5.3.0 的归档，用安装了 fontTools 4.61.1 的 Python 执行 `python assets/roboto-mono/build.py /path/to/fontsource/package`。[字体归档](https://registry.npmjs.org/@fontsource/roboto-mono/-/roboto-mono-5.3.0.tgz) · [字体授权](../assets/roboto-mono/OFL.txt)
 
-三端界面与交互按迁移方案逐项验收。各步骤的回放结果与剩余差异记录在交付报告中。[迁移计划](tasks/refactor-gpui-workbench/plan.md) · [交付报告](tasks/refactor-gpui-workbench/review.md)
+历史迁移的验收结论、截图和复现脚本可从归档查看。[GPUI 迁移回放归档](tasks/refactor-gpui-workbench/README.md)
 
-History 按系统时区计算日期，使用 ICU4X 按系统地区格式化日期和时间。
+绝对日期统一显示为 `yyyy-MM-dd`。带时间的值显示为 `yyyy-MM-dd HH:mm:ss`。两者按系统时区换算，各地区使用相同格式。
 
 原生安装包使用同一份[授权声明](../packaging/LICENSES.txt)。macOS 和 Windows 的文件名为 `LICENSES.txt`，Linux 沿用包文档中的 `copyright` 文件名。更新随包组件时，同步核对其中的对应声明。

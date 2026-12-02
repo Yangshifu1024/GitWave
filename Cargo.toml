@@ -1,15 +1,22 @@
 [package]
-name = "gitwave-gpui"
-version = "0.1.0"
+name = "gitwave-ui"
+version.workspace = true
 edition = "2024"
 rust-version = "1.100"
 publish = false
 license = "MIT"
 
+[[bin]]
+name = "gitwave-gpui"
+path = "src/main.rs"
+
 [workspace]
 resolver = "3"
 members = ["crates/gitwave-core", "crates/gitwave-release-signer"]
 exclude = ["vendor/libgit2-sys"]
+
+[workspace.package]
+version = "1.1.0"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -37,8 +44,6 @@ anyhow = "1"
 chrono = "0.4"
 dirs = "7"
 icu_collator = "2.4"
-icu_datetime = "2.4"
-icu_locale = "2.4"
 icu_locale_core = "2.4"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
 indexmap = "2"

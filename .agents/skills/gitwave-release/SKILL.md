@@ -8,9 +8,10 @@ description: Prepare a GitWave GPUI version upgrade, verify native release asset
 ## Upgrade the application version
 
 1. Check the checkout and recent releases with `git status --short` and `git tag --sort=-version:refname`. Use the requested version. If the version is unspecified, suggest a new patch for fixes or a new minor for user-visible changes, and confirm the version before editing it.
-2. Change the top-level `version` in `release.json` to the selected `X.Y.Z`, without the `v` prefix. GPUI's About dialog, updater, installers and CI read this value. Cargo package versions identify the internal crates.
-3. Synchronize the README status and release notes, the website's version and download references, and the product scope and roadmap. Preserve older release entries.
-4. Run `make check`. Confirm the working diff contains only the intended release changes and commit with `chore: bump version to vX.Y.Z`.
+2. Set the top-level `version` in `release.json` and `[workspace.package].version` in the root `Cargo.toml` to the selected `X.Y.Z`, without the `v` prefix. The app and packagers read `release.json`. `gitwave-ui`, `gitwave-core`, and `gitwave-release-signer` inherit the Cargo workspace version through `version.workspace = true`.
+3. Run `cargo update --workspace` to refresh `Cargo.lock`. Check `cargo metadata --locked --no-deps --format-version 1` and confirm that every workspace crate version matches `release.json`.
+4. Synchronize the README status and release notes, the website's version and download references, and the product scope and roadmap. Preserve older release entries.
+5. Run `make check`. Confirm the working diff contains only the intended release changes and commit with `chore: bump version to vX.Y.Z`.
 
 ## Verify a release
 
