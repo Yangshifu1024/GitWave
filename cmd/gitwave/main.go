@@ -13,7 +13,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"gitwave.work/internal/desktopgtk"
 	"gitwave.work/internal/gitcli"
 	"gitwave.work/internal/workspace"
 
@@ -22,7 +21,6 @@ import (
 )
 
 func main() {
-	desktopgtk.Probe()
 	if gitcli.LocalLFSFilter() || gitcli.LFSPrePush() {
 		return
 	}
@@ -32,10 +30,6 @@ func main() {
 	repo := flag.String("repo", "", "open an existing repository")
 	if runtime.GOOS == "linux" {
 		flag.Parse()
-	}
-	if err := desktopgtk.Prepare(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
 	}
 	if runtime.GOOS != "linux" {
 		flag.Parse()

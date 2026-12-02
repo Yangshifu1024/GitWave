@@ -10,13 +10,13 @@ import (
 )
 
 type revisionView struct {
-	path, base, tip string
-	repo            *backend
-	files           []fileDiff
-	commits         []commitDetails
-	diff            preview
-	err             string
-	loading         bool
+	path, base, tip   string
+	repo              *backend
+	files             []fileDiff
+	commits           []commitDetails
+	diff              preview
+	err               string
+	loading, expanded bool
 }
 
 func (w *workbench) openRevisionView(view revisionView) {
@@ -42,7 +42,7 @@ func (w *workbench) loadRevisionView(view revisionView, file string, expanded bo
 	}
 	ctx, cancel := context.WithCancel(w.appCtx)
 	w.stopRevisionView = cancel
-	view.loading = true
+	view.loading, view.expanded = true, expanded
 	w.revisionView.Set(&view)
 	go func() {
 		result := view
@@ -87,7 +87,7 @@ func (w *workbench) revisionDialog(chrome palette) core.Node {
 					label := shortSHA(entry.SHA) + "  " + time.Unix(entry.Time, 0).Format("2006-01-02") + "  " + entry.Message
 					children = append(children, action(chrome, label, func() {
 						w.closeRevisionView()
-						w.locateCommit(entry.SHA)
+						w.locatePaletteCommit(entry.SHA)
 					}))
 				}
 			} else {
@@ -107,7 +107,7 @@ func (w *workbench) revisionDialog(chrome palette) core.Node {
 			case len(view.diff.Files) != 0:
 				file := view.diff.Files[0].Path
 				nodes = append(nodes, core.View{Style: core.Style{Height: core.Pt(340)}, Children: []core.Node{
-					w.fileDiffView(chrome, view.diff, fileDiffOptions{collapsed: collapsed, expand: func() { w.loadRevisionView(*view, file, true) }}),
+					w.fileDiffView(chrome, view.diff, fileDiffOptions{collapsed: collapsed, expanded: view.expanded, expand: func() { w.loadRevisionView(*view, file, true) }}),
 				}})
 			}
 			return ui.Dialog{TestID: "revision-dialog", Title: title, Description: description,

@@ -2,6 +2,9 @@ package main
 
 import (
 	"fmt"
+	"maps"
+	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -550,51 +553,99 @@ func (w *workbench) commitHeaderReferences(chrome palette, sha string) core.Node
 }
 
 func (w *workbench) fileList(chrome palette) core.Node {
-	return core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, Background: chrome.elevated},
-		Children: []core.Node{
-			bar(chrome, 32, chrome.elevated, chrome.label(w.tr("Changed files", "变更文件"), chrome.muted, 12),
-				core.View{Style: core.Style{FlexGrow: 1}},
-				core.Text{ContentFunc: func() string { return fmt.Sprint(len(w.files.Get())) },
-					Style: core.Style{FontSize: chrome.uiSize(12), Color: chrome.muted}}),
-			core.List{Style: core.Style{FlexGrow: 1, FlexShrink: 1}, EstimatedSize: 28,
-				Count: func() int { return len(w.files.Get()) },
-				Row: func(_ *core.Scope, row core.ListRow) core.Node {
-					return core.Dynamic(func(*core.Scope) core.Node {
-						files := w.files.Get()
-						i := row.Index()
-						if i < 0 || i >= len(files) {
-							return core.View{}
-						}
-						path := files[i].Path
-						return core.View{
-							Role: core.RoleButton, Label: path, TestID: "changed-file",
-							Selected: func() bool { return w.file.Get() == path },
-							OnPress:  func(core.PressEvent) { w.selectFile(path, false) },
-							OnContextMenu: func(e core.ContextMenuEvent) {
-								sha := w.selected.Get()
-								w.cx.PopupMenu([]core.MenuItem{{Label: w.tr("Path history", "路径历史"), Disabled: sha == "",
-									OnSelect: w.scopedRefAction(func() { w.openRevisionView(revisionView{path: path, tip: sha}) })}}, e.PagePosition, nil)
-							},
+	return core.Func(func(cx *core.Scope) core.Node {
+		type fileRow struct {
+			path   string
+			folder bool
+			depth  int
+		}
+		collapsed := core.NewSignalFunc(cx, map[string]bool{}, maps.Equal)
+		rows := core.NewMemoFunc(cx, func() []fileRow {
+			files := slices.Clone(w.files.Get())
+			slices.SortFunc(files, func(left, right fileDiff) int { return strings.Compare(left.Path, right.Path) })
+			hidden := collapsed.Get()
+			folders := make(map[string]bool)
+			rows := make([]fileRow, 0, len(files))
+			for _, file := range files {
+				parts := strings.Split(file.Path, "/")
+				parent := ""
+				visible := true
+				for depth, part := range parts[:len(parts)-1] {
+					parent = path.Join(parent, part)
+					if !folders[parent] {
+						folders[parent] = true
+						rows = append(rows, fileRow{path: parent, folder: true, depth: depth})
+					}
+					if hidden[parent] {
+						visible = false
+						break
+					}
+				}
+				if visible {
+					rows = append(rows, fileRow{path: file.Path, depth: len(parts) - 1})
+				}
+			}
+			return rows
+		}, slices.Equal[[]fileRow]).Get
+		return core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, Background: chrome.elevated},
+			Children: []core.Node{
+				bar(chrome, 32, chrome.elevated, chrome.label(w.tr("Changed files", "变更文件"), chrome.muted, 12),
+					core.View{Style: core.Style{FlexGrow: 1}},
+					core.Text{ContentFunc: func() string { return fmt.Sprint(len(w.files.Get())) },
+						Style: core.Style{FontSize: chrome.uiSize(12), Color: chrome.muted}}),
+				core.List{Style: core.Style{FlexGrow: 1, FlexShrink: 1}, EstimatedSize: 28,
+					Count: func() int { return len(rows()) },
+					Row: func(_ *core.Scope, row core.ListRow) core.Node {
+						return core.Dynamic(func(*core.Scope) core.Node {
+							files := rows()
+							i := row.Index()
+							if i < 0 || i >= len(files) {
+								return core.View{}
+							}
+							item := files[i]
+							name := path.Base(item.path)
+							padding := core.Points(8 + 12*item.depth)
+							if item.folder {
+								shown := func() bool { return !collapsed.Get()[item.path] }
+								folder := sidebarHeading(chrome, "changed-folder", name, shown, func() {
+									next := maps.Clone(collapsed.Get())
+									next[item.path] = !next[item.path]
+									collapsed.Set(next)
+								})
+								folder.Style.Padding.Left = padding
+								return folder
+							}
+							path := item.path
+							return core.View{
+								Role: core.RoleButton, Label: path, TestID: "changed-file",
+								Selected: func() bool { return w.file.Get() == path },
+								OnPress:  func(core.PressEvent) { w.selectFile(path, false) },
+								OnContextMenu: func(e core.ContextMenuEvent) {
+									sha := w.selected.Get()
+									w.cx.PopupMenu([]core.MenuItem{{Label: w.tr("Path history", "路径历史"), Disabled: sha == "",
+										OnSelect: w.scopedRefAction(func() { w.openRevisionView(revisionView{path: path, tip: sha}) })}}, e.PagePosition, nil)
+								},
 
-							Style: core.Style{
-								Height: core.Pt(28), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6,
-								Padding: core.Edges{Left: 8, Right: 6}, Borders: core.Edges{Left: 3},
-								BorderColor: core.Transparent, Hover: &core.Style{Background: chrome.hover},
-								FocusVisible: &core.Style{OutlineWidth: 1, OutlineColor: chrome.accent, OutlineOffset: -1},
-							},
-							StyleFunc: func() core.Style {
-								if w.file.Get() == path {
-									return core.Style{Background: chrome.selected, BorderColor: chrome.accent}
-								}
-								return core.Style{}
-							},
-							Children: []core.Node{
-								core.Icon{SVG: lucide.File(), Style: core.Style{FontSize: 14, Color: chrome.muted}},
-								core.Text{Content: path, MaxLines: 1, Style: core.Style{Color: chrome.text, FontSize: chrome.codeSize(12),
-									FontFamily: chrome.fonts.code, FlexShrink: 1, MinWidth: core.Pt(0)}},
-							},
-						}
-					})
-				}},
-		}}
+								Style: core.Style{
+									Height: core.Pt(28), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6,
+									Padding: core.Edges{Left: padding, Right: 6}, Borders: core.Edges{Left: 3},
+									BorderColor: core.Transparent, Hover: &core.Style{Background: chrome.hover},
+									FocusVisible: &core.Style{OutlineWidth: 1, OutlineColor: chrome.accent, OutlineOffset: -1},
+								},
+								StyleFunc: func() core.Style {
+									if w.file.Get() == path {
+										return core.Style{Background: chrome.selected, BorderColor: chrome.accent}
+									}
+									return core.Style{}
+								},
+								Children: []core.Node{
+									core.Icon{SVG: lucide.File(), Style: core.Style{FontSize: 14, Color: chrome.muted}},
+									core.Text{Content: name, MaxLines: 1, Style: core.Style{Color: chrome.text, FontSize: chrome.codeSize(12),
+										FontFamily: chrome.fonts.code, FlexShrink: 1, MinWidth: core.Pt(0)}},
+								},
+							}
+						})
+					}},
+			}}
+	})
 }
