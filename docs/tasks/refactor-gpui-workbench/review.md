@@ -4966,3 +4966,18 @@ macOS 发布候选增加签名 `.app.tar.gz` 和 `gpui-darwin-aarch64` 清单条
 本地复验正式 Linux AppImage 后生成的清单与 P2 归档一致。用临时密钥签出的 macOS 归档夹具生成了预期条目。首轮 macOS 打包正在构建，原生更新、签名产物与实机重启证据仍待验证。[首轮 macOS CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46775912322)
 
 Linux `make check`、GPUI Clippy 和 132 项原生测试通过。
+
+## 第七百三十八步 · P3 首轮 macOS 签名安装包通过
+
+`36e008c1` 的 `macos-latest` 原生构建通过。CI 使用 Apple Developer ID 签名，公证 `.app` 和 `.dmg` 并装订票据。应用和磁盘映像均通过 Gatekeeper 检查。DMG 只读挂载后，内含应用通过代码签名和装订检查，二进制与 `.app` 归档源一致。[安装包 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46775912322)
+
+已下载两份 Actions 归档，ZIP SHA-256 与 GitHub 元数据一致。解包确认版本 `0.12.2`、bundle ID `desktop.gitwave.work.gpui-preview`、Mach-O arm64 架构和许可文件。DMG 公证 JSON 状态为 `Accepted`，请求号 `9d0d75f2-672c-40a4-acc1-22f4113a143a`。
+
+| 产物 | SHA-256 |
+| --- | --- |
+| `.app.zip` | `e515ed7cfab4475b0033c1f989f76978af711f01c421b1961605026a4f637b84` |
+| `.dmg` | `2e9ad521effb232d832babbd5a02dedce9bdefa0631add3ddc8545673f5a9b3c` |
+
+此轮验收覆盖首个 macOS 安装候选。`d97ad15a` 的签名更新归档和原生替换测试仍待 CI。实机安装、更新和重启留给项目负责人。[App 归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46775912322/artifacts/15553834336) · [DMG 归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46775912322/artifacts/15555526414) · [含更新的 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46776657827)
+
+Linux `make check` 通过。
