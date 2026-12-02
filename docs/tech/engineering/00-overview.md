@@ -31,7 +31,7 @@ Rust 代码使用 rustfmt 和 Clippy。可选的 pre-commit hook 运行这两项
 
 ## CI 与发行
 
-`gpui-preview.yml` 在三平台构建原生应用并执行 Rust 检查。Linux 同时检查 DEB、RPM 与 AppImage 的启动。`build.yml` 汇总发行资产、核验签名，并为版本标签上传 GitHub 发行草稿。macOS 发行额外使用 Developer ID 签名及公证。DEB 和 RPM 使用系统包更新提示，AppImage、macOS .app 和 NSIS 支持应用内更新。[发行步骤](../../../.agents/skills/gitwave-release/SKILL.md)
+`ci.yml` 在普通分支推送时执行三平台 Clippy 和测试。桌面回放按需手动触发。版本标签启动 `build.yml` 打包、验证启动和签名并上传发行草稿。发行发布后部署静态官网。macOS 发行额外使用 Developer ID 签名及公证。DEB 和 RPM 使用系统包更新提示，AppImage、macOS .app 和 NSIS 支持应用内更新。[发行步骤](../../../.agents/skills/gitwave-release/SKILL.md)
 
 ## 仓库目录
 

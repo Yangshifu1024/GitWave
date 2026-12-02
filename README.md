@@ -80,9 +80,9 @@ Platform packaging commands and stable-profile migration steps are in the [GPUI 
 
 ## CI and releases
 
-- The **GPUI preview** workflow runs Rust checks and builds on macOS, Windows and Linux.
-- The **build** workflow creates the stable installers and verifies the update manifest. A version tag adds the verified assets to a GitHub draft release.
-- The **pages** workflow deploys the static website from `site/`.
+- Branch pushes run Clippy and tests on macOS, Windows and Linux. Pull requests from forks run the same checks.
+- Version tags run the **build** workflow for installers, signatures and a GitHub release draft.
+- Desktop replay runs on demand. Publishing a release deploys the static website from `site/`.
 
 Set the application version in `release.json` and follow the [release skill](.agents/skills/gitwave-release/SKILL.md) for verification, tagging and publication.
 

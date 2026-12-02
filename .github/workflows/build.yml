@@ -2,29 +2,7 @@ name: build
 
 on:
   push:
-    branches: [feature/gpui-workbench]
     tags: ["v*"]
-    paths:
-      - ".github/workflows/build.yml"
-      - ".github/workflows/gpui-macos-package.yml"
-      - ".github/workflows/gpui-preview.yml"
-      - ".github/workflows/gpui-windows-package.yml"
-      - "Cargo.lock"
-      - "release.json"
-      - "crates/gitwave-release-signer/**"
-      - "packaging/assemble-release-manifest.sh"
-      - "packaging/build-*"
-      - "packaging/git-wave.spec"
-      - "packaging/release-update-manifest.sh"
-      - "packaging/replay-windows-upgrade.ps1"
-      - "src/about.rs"
-      - "src/appimage_update.rs"
-      - "src/macos_update.rs"
-      - "src/main.rs"
-      - "src/signed_update.rs"
-      - "src/update_check.rs"
-      - "src/windows_update.rs"
-  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -53,21 +31,15 @@ jobs:
         run: |
           version=$(jq -er '.version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' release.json)
           tag="v$version"
-          head_tag="$GITHUB_SHA"
-          previous_ref=HEAD
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            test "$GITHUB_REF_NAME" = "$tag"
-            previous_ref=HEAD^
-            head_tag="$tag"
-          fi
-          previous_tag=$(git describe --tags --abbrev=0 --match 'v*' "$previous_ref" 2>/dev/null || true)
+          test "$GITHUB_REF_NAME" = "$tag"
+          previous_tag=$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)
           {
             printf 'version=%s\ntag=%s\nnotes<<NOTES_EOF\n' "$version" "$tag"
             echo "## What's Changed"
             echo
             if [[ -n "$previous_tag" ]]; then
               git log --format='- %h %s' "$previous_tag..HEAD"
-              printf '\nFull Changelog: https://github.com/%s/compare/%s...%s\n' "$GITHUB_REPOSITORY" "$previous_tag" "$head_tag"
+              printf '\nFull Changelog: https://github.com/%s/compare/%s...%s\n' "$GITHUB_REPOSITORY" "$previous_tag" "$tag"
             else
               echo "- First tagged release"
             fi
@@ -77,24 +49,23 @@ jobs:
   build-linux:
     name: Build Linux candidates
     needs: metadata
-    uses: ./.github/workflows/gpui-preview.yml
-    with:
-      stable_only: true
+    uses: ./.github/workflows/gpui-linux-package.yml
+
+  build-linux-arm64:
+    name: Build Linux arm64 preview
+    needs: metadata
+    uses: ./.github/workflows/gpui-linux-arm64.yml
 
   build-macos:
     name: Build macOS candidates
     needs: metadata
     uses: ./.github/workflows/gpui-macos-package.yml
-    with:
-      stable_only: true
     secrets: inherit
 
   build-windows:
     name: Build Windows candidates
     needs: metadata
     uses: ./.github/workflows/gpui-windows-package.yml
-    with:
-      stable_only: true
     secrets: inherit
 
   assemble:
@@ -111,7 +82,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: gitwave-gpui-linux-stable-candidates
-          path: assets
+          path: release-assets
       - uses: actions/download-artifact@v4
         with:
           name: gitwave-gpui-stable-macos-dmg
@@ -138,20 +109,20 @@ jobs:
         run: |
           test -n "$GITWAVE_SIGNING_PRIVATE_KEY"
           target/debug/gitwave-release-signer \
-            "assets/GitWave_${VERSION}_amd64.AppImage" "assets/GitWave_${VERSION}_amd64.deb" "assets/GitWave-$VERSION-1.x86_64.rpm"
+            "release-assets/GitWave_${VERSION}_amd64.AppImage" "release-assets/GitWave_${VERSION}_amd64.deb" "release-assets/GitWave-$VERSION-1.x86_64.rpm"
       - name: Assemble and verify the release manifest
         run: |
-          cp -- "macos-dmg/GitWave_${VERSION}_aarch64.dmg" assets/
-          cp -- macos-update/GitWave_"${VERSION}"_aarch64.app.tar.gz{,.sig} assets/
-          cp -- windows/GitWave_"${VERSION}"_x64-setup.exe{,.sig} assets/
+          cp -- "macos-dmg/GitWave_${VERSION}_aarch64.dmg" release-assets/
+          cp -- macos-update/GitWave_"${VERSION}"_aarch64.app.tar.gz{,.sig} release-assets/
+          cp -- windows/GitWave_"${VERSION}"_x64-setup.exe{,.sig} release-assets/
           printf '%s\n' "$RELEASE_NOTES" > release-notes.md
-          bash packaging/assemble-release-manifest.sh assets release-notes.md > assets/latest.json
-          jq -r '.platforms | to_entries[] | "\(.key) -> \(.value.url)"' assets/latest.json
-          mv release-notes.md assets/
+          bash packaging/assemble-release-manifest.sh release-assets release-notes.md > release-assets/latest.json
+          jq -r '.platforms | to_entries[] | "\(.key) -> \(.value.url)"' release-assets/latest.json
+          mv release-notes.md release-assets/
       - uses: actions/upload-artifact@v4
         with:
           name: gitwave-gpui-release-assets
-          path: assets/
+          path: release-assets/
           if-no-files-found: error
           compression-level: 0
 
@@ -169,18 +140,18 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: gitwave-gpui-release-assets
-          path: assets
+          path: release-assets
       - name: Create or update the draft
         run: |
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft > release.json; then
             jq -e '.isDraft == true' release.json
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file assets/release-notes.md
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file release-assets/release-notes.md
           else
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
-              --draft --title "$TAG" --notes-file assets/release-notes.md
+              --draft --title "$TAG" --notes-file release-assets/release-notes.md
           fi
-          rm -- assets/release-notes.md
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber assets/*
+          rm -- release-assets/release-notes.md
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber release-assets/*
           verify_dir=$(mktemp -d)
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir "$verify_dir"
-          cmp assets/latest.json "$verify_dir/latest.json"
+          cmp release-assets/latest.json "$verify_dir/latest.json"

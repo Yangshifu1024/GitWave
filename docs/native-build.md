@@ -42,7 +42,7 @@ bash packaging/build-macos.sh \
   target/aarch64-apple-darwin/release/gitwave-gpui target/package
 ```
 
-从 Finder 打开 **GitWave GPUI Preview.app** 会使用独立预览档案。`GPUI macOS packaging` 工作流提供签名公证后的 `.app.zip` 和 `.dmg` 候选。本地命令可用于构建开发包。
+从 Finder 打开 **GitWave GPUI Preview.app** 会使用独立预览档案。版本标签工作流提供签名、公证后的稳定应用和 DMG。
 
 稳定安装包使用以下命令。从 Finder 打开 **GitWave.app** 时默认使用原版稳定档案。
 
@@ -67,7 +67,7 @@ cargo +stable build --release --locked `
   -OutputDirectory target/package
 ```
 
-安装后从开始菜单打开 **GitWave GPUI Preview**。预览数据库位于 `%LOCALAPPDATA%\GitWave-GPUI-Preview\state.db`。`GPUI Windows packaging` 工作流上传 NSIS 安装器和 GitWave 发行签名。
+安装后从开始菜单打开 **GitWave GPUI Preview**。预览数据库位于 `%LOCALAPPDATA%\GitWave-GPUI-Preview\state.db`。版本标签工作流上传稳定 NSIS 安装器和 GitWave 发行签名。
 
 稳定安装包使用以下命令。安装后从开始菜单打开 **GitWave**，默认使用 `%APPDATA%\GitWave\state.db`。
 
@@ -81,7 +81,7 @@ cargo +stable build --release --locked `
 
 ### Debian / Ubuntu 预览包
 
-GPUI preview 工作流的 Linux 构建提供 `gitwave-gpui-preview-deb` 产物。安装后在应用菜单选择 **GitWave GPUI Preview**，桌面入口会使用上面的独立预览档案。
+按下文在本地构建预览 DEB。安装后在应用菜单选择 **GitWave GPUI Preview**，桌面入口会使用上面的独立预览档案。
 
 在目标架构的 Debian 或 Ubuntu 构建机上，安装 Rust 构建依赖和 `binutils`、`dpkg-dev`、`desktop-file-utils`、`python3`，然后从仓库根目录运行：
 
@@ -96,7 +96,7 @@ packaging/build-deb.sh target/release/gitwave-gpui target/package
 
 ### Linux AppImage 预览包
 
-GPUI preview 工作流在 Ubuntu 24.04 amd64 构建后，用 Xvfb 验证 AppImage 启动和独立 SQLite 档案，再上传 `gitwave-gpui-preview-appimage` 产物。
+以下命令从仓库根目录构建 Linux x64 预览 AppImage。
 
 AppImage 可直接运行，默认打开独立的 GPUI 预览档案。启动时传入 SQLite 副本路径可回放现有工作区。预览包使用宿主机的共享库、X11 或 Wayland、Vulkan 驱动、Git 和 XDG 桌面服务。已验证的 Debian 13 amd64 构建需要 glibc 2.39 或更高版本。
 
@@ -122,7 +122,7 @@ target/package/GitWave-GPUI-Preview-0.12.2-gpui1-x86_64.AppImage
 
 ### Linux 稳定档案候选包
 
-在相同构建环境用 `--stable` 生成 DEB 与 AppImage 候选，并安装 `rpm`（含 `rpmbuild`）以构建稳定 RPM。DEB 与 RPM 保留 `git-wave` 包名、`gitwave` 命令和 `GitWave.desktop`。三个候选默认启动 GPUI 并使用 `GitWave/state.db`。GPUI preview 工作流分别上传预览包和稳定档案候选。
+在相同构建环境用 `--stable` 生成 DEB 与 AppImage 候选，并安装 `rpm`（含 `rpmbuild`）以构建稳定 RPM。DEB 与 RPM 保留 `git-wave` 包名、`gitwave` 命令和 `GitWave.desktop`。三个候选默认启动 GPUI 并使用 `GitWave/state.db`。版本标签工作流在 Ubuntu 22.04 构建并启动检查 Linux x64 稳定包。
 
 ```sh
 packaging/build-deb.sh --stable target/release/gitwave-gpui target/package/stable

@@ -1,41 +1,25 @@
 name: GPUI macOS packaging
 
 on:
-  push:
-    branches: [feature/gpui-workbench]
-    paths:
-      - ".github/workflows/gpui-macos-package.yml"
-      - "packaging/build-macos.sh"
-      - "src/macos_update.rs"
-  workflow_dispatch:
   workflow_call:
-    inputs:
-      stable_only:
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
 jobs:
   package:
-    if: github.repository == 'Yangshifu1024/GitWave' && (github.ref_name == 'feature/gpui-workbench' || inputs.stable_only)
+    if: github.repository == 'Yangshifu1024/GitWave' && github.ref_type == 'tag'
     runs-on: macos-latest
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        profile: ${{ fromJSON(inputs.stable_only && '["stable"]' || '["preview", "stable"]') }}
     defaults:
       run:
         shell: bash
     env:
       CARGO_INCREMENTAL: 0
-      PACKAGE_PROFILE: ${{ matrix.profile }}
-      CARGO_BUNDLE_FEATURE: ${{ matrix.profile == 'stable' && 'stable-bundle' || 'macos-preview-bundle' }}
-      APP_NAME: ${{ matrix.profile == 'stable' && 'GitWave' || 'GitWave GPUI Preview' }}
-      APP_EXECUTABLE: ${{ matrix.profile == 'stable' && 'gitwave' || 'gitwave-gpui' }}
-      APP_IDENTIFIER: ${{ matrix.profile == 'stable' && 'desktop.gitwave.work' || 'desktop.gitwave.work.gpui-preview' }}
+      CARGO_BUNDLE_FEATURE: stable-bundle
+      APP_NAME: GitWave
+      APP_EXECUTABLE: gitwave
+      APP_IDENTIFIER: desktop.gitwave.work
     steps:
       - uses: actions/checkout@v7
         with:
@@ -74,19 +58,15 @@ jobs:
           unset APPLE_API_KEY_P8
           grep -q '^-----BEGIN PRIVATE KEY-----$' "$APPLE_API_KEY_PATH"
           grep -q '^-----END PRIVATE KEY-----$' "$APPLE_API_KEY_PATH"
-          options=()
-          if [[ "$PACKAGE_PROFILE" == stable ]]; then options+=(--stable); fi
-          bash packaging/build-macos.sh "${options[@]}" target/aarch64-apple-darwin/release/gitwave-gpui target/package
+          bash packaging/build-macos.sh --stable target/aarch64-apple-darwin/release/gitwave-gpui target/package
 
           dmgs=(target/package/*.dmg)
           test "${#dmgs[@]}" = 1
           dmg=$(realpath "${dmgs[0]}")
-          if [[ "$PACKAGE_PROFILE" == stable ]]; then
-            version=$(jq -er '.version' release.json)
-            stable_dmg="$(dirname "$dmg")/GitWave_${version}_aarch64.dmg"
-            if [[ "$dmg" != "$stable_dmg" ]]; then mv "$dmg" "$stable_dmg"; fi
-            dmg="$stable_dmg"
-          fi
+          version=$(jq -er '.version' release.json)
+          stable_dmg="$(dirname "$dmg")/GitWave_${version}_aarch64.dmg"
+          if [[ "$dmg" != "$stable_dmg" ]]; then mv "$dmg" "$stable_dmg"; fi
+          dmg="$stable_dmg"
           xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" \
             --issuer "$APPLE_API_ISSUER" --wait --output-format json | tee target/package/dmg-notarization.json
           jq -e '.status == "Accepted"' target/package/dmg-notarization.json
@@ -119,23 +99,16 @@ jobs:
           cmp "$binary" "$mounted/Contents/MacOS/$APP_EXECUTABLE"
           codesign --verify --deep --strict --verbose=2 "$mounted"
           xcrun stapler validate "$mounted"
-          if [[ "$PACKAGE_PROFILE" == stable ]]; then
-            archive="target/package/GitWave_${version}_aarch64.app"
-          else
-            archive="target/package/GitWave-GPUI-Preview-$version-macos-arm64.app"
-          fi
+          archive="target/package/GitWave_${version}_aarch64.app"
           ditto -c -k --sequesterRsrc --keepParent "$app" "$archive.zip"
           shasum -a 256 "$dmg" "$archive.zip"
           tar -C target/package -czf "$archive.tar.gz" "$APP_NAME.app"
       - name: Install update signing and verification tooling
-        working-directory: .
         run: |
           brew install minisign
       - name: Build the release signer
-        working-directory: .
         run: cargo build --locked -p gitwave-release-signer
       - name: Sign the macOS update archive
-        working-directory: .
         env:
           GITWAVE_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           GITWAVE_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -156,7 +129,7 @@ jobs:
           shasum -a 256 "${archive[0]}" "${archive[0]}.sig"
       - uses: actions/upload-artifact@v4
         with:
-          name: gitwave-gpui-${{ matrix.profile }}-macos-dmg
+          name: gitwave-gpui-stable-macos-dmg
           path: |
             target/package/*.dmg
             target/package/dmg-notarization.json
@@ -164,13 +137,13 @@ jobs:
           compression-level: 0
       - uses: actions/upload-artifact@v4
         with:
-          name: gitwave-gpui-${{ matrix.profile }}-macos-app
+          name: gitwave-gpui-stable-macos-app
           path: target/package/*.app.zip
           if-no-files-found: error
           compression-level: 0
       - uses: actions/upload-artifact@v4
         with:
-          name: gitwave-gpui-${{ matrix.profile }}-macos-update
+          name: gitwave-gpui-stable-macos-update
           path: |
             target/package/*.app.tar.gz
             target/package/*.app.tar.gz.sig

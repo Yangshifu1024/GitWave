@@ -12,9 +12,9 @@ description: Prepare a GitWave GPUI version upgrade, verify native release asset
 3. Synchronize the README status and release notes, the website's version and download references, and the product scope and roadmap. Preserve older release entries.
 4. Run `make check`. Confirm the working diff contains only the intended release changes and commit with `chore: bump version to vX.Y.Z`.
 
-## Verify a candidate
+## Verify a release
 
-Run the `build` workflow on the candidate branch. Review the `gitwave-gpui-release-assets` artifact for the macOS arm64 DMG and update archive, Windows x64 NSIS installer, Linux x64 DEB, RPM and AppImage, their update signatures and `latest.json`. The workflow signs through the Rust crate `gitwave-release-signer` using the existing release signing key. The app verifies signatures with the public key in `release.json`.
+Use the branch CI results to verify Clippy and tests. A version tag starts the `build` workflow. Review the `gitwave-gpui-release-assets` artifact for the macOS arm64 DMG and update archive, Windows x64 NSIS installer, Linux x64 DEB, RPM and AppImage, their update signatures and `latest.json`. The workflow signs through the Rust crate `gitwave-release-signer` using the existing release signing key. The app verifies signatures with the public key in `release.json`.
 
 ## Tag and publish
 

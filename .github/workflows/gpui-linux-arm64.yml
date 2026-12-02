@@ -1,17 +1,14 @@
 name: GPUI Linux arm64 preview
 
 on:
-  push:
-    branches: [feature/gpui-workbench]
-    paths:
-      - ".github/workflows/gpui-linux-arm64.yml"
-  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
   package:
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     defaults:

@@ -1,41 +1,24 @@
 name: GPUI Windows packaging
 
 on:
-  push:
-    branches: [feature/gpui-workbench]
-    paths:
-      - ".github/workflows/gpui-windows-package.yml"
-      - "packaging/build-windows.ps1"
-      - "packaging/replay-windows-upgrade.ps1"
-      - "src/windows_update.rs"
-  workflow_dispatch:
   workflow_call:
-    inputs:
-      stable_only:
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
 jobs:
   package:
-    if: github.repository == 'Yangshifu1024/GitWave' && (github.ref_name == 'feature/gpui-workbench' || inputs.stable_only)
+    if: github.repository == 'Yangshifu1024/GitWave' && github.ref_type == 'tag'
     runs-on: windows-latest
     timeout-minutes: 50
-    strategy:
-      fail-fast: false
-      matrix:
-        profile: ${{ fromJSON(inputs.stable_only && '["stable"]' || '["preview", "stable"]') }}
     defaults:
       run:
         shell: pwsh
     env:
       CARGO_INCREMENTAL: 0
-      PACKAGE_PROFILE: ${{ matrix.profile }}
-      CARGO_BUNDLE_FEATURE: ${{ matrix.profile == 'stable' && 'stable-bundle' || 'windows-preview-bundle' }}
-      APP_NAME: ${{ matrix.profile == 'stable' && 'GitWave' || 'GitWave GPUI Preview' }}
-      APP_EXECUTABLE: ${{ matrix.profile == 'stable' && 'gitwave.exe' || 'gitwave-gpui.exe' }}
+      CARGO_BUNDLE_FEATURE: stable-bundle
+      APP_NAME: GitWave
+      APP_EXECUTABLE: gitwave.exe
     steps:
       - uses: actions/checkout@v7
         with:
@@ -53,7 +36,7 @@ jobs:
       - name: Build the NSIS installer
         run: |
           ./packaging/build-windows.ps1 -Binary target/x86_64-pc-windows-msvc/release/gitwave-gpui.exe `
-            -OutputDirectory target/package -Stable:($env:PACKAGE_PROFILE -eq 'stable')
+            -OutputDirectory target/package -Stable
       - name: Verify install, startup, and uninstall
         run: |
           $installer = Get-ChildItem target/package -Filter '*-setup.exe' -File
@@ -63,11 +46,8 @@ jobs:
           $registration = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$env:APP_NAME"
           $previewDatabase = Join-Path $env:LOCALAPPDATA 'GitWave-GPUI-Preview\state.db'
           $stableDatabase = Join-Path $env:APPDATA 'GitWave\state.db'
-          $database, $otherDatabase = if ($env:PACKAGE_PROFILE -eq 'stable') {
-            $stableDatabase, $previewDatabase
-          } else {
-            $previewDatabase, $stableDatabase
-          }
+          $database = $stableDatabase
+          $otherDatabase = $previewDatabase
           if ((Test-Path $installDirectory) -or (Test-Path $previewDatabase) -or (Test-Path $stableDatabase)) {
             throw 'The installation replay needs a clean runner profile.'
           }
@@ -130,10 +110,10 @@ jobs:
           $installer = Get-ChildItem target/package -Filter '*-setup.exe' -File
           ./packaging/replay-windows-upgrade.ps1 -BaselineInstaller $installer.FullName `
             -Binary target/x86_64-pc-windows-msvc/release/gitwave-gpui.exe `
-            -FixtureDirectory target/upgrade-fixture -Stable:($env:PACKAGE_PROFILE -eq 'stable')
+            -FixtureDirectory target/upgrade-fixture -Stable
       - uses: actions/upload-artifact@v4
         with:
-          name: gitwave-gpui-${{ matrix.profile }}-windows-nsis-input
+          name: gitwave-gpui-stable-windows-nsis-input
           path: target/package/*-setup.exe
           if-no-files-found: error
           compression-level: 0
@@ -142,10 +122,6 @@ jobs:
     needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        profile: ${{ fromJSON(inputs.stable_only && '["stable"]' || '["preview", "stable"]') }}
     defaults:
       run:
         shell: bash
@@ -155,7 +131,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: gitwave-gpui-${{ matrix.profile }}-windows-nsis-input
+          name: gitwave-gpui-stable-windows-nsis-input
           path: candidate
       - uses: dtolnay/rust-toolchain@stable
       - name: Install release signing tooling
@@ -175,7 +151,7 @@ jobs:
         run: bash packaging/release-update-manifest.sh candidate/*-setup.exe > candidate/gpui-release-platforms.json
       - uses: actions/upload-artifact@v4
         with:
-          name: gitwave-gpui-${{ matrix.profile }}-windows-nsis
+          name: gitwave-gpui-stable-windows-nsis
           path: candidate/
           if-no-files-found: error
           compression-level: 0

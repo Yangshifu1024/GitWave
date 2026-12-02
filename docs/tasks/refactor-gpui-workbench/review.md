@@ -5385,3 +5385,9 @@ GPUI、共享核心和发行签名器归入同一 Cargo 工作区。应用版本
 独立代码审查、根目录 `make check` 与 Actions 语法检查通过。macOS 和 Windows 打包脚本在本地用模拟打包器生成配置并核对了应用标识、图标路径及安装包名。[原生构建指南](../../native-build.md)
 
 从根目录重新构建的 Linux 稳定二进制及 DEB、RPM、AppImage 均通过启动和 SQLite 检查。桌面回放的 Git 夹具已改用 Python，Atlas 和 Beacon 的固定提交、双语内容、变更列表、提交数及冲突索引阶段与原夹具一致。
+
+## 精简 CI 触发
+
+普通分支推送在 Linux、macOS、Windows 各运行一项 Clippy 和测试。fork PR 复用这三项，同库 PR 使用分支推送的结果。版本标签启动安装包、签名和发行草稿；桌面双端回放改为手动触发。正式发行发布后，从 `main` 调度 GitHub Pages 部署，并检出发布标签的站点内容。
+
+代码审查、`make check` 和 `actionlint` 通过。模拟标签验证版本匹配并拒绝不匹配的标签。用临时密钥回放发行汇总，五份签名、八个清单条目和 13 个预期归档文件通过校验。正式标签和发布后的 Pages 部署由发行验证覆盖。

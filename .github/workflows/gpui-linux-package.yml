@@ -1,53 +1,29 @@
-name: GPUI preview
+name: GPUI Linux packaging
 
 on:
-  push:
-    paths:
-      - "**"
-      - "LICENSE"
-      - ".github/workflows/gpui-preview.yml"
-  pull_request:
-    paths:
-      - "**"
-      - "LICENSE"
-      - ".github/workflows/gpui-preview.yml"
   workflow_call:
-    inputs:
-      stable_only:
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
-concurrency:
-  group: gpui-preview-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  preview:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ${{ fromJSON(inputs.stable_only && '["ubuntu-22.04"]' || '["ubuntu-24.04", "macos-latest", "windows-latest"]') }}
-    runs-on: ${{ matrix.os }}
+  package:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
     env:
-      CARGO_PROFILE_DEV_DEBUG: 0
-      CARGO_PROFILE_TEST_DEBUG: 0
       CARGO_INCREMENTAL: 0
-      STABLE_ONLY: ${{ inputs.stable_only || false }}
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           # Native dependencies are linked against the runner image's libc.
-          key: ${{ matrix.os }}
+          key: ubuntu-22.04
           workspaces: . -> target
       - name: Install Linux build dependencies
-        if: runner.os == 'Linux'
         run: |
           sudo rm -f /etc/apt/sources.list.d/google-chrome.*
           sudo apt-get update
@@ -55,44 +31,12 @@ jobs:
             libclang-dev libasound2-dev libdbus-1-dev \
             libfontconfig-dev libssl-dev libvulkan-dev libwayland-dev libx11-xcb-dev \
             libxkbcommon-x11-dev libzstd-dev mesa-vulkan-drivers xauth xdotool xvfb
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --locked --all-targets -- -D warnings
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-      - run: python assets/locales/check.py
-      - name: Test the native workspace
-        env:
-          NO_PROXY: 127.0.0.1
-        run: cargo test --workspace --locked
-      - name: Verify libgit2 HTTPS support
-        shell: bash
-        run: |
-          cargo tree --locked -e features -p gitwave-core > git-features.txt
-          grep -Fq 'git2 feature "https"' git-features.txt
-          find target -path '*/out/include/git2_features.h' -exec grep -l '^#define GIT_HTTPS 1$' {} + > git-https-headers.txt
-          test -s git-https-headers.txt
-      - run: cargo build --locked
-        if: runner.os != 'Linux'
       - name: Build Linux release and package DEB and RPM
-        if: runner.os == 'Linux'
         run: |
-          cargo build --release --locked
-          if [[ "$STABLE_ONLY" != true ]]; then
-            ./packaging/build-deb.sh target/release/gitwave-gpui target/package
-          fi
+          cargo build --release --locked --features stable-bundle
           ./packaging/build-deb.sh --stable target/release/gitwave-gpui target/package/stable
           ./packaging/build-rpm.sh target/release/gitwave-gpui target/package/stable
-      - name: Upload Linux preview DEB
-        if: runner.os == 'Linux' && !inputs.stable_only
-        uses: actions/upload-artifact@v4
-        with:
-          name: gitwave-gpui-preview-deb
-          path: target/package/*.deb
-          if-no-files-found: error
-          compression-level: 0
       - name: Build Linux AppImage
-        if: runner.os == 'Linux'
         run: |
           tools_dir=$(mktemp -d)
           trap 'rm -rf -- "$tools_dir"' EXIT
@@ -116,16 +60,9 @@ jobs:
             sleep 2
           done
           chmod +x "$tool"
-          if [[ "$STABLE_ONLY" != true ]]; then
-            ./packaging/build-appimage.sh target/release/gitwave-gpui target/package "$tool" "$runtime"
-          fi
           ./packaging/build-appimage.sh --stable target/release/gitwave-gpui target/package/stable "$tool" "$runtime"
       - name: Smoke test Linux package launchers
-        if: runner.os == 'Linux'
         run: |
-          if [[ "$STABLE_ONLY" != true ]]; then
-            xvfb-run -a python3 ./packaging/smoke-appimage.py target/package/*.AppImage
-          fi
           xvfb-run -a python3 ./packaging/smoke-appimage.py --stable target/package/stable/*.AppImage
           package_roots=$(mktemp -d)
           trap 'rm -rf -- "$package_roots"' EXIT
@@ -134,16 +71,7 @@ jobs:
           xvfb-run -a python3 ./packaging/smoke-appimage.py --stable "$package_roots/deb/usr/bin/gitwave"
           rpm2cpio target/package/stable/*.rpm | (cd "$package_roots/rpm" && cpio -idm --quiet)
           xvfb-run -a python3 ./packaging/smoke-appimage.py --stable "$package_roots/rpm/usr/bin/gitwave"
-      - name: Upload Linux preview AppImage
-        if: runner.os == 'Linux' && !inputs.stable_only
-        uses: actions/upload-artifact@v4
-        with:
-          name: gitwave-gpui-preview-appimage
-          path: target/package/*.AppImage
-          if-no-files-found: error
-          compression-level: 0
       - name: Upload Linux stable-profile candidates
-        if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
           name: gitwave-gpui-linux-stable-candidates
