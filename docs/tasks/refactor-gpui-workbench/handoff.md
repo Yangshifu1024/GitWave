@@ -10,11 +10,11 @@
 
 下载 Actions 归档并解压。使用下表的签名候选做实机回放，记录归档对应的提交。`bb51d014` 的三平台预览 CI 也已通过。[三平台预览 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46790782863)
 
-包含最新功能修复的 `08e30f73` Windows 签名归档已经可用。该提交的 macOS 候选仍在打包，目前可用的 DMG 对应下表提交。[macOS 打包](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428874) · [Windows 打包](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428761)
+macOS 与 Windows 的 `0.12.2` 签名候选均已上传，源码提交为 `08e30f73`。[macOS 打包](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428874) · [Windows 打包](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428761)
 
 | 平台 | 签名候选及启动方式 |
 | --- | --- |
-| macOS Apple Silicon | `d97ad15a`。打开 `.dmg`，将 **GitWave GPUI Preview.app** 拖入 Applications，再从 Finder 启动。[公证 DMG](https://github.com/Yangshifu1024/GitWave/actions/runs/46776657827/artifacts/15556568595) · [签名更新归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46776657827/artifacts/15556483657) |
+| macOS Apple Silicon | `08e30f73`。打开 `.dmg`，将 **GitWave GPUI Preview.app** 拖入 Applications，再从 Finder 启动。[公证 DMG](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428874/artifacts/15565499144) · [签名更新归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428874/artifacts/15565574144) |
 | Windows x64 | `08e30f73`。运行 NSIS 安装程序，从开始菜单打开 **GitWave GPUI Preview**。[安装器与 GitWave 发行签名](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428761/artifacts/15566011064) |
 
 macOS 预览库为 `~/Library/Application Support/GitWave-GPUI-Preview/state.db`。Windows 预览库为 `%LOCALAPPDATA%\GitWave-GPUI-Preview\state.db`。

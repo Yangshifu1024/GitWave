@@ -5273,3 +5273,13 @@ AppImage 和解包后的 DEB 桌面启动命令分别在隔离 X11 会话显示�
 | --- | --- |
 | [DEB](https://github.com/Yangshifu1024/GitWave/actions/runs/46797809430/artifacts/15566745123) | `b93a5db8b00387ed07bce81e8aa923b218b23d2720ffbf7b20055540b64f973b` |
 | [AppImage](https://github.com/Yangshifu1024/GitWave/actions/runs/46797809430/artifacts/15565607906) | `1d1b945e3324591d7910687444ff6eb8a09781a069ad8f92c8c6db1e3d5c0f05` |
+
+## 第七百六十六步 · 核对新版 macOS 签名候选
+
+`08e30f73` 的 Apple Silicon `0.12.2` 候选通过原生更新前置测试、App 与 DMG 签名和公证、Gatekeeper 和挂载校验。GitWave 更新归档已签名，恢复出的 App 通过签名及公证票据校验。macOS 与 Windows 实机候选现使用同一源码提交。[macOS 打包](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428874) · [实机交接](handoff.md#macos-和-windows-实机验收入口)
+
+| GitHub 归档 | SHA-256 |
+| --- | --- |
+| [公证 DMG](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428874/artifacts/15565499144) | `5c7fd8bfe9f2b173b0ce42fb143762f00a764c54f21e5a5a0c214c467ba24e32` |
+| [App ZIP](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428874/artifacts/15567046092) | `e6860db10a7ea257677355c6aebd87200868b1e9997416e573e597285c483d89` |
+| [签名更新归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428874/artifacts/15565574144) | `700aa62df0b900d95cdf0107c41959034c0905cfacecf2c481102925c7b09977` |
