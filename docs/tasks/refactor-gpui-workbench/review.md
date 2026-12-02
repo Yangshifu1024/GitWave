@@ -5258,3 +5258,9 @@ Windows 作业在 `expanded` 步骤已读到 `on main: detail fixt…` 和 `view
 | 包内 ELF | `40feeb240cf7c442db3444d82975d696fd88ec099dcd148b4c52d0844e4cdf0a` |
 
 AppImage 和解包后的 DEB 桌面启动命令分别在隔离 X11 会话显示窗口，预览 SQLite `quick_check` 通过，稳定版档案目录保持缺席。同一提交的 Windows 和 macOS 预览 CI 已通过，Ubuntu 托管作业仍待结果。[预览 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46797809430)
+
+## 第七百六十四步 · 复核新版 Windows NSIS 升级回退
+
+`08e30f73` 的 Windows 打包作业已通过 NSIS 安装、预览首次启动、卸载和 `0.12.2 → 0.12.3 → 0.12.2` 回放。升级回退逐步核对了注册版本、安装后二进制 SHA-256 和预览工作区保留。用于后续签名的 `0.12.2` 安装器已上传。[Windows 打包作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428761/job/143178303629)
+
+签名作业通过 GitWave 更新签名和清单校验，已上传 `0.12.2` 实机候选。归档 SHA-256 为 `a50cc1a56d53295ba6123f6acaebf91b86d1b36d7296854214af2f07f7dc7834`。同一提交的 Windows 工作区、Stash 详情和冲突 AI 托管回放均通过。[签名作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428761/job/143181688543) · [签名安装器](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428761/artifacts/15566011064) · [托管回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46798338753)
