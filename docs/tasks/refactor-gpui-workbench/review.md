@@ -4942,3 +4942,11 @@ Linux `make check` 通过。
 在本地下载并核对了输入 ZIP 摘要。用临时密钥对实际候选包签名后，清单生成通过。签名版本错误和使用不匹配的正式公钥验证时均被拒绝。同一公钥可验证已发布的 Tauri `0.12.2` AppImage 签名和签名中的文件名、版本。正式 GPUI 签名候选待 GitHub Actions 验证。[稳定版产物](https://github.com/Yangshifu1024/GitWave/releases/tag/v0.12.2)
 
 Linux `make check`、工作流 YAML 和 Shell 语法检查通过。
+
+## 第七百三十五步 · P2 正式 AppImage 发行签名通过
+
+签名运行 `46774796557` 使用仓库发行密钥签出了 `ed169017` 的 AMD64 AppImage。下载归档 `15554625421` 后验证 SHA-256 `ab0d115a6826133c4264adae9a4d976bd8abf2cde9f53338e4bda658cfcbecb3` 与 GitHub 元数据一致。包 SHA-256 保持 `4a78b8fa90a460c32e4e6753de72001be29fb2f5c3e8af97e2918a17bbb76869`。本地使用 GitWave 发行公钥验签成功，签名绑定 `GitWave-GPUI-Preview-0.12.2-gpui1-x86_64.AppImage` 和版本 `0.12.2`。[签名 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46774796557) · [签名归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46774796557/artifacts/15554625421)
+
+本地生成的清单与 CI 归档逐字节一致。签名候选在隔离 X11 中启动，SQLite `quick_check` 通过。P2 完成，进入 P3。正式签名的复验范围为 AMD64 候选，arm64 的构建与启动证据见第七百三十一步。稳定版更新源留在切换阶段接入。
+
+Linux `make check` 通过。
