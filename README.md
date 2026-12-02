@@ -2,7 +2,11 @@
 
 > Local-first Git client with AI collaboration. Website: **[gitwave.work](https://gitwave.work)**
 
-**Status:** v0.12.2 · [Release notes](https://github.com/Yangshifu1024/GitWave/releases) · [Product scope](./docs/pm/core/01-features.md) · [Engineering decisions](./docs/tech/README.md)
+**Status:** v1.0.0 · [Release notes](https://github.com/Yangshifu1024/GitWave/releases) · [Product scope](./docs/pm/core/01-features.md) · [Engineering decisions](./docs/tech/README.md)
+
+### What's new in v1.0.0
+
+- The native GPUI workbench is now the default on macOS, Windows, and Linux. History and Changes run in the new desktop app, and the stable build opens your existing workspace database. See the [GPUI guide](docs/native-build.md#验证稳定档案) for migration details.
 
 ### What's new in v0.12.x
 
