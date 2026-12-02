@@ -25,7 +25,7 @@ on:
       - "docs/tasks/refactor-gpui-workbench/workspace_selection_replay.py"
       - "src/workspace_menu.rs"
       - "src/empty.rs"
-      - "docs/tasks/refactor-gpui-workbench/fixture.mjs"
+      - "docs/tasks/refactor-gpui-workbench/fixture.py"
       - "docs/tasks/refactor-gpui-workbench/history_replay.py"
       - "docs/tasks/refactor-gpui-workbench/merge_conflict_replay.py"
       - "src/history.rs"

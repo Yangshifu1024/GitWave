@@ -4,12 +4,12 @@
 
 ## 创建对照仓库
 
-在项目根目录运行以下命令，使用 Node 和 Git。两个目的目录均须是尚未创建的路径，父目录须存在。每次生成约 315 条提交，通过标准 Git 对象固定内容、作者、时间和提交 SHA。两端各用独立的应用配置目录或测试系统账号，使用同名 Workspace `GPUI Replay`，依次添加各自的 Atlas 和 Beacon。
+在项目根目录使用 Python 3 和 Git 运行以下命令。两个目的目录均须是尚未创建的路径，父目录须存在。每次生成约 315 条提交，通过标准 Git 对象固定内容、作者、时间和提交 SHA。两端各用独立的应用配置目录或测试系统账号，使用同名 Workspace `GPUI Replay`，依次添加各自的 Atlas 和 Beacon。
 
 ```sh
-node docs/tasks/refactor-gpui-workbench/fixture.mjs ../gitwave-replay-tauri
-node docs/tasks/refactor-gpui-workbench/fixture.mjs ../gitwave-replay-gpui
-node --test docs/tasks/refactor-gpui-workbench/fixture.node-test.mjs
+python3 docs/tasks/refactor-gpui-workbench/fixture.py ../gitwave-replay-tauri
+python3 docs/tasks/refactor-gpui-workbench/fixture.py ../gitwave-replay-gpui
+python3 docs/tasks/refactor-gpui-workbench/fixture_test.py
 ```
 
 | 仓库 | 打开后的 Git 状态 |
@@ -33,7 +33,7 @@ node --test docs/tasks/refactor-gpui-workbench/fixture.node-test.mjs
 
 ## 验证范围
 
-`fixture.node-test.mjs` 独立生成两套夹具，验证固定提交、merge 第二父提交、跨页数量、双语文件、用户全局忽略 notes.txt 时的工作树与两段 diff，并验证目标目录重复使用时已有数据得到保留。这个测试验证回放输入；三平台原生截图、交互和渲染差异需在对应桌面入口完成后采集。
+`fixture_test.py` 生成普通和冲突夹具，验证固定提交、merge 第二父提交、跨页数量、双语文件、两段 diff 和冲突索引阶段，并验证重复使用目标目录时已有数据得到保留。截图及交互结果在对应桌面回放中采集。
 
 ## Linux Tauri 首轮实测
 

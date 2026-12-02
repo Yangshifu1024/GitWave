@@ -13,6 +13,7 @@ from pathlib import Path
 
 from PIL import ImageStat
 
+from fixture import create as create_fixture
 from history_replay import atlas_state, navigate as navigate_history
 from workspace_menu_replay import (
     client_scale, controls, mac_window_width, menu_region, menu_text, ocr_text, workbench_crop,
@@ -34,11 +35,8 @@ def seed_catalog(database, root, *, merge_conflict=False, workspace_settings=Non
         if any(db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
                for table in ("workspaces", "repos")):
             raise RuntimeError("The selection fixture requires the newly created empty catalog")
-        # The shared fixture atomically claims a new directory.
-        command = ["node", Path(__file__).with_name("fixture.mjs"), root]
-        if merge_conflict:
-            command.append("--merge-conflict")
-        subprocess.run(command, check=True, env=git_env)
+        create_fixture(root, merge_conflict=merge_conflict)
+        git_env["GIT_CONFIG_GLOBAL"] = str(root / ".empty-git-config")
         for index, (workspace, names) in enumerate(
             (("GPUI Replay", ("Atlas", "Beacon")), ("Observatory", ("Aurora", "Comet")))
         ):

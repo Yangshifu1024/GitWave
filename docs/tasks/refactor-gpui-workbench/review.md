@@ -5383,3 +5383,5 @@ GPUI、共享核心和发行签名器归入同一 Cargo 工作区。应用版本
 `Cargo.toml`、`Cargo.lock` 和应用的 `src/` 已迁到仓库根目录。共享核心与签名器位于 `crates/`，资源、打包脚本和发行配置分别位于 `assets/`、`packaging/` 和 `release.json`。从根目录运行 Cargo 默认选择 GPUI。版本、签名公钥、更新地址、SQLite 迁移及依赖锁文件与搬移前一致。
 
 独立代码审查、根目录 `make check` 与 Actions 语法检查通过。macOS 和 Windows 打包脚本在本地用模拟打包器生成配置并核对了应用标识、图标路径及安装包名。[原生构建指南](../../native-build.md)
+
+从根目录重新构建的 Linux 稳定二进制及 DEB、RPM、AppImage 均通过启动和 SQLite 检查。桌面回放的 Git 夹具已改用 Python，Atlas 和 Beacon 的固定提交、双语内容、变更列表、提交数及冲突索引阶段与原夹具一致。
