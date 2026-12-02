@@ -7,7 +7,7 @@ import time
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from index_replay import git
+from index_replay import git, words
 from merge_conflict_replay import BANNER, FILES, blue, colored_button
 from workspace_menu_replay import (
     client_scale, controls, mac_window_width, menu_region, ocr_text, workbench_crop,
@@ -15,15 +15,26 @@ from workspace_menu_replay import (
 from workspace_selection_replay import mac_focus, press_mac_button, run_isolated
 
 PROMPT = (198, 74, 1004, 733)
-EXPLANATION = (875, 295, 1198, 539)
+CONFLICT_ACTIONS = (255, 205, 790, 251)
 FIXTURE_EMAIL = "mock.contact@example.invalid"
+
+
+def explain_point(frame, crop):
+    left, top, right, bottom = CONFLICT_ACTIONS
+    panel = crop(frame, CONFLICT_ACTIONS).resize((right - left, bottom - top))
+    return next(((round(x), round(y)) for text, x, y in words(panel, CONFLICT_ACTIONS)
+                 if text.casefold() == "explain"), None)
 
 
 def replay(handle, pid, screenshot, capture, *, atlas, result, requests):
     baseline = screenshot.stem == "tauri"
     click, press, _ = controls(handle, pid, baseline)
     width = mac_window_width(handle)
-    crop = partial(workbench_crop, baseline=baseline, mac_width=width, scale=client_scale(handle))
+    scale = client_scale(handle)
+    crop = partial(workbench_crop, baseline=baseline, mac_width=width, scale=scale)
+    client_width = round(width or capture(handle).width / scale)
+    # The explanation is in the right-hand pane, which shifts on narrower windows.
+    explanation = (round(client_width * 0.72), 295, client_width - 2, 539)
     rules = atlas / ".gitwave"
     rules.mkdir()
     (rules / "AI.md").write_bytes(f"Fixture owner: {FIXTURE_EMAIL}.\n".encode())
@@ -160,13 +171,36 @@ def replay(handle, pid, screenshot, capture, *, atlas, result, requests):
     open_prompt("reopened")
     expect("reopened", PROMPT, "prepared on this device", "incoming line")
     send_prompt()
-    expect("sent", EXPLANATION, "explanation", "reviewed fixture advice", "both fixture versions")
+    frame = expect("sent", explanation, "explanation", "reviewed fixture advice", "both fixture versions")
     assert len(requests) == 1
     reviewed = requests[-1]
 
-    click((581, 232))
-    wait("direct-request", lambda _: len(requests) >= 2)
-    expect("direct", EXPLANATION, "explanation", "direct fixture advice", "both fixture versions")
+    direct_point = (581, 232)
+    if sys.platform == "darwin":
+        direct_point = explain_point(frame, crop)
+        if direct_point is None:
+            raise RuntimeError("Could not locate Explain in the macOS conflict action row")
+    click(direct_point)
+    try:
+        wait("direct-request", lambda _: len(requests) >= 2)
+    except RuntimeError as error:
+        if sys.platform != "darwin":
+            raise
+        diagnostic = {
+            "point": direct_point,
+            "focus": mac_focus(pid, "Explain"),
+            "preview_inputs": {stage: activation[stage]["method"]
+                               for stage in ("prompt", "reopened", "send")},
+        }
+        try:
+            press_mac_button(pid, "Explain")
+            wait("direct-ax-request", lambda _: len(requests) >= 2)
+            diagnostic["ax_request"] = "received"
+        except RuntimeError as probe_error:
+            diagnostic["ax_request"] = str(probe_error)
+        activation["direct"] = diagnostic
+        raise RuntimeError(f"{error}. macOS Explain diagnostics: {diagnostic}") from error
+    expect("direct", explanation, "explanation", "direct fixture advice", "both fixture versions")
     assert len(requests) == 2
     direct = requests[-1]
     assert reviewed == direct and reviewed[0] == "/api/chat"

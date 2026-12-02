@@ -5283,3 +5283,11 @@ AppImage 和解包后的 DEB 桌面启动命令分别在隔离 X11 会话显示�
 | [公证 DMG](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428874/artifacts/15565499144) | `5c7fd8bfe9f2b173b0ce42fb143762f00a764c54f21e5a5a0c214c467ba24e32` |
 | [App ZIP](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428874/artifacts/15567046092) | `e6860db10a7ea257677355c6aebd87200868b1e9997416e573e597285c483d89` |
 | [签名更新归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428874/artifacts/15565574144) | `700aa62df0b900d95cdf0107c41959034c0905cfacecf2c481102925c7b09977` |
+
+## 第七百六十七步 · 定位 macOS 冲突 AI 的直接请求
+
+`08e30f73` 的完整托管矩阵已结束。Windows 16 项通过，macOS 15 项通过。唯一失败是 macOS 冲突 AI，Tauri 与 GPUI 都收到预览回复，直接 Explain 后均未观察到第二次请求。该作业的新截图归档下载返回 HTTP 403，使用已归档截图校验定位。[托管矩阵](https://github.com/Yangshifu1024/GitWave/actions/runs/46798338753) · [macOS 冲突 AI 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46798338753/job/143177983301)
+
+macOS 回放现在从预览回复所在的当前画面定位 Explain 文本中心。若点击后没有第二次请求，记录实际点击点、焦点、前置输入方式，以及单独的 AXPress 探针结果，原鼠标失败继续判为失败。Linux 窄窗口回放另复现了说明文字被固定取样范围裁掉的问题，回复取样改为跟随客户区宽度。macOS 行为待托管复验。
+
+Linux 双端完整回放通过。各发出两次相同的脱敏请求，确认两种回复的内容，Git 夹具和预览档案完整性检查通过。`make check` 通过。
