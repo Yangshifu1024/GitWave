@@ -2,7 +2,11 @@
 
 > Local-first Git client with AI collaboration. Website: **[gitwave.work](https://gitwave.work)**
 
-**Status:** v1.0.0 · [Release notes](https://github.com/Yangshifu1024/GitWave/releases) · [Product scope](./docs/pm/core/01-features.md) · [Engineering decisions](./docs/tech/README.md)
+**Status:** v1.0.1 · [Release notes](https://github.com/Yangshifu1024/GitWave/releases) · [Product scope](./docs/pm/core/01-features.md) · [Engineering decisions](./docs/tech/README.md)
+
+### What's new in v1.0.1
+
+- Text diffs use dark-theme colors for hunk headers, changed lines, and inline highlights. Settings show interface and AI languages as horizontal switches, and selected proxy cards follow the theme. Title-bar menus keep a subtle keyboard focus cue.
 
 ### What's new in v1.0.0
 
