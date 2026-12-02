@@ -1,5 +1,5 @@
 //! Indexed row layout for unified and side-by-side views. The text is owned once.
-use crate::{history::Repository, image_diff::ImageDiff};
+use crate::{history::Repository, image_diff::ImageDiff, palette::DiffColors};
 use gitwave_core::application::use_cases::{DiffPreviewRequest, get_diff_preview};
 use gitwave_core::domain::{
     diff::{DiffLine, DiffLineKind},
@@ -175,19 +175,22 @@ impl Patch {
         self.images.as_ref().map(|images| images.read(cx).clone())
     }
 
-    fn cell(&self, index: Option<usize>, counterpart: Option<usize>, side: Side) -> Div {
+    fn cell(
+        &self,
+        index: Option<usize>,
+        counterpart: Option<usize>,
+        side: Side,
+        colors: &DiffColors,
+    ) -> Div {
         let line = index.map(|i| &self.lines[i]);
         let number = line.and_then(|l| match side {
             Side::Left => l.old_line_no,
             Side::Right => l.new_line_no,
         });
         let (fill, mark) = match line.map(|l| &l.kind) {
-            // Web `--color-diff-add-bg`: color-mix(in srgb, success 12%, white).
-            // Light success stays #17c964, and the mix is with white, so Tide
-            // does not change it. 12% of #17c964 over white is #e3f9ec.
-            Some(DiffLineKind::Added) => (0xe3f9ec, 0xc0edce),
-            Some(DiffLineKind::Removed) => (0xfde7e9, 0xf9bfc5),
-            _ => (crate::palette::panel(), crate::palette::panel()),
+            Some(DiffLineKind::Added) => colors.added,
+            Some(DiffLineKind::Removed) => colors.removed,
+            _ => (colors.panel, colors.panel),
         };
         let raw = line.map_or("", |l| l.content.trim_end_matches(['\r', '\n']));
         let span = counterpart
@@ -242,6 +245,7 @@ impl Patch {
         };
         let list = uniform_list("diff-lines", count, move |range: Range<usize>, _, _| {
             let rows = if split { &patch.split } else { &patch.unified };
+            let colors = crate::palette::diff_colors();
             range
                 .map(|i| {
                     let row = div()
@@ -254,17 +258,21 @@ impl Patch {
                     match &rows[i] {
                         Row::Header(header) => row
                             .px_2()
-                            .bg(rgb(0xf0f0f3))
-                            .text_color(rgb(crate::palette::text_muted()))
+                            .bg(rgb(colors.hunk_background))
+                            .text_color(rgb(colors.hunk_foreground))
                             .child(header.clone()),
                         Row::Lines { left, right, show } => {
                             if split {
-                                row.child(patch.cell(*left, *right, Side::Left))
-                                    .child(patch.cell(*right, *left, Side::Right))
+                                row.child(patch.cell(*left, *right, Side::Left, &colors))
+                                    .child(patch.cell(*right, *left, Side::Right, &colors))
                             } else {
                                 match show {
-                                    Side::Left => row.child(patch.cell(*left, *right, *show)),
-                                    Side::Right => row.child(patch.cell(*right, *left, *show)),
+                                    Side::Left => {
+                                        row.child(patch.cell(*left, *right, *show, &colors))
+                                    }
+                                    Side::Right => {
+                                        row.child(patch.cell(*right, *left, *show, &colors))
+                                    }
                                 }
                             }
                         }
