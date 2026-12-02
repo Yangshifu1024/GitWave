@@ -132,6 +132,10 @@ def window_image(handle):
     active = subprocess.run(["xdotool", "getactivewindow"], capture_output=True, text=True)
     if active.stdout.strip() != str(handle):
         subprocess.run(["xdotool", "windowactivate", "--sync", handle], check=True, timeout=5)
+    return ImageGrab.grab(linux_window_bounds(handle)).convert("RGB")
+
+
+def linux_window_bounds(handle):
     geometry = subprocess.check_output(
         ["xwininfo", "-id", handle], text=True, env={**os.environ, "LC_ALL": "C"}
     )
@@ -143,8 +147,7 @@ def window_image(handle):
 
     x, y = field("Absolute upper-left X"), field("Absolute upper-left Y")
     left, right, top, bottom = linux_client_insets(handle)
-    bounds = (x + left, y + top, x + field("Width") - right, y + field("Height") - bottom)
-    return ImageGrab.grab(bounds).convert("RGB")
+    return (x + left, y + top, x + field("Width") - right, y + field("Height") - bottom)
 
 
 def capture(command, target, interaction=None):

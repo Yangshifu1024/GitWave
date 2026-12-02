@@ -5044,6 +5044,8 @@ Linux `make check`、Windows 更新模块的 Linux Clippy 夹具和两项更新�
 
 P4 候选验收通过，进入 V1。Windows 实机将核对安装、兼容性和通过应用内 Restart Now 完成更新重启。
 
+后续复跑中，`625bdecb` 的 Windows 打包和签名任务均通过。升级回退再次核对了两个不同的已安装二进制，保留预览工作区。签名任务验证发行签名及绑定的安装器文件名和版本。最新预览工作流的 Ubuntu、macOS 和 Windows 同轮通过。[Windows 打包复跑](https://github.com/Yangshifu1024/GitWave/actions/runs/46784295169) · [签名安装器](https://github.com/Yangshifu1024/GitWave/actions/runs/46784295169/artifacts/15558293670) · [三平台预览](https://github.com/Yangshifu1024/GitWave/actions/runs/46784295142)
+
 ## 第七百四十六步 · V1 Linux 冷进程启动与内存
 
 在同一 Debian 13 amd64 云主机、Xvfb 1600×1000 和 Xfwm 会话中，对照 Tauri v0.12.2 官方 DEB 与 `e3b15261` 的 GPUI CI DEB。两端直接启动解包后的 release 二进制，每次使用全新的 XDG 应用目录并打开空工作台。两端各预热一次系统文件缓存，然后交替执行 8 对。用约 20 ms 的轮询间隔查找首个已绘制的客户区，2 秒后读 `/proc`，汇总应用进程树的 PSS。Tauri 每次计入主进程和两个 WebKit 子进程，GPUI 每次计入一个进程。[基线 DEB](https://github.com/Yangshifu1024/GitWave/releases/tag/v0.12.2) · [GPUI DEB](https://github.com/Yangshifu1024/GitWave/actions/runs/46732902166/artifacts/15535093506)
@@ -5057,3 +5059,21 @@ P4 候选验收通过，进入 V1。Windows 实机将核对安装、兼容性和
 该环境中 GPUI 首画面中位数慢 183.1 ms，进程树 PSS 低 55.5%。本轮使用 Linux X11 软件渲染，Apple Silicon 的启动目标仍需在该平台测量。下一轮用固定的大仓库测量 History、Diff 和滚动。可在同一独立 X11 与 D-Bus 会话中使用 Python 3.11+、Pillow、`xdotool`、`xwininfo` 和 `xprop` 复跑。脚本接收两个解包后的程序路径和 `--output`，默认 8 对样本。[采样脚本](benchmark_linux_startup.py) · [原始样本和可执行文件校验和](linux-startup-benchmark/result.json)
 
 Linux `make check`、脚本语法检查及 8 对原始样本的进程数量核对通过。
+
+## 第七百四十七步 · V1 Linux 大 History、Diff 与滚动对照
+
+沿用 Debian 13 amd64、Xvfb、相同会话和两个 DEB release 二进制。两端使用同一份 10,000 条提交仓库、1 MiB 文本文件和 128 处未暂存替换。每次使用从同一 SQLite 目录复制的新档案，客户区统一为 1200×800。两端分别预热，之后交替采集 8 对。回放整体前后的 HEAD、引用、索引条目、未暂存 diff 和工作区状态一致。[回放脚本](benchmark_linux_workload.py) · [原始数据与校验和](linux-workload-benchmark/result.json)
+
+| 指标（中位数） | Tauri v0.12.2 | GPUI `e3b15261` |
+| --- | ---: | ---: |
+| 从打开 Workspace 到 History 首批行出现 | 920.7 ms | 554.5 ms |
+| 从点击第一行到提交详情出现 | 236.3 ms | 81.0 ms |
+| 从选择 1 MiB 文件到首个变更块正文出现 | 296.2 ms | 85.5 ms |
+| History 进程树 PSS | 446.1 MiB | 182.4 MiB |
+| Diff 进程树 PSS | 502.9 MiB | 189.8 MiB |
+| 从滚轮序列开始到 History 首次可见变化 | 78.8 ms | 43.8 ms |
+| 每次滚轮序列中最长可见更新间隔 | 82.2 ms | 53.8 ms |
+
+启动 History、选择提交和加载 Diff 的耗时，取目标区域首次出现与最终 OCR 校验帧相同的像素时刻。每次发送 12 个间隔 35 ms 的滚轮事件，记录 History 视口内的像素变化时间。两个界面的平滑滚动行为有差异，表中为可见更新间隔，平台原生帧时间待测。Diff 首块低于 200 ms 目标，History 首屏 8 个样本均高于 500 ms。当前起点包含 Workspace 激活，需进一步测量 Git 读取、Diff 计算以及绘制各段，定位 History 首屏耗时。最新 `625bdecb` 已通过三平台预览 CI，以上性能数据使用和启动对照相同的 `e3b15261` Linux DEB。[三平台候选](https://github.com/Yangshifu1024/GitWave/actions/runs/46784295142)
+
+Linux `make check`、Python 脚本语法和 16 个原始样本校验通过。
