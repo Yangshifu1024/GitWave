@@ -130,6 +130,7 @@ type workbench struct {
 	compareBase         *core.Signal[string]
 	revisionView        *core.Signal[*revisionView]
 	stopRevisionView    context.CancelFunc
+	aiPreview           *core.Signal[*aiPreviewRequest]
 	details             *core.Signal[commitDetails]
 	messageExpanded     *core.Signal[bool]
 	files               *core.Signal[[]fileDiff]
@@ -165,7 +166,8 @@ func newWorkbench(cx *core.Scope) *workbench {
 	w := &workbench{
 		cx: cx, appCtx: cx.Context(), path: core.NewSignal(cx, ""),
 		compareBase: core.NewSignal(cx, ""), revisionView: core.NewSignal(cx, (*revisionView)(nil)),
-		repo: core.NewSignalFunc(cx, repository{}, nil), commits: core.NewSignalFunc(cx, []commit(nil), nil),
+		aiPreview: core.NewSignal(cx, (*aiPreviewRequest)(nil)),
+		repo:      core.NewSignalFunc(cx, repository{}, nil), commits: core.NewSignalFunc(cx, []commit(nil), nil),
 		art: core.NewSignalFunc(cx, []graphRow(nil), nil), more: core.NewSignal(cx, false),
 		snapshotLimit:  core.NewSignal(cx, 0),
 		historyLoading: core.NewSignal(cx, false), historyError: core.NewSignal(cx, ""),
@@ -218,6 +220,7 @@ func newWorkbench(cx *core.Scope) *workbench {
 
 func (w *workbench) closeRepository() {
 	w.closeRevisionView()
+	w.answerAIPreview(false)
 	w.compareBase.Set("")
 	w.closeCommandPalette()
 	w.closeAIDraft()

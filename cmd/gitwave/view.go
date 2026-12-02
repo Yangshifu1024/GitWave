@@ -89,6 +89,7 @@ func (w *workbench) workbenchSurface(cx *core.Scope, chrome palette) core.Node {
 			w.statusBar(chrome),
 			w.commandPaletteDialog(chrome),
 			w.revisionDialog(chrome),
+			w.aiPreviewDialog(chrome),
 			w.workspaceDialogView(chrome),
 			w.quitDialog(chrome),
 			w.refDialog(cx, chrome),

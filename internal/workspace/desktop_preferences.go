@@ -18,6 +18,7 @@ const desktopPreferencesKey = "native.desktop-preferences"
 type DesktopPreference string
 
 const (
+	AIPreviewPreference       DesktopPreference = "ai_preview"
 	PaletteShortcutPreference DesktopPreference = "palette_shortcut"
 	UILanguagePreference      DesktopPreference = "ui_language"
 	AILanguagePreference      DesktopPreference = "ai_language"
@@ -38,6 +39,7 @@ const (
 )
 
 type DesktopPreferences struct {
+	AIPreview       string `json:"ai_preview"`
 	PaletteShortcut string `json:"palette_shortcut"`
 	UILanguage      string `json:"ui_language"`
 	AILanguage      string `json:"ai_language"`
@@ -56,6 +58,8 @@ func DefaultDesktopPreferences() DesktopPreferences {
 
 func (p DesktopPreference) accepts(value string) bool {
 	switch p {
+	case AIPreviewPreference:
+		return value == "true" || value == "false"
 	case PaletteShortcutPreference:
 		return slices.Contains([]string{"Mod+K", "Mod+Shift+K", "Mod+Alt+K"}, value)
 	case UILanguagePreference:
@@ -82,6 +86,8 @@ func (p DesktopPreferences) With(key DesktopPreference, value string) (DesktopPr
 		return p, fmt.Errorf("invalid desktop preference %q", key)
 	}
 	switch key {
+	case AIPreviewPreference:
+		p.AIPreview = value
 	case PaletteShortcutPreference:
 		p.PaletteShortcut = value
 	case UILanguagePreference:

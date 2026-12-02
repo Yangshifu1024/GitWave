@@ -9,6 +9,7 @@ import (
 	"gitwave.work/internal/workspace"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 )
 
 func (w *workbench) repositoryTabs(chrome palette) core.Node {
@@ -193,6 +194,16 @@ func (w *workbench) repoTabRow(cx *core.Scope, chrome palette, ws string, snapsh
 					}
 				}
 				tab.OnContextMenu = func(e core.ContextMenuEvent) { w.repoTabMenu(ws, id, e.PagePosition) }
+				actionLabel := w.tr("Repository actions for ", "仓库操作 ") + repoTabName(repo)
+				menu := iconAction(chrome, actionLabel, lucide.Ellipsis(), func() {
+					if bounds, ok := ref.Bounds(); ok {
+						w.repoTabMenu(ws, id, core.Point{X: bounds.Origin.X + bounds.Size.Width - 24, Y: bounds.Origin.Y + bounds.Size.Height})
+					}
+				})
+				menu.Style.Height, menu.Style.Padding = core.Pt(24), core.All(3)
+				menu.Disabled = w.workspaceBlocked
+				tab.Children = append(tab.Children, core.View{Style: core.Style{FlexGrow: 1}}, menu)
+
 				tab.OnKeyDown = func(e core.KeyEvent) bool {
 					if (e.Key == "f10" && e.Modifiers.Shift) || e.Key == "contextmenu" {
 						if bounds, ok := ref.Bounds(); ok {

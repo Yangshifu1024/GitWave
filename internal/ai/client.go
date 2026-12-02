@@ -62,6 +62,7 @@ func sameOriginRedirect(next *http.Request, previous []*http.Request) error {
 
 type Prompt struct {
 	System, User, Language string
+	Review                 func(context.Context, PromptPreview) error
 }
 
 type Outcome struct {
@@ -95,7 +96,13 @@ func (c *Client) Generate(ctx context.Context, config Configuration, keys KeyLoo
 			user = strings.ReplaceAll(user, entry.key, redaction)
 		}
 	}
-	messages := []message{{Role: "system", Content: Scrub(system)}, {Role: "user", Content: Scrub(user)}}
+	preview := preparePreview(system, user)
+	if prompt.Review != nil {
+		if err := prompt.Review(ctx, preview); err != nil {
+			return Outcome{}, err
+		}
+	}
+	messages := []message{{Role: "system", Content: preview.System}, {Role: "user", Content: preview.User}}
 	client := c.online
 	if config.Offline {
 		client = c.offline

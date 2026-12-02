@@ -111,3 +111,64 @@ func secretLine(line string) bool {
 	spaceless := tokenWhitespace.Replace(lower)
 	return strings.Contains(spaceless, "token=") || strings.Contains(spaceless, "token:") || embeddedCredential.MatchString(line)
 }
+
+// PromptPreview holds the exact messages shared by the primary and fallback providers.
+type PromptPreview struct {
+	System, User                string
+	Credentials, Emails, Phones int
+}
+
+var emailAddress = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
+var phoneNumber = regexp.MustCompile(`(?:\+[1-9][0-9 .()-]{6,20}[0-9]|1[3-9][0-9][ -]?[0-9]{4}[ -]?[0-9]{4}|\([0-9]{3}\)[ ]?[0-9]{3}[ -][0-9]{4}|[0-9]{3}[- ][0-9]{3}[- ][0-9]{4})`)
+
+func preparePreview(system, user string) PromptPreview {
+	var preview PromptPreview
+	scrub := func(text string) string {
+		text = Scrub(text)
+		for line := range strings.SplitSeq(text, "\n") {
+			if strings.Contains(line, redaction) {
+				preview.Credentials++
+			}
+		}
+		text, preview.Emails = redactMatches(text, emailAddress, "[EMAIL]", preview.Emails, func(start, end int) bool {
+			// An SCP-style Git URL keeps its SSH username and host.
+			return end == len(text) || text[end] != ':'
+		})
+		text, preview.Phones = redactMatches(text, phoneNumber, "[PHONE]", preview.Phones, func(start, end int) bool {
+			if (start > 0 && digit(text[start-1])) || (end < len(text) && digit(text[end])) {
+				return false
+			}
+			digits := 0
+			for i := start; i < end; i++ {
+				if digit(text[i]) {
+					digits++
+				}
+			}
+			return digits >= 8 && digits <= 15
+		})
+		return text
+	}
+	preview.System, preview.User = scrub(system), scrub(user)
+	return preview
+}
+
+func redactMatches(text string, pattern *regexp.Regexp, marker string, count int, allowed func(int, int) bool) (string, int) {
+	var output strings.Builder
+	past := 0
+	for _, match := range pattern.FindAllStringIndex(text, -1) {
+		if !allowed(match[0], match[1]) {
+			continue
+		}
+		output.WriteString(text[past:match[0]])
+		output.WriteString(marker)
+		past = match[1]
+		count++
+	}
+	if past == 0 {
+		return text, count
+	}
+	output.WriteString(text[past:])
+	return output.String(), count
+}
+
+func digit(b byte) bool { return b >= '0' && b <= '9' }

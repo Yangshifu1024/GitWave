@@ -345,19 +345,20 @@ func TestNativeWorkspaceRepoTabs(t *testing.T) {
 	app.WaitFor("label:/Tab B history/", timeout)
 	tabA, tabB, tabC := "label:"+filepath.Base(a), "label:"+filepath.Base(b), "label:"+filepath.Base(c)
 	const missingTab = "label:unavailable (missing)"
+	openRepoMenu := func(name string) {
+		selector := "label:Repository actions for " + name
+		app.WaitUntil(timeout, func() bool { return !app.Find(selector).Props.Disabled })
+		app.Press(selector)
+	}
 	app.Press(tabA)
 	app.WaitFor("label:/Tab A history/", timeout)
-	app.Focus(tabA)
-	app.Key("shift+f10")
+	openRepoMenu(filepath.Base(a))
 	app.ChoosePopup("Move Down")
 	app.WaitUntil(timeout, func() bool {
 		state, err := store.Load(t.Context())
 		return err == nil && state.Repos[0].Path == missing && state.Repos[1].Path == a && state.Repo.Path == a
 	})
-	app.Focus(tabA)
-	app.Key("up")
-	app.WaitUntil(timeout, func() bool { return app.Find(missingTab).Focused })
-	app.Key("shift+f10")
+	openRepoMenu("unavailable")
 	app.ChoosePopup("Relink…")
 	app.WaitFor("id:repo-relink-path", timeout)
 	setPath := func(value string) {
@@ -375,13 +376,11 @@ func TestNativeWorkspaceRepoTabs(t *testing.T) {
 	app.WaitFor(tabC, timeout)
 	app.Press(tabB)
 	app.WaitFor("label:/Tab B history/", timeout)
-	app.Focus(tabB)
-	app.Key("shift+f10")
+	openRepoMenu(filepath.Base(b))
 	app.ChoosePopup("Remove")
 	app.Press("label:Cancel")
 	app.WaitForGone("id:workspace-dialog", timeout)
-	app.Focus(tabB)
-	app.Key("shift+f10")
+	openRepoMenu(filepath.Base(b))
 	app.ChoosePopup("Remove")
 	app.Press("label:Remove")
 	app.WaitFor("label:/Relinked history/", timeout)

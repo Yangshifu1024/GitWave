@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strconv"
 	"strings"
 
 	"gitwave.work/internal/workspace"
@@ -219,8 +220,12 @@ func (w *workbench) generalSettings(chrome settingsTheme) core.Node {
 		w.settingsLanguage(chrome, "settings-palette-shortcut", w.tr("Command palette shortcut", "命令面板快捷键"), "",
 			workspace.PaletteShortcutPreference, func() string { return w.desktopPrefs.Get().PaletteShortcut },
 			w.paletteShortcutOptions()),
-		w.refreshSettingsControls(chrome),
 		w.updateSettings(chrome),
+		ui.Switch{Label: w.tr("Preview AI requests before sending", "发送前预览 AI 请求"),
+			Checked:  func() bool { return w.desktopPrefs.Get().AIPreview == "true" },
+			OnChange: func(on bool) { w.saveDesktopPreference(workspace.AIPreviewPreference, strconv.FormatBool(on)) }},
+
+		w.refreshSettingsControls(chrome),
 	}}
 }
 
