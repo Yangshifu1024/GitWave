@@ -2163,6 +2163,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "dirs 7.0.0",
+ "embed-resource",
  "gitwave-core",
  "gpui-kit",
  "icu_calendar",
@@ -2184,6 +2185,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "unicode-bidi",
+ "windows-sys 0.61.2",
  "writeable",
 ]
 
