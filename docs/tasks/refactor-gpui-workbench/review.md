@@ -5240,3 +5240,9 @@ Windows 作业在 `expanded` 步骤已读到 `on main: detail fixt…` 和 `view
 `a73545eb` 的 Ubuntu、macOS 和 Windows 预览 CI 均通过。同轮 Ubuntu 完成 DEB 打包与上传，AppImage 构建后通过启动冒烟检查并上传。[三平台 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46796982643) · [DEB 归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46796982643/artifacts/15564589106) · [AppImage 归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46796982643/artifacts/15563819420)
 
 同一提交的 Windows `workspace-selection` 托管作业通过，覆盖完整工作区名称、操作记录重开及长 History 导航。Windows Stash detail 和 macOS 对应场景仍待托管结果。[Windows 工作区回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46796982648/job/143173413637)
+
+## 第七百六十二步 · 核对 Windows Stash 并刷新签名候选
+
+`a73545eb` 和 `5ac3c128` 的 Windows `stash-detail` 完整托管回放均通过。新版覆盖调整后的侧栏识别，以及首次 Enter 保持详情、切换仓库和扩大预览。[首次通过](https://github.com/Yangshifu1024/GitWave/actions/runs/46796982648/job/143173413771) · [识别调整复验](https://github.com/Yangshifu1024/GitWave/actions/runs/46797979403/job/143176719577)
+
+在 `feature/gpui-workbench` 提交 `08e30f73` 上启动 macOS 和 Windows 签名预览打包。候选版本仍为 0.12.2，作业通过后可用于最终的安装与功能实机验收。实机升级与回退还需要第二个可安装的签名版本。[macOS 签名打包](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428874) · [Windows 签名打包](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428761)
