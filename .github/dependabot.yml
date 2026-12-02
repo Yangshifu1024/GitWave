@@ -4,7 +4,9 @@ updates:
   - package-ecosystem: cargo
     directory: /
     schedule:
-      interval: daily
+      interval: cron
+      cronjob: "0 9 * * *"
+      timezone: Asia/Shanghai
     open-pull-requests-limit: 10
     commit-message:
       prefix: "chore(deps)"
