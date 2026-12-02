@@ -1,11 +1,6 @@
 //! Workbench shell while no repository is active.
 use crate::locale::label;
-use crate::{
-    Workbench,
-    history::icon,
-    split::{self, Divider},
-    ui,
-};
+use crate::{Workbench, history::icon, ui};
 use gpui_kit::{prelude::*, *};
 
 fn prompt(title: &'static str, description: &'static str, folder: bool) -> Div {
@@ -227,7 +222,7 @@ fn repository_sections(view: &Workbench, cx: &Context<Workbench>) -> Stateful<Di
         )
 }
 
-pub fn workbench(view: &Workbench, window: &mut Window, cx: &mut Context<Workbench>) -> Div {
+pub fn workbench(view: &Workbench, cx: &mut Context<Workbench>) -> Stateful<Div> {
     let layout = &view.layout;
     let selected = view.workspace.is_some();
     let hidden = layout.read(cx).sidebar_hidden;
@@ -269,7 +264,7 @@ pub fn workbench(view: &Workbench, window: &mut Window, cx: &mut Context<Workben
                 .child(icon("maximize-2", 14.))
                 .child(focus),
         );
-    let main = div()
+    div()
         .id("empty-workbench-main")
         .role(Role::Main)
         .size_full()
@@ -295,49 +290,36 @@ pub fn workbench(view: &Workbench, window: &mut Window, cx: &mut Context<Workben
                 ),
                 false,
             )
-        });
-    let body = if hidden {
-        main.into_any_element()
-    } else {
-        let sidebar = div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(rgb(crate::palette::canvas()))
-            .child(
-                div()
-                    .id("empty-navigation")
-                    .role(Role::Navigation)
-                    .aria_label(label("Repository navigation", "仓库导航"))
-                    .flex_none()
-                    .py_2()
-                    .gap_1()
-                    .flex()
-                    .flex_col()
-                    .border_b_1()
-                    .border_color(rgb(crate::palette::border()))
-                    .child(mode_button(true, false))
-                    .child(mode_button(false, false)),
-            )
-            .child(if selected {
-                repository_sections(view, cx).into_any_element()
-            } else {
-                prompt(
-                    label("No workspace selected", "未选择工作区"),
-                    label(
-                        "Choose or create a workspace in the sidebar.",
-                        "请在侧边栏中选择或创建工作区。",
-                    ),
-                    true,
-                )
-                .into_any_element()
-            });
-        split::panes(Divider::Navigator, layout, sidebar, main, window, cx).into_any_element()
-    };
+        })
+}
+
+pub(super) fn navigation(view: &Workbench, cx: &Context<Workbench>) -> Stateful<Div> {
+    let selected = view.workspace.is_some();
     div()
-        .size_full()
+        .id("empty-navigation-body")
+        .flex_1()
+        .min_h_0()
         .flex()
         .flex_col()
-        .child(div().flex_1().min_h_0().child(body))
-        .child(crate::status::footer(None, cx))
+        .overflow_y_scroll()
+        .when(selected, |sidebar| {
+            sidebar
+                .child(
+                    div()
+                        .id("empty-navigation")
+                        .role(Role::Navigation)
+                        .aria_label(label("Repository navigation", "仓库导航"))
+                        .flex_none()
+                        .gap_1()
+                        .flex()
+                        .flex_col()
+                        .pb_2()
+                        .border_b_1()
+                        .border_color(rgb(crate::palette::border()))
+                        .child(section_title(label("Current repository", "当前仓库")))
+                        .child(mode_button(true, false))
+                        .child(mode_button(false, false)),
+                )
+                .child(repository_sections(view, cx))
+        })
 }

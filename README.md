@@ -53,7 +53,7 @@ Installers for macOS (Apple silicon, signed & notarized), Windows (NSIS) and Lin
 
 ## Features
 
-- **Workspace management** — multiple workspaces, drag-reorderable repo tabs that scroll horizontally with the mouse wheel once they overflow the window (the active tab stays in view), adding several local repositories at once (already-added paths and repeats inside the batch are skipped, unusable paths are reported without failing the batch), per-workspace AI context; a workspace is an abstraction, not a directory
+- **Workspace management** — multiple workspaces, a sidebar workspace picker and a drag-reorderable repository list that scrolls to the active repository, adding several local repositories at once (already-added paths and repeats inside the batch are skipped, unusable paths are reported without failing the batch), per-workspace AI context; a workspace is an abstraction, not a directory
 - **Tide Workbench** — the main area is split into peer History and Changes workspaces with a resizable history pane above a wide file/diff inspector; selections, drafts and the commit composer are scoped per repository, so switching repositories never mixes state. Diff content is virtualized to fill the pane, and working-copy writes stay pinned to the repository they started from even if you switch focus mid-operation
 - **Working copy** — stage / unstage, discard, ignore, commit with an optional conventional-commit type selector (amend the last commit included), commit message AI assist
 - **Session history** — Review up to 200 sync and working-copy actions from this session with their target repository and outcome. The toolbar, menus and command palette share fetch, pull and push actions.

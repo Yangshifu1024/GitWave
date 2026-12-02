@@ -581,10 +581,6 @@ pub(crate) fn scrollbar_thumb() -> u32 {
     }
 }
 
-pub(crate) fn canvas_rgba(alpha: u32) -> u32 {
-    (canvas() << 8) | (alpha & 0xff)
-}
-
 pub(crate) fn accent() -> u32 {
     if dark_now() {
         themed_accent(tide_now(), true)

@@ -29,7 +29,6 @@ mod files;
 mod fonts;
 mod gitignore_editor;
 mod graph;
-mod health;
 mod history;
 mod history_time;
 mod hooks_dialog;
@@ -52,7 +51,7 @@ mod rebase_dialog;
 mod reflog_panel;
 mod refs;
 mod remotes;
-mod repo_tabs;
+mod repo_list;
 mod repository;
 mod repository_add;
 mod repository_clone;
@@ -114,7 +113,7 @@ struct Workbench {
     repository_action_focus: FocusHandle,
     branch_action_focus: FocusHandle,
     sections: empty::Sections,
-    tabs: repo_tabs::RepoTabs,
+    repo_list: repo_list::RepoList,
     catalog: Catalog,
     layout: Entity<split::Layout>,
     branch_disclosure: Entity<branch_panel::Disclosure>,
@@ -164,7 +163,7 @@ impl Workbench {
             file_action_focus: cx.focus_handle(),
             quit_checking: false,
             sections: Default::default(),
-            tabs: Default::default(),
+            repo_list: Default::default(),
             menu: workspace_menu::WorkspaceMenu::new(catalog.workspaces.len(), cx),
             workspace_action_focus: cx.focus_handle(),
             repository_action_focus: cx.focus_handle(),
@@ -193,7 +192,7 @@ impl Workbench {
             return;
         }
         self.deactivate(cx);
-        self.tabs.enter(index);
+        self.repo_list.enter();
         let had_workspace = self.workspace.replace(index).is_some();
         if cfg!(target_os = "macos") && self.catalog.editable && !had_workspace {
             workspace_edit::native_menu(
@@ -234,7 +233,6 @@ impl Workbench {
             }
             _ = this.update(cx, |v, cx| {
                 v.opening = None;
-                v.tabs.loaded(index);
                 let ws = &mut v.catalog.workspaces[index];
                 for repo in &mut ws.repos {
                     if let Some((path, status)) = presence.remove(&repo.id)
@@ -244,7 +242,6 @@ impl Workbench {
                     }
                 }
                 if let Some(repo) = data::restored_repo(&ws.repos, target.as_deref()) {
-                    v.tabs.reveal_when_ready(ws.repos[repo].id.clone());
                     v.select_repo(repo, cx);
                 } else {
                     v.layout
@@ -482,7 +479,6 @@ impl Workbench {
             let last_index = entry.repos.len() - 1;
             self.select_repo(last_index, cx);
         }
-        self.tabs.reveal_when_ready(last_id);
     }
 
     fn workspace_renamed(&mut self, renamed: RenamedWorkspace, cx: &mut Context<Self>) {
@@ -524,7 +520,6 @@ impl Workbench {
             self.release_repo_session(&repo.id, cx);
         }
         self.menu.remove_workspace(removed);
-        self.tabs.remove_workspace(removed);
         self.layout
             .update(cx, |layout, _| layout.prefs.forget_workspace(id));
         if cfg!(target_os = "macos") && was_selected {
@@ -574,7 +569,7 @@ impl Workbench {
             self.opening = None;
             if let Some(active) = self.active.as_mut() {
                 *active -= usize::from(*active > removed);
-                self.tabs
+                self.repo_list
                     .reveal_when_ready(self.catalog.workspaces[index].repos[*active].id.clone());
             } else if self.catalog.workspaces[index].repos.is_empty() {
                 self.layout
@@ -629,11 +624,7 @@ impl Workbench {
                     })
                     .flatten()
             }) {
-                let id = self.catalog.workspaces[workspace_index].repos[next]
-                    .id
-                    .clone();
                 self.select_repo(next, cx);
-                self.tabs.reveal_when_ready(id);
             }
         }
         cx.notify();
@@ -693,6 +684,7 @@ impl Workbench {
         let ws = &self.catalog.workspaces[workspace];
         let repo = &ws.repos[index];
         self.active = Some(index);
+        self.repo_list.reveal_when_ready(repo.id.clone());
         self.layout.update(cx, |layout, _| {
             layout.prefs.remember(&ws.id, Some(&repo.id))
         });
@@ -721,6 +713,12 @@ impl Workbench {
             });
             let conflicts = view.read(cx).conflicts().clone();
             cx.observe(&conflicts, |_, _, cx| cx.notify()).detach();
+            cx.observe(&view, |workbench, view, cx| {
+                if workbench.active_repo() == Some(&view) {
+                    cx.notify();
+                }
+            })
+            .detach();
             view
         });
         view.update(cx, |v, cx| v.activate(cx));
@@ -853,7 +851,6 @@ impl Render for Workbench {
                         }),
                 )
             })
-            .child(self.workspace_menu(window, cx, compact_toolbar))
             .child(
                 div()
                     .id("open-files-tooltip")
@@ -1003,7 +1000,6 @@ impl Render for Workbench {
                 .child(toolbar)
                 .into_any_element()
         };
-        let tabs = self.workspace.map(|_| self.repo_tabs(window, cx));
         let merge_banner = active
             .as_ref()
             .and_then(|view| conflicts::banner(view.read(cx).conflicts(), cx));
@@ -1024,8 +1020,8 @@ impl Render for Workbench {
                 .and_then(|view| view.read(cx).render_workbench_menu(cx))
         };
         let repo_menu = if window.has_active_dialog(cx) {
-            self.tabs.clear_menu();
-            self.tabs.cancel_drag();
+            self.repo_list.clear_menu();
+            self.repo_list.cancel_drag();
             None
         } else {
             self.render_repo_menu(cx)
@@ -1038,6 +1034,33 @@ impl Render for Workbench {
                 .and_then(|value| value.parse().ok());
             (sans, crate::fonts::ui_text_size(size))
         };
+        let main = match &active {
+            Some(view) => view.clone().into_any_element(),
+            None => empty::workbench(self, cx).into_any_element(),
+        };
+        let body = if self.layout.read(cx).sidebar_hidden {
+            main
+        } else {
+            let navigation = match &active {
+                Some(view) if view.read(cx).conflicts().read(cx).is_open() => None,
+                Some(view) => Some(view.update(cx, |repo, cx| repo.navigation(cx))),
+                None => Some(empty::navigation(self, cx)),
+            };
+            let sidebar = self.sidebar(window, cx).children(navigation);
+            split::panes(
+                split::Divider::Navigator,
+                &self.layout,
+                sidebar,
+                main,
+                window,
+                cx,
+            )
+            .into_any_element()
+        };
+        let branch = active
+            .as_ref()
+            .and_then(|view| view.read(cx).status_branch());
+        let footer = status::footer(branch, cx);
         div()
             .size_full()
             .track_focus(&self.workbench_focus)
@@ -1074,17 +1097,14 @@ impl Render for Workbench {
             .child(title_bar)
             .children(merge_banner)
             .children(rebase_controls)
-            .children(tabs)
             .child(
                 div()
                     .flex_1()
                     .min_h_0()
                     .bg(rgb(crate::palette::panel()))
-                    .map(|panel| match active {
-                        Some(history) => panel.child(history),
-                        None => panel.child(empty::workbench(self, window, cx)),
-                    }),
+                    .child(body),
             )
+            .child(footer)
             .children(self.workspace_menu_backdrop(cx))
             .children(workbench_menu)
             .children(repo_menu)

@@ -1,4 +1,4 @@
-//! The action bar's workspace selector. GitWave's menu uses the document's
+//! The sidebar workspace selector. GitWave's menu uses the document's
 //! keyboard navigation and shows the active workspace independently of focus.
 use crate::locale::matches_search_prefix as matches_query;
 use crate::{Workbench, commit_header::chinese_ui, data, history::icon};
@@ -226,18 +226,48 @@ impl Workbench {
         })
     }
 
-    pub(super) fn workspace_menu(
-        &self,
-        w: &Window,
-        cx: &Context<Self>,
-        compact: bool,
-    ) -> impl IntoElement + use<> {
-        let text = self
-            .workspace
-            .map(|i| &self.catalog.workspaces[i])
-            .map(|ws| ws.name.as_str())
-            .unwrap_or(title())
-            .to_owned();
+    pub(super) fn sidebar(&self, window: &Window, cx: &Context<Self>) -> Div {
+        div()
+            .size_full()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .bg(rgb(crate::palette::canvas()))
+            .child(
+                div()
+                    .flex_none()
+                    .px_2()
+                    .py_2()
+                    .border_b_1()
+                    .border_color(rgb(crate::palette::border()))
+                    .child(self.workspace_menu(window, cx))
+                    .when(self.workspace.is_some(), |sidebar| {
+                        sidebar
+                            .child(
+                                crate::empty::section_title(crate::locale::label(
+                                    "Repositories",
+                                    "仓库",
+                                ))
+                                .px_1(),
+                            )
+                            .child(self.repository_list(cx))
+                    }),
+            )
+    }
+
+    fn workspace_menu(&self, w: &Window, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let workspace = self.workspace.map(|i| &self.catalog.workspaces[i]);
+        let text = workspace.map_or(title(), |ws| ws.name.as_str()).to_owned();
+        let count = workspace.map_or(0, |ws| ws.repos.len());
+        let detail = if workspace.is_none() {
+            crate::locale::label("Choose a workspace", "选择工作区").to_owned()
+        } else if chinese_ui() {
+            format!("{count} 个仓库")
+        } else if count == 1 {
+            "1 repository".to_owned()
+        } else {
+            format!("{count} repositories")
+        };
         let open = self.menu.open;
         let trigger = div()
             .id("workspace-selector")
@@ -246,28 +276,57 @@ impl Workbench {
             .tab_stop(true)
             .aria_label(text.clone())
             .aria_expanded(open)
-            .h(px(28.))
-            .px(px(10.))
-            .gap(px(6.))
+            .w_full()
+            .h(px(44.))
+            .px(px(6.))
+            .gap(px(8.))
             .flex()
             .items_center()
             .rounded(px(6.))
             .border_1()
-            .border_color(rgb(crate::palette::border_default()))
+            .border_color(transparent_black())
             .cursor_pointer()
             .text_size(px(12.))
-            .text_color(rgb(crate::palette::text_secondary()))
-            .hover(|d| d.bg(rgb(crate::palette::secondary())))
-            .when(open, |d| d.bg(rgb(crate::palette::secondary())))
+            .hover(|d| d.bg(rgb(crate::palette::row_hover())))
+            .when(open, |d| d.bg(rgb(crate::palette::row_hover())))
             .focus_visible(|d| d.border_color(rgb(crate::palette::accent())))
-            .child(icon("folder-git-2", 14.))
             .child(
                 div()
-                    .max_w(px(if compact { 96. } else { 180. }))
-                    .truncate()
-                    .child(text.clone()),
+                    .flex_none()
+                    .size(px(29.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(6.))
+                    .bg(rgb(crate::palette::secondary()))
+                    .child(icon("folder-git-2", 15.)),
             )
-            .child(div().opacity(0.7).child(icon("chevron-down", 12.)))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(text.clone()),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(10.))
+                            .text_color(rgb(crate::palette::text_secondary()))
+                            .child(detail),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .opacity(0.7)
+                    .child(icon("chevrons-up-down", 12.)),
+            )
             .capture_key_down(cx.listener(Self::menu_key))
             .on_click(cx.listener(|v, _, w, cx| {
                 if v.menu.open {
@@ -281,7 +340,7 @@ impl Workbench {
             return popup;
         }
         let listed = self.menu.rows.len().max(1);
-        let max_height = (w.viewport_size().height - px(52.)).max(px(40.));
+        let max_height = (w.viewport_size().height - px(108.)).max(px(40.));
         // A scrolling flex column collapses to the first workspace and clips
         // the rest, so they cannot be selected. Size the menu to its rows.
         let full_height = px(menu_content_height(listed));

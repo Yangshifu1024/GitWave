@@ -216,9 +216,7 @@ impl Editor {
         cx.spawn_in(window, async move |editor, cx| {
             let result = task.await;
             _ = cx.update(|window, cx| {
-                _ = owner.update(cx, |owner, cx| {
-                    owner.finish_gitignore_edit(result.is_ok(), cx)
-                });
+                _ = owner.update(cx, |owner, cx| owner.finish_gitignore_edit(cx));
                 match result {
                     Ok(()) => {
                         status::notice(locale::gitignore("saved"), true, cx);
