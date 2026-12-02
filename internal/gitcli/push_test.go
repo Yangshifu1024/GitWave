@@ -256,7 +256,7 @@ func TestPushUsesSeparateURLsAndPinsSelectedEndpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixtureGit(t, client, "remote", "set-url", "--delete", "--push", "origin", second)
+	fixtureGit(t, client, "config", "--fixed-value", "--unset-all", "remote.origin.pushurl", second)
 	if _, err := plan.Apply(t.Context(), FetchOptions{}, nil); err == nil || !strings.Contains(err.Error(), "destination changed") {
 		t.Fatalf("push accepted a different URL list: %v", err)
 	}
