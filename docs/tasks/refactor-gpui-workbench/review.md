@@ -5228,3 +5228,7 @@ Linux 多轨垂直线段采用实验组的绘制方式。中位数减少 45.65 m
 ## 第七百五十九步 · 按 1 秒核销 Linux 多轨冷缓存首屏
 
 项目负责人将 Linux 软件渲染下 10,000 条多轨提交的冷缓存首屏门槛定为 1 秒。优化组 4 个样本为 493.0–547.8 ms，全部通过。普通预览的 4 个首次打开样本也在 1 秒内。按新门槛核销这一项，V1 继续核对托管回放及剩余平台验收。[普通预览原始样本](linux-preview-cache/result.json) · [当前验收口径](plan.md#原型评审口径)
+
+## 第七百六十步 · 用 Stash 条目验证键盘展开
+
+Windows 作业在 `expanded` 步骤已读到 `on main: detail fixt…` 和 `view`，分组标题被 OCR 读错。展开检查改为要求同一夹具的可见标题前缀和 View。收起仍核对分组标题和条目消失，详情仍核对完整标题。Linux 双端完整 Stash 回放、仓库和预览目录校验及 `make check` 通过，Windows 新作业待复测。[旧运行日志](https://github.com/Yangshifu1024/GitWave/actions/runs/46796466289/job/143171675059)

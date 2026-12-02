@@ -13,8 +13,8 @@ HISTORY = (238, 78, 1197, 243)
 FILES = (51, 72, 596, 677)
 TITLE = "detail fixture"
 # The sidebar can ellipsize the title after its first word in a narrow window.
-# The open dialog still has to show the complete title.
-SIDEBAR_TITLE = "detail"
+# Match the fixture row independently of the section heading's focus ring.
+SIDEBAR_TITLE = "on main: detail"
 
 
 def replay(handle, pid, screenshot, capture, *, atlas, result):
@@ -95,12 +95,12 @@ def replay(handle, pid, screenshot, capture, *, atlas, result):
     expect("initial-beacon", HISTORY, "beacon ready")
     click("atlas")
     expect("atlas", HISTORY, "review", "wording")
-    expect("list", SIDEBAR, "stash", SIDEBAR_TITLE, "view")
+    expect("list", SIDEBAR, SIDEBAR_TITLE, "view")
     click(word("stash-heading", SIDEBAR, "stash"))
     wait("collapsed", lambda frame: "stash" in sample(frame, SIDEBAR)
          and SIDEBAR_TITLE not in sample(frame, SIDEBAR) and "view" not in sample(frame, SIDEBAR))
     press("enter")
-    expect("expanded", SIDEBAR, "stash", SIDEBAR_TITLE, "view")
+    expect("expanded", SIDEBAR, SIDEBAR_TITLE, "view")
     open_detail()
     expect("default-diff", diff, "readme.md", "review staged changes")
     press("enter")
