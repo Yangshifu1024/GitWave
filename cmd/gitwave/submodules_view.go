@@ -19,12 +19,9 @@ func (w *workbench) submodulesSidebar(chrome palette) core.Node {
 		hasItems := core.NewMemo(cx, func() bool { return len(w.submodules.Get()) > 0 }).Get
 		return core.View{Children: []core.Node{
 			core.Dynamic(func(*core.Scope) core.Node {
-				if hasItems() {
-					return sidebarHeading(chrome, "submodules-toggle", label, w.submodulesOpen.Get, func() {
-						w.submodulesOpen.Set(!w.submodulesOpen.Get())
-					})
-				}
-				heading := sidebarHeading(chrome, "submodules-toggle", label, nil, nil)
+				heading := sidebarHeading(chrome, "submodules-toggle", label, w.submodulesOpen.Get, func() {
+					w.submodulesOpen.Set(!w.submodulesOpen.Get())
+				})
 				if w.hasSubmoduleWorktree() {
 					heading.Children = append(heading.Children, w.submoduleAddButton(chrome, true))
 				}
@@ -32,15 +29,13 @@ func (w *workbench) submodulesSidebar(chrome palette) core.Node {
 			}),
 			core.Show{When: func() bool { return hasItems() && w.submodulesOpen.Get() },
 				Then: func(*core.Scope) core.Node { return w.submoduleRows(chrome) }},
+			core.Show{When: func() bool { return w.submodulesOpen.Get() && !hasItems() }, Then: func(*core.Scope) core.Node {
+				return bar(chrome, 28, chrome.bar, chrome.label(w.tr("No submodules", "暂无子模块"), chrome.muted, 12))
+			}},
 			core.Show{When: func() bool {
-				if hasItems() {
-					return w.submodulesOpen.Get()
-				}
 				form := w.submoduleForm.Get()
 				return form != nil && form.adding
-			}, Then: func(*core.Scope) core.Node {
-				return w.submoduleAdd(chrome)
-			}},
+			}, Then: func(*core.Scope) core.Node { return w.submoduleAdd(chrome) }},
 			core.Show{When: func() bool { return w.submoduleCancel.Get() != nil }, Then: func(*core.Scope) core.Node {
 				label := w.tr("Cancel", "取消")
 				button := toolbarAction(chrome, label, func() {

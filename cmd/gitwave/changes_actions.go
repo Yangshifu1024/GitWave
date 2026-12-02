@@ -17,10 +17,11 @@ type changesWriteKey struct {
 }
 
 type changesWrite struct {
-	pending bool
-	err     string
-	commit  string
-	warning string
+	pending   bool
+	err       string
+	commit    string
+	warning   string
+	operation string
 }
 
 func (w *workbench) changesWriteKey() changesWriteKey {
@@ -33,6 +34,13 @@ func (w *workbench) currentChangesWrite() changesWrite {
 
 func (w *workbench) setChangesWrite(key changesWriteKey, value changesWrite) {
 	writes := maps.Clone(w.changesWrites.Get())
+	if old := writes[key]; old.pending && old.operation != "" && !value.pending {
+		detail := value.err
+		if detail == "" {
+			detail = value.warning
+		}
+		w.recordOperation(key, old.operation, detail, value.err != "")
+	}
 	if value == (changesWrite{}) {
 		delete(writes, key)
 	} else {
@@ -41,9 +49,13 @@ func (w *workbench) setChangesWrite(key changesWriteKey, value changesWrite) {
 	w.changesWrites.Set(writes)
 }
 
-func (w *workbench) beginChangesWrite(key changesWriteKey) {
+func (w *workbench) beginChangesWrite(key changesWriteKey, labels ...string) {
 	w.cancelCommitAI()
-	w.setChangesWrite(key, changesWrite{pending: true})
+	write := changesWrite{pending: true}
+	if len(labels) > 0 {
+		write.operation = labels[0]
+	}
+	w.setChangesWrite(key, write)
 	if w.stopChanges != nil {
 		w.stopChanges()
 		w.stopChanges = nil
@@ -87,7 +99,11 @@ func (w *workbench) writeStageSelection(files []workingChange) bool {
 	if len(targets) == 0 && len(moves) == 0 {
 		return false
 	}
-	w.beginChangesWrite(key)
+	label := w.tr("Stage", "暂存")
+	if !stage {
+		label = w.tr("Unstage", "取消暂存")
+	}
+	w.beginChangesWrite(key, label)
 	ctx := w.appCtx
 	go func() {
 		err := child.repo.SetStaged(ctx, shown.status, targets, stage, moves...)
@@ -113,7 +129,11 @@ func (w *workbench) writePatchSelection(item workingChange, file fileDiff, hunk,
 	if child == nil || w.currentChangesWrite().pending || w.changeFile.Get().key != item.key {
 		return
 	}
-	w.beginChangesWrite(key)
+	label := w.tr("Stage changes", "暂存选中改动")
+	if item.key.staged {
+		label = w.tr("Unstage changes", "取消暂存选中改动")
+	}
+	w.beginChangesWrite(key, label)
 	ctx := w.appCtx
 	go func() {
 		err := child.repo.SetPatchStaged(ctx, item.change, item.key.staged, file, hunk, line)

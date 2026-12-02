@@ -277,6 +277,18 @@ func (w *workbench) runSync(request syncRequest) {
 func (w *workbench) showSyncNotice(kind, message string, failed bool) {
 	notice := &fetchNotice{key: w.changesWriteKey(), kind: kind, message: message, failed: failed}
 	w.fetch.notice.Set(notice)
+	label := w.tr("Fetch", "获取")
+	switch kind {
+	case "pull":
+		label = w.tr("Pull", "拉取")
+	case "push":
+		label = w.tr("Push", "推送")
+	case "refresh":
+		label = w.tr("Refresh", "刷新")
+	case remoteDeleteSync:
+		label = w.tr("Delete remote branch", "删除远端分支")
+	}
+	w.recordOperation(notice.key, label, message, failed)
 	w.cx.AfterFunc(15*time.Second, func() {
 		if w.fetch.notice.Get() == notice {
 			w.fetch.notice.Set(nil)

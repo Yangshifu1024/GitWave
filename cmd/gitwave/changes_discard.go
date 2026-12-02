@@ -83,7 +83,7 @@ func (w *workbench) confirmDiscard() {
 		return
 	}
 	w.cancelDiscard()
-	w.beginChangesWrite(prompt.key)
+	w.beginChangesWrite(prompt.key, w.tr("Discard changes", "丢弃变更"))
 	ctx := w.appCtx
 	go func() {
 		err := prompt.plan.Apply(ctx)

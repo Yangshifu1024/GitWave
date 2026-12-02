@@ -90,6 +90,7 @@ func (w *workbench) workbenchSurface(cx *core.Scope, chrome palette) core.Node {
 			w.commandPaletteDialog(chrome),
 			w.revisionDialog(chrome),
 			w.aiPreviewDialog(chrome),
+			w.operationHistoryDialog(chrome),
 			w.workspaceDialogView(chrome),
 			w.quitDialog(chrome),
 			w.refDialog(cx, chrome),
@@ -422,7 +423,8 @@ func (w *workbench) statusBar(chrome palette) core.Node {
 				MaxLines: 1, Style: core.Style{Color: color, FontSize: chrome.uiSize(11), FlexShrink: 1}}
 		})
 	}})
-	status.Children = append(status.Children, w.fetchStatusView(chrome))
+	status.Children = append(status.Children, w.fetchStatusView(chrome),
+		action(chrome, w.tr("Operation history", "操作记录"), func() { w.operationHistoryOpen.Set(true) }))
 	status.Style.Borders = core.Edges{Top: 1}
 	status.Style.Padding.Left = 20
 	return status

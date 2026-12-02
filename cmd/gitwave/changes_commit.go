@@ -131,7 +131,7 @@ func (w *workbench) writeCommit() {
 	if child == nil || !w.changesMode.Get() || !shown.canCommit(draft) || w.currentChangesWrite().pending {
 		return
 	}
-	w.beginChangesWrite(key)
+	w.beginChangesWrite(key, w.tr("Commit", "提交"))
 	ctx := w.appCtx
 	go func() {
 		commit, err := child.repo.Commit(ctx, shown.status, draft.message, draft.amendHead)
