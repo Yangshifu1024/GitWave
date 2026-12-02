@@ -90,7 +90,7 @@ cargo +stable build --release --locked
 packaging/build-deb.sh target/release/gitwave-gpui target/package
 ```
 
-用产物的实际路径运行 `sudo apt install ./gitwave-gpui-preview_0.12.2~gpui1_amd64.deb`。替换同一版本号的 CI 快照时用 `sudo apt install --reinstall ./gitwave-gpui-preview_0.12.2~gpui1_amd64.deb`。包名、桌面标识和档案目录均带预览标识，可与稳定版共存。
+用产物的实际路径运行 `sudo apt install ./gitwave-gpui-preview_1.0.0~gpui1_amd64.deb`。替换同一版本号的 CI 快照时用 `sudo apt install --reinstall ./gitwave-gpui-preview_1.0.0~gpui1_amd64.deb`。包名、桌面标识和档案目录均带预览标识，可与稳定版共存。
 
 仓库浏览按钮使用 XDG FileChooser 服务。安装精简桌面时，需要为 `xdg-desktop-portal` 提供匹配桌面环境的文件选择器后端。
 
@@ -106,7 +106,7 @@ AppImage 可直接运行，默认打开独立的 GPUI 预览档案。启动时�
 cargo +stable build --release --locked
 packaging/build-appimage.sh target/release/gitwave-gpui \
   target/package /path/to/appimagetool-x86_64.AppImage /path/to/runtime-x86_64
-target/package/GitWave-GPUI-Preview-0.12.2-gpui1-x86_64.AppImage
+target/package/GitWave-GPUI-Preview-1.0.0-gpui1-x86_64.AppImage
 ```
 
 没有 FUSE 时，可用权限受限的临时目录解包并运行。
@@ -116,7 +116,7 @@ target/package/GitWave-GPUI-Preview-0.12.2-gpui1-x86_64.AppImage
   tmp_dir=$(mktemp -d) || exit 1
   trap 'rm -rf -- "$tmp_dir"' EXIT
   TMPDIR="$tmp_dir" APPIMAGE_EXTRACT_AND_RUN=1 \
-    target/package/GitWave-GPUI-Preview-0.12.2-gpui1-x86_64.AppImage
+    target/package/GitWave-GPUI-Preview-1.0.0-gpui1-x86_64.AppImage
 )
 ```
 
