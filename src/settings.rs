@@ -12,7 +12,7 @@ use gitwave_core::{
     },
 };
 use gpui_kit::{
-    base::Disableable,
+    base::{Disableable, Toggle, ToggleGroup},
     component::{
         Sizable, WindowExt,
         button::Button,
@@ -796,75 +796,98 @@ impl Settings {
     }
 
     fn language_section(&self, cx: &Context<Self>) -> Div {
-        let chinese = crate::commit_header::chinese_ui();
-        let ai = crate::preferences::ai_language();
+        let ui_language = if crate::commit_header::chinese_ui() {
+            "zh-CN"
+        } else {
+            "en"
+        };
         div()
             .flex()
             .flex_col()
+            .items_start()
             .gap_2()
             .child(section_heading(text("general.uiLanguage")))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_start()
-                    .gap_2()
-                    .child(self.language_choice("ui-language", 0, "English", !chinese, cx))
-                    .child(self.language_choice("ui-language", 1, "中文", chinese, cx)),
-            )
+            .child(Self::language_switch(
+                "ui-language",
+                text("general.uiLanguage"),
+                &[("en", "English"), ("zh-CN", "中文")],
+                ui_language,
+                Self::set_ui_language,
+                cx,
+            ))
             .child(hint_text(text("general.uiLanguageHint")))
             .child(section_heading(text("general.aiLanguage")))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_start()
-                    .gap_2()
-                    .child(self.language_choice("ai-language", 0, "English", ai == "en", cx))
-                    .child(self.language_choice("ai-language", 1, "中文", ai == "zh", cx))
-                    .child(self.language_choice("ai-language", 2, "日本語", ai == "ja", cx))
-                    .child(self.language_choice("ai-language", 3, "한국어", ai == "ko", cx)),
-            )
+            .child(Self::language_switch(
+                "ai-language",
+                text("general.aiLanguage"),
+                &[
+                    ("en", "English"),
+                    ("zh", "中文"),
+                    ("ja", "日本語"),
+                    ("ko", "한국어"),
+                ],
+                crate::preferences::ai_language(),
+                Self::set_ai_language,
+                cx,
+            ))
             .child(hint_text(text("general.aiLanguageHint")))
     }
 
-    fn language_choice(
-        &self,
+    fn language_switch(
         group: &'static str,
-        index: usize,
-        label: &'static str,
-        selected: bool,
+        title: &'static str,
+        choices: &'static [(&'static str, &'static str)],
+        current: &str,
+        set_language: fn(&mut Self, &'static str, &mut Context<Self>),
         cx: &Context<Self>,
-    ) -> gpui_kit::base::Button {
-        gpui_kit::base::Button::new((group, index))
-            .accessibility_label(label)
-            .h(px(28.))
-            .px(px(8.))
-            .rounded(px(6.))
+    ) -> ToggleGroup {
+        ToggleGroup::new(group)
+            .aria_label(title)
+            .flex()
+            .items_center()
+            .p(px(2.))
+            .rounded(px(8.))
             .border_1()
-            .border_color(rgb(crate::palette::border()))
-            .text_size(px(12.))
-            .text_color(rgb(if selected {
-                crate::palette::accent()
-            } else {
-                crate::palette::text_primary()
-            }))
-            .when(selected, |button| {
-                button.bg(rgb(crate::palette::selection()))
-            })
-            .child(label)
-            .on_click(cx.listener(move |view, _, _, cx| match group {
-                "ui-language" => view.set_ui_language(if index == 1 { "zh-CN" } else { "en" }, cx),
-                _ => view.set_ai_language(
-                    match index {
-                        1 => "zh",
-                        2 => "ja",
-                        3 => "ko",
-                        _ => "en",
-                    },
-                    cx,
-                ),
-            }))
+            .border_color(rgb(crate::palette::border_default()))
+            .bg(rgb(crate::palette::elevated()))
+            .children(
+                choices
+                    .iter()
+                    .enumerate()
+                    .map(|(index, &(language, label))| {
+                        let selected = current == language;
+                        let select = cx.listener(move |view, _, _, cx| {
+                            set_language(view, language, cx);
+                        });
+                        Toggle::new((group, index))
+                            .accessibility_label(label)
+                            .pressed(selected)
+                            .h(px(28.))
+                            .px(px(12.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(transparent_black())
+                            .cursor_pointer()
+                            .text_size(px(12.))
+                            .text_color(rgb(crate::palette::text_secondary()))
+                            .focus_visible(|segment| {
+                                segment.border_color(rgb(crate::palette::text_secondary()))
+                            })
+                            .when(selected, |segment| {
+                                segment
+                                    .bg(rgb(crate::palette::elevated_selection()))
+                                    .text_color(rgb(crate::palette::text_primary()))
+                            })
+                            .when(!selected, |segment| {
+                                segment
+                                    .hover(|segment| segment.bg(rgb(crate::palette::row_hover())))
+                            })
+                            .child(label)
+                            .on_change(move |_, event, window, cx| select(event, window, cx))
+                    }),
+            )
     }
 
     fn set_ui_language(&mut self, language: &'static str, cx: &mut Context<Self>) {
@@ -1930,7 +1953,7 @@ impl Settings {
                                     })
                                 })
                                 .bg(rgb(if selected {
-                                    0xe0edf9
+                                    crate::palette::accent_wash(5)
                                 } else {
                                     crate::palette::elevated()
                                 }))

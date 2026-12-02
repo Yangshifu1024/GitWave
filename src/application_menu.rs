@@ -7,7 +7,7 @@ use gpui_kit::{
         actions::{Cancel, Confirm, SelectDown, SelectUp},
     },
     component::{
-        ActiveTheme as _, Icon, Selectable, Sizable,
+        ActiveTheme as _, FocusableExt as _, Icon, Selectable, Sizable,
         button::{Button, ButtonCustomVariant, ButtonVariants},
         kbd::Kbd,
         popover::Popover,
@@ -189,10 +189,11 @@ impl Selectable for MenuTrigger {
 }
 
 impl RenderOnce for MenuTrigger {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let focused = self.focus.is_focused(window);
         let elevated = rgb(palette::elevated()).into();
         let primary = rgb(palette::text_primary()).into();
-        let foreground = if self.open {
+        let foreground = if self.open || focused {
             primary
         } else {
             cx.theme().secondary_foreground
@@ -205,6 +206,8 @@ impl RenderOnce for MenuTrigger {
                     .hover(elevated)
                     .active(elevated),
             )
+            .focus_ring(false)
+            .when(focused, |button| button.bg(rgb(palette::row_hover())))
             .open(self.open)
             .on_hover(move |hovered, window, cx| {
                 if *hovered && self.active.read(cx).is_some_and(|id| id != self.id) {

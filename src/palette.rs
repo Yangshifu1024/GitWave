@@ -71,6 +71,7 @@ const DARK_NATIVE_TEXT_MUTED: u32 = 0x78787e;
 const DARK_TIDE_TEXT: u32 = 0xe8ecf0;
 const DARK_TIDE_TEXT_SECONDARY: u32 = 0xb4bec8;
 const DARK_TIDE_TEXT_MUTED: u32 = 0x8b97a3;
+const DARK_SUCCESS: u32 = 0x3ecf8e;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Chrome {
@@ -387,7 +388,7 @@ pub(crate) fn text_muted_rgba(alpha: u32) -> u32 {
 /// Web `--color-success`. Dark is the explicit token; light stays the
 /// existing HeroUI green.
 pub(crate) fn status_success() -> u32 {
-    if dark_now() { 0x3ecf8e } else { 0x17c964 }
+    if dark_now() { DARK_SUCCESS } else { 0x17c964 }
 }
 
 /// Web `--color-warning`. Dark is the explicit token; light stays the
@@ -492,6 +493,46 @@ fn mix_at(color: u32, surface: u32, percent: u32) -> u32 {
 
 fn mix10(color: u32, surface: u32) -> u32 {
     mix_at(color, surface, 10)
+}
+
+pub(crate) struct DiffColors {
+    pub(crate) panel: u32,
+    pub(crate) hunk_background: u32,
+    pub(crate) hunk_foreground: u32,
+    pub(crate) added: (u32, u32),
+    pub(crate) removed: (u32, u32),
+}
+
+pub(crate) fn diff_colors() -> DiffColors {
+    themed_diff(tide_now(), *read(&THEME))
+}
+
+fn themed_diff(tide: bool, appearance: Appearance) -> DiffColors {
+    let dark = appearance != Appearance::Light;
+    let panel = themed_chrome(tide, dark).panel;
+    let ink = themed_ink(tide, dark);
+    if dark {
+        // The dark tokens tint the panel, then tint the changed span over its row.
+        let line = |color| {
+            let background = mix_at(color, panel, 14);
+            (background, mix_at(color, background, 30))
+        };
+        DiffColors {
+            panel,
+            hunk_background: mix_at(0xffffff, panel, 5),
+            hunk_foreground: ink.secondary,
+            added: line(DARK_SUCCESS),
+            removed: line(appearance.danger()),
+        }
+    } else {
+        DiffColors {
+            panel,
+            hunk_background: 0xf0f0f3,
+            hunk_foreground: ink.muted,
+            added: (0xe3f9ec, 0xc0edce),
+            removed: (0xfde7e9, 0xf9bfc5),
+        }
+    }
 }
 
 pub(crate) fn elevated_selection_color(stored: Option<&str>) -> u32 {
@@ -854,6 +895,27 @@ mod tests {
             ),
             0x23303d
         );
+    }
+
+    #[test]
+    fn diff_colors_follow_the_active_appearance_and_palette() {
+        let light = themed_diff(false, Appearance::Light);
+        assert_eq!(light.hunk_background, 0xf0f0f3);
+        assert_eq!(light.added, (0xe3f9ec, 0xc0edce));
+        assert_eq!(light.removed, (0xfde7e9, 0xf9bfc5));
+
+        let dark = themed_diff(false, Appearance::Dark);
+        assert_eq!(dark.hunk_background, 0x353538);
+        assert_eq!(dark.hunk_foreground, DARK_NATIVE_TEXT_SECONDARY);
+        assert_eq!(dark.added, (0x2d413b, 0x326c54));
+        assert_eq!(dark.removed, (0x432c2f, 0x713134));
+
+        let system = themed_diff(true, Appearance::SystemDark);
+        assert_eq!(system.panel, DARK_TIDE_PANEL);
+        assert_eq!(system.hunk_background, 0x252a30);
+        assert_eq!(system.hunk_foreground, DARK_TIDE_TEXT_SECONDARY);
+        assert_eq!(system.added, (0x1e3834, 0x28654f));
+        assert_eq!(system.removed, (0x35272c, 0x68363a));
     }
 
     #[test]
