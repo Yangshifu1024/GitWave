@@ -47,16 +47,22 @@ pub struct Preferences {
 }
 
 impl Preferences {
-    pub fn load(catalog: &Path) -> Result<Self> {
-        Self::open(
-            &data::preferences_path()?,
-            catalog,
-            Some(&data::stable_directory()?),
-        )
+    pub fn load(catalog: &Path, stable_profile: bool) -> Result<Self> {
+        let preview = data::preferences_path()?;
+        let stable = data::stable_preferences_path()?;
+        if stable_profile {
+            Self::open(&stable, None, &[catalog, &preview])
+        } else {
+            Self::open(
+                &preview,
+                Some(&data::stable_directory()?),
+                &[catalog, &stable],
+            )
+        }
     }
 
-    fn open(path: &Path, catalog: &Path, stable: Option<&Path>) -> Result<Self> {
-        data::prepare_private_database(path, stable, Some(catalog))?;
+    fn open(path: &Path, stable: Option<&Path>, protected_databases: &[&Path]) -> Result<Self> {
+        data::prepare_private_database(path, stable, protected_databases)?;
         let mut db = Connection::open(path)?;
         db.execute_batch(
             "CREATE TABLE IF NOT EXISTS splits(name TEXT PRIMARY KEY, ratio REAL NOT NULL);
@@ -734,8 +740,8 @@ mod tests {
         let original = std::fs::read(&catalog).unwrap();
         let alias = temp.path().join("layout.db");
         std::fs::hard_link(&catalog, &alias).unwrap();
-        assert!(Preferences::open(&catalog, &catalog, None).is_err());
-        assert!(Preferences::open(&alias, &catalog, None).is_err());
+        assert!(Preferences::open(&catalog, None, &[&catalog]).is_err());
+        assert!(Preferences::open(&alias, None, &[&catalog]).is_err());
         assert_eq!(std::fs::read(&catalog).unwrap(), original);
     }
 
@@ -752,7 +758,7 @@ mod tests {
         )
         .unwrap();
         drop(db);
-        let mut state = Preferences::open(&path, &catalog, None).unwrap();
+        let mut state = Preferences::open(&path, None, &[&catalog]).unwrap();
         assert_eq!(state.ratios[&Divider::History], 72.);
         assert_eq!(state.last_workspace, None);
         assert_eq!(state.external_tool(ExternalTool::Terminal), None);
@@ -764,7 +770,7 @@ mod tests {
         state.remember_external_tool(ExternalTool::Editor, "vscode".to_owned());
         state.remember_external_tool(ExternalTool::Terminal, "konsole".to_owned());
         drop(state);
-        let mut next = Preferences::open(&path, &catalog, None).unwrap();
+        let mut next = Preferences::open(&path, None, &[&catalog]).unwrap();
         assert_eq!(next.ratios[&Divider::Files], 35.);
         assert_eq!(next.last_workspace.as_deref(), Some("replay"));
         assert_eq!(next.last_repo("replay"), Some("beacon"));
@@ -774,7 +780,7 @@ mod tests {
         next.remember("empty", None);
         drop(next);
         assert_eq!(
-            Preferences::open(&path, &catalog, None)
+            Preferences::open(&path, None, &[&catalog])
                 .unwrap()
                 .last_workspace
                 .as_deref(),
@@ -792,12 +798,12 @@ mod tests {
             "CREATE TABLE workspace_history(visit INTEGER PRIMARY KEY, workspace TEXT NOT NULL UNIQUE, repo TEXT);
              INSERT INTO workspace_history(workspace,repo) VALUES('other','beacon'),('removed','atlas');",
         ).unwrap();
-        let mut prefs = Preferences::open(&layout, &catalog, None).unwrap();
+        let mut prefs = Preferences::open(&layout, None, &[&catalog]).unwrap();
         assert_eq!(prefs.last_workspace.as_deref(), Some("removed"));
         prefs.forget_workspace("removed");
         drop(prefs);
 
-        let prefs = Preferences::open(&layout, &catalog, None).unwrap();
+        let prefs = Preferences::open(&layout, None, &[&catalog]).unwrap();
         assert_eq!(prefs.last_workspace, None);
         assert_eq!(prefs.last_repo("other"), Some("beacon"));
         assert_eq!(prefs.last_repo("removed"), None);
@@ -809,14 +815,14 @@ mod tests {
         let catalog = root.path().join("catalog.db");
         std::fs::File::create(&catalog).unwrap();
         let layout = root.path().join("layout.db");
-        let mut prefs = Preferences::open(&layout, &catalog, None).unwrap();
+        let mut prefs = Preferences::open(&layout, None, &[&catalog]).unwrap();
         prefs.remember("earlier", Some("removed"));
         prefs.remember("current", Some("selected"));
         prefs.forget_repo("earlier", "removed");
         prefs.forget_repo("current", "older");
         drop(prefs);
 
-        let prefs = Preferences::open(&layout, &catalog, None).unwrap();
+        let prefs = Preferences::open(&layout, None, &[&catalog]).unwrap();
         assert_eq!(prefs.last_workspace.as_deref(), Some("current"));
         assert_eq!(prefs.last_repo("earlier"), None);
         assert_eq!(
@@ -843,7 +849,7 @@ mod tests {
         let journal = root.path().join("layout.db-journal");
         for alias in [layout.clone(), journal] {
             std::fs::hard_link(&state, &alias).unwrap();
-            assert!(Preferences::open(&layout, &catalog, Some(&stable)).is_err());
+            assert!(Preferences::open(&layout, Some(&stable), &[&catalog]).is_err());
             assert_eq!(std::fs::read(&state).unwrap(), before);
             std::fs::remove_file(&alias).unwrap();
         }
@@ -876,7 +882,7 @@ mod tests {
             "gitwave.aiLanguage": "zh-CN",
             "not-a-string": 1
         }"#;
-        let mut prefs = Preferences::open(&layout, &catalog, Some(&stable)).unwrap();
+        let mut prefs = Preferences::open(&layout, Some(&stable), &[&catalog]).unwrap();
         let first = prefs.import_webview_json(export).unwrap();
         assert_eq!(first.applied, 5);
         assert_eq!(first.kept, 0);
@@ -903,7 +909,7 @@ mod tests {
             Some("gnome-terminal")
         );
         drop(prefs);
-        let reopened = Preferences::open(&layout, &catalog, Some(&stable)).unwrap();
+        let reopened = Preferences::open(&layout, Some(&stable), &[&catalog]).unwrap();
         assert_eq!(reopened.last_workspace.as_deref(), Some("current"));
         assert_eq!(reopened.ratios[&Divider::History], 72.);
         assert_eq!(std::fs::read(&state).unwrap(), stable_bytes);
@@ -924,7 +930,7 @@ mod tests {
         let catalog = root.path().join("catalog.db");
         std::fs::File::create(&catalog).unwrap();
         let layout = root.path().join("layout.db");
-        let mut prefs = Preferences::open(&layout, &catalog, None).unwrap();
+        let mut prefs = Preferences::open(&layout, None, &[&catalog]).unwrap();
         let report = prefs
             .import_webview_json(r#"{"gitwave.lastActiveRepoId":"atlas"}"#)
             .unwrap();
@@ -943,7 +949,7 @@ mod tests {
             "gitwave.lastActiveWorkspaceId": "removed",
             "gitwave.lastActiveRepoId": "atlas"
         }"#;
-        let mut prefs = Preferences::open(&layout, &catalog, None).unwrap();
+        let mut prefs = Preferences::open(&layout, None, &[&catalog]).unwrap();
         prefs.remember("kept", Some("beacon"));
         prefs.remember("removed", Some("atlas"));
         prefs.forget_workspace("removed");
@@ -969,7 +975,7 @@ mod tests {
         assert_eq!(prefs.last_repo("kept"), None);
         drop(prefs);
 
-        let mut reopened = Preferences::open(&layout, &catalog, None).unwrap();
+        let mut reopened = Preferences::open(&layout, None, &[&catalog]).unwrap();
         let again = reopened.import_webview_json(export).unwrap();
         assert_eq!(again.applied, 0);
         assert_eq!(reopened.last_workspace.as_deref(), Some("kept"));
@@ -998,7 +1004,7 @@ mod tests {
             "gitwave.palette-shortcut": "{\"state\":{\"chord\":\"Mod+Shift+K\"},\"version\":0}",
             "gitwave.workingCopy.ratio": "90"
         }"#;
-        let mut prefs = Preferences::open(&layout, &catalog, None).unwrap();
+        let mut prefs = Preferences::open(&layout, None, &[&catalog]).unwrap();
         prefs.remember_appearance("gitwave-theme", "light".to_owned());
         let report = prefs.import_webview_json(export).unwrap();
         assert_eq!(report.applied, 10);
@@ -1024,7 +1030,7 @@ mod tests {
         assert_eq!(prefs.divider_ratio(Divider::ChangesFiles), 58.);
         drop(prefs);
 
-        let reopened = Preferences::open(&layout, &catalog, None).unwrap();
+        let reopened = Preferences::open(&layout, None, &[&catalog]).unwrap();
         assert_eq!(reopened.appearance("gitwave-theme"), Some("light"));
         assert_eq!(reopened.appearance("gitwave.language"), Some("zh-CN"));
         assert_eq!(reopened.appearance("gitwave-auto-refresh"), Some("true"));
@@ -1040,7 +1046,7 @@ mod tests {
         let catalog = root.path().join("catalog.db");
         std::fs::File::create(&catalog).unwrap();
         let layout = root.path().join("layout.db");
-        let mut prefs = Preferences::open(&layout, &catalog, None).unwrap();
+        let mut prefs = Preferences::open(&layout, None, &[&catalog]).unwrap();
         prefs
             .import_webview_json(
                 r#"{
@@ -1083,7 +1089,7 @@ mod tests {
         let catalog = root.path().join("catalog.db");
         std::fs::File::create(&catalog).unwrap();
         let layout = root.path().join("layout.db");
-        let mut prefs = Preferences::open(&layout, &catalog, None).unwrap();
+        let mut prefs = Preferences::open(&layout, None, &[&catalog]).unwrap();
         prefs.write_font("gitwave-font-sans-size", "20.4");
         assert_eq!(prefs.appearance("gitwave-font-sans-size"), Some("20"));
         prefs.write_font("gitwave-font-sans", " Ubuntu Mono ");
@@ -1093,7 +1099,7 @@ mod tests {
         prefs.write_font("gitwave-theme", "dark");
         assert!(prefs.appearance("gitwave-theme").is_none());
         drop(prefs);
-        let reopened = Preferences::open(&layout, &catalog, None).unwrap();
+        let reopened = Preferences::open(&layout, None, &[&catalog]).unwrap();
         assert!(reopened.appearance("gitwave-font-sans-size").is_none());
         assert_eq!(
             reopened.appearance("gitwave-font-sans"),
@@ -1111,7 +1117,7 @@ mod tests {
             "gitwave-font-sans-size": "18",
             "gitwave-font-mono": "Menlo"
         }"#;
-        let mut prefs = Preferences::open(&layout, &catalog, None).unwrap();
+        let mut prefs = Preferences::open(&layout, None, &[&catalog]).unwrap();
         let first = prefs.import_webview_json(export).unwrap();
         assert_eq!(first.applied, 2);
         assert_eq!(prefs.appearance("gitwave-font-sans-size"), Some("18"));
@@ -1123,7 +1129,7 @@ mod tests {
         assert_eq!(prefs.appearance("gitwave-font-mono"), Some("Menlo"));
         drop(prefs);
 
-        let mut reopened = Preferences::open(&layout, &catalog, None).unwrap();
+        let mut reopened = Preferences::open(&layout, None, &[&catalog]).unwrap();
         assert!(reopened.appearance("gitwave-font-sans-size").is_none());
         let third = reopened.import_webview_json(export).unwrap();
         assert_eq!(third.applied, 0);
@@ -1147,7 +1153,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(cleared, 0);
-        let mut restored = Preferences::open(&layout, &catalog, None).unwrap();
+        let mut restored = Preferences::open(&layout, None, &[&catalog]).unwrap();
         let kept = restored.import_webview_json(export).unwrap();
         assert_eq!(kept.applied, 0);
         assert_eq!(restored.appearance("gitwave-font-sans-size"), Some("14"));

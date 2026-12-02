@@ -5303,3 +5303,9 @@ Linux 双端完整回放通过。各发出两次相同的脱敏请求，确认�
 `ea4a3faa` 的 macOS 冲突 AI 作业通过。Tauri 与 GPUI 的 Preview prompt 和 Explain 均以 AXPress 完成，预览发送均在键盘尝试后由鼠标完成。两端的请求、回复、脱敏和仓库状态检查通过。真实鼠标与键盘路径列在实机交接表。[通过的回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46815050487/job/143234496867)
 
 开始 C1 后，`make dev` 默认运行 GPUI。直接运行 GPUI 无需参数，会打开独立预览档案。显式预览参数及 SQLite 副本启动仍可用，`make check` 同时涵盖 GPUI 格式、Clippy 和测试。Linux X11 实际运行 `make dev`，窗口可见、预览 SQLite 通过 `quick_check`。用 Tauri 测试档案备份回放，GPUI 成功显示窗口且备份字节保持一致。稳定档案与发行入口将在后续步骤接入。
+
+## 第七百七十步 · 接入稳定档案
+
+GPUI 的 `--stable-profile` 可读写原 Tauri `GitWave/state.db`，布局独立保存为 `GitWave/layout-gpui.db`。保留预览入口与 SQLite 副本入口，导出保护覆盖两套档案及其 SQLite sidecar。稳定档案的更新提示当前使用发行页面。
+
+Linux X11 用 Tauri 测试备份预置工作区和设置，并在隔离目录放入 WebView 偏好导出。稳定和预览窗口各自恢复选中工作区，SQLite `quick_check` 通过，另一套目录的数据库字节分别保持一致。GPUI 单元回归核对了原工作区与设置可读、GPUI 写入可由原共享数据库读取方式重新打开，以及拒绝把预览目录作为稳定档案。

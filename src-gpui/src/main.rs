@@ -130,7 +130,12 @@ struct Workbench {
 }
 
 impl Workbench {
-    fn new(catalog: Catalog, layout: Entity<split::Layout>, cx: &mut Context<Self>) -> Self {
+    fn new(
+        catalog: Catalog,
+        layout: Entity<split::Layout>,
+        stable_profile: bool,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let auto_refresh = cx.new(|_| auto_refresh::State::new(catalog.context.clone()));
         cx.observe(&auto_refresh, |view, _, cx| view.schedule_refresh(cx))
             .detach();
@@ -148,7 +153,8 @@ impl Workbench {
         });
         let mut view = Self {
             auto_refresh,
-            updates: cx.new(|cx| update_check::State::new(catalog.context.clone(), cx)),
+            updates: cx
+                .new(|cx| update_check::State::new(catalog.context.clone(), !stable_profile, cx)),
             refresh_period: None,
             refresh_timer: None,
             workspace_refresh: HashSet::new(),
@@ -1138,9 +1144,12 @@ fn main() -> Result<()> {
     let target = args.next().unwrap_or_else(|| "--preview-profile".into());
     anyhow::ensure!(
         args.next().is_none(),
-        "Expected one Workspace database path or --preview-profile"
+        "Expected one Workspace database path, --preview-profile, or --stable-profile"
     );
-    let (catalog, database) = if target == "--preview-profile" {
+    let stable_profile = target == "--stable-profile";
+    let (catalog, database) = if stable_profile {
+        data::open_stable_profile().context("Open stable GitWave profile")?
+    } else if target == "--preview-profile" {
         data::open_profile().context("Open private GitWave preview profile")?
     } else {
         let database = PathBuf::from(target);
@@ -1150,13 +1159,13 @@ fn main() -> Result<()> {
     };
     match gitwave_core::application::use_cases::get_proxy_settings(&catalog.context) {
         Ok(proxy) => gitwave_core::infrastructure::proxy::apply_to_env(&proxy),
-        Err(error) => eprintln!("Open preview proxy settings: {error}"),
+        Err(error) => eprintln!("Open GitWave proxy settings: {error}"),
     }
-    let prefs = match preferences::Preferences::load(&database) {
+    let prefs = match preferences::Preferences::load(&database, stable_profile) {
         Ok(mut prefs) => {
             match prefs.import_saved_webview_export() {
                 Ok(Some(report)) if report.applied > 0 => eprintln!(
-                    "Imported {} WebView preferences ({} already in the preview, {} skipped)",
+                    "Imported {} WebView preferences ({} already present, {} skipped)",
                     report.applied, report.kept, report.skipped
                 ),
                 Ok(_) => {}
@@ -1165,7 +1174,7 @@ fn main() -> Result<()> {
             prefs
         }
         Err(error) => {
-            eprintln!("Open preview preferences: {error}");
+            eprintln!("Open GPUI preferences: {error}");
             preferences::Preferences::default()
         }
     };
@@ -1227,12 +1236,26 @@ fn main() -> Result<()> {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(1024.), px(768.))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("GitWave · GPUI Preview".into()),
+                    title: Some(
+                        if stable_profile {
+                            "GitWave"
+                        } else {
+                            "GitWave · GPUI Preview"
+                        }
+                        .into(),
+                    ),
                     traffic_light_position: Some(point(px(14.), px(10.))),
                     ..TitleBar::title_bar_options()
                 }),
                 window_decorations: Some(WindowDecorations::Client),
-                app_id: Some("desktop.gitwave.work.gpui-preview".into()),
+                app_id: Some(
+                    if stable_profile {
+                        "desktop.gitwave.work"
+                    } else {
+                        "desktop.gitwave.work.gpui-preview"
+                    }
+                    .into(),
+                ),
                 ..TitleBar::window_options()
             };
             gpui_kit::open_window(options, cx, |window, cx| {
@@ -1241,7 +1264,7 @@ fn main() -> Result<()> {
                     ..Default::default()
                 });
                 let workbench = cx.new(|cx| {
-                    let workbench = Workbench::new(catalog, layout, cx);
+                    let workbench = Workbench::new(catalog, layout, stable_profile, cx);
                     let present = |workbench: &mut Workbench,
                                    window: &mut Window,
                                    cx: &mut Context<Workbench>| {

@@ -19,6 +19,14 @@ rustc +stable --version
 cargo +stable run --locked --manifest-path src-gpui/Cargo.toml
 ```
 
+### 验证稳定档案
+
+C1 的兼容性回放可在隔离账号或测试数据目录运行以下命令。GPUI 以可写方式打开与 Tauri 共用的 `GitWave/state.db`，并把 GPUI 布局保存在本地配置目录的 `GitWave/layout-gpui.db`。已由过渡构建导出的 WebView 偏好会在布局缺少值时导入。此入口当前通过发行页面提示更新。
+
+```sh
+cargo +stable run --locked --manifest-path src-gpui/Cargo.toml -- --stable-profile
+```
+
 ### macOS Apple Silicon 预览包
 
 在 macOS 上从仓库根目录构建 `.app` 和 `.dmg`。需要 Xcode Command Line Tools、Python 3 和 Rust stable。

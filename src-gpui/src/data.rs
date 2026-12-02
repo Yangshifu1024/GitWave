@@ -1,4 +1,4 @@
-//! Workspace storage for the read-only preview and its separate local profile.
+//! Workspace storage for stable, isolated preview, and read-only replay profiles.
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::{fs, io::ErrorKind};
@@ -31,10 +31,23 @@ pub fn open(path: &Path) -> anyhow::Result<Catalog> {
 }
 
 pub fn open_profile() -> anyhow::Result<(Catalog, PathBuf)> {
-    let preview = dirs::data_local_dir()
+    open_profile_at(&preview_directory()?, &stable_directory()?)
+}
+
+fn preview_directory() -> anyhow::Result<PathBuf> {
+    Ok(dirs::data_local_dir()
         .context("Locate local preview data")?
-        .join("GitWave-GPUI-Preview");
-    open_profile_at(&preview, &stable_directory()?)
+        .join("GitWave-GPUI-Preview"))
+}
+
+pub fn open_stable_profile() -> anyhow::Result<(Catalog, PathBuf)> {
+    open_stable_profile_at(&stable_directory()?, &preview_directory()?)
+}
+
+fn open_stable_profile_at(stable: &Path, preview: &Path) -> anyhow::Result<(Catalog, PathBuf)> {
+    let database = stable.join("state.db");
+    prepare_private_database(&database, Some(preview), &[])?;
+    open_editable(database)
 }
 
 pub(crate) fn stable_directory() -> anyhow::Result<PathBuf> {
@@ -50,34 +63,45 @@ pub(crate) fn preferences_path() -> anyhow::Result<PathBuf> {
         .join("layout.db"))
 }
 
+pub(crate) fn stable_preferences_path() -> anyhow::Result<PathBuf> {
+    Ok(dirs::config_local_dir()
+        .context("Locate stable GPUI preferences")?
+        .join("GitWave")
+        .join("layout-gpui.db"))
+}
+
 fn open_profile_at(preview: &Path, stable: &Path) -> anyhow::Result<(Catalog, PathBuf)> {
     let database = preview.join("state.db");
-    prepare_private_database(&database, Some(stable), None)?;
+    prepare_private_database(&database, Some(stable), &[])?;
+    open_editable(database)
+}
+
+fn open_editable(database: PathBuf) -> anyhow::Result<(Catalog, PathBuf)> {
     let connection = sqlite::open_at(&database)?;
     let settings = SqliteAppSettingsRepo::open_at(&database)?;
     Ok((load(connection, settings, database.clone())?, database))
 }
 
-/// Ensure both the private database and SQLite's sidecars are outside stable data.
+/// Keep the database and its sidecars separate from other profile files.
 pub(crate) fn prepare_private_database(
     database: &Path,
-    stable: Option<&Path>,
-    supplied_catalog: Option<&Path>,
+    protected_directory: Option<&Path>,
+    protected_databases: &[&Path],
 ) -> anyhow::Result<()> {
     let directory = database
         .parent()
         .context("Locate private database directory")?;
     ensure!(
-        Some(directory) != stable,
-        "The private directory refers to stable GitWave data"
+        Some(directory) != protected_directory,
+        "The private directory refers to another GitWave profile"
     );
-    check_private_directory(directory, stable)?;
+    check_private_directory(directory, protected_directory)?;
     fs::create_dir_all(directory)?;
     ensure!(
         directory.symlink_metadata()?.is_dir(),
         "The private database directory must be a regular directory"
     );
-    check_private_directory(directory, stable)?;
+    check_private_directory(directory, protected_directory)?;
 
     let mut private = Vec::new();
     for path in sqlite_files(database) {
@@ -88,10 +112,10 @@ pub(crate) fn prepare_private_database(
     if private.is_empty() {
         return Ok(());
     }
-    for protected in stable
-        .map(|stable| stable.join("state.db"))
+    for protected in protected_directory
+        .map(|directory| directory.join("state.db"))
         .into_iter()
-        .chain(supplied_catalog.map(Path::to_path_buf))
+        .chain(protected_databases.iter().map(|path| path.to_path_buf()))
     {
         for path in protected_sqlite_files(&protected)? {
             if let Some(handle) = file_identity(&path, true)? {
@@ -109,7 +133,9 @@ pub(crate) fn workspace_export_destination(path: &Path, catalog: &Path) -> anyho
     let protected = [
         catalog.to_path_buf(),
         stable_directory()?.join("state.db"),
+        preview_directory()?.join("state.db"),
         preferences_path()?,
+        stable_preferences_path()?,
     ];
     check_workspace_export_destination(path, &protected)
 }
@@ -172,12 +198,12 @@ fn with_canonical_parent(path: &Path) -> anyhow::Result<PathBuf> {
     Ok(parent.canonicalize()?.join(file))
 }
 
-fn check_private_directory(directory: &Path, stable: Option<&Path>) -> anyhow::Result<()> {
-    let Some(stable) = stable else {
+fn check_private_directory(directory: &Path, protected: Option<&Path>) -> anyhow::Result<()> {
+    let Some(protected) = protected else {
         return Ok(());
     };
-    let protected = match stable.canonicalize() {
-        Ok(stable) => stable,
+    let protected = match protected.canonicalize() {
+        Ok(protected) => protected,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(error.into()),
     };
@@ -187,7 +213,7 @@ fn check_private_directory(directory: &Path, stable: Option<&Path>) -> anyhow::R
                 ensure!(
                     !existing.starts_with(&protected)
                         && !same_file::is_same_file(&existing, &protected)?,
-                    "The private directory refers to stable GitWave data"
+                    "The private directory refers to another GitWave profile"
                 );
                 break;
             }
@@ -378,6 +404,67 @@ mod tests {
     }
 
     #[test]
+    fn stable_profile_reopens_the_legacy_catalog_and_keeps_preview_separate() {
+        let root = tempfile::tempdir().unwrap();
+        let stable = root.path().join("GitWave");
+        let preview = root.path().join("GitWave-GPUI-Preview");
+        fs::create_dir(&stable).unwrap();
+        let database = stable.join("state.db");
+        let legacy = AppContext::new(
+            Arc::new(Mutex::new(SqliteWorkspaceRepo::new(
+                sqlite::open_at(&database).unwrap(),
+            ))),
+            Arc::new(Mutex::new(
+                SqliteAppSettingsRepo::open_at(&database).unwrap(),
+            )),
+        );
+        let workspace = create_workspace(&legacy, "Legacy workspace".into()).unwrap();
+        legacy
+            .app_settings
+            .lock()
+            .unwrap()
+            .set("auto_update", "false")
+            .unwrap();
+        drop(legacy);
+
+        let (isolated, preview_database) = open_profile_at(&preview, &stable).unwrap();
+        let preview_workspace =
+            create_workspace(&isolated.context, "Preview workspace".into()).unwrap();
+        drop(isolated);
+        let preview_bytes = fs::read(&preview_database).unwrap();
+
+        let (catalog, opened) = open_stable_profile_at(&stable, &preview).unwrap();
+        assert_eq!(opened, database);
+        assert!(catalog.editable);
+        assert_eq!(catalog.workspaces.len(), 1);
+        assert_eq!(catalog.workspaces[0].id, workspace.id);
+        assert_eq!(
+            catalog
+                .context
+                .app_settings
+                .lock()
+                .unwrap()
+                .get("auto_update")
+                .unwrap()
+                .as_deref(),
+            Some("false")
+        );
+        let added = create_workspace(&catalog.context, "GPUI workspace".into()).unwrap();
+        drop(catalog);
+
+        let rollback = open(&database).unwrap();
+        assert!(rollback.workspaces.iter().any(|item| item.id == added.id));
+        assert!(
+            !rollback
+                .workspaces
+                .iter()
+                .any(|item| item.id == preview_workspace.id)
+        );
+        assert_eq!(fs::read(&preview_database).unwrap(), preview_bytes);
+        assert!(open_stable_profile_at(&preview, &preview).is_err());
+    }
+
+    #[test]
     fn preview_profile_rejects_stable_aliases_including_sidecars() {
         let root = tempfile::tempdir().unwrap();
         let stable = root.path().join("GitWave");
@@ -438,7 +525,7 @@ mod tests {
         fs::write(&wal, contents).unwrap();
         std::os::unix::fs::symlink(&target, &catalog).unwrap();
         fs::hard_link(&wal, &layout).unwrap();
-        assert!(prepare_private_database(&layout, None, Some(&catalog)).is_err());
+        assert!(prepare_private_database(&layout, None, &[&catalog]).is_err());
         assert_eq!(fs::read(&wal).unwrap(), contents);
     }
 

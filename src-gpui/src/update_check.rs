@@ -51,6 +51,8 @@ pub(crate) struct State {
     pub status: Status,
     prompt_pending: bool,
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+    allow_native_install: bool,
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     native_install: NativeInstall,
 }
 
@@ -89,7 +91,11 @@ pub(crate) fn import_if_absent(
 }
 
 impl State {
-    pub(crate) fn new(core: AppContext, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(
+        core: AppContext,
+        _allow_native_install: bool,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let preference = core
             .app_settings
             .lock()
@@ -118,6 +124,8 @@ impl State {
             preference_write: None,
             status: Status::Idle,
             prompt_pending: false,
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+            allow_native_install: _allow_native_install,
             #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
             native_install: NativeInstall::Idle,
         }
@@ -217,6 +225,12 @@ pub(crate) fn present_available(updates: &Entity<State>, window: &mut Window, cx
         return;
     };
     let release = release.clone();
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+    let install_target = updates
+        .read(cx)
+        .allow_native_install
+        .then(native_update::running_path)
+        .flatten();
     updates.update(cx, |state, _| state.prompt_pending = false);
     let later_focus = cx.focus_handle();
     let view = cx.new(|_cx| {
@@ -230,7 +244,7 @@ pub(crate) fn present_available(updates: &Entity<State>, window: &mut Window, cx
             #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
             updates: updates.clone(),
             #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-            install_target: native_update::running_path(),
+            install_target,
         }
     });
     let first = Cell::new(true);
