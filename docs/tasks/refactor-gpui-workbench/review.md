@@ -5367,3 +5367,7 @@ Ubuntu 22.04 的常规 GPUI 测试通过，单独的共享核心 Clone 回归在
 macOS Apple Silicon 稳定应用编译和两项原生更新测试通过。`GitWave.app` 与 DMG 均获公证。DMG 挂载后复验应用签名和 stapler，更新归档解压后复验签名和公证票据。[macOS 作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46821778710/job/143257289808)
 
 最终作业验证了五个更新资产的发行签名，生成包含八个兼容平台键和公开下载链接的 `latest.json`，并归档三平台安装包、签名、更新归档和发行说明。C1 在功能分支完成。macOS 和 Windows 实机验收按交接表由项目负责人执行。[汇总作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46821778710/job/143272124802) · [完整发行候选](https://github.com/Yangshifu1024/GitWave/actions/runs/46821778710/artifacts/15577723715) · [实机交接](handoff.md#macos-和-windows-实机验收入口)
+
+## 合并审查
+
+代码审查通过。审查核对了稳定入口、三平台打包、更新签名、数据库路径及迁移脚本。迁入共享核心的四份 SQLite 迁移与 `main` 逐字节一致。原版 WebView 专有偏好依赖 Tauri 过渡构建导出的文件。硬件跨版本验收与正式标签触发的草稿上传仍属发行验收范围。[迁移 PR](https://github.com/Yangshifu1024/GitWave/pull/280)
