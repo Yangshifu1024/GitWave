@@ -2,7 +2,11 @@
 
 > Local-first Git client with AI collaboration. Website: **[gitwave.work](https://gitwave.work)**
 
-**Status:** v1.0.1 · [Release notes](https://github.com/Yangshifu1024/GitWave/releases) · [Product scope](./docs/pm/core/01-features.md) · [Engineering decisions](./docs/tech/README.md)
+**Status:** v1.0.2 · [Release notes](https://github.com/Yangshifu1024/GitWave/releases) · [Product scope](./docs/pm/core/01-features.md) · [Engineering decisions](./docs/tech/README.md)
+
+### What's new in v1.0.2
+
+- Settings use horizontal segmented controls for the command palette shortcut, theme, and color palette. The settings navigation uses smaller, left-aligned labels. On Windows, the installed application executable shows the GitWave icon.
 
 ### What's new in v1.0.1
 
