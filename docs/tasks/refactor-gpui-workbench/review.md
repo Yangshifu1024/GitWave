@@ -4981,3 +4981,9 @@ Linux `make check`、GPUI Clippy 和 132 项原生测试通过。
 此轮验收覆盖首个 macOS 安装候选。`d97ad15a` 的签名更新归档和原生替换测试仍待 CI。实机安装、更新和重启留给项目负责人。[App 归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46775912322/artifacts/15553834336) · [DMG 归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46775912322/artifacts/15555526414) · [含更新的 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46776657827)
 
 Linux `make check` 通过。
+
+## 第七百三十九步 · P3 macOS 原生替换测试通过
+
+`d97ad15a` 在 `macos-latest` 的预览任务通过 Clippy、编译和 132 项原生测试。日志确认执行了 macOS 的两个更新测试，覆盖选择 GPUI 更新条目，以及原生同卷原子交换失败时保留旧包、成功时交换两个目录。Ubuntu 和 Windows 同轮预览任务也通过。生成签名 `.app.tar.gz` 的独立打包任务仍在排队。[macOS 测试日志](https://github.com/Yangshifu1024/GitWave/actions/runs/46776657687/job/143103955592) · [更新归档 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46776657827)
+
+Linux `make check` 通过。
