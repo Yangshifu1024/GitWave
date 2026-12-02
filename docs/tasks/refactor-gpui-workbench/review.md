@@ -5232,3 +5232,11 @@ Linux 多轨垂直线段采用实验组的绘制方式。中位数减少 45.65 m
 ## 第七百六十步 · 用 Stash 条目验证键盘展开
 
 Windows 作业在 `expanded` 步骤已读到 `on main: detail fixt…` 和 `view`，分组标题被 OCR 读错。展开检查改为要求同一夹具的可见标题前缀和 View。收起仍核对分组标题和条目消失，详情仍核对完整标题。Linux 双端完整 Stash 回放、仓库和预览目录校验及 `make check` 通过，Windows 新作业待复测。[旧运行日志](https://github.com/Yangshifu1024/GitWave/actions/runs/46796466289/job/143171675059)
+
+## 第七百六十一步 · 在托管日志中保留双端失败
+
+回放仍分别执行 Tauri 与 GPUI。工作区和独立场景的入口汇总同轮两端的失败，方便在制品无法下载时直接从作业日志确认 GPUI 检查点。用模拟回放逐一核对了两个入口的双端通过、任一端失败与双端失败，原有失败断言和仓库、档案完整性校验继续生效。
+
+`a73545eb` 的 Ubuntu、macOS 和 Windows 预览 CI 均通过。同轮 Ubuntu 完成 DEB 打包与上传，AppImage 构建后通过启动冒烟检查并上传。[三平台 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46796982643) · [DEB 归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46796982643/artifacts/15564589106) · [AppImage 归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46796982643/artifacts/15563819420)
+
+同一提交的 Windows `workspace-selection` 托管作业通过，覆盖完整工作区名称、操作记录重开及长 History 导航。Windows Stash detail 和 macOS 对应场景仍待托管结果。[Windows 工作区回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46796982648/job/143173413637)

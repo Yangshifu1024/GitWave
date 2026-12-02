@@ -402,9 +402,10 @@ def run_isolated(baseline, candidate, database, backup, output, capture, save, *
     save(result)
     if not result["preview_catalog_unchanged"]:
         raise RuntimeError("Preview modified the supplied workspace catalog")
-    for app in ("tauri", "gpui"):
-        if "error" in result[app]:
-            raise RuntimeError(f"{app} {scenario}: {result[app]['error']}")
+    errors = [f"{app} {scenario}: {result[app]['error']}"
+              for app in ("tauri", "gpui") if "error" in result[app]]
+    if errors:
+        raise RuntimeError("\n".join(errors))
     return result
 
 def run(baseline, candidate, database, output, capture, save):
@@ -445,8 +446,11 @@ def run(baseline, candidate, database, output, capture, save):
     save(result)
     if before != after:
         raise RuntimeError("Preview modified the supplied workspace catalog")
+    errors = []
     for name in ("tauri", "gpui"):
         if "atlas-error" in result[name]:
-            raise RuntimeError(f"{name}: {result[name]['atlas-error']}")
+            errors.append(f"{name}: {result[name]['atlas-error']}")
         if "error" in result[name]:
-            raise RuntimeError(f"{name} selection: {result[name]['error']}")
+            errors.append(f"{name} selection: {result[name]['error']}")
+    if errors:
+        raise RuntimeError("\n".join(errors))
