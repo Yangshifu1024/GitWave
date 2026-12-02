@@ -5043,3 +5043,17 @@ Linux `make check`、Windows 更新模块的 Linux Clippy 夹具和两项更新�
 `625bdecb` 的 Windows Clippy、130 项 GPUI 原生测试和 20 项共享服务测试通过，覆盖 GPUI 更新清单选择和 NSIS 文件头检查。该提交显式接收 `TempDir::keep()` 的返回值，保留临时目录的行为与签名候选相同。记录时该提交的独立打包复跑仍在执行。Linux `make check` 通过。[Windows 原生测试](https://github.com/Yangshifu1024/GitWave/actions/runs/46784295142/job/143130331676) · [打包复跑](https://github.com/Yangshifu1024/GitWave/actions/runs/46784295169)
 
 P4 候选验收通过，进入 V1。Windows 实机将核对安装、兼容性和通过应用内 Restart Now 完成更新重启。
+
+## 第七百四十六步 · V1 Linux 冷进程启动与内存
+
+在同一 Debian 13 amd64 云主机、Xvfb 1600×1000 和 Xfwm 会话中，对照 Tauri v0.12.2 官方 DEB 与 `e3b15261` 的 GPUI CI DEB。两端直接启动解包后的 release 二进制，每次使用全新的 XDG 应用目录并打开空工作台。两端各预热一次系统文件缓存，然后交替执行 8 对。用约 20 ms 的轮询间隔查找首个已绘制的客户区，2 秒后读 `/proc`，汇总应用进程树的 PSS。Tauri 每次计入主进程和两个 WebKit 子进程，GPUI 每次计入一个进程。[基线 DEB](https://github.com/Yangshifu1024/GitWave/releases/tag/v0.12.2) · [GPUI DEB](https://github.com/Yangshifu1024/GitWave/actions/runs/46732902166/artifacts/15535093506)
+
+| 指标 | Tauri v0.12.2 | GPUI `e3b15261` |
+| --- | ---: | ---: |
+| 首画面耗时中位数 | 1,231.8 ms | 1,414.9 ms |
+| 首画面耗时范围 | 1,059.1–1,374.5 ms | 1,308.7–1,529.7 ms |
+| 进程树 PSS 中位数 | 341.6 MiB | 152.1 MiB |
+
+该环境中 GPUI 首画面中位数慢 183.1 ms，进程树 PSS 低 55.5%。本轮使用 Linux X11 软件渲染，Apple Silicon 的启动目标仍需在该平台测量。下一轮用固定的大仓库测量 History、Diff 和滚动。可在同一独立 X11 与 D-Bus 会话中使用 Python 3.11+、Pillow、`xdotool`、`xwininfo` 和 `xprop` 复跑。脚本接收两个解包后的程序路径和 `--output`，默认 8 对样本。[采样脚本](benchmark_linux_startup.py) · [原始样本和可执行文件校验和](linux-startup-benchmark/result.json)
+
+Linux `make check`、脚本语法检查及 8 对原始样本的进程数量核对通过。
