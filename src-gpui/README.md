@@ -19,6 +19,21 @@ rustc +stable --version
 cargo +stable run --locked --manifest-path src-gpui/Cargo.toml -- --preview-profile
 ```
 
+### macOS Apple Silicon 预览包
+
+在 macOS 上从仓库根目录构建 `.app` 和 `.dmg`。需要 Xcode Command Line Tools、Python 3 和 Rust stable。
+
+```sh
+rustup target add aarch64-apple-darwin --toolchain stable
+cargo +stable install cargo-packager --version 0.11.8 --locked
+cargo +stable build --release --locked --manifest-path src-gpui/Cargo.toml \
+  --target aarch64-apple-darwin --features macos-preview-bundle
+bash src-gpui/packaging/build-macos.sh \
+  src-gpui/target/aarch64-apple-darwin/release/gitwave-gpui src-gpui/target/package
+```
+
+从 Finder 打开 **GitWave GPUI Preview.app** 会使用独立预览档案。`GPUI macOS packaging` 工作流提供签名公证后的 `.app.zip` 和 `.dmg` 候选。本地命令可用于构建开发包。
+
 ### Debian / Ubuntu 预览包
 
 GPUI preview 工作流的 Linux 构建提供 `gitwave-gpui-preview-deb` 产物。安装后在应用菜单选择 **GitWave GPUI Preview**，桌面入口会使用上面的独立预览档案。

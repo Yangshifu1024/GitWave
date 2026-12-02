@@ -1129,9 +1129,11 @@ fn register_window_action<A: Action>(
 
 fn main() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
-    let target = args
-        .next()
-        .context("Usage: gitwave-gpui <path-to-copied-state.db> | --preview-profile")?;
+    let target = args.next();
+    #[cfg(all(target_os = "macos", feature = "macos-preview-bundle"))]
+    let target = target.or_else(|| Some("--preview-profile".into()));
+    let target =
+        target.context("Usage: gitwave-gpui <path-to-copied-state.db> | --preview-profile")?;
     anyhow::ensure!(
         args.next().is_none(),
         "Expected one Workspace database path or --preview-profile"

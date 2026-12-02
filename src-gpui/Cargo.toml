@@ -6,6 +6,9 @@ rust-version = "1.100"
 publish = false
 license = "MIT"
 
+[features]
+macos-preview-bundle = []
+
 [patch.crates-io]
 libgit2-sys = { path = "../src-tauri/vendor/libgit2-sys" }
 

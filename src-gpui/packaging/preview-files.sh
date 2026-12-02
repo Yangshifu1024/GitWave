@@ -23,12 +23,19 @@ install_preview_files() {
     install -Dm755 -- "$binary" "$root/usr/bin/gitwave-gpui"
     strip --strip-debug "$root/usr/bin/gitwave-gpui"
     install -Dm644 -- "$repo_dir/public/app-icon.png" "$root/usr/share/icons/hicolor/128x128/apps/$desktop_id.png"
-    install -Dm644 -- "$repo_dir/LICENSE" "$root/usr/share/doc/$package/copyright"
-    install -Dm644 -- "$repo_dir/src-gpui/assets/roboto-mono/OFL.txt" "$root/usr/share/doc/$package/Roboto-Mono-OFL.txt"
-    install -Dm644 -- "$repo_dir/src-gpui/assets/history-dates/LICENSE" "$root/usr/share/doc/$package/CLDR-LICENSE.txt"
-    install -Dm644 -- "$repo_dir/src-tauri/vendor/libgit2-sys/libgit2/COPYING" "$root/usr/share/doc/$package/libgit2-COPYING.txt"
-    install -Dm644 -- "$repo_dir/src-tauri/vendor/libgit2-sys/LICENSE-APACHE" "$root/usr/share/doc/$package/libgit2-sys-APACHE.txt"
-    install -Dm644 -- "$repo_dir/src-tauri/vendor/libgit2-sys/LICENSE-MIT" "$root/usr/share/doc/$package/libgit2-sys-MIT.txt"
-    install -Dm644 -- "$repo_dir/src-tauri/vendor/libgit2-sys/libgit2/deps/llhttp/LICENSE-MIT" "$root/usr/share/doc/$package/llhttp-MIT.txt"
-    install -m644 -- "$script_dir"/licenses/*.txt "$root/usr/share/doc/$package/"
+    install_preview_licenses "$root/usr/share/doc/$package" "$repo_dir" "$script_dir"
+}
+
+install_preview_licenses() {
+    local destination=$1 repo_dir=$2 script_dir=$3
+
+    mkdir -p "$destination"
+    install -m644 "$repo_dir/LICENSE" "$destination/copyright"
+    install -m644 "$repo_dir/src-gpui/assets/roboto-mono/OFL.txt" "$destination/Roboto-Mono-OFL.txt"
+    install -m644 "$repo_dir/src-gpui/assets/history-dates/LICENSE" "$destination/CLDR-LICENSE.txt"
+    install -m644 "$repo_dir/src-tauri/vendor/libgit2-sys/libgit2/COPYING" "$destination/libgit2-COPYING.txt"
+    install -m644 "$repo_dir/src-tauri/vendor/libgit2-sys/LICENSE-APACHE" "$destination/libgit2-sys-APACHE.txt"
+    install -m644 "$repo_dir/src-tauri/vendor/libgit2-sys/LICENSE-MIT" "$destination/libgit2-sys-MIT.txt"
+    install -m644 "$repo_dir/src-tauri/vendor/libgit2-sys/libgit2/deps/llhttp/LICENSE-MIT" "$destination/llhttp-MIT.txt"
+    install -m644 "$script_dir"/licenses/*.txt "$destination/"
 }

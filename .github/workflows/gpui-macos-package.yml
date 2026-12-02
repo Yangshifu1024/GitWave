@@ -1,0 +1,114 @@
+name: GPUI macOS packaging
+
+on:
+  push:
+    branches: [feature/gpui-workbench]
+    paths:
+      - ".github/workflows/gpui-macos-package.yml"
+      - "src-gpui/packaging/build-macos.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.repository == 'Yangshifu1024/GitWave' && github.ref_name == 'feature/gpui-workbench'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: src-gpui
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-gpui -> target
+      - name: Build the preview bundle executable
+        run: cargo build --release --locked --target aarch64-apple-darwin --features macos-preview-bundle
+      - name: Install cargo-packager
+        run: cargo install cargo-packager --version 0.11.8 --locked
+      - name: Package, sign, and notarize the App and DMG
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          for credential in APPLE_CERTIFICATE APPLE_SIGNING_IDENTITY APPLE_API_KEY_P8 APPLE_API_KEY APPLE_API_ISSUER; do
+            if [[ -z "${!credential}" ]]; then
+              echo "::error::Missing macOS signing or notarization credential: $credential"
+              exit 1
+            fi
+          done
+          auth=$(mktemp -d "$RUNNER_TEMP/gitwave-notary.XXXXXX")
+          trap 'rm -rf -- "$auth"' EXIT
+          export APPLE_API_KEY_PATH="$auth/AuthKey.p8"
+          (umask 077; printf '%s\n' "$APPLE_API_KEY_P8" > "$APPLE_API_KEY_PATH")
+          unset APPLE_API_KEY_P8
+          grep -q '^-----BEGIN PRIVATE KEY-----$' "$APPLE_API_KEY_PATH"
+          grep -q '^-----END PRIVATE KEY-----$' "$APPLE_API_KEY_PATH"
+          bash packaging/build-macos.sh target/aarch64-apple-darwin/release/gitwave-gpui target/package
+
+          dmgs=(target/package/*.dmg)
+          test "${#dmgs[@]}" = 1
+          dmg=$(realpath "${dmgs[0]}")
+          xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" \
+            --issuer "$APPLE_API_ISSUER" --wait --output-format json | tee target/package/dmg-notarization.json
+          jq -e '.status == "Accepted"' target/package/dmg-notarization.json
+          xcrun stapler staple "$dmg"
+      - name: Verify signed and stapled packages
+        run: |
+          app='target/package/GitWave GPUI Preview.app'
+          plist="$app/Contents/Info.plist"
+          binary="$app/Contents/MacOS/gitwave-gpui"
+          test "$(lipo -archs "$binary")" = arm64
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$plist")" = desktop.gitwave.work.gpui-preview
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$plist")" = gitwave-gpui
+          version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$plist")
+          test "$version" = "$(jq -er '.version' ../src-tauri/tauri.conf.json)"
+          cmp ../LICENSE "$app/Contents/Resources/licenses/copyright"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          xcrun stapler validate "$app"
+          spctl --assess --type execute --verbose=2 "$app"
+
+          dmgs=(target/package/*.dmg)
+          test "${#dmgs[@]}" = 1
+          dmg=${dmgs[0]}
+          hdiutil verify "$dmg"
+          xcrun stapler validate "$dmg"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
+          mount=$(mktemp -d "$RUNNER_TEMP/gitwave-dmg.XXXXXX")
+          trap 'hdiutil detach "$mount" || true; rmdir "$mount"' EXIT
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg"
+          mounted="$mount/GitWave GPUI Preview.app"
+          cmp "$binary" "$mounted/Contents/MacOS/gitwave-gpui"
+          codesign --verify --deep --strict --verbose=2 "$mounted"
+          xcrun stapler validate "$mounted"
+          archive="target/package/GitWave-GPUI-Preview-$version-macos-arm64.app.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$archive"
+          shasum -a 256 "$dmg" "$archive"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gitwave-gpui-preview-macos-dmg
+          path: |
+            src-gpui/target/package/*.dmg
+            src-gpui/target/package/dmg-notarization.json
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gitwave-gpui-preview-macos-app
+          path: src-gpui/target/package/*.app.zip
+          if-no-files-found: error
+          compression-level: 0

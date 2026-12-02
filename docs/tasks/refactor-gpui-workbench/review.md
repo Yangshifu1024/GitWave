@@ -4950,3 +4950,11 @@ Linux `make check`、工作流 YAML 和 Shell 语法检查通过。
 本地生成的清单与 CI 归档逐字节一致。签名候选在隔离 X11 中启动，SQLite `quick_check` 通过。P2 完成，进入 P3。正式签名的复验范围为 AMD64 候选，arm64 的构建与启动证据见第七百三十一步。稳定版更新源留在切换阶段接入。
 
 Linux `make check` 通过。
+
+## 第七百三十六步 · P3 建立 macOS App 和 DMG 候选构建
+
+Apple Silicon 预览包使用 `cargo-packager 0.11.8` 创建 `.app` 和 `.dmg`。预览包保留独立的 bundle ID 和档案，Finder 启动时使用独立档案。候选工作流使用现有 Apple 凭据签名，将 `.app` 与 `.dmg` 公证并装订，核对签名、Gatekeeper、架构、版本、许可和磁盘映像挂载内容后上传 Actions 产物。[打包说明](../../../src-gpui/README.md) · [macOS 工作流](../../../.github/workflows/gpui-macos-package.yml)
+
+本地验证工作流和 Shell 语法，以及生成配置符合 `cargo-packager 0.11.8` 的配置 schema。复用的许可文件步骤生成的 Linux DEB 文档目录与旧 CI 包一致。macOS 原生打包、签名和公证结论以 CI 为准，更新与实机行为仍待验收。
+
+Linux `make check`、GPUI Clippy 和 132 项原生测试通过。
