@@ -5027,3 +5027,9 @@ Windows x64 预览安装版识别 `gpui-windows-x86_64` 清单条目。用户确
 在 Linux 夹具中检查了 Windows 更新清单选择、PE 文件头检查和 PowerShell 的等待、参数、失败回退及清理。Windows 原生构建、NSIS 安装和实机重启仍待验证。
 
 Linux `make check`、GPUI Clippy 和 132 项原生测试通过。
+
+## 第七百四十四步 · P4 修复 Windows 更新的 Clippy 问题
+
+`403b1d2b` 的 Windows 预览任务在 Clippy 报出 `TempDir::keep()` 的返回值未处理。显式接收保留的目录路径，供已启动的安装进程继续使用临时安装器。等待新提交的 Windows 原生 Clippy 与更新测试结果。[失败日志](https://github.com/Yangshifu1024/GitWave/actions/runs/46783044211/job/143125992936)
+
+Linux `make check`、Windows 更新模块的 Linux Clippy 夹具和两项更新测试通过。

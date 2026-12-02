@@ -98,7 +98,7 @@ impl StagedUpdate {
             .spawn()
             .context("Schedule the verified Windows installer")?;
         // The installer process owns the directory once it has been started.
-        self.directory.keep();
+        let _ = self.directory.keep();
         Ok(())
     }
 }
