@@ -5264,3 +5264,12 @@ AppImage 和解包后的 DEB 桌面启动命令分别在隔离 X11 会话显示�
 `08e30f73` 的 Windows 打包作业已通过 NSIS 安装、预览首次启动、卸载和 `0.12.2 → 0.12.3 → 0.12.2` 回放。升级回退逐步核对了注册版本、安装后二进制 SHA-256 和预览工作区保留。用于后续签名的 `0.12.2` 安装器已上传。[Windows 打包作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428761/job/143178303629)
 
 签名作业通过 GitWave 更新签名和清单校验，已上传 `0.12.2` 实机候选。归档 SHA-256 为 `a50cc1a56d53295ba6123f6acaebf91b86d1b36d7296854214af2f07f7dc7834`。同一提交的 Windows 工作区、Stash 详情和冲突 AI 托管回放均通过。[签名作业](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428761/job/143181688543) · [签名安装器](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428761/artifacts/15566011064) · [托管回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46798338753)
+
+## 第七百六十五步 · 核对多轨优化后的三平台预览 CI
+
+`5ec5a4c9` 的 Ubuntu、macOS 和 Windows 预览构建均通过。Ubuntu 同轮构建并上传 DEB 与 AppImage，AppImage 在 X11 成功启动，隔离预览数据库通过 `quick_check`。上传日志的归档编号和字节数与 GitHub API 一致。运行环境下载远端归档时返回 HTTP 403，包内 ELF 比对与双包启动证据见第七百六十三步的同源码本地重打。[三平台预览 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46797809430)
+
+| GitHub 归档 | SHA-256 |
+| --- | --- |
+| [DEB](https://github.com/Yangshifu1024/GitWave/actions/runs/46797809430/artifacts/15566745123) | `b93a5db8b00387ed07bce81e8aa923b218b23d2720ffbf7b20055540b64f973b` |
+| [AppImage](https://github.com/Yangshifu1024/GitWave/actions/runs/46797809430/artifacts/15565607906) | `1d1b945e3324591d7910687444ff6eb8a09781a069ad8f92c8c6db1e3d5c0f05` |
