@@ -61,6 +61,65 @@ fn lane_color(lane: u32) -> Hsla {
     rgb(swatches[lane as usize % swatches.len()]).into()
 }
 
+fn pixel_spans(start: f32, end: f32) -> [(f32, f32); 3] {
+    let first_whole = start.ceil();
+    let last_whole = end.floor();
+    [
+        (start.floor(), first_whole),
+        (first_whole, last_whole),
+        (first_whole.max(last_whole), end.ceil()),
+    ]
+}
+
+fn axis_coverage(center: f32, start: f32, end: f32) -> (bool, f32, f32) {
+    let inside = start <= center && center < end;
+    let overlap = end.min(center + 0.5) - start.max(center - 0.5);
+    let edge_distance = (center - start).abs().min((center - end).abs());
+    (inside, overlap.max(0.), (1. - 2. * edge_distance).max(0.))
+}
+
+fn paint_vertical_stroke(
+    window: &mut Window,
+    from: Point<Pixels>,
+    to: Point<Pixels>,
+    stroke: Pixels,
+    tint: Hsla,
+) {
+    // GPUI snaps quads to device pixels. Draw the fractional edges with the
+    // path renderer's two-axis coverage so the lane retains its stroke color.
+    let scale = window.scale_factor();
+    let left = f32::from(from.x - stroke / 2.) * scale;
+    let right = f32::from(from.x + stroke / 2.) * scale;
+    let top = f32::from(from.y) * scale;
+    let bottom = f32::from(to.y) * scale;
+    for (x, x_end) in pixel_spans(left, right).into_iter().filter(|(a, b)| a < b) {
+        let (inside_x, coverage_x, weight_x) = axis_coverage(x + 0.5, left, right);
+        for (y, y_end) in pixel_spans(top, bottom).into_iter().filter(|(a, b)| a < b) {
+            let (inside_y, coverage_y, weight_y) = axis_coverage(y + 0.5, top, bottom);
+            let (along_x, near_x) = if inside_y {
+                (coverage_x, weight_x)
+            } else {
+                (0., 0.)
+            };
+            let (along_y, near_y) = if inside_x {
+                (coverage_y, weight_y)
+            } else {
+                (0., 0.)
+            };
+            let coverage = ((along_x * near_x + along_y * near_y)
+                / (near_x + near_y).max(1. / 65536.))
+            .max(along_x.min(along_y));
+            window.paint_quad(fill(
+                Bounds::from_corners(
+                    point(px(x / scale), px(y / scale)),
+                    point(px(x_end / scale), px(y_end / scale)),
+                ),
+                tint.opacity(coverage),
+            ));
+        }
+    }
+}
+
 pub fn cell(
     commit: &CommitSummary,
     art: RowArt,
@@ -69,6 +128,8 @@ pub fn cell(
 ) -> impl IntoElement + use<> {
     let lane = commit.lane;
     let parents = commit.parents.len();
+    // Mixed lanes still need the path pipeline for their curves.
+    let use_quads = cfg!(target_os = "linux") && width == lane_x(0) + 8.;
     canvas(
         |_, _, _| (),
         move |bounds, (), window, _| {
@@ -78,8 +139,17 @@ pub fn cell(
             } else {
                 lane_color(lane)
             };
-            let line = |from, to, controls: Option<(_, _)>, tint: Hsla, window: &mut Window| {
-                let mut path = PathBuilder::stroke(px(1.5));
+            let line = |from: Point<Pixels>,
+                        to: Point<Pixels>,
+                        controls: Option<(Point<Pixels>, Point<Pixels>)>,
+                        tint: Hsla,
+                        window: &mut Window| {
+                let stroke = px(1.5);
+                if use_quads && controls.is_none() {
+                    paint_vertical_stroke(window, from, to, stroke, tint);
+                    return;
+                }
+                let mut path = PathBuilder::stroke(stroke);
                 path.move_to(from);
                 if let Some((a, b)) = controls {
                     path.cubic_bezier_to(to, a, b);
