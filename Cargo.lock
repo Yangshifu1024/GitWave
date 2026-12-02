@@ -2160,7 +2160,7 @@ name = "gitwave-gpui"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "dirs 7.0.0",
  "gitwave-core",
@@ -2192,7 +2192,7 @@ name = "gitwave-release-signer"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "minisign",
  "semver",
  "serde_json",
