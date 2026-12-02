@@ -2166,6 +2166,7 @@ dependencies = [
  "icu_locale_core",
  "image",
  "indexmap",
+ "libc",
  "minisign-verify",
  "reqwest",
  "resvg 0.46.0",

@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/gpui-macos-package.yml"
       - "src-gpui/packaging/build-macos.sh"
+      - "src-gpui/src/macos_update.rs"
   workflow_dispatch:
 
 permissions:
@@ -34,6 +35,8 @@ jobs:
           workspaces: src-gpui -> target
       - name: Build the preview bundle executable
         run: cargo build --release --locked --target aarch64-apple-darwin --features macos-preview-bundle
+      - name: Test macOS native update prerequisites
+        run: cargo test --locked --target aarch64-apple-darwin --features macos-preview-bundle macos_update
       - name: Install cargo-packager
         run: cargo install cargo-packager --version 0.11.8 --locked
       - name: Package, sign, and notarize the App and DMG
@@ -98,6 +101,38 @@ jobs:
           archive="target/package/GitWave-GPUI-Preview-$version-macos-arm64.app.zip"
           ditto -c -k --sequesterRsrc --keepParent "$app" "$archive"
           shasum -a 256 "$dmg" "$archive"
+          tar -C target/package -czf "target/package/GitWave-GPUI-Preview-$version-macos-arm64.app.tar.gz" 'GitWave GPUI Preview.app'
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install update signing and verification tooling
+        working-directory: .
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          brew install minisign
+      - name: Sign the macOS update archive
+        working-directory: .
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          test -n "$TAURI_SIGNING_PRIVATE_KEY"
+          version=$(jq -er '.version' src-tauri/tauri.conf.json)
+          pnpm exec tauri signer sign --app-version "$version" src-gpui/target/package/*.app.tar.gz
+      - name: Verify the signed archive and restored app
+        run: |
+          archive=(target/package/*.app.tar.gz)
+          test "${#archive[@]}" = 1
+          bash packaging/release-update-manifest.sh "${archive[0]}" > target/package/gpui-release-platforms.json
+          staged=$(mktemp -d "$RUNNER_TEMP/gitwave-restored.XXXXXX")
+          trap 'rm -rf -- "$staged"' EXIT
+          tar -xzf "${archive[0]}" -C "$staged"
+          restored="$staged/GitWave GPUI Preview.app"
+          codesign --verify --deep --strict --verbose=2 "$restored"
+          xcrun stapler validate "$restored"
+          shasum -a 256 "${archive[0]}" "${archive[0]}.sig"
       - uses: actions/upload-artifact@v4
         with:
           name: gitwave-gpui-preview-macos-dmg
@@ -110,5 +145,14 @@ jobs:
         with:
           name: gitwave-gpui-preview-macos-app
           path: src-gpui/target/package/*.app.zip
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gitwave-gpui-preview-macos-update
+          path: |
+            src-gpui/target/package/*.app.tar.gz
+            src-gpui/target/package/*.app.tar.gz.sig
+            src-gpui/target/package/gpui-release-platforms.json
           if-no-files-found: error
           compression-level: 0

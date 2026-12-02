@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ $# != 1 ]]; then
-    echo "Usage: $0 PATH_TO_SIGNED_GPUI_APPIMAGE" >&2
+    echo "Usage: $0 PATH_TO_SIGNED_GPUI_UPDATE" >&2
     exit 2
 fi
 
@@ -14,9 +14,10 @@ asset=$(realpath -- "$1")
 name=${asset##*/}
 
 case "$name" in
-    "GitWave-GPUI-Preview-$version-gpui1-x86_64.AppImage") arch=x86_64 ;;
-    "GitWave-GPUI-Preview-$version-gpui1-aarch64.AppImage") arch=aarch64 ;;
-    *) echo "Unexpected GitWave AppImage name: $name" >&2; exit 1 ;;
+    "GitWave-GPUI-Preview-$version-gpui1-x86_64.AppImage") target=gpui-linux-x86_64 ;;
+    "GitWave-GPUI-Preview-$version-gpui1-aarch64.AppImage") target=gpui-linux-aarch64 ;;
+    "GitWave-GPUI-Preview-$version-macos-arm64.app.tar.gz") target=gpui-darwin-aarch64 ;;
+    *) echo "Unexpected GitWave update asset name: $name" >&2; exit 1 ;;
 esac
 
 verification=$(mktemp -d)
@@ -40,5 +41,5 @@ awk -F '\t' -v name="$name" -v version="$version" '
 
 sig=$(tr -d '\r\n' < "$asset.sig")
 url="https://github.com/Yangshifu1024/GitWave/releases/download/v$version/$name"
-jq -n --arg version "$version" --arg target "gpui-linux-$arch" --arg url "$url" --arg signature "$sig" \
+jq -n --arg version "$version" --arg target "$target" --arg url "$url" --arg signature "$sig" \
     '{version: $version, platforms: {($target): {url: $url, signature: $signature}}}'

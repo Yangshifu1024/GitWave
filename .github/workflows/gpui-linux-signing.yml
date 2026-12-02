@@ -5,7 +5,7 @@ on:
     branches: [feature/gpui-workbench]
     paths:
       - ".github/workflows/gpui-linux-signing.yml"
-      - "src-gpui/packaging/appimage-update-manifest.sh"
+      - "src-gpui/packaging/release-update-manifest.sh"
 
 permissions:
   actions: read
@@ -69,7 +69,7 @@ jobs:
           pnpm exec tauri signer sign --app-version "$version" signed-candidate/*.AppImage
       - name: Verify signature and prepare the update manifest
         run: |
-          bash src-gpui/packaging/appimage-update-manifest.sh signed-candidate/*.AppImage > signed-candidate/gpui-release-platforms.json
+          bash src-gpui/packaging/release-update-manifest.sh signed-candidate/*.AppImage > signed-candidate/gpui-release-platforms.json
       - uses: actions/upload-artifact@v4
         with:
           name: gitwave-gpui-linux-signed-candidate

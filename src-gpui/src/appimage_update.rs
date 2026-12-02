@@ -1,53 +1,30 @@
+use crate::signed_update::SignedUpdate;
 use anyhow::{Context as _, Result, ensure};
-use base64::{Engine as _, engine::general_purpose::STANDARD};
-use minisign_verify::{PublicKey, Signature};
 use semver::Version;
 use std::{
     env,
     fs::{self, Metadata},
-    io::{Read as _, Seek as _, Write as _},
+    io::{Read as _, Seek as _},
     os::unix::fs::{MetadataExt as _, PermissionsExt as _},
     path::{Path, PathBuf},
-    time::Duration,
 };
 
 const MAX_APPIMAGE_BYTES: u64 = 256 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Update {
-    name: String,
-    url: String,
-    signature: String,
-}
+pub(crate) struct Update(SignedUpdate);
 
 impl Update {
     pub(crate) fn from_manifest(manifest: &serde_json::Value, version: &Version) -> Option<Self> {
         let arch = env::consts::ARCH;
-        let entry = &manifest["platforms"][format!("gpui-linux-{arch}")];
         let name = format!("GitWave-GPUI-Preview-{version}-gpui1-{arch}.AppImage");
-        let url = format!(
-            "{}/download/v{version}/{name}",
-            super::update_check::RELEASES
-        );
-        let signature = entry["signature"].as_str()?;
-        if entry["url"].as_str()? != url || signature.is_empty() || signature.len() > 8192 {
-            return None;
-        }
-        Some(Self {
-            name,
-            url,
-            signature: signature.to_owned(),
-        })
+        SignedUpdate::from_manifest(manifest, version, &format!("gpui-linux-{arch}"), name)
+            .map(Self)
     }
 
     pub(crate) async fn install(self, version: Version, destination: PathBuf) -> Result<PathBuf> {
-        let key = crate::about::release_config()["plugins"]["updater"]["pubkey"]
-            .as_str()
-            .context("Missing GitWave release verification key")?;
-        let client = reqwest::Client::builder()
-            .https_only(true)
-            .timeout(Duration::from_secs(180))
-            .build()?;
+        let key = SignedUpdate::public_key()?;
+        let client = SignedUpdate::client()?;
         self.download_and_replace(&client, key, &version, &destination)
             .await?;
         Ok(destination)
@@ -63,22 +40,9 @@ impl Update {
         let installed = executable_metadata(destination)?;
         let parent = destination.parent().context("Missing AppImage directory")?;
         let mut staged = tempfile::NamedTempFile::new_in(parent)?;
-        let mut response = client
-            .get(&self.url)
-            .send()
-            .await
-            .and_then(reqwest::Response::error_for_status)
-            .map_err(reqwest::Error::without_url)?;
-        let mut size = 0;
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(reqwest::Error::without_url)?
-        {
-            size += chunk.len() as u64;
-            ensure!(size <= MAX_APPIMAGE_BYTES, "AppImage update is too large");
-            staged.write_all(&chunk)?;
-        }
+        self.0
+            .download(client, staged.as_file_mut(), MAX_APPIMAGE_BYTES)
+            .await?;
         self.replace_download(staged, destination, &installed, key, version)
     }
 
@@ -90,15 +54,7 @@ impl Update {
         key: &str,
         version: &Version,
     ) -> Result<()> {
-        let public_key = PublicKey::decode(&decode(key)?)?;
-        let signature = Signature::decode(&decode(&self.signature)?)?;
-        verify_release(
-            staged.as_file_mut(),
-            &public_key,
-            &signature,
-            &self.name,
-            version,
-        )?;
+        self.0.verify(staged.as_file_mut(), key, version)?;
         check_header(staged.as_file_mut())?;
         staged
             .as_file()
@@ -114,53 +70,6 @@ impl Update {
             .context("Replace installed AppImage")?;
         Ok(())
     }
-}
-
-fn verify_release(
-    image: &mut fs::File,
-    public_key: &PublicKey,
-    signature: &Signature,
-    name: &str,
-    version: &Version,
-) -> Result<()> {
-    let mut verifier = public_key.verify_stream(signature)?;
-    let mut buffer = [0; 32 * 1024];
-    image.rewind()?;
-    loop {
-        let count = image.read(&mut buffer)?;
-        if count == 0 {
-            break;
-        }
-        verifier.update(&buffer[..count]);
-    }
-    verifier
-        .finalize()
-        .context("Invalid GitWave release signature")?;
-    let comment = signature.trusted_comment();
-    ensure!(
-        comment_field(comment, "file:") == Some(name),
-        "Signed file name does not match the AppImage update"
-    );
-    ensure!(
-        comment_field(comment, "version:")
-            .and_then(|value| Version::parse(value).ok())
-            .as_ref()
-            == Some(version),
-        "Signed version does not match the AppImage update"
-    );
-    Ok(())
-}
-
-fn decode(value: &str) -> Result<String> {
-    Ok(String::from_utf8(STANDARD.decode(value.trim())?)?)
-}
-
-fn comment_field<'a>(comment: &'a str, prefix: &str) -> Option<&'a str> {
-    let mut fields = comment
-        .split('\t')
-        .filter_map(|field| field.strip_prefix(prefix));
-    let value = fields.next()?;
-    fields.next().is_none().then_some(value)
 }
 
 pub(crate) fn running_path() -> Option<PathBuf> {
@@ -212,6 +121,9 @@ fn check_header(image: &mut fs::File) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::signed_update::{decode, verify_release};
+    use minisign_verify::{PublicKey, Signature};
+    use std::io::Write as _;
 
     #[test]
     fn selects_only_the_matching_gpui_appimage() {
@@ -228,10 +140,7 @@ mod tests {
         assert!(Update::from_manifest(&manifest, &version).is_none());
         let gpui = format!("gpui-linux-{arch}");
         manifest["platforms"][&gpui] = entry;
-        assert_eq!(
-            Update::from_manifest(&manifest, &version).unwrap().name,
-            name
-        );
+        assert!(Update::from_manifest(&manifest, &version).is_some());
         manifest["platforms"][&gpui]["url"] = "https://example.invalid/update.AppImage".into();
         assert!(Update::from_manifest(&manifest, &version).is_none());
     }
@@ -266,11 +175,14 @@ mod tests {
             fs::write(&destination, b"old image").unwrap();
             fs::set_permissions(&destination, fs::Permissions::from_mode(0o751)).unwrap();
             let installed = executable_metadata(&destination).unwrap();
-            let update = Update {
-                name: name.to_owned(),
-                url: String::new(),
-                signature: SIGNATURE.to_owned(),
-            };
+            let url = format!(
+                "{}/download/v{version}/{name}",
+                crate::update_check::RELEASES
+            );
+            let manifest = serde_json::json!({
+                "platforms": {"gpui-linux-x86_64": {"url": url, "signature": SIGNATURE}}
+            });
+            let update = Update::from_manifest(&manifest, &version).unwrap();
             let mut download = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
             download.write_all(b"tampered").unwrap();
             assert!(

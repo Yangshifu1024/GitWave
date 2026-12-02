@@ -37,6 +37,8 @@ mod ignore;
 mod image_diff;
 mod lfs_dialog;
 mod locale;
+#[cfg(target_os = "macos")]
+mod macos_update;
 mod merge_dialog;
 mod native_runtime;
 mod palette;
@@ -58,6 +60,8 @@ mod repository_relink;
 mod revisions;
 mod search;
 mod settings;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod signed_update;
 mod split;
 mod ssh_keys;
 mod stash_confirm;

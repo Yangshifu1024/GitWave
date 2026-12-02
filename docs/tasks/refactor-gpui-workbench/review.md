@@ -4958,3 +4958,11 @@ Apple Silicon 预览包使用 `cargo-packager 0.11.8` 创建 `.app` 和 `.dmg`�
 本地验证工作流和 Shell 语法，以及生成配置符合 `cargo-packager 0.11.8` 的配置 schema。复用的许可文件步骤生成的 Linux DEB 文档目录与旧 CI 包一致。macOS 原生打包、签名和公证结论以 CI 为准，更新与实机行为仍待验收。
 
 Linux `make check`、GPUI Clippy 和 132 项原生测试通过。
+
+## 第七百三十七步 · P3 接入 macOS 签名更新与重启
+
+macOS 发布候选增加签名 `.app.tar.gz` 和 `gpui-darwin-aarch64` 清单条目。安装前复用 Linux 的 HTTPS 下载与 GitWave 发行验签，再核对 bundle 标识、版本和已安装应用的 designated requirement。通过后用同卷的 `RENAME_SWAP` 原子替换 `.app`，从更新弹窗重启到应用包路径。原生 CI 会测试交换失败保留旧路径、成功交换两个 bundle，并检查更新归档解包后的代码签名和装订票据。
+
+本地复验正式 Linux AppImage 后生成的清单与 P2 归档一致。用临时密钥签出的 macOS 归档夹具生成了预期条目。首轮 macOS 打包正在构建，原生更新、签名产物与实机重启证据仍待验证。[首轮 macOS CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46775912322)
+
+Linux `make check`、GPUI Clippy 和 132 项原生测试通过。

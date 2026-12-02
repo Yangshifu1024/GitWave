@@ -1,4 +1,8 @@
 //! Release checks and their shared state across Settings sessions.
+#[cfg(target_os = "linux")]
+use crate::appimage_update as native_update;
+#[cfg(target_os = "macos")]
+use crate::macos_update as native_update;
 use crate::{Workbench, about, locale, native_runtime, ui};
 use anyhow::{Context as _, Result, ensure};
 use gitwave_core::{
@@ -32,8 +36,8 @@ pub(crate) enum Status {
 pub(crate) struct Release {
     pub version: Version,
     notes: Option<String>,
-    #[cfg(target_os = "linux")]
-    appimage: Option<crate::appimage_update::Update>,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    native_update: Option<native_update::Update>,
 }
 
 pub(crate) struct State {
@@ -44,13 +48,13 @@ pub(crate) struct State {
     preference_write: Option<Task<()>>,
     pub status: Status,
     prompt_pending: bool,
-    #[cfg(target_os = "linux")]
-    appimage_install: AppImageInstall,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    native_install: NativeInstall,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Default)]
-enum AppImageInstall {
+enum NativeInstall {
     #[default]
     Idle,
     Installing,
@@ -107,8 +111,8 @@ impl State {
             preference_write: None,
             status: Status::Idle,
             prompt_pending: false,
-            #[cfg(target_os = "linux")]
-            appimage_install: AppImageInstall::Idle,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            native_install: NativeInstall::Idle,
         }
     }
 
@@ -209,17 +213,17 @@ pub(crate) fn present_available(updates: &Entity<State>, window: &mut Window, cx
     updates.update(cx, |state, _| state.prompt_pending = false);
     let later_focus = cx.focus_handle();
     let view = cx.new(|_cx| {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         _cx.observe(updates, |_, _, cx| cx.notify()).detach();
         UpdatePrompt {
             release,
             later_focus: later_focus.clone(),
             opening_link: false,
             link_error: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             updates: updates.clone(),
-            #[cfg(target_os = "linux")]
-            appimage_path: crate::appimage_update::running_path(),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            install_target: native_update::running_path(),
         }
     });
     let first = Cell::new(true);
@@ -249,30 +253,31 @@ struct UpdatePrompt {
     later_focus: FocusHandle,
     opening_link: bool,
     link_error: Option<String>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     updates: Entity<State>,
-    #[cfg(target_os = "linux")]
-    appimage_path: Option<std::path::PathBuf>,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    install_target: Option<std::path::PathBuf>,
 }
 
 impl UpdatePrompt {
-    #[cfg(target_os = "linux")]
-    fn install_appimage(&mut self, cx: &mut Context<Self>) {
-        let (Some(update), Some(path)) =
-            (self.release.appimage.clone(), self.appimage_path.clone())
-        else {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn install_update(&mut self, cx: &mut Context<Self>) {
+        let (Some(update), Some(path)) = (
+            self.release.native_update.clone(),
+            self.install_target.clone(),
+        ) else {
             return;
         };
         self.link_error = None;
         let version = self.release.version.clone();
         self.updates.update(cx, |state, cx| {
             if matches!(
-                state.appimage_install,
-                AppImageInstall::Installing | AppImageInstall::Installed(_)
+                state.native_install,
+                NativeInstall::Installing | NativeInstall::Installed(_)
             ) {
                 return;
             }
-            state.appimage_install = AppImageInstall::Installing;
+            state.native_install = NativeInstall::Installing;
             cx.notify();
             cx.spawn(async move |state, cx| {
                 let result = match native_runtime::runtime() {
@@ -283,9 +288,9 @@ impl UpdatePrompt {
                     Err(error) => Err(anyhow::anyhow!("{error}")),
                 };
                 _ = state.update(cx, |state, cx| {
-                    state.appimage_install = match result {
-                        Ok(path) => AppImageInstall::Installed(path),
-                        Err(error) => AppImageInstall::Failed(format!("{error:#}")),
+                    state.native_install = match result {
+                        Ok(path) => NativeInstall::Installed(path),
+                        Err(error) => NativeInstall::Failed(format!("{error:#}")),
                     };
                     cx.notify();
                 });
@@ -296,10 +301,10 @@ impl UpdatePrompt {
 
     fn primary_action(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let text = locale::updater;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
-            let install = &self.updates.read(cx).appimage_install;
-            if let AppImageInstall::Installed(path) = install {
+            let install = &self.updates.read(cx).native_install;
+            if let NativeInstall::Installed(path) = install {
                 let path = path.clone();
                 return ui::primary(
                     cx,
@@ -309,11 +314,11 @@ impl UpdatePrompt {
                     }),
                 );
             }
-            if self.appimage_path.is_some() && self.release.appimage.is_some() {
-                let installing = matches!(install, AppImageInstall::Installing);
+            if self.install_target.is_some() && self.release.native_update.is_some() {
+                let installing = matches!(install, NativeInstall::Installing);
                 let label = if installing {
                     text("downloadingAria")
-                } else if matches!(install, AppImageInstall::Failed(_)) {
+                } else if matches!(install, NativeInstall::Failed(_)) {
                     text("actions.tryAgain")
                 } else {
                     text("actions.downloadInstall")
@@ -324,7 +329,7 @@ impl UpdatePrompt {
                         cx,
                         label,
                         !installing,
-                        cx.listener(|view, _, _, cx| view.install_appimage(cx)),
+                        cx.listener(|view, _, _, cx| view.install_update(cx)),
                     ),
                 );
             }
@@ -371,16 +376,16 @@ impl Render for UpdatePrompt {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let text = locale::updater;
         let current = about::version_label().trim_start_matches('v');
-        #[cfg(target_os = "linux")]
-        let install_feedback = match &self.updates.read(cx).appimage_install {
-            AppImageInstall::Installed(_) => Some(text("restartToApply").to_owned()),
-            AppImageInstall::Failed(error) => Some(error.clone()),
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let install_feedback = match &self.updates.read(cx).native_install {
+            NativeInstall::Installed(_) => Some(text("restartToApply").to_owned()),
+            NativeInstall::Failed(error) => Some(error.clone()),
             _ => None,
         };
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         let install_feedback = None::<String>;
         #[cfg(target_os = "linux")]
-        let show_package_note = self.appimage_path.is_none();
+        let show_package_note = self.install_target.is_none();
         #[cfg(not(target_os = "linux"))]
         let show_package_note = false;
         div()
@@ -507,8 +512,8 @@ fn compare_manifest(manifest: &[u8], installed: &Version) -> Result<Option<Relea
         .filter(|notes| !notes.is_empty())
         .map(|notes| notes[..notes.floor_char_boundary(MAX_NOTES_BYTES)].to_owned());
     Ok(Some(Release {
-        #[cfg(target_os = "linux")]
-        appimage: crate::appimage_update::Update::from_manifest(&manifest, &available),
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        native_update: native_update::Update::from_manifest(&manifest, &available),
         version: available,
         notes,
     }))
@@ -537,8 +542,8 @@ mod tests {
             Some(super::Release {
                 version: Version::parse("0.12.3").unwrap(),
                 notes: None,
-                #[cfg(target_os = "linux")]
-                appimage: None,
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
+                native_update: None,
             })
         );
     }
