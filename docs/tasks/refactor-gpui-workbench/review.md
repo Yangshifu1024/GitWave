@@ -5175,3 +5175,11 @@ Linux `make check`、原始探针配对、包内 ELF 和后端回放核对通过
 用相同二进制和夹具，从 SQLite 副本入口另做四对空缓存对照，仅给测试进程设置 `LP_NUM_THREADS=2`。进程内观测到的 `llvmpipe-*` 工作线程从 10 个减到 4 个。History 首屏中位数从 `592.70 ms` 降到 `552.00 ms`，四对完整客户区 RGB 逐像素一致。设置后的四个样本均超出 500 ms。[Mesa 工作线程样本](linux-preview-cache/result.json)
 
 Linux `make check`、二进制和夹具校验和、12 个档案回放样本及四对工作线程样本核对通过。
+
+## 第七百五十三步 · 核对 macOS 和 Windows 实机交接入口
+
+通过 GitHub Actions 元数据核对 Apple Silicon 公证 DMG、macOS 签名更新归档和 Windows x64 签名安装器。三个归档均处于有效期内。macOS 候选对应 `d97ad15a`，Windows 候选对应 `625bdecb`，三平台预览构建对应 `bb51d014`。[macOS 打包](https://github.com/Yangshifu1024/GitWave/actions/runs/46776657827) · [Windows 打包](https://github.com/Yangshifu1024/GitWave/actions/runs/46784295169) · [三平台预览](https://github.com/Yangshifu1024/GitWave/actions/runs/46790782863)
+
+交接页汇总了安装后的系统入口、独立数据目录、F1/D1/D2、发行与性能回放的结果记录方式。可先用现有签名候选做安装和启动核对。实机签名升级与回退还需第二个可安装版本，Windows CI 生成的 `0.12.3` 回放夹具留在工作流内。两平台实机结果由项目负责人录入。[实机验收入口](handoff.md#macos-和-windows-实机验收入口)
+
+Linux `make check`、交接表格、候选链接和引用文件核对通过。

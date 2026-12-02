@@ -6,9 +6,29 @@
 
 继续在 `feature/gpui-workbench` 上执行。F1 已补齐 Linux 同一检出路径的双端对照，以及 Repository → Fetch 的禁用、认证取消和重试。GPUI 跳过缺失标签并选中已有的有效仓库。Windows ssh-agent 的 UAC 流程和 macOS 系统菜单仍待实机对照。F1、D1、D2 按已验证子项核销。[最新验收记录](review.md#第六百八十六步--同一检出路径的-tauri-对照)
 
+### macOS 和 Windows 实机验收入口
+
+下载 Actions 归档并解压。使用下表的签名候选做实机回放，记录归档对应的提交。`bb51d014` 的三平台预览 CI 也已通过。[三平台预览 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46790782863)
+
+| 平台 | 签名候选及启动方式 |
+| --- | --- |
+| macOS Apple Silicon | `d97ad15a`。打开 `.dmg`，将 **GitWave GPUI Preview.app** 拖入 Applications，再从 Finder 启动。[公证 DMG](https://github.com/Yangshifu1024/GitWave/actions/runs/46776657827/artifacts/15556568595) · [签名更新归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46776657827/artifacts/15556483657) |
+| Windows x64 | `625bdecb`。运行 NSIS 安装程序，从开始菜单打开 **GitWave GPUI Preview**。[安装器与 GitWave 发行签名](https://github.com/Yangshifu1024/GitWave/actions/runs/46784295169/artifacts/15558293670) |
+
+macOS 预览库为 `~/Library/Application Support/GitWave-GPUI-Preview/state.db`。Windows 预览库为 `%LOCALAPPDATA%\GitWave-GPUI-Preview\state.db`。
+
+| 验收项 | 实机结果需要覆盖的内容 |
+| --- | --- |
+| F1 与兼容性 | 在临时仓库中对照工作区、History 和 Changes。按下节补测 macOS 系统菜单和 Windows ssh-agent 的 UAC 流程。 |
+| D1 数据迁移 | 从 Tauri v0.12.2 的测试档案取 SQLite 副本，用 Tauri 过渡构建导出旧 WebView 偏好，核对 GPUI 首次导入和重启结果。[导出与副本启动](../../../src-gpui/README.md#从-sqlite-副本启动) |
+| D2 与 P3／P4 发行 | 先核对签名包的安装、首次启动和预览档案。用两个实际版本回放覆盖安装、更新重启和回退，记录每步的版本及同一预览档案中的活动工作区。上表提供 `0.12.2` 签名候选，实机升级回退还需第二个可安装的签名版本。Windows CI 的 `0.12.3` 夹具只用于该工作流的回放。[macOS 签名与公证记录](review.md#第七百四十步--p3-macos-签名更新归档通过) · [Windows 升级回退记录](review.md#第七百四十五步--p4-windows-签名安装器候选通过) |
+| V1 性能 | 同一设备、仓库和缓存条件下对照 Tauri 与 GPUI。记录 Apple Silicon 冷启动、History 首次可交互、Diff 正文就绪、滚动和内存。[性能目标](plan.md#原型评审口径) |
+
+每项记录系统版本、架构、包的来源与版本、场景和结果。附相关截图、日志或时间数据，并标明待复测项。C1 还需处理 Linux 软件渲染的多轨冷缓存超时。[Linux 普通预览样本](linux-preview-cache/result.json)
+
 ### F1 实机回放
 
-两端都使用临时仓库和独立的应用数据。Tauri 以 v0.12.2 为基准，GPUI 记录测试提交并以 `--preview-profile` 启动。记录系统版本、每个动作的结果和相关截图。Windows 使用可还原服务初始状态的测试环境。[GPUI 启动方式](../../../src-gpui/README.md)
+两端都使用临时仓库和独立的应用数据。Tauri 以 v0.12.2 为基准，GPUI 记录测试提交。签名候选使用上表的系统启动入口，源码构建使用 `--preview-profile`。Windows 使用可还原服务初始状态的测试环境。[GPUI 启动方式](../../../src-gpui/README.md)
 
 | 平台 | 起点和动作 | 核对结果 |
 | --- | --- | --- |
