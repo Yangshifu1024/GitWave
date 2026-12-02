@@ -5147,3 +5147,15 @@ GPUI 多轨空缓存的 4 个样本为 508.3–632.4 ms，均超过 500 ms。复
 `bb51d014` 的 Ubuntu、macOS 和 Windows 预览 CI 同轮通过。Ubuntu release DEB 构建与上传成功。AppImage 构建后成功在 X11 启动，隔离预览数据库通过 SQLite `quick_check`，随后上传。GitHub 归档 SHA-256 分别为 `e4bdcaa6b7d4ec5fa08db4cd8016d36880b1b129278a01be0b0f854c898fa56a` 和 `cb9427481387e63e19741f9bb94f739a18dea669924a74b3dc59a13ca49f1b35`。[三平台 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46790782863) · [DEB 归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46790782863/artifacts/15560798122) · [AppImage 归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46790782863/artifacts/15562305714)
 
 Linux `make check`、Python 脚本语法、夹具拓扑和原始样本核对通过。
+
+## 第七百五十一步 · V1 Linux 首帧资源回收与安装包复核
+
+用 `bb51d014` release 和同一 10,000 条多轨提交夹具，在 Linux X11 软件 Vulkan 上用 GDB 采样。空缓存首帧的 WGPU 核心队列提交包含 `392.40 ms` 的提交后清理，复用缓存时同一清理为 `21.20 ms`。底层 Vulkan 提交、获取 fence 值和交换链操作均在清理区间之外或明显更短。[分段探针](linux-vulkan-cleanup/result.json)
+
+下一轮分段探针将冷缓存开销缩到 `EncoderInFlight` 的资源释放，最长一次为 `425.02 ms`，复用缓存时最长为 `20.58 ms`。该次冷缓存调用内，重置 Vulkan 命令缓冲区和归还命令编码器分别约 `0.52 ms` 和 `0.68 ms`。这些数值包含探针开销，定位到 WGPU 提交后的资源回收区间。[资源释放探针](linux-vulkan-cleanup/result.json)
+
+用同一份 release 二进制本地重打 Ubuntu amd64 DEB 和 AppImage。AppImage 构建工具与公钥散列匹配预览工作流，已验证上游 Type 2 runtime 的分离签名。两种包内的 ELF 与执行项目同一 `strip --strip-debug` 步骤后的 release 二进制逐字节一致。实际 AppImage 与 DEB 桌面命令均在独立 X11 中启动并通过 SQLite `quick_check`，稳定版目录保持缺席。[本地包校验和](linux-vulkan-cleanup/result.json) · [同一源码的三平台 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46790782863)
+
+仅在测试进程中屏蔽 Vulkan ICD，验证同一 release 可回退到软件 OpenGL。确认探针观察到 16 次 GLES HAL 提交。使用空着色器缓存对照四对未挂调试器的样本，软件 Vulkan 首屏中位数为 `554.45 ms`，软件 OpenGL 为 `547.20 ms`，四对完整客户区像素一致。两种后端在该环境均有多轨冷缓存超时，保留 GPUI 的默认后端选择。[后端对照](linux-vulkan-cleanup/result.json)
+
+Linux `make check`、原始探针配对、包内 ELF 和后端回放核对通过。
