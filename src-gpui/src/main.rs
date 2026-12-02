@@ -1134,7 +1134,10 @@ fn register_window_action<A: Action>(
 fn main() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
     let target = args.next();
-    #[cfg(all(target_os = "macos", feature = "macos-preview-bundle"))]
+    #[cfg(any(
+        all(target_os = "macos", feature = "macos-preview-bundle"),
+        all(target_os = "windows", feature = "windows-preview-bundle")
+    ))]
     let target = target.or_else(|| Some("--preview-profile".into()));
     let target =
         target.context("Usage: gitwave-gpui <path-to-copied-state.db> | --preview-profile")?;

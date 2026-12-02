@@ -34,6 +34,22 @@ bash src-gpui/packaging/build-macos.sh \
 
 从 Finder 打开 **GitWave GPUI Preview.app** 会使用独立预览档案。`GPUI macOS packaging` 工作流提供签名公证后的 `.app.zip` 和 `.dmg` 候选。本地命令可用于构建开发包。
 
+### Windows x64 预览安装包
+
+在安装 Visual Studio C++ Build Tools 和 Windows SDK 的 Windows x64 构建机上，从仓库根目录用 PowerShell 7 运行：
+
+```powershell
+rustup target add x86_64-pc-windows-msvc --toolchain stable
+cargo +stable install cargo-packager --version 0.11.8 --locked
+cargo +stable build --release --locked --manifest-path src-gpui/Cargo.toml `
+  --target x86_64-pc-windows-msvc --features windows-preview-bundle
+./src-gpui/packaging/build-windows.ps1 `
+  -Binary src-gpui/target/x86_64-pc-windows-msvc/release/gitwave-gpui.exe `
+  -OutputDirectory src-gpui/target/package
+```
+
+安装后从开始菜单打开 **GitWave GPUI Preview**。预览数据库位于 `%LOCALAPPDATA%\GitWave-GPUI-Preview\state.db`。`GPUI Windows packaging` 工作流上传 NSIS 安装器和 GitWave 发行签名。
+
 ### Debian / Ubuntu 预览包
 
 GPUI preview 工作流的 Linux 构建提供 `gitwave-gpui-preview-deb` 产物。安装后在应用菜单选择 **GitWave GPUI Preview**，桌面入口会使用上面的独立预览档案。

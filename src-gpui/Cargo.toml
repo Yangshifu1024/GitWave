@@ -8,6 +8,7 @@ license = "MIT"
 
 [features]
 macos-preview-bundle = []
+windows-preview-bundle = []
 
 [patch.crates-io]
 libgit2-sys = { path = "../src-tauri/vendor/libgit2-sys" }

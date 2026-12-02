@@ -5003,3 +5003,11 @@ Linux `make check` 通过。
 P3 候选验收通过，进入 P4。macOS 的实机安装、更新重启和兼容核对由项目负责人最后执行。
 
 Linux `make check` 通过。
+
+## 第七百四十一步 · P4 建立 Windows x64 NSIS 候选
+
+使用 `cargo-packager 0.11.8` 生成 Windows x64 每用户 NSIS 安装器。预览包使用独立产品名、开始菜单入口、注册表项和数据目录。CI 将回放静默安装、开始菜单入口、预览数据库初始化和卸载，检查卸载后保留数据，并用 GitWave 发行密钥签名通过回放的安装器。签名和 `gpui-windows-x86_64` 清单作为 Actions 产物上传。[打包说明](../../../src-gpui/README.md) · [工作流](../../../.github/workflows/gpui-windows-package.yml)
+
+复验了已发布的 Tauri `0.12.2` NSIS 安装器。发行独立签名有效，绑定文件名与版本，PE 证书表为空。GPUI 候选沿用这一签名方式。本地 PowerShell 和工作流语法、NSIS 配置 schema 及签名清单夹具通过。Windows 原生打包、安装、签名，以及升级回退待后续验收。[稳定版基准](https://github.com/Yangshifu1024/GitWave/releases/tag/v0.12.2)
+
+Linux `make check`、GPUI Clippy 和 132 项原生测试通过。

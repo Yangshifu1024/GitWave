@@ -1,0 +1,154 @@
+name: GPUI Windows packaging
+
+on:
+  push:
+    branches: [feature/gpui-workbench]
+    paths:
+      - ".github/workflows/gpui-windows-package.yml"
+      - "src-gpui/packaging/build-windows.ps1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.repository == 'Yangshifu1024/GitWave' && github.ref_name == 'feature/gpui-workbench'
+    runs-on: windows-latest
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: src-gpui
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-gpui -> target
+      - name: Build the x64 preview executable
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc --features windows-preview-bundle
+      - name: Install cargo-packager
+        run: cargo install cargo-packager --version 0.11.8 --locked
+      - name: Build the NSIS installer
+        run: ./packaging/build-windows.ps1 -Binary target/x86_64-pc-windows-msvc/release/gitwave-gpui.exe -OutputDirectory target/package
+      - name: Verify install, preview startup, and uninstall
+        run: |
+          $installer = Get-ChildItem target/package -Filter '*-setup.exe' -File
+          $installDirectory = Join-Path $env:LOCALAPPDATA 'GitWave GPUI Preview'
+          $executable = Join-Path $installDirectory 'gitwave-gpui.exe'
+          $uninstaller = Join-Path $installDirectory 'uninstall.exe'
+          $registration = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GitWave GPUI Preview'
+          $previewDatabase = Join-Path $env:LOCALAPPDATA 'GitWave-GPUI-Preview\state.db'
+          $stableDatabase = Join-Path $env:APPDATA 'GitWave\state.db'
+          if ((Test-Path $installDirectory) -or (Test-Path $previewDatabase) -or (Test-Path $stableDatabase)) {
+            throw 'The installation replay needs a clean runner profile.'
+          }
+
+          $install = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -PassThru -Wait
+          if ($install.ExitCode -ne 0) { throw "NSIS installation exited with $($install.ExitCode)" }
+          if (-not (Test-Path $executable -PathType Leaf)) { throw 'Installed binary is missing' }
+          $built = 'target/x86_64-pc-windows-msvc/release/gitwave-gpui.exe'
+          if ((Get-FileHash $executable).Hash -ne (Get-FileHash $built).Hash) { throw 'Installed binary differs from the release build' }
+          $version = (Get-Content -Raw ../src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          if ((Get-ItemProperty $registration).DisplayVersion -ne $version) { throw 'Unexpected installed version' }
+          if ((Get-FileHash ../LICENSE).Hash -ne (Get-FileHash (Join-Path $installDirectory 'licenses\copyright')).Hash) {
+            throw 'The installed license differs from the source license'
+          }
+
+          $startMenu = [Environment]::GetFolderPath('Programs')
+          $shortcut = @(Get-ChildItem -LiteralPath $startMenu -Recurse -Filter 'GitWave GPUI Preview.lnk')
+          if ($shortcut.Count -ne 1) { throw 'Expected one preview Start Menu shortcut' }
+          $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut[0].FullName)
+          if ($link.TargetPath -ne $executable -or $link.Arguments) { throw 'Unexpected preview shortcut target' }
+
+          $app = Start-Process -FilePath $executable -PassThru
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(30)
+            while (-not (Test-Path $previewDatabase) -and [DateTime]::UtcNow -lt $deadline) {
+              if ($app.HasExited) { throw "Preview exited before initializing its profile: $($app.ExitCode)" }
+              Start-Sleep -Milliseconds 250
+            }
+            if (-not (Test-Path $previewDatabase -PathType Leaf)) { throw 'Preview SQLite profile was not created' }
+            $probe = @'
+          import sqlite3, sys, time
+          from pathlib import Path
+
+          database = Path(sys.argv[1]).as_uri() + "?mode=ro"
+          with sqlite3.connect(database, uri=True) as db:
+              for _ in range(20):
+                  if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspaces'").fetchone():
+                      break
+                  time.sleep(0.25)
+              else:
+                  raise RuntimeError("Preview database migrations did not complete")
+              assert db.execute("PRAGMA quick_check").fetchone() == ("ok",)
+          '@
+            $probe | python - $previewDatabase
+            if ($LASTEXITCODE -ne 0) { throw 'Preview database integrity check failed' }
+          } finally {
+            if (-not $app.HasExited) { Stop-Process -Id $app.Id; $app.WaitForExit() }
+          }
+          if (Test-Path $stableDatabase) { throw 'The preview opened the stable profile' }
+
+          $remove = Start-Process -FilePath $uninstaller -ArgumentList '/S' -PassThru -Wait
+          if ($remove.ExitCode -ne 0) { throw "NSIS uninstall exited with $($remove.ExitCode)" }
+          if ((Test-Path $executable) -or (Test-Path $registration) -or (Test-Path $shortcut[0].FullName)) {
+            throw 'NSIS uninstall left installer-owned entries'
+          }
+          if (-not (Test-Path $previewDatabase -PathType Leaf)) { throw 'Uninstall removed the preview database' }
+          Get-FileHash $installer.FullName
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gitwave-gpui-preview-windows-nsis-input
+          path: src-gpui/target/package/*-setup.exe
+          if-no-files-found: error
+          compression-level: 0
+
+  sign:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: gitwave-gpui-preview-windows-nsis-input
+          path: candidate
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install release signing tooling
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          sudo apt-get update
+          sudo apt-get install -y minisign
+      - name: Sign the verified NSIS installer
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          test -n "$TAURI_SIGNING_PRIVATE_KEY"
+          version=$(jq -er '.version' src-tauri/tauri.conf.json)
+          pnpm exec tauri signer sign --app-version "$version" candidate/*-setup.exe
+      - name: Verify the release signature and manifest
+        run: bash src-gpui/packaging/release-update-manifest.sh candidate/*-setup.exe > candidate/gpui-release-platforms.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gitwave-gpui-preview-windows-nsis
+          path: candidate/
+          if-no-files-found: error
+          compression-level: 0
