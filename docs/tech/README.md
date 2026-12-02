@@ -43,9 +43,9 @@ docs/tech/
 
 | 分类 | 文档 | 内容 |
 |---|---|---|
-| tech-selection | [tech-selection/00-overview.md](./tech-selection/00-overview.md) | 桌面框架 / 前端栈 / Git 后端 / 存储 / AI 集成的选型与理由 |
-| architecture | [architecture/00-overview.md](./architecture/00-overview.md) | 进程拓扑、DDD 分层、IPC 边界、性能热点、多 Workspace 并行 |
-| decisions | [decisions/00-overview.md](./decisions/00-overview.md) | ADR 汇总（框架 / Workspace / 凭证 / AI 双轨 / HeroUI / i18n） |
+| tech-selection | [tech-selection/00-overview.md](./tech-selection/00-overview.md) | 原生框架 / Git 后端 / 存储 / AI 集成与历史选型 |
+| architecture | [architecture/00-overview.md](./architecture/00-overview.md) | GPUI 工作台、Rust 核心、数据档案与历史架构 |
+| decisions | [decisions/00-overview.md](./decisions/00-overview.md) | ADR 汇总与各项决策状态 |
 | decisions | [ADR 0007](./decisions/0007-squash-merge.md) | 仓库 PR 的 squash 合并策略与 GitHub 设置 |
 | engineering | [engineering/00-overview.md](./engineering/00-overview.md) | 代码风格 / 测试策略 / 错误与日志 / CI/CD / 安全 |
 | planning | [planning/roadmap-v0.2.md](./planning/roadmap-v0.2.md) | v0.2 开发计划（**已执行**；文内「现状」是开工前快照） |

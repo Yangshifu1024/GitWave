@@ -25,9 +25,7 @@ git2 = { version = "0.21", features = ["https", "vendored-libgit2", "ssh", "vend
 linker_messages = "allow"
 
 [features]
-macos-preview-bundle = []
 stable-bundle = []
-windows-preview-bundle = []
 
 [patch.crates-io]
 libgit2-sys = { path = "vendor/libgit2-sys" }
@@ -38,7 +36,6 @@ gitwave-core = { path = "crates/gitwave-core" }
 anyhow = "1"
 chrono = "0.4"
 dirs = "7"
-icu_calendar = { version = "2.4", default-features = false }
 icu_collator = "2.4"
 icu_datetime = "2.4"
 icu_locale = "2.4"
@@ -54,7 +51,6 @@ sys-locale = "0.3"
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
 unicode-bidi = "0.3"
-writeable = "0.6"
 rusqlite = { version = "0.40", features = ["bundled"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]

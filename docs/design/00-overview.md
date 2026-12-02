@@ -1,5 +1,11 @@
 # GitWave · UI/UX 设计总览
 
+## 当前工作台
+
+GitWave 使用 GPUI Kit 构建原生窗口。侧栏负责切换工作区和仓库，并提供 History 与 Changes 的入口。分支图、文件列表和 Diff 随当前仓库更新，命令面板通过可配置的快捷键打开。当前侧栏见 [v1.1.0 实现说明](../tasks/feat-workbench-sidebar/plan.md)，运行及验证命令见[原生构建说明](../native-build.md)。
+
+## WebView 版本设计记录
+
 > 2026-10-15：用户接受 [Tide Workbench](./09-workbench-redesign.md) 第一阶段。当前分支的主布局改为 History / Changes 双工作区，详见该文档开头的已实施范围；其余章节仍是后续提案。下方三纵栏说明保留为发布版本的历史规范。
 
 > v0.10.3（2026-10-14）修订：历史优先界面已随 v0.10.3 交付，当前规格以 [08-history-first.md](./08-history-first.md) 为准。侧栏默认 240px、健康摘要默认收起、分支图预览有界、操作状态移至底栏。下方历史排期与已发布版本说明保留。

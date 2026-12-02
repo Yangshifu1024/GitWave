@@ -37,7 +37,7 @@ cargo +stable run --locked -- --stable-profile
 rustup target add aarch64-apple-darwin --toolchain stable
 cargo +stable install cargo-packager --version 0.11.8 --locked
 cargo +stable build --release --locked \
-  --target aarch64-apple-darwin --features macos-preview-bundle
+  --target aarch64-apple-darwin
 bash packaging/build-macos.sh \
   target/aarch64-apple-darwin/release/gitwave-gpui target/package
 ```
@@ -61,7 +61,7 @@ bash packaging/build-macos.sh --stable \
 rustup target add x86_64-pc-windows-msvc --toolchain stable
 cargo +stable install cargo-packager --version 0.11.8 --locked
 cargo +stable build --release --locked `
-  --target x86_64-pc-windows-msvc --features windows-preview-bundle
+  --target x86_64-pc-windows-msvc
 ./packaging/build-windows.ps1 `
   -Binary target/x86_64-pc-windows-msvc/release/gitwave-gpui.exe `
   -OutputDirectory target/package
@@ -141,7 +141,7 @@ cargo +stable run --locked -- /path/to/replay.db
 
 要迁移旧 WebView 的界面偏好，先在同一系统账号下启动含导出功能的 Tauri 过渡构建，再启动 GPUI。过渡构建启动时按允许列表写入 `GitWave-GPUI-Preview/webview-preferences.json`。GPUI 首次读到导出时会补齐缺失项，之后保留已在 GPUI 保存的选择。已发布的 Tauri v0.12.2 需要通过归档提交中的过渡构建导出。当前 GPUI 仍会读取导出文件。[过渡构建源码](https://github.com/Yangshifu1024/GitWave/tree/f22a285a640b3a3b56e0e2572126a8188c387b45)
 
-打开仓库后，侧栏的 Repo health 可用鼠标、Enter 或 Space 展开，查看当前仓库的未推送提交、冲突残留、变更文件、陈旧分支、大文件、分支和标签数量。底栏显示当前分支，Operation history 可打开本次会话的操作记录。
+底栏显示当前分支。通过 Operation history 可打开本次会话的操作记录。
 
 Changes 的提交编辑区支持多行消息、Commit 类型和拖动分隔条。草稿在当前会话按仓库保留。暂存文件并输入消息后，可点击 Commit 或在编辑器内按 Ctrl+Enter 或 Cmd+Enter。提交失败时可继续编辑草稿，提交成功后可以在 History 定位新提交。
 
@@ -157,15 +157,15 @@ Changes 的 Edit .gitignore 打开当前仓库的规则编辑器。右下角可�
 
 发生文本合并冲突时，从顶部 Resolve 或 Changes 的 Resolve conflicts 打开冲突工作区。选择文件后可查看双方和共同祖先，使用一方文本或手动编辑。Mark resolved 更新当前文件并暂存。Abort merge 通过系统 Git 中止当前合并，保留无关的本地修改。
 
-顶部工作区选择器列出所有 Workspace，并用勾标记当前项。鼠标或键盘可打开菜单，方向键移动焦点，输入名称前缀可定位，Enter 确认，Esc 返回触发按钮。
+侧栏顶部的工作区选择器列出所有 Workspace，并用勾标记当前项。鼠标或键盘可打开菜单，方向键移动焦点，输入名称前缀可定位，Enter 确认，Esc 返回触发按钮。
 
 选中工作区后，Workspace → AI 直接打开该工作区的 AI provider 设置。
 
 首次使用预览时，工作区选择器从未选中状态开始。即使数据库中已有 Workspace，也会先显示选择指引，可收起或调整侧栏，并打开本次会话的操作记录。
 
-工作区中没有仓库或所有路径均缺失时，工作台显示仓库选择指引。Branches 和 Recovery 可分别展开；失效标签带琥珀色圆点，可获得焦点。使用方向键或 Home / End 浏览仓库标签时，可用仓库会随焦点切换。标签超出窗口宽度时，可在标签栏滚动，或点击两端的箭头按可见宽度的 80% 翻动。
+工作区中没有仓库或所有路径均缺失时，工作台显示仓库选择指引。可在侧栏的仓库列表用方向键或 Home / End 浏览，列表会滚动到当前仓库。使用可写档案时，可通过仓库行的菜单修复失效路径。
 
-预览以 SQLite 只读模式打开传入的文件。选过工作区后，重启会恢复上次的工作区和仓库；上次的仓库无法打开时，会选该工作区中第一个仍能打开的仓库。工作区与仓库 ID 保存在独立的预览配置库，历史列表中的提交、文件和滚动位置保留在当前进程中。点击仓库标签、commit、文件树和 diff 模式按钮可走完整条读取路径。工作台的 5px 分隔条支持鼠标拖动、双击复位、Tab 聚焦、方向键和 Shift + 方向键调节，Home 恢复默认，End 调到上限。比例保存在用户配置目录下独立的 `GitWave-GPUI-Preview/layout.db`，切库与重启都会恢复。每个仓库保留自己的模式、提交、工作区文件和 diff 选择。在 History 中可用 Tab 聚焦提交，Enter 选行，Space 与 Shift+Space 分别向下和向上翻页。HEAD 标记会随仓库刷新，可与查看中的另一条提交同时显示。同一提交上的同名本地与远端分支会合成同步徽标，点击 +N 可查看该行的全部标签和分支。可用 Search commits 按提交消息、作者和 SHA 搜索，继续加载较早的匹配项，并跳到对应提交。可在 History 设置比较基点、比较两个提交或查看选中文件的第一父提交历史，点击历史记录会在图中定位。Changes 对当前仓库每两秒刷新，支持方向键、Home / End、Ctrl 或 Command 多选、Shift 范围选择和 Focus diff。
+预览以 SQLite 只读模式打开传入的文件。选过工作区后，重启会恢复上次的工作区和仓库；上次的仓库无法打开时，会选该工作区中第一个仍能打开的仓库。工作区与仓库 ID 保存在独立的预览配置库，历史列表中的提交、文件和滚动位置保留在当前进程中。点击侧栏仓库行、commit、文件树和 diff 模式按钮可走完整条读取路径。工作台的 5px 分隔条支持鼠标拖动、双击复位、Tab 聚焦、方向键和 Shift + 方向键调节，Home 恢复默认，End 调到上限。比例保存在用户配置目录下独立的 `GitWave-GPUI-Preview/layout.db`，切库与重启都会恢复。每个仓库保留自己的模式、提交、工作区文件和 diff 选择。在 History 中可用 Tab 聚焦提交，Enter 选行，Space 与 Shift+Space 分别向下和向上翻页。HEAD 标记会随仓库刷新，可与查看中的另一条提交同时显示。同一提交上的同名本地与远端分支会合成同步徽标，点击 +N 可查看该行的全部标签和分支。可用 Search commits 按提交消息、作者和 SHA 搜索，继续加载较早的匹配项，并跳到对应提交。可在 History 设置比较基点、比较两个提交或查看选中文件的第一父提交历史，点击历史记录会在图中定位。Changes 对当前仓库每两秒刷新，支持方向键、Home / End、Ctrl 或 Command 多选、Shift 范围选择和 Focus diff。
 
 ## 验证
 
@@ -180,8 +180,6 @@ cargo +stable build --locked
 
 三端界面与交互按迁移方案逐项验收。各步骤的回放结果与剩余差异记录在交付报告中。[迁移计划](tasks/refactor-gpui-workbench/plan.md) · [交付报告](tasks/refactor-gpui-workbench/review.md)
 
-History 按系统时区取日，再按区域选择历法和数字系统。公历和波斯历的年月日顺序、补零、纪元文字来自 Linux 基准 WebKitGTK（JavaScriptCore 2.54.3），包括显式指定 ISO 或波斯历的情况。原生构建直接读取约 8 KiB 的已提交数据。更新规则时，在装有基准 JavaScriptCore 的 Linux 环境运行下列命令，参数为本地 CLDR 语言标签清单。[CLDR 49.0.0 标签清单](https://raw.githubusercontent.com/unicode-org/cldr-json/49.0.0/cldr-json/cldr-core/availableLocales.json) · [数据授权](../assets/history-dates/LICENSE)
+History 按系统时区计算日期，使用 ICU4X 按系统地区格式化日期和时间。
 
-```sh
-python assets/history-dates/generate.py /path/to/availableLocales.json
-```
+原生安装包使用同一份[授权声明](../packaging/LICENSES.txt)。macOS 和 Windows 的文件名为 `LICENSES.txt`，Linux 沿用包文档中的 `copyright` 文件名。更新随包组件时，同步核对其中的对应声明。

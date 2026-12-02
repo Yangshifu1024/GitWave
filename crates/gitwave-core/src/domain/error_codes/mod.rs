@@ -6,7 +6,6 @@
 //! the frontend translates them and falls back to the English `message`
 //! field when a code is missing. Reference as `codes::<area>::<CONST>`.
 
-pub mod cmds;
 pub mod git;
 pub mod infra;
 pub mod usecases;

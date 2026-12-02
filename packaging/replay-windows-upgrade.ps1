@@ -15,13 +15,14 @@ $upgradeVersion = "$($baselineVersion.Major).$($baselineVersion.Minor).$($baseli
 $first = (Get-Item -LiteralPath $BaselineInstaller).FullName
 $binaryHash = (Get-FileHash -LiteralPath $Binary).Hash
 $baselineHash = (Get-FileHash -LiteralPath $first).Hash
-$feature = if ($Stable) { 'stable-bundle' } else { 'windows-preview-bundle' }
+$bundleArgs = @()
+if ($Stable) { $bundleArgs = @('--features', 'stable-bundle') }
 
 try {
     $config.version = $upgradeVersion
     [IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 32))
     cargo build --release --locked --manifest-path (Join-Path $repo 'Cargo.toml') `
-        --target x86_64-pc-windows-msvc --features $feature
+        --target x86_64-pc-windows-msvc @bundleArgs
     if ($LASTEXITCODE -ne 0) { throw 'The upgrade fixture could not be built' }
     $updatedBinaryHash = (Get-FileHash -LiteralPath $Binary).Hash
     if ($updatedBinaryHash -eq $binaryHash) { throw 'The two binaries must differ' }
@@ -103,8 +104,25 @@ function Install-Candidate([string] $Installer, [string] $Version, [string] $Exp
 Confirm-Profile -Mode seed
 try {
     Install-Candidate -Installer $first -Version ($baselineVersion.ToString()) -ExpectedHash $binaryHash
+    $legacyNotices = New-Item -ItemType Directory -Path (Join-Path $installDirectory 'licenses')
+    $legacyNotice = Join-Path $legacyNotices.FullName 'copyright'
+    Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination $legacyNotice
     Install-Candidate -Installer (Get-Item -LiteralPath $second).FullName -Version $upgradeVersion -ExpectedHash $updatedBinaryHash
+    if (Test-Path $legacyNotices.FullName) { throw 'Upgrade left the legacy license directory' }
+    $notices = Join-Path $installDirectory 'LICENSES.txt'
+    if ((Get-FileHash $notices).Hash -ne (Get-FileHash (Join-Path $PSScriptRoot 'LICENSES.txt')).Hash) {
+        throw 'Upgrade installed different license notices'
+    }
+    New-Item -ItemType Directory -Path $legacyNotices.FullName | Out-Null
+    Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination $legacyNotice
+    $userFile = Join-Path $legacyNotices.FullName 'notes.txt'
+    Set-Content -LiteralPath $userFile -Value 'User-owned file'
     Install-Candidate -Installer $first -Version ($baselineVersion.ToString()) -ExpectedHash $binaryHash
+    if ((Test-Path $legacyNotice) -or (Get-Content -LiteralPath $userFile) -ne 'User-owned file') {
+        throw 'Rollback did not preserve the user-owned file while removing the legacy notice'
+    }
+    Remove-Item -LiteralPath $userFile
+    Remove-Item -LiteralPath $legacyNotices.FullName
 } finally {
     if (Test-Path $uninstaller -PathType Leaf) {
         $process = Start-Process -FilePath $uninstaller -ArgumentList '/S' -PassThru -Wait

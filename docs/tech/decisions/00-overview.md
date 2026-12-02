@@ -2,16 +2,16 @@
 
 > 项目级架构决策汇总。每项决策遵循 **上下文 / 备选 / 决策 / 后果** 四段式。
 
-## 当前决策
+## 决策索引
 
 | 编号 | 主题 | 状态 |
 |---|---|---|
-| 0001 | 框架选型：Tauri 2 + Rust core | 已采纳 |
+| 0001 | 框架选型：Tauri 2 + Rust core | 已由 [GPUI 原生实现](../tech-selection/00-overview.md#当前选型)取代 |
 | 0002 | Workspace 抽象：无 FS 实体 | 已采纳 |
 | 0003 | 凭证策略：混合（Keychain + git helper） | 已采纳 |
 | 0004 | AI 双轨：写 = 确定性，建议 = AI | 已采纳 |
-| 0005 | 前端 UI 库栈：Tailwind v4 + HeroUI v3 + Lucide（原 Radix，见修订） | 已采纳 |
-| 0006 | i18n 架构：react-i18next + 错误 key 化 | 已采纳 |
+| 0005 | 前端 UI 库栈：Tailwind v4 + HeroUI v3 + Lucide（原 Radix，见修订） | 已由 [GPUI 原生实现](../tech-selection/00-overview.md#当前选型)取代 |
+| 0006 | i18n 架构：react-i18next + 错误 key 化 | 已由 [GPUI 原生实现](../tech-selection/00-overview.md#当前选型)取代 |
 | 0007 | [仓库 PR 统一使用 Squash and merge](./0007-squash-merge.md) | 已采纳 |
 
 ---

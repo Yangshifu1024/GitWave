@@ -71,6 +71,13 @@ jobs:
           xvfb-run -a python3 ./packaging/smoke-appimage.py --stable "$package_roots/deb/usr/bin/gitwave"
           rpm2cpio target/package/stable/*.rpm | (cd "$package_roots/rpm" && cpio -idm --quiet)
           xvfb-run -a python3 ./packaging/smoke-appimage.py --stable "$package_roots/rpm/usr/bin/gitwave"
+          appimage=$(realpath target/package/stable/*.AppImage)
+          (cd "$package_roots" && "$appimage" --appimage-extract 'usr/share/doc/git-wave/*')
+          for root in "$package_roots/"{deb,rpm,squashfs-root}; do
+            notices="$root/usr/share/doc/git-wave"
+            cmp packaging/LICENSES.txt "$notices/copyright"
+            test "$(find "$notices" -maxdepth 1 -type f | wc -l)" -eq 1
+          done
       - name: Upload Linux stable-profile candidates
         uses: actions/upload-artifact@v4
         with:

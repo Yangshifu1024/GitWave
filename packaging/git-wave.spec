@@ -22,4 +22,5 @@ cp -a "$GITWAVE_RPM_PAYLOAD/." "%{buildroot}/"
 /usr/lib/gitwave/gitwave-gpui
 /usr/share/applications/GitWave.desktop
 /usr/share/icons/hicolor/128x128/apps/gitwave.png
-%license /usr/share/doc/git-wave
+%dir /usr/share/doc/git-wave
+%license /usr/share/doc/git-wave/copyright

@@ -28,11 +28,7 @@
 
 ## Verification done
 
-<!-- [ [ ] `pre-commit run --all-files` passes
-     [ ] CI green (lint / test / build)
-     [ ] Manually exercised the user scenario ] -->
-
-- [ ] `pre-commit run --all-files` passes locally
+- [ ] `make check` passes locally
 - [ ] CI green on the PR
 - [ ] Manual smoke of the affected scenario
 

@@ -9,8 +9,7 @@ GPUI Clone explicitly selects `RemoteRedirect::None`. GitWave's patch checks the
 effective HTTP URL after `insteadOf` resolution in `src/libgit2/clone.c` and
 checks redirect destinations in both HTTP transports before replay. The shared
 URL comparison uses scheme, host and effective port. Same-origin path
-redirects remain available. The application uses the same source in both Cargo
-workspaces. Callers using the default redirect policy keep its behavior.
+redirects remain available. The native Cargo workspace uses this patched source. Callers using the default redirect policy keep its behavior.
 Core requires the patched dependency at compile time. The build script rejects
 `LIBGIT2_NO_VENDOR` for vendored application builds.
 

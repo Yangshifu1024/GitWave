@@ -81,7 +81,8 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$plist")" = "$APP_EXECUTABLE"
           version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$plist")
           test "$version" = "$(jq -er '.version' release.json)"
-          cmp LICENSE "$app/Contents/Resources/licenses/copyright"
+          cmp packaging/LICENSES.txt "$app/Contents/Resources/LICENSES.txt"
+          test ! -e "$app/Contents/Resources/licenses"
           codesign --verify --deep --strict --verbose=2 "$app"
           xcrun stapler validate "$app"
           spctl --assess --type execute --verbose=2 "$app"

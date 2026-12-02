@@ -1,6 +1,21 @@
 # GitWave · 技术选型
 
-> **v0.9.3 历史记录**。当前桌面应用使用 GPUI Kit，构建和运行步骤见 [原生构建说明](../../native-build.md)。详细 ADR 见 `docs/tech/decisions/`。
+## 当前选型
+
+| 领域 | 实现 |
+|---|---|
+| 桌面界面 | GPUI Kit 与 Rust，界面布局和主题由工作台维护 |
+| Git | git2-rs 及带 Clone 来源校验补丁的 libgit2 |
+| 存储 | rusqlite 与内置 SQLite，界面偏好使用独立数据库 |
+| AI 与凭证 | Core 的 provider 接口、平台凭证库与 Git credential helper |
+| 本地化 | 内置中英文 JSON 文案和 ICU4X 日期格式化 |
+| 开发与发行 | Cargo、rustfmt、Clippy，tag 触发各平台原生打包与签名 |
+
+依赖版本由 [Cargo.toml](../../../Cargo.toml) 与 Cargo.lock 记录。构建和运行步骤见[原生构建说明](../../native-build.md)。
+
+## v0.9.3 历史选型
+
+以下章节记录 Tauri 和 WebView 版本的选型。详细 ADR 见 `docs/tech/decisions/`。
 
 ## 摘要
 

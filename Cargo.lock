@@ -2166,7 +2166,6 @@ dependencies = [
  "embed-resource",
  "gitwave-core",
  "gpui-kit",
- "icu_calendar",
  "icu_collator",
  "icu_datetime",
  "icu_locale",
@@ -2186,7 +2185,6 @@ dependencies = [
  "tokio",
  "unicode-bidi",
  "windows-sys 0.61.2",
- "writeable",
 ]
 
 [[package]]

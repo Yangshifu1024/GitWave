@@ -40,23 +40,29 @@ try {
         $executable = Get-Item -LiteralPath $stableExecutable
     }
 
-    $licenses = [ordered]@{
-        'copyright' = 'LICENSE'
-        'Roboto-Mono-OFL.txt' = 'assets/roboto-mono/OFL.txt'
-        'CLDR-LICENSE.txt' = 'assets/history-dates/LICENSE'
-        'libgit2-COPYING.txt' = 'vendor/libgit2-sys/libgit2/COPYING'
-        'libgit2-APACHE.txt' = 'vendor/libgit2-sys/LICENSE-APACHE'
-        'libgit2-MIT.txt' = 'vendor/libgit2-sys/LICENSE-MIT'
-        'llhttp-MIT.txt' = 'vendor/libgit2-sys/libgit2/deps/llhttp/LICENSE-MIT'
-    }
-    $resources = @(
-        foreach ($license in $licenses.GetEnumerator()) {
-            @{ src = (Join-Path $repo $license.Value); target = "licenses/$($license.Key)" }
-        }
-        foreach ($license in Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'licenses') -Filter '*.txt') {
-            @{ src = $license.FullName; target = "licenses/$($license.Name)" }
-        }
-    )
+    $notices = Join-Path $PSScriptRoot 'LICENSES.txt'
+    $cleanupLegacyNotices = @'
+Section -RemoveLegacyNotices
+  IfFileExists "$INSTDIR\licenses\*.*" 0 cleanup_done
+  SetOutPath "$INSTDIR"
+  ClearErrors
+  File /oname=LICENSES.txt "{0}"
+  IfErrors cleanup_done
+  Delete "$INSTDIR\licenses\copyright"
+  Delete "$INSTDIR\licenses\CLDR-LICENSE.txt"
+  Delete "$INSTDIR\licenses\GPUI-fast-APACHE.txt"
+  Delete "$INSTDIR\licenses\GPUI-Kit-LUCIDE.txt"
+  Delete "$INSTDIR\licenses\libgit2-APACHE.txt"
+  Delete "$INSTDIR\licenses\libgit2-COPYING.txt"
+  Delete "$INSTDIR\licenses\libgit2-MIT.txt"
+  Delete "$INSTDIR\licenses\llhttp-MIT.txt"
+  Delete "$INSTDIR\licenses\Roboto-Mono-OFL.txt"
+  RMDir "$INSTDIR\licenses"
+cleanup_done:
+  ClearErrors
+SectionEnd
+'@ -f $notices
+
     $icon = Join-Path $repo 'assets/icons/icon.ico'
     $config = @{
         name = $name
@@ -70,9 +76,13 @@ try {
         binariesDir = $executable.DirectoryName
         binaries = @(@{ path = $executable.BaseName; main = $true })
         icons = @($icon)
-        resources = $resources
+        resources = @(@{ src = $notices; target = 'LICENSES.txt' })
         windows = @{ allowDowngrades = $true }
-        nsis = @{ installMode = 'currentUser'; installerIcon = $icon }
+        nsis = @{
+            installMode = 'currentUser'
+            installerIcon = $icon
+            preinstallSection = $cleanupLegacyNotices
+        }
     }
     $configPath = Join-Path $work 'packager.json'
     [IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 6))

@@ -1,7 +1,6 @@
 # Logs
 logs
 *.log
-yarn-error.log*
 
 # Local env
 .env
@@ -24,7 +23,7 @@ Thumbs.db
 
 # Project-specific backups
 *.bak
-# Deepwork state (git-local; OpenCode-readable via .ignore)
+# Local assistant state
 .slim/deepwork/
 .zcode/plans/
 .wavestudio/
@@ -32,7 +31,4 @@ Thumbs.db
 
 # Local caches and generated output
 /target/
-/node_modules/
-/dist/
-/src-tauri/gen/
 __pycache__/
