@@ -14,11 +14,11 @@ import (
 // WorkingDiff previews one side of a change. The staged side compares HEAD
 // with the index, while the unstaged side compares the index with the worktree.
 func (r *Repository) WorkingDiff(ctx context.Context, change Change, staged, expanded bool) (DiffPreview, error) {
-	return r.workingDiff(ctx, change, staged, expanded, WorkingMove{})
+	return r.workingDiff(ctx, change, staged, expanded, WorkingMove{}, nil)
 }
 
 func (r *Repository) WorkingMoveDiff(ctx context.Context, move WorkingMove, expanded bool) (DiffPreview, error) {
-	result, err := r.workingDiff(ctx, move.Change(), move.Staged(), expanded, move)
+	result, err := r.workingDiff(ctx, move.Change(), move.Staged(), expanded, move, nil)
 	if err == nil && move.Staged() {
 		if err := r.verifyStagedMovePreview(ctx, move); err != nil {
 			return DiffPreview{}, err
@@ -27,7 +27,7 @@ func (r *Repository) WorkingMoveDiff(ctx context.Context, move WorkingMove, expa
 	return result, err
 }
 
-func (r *Repository) workingDiff(ctx context.Context, change Change, staged, expanded bool, move WorkingMove) (DiffPreview, error) {
+func (r *Repository) workingDiff(ctx context.Context, change Change, staged, expanded bool, move WorkingMove, capture func(*workingGit, FileDiff, []byte) error) (DiffPreview, error) {
 	path := change.Path
 	if r.WorkTree == "" || !validFilePath(path) {
 		return DiffPreview{}, fmt.Errorf("invalid working copy path")
@@ -171,6 +171,14 @@ func (r *Repository) workingDiff(ctx context.Context, change Change, staged, exp
 	truncated, err := parsePatch(&delta.file, string(patch), maxBytes, maxLines, maxChars)
 	if err != nil {
 		return DiffPreview{}, err
+	}
+	if !truncated {
+		delta.file.patchDigest = sha256.Sum256(patch)
+		if capture != nil {
+			if err := capture(git, delta.file, patch); err != nil {
+				return DiffPreview{}, err
+			}
+		}
 	}
 	return DiffPreview{Files: []FileDiff{delta.file}, Truncated: truncated}, nil
 }

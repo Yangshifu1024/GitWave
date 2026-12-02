@@ -24,6 +24,7 @@ type FileDiff struct {
 	Deletions       int
 	Untracked       bool `json:"untracked,omitempty"`
 	Hunks           []DiffHunk
+	patchDigest     [32]byte
 }
 
 type DiffHunk struct {

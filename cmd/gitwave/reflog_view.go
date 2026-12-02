@@ -91,7 +91,7 @@ func (w *workbench) reflogRow(chrome palette, e gitcli.ReflogEntry) core.Node {
 	title.Selectable = core.SelectableOff
 	message := core.Text{Content: e.Message, MaxLines: 1, Selectable: core.SelectableOff,
 		Style: core.Style{Color: chrome.muted, FontSize: chrome.uiSize(11), FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}}
-	when := time.Unix(e.Time, 0).In(time.Local).Format(w.tr("Jan 2, 15:04", "1月2日 15:04"))
+	when := time.Unix(e.Time, 0).In(time.Local).Format("2006-01-02 15:04:05")
 	date := chrome.label(when, chrome.muted, 10)
 	date.Selectable = core.SelectableOff
 	row := toolbarAction(chrome, actionLabel+" · "+e.Message, func() {
