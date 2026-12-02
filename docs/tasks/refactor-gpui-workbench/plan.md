@@ -1,6 +1,6 @@
 # GitWave 桌面工作台迁移到 GPUI Kit
 
-状态为实施中，当前开发入口独立于稳定版。以 `main@a9a71f6`（v0.12.2）的实际 Tauri 桌面应用为基准，GPUI 版以该版本的功能、数据和系统集成为验收基准。项目负责人已决定跳过 U1、U2、U3，接受目前记录的界面细节差异。P1、P2 和 P3 的候选验收已通过，现阶段进行 P4 Windows 发行验收。
+状态为 V1 性能与回归验收，GPUI 预览使用独立档案。以 `main@a9a71f6`（v0.12.2）的 Tauri 桌面应用为功能、数据和系统集成基准。P1 至 P4 的候选验收已通过。项目负责人已决定跳过 U1、U2、U3，并在最后执行 macOS 和 Windows 实机验证。C1 在验收完成后切换默认入口。[当前进度与验收项](handoff.md)
 
 ## 界面对照参考
 
@@ -36,6 +36,6 @@
 
 ## 原型评审口径
 
-同一设备、同一仓库、同一缓存条件，分别记录 v0.12.2 与原型的冷启动、History 首次可交互、diff 正文就绪、滚动帧耗时和内存。项目已有目标为 Apple Silicon 冷启动低于 1 秒、1 万条提交的 History 首次可交互低于 500 毫秒、1 MB 文件 diff 正文就绪低于 200 毫秒。区分 Git 读取、diff 计算与绘制耗时，并记录预览大小限制。三端原型若遇到最低系统版本或图形驱动覆盖差异，先给出受影响的安装环境，再评审是否扩大迁移范围。这里列出的是验收目标，实测数据待原型阶段取得。[Tide Workbench 性能预算](../../design/09-workbench-redesign.md) · [GPUI Kit 安装要求](https://gpui-kit.com/docs/installation)
+同一设备、同一仓库、同一缓存条件下比较 v0.12.2 与 GPUI 的冷启动、History 首次可交互、diff 正文就绪、滚动帧耗时和内存。验收目标为 Apple Silicon 冷启动低于 1 秒、1 万条提交的 History 首次可交互低于 500 毫秒、1 MB 文件 diff 正文就绪低于 200 毫秒。区分 Git 读取、diff 计算与绘制耗时，并记录预览大小限制。最低系统版本或图形驱动有覆盖差异时，记录受影响的安装环境供切换前评审。Linux 实测已归档，多轨软件渲染空着色器缓存仍超出目标。[当前验收记录](handoff.md#剩余任务) · [Tide Workbench 性能预算](../../design/09-workbench-redesign.md) · [GPUI Kit 安装要求](https://gpui-kit.com/docs/installation)
 
 首轮 History 复刻使用固定双仓库数据和逐项输入序列，两端各运行一份独立夹具。[回放基线](baseline.md)

@@ -5159,3 +5159,19 @@ Linux `make check`、Python 脚本语法、夹具拓扑和原始样本核对通�
 仅在测试进程中屏蔽 Vulkan ICD，验证同一 release 可回退到软件 OpenGL。确认探针观察到 16 次 GLES HAL 提交。使用空着色器缓存对照四对未挂调试器的样本，软件 Vulkan 首屏中位数为 `554.45 ms`，软件 OpenGL 为 `547.20 ms`，四对完整客户区像素一致。两种后端在该环境均有多轨冷缓存超时，保留 GPUI 的默认后端选择。[后端对照](linux-vulkan-cleanup/result.json)
 
 Linux `make check`、原始探针配对、包内 ELF 和后端回放核对通过。
+
+## 第七百五十二步 · V1 复核普通预览档案的着色器缓存
+
+用 `bb51d014` 的常规 `--preview-profile` 启动入口，在同一 Linux X11 软件 Vulkan 会话中测试四份独立档案。每份档案先初始化空工作台，再载入同一 10,000 条多轨提交夹具。三轮从同一 Workspace 选择状态开始，依次测首次打开 History、进程重启后使用默认 XDG 磁盘缓存、仅删除测试档案内的 Mesa 着色器缓存后重启。每轮核对预览 SQLite `quick_check`，稳定版数据目录保持缺席，Git 夹具的引用、索引和工作区状态保持一致。[普通预览缓存样本](linux-preview-cache/result.json)
+
+| 多轨 History 首屏 | 中位数 | 范围 |
+| --- | ---: | ---: |
+| 新预览档案首次打开 | 574.95 ms | 500.2–610.3 ms |
+| 重启进程并保留默认缓存 | 185.10 ms | 148.2–373.3 ms |
+| 删除测试档案的着色器缓存后重启 | 621.50 ms | 499.2–700.5 ms |
+
+普通启动使用 Mesa 默认缓存位置，首次打开后生成的缓存可跨进程复用。保留缓存的四次重启均低于 500 ms，首次打开的四个样本均超出目标。[默认缓存原始数据](linux-preview-cache/result.json)
+
+用相同二进制和夹具，从 SQLite 副本入口另做四对空缓存对照，仅给测试进程设置 `LP_NUM_THREADS=2`。进程内观测到的 `llvmpipe-*` 工作线程从 10 个减到 4 个。History 首屏中位数从 `592.70 ms` 降到 `552.00 ms`，四对完整客户区 RGB 逐像素一致。设置后的四个样本均超出 500 ms。[Mesa 工作线程样本](linux-preview-cache/result.json)
+
+Linux `make check`、二进制和夹具校验和、12 个档案回放样本及四对工作线程样本核对通过。
