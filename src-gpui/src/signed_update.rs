@@ -40,7 +40,7 @@ impl SignedUpdate {
     }
 
     pub(crate) fn public_key() -> Result<&'static str> {
-        crate::about::release_config()["plugins"]["updater"]["pubkey"]
+        crate::about::release_config()["updater"]["pubkey"]
             .as_str()
             .context("Missing GitWave release verification key")
     }

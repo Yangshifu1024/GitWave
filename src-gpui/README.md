@@ -1,6 +1,6 @@
-# GitWave GPUI 工作台预览
+# GitWave GPUI 工作台
 
-此入口使用 GPUI Kit 0.12.0 和共享的 `gitwave-core`，是迁移分支的默认开发入口。可从 Workspace 切换仓库、翻页浏览 History、查看提交及文件 diff，并在 Changes 中暂存、取消暂存和提交。稳定版发行仍使用 Tauri 构建工作流。
+GitWave 使用 GPUI Kit 0.12.0 和共享的 `gitwave-core`。可从 Workspace 切换仓库、翻页浏览 History、查看提交及文件 diff，并在 Changes 中暂存、取消暂存和提交。开发、稳定安装包和发行签名均使用原生构建流程。
 
 ## 运行
 
@@ -139,7 +139,7 @@ src-gpui/packaging/build-appimage.sh --stable src-gpui/target/release/gitwave-gp
 cargo +stable run --locked --manifest-path src-gpui/Cargo.toml -- /path/to/replay.db
 ```
 
-要迁移旧 WebView 的界面偏好，先在同一系统账号下启动含导出功能的 Tauri 过渡构建，再启动 GPUI。过渡构建启动时按允许列表写入 `GitWave-GPUI-Preview/webview-preferences.json`。GPUI 首次读到导出时会补齐缺失项，之后保留已在 GPUI 保存的选择。已发布的 Tauri v0.12.2 需要通过过渡构建导出，工作区目录仍按上面的 SQLite 副本步骤提供。
+要迁移旧 WebView 的界面偏好，先在同一系统账号下启动含导出功能的 Tauri 过渡构建，再启动 GPUI。过渡构建启动时按允许列表写入 `GitWave-GPUI-Preview/webview-preferences.json`。GPUI 首次读到导出时会补齐缺失项，之后保留已在 GPUI 保存的选择。已发布的 Tauri v0.12.2 需要通过归档提交中的过渡构建导出。当前 GPUI 仍会读取导出文件。[过渡构建源码](https://github.com/Yangshifu1024/GitWave/tree/f22a285a640b3a3b56e0e2572126a8188c387b45)
 
 打开仓库后，侧栏的 Repo health 可用鼠标、Enter 或 Space 展开，查看当前仓库的未推送提交、冲突残留、变更文件、陈旧分支、大文件、分支和标签数量。底栏显示当前分支，Operation history 可打开本次会话的操作记录。
 
@@ -176,7 +176,7 @@ cargo +stable test --locked --manifest-path src-gpui/Cargo.toml
 cargo +stable build --locked --manifest-path src-gpui/Cargo.toml
 ```
 
-代码字体随预览打包。其 Roboto Mono regular / medium 与前端来自同一份锁定的 `@fontsource/roboto-mono`，六组字符子集合并为两份 TrueType。更新前端字体依赖时，运行 `pnpm install --frozen-lockfile` 后，用安装了 fontTools 4.61.1 的 Python 执行 `python src-gpui/assets/roboto-mono/build.py`。日常原生构建直接使用已提交的字体。[字体授权](assets/roboto-mono/OFL.txt)
+代码字体使用仓库中已构建的 Roboto Mono 字体。需要重新生成字形时，解压 Fontsource Roboto Mono 5.3.0 的归档，用安装了 fontTools 4.61.1 的 Python 执行 `python src-gpui/assets/roboto-mono/build.py /path/to/fontsource/package`。[字体归档](https://registry.npmjs.org/@fontsource/roboto-mono/-/roboto-mono-5.3.0.tgz) · [字体授权](assets/roboto-mono/OFL.txt)
 
 三端界面与交互按迁移方案逐项验收。各步骤的回放结果与剩余差异记录在交付报告中。[迁移计划](../docs/tasks/refactor-gpui-workbench/plan.md) · [交付报告](../docs/tasks/refactor-gpui-workbench/review.md)
 

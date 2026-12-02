@@ -7,7 +7,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$configPath = Join-Path $repo 'src-tauri/tauri.conf.json'
+$configPath = Join-Path $repo 'src-gpui/release.json'
 $original = [IO.File]::ReadAllBytes($configPath)
 $config = [Text.Encoding]::UTF8.GetString($original) | ConvertFrom-Json
 $baselineVersion = [version]$config.version

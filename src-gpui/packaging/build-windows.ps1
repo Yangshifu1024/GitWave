@@ -14,7 +14,7 @@ $executable = Get-Item -LiteralPath $Binary
 if ($executable.Name -ne 'gitwave-gpui.exe') {
     throw 'Expected the built gitwave-gpui.exe.'
 }
-$version = (Get-Content -Raw (Join-Path $repo 'src-tauri/tauri.conf.json') | ConvertFrom-Json).version
+$version = (Get-Content -Raw (Join-Path $repo 'src-gpui/release.json') | ConvertFrom-Json).version
 if ($version -notmatch '^\d+\.\d+\.\d+$') {
     throw 'Expected a three-component GitWave release version.'
 }
@@ -44,10 +44,10 @@ try {
         'copyright' = 'LICENSE'
         'Roboto-Mono-OFL.txt' = 'src-gpui/assets/roboto-mono/OFL.txt'
         'CLDR-LICENSE.txt' = 'src-gpui/assets/history-dates/LICENSE'
-        'libgit2-COPYING.txt' = 'src-tauri/vendor/libgit2-sys/libgit2/COPYING'
-        'libgit2-APACHE.txt' = 'src-tauri/vendor/libgit2-sys/LICENSE-APACHE'
-        'libgit2-MIT.txt' = 'src-tauri/vendor/libgit2-sys/LICENSE-MIT'
-        'llhttp-MIT.txt' = 'src-tauri/vendor/libgit2-sys/libgit2/deps/llhttp/LICENSE-MIT'
+        'libgit2-COPYING.txt' = 'src-gpui/vendor/libgit2-sys/libgit2/COPYING'
+        'libgit2-APACHE.txt' = 'src-gpui/vendor/libgit2-sys/LICENSE-APACHE'
+        'libgit2-MIT.txt' = 'src-gpui/vendor/libgit2-sys/LICENSE-MIT'
+        'llhttp-MIT.txt' = 'src-gpui/vendor/libgit2-sys/libgit2/deps/llhttp/LICENSE-MIT'
     }
     $resources = @(
         foreach ($license in $licenses.GetEnumerator()) {
@@ -57,7 +57,7 @@ try {
             @{ src = $license.FullName; target = "licenses/$($license.Name)" }
         }
     )
-    $icon = Join-Path $repo 'src-tauri/icons/icon.ico'
+    $icon = Join-Path $repo 'src-gpui/assets/icons/icon.ico'
     $config = @{
         name = $name
         productName = $productName

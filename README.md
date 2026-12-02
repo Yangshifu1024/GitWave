@@ -62,101 +62,29 @@ History groups the selected commit’s changed files by directory. Select a file
 
 ## Tech stack
 
-- **Frontend:** React 19 + TypeScript 6 + Vite 8, Tailwind CSS 4 + HeroUI v3, zustand, TanStack Query
-- **Backend:** Rust + [Tauri 2](https://tauri.app), clean-architecture layers (`domain` / `application` / `infrastructure`), `git2` (vendored libgit2 + libssh2 + OpenSSL) — no system Git dependency
-- **Testing:** Vitest (unit and React Testing Library/jsdom component behavior); Playwright end-to-end tests have a script but no suite yet
+- **Desktop:** Rust and GPUI Kit with platform-native packages for macOS, Windows and Linux.
+- **Core:** Rust domain, application and infrastructure crates using vendored libgit2, SQLite and OS credential storage.
+- **Release:** Cargo builds the application and Minisign-compatible signer. Native packaging and signature verification run in GitHub Actions.
 
-## Quick start
+## Development
 
-The default development entry point is the GPUI workbench. Install Rust 1.100 or later and the platform dependencies in the [GPUI setup guide](src-gpui/README.md#运行), then run:
-
-```bash
-make dev
-```
-
-The development workbench opens an isolated GPUI profile. To run the Tauri baseline, use these prerequisites:
-
-- Rust stable ([rustup](https://rustup.rs))
-- Node.js 22 (the version CI uses)
-- macOS: Xcode command line tools (`xcode-select --install`)
-- Linux: `webkit2gtk-4.1-dev`, `build-essential`, `cmake`, `curl`, `wget`, `file`, `libssl-dev`, `libxdo-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `patchelf`
-- Windows: WebView2 runtime + MSVC build tools
-
-```bash
-pnpm install
-pnpm tauri dev
-```
-
-## Scripts
+Install Rust 1.100 or later and the [native build prerequisites](src-gpui/README.md#运行).
 
 | Command | What it does |
 |---|---|
-| `pnpm dev` | Vite dev server (frontend only, no IPC) |
-| `pnpm build` | TypeScript check + Vite production build |
-| `pnpm preview` | Serve the production build locally |
-| `pnpm tauri dev` | Tauri app in dev mode (frontend + Rust core) |
-| `pnpm tauri build` | Tauri production build (.dmg / .exe / .deb / .rpm / .AppImage) |
-| `pnpm lint` | ESLint (`lint:fix` to auto-fix) |
-| `pnpm format:check` | Prettier check (no write) |
-| `pnpm format` | Prettier write |
-| `pnpm typecheck` | TypeScript check |
-| `pnpm check:tauri-versions` | Check resolved npm/Rust Tauri major/minor compatibility |
-| `pnpm test` | Node Tauri compatibility regression tests + Vitest unit tests (`test:watch` for Vitest watch mode) |
-| `pnpm test:e2e` | Playwright end-to-end tests (no suite yet) |
-| `pnpm bump <x.y.z>` | Bump the version in the four version files |
+| `make dev` | Launch GPUI with an isolated development profile |
+| `make check` | Check Rust formatting and lint, test the workspace, and check translation parity |
+| `make build` | Build the stable GPUI executable after checks |
 
-Rust commands (run inside `src-tauri/`):
+Platform packaging commands and stable-profile migration steps are in the [GPUI guide](src-gpui/README.md).
 
-| Command | What it does |
-|---|---|
-| `cargo check --all-targets` | Type check |
-| `cargo clippy --all-targets -- -D warnings` | Strict lint |
-| `cargo test --all-targets` | Run all tests |
-| `cargo fmt` | Format Rust sources |
+## CI and releases
 
-## Quality gates
+- The **GPUI preview** workflow runs Rust checks and builds on macOS, Windows and Linux.
+- The **build** workflow creates the stable installers and verifies the update manifest. A version tag adds the verified assets to a GitHub draft release.
+- The **pages** workflow deploys the static website from `site/`.
 
-`make` wraps the same gates CI runs. The one to remember:
-
-```bash
-make check   # fmt-check + lint + test, writes nothing — the pre-delivery gate
-```
-
-| Target | What it does |
-|---|---|
-| `make check` | `fmt-check` + `lint` + `test` (the CI-equivalent gate) |
-| `make fmt-check` | Prettier and formatting checks for Tauri and GPUI |
-| `make lint` | Tauri version compatibility, ESLint, TypeScript checks, and Rust lint for both entry points |
-| `make test` | Node compatibility tests, Vitest, Tauri Rust tests, and GPUI Rust tests |
-| `make format` | Prettier write + `cargo fmt` (rewrites files) |
-| `make build` | Format, lint, test, and build the GPUI stable executable. [Platform packaging commands](src-gpui/README.md) |
-| `make dev` | Launch the GPUI workbench with the isolated development profile |
-
-A `pre-commit` hook runs a subset of these on `git commit` — see [CONTRIBUTING.md](./CONTRIBUTING.md). Markdown is excluded from Prettier (`.prettierignore`), so documentation is reviewed by hand.
-
-## CI
-
-Workflows live in `.github/workflows/`:
-
-- **lint / test** — on every push to `main` and every PR: `rust-lint` + `frontend-lint`, `rust-test` + `frontend-test`, each on a macOS / Ubuntu / Windows matrix. Pure-documentation changes (`site/**`, `docs/**`, `**.md`) are skipped
-- **build** — builds GPUI stable installers for macOS arm64, Linux x64, and Windows x64. The workflow notarizes macOS packages, verifies update signatures, and assembles `latest.json` with public download URLs. A version tag uploads the verified artifacts and release notes to a draft GitHub release. A branch run uploads an Actions artifact for review.
-- **pages** — deploys `site/` to GitHub Pages on push to `main`
-
-### Cutting a release
-
-1. Bump the version everywhere with `pnpm bump <x.y.z>` — it rewrites `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and refreshes the `gitwave` entry in `src-tauri/Cargo.lock`. Never edit versions by hand; `pnpm-lock.yaml` is untouched (it does not record the root package's own version)
-2. Sync the user-facing surfaces: this README's **Status** line and its **What's new** list, and `site/index.html` (version badge, `Latest release`, feature cards)
-3. Commit, then tag and push:
-   ```bash
-   git tag -a v0.x.0 -m "v0.x.0"
-   git push origin main v0.x.0
-   ```
-4. When CI is green, find the draft under Releases, check that all three platforms' assets are present and that `latest.json` carries all three keys with non-empty signatures, then publish
-   - Publishing the draft also publishes `latest.json` — the manifest the in-app updater polls; existing installs pick the new version up from there
-   - CI signs the macOS update archive, Linux packages, and Windows installer with the GitWave release key, then generates `latest.json`.
-   - The full checklist, including how to repair a bad `latest.json` before publishing, lives in [`.agents/skills/gitwave-release/SKILL.md`](./.agents/skills/gitwave-release/SKILL.md)
-
-Per AGENTS.md, **AI agents must not commit / push / merge** — humans gate every change to `main`.
+Set the application version in `src-gpui/release.json` and follow the [release skill](.agents/skills/gitwave-release/SKILL.md) for verification, tagging and publication.
 
 ## Documentation
 

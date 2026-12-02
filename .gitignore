@@ -1,26 +1,7 @@
 # Logs
 logs
 *.log
-npm-debug.log*
-yarn-debug.log*
 yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
-
-# Dependencies
-node_modules
-.pnp
-.pnp.js
-
-# Build output
-dist
-dist-ssr
-out
-
-# TypeScript incremental build artifacts (tsc -b)
-*.tsbuildinfo
-vite.config.d.ts
-vite.config.js
 
 # Local env
 .env
@@ -38,12 +19,6 @@ vite.config.js
 *.sln
 *.sw?
 
-# Tauri build artifacts (src-tauri/target is gitignored in src-tauri/.gitignore)
-src-tauri/gen/
-
-# Generated typed bindings (added by Sprint 2 tauri-specta)
-src/bindings/
-
 # OS junk
 Thumbs.db
 
@@ -54,3 +29,10 @@ Thumbs.db
 .zcode/plans/
 .wavestudio/
 .codewave/
+
+# Local caches and generated output
+/target/
+/node_modules/
+/dist/
+/src-tauri/gen/
+__pycache__/

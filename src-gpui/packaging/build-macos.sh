@@ -50,7 +50,7 @@ config = {
     "outDir": str(output),
     "binariesDir": str(binary.parent),
     "binaries": [{"path": binary.name, "main": True}],
-    "icons": [str(repo / "src-tauri/icons/icon.icns")],
+    "icons": [str(repo / "src-gpui/assets/icons/icon.icns")],
     "resources": [{"src": str(work / "licenses"), "target": "licenses"}],
 }
 if identity := os.environ.get("APPLE_SIGNING_IDENTITY"):

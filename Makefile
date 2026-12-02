@@ -1,40 +1,30 @@
-CARGO := cargo
-CARGO_MANIFEST := --manifest-path src-tauri/Cargo.toml
-GPUI_MANIFEST := --manifest-path src-gpui/Cargo.toml
+CARGO ?= cargo
+PYTHON ?= python3
+MANIFEST := --manifest-path src-gpui/Cargo.toml
 
 .DEFAULT_GOAL := help
 .PHONY: test format fmt-check lint check build dev help
 
-format: ## 格式化前端 + Rust(会改文件)
-	pnpm format
-	$(CARGO) fmt $(CARGO_MANIFEST)
-	$(CARGO) fmt $(GPUI_MANIFEST)
+format: ## 格式化 Rust 源码
+	$(CARGO) fmt $(MANIFEST) --all
 
-fmt-check: ## 只校验格式,不改文件(对齐 CI)
-	pnpm exec prettier --check .
-	$(CARGO) fmt $(CARGO_MANIFEST) -- --check
-	$(CARGO) fmt $(GPUI_MANIFEST) -- --check
+fmt-check: ## 检查 Rust 格式
+	$(CARGO) fmt $(MANIFEST) --all -- --check
 
-test: ## 前端 + Rust 全部测试
-	pnpm test
-	$(CARGO) test $(CARGO_MANIFEST) --all-targets
-	$(CARGO) test $(GPUI_MANIFEST) --locked
+test: ## 测试原生工作区与翻译目录
+	$(CARGO) test $(MANIFEST) --workspace --locked
+	$(PYTHON) src-gpui/assets/locales/check.py
 
-lint: ## Tauri version compatibility + eslint + clippy + typecheck + cargo check
-	pnpm check:tauri-versions
-	pnpm lint
-	$(CARGO) clippy $(CARGO_MANIFEST) --all-targets -- -D warnings
-	pnpm typecheck
-	$(CARGO) check $(CARGO_MANIFEST) --all-targets
-	$(CARGO) clippy $(GPUI_MANIFEST) --locked --all-targets -- -D warnings
+lint: ## 检查原生工作区和发行工具
+	$(CARGO) clippy $(MANIFEST) --workspace --locked --all-targets -- -D warnings
 
-check: fmt-check lint test ## 提交前自查:只校验不改文件,等价 CI
+check: fmt-check lint test ## 提交前全量检查
 
-build: format lint test ## 全量检查后构建 GPUI 稳定版
-	$(CARGO) build $(GPUI_MANIFEST) --release --locked --features stable-bundle
+build: check ## 构建 GPUI 稳定版
+	$(CARGO) build $(MANIFEST) --release --locked --features stable-bundle
 
-dev: ## 启动 GPUI 工作台开发模式
-	$(CARGO) run $(GPUI_MANIFEST) --locked
+dev: ## 启动隔离的 GPUI 开发档案
+	$(CARGO) run $(MANIFEST) --locked
 
-help: ## 显示可用命令
-	@grep -E '^[a-zA-Z_-]+:.*?##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
+help:
+	@grep -E '^[[:alpha:]-]+:.*?##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'

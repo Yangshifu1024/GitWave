@@ -17,38 +17,13 @@
 
 ## Local quality gates
 
-All run automatically via `pre-commit` hook on `git commit`. To run manually:
+Install the Rust toolchain and [platform dependencies](src-gpui/README.md#运行). Run:
 
-```bash
-pre-commit run --all-files
+```sh
+make check
 ```
 
-`make check` is the same set of checks in one command, and is the equivalent entry point for the individual commands below (`make check` = `fmt-check` + `lint` + `test`):
-
-```bash
-make check      # CI-equivalent: format gates + lint + all tests, changes nothing
-make fmt-check  # pnpm exec prettier --check . + cargo fmt -- --check
-make lint       # Tauri npm/Rust version compatibility + pnpm lint + cargo clippy + pnpm typecheck + cargo check
-make test       # pnpm test (Node regression tests + Vitest) + cargo test --all-targets
-```
-
-`make format` is the only target that rewrites files. Or run the commands individually:
-
-```bash
-# Rust (from src-tauri/)
-cargo fmt -- --check
-cargo clippy --all-targets -- -D warnings
-cargo test --all-targets
-
-# Frontend
-pnpm lint
-pnpm format:check
-pnpm typecheck
-pnpm check:tauri-versions
-pnpm test
-```
-
-Markdown is not covered by Prettier — `.prettierignore` excludes `*.md` — so neither `pnpm format:check` nor `make fmt-check` ever inspects documentation. Doc changes are verified by hand; don't expect an automated check to stop a stale or badly formatted doc.
+This checks formatting with rustfmt, runs Clippy with warnings denied, tests the native Rust workspace, and verifies English and Chinese translation parity with Python 3. Install the optional local hooks with `pre-commit install`.
 
 ## PR checklist
 

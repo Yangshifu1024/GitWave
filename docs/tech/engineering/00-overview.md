@@ -1,34 +1,12 @@
 # GitWave · 工程约定
 
 > 工程实践与质量门禁。Git 工作流与分支 / Commit / PR 规则见 `AGENTS.md`，本目录仅补充工程层面未覆盖的内容。
-> CI / 测试 / 发布描述对照 **v0.9.3** 的 `.github/workflows/` 与仓库现状。
 
-## 代码风格
+## 代码风格与测试
 
-| 语言 | 格式化 | Lint | 类型检查 |
-|---|---|---|---|
-| Rust | rustfmt | clippy（deny warnings） | 编译期强制 |
-| TypeScript | Prettier | ESLint（strict + type-checked） | tsc + tsconfig strict |
+Rust 代码使用 rustfmt 和 Clippy。可选的 pre-commit hook 运行这两项检查。提交说明遵循 Conventional Commits。
 
-- **pre-commit hook**：rustfmt + clippy + Prettier + ESLint（仅对暂存文件）
-- **CI 校验**：每个 PR 必须通过；CI fail 不允许合入
-- **commit message**：Conventional Commits（见 `AGENTS.md`）；commitlint 校验
-- **工具链版本**：TypeScript 6（`package.json` 中为 `~6.0.3`）、Vitest 5、Node 22（CI 使用的版本，见 `.github/workflows/lint.yml:76`、`test.yml:99`、`build.yml:75/149/197`）
-- **Markdown 不在 Prettier 管辖内**：`.prettierignore` 排除了 `*.md`，所以文档改动不会被格式检查拦住，排版与事实只能人工核对
-- **`make check` 只覆盖代码门**：`fmt-check + lint + test`（见 `Makefile`），管的是代码的格式、静态检查与测试，不含任何文档检查
-
-## 测试策略（测试金字塔）
-
-| 层 | 范围 | 工具 | 现状（v0.9.3） |
-|---|---|---|---|
-| **单元** | domain / application / 前端纯函数与 store | `cargo test`、Vitest | 已落地 |
-| **集成** | infrastructure 适配（libgit2、SQLite、HTTP、代理、凭证） | 真实依赖 + 临时 fixture，走同一套 `cargo test --all-targets` | 已落地 |
-| **E2E** | 三个核心场景：commit→push / conflict 解决 / workspace 切换 | Playwright + tauri-driver | **未落地**。`@playwright/test` 在 package.json，`pnpm test:e2e` 只有脚本、没有测试套件：仓库内既无 `e2e/` 目录，也无 `playwright.config.*` |
-| **组件** | React 组件 / hook | React Testing Library + jsdom | 已引入（下一版本）：草稿/冲突编辑、分页乱序、diff、blame、hooks 的行为测试 |
-
-- 关键算法（diff、3-way merge、scrubber、credential callback）必须有专项单测
-- AI provider 有 mock / 错误映射测试；当前请求是非流式 `stream: false`，没有 SSE 中断用例
-- 产品完成定义见 `docs/pm/core/02-scope.md` §3；E2E 自动化仍是缺口，不把「文档里写了 Playwright」当成已有测试
+`make check` 检查 Cargo 工作区的格式、Lint 和测试，并校验中英文翻译目录。核心覆盖领域、应用以及 SQLite、libgit2、HTTP、代理和凭证存储适配器。GPUI 工作台有原生单测及桌面回放。
 
 ## 错误处理与日志
 
@@ -48,82 +26,20 @@
 ### 日志
 
 - **Rust**：`tracing` + 结构化字段；日志写在 `dirs::data_dir()/GitWave/logs/`
-- **前端**：console。**未接入 Sentry**（曾列为 v0.2 评估，未做）
 - **崩溃**：无自动上报。不上传用户路径与仓库内容
 - **PII 过滤**：AI prompt 与部分错误日志过 scrubber；不是每一条 tracing 事件都经过同一套规则
 
-## CI/CD
+## CI 与发行
 
-### CI（GitHub Actions）
+`gpui-preview.yml` 在三平台构建原生应用并执行 Rust 检查。Linux 同时检查 DEB、RPM 与 AppImage 的启动。`build.yml` 汇总发行资产、核验签名，并为版本标签上传 GitHub 发行草稿。macOS 发行额外使用 Developer ID 签名及公证。DEB 和 RPM 使用系统包更新提示，AppImage、macOS .app 和 NSIS 支持应用内更新。[发行步骤](../../../.agents/skills/gitwave-release/SKILL.md)
 
-工作流在 `.github/workflows/`。push/PR 到 `main` 时 `docs/**` 与 `*.md` 被 paths-ignore，**纯文档变更不跑 lint/test**。
+## 仓库目录
 
-| Workflow / Job | Runner | 校验内容 |
-|---|---|---|
-| `lint.yml` · `rust-lint` | macOS + Ubuntu + Windows | rustfmt + clippy `-D warnings` |
-| `lint.yml` · `frontend-lint` | 同上 | Prettier + ESLint + `tsc --noEmit` |
-| `test.yml` · `rust-test` | 同上 | `cargo test --all-targets` + git2 `https` feature 断言 |
-| `test.yml` · `frontend-test` | 同上 | Vitest |
-| `build.yml` | tag（`**`） | 见 Release |
-| `pages.yml` | 官网 | 部署 `site/` 到 GitHub Pages |
-
-commitlint 只在本地 `pre-commit` 的 commit-msg hook，**不在 CI**。
-
-### Release
-
-- **触发**：推送任意 tag → `build.yml`
-- **产物**：macOS aarch64 `.dmg`（Developer ID 签名 + 公证，CI 再 staple）；Windows NSIS；Linux deb / rpm / AppImage
-- **发布**：先建 **draft** GitHub Release，说明来自 `git log`（不是 release-please / git-cliff）；人审后 publish。publish 同时发出 `latest.json` 给应用内更新
-- **更新清单**：三个平台构建完成后由 `rewrite-manifest-urls` 任务把 `latest.json` 里的下载地址从接口地址（`api.github.com/.../releases/assets/<id>`）改写为普通下载地址（`github.com/.../releases/download/<tag>/<file>`）。接口地址缺请求头或接口额度耗尽（未登录每 IP 每小时 60 次）都会返回 403，普通下载地址不受影响
-- **更新**：macOS / Windows / AppImage 可应用内下载安装；deb/rpm 只提示打开 Releases 页
-- **签名密钥**：`TAURI_SIGNING_PRIVATE_KEY`；macOS 另需 `APPLE_*`
-
-## 仓库目录约定
-
-参考 Tauri 2 官方模板结构（`src-tauri/` 承载 Rust 核心，顶层 `src/` 承载前端）：
-
-```
-gitwave/
-├── package.json
-├── index.html
-├── vite.config.ts
-├── tsconfig.json
-├── src/                      ← React 前端
-│   ├── main.tsx
-│   ├── App.tsx
-│   └── ...
-├── public/                   ← 静态资源（不经 Vite 处理）
-├── src-tauri/                ← Rust core
-│   ├── Cargo.toml
-│   ├── Cargo.lock
-│   ├── build.rs
-│   ├── tauri.conf.json
-│   ├── capabilities/
-│   │   └── default.json
-│   ├── icons/
-│   │   ├── icon.png
-│   │   ├── icon.icns
-│   │   └── icon.ico
-│   └── src/
-│       ├── main.rs
-│       ├── lib.rs
-│       ├── domain/           ← DDD 领域层
-│       ├── application/      ← DDD 应用层（用例编排）
-│       └── infrastructure/   ← DDD 基础设施层（libgit2 / SQLite / Keychain / HTTP）
-├── docs/
-│   ├── pm/
-│   ├── tech/
-│   └── tasks/
-├── AGENTS.md
-└── .github/workflows/
-```
-
-要点：
-
-- **顶层 `src/` 是前端**（Vite 默认入口），**Rust 核心在 `src-tauri/src/`**。不要把两者合并。
-- **`tauri.conf.json` 与 `Cargo.toml` 同级**，均位于 `src-tauri/`。
-- **`capabilities/`** 用于声明 Tauri 2 的 capability / permission 集合（IPC、白名单 API 等）。
-- **DDD 分层只作用于 Rust 核心**（`src-tauri/src/` 内），前端按 React 习惯组织（components / hooks / stores / ipc）。
+- `src-gpui/src/` 为 GPUI 工作台与更新器。
+- `src-gpui/core/` 为共享 Rust 核心与 SQLite 迁移。
+- `src-gpui/packaging/` 和 `src-gpui/release-signer/` 为原生打包及发行签名工具。
+- `src-gpui/release.json` 提供应用版本和更新配置。
+- `site/` 为静态官网。
 
 ## 安全
 

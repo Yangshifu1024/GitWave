@@ -28,7 +28,7 @@ esac
 
 verification=$(mktemp -d)
 trap 'rm -rf -- "$verification"' EXIT
-jq -er '.plugins.updater.pubkey' "$repo_dir/src-tauri/tauri.conf.json" | base64 --decode > "$verification/public.key"
+jq -er '.updater.pubkey' "$repo_dir/src-gpui/release.json" | base64 --decode > "$verification/public.key"
 base64 --decode < "$asset.sig" > "$verification/asset.sig"
 minisign -Vm "$asset" -p "$verification/public.key" -x "$verification/asset.sig" >&2
 

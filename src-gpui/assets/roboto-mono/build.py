@@ -1,5 +1,6 @@
-"""Rebuild native faces from the same locked Fontsource files used by src/main.tsx."""
+"""Rebuild native faces from an extracted Fontsource archive."""
 
+import argparse
 from pathlib import Path
 
 from fontTools.merge import Merger
@@ -7,7 +8,9 @@ from fontTools.ttLib import TTFont
 
 
 output = Path(__file__).resolve().parent
-package = output.parents[2] / "node_modules/@fontsource/roboto-mono"
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("package", type=Path, help="Extracted Fontsource Roboto Mono package directory")
+package = parser.parse_args().package
 license_text = (package / "LICENSE").read_text()
 subsets = ("latin", "latin-ext", "cyrillic", "cyrillic-ext", "greek", "vietnamese")
 family = "GitWave Roboto Mono"

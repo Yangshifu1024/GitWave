@@ -2,7 +2,7 @@
 
 # Shared files and metadata for the GPUI packagers.
 preview_version() {
-    python3 - "$1/src-tauri/tauri.conf.json" <<'PYTHON'
+    python3 - "$1/src-gpui/release.json" <<'PYTHON'
 import json
 import re
 import sys
@@ -51,7 +51,7 @@ exec "$bindir/../lib/gitwave/gitwave-gpui" "$@"
 LAUNCHER
         chmod 755 "$root/usr/bin/gitwave"
     fi
-    install -Dm644 -- "$repo_dir/public/app-icon.png" "$root/usr/share/icons/hicolor/128x128/apps/$icon_name.png"
+    install -Dm644 -- "$repo_dir/src-gpui/assets/icons/app-icon.png" "$root/usr/share/icons/hicolor/128x128/apps/$icon_name.png"
     install_preview_licenses "$root/usr/share/doc/$package" "$repo_dir" "$script_dir"
 }
 
@@ -62,9 +62,9 @@ install_preview_licenses() {
     install -m644 "$repo_dir/LICENSE" "$destination/copyright"
     install -m644 "$repo_dir/src-gpui/assets/roboto-mono/OFL.txt" "$destination/Roboto-Mono-OFL.txt"
     install -m644 "$repo_dir/src-gpui/assets/history-dates/LICENSE" "$destination/CLDR-LICENSE.txt"
-    install -m644 "$repo_dir/src-tauri/vendor/libgit2-sys/libgit2/COPYING" "$destination/libgit2-COPYING.txt"
-    install -m644 "$repo_dir/src-tauri/vendor/libgit2-sys/LICENSE-APACHE" "$destination/libgit2-sys-APACHE.txt"
-    install -m644 "$repo_dir/src-tauri/vendor/libgit2-sys/LICENSE-MIT" "$destination/libgit2-sys-MIT.txt"
-    install -m644 "$repo_dir/src-tauri/vendor/libgit2-sys/libgit2/deps/llhttp/LICENSE-MIT" "$destination/llhttp-MIT.txt"
+    install -m644 "$repo_dir/src-gpui/vendor/libgit2-sys/libgit2/COPYING" "$destination/libgit2-COPYING.txt"
+    install -m644 "$repo_dir/src-gpui/vendor/libgit2-sys/LICENSE-APACHE" "$destination/libgit2-sys-APACHE.txt"
+    install -m644 "$repo_dir/src-gpui/vendor/libgit2-sys/LICENSE-MIT" "$destination/libgit2-sys-MIT.txt"
+    install -m644 "$repo_dir/src-gpui/vendor/libgit2-sys/libgit2/deps/llhttp/LICENSE-MIT" "$destination/llhttp-MIT.txt"
     install -m644 "$script_dir"/licenses/*.txt "$destination/"
 }

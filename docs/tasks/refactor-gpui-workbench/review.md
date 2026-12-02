@@ -5371,3 +5371,9 @@ macOS Apple Silicon 稳定应用编译和两项原生更新测试通过。`GitWa
 ## 合并审查
 
 代码审查通过。审查核对了稳定入口、三平台打包、更新签名、数据库路径及迁移脚本。迁入共享核心的四份 SQLite 迁移与 `main` 逐字节一致。原版 WebView 专有偏好依赖 Tauri 过渡构建导出的文件。硬件跨版本验收与正式标签触发的草稿上传仍属发行验收范围。[迁移 PR](https://github.com/Yangshifu1024/GitWave/pull/280)
+
+## 移除旧桌面工具链
+
+GPUI、共享核心和发行签名器归入同一 Cargo 工作区。应用版本与更新配置集中在 `src-gpui/release.json`，沿用原有发行公钥。Tauri 应用、WebView 前端及其 Node 工具链已从当前工程移除。旧 WebView 偏好可通过交接文档中固定的过渡构建导出。版本升级步骤已更新，当前版本仍为 `0.12.2`。[发行技能](../../../.agents/skills/gitwave-release/SKILL.md)
+
+代码审查通过。本地 `make check` 通过，覆盖 688 项 Rust 测试与翻译目录检查，另有两项既有测试忽略。Linux 稳定二进制和新打包的 DEB、RPM、AppImage 均通过 X11 启动与 SQLite 完整性检查。签名回放验证了加密密钥与免密密钥、五种资产签名、八个更新条目以及篡改拒绝。CI 在注入签名凭据前编译签名器。

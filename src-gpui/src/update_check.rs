@@ -518,7 +518,7 @@ impl Render for UpdatePrompt {
 
 async fn check_release(channel: Option<Channel>) -> Result<Option<Release>> {
     let config = about::release_config();
-    let endpoint = config["plugins"]["updater"]["endpoints"][0]
+    let endpoint = config["updater"]["endpoints"][0]
         .as_str()
         .context("Missing release manifest URL")?;
     let installed = Version::parse(config["version"].as_str().context("Missing app version")?)?;

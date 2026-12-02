@@ -26,8 +26,7 @@ pub(crate) fn version_label() -> &'static str {
 pub(crate) fn release_config() -> &'static serde_json::Value {
     static CONFIG: OnceLock<serde_json::Value> = OnceLock::new();
     CONFIG.get_or_init(|| {
-        serde_json::from_str(include_str!("../../src-tauri/tauri.conf.json"))
-            .expect("bundled Tauri config")
+        serde_json::from_str(include_str!("../release.json")).expect("bundled release metadata")
     })
 }
 
@@ -103,7 +102,7 @@ impl Render for About {
         let artwork = ICON.get_or_init(|| {
             Arc::new(Image::from_bytes(
                 ImageFormat::Png,
-                include_bytes!("../../public/app-icon.png").to_vec(),
+                include_bytes!("../assets/icons/app-icon.png").to_vec(),
             ))
         });
         div()

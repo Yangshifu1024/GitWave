@@ -41,13 +41,13 @@ macro_rules! catalog {
         let pair = PAIR.get_or_init(|| {
             (
                 serde_json::from_str(include_str!(concat!(
-                    "../../src/i18n/locales/en/",
+                    "../assets/locales/en/",
                     $file,
                     ".json"
                 )))
                 .expect(concat!("english ", $file)),
                 serde_json::from_str(include_str!(concat!(
-                    "../../src/i18n/locales/zh-CN/",
+                    "../assets/locales/zh-CN/",
                     $file,
                     ".json"
                 )))
