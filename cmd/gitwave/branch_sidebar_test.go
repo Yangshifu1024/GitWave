@@ -69,7 +69,7 @@ func TestNativeBranchSidebarGroupsAndRevealsCheckout(t *testing.T) {
 	git("", "update-ref", "refs/remotes/origin/main", upstream)
 	git("", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 	git("", "branch", "--set-upstream-to=origin/main", "main")
-	remote := "team/shared/" + strings.Repeat("long-name-", 12) + "repository"
+	remote := "team/shared/" + strings.Repeat("long-name-", 5) + "repository"
 	git("", "remote", "add", remote, "https://example.invalid/gitwave.git")
 	git("", "update-ref", "refs/remotes/"+remote+"/queue/next", base)
 

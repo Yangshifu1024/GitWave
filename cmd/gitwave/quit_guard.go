@@ -62,7 +62,7 @@ func (w *workbench) checkBeforeQuit(answer func(bool)) {
 		repos = []workspace.Repo{{Path: w.path.Get()}}
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(w.appCtx, 1500*time.Millisecond)
+		ctx, cancel := context.WithTimeout(w.appCtx, 4*time.Second)
 		defer cancel()
 		dirty := dirtyRepositories(ctx, repos)
 		w.cx.Post(func() {

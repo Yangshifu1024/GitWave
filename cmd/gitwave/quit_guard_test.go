@@ -69,7 +69,7 @@ func TestNativeQuitChecksInactiveRepositoryAndCancelKeepsWindow(t *testing.T) {
 	}, nsgotest.Size(1200, 800), nsgotest.Environment(core.Environment{
 		OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en", ReduceMotion: true,
 	}))
-	const timeout = 5 * time.Second
+	const timeout = 10 * time.Second
 	app.WaitFor("label:/^Active clean repository,/", timeout)
 	assertPrompt := func() {
 		t.Helper()

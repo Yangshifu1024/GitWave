@@ -15,7 +15,7 @@ import (
 
 func TestMSYSAgentAddressUsesWindowsSocketDescriptor(t *testing.T) {
 	port, cookie, err := msysAgentAddress([]byte("!<socket >13330 s 04030201-08070605-0c0b0a09-100f0e0d\x00"))
-	if err != nil || port != 0x1234 || cookie != [16]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16} {
+	if err != nil || port != 13330 || cookie != [16]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16} {
 		t.Fatalf("unexpected descriptor: port %d, cookie %x, error %v", port, cookie, err)
 	}
 	if _, _, err := msysAgentAddress([]byte("!<socket >13330 d 04030201-08070605-0c0b0a09-100f0e0d\x00")); err == nil {

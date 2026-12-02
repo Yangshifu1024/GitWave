@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/bits"
 	"net"
 	"os"
 	"path/filepath"
@@ -102,8 +101,8 @@ func msysAgentAddress(data []byte) (uint16, [16]byte, error) {
 		}
 		binary.LittleEndian.PutUint32(cookie[i*4:], uint32(number))
 	}
-	// The Windows descriptor stores the port from sockaddr_in in network order.
-	return bits.ReverseBytes16(uint16(port)), cookie, nil
+	// MSYS prints the host-order TCP port as decimal text.
+	return uint16(port), cookie, nil
 }
 
 func connectMSYSAgent(ctx context.Context, port uint16, cookie [16]byte, credentials [12]byte) (_ io.ReadWriteCloser, err error) {

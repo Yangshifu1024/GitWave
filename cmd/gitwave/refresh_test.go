@@ -305,9 +305,8 @@ func TestWorkbenchRefreshRepairsMissingRepoAndKeepsWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	gitDir, backup := filepath.Join(a, ".git"), filepath.Join(a, "git-away")
-	if err := os.Rename(gitDir, backup); err != nil {
-		t.Fatal(err)
-	}
+	// A background Git read may briefly hold .git open on Windows.
+	app.WaitUntil(timeout, func() bool { return os.Rename(gitDir, backup) == nil })
 	if os.Getenv("NSGO_TEST_TARGET") == "" {
 		setActive(true)
 		app.WaitFor("id:workspace-dialog", timeout)

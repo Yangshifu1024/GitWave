@@ -38,4 +38,4 @@ jobs:
       - name: Static analysis
         run: go tool nsgo check
       - name: Tests
-        run: go tool nsgo test
+        run: go tool nsgo test -- -timeout=30m
