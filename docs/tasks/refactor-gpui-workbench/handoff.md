@@ -25,6 +25,7 @@ macOS 预览库为 `~/Library/Application Support/GitWave-GPUI-Preview/state.db`
 | D1 数据迁移 | 从 Tauri v0.12.2 的测试档案取 SQLite 副本，用 Tauri 过渡构建导出旧 WebView 偏好，核对 GPUI 首次导入和重启结果。[导出与副本启动](../../../src-gpui/README.md#从-sqlite-副本启动) |
 | D2 与 P3／P4 发行 | 先核对签名包的安装、首次启动和预览档案。用两个实际版本回放覆盖安装、更新重启和回退，记录每步的版本及同一预览档案中的活动工作区。上表提供 `0.12.2` 签名候选，实机升级回退还需第二个可安装的签名版本。Windows CI 的 `0.12.3` 夹具只用于该工作流的回放。[macOS 签名与公证记录](review.md#第七百四十步--p3-macos-签名更新归档通过) · [Windows 升级回退记录](review.md#第七百四十五步--p4-windows-签名安装器候选通过) |
 | V1 性能 | 同一设备、仓库和缓存条件下对照 Tauri 与 GPUI。记录 Apple Silicon 冷启动、History 首次可交互、Diff 正文就绪、滚动和内存。[性能目标](plan.md#原型评审口径) |
+| V1 macOS 冲突 AI 输入 | 在临时冲突仓库中用鼠标打开 Preview prompt，使用 Tab 和 Enter 发送，再用鼠标点 Explain。记录两种说明是否都显示。托管回放同时记录辅助功能输入路径。 |
 
 每项记录系统版本、架构、包的来源与版本、场景和结果。附相关截图、日志或时间数据，并标明待复测项。Linux 软件渲染下多轨 History 冷缓存首屏按 1 秒门槛验收，现有普通预览和优化样本均通过。[Linux 普通预览样本](linux-preview-cache/result.json) · [多轨优化样本](review.md#第七百五十八步--减少-linux-多轨-history-的路径绘制)
 
