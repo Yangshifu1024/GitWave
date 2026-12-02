@@ -137,7 +137,7 @@
 | **5** | 验证（lint / typecheck / build / 手动 / 全平台暗色）| 0.5 天 |
 | 合计 | | **~5 天**（原 ~4 + 1 增量 for Working Copy）|
 
-## 验证
+## Sprint 3 历史验收记录
 
 - npm run typecheck / lint / build 全过
 - `pre-commit run --all-files` 全过

@@ -1,6 +1,6 @@
 # GitWave · 系统架构
 
-> 与 `docs/tech/tech-selection/` 配套的总体架构视图。对照 **v0.9.3** 代码，不是早期规划草案。
+> **v0.9.3 历史架构**。当前 GPUI 工作台直接调用共享 Rust 核心，参见 [原生构建说明](../../native-build.md)。
 
 ## 进程拓扑
 

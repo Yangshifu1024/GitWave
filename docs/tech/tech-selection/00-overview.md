@@ -1,6 +1,6 @@
 # GitWave · 技术选型
 
-> 当前主版本选型一览（对照 **v0.9.3** 代码）。详细 ADR 见 `docs/tech/decisions/`。
+> **v0.9.3 历史记录**。当前桌面应用使用 GPUI Kit，构建和运行步骤见 [原生构建说明](../../native-build.md)。详细 ADR 见 `docs/tech/decisions/`。
 
 ## 摘要
 
