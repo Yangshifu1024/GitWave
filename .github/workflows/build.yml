@@ -51,11 +51,6 @@ jobs:
     needs: metadata
     uses: ./.github/workflows/gpui-linux-package.yml
 
-  build-linux-arm64:
-    name: Build Linux arm64 preview
-    needs: metadata
-    uses: ./.github/workflows/gpui-linux-arm64.yml
-
   build-macos:
     name: Build macOS candidates
     needs: metadata
