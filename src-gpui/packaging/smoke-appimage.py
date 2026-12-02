@@ -1,17 +1,17 @@
-"""Exercise the packaged preview on an isolated X11 display (use xvfb-run)."""
+"""Exercise a packaged GitWave launcher on an isolated X11 display."""
 
+import argparse
 import os
 import signal
 import sqlite3
 import subprocess
-import sys
 import tempfile
 import time
 from contextlib import closing, suppress
 from pathlib import Path
 
 
-def check_startup(appimage: Path, profile: Path) -> None:
+def check_startup(launcher: Path, profile: Path, *, stable: bool = False) -> None:
     env = {
         **os.environ,
         "APPIMAGE_EXTRACT_AND_RUN": "1",
@@ -25,18 +25,20 @@ def check_startup(appimage: Path, profile: Path) -> None:
         directory.mkdir(mode=0o700)
         env[f"XDG_{part}"] = str(directory)
     data_home = Path(env["XDG_DATA_HOME"])
-    database = data_home / "GitWave-GPUI-Preview" / "state.db"
+    folder, other = ("GitWave", "GitWave-GPUI-Preview") if stable else ("GitWave-GPUI-Preview", "GitWave")
+    database = data_home / folder / "state.db"
+    window_class = r"^desktop\.gitwave\.work$" if stable else r"^desktop\.gitwave\.work\.gpui-preview$"
 
-    with subprocess.Popen([appimage], env=env, start_new_session=True) as app:
+    with subprocess.Popen([launcher], env=env, start_new_session=True) as app:
         try:
             deadline = time.monotonic() + 30
             while time.monotonic() < deadline:
                 if app.poll() is not None:
-                    raise RuntimeError(f"AppImage exited during startup with status {app.returncode}")
+                    raise RuntimeError(f"Packaged app exited during startup with status {app.returncode}")
                 windows = subprocess.run(
                     [
                         "xdotool", "search", "--onlyvisible", "--class",
-                        r"^desktop\.gitwave\.work\.gpui-preview$",
+                        window_class,
                     ],
                     check=False,
                     capture_output=True,
@@ -51,13 +53,13 @@ def check_startup(appimage: Path, profile: Path) -> None:
                     break
                 time.sleep(0.2)
             else:
-                raise RuntimeError("Timed out waiting for the preview window and its database")
+                raise RuntimeError("Timed out waiting for the app window and its database")
 
             with closing(sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True)) as db:
                 if db.execute("PRAGMA quick_check").fetchone() != ("ok",):
-                    raise RuntimeError("The preview database failed its integrity check")
-            if (data_home / "GitWave").exists():
-                raise RuntimeError("The AppImage touched the stable profile during startup")
+                    raise RuntimeError("The SQLite database failed its integrity check")
+            if (data_home / other).exists():
+                raise RuntimeError(f"The packaged app touched the {other} profile during startup")
         finally:
             with suppress(ProcessLookupError):
                 os.killpg(app.pid, signal.SIGTERM)
@@ -70,8 +72,10 @@ def check_startup(appimage: Path, profile: Path) -> None:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("Usage: xvfb-run -a python3 smoke-appimage.py PATH_TO_APPIMAGE")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("launcher", type=Path)
+    parser.add_argument("--stable", action="store_true", help="Expect the stable GitWave profile")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="gitwave-appimage-smoke-") as directory:
-        check_startup(Path(sys.argv[1]).resolve(strict=True), Path(directory))
-    print("AppImage started on X11 and its isolated preview database passed quick_check")
+        check_startup(args.launcher.resolve(strict=True), Path(directory), stable=args.stable)
+    print(f"GitWave started on X11 and its {'stable' if args.stable else 'preview'} database passed quick_check")

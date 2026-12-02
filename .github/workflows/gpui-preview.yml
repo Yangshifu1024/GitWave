@@ -77,6 +77,7 @@ jobs:
         run: |
           cargo build --release --locked
           ./packaging/build-deb.sh target/release/gitwave-gpui target/package
+          ./packaging/build-deb.sh --stable target/release/gitwave-gpui target/package/stable
       - name: Upload Linux preview DEB
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
@@ -111,14 +112,29 @@ jobs:
           done
           chmod +x "$tool"
           ./packaging/build-appimage.sh target/release/gitwave-gpui target/package "$tool" "$runtime"
-      - name: Smoke test Linux preview AppImage
+          ./packaging/build-appimage.sh --stable target/release/gitwave-gpui target/package/stable "$tool" "$runtime"
+      - name: Smoke test Linux package launchers
         if: runner.os == 'Linux'
-        run: xvfb-run -a python3 ./packaging/smoke-appimage.py target/package/*.AppImage
+        run: |
+          xvfb-run -a python3 ./packaging/smoke-appimage.py target/package/*.AppImage
+          xvfb-run -a python3 ./packaging/smoke-appimage.py --stable target/package/stable/*.AppImage
+          deb_root=$(mktemp -d)
+          trap 'rm -rf -- "$deb_root"' EXIT
+          dpkg-deb -x target/package/stable/*.deb "$deb_root"
+          xvfb-run -a python3 ./packaging/smoke-appimage.py --stable "$deb_root/usr/bin/gitwave"
       - name: Upload Linux preview AppImage
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
           name: gitwave-gpui-preview-appimage
           path: src-gpui/target/package/*.AppImage
+          if-no-files-found: error
+          compression-level: 0
+      - name: Upload Linux stable-profile candidates
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitwave-gpui-linux-stable-candidates
+          path: src-gpui/target/package/stable/*
           if-no-files-found: error
           compression-level: 0

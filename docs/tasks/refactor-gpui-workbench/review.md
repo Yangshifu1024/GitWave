@@ -5309,3 +5309,11 @@ Linux 双端完整回放通过。各发出两次相同的脱敏请求，确认�
 GPUI 的 `--stable-profile` 可读写原 Tauri `GitWave/state.db`，布局独立保存为 `GitWave/layout-gpui.db`。保留预览入口与 SQLite 副本入口，导出保护覆盖两套档案及其 SQLite sidecar。稳定档案的更新提示当前使用发行页面。
 
 Linux X11 用 Tauri 测试备份预置工作区和设置，并在隔离目录放入 WebView 偏好导出。稳定和预览窗口各自恢复选中工作区，SQLite `quick_check` 通过，另一套目录的数据库字节分别保持一致。GPUI 单元回归核对了原工作区与设置可读、GPUI 写入可由原共享数据库读取方式重新打开，以及拒绝把预览目录作为稳定档案。
+
+## 第七百七十一步 · 接入 Linux 稳定档案安装包
+
+在 Debian 13 amd64 从同一 GPUI release 二进制构建稳定和预览两组 DEB、AppImage。稳定 DEB 沿用原 `git-wave` 包名、`gitwave` 命令和 `GitWave.desktop`，稳定 AppImage 默认启动 `GitWave/state.db`。Linux 预览 CI 增加稳定候选构建、启动检查与归档。
+
+校验 AppImage 工具的固定散列与 Type 2 runtime 签名。稳定 DEB 的桌面启动命令、稳定 AppImage 和预览 AppImage 分别在隔离 X11 启动，所选 SQLite 档案通过 `quick_check`，另一套档案目录保持缺席。稳定与预览 DEB 内的可执行文件均与同一 release ELF 去除调试信息后的内容一致。
+
+在隔离 dpkg 根对测试包重打所有权，保留 `0.12.2` 版本号，先解包 Tauri，再并存安装预览文件并以稳定 GPUI 同版本替换，最后解包 Tauri 回退。旧 `gitwave` 二进制校验和恢复，预览二进制保持存在。此处验证的是同版本解包替换与文件回退。`make check` 通过。

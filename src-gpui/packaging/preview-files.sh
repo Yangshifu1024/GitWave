@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Sourced by the Linux preview packagers.
+# Shared files and metadata for the GPUI packagers.
 preview_version() {
     python3 - "$1/src-tauri/tauri.conf.json" <<'PYTHON'
 import json
@@ -15,14 +15,43 @@ print(version)
 PYTHON
 }
 
-install_preview_files() {
-    local root=$1 binary=$2 repo_dir=$3 script_dir=$4
-    local package=gitwave-gpui-preview
-    local desktop_id=desktop.gitwave.work.gpui-preview
+select_linux_profile() {
+    if [[ $1 == stable ]]; then
+        package=git-wave
+        desktop_id=GitWave
+        icon_name=gitwave
+        executable_path=/usr/lib/gitwave/gitwave-gpui
+        profile_argument=--stable-profile
+        description='GitWave desktop workbench'
+    else
+        package=gitwave-gpui-preview
+        desktop_id=desktop.gitwave.work.gpui-preview
+        icon_name=$desktop_id
+        executable_path=/usr/bin/gitwave-gpui
+        profile_argument=--preview-profile
+        description='Preview of the GitWave GPUI workbench'
+    fi
+}
 
-    install -Dm755 -- "$binary" "$root/usr/bin/gitwave-gpui"
-    strip --strip-debug "$root/usr/bin/gitwave-gpui"
-    install -Dm644 -- "$repo_dir/public/app-icon.png" "$root/usr/share/icons/hicolor/128x128/apps/$desktop_id.png"
+install_linux_files() {
+    local root=$1 binary=$2 repo_dir=$3 script_dir=$4
+
+    install -Dm755 -- "$binary" "$root$executable_path"
+    strip --strip-debug "$root$executable_path"
+    if [[ $package == git-wave ]]; then
+        mkdir -p "$root/usr/bin"
+        cat > "$root/usr/bin/gitwave" <<'LAUNCHER'
+#!/bin/sh
+set -eu
+bindir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+if [ "$#" -eq 0 ]; then
+    set -- --stable-profile
+fi
+exec "$bindir/../lib/gitwave/gitwave-gpui" "$@"
+LAUNCHER
+        chmod 755 "$root/usr/bin/gitwave"
+    fi
+    install -Dm644 -- "$repo_dir/public/app-icon.png" "$root/usr/share/icons/hicolor/128x128/apps/$icon_name.png"
     install_preview_licenses "$root/usr/share/doc/$package" "$repo_dir" "$script_dir"
 }
 

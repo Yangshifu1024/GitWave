@@ -2,8 +2,13 @@
 set -euo pipefail
 umask 022
 
+profile=preview
+if [[ ${1:-} == --stable ]]; then
+    profile=stable
+    shift
+fi
 if [[ $# != 4 ]]; then
-    echo "Usage: $0 PATH_TO_GITWAVE_GPUI OUTPUT_DIRECTORY PATH_TO_APPIMAGETOOL PATH_TO_TYPE2_RUNTIME" >&2
+    echo "Usage: $0 [--stable] PATH_TO_GITWAVE_GPUI OUTPUT_DIRECTORY PATH_TO_APPIMAGETOOL PATH_TO_TYPE2_RUNTIME" >&2
     exit 2
 fi
 
@@ -49,22 +54,27 @@ case "$machine" in
 esac
 
 version=$(preview_version "$repo_dir")
-desktop_id=desktop.gitwave.work.gpui-preview
+select_linux_profile "$profile"
 artifact="GitWave-GPUI-Preview-${version}-gpui1-${arch}.AppImage"
+if [[ $profile == stable ]]; then
+    artifact="GitWave_${version}_${arch/x86_64/amd64}.AppImage"
+fi
 mkdir -p -- "$2"
 output=$(realpath -- "$2")
 stage=$(mktemp -d -- "$output/.gitwave-gpui-preview-XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 
 appdir="$stage/GitWave.AppDir"
-install_preview_files "$appdir" "$binary" "$repo_dir" "$script_dir"
-install -m755 -- "$script_dir/AppRun" "$appdir/AppRun"
+install_linux_files "$appdir" "$binary" "$repo_dir" "$script_dir"
+sed -e "s|/usr/bin/gitwave-gpui|$executable_path|" -e "s|--preview-profile|$profile_argument|" \
+    "$script_dir/AppRun" > "$appdir/AppRun"
+chmod 755 "$appdir/AppRun"
 install -m644 -- "$script_dir/AppImage-Type2-LICENSE.txt" \
-    "$appdir/usr/share/doc/gitwave-gpui-preview/AppImage-Type2-LICENSE.txt"
+    "$appdir/usr/share/doc/$package/AppImage-Type2-LICENSE.txt"
 sed -e '/^TryExec=/d' -e 's|^Exec=/usr/bin/|Exec=|' \
     "$script_dir/$desktop_id.desktop" > "$appdir/$desktop_id.desktop"
 desktop-file-validate "$appdir/$desktop_id.desktop"
-ln -s -- "usr/share/icons/hicolor/128x128/apps/$desktop_id.png" "$appdir/$desktop_id.png"
+ln -s -- "usr/share/icons/hicolor/128x128/apps/$icon_name.png" "$appdir/$icon_name.png"
 
 # Invoke the tool in extraction mode so building does not require /dev/fuse.
 mkdir -m700 -- "$stage/tmp"

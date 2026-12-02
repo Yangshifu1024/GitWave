@@ -87,7 +87,7 @@ Linux 已核对四个应用菜单的悬停切换、Escape 焦点恢复和外部�
 | P3 | macOS 发行验收 | 候选验收通过。`d97ad15a` 的 Apple Silicon `.app`、`.dmg` 完成签名、公证、Gatekeeper 和挂载校验。原生清单选择、原子替换测试通过。签名 `.app.tar.gz` 已复验，清单、架构和 bundle 内容与安装包一致。实机安装、更新重启和功能核对由项目负责人最后验证。[候选 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46776657827) |
 | P4 | Windows 发行验收 | 候选验收通过。Windows x64 NSIS 在原生 CI 完成安装、卸载、`0.12.2 → 0.12.3 → 0.12.2` 回放及 GitWave 发行签名。`403b1d2b` 的安装器和更新清单已独立复验，`625bdecb` 修复 Clippy 后通过 Windows 原生测试、打包和签名复跑。实机安装、更新重启与兼容验收由项目负责人执行。[打包与升级回退](https://github.com/Yangshifu1024/GitWave/actions/runs/46784295169) · [签名安装器](https://github.com/Yangshifu1024/GitWave/actions/runs/46784295169/artifacts/15558293670) |
 | V1 | 三平台性能与回归验收 | Linux 已完成空工作台启动和大仓库对照。10,000 条单轨提交的空缓存首屏中位数为 178.65 ms。普通预览首次打开多轨为 574.95 ms，重启复用默认 Mesa 缓存后为 185.10 ms。优化后多轨冷缓存中位数为 512.40 ms，4 个样本均满足 1 秒目标。1 MiB Diff 满足 200 ms 目标。已采集 Linux 应用绘制与提交耗时。托管回放与实机呈现和 Apple Silicon 启动验收仍待完成。`5ec5a4c9` 的三平台预览 CI 通过，同源码的 DEB 与 AppImage 已通过本地隔离启动。[图谱](linux-history-graph/result.json) · [普通预览缓存](linux-preview-cache/result.json) · [滚动](linux-history-scroll/result.json) · [资源回收与打包](linux-vulkan-cleanup/result.json) · [三平台 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46797809430) |
-| C1 | 切换默认入口 | macOS 冲突 AI 托管回放通过后已开始。`make dev` 默认启动 GPUI 并打开独立预览档案。稳定档案已通过 `--stable-profile` 接入和 Linux 隔离回放。接下来切换发行入口、复验构建和升级回退，再清理 React、Vite 和 WebView 依赖。实机验收仍由项目负责人执行。 |
+| C1 | 切换默认入口 | `make dev` 默认启动 GPUI，稳定档案入口已通过 Linux 隔离回放。Linux 稳定 DEB 和 AppImage 候选已接通 GPUI 启动，并验证与预览包共存以及 DEB 同版本解包替换和回退。接下来完成 RPM、macOS 和 Windows 稳定候选及发行工作流，再复验更新和回退。实机验收仍由项目负责人执行。 |
 
 ## 交接后的历史回放
 
