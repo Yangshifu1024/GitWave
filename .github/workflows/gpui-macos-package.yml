@@ -8,29 +8,24 @@ on:
       - "src-gpui/packaging/build-macos.sh"
       - "src-gpui/src/macos_update.rs"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      stable_only:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   package:
-    if: github.repository == 'Yangshifu1024/GitWave' && github.ref_name == 'feature/gpui-workbench'
+    if: github.repository == 'Yangshifu1024/GitWave' && (github.ref_name == 'feature/gpui-workbench' || inputs.stable_only)
     runs-on: macos-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - profile: preview
-            feature: macos-preview-bundle
-            app: GitWave GPUI Preview
-            executable: gitwave-gpui
-            identifier: desktop.gitwave.work.gpui-preview
-          - profile: stable
-            feature: stable-bundle
-            app: GitWave
-            executable: gitwave
-            identifier: desktop.gitwave.work
+        profile: ${{ fromJSON(inputs.stable_only && '["stable"]' || '["preview", "stable"]') }}
     defaults:
       run:
         shell: bash
@@ -38,9 +33,10 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
       PACKAGE_PROFILE: ${{ matrix.profile }}
-      APP_NAME: ${{ matrix.app }}
-      APP_EXECUTABLE: ${{ matrix.executable }}
-      APP_IDENTIFIER: ${{ matrix.identifier }}
+      CARGO_BUNDLE_FEATURE: ${{ matrix.profile == 'stable' && 'stable-bundle' || 'macos-preview-bundle' }}
+      APP_NAME: ${{ matrix.profile == 'stable' && 'GitWave' || 'GitWave GPUI Preview' }}
+      APP_EXECUTABLE: ${{ matrix.profile == 'stable' && 'gitwave' || 'gitwave-gpui' }}
+      APP_IDENTIFIER: ${{ matrix.profile == 'stable' && 'desktop.gitwave.work' || 'desktop.gitwave.work.gpui-preview' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -52,9 +48,9 @@ jobs:
         with:
           workspaces: src-gpui -> target
       - name: Build the bundle executable
-        run: cargo build --release --locked --target aarch64-apple-darwin --features ${{ matrix.feature }}
+        run: cargo build --release --locked --target aarch64-apple-darwin --features "$CARGO_BUNDLE_FEATURE"
       - name: Test macOS native update prerequisites
-        run: cargo test --locked --target aarch64-apple-darwin --features ${{ matrix.feature }} macos_update
+        run: cargo test --locked --target aarch64-apple-darwin --features "$CARGO_BUNDLE_FEATURE" macos_update
       - name: Install cargo-packager
         run: cargo install cargo-packager --version 0.11.8 --locked
       - name: Package, sign, and notarize the App and DMG

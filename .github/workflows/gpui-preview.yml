@@ -25,12 +25,17 @@ on:
       - "src-tauri/Cargo.lock"
       - "src-tauri/vendor/**"
       - ".github/workflows/gpui-preview.yml"
+  workflow_call:
+    inputs:
+      stable_only:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: gpui-preview-${{ github.ref }}
+  group: gpui-preview-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -38,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: ${{ fromJSON(inputs.stable_only && '["ubuntu-24.04"]' || '["ubuntu-24.04", "macos-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -47,6 +52,7 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: 0
       CARGO_PROFILE_TEST_DEBUG: 0
       CARGO_INCREMENTAL: 0
+      STABLE_ONLY: ${{ inputs.stable_only || false }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -76,18 +82,20 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           cargo build --release --locked
-          ./packaging/build-deb.sh target/release/gitwave-gpui target/package
+          if [[ "$STABLE_ONLY" != true ]]; then
+            ./packaging/build-deb.sh target/release/gitwave-gpui target/package
+          fi
           ./packaging/build-deb.sh --stable target/release/gitwave-gpui target/package/stable
           ./packaging/build-rpm.sh target/release/gitwave-gpui target/package/stable
       - name: Upload Linux preview DEB
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !inputs.stable_only
         uses: actions/upload-artifact@v4
         with:
           name: gitwave-gpui-preview-deb
           path: src-gpui/target/package/*.deb
           if-no-files-found: error
           compression-level: 0
-      - name: Build Linux preview AppImage
+      - name: Build Linux AppImage
         if: runner.os == 'Linux'
         run: |
           tools_dir=$(mktemp -d)
@@ -112,12 +120,16 @@ jobs:
             sleep 2
           done
           chmod +x "$tool"
-          ./packaging/build-appimage.sh target/release/gitwave-gpui target/package "$tool" "$runtime"
+          if [[ "$STABLE_ONLY" != true ]]; then
+            ./packaging/build-appimage.sh target/release/gitwave-gpui target/package "$tool" "$runtime"
+          fi
           ./packaging/build-appimage.sh --stable target/release/gitwave-gpui target/package/stable "$tool" "$runtime"
       - name: Smoke test Linux package launchers
         if: runner.os == 'Linux'
         run: |
-          xvfb-run -a python3 ./packaging/smoke-appimage.py target/package/*.AppImage
+          if [[ "$STABLE_ONLY" != true ]]; then
+            xvfb-run -a python3 ./packaging/smoke-appimage.py target/package/*.AppImage
+          fi
           xvfb-run -a python3 ./packaging/smoke-appimage.py --stable target/package/stable/*.AppImage
           package_roots=$(mktemp -d)
           trap 'rm -rf -- "$package_roots"' EXIT
@@ -127,7 +139,7 @@ jobs:
           rpm2cpio target/package/stable/*.rpm | (cd "$package_roots/rpm" && cpio -idm --quiet)
           xvfb-run -a python3 ./packaging/smoke-appimage.py --stable "$package_roots/rpm/usr/bin/gitwave"
       - name: Upload Linux preview AppImage
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !inputs.stable_only
         uses: actions/upload-artifact@v4
         with:
           name: gitwave-gpui-preview-appimage

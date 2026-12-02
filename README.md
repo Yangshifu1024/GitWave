@@ -129,7 +129,7 @@ make check   # fmt-check + lint + test, writes nothing — the pre-delivery gate
 | `make lint` | Tauri version compatibility, ESLint, TypeScript checks, and Rust lint for both entry points |
 | `make test` | Node compatibility tests, Vitest, Tauri Rust tests, and GPUI Rust tests |
 | `make format` | Prettier write + `cargo fmt` (rewrites files) |
-| `make build` | format + lint + test, then `pnpm tauri build` |
+| `make build` | Format, lint, test, and build the GPUI stable executable. [Platform packaging commands](src-gpui/README.md) |
 | `make dev` | Launch the GPUI workbench with the isolated development profile |
 
 A `pre-commit` hook runs a subset of these on `git commit` — see [CONTRIBUTING.md](./CONTRIBUTING.md). Markdown is excluded from Prettier (`.prettierignore`), so documentation is reviewed by hand.
@@ -139,7 +139,7 @@ A `pre-commit` hook runs a subset of these on `git commit` — see [CONTRIBUTING
 Workflows live in `.github/workflows/`:
 
 - **lint / test** — on every push to `main` and every PR: `rust-lint` + `frontend-lint`, `rust-test` + `frontend-test`, each on a macOS / Ubuntu / Windows matrix. Pure-documentation changes (`site/**`, `docs/**`, `**.md`) are skipped
-- **build** — on tag push: builds macOS (aarch64), Linux (deb / rpm / AppImage) and Windows (NSIS); when all three pass, a **draft GitHub release** is created with all artifacts and auto-generated release notes, and the updater manifest's download URLs are then rewritten to plain `releases/download` links (tauri-action writes asset-API URLs, which answer 403 without a User-Agent header and count against the unauthenticated API quota). macOS builds are signed and notarized via repository secrets (`APPLE_*`, `KEYCHAIN_PASSWORD`), and OpenSSL/libgit2 are statically linked so binaries are self-contained
+- **build** — builds GPUI stable installers for macOS arm64, Linux x64, and Windows x64. The workflow notarizes macOS packages, verifies update signatures, and assembles `latest.json` with public download URLs. A version tag uploads the verified artifacts and release notes to a draft GitHub release. A branch run uploads an Actions artifact for review.
 - **pages** — deploys `site/` to GitHub Pages on push to `main`
 
 ### Cutting a release
@@ -153,7 +153,7 @@ Workflows live in `.github/workflows/`:
    ```
 4. When CI is green, find the draft under Releases, check that all three platforms' assets are present and that `latest.json` carries all three keys with non-empty signatures, then publish
    - Publishing the draft also publishes `latest.json` — the manifest the in-app updater polls; existing installs pick the new version up from there
-   - Updater artifacts (`.app.tar.gz` / `.sig` / `-setup.exe.sig` / `latest.json`) are produced by CI; local `tauri build` now requires `TAURI_SIGNING_PRIVATE_KEY` (and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if the key is encrypted) exported in the shell: `export TAURI_SIGNING_PRIVATE_KEY=$(cat ~/.tauri/gitwave.key)`
+   - CI signs the macOS update archive, Linux packages, and Windows installer with the GitWave release key, then generates `latest.json`.
    - The full checklist, including how to repair a bad `latest.json` before publishing, lives in [`.agents/skills/gitwave-release/SKILL.md`](./.agents/skills/gitwave-release/SKILL.md)
 
 Per AGENTS.md, **AI agents must not commit / push / merge** — humans gate every change to `main`.

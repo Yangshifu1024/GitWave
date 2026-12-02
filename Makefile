@@ -30,8 +30,8 @@ lint: ## Tauri version compatibility + eslint + clippy + typecheck + cargo check
 
 check: fmt-check lint test ## 提交前自查:只校验不改文件,等价 CI
 
-build: format lint test ## 全量检查后构建发布包
-	pnpm tauri build
+build: format lint test ## 全量检查后构建 GPUI 稳定版
+	$(CARGO) build $(GPUI_MANIFEST) --release --locked --features stable-bundle
 
 dev: ## 启动 GPUI 工作台开发模式
 	$(CARGO) run $(GPUI_MANIFEST) --locked

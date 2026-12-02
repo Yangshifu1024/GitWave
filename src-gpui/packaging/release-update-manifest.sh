@@ -16,6 +16,9 @@ name=${asset##*/}
 case "$name" in
     "GitWave-GPUI-Preview-$version-gpui1-x86_64.AppImage") target=gpui-linux-x86_64 ;;
     "GitWave-GPUI-Preview-$version-gpui1-aarch64.AppImage") target=gpui-linux-aarch64 ;;
+    "GitWave_${version}_amd64.AppImage") target=linux-x86_64 ;;
+    "GitWave_${version}_amd64.deb") target=linux-x86_64-deb ;;
+    "GitWave-$version-1.x86_64.rpm") target=linux-x86_64-rpm ;;
     "GitWave-GPUI-Preview-$version-macos-arm64.app.tar.gz") target=gpui-darwin-aarch64 ;;
     "GitWave_${version}_aarch64.app.tar.gz") target=darwin-aarch64 ;;
     "GitWave-GPUI-Preview-$version-windows-x64-setup.exe") target=gpui-windows-x86_64 ;;
