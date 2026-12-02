@@ -2,7 +2,12 @@
 
 > Local-first Git client with AI collaboration. Website: **[gitwave.work](https://gitwave.work)**
 
-**Status:** v1.0.2 · [Release notes](https://github.com/Yangshifu1024/GitWave/releases) · [Product scope](./docs/pm/core/01-features.md) · [Engineering decisions](./docs/tech/README.md)
+**Status:** v1.1.0 · [Release notes](https://github.com/Yangshifu1024/GitWave/releases) · [Product scope](./docs/pm/core/01-features.md) · [Engineering decisions](./docs/tech/README.md)
+
+### What's new in v1.1.0
+
+- Switch workspaces and repositories from the sidebar. The repository list supports vertical keyboard navigation, drag reordering, and a context menu.
+- The top repository tab strip, toolbar workspace picker, and repository health summary are removed. The command palette remains available through its existing shortcut.
 
 ### What's new in v1.0.2
 
