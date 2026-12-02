@@ -1,6 +1,6 @@
 # GitWave GPUI 工作台预览
 
-此入口使用 GPUI Kit 0.12.0 和共享的 `gitwave-core`，供 v0.12.2 的桌面对照测试使用。可从 Workspace 切换仓库、翻页浏览 History、查看提交及文件 diff，并在 Changes 中暂存、取消暂存和提交。稳定版仍由 Tauri 入口构建。
+此入口使用 GPUI Kit 0.12.0 和共享的 `gitwave-core`，是迁移分支的默认开发入口。可从 Workspace 切换仓库、翻页浏览 History、查看提交及文件 diff，并在 Changes 中暂存、取消暂存和提交。稳定版发行仍使用 Tauri 构建工作流。
 
 ## 运行
 
@@ -13,10 +13,10 @@ rustc +stable --version
 
 安装 GPUI Kit 的平台构建依赖和 GitWave Rust 核心所需的 Git、TLS、系统凭证库依赖。[GPUI Kit 安装指南](https://gpui-kit.com/docs/installation) · [项目构建说明](../CONTRIBUTING.md)
 
-从项目根目录启动独立的预览档案。首次运行会创建空档案，可通过 Workspace → New 创建工作区，再通过 Repository → Add 添加本地仓库。工作区目录库保存在平台本地数据目录的 `GitWave-GPUI-Preview/state.db`。
+从项目根目录运行 `make dev`，或直接启动 GPUI。首次运行会创建空档案，可通过 Workspace → New 创建工作区，再通过 Repository → Add 添加本地仓库。工作区目录库保存在平台本地数据目录的 `GitWave-GPUI-Preview/state.db`。
 
 ```sh
-cargo +stable run --locked --manifest-path src-gpui/Cargo.toml -- --preview-profile
+cargo +stable run --locked --manifest-path src-gpui/Cargo.toml
 ```
 
 ### macOS Apple Silicon 预览包

@@ -68,7 +68,13 @@ History groups the selected commit’s changed files by directory. Select a file
 
 ## Quick start
 
-Prerequisites:
+The default development entry point is the GPUI workbench. Install Rust 1.100 or later and the platform dependencies in the [GPUI setup guide](src-gpui/README.md#运行), then run:
+
+```bash
+make dev
+```
+
+The development workbench opens an isolated GPUI profile. To run the Tauri baseline, use these prerequisites:
 
 - Rust stable ([rustup](https://rustup.rs))
 - Node.js 22 (the version CI uses)
@@ -119,12 +125,12 @@ make check   # fmt-check + lint + test, writes nothing — the pre-delivery gate
 | Target | What it does |
 |---|---|
 | `make check` | `fmt-check` + `lint` + `test` (the CI-equivalent gate) |
-| `make fmt-check` | Prettier check + `cargo fmt --check` |
-| `make lint` | Tauri npm/Rust version compatibility + ESLint + clippy + typecheck + `cargo check` |
-| `make test` | Node compatibility tests + Vitest + `cargo test --all-targets` |
+| `make fmt-check` | Prettier and formatting checks for Tauri and GPUI |
+| `make lint` | Tauri version compatibility, ESLint, TypeScript checks, and Rust lint for both entry points |
+| `make test` | Node compatibility tests, Vitest, Tauri Rust tests, and GPUI Rust tests |
 | `make format` | Prettier write + `cargo fmt` (rewrites files) |
 | `make build` | format + lint + test, then `pnpm tauri build` |
-| `make dev` | `pnpm tauri dev` (no pre-checks) |
+| `make dev` | Launch the GPUI workbench with the isolated development profile |
 
 A `pre-commit` hook runs a subset of these on `git commit` — see [CONTRIBUTING.md](./CONTRIBUTING.md). Markdown is excluded from Prettier (`.prettierignore`), so documentation is reviewed by hand.
 

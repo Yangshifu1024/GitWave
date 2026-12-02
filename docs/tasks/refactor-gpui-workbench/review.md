@@ -5297,3 +5297,9 @@ Linux 双端完整回放通过。各发出两次相同的脱敏请求，确认�
 `2666e5cc` 在 macOS 的两个 Explain 点击点均来自当前窗口。Tauri 和 GPUI 都未收到鼠标触发的第二次请求，两端对同一个 AXButton 执行 AXPress 后均收到请求。两个应用打开 Preview prompt 和发送时也分别使用了相同的回退输入。[macOS 诊断日志](https://github.com/Yangshifu1024/GitWave/actions/runs/46812771817/job/143226878787)
 
 在托管回放中记录每步的实际输入方式并要求两端一致，允许 macOS 使用已验证的辅助功能路径继续核对两次脱敏请求、两种回复及仓库状态。鼠标直接激活和键盘发送纳入 macOS 实机核对。[实机交接](handoff.md#macos-和-windows-实机验收入口)
+
+## 第七百六十九步 · 核销 macOS 托管回放并切换开发入口
+
+`ea4a3faa` 的 macOS 冲突 AI 作业通过。Tauri 与 GPUI 的 Preview prompt 和 Explain 均以 AXPress 完成，预览发送均在键盘尝试后由鼠标完成。两端的请求、回复、脱敏和仓库状态检查通过。真实鼠标与键盘路径列在实机交接表。[通过的回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46815050487/job/143234496867)
+
+开始 C1 后，`make dev` 默认运行 GPUI。直接运行 GPUI 无需参数，会打开独立预览档案。显式预览参数及 SQLite 副本启动仍可用，`make check` 同时涵盖 GPUI 格式、Clippy 和测试。Linux X11 实际运行 `make dev`，窗口可见、预览 SQLite 通过 `quick_check`。用 Tauri 测试档案备份回放，GPUI 成功显示窗口且备份字节保持一致。稳定档案与发行入口将在后续步骤接入。
