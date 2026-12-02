@@ -5114,3 +5114,36 @@ Linux 单轨图谱使用按设备像素混色的矩形绘制 1.5 px 直线。GPU
 1× 单轨候选样本范围为 `132.0–207.9 ms`，全部低于 `500 ms`。10 对完整客户区 RGB 均逐像素相同。Atlas 的单次计时用于画面对照，多轨冷缓存仍需进一步测量。[样本、二进制和客户区 RGB 校验和](linux-history-graph/result.json)
 
 Linux release 构建、GPUI Clippy、132 项 GPUI 测试和 `make check` 通过。
+
+## 第七百五十步 · V1 Linux 滚动绘制与多轨 History
+
+在 Linux 软件 Vulkan 环境下，用 GDB 16.3 比较 `cce0ede9` 和 `bb51d014` 的 release 构建。打开同一份 10,000 条单轨提交夹具并等首屏就绪后，每端发送一组 12 个相隔 35 ms 的滚轮输入。两端均观察到视口移动，并各记录 13 次 WGPU 绘制调用。[滚动原始数据](linux-history-scroll/result.json)
+
+| 应用进程内耗时 | 优化前 | 优化后 |
+| --- | ---: | ---: |
+| WGPU 绘制中位数 | 11.80 ms | 12.13 ms |
+| WGPU 绘制最长调用 | 16.38 ms | 21.83 ms |
+| 相邻 WGPU 绘制开始时间间隔中位数 | 32.08 ms | 31.97 ms |
+| Vulkan 提交中位数 | 0.71 ms | 0.94 ms |
+
+数据包含探针开销。每端只有一组输入，本轮记录用于核对应用绘制和提交。实机显示器的呈现时间待最终平台验收。
+
+`benchmark_linux_workload.py --merge-history` 保留原 1 MiB `report.txt` 和 128 处未暂存替换，将夹具 HEAD 改成双亲提交。第一父提交和侧分支均位于首屏，HEAD 可达提交总数仍为 10,000。普通文本 Diff 预览限制为 2 MiB、5,000 行及单行 50,000 字符，展开后分别为 8 MiB、50,000 行及单行 200,000 字符。[共享 Diff 实现](../../../src-tauri/core/src/infrastructure/git/diff_preview.rs)
+
+用官方 Tauri v0.12.2 DEB 和本地 `bb51d014` release，在同一 Linux X11 软件 Vulkan 会话中各跑四对空缓存和复用缓存样本。每次建立新应用档案，每种模式内按交替顺序回放。两种模式的夹具、可执行文件和 Git 状态校验和一致。[空缓存样本](linux-workload-benchmark/result-merge-cold.json) · [复用缓存样本](linux-workload-benchmark/result-merge-warm.json)
+
+| 多轨场景中位数 | Tauri v0.12.2 | GPUI `bb51d014` |
+| --- | ---: | ---: |
+| History 首屏，空 Mesa 缓存 | 897.05 ms | 547.25 ms |
+| History 首屏，复用 Mesa 缓存 | 551.50 ms | 180.45 ms |
+| 1 MiB Diff 首块，空 Mesa 缓存 | 242.75 ms | 77.05 ms |
+| 1 MiB Diff 首块，复用 Mesa 缓存 | 188.05 ms | 72.00 ms |
+| History 进程树 PSS，空 Mesa 缓存 | 449.37 MiB | 183.76 MiB |
+
+GPUI 多轨空缓存的 4 个样本为 508.3–632.4 ms，均超过 500 ms。复用缓存的 4 个样本为 141.1–369.6 ms，均低于 500 ms。1 MiB Diff 首块在两种缓存条件下均满足 200 ms 目标。多轨空缓存缺口当前在 Linux 软件 Vulkan 上复现。
+
+对同一多轨夹具再做一次空缓存分段探针。Git 分页耗时 `72.56 ms`，列表布局 `3.77 ms`，含提交行的第一次 WGPU 绘制为 `472.34 ms`。该次绘制的两次底层 Vulkan 提交共 `8.48 ms`。剩余耗时位于 WGPU 绘制调用内，具体内部阶段待进一步区分。[分段样本](linux-history-scroll/result.json)
+
+`bb51d014` 的 Ubuntu、macOS 和 Windows 预览 CI 同轮通过。Ubuntu release DEB 构建与上传成功。AppImage 构建后成功在 X11 启动，隔离预览数据库通过 SQLite `quick_check`，随后上传。GitHub 归档 SHA-256 分别为 `e4bdcaa6b7d4ec5fa08db4cd8016d36880b1b129278a01be0b0f854c898fa56a` 和 `cb9427481387e63e19741f9bb94f739a18dea669924a74b3dc59a13ca49f1b35`。[三平台 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46790782863) · [DEB 归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46790782863/artifacts/15560798122) · [AppImage 归档](https://github.com/Yangshifu1024/GitWave/actions/runs/46790782863/artifacts/15562305714)
+
+Linux `make check`、Python 脚本语法、夹具拓扑和原始样本核对通过。

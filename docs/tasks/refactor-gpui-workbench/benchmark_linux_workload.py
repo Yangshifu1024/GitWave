@@ -46,7 +46,7 @@ def large_text(changed=False):
     )
 
 
-def create(repo):
+def create(repo, *, merge_history=False):
     repo.mkdir()
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
     env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
@@ -55,8 +55,17 @@ def create(repo):
     with subprocess.Popen([*git, "fast-import", "--quiet"], env=env, stdin=subprocess.PIPE) as proc:
         with proc.stdin as stream:
             for index in range(1, COMMIT_COUNT + 1):
-                stream.write(f"commit refs/heads/main\ncommitter {AUTHOR} {TIMESTAMP + index} +0000\n".encode())
+                side_parent = merge_history and index == COMMIT_COUNT - 1
+                branch = "side" if side_parent else "main"
+                stream.write(f"commit refs/heads/{branch}\n".encode())
+                if merge_history and index in (COMMIT_COUNT - 3, COMMIT_COUNT - 1):
+                    stream.write(f"mark :{index}\n".encode())
+                stream.write(f"committer {AUTHOR} {TIMESTAMP + index} +0000\n".encode())
                 blob(stream, f"benchmark checkpoint {index:05d}\n".encode())
+                if side_parent:
+                    stream.write(f"from :{COMMIT_COUNT - 3}\n".encode())
+                if merge_history and index == COMMIT_COUNT:
+                    stream.write(f"merge :{COMMIT_COUNT - 1}\n".encode())
                 if index == 1:
                     stream.write(b"M 100644 inline notes.txt\n")
                     blob(stream, b"Benchmark fixture note\n")
@@ -238,6 +247,8 @@ def main():
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--pairs", type=int, default=8)
+    parser.add_argument("--merge-history", action="store_true",
+                        help="Put a two-parent merge at the head of the 10,000-commit fixture")
     parser.add_argument("--reuse-mesa-shader-cache", action="store_true",
                         help="Keep a separate Mesa shader cache per binary after warmup")
     parser.add_argument("--output", type=Path, required=True)
@@ -248,7 +259,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="gitwave-workload-") as scratch:
         root = Path(scratch)
         repo = root / "repo"
-        create(repo)
+        create(repo, merge_history=args.merge_history)
         original = atlas_state(repo)
         for key in ("CACHE", "CONFIG", "DATA", "STATE"):
             os.environ[f"XDG_{key}_HOME"] = str(root / key.lower())
@@ -277,6 +288,7 @@ def main():
             "system": platform.platform(), "pairs": args.pairs,
             "warmups_per_app": 1, "viewport": CLIENT_SIZE,
             "mesa_shader_cache": cache_policy,
+            "history_shape": "merge_at_head" if args.merge_history else "linear",
             "executables_sha256": binaries,
             "fixture": {key: value for key, value in original.items() if key != "untracked_note"},
             "diff_file_bytes": (repo / "report.txt").stat().st_size,
