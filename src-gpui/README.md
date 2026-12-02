@@ -21,11 +21,13 @@ cargo +stable run --locked --manifest-path src-gpui/Cargo.toml
 
 ### 验证稳定档案
 
-C1 的兼容性回放可在隔离账号或测试数据目录运行以下命令。GPUI 以可写方式打开与 Tauri 共用的 `GitWave/state.db`，并把 GPUI 布局保存在本地配置目录的 `GitWave/layout-gpui.db`。已由过渡构建导出的 WebView 偏好会在布局缺少值时导入。此入口当前通过发行页面提示更新。
+C1 的兼容性回放可在隔离账号或测试数据目录运行以下命令。GPUI 以可写方式打开与 Tauri 共用的 `GitWave/state.db`，并把 GPUI 布局保存在本地配置目录的 `GitWave/layout-gpui.db`。已由过渡构建导出的 WebView 偏好会在布局缺少值时导入。
 
 ```sh
 cargo +stable run --locked --manifest-path src-gpui/Cargo.toml -- --stable-profile
 ```
+
+稳定 AppImage、macOS 应用和 Windows NSIS 安装使用正式发行清单检查更新，安装前验证发行签名。DEB 和 RPM 显示系统包的下载与安装提示。
 
 ### macOS Apple Silicon 安装包
 

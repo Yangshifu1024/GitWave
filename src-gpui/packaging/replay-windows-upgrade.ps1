@@ -64,7 +64,10 @@ database = Path(sys.argv[1]).as_uri() + "?mode=rw"
 workspace = ("0f936352-14c7-4c30-a9d3-02ec2dbe83bc", "NSIS upgrade replay")
 with sqlite3.connect(database, uri=True) as db:
     if sys.argv[2] == "seed":
-        db.execute("INSERT INTO workspaces (id, name, created_at, updated_at) VALUES (?, ?, 1, 1)", workspace)
+        db.execute(
+            "INSERT INTO workspaces (id, name, settings_json, created_at, updated_at) VALUES (?, ?, ?, 1, 1)",
+            (*workspace, '{"prompt_templates":{}}'),
+        )
     assert db.execute("SELECT name FROM workspaces WHERE id=?", workspace[:1]).fetchone() == workspace[1:]
     assert db.execute("PRAGMA quick_check").fetchone() == ("ok",)
 '@
@@ -80,8 +83,21 @@ function Install-Candidate([string] $Installer, [string] $Version, [string] $Exp
     if ($process.ExitCode -ne 0) { throw "NSIS installation of $Version failed: $($process.ExitCode)" }
     if ((Get-ItemProperty $registration).DisplayVersion -ne $Version) { throw "Expected installed version $Version" }
     if ((Get-FileHash -LiteralPath $installedBinary).Hash -ne $ExpectedHash) { throw "Unexpected binary for version $Version" }
-    Confirm-Profile
-    Write-Output "Installed $Version, matched its binary SHA-256 $ExpectedHash, and retained the workspace."
+    $app = Start-Process -FilePath $installedBinary -PassThru
+    try {
+        $deadline = [DateTime]::UtcNow.AddSeconds(30)
+        do {
+            $app.Refresh()
+            if ($app.HasExited) { throw "GitWave $Version exited during startup: $($app.ExitCode)" }
+            if ($app.MainWindowHandle -ne [IntPtr]::Zero) { break }
+            Start-Sleep -Milliseconds 250
+        } while ([DateTime]::UtcNow -lt $deadline)
+        if ($app.MainWindowHandle -eq [IntPtr]::Zero) { throw "GitWave $Version did not open a window" }
+        Confirm-Profile
+    } finally {
+        if (-not $app.HasExited) { Stop-Process -Id $app.Id; $app.WaitForExit() }
+    }
+    Write-Output "Launched $Version, matched its binary SHA-256 $ExpectedHash, and retained the workspace."
 }
 
 Confirm-Profile -Mode seed

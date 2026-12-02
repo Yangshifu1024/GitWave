@@ -1,4 +1,4 @@
-use crate::signed_update::SignedUpdate;
+use crate::{signed_update::SignedUpdate, update_check::Channel};
 use anyhow::{Context as _, Result, ensure};
 use semver::Version;
 use std::{
@@ -44,19 +44,29 @@ pub(crate) struct StagedUpdate {
 }
 
 impl Update {
-    pub(crate) fn from_manifest(manifest: &serde_json::Value, version: &Version) -> Option<Self> {
+    pub(crate) fn from_manifest(
+        manifest: &serde_json::Value,
+        version: &Version,
+        channel: Channel,
+    ) -> Option<Self> {
         if env::consts::ARCH != "x86_64" {
             return None;
         }
-        let name = format!("GitWave-GPUI-Preview-{version}-windows-x64-setup.exe");
-        SignedUpdate::from_manifest(manifest, version, "gpui-windows-x86_64", name).map(Self)
+        let (target, name) = match channel {
+            Channel::Preview => (
+                "gpui-windows-x86_64",
+                format!("GitWave-GPUI-Preview-{version}-windows-x64-setup.exe"),
+            ),
+            Channel::Stable => ("windows-x86_64", format!("GitWave_{version}_x64-setup.exe")),
+        };
+        SignedUpdate::from_manifest(manifest, version, target, name).map(Self)
     }
 
     pub(crate) async fn install(self, version: Version, original: PathBuf) -> Result<StagedUpdate> {
         let directory = tempfile::Builder::new()
             .prefix("gitwave-nsis-update-")
             .tempdir()?;
-        let installer = directory.path().join("GitWave GPUI Preview Update.exe");
+        let installer = directory.path().join("GitWave Update.exe");
         let mut staged = OpenOptions::new()
             .read(true)
             .write(true)
@@ -103,17 +113,13 @@ impl StagedUpdate {
     }
 }
 
-pub(crate) fn running_path() -> Option<PathBuf> {
-    if env::args_os()
-        .nth(1)
-        .is_some_and(|argument| argument != "--preview-profile")
-    {
-        return None;
-    }
+pub(crate) fn running_path(channel: Channel) -> Option<PathBuf> {
     let executable = env::current_exe().ok()?;
-    if executable.file_name()? != "gitwave-gpui.exe"
-        || !executable.with_file_name("uninstall.exe").is_file()
-    {
+    let name = match channel {
+        Channel::Preview => "gitwave-gpui.exe",
+        Channel::Stable => "gitwave.exe",
+    };
+    if executable.file_name()? != name || !executable.with_file_name("uninstall.exe").is_file() {
         return None;
     }
     Some(executable)
@@ -141,7 +147,7 @@ mod tests {
     use std::io::Write as _;
 
     #[test]
-    fn selects_only_the_gpui_nsis_release() {
+    fn selects_nsis_installers_by_channel_and_filename() {
         let version = Version::new(0, 12, 3);
         let url = format!(
             "{}/download/v{version}/GitWave-GPUI-Preview-{version}-windows-x64-setup.exe",
@@ -149,10 +155,21 @@ mod tests {
         );
         let entry = serde_json::json!({"url": url, "signature": "fixture"});
         let mut manifest = serde_json::json!({"platforms": {"windows-x86_64": entry.clone()}});
-        assert!(Update::from_manifest(&manifest, &version).is_none());
+        assert!(Update::from_manifest(&manifest, &version, Channel::Preview).is_none());
+        assert!(Update::from_manifest(&manifest, &version, Channel::Stable).is_none());
         manifest["platforms"]["gpui-windows-x86_64"] = entry;
         assert_eq!(
-            Update::from_manifest(&manifest, &version).is_some(),
+            Update::from_manifest(&manifest, &version, Channel::Preview).is_some(),
+            env::consts::ARCH == "x86_64"
+        );
+        let stable_url = format!(
+            "{}/download/v{version}/GitWave_{version}_x64-setup.exe",
+            crate::update_check::RELEASES
+        );
+        manifest["platforms"]["windows-x86_64"] =
+            serde_json::json!({"url": stable_url, "signature": "fixture"});
+        assert_eq!(
+            Update::from_manifest(&manifest, &version, Channel::Stable).is_some(),
             env::consts::ARCH == "x86_64"
         );
     }

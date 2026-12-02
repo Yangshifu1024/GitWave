@@ -4,7 +4,7 @@
 
 项目负责人已决定跳过 U1、U2、U3，接受已记录的界面细节差异。P1 到 P4 的候选验收已通过，按 V1 → C1 继续推进。macOS 和 Windows 的功能、数据迁移、升级回退及发行实机核对由项目负责人在最后统一执行。
 
-C1 已开始。`make dev` 默认运行 GPUI，稳定档案沿用原版的 `GitWave/state.db`。正式发行工作流已切换至三平台 GPUI 稳定包，功能分支会演练签名、更新清单和发行资产归档。剩余工作是复验托管构建及打包、切换并复验稳定版自动更新。[C1 交付记录](review.md#第七百六十九步--核销-macos-托管回放并切换开发入口)
+C1 已切换 `make dev`、`make build` 和正式发行工作流至 GPUI。稳定档案沿用原版的 `GitWave/state.db`。Linux 稳定 AppImage 已回放签名更新和工作区保留，稳定 DEB 与 RPM 已回放包替换和回退。剩余工作是完成同一提交的三平台托管发行演练，再交付 macOS 和 Windows 稳定包给项目负责人实机验收。[C1 交付记录](review.md#第七百六十九步--核销-macos-托管回放并切换开发入口)
 
 继续在 `feature/gpui-workbench` 上执行。F1 已补齐 Linux 同一检出路径的双端对照，以及 Repository → Fetch 的禁用、认证取消和重试。GPUI 跳过缺失标签并选中已有的有效仓库。Windows ssh-agent 的 UAC 流程和 macOS 系统菜单仍待实机对照。F1、D1、D2 按已验证子项核销。[最新验收记录](review.md#第六百八十六步--同一检出路径的-tauri-对照)
 

@@ -24,6 +24,12 @@ const STARTUP_DELAY: Duration = Duration::from_secs(3);
 
 actions!(update_check, [Check]);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Channel {
+    Preview,
+    Stable,
+}
+
 #[derive(Default)]
 pub(crate) enum Status {
     #[default]
@@ -50,8 +56,7 @@ pub(crate) struct State {
     preference_write: Option<Task<()>>,
     pub status: Status,
     prompt_pending: bool,
-    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-    allow_native_install: bool,
+    channel: Option<Channel>,
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     native_install: NativeInstall,
 }
@@ -91,11 +96,7 @@ pub(crate) fn import_if_absent(
 }
 
 impl State {
-    pub(crate) fn new(
-        core: AppContext,
-        _allow_native_install: bool,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub(crate) fn new(core: AppContext, channel: Option<Channel>, cx: &mut Context<Self>) -> Self {
         let preference = core
             .app_settings
             .lock()
@@ -124,8 +125,7 @@ impl State {
             preference_write: None,
             status: Status::Idle,
             prompt_pending: false,
-            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-            allow_native_install: _allow_native_install,
+            channel,
             #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
             native_install: NativeInstall::Idle,
         }
@@ -183,9 +183,10 @@ impl State {
     }
 
     fn start_check(&self, silent: bool, cx: &mut Context<Self>) {
+        let channel = self.channel;
         cx.spawn(async move |state, cx| {
             let result = match native_runtime::runtime() {
-                Ok(runtime) => match runtime.spawn(check_release()).await {
+                Ok(runtime) => match runtime.spawn(check_release(channel)).await {
                     Ok(result) => result,
                     Err(error) => Err(error.into()),
                 },
@@ -228,9 +229,8 @@ pub(crate) fn present_available(updates: &Entity<State>, window: &mut Window, cx
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     let install_target = updates
         .read(cx)
-        .allow_native_install
-        .then(native_update::running_path)
-        .flatten();
+        .channel
+        .and_then(native_update::running_path);
     updates.update(cx, |state, _| state.prompt_pending = false);
     let later_focus = cx.focus_handle();
     let view = cx.new(|_cx| {
@@ -516,7 +516,7 @@ impl Render for UpdatePrompt {
     }
 }
 
-async fn check_release() -> Result<Option<Release>> {
+async fn check_release(channel: Option<Channel>) -> Result<Option<Release>> {
     let config = about::release_config();
     let endpoint = config["plugins"]["updater"]["endpoints"][0]
         .as_str()
@@ -552,10 +552,14 @@ async fn check_release() -> Result<Option<Release>> {
         );
         manifest.extend_from_slice(&chunk);
     }
-    compare_manifest(&manifest, &installed)
+    compare_manifest(&manifest, &installed, channel)
 }
 
-fn compare_manifest(manifest: &[u8], installed: &Version) -> Result<Option<Release>> {
+fn compare_manifest(
+    manifest: &[u8],
+    installed: &Version,
+    _channel: Option<Channel>,
+) -> Result<Option<Release>> {
     let manifest: serde_json::Value = serde_json::from_slice(manifest)?;
     let version = manifest["version"]
         .as_str()
@@ -571,7 +575,9 @@ fn compare_manifest(manifest: &[u8], installed: &Version) -> Result<Option<Relea
         .map(|notes| notes[..notes.floor_char_boundary(MAX_NOTES_BYTES)].to_owned());
     Ok(Some(Release {
         #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-        native_update: native_update::Update::from_manifest(&manifest, &available),
+        native_update: _channel.and_then(|channel| {
+            native_update::Update::from_manifest(&manifest, &available, channel)
+        }),
         version: available,
         notes,
     }))
@@ -587,14 +593,15 @@ mod tests {
         for version in ["0.12.1", "0.12.2", "0.12.2+build2", "0.12.2-rc.1"] {
             let fixture = format!(r#"{{"version":"{version}"}}"#);
             assert_eq!(
-                compare_manifest(fixture.as_bytes(), &installed).unwrap(),
+                compare_manifest(fixture.as_bytes(), &installed, None).unwrap(),
                 None
             );
         }
         assert_eq!(
             compare_manifest(
                 br#"{"version":"v0.12.3","url":"https://example.invalid"}"#,
-                &installed
+                &installed,
+                None,
             )
             .unwrap(),
             Some(super::Release {
@@ -614,7 +621,7 @@ mod tests {
             br#"{"version":"latest"}"#,
             br#"{"version":12}"#,
         ] {
-            assert!(compare_manifest(manifest, &installed).is_err());
+            assert!(compare_manifest(manifest, &installed, None).is_err());
         }
     }
 
@@ -623,7 +630,7 @@ mod tests {
         let installed = Version::parse("0.12.2").unwrap();
         let notes = "界".repeat(MAX_NOTES_BYTES);
         let manifest = serde_json::json!({ "version": "0.12.3", "notes": notes }).to_string();
-        let release = compare_manifest(manifest.as_bytes(), &installed)
+        let release = compare_manifest(manifest.as_bytes(), &installed, None)
             .unwrap()
             .unwrap();
         let notes = release.notes.unwrap();

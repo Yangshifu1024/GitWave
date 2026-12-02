@@ -43,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.stable_only && '["ubuntu-24.04"]' || '["ubuntu-24.04", "macos-latest", "windows-latest"]') }}
+        os: ${{ fromJSON(inputs.stable_only && '["ubuntu-22.04"]' || '["ubuntu-24.04", "macos-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -64,6 +64,7 @@ jobs:
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: |
+          sudo rm -f /etc/apt/sources.list.d/google-chrome.*
           sudo apt-get update
           sudo apt-get install -y binutils clang cmake cpio desktop-file-utils dpkg-dev gnupg rpm \
             libclang-dev libasound2-dev libdbus-1-dev \

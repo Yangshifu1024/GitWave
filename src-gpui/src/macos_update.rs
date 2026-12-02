@@ -1,4 +1,4 @@
-use crate::signed_update::SignedUpdate;
+use crate::{signed_update::SignedUpdate, update_check::Channel};
 use anyhow::{Context as _, Result, ensure};
 use semver::Version;
 use std::{
@@ -10,25 +10,39 @@ use std::{
     process::{Command, Output},
 };
 
-const BUNDLE_NAME: &str = "GitWave GPUI Preview.app";
-const BUNDLE_ID: &str = "desktop.gitwave.work.gpui-preview";
-const EXECUTABLE: &str = "Contents/MacOS/gitwave-gpui";
 const MAX_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Update(SignedUpdate);
+pub(crate) struct Update {
+    signed: SignedUpdate,
+    channel: Channel,
+}
 
 impl Update {
-    pub(crate) fn from_manifest(manifest: &serde_json::Value, version: &Version) -> Option<Self> {
+    pub(crate) fn from_manifest(
+        manifest: &serde_json::Value,
+        version: &Version,
+        channel: Channel,
+    ) -> Option<Self> {
         if env::consts::ARCH != "aarch64" {
             return None;
         }
-        let name = format!("GitWave-GPUI-Preview-{version}-macos-arm64.app.tar.gz");
-        SignedUpdate::from_manifest(manifest, version, "gpui-darwin-aarch64", name).map(Self)
+        let (target, name) = match channel {
+            Channel::Preview => (
+                "gpui-darwin-aarch64",
+                format!("GitWave-GPUI-Preview-{version}-macos-arm64.app.tar.gz"),
+            ),
+            Channel::Stable => (
+                "darwin-aarch64",
+                format!("GitWave_{version}_aarch64.app.tar.gz"),
+            ),
+        };
+        SignedUpdate::from_manifest(manifest, version, target, name)
+            .map(|signed| Self { signed, channel })
     }
 
     pub(crate) async fn install(self, version: Version, destination: PathBuf) -> Result<PathBuf> {
-        let original = bundle_metadata(&destination)?;
+        let original = bundle_metadata(&destination, self.channel)?;
         let requirement = designated_requirement(&destination)?;
         let parent = destination
             .parent()
@@ -37,10 +51,10 @@ impl Update {
             tempfile::tempdir_in(parent).context("Create macOS update staging directory")?;
         let mut archive = tempfile::NamedTempFile::new_in(staging.path())?;
         let client = SignedUpdate::client()?;
-        self.0
+        self.signed
             .download(&client, archive.as_file_mut(), MAX_ARCHIVE_BYTES)
             .await?;
-        self.0
+        self.signed
             .verify(archive.as_file_mut(), SignedUpdate::public_key()?, &version)?;
 
         checked(
@@ -51,8 +65,12 @@ impl Update {
                 .arg(staging.path()),
             "Extract signed macOS update",
         )?;
-        let candidate = staging.path().join(BUNDLE_NAME);
-        bundle_metadata(&candidate)?;
+        let name = match self.channel {
+            Channel::Preview => "GitWave GPUI Preview.app",
+            Channel::Stable => "GitWave.app",
+        };
+        let candidate = staging.path().join(name);
+        bundle_metadata(&candidate, self.channel)?;
         ensure!(
             plist_value(&candidate, "CFBundleShortVersionString")? == version.to_string(),
             "The macOS bundle version does not match the release"
@@ -65,7 +83,7 @@ impl Update {
             "Verify the macOS update code signature",
         )?;
 
-        let current = bundle_metadata(&destination)?;
+        let current = bundle_metadata(&destination, self.channel)?;
         ensure!(
             (current.dev(), current.ino()) == (original.dev(), original.ino()),
             "The installed app changed during the update"
@@ -75,23 +93,32 @@ impl Update {
     }
 }
 
-pub(crate) fn running_path() -> Option<PathBuf> {
+pub(crate) fn running_path(channel: Channel) -> Option<PathBuf> {
     let executable = env::current_exe().ok()?;
     let bundle = executable.ancestors().nth(3)?;
-    if bundle.extension()? != "app" || executable != bundle.join(EXECUTABLE) {
+    let (_, binary) = bundle_identity(channel);
+    if bundle.extension()? != "app" || executable != bundle.join("Contents/MacOS").join(binary) {
         return None;
     }
-    bundle_metadata(bundle).ok()?;
+    bundle_metadata(bundle, channel).ok()?;
     Some(bundle.to_owned())
 }
 
-fn bundle_metadata(bundle: &Path) -> Result<Metadata> {
+fn bundle_identity(channel: Channel) -> (&'static str, &'static str) {
+    match channel {
+        Channel::Preview => ("desktop.gitwave.work.gpui-preview", "gitwave-gpui"),
+        Channel::Stable => ("desktop.gitwave.work", "gitwave"),
+    }
+}
+
+fn bundle_metadata(bundle: &Path, channel: Channel) -> Result<Metadata> {
     let metadata = fs::symlink_metadata(bundle)?;
+    let (identifier, binary) = bundle_identity(channel);
     ensure!(
         metadata.is_dir()
-            && plist_value(bundle, "CFBundleIdentifier")? == BUNDLE_ID
-            && plist_value(bundle, "CFBundleExecutable")? == "gitwave-gpui",
-        "Expected the GitWave GPUI Preview bundle"
+            && plist_value(bundle, "CFBundleIdentifier")? == identifier
+            && plist_value(bundle, "CFBundleExecutable")? == binary,
+        "Expected a GitWave bundle with identifier {identifier}"
     );
     Ok(metadata)
 }
@@ -152,7 +179,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn accepts_preview_archives_without_selecting_the_tauri_asset() {
+    fn selects_archives_by_channel_and_bundle_name() {
         let version = Version::new(0, 12, 3);
         let url = format!(
             "{}/download/v{version}/GitWave-GPUI-Preview-{version}-macos-arm64.app.tar.gz",
@@ -160,10 +187,21 @@ mod tests {
         );
         let entry = serde_json::json!({"url": url, "signature": "fixture"});
         let mut manifest = serde_json::json!({"platforms": {"darwin-aarch64": entry.clone()}});
-        assert!(Update::from_manifest(&manifest, &version).is_none());
+        assert!(Update::from_manifest(&manifest, &version, Channel::Preview).is_none());
+        assert!(Update::from_manifest(&manifest, &version, Channel::Stable).is_none());
         manifest["platforms"]["gpui-darwin-aarch64"] = entry;
         assert_eq!(
-            Update::from_manifest(&manifest, &version).is_some(),
+            Update::from_manifest(&manifest, &version, Channel::Preview).is_some(),
+            env::consts::ARCH == "aarch64"
+        );
+        let stable_url = format!(
+            "{}/download/v{version}/GitWave_{version}_aarch64.app.tar.gz",
+            crate::update_check::RELEASES
+        );
+        manifest["platforms"]["darwin-aarch64"] =
+            serde_json::json!({"url": stable_url, "signature": "fixture"});
+        assert_eq!(
+            Update::from_manifest(&manifest, &version, Channel::Stable).is_some(),
             env::consts::ARCH == "aarch64"
         );
     }
@@ -172,7 +210,7 @@ mod tests {
     fn swaps_bundles_on_the_same_volume() {
         let fixture = tempfile::tempdir().unwrap();
         let installed = fixture.path().join("Installed.app");
-        let candidate = fixture.path().join(BUNDLE_NAME);
+        let candidate = fixture.path().join("GitWave GPUI Preview.app");
         fs::create_dir(&installed).unwrap();
         fs::write(installed.join("version"), "old").unwrap();
         assert!(exchange_bundles(&candidate, &installed).is_err());

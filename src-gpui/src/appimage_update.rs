@@ -1,4 +1,4 @@
-use crate::signed_update::SignedUpdate;
+use crate::{signed_update::SignedUpdate, update_check::Channel};
 use anyhow::{Context as _, Result, ensure};
 use semver::Version;
 use std::{
@@ -15,11 +15,24 @@ const MAX_APPIMAGE_BYTES: u64 = 256 * 1024 * 1024;
 pub(crate) struct Update(SignedUpdate);
 
 impl Update {
-    pub(crate) fn from_manifest(manifest: &serde_json::Value, version: &Version) -> Option<Self> {
+    pub(crate) fn from_manifest(
+        manifest: &serde_json::Value,
+        version: &Version,
+        channel: Channel,
+    ) -> Option<Self> {
         let arch = env::consts::ARCH;
-        let name = format!("GitWave-GPUI-Preview-{version}-gpui1-{arch}.AppImage");
-        SignedUpdate::from_manifest(manifest, version, &format!("gpui-linux-{arch}"), name)
-            .map(Self)
+        let (target, name) = match channel {
+            Channel::Preview => (
+                format!("gpui-linux-{arch}"),
+                format!("GitWave-GPUI-Preview-{version}-gpui1-{arch}.AppImage"),
+            ),
+            Channel::Stable if arch == "x86_64" => (
+                "linux-x86_64".to_owned(),
+                format!("GitWave_{version}_amd64.AppImage"),
+            ),
+            Channel::Stable => return None,
+        };
+        SignedUpdate::from_manifest(manifest, version, &target, name).map(Self)
     }
 
     pub(crate) async fn install(self, version: Version, destination: PathBuf) -> Result<PathBuf> {
@@ -72,7 +85,7 @@ impl Update {
     }
 }
 
-pub(crate) fn running_path() -> Option<PathBuf> {
+pub(crate) fn running_path(channel: Channel) -> Option<PathBuf> {
     let path = PathBuf::from(env::var_os("APPIMAGE")?);
     if !path.is_absolute()
         || !path
@@ -82,7 +95,11 @@ pub(crate) fn running_path() -> Option<PathBuf> {
         return None;
     }
     let app_dir = fs::canonicalize(PathBuf::from(env::var_os("APPDIR")?)).ok()?;
-    if env::current_exe().ok()? != app_dir.join("usr/bin/gitwave-gpui") {
+    let executable = match channel {
+        Channel::Preview => "usr/bin/gitwave-gpui",
+        Channel::Stable => "usr/lib/gitwave/gitwave-gpui",
+    };
+    if env::current_exe().ok()? != app_dir.join(executable) {
         return None;
     }
     executable_metadata(&path).ok()?;
@@ -137,12 +154,23 @@ mod tests {
         let entry = serde_json::json!({"url": url, "signature": "test"});
         let mut manifest = serde_json::json!({"platforms": {}});
         manifest["platforms"][format!("linux-{arch}")] = entry.clone();
-        assert!(Update::from_manifest(&manifest, &version).is_none());
+        assert!(Update::from_manifest(&manifest, &version, Channel::Preview).is_none());
+        assert!(Update::from_manifest(&manifest, &version, Channel::Stable).is_none());
         let gpui = format!("gpui-linux-{arch}");
         manifest["platforms"][&gpui] = entry;
-        assert!(Update::from_manifest(&manifest, &version).is_some());
+        assert!(Update::from_manifest(&manifest, &version, Channel::Preview).is_some());
+        let stable_url = format!(
+            "{}/download/v{version}/GitWave_{version}_amd64.AppImage",
+            crate::update_check::RELEASES
+        );
+        manifest["platforms"]["linux-x86_64"] =
+            serde_json::json!({"url": stable_url, "signature": "fixture"});
+        assert_eq!(
+            Update::from_manifest(&manifest, &version, Channel::Stable).is_some(),
+            arch == "x86_64"
+        );
         manifest["platforms"][&gpui]["url"] = "https://example.invalid/update.AppImage".into();
-        assert!(Update::from_manifest(&manifest, &version).is_none());
+        assert!(Update::from_manifest(&manifest, &version, Channel::Preview).is_none());
     }
 
     #[test]
@@ -182,7 +210,7 @@ mod tests {
             let manifest = serde_json::json!({
                 "platforms": {"gpui-linux-x86_64": {"url": url, "signature": SIGNATURE}}
             });
-            let update = Update::from_manifest(&manifest, &version).unwrap();
+            let update = Update::from_manifest(&manifest, &version, Channel::Preview).unwrap();
             let mut download = tempfile::NamedTempFile::new_in(directory.path()).unwrap();
             download.write_all(b"tampered").unwrap();
             assert!(

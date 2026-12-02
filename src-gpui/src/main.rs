@@ -133,7 +133,7 @@ impl Workbench {
     fn new(
         catalog: Catalog,
         layout: Entity<split::Layout>,
-        stable_profile: bool,
+        update_channel: Option<update_check::Channel>,
         cx: &mut Context<Self>,
     ) -> Self {
         let auto_refresh = cx.new(|_| auto_refresh::State::new(catalog.context.clone()));
@@ -154,7 +154,7 @@ impl Workbench {
         let mut view = Self {
             auto_refresh,
             updates: cx
-                .new(|cx| update_check::State::new(catalog.context.clone(), !stable_profile, cx)),
+                .new(|cx| update_check::State::new(catalog.context.clone(), update_channel, cx)),
             refresh_period: None,
             refresh_timer: None,
             workspace_refresh: HashSet::new(),
@@ -1152,6 +1152,13 @@ fn main() -> Result<()> {
         "Expected one Workspace database path, --preview-profile, or --stable-profile"
     );
     let stable_profile = target == "--stable-profile";
+    let update_channel = if stable_profile {
+        Some(update_check::Channel::Stable)
+    } else if target == "--preview-profile" {
+        Some(update_check::Channel::Preview)
+    } else {
+        None
+    };
     let (catalog, database) = if stable_profile {
         data::open_stable_profile().context("Open stable GitWave profile")?
     } else if target == "--preview-profile" {
@@ -1269,7 +1276,7 @@ fn main() -> Result<()> {
                     ..Default::default()
                 });
                 let workbench = cx.new(|cx| {
-                    let workbench = Workbench::new(catalog, layout, stable_profile, cx);
+                    let workbench = Workbench::new(catalog, layout, update_channel, cx);
                     let present = |workbench: &mut Workbench,
                                    window: &mut Window,
                                    cx: &mut Context<Workbench>| {
