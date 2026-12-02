@@ -45,7 +45,7 @@ pub enum CheckoutPreparation {
         local_name: String,
         reason: CheckoutBlock,
     },
-    Ready(CheckoutPlan),
+    Ready(Box<CheckoutPlan>),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -232,7 +232,7 @@ fn prepare_target(
                 state: Box::new(state),
             };
             plan.open_checked(ctx)?;
-            CheckoutPreparation::Ready(plan)
+            CheckoutPreparation::Ready(Box::new(plan))
         }
     })
 }

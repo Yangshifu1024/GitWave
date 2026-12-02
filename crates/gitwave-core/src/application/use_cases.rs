@@ -5801,7 +5801,7 @@ mod tests {
             assert_eq!(fs::read(&worktree_file).unwrap(), b"private content");
             assert!(repo.find_reference("refs/stash").is_err());
         };
-        protected(plan());
+        protected(*plan());
         let assume_valid = git2::IndexEntryFlag::VALID.bits();
         let extended = git2::IndexEntryFlag::EXTENDED.bits();
         let skip_worktree = git2::IndexEntryExtendedFlag::SKIP_WORKTREE.bits();
@@ -5810,7 +5810,7 @@ mod tests {
             original.flags_extended = saved_flags.1 | flags_extended;
             index.add(&original).unwrap();
             index.write().unwrap();
-            protected(plan());
+            protected(*plan());
         }
         (original.flags, original.flags_extended) = saved_flags;
         index.add(&original).unwrap();
@@ -7864,7 +7864,11 @@ mod tests {
         let Ok(mode) = std::env::var(CHILD) else {
             for mode in ["direct", "alias", "detached", "pause", "merge"] {
                 let outcome = std::process::Command::new("sh")
-                    .args(["-c", "ulimit -f 16 && trap '' XFSZ && exec \"$@\"", "sh"])
+                    .args([
+                        "-c",
+                        "umask 022 && ulimit -f 16 && trap '' XFSZ && exec \"$@\"",
+                        "sh",
+                    ])
                     .arg(std::env::current_exe().unwrap())
                     .args([
                         "--exact",
@@ -7970,7 +7974,14 @@ mod tests {
             assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), original);
             assert!(!path.join("file1.txt").exists());
             assert!(!repo.path().join("gitwave-interactive-rebase.json").exists());
-            assert!(repo.statuses(None).unwrap().is_empty());
+            // The rollback restores the on-disk index through a separate repository handle.
+            let reopened = git2::Repository::open(&path).unwrap();
+            let statuses = reopened.statuses(None).unwrap();
+            let changes: Vec<_> = statuses
+                .iter()
+                .map(|entry| (entry.path().map(str::to_owned), entry.status()))
+                .collect();
+            assert!(changes.is_empty(), "worktree after rollback: {changes:?}");
         };
         if mode == "pause" {
             let plan = prepare_interactive_rebase(&ctx, &workspace.id, &selected.id, "pick-source")

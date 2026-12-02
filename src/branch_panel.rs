@@ -430,6 +430,7 @@ impl Panel {
                         );
                     }
                     Ok(CheckoutPreparation::Ready(plan)) => {
+                        let plan = *plan;
                         if plan.change_count() == 0 {
                             panel.apply_checkout(plan, requested, None, cx);
                         } else {

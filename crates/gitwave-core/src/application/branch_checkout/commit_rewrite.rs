@@ -432,12 +432,13 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
                     options.path(path);
                 }
             }
-            if let Some(prepared) = &checkout {
+            if let Some(prepared) = &mut checkout {
                 let view = &prepared.view;
                 verify_literal_source(&repo, &worktree_paths, &source)?;
                 options.progress(|path, _, _| {
                     if let Some(path) = path {
                         written.insert(path.to_owned());
+                        prepared.recovery.record_output(&repo, path);
                     }
                 });
                 let target = view.find_tree(target.id())?;

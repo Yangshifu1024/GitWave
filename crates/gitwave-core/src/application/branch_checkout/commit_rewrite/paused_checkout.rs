@@ -113,6 +113,27 @@ impl WorktreeRecovery {
         })
     }
 
+    pub(super) fn record_output(&mut self, repo: &Repository, path: &Path) {
+        let Some(expected) = self.target.get_mut(path) else {
+            return;
+        };
+        let Ok(actual) = workdir(repo).and_then(|root| file_stamp(&root.join(path))) else {
+            return;
+        };
+        // Updating an existing file can retain permissions that the staged
+        // checkout did not have. Record those permissions only after Git
+        // reports progress and the written bytes match the staged output.
+        if matches!(
+            (&*expected, &actual),
+            (
+                FileStamp::Regular { content: expected, .. },
+                FileStamp::Regular { content: written, .. }
+            ) if expected == written
+        ) {
+            *expected = actual;
+        }
+    }
+
     pub(super) fn matches_target(&self, repo: &Repository, path: &Path) -> bool {
         let actual = workdir(repo).and_then(|root| file_stamp(&root.join(path)));
         actual.is_ok_and(|actual| self.target.get(path) == Some(&actual))
