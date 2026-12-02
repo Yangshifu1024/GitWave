@@ -209,11 +209,15 @@ def replay(handle, pid, _target, capture, app):
     }
 
 
-def run_sample(app, command, template, profiles):
+def run_sample(app, command, template, profiles, reuse_mesa_shader_cache):
     with tempfile.TemporaryDirectory(prefix=f"{app}-", dir=profiles) as temp:
         profile = Path(temp)
         for key in ("CACHE", "CONFIG", "DATA", "STATE"):
             os.environ[f"XDG_{key}_HOME"] = str(profile / key.lower())
+        if reuse_mesa_shader_cache:
+            shader_cache = profiles / f"{app}-mesa-shaders"
+            shader_cache.mkdir(exist_ok=True)
+            os.environ["MESA_SHADER_CACHE_DIR"] = str(shader_cache)
         catalog = profile / "data/GitWave/state.db"
         catalog.parent.mkdir(parents=True)
         with closing(sqlite3.connect(template.as_uri() + "?mode=ro", uri=True)) as source:
@@ -234,6 +238,8 @@ def main():
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--pairs", type=int, default=8)
+    parser.add_argument("--reuse-mesa-shader-cache", action="store_true",
+                        help="Keep a separate Mesa shader cache per binary after warmup")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.pairs < 1 or not os.environ.get("DISPLAY"):
@@ -251,21 +257,26 @@ def main():
         seed(catalog, repo)
 
         for app, command in commands.items():
-            run_sample(app, command, catalog, root)
+            run_sample(app, command, catalog, root, args.reuse_mesa_shader_cache)
         results = {app: [] for app in commands}
         for pair in range(args.pairs):
             order = commands if pair % 2 == 0 else reversed(commands)
             for app in order:
-                results[app].append(run_sample(app, commands[app], catalog, root))
+                results[app].append(run_sample(app, commands[app], catalog, root,
+                                               args.reuse_mesa_shader_cache))
         if original != atlas_state(repo):
             raise RuntimeError("An application changed the shared Git fixture")
         binaries = {}
         for app, (path,) in commands.items():
             with path.open("rb") as executable:
                 binaries[app] = hashlib.file_digest(executable, "sha256").hexdigest()
+        cache_policy = "inherited" if os.environ.get("MESA_SHADER_CACHE_DIR") else "fresh_xdg"
+        if args.reuse_mesa_shader_cache:
+            cache_policy = "reused_per_binary"
         report = {
             "system": platform.platform(), "pairs": args.pairs,
             "warmups_per_app": 1, "viewport": CLIENT_SIZE,
+            "mesa_shader_cache": cache_policy,
             "executables_sha256": binaries,
             "fixture": {key: value for key, value in original.items() if key != "untracked_note"},
             "diff_file_bytes": (repo / "report.txt").stat().st_size,

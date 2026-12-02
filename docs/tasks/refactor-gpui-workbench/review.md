@@ -5077,3 +5077,24 @@ Linux `make check`、脚本语法检查及 8 对原始样本的进程数量核�
 启动 History、选择提交和加载 Diff 的耗时，取目标区域首次出现与最终 OCR 校验帧相同的像素时刻。每次发送 12 个间隔 35 ms 的滚轮事件，记录 History 视口内的像素变化时间。两个界面的平滑滚动行为有差异，表中为可见更新间隔，平台原生帧时间待测。Diff 首块低于 200 ms 目标，History 首屏 8 个样本均高于 500 ms。当前起点包含 Workspace 激活，需进一步测量 Git 读取、Diff 计算以及绘制各段，定位 History 首屏耗时。最新 `625bdecb` 已通过三平台预览 CI，以上性能数据使用和启动对照相同的 `e3b15261` Linux DEB。[三平台候选](https://github.com/Yangshifu1024/GitWave/actions/runs/46784295142)
 
 Linux `make check`、Python 脚本语法和 16 个原始样本校验通过。
+
+## 第七百四十八步 · V1 定位 Linux History 首帧耗时
+
+沿用 `e3b15261` DEB、同一 10,000 条提交夹具和 Debian 13 Xvfb 会话。用 GDB 16.3 在工作区选择、仓库视图创建、Git 分页、列表布局、WGPU 绘制、Vulkan 队列提交和 Diff 计算的入口及返回处记录单调时钟。这里的分段样本包含探针开销。三个样本各使用独立应用档案，首轮从空 Mesa 着色器缓存开始，后两轮复用该缓存。[分段样本](linux-history-phases/result.json)
+
+| 指标 | 空着色器缓存 | 复用缓存第 1 次 | 复用缓存第 2 次 |
+| --- | ---: | ---: | ---: |
+| Git 计算首个 History 分页 | 76.8 ms | 74.6 ms | 81.4 ms |
+| History 首列表布局 | 1.6 ms | 2.3 ms | 1.9 ms |
+| WGPU 首次绘制带提交行的画面 | 414.0 ms | 29.5 ms | 33.7 ms |
+| 该次绘制中最长 Vulkan 队列提交 | 410.1 ms | 25.3 ms | 0.9 ms |
+| Git 计算 1 MiB 文本 Diff | 26.2 ms | 18.5 ms | 15.0 ms |
+| History 首次可见 | 649.1 ms | 200.0 ms | 241.3 ms |
+
+冷缓存时，开销集中在软件 Vulkan 首个带提交行的画面。分段数据用来定位耗时，500 ms 目标仍以未挂调试器的端到端回放核对。
+
+用 `benchmark_linux_workload.py --reuse-mesa-shader-cache` 另跑 8 对。两端继续从同一 SQLite 目录创建独立档案，各自只保留预热生成的 Mesa 着色器缓存。GPUI History 首屏中位数为 `151.05 ms`，范围 `129.0–237.9 ms`，8 个样本均低于 `500 ms`。Tauri 中位数为 `548.0 ms`。GPUI 1 MiB Diff 首块中位数为 `73.55 ms`。同一 GPUI 二进制在空 Mesa 缓存时首屏中位数为 `554.45 ms`，首次开仓仍有冷缓存缺口。[复用缓存的 8 对原始样本](linux-workload-benchmark/result-warm-mesa.json) · [空缓存的 8 对原始样本](linux-workload-benchmark/result.json)
+
+用新的空缓存做一次诊断，GDB 仅略过 History 图谱的边绘制，保留提交行和节点。首帧 WGPU 绘制从 `414.0 ms` 降至 `10.4 ms`，两次 Vulkan 提交分别为 `0.5 ms` 和 `0.7 ms`。这个探针改变了图谱输出，数据用于定位图谱路径开销。下一步验证改用普通图元绘制直线后能否保留图谱并达到冷缓存目标。[图谱探针数据](linux-history-phases/result.json)
+
+Linux `make check`、Python 脚本语法、二进制和夹具校验和以及 16 个复用缓存样本核对通过。
