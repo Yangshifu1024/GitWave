@@ -60,6 +60,8 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
+          # Native dependencies are linked against the runner image's libc.
+          key: ${{ matrix.os }}
           workspaces: src-gpui -> target
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'

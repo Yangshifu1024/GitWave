@@ -5353,3 +5353,7 @@ Linux X11 通过本地 HTTPS 和临时签名密钥回放稳定 AppImage 从 `0.1
 Ubuntu 24.04 容器用 APT 完成原版 DEB 的同版本替换与回退。Fedora 43 容器完成原版 RPM 的同版本替换与回退，文件校验通过。Fedora 镜像源在当前环境返回 HTTP 403，RPM 回放关闭了依赖解析。预览构建使用 Ubuntu 24.04，正式发行改回原版的 Ubuntu 22.04 构建，以保留原有 glibc 兼容基线。
 
 Windows 前一轮稳定 NSIS 构建、初次启动、版本替换和回退、发行签名已通过。加强后的启动回放及最终三平台发行演练待托管复验。[稳定 NSIS 回放](https://github.com/Yangshifu1024/GitWave/actions/runs/46818715275/job/143246755067) · [稳定 NSIS 签名](https://github.com/Yangshifu1024/GitWave/actions/runs/46818715275/job/143250837518)
+
+## 第七百七十七步 · 隔离不同 Ubuntu 镜像的原生构建缓存
+
+Ubuntu 22.04 的常规 GPUI 测试通过，单独的共享核心 Clone 回归在链接阶段失败。该作业恢复了 Ubuntu 24.04 的 Rust 缓存，缓存的 OpenSSL 引用了当前系统不存在的 `__isoc23_strtol`。以 runner 镜像区分缓存后重跑。前一轮 macOS 稳定 DMG、应用签名、公证和更新归档均通过。[Ubuntu 链接失败](https://github.com/Yangshifu1024/GitWave/actions/runs/46820456671/job/143254423810) · [macOS 稳定打包](https://github.com/Yangshifu1024/GitWave/actions/runs/46818241820/job/143245162242)
