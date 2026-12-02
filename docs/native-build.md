@@ -2,7 +2,7 @@
 
 GitWave 使用 GPUI Kit 0.12.0 和共享的 `gitwave-core`。可从 Workspace 切换仓库、翻页浏览 History、查看提交及文件 diff，并在 Changes 中暂存、取消暂存和提交。开发、稳定安装包和发行签名均使用原生构建流程。
 
-界面的 Cargo 包名为 `gitwave-ui`，打包脚本使用 `gitwave-gpui` 可执行目标。
+应用的 Cargo 包名为 `gitwave`。Cargo 从 `src/main.rs` 构建同名可执行文件，Windows 上为 `gitwave.exe`。
 
 ## 运行
 
@@ -41,7 +41,7 @@ cargo +stable install cargo-packager --version 0.11.8 --locked
 cargo +stable build --release --locked \
   --target aarch64-apple-darwin
 bash packaging/build-macos.sh \
-  target/aarch64-apple-darwin/release/gitwave-gpui target/package
+  target/aarch64-apple-darwin/release/gitwave target/package
 ```
 
 从 Finder 打开 **GitWave GPUI Preview.app** 会使用独立预览档案。版本标签工作流提供签名、公证后的稳定应用和 DMG。
@@ -52,7 +52,7 @@ bash packaging/build-macos.sh \
 cargo +stable build --release --locked \
   --target aarch64-apple-darwin --features stable-bundle
 bash packaging/build-macos.sh --stable \
-  target/aarch64-apple-darwin/release/gitwave-gpui target/package/stable
+  target/aarch64-apple-darwin/release/gitwave target/package/stable
 ```
 
 ### Windows x64 安装包
@@ -65,7 +65,7 @@ cargo +stable install cargo-packager --version 0.11.8 --locked
 cargo +stable build --release --locked `
   --target x86_64-pc-windows-msvc
 ./packaging/build-windows.ps1 `
-  -Binary target/x86_64-pc-windows-msvc/release/gitwave-gpui.exe `
+  -Binary target/x86_64-pc-windows-msvc/release/gitwave.exe `
   -OutputDirectory target/package
 ```
 
@@ -77,7 +77,7 @@ cargo +stable build --release --locked `
 cargo +stable build --release --locked `
   --target x86_64-pc-windows-msvc --features stable-bundle
 ./packaging/build-windows.ps1 `
-  -Binary target/x86_64-pc-windows-msvc/release/gitwave-gpui.exe `
+  -Binary target/x86_64-pc-windows-msvc/release/gitwave.exe `
   -OutputDirectory target/package/stable -Stable
 ```
 
@@ -89,7 +89,7 @@ cargo +stable build --release --locked `
 
 ```sh
 cargo +stable build --release --locked
-packaging/build-deb.sh target/release/gitwave-gpui target/package
+packaging/build-deb.sh target/release/gitwave target/package
 ```
 
 用产物的实际路径运行 `sudo apt install ./gitwave-gpui-preview_1.1.0~gpui1_amd64.deb`。替换同一版本号的 CI 快照时用 `sudo apt install --reinstall ./gitwave-gpui-preview_1.1.0~gpui1_amd64.deb`。包名、桌面标识和档案目录均带预览标识，可与稳定版共存。
@@ -106,7 +106,7 @@ AppImage 可直接运行，默认打开独立的 GPUI 预览档案。启动时�
 
 ```sh
 cargo +stable build --release --locked
-packaging/build-appimage.sh target/release/gitwave-gpui \
+packaging/build-appimage.sh target/release/gitwave \
   target/package /path/to/appimagetool-x86_64.AppImage /path/to/runtime-x86_64
 target/package/GitWave-GPUI-Preview-1.1.0-gpui1-x86_64.AppImage
 ```
@@ -127,9 +127,9 @@ target/package/GitWave-GPUI-Preview-1.1.0-gpui1-x86_64.AppImage
 在相同构建环境用 `--stable` 生成 DEB 与 AppImage 候选，并安装 `rpm`（含 `rpmbuild`）以构建稳定 RPM。DEB 与 RPM 保留 `git-wave` 包名、`gitwave` 命令和 `GitWave.desktop`。三个候选默认启动 GPUI 并使用 `GitWave/state.db`。版本标签工作流在 Ubuntu 22.04 构建并启动检查 Linux x64 稳定包。
 
 ```sh
-packaging/build-deb.sh --stable target/release/gitwave-gpui target/package/stable
-packaging/build-rpm.sh target/release/gitwave-gpui target/package/stable
-packaging/build-appimage.sh --stable target/release/gitwave-gpui \
+packaging/build-deb.sh --stable target/release/gitwave target/package/stable
+packaging/build-rpm.sh target/release/gitwave target/package/stable
+packaging/build-appimage.sh --stable target/release/gitwave \
   target/package/stable /path/to/appimagetool-x86_64.AppImage /path/to/runtime-x86_64
 ```
 

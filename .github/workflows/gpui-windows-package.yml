@@ -35,7 +35,7 @@ jobs:
         run: cargo install cargo-packager --version 0.11.8 --locked
       - name: Build the NSIS installer
         run: |
-          ./packaging/build-windows.ps1 -Binary target/x86_64-pc-windows-msvc/release/gitwave-gpui.exe `
+          ./packaging/build-windows.ps1 -Binary target/x86_64-pc-windows-msvc/release/gitwave.exe `
             -OutputDirectory target/package -Stable
       - name: Verify install, startup, and uninstall
         run: |
@@ -55,7 +55,7 @@ jobs:
           $install = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -PassThru -Wait
           if ($install.ExitCode -ne 0) { throw "NSIS installation exited with $($install.ExitCode)" }
           if (-not (Test-Path $executable -PathType Leaf)) { throw 'Installed binary is missing' }
-          $built = 'target/x86_64-pc-windows-msvc/release/gitwave-gpui.exe'
+          $built = 'target/x86_64-pc-windows-msvc/release/gitwave.exe'
           if ((Get-FileHash $executable).Hash -ne (Get-FileHash $built).Hash) { throw 'Installed binary differs from the release build' }
           $version = (Get-Content -Raw release.json | ConvertFrom-Json).version
           if ((Get-ItemProperty $registration).DisplayVersion -ne $version) { throw 'Unexpected installed version' }
@@ -111,7 +111,7 @@ jobs:
         run: |
           $installer = Get-ChildItem target/package -Filter '*-setup.exe' -File
           ./packaging/replay-windows-upgrade.ps1 -BaselineInstaller $installer.FullName `
-            -Binary target/x86_64-pc-windows-msvc/release/gitwave-gpui.exe `
+            -Binary target/x86_64-pc-windows-msvc/release/gitwave.exe `
             -FixtureDirectory target/upgrade-fixture -Stable
       - uses: actions/upload-artifact@v4
         with:

@@ -8,7 +8,7 @@ if [[ ${1:-} == --stable ]]; then
     shift
 fi
 if [[ $# != 4 ]]; then
-    echo "Usage: $0 [--stable] PATH_TO_GITWAVE_GPUI OUTPUT_DIRECTORY PATH_TO_APPIMAGETOOL PATH_TO_TYPE2_RUNTIME" >&2
+    echo "Usage: $0 [--stable] PATH_TO_GITWAVE OUTPUT_DIRECTORY PATH_TO_APPIMAGETOOL PATH_TO_TYPE2_RUNTIME" >&2
     exit 2
 fi
 

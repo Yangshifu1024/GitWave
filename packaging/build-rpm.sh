@@ -3,7 +3,7 @@ set -euo pipefail
 umask 022
 
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 PATH_TO_GITWAVE_GPUI OUTPUT_DIRECTORY" >&2
+    echo "Usage: $0 PATH_TO_GITWAVE OUTPUT_DIRECTORY" >&2
     exit 2
 fi
 
