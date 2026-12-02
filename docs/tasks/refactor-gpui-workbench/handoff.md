@@ -26,6 +26,16 @@ macOS 预览库为 `~/Library/Application Support/GitWave-GPUI-Preview/state.db`
 
 每项记录系统版本、架构、包的来源与版本、场景和结果。附相关截图、日志或时间数据，并标明待复测项。C1 还需处理 Linux 软件渲染的多轨冷缓存超时。[Linux 普通预览样本](linux-preview-cache/result.json)
 
+#### 生成 V1 性能夹具
+
+在仓库根目录用 Python 3 和 Git 生成测试仓库，目标路径应当是新目录。Windows 可用 `py -3` 运行同一命令。生成的仓库含 10,000 条提交和一份 1 MiB 的 `report.txt`，其中有 128 处未暂存替换。用 `--merge-history` 生成以合并提交作为 HEAD 的多轨版本。[夹具脚本](history_workload_fixture.py)
+
+```sh
+python3 docs/tasks/refactor-gpui-workbench/history_workload_fixture.py GitWave-V1-multi --merge-history
+```
+
+将生成的仓库加到两端的测试 Workspace。在 History 核对 `benchmark checkpoint 10000`，在 Changes 中选择 `report.txt` 测 Diff 首块。从相同的缓存状态开始比较。[Linux 多轨原始样本](linux-workload-benchmark/result-merge-cold.json)
+
 ### F1 实机回放
 
 两端都使用临时仓库和独立的应用数据。Tauri 以 v0.12.2 为基准，GPUI 记录测试提交。签名候选使用上表的系统启动入口，源码构建使用 `--preview-profile`。Windows 使用可还原服务初始状态的测试环境。[GPUI 启动方式](../../../src-gpui/README.md)
