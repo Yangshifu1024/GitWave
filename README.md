@@ -2,7 +2,7 @@
 
 > Local-first Git client with AI collaboration. Website: **[gitwave.work](https://gitwave.work)**
 
-**Status:** v1.1.0 · [Release notes](https://github.com/Yangshifu1024/GitWave/releases) · [Product scope](./docs/pm/core/01-features.md) · [Engineering decisions](./docs/tech/README.md)
+**Status:** v1.1.0 Go migration candidate · [Release notes](https://github.com/Yangshifu1024/GitWave/releases) · [Product scope](./docs/pm/core/01-features.md) · [Engineering decisions](./docs/tech/README.md)
 
 ### What's new in v1.1.0
 
@@ -19,7 +19,7 @@
 
 ### What's new in v1.0.0
 
-- The native GPUI workbench is now the default on macOS, Windows, and Linux. History and Changes run in the new desktop app, and the stable build opens your existing workspace database. See the [GPUI guide](docs/native-build.md#验证稳定档案) for migration details.
+- The native GPUI workbench is now the default on macOS, Windows, and Linux. History and Changes run in the new desktop app, and the stable build opens your existing workspace database. See the [v1.0.0 release notes](https://github.com/Yangshifu1024/GitWave/releases/tag/v1.0.0) for details.
 
 ### What's new in v0.12.x
 
@@ -65,13 +65,13 @@ Installers for macOS (Apple silicon, signed & notarized), Windows (NSIS) and Lin
 - **Branches & sync** — create / switch / delete / rename / set upstream tracking (the picker lists every remote-tracking branch, `origin/main` included), double-click a remote branch to create its tracked local branch and switch to it (DWIM), push / pull with a target-remote picker, tag pushes that send only the tags on the pushed commit (conflicting tags are skipped and named instead of failing the batch), fetch across all remotes with stale tracking-ref pruning, time-boxed network syncs with an in-flight cancel button, an in-app auth prompt that collects a username / token and retries in place when a remote challenges for credentials (optionally saved to your system keychain), merge (ff & no-ff) with a conflict panel that also exposes unresolved index entries outside an active merge, and a collapsible sidebar that groups prefixed branches into folders and auto-expands to the branch you check out
 - **History** — commit graph with fork-style edges, commit details, blame, reflog, tags, and right-click menus on commits / branch-tag badges (checkout, cherry-pick, revert, reset, copy info) that reveal the checked-out branch in the sidebar; a bounded preview preserves circular nodes and merge geometry with horizontal panning, aligned metadata columns and full topology access; subdued refs merge matching tracked remotes and expand to show all names
 - **Diff viewer** — compact file rows with full-row expansion and lazy content loading, side-by-side and unified views, character-level highlighting inside changed lines, and side-by-side image diffs (old / new versions rendered for png / jpg / gif / webp / bmp / ico / svg — for unstaged changes the new side reflects the live worktree)
-- **Advanced Git** — stash (scoped to the active repo; each entry opens a detail window with its file list and diff, its actions are labelled buttons with tooltips, apply pre-checks a working copy that has uncommitted changes and drop confirms before running, and files saved as untracked are listed), interactive rebase, worktrees, submodules, LFS, remotes, .gitignore editor, Git hooks panel, repo health checks
+- **Advanced Git** — stash (scoped to the active repo; each entry opens a detail window with its file list and diff, its actions are labelled buttons with tooltips, apply pre-checks a working copy that has uncommitted changes and drop confirms before running, and files saved as untracked are listed), interactive rebase, worktrees, submodules, LFS, remotes, .gitignore editor, Git hooks panel
 - **AI collaboration** — BYOK provider setup, commit explain, AI-drafted PR descriptions; diffs stay local unless you send them to your chosen provider. AI replies in Chinese / Japanese / Korean / English per your preference
 - **Automatic updates** — in-app check for updates with signed downloads and one-click install (macOS / Windows / AppImage); Restart Now reopens the app after installing a macOS update, with visible restart request failures and retry; deb / rpm installs get update prompts pointing at the releases page
 - **Background refresh** — auto refresh keeps every repository in the workspace current on a configurable interval (default 5 minutes), fetching each repo best-effort; ⌘R / Ctrl+R refreshes the active repo on demand
 - **Proxy-aware networking** — AI requests, sync, LFS and update checks follow the OS system proxy (Windows / macOS) or a manual proxy URL you set in Settings → Network, effective immediately; loopback addresses (local Ollama etc.) always bypass it
 - **SSH key management** — generate / import keys, per-repo SSH configuration
-- **Platform UX** — a compact source-list sidebar with expandable health metrics, keyboard-resizable panes, a bottom operation-status bar, command palette, menu bar app mode, themes plus UI / monospace font family and size settings, one-click open of the active repo in the system file manager, a detected terminal, or a detected code editor (VS Code / Zed / VSCodium), Chinese / English interface with instant switching, and a self-drawn title bar that merges the app menu and the operation bar into a single row (traffic lights / window controls kept clear)
+- **Platform UX** — a compact source-list sidebar, keyboard-resizable panes, a bottom operation-status bar, command palette, menu bar app mode, themes plus UI / monospace font family and size settings, one-click open of the active repo in the system file manager, a detected terminal, or a detected code editor (VS Code / Zed / VSCodium), Chinese / English interface with instant switching, and a self-drawn title bar that merges the app menu and the operation bar into a single row (traffic lights / window controls kept clear)
 
 History can search the active repository locally by SHA, author name or email, and commit message. Continue scanning to reach older matches, then select a result to locate it in the graph. [History search](./docs/tasks/feat-history-search/plan.md)
 
@@ -79,40 +79,22 @@ History groups the selected commit’s changed files by directory. Select a file
 
 ## Tech stack
 
-- **Desktop:** Rust and GPUI Kit with platform-native packages for macOS, Windows and Linux.
-- **Core:** Rust domain, application and infrastructure crates using vendored libgit2, SQLite and OS credential storage.
-- **Release:** Cargo builds the application and Minisign-compatible signer. Native packaging and signature verification run in GitHub Actions.
+- **Desktop:** Go and NSGo on Linux x64, Windows x64 and macOS arm64.
+- **Git:** the Git executable installed on the host. Git LFS is needed for LFS features and GitHub CLI for publishing pull requests.
+- **Local state:** SQLite and platform credential storage.
 
 ## Development
 
-Install Rust 1.100 or later and the [native build prerequisites](docs/native-build.md#运行).
+Install Go 1.27.3 or newer, Git 2.46 or newer, and Git LFS for the test suite. On Linux, install GTK 4.14 or newer, Pango and Cairo.
 
 | Command | What it does |
 |---|---|
-| `make dev` | Launch GPUI with an isolated development profile |
-| `make check` | Check Rust formatting and lint, test the workspace, and check translation parity |
-| `make build` | Build the stable GPUI executable after checks |
+| `make dev` | Launch the NSGo workbench with development data |
+| `make check` | Check Go formatting, run NSGo static checks and run tests |
+| `make build` | Build an installer for the current desktop platform |
 
-Platform packaging commands and stable-profile migration steps are in the [GPUI guide](docs/native-build.md).
+See the [native build guide](docs/native-build.md) for the Windows NSIS and macOS requirements.
 
 ## CI and releases
 
-- Branch pushes run Clippy and tests on macOS, Windows and Linux. Pull requests from forks run the same checks.
-- Version tags run the **build** workflow for installers, signatures and a GitHub release draft.
-- Publishing a release deploys the static website from `site/`.
-
-Update `release.json` and the Cargo workspace version together. See the [release skill](.agents/skills/gitwave-release/SKILL.md) for lockfile updates, verification, tagging and publication.
-
-## Documentation
-
-- Website — <https://gitwave.work> (landing page & downloads)
-- [`docs/pm/core/`](./docs/pm/core/README.md) — product management (features, scope, roadmap)
-- [`docs/tech/`](./docs/tech/README.md) — engineering decisions (architecture, selection, ADRs, conventions)
-- [`docs/design/`](./docs/design/00-overview.md) — UI/UX overview (3-pane layout, tokens, components)
-- [`docs/tasks/`](./docs/tasks/README.md) — per-task plans and reviews
-- [`AGENTS.md`](./AGENTS.md) — workflow rules and agent boundaries
-- [`CONTRIBUTING.md`](./CONTRIBUTING.md) — branch, commit and review conventions
-
-## License
-
-[MIT](./LICENSE) © Yangzhenbiao
+Branch pushes run Go checks and tests. Version tags build installers for the three supported desktop targets using NSGo. Package versions come from `cmd/gitwave/nsgo.yaml`. See the [release skill](.agents/skills/gitwave-release/SKILL.md) for release verification.

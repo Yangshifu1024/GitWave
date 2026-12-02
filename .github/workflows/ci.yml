@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  clippy-and-tests:
+  go-checks:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     strategy:
       fail-fast: false
@@ -21,43 +21,21 @@ jobs:
         os: [ubuntu-24.04, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     env:
-      CARGO_PROFILE_DEV_DEBUG: 0
-      CARGO_PROFILE_TEST_DEBUG: 0
-      CARGO_INCREMENTAL: 0
+      NO_PROXY: 127.0.0.1,localhost
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-go@v6
         with:
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ matrix.os }}
-          workspaces: . -> target
-      - name: Install Linux build dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo rm -f /etc/apt/sources.list.d/google-chrome.*
-          sudo apt-get update
-          sudo apt-get install -y clang cmake libclang-dev libasound2-dev libdbus-1-dev \
-            libfontconfig-dev libssl-dev libvulkan-dev libwayland-dev libx11-xcb-dev \
-            libxkbcommon-x11-dev libzstd-dev
-      - name: Clippy
-        run: cargo clippy --workspace --locked --all-targets -- -D warnings
-      - name: Rust tests
-        env:
-          NO_PROXY: 127.0.0.1
-        run: cargo test --workspace --locked
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-      - name: Check translations
-        run: python assets/locales/check.py
-      - name: Verify libgit2 HTTPS support
+          go-version-file: go.mod
+      - name: Check Go formatting
         shell: bash
-        run: |
-          cargo tree --locked -e features -p gitwave-core > git-features.txt
-          grep -Fq 'git2 feature "https"' git-features.txt
-          find target -path '*/out/include/git2_features.h' -exec grep -l '^#define GIT_HTTPS 1$' {} + > git-https-headers.txt
-          test -s git-https-headers.txt
+        run: bash scripts/go-format.sh cmd internal
+      - name: Check system Git
+        shell: bash
+        run: bash scripts/check-go-test-tools.sh
+      - name: Static analysis
+        run: go tool nsgo check
+      - name: Tests
+        run: go tool nsgo test

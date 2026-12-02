@@ -32,3 +32,10 @@ Thumbs.db
 # Local caches and generated output
 /target/
 __pycache__/
+
+# NSGo build output
+/cmd/gitwave/dist/
+/cmd/gitwave/.nsgo/
+/dist/
+/.nsgo/
+/cmd/gitwave/nsgo_icon_windows_*.syso

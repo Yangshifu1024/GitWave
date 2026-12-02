@@ -17,13 +17,13 @@
 
 ## Local quality gates
 
-Install the Rust toolchain and [platform dependencies](docs/native-build.md#运行). Run:
+Install Go, system Git and the [platform dependencies](docs/native-build.md). Run:
 
 ```sh
 make check
 ```
 
-This checks formatting with rustfmt, runs Clippy with warnings denied, tests the native Rust workspace, and verifies English and Chinese translation parity with Python 3. Install the optional local hooks with `pre-commit install`.
+This checks gofmt, runs NSGo static analysis, and tests the desktop app and repository operations. Install the optional local hooks with `pre-commit install`.
 
 ## PR checklist
 

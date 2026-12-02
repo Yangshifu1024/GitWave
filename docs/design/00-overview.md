@@ -2,7 +2,7 @@
 
 ## 当前工作台
 
-GitWave 使用 GPUI Kit 构建原生窗口。侧栏负责切换工作区和仓库，并提供 History 与 Changes 的入口。分支图、文件列表和 Diff 随当前仓库更新，命令面板通过可配置的快捷键打开。当前侧栏见 [v1.1.0 实现说明](../tasks/feat-workbench-sidebar/plan.md)，运行及验证命令见[原生构建说明](../native-build.md)。
+GitWave 使用 Go 和 NSGo 构建原生窗口。侧栏负责切换工作区和仓库，并提供 History 与 Changes 的入口。分支图、文件列表和 Diff 随当前仓库更新，命令面板通过可配置的快捷键打开。当前侧栏见 [v1.1.0 实现说明](../tasks/feat-workbench-sidebar/plan.md)，运行及验证命令见[原生构建说明](../native-build.md)。
 
 ## WebView 版本设计记录
 

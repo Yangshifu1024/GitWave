@@ -80,10 +80,10 @@ Use **Squash and merge** for every PR into `main`. Write the squash commit messa
 Before delivering a task (commit / push / PR), run the CI-equivalent checks and make them pass:
 
 ```bash
-make check   # Rust formatting, Clippy, tests, and translation checks
+make check   # Go formatting, NSGo static checks and tests
 ```
 
-Use `make fmt-check`, `make lint`, and `make test` for the individual native gates. CI checks the Rust workspace and translation catalog.
+Use `make fmt-check`, `make lint`, and `make test` for the individual native gates. CI checks the Go module and NSGo catalogs.
 
 ## Documentation maintenance
 
