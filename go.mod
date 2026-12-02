@@ -4,7 +4,6 @@ go 1.27.3
 
 require (
 	github.com/git-lfs/wildmatch/v2 v2.0.1
-	github.com/godbus/dbus/v5 v5.2.2
 	github.com/google/uuid v1.6.0
 	github.com/nsgo-dev/nsgo v0.3.0
 	go.yaml.in/yaml/v3 v3.0.6

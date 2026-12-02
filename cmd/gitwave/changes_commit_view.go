@@ -164,7 +164,7 @@ func (w *workbench) amendDialog(chrome palette) core.Node {
 	confirm.Style.Background = chrome.accent
 	confirm.Style.Hover = &core.Style{Background: chrome.accent, Opacity: core.Alpha(.88)}
 	confirm.Style.Disabled = &core.Style{Opacity: core.Alpha(.4)}
-	return ui.Dialog{
+	return fadeDialog(ui.Dialog{
 		TestID: "amend-confirmation", Role: core.RoleAlertDialog, Title: w.tr("Amend the most recent commit?", "修正最近一次提交？"),
 		Description: w.tr(
 			"This rewrites history. The staged changes and edited message replace the previous commit. The original commit can be recovered from the reflog.",
@@ -205,5 +205,5 @@ func (w *workbench) amendDialog(chrome palette) core.Node {
 			}),
 		},
 		Footer: []core.Node{action(chrome, w.tr("Cancel", "取消"), cancel), confirm},
-	}
+	})
 }

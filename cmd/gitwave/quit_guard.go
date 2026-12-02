@@ -166,7 +166,7 @@ func (w *workbench) quitDialog(chrome palette) core.Node {
 	confirm := toolbarAction(chrome, buttonLabel, func() { w.answerQuit(true) }, chrome.label(buttonLabel, core.RGB(0xffffff), 12))
 	confirm.Style.Background = chrome.accent
 	confirm.Style.Hover = &core.Style{Background: chrome.accent, Opacity: core.Alpha(0.88)}
-	return ui.Dialog{TestID: "quit-guard", Role: core.RoleAlertDialog,
+	return fadeDialog(ui.Dialog{TestID: "quit-guard", Role: core.RoleAlertDialog,
 		Open: func() bool { return len(dirty()) != 0 },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
@@ -215,5 +215,5 @@ func (w *workbench) quitDialog(chrome palette) core.Node {
 				}}
 		})},
 		Footer: []core.Node{cancel, confirm},
-	}
+	})
 }

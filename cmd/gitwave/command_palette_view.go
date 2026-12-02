@@ -54,7 +54,7 @@ func (w *workbench) commandPaletteDialog(chrome palette) core.Node {
 		if w.cx.Env().Dark() {
 			overlay = core.RGBA(0, 0.55)
 		}
-		return base.Dialog{TestID: "command-palette", Label: w.tr("Command palette", "命令面板"),
+		return base.Dialog{TestID: "command-palette", Animation: core.ModalFade, Label: w.tr("Command palette", "命令面板"),
 			Open: func() bool { return w.paletteForm.Get() == form },
 			OnOpenChange: func(open bool, _ base.Reason) {
 				if !open && w.paletteForm.Get() == form && !form.ai.Get().saving {

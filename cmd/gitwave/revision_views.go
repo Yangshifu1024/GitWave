@@ -110,14 +110,14 @@ func (w *workbench) revisionDialog(chrome palette) core.Node {
 					w.fileDiffView(chrome, view.diff, fileDiffOptions{collapsed: collapsed, expanded: view.expanded, expand: func() { w.loadRevisionView(*view, file, true) }}),
 				}})
 			}
-			return ui.Dialog{TestID: "revision-dialog", Title: title, Description: description,
+			return fadeDialog(ui.Dialog{TestID: "revision-dialog", Title: title, Description: description,
 				Style: core.Style{Width: core.Pt(760)}, Open: func() bool { return w.revisionView.Get() != nil },
 				OnOpenChange: func(open bool, _ base.Reason) {
 					if !open {
 						w.closeRevisionView()
 					}
 				},
-				Children: nodes, Footer: []core.Node{action(chrome, w.tr("Close", "关闭"), w.closeRevisionView)}}
+				Children: nodes, Footer: []core.Node{action(chrome, w.tr("Close", "关闭"), w.closeRevisionView)}})
 		})
 	}}
 }

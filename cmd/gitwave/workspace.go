@@ -68,11 +68,7 @@ func workspacePathForApp(app core.AppInfo) (string, error) {
 	if app.ID != "desktop.gitwave.work" || app.Development {
 		return workspace.PreviewPath()
 	}
-	path, err := workspace.LegacyPath()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(filepath.Dir(path), "nsgo-state.db"), nil
+	return workspace.AppPath()
 }
 
 func openAppWorkspace(ctx context.Context, app core.AppInfo) (*workspace.Store, error) {
@@ -88,14 +84,10 @@ func (w *workbench) connectWorkspace(store *workspace.Store, err error) {
 	if err != nil {
 		w.workspaceFailed = true
 		message := err.Error()
-		if errors.Is(err, workspace.ErrStableProfileInUse) {
-			message = w.tr("Quit the other GitWave instance using this workspace profile.", "请退出另一个正在使用此工作区数据的 GitWave 实例。")
-		}
 		w.workspaceError.Set(message)
 		return
 	}
 	w.loadDesktopPreferences()
-	w.loadLegacyWorkbenchLayout()
 	w.loadProxySettings()
 	w.loadRefreshSettings()
 	w.runWorkspace(nil)
@@ -545,7 +537,7 @@ func (w *workbench) workspaceDialogView(chrome palette) core.Node {
 		}
 		button := toolbarAction(chrome, label, confirm, chrome.label(label, buttonColor, 12))
 		button.Disabled = disabled
-		return ui.Dialog{
+		return fadeDialog(ui.Dialog{
 			TestID: "workspace-dialog", Title: title, Description: description,
 			Open: func() bool { return w.workspaceModal.Get().kind != "" },
 			OnOpenChange: func(open bool, _ base.Reason) {
@@ -561,7 +553,7 @@ func (w *workbench) workspaceDialogView(chrome palette) core.Node {
 				action(chrome, w.tr("Cancel", "取消"), cancel),
 				button,
 			},
-		}
+		})
 	}}
 }
 

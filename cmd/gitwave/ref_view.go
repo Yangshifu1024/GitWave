@@ -228,7 +228,7 @@ func (w *workbench) refDialog(cx *core.Scope, chrome palette) core.Node {
 		}
 		return core.Style{}
 	}
-	return ui.Dialog{
+	return fadeDialog(ui.Dialog{
 		TestID: "ref-dialog", Open: func() bool { return w.refForm.Get() != nil },
 		TitleFunc:       func() string { return copy.Get().title },
 		DescriptionFunc: func() string { return copy.Get().description },
@@ -277,7 +277,7 @@ func (w *workbench) refDialog(cx *core.Scope, chrome palette) core.Node {
 			button.Disabled = busy
 			return button
 		}), confirm},
-	}
+	})
 }
 
 func (w *workbench) refNameField(chrome palette, label, placeholder string, busy func() bool) core.Input {

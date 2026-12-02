@@ -48,7 +48,7 @@ func (a workspaceAI) generate(ctx context.Context, cfg ai.Configuration, prompt 
 	prompt.Language = a.language
 	prompt.Review = a.review
 	return aiClient.Generate(proxy.WithSettings(ctx, a.proxy), cfg, func(provider ai.Provider) (string, error) {
-		value, _, err := readAISecret(ctx, a.secrets, aiSecretAccount(a.id, provider))
+		value, _, err := a.secrets.Get(aiSecretAccount(a.id, provider))
 		return value, err
 	}, prompt)
 }

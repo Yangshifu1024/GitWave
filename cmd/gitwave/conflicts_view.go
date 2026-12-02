@@ -37,7 +37,7 @@ func (w *workbench) conflictsDialog(chrome palette) core.Node {
 			}
 			return nil
 		})
-		return ui.Dialog{TestID: "conflicts-dialog", Bare: true, LabelFunc: title, Open: visible, NoCloseOnBackdropPress: true,
+		return fadeDialog(ui.Dialog{TestID: "conflicts-dialog", Bare: true, LabelFunc: title, Open: visible, NoCloseOnBackdropPress: true,
 			Style: core.Style{Width: core.Pct(95), MaxWidth: core.Pt(1100), Height: core.Pct(90), MaxHeight: core.Pt(720), Background: chrome.panel},
 			OnOpenChange: func(open bool, _ base.Reason) {
 				if !open && !w.conflictDiscard.Get() && !w.conflictMarkers.Get() {
@@ -61,7 +61,7 @@ func (w *workbench) conflictsDialog(chrome palette) core.Node {
 						return notice(chrome, w.tr("Select a conflicted file", "请选择一个冲突文件"), "", nil)
 					}),
 				}},
-			}}
+			}})
 	}}
 }
 
@@ -245,7 +245,7 @@ func (w *workbench) conflictSide(chrome palette, title string, part gitcli.Confl
 
 func (w *workbench) discardConflictDialog(chrome palette) core.Node {
 	keep := func() { w.conflictDiscard.Set(false) }
-	return ui.Dialog{TestID: "discard-conflict-edits", Role: core.RoleAlertDialog, Open: w.conflictDiscard.Get,
+	return fadeDialog(ui.Dialog{TestID: "discard-conflict-edits", Role: core.RoleAlertDialog, Open: w.conflictDiscard.Get,
 		Title:       w.tr("Discard unresolved edits?", "丢弃未解决的编辑？"),
 		Description: w.tr("Close the editor and lose unsaved conflict edits?", "关闭编辑器并丢弃尚未保存的冲突修改？"),
 		OnOpenChange: func(open bool, _ base.Reason) {
@@ -255,12 +255,12 @@ func (w *workbench) discardConflictDialog(chrome palette) core.Node {
 		}, Footer: []core.Node{
 			action(chrome, w.tr("Keep editing", "继续编辑"), keep),
 			action(chrome, w.tr("Discard edits", "丢弃编辑"), w.closeConflicts),
-		}}
+		}})
 }
 
 func (w *workbench) conflictMarkersDialog(chrome palette) core.Node {
 	cancel := func() { w.conflictMarkers.Set(false) }
-	return ui.Dialog{TestID: "confirm-conflict-markers", Role: core.RoleAlertDialog, Open: w.conflictMarkers.Get,
+	return fadeDialog(ui.Dialog{TestID: "confirm-conflict-markers", Role: core.RoleAlertDialog, Open: w.conflictMarkers.Get,
 		Title:       w.tr("Stage text with conflict markers?", "暂存仍含冲突标记的文本？"),
 		Description: w.tr("The edited text still contains conflict markers. Confirm to stage it as written.", "编辑后的文本仍有冲突标记。确认后会按原样暂存。"),
 		OnOpenChange: func(open bool, _ base.Reason) {
@@ -270,5 +270,5 @@ func (w *workbench) conflictMarkersDialog(chrome palette) core.Node {
 		}, Footer: []core.Node{
 			action(chrome, w.tr("Keep editing", "继续编辑"), cancel),
 			action(chrome, w.tr("Stage as written", "按原样暂存"), w.applyConflict),
-		}}
+		}})
 }

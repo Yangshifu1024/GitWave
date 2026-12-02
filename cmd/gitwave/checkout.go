@@ -162,7 +162,7 @@ func (w *workbench) applyCheckout(child *backend, key changesWriteKey, plan *git
 func (w *workbench) checkoutDialog(chrome palette) core.Node {
 	open := func() bool { return w.checkoutPrompt.Get() != (checkoutPrompt{}) }
 	close := func() { w.checkoutPrompt.Set(checkoutPrompt{}) }
-	return ui.Dialog{TestID: "checkout-dialog", Role: core.RoleAlertDialog, Open: open,
+	return fadeDialog(ui.Dialog{TestID: "checkout-dialog", Role: core.RoleAlertDialog, Open: open,
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
 				close()
@@ -208,5 +208,5 @@ func (w *workbench) checkoutDialog(chrome palette) core.Node {
 			}
 			return action(chrome, w.tr("OK", "确定"), close)
 		})},
-	}
+	})
 }

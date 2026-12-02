@@ -192,7 +192,7 @@ func (w *workbench) pullDialog(chrome palette) core.Node {
 		confirm := toolbarAction(chrome, confirmLabel, submit, chrome.label(confirmLabel, chrome.text, 12))
 		confirm.TestID = "pull-confirm"
 		confirm.Disabled = func() bool { return remoteValue() == "" || branchValue() == "" }
-		return ui.Dialog{TestID: "pull-dialog", Title: confirmLabel,
+		return fadeDialog(ui.Dialog{TestID: "pull-dialog", Title: confirmLabel,
 			Description: w.tr("Pull remote branches and merge them into your local branch", "拉取远程分支并合并到你的本地分支"),
 			Open:        func() bool { return w.samePullForm(form) },
 			OnOpenChange: func(open bool, _ base.Reason) {
@@ -221,7 +221,7 @@ func (w *workbench) pullDialog(chrome palette) core.Node {
 					}},
 				core.Text{ContentFunc: w.pull.err.Get, Style: core.Style{FontSize: chrome.uiSize(12), Color: chrome.danger}},
 			},
-			Footer: []core.Node{action(chrome, w.tr("Cancel", "取消"), cancel), confirm}}
+			Footer: []core.Node{action(chrome, w.tr("Cancel", "取消"), cancel), confirm}})
 	}}
 }
 

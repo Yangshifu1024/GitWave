@@ -129,7 +129,7 @@ func (w *workbench) mergeAbortDialog(chrome palette) core.Node {
 		prompt := w.mergeAbort.Get()
 		return prompt == nil || prompt.plan == nil || pending()
 	}
-	return ui.Dialog{TestID: "merge-abort-dialog", Role: core.RoleAlertDialog,
+	return fadeDialog(ui.Dialog{TestID: "merge-abort-dialog", Role: core.RoleAlertDialog,
 		Open: func() bool { return w.mergeAbort.Get() != nil }, NoCloseOnBackdropPress: true,
 		Title: w.tr("Abort merge?", "中止合并？"),
 		Description: w.tr("This discards pending merge changes and unsaved conflict drafts. Independent changes are kept.",
@@ -158,5 +158,5 @@ func (w *workbench) mergeAbortDialog(chrome palette) core.Node {
 			return core.View{Style: core.Style{Display: core.DisplayNone}}
 		})},
 		Footer: []core.Node{cancel, confirm},
-	}
+	})
 }

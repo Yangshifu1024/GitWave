@@ -13,24 +13,28 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 //go:embed migrations/*.sql
 var migrations embed.FS
 
 type Store struct {
-	db          *sql.DB
-	path        string
-	profileLock *os.File
+	db   *sql.DB
+	path string
 }
 
 func PreviewPath() (string, error) {
 	return workspacePath("GitWave Preview")
 }
 
-func LegacyPath() (string, error) {
-	return workspacePath("GitWave")
+func AppPath() (string, error) {
+	path, err := workspacePath("GitWave")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(path), "nsgo-state.db"), nil
 }
 
 func workspacePath(app string) (string, error) {
@@ -128,15 +132,7 @@ func databaseURI(path, options string) string {
 	return uri.String()
 }
 
-func (s *Store) Close() error {
-	err := s.db.Close()
-	if s.profileLock != nil {
-		if closeErr := s.profileLock.Close(); !errors.Is(closeErr, os.ErrClosed) {
-			err = errors.Join(err, closeErr)
-		}
-	}
-	return err
-}
+func (s *Store) Close() error { return s.db.Close() }
 
 func (s *Store) DataDirectory() string { return filepath.Dir(s.path) }
 
@@ -192,4 +188,32 @@ func migrateWorkspace(ctx context.Context, tx *sql.Tx) error {
 		}
 	}
 	return nil
+}
+
+func checkOrphanedDatabaseFiles(path string) error {
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		if _, err := os.Lstat(path + suffix); !errors.Is(err, os.ErrNotExist) {
+			if err != nil {
+				return err
+			}
+			// Another process may have created the main file and then enabled WAL.
+			if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			return fmt.Errorf("workspace database is missing while its SQLite %s file is still present", suffix[1:])
+		}
+	}
+	return nil
+}
+
+func sqliteBusy(err error) bool {
+	var sqliteErr *sqlite.Error
+	if !errors.As(err, &sqliteErr) {
+		return false
+	}
+	code := sqliteErr.Code() & 0xff
+	return code == sqlite3.SQLITE_BUSY || code == sqlite3.SQLITE_LOCKED
 }

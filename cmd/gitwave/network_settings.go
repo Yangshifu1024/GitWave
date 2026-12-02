@@ -143,7 +143,7 @@ func (w *workbench) networkSettings(chrome settingsTheme) core.Node {
 	modeHint := func() string {
 		switch w.proxyTarget.Get().Mode {
 		case proxy.Manual:
-			return w.tr("AI, Git and update checks use the address below.", "AI、Git 和更新检查使用下方地址。")
+			return w.tr("AI and Git use the address below.", "AI 和 Git 使用下方地址。")
 		case proxy.Off:
 			return w.tr("No proxy is applied. Proxy variables from the launch environment keep working.",
 				"不使用代理。启动环境中已设置的代理变量仍然有效。")

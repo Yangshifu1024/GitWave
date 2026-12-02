@@ -51,7 +51,7 @@ func (w *workbench) aiPreviewDialog(chrome palette) core.Node {
 	return core.Show{When: func() bool { return w.aiPreview.Get() != nil }, Then: func(*core.Scope) core.Node {
 		request := w.aiPreview.Get()
 		p := request.preview
-		return ui.Dialog{
+		return fadeDialog(ui.Dialog{
 			Title: w.tr("Review AI request", "预览 AI 请求"),
 			Description: fmt.Sprintf(w.tr("Masked %d credential lines, %d emails and %d phone numbers.", "已遮盖 %d 行凭证、%d 个邮箱和 %d 个电话号码。"),
 				p.Credentials, p.Emails, p.Phones),
@@ -70,6 +70,6 @@ func (w *workbench) aiPreviewDialog(chrome palette) core.Node {
 				action(chrome, w.tr("Cancel", "取消"), func() { w.answerAIPreview(false) }),
 				action(chrome, w.tr("Send and generate", "发送并生成"), func() { w.answerAIPreview(true) }),
 			},
-		}
+		})
 	}}
 }

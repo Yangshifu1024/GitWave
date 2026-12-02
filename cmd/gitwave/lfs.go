@@ -174,7 +174,7 @@ func (w *workbench) lfsDialog(chrome palette) core.Node {
 				chrome.label(description, chrome.muted, 14),
 			}}, closeButton,
 		}}
-		return ui.Dialog{TestID: "lfs-dialog", Label: title, Open: func() bool { return true },
+		return fadeDialog(ui.Dialog{TestID: "lfs-dialog", Label: title, Open: func() bool { return true },
 			Style: core.Style{Width: core.Pt(480), Padding: core.All(16), CornerRadius: 12},
 			OnOpenChange: func(open bool, _ base.Reason) {
 				if !open {
@@ -188,7 +188,7 @@ func (w *workbench) lfsDialog(chrome palette) core.Node {
 						Style: core.Style{FontSize: chrome.uiSize(12), Color: chrome.danger}}
 				},
 			}},
-		}
+		})
 	}}
 }
 

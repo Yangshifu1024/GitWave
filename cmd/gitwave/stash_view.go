@@ -26,7 +26,7 @@ func (w *workbench) stashSaveDialog(chrome palette) core.Node {
 	saveLabel := w.tr("Save stash", "保存贮藏")
 	save := toolbarAction(chrome, saveLabel, w.submitStashSave, chrome.label(saveLabel, chrome.accent, 12))
 	save.TestID, save.Disabled = "confirm-stash-save", pending
-	return ui.Dialog{
+	return fadeDialog(ui.Dialog{
 		TestID: "stash-save-dialog", Open: func() bool { return w.stashSave.Get() != nil },
 		Title: w.tr("Save stash", "保存贮藏"), Description: w.tr("Save your local changes to a new stash", "将本地变更保存为新的贮藏"),
 		OnOpenChange: func(open bool, _ base.Reason) {
@@ -50,7 +50,7 @@ func (w *workbench) stashSaveDialog(chrome palette) core.Node {
 			}},
 		},
 		Footer: []core.Node{cancel, save},
-	}
+	})
 }
 
 func (w *workbench) stashSidebar(chrome palette) core.Node {
@@ -159,7 +159,7 @@ func (w *workbench) stashDropButton(chrome palette, entry func() gitcli.StashEnt
 }
 
 func (w *workbench) stashApplyDialog(chrome palette) core.Node {
-	return ui.Dialog{
+	return fadeDialog(ui.Dialog{
 		TestID: "stash-apply-dialog", Role: core.RoleAlertDialog,
 		Open:  func() bool { prompt := w.stashApply.Get(); return prompt != nil && !prompt.checking },
 		Title: w.tr("Working copy has uncommitted changes", "工作区有未提交的改动"),
@@ -188,12 +188,12 @@ func (w *workbench) stashApplyDialog(chrome palette) core.Node {
 		}, Style: core.Style{FontSize: chrome.uiSize(12), Color: chrome.text}}},
 		Footer: []core.Node{action(chrome, w.tr("Cancel", "取消"), func() { w.stashApply.Set(nil) }),
 			action(chrome, w.tr("Continue", "继续"), w.submitStashApply)},
-	}
+	})
 }
 
 func (w *workbench) stashPreviewDialog(chrome palette) core.Node {
 	entry := func() gitcli.StashEntry { return w.stashPreview.Get().entry }
-	return ui.Dialog{
+	return fadeDialog(ui.Dialog{
 		TestID: "stash-preview-dialog", Open: func() bool { return w.stashPreview.Get().entry.OID != "" },
 		TitleFunc: func() string { return w.stashTitle(w.stashPreview.Get().entry) },
 		OnOpenChange: func(open bool, _ base.Reason) {
@@ -240,7 +240,7 @@ func (w *workbench) stashPreviewDialog(chrome palette) core.Node {
 		Footer: []core.Node{action(chrome, w.tr("Close", "关闭"), w.closeStashPreview),
 			w.stashDropButton(chrome, entry, "stash-preview-drop", 12), w.stashApplyButton(chrome, entry, "stash-preview-pop", true, 12),
 			w.stashApplyButton(chrome, entry, "stash-preview-apply", false, 12)},
-	}
+	})
 }
 
 func (w *workbench) stashDropDialog(chrome palette) core.Node {
@@ -249,7 +249,7 @@ func (w *workbench) stashDropDialog(chrome palette) core.Node {
 	confirm := toolbarAction(chrome, confirmLabel, w.submitStashDrop, chrome.label(confirmLabel, chrome.danger, 12))
 	confirm.TestID = "confirm-stash-drop"
 	confirm.Disabled = func() bool { return !w.canSync() }
-	return ui.Dialog{
+	return fadeDialog(ui.Dialog{
 		TestID: "stash-drop-dialog", Role: core.RoleAlertDialog,
 		Open: func() bool { return w.stashDrop.Get() != nil },
 		TitleFunc: func() string {
@@ -293,7 +293,7 @@ func (w *workbench) stashDropDialog(chrome palette) core.Node {
 			return core.Text{TestID: "stash-drop-files", Content: summary, Style: core.Style{FontSize: chrome.uiSize(12), Color: chrome.muted}}
 		}), chrome.label(w.tr("This cannot be undone in the UI.", "删除后无法通过 UI 恢复。"), chrome.danger, 12)},
 		Footer: []core.Node{action(chrome, w.tr("Cancel", "取消"), closePrompt), confirm},
-	}
+	})
 }
 
 func (w *workbench) stashPreviewNotice() string {

@@ -112,7 +112,7 @@ func (w *workbench) worktreeCreateDialog(chrome palette) core.Node {
 	create := toolbarAction(chrome, createLabel, w.createWorktree, chrome.label(createLabel, chrome.accent, 12))
 	create.TestID = "worktree-create-confirm"
 	create.Disabled = func() bool { return !w.canCreateWorktree() }
-	return ui.Dialog{TestID: "worktree-create-dialog", Title: w.tr("Create Worktree", "创建工作树"),
+	return fadeDialog(ui.Dialog{TestID: "worktree-create-dialog", Title: w.tr("Create Worktree", "创建工作树"),
 		Description: w.tr("Create a branch and check it out in a separate worktree.", "创建分支并在单独的工作树中检出。"),
 		Open:        func() bool { return w.worktreeForm.Get() != nil },
 		OnOpenChange: func(open bool, _ base.Reason) {
@@ -161,7 +161,7 @@ func (w *workbench) worktreeCreateDialog(chrome palette) core.Node {
 			}}
 		})},
 		Footer: []core.Node{cancel, create},
-	}
+	})
 }
 
 func (w *workbench) worktreeRemoveDialog(chrome palette) core.Node {
@@ -178,7 +178,7 @@ func (w *workbench) worktreeRemoveDialog(chrome palette) core.Node {
 	remove := toolbarAction(chrome, removeLabel, w.removeSelectedWorktree, chrome.label(removeLabel, chrome.danger, 12))
 	remove.TestID = "worktree-remove-confirm"
 	remove.Disabled = func() bool { return !w.canRemoveWorktree() }
-	return ui.Dialog{TestID: "worktree-remove-dialog", Role: core.RoleAlertDialog,
+	return fadeDialog(ui.Dialog{TestID: "worktree-remove-dialog", Role: core.RoleAlertDialog,
 		Open: func() bool { return w.worktreeRemove.Get() != nil },
 		TitleFunc: func() string {
 			if prompt := w.worktreeRemove.Get(); prompt != nil {
@@ -219,5 +219,5 @@ func (w *workbench) worktreeRemoveDialog(chrome palette) core.Node {
 			return chrome.label(w.tr("Delete this worktree folder and keep its branch.", "删除此工作树目录并保留其分支。"), chrome.danger, 12)
 		})},
 		Footer: []core.Node{cancel, remove},
-	}
+	})
 }

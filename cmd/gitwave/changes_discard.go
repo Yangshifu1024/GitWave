@@ -118,7 +118,7 @@ func (w *workbench) discardDialog(cx *core.Scope, chrome palette) core.Node {
 	confirm.Style.Background = chrome.danger
 	confirm.Style.Hover = &core.Style{Background: chrome.danger, Opacity: core.Alpha(.88)}
 	confirm.Style.Disabled = &core.Style{Opacity: core.Alpha(.4)}
-	return ui.Dialog{
+	return fadeDialog(ui.Dialog{
 		TestID: "discard-confirmation", Role: core.RoleAlertDialog,
 		Open:            func() bool { return w.discardPrompt.Get() != nil },
 		TitleFunc:       func() string { return caption.Get().title },
@@ -139,7 +139,7 @@ func (w *workbench) discardDialog(cx *core.Scope, chrome palette) core.Node {
 			return chrome.label(w.tr("Checking selected files…", "正在检查选中的文件…"), chrome.muted, 12)
 		})},
 		Footer: []core.Node{action(chrome, w.tr("Cancel", "取消"), w.cancelDiscard), confirm},
-	}
+	})
 }
 
 type discardCaption struct{ title, description, action string }

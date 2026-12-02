@@ -42,29 +42,6 @@ func (w *workbench) loadDesktopPreferences() {
 	w.applyDesktopPreferences(prefs)
 }
 
-func (w *workbench) loadLegacyWorkbenchLayout() {
-	if w.workspaceStore == nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(w.appCtx, time.Second)
-	defer cancel()
-	layout, err := w.workspaceStore.LegacyWorkbenchSplits(ctx)
-	if err == nil {
-		storage := w.cx.Storage()
-		for key, value := range layout {
-			if _, exists := storage.GetItem(key); exists {
-				continue
-			}
-			if err = storage.SetItem(key, value); err != nil {
-				break
-			}
-		}
-	}
-	if err != nil {
-		w.desktopPrefsErr.Set(w.tr("Could not restore the previous workbench layout", "无法恢复旧版本的工作台布局"))
-	}
-}
-
 func (w *workbench) applyDesktopPreferences(prefs workspace.DesktopPreferences) {
 	previous := w.desktopPrefs.Get()
 	w.cx.Batch(func() {

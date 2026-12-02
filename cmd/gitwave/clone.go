@@ -335,7 +335,7 @@ func (w *workbench) cloneDialog(chrome palette, dialog workspaceDialog) core.Nod
 	browse := toolbarAction(chrome, w.tr("Browse…", "浏览…"),
 		func() { w.pickWorkspaceDirectory(dialog, title) }, chrome.label(w.tr("Browse…", "浏览…"), chrome.text, 12))
 	browse.Disabled = disabled
-	return ui.Dialog{
+	return fadeDialog(ui.Dialog{
 		TestID: "clone-dialog",
 		TitleFunc: func() string {
 			if w.clone.auth.Get() != nil {
@@ -381,7 +381,7 @@ func (w *workbench) cloneDialog(chrome palette, dialog workspaceDialog) core.Nod
 			return w.inlineAuthInputs("clone", w.clone.inlineAuth, formStyle, submit)
 		}}},
 		Footer: []core.Node{action(chrome, w.tr("Cancel", "取消"), cancel), confirm},
-	}
+	})
 }
 
 func (w *workbench) cloneProgressView(chrome palette) core.Node {

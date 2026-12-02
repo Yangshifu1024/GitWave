@@ -232,42 +232,6 @@ func TestNativeDesktopSettingsLoadsSavedPreferencesOnLaunch(t *testing.T) {
 	}
 }
 
-func TestNativeWorkbenchRestoresImportedWebViewPreferences(t *testing.T) {
-	store := settingsStore(t)
-	fixture, err := sql.Open("sqlite", filepath.Join(store.DataDirectory(), "state.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer fixture.Close()
-	_, err = fixture.ExecContext(t.Context(), "INSERT INTO app_settings VALUES (?, ?, 0)",
-		"legacy.webview-preferences.v1", `{"version":1,"values":{"gitwave.language":"zh-CN","gitwave-theme":"dark",
-		"gitwave.split.navigator":"27","gitwave.split.history-details":"55","gitwave-auto-refresh-interval":"14"}}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.ImportLegacyPreferences(t.Context(), ""); err != nil {
-		t.Fatal(err)
-	}
-	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		_ = cx.Storage().SetItem("gitwave.split.history-details", "46")
-		w := newWorkbench(cx)
-		w.connectWorkspace(store, nil)
-		return w.view()
-	}, nsgotest.Size(1200, 800), nsgotest.Environment(refreshEnvironment(core.LifecycleActive)))
-	const timeout = 10 * time.Second
-	app.WaitFor("label:历史", timeout)
-	app.WaitFor("label:/^Settings test repository,/", timeout)
-	if got := app.Find("id:resize-navigator").Props.Value.Now; got != 27 {
-		t.Fatalf("sidebar ratio = %v, want imported 27", got)
-	}
-	if got := app.Find("id:resize-history-details").Props.Value.Now; got != 46 {
-		t.Fatalf("history ratio = %v, want native 46", got)
-	}
-	if got := app.Find("id:custom-titlebar").Style.Background; got != core.RGB(0x262628) {
-		t.Fatalf("launch theme color = %v, want dark", got)
-	}
-}
-
 func TestNativeDesktopSettingsPreserveChangesSelectionAndScroll(t *testing.T) {
 	store := settingsStore(t)
 	state, err := store.Load(t.Context())

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -116,14 +115,11 @@ func (w *workbench) readAIKeyStatus(form *aiSettingsForm) {
 		return
 	}
 	go func() {
-		_, found, err := readAISecret(form.ctx, form.secrets, aiSecretAccount(form.workspace.ID, provider))
+		_, found, err := form.secrets.Get(aiSecretAccount(form.workspace.ID, provider))
 		w.cx.Post(func() {
 			if w.currentAISettings(form) && form.credential == id {
 				form.hasKey.Set(found)
-				if errors.Is(err, errLegacyAIKeyAmbiguous) {
-					form.keyFailure.Set(w.tr("Several matching keys were found. Resolve the duplicate entries in your system keyring.",
-						"发现多条匹配的密钥。请在系统密钥库中处理重复条目。"))
-				} else if err != nil {
+				if err != nil {
 					form.keyFailure.Set(w.tr("The system keyring could not verify the stored key.", "系统密钥库无法验证已保存的密钥。"))
 				}
 			}
@@ -177,7 +173,7 @@ func (w *workbench) clearAIKey(form *aiSettingsForm) {
 	form.failure.Set("")
 	form.status.Set("")
 	go func() {
-		err := deleteAISecret(form.ctx, form.secrets, aiSecretAccount(form.workspace.ID, provider))
+		err := form.secrets.Delete(aiSecretAccount(form.workspace.ID, provider))
 		w.cx.Post(func() {
 			if !w.currentAISettings(form) {
 				return

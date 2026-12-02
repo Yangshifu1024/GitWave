@@ -63,7 +63,7 @@ func (w *workbench) aiDraftDialog(chrome palette) core.Node {
 				}}
 			}}
 		}
-		return ui.Dialog{TestID: "ai-draft-dialog", Title: title, Description: description, Style: core.Style{Width: core.Pt(670)},
+		return fadeDialog(ui.Dialog{TestID: "ai-draft-dialog", Title: title, Description: description, Style: core.Style{Width: core.Pt(670)},
 			Open: func() bool { return w.aiDraft.Get() == form },
 			OnOpenChange: func(open bool, _ base.Reason) {
 				if !open && w.aiDraft.Get() == form {
@@ -84,7 +84,7 @@ func (w *workbench) aiDraftDialog(chrome palette) core.Node {
 					return core.Text{TestID: "ai-draft-provider", ContentFunc: form.status.Get, Role: core.RoleStatus,
 						Style: core.Style{Color: chrome.muted, FontSize: chrome.uiSize(11)}}
 				}},
-			}}
+			}})
 	}}
 }
 

@@ -238,7 +238,7 @@ func (w *workbench) repositoryEditorDialog(chrome palette) core.Node {
 					core.Text{Content: description, Style: core.Style{FontSize: chrome.uiSize(13), Color: chrome.muted}},
 				}}, x,
 		}}
-		return ui.Dialog{TestID: id, Label: title,
+		return fadeDialog(ui.Dialog{TestID: id, Label: title,
 			Open: func() bool { return w.currentRepoEditor(state) },
 			OnOpenChange: func(open bool, _ base.Reason) {
 				if !open && w.currentRepoEditor(state) {
@@ -249,7 +249,7 @@ func (w *workbench) repositoryEditorDialog(chrome palette) core.Node {
 			Children: []core.Node{header, body,
 				core.Text{TestID: "repo-editor-error", ContentFunc: w.repoEditorError.Get, Role: core.RoleAlert,
 					Style: core.Style{FontSize: chrome.uiSize(12), Color: chrome.danger}}},
-			Footer: footer}
+			Footer: footer})
 	})
 }
 
@@ -405,7 +405,7 @@ func (w *workbench) ignoreDialog(chrome palette) core.Node {
 		label := w.tr("Add", "添加")
 		add := toolbarAction(chrome, label, func() { w.addIgnoreRule(form) }, chrome.label(label, chrome.text, 12))
 		add.TestID, add.Disabled = "ignore-add", busy
-		return ui.Dialog{TestID: "ignore-dialog", Title: w.tr("Add to .gitignore", "添加到 .gitignore"),
+		return fadeDialog(ui.Dialog{TestID: "ignore-dialog", Title: w.tr("Add to .gitignore", "添加到 .gitignore"),
 			Description: w.tr("Append a rule to the repository’s .gitignore and keep the file on disk.", "向仓库的 .gitignore 追加一条规则，文件仍保留在磁盘上。"),
 			Open:        func() bool { return w.currentIgnoreForm(form) },
 			OnOpenChange: func(open bool, _ base.Reason) {
@@ -417,6 +417,6 @@ func (w *workbench) ignoreDialog(chrome palette) core.Node {
 			Children: []core.Node{ui.RadioGroup{Label: w.tr("Ignore scope", "忽略范围"), Children: items},
 				core.Text{TestID: "ignore-error", ContentFunc: w.repoEditorError.Get, Role: core.RoleAlert,
 					Style: core.Style{FontSize: chrome.uiSize(12), Color: chrome.danger}}},
-			Footer: []core.Node{action(chrome, w.tr("Cancel", "取消"), close), add}}
+			Footer: []core.Node{action(chrome, w.tr("Cancel", "取消"), close), add}})
 	})
 }

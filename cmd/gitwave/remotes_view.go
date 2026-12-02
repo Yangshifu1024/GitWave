@@ -143,13 +143,13 @@ func (w *workbench) remoteDialog(chrome palette) core.Node {
 				w.tr("Push URL (empty = same as fetch)", "推送 URL（留空 = 与 fetch 相同）"), w.remotePush, false))
 		}
 		fields = append(fields, w.remoteErrorText(chrome))
-		return ui.Dialog{TestID: "remote-dialog", Title: title, Description: description, Role: role,
+		return fadeDialog(ui.Dialog{TestID: "remote-dialog", Title: title, Description: description, Role: role,
 			Open: func() bool { return true }, OnOpenChange: func(open bool, _ base.Reason) {
 				if !open {
 					cancel()
 				}
 			},
 			Children: []core.Node{core.View{Style: core.Style{Gap: 7}, Children: fields}},
-			Footer:   []core.Node{cancelButton, confirm}}
+			Footer:   []core.Node{cancelButton, confirm}})
 	}}
 }

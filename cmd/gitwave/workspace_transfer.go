@@ -119,7 +119,7 @@ func (w *workbench) workspaceTransferDialog(chrome palette, dialog workspaceDial
 			w.workspaceError.Set("")
 		}
 	}
-	return ui.Dialog{
+	return fadeDialog(ui.Dialog{
 		TestID: "workspace-transfer-dialog", Title: title, Description: description,
 		Open: func() bool { return w.workspaceModal.Get() == dialog },
 		OnOpenChange: func(open bool, _ base.Reason) {
@@ -156,5 +156,5 @@ func (w *workbench) workspaceTransferDialog(chrome palette, dialog workspaceDial
 				return button
 			}),
 		},
-	}
+	})
 }

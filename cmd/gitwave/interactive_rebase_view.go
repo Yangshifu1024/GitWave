@@ -51,7 +51,7 @@ func (w *workbench) interactiveRebaseDialog(chrome palette) core.Node {
 	confirm.Disabled = func() bool { return !w.canStartInteractiveRebase() }
 	confirm.Style.Background = chrome.accent
 	confirm.Style.Disabled = &core.Style{Opacity: core.Alpha(.45)}
-	return ui.Dialog{TestID: "interactive-rebase-dialog",
+	return fadeDialog(ui.Dialog{TestID: "interactive-rebase-dialog",
 		Open: func() bool { return w.interactiveForm.Get() != nil },
 		TitleFunc: func() string {
 			if form := w.interactiveForm.Get(); form != nil {
@@ -97,7 +97,7 @@ func (w *workbench) interactiveRebaseDialog(chrome palette) core.Node {
 			}),
 		},
 		Footer: []core.Node{cancel, confirm},
-	}
+	})
 }
 
 func (w *workbench) interactiveRebaseList(cx *core.Scope, chrome palette, busy func() bool) core.Node {

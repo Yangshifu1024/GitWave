@@ -228,12 +228,12 @@ func (w *workbench) submoduleDialog(chrome palette) core.Node {
 		confirm.Disabled = func() bool {
 			return !w.canEditSubmodules() || form.challenge != nil && w.submoduleAuth.incomplete()
 		}
-		return ui.Dialog{TestID: "submodule-dialog", Title: title, Description: description, Role: role,
+		return fadeDialog(ui.Dialog{TestID: "submodule-dialog", Title: title, Description: description, Role: role,
 			Open: func() bool { return true }, OnOpenChange: func(open bool, _ base.Reason) {
 				if !open {
 					cancel()
 				}
 			}, Children: []core.Node{core.View{Style: core.Style{Gap: 7}, Children: inputs}},
-			Footer: []core.Node{cancelButton, confirm}}
+			Footer: []core.Node{cancelButton, confirm}})
 	}}
 }

@@ -247,33 +247,45 @@ func settingsHint(chrome palette, hint string) core.Text {
 
 func (w *workbench) appearanceSettings(chrome settingsTheme) core.Node {
 	themeLabel, paletteLabel := w.tr("Theme", "主题"), w.tr("Color palette", "配色方案")
-	theme := func(value, label string, icon *core.SVG) core.Node {
-		checked := func() bool { return w.desktopPrefs.Get().Theme == value }
-		return settingsCard(chrome, "settings-theme-"+value, label, checked,
-			func() { w.saveDesktopPreference(workspace.ThemePreference, value) }, settingsCardIcon(chrome, icon, checked))
+	theme := func(value, label string) core.Node {
+		return settingsSegment(chrome, "settings-theme-"+value, label, func() bool { return w.desktopPrefs.Get().Theme == value },
+			func() { w.saveDesktopPreference(workspace.ThemePreference, value) })
 	}
 	color := func(value, label string) core.Node {
-		return settingsCard(chrome, "settings-palette-"+value, label, func() bool { return w.desktopPrefs.Get().Palette == value },
-			func() { w.saveDesktopPreference(workspace.PalettePreference, value) }, paletteSample(value))
+		return settingsSegment(chrome, "settings-palette-"+value, label, func() bool { return w.desktopPrefs.Get().Palette == value },
+			func() { w.saveDesktopPreference(workspace.PalettePreference, value) })
 	}
-	return core.View{Style: core.Style{Gap: 20}, Children: []core.Node{
-		core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
-			chrome.label(themeLabel, chrome.muted, 12),
-			ui.RadioGroup{Label: themeLabel, Horizontal: true, Style: core.Style{ColumnGap: 8}, Children: []core.Node{
-				theme(workspace.LightTheme, w.tr("Light", "浅色"), lucide.Sun()),
-				theme(workspace.DarkTheme, w.tr("Dark", "深色"), lucide.Moon()),
-				theme(workspace.SystemTheme, w.tr("System", "跟随系统"), lucide.Monitor()),
-			}},
-		}},
-		core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
-			chrome.label(paletteLabel, chrome.muted, 12),
-			ui.RadioGroup{Label: paletteLabel, Horizontal: true, Style: core.Style{ColumnGap: 8}, Children: []core.Node{
-				color(workspace.NativeBlue, "Native Blue"),
-				color(workspace.TideStudio, "Tide Studio"),
-			}},
-		}},
+	group := func(label string, children ...core.Node) core.Node {
+		return core.View{Style: core.Style{Gap: 5, AlignItems: core.AlignStart}, Children: []core.Node{
+			chrome.label(label, chrome.muted, 12),
+			core.View{Style: core.Style{Padding: core.All(2), BorderWidth: 1, CornerRadius: 8},
+				StyleFunc: func() core.Style { return core.Style{BorderColor: chrome.colors().border} },
+				Children:  []core.Node{ui.RadioGroup{Label: label, Horizontal: true, Style: core.Style{ColumnGap: 2}, Children: children}}},
+		}}
+	}
+	return core.View{Style: core.Style{Gap: 16}, Children: []core.Node{
+		group(themeLabel,
+			theme(workspace.LightTheme, w.tr("Light", "浅色")),
+			theme(workspace.DarkTheme, w.tr("Dark", "深色")),
+			theme(workspace.SystemTheme, w.tr("System", "跟随系统"))),
+		group(paletteLabel, color(workspace.NativeBlue, "Native Blue"), color(workspace.TideStudio, "Tide Studio")),
 		w.fontSettings(chrome),
 	}}
+}
+
+func settingsSegment(chrome settingsTheme, id, label string, checked func() bool, selectOption func()) base.Radio {
+	return base.Radio{TestID: id, Label: label, Checked: checked, OnChange: func(bool) { selectOption() },
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+			Height: core.Pt(28), CornerRadius: 6, Padding: core.Symmetric(0, 10)},
+		StyleFunc: func() core.Style {
+			p := chrome.colors()
+			style := core.Style{Hover: &core.Style{Background: p.hover},
+				FocusVisible: &core.Style{OutlineWidth: 1, OutlineColor: p.accent}}
+			if checked() {
+				style.Background = p.selected
+			}
+			return style
+		}, Children: []core.Node{chrome.label(label, chrome.text, 12)}}
 }
 
 func settingsCard(chrome settingsTheme, id, label string, checked func() bool, selectOption func(), preview core.Node) base.Radio {
@@ -307,27 +319,6 @@ func settingsCardIcon(chrome settingsTheme, icon *core.SVG, checked func() bool)
 			}
 			return core.Style{Color: chrome.muted()}
 		}}
-}
-
-func paletteSample(name string) core.Node {
-	rgb := core.RGB
-	canvas, sidebar, accent := rgb(0xececec), rgb(0xdfdfdf), rgb(0x007aff)
-	lanes := []core.Color{rgb(0x007aff), rgb(0x06b7db), rgb(0x7828c8)}
-	if name == workspace.TideStudio {
-		canvas, sidebar, accent = rgb(0xf4f6f8), rgb(0xe6ebef), rgb(0x1a8f8a)
-		lanes = []core.Color{rgb(0x12a594), rgb(0x0090ff), rgb(0x8e4ec6)}
-	}
-	var bars []core.Node
-	for _, lane := range lanes {
-		bars = append(bars, core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Height: core.Pt(4), CornerRadius: 2, Background: lane}})
-	}
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.All(4),
-		Width: core.Pt(80), Height: core.Pt(28), FlexShrink: 0, CornerRadius: 6, Background: canvas,
-		BorderWidth: 1, BorderColor: core.RGB(0x000000).Faded(.08)}, Children: []core.Node{
-		core.View{Style: core.Style{Width: core.Pt(12), Height: core.Pct(100), CornerRadius: 4, Background: sidebar}},
-		core.View{Style: core.Style{Direction: core.Row, Gap: 4, FlexGrow: 1, FlexBasis: core.Pt(0)}, Children: bars},
-		core.View{Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), CornerRadius: 6, Background: accent}},
-	}}
 }
 
 func (w *workbench) paletteShortcutOptions() []ui.Option[string] {

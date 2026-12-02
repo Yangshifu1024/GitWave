@@ -418,7 +418,7 @@ func (w *workbench) fetchAuthDialog(chrome palette) core.Node {
 		}
 		style := core.Style{Height: core.Pt(32), Padding: core.All(6), BorderWidth: 1, BorderColor: chrome.border}
 		prefix := prompt.request.kind()
-		return ui.Dialog{TestID: prefix + "-auth-dialog", Title: w.tr("Authentication required", "需要认证"), Description: description,
+		return fadeDialog(ui.Dialog{TestID: prefix + "-auth-dialog", Title: w.tr("Authentication required", "需要认证"), Description: description,
 			Open: func() bool { return w.fetch.prompt.Get() == prompt },
 			OnOpenChange: func(open bool, _ base.Reason) {
 				if !open {
@@ -426,6 +426,6 @@ func (w *workbench) fetchAuthDialog(chrome palette) core.Node {
 				}
 			},
 			Children: []core.Node{w.inlineAuthInputs(prefix, w.fetch.auth, style, submit)},
-			Footer:   []core.Node{action(chrome, w.tr("Cancel", "取消"), cancel), retry}}
+			Footer:   []core.Node{action(chrome, w.tr("Cancel", "取消"), cancel), retry}})
 	}}
 }

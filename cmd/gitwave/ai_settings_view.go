@@ -42,7 +42,7 @@ func (w *workbench) aiSettingsDialog(chrome palette) core.Node {
 		closeLabel := w.tr("Close", "关闭")
 		close := toolbarAction(chrome, closeLabel, func() { w.closeAISettings(form) }, chrome.label(closeLabel, chrome.text, 12))
 		close.Disabled = form.busy.Get
-		return ui.Dialog{TestID: "ai-settings-dialog", Title: title,
+		return fadeDialog(ui.Dialog{TestID: "ai-settings-dialog", Title: title,
 			Description: w.tr("Choose how this Workspace generates AI suggestions.", "配置此工作区如何生成 AI 建议。"),
 			Open:        func() bool { return w.aiSettings.Get() == form },
 			OnOpenChange: func(open bool, _ base.Reason) {
@@ -79,7 +79,7 @@ func (w *workbench) aiSettingsDialog(chrome palette) core.Node {
 					return core.Text{TestID: "ai-settings-status", ContentFunc: form.status.Get, Role: core.RoleStatus,
 						Style: core.Style{Color: chrome.muted, FontSize: chrome.uiSize(12)}}
 				}},
-			}}
+			}})
 	}}
 }
 

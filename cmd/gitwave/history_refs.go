@@ -99,13 +99,13 @@ func (w *workbench) historyReferenceCell(cx *core.Scope, chrome palette, at func
 						})
 					},
 				}
-				return ui.Dialog{Title: title, TestID: "history-refs-dialog", Open: func() bool { return opened.Get() == commitSHA },
+				return fadeDialog(ui.Dialog{Title: title, TestID: "history-refs-dialog", Open: func() bool { return opened.Get() == commitSHA },
 					Style: core.Style{Width: core.Pt(384)}, OnOpenChange: func(open bool, _ base.Reason) {
 						if !open {
 							closeDialog()
 						}
 					}, Children: []core.Node{list},
-					Footer: []core.Node{action(chrome, w.tr("Close", "关闭"), closeDialog)}}
+					Footer: []core.Node{action(chrome, w.tr("Close", "关闭"), closeDialog)}})
 			}},
 		}}
 	})}}

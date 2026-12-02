@@ -3,37 +3,9 @@
 package workspace
 
 import (
-	"errors"
 	"fmt"
 	"os"
-
-	"golang.org/x/sys/unix"
 )
-
-func lockStableProfile(path string) (*os.File, error) {
-	fd, err := unix.Open(path, unix.O_RDWR|unix.O_CREAT|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		_ = unix.Close(fd)
-		if errors.Is(err, unix.EWOULDBLOCK) {
-			return nil, ErrStableProfileInUse
-		}
-		return nil, err
-	}
-	return os.NewFile(uintptr(fd), path), nil
-}
-
-func protectRecoveryDirectory(string) error { return nil }
-
-func syncRecoveryDirectory(path string) error {
-	dir, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	return errors.Join(dir.Sync(), dir.Close())
-}
 
 func protectDatabaseFiles(path string) error {
 	// An existing database may contain a proxy URL with embedded credentials.

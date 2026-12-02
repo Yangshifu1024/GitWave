@@ -125,7 +125,7 @@ func (w *workbench) aboutDialog(chrome palette) core.Node {
 			core.Icon{SVG: lucide.ExternalLink(), Style: core.Style{FontSize: 14, Color: chrome.text}},
 			chrome.label("GitHub", chrome.text, 12))
 		github.TestID = "about-github"
-		return ui.Dialog{TestID: "about-dialog", Title: w.tr("About GitWave", "关于 GitWave"), Open: w.aboutOpen.Get,
+		return fadeDialog(ui.Dialog{TestID: "about-dialog", Title: w.tr("About GitWave", "关于 GitWave"), Open: w.aboutOpen.Get,
 			Style: core.Style{Width: core.Pt(388)},
 			OnOpenChange: func(open bool, _ base.Reason) {
 				if !open {
@@ -145,6 +145,6 @@ func (w *workbench) aboutDialog(chrome palette) core.Node {
 							Style: core.Style{FontSize: chrome.uiSize(11), Color: chrome.danger}}
 					}},
 				}},
-			}, Footer: []core.Node{action(chrome, w.tr("Close", "关闭"), closeDialog)}}
+			}, Footer: []core.Node{action(chrome, w.tr("Close", "关闭"), closeDialog)}})
 	}}
 }

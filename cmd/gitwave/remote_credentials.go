@@ -50,14 +50,14 @@ func (s remoteCredentials) Lookup(ctx context.Context, endpoint, username string
 		return gitcli.HTTPSCredential{}, false, nil
 	}
 	if selected != "" {
-		value, found, err := readKeyringSecret(ctx, s.secrets, "https/"+host+"\x1f"+selected)
+		value, found, err := s.secrets.Get("https/" + host + "\x1f" + selected)
 		if err != nil || found {
 			auth, found, err := decodeRemoteCredential(value, selected, found, err)
 			auth.Remember = found
 			return auth, found, err
 		}
 	}
-	value, found, err := readKeyringSecret(ctx, s.secrets, "https/"+host)
+	value, found, err := s.secrets.Get("https/" + host)
 	auth, found, err := decodeRemoteCredential(value, selected, found, err)
 	auth.Remember = found
 	return auth, found, err

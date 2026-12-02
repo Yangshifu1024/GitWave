@@ -30,7 +30,7 @@ func (w *workbench) recordOperation(key changesWriteKey, operation, detail strin
 func (w *workbench) operationHistoryDialog(chrome palette) core.Node {
 	title := w.tr("Operation history", "操作记录")
 	close := func() { w.operationHistoryOpen.Set(false) }
-	return ui.Dialog{Title: title, Open: w.operationHistoryOpen.Get, Style: core.Style{Width: core.Pt(660)},
+	return fadeDialog(ui.Dialog{Title: title, Open: w.operationHistoryOpen.Get, Style: core.Style{Width: core.Pt(660)},
 		OnOpenChange: func(open bool, _ base.Reason) { w.operationHistoryOpen.Set(open) },
 		Children: []core.Node{core.Dynamic(func(*core.Scope) core.Node {
 			history := w.operationHistory.Get()
@@ -59,5 +59,5 @@ func (w *workbench) operationHistoryDialog(chrome palette) core.Node {
 			return core.Scroll{Style: core.Style{MaxHeight: core.Pt(420)}, Children: rows}
 		})},
 		Footer: []core.Node{action(chrome, w.tr("Close", "关闭"), close)},
-	}
+	})
 }

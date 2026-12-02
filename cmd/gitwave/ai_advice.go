@@ -182,7 +182,7 @@ func aiAdviceStatus(chrome palette, flow aiAdvice, id string, inline bool) core.
 }
 
 func (w *workbench) aiAdviceDialog(chrome palette, id, title string, flow aiAdvice, open func() bool) core.Node {
-	return ui.Dialog{TestID: id + "-dialog", Title: title, Open: open,
+	return fadeDialog(ui.Dialog{TestID: id + "-dialog", Title: title, Open: open,
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
 				flow.clear()
@@ -192,7 +192,7 @@ func (w *workbench) aiAdviceDialog(chrome palette, id, title string, flow aiAdvi
 			aiAdviceStatus(chrome, flow, id+"-result", true),
 		}}},
 		Footer: []core.Node{action(chrome, w.tr("Close", "关闭"), flow.clear)},
-	}
+	})
 }
 
 func (w *workbench) longReflogAdvice() bool {

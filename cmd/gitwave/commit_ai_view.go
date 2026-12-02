@@ -75,7 +75,7 @@ func (w *workbench) commitAIStatus(chrome palette, pending func() bool) core.Nod
 
 func (w *workbench) commitAIConfigureDialog(chrome palette) core.Node {
 	closeDialog := func() { w.commitAIResult.Set(commitAIResult{}) }
-	return ui.Dialog{TestID: "commit-ai-configure-dialog", Open: func() bool { return w.commitAIResult.Get().setup },
+	return fadeDialog(ui.Dialog{TestID: "commit-ai-configure-dialog", Open: func() bool { return w.commitAIResult.Get().setup },
 		Title: w.tr("AI provider not configured", "尚未配置 AI 服务商"),
 		Description: w.tr("Configure an AI provider for this Workspace to generate commit messages.",
 			"为此工作区配置 AI 服务商后，即可生成提交信息。"),
@@ -90,5 +90,5 @@ func (w *workbench) commitAIConfigureDialog(chrome palette) core.Node {
 				closeDialog()
 				w.openAISettings()
 			}),
-		}}
+		}})
 }

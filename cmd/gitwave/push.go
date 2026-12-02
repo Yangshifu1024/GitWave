@@ -260,14 +260,14 @@ func (w *workbench) pushDialog(chrome palette) core.Node {
 			}, Style: core.Style{FontSize: chrome.uiSize(12), Color: chrome.muted}}
 		}})
 		body = append(body, core.Text{ContentFunc: w.push.err.Get, Style: core.Style{FontSize: chrome.uiSize(12), Color: chrome.danger}})
-		return ui.Dialog{TestID: "push-dialog", Title: title, Description: description,
+		return fadeDialog(ui.Dialog{TestID: "push-dialog", Title: title, Description: description,
 			Open: func() bool { return w.samePushForm(form) },
 			OnOpenChange: func(open bool, _ base.Reason) {
 				if !open {
 					cancel()
 				}
 			},
-			Children: body, Footer: []core.Node{action(chrome, w.tr("Cancel", "取消"), cancel), confirm}}
+			Children: body, Footer: []core.Node{action(chrome, w.tr("Cancel", "取消"), cancel), confirm}})
 	}}
 }
 
@@ -312,7 +312,7 @@ func (w *workbench) pushReviewDialog(chrome palette) core.Node {
 		label := w.tr("Force push", "强制推送")
 		confirm := toolbarAction(chrome, label, submit, chrome.label(label, chrome.danger, 12))
 		confirm.TestID = "push-force-confirm"
-		return ui.Dialog{TestID: "push-review-dialog", Title: w.tr("Confirm force push", "确认强制推送"),
+		return fadeDialog(ui.Dialog{TestID: "push-review-dialog", Title: w.tr("Confirm force push", "确认强制推送"),
 			Description: w.tr("The remote references will be replaced only if they still match the reviewed versions.",
 				"仅当远端引用仍与以下版本一致时，才会替换它们。"),
 			Open: valid,
@@ -322,7 +322,7 @@ func (w *workbench) pushReviewDialog(chrome palette) core.Node {
 				}
 			},
 			Children: []core.Node{core.Scroll{Style: core.Style{MaxHeight: core.Pt(260), Gap: 4}, Children: rows}},
-			Footer:   []core.Node{action(chrome, w.tr("Cancel", "取消"), cancel), confirm}}
+			Footer:   []core.Node{action(chrome, w.tr("Cancel", "取消"), cancel), confirm}})
 	}}
 }
 
