@@ -30,6 +30,8 @@ pub fn open(
 ) {
     let heading = title(&entry);
     let close = cx.focus_handle();
+    let initial = cx.focus_handle();
+    let heading_focus = initial.clone();
     let detail = cx.new(|cx| {
         cx.observe_in(&panel, window, |view: &mut Detail, panel, window, cx| {
             if !view.closed && !panel.read(cx).inspecting(&view.entry) {
@@ -80,6 +82,7 @@ pub fn open(
                             .id("stash-detail-title")
                             .role(Role::Heading)
                             .aria_level(2)
+                            .track_focus(&heading_focus)
                             .font_weight(FontWeight::MEDIUM)
                             .text_size(px(15.5))
                             .line_height(px(24.))
@@ -99,6 +102,7 @@ pub fn open(
             })
             .child(detail.clone())
     });
+    initial.focus(window, cx);
 }
 
 struct Detail {

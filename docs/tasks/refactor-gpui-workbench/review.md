@@ -5191,3 +5191,13 @@ Linux benchmark 和独立入口共用同一个夹具生成器。用 Python 3 和
 在 Linux 对含空格的目标路径生成两个版本。HEAD、可达提交数、refs、索引、未暂存差异和工作区状态均与归档样本的校验和一致。重新使用既有目录时生成器退出，原仓库 HEAD 校验通过。macOS 和 Windows 运行留待实机回放。
 
 Linux `make check`、独立入口与 benchmark 导入核对通过。
+
+## 第七百五十五步 · 核对首次启动回放的重复失败
+
+两轮 Desktop first-launch replay 在相同场景报出相同错误。Windows GPUI 的工作区选择已显示目标仓库的 `beacon ready`，工具栏文字读为 `gpui rep`，尚需截图核对完整标题。Stash detail 通过 `default-diff` 后，按 Enter 未通过 `initial-enter` 的对话框标题检查。macOS 的三个失败都报在 Tauri v0.12.2，分别是冲突 AI 未出现预期界面、Stash detail 未通过侧栏列表检查、History 页脚读出 330 条而夹具有 315 条提交。早期截图已记录 Tauri 页脚显示 330、同轮 GPUI 显示 315 的现象。[第一轮](https://github.com/Yangshifu1024/GitWave/actions/runs/46783044349) · [第二轮](https://github.com/Yangshifu1024/GitWave/actions/runs/46787488053/attempts/1) · [Tauri 页脚](macos-long-history/tauri-df2ec0b-end.png) · [GPUI 页脚](macos-long-history/gpui-df2ec0b-end.png)
+
+原提交 `394759ef` 的 5 个失败任务重跑后仍失败。macOS 工作区用例走到了 GPUI 操作记录的重新打开检查，另 4 项在原检查点失败。两项 Windows 截图归档的下载返回 HTTP 403，日志可定位失败检查，具体原因待复核。[重跑记录](https://github.com/Yangshifu1024/GitWave/actions/runs/46787488053/attempts/2)
+
+Linux 窄窗口回放可见 Stash 条目与 View，标题已显示成 `Detail…`，原脚本要求识别 `Detail fi`。通过侧栏检查后，1160 px 宽的 GPUI 客户区还暴露了 diff 截图固定左边界裁掉 `README.md` 的首字母。回放改为在侧栏检查可见标题前缀、在对话框检查完整标题，并按客户区宽度定位补丁区。文本检查失败时在日志中保留读到的内容，方便在归档无法下载时定位问题。
+
+修正取样后，Linux 上 GPUI 的 Stash 详情在第一次 Enter 后短暂可见，随后关闭，下一步找不到 `notes.txt`。让详情标题接收初始焦点后，1160 × 760 的 GPUI 客户区和 1200 × 800 的 Tauri 客户区都通过完整回放。Enter 后可继续选择 `notes.txt`，Esc 关闭详情，切到 Beacon 后无 Atlas 条目，切回后可以扩大 `payload.txt` 的预览。两个仓库和 GPUI 预览档案均通过前后校验。Linux `make check`、GPUI 构建和 132 个 GPUI 测试通过。Windows 修复效果待新提交的托管回放验证。
