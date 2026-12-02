@@ -128,8 +128,6 @@ pub fn cell(
 ) -> impl IntoElement + use<> {
     let lane = commit.lane;
     let parents = commit.parents.len();
-    // Mixed lanes still need the path pipeline for their curves.
-    let use_quads = cfg!(target_os = "linux") && width == lane_x(0) + 8.;
     canvas(
         |_, _, _| (),
         move |bounds, (), window, _| {
@@ -145,7 +143,7 @@ pub fn cell(
                         tint: Hsla,
                         window: &mut Window| {
                 let stroke = px(1.5);
-                if use_quads && controls.is_none() {
+                if cfg!(target_os = "linux") && controls.is_none() && from.x == to.x {
                     paint_vertical_stroke(window, from, to, stroke, tint);
                     return;
                 }
