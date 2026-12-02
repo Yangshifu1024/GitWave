@@ -5391,3 +5391,9 @@ GPUI、共享核心和发行签名器归入同一 Cargo 工作区。应用版本
 普通分支推送在 Linux、macOS、Windows 各运行一项 Clippy 和测试。fork PR 复用这三项，同库 PR 使用分支推送的结果。版本标签启动安装包、签名和发行草稿；桌面双端回放改为手动触发。正式发行发布后，从 `main` 调度 GitHub Pages 部署，并检出发布标签的站点内容。
 
 代码审查、`make check` 和 `actionlint` 通过。模拟标签验证版本匹配并拒绝不匹配的标签。用临时密钥回放发行汇总，五份签名、八个清单条目和 13 个预期归档文件通过校验。正式标签和发布后的 Pages 部署由发行验证覆盖。
+
+## 三平台分支检查
+
+首轮分支检查暴露了 Windows Clippy 的 enum 大小差异，以及 Ubuntu 默认 `umask 022` 下回滚误判工作区权限的问题。回滚继续匹配文件内容和权限，Git 写入成功时补录实际权限。Linux 容器中的回归测试通过。[首轮分支 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46837117323)
+
+后续检查发现 macOS 和 Windows 使用私有索引生成恢复 stash 时，libgit2 对两份 diff 采用不同的大小写排序。恢复 stash 改用已挂载索引的排序规则，现有 dirty checkout 测试显式启用 `core.ignorecase`。Windows 工作区快照使用仍持有写权限的文件句柄刷盘，配置草稿关闭文件句柄后再交给 libgit2。路径和换行断言使用可移植夹具。[三平台复验](https://github.com/Yangshifu1024/GitWave/actions/runs/46839421904)

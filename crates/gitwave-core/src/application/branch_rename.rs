@@ -155,7 +155,7 @@ pub fn rename_prepared(ctx: &AppContext, plan: &RenamePlan, name: &str) -> Resul
         let _destination = backup.move_refs(head, original, destination, &mut progress)?;
         if let Some(config) = config {
             config_lock
-                .publish(config.path(), &config_path)
+                .publish(&config, &config_path)
                 .map_err(filesystem_error)?;
         }
         Ok(())
@@ -259,7 +259,7 @@ fn stage_config(
     path: &Path,
     old: &str,
     new: &str,
-) -> Result<Option<tempfile::NamedTempFile>> {
+) -> Result<Option<tempfile::TempPath>> {
     let old = format!("branch.{old}");
     let new = format!("branch.{new}");
     let mut values = BTreeMap::<String, Vec<String>>::new();
@@ -300,9 +300,10 @@ fn stage_config(
     let temp = tempfile::Builder::new()
         .prefix(".gitwave-config-")
         .tempfile_in(configs[1].0.commondir())
-        .map_err(filesystem_error)?;
-    fs::copy(path, temp.path()).map_err(filesystem_error)?;
-    let mut config = git2::Config::open(temp.path())?;
+        .map_err(filesystem_error)?
+        .into_temp_path();
+    fs::copy(path, &temp).map_err(filesystem_error)?;
+    let mut config = git2::Config::open(&temp)?;
     for (field, entries) in values {
         for value in entries {
             // The expression cannot match an existing value, so Git appends.

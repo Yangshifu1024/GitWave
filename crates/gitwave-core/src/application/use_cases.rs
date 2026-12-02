@@ -5634,7 +5634,12 @@ mod tests {
             checkout_dirty, prepare_checkout, CheckoutChoice, CheckoutPreparation, CheckoutStash,
         };
         use crate::domain::branch::BranchKind;
-        let (path, mut repo) = build_linear_repo(2);
+        let (path, repo) = build_linear_repo(2);
+        repo.config()
+            .unwrap()
+            .set_bool("core.ignorecase", true)
+            .unwrap();
+        let mut repo = git2::Repository::open(&path).unwrap();
         repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
             .unwrap();
         let head = repo.refname_to_id("HEAD").unwrap();
@@ -7756,6 +7761,11 @@ mod tests {
         let sig = git2::Signature::now("Test", "test@local").unwrap();
         let nested_path = path.join("library");
         let nested = git2::Repository::init(&nested_path).unwrap();
+        nested
+            .config()
+            .unwrap()
+            .set_bool("core.autocrlf", false)
+            .unwrap();
         let tree = write_and_stage(&nested, "nested.txt", "original\n");
         let first = make_commit(&nested, &sig, "Original", tree, &[]);
         let tree = write_and_stage(&nested, "nested.txt", "incoming\n");

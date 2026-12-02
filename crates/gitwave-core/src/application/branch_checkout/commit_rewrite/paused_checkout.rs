@@ -245,14 +245,22 @@ fn backup_original(
         let backup = original.join(path);
         fs::create_dir_all(backup.parent().expect("backup has a parent"))
             .map_err(filesystem_error)?;
-        fs::copy(file, &backup).map_err(filesystem_error)?;
+        let mut input = fs::File::open(file).map_err(filesystem_error)?;
+        let permissions = input.metadata().map_err(filesystem_error)?.permissions();
+        let mut output = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&backup)
+            .map_err(filesystem_error)?;
+        io::copy(&mut input, &mut output).map_err(filesystem_error)?;
         let entry = source.get_path(path).map_err(|_| protected_path(path))?;
         if Oid::hash_file(ObjectType::Blob, &backup)? != entry.id() {
             return Err(protected_path(path));
         }
-        fs::File::open(backup)
-            .and_then(|file| file.sync_all())
+        output
+            .set_permissions(permissions)
             .map_err(filesystem_error)?;
+        output.sync_all().map_err(filesystem_error)?;
     }
 
     Ok(temp)

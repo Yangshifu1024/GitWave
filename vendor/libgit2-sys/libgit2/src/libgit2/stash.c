@@ -484,15 +484,16 @@ static int commit_worktree(
 {
 	git_index *i_index = NULL, *r_index = NULL;
 	git_tree *w_tree = NULL;
-	int error = 0, ignorecase;
+	int error = 0;
 
 	if ((error = git_repository_index(&r_index, repo) < 0) ||
 	    (error = git_index__new(&i_index, repo->oid_type)) < 0 ||
-	    (error = git_index__fill(i_index, &r_index->entries) < 0) ||
-	    (error = git_repository__configmap_lookup(&ignorecase, repo, GIT_CONFIGMAP_IGNORECASE)) < 0)
+	    (error = git_index__fill(i_index, &r_index->entries)) < 0)
 		goto cleanup;
 
-	git_index__set_ignore_case(i_index, ignorecase);
+	/* Both diffs in build_workdir_tree must use the same case ordering.
+	 * The workdir iterator uses the repository index's loaded settings. */
+	git_index__set_ignore_case(i_index, r_index->ignore_case);
 
 	if ((error = build_workdir_tree(&w_tree, repo, i_index, b_commit)) < 0)
 		goto cleanup;

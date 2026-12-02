@@ -217,15 +217,16 @@ fn update_tracking(
     let temp = tempfile::Builder::new()
         .prefix(".gitwave-config-")
         .tempfile_in(repo.commondir())
-        .map_err(filesystem_error)?;
-    match fs::copy(&target, temp.path()) {
+        .map_err(filesystem_error)?
+        .into_temp_path();
+    match fs::copy(&target, &temp) {
         Ok(_) => {}
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(filesystem_error(error)),
     }
     // Edit the private copy so a failed second key never publishes half of
     // the tracking relationship. The original config and ref locks stay held.
-    let mut updated = Config::open(temp.path())?;
+    let mut updated = Config::open(&temp)?;
     for (key, value) in keys.iter().zip(values) {
         if let Some(value) = value {
             updated.set_str(key, &value)?;
@@ -239,7 +240,7 @@ fn update_tracking(
     locks
         .get_mut(&target)
         .expect("config target is locked")
-        .publish(temp.path(), &target)
+        .publish(&temp, &target)
         .map_err(filesystem_error)
 }
 

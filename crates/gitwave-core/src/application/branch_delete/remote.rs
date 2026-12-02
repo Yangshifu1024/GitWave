@@ -749,9 +749,11 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let worktree = root.path().join("worktree");
         let repo = Repository::init(&worktree).unwrap();
+        let destination = file_push_path(&repo, "push.git").unwrap();
+        assert_eq!(destination.file_name().unwrap(), "push.git");
         assert_eq!(
-            file_push_path(&repo, "push.git").unwrap(),
-            worktree.join("push.git")
+            destination.parent().unwrap().canonicalize().unwrap(),
+            worktree.canonicalize().unwrap(),
         );
         assert!(file_push_path(&repo, "ssh://host/push.git").is_none());
         assert!(file_push_path(&repo, "file://host/push.git").is_none());
