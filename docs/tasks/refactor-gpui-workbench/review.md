@@ -5201,3 +5201,9 @@ Linux `make check`、独立入口与 benchmark 导入核对通过。
 Linux 窄窗口回放可见 Stash 条目与 View，标题已显示成 `Detail…`，原脚本要求识别 `Detail fi`。通过侧栏检查后，1160 px 宽的 GPUI 客户区还暴露了 diff 截图固定左边界裁掉 `README.md` 的首字母。回放改为在侧栏检查可见标题前缀、在对话框检查完整标题，并按客户区宽度定位补丁区。文本检查失败时在日志中保留读到的内容，方便在归档无法下载时定位问题。
 
 修正取样后，Linux 上 GPUI 的 Stash 详情在第一次 Enter 后短暂可见，随后关闭，下一步找不到 `notes.txt`。让详情标题接收初始焦点后，1160 × 760 的 GPUI 客户区和 1200 × 800 的 Tauri 客户区都通过完整回放。Enter 后可继续选择 `notes.txt`，Esc 关闭详情，切到 Beacon 后无 Atlas 条目，切回后可以扩大 `payload.txt` 的预览。两个仓库和 GPUI 预览档案均通过前后校验。Linux `make check`、GPUI 构建和 132 个 GPUI 测试通过。Windows 修复效果待新提交的托管回放验证。
+
+## 第七百五十六步 · 修正工作区回放的标题取样
+
+Linux GPUI 的 1160 × 760 截图中，原取样区域的右边界 x128 截掉 `GPUI Replay` 末尾。Linux 和 Windows 的 GPUI 回放把右边界移到 x160，仍要求读到完整工作区名，并核对 History 中的目标提交。新范围在当前 Linux 截图和历史 Windows 1024 × 768、1200 × 800 截图上均读到完整名称。当前 Windows 作业仍待复测。[旧运行的失败日志](https://github.com/Yangshifu1024/GitWave/actions/runs/46787488053/job/143166431559)
+
+Linux 双端通过 `GPUI Replay → Observatory → GPUI Replay` 的工作区名称和提交检查。GPUI 后续通过操作记录的鼠标打开、初次 Enter 保持和 Tab 后 Enter 关闭，随后停在 Space 重开检查，与 macOS 重跑暴露的检查点相同。Linux `make check` 通过。

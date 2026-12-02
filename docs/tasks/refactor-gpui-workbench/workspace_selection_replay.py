@@ -203,8 +203,13 @@ def switch_workspaces(handle, pid, target, capture, seen):
     def toolbar(frame):
         if mac_width:
             return menu_region(frame, baseline, mac_width, toolbar=True)
-        left = (287 if sys.platform == "linux" else 280) if baseline else 8
-        return frame.crop(tuple(round(v * scale) for v in (left + 24, 5, left + 120, 33)))
+        if baseline:
+            left = 287 if sys.platform == "linux" else 280
+            bounds = (left + 24, 5, left + 120, 33)
+        else:
+            # The File menu precedes the selector on Linux and Windows.
+            bounds = (32, 5, 160, 33)
+        return frame.crop(tuple(round(v * scale) for v in bounds))
 
     def popup(frame):
         return menu_region(frame, baseline, mac_width, rows=2)
