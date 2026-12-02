@@ -5329,3 +5329,9 @@ Ubuntu CI 已接入 RPM 构建、解包启动和候选归档。当前执行环�
 Apple Silicon 稳定候选编译时启用 `stable-bundle`，将 Finder 启动指向 `GitWave/state.db`。与官方 v0.12.2 的 Info.plist 核对，沿用 `GitWave.app`、`desktop.gitwave.work` 和 `gitwave`。本地脚本检查覆盖稳定和预览两组 cargo-packager 配置。
 
 macOS CI 分别构建稳定和预览候选并执行签名、公证和归档校验。稳定候选使用原有的 DMG 和更新归档文件名，签名验证以 `darwin-aarch64` 标识归档。托管签名和公证结果由工作流提供，Finder 启动、兼容和升级回退留待实机验收。
+
+## 第七百七十四步 · 接入 Windows 稳定档案安装器
+
+Windows x64 稳定 NSIS 候选使用原版的 `GitWave` 安装名、`gitwave.exe` 和发行文件名。启用 `stable-bundle` 后，从开始菜单启动会打开 `%APPDATA%\GitWave\state.db`。本地 PowerShell 校验了两种打包配置、脚本语法及 CI 命令。
+
+托管工作流分别构建、验证并签署稳定和预览安装器。两种候选均配置了安装、启动、档案隔离、卸载、两版本覆盖和回退回放。稳定更新签名按 `windows-x86_64` 记录。待 Windows CI 验证实际安装器，Tauri 档案升级和实机兼容性仍由项目负责人验收。

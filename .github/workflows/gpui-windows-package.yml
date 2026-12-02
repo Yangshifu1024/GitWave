@@ -18,12 +18,27 @@ jobs:
     if: github.repository == 'Yangshifu1024/GitWave' && github.ref_name == 'feature/gpui-workbench'
     runs-on: windows-latest
     timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - profile: preview
+            feature: windows-preview-bundle
+            app: GitWave GPUI Preview
+            executable: gitwave-gpui.exe
+          - profile: stable
+            feature: stable-bundle
+            app: GitWave
+            executable: gitwave.exe
     defaults:
       run:
         shell: pwsh
         working-directory: src-gpui
     env:
       CARGO_INCREMENTAL: 0
+      PACKAGE_PROFILE: ${{ matrix.profile }}
+      APP_NAME: ${{ matrix.app }}
+      APP_EXECUTABLE: ${{ matrix.executable }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -34,21 +49,28 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-gpui -> target
-      - name: Build the x64 preview executable
-        run: cargo build --release --locked --target x86_64-pc-windows-msvc --features windows-preview-bundle
+      - name: Build the x64 executable
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc --features ${{ matrix.feature }}
       - name: Install cargo-packager
         run: cargo install cargo-packager --version 0.11.8 --locked
       - name: Build the NSIS installer
-        run: ./packaging/build-windows.ps1 -Binary target/x86_64-pc-windows-msvc/release/gitwave-gpui.exe -OutputDirectory target/package
-      - name: Verify install, preview startup, and uninstall
+        run: |
+          ./packaging/build-windows.ps1 -Binary target/x86_64-pc-windows-msvc/release/gitwave-gpui.exe `
+            -OutputDirectory target/package -Stable:($env:PACKAGE_PROFILE -eq 'stable')
+      - name: Verify install, startup, and uninstall
         run: |
           $installer = Get-ChildItem target/package -Filter '*-setup.exe' -File
-          $installDirectory = Join-Path $env:LOCALAPPDATA 'GitWave GPUI Preview'
-          $executable = Join-Path $installDirectory 'gitwave-gpui.exe'
+          $installDirectory = Join-Path $env:LOCALAPPDATA $env:APP_NAME
+          $executable = Join-Path $installDirectory $env:APP_EXECUTABLE
           $uninstaller = Join-Path $installDirectory 'uninstall.exe'
-          $registration = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GitWave GPUI Preview'
+          $registration = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$env:APP_NAME"
           $previewDatabase = Join-Path $env:LOCALAPPDATA 'GitWave-GPUI-Preview\state.db'
           $stableDatabase = Join-Path $env:APPDATA 'GitWave\state.db'
+          $database, $otherDatabase = if ($env:PACKAGE_PROFILE -eq 'stable') {
+            $stableDatabase, $previewDatabase
+          } else {
+            $previewDatabase, $stableDatabase
+          }
           if ((Test-Path $installDirectory) -or (Test-Path $previewDatabase) -or (Test-Path $stableDatabase)) {
             throw 'The installation replay needs a clean runner profile.'
           }
@@ -65,19 +87,19 @@ jobs:
           }
 
           $startMenu = [Environment]::GetFolderPath('Programs')
-          $shortcut = @(Get-ChildItem -LiteralPath $startMenu -Recurse -Filter 'GitWave GPUI Preview.lnk')
-          if ($shortcut.Count -ne 1) { throw 'Expected one preview Start Menu shortcut' }
+          $shortcut = @(Get-ChildItem -LiteralPath $startMenu -Recurse -Filter "$env:APP_NAME.lnk")
+          if ($shortcut.Count -ne 1) { throw 'Expected one GitWave Start Menu shortcut' }
           $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut[0].FullName)
-          if ($link.TargetPath -ne $executable -or $link.Arguments) { throw 'Unexpected preview shortcut target' }
+          if ($link.TargetPath -ne $executable -or $link.Arguments) { throw 'Unexpected shortcut target' }
 
           $app = Start-Process -FilePath $executable -PassThru
           try {
             $deadline = [DateTime]::UtcNow.AddSeconds(30)
-            while (-not (Test-Path $previewDatabase) -and [DateTime]::UtcNow -lt $deadline) {
-              if ($app.HasExited) { throw "Preview exited before initializing its profile: $($app.ExitCode)" }
+            while (-not (Test-Path $database) -and [DateTime]::UtcNow -lt $deadline) {
+              if ($app.HasExited) { throw "GitWave exited before initializing its profile: $($app.ExitCode)" }
               Start-Sleep -Milliseconds 250
             }
-            if (-not (Test-Path $previewDatabase -PathType Leaf)) { throw 'Preview SQLite profile was not created' }
+            if (-not (Test-Path $database -PathType Leaf)) { throw 'The SQLite profile was not created' }
             $probe = @'
           import sqlite3, sys, time
           from pathlib import Path
@@ -89,32 +111,32 @@ jobs:
                       break
                   time.sleep(0.25)
               else:
-                  raise RuntimeError("Preview database migrations did not complete")
+                  raise RuntimeError("Database migrations did not complete")
               assert db.execute("PRAGMA quick_check").fetchone() == ("ok",)
           '@
-            $probe | python - $previewDatabase
-            if ($LASTEXITCODE -ne 0) { throw 'Preview database integrity check failed' }
+            $probe | python - $database
+            if ($LASTEXITCODE -ne 0) { throw 'Database integrity check failed' }
           } finally {
             if (-not $app.HasExited) { Stop-Process -Id $app.Id; $app.WaitForExit() }
           }
-          if (Test-Path $stableDatabase) { throw 'The preview opened the stable profile' }
+          if (Test-Path $otherDatabase) { throw 'GitWave opened the other profile' }
 
           $remove = Start-Process -FilePath $uninstaller -ArgumentList '/S' -PassThru -Wait
           if ($remove.ExitCode -ne 0) { throw "NSIS uninstall exited with $($remove.ExitCode)" }
           if ((Test-Path $executable) -or (Test-Path $registration) -or (Test-Path $shortcut[0].FullName)) {
             throw 'NSIS uninstall left installer-owned entries'
           }
-          if (-not (Test-Path $previewDatabase -PathType Leaf)) { throw 'Uninstall removed the preview database' }
+          if (-not (Test-Path $database -PathType Leaf)) { throw 'Uninstall removed the database' }
           Get-FileHash $installer.FullName
       - name: Replay NSIS upgrade and rollback
         run: |
           $installer = Get-ChildItem target/package -Filter '*-setup.exe' -File
           ./packaging/replay-windows-upgrade.ps1 -BaselineInstaller $installer.FullName `
             -Binary target/x86_64-pc-windows-msvc/release/gitwave-gpui.exe `
-            -FixtureDirectory target/upgrade-fixture
+            -FixtureDirectory target/upgrade-fixture -Stable:($env:PACKAGE_PROFILE -eq 'stable')
       - uses: actions/upload-artifact@v4
         with:
-          name: gitwave-gpui-preview-windows-nsis-input
+          name: gitwave-gpui-${{ matrix.profile }}-windows-nsis-input
           path: src-gpui/target/package/*-setup.exe
           if-no-files-found: error
           compression-level: 0
@@ -123,6 +145,10 @@ jobs:
     needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [preview, stable]
     defaults:
       run:
         shell: bash
@@ -132,7 +158,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: gitwave-gpui-preview-windows-nsis-input
+          name: gitwave-gpui-${{ matrix.profile }}-windows-nsis-input
           path: candidate
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v7
@@ -156,7 +182,7 @@ jobs:
         run: bash src-gpui/packaging/release-update-manifest.sh candidate/*-setup.exe > candidate/gpui-release-platforms.json
       - uses: actions/upload-artifact@v4
         with:
-          name: gitwave-gpui-preview-windows-nsis
+          name: gitwave-gpui-${{ matrix.profile }}-windows-nsis
           path: candidate/
           if-no-files-found: error
           compression-level: 0

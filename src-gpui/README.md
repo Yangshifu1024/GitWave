@@ -51,7 +51,7 @@ bash src-gpui/packaging/build-macos.sh --stable \
   src-gpui/target/aarch64-apple-darwin/release/gitwave-gpui src-gpui/target/package/stable
 ```
 
-### Windows x64 预览安装包
+### Windows x64 安装包
 
 在安装 Visual Studio C++ Build Tools 和 Windows SDK 的 Windows x64 构建机上，从仓库根目录用 PowerShell 7 运行：
 
@@ -66,6 +66,16 @@ cargo +stable build --release --locked --manifest-path src-gpui/Cargo.toml `
 ```
 
 安装后从开始菜单打开 **GitWave GPUI Preview**。预览数据库位于 `%LOCALAPPDATA%\GitWave-GPUI-Preview\state.db`。`GPUI Windows packaging` 工作流上传 NSIS 安装器和 GitWave 发行签名。
+
+稳定安装包使用以下命令。安装后从开始菜单打开 **GitWave**，默认使用 `%APPDATA%\GitWave\state.db`。
+
+```powershell
+cargo +stable build --release --locked --manifest-path src-gpui/Cargo.toml `
+  --target x86_64-pc-windows-msvc --features stable-bundle
+./src-gpui/packaging/build-windows.ps1 `
+  -Binary src-gpui/target/x86_64-pc-windows-msvc/release/gitwave-gpui.exe `
+  -OutputDirectory src-gpui/target/package/stable -Stable
+```
 
 ### Debian / Ubuntu 预览包
 

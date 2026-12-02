@@ -19,6 +19,7 @@ case "$name" in
     "GitWave-GPUI-Preview-$version-macos-arm64.app.tar.gz") target=gpui-darwin-aarch64 ;;
     "GitWave_${version}_aarch64.app.tar.gz") target=darwin-aarch64 ;;
     "GitWave-GPUI-Preview-$version-windows-x64-setup.exe") target=gpui-windows-x86_64 ;;
+    "GitWave_${version}_x64-setup.exe") target=windows-x86_64 ;;
     *) echo "Unexpected GitWave update asset name: $name" >&2; exit 1 ;;
 esac
 
