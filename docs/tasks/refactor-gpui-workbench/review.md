@@ -5246,3 +5246,15 @@ Windows 作业在 `expanded` 步骤已读到 `on main: detail fixt…` 和 `view
 `a73545eb` 和 `5ac3c128` 的 Windows `stash-detail` 完整托管回放均通过。新版覆盖调整后的侧栏识别，以及首次 Enter 保持详情、切换仓库和扩大预览。[首次通过](https://github.com/Yangshifu1024/GitWave/actions/runs/46796982648/job/143173413771) · [识别调整复验](https://github.com/Yangshifu1024/GitWave/actions/runs/46797979403/job/143176719577)
 
 在 `feature/gpui-workbench` 提交 `08e30f73` 上启动 macOS 和 Windows 签名预览打包。候选版本仍为 0.12.2，作业通过后可用于最终的安装与功能实机验收。实机升级与回退还需要第二个可安装的签名版本。[macOS 签名打包](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428874) · [Windows 签名打包](https://github.com/Yangshifu1024/GitWave/actions/runs/46798428761)
+
+## 第七百六十三步 · 复核多轨优化后的 Linux 安装包
+
+对 `5ec5a4c9` 的 GPUI release 二进制本地重打 amd64 DEB 和 AppImage。AppImage 工具与公钥匹配工作流固定散列，Type 2 runtime 的分离签名验证通过。两个包内的 ELF 与同一 release 二进制经 `strip --strip-debug` 后逐字节一致。
+
+| 本地文件 | SHA-256 |
+| --- | --- |
+| DEB `0.12.2~gpui1` | `315d9b1a627d55ef6774fee7bad07c7a582e7b639993fa1e1ecaa31565be9734` |
+| AppImage `0.12.2-gpui1` | `7587e21aaffc2a07c1a1e63f853a211ee3024e165901ce9217dd6f586e308a04` |
+| 包内 ELF | `40feeb240cf7c442db3444d82975d696fd88ec099dcd148b4c52d0844e4cdf0a` |
+
+AppImage 和解包后的 DEB 桌面启动命令分别在隔离 X11 会话显示窗口，预览 SQLite `quick_check` 通过，稳定版档案目录保持缺席。同一提交的 Windows 和 macOS 预览 CI 已通过，Ubuntu 托管作业仍待结果。[预览 CI](https://github.com/Yangshifu1024/GitWave/actions/runs/46797809430)
