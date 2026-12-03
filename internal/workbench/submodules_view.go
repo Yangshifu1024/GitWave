@@ -17,15 +17,15 @@ func (w *workbench) submodulesSidebar(chrome palette) core.Node {
 	return core.Show{When: func() bool { return w.path.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 		label := w.tr("Submodules", "子模块")
 		hasItems := core.NewMemo(cx, func() bool { return len(w.submodules.Get()) > 0 }).Get
+		heading := sidebarHeading(chrome, "submodules-toggle", label, w.submodulesOpen.Get, func() {
+			w.submodulesOpen.Set(!w.submodulesOpen.Get())
+		})
 		return core.View{Children: []core.Node{
 			core.Dynamic(func(*core.Scope) core.Node {
-				heading := sidebarHeading(chrome, "submodules-toggle", label, w.submodulesOpen.Get, func() {
-					w.submodulesOpen.Set(!w.submodulesOpen.Get())
-				})
-				if w.hasSubmoduleWorktree() {
-					heading.Children = append(heading.Children, w.submoduleAddButton(chrome, true))
+				if !w.hasSubmoduleWorktree() {
+					return heading
 				}
-				return heading
+				return sidebarActionHeader(chrome, heading, w.submoduleAddButton(chrome))
 			}),
 			core.Show{When: func() bool { return hasItems() && w.submodulesOpen.Get() },
 				Then: func(*core.Scope) core.Node { return w.submoduleRows(chrome) }},
@@ -53,7 +53,7 @@ func (w *workbench) submodulesSidebar(chrome palette) core.Node {
 	}}
 }
 
-func (w *workbench) submoduleAddButton(chrome palette, compact bool) core.View {
+func (w *workbench) submoduleAddButton(chrome palette) core.View {
 	label := w.tr("Add submodule", "添加子模块")
 	open := func() {
 		if !w.canEditSubmodules() || w.submoduleForm.Get() != nil {
@@ -62,25 +62,16 @@ func (w *workbench) submoduleAddButton(chrome palette, compact bool) core.View {
 		w.submoduleError.Set("")
 		w.submoduleForm.Set(&submoduleForm{adding: true})
 	}
-	var button core.View
-	if compact {
-		button = iconAction(chrome, label, lucide.Plus(), open)
-		button.Style.Height, button.Style.Padding = core.Pt(24), core.Edges{Left: 4, Right: 4}
-	} else {
-		button = toolbarAction(chrome, label, open,
-			core.Icon{SVG: lucide.Plus(), Style: core.Style{FontSize: 12, Color: chrome.muted}},
-			chrome.label(label, chrome.muted, 11))
-	}
-	button.TestID = "submodule-open-add"
-	button.Disabled = func() bool { return !w.canEditSubmodules() || w.submoduleForm.Get() != nil }
-	return button
+	return sidebarAdd(chrome, "submodule-open-add", label, open, func() bool {
+		return !w.canEditSubmodules() || w.submoduleForm.Get() != nil
+	})
 }
 
 func (w *workbench) submoduleAdd(chrome palette) core.Node {
 	return core.Dynamic(func(*core.Scope) core.Node {
 		form := w.submoduleForm.Get()
 		if form == nil || !form.adding {
-			return w.submoduleAddButton(chrome, false)
+			return core.View{}
 		}
 		busy := func() bool {
 			current := w.submoduleForm.Get()

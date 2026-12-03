@@ -426,7 +426,7 @@ func (w *workbench) changeRow(cx *core.Scope, chrome palette, section string, it
 	}
 	return core.View{Role: core.RoleOption, Label: section + " · " + name, AccessibilityDescription: path, Tooltip: pathTip, Selected: selected,
 		OnPress: selectRow,
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(32), Gap: 8,
+		Style: core.Style{Cursor: core.CursorPointer, Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(32), Gap: 8,
 			Padding: core.Edges{Left: 12, Right: 12}, Borders: core.Edges{Left: 3}, BorderColor: core.Transparent,
 			Hover:        &core.Style{Background: chrome.hover},
 			FocusVisible: &core.Style{OutlineWidth: 1, OutlineColor: chrome.accent, OutlineOffset: -1}},

@@ -339,7 +339,7 @@ func (w *workbench) historyRow(cx *core.Scope, chrome palette, row core.ListRow,
 		OnKeyDown: func(e core.KeyEvent) bool {
 			return refMenuKey(rowRef, e, func(point core.Point) { commitMenu(at(), point) })
 		},
-		Style: core.Style{
+		Style: core.Style{Cursor: core.CursorPointer,
 			Direction: core.Row, Height: core.Pt(historyRowHeight), Gap: 8, AlignItems: core.AlignCenter,
 			Padding: core.Edges{Left: historyRowPad, Right: historyRowPad},
 			Borders: core.Edges{Left: historyRowBorder}, BorderColor: core.Transparent,

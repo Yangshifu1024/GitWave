@@ -2,13 +2,21 @@ package workbench
 
 import (
 	"fmt"
+	"math"
+
 	"gitwave.work/internal/externaltools"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 )
 
-const titleBarHeight = 40
+const (
+	titleBarHeight        = 40
+	titleActionIconSize   = 14
+	titleActionPadding    = 10
+	titleActionGap        = 6
+	titleActionCountWidth = 36
+)
 
 func (w *workbench) fullTitleBarWidths(chrome palette) (spacing, toolLabels core.Points) {
 	if w.cx.Env().OS() == core.OSMacOS {
@@ -78,7 +86,7 @@ func (w *workbench) titleBar(cx *core.Scope, chrome palette) core.Node {
 			Role: core.RoleButton, Label: label,
 			Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
 			OnPress: func(e core.PressEvent) { w.cx.PopupMenu(items(), menuAnchor(trigger, e.PagePosition), nil) },
-			Style: core.Style{Height: core.Pt(28), AlignItems: core.AlignCenter,
+			Style: core.Style{Cursor: core.CursorPointer, Height: core.Pt(28), AlignItems: core.AlignCenter,
 				JustifyContent: core.JustifyCenter, CornerRadius: 6, Padding: core.Edges{Left: 8, Right: 8},
 				Hover:        &core.Style{Background: chrome.elevated},
 				FocusVisible: &core.Style{OutlineWidth: 1, OutlineColor: chrome.accent}},
@@ -98,7 +106,8 @@ func (w *workbench) titleBar(cx *core.Scope, chrome palette) core.Node {
 		func() { w.startFetch("") })
 	fetch.TestID = "fetch"
 	fetch.Disabled = func() bool { return !w.canSync() || w.fetch.prompt.Get() != nil }
-	pull := w.titleAction(chrome, clientWidth, w.tr("Pull", "拉取"), lucide.ArrowDown(), false, w.pullBehind, w.openPull)
+	pullLabel := w.tr("Pull", "拉取")
+	pull := w.titleAction(chrome, clientWidth, pullLabel, lucide.ArrowDown(), false, w.pullBehind, w.openPull)
 	pull.TestID = "pull"
 	pull.Disabled = func() bool { return !w.canOpenPull() }
 	push := w.titleAction(chrome, clientWidth, w.tr("Push", "推送"), lucide.ArrowUp(), false, w.pushAhead, w.openPush)
@@ -107,6 +116,23 @@ func (w *workbench) titleBar(cx *core.Scope, chrome palette) core.Node {
 	stash := w.titleAction(chrome, clientWidth, w.tr("Stash", "贮藏"), lucide.Archive(), false, nil, w.openStashSave)
 	stash.TestID = "stash-save"
 	stash.Disabled = func() bool { return !w.canSaveStash() }
+	labelFont := core.Font{Family: chrome.fonts.ui, Size: chrome.uiSize(12)}
+	labelWidth := core.Points(cx.MeasureText(pullLabel, labelFont).Width)
+	actionWidth := func() core.Style {
+		// Use Pull's original layout as the width reference in each toolbar mode.
+		width := core.Points(2*titleActionPadding + titleActionIconSize)
+		if clientWidth() >= w.titleActionLabelThreshold(chrome, false) {
+			width += titleActionGap + labelWidth
+		}
+		if clientWidth() >= fullSpacing {
+			width += titleActionGap + chrome.uiSize(titleActionCountWidth)
+		}
+		return core.Style{Width: core.Pt(core.Points(math.Ceil(float64(width)))), FlexShrink: 0}
+	}
+	for _, action := range []*core.View{&stash, &fetch, &pull, &push} {
+		action.StyleFunc = actionWidth
+		action.Style.Padding = core.Edges{Left: 4, Right: 4}
+	}
 	row := []core.Node{
 		core.Show{When: func() bool { return cx.Env().OS() != core.OSMacOS }, Then: func(*core.Scope) core.Node {
 			return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
@@ -134,7 +160,6 @@ func (w *workbench) titleBar(cx *core.Scope, chrome palette) core.Node {
 		}},
 		dragArea,
 		core.View{Style: core.Style{Direction: core.Row, Gap: 4}, Children: []core.Node{
-			w.changesTitleAction(chrome, clientWidth),
 			stash,
 			fetch,
 		}},
@@ -180,7 +205,7 @@ func (w *workbench) workspaceSelector(chrome palette) core.Node {
 		OnPress: func(e core.PressEvent) {
 			w.cx.PopupMenu(w.workspaceMenu(), menuAnchor(trigger, e.PagePosition), nil)
 		},
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(44), FlexShrink: 0, MinWidth: core.Pt(0),
+		Style: core.Style{Cursor: core.CursorPointer, Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(44), FlexShrink: 0, MinWidth: core.Pt(0),
 			Padding: core.Edges{Left: 6, Right: 6}, Gap: 8, CornerRadius: 6, FocusVisible: &core.Style{OutlineWidth: 1, OutlineColor: chrome.accent}, Hover: &core.Style{Background: chrome.hover}},
 		Children: []core.Node{
 			core.View{Style: core.Style{Width: core.Pt(29), Height: core.Pt(29), CornerRadius: 6, Background: chrome.elevated, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{core.Icon{SVG: lucide.FolderGit2(), Style: core.Style{FontSize: 15, Color: chrome.muted}}}},
@@ -207,16 +232,21 @@ func (w *workbench) workspaceSelector(chrome palette) core.Node {
 	}
 }
 
-func (w *workbench) titleAction(chrome palette, windowWidth func() core.Points, label string, icon *core.SVG, compact bool, count func() string, invoke func()) core.View {
-	items := []core.Node{core.Icon{SVG: icon, Style: core.Style{FontSize: 14}}}
+func (w *workbench) titleActionLabelThreshold(chrome palette, compact bool) core.Points {
 	fullSpacing, toolLabels := w.fullTitleBarWidths(chrome)
-	minimum := max(940, chrome.uiSize(940))
-	if w.cx.Env().OS() == core.OSMacOS {
-		minimum = fullSpacing
-	}
 	if compact {
-		minimum = toolLabels
+		return toolLabels
 	}
+	if w.cx.Env().OS() == core.OSMacOS {
+		return fullSpacing
+	}
+	return max(940, chrome.uiSize(940))
+}
+
+func (w *workbench) titleAction(chrome palette, windowWidth func() core.Points, label string, icon *core.SVG, compact bool, count func() string, invoke func()) core.View {
+	items := []core.Node{core.Icon{SVG: icon, Style: core.Style{FontSize: titleActionIconSize}}}
+	fullSpacing, _ := w.fullTitleBarWidths(chrome)
+	minimum := w.titleActionLabelThreshold(chrome, compact)
 	items = append(items, core.Show{When: func() bool { return windowWidth() >= minimum }, Then: func(*core.Scope) core.Node {
 		return chrome.label(label, 0, 12)
 	}})
@@ -229,9 +259,10 @@ func (w *workbench) titleAction(chrome palette, windowWidth func() core.Points, 
 		return ""
 	}
 	if count != nil {
-		items = append(items, core.Show{When: func() bool { return windowWidth() >= fullSpacing }, Then: func(*core.Scope) core.Node {
-			return core.Text{ContentFunc: countText, MaxLines: 1, Style: core.Style{MinWidth: core.Pt(chrome.uiSize(36)),
-				FontSize: chrome.uiSize(12), FontVariant: core.FontTabularNums, TextAlign: core.TextAlignCenter}}
+		items = append(items, core.Show{When: func() bool { return windowWidth() >= fullSpacing && countText() != "" }, Then: func(*core.Scope) core.Node {
+			return core.Text{ContentFunc: countText, MaxLines: 1,
+				Style: core.Style{MaxWidth: core.Pt(chrome.uiSize(titleActionCountWidth)),
+					FontSize: chrome.uiSize(12), FontVariant: core.FontTabularNums, TextAlign: core.TextAlignCenter}}
 		}})
 	}
 	button := toolbarAction(chrome, label, func() {
@@ -248,28 +279,10 @@ func (w *workbench) titleAction(chrome palette, windowWidth func() core.Points, 
 		return chrome.tooltip(label)
 	})
 	button.Style.Color = chrome.muted
-	button.Style.Padding, button.Style.CornerRadius = core.Edges{Left: 10, Right: 10}, 6
+	button.Style.Padding, button.Style.CornerRadius = core.Edges{Left: titleActionPadding, Right: titleActionPadding}, 6
+	button.Style.Gap = titleActionGap
 	button.Style.Hover = &core.Style{Background: chrome.elevated, Color: chrome.text}
-	button.Style.Disabled = &core.Style{Opacity: core.Alpha(.4)}
-	return button
-}
-
-func (w *workbench) changesTitleAction(chrome palette, width func() core.Points) core.View {
-	button := w.titleAction(chrome, width, w.tr("Changes", "变更"), lucide.FileDiff(), false, w.changesCount, func() { w.showChanges(true) })
-	button.TestID = "titlebar-changes"
-	button.StyleFunc = func() core.Style {
-		status := w.changes.Get()
-		var color core.Color
-		if len(status.conflicts) != 0 {
-			color = chrome.danger
-		} else if len(status.status.Changes) != 0 {
-			color = chrome.accent
-		}
-		if color == 0 {
-			return core.Style{}
-		}
-		return core.Style{Color: color, Hover: &core.Style{Background: color.Faded(0.1)}}
-	}
+	button.Style.Disabled = &core.Style{Opacity: core.Alpha(.4), Cursor: core.CursorDefault}
 	return button
 }
 

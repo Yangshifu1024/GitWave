@@ -33,7 +33,7 @@ func TestNativeWorkbenchBranchShowsTrackingAndDetachedHead(t *testing.T) {
 	app.WaitFor("id:commit-composer", refTestTimeout)
 	app.Press("label:Focus diff")
 	app.WaitForGone("id:commit-composer", refTestTimeout)
-	app.Press("id:titlebar-changes")
+	app.Press("id:workbench-changes-mode")
 	app.WaitFor("id:commit-composer", refTestTimeout)
 	name := app.Find(branch + " >> text:/^main$/")
 	if name.Frame.Size.Width <= 0 {

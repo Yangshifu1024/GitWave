@@ -60,7 +60,7 @@ func (w *workbench) inlineAuthInputs(prefix string, auth inlineAuthUI, style cor
 		core.Input{TestID: prefix + "-auth-password", Label: token, Masked: true,
 			Placeholder: w.tr("Enter a token or use the stored credential", "输入令牌，或留空使用已保存的凭证"),
 			Value:       auth.password.Get, OnChange: auth.password.Set, OnSubmit: func(string) { submit() }, Style: style},
-		ui.Checkbox{TestID: prefix + "-auth-remember",
+		ui.Checkbox{Style: pointerStyle, TestID: prefix + "-auth-remember",
 			Text:    w.tr("Remember credentials", "记住凭证"),
 			Checked: auth.remember.Get, OnChange: auth.remember.Set},
 	}}

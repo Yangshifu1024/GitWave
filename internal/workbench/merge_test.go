@@ -43,6 +43,7 @@ func TestNativeAbortMergeOffersAutostashRecovery(t *testing.T) {
 	app.WaitUntil(timeout, func() bool { return app.Exists("id:confirm-merge-abort") && app.Enabled("id:confirm-merge-abort") })
 	app.Press("id:confirm-merge-abort")
 	app.WaitForGone("id:merge-banner", timeout)
+	expandStashSection(t, app, 1)
 	app.WaitFor("id:stash-row >> text:On merge abort: autostash", timeout)
 	if got := git("", "rev-parse", "refs/stash"); got != snapshot {
 		t.Fatalf("recovery stash = %s, want %s", got, snapshot)
@@ -207,7 +208,7 @@ func TestNativeMergeConflictPausesAndFinishesFromChanges(t *testing.T) {
 	if got, err := os.ReadFile(file); err != nil || string(got) != "topic\n" {
 		t.Fatalf("choosing theirs did not install the selected text: %q, %v", got, err)
 	}
-	app.Press("id:custom-titlebar >> label:Changes")
+	app.Press("id:navigate-changes")
 	app.WaitFor("id:commit-message", timeout)
 	app.Type("id:commit-message", "Complete the merge")
 	app.Press("id:write-commit")

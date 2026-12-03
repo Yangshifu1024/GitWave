@@ -163,7 +163,7 @@ func (w *workbench) refreshSettingsControls(chrome settingsTheme) core.Node {
 	label := w.tr("Interval (minutes)", "刷新间隔（分钟）")
 	return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
 		chrome.label(w.tr("Auto refresh", "自动刷新"), chrome.muted, 12),
-		ui.Checkbox{TestID: "auto-refresh", Text: w.tr("Refresh repository data automatically", "自动刷新仓库数据"),
+		ui.Checkbox{Style: pointerStyle, TestID: "auto-refresh", Text: w.tr("Refresh repository data automatically", "自动刷新仓库数据"),
 			Checked: func() bool { return w.refreshPrefs.Get().Enabled }, Disabled: w.refreshSettingsBusy.Get,
 			OnChange: func(enabled bool) {
 				prefs := w.refreshPrefs.Get()

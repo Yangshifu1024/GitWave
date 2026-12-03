@@ -80,8 +80,8 @@ func (w *workbench) loadWorktrees() {
 			}
 			w.worktreeListError.Set("")
 			previous := w.worktreeList.Get()
-			if len(list) == 0 || (len(previous) > 1) != (len(list) > 1) {
-				w.worktreeOpen.Set(len(list) > 1)
+			if len(list) == 0 {
+				w.worktreeOpen.Set(false)
 			}
 			if !slices.Equal(previous, list) {
 				w.worktreeList.Set(list)

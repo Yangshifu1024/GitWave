@@ -285,7 +285,7 @@ func TestNativeChangesLargeListKeepsControlsReachable(t *testing.T) {
 	}
 	assertLayout()
 	app.Resize(1024, 768)
-	app.WaitFor("id:titlebar-changes >> text:(495)", timeout)
+	app.WaitFor("id:navigate-changes >> text:495", timeout)
 	app.WaitFor("id:push >> text:Push", timeout)
 	assertLayout()
 	app.Focus("label:Unstaged · change-000.txt")

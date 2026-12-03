@@ -61,7 +61,7 @@ func editorMenuItem(chrome palette, id, label string, selectEditor func()) core.
 	}
 	return base.MenuItem{TestID: "external-editor-" + id, Label: label, OnSelect: selectEditor,
 		Disabled: func() bool { return selectEditor == nil },
-		Style: core.Style{Height: core.Pt(28), AlignItems: core.AlignCenter, Direction: core.Row,
+		Style: core.Style{Cursor: core.CursorPointer, Height: core.Pt(28), AlignItems: core.AlignCenter, Direction: core.Row,
 			Padding: core.Edges{Left: 8, Right: 8}, CornerRadius: 4,
 			Hover: &core.Style{Background: chrome.hover}, FocusVisible: &core.Style{Background: chrome.hover}},
 		Children: []core.Node{chrome.label(label, color, 12)}}

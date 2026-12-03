@@ -75,7 +75,7 @@ func newStashUI(cx *core.Scope) stashUI {
 		stashUntracked: core.NewSignal(cx, true),
 		stashError:     core.NewSignal(cx, ""),
 		stashList:      core.NewSignalFunc(cx, stashListState{}, nil),
-		stashOpen:      core.NewSignal(cx, true),
+		stashOpen:      core.NewSignal(cx, false),
 		stashPreview:   core.NewSignalFunc(cx, stashPreviewState{}, nil),
 		stashFiles:     core.NewSignalFunc(cx, []fileDiff(nil), nil),
 		stashCollapsed: core.NewSignal(cx, false),
@@ -89,7 +89,7 @@ func (w *workbench) clearStashes() {
 	w.stashMessage.Set("")
 	w.stashError.Set("")
 	w.stashList.Set(stashListState{})
-	w.stashOpen.Set(true)
+	w.stashOpen.Set(false)
 	w.stashReadID++
 	w.closeStashPreview()
 }
@@ -112,7 +112,7 @@ func (w *workbench) loadStashes() {
 			if err != nil {
 				result.err = changesWriteError(err)
 			}
-			if len(old.entries) == 0 && old.err == "" && (len(entries) != 0 || result.err != "") {
+			if old.err == "" && result.err != "" {
 				w.stashOpen.Set(true)
 			}
 			if old.ready != result.ready || old.err != result.err || !slices.EqualFunc(old.entries, result.entries, gitcli.StashEntry.SameSelection) {

@@ -202,7 +202,7 @@ func TestNativeCommandPaletteAIMutationsRequireConfirmation(t *testing.T) {
 	if git("", "branch", "--show-current") != "existing" {
 		t.Fatal("the up-to-date checkout proposal did not switch branches")
 	}
-	app.Press("id:custom-titlebar >> label:Changes")
+	app.Press("id:navigate-changes")
 	ask("stash this work")
 	app.WaitFor("id:palette-confirm", timeout)
 	git("", "switch", "-c", "external")

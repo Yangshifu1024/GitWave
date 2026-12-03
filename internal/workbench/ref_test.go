@@ -21,6 +21,64 @@ func refTestApp(t *testing.T, repo string) *nsgotest.App {
 	}))
 }
 
+func TestNativeSidebarAddActionsAppearOnHover(t *testing.T) {
+	repo, git := historyRepository(t)
+	git("", "commit", "--allow-empty", "-m", "Earlier selection")
+	git("", "commit", "--allow-empty", "-m", "Current checkout")
+	git("", "remote", "add", "origin", repo)
+	git("", "remote", "add", "mirror", repo)
+	head := git("", "rev-parse", "HEAD")
+	app := refTestApp(t, repo)
+	const earlier = "label:/^Earlier selection,/"
+	app.WaitFor(earlier, refTestTimeout)
+	app.WaitUntil(refTestTimeout, func() bool { return app.Find("id:remotes-toggle").Props.Role == core.RoleButton })
+	if app.Exists("id:remote-row") {
+		t.Fatal("multiple remotes should start collapsed")
+	}
+
+	for _, tc := range []struct{ heading, button, dialog, ref string }{
+		{"worktree-toggle", "worktree-create", "worktree-create-dialog", ""},
+		{"remotes-toggle", "remote-create", "remote-dialog", ""},
+		{"branches-toggle", "branch-create", "ref-dialog", "refs/heads/from-sidebar"},
+		{"tags-toggle", "tag-create", "ref-dialog", "refs/tags/from-sidebar"},
+	} {
+		if tc.ref != "" {
+			app.Press(earlier)
+			app.WaitFor("id:commit-more-actions", refTestTimeout)
+		}
+		heading, button, dialog := "id:"+tc.heading, "id:"+tc.button, "id:"+tc.dialog
+		app.WaitUntil(refTestTimeout, func() bool {
+			return len(app.QueryMounted(button)) == 1 && !app.FindMounted(button).Props.Disabled
+		})
+		if app.FindMounted(button).Style.Opacity != 0 {
+			t.Fatalf("%s is visible before hover", button)
+		}
+		app.Hover(heading)
+		app.WaitUntil(refTestTimeout, func() bool { return app.FindMounted(button).Style.Opacity == 1 })
+		app.Hover(button)
+		if app.FindMounted(button).Style.Opacity != 1 {
+			t.Fatalf("%s disappeared while hovering the action", button)
+		}
+		app.HoverOut()
+		app.WaitUntil(refTestTimeout, func() bool { return app.FindMounted(button).Style.Opacity == 0 })
+		app.Hover(heading)
+		app.Press(button)
+		app.WaitFor(dialog, refTestTimeout)
+		if tc.ref == "" {
+			app.Press(dialog + " >> label:Cancel")
+		} else {
+			app.Type("id:ref-name", "from-sidebar")
+			app.Press("id:confirm-ref-action")
+		}
+		app.WaitForGone(dialog, refTestTimeout)
+		if tc.ref != "" {
+			if got := git("", "rev-parse", tc.ref+"^{commit}"); got != head {
+				t.Fatalf("%s points to %s, want checked-out tip %s", tc.ref, got, head)
+			}
+		}
+	}
+}
+
 func TestNativeBranchCreateTrackingRenameAndDelete(t *testing.T) {
 	repo, git := historyRepository(t)
 	git("", "commit", "--allow-empty", "-m", "Base for branch")

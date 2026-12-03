@@ -35,6 +35,12 @@ func TestNativeDesktopSettingsApplyToWindowAndMenus(t *testing.T) {
 	app.Key("mod+,")
 	app.WaitFor("id:settings-general", timeout)
 	app.WaitFor("id:settings-ai-language-2", timeout)
+	if app.Exists("id:settings-check-updates") || app.Exists("label:Check for Updates") {
+		t.Fatal("General settings still offers a manual update check")
+	}
+	if got := app.Find("id:settings-ai-language-2").Style.Cursor; got != core.CursorPointer {
+		t.Fatalf("language option cursor = %v, want pointer", got)
+	}
 	app.Press("id:settings-ai-language-2")
 	app.WaitFor("text:日本語", timeout)
 	app.WaitFor("id:settings-ui-language-1", timeout)

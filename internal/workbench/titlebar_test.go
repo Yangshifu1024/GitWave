@@ -112,13 +112,26 @@ func TestTitleBarFitsDesktopSizes(t *testing.T) {
 					}
 					var edge core.Points
 					for _, id := range []string{"reveal-repository", "open-terminal", "open-editor",
-						"titlebar-drag", "titlebar-changes", "stash-save", "fetch", "pull", "push"} {
+						"titlebar-drag", "stash-save", "fetch", "pull", "push"} {
 						control := app.FindMounted("id:" + id)
 						left := leftEdge(control)
 						if left < edge || control.Frame.Size.Width <= 0 {
 							t.Fatalf("%s overlaps or has no width: left %v, previous edge %v, frame %+v", id, left, edge, control.Frame)
 						}
 						edge = left + control.Frame.Size.Width
+					}
+					pull := app.FindMounted("id:pull")
+					for _, id := range []string{"stash-save", "fetch", "pull", "push"} {
+						button := app.FindMounted("id:" + id)
+						if button.Frame.Size.Width != pull.Frame.Size.Width {
+							t.Fatalf("%s width %v differs from Pull width %v", id, button.Frame.Size.Width, pull.Frame.Size.Width)
+						}
+						first, last := button.Children[0], button.Children[len(button.Children)-1]
+						leftInset := leftEdge(first) - leftEdge(button)
+						rightInset := leftEdge(button) + button.Frame.Size.Width - leftEdge(last) - last.Frame.Size.Width
+						if delta := leftInset - rightInset; leftInset < 0 || rightInset < 0 || delta < -1 || delta > 1 {
+							t.Fatalf("%s content is off center: left inset %v, right inset %v", id, leftInset, rightInset)
+						}
 					}
 					if edge > width-test.insets.Right {
 						t.Fatalf("Push overlaps the reserved window controls: right edge %v", edge)
