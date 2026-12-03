@@ -156,7 +156,7 @@ func TestNativeWorkspaceCreatesAddsAndSwitches(t *testing.T) {
 	if app.Find("label:Search commits").Props.Disabled || app.Find("label:Focus diff").Props.Disabled {
 		t.Fatal("repository workbench controls stayed disabled after opening a repository")
 	}
-	app.WaitFor("text:/Could not add/", timeout)
+	app.WaitFor("text:/Could not add.*not a Git repository root/", timeout)
 	app.Press("label:" + filepath.Base(a))
 	app.WaitFor("label:/History from repository A/", timeout)
 	app.WaitForGone("label:/History from repository B/", timeout)

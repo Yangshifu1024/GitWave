@@ -29,6 +29,11 @@ func (w *workbench) fullTitleBarWidths(chrome palette) (spacing, toolLabels core
 func (w *workbench) configureTitleBar() {
 	w.cx.SetTitle("GitWave")
 	w.cx.SetTitleBar(core.TitleBarHidden, titleBarHeight)
+	if w.cx.Env().OS() == core.OSWindows {
+		// NSGo's shadowless custom frame fills the resize border with app
+		// content while retaining Windows edge and corner hit testing.
+		w.cx.SetWindowShadow(false)
+	}
 	if w.cx.Env().OS() == core.OSMacOS {
 		// NSGo positions the top of the button. The old Y inset centered it 14 points down.
 		w.cx.SetWindowControls(core.WindowControls{TrafficLights: core.Point{X: 14, Y: 7}})

@@ -438,20 +438,22 @@ func (w *workbench) statusBar(chrome palette) core.Node {
 			return !w.workspaceFailed && (w.workspaceError.Get() != "" || w.workspaceNotice.Get() != "") && w.workspaceModal.Get().kind == ""
 		},
 		Then: func(*core.Scope) core.Node {
-			return core.Text{MaxLines: 1,
-				ContentFunc: func() string {
-					if failure := w.workspaceError.Get(); failure != "" {
-						return failure
-					}
-					return w.workspaceNotice.Get()
-				},
-				Style: core.Style{FontSize: chrome.uiSize(11), Color: chrome.muted, FlexShrink: 1},
-				StyleFunc: func() core.Style {
-					if w.workspaceError.Get() != "" {
-						return core.Style{Color: chrome.danger}
-					}
-					return core.Style{}
-				}}
+			message := func() string {
+				if failure := w.workspaceError.Get(); failure != "" {
+					return failure
+				}
+				return w.workspaceNotice.Get()
+			}
+			return core.View{Style: core.Style{FlexShrink: 1, MinWidth: core.Pt(0)},
+				Tooltip: core.Dynamic(func(*core.Scope) core.Node { return chrome.tooltip(message()) }),
+				Children: []core.Node{core.Text{MaxLines: 1, ContentFunc: message,
+					Style: core.Style{FontSize: chrome.uiSize(11), Color: chrome.muted, FlexShrink: 1},
+					StyleFunc: func() core.Style {
+						if w.workspaceError.Get() != "" {
+							return core.Style{Color: chrome.danger}
+						}
+						return core.Style{}
+					}}}}
 		},
 	})
 	status.Children = append(status.Children, core.Show{When: func() bool {

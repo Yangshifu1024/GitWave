@@ -266,12 +266,12 @@ func (w *workbench) addWorkspaceRepos(ws string, dirs []core.Directory) {
 		var rejected []string
 		for _, dir := range dirs {
 			if dir.Path == "" {
-				rejected = append(rejected, dir.Name)
+				rejected = append(rejected, fmt.Sprintf("%s: %s", dir.Name, w.tr("No local folder path was returned", "未获取到本地文件夹路径")))
 				continue
 			}
 			repo, err := gitcli.OpenRoot(ctx, dir.Path)
 			if err != nil {
-				rejected = append(rejected, dir.Path)
+				rejected = append(rejected, fmt.Sprintf("%s: %s", dir.Path, changesWriteError(err)))
 				continue
 			}
 			paths = append(paths, repo.Path())
@@ -288,7 +288,7 @@ func (w *workbench) addWorkspaceRepos(ws string, dirs []core.Directory) {
 			result.workspaceID, result.repoID = ws, last
 		}
 		if len(rejected) != 0 {
-			result.notice = fmt.Sprintf(w.tr("Could not add %s", "无法添加 %s"), strings.Join(rejected, ", "))
+			result.notice = fmt.Sprintf(w.tr("Could not add %s", "无法添加 %s"), strings.Join(rejected, "\n"))
 		}
 		return result, nil
 	})
