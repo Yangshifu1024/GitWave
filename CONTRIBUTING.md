@@ -2,28 +2,22 @@
 
 > Workflow rules and conventions. See `AGENTS.md` for the authoritative source.
 
-## Quick orientation
-
-- **New feature / idea** → product-manager workflow (see `AGENTS.md` §Requirements flow)
-- **Bug / regression** → tester workflow (see `AGENTS.md` §Defect flow)
-- **PR ready for review** → code-reviewer workflow (see `AGENTS.md` §Code review flow)
-
 ## Branch + commit conventions
 
 - Branch from `main`: `feature/<name>` or `fix/<name>`
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
-- Choose **Squash and merge** when merging a PR into `main`. Use an English Conventional Commit message for the resulting commit. See [ADR 0007](docs/tech/decisions/0007-squash-merge.md).
+- Choose **Squash and merge** when merging a PR into `main`. Use an English Conventional Commit message for the resulting commit.
 - AI agents must not commit / push / merge without explicit user instruction
 
 ## Local quality gates
 
-Install the Rust toolchain and [platform dependencies](docs/native-build.md#运行). Run:
+Install Go, system Git and the [platform dependencies](README.md#development). Run:
 
 ```sh
 make check
 ```
 
-This checks formatting with rustfmt, runs Clippy with warnings denied, tests the native Rust workspace, and verifies English and Chinese translation parity with Python 3. Install the optional local hooks with `pre-commit install`.
+This checks gofmt, runs NSGo static analysis, and tests the desktop app and repository operations. Install the optional local hooks with `pre-commit install`.
 
 ## PR checklist
 
@@ -31,13 +25,9 @@ This checks formatting with rustfmt, runs Clippy with warnings denied, tests the
 - [ ] Commit messages follow Conventional Commits
 - [ ] `make check` passes locally
 - [ ] All CI jobs pass on the PR
-- [ ] PR description references the proposal (`docs/pm/features/F<编号>.md`) or task (`docs/tasks/<任务名>/plan.md`)
+- [ ] PR describes the change and how it was verified
 - [ ] At least one code-reviewer has approved
 - [ ] No force pushes; no merge commits in the PR
-
-## Engineering conventions
-
-See `docs/tech/engineering/00-overview.md` for code style, testing strategy, error handling, CI, security, and performance budgets.
 
 ## Questions?
 

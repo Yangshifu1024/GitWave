@@ -2,13 +2,6 @@
 
 <!-- One-line description of the change. -->
 
-## Linked proposal / task
-
-<!-- Required: link to docs/pm/features/F<编号>.md OR docs/tasks/<feat|fix>-<name>/plan.md -->
-
-- Proposal: 
-- Task plan: 
-
 ## Type
 
 <!-- Conventional Commits type. Choose one. -->

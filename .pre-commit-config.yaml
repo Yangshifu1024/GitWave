@@ -1,15 +1,15 @@
 repos:
   - repo: local
     hooks:
-      - id: cargo-fmt
-        name: Rust formatting
+      - id: go-fmt
+        name: Go formatting
         entry: make fmt-check
         language: system
-        types: [rust]
+        types: [go]
         pass_filenames: false
-      - id: cargo-clippy
-        name: Rust lint
+      - id: nsgo-check
+        name: NSGo static checks
         entry: make lint
         language: system
-        types: [rust]
+        files: '(^go\.(mod|sum)$|^nsgo\.yaml$|\.go$)'
         pass_filenames: false

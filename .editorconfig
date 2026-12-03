@@ -8,12 +8,12 @@ indent_size = 2
 insert_final_newline = true
 trim_trailing_whitespace = true
 
-[*.rs]
+[{*.go,go.mod,Makefile}]
+indent_style = tab
+indent_size = tab
+
+[*.py]
 indent_size = 4
-max_line_length = 100
 
 [*.md]
 trim_trailing_whitespace = false
-
-[*.{yml,yaml}]
-indent_size = 2

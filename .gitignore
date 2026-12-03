@@ -12,11 +12,8 @@ logs
 !.vscode/extensions.json
 .idea
 .DS_Store
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?
+*.swp
+*.swo
 
 # OS junk
 Thumbs.db
@@ -29,6 +26,17 @@ Thumbs.db
 .wavestudio/
 .codewave/
 
-# Local caches and generated output
-/target/
+# Go build and test output
+/gitwave.work
+/gitwave.work.exe
+*.test
+*.test.exe
+/coverage.out
+
+# Python release verification
 __pycache__/
+
+# NSGo build output
+/dist/
+.nsgo/
+/nsgo_icon_windows_*.syso
