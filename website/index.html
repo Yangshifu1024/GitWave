@@ -6,12 +6,12 @@
     <title>GitWave — Local-first Git client with AI collaboration</title>
     <meta
       name="description"
-      content="GitWave is a local-first Git client for macOS, Windows and Linux with AI collaboration on your terms: bring your own key, and your diffs stay on your machine."
+      content="GitWave is a desktop client for your system Git on macOS, Windows and Linux, with workspaces, visual diffs and optional AI assistance."
     />
     <meta property="og:title" content="GitWave — Local-first Git client with AI collaboration" />
     <meta
       property="og:description"
-      content="A local-first Git client for macOS, Windows and Linux. Bring your own AI key; your diffs stay local."
+      content="Manage repositories, inspect diffs and collaborate with an AI provider of your choice."
     />
     <meta property="og:image" content="https://gitwave.work/icon.png" />
     <meta property="og:url" content="https://gitwave.work" />
@@ -360,7 +360,7 @@
     <header class="hero">
       <div class="wrap">
         <img class="app-icon" src="/icon.png" alt="GitWave app icon" width="104" height="104" />
-        <div class="badge">v1.1.2</div>
+        <div class="badge">v1.1.3</div>
         <h1>GitWave</h1>
         <p class="tagline">A local-first Git client with AI collaboration.</p>
         <p class="sub">
@@ -389,7 +389,7 @@
               <polyline points="7 10 12 15 17 10" />
               <line x1="12" y1="15" x2="12" y2="3" />
             </svg>
-            Download for macOS
+            Download GitWave
           </a>
           <a
             class="btn btn-secondary"
@@ -399,7 +399,7 @@
             >View on GitHub</a
           >
         </div>
-        <p class="platforms">Also available for Windows and Linux — no system Git required.</p>
+        <p class="platforms">Available for macOS arm64, Windows x64 and Linux x64. Requires Git installed on your system.</p>
       </div>
     </header>
 
@@ -433,12 +433,7 @@
             </div>
             <h3>Workspaces</h3>
             <p>
-              Switch workspaces from the sidebar, reorder repositories by dragging, and set per-workspace AI
-              context. Tab strips scroll horizontally with the mouse wheel when they overflow, and
-              keep the active tab in view. Add several local repositories at once — duplicates and
-              unusable paths are reported without failing the batch. Newly added repositories stay
-              active, and batch additions activate the last added repository. A workspace is an
-              abstraction — not a directory on disk.
+              Switch workspaces and repositories in the sidebar, add local repositories in batches, and drag to reorder them. Your commit drafts and history selections stay with each repository.
             </p>
           </div>
           <div class="card">
@@ -461,9 +456,7 @@
             </div>
             <h3>Working copy</h3>
             <p>
-              Stage, unstage, discard and ignore with confidence. Unresolved index conflicts appear
-              in the Changes count and open directly in the conflict editor, even outside an active
-              merge. Conventional-commit assistance and AI-assisted messages make committing fast.
+              Stage and unstage files, hunks or individual lines. Commit, amend, edit ignore rules, and resolve conflicts from Changes.
             </p>
           </div>
           <div class="card">
@@ -488,16 +481,7 @@
             </div>
             <h3>History &amp; branches</h3>
             <p>
-              Search the graph by message, author or SHA. Compare two commits or follow an exact
-              path along the first-parent history. The Tide Workbench splits the main area into peer
-              History and Changes workspaces with a resizable history pane above a wide file/diff
-              inspector, keeping selections, drafts and the commit composer scoped to the repository
-              you are working in. Circular graph nodes and merge geometry are preserved, with
-              horizontal panning, aligned metadata columns, full topology access and quiet ref
-              labels. Full branch operations, double-click a remote branch to check it out as a
-              tracked local, and right-click menus on commits and refs — checkout, cherry-pick,
-              revert, reset and more. Set upstream tracking from the complete remote-branch list,
-              and the sidebar auto-expands to the branch you check out.
+              Search the commit graph by SHA, author or message. Compare commits, browse file history and blame, and manage branches, tags and upstream tracking.
             </p>
           </div>
           <div class="card">
@@ -519,13 +503,7 @@
             </div>
             <h3>Diff viewer</h3>
             <p>
-              Stage or unstage a hunk or individual changed lines in a tracked text file. Compact
-              expandable file rows and lazy previews, with side-by-side and unified views and
-              character-level highlighting inside changed lines, side-by-side image diffs (old vs
-              new, common image formats — for unstaged changes the new side reflects the live
-              worktree), and file-level context. Selected-file / side previews with explicit
-              truncation, virtualised text rows, paired split replacements and syntax highlighting
-              with on-demand language resources keep large diffs fast.
+              Review unified or side-by-side diffs with syntax highlighting, inline changes and image previews. Browse changed files grouped by directory.
             </p>
           </div>
           <div class="card">
@@ -549,12 +527,7 @@
             </div>
             <h3>AI collaboration</h3>
             <p>
-              Preview the redacted prompt before sending. Review the title, body and branches before
-              creating a GitHub pull request through your authenticated GitHub CLI. Bring your own
-              key. Explain commits, draft PR descriptions, assist commit messages — diffs stay local
-              unless you send them to your chosen provider. Offline AI now enforces loopback-only
-              connectivity, bypasses proxies, disables redirects, and screens complete blob versions
-              for private-key material before any diff fragment is sent.
+              Bring your own provider to draft commit messages and pull requests or explain changes. Preview prompts with sensitive values masked, and publish reviewed GitHub pull requests using the GitHub CLI.
             </p>
           </div>
           <div class="card">
@@ -575,21 +548,9 @@
                 />
               </svg>
             </div>
-            <h3>Batteries included</h3>
+            <h3>Repository tools</h3>
             <p>
-              Stash (scoped to the active repo — every entry opens a detail window with its file
-              list and diff, its actions are labelled buttons, apply pre-checks a working copy that
-              has uncommitted changes and drop confirms before running), interactive rebase,
-              worktrees, submodules, LFS, SSH key management, a command palette, auto-updates, a
-              background auto-refresh that keeps every repo in the workspace current on a
-              configurable interval, and system-proxy-aware networking. Open the active repo in your
-              file manager or choose an installed terminal or editor. The title bar remembers each
-              choice across restarts. Click the tool name to open it again or use the arrow to
-              switch. The app menu and the operation bar share a single-row custom title bar, with
-              macOS traffic lights and Windows / Linux window controls kept clear. Stash sits beside
-              the grouped Fetch, Pull and Push buttons. macOS native menu actions reliably open
-              Settings and repository dialogs. After installing a macOS update, Restart Now reopens
-              the app; restart request failures are visible and can be retried.
+              Manage stashes, worktrees, submodules and remotes. Use interactive rebase, reflog recovery, Git LFS and SSH keys. Open repositories in your terminal or editor, and get signed updates from GitHub Releases.
             </p>
           </div>
         </div>
@@ -621,7 +582,7 @@
           <div class="card dl-card">
             <div class="os">&#128187;</div>
             <h3>Windows</h3>
-            <div class="fmt">.exe · Windows installer</div>
+            <div class="fmt">.exe · Windows x64</div>
             <a
               class="btn btn-secondary"
               href="https://github.com/Yangshifu1024/GitWave/releases/latest"
@@ -633,7 +594,7 @@
           <div class="card dl-card">
             <div class="os">&#128039;</div>
             <h3>Linux</h3>
-            <div class="fmt">.deb · .rpm · .AppImage</div>
+            <div class="fmt">.deb · .AppImage · Arch package · Linux x64</div>
             <a
               class="btn btn-secondary"
               href="https://github.com/Yangshifu1024/GitWave/releases/latest"

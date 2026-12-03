@@ -47,7 +47,7 @@ jobs:
         uses: actions/upload-pages-artifact@v5
         with:
           name: ${{ steps.artifact.outputs.name }}
-          path: site
+          path: website
 
   deploy:
     name: Deploy site
