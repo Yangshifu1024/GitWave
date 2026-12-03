@@ -83,12 +83,15 @@ func (w *workbench) tagSidebar(chrome palette) core.Node {
 			}
 		})
 		return core.View{Children: []core.Node{core.Dynamic(func(*core.Scope) core.Node {
-			if !hasTags.Get() {
-				return sidebarHeading(chrome, "tags-toggle", label, nil, nil)
+			var toggle func()
+			if hasTags.Get() {
+				toggle = func() { w.tagsOpen.Set(!w.tagsOpen.Get()) }
 			}
-			return sidebarHeading(chrome, "tags-toggle", label, w.tagsOpen.Get, func() {
-				w.tagsOpen.Set(!w.tagsOpen.Get())
+			heading := sidebarHeading(chrome, "tags-toggle", label, w.tagsOpen.Get, toggle)
+			add := sidebarAdd(chrome, "tag-create", w.tr("Create tag", "创建标签"), func() { w.showTagManager(w.repo.Get().Head) }, func() bool {
+				return w.repo.Get().Head == "" || w.currentChangesWrite().pending
 			})
+			return sidebarActionHeader(chrome, heading, add)
 		}), core.Show{When: func() bool { return w.tagsOpen.Get() && hasTags.Get() }, Then: func(*core.Scope) core.Node {
 			return core.List{TestID: "tags-list", EstimatedSize: 28,
 				Style: core.Style{Height: core.Pt(160), FlexShrink: 1, MinHeight: core.Pt(0)},
@@ -163,7 +166,7 @@ func (w *workbench) describeRefForm(form *refDialogState) refDialogCopy {
 	case createBranchForm:
 		return refDialogCopy{
 			title:       fmt.Sprintf(w.tr("New branch from %q", "从“%s”新建分支"), form.baseLabel),
-			description: w.tr("Creates a local branch at this commit. The current branch stays checked out.", "从这个提交创建本地分支。当前分支保持检出。"),
+			description: fmt.Sprintf(w.tr("Creates a local branch at %s. The current branch stays checked out.", "从提交 %s 创建本地分支。当前分支保持检出。"), shortSHA(form.base)),
 			confirm:     w.tr("Create", "创建"),
 		}
 	case recoveryBranchForm:

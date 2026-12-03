@@ -43,6 +43,7 @@ func TestNativeAbortMergeOffersAutostashRecovery(t *testing.T) {
 	app.WaitUntil(timeout, func() bool { return app.Exists("id:confirm-merge-abort") && app.Enabled("id:confirm-merge-abort") })
 	app.Press("id:confirm-merge-abort")
 	app.WaitForGone("id:merge-banner", timeout)
+	expandStashSection(t, app, 1)
 	app.WaitFor("id:stash-row >> text:On merge abort: autostash", timeout)
 	if got := git("", "rev-parse", "refs/stash"); got != snapshot {
 		t.Fatalf("recovery stash = %s, want %s", got, snapshot)

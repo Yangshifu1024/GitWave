@@ -9,7 +9,19 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 )
+
+func expandStashSection(t *testing.T, app *nsgotest.App, count int) {
+	t.Helper()
+	const heading = "id:stash-toggle"
+	app.WaitFor(fmt.Sprintf("%s >> text:Stash (%d)", heading, count), refTestTimeout)
+	if app.Exists("id:stash-row") {
+		t.Fatal("stash entries should be hidden before expanding the section")
+	}
+	app.Press(heading)
+	app.WaitUntil(refTestTimeout, func() bool { return len(app.Query("id:stash-row")) == count })
+}
 
 func TestNativeStashSaveAndPreview(t *testing.T) {
 	path, git := historyRepository(t)
@@ -32,7 +44,7 @@ func TestNativeStashSaveAndPreview(t *testing.T) {
 	app := refTestApp(t, path)
 	const timeout = 12 * time.Second
 	heading := app.WaitFor("id:stash-toggle", timeout)
-	if heading.Props.Role != core.RoleGroup || app.Exists("text:No stashes") {
+	if heading.Props.Role != core.RoleGroup || heading.Props.Label != "Stash (0)" || app.Exists("text:No stashes") {
 		t.Fatal("an empty stash section should show only its heading")
 	}
 	app.WaitUntil(timeout, func() bool { return app.Enabled("id:stash-save") })
@@ -49,7 +61,7 @@ func TestNativeStashSaveAndPreview(t *testing.T) {
 	app.Press("id:confirm-stash-save")
 	app.WaitForGone("id:stash-save-dialog", timeout)
 	app.WaitFor("text:Stash saved", timeout)
-	app.WaitFor("id:stash-row", timeout)
+	expandStashSection(t, app, 1)
 	if got := git("", "stash", "list"); !strings.Contains(got, "native preview") {
 		t.Fatalf("stash list: %q", got)
 	}
@@ -92,16 +104,23 @@ func TestNativeStashApplyConfirmsDirtyAndKeepsEntry(t *testing.T) {
 	write(independent, "independent edit")
 	app := refTestApp(t, path)
 	const timeout = 12 * time.Second
-	app.WaitFor("id:stash-row", timeout)
-	app.Press("id:stash-row")
-	app.WaitFor("id:stash-preview-dialog", timeout)
-	app.Press("id:stash-preview-apply")
+	expandStashSection(t, app, 1)
+	const more = "id:stash-row-more"
+	if app.FindMounted(more).Style.Opacity != 0 {
+		t.Fatal("stash actions should be hidden before hovering the entry")
+	}
+	app.Hover("id:stash-row")
+	app.WaitUntil(timeout, func() bool { return app.FindMounted(more).Style.Opacity == 1 })
+	app.Press(more)
+	app.ChoosePopup("Apply")
 	app.WaitFor("id:stash-apply-dialog", timeout)
 	app.Press("id:stash-apply-dialog >> label:Cancel")
 	app.WaitForGone("id:stash-apply-dialog", timeout)
 	if data, err := os.ReadFile(stashed); err != nil || string(data) != "base\n" {
 		t.Fatalf("cancel applied a stash: %q, %v", data, err)
 	}
+	app.Press("id:stash-row")
+	app.WaitFor("id:stash-preview-dialog", timeout)
 	app.Press("id:stash-preview-apply")
 	app.WaitFor("id:stash-apply-dialog", timeout)
 	app.Press("id:stash-apply-dialog >> label:Continue")
@@ -144,7 +163,7 @@ func testNativeStashConflictKeepsEntry(t *testing.T, id string) {
 	git("", "commit", "-am", "Advance branch")
 	app := refTestApp(t, path)
 	const timeout = 12 * time.Second
-	app.WaitFor("id:stash-row", timeout)
+	expandStashSection(t, app, 1)
 	app.Press("id:stash-row")
 	app.WaitFor("id:stash-preview-dialog", timeout)
 	app.Press("id:" + id)
@@ -182,10 +201,9 @@ func TestNativeStashDropCancelsAndDeletesOnlySelected(t *testing.T) {
 	app := refTestApp(t, path)
 	const timeout = 12 * time.Second
 	const older = `label:/^stash@\{1\}.*older entry$/`
-	app.WaitFor(older, timeout)
-	app.Press(older)
-	app.WaitFor("id:stash-preview-dialog", timeout)
-	app.Press("id:stash-preview-drop")
+	expandStashSection(t, app, 2)
+	app.RightClick(older)
+	app.ChoosePopup("Delete")
 	app.WaitFor("id:stash-drop-dialog", timeout)
 	if summary := app.WaitFor("id:stash-drop-files", timeout).Text; !strings.Contains(summary, "drop-file.txt") {
 		t.Fatalf("the delete confirmation lost the file summary: %q", summary)
@@ -195,6 +213,8 @@ func TestNativeStashDropCancelsAndDeletesOnlySelected(t *testing.T) {
 	if got := git("", "stash", "list"); !strings.Contains(got, "older entry") || !strings.Contains(got, "latest entry") {
 		t.Fatalf("cancel changed the stash list: %q", got)
 	}
+	app.Press(older)
+	app.WaitFor("id:stash-preview-dialog", timeout)
 	app.Press("id:stash-preview-drop")
 	app.WaitFor("id:stash-drop-dialog", timeout)
 	app.Press("id:confirm-stash-drop")
@@ -218,11 +238,10 @@ func TestNativeStashPopAppliesAndRemovesSelected(t *testing.T) {
 	git("", "stash", "push", "-u", "-m", "pop this")
 	app := refTestApp(t, path)
 	const timeout = 12 * time.Second
-	app.WaitFor("id:stash-row", timeout)
-	app.Press("id:stash-row")
-	app.WaitFor("id:stash-preview-dialog", timeout)
-	app.Press("id:stash-preview-pop")
-	app.WaitForGone("id:stash-preview-dialog", timeout)
+	expandStashSection(t, app, 1)
+	app.Hover("id:stash-row")
+	app.Press("id:stash-row-more")
+	app.ChoosePopup("Apply & delete")
 	app.WaitFor("text:Stash applied and deleted", timeout)
 	if data, err := os.ReadFile(file); err != nil || string(data) != "popped content\n" {
 		t.Fatalf("pop did not restore the file: %q, %v", data, err)

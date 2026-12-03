@@ -307,7 +307,18 @@ func (w *workbench) branchSidebar(chrome palette) core.Node {
 				})
 			}}}}
 	}}
-	return core.View{Children: []core.Node{header, body}}
+	create := sidebarAdd(chrome, "branch-create", w.tr("New branch", "新建分支"), func() {
+		info := w.repo.Get()
+		if info.Head == "" {
+			return
+		}
+		baseLabel := info.Branch
+		if baseLabel == "" {
+			baseLabel = "HEAD"
+		}
+		w.openRefForm(refDialogState{kind: createBranchForm, base: info.Head, baseLabel: baseLabel})
+	}, func() bool { return w.repo.Get().Head == "" || w.currentChangesWrite().pending })
+	return core.View{Children: []core.Node{sidebarActionHeader(chrome, header, create), body}}
 }
 
 func (w *workbench) branchFolderRow(chrome palette, key branchFolderKey, row func() branchSidebarRow) core.Node {

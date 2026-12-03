@@ -73,8 +73,8 @@ func (w *workbench) loadRemotes() {
 			}
 			w.remoteListError.Set("")
 			previous := w.remoteList.Get()
-			if len(items) == 0 || (len(previous) > 1) != (len(items) > 1) {
-				w.remoteOpen.Set(len(items) > 1)
+			if len(items) == 0 {
+				w.remoteOpen.Set(false)
 			}
 			if !slices.EqualFunc(previous, items, gitcli.RemoteInfo.SameSelection) {
 				w.remoteList.Set(items)
@@ -84,7 +84,12 @@ func (w *workbench) loadRemotes() {
 }
 
 func (w *workbench) canManageRemotes() bool {
-	return w.core != nil && w.canSync() && w.fetch.prompt.Get() == nil &&
+	if w.core == nil {
+		// open publishes repo after installing its backend, even for an unborn HEAD.
+		w.repo.Get()
+		return false
+	}
+	return w.canSync() && w.fetch.prompt.Get() == nil &&
 		w.remoteForm.Get() == nil && w.worktreeForm.Get() == nil && w.worktreeRemove.Get() == nil
 }
 

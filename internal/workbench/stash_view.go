@@ -54,14 +54,12 @@ func (w *workbench) stashSaveDialog(chrome palette) core.Node {
 }
 
 func (w *workbench) stashSidebar(chrome palette) core.Node {
-	title := w.tr("Stash", "贮藏")
-	return core.Show{When: func() bool { return w.path.Get() != "" }, Then: func(cx *core.Scope) core.Node {
-		collapsible := core.NewMemo(cx, func() bool {
-			state := w.stashList.Get()
-			return len(state.entries) > 0 || state.err != ""
-		})
+	label := w.tr("Stash", "贮藏")
+	return core.Show{When: func() bool { return w.path.Get() != "" }, Then: func(*core.Scope) core.Node {
 		return core.View{Children: []core.Node{core.Dynamic(func(*core.Scope) core.Node {
-			if !collapsible.Get() {
+			state := w.stashList.Get()
+			title := fmt.Sprintf("%s (%d)", label, len(state.entries))
+			if len(state.entries) == 0 && state.err == "" {
 				return sidebarHeading(chrome, "stash-toggle", title, nil, nil)
 			}
 			return sidebarHeading(chrome, "stash-toggle", title, w.stashOpen.Get, func() {
@@ -80,8 +78,8 @@ func (w *workbench) stashSidebar(chrome palette) core.Node {
 				case len(state.entries) == 0:
 					return core.View{}
 				}
-				return core.List{TestID: "stash-list", EstimatedSize: 56,
-					Style: core.Style{Height: core.Pt(core.Points(min(168, 56*len(state.entries)))), FlexShrink: 1},
+				return core.List{TestID: "stash-list", EstimatedSize: 32,
+					Style: core.Style{Height: core.Pt(core.Points(min(160, 32*len(state.entries)))), FlexShrink: 1},
 					Count: func() int { return len(state.entries) },
 					Key:   func(i int) any { return state.entries[i].Index },
 					Row: func(_ *core.Scope, row core.ListRow) core.Node {
@@ -103,7 +101,7 @@ func sidebarSectionHint(chrome palette, value string) core.Text {
 		FontSize: chrome.uiSize(11), Color: chrome.muted, Padding: core.Edges{Left: 16, Bottom: 8}}}
 }
 
-func (w *workbench) stashSidebarRow(chrome palette, entry gitcli.StashEntry) core.View {
+func (w *workbench) stashSidebarRow(chrome palette, entry gitcli.StashEntry) core.Node {
 	label := w.stashTitle(entry)
 	view := func() { w.openStashPreview(entry) }
 	row := toolbarAction(chrome, label, view,
@@ -115,20 +113,29 @@ func (w *workbench) stashSidebarRow(chrome palette, entry gitcli.StashEntry) cor
 	row.TestID = "stash-row"
 	row.Style.Height = core.Pt(32)
 	row.Style.JustifyContent = core.JustifyStart
-	viewLabel := w.tr("View", "查看")
-	viewButton := toolbarAction(chrome, fmt.Sprintf("%s stash@{%d}", viewLabel, entry.Index), view,
-		chrome.label(viewLabel, chrome.muted, 10))
-	selected := func() gitcli.StashEntry { return entry }
-	apply := w.stashApplyButton(chrome, selected, "stash-row-apply", false, 10)
-	pop := w.stashApplyButton(chrome, selected, "stash-row-pop", true, 10)
-	drop := w.stashDropButton(chrome, selected, "stash-row-drop", 10)
-	for _, button := range []*core.View{&viewButton, &apply, &pop, &drop} {
-		button.Style.Height, button.Style.Padding = core.Pt(24), core.Edges{Left: 4, Right: 4}
+	row.Style.FlexGrow, row.Style.FlexShrink, row.Style.MinWidth = 1, 1, core.Pt(0)
+	show := func(at core.Point) {
+		applyDisabled := !w.canApplyStash()
+		w.cx.PopupMenu([]core.MenuItem{
+			{Label: w.tr("Apply", "应用"), Disabled: applyDisabled, OnSelect: w.scopedRefAction(func() { w.requestStashApply(entry, false) })},
+			{Label: w.tr("Apply & delete", "应用并删除"), Disabled: applyDisabled, OnSelect: w.scopedRefAction(func() { w.requestStashApply(entry, true) })},
+			{Separator: true},
+			{Label: w.tr("Delete", "删除"), Disabled: !w.canManageStash(), OnSelect: w.scopedRefAction(func() { w.requestStashDrop(entry) })},
+		}, at, nil)
 	}
-	return core.View{Children: []core.Node{row, core.View{
-		Style:    core.Style{Direction: core.Row, Padding: core.Edges{Left: 20}},
-		Children: []core.Node{viewButton, apply, pop, drop},
-	}}}
+	ref := new(core.Ref)
+	more := iconAction(chrome, fmt.Sprintf(w.tr("Actions for stash@{%d}", "stash@{%d} 的操作"), entry.Index), lucide.Ellipsis(), func() {
+		if bounds, ok := ref.Bounds(); ok {
+			at := bounds.Origin
+			at.Y += bounds.Size.Height
+			show(at)
+		}
+	})
+	more.Ref, more.TestID = ref, "stash-row-more"
+	row.Ref = new(core.Ref)
+	row.OnKeyDown = func(e core.KeyEvent) bool { return refMenuKey(row.Ref, e, show) }
+	row.OnContextMenu = func(e core.ContextMenuEvent) { show(e.PagePosition) }
+	return sidebarActionRow(core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: []core.Node{row}}, more)
 }
 
 func (w *workbench) stashApplyButton(chrome palette, entry func() gitcli.StashEntry, id string, pop bool, size core.Points) core.View {

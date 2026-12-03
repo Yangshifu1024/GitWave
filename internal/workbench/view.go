@@ -243,6 +243,44 @@ func sidebarHeading(chrome palette, id, label string, expanded func() bool, togg
 	return heading
 }
 
+// Keep action buttons mounted so Tab can reveal them without moving the row.
+func sidebarActionRow(row core.View, buttons ...core.View) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		hovered := core.NewSignal(cx, false)
+		view := row
+		view.OnMouseEnter = func(core.MouseEvent) { hovered.Set(true) }
+		view.OnMouseLeave = func(core.MouseEvent) { hovered.Set(false) }
+		view.Children = slices.Clone(row.Children)
+		for _, button := range buttons {
+			button.StyleFunc = func() core.Style {
+				if hovered.Get() {
+					return core.Style{}
+				}
+				return core.Style{Opacity: core.Alpha(0)}
+			}
+			button.Style.FocusVisible.Opacity = core.Alpha(1)
+			view.Children = append(view.Children, button)
+		}
+		return view
+	})
+}
+
+func sidebarActionHeader(chrome palette, heading, button core.View) core.Node {
+	heading.Style.FlexGrow = 1
+	heading.Style.Hover = nil
+	button.Style.Height, button.Style.Padding = core.Pt(24), core.Edges{Left: 4, Right: 4}
+	return sidebarActionRow(core.View{TestID: strings.TrimSuffix(heading.TestID, "-toggle") + "-header",
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Right: 8},
+			Hover: &core.Style{Background: chrome.elevated}},
+		Children: []core.Node{heading}}, button)
+}
+
+func sidebarAdd(chrome palette, id, label string, open func(), disabled func() bool) core.View {
+	button := iconAction(chrome, label, lucide.Plus(), open)
+	button.TestID, button.Disabled = id, disabled
+	return button
+}
+
 func sidebarReadError(chrome palette, id string, message func() string) core.Node {
 	return core.Show{When: func() bool { return message() != "" }, Then: func(*core.Scope) core.Node {
 		return core.Text{TestID: id, ContentFunc: message, Role: core.RoleAlert,

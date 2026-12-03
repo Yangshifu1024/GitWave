@@ -58,18 +58,35 @@ func TestNativeWorktreeCreateSwitchAndRemove(t *testing.T) {
 	app.Press("role:option start-here")
 	app.Press("id:worktree-create-confirm")
 	app.WaitForGone("id:worktree-create-dialog", timeout)
-	waitSwitch := func() {
+	const linkedRow = "label:/ · feature.sibling$/"
+	const mainRow = "label:/ · main$/"
+	openTrees := func() {
 		t.Helper()
-		app.WaitUntil(timeout, func() bool {
-			return app.Exists("id:worktree-switch") && app.Enabled("id:worktree-switch")
-		})
+		app.WaitUntil(timeout, func() bool { return app.Find("id:worktree-toggle").Props.Role == core.RoleButton })
+		if len(app.QueryMounted("id:worktree-row")) != 0 {
+			t.Fatal("worktree rows should be collapsed when opening a repository")
+		}
+		app.Press("id:worktree-toggle")
+		app.WaitFor(linkedRow, timeout)
 	}
-	waitSwitch()
+	pressRowAction := func(row, button string) {
+		t.Helper()
+		app.Hover(row)
+		app.WaitUntil(timeout, func() bool {
+			views := app.QueryMounted(button)
+			return len(views) == 1 && views[0].Style.Opacity == 1 && !views[0].Props.Disabled
+		})
+		app.Press(button)
+	}
+	openTrees()
+	if app.FindMounted("id:worktree-switch").Style.Opacity != 0 || app.FindMounted("id:worktree-remove").Style.Opacity != 0 {
+		t.Fatal("worktree actions should be hidden before hovering the row")
+	}
 	if got := git("", "rev-parse", "refs/heads/feature/sibling"); got != start {
 		t.Fatalf("worktree started at %s, want %s", got, start)
 	}
 
-	app.Press("id:worktree-switch")
+	pressRowAction(linkedRow, "id:worktree-switch")
 	app.WaitFor("label:/^Alternate beginning,/", timeout)
 	waitRepo := func(name string, count int) {
 		t.Helper()
@@ -79,17 +96,19 @@ func TestNativeWorktreeCreateSwitchAndRemove(t *testing.T) {
 		})
 	}
 	waitRepo(filepath.Base(destination), 2)
-	waitSwitch()
-	app.Press("id:worktree-switch")
+	app.WaitFor("id:workbench-branch >> text:feature/sibling", timeout)
+	openTrees()
+	pressRowAction(mainRow, "id:worktree-switch")
 	app.WaitFor("label:/^Base for linked tree,/", timeout)
 	waitRepo(filepath.Base(repo), 2)
+	app.WaitFor("id:workbench-branch >> text:main", timeout)
+	openTrees()
 
 	local := filepath.Join(destination, "local-only")
 	if err := os.WriteFile(local, []byte("keep"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	app.WaitFor("id:worktree-remove", timeout)
-	app.Press("id:worktree-remove")
+	pressRowAction(linkedRow, "id:worktree-remove")
 	app.WaitFor("text:/linked worktree contains local changes/", timeout)
 	if app.Enabled("id:worktree-remove-confirm") {
 		t.Fatal("remove should be disabled while the worktree is dirty")
@@ -100,7 +119,7 @@ func TestNativeWorktreeCreateSwitchAndRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	app.Press("id:worktree-remove")
+	pressRowAction(linkedRow, "id:worktree-remove")
 	app.WaitUntil(timeout, func() bool { return app.Enabled("id:worktree-remove-confirm") })
 	app.Press("label:Cancel")
 	app.WaitForGone("id:worktree-remove-dialog", timeout)
@@ -108,11 +127,12 @@ func TestNativeWorktreeCreateSwitchAndRemove(t *testing.T) {
 		t.Fatalf("cancel removed the worktree: %v", err)
 	}
 
-	app.Press("id:worktree-remove")
+	pressRowAction(linkedRow, "id:worktree-remove")
 	app.WaitUntil(timeout, func() bool { return app.Enabled("id:worktree-remove-confirm") })
 	app.Press("id:worktree-remove-confirm")
 	app.WaitForGone("id:worktree-remove-dialog", timeout)
-	app.WaitForGone("id:worktree-row", timeout)
+	app.WaitForGone(linkedRow, timeout)
+	app.WaitFor(mainRow, timeout)
 	app.WaitUntil(timeout, func() bool {
 		state, err := store.Load(t.Context())
 		for _, item := range state.Repos {

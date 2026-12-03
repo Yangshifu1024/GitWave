@@ -16,12 +16,15 @@ func (w *workbench) worktreeSidebar(chrome palette) core.Node {
 		label := w.tr("Worktrees", "工作树")
 		hasWorktrees := core.NewMemo(cx, func() bool { return len(w.worktreeList.Get()) > 0 })
 		return core.View{Children: []core.Node{core.Dynamic(func(*core.Scope) core.Node {
-			if !hasWorktrees.Get() {
-				return sidebarHeading(chrome, "worktree-toggle", label, nil, nil)
+			var toggle func()
+			if hasWorktrees.Get() {
+				toggle = func() { w.worktreeOpen.Set(!w.worktreeOpen.Get()) }
 			}
-			return sidebarHeading(chrome, "worktree-toggle", label, w.worktreeOpen.Get, func() {
-				w.worktreeOpen.Set(!w.worktreeOpen.Get())
+			heading := sidebarHeading(chrome, "worktree-toggle", label, w.worktreeOpen.Get, toggle)
+			add := sidebarAdd(chrome, "worktree-create", w.tr("New worktree", "新建工作树"), w.openWorktreeForm, func() bool {
+				return w.repo.Get().Head == "" || !w.canManageWorktrees()
 			})
+			return sidebarActionHeader(chrome, heading, add)
 		}),
 			sidebarReadError(chrome, "worktree-list-error", w.worktreeListError.Get),
 			core.Show{When: func() bool {
@@ -74,13 +77,14 @@ func (w *workbench) worktreeRow(chrome palette, entry gitcli.Worktree) core.Node
 		row.Children = append(row.Children, core.Icon{SVG: lucide.Lock(), Label: w.tr("Locked", "已锁定"),
 			Style: core.Style{FontSize: chrome.uiSize(12), Color: chrome.muted}})
 	}
+	var actions []core.View
 	if !entry.Current && !entry.Prunable {
 		switchButton := iconAction(chrome, w.tr("Switch to worktree", "切换到工作树"), lucide.ArrowRightLeft(),
 			func() { w.openSelectedWorktree(entry) })
 		switchButton.TestID = "worktree-switch"
 		switchButton.Disabled = func() bool { return !w.canManageWorktrees() }
 		switchButton.Style.Padding = core.Edges{Left: 4, Right: 4}
-		row.Children = append(row.Children, switchButton)
+		actions = append(actions, switchButton)
 	}
 	if !entry.Main && !entry.Current && !entry.Locked {
 		remove := iconAction(chrome, w.tr("Remove worktree", "移除工作树"), lucide.Trash(),
@@ -88,9 +92,12 @@ func (w *workbench) worktreeRow(chrome palette, entry gitcli.Worktree) core.Node
 		remove.TestID = "worktree-remove"
 		remove.Disabled = func() bool { return !w.canManageWorktrees() }
 		remove.Style.Padding = core.Edges{Left: 4, Right: 4}
-		row.Children = append(row.Children, remove)
+		actions = append(actions, remove)
 	}
-	return row
+	if len(actions) == 0 {
+		return row
+	}
+	return sidebarActionRow(row, actions...)
 }
 
 func (w *workbench) worktreeErrorText(chrome palette) core.Node {

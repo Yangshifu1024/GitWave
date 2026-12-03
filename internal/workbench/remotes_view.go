@@ -30,7 +30,10 @@ func (w *workbench) remotesSidebar(chrome palette) core.Node {
 			header.Ref, header.Focusable = ref, func() bool { return true }
 			header.OnContextMenu = func(e core.ContextMenuEvent) { showMenu(e.PagePosition) }
 			header.OnKeyDown = func(e core.KeyEvent) bool { return refMenuKey(ref, e, showMenu) }
-			return header
+			add := sidebarAdd(chrome, "remote-create", w.tr("Add remote", "添加远程"), func() { w.openRemoteForm("add", gitcli.RemoteInfo{}) }, func() bool {
+				return !w.canManageRemotes()
+			})
+			return sidebarActionHeader(chrome, header, add)
 		}),
 			sidebarReadError(chrome, "remote-list-error", w.remoteListError.Get),
 			core.Show{When: func() bool { return w.remoteError.Get() != "" && w.remoteForm.Get() == nil },
