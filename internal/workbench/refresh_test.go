@@ -208,9 +208,10 @@ func TestNativeManualRefreshDoesNotFetchFallbackRepo(t *testing.T) {
 	app, _ := refreshApp(t, store, "")
 	const timeout = 8 * time.Second
 	app.WaitFor("label:/Active repository before removal/", timeout)
-	if err := os.Rename(filepath.Join(a, ".git"), filepath.Join(a, "git-away")); err != nil {
-		t.Fatal(err)
-	}
+	gitDir, backup := filepath.Join(a, ".git"), filepath.Join(a, "git-away")
+	// On Windows a background Git read may still hold the directory open
+	// after the first commit row is visible.
+	app.WaitUntil(timeout, func() bool { return os.Rename(gitDir, backup) == nil })
 	app.Key("mod+r")
 	app.WaitFor("label:/Fallback repository stays local/", timeout)
 	if got := gitB("", "for-each-ref", "refs/remotes"); got != "" || app.Exists("id:refresh-status") {
