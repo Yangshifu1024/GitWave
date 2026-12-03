@@ -256,7 +256,7 @@ func (w *workbench) diffText(cx *core.Scope, chrome palette, file fileDiff, spli
 	initial := core.Points(max(cx.MeasureText(plain.text, font).Width, cx.MeasureText(tabbed.text, font).Width))
 	firstHunk := &file.Hunks[0]
 	if viewport != nil {
-		if viewport.firstHunk == firstHunk && viewport.font == font {
+		if viewport.firstHunk == firstHunk && viewport.font.Equal(font) {
 			initial = max(initial, viewport.textWidth)
 		}
 		viewport.firstHunk, viewport.font, viewport.textWidth = firstHunk, font, initial
@@ -265,7 +265,7 @@ func (w *workbench) diffText(cx *core.Scope, chrome palette, file fileDiff, spli
 	reportWidth := func(bounds core.Bounds) {
 		if bounds.Size.Width > textWidth.Get() {
 			textWidth.Set(bounds.Size.Width)
-			if viewport != nil && viewport.firstHunk == firstHunk && viewport.font == font {
+			if viewport != nil && viewport.firstHunk == firstHunk && viewport.font.Equal(font) {
 				viewport.textWidth = max(viewport.textWidth, bounds.Size.Width)
 			}
 		}
