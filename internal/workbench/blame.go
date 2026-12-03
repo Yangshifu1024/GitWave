@@ -174,8 +174,7 @@ func (w *workbench) blameGutter(chrome palette, line gitcli.BlameLine, wide func
 					w.locateCommit(line.SHA)
 					w.selectCommit(line.SHA)
 				},
-				Tooltip: core.Text{Content: fmt.Sprintf("%s\n%s <%s>\n%s", line.SHA, line.Author, line.AuthorEmail, date),
-					Style: core.Style{FontSize: chrome.uiSize(12), Color: chrome.text}},
+				Tooltip: chrome.tooltip(fmt.Sprintf("%s\n%s <%s>\n%s", line.SHA, line.Author, line.AuthorEmail, date)),
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
 					Padding: core.Edges{Left: 8, Right: 8}, Width: core.Pt(blameNarrowGutter), FlexShrink: 0, Overflow: core.Hidden,
 					Background: chrome.panel, Borders: core.Edges{Right: 1}, BorderColor: chrome.border,

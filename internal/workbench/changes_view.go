@@ -192,7 +192,7 @@ func (w *workbench) changeSection(cx *core.Scope, chrome palette, id, title, emp
 				if pendingFocus == path {
 					rowScope.Post(focusTarget)
 				}
-				node := w.changeRow(chrome, title, item,
+				node := w.changeRow(rowScope, chrome, title, item,
 					func() bool { return selection.Get().paths[path] },
 					func(e core.PressEvent) {
 						focused.Set(path)
@@ -371,7 +371,7 @@ func (w *workbench) changeSection(cx *core.Scope, chrome palette, id, title, emp
 			Children: headerRow}, list}}
 }
 
-func (w *workbench) changeRow(chrome palette, section string, item workingChange, selected func() bool, selectRow func(core.PressEvent), commands bool) core.View {
+func (w *workbench) changeRow(cx *core.Scope, chrome palette, section string, item workingChange, selected func() bool, selectRow func(core.PressEvent), commands bool) core.View {
 	name := item.key.path
 	if item.move.Source.Path != "" {
 		name = item.pathLabel()
@@ -394,6 +394,8 @@ func (w *workbench) changeRow(chrome palette, section string, item workingChange
 	if !item.key.staged {
 		letter.Style.Opacity = core.Alpha(.8)
 	}
+	path := item.pathLabel()
+	var pathTip core.Node = chrome.tooltip(path)
 	var status core.Node = letter
 	if commands {
 		label := w.tr("Stage ", "暂存 ") + item.key.path
@@ -408,10 +410,21 @@ func (w *workbench) changeRow(chrome palette, section string, item workingChange
 		if !item.canWriteIndex() {
 			tip = w.tr("Stage these files inside the submodule", "请在子模块内暂存这些文件")
 		}
-		button.Tooltip = chrome.label(tip, chrome.text, 12)
+		// The option remains the keyboard tooltip target. While its nested
+		// action is hovered, show only the action hint.
+		overAction := core.NewSignal(cx, false)
+		button.OnMouseEnter = func(core.MouseEvent) { overAction.Set(true) }
+		button.OnMouseLeave = func(core.MouseEvent) { overAction.Set(false) }
+		pathTip = core.Dynamic(func(*core.Scope) core.Node {
+			if overAction.Get() {
+				return nil
+			}
+			return chrome.tooltip(path)
+		})
+		button.Tooltip = chrome.tooltip(tip)
 		status = button
 	}
-	return core.View{Role: core.RoleOption, Label: section + " · " + name, Selected: selected,
+	return core.View{Role: core.RoleOption, Label: section + " · " + name, AccessibilityDescription: path, Tooltip: pathTip, Selected: selected,
 		OnPress: selectRow,
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(32), Gap: 8,
 			Padding: core.Edges{Left: 12, Right: 12}, Borders: core.Edges{Left: 3}, BorderColor: core.Transparent,
@@ -427,7 +440,6 @@ func (w *workbench) changeRow(chrome palette, section string, item workingChange
 			}
 			return core.Style{}
 		},
-		Tooltip: chrome.label(item.pathLabel(), chrome.text, 12),
 		Children: []core.Node{
 			status,
 			core.Text{Content: name, MaxLines: 1, Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0),

@@ -154,7 +154,7 @@ func (w *workbench) referenceBadge(chrome palette, ref historyRef, compact, emph
 		maxLines = 1
 	}
 	return core.View{
-		Label: w.tr("Reference ", "引用 ") + ref.Name, Tooltip: chrome.label(ref.Name, chrome.text, 11),
+		Label: w.tr("Reference ", "引用 ") + ref.Name, Tooltip: chrome.tooltip(ref.Name),
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: 1,
 			MinWidth: core.Pt(0), MaxWidth: core.Pct(100), Padding: core.Edges{Top: 2, Bottom: 2, Left: 6, Right: 6},
 			Gap: 4, Background: background, CornerRadius: 4, Overflow: core.Hidden,

@@ -69,7 +69,7 @@ func (s settingsTheme) action(label string, invoke func()) core.View {
 
 func (s settingsTheme) iconAction(label string, icon *core.SVG, invoke func()) core.View {
 	button := s.button(label, invoke, core.Icon{SVG: icon, Style: core.Style{FontSize: 14}, StyleFunc: settingsTextColor(s.muted)})
-	button.Tooltip = s.label(label, s.text, 12)
+	button.Tooltip = core.Dynamic(func(*core.Scope) core.Node { return s.colors().tooltip(label) })
 	return button
 }
 

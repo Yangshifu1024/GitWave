@@ -303,7 +303,7 @@ func (w *workbench) repoHooksBody(chrome palette, state *repoEditorState, input 
 			hookPath = state.hook.Path()
 		}
 		path := fmt.Sprintf(w.tr("Editing %s", "正在编辑 %s"), hookPath)
-		content = []core.Node{core.View{Tooltip: chrome.label(hookPath, chrome.text, 12),
+		content = []core.Node{core.View{Tooltip: chrome.tooltip(hookPath),
 			Children: []core.Node{core.Text{Content: path, MaxLines: 2, Style: core.Style{
 				MinWidth: core.Pt(0), FlexShrink: 1, FontFamily: chrome.fonts.code, FontSize: chrome.codeSize(11), Color: chrome.muted}}}}, input}
 		if state.pick.Name == "pre-commit" && state.hook != nil {

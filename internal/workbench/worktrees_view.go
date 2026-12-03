@@ -66,7 +66,7 @@ func (w *workbench) worktreeRow(chrome palette, entry gitcli.Worktree) core.Node
 	}, Children: []core.Node{
 		core.Icon{SVG: lucide.FolderTree(), Style: core.Style{FontSize: 14, Color: chrome.accent}},
 		core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)},
-			Tooltip: chrome.label(entry.Path, chrome.text, 12), Children: []core.Node{title, path}},
+			Tooltip: chrome.tooltip(entry.Path), Children: []core.Node{title, path}},
 	}}
 	if entry.Main {
 		row.Children = append(row.Children, chrome.label(w.tr("Main", "主工作树"), chrome.accent, 10))

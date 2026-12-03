@@ -149,7 +149,7 @@ func action(chrome palette, label string, invoke func()) core.Node {
 
 func iconAction(chrome palette, label string, icon *core.SVG, invoke func()) core.View {
 	button := toolbarAction(chrome, label, invoke, core.Icon{SVG: icon, Style: core.Style{FontSize: 14, Color: chrome.muted}})
-	button.Tooltip = chrome.label(label, chrome.text, 12)
+	button.Tooltip = chrome.tooltip(label)
 	return button
 }
 
@@ -373,7 +373,7 @@ func (w *workbench) workbenchBranch(chrome palette) core.Node {
 		tooltip += " " + count
 		children = append(children, chrome.label(count, chrome.warning, 11))
 	}
-	return core.View{TestID: "workbench-branch", Tooltip: chrome.label(tooltip, chrome.text, 11),
+	return core.View{TestID: "workbench-branch", Tooltip: chrome.tooltip(tooltip),
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6,
 			FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Padding: core.Edges{Left: 12},
 			Borders: core.Edges{Left: 1}, BorderColor: chrome.border}, Children: children}
@@ -504,7 +504,7 @@ func (w *workbench) commitHeader(chrome palette, details commitDetails, maxHeigh
 			return label
 		}
 		return core.View{Style: core.Style{FlexShrink: 1, MinWidth: core.Pt(0)},
-			Tooltip: chrome.label(tooltip, chrome.text, 11), Children: []core.Node{label}}
+			Tooltip: chrome.tooltip(tooltip), Children: []core.Node{label}}
 	}
 	body = strings.TrimSpace(body)
 	return core.Scroll{TestID: "commit-header", NoShrink: true, Style: core.Style{MinHeight: core.Pt(0),

@@ -85,7 +85,7 @@ func (w *workbench) conflictsList(chrome palette) core.Node {
 					item.Style.Selected = &core.Style{Background: chrome.selected}
 					item.Selected = func() bool { return w.conflictFile.Get() == path }
 					item.Disabled = func() bool { return w.currentChangesWrite().pending }
-					item.Tooltip = chrome.label(path, chrome.text, 12)
+					item.Tooltip = chrome.tooltip(path)
 					return item
 				})
 			},

@@ -15,7 +15,7 @@ func (w *workbench) externalTitleAction(chrome palette, width func() core.Points
 	button := w.titleAction(chrome, width, label, icon, true, nil, invoke)
 	button.TestID = id
 	button.Label = title
-	button.Tooltip = chrome.label(title, chrome.text, 12)
+	button.Tooltip = chrome.tooltip(title)
 	return button
 }
 

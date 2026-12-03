@@ -174,11 +174,11 @@ func (w *workbench) submoduleRow(chrome palette, item gitcli.SubmoduleInfo) core
 	} else {
 		actions = append(actions, action("submodule-init", w.tr("Initialize", "初始化"), func() { w.runSubmodule(item, "init") }))
 	}
-	return core.View{TestID: "submodule-row", Label: item.Name, Tooltip: chrome.label(item.Path, chrome.text, 11),
+	return core.View{TestID: "submodule-row", Label: item.Name,
 		Style: core.Style{Padding: core.Edges{Left: 10, Right: 5, Top: 4, Bottom: 3}, MinHeight: core.Pt(65), Gap: 2,
 			Hover: &core.Style{Background: chrome.hover}},
 		Children: []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, Gap: 6}, Children: []core.Node{
+			core.View{Tooltip: chrome.tooltip(item.Path), Style: core.Style{Direction: core.Row, Gap: 6}, Children: []core.Node{
 				core.Icon{SVG: status, Style: core.Style{FontSize: 13, Color: color}},
 				core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}, Children: []core.Node{label, addressText}},
 			}},
