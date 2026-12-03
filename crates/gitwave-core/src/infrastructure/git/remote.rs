@@ -1427,23 +1427,45 @@ fn pull_integrate(
     }
     let local_name = head.shorthand().unwrap_or("HEAD").to_string();
 
-    let target_ref = match &opts.branch {
-        Some(branch) => format!("{remote_name}/{branch}"),
+    let configured_upstream = if opts.branch.is_none() {
+        repo.find_branch(&local_name, BranchType::Local)
+            .map_err(map_git_err)?
+            .upstream()
+            .ok()
+            .and_then(|branch| branch.into_reference().name().ok().map(str::to_owned))
+    } else {
+        None
+    };
+    let target_ref = match configured_upstream {
+        Some(reference) => reference,
         None => {
-            let local_branch = repo
-                .find_branch(&local_name, BranchType::Local)
-                .map_err(map_git_err)?;
-            let upstream = local_branch
-                .upstream()
-                .ok()
-                .and_then(|u| u.name().ok().flatten().map(str::to_string));
-            upstream.unwrap_or_else(|| format!("{remote_name}/{local_name}"))
+            let upstream = opts.branch.as_deref().unwrap_or(&local_name);
+            let remote_ref = format!("refs/heads/{upstream}");
+            let remote = repo.find_remote(remote_name)?;
+            let mut destinations = remote
+                .refspecs()
+                .filter(|spec| {
+                    spec.direction() == git2::Direction::Fetch && spec.src_matches(&remote_ref)
+                })
+                .map(|spec| {
+                    spec.transform(&remote_ref)
+                        .and_then(|buf| buf.as_str().map(str::to_owned))
+                });
+            let destination = destinations.next().transpose()?;
+            match destination {
+                Some(destination) if destinations.all(|other| other.is_ok_and(|other| other == destination)) => destination,
+                _ => return Err(AppError::protocol_with(
+                    codes::git::CANNOT_RESOLVE_REF,
+                    format!("Fetch configuration for '{remote_name}' does not map '{remote_ref}' to a single tracking reference."),
+                    &[("ref", remote_ref)],
+                )),
+            }
         }
     };
 
     let their_oid = repo
-        .revparse_single(&target_ref)
-        .and_then(|obj| obj.peel(git2::ObjectType::Commit))
+        .find_reference(&target_ref)
+        .and_then(|reference| reference.peel_to_commit())
         .map(|commit| commit.id())
         .map_err(|e| {
             AppError::protocol_with(
@@ -2851,6 +2873,35 @@ mod tests {
         assert_eq!(
             fs::read_to_string(local_path.join("file0.txt")).unwrap(),
             "dirty\n"
+        );
+        let _ = fs::remove_dir_all(&server_path);
+        let _ = fs::remove_dir_all(&local_path);
+    }
+
+    #[test]
+    fn pull_uses_the_full_ref_mapped_by_fetch() {
+        let (server_path, local_path, server, mut local) = cloned_from_server();
+        let tree = write_and_stage(&server, "file1.txt", "v1\n");
+        make_commit(&server, &sig(), "commit 1", tree, &[head_oid(&server)]);
+        local
+            .config()
+            .unwrap()
+            .set_str("remote.origin.fetch", "+refs/heads/*:refs/remotes/custom/*")
+            .unwrap();
+        let old_head = local.head().unwrap().peel_to_commit().unwrap();
+        local.branch("origin/main", &old_head, false).unwrap();
+        drop(old_head);
+
+        let options = PullOptions {
+            branch: Some("main".into()),
+            ..PullOptions::default()
+        };
+        pull_with_options(&mut local, "origin", options, None, None, None, "test-req").unwrap();
+
+        assert_eq!(head_oid(&local), head_oid(&server));
+        assert_eq!(
+            local.refname_to_id("refs/remotes/custom/main").unwrap(),
+            head_oid(&server)
         );
         let _ = fs::remove_dir_all(&server_path);
         let _ = fs::remove_dir_all(&local_path);

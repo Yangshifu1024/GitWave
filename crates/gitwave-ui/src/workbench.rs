@@ -541,20 +541,36 @@ pub(crate) fn workbench() -> impl IntoElement {
         }
     });
     state.open_catalog();
+    let sync = crate::sync::Sync::new(
+        state.context,
+        state.active_repository,
+        state.git_busy,
+        state.status,
+    );
 
     view()
         .flex_1()
         .bg(move || theme().background)
         .text_color(move || theme().foreground)
         .child(
-            view().flex_row().items_center().px_3().py_2().child(
-                button()
-                    .disabled(move || {
-                        state.context.with(Option::is_none) || state.adding_repository.get()
-                    })
-                    .child(text("Add Repository"))
-                    .on_press(move || state.add_repository()),
-            ),
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .px_3()
+                .py_2()
+                .child(
+                    button()
+                        .disabled(move || {
+                            state.context.with(Option::is_none) || state.adding_repository.get()
+                        })
+                        .child(text("Add Repository"))
+                        .on_press(move || state.add_repository()),
+                )
+                .child(sync.controls(move || {
+                    state.refresh_history();
+                    changes.refresh(state.active_repository.get_untracked(), true);
+                })),
         )
         .child(
             view().flex_1().min_h(px(0.0)).child(

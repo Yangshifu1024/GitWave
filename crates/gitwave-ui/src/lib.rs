@@ -2,6 +2,7 @@ mod branches;
 mod catalog;
 mod changes;
 mod history_view;
+mod sync;
 mod workbench;
 
 use nsh_core::element::desktop::window;
