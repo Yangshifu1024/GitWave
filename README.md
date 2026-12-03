@@ -2,7 +2,7 @@
 
 > Local-first Git client with AI collaboration. Website: **[gitwave.work](https://gitwave.work)**
 
-**Status:** v1.1.0 Go migration candidate · [Release notes](https://github.com/Yangshifu1024/GitWave/releases) · [Product scope](./docs/pm/core/01-features.md) · [Engineering decisions](./docs/tech/README.md)
+**Status:** v1.1.0 Go migration candidate · [Release notes](https://github.com/Yangshifu1024/GitWave/releases)
 
 ### What's new in v1.1.0
 
@@ -23,7 +23,7 @@
 
 ### What's new in v0.12.x
 
-- **v0.12.2** — Choose an installed terminal or editor from a compact title bar menu. GitWave remembers each choice across restarts. Click the name to reopen the active repository or use the arrow to switch tools. [Supported tools](./docs/pm/features/F020-terminal-picker.md)
+- **v0.12.2** — Choose an installed terminal or editor from a compact title bar menu. GitWave remembers each choice across restarts. Click the name to reopen the active repository or use the arrow to switch tools.
 - **v0.12.1** — History and Changes now use Chinese labels in the Chinese interface. The title bar groups Fetch, Pull and Push beside Stash, and hovering over these buttons no longer interferes with clicks.
 - **v0.12.0** — Stage or unstage individual hunks and lines, search and compare commits, browse a file's history, and create a GitHub pull request from a reviewed draft.
 
@@ -31,7 +31,7 @@ History groups changed files by directory and can locate a search result in the 
 
 All seven AI actions offer a local preview of the system and user messages. The preview counts credential lines, email addresses and phone numbers masked across both messages. Choose **Send and generate** to use that text, including when a backup provider takes over, or generate directly with the same filters.
 
-GitWave masks recognized credential lines, common email addresses including plus tags, international numbers with a leading `+`, mainland Chinese mobile numbers, and formatted North American phone numbers. Other personal details, such as names and postal addresses, can still appear in the text. [Examples and coverage](./docs/pm/features/F019-ai-redaction-preview.md)
+GitWave masks recognized credential lines, common email addresses including plus tags, international numbers with a leading `+`, mainland Chinese mobile numbers, and formatted North American phone numbers. Other personal details, such as names and postal addresses, can still appear in the text.
 
 The PR description window can also publish a same-repository pull request on github.com using your authenticated GitHub CLI (`gh`). Push the current branch to `origin` first. Choose **Review GitHub PR**, verify the repository, head commit and base branch, then choose **Create on GitHub**. The window displays a link to the new PR.
 
@@ -50,11 +50,11 @@ Older releases are in the [release notes](https://github.com/Yangshifu1024/GitWa
 
 ![GitWave v0.11.0 window: the History workspace shows a full branch graph with ref badges, aligned SHA / author / time columns and commit search on the left, the selected commit's details and changed files on the right, and its diff below. A sidebar switches between History and Changes, lists branches, tags, stashes, worktrees, submodules and remotes, while the self-drawn title bar carries the app menu, workspace selector and sync actions.](./assets/gitwave-screenshot.png)
 
-The screenshot shows v0.11.0 with the Tide Workbench. Its design is documented in [Tide Workbench](./docs/design/09-workbench-redesign.md); the earlier history-first layout it replaces is documented in the [v0.10.3 specification](./docs/design/08-history-first.md).
+The screenshot shows the v0.11.0 Tide Workbench.
 
 ## Download
 
-Published versions are available at <https://gitwave.work> and on [GitHub Releases](https://github.com/Yangshifu1024/GitWave/releases/latest). For this Go migration candidate, see the [native build guide](docs/native-build.md).
+Published versions are available at <https://gitwave.work> and on [GitHub Releases](https://github.com/Yangshifu1024/GitWave/releases/latest). For this Go migration candidate, see [Development](#development).
 
 ## Features
 
@@ -73,9 +73,9 @@ Published versions are available at <https://gitwave.work> and on [GitHub Releas
 - **SSH key management** — generate / import keys, per-repo SSH configuration
 - **Platform UX** — a compact source-list sidebar, keyboard-resizable panes, a bottom operation-status bar, command palette, menu bar app mode, themes plus UI / monospace font family and size settings, one-click open of the active repo in the system file manager, a detected terminal, or a detected code editor (VS Code / Zed / VSCodium), Chinese / English interface with instant switching, and a self-drawn title bar that merges the app menu and the operation bar into a single row (traffic lights / window controls kept clear)
 
-History can search the active repository locally by SHA, author name or email, and commit message. Continue scanning to reach older matches, then select a result to locate it in the graph. [History search](./docs/tasks/feat-history-search/plan.md)
+History can search the active repository locally by SHA, author name or email, and commit message. Continue scanning to reach older matches, then select a result to locate it in the graph.
 
-History groups the selected commit’s changed files by directory. Select a file to read its diff. You can collapse its folder and keep reading the same diff. [Task plan](./docs/tasks/feat-history-file-tree/plan.md)
+History groups the selected commit’s changed files by directory. Select a file to read its diff. You can collapse its folder and keep reading the same diff.
 
 ## Tech stack
 
@@ -93,8 +93,10 @@ Install Go 1.27.3 or newer, Git 2.46 or newer, and Git LFS for the test suite. O
 | `make check` | Check Go formatting, run NSGo static checks and run tests |
 | `make build` | Build an installer for the current desktop platform |
 
-See the [native build guide](docs/native-build.md) for the Windows NSIS and macOS requirements.
+Run `go tool nsgo dev` from the repository root. Local installers are written to `dist/releases/`. Windows packaging requires NSIS and macOS packaging uses Apple's signing and disk image tools.
+
+For a native UI test, run NSGo from the workbench package, for example `go -C internal/workbench tool nsgo test -target linux -run '^TestNativeHistoryOpensCommitAndSwitchesFiles$'` in a Linux graphical session.
 
 ## CI and releases
 
-Branch pushes run Go checks and tests. Version tags build the three desktop targets, verify installer signatures and signed appcasts, and upload them to a GitHub draft. Package versions come from `nsgo.yaml`. See the [native build guide](docs/native-build.md) for signing credentials and the [release skill](.agents/skills/gitwave-release/SKILL.md) for release verification.
+Branch pushes run Go checks and tests. Version tags build the three desktop targets, verify installer signatures and signed appcasts, and upload them to a GitHub draft. Package versions come from `nsgo.yaml`. See the [release skill](.agents/skills/gitwave-release/SKILL.md) for release verification.

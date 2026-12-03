@@ -96,6 +96,8 @@ func (c *Client) Generate(ctx context.Context, config Configuration, keys KeyLoo
 			user = strings.ReplaceAll(user, entry.key, redaction)
 		}
 	}
+	// Review and every provider attempt share these exact redacted messages,
+	// so a retry cannot send content the user did not see in the preview.
 	preview := preparePreview(system, user)
 	if prompt.Review != nil {
 		if err := prompt.Review(ctx, preview); err != nil {

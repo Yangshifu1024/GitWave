@@ -1,6 +1,4 @@
--- F013: app-level global settings (first use: proxy configuration).
--- One row per setting key; the value is a JSON blob so new fields never
--- need another migration. See docs/pm/features/F013-system-proxy.md.
+-- Application-wide preferences are keyed JSON values, independent of the active workspace.
 
 CREATE TABLE app_settings (
     key TEXT PRIMARY KEY NOT NULL,

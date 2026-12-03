@@ -25,6 +25,8 @@ type Store struct {
 	path string
 }
 
+// Development sessions use a separate database so trying a build cannot
+// modify workspaces saved by the installed application.
 func PreviewPath() (string, error) {
 	return workspacePath("GitWave Preview")
 }

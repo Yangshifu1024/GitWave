@@ -1,5 +1,4 @@
--- F005: explicit tab ordering for repos.
--- See docs/pm/features/F005-repo-tab-drag-reorder.md.
+-- Persist repository order independently in each workspace.
 
 ALTER TABLE repos ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
 

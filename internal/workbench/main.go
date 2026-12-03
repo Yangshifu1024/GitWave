@@ -304,6 +304,8 @@ func (w *workbench) pick() {
 	})
 }
 
+// Each selected repository owns a cancellable read context. A late history or
+// diff result from the previous selection must never replace the current view.
 func (w *workbench) open(path string) {
 	w.closeRepository()
 	ctx, cancel := context.WithCancel(w.appCtx)

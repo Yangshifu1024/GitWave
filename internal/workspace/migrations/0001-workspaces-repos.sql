@@ -1,6 +1,4 @@
--- GitWave Sprint 1 schema: workspaces + repos.
--- See docs/pm/features/F001-workspace-crud.md and
--- docs/tech/decisions/0002 (Workspace as abstract, no FS entity).
+-- Workspaces group repositories by ID. Only repositories have filesystem paths.
 
 CREATE TABLE workspaces (
     id TEXT PRIMARY KEY NOT NULL,
