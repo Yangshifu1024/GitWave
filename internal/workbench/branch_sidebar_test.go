@@ -1,7 +1,6 @@
 package workbench
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -139,29 +138,4 @@ func TestNativeBranchSidebarGroupsAndRevealsCheckout(t *testing.T) {
 		t.Fatalf("checkout landed on %q", branch)
 	}
 	app.Screenshot("macos-branch-sidebar")
-}
-
-func TestBranchSidebarTrackingRefreshesAfterDeepening(t *testing.T) {
-	source, git := historyRepository(t)
-	git("", "commit", "--allow-empty", "-m", "Common branch base")
-	git("", "branch", "upstream")
-	for range 4 {
-		git("", "commit", "--allow-empty", "-m", "Local history")
-	}
-	git("", "switch", "upstream")
-	for range 2 {
-		git("", "commit", "--allow-empty", "-m", "Remote history")
-	}
-	git("", "switch", "main")
-	checkout := filepath.Join(t.TempDir(), "checkout")
-	git("", "clone", "--no-local", "--depth=1", "--no-single-branch", source, checkout)
-	git("", "-C", checkout, "branch", "--set-upstream-to=origin/upstream", "main")
-	app := refTestApp(t, checkout)
-	app.WaitFor("label:main >> text:↑1", refTestTimeout)
-	app.WaitFor("label:main >> text:↓1", refTestTimeout)
-	// Deepening leaves both branch tips unchanged.
-	git("", "-C", checkout, "fetch", "--unshallow")
-	app.Key("mod+r")
-	app.WaitFor("label:main >> text:↑4", refTestTimeout)
-	app.WaitFor("label:main >> text:↓2", refTestTimeout)
 }

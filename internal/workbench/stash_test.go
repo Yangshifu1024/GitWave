@@ -106,10 +106,10 @@ func TestNativeStashApplyConfirmsDirtyAndKeepsEntry(t *testing.T) {
 	app.WaitFor("id:stash-apply-dialog", timeout)
 	app.Press("id:stash-apply-dialog >> label:Continue")
 	app.WaitForGone("id:stash-apply-dialog", timeout)
-	app.WaitUntil(timeout, func() bool {
-		data, _ := os.ReadFile(stashed)
-		return string(data) == "stashed edit\n"
-	})
+	app.WaitFor("text:Stash applied", timeout)
+	if data, err := os.ReadFile(stashed); err != nil || string(data) != "stashed edit\n" {
+		t.Fatalf("apply did not restore stashed content: %q, %v", data, err)
+	}
 	app.WaitFor("id:stash-preview-dialog", timeout)
 	if got, err := os.ReadFile(independent); err != nil || string(got) != "independent edit\n" {
 		t.Fatalf("apply changed independent edit: %q, %v", got, err)

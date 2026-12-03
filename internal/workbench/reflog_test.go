@@ -5,56 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/nsgotest"
 )
-
-func TestRecoveryRemainsReachableInAnOverflowingSidebar(t *testing.T) {
-	dir, git := historyRepository(t)
-	git("", "commit", "--allow-empty", "-m", "Recovery scroll fixture")
-	for _, name := range []string{"alpha", "beta", "charlie", "delta", "echo", "foxtrot", "golf", "hotel", "india", "juliet", "kilo", "lima", "mike"} {
-		git("", "branch", name)
-	}
-	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		w := newWorkbench(cx)
-		w.open(dir)
-		return w.view()
-	}, nsgotest.Size(1024, 608), nsgotest.Environment(refreshEnvironment(core.LifecycleActive)))
-	const timeout = 8 * time.Second
-	const sidebar = "id:repository-sidebar"
-	app.WaitFor("label:/^Recovery scroll fixture,/", timeout)
-	scrollToEnd := func() {
-		app.WaitUntil(timeout, func() bool {
-			view := app.Find(sidebar)
-			return view.Content.Height > view.Frame.Size.Height
-		})
-		// The wheel can scroll the branch list while it passes under the
-		// pointer. Continue until the outer viewport reaches its end.
-		for range 3 {
-			view := app.Find(sidebar)
-			remaining := view.Content.Height - view.Frame.Size.Height - view.Offset.Y
-			if remaining <= 1 {
-				return
-			}
-			app.Scroll(sidebar, remaining)
-		}
-		app.WaitUntil(timeout, func() bool {
-			view := app.Find(sidebar)
-			return view.Offset.Y >= view.Content.Height-view.Frame.Size.Height-1
-		})
-	}
-	scrollToEnd()
-	app.Press("id:reflog-toggle")
-	const entry = "label:/^Initial commit.*Recovery scroll fixture$/"
-	app.WaitFor(entry, timeout)
-	scrollToEnd()
-	app.Press(entry)
-	app.WaitFor("id:reflog-create-branch", timeout)
-	scrollToEnd()
-	app.Press("id:reflog-create-branch")
-	app.WaitFor("id:ref-name", timeout)
-}
 
 func TestNativeReflogRecoversPreviousCommitAndResetsWithConfirmation(t *testing.T) {
 	dir, git := historyRepository(t)

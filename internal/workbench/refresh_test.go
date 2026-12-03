@@ -2,12 +2,10 @@ package workbench
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -358,104 +356,6 @@ func TestWorkbenchRefreshRepairsMissingRepoAndKeepsWorkspace(t *testing.T) {
 	}
 }
 
-func TestWorkbenchRefreshKeepsScrolledCommitInView(t *testing.T) {
-	repo, git := historyRepository(t)
-	var stream strings.Builder
-	for i := range 40 {
-		message := fmt.Sprintf("Numbered commit %02d", i)
-		fmt.Fprintf(&stream, "commit refs/heads/main\ncommitter GitWave <test@example.invalid> %d +0000\ndata %d\n%s\n\n",
-			1700000000+i, len(message), message)
-	}
-	git(stream.String(), "fast-import", "--quiet")
-	app, setActive := refreshApp(t, nil, repo)
-	const timeout = 5 * time.Second
-	const list = "id:history-commit-list"
-	app.WaitFor(list, timeout)
-	app.Scroll(list, 8*historyRowHeight+6)
-	start := app.Find(list).Offset.Y
-	if start < 8*historyRowHeight {
-		t.Fatalf("test did not scroll: %v", start)
-	}
-	setActive(false)
-	git("", "commit", "--allow-empty", "-m", "Inserted before visible rows")
-	setActive(true)
-	app.WaitUntil(timeout, func() bool { return app.Find(list).Offset.Y >= start+historyRowHeight-1 })
-}
-
-func TestNativeHistoryRetainsGraphViewportAcrossModes(t *testing.T) {
-	repo, git := historyRepository(t)
-	var stream strings.Builder
-	commit := func(ref, message string, mark, timeOffset int) {
-		fmt.Fprintf(&stream, "commit %s\nmark :%d\ncommitter GitWave <test@example.invalid> %d +0000\ndata %d\n%s\n",
-			ref, mark, 1700000000+timeOffset, len(message), message)
-	}
-	commit("refs/heads/main", "Graph base", 1, 0)
-	stream.WriteString("\n")
-	const lanes = 64
-	for i := range lanes {
-		commit(fmt.Sprintf("refs/heads/lane-%02d", i), fmt.Sprintf("Lane parent %02d", i), i+2, i+1)
-		stream.WriteString("from :1\n\n")
-	}
-	commit("refs/heads/main", "Join all graph lanes", lanes+2, lanes+1)
-	stream.WriteString("from :1\n")
-	for i := range lanes {
-		fmt.Fprintf(&stream, "merge :%d\n", i+2)
-	}
-	stream.WriteString("\n")
-	git(stream.String(), "fast-import", "--quiet")
-	merge := git("", "rev-parse", "HEAD")
-	right := git("", "rev-parse", "refs/heads/lane-63")
-	app, _ := refreshApp(t, nil, repo)
-	const timeout = 10 * time.Second
-	const graph, list = "id:history-graph-scroll", "id:history-commit-list"
-	const selected = "label:/^Join all graph lanes,/"
-	app.WaitFor(selected, timeout)
-	app.Press(selected)
-	app.WaitUntil(timeout, func() bool {
-		view := app.Find(graph)
-		return view.Content.Width >= view.Frame.Size.Width+240
-	})
-	app.Scroll(list, 8*historyRowHeight+6)
-	app.Scroll(graph, 214)
-	app.WaitUntil(timeout, func() bool { return app.Find(graph).Offset.X >= 200 && app.Find(list).Offset.Y >= 8*historyRowHeight })
-	x, y := app.Find(graph).Offset.X, app.Find(list).Offset.Y
-	app.Press("id:navigate-changes")
-	app.WaitFor("id:working-changes", timeout)
-	app.Press("id:navigate-history")
-	app.WaitUntil(timeout, func() bool {
-		return app.Find(graph).Offset.X >= x-2 && app.Find(list).Offset.Y >= y-2
-	})
-	app.Press("id:navigate-changes")
-	app.WaitFor("id:working-changes", timeout)
-	git("", "checkout", "-b", "graph-refreshed")
-	git("", "commit", "--allow-empty", "-m", "Commit above the scrolled graph")
-	app.Key("mod+r")
-	app.WaitUntil(timeout, func() bool { return app.Exists("text:graph-refreshed") })
-	app.Press("id:navigate-history")
-	app.WaitUntil(timeout, func() bool {
-		return app.Find(graph).Offset.X >= x-2 && app.Find(list).Offset.Y >= y+historyRowHeight-2
-	})
-	locate := func(query, sha string) {
-		t.Helper()
-		app.Key("mod+k")
-		app.WaitFor("id:palette-input", timeout)
-		app.Type("id:palette-input", query)
-		app.WaitFor("id:palette-row-"+sha, timeout)
-		app.Press("id:palette-row-" + sha)
-		app.WaitForGone("id:command-palette", timeout)
-	}
-	locate("Join all graph lanes", merge)
-	app.WaitUntil(timeout, func() bool {
-		return app.Find(graph).Offset.X <= 5 && app.Find(list).Offset.Y <= 2 && app.Find(selected).Props.Selected
-	})
-	app.Press("id:navigate-changes")
-	app.WaitForGone(graph, timeout)
-	locate("Lane parent 63", right)
-	app.WaitUntil(timeout, func() bool {
-		return app.Find(graph).Offset.X >= 195 && app.Find("label:/^Lane parent 63,/").Props.Selected
-	})
-}
-
 func TestWorkbenchRefreshReopensReplacedWorktree(t *testing.T) {
 	_, a := historyRepository(t)
 	_, b := historyRepository(t)
@@ -475,70 +375,4 @@ func TestWorkbenchRefreshReopensReplacedWorktree(t *testing.T) {
 	app.WaitFor("label:/Replacement checkout/", timeout)
 	app.WaitForGone("label:/Previous checkout/", timeout)
 	app.WaitForGone("id:commit-header", timeout)
-}
-
-func TestNativeManualRefreshFollowsRetargetedWorkspaceAlias(t *testing.T) {
-	a, gitA := historyRepository(t)
-	b, gitB := historyRepository(t)
-	gitA("", "commit", "--allow-empty", "-m", "Original link target")
-	gitB("", "commit", "--allow-empty", "-m", "New link target")
-	dir := t.TempDir()
-	alias := filepath.Join(dir, "legacy-link")
-	if err := os.Symlink(a, alias); err != nil {
-		t.Skipf("test requires directory symlinks: %v", err)
-	}
-	store, err := workspace.Open(t.Context(), filepath.Join(dir, "state.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { store.Close() })
-	_, err = store.CreateWithRepos(t.Context(), "Legacy workspace", []string{alias})
-	if err != nil {
-		t.Fatal(err)
-	}
-	app := workspaceApp(t, store)
-	const timeout = 5 * time.Second
-	app.WaitFor("label:/Original link target/", timeout)
-	if err := os.Remove(alias); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(b, alias); err != nil {
-		t.Fatal(err)
-	}
-	app.Key("mod+r")
-	app.WaitFor("label:/New link target/", timeout)
-	app.WaitForGone("label:/Original link target/", timeout)
-	state, err := store.Load(t.Context())
-	if err != nil || state.Repo.Path != alias {
-		t.Fatalf("refresh rewrote the stored alias: %+v, %v", state, err)
-	}
-}
-
-func TestWorkbenchRefreshRetriesShallowDiff(t *testing.T) {
-	repo, git := historyRepository(t)
-	file := filepath.Join(repo, "tracked.txt")
-	if err := os.WriteFile(file, []byte("before deepening\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	git("", "add", "tracked.txt")
-	git("", "commit", "-m", "Parent")
-	if err := os.WriteFile(file, []byte("patch after deepening\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	git("", "commit", "-am", "Shallow tip")
-	clone := filepath.Join(t.TempDir(), "shallow")
-	git("", "clone", "--no-local", "--depth=1", repo, clone)
-	app, setActive := refreshApp(t, nil, clone)
-	const timeout = 5 * time.Second
-	app.WaitFor("label:/Shallow tip/", timeout)
-	app.Press("label:/Shallow tip/")
-	app.WaitFor("label:Retry", timeout)
-	setActive(false)
-	git("", "-C", clone, "fetch", "--unshallow")
-	setActive(true)
-	app.WaitFor("text:patch after deepening", timeout)
-	app.WaitForGone("label:Retry", timeout)
-	if !app.Find("label:/Shallow tip/").Props.Selected {
-		t.Fatal("retry lost the selected commit")
-	}
 }

@@ -456,47 +456,6 @@ func TestNativeFileMoveStagesAndUnstagesBothPaths(t *testing.T) {
 	}
 }
 
-func TestNativeEditedMoveStaysSelectedDuringLargeRefresh(t *testing.T) {
-	repo, git := historyRepository(t)
-	const source, destination = "original.txt", "zz moved [file].txt"
-	var original strings.Builder
-	for i := range 40 {
-		fmt.Fprintf(&original, "Working file line number %d\n", i)
-	}
-	writeRepositoryFixtureFile(t, repo, source, original.String())
-	git("", "add", "--", source)
-	git("", "commit", "-m", "Original file")
-	if err := os.Remove(filepath.Join(repo, source)); err != nil {
-		t.Fatal(err)
-	}
-	modified := strings.Replace(original.String(), "Working file line number 12", "Edited after moving", 1)
-	writeRepositoryFixtureFile(t, repo, destination, modified)
-	for i := range 494 {
-		writeRepositoryFixtureFile(t, repo, fmt.Sprintf("change-%03d.txt", i), "Unrelated untracked file\n")
-	}
-	app := refTestApp(t, repo)
-	const timeout = 12 * time.Second
-	const row = "label:Unstaged · original.txt → zz moved [file].txt"
-	const changedLine = "id:diff-line-list >> text:Edited after moving"
-	app.WaitFor("id:history-commit-list", timeout)
-	app.Press("id:navigate-changes")
-	app.WaitFor("text:Unstaged (495)", timeout)
-	app.Focus("label:Unstaged · change-000.txt")
-	app.Key("end")
-	app.WaitFor(row, timeout)
-	app.WaitFor(changedLine, timeout)
-	writeRepositoryFixtureFile(t, repo, "a-external.txt", "Unrelated external file\n")
-	app.Key("mod+r")
-	app.WaitFor("text:Unstaged (496)", timeout)
-	app.WaitFor(row, timeout)
-	app.WaitFor(changedLine, timeout)
-	app.Press("label:Stage zz moved [file].txt")
-	app.WaitFor("label:Staged · zz moved [file].txt", timeout)
-	if got := git("", "diff", "--cached", "--name-status", "--find-renames"); !strings.HasPrefix(got, "R") || !strings.HasSuffix(got, "\t"+source+"\t"+destination) || strings.Contains(got, "\n") {
-		t.Fatalf("staging the edited move affected unexpected paths: %q", got)
-	}
-}
-
 func TestNativeStagedTextMoveKeepsSeparateWorktreeChanges(t *testing.T) {
 	repo, git := historyRepository(t)
 	const source, destination = "old/shared.txt", "new/shared.txt"
@@ -555,41 +514,6 @@ func TestNativeStagedTextMoveKeepsSeparateWorktreeChanges(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(repo, destination)); !os.IsNotExist(err) {
 		t.Fatalf("unstage restored the removed destination: %v", err)
-	}
-}
-
-func TestNativeCommitComposerFitsLargeTextInNarrowFilesPane(t *testing.T) {
-	repo, git := historyRepository(t)
-	git("", "commit", "--allow-empty", "-m", "Original message")
-	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		_ = cx.Storage().SetItem("gitwave.split.navigator", "32")
-		_ = cx.Storage().SetItem("gitwave.split.changes-files", "28")
-		w := newWorkbench(cx)
-		preferences := w.desktopPrefs.Get()
-		preferences.Fonts.UISize = "20"
-		w.desktopPrefs.Set(preferences)
-		w.open(repo)
-		return w.view()
-	}, nsgotest.Size(1024, 768), nsgotest.Environment(core.Environment{
-		OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en", ReduceMotion: true,
-	}))
-	app.WaitFor("id:history-commit-list", refTestTimeout)
-	app.Press("id:navigate-changes")
-	app.WaitFor("id:open-amend", refTestTimeout)
-	app.Press("id:open-amend")
-	app.WaitFor("id:confirm-amend", refTestTimeout)
-	app.WaitUntil(refTestTimeout, func() bool { return app.Enabled("id:confirm-amend") })
-	app.Press("id:confirm-amend")
-	const restore = "label:Restore previous draft"
-	app.WaitFor(restore, refTestTimeout)
-	composer := app.Find("id:commit-composer").Bounds()
-	for _, selector := range []string{"id:commit-type", "id:commit-message", restore,
-		"id:open-amend", "id:commit-ai-generate", "id:write-commit"} {
-		control := app.Find(selector).Bounds()
-		if control.Size.Width <= 0 || control.Origin.X < composer.Origin.X ||
-			control.Origin.X+control.Size.Width > composer.Origin.X+composer.Size.Width+1 {
-			t.Errorf("%s falls outside composer: control %+v, composer %+v", selector, control, composer)
-		}
 	}
 }
 

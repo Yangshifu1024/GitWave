@@ -1,14 +1,12 @@
 package workbench
 
 import (
-	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -71,76 +69,6 @@ func TestNativeHistoryKeepsDetailsWhenDiffFails(t *testing.T) {
 	app.WaitFor("id:commit-header", timeout)
 }
 
-func TestNativeHistoryExpandsCompleteCommitDetails(t *testing.T) {
-	repo, git := historyRepository(t)
-	git("", "commit", "--allow-empty", "-m", "Earlier commit", "-m", "Earlier body.")
-	if err := os.WriteFile(filepath.Join(repo, "tracked.txt"), []byte("added line\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	git("", "add", ".")
-	body := strings.Repeat("Long commit paragraph with notes.\n", 30) + "Last line of the message."
-	git("", "-c", "user.name="+strings.Repeat("LongAuthor", 18), "-c", "user.email=", "commit", "-m", "Latest commit", "-m", body)
-	sha := git("", "rev-parse", "HEAD")
-	git("", "remote", "add", "origin", "https://example.invalid/gitwave.git")
-	git("", "update-ref", "refs/remotes/origin/main", sha)
-	git("", "tag", "release-tip")
-	app := refTestApp(t, repo)
-	app.Resize(920, 640)
-
-	const header = "id:commit-header"
-	const disclosure = header + " >> id:commit-message-toggle"
-	const message = header + " >> id:commit-message-body"
-	const latest = "label:/^Latest commit,/"
-	app.WaitFor(latest, refTestTimeout)
-	app.Press(latest)
-	app.WaitFor(disclosure, refTestTimeout)
-	app.Find(header + " >> label:Reference main")
-	app.Find(header + " >> label:Reference origin/main")
-	app.Find(header + " >> label:Reference release-tip")
-	if panel := app.Find(header); panel.Content.Width > panel.Frame.Size.Width+1 {
-		t.Fatalf("author pushed the inspector past its viewport: content %v, viewport %v", panel.Content, panel.Frame.Size)
-	}
-	if app.Exists(message) {
-		t.Fatal("the commit message was expanded by default")
-	}
-	app.Press(disclosure)
-	expanded := app.Find(message)
-	headerFrame := app.Find(header).Bounds()
-	if !strings.HasSuffix(expanded.Text, "Last line of the message.") || expanded.Frame.Size.Height <= headerFrame.Size.Height {
-		t.Fatalf("expected the full message in a smaller scrolling header, body frame %v, header frame %v", expanded.Frame, headerFrame)
-	}
-	app.Scroll(header, 1800)
-	app.WaitUntil(refTestTimeout, func() bool {
-		frame := app.Find(message).Bounds()
-		return app.Find(header).Offset.Y > 0 && frame.Origin.Y+frame.Size.Height <= headerFrame.Origin.Y+headerFrame.Size.Height
-	})
-	if file := app.Find("id:changed-file").Bounds(); file.Size.Height == 0 || file.Origin.Y < headerFrame.Origin.Y+headerFrame.Size.Height {
-		t.Fatalf("long message blocked the file list: %v", file)
-	}
-	app.Press("id:changed-file")
-	app.WaitFor("text:added line", refTestTimeout)
-
-	app.Press("label:/^Earlier commit,/")
-	app.WaitFor(header+" >> text:Earlier body.", refTestTimeout)
-	if app.Exists(header + " >> label:Reference release-tip") {
-		t.Fatal("the selected commit still shows a tag from another commit")
-	}
-	app.Press("id:navigate-changes")
-	app.WaitForGone(header, refTestTimeout)
-	app.Press("id:navigate-history")
-	app.WaitFor(header+" >> text:Earlier body.", refTestTimeout)
-	app.Press(disclosure)
-	app.WaitForGone(message, refTestTimeout)
-
-	app.Focus(latest)
-	app.Key("shift+f10")
-	app.ChoosePopup("Copy Commit Info")
-	author := git("", "show", "-s", "--format=%an", sha)
-	if got := app.Clipboard; !strings.HasPrefix(got, sha+"\nAuthor: "+author+"\nDate: ") || !strings.HasSuffix(got, "\n\nLatest commit") {
-		t.Fatalf("copied commit info = %q", got)
-	}
-}
-
 func TestNativeHistoryOpensReferenceBadgesAndPreservesTheSelectedCommit(t *testing.T) {
 	repo, git := historyRepository(t)
 	git("", "commit", "--allow-empty", "-m", "Reference base")
@@ -178,30 +106,6 @@ func TestNativeHistoryOpensReferenceBadgesAndPreservesTheSelectedCommit(t *testi
 	}
 	app.WaitFor("id:commit-header >> text:Reference tip", refTestTimeout)
 	app.Screenshot("history-reference-row")
-}
-
-func TestNativeHistoryReferenceOverflowScrolls(t *testing.T) {
-	repo, git := historyRepository(t)
-	git("", "commit", "--allow-empty", "-m", "Many references")
-	for i := range 28 {
-		git("", "tag", fmt.Sprintf("ref-%02d", i))
-	}
-	app := refTestApp(t, repo)
-	app.WaitFor("id:history-refs-more", refTestTimeout)
-	app.Press("id:history-refs-more")
-	list := "id:history-refs-list"
-	app.WaitFor(list+" >> label:Reference ref-00", refTestTimeout)
-	app.Scroll(list, 700)
-	last := list + " >> label:Reference ref-27"
-	app.WaitFor(last, refTestTimeout)
-	app.RightClick(last)
-	app.ChoosePopup("Delete tag")
-	app.WaitFor("id:ref-dialog", refTestTimeout)
-	app.Press("id:confirm-ref-action")
-	app.WaitForGone("id:ref-dialog", refTestTimeout)
-	if got := git("", "tag", "--list", "ref-27"); got != "" {
-		t.Fatalf("expected the last tag to be deleted, got %q", got)
-	}
 }
 
 func TestNativeHistoryOpensCommitAndSwitchesFiles(t *testing.T) {

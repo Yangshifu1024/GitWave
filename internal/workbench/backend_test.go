@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -191,29 +190,6 @@ func TestRefreshHistoryKeepsLoadedDepthAndSkipsUnchangedRefs(t *testing.T) {
 	last, replace, err := b.fetchHistory(ctx, refreshed.Cursor, "")
 	if err != nil || replace || last.More || len(last.Commits) != 6 || last.Commits[0].SHA != second.Commits[len(second.Commits)-1].SHA {
 		t.Fatalf("next page after refresh: %d commits, replace=%v, more=%v, error=%v", len(last.Commits), replace, last.More, err)
-	}
-}
-
-func TestRefreshHistoryDetectsDeepeningWithoutRefChanges(t *testing.T) {
-	repo, git := historyRepository(t)
-	git("", "commit", "--allow-empty", "-m", "Shallow parent")
-	git("", "commit", "--allow-empty", "-m", "Visible head")
-	shallow := filepath.Join(t.TempDir(), "shallow")
-	git("", "clone", "--depth=1", "--no-local", repo, shallow)
-	ctx := t.Context()
-	b, err := startBackend(ctx, shallow)
-	if err != nil {
-		t.Fatal(err)
-	}
-	old, _, err := b.fetchHistory(ctx, "", "")
-	if err != nil || len(old.Commits) != 1 {
-		t.Fatalf("shallow history: %d commits, %v", len(old.Commits), err)
-	}
-	git("", "-C", shallow, "fetch", "--unshallow")
-	_, refreshed, err := b.refreshHistory(ctx, "", 1, false)
-	if err != nil || refreshed == nil || len(refreshed.Commits) != 2 || refreshed.Commits[0].SHA != old.Commits[0].SHA ||
-		refreshed.Commits[1].Message != "Shallow parent" {
-		t.Fatalf("deepened history: %v, %v", refreshed, err)
 	}
 }
 

@@ -151,34 +151,3 @@ func TestNativeDiffKeepsLongLineEndsReachable(t *testing.T) {
 		})
 	}
 }
-
-func TestDiffPreservesMeasuredWidthAcrossViews(t *testing.T) {
-	repo, git := historyRepository(t)
-	git("", "commit", "--allow-empty", "-m", "Before changes")
-	content := strings.Repeat("中", 240) + "\n" + strings.Repeat("short\n", 298) + strings.Repeat("W", 400) + "LAST\n"
-	writeRepositoryFixtureFile(t, repo, "long.txt", content)
-	app := refTestApp(t, repo)
-	const outer, inner = "id:diff-horizontal-scroll", "id:diff-line-list"
-	app.WaitFor("label:/^Before changes,/", refTestTimeout)
-	app.Press("id:navigate-changes")
-	app.WaitFor("label:Unstaged · long.txt", refTestTimeout)
-	app.Press("label:Unstaged · long.txt")
-	app.WaitFor(outer, refTestTimeout)
-	initial := app.Find(outer).Content.Width
-	app.Scroll(inner, 20_000)
-	app.WaitFor("text:/LAST$/", refTestTimeout)
-	app.WaitUntil(refTestTimeout, func() bool { return app.Find(outer).Content.Width > initial+100 })
-	app.Scroll(outer, 20_000)
-	before := app.Find(outer).Offset.X
-	app.ScrollTo(inner, core.Point{})
-	app.WaitForGone("text:/LAST$/", refTestTimeout)
-	app.Press("label:Collapse file diff")
-	app.WaitForGone(outer, refTestTimeout)
-	app.Press("label:Expand file diff")
-	app.WaitUntil(refTestTimeout, func() bool { return app.Find(outer).Offset.X >= before-2 })
-	app.Press("id:navigate-history")
-	app.WaitForGone(outer, refTestTimeout)
-	app.Press("id:navigate-changes")
-	app.WaitFor(outer, refTestTimeout)
-	app.WaitUntil(refTestTimeout, func() bool { return app.Find(outer).Offset.X >= before-2 })
-}

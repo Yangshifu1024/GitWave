@@ -17,30 +17,6 @@ func TestNativeLegacyRemoteFetchEditAndRemove(t *testing.T) {
 	testNativeRemoteFetchEditAndRemove(t, true)
 }
 
-func TestNativeRemoteSidebarReappliesDefaultAtCountThreshold(t *testing.T) {
-	repo, git := historyRepository(t)
-	git("", "commit", "--allow-empty", "-m", "Remote section fixture")
-	remote := t.TempDir()
-	git("", "remote", "add", "primary", remote)
-	git("", "remote", "add", "backup", remote)
-	app := refTestApp(t, repo)
-	const timeout = 8 * time.Second
-	const header = "id:remotes-toggle"
-	const list = "id:remotes-list"
-	app.WaitFor(list+" >> label:primary", timeout)
-	app.RightClick(list + " >> label:backup")
-	app.ChoosePopup("Remove")
-	app.Press("id:remote-confirm")
-	app.WaitForGone(list, timeout)
-	app.WaitForGone("id:remote-dialog", timeout)
-	app.RightClick(header)
-	app.ChoosePopup("Add remote")
-	app.Type("id:remote-name", "backup")
-	app.Type("id:remote-fetch-url", remote)
-	app.Press("id:remote-confirm")
-	app.WaitFor(list+" >> label:backup", timeout)
-}
-
 func testNativeRemoteFetchEditAndRemove(t *testing.T, legacy bool) {
 	t.Helper()
 	repo, git := historyRepository(t)

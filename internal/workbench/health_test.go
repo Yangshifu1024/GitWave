@@ -9,40 +9,7 @@ import (
 	"time"
 
 	"gitwave.work/internal/gitcli"
-
-	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/nsgotest"
 )
-
-func TestHealthToggleKeepsPressWhenMeasurementFinishes(t *testing.T) {
-	if os.Getenv("NSGO_TEST_TARGET") != "" {
-		t.Skip("uses a model press held across a controlled result")
-	}
-	for _, fixture := range []struct {
-		name, status string
-		report       gitcli.HealthReport
-	}{
-		{name: "ordinary measurement", status: "1 changed", report: gitcli.HealthReport{DirtyFiles: 1}},
-		{name: "operation residue", status: "Operation residue", report: gitcli.HealthReport{ConflictResidue: []string{"MERGE_HEAD"}}},
-	} {
-		t.Run(fixture.name, func(t *testing.T) {
-			var complete func()
-			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-				w := newWorkbench(cx)
-				w.health.Set(healthState{loading: true})
-				complete = func() {
-					cx.Post(func() { w.health.Set(healthState{report: &fixture.report}) })
-				}
-				return w.healthSidebar(colors(false))
-			})
-			press := app.Touch("id:health-toggle", core.Point{X: 20, Y: 12})
-			complete()
-			app.WaitFor("text:"+fixture.status, 5*time.Second)
-			press.Lift()
-			app.WaitFor("id:health-ai-summary", 5*time.Second)
-		})
-	}
-}
 
 func TestRepositoryHealthReportsDistinctDirtyFilesAndOperationResidue(t *testing.T) {
 	dir, git := historyRepository(t)

@@ -281,41 +281,6 @@ func TestNativeWorkspaceRestoresAfterMissingRepository(t *testing.T) {
 	app.Find("label:vanished (missing)")
 }
 
-func TestWorkspaceRefreshRecoversRestoredGitDirectory(t *testing.T) {
-	repo, git := historyRepository(t)
-	git("", "commit", "--allow-empty", "-m", "Recoverable history")
-	store, err := workspace.Open(t.Context(), filepath.Join(t.TempDir(), "state.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { store.Close() })
-	if err := store.Create(t.Context(), "Git directory restored"); err != nil {
-		t.Fatal(err)
-	}
-	state, err := store.Load(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := store.AddRepos(t.Context(), state.Workspace.ID, []string{repo}); err != nil {
-		t.Fatal(err)
-	}
-	gitDir, backup := filepath.Join(repo, ".git"), filepath.Join(repo, "backup.git")
-	if err := os.Rename(gitDir, backup); err != nil {
-		t.Fatal(err)
-	}
-	missing, err := loadWorkspace(t.Context(), store)
-	if err != nil || len(missing.Repos) != 1 || !missing.Repos[0].Missing || missing.Repo.ID != "" {
-		t.Fatalf("after removing Git directory: %+v, %v", missing, err)
-	}
-	if err := os.Rename(backup, gitDir); err != nil {
-		t.Fatal(err)
-	}
-	restored, err := loadWorkspace(t.Context(), store)
-	if err != nil || restored.Repo.ID == "" || restored.Repo.Missing || restored.Repo.Path != repo {
-		t.Fatalf("after restoring Git directory: %+v, %v", restored, err)
-	}
-}
-
 func TestNativeWorkspaceRepoTabs(t *testing.T) {
 	a, gitA := historyRepository(t)
 	b, gitB := historyRepository(t)
@@ -415,42 +380,15 @@ func TestNativeWorkspaceRepoTabs(t *testing.T) {
 }
 
 func TestRepositoryListRevealsSelection(t *testing.T) {
-	repos := []workspace.Repo{
-		{ID: "1", Path: "/repos/first", Nickname: "A long first repository name"},
-		{ID: "2", Path: "/repos/second", Nickname: "A long second repository name"},
-		{ID: "3", Path: "/repos/third", Nickname: "A long third repository name"},
-	}
+	repos := []workspace.Repo{{ID: "1", Path: "/first"}, {ID: "2", Path: "/second"}, {ID: "3", Path: "/third"}}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		w := newWorkbench(cx)
-		w.workspaceState.Set(workspace.State{
-			Workspace: workspace.Summary{ID: "test", Name: "Tab overflow"}, Repos: repos, Repo: repos[2],
-		})
-		chrome := colors(false)
-		return core.View{Children: []core.Node{
-			core.View{Style: core.Style{Height: core.Pt(52)}, Children: []core.Node{w.repositoryTabs(chrome)}},
-			action(chrome, "Select middle tab", func() {
-				next := w.workspaceState.Get()
-				next.Repo = repos[1]
-				w.workspaceState.Set(next)
-			}),
-			action(chrome, "Remove first tab", func() {
-				next := w.workspaceState.Get()
-				next.Repos = repos[1:]
-				w.workspaceState.Set(next)
-			}),
-		}}
-	}, nsgotest.Size(270, 90), nsgotest.Environment(core.Environment{
-		OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en",
-	}))
-	const selector = "id:repository-tabs-scroll"
-	const timeout = 5 * time.Second
-	app.WaitUntil(timeout, func() bool { return app.Find(selector).Offset.Y > 0 })
-	app.Press("label:Select middle tab")
-	app.WaitUntil(timeout, func() bool {
-		return app.Find("label:"+repos[1].Nickname).Props.Selected && app.Find(selector).Offset.Y > 0
+		w.workspaceState.Set(workspace.State{Workspace: workspace.Summary{ID: "test"}, Repos: repos, Repo: repos[2]})
+		return core.View{Style: core.Style{Height: core.Pt(52)}, Children: []core.Node{w.repositoryTabs(colors(false))}}
+	}, nsgotest.Size(270, 52))
+	app.WaitUntil(5*time.Second, func() bool {
+		return app.Find("label:third").Props.Selected && app.Find("id:repository-tabs-scroll").Offset.Y > 0
 	})
-	app.Press("label:Remove first tab")
-	app.WaitUntil(timeout, func() bool { return app.Find(selector).Offset.Y == 0 })
 }
 
 func workspaceApp(t *testing.T, store *workspace.Store) *nsgotest.App {

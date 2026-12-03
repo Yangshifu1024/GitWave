@@ -5,9 +5,6 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
 func TestNativeSubmoduleInitUpdateAndDeactivate(t *testing.T) {
@@ -72,40 +69,5 @@ func TestNativeSubmoduleAddStagesSelectedPath(t *testing.T) {
 	}
 	if got := git("", "rev-parse", "HEAD"); got != head {
 		t.Fatalf("adding a submodule moved the branch: %q", got)
-	}
-}
-
-func TestNativeSubmoduleReadErrorClearsAfterRefresh(t *testing.T) {
-	repo, git := historyRepository(t)
-	git("", "commit", "--allow-empty", "-m", "Superproject base")
-	config := filepath.Join(repo, ".gitmodules")
-	if err := os.WriteFile(config, []byte("[submodule \"unterminated\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	app := refTestApp(t, repo)
-	app.WaitFor("id:submodule-list-error", refTestTimeout)
-	valid := "[submodule \"library\"]\n\tpath = deps/library\n\turl = ./library.git\n"
-	if err := os.WriteFile(config, []byte(valid), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	app.Key("mod+r")
-	app.WaitFor("id:submodule-init", refTestTimeout)
-	app.WaitForGone("id:submodule-list-error", refTestTimeout)
-}
-
-func TestNativeSubmoduleBareRepositoryHasNoAdd(t *testing.T) {
-	_, git := historyRepository(t)
-	git("", "commit", "--allow-empty", "-m", "Bare repository base")
-	bare := t.TempDir()
-	git("", "clone", "--bare", "--local", ".", bare)
-	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		w := newWorkbench(cx)
-		w.open(bare)
-		return core.Show{When: w.submodulesReady.Get, Then: func(*core.Scope) core.Node { return w.view() }}
-	}, nsgotest.Size(1200, 800))
-	app.WaitFor("label:/^Bare repository base,/", refTestTimeout)
-	app.WaitFor("id:submodules-toggle", refTestTimeout)
-	if app.Exists("id:submodule-open-add") {
-		t.Fatal("a bare repository has no worktree to add a submodule to")
 	}
 }

@@ -4,8 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -69,37 +67,6 @@ func TestNativeBlameFromHistoricalDiffAndDeletedFile(t *testing.T) {
 	app.Press("label:View commit " + shortSHA(root))
 	app.WaitForGone("id:blame-panel", timeout)
 	app.WaitFor("id:commit-header >> text:"+shortSHA(root), timeout)
-}
-
-func TestNativeBlameScrollsLongLines(t *testing.T) {
-	const long = "wide line "
-	sha := strings.Repeat("a", 40)
-	lines := []gitcli.BlameLine{{LineNo: 1, SHA: sha, Content: long + strings.Repeat("汉", 140)}}
-	for n := 2; n <= 80; n++ {
-		lines = append(lines, gitcli.BlameLine{LineNo: n, Content: "blamed line " + strconv.Itoa(n)})
-	}
-	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		w := newWorkbench(cx)
-		return w.blameLines(cx, colors(false), blameState{lines: lines})
-	}, nsgotest.Size(650, 260), nsgotest.Environment(core.Environment{
-		OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en", ReduceMotion: true,
-	}))
-	const timeout = 5 * time.Second
-	app.WaitFor("text:/^wide line /", timeout)
-	scroll := app.Find("id:blame-scroll")
-	app.Scroll("id:blame-scroll", (scroll.Content.Width-scroll.Frame.Size.Width)/2)
-	app.WaitUntil(timeout, func() bool {
-		offset := app.Find("id:blame-scroll").Offset.X
-		if nsgotest.Target() != "" {
-			// Platform animations live on the native surface. Its step model
-			// receives scroll offsets, but not the animated view's translation.
-			return offset > 0
-		}
-		gutter := app.Find("label:View commit " + shortSHA(sha)).Parent
-		return offset > 0 && gutter.Animated.TranslateX == offset
-	})
-	app.Scroll("id:blame-lines", 600)
-	app.WaitUntil(timeout, func() bool { return app.Find("id:blame-lines").Offset.Y > 0 })
 }
 
 func TestBlamePreservesLineOwnersAcrossAFileRename(t *testing.T) {

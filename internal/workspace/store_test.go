@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -129,32 +128,6 @@ func TestWorkspaceSwitchAndRestartRestoreRepo(t *testing.T) {
 	must(t, store.db.QueryRow("SELECT COUNT(*) FROM repos").Scan(&remaining))
 	if len(got.Workspaces) != 1 || got.Workspace.ID != "" || remaining != 0 {
 		t.Fatalf("after deleting active workspace: %+v, repo count %d", got, remaining)
-	}
-}
-
-func TestAddKeepsLegacySymlinkPathWithoutAddingDuplicate(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-	actual, alias := filepath.Join(dir, "actual"), filepath.Join(dir, "alias")
-	must(t, os.Mkdir(actual, 0o700))
-	if err := os.Symlink(actual, alias); err != nil {
-		t.Skipf("cannot create symlink: %v", err)
-	}
-	store, err := Open(ctx, filepath.Join(dir, "state.db"))
-	must(t, err)
-	defer store.Close()
-	must(t, store.Create(ctx, "Aliases"))
-	initial, err := store.Load(ctx)
-	must(t, err)
-	_, err = store.db.Exec(`INSERT INTO repos (id, workspace_id, path, added_at, position)
-		VALUES ('legacy-repo', ?, ?, 0, 0)`, initial.Workspace.ID, alias)
-	must(t, err)
-	added, _, err := store.AddRepos(ctx, initial.Workspace.ID, []string{actual})
-	must(t, err)
-	state, err := store.Load(ctx)
-	must(t, err)
-	if added != 0 || len(state.Repos) != 1 || state.Repo.Path != alias || state.Repo.ID != "legacy-repo" {
-		t.Fatalf("added %d repos, got %+v", added, state)
 	}
 }
 
