@@ -20,6 +20,11 @@ func TestNativeSubmoduleInitUpdateAndDeactivate(t *testing.T) {
 
 	app := refTestApp(t, repo)
 	const timeout = 12 * time.Second
+	app.WaitUntil(timeout, func() bool { return len(app.QueryMounted("id:submodule-open-add")) == 1 })
+	if app.Exists("id:submodule-row") {
+		t.Fatal("submodules should start collapsed")
+	}
+	app.Press("id:submodules-toggle")
 	app.WaitFor("id:submodule-row", timeout)
 	app.WaitFor("id:submodule-init", timeout)
 	app.Press("id:submodule-init")
@@ -54,15 +59,26 @@ func TestNativeSubmoduleAddStagesSelectedPath(t *testing.T) {
 
 	app := refTestApp(t, repo)
 	const timeout = 12 * time.Second
-	const firstAdd = "id:submodules-toggle >> id:submodule-open-add"
-	app.WaitFor(firstAdd, timeout)
-	app.WaitUntil(timeout, func() bool { return app.Enabled(firstAdd) })
+	const firstAdd = "id:submodules-header >> id:submodule-open-add"
+	app.WaitUntil(timeout, func() bool {
+		return len(app.QueryMounted(firstAdd)) == 1 && !app.FindMounted(firstAdd).Props.Disabled
+	})
+	if app.FindMounted(firstAdd).Style.Opacity != 0 {
+		t.Fatal("add button should be hidden until the submodule header is hovered")
+	}
+	app.Hover("id:submodules-toggle")
+	app.WaitUntil(timeout, func() bool { return app.FindMounted(firstAdd).Style.Opacity == 1 })
+	app.Hover(firstAdd)
+	app.HoverOut()
+	app.WaitUntil(timeout, func() bool { return app.FindMounted(firstAdd).Style.Opacity == 0 })
+	app.Hover("id:submodules-toggle")
 	app.Press(firstAdd)
 	app.WaitFor("id:submodule-add-form", timeout)
 	app.Type("id:submodule-url", source)
 	app.Type("id:submodule-path", "deps/module")
 	app.Press("id:submodule-add")
 	app.WaitForGone("id:submodule-add-form", timeout)
+	app.Press("id:submodules-toggle")
 	app.WaitFor("id:submodule-deinit", timeout)
 	if staged := git("", "diff", "--cached", "--name-only"); staged != ".gitmodules\ndeps/module" {
 		t.Fatalf("unexpected staged paths: %q", staged)

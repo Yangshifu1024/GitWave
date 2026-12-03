@@ -37,7 +37,7 @@ type submoduleForm struct {
 func newSubmoduleUI(cx *core.Scope) submoduleUI {
 	return submoduleUI{
 		submodules:         core.NewSignalFunc(cx, []gitcli.SubmoduleInfo(nil), nil),
-		submodulesOpen:     core.NewSignal(cx, true),
+		submodulesOpen:     core.NewSignal(cx, false),
 		submodulesReady:    core.NewSignal(cx, false),
 		submoduleError:     core.NewSignal(cx, ""),
 		submoduleListError: core.NewSignal(cx, ""),
@@ -56,7 +56,7 @@ func (w *workbench) clearSubmodules() {
 	}
 	w.submoduleReadID++
 	w.submodules.Set(nil)
-	w.submodulesOpen.Set(true)
+	w.submodulesOpen.Set(false)
 	w.submodulesReady.Set(false)
 	w.submoduleError.Set("")
 	w.submoduleListError.Set("")
@@ -90,9 +90,6 @@ func (w *workbench) loadSubmodules() {
 			}
 			w.submoduleListError.Set("")
 			if !slices.Equal(items, w.submodules.Get()) {
-				if len(items) == 0 {
-					w.submodulesOpen.Set(true)
-				}
 				w.submodules.Set(items)
 			}
 		})
