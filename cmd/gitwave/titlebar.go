@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"gitwave.work/internal/externaltools"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -72,10 +73,11 @@ func (w *workbench) titleBar(cx *core.Scope, chrome palette) core.Node {
 		return width
 	}
 	menu := func(label string, items func() []core.MenuItem) core.Node {
-		return core.View{
+		trigger := new(core.Ref)
+		return core.View{Ref: trigger,
 			Role: core.RoleButton, Label: label,
 			Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
-			OnPress: func(e core.PressEvent) { w.cx.PopupMenu(items(), e.PagePosition, nil) },
+			OnPress: func(e core.PressEvent) { w.cx.PopupMenu(items(), menuAnchor(trigger, e.PagePosition), nil) },
 			Style: core.Style{Height: core.Pt(28), AlignItems: core.AlignCenter,
 				JustifyContent: core.JustifyCenter, CornerRadius: 6, Padding: core.Edges{Left: 8, Right: 8},
 				Hover:        &core.Style{Background: chrome.elevated},
@@ -110,7 +112,7 @@ func (w *workbench) titleBar(cx *core.Scope, chrome palette) core.Node {
 			return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
 				menu(w.tr("File", "文件"), func() []core.MenuItem {
 					return []core.MenuItem{
-						{Label: w.tr("Settings", "设置"), OnSelect: w.openRefreshSettings},
+						{Label: w.tr("Settings", "设置"), Shortcut: "mod+,", OnSelect: w.openRefreshSettings},
 						{Label: w.tr("About", "关于"), OnSelect: w.openAbout},
 						{Label: w.tr("Check for Updates", "检查更新"), OnSelect: w.checkUpdatesFromMenu},
 						{Separator: true}, {Label: w.tr("Exit", "退出"), OnSelect: w.requestExit},
@@ -162,29 +164,45 @@ func (w *workbench) titleBar(cx *core.Scope, chrome palette) core.Node {
 	}
 }
 
+func menuAnchor(trigger *core.Ref, fallback core.Point) core.Point {
+	if bounds, ok := trigger.Bounds(); ok {
+		return core.Point{X: bounds.Origin.X, Y: bounds.Origin.Y + bounds.Size.Height + 6}
+	}
+	return fallback
+}
+
 func (w *workbench) workspaceSelector(chrome palette) core.Node {
 	label := w.tr("Workspaces", "工作区")
-	return core.View{
+	trigger := new(core.Ref)
+	return core.View{Ref: trigger,
 		Role: core.RoleButton, Label: label, TestID: "workspace-selector",
 		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
 		OnPress: func(e core.PressEvent) {
-			w.cx.PopupMenu(w.workspaceMenu(), e.PagePosition, nil)
+			w.cx.PopupMenu(w.workspaceMenu(), menuAnchor(trigger, e.PagePosition), nil)
 		},
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(28), FlexShrink: 1, MinWidth: core.Pt(0),
-			Padding: core.Edges{Left: 10, Right: 10}, Gap: 6, CornerRadius: 6, BorderWidth: 1,
-			BorderColor: chrome.border, Hover: &core.Style{Background: chrome.elevated},
-			FocusVisible: &core.Style{OutlineWidth: 1, OutlineColor: chrome.accent}},
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(44), FlexShrink: 0, MinWidth: core.Pt(0),
+			Padding: core.Edges{Left: 6, Right: 6}, Gap: 8, CornerRadius: 6, FocusVisible: &core.Style{OutlineWidth: 1, OutlineColor: chrome.accent}, Hover: &core.Style{Background: chrome.hover}},
 		Children: []core.Node{
-			core.Icon{SVG: lucide.FolderGit2(), Style: core.Style{Color: chrome.muted, FontSize: 14}},
-			core.Text{MaxLines: 1, Style: core.Style{FontSize: chrome.uiSize(12), Color: chrome.muted, MaxWidth: core.Pt(180),
-				FlexShrink: 1, MinWidth: core.Pt(0)},
-				ContentFunc: func() string {
+			core.View{Style: core.Style{Width: core.Pt(29), Height: core.Pt(29), CornerRadius: 6, Background: chrome.elevated, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{core.Icon{SVG: lucide.FolderGit2(), Style: core.Style{FontSize: 15, Color: chrome.muted}}}},
+			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
+				core.Text{MaxLines: 1, Style: core.Style{FontSize: chrome.uiSize(12), FontWeight: 600, Color: chrome.text}, ContentFunc: func() string {
 					if name := w.workspaceState.Get().Workspace.Name; name != "" {
 						return name
 					}
 					return label
 				}},
-			core.Icon{SVG: lucide.ChevronDown(), Style: core.Style{Color: chrome.muted, FontSize: 12}},
+				core.Text{MaxLines: 1, Style: core.Style{FontSize: chrome.uiSize(10), Color: chrome.muted}, ContentFunc: func() string {
+					state := w.workspaceState.Get()
+					if state.Workspace.ID == "" {
+						return w.tr("Choose a workspace", "选择工作区")
+					}
+					if len(state.Repos) == 1 {
+						return w.tr("1 repository", "1 个仓库")
+					}
+					return fmt.Sprintf(w.tr("%d repositories", "%d 个仓库"), len(state.Repos))
+				}},
+			}},
+			core.Icon{SVG: lucide.ChevronsUpDown(), Style: core.Style{Color: chrome.muted, FontSize: 12}},
 		},
 	}
 }

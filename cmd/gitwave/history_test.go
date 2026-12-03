@@ -296,3 +296,38 @@ func TestNativeHistoryOpensCommitAndSwitchesFiles(t *testing.T) {
 	app.WaitFor("role:image Old", timeout)
 	app.WaitFor("role:image New", timeout)
 }
+
+func TestNativeHistoryFolderIndentAndDisclosure(t *testing.T) {
+	dir, git := historyRepository(t)
+	for _, name := range []string{"README.md", "docs/nested/first.txt", "src/other.txt"} {
+		target := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target, []byte(name+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("", "add", ".")
+	git("", "commit", "-m", "Nested file tree")
+	app := refTestApp(t, dir)
+	app.WaitFor("label:/^Nested file tree,/", refTestTimeout)
+	app.Press("label:/^Nested file tree,/")
+	const leaf = "label:docs/nested/first.txt"
+	app.WaitFor(leaf, refTestTimeout)
+	root := app.Find("label:docs").Bounds()
+	child := app.Find("label:docs/nested").Bounds()
+	if child.Origin.X-root.Origin.X != 12 || app.Find(leaf).Bounds().Origin.X-child.Origin.X != 12 {
+		t.Fatal("expected 12 points of indentation per directory level")
+	}
+	if app.Exists("label:src/other.txt") {
+		t.Fatal("unselected directory started expanded")
+	}
+	app.Press("label:Collapse all folders")
+	app.WaitForGone(leaf, refTestTimeout)
+	app.Press("label:Expand all folders")
+	app.WaitFor("label:src/other.txt", refTestTimeout)
+	if !app.Find(leaf).Props.Selected {
+		t.Fatal("disclosure changed the selected diff")
+	}
+}

@@ -13,6 +13,7 @@ import (
 func (w *workbench) branchMenu() []core.MenuItem {
 	current := w.repo.Get()
 	local := w.reflogLocalBranch()
+	prDisabled := w.workspaceStore == nil || w.workspaceState.Get().Workspace.ID == "" || local.Name == "" || current.Head == ""
 	return []core.MenuItem{{
 		Label: w.tr("New", "新建"), Disabled: current.Head == "" || local.Name == "" || w.currentChangesWrite().pending,
 		OnSelect: w.scopedRefAction(func() {
@@ -20,8 +21,9 @@ func (w *workbench) branchMenu() []core.MenuItem {
 		}),
 	}, {Label: w.tr("Pull", "拉取"), Disabled: !w.canOpenPull(), OnSelect: w.scopedRefAction(w.openPull)},
 		{Label: w.tr("Push", "推送"), Disabled: !w.canPushFrom(w.pullSourceBranch()), OnSelect: w.scopedRefAction(w.openPush)},
+		{Label: w.tr("Preview PR description prompt", "预览 PR 描述的发送内容"), Disabled: prDisabled, OnSelect: w.scopedRefAction(func() { w.startPullRequestDraft(true) })},
 		{Label: "PR",
-			Disabled: w.workspaceStore == nil || w.workspaceState.Get().Workspace.ID == "" || local.Name == "" || current.Head == "",
+			Disabled: prDisabled,
 			OnSelect: w.scopedRefAction(w.openPullRequestDraft)}}
 }
 

@@ -21,12 +21,19 @@ func (w *workbench) loadPRTarget(form *aiDraftForm) {
 			}
 			form.activity.Set("")
 			if err != nil {
+				if form.target.preview {
+					w.generateAIDraft(form, false)
+					return
+				}
 				form.failure.Set(changesWriteError(err))
 				return
 			}
 			form.remote.Set(target)
 			form.base.Set(target.Base)
 			form.title.Set(strings.ReplaceAll(target.Head, "-", " "))
+			if form.target.preview {
+				w.generateAIDraft(form, false)
+			}
 		})
 	}()
 }

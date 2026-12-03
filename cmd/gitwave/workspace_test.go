@@ -346,9 +346,12 @@ func TestNativeWorkspaceRepoTabs(t *testing.T) {
 	tabA, tabB, tabC := "label:"+filepath.Base(a), "label:"+filepath.Base(b), "label:"+filepath.Base(c)
 	const missingTab = "label:unavailable (missing)"
 	openRepoMenu := func(name string) {
-		selector := "label:Repository actions for " + name
-		app.WaitUntil(timeout, func() bool { return !app.Find(selector).Props.Disabled })
-		app.Press(selector)
+		selector := "label:" + name
+		if name == "unavailable" {
+			selector = missingTab
+		}
+		app.WaitUntil(timeout, func() bool { return !app.Find("id:repository-tabs-scroll").Props.Busy })
+		app.RightClick(selector)
 	}
 	app.Press(tabA)
 	app.WaitFor("label:/Tab A history/", timeout)

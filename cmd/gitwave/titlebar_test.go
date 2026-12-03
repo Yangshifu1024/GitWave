@@ -36,7 +36,7 @@ func TestNativeApplicationMenuRestoresWindowActions(t *testing.T) {
 	for i, want := range [][]string{
 		{"New", "Rename", "AI", "Export", "Import", "Delete"},
 		{"Init", "Clone", "Add", "Fetch", "LFS", "Hooks", "New worktree"},
-		{"New", "Pull", "Push", "PR"},
+		{"New", "Pull", "Push", "Preview PR description prompt", "PR"},
 	} {
 		if menu := app.Menu[i+2]; !slices.Equal(labels(menu.Items), want) {
 			t.Fatalf("%s menu = %q, want %q", menu.Label, labels(menu.Items), want)

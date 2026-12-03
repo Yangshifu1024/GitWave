@@ -29,9 +29,9 @@ func (w *workbench) repositoryTabs(chrome palette) core.Node {
 			Then: func(*core.Scope) core.Node {
 				return core.View{
 					TestID: "repository-tabs",
-					Style: core.Style{MaxHeight: core.Pt(112), FlexShrink: 1, MinHeight: core.Pt(0), Background: chrome.bar,
+					Style: core.Style{Padding: core.Edges{Left: 8, Right: 8, Bottom: 8}, FlexShrink: 1, MinHeight: core.Pt(0), Background: chrome.bar,
 						Borders: core.Edges{Bottom: 1}, BorderColor: chrome.border},
-					Children: []core.Node{core.Show{
+					Children: []core.Node{chrome.label(w.tr("Repositories", "仓库"), chrome.muted, 11), core.Show{
 						When: hasRepos,
 						Then: func(*core.Scope) core.Node {
 							return core.Dynamic(func(cx *core.Scope) core.Node {
@@ -194,16 +194,6 @@ func (w *workbench) repoTabRow(cx *core.Scope, chrome palette, ws string, snapsh
 					}
 				}
 				tab.OnContextMenu = func(e core.ContextMenuEvent) { w.repoTabMenu(ws, id, e.PagePosition) }
-				actionLabel := w.tr("Repository actions for ", "仓库操作 ") + repoTabName(repo)
-				menu := iconAction(chrome, actionLabel, lucide.Ellipsis(), func() {
-					if bounds, ok := ref.Bounds(); ok {
-						w.repoTabMenu(ws, id, core.Point{X: bounds.Origin.X + bounds.Size.Width - 24, Y: bounds.Origin.Y + bounds.Size.Height})
-					}
-				})
-				menu.Style.Height, menu.Style.Padding = core.Pt(24), core.All(3)
-				menu.Disabled = w.workspaceBlocked
-				tab.Children = append(tab.Children, core.View{Style: core.Style{FlexGrow: 1}}, menu)
-
 				tab.OnKeyDown = func(e core.KeyEvent) bool {
 					if (e.Key == "f10" && e.Modifiers.Shift) || e.Key == "contextmenu" {
 						if bounds, ok := ref.Bounds(); ok {
@@ -222,8 +212,8 @@ func (w *workbench) repoTabRow(cx *core.Scope, chrome palette, ws string, snapsh
 			})
 		})
 	return core.Scroll{TestID: "repository-tabs-scroll", Busy: w.workspaceBusy.Get,
-		Style:    core.Style{FlexShrink: 1, MinHeight: core.Pt(0)},
-		Children: []core.Node{core.View{Role: core.RoleTabList, Children: []core.Node{tabs}}},
+		Style:    core.Style{MaxHeight: core.Pt(122), FlexShrink: 1, MinHeight: core.Pt(0)},
+		Children: []core.Node{core.View{Role: core.RoleTabList, Style: core.Style{Gap: 4}, Children: []core.Node{tabs}}},
 	}
 }
 
@@ -277,7 +267,7 @@ func moveRepoTab(repos []workspace.Repo, from, to int) []workspace.Repo {
 
 func (w *workbench) repoTab(chrome palette, repo workspace.Repo, ref *core.Ref, selected, dragging func() bool) core.View {
 	name := repoTabName(repo)
-	style := core.Style{Height: core.Pt(32), Padding: core.Edges{Left: 16, Right: 16},
+	style := core.Style{Height: core.Pt(28), Padding: core.Edges{Left: 8, Right: 8}, CornerRadius: 6, BorderWidth: 1, BorderColor: core.Transparent,
 		Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter, FlexShrink: 0,
 		Hover:        &core.Style{Background: chrome.hover},
 		FocusVisible: &core.Style{OutlineWidth: 1, OutlineColor: chrome.accent}}
@@ -288,14 +278,20 @@ func (w *workbench) repoTab(chrome palette, repo workspace.Repo, ref *core.Ref, 
 		tooltip = w.tr(name+" — missing, right-click to relink", name+" —— 路径缺失，右键可重新关联")
 	}
 	content := core.Text{Content: name, MaxLines: 1,
-		Style: core.Style{FontSize: chrome.uiSize(12), FontWeight: 500, Color: color, MaxWidth: core.Pt(192)}}
+		Style: core.Style{FontSize: chrome.uiSize(12), Color: color, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}}
+	content.StyleFunc = func() core.Style {
+		if selected() {
+			return core.Style{FontWeight: 500}
+		}
+		return core.Style{}
+	}
 	tab := core.View{
 		Ref: ref, Role: core.RoleTab, Label: label, Selected: selected, Style: style,
-		Tooltip: chrome.label(tooltip, chrome.text, 12), Children: []core.Node{content},
+		Tooltip: chrome.label(tooltip, chrome.text, 12), Children: []core.Node{core.Icon{SVG: lucide.FolderGit2(), Style: core.Style{FontSize: 14, Color: color}}, content},
 		StyleFunc: func() core.Style {
 			var style core.Style
 			if selected() {
-				style.Borders, style.BorderColor = core.Edges{Left: 2}, chrome.accent
+				style.Background, style.BorderColor = chrome.panel, chrome.border
 			}
 			if dragging() {
 				style.Opacity, style.Cursor = core.Alpha(0.5), core.CursorGrabbing

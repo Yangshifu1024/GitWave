@@ -222,8 +222,8 @@ func (w *workbench) repositorySidebar(chrome palette) core.Node {
 	return core.Scroll{TestID: "repository-sidebar", Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinHeight: core.Pt(0)},
 		Children: []core.Node{core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Top: 8, Bottom: 8}},
 			Children: []core.Node{w.branchSidebar(chrome), w.stashSidebar(chrome),
-				w.tagSidebar(chrome), w.remotesSidebar(chrome), w.worktreeSidebar(chrome),
-				w.submodulesSidebar(chrome), w.recoverySidebar(chrome)}}}}
+				w.tagSidebar(chrome), w.worktreeSidebar(chrome), w.submodulesSidebar(chrome),
+				w.remotesSidebar(chrome), w.recoverySidebar(chrome)}}}}
 }
 
 func sidebarHeading(chrome palette, id, label string, expanded func() bool, toggle func()) core.View {
@@ -559,10 +559,9 @@ func (w *workbench) fileList(chrome palette) core.Node {
 			folder bool
 			depth  int
 		}
-		collapsed := core.NewSignalFunc(cx, map[string]bool{}, maps.Equal)
+		collapsed := w.closedFolders
 		rows := core.NewMemoFunc(cx, func() []fileRow {
-			files := slices.Clone(w.files.Get())
-			slices.SortFunc(files, func(left, right fileDiff) int { return strings.Compare(left.Path, right.Path) })
+			files := w.files.Get()
 			hidden := collapsed.Get()
 			folders := make(map[string]bool)
 			rows := make([]fileRow, 0, len(files))
@@ -589,10 +588,23 @@ func (w *workbench) fileList(chrome palette) core.Node {
 		}, slices.Equal[[]fileRow]).Get
 		return core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, Background: chrome.elevated},
 			Children: []core.Node{
-				bar(chrome, 32, chrome.elevated, chrome.label(w.tr("Changed files", "变更文件"), chrome.muted, 12),
-					core.View{Style: core.Style{FlexGrow: 1}},
-					core.Text{ContentFunc: func() string { return fmt.Sprint(len(w.files.Get())) },
-						Style: core.Style{FontSize: chrome.uiSize(12), Color: chrome.muted}}),
+				bar(chrome, 32, chrome.elevated, core.Text{ContentFunc: func() string { return fmt.Sprintf(w.tr("Changed files %d", "变更文件 %d"), len(w.files.Get())) }, Style: core.Style{FontSize: chrome.uiSize(12), Color: chrome.muted, FontWeight: 600}}, core.View{Style: core.Style{FlexGrow: 1}},
+					core.Show{When: func() bool {
+						return slices.ContainsFunc(w.files.Get(), func(f fileDiff) bool { return strings.Contains(f.Path, "/") })
+					}, Then: func(*core.Scope) core.Node {
+						return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
+							iconAction(chrome, w.tr("Expand all folders", "展开全部目录"), lucide.UnfoldVertical(), func() { collapsed.Set(map[string]bool{}) }),
+							iconAction(chrome, w.tr("Collapse all folders", "折叠全部目录"), lucide.FoldVertical(), func() {
+								next := map[string]bool{}
+								for _, f := range w.files.Get() {
+									for dir := path.Dir(f.Path); dir != "."; dir = path.Dir(dir) {
+										next[dir] = true
+									}
+								}
+								collapsed.Set(next)
+							}),
+						}}
+					}}),
 				core.List{Style: core.Style{FlexGrow: 1, FlexShrink: 1}, EstimatedSize: 28,
 					Count: func() int { return len(rows()) },
 					Row: func(_ *core.Scope, row core.ListRow) core.Node {
@@ -604,7 +616,7 @@ func (w *workbench) fileList(chrome palette) core.Node {
 							}
 							item := files[i]
 							name := path.Base(item.path)
-							padding := core.Points(8 + 12*item.depth)
+							indent := core.Edges{Left: core.Points(12 * item.depth)}
 							if item.folder {
 								shown := func() bool { return !collapsed.Get()[item.path] }
 								folder := sidebarHeading(chrome, "changed-folder", name, shown, func() {
@@ -612,11 +624,18 @@ func (w *workbench) fileList(chrome palette) core.Node {
 									next[item.path] = !next[item.path]
 									collapsed.Set(next)
 								})
-								folder.Style.Padding.Left = padding
-								return folder
+								folder.Label = item.path
+								folder.Style.Padding.Left = 11
+								folder.Style.Gap = 6
+								arrow := lucide.ChevronRight()
+								if shown() {
+									arrow = lucide.ChevronDown()
+								}
+								folder.Children = []core.Node{core.Icon{SVG: arrow, Style: core.Style{FontSize: 12, Color: chrome.muted}}, core.Icon{SVG: lucide.Folder(), Style: core.Style{FontSize: 14, Color: chrome.muted}}, chrome.label(name, chrome.text, 12)}
+								return core.View{Style: core.Style{Padding: indent}, Children: []core.Node{folder}}
 							}
 							path := item.path
-							return core.View{
+							file := core.View{
 								Role: core.RoleButton, Label: path, TestID: "changed-file",
 								Selected: func() bool { return w.file.Get() == path },
 								OnPress:  func(core.PressEvent) { w.selectFile(path, false) },
@@ -628,7 +647,7 @@ func (w *workbench) fileList(chrome palette) core.Node {
 
 								Style: core.Style{
 									Height: core.Pt(28), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6,
-									Padding: core.Edges{Left: padding, Right: 6}, Borders: core.Edges{Left: 3},
+									Padding: core.Edges{Left: 26, Right: 8}, Borders: core.Edges{Left: 3},
 									BorderColor: core.Transparent, Hover: &core.Style{Background: chrome.hover},
 									FocusVisible: &core.Style{OutlineWidth: 1, OutlineColor: chrome.accent, OutlineOffset: -1},
 								},
@@ -644,6 +663,7 @@ func (w *workbench) fileList(chrome palette) core.Node {
 										FontFamily: chrome.fonts.code, FlexShrink: 1, MinWidth: core.Pt(0)}},
 								},
 							}
+							return core.View{Style: core.Style{Padding: indent}, Children: []core.Node{file}}
 						})
 					}},
 			}}

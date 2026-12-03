@@ -33,6 +33,7 @@ type aiDraftTarget struct {
 	kind     aiDraftKind
 	sha, ref string
 	subject  string
+	preview  bool
 }
 
 type aiDraftForm struct {
@@ -65,11 +66,13 @@ func (w *workbench) openCommitExplanation(sha, subject string) {
 	}
 }
 
-func (w *workbench) openPullRequestDraft() {
+func (w *workbench) openPullRequestDraft() { w.startPullRequestDraft(false) }
+
+func (w *workbench) startPullRequestDraft(preview bool) {
 	repo := w.repo.Get()
 	for _, branch := range repo.Branches {
 		if branch.Kind == "local" && branch.Current && repo.Head != "" {
-			w.openAIDraft(aiDraftTarget{kind: pullRequestDraft, sha: repo.Head, ref: "refs/heads/" + branch.Name})
+			w.openAIDraft(aiDraftTarget{kind: pullRequestDraft, preview: preview, sha: repo.Head, ref: "refs/heads/" + branch.Name})
 			return
 		}
 	}
@@ -85,6 +88,9 @@ func (w *workbench) openAIDraft(target aiDraftTarget) {
 		status: core.NewSignal(cx, ""), failure: core.NewSignal(cx, ""),
 		remote: core.NewSignal(cx, gitcli.PullRequestTarget{}), base: core.NewSignal(cx, ""),
 		reviewed: core.NewSignal(cx, false), created: core.NewSignal(cx, "")}
+	if target.preview {
+		form.access.review = w.reviewAIPrompt
+	}
 	w.aiDraft.Set(form)
 	if target.kind == pullRequestDraft {
 		w.loadPRTarget(form)

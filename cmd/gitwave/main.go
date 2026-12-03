@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -18,6 +19,8 @@ import (
 
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
+	"golang.org/x/text/collate"
+	"golang.org/x/text/language"
 )
 
 func main() {
@@ -130,6 +133,7 @@ type workbench struct {
 	details              *core.Signal[commitDetails]
 	messageExpanded      *core.Signal[bool]
 	files                *core.Signal[[]fileDiff]
+	closedFolders        *core.Signal[map[string]bool]
 	file                 *core.Signal[string]
 	diff                 *core.Signal[preview]
 	diffLoading          *core.Signal[bool]
@@ -171,7 +175,7 @@ func newWorkbench(cx *core.Scope) *workbench {
 		historyLoading: core.NewSignal(cx, false), historyError: core.NewSignal(cx, ""),
 		selected: core.NewSignal(cx, ""), details: core.NewSignalFunc(cx, commitDetails{}, nil),
 		systemLocale: cx.Env().Locale(), messageExpanded: core.NewSignal(cx, false),
-		files: core.NewSignalFunc(cx, []fileDiff(nil), nil), file: core.NewSignal(cx, ""),
+		closedFolders: core.NewSignalFunc(cx, map[string]bool{}, maps.Equal), files: core.NewSignalFunc(cx, []fileDiff(nil), nil), file: core.NewSignal(cx, ""),
 		diff: core.NewSignalFunc(cx, preview{}, nil), diffLoading: core.NewSignal(cx, false),
 		detailLoading: core.NewSignal(cx, false), detailError: core.NewSignal(cx, ""),
 		diffError: core.NewSignal(cx, ""), expanded: core.NewSignal(cx, false),
@@ -509,6 +513,9 @@ func (w *workbench) selectHistoryCommit(selection historySelection) {
 				}
 			})
 			summary, err = child.repo.CommitDiff(ctx, details, "", false)
+			if err == nil {
+				sortHistoryFiles(summary.Files, w.systemLocale)
+			}
 		} else if selection.repoPath != "" && ctx.Err() == nil {
 			exists, checkErr := child.repo.HasCommit(ctx, sha)
 			missing = checkErr == nil && !exists
@@ -532,10 +539,50 @@ func (w *workbench) selectHistoryCommit(selection historySelection) {
 				if slices.ContainsFunc(summary.Files, func(file fileDiff) bool { return file.Path == selection.file }) {
 					path = selection.file
 				}
+				closed := map[string]bool{}
+				for _, file := range summary.Files {
+					for i := range len(file.Path) {
+						if file.Path[i] == '/' && !strings.HasPrefix(path, file.Path[:i+1]) {
+							closed[file.Path[:i]] = true
+						}
+					}
+				}
+				w.closedFolders.Set(closed)
 				w.selectFile(path, false)
 			}
 		})
 	}()
+}
+
+// Visit directories before sibling files, then sort names using the system locale.
+func sortHistoryFiles(files []fileDiff, locale string) {
+	if locale == "C" || locale == "POSIX" {
+		locale = "en-US-posix"
+	}
+	order := collate.New(language.Make(locale))
+	slices.SortFunc(files, func(a, b fileDiff) int {
+		left, right := a.Path, b.Path
+		for {
+			x, restX, dirX := strings.Cut(left, "/")
+			y, restY, dirY := strings.Cut(right, "/")
+			if dirX != dirY {
+				if dirX {
+					return -1
+				}
+				return 1
+			}
+			if x != y {
+				if cmp := order.CompareString(x, y); cmp != 0 {
+					return cmp
+				}
+				return strings.Compare(x, y)
+			}
+			if !dirX {
+				return 0
+			}
+			left, right = restX, restY
+		}
+	})
 }
 
 func (w *workbench) retryCommitDetails() {
