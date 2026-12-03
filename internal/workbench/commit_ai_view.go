@@ -19,7 +19,7 @@ func (w *workbench) commitAIGenerateButton(chrome palette) core.Node {
 			core.Icon{SVG: lucide.Sparkles(), Style: core.Style{FontSize: 14, Color: chrome.text}},
 			chrome.label(w.tr("Generate", "生成"), chrome.text, 12))
 		button.TestID = "commit-ai-generate"
-		button.Tooltip = chrome.label(label, chrome.text, 12)
+		button.Tooltip = chrome.tooltip(label)
 		button.Style.Disabled = &core.Style{Opacity: core.Alpha(.45)}
 		button.Disabled = func() bool {
 			state := w.changes.Get()

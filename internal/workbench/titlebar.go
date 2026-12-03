@@ -241,14 +241,12 @@ func (w *workbench) titleAction(chrome palette, windowWidth func() core.Points, 
 	}, items...)
 	button.Desktop = core.DesktopViewProps{WindowDrag: core.WindowDragOff}
 	button.Disabled = func() bool { return invoke == nil || w.path.Get() == "" }
-	tip := chrome.label("", chrome.text, 12)
-	tip.ContentFunc = func() string {
+	button.Tooltip = core.Dynamic(func(*core.Scope) core.Node {
 		if value := countText(); value != "" {
-			return label + " " + value
+			return chrome.tooltip(label + " " + value)
 		}
-		return label
-	}
-	button.Tooltip = tip
+		return chrome.tooltip(label)
+	})
 	button.Style.Color = chrome.muted
 	button.Style.Padding, button.Style.CornerRadius = core.Edges{Left: 10, Right: 10}, 6
 	button.Style.Hover = &core.Style{Background: chrome.elevated, Color: chrome.text}

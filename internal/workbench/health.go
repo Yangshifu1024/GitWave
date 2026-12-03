@@ -8,7 +8,6 @@ import (
 
 	"gitwave.work/internal/gitcli"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 )
@@ -120,21 +119,12 @@ func (w *workbench) healthToggle(chrome palette) core.View {
 		}, Style: core.Style{FontSize: 12, Color: chrome.muted}})
 	toggle.TestID, toggle.Expanded = "health-toggle", w.healthOpen.Get
 	toggle.Style.Height = core.Pt(32)
-	toggle.Tooltip = base.Tooltip{
-		PopupStyleFunc: func() core.Style {
-			report := w.health.Get().report
-			if report == nil || len(report.ConflictResidue) == 0 {
-				return core.Style{Display: core.DisplayNone}
-			}
-			return core.Style{}
-		},
-		Children: []core.Node{core.Text{Style: core.Style{FontSize: chrome.uiSize(11), Color: chrome.text}, ContentFunc: func() string {
-			if report := w.health.Get().report; report != nil {
-				return strings.Join(report.ConflictResidue, ", ")
-			}
-			return ""
-		}}},
-	}
+	toggle.Tooltip = core.Dynamic(func(*core.Scope) core.Node {
+		if report := w.health.Get().report; report != nil {
+			return chrome.tooltip(strings.Join(report.ConflictResidue, ", "))
+		}
+		return nil
+	})
 	return toggle
 }
 
@@ -205,7 +195,7 @@ func healthMetric(chrome palette, id, label, value string, warn bool) core.Node 
 	}
 	text := healthValue(chrome, value, valueColor)
 	text.TestID = id
-	return core.View{Tooltip: chrome.label(value, chrome.text, 11),
+	return core.View{Tooltip: chrome.tooltip(value),
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8,
 			Padding: core.Edges{Left: 8, Right: 8, Top: 4, Bottom: 4}},
 		Children: []core.Node{chrome.label(label, labelColor, 11), text}}

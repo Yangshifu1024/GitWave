@@ -82,7 +82,7 @@ func (w *workbench) remoteRow(chrome palette, remote gitcli.RemoteInfo) core.Nod
 		}, at, nil)
 	}
 	return core.View{Label: remote.Name, Role: core.RoleButton, TestID: "remote-row", Ref: ref,
-		Tooltip:       chrome.label(address, chrome.text, 12),
+		Tooltip:       chrome.tooltip(address),
 		OnPress:       func(e core.PressEvent) { showMenu(e.PagePosition) },
 		OnContextMenu: func(e core.ContextMenuEvent) { showMenu(e.PagePosition) },
 		OnKeyDown:     func(e core.KeyEvent) bool { return refMenuKey(ref, e, showMenu) },

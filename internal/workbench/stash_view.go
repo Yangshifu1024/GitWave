@@ -140,7 +140,7 @@ func (w *workbench) stashApplyButton(chrome palette, entry func() gitcli.StashEn
 	}
 	button := toolbarAction(chrome, label, func() { w.requestStashApply(entry(), pop) }, chrome.label(label, chrome.accent, size))
 	button.TestID = id
-	button.Tooltip = chrome.label(tip, chrome.text, 12)
+	button.Tooltip = chrome.tooltip(tip)
 	button.Disabled = func() bool {
 		return !w.canApplyStash() || !slices.ContainsFunc(w.stashList.Get().entries, entry().SameSelection)
 	}
@@ -151,7 +151,7 @@ func (w *workbench) stashDropButton(chrome palette, entry func() gitcli.StashEnt
 	label := w.tr("Delete", "删除")
 	button := toolbarAction(chrome, label, func() { w.requestStashDrop(entry()) }, chrome.label(label, chrome.danger, size))
 	button.TestID = id
-	button.Tooltip = chrome.label(w.tr("Delete this stash (cannot be undone in the UI)", "删除这个 stash（无法通过界面恢复）"), chrome.text, 12)
+	button.Tooltip = chrome.tooltip(w.tr("Delete this stash (cannot be undone in the UI)", "删除这个 stash（无法通过界面恢复）"))
 	button.Disabled = func() bool {
 		return !w.canManageStash() || !slices.ContainsFunc(w.stashList.Get().entries, entry().SameSelection)
 	}

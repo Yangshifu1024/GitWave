@@ -108,7 +108,7 @@ func (w *workbench) reflogRow(chrome palette, e gitcli.ReflogEntry) core.Node {
 	row.Style.JustifyContent = core.JustifyStart
 	row.Selected = func() bool { return w.reflogSelected.Get() == e }
 	row.Style.Selected = &core.Style{Background: chrome.selected}
-	row.Tooltip = chrome.label(e.Message, chrome.text, 12)
+	row.Tooltip = chrome.tooltip(e.Message)
 	return row
 }
 

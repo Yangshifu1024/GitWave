@@ -287,10 +287,7 @@ func (w *workbench) repoTab(chrome palette, repo workspace.Repo, ref *core.Ref, 
 	}
 	tab := core.View{
 		Ref: ref, Role: core.RoleTab, Label: label, Selected: selected, Style: style,
-		Tooltip: core.View{Style: core.Style{
-			MaxWidth: core.Pt(420), Background: chrome.elevated, BorderColor: chrome.border,
-			BorderWidth: 1, CornerRadius: 5, Padding: core.Edges{Top: 4, Bottom: 4, Left: 8, Right: 8},
-		}, Children: []core.Node{core.Text{Content: tooltip, Style: core.Style{FontSize: chrome.uiSize(12), Color: chrome.text}}}},
+		Tooltip:  chrome.tooltip(tooltip),
 		Children: []core.Node{core.Icon{SVG: lucide.FolderGit2(), Style: core.Style{FontSize: 14, Color: color}}, content},
 		StyleFunc: func() core.Style {
 			var style core.Style

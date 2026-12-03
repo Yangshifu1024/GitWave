@@ -358,11 +358,13 @@ func (w *workbench) tagManagerFields(cx *core.Scope, chrome palette, form refDia
 				}
 			})
 			remove.Disabled = busy
-			row := bar(chrome, 30, chrome.elevated, core.Icon{SVG: lucide.Tag(), Style: core.Style{FontSize: 12, Color: chrome.muted}}, title, remove)
+			var caption core.Node = title
 			if tag.Annotated {
-				row.Tooltip = core.Text{ContentFunc: func() string { return notes.Get()[tag.Object] },
-					MaxLines: 6, Style: core.Style{MaxWidth: core.Pt(300), Color: chrome.text, FontSize: chrome.uiSize(12)}}
+				caption = core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)},
+					Tooltip:  core.Dynamic(func(*core.Scope) core.Node { return chrome.tooltipLines(notes.Get()[tag.Object], 6) }),
+					Children: []core.Node{title}}
 			}
+			row := bar(chrome, 30, chrome.elevated, core.Icon{SVG: lucide.Tag(), Style: core.Style{FontSize: 12, Color: chrome.muted}}, caption, remove)
 			rows = append(rows, row)
 		}
 		return core.Scroll{Style: core.Style{MaxHeight: core.Pt(160)}, Children: rows}

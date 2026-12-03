@@ -364,8 +364,7 @@ func (w *workbench) sidebarBranchRow(chrome palette, id branchRowIdentity, row f
 	menu := func(at core.Point) { w.branchRowMenu(row().leaf.branch, at) }
 	return core.View{
 		Role: core.RoleButton, Label: id.branch.name, Ref: ref, TestID: "branch-row",
-		Tooltip: core.Text{Content: id.branch.name, Style: core.Style{
-			Color: chrome.text, FontSize: chrome.uiSize(12), MaxWidth: core.Pt(420)}},
+		Tooltip:  chrome.tooltip(id.branch.name),
 		Selected: func() bool { return row().active },
 		OnPress: func(e core.PressEvent) {
 			if w.currentChangesWrite().pending {

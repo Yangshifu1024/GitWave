@@ -116,7 +116,7 @@ func (w *workbench) commitComposer(cx *core.Scope, chrome palette) core.Node {
 	}, restoreCaption)
 	restore.Disabled = pending
 	restore.Style.MaxWidth = core.Pct(100)
-	restore.Tooltip = chrome.label(restoreLabel, chrome.text, 12)
+	restore.Tooltip = chrome.tooltip(restoreLabel)
 
 	hint := func() string {
 		draft := w.currentCommitDraft()
