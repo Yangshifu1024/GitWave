@@ -4,7 +4,7 @@ use gitwave_core::domain::diff::{DiffLineKind, FileDiff};
 use gitwave_core::domain::history::{CommitSummary, FileSummary};
 use gitwave_core::domain::history_graph::RowArt;
 use gitwave_core::infrastructure::git::diff_preview::DiffPreview;
-use nsh_base::{DiffInline, DiffLayout, TreeItem, diff_view};
+use nsh_base::{DiffInline, DiffLayout, DiffViewElement, TreeItem, diff_view};
 use nsh_core::SvgPaint;
 use nsh_core::prelude::*;
 
@@ -102,7 +102,7 @@ pub(crate) fn diff_panel(
     selected_file: Signal<Option<SharedString>>,
     preview: Signal<Option<DiffPreview>>,
     split: Signal<bool>,
-) -> impl IntoElement {
+) -> DiffViewElement {
     let patch = computed(move || preview.with(|preview| preview.as_ref().map(patch)));
     diff_view()
         .patch(patch)

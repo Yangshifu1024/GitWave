@@ -4,6 +4,7 @@ use std::{
 };
 
 use gitwave_core::domain::{
+    diff::DiffLineKind,
     error::Result,
     working_copy::{FileChange, WorkingCopy},
     workspace::RepoRef,
@@ -11,10 +12,12 @@ use gitwave_core::domain::{
 use gitwave_core::infrastructure::git::{
     diff_preview::{self, DiffPreview},
     git2_adapter::open_local,
+    partial,
     working_copy::{self, CommitTarget},
 };
 use nsh_base::{
-    SelectValue, TreeItem, alert_dialog, button, h_resizable, resizable_panel, tree, v_resizable,
+    DiffHunk, DiffLineRange, DiffSide, SelectValue, TreeItem, alert_dialog, button, h_resizable,
+    resizable_panel, tree, v_resizable,
 };
 use nsh_core::{element::input, prelude::*};
 
@@ -29,6 +32,8 @@ pub(crate) struct Changes {
     selected: Signal<Option<FileChange>>,
     file: Signal<Option<SharedString>>,
     preview: Signal<Option<DiffPreview>>,
+    index_patch: Signal<Option<partial::Preview>>,
+    line_range: Signal<Option<DiffLineRange>>,
     split: Signal<bool>,
     drafts: Signal<HashMap<String, String>>,
     writing: Signal<bool>,
@@ -53,6 +58,8 @@ impl Changes {
             selected: signal(None),
             file: signal(None),
             preview: signal_with(None, SignalEquals::Never),
+            index_patch: signal_with(None, SignalEquals::Never),
+            line_range: signal(None),
             split: signal(false),
             drafts: signal(HashMap::new()),
             writing: signal(false),
@@ -146,6 +153,8 @@ impl Changes {
         self.selected.set(None);
         self.file.set(None);
         self.preview.set(None);
+        self.index_patch.set(None);
+        self.line_range.set(None);
     }
 
     fn select(self, file: FileChange) {
@@ -156,6 +165,8 @@ impl Changes {
         self.selected.set(Some(file.clone()));
         if changed {
             self.preview.set(None);
+            self.index_patch.set(None);
+            self.line_range.set(None);
         }
         self.load_preview(file);
     }
@@ -174,7 +185,17 @@ impl Changes {
             }
             self.loading_preview.set(false);
             match result {
-                Ok(Ok(preview)) => self.preview.set(Some(preview)),
+                Ok(Ok((preview, index_patch))) => {
+                    let token_changed = self.index_patch.with_untracked(|previous| {
+                        previous.as_ref().map(|patch| &patch.token)
+                            != index_patch.as_ref().map(|patch| &patch.token)
+                    });
+                    if token_changed {
+                        self.line_range.set(None);
+                    }
+                    self.preview.set(Some(preview));
+                    self.index_patch.set(index_patch);
+                }
                 Ok(Err(error)) => self.notice.set(error.to_string().into()),
                 Err(error) => self.notice.set(error.to_string().into()),
             }
@@ -255,6 +276,46 @@ impl Changes {
         }
     }
 
+    fn edit_hunk(self, index: usize) {
+        let Some(file) = self.selected.get_untracked() else {
+            return;
+        };
+        let selection = self.index_patch.with_untracked(|patch| {
+            let patch = patch.as_ref()?;
+            let hunk = patch.hunks.get(index)?;
+            let lines = hunk
+                .iter()
+                .enumerate()
+                .filter(|(_, line)| line.starts_with(['+', '-']))
+                .map(|(index, _)| index)
+                .collect::<Vec<_>>();
+            (!lines.is_empty()).then(|| partial::Selection {
+                token: patch.token.clone(),
+                hunk: index,
+                lines,
+            })
+        });
+        if let Some(selection) = selection {
+            self.apply(Write::Partial { file, selection }, || {});
+        }
+    }
+
+    fn selected_lines(self) -> Option<partial::Selection> {
+        let file = self.selected.get()?;
+        let range = self.line_range.get()?;
+        self.index_patch
+            .with(|patch| select_patch_lines(patch.as_ref()?, file.staged, range))
+    }
+
+    fn edit_lines(self) {
+        let Some(file) = self.selected.get_untracked() else {
+            return;
+        };
+        if let Some(selection) = self.selected_lines() {
+            self.apply(Write::Partial { file, selection }, || {});
+        }
+    }
+
     fn discard_selected(self) {
         if self.confirming.get_untracked() || self.writing.get_untracked() {
             return;
@@ -328,7 +389,7 @@ impl Changes {
         let success = action.success();
         let submitted_message = match &action {
             Write::Commit { message, .. } => Some(message.clone()),
-            Write::Stage(_) | Write::Unstage(_) | Write::Discard(_) => None,
+            Write::Stage(_) | Write::Unstage(_) | Write::Discard(_) | Write::Partial { .. } => None,
         };
         let target = repository.clone();
         spawn(async move {
@@ -365,6 +426,10 @@ enum Write {
     Stage(Vec<String>),
     Unstage(Vec<String>),
     Discard(Vec<String>),
+    Partial {
+        file: FileChange,
+        selection: partial::Selection,
+    },
     Commit {
         message: String,
         expected: CommitTarget,
@@ -377,13 +442,15 @@ impl Write {
             Self::Stage(_) => "Staging changes…",
             Self::Unstage(_) => "Unstaging changes…",
             Self::Discard(_) => "Discarding changes…",
+            Self::Partial { file, .. } if file.staged => "Unstaging patch…",
+            Self::Partial { .. } => "Staging patch…",
             Self::Commit { .. } => "Creating commit…",
         }
     }
 
     fn success(&self) -> &'static str {
         match self {
-            Self::Stage(_) | Self::Unstage(_) => "Index updated",
+            Self::Stage(_) | Self::Unstage(_) | Self::Partial { .. } => "Index updated",
             Self::Discard(_) => "Changes discarded",
             Self::Commit { .. } => "Created commit",
         }
@@ -409,16 +476,129 @@ fn has_message(message: &str) -> bool {
         .is_empty()
 }
 
-fn read_diff(repository: &RepoRef, file: &FileChange) -> Result<DiffPreview> {
+fn read_diff(
+    repository: &RepoRef,
+    file: &FileChange,
+) -> Result<(DiffPreview, Option<partial::Preview>)> {
     let repo = open_local(Path::new(&repository.path))?;
-    diff_preview::preview(
+    let preview = diff_preview::preview(
         &repo,
         Some(&file.path),
         Some(file.staged),
         None,
         None,
         false,
-    )
+    )?;
+    let index_patch = (!preview.truncated)
+        .then(|| partial::preview(&repo, &file.path, file.staged).ok())
+        .flatten()
+        .filter(|patch| patch_matches_display(patch, &preview, file.staged));
+    Ok((preview, index_patch))
+}
+
+struct PatchLine<'a> {
+    index: usize,
+    old: bool,
+    row: u32,
+    content: &'a str,
+}
+
+fn changed_lines(hunk: &[String]) -> Option<Vec<PatchLine<'_>>> {
+    let mut header = hunk.first()?.split_whitespace();
+    let mut old = patch_line_start(header.nth(1)?)?;
+    let mut new = patch_line_start(header.next()?)?;
+    let mut result = Vec::new();
+    for (index, line) in hunk.iter().enumerate().skip(1) {
+        let (old_side, row) = match line.as_bytes().first() {
+            Some(b'-') => {
+                let row = old;
+                old += 1;
+                (true, row)
+            }
+            Some(b'+') => {
+                let row = new;
+                new += 1;
+                (false, row)
+            }
+            Some(b' ') => {
+                old += 1;
+                new += 1;
+                continue;
+            }
+            _ => return None,
+        };
+        result.push(PatchLine {
+            index,
+            old: old_side,
+            row,
+            content: line[1..].trim_end_matches(['\r', '\n']),
+        });
+    }
+    Some(result)
+}
+
+fn patch_line_start(range: &str) -> Option<u32> {
+    let start = range.get(1..)?.split(',').next()?.parse::<u32>().ok()?;
+    Some(start.saturating_sub(1))
+}
+
+fn patch_matches_display(patch: &partial::Preview, preview: &DiffPreview, staged: bool) -> bool {
+    let Some(file) = preview.diff.files.first() else {
+        return false;
+    };
+    file.hunks.len() == patch.hunks.len()
+        && file.hunks.iter().zip(&patch.hunks).all(|(shown, hunk)| {
+            let Some(lines) = changed_lines(hunk) else {
+                return false;
+            };
+            let mut actual: Vec<_> = lines
+                .iter()
+                .map(|line| (line.old != staged, line.row, line.content))
+                .collect();
+            actual.sort_unstable();
+            let mut expected: Vec<_> = shown
+                .lines
+                .iter()
+                .filter_map(|line| match line.kind {
+                    DiffLineKind::Added => line
+                        .new_line_no
+                        .map(|row| (false, row.saturating_sub(1), line.content.as_str())),
+                    DiffLineKind::Removed => line
+                        .old_line_no
+                        .map(|row| (true, row.saturating_sub(1), line.content.as_str())),
+                    DiffLineKind::Context => None,
+                })
+                .collect();
+            expected.sort_unstable();
+            actual == expected
+        })
+}
+
+fn select_patch_lines(
+    patch: &partial::Preview,
+    staged: bool,
+    range: DiffLineRange,
+) -> Option<partial::Selection> {
+    let old_side = (range.side == DiffSide::Old) != staged;
+    let mut selection = None;
+    for (hunk, raw) in patch.hunks.iter().enumerate() {
+        let lines: Vec<_> = changed_lines(raw)?
+            .into_iter()
+            .filter(|line| line.old == old_side && (range.start..=range.end).contains(&line.row))
+            .map(|line| line.index)
+            .collect();
+        if !lines.is_empty() {
+            if selection.is_some() {
+                return None;
+            }
+            selection = Some(partial::Selection {
+                token: patch.token.clone(),
+                hunk,
+                lines,
+            });
+        }
+    }
+    selection
 }
 
 fn write_repository(repository: &RepoRef, write: Write) -> Result<Option<String>> {
@@ -428,6 +608,9 @@ fn write_repository(repository: &RepoRef, write: Write) -> Result<Option<String>
         Write::Unstage(paths) => working_copy::unstage_paths(&repo, &paths).map(|()| None),
         Write::Discard(paths) => {
             working_copy::discard_worktree_changes(&repo, &paths).map(|()| None)
+        }
+        Write::Partial { file, selection } => {
+            partial::apply(&repo, &file.path, file.staged, selection).map(|()| None)
         }
         Write::Commit { message, expected } => {
             working_copy::commit_at(&repo, &message, &expected).map(Some)
@@ -486,6 +669,7 @@ pub(crate) fn panel(changes: Changes, on_commit: impl Fn() + Clone + 'static) ->
                                         .child(text(move || {
                                             changes.file.get().unwrap_or_else(|| "Diff".into())
                                         }))
+                                        .child(line_tools(changes))
                                         .child(
                                             button()
                                                 .child(text(move || {
@@ -517,15 +701,65 @@ pub(crate) fn panel(changes: Changes, on_commit: impl Fn() + Clone + 'static) ->
                                         }
                                     })
                                 }))
-                                .child(history_view::diff_panel(
-                                    changes.file,
-                                    changes.preview,
-                                    changes.split,
-                                )),
+                                .child(partial_diff(changes)),
                         ),
                     ),
             ),
         )
+}
+
+fn partial_diff(changes: Changes) -> impl IntoElement {
+    history_view::diff_panel(changes.file, changes.preview, changes.split)
+        .on_line_selection_change(move |selection: &Option<DiffLineRange>| {
+            changes.line_range.set(*selection);
+        })
+        .render_hunk_actions(move |hunk: &DiffHunk| {
+            let index = hunk.index as usize;
+            dynamic(move || {
+                changes
+                    .index_patch
+                    .with(|patch| {
+                        patch
+                            .as_ref()
+                            .is_some_and(|patch| index < patch.hunks.len())
+                    })
+                    .then(|| {
+                        button()
+                            .child(text(move || {
+                                if changes
+                                    .selected
+                                    .with(|file| file.as_ref().is_some_and(|file| file.staged))
+                                {
+                                    "Unstage Hunk"
+                                } else {
+                                    "Stage Hunk"
+                                }
+                            }))
+                            .disabled(move || changes.busy())
+                            .on_press(move || changes.edit_hunk(index))
+                    })
+            })
+        })
+}
+
+fn line_tools(changes: Changes) -> impl IntoElement {
+    dynamic(move || {
+        changes.line_range.with(Option::is_some).then(|| {
+            button()
+                .child(text(move || {
+                    if changes
+                        .selected
+                        .with(|file| file.as_ref().is_some_and(|file| file.staged))
+                    {
+                        "Unstage Selected Lines"
+                    } else {
+                        "Stage Selected Lines"
+                    }
+                }))
+                .disabled(move || changes.busy() || changes.selected_lines().is_none())
+                .on_press(move || changes.edit_lines())
+        })
+    })
 }
 
 fn file_group(changes: Changes, staged: bool) -> impl IntoElement {
@@ -658,4 +892,29 @@ fn composer(changes: Changes, on_commit: impl Fn() + Clone + 'static) -> impl In
                     }
                 }),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selecting_a_staged_line_uses_the_reversed_index_patch() {
+        let patch = partial::Preview {
+            token: "index".into(),
+            hunks: vec![
+                ["@@ -7,2 +7,2 @@", "-after\n", "+before\n", " context\n"]
+                    .map(str::to_owned)
+                    .to_vec(),
+            ],
+        };
+        let mut range = DiffLineRange::default();
+        range.side = DiffSide::New;
+        range.start = 6;
+        range.end = 6;
+        let staged = select_patch_lines(&patch, true, range).unwrap();
+        let unstaged = select_patch_lines(&patch, false, range).unwrap();
+        assert_eq!(staged.lines, [1]);
+        assert_eq!(unstaged.lines, [2]);
+    }
 }
