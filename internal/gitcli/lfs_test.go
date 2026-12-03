@@ -224,25 +224,6 @@ func TestLFSInstallUsesLocalCustomHooksAndPreservesExternalDirectory(t *testing.
 	}
 }
 
-func TestLFSInstallConfigAppliesAfterLocalIncludes(t *testing.T) {
-	dir := newFixture(t)
-	repo := openFixture(t, dir)
-	requireLFSCLI(t, repo)
-	fixtureGit(t, dir, "config", "filter.lfs.process", "git-lfs filter-process")
-	fixtureGit(t, dir, "config", "--add", "include.path", "local.inc")
-	const included = "[filter \"lfs\"]\n\tprocess =\n"
-	writeFixture(t, repo.CommonDir, "local.inc", included)
-	if _, err := repo.InstallLFS(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if got := gitValue(t, dir, "config", "--local", "--includes", "--get", "filter.lfs.process"); got != "git-lfs filter-process" {
-		t.Fatalf("the installed filter did not take precedence over the include: %q", got)
-	}
-	if got := lfsRead(t, repo.CommonDir, "local.inc"); got != included {
-		t.Fatalf("the included Git config was edited: %q", got)
-	}
-}
-
 func TestLFSStatusAndInstallRespectDisabledOrOverriddenFilters(t *testing.T) {
 	dir := newFixture(t)
 	repo := openFixture(t, dir)

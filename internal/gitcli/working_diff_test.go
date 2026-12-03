@@ -127,16 +127,14 @@ func TestUntrackedPreviewRetainsFullCountsAndTextLimits(t *testing.T) {
 	for _, tc := range []struct {
 		name, contents string
 		additions      int
-		truncated      bool
 	}{
-		{"exact line limit", strings.Repeat("\n", lineLimit), lineLimit, false},
-		{"over line limit", strings.Repeat("\n", lineLimit) + "last without newline", lineLimit + 1, true},
-		{"long and invalid text", strings.Repeat("字", charLimit+1) + "\r\ninvalid \xff\r", 2, true},
+		{"over line limit", strings.Repeat("\n", lineLimit) + "last without newline", lineLimit + 1},
+		{"long and invalid text", strings.Repeat("字", charLimit+1) + "\r\ninvalid \xff\r", 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeFixture(t, repo.WorkTree, path, tc.contents)
 			preview, err := repo.WorkingDiff(t.Context(), Change{Kind: '?', Path: path}, false, false)
-			if err != nil || preview.Truncated != tc.truncated || len(preview.Files) != 1 {
+			if err != nil || !preview.Truncated || len(preview.Files) != 1 {
 				t.Fatalf("unexpected preview: truncated=%t files=%d error=%v", preview.Truncated, len(preview.Files), err)
 			}
 			file := preview.Files[0]

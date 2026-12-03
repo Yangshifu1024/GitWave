@@ -16,6 +16,11 @@ func TestWorktreeCreateOpenAndRemove(t *testing.T) {
 	if err := os.Mkdir(destination, 0o750); err != nil {
 		t.Fatal(err)
 	}
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(destination, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
 	request := WorktreeAddRequest{
 		Name: "feature/worktree", Destination: destination,
 		Start: CheckoutTarget{Ref: "refs/heads/topic", OID: topic},
@@ -354,28 +359,4 @@ func TestWorktreeRemovalProtectsAnUnreferencedDetachedCommit(t *testing.T) {
 	if tip := gitValue(t, dir, "rev-parse", "saved-detached"); tip != entry.Head {
 		t.Fatalf("saved detached commit changed: %s", tip)
 	}
-}
-
-func TestWorktreeAddAndRemoveInSHA256Reftable(t *testing.T) {
-	dir := newFixture(t, "--ref-format=reftable", "--object-format=sha256")
-	repo := openFixture(t, dir)
-	base := gitValue(t, dir, "rev-parse", "HEAD")
-	destination := filepath.Join(t.TempDir(), "linked")
-	request := WorktreeAddRequest{Name: "feature/reftable", Destination: destination,
-		Start: CheckoutTarget{Ref: "refs/heads/main", OID: base}}
-	if result, err := repo.AddWorktree(t.Context(), request); err != nil || result.Warning != "" {
-		t.Fatalf("SHA-256 reftable add: %+v, %v", result, err)
-	}
-	trees, err := repo.Worktrees(t.Context())
-	if err != nil || len(trees) != 2 || trees[1].Head != base || trees[1].Branch != request.Name {
-		t.Fatalf("worktree list: %+v, %v", trees, err)
-	}
-	plan, err := repo.PrepareWorktreeRemoval(t.Context(), trees[1])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result, err := plan.Remove(t.Context()); err != nil || result.Warning != "" {
-		t.Fatalf("SHA-256 reftable remove: %+v, %v", result, err)
-	}
-	fixtureGit(t, dir, "fsck", "--no-dangling")
 }

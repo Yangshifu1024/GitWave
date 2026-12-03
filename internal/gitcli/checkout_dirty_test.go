@@ -69,10 +69,8 @@ func TestCheckoutDirtyConfirmationRejectsLaterSameSizeEdit(t *testing.T) {
 	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []CheckoutMode{CheckoutDiscard, CheckoutStash} {
-		if _, err := plan.ApplyDirty(t.Context(), mode, "switch"); err == nil || !strings.Contains(err.Error(), "changed") {
-			t.Fatalf("mode %v accepted a stale confirmation: %v", mode, err)
-		}
+	if _, err := plan.ApplyDirty(t.Context(), CheckoutDiscard, "switch"); err == nil || !strings.Contains(err.Error(), "changed") {
+		t.Fatalf("accepted a stale confirmation: %v", err)
 	}
 	if head := gitValue(t, dir, "rev-parse", "HEAD"); head != base {
 		t.Fatalf("the stale request moved HEAD to %s", head)

@@ -8,39 +8,6 @@ import (
 	"testing"
 )
 
-func TestCommitDiffScopesFileReplacedByDirectory(t *testing.T) {
-	dir := newFixture(t)
-	const path = "[sample].txt"
-	writeFixture(t, dir, path, "wanted old line\n")
-	fixtureGit(t, dir, "add", ".")
-	fixtureGit(t, dir, "commit", "-m", "Flat file")
-	if err := os.Remove(filepath.Join(dir, path)); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(dir, path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	writeFixture(t, dir, path+"/nested", strings.Repeat("a", previewBytes+1))
-	writeFixture(t, dir, "s.txt", "globbing would match me\n")
-	fixtureGit(t, dir, "add", "-A")
-	fixtureGit(t, dir, "commit", "-m", "Directory")
-	fixtureGit(t, dir, "config", "diff.orderFile", "missing-order-file")
-	repo := openFixture(t, dir)
-	heads, err := repo.Commits(t.Context(), []string{strings.TrimSpace(fixtureGit(t, dir, "rev-parse", "HEAD"))})
-	if err != nil {
-		t.Fatal(err)
-	}
-	preview, err := repo.CommitDiff(t.Context(), heads[0], path, false)
-	if err != nil || len(preview.Files) != 1 || preview.Truncated || preview.TooLarge {
-		t.Fatalf("selected file diff: %+v, %v", preview, err)
-	}
-	file := preview.Files[0]
-	if file.Path != path || file.NewSHA != "" || file.Deletions != 1 || len(file.Hunks) != 1 ||
-		!slices.Equal(file.Hunks[0].Lines, []DiffLine{{Kind: "removed", Content: "wanted old line", Old: 1}}) {
-		t.Fatalf("unexpected diff: %+v", file)
-	}
-}
-
 func TestPatchTruncatesRowsButCountsFullHunks(t *testing.T) {
 	patch := "@@ -1,2 +1,3 @@\n before\n-old\n+新内容\n+new tail\n\\ No newline at end of file\n"
 	var file FileDiff

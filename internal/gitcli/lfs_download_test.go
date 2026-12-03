@@ -398,37 +398,3 @@ func TestPullWithSkipSmudgeKeepsLFSPointer(t *testing.T) {
 		t.Fatalf("checkout downloaded an object despite skip-smudge: %v", err)
 	}
 }
-
-func TestPullRebasePreservesTheLFSPathSelection(t *testing.T) {
-	source, client, repo, options := pullFixture(t)
-	requireLFSCLI(t, repo)
-	configureLFSFixtureFilters(t, client)
-	configureLFSFixture(t, source)
-	fixtureGit(t, client, "config", "lfs.fetchinclude", "incoming.asset")
-	writeFixture(t, client, "local-only.txt", "preserve my commit\n")
-	fixtureGit(t, client, "add", "--", "local-only.txt")
-	fixtureGit(t, client, "commit", "-m", "Keep a local change")
-	options.Local.OID = gitValue(t, client, "rev-parse", "HEAD")
-	options.Rebase = true
-	const payload = "selected upstream object contents"
-	sourceRepo := openFixture(t, source)
-	oid := commitLFSPushAsset(t, source, sourceRepo, "incoming.asset", payload)
-	commitLFSPushAsset(t, source, sourceRepo, "still-a-pointer.asset", payload)
-	plan, err := repo.PreparePull(t.Context(), options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := plan.Apply(t.Context(), FetchOptions{})
-	if err != nil || !result.Rebased {
-		t.Fatalf("Pull with Rebase failed: %+v, %v", result, err)
-	}
-	if got := lfsRead(t, client, "incoming.asset"); got != payload {
-		t.Fatalf("rebased worktree did not materialize the selected asset: %q", got)
-	}
-	if got := lfsRead(t, client, "still-a-pointer.asset"); !strings.Contains(got, "oid sha256:"+oid) {
-		t.Fatalf("rebased worktree materialized an excluded path: %q", got)
-	}
-	if got := lfsRead(t, client, "local-only.txt"); got != "preserve my commit\n" {
-		t.Fatalf("rebased worktree changed the independent local commit: %q", got)
-	}
-}

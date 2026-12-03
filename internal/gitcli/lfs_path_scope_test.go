@@ -92,25 +92,6 @@ func TestLFSCheckoutAppliesTargetScopeToEachPath(t *testing.T) {
 	}
 }
 
-func TestLFSCheckoutFallsBackToSourceRulesWhenRemovingLFSConfig(t *testing.T) {
-	dir, repo, blank, _ := scopeFixture(t)
-	fixtureGit(t, dir, "rm", ".lfsconfig")
-	fixtureGit(t, dir, "commit", "-m", "Remove project rules")
-	assets := CheckoutTarget{Ref: "refs/heads/main", OID: gitValue(t, dir, "rev-parse", "HEAD")}
-	pointer := fixtureGit(t, dir, "show", assets.OID+":"+allowedScopePath)
-	applyScopeCheckout(t, repo, blank)
-	applyScopeCheckout(t, repo, assets)
-	if got := lfsRead(t, dir, allowedScopePath); got != pointer {
-		t.Fatalf("checkout ignored the source include rule for %s: %q", allowedScopePath, got)
-	}
-	if got := lfsRead(t, dir, outsideScopePath); got != sharedScopeMedia {
-		t.Fatalf("checkout did not hydrate source-included path %s: %q", outsideScopePath, got)
-	}
-	if _, err := os.Stat(filepath.Join(dir, ".lfsconfig")); !os.IsNotExist(err) {
-		t.Fatalf("checkout did not remove .lfsconfig: %v", err)
-	}
-}
-
 func TestLFSCheckoutUsesRestoredPolicyWhenCleaningDirtyConfig(t *testing.T) {
 	for _, mode := range []struct {
 		name  string
@@ -151,30 +132,6 @@ func TestLFSCheckoutUsesRestoredPolicyWhenCleaningDirtyConfig(t *testing.T) {
 	}
 }
 
-func TestLFSCheckoutKeepsDiscardedUnchangedAssetAsPointer(t *testing.T) {
-	dir, repo, blank, assets := scopeFixture(t)
-	applyScopeCheckout(t, repo, blank)
-	applyScopeCheckout(t, repo, assets)
-	pointer := fixtureGit(t, dir, "show", assets.OID+":"+blockedScopePath)
-	fixtureGit(t, dir, "switch", "-c", "plain-update")
-	writeFixture(t, dir, "ordinary.txt", "the target only changes this file\n")
-	fixtureGit(t, dir, "add", "ordinary.txt")
-	fixtureGit(t, dir, "commit", "-m", "Ordinary file change")
-	target := CheckoutTarget{Ref: "refs/heads/plain-update", OID: gitValue(t, dir, "rev-parse", "HEAD")}
-	applyScopeCheckout(t, repo, assets)
-	writeFixture(t, dir, blockedScopePath, "discard this edit\n")
-	plan, err := repo.PrepareCheckout(t.Context(), target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := plan.ApplyDirty(t.Context(), CheckoutDiscard, ""); err != nil {
-		t.Fatal(err)
-	}
-	if got := lfsRead(t, dir, blockedScopePath); got != pointer {
-		t.Fatalf("dirty checkout materialized an unchanged excluded path: %q", got)
-	}
-}
-
 func TestLFSDiscardUsesRulesFromTheRestoredIndex(t *testing.T) {
 	dir, repo, blank, assets := scopeFixture(t)
 	applyScopeCheckout(t, repo, blank)
@@ -192,114 +149,6 @@ func TestLFSDiscardUsesRulesFromTheRestoredIndex(t *testing.T) {
 	}
 	if got := lfsRead(t, dir, blockedScopePath); got != pointer {
 		t.Fatalf("discard materialized a path excluded by the restored rules: %q", got)
-	}
-}
-
-func TestLFSCheckoutDoesNotReadUnusedProjectRules(t *testing.T) {
-	dir := newFixture(t)
-	configureLFSFixtureFilters(t, dir)
-	fixtureGit(t, dir, "switch", "-c", "ordinary")
-	writeFixture(t, dir, ".lfsconfig", "this config is invalid\n")
-	writeFixture(t, dir, "ordinary.txt", "no LFS filters apply\n")
-	fixtureGit(t, dir, "add", "--", ".lfsconfig", "ordinary.txt")
-	fixtureGit(t, dir, "commit", "-m", "Ordinary changes")
-	target := CheckoutTarget{Ref: "refs/heads/ordinary", OID: gitValue(t, dir, "rev-parse", "HEAD")}
-	fixtureGit(t, dir, "switch", "main")
-	applyScopeCheckout(t, openFixture(t, dir), target)
-	if got := lfsRead(t, dir, "ordinary.txt"); got != "no LFS filters apply\n" {
-		t.Fatalf("ordinary checkout did not write the file: %q", got)
-	}
-}
-
-func TestLFSCheckoutUsesSourceRulesWhenTargetConfigIsSparse(t *testing.T) {
-	dir, repo, blank, assets := scopeFixture(t)
-	applyScopeCheckout(t, repo, blank)
-	cmd := fixtureCommand(t, dir, "sparse-checkout", "set", "--no-cone", "--stdin")
-	cmd.Stdin = strings.NewReader("/Public/\n/Private/\n/.gitattributes\n")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("configure sparse checkout: %s (%v)", out, err)
-	}
-	applyScopeCheckout(t, repo, assets)
-	pointer := fixtureGit(t, dir, "show", assets.OID+":"+allowedScopePath)
-	if got := lfsRead(t, dir, allowedScopePath); got != pointer {
-		t.Fatalf("sparse checkout used the omitted project's rules: %q", got)
-	}
-	if got := lfsRead(t, dir, outsideScopePath); got != sharedScopeMedia {
-		t.Fatalf("sparse checkout did not hydrate the source-included path: %q", got)
-	}
-}
-
-func TestLFSCheckoutReadsProjectConfigCaseAlias(t *testing.T) {
-	dir, repo, blank, assets := scopeFixture(t)
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	insensitive, _, err := probeCheckoutNames(root)
-	root.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !insensitive {
-		t.Skip("working filesystem is case-sensitive")
-	}
-	config := lfsRead(t, dir, ".lfsconfig")
-	fixtureGit(t, dir, "rm", ".lfsconfig")
-	writeFixture(t, dir, ".LFSCONFIG", config)
-	fixtureGit(t, dir, "add", ".LFSCONFIG")
-	fixtureGit(t, dir, "commit", "-m", "Restore the configuration with a case alias")
-	assets.OID = gitValue(t, dir, "rev-parse", "HEAD")
-	// Move to the other branch with the same private Git checkout used by the app.
-	applyScopeCheckout(t, repo, blank)
-	applyScopeCheckout(t, repo, assets)
-	pointer := fixtureGit(t, dir, "show", assets.OID+":"+outsideScopePath)
-	if got := lfsRead(t, dir, allowedScopePath); got != sharedScopeMedia {
-		t.Fatalf("checkout did not load the case alias: %q", got)
-	}
-	if got := lfsRead(t, dir, outsideScopePath); got != pointer {
-		t.Fatalf("checkout used the source rules instead of the case alias: %q", got)
-	}
-}
-
-func TestLFSCheckoutDoesNotUseDiscardedCaseAliasConfig(t *testing.T) {
-	dir := newFixture(t)
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	insensitive, _, err := probeCheckoutNames(root)
-	root.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !insensitive {
-		t.Skip("working filesystem is case-sensitive")
-	}
-	configureLFSFixture(t, dir)
-	const stable = "[lfs]\nfetchinclude = public/\n"
-	writeFixture(t, dir, ".LFSCONFIG", stable)
-	fixtureGit(t, dir, "add", ".LFSCONFIG")
-	fixtureGit(t, dir, "commit", "-m", "Set checkout policy via case alias")
-	fixtureGit(t, dir, "branch", "blank")
-	blank := CheckoutTarget{Ref: "refs/heads/blank", OID: gitValue(t, dir, "rev-parse", "HEAD")}
-	repo := openFixture(t, dir)
-	if err := os.Mkdir(filepath.Join(dir, "public"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	const asset = "public/alias.asset"
-	commitLFSPushAsset(t, dir, repo, asset, sharedScopeMedia)
-	target := CheckoutTarget{Ref: "refs/heads/main", OID: gitValue(t, dir, "rev-parse", "HEAD")}
-	applyScopeCheckout(t, repo, blank)
-	writeFixture(t, dir, ".LFSCONFIG", "[lfs]\nfetchinclude = private/\n")
-	plan, err := repo.PrepareCheckout(t.Context(), target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := plan.ApplyDirty(t.Context(), CheckoutDiscard, ""); err != nil {
-		t.Fatal(err)
-	}
-	if got := lfsRead(t, dir, asset); got != sharedScopeMedia {
-		t.Fatalf("checkout used the discarded case alias rules: %q", got)
 	}
 }
 

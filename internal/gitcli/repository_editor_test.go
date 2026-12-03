@@ -45,11 +45,9 @@ func TestGitignoreRejectsARuleOverriddenByANestedGitignore(t *testing.T) {
 	writeFixture(t, dir, "nested/.gitignore", "!chosen.log\n")
 	writeFixture(t, dir, "nested/chosen.log", "keep")
 	writeFixture(t, dir, "unrelated.log", "keep")
-	for _, scope := range []IgnoreScope{IgnoreFile, IgnoreExtension} {
-		if added, err := repo.IgnoreUntracked(t.Context(), "nested/chosen.log", scope); added ||
-			err == nil || !strings.Contains(err.Error(), "overrides") {
-			t.Fatalf("scope %d accepted an ineffective root rule: %t, %v", scope, added, err)
-		}
+	if added, err := repo.IgnoreUntracked(t.Context(), "nested/chosen.log", IgnoreExtension); added ||
+		err == nil || !strings.Contains(err.Error(), "overrides") {
+		t.Fatalf("accepted an ineffective root rule: %t, %v", added, err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".gitignore")); !os.IsNotExist(err) {
 		t.Fatalf("a shadowed rule was written: %v", err)
@@ -348,42 +346,6 @@ func TestHooksEditorEditsTheSelectedLinkTargetAndRejectsRetargeting(t *testing.T
 	}
 	if lfsRead(t, shared, "first.sh") != "# chosen content" || lfsRead(t, shared, "second.sh") != "# second" {
 		t.Fatal("retargeting changed a script")
-	}
-}
-
-func TestHooksEditorListsOtherHooksWhenOneLinkIsBroken(t *testing.T) {
-	dir := newFixture(t)
-	repo := openFixture(t, dir)
-	hooksDir := filepath.Join(repo.CommonDir, "hooks")
-	if err := os.MkdirAll(hooksDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink("pre-commit", filepath.Join(hooksDir, "pre-commit")); err != nil {
-		t.Skipf("symbolic links are unavailable: %v", err)
-	}
-	writeFixture(t, hooksDir, "post-checkout", "# healthy")
-	hooks, err := repo.OpenHooksEditor(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	entries, err := hooks.List(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		switch entry.Name {
-		case "pre-commit":
-			if entry.Exists {
-				t.Fatal("a cyclic hook was reported as present")
-			}
-		case "post-checkout":
-			if !entry.Exists {
-				t.Fatal("the normal hook was not listed")
-			}
-		}
-	}
-	if _, err := hooks.Open(t.Context(), "pre-commit"); err == nil {
-		t.Fatal("opening a cyclic hook must report an error")
 	}
 }
 

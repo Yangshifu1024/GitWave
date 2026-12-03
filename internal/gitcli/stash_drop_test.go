@@ -25,6 +25,14 @@ func TestDropStashSelectedEntryAndNewestAndLast(t *testing.T) {
 				fixtureGit(t, dir, "stash", "push", "-m", name)
 			}
 			before := fixtureStashList(t, repo)
+			if len(before) != 3 {
+				t.Fatalf("listed %d stashes, want 3", len(before))
+			}
+			for i, name := range []string{"latest", "middle", "first"} {
+				if before[i].Index != i || !strings.HasSuffix(before[i].Message, ": "+name) {
+					t.Fatalf("stash order: %+v", before)
+				}
+			}
 			if err := repo.DropStash(t.Context(), before[1]); err != nil {
 				t.Fatal(err)
 			}
@@ -133,26 +141,6 @@ func TestDropStashRespectsGitBackendLocks(t *testing.T) {
 			}
 			assertStashOrder(t, repo, entry)
 		})
-	}
-}
-
-func TestDropStashInReftableLinkedWorktree(t *testing.T) {
-	dir := newFixture(t, "--ref-format=reftable")
-	linked := filepath.Join(t.TempDir(), "linked")
-	fixtureGit(t, dir, "worktree", "add", "-b", "other-branch", linked)
-	writeFixture(t, dir, "mixed.txt", "main stash\n")
-	fixtureGit(t, dir, "stash", "push", "-m", "main stash")
-	writeFixture(t, linked, "mixed.txt", "linked stash\n")
-	fixtureGit(t, linked, "stash", "push", "-m", "linked stash")
-	mainRepo, linkedRepo := openFixture(t, dir), openFixture(t, linked)
-	entries := fixtureStashList(t, mainRepo)
-	if err := linkedRepo.DropStash(t.Context(), entries[1]); err != nil {
-		t.Fatal(err)
-	}
-	assertStashOrder(t, linkedRepo, entries[0])
-	assertStashOrder(t, mainRepo, entries[0])
-	if got := gitValue(t, linked, "branch", "--show-current"); got != "other-branch" {
-		t.Fatalf("linked HEAD changed: %q", got)
 	}
 }
 

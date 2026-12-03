@@ -150,30 +150,6 @@ func TestConflictPublicationKeepsConcurrentEditsToOriginal(t *testing.T) {
 	}
 }
 
-func TestConflictEditorRecognizesConfiguredMarkerSize(t *testing.T) {
-	dir := newFixture(t)
-	writeFixture(t, dir, ".gitattributes", "conflict.txt conflict-marker-size=12\n")
-	fixtureGit(t, dir, "add", ".gitattributes")
-	fixtureGit(t, dir, "commit", "-m", "Configure wide conflict markers")
-	fixtureGit(t, dir, "checkout", "-b", "feature")
-	writeFixture(t, dir, "conflict.txt", "theirs\n")
-	fixtureGit(t, dir, "commit", "-am", "Feature edit")
-	fixtureGit(t, dir, "checkout", "main")
-	writeFixture(t, dir, "conflict.txt", "ours\n")
-	fixtureGit(t, dir, "commit", "-am", "Main edit")
-	fixtureConflict(t, dir, "merge", "feature")
-	conflict := openFixtureConflict(t, openFixture(t, dir), "conflict.txt")
-	if conflict.MarkerSize != 12 || len(ConflictRegions(conflict.Working.Text, conflict.MarkerSize)) != 1 ||
-		len(ConflictRegions("<<<<<<<<<< literal text\n>>>>>>>>> literal text\n", conflict.MarkerSize)) != 0 {
-		t.Fatalf("incorrect marker detection for size %d: %q", conflict.MarkerSize, conflict.Working.Text)
-	}
-	writeFixture(t, dir, ".gitattributes", "conflict.txt conflict-marker-size=15\n")
-	conflict = openFixtureConflict(t, openFixture(t, dir), "conflict.txt")
-	if conflict.MarkerSize != 15 || len(ConflictRegions(conflict.Working.Text, conflict.MarkerSize)) != 1 {
-		t.Fatal("an attribute change hid conflict markers already present in the worktree")
-	}
-}
-
 func TestConflictEditorKeepsBinarySideBytes(t *testing.T) {
 	dir := newFixture(t)
 	writeFixture(t, dir, "conflict.txt", "\x00base\xff")

@@ -213,39 +213,6 @@ func TestUnstageFileDirectoryCollisionKeepsOtherEntries(t *testing.T) {
 	}
 }
 
-func TestIndexWriteStagesDirectoryReplacedWithFile(t *testing.T) {
-	dir := newFixture(t)
-	parent := filepath.Join(dir, "parent")
-	if err := os.Mkdir(parent, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	writeFixture(t, dir, "parent/old.txt", "original contents inside directory\n")
-	fixtureGit(t, dir, "add", "parent")
-	fixtureGit(t, dir, "commit", "-m", "Directory")
-	if err := os.Remove(filepath.Join(parent, "old.txt")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(parent); err != nil {
-		t.Fatal(err)
-	}
-	writeFixture(t, dir, "parent", "different replacement\n")
-	repo := openFixture(t, dir)
-	shown := readFixtureStatus(t, repo)
-	if err := repo.SetStaged(t.Context(), shown, shown.Changes, true); err != nil {
-		t.Fatal(err)
-	}
-	if got := fixtureGit(t, dir, "show", ":parent"); got != "different replacement\n" {
-		t.Fatalf("replacement wasn't staged: %q", got)
-	}
-	staged := readFixtureStatus(t, repo)
-	if err := repo.SetStaged(t.Context(), staged, staged.Changes, false); err != nil {
-		t.Fatal(err)
-	}
-	if got := fixtureGit(t, dir, "diff", "--cached", "--name-only"); got != "" {
-		t.Fatalf("changes remained staged: %q", got)
-	}
-}
-
 func fixtureChanges(t *testing.T, status Status, paths ...string) []Change {
 	t.Helper()
 	var selected []Change

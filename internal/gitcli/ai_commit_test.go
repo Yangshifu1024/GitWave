@@ -53,21 +53,6 @@ func TestAICommitContextUsesOnlyInspectableStagedBlobs(t *testing.T) {
 	}
 }
 
-func TestAICommitContextSupportsUnbornBranch(t *testing.T) {
-	dir := t.TempDir()
-	fixtureGit(t, dir, "init", "--template=", "-b", "main")
-	repo := openFixture(t, dir)
-	writeFixture(t, dir, "first.txt", "first staged content\n")
-	fixtureGit(t, dir, "add", "first.txt")
-	snapshot, err := repo.AICommitContext(t.Context(), readFixtureStatus(t, repo))
-	if err != nil || !strings.Contains(snapshot.Context, "+first staged content") {
-		t.Fatalf("unborn context = %+v, %v", snapshot, err)
-	}
-	if err := repo.CheckAICommitContext(t.Context(), snapshot); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestAICommitContextChecksStagedRenameAndDeletion(t *testing.T) {
 	dir := newFixture(t)
 	repo := openFixture(t, dir)

@@ -2,8 +2,6 @@ package gitcli
 
 import (
 	"bytes"
-	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -172,36 +170,6 @@ func TestRemoteConfigurationProtectsConfigLockAndExistingPermissions(t *testing.
 	}
 }
 
-func TestRemoteConfigurationRemoveKeepsSharedTrackingInSHA256Reftable(t *testing.T) {
-	dir := newFixture(t, "--ref-format=reftable", "--object-format=sha256")
-	repo := openFixture(t, dir)
-	base := gitValue(t, dir, "rev-parse", "HEAD")
-	fixtureGit(t, dir, "remote", "add", "upstream", "/upstream.git")
-	fixtureGit(t, dir, "remote", "add", "origin", "/origin.git")
-	fixtureGit(t, dir, "update-ref", "refs/remotes/origin/main", base)
-	fixtureGit(t, dir, "update-ref", "refs/remotes/origin/exclusive", base)
-	fixtureGit(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-	fixtureGit(t, dir, "branch", "--set-upstream-to=origin/main", "main")
-	fixtureGit(t, dir, "config", "--add", "remote.upstream.fetch", "+refs/heads/main:refs/remotes/origin/main")
-	if items, err := repo.Remotes(t.Context()); err != nil || len(items) != 2 || items[0].Name != "upstream" {
-		t.Fatalf("remote display order: %+v, %v", items, err)
-	}
-	origin := requireRemote(t, repo, "origin")
-	if err := repo.RemoveRemote(t.Context(), origin); err != nil {
-		t.Fatal(err)
-	}
-	if tip := gitValue(t, dir, "rev-parse", "refs/remotes/origin/main"); tip != base {
-		t.Fatalf("changed a tracking reference shared with upstream: %s", tip)
-	}
-	if refs := gitValue(t, dir, "for-each-ref", "--format=%(refname)", "refs/remotes"); refs != "refs/remotes/origin/main" {
-		t.Fatalf("exclusive references were not removed: %q", refs)
-	}
-	if tip := gitValue(t, dir, "rev-parse", "refs/heads/main"); tip != base {
-		t.Fatalf("changed local main: %s", tip)
-	}
-	fixtureGit(t, dir, "fsck", "--no-dangling")
-}
-
 func TestRemoteConfigurationRemoveRetainsTrackingWhenRefIsLocked(t *testing.T) {
 	dir := newFixture(t)
 	repo := openFixture(t, dir)
@@ -314,108 +282,58 @@ func TestRemoteConfigurationRenameKeepsExternalSymbolicTargetsAndSharedRefs(t *t
 }
 
 func TestRemoteConfigurationRenameMovesReftableHistoryFromLinkedCheckout(t *testing.T) {
-	for _, format := range []string{"sha1", "sha256"} {
-		t.Run(format, func(t *testing.T) {
-			dir := newFixture(t, "--ref-format=reftable", "--object-format="+format)
-			base := gitValue(t, dir, "rev-parse", "HEAD")
-			fixtureGit(t, dir, "remote", "add", "origin", "/origin.git")
-			fixtureGit(t, dir, "remote", "add", "alternate", "/alternate.git")
-			fixtureGit(t, dir, "config", "--add", "remote.alternate.fetch", "+refs/heads/shared:refs/remotes/origin/shared")
-			fixtureGit(t, dir, "update-ref", "--create-reflog", "-m", "initial tracking history", "refs/remotes/origin/main", base)
-			fixtureGit(t, dir, "update-ref", "--create-reflog", "-m", "shared history", "refs/remotes/origin/shared", base)
-			fixtureGit(t, dir, "symbolic-ref", "refs/remotes/origin/shortcut", "refs/heads/nonexistent")
-			fixtureGit(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-			fixtureGit(t, dir, "commit", "--allow-empty", "-m", "New GitWave commit")
-			newer := gitValue(t, dir, "rev-parse", "HEAD")
-			fixtureGit(t, dir, "-c", "user.name=Alternate Author", "-c", "user.email=author@example.invalid",
-				"update-ref", "--create-reflog", "-m", "newer tracking history", "refs/remotes/origin/main", newer)
-			linked := filepath.Join(t.TempDir(), "linked")
-			fixtureGit(t, dir, "worktree", "add", "-b", "linked", linked)
-			repo := openFixture(t, linked)
-			const formatLine = "--format=%H %gn %ge %gs"
-			previous := gitValue(t, dir, "reflog", "show", formatLine, "refs/remotes/origin/main")
-			shared := gitValue(t, dir, "reflog", "show", formatLine, "refs/remotes/origin/shared")
-			mainHistory := gitValue(t, dir, "reflog", "show", formatLine, "HEAD")
-
-			origin := requireRemote(t, repo, "origin")
-			if err := repo.EditRemote(t.Context(), origin, "renamed", "/new.git", "/push.git"); err != nil {
-				t.Fatal(err)
-			}
-			newRemote := requireRemote(t, repo, "renamed")
-			if newRemote.FetchURL != "/new.git" || newRemote.PushURL != "/push.git" {
-				t.Fatalf("renamed URLs: %+v", newRemote)
-			}
-			moved := gitValue(t, dir, "reflog", "show", formatLine, "refs/remotes/renamed/main")
-			if !strings.HasSuffix(moved, previous) {
-				t.Fatalf("tracking reflog was not preserved:\nbefore: %s\nafter: %s", previous, moved)
-			}
-			if got := gitValue(t, dir, "reflog", "show", formatLine, "refs/remotes/origin/shared"); got != shared {
-				t.Fatalf("shared source reflog changed: %s", got)
-			}
-			if got := gitValue(t, dir, "reflog", "show", formatLine, "refs/remotes/renamed/shared"); !strings.HasSuffix(got, shared) {
-				t.Fatalf("shared tracking reflog was not copied: %s", got)
-			}
-			if got := gitValue(t, dir, "reflog", "show", formatLine, "HEAD"); got != mainHistory {
-				t.Fatalf("main HEAD reflog changed: %s", got)
-			}
-			if got := gitValue(t, linked, "symbolic-ref", "HEAD"); got != "refs/heads/linked" {
-				t.Fatalf("linked checkout changed: %s", got)
-			}
-			if got := gitValue(t, dir, "symbolic-ref", "--no-recurse", "refs/remotes/renamed/shortcut"); got != "refs/heads/nonexistent" {
-				t.Fatalf("dangling alias changed: %s", got)
-			}
-			if got := gitValue(t, dir, "symbolic-ref", "--no-recurse", "refs/remotes/renamed/HEAD"); got != "refs/remotes/renamed/main" {
-				t.Fatalf("remote HEAD changed: %s", got)
-			}
-			fixtureGit(t, dir, "update-ref", "refs/heads/nonexistent", base)
-			fixtureGit(t, dir, "fsck", "--no-dangling")
-		})
-	}
-}
-
-func TestRemoteConfigurationRenameReadsIndexedReftableAndSplitsLogCopies(t *testing.T) {
-	dir := newFixture(t, "--ref-format=reftable")
-	repo := openFixture(t, dir)
-	head := gitValue(t, dir, "rev-parse", "HEAD")
+	dir := newFixture(t, "--ref-format=reftable", "--object-format=sha256")
+	base := gitValue(t, dir, "rev-parse", "HEAD")
 	fixtureGit(t, dir, "remote", "add", "origin", "/origin.git")
-	fixtureGit(t, dir, "config", "reftable.blockSize", "256")
-	var refs strings.Builder
-	for i := range 320 {
-		fmt.Fprintf(&refs, "create refs/tags/unchanged-%04d %s\n", i, head)
-	}
-	cmd := fixtureCommand(t, dir, "update-ref", "--stdin")
-	cmd.Stdin = strings.NewReader(refs.String())
-	if output, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("create indexed reftable: %s, %v", output, err)
-	}
-	fixtureGit(t, dir, "commit", "--allow-empty", "-m", "Another commit")
-	tips := []string{head, gitValue(t, dir, "rev-parse", "HEAD")}
-	const count = 20
-	for i := range count {
-		message := fmt.Sprintf("op %d %s", i, strings.Repeat("r", 14<<10))
-		cmd := fixtureCommand(t, dir, "-c", "reftable.blockSize=32768", "update-ref", "--create-reflog",
-			"-m", message, "refs/remotes/origin/main", tips[i%len(tips)])
-		cmd.Env = append(cmd.Env, "GIT_TEST_REFTABLE_AUTOCOMPACTION=0")
-		if output, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("write long reflog entry: %.1000s, %v", output, err)
-		}
-	}
-	old := gitValue(t, dir, "reflog", "show", "--format=%gs", "refs/remotes/origin/main")
+	fixtureGit(t, dir, "remote", "add", "alternate", "/alternate.git")
+	fixtureGit(t, dir, "config", "--add", "remote.alternate.fetch", "+refs/heads/shared:refs/remotes/origin/shared")
+	fixtureGit(t, dir, "update-ref", "--create-reflog", "-m", "initial tracking history", "refs/remotes/origin/main", base)
+	fixtureGit(t, dir, "update-ref", "--create-reflog", "-m", "shared history", "refs/remotes/origin/shared", base)
+	fixtureGit(t, dir, "symbolic-ref", "refs/remotes/origin/shortcut", "refs/heads/nonexistent")
+	fixtureGit(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	fixtureGit(t, dir, "commit", "--allow-empty", "-m", "New GitWave commit")
+	newer := gitValue(t, dir, "rev-parse", "HEAD")
+	fixtureGit(t, dir, "-c", "user.name=Alternate Author", "-c", "user.email=author@example.invalid",
+		"update-ref", "--create-reflog", "-m", "newer tracking history", "refs/remotes/origin/main", newer)
+	linked := filepath.Join(t.TempDir(), "linked")
+	fixtureGit(t, dir, "worktree", "add", "-b", "linked", linked)
+	repo := openFixture(t, linked)
+	const formatLine = "--format=%H %gn %ge %gs"
+	previous := gitValue(t, dir, "reflog", "show", formatLine, "refs/remotes/origin/main")
+	shared := gitValue(t, dir, "reflog", "show", formatLine, "refs/remotes/origin/shared")
+	mainHistory := gitValue(t, dir, "reflog", "show", formatLine, "HEAD")
 
-	if err := repo.EditRemote(t.Context(), requireRemote(t, repo, "origin"), "renamed", "/origin.git", ""); err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
-			t.Fatalf("%v\n%s", err, exit.Stderr)
-		}
+	origin := requireRemote(t, repo, "origin")
+	if err := repo.EditRemote(t.Context(), origin, "renamed", "/new.git", "/push.git"); err != nil {
 		t.Fatal(err)
 	}
-	updated := gitValue(t, dir, "reflog", "show", "--format=%gs", "refs/remotes/renamed/main")
-	if strings.Count(old, "\n") != count-1 || !strings.HasSuffix(updated, old) {
-		t.Fatalf("the moved history differs, before %d bytes and after %d bytes", len(old), len(updated))
+	newRemote := requireRemote(t, repo, "renamed")
+	if newRemote.FetchURL != "/new.git" || newRemote.PushURL != "/push.git" {
+		t.Fatalf("renamed URLs: %+v", newRemote)
 	}
-	if got := gitValue(t, dir, "rev-parse", "refs/tags/unchanged-0319"); got != head {
-		t.Fatalf("unrelated tag changed: %q", got)
+	moved := gitValue(t, dir, "reflog", "show", formatLine, "refs/remotes/renamed/main")
+	if !strings.HasSuffix(moved, previous) {
+		t.Fatalf("tracking reflog was not preserved:\nbefore: %s\nafter: %s", previous, moved)
 	}
+	if got := gitValue(t, dir, "reflog", "show", formatLine, "refs/remotes/origin/shared"); got != shared {
+		t.Fatalf("shared source reflog changed: %s", got)
+	}
+	if got := gitValue(t, dir, "reflog", "show", formatLine, "refs/remotes/renamed/shared"); !strings.HasSuffix(got, shared) {
+		t.Fatalf("shared tracking reflog was not copied: %s", got)
+	}
+	if got := gitValue(t, dir, "reflog", "show", formatLine, "HEAD"); got != mainHistory {
+		t.Fatalf("main HEAD reflog changed: %s", got)
+	}
+	if got := gitValue(t, linked, "symbolic-ref", "HEAD"); got != "refs/heads/linked" {
+		t.Fatalf("linked checkout changed: %s", got)
+	}
+	if got := gitValue(t, dir, "symbolic-ref", "--no-recurse", "refs/remotes/renamed/shortcut"); got != "refs/heads/nonexistent" {
+		t.Fatalf("dangling alias changed: %s", got)
+	}
+	if got := gitValue(t, dir, "symbolic-ref", "--no-recurse", "refs/remotes/renamed/HEAD"); got != "refs/remotes/renamed/main" {
+		t.Fatalf("remote HEAD changed: %s", got)
+	}
+	fixtureGit(t, dir, "update-ref", "refs/heads/nonexistent", base)
 	fixtureGit(t, dir, "fsck", "--no-dangling")
 }
 

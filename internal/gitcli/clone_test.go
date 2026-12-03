@@ -46,31 +46,6 @@ func TestClonePublishesOnlyAfterSuccess(t *testing.T) {
 	assertNoCloneStage(t, root)
 }
 
-func TestCloneVerifiesCheckoutWithConfiguredGitFilters(t *testing.T) {
-	source := newFixture(t)
-	root := t.TempDir()
-	config := filepath.Join(root, "gitconfig")
-	fixtureGit(t, source, "config", "--file", config, "filter.expansion.clean", "sed 's/^expanded /canonical /'")
-	fixtureGit(t, source, "config", "--file", config, "filter.expansion.smudge", "sed 's/^canonical /expanded /'")
-	fixtureGit(t, source, "config", "--file", config, "filter.expansion.required", "true")
-	writeFixture(t, source, ".gitattributes", "filtered.txt filter=expansion\n")
-	writeFixture(t, source, "filtered.txt", "canonical contents\n")
-	fixtureGit(t, source, "add", ".gitattributes", "filtered.txt")
-	fixtureGit(t, source, "commit", "-m", "Create a file selected by a Git filter")
-	t.Setenv("GIT_CONFIG_GLOBAL", config)
-	dest := filepath.Join(root, "destination")
-	target, err := PrepareClone(t.Context(), dest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := target.Clone(t.Context(), source, false, CloneOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	if contents, err := os.ReadFile(filepath.Join(dest, "filtered.txt")); err != nil || string(contents) != "expanded contents\n" {
-		t.Fatalf("clone did not honor the configured filter: %q, %v", contents, err)
-	}
-}
-
 func TestCloneMaterializesLFSWithTheConfiguredGitFilter(t *testing.T) {
 	source := newFixture(t)
 	repo := openFixture(t, source)
@@ -505,28 +480,7 @@ func TestCloneBackupAndFailureLeaveDestinationFilesIntact(t *testing.T) {
 	assertNoCloneStage(t, filepath.Dir(target.Path()))
 }
 
-func TestCloneRejectsFilesAddedAfterSelection(t *testing.T) {
-	source := newFixture(t)
-	root := t.TempDir()
-	dest := filepath.Join(root, "existing folder")
-	if err := os.Mkdir(dest, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	target, err := PrepareClone(t.Context(), dest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFixture(t, dest, "late.txt", "created after selection\n")
-	if _, err := target.Clone(t.Context(), source, false, CloneOptions{}); !errors.Is(err, ErrCloneTargetChanged) {
-		t.Fatalf("expected refusal after a concurrent change: %v", err)
-	}
-	if got, err := os.ReadFile(filepath.Join(dest, "late.txt")); err != nil || string(got) != "created after selection\n" {
-		t.Fatalf("late file changed: %q, %v", got, err)
-	}
-	assertNoCloneStage(t, root)
-}
-
-func TestCloneRechecksDestinationAfterDownload(t *testing.T) {
+func TestCloneRechecksDestinationBeforeAndAfterDownload(t *testing.T) {
 	source := newFixture(t)
 	root := t.TempDir()
 	dest := filepath.Join(root, "existing destination")
@@ -538,6 +492,20 @@ func TestCloneRechecksDestinationAfterDownload(t *testing.T) {
 		t.Fatal(err)
 	}
 	late := filepath.Join(dest, "new file.txt")
+	writeFixture(t, dest, "new file.txt", "created after selection")
+	if _, err := target.Clone(t.Context(), source, false, CloneOptions{}); !errors.Is(err, ErrCloneTargetChanged) {
+		t.Fatalf("accepted a changed destination: %v", err)
+	}
+	if content, err := os.ReadFile(late); err != nil || string(content) != "created after selection" {
+		t.Fatalf("concurrent file changed before download: %q, %v", content, err)
+	}
+	if err := os.Remove(late); err != nil {
+		t.Fatal(err)
+	}
+	target, err = PrepareClone(t.Context(), dest)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var wrote bool
 	var writeErr error
 	_, err = target.Clone(t.Context(), source, false, CloneOptions{Progress: func(TransferProgress) {

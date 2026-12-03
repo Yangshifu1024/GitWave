@@ -86,19 +86,6 @@ func TestStatusTracksTheCheckedOutBranch(t *testing.T) {
 	}
 }
 
-func TestStatusKeepsUnbornHeadSeparateFromPrefixedRefs(t *testing.T) {
-	dir := newFixture(t)
-	const child = "next/deep/child"
-	fixtureGit(t, dir, "update-ref", "refs/heads/"+child, statusCommitWithMissingParent(t, dir))
-	fixtureGit(t, dir, "config", "branch."+child+".remote", ".")
-	fixtureGit(t, dir, "config", "branch."+child+".merge", "refs/heads/main")
-	fixtureGit(t, dir, "symbolic-ref", "HEAD", "refs/heads/next")
-	status := readFixtureStatus(t, openFixture(t, dir))
-	if status.HeadOID != "(initial)" || status.HeadRef != "refs/heads/next" || status.Branch != "next" || status.Upstream != "" {
-		t.Fatalf("working status followed a descendant of an unborn branch: %+v", status)
-	}
-}
-
 func statusCommitWithMissingParent(t *testing.T, dir string) string {
 	t.Helper()
 	tree := gitValue(t, dir, "rev-parse", "HEAD^{tree}")

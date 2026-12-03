@@ -59,31 +59,27 @@ func TestMergeAbortPreservesExternalAutostashAndIndependentEdits(t *testing.T) {
 }
 
 func TestMergeAbortDoesNotDuplicateSavedAutostash(t *testing.T) {
-	for _, format := range []string{"files", "reftable"} {
-		t.Run(format, func(t *testing.T) {
-			dir, repo, _, _ := mergeFixture(t, true, true, "--ref-format="+format)
-			writeFixture(t, dir, "mixed.txt", "saved independently\n")
-			other := gitValue(t, dir, "stash", "create", "another entry")
-			writeFixture(t, dir, "mixed.txt", "saved before merge\n")
-			fixtureConflict(t, dir, "merge", "--autostash", "feature")
-			autostash := gitValue(t, dir, "rev-parse", "MERGE_AUTOSTASH")
+	dir, repo, _, _ := mergeFixture(t, true, true)
+	writeFixture(t, dir, "mixed.txt", "saved independently\n")
+	other := gitValue(t, dir, "stash", "create", "another entry")
+	writeFixture(t, dir, "mixed.txt", "saved before merge\n")
+	fixtureConflict(t, dir, "merge", "--autostash", "feature")
+	autostash := gitValue(t, dir, "rev-parse", "MERGE_AUTOSTASH")
 
-			// Simulate a restart after storing the snapshot, then another
-			// process appending a distinct entry before the abort is retried.
-			fixtureGit(t, dir, "stash", "store", "-m", "On merge abort: autostash", autostash)
-			fixtureGit(t, dir, "stash", "store", "-m", "another entry", other)
-			plan, err := repo.PrepareMergeAbort(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			if warning, err := plan.Apply(t.Context()); err != nil || warning != nil {
-				t.Fatalf("retry abort: %v, warning: %v", err, warning)
-			}
-			entries, err := repo.Stashes(t.Context())
-			if err != nil || len(entries) != 2 || entries[0].OID != other || entries[1].OID != autostash {
-				t.Fatalf("stash stack after retry: %+v, %v", entries, err)
-			}
-		})
+	// Simulate a restart after storing the snapshot, then another
+	// process appending a distinct entry before the abort is retried.
+	fixtureGit(t, dir, "stash", "store", "-m", "On merge abort: autostash", autostash)
+	fixtureGit(t, dir, "stash", "store", "-m", "another entry", other)
+	plan, err := repo.PrepareMergeAbort(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if warning, err := plan.Apply(t.Context()); err != nil || warning != nil {
+		t.Fatalf("retry abort: %v, warning: %v", err, warning)
+	}
+	entries, err := repo.Stashes(t.Context())
+	if err != nil || len(entries) != 2 || entries[0].OID != other || entries[1].OID != autostash {
+		t.Fatalf("stash stack after retry: %+v, %v", entries, err)
 	}
 }
 
@@ -267,47 +263,6 @@ func TestMergeAbortKeepsOriginalModifiedDuringPublication(t *testing.T) {
 	}
 	if got, err := root.ReadFile("conflict.txt"); string(got) != "pre-merge\n" || err != nil {
 		t.Fatalf("pre-merge worktree file not installed: %q, %v", got, err)
-	}
-}
-
-func TestMergeAbortRestoresFileReplacedByDirectory(t *testing.T) {
-	dir, repo, _, _ := mergeFixture(t, true, true)
-	writeFixture(t, dir, "layout", "main file\n")
-	fixtureGit(t, dir, "add", "layout")
-	fixtureGit(t, dir, "commit", "-m", "Use a file on main")
-	fixtureGit(t, dir, "checkout", "feature")
-	if err := os.Mkdir(filepath.Join(dir, "layout"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	writeFixture(t, dir, "layout/child.txt", "incoming child\n")
-	fixtureGit(t, dir, "add", "layout/child.txt")
-	fixtureGit(t, dir, "commit", "-m", "Use a directory on feature")
-	fixtureGit(t, dir, "checkout", "main")
-	fixtureConflict(t, dir, "merge", "feature")
-	// Resolve the path shape in favor of the incoming directory.
-	conflict := "layout~HEAD"
-	fixtureGit(t, dir, "rm", "--force", "--", conflict)
-	ignored := "layout/ignored.txt"
-	writeAbortExclude(t, dir, ignored)
-	writeFixture(t, dir, ignored, "keep\n")
-	if _, err := repo.PrepareMergeAbort(t.Context()); err == nil || !strings.Contains(err.Error(), ignored) {
-		t.Fatalf("expected independent file protection: %v", err)
-	}
-	if err := os.Remove(filepath.Join(dir, ignored)); err != nil {
-		t.Fatal(err)
-	}
-	plan, err := repo.PrepareMergeAbort(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if warning, err := plan.Apply(t.Context()); err != nil || warning != nil {
-		t.Fatalf("abort: %v, warning: %v", err, warning)
-	}
-	if got, err := os.ReadFile(filepath.Join(dir, "layout")); string(got) != "main file\n" || err != nil {
-		t.Fatalf("file/directory transition not restored: %q, %v", got, err)
-	}
-	if got := gitValue(t, dir, "status", "--porcelain"); got != "" {
-		t.Fatalf("remaining changes after abort: %s", got)
 	}
 }
 

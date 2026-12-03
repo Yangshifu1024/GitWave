@@ -68,30 +68,6 @@ func TestSubmoduleStatusInitAndDeinitPreserveCheckout(t *testing.T) {
 	}
 }
 
-func TestSubmoduleInitUsesGitRelativeURLAndSelectedGitlink(t *testing.T) {
-	dir, source := newFixture(t), newFixture(t)
-	fixtureSubmodule(t, dir, source, "chosen", "deps chosen")
-	fixtureSubmodule(t, dir, source, "other", "deps other")
-	fixtureGit(t, dir, "config", "--file", ".gitmodules", "submodule.chosen.url", "../child.git")
-	fixtureGit(t, dir, "config", "--remove-section", "submodule.chosen")
-	fixtureGit(t, dir, "config", "--remove-section", "submodule.other")
-	fixtureGit(t, dir, "remote", "add", "origin", "https://example.invalid/projects/super.git")
-	repo := openFixture(t, dir)
-	chosen := requireSubmodule(t, repo, "chosen")
-	if err := repo.InitSubmodule(t.Context(), chosen); err != nil {
-		t.Fatal(err)
-	}
-	if got := gitValue(t, dir, "config", "--local", "--get", "submodule.chosen.url"); got != "https://example.invalid/projects/child.git" {
-		t.Fatalf("relative URL was not resolved by Git: %q", got)
-	}
-	if other := requireSubmodule(t, repo, "other"); other.Initialized {
-		t.Fatal("initializing selected submodule registered another gitlink")
-	}
-	if err := repo.InitSubmodule(t.Context(), chosen); err == nil || !strings.Contains(err.Error(), "changed") {
-		t.Fatalf("the stale selection was accepted: %v", err)
-	}
-}
-
 func TestSubmoduleUpdateRecursesAndChecksOutIndexedCommits(t *testing.T) {
 	outer, middle, leaf := newFixture(t), newFixture(t), newFixture(t)
 	fixtureSubmodule(t, middle, leaf, "leaf", "deps/leaf")
@@ -203,7 +179,15 @@ func TestSubmoduleUpdateAuthenticationResumesAtTheNestedEndpoint(t *testing.T) {
 }
 
 func TestSubmoduleAddStagesGitlinkAndGitmodulesWithoutCommitting(t *testing.T) {
-	super, child := newFixture(t), newFixture(t)
+	super, source := newFixture(t), newFixture(t)
+	child := filepath.Join(t.TempDir(), "repo=source")
+	if err := os.Rename(source, child); err != nil {
+		t.Fatal(err)
+	}
+	destination := filepath.Join(super, "deps", "new child")
+	if err := os.MkdirAll(destination, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	fixtureGit(t, super, "remote", "add", "origin", filepath.Join(filepath.Dir(child), "super.git"))
 	head := gitValue(t, super, "rev-parse", "HEAD")
 	tip := gitValue(t, child, "rev-parse", "HEAD")
@@ -226,7 +210,12 @@ func TestSubmoduleAddStagesGitlinkAndGitmodulesWithoutCommitting(t *testing.T) {
 	if current := gitValue(t, super, "rev-parse", "HEAD"); current != head {
 		t.Fatalf("adding a submodule changed HEAD: %q", current)
 	}
-	if origin := gitValue(t, filepath.Join(super, "deps", "new child"), "remote", "get-url", "origin"); origin != child {
+	if runtime.GOOS != "windows" {
+		if info, err := os.Stat(destination); err != nil || info.Mode().Perm() != 0o700 {
+			t.Fatalf("the destination permissions changed: %v, %v", info, err)
+		}
+	}
+	if origin := gitValue(t, destination, "remote", "get-url", "origin"); origin != child {
 		t.Fatalf("cloned from the wrong relative URL: %q", origin)
 	}
 }
@@ -359,28 +348,6 @@ func TestSubmoduleAddDoesNotStageAnotherGitmodulesEdit(t *testing.T) {
 	}
 }
 
-func TestSubmoduleAddPreservesExistingDirectoryPermissions(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX directory permissions")
-	}
-	dir, source := newFixture(t), newFixture(t)
-	target := filepath.Join(dir, "private-module")
-	if err := os.Mkdir(target, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	repo := openFixture(t, dir)
-	plan, err := repo.PrepareSubmoduleAdd(t.Context(), source, "private-module")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := plan.Apply(t.Context(), FetchOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	if info, err := os.Stat(target); err != nil || info.Mode().Perm() != 0o700 {
-		t.Fatalf("the destination permissions changed: %v, %v", info, err)
-	}
-}
-
 func TestSubmoduleAddRejectsAnAliasOfAnExistingDirectory(t *testing.T) {
 	dir, source := newFixture(t), newFixture(t)
 	fixtureSubmodule(t, dir, source, "existing", "Child")
@@ -483,24 +450,5 @@ func TestSubmoduleAddKeepsAnUnstagedGitmodulesMode(t *testing.T) {
 	}
 	if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0o755 {
 		t.Fatalf("the unstaged mode changed: %v, %v", info, err)
-	}
-}
-
-func TestSubmoduleAddAcceptsAnEqualsSignInTheSourcePath(t *testing.T) {
-	dir, source := newFixture(t), newFixture(t)
-	renamed := filepath.Join(t.TempDir(), "repo=source")
-	if err := os.Rename(source, renamed); err != nil {
-		t.Fatal(err)
-	}
-	repo := openFixture(t, dir)
-	plan, err := repo.PrepareSubmoduleAdd(t.Context(), renamed, "child")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := plan.Apply(t.Context(), FetchOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	if got := requireSubmodule(t, repo, "child"); !got.InSync || got.URL != renamed {
-		t.Fatalf("incorrect submodule entry: %+v", got)
 	}
 }

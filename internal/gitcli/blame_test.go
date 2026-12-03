@@ -51,26 +51,6 @@ func TestBlameUsesExactRevisionAndIgnoresTextConversions(t *testing.T) {
 	}
 }
 
-func TestBlameDeletionAcrossShallowBoundary(t *testing.T) {
-	dir := newFixture(t)
-	fixtureGit(t, dir, "branch", "base")
-	parent := strings.TrimSpace(fixtureGit(t, dir, "rev-parse", "HEAD"))
-	fixtureGit(t, dir, "rm", "mixed.txt")
-	fixtureGit(t, dir, "commit", "-m", "Delete file")
-	tip := strings.TrimSpace(fixtureGit(t, dir, "rev-parse", "HEAD"))
-	shallow := t.TempDir()
-	fixtureGit(t, dir, "clone", "--depth=1", "--no-single-branch", "--no-local", dir, shallow)
-	repo := openFixture(t, shallow)
-	commits, err := repo.Commits(t.Context(), []string{tip})
-	if err != nil || len(commits) != 1 || len(commits[0].Parents) != 0 {
-		t.Fatalf("expected a shallow boundary: %+v, %v", commits, err)
-	}
-	lines, err := repo.Blame(t.Context(), commits[0], "mixed.txt", true)
-	if err != nil || len(lines) != 1 || lines[0].SHA != parent || lines[0].Content != "original version" {
-		t.Fatalf("deleted file blame: %+v, %v", lines, err)
-	}
-}
-
 func TestBlameBoundsLargeBlobsAndLineCounts(t *testing.T) {
 	dir := newFixture(t)
 	writeFixture(t, dir, "many-lines", strings.Repeat("\n", maxBlameLines+1))

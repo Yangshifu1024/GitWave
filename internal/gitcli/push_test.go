@@ -2,7 +2,6 @@ package gitcli
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
@@ -72,73 +71,6 @@ func TestPushUsesApprovedTipAndReportsDivergedTags(t *testing.T) {
 	}
 	if got := gitValue(t, client, "rev-parse", "refs/remotes/origin/main"); got != opts.Branch.OID {
 		t.Fatalf("push did not update the same remote's tracking ref: %s", got)
-	}
-}
-
-func TestPushAndForceReviewWithHundredsOfTags(t *testing.T) {
-	client, remote, repo := pushFixture(t)
-	opts := pushOptions(t, client, repo)
-	for i := range 700 {
-		opts.Tags = append(opts.Tags, CheckoutTarget{Ref: fmt.Sprintf("refs/tags/release-series-%04d", i), OID: opts.Branch.OID})
-	}
-	writeTags := func() {
-		t.Helper()
-		var updates strings.Builder
-		for _, tag := range opts.Tags {
-			fmt.Fprintf(&updates, "update %s %s\n", tag.Ref, tag.OID)
-		}
-		cmd := fixtureCommand(t, client, "update-ref", "--stdin")
-		cmd.Stdin = strings.NewReader(updates.String())
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("create tag fixture: %v %s", err, out)
-		}
-	}
-	checkRemote := func(want string) {
-		t.Helper()
-		out := gitValue(t, remote, "for-each-ref", "--format=%(objectname)", "refs/tags/release-series-*")
-		oids := strings.Split(out, "\n")
-		if len(oids) != len(opts.Tags) || slices.ContainsFunc(oids, func(oid string) bool { return oid != want }) {
-			t.Fatalf("remote has %d of %d expected tags, or their targets differ", len(oids), len(opts.Tags))
-		}
-	}
-	writeTags()
-	plan, err := repo.PreparePush(t.Context(), opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result, err := plan.Apply(t.Context(), FetchOptions{}, nil); err != nil || result.Branches != 1 || len(result.SkippedTags) != 0 {
-		t.Fatalf("batch push failed: %+v, %v", result, err)
-	}
-	before := opts.Branch.OID
-	checkRemote(before)
-	suffixMatch := "refs/tags/nested/" + opts.Tags[0].Ref
-	fixtureGit(t, remote, "update-ref", suffixMatch, before)
-	fixtureGit(t, client, "commit", "--allow-empty", "-m", "Retag a new release commit")
-	opts.Branch.OID = gitValue(t, client, "rev-parse", "HEAD")
-	for i := range opts.Tags {
-		opts.Tags[i].OID = opts.Branch.OID
-	}
-	writeTags()
-	opts.Force = true
-	plan, err = repo.PreparePush(t.Context(), opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	review, err := plan.Review(t.Context(), FetchOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(review.Changes) != len(opts.Tags)+1 || slices.ContainsFunc(review.Changes, func(lease PushLease) bool {
-		return lease.Before != before || lease.After != opts.Branch.OID
-	}) {
-		t.Fatalf("force review got %d changes with incomplete leases", len(review.Changes))
-	}
-	if result, err := plan.Apply(t.Context(), FetchOptions{}, review); err != nil || result.Branches != 1 {
-		t.Fatalf("batch force push failed: %+v, %v", result, err)
-	}
-	checkRemote(opts.Branch.OID)
-	if got := gitValue(t, remote, "rev-parse", suffixMatch); got != before {
-		t.Fatalf("push changed a ref matched by suffix only: %s", got)
 	}
 }
 

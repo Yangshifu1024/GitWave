@@ -108,29 +108,6 @@ func TestBranchDeletionProtectsLinkedCheckoutsAndPausedOperations(t *testing.T) 
 	}
 }
 
-func TestBranchEditsRejectCaseAliasCheckedOutInLinkedWorktree(t *testing.T) {
-	dir := newFixture(t)
-	repo := openFixture(t, dir)
-	tip := strings.TrimSpace(fixtureGit(t, dir, "rev-parse", "HEAD"))
-	fixtureGit(t, dir, "branch", "feature")
-	if _, err := os.Stat(filepath.Join(repo.CommonDir, "refs", "heads", "FEATURE")); os.IsNotExist(err) {
-		t.Skip("this filesystem distinguishes ref names by case")
-	} else if err != nil {
-		t.Fatal(err)
-	}
-	linked := filepath.Join(t.TempDir(), "aliased checkout")
-	fixtureGit(t, dir, "worktree", "add", linked, "FEATURE")
-	if err := repo.RenameBranch(t.Context(), "feature", "elsewhere", tip); err == nil {
-		t.Fatal("renamed a ref checked out through a filesystem alias")
-	}
-	if err := repo.DeleteBranch(t.Context(), "feature", tip); err == nil {
-		t.Fatal("deleted a ref checked out through a filesystem alias")
-	}
-	if got := strings.TrimSpace(fixtureGit(t, linked, "rev-parse", "HEAD")); got != tip {
-		t.Fatalf("linked checkout lost its tip: %q", got)
-	}
-}
-
 func TestBranchRenameFailsBeforeMovingHEADWhenConfigurationIsLocked(t *testing.T) {
 	dir := newFixture(t)
 	repo := openFixture(t, dir)

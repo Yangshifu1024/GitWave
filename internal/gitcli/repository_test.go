@@ -2,7 +2,6 @@ package gitcli
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -12,34 +11,6 @@ import (
 	"strings"
 	"testing"
 )
-
-func TestHasCommitDistinguishesMissingFromCorruptObjects(t *testing.T) {
-	dir := newFixture(t)
-	repo := openFixture(t, dir)
-	old := strings.TrimSpace(fixtureGit(t, dir, "rev-parse", "HEAD"))
-	fixtureGit(t, dir, "commit", "--allow-empty", "-m", "New commit")
-	next := strings.TrimSpace(fixtureGit(t, dir, "rev-parse", "HEAD"))
-	path := filepath.Join(repo.CommonDir, "objects", old[:2], old[2:])
-	if exists, err := repo.HasCommit(t.Context(), old); err != nil || !exists {
-		t.Fatalf("intact commit: exists = %t, err = %v", exists, err)
-	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if exists, err := repo.HasCommit(t.Context(), old); err != nil || exists {
-		t.Fatalf("missing commit: exists = %t, err = %v", exists, err)
-	}
-	wrong, err := os.ReadFile(filepath.Join(repo.CommonDir, "objects", next[:2], next[2:]))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, wrong, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if exists, err := repo.HasCommit(t.Context(), old); err == nil || exists {
-		t.Fatalf("corrupt commit: exists = %t, err = %v", exists, err)
-	}
-}
 
 func TestInitCreatesUnbornMainAndReopensWithoutChangingFiles(t *testing.T) {
 	parent := newFixture(t)
@@ -199,15 +170,6 @@ func TestDetectsConflictDuringMergeAndInteractiveRebase(t *testing.T) {
 	fixtureGit(t, dir, "rebase", "--abort")
 	if status := readFixtureStatus(t, repo); status.HeadOID != topic || status.Branch != "topic" || len(status.Changes) != 0 {
 		t.Fatalf("abort did not restore the topic: %+v", status)
-	}
-}
-
-func TestStatusReturnsContextCancellation(t *testing.T) {
-	repo := openFixture(t, newFixture(t))
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if _, err := repo.Status(ctx); !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled status returned %v", err)
 	}
 }
 

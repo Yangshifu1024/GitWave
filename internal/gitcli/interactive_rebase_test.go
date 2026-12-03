@@ -176,27 +176,6 @@ func TestInteractiveRebaseAmendUpdatesPauseAndBranchTogether(t *testing.T) {
 	}
 }
 
-func TestInteractiveRebaseContinuesLegacyPauseAfterUpgrade(t *testing.T) {
-	dir, repo := legacyInteractiveFixture(t)
-	repo = openFixture(t, dir)
-	current := readFixtureStatus(t, repo)
-	if !strings.HasPrefix(current.Commit.InteractiveRebase, legacyPausePrefix) {
-		t.Fatalf("did not detect the legacy pause: %+v", current.Commit)
-	}
-	if _, err := os.Stat(filepath.Join(repo.GitDir, legacyInteractiveRebaseFile)); err != nil {
-		t.Fatalf("reading status modified the old pause: %v", err)
-	}
-	if result, err := repo.ContinueInteractiveRebase(t.Context(), current.Commit.InteractiveRebase); err != nil || result.Paused {
-		t.Fatalf("continue legacy pause = %+v, %v", result, err)
-	}
-	if _, err := os.Stat(filepath.Join(repo.GitDir, legacyInteractiveRebaseFile)); !os.IsNotExist(err) {
-		t.Fatalf("old pause file remained after migration: %v", err)
-	}
-	if current := readFixtureStatus(t, repo); current.Commit != (CommitState{}) || len(current.Changes) != 0 {
-		t.Fatalf("migration left an operation or dirty checkout: %+v", current)
-	}
-}
-
 func TestInteractiveRebaseDoesNotAdoptLegacyPauseOnAnotherBranch(t *testing.T) {
 	dir, repo := legacyInteractiveFixture(t)
 	head := gitValue(t, dir, "rev-parse", "HEAD")

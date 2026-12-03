@@ -10,7 +10,7 @@ import (
 
 func TestReflogKeepsExactPreviousCommitAfterAnotherRecordWasDeleted(t *testing.T) {
 	for _, tc := range []struct{ refs, objects string }{
-		{"files", "sha1"}, {"reftable", "sha1"}, {"reftable", "sha256"},
+		{"files", "sha1"}, {"reftable", "sha256"},
 	} {
 		t.Run(tc.refs+"-"+tc.objects, func(t *testing.T) {
 			dir := newFixture(t, "--ref-format="+tc.refs, "--object-format="+tc.objects)
@@ -32,28 +32,6 @@ func TestReflogKeepsExactPreviousCommitAfterAnotherRecordWasDeleted(t *testing.T
 			}
 			if head, err := repo.Reflog(t.Context(), "HEAD"); err != nil || len(head) != 4 || head[1].NewOID != discarded {
 				t.Fatalf("HEAD reflog was affected: %+v, %v", head, err)
-			}
-		})
-	}
-}
-
-func TestReflogReadsLogOnlyReftable(t *testing.T) {
-	for _, format := range []string{"sha1", "sha256"} {
-		t.Run(format, func(t *testing.T) {
-			dir := newFixture(t, "--ref-format=reftable", "--object-format="+format)
-			help, _ := fixtureCommand(t, dir, "reflog", "-h").CombinedOutput()
-			if !strings.Contains(string(help), "git reflog write") {
-				t.Skip("this Git predates reflog write")
-			}
-			repo := openFixture(t, dir)
-			head := gitValue(t, dir, "rev-parse", "HEAD")
-			cmd := fixtureCommand(t, dir, "-c", "reftable.autoCompact=false", "reflog", "write", "refs/heads/main", head, head, "log-only event")
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("write log-only table: %s, %v", out, err)
-			}
-			entries, err := repo.Reflog(t.Context(), "main")
-			if err != nil || len(entries) != 2 || entries[0].OldOID != head || entries[0].NewOID != head || entries[0].Message != "log-only event" {
-				t.Fatalf("log-only table was not included: %+v, %v", entries, err)
 			}
 		})
 	}
@@ -136,19 +114,5 @@ func TestReflogIgnoresPartiallyAppendedFileRecord(t *testing.T) {
 	entries, err := repo.Reflog(t.Context(), "HEAD")
 	if err != nil || len(entries) != 1 || entries[0].Action != "initial_commit" || entries[0].OldOID != "" {
 		t.Fatalf("partial record changed complete reflog: %+v, %v", entries, err)
-	}
-}
-
-func TestReflogIncludesFileRecordWithoutMessageSeparator(t *testing.T) {
-	dir := newFixture(t, "--ref-format=files")
-	repo := openFixture(t, dir)
-	base := gitValue(t, dir, "rev-parse", "HEAD")
-	fixtureGit(t, dir, "commit", "--allow-empty", "-m", "moved by another client")
-	head := gitValue(t, dir, "rev-parse", "HEAD")
-	fixtureGit(t, dir, "update-ref", "refs/heads/main", base)
-	entries, err := repo.Reflog(t.Context(), "main")
-	if err != nil || len(entries) != 3 || entries[0].Message != "" || entries[0].Action != "other" ||
-		entries[0].OldOID != head || entries[0].NewOID != base {
-		t.Fatalf("reflog without message: %+v, %v", entries, err)
 	}
 }

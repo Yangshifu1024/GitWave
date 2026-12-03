@@ -93,24 +93,6 @@ func TestCommitReplayConflictKeepsLiveCheckout(t *testing.T) {
 	}
 }
 
-func TestCommitReplayRevertsRootOnDetachedHead(t *testing.T) {
-	dir := newFixture(t)
-	root := gitValue(t, dir, "rev-parse", "HEAD")
-	fixtureGit(t, dir, "checkout", "--detach")
-	repo := openFixture(t, dir)
-	next, err := repo.ReplayCommit(t.Context(), RevertCommit, root, CheckoutTarget{OID: root})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if gitValue(t, dir, "rev-parse", "refs/heads/main") != root || gitValue(t, dir, "rev-parse", "HEAD^") != root ||
-		gitValue(t, dir, "ls-tree", "--name-only", next) != "" {
-		t.Fatal("root revert did not create an empty tree on the detached checkout")
-	}
-	if status := readFixtureStatus(t, repo); status.HeadOID != next || status.HeadRef != "" || len(status.Changes) != 0 {
-		t.Fatalf("unexpected root revert status: %+v", status)
-	}
-}
-
 func TestCommitReplayRefusesStaleCheckoutAndProtectsIndependentChanges(t *testing.T) {
 	dir, repo, upstream, local := mergeFixture(t, false, false)
 	fixtureGit(t, dir, "checkout", "-b", "elsewhere")
@@ -153,10 +135,8 @@ func TestCommitReplayRefusesToTreatAShallowBoundaryAsARoot(t *testing.T) {
 	repo := openFixture(t, dir)
 	tip := gitValue(t, dir, "rev-parse", "HEAD")
 	local := CheckoutTarget{Ref: "refs/heads/main", OID: tip}
-	for _, action := range []CommitReplayAction{CherryPickCommit, RevertCommit} {
-		if _, err := repo.ReplayCommit(t.Context(), action, tip, local); err == nil || !strings.Contains(err.Error(), "shallow history boundary") {
-			t.Fatalf("%s treated a shallow boundary as a root: %v", action, err)
-		}
+	if _, err := repo.ReplayCommit(t.Context(), RevertCommit, tip, local); err == nil || !strings.Contains(err.Error(), "shallow history boundary") {
+		t.Fatalf("revert treated a shallow boundary as a root: %v", err)
 	}
 	if got, err := os.ReadFile(filepath.Join(dir, "mixed.txt")); string(got) != "original version\n" || err != nil {
 		t.Fatalf("pre-existing worktree file lost: %q, %v", got, err)

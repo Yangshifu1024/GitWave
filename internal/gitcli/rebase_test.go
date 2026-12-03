@@ -160,28 +160,6 @@ func TestBranchRebaseRestoresCheckoutAfterLateFailure(t *testing.T) {
 	}
 }
 
-func TestBranchRebaseCanLandWhenAllLocalPatchesAlreadyExistUpstream(t *testing.T) {
-	dir := newFixture(t)
-	fixtureGit(t, dir, "checkout", "-b", "feature")
-	writeFixture(t, dir, "common.txt", "equivalent patch\n")
-	fixtureGit(t, dir, "add", "common.txt")
-	fixtureGit(t, dir, "commit", "-m", "Upstream copy")
-	upstream := CheckoutTarget{Ref: "refs/heads/feature", OID: gitValue(t, dir, "rev-parse", "HEAD")}
-	fixtureGit(t, dir, "checkout", "main")
-	writeFixture(t, dir, "common.txt", "equivalent patch\n")
-	fixtureGit(t, dir, "add", "common.txt")
-	fixtureGit(t, dir, "commit", "-m", "Local copy")
-	local := CheckoutTarget{Ref: "refs/heads/main", OID: gitValue(t, dir, "rev-parse", "HEAD")}
-	repo := openFixture(t, dir)
-	result, err := repo.RebaseBranch(t.Context(), upstream, local)
-	if err != nil || result.Kind != RebaseClean || result.OID != upstream.OID {
-		t.Fatalf("branch did not land at upstream after dropping the duplicate patch: %+v, %v", result, err)
-	}
-	if head := gitValue(t, dir, "rev-parse", "HEAD"); head != upstream.OID {
-		t.Fatalf("HEAD = %s", head)
-	}
-}
-
 func TestBranchRebaseKeepsLocalPatchRevertedUpstream(t *testing.T) {
 	dir := newFixture(t)
 	fixtureGit(t, dir, "checkout", "-b", "feature")

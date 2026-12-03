@@ -126,6 +126,17 @@ func TestLFSWorktreeStageCommitAndCheckout(t *testing.T) {
 	if got := readFixtureStatus(t, repo); len(got.Changes) != 0 {
 		t.Fatalf("offline pointer showed a dirty change: %+v", got.Changes)
 	}
+	writeFixture(t, filepath.Dir(objectPath), filepath.Base(objectPath), data)
+	t.Setenv("GIT_LFS_SKIP_SMUDGE", "1")
+	if err := switchTo("refs/heads/plain", base); err != nil {
+		t.Fatal(err)
+	}
+	if err := switchTo("refs/heads/main", commit.SHA); err != nil {
+		t.Fatal(err)
+	}
+	if got := lfsRead(t, dir, name); got != wantPointer {
+		t.Fatalf("skip-smudge checkout returned %q", got)
+	}
 }
 
 func TestLFSWorktreeReadDoesNotPopulateCustomStorage(t *testing.T) {
@@ -296,38 +307,6 @@ func TestLFSWorktreeRejectsRepositoryFormatItCannotDecode(t *testing.T) {
 	}
 	if cached := gitValue(t, dir, "diff", "--cached", "--name-only"); cached != "" {
 		t.Fatalf("staging with an unknown LFS format modified the index: %q", cached)
-	}
-}
-
-func TestLFSCheckoutHonorsSkipSmudgeEnvironment(t *testing.T) {
-	dir := newFixture(t)
-	configureLFSFixture(t, dir)
-	base := gitValue(t, dir, "rev-parse", "HEAD")
-	fixtureGit(t, dir, "branch", "without-assets")
-	repo := openFixture(t, dir)
-	const path = "file.asset"
-	writeFixture(t, dir, path, "materialized asset\n")
-	status := readFixtureStatus(t, repo)
-	if err := repo.SetStaged(t.Context(), status, []Change{lfsFixtureChange(t, status, path)}, true); err != nil {
-		t.Fatal(err)
-	}
-	pointer := fixtureGit(t, dir, "show", ":"+path)
-	commit, err := repo.Commit(t.Context(), readFixtureStatus(t, repo), "Track cached asset", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("GIT_LFS_SKIP_SMUDGE", "1")
-	for _, info := range []CheckoutTarget{{Ref: "refs/heads/without-assets", OID: base}, {Ref: "refs/heads/main", OID: commit.SHA}} {
-		plan, err := repo.PrepareCheckout(t.Context(), info)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := plan.Apply(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got := lfsRead(t, dir, path); got != pointer {
-		t.Fatalf("checkout ignored the skip-smudge environment setting: %q", got)
 	}
 }
 

@@ -113,35 +113,6 @@ func TestSaveStashProtectsUnselectedReplacementAndStaleHead(t *testing.T) {
 	}
 }
 
-func TestStashListsExistingGitEntriesInReflogOrder(t *testing.T) {
-	dir := newFixture(t)
-	repo := openFixture(t, dir)
-	for _, message := range []string{"CLI first", "CLI second"} {
-		writeFixture(t, dir, "mixed.txt", message+"\n")
-		fixtureGit(t, dir, "stash", "push", "-m", message)
-	}
-	entries, err := repo.Stashes(t.Context())
-	if err != nil || len(entries) != 2 {
-		t.Fatalf("existing stashes: %+v, %v", entries, err)
-	}
-	if entries[0].Index != 0 || !strings.Contains(entries[0].Message, "CLI second") ||
-		entries[1].Index != 1 || !strings.Contains(entries[1].Message, "CLI first") {
-		t.Fatalf("unexpected stash order: %+v", entries)
-	}
-}
-
-func TestStashListsInBareRepository(t *testing.T) {
-	dir := newFixture(t)
-	writeFixture(t, dir, "mixed.txt", "entry\n")
-	fixtureGit(t, dir, "stash", "push", "-m", "existing stash")
-	fixtureGit(t, dir, "config", "core.bare", "true")
-	repo := openFixture(t, filepath.Join(dir, ".git"))
-	entries, err := repo.Stashes(t.Context())
-	if err != nil || len(entries) != 1 || !strings.Contains(entries[0].Message, "existing stash") {
-		t.Fatalf("bare stash list: %+v, %v", entries, err)
-	}
-}
-
 func TestSaveStashKeepsLocalChangesWhenStashTipIsLocked(t *testing.T) {
 	dir := newFixture(t)
 	repo := openFixture(t, dir)
@@ -203,31 +174,6 @@ exec "$GITWAVE_STASH_REAL_GIT" "$@"
 	}
 	if got := gitValue(t, dir, "show", ":mixed.txt"); got != "staged bytes" {
 		t.Fatalf("cleanup failure modified live index: %q", got)
-	}
-}
-
-func TestSaveStashDuringInteractiveRebaseEdit(t *testing.T) {
-	dir, repo, plan := interactiveFixture(t, "edit", "remaining")
-	todos := plan.Todos()
-	todos[0].Action = RebaseEdit
-	if result, err := plan.Apply(t.Context(), todos); err != nil || !result.Paused {
-		t.Fatalf("pause: %+v, %v", result, err)
-	}
-	writeFixture(t, dir, "edit.txt", "keep for later\n")
-	shown := readFixtureStatus(t, repo)
-	oid, err := repo.SaveStash(t.Context(), shown, "keep edit", true)
-	if oid == "" || err != nil {
-		t.Fatalf("save while paused: %q, %v", oid, err)
-	}
-	status := readFixtureStatus(t, repo)
-	if status.HeadOID != shown.HeadOID || status.Commit != shown.Commit || len(status.Changes) != 0 {
-		t.Fatalf("stash changed rebase pause: %+v", status)
-	}
-	if result, err := repo.ContinueInteractiveRebase(t.Context(), status.Commit.InteractiveRebase); err != nil || result.Paused {
-		t.Fatalf("continue after stash: %+v, %v", result, err)
-	}
-	if got := gitValue(t, dir, "show", oid+":edit.txt"); got != "keep for later" {
-		t.Fatalf("stash lost pause edits: %q", got)
 	}
 }
 

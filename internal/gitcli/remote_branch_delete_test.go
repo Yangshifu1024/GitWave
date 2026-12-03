@@ -216,29 +216,6 @@ func TestRemoteBranchDeleteBindsTheRepositoryBehindALocalPath(t *testing.T) {
 	}
 }
 
-func TestRemoteBranchDeleteDeduplicatesMatchingDestinations(t *testing.T) {
-	client, hub, repo := pushFixture(t)
-	base := gitValue(t, client, "rev-parse", "HEAD")
-	fixtureGit(t, client, "remote", "add", "alias", hub)
-	fixtureGit(t, client, "branch", "topic")
-	fixtureGit(t, client, "push", "origin", "topic")
-	fixtureGit(t, client, "fetch", "alias")
-	plan, err := repo.PrepareRemoteBranchDelete(t.Context(), CheckoutTarget{Ref: "refs/heads/topic", OID: base})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := len(plan.Destinations()); got != 1 {
-		t.Fatalf("same target appears %d times", got)
-	}
-	result, err := plan.Apply(t.Context(), FetchOptions{})
-	if err != nil || result.Local != "topic" || len(result.Deleted) != 1 || len(result.Warnings) != 0 {
-		t.Fatalf("expected a single remote deletion: %+v, %v", result, err)
-	}
-	if refs := gitValue(t, client, "for-each-ref", "--format=%(refname)", "refs/remotes"); refs != "" {
-		t.Fatalf("the same endpoint's tracking references were not removed: %s", refs)
-	}
-}
-
 func TestRemoteBranchDeleteRejectsAReplacedCheckoutBeforeSending(t *testing.T) {
 	client, hub, repo := pushFixture(t)
 	base := gitValue(t, client, "rev-parse", "HEAD")
@@ -347,6 +324,7 @@ func TestRemoteBranchDeleteDeduplicatesWorkTreeAndExplicitGitDirectory(t *testin
 	fixtureGit(t, client, "branch", "topic")
 	fixtureGit(t, client, "push", "origin", "topic")
 	fixtureGit(t, client, "fetch", "metadata")
+	mainTip := gitValue(t, client, "rev-parse", "refs/remotes/metadata/main")
 	plan, err := repo.PrepareRemoteBranchDelete(t.Context(), CheckoutTarget{Ref: "refs/heads/topic", OID: base})
 	if err != nil {
 		t.Fatal(err)
@@ -355,8 +333,14 @@ func TestRemoteBranchDeleteDeduplicatesWorkTreeAndExplicitGitDirectory(t *testin
 		t.Fatalf("Git directory and worktree were treated as %d destinations", got)
 	}
 	result, err := plan.Apply(t.Context(), FetchOptions{})
-	if err != nil || len(result.Deleted) != 1 || len(result.Warnings) != 0 {
+	if err != nil || result.Local != "topic" || len(result.Deleted) != 1 || len(result.Warnings) != 0 {
 		t.Fatalf("delete using mixed local aliases: %+v, %v", result, err)
+	}
+	if refs := gitValue(t, client, "for-each-ref", "--format=%(refname)", "refs/remotes/origin/topic", "refs/remotes/metadata/topic"); refs != "" {
+		t.Fatalf("topic tracking references remain: %s", refs)
+	}
+	if got := gitValue(t, client, "rev-parse", "refs/remotes/metadata/main"); got != mainTip {
+		t.Fatalf("deleting topic changed the unrelated tracking branch: %s", got)
 	}
 	if got := gitValue(t, hub, "for-each-ref", "--format=%(refname)", "refs/heads/topic"); got != "" {
 		t.Fatalf("target branch remains: %s", got)

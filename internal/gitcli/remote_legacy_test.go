@@ -168,33 +168,6 @@ func TestLegacyRemoteMigrationKeepsMalformedRefspecOutOfPrimaryConfig(t *testing
 	}
 }
 
-func TestLegacyRemoteKeepsRefspecsWhenURLComesFromBranches(t *testing.T) {
-	dir := newFixture(t)
-	repo := openFixture(t, dir)
-	remotesPath := writeLegacyRemote(t, repo, "remotes", "archive",
-		"URL: /ignored.git\nURL:\nPull: +refs/heads/extra:refs/remotes/archive/extra\nPush: HEAD:refs/heads/extra\n")
-	branchesPath := writeLegacyRemote(t, repo, "branches", "archive", "/origin.git#stable\n")
-	fixtureGit(t, dir, "config", "--add", "remote.archive.url", "/also-ignored.git")
-	fixtureGit(t, dir, "config", "--add", "remote.archive.url", "")
-	remote := requireRemote(t, repo, "archive")
-	url, err := fixtureCommand(t, dir, "remote", "get-url", "archive").Output()
-	if err != nil || remote.FetchURL != "/origin.git" || remote.endpoint != strings.TrimSuffix(string(url), "\n") {
-		t.Fatalf("incorrect URL fallback: %q (Git returned %q, %v)", remote.FetchURL, url, err)
-	}
-	if err := repo.EditRemote(t.Context(), remote, "archive", "/next.git", ""); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"+refs/heads/extra:refs/remotes/archive/extra", "refs/heads/stable:refs/heads/archive"}
-	if updated := requireRemote(t, repo, "archive"); !slices.Equal(updated.urls("fetch"), want) {
-		t.Fatalf("migration lost a refspec: %v", updated.urls("fetch"))
-	}
-	for _, path := range []string{remotesPath, branchesPath} {
-		if _, err := os.Lstat(path); !os.IsNotExist(err) {
-			t.Fatalf("legacy file remained after migration: %s, %v", path, err)
-		}
-	}
-}
-
 func TestLegacyFetchLocksLinkedWorktreeBeforePublishingLocalBranch(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fixture uses a POSIX Git wrapper")

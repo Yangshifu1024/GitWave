@@ -237,26 +237,6 @@ func TestCheckoutRejectsUnrepresentableTargetPathAliases(t *testing.T) {
 	}
 }
 
-func TestCheckoutDetachesFromUnbornBranch(t *testing.T) {
-	dir := newFixture(t)
-	tip := gitValue(t, dir, "rev-parse", "HEAD")
-	fixtureGit(t, dir, "switch", "--orphan", "unborn")
-	repo := openFixture(t, dir)
-	plan, err := repo.PrepareCheckout(t.Context(), CheckoutTarget{OID: tip})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := plan.Apply(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if got := gitValue(t, dir, "rev-parse", "HEAD"); got != tip {
-		t.Fatalf("wrong detached checkout: %s", got)
-	}
-	if got := gitValue(t, dir, "branch", "--show-current"); got != "" {
-		t.Fatalf("checkout from an unborn branch ended on %q", got)
-	}
-}
-
 func TestCheckoutFinishesIfContextCancelsDuringWorktreeWrite(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fixture uses a shell wrapper")

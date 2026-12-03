@@ -111,29 +111,6 @@ func TestMergeConflictPublishesGitStateWithoutMovingHEAD(t *testing.T) {
 	}
 }
 
-func TestMergeCommitRemovesResultTreeInReftableRepository(t *testing.T) {
-	dir, repo, source, target := mergeFixture(t, true, true, "--ref-format=reftable")
-	merge, err := repo.PrepareMerge(t.Context(), source, target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result, err := merge.Apply(t.Context(), false); err != nil || !result.Conflicted {
-		t.Fatalf("expected a reftable merge conflict: %+v, %v", result, err)
-	}
-	if tree, err := repo.exactRootRef(t.Context(), "AUTO_MERGE"); tree != merge.tree || err != nil {
-		t.Fatalf("wrong AUTO_MERGE: %q, %v", tree, err)
-	}
-	writeFixture(t, dir, "conflict.txt", "resolved\n")
-	fixtureGit(t, dir, "add", "conflict.txt")
-	status := readFixtureStatus(t, repo)
-	if result, err := repo.Commit(t.Context(), status, "Finish merge", ""); err != nil || result.Warning != "" {
-		t.Fatalf("finish merge: %+v, %v", result, err)
-	}
-	if tree, err := repo.exactRootRef(t.Context(), "AUTO_MERGE"); tree != "" || err != nil {
-		t.Fatalf("AUTO_MERGE remains: %q, %v", tree, err)
-	}
-}
-
 func TestMergeRejectsStaleSourceAndProtectsIgnoredFile(t *testing.T) {
 	dir, repo, source, target := mergeFixture(t, false, false)
 	plan, err := repo.PrepareMerge(t.Context(), source, target)

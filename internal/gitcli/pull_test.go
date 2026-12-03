@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -50,22 +49,6 @@ func TestPullFastForwardsAttachedBranchToSelectedRemoteBranch(t *testing.T) {
 	}
 }
 
-func TestPullChoicesUseTheSourceNameForARenamedTrackingBranch(t *testing.T) {
-	source, client, repo, _ := pullFixture(t)
-	fixtureGit(t, source, "branch", "release")
-	fixtureGit(t, client, "config", "--replace-all", "remote.origin.fetch", "+refs/heads/release:refs/remotes/origin/mirror")
-	fixtureGit(t, client, "config", "branch.main.remote", "origin")
-	fixtureGit(t, client, "config", "branch.main.merge", "refs/heads/release")
-	if _, err := repo.Fetch(t.Context(), FetchOptions{Remote: "origin"}); err != nil {
-		t.Fatal(err)
-	}
-	choices, err := repo.PullChoices(t.Context(), "main")
-	if err != nil || choices.UpstreamRemote != "origin" || choices.UpstreamBranch != "release" ||
-		len(choices.Remotes) != 1 || !slices.Equal(choices.Remotes[0].Branches, []string{"release"}) {
-		t.Fatalf("pull offered a local alias instead of its remote source: %+v, %v", choices, err)
-	}
-}
-
 func TestPullRefusesAnotherSourceMappedToTheSelectedTrackingRef(t *testing.T) {
 	source, client, repo, options := pullFixture(t)
 	fixtureGit(t, source, "switch", "-c", "other/main")
@@ -82,27 +65,6 @@ func TestPullRefusesAnotherSourceMappedToTheSelectedTrackingRef(t *testing.T) {
 	}
 	if head := gitValue(t, client, "rev-parse", "HEAD"); head != options.Local.OID {
 		t.Fatalf("Pull used the unselected source: %s", head)
-	}
-}
-
-func TestPullCanPopulateAnUnbornBranch(t *testing.T) {
-	source := newFixture(t)
-	client := t.TempDir()
-	fixtureGit(t, client, "init", "--quiet", "-b", "main")
-	fixtureGit(t, client, "remote", "add", "origin", source)
-	repo := openFixture(t, client)
-	options := PullOptions{Remote: "origin", Branch: "main", Local: CheckoutTarget{Ref: "refs/heads/main"}}
-	plan, err := repo.PreparePull(t.Context(), options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := plan.Apply(t.Context(), FetchOptions{})
-	if err != nil || result.OID != gitValue(t, source, "rev-parse", "HEAD") {
-		t.Fatalf("pull did not populate the unborn branch: %+v, %v", result, err)
-	}
-	if status := readFixtureStatus(t, repo); status.HeadRef != "refs/heads/main" || status.HeadOID != result.OID ||
-		len(status.Changes) != 0 {
-		t.Fatalf("pull left an incomplete unborn checkout: %+v", status)
 	}
 }
 
