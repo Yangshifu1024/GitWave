@@ -12,7 +12,7 @@ licenses:
 linux:
   summary: A local-first Git desktop client with optional AI assistance
   license: MIT
-  appimage_update: "" # GitWave uses its signed update manifest.
+  appimage_update: "" # Release builds use NSGo's signed appcasts.
   depends:
     deb: [libgtk-4-1 (>= 4.14), libc6 (>= 2.35), ca-certificates, openssh-client, git]
     arch: [gtk4>=4.14, ca-certificates, openssh, git]

@@ -1,5 +1,7 @@
 # F009 · 应用内检查更新与自动更新
 
+Go 迁移版通过 NSGo 的签名 appcast 从 GitHub Releases 更新。用户可在设置里控制自动检查，安装前会确认。macOS、Windows、Linux AppImage、DEB 和 Arch 包均由 NSGo 处理。首次使用请从 GitHub Releases 安装 NSGo 版本。下面保留 v0.5.0 的原始方案。[现行发布说明](../../native-build.md#正式发布与自动更新)
+
 ## 背景
 
 GitWave 通过 GitHub Releases 分发（tag → CI 三平台构建 → draft release 手动发布），但用户没有任何应用内更新通道：发现新版只能手动来 Releases 页下载替换。Tauri 2 官方提供 `tauri-plugin-updater`：客户端持有 minisign 公钥，从清单（`latest.json`）取新版信息，校验签名后下载安装。仓库为公开仓库，清单可直接指向 `releases/latest/download/latest.json`，无需额外服务。

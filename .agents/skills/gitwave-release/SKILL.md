@@ -9,5 +9,6 @@ description: Prepare a GitWave NSGo version upgrade and verify desktop release a
 2. Run `make bump VERSION=X.Y.Z`. Confirm `make version` and `cmd/gitwave/nsgo.yaml` agree. The Go module provides the desktop application and uses this single app version.
 3. Sync the README, site version and links, and product release notes.
 4. Run `make check`. Verify the change scope before committing.
-5. When authorized, push the version tag. The build workflow invokes the NSGo CLI for Linux x64, Windows x64 and macOS arm64 and uploads the matching installers.
-6. Verify the NSGo output, including Windows setup, macOS DMG, Linux DEB and AppImage. Confirm platform signatures and the NSGo appcast for direct-channel builds before publishing.
+5. Check the GitHub Actions signing configuration in [the native build guide](../../../docs/native-build.md). Reuse the existing NSGo update key pair for every release that serves installed builds.
+6. When authorized, push the version tag. The workflow uses NSGo direct-channel builds for Linux x64, Windows x64 and macOS arm64. It verifies platform signatures and signed appcasts before uploading to a GitHub draft.
+7. Verify the draft contains the installers, SHA-256 sidecars and all three appcasts. When authorized, publish the draft as the latest stable GitHub release. Verify update discovery and installation from the previous NSGo direct release when one exists.

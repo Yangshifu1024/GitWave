@@ -7,6 +7,9 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: desktop-release-${{ github.ref }}
+
 jobs:
   installers:
     strategy:
@@ -20,6 +23,8 @@ jobs:
           - os: ubuntu-24.04
             target: linux_x64
     runs-on: ${{ matrix.os }}
+    env:
+      NSGO_UPDATES_PUBLIC_KEY: ${{ vars.NSGO_UPDATES_PUBLIC_KEY }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -27,11 +32,66 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - name: Verify release version
+      - name: Verify version and configure the update trust key
         shell: bash
         run: |
           version="$(go run ./cmd/release-version)"
           test "${GITHUB_REF_NAME}" = "v${version}"
+          if [[ ! "$NSGO_UPDATES_PUBLIC_KEY" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
+            echo "::error::Set NSGO_UPDATES_PUBLIC_KEY to the public key from nsgo keygen"
+            exit 1
+          fi
+          printf '\nupdates:\n  key: "%s"\n' "$NSGO_UPDATES_PUBLIC_KEY" >> cmd/gitwave/nsgo.yaml
+      - name: Build signed Linux installers and appcast
+        if: runner.os == 'Linux'
+        env:
+          NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
+        run: |
+          : "${NSGO_UPDATES_KEY:?Missing NSGO_UPDATES_KEY}"
+          go -C cmd/gitwave tool nsgo build -target linux_x64 -channel direct -output ../../dist
+      - name: Sign and notarize the macOS application and DMG
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          NSGO_NOTARY_KEY_ID: ${{ secrets.APPLE_API_KEY }}
+          NSGO_NOTARY_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          for required in NSGO_UPDATES_KEY APPLE_CERTIFICATE APPLE_SIGNING_IDENTITY APPLE_API_KEY_P8 NSGO_NOTARY_KEY_ID NSGO_NOTARY_ISSUER; do
+            if [[ -z "${!required}" ]]; then
+              echo "::error::Missing $required"
+              exit 1
+            fi
+          done
+          [[ "$APPLE_SIGNING_IDENTITY" == 'Developer ID Application: '* ]]
+          umask 077
+          credentials=$(mktemp -d "$RUNNER_TEMP/gitwave-signing.XXXXXX")
+          keychain="$credentials/signing.keychain-db"
+          trap 'security delete-keychain "$keychain" >/dev/null 2>&1 || true; rm -rf -- "$credentials"' EXIT
+          keychain_password=$(openssl rand -hex 32)
+          printf '%s' "$APPLE_CERTIFICATE" | base64 -D > "$credentials/developer-id.p12"
+          export NSGO_NOTARY_KEY="$credentials/AuthKey.p8"
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$NSGO_NOTARY_KEY"
+          unset APPLE_CERTIFICATE APPLE_API_KEY_P8
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$credentials/developer-id.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain"
+          unset APPLE_CERTIFICATE_PASSWORD keychain_password
+          umask 022
+          go -C cmd/gitwave tool nsgo build -target macos_arm64 -channel direct -sign "$APPLE_SIGNING_IDENTITY" -output ../../dist
+          app="dist/GitWave-${GITHUB_REF_NAME#v}-macos_arm64/GitWave.app"
+          dmg="dist/releases/gitwave-${GITHUB_REF_NAME#v}-macos-arm64.dmg"
+          codesign --verify --deep --strict "$app"
+          codesign --verify --strict "$dmg"
+          xcrun stapler validate "$app"
+          xcrun stapler validate "$dmg"
       - name: Install NSIS
         if: runner.os == 'Windows'
         shell: pwsh
@@ -40,10 +100,69 @@ jobs:
             choco install nsis --yes
             Add-Content -Path $env:GITHUB_PATH -Value "${env:ProgramFiles(x86)}\NSIS"
           }
-      - name: Build with NSGo
-        run: go -C cmd/gitwave tool nsgo build -target ${{ matrix.target }} -channel none -output ../../dist
+      - name: Authenticode-sign Windows binaries and installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
+          WINDOWS_SIGNING_PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
+          NSGO_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
+        run: |
+          if (-not $env:NSGO_UPDATES_KEY -or -not $env:WINDOWS_SIGNING_PFX) {
+            throw "Set NSGO_UPDATES_KEY and WINDOWS_SIGNING_PFX"
+          }
+          $nsisVersion = [regex]::Match((makensis.exe -VERSION), '\d+\.\d+').Value
+          if (-not $nsisVersion -or [version]$nsisVersion -lt [version]'3.08') {
+            throw "NSIS 3.08 or newer is required to sign the uninstaller"
+          }
+          $cert = Join-Path $env:RUNNER_TEMP "$([guid]::NewGuid()).pfx"
+          try {
+            [IO.File]::WriteAllBytes($cert, [Convert]::FromBase64String($env:WINDOWS_SIGNING_PFX))
+            Remove-Item Env:WINDOWS_SIGNING_PFX
+            go -C cmd/gitwave tool nsgo build -target windows_x64 -channel direct -certificate "$cert" -output ../../dist
+            if ($LASTEXITCODE -ne 0) { throw "NSGo Windows release build failed" }
+            $version = $env:GITHUB_REF_NAME.Substring(1)
+            $paths = @("dist/GitWave-${version}-windows_x64/GitWave.exe", "dist/releases/gitwave-${version}-windows-x64-setup.exe")
+            foreach ($path in $paths) {
+              $signature = Get-AuthenticodeSignature -FilePath $path
+              if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate) {
+                throw "Expected a valid timestamped Authenticode signature on $path"
+              }
+            }
+          } finally {
+            Remove-Item -LiteralPath $cert -ErrorAction SilentlyContinue
+          }
       - uses: actions/upload-artifact@v7
         with:
           name: gitwave-${{ matrix.target }}
-          path: dist/
+          path: dist/releases/
           if-no-files-found: error
+
+  draft:
+    needs: installers
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      NSGO_UPDATES_PUBLIC_KEY: ${{ vars.NSGO_UPDATES_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: gitwave-*
+          path: installers
+      - name: Verify signed appcasts and their installers
+        run: python3 scripts/verify-release-appcasts.py installers release-assets
+      - name: Upload verified assets to a GitHub draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
+            test "$draft" = true
+          else
+            gh release create "$tag" --verify-tag --draft --title "$tag" --generate-notes
+          fi
+          gh release upload "$tag" --clobber release-assets/*

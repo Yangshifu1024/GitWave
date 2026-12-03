@@ -67,7 +67,7 @@ Published versions are available at <https://gitwave.work> and on [GitHub Releas
 - **Diff viewer** — compact file rows with full-row expansion and lazy content loading, side-by-side and unified views, character-level highlighting inside changed lines, and side-by-side image diffs (old / new versions rendered for png / jpg / gif / webp / bmp / ico / svg — for unstaged changes the new side reflects the live worktree)
 - **Advanced Git** — stash (scoped to the active repo; each entry opens a detail window with its file list and diff, its actions are labelled buttons with tooltips, apply pre-checks a working copy that has uncommitted changes and drop confirms before running, and files saved as untracked are listed), interactive rebase, worktrees, submodules, LFS, remotes, .gitignore editor, Git hooks panel
 - **AI collaboration** — BYOK provider setup, commit explain, AI-drafted PR descriptions; diffs stay local unless you send them to your chosen provider. AI replies in Chinese / Japanese / Korean / English per your preference
-- **Updates** — the candidate's Check for Updates action opens GitHub Releases. Builds configured for a signed NSGo update channel use NSGo's in-app updater.
+- **Updates** — signed NSGo releases check for and install verified updates from GitHub Releases. Local builds made with `-channel none` open the releases page.
 - **Background refresh** — auto refresh keeps every repository in the workspace current on a configurable interval (default 5 minutes), fetching each repo best-effort; ⌘R / Ctrl+R refreshes the active repo on demand
 - **Proxy-aware networking** — AI requests, sync, LFS and update checks follow the OS system proxy (Windows / macOS) or a manual proxy URL you set in Settings → Network, effective immediately; loopback addresses (local Ollama etc.) always bypass it
 - **SSH key management** — generate / import keys, per-repo SSH configuration
@@ -97,4 +97,4 @@ See the [native build guide](docs/native-build.md) for the Windows NSIS and macO
 
 ## CI and releases
 
-Branch pushes run Go checks and tests. Version tags build installers for the three supported desktop targets using NSGo. Package versions come from `cmd/gitwave/nsgo.yaml`. See the [release skill](.agents/skills/gitwave-release/SKILL.md) for release verification.
+Branch pushes run Go checks and tests. Version tags build the three desktop targets, verify installer signatures and signed appcasts, and upload them to a GitHub draft. Package versions come from `cmd/gitwave/nsgo.yaml`. See the [native build guide](docs/native-build.md) for signing credentials and the [release skill](.agents/skills/gitwave-release/SKILL.md) for release verification.
