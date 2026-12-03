@@ -194,7 +194,7 @@ func (w *workbench) interactiveTodoRow(chrome palette, todo gitcli.RebaseTodo, r
 			move(step)
 			return true
 		}}
-	selectAction := ui.Select[gitcli.RebaseAction]{TestID: "interactive-rebase-action", Label: w.tr("Rebase action", "变基操作"),
+	selectAction := pointerSelect[gitcli.RebaseAction]{TestID: "interactive-rebase-action", Label: w.tr("Rebase action", "变基操作"),
 		Options: interactiveRebaseActions, Disabled: busy, Value: func() gitcli.RebaseAction { return todo.Action },
 		OnChange: func(value gitcli.RebaseAction) {
 			w.updateInteractiveTodo(todo.OID, func(todo *gitcli.RebaseTodo) { todo.Action = value })

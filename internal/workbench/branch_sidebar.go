@@ -400,7 +400,7 @@ func (w *workbench) sidebarBranchRow(chrome palette, id branchRowIdentity, row f
 		},
 		OnContextMenu: func(e core.ContextMenuEvent) { menu(e.PagePosition) },
 		OnKeyDown:     func(e core.KeyEvent) bool { return refMenuKey(ref, e, menu) },
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
+		Style: core.Style{Cursor: core.CursorPointer, Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
 			Padding: core.Edges{Left: left, Right: 12}, Borders: core.Edges{Left: 3}, BorderColor: core.Transparent,
 			Hover:        &core.Style{Background: chrome.elevated},
 			FocusVisible: &core.Style{OutlineWidth: 1, OutlineColor: chrome.accent, OutlineOffset: -1}},

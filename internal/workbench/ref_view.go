@@ -304,7 +304,7 @@ func (w *workbench) trackingField(busy func() bool) core.Node {
 	if current != "" && !slices.ContainsFunc(options, func(option ui.Option[string]) bool { return option.Value == current }) {
 		options = append(options, ui.Option[string]{Value: current, Label: current})
 	}
-	return ui.Select[string]{TestID: "branch-upstream", Label: w.tr("Upstream branch", "Upstream 分支"),
+	return pointerSelect[string]{TestID: "branch-upstream", Label: w.tr("Upstream branch", "Upstream 分支"),
 		Options: options, Value: w.refUpstream.Get, OnChange: w.refUpstream.Set, Disabled: busy, Searchable: true}
 }
 

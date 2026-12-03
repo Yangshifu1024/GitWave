@@ -86,7 +86,7 @@ func (w *workbench) titleBar(cx *core.Scope, chrome palette) core.Node {
 			Role: core.RoleButton, Label: label,
 			Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
 			OnPress: func(e core.PressEvent) { w.cx.PopupMenu(items(), menuAnchor(trigger, e.PagePosition), nil) },
-			Style: core.Style{Height: core.Pt(28), AlignItems: core.AlignCenter,
+			Style: core.Style{Cursor: core.CursorPointer, Height: core.Pt(28), AlignItems: core.AlignCenter,
 				JustifyContent: core.JustifyCenter, CornerRadius: 6, Padding: core.Edges{Left: 8, Right: 8},
 				Hover:        &core.Style{Background: chrome.elevated},
 				FocusVisible: &core.Style{OutlineWidth: 1, OutlineColor: chrome.accent}},
@@ -205,7 +205,7 @@ func (w *workbench) workspaceSelector(chrome palette) core.Node {
 		OnPress: func(e core.PressEvent) {
 			w.cx.PopupMenu(w.workspaceMenu(), menuAnchor(trigger, e.PagePosition), nil)
 		},
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(44), FlexShrink: 0, MinWidth: core.Pt(0),
+		Style: core.Style{Cursor: core.CursorPointer, Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(44), FlexShrink: 0, MinWidth: core.Pt(0),
 			Padding: core.Edges{Left: 6, Right: 6}, Gap: 8, CornerRadius: 6, FocusVisible: &core.Style{OutlineWidth: 1, OutlineColor: chrome.accent}, Hover: &core.Style{Background: chrome.hover}},
 		Children: []core.Node{
 			core.View{Style: core.Style{Width: core.Pt(29), Height: core.Pt(29), CornerRadius: 6, Background: chrome.elevated, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{core.Icon{SVG: lucide.FolderGit2(), Style: core.Style{FontSize: 15, Color: chrome.muted}}}},
@@ -282,7 +282,7 @@ func (w *workbench) titleAction(chrome palette, windowWidth func() core.Points, 
 	button.Style.Padding, button.Style.CornerRadius = core.Edges{Left: titleActionPadding, Right: titleActionPadding}, 6
 	button.Style.Gap = titleActionGap
 	button.Style.Hover = &core.Style{Background: chrome.elevated, Color: chrome.text}
-	button.Style.Disabled = &core.Style{Opacity: core.Alpha(.4)}
+	button.Style.Disabled = &core.Style{Opacity: core.Alpha(.4), Cursor: core.CursorDefault}
 	return button
 }
 

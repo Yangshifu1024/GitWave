@@ -220,8 +220,8 @@ func (w *workbench) generalSettings(chrome settingsTheme) core.Node {
 		w.settingsLanguage(chrome, "settings-palette-shortcut", w.tr("Command palette shortcut", "命令面板快捷键"), "",
 			workspace.PaletteShortcutPreference, func() string { return w.desktopPrefs.Get().PaletteShortcut },
 			w.paletteShortcutOptions()),
-		w.updateSettings(chrome),
-		ui.Switch{Label: w.tr("Preview AI requests before sending", "发送前预览 AI 请求"),
+		w.updateSettings(),
+		pointerSwitch{Label: w.tr("Preview AI requests before sending", "发送前预览 AI 请求"),
 			Checked:  func() bool { return w.desktopPrefs.Get().AIPreview == "true" },
 			OnChange: func(on bool) { w.saveDesktopPreference(workspace.AIPreviewPreference, strconv.FormatBool(on)) }},
 
@@ -231,7 +231,7 @@ func (w *workbench) generalSettings(chrome settingsTheme) core.Node {
 
 func (w *workbench) settingsLanguage(chrome settingsTheme, id, label, hint string, key workspace.DesktopPreference,
 	value func() string, options []ui.Option[string]) core.Node {
-	children := []core.Node{chrome.label(label, chrome.text, 12), ui.Tabs[string]{
+	children := []core.Node{chrome.label(label, chrome.text, 12), ui.Tabs[string]{TabStyle: pointerStyle,
 		TestID: id, Label: label, Options: options, Value: value,
 		OnChange: func(value string) { w.saveDesktopPreference(key, value) },
 	}}
@@ -275,7 +275,7 @@ func (w *workbench) appearanceSettings(chrome settingsTheme) core.Node {
 
 func settingsSegment(chrome settingsTheme, id, label string, checked func() bool, selectOption func()) base.Radio {
 	return base.Radio{TestID: id, Label: label, Checked: checked, OnChange: func(bool) { selectOption() },
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+		Style: core.Style{Cursor: core.CursorPointer, Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
 			Height: core.Pt(28), CornerRadius: 6, Padding: core.Symmetric(0, 10)},
 		StyleFunc: func() core.Style {
 			p := chrome.colors()
@@ -298,7 +298,7 @@ func settingsCard(chrome settingsTheme, id, label string, checked func() bool, s
 		return core.Style{Color: chrome.muted()}
 	}
 	return base.Radio{TestID: id, Label: label, Checked: checked, OnChange: func(bool) { selectOption() },
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0),
+		Style: core.Style{Cursor: core.CursorPointer, Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0),
 			MinHeight: core.Pt(38), Padding: core.All(8), Gap: 8, CornerRadius: 8, BorderWidth: 1},
 		StyleFunc: func() core.Style {
 			p := chrome.colors()

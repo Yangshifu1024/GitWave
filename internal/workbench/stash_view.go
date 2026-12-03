@@ -41,7 +41,7 @@ func (w *workbench) stashSaveDialog(chrome palette) core.Node {
 				OnSubmit: func(string) { w.submitStashSave() }, Style: core.Style{
 					Height: core.Pt(32), Padding: core.All(6), BorderWidth: 1, BorderColor: chrome.border,
 				}},
-			ui.Checkbox{TestID: "stash-untracked", Text: w.tr("Stage new files", "暂存新文件"),
+			ui.Checkbox{Style: pointerStyle, TestID: "stash-untracked", Text: w.tr("Stage new files", "暂存新文件"),
 				Checked: w.stashUntracked.Get, OnChange: w.stashUntracked.Set, Disabled: pending},
 			chrome.label(w.tr("Include new, untracked files in this stash", "将未跟踪的新文件一并贮藏"), chrome.muted, 11),
 			core.Show{When: func() bool { return w.stashError.Get() != "" }, Then: func(*core.Scope) core.Node {

@@ -25,7 +25,7 @@ func (w *workbench) aiSettingsDialog(chrome palette) core.Node {
 		title := fmt.Sprintf(w.tr("AI settings · %s", "AI 设置 · %s"), form.workspace.Name)
 		disabled := func() bool { return form.busy.Get() || form.loading.Get() }
 		modelProvider := core.NewMemo(cx, func() ai.Provider { return form.config.Get().Provider })
-		providerOptions := ui.Select[ai.Provider]{TestID: "ai-provider", Label: w.tr("Provider", "服务商"),
+		providerOptions := pointerSelect[ai.Provider]{TestID: "ai-provider", Label: w.tr("Provider", "服务商"),
 			Value: modelProvider.Get, Options: aiProviderOptions, Disabled: disabled,
 			OnChange: func(provider ai.Provider) {
 				form.edit(func(cfg *ai.Configuration) { cfg.Provider, cfg.Model, cfg.BaseURL = provider, "", "" })
@@ -64,7 +64,7 @@ func (w *workbench) aiSettingsDialog(chrome palette) core.Node {
 								}},
 								core.View{Style: core.Style{Gap: 5}, Children: []core.Node{chrome.label(providerOptions.Label, chrome.text, 12), providerOptions}},
 								model, endpoint, w.aiCredentials(chrome, form, modelProvider.Get),
-								ui.Checkbox{TestID: "ai-offline", Text: w.tr("Offline mode", "离线模式"), Disabled: disabled,
+								ui.Checkbox{Style: pointerStyle, TestID: "ai-offline", Text: w.tr("Offline mode", "离线模式"), Disabled: disabled,
 									Checked:  func() bool { return form.config.Get().Offline },
 									OnChange: func(value bool) { form.edit(func(c *ai.Configuration) { c.Offline = value }) }},
 								w.aiFallbackList(cx, chrome, form), w.aiPromptTemplates(chrome, form),
@@ -171,7 +171,7 @@ func (w *workbench) aiFallbackList(cx *core.Scope, chrome palette, form *aiSetti
 				remove.Disabled = form.busy.Get
 				rows = append(rows, core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
 					core.View{Style: core.Style{Direction: core.Row, Gap: 3}, Children: []core.Node{
-						ui.Select[ai.Provider]{TestID: fmt.Sprintf("ai-fallback-provider-%d", i), Options: aiProviderOptions,
+						pointerSelect[ai.Provider]{TestID: fmt.Sprintf("ai-fallback-provider-%d", i), Options: aiProviderOptions,
 							Label: fmt.Sprintf(w.tr("Fallback provider %d", "备用服务商 %d"), i+1), Disabled: form.busy.Get,
 							Value: func() ai.Provider { return get().Provider }, OnChange: func(p ai.Provider) {
 								form.editFallback(i, func(c *ai.ProviderConfig) { *c = ai.ProviderConfig{Provider: p} })

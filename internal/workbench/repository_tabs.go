@@ -193,6 +193,7 @@ func (w *workbench) repoTabRow(cx *core.Scope, chrome palette, ws string, snapsh
 						}
 					}
 				}
+				tab.Style.Cursor = core.CursorPointer
 				tab.OnContextMenu = func(e core.ContextMenuEvent) { w.repoTabMenu(ws, id, e.PagePosition) }
 				tab.OnKeyDown = func(e core.KeyEvent) bool {
 					if (e.Key == "f10" && e.Modifiers.Shift) || e.Key == "contextmenu" {

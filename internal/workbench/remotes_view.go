@@ -89,7 +89,7 @@ func (w *workbench) remoteRow(chrome palette, remote gitcli.RemoteInfo) core.Nod
 		OnPress:       func(e core.PressEvent) { showMenu(e.PagePosition) },
 		OnContextMenu: func(e core.ContextMenuEvent) { showMenu(e.PagePosition) },
 		OnKeyDown:     func(e core.KeyEvent) bool { return refMenuKey(ref, e, showMenu) },
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, MinHeight: core.Pt(37),
+		Style: core.Style{Cursor: core.CursorPointer, Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, MinHeight: core.Pt(37),
 			Padding: core.Edges{Left: 11, Right: 5}, Hover: &core.Style{Background: chrome.hover},
 			FocusVisible: &core.Style{OutlineWidth: 1, OutlineColor: chrome.accent}},
 		Children: []core.Node{core.Icon{SVG: lucide.Cloud(), Style: core.Style{FontSize: 14, Color: chrome.muted}},

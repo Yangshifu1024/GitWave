@@ -391,7 +391,7 @@ func (w *workbench) ignoreDialog(chrome palette) core.Node {
 			case gitcli.IgnoreExtension:
 				label, id = w.tr("Extension", "扩展名"), "ignore-extension"
 			}
-			items = append(items, ui.Radio{TestID: id, Label: label, Disabled: busy,
+			items = append(items, ui.Radio{Style: pointerStyle, TestID: id, Label: label, Disabled: busy,
 				Checked:  func() bool { return w.ignoreChoice.Get() == opt.Scope },
 				OnChange: func(bool) { w.ignoreChoice.Set(opt.Scope) },
 				Children: []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12},

@@ -205,14 +205,14 @@ func (w *workbench) pullDialog(chrome palette) core.Node {
 				core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
 					chrome.label(w.tr("Into", "合并到"), chrome.muted, 12), chrome.label(form.local.Name, chrome.text, 12),
 				}},
-				ui.Checkbox{TestID: "pull-rebase", Text: w.tr("Rebase instead of merge", "变基而不是合并"),
+				ui.Checkbox{Style: pointerStyle, TestID: "pull-rebase", Text: w.tr("Rebase instead of merge", "变基而不是合并"),
 					Checked: func() bool { return w.pull.options.Get().Rebase },
 					OnChange: func(enabled bool) {
 						options := w.pull.options.Get()
 						options.Rebase = enabled
 						w.pull.options.Set(options)
 					}},
-				ui.Checkbox{TestID: "pull-stash", Text: w.tr("Stash and reapply local changes", "贮藏并重新应用本地变更"),
+				ui.Checkbox{Style: pointerStyle, TestID: "pull-stash", Text: w.tr("Stash and reapply local changes", "贮藏并重新应用本地变更"),
 					Checked: func() bool { return w.pull.options.Get().Stash },
 					OnChange: func(enabled bool) {
 						options := w.pull.options.Get()
@@ -249,12 +249,12 @@ func syncSelect(chrome palette, id, label string, value func() string, values fu
 				change(*selected)
 			}
 		},
-		Style: core.Style{Height: core.Pt(29), BorderWidth: 1, BorderColor: chrome.border, CornerRadius: 4,
+		Style: core.Style{Cursor: core.CursorPointer, Height: core.Pt(29), BorderWidth: 1, BorderColor: chrome.border, CornerRadius: 4,
 			Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Left: 8, Right: 8}, FlexGrow: 1},
 		RootStyle: core.Style{FlexGrow: 1},
 		PopupStyle: core.Style{Background: chrome.elevated, BorderWidth: 1, BorderColor: chrome.border,
 			CornerRadius: 4, Padding: core.All(4), MaxHeight: core.Pt(220)},
-		ItemStyle: core.Style{Padding: core.All(5), Hover: &core.Style{Background: chrome.hover},
+		ItemStyle: core.Style{Cursor: core.CursorPointer, Padding: core.All(5), Hover: &core.Style{Background: chrome.hover},
 			FocusVisible: &core.Style{Background: chrome.selected}},
 		Trigger: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 			Children: []core.Node{core.Text{ContentFunc: value, MaxLines: 1, Style: core.Style{FlexGrow: 1, FontSize: chrome.uiSize(12), Color: chrome.text}},

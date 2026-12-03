@@ -157,11 +157,12 @@ func toolbarAction(chrome palette, label string, invoke func(), children ...core
 	return core.View{
 		Role: core.RoleButton, Label: label,
 		OnPress: func(core.PressEvent) { invoke() },
-		Style: core.Style{
+		Style: core.Style{Cursor: core.CursorPointer,
 			Height: core.Pt(28), Padding: core.Edges{Left: 8, Right: 8}, AlignItems: core.AlignCenter,
 			Direction: core.Row, Gap: 6, JustifyContent: core.JustifyCenter, CornerRadius: 4,
 			Hover:        &core.Style{Background: chrome.hover},
 			FocusVisible: &core.Style{OutlineWidth: 1, OutlineColor: chrome.accent},
+			Disabled:     &core.Style{Cursor: core.CursorDefault},
 		},
 		Children: children,
 	}
@@ -236,6 +237,7 @@ func sidebarHeading(chrome palette, id, label string, expanded func() bool, togg
 	if toggle != nil {
 		heading.Role = core.RoleButton
 		heading.ShowsExpanded, heading.Expanded = true, expanded
+		heading.Style.Cursor = core.CursorPointer
 		heading.OnPress = func(core.PressEvent) { toggle() }
 		heading.Style.Hover = &core.Style{Background: chrome.elevated}
 	}
@@ -256,9 +258,10 @@ func sidebarActionRow(row core.View, buttons ...core.View) core.Node {
 				if hovered.Get() {
 					return core.Style{}
 				}
-				return core.Style{Opacity: core.Alpha(0)}
+				return core.Style{Opacity: core.Alpha(0), Cursor: core.CursorDefault}
 			}
 			button.Style.FocusVisible.Opacity = core.Alpha(1)
+			button.Style.FocusVisible.Cursor = core.CursorPointer
 			view.Children = append(view.Children, button)
 		}
 		return view
@@ -289,7 +292,7 @@ func sidebarReadError(chrome palette, id string, message func() string) core.Nod
 }
 
 func (w *workbench) navRow(chrome palette, label string, icon *core.SVG, changes bool) core.Node {
-	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
+	style := core.Style{Cursor: core.CursorPointer, Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
 		Padding: core.Edges{Left: 8, Right: 8}, Height: core.Pt(32),
 		Color:   chrome.muted,
 		Borders: core.Edges{Left: 3}, BorderColor: core.Transparent, Hover: &core.Style{Background: chrome.hover},
@@ -513,7 +516,7 @@ func (w *workbench) commitHeader(chrome palette, details commitDetails, maxHeigh
 			}
 			return w.tr("Expand commit message", "展开提交消息")
 		},
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 6,
+		Style: core.Style{Cursor: core.CursorPointer, Direction: core.Row, AlignItems: core.AlignStart, Gap: 6,
 			FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0),
 			Hover:        &core.Style{Background: chrome.hover},
 			FocusVisible: &core.Style{OutlineColor: chrome.accent, OutlineWidth: 1}},
@@ -683,7 +686,7 @@ func (w *workbench) fileList(chrome palette) core.Node {
 										OnSelect: w.scopedRefAction(func() { w.openRevisionView(revisionView{path: path, tip: sha}) })}}, e.PagePosition, nil)
 								},
 
-								Style: core.Style{
+								Style: core.Style{Cursor: core.CursorPointer,
 									Height: core.Pt(28), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6,
 									Padding: core.Edges{Left: 26, Right: 8}, Borders: core.Edges{Left: 3},
 									BorderColor: core.Transparent, Hover: &core.Style{Background: chrome.hover},

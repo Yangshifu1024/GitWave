@@ -39,7 +39,7 @@ func (w *workbench) loadRemoteBranchDeletion(form *refDialogState) {
 func (w *workbench) remoteBranchDeleteFields(chrome palette, form *refDialogState, busy func() bool) core.Node {
 	var fields []core.Node
 	if form.kind == deleteBranchForm {
-		fields = append(fields, ui.Checkbox{TestID: "also-delete-remote-branch",
+		fields = append(fields, ui.Checkbox{Style: pointerStyle, TestID: "also-delete-remote-branch",
 			Text:    w.tr("Also delete matching remote branches", "同时删除对应的远端分支"),
 			Checked: w.alsoDeleteRemote.Get, OnChange: w.alsoDeleteRemote.Set,
 			Disabled: func() bool { return busy() || form.remoteDelete == nil }})

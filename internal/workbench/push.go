@@ -231,9 +231,9 @@ func (w *workbench) pushDialog(chrome palette) core.Node {
 					}
 					return ""
 				}),
-				ui.Checkbox{TestID: "push-tags", Text: tagLabel, Checked: w.push.tags.Get, OnChange: w.push.tags.Set,
+				ui.Checkbox{Style: pointerStyle, TestID: "push-tags", Text: tagLabel, Checked: w.push.tags.Get, OnChange: w.push.tags.Set,
 					Disabled: func() bool { return len(form.tags) == 0 }},
-				ui.Checkbox{TestID: "push-force", Text: w.tr("Force push", "强制推送"),
+				ui.Checkbox{Style: pointerStyle, TestID: "push-force", Text: w.tr("Force push", "强制推送"),
 					Checked: w.push.force.Get, OnChange: w.push.force.Set},
 			)
 		}

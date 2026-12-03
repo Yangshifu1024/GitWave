@@ -126,6 +126,7 @@ func (w *workbench) historyRefBadge(chrome palette, sha string, ref historyRef, 
 	badge.OnContextMenu = func(e core.ContextMenuEvent) { menu(e.PagePosition) }
 	badge.OnKeyDown = func(e core.KeyEvent) bool { return refMenuKey(anchor, e, menu) }
 	if compact {
+		badge.Style.Cursor = core.CursorPointer
 		badge.OnPress = selectRow
 	}
 	return badge
