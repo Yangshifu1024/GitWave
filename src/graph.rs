@@ -1,56 +1,12 @@
 //! Edge routing and geometry matching the v0.12.2 History SVG rows.
-use gitwave_core::domain::history::CommitSummary;
+pub use gitwave_core::domain::history_graph::{RowArt, route};
 use gpui_kit::{prelude::*, *};
-use std::collections::HashMap;
 
 pub const HEIGHT: f32 = 28.;
 const RADIUS: f32 = 3.2;
 
 pub fn lane_x(lane: u32) -> f32 {
     8. + 18. * lane as f32
-}
-
-#[derive(Clone, Default, Debug, PartialEq)]
-pub struct RowArt {
-    through: Vec<u32>,
-    incoming: Vec<u32>,
-    outgoing: Vec<u32>,
-}
-
-fn insert(lanes: &mut Vec<u32>, lane: u32) {
-    if !lanes.contains(&lane) {
-        lanes.push(lane);
-    }
-}
-
-pub fn route(commits: &[CommitSummary]) -> Vec<RowArt> {
-    let rows: HashMap<_, _> = commits
-        .iter()
-        .enumerate()
-        .map(|(i, c)| (&c.sha, i))
-        .collect();
-    let mut art = vec![RowArt::default(); commits.len()];
-    for (i, child) in commits.iter().enumerate() {
-        for (k, &p) in child
-            .parents
-            .iter()
-            .filter_map(|sha| rows.get(sha))
-            .enumerate()
-        {
-            let target = commits[p].lane;
-            let travel = if k == 0 { child.lane } else { target };
-            if p > i {
-                for row in &mut art[i + 1..p] {
-                    insert(&mut row.through, travel);
-                }
-            }
-            insert(&mut art[p].incoming, travel);
-            if k > 0 {
-                insert(&mut art[i].outgoing, target);
-            }
-        }
-    }
-    art
 }
 
 // Native Blue light lane colors, matching the CSS sRGB mixes.
@@ -218,39 +174,4 @@ pub fn cell(
     .w(px(width))
     .h(px(HEIGHT))
     .flex_none()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{RowArt, route};
-    use gitwave_core::domain::history::CommitSummary;
-
-    fn commit(sha: &str, lane: u32, parents: &[&str]) -> CommitSummary {
-        CommitSummary {
-            sha: sha.into(),
-            lane,
-            parents: parents.iter().map(|p| (*p).into()).collect(),
-            author: String::new(),
-            author_email: String::new(),
-            message_summary: String::new(),
-            time: 0,
-            refs: vec![],
-        }
-    }
-
-    #[test]
-    fn additional_parent_curves_out_and_continues_through_intermediate_rows() {
-        let commits = [
-            commit("merge", 0, &["main", "topic"]),
-            commit("main", 0, &["base"]),
-            commit("topic", 1, &["base"]),
-            commit("base", 0, &[]),
-        ];
-        let art = route(&commits);
-        assert_eq!(art[0].outgoing, [1]);
-        assert_eq!(art[1].through, [1]);
-        assert_eq!(art[2].incoming, [1]);
-        assert_eq!(art[3].incoming, [0, 1]);
-        assert_eq!(route(&commits[..1]), [RowArt::default()]);
-    }
 }

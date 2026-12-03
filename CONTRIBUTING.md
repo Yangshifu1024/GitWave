@@ -33,7 +33,7 @@ Install the CLI for your native desktop from the pinned [NSH v0.8.0 release](htt
 nsh run
 ```
 
-On Linux, install the GTK 4 and WebKitGTK development packages. The preview uses the existing GPUI application as its interaction baseline.
+On Linux, install the GTK 4 and WebKitGTK development packages. The preview stores its workspace catalog in a separate `GitWave-NSH-Preview` data directory. Add a repository there to try the migrated workflows.
 
 ## Keep Cargo build artifacts in check
 
