@@ -31,7 +31,7 @@ jobs:
           go-version-file: go.mod
       - name: Check Go formatting
         shell: bash
-        run: bash scripts/go-format.sh cmd internal
+        run: bash scripts/go-format.sh main.go internal
       - name: Check system Git
         shell: bash
         run: bash scripts/check-go-test-tools.sh

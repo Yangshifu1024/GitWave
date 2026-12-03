@@ -97,4 +97,4 @@ See the [native build guide](docs/native-build.md) for the Windows NSIS and macO
 
 ## CI and releases
 
-Branch pushes run Go checks and tests. Version tags build the three desktop targets, verify installer signatures and signed appcasts, and upload them to a GitHub draft. Package versions come from `cmd/gitwave/nsgo.yaml`. See the [native build guide](docs/native-build.md) for signing credentials and the [release skill](.agents/skills/gitwave-release/SKILL.md) for release verification.
+Branch pushes run Go checks and tests. Version tags build the three desktop targets, verify installer signatures and signed appcasts, and upload them to a GitHub draft. Package versions come from `nsgo.yaml`. See the [native build guide](docs/native-build.md) for signing credentials and the [release skill](.agents/skills/gitwave-release/SKILL.md) for release verification.

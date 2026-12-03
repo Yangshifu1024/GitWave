@@ -1,16 +1,16 @@
 GO := go
-NSGO := $(GO) -C cmd/gitwave tool nsgo
+NSGO := $(GO) tool nsgo
 NSGO_TARGET = $(subst darwin,macos,$(shell $(GO) env GOOS))_$(subst amd64,x64,$(shell $(GO) env GOARCH))
 
 .DEFAULT_GOAL := help
-.PHONY: format fmt-check lint test test-race check build dev version bump help \
+.PHONY: format fmt-check lint test test-race check build dev help \
 	native-dev native-test native-git-test
 
 format: ## 格式化 Go 源码
-	bash scripts/go-format.sh --write cmd internal
+	bash scripts/go-format.sh --write main.go internal
 
 fmt-check: ## 检查 Go 格式
-	bash scripts/go-format.sh cmd internal
+	bash scripts/go-format.sh main.go internal
 
 lint: ## 运行 go vet
 	$(GO) tool nsgo check
@@ -30,13 +30,6 @@ build: check ## 检查后构建本机 NSGo 桌面应用
 
 dev: ## 启动 NSGo 开发模式
 	$(NSGO) dev -target native
-
-version: ## 打印 NSGo 配置版本
-	@$(GO) run ./cmd/release-version
-
-bump: ## 用 VERSION=X.Y.Z 修改 NSGo 配置版本
-	@test -n "$(VERSION)" || { echo 'Usage: make bump VERSION=X.Y.Z' >&2; exit 1; }
-	$(GO) run ./cmd/release-version "$(VERSION)"
 
 native-dev: dev
 native-test: test

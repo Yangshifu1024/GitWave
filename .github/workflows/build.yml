@@ -35,20 +35,22 @@ jobs:
       - name: Verify version and configure the update trust key
         shell: bash
         run: |
-          version="$(go run ./cmd/release-version)"
+          version="$(ruby -ryaml -e 'puts YAML.load_file("nsgo.yaml").fetch("version")')"
+          part='(0|[1-9][0-9]*)'
+          [[ "$version" =~ ^${part}\.${part}\.${part}$ ]]
           test "${GITHUB_REF_NAME}" = "v${version}"
           if [[ ! "$NSGO_UPDATES_PUBLIC_KEY" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
             echo "::error::Set NSGO_UPDATES_PUBLIC_KEY to the public key from nsgo keygen"
             exit 1
           fi
-          printf '\nupdates:\n  key: "%s"\n' "$NSGO_UPDATES_PUBLIC_KEY" >> cmd/gitwave/nsgo.yaml
+          printf '\nupdates:\n  key: "%s"\n' "$NSGO_UPDATES_PUBLIC_KEY" >> nsgo.yaml
       - name: Build signed Linux installers and appcast
         if: runner.os == 'Linux'
         env:
           NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
         run: |
           : "${NSGO_UPDATES_KEY:?Missing NSGO_UPDATES_KEY}"
-          go -C cmd/gitwave tool nsgo build -target linux_x64 -channel direct -output ../../dist
+          go tool nsgo build -target linux_x64 -channel direct
       - name: Sign and notarize the macOS application and DMG
         if: runner.os == 'macOS'
         shell: bash
@@ -85,7 +87,7 @@ jobs:
           security list-keychains -d user -s "$keychain"
           unset APPLE_CERTIFICATE_PASSWORD keychain_password
           umask 022
-          go -C cmd/gitwave tool nsgo build -target macos_arm64 -channel direct -sign "$APPLE_SIGNING_IDENTITY" -output ../../dist
+          go tool nsgo build -target macos_arm64 -channel direct -sign "$APPLE_SIGNING_IDENTITY"
           app="dist/GitWave-${GITHUB_REF_NAME#v}-macos_arm64/GitWave.app"
           dmg="dist/releases/gitwave-${GITHUB_REF_NAME#v}-macos-arm64.dmg"
           codesign --verify --deep --strict "$app"
@@ -119,7 +121,7 @@ jobs:
           try {
             [IO.File]::WriteAllBytes($cert, [Convert]::FromBase64String($env:WINDOWS_SIGNING_PFX))
             Remove-Item Env:WINDOWS_SIGNING_PFX
-            go -C cmd/gitwave tool nsgo build -target windows_x64 -channel direct -certificate "$cert" -output ../../dist
+            go tool nsgo build -target windows_x64 -channel direct -certificate "$cert"
             if ($LASTEXITCODE -ne 0) { throw "NSGo Windows release build failed" }
             $version = $env:GITHUB_REF_NAME.Substring(1)
             $paths = @("dist/GitWave-${version}-windows_x64/GitWave.exe", "dist/releases/gitwave-${version}-windows-x64-setup.exe")

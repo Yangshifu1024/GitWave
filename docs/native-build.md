@@ -11,7 +11,13 @@ make dev
 make check
 ```
 
-也可以直接运行 `go -C cmd/gitwave tool nsgo dev -target native`。使用 `go tool nsgo check` 做静态检查，`go tool nsgo test` 运行无窗口测试。Windows 使用 Git for Windows 的 Bash 执行格式检查脚本。
+在仓库根目录也可以直接运行 `go tool nsgo dev`。使用 `go tool nsgo check` 做静态检查，`go tool nsgo test` 运行无窗口测试。Windows 使用 Git for Windows 的 Bash 执行格式检查脚本。
+
+指定原生平台时，NSGo 只发现当前包的测试。要在 Linux 图形会话中验证工作台，可以从仓库根目录运行：
+
+```sh
+go -C internal/workbench tool nsgo test -target linux -run '^TestNativeHistoryFolderIndentAndDisclosure$'
+```
 
 打包版使用 GitWave 数据目录下的 `nsgo-state.db`，开发运行使用独立的 `GitWave Preview` 数据目录。可从侧栏创建工作区，然后添加或克隆本机仓库。
 
@@ -21,15 +27,15 @@ make check
 
 | 系统 | 命令 | 安装包 |
 |---|---|---|
-| Linux x64 | `go -C cmd/gitwave tool nsgo build -target linux_x64 -channel none` | DEB、AppImage、Arch 包 |
-| Windows x64 | `go -C cmd/gitwave tool nsgo build -target windows_x64 -channel none` | NSIS 安装器，需要 NSIS 3.06 或更新版本 |
-| macOS arm64 | `go -C cmd/gitwave tool nsgo build -target macos_arm64 -channel none` | DMG，需要 macOS 的签名与磁盘映像工具 |
+| Linux x64 | `go tool nsgo build -target linux_x64 -channel none` | DEB、AppImage、Arch 包 |
+| Windows x64 | `go tool nsgo build -target windows_x64 -channel none` | NSIS 安装器，需要 NSIS 3.06 或更新版本 |
+| macOS arm64 | `go tool nsgo build -target macos_arm64 -channel none` | DMG，需要 macOS 的签名与磁盘映像工具 |
 
-本地安装包位于 `cmd/gitwave/dist/releases`。`-channel none` 构建的应用通过「检查更新」打开 GitHub Releases。
+本地安装包位于 `dist/releases`。`-channel none` 构建的应用通过「检查更新」打开 GitHub Releases。
 
 ## 正式发布与自动更新
 
-分支推送运行静态检查和测试。`vX.Y.Z` tag 触发发布，版本需与 `cmd/gitwave/nsgo.yaml` 一致。使用下一个未发布的版本号。
+分支推送运行静态检查和测试。`vX.Y.Z` tag 触发发布，版本需与 `nsgo.yaml` 一致。使用下一个未发布的版本号。
 
 | GitHub Actions 配置 | 用途 |
 |---|---|

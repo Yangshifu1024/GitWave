@@ -34,8 +34,6 @@ Thumbs.db
 __pycache__/
 
 # NSGo build output
-/cmd/gitwave/dist/
-/cmd/gitwave/.nsgo/
 /dist/
-/.nsgo/
-/cmd/gitwave/nsgo_icon_windows_*.syso
+.nsgo/
+/nsgo_icon_windows_*.syso
