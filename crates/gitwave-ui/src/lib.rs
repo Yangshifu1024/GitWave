@@ -1,3 +1,4 @@
+mod branches;
 mod catalog;
 mod changes;
 mod history_view;

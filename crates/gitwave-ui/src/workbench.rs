@@ -18,7 +18,7 @@ use nsh_core::element::input;
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
 
-use crate::{catalog, changes, history_view};
+use crate::{branches, catalog, changes, history_view};
 
 const NEW_WORKSPACE: &str = "nsh:new-workspace";
 
@@ -41,6 +41,7 @@ struct Workbench {
     split: Signal<bool>,
     status: Signal<SharedString>,
     loading_more: Signal<bool>,
+    git_busy: Signal<bool>,
     adding_repository: Signal<bool>,
     new_workspace_open: Signal<bool>,
     new_workspace_name: Signal<String>,
@@ -77,6 +78,7 @@ impl Workbench {
             split: signal(false),
             status: signal("Opening workspaces…".into()),
             loading_more: signal(false),
+            git_busy: signal(false),
             adding_repository: signal(false),
             new_workspace_open: signal(false),
             new_workspace_name: signal(String::new()),
@@ -516,7 +518,12 @@ fn next_request(epoch: Signal<u64>) -> u64 {
 pub(crate) fn workbench() -> impl IntoElement {
     let state = Workbench::new();
     let show_changes = signal(false);
-    let changes = changes::Changes::new(state.active_repository, state.status, show_changes);
+    let changes = changes::Changes::new(
+        state.active_repository,
+        state.status,
+        show_changes,
+        state.git_busy,
+    );
     effect(move || {
         let repository = state.active_repository.get();
         if show_changes.get() {
@@ -558,7 +565,7 @@ pub(crate) fn workbench() -> impl IntoElement {
                             .size(px(260.0))
                             .min_size(px(170.0))
                             .fixed(true)
-                            .child(sidebar(state, show_changes)),
+                            .child(sidebar(state, show_changes, changes)),
                     )
                     .child(resizable_panel().child(dynamic(move || {
                         if show_changes.get() {
@@ -624,7 +631,11 @@ fn new_workspace_dialog(state: Workbench) -> impl IntoElement {
         )
 }
 
-fn sidebar(state: Workbench, show_changes: Signal<bool>) -> impl IntoElement {
+fn sidebar(
+    state: Workbench,
+    show_changes: Signal<bool>,
+    changes: changes::Changes,
+) -> impl IntoElement {
     view()
         .flex_1()
         .gap_2()
@@ -700,20 +711,25 @@ fn sidebar(state: Workbench, show_changes: Signal<bool>) -> impl IntoElement {
                         .on_press(move || show_changes.set(true)),
                 ),
         )
-        .child(text("Branches"))
-        .child(
-            tree()
-                .accessibility_label("Branches")
-                .items(move || {
-                    state.branches.with(|branches| {
-                        branches
-                            .iter()
-                            .map(|branch| TreeItem::new(branch.name.clone(), branch.name.clone()))
-                            .collect::<Vec<_>>()
-                    })
-                })
-                .flex_1(),
-        )
+        .child(branches::panel(
+            branches::BranchInputs {
+                context: state.context,
+                entries: state.branches,
+                repo: state.active_repository,
+                selected_commit: state.selected_commit,
+                notice: state.status,
+                busy: state.git_busy,
+            },
+            move |sha| {
+                show_changes.set(false);
+                state.select_commit(sha);
+            },
+            move || {
+                let repository = state.active_repository.get_untracked();
+                state.refresh_history();
+                changes.refresh(repository, true);
+            },
+        ))
 }
 
 fn history(state: Workbench) -> impl IntoElement {

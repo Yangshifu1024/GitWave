@@ -49,6 +49,7 @@ impl Changes {
         repository: Signal<Option<RepoRef>>,
         notice: Signal<SharedString>,
         visible: Signal<bool>,
+        writing: Signal<bool>,
     ) -> Self {
         Self {
             repository,
@@ -62,7 +63,7 @@ impl Changes {
             line_range: signal(None),
             split: signal(false),
             drafts: signal(HashMap::new()),
-            writing: signal(false),
+            writing,
             confirming: signal(false),
             refreshing: signal(false),
             loading_preview: signal(false),
