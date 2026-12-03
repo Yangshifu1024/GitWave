@@ -31,4 +31,5 @@ Thumbs.db
 
 # Local caches and generated output
 /target/
+/.nsh/
 __pycache__/

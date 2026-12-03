@@ -1,0 +1,12 @@
+{
+  "name": "GitWave",
+  "id": "desktop.gitwave.work",
+  "version": "1.1.0",
+  "appearance": "system",
+  "icon": "assets/icons/app-icon.png",
+  "rust": "crates/gitwave-ui",
+  "root": "App",
+  "window": {
+    "defaultSize": { "width": 1200, "height": 800 }
+  }
+}

@@ -8,7 +8,7 @@ license = "MIT"
 
 [workspace]
 resolver = "3"
-members = ["crates/gitwave-core", "crates/gitwave-release-signer"]
+members = ["crates/gitwave-core", "crates/gitwave-release-signer", "crates/gitwave-ui"]
 exclude = ["vendor/libgit2-sys"]
 
 [workspace.package]

@@ -1,0 +1,14 @@
+[package]
+name = "gitwave-ui"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.100"
+publish = false
+license = "MIT"
+
+[dependencies]
+nsh-base = "=0.8.0"
+nsh-core = "=0.8.0"
+
+[lints]
+workspace = true

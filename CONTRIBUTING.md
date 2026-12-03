@@ -25,6 +25,16 @@ make check
 
 This checks formatting with rustfmt, runs Clippy with warnings denied, tests the native Rust workspace, and verifies English and Chinese translation parity with Python 3. Install the optional local hooks with `pre-commit install`.
 
+## Run the NSH preview
+
+Install the CLI for your native desktop from the pinned [NSH v0.8.0 release](https://github.com/longbridge/nsh/releases/tag/v0.8.0). Confirm the release with `nsh --version`, then run this from the repository root.
+
+```sh
+nsh run
+```
+
+On Linux, install the GTK 4 and WebKitGTK development packages. The preview uses the existing GPUI application as its interaction baseline.
+
 ## Keep Cargo build artifacts in check
 
 Install [cargo-gc v0.2](https://github.com/leostera/cargo-gc/releases/tag/v0.2) and run local builds with it:
