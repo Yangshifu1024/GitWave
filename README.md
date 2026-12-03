@@ -2,7 +2,13 @@
 
 > Local-first Git client with AI collaboration. Website: **[gitwave.work](https://gitwave.work)**
 
-**Status:** v1.1.0 Go migration candidate · [Release notes](https://github.com/Yangshifu1024/GitWave/releases)
+**Status:** v1.1.1 · [Release notes](https://github.com/Yangshifu1024/GitWave/releases)
+
+### What's new in v1.1.1
+
+- GitWave uses the Go and NSGo desktop workbench and runs repository operations with your locally installed Git.
+- Tooltips wrap long paths and commit IDs. Hovering over a file action shows its own hint, and Blame shows the author and date on separate lines.
+- Updated NSGo to 0.4.0 and adapted horizontal diff scrolling to its font measurement API.
 
 ### What's new in v1.1.0
 
