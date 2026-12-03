@@ -548,6 +548,17 @@ pub(crate) fn workbench() -> impl IntoElement {
         state.status,
     );
 
+    let stashes = crate::stashes::Stashes::new(
+        state.context,
+        state.active_repository,
+        state.git_busy,
+        state.status,
+    );
+    let refresh = move || {
+        state.refresh_history();
+        changes.refresh(state.active_repository.get_untracked(), true);
+    };
+
     view()
         .flex_1()
         .bg(move || theme().background)
@@ -567,10 +578,14 @@ pub(crate) fn workbench() -> impl IntoElement {
                         .child(text("Add Repository"))
                         .on_press(move || state.add_repository()),
                 )
-                .child(sync.controls(move || {
-                    state.refresh_history();
-                    changes.refresh(state.active_repository.get_untracked(), true);
-                })),
+                .child(
+                    view()
+                        .flex_row()
+                        .gap_1()
+                        .items_center()
+                        .child(stashes.controls(refresh))
+                        .child(sync.controls(refresh)),
+                ),
         )
         .child(
             view().flex_1().min_h(px(0.0)).child(

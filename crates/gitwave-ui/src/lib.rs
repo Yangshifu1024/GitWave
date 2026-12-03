@@ -2,6 +2,7 @@ mod branches;
 mod catalog;
 mod changes;
 mod history_view;
+mod stashes;
 mod sync;
 mod workbench;
 
