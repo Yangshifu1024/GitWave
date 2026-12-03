@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ const desktopPreferencesKey = "native.desktop-preferences"
 type DesktopPreference string
 
 const (
+	GitPathPreference         DesktopPreference = "git_path"
 	AIPreviewPreference       DesktopPreference = "ai_preview"
 	PaletteShortcutPreference DesktopPreference = "palette_shortcut"
 	UILanguagePreference      DesktopPreference = "ui_language"
@@ -39,6 +41,7 @@ const (
 )
 
 type DesktopPreferences struct {
+	GitPath         string `json:"git_path"`
 	AIPreview       string `json:"ai_preview"`
 	PaletteShortcut string `json:"palette_shortcut"`
 	UILanguage      string `json:"ui_language"`
@@ -58,6 +61,8 @@ func DefaultDesktopPreferences() DesktopPreferences {
 
 func (p DesktopPreference) accepts(value string) bool {
 	switch p {
+	case GitPathPreference:
+		return value == "" || filepath.IsAbs(value) && !strings.ContainsRune(value, 0)
 	case AIPreviewPreference:
 		return value == "true" || value == "false"
 	case PaletteShortcutPreference:
@@ -86,6 +91,8 @@ func (p DesktopPreferences) With(key DesktopPreference, value string) (DesktopPr
 		return p, fmt.Errorf("invalid desktop preference %q", key)
 	}
 	switch key {
+	case GitPathPreference:
+		p.GitPath = value
 	case AIPreviewPreference:
 		p.AIPreview = value
 	case PaletteShortcutPreference:

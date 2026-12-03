@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"gitwave.work/internal/gittool"
 	"gitwave.work/internal/workspace"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -12,6 +13,8 @@ import (
 type desktopPreferencesUI struct {
 	desktopPrefs     *core.Signal[workspace.DesktopPreferences]
 	desktopPrefsBusy *core.Signal[bool]
+	gitStatus        *core.Signal[gitStatus]
+	gitChecking      *core.Signal[bool]
 	desktopPrefsErr  *core.Signal[string]
 	fontDraft        *core.Signal[workspace.DesktopFonts]
 	fontBaseline     workspace.DesktopFonts
@@ -23,6 +26,8 @@ func newDesktopPreferencesUI(cx *core.Scope) desktopPreferencesUI {
 	return desktopPreferencesUI{
 		desktopPrefs:     core.NewSignal(cx, workspace.DefaultDesktopPreferences()),
 		desktopPrefsBusy: core.NewSignal(cx, false),
+		gitStatus:        core.NewSignal(cx, gitStatus{}),
+		gitChecking:      core.NewSignal(cx, false),
 		desktopPrefsErr:  core.NewSignal(cx, ""),
 		fontDraft:        core.NewSignal(cx, workspace.DesktopFonts{}),
 	}
@@ -40,6 +45,8 @@ func (w *workbench) loadDesktopPreferences() {
 		return
 	}
 	w.applyDesktopPreferences(prefs)
+	gittool.SetPreferredGit(prefs.GitPath)
+	w.detectGit(false)
 }
 
 func (w *workbench) applyDesktopPreferences(prefs workspace.DesktopPreferences) {
@@ -94,12 +101,21 @@ func (w *workbench) applyDesktopPreferenceChanges(changes map[workspace.DesktopP
 	w.saveDesktopPreferences(next, changes, nil)
 }
 
+func (w *workbench) applySavedDesktopPreferences(prefs workspace.DesktopPreferences) {
+	gitChanged := prefs.GitPath != w.desktopPrefs.Get().GitPath
+	w.applyDesktopPreferences(prefs)
+	if gitChanged {
+		gittool.SetPreferredGit(prefs.GitPath)
+		w.detectGit(true)
+	}
+}
+
 func (w *workbench) saveDesktopPreferences(next workspace.DesktopPreferences, changes map[workspace.DesktopPreference]string,
 	completed func(error)) {
 	w.desktopPrefsErr.Set("")
 	store := w.workspaceStore
 	if store == nil {
-		w.applyDesktopPreferences(next)
+		w.applySavedDesktopPreferences(next)
 		if completed != nil {
 			completed(nil)
 		}
@@ -115,7 +131,7 @@ func (w *workbench) saveDesktopPreferences(next workspace.DesktopPreferences, ch
 			if err != nil {
 				w.desktopPrefsErr.Set(err.Error())
 			} else {
-				w.applyDesktopPreferences(prefs)
+				w.applySavedDesktopPreferences(prefs)
 			}
 			w.desktopPrefsBusy.Set(false)
 			if completed != nil {

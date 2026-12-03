@@ -50,6 +50,7 @@ func Run(config, icon []byte) {
 	nsgo.Run(func(cx *core.Scope) core.Node {
 		w := newWorkbench(cx)
 		if *repo != "" {
+			w.detectGit(false)
 			w.open(*repo)
 		} else {
 			// The desktop callback only runs for the workbench, after NSGo
@@ -273,6 +274,10 @@ func (w *workbench) syncLocale() {
 
 func (w *workbench) pick() {
 	if w.workspaceBlocked() || w.workspaceModal.Get().kind != "" {
+		return
+	}
+	if w.gitStatus.Get().problem != "" {
+		w.openRefreshSettings()
 		return
 	}
 	ws := w.workspaceState.Get().Workspace.ID

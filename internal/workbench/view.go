@@ -86,6 +86,7 @@ func (w *workbench) workbenchSurface(cx *core.Scope, chrome palette) core.Node {
 		FontFamily: chrome.fonts.ui, FontSize: chrome.uiSize(14)},
 		Children: []core.Node{
 			w.titleBar(cx, chrome),
+			w.gitSetupBanner(chrome),
 			w.mergeBanner(chrome),
 			split(cx, chrome, splitSpec{"navigator", base.Horizontal, 19, 15, 32}, w.tr("Resize sidebar", "调整侧栏宽度"),
 				func() bool { return !w.sideHidden.Get() }, w.sidebar(chrome), w.mainPanel(cx, chrome)),

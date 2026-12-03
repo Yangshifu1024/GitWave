@@ -221,6 +221,7 @@ func (w *workbench) generalSettings(chrome settingsTheme) core.Node {
 			workspace.PaletteShortcutPreference, func() string { return w.desktopPrefs.Get().PaletteShortcut },
 			w.paletteShortcutOptions()),
 		w.updateSettings(),
+		w.gitSettings(chrome),
 		pointerSwitch{Label: w.tr("Preview AI requests before sending", "发送前预览 AI 请求"),
 			Checked:  func() bool { return w.desktopPrefs.Get().AIPreview == "true" },
 			OnChange: func(on bool) { w.saveDesktopPreference(workspace.AIPreviewPreference, strconv.FormatBool(on)) }},
