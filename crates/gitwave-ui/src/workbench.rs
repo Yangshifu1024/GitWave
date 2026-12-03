@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use gitwave_core::application::{AppContext, set_active_repo};
+use gitwave_core::application::{AppContext, create_workspace, set_active_repo};
 use gitwave_core::domain::branch::BranchInfo;
 use gitwave_core::domain::error_codes::git::HISTORY_CURSOR_EXPIRED;
 use gitwave_core::domain::history::{CommitDetails, CommitSummary};
@@ -11,13 +11,16 @@ use gitwave_core::domain::history_graph::route;
 use gitwave_core::domain::workspace::{RepoRef, Workspace};
 use gitwave_core::infrastructure::git::diff_preview::DiffPreview;
 use nsh_base::{
-    SelectItem, SelectValue, TreeItem, button, h_resizable, resizable_panel, select, theme, tree,
-    v_resizable,
+    SelectItem, SelectValue, TreeItem, button, dialog, h_resizable, resizable_panel, select, theme,
+    tree, v_resizable,
 };
+use nsh_core::element::input;
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
 
 use crate::{catalog, history_view};
+
+const NEW_WORKSPACE: &str = "nsh:new-workspace";
 
 #[derive(Clone, Copy)]
 struct Workbench {
@@ -39,6 +42,9 @@ struct Workbench {
     status: Signal<SharedString>,
     loading_more: Signal<bool>,
     adding_repository: Signal<bool>,
+    new_workspace_open: Signal<bool>,
+    new_workspace_name: Signal<String>,
+    creating_workspace: Signal<bool>,
     repository_request: Signal<u64>,
     selections: Stored<HashMap<Option<String>, Arc<Selection>>>,
     commit_request: Signal<u64>,
@@ -72,6 +78,9 @@ impl Workbench {
             status: signal("Opening workspaces…".into()),
             loading_more: signal(false),
             adding_repository: signal(false),
+            new_workspace_open: signal(false),
+            new_workspace_name: signal(String::new()),
+            creating_workspace: signal(false),
             repository_request: signal(0),
             selections: stored(HashMap::new()),
             commit_request: signal(0),
@@ -162,6 +171,40 @@ impl Workbench {
                 }
             }
             self.adding_repository.set(false);
+        });
+    }
+
+    fn open_new_workspace(self) {
+        self.new_workspace_name.set(String::new());
+        self.new_workspace_open.set(true);
+    }
+
+    fn create_workspace(self) {
+        if self.creating_workspace.get_untracked() {
+            return;
+        }
+        let Some(context) = self.context.get_untracked() else {
+            return;
+        };
+        let name = self.new_workspace_name.get_untracked();
+        if name.trim().is_empty() {
+            return;
+        }
+        self.creating_workspace.set(true);
+        spawn(async move {
+            let result = blocking(move || create_workspace(&context, name)).await;
+            self.creating_workspace.set(false);
+            match result {
+                Ok(Ok(workspace)) => {
+                    let id = workspace.id.clone();
+                    self.workspaces
+                        .update(|workspaces| workspaces.push(workspace));
+                    self.new_workspace_open.set(false);
+                    self.select_workspace(&id);
+                }
+                Ok(Err(error)) => self.error(error),
+                Err(error) => self.error(error),
+            }
         });
     }
 
@@ -474,6 +517,58 @@ pub(crate) fn workbench() -> impl IntoElement {
             ),
         )
         .child(view().px_3().py_2().child(text(state.status)))
+        .child(dynamic(move || {
+            state
+                .new_workspace_open
+                .get()
+                .then(|| new_workspace_dialog(state))
+        }))
+}
+
+fn new_workspace_dialog(state: Workbench) -> impl IntoElement {
+    dialog()
+        .label("New Workspace")
+        .on_cancel(move || {
+            if !state.creating_workspace.get_untracked() {
+                state.new_workspace_open.set(false);
+            }
+        })
+        .child(
+            view()
+                .gap_3()
+                .p_4()
+                .child(text("New Workspace"))
+                .child(
+                    input()
+                        .label("Workspace name")
+                        .placeholder("Workspace name")
+                        .value(state.new_workspace_name)
+                        .on_change(move |name: &str| state.new_workspace_name.set(name.to_owned()))
+                        .on_submit(move |_: &str| state.create_workspace()),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .gap_2()
+                        .child(
+                            button()
+                                .child(text("Cancel"))
+                                .disabled(state.creating_workspace)
+                                .on_press(move || state.new_workspace_open.set(false)),
+                        )
+                        .child(
+                            button()
+                                .child(text("Create"))
+                                .disabled(move || {
+                                    state.creating_workspace.get()
+                                        || state
+                                            .new_workspace_name
+                                            .with(|name| name.trim().is_empty())
+                                })
+                                .on_press(move || state.create_workspace()),
+                        ),
+                ),
+        )
 }
 
 fn sidebar(state: Workbench) -> impl IntoElement {
@@ -491,13 +586,24 @@ fn sidebar(state: Workbench) -> impl IntoElement {
                             .map(|workspace| {
                                 SelectItem::new(workspace.id.clone(), workspace.name.clone())
                             })
+                            .chain(std::iter::once(SelectItem::new(
+                                NEW_WORKSPACE,
+                                "New Workspace…",
+                            )))
                             .collect::<Vec<_>>()
                     })
+                })
+                .disabled(move || {
+                    state.context.with(Option::is_none) || state.creating_workspace.get()
                 })
                 .value(move || SelectValue::from(state.active_workspace.get()))
                 .on_change(move |id: &Option<SharedString>| {
                     if let Some(id) = id {
-                        state.select_workspace(id.as_ref());
+                        if id.as_ref() == NEW_WORKSPACE {
+                            state.open_new_workspace();
+                        } else {
+                            state.select_workspace(id.as_ref());
+                        }
                     }
                 }),
         )
