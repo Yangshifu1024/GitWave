@@ -1,4 +1,7 @@
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 
 use gitwave_core::domain::{
     error::Result,
@@ -10,7 +13,9 @@ use gitwave_core::infrastructure::git::{
     git2_adapter::open_local,
     working_copy::{self, CommitTarget},
 };
-use nsh_base::{SelectValue, TreeItem, button, h_resizable, resizable_panel, tree, v_resizable};
+use nsh_base::{
+    SelectValue, TreeItem, alert_dialog, button, h_resizable, resizable_panel, tree, v_resizable,
+};
 use nsh_core::{element::input, prelude::*};
 
 use crate::history_view;
@@ -27,6 +32,7 @@ pub(crate) struct Changes {
     split: Signal<bool>,
     drafts: Signal<HashMap<String, String>>,
     writing: Signal<bool>,
+    confirming: Signal<bool>,
     refreshing: Signal<bool>,
     loading_preview: Signal<bool>,
     read_request: Signal<u64>,
@@ -50,6 +56,7 @@ impl Changes {
             split: signal(false),
             drafts: signal(HashMap::new()),
             writing: signal(false),
+            confirming: signal(false),
             refreshing: signal(false),
             loading_preview: signal(false),
             read_request: signal(0),
@@ -210,7 +217,87 @@ impl Changes {
     }
 
     fn busy(self) -> bool {
-        self.writing.get() || self.repository.with(Option::is_none)
+        self.writing.get() || self.confirming.get() || self.repository.with(Option::is_none)
+    }
+
+    fn paths(self, staged: bool, all: bool) -> Vec<String> {
+        self.snapshot.with_untracked(|snapshot| {
+            let Some(snapshot) = snapshot else {
+                return Vec::new();
+            };
+            let selection = self.selected.get_untracked();
+            let mut seen = HashSet::new();
+            snapshot
+                .status
+                .files
+                .iter()
+                .filter(|file| file.staged == staged && (all || selection.as_ref() == Some(*file)))
+                .flat_map(|file| {
+                    std::iter::once(file.path.as_str()).chain(file.old_path.as_deref())
+                })
+                .filter(|path| seen.insert(*path))
+                .map(str::to_owned)
+                .collect()
+        })
+    }
+
+    fn edit_index(self, staged: bool, all: bool) {
+        let paths = self.paths(staged, all);
+        if !paths.is_empty() {
+            self.apply(
+                if staged {
+                    Write::Unstage(paths)
+                } else {
+                    Write::Stage(paths)
+                },
+                || {},
+            );
+        }
+    }
+
+    fn discard_selected(self) {
+        if self.confirming.get_untracked() || self.writing.get_untracked() {
+            return;
+        }
+        let Some((repository, file)) = self
+            .repository
+            .get_untracked()
+            .zip(self.selected.get_untracked())
+        else {
+            return;
+        };
+        if file.staged {
+            return;
+        }
+        let paths = self.paths(false, false);
+        if paths.is_empty() {
+            return;
+        }
+        self.confirming.set(true);
+        let answer = alert_dialog()
+            .title("Discard Changes?")
+            .description(format!(
+                "Discard the unstaged changes to {}? This cannot be undone.",
+                file.path
+            ))
+            .cancel("cancel", "Cancel")
+            .destructive("discard", "Discard")
+            .close_on_escape(true)
+            .show();
+        spawn(async move {
+            let result = answer.await;
+            self.confirming.set(false);
+            if !self.visible.get_untracked() || !self.is_current(&repository.id) {
+                return;
+            }
+            match result {
+                Ok(answer) if answer.action.as_deref() == Some("discard") => {
+                    self.apply(Write::Discard(paths), || {})
+                }
+                Ok(_) => {}
+                Err(error) => self.notice.set(error.to_string().into()),
+            }
+        });
     }
 
     fn apply(self, action: Write, on_commit: impl Fn() + Clone + 'static) {
@@ -238,9 +325,10 @@ impl Changes {
         self.loading_preview.set(false);
         self.writing.set(true);
         self.notice.set(action.progress().into());
+        let success = action.success();
         let submitted_message = match &action {
             Write::Commit { message, .. } => Some(message.clone()),
-            Write::Stage(_) | Write::Unstage(_) => None,
+            Write::Stage(_) | Write::Unstage(_) | Write::Discard(_) => None,
         };
         let target = repository.clone();
         spawn(async move {
@@ -264,7 +352,7 @@ impl Changes {
                     self.notice
                         .set(format!("Created commit {}", sha.get(..7).unwrap_or(&sha)).into());
                 }
-                Ok(Ok(None)) => self.notice.set("Index updated".into()),
+                Ok(Ok(None)) => self.notice.set(success.into()),
                 Ok(Err(error)) => self.notice.set(error.to_string().into()),
                 Err(error) => self.notice.set(error.to_string().into()),
             }
@@ -276,6 +364,7 @@ impl Changes {
 enum Write {
     Stage(Vec<String>),
     Unstage(Vec<String>),
+    Discard(Vec<String>),
     Commit {
         message: String,
         expected: CommitTarget,
@@ -287,7 +376,16 @@ impl Write {
         match self {
             Self::Stage(_) => "Staging changes…",
             Self::Unstage(_) => "Unstaging changes…",
+            Self::Discard(_) => "Discarding changes…",
             Self::Commit { .. } => "Creating commit…",
+        }
+    }
+
+    fn success(&self) -> &'static str {
+        match self {
+            Self::Stage(_) | Self::Unstage(_) => "Index updated",
+            Self::Discard(_) => "Changes discarded",
+            Self::Commit { .. } => "Created commit",
         }
     }
 }
@@ -328,6 +426,9 @@ fn write_repository(repository: &RepoRef, write: Write) -> Result<Option<String>
     match write {
         Write::Stage(paths) => working_copy::stage_paths(&repo, &paths).map(|()| None),
         Write::Unstage(paths) => working_copy::unstage_paths(&repo, &paths).map(|()| None),
+        Write::Discard(paths) => {
+            working_copy::discard_worktree_changes(&repo, &paths).map(|()| None)
+        }
         Write::Commit { message, expected } => {
             working_copy::commit_at(&repo, &message, &expected).map(Some)
         }
@@ -441,33 +542,52 @@ fn file_group(changes: Changes, staged: bool) -> impl IntoElement {
                 .px_2()
                 .child(text(label))
                 .child(
-                    button()
-                        .child(text(action))
-                        .disabled(move || {
-                            changes.busy()
-                                || !changes.selected.with(|selection| {
-                                    selection.as_ref().is_some_and(|file| file.staged == staged)
+                    view()
+                        .flex_row()
+                        .gap_1()
+                        .child(
+                            button()
+                                .child(text(action))
+                                .disabled(move || {
+                                    changes.busy()
+                                        || !changes.selected.with(|selection| {
+                                            selection
+                                                .as_ref()
+                                                .is_some_and(|file| file.staged == staged)
+                                        })
                                 })
-                        })
-                        .on_press(move || {
-                            if let Some(file) = changes
-                                .selected
-                                .get_untracked()
-                                .filter(|file| file.staged == staged)
-                            {
-                                let mut paths = vec![file.path];
-                                if let Some(old) = file.old_path.filter(|old| !paths.contains(old))
-                                {
-                                    paths.push(old);
-                                }
-                                let operation = if staged {
-                                    Write::Unstage(paths)
-                                } else {
-                                    Write::Stage(paths)
-                                };
-                                changes.apply(operation, || {});
-                            }
-                        }),
+                                .on_press(move || changes.edit_index(staged, false)),
+                        )
+                        .child(
+                            button()
+                                .child(text(if staged { "Unstage All" } else { "Stage All" }))
+                                .disabled(move || {
+                                    changes.busy()
+                                        || !changes.snapshot.with(|snapshot| {
+                                            snapshot.as_ref().is_some_and(|snapshot| {
+                                                snapshot
+                                                    .status
+                                                    .files
+                                                    .iter()
+                                                    .any(|file| file.staged == staged)
+                                            })
+                                        })
+                                })
+                                .on_press(move || changes.edit_index(staged, true)),
+                        )
+                        .child(dynamic(move || {
+                            (!staged).then(|| {
+                                button()
+                                    .child(text("Discard"))
+                                    .disabled(move || {
+                                        changes.busy()
+                                            || !changes.selected.with(|selection| {
+                                                selection.as_ref().is_some_and(|file| !file.staged)
+                                            })
+                                    })
+                                    .on_press(move || changes.discard_selected())
+                            })
+                        })),
                 ),
         )
         .child(
