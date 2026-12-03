@@ -25,6 +25,19 @@ make check
 
 This checks formatting with rustfmt, runs Clippy with warnings denied, tests the native Rust workspace, and verifies English and Chinese translation parity with Python 3. Install the optional local hooks with `pre-commit install`.
 
+## Keep Cargo build artifacts in check
+
+Install [cargo-gc v0.2](https://github.com/leostera/cargo-gc/releases/tag/v0.2) and run local builds with it:
+
+```sh
+cargo install --git https://github.com/leostera/cargo-gc --tag v0.2 --locked
+cargo gc check --workspace --locked
+cargo gc test --workspace --locked
+cargo gc clippy --workspace --locked --all-targets -- -D warnings
+```
+
+The repository's `.cargo/config.toml` keeps four generations and applies a 12 GiB cleanup target per build profile. The newest generation can exceed that target. Run `cargo gc --dry-run` to inspect stale artifacts or `cargo gc` to collect them without a build.
+
 ## PR checklist
 
 - [ ] Branch is `feature/<name>` or `fix/<name>` (not `main`)

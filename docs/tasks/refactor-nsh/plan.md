@@ -1,0 +1,19 @@
+# GitWave 纯 Rust NSH 迁移
+
+从 `main` 的 Rust GPUI 版本迁移到 NSH。沿用现有工作台布局和操作流程，使用 NSH 原始控件及默认外观。每个可独立验证的步骤完成后，更新本清单并提交到 `main`。
+
+- [ ] 固定 NSH 版本，搭建可编译、可启动的纯 Rust 桌面入口。
+- [ ] 接通只读工作台，覆盖工作区、仓库列表、History、提交图、文件树和 diff。
+- [ ] 迁移 Changes 写入流程，覆盖暂存、提交、分支、同步和冲突处理。
+- [ ] 补齐 stash、worktree、子模块、标签、设置、快捷键以及现有辅助操作。
+- [ ] 接入三平台打包与整应用更新，验证安装、启动及更新。
+- [ ] 将 NSH 切为默认入口，移除 GPUI 打包及运行工具，完成核心流程回归。
+
+## 实现与验收
+
+- 从 NSH 官方 Rust 模板起步，固定 CLI 和对应 crate 版本。直接接入 `gitwave-core`，沿用现有 Git 操作和 SQLite 数据结构。读取 Git 与 diff 的阻塞工作放在后台，结果按仓库和当前选择更新。
+- 保留顶部操作区、侧栏、上方提交历史、下方文件树与 diff、底部状态栏。先用真实仓库验证分页、虚拟列表、长 diff、键盘导航和多仓库切换。继续采用此前约定的一秒内出现可交互窗口的目标。
+- 核心测试覆盖打开工作区、选择提交与 diff、暂存和提交。涉及冲突和仓库写入的验收使用临时仓库并同时核对 Git 结果。
+- 分支推送运行 Clippy 和测试。版本 tag 在 macOS arm64、Windows x64、Linux x64 的原生 runner 上调用 `nsh package`。使用 NSH 自带 manifest 签名和 Rust 更新库，安装包格式及更新路径分别验收。
+
+[NSH Rust 文档](https://github.com/longbridge/nsh/blob/v0.8.0/website/docs/rust.md) · [打包](https://github.com/longbridge/nsh/blob/v0.8.0/website/docs/packaging.md) · [更新](https://github.com/longbridge/nsh/blob/v0.8.0/website/docs/app-updates.md)
