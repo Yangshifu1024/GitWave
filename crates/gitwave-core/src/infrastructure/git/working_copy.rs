@@ -1,9 +1,12 @@
 //! Working-copy status, stage / unstage, and commit via libgit2.
 
-use std::collections::HashMap;
+use std::collections::{hash_map::DefaultHasher, HashMap};
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 
-use git2::{Repository, Status, StatusOptions};
+use git2::{
+    DiffDelta, ErrorCode, Index, IndexEntry, IndexTime, Oid, Repository, Status, StatusOptions,
+};
 
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
@@ -33,33 +36,36 @@ pub fn status(repo: &Repository, repo_id: &str) -> Result<WorkingCopy> {
     let mut files: Vec<FileChange> = Vec::new();
 
     for entry in statuses.iter() {
-        let path = entry.path().unwrap_or("").to_string();
-        if path.is_empty() {
-            continue;
-        }
-        let s = entry.status();
-        let old_path = entry.head_to_index().and_then(|d| {
-            d.old_file()
-                .path()
-                .map(|p| p.to_string_lossy().into_owned())
-        });
-
-        if let Some(kind) = index_kind(s) {
-            files.push(FileChange {
-                path: path.clone(),
-                old_path: old_path.clone(),
-                kind,
-                staged: true,
-                additions: 0,
-                deletions: 0,
-            });
-        }
-        if let Some(kind) = worktree_kind(s) {
+        let fallback_path = entry.path().unwrap_or_default();
+        let flags = entry.status();
+        for (staged, kind, delta) in [
+            (true, index_kind(flags), entry.head_to_index()),
+            (false, worktree_kind(flags), entry.index_to_workdir()),
+        ] {
+            let Some(kind) = kind else {
+                continue;
+            };
+            let path = diff_path(
+                delta.as_ref().and_then(|delta| delta.new_file().path()),
+                fallback_path,
+            );
+            if path.is_empty() {
+                continue;
+            }
+            let old_path = delta
+                .as_ref()
+                .filter(|_| staged || kind == FileStatusKind::Renamed)
+                .and_then(|delta: &DiffDelta<'_>| {
+                    delta
+                        .old_file()
+                        .path()
+                        .map(|path| path.to_string_lossy().into_owned())
+                });
             files.push(FileChange {
                 path,
-                old_path: None,
+                old_path,
                 kind,
-                staged: false,
+                staged,
                 additions: 0,
                 deletions: 0,
             });
@@ -76,6 +82,13 @@ pub fn status(repo: &Repository, repo_id: &str) -> Result<WorkingCopy> {
         behind,
         files,
     })
+}
+
+fn diff_path(path: Option<&Path>, fallback: &str) -> String {
+    path.map_or_else(
+        || fallback.to_owned(),
+        |path| path.to_string_lossy().into_owned(),
+    )
 }
 
 pub(crate) fn status_entries(
@@ -180,33 +193,51 @@ pub fn stage_paths(repo: &Repository, paths: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// Unstage paths (reset index entries to HEAD). Idempotent for untracked.
+/// Restore the given literal file paths in the index to HEAD.
 pub fn unstage_paths(repo: &Repository, paths: &[String]) -> Result<()> {
     if paths.is_empty() {
         return Ok(());
     }
-    // Same containment bar as stage_paths: reset_default/remove_path cannot
-    // escape the worktree today (an out-of-tree path matches no index
-    // entry), but every path-array entry goes behind one guard regardless.
-    for path in paths {
-        reject_escaping_syntax(path)?;
-    }
-    match repo.head() {
-        Ok(head) => {
-            let obj = head.peel(git2::ObjectType::Commit).map_err(map_git_err)?;
-            repo.reset_default(Some(&obj), paths).map_err(map_git_err)?;
+    let head = match repo.head() {
+        Ok(head) => Some(head.peel_to_tree().map_err(map_git_err)?),
+        Err(error) if error.code() == ErrorCode::UnbornBranch => None,
+        Err(error) => return Err(map_git_err(error)),
+    };
+    let mut index = repo.index().map_err(map_git_err)?;
+    for name in paths {
+        reject_escaping_syntax(name)?;
+        let path = Path::new(name);
+        if (1..=3).any(|stage| index.get_path(path, stage).is_some()) {
+            index.conflict_remove(path).map_err(map_git_err)?;
         }
-        Err(e) if e.code() == git2::ErrorCode::UnbornBranch => {
-            // No HEAD commit yet — unstage = remove from index.
-            let mut index = repo.index().map_err(map_git_err)?;
-            for path in paths {
-                let _ = index.remove_path(Path::new(path));
-            }
-            index.write().map_err(map_git_err)?;
+        let entry = match head.as_ref().map(|tree| tree.get_path(path)) {
+            Some(Ok(entry)) if entry.kind() != Some(git2::ObjectType::Tree) => Some(entry),
+            Some(Ok(_)) | None => None,
+            Some(Err(error)) if error.code() == ErrorCode::NotFound => None,
+            Some(Err(error)) => return Err(map_git_err(error)),
+        };
+        if let Some(entry) = entry {
+            index
+                .add(&IndexEntry {
+                    ctime: IndexTime::new(0, 0),
+                    mtime: IndexTime::new(0, 0),
+                    dev: 0,
+                    ino: 0,
+                    mode: entry.filemode() as u32,
+                    uid: 0,
+                    gid: 0,
+                    file_size: 0,
+                    id: entry.id(),
+                    flags: 0,
+                    flags_extended: 0,
+                    path: name.as_bytes().to_vec(),
+                })
+                .map_err(map_git_err)?;
+        } else if index.get_path(path, 0).is_some() {
+            index.remove(path, 0).map_err(map_git_err)?;
         }
-        Err(e) => return Err(map_git_err(e)),
     }
-    Ok(())
+    index.write().map_err(map_git_err)
 }
 
 /// Stage every dirty path (tracked modifications + untracked).
@@ -256,6 +287,76 @@ fn read_merge_head(repo: &Repository) -> Result<git2::Commit<'_>> {
 /// cleaned up afterwards — libgit2's `commit`, unlike the git CLI, leaves
 /// MERGE_HEAD in place.
 pub fn commit(repo: &Repository, message: &str) -> Result<String> {
+    commit_inner(repo, message, None)
+}
+
+/// A working copy's HEAD and staged contents as shown to the user.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct CommitTarget {
+    reference: String,
+    head: Option<Oid>,
+    index: u64,
+    merge: Option<Oid>,
+}
+
+pub fn commit_target(repo: &Repository) -> Result<CommitTarget> {
+    let index = repo.index().map_err(map_git_err)?;
+    commit_target_with_index(repo, &index)
+}
+
+fn commit_target_with_index(repo: &Repository, index: &Index) -> Result<CommitTarget> {
+    let reference = checked_out_ref(repo)?;
+    let head = match repo.head() {
+        Ok(head) => Some(head.peel_to_commit().map_err(map_git_err)?.id()),
+        Err(error) if error.code() == ErrorCode::UnbornBranch => None,
+        Err(error) => return Err(map_git_err(error)),
+    };
+    let merge = if super::conflict::is_merge_in_progress(repo) {
+        Some(read_merge_head(repo)?.id())
+    } else {
+        None
+    };
+    let mut index_hash = DefaultHasher::new();
+    for entry in index.iter() {
+        (entry.path, entry.id, entry.mode, entry.flags).hash(&mut index_hash);
+    }
+    Ok(CommitTarget {
+        reference,
+        head,
+        index: index_hash.finish(),
+        merge,
+    })
+}
+
+fn checked_out_ref(repo: &Repository) -> Result<String> {
+    let head = repo.find_reference("HEAD").map_err(map_git_err)?;
+    Ok(match head.kind() {
+        Some(git2::ReferenceType::Symbolic) => head
+            .symbolic_target()
+            .map_err(map_git_err)?
+            .ok_or_else(commit_target_changed)?
+            .to_owned(),
+        _ => "HEAD".into(),
+    })
+}
+
+fn commit_target_changed() -> AppError {
+    AppError::version_conflict(
+        codes::git::COMMIT_TARGET_CHANGED,
+        "The branch or staged changes changed. Review the refreshed changes before committing.",
+    )
+}
+
+/// Commit only the index and reference the user reviewed.
+pub fn commit_at(repo: &Repository, message: &str, expected: &CommitTarget) -> Result<String> {
+    commit_inner(repo, message, Some(expected))
+}
+
+fn commit_inner(
+    repo: &Repository,
+    message: &str,
+    expected: Option<&CommitTarget>,
+) -> Result<String> {
     let trimmed = message.trim();
     if trimmed.is_empty() {
         return Err(AppError::protocol(
@@ -265,6 +366,26 @@ pub fn commit(repo: &Repository, message: &str) -> Result<String> {
     }
 
     let mut index = repo.index().map_err(map_git_err)?;
+    let _index_lock = expected.map(|_| IndexLock::acquire(&index)).transpose()?;
+    let mut transaction = if let Some(expected) = expected {
+        let mut transaction = repo.transaction().map_err(map_git_err)?;
+        transaction.lock_ref("HEAD").map_err(map_git_err)?;
+        if checked_out_ref(repo)? != expected.reference {
+            return Err(commit_target_changed());
+        }
+        if expected.reference != "HEAD" {
+            transaction
+                .lock_ref(&expected.reference)
+                .map_err(map_git_err)?;
+        }
+        index.read(true).map_err(map_git_err)?;
+        if commit_target_with_index(repo, &index)? != *expected {
+            return Err(commit_target_changed());
+        }
+        Some(transaction)
+    } else {
+        None
+    };
     let tree_oid = index.write_tree().map_err(map_git_err)?;
     let tree = repo.find_tree(tree_oid).map_err(map_git_err)?;
     let sig = commit_signature(repo)?;
@@ -303,9 +424,22 @@ pub fn commit(repo: &Repository, message: &str) -> Result<String> {
     if let Some(ref merge_commit) = merge_head {
         parents.push(merge_commit);
     }
-    let oid = repo
-        .commit(Some("HEAD"), &sig, &sig, trimmed, &tree, &parents)
-        .map_err(map_git_err)?;
+    let oid = if let (Some(transaction), Some(expected)) = (transaction.as_mut(), expected) {
+        let oid = repo
+            .commit(None, &sig, &sig, trimmed, &tree, &parents)
+            .map_err(map_git_err)?;
+        let reflog = format!("commit: {}", trimmed.lines().next().unwrap_or_default());
+        transaction
+            .set_target(&expected.reference, oid, Some(&sig), &reflog)
+            .map_err(map_git_err)?;
+        oid
+    } else {
+        repo.commit(Some("HEAD"), &sig, &sig, trimmed, &tree, &parents)
+            .map_err(map_git_err)?
+    };
+    if let Some(transaction) = transaction {
+        transaction.commit().map_err(map_git_err)?;
+    }
 
     // Finishing a merge: clear MERGE_HEAD / MERGE_MSG / MERGE_MODE so
     // is_merge_in_progress (and the UI banner) settles. Best-effort, like
@@ -345,9 +479,9 @@ fn amend_target_changed() -> AppError {
     )
 }
 
-struct AmendIndexLock(PathBuf);
+struct IndexLock(PathBuf);
 
-impl AmendIndexLock {
+impl IndexLock {
     fn acquire(index: &git2::Index) -> Result<Self> {
         let index_path = index.path().ok_or_else(|| {
             map_git_err(git2::Error::from_str(
@@ -372,7 +506,7 @@ impl AmendIndexLock {
     }
 }
 
-impl Drop for AmendIndexLock {
+impl Drop for IndexLock {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
     }
@@ -391,9 +525,7 @@ fn amend_commit_inner(
         ));
     }
     let mut index = repo.index().map_err(map_git_err)?;
-    let _index_lock = expected
-        .map(|_| AmendIndexLock::acquire(&index))
-        .transpose()?;
+    let _index_lock = expected.map(|_| IndexLock::acquire(&index)).transpose()?;
     // An explicit amend also holds HEAD's symbolic ref, so a checkout can't
     // retarget it between checking the selection and moving its branch.
     let mut head_lock = expected
@@ -918,6 +1050,46 @@ mod tests {
     }
 
     #[test]
+    fn guarded_commit_requires_the_reviewed_index_and_reference() {
+        let (path, repo) = build_linear_repo(1);
+        let parent = repo.head().unwrap().peel_to_commit().unwrap();
+        let original = parent.id();
+        fs::write(path.join("review.txt"), "first").unwrap();
+        stage_paths(&repo, &["review.txt".into()]).unwrap();
+        let expected = commit_target(&repo).unwrap();
+
+        fs::write(path.join("review.txt"), "second").unwrap();
+        stage_paths(&repo, &["review.txt".into()]).unwrap();
+        assert_eq!(
+            commit_at(&repo, "reviewed", &expected).unwrap_err().code(),
+            codes::git::COMMIT_TARGET_CHANGED
+        );
+        assert_eq!(repo.head().unwrap().target(), Some(original));
+
+        let expected = commit_target(&repo).unwrap();
+        repo.branch("same-tip", &parent, false).unwrap();
+        repo.set_head("refs/heads/same-tip").unwrap();
+        assert_eq!(
+            commit_at(&repo, "reviewed", &expected).unwrap_err().code(),
+            codes::git::COMMIT_TARGET_CHANGED
+        );
+
+        let expected = commit_target(&repo).unwrap();
+        let sha = commit_at(&repo, "reviewed", &expected).unwrap();
+        assert_eq!(repo.head().unwrap().target().unwrap().to_string(), sha);
+        assert_eq!(
+            repo.find_reference("refs/heads/same-tip")
+                .unwrap()
+                .peel_to_commit()
+                .unwrap()
+                .parent_id(0)
+                .unwrap(),
+            original
+        );
+        cleanup(&path);
+    }
+
+    #[test]
     fn unstage_returns_to_untracked() {
         let (path, repo) = build_linear_repo(1);
         fs::write(path.join("u.txt"), "u\n").unwrap();
@@ -930,6 +1102,54 @@ mod tests {
             "expected unstaged after unstage: {:?}",
             wc.files
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unstage_treats_a_wildcard_filename_literally() {
+        let (path, repo) = build_linear_repo(1);
+        fs::write(path.join("a*.txt"), "literal").unwrap();
+        fs::write(path.join("abc.txt"), "other").unwrap();
+        stage_paths(&repo, &["a*.txt".into(), "abc.txt".into()]).unwrap();
+
+        unstage_paths(&repo, &["a*.txt".into()]).unwrap();
+        let wc = status(&repo, "r-1").unwrap();
+        cleanup(&path);
+
+        assert!(wc
+            .files
+            .iter()
+            .any(|file| file.path == "a*.txt" && !file.staged));
+        assert!(wc
+            .files
+            .iter()
+            .any(|file| file.path == "abc.txt" && file.staged));
+    }
+
+    #[test]
+    fn unstaging_both_sides_of_a_rename_keeps_the_worktree_rename() {
+        let (path, repo) = build_linear_repo(1);
+        fs::rename(path.join("file0.txt"), path.join("moved.txt")).unwrap();
+        let rename = status(&repo, "r-1")
+            .unwrap()
+            .files
+            .into_iter()
+            .find(|file| !file.staged && file.kind == FileStatusKind::Renamed)
+            .expect("unstaged rename");
+        assert_eq!(rename.path, "moved.txt");
+        assert_eq!(rename.old_path.as_deref(), Some("file0.txt"));
+        let paths = [rename.path, rename.old_path.unwrap()];
+        stage_paths(&repo, &paths).unwrap();
+        let index = repo.index().unwrap();
+        assert!(index.get_path(Path::new("moved.txt"), 0).is_some());
+        assert!(index.get_path(Path::new("file0.txt"), 0).is_none());
+        unstage_paths(&repo, &paths).unwrap();
+        let wc = status(&repo, "r-1").unwrap();
+
+        assert!(!wc.files.iter().any(|file| file.staged));
+        assert!(path.join("moved.txt").exists());
+        assert!(!path.join("file0.txt").exists());
+        cleanup(&path);
     }
 
     #[test]

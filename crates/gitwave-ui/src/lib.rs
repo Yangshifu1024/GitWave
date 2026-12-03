@@ -1,4 +1,5 @@
 mod catalog;
+mod changes;
 mod history_view;
 mod workbench;
 

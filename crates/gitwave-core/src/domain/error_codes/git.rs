@@ -120,6 +120,7 @@ pub const MERGE_BLOCKED: &str = "git.merge_blocked";
 
 /// 提交信息不能为空。
 pub const COMMIT_MESSAGE_EMPTY: &str = "git.commit_message_empty";
+pub const COMMIT_TARGET_CHANGED: &str = "git.commit_target_changed";
 
 /// 没有可提交的内容。
 pub const NOTHING_TO_COMMIT: &str = "git.nothing_to_commit";

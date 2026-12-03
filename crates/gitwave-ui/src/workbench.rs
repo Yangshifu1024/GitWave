@@ -18,7 +18,7 @@ use nsh_core::element::input;
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
 
-use crate::{catalog, history_view};
+use crate::{catalog, changes, history_view};
 
 const NEW_WORKSPACE: &str = "nsh:new-workspace";
 
@@ -348,6 +348,35 @@ impl Workbench {
         });
     }
 
+    fn refresh_history(self) {
+        let Some(path) = self.repository_path() else {
+            return;
+        };
+        let request = next_request(self.repository_request);
+        self.loading_more.set(false);
+        spawn(async move {
+            let result = blocking(move || catalog::load_repository(&path)).await;
+            if request != self.repository_request.get_untracked() {
+                return;
+            }
+            match result {
+                Ok(Ok((page, branches))) => {
+                    let head = page.commits.first().map(|commit| commit.sha.clone());
+                    self.branches.set(branches);
+                    self.commits.set(page.commits);
+                    self.history_cursor.set(page.next_cursor);
+                    if self.selected_commit.with_untracked(Option::is_none)
+                        && let Some(sha) = head
+                    {
+                        self.select_commit(sha);
+                    }
+                }
+                Ok(Err(error)) => self.error(error),
+                Err(error) => self.error(error),
+            }
+        });
+    }
+
     fn load_more(self) {
         if self.loading_more.get_untracked() {
             return;
@@ -486,6 +515,24 @@ fn next_request(epoch: Signal<u64>) -> u64 {
 
 pub(crate) fn workbench() -> impl IntoElement {
     let state = Workbench::new();
+    let show_changes = signal(false);
+    let changes = changes::Changes::new(state.active_repository, state.status, show_changes);
+    effect(move || {
+        let repository = state.active_repository.get();
+        if show_changes.get() {
+            changes.refresh(repository, true);
+        } else {
+            changes.hide();
+        }
+    });
+    spawn(async move {
+        loop {
+            timer(std::time::Duration::from_secs(2)).await;
+            if show_changes.get_untracked() {
+                changes.refresh(state.active_repository.get_untracked(), false);
+            }
+        }
+    });
     state.open_catalog();
 
     view()
@@ -511,9 +558,15 @@ pub(crate) fn workbench() -> impl IntoElement {
                             .size(px(260.0))
                             .min_size(px(170.0))
                             .fixed(true)
-                            .child(sidebar(state)),
+                            .child(sidebar(state, show_changes)),
                     )
-                    .child(resizable_panel().child(history(state))),
+                    .child(resizable_panel().child(dynamic(move || {
+                        if show_changes.get() {
+                            changes::panel(changes, move || state.refresh_history()).into_element()
+                        } else {
+                            history(state).into_element()
+                        }
+                    }))),
             ),
         )
         .child(view().px_3().py_2().child(text(state.status)))
@@ -571,7 +624,7 @@ fn new_workspace_dialog(state: Workbench) -> impl IntoElement {
         )
 }
 
-fn sidebar(state: Workbench) -> impl IntoElement {
+fn sidebar(state: Workbench, show_changes: Signal<bool>) -> impl IntoElement {
     view()
         .flex_1()
         .gap_2()
@@ -631,6 +684,21 @@ fn sidebar(state: Workbench) -> impl IntoElement {
                 })
                 .on_selected_change(move |id: &SharedString| state.select_repository(id.as_ref()))
                 .flex_1(),
+        )
+        .child(
+            view()
+                .flex_row()
+                .gap_2()
+                .child(
+                    button()
+                        .child(text("History"))
+                        .on_press(move || show_changes.set(false)),
+                )
+                .child(
+                    button()
+                        .child(text("Changes"))
+                        .on_press(move || show_changes.set(true)),
+                ),
         )
         .child(text("Branches"))
         .child(
