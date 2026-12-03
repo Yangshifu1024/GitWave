@@ -1,4 +1,5 @@
 //! Edge routing and geometry matching the v0.12.2 History SVG rows.
+use gitwave_core::domain::history::CommitSummary;
 pub use gitwave_core::domain::history_graph::{RowArt, route};
 use gpui_kit::{prelude::*, *};
 
