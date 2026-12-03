@@ -54,7 +54,7 @@ The screenshot shows the v0.11.0 Tide Workbench.
 
 ## Download
 
-Published versions are available at <https://gitwave.work> and on [GitHub Releases](https://github.com/Yangshifu1024/GitWave/releases/latest). For this Go migration candidate, see [Development](#development).
+Published versions are available at <https://gitwave.work> and on [GitHub Releases](https://github.com/Yangshifu1024/GitWave/releases/latest). Install the first NSGo release manually. It starts with a separate workspace database (`nsgo-state.db`). Subsequent direct-channel releases can update from inside the app. For a development build, see [Development](#development).
 
 ## Features
 
