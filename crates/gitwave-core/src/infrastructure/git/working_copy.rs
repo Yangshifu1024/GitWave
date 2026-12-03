@@ -347,6 +347,15 @@ fn commit_target_changed() -> AppError {
     )
 }
 
+/// The ordinary commit action can complete a merge. Other operations
+/// need their own continue command to preserve Git's sequencer state.
+pub fn can_commit(repo: &Repository) -> bool {
+    matches!(
+        repo.state(),
+        git2::RepositoryState::Clean | git2::RepositoryState::Merge
+    )
+}
+
 /// Commit only the index and reference the user reviewed.
 pub fn commit_at(repo: &Repository, message: &str, expected: &CommitTarget) -> Result<String> {
     commit_inner(repo, message, Some(expected))
@@ -379,7 +388,7 @@ fn commit_inner(
                 .map_err(map_git_err)?;
         }
         index.read(true).map_err(map_git_err)?;
-        if commit_target_with_index(repo, &index)? != *expected {
+        if !can_commit(repo) || commit_target_with_index(repo, &index)? != *expected {
             return Err(commit_target_changed());
         }
         Some(transaction)

@@ -1,6 +1,7 @@
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
+    sync::Arc,
 };
 
 use gitwave_core::domain::{
@@ -10,14 +11,15 @@ use gitwave_core::domain::{
     workspace::RepoRef,
 };
 use gitwave_core::infrastructure::git::{
+    conflict::{self, TextConflict},
     diff_preview::{self, DiffPreview},
     git2_adapter::open_local,
     partial,
     working_copy::{self, CommitTarget},
 };
 use nsh_base::{
-    DiffHunk, DiffLineRange, DiffSide, SelectValue, TreeItem, alert_dialog, button, h_resizable,
-    resizable_panel, tree, v_resizable,
+    DiffHunk, DiffLineRange, DiffSide, SelectValue, TreeItem, alert_dialog, button, dialog,
+    h_resizable, resizable_panel, tree, v_resizable,
 };
 use nsh_core::{element::input, prelude::*};
 
@@ -42,6 +44,10 @@ pub(crate) struct Changes {
     loading_preview: Signal<bool>,
     read_request: Signal<u64>,
     diff_request: Signal<u64>,
+    resolution: Signal<Option<Resolution>>,
+    resolution_text: Signal<String>,
+    resolution_error: Signal<Option<SharedString>>,
+    resolution_request: Signal<u64>,
 }
 
 impl Changes {
@@ -69,10 +75,15 @@ impl Changes {
             loading_preview: signal(false),
             read_request: signal(0),
             diff_request: signal(0),
+            resolution: signal_with(None, SignalEquals::Never),
+            resolution_text: signal(String::new()),
+            resolution_error: signal(None),
+            resolution_request: signal(0),
         }
     }
 
     pub(crate) fn hide(self) {
+        self.close_resolution();
         advance(self.read_request);
         advance(self.diff_request);
         self.refreshing.set(false);
@@ -87,6 +98,7 @@ impl Changes {
         }
         let request = advance(self.read_request);
         if reset {
+            self.close_resolution();
             self.snapshot.set(None);
             self.clear_selection();
         }
@@ -362,6 +374,98 @@ impl Changes {
         });
     }
 
+    fn open_resolution(self, path: String) {
+        let Some(repository) = self.repository.get_untracked() else {
+            return;
+        };
+        if self.writing.get_untracked() {
+            return;
+        }
+        let request = advance(self.resolution_request);
+        let captured = repository.clone();
+        spawn(async move {
+            let result = blocking(move || {
+                let repo = open_local(Path::new(&captured.path))?;
+                conflict::read_text_conflict(&repo, &path)
+            })
+            .await;
+            if self.resolution_request.get_untracked() != request
+                || !self
+                    .repository
+                    .with_untracked(|current| current.as_ref() == Some(&repository))
+            {
+                return;
+            }
+            match result {
+                Ok(Ok(source)) => {
+                    self.resolution_text
+                        .set(initial_resolution(&source).to_owned());
+                    self.resolution_error.set(None);
+                    self.resolution.set(Some(Resolution {
+                        repo: repository,
+                        source: Arc::new(source),
+                    }));
+                }
+                Ok(Err(error)) => self.notice.set(error.to_string().into()),
+                Err(error) => self.notice.set(error.to_string().into()),
+            }
+        });
+    }
+
+    fn close_resolution(self) {
+        advance(self.resolution_request);
+        self.resolution.set(None);
+    }
+
+    fn cancel_resolution(self, source: &TextConflict) {
+        if self.busy() {
+            return;
+        }
+        if self
+            .resolution_text
+            .with_untracked(|text| text == initial_resolution(source))
+        {
+            self.close_resolution();
+            return;
+        }
+        let request = self.resolution_request.get_untracked();
+        self.confirming.set(true);
+        let answer = alert_dialog()
+            .title("Discard the resolution draft?")
+            .cancel("keep", "Keep Editing")
+            .destructive("discard", "Discard Draft")
+            .close_on_escape(true)
+            .show();
+        spawn(async move {
+            let answer = answer.await;
+            self.confirming.set(false);
+            if request == self.resolution_request.get_untracked()
+                && answer.is_ok_and(|answer| answer.action.as_deref() == Some("discard"))
+            {
+                self.close_resolution();
+            }
+        });
+    }
+
+    fn save_resolution(self, resolution: Resolution) {
+        if self.writing.get_untracked()
+            || !self
+                .repository
+                .with_untracked(|current| current.as_ref() == Some(&resolution.repo))
+        {
+            return;
+        }
+        let text = self.resolution_text.get_untracked();
+        self.resolution_error.set(None);
+        self.apply(
+            Write::Resolve {
+                source: resolution.source,
+                text,
+            },
+            || {},
+        );
+    }
+
     fn apply(self, action: Write, on_commit: impl Fn() + Clone + 'static) {
         let Some(repository) = self.repository.get_untracked() else {
             return;
@@ -388,9 +492,15 @@ impl Changes {
         self.writing.set(true);
         self.notice.set(action.progress().into());
         let success = action.success();
+        let resolution_request = matches!(&action, Write::Resolve { .. })
+            .then(|| self.resolution_request.get_untracked());
         let submitted_message = match &action {
             Write::Commit { message, .. } => Some(message.clone()),
-            Write::Stage(_) | Write::Unstage(_) | Write::Discard(_) | Write::Partial { .. } => None,
+            Write::Stage(_)
+            | Write::Unstage(_)
+            | Write::Discard(_)
+            | Write::Partial { .. }
+            | Write::Resolve { .. } => None,
         };
         let target = repository.clone();
         spawn(async move {
@@ -414,13 +524,31 @@ impl Changes {
                     self.notice
                         .set(format!("Created commit {}", sha.get(..7).unwrap_or(&sha)).into());
                 }
-                Ok(Ok(None)) => self.notice.set(success.into()),
-                Ok(Err(error)) => self.notice.set(error.to_string().into()),
-                Err(error) => self.notice.set(error.to_string().into()),
+                Ok(Ok(None)) => {
+                    if resolution_request == Some(self.resolution_request.get_untracked()) {
+                        self.close_resolution();
+                    }
+                    self.notice.set(success.into());
+                }
+                Ok(Err(error)) => self.show_write_error(resolution_request, error.to_string()),
+                Err(error) => self.show_write_error(resolution_request, error.to_string()),
             }
             self.refresh(Some(repository), false);
         });
     }
+
+    fn show_write_error(self, resolution_request: Option<u64>, error: String) {
+        if resolution_request == Some(self.resolution_request.get_untracked()) {
+            self.resolution_error.set(Some(error.clone().into()));
+        }
+        self.notice.set(error.into());
+    }
+}
+
+#[derive(Clone)]
+struct Resolution {
+    repo: RepoRef,
+    source: Arc<TextConflict>,
 }
 
 enum Write {
@@ -430,6 +558,10 @@ enum Write {
     Partial {
         file: FileChange,
         selection: partial::Selection,
+    },
+    Resolve {
+        source: Arc<TextConflict>,
+        text: String,
     },
     Commit {
         message: String,
@@ -445,6 +577,7 @@ impl Write {
             Self::Discard(_) => "Discarding changes…",
             Self::Partial { file, .. } if file.staged => "Unstaging patch…",
             Self::Partial { .. } => "Staging patch…",
+            Self::Resolve { .. } => "Staging resolution…",
             Self::Commit { .. } => "Creating commit…",
         }
     }
@@ -453,6 +586,7 @@ impl Write {
         match self {
             Self::Stage(_) | Self::Unstage(_) | Self::Partial { .. } => "Index updated",
             Self::Discard(_) => "Changes discarded",
+            Self::Resolve { .. } => "Conflict resolved",
             Self::Commit { .. } => "Created commit",
         }
     }
@@ -462,13 +596,31 @@ impl Write {
 struct Snapshot {
     status: WorkingCopy,
     target: CommitTarget,
+    conflicts: Vec<String>,
+    merging: bool,
+    can_commit: bool,
 }
 
 fn read_status(repository: &RepoRef) -> Result<Snapshot> {
     let repo = open_local(Path::new(&repository.path))?;
-    let status = working_copy::status(&repo, &repository.id)?;
+    let conflicts = conflict::list_conflicts(&repo)?
+        .into_iter()
+        .map(|file| file.path)
+        .collect::<Vec<_>>();
+    let mut status = working_copy::status(&repo, &repository.id)?;
+    let conflicted: HashSet<_> = conflicts.iter().map(String::as_str).collect();
+    status
+        .files
+        .retain(|file| !conflicted.contains(file.path.as_str()));
     let target = working_copy::commit_target(&repo)?;
-    Ok(Snapshot { status, target })
+    let merging = conflict::is_merge_in_progress(&repo);
+    Ok(Snapshot {
+        status,
+        target,
+        conflicts,
+        merging,
+        can_commit: working_copy::can_commit(&repo),
+    })
 }
 
 fn has_message(message: &str) -> bool {
@@ -613,6 +765,9 @@ fn write_repository(repository: &RepoRef, write: Write) -> Result<Option<String>
         Write::Partial { file, selection } => {
             partial::apply(&repo, &file.path, file.staged, selection).map(|()| None)
         }
+        Write::Resolve { source, text } => {
+            conflict::resolve_text_conflict(&repo, &source, &text).map(|()| None)
+        }
         Write::Commit { message, expected } => {
             working_copy::commit_at(&repo, &message, &expected).map(Some)
         }
@@ -643,6 +798,16 @@ pub(crate) fn panel(changes: Changes, on_commit: impl Fn() + Clone + 'static) ->
                                         view()
                                             .flex_1()
                                             .min_h(px(0.0))
+                                            .child(dynamic(move || {
+                                                changes
+                                                    .snapshot
+                                                    .with(|snapshot| {
+                                                        snapshot.as_ref().is_some_and(|snapshot| {
+                                                            !snapshot.conflicts.is_empty()
+                                                        })
+                                                    })
+                                                    .then(|| conflicts_group(changes))
+                                            }))
                                             .child(file_group(changes, false))
                                             .child(file_group(changes, true)),
                                     ),
@@ -706,6 +871,123 @@ pub(crate) fn panel(changes: Changes, on_commit: impl Fn() + Clone + 'static) ->
                         ),
                     ),
             ),
+        )
+        .child(dynamic(move || {
+            changes
+                .resolution
+                .get()
+                .map(|resolution| resolution_dialog(changes, resolution))
+        }))
+}
+
+fn conflicts_group(changes: Changes) -> impl IntoElement {
+    let selection: Signal<Option<SharedString>> = signal(None);
+    view()
+        .flex_1()
+        .min_h(px(0.0))
+        .child(
+            view()
+                .flex_row()
+                .justify_between()
+                .items_center()
+                .px_2()
+                .child(text("Conflicts"))
+                .child(
+                    button()
+                        .child(text("Resolve"))
+                        .disabled(move || changes.busy() || selection.with(Option::is_none))
+                        .on_press(move || {
+                            if let Some(path) = selection.get_untracked() {
+                                changes.open_resolution(path.to_string());
+                            }
+                        }),
+                ),
+        )
+        .child(
+            tree()
+                .accessibility_label("Conflicts")
+                .items(move || {
+                    changes.snapshot.with(|snapshot| {
+                        snapshot
+                            .iter()
+                            .flat_map(|snapshot| &snapshot.conflicts)
+                            .map(|path| TreeItem::new(path.clone(), path.clone()))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .selected(move || SelectValue::from(selection.get()))
+                .on_selected_change(move |path: &SharedString| selection.set(Some(path.clone())))
+                .on_action(move |path: &SharedString| changes.open_resolution(path.to_string()))
+                .flex_1(),
+        )
+}
+
+fn initial_resolution(source: &TextConflict) -> &str {
+    source
+        .sides
+        .working
+        .as_deref()
+        .or(source.sides.ours.as_deref())
+        .or(source.sides.theirs.as_deref())
+        .unwrap_or_default()
+}
+
+fn resolution_dialog(changes: Changes, resolution: Resolution) -> impl IntoElement {
+    let sides = &resolution.source.sides;
+    let mut controls = view().flex_row().gap_2();
+    for (label, content) in [
+        ("Use Ours", sides.ours.clone()),
+        ("Use Theirs", sides.theirs.clone()),
+        ("Use Base", sides.base.clone()),
+    ] {
+        if let Some(content) = content {
+            controls = controls.child(
+                button()
+                    .child(text(label))
+                    .disabled(move || changes.busy())
+                    .on_press(move || changes.resolution_text.set(content.clone())),
+            );
+        }
+    }
+    let cancel = resolution.source.clone();
+    let escape = cancel.clone();
+    dialog()
+        .label("Resolve Text Conflict")
+        .on_cancel(move || changes.cancel_resolution(&escape))
+        .child(
+            view()
+                .size_full()
+                .gap_3()
+                .p_4()
+                .child(text(format!("Resolve {}", sides.path)))
+                .child(controls)
+                .child(
+                    input()
+                        .multiline(true)
+                        .label("Resolved text")
+                        .readonly(move || changes.writing.get())
+                        .value(changes.resolution_text)
+                        .on_change(move |text: &str| changes.resolution_text.set(text.to_owned()))
+                        .h(px(250.0)),
+                )
+                .child(dynamic(move || changes.resolution_error.get().map(text)))
+                .child(
+                    view()
+                        .flex_row()
+                        .gap_2()
+                        .child(
+                            button()
+                                .child(text("Cancel"))
+                                .disabled(move || changes.busy())
+                                .on_press(move || changes.cancel_resolution(&cancel)),
+                        )
+                        .child(
+                            button()
+                                .child(text("Stage Resolution"))
+                                .disabled(move || changes.busy())
+                                .on_press(move || changes.save_resolution(resolution.clone())),
+                        ),
+                ),
         )
 }
 
@@ -869,13 +1151,25 @@ fn composer(changes: Changes, on_commit: impl Fn() + Clone + 'static) -> impl In
         )
         .child(
             button()
-                .child(text("Commit"))
+                .child(text(move || {
+                    if changes
+                        .snapshot
+                        .with(|snapshot| snapshot.as_ref().is_some_and(|snapshot| snapshot.merging))
+                    {
+                        "Commit Merge"
+                    } else {
+                        "Commit"
+                    }
+                }))
                 .disabled(move || {
                     changes.busy()
                         || !has_message(&changes.draft())
                         || !changes.snapshot.with(|snapshot| {
                             snapshot.as_ref().is_some_and(|snapshot| {
-                                snapshot.status.files.iter().any(|file| file.staged)
+                                snapshot.can_commit
+                                    && snapshot.conflicts.is_empty()
+                                    && (snapshot.merging
+                                        || snapshot.status.files.iter().any(|file| file.staged))
                             })
                         })
                 })

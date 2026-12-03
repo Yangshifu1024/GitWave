@@ -4,9 +4,11 @@ use std::{
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use git2::{ObjectType, Repository};
+use same_file::Handle;
 
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
@@ -74,6 +76,8 @@ pub struct ConflictSides {
 pub struct TextConflict {
     pub sides: ConflictSides,
     stages: [Option<(git2::Oid, u32)>; 3],
+    worktree: Arc<Handle>,
+    git_directory: Arc<Handle>,
 }
 
 /// Read a line-editable conflict losslessly, with the exact index stages it represents.
@@ -141,6 +145,8 @@ pub fn read_text_conflict(repo: &Repository, path: &str) -> Result<TextConflict>
             working,
         },
         stages: stages.map(|entry| entry.map(|entry| (entry.id, entry.mode))),
+        worktree: Arc::new(Handle::from_path(workdir).map_err(filesystem_error)?),
+        git_directory: Arc::new(Handle::from_path(repo.path()).map_err(filesystem_error)?),
     })
 }
 
