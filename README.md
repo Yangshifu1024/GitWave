@@ -2,7 +2,11 @@
 
 > Local-first Git client with AI collaboration. Website: **[gitwave.work](https://gitwave.work)**
 
-**Status:** v1.1.1 · [Release notes](https://github.com/Yangshifu1024/GitWave/releases)
+**Status:** v1.1.2 · [Release notes](https://github.com/Yangshifu1024/GitWave/releases)
+
+### What's new in v1.1.2
+
+- Windows installers support signed automatic updates even when a publisher certificate is unavailable. Windows may display an unknown publisher on first installation.
 
 ### What's new in v1.1.1
 
@@ -99,7 +103,7 @@ Install Go 1.27.3 or newer, Git 2.46 or newer, and Git LFS for the test suite. O
 | `make check` | Check Go formatting, run NSGo static checks and run tests |
 | `make build` | Build an installer for the current desktop platform |
 
-Run `go tool nsgo dev` from the repository root. Local installers are written to `dist/releases/`. Windows packaging requires NSIS and macOS packaging uses Apple's signing and disk image tools.
+Run `go tool nsgo dev` from the repository root. Local installers are written to `dist/releases/`. NSGo builds the Windows installer with Go and macOS packaging uses Apple's signing and disk image tools.
 
 For a native UI test, run NSGo from the workbench package, for example `go -C internal/workbench tool nsgo test -target linux -run '^TestNativeHistoryOpensCommitAndSwitchesFiles$'` in a Linux graphical session.
 

@@ -94,15 +94,7 @@ jobs:
           codesign --verify --strict "$dmg"
           xcrun stapler validate "$app"
           xcrun stapler validate "$dmg"
-      - name: Install NSIS
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          if (-not (Get-Command makensis.exe -ErrorAction SilentlyContinue)) {
-            choco install nsis --yes
-            Add-Content -Path $env:GITHUB_PATH -Value "${env:ProgramFiles(x86)}\NSIS"
-          }
-      - name: Authenticode-sign Windows binaries and installer
+      - name: Build Windows installer with optional Authenticode signing
         if: runner.os == 'Windows'
         shell: pwsh
         env:
@@ -110,12 +102,10 @@ jobs:
           WINDOWS_SIGNING_PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
           NSGO_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
         run: |
-          if (-not $env:NSGO_UPDATES_KEY -or -not $env:WINDOWS_SIGNING_PFX) {
-            throw "Set NSGO_UPDATES_KEY and WINDOWS_SIGNING_PFX"
-          }
-          $nsisVersion = [regex]::Match((makensis.exe -VERSION), '\d+\.\d+').Value
-          if (-not $nsisVersion -or [version]$nsisVersion -lt [version]'3.08') {
-            throw "NSIS 3.08 or newer is required to sign the uninstaller"
+          if (-not $env:NSGO_UPDATES_KEY) { throw "Missing NSGO_UPDATES_KEY" }
+          if (-not $env:WINDOWS_SIGNING_PFX) {
+            go tool nsgo build -target windows_x64 -channel direct
+            exit $LASTEXITCODE
           }
           $cert = Join-Path $env:RUNNER_TEMP "$([guid]::NewGuid()).pfx"
           try {
