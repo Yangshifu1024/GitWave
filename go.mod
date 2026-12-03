@@ -6,7 +6,7 @@ require (
 	github.com/clipperhouse/uax29/v2 v2.7.0
 	github.com/git-lfs/wildmatch/v2 v2.0.1
 	github.com/google/uuid v1.6.0
-	github.com/nsgo-dev/nsgo v0.4.0
+	github.com/nsgo-dev/nsgo v0.4.1-0.20261129113456-f061827cd225
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/net v0.63.0
 	golang.org/x/sys v0.50.0
