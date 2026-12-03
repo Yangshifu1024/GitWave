@@ -1,0 +1,72 @@
+[package]
+name = "gitwave"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.100"
+publish = false
+license = "MIT"
+
+[workspace]
+resolver = "3"
+members = ["crates/gitwave-core", "crates/gitwave-release-signer"]
+exclude = ["vendor/libgit2-sys"]
+
+[workspace.package]
+version = "1.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+dirs = "7"
+rusqlite = { version = "0.40", features = ["bundled"] }
+git2 = { version = "0.21", features = ["https", "vendored-libgit2", "ssh", "vendored-openssl"] }
+
+[workspace.lints.rust]
+# MSVC link.exe prints localized "Creating library ..." notes on every link;
+# newer rustc surfaces that stdout as linker_messages warnings. Pure noise.
+linker_messages = "allow"
+
+[features]
+stable-bundle = []
+
+[patch.crates-io]
+libgit2-sys = { path = "vendor/libgit2-sys" }
+
+[dependencies]
+gpui-kit = "=0.12.0"
+gitwave-core = { path = "crates/gitwave-core" }
+anyhow = "1"
+chrono = "0.4"
+dirs = "7"
+icu_collator = "2.4"
+icu_locale_core = "2.4"
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
+indexmap = "2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "system-proxy"] }
+resvg = "0.46"
+same-file = "1.0"
+semver = "1"
+serde_json = "1"
+sys-locale = "0.3"
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
+unicode-bidi = "0.3"
+rusqlite = { version = "0.40", features = ["bundled"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
+base64 = "0.22"
+minisign-verify = "0.3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+embed-resource = "3.0"
+
+[lints]
+workspace = true

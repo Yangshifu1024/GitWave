@@ -1,0 +1,152 @@
+name: build
+
+on:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  metadata:
+    if: github.repository == 'Yangshifu1024/GitWave'
+    name: Prepare release metadata
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.metadata.outputs.version }}
+      tag: ${{ steps.metadata.outputs.tag }}
+      notes: ${{ steps.metadata.outputs.notes }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Read version and build release notes
+        id: metadata
+        run: |
+          version=$(jq -er '.version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' release.json)
+          tag="v$version"
+          test "$GITHUB_REF_NAME" = "$tag"
+          previous_tag=$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)
+          {
+            printf 'version=%s\ntag=%s\nnotes<<NOTES_EOF\n' "$version" "$tag"
+            echo "## What's Changed"
+            echo
+            if [[ -n "$previous_tag" ]]; then
+              git log --format='- %h %s' "$previous_tag..HEAD"
+              printf '\nFull Changelog: https://github.com/%s/compare/%s...%s\n' "$GITHUB_REPOSITORY" "$previous_tag" "$tag"
+            else
+              echo "- First tagged release"
+            fi
+            echo NOTES_EOF
+          } >> "$GITHUB_OUTPUT"
+
+  build-linux:
+    name: Build Linux candidates
+    needs: metadata
+    uses: ./.github/workflows/gpui-linux-package.yml
+
+  build-macos:
+    name: Build macOS candidates
+    needs: metadata
+    uses: ./.github/workflows/gpui-macos-package.yml
+    secrets: inherit
+
+  build-windows:
+    name: Build Windows candidates
+    needs: metadata
+    uses: ./.github/workflows/gpui-windows-package.yml
+    secrets: inherit
+
+  assemble:
+    name: Verify signed release assets
+    needs: [metadata, build-linux, build-macos, build-windows]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.metadata.outputs.version }}
+      RELEASE_NOTES: ${{ needs.metadata.outputs.notes }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: gitwave-gpui-linux-stable-candidates
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: gitwave-gpui-stable-macos-dmg
+          path: macos-dmg
+      - uses: actions/download-artifact@v4
+        with:
+          name: gitwave-gpui-stable-macos-update
+          path: macos-update
+      - uses: actions/download-artifact@v4
+        with:
+          name: gitwave-gpui-stable-windows-nsis
+          path: windows
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install signing tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y minisign
+      - name: Build the release signer
+        run: cargo build --locked -p gitwave-release-signer
+      - name: Sign Linux packages
+        env:
+          GITWAVE_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          GITWAVE_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          test -n "$GITWAVE_SIGNING_PRIVATE_KEY"
+          target/debug/gitwave-release-signer \
+            "release-assets/GitWave_${VERSION}_amd64.AppImage" "release-assets/GitWave_${VERSION}_amd64.deb" "release-assets/GitWave-$VERSION-1.x86_64.rpm"
+      - name: Assemble and verify the release manifest
+        run: |
+          cp -- "macos-dmg/GitWave_${VERSION}_aarch64.dmg" release-assets/
+          cp -- macos-update/GitWave_"${VERSION}"_aarch64.app.tar.gz{,.sig} release-assets/
+          cp -- windows/GitWave_"${VERSION}"_x64-setup.exe{,.sig} release-assets/
+          printf '%s\n' "$RELEASE_NOTES" > release-notes.md
+          bash packaging/assemble-release-manifest.sh release-assets release-notes.md > release-assets/latest.json
+          jq -r '.platforms | to_entries[] | "\(.key) -> \(.value.url)"' release-assets/latest.json
+          mv release-notes.md release-assets/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gitwave-gpui-release-assets
+          path: release-assets/
+          if-no-files-found: error
+          compression-level: 0
+
+  draft:
+    name: Upload draft release
+    needs: [metadata, assemble]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.metadata.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: gitwave-gpui-release-assets
+          path: release-assets
+      - name: Create or update the draft
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft > release.json; then
+            jq -e '.isDraft == true' release.json
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file release-assets/release-notes.md
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --draft --title "$TAG" --notes-file release-assets/release-notes.md
+          fi
+          rm -- release-assets/release-notes.md
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber release-assets/*
+          verify_dir=$(mktemp -d)
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir "$verify_dir"
+          cmp release-assets/latest.json "$verify_dir/latest.json"

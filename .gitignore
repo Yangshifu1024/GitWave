@@ -1,0 +1,34 @@
+# Logs
+logs
+*.log
+
+# Local env
+.env
+.env.local
+.env.*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# OS junk
+Thumbs.db
+
+# Project-specific backups
+*.bak
+# Local assistant state
+.slim/deepwork/
+.zcode/plans/
+.wavestudio/
+.codewave/
+
+# Local caches and generated output
+/target/
+__pycache__/

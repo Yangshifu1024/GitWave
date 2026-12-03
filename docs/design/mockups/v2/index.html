@@ -1,0 +1,2093 @@
+<!doctype html>
+<html lang="zh-Hans">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GitWave · 主界面重设计 v2</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+        --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+        --row-h: 28px;
+        --toolbar-h: 40px;
+        --sidebar-w: 220px;
+        --inspector-w: 360px;
+        --preview-accent: #1a8f8a;
+      }
+
+      /* ── Palette: A · Tide Studio ── */
+      body[data-palette="tide"] .window {
+        --foam: #f4f6f8;
+        --mist: #e6ebef;
+        --elevated: #eef1f4;
+        --ink: #1b2228;
+        --ink-2: #4a5560;
+        --muted: #7a8692;
+        --tide: #1a8f8a;
+        --hair: #d5dce2;
+        --lane-0: #1a8f8a;
+        --lane-1: #2a7b8c;
+        --lane-2: #3d6b9a;
+        --lane-3: #4a5fa8;
+        --ahead: #2f9e6b;
+        --behind: #c47a1a;
+        --coral: #d64545;
+      }
+      body[data-palette="tide"] .window.dark {
+        --foam: #161b20;
+        --mist: #12161a;
+        --elevated: #1c2329;
+        --ink: #e8ecf0;
+        --ink-2: #b4bec8;
+        --muted: #8b97a3;
+        --tide: #3ebab3;
+        --hair: #2a323a;
+        --lane-0: #3ebab3;
+        --lane-1: #5ba4b8;
+        --lane-2: #6b8fc4;
+        --lane-3: #7a7ad1;
+        --ahead: #3ecf8e;
+        --behind: #e0a04a;
+        --coral: #e05a5a;
+      }
+      body[data-palette="tide"] {
+        --preview-accent: #1a8f8a;
+      }
+
+      /* ── Palette: B · Slate Forge ── */
+      body[data-palette="slate"] .window {
+        --foam: #f3f4f6;
+        --mist: #e8eaed;
+        --elevated: #eeeff2;
+        --ink: #1a1d21;
+        --ink-2: #454a52;
+        --muted: #6b7280;
+        --tide: #5b6eae;
+        --hair: #d4d7de;
+        --lane-0: #5b6eae;
+        --lane-1: #6b5b9a;
+        --lane-2: #4a7b9a;
+        --lane-3: #5a6a88;
+        --ahead: #2f9e6b;
+        --behind: #c47a1a;
+        --coral: #d64545;
+      }
+      body[data-palette="slate"] .window.dark {
+        --foam: #15171c;
+        --mist: #0f1115;
+        --elevated: #1c1f26;
+        --ink: #e6e8ed;
+        --ink-2: #b0b4be;
+        --muted: #8b919c;
+        --tide: #7b8fd4;
+        --hair: #2a2e38;
+        --lane-0: #7b8fd4;
+        --lane-1: #8b7bc4;
+        --lane-2: #6b9bb8;
+        --lane-3: #7a8aa8;
+        --ahead: #3ecf8e;
+        --behind: #e0a04a;
+        --coral: #e05a5a;
+      }
+      body[data-palette="slate"] {
+        --preview-accent: #5b6eae;
+      }
+
+      /* ── Palette: C · Copper Ledger ── */
+      body[data-palette="copper"] .window {
+        --foam: #f6f3ee;
+        --mist: #ede8e0;
+        --elevated: #f0ebe4;
+        --ink: #2c2620;
+        --ink-2: #5a5248;
+        --muted: #8a7f72;
+        --tide: #b87333;
+        --hair: #ddd5ca;
+        --lane-0: #b87333;
+        --lane-1: #9a6b4f;
+        --lane-2: #6b7a8c;
+        --lane-3: #7a6b8a;
+        --ahead: #2f9e6b;
+        --behind: #c47a1a;
+        --coral: #d64545;
+      }
+      body[data-palette="copper"] .window.dark {
+        --foam: #1a1816;
+        --mist: #141210;
+        --elevated: #221f1c;
+        --ink: #e8e4de;
+        --ink-2: #b8b0a6;
+        --muted: #9a9088;
+        --tide: #d4924a;
+        --hair: #3a3530;
+        --lane-0: #d4924a;
+        --lane-1: #b88a5a;
+        --lane-2: #7a8a9a;
+        --lane-3: #9a8a9a;
+        --ahead: #3ecf8e;
+        --behind: #e0a04a;
+        --coral: #e05a5a;
+      }
+      body[data-palette="copper"] {
+        --preview-accent: #b87333;
+      }
+
+      /* ── Palette: D · Harbor Mist ── */
+      body[data-palette="harbor"] .window {
+        --foam: #f0f4f7;
+        --mist: #e2e9ef;
+        --elevated: #e8eff5;
+        --ink: #152028;
+        --ink-2: #44515c;
+        --muted: #6b7d8c;
+        --tide: #2b7a9e;
+        --hair: #cdd8e2;
+        --lane-0: #2b7a9e;
+        --lane-1: #2a8f8a;
+        --lane-2: #3d6b9a;
+        --lane-3: #4a6fa8;
+        --ahead: #2f9e6b;
+        --behind: #c47a1a;
+        --coral: #d64545;
+      }
+      body[data-palette="harbor"] .window.dark {
+        --foam: #121a20;
+        --mist: #0d1218;
+        --elevated: #1a2329;
+        --ink: #e4ebf0;
+        --ink-2: #a8b4be;
+        --muted: #8a9aa8;
+        --tide: #4ba3c7;
+        --hair: #28343e;
+        --lane-0: #4ba3c7;
+        --lane-1: #4bb8a8;
+        --lane-2: #6b8fc4;
+        --lane-3: #7a8fc8;
+        --ahead: #3ecf8e;
+        --behind: #e0a04a;
+        --coral: #e05a5a;
+      }
+      body[data-palette="harbor"] {
+        --preview-accent: #2b7a9e;
+      }
+
+      /* ── Palette: E · Moss Terminal ── */
+      body[data-palette="moss"] .window {
+        --foam: #f2f3f0;
+        --mist: #e6e8e3;
+        --elevated: #eceee9;
+        --ink: #1e221c;
+        --ink-2: #4a5248;
+        --muted: #71786e;
+        --tide: #4d7350;
+        --hair: #d5dad4;
+        --lane-0: #4d7350;
+        --lane-1: #5a7a6b;
+        --lane-2: #4a6b7a;
+        --lane-3: #6b6b7a;
+        --ahead: #2f9e6b;
+        --behind: #c47a1a;
+        --coral: #d64545;
+      }
+      body[data-palette="moss"] .window.dark {
+        --foam: #161816;
+        --mist: #111411;
+        --elevated: #1c201c;
+        --ink: #e4e8e4;
+        --ink-2: #a8aea8;
+        --muted: #8a9288;
+        --tide: #6b9b6e;
+        --hair: #2a302a;
+        --lane-0: #6b9b6e;
+        --lane-1: #7aaa8b;
+        --lane-2: #6b9ba8;
+        --lane-3: #8a8a9a;
+        --ahead: #3ecf8e;
+        --behind: #e0a04a;
+        --coral: #e05a5a;
+      }
+      body[data-palette="moss"] {
+        --preview-accent: #4d7350;
+      }
+
+      /* ── Palette: F · Ember Signal ── */
+      body[data-palette="ember"] .window {
+        --foam: #faf9f8;
+        --mist: #eceae8;
+        --elevated: #f2f0ee;
+        --ink: #1a1816;
+        --ink-2: #4a4542;
+        --muted: #7a746e;
+        --tide: #d44d2b;
+        --hair: #ddd8d4;
+        --lane-0: #d44d2b;
+        --lane-1: #c45a38;
+        --lane-2: #8b5a4a;
+        --lane-3: #7a4a5a;
+        --ahead: #2f9e6b;
+        --behind: #c47a1a;
+        --coral: #d64545;
+      }
+      body[data-palette="ember"] .window.dark {
+        --foam: #141210;
+        --mist: #0e0d0c;
+        --elevated: #1e1c1a;
+        --ink: #eceae8;
+        --ink-2: #b0aaa4;
+        --muted: #8a8480;
+        --tide: #e86545;
+        --hair: #322e2c;
+        --lane-0: #e86545;
+        --lane-1: #d87858;
+        --lane-2: #a87868;
+        --lane-3: #987888;
+        --ahead: #3ecf8e;
+        --behind: #e0a04a;
+        --coral: #e05a5a;
+      }
+      body[data-palette="ember"] {
+        --preview-accent: #d44d2b;
+      }
+
+      /* ── Palette: G · Violet Circuit ── */
+      body[data-palette="violet"] .window {
+        --foam: #f6f5fa;
+        --mist: #eceaf2;
+        --elevated: #f0eef6;
+        --ink: #1a1820;
+        --ink-2: #4a4654;
+        --muted: #78728a;
+        --tide: #6e56cf;
+        --hair: #dcd6e8;
+        --lane-0: #6e56cf;
+        --lane-1: #7a5cb8;
+        --lane-2: #5a6a9a;
+        --lane-3: #8a6a9a;
+        --ahead: #2f9e6b;
+        --behind: #c47a1a;
+        --coral: #d64545;
+      }
+      body[data-palette="violet"] .window.dark {
+        --foam: #13121a;
+        --mist: #0d0c12;
+        --elevated: #1c1a26;
+        --ink: #eae8f0;
+        --ink-2: #a8a4b8;
+        --muted: #888498;
+        --tide: #8b7ae8;
+        --hair: #2a2838;
+        --lane-0: #8b7ae8;
+        --lane-1: #9a7ad8;
+        --lane-2: #7a8ab8;
+        --lane-3: #aa8aaa;
+        --ahead: #3ecf8e;
+        --behind: #e0a04a;
+        --coral: #e05a5a;
+      }
+      body[data-palette="violet"] {
+        --preview-accent: #6e56cf;
+      }
+
+      /* ── Palette: H · Jade Current ── */
+      body[data-palette="jade"] .window {
+        --foam: #f4f7f6;
+        --mist: #e6eeeb;
+        --elevated: #ecf2f0;
+        --ink: #121a18;
+        --ink-2: #3d4a46;
+        --muted: #6a7874;
+        --tide: #2a9d8f;
+        --hair: #cdd9d4;
+        --lane-0: #2a9d8f;
+        --lane-1: #3a8a7a;
+        --lane-2: #4a7a8a;
+        --lane-3: #5a6a7a;
+        --ahead: #2f9e6b;
+        --behind: #c47a1a;
+        --coral: #d64545;
+      }
+      body[data-palette="jade"] .window.dark {
+        --foam: #101816;
+        --mist: #0a100e;
+        --elevated: #182220;
+        --ink: #e4ece8;
+        --ink-2: #a0b0aa;
+        --muted: #7a8a84;
+        --tide: #3ecfb8;
+        --hair: #24302c;
+        --lane-0: #3ecfb8;
+        --lane-1: #4ab8a0;
+        --lane-2: #5a98a8;
+        --lane-3: #6a8898;
+        --ahead: #3ecf8e;
+        --behind: #e0a04a;
+        --coral: #e05a5a;
+      }
+      body[data-palette="jade"] {
+        --preview-accent: #2a9d8f;
+      }
+
+      /* ── Palette: I · Ochre Archive ── */
+      body[data-palette="ochre"] .window {
+        --foam: #f7f5f2;
+        --mist: #edeae5;
+        --elevated: #f1eee8;
+        --ink: #242018;
+        --ink-2: #524c42;
+        --muted: #847c70;
+        --tide: #9a7b1a;
+        --hair: #ddd6ca;
+        --lane-0: #9a7b1a;
+        --lane-1: #8a6a2a;
+        --lane-2: #6a7a5a;
+        --lane-3: #7a6a5a;
+        --ahead: #2f9e6b;
+        --behind: #c47a1a;
+        --coral: #d64545;
+      }
+      body[data-palette="ochre"] .window.dark {
+        --foam: #1a1814;
+        --mist: #12100c;
+        --elevated: #242018;
+        --ink: #ece8e0;
+        --ink-2: #b0a898;
+        --muted: #908880;
+        --tide: #c49a2a;
+        --hair: #363028;
+        --lane-0: #c49a2a;
+        --lane-1: #b08a3a;
+        --lane-2: #8a9a6a;
+        --lane-3: #9a8a6a;
+        --ahead: #3ecf8e;
+        --behind: #e0a04a;
+        --coral: #e05a5a;
+      }
+      body[data-palette="ochre"] {
+        --preview-accent: #9a7b1a;
+      }
+
+      /* ── Palette: J · Rosesteel ── */
+      body[data-palette="rosesteel"] .window {
+        --foam: #f3f4f6;
+        --mist: #e8eaee;
+        --elevated: #eef0f4;
+        --ink: #141820;
+        --ink-2: #444c58;
+        --muted: #6e7888;
+        --tide: #c4486a;
+        --hair: #d4d8e0;
+        --lane-0: #c4486a;
+        --lane-1: #a85878;
+        --lane-2: #6a7a9a;
+        --lane-3: #7a6a8a;
+        --ahead: #2f9e6b;
+        --behind: #c47a1a;
+        --coral: #d64545;
+      }
+      body[data-palette="rosesteel"] .window.dark {
+        --foam: #12161c;
+        --mist: #0c0f14;
+        --elevated: #1a2028;
+        --ink: #e8eaee;
+        --ink-2: #a8aeb8;
+        --muted: #8890a0;
+        --tide: #e06888;
+        --hair: #2a3038;
+        --lane-0: #e06888;
+        --lane-1: #c87898;
+        --lane-2: #8898b8;
+        --lane-3: #9888a8;
+        --ahead: #3ecf8e;
+        --behind: #e0a04a;
+        --coral: #e05a5a;
+      }
+      body[data-palette="rosesteel"] {
+        --preview-accent: #c4486a;
+      }
+
+      /* ── Palette: K · Native Blue（已落地 · 应用默认）── */
+      body[data-palette="native-blue"] .window {
+        --foam: #ececec;
+        --mist: #dfdfdf;
+        --elevated: #f4f4f5;
+        --ink: #1b1b1d;
+        --ink-2: #55555b;
+        --muted: #85858b;
+        --tide: #007aff;
+        --hair: #dbdbdd;
+        --lane-0: #007aff;
+        --lane-1: #32ade6;
+        --lane-2: #5856d6;
+        --lane-3: #af52de;
+        --ahead: #2f9e6b;
+        --behind: #c47a1a;
+        --coral: #d64545;
+      }
+      body[data-palette="native-blue"] .window.dark {
+        --foam: #262628;
+        --mist: #202022;
+        --elevated: #313134;
+        --ink: #efeff1;
+        --ink-2: #a8a8ad;
+        --muted: #78787e;
+        --tide: #0a84ff;
+        --hair: #333336;
+        --lane-0: #0a84ff;
+        --lane-1: #64d2ff;
+        --lane-2: #7d7aff;
+        --lane-3: #bf5af2;
+        --ahead: #3ecf8e;
+        --behind: #e0a04a;
+        --coral: #e05a5a;
+      }
+      body[data-palette="native-blue"] {
+        --preview-accent: #007aff;
+      }
+
+      .window {
+        --tide-dim: color-mix(in srgb, var(--tide) 8%, transparent);
+        --tide-sel: color-mix(in srgb, var(--tide) 12%, transparent);
+      }
+
+      .window.dark {
+        --tide-dim: color-mix(in srgb, var(--tide) 10%, transparent);
+        --tide-sel: color-mix(in srgb, var(--tide) 14%, transparent);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+
+      body {
+        font-family: var(--sans);
+        background: #b8c2ca;
+        color: var(--ink);
+        line-height: 1.25;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      /* ── Preview chrome ── */
+      .preview-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+        padding: 10px 16px;
+        background: #9aa8b4;
+        border-bottom: 1px solid #8a98a4;
+      }
+
+      .preview-bar button {
+        font: 500 11px/1 var(--sans);
+        border: 0;
+        border-radius: 5px;
+        padding: 6px 11px;
+        background: #dce3e8;
+        color: var(--ink);
+        cursor: pointer;
+        transition: background 120ms;
+      }
+
+      .preview-bar button:hover {
+        background: #cdd6dd;
+      }
+
+      .preview-bar button[aria-pressed="true"] {
+        background: var(--preview-accent);
+        color: #fff;
+      }
+
+      .preview-bar .palette-group {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        align-items: center;
+        margin-left: 8px;
+        padding-left: 12px;
+        border-left: 1px solid #8a98a4;
+      }
+
+      .preview-bar .palette-group.round2 {
+        border-left: 0;
+        padding-left: 0;
+        margin-left: 4px;
+      }
+
+      .preview-bar .palette-group span.lbl {
+        font-size: 10px;
+        font-weight: 600;
+        color: #3d4f5c;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        margin-right: 2px;
+      }
+
+      .preview-bar button.palette-btn {
+        padding: 5px 8px;
+        font-size: 10px;
+      }
+
+      .preview-bar button.palette-btn .swatch {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        margin-right: 4px;
+        vertical-align: 0.5px;
+      }
+
+      .preview-bar .tag {
+        margin-left: 12px;
+        font-size: 11px;
+        font-weight: 600;
+        color: #3d4f5c;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+
+      .preview-bar span.hint {
+        margin-left: auto;
+        font-size: 11px;
+        color: #44515c;
+      }
+
+      .stage {
+        padding: 28px 24px 40px;
+        display: flex;
+        justify-content: center;
+      }
+
+      /* ── App window ── */
+      .window {
+        width: min(1280px, 100%);
+        height: 800px;
+        border-radius: 10px;
+        overflow: hidden;
+        display: none;
+        flex-direction: column;
+        background: var(--foam);
+        box-shadow:
+          0 0 0 1px rgba(18, 22, 26, 0.12),
+          0 24px 64px rgba(18, 22, 26, 0.28),
+          0 8px 16px rgba(18, 22, 26, 0.12);
+      }
+
+      .window.is-on {
+        display: flex;
+      }
+
+      /* ── Toolbar ── */
+      .toolbar {
+        height: var(--toolbar-h);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 12px 0 78px;
+        background: var(--mist);
+        border-bottom: 1px solid var(--hair);
+        flex-shrink: 0;
+        position: relative;
+      }
+
+      .lights {
+        position: absolute;
+        left: 14px;
+        top: 14px;
+        display: flex;
+        gap: 6px;
+      }
+
+      .lights i {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        display: block;
+      }
+
+      .lights i:nth-child(1) {
+        background: #ff5f57;
+      }
+      .lights i:nth-child(2) {
+        background: #febc2e;
+      }
+      .lights i:nth-child(3) {
+        background: #28c840;
+      }
+
+      .sec.ws-sec {
+        padding-bottom: 4px;
+        margin-bottom: 2px;
+        border-bottom: 1px solid var(--hair);
+      }
+
+      .toolbar-title {
+        position: absolute;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 0;
+        margin: 0;
+        max-width: min(520px, 55%);
+        padding: 0 8px;
+        font-size: 12px;
+        line-height: 1;
+        color: var(--ink-2);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        pointer-events: none;
+      }
+
+      .toolbar-title .part {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        flex-shrink: 1;
+        min-width: 0;
+      }
+
+      .toolbar-title .part.ws {
+        color: var(--ink);
+        font-weight: 500;
+        flex-shrink: 1.2;
+      }
+
+      .toolbar-title .sep {
+        flex-shrink: 0;
+        margin: 0 7px;
+        color: var(--muted);
+        font-weight: 400;
+      }
+
+      .toolbar-title.muted {
+        color: var(--muted);
+        font-weight: 400;
+      }
+
+      /* Section header actions (Fetch / Pull / Push) */
+      .sec-actions {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        margin-left: auto;
+      }
+
+      .sec-act {
+        height: 18px;
+        padding: 0 5px;
+        border: 0;
+        border-radius: 4px;
+        background: transparent;
+        font: 500 10px/1 var(--sans);
+        color: var(--ink-2);
+        cursor: pointer;
+        white-space: nowrap;
+      }
+
+      .sec-act:hover:not(:disabled) {
+        background: color-mix(in srgb, var(--ink) 6%, transparent);
+        color: var(--ink);
+      }
+
+      .sec-act:disabled {
+        opacity: 0.35;
+        cursor: default;
+      }
+
+      .sec-act .up {
+        color: var(--ahead);
+        font-weight: 600;
+      }
+
+      .sec-act .dn {
+        color: var(--behind);
+        font-weight: 600;
+      }
+
+      .sec-head {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 8px 10px 3px 12px;
+      }
+
+      .sec-head .sec-actions {
+        flex-shrink: 0;
+      }
+
+      .toolbar .right {
+        margin-left: auto;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .kbd {
+        font-family: var(--mono);
+        font-size: 10px;
+        height: 22px;
+        padding: 0 7px;
+        display: inline-flex;
+        align-items: center;
+        border-radius: 4px;
+        border: 1px solid var(--hair);
+        background: var(--foam);
+        color: var(--muted);
+      }
+
+      .icon-btn {
+        width: 24px;
+        height: 24px;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--ink-2);
+        font-size: 13px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .icon-btn:hover {
+        background: color-mix(in srgb, var(--ink) 6%, transparent);
+      }
+
+      /* ── Body layout ── */
+      .body {
+        display: flex;
+        flex: 1;
+        min-height: 0;
+      }
+
+      /* ── Sidebar (Source List) ── */
+      .sidebar {
+        width: var(--sidebar-w);
+        background: var(--mist);
+        box-shadow: inset -1px 0 0 var(--hair);
+        overflow: auto;
+        flex-shrink: 0;
+        padding: 4px 0 16px;
+      }
+
+      .sec {
+        margin-top: 6px;
+      }
+
+      .sec-label {
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+
+      .sec-add {
+        width: 18px;
+        height: 18px;
+        border: 0;
+        border-radius: 4px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 14px;
+        line-height: 1;
+        cursor: pointer;
+      }
+
+      .sec-add:hover {
+        background: color-mix(in srgb, var(--ink) 6%, transparent);
+        color: var(--ink-2);
+      }
+
+      .sec-add:disabled {
+        opacity: 0.35;
+        cursor: default;
+      }
+
+      .sec-add:disabled:hover {
+        background: transparent;
+        color: var(--muted);
+      }
+
+      .src-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: var(--row-h);
+        padding: 0 12px 0 9px;
+        font-size: 13px;
+        color: var(--ink);
+        border-left: 3px solid transparent;
+        cursor: default;
+      }
+
+      .src-row.sel {
+        background: var(--tide-sel);
+        border-left-color: var(--tide);
+        font-weight: 500;
+      }
+
+      .src-row .trail {
+        margin-left: auto;
+        font-size: 11px;
+        color: var(--muted);
+        font-weight: 400;
+      }
+
+      .src-row .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--tide);
+        margin-left: auto;
+      }
+
+      .src-row.remote {
+        color: var(--muted);
+      }
+
+      /* ── History graph ── */
+      .graph {
+        flex: 1;
+        min-width: 0;
+        background: var(--foam);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .commit {
+        display: grid;
+        grid-template-columns: 56px 62px 1fr auto;
+        align-items: center;
+        height: var(--row-h);
+        padding: 0 14px 0 6px;
+        gap: 8px;
+        font-size: 13px;
+        border-left: 2px solid transparent;
+      }
+
+      .commit:hover:not(.sel) {
+        background: color-mix(in srgb, var(--ink) 3%, transparent);
+      }
+
+      .commit.sel {
+        background: var(--tide-sel);
+        border-left-color: var(--tide);
+      }
+
+      .commit .sha {
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--muted);
+      }
+
+      .commit.sel .sha {
+        color: var(--tide);
+      }
+
+      .commit .msg {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .commit.sel .msg {
+        font-weight: 500;
+      }
+
+      .commit .meta {
+        font-size: 11px;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+
+      .ref-pill {
+        font-size: 9px;
+        font-weight: 600;
+        padding: 2px 6px;
+        border-radius: 3px;
+        background: var(--tide-dim);
+        color: var(--tide);
+        margin-right: 6px;
+        vertical-align: 1px;
+      }
+
+      /* ── Inspector ── */
+      .inspector {
+        width: var(--inspector-w);
+        background: var(--elevated);
+        box-shadow: inset 1px 0 0 var(--hair);
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+      }
+
+      .insp-head {
+        padding: 12px 14px 10px;
+        border-bottom: 1px solid var(--hair);
+        flex-shrink: 0;
+      }
+
+      .insp-head h2 {
+        margin: 0 0 5px;
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.35;
+      }
+
+      .insp-head .meta-line {
+        margin: 0;
+        font-size: 11px;
+        color: var(--muted);
+        font-family: var(--mono);
+      }
+
+      .file-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 14px;
+        border-bottom: 1px solid var(--hair);
+        font-size: 11px;
+        flex-shrink: 0;
+      }
+
+      .file-bar .fname {
+        font-family: var(--mono);
+        color: var(--ink-2);
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .file-bar .delta {
+        font-family: var(--mono);
+        font-weight: 500;
+      }
+
+      .file-bar .delta .p {
+        color: var(--ahead);
+      }
+      .file-bar .delta .m {
+        color: var(--coral);
+      }
+
+      .diff {
+        flex: 1;
+        overflow: auto;
+        font-family: var(--mono);
+        font-size: 12px;
+        line-height: 1.5;
+      }
+
+      .hunk {
+        color: var(--muted);
+        padding: 6px 14px 4px;
+        font-size: 10px;
+        background: color-mix(in srgb, var(--ink) 3%, transparent);
+        border-bottom: 1px solid var(--hair);
+      }
+
+      .ln {
+        display: flex;
+        min-height: 20px;
+      }
+
+      .ln .gutter {
+        width: 40px;
+        text-align: right;
+        padding-right: 10px;
+        color: var(--muted);
+        flex-shrink: 0;
+        background: color-mix(in srgb, var(--ink) 2.5%, transparent);
+        border-right: 1px solid var(--hair);
+        font-size: 11px;
+        line-height: 20px;
+      }
+
+      .ln .code {
+        flex: 1;
+        padding: 0 14px;
+        white-space: pre;
+        line-height: 20px;
+      }
+
+      .ln.add {
+        background: color-mix(in srgb, var(--ahead) 12%, transparent);
+      }
+      .ln.del {
+        background: color-mix(in srgb, var(--coral) 12%, transparent);
+      }
+      .ln.ctx .code {
+        color: var(--ink-2);
+      }
+
+      /* ── Working Copy Bar ── */
+      .wc {
+        flex-shrink: 0;
+        background: var(--mist);
+        border-top: 1px solid var(--hair);
+        box-shadow: 0 -4px 16px color-mix(in srgb, var(--ink) 5%, transparent);
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .wc.clean {
+        height: 32px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 14px;
+      }
+
+      .wc.clean .status {
+        color: var(--ink-2);
+      }
+
+      .wc.dirty {
+        height: 228px;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .wc-head {
+        height: 32px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 14px;
+        border-bottom: 1px solid var(--hair);
+        color: var(--ink-2);
+        font-size: 12px;
+      }
+
+      .wc-cols {
+        display: grid;
+        grid-template-columns: 1fr 1fr 272px;
+        flex: 1;
+        min-height: 0;
+      }
+
+      .wc-col {
+        border-right: 1px solid var(--hair);
+        padding: 8px 10px;
+        overflow: auto;
+      }
+
+      .wc-col:last-child {
+        border-right: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 10px;
+      }
+
+      .wc-col h3 {
+        margin: 0 0 6px;
+        font-size: 10px;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+        color: var(--muted);
+        font-weight: 600;
+      }
+
+      .file-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 26px;
+        font-family: var(--mono);
+        font-size: 11px;
+        padding: 0 6px;
+        border-left: 2px solid transparent;
+      }
+
+      .file-row.sel {
+        background: var(--tide-sel);
+        border-left-color: var(--tide);
+      }
+
+      .st {
+        font-weight: 600;
+        width: 12px;
+        flex-shrink: 0;
+      }
+      .st.m {
+        color: var(--behind);
+      }
+      .st.a {
+        color: var(--ahead);
+      }
+      .st.q {
+        color: var(--muted);
+      }
+
+      .file-row .stats {
+        margin-left: auto;
+        font-size: 10px;
+        font-weight: 500;
+      }
+
+      textarea {
+        flex: 1;
+        resize: none;
+        border: 1px solid var(--hair);
+        background: var(--foam);
+        color: var(--ink);
+        border-radius: 6px;
+        padding: 8px 10px;
+        font: 13px/1.4 var(--sans);
+        outline: none;
+      }
+
+      textarea:focus {
+        border-color: var(--tide);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--tide) 25%, transparent);
+      }
+
+      .wc-actions {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+
+      .ghost-btn {
+        background: transparent;
+        border: 0;
+        color: var(--ink-2);
+        font: 500 12px var(--sans);
+        height: 28px;
+        padding: 0 8px;
+        border-radius: 5px;
+        cursor: pointer;
+      }
+
+      .ghost-btn:hover {
+        background: color-mix(in srgb, var(--ink) 5%, transparent);
+      }
+
+      .cta {
+        background: var(--tide);
+        color: #fff;
+        border: 0;
+        border-radius: 6px;
+        height: 28px;
+        padding: 0 14px;
+        font: 600 12px var(--sans);
+        cursor: pointer;
+      }
+
+      .cta:hover {
+        filter: brightness(1.06);
+      }
+
+      /* ── Empty state ── */
+      .empty {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        color: var(--muted);
+        padding: 24px;
+      }
+
+      .empty .mark {
+        width: 48px;
+        height: 48px;
+        border-radius: 12px;
+        background: var(--mist);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin-bottom: 4px;
+      }
+
+      .empty .mark svg {
+        opacity: 0.5;
+      }
+
+      .empty h2 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--ink);
+      }
+
+      .empty p {
+        margin: 0;
+        font-size: 12px;
+        max-width: 280px;
+        text-align: center;
+        line-height: 1.5;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body data-palette="native-blue">
+    <div class="preview-bar">
+      <span class="tag">v2 · Native Studio</span>
+      <button type="button" data-go="history" aria-pressed="true">Light · History</button>
+      <button type="button" data-go="dirty" aria-pressed="false">Light · Dirty</button>
+      <button type="button" data-go="dark" aria-pressed="false">Dark · History</button>
+      <button type="button" data-go="empty" aria-pressed="false">Empty</button>
+      <div class="palette-group" role="group" aria-label="Palette round 1">
+        <span class="lbl">A–E</span>
+        <button type="button" class="palette-btn" data-palette="tide" aria-pressed="false">
+          <span class="swatch" style="background: #1a8f8a"></span>Tide
+        </button>
+        <button type="button" class="palette-btn" data-palette="slate" aria-pressed="false">
+          <span class="swatch" style="background: #5b6eae"></span>Slate
+        </button>
+        <button type="button" class="palette-btn" data-palette="copper" aria-pressed="false">
+          <span class="swatch" style="background: #b87333"></span>Copper
+        </button>
+        <button type="button" class="palette-btn" data-palette="harbor" aria-pressed="false">
+          <span class="swatch" style="background: #2b7a9e"></span>Harbor
+        </button>
+        <button type="button" class="palette-btn" data-palette="moss" aria-pressed="false">
+          <span class="swatch" style="background: #4d7350"></span>Moss
+        </button>
+      </div>
+      <div class="palette-group round2" role="group" aria-label="Palette round 2">
+        <span class="lbl">F–J</span>
+        <button type="button" class="palette-btn" data-palette="ember" aria-pressed="false">
+          <span class="swatch" style="background: #d44d2b"></span>Ember
+        </button>
+        <button type="button" class="palette-btn" data-palette="violet" aria-pressed="false">
+          <span class="swatch" style="background: #6e56cf"></span>Violet
+        </button>
+        <button type="button" class="palette-btn" data-palette="jade" aria-pressed="false">
+          <span class="swatch" style="background: #2a9d8f"></span>Jade
+        </button>
+        <button type="button" class="palette-btn" data-palette="ochre" aria-pressed="false">
+          <span class="swatch" style="background: #9a7b1a"></span>Ochre
+        </button>
+        <button type="button" class="palette-btn" data-palette="rosesteel" aria-pressed="false">
+          <span class="swatch" style="background: #c4486a"></span>Rose
+        </button>
+      </div>
+      <div class="palette-group" role="group" aria-label="Palette shipped">
+        <span class="lbl">K</span>
+        <button type="button" class="palette-btn" data-palette="native-blue" aria-pressed="true">
+          <span class="swatch" style="background: #007aff"></span>Native Blue
+        </button>
+        <button type="button" class="palette-btn" data-palette="tide" aria-pressed="false">
+          <span class="swatch" style="background: #1a8f8a"></span>Tide
+        </button>
+      </div>
+      <span class="hint">布局固定 · 已落地：K Native Blue（默认）/ A Tide</span>
+    </div>
+
+    <div class="stage">
+      <!-- ═══ Light History ═══ -->
+      <div class="window is-on" id="history">
+        <header class="toolbar">
+          <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+          <p class="toolbar-title" aria-label="Client Work, gitwave, main">
+            <span class="part ws">Client Work</span>
+            <span class="sep" aria-hidden="true">-</span>
+            <span class="part">gitwave</span>
+            <span class="sep" aria-hidden="true">-</span>
+            <span class="part">main</span>
+          </p>
+          <div class="right">
+            <span class="kbd">⌘K</span>
+            <button class="icon-btn" type="button" aria-label="Theme">☀</button>
+          </div>
+        </header>
+
+        <div class="body">
+          <aside class="sidebar">
+            <div class="sec ws-sec">
+              <div class="sec-head">
+                <span class="sec-label">Workspaces</span>
+                <button class="sec-add" type="button" aria-label="New workspace">+</button>
+              </div>
+              <div class="src-row sel">Client Work <span class="dot"></span></div>
+              <div class="src-row">Personal</div>
+              <div class="src-row">Side Projects</div>
+            </div>
+            <div class="sec">
+              <div class="sec-head">
+                <span class="sec-label">Repos</span>
+                <div class="sec-actions">
+                  <button class="sec-act" type="button">Fetch</button>
+                  <button class="sec-add" type="button" aria-label="Add repo">+</button>
+                </div>
+              </div>
+              <div class="src-row sel">gitwave <span class="dot"></span></div>
+              <div class="src-row">notes</div>
+            </div>
+            <div class="sec">
+              <div class="sec-head">
+                <span class="sec-label">Branches</span>
+                <div class="sec-actions">
+                  <button class="sec-act" type="button">Pull <span class="dn">↓1</span></button>
+                  <button class="sec-act" type="button">Push <span class="up">↑2</span></button>
+                  <button class="sec-add" type="button">+</button>
+                </div>
+              </div>
+              <div class="src-row sel">main <span class="trail">HEAD</span></div>
+              <div class="src-row">feature/tide-lanes</div>
+              <div class="src-row remote">origin/main <span class="trail">remote</span></div>
+            </div>
+            <div class="sec">
+              <div class="sec-head"><span class="sec-label">Stash</span></div>
+              <div class="src-row">stash@{0} wip graph</div>
+            </div>
+            <div class="sec">
+              <div class="sec-head"><span class="sec-label">Tags</span></div>
+              <div class="src-row"><span class="trail" style="margin-left: 0">No tags</span></div>
+            </div>
+            <div class="sec">
+              <div class="sec-head"><span class="sec-label">Remotes</span></div>
+              <div class="src-row">origin</div>
+            </div>
+            <div class="sec">
+              <div class="sec-head"><span class="sec-label">Worktrees</span></div>
+              <div class="src-row">main <span class="trail">this</span></div>
+            </div>
+          </aside>
+
+          <section class="graph">
+            <div class="commit sel">
+              <svg width="52" height="28" aria-hidden="true">
+                <path
+                  d="M14 0 C14 10,14 10,14 14"
+                  stroke="var(--lane-0)"
+                  stroke-width="1.75"
+                  fill="none"
+                />
+                <path
+                  d="M14 14 C14 22,30 18,30 28"
+                  stroke="var(--lane-1)"
+                  stroke-width="1.75"
+                  fill="none"
+                />
+                <circle
+                  cx="14"
+                  cy="14"
+                  r="3.5"
+                  fill="var(--lane-0)"
+                  stroke="var(--foam)"
+                  stroke-width="1.5"
+                />
+              </svg>
+              <span class="sha">a4f12c8</span>
+              <span class="msg"
+                ><span class="ref-pill">main</span>feat(graph): tide lane curves</span
+              >
+              <span class="meta">yang · 2h ago</span>
+            </div>
+            <div class="commit">
+              <svg width="52" height="28" aria-hidden="true">
+                <path d="M14 0 V28" stroke="var(--lane-0)" stroke-width="1.75" />
+                <path
+                  d="M30 0 C30 12,14 12,14 14"
+                  stroke="var(--lane-1)"
+                  stroke-width="1.75"
+                  fill="none"
+                />
+                <circle
+                  cx="14"
+                  cy="14"
+                  r="3.5"
+                  fill="var(--lane-0)"
+                  stroke="var(--foam)"
+                  stroke-width="1.5"
+                />
+              </svg>
+              <span class="sha">9e81b04</span>
+              <span class="msg">fix(ui): native toolbar chrome</span>
+              <span class="meta">yang · 5h ago</span>
+            </div>
+            <div class="commit">
+              <svg width="52" height="28" aria-hidden="true">
+                <path d="M14 0 V28" stroke="var(--lane-0)" stroke-width="1.75" />
+                <circle
+                  cx="14"
+                  cy="14"
+                  r="3.5"
+                  fill="var(--lane-0)"
+                  stroke="var(--foam)"
+                  stroke-width="1.5"
+                />
+              </svg>
+              <span class="sha">c0ceaf5</span>
+              <span class="msg">docs: design tokens for tide palette</span>
+              <span class="meta">yang · 1d ago</span>
+            </div>
+            <div class="commit">
+              <svg width="52" height="28" aria-hidden="true">
+                <path d="M14 0 V14" stroke="var(--lane-0)" stroke-width="1.75" />
+                <circle
+                  cx="14"
+                  cy="14"
+                  r="3.5"
+                  fill="var(--lane-0)"
+                  stroke="var(--foam)"
+                  stroke-width="1.5"
+                />
+              </svg>
+              <span class="sha">f5f05b3</span>
+              <span class="msg">fix(diff): keep chrome unselectable</span>
+              <span class="meta">yang · 2d ago</span>
+            </div>
+            <div class="commit">
+              <svg width="52" height="28" aria-hidden="true">
+                <circle
+                  cx="14"
+                  cy="14"
+                  r="3.5"
+                  fill="var(--lane-0)"
+                  stroke="var(--foam)"
+                  stroke-width="1.5"
+                />
+              </svg>
+              <span class="sha">b2a91d0</span>
+              <span class="msg">chore: workspace persistence</span>
+              <span class="meta">yang · 3d ago</span>
+            </div>
+          </section>
+
+          <aside class="inspector">
+            <div class="insp-head">
+              <h2>feat(graph): tide lane curves</h2>
+              <p class="meta-line">a4f12c8 · yang · 2 hours ago</p>
+            </div>
+            <div class="file-bar">
+              <span class="fname">src/components/CommitGraph.tsx</span>
+              <span class="delta"><span class="p">+18</span> <span class="m">−7</span></span>
+            </div>
+            <div class="diff">
+              <div class="hunk">@@ -8,7 +8,9 @@ export function CommitGraph</div>
+              <div class="ln ctx">
+                <span class="gutter">10</span><span class="code">const ROW_H = 28;</span>
+              </div>
+              <div class="ln del">
+                <span class="gutter">11</span
+                ><span class="code">-const LANE_COLORS = ["#007aff", "#2ecc71"];</span>
+              </div>
+              <div class="ln add">
+                <span class="gutter">11</span
+                ><span class="code">+const LANE_COLORS = ["#1A8F8A", "#2A7B8C", "#3D6B9A"];</span>
+              </div>
+              <div class="ln ctx">
+                <span class="gutter">12</span><span class="code">const NODE_R = 3.5;</span>
+              </div>
+              <div class="ln add">
+                <span class="gutter">13</span
+                ><span class="code">+// Tide Lanes: signature bezier curves</span>
+              </div>
+              <div class="ln ctx"><span class="gutter">14</span><span class="code"></span></div>
+            </div>
+          </aside>
+        </div>
+
+        <footer class="wc clean">
+          <span class="status">main · clean</span>
+          <span>2 ↑ · 1 ↓</span>
+        </footer>
+      </div>
+
+      <!-- ═══ Light Dirty ═══ -->
+      <div class="window" id="dirty">
+        <header class="toolbar">
+          <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+          <p class="toolbar-title" aria-label="Client Work, gitwave, feature/tide-lanes">
+            <span class="part ws">Client Work</span>
+            <span class="sep" aria-hidden="true">-</span>
+            <span class="part">gitwave</span>
+            <span class="sep" aria-hidden="true">-</span>
+            <span class="part">feature/tide-lanes</span>
+          </p>
+          <div class="right">
+            <span class="kbd">⌘K</span>
+            <button class="icon-btn" type="button" aria-label="Theme">☀</button>
+          </div>
+        </header>
+        <div class="body">
+          <aside class="sidebar">
+            <div class="sec ws-sec">
+              <div class="sec-head">
+                <span class="sec-label">Workspaces</span>
+                <button class="sec-add" type="button" aria-label="New workspace">+</button>
+              </div>
+              <div class="src-row sel">Client Work <span class="dot"></span></div>
+              <div class="src-row">Personal</div>
+              <div class="src-row">Side Projects</div>
+            </div>
+            <div class="sec">
+              <div class="sec-head">
+                <span class="sec-label">Repos</span>
+                <div class="sec-actions">
+                  <button class="sec-act" type="button">Fetch</button>
+                  <button class="sec-add" type="button" aria-label="Add repo">+</button>
+                </div>
+              </div>
+              <div class="src-row sel">gitwave <span class="dot"></span></div>
+              <div class="src-row">notes</div>
+            </div>
+            <div class="sec">
+              <div class="sec-head">
+                <span class="sec-label">Branches</span>
+                <div class="sec-actions">
+                  <button class="sec-act" type="button" disabled>Pull</button>
+                  <button class="sec-act" type="button" disabled>Push</button>
+                  <button class="sec-add" type="button">+</button>
+                </div>
+              </div>
+              <div class="src-row">main</div>
+              <div class="src-row sel">feature/tide-lanes <span class="trail">HEAD</span></div>
+              <div class="src-row remote">origin/main <span class="trail">remote</span></div>
+            </div>
+            <div class="sec">
+              <div class="sec-head"><span class="sec-label">Stash</span></div>
+              <div class="src-row">stash@{0} wip graph</div>
+            </div>
+            <div class="sec">
+              <div class="sec-head"><span class="sec-label">Tags</span></div>
+              <div class="src-row"><span class="trail" style="margin-left: 0">No tags</span></div>
+            </div>
+            <div class="sec">
+              <div class="sec-head"><span class="sec-label">Remotes</span></div>
+              <div class="src-row">origin</div>
+            </div>
+            <div class="sec">
+              <div class="sec-head"><span class="sec-label">Worktrees</span></div>
+              <div class="src-row">main <span class="trail">this</span></div>
+            </div>
+          </aside>
+          <section class="graph">
+            <div class="commit">
+              <svg width="52" height="28" aria-hidden="true">
+                <path
+                  d="M14 0 C14 10,14 10,14 14"
+                  stroke="var(--lane-0)"
+                  stroke-width="1.75"
+                  fill="none"
+                />
+                <path
+                  d="M14 14 C14 22,30 18,30 28"
+                  stroke="var(--lane-1)"
+                  stroke-width="1.75"
+                  fill="none"
+                />
+                <circle
+                  cx="14"
+                  cy="14"
+                  r="3.5"
+                  fill="var(--lane-0)"
+                  stroke="var(--foam)"
+                  stroke-width="1.5"
+                />
+              </svg>
+              <span class="sha">a4f12c8</span>
+              <span class="msg"
+                ><span class="ref-pill">main</span>feat(graph): tide lane curves</span
+              >
+              <span class="meta">yang · 2h ago</span>
+            </div>
+            <div class="commit">
+              <svg width="52" height="28" aria-hidden="true">
+                <path d="M14 0 V28" stroke="var(--lane-0)" stroke-width="1.75" />
+                <path
+                  d="M30 0 C30 12,14 12,14 14"
+                  stroke="var(--lane-1)"
+                  stroke-width="1.75"
+                  fill="none"
+                />
+                <circle
+                  cx="14"
+                  cy="14"
+                  r="3.5"
+                  fill="var(--lane-0)"
+                  stroke="var(--foam)"
+                  stroke-width="1.5"
+                />
+              </svg>
+              <span class="sha">9e81b04</span>
+              <span class="msg">fix(ui): native toolbar chrome</span>
+              <span class="meta">yang · 5h ago</span>
+            </div>
+            <div class="commit">
+              <svg width="52" height="28" aria-hidden="true">
+                <path d="M14 0 V28" stroke="var(--lane-0)" stroke-width="1.75" />
+                <circle
+                  cx="14"
+                  cy="14"
+                  r="3.5"
+                  fill="var(--lane-0)"
+                  stroke="var(--foam)"
+                  stroke-width="1.5"
+                />
+              </svg>
+              <span class="sha">c0ceaf5</span>
+              <span class="msg">docs: design tokens for tide palette</span>
+              <span class="meta">yang · 1d ago</span>
+            </div>
+          </section>
+          <aside class="inspector">
+            <div class="insp-head">
+              <h2>src/App.tsx</h2>
+              <p class="meta-line">working copy · unstaged</p>
+            </div>
+            <div class="file-bar">
+              <span class="fname">src/App.tsx</span>
+              <span class="delta"><span class="p">+40</span> <span class="m">−28</span></span>
+            </div>
+            <div class="diff">
+              <div class="hunk">@@ -75,8 +75,6 @@ function App()</div>
+              <div class="ln del">
+                <span class="gutter">78</span
+                ><span class="code"
+                  >-&lt;h1 className="absolute left-1/2"&gt;GitWave&lt;/h1&gt;</span
+                >
+              </div>
+              <div class="ln add">
+                <span class="gutter">78</span><span class="code">+&lt;Toolbar /&gt;</span>
+              </div>
+              <div class="ln ctx">
+                <span class="gutter">79</span
+                ><span class="code">&lt;Split direction="horizontal"&gt;</span>
+              </div>
+            </div>
+          </aside>
+        </div>
+        <footer class="wc dirty">
+          <div class="wc-head">
+            <span
+              >feature/tide-lanes · <strong>3</strong> unstaged · <strong>1</strong> staged</span
+            >
+          </div>
+          <div class="wc-cols">
+            <div class="wc-col">
+              <h3>Unstaged (3)</h3>
+              <div class="file-row sel">
+                <span class="st m">M</span>
+                src/App.tsx
+                <span class="stats"
+                  ><span style="color: var(--ahead)">+40</span>
+                  <span style="color: var(--coral)">−28</span></span
+                >
+              </div>
+              <div class="file-row">
+                <span class="st m">M</span>
+                src/styles/tokens.css
+                <span class="stats"
+                  ><span style="color: var(--ahead)">+24</span>
+                  <span style="color: var(--coral)">−11</span></span
+                >
+              </div>
+              <div class="file-row">
+                <span class="st q">?</span>
+                docs/design/mockups/v2/index.html
+              </div>
+            </div>
+            <div class="wc-col">
+              <h3>Staged (1)</h3>
+              <div class="file-row">
+                <span class="st m">M</span>
+                src/components/CommitGraph.tsx
+                <span class="stats"><span style="color: var(--ahead)">+18</span></span>
+              </div>
+            </div>
+            <div class="wc-col">
+              <textarea>feat(ui): native toolbar and tide lanes</textarea>
+              <div class="wc-actions">
+                <button class="ghost-btn" type="button">AI Generate</button>
+                <button class="cta" type="button">Commit</button>
+              </div>
+            </div>
+          </div>
+        </footer>
+      </div>
+
+      <!-- ═══ Dark History ═══ -->
+      <div class="window dark" id="dark">
+        <header class="toolbar">
+          <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+          <p class="toolbar-title" aria-label="Client Work, gitwave, main">
+            <span class="part ws">Client Work</span>
+            <span class="sep" aria-hidden="true">-</span>
+            <span class="part">gitwave</span>
+            <span class="sep" aria-hidden="true">-</span>
+            <span class="part">main</span>
+          </p>
+          <div class="right">
+            <span class="kbd">⌘K</span>
+            <button class="icon-btn" type="button">☾</button>
+          </div>
+        </header>
+        <div class="body">
+          <aside class="sidebar">
+            <div class="sec ws-sec">
+              <div class="sec-head">
+                <span class="sec-label">Workspaces</span>
+                <button class="sec-add" type="button" aria-label="New workspace">+</button>
+              </div>
+              <div class="src-row sel">Client Work <span class="dot"></span></div>
+              <div class="src-row">Personal</div>
+              <div class="src-row">Side Projects</div>
+            </div>
+            <div class="sec">
+              <div class="sec-head">
+                <span class="sec-label">Repos</span>
+                <div class="sec-actions">
+                  <button class="sec-act" type="button">Fetch</button>
+                  <button class="sec-add" type="button" aria-label="Add repo">+</button>
+                </div>
+              </div>
+              <div class="src-row sel">gitwave <span class="dot"></span></div>
+              <div class="src-row">notes</div>
+            </div>
+            <div class="sec">
+              <div class="sec-head">
+                <span class="sec-label">Branches</span>
+                <div class="sec-actions">
+                  <button class="sec-act" type="button">Pull <span class="dn">↓1</span></button>
+                  <button class="sec-act" type="button">Push <span class="up">↑2</span></button>
+                  <button class="sec-add" type="button">+</button>
+                </div>
+              </div>
+              <div class="src-row sel">main <span class="trail">HEAD</span></div>
+              <div class="src-row">feature/tide-lanes</div>
+              <div class="src-row remote">origin/main <span class="trail">remote</span></div>
+            </div>
+            <div class="sec">
+              <div class="sec-head"><span class="sec-label">Stash</span></div>
+              <div class="src-row">stash@{0} wip graph</div>
+            </div>
+            <div class="sec">
+              <div class="sec-head"><span class="sec-label">Tags</span></div>
+              <div class="src-row"><span class="trail" style="margin-left: 0">No tags</span></div>
+            </div>
+            <div class="sec">
+              <div class="sec-head"><span class="sec-label">Remotes</span></div>
+              <div class="src-row">origin</div>
+            </div>
+            <div class="sec">
+              <div class="sec-head"><span class="sec-label">Worktrees</span></div>
+              <div class="src-row">main <span class="trail">this</span></div>
+            </div>
+          </aside>
+          <section class="graph">
+            <div class="commit sel">
+              <svg width="52" height="28" aria-hidden="true">
+                <path
+                  d="M14 0 C14 10,14 10,14 14"
+                  stroke="var(--lane-0)"
+                  stroke-width="1.75"
+                  fill="none"
+                />
+                <path
+                  d="M14 14 C14 22,30 18,30 28"
+                  stroke="var(--lane-1)"
+                  stroke-width="1.75"
+                  fill="none"
+                />
+                <circle
+                  cx="14"
+                  cy="14"
+                  r="3.5"
+                  fill="var(--lane-0)"
+                  stroke="var(--foam)"
+                  stroke-width="1.5"
+                />
+              </svg>
+              <span class="sha">a4f12c8</span>
+              <span class="msg"
+                ><span class="ref-pill">main</span>feat(graph): tide lane curves</span
+              >
+              <span class="meta">yang · 2h ago</span>
+            </div>
+            <div class="commit">
+              <svg width="52" height="28" aria-hidden="true">
+                <path d="M14 0 V28" stroke="var(--lane-0)" stroke-width="1.75" />
+                <path
+                  d="M30 0 C30 12,14 12,14 14"
+                  stroke="var(--lane-1)"
+                  stroke-width="1.75"
+                  fill="none"
+                />
+                <circle
+                  cx="14"
+                  cy="14"
+                  r="3.5"
+                  fill="var(--lane-0)"
+                  stroke="var(--foam)"
+                  stroke-width="1.5"
+                />
+              </svg>
+              <span class="sha">9e81b04</span>
+              <span class="msg">fix(ui): native toolbar chrome</span>
+              <span class="meta">yang · 5h ago</span>
+            </div>
+            <div class="commit">
+              <svg width="52" height="28" aria-hidden="true">
+                <path d="M14 0 V28" stroke="var(--lane-0)" stroke-width="1.75" />
+                <circle
+                  cx="14"
+                  cy="14"
+                  r="3.5"
+                  fill="var(--lane-0)"
+                  stroke="var(--foam)"
+                  stroke-width="1.5"
+                />
+              </svg>
+              <span class="sha">c0ceaf5</span>
+              <span class="msg">docs: design tokens for tide palette</span>
+              <span class="meta">yang · 1d ago</span>
+            </div>
+            <div class="commit">
+              <svg width="52" height="28" aria-hidden="true">
+                <path d="M14 0 V14" stroke="var(--lane-0)" stroke-width="1.75" />
+                <circle
+                  cx="14"
+                  cy="14"
+                  r="3.5"
+                  fill="var(--lane-0)"
+                  stroke="var(--foam)"
+                  stroke-width="1.5"
+                />
+              </svg>
+              <span class="sha">f5f05b3</span>
+              <span class="msg">fix(diff): keep chrome unselectable</span>
+              <span class="meta">yang · 2d ago</span>
+            </div>
+            <div class="commit">
+              <svg width="52" height="28" aria-hidden="true">
+                <circle
+                  cx="14"
+                  cy="14"
+                  r="3.5"
+                  fill="var(--lane-0)"
+                  stroke="var(--foam)"
+                  stroke-width="1.5"
+                />
+              </svg>
+              <span class="sha">b2a91d0</span>
+              <span class="msg">chore: workspace persistence</span>
+              <span class="meta">yang · 3d ago</span>
+            </div>
+          </section>
+          <aside class="inspector">
+            <div class="insp-head">
+              <h2>feat(graph): tide lane curves</h2>
+              <p class="meta-line">a4f12c8 · yang · 2 hours ago</p>
+            </div>
+            <div class="file-bar">
+              <span class="fname">src/components/CommitGraph.tsx</span>
+              <span class="delta"><span class="p">+18</span> <span class="m">−7</span></span>
+            </div>
+            <div class="diff">
+              <div class="hunk">@@ -8,7 +8,9 @@ export function CommitGraph</div>
+              <div class="ln ctx">
+                <span class="gutter">10</span><span class="code">const ROW_H = 28;</span>
+              </div>
+              <div class="ln del">
+                <span class="gutter">11</span
+                ><span class="code">-const LANE_COLORS = ["#007aff", "#2ecc71"];</span>
+              </div>
+              <div class="ln add">
+                <span class="gutter">11</span
+                ><span class="code">+const LANE_COLORS = ["#3EBAB3", "#5BA4B8", "#6B8FC4"];</span>
+              </div>
+              <div class="ln ctx">
+                <span class="gutter">12</span><span class="code">const NODE_R = 3.5;</span>
+              </div>
+              <div class="ln add">
+                <span class="gutter">13</span
+                ><span class="code">+// Tide Lanes: signature bezier curves</span>
+              </div>
+              <div class="ln ctx"><span class="gutter">14</span><span class="code"></span></div>
+            </div>
+          </aside>
+        </div>
+        <footer class="wc clean">
+          <span class="status">main · clean</span>
+          <span>2 ↑ · 1 ↓</span>
+        </footer>
+      </div>
+
+      <!-- ═══ Empty ═══ -->
+      <div class="window" id="empty">
+        <header class="toolbar">
+          <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+          <p class="toolbar-title muted">Select workspace</p>
+          <div class="right">
+            <span class="kbd">⌘K</span>
+            <button class="icon-btn" type="button">☀</button>
+          </div>
+        </header>
+        <div class="body">
+          <aside class="sidebar">
+            <div class="sec ws-sec">
+              <div class="sec-head">
+                <span class="sec-label">Workspaces</span>
+                <button class="sec-add" type="button" aria-label="New workspace">+</button>
+              </div>
+              <div class="src-row">
+                <span class="trail" style="margin-left: 0">No workspaces yet</span>
+              </div>
+            </div>
+            <div class="sec">
+              <div class="sec-head">
+                <span class="sec-label">Repos</span>
+                <div class="sec-actions">
+                  <button class="sec-act" type="button" disabled>Fetch</button>
+                  <button class="sec-add" type="button" aria-label="Add repo" disabled>+</button>
+                </div>
+              </div>
+              <div class="src-row">
+                <span class="trail" style="margin-left: 0">No repositories yet</span>
+              </div>
+            </div>
+            <div class="sec">
+              <div class="sec-head">
+                <span class="sec-label">Branches</span>
+                <div class="sec-actions">
+                  <button class="sec-act" type="button" disabled>Pull</button>
+                  <button class="sec-act" type="button" disabled>Push</button>
+                  <button class="sec-add" type="button" disabled>+</button>
+                </div>
+              </div>
+              <div class="src-row">
+                <span class="trail" style="margin-left: 0">Select a repository</span>
+              </div>
+            </div>
+            <div class="sec">
+              <div class="sec-head"><span class="sec-label">Stash</span></div>
+              <div class="src-row">
+                <span class="trail" style="margin-left: 0">No stash entries</span>
+              </div>
+            </div>
+            <div class="sec">
+              <div class="sec-head"><span class="sec-label">Tags</span></div>
+              <div class="src-row"><span class="trail" style="margin-left: 0">No tags</span></div>
+            </div>
+            <div class="sec">
+              <div class="sec-head"><span class="sec-label">Remotes</span></div>
+              <div class="src-row">
+                <span class="trail" style="margin-left: 0">No remotes</span>
+              </div>
+            </div>
+            <div class="sec">
+              <div class="sec-head"><span class="sec-label">Worktrees</span></div>
+              <div class="src-row">
+                <span class="trail" style="margin-left: 0">No worktrees</span>
+              </div>
+            </div>
+          </aside>
+          <section class="graph">
+            <div class="empty">
+              <div class="mark" aria-hidden="true">
+                <svg
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                >
+                  <path
+                    d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"
+                  />
+                </svg>
+              </div>
+              <h2>Select a workspace</h2>
+              <p>Choose or create a workspace in the sidebar to open repositories.</p>
+              <button class="cta" type="button" style="margin-top: 6px">New workspace</button>
+            </div>
+          </section>
+          <aside class="inspector">
+            <div class="insp-head">
+              <h2>No selection</h2>
+              <p class="meta-line">Select a commit or file to inspect</p>
+            </div>
+            <div
+              class="diff"
+              style="
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                color: var(--muted);
+                font-family: var(--sans);
+                font-size: 12px;
+              "
+            >
+              Inspector empty
+            </div>
+          </aside>
+        </div>
+        <footer class="wc clean"><span>No repository selected</span></footer>
+      </div>
+    </div>
+
+    <script>
+      const buttons = [...document.querySelectorAll("[data-go]")];
+      const paletteButtons = [...document.querySelectorAll("[data-palette]")];
+      const screens = ["history", "dirty", "dark", "empty"];
+      const palettes = [
+        "native-blue",
+        "tide",
+        "slate",
+        "copper",
+        "harbor",
+        "moss",
+        "ember",
+        "violet",
+        "jade",
+        "ochre",
+        "rosesteel",
+      ];
+
+      function show(id) {
+        screens.forEach((s) => document.getElementById(s).classList.toggle("is-on", s === id));
+        buttons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.go === id)));
+        updateHash();
+      }
+
+      function setPalette(id) {
+        document.body.dataset.palette = id;
+        paletteButtons.forEach((b) =>
+          b.setAttribute("aria-pressed", String(b.dataset.palette === id)),
+        );
+        updateHash();
+      }
+
+      function updateHash() {
+        const screen = screens.find((s) => document.getElementById(s).classList.contains("is-on"));
+        const palette = document.body.dataset.palette || "tide";
+        history.replaceState(null, "", `#${screen}?palette=${palette}`);
+      }
+
+      buttons.forEach((b) => b.addEventListener("click", () => show(b.dataset.go)));
+      paletteButtons.forEach((b) =>
+        b.addEventListener("click", () => setPalette(b.dataset.palette)),
+      );
+
+      const hash = location.hash.slice(1);
+      const [screenPart, queryPart] = hash.split("?");
+      if (screens.includes(screenPart)) show(screenPart);
+      const paletteParam = new URLSearchParams(queryPart || "").get("palette");
+      if (paletteParam && palettes.includes(paletteParam)) setPalette(paletteParam);
+    </script>
+  </body>
+</html>
