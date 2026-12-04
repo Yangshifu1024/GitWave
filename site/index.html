@@ -360,7 +360,7 @@
     <header class="hero">
       <div class="wrap">
         <img class="app-icon" src="/icon.png" alt="GitWave app icon" width="104" height="104" />
-        <div class="badge">v1.1.0</div>
+        <div class="badge">v1.0.0</div>
         <h1>GitWave</h1>
         <p class="tagline">A local-first Git client with AI collaboration.</p>
         <p class="sub">
@@ -433,12 +433,10 @@
             </div>
             <h3>Workspaces</h3>
             <p>
-              Switch workspaces from the sidebar, reorder repositories by dragging, and set per-workspace AI
-              context. Tab strips scroll horizontally with the mouse wheel when they overflow, and
-              keep the active tab in view. Add several local repositories at once — duplicates and
-              unusable paths are reported without failing the batch. Newly added repositories stay
-              active, and batch additions activate the last added repository. A workspace is an
-              abstraction — not a directory on disk.
+              Switch workspaces and repositories from the sidebar. Reorder repositories by dragging
+              or move through the list with the keyboard. Add several local repositories at once.
+              GitWave skips duplicates, reports unusable paths, and selects the last repository added.
+              Each workspace keeps its own prompt templates and offline rules.
             </p>
           </div>
           <div class="card">
@@ -549,9 +547,10 @@
             <h3>AI collaboration</h3>
             <p>
               Preview the redacted prompt before sending. Review the title, body and branches before
-              creating a GitHub pull request through your authenticated GitHub CLI. Bring your own
-              key. Explain commits, draft PR descriptions, assist commit messages — diffs stay local
-              unless you send them to your chosen provider. Offline AI now enforces loopback-only
+              creating a GitHub pull request through your authenticated GitHub CLI. Set your provider
+              and API key once in Settings. Explain commits, draft PR descriptions, or generate a
+              commit message. Diffs stay local unless you send them to your chosen provider.
+              Offline AI enforces loopback-only
               connectivity, bypasses proxies, disables redirects, and screens complete blob versions
               for private-key material before any diff fragment is sent.
             </p>
@@ -620,7 +619,7 @@
           <div class="card dl-card">
             <div class="os">&#128187;</div>
             <h3>Windows</h3>
-            <div class="fmt">.exe · Windows x64 installer</div>
+            <div class="fmt">Windows x64 · Inno Setup installer</div>
             <a
               class="btn btn-secondary"
               href="https://github.com/Yangshifu1024/GitWave/releases/latest"
@@ -632,7 +631,7 @@
           <div class="card dl-card">
             <div class="os">&#128039;</div>
             <h3>Linux</h3>
-            <div class="fmt">Linux x64</div>
+            <div class="fmt">Linux x64 · .tar.gz application archive</div>
             <a
               class="btn btn-secondary"
               href="https://github.com/Yangshifu1024/GitWave/releases/latest"

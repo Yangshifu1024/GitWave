@@ -19,6 +19,6 @@ Use branch CI for Clippy, Rust tests and translation checks. The NSH package che
 
 ## Tag and publish
 
-Tagging and publishing are separate steps. Once the version commit is on `main` and the user authorizes the tag, create and push `vX.Y.Z` on that commit. The `build` workflow checks that the tag matches `release.json`, builds the same candidate set and uploads it to a GitHub release draft.
+Tagging and publishing are separate steps. Once the version commit is on `main`, run the `build` workflow manually and confirm the release credential check passes. When the user authorizes the tag, create and push `vX.Y.Z` on that commit. The tag-triggered workflow checks that the tag matches `release.json`, builds the same candidate set and uploads it to a GitHub release draft.
 
 Wait for the build and inspect the draft. Check for signed entries in `nsh-latest.json` for `darwin-aarch64`, `linux-x86_64` and `windows-x86_64`, using public `releases/download` URLs. Complete the platform acceptance checks before publishing the draft. A published draft makes its update manifest available to installed apps.
