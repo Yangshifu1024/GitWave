@@ -58,6 +58,7 @@
       "focus": "专注 diff",
       "restore": "恢复布局",
       "search": "搜索 commit",
+      "clearSearch": "清空搜索",
       "conflicts": "冲突：{{count}}",
       "resolve": "解决冲突",
       "commitType": "Commit 类型（可选）",

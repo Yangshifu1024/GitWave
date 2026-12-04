@@ -5,8 +5,10 @@ use gitwave_core::{
         RemoteInfo, add_remote, edit_remote, list_remote_details, remove_remote_checked,
     },
 };
-use nsh_base::{SelectItem, SelectValue};
-use nsh_core::prelude::*;
+use nsh_base::{context_menu, menu_item};
+use nsh_core::{prelude::*, t};
+
+use crate::chrome::{self, glyph};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Remotes {
@@ -16,6 +18,10 @@ pub(crate) struct Remotes {
     busy: Signal<bool>,
     notice: Signal<SharedString>,
     session: Signal<Option<RepoRef>>,
+    expanded: Signal<bool>,
+    request: Signal<u64>,
+    loading: Signal<bool>,
+    list_error: Signal<Option<SharedString>>,
     entries: Signal<Vec<RemoteInfo>>,
     original: Signal<Option<RemoteInfo>>,
     name: Signal<String>,
@@ -53,6 +59,10 @@ impl Remotes {
             busy,
             notice,
             session: signal_with(None, SignalEquals::Never),
+            expanded: signal(false),
+            request: signal(0),
+            loading: signal(false),
+            list_error: signal(None),
             entries: signal(Vec::new()),
             original: signal(None),
             name: signal(String::new()),
@@ -63,62 +73,177 @@ impl Remotes {
         }
     }
 
-    pub(crate) fn controls(self, refresh: impl Fn() + Copy + 'static) -> impl IntoElement {
+    pub(crate) fn controls(
+        self,
+        refresh: impl Fn() + Copy + 'static,
+        fetch: impl Fn(String) + Copy + 'static,
+    ) -> impl IntoElement {
         effect(move || {
-            let _ = self.repository.get();
+            let target = self.repository.get();
             self.session.set(None);
+            self.entries.set(Vec::new());
+            self.request
+                .update(|request| *request = request.wrapping_add(1));
+            self.loading.set(false);
+            self.list_error.set(None);
+            self.expanded.set(false);
+            if let Some(target) = target.filter(|repo| repo.status != RepoStatus::Missing) {
+                self.load(target);
+            }
         });
+        let unavailable = move || {
+            self.busy.get()
+                || self.repository.with(|repo| {
+                    repo.as_ref()
+                        .is_none_or(|repo| repo.status == RepoStatus::Missing)
+                })
+        };
+        let header = chrome::resource_disclosure(self.expanded, || t!("remotes.title"))
+            .disabled(unavailable)
+            .on_press(move || {
+                self.expanded.update(|expanded| *expanded = !*expanded);
+                if self.expanded.get_untracked()
+                    && let Some(target) = self.repository.get_untracked()
+                {
+                    self.load(target);
+                }
+            });
         view()
             .child(
-                crate::chrome::resource_button()
-                    .child(text(|| nsh_core::t!("remotes.title")))
-                    .disabled(move || {
-                        self.busy.get()
-                            || self.repository.with(|repo| {
-                                repo.as_ref()
-                                    .is_none_or(|repo| repo.status == RepoStatus::Missing)
-                            })
-                    })
-                    .on_press(move || self.open()),
+                context_menu()
+                    .w_full()
+                    .trigger(header)
+                    .popup_class("rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md")
+                    .child(
+                        menu_item()
+                            .app_class("rounded-sm px-2 py-1 focus:bg-accent disabled:opacity-40")
+                            .child(text(|| t!("remotes.actions.add")))
+                            .disabled(unavailable)
+                            .on_select(move || self.open(None, false)),
+                    ),
             )
+            .child(dynamic(move || {
+                let target = self.repository.get()?;
+                self.expanded.get().then(|| {
+                    view()
+                        .gap_1()
+                        .child(self.list_error.get().map(crate::ui::dialog_error))
+                        .child((!self.loading.get() && self.entries.with(Vec::is_empty) && self.list_error.with(Option::is_none))
+                            .then(|| text(|| t!("remotes.empty")).app_class("px-2 text-[11px] italic text-muted-foreground")))
+                        .children(self.entries.get().into_iter().map(|remote| self.row(target.clone(), remote, fetch)))
+                })
+            }))
             .child(dynamic(move || {
                 self.session.get().map(|_| self.editor(refresh))
             }))
     }
 
-    fn open(self) {
-        let Some((context, target)) = self
-            .context
+    fn row(
+        self,
+        target: RepoRef,
+        remote: RemoteInfo,
+        fetch: impl Fn(String) + Copy + 'static,
+    ) -> impl IntoElement {
+        let url = remote.fetch_url.clone();
+        let name = remote.name.clone();
+        let edit = remote.clone();
+        let fetch_target = target.clone();
+        let edit_target = target.clone();
+        let label = |label: &'static str| {
+            menu_item()
+                .app_class("rounded-sm px-2 py-1 focus:bg-accent disabled:opacity-40")
+                .disabled(self.busy)
+                .child(text(move || t!(label)))
+        };
+        context_menu()
+            .w_full()
+            .min_w(px(0.0))
+            .popup_class(
+                "rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md",
+            )
+            .trigger(
+                view()
+                    .min_w(px(0.0))
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .app_class("rounded-sm px-2 py-1 hover:bg-sidebar-accent")
+                    .child(chrome::icon(glyph::GLOBE, 12.0))
+                    .child(
+                        view()
+                            .min_w(px(0.0))
+                            .flex_1()
+                            .child(
+                                text(remote.name.clone())
+                                    .truncate()
+                                    .app_class("text-[12px]"),
+                            )
+                            .child(
+                                text(move || url.clone().unwrap_or_else(|| t!("remotes.noUrl")))
+                                    .truncate()
+                                    .app_class("text-[10px] text-muted-foreground"),
+                            ),
+                    ),
+            )
+            .child(label("remotes.actions.fetch").on_select(move || {
+                if self.is_current(&fetch_target) {
+                    fetch(name.clone());
+                }
+            }))
+            .child(label("remotes.actions.edit").on_select(move || {
+                if self.is_current(&edit_target) {
+                    self.open(Some(edit.clone()), false);
+                }
+            }))
+            .child(label("common.remove").on_select(move || {
+                if self.is_current(&target) {
+                    self.open(Some(remote.clone()), true);
+                }
+            }))
+    }
+
+    fn open(self, original: Option<RemoteInfo>, removing: bool) {
+        let Some(target) = self
+            .repository
             .get_untracked()
-            .zip(self.repository.get_untracked())
+            .filter(|repo| repo.status != RepoStatus::Missing)
         else {
             return;
         };
-        if self.busy.get_untracked() {
+        if self.busy.get_untracked() || self.session.get_untracked().is_some() {
             return;
         }
-        self.busy.set(true);
-        let workspace = target.workspace_id.clone();
-        let id = target.id.clone();
+        self.load_form(original);
+        self.confirming.set(removing);
+        self.session.set(Some(target));
+    }
+
+    fn load(self, target: RepoRef) {
+        let Some(context) = self.context.get_untracked() else {
+            return;
+        };
+        if self.loading.get_untracked() {
+            return;
+        }
+        self.loading.set(true);
+        self.list_error.set(None);
+        let request = self.request.get_untracked().wrapping_add(1);
+        self.request.set(request);
+        let check = target.clone();
         crate::ui::spawn_for(self.owner, async move {
             let result = blocking(move || {
-                let path = selected_repo_path(&context, &workspace, &id)?;
+                let path = selected_repo_path(&context, &check.workspace_id, &check.id)?;
                 list_remote_details(&context.open_repo(&path)?)
             })
             .await;
-            self.busy.set(false);
-            if !self.is_current(&target) {
+            if !self.is_current(&target) || self.request.get_untracked() != request {
                 return;
             }
+            self.loading.set(false);
             match result {
-                Ok(Ok(entries)) => {
-                    let original = entries.first().cloned();
-                    self.entries.set(entries);
-                    self.load_form(original);
-                    self.session.set(Some(target));
-                }
-                Ok(Err(error)) => self.notice.set(error.to_string().into()),
-                Err(error) => self.notice.set(error.to_string().into()),
+                Ok(Ok(entries)) => self.entries.set(entries),
+                Ok(Err(error)) => self.list_error.set(Some(error.to_string().into())),
+                Err(error) => self.list_error.set(Some(error.to_string().into())),
             }
         });
     }
@@ -148,148 +273,102 @@ impl Remotes {
     }
 
     fn editor(self, refresh: impl Fn() + Copy + 'static) -> impl IntoElement {
+        let title = move || match self.original.get() {
+            Some(remote) if self.confirming.get() => t!("remotes.delete.title", name = remote.name),
+            Some(remote) => t!("remotes.edit.title", name = remote.name),
+            None => t!("remotes.add.title"),
+        };
         crate::ui::dialog()
-            .label(|| nsh_core::t!("remotes.title"))
+            .label(title)
             .on_cancel(move || self.close())
             .child(crate::ui::dialog_body(
                 view()
                     .gap_3()
                     .p_4()
-                    .child(crate::ui::dialog_heading(
-                        || nsh_core::t!("remotes.title"),
-                        move || self.close(),
-                    ))
+                    .child(crate::ui::dialog_heading(title, move || self.close()))
                     .child(dynamic(move || {
                         self.error.get().map(crate::ui::dialog_error)
                     }))
-                    .child(
-                        crate::ui::dialog_select("Select remote", move || {
-                            self.original.with(|remote| {
-                                remote.as_ref().map(|remote| remote.name.clone().into())
-                            })
-                        })
-                        .items(move || {
-                            self.entries.with(|entries| {
-                                entries
-                                    .iter()
-                                    .map(|remote| {
-                                        SelectItem::new(remote.name.clone(), remote.name.clone())
-                                    })
-                                    .collect::<Vec<_>>()
-                            })
-                        })
-                        .value(move || {
-                            SelectValue::from(self.original.with(|remote| {
-                                remote
-                                    .as_ref()
-                                    .map(|remote| SharedString::from(remote.name.clone()))
-                            }))
-                        })
-                        .disabled(move || self.busy.get() || self.entries.with(Vec::is_empty))
-                        .on_change(move |value: &Option<SharedString>| {
-                            if let Some(remote) = self.entries.with_untracked(|entries| {
-                                entries
-                                    .iter()
-                                    .find(|remote| Some(remote.name.as_str()) == value.as_deref())
-                                    .cloned()
-                            }) {
-                                self.load_form(Some(remote));
-                            }
-                        }),
-                    )
-                    .child(
-                        crate::ui::dialog_primary()
-                            .child(text(|| nsh_core::t!("remotes.actions.add")))
-                            .disabled(self.busy)
-                            .on_press(move || self.load_form(None)),
-                    )
-                    .child(text(|| nsh_core::t!("remotes.edit.name")))
-                    .child(
-                        crate::ui::dialog_input()
-                            .label(|| nsh_core::t!("remotes.edit.name"))
-                            .value(self.name)
-                            .readonly(self.busy)
-                            .on_change(move |value: &str| self.name.set(value.to_owned())),
-                    )
-                    .child(text(|| nsh_core::t!("remotes.edit.fetchPlaceholder")))
-                    .child(
-                        crate::ui::dialog_input()
-                            .label(|| nsh_core::t!("remotes.edit.fetchPlaceholder"))
-                            .value(self.fetch_url)
-                            .readonly(self.busy)
-                            .on_change(move |value: &str| self.fetch_url.set(value.to_owned())),
-                    )
                     .child(dynamic(move || {
-                        self.original.with(Option::is_some).then(|| {
-                            view()
-                                .gap_1()
-                                .child(text(|| nsh_core::t!("remotes.edit.pushPlaceholder")))
-                                .child(
-                                    crate::ui::dialog_input()
-                                        .label(|| nsh_core::t!("remotes.edit.pushPlaceholder"))
-                                        .placeholder(|| nsh_core::t!("remotes.edit.useFetch"))
-                                        .value(self.push_url)
-                                        .readonly(self.busy)
-                                        .on_change(move |value: &str| {
-                                            self.push_url.set(value.to_owned())
-                                        }),
-                                )
-                        })
+                        if self.confirming.get() {
+                            return text(|| t!("remotes.delete.description")).into_element();
+                        }
+                        view()
+                            .gap_2()
+                            .child(text(|| t!("remotes.edit.name")))
+                            .child(
+                                crate::ui::dialog_input()
+                                    .label(|| t!("remotes.edit.name"))
+                                    .placeholder(|| t!("remotes.add.namePlaceholder"))
+                                    .value(self.name)
+                                    .readonly(self.busy)
+                                    .on_change(move |value: &str| self.name.set(value.to_owned())),
+                            )
+                            .child(text(|| t!("remotes.edit.fetchPlaceholder")))
+                            .child(
+                                crate::ui::dialog_input()
+                                    .label(|| t!("remotes.edit.fetchPlaceholder"))
+                                    .placeholder(|| t!("remotes.add.urlPlaceholder"))
+                                    .value(self.fetch_url)
+                                    .readonly(self.busy)
+                                    .on_change(move |value: &str| {
+                                        self.fetch_url.set(value.to_owned())
+                                    }),
+                            )
+                            .child(self.original.with(Option::is_some).then(|| {
+                                view()
+                                    .gap_1()
+                                    .child(text(|| t!("remotes.edit.pushPlaceholder")))
+                                    .child(
+                                        crate::ui::dialog_input()
+                                            .label(|| t!("remotes.edit.pushPlaceholder"))
+                                            .placeholder(|| t!("remotes.edit.useFetch"))
+                                            .value(self.push_url)
+                                            .readonly(self.busy)
+                                            .on_change(move |value: &str| {
+                                                self.push_url.set(value.to_owned())
+                                            }),
+                                    )
+                            }))
+                            .into_element()
                     }))
                     .child(
                         crate::ui::dialog_actions()
                             .child(
+                                crate::ui::dialog_secondary()
+                                    .child(text(|| t!("common.cancel")))
+                                    .disabled(self.busy)
+                                    .on_press(move || self.close()),
+                            )
+                            .child(dynamic(move || {
+                                if self.confirming.get() {
+                                    return crate::ui::dialog_danger()
+                                        .child(text(|| t!("common.remove")))
+                                        .disabled(self.busy)
+                                        .on_press(move || {
+                                            if let Some(remote) = self.original.get_untracked() {
+                                                self.apply(Edit::Remove(remote), refresh);
+                                            }
+                                        })
+                                        .into_element();
+                                }
                                 crate::ui::dialog_primary()
                                     .child(text(move || {
                                         if self.original.with(Option::is_some) {
-                                            "Save Remote"
+                                            t!("common.save")
                                         } else {
-                                            "Add Remote"
+                                            t!("remotes.actions.add")
                                         }
                                     }))
                                     .disabled(move || {
                                         self.busy.get()
-                                            || self.confirming.get()
                                             || self.name.with(|value| value.trim().is_empty())
                                             || self.fetch_url.with(|value| value.trim().is_empty())
                                     })
-                                    .on_press(move || self.save(refresh)),
-                            )
-                            .child(
-                                crate::ui::dialog_danger()
-                                    .child(text(|| nsh_core::t!("common.remove")))
-                                    .disabled(move || {
-                                        self.busy.get()
-                                            || self.confirming.get()
-                                            || self.original.with(Option::is_none)
-                                    })
-                                    .on_press(move || self.confirming.set(true)),
-                            )
-                            .child(
-                                crate::ui::dialog_secondary()
-                                    .child(text(|| nsh_core::t!("common.close")))
-                                    .disabled(self.busy)
-                                    .on_press(move || self.close()),
-                            ),
-                    )
-                    .child(dynamic(move || {
-                        self.confirming
-                            .get()
-                            .then(|| self.original.get())
-                            .flatten()
-                            .map(|remote| {
-                                let name = remote.name.clone();
-                                crate::ui::confirm(
-                                    format!(
-                                        "Remove remote {name} and its remote-tracking branches?"
-                                    ),
-                                    "Remove Remote",
-                                    true,
-                                    move || self.apply(Edit::Remove(remote.clone()), refresh),
-                                    move || self.confirming.set(false),
-                                )
-                            })
-                    })),
+                                    .on_press(move || self.save(refresh))
+                                    .into_element()
+                            })),
+                    ),
                 490.0,
             ))
     }
@@ -325,7 +404,6 @@ impl Remotes {
             return;
         }
         self.busy.set(true);
-        self.confirming.set(false);
         self.error.set(None);
         let workspace = target.workspace_id.clone();
         let id = target.id.clone();
@@ -353,7 +431,9 @@ impl Remotes {
             match result {
                 Ok(Ok(())) => {
                     self.session.set(None);
-                    self.notice.set(nsh_core::t!("remotes.changed").into());
+                    self.notice.set(t!("remotes.changed").into());
+                    self.loading.set(false);
+                    self.load(target);
                 }
                 Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
                 Err(error) => self.error.set(Some(error.to_string().into())),
@@ -362,10 +442,8 @@ impl Remotes {
     }
 
     fn is_current(self, target: &RepoRef) -> bool {
-        self.repository.with_untracked(|repo| {
-            repo.as_ref()
-                .is_some_and(|repo| repo.id == target.id && repo.path == target.path)
-        })
+        self.repository
+            .with_untracked(|repo| repo.as_ref().is_some_and(|repo| repo == target))
     }
 
     fn close(self) {

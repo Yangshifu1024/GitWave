@@ -24,6 +24,8 @@
     },
     "add": {
       "button": "添加子模块",
+      "withCredentials": "使用凭据添加…",
+      "credentialsDescription": "使用以下凭据从「{{remote}}」添加子模块。",
       "urlPlaceholder": "子模块 URL",
       "pathPlaceholder": "路径，如 libs/util"
     },

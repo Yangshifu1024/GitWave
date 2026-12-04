@@ -87,3 +87,32 @@ pub(crate) fn resource_button() -> ButtonElement {
          focus-visible:border-ring disabled:opacity-50",
     )
 }
+
+pub(crate) fn resource_disclosure(
+    expanded: Signal<bool>,
+    title: impl Fn() -> String + 'static,
+) -> ButtonElement {
+    resource_button()
+        .expanded(move || Some(expanded.get()))
+        .child(dynamic(move || {
+            icon(
+                if expanded.get() {
+                    glyph::CHEVRON
+                } else {
+                    glyph::CHEVRON_RIGHT
+                },
+                11.0,
+            )
+        }))
+        .child(text(title))
+}
+
+pub(crate) fn resource_add(title: impl Fn() -> String + 'static) -> ButtonElement {
+    button()
+        .app_class(
+            "h-6 w-6 shrink-0 items-center justify-center rounded-sm text-chrome-secondary \
+             hover:bg-sidebar-accent focus-visible:border-ring disabled:opacity-40",
+        )
+        .accessibility_label(move || Some(title().into()))
+        .child(text("+"))
+}

@@ -24,6 +24,8 @@
     },
     "add": {
       "button": "Add submodule",
+      "withCredentials": "Add with credentials…",
+      "credentialsDescription": "Use these credentials when adding the submodule from '{{remote}}'.",
       "urlPlaceholder": "Submodule URL",
       "pathPlaceholder": "Path, e.g. libs/util"
     },

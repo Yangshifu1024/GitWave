@@ -15,7 +15,9 @@ use gitwave_core::{
     },
 };
 use nsh_base::{SelectItem, SelectValue};
-use nsh_core::{element::pick_paths, file_dialog::OpenDialog, prelude::*};
+use nsh_core::{element::pick_paths, file_dialog::OpenDialog, prelude::*, t};
+
+use crate::chrome::{self, glyph};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Worktrees {
@@ -25,10 +27,10 @@ pub(crate) struct Worktrees {
     busy: Signal<bool>,
     notice: Signal<SharedString>,
     target: Signal<Option<RepoRef>>,
-    create_only: Signal<bool>,
+    expanded: Signal<bool>,
+    request: Signal<u64>,
     entries: Signal<Vec<WorktreeInfo>>,
-    selected: Signal<Option<SharedString>>,
-    confirm_remove: Signal<Option<WorktreeInfo>>,
+    confirm_remove: Signal<Option<(RepoRef, WorktreeInfo)>>,
     branch: Signal<String>,
     path: Signal<String>,
     picked_parent: Signal<Option<String>>,
@@ -103,9 +105,9 @@ impl Worktrees {
             busy,
             notice,
             target: signal(None),
-            create_only: signal(false),
+            expanded: signal(false),
+            request: signal(0),
             entries: signal(Vec::new()),
-            selected: signal(None),
             confirm_remove: signal(None),
             branch: signal(String::new()),
             path: signal(String::new()),
@@ -118,65 +120,183 @@ impl Worktrees {
         effect(move || {
             let _ = repo.get();
             state.target.set(None);
+            state.expanded.set(false);
+            state
+                .request
+                .update(|request| *request = request.wrapping_add(1));
+            state.entries.set(Vec::new());
+            state.confirm_remove.set(None);
+            state.error.set(None);
         });
         state
     }
 
-    pub(crate) fn button(self) -> impl IntoElement {
-        crate::chrome::resource_button()
-            .child(text(|| nsh_core::t!("repo.worktrees.title")))
-            .disabled(move || self.busy.get() || self.repo.with(Option::is_none))
-            .on_press(move || self.open(false))
-    }
-
-    pub(crate) fn dialog(
+    pub(crate) fn sidebar(
         self,
         on_change: impl Fn() + Clone + 'static,
         on_activate: impl Fn(RepoRef) + Copy + 'static,
     ) -> impl IntoElement {
+        view()
+            .child(
+                chrome::resource_disclosure(self.expanded, || t!("repo.worktrees.title"))
+                    .disabled(move || self.busy.get() || self.repo.with(Option::is_none))
+                    .on_press(move || {
+                        self.expanded.update(|expanded| *expanded = !*expanded);
+                        if self.expanded.get_untracked() {
+                            self.refresh();
+                        }
+                    }),
+            )
+            .child(dynamic(move || {
+                let target = self.repo.get()?;
+                self.expanded.get().then(|| {
+                    view()
+                        .gap_1()
+                        .child(
+                            self.error
+                                .get()
+                                .filter(|_| self.target.with(Option::is_none))
+                                .map(crate::ui::dialog_error),
+                        )
+                        .child(self.entries.with(Vec::is_empty).then(|| {
+                            text(|| t!("repo.worktrees.empty"))
+                                .app_class("px-2 text-[11px] italic text-muted-foreground")
+                        }))
+                        .children(
+                            self.entries
+                                .get()
+                                .into_iter()
+                                .map(|entry| self.row(target.clone(), entry, on_activate)),
+                        )
+                })
+            }))
+            .child(dynamic(move || {
+                self.confirm_remove.get().map(|(_, entry)| {
+                    let complete = on_change.clone();
+                    let label = || t!("repo.worktrees.removeTitle");
+                    let close = move || self.confirm_remove.set(None);
+                    crate::ui::dialog()
+                        .label(label)
+                        .on_cancel(close)
+                        .child(crate::ui::dialog_body(
+                            view()
+                                .p_4()
+                                .gap_3()
+                                .child(crate::ui::dialog_heading(label, close))
+                                .child(text(t!("repo.worktrees.removeConfirm", path = entry.path)))
+                                .child(
+                                    crate::ui::dialog_actions()
+                                        .child(
+                                            crate::ui::dialog_secondary()
+                                                .child(text(|| t!("common.cancel")))
+                                                .disabled(self.busy)
+                                                .on_press(close),
+                                        )
+                                        .child(
+                                            crate::ui::dialog_danger()
+                                                .child(text(label))
+                                                .disabled(self.busy)
+                                                .on_press(move || self.remove(complete.clone())),
+                                        ),
+                                ),
+                            460.0,
+                        ))
+                })
+            }))
+    }
+
+    fn row(
+        self,
+        target: RepoRef,
+        entry: WorktreeInfo,
+        on_activate: impl Fn(RepoRef) + Copy + 'static,
+    ) -> impl IntoElement {
+        let heading = match &entry.branch {
+            Some(branch) if !branch.is_empty() => format!("{} · {branch}", entry.name),
+            _ => entry.name.clone(),
+        };
+        let switch = entry.clone();
+        let switch_target = target.clone();
+        let is_main = entry.is_main;
+        let path = entry.path.clone();
+        view()
+            .min_w(px(0.0))
+            .flex_row()
+            .items_center()
+            .gap_1()
+            .app_class("px-2 py-1")
+            .child(chrome::icon(glyph::FOLDER, 12.0))
+            .child(
+                view()
+                    .min_w(px(0.0))
+                    .flex_1()
+                    .child(text(heading).truncate().app_class("text-[12px]"))
+                    .child(
+                        text(path)
+                            .truncate()
+                            .app_class("text-[10px] text-muted-foreground"),
+                    ),
+            )
+            .child(is_main.then(|| {
+                text(|| t!("repo.worktrees.main")).app_class("shrink-0 text-[10px] text-primary")
+            }))
+            .child((!is_main).then(|| {
+                view()
+                    .flex_row()
+                    .gap_1()
+                    .child(
+                        chrome::panel_action()
+                            .child(chrome::icon(glyph::OPEN_FOLDER, 12.0))
+                            .accessibility_label(|| Some(t!("repo.worktrees.switchTitle").into()))
+                            .disabled(self.busy)
+                            .on_press(move || {
+                                if self.is_current(&switch_target) {
+                                    self.activate(switch.clone(), on_activate);
+                                }
+                            }),
+                    )
+                    .child(
+                        chrome::panel_action()
+                            .child(chrome::icon(glyph::CLOSE, 12.0).app_class("text-destructive"))
+                            .accessibility_label(|| Some(t!("repo.worktrees.removeTitle").into()))
+                            .disabled(self.busy)
+                            .on_press(move || {
+                                if self.is_current(&target) {
+                                    self.confirm_remove
+                                        .set(Some((target.clone(), entry.clone())));
+                                }
+                            }),
+                    )
+            }))
+    }
+
+    pub(crate) fn dialog(self, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
         dynamic(move || {
             self.target
                 .with(Option::is_some)
-                .then(|| self.editor(on_change.clone(), on_activate))
+                .then(|| self.editor(on_change.clone()))
         })
     }
 
-    pub(crate) fn open(self, create_only: bool) {
+    pub(crate) fn open(self, new_branch: bool) {
         let Some(repo) = self.repo.get_untracked() else {
             return;
         };
         if self.busy.get_untracked() || self.browsing.get_untracked() {
             return;
         }
-        self.entries.set(Vec::new());
-        self.selected.set(None);
-        self.confirm_remove.set(None);
         self.branch.set(String::new());
         self.path.set(String::new());
         self.picked_parent.set(None);
         self.start.set(String::new());
-        self.new_branch.set(create_only);
-        self.create_only.set(create_only);
+        self.new_branch.set(new_branch);
         self.error.set(None);
         self.target.set(Some(repo));
-        if !create_only {
-            self.run(None, || {});
-        }
     }
 
-    fn editor(
-        self,
-        on_change: impl Fn() + Clone + 'static,
-        on_activate: impl Fn(RepoRef) + Copy + 'static,
-    ) -> impl IntoElement {
+    fn editor(self, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
         let after_create = on_change.clone();
-        let title = move || {
-            if self.create_only.get() {
-                nsh_core::t!("menu.repository.worktreeNew.text")
-            } else {
-                nsh_core::t!("repo.worktrees.title")
-            }
-        };
+        let title = || t!("menu.repository.worktreeNew.text");
         crate::ui::dialog()
             .label(title)
             .on_cancel(move || self.close())
@@ -187,10 +307,6 @@ impl Worktrees {
                     .child(crate::ui::dialog_heading(title, move || self.close()))
                     .child(dynamic(move || {
                         self.error.get().map(crate::ui::dialog_error)
-                    }))
-                    .child(dynamic(move || {
-                        (!self.create_only.get())
-                            .then(|| self.management(on_change.clone(), on_activate))
                     }))
                     .child(
                         view()
@@ -224,47 +340,38 @@ impl Worktrees {
                             .readonly(self.busy)
                             .on_change(move |value: &str| self.branch.set(value.to_owned())),
                     )
-                    .child(dynamic(move || {
-                        (!self.create_only.get()).then(|| {
-                            crate::ui::dialog_select(
-                                || nsh_core::t!("repo.worktrees.branchSource"),
-                                move || {
-                                    Some(if self.new_branch.get() {
-                                        nsh_core::t!("repo.worktrees.newBranch").into()
-                                    } else {
-                                        nsh_core::t!("repo.worktrees.existingBranch").into()
-                                    })
-                                },
-                            )
-                            .items(|| {
-                                vec![
-                                    SelectItem::new(
-                                        "existing",
-                                        nsh_core::t!("repo.worktrees.existingBranch"),
-                                    ),
-                                    SelectItem::new(
-                                        "new",
-                                        nsh_core::t!("repo.worktrees.newBranch"),
-                                    ),
-                                ]
-                            })
-                            .value(move || {
-                                SelectValue::from(Some(SharedString::from(
-                                    if self.new_branch.get() {
-                                        "new"
-                                    } else {
-                                        "existing"
-                                    },
-                                )))
-                            })
-                            .disabled(self.busy)
-                            .on_change(
-                                move |value: &Option<SharedString>| {
-                                    self.new_branch.set(value.as_deref() == Some("new"))
-                                },
-                            )
+                    .child(
+                        crate::ui::dialog_select(
+                            || nsh_core::t!("repo.worktrees.branchSource"),
+                            move || {
+                                Some(if self.new_branch.get() {
+                                    nsh_core::t!("repo.worktrees.newBranch").into()
+                                } else {
+                                    nsh_core::t!("repo.worktrees.existingBranch").into()
+                                })
+                            },
+                        )
+                        .items(|| {
+                            vec![
+                                SelectItem::new(
+                                    "existing",
+                                    nsh_core::t!("repo.worktrees.existingBranch"),
+                                ),
+                                SelectItem::new("new", nsh_core::t!("repo.worktrees.newBranch")),
+                            ]
                         })
-                    }))
+                        .value(move || {
+                            SelectValue::from(Some(SharedString::from(if self.new_branch.get() {
+                                "new"
+                            } else {
+                                "existing"
+                            })))
+                        })
+                        .disabled(self.busy)
+                        .on_change(move |value: &Option<SharedString>| {
+                            self.new_branch.set(value.as_deref() == Some("new"))
+                        }),
+                    )
                     .child(dynamic(move || {
                         self.new_branch.get().then(|| {
                             crate::ui::dialog_input()
@@ -301,82 +408,6 @@ impl Worktrees {
             ))
     }
 
-    fn management(
-        self,
-        on_change: impl Fn() + Clone + 'static,
-        on_activate: impl Fn(RepoRef) + Copy + 'static,
-    ) -> impl IntoElement {
-        view()
-            .gap_2()
-            .child(
-                crate::ui::dialog_select(
-                    || nsh_core::t!("repo.worktrees.select"),
-                    move || self.selection().map(|tree| tree.path.into()),
-                )
-                .items(move || {
-                    self.entries.with(|entries| {
-                        entries
-                            .iter()
-                            .map(|tree| {
-                                let branch = tree.branch.as_deref().unwrap_or("detached HEAD");
-                                SelectItem::new(
-                                    tree.path.clone(),
-                                    format!("{} · {branch}", tree.path),
-                                )
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                })
-                .value(move || SelectValue::from(self.selected.get()))
-                .disabled(move || self.busy.get() || self.entries.with(Vec::is_empty))
-                .on_change(move |value: &Option<SharedString>| {
-                    self.confirm_remove.set(None);
-                    self.selected.set(value.clone())
-                }),
-            )
-            .child(
-                crate::ui::dialog_secondary()
-                    .child(text(|| nsh_core::t!("repo.worktrees.switch")))
-                    .accessibility_label(|| Some(nsh_core::t!("repo.worktrees.switchTitle").into()))
-                    .disabled(move || {
-                        self.busy.get()
-                            || self.browsing.get()
-                            || self.selected.with(Option::is_none)
-                    })
-                    .on_press(move || self.activate(on_activate)),
-            )
-            .child(
-                crate::ui::dialog_danger()
-                    .child(text(|| nsh_core::t!("repo.worktrees.removeTitle")))
-                    .disabled(move || {
-                        self.busy.get() || self.selection().is_none_or(|tree| tree.is_main)
-                    })
-                    .on_press(move || self.confirm_remove.set(self.selection())),
-            )
-            .child(dynamic(move || {
-                self.confirm_remove.get().map(|entry| {
-                    let complete = on_change.clone();
-                    crate::ui::confirm(
-                        nsh_core::t!("repo.worktrees.removeConfirm", path = entry.path),
-                        || nsh_core::t!("repo.worktrees.removeTitle"),
-                        true,
-                        move || self.remove(complete.clone()),
-                        move || self.confirm_remove.set(None),
-                    )
-                })
-            }))
-    }
-
-    fn selection(self) -> Option<WorktreeInfo> {
-        let name = self.selected.get()?;
-        self.entries.with(|entries| {
-            entries
-                .iter()
-                .find(|tree| tree.path == name.as_ref())
-                .cloned()
-        })
-    }
-
     fn close(self) {
         if !self.busy.get_untracked() && !self.browsing.get_untracked() {
             self.target.set(None);
@@ -393,12 +424,12 @@ impl Worktrees {
             && !branch.is_empty()
         {
             self.run(
-                Some(Write::Add {
+                Write::Add {
                     path,
                     branch,
                     start: (!start.is_empty()).then_some(start),
                     new_branch: self.new_branch.get_untracked(),
-                }),
+                },
                 on_change,
             );
         }
@@ -456,12 +487,8 @@ impl Worktrees {
         });
     }
 
-    fn activate(self, on_activate: impl Fn(RepoRef) + 'static) {
-        let Some(((repo, context), selected)) = self
-            .target
-            .get_untracked()
-            .zip(self.context.get_untracked())
-            .zip(untracked(|| self.selection()))
+    fn activate(self, selected: WorktreeInfo, on_activate: impl Fn(RepoRef) + 'static) {
+        let Some((repo, context)) = self.repo.get_untracked().zip(self.context.get_untracked())
         else {
             return;
         };
@@ -492,22 +519,20 @@ impl Worktrees {
     }
 
     fn remove(self, on_change: impl Fn() + 'static) {
-        let Some(entry) = self.confirm_remove.get_untracked() else {
+        let Some((target, entry)) = self.confirm_remove.get_untracked() else {
             return;
         };
-        if self.busy.get_untracked() || entry.is_main {
+        if self.busy.get_untracked() || entry.is_main || !self.is_current(&target) {
             return;
         }
         self.confirm_remove.set(None);
-        self.run(Some(Write::Remove(entry)), on_change);
+        self.run(Write::Remove(entry), on_change);
     }
 
-    fn run(self, write: Option<Write>, on_change: impl Fn() + 'static) {
-        let Some((repo, context)) = self
-            .target
-            .get_untracked()
-            .zip(self.context.get_untracked())
-        else {
+    fn run(self, write: Write, on_change: impl Fn() + 'static) {
+        let creating = matches!(&write, Write::Add { .. });
+        let target = if creating { self.target } else { self.repo };
+        let Some((repo, context)) = target.get_untracked().zip(self.context.get_untracked()) else {
             return;
         };
         if self.busy.get_untracked() || !self.is_current(&repo) {
@@ -517,37 +542,21 @@ impl Worktrees {
         self.error.set(None);
         let target = repo.clone();
         crate::ui::spawn_for(self.owner, async move {
-            let result = blocking(move || -> Result<_> {
-                let message = write
-                    .map(|write| write.run(&context, &target))
-                    .transpose()?;
-                let entries = list_worktrees_in_repo(&context, &target.workspace_id, &target.id);
-                Ok((message, entries))
-            })
-            .await;
+            let result = blocking(move || write.run(&context, &target)).await;
             self.busy.set(false);
             if !self.is_current(&repo) {
                 return;
             }
             match result {
-                Ok(Ok((message, entries))) => {
-                    if let Some(message) = message {
-                        self.notice.set(message.into());
-                        if self.create_only.get_untracked() {
-                            self.close();
-                            on_change();
-                            return;
-                        }
-                        on_change();
+                Ok(Ok(message)) => {
+                    self.notice.set(message.into());
+                    if creating {
+                        self.close();
                     }
-                    match entries {
-                        Ok(entries) => {
-                            self.entries.set(entries);
-                            self.selected.set(None);
-                            self.confirm_remove.set(None);
-                        }
-                        Err(error) => self.error.set(Some(error.to_string().into())),
+                    if self.expanded.get_untracked() {
+                        self.refresh();
                     }
+                    on_change();
                 }
                 Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
                 Err(error) => self.error.set(Some(error.to_string().into())),
@@ -555,11 +564,32 @@ impl Worktrees {
         });
     }
 
+    fn refresh(self) {
+        let Some((repo, context)) = self.repo.get_untracked().zip(self.context.get_untracked())
+        else {
+            return;
+        };
+        let request = self.request.get_untracked().wrapping_add(1);
+        self.request.set(request);
+        let target = repo.clone();
+        crate::ui::spawn_for(self.owner, async move {
+            let result = blocking(move || {
+                list_worktrees_in_repo(&context, &target.workspace_id, &target.id)
+            })
+            .await;
+            if self.request.get_untracked() != request || !self.is_current(&repo) {
+                return;
+            }
+            match result {
+                Ok(Ok(entries)) => self.entries.set(entries),
+                Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
+                Err(error) => self.error.set(Some(error.to_string().into())),
+            }
+        });
+    }
+
     fn is_current(self, target: &RepoRef) -> bool {
-        self.target
+        self.repo
             .with_untracked(|repo| repo.as_ref() == Some(target))
-            && self
-                .repo
-                .with_untracked(|repo| repo.as_ref() == Some(target))
     }
 }

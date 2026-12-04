@@ -3,6 +3,8 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+use std::collections::HashMap;
+
 use gitwave_core::{
     application::{
         AppContext,
@@ -13,17 +15,19 @@ use gitwave_core::{
         branch::{BranchInfo, BranchKind},
         error::{AppError, Result},
         error_codes::git::{FETCH_AUTH_FAILED, PUSH_AUTH_FAILED},
-        workspace::RepoRef,
+        working_copy::WorkingCopy,
+        workspace::{RepoRef, RepoStatus},
     },
     infrastructure::git::{
         credentials::InlineAuth,
+        history::list_branches,
         remote::{
-            ConfirmedPush, PullOptions, PushRequest, list_remotes, prepare_branch_push_destination,
-            push_tip_tags,
+            ConfirmedPush, PullOptions, PushDestination, PushRequest, PushTag, list_remotes,
+            prepare_branch_push_destination, push_tip_tags,
         },
     },
 };
-use nsh_base::{SelectItem, SelectValue, button};
+use nsh_base::{SelectItem, SelectValue};
 use nsh_core::prelude::*;
 
 use crate::{
@@ -37,11 +41,13 @@ pub(crate) struct Sync {
     confirmations: crate::confirmation::Confirmations,
     pub context: Signal<Option<AppContext>>,
     pub repository: Signal<Option<RepoRef>>,
+    working_copy: Signal<Option<WorkingCopy>>,
     pub busy: Signal<bool>,
     pub notice: Signal<SharedString>,
     log: OperationLog,
     running: Signal<Option<RunningSync>>,
     options: Signal<Option<SyncDialog>>,
+    options_error: Signal<Option<SharedString>>,
     draft: Signal<SyncOptions>,
     auth_prompt: Signal<Option<AuthPrompt>>,
     auth_fields: Signal<AuthFields>,
@@ -50,6 +56,7 @@ pub(crate) struct Sync {
 #[derive(Clone)]
 struct RunningSync {
     repo: RepoRef,
+    action: Action,
     cancel: Arc<AtomicBool>,
     timed_out: bool,
 }
@@ -77,17 +84,24 @@ impl Action {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 struct SyncDialog {
     action: Action,
     repo: RepoRef,
     remotes: Vec<String>,
-    source: Option<BranchInfo>,
+    selected_remote: String,
+    upstream_remote: Option<String>,
+    upstream_branch: Option<String>,
+    remote_branches: Vec<String>,
+    branch: String,
+    tip: String,
+    tags: Vec<PushTag>,
+    destinations: HashMap<String, Result<PushDestination>>,
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
 struct SyncOptions {
-    remote: Option<String>,
+    remote: String,
     pull_branch: String,
     rebase: bool,
     stash: bool,
@@ -125,20 +139,20 @@ enum Request {
     },
 }
 
-impl Request {
-    fn prepare(
+impl SyncDialog {
+    fn load(
         context: &AppContext,
-        selected: &RepoRef,
+        selected: RepoRef,
         action: Action,
-        options: SyncOptions,
         source: Option<BranchInfo>,
-    ) -> Result<Self> {
-        if matches!(action, Action::Fetch) {
-            return Ok(Self::Fetch(options.remote));
-        }
+    ) -> Result<Option<Self>> {
         let repo = context.open_repo(&selected.path)?;
-        let (branch, push_tip) = if let Some(source) = source {
-            (source.name, Some(source.last_commit_sha))
+        let remotes = list_remotes(&repo)?;
+        if remotes.is_empty() {
+            return Ok(None);
+        }
+        let (branch, tip) = if let Some(source) = source {
+            (source.name, source.last_commit_sha)
         } else {
             let head = repo.head()?;
             if !head.is_branch() {
@@ -147,127 +161,163 @@ impl Request {
                     "Check out a local branch first.",
                 ));
             }
-            let tip = (action == Action::Push)
-                .then(|| head.peel_to_commit().map(|tip| tip.id().to_string()))
-                .transpose()?;
-            (head.shorthand()?.to_owned(), tip)
+            (
+                head.shorthand()?.to_owned(),
+                head.peel_to_commit()?.id().to_string(),
+            )
         };
-        let configuration = repo.config()?;
-        let configured = configuration
-            .get_string(&format!("branch.{branch}.remote"))
-            .ok();
-        let remotes = list_remotes(&repo)?;
-        let push_remote = matches!(action, Action::Push)
+        let config = repo.config()?;
+        let upstream_remote = config.get_string(&format!("branch.{branch}.remote")).ok();
+        let upstream_branch = config
+            .get_string(&format!("branch.{branch}.merge"))
+            .ok()
+            .and_then(|name| name.strip_prefix("refs/heads/").map(str::to_owned));
+        let push_remote = (action == Action::Push)
             .then(|| {
-                configuration
+                config
                     .get_string(&format!("branch.{branch}.pushRemote"))
-                    .or_else(|_| configuration.get_string("remote.pushDefault"))
+                    .or_else(|_| config.get_string("remote.pushDefault"))
                     .ok()
             })
             .flatten();
-        let explicitly_configured = push_remote.or_else(|| configured.clone());
-        let remote = options
-            .remote
-            .or(explicitly_configured)
-            .or_else(|| {
-                remotes
-                    .iter()
-                    .find(|name| name.as_str() == "origin")
-                    .cloned()
-            })
-            .or_else(|| (remotes.len() == 1).then(|| remotes[0].clone()))
+        let selected_remote = push_remote
+            .as_ref()
+            .or(upstream_remote.as_ref())
             .filter(|name| remotes.contains(name))
-            .ok_or_else(|| {
-                AppError::protocol(
-                    "git.sync.remote_required",
-                    "Set a remote for this branch before syncing.",
-                )
-            })?;
-        match action {
-            Action::Fetch | Action::DeleteRemote => unreachable!(),
-            Action::Pull => {
-                let requested = options.pull_branch.trim();
-                let source = if requested.is_empty() {
-                    configuration
-                        .get_string(&format!("branch.{branch}.merge"))
-                        .ok()
-                        .and_then(|reference| {
-                            reference.strip_prefix("refs/heads/").map(str::to_owned)
-                        })
-                        .filter(|_| configured.as_deref() == Some(&remote))
-                        .unwrap_or_else(|| branch.clone())
-                } else {
-                    requested.to_owned()
-                };
-                Ok(Self::Pull {
-                    remote,
-                    options: PullOptions {
-                        branch: Some(source),
-                        expected_destination: Some(branch),
-                        rebase: options.rebase,
-                        stash: options.stash,
-                    },
+            .or_else(|| remotes.iter().find(|name| *name == "origin"))
+            .unwrap_or(&remotes[0])
+            .clone();
+        let remote_branches = if action == Action::Pull {
+            list_branches(&repo)?
+                .into_iter()
+                .filter(|branch| branch.kind == BranchKind::Remote)
+                .map(|branch| branch.name)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let (tags, destinations) = if action == Action::Push {
+            let tags = push_tip_tags(&repo, &tip)?;
+            let destinations = remotes
+                .iter()
+                .map(|remote| {
+                    (
+                        remote.clone(),
+                        prepare_branch_push_destination(&repo, remote, &branch, &tip),
+                    )
                 })
+                .collect();
+            (tags, destinations)
+        } else {
+            (Vec::new(), HashMap::new())
+        };
+        Ok(Some(Self {
+            action,
+            repo: selected,
+            remotes,
+            selected_remote,
+            upstream_remote,
+            upstream_branch,
+            remote_branches,
+            branch,
+            tip,
+            tags,
+            destinations,
+        }))
+    }
+
+    fn default_pull_branch(&self, remote: &str) -> String {
+        self.upstream_branch
+            .as_ref()
+            .filter(|_| self.upstream_remote.as_deref() == Some(remote))
+            .unwrap_or(&self.branch)
+            .clone()
+    }
+
+    fn pull_branches(&self, remote: &str) -> Vec<SelectItem> {
+        let prefix = format!("{remote}/");
+        let preferred = self.default_pull_branch(remote);
+        let mut branches = vec![SelectItem::new(
+            preferred.clone(),
+            format!("{remote}/{preferred}"),
+        )];
+        for name in &self.remote_branches {
+            let Some(branch) = name.strip_prefix(&prefix) else {
+                continue;
+            };
+            if branch != preferred
+                && !self.remotes.iter().any(|candidate| {
+                    candidate.len() > remote.len()
+                        && name
+                            .strip_prefix(candidate)
+                            .is_some_and(|suffix| suffix.starts_with('/'))
+                })
+            {
+                branches.push(SelectItem::new(branch.to_owned(), name.clone()));
             }
+        }
+        branches
+    }
+
+    fn prepare(&self, options: SyncOptions) -> Result<Request> {
+        let remote = options.remote;
+        match self.action {
+            Action::Pull => Ok(Request::Pull {
+                remote,
+                options: PullOptions {
+                    branch: Some(options.pull_branch),
+                    expected_destination: Some(self.branch.clone()),
+                    rebase: options.rebase,
+                    stash: options.stash,
+                },
+            }),
             Action::Push => {
-                let tip = push_tip.expect("push has a source tip");
-                let destination = prepare_branch_push_destination(&repo, &remote, &branch, &tip)?;
+                let destination = self
+                    .destinations
+                    .get(&remote)
+                    .ok_or_else(|| {
+                        AppError::protocol(
+                            "git.sync.remote_required",
+                            "Set a remote for this branch before syncing.",
+                        )
+                    })?
+                    .clone()?;
                 let tags = if options.tags {
-                    push_tip_tags(&repo, &tip)?
+                    self.tags.clone()
                 } else {
                     Vec::new()
                 };
-                Ok(Self::Push {
+                Ok(Request::Push {
                     remote,
                     options: Box::new(PushRequest {
-                        branch: Some(branch),
+                        branch: Some(self.branch.clone()),
                         tags: options.tags,
                         force: options.force,
-                        confirmed: Some(ConfirmedPush { tip, tags }),
+                        confirmed: Some(ConfirmedPush {
+                            tip: self.tip.clone(),
+                            tags,
+                        }),
                         destination: Some(destination),
                     }),
                 })
             }
+            Action::Fetch | Action::DeleteRemote => unreachable!(),
         }
     }
+}
 
-    fn confirm(&self) -> Option<String> {
-        match self {
-            Self::Fetch(_) | Self::DeleteRemote(_) => None,
-            Self::Pull { remote, options } => Some(format!(
-                "{} {} from {remote}/{}.{}",
-                if options.rebase {
-                    "Rebase"
-                } else {
-                    "Fast-forward"
-                },
-                options.expected_destination.as_deref().unwrap_or_default(),
+impl Request {
+    fn force_confirmation(&self) -> Option<String> {
+        let Self::Push { remote, options } = self else {
+            return None;
+        };
+        options.force.then(|| {
+            format!(
+                "{remote}/{}\n{}",
                 options.branch.as_deref().unwrap_or_default(),
-                if options.stash {
-                    " Local changes will be stashed and reapplied."
-                } else {
-                    ""
-                },
-            )),
-            Self::Push { remote, options } => {
-                let branch = options.branch.as_deref().unwrap_or_default();
-                let tags = options
-                    .confirmed
-                    .iter()
-                    .flat_map(|confirmed| &confirmed.tags)
-                    .map(|tag| tag.name.as_str())
-                    .collect::<Vec<_>>();
-                let mut description = format!("Push {branch} to {remote}/{branch}.");
-                if !tags.is_empty() {
-                    description.push_str(&format!(" Include tags: {}.", tags.join(", ")));
-                }
-                if options.force {
-                    description.push(' ');
-                    description.push_str(&nsh_core::t!("commits.sync.forcePushWarning"));
-                }
-                Some(description)
-            }
-        }
+                nsh_core::t!("commits.sync.forcePushWarning"),
+            )
+        })
     }
 
     fn run(
@@ -345,17 +395,20 @@ impl Sync {
         notice: Signal<SharedString>,
         log: OperationLog,
         confirmations: crate::confirmation::Confirmations,
+        working_copy: Signal<Option<WorkingCopy>>,
     ) -> Self {
         let state = Self {
             owner: Owner::current(),
             confirmations,
             context,
             repository,
+            working_copy,
             busy,
             notice,
             log,
             running: signal_with(None, SignalEquals::Never),
-            options: signal(None),
+            options: signal_with(None, SignalEquals::Never),
+            options_error: signal(None),
             draft: signal(SyncOptions::default()),
             auth_prompt: signal_with(None, SignalEquals::Never),
             auth_fields: signal(AuthFields::default()),
@@ -375,22 +428,35 @@ impl Sync {
             .border_1()
             .border_color(move || nsh_base::theme().border)
             .rounded(px(6.0));
-        let after_auth = on_change.clone();
         for (action, symbol) in [
             (Action::Fetch, glyph::FETCH),
             (Action::Pull, glyph::ARROW_DOWN),
             (Action::Push, glyph::ARROW_UP),
         ] {
+            let update = on_change.clone();
             controls = controls.child(
                 title_action()
-                    .w(px(76.0))
+                    .w(px(if action == Action::Fetch { 76.0 } else { 96.0 }))
                     .justify_center()
-                    .disabled(move || self.busy.get() || self.repository.with(Option::is_none))
+                    .disabled(move || !self.can_start(action))
                     .child(icon(symbol, 14.0))
                     .child(text(move || action.label()))
-                    .on_press(move || self.configure(action)),
+                    .child(dynamic(move || {
+                        self.count(action).filter(|count| *count > 0).map(|count| {
+                            text(count.to_string())
+                                .app_class("rounded-sm bg-accent px-1 text-[10px]")
+                        })
+                    }))
+                    .on_press(move || {
+                        if action == Action::Fetch {
+                            self.fetch_selected(update.clone());
+                        } else {
+                            self.configure(action);
+                        }
+                    }),
             );
         }
+        let after_auth = on_change.clone();
         controls
             .child(dynamic(move || {
                 self.options
@@ -402,35 +468,87 @@ impl Sync {
                     .get()
                     .map(|prompt| self.auth_dialog(prompt, after_auth.clone()))
             }))
-            .child(dynamic(move || {
-                let selected = self.repository.get();
-                self.running
-                    .with(|running| {
-                        running.as_ref().is_some_and(|running| {
-                            !running.timed_out
-                                && selected
-                                    .as_ref()
-                                    .is_some_and(|repo| same_repo(repo, &running.repo))
-                        })
-                    })
-                    .then(|| {
-                        button()
+    }
+
+    pub(crate) fn progress_controls(self) -> impl IntoElement {
+        dynamic(move || {
+            self.running.get().map(|running| {
+                let action = running.action;
+                let cancellable = !running.timed_out && !running.cancel.load(Ordering::Acquire);
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        nsh_base::progress()
+                            .indeterminate(true)
+                            .accessibility_label(move || {
+                                Some(
+                                    nsh_core::t!("status.sync.running", operation = action.label())
+                                        .into(),
+                                )
+                            })
+                            .track_class("h-1 w-14 rounded-full bg-accent")
+                            .indicator_class("h-1 w-1/2 animate-pulse rounded-full bg-primary"),
+                    )
+                    .child(cancellable.then(|| {
+                        crate::chrome::title_action()
                             .child(text(|| nsh_core::t!("common.cancel")))
                             .on_press(move || {
                                 if let Some(running) = self.running.get_untracked()
-                                    && self.is_current(&running.repo)
+                                    && !running.timed_out
+                                    && !running.cancel.swap(true, Ordering::AcqRel)
                                 {
-                                    running.cancel.store(true, Ordering::Release);
+                                    self.running.set(Some(running));
                                     self.notice
                                         .set(nsh_core::t!("status.sync.cancelling").into());
                                 }
                             })
-                    })
-            }))
+                    }))
+            })
+        })
+    }
+
+    fn can_start(self, action: Action) -> bool {
+        !self.busy.get()
+            && self.repository.with(|repo| {
+                repo.as_ref().is_some_and(|repo| {
+                    repo.status == RepoStatus::Active
+                        && (action == Action::Fetch
+                            || self.working_copy.with(|copy| {
+                                copy.as_ref().is_some_and(|copy| {
+                                    copy.repo_id == repo.id
+                                        && copy.branch != "(detached)"
+                                        && !copy.sha.is_empty()
+                                })
+                            }))
+                })
+            })
+    }
+
+    fn count(self, action: Action) -> Option<u32> {
+        if action == Action::Fetch {
+            return None;
+        }
+        self.repository.with(|repo| {
+            self.working_copy.with(|copy| {
+                let copy = copy.as_ref().filter(|copy| {
+                    repo.as_ref().is_some_and(|repo| repo.id == copy.repo_id)
+                        && copy.branch != "(detached)"
+                })?;
+                Some(if action == Action::Pull {
+                    copy.behind
+                } else {
+                    copy.ahead
+                })
+            })
+        })
     }
 
     pub(crate) fn configure(self, action: Action) {
-        self.configure_source(action, None);
+        if matches!(action, Action::Pull | Action::Push) && self.can_start(action) {
+            self.configure_source(action, None);
+        }
     }
 
     pub(crate) fn push_branch(self, branch: BranchInfo) {
@@ -454,24 +572,26 @@ impl Sync {
             return;
         }
         self.busy.set(true);
-        let path = repo.path.clone();
+        let target = repo.clone();
         crate::ui::spawn_for(self.owner, async move {
-            let remotes = blocking(move || list_remotes(&context.open_repo(&path)?)).await;
+            let options =
+                blocking(move || SyncDialog::load(&context, target, action, source)).await;
             self.busy.set(false);
             if !self.is_current(&repo) {
                 return;
             }
-            match remotes {
-                Ok(Ok(remotes)) if !remotes.is_empty() => {
-                    self.draft.set(SyncOptions::default());
-                    self.options.set(Some(SyncDialog {
-                        action,
-                        repo,
-                        remotes,
-                        source,
-                    }));
+            match options {
+                Ok(Ok(Some(settings))) => {
+                    let remote = settings.selected_remote.clone();
+                    self.draft.set(SyncOptions {
+                        pull_branch: settings.default_pull_branch(&remote),
+                        remote,
+                        ..SyncOptions::default()
+                    });
+                    self.options_error.set(None);
+                    self.options.set(Some(settings));
                 }
-                Ok(Ok(_)) => self.notice.set(nsh_core::t!("remotes.empty").into()),
+                Ok(Ok(None)) => self.notice.set(nsh_core::t!("remotes.empty").into()),
                 Ok(Err(error)) => self.notice.set(error.to_string().into()),
                 Err(error) => self.notice.set(error.to_string().into()),
             }
@@ -479,6 +599,18 @@ impl Sync {
     }
 
     pub(crate) fn refresh_selected(self, on_change: impl Fn() + 'static) {
+        self.fetch_selected(on_change);
+    }
+
+    pub(crate) fn fetch_selected(self, on_change: impl Fn() + 'static) {
+        self.fetch(None, on_change);
+    }
+
+    pub(crate) fn fetch_remote(self, name: String, on_change: impl Fn() + 'static) {
+        self.fetch(Some(name), on_change);
+    }
+
+    fn fetch(self, remote: Option<String>, on_change: impl Fn() + 'static) {
         let Some((context, repo)) = self
             .context
             .get_untracked()
@@ -486,24 +618,25 @@ impl Sync {
         else {
             return;
         };
-        if self.busy.get_untracked()
+        if repo.status != RepoStatus::Active
+            || self.busy.get_untracked()
             || self.options.with_untracked(Option::is_some)
             || self.auth_prompt.with_untracked(Option::is_some)
         {
             return;
         }
         self.busy.set(true);
-        crate::ui::spawn_for(self.owner, async move {
+        crate::ui::spawn_for(
+            self.owner,
             self.execute(
                 context,
                 repo,
                 Action::Fetch,
-                Request::Fetch(None),
+                Request::Fetch(remote),
                 None,
                 on_change,
-            )
-            .await;
-        });
+            ),
+        );
     }
 
     pub(crate) fn delete_remote(self, branch: BranchInfo, on_change: impl Fn() + 'static) {
@@ -594,38 +727,35 @@ impl Sync {
 
         let action = settings.action;
         let close = move || self.options.set(None);
-        let automatic = move || match action {
-            Action::Fetch => t!("commits.sync.allRemotes"),
-            _ => t!("commits.sync.branchConfiguration"),
-        };
-        let remotes = settings.remotes;
-        let remote = ui::dialog_select(automatic, move || {
-            self.draft
-                .with(|draft| draft.remote.clone().map(Into::into))
-        })
-        .accessibility_label(|| Some(t!("commits.sync.remote").into()))
-        .items(move || {
-            std::iter::once(SelectItem::new("", automatic()))
-                .chain(
-                    remotes
-                        .iter()
-                        .map(|name| SelectItem::new(name.clone(), name.clone())),
-                )
-                .collect::<Vec<_>>()
-        })
+        let choice = settings.clone();
+        let remote = ui::dialog_select(
+            || t!("commits.sync.remote"),
+            move || Some(self.draft.with(|draft| draft.remote.clone().into())),
+        )
+        .items(
+            settings
+                .remotes
+                .iter()
+                .map(|remote| SelectItem::new(remote.clone(), remote.clone()))
+                .collect::<Vec<_>>(),
+        )
         .value(move || {
-            SelectValue::from(Some(SharedString::from(
+            SelectValue::from(Some(
                 self.draft
-                    .with(|draft| draft.remote.clone().unwrap_or_default()),
-            )))
+                    .with(|draft| SharedString::from(draft.remote.clone())),
+            ))
         })
         .on_change(move |value: &Option<SharedString>| {
-            self.draft.update(|options| {
-                options.remote = value
-                    .as_ref()
-                    .filter(|remote| !remote.is_empty())
-                    .map(ToString::to_string);
-            });
+            if let Some(remote) = value
+                .as_ref()
+                .filter(|name| choice.remotes.iter().any(|remote| remote == name.as_ref()))
+            {
+                self.options_error.set(None);
+                self.draft.update(|draft| {
+                    draft.remote = remote.to_string();
+                    draft.pull_branch = choice.default_pull_branch(remote);
+                });
+            }
         });
         let group = || {
             view()
@@ -633,53 +763,96 @@ impl Sync {
                 .p_3()
                 .app_class("rounded-[10px] bg-background")
         };
-        let mut fields =
-            group()
-                .child(settings.source.map(|branch| {
-                    ui::dialog_field(|| t!("commits.sync.branch"), text(branch.name))
-                }))
-                .child(ui::dialog_field(|| t!("commits.sync.remote"), remote));
-        let options = match action {
-            Action::Pull => {
-                fields = fields.child(ui::dialog_field(
-                    || t!("commits.sync.branch"),
-                    ui::dialog_input()
-                        .label(|| t!("commits.sync.branch"))
-                        .placeholder(|| t!("repo.setup.upstream"))
-                        .value(move || self.draft.with(|draft| draft.pull_branch.clone()))
-                        .on_change(move |value: &str| {
-                            self.draft
-                                .update(|options| options.pull_branch = value.to_owned())
-                        }),
-                ));
-                Some(
-                    group()
-                        .child(checkbox(
-                            || t!("commits.sync.rebaseInstead"),
-                            move || self.draft.with(|draft| draft.rebase),
-                            move |checked| self.draft.update(|draft| draft.rebase = checked),
-                        ))
-                        .child(checkbox(
-                            || t!("commits.sync.stashAndReapply"),
-                            move || self.draft.with(|draft| draft.stash),
-                            move |checked| self.draft.update(|draft| draft.stash = checked),
-                        )),
-                )
-            }
-            Action::Push => Some(
+        let fields = group().child(ui::dialog_field(|| t!("commits.sync.remote"), remote));
+        let (fields, options) = if action == Action::Pull {
+            let branches = settings.clone();
+            let field = ui::dialog_select(
+                || t!("commits.sync.branch"),
+                move || {
+                    Some(
+                        self.draft
+                            .with(|draft| format!("{}/{}", draft.remote, draft.pull_branch).into()),
+                    )
+                },
+            )
+            .items(move || {
+                self.draft
+                    .with(|draft| branches.pull_branches(&draft.remote))
+            })
+            .value(move || {
+                SelectValue::from(Some(
+                    self.draft
+                        .with(|draft| SharedString::from(draft.pull_branch.clone())),
+                ))
+            })
+            .on_change(move |value: &Option<SharedString>| {
+                if let Some(branch) = value {
+                    self.draft
+                        .update(|draft| draft.pull_branch = branch.to_string());
+                }
+            });
+            (
+                fields
+                    .child(ui::dialog_field(|| t!("commits.sync.branch"), field))
+                    .child(ui::dialog_field(
+                        || t!("commits.sync.into"),
+                        text(settings.branch.clone()),
+                    )),
                 group()
                     .child(checkbox(
-                        || t!("commits.sync.pushCommitTags"),
-                        move || self.draft.with(|draft| draft.tags),
-                        move |checked| self.draft.update(|draft| draft.tags = checked),
+                        || t!("commits.sync.rebaseInstead"),
+                        move || self.draft.with(|draft| draft.rebase),
+                        move |checked| self.draft.update(|draft| draft.rebase = checked),
                     ))
+                    .child(checkbox(
+                        || t!("commits.sync.stashAndReapply"),
+                        move || self.draft.with(|draft| draft.stash),
+                        move |checked| self.draft.update(|draft| draft.stash = checked),
+                    )),
+            )
+        } else {
+            let branch = settings.branch.clone();
+            let tag_names = settings
+                .tags
+                .iter()
+                .map(|tag| tag.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let has_tags = !tag_names.is_empty();
+            (
+                fields
+                    .child(ui::dialog_field(
+                        || t!("commits.sync.branch"),
+                        text(settings.branch.clone()),
+                    ))
+                    .child(ui::dialog_field(
+                        || t!("commits.sync.to"),
+                        text(move || {
+                            self.draft
+                                .with(|draft| format!("{}/{branch}", draft.remote))
+                        }),
+                    )),
+                group()
+                    .child(
+                        checkbox(
+                            move || {
+                                if has_tags {
+                                    t!("commits.sync.pushCommitTagsWithTip", tag = &tag_names)
+                                } else {
+                                    t!("commits.sync.pushCommitTags")
+                                }
+                            },
+                            move || self.draft.with(|draft| draft.tags),
+                            move |checked| self.draft.update(|draft| draft.tags = checked),
+                        )
+                        .disabled(!has_tags),
+                    )
                     .child(checkbox(
                         || t!("commits.sync.forcePush"),
                         move || self.draft.with(|draft| draft.force),
                         move |checked| self.draft.update(|draft| draft.force = checked),
                     )),
-            ),
-            _ => None,
+            )
         };
         ui::dialog()
             .label(move || action.label())
@@ -689,13 +862,18 @@ impl Sync {
                     .gap_3()
                     .p_4()
                     .child(ui::dialog_heading(move || action.label(), close))
-                    .child(ui::dialog_description(move || match action {
-                        Action::Fetch => t!("commits.sync.fetchDescription"),
-                        Action::Pull => t!("commits.sync.pullDescription"),
-                        _ => t!("commits.sync.pushDescription"),
+                    .child(ui::dialog_description(move || {
+                        if action == Action::Pull {
+                            t!("commits.sync.pullDescription")
+                        } else {
+                            t!("commits.sync.pushDescription")
+                        }
                     }))
                     .child(fields)
                     .child(options)
+                    .child(dynamic(move || {
+                        self.options_error.get().map(ui::dialog_error)
+                    }))
                     .child(
                         view()
                             .flex_row()
@@ -726,58 +904,31 @@ impl Sync {
         else {
             return;
         };
-        let SyncDialog {
-            action,
-            repo,
-            source,
-            ..
-        } = settings;
-        let options = self.draft.get_untracked();
+        let repo = settings.repo.clone();
+        let action = settings.action;
         if self.busy.get_untracked() || !self.is_current(&repo) {
             return;
         }
+        let request = match settings.prepare(self.draft.get_untracked()) {
+            Ok(request) => request,
+            Err(error) => {
+                self.options_error.set(Some(error.to_string().into()));
+                return;
+            }
+        };
         self.options.set(None);
         self.busy.set(true);
         crate::ui::spawn_for(self.owner, async move {
-            let target = repo.clone();
-            let workspace = context.clone();
-            let prepared =
-                blocking(move || Request::prepare(&workspace, &target, action, options, source))
-                    .await;
-            if !self.is_current(&repo) {
-                self.busy.set(false);
-                return;
-            }
-            let request = match prepared {
-                Ok(Ok(request)) => request,
-                Ok(Err(error)) => {
-                    self.busy.set(false);
-                    self.notice.set(error.to_string().into());
-                    return;
-                }
-                Err(error) => {
-                    self.busy.set(false);
-                    self.notice.set(error.to_string().into());
-                    return;
-                }
-            };
-            if let Some(description) = request.confirm() {
-                let dialog = self
+            if let Some(description) = request.force_confirmation() {
+                let answer = self
                     .confirmations
                     .alert()
                     .title(action.label())
                     .description(description)
-                    .cancel("cancel", nsh_core::t!("common.cancel"));
-                let dialog = if matches!(&request, Request::Push { options, .. } if options.force) {
-                    dialog.destructive("confirm", nsh_core::t!("commits.sync.forcePush"))
-                } else {
-                    dialog.action("confirm", action.label())
-                };
-                let answer = dialog.show().await;
-                if !self.is_current(&repo) {
-                    self.busy.set(false);
-                    return;
-                }
+                    .cancel("cancel", nsh_core::t!("common.cancel"))
+                    .destructive("confirm", nsh_core::t!("commits.sync.forcePush"))
+                    .show()
+                    .await;
                 match answer {
                     Ok(answer) if answer.action == Some("confirm") => {}
                     Ok(_) => {
@@ -790,6 +941,10 @@ impl Sync {
                         return;
                     }
                 }
+            }
+            if !self.is_current(&repo) {
+                self.busy.set(false);
+                return;
             }
             self.execute(context, repo, action, request, None, on_change)
                 .await;
@@ -922,6 +1077,7 @@ impl Sync {
         let flag = Arc::new(AtomicBool::new(false));
         self.running.set(Some(RunningSync {
             repo: repo.clone(),
+            action,
             cancel: flag.clone(),
             timed_out: false,
         }));

@@ -180,31 +180,13 @@ pub(crate) fn add_repositories(
 
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct SidebarResources {
-    pub(crate) tags: Option<Vec<SidebarTag>>,
-    pub(crate) has_submodules: Option<bool>,
-}
-
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) struct SidebarTag {
-    pub(crate) name: String,
-    pub(crate) sha: String,
+    pub(crate) tags: Option<Vec<tag::TagInfo>>,
 }
 
 pub(crate) fn load_resources(path: &Path) -> Result<SidebarResources> {
     let repository = git2_adapter::open_local(path)?;
     Ok(SidebarResources {
-        tags: tag::list_tags(&repository).ok().map(|tags| {
-            tags.into_iter()
-                .map(|tag| SidebarTag {
-                    name: tag.name,
-                    sha: tag.sha,
-                })
-                .collect()
-        }),
-        has_submodules: repository
-            .submodules()
-            .map(|modules| !modules.is_empty())
-            .ok(),
+        tags: tag::list_tags(&repository).ok(),
     })
 }
 

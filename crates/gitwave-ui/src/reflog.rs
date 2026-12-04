@@ -16,10 +16,10 @@ use gitwave_core::{
         reflog::{ReflogEntry, list_reflog},
     },
 };
-use nsh_base::{SelectItem, SelectValue, theme};
+use nsh_base::button;
 use nsh_core::{prelude::*, t};
 
-use crate::ai_preview::AiPreview;
+use crate::{ai_preview::AiPreview, chrome};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Reflog {
@@ -29,11 +29,13 @@ pub(crate) struct Reflog {
     busy: Signal<bool>,
     notice: Signal<SharedString>,
     session: Signal<Option<Session>>,
+    expanded: Signal<bool>,
+    creating: Signal<Option<RecoveryBranch>>,
     branch_scope: Signal<bool>,
     entries: Signal<Vec<ReflogEntry>>,
     selected: Signal<Option<usize>>,
     branch_name: Signal<String>,
-    reset: Signal<Option<Arc<ResetPlan>>>,
+    reset: Signal<Option<RecoveryReset>>,
     error: Signal<Option<SharedString>>,
     explanation: AiPreview,
 }
@@ -42,6 +44,18 @@ pub(crate) struct Reflog {
 struct Session {
     repository: RepoRef,
     branch: Option<String>,
+}
+
+#[derive(Clone)]
+struct RecoveryBranch {
+    repository: RepoRef,
+    commit: String,
+}
+
+#[derive(Clone)]
+struct RecoveryReset {
+    repository: RepoRef,
+    plan: Arc<ResetPlan>,
 }
 
 enum Recovery {
@@ -63,6 +77,8 @@ impl Reflog {
             busy,
             notice,
             session: signal_with(None, SignalEquals::Never),
+            expanded: signal(false),
+            creating: signal_with(None, SignalEquals::Never),
             branch_scope: signal(false),
             entries: signal_with(Vec::new(), SignalEquals::Never),
             selected: signal(None),
@@ -74,8 +90,11 @@ impl Reflog {
         effect(move || {
             let _ = repository.get();
             reflog.session.set(None);
+            reflog.expanded.set(false);
+            reflog.creating.set(None);
             reflog.reset.set(None);
             reflog.explanation.close();
+            reflog.show_entries(Ok(Vec::new()));
         });
         reflog
     }
@@ -87,8 +106,7 @@ impl Reflog {
     ) -> impl IntoElement {
         view()
             .child(
-                crate::chrome::resource_button()
-                    .child(text(|| nsh_core::t!("app.sidebar.recovery")))
+                chrome::resource_disclosure(self.expanded, || t!("app.sidebar.recovery"))
                     .disabled(move || {
                         self.busy.get()
                             || self.repository.with(|repo| {
@@ -96,12 +114,36 @@ impl Reflog {
                                     .is_none_or(|repo| repo.status == RepoStatus::Missing)
                             })
                     })
-                    .on_press(move || self.open()),
+                    .on_press(move || {
+                        if self.expanded.get_untracked() {
+                            self.close();
+                        } else {
+                            self.open();
+                        }
+                    }),
             )
             .child(dynamic(move || {
-                self.session
+                self.expanded
                     .get()
-                    .map(|session| self.editor(session, show_commit, refresh))
+                    .then(|| self.sidebar_entries(show_commit))
+            }))
+            .child(dynamic(move || {
+                self.creating
+                    .get()
+                    .map(|branch| self.branch_dialog(branch, refresh))
+            }))
+            .child(dynamic(move || {
+                self.reset
+                    .get()
+                    .map(|plan| self.reset_dialog(plan, refresh))
+            }))
+            .child(dynamic(move || {
+                self.explanation.active().then(|| {
+                    crate::ui::dialog()
+                        .label(|| t!("repo.reflog.aiExplain"))
+                        .on_cancel(move || self.explanation.close())
+                        .child(crate::ui::dialog_body(self.explanation.panel(), 620.0))
+                })
             }))
     }
 
@@ -116,6 +158,8 @@ impl Reflog {
         if self.busy.get_untracked() {
             return;
         }
+        self.expanded.set(true);
+        self.show_entries(Ok(Vec::new()));
         self.busy.set(true);
         let target = repository.clone();
         crate::ui::spawn_for(self.owner, async move {
@@ -134,15 +178,17 @@ impl Reflog {
             if !self.is_current(&repository) {
                 return;
             }
-            match result {
-                Ok(Ok((branch, entries))) => {
-                    self.branch_scope.set(false);
-                    self.show_entries(entries);
-                    self.session.set(Some(Session { repository, branch }));
+            let (branch, entries) = match result {
+                Ok(Ok((branch, entries))) => (branch, entries),
+                Ok(Err(error)) => (None, Err(error)),
+                Err(error) => {
+                    self.error.set(Some(error.to_string().into()));
+                    return;
                 }
-                Ok(Err(error)) => self.notice.set(error.to_string().into()),
-                Err(error) => self.notice.set(error.to_string().into()),
-            }
+            };
+            self.branch_scope.set(false);
+            self.show_entries(entries);
+            self.session.set(Some(Session { repository, branch }));
         });
     }
 
@@ -151,10 +197,9 @@ impl Reflog {
             Ok(entries) => (entries, None),
             Err(error) => (Vec::new(), Some(error.to_string().into())),
         };
-        let first = (!entries.is_empty()).then_some(0);
         self.entries.set(entries);
         self.error.set(error);
-        self.select(first);
+        self.select(None);
     }
 
     fn set_scope(self, branch_scope: bool) {
@@ -196,6 +241,7 @@ impl Reflog {
 
     fn select(self, index: Option<usize>) {
         self.selected.set(index);
+        self.creating.set(None);
         self.reset.set(None);
         self.explanation.close();
         let name = self
@@ -246,240 +292,315 @@ impl Reflog {
         })
     }
 
-    fn editor(
-        self,
-        session: Session,
-        show_commit: impl Fn(String) + Copy + 'static,
-        refresh: impl Fn(Option<String>) + Copy + 'static,
-    ) -> impl IntoElement {
-        let branch = session.branch;
-        let branch_label = branch.clone();
-        let has_recovery_commit = move || {
-            self.selected.get().is_some_and(|index| {
-                self.entries
-                    .with(|entries| entries.get(index).and_then(recovery_target).is_some())
+    fn sidebar_entries(self, show_commit: impl Fn(String) + Copy + 'static) -> impl IntoElement {
+        let scope_button = move |label: String, branch| {
+            button()
+                .app_class("rounded-sm px-2 py-1 text-[11px] hover:bg-sidebar-accent selected:bg-sidebar-selection focus-visible:border-ring")
+                .selected(move || self.branch_scope.get() == branch)
+                .disabled(self.busy)
+                .child(text(label))
+                .on_press(move || self.set_scope(branch))
+        };
+        view()
+            .gap_1()
+            .child(dynamic(move || {
+                let branch = self.session.get().and_then(|session| session.branch)?;
+                Some(
+                    view()
+                        .flex_row()
+                        .gap_1()
+                        .child(scope_button("HEAD".to_owned(), false))
+                        .child(scope_button(branch, true)),
+                )
+            }))
+            .child(dynamic(move || {
+                self.error.get().map(crate::ui::dialog_error)
+            }))
+            .child(dynamic(move || {
+                let count = self.entries.with(Vec::len);
+                if count == 0 {
+                    return (!self.busy.get() && self.error.with(Option::is_none)).then(|| {
+                        text(|| t!("repo.reflog.empty"))
+                            .app_class("px-2 text-[11px] italic text-muted-foreground")
+                            .into_element()
+                    });
+                }
+                Some(
+                    virtual_list(
+                        move || self.entries.with(Vec::len),
+                        move |row| self.row(row.index()),
+                    )
+                    .estimated_item_size(px(28.0))
+                    .h(px(count.min(10) as f32 * 28.0))
+                    .into_element(),
+                )
+            }))
+            .child(dynamic(move || {
+                let index = self.selected.get()?;
+                let entry = self.entries.with(|entries| entries.get(index).cloned())?;
+                Some(self.entry_details(entry, show_commit))
+            }))
+    }
+
+    fn row(self, index: usize) -> impl IntoElement {
+        let action = move || {
+            self.entries.with(|entries| {
+                entries
+                    .get(index)
+                    .map(|entry| t!(reflog_action(&entry.action)))
+                    .unwrap_or_default()
             })
         };
-        let mut scopes = vec![SelectItem::new("head", "HEAD")];
-        if let Some(branch) = &branch {
-            scopes.push(SelectItem::new(
-                "branch",
-                format!("Current branch ({branch})"),
-            ));
+        let when = move || {
+            self.entries.with(|entries| {
+                entries
+                    .get(index)
+                    .and_then(|entry| chrono::DateTime::from_timestamp(entry.time, 0))
+                    .map(|time| {
+                        time.with_timezone(&chrono::Local)
+                            .format("%m-%d %H:%M")
+                            .to_string()
+                    })
+                    .unwrap_or_default()
+            })
+        };
+        button()
+            .app_class("h-7 w-full min-w-0 flex-row items-center gap-1 rounded-sm px-2 text-[11px] hover:bg-sidebar-accent selected:bg-sidebar-selection focus-visible:border-ring")
+            .selected(move || self.selected.get() == Some(index))
+            .disabled(self.busy)
+            .child(text(action).app_class("shrink-0 font-medium"))
+            .child(
+                text(move || {
+                    self.entries.with(|entries| entries.get(index).map(|entry| entry.message.clone()).unwrap_or_default())
+                })
+                .min_w(px(0.0))
+                .truncate()
+                .flex_1()
+                .app_class("text-chrome-secondary"),
+            )
+            .child(text(when).app_class("shrink-0 text-[10px] text-muted-foreground"))
+            .on_press(move || {
+                let selected = self.selected.get_untracked();
+                self.select((selected != Some(index)).then_some(index));
+            })
+    }
+
+    fn entry_details(
+        self,
+        entry: ReflogEntry,
+        show_commit: impl Fn(String) + Copy + 'static,
+    ) -> impl IntoElement {
+        let action = reflog_action(&entry.action);
+        let previous = matches!(entry.action.as_str(), "reset" | "amend");
+        let reset_key = if previous {
+            "repo.reflog.resetBackHere"
+        } else {
+            "repo.reflog.resetHere"
+        };
+        let can_recover = recovery_target(&entry).is_some();
+        view()
+            .min_w(px(0.0))
+            .gap_1()
+            .app_class("rounded-md border border-sidebar-border p-2 text-[11px]")
+            .child(text(move || format!("{} · {}", t!(action), entry.message)))
+            .child(previous.then(|| {
+                text(|| t!("repo.reflog.resetSuggestion")).app_class("text-muted-foreground")
+            }))
+            .child(
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap_1()
+                    .child(
+                        chrome::panel_action()
+                            .child(text(|| t!("repo.reflog.recoveryBranch")))
+                            .disabled(move || self.busy.get() || !can_recover)
+                            .on_press(move || self.open_branch()),
+                    )
+                    .child(
+                        chrome::panel_action()
+                            .child(text(move || t!(reset_key)))
+                            .disabled(move || {
+                                self.busy.get()
+                                    || !can_recover
+                                    || self.session.with(|session| {
+                                        session
+                                            .as_ref()
+                                            .is_none_or(|session| session.branch.is_none())
+                                    })
+                            })
+                            .on_press(move || self.prepare_reset()),
+                    )
+                    .child(
+                        chrome::panel_action()
+                            .child(text(|| t!("repo.reflog.aiExplain")))
+                            .disabled(self.busy)
+                            .on_press(move || self.explain(true)),
+                    )
+                    .child(
+                        chrome::panel_action()
+                            .child(text(|| t!("ai.preview.open")))
+                            .disabled(self.busy)
+                            .on_press(move || self.explain(false)),
+                    )
+                    .child(
+                        chrome::panel_action()
+                            .child(text(|| t!("app.workbench.viewCommit")))
+                            .disabled(move || self.busy.get() || !can_recover)
+                            .on_press(move || {
+                                if let Some(commit) = self.recovery_commit() {
+                                    show_commit(commit);
+                                }
+                            }),
+                    ),
+            )
+    }
+
+    fn open_branch(self) {
+        if self.busy.get_untracked() {
+            return;
         }
+        if let Some((session, commit)) = self.session.get_untracked().zip(self.recovery_commit())
+            && self.is_current(&session.repository)
+        {
+            self.creating.set(Some(RecoveryBranch {
+                repository: session.repository,
+                commit,
+            }));
+        }
+    }
+
+    fn branch_dialog(
+        self,
+        branch: RecoveryBranch,
+        refresh: impl Fn(Option<String>) + Copy + 'static,
+    ) -> impl IntoElement {
+        let close = move || {
+            if !self.busy.get_untracked() {
+                self.creating.set(None);
+                self.error.set(None);
+            }
+        };
+        let submit = move || {
+            if self.creating.with_untracked(|current| {
+                current.as_ref().is_some_and(|current| {
+                    current.repository == branch.repository && current.commit == branch.commit
+                })
+            }) {
+                let name = self.branch_name.get_untracked().trim().to_owned();
+                if !name.is_empty() {
+                    self.apply(
+                        branch.repository.clone(),
+                        Recovery::Branch {
+                            name,
+                            commit: branch.commit.clone(),
+                        },
+                        refresh,
+                    );
+                }
+            }
+        };
+        let submit_input = submit.clone();
         crate::ui::dialog()
-            .label(|| nsh_core::t!("app.sidebar.recovery"))
-            .on_cancel(move || self.close())
+            .label(|| t!("repo.reflog.createBranchTitle"))
+            .on_cancel(close)
             .child(crate::ui::dialog_body(
                 view()
-                    .p_4()
                     .gap_3()
+                    .p_4()
                     .child(crate::ui::dialog_heading(
-                        || nsh_core::t!("app.sidebar.recovery"),
-                        move || self.close(),
+                        || t!("repo.reflog.createBranchTitle"),
+                        close,
                     ))
                     .child(
-                        view()
-                            .gap_3()
-                            .style_when(move || self.explanation.active(), |style| style.hidden())
-                            .child(
-                                crate::ui::dialog_select("Reflog scope", move || {
-                                    if self.branch_scope.get() {
-                                        branch_label.as_ref().map(|branch| {
-                                            format!("Current branch ({branch})").into()
-                                        })
-                                    } else {
-                                        Some("HEAD".into())
-                                    }
-                                })
-                                .items(scopes)
-                                .value(move || {
-                                    SelectValue::from(Some(SharedString::from(
-                                        if self.branch_scope.get() {
-                                            "branch"
-                                        } else {
-                                            "head"
-                                        },
-                                    )))
-                                })
-                                .disabled(self.busy)
-                                .on_change(
-                                    move |id: &Option<SharedString>| {
-                                        self.set_scope(id.as_deref() == Some("branch"))
-                                    },
-                                ),
-                            )
-                            .child(dynamic(move || self.error.get().map(crate::ui::dialog_error)))
-                            .child(
-                                virtual_list(
-                                    move || self.entries.with(Vec::len),
-                                    move |row| {
-                                        nsh_base::button().app_class("rounded-sm px-2 hover:bg-accent selected:bg-history-selection focus-visible:border focus-visible:border-ring")
-                                            .w_full()
-                                            .h(px(30.0))
-                                            .flex_row()
-                                            .items_center()
-                                            .gap_2()
-                                            .style_when(
-                                                move || self.selected.get() == Some(row.index()),
-                                                |style| {
-                                                    style
-                                                        .bg(theme().accent)
-                                                        .text_color(theme().accent_foreground)
-                                                },
-                                            )
-                                            .child(text(move || {
-                                                self.entries.with(|entries| {
-                                                    entries
-                                                        .get(row.index())
-                                                        .map(|entry| {
-                                                            short(&entry.new_oid).to_owned()
-                                                        })
-                                                        .unwrap_or_default()
-                                                })
-                                            }))
-                                            .child(text(move || {
-                                                self.entries.with(|entries| {
-                                                    entries
-                                                        .get(row.index())
-                                                        .map(|entry| entry.message.clone())
-                                                        .unwrap_or_default()
-                                                })
-                                            }))
-                                            .disabled(self.busy)
-                                            .on_press(move || self.select(Some(row.index())))
-                                    },
-                                )
-                                .estimated_item_size(px(30.0))
-                                .h(px(190.0)),
-                            )
-                            .child(dynamic(move || {
-                                let selected = self.selected.get()?;
-                                self.entries.with(|entries| {
-                                    let entry = entries.get(selected)?;
-                                    let target = recovery_target(entry)?;
-                                    Some(text(format!(
-                                        "Recovery commit {} · {}",
-                                        short(target),
-                                        entry.committer
-                                    )))
-                                })
-                            }))
-                            .child(text(|| nsh_core::t!("repo.reflog.recoveryBranch")))
-                            .child(
-                                crate::ui::dialog_input()
-                                    .label(|| nsh_core::t!("repo.reflog.recoveryBranch"))
-                                    .value(self.branch_name)
-                                    .readonly(self.busy)
-                                    .on_change(move |name: &str| {
-                                        self.branch_name.set(name.to_owned())
-                                    }),
-                            )
-                            .child(
-                                view()
-                                    .flex_row()
-                                    .flex_wrap()
-                                    .gap_2()
-                                    .child(
-                                        crate::ui::dialog_secondary()
-                                            .child(text(|| t!("ai.preview.open")))
-                                            .disabled(move || {
-                                                self.busy.get()
-                                                    || self.reset.with(Option::is_some)
-                                                    || self.selected.with(Option::is_none)
-                                            })
-                                            .on_press(move || self.explain(false)),
-                                    )
-                                    .child(
-                                        crate::ui::dialog_secondary()
-                                            .child(text(|| t!("repo.reflog.aiExplain")))
-                                            .disabled(move || {
-                                                self.busy.get()
-                                                    || self.reset.with(Option::is_some)
-                                                    || self.selected.with(Option::is_none)
-                                            })
-                                            .on_press(move || self.explain(true)),
-                                    )
-                                    .child(
-                                        crate::ui::dialog_secondary()
-                                            .child(text(|| {
-                                                nsh_core::t!("app.workbench.viewCommit")
-                                            }))
-                                            .disabled(move || {
-                                                self.busy.get() || !has_recovery_commit()
-                                            })
-                                            .on_press(move || {
-                                                if let Some(commit) = self.recovery_commit() {
-                                                    self.close();
-                                                    show_commit(commit);
-                                                }
-                                            }),
-                                    )
-                                    .child(
-                                        crate::ui::dialog_secondary()
-                                            .child(text(|| {
-                                                nsh_core::t!("repo.reflog.createBranchTitle")
-                                            }))
-                                            .disabled(move || {
-                                                self.busy.get()
-                                                    || self.reset.with(Option::is_some)
-                                                    || !has_recovery_commit()
-                                                    || self
-                                                        .branch_name
-                                                        .with(|name| name.trim().is_empty())
-                                            })
-                                            .on_press(move || {
-                                                if let Some(commit) = self.recovery_commit() {
-                                                    let name = self
-                                                        .branch_name
-                                                        .get_untracked()
-                                                        .trim()
-                                                        .to_owned();
-                                                    self.apply(
-                                                        Recovery::Branch { name, commit },
-                                                        refresh,
-                                                    );
-                                                }
-                                            }),
-                                    )
-                                    .child(
-                                        crate::ui::dialog_danger()
-                                            .child(text(|| nsh_core::t!("repo.reflog.resetHere")))
-                                            .disabled(move || {
-                                                branch.is_none()
-                                                    || self.busy.get()
-                                                    || !has_recovery_commit()
-                                                    || self.reset.with(Option::is_some)
-                                            })
-                                            .on_press(move || self.prepare_reset()),
-                                    )
-                                    .child(
-                                        crate::ui::dialog_secondary()
-                                            .child(text(|| nsh_core::t!("common.close")))
-                                            .disabled(self.busy)
-                                            .on_press(move || self.close()),
-                                    ),
-                            )
-                            .child(dynamic(move || {
-                                self.reset.get().map(|plan| {
-                            crate::ui::confirm(
-                                format!(
-                                    "Reset {} to {}? This can discard staged and unstaged changes.",
-                                    plan.branch(),
-                                    short(&plan.target().to_string())
-                                ),
-                                "Hard Reset",
-true,
-                                move || self.apply(Recovery::Reset(Arc::clone(&plan)), refresh),
-                                move || self.reset.set(None),
-                            )
-                        })
-                            })),
+                        crate::ui::dialog_input()
+                            .label(|| t!("repo.reflog.recoveryBranch"))
+                            .value(self.branch_name)
+                            .readonly(self.busy)
+                            .on_change(move |name: &str| self.branch_name.set(name.to_owned()))
+                            .on_submit(move |name: &str| {
+                                self.branch_name.set(name.to_owned());
+                                submit_input();
+                            }),
                     )
                     .child(dynamic(move || {
-                        self.explanation.active().then(|| self.explanation.panel())
-                    })),
-                620.0,
+                        self.error.get().map(crate::ui::dialog_error)
+                    }))
+                    .child(
+                        crate::ui::dialog_actions()
+                            .child(
+                                crate::ui::dialog_secondary()
+                                    .child(text(|| t!("common.cancel")))
+                                    .disabled(self.busy)
+                                    .on_press(close),
+                            )
+                            .child(
+                                crate::ui::dialog_primary()
+                                    .child(text(|| t!("repo.reflog.createBranchButton")))
+                                    .disabled(move || {
+                                        self.busy.get()
+                                            || self.branch_name.with(|name| name.trim().is_empty())
+                                    })
+                                    .on_press(submit),
+                            ),
+                    ),
+                460.0,
+            ))
+    }
+
+    fn reset_dialog(
+        self,
+        reset: RecoveryReset,
+        refresh: impl Fn(Option<String>) + Copy + 'static,
+    ) -> impl IntoElement {
+        let close = move || {
+            if !self.busy.get_untracked() {
+                self.reset.set(None);
+            }
+        };
+        let label = t!(
+            "repo.reflog.resetTitle",
+            name = reset.plan.branch(),
+            oid = short(&reset.plan.target().to_string())
+        );
+        crate::ui::dialog()
+            .label(label.clone())
+            .on_cancel(close)
+            .child(crate::ui::dialog_body(
+                view()
+                    .gap_3()
+                    .p_4()
+                    .child(crate::ui::dialog_heading(label, close))
+                    .child(text(|| t!("repo.reflog.resetDescription")))
+                    .child(
+                        crate::ui::dialog_actions()
+                            .child(
+                                crate::ui::dialog_secondary()
+                                    .child(text(|| t!("common.cancel")))
+                                    .disabled(self.busy)
+                                    .on_press(close),
+                            )
+                            .child(
+                                crate::ui::dialog_danger()
+                                    .child(text(|| t!("repo.reflog.resetConfirm")))
+                                    .disabled(self.busy)
+                                    .on_press(move || {
+                                        if self.reset.with_untracked(|current| {
+                                            current.as_ref().is_some_and(|current| {
+                                                current.repository == reset.repository
+                                                    && Arc::ptr_eq(&current.plan, &reset.plan)
+                                            })
+                                        }) {
+                                            self.apply(
+                                                reset.repository.clone(),
+                                                Recovery::Reset(Arc::clone(&reset.plan)),
+                                                refresh,
+                                            );
+                                        }
+                                    }),
+                            ),
+                    ),
+                480.0,
             ))
     }
 
@@ -508,7 +629,10 @@ true,
             self.busy.set(false);
             if self.is_current(&session.repository) {
                 match result {
-                    Ok(Ok(plan)) => self.reset.set(Some(Arc::new(plan))),
+                    Ok(Ok(plan)) => self.reset.set(Some(RecoveryReset {
+                        repository: session.repository,
+                        plan: Arc::new(plan),
+                    })),
                     Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
                     Err(error) => self.error.set(Some(error.to_string().into())),
                 }
@@ -516,7 +640,12 @@ true,
         });
     }
 
-    fn apply(self, action: Recovery, refresh: impl Fn(Option<String>) + Copy + 'static) {
+    fn apply(
+        self,
+        target: RepoRef,
+        action: Recovery,
+        refresh: impl Fn(Option<String>) + Copy + 'static,
+    ) {
         let Some((context, session)) = self
             .context
             .get_untracked()
@@ -524,12 +653,11 @@ true,
         else {
             return;
         };
-        if self.busy.get_untracked() || !self.is_current(&session.repository) {
+        if self.busy.get_untracked() || session.repository != target || !self.is_current(&target) {
             return;
         }
         self.busy.set(true);
         self.error.set(None);
-        let target = session.repository.clone();
         crate::ui::spawn_for(self.owner, async move {
             let result = blocking(move || match action {
                 Recovery::Branch { name, commit } => {
@@ -559,7 +687,11 @@ true,
             }
             match result {
                 Ok(Ok((commit, notice))) => {
-                    self.close();
+                    self.creating.set(None);
+                    self.select(None);
+                    if commit.is_some() {
+                        self.open();
+                    }
                     refresh(commit);
                     self.notice.set(notice.into());
                 }
@@ -571,16 +703,19 @@ true,
 
     fn close(self) {
         if !self.busy.get_untracked() {
-            self.explanation.close();
             self.session.set(None);
-            self.reset.set(None);
+            self.expanded.set(false);
+            self.show_entries(Ok(Vec::new()));
         }
     }
 
     fn is_current(self, target: &RepoRef) -> bool {
         self.repository.with_untracked(|repo| {
-            repo.as_ref()
-                .is_some_and(|repo| repo.id == target.id && repo.path == target.path)
+            repo.as_ref().is_some_and(|repo| {
+                repo.id == target.id
+                    && repo.path == target.path
+                    && repo.workspace_id == target.workspace_id
+            })
         })
     }
 }
@@ -594,6 +729,26 @@ fn checked_path(context: &AppContext, target: &RepoRef) -> Result<String, AppErr
         ));
     }
     Ok(path)
+}
+
+fn reflog_action(action: &str) -> &'static str {
+    match action {
+        "commit" => "repo.reflog.actions.commit",
+        "initial_commit" => "repo.reflog.actions.initialCommit",
+        "amend" => "repo.reflog.actions.amend",
+        "checkout" => "repo.reflog.actions.checkout",
+        "reset" => "repo.reflog.actions.reset",
+        "merge" => "repo.reflog.actions.merge",
+        "rebase" => "repo.reflog.actions.rebase",
+        "pull" => "repo.reflog.actions.pull",
+        "push" => "repo.reflog.actions.push",
+        "branch" => "repo.reflog.actions.branch",
+        "revert" => "repo.reflog.actions.revert",
+        "cherry_pick" => "repo.reflog.actions.cherryPick",
+        "stash" => "repo.reflog.actions.stash",
+        "clone" => "repo.reflog.actions.clone",
+        _ => "repo.reflog.actions.other",
+    }
 }
 
 fn recovery_target(entry: &ReflogEntry) -> Option<&str> {

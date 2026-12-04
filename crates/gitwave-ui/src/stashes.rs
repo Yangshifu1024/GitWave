@@ -13,9 +13,12 @@ use gitwave_core::{
     infrastructure::git::{conflict, diff_preview::DiffPreview, working_copy},
 };
 use nsh_base::{SelectItem, SelectValue, button};
-use nsh_core::prelude::*;
+use nsh_core::{prelude::*, t};
 
-use crate::history_view;
+use crate::{
+    chrome::{self, glyph},
+    history_view, ui,
+};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Stashes {
@@ -26,6 +29,8 @@ pub(crate) struct Stashes {
     notice: Signal<SharedString>,
     log: crate::operation_log::OperationLog,
     target: Signal<Option<RepoRef>>,
+    expanded: Signal<bool>,
+    creating: Signal<bool>,
     entries: Signal<Vec<StashEntry>>,
     selected: Signal<Option<SharedString>>,
     files: Signal<Option<Vec<(SharedString, bool)>>>,
@@ -44,20 +49,29 @@ pub(crate) struct Stashes {
 #[derive(Clone, PartialEq, Eq)]
 struct Draft {
     message: String,
-    scope: SharedString,
+    include_untracked: bool,
 }
 
 impl Default for Draft {
     fn default() -> Self {
         Self {
             message: String::new(),
-            scope: "all".into(),
+            include_untracked: true,
         }
     }
 }
 
 fn stash_id(entry: &StashEntry) -> String {
     format!("{}:{}:{}", entry.index, entry.oid, entry.message)
+}
+
+fn stash_title(entry: &StashEntry) -> String {
+    let message = if entry.message.is_empty() {
+        t!("changes.stash.noMessage")
+    } else {
+        entry.message.clone()
+    };
+    format!("stash@{{{}}} · {message}", entry.index)
 }
 
 enum Operation {
@@ -133,6 +147,8 @@ impl Stashes {
             notice,
             log,
             target: signal(None),
+            expanded: signal(true),
+            creating: signal(false),
             entries: signal(Vec::new()),
             selected: signal(None),
             files: signal(None),
@@ -148,161 +164,235 @@ impl Stashes {
             confirmation: signal_with(None, SignalEquals::Never),
         };
         effect(move || {
-            let _ = active.get();
+            let target = active.get();
             state.close();
+            state.error.set(None);
+            state.entries.set(Vec::new());
+            state.expanded.set(true);
+            state.target.set(target);
+            state.refresh();
         });
         state
     }
 
-    pub(crate) fn button(self) -> impl IntoElement {
-        crate::chrome::resource_button()
-            .child(text(|| nsh_core::t!("changes.stash.title")))
-            .disabled(move || self.busy.get() || self.active.with(Option::is_none))
-            .on_press(move || self.open())
+    pub(crate) fn sidebar(self, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
+        view()
+            .child(
+                chrome::resource_disclosure(self.expanded, || t!("changes.stash.title"))
+                    .disabled(move || {
+                        self.busy.get()
+                            || self.confirming.get()
+                            || self.active.with(Option::is_none)
+                    })
+                    .on_press(move || {
+                        self.expanded.update(|expanded| *expanded = !*expanded);
+                        if self.expanded.get_untracked() {
+                            self.refresh();
+                        }
+                    }),
+            )
+            .child(dynamic(move || {
+                let target = self.target.get()?;
+                self.expanded.get().then(|| {
+                    let count = self.entries.with(Vec::len);
+                    view()
+                        .gap_1()
+                        .child(
+                            self.error
+                                .get()
+                                .filter(|_| !self.creating.get())
+                                .map(ui::dialog_error),
+                        )
+                        .child((count > 0).then(|| {
+                            let complete = on_change.clone();
+                            virtual_list(
+                                move || self.entries.with(Vec::len),
+                                move |row| {
+                                    let complete = complete.clone();
+                                    let target = target.clone();
+                                    dynamic(move || {
+                                        self.entries
+                                            .with(|entries| entries.get(row.index()).cloned())
+                                            .map(|entry| {
+                                                self.row(target.clone(), entry, complete.clone())
+                                            })
+                                    })
+                                },
+                            )
+                            .estimated_item_size(px(62.0))
+                            .h(px(count.min(4) as f32 * 62.0))
+                        }))
+                })
+            }))
     }
 
-    pub(crate) fn toolbar_button(self) -> impl IntoElement {
-        crate::chrome::title_action()
-            .child(crate::chrome::icon(crate::chrome::glyph::ARCHIVE, 14.0))
-            .child(text(|| nsh_core::t!("changes.stash.title")))
-            .disabled(move || self.busy.get() || self.active.with(Option::is_none))
-            .on_press(move || self.open())
+    fn row(
+        self,
+        target: RepoRef,
+        entry: StashEntry,
+        on_change: impl Fn() + Clone + 'static,
+    ) -> impl IntoElement {
+        let title = stash_title(&entry);
+        let oid: String = entry.oid.chars().take(7).collect();
+        let id = stash_id(&entry);
+        let selected = id.clone();
+        let view_action = id.clone();
+        let row_target = target.clone();
+        let view_target = target.clone();
+        view()
+            .min_w(px(0.0))
+            .gap_1()
+            .child(
+                button().app_class("h-9 w-full min-w-0 flex-row items-center gap-2 rounded-sm px-2 text-[12px] hover:bg-sidebar-accent selected:bg-sidebar-selection focus-visible:border-ring")
+                    .selected(move || self.selected.with(|id| id.as_deref() == Some(selected.as_str())))
+                    .disabled(move || self.busy.get() || self.confirming.get())
+                    .child(chrome::icon(glyph::ARCHIVE, 13.0).app_class("text-primary"))
+                    .child(view().min_w(px(0.0)).flex_1()
+                        .child(text(title).truncate())
+                        .child(text(oid).app_class("font-mono text-[10px] text-muted-foreground")))
+                    .on_press(move || {
+                        if self.is_current(&row_target) { self.select_stash(Some(id.clone().into())); }
+                    }),
+            )
+            .child(
+                view().flex_row().flex_wrap().gap_1().app_class("pl-2")
+                    .child(
+                        self.entry_action("changes.stash.view")
+                            .on_press(move || {
+                                if self.is_current(&view_target) { self.select_stash(Some(view_action.clone().into())); }
+                            }),
+                    )
+                    .children([
+                        ("changes.stash.apply", StashAction::Apply),
+                        ("changes.stash.pop", StashAction::Pop),
+                        ("changes.stash.drop", StashAction::Drop),
+                    ].map(|(label, action)| {
+                        let entry = entry.clone();
+                        let complete = on_change.clone();
+                        let target = target.clone();
+                        self.entry_action(label)
+                            .app_class(if action == StashAction::Drop { "text-destructive" } else { "text-chrome-secondary" })
+                            .on_press(move || {
+                                if self.is_current(&target) { self.update(entry.clone(), action, complete.clone()); }
+                            })
+                    })),
+            )
+    }
+
+    fn entry_action(self, label: &'static str) -> nsh_base::ButtonElement {
+        button()
+            .app_class("h-5 shrink-0 flex-row items-center rounded-sm px-1 text-[10px] hover:bg-sidebar-accent focus-visible:border-ring disabled:opacity-40")
+            .disabled(move || self.busy.get() || self.confirming.get())
+            .child(text(move || t!(label)))
+    }
+
+    pub(crate) fn toolbar_button(
+        self,
+        can_stash: impl Fn() -> bool + Copy + 'static,
+    ) -> impl IntoElement {
+        chrome::title_action()
+            .child(chrome::icon(glyph::ARCHIVE, 14.0))
+            .child(text(|| t!("changes.stash.title")))
+            .accessibility_label(|| Some(t!("changes.stash.buttonTitle").into()))
+            .disabled(move || self.busy.get() || !can_stash())
+            .on_press(move || {
+                if can_stash() {
+                    self.open_create();
+                }
+            })
+    }
+
+    pub(crate) fn open_create(self) {
+        if !self.busy.get_untracked()
+            && !self.confirming.get_untracked()
+            && self.target.get_untracked().is_some()
+        {
+            self.error.set(None);
+            self.creating.set(true);
+        }
     }
 
     pub(crate) fn dialog(self, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
-        dynamic(move || {
-            self.target
-                .with(Option::is_some)
-                .then(|| self.editor(on_change.clone()))
-        })
+        let after_save = on_change.clone();
+        view()
+            .child(dynamic(move || {
+                self.creating
+                    .get()
+                    .then(|| self.create_form(after_save.clone()))
+            }))
+            .child(dynamic(move || {
+                if self.creating.get() || self.confirmation.with(Option::is_some) {
+                    return None;
+                }
+                let id = self.selected.get()?;
+                self.entries
+                    .with(|entries| {
+                        entries
+                            .iter()
+                            .find(|entry| stash_id(entry) == id.as_ref())
+                            .cloned()
+                    })
+                    .map(|entry| {
+                        let title = stash_title(&entry);
+                        let close = move || {
+                            if !self.busy.get_untracked() && !self.confirming.get_untracked() {
+                                self.select_stash(None);
+                            }
+                        };
+                        ui::dialog()
+                            .label(title.clone())
+                            .on_cancel(close)
+                            .child(ui::dialog_body(
+                                view()
+                                    .gap_3()
+                                    .p_4()
+                                    .child(ui::dialog_heading(title, close))
+                                    .child(self.details())
+                                    .child(
+                                        ui::dialog_actions().child(
+                                            ui::dialog_secondary()
+                                                .child(text(|| t!("common.close")))
+                                                .on_press(close),
+                                        ),
+                                    ),
+                                660.0,
+                            ))
+                    })
+            }))
+            .child(dynamic(move || {
+                self.confirmation
+                    .get()
+                    .map(|(entry, action)| self.confirm_action(entry, action, on_change.clone()))
+            }))
     }
 
-    fn editor(self, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
+    fn create_form(self, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
         let submit = on_change.clone();
-        let after_confirm = on_change.clone();
-        let save = on_change.clone();
-        let mut actions = view().flex_row().flex_wrap().items_center().gap_2();
-        for (label, action) in [
-            ("changes.stash.apply", StashAction::Apply),
-            ("changes.stash.pop", StashAction::Pop),
-            ("changes.stash.drop", StashAction::Drop),
-        ] {
-            let complete = on_change.clone();
-            actions = actions.child(
-                if action == StashAction::Drop {
-                    crate::ui::dialog_danger()
-                } else {
-                    crate::ui::dialog_secondary()
-                }
-                .child(text(move || nsh_core::t!(label)))
-                .disabled(move || {
-                    self.busy.get() || self.confirming.get() || self.selected.with(Option::is_none)
-                })
-                .on_press(move || self.update(action, complete.clone())),
-            );
-        }
-        crate::ui::dialog()
-            .label(|| nsh_core::t!("changes.stash.title"))
-            .on_cancel(move || self.dismiss())
-            .child(crate::ui::dialog_body(
+        let close = move || {
+            if !self.busy.get_untracked() {
+                self.creating.set(false);
+                self.error.set(None);
+            }
+        };
+        let title = || t!("changes.stash.saveTitle");
+        ui::dialog()
+            .label(title)
+            .on_cancel(close)
+            .child(ui::dialog_body(
                 view()
                     .gap_3()
                     .p_4()
-                    .child(crate::ui::dialog_heading(
-                        || nsh_core::t!("changes.stash.title"),
-                        move || self.dismiss(),
-                    ))
+                    .child(ui::dialog_heading(title, close))
                     .child(
-                        crate::ui::dialog_select(
-                            || nsh_core::t!("changes.stash.select"),
-                            move || {
-                                let selected = self.selected.get()?;
-                                self.entries.with(|entries| {
-                                    entries
-                                        .iter()
-                                        .find(|entry| stash_id(entry) == selected.as_ref())
-                                        .map(|entry| {
-                                            format!("stash@{{{}}}  {}", entry.index, entry.message)
-                                                .into()
-                                        })
-                                })
-                            },
-                        )
-                        .items(move || {
-                            self.entries.with(|entries| {
-                                entries
-                                    .iter()
-                                    .map(|entry| {
-                                        SelectItem::new(
-                                            stash_id(entry),
-                                            format!("stash@{{{}}}  {}", entry.index, entry.message),
-                                        )
-                                    })
-                                    .collect::<Vec<_>>()
-                            })
-                        })
-                        .value(move || SelectValue::from(self.selected.get()))
-                        .disabled(move || {
-                            self.busy.get()
-                                || self.confirming.get()
-                                || self.entries.with(Vec::is_empty)
-                        })
-                        .on_change(move |id: &Option<SharedString>| self.select_stash(id.clone())),
+                        text(|| t!("changes.stash.saveDescription"))
+                            .app_class("text-[12px] text-muted-foreground"),
                     )
-                    .child(dynamic(move || {
-                        self.selected.with(Option::is_some).then(|| self.details())
-                    }))
-                    .child(actions)
-                    .child(dynamic(move || {
-                        self.confirmation.get().map(|(entry, action)| {
-                            let complete = after_confirm.clone();
-                            let (message, label) = match action {
-                                StashAction::Drop => {
-                                    ("changes.stash.dropConfirmTitle", "changes.stash.drop")
-                                }
-                                StashAction::Apply => {
-                                    ("changes.stash.applyConfirmTitle", "changes.stash.apply")
-                                }
-                                StashAction::Pop => {
-                                    ("changes.stash.popConfirmTitle", "changes.stash.pop")
-                                }
-                            };
-                            let stash = format!("stash@{{{}}} {}", entry.index, entry.message);
-                            let mut message = nsh_core::t!(message, label = stash);
-                            if action == StashAction::Drop {
-                                message.push(' ');
-                                message.push_str(&nsh_core::t!(
-                                    "changes.stash.dropConfirmIrreversible"
-                                ));
-                            }
-                            crate::ui::confirm(
-                                message,
-                                move || nsh_core::t!(label),
-                                action == StashAction::Drop,
-                                move || {
-                                    if let Some((entry, action)) = self.confirmation.get_untracked()
-                                    {
-                                        self.confirmation.set(None);
-                                        self.confirming.set(false);
-                                        self.run(
-                                            Operation::Update { entry, action },
-                                            complete.clone(),
-                                        );
-                                    }
-                                },
-                                move || {
-                                    self.confirmation.set(None);
-                                    self.confirming.set(false);
-                                },
-                            )
-                        })
-                    }))
                     .child(
-                        crate::ui::dialog_input()
-                            .label(|| nsh_core::t!("changes.stash.messagePlaceholder"))
-                            .placeholder(|| nsh_core::t!("changes.stash.messagePlaceholder"))
+                        ui::dialog_input()
+                            .label(|| t!("changes.stash.messagePlaceholder"))
+                            .placeholder(|| t!("changes.stash.messagePlaceholder"))
                             .value(move || self.draft().message)
-                            .readonly(move || self.busy.get())
+                            .readonly(self.busy)
                             .on_change(move |message: &str| {
                                 self.edit_draft(|draft| draft.message = message.to_owned())
                             })
@@ -312,55 +402,90 @@ impl Stashes {
                             }),
                     )
                     .child(
-                        crate::ui::dialog_select(
-                            || nsh_core::t!("changes.stash.scope"),
-                            move || {
-                                Some(if self.draft().scope.as_ref() == "all" {
-                                    nsh_core::t!("changes.stash.includeUntracked").into()
-                                } else {
-                                    nsh_core::t!("changes.stash.trackedOnly").into()
-                                })
+                        ui::checkbox(
+                            || t!("changes.stash.includeUntracked"),
+                            move || self.draft().include_untracked,
+                            move |checked| {
+                                self.edit_draft(|draft| draft.include_untracked = checked)
                             },
                         )
-                        .items(|| {
-                            vec![
-                                SelectItem::new(
-                                    "all",
-                                    nsh_core::t!("changes.stash.includeUntracked"),
-                                ),
-                                SelectItem::new(
-                                    "tracked",
-                                    nsh_core::t!("changes.stash.trackedOnly"),
-                                ),
-                            ]
-                        })
-                        .value(move || SelectValue::from(Some(self.draft().scope)))
-                        .disabled(move || self.busy.get())
-                        .on_change(move |id: &Option<SharedString>| {
-                            if let Some(id) = id {
-                                self.edit_draft(|draft| draft.scope = id.clone());
-                            }
-                        }),
+                        .disabled(self.busy),
                     )
-                    .child(dynamic(move || {
-                        self.error.get().map(crate::ui::dialog_error)
-                    }))
+                    .child(dynamic(move || self.error.get().map(ui::dialog_error)))
                     .child(
-                        crate::ui::dialog_actions()
+                        ui::dialog_actions()
                             .child(
-                                crate::ui::dialog_secondary()
-                                    .child(text(|| nsh_core::t!("common.close")))
-                                    .disabled(move || self.busy.get() || self.confirming.get())
-                                    .on_press(move || self.dismiss()),
+                                ui::dialog_secondary()
+                                    .child(text(|| t!("common.cancel")))
+                                    .disabled(self.busy)
+                                    .on_press(close),
                             )
                             .child(
-                                crate::ui::dialog_primary()
-                                    .child(text(|| nsh_core::t!("changes.stash.saveButton")))
-                                    .disabled(move || self.busy.get() || self.confirming.get())
-                                    .on_press(move || self.save(save.clone())),
+                                ui::dialog_primary()
+                                    .child(text(|| t!("changes.stash.saveButton")))
+                                    .disabled(self.busy)
+                                    .on_press(move || self.save(on_change.clone())),
                             ),
                     ),
-                540.0,
+                460.0,
+            ))
+    }
+
+    fn confirm_action(
+        self,
+        entry: StashEntry,
+        action: StashAction,
+        on_change: impl Fn() + Clone + 'static,
+    ) -> impl IntoElement {
+        let (message, label) = match action {
+            StashAction::Drop => ("changes.stash.dropConfirmTitle", "changes.stash.drop"),
+            StashAction::Apply => ("changes.stash.applyConfirmTitle", "changes.stash.apply"),
+            StashAction::Pop => ("changes.stash.popConfirmTitle", "changes.stash.pop"),
+        };
+        let title = t!(message, label = stash_title(&entry));
+        let close = move || {
+            self.confirmation.set(None);
+            self.confirming.set(false);
+        };
+        ui::dialog()
+            .label(title.clone())
+            .on_cancel(close)
+            .child(ui::dialog_body(
+                view()
+                    .gap_3()
+                    .p_4()
+                    .child(ui::dialog_heading(title, close))
+                    .child(
+                        (action == StashAction::Drop)
+                            .then(|| text(|| t!("changes.stash.dropConfirmIrreversible"))),
+                    )
+                    .child(
+                        ui::dialog_actions()
+                            .child(
+                                ui::dialog_secondary()
+                                    .child(text(|| t!("common.cancel")))
+                                    .on_press(close),
+                            )
+                            .child(
+                                if action == StashAction::Drop {
+                                    ui::dialog_danger()
+                                } else {
+                                    ui::dialog_primary()
+                                }
+                                .child(text(move || t!(label)))
+                                .on_press(move || {
+                                    if let Some((entry, action)) = self.confirmation.get_untracked()
+                                    {
+                                        close();
+                                        self.run(
+                                            Operation::Update { entry, action },
+                                            on_change.clone(),
+                                        );
+                                    }
+                                }),
+                            ),
+                    ),
+                460.0,
             ))
     }
 
@@ -557,24 +682,9 @@ impl Stashes {
         self.next_request();
         self.select_stash(None);
         self.target.set(None);
+        self.creating.set(false);
         self.confirming.set(false);
         self.confirmation.set(None);
-    }
-
-    fn dismiss(self) {
-        if !self.busy.get_untracked() && !self.confirming.get_untracked() {
-            self.close();
-        }
-    }
-
-    fn open(self) {
-        let Some(repo) = self.active.get_untracked() else {
-            return;
-        };
-        self.error.set(None);
-        self.entries.set(Vec::new());
-        self.target.set(Some(repo));
-        self.refresh();
     }
 
     fn refresh(self) {
@@ -586,7 +696,6 @@ impl Stashes {
             return;
         };
         self.select_stash(None);
-        self.entries.set(Vec::new());
         let request = self.next_request();
         crate::ui::spawn_for(self.owner, async move {
             let result =
@@ -626,16 +735,13 @@ impl Stashes {
         self.run(
             Operation::Save {
                 message: (!message.is_empty()).then_some(message),
-                include_untracked: draft.scope.as_ref() == "all",
+                include_untracked: draft.include_untracked,
             },
             on_change,
         );
     }
 
-    fn update(self, action: StashAction, on_change: impl Fn() + 'static) {
-        let Some(entry) = self.selected_entry() else {
-            return;
-        };
+    fn update(self, entry: StashEntry, action: StashAction, on_change: impl Fn() + 'static) {
         let Some((repo, context)) = self
             .target
             .get_untracked()
@@ -720,12 +826,15 @@ impl Stashes {
             match result {
                 Ok(Ok(message)) => {
                     self.notice.set(message.into());
+                    if saving {
+                        self.creating.set(false);
+                    }
+                    if editor_is_current {
+                        self.refresh();
+                    }
                 }
                 Ok(Err(error)) => self.report(error.to_string(), editor_is_current),
                 Err(error) => self.report(error.to_string(), editor_is_current),
-            }
-            if editor_is_current {
-                self.refresh();
             }
             on_change();
         });
