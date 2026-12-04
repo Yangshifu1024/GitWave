@@ -16,6 +16,7 @@ import time
 BASE_VERSION = "0.0.1"
 UPDATE_VERSION = "0.0.2"
 MARKER = "nsh.package_smoke"
+MANIFEST_NAME = "nsh-latest.json"
 
 
 def run(*args, **options):
@@ -211,7 +212,7 @@ def main():
 
     class Feed(SimpleHTTPRequestHandler):
         def do_GET(self):
-            if self.path == "/latest.json":
+            if self.path == f"/{MANIFEST_NAME}":
                 manifest_requests.append(self.path)
             super().do_GET()
 
@@ -220,7 +221,7 @@ def main():
         thread.start()
         try:
             settings.update(version=UPDATE_VERSION, dataDir=str(work / "nsh-data"), logDir=str(work / "logs"), updater={
-                "url": f"http://127.0.0.1:{server.server_port}/latest.json",
+                "url": f"http://127.0.0.1:{server.server_port}/{MANIFEST_NAME}",
                 "publicKey": key.with_suffix(".pub").read_text(encoding="utf-8").strip(),
             })
             config.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
@@ -230,6 +231,7 @@ def main():
             extension = "zip" if args.target == "windows" else "tar.gz"
             archive, = feed.glob(f"GitWave-{UPDATE_VERSION}-*.{extension}")
             run("nsh", "update-manifest", "--key", key.with_suffix(".secret"), "--out", feed, archive)
+            (feed / "latest.json").rename(feed / MANIFEST_NAME)
             exercise_installation(args.target, work, baseline, feed, manifest_requests)
         finally:
             config.write_bytes(original)

@@ -33,6 +33,6 @@ make check
 
 ## 更新
 
-生产安装包使用 `nsh-latest.json`，更新前校验清单签名和包的摘要。可在设置中开关启动时检查更新。检查和安装可通过应用界面手动执行；安装在应用退出时完成。
+生产安装包读取 `nsh-latest.json` 和同目录的 `latest.json.sig`，更新前校验清单签名及安装包摘要。可在设置中开关启动时检查更新，也可手动检查和安装。安装在应用退出时完成。
 
 `NSH_UPDATE_PUBLIC_KEY` 仓库变量配置包内信任的公钥，`NSH_UPDATE_SIGNING_KEY` 仓库密钥由发布工作流读取。验收工作流在测试运行器生成临时密钥和本机更新源，实际执行安装和更新。[打包验收](../.github/workflows/nsh-package-check.yml)

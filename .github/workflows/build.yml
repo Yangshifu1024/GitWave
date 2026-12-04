@@ -227,8 +227,8 @@ jobs:
             --base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME" \
             --out release-assets
           mv release-assets/latest.json release-assets/nsh-latest.json
-          mv release-assets/latest.json.sig release-assets/nsh-latest.json.sig
-          test -s release-assets/nsh-latest.json.sig
+          test -s release-assets/latest.json.sig
+          cp release-assets/latest.json.sig release-assets/nsh-latest.json.sig
           cp LICENSE release-assets/
       - uses: actions/upload-artifact@v4
         with:
@@ -264,6 +264,8 @@ jobs:
           rm -- release-assets/release-notes.md
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber release-assets/*
           verify_dir=$(mktemp -d)
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'nsh-latest.json*' --dir "$verify_dir"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern 'nsh-latest.json*' --pattern 'latest.json.sig' --dir "$verify_dir"
           cmp release-assets/nsh-latest.json "$verify_dir/nsh-latest.json"
           cmp release-assets/nsh-latest.json.sig "$verify_dir/nsh-latest.json.sig"
+          cmp release-assets/latest.json.sig "$verify_dir/latest.json.sig"
