@@ -13,7 +13,6 @@ use gitwave_core::{
         ai::sanitize_ai_language, desktop_runtime, persistence::AppSettingsRepository,
     },
 };
-use nsh_base::button;
 use nsh_core::{element::scroll, prelude::*, t};
 
 pub(crate) const REPLY_LANGUAGE_KEY: &str = "gitwave.aiLanguage";
@@ -201,36 +200,34 @@ impl AiPreview {
                         )
                         .into_element(),
                     Stage::Intent(intent) => palette_intent(intent).into_element(),
-                    Stage::Failed(error) => text(error).select_text().into_element(),
+                    Stage::Failed(error) => crate::ui::dialog_error(error).into_element(),
                 })
             }))
             .child(
-                view()
-                    .flex_row()
-                    .gap_2()
-                    .child(dynamic(move || {
-                        self.stage
-                            .with(|stage| matches!(stage, Some(Stage::Reviewing(_))))
-                            .then(|| {
-                                button()
-                                    .child(text(|| t!("ai.preview.send")))
-                                    .on_press(move || self.send())
-                            })
-                    }))
+                crate::ui::dialog_actions()
+                    .child(
+                        crate::ui::dialog_secondary()
+                            .child(text(|| t!("ai.preview.back")))
+                            .on_press(move || self.close()),
+                    )
                     .child(dynamic(move || {
                         self.reply().map(|reply| {
-                            button()
+                            crate::ui::dialog_secondary()
                                 .child(text(|| t!("commits.action.copy")))
                                 .on_press(move || {
                                     drop(nsh_core::element::set_clipboard(reply.clone()));
                                 })
                         })
                     }))
-                    .child(
-                        button()
-                            .child(text(|| t!("ai.preview.back")))
-                            .on_press(move || self.close()),
-                    ),
+                    .child(dynamic(move || {
+                        self.stage
+                            .with(|stage| matches!(stage, Some(Stage::Reviewing(_))))
+                            .then(|| {
+                                crate::ui::dialog_primary()
+                                    .child(text(|| t!("ai.preview.send")))
+                                    .on_press(move || self.send())
+                            })
+                    })),
             )
     }
 }

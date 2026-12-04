@@ -108,6 +108,9 @@
     "sync": {
       "group": "远端同步",
       "fetch": "获取",
+      "fetchDescription": "从所选远程获取更新，保留当前工作区文件。",
+      "allRemotes": "所有远程",
+      "branchConfiguration": "使用分支配置",
       "pull": "拉取",
       "pullTitle": "拉取",
       "pullDescription": "拉取远程分支并合并到你的本地分支",

@@ -20,6 +20,7 @@
     "conflictCount_other": "{{count}} conflicts",
     "useOurs": "Use ours",
     "useTheirs": "Use theirs",
+    "useBase": "Use base",
     "explain": "Explain",
     "explainTitle": "AI explain (advice only)",
     "explainFallback": "Primary AI provider failed — response served by {{provider}}",
@@ -42,6 +43,7 @@
     "unsaved": "Unsaved",
     "rebasePaused": "Interactive rebase paused for edit",
     "reorderHint": "Alt + ↑ / ↓ to reorder",
-    "resolveText": "Resolve text conflict"
+    "resolveText": "Resolve text conflict",
+    "resolvePath": "Resolve {{path}}"
   }
 }

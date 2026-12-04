@@ -8,8 +8,8 @@ use gitwave_core::{
     domain::{error::Result, workspace::RepoRef},
     infrastructure::git::tag::TagInfo,
 };
-use nsh_base::{SelectItem, SelectValue, button, dialog};
-use nsh_core::{element::input, prelude::*};
+use nsh_base::{SelectItem, SelectValue};
+use nsh_core::prelude::*;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Tags {
@@ -142,17 +142,19 @@ impl Tags {
             .to_string();
         let title = move || nsh_core::t!("commits.tag.managerTitle", sha = &tip[..7]);
         let after_create = on_change.clone();
-        dialog()
+        crate::ui::dialog()
             .label(title.clone())
             .on_cancel(move || self.close())
             .child(crate::ui::dialog_body(
                 view()
                     .gap_3()
                     .p_4()
-                    .child(text(title))
-                    .child(dynamic(move || self.error.get().map(text)))
+                    .child(crate::ui::dialog_heading(title, move || self.close()))
+                    .child(dynamic(move || {
+                        self.error.get().map(crate::ui::dialog_error)
+                    }))
                     .child(
-                        crate::ui::select(
+                        crate::ui::dialog_select(
                             || nsh_core::t!("commits.tag.select"),
                             move || self.selected.get(),
                         )
@@ -182,7 +184,7 @@ impl Tags {
                         })
                     }))
                     .child(
-                        button()
+                        crate::ui::dialog_danger()
                             .child(text(|| nsh_core::t!("repo.tags.menu.delete")))
                             .disabled(move || {
                                 self.busy.get() || self.selected.with(Option::is_none)
@@ -197,13 +199,14 @@ impl Tags {
                             crate::ui::confirm(
                                 nsh_core::t!("repo.tags.deleteDialog.description", name = name),
                                 || nsh_core::t!("repo.tags.menu.delete"),
+                                true,
                                 move || self.delete(complete.clone()),
                                 move || self.confirm_remove.set(None),
                             )
                         })
                     }))
                     .child(
-                        input()
+                        crate::ui::dialog_input()
                             .label(|| nsh_core::t!("commits.tag.name"))
                             .placeholder(|| nsh_core::t!("commits.tag.namePlaceholder"))
                             .value(self.name)
@@ -211,7 +214,7 @@ impl Tags {
                             .on_change(move |value: &str| self.name.set(value.to_owned())),
                     )
                     .child(
-                        input()
+                        crate::ui::dialog_input()
                             .label(|| nsh_core::t!("commits.tag.annotation"))
                             .placeholder(|| nsh_core::t!("commits.tag.annotationPlaceholder"))
                             .value(self.annotation)
@@ -220,23 +223,21 @@ impl Tags {
                             .on_change(move |value: &str| self.annotation.set(value.to_owned())),
                     )
                     .child(
-                        view()
-                            .flex_row()
-                            .gap_2()
+                        crate::ui::dialog_actions()
                             .child(
-                                button()
+                                crate::ui::dialog_secondary()
+                                    .child(text(|| nsh_core::t!("common.close")))
+                                    .disabled(self.busy)
+                                    .on_press(move || self.close()),
+                            )
+                            .child(
+                                crate::ui::dialog_primary()
                                     .child(text(|| nsh_core::t!("commits.tag.createButton")))
                                     .disabled(move || {
                                         self.busy.get()
                                             || self.name.with(|name| name.trim().is_empty())
                                     })
                                     .on_press(move || self.create(after_create.clone())),
-                            )
-                            .child(
-                                button()
-                                    .child(text(|| nsh_core::t!("common.close")))
-                                    .disabled(self.busy)
-                                    .on_press(move || self.close()),
                             ),
                     ),
                 460.0,

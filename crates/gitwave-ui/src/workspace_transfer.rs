@@ -9,8 +9,7 @@ use gitwave_core::domain::workspace::Workspace;
 use gitwave_core::infrastructure::persistence::desktop_files::{
     WorkspaceExport, workspace_transfer_filename,
 };
-use nsh_base::{button, dialog};
-use nsh_core::element::{input, pick_paths, pick_save_path};
+use nsh_core::element::{pick_paths, pick_save_path};
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
 
@@ -137,21 +136,21 @@ impl Transfer {
                 && self.replacing.with(Option::is_none)
                 && self.path.with(|path| !path.trim().is_empty())
         };
-        dialog()
+        crate::ui::dialog()
             .label(title)
             .on_cancel(move || self.close())
             .child(ui::dialog_body(
                 view()
                     .p_4()
                     .gap_3()
-                    .child(text(title))
+                    .child(crate::ui::dialog_heading(title, move || self.close()))
                     .child(text(request.description()))
                     .child(
                         view()
                             .flex_row()
                             .gap_2()
                             .child(
-                                input()
+                                crate::ui::dialog_input()
                                     .label(|| nsh_core::t!("workspace.transfer.file"))
                                     .placeholder(|| nsh_core::t!("workspace.transfer.file"))
                                     .value(self.path)
@@ -161,13 +160,15 @@ impl Transfer {
                                     .on_submit(move |_: &str| self.submit(imported)),
                             )
                             .child(
-                                button()
+                                crate::ui::dialog_secondary()
                                     .child(text(|| nsh_core::t!("common.browse")))
                                     .disabled(move || self.locked())
                                     .on_press(move || self.browse(&request)),
                             ),
                     )
-                    .child(dynamic(move || self.error.get().map(text)))
+                    .child(dynamic(move || {
+                        self.error.get().map(crate::ui::dialog_error)
+                    }))
                     .child(dynamic(move || {
                         self.replacing.with(|destination| {
                             destination.as_ref().map(|destination| {
@@ -177,6 +178,7 @@ impl Transfer {
                                         destination.destination().display()
                                     ),
                                     "Replace",
+                                    true,
                                     move || self.replace(),
                                     move || self.replacing.set(None),
                                 )
@@ -184,20 +186,18 @@ impl Transfer {
                         })
                     }))
                     .child(
-                        view()
-                            .flex_row()
-                            .gap_2()
+                        crate::ui::dialog_actions()
                             .child(
-                                button()
-                                    .child(text(action))
-                                    .disabled(move || !can_submit())
-                                    .on_press(move || self.submit(imported)),
-                            )
-                            .child(
-                                button()
+                                crate::ui::dialog_secondary()
                                     .child(text(|| nsh_core::t!("common.close")))
                                     .disabled(move || self.locked())
                                     .on_press(move || self.close()),
+                            )
+                            .child(
+                                crate::ui::dialog_primary()
+                                    .child(text(action))
+                                    .disabled(move || !can_submit())
+                                    .on_press(move || self.submit(imported)),
                             ),
                     ),
                 570.0,

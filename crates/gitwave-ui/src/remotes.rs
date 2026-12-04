@@ -5,8 +5,8 @@ use gitwave_core::{
         RemoteInfo, add_remote, edit_remote, list_remote_details, remove_remote_checked,
     },
 };
-use nsh_base::{SelectItem, SelectValue, button, dialog};
-use nsh_core::{element::input, prelude::*};
+use nsh_base::{SelectItem, SelectValue};
+use nsh_core::prelude::*;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Remotes {
@@ -148,17 +148,22 @@ impl Remotes {
     }
 
     fn editor(self, refresh: impl Fn() + Copy + 'static) -> impl IntoElement {
-        dialog()
+        crate::ui::dialog()
             .label(|| nsh_core::t!("remotes.title"))
             .on_cancel(move || self.close())
             .child(crate::ui::dialog_body(
                 view()
                     .gap_3()
                     .p_4()
-                    .child(text(|| nsh_core::t!("remotes.title")))
-                    .child(dynamic(move || self.error.get().map(text)))
+                    .child(crate::ui::dialog_heading(
+                        || nsh_core::t!("remotes.title"),
+                        move || self.close(),
+                    ))
+                    .child(dynamic(move || {
+                        self.error.get().map(crate::ui::dialog_error)
+                    }))
                     .child(
-                        crate::ui::select("Select remote", move || {
+                        crate::ui::dialog_select("Select remote", move || {
                             self.original.with(|remote| {
                                 remote.as_ref().map(|remote| remote.name.clone().into())
                             })
@@ -193,14 +198,14 @@ impl Remotes {
                         }),
                     )
                     .child(
-                        button()
+                        crate::ui::dialog_primary()
                             .child(text(|| nsh_core::t!("remotes.actions.add")))
                             .disabled(self.busy)
                             .on_press(move || self.load_form(None)),
                     )
                     .child(text(|| nsh_core::t!("remotes.edit.name")))
                     .child(
-                        input()
+                        crate::ui::dialog_input()
                             .label(|| nsh_core::t!("remotes.edit.name"))
                             .value(self.name)
                             .readonly(self.busy)
@@ -208,7 +213,7 @@ impl Remotes {
                     )
                     .child(text(|| nsh_core::t!("remotes.edit.fetchPlaceholder")))
                     .child(
-                        input()
+                        crate::ui::dialog_input()
                             .label(|| nsh_core::t!("remotes.edit.fetchPlaceholder"))
                             .value(self.fetch_url)
                             .readonly(self.busy)
@@ -220,7 +225,7 @@ impl Remotes {
                                 .gap_1()
                                 .child(text(|| nsh_core::t!("remotes.edit.pushPlaceholder")))
                                 .child(
-                                    input()
+                                    crate::ui::dialog_input()
                                         .label(|| nsh_core::t!("remotes.edit.pushPlaceholder"))
                                         .placeholder(|| nsh_core::t!("remotes.edit.useFetch"))
                                         .value(self.push_url)
@@ -232,11 +237,9 @@ impl Remotes {
                         })
                     }))
                     .child(
-                        view()
-                            .flex_row()
-                            .gap_2()
+                        crate::ui::dialog_actions()
                             .child(
-                                button()
+                                crate::ui::dialog_primary()
                                     .child(text(move || {
                                         if self.original.with(Option::is_some) {
                                             "Save Remote"
@@ -253,7 +256,7 @@ impl Remotes {
                                     .on_press(move || self.save(refresh)),
                             )
                             .child(
-                                button()
+                                crate::ui::dialog_danger()
                                     .child(text(|| nsh_core::t!("common.remove")))
                                     .disabled(move || {
                                         self.busy.get()
@@ -263,7 +266,7 @@ impl Remotes {
                                     .on_press(move || self.confirming.set(true)),
                             )
                             .child(
-                                button()
+                                crate::ui::dialog_secondary()
                                     .child(text(|| nsh_core::t!("common.close")))
                                     .disabled(self.busy)
                                     .on_press(move || self.close()),
@@ -281,6 +284,7 @@ impl Remotes {
                                         "Remove remote {name} and its remote-tracking branches?"
                                     ),
                                     "Remove Remote",
+                                    true,
                                     move || self.apply(Edit::Remove(remote.clone()), refresh),
                                     move || self.confirming.set(false),
                                 )

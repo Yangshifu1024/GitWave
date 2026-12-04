@@ -3,7 +3,6 @@ use gitwave_core::{
     domain::workspace::{RepoRef, RepoStatus},
     infrastructure::git::health::{HealthReport, collect_health},
 };
-use nsh_base::{button, dialog};
 use nsh_core::{element::scroll, prelude::*, t};
 
 #[derive(Clone, Copy)]
@@ -91,14 +90,17 @@ impl Health {
         dynamic(move || {
             self.target.get().map(|repo| {
                 let name = crate::workbench::repository_name(&repo);
-                dialog()
+                crate::ui::dialog()
                     .label(|| t!("app.sidebar.health"))
                     .on_cancel(move || self.close())
                     .child(crate::ui::dialog_body(
                         view()
                             .p_4()
                             .gap_3()
-                            .child(text(move || t!("repo.health.title", name = &name)))
+                            .child(crate::ui::dialog_heading(
+                                move || t!("repo.health.title", name = &name),
+                                move || self.close(),
+                            ))
                             .child(dynamic(move || {
                                 if self.assessment.active() {
                                     self.assessment.panel().into_element()
@@ -119,17 +121,20 @@ impl Health {
                 if let Some(report) = self.report.get() {
                     report_panel(report).into_element()
                 } else if let Some(error) = self.error.get() {
-                    text(error).into_element()
+                    crate::ui::dialog_error(error).into_element()
                 } else {
                     text(|| t!("repo.health.loading")).into_element()
                 }
             }))
             .child(
-                view()
-                    .flex_row()
-                    .gap_2()
+                crate::ui::dialog_actions()
                     .child(
-                        button()
+                        crate::ui::dialog_secondary()
+                            .child(text(|| t!("common.close")))
+                            .on_press(move || self.close()),
+                    )
+                    .child(
+                        crate::ui::dialog_secondary()
                             .child(text(|| t!("repo.health.refresh")))
                             .disabled(move || {
                                 self.report.with(Option::is_none)
@@ -138,7 +143,7 @@ impl Health {
                             .on_press(move || self.open()),
                     )
                     .child(
-                        button()
+                        crate::ui::dialog_secondary()
                             .child(text(|| t!("ai.preview.open")))
                             .disabled(move || self.report.with(Option::is_none))
                             .on_press(move || {
@@ -146,11 +151,6 @@ impl Health {
                                     self.assessment.open(context, repo.clone(), AiTask::Health);
                                 }
                             }),
-                    )
-                    .child(
-                        button()
-                            .child(text(|| t!("common.close")))
-                            .on_press(move || self.close()),
                     ),
             )
     }

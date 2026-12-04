@@ -12,10 +12,9 @@ use gitwave_core::domain::{
 };
 use gitwave_core::infrastructure::git::git2_adapter;
 use nsh_base::{
-    SelectItem, SelectValue, TreeEntry, TreeItem, alert_dialog, button, context_menu, dialog,
-    menu_item, menu_separator, tree,
+    SelectItem, SelectValue, TreeEntry, TreeItem, context_menu, menu_item, menu_separator, tree,
 };
-use nsh_core::{element::input, prelude::*, t};
+use nsh_core::{prelude::*, t};
 
 use crate::operation_log::{OperationLog, State as LogState};
 
@@ -40,6 +39,7 @@ enum Edit {
 #[derive(Clone, Copy)]
 pub(crate) struct Branches {
     owner: Owner,
+    confirmations: crate::confirmation::Confirmations,
     context: Signal<Option<AppContext>>,
     entries: Signal<Vec<BranchInfo>>,
     repo: Signal<Option<RepoRef>>,
@@ -54,9 +54,13 @@ pub(crate) struct Branches {
 }
 
 impl Branches {
-    pub(crate) fn new(inputs: BranchInputs) -> Self {
+    pub(crate) fn new(
+        inputs: BranchInputs,
+        confirmations: crate::confirmation::Confirmations,
+    ) -> Self {
         let state = Self {
             owner: Owner::current(),
+            confirmations,
             context: inputs.context,
             entries: inputs.entries,
             repo: inputs.repo,
@@ -242,16 +246,20 @@ impl Branches {
         let Some(repo) = self.repo.get_untracked() else {
             return;
         };
-        let answer = alert_dialog()
-            .title("Delete branch?")
-            .description(format!("Delete the local branch {}?", entry.name))
+        let answer = self
+            .confirmations
+            .alert()
+            .title(nsh_core::t!("branches.deleteDialog.title"))
+            .description(nsh_core::t!(
+                "branches.deleteDialog.confirmLocal",
+                name = entry.name
+            ))
             .cancel("cancel", nsh_core::t!("common.cancel"))
-            .destructive("delete", "Delete Branch")
-            .close_on_escape(true)
+            .destructive("delete", nsh_core::t!("common.delete"))
             .show();
         crate::ui::spawn_for(self.owner, async move {
             match answer.await {
-                Ok(answer) if answer.action.as_deref() == Some("delete") => {
+                Ok(answer) if answer.action == Some("delete") => {
                     self.run(repo, Operation::Delete(entry), on_change)
                 }
                 Ok(_) => {}
@@ -327,11 +335,12 @@ impl Branches {
         } else {
             format!("Merge {source} into {current} and create a merge commit.")
         };
-        let mut dialog = alert_dialog()
+        let mut dialog = self
+            .confirmations
+            .alert()
             .title("Merge branch")
             .description(description)
-            .cancel("cancel", nsh_core::t!("common.cancel"))
-            .close_on_escape(true);
+            .cancel("cancel", nsh_core::t!("common.cancel"));
         if preview.fast_forward {
             dialog = dialog.action("no-ff", "Create merge commit");
         }
@@ -342,7 +351,7 @@ impl Branches {
                 return;
             }
             match result {
-                Ok(answer) => match answer.action.as_deref() {
+                Ok(answer) => match answer.action {
                     Some("merge") => self.run(repo, Operation::Merge(plan, false), on_change),
                     Some("no-ff") => self.run(repo, Operation::Merge(plan, true), on_change),
                     _ => {}
@@ -360,7 +369,9 @@ impl Branches {
     ) {
         self.notice
             .set(nsh_core::t!("branches.checkout.localChangesNeedAttention").into());
-        let answer = alert_dialog()
+        let answer = self
+            .confirmations
+            .alert()
             .title("Switch with local changes?")
             .description(format!(
                 "There are {} local changes. Choose what to do before switching to {}.",
@@ -370,7 +381,6 @@ impl Branches {
             .cancel("cancel", nsh_core::t!("common.cancel"))
             .action("stash", "Stash and Switch")
             .destructive("discard", "Discard and Switch")
-            .close_on_escape(true)
             .show();
         crate::ui::spawn_for(self.owner, async move {
             let answer = answer.await;
@@ -378,7 +388,7 @@ impl Branches {
                 return;
             }
             let choice = match answer {
-                Ok(answer) => match answer.action.as_deref() {
+                Ok(answer) => match answer.action {
                     Some("stash") => checkout::CheckoutChoice::StashAndSwitch,
                     Some("discard") => checkout::CheckoutChoice::Discard,
                     _ => {
@@ -822,16 +832,19 @@ fn edit_dialog(state: Branches, on_change: impl Fn() + Clone + 'static) -> AnyEl
         _ => "branches.menu.new",
     };
     let submit = on_change.clone();
-    dialog()
+    crate::ui::dialog()
         .label(move || t!(title))
         .on_cancel(move || state.close_edit())
         .child(crate::ui::dialog_body(
             view()
                 .gap_3()
                 .p_4()
-                .child(text(move || t!(title)))
+                .child(crate::ui::dialog_heading(
+                    move || t!(title),
+                    move || state.close_edit(),
+                ))
                 .child(
-                    input()
+                    crate::ui::dialog_input()
                         .label(|| t!("branches.newBranch.name"))
                         .placeholder(|| t!("branches.newBranch.name"))
                         .value(state.name)
@@ -839,16 +852,14 @@ fn edit_dialog(state: Branches, on_change: impl Fn() + Clone + 'static) -> AnyEl
                         .on_submit(move |_: &str| state.apply_edit(submit.clone())),
                 )
                 .child(
-                    view()
-                        .flex_row()
-                        .gap_2()
+                    crate::ui::dialog_actions()
                         .child(
-                            button()
+                            crate::ui::dialog_secondary()
                                 .child(text(|| nsh_core::t!("common.cancel")))
                                 .on_press(move || state.close_edit()),
                         )
                         .child(
-                            button()
+                            crate::ui::dialog_primary()
                                 .child(text(|| nsh_core::t!("common.save")))
                                 .disabled(move || {
                                     state.busy.get()
@@ -877,14 +888,14 @@ fn tracking_dialog(
     remotes.sort();
     let label = move || t!("branches.tracking.title", name = name);
     let selected = current.clone();
-    dialog()
+    crate::ui::dialog()
         .label(label.clone())
         .on_cancel(move || state.close_edit())
         .child(crate::ui::dialog_body(
             view()
                 .p_4()
                 .gap_3()
-                .child(text(label))
+                .child(crate::ui::dialog_heading(label, move || state.close_edit()))
                 .child(text(move || {
                     let upstream = current
                         .clone()
@@ -892,7 +903,7 @@ fn tracking_dialog(
                     t!("branches.tracking.description", upstream = upstream)
                 }))
                 .child(
-                    crate::ui::select(|| t!("branches.tracking.aria"), {
+                    crate::ui::dialog_select(|| t!("branches.tracking.aria"), {
                         let selected = selected.clone();
                         move || {
                             Some(match state.name.get().as_str() {
@@ -933,16 +944,14 @@ fn tracking_dialog(
                     }),
                 )
                 .child(
-                    view()
-                        .flex_row()
-                        .gap_2()
+                    crate::ui::dialog_actions()
                         .child(
-                            button()
+                            crate::ui::dialog_secondary()
                                 .child(text(|| t!("common.cancel")))
                                 .on_press(move || state.close_edit()),
                         )
                         .child(
-                            button()
+                            crate::ui::dialog_primary()
                                 .child(text(|| t!("branches.tracking.confirm")))
                                 .disabled(state.busy)
                                 .on_press(move || state.apply_edit(on_change.clone())),

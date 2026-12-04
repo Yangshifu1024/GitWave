@@ -12,8 +12,8 @@ use gitwave_core::{
     },
     infrastructure::git::{conflict, diff_preview::DiffPreview, working_copy},
 };
-use nsh_base::{SelectItem, SelectValue, button, dialog};
-use nsh_core::{element::input, prelude::*};
+use nsh_base::{SelectItem, SelectValue, button};
+use nsh_core::prelude::*;
 
 use crate::history_view;
 
@@ -181,7 +181,7 @@ impl Stashes {
         let submit = on_change.clone();
         let after_confirm = on_change.clone();
         let save = on_change.clone();
-        let mut actions = view().flex_row().gap_2();
+        let mut actions = view().flex_row().flex_wrap().items_center().gap_2();
         for (label, action) in [
             ("changes.stash.apply", StashAction::Apply),
             ("changes.stash.pop", StashAction::Pop),
@@ -189,26 +189,31 @@ impl Stashes {
         ] {
             let complete = on_change.clone();
             actions = actions.child(
-                button()
-                    .child(text(move || nsh_core::t!(label)))
-                    .disabled(move || {
-                        self.busy.get()
-                            || self.confirming.get()
-                            || self.selected.with(Option::is_none)
-                    })
-                    .on_press(move || self.update(action, complete.clone())),
+                if action == StashAction::Drop {
+                    crate::ui::dialog_danger()
+                } else {
+                    crate::ui::dialog_secondary()
+                }
+                .child(text(move || nsh_core::t!(label)))
+                .disabled(move || {
+                    self.busy.get() || self.confirming.get() || self.selected.with(Option::is_none)
+                })
+                .on_press(move || self.update(action, complete.clone())),
             );
         }
-        dialog()
+        crate::ui::dialog()
             .label(|| nsh_core::t!("changes.stash.title"))
             .on_cancel(move || self.dismiss())
             .child(crate::ui::dialog_body(
                 view()
                     .gap_3()
                     .p_4()
-                    .child(text(|| nsh_core::t!("changes.stash.title")))
+                    .child(crate::ui::dialog_heading(
+                        || nsh_core::t!("changes.stash.title"),
+                        move || self.dismiss(),
+                    ))
                     .child(
-                        crate::ui::select(
+                        crate::ui::dialog_select(
                             || nsh_core::t!("changes.stash.select"),
                             move || {
                                 let selected = self.selected.get()?;
@@ -273,6 +278,7 @@ impl Stashes {
                             crate::ui::confirm(
                                 message,
                                 move || nsh_core::t!(label),
+                                action == StashAction::Drop,
                                 move || {
                                     if let Some((entry, action)) = self.confirmation.get_untracked()
                                     {
@@ -292,7 +298,7 @@ impl Stashes {
                         })
                     }))
                     .child(
-                        input()
+                        crate::ui::dialog_input()
                             .label(|| nsh_core::t!("changes.stash.messagePlaceholder"))
                             .placeholder(|| nsh_core::t!("changes.stash.messagePlaceholder"))
                             .value(move || self.draft().message)
@@ -306,7 +312,7 @@ impl Stashes {
                             }),
                     )
                     .child(
-                        crate::ui::select(
+                        crate::ui::dialog_select(
                             || nsh_core::t!("changes.stash.scope"),
                             move || {
                                 Some(if self.draft().scope.as_ref() == "all" {
@@ -336,22 +342,22 @@ impl Stashes {
                             }
                         }),
                     )
-                    .child(dynamic(move || self.error.get().map(text)))
+                    .child(dynamic(move || {
+                        self.error.get().map(crate::ui::dialog_error)
+                    }))
                     .child(
-                        view()
-                            .flex_row()
-                            .gap_2()
+                        crate::ui::dialog_actions()
                             .child(
-                                button()
-                                    .child(text(|| nsh_core::t!("changes.stash.saveButton")))
-                                    .disabled(move || self.busy.get() || self.confirming.get())
-                                    .on_press(move || self.save(save.clone())),
-                            )
-                            .child(
-                                button()
+                                crate::ui::dialog_secondary()
                                     .child(text(|| nsh_core::t!("common.close")))
                                     .disabled(move || self.busy.get() || self.confirming.get())
                                     .on_press(move || self.dismiss()),
+                            )
+                            .child(
+                                crate::ui::dialog_primary()
+                                    .child(text(|| nsh_core::t!("changes.stash.saveButton")))
+                                    .disabled(move || self.busy.get() || self.confirming.get())
+                                    .on_press(move || self.save(save.clone())),
                             ),
                     ),
                 540.0,
@@ -390,7 +396,7 @@ impl Stashes {
                                         .flex_row()
                                         .gap_2()
                                         .child(
-                                            crate::ui::select(
+                                            crate::ui::dialog_select(
                                                 || nsh_core::t!("changes.stash.selectFile"),
                                                 move || self.selected_file.get(),
                                             )

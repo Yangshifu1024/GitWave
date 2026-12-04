@@ -8,8 +8,7 @@ use gitwave_core::{
     },
     infrastructure::git::{git2_adapter, history},
 };
-use nsh_base::{button, dialog};
-use nsh_core::{element::input, prelude::*};
+use nsh_core::prelude::*;
 
 #[derive(Clone, Copy)]
 pub(crate) struct HistorySearch {
@@ -66,22 +65,25 @@ impl HistorySearch {
     }
 
     fn editor(self, locate: impl Fn(String) + Copy + 'static) -> impl IntoElement {
-        dialog()
+        crate::ui::dialog()
             .label(|| nsh_core::t!("app.workbench.search"))
             .on_cancel(move || self.close())
             .child(crate::ui::dialog_body(
                 view()
                     .p_4()
                     .gap_3()
-                    .child(text(|| nsh_core::t!("app.workbench.search")))
+                    .child(crate::ui::dialog_heading(
+                        || nsh_core::t!("app.workbench.search"),
+                        move || self.close(),
+                    ))
                     .child(
-                        input()
+                        crate::ui::dialog_input()
                             .label(|| nsh_core::t!("app.workbench.search"))
                             .placeholder(|| nsh_core::t!("app.workbench.searchHint"))
                             .value(self.query)
                             .on_change(move |query: &str| self.change(query)),
                     )
-                    .child(dynamic(move || self.error.get().map(text)))
+                    .child(dynamic(move || self.error.get().map(crate::ui::dialog_error)))
                     .child(dynamic(move || {
                         if self.busy.get() {
                             Some(text(|| nsh_core::t!("palette.searchingCommits")))
@@ -93,7 +95,7 @@ impl HistorySearch {
                         virtual_list(
                             move || self.matches.with(Vec::len),
                             move |row| {
-                                button()
+                                nsh_base::button().app_class("rounded-sm px-2 hover:bg-accent selected:bg-history-selection focus-visible:border focus-visible:border-ring")
                                     .w_full()
                                     .h(px(30.0))
                                     .flex_row()
@@ -130,13 +132,14 @@ impl HistorySearch {
                         .h(px(250.0)),
                     )
                     .child(
-                        view()
-                            .flex_row()
-                            .gap_2()
-                            .child(dynamic(move || {
+                        crate::ui::dialog_actions()
+.child(crate::ui::dialog_secondary()
+                                    .child(text(|| nsh_core::t!("common.close")))
+                                    .on_press(move || self.close()),)
+.child(dynamic(move || {
                                 let retry = self.error.with(Option::is_some);
                                 (retry || self.cursor.with(Option::is_some)).then(|| {
-                                    button()
+                                    crate::ui::dialog_primary()
                                         .child(text(move || {
                                             if retry {
                                                 nsh_core::t!("common.retry")
@@ -147,12 +150,7 @@ impl HistorySearch {
                                         .disabled(self.busy)
                                         .on_press(move || self.search(false))
                                 })
-                            }))
-                            .child(
-                                button()
-                                    .child(text(|| nsh_core::t!("common.close")))
-                                    .on_press(move || self.close()),
-                            ),
+                            })),
                     ),
                 640.0,
             ))

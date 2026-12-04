@@ -108,6 +108,9 @@
     "sync": {
       "group": "Remote sync",
       "fetch": "Fetch",
+      "fetchDescription": "Fetch updates from the selected remote without changing your working tree.",
+      "allRemotes": "All remotes",
+      "branchConfiguration": "Use branch configuration",
       "pull": "Pull",
       "pullTitle": "Pull",
       "pullDescription": "Pull remote branches and merge them into your local branch",

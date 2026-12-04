@@ -6,8 +6,8 @@ use gitwave_core::application::{
 };
 use gitwave_core::domain::{working_copy::FileStatusKind, workspace::RepoRef};
 use gitwave_core::infrastructure::git::{git2_adapter::open_local, working_copy};
-use nsh_base::{button, dialog, radio, radio_group};
-use nsh_core::{element::input, prelude::*};
+use nsh_base::{radio, radio_group};
+use nsh_core::prelude::*;
 
 use crate::ui;
 
@@ -120,16 +120,19 @@ impl IgnoreRules {
     }
 
     fn editor(self, session: Session, refresh: impl Fn() + Copy + 'static) -> impl IntoElement {
-        dialog()
+        crate::ui::dialog()
             .label(|| nsh_core::t!("repo.gitignore.title"))
             .on_cancel(move || self.cancel())
             .child(ui::dialog_body(
                 view()
                     .p_4()
                     .gap_3()
-                    .child(text(|| nsh_core::t!("repo.gitignore.title")))
+                    .child(crate::ui::dialog_heading(
+                        || nsh_core::t!("repo.gitignore.title"),
+                        move || self.cancel(),
+                    ))
                     .child(
-                        input()
+                        crate::ui::dialog_input()
                             .label(|| nsh_core::t!("repo.gitignore.rules"))
                             .multiline(true)
                             .h(px(290.0))
@@ -137,18 +140,16 @@ impl IgnoreRules {
                             .readonly(self.writing)
                             .on_change(move |text: &str| self.draft.set(text.to_owned())),
                     )
-                    .child(dynamic(move || self.error.get().map(text)))
+                    .child(dynamic(move || {
+                        self.error.get().map(crate::ui::dialog_error)
+                    }))
                     .child(
-                        view()
-                            .flex_row()
-                            .gap_2()
-                            .child(
-                                button()
-                                    .child(text(|| nsh_core::t!("common.save")))
-                                    .disabled(self.writing)
-                                    .on_press(move || self.save(session.clone(), refresh)),
-                            )
-                            .child(self.cancel_button()),
+                        ui::dialog_actions().child(self.cancel_button()).child(
+                            crate::ui::dialog_primary()
+                                .child(text(|| nsh_core::t!("common.save")))
+                                .disabled(self.writing)
+                                .on_press(move || self.save(session.clone(), refresh)),
+                        ),
                     ),
                 650.0,
             ))
@@ -161,14 +162,14 @@ impl IgnoreRules {
         refresh: impl Fn() + Copy + 'static,
     ) -> AnyElement {
         let options = patterns(path);
-        dialog()
+        crate::ui::dialog()
             .label(|| nsh_core::t!("changes.ignore.title"))
             .on_cancel(move || self.cancel())
             .child(ui::dialog_body(
                 view()
                     .p_4()
                     .gap_3()
-                    .child(text(|| nsh_core::t!("changes.ignore.title")))
+                    .child(crate::ui::dialog_heading(|| nsh_core::t!("changes.ignore.title"), move || self.cancel()))
                     .child(
                         radio_group()
                             .accessibility_label(|| Some(nsh_core::t!("changes.ignore.patternLabel").into()))
@@ -186,18 +187,16 @@ impl IgnoreRules {
                                     .child(text(format!("{label}  {pattern}")))
                             })),
                     )
-                    .child(dynamic(move || self.error.get().map(text)))
+                    .child(dynamic(move || self.error.get().map(crate::ui::dialog_error)))
                     .child(
-                        view()
-                            .flex_row()
-                            .gap_2()
+                        ui::dialog_actions()
+                            .child(self.cancel_button())
                             .child(
-                                button()
+                                crate::ui::dialog_primary()
                                     .child(text(|| nsh_core::t!("changes.ignore.title")))
                                     .disabled(self.writing)
                                     .on_press(move || self.save(session.clone(), refresh)),
-                            )
-                            .child(self.cancel_button()),
+                            ),
                     ),
                 520.0,
             ))
@@ -205,7 +204,7 @@ impl IgnoreRules {
     }
 
     fn cancel_button(self) -> impl IntoElement {
-        button()
+        ui::dialog_secondary()
             .child(text(|| nsh_core::t!("common.cancel")))
             .disabled(self.writing)
             .on_press(move || self.cancel())

@@ -61,6 +61,7 @@
     "deleteDialog": {
       "title": "删除分支",
       "description": "从仓库中删除本地分支",
+      "confirmLocal": "删除本地分支 {{name}}？",
       "branchLabel": "分支",
       "alsoDeleteRemote": "同时删除对应的远程分支",
       "deleted": "已删除 {{name}}",

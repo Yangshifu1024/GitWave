@@ -7,7 +7,6 @@ use gitwave_core::infrastructure::{
     external_tools::{self, DetectedTool},
     persistence::AppSettingsRepository,
 };
-use nsh_base::{button, dialog};
 use nsh_core::prelude::*;
 
 use crate::ui;
@@ -219,14 +218,17 @@ impl ExternalTools {
     }
 
     fn editor(self, tool: Tool) -> impl IntoElement {
-        dialog()
+        crate::ui::dialog()
             .label(move || nsh_core::t!(tool.title()))
             .on_cancel(move || self.close())
             .child(ui::dialog_body(
                 view()
                     .p_4()
                     .gap_2()
-                    .child(text(move || nsh_core::t!(tool.title())))
+                    .child(crate::ui::dialog_heading(
+                        move || nsh_core::t!(tool.title()),
+                        move || self.close(),
+                    ))
                     .child(dynamic(move || {
                         if self.busy.get() {
                             Some(text(|| nsh_core::t!("workspace.detectingTools")))
@@ -248,14 +250,14 @@ impl ExternalTools {
                             .get()
                             .into_iter()
                             .map(|choice| {
-                                button()
+                                crate::ui::dialog_secondary()
                                     .child(text(choice.name))
                                     .on_press(move || self.launch(tool, choice.id.clone()))
                             })
                             .collect::<Vec<_>>()
                     }))
                     .child(
-                        button()
+                        crate::ui::dialog_secondary()
                             .child(text(|| nsh_core::t!("common.close")))
                             .on_press(move || self.close()),
                     ),

@@ -2,8 +2,8 @@ use std::path::Path;
 
 use gitwave_core::domain::{hooks::HookInfo, workspace::RepoRef};
 use gitwave_core::infrastructure::git::{git2_adapter::open_local, hooks};
-use nsh_base::{SelectItem, SelectValue, button, dialog};
-use nsh_core::{element::input, prelude::*};
+use nsh_base::{SelectItem, SelectValue};
+use nsh_core::prelude::*;
 
 use crate::ui;
 
@@ -143,17 +143,20 @@ impl Hooks {
 
     fn editor(self, target: RepoRef) -> impl IntoElement {
         let font_size = crate::appearance::code_size();
-        dialog()
+        crate::ui::dialog()
             .label(|| nsh_core::t!("repo.hooks.title"))
             .on_cancel(move || self.cancel())
             .child(ui::dialog_body(
                 view()
                     .p_4()
                     .gap_3()
-                    .child(text(|| nsh_core::t!("repo.hooks.title")))
+                    .child(crate::ui::dialog_heading(
+                        || nsh_core::t!("repo.hooks.title"),
+                        move || self.cancel(),
+                    ))
                     .child(text(target.path).select_text())
                     .child(
-                        ui::select("Hook", move || self.selected.get())
+                        ui::dialog_select("Hook", move || self.selected.get())
                             .items(move || {
                                 self.entries.with(|entries| {
                                     entries
@@ -191,9 +194,11 @@ impl Hooks {
                                 .child(text(entry.actual_path).select_text())
                         })
                     }))
-                    .child(dynamic(move || self.error.get().map(text)))
+                    .child(dynamic(move || {
+                        self.error.get().map(crate::ui::dialog_error)
+                    }))
                     .child(
-                        input()
+                        crate::ui::dialog_input()
                             .label(|| nsh_core::t!("repo.hooks.script"))
                             .app_class("font-mono rounded-md border border-input bg-popover p-2")
                             .text_size(font_size)
@@ -206,11 +211,9 @@ impl Hooks {
                             .on_change(move |script: &str| self.script.set(script.to_owned())),
                     )
                     .child(
-                        view()
-                            .flex_row()
-                            .gap_2()
+                        crate::ui::dialog_actions()
                             .child(
-                                button()
+                                crate::ui::dialog_primary()
                                     .child(text(|| nsh_core::t!("common.save")))
                                     .disabled(move || {
                                         self.busy.get()
@@ -223,7 +226,7 @@ impl Hooks {
                                     .on_press(move || self.save()),
                             )
                             .child(
-                                button()
+                                crate::ui::dialog_secondary()
                                     .child(text(|| nsh_core::t!("repo.hooks.insertSample")))
                                     .disabled(move || {
                                         self.busy.get()
@@ -237,7 +240,7 @@ impl Hooks {
                                     }),
                             )
                             .child(
-                                button()
+                                crate::ui::dialog_secondary()
                                     .child(text(|| nsh_core::t!("repo.hooks.reload")))
                                     .disabled(move || {
                                         self.busy.get() || self.selected.with(Option::is_none)
@@ -249,7 +252,7 @@ impl Hooks {
                                     }),
                             )
                             .child(
-                                button()
+                                crate::ui::dialog_secondary()
                                     .child(text(|| nsh_core::t!("common.close")))
                                     .disabled(self.busy)
                                     .on_press(move || self.cancel()),

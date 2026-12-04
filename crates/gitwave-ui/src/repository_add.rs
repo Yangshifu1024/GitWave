@@ -1,8 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use gitwave_core::{application::AppContext, domain::workspace::Workspace};
-use nsh_base::{button, dialog};
-use nsh_core::{element::input, file_dialog::OpenDialog, prelude::*};
+use nsh_core::{file_dialog::OpenDialog, prelude::*};
 
 use crate::{catalog, ui};
 
@@ -69,20 +68,23 @@ impl AddRepositories {
         completed: impl Fn(Workspace, String, bool) + Copy + 'static,
     ) -> impl IntoElement {
         let locked = move || self.adding.get() || self.browsing.get();
-        dialog()
+        crate::ui::dialog()
             .label(|| nsh_core::t!("repo.setup.localDirectories"))
             .on_cancel(move || self.close())
             .child(ui::dialog_body(
                 view()
                     .p_4()
                     .gap_3()
-                    .child(text(|| nsh_core::t!("repo.setup.localDirectories")))
+                    .child(crate::ui::dialog_heading(
+                        || nsh_core::t!("repo.setup.localDirectories"),
+                        move || self.close(),
+                    ))
                     .child(
                         view()
                             .flex_row()
                             .gap_2()
                             .child(
-                                input()
+                                crate::ui::dialog_input()
                                     .label(|| nsh_core::t!("repo.setup.directory"))
                                     .placeholder(|| nsh_core::t!("repo.setup.directory"))
                                     .value(self.path)
@@ -92,7 +94,7 @@ impl AddRepositories {
                                     .on_submit(move |_: &str| self.queue_typed_path()),
                             )
                             .child(
-                                button()
+                                crate::ui::dialog_secondary()
                                     .child(text(|| nsh_core::t!("repo.setup.addToList")))
                                     .disabled(move || {
                                         locked() || self.path.with(|path| path.trim().is_empty())
@@ -100,7 +102,7 @@ impl AddRepositories {
                                     .on_press(move || self.queue_typed_path()),
                             )
                             .child(
-                                button()
+                                crate::ui::dialog_secondary()
                                     .child(text(|| nsh_core::t!("common.browse")))
                                     .disabled(locked)
                                     .on_press(move || self.browse()),
@@ -129,7 +131,7 @@ impl AddRepositories {
                                         .truncate(),
                                     )
                                     .child(
-                                        button()
+                                        crate::ui::dialog_secondary()
                                             .child(text(|| nsh_core::t!("common.remove")))
                                             .disabled(locked)
                                             .on_press(move || {
@@ -146,13 +148,19 @@ impl AddRepositories {
                         .estimated_item_size(px(32.0))
                         .h(px(160.0)),
                     )
-                    .child(dynamic(move || self.error.get().map(text)))
+                    .child(dynamic(move || {
+                        self.error.get().map(crate::ui::dialog_error)
+                    }))
                     .child(
-                        view()
-                            .flex_row()
-                            .gap_2()
+                        crate::ui::dialog_actions()
                             .child(
-                                button()
+                                crate::ui::dialog_secondary()
+                                    .child(text(|| nsh_core::t!("common.close")))
+                                    .disabled(locked)
+                                    .on_press(move || self.close()),
+                            )
+                            .child(
+                                crate::ui::dialog_primary()
                                     .child(text(move || {
                                         if self.adding.get() {
                                             "Adding…"
@@ -166,12 +174,6 @@ impl AddRepositories {
                                                 && self.path.with(|path| path.trim().is_empty()))
                                     })
                                     .on_press(move || self.submit(completed)),
-                            )
-                            .child(
-                                button()
-                                    .child(text(|| nsh_core::t!("common.close")))
-                                    .disabled(locked)
-                                    .on_press(move || self.close()),
                             ),
                     ),
                 690.0,

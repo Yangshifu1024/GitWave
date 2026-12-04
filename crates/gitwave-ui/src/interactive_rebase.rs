@@ -11,8 +11,8 @@ use gitwave_core::{
         InteractiveRebaseTodo,
     },
 };
-use nsh_base::{SelectItem, SelectValue, button, dialog};
-use nsh_core::{element::input, prelude::*};
+use nsh_base::{SelectItem, SelectValue};
+use nsh_core::prelude::*;
 
 const ACTIONS: [(&str, &str, Action); 6] = [
     ("pick", "Pick", Action::Pick),
@@ -136,21 +136,23 @@ impl InteractiveRebase {
     }
 
     fn editor(self, session: Session, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
-        dialog()
+        crate::ui::dialog()
             .label(|| nsh_core::t!("branches.menu.interactiveRebase"))
             .on_cancel(move || self.close())
             .child(crate::ui::dialog_body(
                 view()
                     .p_4()
                     .gap_3()
-                    .child(text(format!(
-                        "Interactive rebase onto {}",
-                        session.upstream
-                    )))
+                    .child(crate::ui::dialog_heading(
+                        format!("Interactive rebase onto {}", session.upstream),
+                        move || self.close(),
+                    ))
                     .child(text(|| nsh_core::t!("branches.irebase.orderHint")))
-                    .child(dynamic(move || self.error.get().map(text)))
+                    .child(dynamic(move || {
+                        self.error.get().map(crate::ui::dialog_error)
+                    }))
                     .child(
-                        crate::ui::select("Commit to edit", move || {
+                        crate::ui::dialog_select("Commit to edit", move || {
                             self.selected_todo().map(todo_title)
                         })
                         .items(move || {
@@ -170,7 +172,7 @@ impl InteractiveRebase {
                         }),
                     )
                     .child(
-                        crate::ui::select("Commit action", move || {
+                        crate::ui::dialog_select("Commit action", move || {
                             self.selected_todo()
                                 .map(|todo| action_label(todo.action).into())
                         })
@@ -201,7 +203,7 @@ impl InteractiveRebase {
                             .filter(|todo| matches!(todo.action, Action::Reword | Action::Squash))
                             .map(|todo| {
                                 let oid = todo.oid.clone();
-                                input()
+                                crate::ui::dialog_input()
                                     .label(|| nsh_core::t!("changes.messageBox.ariaLabel"))
                                     .placeholder(|| nsh_core::t!("changes.messageBox.ariaLabel"))
                                     .multiline(true)
@@ -224,7 +226,7 @@ impl InteractiveRebase {
                             .flex_row()
                             .gap_2()
                             .child(
-                                button()
+                                crate::ui::dialog_secondary()
                                     .child(text(|| nsh_core::t!("branches.irebase.moveEarlier")))
                                     .disabled(move || {
                                         self.busy.get() || self.destination(-1).is_none()
@@ -232,7 +234,7 @@ impl InteractiveRebase {
                                     .on_press(move || self.move_selected(-1)),
                             )
                             .child(
-                                button()
+                                crate::ui::dialog_secondary()
                                     .child(text(|| nsh_core::t!("branches.irebase.moveLater")))
                                     .disabled(move || {
                                         self.busy.get() || self.destination(1).is_none()
@@ -241,20 +243,18 @@ impl InteractiveRebase {
                             ),
                     )
                     .child(
-                        view()
-                            .flex_row()
-                            .gap_2()
+                        crate::ui::dialog_actions()
                             .child(
-                                button()
-                                    .child(text(|| nsh_core::t!("branches.irebase.start")))
-                                    .disabled(self.busy)
-                                    .on_press(move || self.start(on_change.clone())),
-                            )
-                            .child(
-                                button()
+                                crate::ui::dialog_secondary()
                                     .child(text(|| nsh_core::t!("common.cancel")))
                                     .disabled(self.busy)
                                     .on_press(move || self.close()),
+                            )
+                            .child(
+                                crate::ui::dialog_primary()
+                                    .child(text(|| nsh_core::t!("branches.irebase.start")))
+                                    .disabled(self.busy)
+                                    .on_press(move || self.start(on_change.clone())),
                             ),
                     ),
                 630.0,
