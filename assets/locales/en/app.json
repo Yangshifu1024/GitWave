@@ -5,14 +5,6 @@
       "maximize": "Maximize or restore",
       "close": "Close window"
     },
-    "revisions": {
-      "setBase": "Use as comparison base",
-      "compare": "Compare to selected commit",
-      "path": "Path history",
-      "file": "Changed file",
-      "pathHint": "Exact path along first parents from this commit. Earlier names are separate.",
-      "noEntries": "No matches in the scanned commits."
-    },
     "sidebar": {
       "workspaces": "Workspaces",
       "oneRepository": "1 repository",
@@ -54,7 +46,6 @@
       "displayDiff": "Diff",
       "unified": "Unified",
       "sideBySide": "Side by side",
-      "compareCommits": "Compare commits",
       "ready": "Ready",
       "expandFolders": "Expand all folders",
       "collapseFolders": "Collapse all folders",

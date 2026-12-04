@@ -9,6 +9,8 @@
 - Switch workspaces and repositories from the sidebar. The repository list supports vertical keyboard navigation, drag reordering, and a context menu.
 - The top repository tab strip, toolbar workspace picker, and repository health summary are removed. The command palette remains available through its existing shortcut.
 
+The NSH desktop migration removes arbitrary commit comparison and path history from the History inspector. Commit search, changed files, diffs and blame are available from the History view.
+
 ### What's new in v1.0.2
 
 - Settings use horizontal segmented controls for the command palette shortcut, theme, and color palette. The settings navigation uses smaller, left-aligned labels. On Windows, the installed application executable shows the GitWave icon.

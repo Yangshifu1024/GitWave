@@ -1577,16 +1577,7 @@ impl Workbench {
         self.locating_commit.set(Some(sha));
     }
 
-    fn locate_file_revision(self, sha: String, file: SharedString) {
-        self.select_commit_with_file(sha.clone(), Some(file));
-        self.locating_commit.set(Some(sha));
-    }
-
     fn select_commit(self, sha: String) {
-        self.select_commit_with_file(sha, None);
-    }
-
-    fn select_commit_with_file(self, sha: String, requested_file: Option<SharedString>) {
         self.locating_commit.set(None);
         let Some(path) = self.repository_path() else {
             return;
@@ -1595,9 +1586,6 @@ impl Workbench {
             .selected_commit
             .with_untracked(|selected| selected.as_ref() == Some(&sha))
         {
-            if let Some(file) = requested_file {
-                self.select_file(&file);
-            }
             return;
         }
         let request = next_request(self.commit_request);
@@ -1612,12 +1600,10 @@ impl Workbench {
             match result {
                 Ok(Ok(details)) => {
                     let items = history_view::files_tree(&details.files);
-                    let preferred = requested_file
-                        .filter(|path| details.files.iter().any(|file| file.path == path.as_ref()))
-                        .or_else(|| history_view::first_file(&items));
+                    let first_file = history_view::first_file(&items);
                     self.file_items.set(items);
                     self.details.set(Some(details));
-                    if let Some(file) = preferred {
+                    if let Some(file) = first_file {
                         self.expanded_files.set(
                             file.match_indices('/')
                                 .map(|(index, _)| SharedString::from(file[..=index].to_owned()))
@@ -2862,17 +2848,6 @@ fn inspector(
     finished: impl Fn(Option<String>) + Copy + 'static,
 ) -> impl IntoElement {
     let blame = crate::blame::Blame::new(state.active_repository, state.selected_file);
-    let path_history = crate::path_history::PathHistory::new(
-        state.context,
-        state.active_repository,
-        state.selected_commit,
-        state.selected_file,
-    );
-    let compare = crate::compare::Compare::new(
-        state.context,
-        state.active_repository,
-        state.selected_commit,
-    );
     let expanded = signal(false);
     effect(move || {
         state.selected_commit.get();
@@ -2900,12 +2875,6 @@ fn inspector(
         view()
             .flex_1()
             .min_h(px(0.0))
-            .child(view().flex_row().flex_none().items_center().gap_1().px_2().border_b_1()
-                .bg(move || theme().background)
-                .border_color(move || theme().border)
-                .child(compare.controls())
-                .child(path_history.controls(move |sha, path| state.locate_file_revision(sha, path))),
-            )
             .child(view().gap_1().px_3().py_1().bg(move || theme().popover).border_b_1().border_color(move || theme().border)
                 .child(view().flex_row().items_center().justify_between().gap_2()
                     .child(crate::chrome::title_action().px_0().flex_1().min_w(px(0.0))

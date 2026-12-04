@@ -495,7 +495,6 @@ impl Stashes {
         };
         let is_file = path.is_some();
         let options = DiffPreviewRequest {
-            compare: None,
             path: path.map(|path| path.to_string()),
             staged: None,
             commit_oid: None,
