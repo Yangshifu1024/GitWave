@@ -111,6 +111,21 @@ pub(crate) fn dialog() -> nsh_core::element::Dialog {
         .close_on_escape(false)
 }
 
+pub(crate) fn titled_dialog(
+    title: impl IntoReactive<SharedString> + Clone,
+    close: impl Fn() + Clone + 'static,
+    width: f32,
+    build: impl FnOnce(View) -> View,
+) -> nsh_core::element::Dialog {
+    dialog()
+        .label(title.clone())
+        .on_cancel(close.clone())
+        .child(dialog_body(
+            build(view().p_4().gap_3().child(dialog_heading(title, close))),
+            width,
+        ))
+}
+
 pub(crate) fn dialog_heading(
     title: impl IntoReactive<SharedString>,
     close: impl Fn() + 'static,
@@ -185,6 +200,14 @@ pub(crate) fn dialog_secondary() -> ButtonElement {
     )
 }
 
+pub(crate) fn dialog_cancel() -> ButtonElement {
+    dialog_secondary().child(text(|| nsh_core::t!("common.cancel")))
+}
+
+pub(crate) fn dialog_close() -> ButtonElement {
+    dialog_secondary().child(text(|| nsh_core::t!("common.close")))
+}
+
 pub(crate) fn dialog_primary() -> ButtonElement {
     button().app_class(
         "h-7 shrink-0 flex-row items-center justify-center rounded-md border border-transparent bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90 focus-visible:border-ring disabled:opacity-45",
@@ -248,11 +271,7 @@ pub(crate) fn confirm(
         .child(text(message))
         .child(
             dialog_actions()
-                .child(
-                    dialog_secondary()
-                        .child(text(|| nsh_core::t!("common.cancel")))
-                        .on_press(cancel),
-                )
+                .child(dialog_cancel().on_press(cancel))
                 .child(
                     if destructive {
                         dialog_danger()

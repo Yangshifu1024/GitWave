@@ -320,9 +320,7 @@ impl Reflog {
                 let count = self.entries.with(Vec::len);
                 if count == 0 {
                     return (!self.busy.get() && self.error.with(Option::is_none)).then(|| {
-                        text(|| t!("repo.reflog.empty"))
-                            .app_class("px-2 text-[11px] italic text-muted-foreground")
-                            .into_element()
+                        chrome::empty_resource(|| t!("repo.reflog.empty")).into_element()
                     });
                 }
                 Some(

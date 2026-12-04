@@ -4,8 +4,11 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
 
-use crate::domain::error::{AppError, Result};
+use crate::domain::error::{AppError, ErrorCode, Result};
 use crate::domain::error_codes as codes;
+use crate::domain::error_codes::infra::{
+    ANTHROPIC_JSON, ANTHROPIC_REQUEST, OLLAMA_JSON, OLLAMA_REQUEST, OPENAI_JSON, OPENAI_REQUEST,
+};
 use crate::infrastructure::ai::scrubber::PreparedPrompt;
 use crate::infrastructure::proxy::{self, ProxySnapshot};
 
@@ -356,6 +359,30 @@ pub async fn probe_ollama(base_url: Option<String>) -> Result<Vec<String>> {
     Ok(models)
 }
 
+async fn send_chat(
+    request: reqwest::RequestBuilder,
+    provider: &str,
+    request_error: ErrorCode,
+    json_error: ErrorCode,
+) -> Result<(reqwest::StatusCode, Value)> {
+    let response = request.send().await.map_err(|e| {
+        AppError::network_with(
+            request_error,
+            format!("{provider}: {e}"),
+            &[("error", e.to_string())],
+        )
+    })?;
+    let status = response.status();
+    let body = response.json().await.map_err(|e| {
+        AppError::unknown_with(
+            json_error,
+            format!("{provider} json: {e}"),
+            &[("error", e.to_string())],
+        )
+    })?;
+    Ok((status, body))
+}
+
 async fn openai_chat(
     client: &reqwest::Client,
     api_key: &str,
@@ -365,34 +392,15 @@ async fn openai_chat(
     base_url: Option<String>,
 ) -> Result<String> {
     let url = openai_endpoint(base_url)?;
-    let resp = client
-        .post(&url)
-        .bearer_auth(api_key)
-        .json(&json!({
-            "model": model,
-            "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": user}
-            ],
-            "temperature": 0.2,
-        }))
-        .send()
-        .await
-        .map_err(|e| {
-            AppError::network_with(
-                codes::infra::OPENAI_REQUEST,
-                format!("openai: {e}"),
-                &[("error", e.to_string())],
-            )
-        })?;
-    let status = resp.status();
-    let body: Value = resp.json().await.map_err(|e| {
-        AppError::unknown_with(
-            codes::infra::OPENAI_JSON,
-            format!("openai json: {e}"),
-            &[("error", e.to_string())],
-        )
-    })?;
+    let request = client.post(&url).bearer_auth(api_key).json(&json!({
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user}
+        ],
+        "temperature": 0.2,
+    }));
+    let (status, body) = send_chat(request, "openai", OPENAI_REQUEST, OPENAI_JSON).await?;
     if !status.is_success() {
         return Err(http_error(
             "openai",
@@ -427,7 +435,7 @@ async fn anthropic_chat(
     // emit a thinking block first; max_tokens must leave ample room for it
     // or the response is truncated mid-thought with no text block at all
     // (stop_reason: max_tokens — the Aug 2026 AI-generate error dialog).
-    let resp = client
+    let request = client
         .post(&url)
         .header("x-api-key", api_key)
         .header("anthropic-version", "2023-06-01")
@@ -438,24 +446,8 @@ async fn anthropic_chat(
             "messages": [
                 {"role": "user", "content": user}
             ],
-        }))
-        .send()
-        .await
-        .map_err(|e| {
-            AppError::network_with(
-                codes::infra::ANTHROPIC_REQUEST,
-                format!("anthropic: {e}"),
-                &[("error", e.to_string())],
-            )
-        })?;
-    let status = resp.status();
-    let body: Value = resp.json().await.map_err(|e| {
-        AppError::unknown_with(
-            codes::infra::ANTHROPIC_JSON,
-            format!("anthropic json: {e}"),
-            &[("error", e.to_string())],
-        )
-    })?;
+        }));
+    let (status, body) = send_chat(request, "anthropic", ANTHROPIC_REQUEST, ANTHROPIC_JSON).await?;
     if !status.is_success() {
         return Err(http_error(
             "anthropic",
@@ -523,33 +515,15 @@ async fn ollama_chat(
     user: &str,
 ) -> Result<String> {
     let url = format!("{}/api/chat", base);
-    let resp = client
-        .post(&url)
-        .json(&json!({
-            "model": model,
-            "stream": false,
-            "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": user}
-            ],
-        }))
-        .send()
-        .await
-        .map_err(|e| {
-            AppError::network_with(
-                codes::infra::OLLAMA_REQUEST,
-                format!("ollama: {e}"),
-                &[("error", e.to_string())],
-            )
-        })?;
-    let status = resp.status();
-    let body: Value = resp.json().await.map_err(|e| {
-        AppError::unknown_with(
-            codes::infra::OLLAMA_JSON,
-            format!("ollama json: {e}"),
-            &[("error", e.to_string())],
-        )
-    })?;
+    let request = client.post(&url).json(&json!({
+        "model": model,
+        "stream": false,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user}
+        ],
+    }));
+    let (status, body) = send_chat(request, "ollama", OLLAMA_REQUEST, OLLAMA_JSON).await?;
     if !status.is_success() {
         return Err(http_error("ollama", status, "request failed"));
     }

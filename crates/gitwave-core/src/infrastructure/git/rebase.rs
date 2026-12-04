@@ -4,7 +4,7 @@ use git2::{Oid, Repository};
 
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
-use crate::infrastructure::git::git2_adapter::commit_signature;
+use crate::infrastructure::git::git2_adapter::{commit_signature, map_git_err};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -197,18 +197,10 @@ pub fn finalize_rebase(repo: &Repository, oid: &str) -> Result<()> {
     Ok(())
 }
 
-fn map_git_err(e: git2::Error) -> AppError {
-    AppError::unknown_with(
-        codes::git::GIT_ERROR,
-        format!("git: {e}"),
-        &[("error", e.to_string())],
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::infrastructure::git::test_helpers::build_linear_repo;
+    use crate::infrastructure::git::test_helpers::{build_linear_repo, diverge_on_file0};
     use std::fs;
 
     fn cleanup(path: &std::path::Path) {
@@ -249,35 +241,7 @@ mod tests {
         // entries; the on-disk index never does).
         let sig = git2::Signature::now("Test", "test@local").unwrap();
         let (path, repo) = build_linear_repo(1);
-        let base = repo.head().unwrap().peel_to_commit().unwrap().id();
-        repo.branch("feature", &repo.find_commit(base).unwrap(), false)
-            .unwrap();
-        repo.set_head("refs/heads/feature").unwrap();
-        repo.checkout_head(Some(git2::build::CheckoutBuilder::default().force()))
-            .unwrap();
-        fs::write(repo.workdir().unwrap().join("file0.txt"), "feature\n").unwrap();
-        {
-            let mut index = repo.index().unwrap();
-            index.add_path(std::path::Path::new("file0.txt")).unwrap();
-            let tree = index.write_tree().unwrap();
-            let tree = repo.find_tree(tree).unwrap();
-            let parent = repo.find_commit(base).unwrap();
-            repo.commit(Some("HEAD"), &sig, &sig, "feature edit", &tree, &[&parent])
-                .unwrap();
-        }
-        repo.set_head("refs/heads/main").unwrap();
-        repo.checkout_head(Some(git2::build::CheckoutBuilder::default().force()))
-            .unwrap();
-        fs::write(repo.workdir().unwrap().join("file0.txt"), "main\n").unwrap();
-        {
-            let mut index = repo.index().unwrap();
-            index.add_path(std::path::Path::new("file0.txt")).unwrap();
-            let tree = index.write_tree().unwrap();
-            let tree = repo.find_tree(tree).unwrap();
-            let parent = repo.find_commit(base).unwrap();
-            repo.commit(Some("HEAD"), &sig, &sig, "main edit", &tree, &[&parent])
-                .unwrap();
-        }
+        diverge_on_file0(&repo, &sig, false, |_| {});
 
         let res = rebase_branch(&repo, "feature").unwrap();
         assert_eq!(res.kind, RebaseKind::Conflicts);

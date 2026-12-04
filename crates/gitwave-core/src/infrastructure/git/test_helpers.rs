@@ -6,6 +6,7 @@
 #![cfg(test)]
 
 use std::fs;
+use std::path::Path;
 
 use git2::{Oid, Repository, Signature};
 
@@ -84,6 +85,10 @@ pub fn make_commit(
         .unwrap()
 }
 
+pub fn head_oid(repo: &Repository) -> Oid {
+    repo.head().unwrap().peel_to_commit().unwrap().id()
+}
+
 pub fn build_sha256_repo() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let mut options = git2::RepositoryInitOptions::new();
@@ -114,7 +119,7 @@ pub fn build_linear_repo(n: u32) -> (std::path::PathBuf, Repository) {
             // Root commit: no parents
             let _ = make_commit(&repo, &sig, &format!("commit {i}"), tree_oid, &[]);
         } else {
-            let parent_oid = repo.head().unwrap().peel_to_commit().unwrap().id();
+            let parent_oid = head_oid(&repo);
             let _ = make_commit(&repo, &sig, &format!("commit {i}"), tree_oid, &[parent_oid]);
         }
     }
@@ -173,51 +178,44 @@ pub fn build_merge_repo() -> (std::path::PathBuf, Repository) {
     (tmp, repo)
 }
 
-/// Build a conflicted merge: after branching `feature` from base, both
-/// branches edit `file0.txt` divergently, then `merge_branch` leaves the
-/// merge in progress on `main` with that one conflict. Returns
-/// (path, repo, feature tip Oid) — the tip must end up as the second
-/// parent of the commit that finishes the merge.
+/// Commit competing edits to `file0.txt` on `feature` and `main`, leaving
+/// `main` checked out. The callback can set the file mode before staging.
+pub fn diverge_on_file0(
+    repo: &Repository,
+    sig: &Signature,
+    force_feature_creation: bool,
+    before_staging: impl Fn(&Path),
+) -> Oid {
+    let base = head_oid(repo);
+    repo.branch(
+        "feature",
+        &repo.find_commit(base).unwrap(),
+        force_feature_creation,
+    )
+    .unwrap();
+    let commit_edit = |branch, contents, message| {
+        repo.set_head(&format!("refs/heads/{branch}")).unwrap();
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::default().force()))
+            .unwrap();
+        let file = repo.workdir().unwrap().join("file0.txt");
+        fs::write(&file, contents).unwrap();
+        before_staging(&file);
+        let mut index = repo.index().unwrap();
+        index.add_path(Path::new("file0.txt")).unwrap();
+        let tree = index.write_tree().unwrap();
+        make_commit(repo, sig, message, tree, &[base])
+    };
+    let feature_tip = commit_edit("feature", "feature\n", "feature edit");
+    commit_edit("main", "main\n", "main edit");
+    feature_tip
+}
+
+/// Build a merge in progress on `main` with a conflict on `file0.txt`.
+/// Returns the repository and the feature tip for the resulting merge commit.
 pub fn build_conflicted_merge() -> (std::path::PathBuf, Repository, Oid) {
     let (tmp, repo) = build_linear_repo(1);
     let sig = Signature::now("Test", "test@local").unwrap();
-    let base = repo.head().unwrap().peel_to_commit().unwrap().id();
-
-    // Branch feature from base; edit file0.txt there.
-    {
-        let c = repo.find_commit(base).unwrap();
-        repo.branch("feature", &c, true).unwrap();
-    }
-    repo.set_head("refs/heads/feature").unwrap();
-    repo.checkout_head(Some(git2::build::CheckoutBuilder::default().force()))
-        .unwrap();
-    fs::write(repo.workdir().unwrap().join("file0.txt"), "feature\n").unwrap();
-    {
-        let mut index = repo.index().unwrap();
-        index.add_path(std::path::Path::new("file0.txt")).unwrap();
-        let tree = index.write_tree().unwrap();
-        let tree = repo.find_tree(tree).unwrap();
-        let parent = repo.find_commit(base).unwrap();
-        repo.commit(Some("HEAD"), &sig, &sig, "feature edit", &tree, &[&parent])
-            .unwrap();
-    }
-    let feature_tip = repo.head().unwrap().peel_to_commit().unwrap().id();
-
-    // Diverging edit on main.
-    repo.set_head("refs/heads/main").unwrap();
-    repo.checkout_head(Some(git2::build::CheckoutBuilder::default().force()))
-        .unwrap();
-    fs::write(repo.workdir().unwrap().join("file0.txt"), "main\n").unwrap();
-    {
-        let mut index = repo.index().unwrap();
-        index.add_path(std::path::Path::new("file0.txt")).unwrap();
-        let tree = index.write_tree().unwrap();
-        let tree = repo.find_tree(tree).unwrap();
-        let parent = repo.find_commit(base).unwrap();
-        repo.commit(Some("HEAD"), &sig, &sig, "main edit", &tree, &[&parent])
-            .unwrap();
-    }
-
+    let feature_tip = diverge_on_file0(&repo, &sig, true, |_| {});
     let res = crate::infrastructure::git::merge::merge_branch(&repo, "feature", false).unwrap();
     assert!(!res.conflicts.is_empty(), "expected a conflict");
 

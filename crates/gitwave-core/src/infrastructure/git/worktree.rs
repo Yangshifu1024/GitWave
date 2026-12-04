@@ -8,14 +8,7 @@ use git2::{Repository, WorktreeAddOptions, WorktreePruneOptions};
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
 use crate::domain::worktree::WorktreeInfo;
-
-fn map_git_err(e: git2::Error) -> AppError {
-    AppError::unknown_with(
-        codes::git::GIT_ERROR,
-        format!("git: {e}"),
-        &[("error", e.to_string())],
-    )
-}
+use crate::infrastructure::git::git2_adapter::map_git_err;
 
 pub fn list_worktrees(repo: &Repository) -> Result<Vec<WorktreeInfo>> {
     let mut out = Vec::new();

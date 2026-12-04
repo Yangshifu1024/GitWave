@@ -8,16 +8,8 @@ use git2::{Commit, Index, Oid, Repository, Tree};
 
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
-use crate::infrastructure::git::git2_adapter::commit_signature;
+use crate::infrastructure::git::git2_adapter::{commit_signature, map_git_err};
 use crate::infrastructure::git::worktree_guard::ensure_clean;
-
-fn map_git_err(e: git2::Error) -> AppError {
-    AppError::unknown_with(
-        codes::git::GIT_ERROR,
-        format!("git: {e}"),
-        &[("error", e.to_string())],
-    )
-}
 
 fn parse_oid(oid_str: &str) -> Result<git2::Oid> {
     git2::Oid::from_str(oid_str).map_err(|e| {

@@ -1,4 +1,6 @@
-use nsh_base::{ButtonElement, button};
+use nsh_base::{
+    ButtonElement, ContextMenuElement, MenuItemElement, button, context_menu, menu_item,
+};
 use nsh_core::{
     element::{ImageSrc, Svg, svg},
     prelude::*,
@@ -43,6 +45,38 @@ pub(crate) fn icon(svg_markup: &'static str, size: f32) -> Svg {
     svg(ImageSrc::svg_markup(svg_markup))
         .size(px(size))
         .flex_none()
+}
+
+pub(crate) fn disclosure_icon(
+    expanded: impl Fn() -> bool + 'static,
+    size: f32,
+) -> impl IntoElement {
+    dynamic(move || {
+        let glyph = if expanded() {
+            glyph::CHEVRON
+        } else {
+            glyph::CHEVRON_RIGHT
+        };
+        icon(glyph, size)
+    })
+}
+
+pub(crate) fn row_context_menu() -> ContextMenuElement {
+    context_menu().popup_class(
+        "rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md",
+    )
+}
+
+pub(crate) fn row_menu_item() -> MenuItemElement {
+    menu_item().app_class("rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground")
+}
+
+pub(crate) fn tooltip_label(label: impl IntoReactive<SharedString>) -> Text {
+    text(label).app_class("rounded-md border border-border bg-popover px-2 py-1")
+}
+
+pub(crate) fn empty_resource(label: impl IntoReactive<SharedString>) -> impl IntoElement {
+    text(label).app_class("px-2 text-[11px] italic text-muted-foreground")
 }
 
 pub(crate) fn title_action() -> ButtonElement {
@@ -94,16 +128,7 @@ pub(crate) fn resource_disclosure(
 ) -> ButtonElement {
     resource_button()
         .expanded(move || Some(expanded.get()))
-        .child(dynamic(move || {
-            icon(
-                if expanded.get() {
-                    glyph::CHEVRON
-                } else {
-                    glyph::CHEVRON_RIGHT
-                },
-                11.0,
-            )
-        }))
+        .child(disclosure_icon(move || expanded.get(), 11.0))
         .child(text(title))
 }
 

@@ -12,18 +12,11 @@ use git2::Repository;
 
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
+use crate::infrastructure::git::git2_adapter::map_git_err;
 use crate::infrastructure::process::hidden_command;
 
 /// Attribute flags `git lfs track` writes for a pattern.
 const LFS_ATTRS: &str = "filter=lfs diff=lfs merge=lfs -text";
-
-fn map_git_err(e: git2::Error) -> AppError {
-    AppError::unknown_with(
-        codes::git::GIT_ERROR,
-        format!("git: {e}"),
-        &[("error", e.to_string())],
-    )
-}
 
 fn attributes_path(repo: &Repository) -> Result<PathBuf> {
     let workdir = repo.workdir().ok_or_else(|| {

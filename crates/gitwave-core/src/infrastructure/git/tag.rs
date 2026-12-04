@@ -7,13 +7,7 @@ use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
 use crate::infrastructure::git::git2_adapter::commit_signature;
 
-pub(crate) fn map_git_err(e: git2::Error) -> AppError {
-    AppError::unknown_with(
-        codes::git::GIT_ERROR,
-        format!("git: {e}"),
-        &[("error", e.to_string())],
-    )
-}
+pub(crate) use super::git2_adapter::map_git_err;
 
 /// One tag in the repository.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

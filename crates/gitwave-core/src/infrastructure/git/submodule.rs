@@ -17,22 +17,10 @@ use super::credentials::{
     http_credential_origin, redacted_url, run_with_credentials, CredentialProvider, InlineAuth,
     InlineCredentialProvider,
 };
-use super::git2_adapter::open_local;
+use super::git2_adapter::{map_git_err, map_git_err_ref, open_local};
 use crate::infrastructure::proxy::{self, ProxySnapshot};
 
 use super::remote::{attach_proxy, provider_for_operation, restrict_auth_origin, CancelFlag};
-
-fn map_git_err(e: git2::Error) -> AppError {
-    map_git_err_ref(&e)
-}
-
-fn map_git_err_ref(e: &git2::Error) -> AppError {
-    AppError::unknown_with(
-        codes::git::GIT_ERROR,
-        format!("git: {e}"),
-        &[("error", e.to_string())],
-    )
-}
 
 fn auth_failure(url: &str, error: &git2::Error) -> AppError {
     let safe_url = redacted_url(url);

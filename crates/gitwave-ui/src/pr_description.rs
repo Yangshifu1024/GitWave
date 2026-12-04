@@ -228,40 +228,34 @@ impl PrDescription {
     pub(crate) fn dialog(self) -> impl IntoElement {
         dynamic(move || {
             self.target.with(Option::is_some).then(|| {
-                crate::ui::dialog()
-                    .label(|| t!("commits.pr.title"))
-                    .on_cancel(move || self.close())
-                    .child(crate::ui::dialog_body(
-                        view()
-                            .p_4()
-                            .gap_3()
-                            .child(crate::ui::dialog_heading(
-                                || t!("commits.pr.title"),
-                                move || self.close(),
-                            ))
-                            .child(dynamic(move || {
-                                if self.ai.active() && !self.accept_when_empty.get() {
-                                    view()
-                                        .gap_2()
-                                        .child(self.ai.panel())
-                                        .child(dynamic(move || {
-                                            self.ai.pr_reply().map(|reply| {
-                                                crate::ui::dialog_primary()
-                                                    .child(text(|| t!("commits.pr.useGenerated")))
-                                                    .on_press(move || {
-                                                        self.title.set(reply.title.clone());
-                                                        self.body.set(reply.body.clone());
-                                                        self.ai.close();
-                                                    })
-                                            })
-                                        }))
-                                        .into_element()
-                                } else {
-                                    self.draft().into_element()
-                                }
-                            })),
-                        650.0,
-                    ))
+                crate::ui::titled_dialog(
+                    || t!("commits.pr.title"),
+                    move || self.close(),
+                    650.0,
+                    |body| {
+                        body.child(dynamic(move || {
+                            if self.ai.active() && !self.accept_when_empty.get() {
+                                view()
+                                    .gap_2()
+                                    .child(self.ai.panel())
+                                    .child(dynamic(move || {
+                                        self.ai.pr_reply().map(|reply| {
+                                            crate::ui::dialog_primary()
+                                                .child(text(|| t!("commits.pr.useGenerated")))
+                                                .on_press(move || {
+                                                    self.title.set(reply.title.clone());
+                                                    self.body.set(reply.body.clone());
+                                                    self.ai.close();
+                                                })
+                                        })
+                                    }))
+                                    .into_element()
+                            } else {
+                                self.draft().into_element()
+                            }
+                        }))
+                    },
+                )
             })
         })
     }
@@ -383,8 +377,7 @@ impl PrDescription {
                             .on_press(move || self.review()),
                     )
                     .child(
-                        crate::ui::dialog_secondary()
-                            .child(text(|| t!("common.close")))
+                        crate::ui::dialog_close()
                             .disabled(self.busy)
                             .on_press(move || self.close()),
                     ),

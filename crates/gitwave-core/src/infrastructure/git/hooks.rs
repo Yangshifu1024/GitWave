@@ -11,14 +11,7 @@ use git2::Repository;
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
 use crate::domain::hooks::HookInfo;
-
-fn map_git_err(e: git2::Error) -> AppError {
-    AppError::unknown_with(
-        codes::git::GIT_ERROR,
-        format!("git: {e}"),
-        &[("error", e.to_string())],
-    )
-}
+use crate::infrastructure::git::git2_adapter::map_git_err;
 
 /// Hooks the editor offers (the common client-side set).
 pub const COMMON_HOOKS: [&str; 8] = [

@@ -90,7 +90,11 @@ pub fn commit_signature(repo: &Repository) -> Result<Signature<'static>> {
     }
 }
 
-fn map_git_err(e: git2::Error) -> AppError {
+pub(crate) fn map_git_err(e: git2::Error) -> AppError {
+    map_git_err_ref(&e)
+}
+
+pub(super) fn map_git_err_ref(e: &git2::Error) -> AppError {
     AppError::unknown_with(
         codes::git::GIT_ERROR,
         format!("git: {e}"),

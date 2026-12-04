@@ -143,18 +143,12 @@ impl Hooks {
 
     fn editor(self, target: RepoRef) -> impl IntoElement {
         let font_size = crate::appearance::code_size();
-        crate::ui::dialog()
-            .label(|| nsh_core::t!("repo.hooks.title"))
-            .on_cancel(move || self.cancel())
-            .child(ui::dialog_body(
-                view()
-                    .p_4()
-                    .gap_3()
-                    .child(crate::ui::dialog_heading(
-                        || nsh_core::t!("repo.hooks.title"),
-                        move || self.cancel(),
-                    ))
-                    .child(text(target.path).select_text())
+        crate::ui::titled_dialog(
+            || nsh_core::t!("repo.hooks.title"),
+            move || self.cancel(),
+            690.0,
+            |body| {
+                body.child(text(target.path).select_text())
                     .child(
                         ui::dialog_select("Hook", move || self.selected.get())
                             .items(move || {
@@ -252,14 +246,13 @@ impl Hooks {
                                     }),
                             )
                             .child(
-                                crate::ui::dialog_secondary()
-                                    .child(text(|| nsh_core::t!("common.close")))
+                                crate::ui::dialog_close()
                                     .disabled(self.busy)
                                     .on_press(move || self.cancel()),
                             ),
-                    ),
-                690.0,
-            ))
+                    )
+            },
+        )
     }
 
     fn save(self) {

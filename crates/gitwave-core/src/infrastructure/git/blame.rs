@@ -5,16 +5,8 @@ use std::path::Path;
 use git2::{BlameOptions, Repository};
 
 use crate::domain::blame::BlameLine;
-use crate::domain::error::{AppError, Result};
-use crate::domain::error_codes as codes;
-
-fn map_git_err(e: git2::Error) -> AppError {
-    AppError::unknown_with(
-        codes::git::GIT_ERROR,
-        format!("git: {e}"),
-        &[("error", e.to_string())],
-    )
-}
+use crate::domain::error::Result;
+use crate::infrastructure::git::git2_adapter::map_git_err;
 
 /// Annotate each line of a file with the commit that last modified it.
 ///

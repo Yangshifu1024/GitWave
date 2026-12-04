@@ -13,6 +13,7 @@ use crate::domain::history::{
     CommitDetails, CommitPage, CommitRef, CommitRefKind, CommitSummary, FileStatus, FileSummary,
     PrCommit,
 };
+use crate::infrastructure::git::git2_adapter::map_git_err;
 
 use super::branch::utf8_branch_name;
 
@@ -858,14 +859,6 @@ fn branch_tip_time(repo: &Repository, sha: &str) -> i64 {
         .and_then(|oid| repo.find_commit(oid).ok())
         .map(|commit| commit.time().seconds())
         .unwrap_or(0)
-}
-
-fn map_git_err(e: git2::Error) -> AppError {
-    AppError::unknown_with(
-        codes::git::GIT_ERROR,
-        format!("git: {e}"),
-        &[("error", e.to_string())],
-    )
 }
 
 #[cfg(test)]
