@@ -277,6 +277,7 @@ impl Hooks {
         self.busy.set(true);
         ui::spawn_for(self.owner, async move {
             let saved = script.clone();
+            let name = entry.name.clone();
             let result = blocking(move || save_hook(&repo, &entry, &original, &saved)).await;
             self.busy.set(false);
             if self.request.get_untracked() != request {
@@ -286,7 +287,8 @@ impl Hooks {
                 Ok(Ok(entries)) => {
                     self.entries.set(entries);
                     self.baseline.set(Some(script));
-                    self.notice.set("Saved Git hook".into());
+                    self.notice
+                        .set(nsh_core::t!("repo.hooks.saved", name = name).into());
                 }
                 Ok(Err(error)) => self.error.set(Some(error.into())),
                 Err(error) => self.error.set(Some(error.to_string().into())),

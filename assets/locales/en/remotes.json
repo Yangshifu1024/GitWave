@@ -1,5 +1,6 @@
 {
   "remotes": {
+    "changed": "Remotes updated",
     "title": "Remotes",
     "empty": "No remotes",
     "noUrl": "(no URL)",

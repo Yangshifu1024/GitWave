@@ -359,7 +359,7 @@ impl Branches {
         on_change: impl Fn() + Clone + 'static,
     ) {
         self.notice
-            .set("Local changes need attention before switching branches.".into());
+            .set(nsh_core::t!("branches.checkout.localChangesNeedAttention").into());
         let answer = alert_dialog()
             .title("Switch with local changes?")
             .description(format!(
@@ -382,7 +382,8 @@ impl Branches {
                     Some("stash") => checkout::CheckoutChoice::StashAndSwitch,
                     Some("discard") => checkout::CheckoutChoice::Discard,
                     _ => {
-                        self.notice.set("Branch switch canceled.".into());
+                        self.notice
+                            .set(nsh_core::t!("status.sync.cancelled").into());
                         return;
                     }
                 },

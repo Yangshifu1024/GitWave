@@ -418,7 +418,8 @@ impl Sync {
                                     && self.is_current(&running.repo)
                                 {
                                     running.cancel.store(true, Ordering::Release);
-                                    self.notice.set("Canceling sync…".into());
+                                    self.notice
+                                        .set(nsh_core::t!("status.sync.cancelling").into());
                                 }
                             })
                     })
@@ -467,7 +468,7 @@ impl Sync {
                         source,
                     }));
                 }
-                Ok(Ok(_)) => self.notice.set("This repository has no remotes.".into()),
+                Ok(Ok(_)) => self.notice.set(nsh_core::t!("remotes.empty").into()),
                 Ok(Err(error)) => self.notice.set(error.to_string().into()),
                 Err(error) => self.notice.set(error.to_string().into()),
             }

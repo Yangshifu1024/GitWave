@@ -28,6 +28,7 @@
       "current": "current"
     },
     "checkout": {
+      "localChangesNeedAttention": "Review local changes before switching branches.",
       "stashMessage": "switch to {{name}}",
       "success": "Checked out {{name}}",
       "createdFromRemote": "Created and switched to {{name}} (tracking {{remote}})",
@@ -121,6 +122,10 @@
     },
     "irebase": {
       "title": "Interactive rebase onto {{name}}",
+      "noLocalCommits": "There are no local commits to replay onto this branch.",
+      "completed": "Rebase complete",
+      "stopped": "Rebase stopped: {{files}}",
+      "pausedInChanges": "Rebase paused for editing. Use Continue rebase in Changes when ready.",
       "start": "Start rebase",
       "hint": "Drag to reorder. Actions: pick / reword / edit / squash / fixup / drop. Does not auto-push.",
       "loading": "Loading commits…",

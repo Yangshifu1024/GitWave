@@ -93,12 +93,14 @@ impl Lfs {
                     .child(dynamic(move || {
                         self.state.with(|status| match status {
                             Some(status) if !status.available => {
-                                Some(text("Git LFS is unavailable on this computer"))
+                                Some(text(|| nsh_core::t!("repo.lfs.unavailable")))
                             }
                             Some(status) if status.installed => {
                                 Some(text(|| nsh_core::t!("repo.lfs.installedNote")))
                             }
-                            None if self.busy.get() => Some(text("Loading Git LFS settings…")),
+                            None if self.busy.get() => {
+                                Some(text(|| nsh_core::t!("common.loading")))
+                            }
                             _ => None,
                         })
                     }))

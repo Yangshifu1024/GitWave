@@ -171,7 +171,7 @@ impl IgnoreRules {
                     .child(text(|| nsh_core::t!("changes.ignore.title")))
                     .child(
                         radio_group()
-                            .accessibility_label("Ignore pattern")
+                            .accessibility_label(|| Some(nsh_core::t!("changes.ignore.patternLabel").into()))
                             .app_class("gap-1")
                             .children(options.into_iter().map(|(id, label, pattern)| {
                                 radio()
@@ -247,7 +247,7 @@ impl IgnoreRules {
                 Ok(Ok(())) => {
                     self.close();
                     refresh();
-                    self.notice.set("Updated .gitignore".into());
+                    self.notice.set(nsh_core::t!("repo.gitignore.saved").into());
                 }
                 Ok(Err(error)) => self.error.set(Some(error.into())),
                 Err(error) => self.error.set(Some(error.to_string().into())),

@@ -217,8 +217,8 @@ fn preview_panes(before: Pane, after: Pane) -> impl IntoElement {
 fn pane(label: &'static str, missing: &'static str, value: Pane) -> impl IntoElement {
     let content = match value {
         Pane::Missing => text(missing).into_element(),
-        Pane::TooLarge => text("Image exceeds the preview size limit").into_element(),
-        Pane::Invalid => text("Cannot display this image").into_element(),
+        Pane::TooLarge => text(|| nsh_core::t!("diff.image.tooLarge")).into_element(),
+        Pane::Invalid => text(|| nsh_core::t!("diff.image.cannotDisplay")).into_element(),
         Pane::Image(frames) => animated_image(frames, label).into_element(),
     };
     view()

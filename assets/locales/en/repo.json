@@ -33,6 +33,7 @@
       "reload": "Reload"
     },
     "lfs": {
+      "unavailable": "Git LFS is unavailable on this computer",
       "title": "Git LFS",
       "description": "Track large files with Git LFS. Patterns are stored in .gitattributes.",
       "notFoundBefore": "was not found on PATH. Install Git LFS (",
@@ -123,6 +124,10 @@
       "empty": "No blame information available"
     },
     "setup": {
+      "initializing": "Initializing repository…",
+      "cloneStopping": "Clone timed out. Waiting for Git to stop…",
+      "cancelingClone": "Canceling clone…",
+      "signIn": "Sign in to {{origin}}.",
       "url": "Repository URL",
       "destination": "Destination folder",
       "chooseDestination": "Path to the repository folder",

@@ -110,7 +110,8 @@ impl Refresh {
                 .workspace
                 .with_untracked(|id| id.as_ref() == Some(&running.workspace))
             {
-                self.notice.set("Canceling workspace refresh…".into());
+                self.notice
+                    .set(nsh_core::t!("status.sync.cancelling").into());
             }
         }
     }
@@ -126,7 +127,8 @@ impl Refresh {
         }
         let cancel = Arc::new(AtomicBool::new(false));
         self.busy.set(true);
-        self.notice.set("Refreshing workspace repositories…".into());
+        self.notice
+            .set(nsh_core::t!("status.sync.refreshing").into());
         self.running.set(Some(Running {
             workspace: workspace.clone(),
             cancel: cancel.clone(),
@@ -146,7 +148,8 @@ impl Refresh {
                         .workspace
                         .with_untracked(|id| id.as_ref() == Some(&workspace))
                     {
-                        self.notice.set("Workspace refresh timed out".into());
+                        self.notice
+                            .set(nsh_core::t!("status.sync.refreshTimedOut").into());
                     }
                 }
             });
@@ -183,15 +186,17 @@ impl Refresh {
             }
             if visible && !timed_out.get() {
                 let message = if cancel.load(Ordering::Acquire) {
-                    "Workspace refresh canceled".to_owned()
+                    nsh_core::t!("status.sync.cancelled")
                 } else {
                     match result {
                         Ok(summary) if summary.failed == 0 => {
-                            format!("Refreshed {} repositories", summary.succeeded)
+                            nsh_core::t!("status.sync.refreshedAll", count = summary.succeeded)
                         }
-                        Ok(summary) => format!(
-                            "Refreshed {} of {} repositories ({} failed)",
-                            summary.succeeded, summary.total, summary.failed
+                        Ok(summary) => nsh_core::t!(
+                            "status.sync.refreshedAllPartial",
+                            ok = summary.succeeded,
+                            total = summary.total,
+                            failed = summary.failed
                         ),
                         Err(error) => error.to_string(),
                     }

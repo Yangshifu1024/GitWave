@@ -349,7 +349,7 @@ impl Remotes {
             match result {
                 Ok(Ok(())) => {
                     self.session.set(None);
-                    self.notice.set("Remotes updated".into());
+                    self.notice.set(nsh_core::t!("remotes.changed").into());
                 }
                 Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
                 Err(error) => self.error.set(Some(error.to_string().into())),

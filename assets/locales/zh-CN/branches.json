@@ -28,6 +28,7 @@
       "current": "当前"
     },
     "checkout": {
+      "localChangesNeedAttention": "切换分支前，请先处理本地改动。",
       "stashMessage": "切换到 {{name}}",
       "success": "已检出 {{name}}",
       "createdFromRemote": "已创建并切换到 {{name}}（跟踪 {{remote}}）",
@@ -121,6 +122,10 @@
     },
     "irebase": {
       "title": "交互式变基到 {{name}}",
+      "noLocalCommits": "没有需要重放到此分支的本地提交。",
+      "completed": "变基已完成",
+      "stopped": "变基已停止：{{files}}",
+      "pausedInChanges": "变基已暂停，等待编辑。准备好后，在「变更」中选择继续变基。",
       "start": "开始变基",
       "hint": "拖动可调整顺序。操作：pick / reword / edit / squash / fixup / drop。不会自动 push。",
       "loading": "正在加载提交…",

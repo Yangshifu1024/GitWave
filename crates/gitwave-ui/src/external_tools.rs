@@ -229,11 +229,18 @@ impl ExternalTools {
                     .child(text(move || nsh_core::t!(tool.title())))
                     .child(dynamic(move || {
                         if self.busy.get() {
-                            Some(text("Looking for installed tools…"))
+                            Some(text(|| nsh_core::t!("workspace.detectingTools")))
                         } else {
-                            self.choices
-                                .with(Vec::is_empty)
-                                .then(|| text("No supported applications found"))
+                            self.choices.with(Vec::is_empty).then(|| {
+                                text(move || match tool {
+                                    Tool::Terminal => {
+                                        nsh_core::t!("workspace.openTerminal.noneDetected")
+                                    }
+                                    Tool::Editor => {
+                                        nsh_core::t!("workspace.openEditor.noneDetected")
+                                    }
+                                })
+                            })
                         }
                     }))
                     .child(dynamic(move || {

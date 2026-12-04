@@ -234,7 +234,7 @@ impl Transfer {
                     Ok(path) => self.set_path(path),
                     Err(_) => self
                         .error
-                        .set(Some("The selected path is invalid Unicode".into())),
+                        .set(Some(nsh_core::t!("ssh.add.invalidPath").into())),
                 },
                 Ok(None) => {}
                 Err(error) => self.error.set(Some(error.into())),

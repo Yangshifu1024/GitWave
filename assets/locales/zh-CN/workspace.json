@@ -14,6 +14,7 @@
       "label": "文件",
       "title": "在文件管理器中打开"
     },
+    "detectingTools": "正在查找已安装的工具…",
     "toolCurrent": "当前",
     "openTerminal": {
       "label": "终端",

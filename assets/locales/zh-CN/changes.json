@@ -52,6 +52,7 @@
       "menu": "添加到 .gitignore…",
       "title": "添加到 .gitignore",
       "description": "将所选模式追加到仓库根目录的 .gitignore（与协作者共享）。文件仍保留在磁盘上；若未被跟踪，将从变更列表中移除。",
+      "patternLabel": "忽略规则",
       "scopeLabel": "忽略范围",
       "filePath": "文件路径",
       "directory": "目录",
@@ -75,6 +76,8 @@
       "restoreDraft": "恢复此前草稿"
     },
     "amend": {
+      "reopen": "分支或 HEAD 已变化，请重新打开修订。",
+      "targetChanged": "分支或 HEAD 已变化。请取消修订，再为当前分支打开修订。",
       "button": "修正",
       "buttonTitle": "修正最近一次提交",
       "title": "修正最近一次提交？",

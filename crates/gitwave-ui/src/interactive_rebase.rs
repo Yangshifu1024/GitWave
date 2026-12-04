@@ -46,13 +46,16 @@ struct Session {
 pub(crate) fn result_message(result: InteractiveRebaseResult) -> String {
     match result.kind {
         InteractiveRebaseKind::Clean | InteractiveRebaseKind::AlreadyUpToDate => {
-            "Rebase complete".into()
+            nsh_core::t!("branches.irebase.completed")
         }
         InteractiveRebaseKind::PausedForEdit => {
-            "Rebase paused for editing. Use Continue rebase in Changes when ready.".into()
+            nsh_core::t!("branches.irebase.pausedInChanges")
         }
         InteractiveRebaseKind::Conflicts | InteractiveRebaseKind::AutoAborted => {
-            format!("Rebase stopped: {}", result.conflicts.join(", "))
+            nsh_core::t!(
+                "branches.irebase.stopped",
+                files = result.conflicts.join(", ")
+            )
         }
     }
 }
@@ -105,7 +108,7 @@ impl InteractiveRebase {
             match result {
                 Ok(Ok(plan)) if plan.todos().is_empty() => {
                     self.notice
-                        .set("There are no local commits to replay onto this branch".into());
+                        .set(nsh_core::t!("branches.irebase.noLocalCommits").into());
                 }
                 Ok(Ok(plan)) => {
                     self.selected

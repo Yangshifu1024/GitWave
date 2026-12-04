@@ -390,8 +390,7 @@ impl Changes {
                         });
                         focus_message();
                     } else {
-                        self.notice
-                            .set("The branch or HEAD changed. Open Amend again.".into());
+                        self.notice.set(nsh_core::t!("changes.amend.reopen").into());
                     }
                 }
                 Ok(_) => {}
@@ -936,7 +935,7 @@ impl Changes {
             return;
         }
         self.writing.set(true);
-        self.notice.set("Continuing rebase…".into());
+        self.notice.set(nsh_core::t!("status.sync.rebasing").into());
         let target = repo.clone();
         crate::ui::spawn_for(self.owner, async move {
             let result = blocking(move || {
@@ -958,7 +957,10 @@ impl Changes {
                     }
                     InteractiveRebaseKind::PausedForEdit => "Rebase paused at the next edit".into(),
                     InteractiveRebaseKind::Conflicts | InteractiveRebaseKind::AutoAborted => {
-                        format!("Rebase stopped: {}", result.conflicts.join(", "))
+                        nsh_core::t!(
+                            "branches.irebase.stopped",
+                            files = result.conflicts.join(", ")
+                        )
                     }
                 },
                 Ok(Err(error)) => error.to_string(),
@@ -1489,7 +1491,7 @@ fn conflicts_group(changes: Changes) -> impl IntoElement {
         )
         .child(
             tree()
-                .accessibility_label("Conflicts")
+                .accessibility_label(|| Some(nsh_core::t!("conflicts.fileListAria").into()))
                 .items(move || {
                     changes.snapshot.with(|snapshot| {
                         snapshot
@@ -1901,7 +1903,7 @@ fn composer(changes: Changes, on_commit: impl Fn() + Clone + 'static) -> impl In
             }))
         .child(dynamic(move || {
             changes.amend_target_changed().then(|| {
-                text("The branch or HEAD changed. Cancel Amend and reopen it for the current branch.")
+                text(|| nsh_core::t!("changes.amend.targetChanged"))
             })
         }))
         .child(

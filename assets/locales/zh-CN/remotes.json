@@ -1,5 +1,6 @@
 {
   "remotes": {
+    "changed": "远程仓库配置已更新",
     "title": "远程",
     "empty": "暂无远程",
     "noUrl": "（无 URL）",

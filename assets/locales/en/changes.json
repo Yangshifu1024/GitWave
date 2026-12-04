@@ -52,6 +52,7 @@
       "menu": "Add to .gitignore…",
       "title": "Add to .gitignore",
       "description": "Appends the chosen pattern to the repo-root .gitignore (shared with collaborators). The file stays on disk but leaves the change list if untracked.",
+      "patternLabel": "Ignore pattern",
       "scopeLabel": "Ignore scope",
       "filePath": "File path",
       "directory": "Directory",
@@ -75,6 +76,8 @@
       "restoreDraft": "Restore previous draft"
     },
     "amend": {
+      "reopen": "The branch or HEAD changed. Open Amend again.",
+      "targetChanged": "The branch or HEAD changed. Cancel Amend and reopen it for the current branch.",
       "button": "Amend",
       "buttonTitle": "Amend the most recent commit",
       "title": "Amend the most recent commit?",

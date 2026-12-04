@@ -33,6 +33,7 @@
       "reload": "重新加载"
     },
     "lfs": {
+      "unavailable": "这台电脑上无法使用 Git LFS",
       "title": "Git LFS",
       "description": "用 Git LFS 跟踪大文件，模式保存在 .gitattributes 中。",
       "notFoundBefore": "未在 PATH 中找到。请安装 Git LFS（",
@@ -123,6 +124,10 @@
       "empty": "暂无 blame 信息"
     },
     "setup": {
+      "initializing": "正在初始化仓库…",
+      "cloneStopping": "克隆超时，正在等待 Git 停止…",
+      "cancelingClone": "正在取消克隆…",
+      "signIn": "登录 {{origin}}。",
       "url": "仓库 URL",
       "destination": "目标文件夹",
       "chooseDestination": "仓库文件夹路径",

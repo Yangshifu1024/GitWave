@@ -401,7 +401,7 @@ impl SshSettings {
                         }
                     }
                     self.error
-                        .set(Some("The OpenSSH Agent did not start".into()));
+                        .set(Some(nsh_core::t!("errors.ssh.agent.start_failed").into()));
                 }
                 Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
                 Err(error) => self.error.set(Some(error.to_string().into())),

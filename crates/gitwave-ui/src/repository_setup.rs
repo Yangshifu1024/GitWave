@@ -207,11 +207,14 @@ impl RepositorySetup {
         origin: String,
         complete: impl Fn(RepoRef) + Copy + 'static,
     ) -> impl IntoElement {
+        let origin_label = origin.clone();
         view()
             .gap_2()
             .p_2()
             .app_class("rounded-md border border-border")
-            .child(text(format!("Sign in to {origin}.")))
+            .child(text(move || {
+                nsh_core::t!("repo.setup.signIn", origin = origin_label)
+            }))
             .child(
                 input()
                     .label(|| nsh_core::t!("common.authPrompt.username"))
@@ -342,10 +345,12 @@ impl RepositorySetup {
         let flag = Arc::new(AtomicBool::new(false));
         if matches!(&job, Job::Clone(_)) {
             self.cancel.set(Some(flag.clone()));
-            self.progress.set(Some("Cloning repository…".into()));
+            self.progress
+                .set(Some(nsh_core::t!("commits.repo.startingClone").into()));
             self.watch_progress(flag.clone(), progress.clone());
         } else {
-            self.progress.set(Some("Initializing repository…".into()));
+            self.progress
+                .set(Some(nsh_core::t!("repo.setup.initializing").into()));
         }
         ui::spawn_for(self.owner, async move {
             let completed =
@@ -372,7 +377,8 @@ impl RepositorySetup {
                         self.error
                             .set(Some(sync_ops::timeout_error("clone").to_string().into()));
                     } else {
-                        self.notice.set("Clone canceled.".into());
+                        self.notice
+                            .set(nsh_core::t!("status.sync.cancelled").into());
                     }
                 }
                 Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
@@ -398,7 +404,7 @@ impl RepositorySetup {
                     self.timed_out.set(true);
                     flag.store(true, Ordering::Release);
                     self.progress
-                        .set(Some("Clone timed out. Waiting for Git to stop…".into()));
+                        .set(Some(nsh_core::t!("repo.setup.cloneStopping").into()));
                     break;
                 }
                 let update = progress
@@ -436,7 +442,8 @@ impl RepositorySetup {
     fn cancel_or_close(self) {
         if let Some(cancel) = self.cancel.get_untracked() {
             cancel.store(true, Ordering::Release);
-            self.progress.set(Some("Canceling clone…".into()));
+            self.progress
+                .set(Some(nsh_core::t!("repo.setup.cancelingClone").into()));
         } else if !self.adding.get_untracked() && !self.browsing.get_untracked() {
             self.clear_prompt();
             self.mode.set(None);
