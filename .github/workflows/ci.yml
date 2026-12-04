@@ -48,7 +48,7 @@ jobs:
         shell: bash
         run: |
           log="$RUNNER_TEMP/gitwave-clippy.log"
-          if cargo clippy --workspace --locked --all-targets --color never -- -D warnings 2>&1 | tee "$log"; then
+          if cargo clippy --workspace --locked --all-targets --message-format=short --color never -- -D warnings 2>&1 | tee "$log"; then
             exit 0
           else
             result=$?
