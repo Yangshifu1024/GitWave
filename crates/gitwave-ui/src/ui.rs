@@ -4,6 +4,31 @@ use gitwave_core::{application::branch_checkout::CheckoutBlock, domain::error::A
 use nsh_base::{CheckboxElement, SelectElement, button, theme};
 use nsh_core::prelude::*;
 
+pub(crate) fn segments<T: Copy + 'static, const N: usize>(
+    choices: [(T, &'static str); N],
+    label: impl Fn(&str) -> String + Copy + 'static,
+    selected: impl Fn(T) -> bool + Copy + 'static,
+    disabled: impl Fn(T) -> bool + Copy + 'static,
+    select: impl Fn(T) + Copy + 'static,
+) -> impl IntoElement {
+    view()
+        .flex_row()
+        .items_center()
+        .self_start()
+        .app_class("rounded-md border border-border bg-popover p-0.5")
+        .children(choices.map(|(value, name)| {
+            button()
+                .app_class(
+                    "h-7 flex-row items-center justify-center rounded-sm px-3 hover:bg-background \
+                     selected:bg-sidebar-selection focus-visible:border-ring disabled:opacity-40",
+                )
+                .selected(move || selected(value))
+                .disabled(move || disabled(value))
+                .child(text(move || label(name)))
+                .on_press(move || select(value))
+        }))
+}
+
 pub(crate) fn select(
     placeholder: impl IntoReactive<SharedString>,
     title: impl Fn() -> Option<SharedString> + 'static,

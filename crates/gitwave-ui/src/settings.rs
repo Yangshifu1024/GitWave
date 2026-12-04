@@ -25,6 +25,7 @@ use crate::{
     appearance::{Preference, Preferences},
     chrome::{self, glyph},
     locale,
+    ui::segments,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -545,7 +546,7 @@ impl Settings {
                 ],
                 str::to_owned,
                 move |value| self.shortcuts.with(|keys| keys[3] == value),
-                move || self.busy.get(),
+                move |_| self.busy.get(),
                 move |value| {
                     self.shortcut_draft.set(self.shortcuts.get_untracked());
                     self.shortcut_draft
@@ -684,7 +685,7 @@ impl Settings {
                 ],
                 |label| t!(label),
                 move |value| self.appearance.with(|mode| mode.as_deref() == Some(value)),
-                move || self.busy.get() || self.appearance.with(Option::is_none),
+                move |_| self.busy.get() || self.appearance.with(Option::is_none),
                 move |value| self.save_appearance(value.into()),
             ))
             .child(heading(|| t!("settings.appearance.colorPalette")))
@@ -692,7 +693,7 @@ impl Settings {
                 [("native-blue", "Native Blue"), ("tide", "Tide Studio")],
                 str::to_owned,
                 move |value| self.preferences.value(Preference::Palette) == value,
-                move || self.busy.get(),
+                move |_| self.busy.get(),
                 move |value| self.save_visual_preference(Preference::Palette, value.to_string()),
             ))
             .child(heading(|| t!("settings.appearance.fonts")))
@@ -915,7 +916,7 @@ impl Settings {
                     self.language
                         .with(|current| current.as_deref() == Some(value))
                 },
-                move || self.busy.get() || self.language.with(Option::is_none),
+                move |_| self.busy.get() || self.language.with(Option::is_none),
                 move |value| {
                     self.save_language(locale::LANGUAGE_KEY, value.into(), move |saved| {
                         locale::apply(&saved);
@@ -937,7 +938,7 @@ impl Settings {
                     self.reply_language
                         .with(|current| current.as_deref() == Some(value))
                 },
-                move || self.busy.get() || self.reply_language.with(Option::is_none),
+                move |_| self.busy.get() || self.reply_language.with(Option::is_none),
                 move |value| {
                     self.save_language(REPLY_LANGUAGE_KEY, value.into(), move |saved| {
                         self.reply_language.set(Some(saved))
@@ -1176,22 +1177,4 @@ impl Settings {
             }
         });
     }
-}
-
-fn segments<const N: usize>(
-    choices: [(&'static str, &'static str); N],
-    label: impl Fn(&str) -> String + Copy + 'static,
-    selected: impl Fn(&str) -> bool + Copy + 'static,
-    disabled: impl Fn() -> bool + Copy + 'static,
-    select: impl Fn(&'static str) + Copy + 'static,
-) -> impl IntoElement {
-    view().flex_row().self_start().items_center()
-        .app_class("rounded-md border border-border bg-popover p-0.5")
-        .children(choices.map(|(value, name)| {
-            button().app_class("h-7 rounded-sm px-3 hover:bg-popover selected:bg-sidebar-selection focus-visible:border-ring")
-                .selected(move || selected(value))
-                .disabled(disabled)
-                .child(text(move || label(name)))
-                .on_press(move || select(value))
-        }))
 }

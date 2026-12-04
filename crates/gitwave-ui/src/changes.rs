@@ -1716,6 +1716,7 @@ fn file_group(changes: Changes, staged: bool) -> impl IntoElement {
                 .child(
                     view()
                         .flex_row()
+                        .items_center()
                         .gap_1()
                         .child(dynamic(move || (count.get() > 0).then(|| {
                             crate::chrome::panel_action()
@@ -1731,7 +1732,7 @@ fn file_group(changes: Changes, staged: bool) -> impl IntoElement {
                                 .on_press(move || changes.edit_index(staged, false))
                         })))
                         .child(
-                            button().app_class("h-7 rounded-md bg-primary px-2.5 text-primary-foreground disabled:opacity-45")
+                            crate::chrome::primary_action()
                                 .child(text(move || if staged { t!("changes.action.unstageAll") } else { t!("changes.action.stageAll") }))
                                 .disabled(move || {
                                     changes.busy()
@@ -1764,7 +1765,7 @@ fn file_group(changes: Changes, staged: bool) -> impl IntoElement {
         )
         .child(
             tree()
-                .item_class("h-7 rounded-sm px-2 hover:bg-accent selected:bg-history-selection")
+                .item_class("h-7 justify-center rounded-sm px-2 hover:bg-accent selected:bg-history-selection")
                 .empty(text(move || t!(empty)).app_class("px-2 py-1 text-chrome-secondary"))
                 .accessibility_label(move || Some(t!(label).into()))
                 .render_item(move |entry: &TreeEntry| changed_file_row(changes, entry, staged))
@@ -1925,9 +1926,10 @@ fn composer(changes: Changes, on_commit: impl Fn() + Clone + 'static) -> impl In
             view()
                 .flex_row()
                 .flex_wrap()
+                .items_center()
                 .gap_2()
                 .child(
-                    button().app_class("h-7 rounded-md bg-primary px-2.5 text-primary-foreground disabled:opacity-45")
+                    crate::chrome::primary_action()
                         .child(text(move || {
                             if changes.is_amending() {
                                 t!("changes.messageBox.amendCommit")

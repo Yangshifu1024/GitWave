@@ -421,24 +421,19 @@ impl AiSettings {
                     .with(|draft| draft.as_ref()?.migration_source.clone())?;
                 Some(text(move || t!("ai.migrationSource", name = &name)))
             }))
-            .child(
-                view()
-                    .flex_row()
-                    .gap_1()
-                    .app_class("rounded-md border border-border bg-popover p-0.5 self-start")
-                    .children([
-                        (Page::Provider, "ai.provider.label"),
-                        (Page::Fallback, "ai.fallback.label"),
-                        (Page::Templates, "ai.workspaceSettings"),
-                    ].into_iter().map(move |(page, label)| {
-                        button()
-                            .app_class("h-7 flex-row items-center justify-center rounded-sm px-3 hover:bg-background selected:bg-sidebar-selection focus-visible:border-ring disabled:opacity-40")
-                            .selected(move || self.page.get() == page)
-                            .child(text(move || t!(label)))
-                            .disabled(move || self.unavailable() || (page == Page::Templates && !self.can_edit_workspace()))
-                            .on_press(move || self.page.set(page))
-                    })),
-            )
+            .child(crate::ui::segments(
+                [
+                    (Page::Provider, "ai.provider.label"),
+                    (Page::Fallback, "ai.fallback.label"),
+                    (Page::Templates, "ai.workspaceSettings"),
+                ],
+                |label| t!(label),
+                move |page| self.page.get() == page,
+                move |page| {
+                    self.unavailable() || (page == Page::Templates && !self.can_edit_workspace())
+                },
+                move |page| self.page.set(page),
+            ))
             .child(dynamic(move || match self.page.get() {
                 Page::Provider => self.provider_fields().into_element(),
                 Page::Templates => self.template_fields().into_element(),
@@ -446,17 +441,25 @@ impl AiSettings {
             }))
             .child(dynamic(move || self.error.get().map(text)))
             .child(dynamic(move || {
-                (self.page.get() != Page::Provider || self.has_provider() || self.saved_settings.with(|settings| settings.as_ref().is_some_and(|settings| settings.ai_provider.is_some())))
-                    .then(|| view().flex_row().child(
-                    crate::chrome::panel_action()
-                        .child(text(|| t!("ai.actions.save")))
-                        .disabled(move || {
-                            self.unavailable()
-                                || (self.page.get() == Page::Templates
-                                    && !self.can_edit_workspace())
-                        })
-                        .on_press(move || self.save()),
-                ))
+                (self.page.get() != Page::Provider
+                    || self.has_provider()
+                    || self.saved_settings.with(|settings| {
+                        settings
+                            .as_ref()
+                            .is_some_and(|settings| settings.ai_provider.is_some())
+                    }))
+                .then(|| {
+                    view().flex_row().child(
+                        crate::chrome::panel_action()
+                            .child(text(|| t!("ai.actions.save")))
+                            .disabled(move || {
+                                self.unavailable()
+                                    || (self.page.get() == Page::Templates
+                                        && !self.can_edit_workspace())
+                            })
+                            .on_press(move || self.save()),
+                    )
+                })
             }))
     }
 

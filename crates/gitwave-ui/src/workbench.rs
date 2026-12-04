@@ -2961,7 +2961,7 @@ fn inspector(
                         })).app_class("font-semibold")),
                     )
                     .child(tree()
-                        .item_class("h-7 px-2 font-mono hover:bg-accent selected:bg-history-selection")
+                        .item_class("h-7 justify-center px-2 font-mono hover:bg-accent selected:bg-history-selection")
                         .render_item(move |entry: &TreeEntry| {
                             let icon = if entry.folder { crate::chrome::glyph::FOLDER } else { crate::chrome::glyph::FILE };
                             view().flex_row().items_center().gap_2()

@@ -60,6 +60,13 @@ pub(crate) fn panel_action() -> ButtonElement {
     )
 }
 
+pub(crate) fn primary_action() -> ButtonElement {
+    button().app_class(
+        "h-7 flex-row items-center justify-center rounded-md bg-primary px-2.5 \
+         text-primary-foreground disabled:opacity-45",
+    )
+}
+
 pub(crate) fn section_heading(label: impl Fn() -> String + 'static) -> impl IntoElement {
     text(label).app_class("px-1.5 pt-1.5 text-[10px] text-chrome-secondary")
 }
