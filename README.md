@@ -7,7 +7,7 @@
 ### What's new in v1.0.0
 
 - The Rust and NSH desktop app preserves the History and Changes workbench, custom title bar, sidebar navigation, and bilingual Settings.
-- Install the new package to reuse your existing workspace database and import layout and preferences from GPUI. [Migration guide](docs/native-build.md#验证稳定档案)
+- Install the new package to reuse your existing workspace database and import layout and preferences from GPUI. [Migration guide](https://github.com/Yangshifu1024/GitWave/blob/v1.0.0/docs/native-build.md#验证稳定档案)
 - Configure the AI provider, models, fallback order, and keychain credentials in Settings. Each workspace keeps its own prompt templates and offline rules.
 
 ### GPUI development milestone v1.1.0
