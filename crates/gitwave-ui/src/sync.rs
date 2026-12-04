@@ -425,9 +425,7 @@ impl Sync {
         use crate::chrome::{glyph, icon, title_action};
         let mut controls = view()
             .flex_row()
-            .border_1()
-            .border_color(move || nsh_base::theme().border)
-            .rounded(px(6.0));
+            .app_class("rounded-md border border-border");
         for (action, symbol) in [
             (Action::Fetch, glyph::FETCH),
             (Action::Pull, glyph::ARROW_DOWN),
@@ -761,7 +759,7 @@ impl Sync {
             view()
                 .gap_2()
                 .p_3()
-                .app_class("rounded-[10px] bg-background")
+                .app_class("rounded-(--radius) bg-background")
         };
         let fields = group().child(ui::dialog_field(|| t!("commits.sync.remote"), remote));
         let (fields, options) = if action == Action::Pull {

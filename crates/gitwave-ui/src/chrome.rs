@@ -63,7 +63,7 @@ pub(crate) fn disclosure_icon(
 
 pub(crate) fn row_context_menu() -> ContextMenuElement {
     context_menu().popup_class(
-        "rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md",
+        "rounded-(--radius) border border-border bg-popover p-1 text-popover-foreground shadow-md",
     )
 }
 
@@ -72,7 +72,9 @@ pub(crate) fn row_menu_item() -> MenuItemElement {
 }
 
 pub(crate) fn tooltip_label(label: impl IntoReactive<SharedString>) -> Text {
-    text(label).app_class("rounded-md border border-border bg-popover px-2 py-1")
+    text(label).app_class(
+        "rounded-(--radius) border border-border bg-popover px-2 py-1 text-popover-foreground",
+    )
 }
 
 pub(crate) fn empty_resource(label: impl IntoReactive<SharedString>) -> impl IntoElement {
@@ -82,7 +84,7 @@ pub(crate) fn empty_resource(label: impl IntoReactive<SharedString>) -> impl Int
 pub(crate) fn title_action() -> ButtonElement {
     button().app_class(
         "h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-md px-2.5 \
-         font-medium text-chrome-secondary hover:bg-popover hover:text-foreground \
+         font-medium text-muted-foreground hover:bg-popover hover:text-foreground \
          focus-visible:border focus-visible:border-ring disabled:opacity-40",
     )
 }
@@ -102,14 +104,14 @@ pub(crate) fn primary_action() -> ButtonElement {
 }
 
 pub(crate) fn section_heading(label: impl Fn() -> String + 'static) -> impl IntoElement {
-    text(label).app_class("px-1.5 pt-1.5 text-[10px] text-chrome-secondary")
+    text(label).app_class("px-1.5 pt-1.5 text-[10px] text-muted-foreground")
 }
 
 pub(crate) fn navigation_button() -> ButtonElement {
     button().app_class(
         "h-8 w-full flex-row items-center justify-start gap-2 rounded-md border border-transparent \
-         px-2 text-[14px] text-chrome-secondary selected:text-foreground hover:bg-sidebar-accent \
-         selected:border-input selected:bg-background selected:hover:bg-background \
+         px-2 text-[14px] text-muted-foreground selected:text-foreground hover:bg-sidebar-accent \
+         selected:border-input selected:bg-primary/22 selected:hover:bg-primary/22 \
          focus-visible:border-ring selected:focus-visible:border-ring",
     )
 }
@@ -117,7 +119,7 @@ pub(crate) fn navigation_button() -> ButtonElement {
 pub(crate) fn resource_button() -> ButtonElement {
     button().app_class(
         "h-8 w-full flex-row items-center justify-start gap-1.5 rounded-sm px-0.5 \
-         text-[11px] text-chrome-secondary hover:bg-sidebar-accent hover:text-foreground \
+         text-[11px] text-muted-foreground hover:bg-sidebar-accent hover:text-foreground \
          focus-visible:border-ring disabled:opacity-50",
     )
 }
@@ -135,7 +137,7 @@ pub(crate) fn resource_disclosure(
 pub(crate) fn resource_add(title: impl Fn() -> String + 'static) -> ButtonElement {
     button()
         .app_class(
-            "h-6 w-6 shrink-0 items-center justify-center rounded-sm text-chrome-secondary \
+            "h-6 w-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground \
              hover:bg-sidebar-accent focus-visible:border-ring disabled:opacity-40",
         )
         .accessibility_label(move || Some(title().into()))

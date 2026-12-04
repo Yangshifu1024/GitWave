@@ -1,8 +1,8 @@
+use nsh_base::Theme;
 use nsh_core::{element::set_tokens, prelude::*};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Preference {
-    Palette,
     Sans,
     SansSize,
     Mono,
@@ -10,17 +10,10 @@ pub(crate) enum Preference {
 }
 
 impl Preference {
-    pub(crate) const ALL: [Self; 5] = [
-        Self::Palette,
-        Self::Sans,
-        Self::SansSize,
-        Self::Mono,
-        Self::MonoSize,
-    ];
+    pub(crate) const ALL: [Self; 4] = [Self::Sans, Self::SansSize, Self::Mono, Self::MonoSize];
 
     pub(crate) const fn key(self) -> &'static str {
         match self {
-            Self::Palette => "gitwave-palette",
             Self::Sans => "gitwave-font-sans",
             Self::SansSize => "gitwave-font-sans-size",
             Self::Mono => "gitwave-font-mono",
@@ -31,8 +24,6 @@ impl Preference {
     pub(crate) fn normalize(self, value: &str) -> String {
         let value = value.trim();
         match self {
-            Self::Palette if value == "tide" => "tide".into(),
-            Self::Palette => "native-blue".into(),
             Self::Sans | Self::Mono => value.to_owned(),
             Self::SansSize => value
                 .parse::<u32>()
@@ -50,37 +41,23 @@ impl Preference {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Preferences(Signal<[String; 5]>);
+pub(crate) struct Preferences(Signal<[String; Preference::ALL.len()]>);
 
 impl Preferences {
     pub(crate) fn new() -> Self {
         let prefs = Self(signal(Default::default()));
         provide_context(prefs);
         effect(move || {
-            let palette = prefs.value(Preference::Palette);
-            let source = if palette == "tide" {
-                include_str!("workbench-tide-theme.json")
-            } else {
-                include_str!("workbench-theme.json")
-            };
-            let mut theme: serde_json::Value =
-                serde_json::from_str(source).expect("the GitWave workbench theme is valid JSON");
-            let fonts = &mut theme["cssVars"]["theme"];
-            let sans = prefs.value(Preference::Sans);
-            if !sans.is_empty() {
-                fonts["font-sans"] = sans.into();
-            }
-            fonts["font-mono"] = prefs.mono_family().as_ref().into();
-            set_tokens(
-                nsh_base::Theme::from_json(&theme.to_string())
-                    .expect("the GitWave workbench theme is valid")
-                    .into_tokens(),
+            let theme = theme_with_fonts(
+                &prefs.value(Preference::Sans),
+                &prefs.value(Preference::Mono),
             );
+            set_tokens(theme.into_tokens());
         });
         prefs
     }
 
-    pub(crate) fn install(self, values: [String; 5]) {
+    pub(crate) fn install(self, values: [String; Preference::ALL.len()]) {
         self.0.set(values);
     }
 
@@ -103,18 +80,41 @@ impl Preferences {
     pub(crate) fn mono_size(self) -> Points {
         px(self.value(Preference::MonoSize).parse().unwrap_or(12.0))
     }
+}
 
-    pub(crate) fn mono_family(self) -> SharedString {
-        let custom = self.value(Preference::Mono);
-        if custom.is_empty() {
-            "GitWave Roboto Mono".into()
-        } else {
-            custom.into()
-        }
+fn theme_with_fonts(sans: &str, mono: &str) -> Theme {
+    if sans.is_empty() && mono.is_empty() {
+        return Theme::default();
     }
+    // Use NSH's CSS family parsing for quotes, fallback lists, and system fonts.
+    let overrides = serde_json::json!({
+        "cssVars": { "theme": { "font-sans": sans, "font-mono": mono } }
+    });
+    Theme::from_json(&overrides.to_string()).expect("font overrides serialize to a valid theme")
 }
 
 pub(crate) fn code_size() -> impl Fn() -> Points + Copy + 'static {
     let fonts = use_context::<Preferences>();
     move || fonts.map_or(px(12.0), |fonts| fonts.mono_size())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::theme_with_fonts;
+    use nsh_base::Theme;
+
+    #[test]
+    fn font_preferences_keep_nsh_colors_and_css_family_parsing() {
+        let default = Theme::default();
+        let system = theme_with_fonts("system-ui", "");
+        assert_eq!(system.font_sans, default.font_sans);
+        assert_eq!(system.font_mono, default.font_mono);
+
+        let custom = theme_with_fonts("Inter, sans-serif", "'JetBrains Mono', monospace");
+        assert_eq!(custom.font_sans.as_deref(), Some("Inter"));
+        assert_eq!(custom.font_mono.as_deref(), Some("JetBrains Mono"));
+        assert_eq!(custom.primary, default.primary);
+        assert_eq!(custom.background, default.background);
+        assert_eq!(custom.ring, default.ring);
+    }
 }

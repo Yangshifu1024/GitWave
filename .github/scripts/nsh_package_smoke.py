@@ -95,14 +95,13 @@ def seed_legacy_preferences(target, environ, work):
     layout.parent.mkdir(parents=True, exist_ok=True)
     preferences = {
         "gitwave-theme": "dark",
-        "gitwave-palette": "tide",
         "gitwave-font-sans-size": "18",
         "gitwave-font-mono-size": "16",
         "gitwave.language": "zh-CN",
     }
     with sqlite3.connect(layout) as db:
         db.execute("create table appearance (name text primary key, value text not null)")
-        db.executemany("insert into appearance values (?,?)", preferences.items())
+        db.executemany("insert into appearance values (?,?)", {**preferences, "gitwave-palette": "tide"}.items())
     return preferences
 
 
@@ -187,6 +186,7 @@ def exercise_installation(target, work, baseline, candidate, manifest_requests):
                 updated.wait(timeout=10)
     with sqlite3.connect(database) as connection:
         assert connection.execute("pragma quick_check").fetchone() == ("ok",)
+        assert connection.execute("select 1 from app_settings where key='gitwave-palette'").fetchone() is None
         for key, expected in {**legacy_preferences, MARKER: "before update"}.items():
             result = connection.execute("select value_json from app_settings where key=?", (key,)).fetchone()
             assert result and json.loads(result[0]) == expected, f"Lost preference {key} during migration or update"

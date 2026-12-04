@@ -137,9 +137,7 @@ impl ExternalTools {
             .children([Tool::Terminal, Tool::Editor].map(|tool| {
                 view()
                     .flex_row()
-                    .rounded(px(6.0))
-                    .border_1()
-                    .border_color(move || nsh_base::theme().border)
+                    .app_class("rounded-md border border-border")
                     .child(
                         title_action()
                             .child((tool == Tool::Terminal).then(|| icon(glyph::TERMINAL, 13.0)))
