@@ -124,6 +124,10 @@
       "empty": "暂无 blame 信息"
     },
     "setup": {
+      "cancelClone": "取消克隆",
+      "replaceDestination": "替换目标目录",
+      "replaceDescription": "目标目录已有文件。是否在此克隆，并保留原有文件以便恢复？",
+      "rememberCredentials": "通过 Git 凭据助手记住凭据",
       "initializing": "正在初始化仓库…",
       "cloneStopping": "克隆超时，正在等待 Git 停止…",
       "cancelingClone": "正在取消克隆…",

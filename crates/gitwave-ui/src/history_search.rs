@@ -137,10 +137,12 @@ impl HistorySearch {
                                 let retry = self.error.with(Option::is_some);
                                 (retry || self.cursor.with(Option::is_some)).then(|| {
                                     button()
-                                        .child(text(if retry {
-                                            "Retry"
-                                        } else {
-                                            "Continue Search"
+                                        .child(text(move || {
+                                            if retry {
+                                                nsh_core::t!("common.retry")
+                                            } else {
+                                                nsh_core::t!("palette.continueSearch")
+                                            }
                                         }))
                                         .disabled(self.busy)
                                         .on_press(move || self.search(false))

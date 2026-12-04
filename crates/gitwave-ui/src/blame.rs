@@ -114,12 +114,12 @@ impl Blame {
             )
             .child(dynamic(move || {
                 let notice = if self.loading.get() {
-                    Some(SharedString::from("Loading blame…"))
+                    Some(nsh_core::t!("repo.blame.loading").into())
                 } else {
                     self.error.get().or_else(|| {
                         self.rows
                             .with(Vec::is_empty)
-                            .then(|| "No lines to annotate".into())
+                            .then(|| nsh_core::t!("repo.blame.empty").into())
                     })
                 };
                 notice.map(|notice| view().px_3().py_2().child(text(notice)))

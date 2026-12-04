@@ -245,7 +245,7 @@ impl Branches {
         let answer = alert_dialog()
             .title("Delete branch?")
             .description(format!("Delete the local branch {}?", entry.name))
-            .cancel("cancel", "Cancel")
+            .cancel("cancel", nsh_core::t!("common.cancel"))
             .destructive("delete", "Delete Branch")
             .close_on_escape(true)
             .show();
@@ -330,7 +330,7 @@ impl Branches {
         let mut dialog = alert_dialog()
             .title("Merge branch")
             .description(description)
-            .cancel("cancel", "Cancel")
+            .cancel("cancel", nsh_core::t!("common.cancel"))
             .close_on_escape(true);
         if preview.fast_forward {
             dialog = dialog.action("no-ff", "Create merge commit");
@@ -367,7 +367,7 @@ impl Branches {
                 plan.change_count(),
                 plan.local_name(),
             ))
-            .cancel("cancel", "Cancel")
+            .cancel("cancel", nsh_core::t!("common.cancel"))
             .action("stash", "Stash and Switch")
             .destructive("discard", "Discard and Switch")
             .close_on_escape(true)

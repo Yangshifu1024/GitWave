@@ -163,41 +163,99 @@ impl RepositorySetup {
             .label(move || mode.title())
             .on_cancel(move || self.cancel_or_close())
             .child(ui::dialog_body(
-                view().p_4().gap_3()
+                view()
+                    .p_4()
+                    .gap_3()
                     .child(text(move || mode.title()))
                     .child((mode == Mode::Clone).then(|| {
-                        view().gap_1().child(text(|| nsh_core::t!("repo.setup.url")))
-                            .child(input().label(|| nsh_core::t!("repo.setup.url")).placeholder("https://example.com/repository.git")
-                                .value(self.url).readonly(fields_locked)
-                                .on_change(move |value: &str| self.url.set(value.to_owned())))
+                        view()
+                            .gap_1()
+                            .child(text(|| nsh_core::t!("repo.setup.url")))
+                            .child(
+                                input()
+                                    .label(|| nsh_core::t!("repo.setup.url"))
+                                    .placeholder("https://example.com/repository.git")
+                                    .value(self.url)
+                                    .readonly(fields_locked)
+                                    .on_change(move |value: &str| self.url.set(value.to_owned())),
+                            )
                     }))
                     .child(text(|| nsh_core::t!("repo.setup.destination")))
-                    .child(view().flex_row().gap_2()
-                        .child(input().label(|| nsh_core::t!("repo.setup.destination")).placeholder(|| nsh_core::t!("repo.setup.chooseDestination"))
-                            .value(self.destination).readonly(fields_locked).flex_1()
-                            .on_change(move |value: &str| self.destination.set(value.to_owned())))
-                        .child(button().child(text(|| nsh_core::t!("common.browse"))).disabled(fields_locked)
-                            .on_press(move || self.browse())))
+                    .child(
+                        view()
+                            .flex_row()
+                            .gap_2()
+                            .child(
+                                input()
+                                    .label(|| nsh_core::t!("repo.setup.destination"))
+                                    .placeholder(|| nsh_core::t!("repo.setup.chooseDestination"))
+                                    .value(self.destination)
+                                    .readonly(fields_locked)
+                                    .flex_1()
+                                    .on_change(move |value: &str| {
+                                        self.destination.set(value.to_owned())
+                                    }),
+                            )
+                            .child(
+                                button()
+                                    .child(text(|| nsh_core::t!("common.browse")))
+                                    .disabled(fields_locked)
+                                    .on_press(move || self.browse()),
+                            ),
+                    )
                     .child(dynamic(move || self.error.get().map(text)))
                     .child(dynamic(move || self.progress.get().map(text)))
                     .child(dynamic(move || match self.prompt.get()? {
-                        Prompt::Replace => Some(ui::confirm(
-                            "The destination contains files. Clone here and save the previous files for recovery?".into(),
-                            "Replace Destination",
-                            move || self.retry(None, complete),
-                            move || self.clear_prompt(),
-                        ).into_element()),
-                        Prompt::Authenticate(origin) => Some(self.auth_editor(origin, complete).into_element()),
+                        Prompt::Replace => Some(
+                            ui::confirm(
+                                nsh_core::t!("repo.setup.replaceDescription"),
+                                || {
+                                    SharedString::from(nsh_core::t!(
+                                        "repo.setup.replaceDestination"
+                                    ))
+                                },
+                                move || self.retry(None, complete),
+                                move || self.clear_prompt(),
+                            )
+                            .into_element(),
+                        ),
+                        Prompt::Authenticate(origin) => {
+                            Some(self.auth_editor(origin, complete).into_element())
+                        }
                     }))
-                    .child(view().flex_row().gap_2()
-                        .child(button().child(text(move || mode.action()))
-                            .disabled(move || fields_locked() || self.git_busy.get()
-                                || self.destination.with(|path| path.trim().is_empty())
-                                || (mode == Mode::Clone && self.url.with(|url| url.trim().is_empty())))
-                            .on_press(move || self.submit(mode, complete)))
-                        .child(button().child(text(move || if self.cancel.with(Option::is_some) { "Cancel Clone" } else { "Close" }))
-                            .disabled(move || self.browsing.get() || (self.adding.get() && self.cancel.with(Option::is_none)))
-                            .on_press(move || self.cancel_or_close()))),
+                    .child(
+                        view()
+                            .flex_row()
+                            .gap_2()
+                            .child(
+                                button()
+                                    .child(text(move || mode.action()))
+                                    .disabled(move || {
+                                        fields_locked()
+                                            || self.git_busy.get()
+                                            || self.destination.with(|path| path.trim().is_empty())
+                                            || (mode == Mode::Clone
+                                                && self.url.with(|url| url.trim().is_empty()))
+                                    })
+                                    .on_press(move || self.submit(mode, complete)),
+                            )
+                            .child(
+                                button()
+                                    .child(text(move || {
+                                        if self.cancel.with(Option::is_some) {
+                                            nsh_core::t!("repo.setup.cancelClone")
+                                        } else {
+                                            nsh_core::t!("common.close")
+                                        }
+                                    }))
+                                    .disabled(move || {
+                                        self.browsing.get()
+                                            || (self.adding.get()
+                                                && self.cancel.with(Option::is_none))
+                                    })
+                                    .on_press(move || self.cancel_or_close()),
+                            ),
+                    ),
                 530.0,
             ))
     }
@@ -231,7 +289,7 @@ impl RepositorySetup {
                     .on_change(move |value: &str| self.password.set(value.to_owned())),
             )
             .child(checkbox(
-                "Remember with the Git credential helper",
+                || nsh_core::t!("repo.setup.rememberCredentials"),
                 move || self.remember.get(),
                 move |remember| self.remember.set(remember),
             ))

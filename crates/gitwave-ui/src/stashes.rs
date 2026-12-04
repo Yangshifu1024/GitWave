@@ -441,21 +441,21 @@ impl Stashes {
             return Some(error);
         }
         match self.files.with(|files| files.as_ref().map(Vec::is_empty)) {
-            None => return Some("Loading stash files…".into()),
-            Some(true) => return Some("This stash has no changed files".into()),
+            None => return Some(nsh_core::t!("changes.stash.detailLoading").into()),
+            Some(true) => return Some(nsh_core::t!("changes.stash.detailEmptyFiles").into()),
             Some(false) => {}
         }
         self.preview.with(|preview| {
             match preview {
-                Some(preview) if preview.too_large => Some("File is too large to preview"),
-                Some(preview) if preview.truncated => Some("Diff preview truncated"),
+                Some(preview) if preview.too_large => Some(nsh_core::t!("diff.preview.tooLarge")),
+                Some(preview) if preview.truncated => Some(nsh_core::t!("diff.preview.truncated")),
                 Some(preview)
                     if preview.diff.files.iter().all(|file| file.hunks.is_empty())
                         && !crate::image_diff::has_images(preview) =>
                 {
-                    Some("No text changes to preview")
+                    Some(nsh_core::t!("diff.preview.noText"))
                 }
-                None => Some("Loading file diff…"),
+                None => Some(nsh_core::t!("diff.preview.loading")),
                 _ => None,
             }
             .map(Into::into)

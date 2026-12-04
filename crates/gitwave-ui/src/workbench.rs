@@ -797,7 +797,7 @@ impl DesktopMenus {
 impl Workbench {
     fn new() -> Self {
         let context = signal_with(None, SignalEquals::Never);
-        let status = signal("Opening workspaces…".into());
+        let status = signal(t!("common.loading").into());
         Self {
             owner: Owner::current(),
             context,
@@ -1442,7 +1442,7 @@ impl Workbench {
                     self.history_cursor.set(page.next_cursor);
                     self.load_resources(resource_path, request);
                     if self.status.with_untracked(|status| status == &loading) {
-                        self.status.set(nsh_core::t!("app.workbench.ready").into());
+                        self.status.set(SharedString::default());
                     }
                 }
                 Ok(Err(error)) => self.error(error),
@@ -1979,18 +1979,10 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
                 )
                 .child(operation_log.controls())
                 .child(
-                    text(move || {
-                        state.status.with(|status| {
-                            if status.as_ref() == t!("app.workbench.ready") {
-                                SharedString::default()
-                            } else {
-                                status.clone()
-                            }
-                        })
-                    })
-                    .truncate()
-                    .flex_1()
-                    .app_class("text-[11px] text-chrome-secondary"),
+                    text(state.status)
+                        .truncate()
+                        .flex_1()
+                        .app_class("text-[11px] text-chrome-secondary"),
                 )
                 .child(auto_refresh.controls()),
         )

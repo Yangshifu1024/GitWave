@@ -124,6 +124,10 @@
       "empty": "No blame information available"
     },
     "setup": {
+      "cancelClone": "Cancel clone",
+      "replaceDestination": "Replace destination",
+      "replaceDescription": "The destination contains files. Clone here and save the previous files for recovery?",
+      "rememberCredentials": "Remember with the Git credential helper",
       "initializing": "Initializing repository…",
       "cloneStopping": "Clone timed out. Waiting for Git to stop…",
       "cancelingClone": "Canceling clone…",

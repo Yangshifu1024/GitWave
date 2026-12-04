@@ -368,7 +368,7 @@ impl Changes {
         let answer = alert_dialog()
             .title(title)
             .description(description)
-            .cancel("cancel", "Cancel")
+            .cancel("cancel", nsh_core::t!("common.cancel"))
             .action("amend", "Continue to Amend")
             .close_on_escape(true)
             .show();
@@ -648,7 +648,7 @@ impl Changes {
                 "Discard the unstaged changes to {}? This cannot be undone.",
                 file.path
             ))
-            .cancel("cancel", "Cancel")
+            .cancel("cancel", nsh_core::t!("common.cancel"))
             .destructive("discard", "Discard")
             .close_on_escape(true)
             .show();
@@ -895,7 +895,7 @@ impl Changes {
             let answer = alert_dialog()
                 .title("Abort merge?")
                 .description("End this merge and restore its changes. Unrelated local changes are preserved.")
-                .cancel("cancel", "Cancel")
+                .cancel("cancel", nsh_core::t!("common.cancel"))
                 .destructive("abort", "Abort merge")
                 .close_on_escape(true)
                 .show()

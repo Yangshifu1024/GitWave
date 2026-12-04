@@ -737,7 +737,7 @@ impl Sync {
                 let dialog = alert_dialog()
                     .title(action.label())
                     .description(description)
-                    .cancel("cancel", "Cancel")
+                    .cancel("cancel", nsh_core::t!("common.cancel"))
                     .close_on_escape(true);
                 let dialog = if matches!(&request, Request::Push { options, .. } if options.force) {
                     dialog.destructive("confirm", nsh_core::t!("commits.sync.forcePush"))
