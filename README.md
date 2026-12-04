@@ -2,9 +2,15 @@
 
 > Local-first Git client with AI collaboration. Website: **[gitwave.work](https://gitwave.work)**
 
-**Latest published version:** v1.1.0 · [Release notes](https://github.com/Yangshifu1024/GitWave/releases) · [Product scope](./docs/pm/core/01-features.md) · [Engineering decisions](./docs/tech/README.md)
+**Release version:** v1.0.0 · [Release notes](https://github.com/Yangshifu1024/GitWave/releases) · [Product scope](./docs/pm/core/01-features.md) · [Engineering decisions](./docs/tech/README.md)
 
-### What's new in v1.1.0
+### What's new in v1.0.0
+
+- The Rust and NSH desktop app preserves the History and Changes workbench, custom title bar, sidebar navigation, and bilingual Settings.
+- Install the new package to reuse your existing workspace database and import layout and preferences from GPUI. [Migration guide](docs/native-build.md#验证稳定档案)
+- Configure the AI provider, models, fallback order, and keychain credentials in Settings. Each workspace keeps its own prompt templates and offline rules.
+
+### GPUI development milestone v1.1.0
 
 - Switch workspaces and repositories from the sidebar. The repository list supports vertical keyboard navigation, drag reordering, and a context menu.
 - The top repository tab strip, toolbar workspace picker, and repository health summary are removed. The command palette remains available through its existing shortcut.
@@ -19,9 +25,9 @@ The NSH desktop migration removes arbitrary commit comparison and path history f
 
 - Text diffs use dark-theme colors for hunk headers, changed lines, and inline highlights. Settings show interface and AI languages as horizontal switches, and selected proxy cards follow the theme. Title-bar menus keep a subtle keyboard focus cue.
 
-### What's new in v1.0.0
+### GPUI development milestone v1.0.0
 
-- The native GPUI workbench is now the default on macOS, Windows, and Linux. History and Changes run in the new desktop app, and the stable build opens your existing workspace database. See the [GPUI guide](docs/native-build.md#验证稳定档案) for migration details.
+- The native GPUI workbench became the default on macOS, Windows, and Linux. Its stable build opened the existing workspace database.
 
 ### What's new in v0.12.x
 
@@ -56,7 +62,7 @@ The screenshot shows v0.11.0 with the Tide Workbench. Its design is documented i
 
 ## Download
 
-Installers for macOS (Apple silicon, signed & notarized), Windows (NSIS) and Linux (deb / rpm / AppImage) are on <https://gitwave.work> and the [GitHub Releases](https://github.com/Yangshifu1024/GitWave/releases/latest) page.
+GitHub Releases provides a signed and notarized macOS arm64 archive, a Windows x64 installer, and a Linux x64 application archive. [Downloads](https://github.com/Yangshifu1024/GitWave/releases/latest)
 
 ## Features
 
@@ -69,7 +75,7 @@ Installers for macOS (Apple silicon, signed & notarized), Windows (NSIS) and Lin
 - **Diff viewer** — compact file rows with full-row expansion and lazy content loading, side-by-side and unified views, character-level highlighting inside changed lines, and side-by-side image diffs (old / new versions rendered for png / jpg / gif / webp / bmp / ico / svg — for unstaged changes the new side reflects the live worktree)
 - **Advanced Git** — stash (scoped to the active repo; each entry opens a detail window with its file list and diff, its actions are labelled buttons with tooltips, apply pre-checks a working copy that has uncommitted changes and drop confirms before running, and files saved as untracked are listed), interactive rebase, worktrees, submodules, LFS, remotes, .gitignore editor, Git hooks panel, repo health checks
 - **AI collaboration** — configure a shared provider, models, fallback order and BYOK credentials in Settings. Workspaces retain their prompt templates and offline rules. Diffs stay local until you send them for commit explanations, PR drafts or other AI actions. Choose Chinese, Japanese, Korean or English for replies.
-- **Automatic updates** — in-app check for updates with signed downloads and one-click install (macOS / Windows / AppImage); Restart Now reopens the app after installing a macOS update, with visible restart request failures and retry; deb / rpm installs get update prompts pointing at the releases page
+- **Automatic updates** — the NSH updater verifies signed downloads on macOS, Windows, and Linux. Install the first NSH package to move from GPUI to this update feed. [Native build and update guide](docs/native-build.md)
 - **Background refresh** — auto refresh keeps every repository in the workspace current on a configurable interval (default 5 minutes), fetching each repo best-effort; ⌘R / Ctrl+R refreshes the active repo on demand
 - **Proxy-aware networking** — AI requests, sync, LFS and update checks follow the OS system proxy (Windows / macOS) or a manual proxy URL you set in Settings → Network, effective immediately; loopback addresses (local Ollama etc.) always bypass it
 - **SSH key management** — generate / import keys, per-repo SSH configuration

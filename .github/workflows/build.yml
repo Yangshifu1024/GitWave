@@ -3,6 +3,7 @@ name: build
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -15,8 +16,36 @@ env:
   NSH_VERSION: v0.8.0
 
 jobs:
-  metadata:
+  credentials:
+    name: Check release credentials
     if: github.repository == 'Yangshifu1024/GitWave'
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Require release signing settings
+        env:
+          NSH_UPDATE_PUBLIC_KEY: ${{ vars.NSH_UPDATE_PUBLIC_KEY }}
+          NSH_UPDATE_SIGNING_KEY: ${{ secrets.NSH_UPDATE_SIGNING_KEY }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        shell: bash
+        run: |
+          missing=0
+          for name in NSH_UPDATE_PUBLIC_KEY NSH_UPDATE_SIGNING_KEY APPLE_CERTIFICATE \
+            APPLE_SIGNING_IDENTITY APPLE_API_KEY_P8 APPLE_API_KEY APPLE_API_ISSUER; do
+            if [[ -z "${!name}" ]]; then
+              printf '::error::Missing release credential %s\n' "$name"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+  metadata:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: credentials
     name: Prepare release metadata
     runs-on: ubuntu-24.04
     outputs:
@@ -45,7 +74,12 @@ jobs:
               git log --format='- %h %s' "$previous_tag..HEAD"
               printf '\nFull Changelog: https://github.com/%s/compare/%s...%s\n' "$GITHUB_REPOSITORY" "$previous_tag" "$tag"
             else
-              echo "- First tagged release"
+              awk -v heading="### What's new in $tag" '
+                $0 == heading { found = 1; next }
+                found && /^### / { exit }
+                found { print }
+                END { if (!found) print "- First tagged release" }
+              ' README.md
             fi
             echo NOTES_EOF
           } >> "$GITHUB_OUTPUT"
