@@ -136,15 +136,12 @@ impl Transfer {
                 && self.replacing.with(Option::is_none)
                 && self.path.with(|path| !path.trim().is_empty())
         };
-        crate::ui::dialog()
-            .label(title)
-            .on_cancel(move || self.close())
-            .child(ui::dialog_body(
-                view()
-                    .p_4()
-                    .gap_3()
-                    .child(crate::ui::dialog_heading(title, move || self.close()))
-                    .child(text(request.description()))
+        crate::ui::titled_dialog(
+            title,
+            move || self.close(),
+            570.0,
+            |body| {
+                body.child(text(request.description()))
                     .child(
                         view()
                             .flex_row()
@@ -188,8 +185,7 @@ impl Transfer {
                     .child(
                         crate::ui::dialog_actions()
                             .child(
-                                crate::ui::dialog_secondary()
-                                    .child(text(|| nsh_core::t!("common.close")))
+                                crate::ui::dialog_close()
                                     .disabled(move || self.locked())
                                     .on_press(move || self.close()),
                             )
@@ -199,9 +195,9 @@ impl Transfer {
                                     .disabled(move || !can_submit())
                                     .on_press(move || self.submit(imported)),
                             ),
-                    ),
-                570.0,
-            ))
+                    )
+            },
+        )
     }
 
     fn browse(self, request: &Request) {

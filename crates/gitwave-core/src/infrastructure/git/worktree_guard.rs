@@ -23,6 +23,7 @@ use git2::{Repository, Status};
 
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
+use crate::infrastructure::git::git2_adapter::map_git_err;
 
 /// Use Git's on-disk lock while reading or replacing a file that Git also
 /// writes. A failed operation releases only the lock it acquired.
@@ -83,14 +84,6 @@ impl Drop for GitFileLock {
             let _ = fs::remove_file(path);
         }
     }
-}
-
-fn map_git_err(e: git2::Error) -> AppError {
-    AppError::unknown_with(
-        codes::git::GIT_ERROR,
-        format!("git: {e}"),
-        &[("error", e.to_string())],
-    )
 }
 
 /// Refuse when the index or worktree carries any change (incl. untracked).

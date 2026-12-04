@@ -9,6 +9,7 @@ use git2::{Branch, Error, ErrorClass, ErrorCode, Oid, Repository};
 use crate::domain::branch::CheckoutRemoteOutcome;
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
+use crate::infrastructure::git::git2_adapter::map_git_err;
 
 /// Skip branch names that cannot be displayed as UTF-8, while preserving ref errors.
 pub(crate) fn utf8_branch_name<'branch>(
@@ -313,18 +314,10 @@ pub fn set_branch_upstream(
     Ok(())
 }
 
-fn map_git_err(e: git2::Error) -> AppError {
-    AppError::unknown_with(
-        codes::git::GIT_ERROR,
-        format!("git: {e}"),
-        &[("error", e.to_string())],
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::infrastructure::git::test_helpers::build_linear_repo;
+    use crate::infrastructure::git::test_helpers::{build_linear_repo, head_oid};
     use std::fs;
 
     fn cleanup(path: &std::path::Path) {
@@ -334,13 +327,7 @@ mod tests {
     #[test]
     fn create_branch_then_list_includes_it() {
         let (path, repo) = build_linear_repo(2);
-        let sha = repo
-            .head()
-            .unwrap()
-            .peel_to_commit()
-            .unwrap()
-            .id()
-            .to_string();
+        let sha = head_oid(&repo).to_string();
         create_branch(&repo, "feature", &sha, false).unwrap();
 
         let branches = crate::infrastructure::git::history::list_branches(&repo).unwrap();
@@ -352,13 +339,7 @@ mod tests {
     #[test]
     fn create_branch_force_overwrites() {
         let (path, repo) = build_linear_repo(2);
-        let sha = repo
-            .head()
-            .unwrap()
-            .peel_to_commit()
-            .unwrap()
-            .id()
-            .to_string();
+        let sha = head_oid(&repo).to_string();
         create_branch(&repo, "feature", &sha, false).unwrap();
         // Second call without force should fail (Exists).
         let err = create_branch(&repo, "feature", &sha, false).unwrap_err();
@@ -371,13 +352,7 @@ mod tests {
     #[test]
     fn delete_branch_removes_it() {
         let (path, repo) = build_linear_repo(2);
-        let sha = repo
-            .head()
-            .unwrap()
-            .peel_to_commit()
-            .unwrap()
-            .id()
-            .to_string();
+        let sha = head_oid(&repo).to_string();
         create_branch(&repo, "feature", &sha, false).unwrap();
         delete_branch(&repo, "feature").unwrap();
         let branches = crate::infrastructure::git::history::list_branches(&repo).unwrap();
@@ -460,13 +435,7 @@ mod tests {
     #[test]
     fn checkout_commit_same_oid_detaches_without_touching_worktree() {
         let (path, repo) = build_linear_repo(2);
-        let head_sha = repo
-            .head()
-            .unwrap()
-            .peel_to_commit()
-            .unwrap()
-            .id()
-            .to_string();
+        let head_sha = head_oid(&repo).to_string();
         let before = fs::read_to_string(repo.workdir().unwrap().join("file1.txt")).unwrap();
 
         // The UI disables this entry, but the backend follows git semantics:
@@ -494,13 +463,7 @@ mod tests {
     #[test]
     fn checkout_then_head_points_to_branch() {
         let (path, repo) = build_linear_repo(2);
-        let sha = repo
-            .head()
-            .unwrap()
-            .peel_to_commit()
-            .unwrap()
-            .id()
-            .to_string();
+        let sha = head_oid(&repo).to_string();
         create_branch(&repo, "feature", &sha, false).unwrap();
 
         checkout_branch(&repo, "feature", true).unwrap();
@@ -513,13 +476,7 @@ mod tests {
     #[test]
     fn checkout_without_force_errors_on_uncommitted_edit() {
         let (path, repo) = build_linear_repo(1);
-        let sha = repo
-            .head()
-            .unwrap()
-            .peel_to_commit()
-            .unwrap()
-            .id()
-            .to_string();
+        let sha = head_oid(&repo).to_string();
         create_branch(&repo, "feature", &sha, false).unwrap();
         fs::write(path.join("file0.txt"), "dirty\n").unwrap();
 
@@ -538,13 +495,7 @@ mod tests {
     #[test]
     fn checkout_force_discards_uncommitted_edit() {
         let (path, repo) = build_linear_repo(2);
-        let sha = repo
-            .head()
-            .unwrap()
-            .peel_to_commit()
-            .unwrap()
-            .id()
-            .to_string();
+        let sha = head_oid(&repo).to_string();
         create_branch(&repo, "feature", &sha, false).unwrap();
         fs::write(path.join("file0.txt"), "dirty\n").unwrap();
 
@@ -559,13 +510,7 @@ mod tests {
     #[test]
     fn rename_branch_moves_the_ref() {
         let (path, repo) = build_linear_repo(2);
-        let sha = repo
-            .head()
-            .unwrap()
-            .peel_to_commit()
-            .unwrap()
-            .id()
-            .to_string();
+        let sha = head_oid(&repo).to_string();
         create_branch(&repo, "feature", &sha, false).unwrap();
 
         rename_branch(&repo, "feature", "renamed", false).unwrap();
@@ -579,13 +524,7 @@ mod tests {
     #[test]
     fn rename_current_branch_keeps_head_on_it() {
         let (path, repo) = build_linear_repo(2);
-        let sha = repo
-            .head()
-            .unwrap()
-            .peel_to_commit()
-            .unwrap()
-            .id()
-            .to_string();
+        let sha = head_oid(&repo).to_string();
         create_branch(&repo, "feature", &sha, false).unwrap();
         // Point HEAD at the branch directly — same tip as main, so no
         // worktree change is involved (and libgit2's SAFE checkout would
@@ -602,13 +541,7 @@ mod tests {
     #[test]
     fn rename_existing_name_without_force_errors() {
         let (path, repo) = build_linear_repo(2);
-        let sha = repo
-            .head()
-            .unwrap()
-            .peel_to_commit()
-            .unwrap()
-            .id()
-            .to_string();
+        let sha = head_oid(&repo).to_string();
         create_branch(&repo, "a", &sha, false).unwrap();
         create_branch(&repo, "b", &sha, false).unwrap();
 
@@ -626,13 +559,7 @@ mod tests {
         use crate::infrastructure::git::worktree::add_worktree;
 
         let (path, repo) = build_linear_repo(2);
-        let sha = repo
-            .head()
-            .unwrap()
-            .peel_to_commit()
-            .unwrap()
-            .id()
-            .to_string();
+        let sha = head_oid(&repo).to_string();
         create_branch(&repo, "feature", &sha, false).unwrap();
         let wt_path = std::env::temp_dir().join(format!("gitwave-wt-rename-{sha}"));
         add_worktree(&repo, "feature", &wt_path, "feature", false, None).unwrap();
@@ -648,13 +575,7 @@ mod tests {
     #[test]
     fn rename_branch_keeps_upstream_tracking() {
         let (path, repo) = build_linear_repo(2);
-        let sha = repo
-            .head()
-            .unwrap()
-            .peel_to_commit()
-            .unwrap()
-            .id()
-            .to_string();
+        let sha = head_oid(&repo).to_string();
         create_branch(&repo, "feature", &sha, false).unwrap();
         // set_upstream resolves the remote from config, so a remote must exist.
         repo.remote("origin", "https://example.com/repo.git")
@@ -682,13 +603,7 @@ mod tests {
     #[test]
     fn set_branch_upstream_sets_and_clears() {
         let (path, repo) = build_linear_repo(2);
-        let sha = repo
-            .head()
-            .unwrap()
-            .peel_to_commit()
-            .unwrap()
-            .id()
-            .to_string();
+        let sha = head_oid(&repo).to_string();
         create_branch(&repo, "feature", &sha, false).unwrap();
         repo.remote("origin", "https://example.com/repo.git")
             .unwrap();
@@ -743,13 +658,7 @@ mod tests {
     #[test]
     fn checkout_remote_branch_creates_local_and_tracks() {
         let (path, repo) = build_linear_repo(2);
-        let sha = repo
-            .head()
-            .unwrap()
-            .peel_to_commit()
-            .unwrap()
-            .id()
-            .to_string();
+        let sha = head_oid(&repo).to_string();
         add_remote_tracking_ref(&repo, "origin", "feature", &sha);
         freshen_worktree(&repo);
 
@@ -772,13 +681,7 @@ mod tests {
     #[test]
     fn checkout_remote_branch_reuses_existing_local_and_keeps_upstream() {
         let (path, repo) = build_linear_repo(2);
-        let sha = repo
-            .head()
-            .unwrap()
-            .peel_to_commit()
-            .unwrap()
-            .id()
-            .to_string();
+        let sha = head_oid(&repo).to_string();
         add_remote_tracking_ref(&repo, "origin", "feature", &sha);
         add_remote_tracking_ref(&repo, "origin", "other", &sha);
         create_branch(&repo, "feature", &sha, false).unwrap();
@@ -804,13 +707,7 @@ mod tests {
     #[test]
     fn checkout_remote_branch_current_target_is_noop() {
         let (path, repo) = build_linear_repo(2);
-        let sha = repo
-            .head()
-            .unwrap()
-            .peel_to_commit()
-            .unwrap()
-            .id()
-            .to_string();
+        let sha = head_oid(&repo).to_string();
         add_remote_tracking_ref(&repo, "origin", "feature", &sha);
         create_branch(&repo, "feature", &sha, false).unwrap();
         repo.set_head("refs/heads/feature").unwrap();
@@ -833,13 +730,7 @@ mod tests {
     #[test]
     fn checkout_remote_branch_dirty_refusal_leaves_no_branch() {
         let (path, repo) = build_linear_repo(2);
-        let sha = repo
-            .head()
-            .unwrap()
-            .peel_to_commit()
-            .unwrap()
-            .id()
-            .to_string();
+        let sha = head_oid(&repo).to_string();
         add_remote_tracking_ref(&repo, "origin", "feature", &sha);
         fs::write(repo.workdir().unwrap().join("file0.txt"), "dirty\n").unwrap();
 
@@ -858,13 +749,7 @@ mod tests {
     #[test]
     fn checkout_remote_branch_force_discards_on_create_path() {
         let (path, repo) = build_linear_repo(2);
-        let sha = repo
-            .head()
-            .unwrap()
-            .peel_to_commit()
-            .unwrap()
-            .id()
-            .to_string();
+        let sha = head_oid(&repo).to_string();
         add_remote_tracking_ref(&repo, "origin", "feature", &sha);
         let tracked = repo.workdir().unwrap().join("file0.txt");
         fs::write(&tracked, "dirty\n").unwrap();
@@ -891,13 +776,7 @@ mod tests {
     #[test]
     fn checkout_remote_branch_without_configured_remote_errors() {
         let (path, repo) = build_linear_repo(2);
-        let sha = repo
-            .head()
-            .unwrap()
-            .peel_to_commit()
-            .unwrap()
-            .id()
-            .to_string();
+        let sha = head_oid(&repo).to_string();
         // Stale remote-tracking ref whose remote was removed from config.
         repo.reference(
             "refs/remotes/orphan/feature",
@@ -914,13 +793,7 @@ mod tests {
     #[test]
     fn checkout_remote_branch_remote_head_is_noop() {
         let (path, repo) = build_linear_repo(2);
-        let sha = repo
-            .head()
-            .unwrap()
-            .peel_to_commit()
-            .unwrap()
-            .id()
-            .to_string();
+        let sha = head_oid(&repo).to_string();
         add_remote_tracking_ref(&repo, "origin", "HEAD", &sha);
 
         let outcome = checkout_remote_branch(&repo, "origin/HEAD", true).unwrap();
@@ -954,13 +827,7 @@ mod tests {
     #[test]
     fn checkout_remote_branch_current_target_noop_even_with_force() {
         let (path, repo) = build_linear_repo(2);
-        let sha = repo
-            .head()
-            .unwrap()
-            .peel_to_commit()
-            .unwrap()
-            .id()
-            .to_string();
+        let sha = head_oid(&repo).to_string();
         add_remote_tracking_ref(&repo, "origin", "feature", &sha);
         create_branch(&repo, "feature", &sha, false).unwrap();
         repo.set_head("refs/heads/feature").unwrap();
@@ -980,13 +847,7 @@ mod tests {
     #[test]
     fn checkout_remote_branch_handles_nested_remote_names() {
         let (path, repo) = build_linear_repo(2);
-        let sha = repo
-            .head()
-            .unwrap()
-            .peel_to_commit()
-            .unwrap()
-            .id()
-            .to_string();
+        let sha = head_oid(&repo).to_string();
         add_remote_tracking_ref(&repo, "foo/bar", "x", &sha);
         freshen_worktree(&repo);
 

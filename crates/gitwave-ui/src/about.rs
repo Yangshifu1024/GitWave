@@ -7,18 +7,12 @@ pub(crate) fn dialog_content(open: Signal<bool>, notice: Signal<SharedString>) -
             let version = app_info()
                 .and_then(|app| app.version)
                 .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned());
-            crate::ui::dialog()
-                .label(|| t!("about.title"))
-                .on_cancel(move || open.set(false))
-                .child(crate::ui::dialog_body(
-                    view()
-                        .p_4()
-                        .gap_3()
-                        .child(crate::ui::dialog_heading(
-                            || t!("about.title"),
-                            move || open.set(false),
-                        ))
-                        .child(text(format!("v{version}")).select_text())
+            crate::ui::titled_dialog(
+                || t!("about.title"),
+                move || open.set(false),
+                440.0,
+                |body| {
+                    body.child(text(format!("v{version}")).select_text())
                         .child(text(|| t!("about.slogan")))
                         .child(
                             crate::ui::dialog_actions()
@@ -48,14 +42,10 @@ pub(crate) fn dialog_content(open: Signal<bool>, notice: Signal<SharedString>) -
                                             });
                                         }),
                                 )
-                                .child(
-                                    crate::ui::dialog_secondary()
-                                        .child(text(|| t!("common.close")))
-                                        .on_press(move || open.set(false)),
-                                ),
-                        ),
-                    440.0,
-                ))
+                                .child(crate::ui::dialog_close().on_press(move || open.set(false))),
+                        )
+                },
+            )
         })
     })
 }

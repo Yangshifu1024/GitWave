@@ -1,9 +1,8 @@
 //! Bounded, literal-path diff previews. Listing files never allocates patch text.
-use super::diff::DiffSummary;
 use super::worktree_guard::reject_escaping_syntax;
+use super::{diff::DiffSummary, git2_adapter::map_git_err as err};
 use crate::domain::diff::{DiffHunk, DiffLine, DiffLineKind, FileDiff};
-use crate::domain::error::{AppError, Result};
-use crate::domain::error_codes as codes;
+use crate::domain::error::Result;
 use git2::{Diff, DiffOptions, Oid, Patch, Repository};
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -16,14 +15,6 @@ pub struct DiffPreview {
     pub selected_worktree_deleted: bool,
     #[serde(skip)]
     pub selected_worktree_stamp: Option<(std::time::SystemTime, u64)>,
-}
-
-fn err(e: git2::Error) -> AppError {
-    AppError::unknown_with(
-        codes::git::GIT_ERROR,
-        format!("git: {e}"),
-        &[("error", e.to_string())],
-    )
 }
 
 fn oid(id: Oid) -> Option<String> {

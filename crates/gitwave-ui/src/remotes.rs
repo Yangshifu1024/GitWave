@@ -5,7 +5,7 @@ use gitwave_core::{
         RemoteInfo, add_remote, edit_remote, list_remote_details, remove_remote_checked,
     },
 };
-use nsh_base::{context_menu, menu_item};
+use nsh_base::menu_item;
 use nsh_core::{prelude::*, t};
 
 use crate::chrome::{self, glyph};
@@ -110,17 +110,13 @@ impl Remotes {
             });
         view()
             .child(
-                context_menu()
-                    .w_full()
-                    .trigger(header)
-                    .popup_class("rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md")
-                    .child(
-                        menu_item()
-                            .app_class("rounded-sm px-2 py-1 focus:bg-accent disabled:opacity-40")
-                            .child(text(|| t!("remotes.actions.add")))
-                            .disabled(unavailable)
-                            .on_select(move || self.open(None, false)),
-                    ),
+                chrome::row_context_menu().w_full().trigger(header).child(
+                    menu_item()
+                        .app_class("rounded-sm px-2 py-1 focus:bg-accent disabled:opacity-40")
+                        .child(text(|| t!("remotes.actions.add")))
+                        .disabled(unavailable)
+                        .on_select(move || self.open(None, false)),
+                ),
             )
             .child(dynamic(move || {
                 let target = self.repository.get()?;
@@ -128,9 +124,18 @@ impl Remotes {
                     view()
                         .gap_1()
                         .child(self.list_error.get().map(crate::ui::dialog_error))
-                        .child((!self.loading.get() && self.entries.with(Vec::is_empty) && self.list_error.with(Option::is_none))
-                            .then(|| text(|| t!("remotes.empty")).app_class("px-2 text-[11px] italic text-muted-foreground")))
-                        .children(self.entries.get().into_iter().map(|remote| self.row(target.clone(), remote, fetch)))
+                        .child(
+                            (!self.loading.get()
+                                && self.entries.with(Vec::is_empty)
+                                && self.list_error.with(Option::is_none))
+                            .then(|| chrome::empty_resource(|| t!("remotes.empty"))),
+                        )
+                        .children(
+                            self.entries
+                                .get()
+                                .into_iter()
+                                .map(|remote| self.row(target.clone(), remote, fetch)),
+                        )
                 })
             }))
             .child(dynamic(move || {
@@ -155,12 +160,9 @@ impl Remotes {
                 .disabled(self.busy)
                 .child(text(move || t!(label)))
         };
-        context_menu()
+        chrome::row_context_menu()
             .w_full()
             .min_w(px(0.0))
-            .popup_class(
-                "rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md",
-            )
             .trigger(
                 view()
                     .min_w(px(0.0))

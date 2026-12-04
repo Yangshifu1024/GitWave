@@ -69,11 +69,7 @@ fn map_git_err(e: git2::Error) -> AppError {
             format!("auth failed: {e}"),
             &[("error", e.to_string())],
         ),
-        _ => AppError::unknown_with(
-            codes::git::GIT_ERROR,
-            format!("git: {e}"),
-            &[("error", e.to_string())],
-        ),
+        _ => super::git2_adapter::map_git_err(e),
     }
 }
 

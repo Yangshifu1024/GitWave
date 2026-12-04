@@ -9,20 +9,12 @@ use git2::{Oid, Repository, ResetType};
 
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
-use crate::infrastructure::git::git2_adapter::commit_signature;
+use crate::infrastructure::git::git2_adapter::{commit_signature, map_git_err};
 use crate::infrastructure::git::worktree_guard::{classify_dirty, ensure_clean, GitFileLock};
 
 mod replay;
 pub use replay::RebaseReplay;
 pub(crate) use replay::{calculate_replay, resume_replay};
-
-fn map_git_err(e: git2::Error) -> AppError {
-    AppError::unknown_with(
-        codes::git::GIT_ERROR,
-        format!("git: {e}"),
-        &[("error", e.to_string())],
-    )
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]

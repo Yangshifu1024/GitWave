@@ -166,7 +166,7 @@ pub(crate) fn commit_columns(
                         .app_class("h-4 flex-row items-center gap-1 rounded-sm bg-history-selection px-1.5 text-[11px] text-primary")
                         .max_w(px(136.0))
                         .overflow_hidden()
-                        .tooltip(text(labels.clone()).app_class("rounded-md border border-border bg-popover px-2 py-1"))
+                        .tooltip(crate::chrome::tooltip_label(labels.clone()))
                         .child(crate::chrome::icon(glyph, 11.0))
                         .child(text(labels).min_w(px(0.0)).truncate())
                 })

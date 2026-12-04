@@ -339,24 +339,11 @@ impl Stashes {
                                 self.select_stash(None);
                             }
                         };
-                        ui::dialog()
-                            .label(title.clone())
-                            .on_cancel(close)
-                            .child(ui::dialog_body(
-                                view()
-                                    .gap_3()
-                                    .p_4()
-                                    .child(ui::dialog_heading(title, close))
-                                    .child(self.details())
-                                    .child(
-                                        ui::dialog_actions().child(
-                                            ui::dialog_secondary()
-                                                .child(text(|| t!("common.close")))
-                                                .on_press(close),
-                                        ),
-                                    ),
-                                660.0,
-                            ))
+                        ui::titled_dialog(title, close, 660.0, |body| {
+                            body.child(self.details()).child(
+                                ui::dialog_actions().child(ui::dialog_close().on_press(close)),
+                            )
+                        })
                     })
             }))
             .child(dynamic(move || {
@@ -375,60 +362,45 @@ impl Stashes {
             }
         };
         let title = || t!("changes.stash.saveTitle");
-        ui::dialog()
-            .label(title)
-            .on_cancel(close)
-            .child(ui::dialog_body(
-                view()
-                    .gap_3()
-                    .p_4()
-                    .child(ui::dialog_heading(title, close))
+        ui::titled_dialog(title, close, 460.0, |body| {
+            body.child(
+                text(|| t!("changes.stash.saveDescription"))
+                    .app_class("text-[12px] text-muted-foreground"),
+            )
+            .child(
+                ui::dialog_input()
+                    .label(|| t!("changes.stash.messagePlaceholder"))
+                    .placeholder(|| t!("changes.stash.messagePlaceholder"))
+                    .value(move || self.draft().message)
+                    .readonly(self.busy)
+                    .on_change(move |message: &str| {
+                        self.edit_draft(|draft| draft.message = message.to_owned())
+                    })
+                    .on_submit(move |message: &str| {
+                        self.edit_draft(|draft| draft.message = message.to_owned());
+                        self.save(submit.clone());
+                    }),
+            )
+            .child(
+                ui::checkbox(
+                    || t!("changes.stash.includeUntracked"),
+                    move || self.draft().include_untracked,
+                    move |checked| self.edit_draft(|draft| draft.include_untracked = checked),
+                )
+                .disabled(self.busy),
+            )
+            .child(dynamic(move || self.error.get().map(ui::dialog_error)))
+            .child(
+                ui::dialog_actions()
+                    .child(ui::dialog_cancel().disabled(self.busy).on_press(close))
                     .child(
-                        text(|| t!("changes.stash.saveDescription"))
-                            .app_class("text-[12px] text-muted-foreground"),
-                    )
-                    .child(
-                        ui::dialog_input()
-                            .label(|| t!("changes.stash.messagePlaceholder"))
-                            .placeholder(|| t!("changes.stash.messagePlaceholder"))
-                            .value(move || self.draft().message)
-                            .readonly(self.busy)
-                            .on_change(move |message: &str| {
-                                self.edit_draft(|draft| draft.message = message.to_owned())
-                            })
-                            .on_submit(move |message: &str| {
-                                self.edit_draft(|draft| draft.message = message.to_owned());
-                                self.save(submit.clone());
-                            }),
-                    )
-                    .child(
-                        ui::checkbox(
-                            || t!("changes.stash.includeUntracked"),
-                            move || self.draft().include_untracked,
-                            move |checked| {
-                                self.edit_draft(|draft| draft.include_untracked = checked)
-                            },
-                        )
-                        .disabled(self.busy),
-                    )
-                    .child(dynamic(move || self.error.get().map(ui::dialog_error)))
-                    .child(
-                        ui::dialog_actions()
-                            .child(
-                                ui::dialog_secondary()
-                                    .child(text(|| t!("common.cancel")))
-                                    .disabled(self.busy)
-                                    .on_press(close),
-                            )
-                            .child(
-                                ui::dialog_primary()
-                                    .child(text(|| t!("changes.stash.saveButton")))
-                                    .disabled(self.busy)
-                                    .on_press(move || self.save(on_change.clone())),
-                            ),
+                        ui::dialog_primary()
+                            .child(text(|| t!("changes.stash.saveButton")))
+                            .disabled(self.busy)
+                            .on_press(move || self.save(on_change.clone())),
                     ),
-                460.0,
-            ))
+            )
+        })
     }
 
     fn confirm_action(

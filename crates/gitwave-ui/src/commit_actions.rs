@@ -169,17 +169,15 @@ impl CommitActions {
             }))
             .child(dynamic(move || {
                 self.explanation.active().then(|| {
-                    crate::ui::dialog()
-                        .label(|| t!("commits.header.explainTitle"))
-                        .on_cancel(move || self.explanation.close())
-                        .child(ui::dialog_body(
-                            view()
-                                .p_4()
-                                .gap_3()
-                                .child(crate::ui::dialog_heading(|| t!("commits.header.explainTitle"), move || self.explanation.close()))
-                                .child(self.explanation.panel()),
-                            620.0,
-                        ))
+                    crate::ui::titled_dialog(
+                        || t!("commits.header.explainTitle"),
+                        move || self.explanation.close(),
+                        620.0,
+                        |body| {
+                            body
+                                .child(self.explanation.panel())
+                        },
+                    )
                 })
             }))
     }

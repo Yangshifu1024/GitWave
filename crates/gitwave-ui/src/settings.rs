@@ -786,21 +786,8 @@ impl Settings {
         self.error.set(None);
         self.busy.set(true);
         let json = serde_json::Value::from(value.as_str()).to_string();
-        crate::ui::spawn_for(self.owner, async move {
-            let result = blocking(move || {
-                context
-                    .app_settings
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .set(preference.key(), &json)
-            })
-            .await;
-            self.busy.set(false);
-            match result {
-                Ok(Ok(())) => self.preferences.set(preference, value),
-                Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
-                Err(error) => self.error.set(Some(error.to_string().into())),
-            }
+        self.save_app_setting(context, preference.key(), json, move || {
+            self.preferences.set(preference, value);
         });
     }
 
@@ -963,22 +950,7 @@ impl Settings {
         self.busy.set(true);
         self.error.set(None);
         let json = serde_json::Value::from(language.as_ref()).to_string();
-        crate::ui::spawn_for(self.owner, async move {
-            let result = blocking(move || {
-                context
-                    .app_settings
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .set(key, &json)
-            })
-            .await;
-            self.busy.set(false);
-            match result {
-                Ok(Ok(())) => applied(language),
-                Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
-                Err(error) => self.error.set(Some(error.to_string().into())),
-            }
-        });
+        self.save_app_setting(context, key, json, move || applied(language));
     }
 
     fn refresh_controls(self) -> impl IntoElement {
@@ -1036,21 +1008,8 @@ impl Settings {
         }
         self.busy.set(true);
         self.error.set(None);
-        crate::ui::spawn_for(self.owner, async move {
-            let result = blocking(move || {
-                context
-                    .app_settings
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .set(AUTO_UPDATE_KEY, if enabled { "true" } else { "false" })
-            })
-            .await;
-            self.busy.set(false);
-            match result {
-                Ok(Ok(())) => self.auto_update.set(Some(enabled)),
-                Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
-                Err(error) => self.error.set(Some(error.to_string().into())),
-            }
+        self.save_app_setting(context, AUTO_UPDATE_KEY, enabled.to_string(), move || {
+            self.auto_update.set(Some(enabled));
         });
     }
 
@@ -1069,18 +1028,13 @@ impl Settings {
         };
         self.busy.set(true);
         self.error.set(None);
-        crate::ui::spawn_for(self.owner, async move {
-            let result = blocking(move || auto_refresh::save(&context, preference)).await;
-            self.busy.set(false);
-            match result {
-                Ok(Ok(())) => {
-                    self.set_refresh(preference);
-                    self.notice.set(t!("settings.refreshSaved").into());
-                }
-                Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
-                Err(error) => self.error.set(Some(error.to_string().into())),
-            }
-        });
+        self.run_save(
+            move || auto_refresh::save(&context, preference),
+            move |()| {
+                self.set_refresh(preference);
+                self.notice.set(t!("settings.refreshSaved").into());
+            },
+        );
     }
 
     fn save_shortcuts(self) {
@@ -1101,25 +1055,10 @@ impl Settings {
         let json = serde_json::Value::from(keys.to_vec()).to_string();
         self.busy.set(true);
         self.error.set(None);
-        crate::ui::spawn_for(self.owner, async move {
-            let result = blocking(move || {
-                context
-                    .app_settings
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .set(SHORTCUTS_KEY, &json)
-            })
-            .await;
-            self.busy.set(false);
-            match result {
-                Ok(Ok(())) => {
-                    self.shortcuts.set(keys.clone());
-                    self.shortcut_draft.set(keys);
-                    self.notice.set(t!("settings.shortcuts.saved").into());
-                }
-                Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
-                Err(error) => self.error.set(Some(error.to_string().into())),
-            }
+        self.save_app_setting(context, SHORTCUTS_KEY, json, move || {
+            self.shortcuts.set(keys.clone());
+            self.shortcut_draft.set(keys);
+            self.notice.set(t!("settings.shortcuts.saved").into());
         });
     }
 
@@ -1133,24 +1072,9 @@ impl Settings {
         self.busy.set(true);
         self.error.set(None);
         let json = serde_json::Value::from(value.as_ref()).to_string();
-        crate::ui::spawn_for(self.owner, async move {
-            let result = blocking(move || {
-                context
-                    .app_settings
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .set(APPEARANCE_KEY, &json)
-            })
-            .await;
-            self.busy.set(false);
-            match result {
-                Ok(Ok(())) => {
-                    set_color_scheme(appearance(&value));
-                    self.appearance.set(Some(value));
-                }
-                Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
-                Err(error) => self.error.set(Some(error.to_string().into())),
-            }
+        self.save_app_setting(context, APPEARANCE_KEY, json, move || {
+            set_color_scheme(appearance(&value));
+            self.appearance.set(Some(value));
         });
     }
 
@@ -1164,14 +1088,44 @@ impl Settings {
         }
         self.busy.set(true);
         self.error.set(None);
+        self.run_save(
+            move || set_proxy_settings(&context, draft),
+            move |settings| {
+                self.draft.set(Some(settings));
+                self.notice.set(t!("settings.network.saved").into());
+            },
+        );
+    }
+
+    fn save_app_setting(
+        self,
+        context: AppContext,
+        key: &'static str,
+        json: String,
+        saved: impl FnOnce() + 'static,
+    ) {
+        self.run_save(
+            move || {
+                context
+                    .app_settings
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .set(key, &json)
+            },
+            move |()| saved(),
+        );
+    }
+
+    fn run_save<T: Send + 'static>(
+        self,
+        write: impl FnOnce() -> Result<T, AppError> + Send + 'static,
+        saved: impl FnOnce(T) + 'static,
+    ) {
         crate::ui::spawn_for(self.owner, async move {
-            let result = blocking(move || set_proxy_settings(&context, draft)).await;
+            let result = blocking(write).await;
             self.busy.set(false);
             match result {
-                Ok(Ok(settings)) => {
-                    self.draft.set(Some(settings));
-                    self.notice.set(t!("settings.network.saved").into());
-                }
+                Ok(Ok(value)) => saved(value),
                 Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
                 Err(error) => self.error.set(Some(error.to_string().into())),
             }
