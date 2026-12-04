@@ -45,7 +45,20 @@ jobs:
             libxkbcommon-x11-dev libzstd-dev
       - name: Clippy
         id: clippy
-        run: cargo clippy --workspace --locked --all-targets -- -D warnings
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/gitwave-clippy.log"
+          if cargo clippy --workspace --locked --all-targets --color never -- -D warnings 2>&1 | tee "$log"; then
+            exit 0
+          else
+            result=$?
+          fi
+          while IFS= read -r diagnostic; do
+            diagnostic=${diagnostic%$'\r'}
+            diagnostic=${diagnostic:0:480}
+            printf '::error title=Clippy diagnostic::%s\n' "${diagnostic//%/%25}"
+          done < <(sed -nE '/^error(\[[^]]+\])?:|: (fatal )?error( (C|D|LNK)[0-9]+)?:/p' "$log" | sed -n '1,10p')
+          exit "$result"
       - name: Rust tests
         id: rust_tests
         shell: bash
