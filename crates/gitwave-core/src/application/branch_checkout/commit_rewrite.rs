@@ -120,6 +120,16 @@ pub(super) struct RefUpdate {
 }
 
 impl CommitRewritePlan {
+    /// The branch (if attached) and commit this operation will apply to.
+    pub fn destination(&self) -> (Option<&str>, Oid) {
+        let branch = self
+            .head
+            .branch_chain
+            .first()
+            .and_then(|reference| reference.strip_prefix("refs/heads/"));
+        (branch, self.head.tip)
+    }
+
     fn open_checked(&self, ctx: &AppContext) -> Result<Repository> {
         if selected_repo_path(ctx, &self.workspace, &self.repo_id)? != self.path {
             return Err(self.rewrite.changed());

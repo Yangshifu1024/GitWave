@@ -115,13 +115,13 @@ pub fn lfs_install(repo: &Repository) -> Result<String> {
 
 /// Installed = this repo's local config wires the LFS filters.
 pub fn lfs_installed(repo: &Repository) -> Result<bool> {
-    let workdir = repo.workdir().ok_or_else(|| {
+    repo.workdir().ok_or_else(|| {
         AppError::protocol(
             codes::git::BARE_REPO,
             "bare repository has no working directory",
         )
     })?;
-    let config_path = workdir.join(".git").join("config");
+    let config_path = repo.commondir().join("config");
     if !config_path.exists() {
         return Ok(false);
     }

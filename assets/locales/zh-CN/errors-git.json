@@ -42,6 +42,7 @@
       "rebase_no_new_head": "变基结束但没有产生新 HEAD",
       "commit_message_empty": "提交信息不能为空",
       "nothing_to_commit": "没有可提交的内容",
+      "commit_target_changed": "分支或已暂存的改动发生了变化。请检查刷新后的改动再提交。",
       "path_escapes_worktree": "路径越出了工作区：{{path}}",
       "discard_conflicted": "存在冲突，请先解决再丢弃：{{path}}",
       "invalid_ignore_pattern": "忽略规则无效",

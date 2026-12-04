@@ -5,11 +5,14 @@
       "addKey": "添加 SSH 密钥",
       "cancel": "取消",
       "add": "添加",
-      "close": "关闭"
+      "close": "关闭",
+      "unload": "卸载"
     },
     "add": {
       "keyPath": "密钥路径",
-      "hint": "将私钥（不带 .pub 后缀）添加到 ssh-agent。带 passphrase 的密钥无法在此输入，请先在终端执行 ssh-add，或改用无 passphrase 的密钥。"
+      "hint": "将私钥（不带 .pub 后缀）添加到 ssh-agent。带 passphrase 的密钥无法在此输入，请先在终端执行 ssh-add，或改用无 passphrase 的密钥。",
+      "chooseKey": "选择 SSH 私钥",
+      "invalidPath": "所选文件路径不是有效的 Unicode"
     },
     "test": {
       "host": "主机",

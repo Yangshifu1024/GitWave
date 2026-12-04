@@ -14,6 +14,8 @@ pub struct DiffPreview {
     /// True when the selected literal path was deleted from the worktree.
     #[serde(skip)]
     pub selected_worktree_deleted: bool,
+    #[serde(skip)]
+    pub selected_worktree_stamp: Option<(std::time::SystemTime, u64)>,
 }
 
 fn err(e: git2::Error) -> AppError {
@@ -40,6 +42,7 @@ fn collect(
     let mut truncated = false;
     let mut too_large = false;
     let mut selected_worktree_deleted = false;
+    let mut selected_worktree_stamp = None;
     let byte_limit = if expanded {
         8 * 1024 * 1024
     } else {
@@ -68,13 +71,15 @@ fn collect(
         if only_path.is_some() {
             selected_worktree_deleted =
                 staged == Some(false) && delta.status() == git2::Delta::Deleted;
-            let work_size = if staged == Some(false) {
+            let worktree_metadata = if staged == Some(false) {
                 repo.workdir()
                     .and_then(|wd| std::fs::symlink_metadata(wd.join(path)).ok())
-                    .map_or(0, |m| m.len())
             } else {
-                0
+                None
             };
+            let work_size = worktree_metadata.as_ref().map_or(0, std::fs::Metadata::len);
+            selected_worktree_stamp = worktree_metadata
+                .and_then(|metadata| metadata.modified().ok().map(|time| (time, metadata.len())));
             // Tree deltas may not populate sizes until their blobs are inspected.
             let blob_size = [delta.old_file().id(), delta.new_file().id()]
                 .iter()
@@ -149,27 +154,8 @@ fn collect(
         truncated,
         too_large,
         selected_worktree_deleted,
+        selected_worktree_stamp,
     })
-}
-
-/// Compare arbitrary commit trees without constructing patches for the file list.
-pub fn compare(
-    repo: &Repository,
-    base: Oid,
-    tip: Oid,
-    path: Option<&str>,
-    expanded: bool,
-) -> Result<DiffPreview> {
-    let mut opts = DiffOptions::new();
-    opts.disable_pathspec_match(true);
-    if let Some(path) = path {
-        reject_escaping_syntax(path)?;
-        opts.pathspec(path);
-    }
-    let base = repo.find_commit(base)?.tree()?;
-    let tip = repo.find_commit(tip)?.tree()?;
-    let diff = repo.diff_tree_to_tree(Some(&base), Some(&tip), Some(&mut opts))?;
-    collect(repo, &diff, None, false, path, expanded)
 }
 
 /// `path == None` returns metadata only; content always requires one literal path.
@@ -222,6 +208,7 @@ pub fn preview(
         truncated: false,
         too_large: false,
         selected_worktree_deleted: false,
+        selected_worktree_stamp: None,
     };
     if staged != Some(false) {
         let tree = match repo.head() {
@@ -243,6 +230,7 @@ pub fn preview(
         result.truncated |= other.truncated;
         result.too_large |= other.too_large;
         result.selected_worktree_deleted = other.selected_worktree_deleted;
+        result.selected_worktree_stamp = other.selected_worktree_stamp;
     }
     Ok(result)
 }
@@ -251,25 +239,31 @@ pub fn preview(
 mod tests {
     use super::*;
     use crate::infrastructure::git::test_helpers::build_linear_repo;
+
     #[test]
-    fn compares_divergent_trees_in_order_and_only_loads_the_chosen_file() {
-        let (dir, repo) = crate::infrastructure::git::test_helpers::build_merge_repo();
-        let commit = repo.head().unwrap().peel_to_commit().unwrap();
-        let (main, feature) = (commit.parent_id(0).unwrap(), commit.parent_id(1).unwrap());
-        let summary = compare(&repo, main, feature, None, false).unwrap();
-        assert_eq!(summary.diff.files.len(), 2);
-        assert!(summary.diff.files.iter().all(|file| file.hunks.is_empty()));
-        for (base, tip, kind) in [
-            (main, feature, DiffLineKind::Added),
-            (feature, main, DiffLineKind::Removed),
-        ] {
-            let data = compare(&repo, base, tip, Some("b.txt"), false).unwrap();
-            assert_eq!(data.diff.files.len(), 1);
-            let line = &data.diff.files[0].hunks[0].lines[0];
-            assert_eq!(line.kind, kind);
-            assert_eq!(line.content, "b2");
-        }
-        drop(commit);
+    fn stash_preview_lists_untracked_files_and_loads_only_the_selected_path() {
+        let (dir, mut repo) = build_linear_repo(1);
+        std::fs::write(dir.join("file0.txt"), "tracked edit\n").unwrap();
+        std::fs::write(dir.join("new[1].txt"), "untracked content\n").unwrap();
+        std::fs::write(dir.join("new1.txt"), "different file\n").unwrap();
+        let stash = super::super::stash::save_stash(&mut repo, Some("preview"), true).unwrap();
+
+        let list = preview(&repo, None, None, None, Some(&stash), false).unwrap();
+        assert_eq!(list.diff.files.len(), 3);
+        assert!(list.diff.files.iter().all(|file| file.hunks.is_empty()));
+        assert!(list
+            .diff
+            .files
+            .iter()
+            .any(|file| { file.path == "new[1].txt" && file.untracked == Some(true) }));
+
+        let patch = preview(&repo, Some("new[1].txt"), None, None, Some(&stash), false).unwrap();
+        assert_eq!(patch.diff.files.len(), 1);
+        let file = &patch.diff.files[0];
+        assert_eq!(file.path, "new[1].txt");
+        assert_eq!(file.untracked, Some(true));
+        assert_eq!(file.hunks[0].lines[0].kind, DiffLineKind::Added);
+        assert_eq!(file.hunks[0].lines[0].content, "untracked content");
         drop(repo);
         std::fs::remove_dir_all(dir).unwrap();
     }

@@ -44,20 +44,40 @@ jobs:
             libfontconfig-dev libssl-dev libvulkan-dev libwayland-dev libx11-xcb-dev \
             libxkbcommon-x11-dev libzstd-dev
       - name: Clippy
+        id: clippy
         run: cargo clippy --workspace --locked --all-targets -- -D warnings
       - name: Rust tests
+        id: rust_tests
+        shell: bash
         env:
           NO_PROXY: 127.0.0.1
-        run: cargo test --workspace --locked
+        run: |
+          log="$RUNNER_TEMP/gitwave-rust-tests.log"
+          if ! cargo test --workspace --locked 2>&1 | tee "$log"; then
+            sed -nE 's/^test ([[:alnum:]_:]+) \.\.\. FAILED[[:space:]]*$/::error title=Failed Rust test::\1/p' "$log"
+            exit 1
+          fi
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Check translations
+        id: translations
         run: python assets/locales/check.py
       - name: Verify libgit2 HTTPS support
+        id: libgit2_https
         shell: bash
         run: |
           cargo tree --locked -e features -p gitwave-core > git-features.txt
           grep -Fq 'git2 feature "https"' git-features.txt
-          find target -path '*/out/include/git2_features.h' -exec grep -l '^#define GIT_HTTPS 1$' {} + > git-https-headers.txt
+          find target -path '*/out/include/git2_features.h' -exec grep -lE '^#define GIT_HTTPS 1[[:space:]]*$' {} + > git-https-headers.txt
           test -s git-https-headers.txt
+      - name: Annotate failed validation stages
+        if: failure()
+        shell: bash
+        env:
+          CLIPPY_RESULT: ${{ steps.clippy.outcome }}
+          TEST_RESULT: ${{ steps.rust_tests.outcome }}
+          TRANSLATIONS_RESULT: ${{ steps.translations.outcome }}
+          HTTPS_RESULT: ${{ steps.libgit2_https.outcome }}
+        run: |
+          echo "::error title=Workspace validation::Clippy=$CLIPPY_RESULT, Rust tests=$TEST_RESULT, translations=$TRANSLATIONS_RESULT, libgit2 HTTPS=$HTTPS_RESULT"

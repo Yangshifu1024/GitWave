@@ -4,6 +4,7 @@
 //! table schema.
 
 pub mod app_settings_repo;
+pub mod desktop_files;
 pub mod migrations;
 pub mod sqlite;
 pub mod workspace_repo;

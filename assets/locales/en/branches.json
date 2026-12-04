@@ -28,6 +28,7 @@
       "current": "current"
     },
     "checkout": {
+      "localChangesNeedAttention": "Review local changes before switching branches.",
       "stashMessage": "switch to {{name}}",
       "success": "Checked out {{name}}",
       "createdFromRemote": "Created and switched to {{name}} (tracking {{remote}})",
@@ -54,7 +55,8 @@
       "description": "Creates a local branch at this tip; the current branch stays checked out.",
       "placeholder": "feature/my-branch",
       "create": "Create",
-      "created": "Created branch {{name}} from {{base}}"
+      "created": "Created branch {{name}} from {{base}}",
+      "name": "Branch name"
     },
     "deleteDialog": {
       "title": "Delete Branch",
@@ -87,6 +89,7 @@
       "title": "Tracking — {{name}}",
       "description": "Current upstream: {{upstream}}. Pick the remote branch this branch should track.",
       "none": "No upstream",
+      "keep": "Keep {{name}}",
       "confirm": "Set tracking",
       "done": "{{name}} now tracks {{upstream}}",
       "cleared": "Upstream cleared for {{name}}",
@@ -119,6 +122,10 @@
     },
     "irebase": {
       "title": "Interactive rebase onto {{name}}",
+      "noLocalCommits": "There are no local commits to replay onto this branch.",
+      "completed": "Rebase complete",
+      "stopped": "Rebase stopped: {{files}}",
+      "pausedInChanges": "Rebase paused for editing. Use Continue rebase in Changes when ready.",
       "start": "Start rebase",
       "hint": "Drag to reorder. Actions: pick / reword / edit / squash / fixup / drop. Does not auto-push.",
       "loading": "Loading commits…",
@@ -137,7 +144,10 @@
       "continued": "Continued interactive rebase ({{kind}})",
       "pauseCleared": "Aborted interactive rebase — branch restored to its pre-rebase tip",
       "dirtyWarning_one": "Working copy has {{count}} uncommitted file — commit or stash before rebasing",
-      "dirtyWarning_other": "Working copy has {{count}} uncommitted files — commit or stash before rebasing"
+      "dirtyWarning_other": "Working copy has {{count}} uncommitted files — commit or stash before rebasing",
+      "orderHint": "Commits replay in the order shown. Starting the rebase can rewrite this branch’s history.",
+      "moveEarlier": "Move earlier",
+      "moveLater": "Move later"
     },
     "graph": {
       "selectWorkspaceTitle": "Select a workspace",
@@ -147,6 +157,7 @@
       "loading": "Loading history...",
       "empty": "No commits yet",
       "loadingOlder": "Loading older commits…",
+      "loadOlder": "Load more commits",
       "endOfHistory": "End of history · {{total}} commits",
       "snapshotLimited": "History is limited to the newest {{total}} commits. Older commits are outside this search.",
       "endOfSnapshot": "End of loaded range · {{total}} commits",

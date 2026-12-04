@@ -1,5 +1,6 @@
 //! Local prompt preparation and single-use preview handles.
 use super::*;
+use crate::application::ai_settings::{get_global_settings, GlobalAiSettings};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -86,6 +87,7 @@ fn scope(
     ws: &Workspace,
     task: &AiTask,
     language: &Option<String>,
+    providers: &GlobalAiSettings,
 ) -> Result<u64> {
     let target = repository(task, ws)?;
     let mut hasher = DefaultHasher::new();
@@ -96,6 +98,8 @@ fn scope(
         &ws.last_active_repo_id,
         task,
         language,
+        providers,
+        offline(ws, target),
     )
         .hash(&mut hasher);
     // Branch-scoped previews survive edits on that branch. Switching to a
@@ -160,7 +164,8 @@ pub fn preview(
     {
         return Err(expired());
     }
-    let binding = scope(ctx, &ws, task, &language)?;
+    let providers = get_global_settings(ctx)?;
+    let binding = scope(ctx, &ws, task, &language, &providers)?;
     let prompt = prepare(ctx, ws, task, language)?;
     let mut store = ctx
         .previews
@@ -192,20 +197,32 @@ pub(super) async fn direct(
     language: Option<String>,
 ) -> Result<AiGenerateOutcome> {
     let ws = get_workspace(ctx, workspace_id.to_owned())?;
-    let chain = chain(&ws, task)?;
+    let providers = get_global_settings(ctx)?;
+    let chain = chain(ctx, &ws, task, &providers)?;
     let prompt = prepare(ctx, ws, task, language)?;
     generate_with_failover(chain, prompt).await
 }
 
-fn chain(ws: &Workspace, task: &AiTask) -> Result<Vec<ResolvedAiProvider>> {
-    let mut settings = ws.settings.clone();
-    settings.ai_offline |= repository(task, ws)?
-        .settings_override
-        .as_ref()
-        .is_some_and(|r| r.ai_offline);
-    resolve_ai_chain(&settings, &|provider| {
-        crate::infrastructure::ai::get_api_key(&ws.id, provider)
-    })
+fn offline(ws: &Workspace, repo: &RepoRef) -> bool {
+    ws.settings.ai_offline
+        || repo
+            .settings_override
+            .as_ref()
+            .is_some_and(|rules| rules.ai_offline)
+}
+
+fn chain(
+    ctx: &AppContext,
+    ws: &Workspace,
+    task: &AiTask,
+    providers: &GlobalAiSettings,
+) -> Result<Vec<ResolvedAiProvider>> {
+    let mut settings = WorkspaceSettings {
+        ai_offline: offline(ws, repository(task, ws)?),
+        ..Default::default()
+    };
+    providers.apply_to(&mut settings);
+    resolve_ai_chain(&settings, &|provider| providers.key(ctx, provider))
 }
 
 pub async fn send_preview(
@@ -223,10 +240,11 @@ pub async fn send_preview(
         .remove(&id)
         .ok_or_else(expired)?;
     let ws = get_workspace(ctx, workspace_id.to_owned())?;
-    if scope(ctx, &ws, task, &language)? != binding {
+    let providers = get_global_settings(ctx)?;
+    if scope(ctx, &ws, task, &language, &providers)? != binding {
         return Err(expired());
     }
-    let outcome = generate_with_failover(chain(&ws, task)?, prompt).await?;
+    let outcome = generate_with_failover(chain(ctx, &ws, task, &providers)?, prompt).await?;
     Ok(match task {
         AiTask::Pr { .. } => AiReply::Pr(pr_description(outcome)),
         AiTask::Palette { .. } => AiReply::Intent(parse_palette_intent(&outcome.text)?),
@@ -258,10 +276,7 @@ mod offline_tests {
             name: "Test".into(),
             last_active_repo_id: Some("active".into()),
             repos: vec![repo("active", false), repo("restricted", true)],
-            settings: WorkspaceSettings {
-                ai_provider: Some("ollama".into()),
-                ..Default::default()
-            },
+            settings: WorkspaceSettings::default(),
             created_at: 0,
             updated_at: 0,
         };
@@ -272,14 +287,19 @@ mod offline_tests {
             path: "conflict.txt".into(),
             repo_id: Some("restricted".into()),
         };
-        assert!(!chain(&ws, &AiTask::Health).unwrap()[0].offline);
-        assert!(chain(&ws, &explicit).unwrap()[0].offline);
-        assert!(chain(&ws, &conflict).unwrap()[0].offline);
+        let ctx = crate::application::use_cases::tests::fresh_ctx();
+        let mut providers = GlobalAiSettings::default();
+        providers.ai_provider = Some("ollama".into());
+        assert!(!chain(&ctx, &ws, &AiTask::Health, &providers).unwrap()[0].offline);
+        assert!(chain(&ctx, &ws, &explicit, &providers).unwrap()[0].offline);
+        assert!(chain(&ctx, &ws, &conflict, &providers).unwrap()[0].offline);
         ws.settings.ai_offline = true;
-        assert!(chain(&ws, &AiTask::Health).unwrap()[0].offline);
-        ws.settings.ai_base_url = Some("https://remote.example".into());
+        assert!(chain(&ctx, &ws, &AiTask::Health, &providers).unwrap()[0].offline);
+        providers.ai_base_url = Some("https://remote.example".into());
         assert_eq!(
-            chain(&ws, &AiTask::Health).unwrap_err().code(),
+            chain(&ctx, &ws, &AiTask::Health, &providers)
+                .unwrap_err()
+                .code(),
             codes::usecases::AI_OFFLINE_MODE
         );
     }

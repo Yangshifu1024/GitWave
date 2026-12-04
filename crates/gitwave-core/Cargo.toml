@@ -2,6 +2,7 @@
 name = "gitwave-core"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license = "MIT"
 publish = false
 
@@ -9,6 +10,10 @@ publish = false
 workspace = true
 
 [dependencies]
+anyhow = "1"
+chrono = "0.4"
+image.workspace = true
+resvg.workspace = true
 serde.workspace = true
 serde_json = "1"
 regex = "1"
@@ -52,9 +57,8 @@ keyring = { version = "3", default-features = false }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls", "system-proxy"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
-# System proxy probe (F013). Version range matches hyper-util's optional dep
-# so the graph resolves a single shared build.
+windows-sys = { version = "0.101", features = ["Win32_Storage_FileSystem"] }
+# Read system proxy settings from the Windows registry.
 windows-registry = "0.101"
 # Native credential store (Credential Manager) for this target only.
 keyring = { version = "3", default-features = false, features = ["windows-native"] }

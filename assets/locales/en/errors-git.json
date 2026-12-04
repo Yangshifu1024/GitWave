@@ -42,6 +42,7 @@
       "rebase_no_new_head": "Rebase finished without a new HEAD",
       "commit_message_empty": "Commit message cannot be empty",
       "nothing_to_commit": "Nothing to commit",
+      "commit_target_changed": "The branch or staged changes changed. Review the refreshed changes before committing.",
       "path_escapes_worktree": "Path escapes the worktree: {{path}}",
       "discard_conflicted": "Resolve conflicts before discarding: {{path}}",
       "invalid_ignore_pattern": "Invalid ignore pattern",

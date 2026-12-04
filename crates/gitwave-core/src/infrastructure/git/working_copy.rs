@@ -478,7 +478,40 @@ pub fn amend_commit_at(
     branch: &str,
     head_oid: &str,
 ) -> Result<String> {
-    amend_commit_inner(repo, message, Some((branch, head_oid)))
+    amend_commit_inner(
+        repo,
+        message,
+        Some(AmendExpectation::Head(branch, head_oid)),
+    )
+}
+
+/// Amend only the commit and staged contents the user reviewed.
+pub fn amend_reviewed(
+    repo: &Repository,
+    message: &str,
+    branch: &str,
+    head_oid: &str,
+    expected: &CommitTarget,
+) -> Result<String> {
+    amend_commit_inner(
+        repo,
+        message,
+        Some(AmendExpectation::Reviewed {
+            branch,
+            head_oid,
+            expected,
+        }),
+    )
+}
+
+#[derive(Clone, Copy)]
+enum AmendExpectation<'a> {
+    Head(&'a str, &'a str),
+    Reviewed {
+        branch: &'a str,
+        head_oid: &'a str,
+        expected: &'a CommitTarget,
+    },
 }
 
 fn amend_target_changed() -> AppError {
@@ -524,7 +557,7 @@ impl Drop for IndexLock {
 fn amend_commit_inner(
     repo: &Repository,
     message: &str,
-    expected: Option<(&str, &str)>,
+    expected: Option<AmendExpectation<'_>>,
 ) -> Result<String> {
     let trimmed = message.trim();
     if trimmed.is_empty() {
@@ -570,10 +603,22 @@ fn amend_commit_inner(
     }
     let branch_ref = head.name().unwrap_or("HEAD");
     let old_commit = head.peel_to_commit().map_err(map_git_err)?;
-    if expected.is_some_and(|(branch, oid)| {
-        head.shorthand().ok() != Some(branch) || old_commit.id().to_string() != oid
-    }) {
-        return Err(amend_target_changed());
+    if let Some(expected) = expected {
+        let (branch, oid) = match expected {
+            AmendExpectation::Head(branch, oid) => (branch, oid),
+            AmendExpectation::Reviewed {
+                branch, head_oid, ..
+            } => (branch, head_oid),
+        };
+        if head.shorthand().ok() != Some(branch) || old_commit.id().to_string() != oid {
+            return Err(amend_target_changed());
+        }
+        if let AmendExpectation::Reviewed { expected, .. } = expected
+            && (repo.state() != git2::RepositoryState::Clean
+                || commit_target_with_index(repo, &index)? != *expected)
+        {
+            return Err(commit_target_changed());
+        }
     }
 
     let tree_oid = index.write_tree().map_err(map_git_err)?;
@@ -954,6 +999,36 @@ mod tests {
                 .unwrap(),
             "revised"
         );
+        cleanup(&path);
+    }
+
+    #[test]
+    fn reviewed_amend_rejects_a_changed_index() {
+        let (path, repo) = build_linear_repo(2);
+        let head = repo.head().unwrap().target().unwrap();
+        let reviewed = commit_target(&repo).unwrap();
+        fs::write(path.join("staged-later.txt"), "unreviewed staged change\n").unwrap();
+        stage_paths(&repo, &["staged-later.txt".into()]).unwrap();
+
+        let error =
+            amend_reviewed(&repo, "revised", "main", &head.to_string(), &reviewed).unwrap_err();
+        assert_eq!(error.code(), codes::git::COMMIT_TARGET_CHANGED);
+        assert_eq!(repo.head().unwrap().target(), Some(head));
+        assert!(repo
+            .index()
+            .unwrap()
+            .get_path(Path::new("staged-later.txt"), 0)
+            .is_some());
+
+        let reviewed = commit_target(&repo).unwrap();
+        amend_reviewed(&repo, "revised", "main", &head.to_string(), &reviewed).unwrap();
+        let amended = repo.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(amended.message().unwrap(), "revised");
+        assert!(amended
+            .tree()
+            .unwrap()
+            .get_path(Path::new("staged-later.txt"))
+            .is_ok());
         cleanup(&path);
     }
 

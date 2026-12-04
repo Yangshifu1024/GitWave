@@ -6,7 +6,8 @@
       "repository": "Repository",
       "branch": "Branch",
       "edit": "Edit",
-      "window": "Window"
+      "window": "Window",
+      "view": "View"
     },
     "app": {
       "aboutGitWave": "About GitWave",
@@ -34,7 +35,15 @@
       "fetch": { "label": "Fetch", "text": "Fetch" },
       "lfs": { "label": "LFS", "text": "Git LFS — track large files" },
       "hooks": { "label": "Hooks", "text": "Git hooks editor" },
-      "worktreeNew": { "label": "New worktree", "text": "Create worktree" }
+      "worktreeNew": { "label": "New worktree", "text": "Create worktree" },
+      "openFolder": "Open in File Manager",
+      "openTerminal": "Open in Terminal…",
+      "openEditor": "Open in Editor…"
+    },
+    "view": {
+      "showNavigator": "Show Navigator",
+      "hideNavigator": "Hide Navigator",
+      "commandPalette": "Command Palette…"
     },
     "branch": {
       "new": { "label": "New", "text": "New branch" },

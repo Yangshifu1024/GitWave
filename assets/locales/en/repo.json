@@ -1,10 +1,23 @@
 {
   "repo": {
+    "health": {
+      "title": "Repository health · {{name}}",
+      "loading": "Collecting repository health…",
+      "refresh": "Refresh health report",
+      "summary": "Local branches {{branches}} · Tags {{tags}} · Changed files {{dirty}}",
+      "unpushed": "Commits ahead of upstream {{count}}",
+      "noUpstream": "Current branch has no upstream",
+      "operations": "Git operations in progress",
+      "stale": "Branches inactive for more than 30 days",
+      "largeFiles": "Files of 1 MiB or larger",
+      "none": "None"
+    },
     "gitignore": {
       "title": "Edit .gitignore",
       "description": "One pattern per line, relative to the repository root.",
       "saving": "Saving…",
-      "saved": ".gitignore saved"
+      "saved": ".gitignore saved",
+      "rules": ".gitignore rules"
     },
     "hooks": {
       "title": "Git hooks",
@@ -15,9 +28,12 @@
       "insertSampleTitle": "Insert a starter script (pre-commit only)",
       "selectHint": "Select a hook on the left to edit it.",
       "saved": "Hook {{name}} saved",
-      "actualPath": "Editing: {{path}}"
+      "actualPath": "Editing: {{path}}",
+      "script": "Hook script",
+      "reload": "Reload"
     },
     "lfs": {
+      "unavailable": "Git LFS is unavailable on this computer",
       "title": "Git LFS",
       "description": "Track large files with Git LFS. Patterns are stored in .gitattributes.",
       "notFoundBefore": "was not found on PATH. Install Git LFS (",
@@ -30,13 +46,26 @@
       "noPatterns": "No LFS patterns tracked yet.",
       "patternPlaceholder": "Pattern, e.g. *.psd or assets/**",
       "patternRequired": "Enter a pattern first",
-      "track": "Track"
+      "track": "Track",
+      "patternLabel": "Git LFS pattern"
     },
     "worktrees": {
       "title": "Worktrees",
       "empty": "No worktrees",
+      "select": "Select a worktree",
+      "path": "Worktree path",
+      "pathPlaceholder": "Absolute worktree path",
+      "chooseParent": "Choose the parent folder for the worktree",
+      "branchSource": "Branch source",
+      "existingBranch": "Check out an existing branch",
+      "newBranch": "Create a new branch",
+      "start": "Starting revision",
+      "startPlaceholder": "Starting revision (defaults to HEAD)",
+      "removeConfirm": "Remove {{path}} and its files?",
       "main": "main",
       "switchTitle": "Switch: add path to Workspace and activate",
+      "switch": "Switch to worktree",
+      "invalidPath": "Could not read the selected folder path",
       "removeTitle": "Remove worktree"
     },
     "tags": {
@@ -93,6 +122,27 @@
       "selectFile": "Select a file to view blame",
       "loading": "Loading blame…",
       "empty": "No blame information available"
+    },
+    "setup": {
+      "cancelClone": "Cancel clone",
+      "replaceDestination": "Replace destination",
+      "replaceDescription": "The destination contains files. Clone here and save the previous files for recovery?",
+      "rememberCredentials": "Remember with the Git credential helper",
+      "initializing": "Initializing repository…",
+      "cloneStopping": "Clone timed out. Waiting for Git to stop…",
+      "cancelingClone": "Canceling clone…",
+      "signIn": "Sign in to {{origin}}.",
+      "url": "Repository URL",
+      "destination": "Destination folder",
+      "chooseDestination": "Path to the repository folder",
+      "retryClone": "Retry Clone",
+      "cancelAuthentication": "Cancel Authentication",
+      "localDirectories": "Add Local Repositories",
+      "directory": "Repository directory",
+      "addToList": "Add to List",
+      "upstream": "Configured upstream or current branch",
+      "credentialUser": "Username",
+      "credentialSecret": "Password or token"
     }
   }
 }

@@ -49,8 +49,11 @@ pub const AI_FAILOVER_PROVIDER_UNSUPPORTED: &str = "usecases.ai.failover_provide
 
 pub const AI_PREVIEW_EXPIRED: &str = "usecases.ai.preview_expired";
 
-/// Workspace 未配置 AI 提供商。
+/// 应用未配置全局 AI 提供商。
 pub const AI_PROVIDER_NOT_CONFIGURED: &str = "usecases.ai.provider_not_configured";
+
+/// 另一个实例更改了全局 AI 设置。
+pub const AI_SETTINGS_CHANGED: &str = "usecases.ai.settings_changed";
 
 /// 离线模式下云端 AI 调用被禁用。
 pub const AI_OFFLINE_MODE: &str = "usecases.ai.offline_mode";

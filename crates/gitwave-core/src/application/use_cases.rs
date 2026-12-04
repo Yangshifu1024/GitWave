@@ -140,6 +140,7 @@ pub struct AppContext {
     /// App-level global settings (`app_settings` table, F013). Own SQLite
     /// connection — see `SqliteAppSettingsRepo`.
     pub app_settings: Arc<Mutex<SqliteAppSettingsRepo>>,
+    pub(crate) ai_key_scope: &'static str,
 }
 
 impl AppContext {
@@ -152,7 +153,15 @@ impl AppContext {
             workspaces,
             previews: Default::default(),
             app_settings,
+            ai_key_scope: "global",
         }
+    }
+
+    /// Keep development credentials separate from the installed app's keys.
+    #[must_use]
+    pub fn with_preview_ai_keys(mut self) -> Self {
+        self.ai_key_scope = "global-preview";
+        self
     }
 
     /// Open a Repository for the given repo path (no caching — git2::Repository
@@ -813,7 +822,7 @@ fn ollama_probe_allowed(base_url: Option<&str>) -> bool {
 
 // ─── AI provider chain (failover) ───────────────────────────────────────────
 
-/// One resolved attempt in the AI provider chain: the workspace primary
+/// One resolved attempt in the AI provider chain: the global primary
 /// first, then its configured failover entries in order.
 ///
 /// `Debug` is hand-rolled so `api_key` never reaches logs. Deliberately
@@ -908,7 +917,7 @@ fn resolve_ai_chain(
         .ok_or_else(|| {
             AppError::protocol(
                 codes::usecases::AI_PROVIDER_NOT_CONFIGURED,
-                "AI provider not configured for this Workspace",
+                "AI provider not configured in Settings",
             )
         })?;
 
@@ -3417,6 +3426,45 @@ pub fn list_worktrees_in_repo(
     infra_list_worktrees(&repo)
 }
 
+/// Register a checkout from the selected repository, reusing an existing
+/// workspace entry when the same worktree was already added.
+pub fn register_worktree_in_repo(
+    ctx: &AppContext,
+    workspace_id: &str,
+    repo_id: &str,
+    selected: &WorktreeInfo,
+) -> Result<RepoRef> {
+    let workspace = workspace_sync_lock(workspace_id);
+    let _guard = workspace
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let changed = || {
+        AppError::version_conflict(
+            "git.worktree_target_changed",
+            "The worktree changed. Review the updated worktree list.",
+        )
+    };
+    let source = ctx.open_repo(&selected_repo_path(ctx, workspace_id, repo_id)?)?;
+    let worktree = infra_list_worktrees(&source)?
+        .into_iter()
+        .find(|tree| tree.name == selected.name && tree.path == selected.path)
+        .ok_or_else(changed)?;
+    let checkout = ctx.open_repo(&worktree.path)?;
+    if normalize_repo_path(&source.commondir().to_string_lossy())
+        != normalize_repo_path(&checkout.commondir().to_string_lossy())
+    {
+        return Err(changed());
+    }
+    let path = normalize_repo_path(&worktree.path);
+    if let Some(existing) = list_repos(ctx, workspace_id.to_owned())?
+        .into_iter()
+        .find(|repo| repo.status == RepoStatus::Active && normalize_repo_path(&repo.path) == path)
+    {
+        return Ok(existing);
+    }
+    add_local_repo(ctx, workspace_id.to_owned(), worktree.path)
+}
+
 pub fn remove_worktree_in_repo(
     ctx: &AppContext,
     workspace_id: &str,
@@ -3450,22 +3498,6 @@ pub fn selected_repo_path(ctx: &AppContext, workspace_id: &str, repo_id: &str) -
         })
 }
 
-/// Scan one first-parent page for a path in the explicitly selected repository.
-pub fn get_path_history_page(
-    ctx: &AppContext,
-    workspace_id: &str,
-    repo_id: &str,
-    start: &str,
-    path: &str,
-) -> Result<crate::infrastructure::git::path_history::Page> {
-    let root = selected_repo_path(ctx, workspace_id, repo_id)?;
-    crate::infrastructure::git::path_history::page(
-        &ctx.open_repo(&root)?,
-        git2::Oid::from_str(start)?,
-        std::path::Path::new(path),
-    )
-}
-
 pub fn get_diff_preview(
     ctx: &AppContext,
     workspace_id: &str,
@@ -3473,15 +3505,6 @@ pub fn get_diff_preview(
     request: &DiffPreviewRequest,
 ) -> Result<crate::infrastructure::git::diff_preview::DiffPreview> {
     let repo = ctx.open_repo(&selected_repo_path(ctx, workspace_id, repo_id)?)?;
-    if let Some([base, tip]) = &request.compare {
-        return crate::infrastructure::git::diff_preview::compare(
-            &repo,
-            git2::Oid::from_str(base)?,
-            git2::Oid::from_str(tip)?,
-            request.path.as_deref(),
-            request.expanded,
-        );
-    }
     crate::infrastructure::git::diff_preview::preview(
         &repo,
         request.path.as_deref(),
@@ -3494,7 +3517,6 @@ pub fn get_diff_preview(
 
 #[derive(serde::Deserialize)]
 pub struct DiffPreviewRequest {
-    pub compare: Option<[String; 2]>,
     pub path: Option<String>,
     pub staged: Option<bool>,
     pub commit_oid: Option<String>,
@@ -3551,7 +3573,7 @@ fn active_repo_path(ctx: &AppContext, workspace_id: &str) -> Result<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     mod history_remote_transport;
     mod preview_transport;
 
@@ -3994,7 +4016,7 @@ mod tests {
         assert_eq!(resolve_ai_chain(&settings, &lookup).unwrap().len(), 2);
     }
 
-    fn fresh_ctx() -> AppContext {
+    pub(in crate::application) fn fresh_ctx() -> AppContext {
         let conn = Connection::open_in_memory().expect("in-memory sqlite");
         migrations::apply(&conn).expect("migrations");
         let app_settings = SqliteAppSettingsRepo::open_in_memory().expect("in-memory app settings");
@@ -4420,21 +4442,26 @@ mod tests {
             .local_addr()
             .unwrap()
             .port();
+        let exec_path = Command::new("git").arg("--exec-path").output().unwrap();
+        assert!(exec_path.status.success(), "Git exec path unavailable");
+        let exec_path = String::from_utf8(exec_path.stdout).unwrap();
+        // Own the daemon process directly so killing it also closes the test log.
         let mut daemon = GitDaemon(
-            Command::new("git")
-                .args([
-                    "daemon",
-                    "--listen=127.0.0.1",
-                    &format!("--port={port}"),
-                    "--export-all",
-                    "--enable=receive-pack",
-                ])
-                .arg(format!("--base-path={}", destinations.path().display()))
-                .arg(destinations.path())
-                .stdout(Stdio::null())
-                .stderr(Stdio::inherit())
-                .spawn()
-                .unwrap(),
+            Command::new(
+                std::path::Path::new(exec_path.trim_end_matches(['\r', '\n'])).join("git-daemon"),
+            )
+            .args([
+                "--listen=127.0.0.1",
+                &format!("--port={port}"),
+                "--export-all",
+                "--enable=receive-pack",
+            ])
+            .arg(format!("--base-path={}", destinations.path().display()))
+            .arg(destinations.path())
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .unwrap(),
         );
         let deadline = Instant::now() + Duration::from_secs(3);
         while TcpStream::connect(("127.0.0.1", port)).is_err() {
