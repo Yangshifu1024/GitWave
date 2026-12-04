@@ -68,8 +68,8 @@ pub(crate) fn navigation_button() -> ButtonElement {
     button().app_class(
         "h-8 w-full flex-row items-center justify-start gap-2 rounded-md border border-transparent \
          px-2 text-[14px] text-chrome-secondary selected:text-foreground hover:bg-sidebar-accent \
-         selected:border-sidebar-border selected:bg-background \
-         focus-visible:border-ring",
+         selected:border-input selected:bg-background selected:hover:bg-background \
+         focus-visible:border-ring selected:focus-visible:border-ring",
     )
 }
 

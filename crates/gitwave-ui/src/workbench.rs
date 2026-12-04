@@ -2253,14 +2253,16 @@ fn repository_row(
     let destination = entry.id.clone();
     let hovered = entry.id.clone();
     context_menu()
+        .w_full()
+        .min_w(px(0.0))
         .disabled(move || state.repository_edits_busy())
         .trigger(
             view()
-                .w_full()
-                .h_full()
-                .flex_row()
-                .items_center()
-                .gap_2()
+                .app_class("h-7 w-full min-w-0 flex-row items-center gap-2 overflow-hidden \
+                    rounded-md border border-transparent px-2 group-hover:bg-sidebar-accent \
+                    group-selected:border-input group-selected:bg-background group-selected:font-medium \
+                    group-selected:group-hover:bg-background group-focus-visible:border-ring \
+                    group-selected:group-focus-visible:border-ring")
                 .style_when(
                     move || {
                         drop_target.with(|target| {
@@ -2291,14 +2293,14 @@ fn repository_row(
                         }
                         Some(RepositoryDrop {
                             id: destination.clone(),
-                            after: event.position.y.0 >= 16.0,
+                            after: event.position.y.0 >= 14.0,
                         })
                     });
                     drop_target.set(candidate);
                 })
                 .on_mouse_leave(move |_: &MouseEvent| drop_target.set(None))
                 .child(crate::chrome::icon(crate::chrome::glyph::WORKSPACE, 13.0))
-                .child(text(entry.label.clone()).truncate()),
+                .child(text(entry.label.clone()).flex_1().min_w(px(0.0)).truncate()),
         )
         .popup_class(
             "rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md",
@@ -2467,7 +2469,7 @@ fn sidebar(
             tree()
                 .accessibility_label(|| Some(nsh_core::t!("app.sidebar.repositories").into()))
                 .render_item(move |entry: &TreeEntry| repository_row(state, entry, drag, drop_target))
-                .item_class("h-8 rounded-md border border-transparent px-1.5 hover:bg-sidebar-accent focus-visible:border-ring selected:border-sidebar-border selected:bg-background")
+                .item_class("group h-8 justify-center")
                 .items(repositories)
                 .selected(move || {
                     SelectValue::from(state.active_repository.with(|repo| {
@@ -2550,6 +2552,11 @@ fn sidebar(
 }
 
 fn sidebar_tags(state: Workbench, show_changes: Signal<bool>) -> impl IntoElement {
+    let requested_tag = signal(None::<SharedString>);
+    effect(move || {
+        state.active_repository.get();
+        requested_tag.set(None);
+    });
     let count = computed(move || {
         state
             .resources
@@ -2564,20 +2571,47 @@ fn sidebar_tags(state: Workbench, show_changes: Signal<bool>) -> impl IntoElemen
         }))
         .child(
             tree()
-                .h(move || px(count.get().unwrap_or(0).min(4) as f32 * 24.0))
-                .item_class("h-6 rounded-sm hover:bg-sidebar-accent selected:bg-sidebar-selection")
-                .render_item(|entry: &TreeEntry| {
+                .accessibility_label(|| Some(t!("repo.tags.title").into()))
+                .h(move || px(count.get().unwrap_or(0).min(4) as f32 * 28.0))
+                .item_class(
+                    "h-7 justify-center overflow-hidden rounded-md border border-transparent \
+                    px-2 hover:bg-popover selected:bg-sidebar-selection \
+                    selected:hover:bg-sidebar-selection-hover focus-visible:border-ring",
+                )
+                .render_item(move |entry: &TreeEntry| {
+                    let name = entry.id.clone();
+                    let short_sha = computed(move || {
+                        state.resources.with(|resources| {
+                            resources
+                                .tags
+                                .as_ref()?
+                                .iter()
+                                .find(|tag| tag.name == name.as_ref())?
+                                .sha
+                                .get(..7)
+                                .map(|sha| format!("({sha})"))
+                        })
+                    });
                     view()
+                        .w_full()
+                        .min_w(px(0.0))
                         .flex_row()
                         .items_center()
-                        .gap_1()
+                        .gap_2()
                         .overflow_hidden()
                         .tooltip(
                             text(entry.label.clone())
                                 .app_class("rounded-md border border-border bg-popover px-2 py-1"),
                         )
-                        .child(crate::chrome::icon(crate::chrome::glyph::TAG, 11.0))
-                        .child(text(entry.label.clone()).min_w(px(0.0)).truncate())
+                        .child(crate::chrome::icon(crate::chrome::glyph::TAG, 12.0))
+                        .child(text(entry.label.clone()).flex_1().min_w(px(0.0)).truncate())
+                        .child(dynamic(move || {
+                            short_sha.get().map(|sha| {
+                                text(sha).app_class(
+                                    "shrink-0 font-mono text-[11px] text-muted-foreground",
+                                )
+                            })
+                        }))
                 })
                 .items(move || {
                     state.resources.with(|resources| {
@@ -2592,6 +2626,20 @@ fn sidebar_tags(state: Workbench, show_changes: Signal<bool>) -> impl IntoElemen
                             .collect::<Vec<_>>()
                     })
                 })
+                .selected(move || {
+                    let selected = state.selected_commit.get();
+                    let requested = requested_tag.get();
+                    SelectValue::from(state.resources.with(|resources| {
+                        let sha = selected.as_deref()?;
+                        resources
+                            .tags
+                            .as_ref()?
+                            .iter()
+                            .filter(|tag| tag.sha == sha)
+                            .min_by_key(|tag| requested.as_deref() != Some(tag.name.as_str()))
+                            .map(|tag| SharedString::from(tag.name.clone()))
+                    }))
+                })
                 .on_selected_change(move |id: &SharedString| {
                     let target = state.resources.with_untracked(|resources| {
                         resources
@@ -2603,6 +2651,7 @@ fn sidebar_tags(state: Workbench, show_changes: Signal<bool>) -> impl IntoElemen
                             .map(|tag| tag.sha.clone())
                     });
                     if let Some(sha) = target {
+                        requested_tag.set(Some(id.clone()));
                         show_changes.set(false);
                         state.locate_commit(sha);
                     }

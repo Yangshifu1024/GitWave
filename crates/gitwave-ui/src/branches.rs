@@ -596,40 +596,70 @@ pub(crate) fn panel(
     let expanded = signal(vec![SharedString::from(LOCAL)]);
     view()
         .min_h(px(0.0))
-        .child(view().flex_row().items_center().justify_between()
-            .child(crate::chrome::section_heading(|| t!("branches.title")))
-            .child(crate::chrome::title_action()
-                .accessibility_label(|| Some(t!("branches.menu.new").into()))
-                .disabled(move || state.busy.get() || state.repo.with(Option::is_none))
-                .child(text("+"))
-                .on_press(move || state.open_new())),
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(crate::chrome::section_heading(|| t!("branches.title")))
+                .child(
+                    crate::chrome::title_action()
+                        .accessibility_label(|| Some(t!("branches.menu.new").into()))
+                        .disabled(move || state.busy.get() || state.repo.with(Option::is_none))
+                        .child(text("+"))
+                        .on_press(move || state.open_new()),
+                ),
         )
-        .child(tree()
-            .accessibility_label(|| Some(t!("branches.title").into()))
-            .item_class("h-6 rounded-sm hover:bg-sidebar-accent selected:bg-sidebar-selection focus-visible:border-ring")
-            .items(move || state.entries.with(|entries| branches_tree(entries)))
-            .expanded(move || Some(expanded.get()))
-            .on_expanded_change(move |items: &Vec<SharedString>| expanded.set(items.clone()))
-            .render_item(move |entry: &TreeEntry| branch_row(state, entry, expanded, sync, rebase, actions.clone()))
-            .selected(move || SelectValue::from(state.selected.get().or_else(|| {
-                state.entries.with(|entries| entries.iter().find(|entry| entry.is_current).map(|entry| branch_id(entry).into()))
-            })))
-            .on_selected_change(move |id: &SharedString| state.locate(id, &on_locate))
-            .on_action(move |id: &SharedString| {
-                state.selected.set(Some(id.clone()));
-                state.checkout(checkout.clone());
-            })
-            .h(move || px(state.entries.with(|entries| {
-                let expanded = expanded.get();
-                [("group:local", BranchKind::Local), ("group:remotes", BranchKind::Remote)]
-                    .into_iter()
-                    .map(|(id, kind)| {
-                        let count = entries.iter().filter(|entry| entry.kind == kind).count();
-                        usize::from(count > 0) + usize::from(expanded.iter().any(|open| open.as_ref() == id)) * count
-                    })
-                    .sum::<usize>().min(9)
-            }) as f32 * 24.0))
-            .flex_shrink(1.0),
+        .child(
+            tree()
+                .app_class("-mx-2")
+                .accessibility_label(|| Some(t!("branches.title").into()))
+                .item_class(
+                    "h-6 justify-center overflow-hidden border-l-[3px] border-transparent \
+                hover:bg-popover selected:border-primary selected:bg-sidebar-selection \
+                selected:hover:bg-sidebar-selection-hover focus-visible:border-ring",
+                )
+                .items(move || state.entries.with(|entries| branches_tree(entries)))
+                .expanded(move || Some(expanded.get()))
+                .on_expanded_change(move |items: &Vec<SharedString>| expanded.set(items.clone()))
+                .render_item(move |entry: &TreeEntry| {
+                    branch_row(state, entry, expanded, sync, rebase, actions.clone())
+                })
+                .selected(move || {
+                    SelectValue::from(state.selected.get().or_else(|| {
+                        state.entries.with(|entries| {
+                            entries
+                                .iter()
+                                .find(|entry| entry.is_current)
+                                .map(|entry| branch_id(entry).into())
+                        })
+                    }))
+                })
+                .on_selected_change(move |id: &SharedString| state.locate(id, &on_locate))
+                .on_action(move |id: &SharedString| {
+                    state.selected.set(Some(id.clone()));
+                    state.checkout(checkout.clone());
+                })
+                .h(move || {
+                    px(state.entries.with(|entries| {
+                        let expanded = expanded.get();
+                        [
+                            ("group:local", BranchKind::Local),
+                            ("group:remotes", BranchKind::Remote),
+                        ]
+                        .into_iter()
+                        .map(|(id, kind)| {
+                            let count = entries.iter().filter(|entry| entry.kind == kind).count();
+                            usize::from(count > 0)
+                                + usize::from(expanded.iter().any(|open| open.as_ref() == id))
+                                    * count
+                        })
+                        .sum::<usize>()
+                        .min(9)
+                    }) as f32
+                        * 24.0)
+                })
+                .flex_shrink(1.0),
         )
         .child(rebase.dialog(on_change))
 }
@@ -657,7 +687,7 @@ fn branch_row(
         let id = entry.id.clone();
         return view()
             .app_class(
-                "h-full flex-row items-center gap-1 px-1.5 text-[10px] text-muted-foreground",
+                "h-full flex-row items-center gap-1 px-2.5 text-[10px] text-muted-foreground",
             )
             .child(dynamic(move || {
                 let glyph = if expanded.with(|groups| groups.contains(&id)) {
@@ -688,15 +718,17 @@ fn branch_row(
     let row = view()
         .flex_row()
         .w_full()
+        .h_full()
+        .min_w(px(0.0))
         .items_center()
         .gap_1()
-        .pl(px((entry.depth as f32) * 12.0))
+        .pl(px(4.0 + (entry.depth as f32) * 12.0))
         .child(crate::chrome::icon(crate::chrome::glyph::BRANCH, 11.0))
-        .child(text(entry.label.clone()).truncate().flex_1())
+        .child(text(entry.label.clone()).min_w(px(0.0)).truncate().flex_1())
         .child(dynamic(move || {
             current
                 .get()
-                .then(|| text("HEAD").app_class("pr-1.5 text-[9px] text-primary"))
+                .then(|| text("HEAD").app_class("shrink-0 pr-3 text-[9px] text-primary"))
         }));
     let menu_action =
         |label: &'static str, unavailable: Box<dyn Fn() -> bool>, action: Box<dyn Fn()>| {
@@ -712,6 +744,8 @@ fn branch_row(
         };
     let checkout = on_change.clone();
     let menu = context_menu()
+        .w_full()
+        .min_w(px(0.0))
         .trigger(row)
         .popup_class(
             "rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md",
