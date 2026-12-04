@@ -233,11 +233,20 @@ pub(crate) fn graph_width(commits: &[CommitSummary]) -> f32 {
         .map_or(0.0, |lane| lane_x(lane) + 8.0)
 }
 
-pub(crate) fn graph_row(commit: &CommitSummary, row: &RowArt, head: bool) -> Painter {
+pub(crate) fn graph_row(commit: &CommitSummary, row: &RowArt, head: bool, radix: bool) -> Painter {
     let dark = nsh_core::element::dark();
     let theme = nsh_base::theme();
-    // Use the lighter or darker theme colors so graph strokes stay visible over a selected row.
-    let lanes: &[AdaptiveColor] = if dark {
+    // Neutral needs different chart shades in each mode for contrast. The Radix
+    // chart tokens already supply a contrasting color for each mode.
+    let lanes: &[AdaptiveColor] = if radix {
+        &[
+            theme.chart_1,
+            theme.chart_2,
+            theme.chart_3,
+            theme.chart_4,
+            theme.chart_5,
+        ]
+    } else if dark {
         &[theme.chart_1, theme.muted_foreground, theme.foreground]
     } else {
         &[
@@ -252,7 +261,7 @@ pub(crate) fn graph_row(commit: &CommitSummary, row: &RowArt, head: bool) -> Pai
     let lane_color = |lane: u32| color_for_mode(lanes[lane as usize % lanes.len()]);
     let surface = color_for_mode(theme.background);
     let color = if head {
-        color_for_mode(theme.primary)
+        color_for_mode(theme.color("accent-text").unwrap_or(theme.primary))
     } else {
         lane_color(commit.lane)
     };

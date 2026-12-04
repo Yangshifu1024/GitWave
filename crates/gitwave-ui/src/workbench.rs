@@ -15,8 +15,7 @@ use gitwave_core::domain::workspace::{RepoRef, RepoStatus, Workspace};
 use gitwave_core::infrastructure::git::diff_preview::DiffPreview;
 use gitwave_core::infrastructure::persistence::WorkspaceRepository;
 use nsh_base::{
-    SelectValue, Tree, TreeApi, TreeEntry, TreeItem, button, menu, menu_item, menu_separator,
-    theme, tree,
+    SelectValue, Tree, TreeApi, TreeEntry, TreeItem, button, menu_item, menu_separator, theme, tree,
 };
 use nsh_core::element::{
     after_answer, batch, component_ref,
@@ -35,6 +34,7 @@ use crate::{
     layout::{Divider, Layout, Ratios},
     palette_actions::{self, Outcome},
     sync::{Action as SyncAction, Sync},
+    ui::theme_class,
 };
 use gitwave_core::application::use_cases::ai_preview::AiTask;
 
@@ -515,18 +515,23 @@ impl DesktopCommand {
 
 impl DesktopMenus {
     fn title_menus(self, state: Workbench, close_request: Signal<u64>) -> impl IntoElement {
+        let entry_class = theme_class(
+            "rounded-sm px-3 py-1.5 hover:bg-accent focus:bg-accent focus:text-accent-foreground disabled:opacity-40",
+            "rounded-[4px] px-3 py-1.5 hover:bg-primary hover:text-primary-foreground focus:bg-primary focus:text-primary-foreground disabled:text-muted-foreground",
+        );
         view().flex_row().items_center().children(
             MENU_GROUPS
                 .iter()
                 .copied()
                 .filter(|(title, _)| *title != "menu.menus.view")
                 .map(move |(title, entries)| {
-                    menu()
-                        .trigger(crate::chrome::title_action().child(text(move || menu_title(title))))
-                        .popup_class("min-w-[176px] rounded-(--radius) border border-border bg-popover p-1 text-popover-foreground shadow-md")
+                    crate::chrome::popup_menu()
+                        .trigger(
+                            crate::chrome::title_action().child(text(move || menu_title(title))),
+                        )
                         .children(entries.iter().map(move |&(command, _, label)| {
                             menu_item()
-                                .app_class("rounded-sm px-3 py-1.5 hover:bg-accent focus:bg-accent focus:text-accent-foreground disabled:opacity-40")
+                                .app_class(entry_class)
                                 .disabled(move || !command.enabled(state))
                                 .on_select(move || self.execute(command, state))
                                 .child(text(move || t!(label)))
@@ -536,8 +541,12 @@ impl DesktopMenus {
                                 .child(menu_separator().app_class("my-1 h-px bg-border"))
                                 .child(
                                     menu_item()
-                                        .app_class("rounded-sm px-3 py-1.5 hover:bg-accent focus:bg-accent")
-                                        .on_select(move || close_request.update(|request| *request = request.wrapping_add(1)))
+                                        .app_class(entry_class)
+                                        .on_select(move || {
+                                            close_request.update(|request| {
+                                                *request = request.wrapping_add(1)
+                                            })
+                                        })
                                         .child(text(|| t!("menu.file.quit.label"))),
                                 )
                         }))
@@ -684,9 +693,15 @@ impl DesktopMenus {
                                             }
                                         }))
                                         .search_bar_class("flex-row items-center gap-2")
-                                        .search_class("rounded-sm border border-input px-2 py-2")
+                                        .search_class(theme_class(
+                                            "rounded-sm border border-input px-2 py-2",
+                                            "rounded-[6px] border border-input bg-background px-2 py-2 focus:outline-2 focus:outline-ring focus:outline-offset-[-1px]",
+                                        ))
                                         .list_class("h-64")
-                                        .item_class("rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground disabled:opacity-50")
+                                        .item_class(theme_class(
+                                            "rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground disabled:opacity-50",
+                                            "rounded-[4px] px-2 py-1 focus:bg-primary focus:text-primary-foreground disabled:text-muted-foreground",
+                                        ))
                                         .group_class("px-2 py-1 text-muted-foreground")
                                         .empty(text(|| t!("palette.noMatch")))
                                         .on_cancel(move || palette.close())
@@ -2404,7 +2419,10 @@ fn repository_row(
         let id = entry.id.clone();
         let target = id.clone();
         menu_item()
-            .app_class("rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground disabled:opacity-50")
+            .app_class(theme_class(
+                "rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground disabled:opacity-50",
+                "rounded-[4px] px-2 py-1 focus:bg-primary focus:text-primary-foreground disabled:text-muted-foreground",
+            ))
             .disabled(move || !state.can_move_repository(&id, step))
             .on_select(move || state.move_repository(&target, step))
             .child(text(move || t!(label)))
@@ -2425,11 +2443,18 @@ fn repository_row(
         .disabled(move || state.repository_edits_busy())
         .trigger(
             view()
-                .app_class("h-7 w-full min-w-0 flex-row items-center gap-2 overflow-hidden \
-                    rounded-md border border-transparent px-2 group-hover:bg-sidebar-accent \
-                    group-selected:border-input group-selected:bg-primary/22 group-selected:font-medium \
-                    group-selected:group-hover:bg-primary/22 group-focus-visible:border-ring \
-                    group-selected:group-focus-visible:border-ring")
+                .app_class(theme_class(
+                    "h-7 w-full min-w-0 flex-row items-center gap-2 overflow-hidden \
+                     rounded-md border border-transparent px-2 group-hover:bg-sidebar-accent \
+                     group-selected:border-input group-selected:bg-row-selection group-selected:font-medium \
+                     group-selected:group-hover:bg-row-selection group-focus-visible:border-ring \
+                     group-selected:group-focus-visible:border-ring",
+                    "h-7 w-full min-w-0 flex-row items-center gap-2 overflow-hidden \
+                     rounded-[4px] border border-transparent px-2 group-hover:bg-sidebar-accent \
+                     group-selected:bg-row-selection group-selected:text-accent-text group-selected:font-medium \
+                     group-selected:group-hover:bg-row-selection group-focus-visible:outline-2 \
+                     group-focus-visible:outline-ring group-focus-visible:outline-offset-[-1px]",
+                ))
                 .style_when(
                     move || {
                         drop_target.with(Option::is_some)
@@ -2477,7 +2502,10 @@ fn repository_row(
         .child(
             menu_item()
                 .destructive(true)
-                .app_class("rounded-sm px-2 py-1 text-destructive focus:bg-accent")
+                .app_class(theme_class(
+                    "rounded-sm px-2 py-1 text-destructive focus:bg-accent",
+                    "rounded-[4px] px-2 py-1 text-destructive focus:bg-destructive-solid focus:text-destructive-foreground",
+                ))
                 .on_select(move || state.open_sidebar_repository_editor(&remove, true))
                 .child(text(|| t!("app.sidebar.removeFromWorkspace"))),
         )
@@ -2622,15 +2650,21 @@ fn sidebar(
         .child(
             view().flex_none().gap_1().p_2()
                 .child(
-                    menu()
-                        .popup_class("min-w-[176px] rounded-(--radius) border border-border bg-popover p-1 text-popover-foreground shadow-md")
+                    crate::chrome::popup_menu()
                         .trigger(
                             button()
                                 .disabled(move || state.creating_workspace.get() || state.workspaces.with(Vec::is_empty))
-                                .app_class("h-11 flex-row items-center gap-2 rounded-md border border-transparent px-1.5 hover:bg-sidebar-accent focus-visible:border-ring")
+                                .app_class(theme_class(
+                                    "h-11 flex-row items-center gap-2 rounded-md border border-transparent px-1.5 hover:bg-sidebar-accent focus-visible:border-ring",
+                                    "h-11 flex-row items-center gap-2 rounded-[4px] border border-transparent px-1.5 hover:bg-sidebar-accent \
+                                     active:bg-row-selection focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px]",
+                                ))
                                 .child(
                                     view()
-                                        .app_class("size-7 shrink-0 items-center justify-center rounded-md bg-secondary text-secondary-foreground")
+                                        .app_class(theme_class(
+                                            "size-7 shrink-0 items-center justify-center rounded-md bg-secondary text-secondary-foreground",
+                                            "size-7 shrink-0 items-center justify-center rounded-[4px] bg-row-selection text-accent-text",
+                                        ))
                                         .child(crate::chrome::icon(crate::chrome::glyph::WORKSPACE, 15.0)),
                                 )
                                 .child(
@@ -2654,7 +2688,10 @@ fn sidebar(
                                 let checked = Some(workspace.id.as_str()) == active.as_deref();
                                 menu_item()
                                     .checked(checked)
-                                    .app_class("rounded-sm px-2 py-1 focus:bg-accent")
+                                    .app_class(theme_class(
+                                        "rounded-sm px-2 py-1 focus:bg-accent",
+                                        "rounded-[4px] px-2 py-1 checked:bg-row-selection checked:text-accent-text focus:bg-primary focus:text-primary-foreground",
+                                    ))
                                     .on_select(move || state.select_workspace(&workspace.id))
                                     .child(text(workspace.name))
                             }))
@@ -2775,6 +2812,7 @@ fn history(
     commit_actions: crate::commit_actions::CommitActions,
     finished: impl Fn(Option<String>) + Copy + 'static,
 ) -> impl IntoElement {
+    let uses_radix = crate::appearance::uses_radix();
     let list_ref = element_ref();
     let visible_rows = signal(8_usize);
     let list_width = signal(0.0_f32);
@@ -2823,7 +2861,11 @@ fn history(
                 .h(px(history_view::HISTORY_ROW_HEIGHT))
                 .flex_row()
                 .items_center()
-                .app_class("group/history-row hover:bg-accent selected:bg-primary/22 selected:hover:bg-primary/22")
+                .app_class(theme_class(
+                    "group/history-row hover:bg-accent selected:bg-row-selection selected:hover:bg-row-selection",
+                    "group/history-row hover:bg-accent selected:bg-row-selection selected:hover:bg-row-selection \
+                     focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px]",
+                ))
                 .border_l(px(3.0))
                 .border_color(move || {
                     let selected = state.selected_commit.get();
@@ -2838,7 +2880,8 @@ fn history(
                             selected.as_ref().or(current.as_ref()) == Some(&commit.sha)
                         })
                     }) {
-                        theme().primary
+                        let theme = theme();
+                        theme.color("accent-text").unwrap_or(theme.primary)
                     } else {
                         AdaptiveColor::TRANSPARENT
                     }
@@ -2866,7 +2909,7 @@ fn history(
                                                     && branch.last_commit_sha == commit.sha
                                             })
                                         });
-                                        history_view::graph_row(commit, row, head)
+                                        history_view::graph_row(commit, row, head, uses_radix())
                                     })
                                     .unwrap_or_default()
                             })
@@ -3080,7 +3123,11 @@ fn inspector(
                         })).app_class("font-semibold")),
                     )
                     .child(tree()
-                        .item_class("h-7 justify-center px-2 font-mono hover:bg-accent selected:bg-primary/22 selected:hover:bg-primary/22")
+                        .item_class(theme_class(
+                            "h-7 justify-center px-2 font-mono hover:bg-accent selected:bg-row-selection selected:hover:bg-row-selection",
+                            "h-7 justify-center px-2 font-mono hover:bg-accent selected:bg-row-selection selected:hover:bg-row-selection \
+                             focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px]",
+                        ))
                         .render_item(move |entry: &TreeEntry| {
                             let icon = if entry.folder { crate::chrome::glyph::FOLDER } else { crate::chrome::glyph::FILE };
                             view().flex_row().items_center().gap_2()

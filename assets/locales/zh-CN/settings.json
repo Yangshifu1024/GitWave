@@ -29,7 +29,10 @@
       "cancelRefresh": "取消工作区刷新"
     },
     "appearance": {
-      "theme": "主题",
+      "style": "样式",
+      "styleNeutral": "NSH Neutral",
+      "styleRadix": "Radix",
+      "theme": "明暗模式",
       "themeLight": "浅色",
       "themeDark": "深色",
       "themeSystem": "跟随系统",

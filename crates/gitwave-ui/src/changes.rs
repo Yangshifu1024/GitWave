@@ -1866,7 +1866,7 @@ fn file_group(changes: Changes, staged: bool) -> impl IntoElement {
         )
         .child(
             tree()
-                .item_class("h-7 justify-center rounded-sm px-2 hover:bg-accent selected:bg-primary/22 selected:hover:bg-primary/22")
+                .item_class("h-7 justify-center rounded-sm px-2 hover:bg-accent selected:bg-row-selection selected:hover:bg-row-selection")
                 .empty(text(move || t!(empty)).app_class("px-2 py-1 text-muted-foreground"))
                 .accessibility_label(move || Some(t!(label).into()))
                 .render_item(move |entry: &TreeEntry| changed_file_row(changes, entry, staged))

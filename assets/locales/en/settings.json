@@ -29,7 +29,10 @@
       "cancelRefresh": "Cancel Workspace Refresh"
     },
     "appearance": {
-      "theme": "Theme",
+      "style": "Style",
+      "styleNeutral": "NSH Neutral",
+      "styleRadix": "Radix",
+      "theme": "Color mode",
       "themeLight": "Light",
       "themeDark": "Dark",
       "themeSystem": "System",

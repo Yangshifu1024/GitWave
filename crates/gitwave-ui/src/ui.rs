@@ -4,6 +4,14 @@ use gitwave_core::{application::branch_checkout::CheckoutBlock, domain::error::A
 use nsh_base::{ButtonElement, CheckboxElement, SelectElement, button, theme};
 use nsh_core::prelude::*;
 
+pub(crate) fn theme_class(
+    neutral: &'static str,
+    radix: &'static str,
+) -> impl Fn() -> Option<SharedString> + Copy + 'static {
+    let uses_radix = crate::appearance::uses_radix();
+    move || Some(if uses_radix() { radix } else { neutral }.into())
+}
+
 pub(crate) fn segments<T: Copy + 'static, const N: usize>(
     choices: [(T, &'static str); N],
     label: impl Fn(&str) -> String + Copy + 'static,
@@ -15,13 +23,20 @@ pub(crate) fn segments<T: Copy + 'static, const N: usize>(
         .flex_row()
         .items_center()
         .self_start()
-        .app_class("rounded-(--radius) border border-border bg-popover p-0.5")
+        .app_class(theme_class(
+            "rounded-(--radius) border border-border bg-popover p-0.5",
+            "rounded-(--radius) border border-border bg-muted p-0.5",
+        ))
         .children(choices.map(|(value, name)| {
             button()
-                .app_class(
+                .app_class(theme_class(
                     "h-7 flex-row items-center justify-center rounded-sm px-3 hover:bg-background \
-                     selected:bg-primary/22 selected:hover:bg-primary/22 focus-visible:border-ring disabled:opacity-40",
-                )
+                     selected:bg-row-selection selected:hover:bg-row-selection focus-visible:border-ring disabled:opacity-40",
+                    "h-7 flex-row items-center justify-center rounded-[5px] px-3 hover:bg-accent \
+                     selected:bg-segment-selected selected:hover:bg-segment-selected selected:shadow-sm \
+                     selected:outline selected:outline-border selected:outline-offset-[-1px] \
+                     focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] disabled:opacity-40",
+                ))
                 .selected(move || selected(value))
                 .disabled(move || disabled(value))
                 .child(text(move || label(name)))
@@ -37,6 +52,9 @@ pub(crate) fn select(
         placeholder,
         title,
         "flex-row items-center justify-between gap-2 rounded-md border border-input px-2 py-1",
+        "flex-row items-center justify-between gap-2 rounded-[6px] border border-input bg-card px-2 py-1 \
+         hover:border-ring focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] \
+         disabled:bg-muted disabled:text-muted-foreground",
     )
 }
 
@@ -48,6 +66,9 @@ pub(crate) fn dialog_select(
         placeholder,
         title,
         "min-h-9 flex-row items-center justify-between gap-2 rounded-md border border-input bg-background px-2.5 py-1.5 text-[13px]",
+        "min-h-9 flex-row items-center justify-between gap-2 rounded-[6px] border border-input bg-card px-2.5 py-1.5 text-[13px] \
+         hover:border-ring focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] \
+         disabled:bg-muted disabled:text-muted-foreground",
     )
 }
 
@@ -55,6 +76,7 @@ fn select_with_trigger(
     placeholder: impl IntoReactive<SharedString>,
     title: impl Fn() -> Option<SharedString> + 'static,
     trigger_class: &'static str,
+    radix_trigger_class: &'static str,
 ) -> SelectElement {
     let placeholder = placeholder.into_reactive();
     let accessible_label = placeholder.clone().map(Some);
@@ -63,14 +85,18 @@ fn select_with_trigger(
         .accessibility_label(accessible_label)
         .trigger(
             view()
-                .app_class(trigger_class)
+                .app_class(theme_class(trigger_class, radix_trigger_class))
                 .child(text(move || title().unwrap_or_else(|| placeholder.get())))
                 .child(crate::chrome::icon(crate::chrome::glyph::CHEVRON, 12.0)),
         )
-        .popup_class(
+        .popup_class(theme_class(
             "rounded-(--radius) border border-border bg-popover text-popover-foreground shadow-md",
-        )
-        .item_class("px-2 py-1 focus:bg-accent focus:text-accent-foreground")
+            "rounded-(--radius) border border-border bg-popover text-popover-foreground shadow-lg",
+        ))
+        .item_class(theme_class(
+            "px-2 py-1 focus:bg-accent focus:text-accent-foreground",
+            "px-2 py-1 selected:bg-row-selection selected:text-accent-text focus:bg-primary focus:text-primary-foreground",
+        ))
 }
 
 pub(crate) fn checkbox(
@@ -79,6 +105,10 @@ pub(crate) fn checkbox(
     change: impl Fn(bool) + 'static,
 ) -> CheckboxElement {
     nsh_base::checkbox()
+        .app_class(theme_class(
+            "",
+            "group rounded-sm focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 disabled:text-muted-foreground",
+        ))
         .checked(checked)
         .on_change(move |value: &bool| change(*value))
         .flex_row()
@@ -92,7 +122,11 @@ pub(crate) fn checkbox(
                 .items_center()
                 .justify_center()
         })
-        .indicator_class("border-input checked:bg-primary checked:border-primary")
+        .indicator_class(theme_class(
+            "border-input checked:bg-primary checked:border-primary",
+            "border-input bg-card checked:bg-primary checked:border-primary group-hover:border-ring \
+             disabled:bg-muted disabled:border-border",
+        ))
         .indicator(
             text("✓")
                 .text_xs()
@@ -143,7 +177,11 @@ pub(crate) fn dialog_heading(
         )
         .child(
             button()
-                .app_class("size-6 shrink-0 flex-row items-center justify-center rounded-full bg-accent/50 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:border focus-visible:border-ring")
+                .app_class(theme_class(
+                    "size-6 shrink-0 flex-row items-center justify-center rounded-full bg-accent/50 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:border focus-visible:border-ring",
+                    "size-6 shrink-0 flex-row items-center justify-center rounded-[4px] text-muted-foreground hover:bg-accent hover:text-foreground \
+                     active:bg-row-selection focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px]",
+                ))
                 .accessibility_label(|| Some(nsh_core::t!("common.close").into()))
                 .child(crate::chrome::icon(crate::chrome::glyph::CLOSE, 14.0))
                 .on_press(close),
@@ -177,9 +215,11 @@ pub(crate) fn dialog_field(
 }
 
 pub(crate) fn dialog_input() -> nsh_core::element::Input {
-    nsh_core::element::input().app_class(
+    nsh_core::element::input().app_class(theme_class(
         "min-h-9 rounded-md border border-input bg-background px-2 py-1.5 text-[13px] focus:border-ring",
-    )
+        "min-h-9 rounded-[6px] border border-input bg-background px-2 py-1.5 text-[13px] \
+         focus:outline-2 focus:outline-ring focus:outline-offset-[-1px]",
+    ))
 }
 
 pub(crate) fn dialog_actions() -> View {
@@ -193,9 +233,13 @@ pub(crate) fn dialog_actions() -> View {
 }
 
 pub(crate) fn dialog_secondary() -> ButtonElement {
-    button().app_class(
+    button().app_class(theme_class(
         "h-7 shrink-0 flex-row items-center justify-center rounded-md border border-input bg-background px-3 text-xs text-foreground hover:bg-accent focus-visible:border-ring disabled:opacity-45",
-    )
+        "h-7 shrink-0 flex-row items-center justify-center rounded-[4px] border border-input \
+         bg-card px-3 text-xs font-medium text-card-foreground hover:border-ring active:bg-accent \
+         focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] \
+         disabled:border-border disabled:bg-muted disabled:text-muted-foreground",
+    ))
 }
 
 pub(crate) fn dialog_cancel() -> ButtonElement {
@@ -207,15 +251,25 @@ pub(crate) fn dialog_close() -> ButtonElement {
 }
 
 pub(crate) fn dialog_primary() -> ButtonElement {
-    button().app_class(
+    button().app_class(theme_class(
         "h-7 shrink-0 flex-row items-center justify-center rounded-md border border-transparent bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90 focus-visible:border-ring disabled:opacity-45",
-    )
+        "h-7 shrink-0 flex-row items-center justify-center rounded-[4px] border border-transparent \
+         bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary-hover \
+         active:bg-primary-hover active:opacity-90 \
+         focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 \
+         disabled:bg-muted disabled:text-muted-foreground",
+    ))
 }
 
 pub(crate) fn dialog_danger() -> ButtonElement {
-    button().app_class(
+    button().app_class(theme_class(
         "h-7 shrink-0 flex-row items-center justify-center rounded-md border border-transparent bg-destructive px-3 text-xs font-medium text-background hover:bg-destructive/90 focus-visible:border-ring disabled:opacity-45",
-    )
+        "h-7 shrink-0 flex-row items-center justify-center rounded-[4px] border border-transparent \
+         bg-destructive-solid px-3 text-xs font-medium text-destructive-foreground hover:bg-destructive-hover \
+         active:bg-destructive-hover active:opacity-90 \
+         focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 \
+         disabled:bg-muted disabled:text-muted-foreground",
+    ))
 }
 
 pub(crate) fn dialog_body_with_focused_content(
@@ -237,7 +291,7 @@ fn dialog_surface(
         .items_center()
         .justify_center()
         .p_4()
-        .app_class("bg-foreground/40 dark:bg-background/60")
+        .app_class(theme_class("bg-foreground/40 dark:bg-background/60", "bg-overlay"))
         .child(
             view()
                 .w(px(width))
@@ -249,7 +303,12 @@ fn dialog_surface(
                         focus.focus();
                     }
                 })
-                .app_class("rounded-(--radius) border border-border bg-popover text-popover-foreground shadow-lg")
+                .app_class(theme_class(
+                    "rounded-(--radius) border border-border bg-popover text-popover-foreground shadow-lg",
+                    "rounded-(--radius) border border-border bg-popover text-popover-foreground \
+                     shadow-[0_12px_60px_#0003,0_16px_36px_-20px_#0006] \
+                     dark:shadow-[0_12px_60px_#0008,0_16px_36px_-20px_#000b]",
+                ))
                 .child(content),
         )
 }
