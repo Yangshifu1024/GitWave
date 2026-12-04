@@ -10,14 +10,14 @@
 
 ## Branch + commit conventions
 
-- Branch from `main`: `feature/<name>` or `fix/<name>`
+- Branch from `main` and choose a prefix that matches the work, such as `feature/`, `fix/` or `chore/`.
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
-- Choose **Squash and merge** when merging a PR into `main`. Use an English Conventional Commit message for the resulting commit. See [ADR 0007](docs/tech/decisions/0007-squash-merge.md).
+- Choose **Squash and merge** when merging a PR into `main`. Use an English Conventional Commit message for the resulting commit.
 - AI agents must not commit / push / merge without explicit user instruction
 
 ## Local quality gates
 
-Install the Rust toolchain and [platform dependencies](docs/native-build.md#运行). Run:
+Install the Rust toolchain and [platform dependencies](README.md#development). Run the workspace checks from the repository root.
 
 ```sh
 make check
@@ -50,17 +50,17 @@ The repository's `.cargo/config.toml` keeps four generations and applies a 12 Gi
 
 ## PR checklist
 
-- [ ] Branch is `feature/<name>` or `fix/<name>` (not `main`)
+- [ ] Work is on a branch based on `main`
 - [ ] Commit messages follow Conventional Commits
 - [ ] `make check` passes locally
 - [ ] All CI jobs pass on the PR
-- [ ] PR description references the proposal (`docs/pm/features/F<编号>.md`) or task (`docs/tasks/<任务名>/plan.md`)
+- [ ] PR description links the issue or proposal, or records the task and its plan
 - [ ] At least one code-reviewer has approved
 - [ ] No force pushes; no merge commits in the PR
 
 ## Engineering conventions
 
-See `docs/tech/engineering/00-overview.md` for code style, testing strategy, error handling, CI, security, and performance budgets.
+The Rust workspace keeps desktop UI in [`gitwave-ui`](crates/gitwave-ui) and Git operations in [`gitwave-core`](crates/gitwave-core). The core crate separates domain types, use cases and system adapters. Stable codes on structured errors let the UI look up localized messages in the [translation catalog](assets/locales).
 
 ## Questions?
 

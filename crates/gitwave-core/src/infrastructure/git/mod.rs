@@ -1,8 +1,7 @@
 //! libgit2 adapter for read and write git operations.
 //!
-//! git2-rs wraps libgit2; vendored build (no system dependency required).
-//! Hooks are not auto-executed — by design, see
-//! `docs/tech/tech-selection/00-overview.md` §Git 后端.
+//! `git2` uses the vendored libgit2 build. The separate Hooks panel edits
+//! scripts for later use by Git.
 
 pub mod blame;
 pub mod branch;

@@ -1,5 +1,3 @@
-//! SSH key management — wrappers around the system `ssh` / `ssh-add`
-//! binaries. See `docs/tech/decisions/0003` (credential strategy: ssh-agent
-//! handles SSH, no local plaintext storage).
+//! SSH key management through the system tools and authentication via ssh-agent.
 
 pub mod keys;

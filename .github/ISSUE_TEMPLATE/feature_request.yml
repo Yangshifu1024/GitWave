@@ -19,7 +19,7 @@ body:
     id: problem
     attributes:
       label: Problem or motivation
-      description: What user need does this address? Reference `docs/pm/core/01-features.md` if applicable.
+      description: What user need does this address? Link related issues or proposals when available.
     validations:
       required: true
 
@@ -27,7 +27,7 @@ body:
     id: proposal
     attributes:
       label: Proposed solution
-      description: Sketch the user-visible behavior. Mention affected docs (pm/, tech/, tasks/) if known.
+      description: Sketch the user-visible behavior and how to verify it.
     validations:
       required: true
 

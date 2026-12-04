@@ -1,5 +1,4 @@
-//! File diff domain types. See
-//! `docs/tasks/feat-history-graph/plan.md` step 1.
+//! File diff summaries, hunks and line changes.
 
 use serde::{Deserialize, Serialize};
 

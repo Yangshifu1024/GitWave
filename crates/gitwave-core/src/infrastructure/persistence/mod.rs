@@ -1,7 +1,6 @@
 //! SQLite-backed persistence.
 //!
-//! See `docs/tech/tech-selection/00-overview.md` §本地存储 for the full
-//! table schema.
+//! `migrations` applies the SQL schema before the repositories open it.
 
 pub mod app_settings_repo;
 pub mod desktop_files;

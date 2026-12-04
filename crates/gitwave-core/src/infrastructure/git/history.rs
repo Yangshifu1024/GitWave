@@ -1,6 +1,4 @@
-//! Commit log walker + lane assignment for the History graph view.
-//!
-//! See `docs/tasks/feat-history-graph/plan.md` step 2.
+//! Commit log walking and lane assignment for the History graph.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};

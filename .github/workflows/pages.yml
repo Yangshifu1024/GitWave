@@ -40,6 +40,18 @@ jobs:
         with:
           ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
           persist-credentials: false
+      - name: Select website directory
+        id: website
+        run: |
+          if [[ -f website/index.html ]]; then
+            echo 'path=website' >> "$GITHUB_OUTPUT"
+          elif [[ -f site/index.html ]]; then
+            # Old release tags still contain the website under site/.
+            echo 'path=site' >> "$GITHUB_OUTPUT"
+          else
+            echo '::error::Website index is missing from the checked-out revision.'
+            exit 1
+          fi
       - name: Name site artifact
         id: artifact
         run: echo "name=github-pages-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
@@ -47,7 +59,7 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           name: ${{ steps.artifact.outputs.name }}
-          path: site
+          path: ${{ steps.website.outputs.path }}
 
   deploy:
     name: Deploy site

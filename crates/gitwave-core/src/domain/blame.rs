@@ -1,5 +1,4 @@
-//! `git blame` line annotation. See
-//! `docs/tasks/feat-history-graph/plan.md` step 1.
+//! Line annotations from `git blame`.
 
 use serde::{Deserialize, Serialize};
 
