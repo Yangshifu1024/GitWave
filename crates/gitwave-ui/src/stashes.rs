@@ -243,10 +243,10 @@ impl Stashes {
             .min_w(px(0.0))
             .gap_1()
             .child(
-                button().app_class("group/stash-row h-9 w-full min-w-0 flex-row items-center gap-2 rounded-sm px-2 text-[12px] hover:bg-sidebar-accent selected:bg-primary/22 selected:hover:bg-primary/22 focus-visible:border-ring")
+                button().app_class("group/stash-row h-9 w-full min-w-0 flex-row items-center gap-2 rounded-sm px-2 text-[12px] hover:bg-sidebar-accent selected:bg-row-selection selected:hover:bg-row-selection focus-visible:border-ring")
                     .selected(move || self.selected.with(|id| id.as_deref() == Some(selected.as_str())))
                     .disabled(move || self.busy.get() || self.confirming.get())
-                    .child(chrome::icon(glyph::ARCHIVE, 13.0).app_class("text-primary"))
+                    .child(chrome::icon(glyph::ARCHIVE, 13.0).app_class("text-accent-text"))
                     .child(view().min_w(px(0.0)).flex_1()
                         .child(text(title).truncate())
                         .child(text(oid).app_class("font-mono text-[10px] text-muted-foreground group-selected/stash-row:text-foreground")))

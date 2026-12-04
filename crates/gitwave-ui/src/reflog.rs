@@ -295,7 +295,7 @@ impl Reflog {
     fn sidebar_entries(self, show_commit: impl Fn(String) + Copy + 'static) -> impl IntoElement {
         let scope_button = move |label: String, branch| {
             button()
-                .app_class("rounded-sm px-2 py-1 text-[11px] hover:bg-sidebar-accent selected:bg-primary/22 selected:hover:bg-primary/22 focus-visible:border-ring")
+                .app_class("rounded-sm px-2 py-1 text-[11px] hover:bg-sidebar-accent selected:bg-row-selection selected:hover:bg-row-selection focus-visible:border-ring")
                 .selected(move || self.branch_scope.get() == branch)
                 .disabled(self.busy)
                 .child(text(label))
@@ -363,7 +363,7 @@ impl Reflog {
             })
         };
         button()
-            .app_class("group/reflog-row h-7 w-full min-w-0 flex-row items-center gap-1 rounded-sm px-2 text-[11px] hover:bg-sidebar-accent selected:bg-primary/22 selected:hover:bg-primary/22 focus-visible:border-ring")
+            .app_class("group/reflog-row h-7 w-full min-w-0 flex-row items-center gap-1 rounded-sm px-2 text-[11px] hover:bg-sidebar-accent selected:bg-row-selection selected:hover:bg-row-selection focus-visible:border-ring")
             .selected(move || self.selected.get() == Some(index))
             .disabled(self.busy)
             .child(text(action).app_class("shrink-0 font-medium"))

@@ -800,8 +800,8 @@ pub(crate) fn panel(
         .accessibility_label(|| Some(t!("branches.title").into()))
         .item_class(
             "group/branch-row h-8 selected:h-10 justify-center overflow-hidden border-l-[3px] border-transparent \
-             hover:bg-sidebar-accent selected:border-primary selected:bg-primary/22 \
-             selected:hover:bg-primary/22 focus-visible:border-ring",
+             hover:bg-sidebar-accent selected:border-accent-text selected:bg-row-selection \
+             selected:hover:bg-row-selection focus-visible:border-ring",
         )
         .items(move || items.get())
         .expanded(move || Some(expanded.get()))
@@ -1029,7 +1029,7 @@ fn branch_row(
                                     .then(|| text(format!("↓{}", branch.behind)).flex_shrink(0.0)),
                             )
                             .children(branch.is_current.then(|| {
-                                text("HEAD").app_class("shrink-0 text-[9px] text-primary")
+                                text("HEAD").app_class("shrink-0 text-[9px] text-accent-text")
                             })),
                     )
                 })

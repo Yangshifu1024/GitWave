@@ -239,7 +239,8 @@ impl Worktrees {
                     ),
             )
             .child(is_main.then(|| {
-                text(|| t!("repo.worktrees.main")).app_class("shrink-0 text-[10px] text-primary")
+                text(|| t!("repo.worktrees.main"))
+                    .app_class("shrink-0 text-[10px] text-accent-text")
             }))
             .child((!is_main).then(|| {
                 view()

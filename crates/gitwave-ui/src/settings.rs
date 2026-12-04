@@ -12,7 +12,7 @@ use gitwave_core::{
 };
 use nsh_base::{SelectItem, SelectValue, button};
 use nsh_core::{
-    element::{input, set_color_scheme},
+    element::{batch, input, set_color_scheme},
     keymap::Keystroke,
     platform::Appearance,
     prelude::*,
@@ -22,7 +22,7 @@ use nsh_core::{
 
 use crate::{
     ai_preview::REPLY_LANGUAGE_KEY,
-    appearance::{Preference, Preferences},
+    appearance::{Preference, Preferences, STYLE_KEY, Style, uses_radix},
     chrome::{self, glyph},
     locale,
     ui::segments,
@@ -59,6 +59,24 @@ pub(crate) fn heading(title: impl Fn() -> String + 'static) -> impl IntoElement 
 
 fn hint(title: impl Fn() -> String + 'static) -> impl IntoElement {
     text(title).app_class("text-[12px] text-muted-foreground")
+}
+
+fn surface_field(readonly: impl Fn() -> bool + Copy + 'static) -> nsh_core::element::Input {
+    let uses_radix = uses_radix();
+    input()
+        .app_class(move || {
+            let class = if !uses_radix() {
+                "h-8 rounded-md border border-input bg-sidebar px-2 focus:border-ring"
+            } else if readonly() {
+                "h-8 rounded-md border border-border bg-muted px-2 text-muted-foreground \
+                 focus:outline-2 focus:outline-ring focus:outline-offset-[-1px]"
+            } else {
+                "h-8 rounded-md border border-input bg-background px-2 hover:border-ring \
+                 focus:outline-2 focus:outline-ring focus:outline-offset-[-1px]"
+            };
+            Some(SharedString::from(class))
+        })
+        .readonly(readonly)
 }
 
 pub(crate) const APPEARANCE_KEY: &str = "gitwave-theme";
@@ -282,6 +300,7 @@ impl Settings {
                     }
                     Ok::<_, gitwave_core::domain::error::AppError>((
                         storage.get(APPEARANCE_KEY)?,
+                        Style::from_saved(storage.get(STYLE_KEY)?.as_deref()),
                         storage.get(SHORTCUTS_KEY)?,
                         storage.get(locale::LANGUAGE_KEY)?,
                         storage.get(REPLY_LANGUAGE_KEY)?,
@@ -294,6 +313,7 @@ impl Settings {
                 let value = match result {
                     Ok(Ok((
                         value,
+                        style,
                         shortcuts,
                         language,
                         reply_language,
@@ -301,8 +321,11 @@ impl Settings {
                         refresh,
                         preferences,
                     ))) => {
-                        settings.font_drafts.set(preferences.clone());
-                        settings.preferences.install(preferences);
+                        batch(|| {
+                            settings.font_drafts.set(preferences.clone());
+                            settings.preferences.install(preferences);
+                            settings.preferences.set_style(style);
+                        });
                         let language = language
                             .as_deref()
                             .and_then(|json| serde_json::from_str::<String>(json).ok());
@@ -662,6 +685,17 @@ impl Settings {
     fn appearance_controls(self) -> impl IntoElement {
         view()
             .gap_2()
+            .child(heading(|| t!("settings.appearance.style")))
+            .child(segments(
+                [
+                    (Style::Neutral, "settings.appearance.styleNeutral"),
+                    (Style::Radix, "settings.appearance.styleRadix"),
+                ],
+                |label| t!(label),
+                move |style| self.preferences.style() == style,
+                move |_| self.appearance.with(Option::is_none),
+                move |style| self.save_style(style),
+            ))
             .child(heading(|| t!("settings.appearance.theme")))
             .child(segments(
                 [
@@ -724,17 +758,13 @@ impl Settings {
             .gap_1()
             .child(hint(move || t!(label)))
             .child(
-                input()
-                    .app_class(
-                        "h-8 rounded-md border border-input bg-sidebar px-2 focus:border-ring",
-                    )
+                surface_field(move || self.busy.get())
                     .label(move || t!(label))
                     .placeholder(default)
                     .value(move || {
                         self.font_drafts
                             .with(|draft| draft[preference as usize].clone())
                     })
-                    .readonly(self.busy)
                     .on_change(move |value: &str| {
                         self.font_drafts
                             .update(|draft| draft[preference as usize] = value.to_string())
@@ -772,18 +802,18 @@ impl Settings {
     fn repository_policy_controls(self) -> impl IntoElement {
         dynamic(move || {
             self.repo_policy.get().map(|policy| {
+                let selection_label = if policy.repo_offline {
+                    "settings.scoped.force"
+                } else {
+                    "settings.scoped.inherit"
+                };
                 view()
                     .gap_1()
                     .child(text(|| t!("settings.scoped.offline")))
                     .child(text(policy.label).select_text())
                     .child(
                         crate::ui::select("Repository AI policy", move || {
-                            let key = if policy.repo_offline {
-                                "settings.scoped.force"
-                            } else {
-                                "settings.scoped.inherit"
-                            };
-                            Some(t!(key).into())
+                            Some(t!(selection_label).into())
                         })
                         .accessibility_label(|| Some(t!("settings.scoped.offline").into()))
                         .items(|| {
@@ -948,13 +978,9 @@ impl Settings {
             .child(hint(|| t!("settings.general.autoRefreshHint")))
             .child(hint(|| t!("settings.general.autoRefreshIntervalLabel")))
             .child(
-                input()
-                    .app_class(
-                        "h-8 rounded-md border border-input bg-sidebar px-2 focus:border-ring",
-                    )
+                surface_field(move || self.busy.get() || !self.refresh_enabled.get())
                     .label(|| t!("settings.general.autoRefreshIntervalLabel"))
                     .value(self.refresh_minutes)
-                    .readonly(move || self.busy.get() || !self.refresh_enabled.get())
                     .on_change(move |raw: &str| self.refresh_minutes.set(raw.to_owned()))
                     .on_submit(move |_: &str| self.save_refresh())
                     .on_blur(move || {
@@ -1053,6 +1079,22 @@ impl Settings {
         self.save_app_setting(context, APPEARANCE_KEY, json, move || {
             set_color_scheme(appearance(&value));
             self.appearance.set(Some(value));
+        });
+    }
+
+    fn save_style(self, style: Style) {
+        let Some(context) = self.context.get_untracked() else {
+            return;
+        };
+        if self.busy.get_untracked() || untracked(|| self.preferences.style()) == style {
+            return;
+        }
+        let json = serde_json::to_string(&style).expect("style names serialize as strings");
+        self.busy.set(true);
+        self.error.set(None);
+        self.save_app_setting(context, STYLE_KEY, json, move || {
+            self.preferences.set_style(style);
+            self.notice.set(t!("settings.appearance.saved").into());
         });
     }
 
