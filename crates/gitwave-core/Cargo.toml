@@ -58,9 +58,8 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.101", features = ["Win32_Storage_FileSystem"] }
-# System proxy probe (F013). Version range matches hyper-util's optional dep
-# so the graph resolves a single shared build.
-windows-registry = "0.100"
+# Read system proxy settings from the Windows registry.
+windows-registry = "0.101"
 # Native credential store (Credential Manager) for this target only.
 keyring = { version = "3", default-features = false, features = ["windows-native"] }
 
