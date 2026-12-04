@@ -27,7 +27,7 @@ This checks formatting with rustfmt, runs Clippy with warnings denied, tests the
 
 ## Run the NSH preview
 
-Install the CLI for your native desktop from the pinned [NSH v0.8.0 release](https://github.com/longbridge/nsh/releases/tag/v0.8.0). Confirm the release with `nsh --version`, then run this from the repository root.
+Install the CLI for your native desktop from the pinned [NSH v0.8.1 release](https://github.com/longbridge/nsh/releases/tag/v0.8.1). Confirm the release with `nsh --version`, then run this from the repository root.
 
 ```sh
 nsh run

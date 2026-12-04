@@ -15,7 +15,7 @@ GitWave is a local-first desktop Git client built with Rust and NSH, with option
 
 ## Development
 
-On all platforms, install Rust 1.100 or later, GNU Make, Python 3, and the [NSH 0.8.0 CLI](https://github.com/longbridge/nsh/releases/tag/v0.8.0).
+On all platforms, install Rust 1.100 or later, GNU Make, Python 3, and the [NSH 0.8.1 CLI](https://github.com/longbridge/nsh/releases/tag/v0.8.1).
 
 | Platform | Requirements |
 | --- | --- |
