@@ -71,14 +71,38 @@ def close_window(target, process, work):
 
 def database_path(target, environ, work):
     if target == "windows":
-        parent = Path(environ["LOCALAPPDATA"])
+        parent = Path(environ["APPDATA"])
     elif target == "macos":
         parent = Path.home() / "Library/Application Support"
     else:
         parent = work / "xdg-data"
         environ["XDG_DATA_HOME"] = str(parent)
         environ["GSK_RENDERER"] = "cairo"
-    return parent / "GitWave-NSH-Preview/state.db"
+    return parent / "GitWave/state.db"
+
+
+def seed_legacy_preferences(target, environ, work):
+    if target == "windows":
+        parent = Path(environ["LOCALAPPDATA"])
+    elif target == "macos":
+        parent = Path.home() / "Library/Application Support"
+    else:
+        parent = work / "xdg-config"
+        environ["XDG_CONFIG_HOME"] = str(parent)
+    layout = parent / "GitWave/layout-gpui.db"
+    assert not layout.exists(), f"Expected an unused legacy layout path at {layout}"
+    layout.parent.mkdir(parents=True, exist_ok=True)
+    preferences = {
+        "gitwave-theme": "dark",
+        "gitwave-palette": "tide",
+        "gitwave-font-sans-size": "18",
+        "gitwave-font-mono-size": "16",
+        "gitwave.language": "zh-CN",
+    }
+    with sqlite3.connect(layout) as db:
+        db.execute("create table appearance (name text primary key, value text not null)")
+        db.executemany("insert into appearance values (?,?)", preferences.items())
+    return preferences
 
 
 def digest(file):
@@ -106,6 +130,7 @@ def exercise_installation(target, work, baseline, candidate, manifest_requests):
     env = {**os.environ, "RUST_LOG": "warn,nsh_core::runtime::updater=info"}
     database = database_path(target, env, work)
     assert not database.exists(), f"Expected a fresh smoke-test profile at {database}"
+    legacy_preferences = seed_legacy_preferences(target, env, work)
 
     update_settings = work / "nsh-data/updates/prompt.json"
     update_settings.parent.mkdir(parents=True)
@@ -118,7 +143,11 @@ def exercise_installation(target, work, baseline, candidate, manifest_requests):
                 if not database.is_file():
                     return False
                 with sqlite3.connect(database) as connection:
-                    return connection.execute("select 1 from sqlite_master where name='app_settings'").fetchone()
+                    if not connection.execute("select 1 from sqlite_master where name='app_settings'").fetchone():
+                        return False
+                    return connection.execute(
+                        "select 1 from app_settings where key='nsh.gpui_appearance_imported'"
+                    ).fetchone()
 
             wait_for(database_ready, "the workspace database", first)
             with sqlite3.connect(database) as connection:
@@ -157,7 +186,9 @@ def exercise_installation(target, work, baseline, candidate, manifest_requests):
                 updated.wait(timeout=10)
     with sqlite3.connect(database) as connection:
         assert connection.execute("pragma quick_check").fetchone() == ("ok",)
-        assert connection.execute("select value_json from app_settings where key=?", (MARKER,)).fetchone() == ('"before update"',)
+        for key, expected in {**legacy_preferences, MARKER: "before update"}.items():
+            result = connection.execute("select value_json from app_settings where key=?", (key,)).fetchone()
+            assert result and json.loads(result[0]) == expected, f"Lost preference {key} during migration or update"
     print(f"Installed {target} package, applied a signed {UPDATE_VERSION} update and preserved the workspace database.", flush=True)
 
 

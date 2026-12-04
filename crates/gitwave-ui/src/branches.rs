@@ -11,7 +11,10 @@ use gitwave_core::domain::{
     workspace::RepoRef,
 };
 use gitwave_core::infrastructure::git::git2_adapter;
-use nsh_base::{SelectItem, SelectValue, TreeItem, alert_dialog, button, dialog, tree};
+use nsh_base::{
+    SelectItem, SelectValue, TreeEntry, TreeItem, alert_dialog, button, context_menu, dialog,
+    menu_item, menu_separator, tree,
+};
 use nsh_core::{element::input, prelude::*, t};
 
 use crate::operation_log::{OperationLog, State as LogState};
@@ -127,15 +130,6 @@ impl Branches {
         if let Some(branch) = self.selected_branch() {
             on_locate(branch.last_commit_sha);
         }
-    }
-
-    fn can_checkout(self) -> bool {
-        let selected = self.selected.get();
-        self.entries.with(|entries| {
-            entries.iter().any(|branch| {
-                !branch.is_current && selected.as_deref() == Some(branch_id(branch).as_str())
-            })
-        })
     }
 
     fn begin_edit(self, request: EditRequest) {
@@ -410,17 +404,6 @@ impl Branches {
             })
         })
     }
-
-    fn local_selected(self, allow_current: bool) -> bool {
-        let selected = self.selected.get();
-        self.entries.with(|branches| {
-            branches.iter().any(|branch| {
-                selected.as_deref() == Some(branch_id(branch).as_str())
-                    && branch.kind == BranchKind::Local
-                    && (allow_current || !branch.is_current)
-            })
-        })
-    }
 }
 
 enum Operation {
@@ -602,130 +585,171 @@ pub(crate) fn panel(
     on_change: impl Fn() + Clone + 'static,
     sync: crate::sync::Sync,
 ) -> impl IntoElement {
-    let checkout = on_change.clone();
-    let locate = on_locate.clone();
-    let delete = on_change.clone();
-    let merge = on_change.clone();
-    let delete_remote = on_change.clone();
     let rebase = crate::interactive_rebase::InteractiveRebase::new(
         state.context,
         state.repo,
         state.busy,
         state.notice,
     );
+    let actions = on_change.clone();
+    let checkout = on_change.clone();
+    let expanded = signal(vec![SharedString::from(LOCAL)]);
     view()
         .min_h(px(0.0))
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .child(text(|| nsh_core::t!("branches.title")))
-                .child(
-                    button()
-                        .child(text("+"))
-                        .accessibility_label(|| Some(nsh_core::t!("branches.menu.new").into()))
-                        .disabled(move || state.busy.get() || state.repo.with(Option::is_none))
-                        .on_press(move || state.open_new()),
-                ),
+        .child(view().flex_row().items_center().justify_between()
+            .child(crate::chrome::section_heading(|| t!("branches.title")))
+            .child(crate::chrome::title_action()
+                .accessibility_label(|| Some(t!("branches.menu.new").into()))
+                .disabled(move || state.busy.get() || state.repo.with(Option::is_none))
+                .child(text("+"))
+                .on_press(move || state.open_new())),
         )
-        .child(
-            tree()
-                .accessibility_label(|| Some(nsh_core::t!("branches.title").into()))
-                .items(move || state.entries.with(|entries| branches_tree(entries)))
-                .default_expanded(vec![SharedString::from(LOCAL)])
-                .selected(move || SelectValue::from(state.selected.get()))
-                .on_selected_change(move |id: &SharedString| state.locate(id, &locate))
-                .on_action(move |id: &SharedString| state.locate(id, &on_locate))
-                .h(move || {
-                    px(state.entries.with(|entries| (entries.len() + 2).min(10)) as f32 * 22.0)
-                })
-                .flex_shrink(1.0),
-        )
-        .child(
-            view()
-                .flex_row()
-                .gap_1()
-                .child(
-                    button()
-                        .child(text(|| nsh_core::t!("branches.menu.checkout")))
-                        .disabled(move || state.busy.get() || !state.can_checkout())
-                        .on_press(move || state.checkout(checkout.clone())),
-                )
-                .child(
-                    button()
-                        .child(text(|| nsh_core::t!("common.rename")))
-                        .disabled(move || state.busy.get() || !state.local_selected(true))
-                        .on_press(move || state.begin_edit(EditRequest::Rename)),
-                )
-                .child(
-                    button()
-                        .child(text(|| nsh_core::t!("common.delete")))
-                        .disabled(move || state.busy.get() || !state.local_selected(false))
-                        .on_press(move || state.delete(delete.clone())),
-                )
-                .child(
-                    button()
-                        .child(text(|| t!("branches.menu.tracking")))
-                        .disabled(move || state.busy.get() || !state.local_selected(true))
-                        .on_press(move || state.begin_edit(EditRequest::Tracking)),
-                ),
-        )
-        .child(dynamic(move || {
-            state.local_selected(true).then(|| {
-                button()
-                    .child(text(|| t!("branches.menu.pushGeneric")))
-                    .disabled(state.busy)
-                    .on_press(move || {
-                        if let Some(branch) = state.selected_branch() {
-                            sync.push_branch(branch);
-                        }
-                    })
+        .child(tree()
+            .accessibility_label(|| Some(t!("branches.title").into()))
+            .item_class("h-6 rounded-sm hover:bg-sidebar-accent selected:bg-sidebar-selection focus-visible:border-ring")
+            .items(move || state.entries.with(|entries| branches_tree(entries)))
+            .expanded(move || Some(expanded.get()))
+            .on_expanded_change(move |items: &Vec<SharedString>| expanded.set(items.clone()))
+            .render_item(move |entry: &TreeEntry| branch_row(state, entry, sync, rebase, actions.clone()))
+            .selected(move || SelectValue::from(state.selected.get().or_else(|| {
+                state.entries.with(|entries| entries.iter().find(|entry| entry.is_current).map(|entry| branch_id(entry).into()))
+            })))
+            .on_selected_change(move |id: &SharedString| state.locate(id, &on_locate))
+            .on_action(move |id: &SharedString| {
+                state.selected.set(Some(id.clone()));
+                state.checkout(checkout.clone());
             })
-        }))
-        .child(dynamic(move || {
-            let selected = state.selected.get();
-            state
-                .entries
-                .with(|branches| {
-                    branches.iter().any(|branch| {
-                        branch.kind == BranchKind::Remote
-                            && selected.as_deref() == Some(branch_id(branch).as_str())
+            .h(move || px(state.entries.with(|entries| {
+                let expanded = expanded.get();
+                [("group:local", BranchKind::Local), ("group:remotes", BranchKind::Remote)]
+                    .into_iter()
+                    .map(|(id, kind)| {
+                        let count = entries.iter().filter(|entry| entry.kind == kind).count();
+                        usize::from(count > 0) + usize::from(expanded.iter().any(|open| open.as_ref() == id)) * count
                     })
-                })
-                .then(|| {
-                    let finished = delete_remote.clone();
-                    button()
-                        .child(text(|| t!("branches.deleteRemote.menuItem")))
-                        .disabled(state.busy)
-                        .on_press(move || {
-                            if let Some(branch) = state
-                                .selected_branch()
-                                .filter(|branch| branch.kind == BranchKind::Remote)
-                            {
-                                sync.delete_remote(branch, finished.clone());
-                            }
-                        })
-                })
-        }))
-        .child(
-            button()
-                .child(text(|| nsh_core::t!("branches.menu.mergeIntoCurrent")))
-                .disabled(move || state.busy.get() || !state.local_selected(false))
-                .on_press(move || state.merge(merge.clone())),
-        )
-        .child(
-            button()
-                .child(text(|| nsh_core::t!("branches.menu.interactiveRebase")))
-                .disabled(move || state.busy.get() || !state.local_selected(false))
-                .on_press(move || {
-                    if let Some(branch) = state.selected_branch() {
-                        rebase.open(branch.name);
-                    }
-                }),
+                    .sum::<usize>().min(9)
+            }) as f32 * 24.0))
+            .flex_shrink(1.0),
         )
         .child(rebase.dialog(on_change))
+}
+
+fn branch_row(
+    state: Branches,
+    entry: &TreeEntry,
+    sync: crate::sync::Sync,
+    rebase: crate::interactive_rebase::InteractiveRebase,
+    on_change: impl Fn() + Clone + 'static,
+) -> AnyElement {
+    if entry.folder {
+        let group = if entry.id.as_ref() == LOCAL {
+            "branches.list.localGroup"
+        } else {
+            "remotes.title"
+        };
+        return text(move || t!(group))
+            .app_class("text-[10px] text-chrome-secondary")
+            .into_element();
+    }
+    let id = entry.id.clone();
+    let local = id.starts_with("local:");
+    let current = computed(move || {
+        state.entries.with(|entries| {
+            entries
+                .iter()
+                .any(|branch| branch.is_current && branch_id(branch) == id.as_ref())
+        })
+    });
+    let row = view()
+        .flex_row()
+        .w_full()
+        .items_center()
+        .gap_1()
+        .child(crate::chrome::icon(crate::chrome::glyph::BRANCH, 11.0))
+        .child(text(entry.label.clone()).truncate().flex_1())
+        .child(dynamic(move || {
+            current
+                .get()
+                .then(|| text("HEAD").app_class("pr-1.5 text-[9px] text-primary"))
+        }));
+    let menu_action =
+        |label: &'static str, unavailable: Box<dyn Fn() -> bool>, action: Box<dyn Fn()>| {
+            let target = entry.id.clone();
+            menu_item()
+                .app_class("rounded-sm px-2 py-1 focus:bg-accent disabled:opacity-40")
+                .disabled(move || state.busy.get() || unavailable())
+                .child(text(move || t!(label)))
+                .on_select(move || {
+                    state.selected.set(Some(target.clone()));
+                    action();
+                })
+        };
+    let checkout = on_change.clone();
+    let menu = context_menu()
+        .trigger(row)
+        .popup_class(
+            "rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md",
+        )
+        .child(menu_action(
+            "branches.menu.checkout",
+            Box::new(move || current.get()),
+            Box::new(move || state.checkout(checkout.clone())),
+        ));
+    if !local {
+        return menu
+            .child(menu_action(
+                "branches.deleteRemote.menuItem",
+                Box::new(|| false),
+                Box::new(move || {
+                    if let Some(branch) = state.selected_branch() {
+                        sync.delete_remote(branch, on_change.clone());
+                    }
+                }),
+            ))
+            .into_element();
+    }
+    let delete = on_change.clone();
+    menu.child(menu_action(
+        "branches.menu.pushGeneric",
+        Box::new(|| false),
+        Box::new(move || {
+            if let Some(branch) = state.selected_branch() {
+                sync.push_branch(branch);
+            }
+        }),
+    ))
+    .child(menu_separator().app_class("my-1 h-px bg-border"))
+    .child(menu_action(
+        "common.rename",
+        Box::new(|| false),
+        Box::new(move || state.begin_edit(EditRequest::Rename)),
+    ))
+    .child(menu_action(
+        "branches.menu.tracking",
+        Box::new(|| false),
+        Box::new(move || state.begin_edit(EditRequest::Tracking)),
+    ))
+    .child(menu_action(
+        "branches.menu.mergeIntoCurrent",
+        Box::new(move || current.get()),
+        Box::new(move || state.merge(on_change.clone())),
+    ))
+    .child(menu_action(
+        "branches.menu.interactiveRebase",
+        Box::new(move || current.get()),
+        Box::new(move || {
+            if let Some(branch) = state.selected_branch() {
+                rebase.open(branch.name);
+            }
+        }),
+    ))
+    .child(menu_separator().app_class("my-1 h-px bg-border"))
+    .child(menu_action(
+        "common.delete",
+        Box::new(move || current.get()),
+        Box::new(move || state.delete(delete.clone())),
+    ))
+    .into_element()
 }
 
 fn edit_dialog(state: Branches, on_change: impl Fn() + Clone + 'static) -> AnyElement {
@@ -747,8 +771,8 @@ fn edit_dialog(state: Branches, on_change: impl Fn() + Clone + 'static) -> AnyEl
                 .child(text(move || t!(title)))
                 .child(
                     input()
-                        .label("Branch name")
-                        .placeholder("Branch name")
+                        .label(|| t!("branches.newBranch.name"))
+                        .placeholder(|| t!("branches.newBranch.name"))
                         .value(state.name)
                         .on_change(move |name: &str| state.name.set(name.to_owned()))
                         .on_submit(move |_: &str| state.apply_edit(submit.clone())),
@@ -879,12 +903,7 @@ fn branches_tree(entries: &[BranchInfo]) -> Vec<TreeItem> {
     let mut local = Vec::new();
     let mut remote = Vec::new();
     for branch in entries {
-        let label = if branch.is_current {
-            format!("{} (HEAD)", branch.name)
-        } else {
-            branch.name.clone()
-        };
-        let item = TreeItem::new(branch_id(branch), label);
+        let item = TreeItem::new(branch_id(branch), branch.name.clone());
         match branch.kind {
             BranchKind::Local => local.push(item),
             BranchKind::Remote => remote.push(item),

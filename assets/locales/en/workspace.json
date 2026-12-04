@@ -56,6 +56,9 @@
       "path": "Path: {{path}}",
       "refNote": "Removes the workspace reference.",
       "localNote": "The local directory and its .git/ folder are not touched."
+    },
+    "transfer": {
+      "file": "Workspace transfer file"
     }
   }
 }

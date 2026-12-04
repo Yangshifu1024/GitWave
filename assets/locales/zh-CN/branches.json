@@ -54,7 +54,8 @@
       "description": "在此顶端（tip）创建本地分支；当前分支保持检出状态。",
       "placeholder": "feature/my-branch",
       "create": "创建",
-      "created": "已从 {{base}} 创建分支 {{name}}"
+      "created": "已从 {{base}} 创建分支 {{name}}",
+      "name": "分支名称"
     },
     "deleteDialog": {
       "title": "删除分支",
@@ -138,7 +139,10 @@
       "continued": "交互式变基已继续（{{kind}}）",
       "pauseCleared": "已中止交互式变基——分支已恢复到变基前的位置",
       "dirtyWarning_one": "工作副本中有 {{count}} 个未提交文件——变基前请先提交或贮藏",
-      "dirtyWarning_other": "工作副本中有 {{count}} 个未提交文件——变基前请先提交或贮藏"
+      "dirtyWarning_other": "工作副本中有 {{count}} 个未提交文件——变基前请先提交或贮藏",
+      "orderHint": "Commit 将按当前顺序重放。开始 rebase 可能重写此分支的历史。",
+      "moveEarlier": "向前移动",
+      "moveLater": "向后移动"
     },
     "graph": {
       "loadOlder": "加载更多提交",

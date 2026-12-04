@@ -1,5 +1,10 @@
 {
   "app": {
+    "window": {
+      "minimize": "Minimize",
+      "maximize": "Maximize or restore",
+      "close": "Close window"
+    },
     "revisions": {
       "setBase": "Use as comparison base",
       "compare": "Compare to selected commit",
@@ -9,12 +14,23 @@
       "noEntries": "No matches in the scanned commits."
     },
     "sidebar": {
+      "workspaces": "Workspaces",
+      "oneRepository": "1 repository",
+      "repositoryCount": "{{count}} repositories",
+      "chooseWorkspace": "Choose a workspace",
       "health": "Health",
       "repositories": "Repositories",
       "references": "References and resources",
       "currentRepository": "Current repository",
       "editRepository": "Edit repository",
-      "recovery": "Recovery"
+      "recovery": "Recovery",
+      "moveUp": "Move Up",
+      "moveDown": "Move Down",
+      "removeFromWorkspace": "Remove from Workspace…",
+      "missingRepository": "Repository is missing",
+      "addToStart": "Add a repository to get started",
+      "loadingRepository": "Loading repository…",
+      "repositoryPath": "Repository path"
     },
     "emptyState": {
       "noWorkspaceTitle": "No workspace selected",
@@ -44,8 +60,8 @@
       "collapseFolders": "Collapse all folders",
       "noFiles": "No file changes in this commit",
       "viewCommit": "View commit in History",
-    "resizeComposer": "Resize commit editor",
-    "resizeFiles": "Resize file list",
+      "resizeComposer": "Resize commit editor",
+      "resizeFiles": "Resize file list",
       "resizeHistory": "Resize history and details",
       "toggleSidebar": "Toggle navigator",
       "focus": "Focus diff",

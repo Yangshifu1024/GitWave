@@ -14,6 +14,7 @@
       "unstageFile": "取消暂存 {{path}}"
     },
     "action": {
+      "commitMerge": "提交 merge",
       "stage": "暂存",
       "stageAll": "暂存全部",
       "unstage": "取消暂存",

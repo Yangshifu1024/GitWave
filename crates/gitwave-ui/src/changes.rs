@@ -69,6 +69,14 @@ pub(crate) struct Changes {
 }
 
 impl Changes {
+    pub(crate) fn change_count(self) -> usize {
+        self.snapshot.with(|snapshot| {
+            snapshot.as_ref().map_or(0, |snapshot| {
+                snapshot.status.files.len() + snapshot.conflicts.len()
+            })
+        })
+    }
+
     pub(crate) fn new(
         context: Signal<Option<AppContext>>,
         repository: Signal<Option<RepoRef>>,
@@ -1274,6 +1282,7 @@ fn advance(epoch: Signal<u64>) -> u64 {
 pub(crate) fn panel(
     changes: Changes,
     layout: crate::layout::Layout,
+    branches: Signal<Vec<gitwave_core::domain::branch::BranchInfo>>,
     on_commit: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
     use crate::layout::Divider;
@@ -1284,12 +1293,35 @@ pub(crate) fn panel(
         .min_h(px(0.0))
         .child(
             view()
-                .px_3()
-                .py_2()
+                .h(px(40.0))
+                .flex_none()
+                .bg(move || nsh_base::theme().popover)
+                .border_b_1()
+                .border_color(move || nsh_base::theme().border)
+                .px_2()
                 .flex_row()
                 .gap_2()
                 .items_center()
-                .child(text(|| nsh_core::t!("app.workbench.changes")))
+                .child(layout.navigator_button())
+                .child(text(|| nsh_core::t!("app.workbench.changes")).app_class("font-semibold"))
+                .child(dynamic(move || {
+                    branches
+                        .with(|branches| {
+                            branches
+                                .iter()
+                                .find(|branch| branch.is_current)
+                                .map(|branch| branch.name.clone())
+                        })
+                        .map(|name| {
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .child(crate::chrome::icon(crate::chrome::glyph::BRANCH, 12.0))
+                                .child(text(name))
+                        })
+                }))
+                .child(view().flex_1())
                 .child(layout.focus_button(move || changes.repository.with(Option::is_some)))
                 .child(dynamic(move || {
                     changes
@@ -1350,6 +1382,13 @@ pub(crate) fn panel(
                     composer(changes, on_commit),
                 ),
                 blame.pane(move || {
+                    if changes.file.with(Option::is_none) {
+                        return crate::workbench::empty_state(
+                            "changes.panel.noFileSelected",
+                            "changes.panel.noFileSelectedDescription",
+                        )
+                        .into_element();
+                    }
                     view()
                         .flex_1()
                         .min_h(px(0.0))
@@ -1358,8 +1397,12 @@ pub(crate) fn panel(
                                 .flex_row()
                                 .items_center()
                                 .justify_between()
+                                .h(px(40.0))
+                                .flex_none()
+                                .border_b_1()
+                                .border_color(move || nsh_base::theme().border)
+                                .bg(move || nsh_base::theme().popover)
                                 .px_3()
-                                .py_2()
                                 .child(text(move || {
                                     changes.file.get().unwrap_or_else(|| {
                                         nsh_core::t!("app.workbench.displayDiff").into()
@@ -1406,6 +1449,7 @@ pub(crate) fn panel(
                             changes.preview,
                             move || partial_diff(changes),
                         ))
+                        .into_element()
                 }),
             ),
         )
@@ -1431,7 +1475,7 @@ fn conflicts_group(changes: Changes) -> impl IntoElement {
                 .justify_between()
                 .items_center()
                 .px_2()
-                .child(text("Conflicts"))
+                .child(text(|| nsh_core::t!("app.workbench.resolve")))
                 .child(
                     button()
                         .child(text(|| nsh_core::t!("conflicts.banner.resolve")))
@@ -1491,8 +1535,9 @@ fn resolution_dialog(changes: Changes, resolution: Resolution) -> impl IntoEleme
     }
     let cancel = resolution.source.clone();
     let escape = cancel.clone();
+    let font_size = crate::appearance::code_size();
     dialog()
-        .label("Resolve Text Conflict")
+        .label(|| nsh_core::t!("conflicts.resolveText"))
         .on_cancel(move || changes.cancel_resolution(&escape))
         .child(crate::ui::dialog_body(
             view()
@@ -1525,6 +1570,10 @@ fn resolution_dialog(changes: Changes, resolution: Resolution) -> impl IntoEleme
                         .child(
                             input()
                                 .multiline(true)
+                                .app_class(
+                                    "font-mono rounded-md border border-input bg-popover p-2",
+                                )
+                                .text_size(font_size)
                                 .label(|| nsh_core::t!("conflicts.editorAria"))
                                 .readonly(move || changes.writing.get())
                                 .value(changes.resolution_text)
@@ -1619,25 +1668,56 @@ fn line_tools(changes: Changes) -> impl IntoElement {
 }
 
 fn file_group(changes: Changes, staged: bool) -> impl IntoElement {
-    let label = if staged { "Staged" } else { "Unstaged" };
-    let action = if staged { "Unstage" } else { "Stage" };
+    let label = if staged {
+        "changes.section.staged"
+    } else {
+        "changes.section.unstaged"
+    };
+    let empty = if staged {
+        "changes.section.noStaged"
+    } else {
+        "changes.section.noUnstaged"
+    };
+    let count = computed(move || {
+        changes.snapshot.with(|snapshot| {
+            snapshot.as_ref().map_or(0, |snapshot| {
+                snapshot
+                    .status
+                    .files
+                    .iter()
+                    .filter(|file| file.staged == staged)
+                    .count()
+            })
+        })
+    });
+    let action = if staged {
+        "changes.action.unstage"
+    } else {
+        "changes.action.stage"
+    };
     view()
         .flex_1()
         .min_h(px(0.0))
+        .border_b_1().border_color(move || nsh_base::theme().border)
         .child(
             view()
                 .flex_row()
                 .items_center()
                 .justify_between()
+                .h(px(38.0))
                 .px_2()
-                .child(text(label))
+                .child(text(move || {
+                    let title = t!(label);
+                    let total = count.get();
+                    t!("changes.fileSection.titleWithCount", title = title, total = total)
+                }).app_class("font-semibold text-chrome-secondary"))
                 .child(
                     view()
                         .flex_row()
                         .gap_1()
-                        .child(
-                            button()
-                                .child(text(action))
+                        .child(dynamic(move || (count.get() > 0).then(|| {
+                            crate::chrome::panel_action()
+                                .child(text(move || t!(action)))
                                 .disabled(move || {
                                     changes.busy()
                                         || !changes.selected.with(|selection| {
@@ -1646,11 +1726,11 @@ fn file_group(changes: Changes, staged: bool) -> impl IntoElement {
                                                 .is_some_and(|file| file.staged == staged)
                                         })
                                 })
-                                .on_press(move || changes.edit_index(staged, false)),
-                        )
+                                .on_press(move || changes.edit_index(staged, false))
+                        })))
                         .child(
-                            button()
-                                .child(text(if staged { "Unstage All" } else { "Stage All" }))
+                            button().app_class("h-7 rounded-md bg-primary px-2.5 text-primary-foreground disabled:opacity-45")
+                                .child(text(move || if staged { t!("changes.action.unstageAll") } else { t!("changes.action.stageAll") }))
                                 .disabled(move || {
                                     changes.busy()
                                         || !changes.snapshot.with(|snapshot| {
@@ -1666,7 +1746,7 @@ fn file_group(changes: Changes, staged: bool) -> impl IntoElement {
                                 .on_press(move || changes.edit_index(staged, true)),
                         )
                         .child(dynamic(move || {
-                            (!staged).then(|| {
+                            (!staged && count.get() > 0).then(|| {
                                 button()
                                     .child(text(|| nsh_core::t!("changes.action.discard")))
                                     .disabled(move || {
@@ -1682,7 +1762,9 @@ fn file_group(changes: Changes, staged: bool) -> impl IntoElement {
         )
         .child(
             tree()
-                .accessibility_label(label)
+                .item_class("h-7 rounded-sm px-2 hover:bg-accent selected:bg-history-selection")
+                .empty(text(move || t!(empty)).app_class("px-2 py-1 text-chrome-secondary"))
+                .accessibility_label(move || Some(t!(label).into()))
                 .render_item(move |entry: &TreeEntry| changed_file_row(changes, entry, staged))
                 .items(move || {
                     changes.snapshot.with(|snapshot| {
@@ -1758,7 +1840,29 @@ fn changed_file_row(changes: Changes, entry: &TreeEntry, staged: bool) -> AnyEle
         .into_element()
 }
 
+const COMMIT_TYPES: [&str; 10] = [
+    "feat", "fix", "chore", "docs", "style", "refactor", "perf", "test", "build", "ci",
+];
+
+fn replace_commit_prefix(message: &str, kind: &str) -> String {
+    let prefix = message.bytes().take_while(u8::is_ascii_alphabetic).count();
+    let body = if prefix == 0 {
+        message
+    } else {
+        let after_name = &message[prefix..];
+        let suffix = after_name
+            .strip_prefix('(')
+            .and_then(|scope| scope.split_once(')'))
+            .map_or(after_name, |(_, suffix)| suffix);
+        suffix.strip_prefix(':').map_or(message, |body| {
+            body.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+        })
+    };
+    format!("{kind}: {body}")
+}
+
 fn composer(changes: Changes, on_commit: impl Fn() + Clone + 'static) -> impl IntoElement {
+    let font_size = crate::appearance::code_size();
     let message = element_ref();
     let message_focused = signal(false);
     let submit_from_input = on_commit.clone();
@@ -1784,6 +1888,17 @@ fn composer(changes: Changes, on_commit: impl Fn() + Clone + 'static) -> impl In
         .flex_1()
         .gap_2()
         .p_2()
+        .child(crate::ui::select(|| t!("app.workbench.commitType"), || None)
+            .w(px(175.0))
+            .disabled(move || changes.busy())
+            .items(COMMIT_TYPES.map(|kind| nsh_base::SelectItem::new(kind, kind)).to_vec())
+            .value(SelectValue::Controlled(None))
+            .on_change(move |kind: &Option<SharedString>| {
+                if let Some(kind) = kind {
+                    changes.set_draft(&replace_commit_prefix(&changes.draft(), kind));
+                    message.focus();
+                }
+            }))
         .child(dynamic(move || {
             changes.amend_target_changed().then(|| {
                 text("The branch or HEAD changed. Cancel Amend and reopen it for the current branch.")
@@ -1795,8 +1910,10 @@ fn composer(changes: Changes, on_commit: impl Fn() + Clone + 'static) -> impl In
                 .on_focus(move || message_focused.set(true))
                 .on_blur(move || message_focused.set(false))
                 .multiline(true)
+                .app_class("font-mono rounded-md border border-input bg-popover p-2.5 focus:border-ring")
+                .text_size(font_size)
                 .label(|| nsh_core::t!("changes.messageBox.ariaLabel"))
-                .placeholder("Commit message")
+                .placeholder(|| t!("changes.messageBox.placeholder"))
                 .value(move || changes.draft())
                 .readonly(move || changes.writing.get() && changes.is_amending())
                 .on_change(move |draft: &str| changes.set_draft(draft))
@@ -1808,28 +1925,28 @@ fn composer(changes: Changes, on_commit: impl Fn() + Clone + 'static) -> impl In
                 .flex_wrap()
                 .gap_2()
                 .child(
-                    button()
+                    button().app_class("h-7 rounded-md bg-primary px-2.5 text-primary-foreground disabled:opacity-45")
                         .child(text(move || {
                             if changes.is_amending() {
-                                "Amend Commit"
+                                t!("changes.messageBox.amendCommit")
                             } else if changes.snapshot.with(|snapshot| {
                                 snapshot.as_ref().is_some_and(|snapshot| snapshot.merging)
                             }) {
-                                "Commit Merge"
+                                t!("changes.action.commitMerge")
                             } else {
-                                "Commit"
+                                t!("changes.messageBox.commit")
                             }
                         }))
                         .disabled(move || !changes.can_submit())
                         .on_press(move || changes.submit(on_commit.clone())),
                 )
                 .child(
-                    button()
+                    crate::chrome::panel_action()
                         .child(text(move || {
                             if changes.is_amending() {
-                                "Cancel Amend"
+                                t!("common.cancel")
                             } else {
-                                "Amend Last Commit…"
+                                t!("changes.messageBox.amend")
                             }
                         }))
                         .disabled(move || {
@@ -1849,7 +1966,7 @@ fn composer(changes: Changes, on_commit: impl Fn() + Clone + 'static) -> impl In
                 )
                 .child(
                     menu()
-                        .trigger(button().disabled(move || !changes.can_suggest()).child(text(|| t!("changes.messageBox.generate"))))
+                        .trigger(crate::chrome::panel_action().disabled(move || !changes.can_suggest()).child(text(|| t!("changes.messageBox.generate"))))
                         .popup_class("rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md")
                         .child(menu_item().app_class("rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground")
                             .child(text(|| t!("ai.preview.open")))

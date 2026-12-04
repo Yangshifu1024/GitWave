@@ -155,7 +155,15 @@ impl Stashes {
     }
 
     pub(crate) fn button(self) -> impl IntoElement {
-        button()
+        crate::chrome::resource_button()
+            .child(text(|| nsh_core::t!("changes.stash.title")))
+            .disabled(move || self.busy.get() || self.active.with(Option::is_none))
+            .on_press(move || self.open())
+    }
+
+    pub(crate) fn toolbar_button(self) -> impl IntoElement {
+        crate::chrome::title_action()
+            .child(crate::chrome::icon(crate::chrome::glyph::ARCHIVE, 14.0))
             .child(text(|| nsh_core::t!("changes.stash.title")))
             .disabled(move || self.busy.get() || self.active.with(Option::is_none))
             .on_press(move || self.open())

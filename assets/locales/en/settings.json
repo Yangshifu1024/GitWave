@@ -25,7 +25,8 @@
       "checking": "Checking…",
       "upToDate": "You're up to date",
       "available": "{{version}} available",
-      "checkFailed": "Check failed"
+      "checkFailed": "Check failed",
+      "cancelRefresh": "Cancel Workspace Refresh"
     },
     "appearance": {
       "theme": "Theme",

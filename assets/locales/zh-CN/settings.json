@@ -25,7 +25,8 @@
       "checking": "检查中…",
       "upToDate": "已是最新版本",
       "available": "{{version}} 可用",
-      "checkFailed": "检查失败"
+      "checkFailed": "检查失败",
+      "cancelRefresh": "取消工作区刷新"
     },
     "appearance": {
       "theme": "主题",

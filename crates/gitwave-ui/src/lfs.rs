@@ -169,8 +169,8 @@ impl Lfs {
                             .gap_2()
                             .child(
                                 input()
-                                    .label("Git LFS pattern")
-                                    .placeholder("Pattern such as *.zip")
+                                    .label(|| nsh_core::t!("repo.lfs.patternLabel"))
+                                    .placeholder(|| nsh_core::t!("repo.lfs.patternPlaceholder"))
                                     .value(self.pattern)
                                     .readonly(self.busy)
                                     .flex_1()

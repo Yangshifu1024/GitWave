@@ -53,7 +53,7 @@ impl PathHistory {
     ) -> impl IntoElement {
         view()
             .child(
-                button()
+                crate::chrome::panel_action()
                     .child(text(|| nsh_core::t!("app.revisions.path")))
                     .disabled(move || self.file.with(Option::is_none))
                     .on_press(move || self.open()),
@@ -121,49 +121,82 @@ impl PathHistory {
             .label(|| nsh_core::t!("app.revisions.path"))
             .on_cancel(move || self.close())
             .child(crate::ui::dialog_body(
-                view().p_4().gap_3()
+                view()
+                    .p_4()
+                    .gap_3()
                     .child(text(|| nsh_core::t!("app.revisions.path")))
                     .child(text(path).select_text())
-                    .child(text("First-parent history from the selected commit. Paths before a rename have their own history."))
+                    .child(text(|| nsh_core::t!("app.revisions.pathHint")))
                     .child(dynamic(move || self.error.get().map(text)))
                     .child(dynamic(move || {
                         if self.busy.get() {
                             Some(text("Searching older commits…"))
-                        } else if self.rows.with(Vec::is_empty) && self.error.with(Option::is_none) {
+                        } else if self.rows.with(Vec::is_empty) && self.error.with(Option::is_none)
+                        {
                             Some(text(|| nsh_core::t!("app.revisions.noEntries")))
                         } else {
                             None
                         }
                     }))
-                    .child(virtual_list(
-                        move || self.rows.with(Vec::len),
-                        move |row| {
-                            let file = file.clone();
-                            button().w_full().h(px(30.0)).flex_row().items_center()
-                                .child(text(move || self.rows.with(|rows| {
-                                    rows.get(row.index()).map(|(sha, subject)| {
-                                        format!("{}   {subject}", sha.get(..7).unwrap_or(sha))
-                                    }).unwrap_or_default()
-                                })))
-                                .on_press(move || {
-                                    let commit = self.rows.with_untracked(|rows| rows.get(row.index()).map(|(sha, _)| sha.clone()));
-                                    if let Some(commit) = commit {
-                                        self.close();
-                                        locate(commit, file.clone());
-                                    }
+                    .child(
+                        virtual_list(
+                            move || self.rows.with(Vec::len),
+                            move |row| {
+                                let file = file.clone();
+                                button()
+                                    .w_full()
+                                    .h(px(30.0))
+                                    .flex_row()
+                                    .items_center()
+                                    .child(text(move || {
+                                        self.rows.with(|rows| {
+                                            rows.get(row.index())
+                                                .map(|(sha, subject)| {
+                                                    format!(
+                                                        "{}   {subject}",
+                                                        sha.get(..7).unwrap_or(sha)
+                                                    )
+                                                })
+                                                .unwrap_or_default()
+                                        })
+                                    }))
+                                    .on_press(move || {
+                                        let commit = self.rows.with_untracked(|rows| {
+                                            rows.get(row.index()).map(|(sha, _)| sha.clone())
+                                        });
+                                        if let Some(commit) = commit {
+                                            self.close();
+                                            locate(commit, file.clone());
+                                        }
+                                    })
+                            },
+                        )
+                        .estimated_item_size(px(30.0))
+                        .h(px(260.0)),
+                    )
+                    .child(
+                        view()
+                            .flex_row()
+                            .gap_2()
+                            .child(dynamic(move || {
+                                let retry = self.error.with(Option::is_some);
+                                self.next.with(Option::is_some).then(|| {
+                                    button()
+                                        .child(text(if retry {
+                                            "Retry"
+                                        } else {
+                                            "Continue Searching Older Commits"
+                                        }))
+                                        .disabled(self.busy)
+                                        .on_press(move || self.load_page())
                                 })
-                        },
-                    ).estimated_item_size(px(30.0)).h(px(260.0)))
-                    .child(view().flex_row().gap_2()
-                        .child(dynamic(move || {
-                            let retry = self.error.with(Option::is_some);
-                            self.next.with(Option::is_some).then(|| {
-                                button().child(text(if retry { "Retry" } else { "Continue Searching Older Commits" }))
-                                    .disabled(self.busy)
-                                    .on_press(move || self.load_page())
-                            })
-                        }))
-                        .child(button().child(text(|| nsh_core::t!("common.close"))).on_press(move || self.close()))),
+                            }))
+                            .child(
+                                button()
+                                    .child(text(|| nsh_core::t!("common.close")))
+                                    .on_press(move || self.close()),
+                            ),
+                    ),
                 660.0,
             ))
     }

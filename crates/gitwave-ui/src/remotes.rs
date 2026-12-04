@@ -70,7 +70,7 @@ impl Remotes {
         });
         view()
             .child(
-                button()
+                crate::chrome::resource_button()
                     .child(text(|| nsh_core::t!("remotes.title")))
                     .disabled(move || {
                         self.busy.get()
@@ -198,10 +198,10 @@ impl Remotes {
                             .disabled(self.busy)
                             .on_press(move || self.load_form(None)),
                     )
-                    .child(text("Name"))
+                    .child(text(|| nsh_core::t!("remotes.edit.name")))
                     .child(
                         input()
-                            .label("Remote name")
+                            .label(|| nsh_core::t!("remotes.edit.name"))
                             .value(self.name)
                             .readonly(self.busy)
                             .on_change(move |value: &str| self.name.set(value.to_owned())),
@@ -222,7 +222,7 @@ impl Remotes {
                                 .child(
                                     input()
                                         .label(|| nsh_core::t!("remotes.edit.pushPlaceholder"))
-                                        .placeholder("Use fetch URL")
+                                        .placeholder(|| nsh_core::t!("remotes.edit.useFetch"))
                                         .value(self.push_url)
                                         .readonly(self.busy)
                                         .on_change(move |value: &str| {
@@ -254,7 +254,7 @@ impl Remotes {
                             )
                             .child(
                                 button()
-                                    .child(text("Remove…"))
+                                    .child(text(|| nsh_core::t!("common.remove")))
                                     .disabled(move || {
                                         self.busy.get()
                                             || self.confirming.get()

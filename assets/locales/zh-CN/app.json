@@ -1,5 +1,10 @@
 {
   "app": {
+    "window": {
+      "minimize": "最小化",
+      "maximize": "最大化或还原",
+      "close": "关闭窗口"
+    },
     "revisions": {
       "setBase": "设为比较起点",
       "compare": "与选中提交比较",
@@ -9,12 +14,23 @@
       "noEntries": "已扫描的提交中没有匹配项。"
     },
     "sidebar": {
+      "workspaces": "工作区",
+      "oneRepository": "1 个仓库",
+      "repositoryCount": "{{count}} 个仓库",
+      "chooseWorkspace": "选择工作区",
       "repositories": "仓库列表",
       "references": "引用和资源",
       "currentRepository": "当前仓库",
       "editRepository": "编辑仓库",
       "health": "健康",
-      "recovery": "恢复"
+      "recovery": "恢复",
+      "moveUp": "上移",
+      "moveDown": "下移",
+      "removeFromWorkspace": "从工作区移除…",
+      "missingRepository": "仓库已丢失",
+      "addToStart": "添加仓库以开始",
+      "loadingRepository": "正在加载仓库…",
+      "repositoryPath": "仓库路径"
     },
     "emptyState": {
       "noWorkspaceTitle": "未选择工作区",
@@ -44,8 +60,8 @@
       "collapseFolders": "全部收起目录",
       "noFiles": "此 commit 没有文件变更",
       "viewCommit": "在历史中查看提交",
-    "resizeComposer": "调整提交编辑区高度",
-    "resizeFiles": "调整文件列表宽度",
+      "resizeComposer": "调整提交编辑区高度",
+      "resizeFiles": "调整文件列表宽度",
       "resizeHistory": "调整历史与详情高度",
       "toggleSidebar": "显示或隐藏导航",
       "focus": "专注 diff",

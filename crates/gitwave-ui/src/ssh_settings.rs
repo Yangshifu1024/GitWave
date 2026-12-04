@@ -71,21 +71,20 @@ impl SshSettings {
         false
     }
 
-    pub(crate) fn panel(self, back: impl Fn() + 'static) -> impl IntoElement {
+    pub(crate) fn panel(self) -> impl IntoElement {
         view()
-            .p_4()
             .gap_3()
             .child(text(|| nsh_core::t!("settings.sections.ssh")))
             .child(dynamic(move || self.error.get().map(text)))
             .child(dynamic(move || {
                 self.keys.with(|keys| {
                     let message = match keys {
-                        Some(keys) if !keys.agent_running => Some("SSH agent is unavailable"),
-                        Some(keys) if keys.keys.is_empty() => Some("No SSH keys are loaded"),
-                        None if self.busy.get() => Some("Loading SSH keys…"),
+                        Some(keys) if !keys.agent_running => Some("ssh.agentDown.title"),
+                        Some(keys) if keys.keys.is_empty() => Some("ssh.empty.title"),
+                        None if self.busy.get() => Some("ssh.loading"),
                         _ => None,
                     };
-                    message.map(text)
+                    message.map(|key| text(move || nsh_core::t!(key)))
                 })
             }))
             .child(dynamic(move || {
@@ -109,10 +108,12 @@ impl SshSettings {
                 self.result.get().map(|result| {
                     view()
                         .gap_2()
-                        .child(text(if result.success {
-                            "Connection succeeded"
-                        } else {
-                            "Connection failed"
+                        .child(text(move || {
+                            if result.success {
+                                nsh_core::t!("ssh.test.success")
+                            } else {
+                                nsh_core::t!("ssh.test.failed")
+                            }
                         }))
                         .child(text(result.message).select_text())
                 })
@@ -123,7 +124,7 @@ impl SshSettings {
                     .gap_2()
                     .child(
                         button()
-                            .child(text("Add Key…"))
+                            .child(text(|| nsh_core::t!("ssh.actions.addKey")))
                             .disabled(move || self.busy() || !self.agent_running())
                             .on_press(move || self.show_form(Form::Add)),
                     )
@@ -138,12 +139,6 @@ impl SshSettings {
                             .child(text(|| nsh_core::t!("common.refresh")))
                             .disabled(self.busy)
                             .on_press(move || self.run(KeyAction::Refresh)),
-                    )
-                    .child(
-                        button()
-                            .child(text(|| nsh_core::t!("ai.preview.back")))
-                            .disabled(self.busy)
-                            .on_press(back),
                     ),
             )
     }
@@ -157,14 +152,14 @@ impl SshSettings {
         #[cfg(target_os = "windows")]
         {
             button()
-                .child(text("Start OpenSSH Agent"))
+                .child(text(|| nsh_core::t!("ssh.agentDown.startButton")))
                 .disabled(self.busy)
                 .on_press(move || self.start_agent())
                 .into_element()
         }
         #[cfg(not(target_os = "windows"))]
         {
-            text("Start ssh-agent and launch GitWave from its session.").into_element()
+            text(|| nsh_core::t!("ssh.agentDown.description")).into_element()
         }
     }
 
@@ -201,7 +196,7 @@ impl SshSettings {
                         )
                         .child(
                             button()
-                                .child(text("Unload"))
+                                .child(text(|| nsh_core::t!("ssh.actions.unload")))
                                 .disabled(move || self.busy() || !can_unload)
                                 .on_press(move || self.run(KeyAction::Remove(path.clone()))),
                         )
@@ -233,8 +228,8 @@ impl SshSettings {
             .gap_2()
             .child(
                 input()
-                    .label("Private key path")
-                    .placeholder("Private key path")
+                    .label(|| nsh_core::t!("ssh.add.keyPath"))
+                    .placeholder(|| nsh_core::t!("ssh.add.keyPath"))
                     .value(self.path)
                     .readonly(self.busy)
                     .on_change(move |value: &str| self.path.set(value.to_owned())),
@@ -245,13 +240,13 @@ impl SshSettings {
                     .gap_2()
                     .child(
                         button()
-                            .child(text("Browse…"))
+                            .child(text(|| nsh_core::t!("common.browse")))
                             .disabled(self.busy)
                             .on_press(move || self.browse()),
                     )
                     .child(
                         button()
-                            .child(text("Load Key"))
+                            .child(text(|| nsh_core::t!("ssh.actions.add")))
                             .disabled(move || {
                                 self.busy() || self.path.with(|path| path.trim().is_empty())
                             })
@@ -266,16 +261,16 @@ impl SshSettings {
             .gap_2()
             .child(
                 input()
-                    .label("SSH host")
-                    .placeholder("Host")
+                    .label(|| nsh_core::t!("ssh.test.host"))
+                    .placeholder(|| nsh_core::t!("ssh.test.host"))
                     .value(self.host)
                     .readonly(self.busy)
                     .on_change(move |value: &str| self.host.set(value.to_owned())),
             )
             .child(
                 input()
-                    .label("SSH username")
-                    .placeholder("Username")
+                    .label(|| nsh_core::t!("ssh.test.user"))
+                    .placeholder(|| nsh_core::t!("ssh.test.user"))
                     .value(self.user)
                     .readonly(self.busy)
                     .on_change(move |value: &str| self.user.set(value.to_owned())),
@@ -286,7 +281,7 @@ impl SshSettings {
                     .gap_2()
                     .child(
                         button()
-                            .child(text("Test"))
+                            .child(text(|| nsh_core::t!("ssh.test.run")))
                             .disabled(move || {
                                 self.busy()
                                     || self.host.with(|host| host.trim().is_empty())
@@ -311,7 +306,7 @@ impl SshSettings {
         if self.busy.get_untracked() {
             return;
         }
-        let request = pick_paths(OpenDialog::files().title("Choose an SSH Private Key"));
+        let request = pick_paths(OpenDialog::files().title(nsh_core::t!("ssh.add.chooseKey")));
         self.busy.set(true);
         ui::spawn_for(self.owner, async move {
             let result = request.await;
@@ -324,7 +319,7 @@ impl SshSettings {
                             self.error.set(None);
                         } else {
                             self.error
-                                .set(Some("The selected file path is invalid Unicode".into()));
+                                .set(Some(nsh_core::t!("ssh.add.invalidPath").into()));
                         }
                     }
                 }

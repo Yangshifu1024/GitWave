@@ -21,7 +21,9 @@
       "title": "编辑远程「{{name}}」",
       "namePlaceholder": "名称",
       "fetchPlaceholder": "fetch URL",
-      "pushPlaceholder": "push URL（留空 = 与 fetch 相同）"
+      "pushPlaceholder": "push URL（留空 = 与 fetch 相同）",
+      "name": "远程仓库名称",
+      "useFetch": "使用 fetch URL"
     },
     "delete": {
       "title": "移除远程「{{name}}」？",

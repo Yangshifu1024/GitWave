@@ -49,7 +49,8 @@ impl HistorySearch {
     pub(crate) fn controls(self, locate: impl Fn(String) + Copy + 'static) -> impl IntoElement {
         view()
             .child(
-                button()
+                crate::chrome::title_action()
+                    .child(crate::chrome::icon(crate::chrome::glyph::SEARCH, 13.0))
                     .child(text(|| nsh_core::t!("app.workbench.search")))
                     .disabled(move || {
                         self.repository.with(|repo| {
@@ -76,7 +77,7 @@ impl HistorySearch {
                     .child(
                         input()
                             .label(|| nsh_core::t!("app.workbench.search"))
-                            .placeholder("Commit message, author, or SHA")
+                            .placeholder(|| nsh_core::t!("app.workbench.searchHint"))
                             .value(self.query)
                             .on_change(move |query: &str| self.change(query)),
                     )

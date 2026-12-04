@@ -97,7 +97,7 @@ impl Refresh {
                 })
                 .then(|| {
                     button()
-                        .child(text("Cancel Workspace Refresh"))
+                        .child(text(|| nsh_core::t!("settings.general.cancelRefresh")))
                         .on_press(move || self.cancel())
                 })
         })

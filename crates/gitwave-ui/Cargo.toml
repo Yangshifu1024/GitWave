@@ -2,7 +2,7 @@
 name = "gitwave-ui"
 version.workspace = true
 edition.workspace = true
-rust-version = "1.100"
+rust-version.workspace = true
 publish = false
 license = "MIT"
 

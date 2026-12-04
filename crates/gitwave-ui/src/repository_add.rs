@@ -46,20 +46,11 @@ impl AddRepositories {
         }
     }
 
-    pub(crate) fn controls(
+    pub(crate) fn dialog(
         self,
         completed: impl Fn(Workspace, String, bool) + Copy + 'static,
     ) -> impl IntoElement {
-        view()
-            .child(
-                button()
-                    .child(text(|| nsh_core::t!("menu.repository.add.text")))
-                    .disabled(move || self.context.with(Option::is_none) || self.adding.get())
-                    .on_press(move || self.open()),
-            )
-            .child(dynamic(move || {
-                self.open.get().then(|| self.editor(completed))
-            }))
+        dynamic(move || self.open.get().then(|| self.editor(completed)))
     }
 
     pub(crate) fn open(self) {
@@ -79,21 +70,21 @@ impl AddRepositories {
     ) -> impl IntoElement {
         let locked = move || self.adding.get() || self.browsing.get();
         dialog()
-            .label("Add Local Repositories")
+            .label(|| nsh_core::t!("repo.setup.localDirectories"))
             .on_cancel(move || self.close())
             .child(ui::dialog_body(
                 view()
                     .p_4()
                     .gap_3()
-                    .child(text("Add Local Repositories"))
+                    .child(text(|| nsh_core::t!("repo.setup.localDirectories")))
                     .child(
                         view()
                             .flex_row()
                             .gap_2()
                             .child(
                                 input()
-                                    .label("Repository directory")
-                                    .placeholder("Repository directory")
+                                    .label(|| nsh_core::t!("repo.setup.directory"))
+                                    .placeholder(|| nsh_core::t!("repo.setup.directory"))
                                     .value(self.path)
                                     .readonly(locked)
                                     .flex_1()
@@ -102,7 +93,7 @@ impl AddRepositories {
                             )
                             .child(
                                 button()
-                                    .child(text("Add to List"))
+                                    .child(text(|| nsh_core::t!("repo.setup.addToList")))
                                     .disabled(move || {
                                         locked() || self.path.with(|path| path.trim().is_empty())
                                     })
@@ -110,7 +101,7 @@ impl AddRepositories {
                             )
                             .child(
                                 button()
-                                    .child(text("Browse…"))
+                                    .child(text(|| nsh_core::t!("common.browse")))
                                     .disabled(locked)
                                     .on_press(move || self.browse()),
                             ),

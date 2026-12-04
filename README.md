@@ -2,7 +2,7 @@
 
 > Local-first Git client with AI collaboration. Website: **[gitwave.work](https://gitwave.work)**
 
-**Status:** v1.1.0 · [Release notes](https://github.com/Yangshifu1024/GitWave/releases) · [Product scope](./docs/pm/core/01-features.md) · [Engineering decisions](./docs/tech/README.md)
+**Latest published version:** v1.1.0 · [Release notes](https://github.com/Yangshifu1024/GitWave/releases) · [Product scope](./docs/pm/core/01-features.md) · [Engineering decisions](./docs/tech/README.md)
 
 ### What's new in v1.1.0
 
@@ -79,21 +79,21 @@ History groups the selected commit’s changed files by directory. Select a file
 
 ## Tech stack
 
-- **Desktop:** Rust and GPUI Kit with platform-native packages for macOS, Windows and Linux.
+- **Desktop:** Rust and NSH 0.8 with native packages for macOS arm64, Windows x64 and Linux x64.
 - **Core:** Rust domain, application and infrastructure crates using vendored libgit2, SQLite and OS credential storage.
-- **Release:** Cargo builds the application and Minisign-compatible signer. Native packaging and signature verification run in GitHub Actions.
+- **Release:** NSH packages the application. GitHub Actions verify packaged installs and signed whole-app updates on each platform.
 
 ## Development
 
-Install Rust 1.100 or later and the [native build prerequisites](docs/native-build.md#运行).
+Install Rust 1.100 or later, NSH 0.8.0 and the [native build prerequisites](docs/native-build.md#运行).
 
 | Command | What it does |
 |---|---|
-| `make dev` | Launch GPUI with an isolated development profile |
+| `make dev` | Launch the NSH desktop app with an isolated development profile |
 | `make check` | Check Rust formatting and lint, test the workspace, and check translation parity |
-| `make build` | Build the stable GPUI executable after checks |
+| `make build` | Package the NSH desktop app for the host platform after checks |
 
-Platform packaging commands and stable-profile migration steps are in the [GPUI guide](docs/native-build.md).
+Platform packaging commands and stable-profile migration steps are in the [native build guide](docs/native-build.md).
 
 ## CI and releases
 
@@ -101,7 +101,7 @@ Platform packaging commands and stable-profile migration steps are in the [GPUI 
 - Version tags run the **build** workflow for installers, signatures and a GitHub release draft.
 - Publishing a release deploys the static website from `site/`.
 
-Update `release.json` and the Cargo workspace version together. See the [release skill](.agents/skills/gitwave-release/SKILL.md) for lockfile updates, verification, tagging and publication.
+Keep the versions in `release.json`, `nsh.json` and the Cargo workspace synchronized. See the [release skill](.agents/skills/gitwave-release/SKILL.md) for lockfile updates, verification, tagging and publication.
 
 ## Documentation
 

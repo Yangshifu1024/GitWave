@@ -8,6 +8,7 @@ from pathlib import Path
 
 LOCALES = Path(__file__).resolve().parent
 CORE_ERRORS = LOCALES.parents[1] / "crates/gitwave-core/src/domain/error_codes"
+NATIVE_UI = LOCALES.parents[1] / "crates/gitwave-ui/src"
 
 
 def leaves(value, prefix=""):
@@ -57,6 +58,16 @@ def check():
     }
     if not declared or declared != translated:
         raise ValueError(f"Core error catalog differs from translations: {declared ^ translated}")
+
+    messages = {key for catalog in english.values() for key, _ in leaves(catalog)}
+    missing = {
+        (path.name, key)
+        for path in NATIVE_UI.rglob("*.rs")
+        for key in re.findall(r'\bt!\(\s*"([^"]+)"', path.read_text(encoding="utf-8"))
+        if key not in messages
+    }
+    if missing:
+        raise ValueError(f"Missing native UI translations: {sorted(missing)}")
 
 
 if __name__ == "__main__":

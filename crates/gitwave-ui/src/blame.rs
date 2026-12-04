@@ -94,6 +94,7 @@ impl Blame {
     }
 
     fn annotations(self, file: SharedString) -> impl IntoElement {
+        let font_size = crate::appearance::code_size();
         view()
             .flex_1()
             .min_h(px(0.0))
@@ -136,6 +137,7 @@ impl Blame {
                                     .items_center()
                                     .gap_2()
                                     .app_class("font-mono")
+                                    .text_size(font_size)
                                     .child(
                                         text(line.sha.get(..7).unwrap_or(&line.sha).to_owned())
                                             .w(px(66.0)),

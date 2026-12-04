@@ -14,7 +14,7 @@ use gitwave_core::{
     },
     domain::{error::AppError, error_codes::git, history::CommitDetails, workspace::RepoRef},
 };
-use nsh_base::{button, dialog};
+use nsh_base::{button, dialog, menu, menu_item, menu_separator};
 use nsh_core::{prelude::*, t};
 
 use crate::{
@@ -113,37 +113,60 @@ impl CommitActions {
             .flex_row()
             .flex_wrap()
             .gap_2()
-            .children(
-                [
+            .child(crate::chrome::panel_action()
+                .child(text(|| t!("ai.preview.open")))
+                .disabled(move || self.details.with(Option::is_none))
+                .on_press(move || self.explain(false)),
+            )
+            .child(crate::chrome::panel_action()
+                .accessibility_label(|| Some(t!("commits.header.explainAria").into()))
+                .child(text(|| t!("commits.header.explain")))
+                .disabled(move || self.details.with(Option::is_none))
+                .on_press(move || self.explain(true)),
+            )
+            .child(menu()
+                .trigger(crate::chrome::title_action()
+                    .child(text(|| t!("commits.header.moreActions")))
+                    .child(crate::chrome::icon(crate::chrome::glyph::CHEVRON, 12.0)),
+                )
+                .popup_class("rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-lg")
+                .children([
                     Operation::Checkout,
                     Operation::CherryPick,
                     Operation::Revert,
-                ]
-                .into_iter()
-                .map(|operation| {
-                    button()
+                ].map(|operation| {
+                    menu_item()
+                        .app_class("rounded-sm px-2 py-1 hover:bg-accent focus:bg-accent disabled:opacity-40")
                         .child(text(move || format!("{}…", operation.label())))
                         .disabled(move || self.busy.get() || self.details.with(Option::is_none))
-                        .on_press(move || self.prepare(operation, finished))
-                }),
+                        .on_select(move || self.prepare(operation, finished))
+                }))
+                .child(menu_separator().app_class("my-1 h-px bg-border"))
+                .children([false, true].map(|full| {
+                    menu_item()
+                        .app_class("rounded-sm px-2 py-1 hover:bg-accent focus:bg-accent")
+                        .child(text(move || if full { t!("commits.menu.copyInfo") } else { t!("commits.menu.copySha") }))
+                        .on_select(move || {
+                            if let Some(details) = self.details.get_untracked() {
+                                let copied = if full {
+                                    format!("{}
+{} <{}>
+
+{}", details.sha, details.author, details.author_email, details.message_full)
+                                } else {
+                                    details.sha
+                                };
+                                drop(nsh_core::element::set_clipboard(copied));
+                                self.notice.set(t!("commits.menu.copied").into());
+                            }
+                        })
+                })),
             )
             .child(dynamic(move || {
                 self.confirmation
                     .get()
                     .map(|confirmation| self.confirmation_dialog(confirmation, finished))
             }))
-            .child(
-                button()
-                    .child(text(|| t!("ai.preview.open")))
-                    .disabled(move || self.details.with(Option::is_none))
-                    .on_press(move || self.explain(false)),
-            )
-            .child(
-                button()
-                    .child(text(|| t!("commits.header.explainTitle")))
-                    .disabled(move || self.details.with(Option::is_none))
-                    .on_press(move || self.explain(true)),
-            )
             .child(dynamic(move || {
                 self.explanation.active().then(|| {
                     dialog()

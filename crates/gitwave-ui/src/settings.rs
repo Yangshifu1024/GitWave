@@ -20,13 +20,51 @@ use nsh_core::{
     t,
 };
 
-use crate::{ai_preview::REPLY_LANGUAGE_KEY, locale};
+use crate::{
+    ai_preview::REPLY_LANGUAGE_KEY,
+    appearance::{Preference, Preferences},
+    chrome::{self, glyph},
+    locale,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Section {
+    General,
+    Appearance,
+    Ai,
+    Network,
+    Ssh,
+}
+
+impl Section {
+    fn pages() -> [(Self, &'static str, &'static str); 5] {
+        [
+            (Self::General, "settings.sections.general", glyph::SETTINGS),
+            (
+                Self::Appearance,
+                "settings.sections.appearance",
+                glyph::MONITOR,
+            ),
+            (Self::Ai, "ai.title", glyph::SPARKLES),
+            (Self::Network, "settings.sections.network", glyph::GLOBE),
+            (Self::Ssh, "settings.sections.ssh", glyph::KEY),
+        ]
+    }
+}
+
+pub(crate) fn heading(title: impl Fn() -> String + 'static) -> impl IntoElement {
+    text(title).app_class("pt-1 text-[12px] text-chrome-secondary")
+}
+
+fn hint(title: impl Fn() -> String + 'static) -> impl IntoElement {
+    text(title).app_class("text-[12px] text-muted-foreground")
+}
 
 pub(crate) const APPEARANCE_KEY: &str = "gitwave-theme";
 pub(crate) const AUTO_UPDATE_KEY: &str = "auto_update";
 const REPLY_LANGUAGES: [(&str, &str); 4] = [
     ("en", "English"),
-    ("zh", "简体中文"),
+    ("zh", "中文"),
     ("ja", "日本語"),
     ("ko", "한국어"),
 ];
@@ -134,7 +172,12 @@ pub(crate) struct Settings {
     pub(crate) shortcuts: Signal<[String; 4]>,
     shortcut_draft: Signal<[String; 4]>,
     ssh: crate::ssh_settings::SshSettings,
-    ssh_open: Signal<bool>,
+    section: Signal<Section>,
+    preferences: Preferences,
+    font_drafts: Signal<[String; 5]>,
+    ai: crate::ai_settings::AiSettings,
+    workspaces: Signal<Vec<gitwave_core::domain::workspace::Workspace>>,
+    workspace: Signal<Option<SharedString>>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -175,6 +218,9 @@ impl Settings {
         context: Signal<Option<AppContext>>,
         repository: Signal<Option<RepoRef>>,
         notice: Signal<SharedString>,
+        workspaces: Signal<Vec<gitwave_core::domain::workspace::Workspace>>,
+        workspace: Signal<Option<SharedString>>,
+        preferences: Preferences,
     ) -> Self {
         let settings = Self {
             owner: Owner::current(),
@@ -199,7 +245,12 @@ impl Settings {
             shortcuts: signal(DEFAULT_SHORTCUTS.map(str::to_owned)),
             shortcut_draft: signal(DEFAULT_SHORTCUTS.map(str::to_owned)),
             ssh: crate::ssh_settings::SshSettings::new(),
-            ssh_open: signal(false),
+            section: signal(Section::General),
+            preferences,
+            font_drafts: signal(Default::default()),
+            ai: crate::ai_settings::AiSettings::new(context, workspace, notice),
+            workspaces,
+            workspace,
         };
         effect(move || {
             let open = settings.open.get();
@@ -225,6 +276,14 @@ impl Settings {
                         .app_settings
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let mut preferences = [const { String::new() }; 5];
+                    for preference in Preference::ALL {
+                        let raw = storage
+                            .get(preference.key())?
+                            .and_then(|json| serde_json::from_str::<String>(&json).ok())
+                            .unwrap_or_default();
+                        preferences[preference as usize] = preference.normalize(&raw);
+                    }
                     Ok::<_, gitwave_core::domain::error::AppError>((
                         storage.get(APPEARANCE_KEY)?,
                         storage.get(SHORTCUTS_KEY)?,
@@ -232,11 +291,22 @@ impl Settings {
                         storage.get(REPLY_LANGUAGE_KEY)?,
                         storage.get(AUTO_UPDATE_KEY)?,
                         refresh,
+                        preferences,
                     ))
                 })
                 .await;
                 let value = match result {
-                    Ok(Ok((value, shortcuts, language, reply_language, auto_update, refresh))) => {
+                    Ok(Ok((
+                        value,
+                        shortcuts,
+                        language,
+                        reply_language,
+                        auto_update,
+                        refresh,
+                        preferences,
+                    ))) => {
+                        settings.font_drafts.set(preferences.clone());
+                        settings.preferences.install(preferences);
                         let language = language
                             .as_deref()
                             .and_then(|json| serde_json::from_str::<String>(json).ok());
@@ -319,17 +389,26 @@ impl Settings {
     }
 
     pub(crate) fn open(self) {
+        self.open_section(Section::General);
+    }
+
+    pub(crate) fn open_ai(self) {
+        self.open_section(Section::Ai);
+    }
+
+    fn open_section(self, section: Section) {
         let Some(context) = self.context.get_untracked() else {
             return;
         };
         if self.open.get_untracked() {
+            self.select_section(section);
             return;
         }
         self.shortcut_draft.set(self.shortcuts.get_untracked());
         if let Some(preference) = self.refresh.get_untracked() {
             self.set_refresh(preference);
         }
-        self.ssh_open.set(false);
+        self.select_section(section);
         self.draft.set(None);
         self.error.set(None);
         self.busy.set(true);
@@ -345,8 +424,37 @@ impl Settings {
         });
     }
 
+    fn select_section(self, section: Section) {
+        let previous = self.section.get_untracked();
+        if self.busy.get_untracked() || self.ssh.busy() || self.ai.busy() {
+            return;
+        }
+        self.section.set(section);
+        if previous == Section::Ssh && section != Section::Ssh {
+            self.ssh.dismiss_inline();
+        }
+        if section == Section::Ssh {
+            self.ssh.open();
+        }
+        if section == Section::Ai {
+            let Some(id) = self.workspace.get_untracked() else {
+                return;
+            };
+            if let Some(name) = self.workspaces.with_untracked(|workspaces| {
+                workspaces
+                    .iter()
+                    .find(|workspace| workspace.id == id.as_ref())
+                    .map(|workspace| workspace.name.clone())
+            }) {
+                self.ai.open(id, name);
+            }
+        }
+    }
+
     fn close(self) {
-        if !self.busy.get_untracked() && !self.ssh.busy() {
+        if !self.busy.get_untracked() && !self.ssh.busy() && !self.ai.busy() {
+            self.ai.close();
+            self.section.set(Section::General);
             self.open.set(false);
         }
     }
@@ -355,62 +463,80 @@ impl Settings {
         dialog()
             .label(|| t!("settings.title"))
             .on_cancel(move || {
-                if !self.ssh_open.get_untracked() || !self.ssh.dismiss_inline() {
+                if self.section.get_untracked() != Section::Ssh || !self.ssh.dismiss_inline() {
                     self.close();
                 }
             })
             .child(crate::ui::dialog_body(
-                dynamic(move || {
-                    if self.ssh_open.get() {
-                        self.ssh
-                            .panel(move || self.ssh_open.set(false))
-                            .into_element()
-                    } else {
-                        self.preferences().into_element()
-                    }
-                }),
-                460.0,
+                view()
+                    .h(px(542.0))
+                    .max_h(relative(0.88))
+                    .p_4()
+                    .gap_2()
+                    .child(
+                        view().flex_row().items_center().justify_between()
+                            .child(text(|| t!("settings.title")).app_class("text-base font-semibold"))
+                            .child(chrome::title_action().h(px(20.0)).px_0()
+                                .accessibility_label(|| Some(t!("common.close").into()))
+                                .disabled(move || self.busy.get() || self.ssh.busy() || self.ai.busy())
+                                .child(chrome::icon(glyph::CLOSE, 15.0))
+                                .on_press(move || self.close())),
+                    )
+                    .child(
+                        view().h(px(480.0)).min_h(px(0.0)).flex_row()
+                            .child(
+                                view().w(px(176.0)).flex_none().gap_1().pr_2().border_r_1()
+                                    .border_color(move || nsh_base::theme().border)
+                                    .children(Section::pages().map(|(section, name, icon)| {
+                                        button()
+                                            .app_class("h-10 w-full flex-row justify-start items-center gap-2 rounded-md px-3 text-[13px] focus-visible:border-ring")
+                                            .bg(move || {
+                                                if self.section.get() == section {
+                                                    nsh_base::theme().color("sidebar-selection").unwrap_or(nsh_base::theme().sidebar_accent)
+                                                } else {
+                                                    AdaptiveColor::TRANSPARENT
+                                                }
+                                            })
+                                            .text_color(move || {
+                                                if self.section.get() == section {
+                                                    nsh_base::theme().primary
+                                                } else {
+                                                    nsh_base::theme().foreground
+                                                }
+                                            })
+                                            .disabled(move || self.busy.get() || self.ssh.busy() || self.ai.busy())
+                                            .selected(move || self.section.get() == section)
+                                            .child(chrome::icon(icon, 15.0))
+                                            .child(text(move || t!(name)))
+                                            .on_press(move || self.select_section(section))
+                                    })),
+                            )
+                            .child(dynamic(move || {
+                                let section = self.section.get();
+                                scroll().flex_1().h_full().min_w(px(0.0))
+                                    .child(view().pl_5().pr_2()
+                                        .child(dynamic(move || self.error.get().map(|error| text(error).app_class("text-destructive"))))
+                                        .child(match section {
+                                            Section::General => self.general().into_element(),
+                                            Section::Appearance => self.appearance_controls().into_element(),
+                                            Section::Ai => self.ai.panel().into_element(),
+                                            Section::Network => self.network().into_element(),
+                                            Section::Ssh => self.ssh.panel().into_element(),
+                                        }))
+                            })),
+                    ),
+                800.0,
             ))
     }
 
-    fn preferences(self) -> impl IntoElement {
+    fn general(self) -> impl IntoElement {
         view()
-            .p_4()
-            .gap_3()
-            .child(text(|| t!("settings.title")))
-            .child(
-                view()
-                    .flex_row()
-                    .gap_2()
-                    .child(view().flex_1().child(self.language_controls()))
-                    .child(view().flex_1().child(self.reply_language_controls())),
-            )
-            .child(self.repository_policy_controls())
-            .child(
-                crate::ui::select("Appearance", move || {
-                    self.appearance.get().map(|value| match appearance(&value) {
-                        Appearance::Light => t!("settings.appearance.themeLight").into(),
-                        Appearance::Dark => t!("settings.appearance.themeDark").into(),
-                        Appearance::System => t!("settings.appearance.themeSystem").into(),
-                    })
-                })
-                .accessibility_label(|| Some(t!("settings.sections.appearance").into()))
-                .items(|| {
-                    vec![
-                        SelectItem::new("system", t!("settings.appearance.themeSystem")),
-                        SelectItem::new("light", t!("settings.appearance.themeLight")),
-                        SelectItem::new("dark", t!("settings.appearance.themeDark")),
-                    ]
-                })
-                .value(move || SelectValue::from(self.appearance.get()))
-                .disabled(move || self.busy.get() || self.appearance.with(Option::is_none))
-                .on_change(move |value: &Option<SharedString>| {
-                    if let Some(value) = value {
-                        self.save_appearance(value.clone());
-                    }
-                }),
-            )
+            .gap_2()
+            .child(self.language_controls())
+            .child(self.reply_language_controls())
+            .child(heading(|| t!("settings.general.autoRefresh")))
             .child(self.refresh_controls())
+            .child(heading(|| t!("settings.general.updates")))
             .child(
                 crate::ui::checkbox(
                     || t!("settings.general.autoUpdateCheckbox"),
@@ -419,48 +545,102 @@ impl Settings {
                 )
                 .disabled(move || self.busy.get() || self.auto_update.with(Option::is_none)),
             )
-            .child(text(|| t!("settings.network.proxy")))
-            .child(dynamic(move || self.error.get().map(text)))
+            .child(hint(|| t!("settings.general.updatesHint")))
             .child(
-                crate::ui::select("Proxy mode", move || {
-                    self.draft.with(|draft| {
-                        draft
-                            .as_ref()
-                            .map(|settings| t!(proxy_mode_key(settings.mode)).into())
-                    })
-                })
-                .accessibility_label(|| Some(t!("settings.network.proxy").into()))
-                .items(|| {
-                    vec![
-                        SelectItem::new("system", t!(proxy_mode_key(ProxyMode::System))),
-                        SelectItem::new("manual", t!(proxy_mode_key(ProxyMode::Manual))),
-                        SelectItem::new("off", t!(proxy_mode_key(ProxyMode::Off))),
-                    ]
-                })
-                .value(move || {
-                    SelectValue::from(self.draft.with(|draft| {
-                        draft.as_ref().map(|settings| {
-                            SharedString::from(match settings.mode {
-                                ProxyMode::System => "system",
-                                ProxyMode::Manual => "manual",
-                                ProxyMode::Off => "off",
-                            })
-                        })
+                chrome::panel_action()
+                    .self_start()
+                    .disabled(self.checking_updates)
+                    .child(text(move || {
+                        if self.checking_updates.get() {
+                            t!("settings.general.checking")
+                        } else {
+                            t!("settings.general.checkForUpdates")
+                        }
                     }))
-                })
-                .disabled(move || self.busy.get() || self.draft.with(Option::is_none))
-                .on_change(move |value: &Option<SharedString>| {
-                    self.draft.update(|draft| {
-                        if let Some(settings) = draft {
-                            settings.mode = match value.as_deref() {
-                                Some("manual") => ProxyMode::Manual,
-                                Some("off") => ProxyMode::Off,
-                                _ => ProxyMode::System,
-                            };
+                    .on_press(move || self.check_for_updates()),
+            )
+            .child(heading(|| t!("settings.scoped.chord")))
+            .child(segments(
+                [
+                    ("mod+k", "Mod+K"),
+                    ("mod+shift+k", "Mod+Shift+K"),
+                    ("mod+alt+k", "Mod+Alt+K"),
+                ],
+                str::to_owned,
+                move |value| self.shortcuts.with(|keys| keys[3] == value),
+                move || self.busy.get(),
+                move |value| {
+                    self.shortcut_draft.set(self.shortcuts.get_untracked());
+                    self.shortcut_draft
+                        .update(|keys| keys[3] = value.to_string());
+                    self.save_shortcuts();
+                },
+            ))
+            .child(self.repository_policy_controls())
+            .child(self.shortcut_controls())
+    }
+
+    fn shortcut_controls(self) -> impl IntoElement {
+        view()
+            .gap_2()
+            .child(heading(|| t!("settings.shortcuts.title")))
+            .children(
+                SHORTCUT_LABEL_KEYS
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, label)| {
+                        view().gap_1().child(hint(move || t!(label))).child(
+                            input()
+                                .label(move || t!(label))
+                                .value(move || self.shortcut_draft.with(|keys| keys[index].clone()))
+                                .readonly(self.busy)
+                                .on_change(move |value: &str| {
+                                    self.shortcut_draft
+                                        .update(|keys| keys[index] = value.to_owned());
+                                }),
+                        )
+                    }),
+            )
+            .child(
+                chrome::panel_action()
+                    .self_start()
+                    .child(text(|| t!("settings.shortcuts.save")))
+                    .disabled(move || self.busy.get() || self.appearance.with(Option::is_none))
+                    .on_press(move || self.save_shortcuts()),
+            )
+    }
+
+    fn network(self) -> impl IntoElement {
+        view()
+            .gap_2()
+            .child(heading(|| t!("settings.network.proxy")))
+            .child(view().flex_row().gap_2().children([
+                (ProxyMode::System, glyph::GLOBE),
+                (ProxyMode::Manual, glyph::SETTINGS),
+                (ProxyMode::Off, glyph::MONITOR),
+            ].map(|(mode, icon)| {
+                button()
+                    .app_class("h-[62px] flex-1 items-center justify-center gap-1 rounded-lg border border-input bg-popover text-base hover:border-muted-foreground selected:border-primary selected:bg-history-selection focus-visible:border-ring")
+                    .disabled(move || self.busy.get() || self.draft.with(Option::is_none))
+                    .selected(move || self.draft.with(|draft| draft.as_ref().is_some_and(|draft| draft.mode == mode)))
+                    .child(chrome::icon(icon, 18.0))
+                    .child(text(move || t!(proxy_mode_key(mode))))
+                    .on_press(move || {
+                        let old = self.draft.get_untracked();
+                        self.draft.update(|draft| {
+                            if let Some(draft) = draft {
+                                draft.mode = mode;
+                            }
+                        });
+                        if old != self.draft.get_untracked()
+                            && (mode != ProxyMode::Manual || self.draft.with_untracked(|draft| {
+                                draft.as_ref().is_some_and(|draft| draft.manual_url.as_ref().is_some_and(|url| !url.trim().is_empty()))
+                            }))
+                        {
+                            self.save();
                         }
                     })
-                }),
-            )
+            })))
             .child(dynamic(move || {
                 self.draft
                     .with(|draft| {
@@ -469,7 +649,9 @@ impl Settings {
                             .is_some_and(|settings| settings.mode == ProxyMode::Manual)
                     })
                     .then(|| {
+                        view().gap_1().child(hint(|| t!("settings.network.manualUrl"))).child(
                         input()
+                            .app_class("h-8 rounded-md border border-input bg-background px-2 focus:border-ring")
                             .label(|| t!("settings.network.manualUrl"))
                             .placeholder("http://127.0.0.1:7890")
                             .value(move || {
@@ -488,58 +670,160 @@ impl Settings {
                                     }
                                 })
                             })
+                            .on_submit(move |_: &str| self.save()),
+                        )
                     })
             }))
-            .child(text(|| t!("settings.shortcuts.title")))
-            .children(
-                SHORTCUT_LABEL_KEYS
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, label)| {
-                        view().gap_1().child(text(move || t!(label))).child(
-                            input()
-                                .label(move || t!(label))
-                                .value(move || self.shortcut_draft.with(|keys| keys[index].clone()))
-                                .readonly(self.busy)
-                                .on_change(move |value: &str| {
-                                    self.shortcut_draft
-                                        .update(|keys| keys[index] = value.to_owned());
-                                }),
-                        )
-                    }),
-            )
-            .child(
-                button()
-                    .child(text(|| t!("settings.shortcuts.save")))
-                    .disabled(move || self.busy.get() || self.appearance.with(Option::is_none))
-                    .on_press(move || self.save_shortcuts()),
-            )
-            .child(
-                button()
-                    .child(text(|| t!("settings.sections.ssh")))
-                    .disabled(self.busy)
-                    .on_press(move || {
-                        self.ssh_open.set(true);
-                        self.ssh.open();
-                    }),
-            )
-            .child(
-                view()
-                    .flex_row()
-                    .gap_2()
-                    .child(
-                        button()
+            .child(hint(move || {
+                self.draft
+                    .with(|draft| match draft.as_ref().map(|value| value.mode) {
+                        Some(ProxyMode::Manual) => t!("settings.network.modeManualHint"),
+                        Some(ProxyMode::Off) => t!("settings.network.modeOffHint"),
+                        Some(ProxyMode::System) => t!("settings.network.modeSystemHint"),
+                        None => String::new(),
+                    })
+            }))
+            .child(dynamic(move || {
+                self.draft.with(|draft| draft.as_ref().is_some_and(|draft| draft.mode == ProxyMode::Manual))
+                    .then(|| view().gap_2()
+                        .child(hint(|| t!("settings.network.loopbackHint")))
+                        .child(chrome::panel_action()
+                            .self_start()
                             .child(text(|| t!("settings.saveProxy")))
-                            .disabled(move || self.busy.get() || self.draft.with(Option::is_none))
-                            .on_press(move || self.save()),
-                    )
-                    .child(
-                        button()
-                            .child(text(|| t!("common.close")))
                             .disabled(self.busy)
-                            .on_press(move || self.close()),
-                    ),
+                            .on_press(move || self.save())))
+            }))
+    }
+
+    fn appearance_controls(self) -> impl IntoElement {
+        view()
+            .gap_2()
+            .child(heading(|| t!("settings.appearance.theme")))
+            .child(segments(
+                [
+                    ("light", "settings.appearance.themeLight"),
+                    ("dark", "settings.appearance.themeDark"),
+                    ("system", "settings.appearance.themeSystem"),
+                ],
+                |label| t!(label),
+                move |value| self.appearance.with(|mode| mode.as_deref() == Some(value)),
+                move || self.busy.get() || self.appearance.with(Option::is_none),
+                move |value| self.save_appearance(value.into()),
+            ))
+            .child(heading(|| t!("settings.appearance.colorPalette")))
+            .child(segments(
+                [("native-blue", "Native Blue"), ("tide", "Tide Studio")],
+                str::to_owned,
+                move |value| self.preferences.value(Preference::Palette) == value,
+                move || self.busy.get(),
+                move |value| self.save_visual_preference(Preference::Palette, value.to_string()),
+            ))
+            .child(heading(|| t!("settings.appearance.fonts")))
+            .child(self.font_row(
+                "settings.appearance.uiFont",
+                Preference::Sans,
+                Preference::SansSize,
+                "system-ui",
+                "16",
+            ))
+            .child(self.font_row(
+                "settings.appearance.monoFont",
+                Preference::Mono,
+                Preference::MonoSize,
+                "GitWave Roboto Mono",
+                "12",
+            ))
+    }
+
+    fn font_row(
+        self,
+        label: &'static str,
+        family: Preference,
+        size: Preference,
+        default_family: &'static str,
+        default_size: &'static str,
+    ) -> impl IntoElement {
+        view()
+            .flex_row()
+            .gap_2()
+            .child(self.font_input(label, family, default_family, 280.0))
+            .child(self.font_input("settings.appearance.size", size, default_size, 72.0))
+    }
+
+    fn font_input(
+        self,
+        label: &'static str,
+        preference: Preference,
+        default: &'static str,
+        width: f32,
+    ) -> impl IntoElement {
+        let save = move || {
+            let value = self
+                .font_drafts
+                .with_untracked(|draft| draft[preference as usize].clone());
+            self.save_visual_preference(preference, value);
+        };
+        view()
+            .w(px(width))
+            .gap_1()
+            .child(hint(move || t!(label)))
+            .child(
+                input()
+                    .app_class(
+                        "h-8 rounded-md border border-input bg-sidebar px-2 focus:border-ring",
+                    )
+                    .label(move || t!(label))
+                    .placeholder(default)
+                    .value(move || {
+                        self.font_drafts
+                            .with(|draft| draft[preference as usize].clone())
+                    })
+                    .readonly(self.busy)
+                    .on_change(move |value: &str| {
+                        self.font_drafts
+                            .update(|draft| draft[preference as usize] = value.to_string())
+                    })
+                    .on_blur(save)
+                    .on_key_down(move |event: &KeyEvent| {
+                        if event.key.as_ref() == "Enter" {
+                            save();
+                        }
+                    }),
             )
+    }
+
+    fn save_visual_preference(self, preference: Preference, value: String) {
+        let Some(context) = self.context.get_untracked() else {
+            return;
+        };
+        if self.busy.get_untracked() {
+            return;
+        }
+        let value = preference.normalize(&value);
+        self.font_drafts
+            .update(|draft| draft[preference as usize] = value.clone());
+        if untracked(|| self.preferences.value(preference)) == value {
+            return;
+        }
+        self.error.set(None);
+        self.busy.set(true);
+        let json = serde_json::Value::from(value.as_str()).to_string();
+        crate::ui::spawn_for(self.owner, async move {
+            let result = blocking(move || {
+                context
+                    .app_settings
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .set(preference.key(), &json)
+            })
+            .await;
+            self.busy.set(false);
+            match result {
+                Ok(Ok(())) => self.preferences.set(preference, value),
+                Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
+                Err(error) => self.error.set(Some(error.to_string().into())),
+            }
+        });
     }
 
     fn repository_policy_controls(self) -> impl IntoElement {
@@ -635,73 +919,55 @@ impl Settings {
 
     fn language_controls(self) -> impl IntoElement {
         view()
-            .gap_1()
-            .child(text(|| t!("settings.general.uiLanguage")))
-            .child(
-                crate::ui::select("UI language", move || {
-                    self.language.get().map(|value| match value.as_ref() {
-                        "en" => "English".into(),
-                        "zh-CN" => "简体中文".into(),
-                        _ => t!("settings.appearance.themeSystem").into(),
-                    })
-                })
-                .accessibility_label(|| Some(t!("settings.general.uiLanguage").into()))
-                .items(|| {
-                    vec![
-                        SelectItem::new("system", t!("settings.appearance.themeSystem")),
-                        SelectItem::new("en", "English"),
-                        SelectItem::new("zh-CN", "简体中文"),
-                    ]
-                })
-                .value(move || SelectValue::from(self.language.get()))
-                .disabled(move || self.busy.get() || self.language.with(Option::is_none))
-                .on_change(move |language: &Option<SharedString>| {
-                    if let Some(language) = language
-                        .as_ref()
-                        .filter(|language| matches!(language.as_ref(), "system" | "en" | "zh-CN"))
-                    {
-                        self.save_language(
-                            locale::LANGUAGE_KEY,
-                            language.clone(),
-                            move |language| {
-                                locale::apply(&language);
-                                self.language.set(Some(language));
-                            },
-                        );
+            .gap_2()
+            .child(heading(|| t!("settings.general.uiLanguage")))
+            .child(segments(
+                [
+                    ("system", "settings.appearance.themeSystem"),
+                    ("en", "English"),
+                    ("zh-CN", "中文"),
+                ],
+                |label| {
+                    if label == "settings.appearance.themeSystem" {
+                        t!(label)
+                    } else {
+                        label.to_owned()
                     }
-                }),
-            )
+                },
+                move |value| {
+                    self.language
+                        .with(|current| current.as_deref() == Some(value))
+                },
+                move || self.busy.get() || self.language.with(Option::is_none),
+                move |value| {
+                    self.save_language(locale::LANGUAGE_KEY, value.into(), move |saved| {
+                        locale::apply(&saved);
+                        self.language.set(Some(saved));
+                    })
+                },
+            ))
+            .child(hint(|| t!("settings.general.uiLanguageHint")))
     }
 
     fn reply_language_controls(self) -> impl IntoElement {
         view()
-            .gap_1()
-            .child(text(|| t!("settings.general.aiLanguage")))
-            .child(
-                crate::ui::select("AI language", move || {
-                    self.reply_language.with(|selected| {
-                        let selected = selected.as_deref()?;
-                        REPLY_LANGUAGES
-                            .into_iter()
-                            .find_map(|(value, label)| (value == selected).then(|| label.into()))
+            .gap_2()
+            .child(heading(|| t!("settings.general.aiLanguage")))
+            .child(segments(
+                REPLY_LANGUAGES,
+                str::to_owned,
+                move |value| {
+                    self.reply_language
+                        .with(|current| current.as_deref() == Some(value))
+                },
+                move || self.busy.get() || self.reply_language.with(Option::is_none),
+                move |value| {
+                    self.save_language(REPLY_LANGUAGE_KEY, value.into(), move |saved| {
+                        self.reply_language.set(Some(saved))
                     })
-                })
-                .accessibility_label(|| Some(t!("settings.general.aiLanguage").into()))
-                .items(
-                    REPLY_LANGUAGES
-                        .map(|(value, label)| SelectItem::new(value, label))
-                        .to_vec(),
-                )
-                .value(move || SelectValue::from(self.reply_language.get()))
-                .disabled(move || self.busy.get() || self.reply_language.with(Option::is_none))
-                .on_change(move |language: &Option<SharedString>| {
-                    if let Some(language) = sanitize_ai_language(language.as_deref()) {
-                        self.save_language(REPLY_LANGUAGE_KEY, language.into(), move |value| {
-                            self.reply_language.set(Some(value))
-                        });
-                    }
-                }),
-            )
+                },
+            ))
+            .child(hint(|| t!("settings.general.aiLanguageHint")))
     }
 
     fn save_language(
@@ -744,31 +1010,37 @@ impl Settings {
                 crate::ui::checkbox(
                     || t!("settings.general.autoRefreshCheckbox"),
                     move || self.refresh_enabled.get(),
-                    move |checked| self.refresh_enabled.set(checked),
+                    move |checked| {
+                        self.refresh_enabled.set(checked);
+                        self.save_refresh();
+                    },
                 )
                 .disabled(move || self.busy.get() || self.refresh.with(Option::is_none)),
             )
+            .child(hint(|| t!("settings.general.autoRefreshHint")))
+            .child(hint(|| t!("settings.general.autoRefreshIntervalLabel")))
             .child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(text(|| t!("settings.general.autoRefreshIntervalLabel")))
-                    .child(
-                        input()
-                            .label(|| t!("settings.general.autoRefreshIntervalLabel"))
-                            .value(self.refresh_minutes)
-                            .readonly(move || self.busy.get() || !self.refresh_enabled.get())
-                            .on_change(move |raw: &str| self.refresh_minutes.set(raw.to_owned()))
-                            .w(px(80.0)),
+                input()
+                    .app_class(
+                        "h-8 rounded-md border border-input bg-sidebar px-2 focus:border-ring",
                     )
-                    .child(
-                        button()
-                            .child(text(|| t!("settings.saveRefresh")))
-                            .disabled(move || self.busy.get() || self.refresh.with(Option::is_none))
-                            .on_press(move || self.save_refresh()),
-                    ),
+                    .label(|| t!("settings.general.autoRefreshIntervalLabel"))
+                    .value(self.refresh_minutes)
+                    .readonly(move || self.busy.get() || !self.refresh_enabled.get())
+                    .on_change(move |raw: &str| self.refresh_minutes.set(raw.to_owned()))
+                    .on_submit(move |_: &str| self.save_refresh())
+                    .on_blur(move || {
+                        if self.refresh.with_untracked(|value| {
+                            value.is_some_and(|value| {
+                                value.minutes.to_string() != self.refresh_minutes.get_untracked()
+                            })
+                        }) {
+                            self.save_refresh();
+                        }
+                    })
+                    .w(px(160.0)),
             )
+            .child(hint(|| t!("settings.general.autoRefreshIntervalHint")))
     }
 
     fn set_refresh(self, preference: auto_refresh::Preference) {
@@ -918,13 +1190,31 @@ impl Settings {
             let result = blocking(move || set_proxy_settings(&context, draft)).await;
             self.busy.set(false);
             match result {
-                Ok(Ok(_)) => {
-                    self.notice.set("Network settings saved".into());
-                    self.open.set(false);
+                Ok(Ok(settings)) => {
+                    self.draft.set(Some(settings));
+                    self.notice.set(t!("settings.network.saved").into());
                 }
                 Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
                 Err(error) => self.error.set(Some(error.to_string().into())),
             }
         });
     }
+}
+
+fn segments<const N: usize>(
+    choices: [(&'static str, &'static str); N],
+    label: impl Fn(&str) -> String + Copy + 'static,
+    selected: impl Fn(&str) -> bool + Copy + 'static,
+    disabled: impl Fn() -> bool + Copy + 'static,
+    select: impl Fn(&'static str) + Copy + 'static,
+) -> impl IntoElement {
+    view().flex_row().self_start().items_center()
+        .app_class("rounded-md border border-border bg-popover p-0.5")
+        .children(choices.map(|(value, name)| {
+            button().app_class("h-7 rounded-sm px-3 hover:bg-popover selected:bg-sidebar-selection focus-visible:border-ring")
+                .selected(move || selected(value))
+                .disabled(disabled)
+                .child(text(move || label(name)))
+                .on_press(move || select(value))
+        }))
 }

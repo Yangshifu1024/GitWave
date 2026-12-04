@@ -1,9 +1,7 @@
 use std::time::{Duration, Instant};
 
 use gitwave_core::{application::AppContext, infrastructure::persistence::AppSettingsRepository};
-use nsh_base::{
-    ResizeHandleContext, ResizeHandleState, button, resizable_panel, resizable_panel_group,
-};
+use nsh_base::{ResizeHandleContext, ResizeHandleState, resizable_panel, resizable_panel_group};
 use nsh_core::{geometry::Axis, keymap::Keystroke, prelude::*, t};
 
 pub(crate) const KEY: &str = "nsh.workbench_layout";
@@ -152,8 +150,15 @@ impl Layout {
             .update(|visible| *visible = !*visible);
     }
 
+    pub(crate) fn navigator_button(self) -> impl IntoElement {
+        crate::chrome::title_action()
+            .accessibility_label(|| Some(t!("app.workbench.toggleSidebar").into()))
+            .child(crate::chrome::icon(crate::chrome::glyph::NAVIGATOR, 14.0))
+            .on_press(move || self.toggle_navigator())
+    }
+
     pub(crate) fn focus_button(self, available: impl Fn() -> bool + 'static) -> impl IntoElement {
-        button()
+        crate::chrome::title_action()
             .child(text(move || {
                 if self.focused.get() {
                     t!("app.workbench.restore")

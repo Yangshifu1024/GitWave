@@ -16,7 +16,8 @@
       "title": "编辑 .gitignore",
       "description": "每行一条模式，相对于仓库根目录。",
       "saving": "保存中…",
-      "saved": ".gitignore 已保存"
+      "saved": ".gitignore 已保存",
+      "rules": ".gitignore 规则"
     },
     "hooks": {
       "title": "Git hooks",
@@ -27,7 +28,9 @@
       "insertSampleTitle": "插入一段起始脚本（仅限 pre-commit）",
       "selectHint": "请在左侧选择要编辑的 hook。",
       "saved": "已保存 hook {{name}}",
-      "actualPath": "正在编辑：{{path}}"
+      "actualPath": "正在编辑：{{path}}",
+      "script": "Hook 脚本",
+      "reload": "重新加载"
     },
     "lfs": {
       "title": "Git LFS",
@@ -42,7 +45,8 @@
       "noPatterns": "尚未跟踪任何 LFS 模式。",
       "patternPlaceholder": "模式，如 *.psd 或 assets/**",
       "patternRequired": "请先输入模式",
-      "track": "跟踪"
+      "track": "跟踪",
+      "patternLabel": "Git LFS 匹配模式"
     },
     "worktrees": {
       "title": "Worktree",
@@ -117,6 +121,19 @@
       "selectFile": "选择文件以查看 blame",
       "loading": "正在加载 blame…",
       "empty": "暂无 blame 信息"
+    },
+    "setup": {
+      "url": "仓库 URL",
+      "destination": "目标文件夹",
+      "chooseDestination": "仓库文件夹路径",
+      "retryClone": "重试克隆",
+      "cancelAuthentication": "取消认证",
+      "localDirectories": "添加本地仓库",
+      "directory": "仓库目录",
+      "addToList": "加入列表",
+      "upstream": "已配置的上游或当前分支",
+      "credentialUser": "用户名",
+      "credentialSecret": "密码或令牌"
     }
   }
 }

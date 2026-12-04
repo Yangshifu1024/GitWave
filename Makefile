@@ -1,5 +1,8 @@
 CARGO ?= cargo
 PYTHON ?= python3
+NSH ?= nsh
+UNAME := $(shell uname -s)
+NSH_TARGET ?= $(if $(filter Darwin,$(UNAME)),macos,$(if $(filter Linux,$(UNAME)),linux,windows))
 
 .DEFAULT_GOAL := help
 .PHONY: test format fmt-check lint check build dev help
@@ -19,11 +22,11 @@ lint: ## 检查原生工作区和发行工具
 
 check: fmt-check lint test ## 提交前全量检查
 
-build: check ## 构建 GPUI 稳定版
-	$(CARGO) build --release --locked --features stable-bundle
+build: check ## 打包当前平台的 NSH 桌面应用
+	$(NSH) package --target $(NSH_TARGET)
 
-dev: ## 启动隔离的 GPUI 开发档案
-	$(CARGO) run --locked
+dev: ## 启动隔离的 NSH 开发档案
+	$(NSH) run
 
 help:
 	@grep -E '^[[:alpha:]-]+:.*?##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'

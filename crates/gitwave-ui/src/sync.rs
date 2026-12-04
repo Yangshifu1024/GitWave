@@ -366,12 +366,24 @@ impl Sync {
     }
 
     pub fn controls(self, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
-        let mut controls = view().flex_row().gap_1();
+        use crate::chrome::{glyph, icon, title_action};
+        let mut controls = view()
+            .flex_row()
+            .border_1()
+            .border_color(move || nsh_base::theme().border)
+            .rounded(px(6.0));
         let after_auth = on_change.clone();
-        for action in [Action::Fetch, Action::Pull, Action::Push] {
+        for (action, symbol) in [
+            (Action::Fetch, glyph::FETCH),
+            (Action::Pull, glyph::ARROW_DOWN),
+            (Action::Push, glyph::ARROW_UP),
+        ] {
             controls = controls.child(
-                button()
+                title_action()
+                    .w(px(76.0))
+                    .justify_center()
                     .disabled(move || self.busy.get() || self.repository.with(Option::is_none))
+                    .child(icon(symbol, 14.0))
                     .child(text(move || action.label()))
                     .on_press(move || self.configure(action)),
             );
@@ -623,7 +635,7 @@ impl Sync {
                 .child(
                     input()
                         .label(|| nsh_core::t!("commits.sync.branch"))
-                        .placeholder("Configured upstream or current branch")
+                        .placeholder(|| nsh_core::t!("repo.setup.upstream"))
                         .value(move || self.draft.with(|draft| draft.pull_branch.clone()))
                         .on_change(move |value: &str| {
                             self.draft
@@ -778,7 +790,7 @@ impl Sync {
                     .child(
                         input()
                             .label(|| nsh_core::t!("common.authPrompt.username"))
-                            .placeholder("Username")
+                            .placeholder(|| nsh_core::t!("repo.setup.credentialUser"))
                             .value(move || self.auth_fields.with(|fields| fields.username.clone()))
                             .on_change(move |value: &str| {
                                 self.auth_fields
@@ -787,8 +799,8 @@ impl Sync {
                     )
                     .child(
                         input()
-                            .label("Password or token")
-                            .placeholder("Password or token")
+                            .label(|| nsh_core::t!("repo.setup.credentialSecret"))
+                            .placeholder(|| nsh_core::t!("repo.setup.credentialSecret"))
                             .masked(true)
                             .value(move || self.auth_fields.with(|fields| fields.password.clone()))
                             .on_change(move |value: &str| {

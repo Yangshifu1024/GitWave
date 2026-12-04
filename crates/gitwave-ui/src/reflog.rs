@@ -87,7 +87,7 @@ impl Reflog {
     ) -> impl IntoElement {
         view()
             .child(
-                button()
+                crate::chrome::resource_button()
                     .child(text(|| nsh_core::t!("app.sidebar.recovery")))
                     .disabled(move || {
                         self.busy.get()
@@ -362,10 +362,10 @@ impl Reflog {
                                     )))
                                 })
                             }))
-                            .child(text("Recovery branch name"))
+                            .child(text(|| nsh_core::t!("repo.reflog.recoveryBranch")))
                             .child(
                                 input()
-                                    .label("Recovery branch name")
+                                    .label(|| nsh_core::t!("repo.reflog.recoveryBranch"))
                                     .value(self.branch_name)
                                     .readonly(self.busy)
                                     .on_change(move |name: &str| {
@@ -441,7 +441,7 @@ impl Reflog {
                                     )
                                     .child(
                                         button()
-                                            .child(text("Hard Reset…"))
+                                            .child(text(|| nsh_core::t!("repo.reflog.resetHere")))
                                             .disabled(move || {
                                                 branch.is_none()
                                                     || self.busy.get()

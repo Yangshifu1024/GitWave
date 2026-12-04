@@ -130,7 +130,7 @@ impl IgnoreRules {
                     .child(text(|| nsh_core::t!("repo.gitignore.title")))
                     .child(
                         input()
-                            .label(".gitignore rules")
+                            .label(|| nsh_core::t!("repo.gitignore.rules"))
                             .multiline(true)
                             .h(px(290.0))
                             .value(self.draft)
@@ -162,13 +162,13 @@ impl IgnoreRules {
     ) -> AnyElement {
         let options = patterns(path);
         dialog()
-            .label("Ignore Untracked File")
+            .label(|| nsh_core::t!("changes.ignore.title"))
             .on_cancel(move || self.cancel())
             .child(ui::dialog_body(
                 view()
                     .p_4()
                     .gap_3()
-                    .child(text("Ignore Untracked File"))
+                    .child(text(|| nsh_core::t!("changes.ignore.title")))
                     .child(
                         radio_group()
                             .accessibility_label("Ignore pattern")
@@ -193,7 +193,7 @@ impl IgnoreRules {
                             .gap_2()
                             .child(
                                 button()
-                                    .child(text("Ignore"))
+                                    .child(text(|| nsh_core::t!("changes.ignore.title")))
                                     .disabled(self.writing)
                                     .on_press(move || self.save(session.clone(), refresh)),
                             )

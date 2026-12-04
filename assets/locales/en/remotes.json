@@ -21,7 +21,9 @@
       "title": "Edit remote \"{{name}}\"",
       "namePlaceholder": "name",
       "fetchPlaceholder": "fetch URL",
-      "pushPlaceholder": "push URL (empty = same as fetch)"
+      "pushPlaceholder": "push URL (empty = same as fetch)",
+      "name": "Remote name",
+      "useFetch": "Use fetch URL"
     },
     "delete": {
       "title": "Remove remote \"{{name}}\"?",

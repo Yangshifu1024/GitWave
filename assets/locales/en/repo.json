@@ -16,7 +16,8 @@
       "title": "Edit .gitignore",
       "description": "One pattern per line, relative to the repository root.",
       "saving": "Saving…",
-      "saved": ".gitignore saved"
+      "saved": ".gitignore saved",
+      "rules": ".gitignore rules"
     },
     "hooks": {
       "title": "Git hooks",
@@ -27,7 +28,9 @@
       "insertSampleTitle": "Insert a starter script (pre-commit only)",
       "selectHint": "Select a hook on the left to edit it.",
       "saved": "Hook {{name}} saved",
-      "actualPath": "Editing: {{path}}"
+      "actualPath": "Editing: {{path}}",
+      "script": "Hook script",
+      "reload": "Reload"
     },
     "lfs": {
       "title": "Git LFS",
@@ -42,7 +45,8 @@
       "noPatterns": "No LFS patterns tracked yet.",
       "patternPlaceholder": "Pattern, e.g. *.psd or assets/**",
       "patternRequired": "Enter a pattern first",
-      "track": "Track"
+      "track": "Track",
+      "patternLabel": "Git LFS pattern"
     },
     "worktrees": {
       "title": "Worktrees",
@@ -117,6 +121,19 @@
       "selectFile": "Select a file to view blame",
       "loading": "Loading blame…",
       "empty": "No blame information available"
+    },
+    "setup": {
+      "url": "Repository URL",
+      "destination": "Destination folder",
+      "chooseDestination": "Path to the repository folder",
+      "retryClone": "Retry Clone",
+      "cancelAuthentication": "Cancel Authentication",
+      "localDirectories": "Add Local Repositories",
+      "directory": "Repository directory",
+      "addToList": "Add to List",
+      "upstream": "Configured upstream or current branch",
+      "credentialUser": "Username",
+      "credentialSecret": "Password or token"
     }
   }
 }

@@ -64,19 +64,14 @@ impl Compare {
             .flex_row()
             .gap_2()
             .child(
-                button()
+                crate::chrome::panel_action()
                     .child(text(|| nsh_core::t!("app.revisions.setBase")))
                     .disabled(move || self.commit.with(Option::is_none))
                     .on_press(move || self.base.set(self.commit.get_untracked())),
             )
             .child(
-                button()
-                    .child(text(move || {
-                        self.base.with(|base| match base {
-                            Some(base) => format!("Compare to {}…", short(base)),
-                            None => "Compare Commits…".to_owned(),
-                        })
-                    }))
+                crate::chrome::panel_action()
+                    .child(text(|| nsh_core::t!("app.revisions.compare")))
                     .disabled(move || {
                         self.base.with(|base| {
                             self.commit

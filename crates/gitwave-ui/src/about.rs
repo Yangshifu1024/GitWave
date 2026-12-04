@@ -24,12 +24,13 @@ pub(crate) fn dialog_content(open: Signal<bool>, notice: Signal<SharedString>) -
                                 .gap_2()
                                 .child(button().child(text(|| t!("about.appData"))).on_press(
                                     move || {
-                                        open_link(notice, || {
-                                            let directory = crate::catalog::preview_directory()
-                                                .ok_or_else(|| {
-                                                    "Could not locate GitWave application data"
-                                                        .to_owned()
-                                                })?;
+                                        let directory =
+                                            crate::catalog::Profile::current().directory();
+                                        open_link(notice, move || {
+                                            let directory = directory.ok_or_else(|| {
+                                                "Could not locate GitWave application data"
+                                                    .to_owned()
+                                            })?;
                                             external_tools::open_in_file_manager(&directory)
                                         });
                                     },

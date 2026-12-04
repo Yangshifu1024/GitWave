@@ -133,23 +133,8 @@ impl RepositorySetup {
         }
     }
 
-    pub(crate) fn controls(self, complete: impl Fn(RepoRef) + Copy + 'static) -> impl IntoElement {
-        view()
-            .flex_row()
-            .gap_2()
-            .children([Mode::Init, Mode::Clone].into_iter().map(|mode| {
-                button()
-                    .child(text(move || format!("{}…", mode.action())))
-                    .disabled(move || {
-                        self.workspace.with(Option::is_none)
-                            || self.git_busy.get()
-                            || self.adding.get()
-                    })
-                    .on_press(move || self.open(mode))
-            }))
-            .child(dynamic(move || {
-                self.mode.get().map(|mode| self.editor(mode, complete))
-            }))
+    pub(crate) fn dialog(self, complete: impl Fn(RepoRef) + Copy + 'static) -> impl IntoElement {
+        dynamic(move || self.mode.get().map(|mode| self.editor(mode, complete)))
     }
 
     fn open(self, mode: Mode) {
@@ -181,17 +166,17 @@ impl RepositorySetup {
                 view().p_4().gap_3()
                     .child(text(move || mode.title()))
                     .child((mode == Mode::Clone).then(|| {
-                        view().gap_1().child(text("Repository URL"))
-                            .child(input().label("Repository URL").placeholder("https://example.com/repository.git")
+                        view().gap_1().child(text(|| nsh_core::t!("repo.setup.url")))
+                            .child(input().label(|| nsh_core::t!("repo.setup.url")).placeholder("https://example.com/repository.git")
                                 .value(self.url).readonly(fields_locked)
                                 .on_change(move |value: &str| self.url.set(value.to_owned())))
                     }))
-                    .child(text("Destination folder"))
+                    .child(text(|| nsh_core::t!("repo.setup.destination")))
                     .child(view().flex_row().gap_2()
-                        .child(input().label("Destination folder").placeholder("Path to the repository folder")
+                        .child(input().label(|| nsh_core::t!("repo.setup.destination")).placeholder(|| nsh_core::t!("repo.setup.chooseDestination"))
                             .value(self.destination).readonly(fields_locked).flex_1()
                             .on_change(move |value: &str| self.destination.set(value.to_owned())))
-                        .child(button().child(text("Browse…")).disabled(fields_locked)
+                        .child(button().child(text(|| nsh_core::t!("common.browse"))).disabled(fields_locked)
                             .on_press(move || self.browse())))
                     .child(dynamic(move || self.error.get().map(text)))
                     .child(dynamic(move || self.progress.get().map(text)))
@@ -230,14 +215,14 @@ impl RepositorySetup {
             .child(
                 input()
                     .label(|| nsh_core::t!("common.authPrompt.username"))
-                    .placeholder("Username")
+                    .placeholder(|| nsh_core::t!("repo.setup.credentialUser"))
                     .value(self.username)
                     .on_change(move |value: &str| self.username.set(value.to_owned())),
             )
             .child(
                 input()
-                    .label("Password or token")
-                    .placeholder("Password or token")
+                    .label(|| nsh_core::t!("repo.setup.credentialSecret"))
+                    .placeholder(|| nsh_core::t!("repo.setup.credentialSecret"))
                     .value(self.password)
                     .masked(true)
                     .on_change(move |value: &str| self.password.set(value.to_owned())),
@@ -253,7 +238,7 @@ impl RepositorySetup {
                     .gap_2()
                     .child(
                         button()
-                            .child(text("Retry Clone"))
+                            .child(text(|| nsh_core::t!("repo.setup.retryClone")))
                             .disabled(move || {
                                 self.username.with(|value| value.trim().is_empty())
                                     || self.password.with(String::is_empty)
@@ -270,7 +255,7 @@ impl RepositorySetup {
                     )
                     .child(
                         button()
-                            .child(text("Cancel Authentication"))
+                            .child(text(|| nsh_core::t!("repo.setup.cancelAuthentication")))
                             .on_press(move || self.clear_prompt()),
                     ),
             )

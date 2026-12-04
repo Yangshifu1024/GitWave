@@ -1,11 +1,13 @@
 mod about;
 mod ai_preview;
 mod ai_settings;
+mod appearance;
 mod auto_refresh;
 mod blame;
 mod branches;
 mod catalog;
 mod changes;
+mod chrome;
 mod commit_actions;
 mod compare;
 mod external_tools;
@@ -41,19 +43,35 @@ mod workspace_transfer;
 mod worktrees;
 
 use nsh_core::prelude::*;
-use nsh_core::{desktop::WindowAttributes, element::desktop::window};
+use nsh_core::{
+    desktop::{TitleBarOptions, TitleBarStyle, WindowAttributes},
+    element::desktop::window,
+};
 
 #[native_module("gitwave/native")]
 fn native(registry: &mut Registry) {
+    nsh_core::runtime::set_updater_transport(
+        gitwave_core::infrastructure::desktop_runtime::fetch_update,
+    );
+    registry.assets(nsh_core::element::assets!());
     registry.register::<App>();
 }
 
 #[component]
 pub fn App() -> impl IntoElement {
     locale::install();
+    appearance::Preferences::new();
     let close_request = signal(0_u64);
     let mut attributes = WindowAttributes::default();
     attributes.close_on_press = Some(false);
+    attributes.min_size = Some(Some(size(px(1024.0), px(768.0))));
+    let mut title_bar = TitleBarOptions::default();
+    title_bar.style = TitleBarStyle::Hidden;
+    title_bar.height = Some(px(40.0));
+    if cfg!(target_os = "macos") {
+        title_bar.controls_offset = Some(point(px(14.0), px(10.0)));
+    }
+    attributes.title_bar = Some(title_bar);
     window()
         .id("main")
         .attributes(attributes)

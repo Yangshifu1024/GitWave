@@ -9,7 +9,9 @@ use anyhow::{ensure, Context as _};
 
 #[cfg(unix)]
 type FileIdentity = (u64, u64);
-#[cfg(not(unix))]
+#[cfg(windows)]
+type FileIdentity = (u64, [u8; 16]);
+#[cfg(not(any(unix, windows)))]
 type FileIdentity = same_file::Handle;
 
 /// Keep the database and its sidecars separate from other profile files.
@@ -302,12 +304,56 @@ fn file_metadata(
         // Closing another descriptor for a live SQLite file can release its fcntl locks.
         Ok(Some(((metadata.dev(), metadata.ino()), metadata)))
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    match windows_file_id(path, follow_links) {
+        Ok(identity) => Ok(Some((identity, metadata))),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+    #[cfg(not(any(unix, windows)))]
     match same_file::Handle::from_path(path) {
         Ok(handle) => Ok(Some((handle, metadata))),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.into()),
     }
+}
+
+#[cfg(windows)]
+fn windows_file_id(path: &Path, follow_links: bool) -> std::io::Result<FileIdentity> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileIdInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
+        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO,
+        FILE_READ_ATTRIBUTES,
+    };
+
+    // A destination must have no open handles when MoveFileExW replaces it.
+    let mut options = fs::OpenOptions::new();
+    options.access_mode(FILE_READ_ATTRIBUTES);
+    if !follow_links {
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = options.open(path)?;
+    let mut info = FILE_ID_INFO::default();
+    let mut legacy = BY_HANDLE_FILE_INFORMATION::default();
+    // Both output pointers refer to correctly sized, writable structures, and
+    // the file handle stays open through the calls.
+    unsafe {
+        if GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FileIdInfo,
+            (&mut info as *mut FILE_ID_INFO).cast(),
+            std::mem::size_of::<FILE_ID_INFO>() as u32,
+        ) != 0
+        {
+            return Ok((info.VolumeSerialNumber, info.FileId.Identifier));
+        }
+        if GetFileInformationByHandle(file.as_raw_handle(), &mut legacy) == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    let index = (u128::from(legacy.nFileIndexHigh) << 32) | u128::from(legacy.nFileIndexLow);
+    Ok((u64::from(legacy.dwVolumeSerialNumber), index.to_le_bytes()))
 }
 
 #[cfg(test)]

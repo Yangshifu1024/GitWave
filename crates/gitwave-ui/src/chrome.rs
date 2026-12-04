@@ -1,0 +1,80 @@
+use nsh_base::{ButtonElement, button};
+use nsh_core::{
+    element::{ImageSrc, Svg, svg},
+    prelude::*,
+};
+
+pub(crate) mod glyph {
+    macro_rules! files {
+        ($($name:ident => $file:literal),+ $(,)?) => {
+            $(pub const $name: &str = include_str!(concat!("../icons/", $file, ".svg"));)+
+        };
+    }
+
+    files! {
+        ARCHIVE => "archive",
+        ARROW_DOWN => "arrow-down",
+        FETCH => "arrow-down-up",
+        ARROW_UP => "arrow-up",
+        CHEVRON => "chevron-down",
+        CHOOSE => "chevrons-up-down",
+        CLOCK => "clock",
+        DIFF => "diff",
+        FILE => "file",
+        FOLDER => "folder",
+        GLOBE => "globe",
+        KEY => "key",
+        MONITOR => "monitor",
+        OPEN_FOLDER => "folder-open",
+        WORKSPACE => "folder-git-2",
+        BRANCH => "git-branch",
+        NAVIGATOR => "panel-left",
+        SEARCH => "search",
+        SETTINGS => "settings-2",
+        SPARKLES => "sparkles",
+        TERMINAL => "terminal",
+        CLOSE => "x",
+    }
+}
+
+pub(crate) fn icon(svg_markup: &'static str, size: f32) -> Svg {
+    svg(ImageSrc::svg_markup(svg_markup))
+        .size(px(size))
+        .flex_none()
+}
+
+pub(crate) fn title_action() -> ButtonElement {
+    button().app_class(
+        "h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-md px-2.5 \
+         font-medium text-chrome-secondary hover:bg-popover hover:text-foreground \
+         focus-visible:border focus-visible:border-ring disabled:opacity-40",
+    )
+}
+
+pub(crate) fn panel_action() -> ButtonElement {
+    button().app_class(
+        "h-7 shrink-0 flex-row items-center gap-1.5 rounded-md border border-border \
+         bg-popover px-2 text-xs hover:bg-accent focus-visible:border-ring disabled:opacity-40",
+    )
+}
+
+pub(crate) fn section_heading(label: impl Fn() -> String + 'static) -> impl IntoElement {
+    text(label).app_class("px-1.5 pt-1.5 text-[10px] text-chrome-secondary")
+}
+
+pub(crate) fn navigation_button() -> ButtonElement {
+    button().app_class(
+        "h-8 w-full flex-row items-center justify-start gap-2 rounded-md border border-transparent \
+         px-2 text-[14px] text-chrome-secondary selected:text-foreground hover:bg-sidebar-accent \
+         selected:border-sidebar-border selected:bg-background \
+         focus-visible:border-ring",
+    )
+}
+
+pub(crate) fn resource_button() -> ButtonElement {
+    button().app_class(
+        "h-[30px] w-full flex-row items-center justify-start gap-1.5 rounded-sm px-0.5 \
+         text-[11px] text-chrome-secondary hover:bg-sidebar-accent hover:text-foreground \
+         focus-visible:border-ring disabled:opacity-50",
+    )
+}

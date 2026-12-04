@@ -2,7 +2,7 @@
 
 **功能基线** [d83e515](https://github.com/Yangshifu1024/GitWave/commit/d83e5151f85b39c1fb38df3df3eb345ec76d272a) · **后续构建修复** [138b9f2](https://github.com/Yangshifu1024/GitWave/commit/138b9f2ec34ed74cbd918d6488bc18013a85bd77)
 
-迁移目标是在 `main` 上完成纯 Rust NSH 重构。保持原工作台布局，使用 NSH 原始控件和默认外观。保留 `gitwave-core` 中的 Git 与 SQLite 逻辑。每项独立功能验证后更新计划、提交并推送，再汇报进度。以 [迁移计划](https://github.com/Yangshifu1024/GitWave/blob/main/docs/tasks/refactor-nsh/plan.md) 为验收清单。本次任务范围是 NSH 迁移。
+迁移目标是在 `main` 上完成纯 Rust NSH 重构。用 NSH 原生控件复刻 GPUI 的工作台、标题栏、顶部操作区、侧栏和设置。保留 `gitwave-core` 中的 Git 与 SQLite 逻辑。每项独立功能验证后更新计划、提交并推送，再汇报进度。以 [迁移计划](https://github.com/Yangshifu1024/GitWave/blob/main/docs/tasks/refactor-nsh/plan.md) 为验收清单。本次任务范围是 NSH 迁移。
 
 ## 当前 Cloud 工作区
 
@@ -33,7 +33,7 @@ nsh run --target linux
 | `df3d961` | 文本冲突编辑、暂存解决结果和合并提交 |
 | `d83e515` | stash 列表、保存、应用、弹出与删除；按仓库保留草稿及未追踪文件选项 |
 
-NSH 预览从根目录的 `nsh.json` 和 `crates/gitwave-ui/src/lib.rs` 启动，工作台在 `crates/gitwave-ui/src/workbench.rs`。GPUI 入口仍在根 Cargo 项目的 `src/main.rs`。预览使用独立的 `GitWave-NSH-Preview` 数据目录。
+NSH 预览从根目录的 `nsh.json` 和 `crates/gitwave-ui/src/lib.rs` 启动，工作台在 `crates/gitwave-ui/src/workbench.rs`。开发使用独立的 `GitWave-NSH-Preview` 数据目录。安装包使用既有的 `GitWave/state.db`，并导入 GPUI 的布局与设置。
 
 ## 当前验收状态
 

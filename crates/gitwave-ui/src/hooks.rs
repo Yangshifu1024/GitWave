@@ -142,6 +142,7 @@ impl Hooks {
     }
 
     fn editor(self, target: RepoRef) -> impl IntoElement {
+        let font_size = crate::appearance::code_size();
         dialog()
             .label(|| nsh_core::t!("repo.hooks.title"))
             .on_cancel(move || self.cancel())
@@ -193,7 +194,9 @@ impl Hooks {
                     .child(dynamic(move || self.error.get().map(text)))
                     .child(
                         input()
-                            .label("Hook script")
+                            .label(|| nsh_core::t!("repo.hooks.script"))
+                            .app_class("font-mono rounded-md border border-input bg-popover p-2")
+                            .text_size(font_size)
                             .multiline(true)
                             .h(px(240.0))
                             .value(self.script)
@@ -235,7 +238,7 @@ impl Hooks {
                             )
                             .child(
                                 button()
-                                    .child(text("Reload"))
+                                    .child(text(|| nsh_core::t!("repo.hooks.reload")))
                                     .disabled(move || {
                                         self.busy.get() || self.selected.with(Option::is_none)
                                     })

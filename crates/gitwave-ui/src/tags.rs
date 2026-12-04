@@ -70,9 +70,9 @@ impl Tags {
     }
 
     pub(crate) fn button(self) -> impl IntoElement {
-        button()
+        crate::chrome::resource_button()
             .child(text(|| nsh_core::t!("repo.tags.title")))
-            .disabled(move || self.busy.get() || self.commit.with(Option::is_none))
+            .disabled(move || self.busy.get() || self.repo.with(Option::is_none))
             .on_press(move || self.open())
     }
 
@@ -85,23 +85,31 @@ impl Tags {
     }
 
     fn open(self) {
-        let Some(((context, repo), commit)) = self
-            .context
-            .get_untracked()
-            .zip(self.repo.get_untracked())
-            .zip(self.commit.get_untracked())
+        let Some((context, repo)) = self.context.get_untracked().zip(self.repo.get_untracked())
         else {
             return;
         };
         if self.busy.get_untracked() {
             return;
         }
+        let commit = self.commit.get_untracked();
         self.busy.set(true);
         crate::ui::spawn_for(self.owner, async move {
             let target = repo.clone();
-            let result =
-                blocking(move || prepare_tags(&context, &target.workspace_id, &target.id, &commit))
-                    .await;
+            let result = blocking(move || {
+                let commit = match commit {
+                    Some(commit) => commit,
+                    None => gitwave_core::infrastructure::git::git2_adapter::open_local(
+                        std::path::Path::new(&target.path),
+                    )?
+                    .head()?
+                    .peel_to_commit()?
+                    .id()
+                    .to_string(),
+                };
+                prepare_tags(&context, &target.workspace_id, &target.id, &commit)
+            })
+            .await;
             self.busy.set(false);
             if !self.is_current(&repo) {
                 return;

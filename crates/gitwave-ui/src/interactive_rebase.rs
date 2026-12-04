@@ -133,52 +133,129 @@ impl InteractiveRebase {
     }
 
     fn editor(self, session: Session, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
-        dialog().label(|| nsh_core::t!("branches.menu.interactiveRebase")).on_cancel(move || self.close()).child(crate::ui::dialog_body(
-            view().p_4().gap_3()
-                .child(text(format!("Interactive rebase onto {}", session.upstream)))
-                .child(text("Commits replay in the order shown. Starting the rebase can rewrite this branch’s history."))
-                .child(dynamic(move || self.error.get().map(text)))
-                .child(crate::ui::select("Commit to edit", move || self.selected_todo().map(todo_title))
-                    .items(move || self.commits.with(|commits| commits.iter().map(|todo| {
-                        SelectItem::new(todo.oid.clone(), todo_title(todo.clone()))
-                    }).collect::<Vec<_>>()))
-                    .value(move || SelectValue::from(self.selected.get()))
-                    .disabled(self.busy)
-                    .on_change(move |value: &Option<SharedString>| self.selected.set(value.clone())))
-                .child(crate::ui::select("Commit action", move || self.selected_todo().map(|todo| action_label(todo.action).into()))
-                    .items(ACTIONS.iter().map(|(id, label, _)| SelectItem::new(*id, *label)).collect::<Vec<_>>())
-                    .value(move || SelectValue::from(self.selected_todo().map(|todo| action_id(todo.action).into())))
-                    .disabled(move || self.busy.get() || self.selected.with(Option::is_none))
-                    .on_change(move |value: &Option<SharedString>| {
-                        if let Some((_, _, action)) = ACTIONS.iter().find(|(id, _, _)| Some(*id) == value.as_deref()) {
-                            self.edit_selected(|todo| todo.action = *action);
-                        }
+        dialog()
+            .label(|| nsh_core::t!("branches.menu.interactiveRebase"))
+            .on_cancel(move || self.close())
+            .child(crate::ui::dialog_body(
+                view()
+                    .p_4()
+                    .gap_3()
+                    .child(text(format!(
+                        "Interactive rebase onto {}",
+                        session.upstream
+                    )))
+                    .child(text(|| nsh_core::t!("branches.irebase.orderHint")))
+                    .child(dynamic(move || self.error.get().map(text)))
+                    .child(
+                        crate::ui::select("Commit to edit", move || {
+                            self.selected_todo().map(todo_title)
+                        })
+                        .items(move || {
+                            self.commits.with(|commits| {
+                                commits
+                                    .iter()
+                                    .map(|todo| {
+                                        SelectItem::new(todo.oid.clone(), todo_title(todo.clone()))
+                                    })
+                                    .collect::<Vec<_>>()
+                            })
+                        })
+                        .value(move || SelectValue::from(self.selected.get()))
+                        .disabled(self.busy)
+                        .on_change(move |value: &Option<SharedString>| {
+                            self.selected.set(value.clone())
+                        }),
+                    )
+                    .child(
+                        crate::ui::select("Commit action", move || {
+                            self.selected_todo()
+                                .map(|todo| action_label(todo.action).into())
+                        })
+                        .items(
+                            ACTIONS
+                                .iter()
+                                .map(|(id, label, _)| SelectItem::new(*id, *label))
+                                .collect::<Vec<_>>(),
+                        )
+                        .value(move || {
+                            SelectValue::from(
+                                self.selected_todo()
+                                    .map(|todo| action_id(todo.action).into()),
+                            )
+                        })
+                        .disabled(move || self.busy.get() || self.selected.with(Option::is_none))
+                        .on_change(move |value: &Option<SharedString>| {
+                            if let Some((_, _, action)) = ACTIONS
+                                .iter()
+                                .find(|(id, _, _)| Some(*id) == value.as_deref())
+                            {
+                                self.edit_selected(|todo| todo.action = *action);
+                            }
+                        }),
+                    )
+                    .child(dynamic(move || {
+                        self.selected_todo()
+                            .filter(|todo| matches!(todo.action, Action::Reword | Action::Squash))
+                            .map(|todo| {
+                                let oid = todo.oid.clone();
+                                input()
+                                    .label(|| nsh_core::t!("changes.messageBox.ariaLabel"))
+                                    .placeholder(|| nsh_core::t!("changes.messageBox.ariaLabel"))
+                                    .multiline(true)
+                                    .readonly(self.busy)
+                                    .value(todo.message.unwrap_or_default())
+                                    .on_change(move |value: &str| {
+                                        self.commits.update(|commits| {
+                                            if let Some(todo) =
+                                                commits.iter_mut().find(|todo| todo.oid == oid)
+                                            {
+                                                todo.message = (!value.trim().is_empty())
+                                                    .then(|| value.to_owned());
+                                            }
+                                        })
+                                    })
+                            })
                     }))
-                .child(dynamic(move || {
-                    self.selected_todo().filter(|todo| matches!(todo.action, Action::Reword | Action::Squash)).map(|todo| {
-                        let oid = todo.oid.clone();
-                        input().label(|| nsh_core::t!("changes.messageBox.ariaLabel")).placeholder("Commit message").multiline(true).readonly(self.busy)
-                            .value(todo.message.unwrap_or_default())
-                            .on_change(move |value: &str| self.commits.update(|commits| {
-                                if let Some(todo) = commits.iter_mut().find(|todo| todo.oid == oid) {
-                                    todo.message = (!value.trim().is_empty()).then(|| value.to_owned());
-                                }
-                            }))
-                    })
-                }))
-                .child(view().flex_row().gap_2()
-                    .child(button().child(text("Move earlier"))
-                        .disabled(move || self.busy.get() || self.destination(-1).is_none())
-                        .on_press(move || self.move_selected(-1)))
-                    .child(button().child(text("Move later"))
-                        .disabled(move || self.busy.get() || self.destination(1).is_none())
-                        .on_press(move || self.move_selected(1))))
-                .child(view().flex_row().gap_2()
-                    .child(button().child(text(|| nsh_core::t!("branches.irebase.start"))).disabled(self.busy)
-                        .on_press(move || self.start(on_change.clone())))
-                    .child(button().child(text(|| nsh_core::t!("common.cancel"))).disabled(self.busy).on_press(move || self.close()))),
-            630.0,
-        ))
+                    .child(
+                        view()
+                            .flex_row()
+                            .gap_2()
+                            .child(
+                                button()
+                                    .child(text(|| nsh_core::t!("branches.irebase.moveEarlier")))
+                                    .disabled(move || {
+                                        self.busy.get() || self.destination(-1).is_none()
+                                    })
+                                    .on_press(move || self.move_selected(-1)),
+                            )
+                            .child(
+                                button()
+                                    .child(text(|| nsh_core::t!("branches.irebase.moveLater")))
+                                    .disabled(move || {
+                                        self.busy.get() || self.destination(1).is_none()
+                                    })
+                                    .on_press(move || self.move_selected(1)),
+                            ),
+                    )
+                    .child(
+                        view()
+                            .flex_row()
+                            .gap_2()
+                            .child(
+                                button()
+                                    .child(text(|| nsh_core::t!("branches.irebase.start")))
+                                    .disabled(self.busy)
+                                    .on_press(move || self.start(on_change.clone())),
+                            )
+                            .child(
+                                button()
+                                    .child(text(|| nsh_core::t!("common.cancel")))
+                                    .disabled(self.busy)
+                                    .on_press(move || self.close()),
+                            ),
+                    ),
+                630.0,
+            ))
     }
 
     fn selected_todo(self) -> Option<InteractiveRebaseTodo> {

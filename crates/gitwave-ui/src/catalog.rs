@@ -17,18 +17,50 @@ use gitwave_core::infrastructure::persistence::{
 const PAGE_SIZE: u32 = 200;
 const ACTIVE_WORKSPACE: &str = "nsh.active_workspace";
 
-pub(crate) fn open_catalog() -> Result<(AppContext, Vec<Workspace>, Option<String>)> {
-    let directory = preview_directory().ok_or_else(|| {
+#[derive(Clone, Copy)]
+pub(crate) enum Profile {
+    Stable,
+    Preview,
+}
+
+impl Profile {
+    pub(crate) fn current() -> Self {
+        match nsh_core::element::app_info() {
+            Some(info) if !info.development => Self::Stable,
+            _ => Self::Preview,
+        }
+    }
+
+    pub(crate) fn directory(self) -> Option<PathBuf> {
+        match self {
+            Self::Stable => Some(dirs::data_dir()?.join("GitWave")),
+            Self::Preview => Some(dirs::data_local_dir()?.join("GitWave-NSH-Preview")),
+        }
+    }
+}
+
+pub(crate) fn open_catalog(
+    profile: Profile,
+) -> Result<(AppContext, Vec<Workspace>, Option<String>)> {
+    let directory = profile.directory().ok_or_else(|| {
         AppError::permission(
             infra::DATA_DIR_RESOLVE,
-            "Could not locate the preview data directory",
+            "Could not locate the GitWave data directory",
         )
     })?;
     let database = directory.join("state.db");
-    let stable = stable_directory();
-    let legacy = legacy_profile_files();
-    let legacy_files = legacy.iter().map(PathBuf::as_path).collect::<Vec<_>>();
-    prepare_private_database(&database, stable.as_deref(), &legacy_files).map_err(|error| {
+    let sibling = match profile {
+        Profile::Stable => Profile::Preview,
+        Profile::Preview => Profile::Stable,
+    }
+    .directory();
+    let profiles = profile_files();
+    let other_files = profiles
+        .iter()
+        .filter(|path| **path != database)
+        .map(PathBuf::as_path)
+        .collect::<Vec<_>>();
+    prepare_private_database(&database, sibling.as_deref(), &other_files).map_err(|error| {
         AppError::permission(
             infra::DATA_DIR_CREATE,
             format!("Create {}: {error}", directory.display()),
@@ -55,18 +87,11 @@ pub(crate) fn open_catalog() -> Result<(AppContext, Vec<Workspace>, Option<Strin
     Ok((context, workspaces, active))
 }
 
-pub(crate) fn preview_directory() -> Option<PathBuf> {
-    Some(dirs::data_local_dir()?.join("GitWave-NSH-Preview"))
-}
-
-fn stable_directory() -> Option<PathBuf> {
-    Some(dirs::data_dir()?.join("GitWave"))
-}
-
-fn legacy_profile_files() -> Vec<PathBuf> {
-    stable_directory()
-        .map(|directory| directory.join("state.db"))
+fn profile_files() -> Vec<PathBuf> {
+    [Profile::Stable, Profile::Preview]
         .into_iter()
+        .filter_map(Profile::directory)
+        .map(|directory| directory.join("state.db"))
         .chain(
             dirs::data_local_dir().map(|directory| directory.join("GitWave-GPUI-Preview/state.db")),
         )
@@ -79,10 +104,8 @@ fn legacy_profile_files() -> Vec<PathBuf> {
         .collect()
 }
 
-pub(crate) fn workspace_export_files() -> Option<Vec<PathBuf>> {
-    let mut files = legacy_profile_files();
-    files.push(preview_directory()?.join("state.db"));
-    Some(files)
+pub(crate) fn workspace_export_files() -> Vec<PathBuf> {
+    profile_files()
 }
 
 pub(crate) fn save_active_workspace(context: &AppContext, id: Option<&str>) -> Result<()> {

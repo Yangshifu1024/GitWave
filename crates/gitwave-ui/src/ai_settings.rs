@@ -11,7 +11,7 @@ use gitwave_core::{
     domain::{error::Result, workspace::WorkspaceSettings},
     infrastructure::desktop_runtime,
 };
-use nsh_base::{SelectItem, SelectValue, button, dialog};
+use nsh_base::{SelectItem, SelectValue, button};
 use nsh_core::{
     element::{input, scroll},
     prelude::*,
@@ -190,7 +190,7 @@ impl AiSettings {
             .update(|request| *request = request.wrapping_add(1));
     }
 
-    fn close(self) {
+    pub(crate) fn close(self) {
         if !self.busy.get_untracked() {
             self.reset();
         }
@@ -334,67 +334,60 @@ impl AiSettings {
         });
     }
 
-    pub(crate) fn dialog(self) -> impl IntoElement {
-        dynamic(move || {
-            self.target.get().map(|(_, name)| {
-                dialog()
-                    .label(|| t!("ai.title"))
-                    .on_cancel(move || self.close())
-                    .child(crate::ui::dialog_body(
-                        view()
-                            .p_4()
-                            .gap_3()
-                            .child(text(move || t!("ai.titleWithWorkspace", name = &name)))
-                            .child(text(|| t!("ai.description")))
-                            .child(
-                                view()
-                                    .flex_row()
-                                    .gap_2()
-                                    .child(
-                                        button()
-                                            .child(text(|| t!("ai.provider.label")))
-                                            .on_press(move || self.page.set(Page::Provider)),
-                                    )
-                                    .child(
-                                        button()
-                                            .child(text(|| t!("ai.templates.title")))
-                                            .disabled(move || self.unavailable())
-                                            .on_press(move || self.page.set(Page::Templates)),
-                                    )
-                                    .child(
-                                        button()
-                                            .child(text(|| t!("ai.fallback.label")))
-                                            .disabled(move || self.unavailable())
-                                            .on_press(move || self.page.set(Page::Fallback)),
-                                    ),
-                            )
-                            .child(dynamic(move || match self.page.get() {
-                                Page::Provider => self.provider_fields().into_element(),
-                                Page::Templates => self.template_fields().into_element(),
-                                Page::Fallback => self.fallback_fields().into_element(),
-                            }))
-                            .child(dynamic(move || self.error.get().map(text)))
-                            .child(
-                                view()
-                                    .flex_row()
-                                    .gap_2()
-                                    .child(
-                                        button()
-                                            .child(text(|| t!("ai.actions.save")))
-                                            .disabled(move || self.unavailable())
-                                            .on_press(move || self.save()),
-                                    )
-                                    .child(
-                                        button()
-                                            .child(text(|| t!("common.close")))
-                                            .disabled(self.busy)
-                                            .on_press(move || self.close()),
-                                    ),
-                            ),
-                        540.0,
-                    ))
-            })
+    pub(crate) fn busy(self) -> bool {
+        self.busy.get()
+    }
+
+    pub(crate) fn panel(self) -> impl IntoElement {
+        dynamic(move || match self.target.get() {
+            Some((_, name)) => self.fields(name).into_element(),
+            None => text(|| t!("app.emptyState.noWorkspaceTitle")).into_element(),
         })
+    }
+
+    fn fields(self, name: String) -> impl IntoElement {
+        view()
+            .gap_3()
+            .child(crate::settings::heading(move || {
+                t!("ai.titleWithWorkspace", name = &name)
+            }))
+            .child(text(|| t!("ai.description")))
+            .child(
+                view()
+                    .flex_row()
+                    .gap_2()
+                    .child(
+                        button()
+                            .child(text(|| t!("ai.provider.label")))
+                            .on_press(move || self.page.set(Page::Provider)),
+                    )
+                    .child(
+                        button()
+                            .child(text(|| t!("ai.templates.title")))
+                            .disabled(move || self.unavailable())
+                            .on_press(move || self.page.set(Page::Templates)),
+                    )
+                    .child(
+                        button()
+                            .child(text(|| t!("ai.fallback.label")))
+                            .disabled(move || self.unavailable())
+                            .on_press(move || self.page.set(Page::Fallback)),
+                    ),
+            )
+            .child(dynamic(move || match self.page.get() {
+                Page::Provider => self.provider_fields().into_element(),
+                Page::Templates => self.template_fields().into_element(),
+                Page::Fallback => self.fallback_fields().into_element(),
+            }))
+            .child(dynamic(move || self.error.get().map(text)))
+            .child(
+                view().flex_row().gap_2().child(
+                    button()
+                        .child(text(|| t!("ai.actions.save")))
+                        .disabled(move || self.unavailable())
+                        .on_press(move || self.save()),
+                ),
+            )
     }
 
     fn provider_fields(self) -> impl IntoElement {

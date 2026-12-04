@@ -8,6 +8,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension};
 
 use crate::{
     ai_preview::REPLY_LANGUAGE_KEY,
+    appearance::Preference,
     external_tools::Tool,
     layout::{self, Ratios},
     locale,
@@ -21,7 +22,9 @@ pub(crate) fn seed(
     workspaces: &impl WorkspaceRepository,
     workspace_key: &'static str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    if settings.get(IMPORTED)?.is_some() {
+    let previously_imported = settings.get(IMPORTED)?.is_some();
+    const IMPORTED_APPEARANCE: &str = "nsh.gpui_appearance_imported";
+    if previously_imported && settings.get(IMPORTED_APPEARANCE)?.is_some() {
         return Ok(());
     }
     let Some(config) = dirs::config_local_dir() else {
@@ -36,9 +39,12 @@ pub(crate) fn seed(
         return Ok(());
     };
     let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let mut values = vec![(IMPORTED, "true".to_owned())];
+    let mut values = vec![(IMPORTED_APPEARANCE, "true".to_owned())];
+    if !previously_imported {
+        values.push((IMPORTED, "true".to_owned()));
+    }
 
-    if table_exists(&db, "splits")? {
+    if !previously_imported && table_exists(&db, "splits")? {
         let mut rows = db.prepare("SELECT name, ratio FROM splits")?;
         let ratios = rows
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -53,6 +59,15 @@ pub(crate) fn seed(
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })? {
             let (key, value) = pair?;
+            if let Some(preference) = Preference::ALL.into_iter().find(|pref| pref.key() == key) {
+                values.push((
+                    preference.key(),
+                    serde_json::json!(preference.normalize(&value)).to_string(),
+                ));
+            }
+            if previously_imported {
+                continue;
+            }
             match key.as_str() {
                 APPEARANCE_KEY if matches!(value.as_str(), "system" | "light" | "dark") => {
                     values.push((APPEARANCE_KEY, serde_json::json!(value).to_string()))
@@ -80,7 +95,7 @@ pub(crate) fn seed(
             }
         }
     }
-    if table_exists(&db, "external_tools")? {
+    if !previously_imported && table_exists(&db, "external_tools")? {
         let mut rows = db.prepare("SELECT kind, tool FROM external_tools")?;
         for pair in rows.query_map([], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
@@ -96,12 +111,22 @@ pub(crate) fn seed(
             }
         }
     }
-    if let Some(selected) = active_workspace(&db)?
+    if !previously_imported
+        && let Some(selected) = active_workspace(&db)?
         && workspaces.get(&selected)?.is_some()
     {
         values.push((workspace_key, serde_json::json!(selected).to_string()));
     }
-    settings.seed_defaults(&values)?;
+    let repo_selections = if !previously_imported && table_exists(&db, "workspace_history")? {
+        let mut history =
+            db.prepare("SELECT workspace, repo FROM workspace_history WHERE repo IS NOT NULL")?;
+        history
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    } else {
+        Vec::new()
+    };
+    settings.seed_defaults(&values, workspace_key, &repo_selections)?;
     Ok(())
 }
 

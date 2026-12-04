@@ -35,15 +35,15 @@ impl Tool {
 
     fn label(self) -> &'static str {
         match self {
-            Self::Terminal => "Terminal",
-            Self::Editor => "Editor",
+            Self::Terminal => "workspace.openTerminal.label",
+            Self::Editor => "workspace.openEditor.label",
         }
     }
 
     fn title(self) -> &'static str {
         match self {
-            Self::Terminal => "Open in Terminal",
-            Self::Editor => "Open in Editor",
+            Self::Terminal => "workspace.openTerminal.choose",
+            Self::Editor => "workspace.openEditor.choose",
         }
     }
 
@@ -122,13 +122,15 @@ impl ExternalTools {
     }
 
     pub(crate) fn controls(self) -> impl IntoElement {
+        use crate::chrome::{glyph, icon, title_action};
         let disabled = move || self.busy.get() || self.repository.with(Option::is_none);
         view()
             .flex_row()
             .items_center()
-            .gap_2()
+            .gap_1()
             .child(
-                button()
+                title_action()
+                    .child(icon(glyph::OPEN_FOLDER, 14.0))
                     .child(text(|| nsh_core::t!("workspace.openFileManager.label")))
                     .disabled(disabled)
                     .on_press(move || self.open_folder()),
@@ -136,17 +138,23 @@ impl ExternalTools {
             .children([Tool::Terminal, Tool::Editor].map(|tool| {
                 view()
                     .flex_row()
-                    .gap_1()
+                    .rounded(px(6.0))
+                    .border_1()
+                    .border_color(move || nsh_base::theme().border)
                     .child(
-                        button()
-                            .child(text(tool.label()))
+                        title_action()
+                            .child((tool == Tool::Terminal).then(|| icon(glyph::TERMINAL, 13.0)))
+                            .child(text(move || nsh_core::t!(tool.label())))
                             .disabled(disabled)
                             .on_press(move || self.open_preferred(tool)),
                     )
                     .child(
-                        button()
-                            .child(text("▾"))
-                            .accessibility_label(tool.title())
+                        title_action()
+                            .w(px(23.0))
+                            .px_0()
+                            .justify_center()
+                            .child(icon(glyph::CHEVRON, 12.0))
+                            .accessibility_label(move || Some(nsh_core::t!(tool.title()).into()))
                             .disabled(disabled)
                             .on_press(move || self.choose(tool)),
                     )
@@ -212,13 +220,13 @@ impl ExternalTools {
 
     fn editor(self, tool: Tool) -> impl IntoElement {
         dialog()
-            .label(tool.title())
+            .label(move || nsh_core::t!(tool.title()))
             .on_cancel(move || self.close())
             .child(ui::dialog_body(
                 view()
                     .p_4()
                     .gap_2()
-                    .child(text(tool.title()))
+                    .child(text(move || nsh_core::t!(tool.title())))
                     .child(dynamic(move || {
                         if self.busy.get() {
                             Some(text("Looking for installed tools…"))

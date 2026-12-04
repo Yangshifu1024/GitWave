@@ -152,8 +152,8 @@ impl Transfer {
                             .gap_2()
                             .child(
                                 input()
-                                    .label("Workspace transfer file")
-                                    .placeholder("Workspace transfer file")
+                                    .label(|| nsh_core::t!("workspace.transfer.file"))
+                                    .placeholder(|| nsh_core::t!("workspace.transfer.file"))
                                     .value(self.path)
                                     .readonly(move || self.locked())
                                     .flex_1()
@@ -162,7 +162,7 @@ impl Transfer {
                             )
                             .child(
                                 button()
-                                    .child(text("Browse…"))
+                                    .child(text(|| nsh_core::t!("common.browse")))
                                     .disabled(move || self.locked())
                                     .on_press(move || self.browse(&request)),
                             ),
@@ -341,7 +341,6 @@ impl Transfer {
 }
 
 fn prepare_export(path: &str) -> Result<WorkspaceExport, String> {
-    let protected = catalog::workspace_export_files()
-        .ok_or_else(|| "Could not locate GitWave data files".to_owned())?;
+    let protected = catalog::workspace_export_files();
     WorkspaceExport::prepare(Path::new(path), &protected).map_err(|error| error.to_string())
 }
