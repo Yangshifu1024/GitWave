@@ -9,7 +9,7 @@
 > v0.10.3 交付：历史优先界面重整侧栏、健康摘要、提交图与文件详情的信息层级，完整 Git 能力和显式操作不变。见 [任务](../../tasks/feat-history-first-ui/plan.md) 与 [设计](../../design/08-history-first.md)。
 
 > 本文仅列出 GitWave 应具备的功能与明确不做的事。产品原则与 Workspace 概念作为内联说明融入对应功能小节。
-> 当前发布版本为 NSH **v1.0.0**。产品功能和旧版开发基线见 `02-scope.md` §3 和 `03-roadmap.md`。
+> 当前发布版本为 NSH **v1.0.1**。产品功能和旧版开发基线见 `02-scope.md` §3 和 `03-roadmap.md`。
 
 ## 1. 功能范围
 
