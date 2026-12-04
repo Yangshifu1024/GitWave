@@ -1,7 +1,7 @@
 {
   "name": "GitWave",
   "id": "desktop.gitwave.work",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "appearance": "system",
   "icon": "assets/icons/app-icon.png",
   "rust": "crates/gitwave-ui",

@@ -799,7 +799,7 @@ dependencies = [
 
 [[package]]
 name = "gitwave-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -833,7 +833,7 @@ dependencies = [
 
 [[package]]
 name = "gitwave-ui"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "chrono",
  "dirs",

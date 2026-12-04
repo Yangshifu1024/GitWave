@@ -2,7 +2,12 @@
 
 > Local-first Git client with AI collaboration. Website: **[gitwave.work](https://gitwave.work)**
 
-**Release version:** v1.0.0 · [Release notes](https://github.com/Yangshifu1024/GitWave/releases) · [Product scope](./docs/pm/core/01-features.md) · [Engineering decisions](./docs/tech/README.md)
+**Release version:** v1.0.1 · [Release notes](https://github.com/Yangshifu1024/GitWave/releases) · [Product scope](./docs/pm/core/01-features.md) · [Engineering decisions](./docs/tech/README.md)
+
+### What's new in v1.0.1
+
+- In-app dialogs restore the GPUI layout with grouped fields, distinct confirm and cancel actions, and fade-in and fade-out transitions.
+- Fetch keeps the choice of a single remote or all remotes. Cancelling a conflict draft keeps the editor available when you choose to continue editing.
 
 ### What's new in v1.0.0
 
@@ -21,7 +26,7 @@ The NSH desktop migration removes arbitrary commit comparison and path history f
 
 - Settings use horizontal segmented controls for the command palette shortcut, theme, and color palette. The settings navigation uses smaller, left-aligned labels. On Windows, the installed application executable shows the GitWave icon.
 
-### What's new in v1.0.1
+### GPUI development milestone v1.0.1
 
 - Text diffs use dark-theme colors for hunk headers, changed lines, and inline highlights. Settings show interface and AI languages as horizontal switches, and selected proxy cards follow the theme. Title-bar menus keep a subtle keyboard focus cue.
 
