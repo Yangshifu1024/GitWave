@@ -2,6 +2,7 @@
 name = "gitwave-core"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license = "MIT"
 publish = false
 
@@ -9,6 +10,10 @@ publish = false
 workspace = true
 
 [dependencies]
+anyhow = "1"
+chrono = "0.4"
+image.workspace = true
+resvg.workspace = true
 serde.workspace = true
 serde_json = "1"
 regex = "1"

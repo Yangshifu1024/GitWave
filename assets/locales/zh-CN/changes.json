@@ -14,6 +14,7 @@
       "unstageFile": "取消暂存 {{path}}"
     },
     "action": {
+      "commitMerge": "提交 merge",
       "stage": "暂存",
       "stageAll": "暂存全部",
       "unstage": "取消暂存",
@@ -27,7 +28,7 @@
     },
     "ai": {
       "notConfiguredTitle": "未配置 AI 服务商",
-      "notConfiguredDescription": "此工作区尚未配置 AI 服务商。要现在配置吗？",
+      "notConfiguredDescription": "请在「设置 → AI 提供商」中完成配置。",
       "fallbackNotice": "主 AI 服务商请求失败——响应由 {{provider}} 提供"
     },
     "noRepoTitle": "未选择仓库",
@@ -51,6 +52,7 @@
       "menu": "添加到 .gitignore…",
       "title": "添加到 .gitignore",
       "description": "将所选模式追加到仓库根目录的 .gitignore（与协作者共享）。文件仍保留在磁盘上；若未被跟踪，将从变更列表中移除。",
+      "patternLabel": "忽略规则",
       "scopeLabel": "忽略范围",
       "filePath": "文件路径",
       "directory": "目录",
@@ -70,9 +72,12 @@
       "generate": "生成",
       "generating": "生成中…",
       "generateTitle": "用 AI 生成提交信息",
+      "useGenerated": "用作提交信息",
       "restoreDraft": "恢复此前草稿"
     },
     "amend": {
+      "reopen": "分支或 HEAD 已变化，请重新打开修订。",
+      "targetChanged": "分支或 HEAD 已变化。请取消修订，再为当前分支打开修订。",
       "button": "修正",
       "buttonTitle": "修正最近一次提交",
       "title": "修正最近一次提交？",
@@ -84,6 +89,11 @@
       "title": "贮藏",
       "buttonTitle": "贮藏本地变更",
       "noStashes": "暂无贮藏",
+      "select": "选择贮藏",
+      "scope": "贮藏范围",
+      "includeUntracked": "包括未跟踪文件",
+      "trackedOnly": "仅已跟踪文件",
+      "selectFile": "选择变更文件",
       "noMessage": "（无消息）",
       "view": "查看",
       "viewTooltip": "查看这个 stash 的 diff",
@@ -104,6 +114,8 @@
       "dirtyDescription_other": "当前有 {{count}} 个未提交改动，应用这个 stash 可能产生冲突。",
       "dirtyContinue": "继续",
       "dirtyCancel": "取消",
+      "applyConfirmTitle": "工作树中有本地变更。应用 {{label}}？",
+      "popConfirmTitle": "工作树中有本地变更。应用并删除 {{label}}？",
       "dropConfirmTitle": "删除 {{label}}？",
       "dropConfirmFiles_one": "包含 {{count}} 个文件：{{names}}",
       "dropConfirmFiles_other": "包含 {{count}} 个文件：{{names}}",

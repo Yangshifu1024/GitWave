@@ -31,7 +31,7 @@ stash 面板：每条 stash 常驻一排带标签的操作按钮（查看 / 应�
 
 History graph（commit DAG，筛选 / 搜索；紧凑模式保持圆形节点与 merge 曲线几何，支持横向平移并对齐 refs / SHA / 作者 / 时间列）· 文件 diff（split / unified，character-level 高亮；Shiki 按需加载语言资源并高亮，小文件支持语法着色）· blame / annotate · file tree（**未交付**）· branch tree
 
-v0.12.0 History 可先将当前选中的提交设为基点，再与另一提交比较。路径历史从选中提交沿第一父提交回溯，按仓库相对路径精确匹配，每页最多扫描 128 个提交。[任务计划](../../tasks/feat-compare-path-history/plan.md)
+History 按提交消息、作者或 SHA 搜索并定位提交。选中提交后展示变更文件、diff 和逐行归属。NSH 迁移移除了 v0.12.0 的两提交比较与路径历史。[迁移计划](../../tasks/refactor-nsh/plan.md)
 
 ### 1.3 Advanced Git
 
@@ -66,7 +66,7 @@ RepoRef { id, path, nickname?, settingsOverride? }
 - 侧栏工作区选择器与仓库列表支持切换、纵向滚动和拖拽调整顺序，自动滚动到当前仓库
 - 多 Workspace 同时打开，状态并行
 - 自动刷新：按可配置间隔刷新全部仓库的状态（一次刷新工作区里的每个仓库，默认 5 分钟，间隔可在设置里配置）
-- Workspace-scoped 配置：AI provider / prompt 模板 / commit 规范 / 主题 / key binding profile（schema 有字段；v0.12.0 命令面板快捷键保存在本机）
+- Workspace-scoped 配置：AI prompt 模板和离线模式。commit 规范、主题及 key binding profile 保留工作区字段，命令面板快捷键保存在本机。
 - Per-repo 覆盖 Workspace 配置：v0.12.0 可为当前仓库单独启用 AI 离线模式
 
 本次迭代为仓库提供 AI 离线偏好。Workspace 强制离线时所有仓库均离线；允许联网时，单个仓库仍可选择离线。可在常规设置中为命令面板选择本机快捷键，适用于所有仓库。[任务计划](../../tasks/feat-workspace-preferences/plan.md)
@@ -105,6 +105,7 @@ RepoRef { id, path, nickname?, settingsOverride? }
 - Prompt 模板管理（commit / conflict / PR / reflog / health；后两套随 v0.3 恢复与 health 接入）
 - Per-repo AI rules（从 `.gitwave/` 目录读取）
 - Provider 故障转移
+- 「设置 → AI 提供商」统一配置所有工作区的主提供商、模型、端点、备用顺序及密钥。未选择工作区时也可配置。
 - 发送前预览（v0.12.0）：七个 AI 入口均可先查看脱敏后的系统提示、用户内容和替换计数，再决定是否发送；也支持直接生成。筛查范围包括已识别的凭证行、常见邮箱和电话号码。详见 [F019](../features/F019-ai-redaction-preview.md)。
 
 ### 1.7 Repo 添加 UX
@@ -142,6 +143,8 @@ v0.12.0 支持用已登录的 GitHub CLI 在 github.com 的 origin 仓库创建 
 - 时间显示统一：各面板的提交时间与操作时间走同一套格式化规则，表现一致 — **已交付**
 
 ---
+
+安装包继续使用现有工作区档案，外观、子页布局和偏好迁移按桌面验收清单验证。[迁移验收](../../tasks/refactor-nsh/plan.md)
 
 ## 2. 不做清单
 

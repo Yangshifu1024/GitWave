@@ -1,20 +1,26 @@
 {
   "ai": {
     "title": "AI 提供商",
-    "titleWithWorkspace": "AI 提供商 · {{name}}",
-    "description": "按工作区生效。云端密钥存放在系统钥匙串中（BYOK）。AI 绝不自动提交。",
-    "saved": "AI 设置已保存（密钥保存在系统钥匙串中）",
+    "titleWithWorkspace": "工作区 AI 偏好 · {{name}}",
+    "description": "提供商、模型、端点和备用顺序适用于所有工作区。API 密钥存放在系统钥匙串中。",
+    "saved": "全局 AI 提供商设置已保存",
+    "workspaceSettings": "工作区偏好",
+    "workspaceSaved": "工作区 AI 偏好已保存",
+    "migrationSource": "已从工作区「{{name}}」迁移提供商配置。",
     "repoRules": {
       "prefix": "已启用每仓库 AI 规则 —— ",
       "suffix": "（{{chars}} 字符）会附加到当前仓库的每个 AI 提示词中。"
     },
     "provider": {
       "label": "提供商",
+      "unconfigured": "未配置提供商",
       "openai": "OpenAI",
       "anthropic": "Anthropic",
       "ollama": "Ollama"
     },
     "modelPlaceholder": "模型",
+    "defaultModel": "使用提供商的默认模型",
+    "defaultEndpoint": "使用提供商的默认 API 地址",
     "baseUrlPlaceholder": "API 基础 URL",
     "baseUrlHint": {
       "openai": "默认：https://api.openai.com（兼容 /v1/chat/completions）",
@@ -40,6 +46,7 @@
       "add": "添加备用提供商"
     },
     "templates": {
+      "title": "提示词模板",
       "show": "提示词模板（提交 / 冲突 / PR）",
       "hide": "隐藏提示词模板",
       "hint": "每个字段会替换对应任务的内置系统提示词 —— diff、conflict 双侧内容与仓库上下文会自动附加。留空则使用内置默认值。每仓库规则（",
@@ -68,6 +75,8 @@
       "user": "用户内容",
       "counts": "邮箱 {{emails}} 处 · 电话 {{phones}} 处 · 凭证 {{secret_lines}} 行",
       "loading": "正在准备预览…",
+      "sending": "正在等待 AI 回复…",
+      "back": "返回",
       "pr": "预览 PR 描述的发送内容"
     }
   }

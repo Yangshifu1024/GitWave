@@ -41,6 +41,7 @@
     "marked": "Marked resolved: {{path}}",
     "unsaved": "Unsaved",
     "rebasePaused": "Interactive rebase paused for edit",
-    "reorderHint": "Alt + ↑ / ↓ to reorder"
+    "reorderHint": "Alt + ↑ / ↓ to reorder",
+    "resolveText": "Resolve text conflict"
   }
 }

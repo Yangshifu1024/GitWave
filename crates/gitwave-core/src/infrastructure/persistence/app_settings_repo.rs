@@ -40,6 +40,78 @@ impl SqliteAppSettingsRepo {
         })
     }
 
+    /// Install an initial value without replacing a saved preference.
+    pub fn set_default(&self, key: &str, value_json: &str) -> Result<()> {
+        self.conn
+            .execute(
+                "INSERT INTO app_settings(key,value_json,updated_at) VALUES(?1,?2,?3) \
+                 ON CONFLICT(key) DO NOTHING",
+                params![key, value_json, now_unix()],
+            )
+            .map_err(map_sqlite_err)?;
+        Ok(())
+    }
+
+    /// Publish a value only if the row still matches the caller's snapshot.
+    pub(crate) fn compare_and_set(
+        &self,
+        key: &str,
+        expected: Option<&str>,
+        value_json: &str,
+    ) -> Result<bool> {
+        let updated_at = now_unix();
+        let changed = match expected {
+            Some(expected) => self.conn.execute(
+                "UPDATE app_settings SET value_json = ?2, updated_at = ?3 \
+                 WHERE key = ?1 AND value_json = ?4",
+                params![key, value_json, updated_at, expected],
+            ),
+            None => self.conn.execute(
+                "INSERT INTO app_settings(key, value_json, updated_at) VALUES(?1, ?2, ?3) \
+                 ON CONFLICT(key) DO NOTHING",
+                params![key, value_json, updated_at],
+            ),
+        };
+        changed.map(|rows| rows == 1).map_err(map_sqlite_err)
+    }
+
+    /// Seed compatible profile settings without replacing newer choices.
+    pub fn seed_defaults(
+        &self,
+        values: &[(&str, String)],
+        workspace_key: &str,
+        repo_selections: &[(String, String)],
+    ) -> Result<()> {
+        let tx = self.conn.unchecked_transaction().map_err(map_sqlite_err)?;
+        {
+            let updated_at = now_unix();
+            if !repo_selections.is_empty() {
+                let mut restore = tx.prepare_cached(
+                    "UPDATE workspaces SET last_active_repo_id = ?1, updated_at = ?2 \
+                     WHERE id = ?3 AND EXISTS (SELECT 1 FROM repos WHERE id = ?1 AND workspace_id = ?3) \
+                     AND NOT EXISTS (SELECT 1 FROM app_settings WHERE key = ?4)",
+                ).map_err(map_sqlite_err)?;
+                for (workspace, repo) in repo_selections {
+                    restore
+                        .execute(params![repo, updated_at, workspace, workspace_key])
+                        .map_err(map_sqlite_err)?;
+                }
+            }
+            let mut insert = tx
+                .prepare_cached(
+                    "INSERT INTO app_settings(key,value_json,updated_at) VALUES(?1,?2,?3) \
+                 ON CONFLICT(key) DO NOTHING",
+                )
+                .map_err(map_sqlite_err)?;
+            for (key, json) in values {
+                insert
+                    .execute(params![key, json, updated_at])
+                    .map_err(map_sqlite_err)?;
+            }
+        }
+        tx.commit().map_err(map_sqlite_err)
+    }
+
     /// In-memory store for the fallback path (disk state unavailable).
     pub fn open_in_memory() -> Result<Self> {
         let conn = Connection::open_in_memory().map_err(|e| {

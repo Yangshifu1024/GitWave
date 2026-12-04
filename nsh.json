@@ -7,6 +7,7 @@
   "rust": "crates/gitwave-ui",
   "root": "App",
   "window": {
-    "defaultSize": { "width": 1200, "height": 800 }
+    "defaultSize": { "width": 1200, "height": 800 },
+    "restoreBounds": true
   }
 }

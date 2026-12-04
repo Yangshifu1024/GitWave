@@ -1,11 +1,10 @@
 use std::fmt::Write;
 
 use gitwave_core::domain::diff::{DiffLineKind, FileDiff};
-use gitwave_core::domain::history::{CommitSummary, FileSummary};
+use gitwave_core::domain::history::{CommitRefKind, CommitSummary, FileSummary};
 use gitwave_core::domain::history_graph::RowArt;
-use gitwave_core::infrastructure::git::diff_preview::DiffPreview;
+use gitwave_core::infrastructure::{git::diff_preview::DiffPreview, history_time};
 use nsh_base::{DiffInline, DiffLayout, DiffViewElement, TreeItem, diff_view};
-use nsh_core::SvgPaint;
 use nsh_core::prelude::*;
 
 pub(crate) fn files_tree(files: &[FileSummary]) -> Vec<TreeItem> {
@@ -104,7 +103,10 @@ pub(crate) fn diff_panel(
     split: Signal<bool>,
 ) -> DiffViewElement {
     let patch = computed(move || preview.with(|preview| preview.as_ref().map(patch)));
+    let fonts = use_context::<crate::appearance::Preferences>();
     diff_view()
+        .font_family(move || fonts.map(|fonts| fonts.mono_family()))
+        .font_size(crate::appearance::code_size())
         .patch(patch)
         .layout(move || {
             if split.get() {
@@ -122,6 +124,109 @@ pub(crate) const HISTORY_ROW_HEIGHT: f32 = 28.0;
 const MID_ROW: f32 = HISTORY_ROW_HEIGHT / 2.0;
 const NODE_RADIUS: f32 = 3.2;
 
+pub(crate) fn commit_columns(
+    commit: Memo<Option<CommitSummary>>,
+    width: Signal<f32>,
+) -> impl IntoElement {
+    view()
+        .flex_row()
+        .flex_1()
+        .min_w(px(0.0))
+        .items_center()
+        .gap_2()
+        .child(
+            text(move || {
+                commit.with(|commit| {
+                    commit
+                        .as_ref()
+                        .map(|commit| commit.message_summary.clone())
+                        .unwrap_or_default()
+                })
+            })
+            .flex_1()
+            .min_w(px(0.0))
+            .truncate(),
+        )
+        .child(dynamic(move || {
+            commit.with(|commit| {
+                let commit = commit.as_ref()?;
+                (!commit.refs.is_empty()).then(|| {
+                    let labels = commit
+                        .refs
+                        .iter()
+                        .map(|reference| reference.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    let glyph = if commit.refs.iter().all(|reference| reference.kind == CommitRefKind::Tag) {
+                        crate::chrome::glyph::TAG
+                    } else {
+                        crate::chrome::glyph::BRANCH
+                    };
+                    view()
+                        .app_class("h-4 flex-row items-center gap-1 rounded-sm bg-history-selection px-1.5 text-[11px] text-primary")
+                        .max_w(px(136.0))
+                        .overflow_hidden()
+                        .tooltip(text(labels.clone()).app_class("rounded-md border border-border bg-popover px-2 py-1"))
+                        .child(crate::chrome::icon(glyph, 11.0))
+                        .child(text(labels).min_w(px(0.0)).truncate())
+                })
+            })
+        }))
+        .child(dynamic(move || {
+            (width.get() >= 512.0).then(|| {
+                text(move || {
+                    commit.with(|commit| {
+                        commit
+                            .as_ref()
+                            .map(|commit| commit.sha.get(..7).unwrap_or(&commit.sha).to_owned())
+                            .unwrap_or_default()
+                    })
+                })
+                .w(px(65.0))
+                .app_class("font-mono text-[11px] text-muted-foreground")
+                .flex_none()
+            })
+        }))
+        .child(dynamic(move || {
+            (width.get() >= 672.0).then(|| {
+                view()
+                    .flex_row()
+                    .flex_none()
+                    .gap_2()
+                    .child(
+                        text(move || {
+                            commit.with(|commit| {
+                                commit
+                                    .as_ref()
+                                    .map(|commit| commit.author.clone())
+                                    .unwrap_or_default()
+                            })
+                        })
+                        .w(px(118.0))
+                        .app_class("text-[11px] text-muted-foreground")
+                        .truncate(),
+                    )
+                    .child(
+                        text(move || {
+                            commit.with(|commit| {
+                                commit.as_ref().map_or_else(String::new, |commit| {
+                                    history_time::label(
+                                        commit.time,
+                                        chrono::Local::now().timestamp(),
+                                        nsh_core::element::locale().language() == "zh",
+                                    )
+                                })
+                            })
+                        })
+                        .tabular_nums()
+                        .w(px(66.0))
+                        .app_class("text-[11px] text-muted-foreground")
+                        .truncate(),
+                    )
+            })
+        }))
+}
+
 pub(crate) fn graph_width(commits: &[CommitSummary]) -> f32 {
     commits
         .iter()
@@ -130,21 +235,51 @@ pub(crate) fn graph_width(commits: &[CommitSummary]) -> f32 {
         .map_or(0.0, |lane| lane_x(lane) + 8.0)
 }
 
-pub(crate) fn graph_row(commit: &CommitSummary, row: &RowArt) -> Painter {
+pub(crate) fn graph_row(commit: &CommitSummary, row: &RowArt, head: bool) -> Painter {
+    const LANES: [u32; 9] = [
+        0x46719d, 0x796290, 0x4c7f76, 0x907546, 0x966372, 0x587488, 0x767d4a, 0x56729e, 0x746c93,
+    ];
+    let lane_color = |lane: u32| rgb(LANES[lane as usize % LANES.len()]).to_hsla();
+    let dark = nsh_core::element::dark();
+    let theme = nsh_base::theme();
+    let primary = if dark {
+        theme.primary.dark
+    } else {
+        theme.primary.light
+    };
+    let surface = if dark {
+        theme.background.dark
+    } else {
+        theme.background.light
+    };
+    let color = if head {
+        primary
+    } else {
+        lane_color(commit.lane)
+    };
     let node = lane_x(commit.lane);
-    let mut painter = Painter::new()
-        .line_width(1.5)
-        .stroke_style_from_view(SvgPaint::CurrentColor)
-        .fill_style_from_view(SvgPaint::CurrentColor);
+    let mut painter = Painter::new().line_width(1.5);
     for &lane in &row.through {
-        painter = line(painter, lane_x(lane), 0.0, lane_x(lane), HISTORY_ROW_HEIGHT);
+        painter = line(
+            painter.stroke_style(lane_color(lane)),
+            lane_x(lane),
+            0.0,
+            lane_x(lane),
+            HISTORY_ROW_HEIGHT,
+        );
     }
     for &lane in &row.incoming {
-        painter = curve(painter, lane_x(lane), 0.0, node, MID_ROW - NODE_RADIUS);
+        painter = curve(
+            painter.stroke_style(lane_color(lane)),
+            lane_x(lane),
+            0.0,
+            node,
+            MID_ROW - NODE_RADIUS,
+        );
     }
     if !commit.parents.is_empty() {
         painter = line(
-            painter,
+            painter.stroke_style(color),
             node,
             MID_ROW + NODE_RADIUS,
             node,
@@ -153,21 +288,33 @@ pub(crate) fn graph_row(commit: &CommitSummary, row: &RowArt) -> Painter {
     }
     for &lane in &row.outgoing {
         painter = curve(
-            painter,
+            painter.stroke_style(color),
             node,
             MID_ROW + NODE_RADIUS,
             lane_x(lane),
             HISTORY_ROW_HEIGHT,
         );
     }
-    painter
+    let radius = if head { NODE_RADIUS + 1.0 } else { NODE_RADIUS };
+    painter = painter
+        .fill_style(color)
+        .stroke_style(surface)
         .begin_path()
-        .arc(node, MID_ROW, NODE_RADIUS, 0.0, std::f32::consts::TAU)
+        .arc(node, MID_ROW, radius, 0.0, std::f32::consts::TAU)
         .fill()
+        .stroke();
+    if head || commit.parents.len() > 1 {
+        painter = painter
+            .stroke_style(color)
+            .begin_path()
+            .arc(node, MID_ROW, radius + 2.0, 0.0, std::f32::consts::TAU)
+            .stroke();
+    }
+    painter
 }
 
 fn lane_x(lane: u32) -> f32 {
-    8.0 + 18.0 * lane as f32
+    16.0 + 18.0 * lane as f32
 }
 
 fn line(painter: Painter, from_x: f32, from_y: f32, to_x: f32, to_y: f32) -> Painter {

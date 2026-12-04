@@ -2,6 +2,8 @@
 //!
 //! See `docs/tech/architecture/00-overview.md` for the layer responsibilities.
 
+pub mod ai_settings;
+pub mod auto_refresh;
 pub mod branch_checkout;
 mod branch_config;
 pub mod branch_create;

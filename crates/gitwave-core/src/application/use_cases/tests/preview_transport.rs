@@ -58,14 +58,17 @@ async fn preview_shows_exact_retry_and_fallback_payloads_and_direct_send_uses_cu
 
     let mut settings = ws.settings;
     settings.ai_offline = true;
-    settings.ai_provider = Some("ollama".into());
-    settings.ai_model = Some("retry".into());
-    settings.ai_base_url = Some(endpoint.clone());
-    settings.ai_failover = vec![AiProviderConfig {
+    let mut providers = crate::application::ai_settings::GlobalAiSettings::default();
+    providers.ai_provider = Some("ollama".into());
+    providers.ai_model = Some("retry".into());
+    providers.ai_base_url = Some(endpoint.clone());
+    providers.ai_failover = vec![AiProviderConfig {
         provider: "ollama".into(),
         model: Some("ok".into()),
         base_url: Some(endpoint),
     }];
+    let loaded = crate::application::ai_settings::get_global_settings(&ctx).unwrap();
+    crate::application::ai_settings::save_global_settings(&ctx, &loaded, providers, None).unwrap();
     settings.prompt_templates.commit = Some("Ask team+git@example.org.".into());
     update_workspace_settings(&ctx, ws.id.clone(), settings.clone()).unwrap();
     let stage = |content: &str| {
@@ -112,8 +115,20 @@ async fn preview_shows_exact_retry_and_fallback_payloads_and_direct_send_uses_cu
         "confirmation replay made a request"
     );
 
-    settings.ai_model = Some("ok".into());
-    update_workspace_settings(&ctx, ws.id.clone(), settings).unwrap();
+    let pending = preview(&ctx, &ws.id, &task, None, None).unwrap();
+    let mut providers = crate::application::ai_settings::get_global_settings(&ctx).unwrap();
+    providers.ai_model = Some("ok".into());
+    let loaded = crate::application::ai_settings::get_global_settings(&ctx).unwrap();
+    crate::application::ai_settings::save_global_settings(&ctx, &loaded, providers, None).unwrap();
+    let error = send_preview(&ctx, &ws.id, &task, None, pending.id)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.code(), codes::usecases::AI_PREVIEW_EXPIRED);
+    assert!(
+        seen.try_recv().is_err(),
+        "expired preview reached a provider"
+    );
     let direct = generate_commit_message(&ctx, ws.id, None, None)
         .await
         .unwrap();
@@ -128,7 +143,29 @@ async fn preview_shows_exact_retry_and_fallback_payloads_and_direct_send_uses_cu
         .unwrap()
         .contains("+Updated contact [EMAIL]."));
     assert!(seen.try_recv().is_err());
+    let second = create_workspace(&ctx, "Second workspace".into()).unwrap();
+    let (second_dir, _) = build_linear_repo(1);
+    let repo =
+        add_local_repo(&ctx, second.id.clone(), second_dir.to_string_lossy().into()).unwrap();
+    set_active_repo(&ctx, second.id.clone(), Some(repo.id)).unwrap();
+    let mut settings = second.settings;
+    settings.prompt_templates.commit = Some("Keep the second workspace's own wording.".into());
+    update_workspace_settings(&ctx, second.id.clone(), settings).unwrap();
+    fs::write(second_dir.join("support.txt"), "Second workspace file\n").unwrap();
+    stage_files(&ctx, &second.id, None, vec!["support.txt".into()]).unwrap();
+    generate_commit_message(&ctx, second.id, None, None)
+        .await
+        .unwrap();
+    let payload = seen
+        .try_recv()
+        .expect("second workspace used the shared provider");
+    assert_eq!(payload["model"], "ok");
+    assert!(payload["messages"][0]["content"]
+        .as_str()
+        .unwrap()
+        .contains("second workspace's own wording"));
     cleanup(&dir);
+    cleanup(&second_dir);
 }
 
 #[test]
@@ -200,9 +237,12 @@ async fn conflict_preview_and_explanation_use_the_explicit_workspace_repository(
     set_active_repo(&ctx, ws.id.clone(), Some(active.id.clone())).unwrap();
     let mut settings = ws.settings;
     settings.ai_offline = true;
-    settings.ai_provider = Some("ollama".into());
-    settings.ai_model = Some("ok".into());
-    settings.ai_base_url = Some(endpoint);
+    let mut providers = crate::application::ai_settings::GlobalAiSettings::default();
+    providers.ai_provider = Some("ollama".into());
+    providers.ai_model = Some("ok".into());
+    providers.ai_base_url = Some(endpoint);
+    let loaded = crate::application::ai_settings::get_global_settings(&ctx).unwrap();
+    crate::application::ai_settings::save_global_settings(&ctx, &loaded, providers, None).unwrap();
     update_workspace_settings(&ctx, ws.id.clone(), settings).unwrap();
 
     let path = "file0.txt".to_owned();

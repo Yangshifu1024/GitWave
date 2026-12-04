@@ -7,6 +7,8 @@
     "changesStashed": "改动已贮藏",
     "repoAddedPartial": "已添加 {{added}} 个仓库 · 跳过 {{skipped}} · 失败 {{failed}}",
     "sync": {
+      "running": "正在{{operation}}…",
+      "completed": "{{operation}}完成",
       "fetch": "获取",
       "pull": "拉取",
       "push": "推送",
@@ -30,7 +32,9 @@
       "fetchFailed": "获取失败",
       "pullFailed": "拉取失败",
       "pushFailed": "推送失败",
+      "cancelling": "正在取消…",
       "cancelled": "已取消",
+      "refreshTimedOut": "工作区刷新超时",
       "refreshing": "正在刷新…",
       "refreshed": "已刷新",
       "refreshedAll": "已刷新 {{count}} 个仓库",

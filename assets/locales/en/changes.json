@@ -14,6 +14,7 @@
       "unstageFile": "Unstage {{path}}"
     },
     "action": {
+      "commitMerge": "Commit Merge",
       "stage": "Stage",
       "stageAll": "Stage All",
       "unstage": "Unstage",
@@ -27,7 +28,7 @@
     },
     "ai": {
       "notConfiguredTitle": "AI provider not configured",
-      "notConfiguredDescription": "This workspace has no AI provider. Would you like to configure one now?",
+      "notConfiguredDescription": "Open Settings and choose AI provider to configure one.",
       "fallbackNotice": "Primary AI provider failed — response served by {{provider}}"
     },
     "noRepoTitle": "No repository selected",
@@ -51,6 +52,7 @@
       "menu": "Add to .gitignore…",
       "title": "Add to .gitignore",
       "description": "Appends the chosen pattern to the repo-root .gitignore (shared with collaborators). The file stays on disk but leaves the change list if untracked.",
+      "patternLabel": "Ignore pattern",
       "scopeLabel": "Ignore scope",
       "filePath": "File path",
       "directory": "Directory",
@@ -70,9 +72,12 @@
       "generate": "Generate",
       "generating": "Generating…",
       "generateTitle": "Generate commit message with AI",
+      "useGenerated": "Use as commit message",
       "restoreDraft": "Restore previous draft"
     },
     "amend": {
+      "reopen": "The branch or HEAD changed. Open Amend again.",
+      "targetChanged": "The branch or HEAD changed. Cancel Amend and reopen it for the current branch.",
       "button": "Amend",
       "buttonTitle": "Amend the most recent commit",
       "title": "Amend the most recent commit?",
@@ -84,6 +89,11 @@
       "title": "Stash",
       "buttonTitle": "Stash local changes",
       "noStashes": "No stashes",
+      "select": "Select a stash",
+      "scope": "Stash scope",
+      "includeUntracked": "Include untracked files",
+      "trackedOnly": "Tracked files only",
+      "selectFile": "Select a changed file",
       "noMessage": "(no message)",
       "view": "View",
       "viewTooltip": "View this stash's diff",
@@ -104,6 +114,8 @@
       "dirtyDescription_other": "{{count}} uncommitted changes are present; applying this stash may conflict.",
       "dirtyContinue": "Continue",
       "dirtyCancel": "Cancel",
+      "applyConfirmTitle": "The worktree has local changes. Apply {{label}}?",
+      "popConfirmTitle": "The worktree has local changes. Apply and delete {{label}}?",
       "dropConfirmTitle": "Delete {{label}}?",
       "dropConfirmFiles_one": "{{count}} file: {{names}}",
       "dropConfirmFiles_other": "{{count}} files: {{names}}",

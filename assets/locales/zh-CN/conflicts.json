@@ -41,6 +41,7 @@
     "marked": "已标记解决：{{path}}",
     "unsaved": "未保存",
     "rebasePaused": "交互式 rebase 已暂停，等待编辑",
-    "reorderHint": "按 Alt + ↑ / ↓ 调整顺序"
+    "reorderHint": "按 Alt + ↑ / ↓ 调整顺序",
+    "resolveText": "解决文本 conflict"
   }
 }

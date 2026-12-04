@@ -26,7 +26,8 @@
         "preview_expired": "This preview expired. Open the preview again.",
         "provider_unsupported": "Unsupported AI provider: {{provider}}",
         "failover_provider_unsupported": "Unsupported AI failover provider: {{provider}}",
-        "provider_not_configured": "No AI provider is configured for this workspace",
+        "provider_not_configured": "No global AI provider is configured. Open Settings to configure one.",
+        "settings_changed": "AI provider settings changed in another window. Reopen Settings and try again.",
         "offline_mode": "Offline mode only permits Ollama at a loopback HTTP(S) address (localhost, 127.0.0.1 or ::1). Configure a local endpoint or turn offline mode off in AI settings.",
         "api_key_missing": "The {{provider}} API key is not configured",
         "all_providers_failed": "All providers failed — {{errors}}"

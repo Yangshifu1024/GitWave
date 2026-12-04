@@ -1,10 +1,23 @@
 {
   "repo": {
+    "health": {
+      "title": "仓库健康 · {{name}}",
+      "loading": "正在检查仓库健康…",
+      "refresh": "刷新健康报告",
+      "summary": "本地分支 {{branches}} · 标签 {{tags}} · 变更文件 {{dirty}}",
+      "unpushed": "领先上游 {{count}} 个提交",
+      "noUpstream": "当前分支未配置上游",
+      "operations": "进行中的 Git 操作",
+      "stale": "超过 30 天未更新的分支",
+      "largeFiles": "1 MiB 及以上的文件",
+      "none": "无"
+    },
     "gitignore": {
       "title": "编辑 .gitignore",
       "description": "每行一条模式，相对于仓库根目录。",
       "saving": "保存中…",
-      "saved": ".gitignore 已保存"
+      "saved": ".gitignore 已保存",
+      "rules": ".gitignore 规则"
     },
     "hooks": {
       "title": "Git hooks",
@@ -15,9 +28,12 @@
       "insertSampleTitle": "插入一段起始脚本（仅限 pre-commit）",
       "selectHint": "请在左侧选择要编辑的 hook。",
       "saved": "已保存 hook {{name}}",
-      "actualPath": "正在编辑：{{path}}"
+      "actualPath": "正在编辑：{{path}}",
+      "script": "Hook 脚本",
+      "reload": "重新加载"
     },
     "lfs": {
+      "unavailable": "这台电脑上无法使用 Git LFS",
       "title": "Git LFS",
       "description": "用 Git LFS 跟踪大文件，模式保存在 .gitattributes 中。",
       "notFoundBefore": "未在 PATH 中找到。请安装 Git LFS（",
@@ -30,13 +46,26 @@
       "noPatterns": "尚未跟踪任何 LFS 模式。",
       "patternPlaceholder": "模式，如 *.psd 或 assets/**",
       "patternRequired": "请先输入模式",
-      "track": "跟踪"
+      "track": "跟踪",
+      "patternLabel": "Git LFS 匹配模式"
     },
     "worktrees": {
       "title": "Worktree",
       "empty": "暂无 worktree",
+      "select": "选择 worktree",
+      "path": "Worktree 路径",
+      "pathPlaceholder": "Worktree 的绝对路径",
+      "chooseParent": "选择 worktree 的父目录",
+      "branchSource": "分支来源",
+      "existingBranch": "检出现有分支",
+      "newBranch": "创建新分支",
+      "start": "起始版本",
+      "startPlaceholder": "起始版本（默认 HEAD）",
+      "removeConfirm": "移除 {{path}} 及其文件？",
       "main": "主工作树",
       "switchTitle": "切换：将路径加入工作区并激活",
+      "switch": "切换至 worktree",
+      "invalidPath": "无法读取所选目录的路径",
       "removeTitle": "移除 worktree"
     },
     "tags": {
@@ -93,6 +122,27 @@
       "selectFile": "选择文件以查看 blame",
       "loading": "正在加载 blame…",
       "empty": "暂无 blame 信息"
+    },
+    "setup": {
+      "cancelClone": "取消克隆",
+      "replaceDestination": "替换目标目录",
+      "replaceDescription": "目标目录已有文件。是否在此克隆，并保留原有文件以便恢复？",
+      "rememberCredentials": "通过 Git 凭据助手记住凭据",
+      "initializing": "正在初始化仓库…",
+      "cloneStopping": "克隆超时，正在等待 Git 停止…",
+      "cancelingClone": "正在取消克隆…",
+      "signIn": "登录 {{origin}}。",
+      "url": "仓库 URL",
+      "destination": "目标文件夹",
+      "chooseDestination": "仓库文件夹路径",
+      "retryClone": "重试克隆",
+      "cancelAuthentication": "取消认证",
+      "localDirectories": "添加本地仓库",
+      "directory": "仓库目录",
+      "addToList": "加入列表",
+      "upstream": "已配置的上游或当前分支",
+      "credentialUser": "用户名",
+      "credentialSecret": "密码或令牌"
     }
   }
 }

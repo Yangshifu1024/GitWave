@@ -51,7 +51,7 @@ pub struct WorkspaceSettings {
 }
 
 /// One fallback entry in the AI provider chain.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash, Default)]
 pub struct AiProviderConfig {
     /// `openai` | `anthropic` | `ollama`
     pub provider: String,

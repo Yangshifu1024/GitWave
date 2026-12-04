@@ -2,6 +2,14 @@
   "submodules": {
     "title": "Submodules",
     "empty": "No submodules",
+    "select": "Select a submodule",
+    "updateScope": "Update scope",
+    "updateSingle": "Update selected submodule",
+    "updateRecursive": "Update submodule and nested submodules",
+    "notInitialized": "not initialized",
+    "current": "up to date",
+    "updateAvailable": "update available",
+    "path": "Path in repository",
     "actions": {
       "init": "Init",
       "update": "Update",

@@ -1,5 +1,6 @@
 {
   "remotes": {
+    "changed": "远程仓库配置已更新",
     "title": "远程",
     "empty": "暂无远程",
     "noUrl": "（无 URL）",
@@ -21,7 +22,9 @@
       "title": "编辑远程「{{name}}」",
       "namePlaceholder": "名称",
       "fetchPlaceholder": "fetch URL",
-      "pushPlaceholder": "push URL（留空 = 与 fetch 相同）"
+      "pushPlaceholder": "push URL（留空 = 与 fetch 相同）",
+      "name": "远程仓库名称",
+      "useFetch": "使用 fetch URL"
     },
     "delete": {
       "title": "移除远程「{{name}}」？",

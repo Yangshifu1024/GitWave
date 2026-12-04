@@ -7,6 +7,8 @@
     "changesStashed": "Changes stashed",
     "repoAddedPartial": "Added {{added}} repositories · skipped {{skipped}} · failed {{failed}}",
     "sync": {
+      "running": "{{operation}} in progress…",
+      "completed": "{{operation}} complete",
       "fetch": "Fetch",
       "pull": "Pull",
       "push": "Push",
@@ -30,7 +32,9 @@
       "fetchFailed": "Fetch failed",
       "pullFailed": "Pull failed",
       "pushFailed": "Push failed",
+      "cancelling": "Canceling…",
       "cancelled": "Cancelled",
+      "refreshTimedOut": "Workspace refresh timed out",
       "refreshing": "Refreshing…",
       "refreshed": "Refreshed",
       "refreshedAll": "Refreshed {{count}} repositories",

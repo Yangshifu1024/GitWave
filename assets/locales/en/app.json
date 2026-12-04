@@ -1,16 +1,28 @@
 {
   "app": {
-    "revisions": {
-      "setBase": "Use as comparison base",
-      "compare": "Compare to selected commit",
-      "path": "Path history",
-      "file": "Changed file",
-      "pathHint": "Exact path along first parents from this commit. Earlier names are separate.",
-      "noEntries": "No matches in the scanned commits."
+    "window": {
+      "minimize": "Minimize",
+      "maximize": "Maximize or restore",
+      "close": "Close window"
     },
     "sidebar": {
+      "workspaces": "Workspaces",
+      "oneRepository": "1 repository",
+      "repositoryCount": "{{count}} repositories",
+      "chooseWorkspace": "Choose a workspace",
       "health": "Health",
-      "recovery": "Recovery"
+      "repositories": "Repositories",
+      "references": "References and resources",
+      "currentRepository": "Current repository",
+      "editRepository": "Edit repository",
+      "recovery": "Recovery",
+      "moveUp": "Move Up",
+      "moveDown": "Move Down",
+      "removeFromWorkspace": "Remove from Workspace…",
+      "missingRepository": "Repository is missing",
+      "addToStart": "Add a repository to get started",
+      "loadingRepository": "Loading repository…",
+      "repositoryPath": "Repository path"
     },
     "emptyState": {
       "noWorkspaceTitle": "No workspace selected",
@@ -31,12 +43,16 @@
       "changes": "Changes",
       "navigation": "Repository navigation",
       "files": "Changed files",
+      "displayDiff": "Diff",
+      "unified": "Unified",
+      "sideBySide": "Side by side",
+      "ready": "Ready",
       "expandFolders": "Expand all folders",
       "collapseFolders": "Collapse all folders",
       "noFiles": "No file changes in this commit",
       "viewCommit": "View commit in History",
-    "resizeComposer": "Resize commit editor",
-    "resizeFiles": "Resize file list",
+      "resizeComposer": "Resize commit editor",
+      "resizeFiles": "Resize file list",
       "resizeHistory": "Resize history and details",
       "toggleSidebar": "Toggle navigator",
       "focus": "Focus diff",

@@ -5,11 +5,14 @@
       "addKey": "Add SSH key",
       "cancel": "Cancel",
       "add": "Add",
-      "close": "Close"
+      "close": "Close",
+      "unload": "Unload"
     },
     "add": {
       "keyPath": "Key path",
-      "hint": "Adds the private key (no .pub extension) to ssh-agent. Passphrase-protected keys cannot be entered here — run ssh-add in a terminal first, or use a key without a passphrase."
+      "hint": "Adds the private key (no .pub extension) to ssh-agent. Passphrase-protected keys cannot be entered here — run ssh-add in a terminal first, or use a key without a passphrase.",
+      "chooseKey": "Choose an SSH private key",
+      "invalidPath": "The selected file path is invalid Unicode"
     },
     "test": {
       "host": "Host",

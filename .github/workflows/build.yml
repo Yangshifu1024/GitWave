@@ -11,6 +11,9 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  NSH_VERSION: v0.8.0
+
 jobs:
   metadata:
     if: github.repository == 'Yangshifu1024/GitWave'
@@ -32,6 +35,7 @@ jobs:
           version=$(jq -er '.version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' release.json)
           tag="v$version"
           test "$GITHUB_REF_NAME" = "$tag"
+          test "$(jq -er '.version' nsh.json)" = "$version"
           previous_tag=$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)
           {
             printf 'version=%s\ntag=%s\nnotes<<NOTES_EOF\n' "$version" "$tag"
@@ -46,77 +50,155 @@ jobs:
             echo NOTES_EOF
           } >> "$GITHUB_OUTPUT"
 
-  build-linux:
-    name: Build Linux candidates
+  package:
+    name: NSH release for ${{ matrix.platform }}
     needs: metadata
-    uses: ./.github/workflows/gpui-linux-package.yml
-
-  build-macos:
-    name: Build macOS candidates
-    needs: metadata
-    uses: ./.github/workflows/gpui-macos-package.yml
-    secrets: inherit
-
-  build-windows:
-    name: Build Windows candidates
-    needs: metadata
-    uses: ./.github/workflows/gpui-windows-package.yml
-    secrets: inherit
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Linux x64
+            runner: ubuntu-24.04
+            target: linux
+            asset: nsh-linux-x86_64.tar.gz
+          - platform: Windows x64
+            runner: windows-2025
+            target: windows
+            asset: nsh-windows-x86_64.zip
+          - platform: macOS arm64
+            runner: macos-15
+            target: macos
+            asset: nsh-macos-arm64.tar.gz
+    env:
+      VERSION: ${{ needs.metadata.outputs.version }}
+      NSH_TARGET: ${{ matrix.target }}
+      NSH_ASSET: ${{ matrix.asset }}
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install Linux packaging dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake libclang-dev libgtk-4-dev libwebkitgtk-6.0-dev \
+            libasound2-dev libdbus-1-dev libssl-dev libzstd-dev
+      - name: Install verified NSH CLI
+        shell: bash
+        run: bash .github/scripts/install_nsh.sh
+      - name: Ensure Inno Setup is available
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $inno = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          if (-not (Get-Command ISCC.exe -ErrorAction SilentlyContinue) -and -not (Test-Path $inno)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+          }
+      - name: Configure the production update feed
+        env:
+          NSH_UPDATE_PUBLIC_KEY: ${{ vars.NSH_UPDATE_PUBLIC_KEY }}
+        run: python .github/scripts/nsh_release_config.py
+      - name: Package Linux and Windows
+        if: runner.os != 'macOS'
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            test "$(uname -m)" = x86_64
+          else
+            test "$PROCESSOR_ARCHITECTURE" = AMD64
+          fi
+          nsh package --target "$NSH_TARGET" --out package
+      - name: Sign and notarize the macOS app
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          test "$(uname -m)" = arm64
+          bash .github/scripts/package_nsh_macos.sh package
+      - name: Collect release files
+        shell: bash
+        run: |
+          mkdir release-assets
+          case "$NSH_TARGET" in
+            linux) cp "package/GitWave-$VERSION-linux-x86_64.tar.gz" release-assets/ ;;
+            macos) cp "package/GitWave-$VERSION-macos-aarch64.tar.gz" release-assets/ ;;
+            windows)
+              cp "package/GitWave-$VERSION-windows-x86_64.zip" release-assets/
+              cp package/GitWave-setup.exe "release-assets/GitWave-$VERSION-windows-x86_64-setup.exe"
+              ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gitwave-nsh-platform-${{ matrix.target }}
+          path: release-assets/
+          if-no-files-found: error
+          compression-level: 0
 
   assemble:
-    name: Verify signed release assets
-    needs: [metadata, build-linux, build-macos, build-windows]
+    name: Sign the NSH update manifest
+    needs: [metadata, package]
     runs-on: ubuntu-24.04
     env:
       VERSION: ${{ needs.metadata.outputs.version }}
       RELEASE_NOTES: ${{ needs.metadata.outputs.notes }}
+      NSH_ASSET: nsh-linux-x86_64.tar.gz
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: gitwave-gpui-linux-stable-candidates
+          pattern: gitwave-nsh-platform-*
+          merge-multiple: true
           path: release-assets
-      - uses: actions/download-artifact@v4
+      - uses: actions/setup-python@v6
         with:
-          name: gitwave-gpui-stable-macos-dmg
-          path: macos-dmg
-      - uses: actions/download-artifact@v4
-        with:
-          name: gitwave-gpui-stable-macos-update
-          path: macos-update
-      - uses: actions/download-artifact@v4
-        with:
-          name: gitwave-gpui-stable-windows-nsis
-          path: windows
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install signing tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y minisign
-      - name: Build the release signer
-        run: cargo build --locked -p gitwave-release-signer
-      - name: Sign Linux packages
+          python-version: "3.12"
+      - name: Install verified NSH CLI
+        run: bash .github/scripts/install_nsh.sh
+      - name: Prepare release metadata
         env:
-          GITWAVE_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          GITWAVE_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          NSH_UPDATE_PUBLIC_KEY: ${{ vars.NSH_UPDATE_PUBLIC_KEY }}
+        run: python .github/scripts/nsh_release_config.py
+      - name: Write signed update manifest
+        env:
+          NSH_UPDATE_SIGNING_KEY: ${{ secrets.NSH_UPDATE_SIGNING_KEY }}
         run: |
-          test -n "$GITWAVE_SIGNING_PRIVATE_KEY"
-          target/debug/gitwave-release-signer \
-            "release-assets/GitWave_${VERSION}_amd64.AppImage" "release-assets/GitWave_${VERSION}_amd64.deb" "release-assets/GitWave-$VERSION-1.x86_64.rpm"
-      - name: Assemble and verify the release manifest
-        run: |
-          cp -- "macos-dmg/GitWave_${VERSION}_aarch64.dmg" release-assets/
-          cp -- macos-update/GitWave_"${VERSION}"_aarch64.app.tar.gz{,.sig} release-assets/
-          cp -- windows/GitWave_"${VERSION}"_x64-setup.exe{,.sig} release-assets/
-          printf '%s\n' "$RELEASE_NOTES" > release-notes.md
-          bash packaging/assemble-release-manifest.sh release-assets release-notes.md > release-assets/latest.json
-          jq -r '.platforms | to_entries[] | "\(.key) -> \(.value.url)"' release-assets/latest.json
-          mv release-notes.md release-assets/
+          test -n "$NSH_UPDATE_SIGNING_KEY"
+          credentials=$(mktemp -d "$RUNNER_TEMP/gitwave-nsh-signing.XXXXXX")
+          trap 'rm -r -- "$credentials"' EXIT
+          (umask 077; printf '%s\n' "$NSH_UPDATE_SIGNING_KEY" >"$credentials/update.secret")
+          unset NSH_UPDATE_SIGNING_KEY
+          printf '%s\n' "$RELEASE_NOTES" >release-assets/release-notes.md
+          nsh update-manifest \
+            "release-assets/GitWave-$VERSION-linux-x86_64.tar.gz" \
+            "release-assets/GitWave-$VERSION-macos-aarch64.tar.gz" \
+            "release-assets/GitWave-$VERSION-windows-x86_64.zip" \
+            --notes release-assets/release-notes.md \
+            --key "$credentials/update.secret" \
+            --base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME" \
+            --out release-assets
+          mv release-assets/latest.json release-assets/nsh-latest.json
+          mv release-assets/latest.json.sig release-assets/nsh-latest.json.sig
+          test -s release-assets/nsh-latest.json.sig
+          cp LICENSE release-assets/
       - uses: actions/upload-artifact@v4
         with:
-          name: gitwave-gpui-release-assets
+          name: gitwave-nsh-release-assets
           path: release-assets/
           if-no-files-found: error
           compression-level: 0
@@ -134,7 +216,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: gitwave-gpui-release-assets
+          name: gitwave-nsh-release-assets
           path: release-assets
       - name: Create or update the draft
         run: |
@@ -148,5 +230,6 @@ jobs:
           rm -- release-assets/release-notes.md
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber release-assets/*
           verify_dir=$(mktemp -d)
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir "$verify_dir"
-          cmp release-assets/latest.json "$verify_dir/latest.json"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'nsh-latest.json*' --dir "$verify_dir"
+          cmp release-assets/nsh-latest.json "$verify_dir/nsh-latest.json"
+          cmp release-assets/nsh-latest.json.sig "$verify_dir/nsh-latest.json.sig"

@@ -14,6 +14,7 @@
       "label": "Files",
       "title": "Reveal in file manager"
     },
+    "detectingTools": "Looking for installed tools…",
     "toolCurrent": "Current",
     "openTerminal": {
       "label": "Terminal",
@@ -56,6 +57,9 @@
       "path": "Path: {{path}}",
       "refNote": "Removes the workspace reference.",
       "localNote": "The local directory and its .git/ folder are not touched."
+    },
+    "transfer": {
+      "file": "Workspace transfer file"
     }
   }
 }
