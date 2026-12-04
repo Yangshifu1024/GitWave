@@ -1,5 +1,4 @@
-//! History graph domain types — commit summaries, details, and file
-//! change summary. See `docs/tasks/feat-history-graph/plan.md` step 1.
+//! Commit summaries, details and file changes for the history graph.
 
 use serde::{Deserialize, Serialize};
 

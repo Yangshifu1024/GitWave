@@ -1,4 +1,4 @@
-//! Workspace domain model — see `docs/pm/core/01-features.md` §1.4.
+//! Workspace domain model.
 //!
 //! Workspace is an abstract, persistent collection of Git repositories plus
 //! shared configuration. It has no filesystem entity.

@@ -1,7 +1,6 @@
 //! UI-driven interactive rebase (no `git rebase -i`).
 //!
 //! Todo actions: pick / reword / edit / squash / fixup / drop.
-//! See `docs/tech/tech-selection/00-overview.md` and scope item 6.
 
 use std::fs;
 use std::path::PathBuf;

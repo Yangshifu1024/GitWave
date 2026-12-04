@@ -1,15 +1,10 @@
 //! Credential callbacks for libgit2 clone / fetch operations.
-//!!
-//!! Three storage layers cooperate (see docs/tasks/fix-auth-credential-not-persisted/):
-//!! - `SshAgentCredential`: SSH key from ssh-agent (libgit2 default).
-//!! - `GitCredentialHelper`: HTTPS user/password via the system
-//!!   `git credential fill`, with the app keyring (`CredentialVault`) as a
-//!!   fallback when the helper has nothing.
-//!! - `InlineCredentialProvider`: credentials typed in the F012 auth prompt,
-//!!   remembered into both the helper (approve) and the app keyring.
-//!!
-//!! All providers produce a `RemoteCallbacks` that can be plugged into
-//!! `git2::FetchOptions::remote_callbacks`.
+//!
+//! - `SshAgentCredential` obtains SSH keys from ssh-agent.
+//! - `GitCredentialHelper` reads HTTPS credentials from the system helper
+//!   with the app keyring (`CredentialVault`) as a fallback.
+//! - `InlineCredentialProvider` uses credentials entered in the app prompt.
+//!   When the user saves them, GitWave updates the helper and the keyring.
 
 use std::io::Write;
 use std::process::{Command, Stdio};

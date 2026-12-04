@@ -1,5 +1,4 @@
-//! Git blame / file annotation. See
-//! `docs/tasks/feat-history-graph/plan.md` step 5.
+//! Resolve per-line Git blame for a file.
 
 use std::path::Path;
 

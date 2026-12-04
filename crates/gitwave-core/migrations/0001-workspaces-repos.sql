@@ -1,6 +1,4 @@
--- GitWave Sprint 1 schema: workspaces + repos.
--- See docs/pm/features/F001-workspace-crud.md and
--- docs/tech/decisions/0002 (Workspace as abstract, no FS entity).
+-- Workspaces group repositories and shared settings without owning a directory.
 
 CREATE TABLE workspaces (
     id TEXT PRIMARY KEY NOT NULL,

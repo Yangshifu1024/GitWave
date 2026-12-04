@@ -1,5 +1,4 @@
-//! File-level diff operations. See
-//! `docs/tasks/feat-history-graph/plan.md` step 5.
+//! Compute file-level diffs with libgit2.
 
 use std::collections::HashSet;
 use std::io::Read;

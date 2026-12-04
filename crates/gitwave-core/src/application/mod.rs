@@ -1,6 +1,4 @@
-//! Application layer — orchestrates domain operations, enforces use cases.
-//!
-//! See `docs/tech/architecture/00-overview.md` for the layer responsibilities.
+//! Coordinates domain operations and system adapters for application use cases.
 
 pub mod ai_settings;
 pub mod auto_refresh;

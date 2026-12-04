@@ -1,7 +1,4 @@
-//! Non-interactive rebase. See
-//! `docs/tasks/feat-history-graph/plan.md` step 5.
-//!
-//! Interactive rebase (with edit / reword / squash) is deferred to Sprint 5.
+//! Non-interactive rebase. Interactive rebase lives in `interactive_rebase`.
 
 use git2::{Oid, Repository};
 

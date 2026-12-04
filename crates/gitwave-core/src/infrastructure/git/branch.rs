@@ -1,5 +1,4 @@
-//! Branch CRUD operations. See
-//! `docs/tasks/feat-history-graph/plan.md` step 3.
+//! Branch creation, checkout, configuration and deletion.
 //!
 //! `list_branches` lives in `history.rs` (kept together with the commit
 //! log walker so branch listing and the commit log share the same

@@ -1,11 +1,8 @@
 //! Top-level error type for GitWave domain and application layers.
 //!
-//! `Serialize` so it crosses the Tauri IPC boundary as structured JSON
-//! (category / message / trace_id, plus optional code / params) and is
-//! rendered with friendly text on the frontend: when `code` is present the
-//! UI looks up `errors.<code>` in the active locale (interpolating
-//! `params`), otherwise it falls back to the English `message`. Categories
-//! follow `docs/tech/engineering/00-overview.md` § 错误处理与日志.
+//! Serialized errors include a category, message, trace ID and optional
+//! translation code and parameters. The UI resolves `errors.<code>` in the
+//! active locale and falls back to the English message when needed.
 
 use serde::Serialize;
 use std::collections::BTreeMap;

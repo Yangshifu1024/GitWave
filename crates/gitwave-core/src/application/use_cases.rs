@@ -1,6 +1,4 @@
-//! Application use cases — workspace, repo, SSH, history, diff, blame, and branch.
-//!
-//! See `docs/tasks/feat-history-graph/plan.md` steps 6-10.
+//! Application use cases for workspace management, repository operations and SSH.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;

@@ -1,5 +1,4 @@
-//! Branch merge operations. See
-//! `docs/tasks/feat-history-graph/plan.md` step 4.
+//! Branch merge operations.
 
 use git2::{Oid, Repository};
 

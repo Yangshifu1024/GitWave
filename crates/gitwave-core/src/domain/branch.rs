@@ -1,5 +1,4 @@
-//! Git branch metadata. See
-//! `docs/tasks/feat-history-graph/plan.md` step 1.
+//! Local and remote Git branch metadata.
 
 use serde::{Deserialize, Serialize};
 

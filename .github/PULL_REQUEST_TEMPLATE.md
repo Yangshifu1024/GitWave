@@ -4,10 +4,7 @@
 
 ## Linked proposal / task
 
-<!-- Required: link to docs/pm/features/F<编号>.md OR docs/tasks/<feat|fix>-<name>/plan.md -->
-
-- Proposal: 
-- Task plan: 
+<!-- Link the issue or proposal. If no link is available, record the task and its plan here. -->
 
 ## Type
 

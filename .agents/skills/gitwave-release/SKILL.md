@@ -10,7 +10,7 @@ description: Prepare a GitWave desktop version upgrade, verify native release as
 1. Check the checkout and recent releases with `git status --short` and `git tag --sort=-version:refname`. Use the requested version. If the version is unspecified, suggest a new patch for fixes or a new minor for user-visible changes, and confirm the version before editing it.
 2. Set the top-level `version` in `release.json` and `nsh.json` and `[workspace.package].version` in `Cargo.toml` to the selected `X.Y.Z`, without the `v` prefix. The `gitwave-core` and `gitwave-ui` crates inherit the Cargo version.
 3. Run `cargo update --workspace` to refresh `Cargo.lock`. Check `cargo metadata --locked --no-deps --format-version 1` and confirm that every workspace crate version matches `release.json`.
-4. Synchronize the README status and release notes, the website's version and download references, and the product scope and roadmap. Preserve older release entries.
+4. Synchronize the README status and release notes with the version and download references in `website/index.html`. Preserve older release entries.
 5. Run `make check`. Confirm the working diff contains only the intended release changes and commit with `chore: bump version to vX.Y.Z`.
 
 ## Verify a release
