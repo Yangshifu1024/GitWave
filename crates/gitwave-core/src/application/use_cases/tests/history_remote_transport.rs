@@ -315,6 +315,117 @@ mod http {
     }
 
     #[tokio::test]
+    async fn submodule_add_binds_supplied_credentials_and_does_not_follow_auth_redirects() {
+        use crate::infrastructure::git::submodule::add_submodule;
+        use std::sync::{atomic::AtomicBool, Arc};
+
+        let root = tempfile::tempdir().unwrap();
+        let upstream = Repository::init_bare(root.path().join("selected.git")).unwrap();
+        upstream.set_head("refs/heads/main").unwrap();
+        let signature = git2::Signature::now("Submodule fixture", "fixture@localhost").unwrap();
+        let tree = upstream.treebuilder(None).unwrap().write().unwrap();
+        let tip = test_helpers::make_commit(&upstream, &signature, "upstream", tree, &[]);
+
+        let local = tempfile::tempdir().unwrap();
+        let repo = Repository::init(local.path()).unwrap();
+        test_helpers::write_and_stage(&repo, "kept.txt", "unrelated staged changes\n");
+        repo.index().unwrap().write().unwrap();
+        let index = repo.path().join("index");
+        let config = repo.path().join("config");
+        let modules = repo.workdir().unwrap().join(".gitmodules");
+        let target = repo.workdir().unwrap().join("libs/child");
+        std::fs::write(&modules, "# Existing comment\n").unwrap();
+        let index_before = std::fs::read(&index).unwrap();
+        let config_before = std::fs::read(&config).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let url = format!("{origin}/selected.git");
+        let redirect_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let other_origin = format!("http://{}", redirect_listener.local_addr().unwrap());
+        let location =
+            format!("Location: {other_origin}/selected.git/info/refs?service=git-upload-pack\r\n");
+        let fixture_root = root.path().to_owned();
+        let server = tokio::spawn(async move {
+            loop {
+                let request = request(&listener).await;
+                if request.authenticated && request.path.starts_with("/redirect.git/") {
+                    request.respond("302 Found", &location, b"").await;
+                } else if request.authenticated {
+                    request.backend(&fixture_root).await;
+                } else {
+                    request
+                        .respond(
+                            "401 Unauthorized",
+                            "WWW-Authenticate: Basic realm=\"fixture\"\r\n",
+                            b"",
+                        )
+                        .await;
+                }
+            }
+        });
+        let worker = tokio::task::spawn_blocking(move || {
+            let credentials = InlineAuth::new("fixture".into(), "pass".into(), false);
+            let wrong_origin = credentials.clone().for_remote_origin(other_origin);
+            let error =
+                add_submodule(&repo, &url, "libs/child", None, Some(&wrong_origin)).unwrap_err();
+            assert_eq!(error.code(), codes::git::SUBMODULE_AUTH_FAILED, "{error:?}");
+            let correct = credentials.for_remote_origin(origin.clone());
+            let cancelled = add_submodule(
+                &repo,
+                &url,
+                "libs/child",
+                Some(Arc::new(AtomicBool::new(true))),
+                Some(&correct),
+            )
+            .unwrap_err();
+            assert_eq!(cancelled.code(), codes::git::SYNC_CANCELLED);
+            assert_eq!(std::fs::read(&index).unwrap(), index_before);
+            assert_eq!(std::fs::read(&config).unwrap(), config_before);
+            assert_eq!(
+                std::fs::read_to_string(&modules).unwrap(),
+                "# Existing comment\n"
+            );
+            assert!(!target.exists());
+            assert!(repo.find_submodule("libs/child").is_err());
+
+            add_submodule(&repo, &url, "libs/child", None, Some(&correct)).unwrap();
+            let entry = repo
+                .index()
+                .unwrap()
+                .get_path(Path::new("libs/child"), 0)
+                .unwrap();
+            assert_eq!(entry.id, tip);
+            assert_eq!(entry.mode, 0o160000);
+            let redirected = add_submodule(
+                &repo,
+                &format!("{origin}/redirect.git"),
+                "libs/redirected",
+                None,
+                Some(&correct),
+            )
+            .unwrap_err();
+            assert_eq!(
+                redirected.code(),
+                codes::git::SUBMODULE_CLONE_FAILED,
+                "{redirected:?}"
+            );
+            assert!(repo
+                .index()
+                .unwrap()
+                .get_path(Path::new("libs/redirected"), 0)
+                .is_none());
+        });
+        let result = tokio::time::timeout(Duration::from_secs(20), worker).await;
+        server.abort();
+        result.expect("submodule fixture timed out").unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), redirect_listener.accept())
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
     async fn history_smart_http_delete_binds_the_endpoint_and_checks_the_stock_server_result() {
         let (path, repo, tip, head) = cherry_pick_fixture();
         let root = tempfile::tempdir().unwrap();

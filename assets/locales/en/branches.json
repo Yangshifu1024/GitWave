@@ -117,6 +117,10 @@
       "dirtyWarning_other": "Working copy has {{count}} uncommitted files — commit or stash before merging"
     },
     "rebase": {
+      "running": "Rebasing…",
+      "confirm": "Rebase",
+      "confirmDescription": "Replay commits from {{current}} onto {{name}}? This can rewrite the current branch’s history.",
+      "completed": "Rebased onto {{name}}",
       "hitConflicts": "Rebase onto {{name}} hit conflicts: {{files}}",
       "hitConflictsPlain": "Rebase onto {{name}} hit conflicts",
       "success": "Rebased onto {{name}} ({{kind}})"

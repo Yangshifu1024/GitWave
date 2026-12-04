@@ -65,10 +65,11 @@ impl HistorySearch {
     }
 
     fn editor(self, locate: impl Fn(String) + Copy + 'static) -> impl IntoElement {
+        let field = element_ref();
         crate::ui::dialog()
             .label(|| nsh_core::t!("app.workbench.search"))
             .on_cancel(move || self.close())
-            .child(crate::ui::dialog_body(
+            .child(crate::ui::dialog_body_with_focused_content(
                 view()
                     .p_4()
                     .gap_3()
@@ -77,11 +78,34 @@ impl HistorySearch {
                         move || self.close(),
                     ))
                     .child(
-                        crate::ui::dialog_input()
-                            .label(|| nsh_core::t!("app.workbench.search"))
-                            .placeholder(|| nsh_core::t!("app.workbench.searchHint"))
-                            .value(self.query)
-                            .on_change(move |query: &str| self.change(query)),
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                crate::ui::dialog_input()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .auto_focus(true)
+                                    .element_ref(&field)
+                                    .label(|| nsh_core::t!("app.workbench.search"))
+                                    .placeholder(|| nsh_core::t!("app.workbench.searchHint"))
+                                    .value(self.query)
+                                    .on_change(move |query: &str| self.change(query)),
+                            )
+                            .child(dynamic(move || {
+                                self.query.with(|query| !query.is_empty()).then(|| {
+                                    crate::ui::dialog_secondary()
+                                        // Tab moves from the query to the first available result.
+                                        .focusable(move || self.matches.with(Vec::is_empty))
+                                        .accessibility_label(|| Some(nsh_core::t!("app.workbench.clearSearch").into()))
+                                        .child(crate::chrome::icon(crate::chrome::glyph::CLOSE, 14.0))
+                                        .on_press(move || {
+                                            self.change("");
+                                            field.focus();
+                                        })
+                                })
+                            })),
                     )
                     .child(dynamic(move || self.error.get().map(crate::ui::dialog_error)))
                     .child(dynamic(move || {
@@ -90,6 +114,13 @@ impl HistorySearch {
                         } else {
                             self.progress.get().map(text)
                         }
+                    }))
+                    .child(dynamic(move || {
+                        (!self.busy.get()
+                            && self.error.with(Option::is_none)
+                            && self.progress.with(Option::is_some)
+                            && self.matches.with(Vec::is_empty))
+                            .then(|| text(|| nsh_core::t!("app.workbench.noSearchResults")))
                     }))
                     .child(
                         virtual_list(
@@ -246,16 +277,18 @@ impl HistorySearch {
                         }
                         matches.extend(page.commits);
                     });
-                    let count = self.matches.with_untracked(Vec::len);
-                    let limit = if page.snapshot_truncated {
-                        " (search limit reached)"
-                    } else {
-                        ""
-                    };
-                    let progress = format!(
-                        "{count} matches · Scanned {} of {} commits{limit}",
-                        page.scanned, page.snapshot_size,
+                    let mut progress = nsh_core::t!(
+                        "palette.searchProgress",
+                        scanned = page.scanned,
+                        total = page.snapshot_size
                     );
+                    if page.snapshot_truncated {
+                        progress.push(' ');
+                        progress.push_str(&nsh_core::t!(
+                            "app.workbench.searchLimit",
+                            count = page.snapshot_size
+                        ));
+                    }
                     self.progress.set(Some(progress.into()));
                     self.cursor.set(page.next_cursor);
                 }

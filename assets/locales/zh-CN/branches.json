@@ -117,6 +117,10 @@
       "dirtyWarning_other": "工作副本中有 {{count}} 个未提交文件——合并前请先提交或贮藏"
     },
     "rebase": {
+      "running": "正在变基…",
+      "confirm": "变基",
+      "confirmDescription": "将 {{current}} 上的提交重放到 {{name}}？这可能改写当前分支的历史。",
+      "completed": "已变基到 {{name}}",
       "hitConflicts": "变基到 {{name}} 时遇到冲突：{{files}}",
       "hitConflictsPlain": "变基到 {{name}} 时遇到冲突",
       "success": "已变基到 {{name}}（{{kind}}）"

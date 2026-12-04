@@ -12,7 +12,7 @@ use gitwave_core::domain::{
     error::{AppError, Result},
     error_codes::git::MERGE_TARGET_CHANGED,
     working_copy::{FileChange, FileStatusKind, WorkingCopy},
-    workspace::RepoRef,
+    workspace::{RepoRef, RepoStatus},
 };
 use gitwave_core::infrastructure::git::{
     conflict::{self, TextConflict},
@@ -45,6 +45,7 @@ pub(crate) struct Changes {
     log: OperationLog,
     visible: Signal<bool>,
     snapshot: Signal<Option<Snapshot>>,
+    file_selections: Stored<HashMap<String, (String, bool)>>,
     selected: Signal<Option<FileChange>>,
     file: Signal<Option<SharedString>>,
     preview: Signal<Option<DiffPreview>>,
@@ -70,10 +71,45 @@ pub(crate) struct Changes {
 }
 
 impl Changes {
-    pub(crate) fn change_count(self) -> usize {
-        self.snapshot.with(|snapshot| {
-            snapshot.as_ref().map_or(0, |snapshot| {
-                snapshot.status.files.len() + snapshot.conflicts.len()
+    pub(crate) fn change_count(self) -> Option<usize> {
+        self.with_current_snapshot(|snapshot| {
+            snapshot
+                .status
+                .files
+                .iter()
+                .map(|file| file.path.as_str())
+                .chain(snapshot.conflicts.iter().map(String::as_str))
+                .collect::<HashSet<_>>()
+                .len()
+        })
+    }
+
+    pub(crate) fn working_copy(self) -> Option<WorkingCopy> {
+        self.with_current_snapshot(|snapshot| snapshot.status.clone())
+    }
+
+    pub(crate) fn can_stash(self) -> bool {
+        !self.busy()
+            && self
+                .with_current_snapshot(|snapshot| {
+                    !snapshot.status.files.is_empty()
+                        && snapshot.conflicts.is_empty()
+                        && !snapshot.merging
+                        && !snapshot.rebase_paused
+                })
+                .unwrap_or(false)
+    }
+
+    fn with_current_snapshot<T>(self, read: impl FnOnce(&Snapshot) -> T) -> Option<T> {
+        self.repository.with(|selected| {
+            let repository = selected
+                .as_ref()
+                .filter(|repo| repo.status == RepoStatus::Active)?;
+            self.snapshot.with(|snapshot| {
+                snapshot
+                    .as_ref()
+                    .filter(|snapshot| snapshot.status.repo_id == repository.id)
+                    .map(read)
             })
         })
     }
@@ -96,6 +132,7 @@ impl Changes {
             log,
             visible,
             snapshot: signal(None),
+            file_selections: stored(HashMap::new()),
             selected: signal(None),
             file: signal(None),
             preview: signal_with(None, SignalEquals::Never),
@@ -127,75 +164,89 @@ impl Changes {
         self.close_resolution();
         self.ignore_rules.close();
         self.ai_message.close();
-        advance(self.read_request);
-        advance(self.diff_request);
-        self.refreshing.set(false);
-        self.loading_preview.set(false);
+        self.clear_selection();
     }
 
     pub(crate) fn refresh(self, repository: Option<RepoRef>, reset: bool) {
-        if !self.visible.get_untracked()
-            || (!reset && (self.refreshing.get_untracked() || self.writing.get_untracked()))
-        {
+        if !reset && (self.refreshing.get_untracked() || self.writing.get_untracked()) {
             return;
         }
         let request = advance(self.read_request);
         if reset {
-            self.close_resolution();
-            self.ignore_rules.close();
-            self.ai_message.close();
+            self.hide();
             self.snapshot.set(None);
-            self.clear_selection();
         }
-        let Some(repository) = repository else {
+        let Some(repository) = repository.filter(|repo| repo.status == RepoStatus::Active) else {
             self.refreshing.set(false);
             return;
         };
         self.refreshing.set(true);
-        let repository_id = repository.id.clone();
         crate::ui::spawn_for(self.owner, async move {
-            let result = blocking(move || read_status(&repository)).await;
-            if request != self.read_request.get_untracked() || !self.is_current(&repository_id) {
+            let target = repository.clone();
+            let result = blocking(move || read_status(&target)).await;
+            if request != self.read_request.get_untracked() {
                 return;
             }
             self.refreshing.set(false);
+            if self
+                .repository
+                .with_untracked(|current| current.as_ref() != Some(&repository))
+            {
+                return;
+            }
             match result {
                 Ok(Ok(snapshot)) => {
-                    if self
-                        .snapshot
-                        .with_untracked(|previous| previous.as_ref() == Some(&snapshot))
-                    {
-                        if !self.loading_preview.get_untracked()
-                            && let Some(file) =
-                                self.selected.get_untracked().filter(|file| !file.staged)
-                        {
-                            self.load_preview(file);
-                        }
-                        return;
-                    }
-                    let current = self.selected.get_untracked();
-                    let files = &snapshot.status.files;
-                    let next = current
-                        .as_ref()
-                        .and_then(|selected| {
-                            files
-                                .iter()
-                                .find(|file| {
-                                    file.path == selected.path && file.staged == selected.staged
+                    let visible = self.visible.get_untracked();
+                    let (changed, next) = self.snapshot.with_untracked(|previous| {
+                        let next = visible
+                            .then(|| {
+                                self.file_selections.with(|selections| {
+                                    let (path, staged) = selections.get(&repository.id)?;
+                                    reconcile_file(
+                                        path,
+                                        *staged,
+                                        previous.as_ref().map_or(&[], |snapshot| {
+                                            snapshot.status.files.as_slice()
+                                        }),
+                                        &snapshot.status.files,
+                                    )
+                                    .cloned()
                                 })
-                                .or_else(|| files.iter().find(|file| file.path == selected.path))
-                        })
-                        .or_else(|| files.first())
-                        .cloned();
-                    self.snapshot.set(Some(snapshot));
-                    if let Some(file) = next {
-                        self.select(file);
-                    } else {
-                        self.clear_selection();
+                            })
+                            .flatten();
+                        (previous.as_ref() != Some(&snapshot), next)
+                    });
+                    if changed {
+                        self.snapshot.set(Some(snapshot));
+                    }
+                    if visible {
+                        match next {
+                            Some(file)
+                                if self.selected.with_untracked(|selected| {
+                                    selected.as_ref() != Some(&file)
+                                }) =>
+                            {
+                                self.select(file)
+                            }
+                            Some(file) if changed || !self.loading_preview.get_untracked() => {
+                                self.load_preview(file)
+                            }
+                            Some(_) => {}
+                            None => {
+                                self.clear_selection();
+                                self.file_selections
+                                    .with(|selections| selections.remove(&repository.id));
+                            }
+                        }
                     }
                 }
-                Ok(Err(error)) => self.notice.set(error.to_string().into()),
-                Err(error) => self.notice.set(error.to_string().into()),
+                Ok(Err(error)) if self.visible.get_untracked() => {
+                    self.notice.set(error.to_string().into())
+                }
+                Err(error) if self.visible.get_untracked() => {
+                    self.notice.set(error.to_string().into())
+                }
+                _ => {}
             }
         });
     }
@@ -216,6 +267,13 @@ impl Changes {
     }
 
     fn select(self, file: FileChange) {
+        if let Some(id) = self
+            .repository
+            .with_untracked(|repo| repo.as_ref().map(|repo| repo.id.clone()))
+        {
+            self.file_selections
+                .with(|selections| selections.insert(id, (file.path.clone(), file.staged)));
+        }
         let changed = self
             .selected
             .with_untracked(|selected| selected.as_ref() != Some(&file));
@@ -1078,6 +1136,39 @@ struct Snapshot {
     merging: bool,
     rebase_paused: bool,
     can_commit: bool,
+}
+
+fn reconcile_file<'a>(
+    path: &str,
+    staged: bool,
+    before: &[FileChange],
+    after: &'a [FileChange],
+) -> Option<&'a FileChange> {
+    if let Some(file) = after
+        .iter()
+        .find(|file| file.path == path && file.staged == staged)
+    {
+        return Some(file);
+    }
+    if let Some(index) = before
+        .iter()
+        .position(|file| file.path == path && file.staged == staged)
+    {
+        let remaining: HashMap<_, _> = after
+            .iter()
+            .filter(|file| file.staged == staged)
+            .map(|file| (file.path.as_str(), file))
+            .collect();
+        if let Some(next) = before[index + 1..]
+            .iter()
+            .chain(before[..index].iter().rev())
+            .filter(|file| file.staged == staged)
+            .find_map(|file| remaining.get(file.path.as_str()).copied())
+        {
+            return Some(next);
+        }
+    }
+    after.iter().find(|file| file.path == path)
 }
 
 impl Snapshot {
@@ -2021,6 +2112,27 @@ fn composer(changes: Changes, on_commit: impl Fn() + Clone + 'static) -> impl In
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_removed_change_selects_its_neighbor_in_the_same_group() {
+        let change = |path: &str, staged| FileChange {
+            path: path.to_owned(),
+            old_path: None,
+            kind: FileStatusKind::Modified,
+            staged,
+            additions: 1,
+            deletions: 1,
+        };
+        let before = [change("a", false), change("b", false), change("a", true)];
+        let after = [before[1].clone(), before[2].clone()];
+        assert_eq!(reconcile_file("a", false, &before, &after), Some(&after[0]));
+        assert_eq!(reconcile_file("a", true, &before, &after), Some(&after[1]));
+        assert_eq!(
+            reconcile_file("a", false, &before, &after[1..]),
+            Some(&after[1])
+        );
+        assert_eq!(reconcile_file("renamed", false, &before, &after), None);
+    }
 
     #[test]
     fn selecting_a_staged_line_uses_the_reversed_index_patch() {

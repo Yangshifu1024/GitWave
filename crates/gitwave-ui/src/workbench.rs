@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -15,10 +15,11 @@ use gitwave_core::domain::workspace::{RepoRef, RepoStatus, Workspace};
 use gitwave_core::infrastructure::git::diff_preview::DiffPreview;
 use gitwave_core::infrastructure::persistence::WorkspaceRepository;
 use nsh_base::{
-    SelectItem, SelectValue, TreeEntry, TreeItem, button, context_menu, menu, menu_item,
+    SelectValue, Tree, TreeApi, TreeEntry, TreeItem, button, context_menu, menu, menu_item,
     menu_separator, theme, tree,
 };
 use nsh_core::element::{
+    after_answer, batch, component_ref,
     desktop::{MenuItem, set_application_menu},
     on_key,
 };
@@ -37,10 +38,6 @@ use crate::{
 };
 use gitwave_core::application::use_cases::ai_preview::AiTask;
 
-const NEW_WORKSPACE: &str = "nsh:new-workspace";
-const IMPORT_WORKSPACE: &str = "nsh:import-workspace";
-const EXPORT_WORKSPACE: &str = "nsh:export-workspace";
-
 #[derive(Clone, Copy)]
 struct Workbench {
     owner: Owner,
@@ -49,6 +46,8 @@ struct Workbench {
     workspaces: Signal<Vec<Workspace>>,
     active_workspace: Signal<Option<SharedString>>,
     active_repository: Signal<Option<RepoRef>>,
+    show_changes: Signal<bool>,
+    changes_repositories: Stored<HashSet<String>>,
     branches: Signal<Vec<BranchInfo>>,
     resources: Signal<catalog::SidebarResources>,
     commits: Signal<Vec<CommitSummary>>,
@@ -75,6 +74,7 @@ struct Workbench {
     renaming_workspace: Signal<Option<String>>,
     new_workspace_name: Signal<String>,
     creating_workspace: Signal<bool>,
+    workspace_request: Signal<u64>,
     repository_request: Signal<u64>,
     selections: Stored<HashMap<Option<String>, Arc<Selection>>>,
     commit_request: Signal<u64>,
@@ -169,13 +169,7 @@ impl CommandPalette {
         }
     }
 
-    fn run(
-        self,
-        state: Workbench,
-        show_changes: Signal<bool>,
-        sync: Sync,
-        changes: changes::Changes,
-    ) {
+    fn run(self, state: Workbench, sync: Sync, changes: changes::Changes) {
         let Some(intent) = self.preview.intent() else {
             return;
         };
@@ -192,7 +186,7 @@ impl CommandPalette {
         };
         if intent.action == "fetch_remotes" {
             self.close();
-            sync.configure(SyncAction::Fetch);
+            sync.fetch_selected(move || state.refresh_view(changes));
             return;
         }
         let writes = intent.requires_confirm;
@@ -231,7 +225,6 @@ impl CommandPalette {
             self.close();
             match outcome {
                 Outcome::Locate(sha) => {
-                    show_changes.set(false);
                     state.locate_commit(sha);
                 }
                 Outcome::Explain(sha) => {
@@ -521,12 +514,7 @@ impl DesktopCommand {
 }
 
 impl DesktopMenus {
-    fn title_menus(
-        self,
-        state: Workbench,
-        show_changes: Signal<bool>,
-        close_request: Signal<u64>,
-    ) -> impl IntoElement {
+    fn title_menus(self, state: Workbench, close_request: Signal<u64>) -> impl IntoElement {
         view().flex_row().items_center().children(
             MENU_GROUPS
                 .iter()
@@ -540,7 +528,7 @@ impl DesktopMenus {
                             menu_item()
                                 .app_class("rounded-sm px-3 py-1.5 hover:bg-accent focus:bg-accent focus:text-accent-foreground disabled:opacity-40")
                                 .disabled(move || !command.enabled(state))
-                                .on_select(move || self.execute(command, state, show_changes))
+                                .on_select(move || self.execute(command, state))
                                 .child(text(move || t!(label)))
                         }))
                         .child((title == "GitWave").then(|| {
@@ -557,9 +545,9 @@ impl DesktopMenus {
         )
     }
 
-    fn register(self, state: Workbench, show_changes: Signal<bool>) {
+    fn register(self, state: Workbench) {
         effect(move || {
-            let changes = show_changes.get();
+            let changes = state.show_changes.get();
             let navigator = state.layout.navigator_visible.get();
             set_application_menu(
                 MENU_GROUPS
@@ -570,7 +558,7 @@ impl DesktopMenus {
                             .map(|&(command, _, label)| {
                                 let item = MenuItem::new(t!(label))
                                     .disabled(!command.enabled(state))
-                                    .on_select(move || self.execute(command, state, show_changes));
+                                    .on_select(move || self.execute(command, state));
                                 match command {
                                     DesktopCommand::History => item.checked(!changes),
                                     DesktopCommand::Changes => item.checked(changes),
@@ -602,7 +590,7 @@ impl DesktopMenus {
         });
     }
 
-    fn execute(self, command: DesktopCommand, state: Workbench, show_changes: Signal<bool>) {
+    fn execute(self, command: DesktopCommand, state: Workbench) {
         if !command.enabled(state) {
             return;
         }
@@ -621,7 +609,9 @@ impl DesktopMenus {
             DesktopCommand::Worktrees => self.worktrees.open(true),
             DesktopCommand::NewBranch => self.branch_actions.open_new(),
             DesktopCommand::Refresh => state.refresh_workbench(self.sync, self.changes),
-            DesktopCommand::Fetch => self.sync.configure(SyncAction::Fetch),
+            DesktopCommand::Fetch => self
+                .sync
+                .fetch_selected(move || state.refresh_view(self.changes)),
             DesktopCommand::Pull => self.sync.configure(SyncAction::Pull),
             DesktopCommand::Push => self.sync.configure(SyncAction::Push),
             DesktopCommand::Hooks => self.hooks.open(),
@@ -636,19 +626,14 @@ impl DesktopMenus {
             DesktopCommand::ChooseEditor => {
                 self.external.choose(crate::external_tools::Tool::Editor)
             }
-            DesktopCommand::History => show_changes.set(false),
-            DesktopCommand::Changes => show_changes.set(true),
+            DesktopCommand::History => state.navigate(false),
+            DesktopCommand::Changes => state.navigate(true),
             DesktopCommand::Navigator => state.layout.toggle_navigator(),
             DesktopCommand::Palette => self.palette.search.open(),
         }
     }
 
-    fn palette(
-        self,
-        state: Workbench,
-        show_changes: Signal<bool>,
-        changes: changes::Changes,
-    ) -> impl IntoElement {
+    fn palette(self, state: Workbench, changes: changes::Changes) -> impl IntoElement {
         let palette = self.palette;
         view()
             .child(dynamic(move || {
@@ -671,7 +656,7 @@ impl DesktopMenus {
                                             palette.preview.intent().filter(|intent| intent.action != "none").map(|_| {
                                                 crate::ui::dialog_primary().child(text(|| t!("palette.run")))
                                                     .disabled(move || palette.running.get() || state.git_busy.get())
-                                                    .on_press(move || palette.run(state, show_changes, self.sync, changes))
+                                                    .on_press(move || palette.run(state, self.sync, changes))
                                             })
                                         }))
                                         .into_element()
@@ -715,7 +700,6 @@ impl DesktopMenus {
                                             }
                                             if let Some(sha) = id.strip_prefix("commit:") {
                                                 palette.close();
-                                                show_changes.set(false);
                                                 state.locate_commit(sha.to_owned());
                                                 return;
                                             }
@@ -723,7 +707,7 @@ impl DesktopMenus {
                                                 .find(|(_, key, _)| *key == id.as_ref());
                                             if let Some(&(command, _, _)) = selected {
                                                 palette.close();
-                                                self.execute(command, state, show_changes);
+                                                self.execute(command, state);
                                             }
                                         })
                                         .into_element()
@@ -797,6 +781,8 @@ impl Workbench {
             workspaces: signal(Vec::new()),
             active_workspace: signal(None),
             active_repository: signal(None),
+            show_changes: signal(false),
+            changes_repositories: stored(HashSet::new()),
             branches: signal(Vec::new()),
             resources: signal(catalog::SidebarResources::default()),
             commits: signal(Vec::new()),
@@ -823,6 +809,7 @@ impl Workbench {
             renaming_workspace: signal(None),
             new_workspace_name: signal(String::new()),
             creating_workspace: signal(false),
+            workspace_request: signal(0),
             repository_request: signal(0),
             selections: stored(HashMap::new()),
             commit_request: signal(0),
@@ -880,6 +867,7 @@ impl Workbench {
             } else {
                 workspaces.push(workspace);
             }
+            sort_workspaces(workspaces);
         });
         if activate {
             self.set_active_workspace(Some(&id));
@@ -984,6 +972,7 @@ impl Workbench {
         let workspace = target.workspace_id.clone();
         let id = target.id.clone();
         let close = !matches!(edit, RepositoryEdit::Reorder(_));
+        let relink = matches!(edit, RepositoryEdit::Relink(_));
         let selection = self.selection_for(Some(workspace.clone()));
         self.git_busy.set(true);
         self.repository_edit_error.set(None);
@@ -1019,6 +1008,9 @@ impl Workbench {
                         self.repository_editor.set(None);
                     }
                     self.replace_repositories(&target.workspace_id, repositories);
+                    if relink && self.active_repository.with_untracked(Option::is_none) {
+                        self.select_repository(&target.id);
+                    }
                 }
                 Ok(Err(error)) => self.repository_edit_failed(error),
                 Err(error) => self.repository_edit_failed(error),
@@ -1085,19 +1077,49 @@ impl Workbench {
         }
     }
 
-    fn open_sidebar_repository_editor(self, id: &str, confirm_remove: bool) {
-        let repo = self.workspaces.with_untracked(|workspaces| {
+    fn sidebar_repository(self, id: &str) -> Option<(usize, RepoRef)> {
+        self.workspaces.with_untracked(|workspaces| {
             workspaces
                 .iter()
                 .find(|workspace| self.is_current_workspace(&workspace.id))?
                 .repos
                 .iter()
-                .find(|repo| repo.id == id)
-                .cloned()
-        });
-        if let Some(repo) = repo {
+                .enumerate()
+                .find(|(_, repo)| repo.id == id)
+                .map(|(index, repo)| (index, repo.clone()))
+        })
+    }
+
+    fn open_sidebar_repository_editor(self, id: &str, confirm_remove: bool) {
+        if let Some((_, repo)) = self.sidebar_repository(id) {
             self.open_repository_editor_for(repo, confirm_remove);
         }
+    }
+
+    fn relink_sidebar_repository(self, id: &str) {
+        let Some((_, repo)) = self.sidebar_repository(id) else {
+            return;
+        };
+        if repo.status != RepoStatus::Missing || self.repository_edits_busy() {
+            return;
+        }
+        self.git_busy.set(true);
+        crate::ui::spawn_for(self.owner, async move {
+            let result = pick_paths(OpenDialog::folders()).await;
+            self.git_busy.set(false);
+            match result {
+                Ok(Some(paths)) => {
+                    if let Some(path) = paths.first() {
+                        self.update_repository(
+                            repo,
+                            RepositoryEdit::Relink(path.to_string_lossy().into_owned()),
+                        );
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => self.error(error),
+            }
+        });
     }
 
     fn replace_repositories(self, workspace_id: &str, repositories: Vec<RepoRef>) {
@@ -1111,7 +1133,10 @@ impl Workbench {
                 .find(|repo| repo.id == selected.id)
                 .cloned()
         });
-        let fallback = repositories.first().cloned();
+        let fallback = repositories
+            .iter()
+            .find(|repo| repo.status == RepoStatus::Active)
+            .cloned();
         self.workspaces.update(|workspaces| {
             if let Some(workspace) = workspaces
                 .iter_mut()
@@ -1125,7 +1150,7 @@ impl Workbench {
             }
         });
         if let Some(selected) = selected {
-            match replacement {
+            match replacement.filter(|repo| repo.status == RepoStatus::Active) {
                 Some(repo) if repo != selected => self.load_repository(Some(repo), false),
                 None => self.load_repository(fallback, true),
                 _ => {}
@@ -1136,6 +1161,7 @@ impl Workbench {
     fn refresh_presence(self, workspace_id: &str, repositories: &[RepoRef]) {
         let current = self.active_repository.get_untracked();
         let mut updated = None;
+        let mut lost_selected = false;
         self.workspaces.update(|workspaces| {
             if let Some(workspace) = workspaces.iter_mut().find(|ws| ws.id == workspace_id) {
                 for repo in &mut workspace.repos {
@@ -1155,17 +1181,17 @@ impl Workbench {
                     .as_ref()
                     .is_some_and(|repo| repo.status == RepoStatus::Missing)
                 {
+                    lost_selected = true;
                     updated = workspace
                         .repos
                         .iter()
                         .find(|repo| repo.status == RepoStatus::Active)
-                        .cloned()
-                        .or(updated.take());
+                        .cloned();
                 }
             }
         });
-        if let Some(repository) = updated {
-            self.load_repository(Some(repository), true);
+        if updated.is_some() || lost_selected {
+            self.load_repository(updated, true);
         }
     }
 
@@ -1232,6 +1258,7 @@ impl Workbench {
                                 workspace.name = renamed.name;
                                 workspace.updated_at = renamed.updated_at;
                             }
+                            sort_workspaces(workspaces);
                         });
                         self.new_workspace_open.set(false);
                     }
@@ -1245,8 +1272,10 @@ impl Workbench {
             match result {
                 Ok(Ok(workspace)) => {
                     let id = workspace.id.clone();
-                    self.workspaces
-                        .update(|workspaces| workspaces.push(workspace));
+                    self.workspaces.update(|workspaces| {
+                        workspaces.push(workspace);
+                        sort_workspaces(workspaces);
+                    });
                     self.new_workspace_open.set(false);
                     self.select_workspace(&id);
                 }
@@ -1284,14 +1313,8 @@ impl Workbench {
                         .active_workspace
                         .with_untracked(|active| active.as_deref() == Some(id.as_str()))
                     {
-                        if let Some(next) = self.workspaces.with_untracked(|items| {
-                            items.first().map(|workspace| workspace.id.clone())
-                        }) {
-                            self.select_workspace(&next);
-                        } else {
-                            self.set_active_workspace(None);
-                            self.load_repository(None, false);
-                        }
+                        self.set_active_workspace(None);
+                        self.load_repository(None, false);
                     }
                 }
                 Ok(Err(error)) => self.error(error),
@@ -1301,17 +1324,44 @@ impl Workbench {
     }
 
     fn select_workspace(self, id: &str) {
-        let repository = self.workspaces.with_untracked(|workspaces| {
-            let workspace = workspaces.iter().find(|workspace| workspace.id == id)?;
-            workspace
-                .repos
-                .iter()
-                .find(|repo| Some(repo.id.as_str()) == workspace.last_active_repo_id.as_deref())
-                .or_else(|| workspace.repos.first())
-                .cloned()
-        });
+        let Some(context) = self.context.get_untracked() else {
+            return;
+        };
+        if !self
+            .workspaces
+            .with_untracked(|items| items.iter().any(|workspace| workspace.id == id))
+            || (self.is_current_workspace(id)
+                && self.active_repository.with_untracked(Option::is_some))
+        {
+            return;
+        }
         self.set_active_workspace(Some(id));
-        self.load_repository(repository, false);
+        self.load_repository(None, false);
+        let request = next_request(self.workspace_request);
+        let id = id.to_owned();
+        crate::ui::spawn_for(self.owner, async move {
+            let target = id.clone();
+            let result = blocking(move || list_repos(&context, target)).await;
+            if request != self.workspace_request.get_untracked() || !self.is_current_workspace(&id)
+            {
+                return;
+            }
+            match result {
+                Ok(Ok(repositories)) => {
+                    self.replace_repositories(&id, repositories);
+                    if self.active_repository.with_untracked(Option::is_none) {
+                        let repository = self.workspaces.with_untracked(|workspaces| {
+                            let workspace =
+                                workspaces.iter().find(|workspace| workspace.id == id)?;
+                            initial_repository(workspace).cloned()
+                        });
+                        self.load_repository(repository, false);
+                    }
+                }
+                Ok(Err(error)) => self.error(error),
+                Err(error) => self.error(error),
+            }
+        });
     }
 
     fn set_active_workspace(self, id: Option<&str>) {
@@ -1321,6 +1371,7 @@ impl Workbench {
         {
             return;
         }
+        next_request(self.workspace_request);
         self.active_workspace.set(id.map(|id| id.to_owned().into()));
         let Some(context) = self.context.get_untracked() else {
             return;
@@ -1364,8 +1415,9 @@ impl Workbench {
         let repository = self.workspaces.with_untracked(|workspaces| {
             workspaces
                 .iter()
+                .filter(|workspace| self.is_current_workspace(&workspace.id))
                 .flat_map(|workspace| &workspace.repos)
-                .find(|repo| repo.id == id)
+                .find(|repo| repo.id == id && repo.status == RepoStatus::Active)
                 .cloned()
         });
         if repository.is_some() {
@@ -1390,7 +1442,15 @@ impl Workbench {
         } else {
             None
         };
-        self.active_repository.set(repository.clone());
+        batch(|| {
+            let changes = repository.as_ref().is_some_and(|repo| {
+                self.changes_repositories
+                    .with(|selected| selected.contains(&repo.id))
+            });
+            self.show_changes.set(changes);
+            self.active_repository.set(repository.clone());
+            self.layout.focused.set(false);
+        });
         self.branches.set(Vec::new());
         self.resources.set(Default::default());
         self.commits.set(Vec::new());
@@ -1466,6 +1526,11 @@ impl Workbench {
                 Err(error) => self.error(error),
             }
         });
+    }
+
+    fn refresh_view(self, changes: changes::Changes) {
+        self.refresh_history();
+        changes.refresh(self.active_repository.get_untracked(), true);
     }
 
     fn load_resources(self, path: PathBuf, request: u64) {
@@ -1565,8 +1630,28 @@ impl Workbench {
     }
 
     fn locate_commit(self, sha: String) {
+        self.navigate(false);
         self.select_commit(sha.clone());
         self.locating_commit.set(Some(sha));
+    }
+
+    fn navigate(self, changes: bool) {
+        let Some(id) = self.active_repository.with_untracked(|repo| {
+            repo.as_ref()
+                .filter(|repo| repo.status == RepoStatus::Active)
+                .map(|repo| repo.id.clone())
+        }) else {
+            return;
+        };
+        self.changes_repositories.with(|repositories| {
+            if changes {
+                repositories.insert(id);
+            } else {
+                repositories.remove(&id);
+            }
+        });
+        self.show_changes.set(changes);
+        self.layout.focused.set(false);
     }
 
     fn select_commit(self, sha: String) {
@@ -1674,6 +1759,21 @@ impl Workbench {
     }
 }
 
+fn sort_workspaces(workspaces: &mut [Workspace]) {
+    workspaces.sort_by_key(|workspace| std::cmp::Reverse(workspace.updated_at));
+}
+
+fn initial_repository(workspace: &Workspace) -> Option<&RepoRef> {
+    let mut available = workspace
+        .repos
+        .iter()
+        .filter(|repo| repo.status == RepoStatus::Active);
+    available
+        .clone()
+        .find(|repo| Some(repo.id.as_str()) == workspace.last_active_repo_id.as_deref())
+        .or_else(|| available.next())
+}
+
 fn next_request(epoch: Signal<u64>) -> u64 {
     let request = epoch.get_untracked().wrapping_add(1);
     epoch.set(request);
@@ -1686,12 +1786,7 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
         .expect("the workbench inherits appearance preferences");
     let state = Workbench::new();
     let operation_log = crate::operation_log::OperationLog::new(state.workspaces);
-    let show_changes = signal(false);
-    effect(move || {
-        state.active_repository.with(|_| {});
-        let _ = show_changes.get();
-        state.layout.focused.set(false);
-    });
+    let show_changes = state.show_changes;
     let palette = CommandPalette::new(state);
     let commit_actions = crate::commit_actions::CommitActions::new(
         state.context,
@@ -1720,8 +1815,8 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
             });
         }
         let [history, changes, preferences, command_palette] = shortcuts;
-        on_key(&history, move |_| show_changes.set(false));
-        on_key(&changes, move |_| show_changes.set(true));
+        on_key(&history, move |_| state.navigate(false));
+        on_key(&changes, move |_| state.navigate(true));
         on_key(&preferences, move |_| settings.open());
         on_key(&command_palette, move |_| {
             if palette.search.is_open() {
@@ -1742,10 +1837,10 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
         operation_log,
         confirmations,
     );
+    effect(move || changes.refresh(state.active_repository.get(), true));
     effect(move || {
-        let repository = state.active_repository.get();
         if show_changes.get() {
-            changes.refresh(repository, true);
+            changes.refresh(state.active_repository.get_untracked(), false);
         } else {
             changes.hide();
         }
@@ -1766,12 +1861,12 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
     spawn(async move {
         loop {
             timer(std::time::Duration::from_secs(2)).await;
-            if show_changes.get_untracked() {
-                changes.refresh(state.active_repository.get_untracked(), false);
-            }
+            changes.refresh(state.active_repository.get_untracked(), false);
         }
     });
     state.open_catalog();
+    let working_copy = signal(None);
+    effect(move || working_copy.set(changes.working_copy()));
     let sync = crate::sync::Sync::new(
         state.context,
         state.active_repository,
@@ -1779,6 +1874,7 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
         state.status,
         operation_log,
         confirmations,
+        working_copy,
     );
 
     let stashes = crate::stashes::Stashes::new(
@@ -1794,6 +1890,7 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
         state.selected_commit,
         state.git_busy,
         state.status,
+        confirmations,
     );
     let worktrees = crate::worktrees::Worktrees::new(
         state.context,
@@ -1860,14 +1957,11 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
         health: crate::health::Health::new(state.context, state.active_repository),
         pr: crate::pr_description::PrDescription::new(state.context, state.active_repository),
     };
-    menus.register(state, show_changes);
+    menus.register(state);
     on_key(crate::settings::REFRESH_SHORTCUT, move |_| {
-        menus.execute(DesktopCommand::Refresh, state, show_changes)
+        menus.execute(DesktopCommand::Refresh, state)
     });
-    let refresh = move || {
-        state.refresh_history();
-        changes.refresh(state.active_repository.get_untracked(), true);
-    };
+    let refresh = move || state.refresh_view(changes);
 
     view()
         .flex_1()
@@ -1893,8 +1987,7 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
                 })
                 .pr(move || px(nsh_core::element::desktop::title_bar().right.0))
                 .child(
-                    (!cfg!(target_os = "macos"))
-                        .then(|| menus.title_menus(state, show_changes, close_request)),
+                    (!cfg!(target_os = "macos")).then(|| menus.title_menus(state, close_request)),
                 )
                 .child(
                     view()
@@ -1908,12 +2001,18 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
                                     .child(
                                         crate::chrome::title_action()
                                             .child(text(|| t!("app.workbench.history")))
-                                            .on_press(move || show_changes.set(false)),
+                                            .disabled(move || {
+                                                state.active_repository.with(Option::is_none)
+                                            })
+                                            .on_press(move || state.navigate(false)),
                                     )
                                     .child(
                                         crate::chrome::title_action()
                                             .child(text(|| t!("app.workbench.changes")))
-                                            .on_press(move || show_changes.set(true)),
+                                            .disabled(move || {
+                                                state.active_repository.with(Option::is_none)
+                                            })
+                                            .on_press(move || state.navigate(true)),
                                     )
                             })
                         }))
@@ -1926,7 +2025,7 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
                         .gap_1()
                         .px_2()
                         .items_center()
-                        .child(stashes.toolbar_button())
+                        .child(stashes.toolbar_button(move || changes.can_stash()))
                         .child(sync.controls(refresh)),
                 ),
         )
@@ -1981,9 +2080,10 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
                         .flex_1()
                         .app_class("text-[11px] text-chrome-secondary"),
                 )
+                .child(sync.progress_controls())
                 .child(auto_refresh.controls()),
         )
-        .child(menus.palette(state, show_changes, changes))
+        .child(menus.palette(state, changes))
         .child(menus.health.dialog())
         .child(menus.pr.dialog())
         .child(repository_add.dialog(move |workspace, last, activate| {
@@ -1993,7 +2093,7 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
         .child(settings.dialog())
         .child(stashes.dialog(refresh))
         .child(tags.dialog(refresh))
-        .child(worktrees.dialog(refresh, move |repo| state.repository_created(repo)))
+        .child(worktrees.dialog(refresh))
         .child(submodules.dialog(refresh))
         .child(menus.hooks.dialogs())
         .child(
@@ -2217,20 +2317,18 @@ fn repository_move_positions(
 #[derive(Clone, PartialEq)]
 struct RepositoryDrag {
     id: SharedString,
-    start: Point<Points>,
+    source_index: usize,
+    start_y: f32,
+    center_y: f32,
 }
 
-#[derive(Clone, PartialEq, Eq)]
-struct RepositoryDrop {
-    id: SharedString,
-    after: bool,
-}
+const REPOSITORY_ROW_HEIGHT: f32 = 32.0;
 
 fn repository_row(
     state: Workbench,
     entry: &TreeEntry,
     drag: Signal<Option<RepositoryDrag>>,
-    drop_target: Signal<Option<RepositoryDrop>>,
+    drop_target: Signal<Option<usize>>,
 ) -> nsh_base::ContextMenuElement {
     let move_item = |label, step| {
         let id = entry.id.clone();
@@ -2242,10 +2340,15 @@ fn repository_row(
             .child(text(move || t!(label)))
     };
     let edit = entry.id.clone();
+    let relink = entry.id.clone();
     let remove = entry.id.clone();
     let source = entry.id.clone();
-    let destination = entry.id.clone();
     let hovered = entry.id.clone();
+    let repository = state.sidebar_repository(&entry.id).map(|(_, repo)| repo);
+    let missing = repository
+        .as_ref()
+        .is_some_and(|repo| repo.status == RepoStatus::Missing);
+    let path = repository.map(|repo| repo.path).unwrap_or_default();
     context_menu()
         .w_full()
         .min_w(px(0.0))
@@ -2259,9 +2362,8 @@ fn repository_row(
                     group-selected:group-focus-visible:border-ring")
                 .style_when(
                     move || {
-                        drop_target.with(|target| {
-                            target.as_ref().is_some_and(|target| target.id == hovered)
-                        })
+                        drop_target.with(Option::is_some)
+                            && drag.with(|source| source.as_ref().is_some_and(|source| source.id == hovered))
                     },
                     |style| style.bg(theme().accent),
                 )
@@ -2272,33 +2374,20 @@ fn repository_row(
                         && let Some(point) = event.points.first().filter(|point| {
                             point.changed && point.pointer_type == PointerType::Mouse
                         })
+                        && let Some((source_index, _)) = state.sidebar_repository(&source)
                     {
+                        let start_y = point.page.y.0;
                         drag.set(Some(RepositoryDrag {
                             id: source.clone(),
-                            start: point.page,
+                            source_index,
+                            start_y,
+                            center_y: start_y + 14.0 - point.location.y.0,
                         }));
                         drop_target.set(None);
                     }
                 })
-                .on_mouse_move(move |event: &MouseEvent| {
-                    if event.pressed_button != Some(MouseButton::Left) {
-                        return;
-                    }
-                    let candidate = drag.with_untracked(|start| {
-                        let start = start.as_ref()?;
-                        if start.id == destination
-                            || (event.page_position.y.0 - start.start.y.0).abs() < 5.0
-                        {
-                            return None;
-                        }
-                        Some(RepositoryDrop {
-                            id: destination.clone(),
-                            after: event.position.y.0 >= 14.0,
-                        })
-                    });
-                    drop_target.set(candidate);
-                })
-                .on_mouse_leave(move |_: &MouseEvent| drop_target.set(None))
+                .tooltip(text(path).app_class("rounded-md border border-border bg-popover px-2 py-1"))
+                .style_when(move || missing, |style| style.opacity(0.65))
                 .child(crate::chrome::icon(crate::chrome::glyph::WORKSPACE, 13.0))
                 .child(text(entry.label.clone()).flex_1().min_w(px(0.0)).truncate()),
         )
@@ -2307,6 +2396,12 @@ fn repository_row(
         )
         .child(move_item("app.sidebar.moveUp", -1))
         .child(move_item("app.sidebar.moveDown", 1))
+        .child(missing.then(|| {
+            menu_item()
+                .app_class("rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground")
+                .on_select(move || state.relink_sidebar_repository(&relink))
+                .child(text(|| t!("workspace.menu.relink")))
+        }))
         .child(
             menu_item()
                 .app_class("rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground")
@@ -2330,11 +2425,23 @@ fn sidebar(
     menus: DesktopMenus,
 ) -> impl IntoElement {
     let drag = signal(None::<RepositoryDrag>);
-    let drop_target = signal(None::<RepositoryDrop>);
-    effect(move || {
-        state.active_workspace.get();
+    let drop_target = signal(None::<usize>);
+    let drag_focus = element_ref();
+    let cancel_drag = move || {
         drag.set(None);
         drop_target.set(None);
+    };
+    effect(move || {
+        state.active_workspace.get();
+        state.repository_editor.with(|_| {});
+        state.new_workspace_open.get();
+        state.git_busy.get();
+        cancel_drag();
+    });
+    nsh_core::element::desktop::current_window().on_focus_change(move |focused| {
+        if !focused {
+            cancel_drag();
+        }
     });
     let transfer = menus.transfer;
     let reflog = crate::reflog::Reflog::new(
@@ -2350,22 +2457,32 @@ fn sidebar(
         state.status,
     );
     let repositories = computed(move || {
+        let active = state.active_workspace.get();
         state.workspaces.with(|workspaces| {
-            let active = state.active_workspace.get();
             workspaces
                 .iter()
                 .find(|workspace| Some(workspace.id.as_str()) == active.as_deref())
-                .into_iter()
-                .flat_map(|workspace| &workspace.repos)
-                .map(|repo| {
-                    let mut label = repository_name(repo);
-                    if repo.status == RepoStatus::Missing {
-                        label.push_str(&format!(" ({})", t!("workspace.tabs.missing")));
-                    }
-                    TreeItem::new(repo.id.clone(), label)
-                })
-                .collect::<Vec<_>>()
+                .map_or_else(Vec::new, |workspace| workspace.repos.clone())
         })
+    });
+    let tree_handle = component_ref::<Tree>();
+    effect(move || {
+        repositories.with(|_| {});
+        let Some(id) = state
+            .active_repository
+            .with(|repo| repo.as_ref().map(|repo| repo.id.clone()))
+        else {
+            return;
+        };
+        after_answer(move || {
+            if state
+                .active_repository
+                .with_untracked(|repo| repo.as_ref().is_some_and(|repo| repo.id == id))
+                && let Some(api) = tree_handle.api::<TreeApi>()
+            {
+                api.reveal_item(id);
+            }
+        });
     });
     let selected_workspace = computed(move || {
         let active = state.active_workspace.get();
@@ -2376,287 +2493,216 @@ fn sidebar(
                 .map(|workspace| (workspace.name.clone(), workspace.repos.len()))
         })
     });
-    scroll()
+    let refresh = move || state.refresh_view(changes);
+    let locate = move |sha| state.locate_commit(sha);
+    view()
+        .element_ref(&drag_focus)
         .flex_1()
+        .min_h(px(0.0))
         .bg(move || theme().sidebar)
         .border_r_1()
         .border_color(move || theme().sidebar_border)
+        .focusable(move || drop_target.with(Option::is_some))
+        .on_key_down(move |event: &KeyEvent| {
+            if event.key.as_ref() == "Escape" && drag.with_untracked(Option::is_some) {
+                cancel_drag();
+                if let Some(api) = tree_handle.api::<TreeApi>() {
+                    api.focus();
+                }
+            }
+        })
+        .on_mouse_move(move |event: &MouseEvent| {
+            if event.pressed_button != Some(MouseButton::Left) {
+                if drag.with_untracked(Option::is_some) {
+                    cancel_drag();
+                }
+                return;
+            }
+            let Some(source) = drag.get_untracked() else { return; };
+            if drop_target.with_untracked(Option::is_none) {
+                if (event.page_position.y.0 - source.start_y).abs() < 5.0 {
+                    return;
+                }
+                state.select_repository(&source.id);
+                // The repository tree's virtual rows can change during the drag.
+                // Keep Escape on the stable sidebar until the pointer is released.
+                after_answer(move || {
+                    if drop_target.with_untracked(Option::is_some) {
+                        drag_focus.focus();
+                    }
+                });
+            }
+            let count = repositories.with_untracked(Vec::len);
+            if count > 0 {
+                drop_target.set(Some(repository_drag_position(
+                    source.source_index, source.center_y, event.page_position.y.0, count,
+                )));
+            }
+        })
+        .on_mouse_leave(move |_: &MouseEvent| cancel_drag())
         .on_mouse_up(move |event: &MouseEvent| {
             if event.button != Some(MouseButton::Left) {
                 return;
             }
             let source = drag.get_untracked();
             let target = drop_target.get_untracked();
-            drag.set(None);
-            drop_target.set(None);
+            cancel_drag();
             if let Some((source, target)) = source.zip(target) {
-                state.reorder_repository(&source.id, |repos, source_index| {
-                    let target_index = repos.iter().position(|repo| repo.id == target.id.as_ref())?;
-                    Some(target_index + usize::from(target.after) - usize::from(source_index < target_index))
-                });
+                state.reorder_repository(&source.id, |repos, _| (target < repos.len()).then_some(target));
+                if let Some(api) = tree_handle.api::<TreeApi>() {
+                    api.focus();
+                }
             }
         })
         .child(
-            view().gap_1().p_2()
-        .child(
-            crate::ui::select(
-                || t!("menu.menus.workspace"),
-                move || selected_workspace.with(|entry| entry.as_ref().map(|(name, _)| name.clone().into())),
-            )
-            .trigger(
-                view()
-                    .app_class("h-11 flex-row items-center gap-2 rounded-md border border-transparent px-1.5 hover:bg-sidebar-accent focus:border-ring")
-                    .child(
-                        view()
-                            .app_class("size-7 shrink-0 items-center justify-center rounded-md bg-secondary text-chrome-secondary")
-                            .child(crate::chrome::icon(crate::chrome::glyph::WORKSPACE, 15.0)),
-                    )
-                    .child(
-                        view().flex_1().min_w(px(0.0))
-                            .child(text(move || {
-                                selected_workspace.with(|entry| entry.as_ref().map(|(name, _)| name.clone()).unwrap_or_else(|| t!("app.sidebar.workspaces")))
-                            }).app_class("font-semibold truncate"))
-                            .child(text(move || {
-                                selected_workspace.with(|entry| match entry {
-                                    Some((_, 1)) => t!("app.sidebar.oneRepository"),
-                                    Some((_, count)) => t!("app.sidebar.repositoryCount", count = count),
-                                    None => t!("app.sidebar.chooseWorkspace"),
-                                })
-                            }).app_class("text-[10px] text-chrome-secondary truncate")),
-                    )
-                    .child(crate::chrome::icon(crate::chrome::glyph::CHOOSE, 12.0).text_color(move || theme().muted_foreground)),
-            )
-            .items(move || {
-                state.workspaces.with(|workspaces| {
-                    workspaces
-                        .iter()
-                        .map(|workspace| {
-                            SelectItem::new(workspace.id.clone(), workspace.name.clone())
-                        })
-                        .chain([
-                            SelectItem::new(NEW_WORKSPACE, t!("menu.workspace.new.text")),
-                            SelectItem::new(IMPORT_WORKSPACE, t!("menu.workspace.import.text")),
-                        ])
-                        .chain(
-                            state
-                                .active_workspace
-                                .with(Option::is_some)
-                                .then(|| SelectItem::new(EXPORT_WORKSPACE, t!("menu.workspace.export.text"))),
+            view().flex_none().gap_1().p_2()
+                .child(
+                    menu()
+                        .popup_class("min-w-[176px] rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-lg")
+                        .trigger(
+                            button()
+                                .disabled(move || state.creating_workspace.get() || state.workspaces.with(Vec::is_empty))
+                                .app_class("h-11 flex-row items-center gap-2 rounded-md border border-transparent px-1.5 hover:bg-sidebar-accent focus-visible:border-ring")
+                                .child(
+                                    view()
+                                        .app_class("size-7 shrink-0 items-center justify-center rounded-md bg-secondary text-chrome-secondary")
+                                        .child(crate::chrome::icon(crate::chrome::glyph::WORKSPACE, 15.0)),
+                                )
+                                .child(
+                                    view().flex_1().min_w(px(0.0))
+                                        .child(text(move || {
+                                            selected_workspace.with(|entry| entry.as_ref().map(|(name, _)| name.clone()).unwrap_or_else(|| t!("app.sidebar.workspaces")))
+                                        }).app_class("font-semibold truncate"))
+                                        .child(text(move || {
+                                            selected_workspace.with(|entry| match entry {
+                                                Some((_, 1)) => t!("app.sidebar.oneRepository"),
+                                                Some((_, count)) => t!("app.sidebar.repositoryCount", count = count),
+                                                None => t!("app.sidebar.chooseWorkspace"),
+                                            })
+                                        }).app_class("text-[10px] text-chrome-secondary truncate")),
+                                )
+                                .child(crate::chrome::icon(crate::chrome::glyph::CHOOSE, 12.0).text_color(move || theme().muted_foreground)),
                         )
-                        .collect::<Vec<_>>()
-                })
-            })
-            .disabled(move || state.context.with(Option::is_none) || state.creating_workspace.get())
-            .value(move || SelectValue::from(state.active_workspace.get()))
-            .on_change(move |id: &Option<SharedString>| {
-                if let Some(id) = id {
-                    match id.as_ref() {
-                        NEW_WORKSPACE => state.open_new_workspace(),
-                        IMPORT_WORKSPACE => transfer.open_import(),
-                        EXPORT_WORKSPACE => state.open_workspace_export(transfer),
-                        id => state.select_workspace(id),
-                    }
-                }
-            }),
+                        .child(dynamic(move || {
+                            let active = state.active_workspace.get();
+                            view().children(state.workspaces.get().into_iter().map(move |workspace| {
+                                let checked = Some(workspace.id.as_str()) == active.as_deref();
+                                menu_item()
+                                    .checked(checked)
+                                    .app_class("rounded-sm px-2 py-1 focus:bg-accent")
+                                    .on_select(move || state.select_workspace(&workspace.id))
+                                    .child(text(workspace.name))
+                            }))
+                        })),
+                )
+                .child(dynamic(move || {
+                    selected_workspace.with(Option::is_some).then(|| {
+                        view().gap_1()
+                            .child(crate::chrome::section_heading(|| t!("app.sidebar.repositories")))
+                            .child(dynamic(move || {
+                                repositories.with(Vec::is_empty).then(|| {
+                                    text(|| t!("workspace.tabs.empty"))
+                                        .app_class("px-1.5 py-1 text-[11px] text-muted-foreground")
+                                })
+                            }))
+                            .child(
+                                tree()
+                                    .component_ref(&tree_handle)
+                                    .accessibility_label(|| Some(t!("app.sidebar.repositories").into()))
+                                    .render_item(move |entry: &TreeEntry| repository_row(state, entry, drag, drop_target))
+                                    .item_class("group h-8 justify-center")
+                                    .items(move || {
+                                        repositories.with(|repos| {
+                                            let mut ordered: Vec<_> = repos.iter().collect();
+                                            if let Some((source, target)) = drag.get().zip(drop_target.get())
+                                                && let Some(from) = ordered.iter().position(|repo| repo.id == source.id.as_ref())
+                                                && target < ordered.len()
+                                            {
+                                                let moved = ordered.remove(from);
+                                                ordered.insert(target, moved);
+                                            }
+                                            ordered.into_iter().map(|repo| {
+                                                let missing = repo.status == RepoStatus::Missing;
+                                                let mut label = repository_name(repo);
+                                                if missing {
+                                                    label.push_str(&format!(" ({})", t!("workspace.tabs.missing")));
+                                                }
+                                                TreeItem::new(repo.id.clone(), label).disabled(missing)
+                                            }).collect::<Vec<_>>()
+                                        })
+                                    })
+                                    .selected(move || {
+                                        SelectValue::from(state.active_repository.with(|repo| {
+                                            repo.as_ref().map(|repo| SharedString::from(repo.id.clone()))
+                                        }))
+                                    })
+                                    .on_selected_change(move |id: &SharedString| state.select_repository(id.as_ref()))
+                                    .h(move || px((repositories.with(Vec::len).min(4) as f32) * REPOSITORY_ROW_HEIGHT))
+                                    .flex_none(),
+                            )
+                            .child(view().h(px(1.0)).mt_1().bg(move || theme().sidebar_border))
+                            .child(crate::chrome::section_heading(|| t!("app.sidebar.currentRepository")))
+                            .child(
+                                crate::chrome::navigation_button()
+                                    .disabled(move || state.active_repository.with(Option::is_none))
+                                    .selected(move || !show_changes.get())
+                                    .child(crate::chrome::icon(crate::chrome::glyph::CLOCK, 14.0))
+                                    .child(text(|| t!("app.workbench.history")))
+                                    .on_press(move || state.navigate(false)),
+                            )
+                            .child(
+                                crate::chrome::navigation_button()
+                                    .disabled(move || state.active_repository.with(Option::is_none))
+                                    .selected(show_changes)
+                                    .child(crate::chrome::icon(crate::chrome::glyph::DIFF, 14.0))
+                                    .child(text(|| t!("app.workbench.changes")).flex_1())
+                                    .child(dynamic(move || changes.change_count().map(|count| {
+                                        text(count.to_string()).app_class("rounded bg-secondary px-1.5 text-[10px] text-chrome-secondary")
+                                    })))
+                                    .on_press(move || state.navigate(true)),
+                            )
+                            .child(view().h(px(1.0)).mt_1().bg(move || theme().sidebar_border))
+                    })
+                })),
+        )
+        .child(
+            scroll().flex_1().min_h(px(0.0))
+                .style_when(move || state.active_repository.with(Option::is_none), |style| style.hidden())
+                .child(
+                    view().gap_2().px_2().pb_2()
+                        .child(crate::chrome::section_heading(|| t!("app.sidebar.references")))
+                        .child(branches::panel(menus.branch_actions, locate, refresh, menus.sync, menus.tags))
+                        .child(menus.stashes.sidebar(refresh))
+                        .child(menus.tags.panel(move || state.resources.with(|resources| resources.tags.clone()), locate, refresh))
+                        .child(menus.worktrees.sidebar(refresh, move |repo| state.repository_created(repo)))
+                        .child(menus.submodules.sidebar(refresh))
+                        .child(remotes.controls(refresh, move |name| menus.sync.fetch_remote(name, refresh)))
+                        .child(reflog.controls(locate, move |commit| {
+                            refresh();
+                            if let Some(commit) = commit {
+                                state.locate_commit(commit);
+                            }
+                        })),
+                ),
         )
         .child(transfer.dialogs(move |workspace| {
             let id = workspace.id.clone();
-            state.workspaces.update(|items| items.push(workspace));
+            state.workspaces.update(|items| {
+                items.push(workspace);
+                sort_workspaces(items);
+            });
             state.select_workspace(&id);
         }))
-        .child(crate::chrome::section_heading(|| t!("app.sidebar.repositories")))
-        .child(
-            tree()
-                .accessibility_label(|| Some(nsh_core::t!("app.sidebar.repositories").into()))
-                .render_item(move |entry: &TreeEntry| repository_row(state, entry, drag, drop_target))
-                .item_class("group h-8 justify-center")
-                .items(repositories)
-                .selected(move || {
-                    SelectValue::from(state.active_repository.with(|repo| {
-                        repo.as_ref()
-                            .map(|repo| SharedString::from(repo.id.clone()))
-                    }))
-                })
-                .on_selected_change(move |id: &SharedString| state.select_repository(id.as_ref()))
-                .h(move || px((repositories.with(Vec::len).min(4) as f32) * 32.0))
-                .flex_none(),
-        )
-        .child(view().h(px(1.0)).mt_1().bg(move || theme().sidebar_border))
-        .child(crate::chrome::section_heading(|| t!("app.sidebar.currentRepository")))
-        .child(
-            view()
-                .gap_1()
-                .child(
-                    crate::chrome::navigation_button()
-                        .selected(move || !show_changes.get())
-                        .child(crate::chrome::icon(crate::chrome::glyph::CLOCK, 14.0))
-                        .child(text(|| t!("app.workbench.history")))
-                        .on_press(move || show_changes.set(false)),
-                )
-                .child(
-                    crate::chrome::navigation_button()
-                        .selected(show_changes)
-                        .child(crate::chrome::icon(crate::chrome::glyph::DIFF, 14.0))
-                        .child(text(|| t!("app.workbench.changes")).flex_1())
-                        .child(text(move || changes.change_count().to_string())
-                            .app_class("rounded bg-secondary px-1.5 text-[10px] text-chrome-secondary"))
-                        .on_press(move || show_changes.set(true)),
-                ),
-        )
         .child(dynamic(move || {
-            state
-                .repository_editor
-                .get()
-                .map(|repo| repository_editor(state, repo))
+            state.repository_editor.get().map(|repo| repository_editor(state, repo))
         }))
-        .child(view().h(px(1.0)).mt_1().bg(move || theme().sidebar_border))
-        .child(crate::chrome::section_heading(|| t!("app.sidebar.references")))
-        .child(branches::panel(
-            menus.branch_actions,
-            move |sha| {
-                show_changes.set(false);
-                state.select_commit(sha);
-            },
-            move || {
-                let repository = state.active_repository.get_untracked();
-                state.refresh_history();
-                changes.refresh(repository, true);
-            },
-            menus.sync,
-        ))
-        .child(
-            view()
-                .gap_0()
-                .child(menus.stashes.button())
-                .child(menus.tags.button())
-                .child(sidebar_tags(state, show_changes))
-                .child(menus.worktrees.button())
-                .child(menus.submodules.button())
-                .child(dynamic(move || state.resources.with(|resources| resources.has_submodules == Some(false))
-                    .then(|| text(|| t!("submodules.empty")).app_class("px-0.5 py-2 text-[11px] italic text-muted-foreground"))))
-                .child(remotes.controls(move || state.refresh_history()))
-                .child(reflog.controls(
-                    move |commit| {
-                        show_changes.set(false);
-                        state.select_commit(commit);
-                    },
-                    move |commit| {
-                        state.refresh_history();
-                        if let Some(commit) = commit {
-                            state.select_commit(commit);
-                            changes.refresh(state.active_repository.get_untracked(), true);
-                        }
-                    },
-                )),
-        )        )
 }
 
-fn sidebar_tags(state: Workbench, show_changes: Signal<bool>) -> impl IntoElement {
-    let requested_tag = signal(None::<SharedString>);
-    effect(move || {
-        state.active_repository.get();
-        requested_tag.set(None);
-    });
-    let count = computed(move || {
-        state
-            .resources
-            .with(|resources| resources.tags.as_ref().map(Vec::len))
-    });
-    view()
-        .child(dynamic(move || {
-            (count.get() == Some(0)).then(|| {
-                text(|| t!("repo.tags.empty"))
-                    .app_class("px-0.5 py-2 text-[11px] text-muted-foreground")
-            })
-        }))
-        .child(
-            tree()
-                .accessibility_label(|| Some(t!("repo.tags.title").into()))
-                .h(move || px(count.get().unwrap_or(0).min(4) as f32 * 28.0))
-                .item_class(
-                    "h-7 justify-center overflow-hidden rounded-md border border-transparent \
-                    px-2 hover:bg-popover selected:bg-sidebar-selection \
-                    selected:hover:bg-sidebar-selection-hover focus-visible:border-ring",
-                )
-                .render_item(move |entry: &TreeEntry| {
-                    let name = entry.id.clone();
-                    let short_sha = computed(move || {
-                        state.resources.with(|resources| {
-                            resources
-                                .tags
-                                .as_ref()?
-                                .iter()
-                                .find(|tag| tag.name == name.as_ref())?
-                                .sha
-                                .get(..7)
-                                .map(|sha| format!("({sha})"))
-                        })
-                    });
-                    view()
-                        .w_full()
-                        .min_w(px(0.0))
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .overflow_hidden()
-                        .tooltip(
-                            text(entry.label.clone())
-                                .app_class("rounded-md border border-border bg-popover px-2 py-1"),
-                        )
-                        .child(crate::chrome::icon(crate::chrome::glyph::TAG, 12.0))
-                        .child(text(entry.label.clone()).flex_1().min_w(px(0.0)).truncate())
-                        .child(dynamic(move || {
-                            short_sha.get().map(|sha| {
-                                text(sha).app_class(
-                                    "shrink-0 font-mono text-[11px] text-muted-foreground",
-                                )
-                            })
-                        }))
-                })
-                .items(move || {
-                    state.resources.with(|resources| {
-                        resources
-                            .tags
-                            .iter()
-                            .flatten()
-                            .map(|tag| {
-                                TreeItem::new(tag.name.clone(), tag.name.clone())
-                                    .disabled(tag.sha.is_empty())
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                })
-                .selected(move || {
-                    let selected = state.selected_commit.get();
-                    let requested = requested_tag.get();
-                    SelectValue::from(state.resources.with(|resources| {
-                        let sha = selected.as_deref()?;
-                        resources
-                            .tags
-                            .as_ref()?
-                            .iter()
-                            .filter(|tag| tag.sha == sha)
-                            .min_by_key(|tag| requested.as_deref() != Some(tag.name.as_str()))
-                            .map(|tag| SharedString::from(tag.name.clone()))
-                    }))
-                })
-                .on_selected_change(move |id: &SharedString| {
-                    let target = state.resources.with_untracked(|resources| {
-                        resources
-                            .tags
-                            .as_ref()?
-                            .iter()
-                            .find(|tag| tag.name == id.as_ref())
-                            .filter(|tag| !tag.sha.is_empty())
-                            .map(|tag| tag.sha.clone())
-                    });
-                    if let Some(sha) = target {
-                        requested_tag.set(Some(id.clone()));
-                        show_changes.set(false);
-                        state.locate_commit(sha);
-                    }
-                }),
-        )
+fn repository_drag_position(source: usize, center_y: f32, pointer_y: f32, count: usize) -> usize {
+    let rows = ((pointer_y - center_y) / REPOSITORY_ROW_HEIGHT).trunc() as isize;
+    source
+        .saturating_add_signed(rows)
+        .min(count.saturating_sub(1))
 }
 
 fn history(
@@ -2867,9 +2913,9 @@ fn history(
                         .gap_2()
                         .child(search.controls(move |sha| state.locate_commit(sha)))
                         .child(
-                            state
-                                .layout
-                                .focus_button(move || state.details.with(Option::is_some)),
+                            state.layout.focus_button(move || {
+                                state.active_repository.with(Option::is_some)
+                            }),
                         ),
                 ),
         )
@@ -3039,4 +3085,18 @@ pub(crate) fn repository_name(repository: &RepoRef) -> String {
             .unwrap_or(&repository.path)
             .to_owned()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::repository_drag_position;
+
+    #[test]
+    fn repository_drag_changes_order_after_crossing_the_next_row_center() {
+        assert_eq!(repository_drag_position(1, 48.0, 79.0, 4), 1);
+        assert_eq!(repository_drag_position(1, 48.0, 80.0, 4), 2);
+        assert_eq!(repository_drag_position(1, 48.0, 17.0, 4), 1);
+        assert_eq!(repository_drag_position(1, 48.0, 16.0, 4), 0);
+        assert_eq!(repository_drag_position(1, 48.0, 300.0, 4), 3);
+    }
 }

@@ -1,19 +1,26 @@
 //! Submodule management (S1 / roadmap v0.1; full support in v0.2):
 //! list, init, update (recursive), add, deinit.
 
-use git2::Repository;
+use git2::{ObjectFormat, RemoteRedirect, Repository};
+use same_file::Handle;
 use serde::Serialize;
-use std::path::Path;
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
 
-use super::credentials::{redacted_url, run_with_credentials, InlineAuth};
+use super::credentials::{
+    http_credential_origin, redacted_url, run_with_credentials, CredentialProvider, InlineAuth,
+    InlineCredentialProvider,
+};
+use super::git2_adapter::open_local;
 use crate::infrastructure::proxy::{self, ProxySnapshot};
 
-use super::remote::{attach_proxy, provider_for_operation, CancelFlag};
+use super::remote::{attach_proxy, provider_for_operation, restrict_auth_origin, CancelFlag};
 
 fn map_git_err(e: git2::Error) -> AppError {
     map_git_err_ref(&e)
@@ -25,6 +32,31 @@ fn map_git_err_ref(e: &git2::Error) -> AppError {
         format!("git: {e}"),
         &[("error", e.to_string())],
     )
+}
+
+fn auth_failure(url: &str, error: &git2::Error) -> AppError {
+    let safe_url = redacted_url(url);
+    AppError::credential_with(
+        codes::git::SUBMODULE_AUTH_FAILED,
+        format!("submodule auth failed for {safe_url}: {error}"),
+        &[("url", safe_url), ("error", error.to_string())],
+    )
+}
+
+fn cancelled(cancel: &Option<CancelFlag>) -> bool {
+    cancel
+        .as_ref()
+        .is_some_and(|flag| flag.load(Ordering::Acquire))
+}
+
+fn check_cancelled(cancel: &Option<CancelFlag>) -> Result<()> {
+    if cancelled(cancel) {
+        return Err(AppError::protocol(
+            codes::git::SYNC_CANCELLED,
+            "submodule operation cancelled",
+        ));
+    }
+    Ok(())
 }
 
 /// Drive one submodule fetch-backed operation through the same credential
@@ -45,7 +77,14 @@ fn update_with_credentials<T>(
     build: impl FnOnce(&mut git2::SubmoduleUpdateOptions) -> std::result::Result<T, git2::Error>,
     other_error: impl FnOnce(&git2::Error) -> AppError,
 ) -> Result<T> {
-    let provider = provider_for_operation(url, cancel.clone(), auth, proxy);
+    check_cancelled(&cancel)?;
+    let provider: Arc<dyn CredentialProvider> = match auth {
+        Some(auth) if http_credential_origin(url).is_some() => Arc::new(
+            InlineCredentialProvider::for_operation(url.to_owned(), auth, proxy.clone())
+                .remember_only_if_issued(),
+        ),
+        _ => provider_for_operation(url, cancel.clone(), auth, proxy),
+    };
     // `.fetch` implies allow_fetch(true), matching `git submodule update`.
     let mut opts = git2::SubmoduleUpdateOptions::new();
     let mut checkout = git2::build::CheckoutBuilder::new();
@@ -56,22 +95,146 @@ fn update_with_credentials<T>(
         cb.transfer_progress(move |_stats| !flag.load(Ordering::Relaxed));
     }
     let mut fo = git2::FetchOptions::new();
+    if auth.is_some() {
+        fo.follow_redirects(RemoteRedirect::None);
+    }
     fo.remote_callbacks(cb);
     attach_proxy(&mut fo, proxy);
     opts.fetch(fo).checkout(checkout);
-    run_with_credentials(
+    let result = run_with_credentials(
         &*provider,
-        || build(&mut opts),
-        |e| {
-            let safe_url = redacted_url(url);
-            AppError::credential_with(
-                codes::git::SUBMODULE_AUTH_FAILED,
-                format!("submodule auth failed for {safe_url}: {e}"),
-                &[("url", safe_url), ("error", e.to_string())],
-            )
+        || {
+            let result = build(&mut opts);
+            if cancelled(&cancel) {
+                return Err(git2::Error::from_str("submodule operation cancelled"));
+            }
+            result
         },
+        |error| auth_failure(url, error),
         other_error,
+    );
+    check_cancelled(&cancel)?;
+    result
+}
+
+fn clone_failure(error: String) -> AppError {
+    AppError::unknown_with(
+        codes::git::SUBMODULE_CLONE_FAILED,
+        format!("submodule clone failed: {error} — review the submodule directory and .gitmodules before trying again"),
+        &[("error", error)],
     )
+}
+
+fn add_failure(error: impl ToString) -> AppError {
+    let error = error.to_string();
+    AppError::unknown_with(
+        codes::git::SUBMODULE_ADD_FAILED,
+        format!("submodule add: {error}"),
+        &[("error", error)],
+    )
+}
+
+fn real_directory(metadata: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return false;
+        }
+    }
+    metadata.is_dir() && !metadata.file_type().is_symlink()
+}
+
+fn checked_destination(root: &Path, relative: &Path) -> Result<PathBuf> {
+    let mut path = root.to_path_buf();
+    for part in relative.components() {
+        let Component::Normal(name) = part else {
+            return Err(add_failure("enter a relative submodule path"));
+        };
+        if name.to_string_lossy().eq_ignore_ascii_case(".git") {
+            return Err(add_failure("the submodule path cannot contain .git"));
+        }
+        path.push(name);
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if real_directory(&meta) => {}
+            Ok(_) => return Err(add_failure("the submodule path must use real directories")),
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(add_failure(error)),
+        }
+    }
+    Ok(path)
+}
+
+fn existing_checkout(path: &Path, url: &str, format: ObjectFormat) -> Result<Option<Repository>> {
+    let mut entries = match fs::read_dir(path) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(add_failure(error)),
+    };
+    if entries.next().transpose().map_err(add_failure)?.is_none() {
+        return Ok(None);
+    }
+    let direct_marker =
+        fs::symlink_metadata(path.join(".git")).is_ok_and(|meta| !meta.file_type().is_symlink());
+    if direct_marker
+        && let Ok(checkout) = open_local(path)
+        && checkout.object_format() == format
+        && checkout
+            .workdir()
+            .is_some_and(|workdir| same_directory(workdir, path))
+        && checkout
+            .head()
+            .and_then(|head| head.peel_to_commit())
+            .is_ok()
+        && checkout
+            .config()
+            .and_then(|config| config.get_string("remote.origin.url"))
+            .is_ok_and(|configured| configured == url)
+    {
+        return Ok(Some(checkout));
+    }
+    Err(add_failure(
+        "choose a new or empty directory, or an existing checkout of this remote",
+    ))
+}
+
+fn same_directory(left: &Path, right: &Path) -> bool {
+    fs::canonicalize(left)
+        .ok()
+        .zip(fs::canonicalize(right).ok())
+        .is_some_and(|(left, right)| left == right)
+}
+
+fn remove_failed_checkout(root: &Path, relative: &Path, owned: Handle) {
+    if let Ok(destination) = checked_destination(root, relative)
+        && fs::symlink_metadata(&destination).is_ok_and(|metadata| real_directory(&metadata))
+        && Handle::from_path(&destination).is_ok_and(|current| current == owned)
+    {
+        drop(owned);
+        // libgit2 cleans the checkout contents on clone failure. Remove
+        // its leftover root only if no files or subdirectories remain.
+        let _ = fs::remove_dir(destination);
+    }
+}
+
+fn check_child_checkout(
+    child: &Repository,
+    destination: &Path,
+    admin: &Path,
+    format: ObjectFormat,
+) -> Result<()> {
+    if child.object_format() != format
+        || !same_directory(child.path(), admin)
+        || !child
+            .workdir()
+            .is_some_and(|workdir| same_directory(workdir, destination))
+    {
+        return Err(add_failure(
+            "the submodule checkout changed or has an incompatible object format",
+        ));
+    }
+    Ok(())
 }
 
 /// One submodule of the active repository.
@@ -214,41 +377,81 @@ pub fn add_submodule(
             "submodule path must be a relative path inside the repository",
         ));
     }
-    // git2 splits `git submodule add` into setup → clone → finalize.
-    let mut sm = repo.submodule(url, Path::new(path), true).map_err(|e| {
-        AppError::unknown_with(
-            codes::git::SUBMODULE_ADD_FAILED,
-            format!("submodule add: {e}"),
-            &[("error", e.to_string())],
-        )
-    })?;
-    let cloned = update_with_credentials(
-        url,
-        cancel,
+    restrict_auth_origin(
         auth,
-        &proxy::snapshot(),
-        |opts| sm.clone(Some(opts)).map(|_| ()),
-        |e| {
-            AppError::unknown_with(
-                codes::git::SUBMODULE_CLONE_FAILED,
-                format!(
-                    "submodule clone failed: {e} — the half-cloned directory was removed, \
-                     but .gitmodules may have been modified (discard it to revert)"
-                ),
-                &[("error", e.to_string())],
-            )
-        },
-    );
-    if cloned.is_err() {
-        // Best-effort rollback of the half-cloned worktree directory;
-        // `git_submodule_add_setup` has already touched .gitmodules, which
-        // cannot be rolled back safely from here — the error text says so.
-        if let Some(workdir) = repo.workdir() {
-            let _ = std::fs::remove_dir_all(workdir.join(path));
+        http_credential_origin(url).as_deref(),
+        codes::git::SUBMODULE_AUTH_FAILED,
+    )?;
+    let root = repo
+        .workdir()
+        .ok_or_else(|| add_failure("the repository has no working directory"))?;
+    let relative = Path::new(path);
+    let destination = checked_destination(root, relative)?;
+    let format = repo.object_format();
+    let existing = existing_checkout(&destination, url, format)?;
+    let admin = if let Some(checkout) = &existing {
+        checkout.path().to_owned()
+    } else {
+        let admin = checked_destination(repo.commondir(), &Path::new("modules").join(path))?;
+        match fs::symlink_metadata(&admin) {
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(add_failure(error)),
+            Ok(_) => return Err(add_failure("the submodule path already has Git metadata")),
         }
-        return cloned;
+        admin
+    };
+    check_cancelled(&cancel)?;
+    let new_destination =
+        fs::symlink_metadata(&destination).is_err_and(|error| error.kind() == ErrorKind::NotFound);
+    let mut sm = repo.submodule(url, relative, true).map_err(add_failure)?;
+    check_child_checkout(
+        &sm.open().map_err(add_failure)?,
+        &destination,
+        &admin,
+        format,
+    )?;
+    if existing.is_none() {
+        // libgit2 can clean out the destination when a clone fails. Only
+        // clone into the fresh checkout created by the setup above.
+        for entry in fs::read_dir(&destination).map_err(add_failure)? {
+            let entry = entry.map_err(add_failure)?;
+            if entry.file_name() != ".git" || !entry.file_type().map_err(add_failure)?.is_file() {
+                return Err(add_failure(
+                    "files appeared in the submodule directory during setup",
+                ));
+            }
+        }
+        let owned = new_destination
+            .then(|| Handle::from_path(&destination).ok())
+            .flatten();
+        let result = update_with_credentials(
+            url,
+            cancel.clone(),
+            auth,
+            &proxy::snapshot(),
+            |opts| sm.clone(Some(opts)).map(|_| ()),
+            |error| clone_failure(error.to_string()),
+        );
+        if let Err(error) = result {
+            if let Some(owned) = owned {
+                remove_failed_checkout(root, relative, owned);
+            }
+            // Setup has already written metadata. Stop rather than offering
+            // a retry that would collide with the now-existing submodule.
+            return Err(if error.code() == codes::git::SUBMODULE_AUTH_FAILED {
+                clone_failure(error.to_string())
+            } else {
+                error
+            });
+        }
     }
-    sm.add_to_index(true).map_err(map_git_err)?;
+    check_child_checkout(
+        &sm.open().map_err(add_failure)?,
+        &destination,
+        &admin,
+        format,
+    )?;
+    check_cancelled(&cancel)?;
     sm.add_finalize().map_err(map_git_err)?;
     Ok(())
 }
@@ -337,8 +540,17 @@ mod tests {
         assert!(error
             .to_string()
             .contains("GitWave requires a SHA-1 repository"));
-        assert_eq!(fs::read(index).unwrap(), original_index);
+        assert_eq!(fs::read(&index).unwrap(), original_index);
         assert!(!parent_path.join("libs/child").exists());
+
+        let existing = parent_path.join("libs/existing");
+        fs::create_dir(&existing).unwrap();
+        let existing_identity = Handle::from_path(&existing).unwrap();
+        let error = add_submodule(&repo, url.as_str(), "libs/existing", None, None).unwrap_err();
+        assert_eq!(error.code(), codes::git::SUBMODULE_CLONE_FAILED);
+        assert_eq!(Handle::from_path(&existing).unwrap(), existing_identity);
+        assert_eq!(fs::read(index).unwrap(), original_index);
+        drop(existing_identity);
         cleanup(&parent_path);
     }
 
@@ -366,6 +578,62 @@ mod tests {
         assert!(add_submodule(&repo, url, "../escape", None, None).is_err());
         assert!(add_submodule(&repo, url, "", None, None).is_err());
 
+        cleanup(&parent_path);
+        cleanup(&child_path);
+    }
+
+    #[test]
+    fn add_preserves_existing_files_and_registers_a_matching_checkout() {
+        let (child_path, child) = build_linear_repo(1);
+        let (parent_path, repo) = build_linear_repo(1);
+        let url = child_path.to_str().unwrap();
+        let occupied = parent_path.join("occupied");
+        fs::create_dir(&occupied).unwrap();
+        fs::write(occupied.join("keep.txt"), "keep me").unwrap();
+        assert!(add_submodule(&repo, url, "occupied", None, None).is_err());
+        assert_eq!(
+            fs::read_to_string(occupied.join("keep.txt")).unwrap(),
+            "keep me"
+        );
+        assert!(!parent_path.join(".gitmodules").exists());
+
+        let destination = parent_path.join("compatible");
+        let cloned = Repository::clone(url, &destination).unwrap();
+        fs::write(destination.join("keep.txt"), "local file").unwrap();
+        add_submodule(&repo, url, "compatible", None, None).unwrap();
+        let entry = repo
+            .index()
+            .unwrap()
+            .get_path(Path::new("compatible"), 0)
+            .unwrap();
+        assert_eq!(entry.id, child.head().unwrap().target().unwrap());
+        assert_eq!(entry.mode, 0o160000);
+        assert_eq!(
+            fs::read_to_string(destination.join("keep.txt")).unwrap(),
+            "local file"
+        );
+        drop(cloned);
+        cleanup(&parent_path);
+        cleanup(&child_path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn add_rejects_a_symlink_ancestor_before_touching_the_repository() {
+        let (child_path, _child) = build_linear_repo(1);
+        let (parent_path, repo) = build_linear_repo(1);
+        let outside = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(outside.path(), parent_path.join("link")).unwrap();
+        assert!(add_submodule(
+            &repo,
+            child_path.to_str().unwrap(),
+            "link/child",
+            None,
+            None
+        )
+        .is_err());
+        assert!(!outside.path().join("child").exists());
+        assert!(!parent_path.join(".gitmodules").exists());
         cleanup(&parent_path);
         cleanup(&child_path);
     }

@@ -1,6 +1,6 @@
 //! Tag management: list / create (lightweight + annotated) / delete (S3).
 
-use git2::{Object, Repository, Signature};
+use git2::{ErrorCode, Oid, Reference, Repository, Signature};
 use serde::Serialize;
 
 use crate::domain::error::{AppError, Result};
@@ -16,16 +16,57 @@ pub(crate) fn map_git_err(e: git2::Error) -> AppError {
 }
 
 /// One tag in the repository.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TagInfo {
     pub name: String,
     /// Commit the tag points at (peeled through tag objects).
     pub sha: String,
     /// Annotation text; `None` for lightweight tags.
     pub annotation: Option<String>,
+    /// Exact reference seen while listing, including unpeeled tag objects.
+    #[serde(skip)]
+    pub(crate) target: Option<TagTarget>,
 }
 
-pub(crate) fn describe_tag(name: String, object: Option<Object<'_>>) -> TagInfo {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TagTarget {
+    Direct(Oid),
+    Symbolic {
+        destination: Vec<u8>,
+        resolved: std::result::Result<Option<Oid>, ErrorCode>,
+    },
+}
+
+impl TagTarget {
+    pub(crate) fn read(reference: &Reference<'_>) -> Option<Self> {
+        if let Some(destination) = reference.symbolic_target_bytes() {
+            let resolved = match reference.resolve() {
+                Ok(resolved) => Ok(resolved.target()),
+                Err(error) if error.code() == ErrorCode::NotFound => Ok(None),
+                Err(error) => Err(error.code()),
+            };
+            Some(Self::Symbolic {
+                destination: destination.to_owned(),
+                resolved,
+            })
+        } else {
+            reference.target().map(Self::Direct)
+        }
+    }
+
+    pub(crate) fn object(&self) -> Option<Oid> {
+        match self {
+            Self::Direct(oid) => Some(*oid),
+            Self::Symbolic { resolved, .. } => resolved.as_ref().copied().ok().flatten(),
+        }
+    }
+}
+
+pub(crate) fn describe_tag(repo: &Repository, name: String, target: Option<TagTarget>) -> TagInfo {
+    let object = target
+        .as_ref()
+        .and_then(TagTarget::object)
+        .and_then(|oid| repo.find_object(oid, None).ok());
     let sha = object
         .as_ref()
         .and_then(|object| object.peel_to_commit().ok())
@@ -39,6 +80,7 @@ pub(crate) fn describe_tag(name: String, object: Option<Object<'_>>) -> TagInfo 
         name,
         sha,
         annotation,
+        target,
     }
 }
 
@@ -55,11 +97,12 @@ pub fn list_tags(repo: &Repository) -> Result<Vec<TagInfo>> {
 
     let mut out = Vec::with_capacity(names.len());
     for name in names {
-        let object = repo
-            .refname_to_id(&format!("refs/tags/{name}"))
+        let target = repo
+            .find_reference(&format!("refs/tags/{name}"))
             .ok()
-            .and_then(|oid| repo.find_object(oid, None).ok());
-        out.push(describe_tag(name, object));
+            .as_ref()
+            .and_then(TagTarget::read);
+        out.push(describe_tag(repo, name, target));
     }
     Ok(out)
 }

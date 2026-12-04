@@ -58,6 +58,7 @@
       "focus": "Focus diff",
       "restore": "Restore layout",
       "search": "Search commits",
+      "clearSearch": "Clear search",
       "conflicts": "Conflicts: {{count}}",
       "resolve": "Resolve conflicts",
       "commitType": "Commit type (optional)",
