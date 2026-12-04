@@ -4442,21 +4442,26 @@ pub(super) mod tests {
             .local_addr()
             .unwrap()
             .port();
+        let exec_path = Command::new("git").arg("--exec-path").output().unwrap();
+        assert!(exec_path.status.success(), "Git exec path unavailable");
+        let exec_path = String::from_utf8(exec_path.stdout).unwrap();
+        // Own the daemon process directly so killing it also closes the test log.
         let mut daemon = GitDaemon(
-            Command::new("git")
-                .args([
-                    "daemon",
-                    "--listen=127.0.0.1",
-                    &format!("--port={port}"),
-                    "--export-all",
-                    "--enable=receive-pack",
-                ])
-                .arg(format!("--base-path={}", destinations.path().display()))
-                .arg(destinations.path())
-                .stdout(Stdio::null())
-                .stderr(Stdio::inherit())
-                .spawn()
-                .unwrap(),
+            Command::new(
+                std::path::Path::new(exec_path.trim_end_matches(['\r', '\n'])).join("git-daemon"),
+            )
+            .args([
+                "--listen=127.0.0.1",
+                &format!("--port={port}"),
+                "--export-all",
+                "--enable=receive-pack",
+            ])
+            .arg(format!("--base-path={}", destinations.path().display()))
+            .arg(destinations.path())
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .unwrap(),
         );
         let deadline = Instant::now() + Duration::from_secs(3);
         while TcpStream::connect(("127.0.0.1", port)).is_err() {
