@@ -243,13 +243,13 @@ impl Stashes {
             .min_w(px(0.0))
             .gap_1()
             .child(
-                button().app_class("h-9 w-full min-w-0 flex-row items-center gap-2 rounded-sm px-2 text-[12px] hover:bg-sidebar-accent selected:bg-sidebar-selection focus-visible:border-ring")
+                button().app_class("group/stash-row h-9 w-full min-w-0 flex-row items-center gap-2 rounded-sm px-2 text-[12px] hover:bg-sidebar-accent selected:bg-primary/22 selected:hover:bg-primary/22 focus-visible:border-ring")
                     .selected(move || self.selected.with(|id| id.as_deref() == Some(selected.as_str())))
                     .disabled(move || self.busy.get() || self.confirming.get())
                     .child(chrome::icon(glyph::ARCHIVE, 13.0).app_class("text-primary"))
                     .child(view().min_w(px(0.0)).flex_1()
                         .child(text(title).truncate())
-                        .child(text(oid).app_class("font-mono text-[10px] text-muted-foreground")))
+                        .child(text(oid).app_class("font-mono text-[10px] text-muted-foreground group-selected/stash-row:text-foreground")))
                     .on_press(move || {
                         if self.is_current(&row_target) { self.select_stash(Some(id.clone().into())); }
                     }),
@@ -271,7 +271,7 @@ impl Stashes {
                         let complete = on_change.clone();
                         let target = target.clone();
                         self.entry_action(label)
-                            .app_class(if action == StashAction::Drop { "text-destructive" } else { "text-chrome-secondary" })
+                            .app_class(if action == StashAction::Drop { "text-destructive" } else { "text-muted-foreground" })
                             .on_press(move || {
                                 if self.is_current(&target) { self.update(entry.clone(), action, complete.clone()); }
                             })

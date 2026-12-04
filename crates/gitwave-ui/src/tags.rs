@@ -151,7 +151,7 @@ impl Tags {
                 .app_class(move || (!(has_tags.get() && open.get())).then(|| SharedString::from("hidden")))
                 .accessibility_label(|| Some(t!("repo.tags.title").into()))
                 .h(move || px(entries.with(|tags| tags.as_ref().map_or(0, Vec::len)).min(8) as f32 * 28.0))
-                .item_class("h-7 justify-center overflow-hidden rounded-md border border-transparent px-2 hover:bg-popover selected:bg-sidebar-selection selected:hover:bg-sidebar-selection-hover focus-visible:border-ring")
+                .item_class("group/tag-row h-7 justify-center overflow-hidden rounded-md border border-transparent px-2 hover:bg-sidebar-accent selected:bg-primary/22 selected:hover:bg-primary/22 focus-visible:border-ring")
                 .items(move || entries.with(|tags| tags.iter().flatten().map(|tag| TreeItem::new(tag.name.clone(), tag.name.clone())).collect::<Vec<_>>()))
                 .selected(move || SelectValue::from(selected.get()))
                 .on_selected_change(locate)
@@ -179,7 +179,7 @@ impl Tags {
                             .child(text(label).flex_1().min_w(px(0.0)).truncate())
                             .child(dynamic(move || tag.with(|tag| {
                                 let sha = tag.as_ref()?.sha.get(..7)?;
-                                Some(text(format!("({sha})")).app_class("shrink-0 font-mono text-[11px] text-muted-foreground"))
+                                Some(text(format!("({sha})")).app_class("shrink-0 font-mono text-[11px] text-muted-foreground group-selected/tag-row:text-foreground"))
                             }))))
                         .child(menu_item()
                             .app_class("rounded-sm px-2 py-1 text-destructive focus:bg-accent disabled:opacity-40")

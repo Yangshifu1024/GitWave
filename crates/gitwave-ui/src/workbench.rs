@@ -523,7 +523,7 @@ impl DesktopMenus {
                 .map(move |(title, entries)| {
                     menu()
                         .trigger(crate::chrome::title_action().child(text(move || menu_title(title))))
-                        .popup_class("min-w-[176px] rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-lg")
+                        .popup_class("min-w-[176px] rounded-(--radius) border border-border bg-popover p-1 text-popover-foreground shadow-md")
                         .children(entries.iter().map(move |&(command, _, label)| {
                             menu_item()
                                 .app_class("rounded-sm px-3 py-1.5 hover:bg-accent focus:bg-accent focus:text-accent-foreground disabled:opacity-40")
@@ -2078,7 +2078,7 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
                     text(state.status)
                         .truncate()
                         .flex_1()
-                        .app_class("text-[11px] text-chrome-secondary"),
+                        .app_class("text-[11px] text-muted-foreground"),
                 )
                 .child(sync.progress_controls())
                 .child(auto_refresh.controls()),
@@ -2427,8 +2427,8 @@ fn repository_row(
             view()
                 .app_class("h-7 w-full min-w-0 flex-row items-center gap-2 overflow-hidden \
                     rounded-md border border-transparent px-2 group-hover:bg-sidebar-accent \
-                    group-selected:border-input group-selected:bg-background group-selected:font-medium \
-                    group-selected:group-hover:bg-background group-focus-visible:border-ring \
+                    group-selected:border-input group-selected:bg-primary/22 group-selected:font-medium \
+                    group-selected:group-hover:bg-primary/22 group-focus-visible:border-ring \
                     group-selected:group-focus-visible:border-ring")
                 .style_when(
                     move || {
@@ -2623,14 +2623,14 @@ fn sidebar(
             view().flex_none().gap_1().p_2()
                 .child(
                     menu()
-                        .popup_class("min-w-[176px] rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-lg")
+                        .popup_class("min-w-[176px] rounded-(--radius) border border-border bg-popover p-1 text-popover-foreground shadow-md")
                         .trigger(
                             button()
                                 .disabled(move || state.creating_workspace.get() || state.workspaces.with(Vec::is_empty))
                                 .app_class("h-11 flex-row items-center gap-2 rounded-md border border-transparent px-1.5 hover:bg-sidebar-accent focus-visible:border-ring")
                                 .child(
                                     view()
-                                        .app_class("size-7 shrink-0 items-center justify-center rounded-md bg-secondary text-chrome-secondary")
+                                        .app_class("size-7 shrink-0 items-center justify-center rounded-md bg-secondary text-secondary-foreground")
                                         .child(crate::chrome::icon(crate::chrome::glyph::WORKSPACE, 15.0)),
                                 )
                                 .child(
@@ -2644,7 +2644,7 @@ fn sidebar(
                                                 Some((_, count)) => t!("app.sidebar.repositoryCount", count = count),
                                                 None => t!("app.sidebar.chooseWorkspace"),
                                             })
-                                        }).app_class("text-[10px] text-chrome-secondary truncate")),
+                                        }).app_class("text-[10px] text-muted-foreground truncate")),
                                 )
                                 .child(crate::chrome::icon(crate::chrome::glyph::CHOOSE, 12.0).text_color(move || theme().muted_foreground)),
                         )
@@ -2722,7 +2722,7 @@ fn sidebar(
                                     .child(crate::chrome::icon(crate::chrome::glyph::DIFF, 14.0))
                                     .child(text(|| t!("app.workbench.changes")).flex_1())
                                     .child(dynamic(move || changes.change_count().map(|count| {
-                                        text(count.to_string()).app_class("rounded bg-secondary px-1.5 text-[10px] text-chrome-secondary")
+                                        text(count.to_string()).app_class("rounded bg-secondary px-1.5 text-[10px] text-secondary-foreground")
                                     })))
                                     .on_press(move || state.navigate(true)),
                             )
@@ -2823,7 +2823,7 @@ fn history(
                 .h(px(history_view::HISTORY_ROW_HEIGHT))
                 .flex_row()
                 .items_center()
-                .app_class("hover:bg-accent selected:bg-history-selection selected:hover:bg-history-selection")
+                .app_class("group/history-row hover:bg-accent selected:bg-primary/22 selected:hover:bg-primary/22")
                 .border_l(px(3.0))
                 .border_color(move || {
                     let selected = state.selected_commit.get();
@@ -2999,7 +2999,7 @@ pub(crate) fn empty_state(title: &'static str, description: &'static str) -> imp
         .gap_1()
         .p_4()
         .child(text(move || t!(title)).app_class("text-[14px]"))
-        .child(text(move || t!(description)).app_class("text-[12px] text-chrome-secondary"))
+        .child(text(move || t!(description)).app_class("text-[12px] text-muted-foreground"))
 }
 
 fn inspector(
@@ -3080,7 +3080,7 @@ fn inspector(
                         })).app_class("font-semibold")),
                     )
                     .child(tree()
-                        .item_class("h-7 justify-center px-2 font-mono hover:bg-accent selected:bg-history-selection")
+                        .item_class("h-7 justify-center px-2 font-mono hover:bg-accent selected:bg-primary/22 selected:hover:bg-primary/22")
                         .render_item(move |entry: &TreeEntry| {
                             let icon = if entry.folder { crate::chrome::glyph::FOLDER } else { crate::chrome::glyph::FILE };
                             view().flex_row().items_center().gap_2()
@@ -3107,7 +3107,7 @@ fn inspector(
                             state.details.with(|details| {
                                 let file = details.as_ref()?.files.iter().find(|item| item.path == selected.as_ref())?;
                                 Some(view().flex_row().gap_2()
-                                    .child(text(format!("+{}", file.additions)).app_class("text-[11px] text-[#27a566]"))
+                                    .child(text(format!("+{}", file.additions)).app_class("text-[11px]"))
                                     .child(text(format!("-{}", file.deletions)).app_class("text-[11px] text-destructive")))
                             })
                         }))

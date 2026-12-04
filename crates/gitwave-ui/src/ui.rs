@@ -15,12 +15,12 @@ pub(crate) fn segments<T: Copy + 'static, const N: usize>(
         .flex_row()
         .items_center()
         .self_start()
-        .app_class("rounded-md border border-border bg-popover p-0.5")
+        .app_class("rounded-(--radius) border border-border bg-popover p-0.5")
         .children(choices.map(|(value, name)| {
             button()
                 .app_class(
                     "h-7 flex-row items-center justify-center rounded-sm px-3 hover:bg-background \
-                     selected:bg-sidebar-selection focus-visible:border-ring disabled:opacity-40",
+                     selected:bg-primary/22 selected:hover:bg-primary/22 focus-visible:border-ring disabled:opacity-40",
                 )
                 .selected(move || selected(value))
                 .disabled(move || disabled(value))
@@ -67,7 +67,9 @@ fn select_with_trigger(
                 .child(text(move || title().unwrap_or_else(|| placeholder.get())))
                 .child(crate::chrome::icon(crate::chrome::glyph::CHEVRON, 12.0)),
         )
-        .popup_class("rounded-md border border-border bg-popover text-popover-foreground shadow-md")
+        .popup_class(
+            "rounded-(--radius) border border-border bg-popover text-popover-foreground shadow-md",
+        )
         .item_class("px-2 py-1 focus:bg-accent focus:text-accent-foreground")
 }
 
@@ -149,21 +151,17 @@ pub(crate) fn dialog_heading(
 }
 
 pub(crate) fn dialog_label(label: impl IntoReactive<SharedString>) -> impl IntoElement {
-    text(label)
-        .app_class("text-[12px]")
-        .text_color(move || theme().foreground.opacity(0.8))
+    text(label).app_class("text-[12px] text-muted-foreground")
 }
 
 pub(crate) fn dialog_description(description: impl IntoReactive<SharedString>) -> impl IntoElement {
-    text(description)
-        .app_class("text-sm leading-5")
-        .text_color(move || theme().foreground.opacity(0.8))
+    text(description).app_class("text-sm leading-5 text-muted-foreground")
 }
 
 pub(crate) fn dialog_error(message: impl Into<SharedString>) -> impl IntoElement {
     text(message.into())
         .select_text()
-        .app_class("rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-2 text-[12px] text-destructive")
+        .app_class("rounded-md border border-destructive/30 bg-popover px-2.5 py-2 text-[12px] text-destructive")
 }
 
 pub(crate) fn dialog_field(
@@ -216,7 +214,7 @@ pub(crate) fn dialog_primary() -> ButtonElement {
 
 pub(crate) fn dialog_danger() -> ButtonElement {
     button().app_class(
-        "h-7 shrink-0 flex-row items-center justify-center rounded-md border border-transparent bg-destructive px-3 text-xs font-medium text-destructive-foreground hover:bg-destructive/90 focus-visible:border-ring disabled:opacity-45",
+        "h-7 shrink-0 flex-row items-center justify-center rounded-md border border-transparent bg-destructive px-3 text-xs font-medium text-background hover:bg-destructive/90 focus-visible:border-ring disabled:opacity-45",
     )
 }
 
@@ -239,7 +237,7 @@ fn dialog_surface(
         .items_center()
         .justify_center()
         .p_4()
-        .bg(rgba(0x0000_0066))
+        .app_class("bg-foreground/40 dark:bg-background/60")
         .child(
             view()
                 .w(px(width))
@@ -251,8 +249,7 @@ fn dialog_surface(
                         focus.focus();
                     }
                 })
-                .app_class("rounded-[12px] border border-border bg-popover shadow-lg")
-                .text_color(move || theme().foreground)
+                .app_class("rounded-(--radius) border border-border bg-popover text-popover-foreground shadow-lg")
                 .child(content),
         )
 }

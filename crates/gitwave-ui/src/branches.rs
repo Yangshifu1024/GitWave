@@ -799,9 +799,9 @@ pub(crate) fn panel(
         .app_class("-mx-2")
         .accessibility_label(|| Some(t!("branches.title").into()))
         .item_class(
-            "h-8 selected:h-10 justify-center overflow-hidden border-l-[3px] border-transparent \
-             hover:bg-popover selected:border-primary selected:bg-sidebar-selection \
-             selected:hover:bg-sidebar-selection-hover focus-visible:border-ring",
+            "group/branch-row h-8 selected:h-10 justify-center overflow-hidden border-l-[3px] border-transparent \
+             hover:bg-sidebar-accent selected:border-primary selected:bg-primary/22 \
+             selected:hover:bg-primary/22 focus-visible:border-ring",
         )
         .items(move || items.get())
         .expanded(move || Some(expanded.get()))
@@ -1004,7 +1004,7 @@ fn branch_row(
                             Some(
                                 text(label)
                                     .truncate()
-                                    .app_class("text-[10px] text-muted-foreground"),
+                                    .app_class("text-[10px] text-foreground"),
                             )
                         })
                     })),
@@ -1019,7 +1019,7 @@ fn branch_row(
                             .flex_row()
                             .items_center()
                             .gap_1()
-                            .app_class("text-[10px] text-muted-foreground")
+                            .app_class("text-[10px] text-muted-foreground group-selected/branch-row:text-foreground")
                             .children(
                                 (branch.ahead > 0)
                                     .then(|| text(format!("↑{}", branch.ahead)).flex_shrink(0.0)),

@@ -33,7 +33,6 @@
       "themeLight": "Light",
       "themeDark": "Dark",
       "themeSystem": "System",
-      "colorPalette": "Color palette",
       "fonts": "Fonts",
       "uiFont": "UI font",
       "uiFontHint": "Interface text. Leads the platform fallback chain; CJK fallbacks stay active.",

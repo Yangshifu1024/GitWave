@@ -126,7 +126,7 @@ impl HistorySearch {
                         virtual_list(
                             move || self.matches.with(Vec::len),
                             move |row| {
-                                nsh_base::button().app_class("rounded-sm px-2 hover:bg-accent selected:bg-history-selection focus-visible:border focus-visible:border-ring")
+                                nsh_base::button().app_class("rounded-sm px-2 hover:bg-accent selected:bg-primary/22 selected:hover:bg-primary/22 focus-visible:border focus-visible:border-ring")
                                     .w_full()
                                     .h(px(30.0))
                                     .flex_row()

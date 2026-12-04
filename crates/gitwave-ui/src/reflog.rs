@@ -295,7 +295,7 @@ impl Reflog {
     fn sidebar_entries(self, show_commit: impl Fn(String) + Copy + 'static) -> impl IntoElement {
         let scope_button = move |label: String, branch| {
             button()
-                .app_class("rounded-sm px-2 py-1 text-[11px] hover:bg-sidebar-accent selected:bg-sidebar-selection focus-visible:border-ring")
+                .app_class("rounded-sm px-2 py-1 text-[11px] hover:bg-sidebar-accent selected:bg-primary/22 selected:hover:bg-primary/22 focus-visible:border-ring")
                 .selected(move || self.branch_scope.get() == branch)
                 .disabled(self.busy)
                 .child(text(label))
@@ -363,7 +363,7 @@ impl Reflog {
             })
         };
         button()
-            .app_class("h-7 w-full min-w-0 flex-row items-center gap-1 rounded-sm px-2 text-[11px] hover:bg-sidebar-accent selected:bg-sidebar-selection focus-visible:border-ring")
+            .app_class("group/reflog-row h-7 w-full min-w-0 flex-row items-center gap-1 rounded-sm px-2 text-[11px] hover:bg-sidebar-accent selected:bg-primary/22 selected:hover:bg-primary/22 focus-visible:border-ring")
             .selected(move || self.selected.get() == Some(index))
             .disabled(self.busy)
             .child(text(action).app_class("shrink-0 font-medium"))
@@ -374,9 +374,9 @@ impl Reflog {
                 .min_w(px(0.0))
                 .truncate()
                 .flex_1()
-                .app_class("text-chrome-secondary"),
+                .app_class("text-muted-foreground group-selected/reflog-row:text-foreground"),
             )
-            .child(text(when).app_class("shrink-0 text-[10px] text-muted-foreground"))
+            .child(text(when).app_class("shrink-0 text-[10px] text-muted-foreground group-selected/reflog-row:text-foreground"))
             .on_press(move || {
                 let selected = self.selected.get_untracked();
                 self.select((selected != Some(index)).then_some(index));

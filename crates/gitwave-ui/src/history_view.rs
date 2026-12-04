@@ -103,9 +103,7 @@ pub(crate) fn diff_panel(
     split: Signal<bool>,
 ) -> DiffViewElement {
     let patch = computed(move || preview.with(|preview| preview.as_ref().map(patch)));
-    let fonts = use_context::<crate::appearance::Preferences>();
     diff_view()
-        .font_family(move || fonts.map(|fonts| fonts.mono_family()))
         .font_size(crate::appearance::code_size())
         .patch(patch)
         .layout(move || {
@@ -163,7 +161,7 @@ pub(crate) fn commit_columns(
                         crate::chrome::glyph::BRANCH
                     };
                     view()
-                        .app_class("h-4 flex-row items-center gap-1 rounded-sm bg-history-selection px-1.5 text-[11px] text-primary")
+                        .app_class("h-4 flex-row items-center gap-1 rounded-sm bg-secondary px-1.5 text-[11px] text-secondary-foreground")
                         .max_w(px(136.0))
                         .overflow_hidden()
                         .tooltip(crate::chrome::tooltip_label(labels.clone()))
@@ -183,7 +181,7 @@ pub(crate) fn commit_columns(
                     })
                 })
                 .w(px(65.0))
-                .app_class("font-mono text-[11px] text-muted-foreground")
+                .app_class("font-mono text-[11px] text-muted-foreground group-selected/history-row:text-foreground")
                 .flex_none()
             })
         }))
@@ -203,7 +201,7 @@ pub(crate) fn commit_columns(
                             })
                         })
                         .w(px(118.0))
-                        .app_class("text-[11px] text-muted-foreground")
+                        .app_class("text-[11px] text-muted-foreground group-selected/history-row:text-foreground")
                         .truncate(),
                     )
                     .child(
@@ -220,7 +218,7 @@ pub(crate) fn commit_columns(
                         })
                         .tabular_nums()
                         .w(px(66.0))
-                        .app_class("text-[11px] text-muted-foreground")
+                        .app_class("text-[11px] text-muted-foreground group-selected/history-row:text-foreground")
                         .truncate(),
                     )
             })
@@ -236,24 +234,25 @@ pub(crate) fn graph_width(commits: &[CommitSummary]) -> f32 {
 }
 
 pub(crate) fn graph_row(commit: &CommitSummary, row: &RowArt, head: bool) -> Painter {
-    const LANES: [u32; 9] = [
-        0x46719d, 0x796290, 0x4c7f76, 0x907546, 0x966372, 0x587488, 0x767d4a, 0x56729e, 0x746c93,
-    ];
-    let lane_color = |lane: u32| rgb(LANES[lane as usize % LANES.len()]).to_hsla();
     let dark = nsh_core::element::dark();
     let theme = nsh_base::theme();
-    let primary = if dark {
-        theme.primary.dark
+    // Use the lighter or darker theme colors so graph strokes stay visible over a selected row.
+    let lanes: &[AdaptiveColor] = if dark {
+        &[theme.chart_1, theme.muted_foreground, theme.foreground]
     } else {
-        theme.primary.light
+        &[
+            theme.chart_3,
+            theme.chart_5,
+            theme.chart_4,
+            theme.foreground,
+            theme.primary,
+        ]
     };
-    let surface = if dark {
-        theme.background.dark
-    } else {
-        theme.background.light
-    };
+    let color_for_mode = |color: AdaptiveColor| if dark { color.dark } else { color.light };
+    let lane_color = |lane: u32| color_for_mode(lanes[lane as usize % lanes.len()]);
+    let surface = color_for_mode(theme.background);
     let color = if head {
-        primary
+        color_for_mode(theme.primary)
     } else {
         lane_color(commit.lane)
     };

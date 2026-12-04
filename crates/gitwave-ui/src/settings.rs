@@ -54,7 +54,7 @@ impl Section {
 }
 
 pub(crate) fn heading(title: impl Fn() -> String + 'static) -> impl IntoElement {
-    text(title).app_class("pt-1 text-[12px] text-chrome-secondary")
+    text(title).app_class("pt-1 text-[12px] text-muted-foreground")
 }
 
 fn hint(title: impl Fn() -> String + 'static) -> impl IntoElement {
@@ -175,7 +175,7 @@ pub(crate) struct Settings {
     ssh: crate::ssh_settings::SshSettings,
     section: Signal<Section>,
     preferences: Preferences,
-    font_drafts: Signal<[String; 5]>,
+    font_drafts: Signal<[String; Preference::ALL.len()]>,
     ai: crate::ai_settings::AiSettings,
 }
 
@@ -272,7 +272,7 @@ impl Settings {
                         .app_settings
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    let mut preferences = [const { String::new() }; 5];
+                    let mut preferences = [const { String::new() }; Preference::ALL.len()];
                     for preference in Preference::ALL {
                         let raw = storage
                             .get(preference.key())?
@@ -467,21 +467,7 @@ impl Settings {
                                     .border_color(move || nsh_base::theme().border)
                                     .children(Section::pages().map(|(section, name, icon)| {
                                         button()
-                                            .app_class("h-10 w-full flex-row justify-start items-center gap-2 rounded-md px-3 text-[13px] focus-visible:border-ring")
-                                            .bg(move || {
-                                                if self.section.get() == section {
-                                                    nsh_base::theme().color("sidebar-selection").unwrap_or(nsh_base::theme().sidebar_accent)
-                                                } else {
-                                                    AdaptiveColor::TRANSPARENT
-                                                }
-                                            })
-                                            .text_color(move || {
-                                                if self.section.get() == section {
-                                                    nsh_base::theme().primary
-                                                } else {
-                                                    nsh_base::theme().foreground
-                                                }
-                                            })
+                                            .app_class("h-10 w-full flex-row justify-start items-center gap-2 rounded-md px-3 text-[13px] text-foreground selected:bg-sidebar-accent selected:text-sidebar-accent-foreground focus-visible:border-ring")
                                             .disabled(move || self.busy.get() || self.ssh.busy() || self.ai.busy())
                                             .selected(move || self.section.get() == section)
                                             .child(chrome::icon(icon, 15.0))
@@ -598,7 +584,7 @@ impl Settings {
                 (ProxyMode::Off, glyph::MONITOR),
             ].map(|(mode, icon)| {
                 button()
-                    .app_class("h-[62px] flex-1 items-center justify-center gap-1 rounded-lg border border-input bg-popover text-base hover:border-muted-foreground selected:border-primary selected:bg-history-selection focus-visible:border-ring")
+                    .app_class("h-[62px] flex-1 items-center justify-center gap-1 rounded-lg border border-input bg-popover text-base hover:border-muted-foreground selected:border-primary selected:bg-accent selected:text-accent-foreground focus-visible:border-ring")
                     .disabled(move || self.busy.get() || self.draft.with(Option::is_none))
                     .selected(move || self.draft.with(|draft| draft.as_ref().is_some_and(|draft| draft.mode == mode)))
                     .child(chrome::icon(icon, 18.0))
@@ -688,14 +674,6 @@ impl Settings {
                 move |_| self.busy.get() || self.appearance.with(Option::is_none),
                 move |value| self.save_appearance(value.into()),
             ))
-            .child(heading(|| t!("settings.appearance.colorPalette")))
-            .child(segments(
-                [("native-blue", "Native Blue"), ("tide", "Tide Studio")],
-                str::to_owned,
-                move |value| self.preferences.value(Preference::Palette) == value,
-                move |_| self.busy.get(),
-                move |value| self.save_visual_preference(Preference::Palette, value.to_string()),
-            ))
             .child(heading(|| t!("settings.appearance.fonts")))
             .child(self.font_row(
                 "settings.appearance.uiFont",
@@ -708,7 +686,7 @@ impl Settings {
                 "settings.appearance.monoFont",
                 Preference::Mono,
                 Preference::MonoSize,
-                "GitWave Roboto Mono",
+                "monospace",
                 "12",
             ))
     }
