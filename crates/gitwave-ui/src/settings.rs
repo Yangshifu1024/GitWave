@@ -176,8 +176,6 @@ pub(crate) struct Settings {
     preferences: Preferences,
     font_drafts: Signal<[String; 5]>,
     ai: crate::ai_settings::AiSettings,
-    workspaces: Signal<Vec<gitwave_core::domain::workspace::Workspace>>,
-    workspace: Signal<Option<SharedString>>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -218,7 +216,6 @@ impl Settings {
         context: Signal<Option<AppContext>>,
         repository: Signal<Option<RepoRef>>,
         notice: Signal<SharedString>,
-        workspaces: Signal<Vec<gitwave_core::domain::workspace::Workspace>>,
         workspace: Signal<Option<SharedString>>,
         preferences: Preferences,
     ) -> Self {
@@ -249,11 +246,9 @@ impl Settings {
             preferences,
             font_drafts: signal(Default::default()),
             ai: crate::ai_settings::AiSettings::new(context, workspace, notice),
-            workspaces,
-            workspace,
         };
         effect(move || {
-            let open = settings.open.get();
+            let open = settings.open.get() && settings.section.get() == Section::General;
             let target = repository.get();
             let request = settings.policy_request.get_untracked().wrapping_add(1);
             settings.policy_request.set(request);
@@ -389,26 +384,18 @@ impl Settings {
     }
 
     pub(crate) fn open(self) {
-        self.open_section(Section::General);
-    }
-
-    pub(crate) fn open_ai(self) {
-        self.open_section(Section::Ai);
-    }
-
-    fn open_section(self, section: Section) {
         let Some(context) = self.context.get_untracked() else {
             return;
         };
         if self.open.get_untracked() {
-            self.select_section(section);
+            self.select_section(Section::General);
             return;
         }
         self.shortcut_draft.set(self.shortcuts.get_untracked());
         if let Some(preference) = self.refresh.get_untracked() {
             self.set_refresh(preference);
         }
-        self.select_section(section);
+        self.select_section(Section::General);
         self.draft.set(None);
         self.error.set(None);
         self.busy.set(true);
@@ -437,17 +424,7 @@ impl Settings {
             self.ssh.open();
         }
         if section == Section::Ai {
-            let Some(id) = self.workspace.get_untracked() else {
-                return;
-            };
-            if let Some(name) = self.workspaces.with_untracked(|workspaces| {
-                workspaces
-                    .iter()
-                    .find(|workspace| workspace.id == id.as_ref())
-                    .map(|workspace| workspace.name.clone())
-            }) {
-                self.ai.open(id, name);
-            }
+            self.ai.open();
         }
     }
 

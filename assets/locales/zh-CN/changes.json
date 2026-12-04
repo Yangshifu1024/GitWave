@@ -28,7 +28,7 @@
     },
     "ai": {
       "notConfiguredTitle": "未配置 AI 服务商",
-      "notConfiguredDescription": "此工作区尚未配置 AI 服务商。要现在配置吗？",
+      "notConfiguredDescription": "请在「设置 → AI 提供商」中完成配置。",
       "fallbackNotice": "主 AI 服务商请求失败——响应由 {{provider}} 提供"
     },
     "noRepoTitle": "未选择仓库",

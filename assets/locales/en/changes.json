@@ -28,7 +28,7 @@
     },
     "ai": {
       "notConfiguredTitle": "AI provider not configured",
-      "notConfiguredDescription": "This workspace has no AI provider. Would you like to configure one now?",
+      "notConfiguredDescription": "Open Settings and choose AI provider to configure one.",
       "fallbackNotice": "Primary AI provider failed — response served by {{provider}}"
     },
     "noRepoTitle": "No repository selected",

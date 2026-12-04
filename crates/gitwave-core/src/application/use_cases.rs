@@ -140,6 +140,7 @@ pub struct AppContext {
     /// App-level global settings (`app_settings` table, F013). Own SQLite
     /// connection — see `SqliteAppSettingsRepo`.
     pub app_settings: Arc<Mutex<SqliteAppSettingsRepo>>,
+    pub(crate) ai_key_scope: &'static str,
 }
 
 impl AppContext {
@@ -152,7 +153,15 @@ impl AppContext {
             workspaces,
             previews: Default::default(),
             app_settings,
+            ai_key_scope: "global",
         }
+    }
+
+    /// Keep development credentials separate from the installed app's keys.
+    #[must_use]
+    pub fn with_preview_ai_keys(mut self) -> Self {
+        self.ai_key_scope = "global-preview";
+        self
     }
 
     /// Open a Repository for the given repo path (no caching — git2::Repository
@@ -813,7 +822,7 @@ fn ollama_probe_allowed(base_url: Option<&str>) -> bool {
 
 // ─── AI provider chain (failover) ───────────────────────────────────────────
 
-/// One resolved attempt in the AI provider chain: the workspace primary
+/// One resolved attempt in the AI provider chain: the global primary
 /// first, then its configured failover entries in order.
 ///
 /// `Debug` is hand-rolled so `api_key` never reaches logs. Deliberately
@@ -908,7 +917,7 @@ fn resolve_ai_chain(
         .ok_or_else(|| {
             AppError::protocol(
                 codes::usecases::AI_PROVIDER_NOT_CONFIGURED,
-                "AI provider not configured for this Workspace",
+                "AI provider not configured in Settings",
             )
         })?;
 
@@ -3564,7 +3573,7 @@ fn active_repo_path(ctx: &AppContext, workspace_id: &str) -> Result<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     mod history_remote_transport;
     mod preview_transport;
 
@@ -4007,7 +4016,7 @@ mod tests {
         assert_eq!(resolve_ai_chain(&settings, &lookup).unwrap().len(), 2);
     }
 
-    fn fresh_ctx() -> AppContext {
+    pub(in crate::application) fn fresh_ctx() -> AppContext {
         let conn = Connection::open_in_memory().expect("in-memory sqlite");
         migrations::apply(&conn).expect("migrations");
         let app_settings = SqliteAppSettingsRepo::open_in_memory().expect("in-memory app settings");

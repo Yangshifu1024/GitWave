@@ -76,6 +76,10 @@ pub(crate) fn open_catalog(
         Arc::new(Mutex::new(repositories)),
         Arc::new(Mutex::new(settings)),
     );
+    let context = match profile {
+        Profile::Stable => context,
+        Profile::Preview => context.with_preview_ai_keys(),
+    };
     let workspaces = catalog_workspaces(&context)?;
     let active = context
         .app_settings
@@ -84,6 +88,11 @@ pub(crate) fn open_catalog(
         .get(ACTIVE_WORKSPACE)?
         .and_then(|value| serde_json::from_str::<String>(&value).ok())
         .filter(|id| workspaces.iter().any(|workspace| &workspace.id == id));
+    gitwave_core::application::ai_settings::seed_global_settings(
+        &context,
+        &workspaces,
+        active.as_deref(),
+    )?;
     Ok((context, workspaces, active))
 }
 

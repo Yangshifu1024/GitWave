@@ -259,7 +259,6 @@ enum DesktopCommand {
     DeleteWorkspace,
     ImportWorkspace,
     ExportWorkspace,
-    WorkspaceAi,
     AddRepositories,
     InitRepository,
     CloneRepository,
@@ -320,11 +319,6 @@ const MENU_GROUPS: &[(&str, &[MenuCommand])] = &[
                 DesktopCommand::ExportWorkspace,
                 "workspace.export",
                 "menu.workspace.export.text",
-            ),
-            (
-                DesktopCommand::WorkspaceAi,
-                "workspace.ai",
-                "menu.workspace.ai.text",
             ),
             (
                 DesktopCommand::DeleteWorkspace,
@@ -486,7 +480,6 @@ impl DesktopCommand {
                     && !state.repository_edits_busy()
                     && state.active_workspace.with(Option::is_some)
             }
-            Self::WorkspaceAi => catalog_ready && state.active_workspace.with(Option::is_some),
             Self::AddRepositories => catalog_ready && !state.adding_repository.get(),
             Self::InitRepository | Self::CloneRepository => {
                 state.active_workspace.with(Option::is_some)
@@ -622,7 +615,6 @@ impl DesktopMenus {
             DesktopCommand::DeleteWorkspace => state.open_workspace_editor(true),
             DesktopCommand::ImportWorkspace => self.transfer.open_import(),
             DesktopCommand::ExportWorkspace => state.open_workspace_export(self.transfer),
-            DesktopCommand::WorkspaceAi => self.settings.open_ai(),
             DesktopCommand::AddRepositories => self.add.open(),
             DesktopCommand::InitRepository => self.setup.open_init(),
             DesktopCommand::CloneRepository => self.setup.open_clone(),
@@ -1713,7 +1705,6 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
         state.context,
         state.active_repository,
         state.status,
-        state.workspaces,
         state.active_workspace,
         appearance,
     );

@@ -1,9 +1,12 @@
 {
   "ai": {
     "title": "AI 提供商",
-    "titleWithWorkspace": "AI 提供商 · {{name}}",
-    "description": "按工作区生效。云端密钥存放在系统钥匙串中（BYOK）。AI 绝不自动提交。",
-    "saved": "AI 设置已保存（密钥保存在系统钥匙串中）",
+    "titleWithWorkspace": "工作区 AI 偏好 · {{name}}",
+    "description": "提供商、模型、端点和备用顺序适用于所有工作区。API 密钥存放在系统钥匙串中。",
+    "saved": "全局 AI 提供商设置已保存",
+    "workspaceSettings": "工作区偏好",
+    "workspaceSaved": "工作区 AI 偏好已保存",
+    "migrationSource": "已从工作区「{{name}}」迁移提供商配置。",
     "repoRules": {
       "prefix": "已启用每仓库 AI 规则 —— ",
       "suffix": "（{{chars}} 字符）会附加到当前仓库的每个 AI 提示词中。"
@@ -16,6 +19,8 @@
       "ollama": "Ollama"
     },
     "modelPlaceholder": "模型",
+    "defaultModel": "使用提供商的默认模型",
+    "defaultEndpoint": "使用提供商的默认 API 地址",
     "baseUrlPlaceholder": "API 基础 URL",
     "baseUrlHint": {
       "openai": "默认：https://api.openai.com（兼容 /v1/chat/completions）",

@@ -66,7 +66,7 @@ RepoRef { id, path, nickname?, settingsOverride? }
 - 侧栏工作区选择器与仓库列表支持切换、纵向滚动和拖拽调整顺序，自动滚动到当前仓库
 - 多 Workspace 同时打开，状态并行
 - 自动刷新：按可配置间隔刷新全部仓库的状态（一次刷新工作区里的每个仓库，默认 5 分钟，间隔可在设置里配置）
-- Workspace-scoped 配置：AI provider / prompt 模板 / commit 规范 / 主题 / key binding profile（schema 有字段；v0.12.0 命令面板快捷键保存在本机）
+- Workspace-scoped 配置：AI prompt 模板和离线模式。commit 规范、主题及 key binding profile 保留工作区字段，命令面板快捷键保存在本机。
 - Per-repo 覆盖 Workspace 配置：v0.12.0 可为当前仓库单独启用 AI 离线模式
 
 本次迭代为仓库提供 AI 离线偏好。Workspace 强制离线时所有仓库均离线；允许联网时，单个仓库仍可选择离线。可在常规设置中为命令面板选择本机快捷键，适用于所有仓库。[任务计划](../../tasks/feat-workspace-preferences/plan.md)
@@ -105,6 +105,7 @@ RepoRef { id, path, nickname?, settingsOverride? }
 - Prompt 模板管理（commit / conflict / PR / reflog / health；后两套随 v0.3 恢复与 health 接入）
 - Per-repo AI rules（从 `.gitwave/` 目录读取）
 - Provider 故障转移
+- 「设置 → AI 提供商」统一配置所有工作区的主提供商、模型、端点、备用顺序及密钥。未选择工作区时也可配置。
 - 发送前预览（v0.12.0）：七个 AI 入口均可先查看脱敏后的系统提示、用户内容和替换计数，再决定是否发送；也支持直接生成。筛查范围包括已识别的凭证行、常见邮箱和电话号码。详见 [F019](../features/F019-ai-redaction-preview.md)。
 
 ### 1.7 Repo 添加 UX

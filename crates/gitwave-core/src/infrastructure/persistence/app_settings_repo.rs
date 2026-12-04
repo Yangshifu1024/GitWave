@@ -40,6 +40,41 @@ impl SqliteAppSettingsRepo {
         })
     }
 
+    /// Install an initial value without replacing a saved preference.
+    pub fn set_default(&self, key: &str, value_json: &str) -> Result<()> {
+        self.conn
+            .execute(
+                "INSERT INTO app_settings(key,value_json,updated_at) VALUES(?1,?2,?3) \
+                 ON CONFLICT(key) DO NOTHING",
+                params![key, value_json, now_unix()],
+            )
+            .map_err(map_sqlite_err)?;
+        Ok(())
+    }
+
+    /// Publish a value only if the row still matches the caller's snapshot.
+    pub(crate) fn compare_and_set(
+        &self,
+        key: &str,
+        expected: Option<&str>,
+        value_json: &str,
+    ) -> Result<bool> {
+        let updated_at = now_unix();
+        let changed = match expected {
+            Some(expected) => self.conn.execute(
+                "UPDATE app_settings SET value_json = ?2, updated_at = ?3 \
+                 WHERE key = ?1 AND value_json = ?4",
+                params![key, value_json, updated_at, expected],
+            ),
+            None => self.conn.execute(
+                "INSERT INTO app_settings(key, value_json, updated_at) VALUES(?1, ?2, ?3) \
+                 ON CONFLICT(key) DO NOTHING",
+                params![key, value_json, updated_at],
+            ),
+        };
+        changed.map(|rows| rows == 1).map_err(map_sqlite_err)
+    }
+
     /// Seed compatible profile settings without replacing newer choices.
     pub fn seed_defaults(
         &self,
