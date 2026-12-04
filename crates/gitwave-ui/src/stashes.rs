@@ -175,14 +175,14 @@ impl Stashes {
         let save = on_change.clone();
         let mut actions = view().flex_row().gap_2();
         for (label, action) in [
-            ("Apply", StashAction::Apply),
-            ("Pop", StashAction::Pop),
-            ("Drop", StashAction::Drop),
+            ("changes.stash.apply", StashAction::Apply),
+            ("changes.stash.pop", StashAction::Pop),
+            ("changes.stash.drop", StashAction::Drop),
         ] {
             let complete = on_change.clone();
             actions = actions.child(
                 button()
-                    .child(text(label))
+                    .child(text(move || nsh_core::t!(label)))
                     .disabled(move || {
                         self.busy.get()
                             || self.confirming.get()
@@ -244,17 +244,25 @@ impl Stashes {
                         self.confirmation.get().map(|(entry, action)| {
                             let complete = after_confirm.clone();
                             let (message, label) = match action {
-                                StashAction::Drop => ("Permanently drop", "Confirm drop"),
+                                StashAction::Drop => {
+                                    ("changes.stash.dropConfirmTitle", "changes.stash.drop")
+                                }
                                 StashAction::Apply => {
-                                    ("The worktree has local changes. Apply", "Confirm apply")
+                                    ("changes.stash.applyConfirmTitle", "changes.stash.apply")
                                 }
                                 StashAction::Pop => {
-                                    ("The worktree has local changes. Pop", "Confirm pop")
+                                    ("changes.stash.popConfirmTitle", "changes.stash.pop")
                                 }
                             };
+                            let stash = format!("stash@{{{}}} {}", entry.index, entry.message);
+                            let mut message = nsh_core::t!(message, label = stash);
+                            if action == StashAction::Drop {
+                                message.push(' ');
+                                message.push_str(&nsh_core::t!("changes.stash.dropConfirmIrreversible"));
+                            }
                             crate::ui::confirm(
-                                format!("{message} stash@{{{}}} {}?", entry.index, entry.message),
-                                label,
+                                message,
+                                move || nsh_core::t!(label),
                                 move || {
                                     if let Some((entry, action)) = self.confirmation.get_untracked()
                                     {

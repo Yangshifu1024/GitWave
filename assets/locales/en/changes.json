@@ -110,6 +110,8 @@
       "dirtyDescription_other": "{{count}} uncommitted changes are present; applying this stash may conflict.",
       "dirtyContinue": "Continue",
       "dirtyCancel": "Cancel",
+      "applyConfirmTitle": "The worktree has local changes. Apply {{label}}?",
+      "popConfirmTitle": "The worktree has local changes. Apply and delete {{label}}?",
       "dropConfirmTitle": "Delete {{label}}?",
       "dropConfirmFiles_one": "{{count}} file: {{names}}",
       "dropConfirmFiles_other": "{{count}} files: {{names}}",

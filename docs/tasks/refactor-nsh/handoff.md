@@ -12,7 +12,7 @@
 
 ## 在新 Cloud 环境复测
 
-在环境设置中审核并发布可复用配置，再用该版本启动新实例。安装脚本准备 Rust、NSH CLI、Linux 构建依赖及 GTK schema。在 GitWave checkout 中执行以下命令。
+在环境设置中审核并发布可复用配置，再用该版本启动新实例。安装脚本准备 Rust、NSH CLI、Linux 构建依赖及 GTK schema，并在有 Fontconfig 工具时预热字体缓存。在 GitWave checkout 中执行以下命令。
 
 ```sh
 source /workspace/.gitwave-dev/activate.sh

@@ -110,6 +110,8 @@
       "dirtyDescription_other": "当前有 {{count}} 个未提交改动，应用这个 stash 可能产生冲突。",
       "dirtyContinue": "继续",
       "dirtyCancel": "取消",
+      "applyConfirmTitle": "工作树中有本地变更。应用 {{label}}？",
+      "popConfirmTitle": "工作树中有本地变更。应用并删除 {{label}}？",
       "dropConfirmTitle": "删除 {{label}}？",
       "dropConfirmFiles_one": "包含 {{count}} 个文件：{{names}}",
       "dropConfirmFiles_other": "包含 {{count}} 个文件：{{names}}",
