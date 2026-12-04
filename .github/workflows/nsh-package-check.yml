@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 75
     env:
       CARGO_INCREMENTAL: 0
-      NSH_VERSION: v0.8.0
+      NSH_VERSION: v0.8.1
       NSH_TARGET: ${{ matrix.target }}
       NSH_ASSET: ${{ matrix.asset }}
 
