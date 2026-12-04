@@ -61,6 +61,7 @@
     "deleteDialog": {
       "title": "Delete Branch",
       "description": "Delete local branch from your repository",
+      "confirmLocal": "Delete the local branch {{name}}?",
       "branchLabel": "Branch",
       "alsoDeleteRemote": "Also delete corresponding remote branch",
       "deleted": "Deleted {{name}}",

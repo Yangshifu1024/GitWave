@@ -1,5 +1,7 @@
 # GitWave · 主题设计（颜色 · 字体 · 动效）
 
+> NSH 桌面版的应用内对话框沿用 GPUI 版的居中布局和操作层级，进出场使用原位淡入淡出。本文的 CSS 动效记录对应早期 Web 界面。
+
 > v0.10.3（2026-10-14）修订：history 使用九个低饱和度 lane；普通 refs 使用中性样式，当前分支使用 accent，dirty 不再使用 warning。见 [08-history-first.md](./08-history-first.md)。
 
 > 状态：**已实施**（2026-08-28，分支 `feature/theme-design`）  

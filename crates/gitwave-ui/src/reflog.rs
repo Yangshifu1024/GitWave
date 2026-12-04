@@ -16,8 +16,8 @@ use gitwave_core::{
         reflog::{ReflogEntry, list_reflog},
     },
 };
-use nsh_base::{SelectItem, SelectValue, button, dialog, theme};
-use nsh_core::{element::input, prelude::*, t};
+use nsh_base::{SelectItem, SelectValue, theme};
+use nsh_core::{prelude::*, t};
 
 use crate::ai_preview::AiPreview;
 
@@ -267,20 +267,23 @@ impl Reflog {
                 format!("Current branch ({branch})"),
             ));
         }
-        dialog()
+        crate::ui::dialog()
             .label(|| nsh_core::t!("app.sidebar.recovery"))
             .on_cancel(move || self.close())
             .child(crate::ui::dialog_body(
                 view()
                     .p_4()
                     .gap_3()
-                    .child(text(|| nsh_core::t!("app.sidebar.recovery")))
+                    .child(crate::ui::dialog_heading(
+                        || nsh_core::t!("app.sidebar.recovery"),
+                        move || self.close(),
+                    ))
                     .child(
                         view()
                             .gap_3()
                             .style_when(move || self.explanation.active(), |style| style.hidden())
                             .child(
-                                crate::ui::select("Reflog scope", move || {
+                                crate::ui::dialog_select("Reflog scope", move || {
                                     if self.branch_scope.get() {
                                         branch_label.as_ref().map(|branch| {
                                             format!("Current branch ({branch})").into()
@@ -306,12 +309,12 @@ impl Reflog {
                                     },
                                 ),
                             )
-                            .child(dynamic(move || self.error.get().map(text)))
+                            .child(dynamic(move || self.error.get().map(crate::ui::dialog_error)))
                             .child(
                                 virtual_list(
                                     move || self.entries.with(Vec::len),
                                     move |row| {
-                                        button()
+                                        nsh_base::button().app_class("rounded-sm px-2 hover:bg-accent selected:bg-history-selection focus-visible:border focus-visible:border-ring")
                                             .w_full()
                                             .h(px(30.0))
                                             .flex_row()
@@ -364,7 +367,7 @@ impl Reflog {
                             }))
                             .child(text(|| nsh_core::t!("repo.reflog.recoveryBranch")))
                             .child(
-                                input()
+                                crate::ui::dialog_input()
                                     .label(|| nsh_core::t!("repo.reflog.recoveryBranch"))
                                     .value(self.branch_name)
                                     .readonly(self.busy)
@@ -378,7 +381,7 @@ impl Reflog {
                                     .flex_wrap()
                                     .gap_2()
                                     .child(
-                                        button()
+                                        crate::ui::dialog_secondary()
                                             .child(text(|| t!("ai.preview.open")))
                                             .disabled(move || {
                                                 self.busy.get()
@@ -388,7 +391,7 @@ impl Reflog {
                                             .on_press(move || self.explain(false)),
                                     )
                                     .child(
-                                        button()
+                                        crate::ui::dialog_secondary()
                                             .child(text(|| t!("repo.reflog.aiExplain")))
                                             .disabled(move || {
                                                 self.busy.get()
@@ -398,7 +401,7 @@ impl Reflog {
                                             .on_press(move || self.explain(true)),
                                     )
                                     .child(
-                                        button()
+                                        crate::ui::dialog_secondary()
                                             .child(text(|| {
                                                 nsh_core::t!("app.workbench.viewCommit")
                                             }))
@@ -413,7 +416,7 @@ impl Reflog {
                                             }),
                                     )
                                     .child(
-                                        button()
+                                        crate::ui::dialog_secondary()
                                             .child(text(|| {
                                                 nsh_core::t!("repo.reflog.createBranchTitle")
                                             }))
@@ -440,7 +443,7 @@ impl Reflog {
                                             }),
                                     )
                                     .child(
-                                        button()
+                                        crate::ui::dialog_danger()
                                             .child(text(|| nsh_core::t!("repo.reflog.resetHere")))
                                             .disabled(move || {
                                                 branch.is_none()
@@ -451,7 +454,7 @@ impl Reflog {
                                             .on_press(move || self.prepare_reset()),
                                     )
                                     .child(
-                                        button()
+                                        crate::ui::dialog_secondary()
                                             .child(text(|| nsh_core::t!("common.close")))
                                             .disabled(self.busy)
                                             .on_press(move || self.close()),
@@ -466,6 +469,7 @@ impl Reflog {
                                     short(&plan.target().to_string())
                                 ),
                                 "Hard Reset",
+true,
                                 move || self.apply(Recovery::Reset(Arc::clone(&plan)), refresh),
                                 move || self.reset.set(None),
                             )

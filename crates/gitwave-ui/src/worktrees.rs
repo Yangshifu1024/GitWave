@@ -14,12 +14,8 @@ use gitwave_core::{
         worktree::WorktreeInfo,
     },
 };
-use nsh_base::{SelectItem, SelectValue, button, dialog};
-use nsh_core::{
-    element::{input, pick_paths},
-    file_dialog::OpenDialog,
-    prelude::*,
-};
+use nsh_base::{SelectItem, SelectValue};
+use nsh_core::{element::pick_paths, file_dialog::OpenDialog, prelude::*};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Worktrees {
@@ -181,15 +177,17 @@ impl Worktrees {
                 nsh_core::t!("repo.worktrees.title")
             }
         };
-        dialog()
+        crate::ui::dialog()
             .label(title)
             .on_cancel(move || self.close())
             .child(crate::ui::dialog_body(
                 view()
                     .gap_3()
                     .p_4()
-                    .child(text(title))
-                    .child(dynamic(move || self.error.get().map(text)))
+                    .child(crate::ui::dialog_heading(title, move || self.close()))
+                    .child(dynamic(move || {
+                        self.error.get().map(crate::ui::dialog_error)
+                    }))
                     .child(dynamic(move || {
                         (!self.create_only.get())
                             .then(|| self.management(on_change.clone(), on_activate))
@@ -200,7 +198,7 @@ impl Worktrees {
                             .items_end()
                             .gap_2()
                             .child(
-                                input()
+                                crate::ui::dialog_input()
                                     .flex_1()
                                     .label(|| nsh_core::t!("repo.worktrees.path"))
                                     .placeholder(|| nsh_core::t!("repo.worktrees.pathPlaceholder"))
@@ -212,14 +210,14 @@ impl Worktrees {
                                     }),
                             )
                             .child(
-                                button()
+                                crate::ui::dialog_secondary()
                                     .child(text(|| nsh_core::t!("common.browse")))
                                     .disabled(move || self.busy.get() || self.browsing.get())
                                     .on_press(move || self.browse()),
                             ),
                     )
                     .child(
-                        input()
+                        crate::ui::dialog_input()
                             .label(|| nsh_core::t!("branches.deleteDialog.branchLabel"))
                             .placeholder(|| nsh_core::t!("branches.deleteDialog.branchLabel"))
                             .value(self.branch)
@@ -228,7 +226,7 @@ impl Worktrees {
                     )
                     .child(dynamic(move || {
                         (!self.create_only.get()).then(|| {
-                            crate::ui::select(
+                            crate::ui::dialog_select(
                                 || nsh_core::t!("repo.worktrees.branchSource"),
                                 move || {
                                     Some(if self.new_branch.get() {
@@ -269,7 +267,7 @@ impl Worktrees {
                     }))
                     .child(dynamic(move || {
                         self.new_branch.get().then(|| {
-                            input()
+                            crate::ui::dialog_input()
                                 .label(|| nsh_core::t!("repo.worktrees.start"))
                                 .placeholder(|| nsh_core::t!("repo.worktrees.startPlaceholder"))
                                 .value(self.start)
@@ -278,11 +276,15 @@ impl Worktrees {
                         })
                     }))
                     .child(
-                        view()
-                            .flex_row()
-                            .gap_2()
+                        crate::ui::dialog_actions()
                             .child(
-                                button()
+                                crate::ui::dialog_secondary()
+                                    .child(text(|| nsh_core::t!("common.close")))
+                                    .disabled(move || self.busy.get() || self.browsing.get())
+                                    .on_press(move || self.close()),
+                            )
+                            .child(
+                                crate::ui::dialog_primary()
                                     .child(text(|| {
                                         nsh_core::t!("menu.repository.worktreeNew.text")
                                     }))
@@ -293,12 +295,6 @@ impl Worktrees {
                                             || self.branch.with(|branch| branch.trim().is_empty())
                                     })
                                     .on_press(move || self.create(after_create.clone())),
-                            )
-                            .child(
-                                button()
-                                    .child(text(|| nsh_core::t!("common.close")))
-                                    .disabled(move || self.busy.get() || self.browsing.get())
-                                    .on_press(move || self.close()),
                             ),
                     ),
                 460.0,
@@ -313,7 +309,7 @@ impl Worktrees {
         view()
             .gap_2()
             .child(
-                crate::ui::select(
+                crate::ui::dialog_select(
                     || nsh_core::t!("repo.worktrees.select"),
                     move || self.selection().map(|tree| tree.path.into()),
                 )
@@ -339,7 +335,7 @@ impl Worktrees {
                 }),
             )
             .child(
-                button()
+                crate::ui::dialog_secondary()
                     .child(text(|| nsh_core::t!("repo.worktrees.switch")))
                     .accessibility_label(|| Some(nsh_core::t!("repo.worktrees.switchTitle").into()))
                     .disabled(move || {
@@ -350,7 +346,7 @@ impl Worktrees {
                     .on_press(move || self.activate(on_activate)),
             )
             .child(
-                button()
+                crate::ui::dialog_danger()
                     .child(text(|| nsh_core::t!("repo.worktrees.removeTitle")))
                     .disabled(move || {
                         self.busy.get() || self.selection().is_none_or(|tree| tree.is_main)
@@ -363,6 +359,7 @@ impl Worktrees {
                     crate::ui::confirm(
                         nsh_core::t!("repo.worktrees.removeConfirm", path = entry.path),
                         || nsh_core::t!("repo.worktrees.removeTitle"),
+                        true,
                         move || self.remove(complete.clone()),
                         move || self.confirm_remove.set(None),
                     )

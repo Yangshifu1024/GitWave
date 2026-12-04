@@ -14,7 +14,7 @@ use gitwave_core::{
     },
     domain::{error::AppError, error_codes::git, history::CommitDetails, workspace::RepoRef},
 };
-use nsh_base::{button, dialog, menu, menu_item, menu_separator};
+use nsh_base::{menu, menu_item, menu_separator};
 use nsh_core::{prelude::*, t};
 
 use crate::{
@@ -169,14 +169,14 @@ impl CommitActions {
             }))
             .child(dynamic(move || {
                 self.explanation.active().then(|| {
-                    dialog()
+                    crate::ui::dialog()
                         .label(|| t!("commits.header.explainTitle"))
                         .on_cancel(move || self.explanation.close())
                         .child(ui::dialog_body(
                             view()
                                 .p_4()
                                 .gap_3()
-                                .child(text(|| t!("commits.header.explainTitle")))
+                                .child(crate::ui::dialog_heading(|| t!("commits.header.explainTitle"), move || self.explanation.close()))
                                 .child(self.explanation.panel()),
                             620.0,
                         ))
@@ -339,35 +339,40 @@ impl CommitActions {
                 )
             }
         };
-        dialog()
+        crate::ui::dialog()
             .label(title.clone())
             .on_cancel(move || self.confirmation.set(None))
             .child(ui::dialog_body(
                 view()
                     .p_4()
                     .gap_3()
-                    .child(text(title))
+                    .child(crate::ui::dialog_heading(title, move || {
+                        self.confirmation.set(None)
+                    }))
                     .child(text(confirmation.subject))
-                    .child(text(description))
+                    .child(ui::dialog_label(description))
                     .child(
-                        view()
-                            .flex_row()
-                            .gap_2()
+                        ui::dialog_actions()
                             .child(
-                                button()
+                                ui::dialog_secondary()
                                     .child(text(|| nsh_core::t!("common.cancel")))
                                     .on_press(move || self.confirmation.set(None)),
                             )
                             .children(choices.iter().copied().map(|(label, choice)| {
-                                button().child(text(label)).disabled(self.busy).on_press(
-                                    move || {
+                                let button = match choice {
+                                    Some(CheckoutChoice::Discard) => ui::dialog_danger(),
+                                    _ => ui::dialog_primary(),
+                                };
+                                button
+                                    .child(text(label))
+                                    .disabled(self.busy)
+                                    .on_press(move || {
                                         if let Some(confirmation) =
                                             self.confirmation.get_untracked()
                                         {
                                             self.apply(confirmation, choice, finished);
                                         }
-                                    },
-                                )
+                                    })
                             })),
                     ),
                 500.0,

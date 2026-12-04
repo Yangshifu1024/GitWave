@@ -20,6 +20,7 @@
     "conflictCount_other": "{{count}} 个冲突",
     "useOurs": "使用我方",
     "useTheirs": "使用对方",
+    "useBase": "使用基准",
     "explain": "AI 解释",
     "explainTitle": "AI 解释（仅作建议）",
     "explainFallback": "主 AI 提供方调用失败——响应由 {{provider}} 提供",
@@ -42,6 +43,7 @@
     "unsaved": "未保存",
     "rebasePaused": "交互式 rebase 已暂停，等待编辑",
     "reorderHint": "按 Alt + ↑ / ↓ 调整顺序",
-    "resolveText": "解决文本 conflict"
+    "resolveText": "解决文本 conflict",
+    "resolvePath": "解决 {{path}} 的冲突"
   }
 }

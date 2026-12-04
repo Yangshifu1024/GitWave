@@ -15,12 +15,12 @@ use gitwave_core::domain::workspace::{RepoRef, RepoStatus, Workspace};
 use gitwave_core::infrastructure::git::diff_preview::DiffPreview;
 use gitwave_core::infrastructure::persistence::WorkspaceRepository;
 use nsh_base::{
-    SelectItem, SelectValue, TreeEntry, TreeItem, button, context_menu, dialog, menu, menu_item,
+    SelectItem, SelectValue, TreeEntry, TreeItem, button, context_menu, menu, menu_item,
     menu_separator, theme, tree,
 };
 use nsh_core::element::{
     desktop::{MenuItem, set_application_menu},
-    input, on_key,
+    on_key,
 };
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
@@ -653,7 +653,7 @@ impl DesktopMenus {
         view()
             .child(dynamic(move || {
                 palette.search.is_open().then(|| {
-                    dialog()
+                    crate::ui::dialog()
                         .label(|| t!("menu.view.commandPalette"))
                         .close_on_escape(move || palette.preview.active() && !palette.running.get())
                         .on_cancel(move || {
@@ -669,7 +669,7 @@ impl DesktopMenus {
                                         .child(dynamic(move || palette.error.get().map(text)))
                                         .child(dynamic(move || {
                                             palette.preview.intent().filter(|intent| intent.action != "none").map(|_| {
-                                                button().child(text(|| t!("palette.run")))
+                                                crate::ui::dialog_primary().child(text(|| t!("palette.run")))
                                                     .disabled(move || palette.running.get() || state.git_busy.get())
                                                     .on_press(move || palette.run(state, show_changes, self.sync, changes))
                                             })
@@ -684,7 +684,7 @@ impl DesktopMenus {
                                         .on_query_change(move |value: &SharedString| palette.search.change(value))
                                         .search_suffix(dynamic(move || {
                                             (!palette.search.query().trim().is_empty()).then(|| {
-                                                button().child(text(|| t!("palette.askAi")))
+                                                crate::ui::dialog_secondary().child(text(|| t!("palette.askAi")))
                                                     .disabled(move || !state.active_repository.with(|repo| repo.as_ref().is_some_and(|repo| repo.status == RepoStatus::Active)))
                                                     .on_press(move || palette.ask(state))
                                             })
@@ -735,12 +735,12 @@ impl DesktopMenus {
             }))
             .child(dynamic(move || {
                 palette.explanation.active().then(|| {
-                    dialog()
+                    crate::ui::dialog()
                         .label(|| t!("commits.header.explainTitle"))
                         .on_cancel(move || palette.explanation.close())
                         .child(crate::ui::dialog_body(
                             view().p_4().gap_3()
-                                .child(text(|| t!("commits.header.explainTitle")))
+                                .child(crate::ui::dialog_heading(|| t!("commits.header.explainTitle"), move || palette.explanation.close()))
                                 .child(palette.explanation.panel()),
                             620.0,
                         ))
@@ -1681,6 +1681,7 @@ fn next_request(epoch: Signal<u64>) -> u64 {
 }
 
 pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
+    let confirmations = crate::confirmation::Confirmations::new();
     let appearance = use_context::<crate::appearance::Preferences>()
         .expect("the workbench inherits appearance preferences");
     let state = Workbench::new();
@@ -1739,6 +1740,7 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
         show_changes,
         state.git_busy,
         operation_log,
+        confirmations,
     );
     effect(move || {
         let repository = state.active_repository.get();
@@ -1776,6 +1778,7 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
         state.git_busy,
         state.status,
         operation_log,
+        confirmations,
     );
 
     let stashes = crate::stashes::Stashes::new(
@@ -1836,15 +1839,18 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
         tags,
         worktrees,
         submodules,
-        branch_actions: branches::Branches::new(branches::BranchInputs {
-            context: state.context,
-            entries: state.branches,
-            repo: state.active_repository,
-            selected_commit: state.selected_commit,
-            notice: state.status,
-            busy: state.git_busy,
-            log: operation_log,
-        }),
+        branch_actions: branches::Branches::new(
+            branches::BranchInputs {
+                context: state.context,
+                entries: state.branches,
+                repo: state.active_repository,
+                selected_commit: state.selected_commit,
+                notice: state.status,
+                busy: state.git_busy,
+                log: operation_log,
+            },
+            confirmations,
+        ),
         changes,
         external: crate::external_tools::ExternalTools::new(
             state.context,
@@ -2011,6 +2017,7 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
                 .get()
                 .then(|| new_workspace_dialog(state))
         }))
+        .child(confirmations.panel())
 }
 
 fn new_workspace_dialog(state: Workbench) -> impl IntoElement {
@@ -2021,20 +2028,21 @@ fn new_workspace_dialog(state: Workbench) -> impl IntoElement {
     } else {
         "New Workspace"
     };
-    dialog()
+    let close = move || {
+        if !state.creating_workspace.get_untracked() {
+            state.new_workspace_open.set(false);
+        }
+    };
+    crate::ui::dialog()
         .label(title)
-        .on_cancel(move || {
-            if !state.creating_workspace.get_untracked() {
-                state.new_workspace_open.set(false);
-            }
-        })
+        .on_cancel(close)
         .child(crate::ui::dialog_body(
             view()
                 .gap_3()
                 .p_4()
-                .child(text(title))
+                .child(crate::ui::dialog_heading(title, close))
                 .child(
-                    input()
+                    crate::ui::dialog_input()
                         .label(|| nsh_core::t!("workspace.create.namePlaceholder"))
                         .placeholder(|| nsh_core::t!("workspace.create.namePlaceholder"))
                         .value(state.new_workspace_name)
@@ -2046,13 +2054,13 @@ fn new_workspace_dialog(state: Workbench) -> impl IntoElement {
                         .flex_row()
                         .gap_2()
                         .child(
-                            button()
+                            crate::ui::dialog_secondary()
                                 .child(text(|| nsh_core::t!("common.cancel")))
                                 .disabled(state.creating_workspace)
                                 .on_press(move || state.new_workspace_open.set(false)),
                         )
                         .child(
-                            button()
+                            crate::ui::dialog_primary()
                                 .child(text(if renaming { "Rename" } else { "Create" }))
                                 .disabled(move || {
                                     state.creating_workspace.get()
@@ -2063,7 +2071,7 @@ fn new_workspace_dialog(state: Workbench) -> impl IntoElement {
                                 .on_press(move || state.save_workspace_name()),
                         )
                         .child(renaming.then(|| {
-                            button()
+                            crate::ui::dialog_danger()
                                 .child(text(|| nsh_core::t!("menu.workspace.delete.text")))
                                 .disabled(move || {
                                     state.creating_workspace.get()
@@ -2078,6 +2086,7 @@ fn new_workspace_dialog(state: Workbench) -> impl IntoElement {
                         crate::ui::confirm(
                             "Delete this workspace? Its repositories will stay on disk.".into(),
                             "Delete Workspace",
+                            true,
                             move || {
                                 confirm_delete.set(false);
                                 state.delete_workspace();
@@ -2114,14 +2123,17 @@ fn repository_editor(state: Workbench, repository: RepoRef) -> impl IntoElement 
             confirming.set(false);
         }
     };
-    dialog()
+    crate::ui::dialog()
         .label(|| nsh_core::t!("app.sidebar.editRepository"))
         .on_cancel(close)
         .child(crate::ui::dialog_body(
             view()
                 .gap_3()
                 .p_4()
-                .child(text(|| nsh_core::t!("app.sidebar.editRepository")))
+                .child(crate::ui::dialog_heading(
+                    || nsh_core::t!("app.sidebar.editRepository"),
+                    close,
+                ))
                 .child(text(repository.path))
                 .child(dynamic(move || state.repository_edit_error.get().map(text)))
                 .child((repository.status == RepoStatus::Missing).then(|| {
@@ -2129,7 +2141,7 @@ fn repository_editor(state: Workbench, repository: RepoRef) -> impl IntoElement 
                         .gap_2()
                         .child(text(|| nsh_core::t!("app.sidebar.missingRepository")))
                         .child(
-                            input()
+                            crate::ui::dialog_input()
                                 .label(|| nsh_core::t!("app.sidebar.repositoryPath"))
                                 .value(state.repository_edit_path)
                                 .readonly(state.git_busy)
@@ -2142,13 +2154,13 @@ fn repository_editor(state: Workbench, repository: RepoRef) -> impl IntoElement 
                                 .flex_row()
                                 .gap_2()
                                 .child(
-                                    button()
+                                    crate::ui::dialog_secondary()
                                         .child(text(|| nsh_core::t!("common.browse")))
                                         .disabled(state.git_busy)
                                         .on_press(move || state.browse_repository_path()),
                                 )
                                 .child(
-                                    button()
+                                    crate::ui::dialog_primary()
                                         .child(text(|| nsh_core::t!("workspace.relink.submit")))
                                         .disabled(move || {
                                             state.git_busy.get()
@@ -2162,17 +2174,15 @@ fn repository_editor(state: Workbench, repository: RepoRef) -> impl IntoElement 
                         )
                 }))
                 .child(
-                    view()
-                        .flex_row()
-                        .gap_2()
+                    crate::ui::dialog_actions()
                         .child(
-                            button()
+                            crate::ui::dialog_danger()
                                 .child(text(|| t!("app.sidebar.removeFromWorkspace")))
                                 .disabled(state.git_busy)
                                 .on_press(move || confirming.set(true)),
                         )
                         .child(
-                            button()
+                            crate::ui::dialog_secondary()
                                 .child(text(|| nsh_core::t!("common.close")))
                                 .disabled(state.git_busy)
                                 .on_press(close),
@@ -2184,6 +2194,7 @@ fn repository_editor(state: Workbench, repository: RepoRef) -> impl IntoElement 
                         "Remove this repository from the workspace? Its files will stay on disk."
                             .into(),
                         "Remove Repository",
+true,
                         remove,
                         cancel_remove,
                     )

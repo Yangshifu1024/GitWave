@@ -23,8 +23,8 @@ use gitwave_core::infrastructure::git::{
     working_copy::{self, CommitTarget},
 };
 use nsh_base::{
-    DiffHunk, DiffLineRange, DiffSide, SelectValue, TreeEntry, TreeItem, alert_dialog, button,
-    context_menu, dialog, menu, menu_item, tree,
+    DiffHunk, DiffLineRange, DiffSide, SelectValue, TreeEntry, TreeItem, button, context_menu,
+    menu, menu_item, tree,
 };
 use nsh_core::{
     element::{KeyOptions, input, on_key_with},
@@ -38,6 +38,7 @@ use crate::{ai_preview::AiPreview, history_view, operation_log::OperationLog};
 #[derive(Clone, Copy)]
 pub(crate) struct Changes {
     owner: Owner,
+    confirmations: crate::confirmation::Confirmations,
     context: Signal<Option<AppContext>>,
     repository: Signal<Option<RepoRef>>,
     notice: Signal<SharedString>,
@@ -84,9 +85,11 @@ impl Changes {
         visible: Signal<bool>,
         writing: Signal<bool>,
         log: OperationLog,
+        confirmations: crate::confirmation::Confirmations,
     ) -> Self {
         Self {
             owner: Owner::current(),
+            confirmations,
             context,
             repository,
             notice,
@@ -365,12 +368,13 @@ impl Changes {
             format!("Amending rewrites the last commit on {}.", draft.branch)
         };
         self.confirming.set(true);
-        let answer = alert_dialog()
+        let answer = self
+            .confirmations
+            .alert()
             .title(title)
             .description(description)
             .cancel("cancel", nsh_core::t!("common.cancel"))
             .action("amend", "Continue to Amend")
-            .close_on_escape(true)
             .show();
         crate::ui::spawn_for(self.owner, async move {
             let answer = answer.await;
@@ -379,7 +383,7 @@ impl Changes {
                 return;
             }
             match answer {
-                Ok(answer) if answer.action.as_deref() == Some("amend") => {
+                Ok(answer) if answer.action == Some("amend") => {
                     if self.snapshot.with_untracked(|snapshot| {
                         snapshot.as_ref().is_some_and(|snapshot| {
                             snapshot.can_amend() && draft.matches(&repo, snapshot)
@@ -642,7 +646,9 @@ impl Changes {
             .chain(file.old_path.filter(|old| old != &file.path))
             .collect();
         self.confirming.set(true);
-        let answer = alert_dialog()
+        let answer = self
+            .confirmations
+            .alert()
             .title("Discard Changes?")
             .description(format!(
                 "Discard the unstaged changes to {}? This cannot be undone.",
@@ -650,7 +656,6 @@ impl Changes {
             ))
             .cancel("cancel", nsh_core::t!("common.cancel"))
             .destructive("discard", "Discard")
-            .close_on_escape(true)
             .show();
         crate::ui::spawn_for(self.owner, async move {
             let result = answer.await;
@@ -659,7 +664,7 @@ impl Changes {
                 return;
             }
             match result {
-                Ok(answer) if answer.action.as_deref() == Some("discard") => {
+                Ok(answer) if answer.action == Some("discard") => {
                     self.apply(Write::Discard(paths), || {})
                 }
                 Ok(_) => {}
@@ -754,17 +759,19 @@ impl Changes {
         }
         let request = self.resolution_request.get_untracked();
         self.confirming.set(true);
-        let answer = alert_dialog()
-            .title("Discard the resolution draft?")
-            .cancel("keep", "Keep Editing")
-            .destructive("discard", "Discard Draft")
-            .close_on_escape(true)
+        let answer = self
+            .confirmations
+            .alert()
+            .title(nsh_core::t!("conflicts.discard.title"))
+            .description(nsh_core::t!("conflicts.discard.description"))
+            .cancel("keep", nsh_core::t!("conflicts.discard.keepEditing"))
+            .destructive("discard", nsh_core::t!("conflicts.discard.confirm"))
             .show();
         crate::ui::spawn_for(self.owner, async move {
             let answer = answer.await;
             self.confirming.set(false);
             if request == self.resolution_request.get_untracked()
-                && answer.is_ok_and(|answer| answer.action.as_deref() == Some("discard"))
+                && answer.is_ok_and(|answer| answer.action == Some("discard"))
             {
                 self.close_resolution();
             }
@@ -892,12 +899,11 @@ impl Changes {
         }
         self.confirming.set(true);
         crate::ui::spawn_for(self.owner, async move {
-            let answer = alert_dialog()
+            let answer = self.confirmations.alert()
                 .title("Abort merge?")
                 .description("End this merge and restore its changes. Unrelated local changes are preserved.")
                 .cancel("cancel", nsh_core::t!("common.cancel"))
                 .destructive("abort", "Abort merge")
-                .close_on_escape(true)
                 .show()
                 .await;
             self.confirming.set(false);
@@ -908,7 +914,7 @@ impl Changes {
                 return;
             }
             match answer {
-                Ok(answer) if answer.action.as_deref() == Some("abort") => {
+                Ok(answer) if answer.action == Some("abort") => {
                     self.apply(Write::AbortMerge(target), || {});
                 }
                 Ok(_) => {}
@@ -1520,16 +1526,16 @@ fn initial_resolution(source: &TextConflict) -> &str {
 
 fn resolution_dialog(changes: Changes, resolution: Resolution) -> impl IntoElement {
     let sides = &resolution.source.sides;
-    let mut controls = view().flex_row().gap_2();
+    let mut controls = view().flex_row().flex_wrap().gap_2();
     for (label, content) in [
-        ("Use Ours", sides.ours.clone()),
-        ("Use Theirs", sides.theirs.clone()),
-        ("Use Base", sides.base.clone()),
+        ("conflicts.useOurs", sides.ours.clone()),
+        ("conflicts.useTheirs", sides.theirs.clone()),
+        ("conflicts.useBase", sides.base.clone()),
     ] {
         if let Some(content) = content {
             controls = controls.child(
-                button()
-                    .child(text(label))
+                crate::ui::dialog_secondary()
+                    .child(text(move || nsh_core::t!(label)))
                     .disabled(move || changes.busy())
                     .on_press(move || changes.resolution_text.set(content.clone())),
             );
@@ -1537,8 +1543,9 @@ fn resolution_dialog(changes: Changes, resolution: Resolution) -> impl IntoEleme
     }
     let cancel = resolution.source.clone();
     let escape = cancel.clone();
+    let close_draft = cancel.clone();
     let font_size = crate::appearance::code_size();
-    dialog()
+    crate::ui::dialog()
         .label(|| nsh_core::t!("conflicts.resolveText"))
         .on_cancel(move || changes.cancel_resolution(&escape))
         .child(crate::ui::dialog_body(
@@ -1546,7 +1553,10 @@ fn resolution_dialog(changes: Changes, resolution: Resolution) -> impl IntoEleme
                 .size_full()
                 .gap_3()
                 .p_4()
-                .child(text(format!("Resolve {}", sides.path)))
+                .child(crate::ui::dialog_heading(
+                    nsh_core::t!("conflicts.resolvePath", path = sides.path),
+                    move || changes.cancel_resolution(&close_draft),
+                ))
                 .child(
                     view()
                         .gap_3()
@@ -1557,13 +1567,13 @@ fn resolution_dialog(changes: Changes, resolution: Resolution) -> impl IntoEleme
                         .child(
                             controls
                                 .child(
-                                    button()
+                                    crate::ui::dialog_secondary()
                                         .child(text(|| t!("ai.preview.open")))
                                         .disabled(move || changes.busy())
                                         .on_press(move || changes.explain_conflict(false)),
                                 )
                                 .child(
-                                    button()
+                                    crate::ui::dialog_secondary()
                                         .child(text(|| t!("conflicts.explainTitle")))
                                         .disabled(move || changes.busy())
                                         .on_press(move || changes.explain_conflict(true)),
@@ -1584,19 +1594,19 @@ fn resolution_dialog(changes: Changes, resolution: Resolution) -> impl IntoEleme
                                 })
                                 .h(px(250.0)),
                         )
-                        .child(dynamic(move || changes.resolution_error.get().map(text)))
+                        .child(dynamic(move || {
+                            changes.resolution_error.get().map(crate::ui::dialog_error)
+                        }))
                         .child(
-                            view()
-                                .flex_row()
-                                .gap_2()
+                            crate::ui::dialog_actions()
                                 .child(
-                                    button()
+                                    crate::ui::dialog_secondary()
                                         .child(text(|| nsh_core::t!("common.cancel")))
                                         .disabled(move || changes.busy())
                                         .on_press(move || changes.cancel_resolution(&cancel)),
                                 )
                                 .child(
-                                    button()
+                                    crate::ui::dialog_primary()
                                         .child(text(|| nsh_core::t!("conflicts.markResolved")))
                                         .disabled(move || changes.busy())
                                         .on_press(move || {
@@ -1990,15 +2000,15 @@ fn composer(changes: Changes, on_commit: impl Fn() + Clone + 'static) -> impl In
         )
         .child(dynamic(move || {
             changes.ai_message.active().then(|| {
-                dialog()
+                crate::ui::dialog()
                     .label(|| t!("changes.messageBox.generateTitle"))
                     .on_cancel(move || changes.ai_message.close())
                     .child(crate::ui::dialog_body(
                         view().p_4().gap_3()
-                            .child(text(|| t!("changes.messageBox.generateTitle")))
+                            .child(crate::ui::dialog_heading(|| t!("changes.messageBox.generateTitle"), move || changes.ai_message.close()))
                             .child(changes.ai_message.panel())
                             .child(dynamic(move || changes.ai_message.reply().map(|draft| {
-                                button().child(text(|| t!("changes.messageBox.useGenerated")))
+                                crate::ui::dialog_primary().child(text(|| t!("changes.messageBox.useGenerated")))
                                     .disabled(move || !changes.can_suggest())
                                     .on_press(move || { changes.use_suggestion(&draft); message.focus(); })
                             }))),

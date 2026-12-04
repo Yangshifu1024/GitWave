@@ -8,7 +8,6 @@ use gitwave_core::{
     application::{AppContext, DirtyRepoSummary, use_cases::summarize_dirty_repos},
     domain::workspace::Workspace,
 };
-use nsh_base::{button, dialog};
 use nsh_core::{
     element::{
         desktop::{cancel_quit_request, on_quit_request, quit},
@@ -84,14 +83,14 @@ pub(crate) fn guard(
     };
     dynamic(move || {
         confirmation.get().map(|repos| {
-            dialog()
+            crate::ui::dialog()
                 .label(|| t!("quitGuard.title"))
                 .on_cancel(cancel)
                 .child(crate::ui::dialog_body(
                     view()
                         .p_4()
                         .gap_3()
-                        .child(text(|| t!("quitGuard.title")))
+                        .child(crate::ui::dialog_heading(|| t!("quitGuard.title"), cancel))
                         .child(text(|| t!("quitGuard.description")))
                         .child(scroll().max_h(px(250.0)).child(view().gap_2().children(
                             repos.into_iter().map(|repo| {
@@ -104,24 +103,24 @@ pub(crate) fn guard(
                             }),
                         )))
                         .child(
-                            view()
-                                .flex_row()
-                                .gap_2()
+                            crate::ui::dialog_actions()
                                 .child(
-                                    button()
+                                    crate::ui::dialog_secondary()
                                         .child(text(|| t!("quitGuard.cancel")))
                                         .on_press(cancel),
                                 )
-                                .child(button().child(text(|| t!("quitGuard.confirm"))).on_press(
-                                    move || {
-                                        if git_busy.get_untracked() {
-                                            notice.set(t!("quitGuard.busy").into());
-                                            cancel();
-                                        } else {
-                                            quit();
-                                        }
-                                    },
-                                )),
+                                .child(
+                                    crate::ui::dialog_primary()
+                                        .child(text(|| t!("quitGuard.confirm")))
+                                        .on_press(move || {
+                                            if git_busy.get_untracked() {
+                                                notice.set(t!("quitGuard.busy").into());
+                                                cancel();
+                                            } else {
+                                                quit();
+                                            }
+                                        }),
+                                ),
                         ),
                     480.0,
                 ))

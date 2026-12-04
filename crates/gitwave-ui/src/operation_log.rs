@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 
 use gitwave_core::domain::workspace::{RepoRef, Workspace};
-use nsh_base::{button, dialog};
+use nsh_base::button;
 use nsh_core::{prelude::*, t};
 
 #[derive(Clone, Copy)]
@@ -88,14 +88,17 @@ impl OperationLog {
             )
             .child(dynamic(move || {
                 self.open.get().then(|| {
-                    dialog()
+                    crate::ui::dialog()
                         .label(|| t!("status.log.title"))
                         .on_cancel(move || self.open.set(false))
                         .child(crate::ui::dialog_body(
                             view()
                                 .p_4()
                                 .gap_3()
-                                .child(text(|| t!("status.log.title")))
+                                .child(crate::ui::dialog_heading(
+                                    || t!("status.log.title"),
+                                    move || self.open.set(false),
+                                ))
                                 .child(dynamic(move || {
                                     self.entries
                                         .with(VecDeque::is_empty)
@@ -154,7 +157,7 @@ impl OperationLog {
                                     }),
                                 )
                                 .child(
-                                    button()
+                                    crate::ui::dialog_secondary()
                                         .child(text(|| t!("common.close")))
                                         .on_press(move || self.open.set(false)),
                                 ),

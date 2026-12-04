@@ -23,8 +23,8 @@ use gitwave_core::{
         },
     },
 };
-use nsh_base::{SelectItem, SelectValue, alert_dialog, button, dialog};
-use nsh_core::{element::input, prelude::*};
+use nsh_base::{SelectItem, SelectValue, button};
+use nsh_core::prelude::*;
 
 use crate::{
     operation_log::{OperationLog, State as LogState},
@@ -34,6 +34,7 @@ use crate::{
 #[derive(Clone, Copy)]
 pub(crate) struct Sync {
     owner: Owner,
+    confirmations: crate::confirmation::Confirmations,
     pub context: Signal<Option<AppContext>>,
     pub repository: Signal<Option<RepoRef>>,
     pub busy: Signal<bool>,
@@ -343,9 +344,11 @@ impl Sync {
         busy: Signal<bool>,
         notice: Signal<SharedString>,
         log: OperationLog,
+        confirmations: crate::confirmation::Confirmations,
     ) -> Self {
         let state = Self {
             owner: Owner::current(),
+            confirmations,
             context,
             repository,
             busy,
@@ -552,7 +555,9 @@ impl Sync {
                 }
             };
             let action = Action::DeleteRemote;
-            let answer = alert_dialog()
+            let answer = self
+                .confirmations
+                .alert()
                 .title(action.label())
                 .description(nsh_core::t!(
                     "branches.deleteRemote.description",
@@ -560,11 +565,9 @@ impl Sync {
                 ))
                 .cancel("cancel", nsh_core::t!("common.cancel"))
                 .destructive("delete", action.label())
-                .close_on_escape(true)
                 .show()
                 .await;
-            if self.is_current(&repo)
-                && answer.is_ok_and(|answer| answer.action.as_deref() == Some("delete"))
+            if self.is_current(&repo) && answer.is_ok_and(|answer| answer.action == Some("delete"))
             {
                 self.execute(
                     context,
@@ -586,106 +589,131 @@ impl Sync {
         settings: SyncDialog,
         on_change: impl Fn() + Clone + 'static,
     ) -> impl IntoElement {
+        use crate::ui;
+        use nsh_core::t;
+
         let action = settings.action;
-        let automatic = if action == Action::Fetch {
-            "All remotes"
-        } else {
-            "Use branch configuration"
+        let close = move || self.options.set(None);
+        let automatic = move || match action {
+            Action::Fetch => t!("commits.sync.allRemotes"),
+            _ => t!("commits.sync.branchConfiguration"),
         };
-        let remotes = std::iter::once(SelectItem::new("", automatic))
-            .chain(
-                settings
-                    .remotes
-                    .iter()
-                    .map(|name| SelectItem::new(name.clone(), name.clone())),
-            )
-            .collect::<Vec<_>>();
-        let mut fields = view()
-            .gap_3()
-            .p_4()
-            .child(text(action.label()))
-            .child(
-                settings
-                    .source
-                    .map(|branch| text(branch.name).select_text()),
-            )
-            .child(text(|| nsh_core::t!("commits.sync.remote")))
-            .child(
-                crate::ui::select(automatic, move || {
-                    self.draft
-                        .with(|draft| draft.remote.clone().map(Into::into))
-                })
-                .items(remotes)
-                .value(move || {
-                    SelectValue::from(Some(SharedString::from(
-                        self.draft
-                            .with(|draft| draft.remote.clone().unwrap_or_default()),
-                    )))
-                })
-                .on_change(move |value: &Option<SharedString>| {
-                    self.draft.update(|options| {
-                        options.remote = value
-                            .as_ref()
-                            .filter(|remote| !remote.is_empty())
-                            .map(ToString::to_string)
-                    });
-                }),
-            );
-        if action == Action::Pull {
-            fields = fields
-                .child(
-                    input()
-                        .label(|| nsh_core::t!("commits.sync.branch"))
-                        .placeholder(|| nsh_core::t!("repo.setup.upstream"))
+        let remotes = settings.remotes;
+        let remote = ui::dialog_select(automatic, move || {
+            self.draft
+                .with(|draft| draft.remote.clone().map(Into::into))
+        })
+        .accessibility_label(|| Some(t!("commits.sync.remote").into()))
+        .items(move || {
+            std::iter::once(SelectItem::new("", automatic()))
+                .chain(
+                    remotes
+                        .iter()
+                        .map(|name| SelectItem::new(name.clone(), name.clone())),
+                )
+                .collect::<Vec<_>>()
+        })
+        .value(move || {
+            SelectValue::from(Some(SharedString::from(
+                self.draft
+                    .with(|draft| draft.remote.clone().unwrap_or_default()),
+            )))
+        })
+        .on_change(move |value: &Option<SharedString>| {
+            self.draft.update(|options| {
+                options.remote = value
+                    .as_ref()
+                    .filter(|remote| !remote.is_empty())
+                    .map(ToString::to_string);
+            });
+        });
+        let group = || {
+            view()
+                .gap_2()
+                .p_3()
+                .app_class("rounded-[10px] bg-background")
+        };
+        let mut fields =
+            group()
+                .child(settings.source.map(|branch| {
+                    ui::dialog_field(|| t!("commits.sync.branch"), text(branch.name))
+                }))
+                .child(ui::dialog_field(|| t!("commits.sync.remote"), remote));
+        let options = match action {
+            Action::Pull => {
+                fields = fields.child(ui::dialog_field(
+                    || t!("commits.sync.branch"),
+                    ui::dialog_input()
+                        .label(|| t!("commits.sync.branch"))
+                        .placeholder(|| t!("repo.setup.upstream"))
                         .value(move || self.draft.with(|draft| draft.pull_branch.clone()))
                         .on_change(move |value: &str| {
                             self.draft
                                 .update(|options| options.pull_branch = value.to_owned())
                         }),
+                ));
+                Some(
+                    group()
+                        .child(checkbox(
+                            || t!("commits.sync.rebaseInstead"),
+                            move || self.draft.with(|draft| draft.rebase),
+                            move |checked| self.draft.update(|draft| draft.rebase = checked),
+                        ))
+                        .child(checkbox(
+                            || t!("commits.sync.stashAndReapply"),
+                            move || self.draft.with(|draft| draft.stash),
+                            move |checked| self.draft.update(|draft| draft.stash = checked),
+                        )),
                 )
-                .child(checkbox(
-                    "Rebase local commits",
-                    move || self.draft.with(|draft| draft.rebase),
-                    move |checked| self.draft.update(|draft| draft.rebase = checked),
-                ))
-                .child(checkbox(
-                    "Stash and reapply local changes",
-                    move || self.draft.with(|draft| draft.stash),
-                    move |checked| self.draft.update(|draft| draft.stash = checked),
-                ));
-        }
-        if action == Action::Push {
-            fields = fields
-                .child(checkbox(
-                    || nsh_core::t!("commits.sync.pushCommitTags"),
-                    move || self.draft.with(|draft| draft.tags),
-                    move |checked| self.draft.update(|draft| draft.tags = checked),
-                ))
-                .child(checkbox(
-                    || nsh_core::t!("commits.sync.forcePush"),
-                    move || self.draft.with(|draft| draft.force),
-                    move |checked| self.draft.update(|draft| draft.force = checked),
-                ));
-        }
-        dialog()
-            .label(action.label())
-            .on_cancel(move || self.options.set(None))
-            .child(crate::ui::dialog_body(
-                fields.child(
-                    view()
-                        .flex_row()
-                        .gap_2()
-                        .child(
-                            button()
-                                .child(text(action.label()))
-                                .on_press(move || self.start(on_change.clone())),
-                        )
-                        .child(
-                            button()
-                                .child(text(|| nsh_core::t!("common.cancel")))
-                                .on_press(move || self.options.set(None)),
-                        ),
-                ),
+            }
+            Action::Push => Some(
+                group()
+                    .child(checkbox(
+                        || t!("commits.sync.pushCommitTags"),
+                        move || self.draft.with(|draft| draft.tags),
+                        move |checked| self.draft.update(|draft| draft.tags = checked),
+                    ))
+                    .child(checkbox(
+                        || t!("commits.sync.forcePush"),
+                        move || self.draft.with(|draft| draft.force),
+                        move |checked| self.draft.update(|draft| draft.force = checked),
+                    )),
+            ),
+            _ => None,
+        };
+        ui::dialog()
+            .label(move || action.label())
+            .on_cancel(close)
+            .child(ui::dialog_body(
+                view()
+                    .gap_3()
+                    .p_4()
+                    .child(ui::dialog_heading(move || action.label(), close))
+                    .child(ui::dialog_description(move || match action {
+                        Action::Fetch => t!("commits.sync.fetchDescription"),
+                        Action::Pull => t!("commits.sync.pullDescription"),
+                        _ => t!("commits.sync.pushDescription"),
+                    }))
+                    .child(fields)
+                    .child(options)
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                ui::dialog_secondary()
+                                    .w(relative(0.31))
+                                    .child(text(|| t!("common.cancel")))
+                                    .on_press(close),
+                            )
+                            .child(
+                                ui::dialog_primary()
+                                    .flex_1()
+                                    .child(text(move || action.label()))
+                                    .on_press(move || self.start(on_change.clone())),
+                            ),
+                    ),
                 480.0,
             ))
     }
@@ -734,11 +762,12 @@ impl Sync {
                 }
             };
             if let Some(description) = request.confirm() {
-                let dialog = alert_dialog()
+                let dialog = self
+                    .confirmations
+                    .alert()
                     .title(action.label())
                     .description(description)
-                    .cancel("cancel", nsh_core::t!("common.cancel"))
-                    .close_on_escape(true);
+                    .cancel("cancel", nsh_core::t!("common.cancel"));
                 let dialog = if matches!(&request, Request::Push { options, .. } if options.force) {
                     dialog.destructive("confirm", nsh_core::t!("commits.sync.forcePush"))
                 } else {
@@ -750,7 +779,7 @@ impl Sync {
                     return;
                 }
                 match answer {
-                    Ok(answer) if answer.action.as_deref() == Some("confirm") => {}
+                    Ok(answer) if answer.action == Some("confirm") => {}
                     Ok(_) => {
                         self.busy.set(false);
                         return;
@@ -777,19 +806,27 @@ impl Sync {
         prompt: AuthPrompt,
         on_change: impl Fn() + Clone + 'static,
     ) -> impl IntoElement {
-        dialog()
+        crate::ui::dialog()
             .label(|| nsh_core::t!("common.authPrompt.title"))
             .on_cancel(move || self.close_auth())
             .child(crate::ui::dialog_body(
                 view()
                     .gap_3()
                     .p_4()
-                    .child(text(format!(
-                        "Sign in to {} for {}.",
-                        prompt.origin, prompt.remote
+                    .child(crate::ui::dialog_heading(
+                        || nsh_core::t!("common.authPrompt.title"),
+                        move || self.close_auth(),
+                    ))
+                    .child(crate::ui::dialog_label(nsh_core::t!(
+                        "common.authPrompt.description",
+                        remote = prompt.remote
                     )))
+                    .child(crate::ui::dialog_label(prompt.origin))
+                    .child(crate::ui::dialog_label(|| {
+                        nsh_core::t!("common.authPrompt.username")
+                    }))
                     .child(
-                        input()
+                        crate::ui::dialog_input()
                             .label(|| nsh_core::t!("common.authPrompt.username"))
                             .placeholder(|| nsh_core::t!("repo.setup.credentialUser"))
                             .value(move || self.auth_fields.with(|fields| fields.username.clone()))
@@ -799,7 +836,7 @@ impl Sync {
                             }),
                     )
                     .child(
-                        input()
+                        crate::ui::dialog_input()
                             .label(|| nsh_core::t!("repo.setup.credentialSecret"))
                             .placeholder(|| nsh_core::t!("repo.setup.credentialSecret"))
                             .masked(true)
@@ -810,16 +847,19 @@ impl Sync {
                             }),
                     )
                     .child(checkbox(
-                        "Remember with the Git credential helper",
+                        || nsh_core::t!("repo.setup.rememberCredentials"),
                         move || self.auth_fields.with(|fields| fields.remember),
                         move |checked| self.auth_fields.update(|fields| fields.remember = checked),
                     ))
                     .child(
-                        view()
-                            .flex_row()
-                            .gap_2()
+                        crate::ui::dialog_actions()
                             .child(
-                                button()
+                                crate::ui::dialog_secondary()
+                                    .child(text(|| nsh_core::t!("common.cancel")))
+                                    .on_press(move || self.close_auth()),
+                            )
+                            .child(
+                                crate::ui::dialog_primary()
                                     .child(text(|| nsh_core::t!("common.retry")))
                                     .disabled(move || {
                                         self.auth_fields.with(|fields| {
@@ -828,11 +868,6 @@ impl Sync {
                                         })
                                     })
                                     .on_press(move || self.retry_auth(on_change.clone())),
-                            )
-                            .child(
-                                button()
-                                    .child(text(|| nsh_core::t!("common.cancel")))
-                                    .on_press(move || self.close_auth()),
                             ),
                     ),
                 480.0,

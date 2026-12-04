@@ -2,8 +2,7 @@ use std::path::Path;
 
 use gitwave_core::domain::{lfs::LfsStatus, workspace::RepoRef};
 use gitwave_core::infrastructure::git::{git2_adapter::open_local, lfs};
-use nsh_base::{button, dialog};
-use nsh_core::{element::input, prelude::*};
+use nsh_core::prelude::*;
 
 use crate::ui;
 
@@ -80,16 +79,21 @@ impl Lfs {
     }
 
     fn editor(self, target: RepoRef, refresh: impl Fn() + Copy + 'static) -> impl IntoElement {
-        dialog()
+        crate::ui::dialog()
             .label(|| nsh_core::t!("repo.lfs.title"))
             .on_cancel(move || self.cancel())
             .child(ui::dialog_body(
                 view()
                     .p_4()
                     .gap_3()
-                    .child(text(|| nsh_core::t!("repo.lfs.title")))
+                    .child(crate::ui::dialog_heading(
+                        || nsh_core::t!("repo.lfs.title"),
+                        move || self.cancel(),
+                    ))
                     .child(text(target.path).select_text())
-                    .child(dynamic(move || self.error.get().map(text)))
+                    .child(dynamic(move || {
+                        self.error.get().map(crate::ui::dialog_error)
+                    }))
                     .child(dynamic(move || {
                         self.state.with(|status| match status {
                             Some(status) if !status.available => {
@@ -112,7 +116,7 @@ impl Lfs {
                                     .is_some_and(|status| status.available && !status.installed)
                             })
                             .then(|| {
-                                button()
+                                crate::ui::dialog_primary()
                                     .child(text(|| nsh_core::t!("repo.lfs.installButton")))
                                     .disabled(self.busy)
                                     .on_press(move || self.run(Action::Install, refresh))
@@ -139,7 +143,7 @@ impl Lfs {
                                             .gap_2()
                                             .child(text(pattern.clone()).flex_1().truncate())
                                             .child(
-                                                button()
+                                                crate::ui::dialog_secondary()
                                                     .child(text(|| {
                                                         nsh_core::t!("repo.lfs.stopTracking")
                                                     }))
@@ -166,11 +170,9 @@ impl Lfs {
                         }),
                     )
                     .child(
-                        view()
-                            .flex_row()
-                            .gap_2()
+                        crate::ui::dialog_actions()
                             .child(
-                                input()
+                                crate::ui::dialog_input()
                                     .label(|| nsh_core::t!("repo.lfs.patternLabel"))
                                     .placeholder(|| nsh_core::t!("repo.lfs.patternPlaceholder"))
                                     .value(self.pattern)
@@ -182,7 +184,7 @@ impl Lfs {
                                     .on_submit(move |_: &str| self.track(refresh)),
                             )
                             .child(
-                                button()
+                                crate::ui::dialog_primary()
                                     .child(text(|| nsh_core::t!("repo.lfs.track")))
                                     .disabled(move || {
                                         self.busy.get()
@@ -193,7 +195,7 @@ impl Lfs {
                                     .on_press(move || self.track(refresh)),
                             )
                             .child(
-                                button()
+                                crate::ui::dialog_secondary()
                                     .child(text(|| nsh_core::t!("common.close")))
                                     .disabled(self.busy)
                                     .on_press(move || self.cancel()),

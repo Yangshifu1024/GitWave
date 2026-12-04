@@ -10,7 +10,7 @@ use gitwave_core::{
     },
     infrastructure::{ai::sanitize_ai_language, persistence::AppSettingsRepository},
 };
-use nsh_base::{SelectItem, SelectValue, button, dialog};
+use nsh_base::{SelectItem, SelectValue, button};
 use nsh_core::{
     element::{input, set_color_scheme},
     keymap::Keystroke,
@@ -438,7 +438,7 @@ impl Settings {
     }
 
     fn editor(self) -> impl IntoElement {
-        dialog()
+        crate::ui::dialog()
             .label(|| t!("settings.title"))
             .on_cancel(move || {
                 if self.section.get_untracked() != Section::Ssh || !self.ssh.dismiss_inline() {

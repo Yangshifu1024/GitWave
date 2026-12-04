@@ -9,6 +9,7 @@ mod catalog;
 mod changes;
 mod chrome;
 mod commit_actions;
+mod confirmation;
 mod external_tools;
 mod health;
 mod history_search;
