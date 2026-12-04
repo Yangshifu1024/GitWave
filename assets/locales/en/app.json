@@ -11,6 +11,8 @@
     "sidebar": {
       "health": "Health",
       "repositories": "Repositories",
+      "references": "References and resources",
+      "currentRepository": "Current repository",
       "editRepository": "Edit repository",
       "recovery": "Recovery"
     },

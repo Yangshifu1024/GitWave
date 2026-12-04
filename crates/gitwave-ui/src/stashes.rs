@@ -154,19 +154,19 @@ impl Stashes {
         state
     }
 
-    pub fn controls(self, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
-        view()
-            .child(
-                button()
-                    .child(text(|| nsh_core::t!("changes.stash.title")))
-                    .disabled(move || self.busy.get() || self.active.with(Option::is_none))
-                    .on_press(move || self.open()),
-            )
-            .child(dynamic(move || {
-                self.target
-                    .with(Option::is_some)
-                    .then(|| self.editor(on_change.clone()))
-            }))
+    pub(crate) fn button(self) -> impl IntoElement {
+        button()
+            .child(text(|| nsh_core::t!("changes.stash.title")))
+            .disabled(move || self.busy.get() || self.active.with(Option::is_none))
+            .on_press(move || self.open())
+    }
+
+    pub(crate) fn dialog(self, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
+        dynamic(move || {
+            self.target
+                .with(Option::is_some)
+                .then(|| self.editor(on_change.clone()))
+        })
     }
 
     fn editor(self, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
@@ -258,7 +258,9 @@ impl Stashes {
                             let mut message = nsh_core::t!(message, label = stash);
                             if action == StashAction::Drop {
                                 message.push(' ');
-                                message.push_str(&nsh_core::t!("changes.stash.dropConfirmIrreversible"));
+                                message.push_str(&nsh_core::t!(
+                                    "changes.stash.dropConfirmIrreversible"
+                                ));
                             }
                             crate::ui::confirm(
                                 message,

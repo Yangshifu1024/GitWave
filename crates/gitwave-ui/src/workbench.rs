@@ -103,7 +103,10 @@ struct DesktopMenus {
     palette: CommandPalette,
     about: Signal<bool>,
     sync: Sync,
+    stashes: crate::stashes::Stashes,
+    tags: crate::tags::Tags,
     worktrees: crate::worktrees::Worktrees,
+    submodules: crate::submodules::Submodules,
     branch_actions: branches::Branches,
     changes: changes::Changes,
     external: crate::external_tools::ExternalTools,
@@ -1800,7 +1803,10 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
         palette,
         about: signal(false),
         sync,
+        stashes,
+        tags,
         worktrees,
+        submodules,
         branch_actions: branches::Branches::new(branches::BranchInputs {
             context: state.context,
             entries: state.branches,
@@ -1888,12 +1894,8 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
                         .flex_row()
                         .gap_1()
                         .items_center()
-                        .child(worktrees.controls(refresh, move |repo| state.repository_created(repo)))
-                        .child(submodules.controls(refresh))
-                        .child(tags.controls(refresh))
-                        .child(stashes.controls(refresh))
-                        .child(sync.controls(refresh))
-                        .child(settings.controls()),
+                        .child(stashes.button())
+                        .child(sync.controls(refresh)),
                 ),
         )
         .child(state.layout.panes(
@@ -1903,7 +1905,7 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
                         if show_changes.get() {
                             changes::panel(changes, state.layout, move || state.refresh_history()).into_element()
                         } else {
-                            history(state, commit_actions, move |tip| {
+                            history(state, commit_actions, tags, move |tip| {
                                 state.refresh_history();
                                 if let Some(tip) = tip {
                                     state.select_commit(tip);
@@ -1928,6 +1930,13 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
         .child(menus.health.dialog())
         .child(menus.ai_settings.dialog())
         .child(menus.pr.dialog())
+        .child(settings.dialog())
+        .child(stashes.dialog(refresh))
+        .child(tags.dialog(refresh))
+        .child(worktrees.dialog(refresh, move |repo| state.repository_created(repo)))
+        .child(submodules.dialog(refresh))
+        .child(menus.hooks.dialogs())
+        .child(menus.lfs.dialogs(move || changes.refresh(state.active_repository.get_untracked(), true)))
         .child(menus.branch_actions.dialog(refresh))
         .child(crate::about::dialog_content(menus.about, state.status))
         .child(crate::quit_guard::guard(
@@ -2199,6 +2208,24 @@ fn sidebar(
     let lfs = menus.lfs;
     let repo_tools_unavailable =
         move || state.git_busy.get() || state.active_repository.with(Option::is_none);
+    let repositories = computed(move || {
+        state.workspaces.with(|workspaces| {
+            let active = state.active_workspace.get();
+            workspaces
+                .iter()
+                .find(|workspace| Some(workspace.id.as_str()) == active.as_deref())
+                .into_iter()
+                .flat_map(|workspace| &workspace.repos)
+                .map(|repo| {
+                    let mut label = repository_name(repo);
+                    if repo.status == RepoStatus::Missing {
+                        label.push_str(" (Missing)");
+                    }
+                    TreeItem::new(repo.id.clone(), label)
+                })
+                .collect::<Vec<_>>()
+        })
+    });
     view()
         .flex_1()
         .gap_2()
@@ -2264,24 +2291,7 @@ fn sidebar(
             tree()
                 .accessibility_label(|| Some(nsh_core::t!("app.sidebar.repositories").into()))
                 .render_item(move |entry: &TreeEntry| repository_row(state, entry))
-                .items(move || {
-                    state.workspaces.with(|workspaces| {
-                        let active = state.active_workspace.get();
-                        workspaces
-                            .iter()
-                            .find(|workspace| Some(workspace.id.as_str()) == active.as_deref())
-                            .into_iter()
-                            .flat_map(|workspace| &workspace.repos)
-                            .map(|repo| {
-                                let mut label = repository_name(repo);
-                                if repo.status == RepoStatus::Missing {
-                                    label.push_str(" (Missing)");
-                                }
-                                TreeItem::new(repo.id.clone(), label)
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                })
+                .items(repositories)
                 .selected(move || {
                     SelectValue::from(state.active_repository.with(|repo| {
                         repo.as_ref()
@@ -2289,8 +2299,10 @@ fn sidebar(
                     }))
                 })
                 .on_selected_change(move |id: &SharedString| state.select_repository(id.as_ref()))
-                .flex_1(),
+                .h(move || px((repositories.with(Vec::len) as f32 * 22.0).min(122.0)))
+                .flex_none(),
         )
+        .child(text(|| t!("app.sidebar.currentRepository")))
         .child(
             view()
                 .flex_row()
@@ -2322,10 +2334,29 @@ fn sidebar(
                 .get()
                 .map(|repo| repository_editor(state, repo))
         }))
+        .child(text(|| t!("app.sidebar.references")))
+        .child(branches::panel(
+            menus.branch_actions,
+            move |sha| {
+                show_changes.set(false);
+                state.select_commit(sha);
+            },
+            move || {
+                let repository = state.active_repository.get_untracked();
+                state.refresh_history();
+                changes.refresh(repository, true);
+            },
+            menus.sync,
+        ))
         .child(
             view()
                 .flex_row()
+                .flex_wrap()
                 .gap_2()
+                .child(menus.stashes.button())
+                .child(menus.tags.button())
+                .child(menus.worktrees.button())
+                .child(menus.submodules.button())
                 .child(remotes.controls(move || state.refresh_history()))
                 .child(
                     menu()
@@ -2350,8 +2381,6 @@ fn sidebar(
                                 .child(text(|| t!("app.sidebar.health"))),
                         ),
                 )
-                .child(hooks.dialogs())
-                .child(lfs.dialogs(move || changes.refresh(state.active_repository.get_untracked(), true)))
                 .child(reflog.controls(
                     move |commit| {
                         show_changes.set(false);
@@ -2366,28 +2395,17 @@ fn sidebar(
                     },
                 )),
         )
-        .child(branches::panel(
-            menus.branch_actions,
-            move |sha| {
-                show_changes.set(false);
-                state.select_commit(sha);
-            },
-            move || {
-                let repository = state.active_repository.get_untracked();
-                state.refresh_history();
-                changes.refresh(repository, true);
-            },
-            menus.sync,
-        ))
 }
 
 fn history(
     state: Workbench,
     commit_actions: crate::commit_actions::CommitActions,
+    tags: crate::tags::Tags,
     finished: impl Fn(Option<String>) + Copy + 'static,
 ) -> impl IntoElement {
     let list_ref = element_ref();
     let visible_rows = signal(8_usize);
+    let list_width = signal(0.0_f32);
     let keys = KeyCapture::keys(
         ["up", "down", "pageup", "pagedown", "home", "end"]
             .into_iter()
@@ -2423,6 +2441,11 @@ fn history(
     let list = virtual_list(
         move || state.commits.with(Vec::len),
         move |row| {
+            let commit = computed(move || {
+                state
+                    .commits
+                    .with(|commits| commits.get(row.index()).cloned())
+            });
             button()
                 .w_full()
                 .h(px(history_view::HISTORY_ROW_HEIGHT))
@@ -2460,21 +2483,7 @@ fn history(
                     .h(px(history_view::HISTORY_ROW_HEIGHT))
                     .flex_none(),
                 )
-                .child(text(move || {
-                    state.commits.with(|commits| {
-                        commits
-                            .get(row.index())
-                            .map(|commit| {
-                                format!(
-                                    "{}   {}   {}",
-                                    short_sha(&commit.sha),
-                                    commit.message_summary,
-                                    commit.author
-                                )
-                            })
-                            .unwrap_or_default()
-                    })
-                }))
+                .child(history_view::commit_columns(commit, list_width))
                 .on_press(move || {
                     if let Some(sha) = state.commits.with_untracked(|commits| {
                         commits.get(row.index()).map(|commit| commit.sha.clone())
@@ -2492,6 +2501,7 @@ fn history(
     .on_viewable_items_change(move |rows: &ViewableItems| {
         visible_rows.set(rows.indices().count().max(1))
     })
+    .on_layout(move |bounds: &Bounds<Points>| list_width.set(bounds.size.width.0))
     .on_key_down(move |event: &KeyEvent| {
         let selected = state.selected_commit.get_untracked();
         let selection = state.commits.with_untracked(|commits| {
@@ -2557,7 +2567,7 @@ fn history(
                                 .on_press(move || state.load_more())
                         })
                     })),
-                inspector(state, commit_actions, finished),
+                inspector(state, commit_actions, tags, finished),
             ),
         )
 }
@@ -2565,6 +2575,7 @@ fn history(
 fn inspector(
     state: Workbench,
     commit_actions: crate::commit_actions::CommitActions,
+    tags: crate::tags::Tags,
     finished: impl Fn(Option<String>) + Copy + 'static,
 ) -> impl IntoElement {
     let blame = crate::blame::Blame::new(state.active_repository, state.selected_file);
@@ -2602,6 +2613,7 @@ fn inspector(
                 .flex_wrap()
                 .gap_3()
                 .child(commit_actions.controls(finished))
+                .child(tags.button())
                 .child(compare.controls()),
         )
         .child(
@@ -2683,8 +2695,4 @@ pub(crate) fn repository_name(repository: &RepoRef) -> String {
             .unwrap_or(&repository.path)
             .to_owned()
     })
-}
-
-fn short_sha(sha: &str) -> &str {
-    sha.get(..7).unwrap_or(sha)
 }

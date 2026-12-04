@@ -8,7 +8,7 @@
 
 - 在现有 `work` 分支上开发。使用 `source /workspace/.gitwave-dev/activate.sh` 加载 Rust 1.100.1、NSH 0.8.0 及 GTK 依赖，再执行 `make check` 或 `nsh run --target linux`。可复用环境配置已保存为待发布的草稿。
 - [迁移计划](./plan.md) 记录了 Linux 原生窗口逐项验收结果。工作区数据保存在独立的 `GitWave-NSH-Preview` 目录。测试使用单独的 XDG 目录及临时 Git 仓库。
-- [.github/workflows/nsh-package-check.yml](../../../.github/workflows/nsh-package-check.yml) 在 Linux x64、Windows x64 和 macOS arm64 上构建两个测试版本。测试通过回环源提供临时密钥签名的更新，核对安装后的程序、更新后的启动和 SQLite 数据。Windows 和 macOS 还需要取得各自 runner 的结果。完成三平台验收和正式发布签名配置后，再切换默认入口。
+- 验证工作流在 Linux x64、Windows x64 和 macOS arm64 上使用临时密钥和回环源，核对了安装、签名更新、更新后的启动及 SQLite 数据。 [验证工作流](../../../.github/workflows/nsh-package-check.yml) · [三平台验收](https://github.com/Yangshifu1024/GitWave/actions/runs/47242771190)
 
 ## 在新 Cloud 环境复测
 
@@ -38,5 +38,5 @@ NSH 预览从根目录的 `nsh.json` 和 `crates/gitwave-ui/src/lib.rs` 启动�
 ## 当前验收状态
 
 - Linux x64 已验证解包启动和回环源签名更新，核对了更新后二进制和 SQLite 数据。功能候选包响应 Changes 快捷键，500 次提交的性能样本中有冷启动超过一秒。
-- Windows x64 和 macOS arm64 各需在原生 runner 上执行安装及更新测试。验证工作流可由 `nsh-package-check/**` 分支的推送触发，也支持手动运行。 [验证工作流](../../../.github/workflows/nsh-package-check.yml)
-- 正式发布需要配置更新源和发布签名。完成三平台验收后，将 NSH 切为默认入口、移除 GPUI 运行及打包入口，并执行核心流程回归。 [验收清单](./plan.md)
+- 三平台安装及更新验收已通过。验证分支的常规 Windows CI 在 Rust 测试阶段失败，后续运行会在 GitHub 注释中显示失败用例。 [Windows CI](https://github.com/Yangshifu1024/GitWave/actions/runs/47244911309)
+- 默认入口切换需回归读取原稳定档案、运行核心交互以及原生包安装和更新。正式发布还需配置更新源和发布签名。 [验收清单](./plan.md)

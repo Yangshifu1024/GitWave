@@ -126,23 +126,23 @@ impl Worktrees {
         state
     }
 
-    pub(crate) fn controls(
+    pub(crate) fn button(self) -> impl IntoElement {
+        button()
+            .child(text(|| nsh_core::t!("repo.worktrees.title")))
+            .disabled(move || self.busy.get() || self.repo.with(Option::is_none))
+            .on_press(move || self.open(false))
+    }
+
+    pub(crate) fn dialog(
         self,
         on_change: impl Fn() + Clone + 'static,
         on_activate: impl Fn(RepoRef) + Copy + 'static,
     ) -> impl IntoElement {
-        view()
-            .child(
-                button()
-                    .child(text(|| nsh_core::t!("repo.worktrees.title")))
-                    .disabled(move || self.busy.get() || self.repo.with(Option::is_none))
-                    .on_press(move || self.open(false)),
-            )
-            .child(dynamic(move || {
-                self.target
-                    .with(Option::is_some)
-                    .then(|| self.editor(on_change.clone(), on_activate))
-            }))
+        dynamic(move || {
+            self.target
+                .with(Option::is_some)
+                .then(|| self.editor(on_change.clone(), on_activate))
+        })
     }
 
     pub(crate) fn open(self, create_only: bool) {

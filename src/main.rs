@@ -30,7 +30,6 @@ mod fonts;
 mod gitignore_editor;
 mod graph;
 mod history;
-mod history_time;
 mod hooks_dialog;
 mod ignore;
 mod image_diff;
@@ -85,6 +84,7 @@ use anyhow::{Context as _, Result};
 use data::Catalog;
 use external_tool_picker::{Kind as ExternalTool, Picker};
 use gitwave_core::domain::workspace::{RenamedWorkspace, RepoRef, RepoStatus, Workspace};
+use gitwave_core::infrastructure::history_time;
 use gpui_kit::{
     component::{ActiveTheme as _, TitleBar, WindowExt, tooltip::Tooltip},
     prelude::*,

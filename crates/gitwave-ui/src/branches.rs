@@ -614,7 +614,6 @@ pub(crate) fn panel(
         state.notice,
     );
     view()
-        .flex_1()
         .min_h(px(0.0))
         .child(
             view()
@@ -639,7 +638,10 @@ pub(crate) fn panel(
                 .selected(move || SelectValue::from(state.selected.get()))
                 .on_selected_change(move |id: &SharedString| state.locate(id, &locate))
                 .on_action(move |id: &SharedString| state.locate(id, &on_locate))
-                .flex_1(),
+                .h(move || {
+                    px(state.entries.with(|entries| (entries.len() + 2).min(10)) as f32 * 22.0)
+                })
+                .flex_shrink(1.0),
         )
         .child(
             view()

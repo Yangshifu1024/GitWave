@@ -3,7 +3,7 @@ use std::fmt::Write;
 use gitwave_core::domain::diff::{DiffLineKind, FileDiff};
 use gitwave_core::domain::history::{CommitSummary, FileSummary};
 use gitwave_core::domain::history_graph::RowArt;
-use gitwave_core::infrastructure::git::diff_preview::DiffPreview;
+use gitwave_core::infrastructure::{git::diff_preview::DiffPreview, history_time};
 use nsh_base::{DiffInline, DiffLayout, DiffViewElement, TreeItem, diff_view};
 use nsh_core::SvgPaint;
 use nsh_core::prelude::*;
@@ -121,6 +121,95 @@ pub(crate) fn diff_panel(
 pub(crate) const HISTORY_ROW_HEIGHT: f32 = 28.0;
 const MID_ROW: f32 = HISTORY_ROW_HEIGHT / 2.0;
 const NODE_RADIUS: f32 = 3.2;
+
+pub(crate) fn commit_columns(
+    commit: Memo<Option<CommitSummary>>,
+    width: Signal<f32>,
+) -> impl IntoElement {
+    view()
+        .flex_row()
+        .flex_1()
+        .min_w(px(0.0))
+        .items_center()
+        .gap_2()
+        .child(
+            text(move || {
+                commit.with(|commit| {
+                    commit
+                        .as_ref()
+                        .map(|commit| commit.message_summary.clone())
+                        .unwrap_or_default()
+                })
+            })
+            .flex_1()
+            .min_w(px(0.0))
+            .truncate(),
+        )
+        .child(dynamic(move || {
+            commit.with(|commit| {
+                let commit = commit.as_ref()?;
+                (!commit.refs.is_empty()).then(|| {
+                    let labels = commit
+                        .refs
+                        .iter()
+                        .map(|reference| reference.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    text(labels).max_w(px(136.0)).truncate()
+                })
+            })
+        }))
+        .child(dynamic(move || {
+            (width.get() >= 512.0).then(|| {
+                text(move || {
+                    commit.with(|commit| {
+                        commit
+                            .as_ref()
+                            .map(|commit| commit.sha.get(..7).unwrap_or(&commit.sha).to_owned())
+                            .unwrap_or_default()
+                    })
+                })
+                .w(px(62.0))
+                .flex_none()
+            })
+        }))
+        .child(dynamic(move || {
+            (width.get() >= 672.0).then(|| {
+                view()
+                    .flex_row()
+                    .flex_none()
+                    .gap_2()
+                    .child(
+                        text(move || {
+                            commit.with(|commit| {
+                                commit
+                                    .as_ref()
+                                    .map(|commit| commit.author.clone())
+                                    .unwrap_or_default()
+                            })
+                        })
+                        .w(px(112.0))
+                        .truncate(),
+                    )
+                    .child(
+                        text(move || {
+                            commit.with(|commit| {
+                                commit.as_ref().map_or_else(String::new, |commit| {
+                                    history_time::label(
+                                        commit.time,
+                                        chrono::Local::now().timestamp(),
+                                        nsh_core::element::locale().language() == "zh",
+                                    )
+                                })
+                            })
+                        })
+                        .tabular_nums()
+                        .w(px(88.0))
+                        .truncate(),
+                    )
+            })
+        }))
+}
 
 pub(crate) fn graph_width(commits: &[CommitSummary]) -> f32 {
     commits

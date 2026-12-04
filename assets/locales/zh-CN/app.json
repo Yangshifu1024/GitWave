@@ -10,6 +10,8 @@
     },
     "sidebar": {
       "repositories": "仓库列表",
+      "references": "引用和资源",
+      "currentRepository": "当前仓库",
       "editRepository": "编辑仓库",
       "health": "健康",
       "recovery": "恢复"

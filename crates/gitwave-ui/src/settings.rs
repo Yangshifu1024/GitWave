@@ -298,23 +298,8 @@ impl Settings {
         settings
     }
 
-    pub(crate) fn controls(self) -> impl IntoElement {
-        view()
-            .flex_row()
-            .gap_1()
-            .child(
-                button()
-                    .child(text(|| t!("settings.title")))
-                    .disabled(move || self.context.with(Option::is_none))
-                    .on_press(move || self.open()),
-            )
-            .child(
-                button()
-                    .child(text(|| t!("menu.file.checkUpdates.label")))
-                    .disabled(self.checking_updates)
-                    .on_press(move || self.check_for_updates()),
-            )
-            .child(dynamic(move || self.open.get().then(|| self.editor())))
+    pub(crate) fn dialog(self) -> impl IntoElement {
+        dynamic(move || self.open.get().then(|| self.editor()))
     }
 
     pub(crate) fn check_for_updates(self) {

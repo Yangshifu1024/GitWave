@@ -116,19 +116,19 @@ impl Submodules {
         state
     }
 
-    pub(crate) fn controls(self, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
-        view()
-            .child(
-                button()
-                    .child(text(|| nsh_core::t!("submodules.title")))
-                    .disabled(move || self.busy.get() || self.repo.with(Option::is_none))
-                    .on_press(move || self.open()),
-            )
-            .child(dynamic(move || {
-                self.target
-                    .with(Option::is_some)
-                    .then(|| self.editor(on_change.clone()))
-            }))
+    pub(crate) fn button(self) -> impl IntoElement {
+        button()
+            .child(text(|| nsh_core::t!("submodules.title")))
+            .disabled(move || self.busy.get() || self.repo.with(Option::is_none))
+            .on_press(move || self.open())
+    }
+
+    pub(crate) fn dialog(self, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
+        dynamic(move || {
+            self.target
+                .with(Option::is_some)
+                .then(|| self.editor(on_change.clone()))
+        })
     }
 
     fn open(self) {

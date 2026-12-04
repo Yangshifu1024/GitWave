@@ -83,7 +83,7 @@
   - [x] 补齐仓库健康及 AI 工作台操作。
 - [ ] 接入三平台打包与整应用更新，验证安装、启动及更新。
   - [x] Linux x64 归档打包、解包启动及签名更新机制验证。
-  - [ ] Windows x64 和 macOS arm64 原生打包、安装及更新验证。验证工作流通过了 actionlint，使用 Windows 安装程序及 macOS 应用包，在回环源上测试签名更新、退出替换和再次启动。仍需在对应 runner 执行。
+  - [x] Windows x64 和 macOS arm64 原生打包、安装及更新。提交 `f1c6822` 的三个 runner 均通过回环源签名更新、退出替换、再次启动和 SQLite 数据保留检查。 [三平台验收](https://github.com/Yangshifu1024/GitWave/actions/runs/47242771190)
   - [ ] 配置正式更新源及发布签名。
 - [ ] 将 NSH 切为默认入口，移除 GPUI 打包及运行工具，完成核心流程回归。
 

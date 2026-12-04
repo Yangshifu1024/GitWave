@@ -11,7 +11,7 @@ pub fn absolute_timestamp(timestamp: i64) -> Option<String> {
     Some(format_timestamp(&local))
 }
 
-pub(crate) fn format_timestamp(timestamp: &DateTime<Local>) -> String {
+pub fn format_timestamp(timestamp: &DateTime<Local>) -> String {
     timestamp.format("%Y-%m-%d %H:%M:%S").to_string()
 }
 
