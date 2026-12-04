@@ -8,14 +8,7 @@ use serde::Serialize;
 
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
-
-fn map_git_err(e: git2::Error) -> AppError {
-    AppError::unknown_with(
-        codes::git::GIT_ERROR,
-        format!("git: {e}"),
-        &[("error", e.to_string())],
-    )
-}
+use crate::infrastructure::git::git2_adapter::map_git_err;
 
 /// One reflog entry. Lists come back newest-first.
 #[derive(Debug, Clone, Serialize)]

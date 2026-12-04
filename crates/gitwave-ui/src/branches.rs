@@ -18,8 +18,7 @@ use gitwave_core::domain::{
 use gitwave_core::infrastructure::git::{git2_adapter, rebase::RebaseKind};
 use gitwave_core::infrastructure::history_time;
 use nsh_base::{
-    SelectItem, SelectValue, Tree, TreeApi, TreeEntry, TreeItem, context_menu, menu_item,
-    menu_separator, tree,
+    SelectItem, SelectValue, Tree, TreeApi, TreeEntry, TreeItem, menu_item, menu_separator, tree,
 };
 use nsh_core::{prelude::*, t};
 
@@ -849,16 +848,7 @@ pub(crate) fn panel(
                 .child(
                     crate::chrome::resource_button()
                         .flex_1()
-                        .child(dynamic(move || {
-                            crate::chrome::icon(
-                                if open.get() {
-                                    crate::chrome::glyph::CHEVRON
-                                } else {
-                                    crate::chrome::glyph::CHEVRON_RIGHT
-                                },
-                                11.0,
-                            )
-                        }))
+                        .child(crate::chrome::disclosure_icon(move || open.get(), 11.0))
                         .child(text(|| t!("branches.title")))
                         .on_press(move || open.update(|open| *open = !*open)),
                 )
@@ -924,14 +914,10 @@ fn branch_row(
         return view()
             .app_class("h-full flex-row items-center gap-1 text-[10px] text-muted-foreground")
             .pl(px(indent))
-            .child(dynamic(move || {
-                let glyph = if expanded.with(|groups| groups.contains(&id)) {
-                    crate::chrome::glyph::CHEVRON
-                } else {
-                    crate::chrome::glyph::CHEVRON_RIGHT
-                };
-                crate::chrome::icon(glyph, 11.0)
-            }))
+            .child(crate::chrome::disclosure_icon(
+                move || expanded.with(|groups| groups.contains(&id)),
+                11.0,
+            ))
             .child(text(entry.label.clone()).app_class("font-semibold"))
             .into_element();
     }
@@ -964,23 +950,20 @@ fn branch_row(
             .gap_1()
             .pl(px(indent))
             .pr_2()
-            .tooltip(
-                text(move || {
-                    branch.with(|item| match item {
-                        Some(branch) if branch.upstream.is_some() => format!(
-                            "{} → {}",
-                            branch.name,
-                            branch.upstream.as_deref().unwrap_or_default()
-                        ),
-                        Some(branch) if !branch.last_commit_sha.is_empty() => {
-                            format!("{} · {}", branch.name, branch.last_commit_sha)
-                        }
-                        Some(branch) => branch.name.clone(),
-                        None => String::new(),
-                    })
+            .tooltip(crate::chrome::tooltip_label(move || {
+                branch.with(|item| match item {
+                    Some(branch) if branch.upstream.is_some() => format!(
+                        "{} → {}",
+                        branch.name,
+                        branch.upstream.as_deref().unwrap_or_default()
+                    ),
+                    Some(branch) if !branch.last_commit_sha.is_empty() => {
+                        format!("{} · {}", branch.name, branch.last_commit_sha)
+                    }
+                    Some(branch) => branch.name.clone(),
+                    None => String::new(),
                 })
-                .app_class("rounded-md border border-border bg-popover px-2 py-1"),
-            )
+            }))
             // Own pointer presses so Tree::Action remains the keyboard default.
             .on_press(move |event: &PressEvent| {
                 state.locate(&target, &on_locate);
@@ -1070,7 +1053,7 @@ fn branch_row(
     let open_id = entry.id.clone();
     let closed_id = entry.id.clone();
     let change = on_change.clone();
-    let menu = context_menu()
+    let menu = crate::chrome::row_context_menu()
         .w_full()
         .min_w(px(0.0))
         .open(move || Some(menu_target.with(|target| target.as_ref() == Some(&open_id))))
@@ -1090,9 +1073,6 @@ fn branch_row(
             }
         })
         .trigger(trigger)
-        .popup_class(
-            "rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md",
-        )
         .child(menu_action(
             "branches.menu.checkout",
             true,

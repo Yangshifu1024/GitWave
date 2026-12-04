@@ -88,81 +88,69 @@ impl OperationLog {
             )
             .child(dynamic(move || {
                 self.open.get().then(|| {
-                    crate::ui::dialog()
-                        .label(|| t!("status.log.title"))
-                        .on_cancel(move || self.open.set(false))
-                        .child(crate::ui::dialog_body(
-                            view()
-                                .p_4()
-                                .gap_3()
-                                .child(crate::ui::dialog_heading(
-                                    || t!("status.log.title"),
-                                    move || self.open.set(false),
-                                ))
-                                .child(dynamic(move || {
-                                    self.entries
-                                        .with(VecDeque::is_empty)
-                                        .then(|| text(|| t!("status.log.empty")))
-                                }))
-                                .child(
-                                    virtual_list(
-                                        move || self.entries.with(VecDeque::len),
-                                        move |row| {
-                                            view()
-                                                .flex_row()
-                                                .gap_3()
-                                                .py_1()
-                                                .child(text(move || {
+                    crate::ui::titled_dialog(
+                        || t!("status.log.title"),
+                        move || self.open.set(false),
+                        650.0,
+                        |body| {
+                            body.child(dynamic(move || {
+                                self.entries
+                                    .with(VecDeque::is_empty)
+                                    .then(|| text(|| t!("status.log.empty")))
+                            }))
+                            .child(
+                                virtual_list(
+                                    move || self.entries.with(VecDeque::len),
+                                    move |row| {
+                                        view()
+                                            .flex_row()
+                                            .gap_3()
+                                            .py_1()
+                                            .child(text(move || {
+                                                self.entries.with(|entries| {
+                                                    entries
+                                                        .get(row.index())
+                                                        .map(|entry| entry.time.clone())
+                                                        .unwrap_or_default()
+                                                })
+                                            }))
+                                            .child(
+                                                text(move || {
                                                     self.entries.with(|entries| {
                                                         entries
                                                             .get(row.index())
-                                                            .map(|entry| entry.time.clone())
+                                                            .map(|entry| entry.repository.clone())
                                                             .unwrap_or_default()
                                                     })
-                                                }))
-                                                .child(
-                                                    text(move || {
-                                                        self.entries.with(|entries| {
-                                                            entries
-                                                                .get(row.index())
-                                                                .map(|entry| {
-                                                                    entry.repository.clone()
-                                                                })
-                                                                .unwrap_or_default()
-                                                        })
-                                                    })
-                                                    .flex_1(),
-                                                )
-                                                .child(text(move || {
-                                                    self.entries.with(|entries| {
-                                                        entries
-                                                            .get(row.index())
-                                                            .map(|entry| t!(entry.operation))
-                                                            .unwrap_or_default()
-                                                    })
-                                                }))
-                                                .child(text(move || {
-                                                    self.entries.with(|entries| {
-                                                        entries
-                                                            .get(row.index())
-                                                            .map(|entry| t!(entry.state.key()))
-                                                            .unwrap_or_default()
-                                                    })
-                                                }))
-                                        },
-                                    )
-                                    .estimated_item_size(px(28.0))
-                                    .h(move || {
-                                        px(self.entries.with(VecDeque::len).min(15) as f32 * 28.0)
-                                    }),
+                                                })
+                                                .flex_1(),
+                                            )
+                                            .child(text(move || {
+                                                self.entries.with(|entries| {
+                                                    entries
+                                                        .get(row.index())
+                                                        .map(|entry| t!(entry.operation))
+                                                        .unwrap_or_default()
+                                                })
+                                            }))
+                                            .child(text(move || {
+                                                self.entries.with(|entries| {
+                                                    entries
+                                                        .get(row.index())
+                                                        .map(|entry| t!(entry.state.key()))
+                                                        .unwrap_or_default()
+                                                })
+                                            }))
+                                    },
                                 )
-                                .child(
-                                    crate::ui::dialog_secondary()
-                                        .child(text(|| t!("common.close")))
-                                        .on_press(move || self.open.set(false)),
-                                ),
-                            650.0,
-                        ))
+                                .estimated_item_size(px(28.0))
+                                .h(move || {
+                                    px(self.entries.with(VecDeque::len).min(15) as f32 * 28.0)
+                                }),
+                            )
+                            .child(crate::ui::dialog_close().on_press(move || self.open.set(false)))
+                        },
+                    )
                 })
             }))
     }

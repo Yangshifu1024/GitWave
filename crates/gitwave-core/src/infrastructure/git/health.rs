@@ -7,18 +7,10 @@ use std::fs;
 use git2::{Repository, Time};
 use serde::Serialize;
 
-use crate::domain::error::{AppError, Result};
-use crate::domain::error_codes as codes;
+use crate::domain::error::Result;
+use crate::infrastructure::git::git2_adapter::map_git_err;
 
 use super::branch::utf8_branch_name;
-
-fn map_git_err(e: git2::Error) -> AppError {
-    AppError::unknown_with(
-        codes::git::GIT_ERROR,
-        format!("git: {e}"),
-        &[("error", e.to_string())],
-    )
-}
 
 const LARGE_FILE_BYTES: u64 = 1024 * 1024;
 

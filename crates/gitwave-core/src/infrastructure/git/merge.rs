@@ -4,7 +4,7 @@ use git2::{Oid, Repository};
 
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
-use crate::infrastructure::git::git2_adapter::commit_signature;
+use crate::infrastructure::git::git2_adapter::{commit_signature, map_git_err};
 use crate::infrastructure::git::worktree_guard::ensure_clean;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -339,14 +339,6 @@ pub(crate) fn start_three_way(
     opts.find_renames(true);
     repo.merge(&[&annotated], Some(&mut opts), Some(checkout))
         .map_err(map_git_err)
-}
-
-fn map_git_err(e: git2::Error) -> AppError {
-    AppError::unknown_with(
-        codes::git::GIT_ERROR,
-        format!("git: {e}"),
-        &[("error", e.to_string())],
-    )
 }
 
 #[cfg(test)]

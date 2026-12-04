@@ -11,17 +11,9 @@ use git2::{
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
 use crate::domain::working_copy::{FileChange, FileStatusKind, WorkingCopy};
-use crate::infrastructure::git::git2_adapter::commit_signature;
+use crate::infrastructure::git::git2_adapter::{commit_signature, map_git_err};
 use crate::infrastructure::git::history::ahead_behind;
 use crate::infrastructure::git::worktree_guard::{ensure_path_in_workdir, reject_escaping_syntax};
-
-fn map_git_err(e: git2::Error) -> AppError {
-    AppError::unknown_with(
-        codes::git::GIT_ERROR,
-        format!("git: {e}"),
-        &[("error", e.to_string())],
-    )
-}
 
 /// Build a `WorkingCopy` snapshot for `repo_id`.
 pub fn status(repo: &Repository, repo_id: &str) -> Result<WorkingCopy> {

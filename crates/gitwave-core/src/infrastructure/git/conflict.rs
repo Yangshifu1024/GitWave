@@ -12,16 +12,9 @@ use same_file::Handle;
 
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
+use crate::infrastructure::git::git2_adapter::map_git_err;
 use crate::infrastructure::git::worktree_guard::{ensure_path_in_workdir, GitFileLock};
 use crate::infrastructure::process::hidden_command;
-
-fn map_git_err(e: git2::Error) -> AppError {
-    AppError::unknown_with(
-        codes::git::GIT_ERROR,
-        format!("git: {e}"),
-        &[("error", e.to_string())],
-    )
-}
 
 fn filesystem_error(error: io::Error) -> AppError {
     AppError::unknown_with(
@@ -419,7 +412,7 @@ pub fn is_merge_in_progress(repo: &Repository) -> bool {
 mod tests {
     use super::*;
     use crate::infrastructure::git::merge::merge_branch;
-    use crate::infrastructure::git::test_helpers::build_linear_repo;
+    use crate::infrastructure::git::test_helpers::{build_linear_repo, diverge_on_file0};
     use git2::Signature;
     use std::fs;
 
@@ -437,45 +430,12 @@ mod tests {
     fn conflict_list_resolve_and_abort() {
         let (path, repo) = build_linear_repo(2);
         let sig = Signature::now("Test", "test@local").unwrap();
-        let base = repo.head().unwrap().peel_to_commit().unwrap().id();
-
-        // Branch feature from base.
-        {
-            let c = repo.find_commit(base).unwrap();
-            repo.branch("feature", &c, true).unwrap();
-        }
-        repo.set_head("refs/heads/feature").unwrap();
-        repo.checkout_head(Some(git2::build::CheckoutBuilder::default().force()))
-            .unwrap();
-        fs::write(repo.workdir().unwrap().join("file0.txt"), "feature\n").unwrap();
-        #[cfg(unix)]
-        executable(&repo.workdir().unwrap().join("file0.txt"));
-        {
-            let mut index = repo.index().unwrap();
-            index.add_path(std::path::Path::new("file0.txt")).unwrap();
-            let tree = index.write_tree().unwrap();
-            let tree = repo.find_tree(tree).unwrap();
-            let parent = repo.find_commit(base).unwrap();
-            repo.commit(Some("HEAD"), &sig, &sig, "feature edit", &tree, &[&parent])
-                .unwrap();
-        }
-
-        // Diverging edit on main.
-        repo.set_head("refs/heads/main").unwrap();
-        repo.checkout_head(Some(git2::build::CheckoutBuilder::default().force()))
-            .unwrap();
-        fs::write(repo.workdir().unwrap().join("file0.txt"), "main\n").unwrap();
-        #[cfg(unix)]
-        executable(&repo.workdir().unwrap().join("file0.txt"));
-        {
-            let mut index = repo.index().unwrap();
-            index.add_path(std::path::Path::new("file0.txt")).unwrap();
-            let tree = index.write_tree().unwrap();
-            let tree = repo.find_tree(tree).unwrap();
-            let parent = repo.find_commit(base).unwrap();
-            repo.commit(Some("HEAD"), &sig, &sig, "main edit", &tree, &[&parent])
-                .unwrap();
-        }
+        diverge_on_file0(&repo, &sig, true, |file| {
+            #[cfg(unix)]
+            executable(file);
+            #[cfg(not(unix))]
+            let _ = file;
+        });
 
         let res = merge_branch(&repo, "feature", false).unwrap();
         assert_eq!(

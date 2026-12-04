@@ -2,12 +2,12 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use crate::domain::app_settings::{ProxyMode, ProxySettings};
 use crate::domain::blame::BlameLine;
 use crate::domain::branch::{BranchInfo, CheckoutRemoteOutcome};
-use crate::domain::diff::{DiffLineKind, FileDiff, ImageContent};
+use crate::domain::diff::{DiffLineKind, FileDiff};
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
 use crate::domain::history::{CommitDetails, CommitSummary, PrCommit};
@@ -130,8 +130,7 @@ use ai_preview::AiTask;
 
 // ─── AppContext ──────────────────────────────────────────────────────────────
 
-/// Application context — bundles infrastructure adapters and exposes use
-/// cases. Held by Tauri as managed state.
+/// Infrastructure and shared state used by application use cases.
 #[derive(Clone)]
 pub struct AppContext {
     pub workspaces: Arc<Mutex<SqliteWorkspaceRepo>>,
@@ -165,7 +164,6 @@ impl AppContext {
 
     /// Open a Repository for the given repo path (no caching — git2::Repository
     /// is !Sync so can't be stored in shared state).
-    #[allow(dead_code)]
     pub fn open_repo(&self, repo_path: &str) -> Result<git2::Repository> {
         open_sha1(repo_path).map_err(|e| {
             AppError::unknown_with(
@@ -174,6 +172,12 @@ impl AppContext {
                 &[("error", e.to_string())],
             )
         })
+    }
+
+    fn workspace_repo(&self) -> MutexGuard<'_, SqliteWorkspaceRepo> {
+        self.workspaces
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 
@@ -224,18 +228,12 @@ pub fn create_workspace(ctx: &AppContext, name: String) -> Result<Workspace> {
         created_at: now,
         updated_at: now,
     };
-    ctx.workspaces
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .create(&ws)?;
+    ctx.workspace_repo().create(&ws)?;
     Ok(ws)
 }
 
 pub fn list_workspaces(ctx: &AppContext) -> Result<Vec<WorkspaceSummary>> {
-    ctx.workspaces
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .list_summaries()
+    ctx.workspace_repo().list_summaries()
 }
 
 pub fn rename_workspace(
@@ -250,11 +248,7 @@ pub fn rename_workspace(
             "workspace name cannot be empty",
         ));
     }
-    let updated_at = ctx
-        .workspaces
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .rename(&id, trimmed)?;
+    let updated_at = ctx.workspace_repo().rename(&id, trimmed)?;
     Ok(RenamedWorkspace {
         id,
         name: trimmed.to_owned(),
@@ -263,24 +257,17 @@ pub fn rename_workspace(
 }
 
 pub fn delete_workspace(ctx: &AppContext, id: String) -> Result<()> {
-    ctx.workspaces
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .delete(&id)
+    ctx.workspace_repo().delete(&id)
 }
 
 pub fn get_workspace(ctx: &AppContext, id: String) -> Result<Workspace> {
-    ctx.workspaces
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(&id)?
-        .ok_or_else(|| {
-            AppError::protocol_with(
-                codes::usecases::WORKSPACE_NOT_FOUND,
-                format!("workspace not found: {id}"),
-                &[("id", id.clone())],
-            )
-        })
+    ctx.workspace_repo().get(&id)?.ok_or_else(|| {
+        AppError::protocol_with(
+            codes::usecases::WORKSPACE_NOT_FOUND,
+            format!("workspace not found: {id}"),
+            &[("id", id.clone())],
+        )
+    })
 }
 
 pub fn update_workspace_settings(
@@ -317,10 +304,7 @@ pub fn update_workspace_settings(
             *template = None;
         }
     }
-    ctx.workspaces
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .update_settings(&id, &settings)
+    ctx.workspace_repo().update_settings(&id, &settings)
 }
 
 // ─── Proxy settings (F013) ───────────────────────────────────────────────────
@@ -400,9 +384,7 @@ pub fn set_active_repo(
     workspace_id: String,
     repo_id: Option<String>,
 ) -> Result<()> {
-    ctx.workspaces
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    ctx.workspace_repo()
         .set_active_repo(&workspace_id, repo_id.as_deref())
 }
 
@@ -412,9 +394,7 @@ pub fn set_repo_ai_offline(
     repo_id: &str,
     offline: bool,
 ) -> Result<()> {
-    ctx.workspaces
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    ctx.workspace_repo()
         .set_repo_offline(workspace_id, repo_id, offline)
 }
 
@@ -423,22 +403,7 @@ pub fn set_repo_ai_offline(
 pub fn init_repo(ctx: &AppContext, workspace_id: String, path: String) -> Result<RepoRef> {
     let p = PathBuf::from(&path);
     crate::infrastructure::git::repo_adapter::init(&p)?;
-
-    let repo = RepoRef {
-        id: new_repo_id(),
-        workspace_id,
-        path,
-        nickname: None,
-        settings_override: None,
-        status: RepoStatus::Active,
-        missing_since: None,
-        added_at: now_unix(),
-    };
-    ctx.workspaces
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .add_repo(&repo)?;
-    Ok(repo)
+    register_repository(ctx, workspace_id, path)
 }
 
 pub fn clone_repo(
@@ -483,7 +448,7 @@ pub fn clone_repo(
         cancel,
         auth.as_ref(),
     )?;
-    register_cloned_repo(ctx, workspace_id, dest_path)
+    register_repository(ctx, workspace_id, dest_path)
 }
 
 /// Capture the destination once after the user submits a staged clone.
@@ -521,7 +486,7 @@ pub fn clone_repo_staged(
         storage.clone(),
     )
     .and_then(|retained_previous| {
-        let repo = register_cloned_repo(ctx, workspace_id, destination.requested().to_owned())
+        let repo = register_repository(ctx, workspace_id, destination.requested().to_owned())
             .map_err(|error| match &retained_previous {
                 Some(path) => AppError::protocol_with(
                     codes::usecases::CLONE_CATALOG_FAILED_WITH_PREVIOUS,
@@ -541,32 +506,7 @@ pub fn clone_repo_staged(
     (result, storage.take())
 }
 
-fn register_cloned_repo(
-    ctx: &AppContext,
-    workspace_id: String,
-    dest_path: String,
-) -> Result<RepoRef> {
-    let repo = RepoRef {
-        id: new_repo_id(),
-        workspace_id,
-        path: dest_path,
-        nickname: None,
-        settings_override: None,
-        status: RepoStatus::Active,
-        missing_since: None,
-        added_at: now_unix(),
-    };
-    ctx.workspaces
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .add_repo(&repo)?;
-    Ok(repo)
-}
-
-pub fn add_local_repo(ctx: &AppContext, workspace_id: String, path: String) -> Result<RepoRef> {
-    let p = PathBuf::from(&path);
-    let _repo = crate::infrastructure::git::git2_adapter::open_local(&p)?;
-
+fn register_repository(ctx: &AppContext, workspace_id: String, path: String) -> Result<RepoRef> {
     let repo = RepoRef {
         id: new_repo_id(),
         workspace_id,
@@ -577,11 +517,14 @@ pub fn add_local_repo(ctx: &AppContext, workspace_id: String, path: String) -> R
         missing_since: None,
         added_at: now_unix(),
     };
-    ctx.workspaces
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .add_repo(&repo)?;
+    ctx.workspace_repo().add_repo(&repo)?;
     Ok(repo)
+}
+
+pub fn add_local_repo(ctx: &AppContext, workspace_id: String, path: String) -> Result<RepoRef> {
+    let p = PathBuf::from(&path);
+    let _repo = crate::infrastructure::git::git2_adapter::open_local(&p)?;
+    register_repository(ctx, workspace_id, path)
 }
 
 /// Canonical form used for batch-add duplicate detection: the resolved path
@@ -606,9 +549,7 @@ pub fn add_local_repos(
     paths: Vec<String>,
 ) -> Result<AddReposSummary> {
     let mut seen: HashSet<String> = ctx
-        .workspaces
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .workspace_repo()
         .list_repos(workspace_id)?
         .iter()
         .map(|r| normalize_repo_path(&r.path))
@@ -637,12 +578,7 @@ pub fn add_local_repos(
             missing_since: None,
             added_at: now_unix(),
         };
-        match ctx
-            .workspaces
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .add_repo(&repo)
-        {
+        match ctx.workspace_repo().add_repo(&repo) {
             Ok(()) => {
                 seen.insert(normalized);
                 summary.added.push(repo);
@@ -657,10 +593,7 @@ pub fn add_local_repos(
 }
 
 pub fn remove_repo(ctx: &AppContext, workspace_id: String, repo_id: String) -> Result<()> {
-    ctx.workspaces
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .remove_repo(&workspace_id, &repo_id)
+    ctx.workspace_repo().remove_repo(&workspace_id, &repo_id)
 }
 
 pub fn relink_repo(
@@ -671,9 +604,7 @@ pub fn relink_repo(
 ) -> Result<()> {
     let p = PathBuf::from(&new_path);
     let _repo = crate::infrastructure::git::git2_adapter::open_local(&p)?;
-    ctx.workspaces
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    ctx.workspace_repo()
         .relink_repo(&workspace_id, &repo_id, &new_path)
 }
 
@@ -681,44 +612,30 @@ pub fn list_repos(ctx: &AppContext, workspace_id: String) -> Result<Vec<RepoRef>
     // Sweep filesystem presence so Missing badges stay accurate without a
     // separate background job (W3 acceptance: missing detection on list).
     refresh_repo_presence(ctx, &workspace_id)?;
-    ctx.workspaces
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .list_repos(&workspace_id)
+    ctx.workspace_repo().list_repos(&workspace_id)
 }
 
 /// Persist the Repository Tab order (F005). `repo_ids` must be a permutation
 /// of the workspace's repos; the persistence layer validates that.
 pub fn reorder_repos(ctx: &AppContext, workspace_id: String, repo_ids: Vec<String>) -> Result<()> {
-    ctx.workspaces
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .reorder_repos(&workspace_id, &repo_ids)
+    ctx.workspace_repo().reorder_repos(&workspace_id, &repo_ids)
 }
 
 /// Mark Active→Missing when path is gone; Missing→Active when path is a git repo again.
 fn refresh_repo_presence(ctx: &AppContext, workspace_id: &str) -> Result<()> {
-    let repos = ctx
-        .workspaces
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .list_repos(workspace_id)?;
+    let repos = ctx.workspace_repo().list_repos(workspace_id)?;
 
     for repo in repos {
         let path = PathBuf::from(&repo.path);
         let present = crate::infrastructure::git::git2_adapter::open_local(&path).is_ok();
         match (present, repo.status) {
             (false, RepoStatus::Active) => {
-                ctx.workspaces
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                ctx.workspace_repo()
                     .mark_repo_missing(workspace_id, &repo.id)?;
             }
             (true, RepoStatus::Missing) => {
                 // Same path is valid again — flip without requiring a new path from the user.
-                ctx.workspaces
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                ctx.workspace_repo()
                     .relink_repo(workspace_id, &repo.id, &repo.path)?;
             }
             _ => {}
@@ -1124,8 +1041,7 @@ fn with_repo_rules(system: String, rules: Option<String>) -> String {
 /// Report the active repo's per-repo AI rules content so the settings UI
 /// can show whether rules are in effect. `None` when absent.
 pub fn get_repo_ai_rules(ctx: &AppContext, workspace_id: &str) -> Result<Option<String>> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     Ok(repo.workdir().and_then(infra_read_ai_rules))
 }
 
@@ -1220,16 +1136,14 @@ pub fn get_commit_log(
     max: u32,
     filter: Option<String>,
 ) -> Result<Vec<CommitSummary>> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_commit_log(&repo, max, filter.as_deref())
 }
 
 /// Get the working-copy diff. Staged files are tagged `staged: true` (index vs HEAD);
 /// unstaged files are tagged `staged: false` (worktree vs index). Same path can appear twice.
 pub fn get_workdir_diff(ctx: &AppContext, workspace_id: &str) -> Result<DiffSummary> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     let unstaged = infra_diff_workdir_to_index(&repo)?.mark_staged(false);
     let staged = infra_diff_index_to_head(&repo)?.mark_staged(true);
     Ok(staged.merge(unstaged))
@@ -1241,8 +1155,7 @@ pub fn get_commit_diff(
     workspace_id: &str,
     commit_oid: &str,
 ) -> Result<DiffSummary> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     let oid = git2::Oid::from_str(commit_oid).map_err(|e| {
         AppError::protocol_with(
             codes::usecases::COMMIT_OID_INVALID,
@@ -1260,11 +1173,7 @@ pub fn get_commit_details(
     repo_id: Option<&str>,
     commit_oid: &str,
 ) -> Result<CommitDetails> {
-    let repo_path = match repo_id {
-        Some(id) => selected_repo_path(ctx, workspace_id, id)?,
-        None => active_repo_path(ctx, workspace_id)?,
-    };
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, repo_id)?;
     infra_commit_details(&repo, commit_oid)
 }
 
@@ -1275,8 +1184,7 @@ pub fn get_file_diff(
     from_oid: &str,
     to_oid: &str,
 ) -> Result<Vec<FileDiff>> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     let from = git2::Oid::from_str(from_oid).map_err(|e| {
         AppError::protocol_with(
             codes::usecases::FILE_DIFF_FROM_OID_INVALID,
@@ -1294,41 +1202,12 @@ pub fn get_file_diff(
     infra_diff_paths(&repo, from, to)
 }
 
-/// Upper bound for image diff previews (F016): larger versions surface a
-/// "too large" placeholder instead of streaming tens of MB through IPC.
+/// Image diff versions larger than this show a "too large" placeholder.
 pub const MAX_IMAGE_BYTES: usize = 20 * 1024 * 1024;
 
-/// Raw bytes of one file version for the image diff view, base64-encoded:
-/// `oid` selects a committed / index version, `None` reads the working-tree
-/// file (an unstaged delta's new OID is a "ghost" hash libgit2 never wrote
-/// to the ODB, so it cannot be looked up).
-pub fn get_image_content(
-    ctx: &AppContext,
-    workspace_id: &str,
-    path: &str,
-    oid: Option<&str>,
-) -> Result<ImageContent> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    get_image_content_at(ctx, &repo_path, path, oid)
-}
-
-pub fn get_image_content_at(
-    ctx: &AppContext,
-    repo_path: &str,
-    path: &str,
-    oid: Option<&str>,
-) -> Result<ImageContent> {
-    let bytes = get_image_bytes_at(ctx, repo_path, path, oid)?;
-    let size = bytes.len() as u64;
-    use base64::Engine as _;
-    let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
-    Ok(ImageContent {
-        base64: encoded,
-        size,
-    })
-}
-
-/// Read image bytes for an explicitly selected repository without JSON encoding.
+/// Read image bytes from the selected repository. An OID selects a committed
+/// or staged blob. Pass `None` for unstaged contents because libgit2 can
+/// compute a working-tree OID without storing the blob.
 pub fn get_image_bytes_at(
     ctx: &AppContext,
     repo_path: &str,
@@ -1348,8 +1227,7 @@ pub fn get_image_bytes_at(
 
 /// Get blame lines for a file in the active repo.
 pub fn get_blame(ctx: &AppContext, workspace_id: &str, path: &str) -> Result<Vec<BlameLine>> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_blame_file(&repo, path)
 }
 
@@ -1357,8 +1235,7 @@ pub fn get_blame(ctx: &AppContext, workspace_id: &str, path: &str) -> Result<Vec
 
 /// List all branches in the active repo.
 pub fn get_branches(ctx: &AppContext, workspace_id: &str) -> Result<Vec<BranchInfo>> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_list_branches(&repo)
 }
 
@@ -1369,8 +1246,7 @@ pub fn create_branch(
     name: &str,
     from_sha: &str,
 ) -> Result<BranchInfo> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_create_branch(&repo, name, from_sha, false)?;
     // Re-list to return the full BranchInfo
     let branches = infra_list_branches(&repo)?;
@@ -1388,8 +1264,7 @@ pub fn create_branch(
 
 /// Delete a local branch.
 pub fn delete_branch(ctx: &AppContext, workspace_id: &str, name: &str) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_delete_branch(&repo, name)
 }
 
@@ -1406,8 +1281,7 @@ pub fn delete_remote_branch(
     let _serialized = sync_lock
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_delete_remote_branch(&repo, remote, branch, cancel, auth.as_ref())
 }
 
@@ -1418,8 +1292,7 @@ pub fn checkout_branch(
     name: &str,
     force: bool,
 ) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_checkout_branch(&repo, name, force)
 }
 
@@ -1431,15 +1304,13 @@ pub fn checkout_remote_branch(
     name: &str,
     force: bool,
 ) -> Result<CheckoutRemoteOutcome> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_checkout_remote_branch(&repo, name, force)
 }
 
 /// Check out a commit directly (detached HEAD, updates HEAD and working tree).
 pub fn checkout_commit(ctx: &AppContext, workspace_id: &str, oid: &str, force: bool) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_checkout_commit(&repo, oid, force)
 }
 
@@ -1451,8 +1322,7 @@ pub fn rename_branch(
     new_name: &str,
     force: bool,
 ) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_rename_branch(&repo, old_name, new_name, force)
 }
 
@@ -1463,8 +1333,7 @@ pub fn set_branch_upstream(
     branch_name: &str,
     upstream: Option<String>,
 ) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_set_branch_upstream(&repo, branch_name, upstream.as_deref())
 }
 
@@ -1481,8 +1350,7 @@ pub fn get_ahead_behind(
     workspace_id: &str,
     branch_name: &str,
 ) -> Result<AheadBehind> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     let (ahead, behind) = infra_ahead_behind(&repo, branch_name)?;
     Ok(AheadBehind { ahead, behind })
 }
@@ -1494,8 +1362,7 @@ pub fn merge_branch(
     branch_name: &str,
     no_ff: bool,
 ) -> Result<MergeResult> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_merge_branch(&repo, branch_name, no_ff)
 }
 
@@ -1505,14 +1372,12 @@ pub fn merge_preview(
     workspace_id: &str,
     branch_name: &str,
 ) -> Result<MergePreview> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_merge_preview(&repo, branch_name)
 }
 
 pub fn list_conflicts(ctx: &AppContext, workspace_id: &str) -> Result<Vec<ConflictFile>> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_list_conflicts(&repo)
 }
 
@@ -1521,8 +1386,7 @@ pub fn get_conflict_sides(
     workspace_id: &str,
     path: String,
 ) -> Result<ConflictSides> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_get_conflict_sides(&repo, &path)
 }
 
@@ -1532,20 +1396,17 @@ pub fn resolve_conflict(
     path: String,
     content: String,
 ) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_resolve_conflict(&repo, &path, &content)
 }
 
 pub fn abort_merge(ctx: &AppContext, workspace_id: &str) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_abort_merge(&repo)
 }
 
 pub fn merge_in_progress(ctx: &AppContext, workspace_id: &str) -> Result<bool> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     Ok(infra_merge_in_progress(&repo))
 }
 
@@ -2073,8 +1934,7 @@ fn subject_of(repo: &git2::Repository, oid: &str) -> String {
 
 /// Rebase the current HEAD onto an upstream.
 pub fn rebase_branch(ctx: &AppContext, workspace_id: &str, upstream: &str) -> Result<RebaseResult> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     // The in-memory rewrite finalizes with a force checkout — refuse a
     // dirty worktree instead of clobbering local changes (git refuses the
     // same way).
@@ -2103,36 +1963,31 @@ pub fn rebase_branch(ctx: &AppContext, workspace_id: &str, upstream: &str) -> Re
 /// Revert a single commit on the current branch (user-initiated; creates a
 /// `Revert "…"` commit — this is the operation's git semantics, not auto-commit).
 pub fn revert_commit(ctx: &AppContext, workspace_id: &str, oid: &str) -> Result<String> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_revert_commit(&repo, oid)
 }
 
 /// Cherry-pick a single commit onto the current branch.
 pub fn cherry_pick_commit(ctx: &AppContext, workspace_id: &str, oid: &str) -> Result<String> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_cherry_pick_commit(&repo, oid)
 }
 
 /// Remotes with URLs (M1).
 pub fn list_remote_details(ctx: &AppContext, workspace_id: &str) -> Result<Vec<RemoteInfo>> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_list_remote_details(&repo)
 }
 
 /// `git remote add` (errors when the name already exists).
 pub fn add_remote(ctx: &AppContext, workspace_id: &str, name: &str, url: &str) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_add_remote(&repo, name, url)
 }
 
 /// `git remote set-url`.
 pub fn set_remote_url(ctx: &AppContext, workspace_id: &str, name: &str, url: &str) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_set_remote_url(&repo, name, url)
 }
 
@@ -2143,8 +1998,7 @@ pub fn set_remote_push_url(
     name: &str,
     url: Option<String>,
 ) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_set_remote_push_url(&repo, name, url.as_deref())
 }
 
@@ -2155,15 +2009,13 @@ pub fn rename_remote(
     name: &str,
     new_name: &str,
 ) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_rename_remote(&repo, name, new_name)
 }
 
 /// `git remote remove`.
 pub fn remove_remote(ctx: &AppContext, workspace_id: &str, name: &str) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_remove_remote(&repo, name)
 }
 
@@ -2174,8 +2026,7 @@ pub fn list_reflog(
     workspace_id: &str,
     reference: Option<String>,
 ) -> Result<Vec<ReflogEntry>> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_list_reflog(&repo, reference.as_deref().unwrap_or("HEAD"))
 }
 
@@ -2185,8 +2036,7 @@ pub fn list_reflog_in_repo(
     repo_id: &str,
     reference: &str,
 ) -> Result<Vec<crate::infrastructure::git::reflog::ReflogEntry>> {
-    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, Some(repo_id))?;
     infra_list_reflog(&repo, reference)
 }
 
@@ -2197,8 +2047,7 @@ pub fn create_branch_in_repo(
     name: &str,
     from_sha: &str,
 ) -> Result<()> {
-    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, Some(repo_id))?;
     infra_create_branch(&repo, name, from_sha, false)
 }
 
@@ -2208,15 +2057,13 @@ pub fn reset_hard_in_repo(
     repo_id: &str,
     oid: &str,
 ) -> Result<()> {
-    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, Some(repo_id))?;
     infra_reset_head_hard(&repo, oid)
 }
 
 /// Deterministic repo health metrics (M3).
 pub fn get_health(ctx: &AppContext, workspace_id: &str) -> Result<HealthReport> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_collect_health(&repo, 30)
 }
 
@@ -2263,8 +2110,7 @@ Write a short health assessment:          what looks fine, what needs attention,
 /// `git reset --hard <oid>` on the current branch — M2 recovery action,
 /// always behind an explicit user confirmation upstream (P1).
 pub fn reset_hard(ctx: &AppContext, workspace_id: &str, oid: &str) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_reset_head_hard(&repo, oid)
 }
 
@@ -2320,8 +2166,7 @@ pub fn list_tags(
     ctx: &AppContext,
     workspace_id: &str,
 ) -> Result<Vec<crate::infrastructure::git::tag::TagInfo>> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_list_tags(&repo)
 }
 
@@ -2333,15 +2178,13 @@ pub fn create_tag(
     target_oid: Option<String>,
     message: Option<String>,
 ) -> Result<String> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_create_tag(&repo, name, target_oid.as_deref(), message.as_deref())
 }
 
 /// Delete a tag by short name.
 pub fn delete_tag(ctx: &AppContext, workspace_id: &str, name: &str) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_delete_tag(&repo, name)
 }
 
@@ -2350,8 +2193,7 @@ pub fn list_tags_in_repo(
     workspace_id: &str,
     repo_id: &str,
 ) -> Result<Vec<crate::infrastructure::git::tag::TagInfo>> {
-    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, Some(repo_id))?;
     infra_list_tags(&repo)
 }
 
@@ -2361,8 +2203,7 @@ pub fn delete_tag_in_repo(
     repo_id: &str,
     name: &str,
 ) -> Result<()> {
-    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, Some(repo_id))?;
     infra_delete_tag(&repo, name)
 }
 
@@ -2371,15 +2212,13 @@ pub fn list_submodules(
     ctx: &AppContext,
     workspace_id: &str,
 ) -> Result<Vec<crate::infrastructure::git::submodule::SubmoduleInfo>> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_list_submodules(&repo)
 }
 
 /// `git submodule init <name>`.
 pub fn init_submodule(ctx: &AppContext, workspace_id: &str, name: &str) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_submodule_init(&repo, name)
 }
 
@@ -2393,8 +2232,7 @@ pub fn update_submodule(
     cancel: Option<CancelFlag>,
     auth: Option<InlineAuth>,
 ) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_submodule_update(&repo, name, recursive, cancel, auth.as_ref())
 }
 
@@ -2408,8 +2246,7 @@ pub fn add_submodule(
     cancel: Option<CancelFlag>,
     auth: Option<InlineAuth>,
 ) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_submodule_add(&repo, &url, &path, cancel, auth.as_ref())
 }
 
@@ -2417,8 +2254,7 @@ pub fn add_submodule(
 /// than git's version: the submodule worktree is left untouched (nothing
 /// is deleted); the entry stays in `.gitmodules` and the index.
 pub fn deinit_submodule(ctx: &AppContext, workspace_id: &str, name: &str) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_submodule_deinit(&repo, name)
 }
 
@@ -2427,8 +2263,7 @@ pub fn list_submodules_in_repo(
     workspace_id: &str,
     repo_id: &str,
 ) -> Result<Vec<crate::infrastructure::git::submodule::SubmoduleInfo>> {
-    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, Some(repo_id))?;
     infra_list_submodules(&repo)
 }
 
@@ -2438,8 +2273,7 @@ pub fn init_submodule_in_repo(
     repo_id: &str,
     name: &str,
 ) -> Result<()> {
-    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, Some(repo_id))?;
     infra_submodule_init(&repo, name)
 }
 
@@ -2452,8 +2286,7 @@ pub fn update_submodule_in_repo(
     cancel: Option<CancelFlag>,
     auth: Option<InlineAuth>,
 ) -> Result<()> {
-    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, Some(repo_id))?;
     infra_submodule_update(&repo, name, recursive, cancel, auth.as_ref())
 }
 
@@ -2466,8 +2299,7 @@ pub fn add_submodule_in_repo(
     cancel: Option<CancelFlag>,
     auth: Option<InlineAuth>,
 ) -> Result<()> {
-    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, Some(repo_id))?;
     infra_submodule_add(&repo, &url, &path, cancel, auth.as_ref())
 }
 
@@ -2477,8 +2309,7 @@ pub fn deinit_submodule_in_repo(
     repo_id: &str,
     name: &str,
 ) -> Result<()> {
-    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, Some(repo_id))?;
     infra_submodule_deinit(&repo, name)
 }
 
@@ -2487,8 +2318,7 @@ pub fn deinit_submodule_in_repo(
 /// Snapshot of the active repo's LFS state (binary available, local filters
 /// wired, tracked patterns).
 pub fn lfs_status(ctx: &AppContext, workspace_id: &str) -> Result<LfsStatus> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     Ok(LfsStatus {
         available: infra_lfs_available(),
         installed: infra_lfs_installed(&repo)?,
@@ -2505,22 +2335,19 @@ pub fn lfs_install(ctx: &AppContext, workspace_id: &str) -> Result<String> {
             "git lfs is not installed — install Git LFS (https://git-lfs.com) and restart GitWave",
         ));
     }
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_lfs_install(&repo)
 }
 
 /// Track a path pattern with LFS (appends to `.gitattributes`).
 pub fn lfs_track(ctx: &AppContext, workspace_id: &str, pattern: String) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_lfs_track(&repo, &pattern)
 }
 
 /// Stop tracking a pattern with LFS (removes the `.gitattributes` line).
 pub fn lfs_untrack(ctx: &AppContext, workspace_id: &str, pattern: &str) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_lfs_untrack(&repo, pattern)
 }
 
@@ -2530,10 +2357,7 @@ pub fn get_gitignore(
     workspace_id: &str,
     repo_id: Option<&str>,
 ) -> Result<String> {
-    let repo_path = match repo_id {
-        Some(id) => selected_repo_path(ctx, workspace_id, id)?,
-        None => active_repo_path(ctx, workspace_id)?,
-    };
+    let repo_path = workspace_repo_path(ctx, workspace_id, repo_id)?;
     let path = std::path::Path::new(&repo_path).join(".gitignore");
     match std::fs::read_to_string(&path) {
         Ok(content) => Ok(content),
@@ -2551,22 +2375,19 @@ pub fn get_gitignore(
 /// The known client-side hooks with presence markers. GitWave edits hooks;
 /// it never executes them (P1).
 pub fn list_hooks(ctx: &AppContext, workspace_id: &str) -> Result<Vec<HookInfo>> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_list_hooks(&repo)
 }
 
 /// Read a hook's script (empty when the hook does not exist yet).
 pub fn get_hook(ctx: &AppContext, workspace_id: &str, name: &str) -> Result<String> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_read_hook(&repo, name)
 }
 
 /// Write a hook script (on unix it is made executable).
 pub fn save_hook(ctx: &AppContext, workspace_id: &str, name: &str, content: String) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_write_hook(&repo, name, &content)
 }
 
@@ -2578,10 +2399,7 @@ pub fn write_gitignore(
     repo_id: Option<&str>,
     content: &str,
 ) -> Result<()> {
-    let repo_path = match repo_id {
-        Some(id) => selected_repo_path(ctx, workspace_id, id)?,
-        None => active_repo_path(ctx, workspace_id)?,
-    };
+    let repo_path = workspace_repo_path(ctx, workspace_id, repo_id)?;
     let path = std::path::Path::new(&repo_path).join(".gitignore");
     let normalized = if content.ends_with('\n') || content.is_empty() {
         content.to_string()
@@ -2753,8 +2571,7 @@ pub fn plan_interactive_rebase(
     workspace_id: &str,
     upstream: &str,
 ) -> Result<Vec<InteractiveRebaseTodo>> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_plan_irebase(&repo, upstream)
 }
 
@@ -2764,8 +2581,7 @@ pub fn execute_interactive_rebase(
     upstream: &str,
     todos: Vec<InteractiveRebaseTodo>,
 ) -> Result<InteractiveRebaseResult> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_execute_irebase(&repo, upstream, &todos)
 }
 
@@ -2788,18 +2604,14 @@ pub fn abort_interactive_rebase_pause(ctx: &AppContext, workspace_id: &str) -> R
 }
 
 pub fn interactive_rebase_paused(ctx: &AppContext, workspace_id: &str) -> Result<bool> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     Ok(infra_irebase_paused(&repo))
 }
 
 // ─── Working copy (Sprint 4) ────────────────────────────────────────────────
 
 fn active_repo_id(ctx: &AppContext, workspace_id: &str) -> Result<String> {
-    let workspaces = ctx
-        .workspaces
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let workspaces = ctx.workspace_repo();
     let ws = workspaces.get(workspace_id)?.ok_or_else(|| {
         AppError::protocol_with(
             codes::usecases::WORKSPACE_NOT_FOUND,
@@ -2817,8 +2629,7 @@ fn active_repo_id(ctx: &AppContext, workspace_id: &str) -> Result<String> {
 
 pub fn get_working_copy(ctx: &AppContext, workspace_id: &str) -> Result<WorkingCopy> {
     let repo_id = active_repo_id(ctx, workspace_id)?;
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_wc_status(&repo, &repo_id)
 }
 
@@ -2835,10 +2646,7 @@ pub struct DirtyRepoSummary {
 /// unstaged, untracked). Repos that are missing or fail to open/status are
 /// skipped — the quit guard must never block on a broken repo.
 pub fn get_dirty_repos(ctx: &AppContext, workspace_id: &str) -> Result<Vec<DirtyRepoSummary>> {
-    let workspaces = ctx
-        .workspaces
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let workspaces = ctx.workspace_repo();
     let ws = workspaces.get(workspace_id)?.ok_or_else(|| {
         AppError::protocol_with(
             codes::usecases::WORKSPACE_NOT_FOUND,
@@ -2889,11 +2697,7 @@ pub fn stage_files(
     repo_id: Option<&str>,
     paths: Vec<String>,
 ) -> Result<()> {
-    let repo_path = match repo_id {
-        Some(id) => selected_repo_path(ctx, workspace_id, id)?,
-        None => active_repo_path(ctx, workspace_id)?,
-    };
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, repo_id)?;
     infra_stage_paths(&repo, &paths)
 }
 
@@ -2903,17 +2707,12 @@ pub fn unstage_files(
     repo_id: Option<&str>,
     paths: Vec<String>,
 ) -> Result<()> {
-    let repo_path = match repo_id {
-        Some(id) => selected_repo_path(ctx, workspace_id, id)?,
-        None => active_repo_path(ctx, workspace_id)?,
-    };
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, repo_id)?;
     infra_unstage_paths(&repo, &paths)
 }
 
 pub fn stage_all(ctx: &AppContext, workspace_id: &str) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_stage_all(&repo)
 }
 
@@ -2923,11 +2722,7 @@ pub fn commit(
     repo_id: Option<&str>,
     message: String,
 ) -> Result<String> {
-    let repo_path = match repo_id {
-        Some(id) => selected_repo_path(ctx, workspace_id, id)?,
-        None => active_repo_path(ctx, workspace_id)?,
-    };
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, repo_id)?;
     infra_commit(&repo, &message)
 }
 
@@ -2939,11 +2734,7 @@ pub fn amend_commit(
     repo_id: Option<&str>,
     message: String,
 ) -> Result<String> {
-    let repo_path = match repo_id {
-        Some(id) => selected_repo_path(ctx, workspace_id, id)?,
-        None => active_repo_path(ctx, workspace_id)?,
-    };
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, repo_id)?;
     infra_amend_commit(&repo, &message)
 }
 
@@ -2954,11 +2745,7 @@ pub fn discard_changes(
     repo_id: Option<&str>,
     paths: Vec<String>,
 ) -> Result<()> {
-    let repo_path = match repo_id {
-        Some(id) => selected_repo_path(ctx, workspace_id, id)?,
-        None => active_repo_path(ctx, workspace_id)?,
-    };
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, repo_id)?;
     infra_discard_worktree_changes(&repo, &paths)
 }
 
@@ -2969,11 +2756,7 @@ pub fn ignore_path(
     repo_id: Option<&str>,
     pattern: String,
 ) -> Result<()> {
-    let repo_path = match repo_id {
-        Some(id) => selected_repo_path(ctx, workspace_id, id)?,
-        None => active_repo_path(ctx, workspace_id)?,
-    };
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, repo_id)?;
     infra_ignore_path(&repo, &pattern)
 }
 
@@ -3009,11 +2792,7 @@ pub fn fetch(
     let _serialized = sync_lock
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let repo_path = match repo_id {
-        Some(id) => selected_repo_path(ctx, workspace_id, id)?,
-        None => active_repo_path(ctx, workspace_id)?,
-    };
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, repo_id)?;
     fetch_repo_remotes(&repo, remote, on_progress, cancel, auth, request_id)
 }
 
@@ -3143,10 +2922,7 @@ fn fetch_workspace_repos_impl(
     let repos = if persist_presence {
         list_repos(ctx, workspace_id.to_owned())?
     } else {
-        ctx.workspaces
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .list_repos(workspace_id)?
+        ctx.workspace_repo().list_repos(workspace_id)?
     };
 
     // The progress closure is not Clone; share it and re-box per repo.
@@ -3209,11 +2985,7 @@ pub fn pull(
     let _serialized = sync_lock
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let repo_path = match repo_id {
-        Some(id) => selected_repo_path(ctx, workspace_id, id)?,
-        None => active_repo_path(ctx, workspace_id)?,
-    };
-    let mut repo = ctx.open_repo(&repo_path)?;
+    let mut repo = open_workspace_repo(ctx, workspace_id, repo_id)?;
     infra_pull_with_options(
         &mut repo,
         remote.as_deref().unwrap_or("origin"),
@@ -3226,8 +2998,7 @@ pub fn pull(
 }
 
 pub fn list_remotes(ctx: &AppContext, workspace_id: &str) -> Result<Vec<String>> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_list_remotes(&repo)
 }
 
@@ -3247,11 +3018,7 @@ pub fn push(
     let _serialized = sync_lock
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let repo_path = match repo_id {
-        Some(id) => selected_repo_path(ctx, workspace_id, id)?,
-        None => active_repo_path(ctx, workspace_id)?,
-    };
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, repo_id)?;
     infra_push_with_options(
         &repo,
         remote.as_deref().unwrap_or("origin"),
@@ -3270,11 +3037,7 @@ pub fn list_stashes(
     workspace_id: &str,
     repo_id: Option<&str>,
 ) -> Result<Vec<StashEntry>> {
-    let repo_path = match repo_id {
-        Some(id) => selected_repo_path(ctx, workspace_id, id)?,
-        None => active_repo_path(ctx, workspace_id)?,
-    };
-    let mut repo = ctx.open_repo(&repo_path)?;
+    let mut repo = open_workspace_repo(ctx, workspace_id, repo_id)?;
     infra_list_stashes(&mut repo)
 }
 
@@ -3285,10 +3048,7 @@ pub fn save_stash(
     message: Option<String>,
     include_untracked: bool,
 ) -> Result<String> {
-    let repo_path = match repo_id {
-        Some(id) => selected_repo_path(ctx, workspace_id, id)?,
-        None => active_repo_path(ctx, workspace_id)?,
-    };
+    let repo_path = workspace_repo_path(ctx, workspace_id, repo_id)?;
     // Pull can save and reapply a stash under the same workspace lock.
     let sync_lock = workspace_sync_lock(workspace_id);
     let _serialized = sync_lock
@@ -3299,20 +3059,17 @@ pub fn save_stash(
 }
 
 pub fn apply_stash(ctx: &AppContext, workspace_id: &str, index: u32) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let mut repo = ctx.open_repo(&repo_path)?;
+    let mut repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_apply_stash(&mut repo, index as usize)
 }
 
 pub fn pop_stash(ctx: &AppContext, workspace_id: &str, index: u32) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let mut repo = ctx.open_repo(&repo_path)?;
+    let mut repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_pop_stash(&mut repo, index as usize)
 }
 
 pub fn drop_stash(ctx: &AppContext, workspace_id: &str, index: u32) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let mut repo = ctx.open_repo(&repo_path)?;
+    let mut repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_drop_stash(&mut repo, index as usize)
 }
 
@@ -3345,19 +3102,14 @@ pub fn get_stash_diff(
     oid: &str,
     include_untracked: Option<bool>,
 ) -> Result<DiffSummary> {
-    let repo_path = match repo_id {
-        Some(id) => selected_repo_path(ctx, workspace_id, id)?,
-        None => active_repo_path(ctx, workspace_id)?,
-    };
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, repo_id)?;
     infra_stash_diff(&repo, oid, include_untracked.unwrap_or(true))
 }
 
 // ─── Worktree (Sprint 5) ────────────────────────────────────────────────────
 
 pub fn list_worktrees(ctx: &AppContext, workspace_id: &str) -> Result<Vec<WorktreeInfo>> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_list_worktrees(&repo)
 }
 
@@ -3370,8 +3122,7 @@ pub fn add_worktree(
     create_branch: bool,
     start_point: Option<String>,
 ) -> Result<WorktreeInfo> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_add_worktree(
         &repo,
         &name,
@@ -3397,8 +3148,7 @@ pub fn add_worktree_in_repo(
     create_branch: bool,
     start_point: Option<String>,
 ) -> Result<WorktreeInfo> {
-    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, Some(repo_id))?;
     infra_add_worktree(
         &repo,
         &name,
@@ -3410,8 +3160,7 @@ pub fn add_worktree_in_repo(
 }
 
 pub fn remove_worktree(ctx: &AppContext, workspace_id: &str, name: String) -> Result<()> {
-    let repo_path = active_repo_path(ctx, workspace_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_remove_worktree(&repo, &name)
 }
 
@@ -3420,8 +3169,7 @@ pub fn list_worktrees_in_repo(
     workspace_id: &str,
     repo_id: &str,
 ) -> Result<Vec<WorktreeInfo>> {
-    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, Some(repo_id))?;
     infra_list_worktrees(&repo)
 }
 
@@ -3470,19 +3218,34 @@ pub fn remove_worktree_in_repo(
     repo_id: &str,
     name: String,
 ) -> Result<()> {
-    let repo_path = selected_repo_path(ctx, workspace_id, repo_id)?;
-    let repo = ctx.open_repo(&repo_path)?;
+    let repo = open_workspace_repo(ctx, workspace_id, Some(repo_id))?;
     infra_remove_worktree(&repo, &name)
 }
 
 // ─── Helper ─────────────────────────────────────────────────────────────────
 
+fn workspace_repo_path(
+    ctx: &AppContext,
+    workspace_id: &str,
+    repo_id: Option<&str>,
+) -> Result<String> {
+    match repo_id {
+        Some(id) => selected_repo_path(ctx, workspace_id, id),
+        None => active_repo_path(ctx, workspace_id),
+    }
+}
+
+fn open_workspace_repo(
+    ctx: &AppContext,
+    workspace_id: &str,
+    repo_id: Option<&str>,
+) -> Result<git2::Repository> {
+    ctx.open_repo(&workspace_repo_path(ctx, workspace_id, repo_id)?)
+}
+
 /// Resolve an explicit repository, rather than a mutable active selection.
 pub fn selected_repo_path(ctx: &AppContext, workspace_id: &str, repo_id: &str) -> Result<String> {
-    let workspaces = ctx
-        .workspaces
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let workspaces = ctx.workspace_repo();
     workspaces
         .list_repos(workspace_id)?
         .into_iter()
@@ -3538,10 +3301,7 @@ pub fn get_commit_page(
 
 /// Look up the active repo path for a workspace.
 fn active_repo_path(ctx: &AppContext, workspace_id: &str) -> Result<String> {
-    let workspaces = ctx
-        .workspaces
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let workspaces = ctx.workspace_repo();
     let ws = workspaces.get(workspace_id).and_then(|opt| {
         opt.ok_or_else(|| {
             AppError::protocol_with(
@@ -3580,7 +3340,7 @@ pub(super) mod tests {
     use crate::domain::diff::{DiffHunk, DiffLine};
     use crate::infrastructure::persistence::migrations;
     use rusqlite::Connection;
-    use std::fs;
+    use std::{fs, path::Path};
 
     #[test]
     fn proxy_settings_unset_falls_back_to_default() {
@@ -4025,6 +3785,16 @@ pub(super) mod tests {
         )
     }
 
+    fn workspace_fixture(name: &str) -> (AppContext, Workspace) {
+        let ctx = fresh_ctx();
+        let workspace = create_workspace(&ctx, name.to_owned()).unwrap();
+        (ctx, workspace)
+    }
+
+    fn add_fixture_repo(ctx: &AppContext, workspace: &Workspace, path: &Path) -> RepoRef {
+        add_local_repo(ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap()
+    }
+
     #[test]
     fn prepared_tags_keep_the_displayed_commit_and_explicit_repo() {
         use crate::application::tag_management::{create_prepared, delete_prepared, prepare_tags};
@@ -4047,16 +3817,9 @@ pub(super) mod tests {
         assert!(repo.reference_has_log(visible).unwrap());
         repo.refdb().unwrap().compress().unwrap();
 
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Tags".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
-        let alternate = add_local_repo(
-            &ctx,
-            workspace.id.clone(),
-            other_path.to_string_lossy().into(),
-        )
-        .unwrap();
+        let (ctx, workspace) = workspace_fixture("Tags");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
+        let alternate = add_fixture_repo(&ctx, &workspace, &other_path);
         let mut plan = prepare_tags(&ctx, &workspace.id, &selected.id, &tip_string).unwrap();
         assert_eq!(plan.tip(), tip);
         assert_eq!(plan.tags().len(), 1);
@@ -4151,10 +3914,8 @@ pub(super) mod tests {
             Some("original notes"),
         )
         .unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Stale tag dialog".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Stale tag dialog");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let mut plan = prepare_tags(&ctx, &workspace.id, &selected.id, &tip_string).unwrap();
 
         let target = repo.commondir().join("refs/tags/locked");
@@ -4244,10 +4005,8 @@ pub(super) mod tests {
         let tip = repo.refname_to_id("HEAD").unwrap();
         let reference = "refs/tags/visible";
         repo.reference(reference, tip, false, "fixture").unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Tag repository replacement".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Tag repository replacement");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let mut plan = prepare_tags(&ctx, &workspace.id, &selected.id, &tip.to_string()).unwrap();
         let fixture = tempfile::tempdir().unwrap();
         let replacement_path = fixture.path().join("replacement");
@@ -4303,10 +4062,8 @@ pub(super) mod tests {
             .unwrap();
         assert!(repo.find_branch(short, git2::BranchType::Local).is_err());
 
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "History remote deletion".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("History remote deletion");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let prepare = |oid: git2::Oid| {
             prepare_history_remote_delete(
                 &ctx,
@@ -4474,10 +4231,8 @@ pub(super) mod tests {
             &format!("git://127.0.0.1:{port}/remote.git"),
         )
         .unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "History smart remote deletion".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("History smart remote deletion");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let plan = prepare_history_remote_delete(
             &ctx,
             &workspace.id,
@@ -4599,10 +4354,8 @@ pub(super) mod tests {
             .unwrap();
         repo.reference(separate, topic, false, "other branch")
             .unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Sidebar remote delete batches".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Sidebar remote delete batches");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let local = prepare_delete(&ctx, &workspace.id, &selected.id, branch).unwrap();
 
         let complete = prepare_branch_remote_deletions(&ctx, &local).unwrap();
@@ -4727,10 +4480,8 @@ pub(super) mod tests {
         repo.remote("origin", fetch_url.as_str()).unwrap();
         repo.remote_set_pushurl("origin", Some(push_url.as_str()))
             .unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Remote deletion".into()).unwrap();
-        let entry =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Remote deletion");
+        let entry = add_fixture_repo(&ctx, &workspace, &path);
         let local = prepare_delete(&ctx, &workspace.id, &entry.id, branch).unwrap();
         let plan = prepare_file_remote_deletions(&ctx, &local).unwrap();
         assert_eq!(plan.counterparts().collect::<Vec<_>>(), ["origin"]);
@@ -4909,16 +4660,9 @@ pub(super) mod tests {
         other.branch("feature/local", &other_commit, false).unwrap();
         let reference = "refs/heads/feature/local";
         let log = repo.commondir().join("logs").join(reference);
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Delete branch".into()).unwrap();
-        let entry =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
-        let other_entry = add_local_repo(
-            &ctx,
-            workspace.id.clone(),
-            other_path.to_string_lossy().into(),
-        )
-        .unwrap();
+        let (ctx, workspace) = workspace_fixture("Delete branch");
+        let entry = add_fixture_repo(&ctx, &workspace, &path);
+        let other_entry = add_fixture_repo(&ctx, &workspace, &other_path);
         let prepare = || prepare_delete(&ctx, &workspace.id, &entry.id, "feature/local").unwrap();
         let stale = prepare();
         branch
@@ -5002,10 +4746,8 @@ pub(super) mod tests {
         )
         .unwrap();
         let linked = git2::Repository::open(linked_path).unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Worktree protection".into()).unwrap();
-        let entry =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Worktree protection");
+        let entry = add_fixture_repo(&ctx, &workspace, &path);
         let prepare = |name| prepare_delete(&ctx, &workspace.id, &entry.id, name).unwrap();
         assert_eq!(
             delete_prepared(&ctx, &prepare(main_name))
@@ -5105,16 +4847,9 @@ pub(super) mod tests {
         let mut source = repo.branch("source", &shown, false).unwrap();
         repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
             .unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Create branch".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
-        let other_entry = add_local_repo(
-            &ctx,
-            workspace.id.clone(),
-            other_path.to_string_lossy().into(),
-        )
-        .unwrap();
+        let (ctx, workspace) = workspace_fixture("Create branch");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
+        let other_entry = add_fixture_repo(&ctx, &workspace, &other_path);
         let index = fs::read(repo.path().join("index")).unwrap();
         let plan =
             prepare_create(&ctx, &workspace.id, &selected.id, &shown.id().to_string()).unwrap();
@@ -5172,10 +4907,8 @@ pub(super) mod tests {
 
         let (path, repo) = build_linear_repo(1);
         let (replacement_path, replacement) = build_linear_repo(1);
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Relink".into()).unwrap();
-        let entry =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Relink");
+        let entry = add_fixture_repo(&ctx, &workspace, &path);
         let tip = repo.refname_to_id("HEAD").unwrap().to_string();
         let plan = prepare_create(&ctx, &workspace.id, &entry.id, &tip).unwrap();
         relink_repo(
@@ -5222,16 +4955,9 @@ pub(super) mod tests {
         config.set_multivar(&push, "a^", "first").unwrap();
         config.set_multivar(&push, "a^", "first").unwrap();
         config.set_multivar(&push, "a^", "second").unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Rename".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
-        let unselected = add_local_repo(
-            &ctx,
-            workspace.id.clone(),
-            other_path.to_string_lossy().into(),
-        )
-        .unwrap();
+        let (ctx, workspace) = workspace_fixture("Rename");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
+        let unselected = add_fixture_repo(&ctx, &workspace, &other_path);
         let prepare = |name: &str| prepare_rename(&ctx, &workspace.id, &selected.id, name).unwrap();
         let request = prepare(&old);
         assert_eq!(request.local_name(), old);
@@ -5310,10 +5036,8 @@ pub(super) mod tests {
         let saved_head = fs::read(repo.path().join("HEAD")).unwrap();
         let log = repo.commondir().join("logs").join(&old_ref);
         let saved_log = fs::read(&log).unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Rename with locks".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Rename with locks");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let plan = prepare_rename(&ctx, &workspace.id, &selected.id, &old).unwrap();
         assert_eq!(
             rename_prepared(&ctx, &plan, &old).unwrap_err().code(),
@@ -5388,16 +5112,9 @@ pub(super) mod tests {
             .unwrap()
             .set_bool("branch.feature/topic.rebase", true)
             .unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Tracking".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
-        let unselected = add_local_repo(
-            &ctx,
-            workspace.id.clone(),
-            other_path.to_string_lossy().into(),
-        )
-        .unwrap();
+        let (ctx, workspace) = workspace_fixture("Tracking");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
+        let unselected = add_fixture_repo(&ctx, &workspace, &other_path);
         let prepare =
             || prepare_tracking(&ctx, &workspace.id, &selected.id, "feature/topic").unwrap();
         let plan = prepare();
@@ -5472,10 +5189,8 @@ pub(super) mod tests {
         repo.branch("base", &commit, false).unwrap();
         let mut topic = repo.branch("topic", &commit, false).unwrap();
         topic.set_upstream(Some("base")).unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Local tracking".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Local tracking");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let plan = prepare_tracking(&ctx, &workspace.id, &selected.id, "topic").unwrap();
         assert_eq!(plan.current_upstream(), Some("base"));
         assert!(!plan.current_is_remote());
@@ -5506,10 +5221,8 @@ pub(super) mod tests {
         repo.remote("origin", "file:///never-contacted").unwrap();
         repo.reference(local, tip, false, "fixture").unwrap();
         let mut initial = repo.reference(remote, tip, false, "fixture").unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Tracking changed".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Tracking changed");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let prepare =
             || prepare_tracking(&ctx, &workspace.id, &selected.id, "feature/topic").unwrap();
         let config = repo.commondir().join("config");
@@ -5571,10 +5284,8 @@ pub(super) mod tests {
             )
             .unwrap();
         }
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Tracking from configuration".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Tracking from configuration");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let prepare =
             || prepare_tracking(&ctx, &workspace.id, &selected.id, "feature/topic").unwrap();
 
@@ -5689,10 +5400,8 @@ pub(super) mod tests {
         stage_paths_for_checkout_fixture(&repo, "file0.txt");
         fs::write(path.join("file1.txt"), "worktree A\n").unwrap();
 
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Dirty checkout".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Dirty checkout");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let plan = |name| match prepare_checkout(
             &ctx,
             &workspace.id,
@@ -5800,10 +5509,8 @@ pub(super) mod tests {
         let head = repo.refname_to_id("HEAD").unwrap();
         repo.reference("refs/heads/same", head, false, "fixture")
             .unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Hidden changes".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Hidden changes");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let plan =
             || match prepare_checkout(&ctx, &workspace.id, &selected.id, BranchKind::Local, "same")
                 .unwrap()
@@ -5891,10 +5598,8 @@ pub(super) mod tests {
         fs::create_dir(path.join("mixed")).unwrap();
         fs::write(path.join("mixed/public"), b"untracked draft").unwrap();
         fs::write(path.join("mixed/secret.key"), b"ignored data").unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Protected checkout".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Protected checkout");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let CheckoutPreparation::Ready(plan) = prepare_checkout(
             &ctx,
             &workspace.id,
@@ -5951,10 +5656,8 @@ pub(super) mod tests {
         fs::write(path.join("file0.txt"), "local version\n").unwrap();
         stage_paths_for_checkout_fixture(&repo, "file0.txt");
         fs::write(path.join("note.txt"), "local untracked\n").unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Conflicted checkout".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Conflicted checkout");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let CheckoutPreparation::Ready(plan) = prepare_checkout(
             &ctx,
             &workspace.id,
@@ -6023,10 +5726,8 @@ pub(super) mod tests {
             .unwrap();
         repo.reference("refs/heads/keep", source, false, "fixture")
             .unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Prepared Revert".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Prepared Revert");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let prepare = || prepare_revert(&ctx, &workspace.id, &selected.id, &source.to_string());
 
         let first: git2::Oid = rewrite_prepared(&ctx, &prepare().unwrap())
@@ -6095,10 +5796,8 @@ pub(super) mod tests {
         let (path, repo) = build_linear_repo(2);
         let source = repo.refname_to_id("HEAD").unwrap();
         let root = repo.find_commit(source).unwrap().parent_id(0).unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Revert rejection".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Revert rejection");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let prepare = |oid: git2::Oid| {
             prepare_revert(&ctx, &workspace.id, &selected.id, &oid.to_string()).unwrap()
         };
@@ -6190,18 +5889,11 @@ pub(super) mod tests {
         use crate::application::branch_checkout::rebase::prepare_interactive_rebase;
         use crate::infrastructure::git::test_helpers::build_linear_repo;
 
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Interactive rebase plan".into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Interactive rebase plan");
         let (path, repo) = build_linear_repo(3);
         let (other_path, other) = build_linear_repo(1);
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
-        let other_ref = add_local_repo(
-            &ctx,
-            workspace.id.clone(),
-            other_path.to_string_lossy().into(),
-        )
-        .unwrap();
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
+        let other_ref = add_fixture_repo(&ctx, &workspace, &other_path);
         let head = repo.head().unwrap().peel_to_commit().unwrap();
         let parent = head.parent(0).unwrap();
         let base = parent.parent_id(0).unwrap();
@@ -6356,16 +6048,9 @@ pub(super) mod tests {
         )
         .unwrap();
 
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Merge preview".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
-        let other_selection = add_local_repo(
-            &ctx,
-            workspace.id.clone(),
-            other_path.to_string_lossy().into(),
-        )
-        .unwrap();
+        let (ctx, workspace) = workspace_fixture("Merge preview");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
+        let other_selection = add_fixture_repo(&ctx, &workspace, &other_path);
         set_active_repo(&ctx, workspace.id.clone(), Some(other_selection.id)).unwrap();
 
         let index = repo.path().join("index");
@@ -6452,10 +6137,8 @@ pub(super) mod tests {
             } else {
                 base
             };
-            let ctx = fresh_ctx();
-            let workspace = create_workspace(&ctx, "Publish clean merge".into()).unwrap();
-            let selected =
-                add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+            let (ctx, workspace) = workspace_fixture("Publish clean merge");
+            let selected = add_fixture_repo(&ctx, &workspace, &path);
             let prepare = |current: git2::Oid| {
                 prepare_merge(
                     &ctx,
@@ -6692,10 +6375,8 @@ pub(super) mod tests {
             .unwrap()
             .is_empty());
 
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Modify/delete merge".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Modify/delete merge");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let plan = prepare_merge(
             &ctx,
             &workspace.id,
@@ -6768,10 +6449,8 @@ pub(super) mod tests {
             } else {
                 base
             };
-            let ctx = fresh_ctx();
-            let workspace = create_workspace(&ctx, "Prepared regular rebase".into()).unwrap();
-            let selected =
-                add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+            let (ctx, workspace) = workspace_fixture("Prepared regular rebase");
+            let selected = add_fixture_repo(&ctx, &workspace, &path);
             let prepare = |current: git2::Oid| {
                 prepare_rebase(
                     &ctx,
@@ -6886,14 +6565,8 @@ pub(super) mod tests {
             .unwrap();
         assert_eq!(displayed.last_commit_sha, upstream.to_string());
 
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Rebase a linked worktree".into()).unwrap();
-        let selected = add_local_repo(
-            &ctx,
-            workspace.id.clone(),
-            linked_path.to_string_lossy().into(),
-        )
-        .unwrap();
+        let (ctx, workspace) = workspace_fixture("Rebase a linked worktree");
+        let selected = add_fixture_repo(&ctx, &workspace, &linked_path);
         let prepare = |tip: &str| {
             prepare_rebase(
                 &ctx,
@@ -6994,10 +6667,8 @@ pub(super) mod tests {
             .reference_symbolic("HEAD", "refs/heads/upstream", true, "fixture")
             .unwrap();
         let linked_index = fs::read(linked_repo.path().join("index")).unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Prepared interactive rebase".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Prepared interactive rebase");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let prepare =
             || prepare_interactive_rebase(&ctx, &workspace.id, &selected.id, "upstream").unwrap();
         let plan = prepare();
@@ -7100,10 +6771,8 @@ pub(super) mod tests {
             None,
         )
         .unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Conflicting prepared rebase".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Conflicting prepared rebase");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let plan =
             prepare_interactive_rebase(&ctx, &workspace.id, &selected.id, "pick-source").unwrap();
         let paths = [
@@ -7180,10 +6849,8 @@ pub(super) mod tests {
                 None,
             )
             .unwrap();
-            let ctx = fresh_ctx();
-            let workspace = create_workspace(&ctx, "Prepared paused rebase".into()).unwrap();
-            let selected =
-                add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+            let (ctx, workspace) = workspace_fixture("Prepared paused rebase");
+            let selected = add_fixture_repo(&ctx, &workspace, &path);
             let plan = prepare_interactive_rebase(&ctx, &workspace.id, &selected.id, "pick-source")
                 .unwrap();
             let mut todos = plan.todos().to_vec();
@@ -7377,10 +7044,8 @@ pub(super) mod tests {
             .unwrap();
         repo.reference(OTHER, base, false, "fixture").unwrap();
 
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Prepared symbolic rewrite".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Prepared symbolic rewrite");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let source = source.to_string();
         let pick = || prepare_cherry_pick(&ctx, &workspace.id, &selected.id, &source).unwrap();
         let stale = pick();
@@ -7456,10 +7121,8 @@ pub(super) mod tests {
             .reference_symbolic("HEAD", ALIAS, true, "fixture")
             .unwrap();
         let index = fs::read(linked.path().join("index")).unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Rewrites protect shared aliases".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Rewrites protect shared aliases");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let plan =
             prepare_cherry_pick(&ctx, &workspace.id, &selected.id, &source.to_string()).unwrap();
         assert_eq!(
@@ -7484,17 +7147,9 @@ pub(super) mod tests {
         let (path, repo, source, base) = cherry_pick_fixture();
         let (other_path, other) = build_linear_repo(1);
         let other_tip = other.refname_to_id("HEAD").unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Prepared Cherry-pick".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
-        let other_id = add_local_repo(
-            &ctx,
-            workspace.id.clone(),
-            other_path.to_string_lossy().into(),
-        )
-        .unwrap()
-        .id;
+        let (ctx, workspace) = workspace_fixture("Prepared Cherry-pick");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
+        let other_id = add_fixture_repo(&ctx, &workspace, &other_path).id;
         set_active_repo(&ctx, workspace.id.clone(), Some(other_id)).unwrap();
         let prepare =
             || prepare_cherry_pick(&ctx, &workspace.id, &selected.id, &source.to_string());
@@ -7565,12 +7220,7 @@ pub(super) mod tests {
             .worktree("linked", &linked_path, Some(&options))
             .unwrap();
         let linked_repo = git2::Repository::open_from_worktree(&linked).unwrap();
-        let linked_selection = add_local_repo(
-            &ctx,
-            workspace.id.clone(),
-            linked_path.to_string_lossy().into(),
-        )
-        .unwrap();
+        let linked_selection = add_fixture_repo(&ctx, &workspace, &linked_path);
         let linked_plan = prepare_cherry_pick(
             &ctx,
             &workspace.id,
@@ -7616,10 +7266,8 @@ pub(super) mod tests {
         use crate::infrastructure::git::test_helpers::{make_commit, write_and_stage};
 
         let (path, repo, source, base) = cherry_pick_fixture();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Cherry-pick rejection".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Cherry-pick rejection");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let prepare =
             || prepare_cherry_pick(&ctx, &workspace.id, &selected.id, &source.to_string());
         let plan = prepare().unwrap();
@@ -7731,10 +7379,8 @@ pub(super) mod tests {
 
         let (path, repo, source, base) = cherry_pick_fixture();
         let outside = tempfile::tempdir().unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Cherry-pick metadata paths".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Cherry-pick metadata paths");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let prepare =
             || prepare_cherry_pick(&ctx, &workspace.id, &selected.id, &source.to_string());
         let plan = prepare().unwrap();
@@ -7832,10 +7478,8 @@ pub(super) mod tests {
         assert!(repo.statuses(None).unwrap().is_empty());
         let add_file = repo.blob(b"incoming file\n").unwrap();
 
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Cherry-pick submodule".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Cherry-pick submodule");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         for extra_file in [None, Some(add_file)] {
             let target_tree = with_gitlink(base_tree.id(), second, extra_file);
             let source = repo
@@ -7993,10 +7637,8 @@ pub(super) mod tests {
         let prior_branch_log = fs::read(&branch_log).unwrap();
         let index = repo.path().join("index");
         let prior_index = fs::read(&index).unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Rewrite log failure".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Rewrite log failure");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let assert_restored = |error: AppError| {
             assert!(error.to_string().contains("File too large"), "{error}");
             assert_eq!(fs::read(&log).unwrap(), prior_head_log);
@@ -8114,20 +7756,9 @@ pub(super) mod tests {
         let nested = git2::Repository::init(atlas_path.join("nested")).unwrap();
         fs::write(atlas_path.join("nested/scratch"), b"keep nested bytes").unwrap();
 
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Prepared reset".into()).unwrap();
-        let selected = add_local_repo(
-            &ctx,
-            workspace.id.clone(),
-            atlas_path.to_string_lossy().into(),
-        )
-        .unwrap();
-        let active = add_local_repo(
-            &ctx,
-            workspace.id.clone(),
-            beacon_path.to_string_lossy().into(),
-        )
-        .unwrap();
+        let (ctx, workspace) = workspace_fixture("Prepared reset");
+        let selected = add_fixture_repo(&ctx, &workspace, &atlas_path);
+        let active = add_fixture_repo(&ctx, &workspace, &beacon_path);
         let plan = prepare_reset(
             &ctx,
             &workspace.id,
@@ -8203,10 +7834,8 @@ pub(super) mod tests {
         let old = repo.refname_to_id("HEAD").unwrap();
         let target = repo.find_commit(old).unwrap().parent_id(0).unwrap();
         let file = path.join("file1.txt");
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Stale reset".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Stale reset");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let prepare = || {
             prepare_reset(
                 &ctx,
@@ -8285,10 +7914,8 @@ pub(super) mod tests {
         index.write().unwrap();
         fs::write(&source, b"untracked A\n").unwrap();
 
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Reset after rename".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Reset after rename");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let prepare = || {
             prepare_reset(
                 &ctx,
@@ -8340,10 +7967,8 @@ pub(super) mod tests {
         fs::write(&alias, b"preserve this untracked file").unwrap();
         let folded = source.exists();
 
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Reset filename spelling".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Reset filename spelling");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let plan = prepare_reset(
             &ctx,
             &workspace.id,
@@ -8384,16 +8009,9 @@ pub(super) mod tests {
         let linked_path = path.with_extension("linked-reset-fixture");
         add_worktree(&main, "linked", &linked_path, "other", false, None).unwrap();
         let linked = git2::Repository::open(&linked_path).unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Reset protected worktrees".into()).unwrap();
-        let primary =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
-        let secondary = add_local_repo(
-            &ctx,
-            workspace.id.clone(),
-            linked_path.to_string_lossy().into(),
-        )
-        .unwrap();
+        let (ctx, workspace) = workspace_fixture("Reset protected worktrees");
+        let primary = add_fixture_repo(&ctx, &workspace, &path);
+        let secondary = add_fixture_repo(&ctx, &workspace, &linked_path);
         let prepare = |id: &str, branch| {
             prepare_reset(&ctx, &workspace.id, id, branch, &target.to_string()).unwrap()
         };
@@ -8510,20 +8128,9 @@ pub(super) mod tests {
         atlas
             .reference_symbolic("HEAD", "refs/heads/alias", true, "fixture")
             .unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Detached checkout".into()).unwrap();
-        let selected = add_local_repo(
-            &ctx,
-            workspace.id.clone(),
-            atlas_path.to_string_lossy().into(),
-        )
-        .unwrap();
-        let active = add_local_repo(
-            &ctx,
-            workspace.id.clone(),
-            beacon_path.to_string_lossy().into(),
-        )
-        .unwrap();
+        let (ctx, workspace) = workspace_fixture("Detached checkout");
+        let selected = add_fixture_repo(&ctx, &workspace, &atlas_path);
+        let active = add_fixture_repo(&ctx, &workspace, &beacon_path);
         assert!(matches!(
             prepare_commit_checkout(&ctx, &workspace.id, &selected.id, &head.to_string()).unwrap(),
             CheckoutPreparation::Current
@@ -8593,10 +8200,8 @@ pub(super) mod tests {
             .unwrap();
         let head = repo.refname_to_id("HEAD").unwrap();
         let older = repo.find_commit(head).unwrap().parent_id(0).unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Detached checkout conflicts".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Detached checkout conflicts");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let prepare = |oid: git2::Oid| {
             let CheckoutPreparation::Ready(plan) =
                 prepare_commit_checkout(&ctx, &workspace.id, &selected.id, &oid.to_string())
@@ -8692,10 +8297,8 @@ pub(super) mod tests {
             .unwrap();
         let head = repo.refname_to_id("HEAD").unwrap();
         let older = repo.find_commit(head).unwrap().parent_id(0).unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Replacing a checkout directory".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Replacing a checkout directory");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let prepare = || {
             let CheckoutPreparation::Ready(plan) =
                 prepare_commit_checkout(&ctx, &workspace.id, &selected.id, &older.to_string())
@@ -8734,10 +8337,8 @@ pub(super) mod tests {
         use crate::application::branch_delete::{delete_prepared, prepare_delete_at_tip};
 
         let (path, repo, tip, base) = cherry_pick_fixture();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "History branch deletion".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("History branch deletion");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let reference = "refs/heads/pick-source";
         let prepare = || {
             prepare_delete_at_tip(
@@ -8803,10 +8404,8 @@ pub(super) mod tests {
 
         let (path, repo, original_tip, base) = cherry_pick_fixture();
         repo.remote("origin", path.to_str().unwrap()).unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "History checkout badges".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("History checkout badges");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         for (kind, name, full) in [
             (BranchKind::Local, "pick-source", "refs/heads/pick-source"),
             (
@@ -8859,20 +8458,9 @@ pub(super) mod tests {
         beacon
             .checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
             .unwrap();
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Scoped checkout".into()).unwrap();
-        let selected = add_local_repo(
-            &ctx,
-            workspace.id.clone(),
-            atlas_path.to_string_lossy().into(),
-        )
-        .unwrap();
-        let active = add_local_repo(
-            &ctx,
-            workspace.id.clone(),
-            beacon_path.to_string_lossy().into(),
-        )
-        .unwrap();
+        let (ctx, workspace) = workspace_fixture("Scoped checkout");
+        let selected = add_fixture_repo(&ctx, &workspace, &atlas_path);
+        let active = add_fixture_repo(&ctx, &workspace, &beacon_path);
         let head = atlas.refname_to_id("HEAD").unwrap();
         let older = atlas.find_commit(head).unwrap().parent_id(0).unwrap();
         let beacon_head = beacon.refname_to_id("HEAD").unwrap();
@@ -8979,14 +8567,8 @@ pub(super) mod tests {
             .checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
             .unwrap();
         let linked_path = atlas_path.with_extension("linked-fixture");
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Checkout worktrees".into()).unwrap();
-        let main = add_local_repo(
-            &ctx,
-            workspace.id.clone(),
-            atlas_path.to_string_lossy().into(),
-        )
-        .unwrap();
+        let (ctx, workspace) = workspace_fixture("Checkout worktrees");
+        let main = add_fixture_repo(&ctx, &workspace, &atlas_path);
         let head = atlas.refname_to_id("HEAD").unwrap();
         let older = atlas.find_commit(head).unwrap().parent_id(0).unwrap();
         atlas
@@ -8994,12 +8576,7 @@ pub(super) mod tests {
             .unwrap();
         // Keep the linked worktree beside the source so it is not a dirty path in Atlas.
         add_worktree(&atlas, "linked", &linked_path, "other", false, None).unwrap();
-        let linked = add_local_repo(
-            &ctx,
-            workspace.id.clone(),
-            linked_path.to_string_lossy().into(),
-        )
-        .unwrap();
+        let linked = add_fixture_repo(&ctx, &workspace, &linked_path);
         for (repo_id, branch, expected) in [
             (&main.id, "other", "linked"),
             (&linked.id, "main", "(main)"),
@@ -9099,14 +8676,8 @@ pub(super) mod tests {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Bare checkout".into()).unwrap();
-        let linked = add_local_repo(
-            &ctx,
-            workspace.id.clone(),
-            linked_path.to_string_lossy().into(),
-        )
-        .unwrap();
+        let (ctx, workspace) = workspace_fixture("Bare checkout");
+        let linked = add_fixture_repo(&ctx, &workspace, &linked_path);
         let CheckoutPreparation::Ready(plan) =
             prepare_checkout(&ctx, &workspace.id, &linked.id, BranchKind::Local, "main").unwrap()
         else {
@@ -9155,10 +8726,8 @@ pub(super) mod tests {
             .unwrap();
         drop(base_object);
 
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Checkout recovery".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Checkout recovery");
+        let selected = add_fixture_repo(&ctx, &workspace, &path);
         let CheckoutPreparation::Ready(plan) = prepare_checkout(
             &ctx,
             &workspace.id,
@@ -9195,10 +8764,9 @@ pub(super) mod tests {
     fn working_writes_keep_explicit_repo_after_active_selection_changes() {
         let (a_path, _a) = build_linear_repo(1);
         let (b_path, _b) = build_linear_repo(1);
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Workbench".into()).unwrap();
-        let ar = add_local_repo(&ctx, ws.id.clone(), a_path.to_string_lossy().into()).unwrap();
-        let br = add_local_repo(&ctx, ws.id.clone(), b_path.to_string_lossy().into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Workbench");
+        let ar = add_fixture_repo(&ctx, &ws, &a_path);
+        let br = add_fixture_repo(&ctx, &ws, &b_path);
         fs::write(a_path.join("pending.txt"), "repo A").unwrap();
         fs::write(b_path.join("pending.txt"), "repo B").unwrap();
         set_active_repo(&ctx, ws.id.clone(), Some(br.id)).unwrap();
@@ -9341,8 +8909,7 @@ pub(super) mod tests {
 
     #[test]
     fn rename_then_delete() {
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Default".into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Default");
         let renamed = rename_workspace(&ctx, ws.id.clone(), "  Renamed  ".into()).expect("rename");
         let ws_after = ctx.workspaces.lock().unwrap().get(&ws.id).unwrap().unwrap();
         assert_eq!(ws_after.name, "Renamed");
@@ -9402,8 +8969,7 @@ pub(super) mod tests {
 
     #[test]
     fn set_active_repo_roundtrip() {
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Default".into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Default");
         set_active_repo(&ctx, ws.id.clone(), Some("r-1".into())).unwrap();
         let after = ctx.workspaces.lock().unwrap().get(&ws.id).unwrap().unwrap();
         assert_eq!(after.last_active_repo_id.as_deref(), Some("r-1"));
@@ -9416,8 +8982,7 @@ pub(super) mod tests {
 
     #[test]
     fn init_repo_creates_and_persists() {
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Default".into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Default");
         let tmp = std::env::temp_dir().join(format!("gitwave-uc-init-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
 
@@ -9435,8 +9000,7 @@ pub(super) mod tests {
 
     #[test]
     fn add_local_repo_requires_valid_git_path() {
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Default".into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Default");
         let tmp = std::env::temp_dir().join(format!("gitwave-uc-local-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
@@ -9450,8 +9014,7 @@ pub(super) mod tests {
 
     #[test]
     fn add_local_repo_then_remove() {
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Default".into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Default");
         let tmp = std::env::temp_dir().join(format!("gitwave-uc-addremove-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
@@ -9469,8 +9032,7 @@ pub(super) mod tests {
 
     #[test]
     fn list_repos_marks_missing_when_path_deleted() {
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Default".into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Default");
         let tmp = std::env::temp_dir().join(format!("gitwave-uc-missing-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
@@ -9496,8 +9058,7 @@ pub(super) mod tests {
     fn add_local_repos_adds_all_in_order() {
         let (a_path, _a) = build_linear_repo(1);
         let (b_path, _b) = build_linear_repo(1);
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Default".into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Default");
 
         let summary = add_local_repos(
             &ctx,
@@ -9534,8 +9095,7 @@ pub(super) mod tests {
     fn add_local_repos_skips_existing_and_batch_duplicates() {
         let (existing_path, _existing) = build_linear_repo(1);
         let (new_path, _new) = build_linear_repo(1);
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Default".into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Default");
         add_local_repo(
             &ctx,
             ws.id.clone(),
@@ -9571,8 +9131,7 @@ pub(super) mod tests {
         let _ = fs::remove_dir_all(&bad_path);
         fs::create_dir_all(&bad_path).unwrap();
 
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Default".into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Default");
         let bad = bad_path.to_string_lossy().to_string();
         let summary = add_local_repos(
             &ctx,
@@ -9603,8 +9162,7 @@ pub(super) mod tests {
 
     #[test]
     fn relink_repo_updates_path() {
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Default".into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Default");
         let old = std::env::temp_dir().join(format!("gitwave-uc-old-{}", std::process::id()));
         let new_p = std::env::temp_dir().join(format!("gitwave-uc-new-{}", std::process::id()));
         let _ = fs::remove_dir_all(&old);
@@ -9659,8 +9217,7 @@ pub(super) mod tests {
             .expect("init replacement checkout");
         crate::infrastructure::git::repo_adapter::init(&kept.0).expect("init kept checkout");
 
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Default".into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Default");
         let missing_path = old.0.to_string_lossy().into_owned();
         let replacement_path = replacement.0.to_string_lossy().into_owned();
         let kept_path = kept.0.to_string_lossy().into_owned();
@@ -9714,8 +9271,7 @@ pub(super) mod tests {
 
     #[test]
     fn get_commit_log_linear_repo() {
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Default".into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Default");
         let tmp = std::env::temp_dir().join(format!("gitwave-history-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
 
@@ -9768,8 +9324,7 @@ pub(super) mod tests {
     fn add_worktree_in_repo_ignores_a_later_active_repository() {
         let (active_path, active) = build_linear_repo(1);
         let (selected_path, selected) = build_linear_repo(1);
-        let ctx = fresh_ctx();
-        let workspace = create_workspace(&ctx, "Pinned worktree".into()).unwrap();
+        let (ctx, workspace) = workspace_fixture("Pinned worktree");
         let active_entry = add_local_repo(
             &ctx,
             workspace.id.clone(),
@@ -9862,8 +9417,7 @@ pub(super) mod tests {
         let origin_tip = make_commit(&origin, &uc_sig(), "origin tip", tree, &[base]);
         let gitlab_tip = gitlab.head().unwrap().peel_to_commit().unwrap().id();
 
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Default".into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Default");
         let repo_ref = add_local_repo(
             &ctx,
             ws.id.clone(),
@@ -9912,12 +9466,9 @@ pub(super) mod tests {
         let tree = write_and_stage(&origin, "upstream.txt", "fixture upstream\n");
         let remote_tip = make_commit(&origin, &uc_sig(), "upstream tip", tree, &[initial_head]);
 
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Fetch scope".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, ws.id.clone(), atlas_path.to_string_lossy().into()).unwrap();
-        let active =
-            add_local_repo(&ctx, ws.id.clone(), beacon_path.to_string_lossy().into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Fetch scope");
+        let selected = add_fixture_repo(&ctx, &ws, &atlas_path);
+        let active = add_fixture_repo(&ctx, &ws, &beacon_path);
         set_active_repo(&ctx, ws.id.clone(), Some(active.id.clone())).unwrap();
         assert_eq!(
             atlas.refname_to_id("refs/remotes/origin/main").unwrap(),
@@ -9986,12 +9537,9 @@ pub(super) mod tests {
         let tree = write_and_stage(&origin, "upstream.txt", "fixture upstream\n");
         let tip = make_commit(&origin, &uc_sig(), "upstream tip", tree, &[initial_head]);
 
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Pull scope".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, ws.id.clone(), atlas_path.to_string_lossy().into()).unwrap();
-        let active =
-            add_local_repo(&ctx, ws.id.clone(), beacon_path.to_string_lossy().into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Pull scope");
+        let selected = add_fixture_repo(&ctx, &ws, &atlas_path);
+        let active = add_fixture_repo(&ctx, &ws, &beacon_path);
         set_active_repo(&ctx, ws.id.clone(), Some(active.id.clone())).unwrap();
 
         let missing = pull(
@@ -10110,12 +9658,9 @@ pub(super) mod tests {
             )
             .unwrap();
 
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Push scope".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, ws.id.clone(), atlas_path.to_string_lossy().into()).unwrap();
-        let active =
-            add_local_repo(&ctx, ws.id.clone(), beacon_path.to_string_lossy().into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Push scope");
+        let selected = add_fixture_repo(&ctx, &ws, &atlas_path);
+        let active = add_fixture_repo(&ctx, &ws, &beacon_path);
         set_active_repo(&ctx, ws.id.clone(), Some(active.id.clone())).unwrap();
 
         let missing = push(
@@ -10208,8 +9753,7 @@ pub(super) mod tests {
 
     #[test]
     fn save_stash_checks_the_active_target_before_waiting_for_sync() {
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Stash before sync".into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Stash before sync");
         let sync_lock = workspace_sync_lock(&ws.id);
         let guard = sync_lock.lock().unwrap();
         let (send, receive) = std::sync::mpsc::channel();
@@ -10230,12 +9774,9 @@ pub(super) mod tests {
     fn stash_save_list_and_diff_use_the_selected_repository() {
         let (atlas_path, atlas) = build_linear_repo(1);
         let (beacon_path, beacon) = build_linear_repo(1);
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Stash scope".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, ws.id.clone(), atlas_path.to_string_lossy().into()).unwrap();
-        let active =
-            add_local_repo(&ctx, ws.id.clone(), beacon_path.to_string_lossy().into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Stash scope");
+        let selected = add_fixture_repo(&ctx, &ws, &atlas_path);
+        let active = add_fixture_repo(&ctx, &ws, &beacon_path);
         set_active_repo(&ctx, ws.id.clone(), Some(active.id.clone())).unwrap();
 
         let atlas_head = atlas.head().unwrap().target().unwrap();
@@ -10329,12 +9870,9 @@ pub(super) mod tests {
     fn stash_actions_reject_a_replaced_row_and_use_the_selected_repo() {
         let (atlas_path, atlas) = build_linear_repo(1);
         let (beacon_path, beacon) = build_linear_repo(1);
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Stash action scope".into()).unwrap();
-        let selected =
-            add_local_repo(&ctx, ws.id.clone(), atlas_path.to_string_lossy().into()).unwrap();
-        let active =
-            add_local_repo(&ctx, ws.id.clone(), beacon_path.to_string_lossy().into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Stash action scope");
+        let selected = add_fixture_repo(&ctx, &ws, &atlas_path);
+        let active = add_fixture_repo(&ctx, &ws, &beacon_path);
         set_active_repo(&ctx, ws.id.clone(), Some(active.id.clone())).unwrap();
         let selection = Some(selected.id.as_str());
 
@@ -10379,8 +9917,7 @@ pub(super) mod tests {
 
     #[test]
     fn fetch_without_remote_succeeds_on_repo_without_remotes() {
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Default".into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Default");
         let tmp = std::env::temp_dir().join(format!("gitwave-uc-noremote-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         crate::infrastructure::git::repo_adapter::init(&tmp).expect("init");
@@ -10410,8 +9947,7 @@ pub(super) mod tests {
         let tree = write_and_stage(&origin, "still.txt", "o\n");
         let origin_tip = make_commit(&origin, &uc_sig(), "origin tip", tree, &[base]);
 
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Default".into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Default");
         let repo_ref = add_local_repo(
             &ctx,
             ws.id.clone(),
@@ -10459,8 +9995,7 @@ pub(super) mod tests {
         let tree = write_and_stage(&origin, "still.txt", "o\n");
         let origin_tip = make_commit(&origin, &uc_sig(), "origin tip", tree, &[base]);
 
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Default".into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Default");
         let repo_ref = add_local_repo(
             &ctx,
             ws.id.clone(),
@@ -10518,8 +10053,7 @@ pub(super) mod tests {
         let b_tree = write_and_stage(&origin_b, "b-new.txt", "b\n");
         let b_tip = make_commit(&origin_b, &uc_sig(), "b tip", b_tree, &[b_base]);
 
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Default".into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Default");
         add_local_repo(
             &ctx,
             ws.id.clone(),
@@ -10587,8 +10121,7 @@ pub(super) mod tests {
         let tree = write_and_stage(&origin, "advanced.txt", "o\n");
         let origin_tip = make_commit(&origin, &uc_sig(), "origin tip", tree, &[base]);
 
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Default".into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Default");
         add_local_repo(&ctx, ws.id.clone(), good_path.to_string_lossy().to_string()).unwrap();
         add_local_repo(&ctx, ws.id.clone(), bad_root.to_string_lossy().to_string()).unwrap();
 
@@ -10619,8 +10152,7 @@ pub(super) mod tests {
         let local_path = origin_path.with_extension("clone");
         git2::Repository::clone(origin_path.to_str().unwrap(), &local_path).unwrap();
 
-        let ctx = fresh_ctx();
-        let ws = create_workspace(&ctx, "Default".into()).unwrap();
+        let (ctx, ws) = workspace_fixture("Default");
         add_local_repo(
             &ctx,
             ws.id.clone(),
@@ -10660,7 +10192,7 @@ pub(super) mod tests {
         let present = fixture.path().join("present");
         for path in [&missing, &present] {
             git2::Repository::clone(origin_path.to_str().unwrap(), path).unwrap();
-            add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+            add_fixture_repo(&ctx, &workspace, path);
         }
         drop(ctx);
         fs::remove_dir_all(missing).unwrap();

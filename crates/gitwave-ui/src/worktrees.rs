@@ -158,10 +158,11 @@ impl Worktrees {
                                 .filter(|_| self.target.with(Option::is_none))
                                 .map(crate::ui::dialog_error),
                         )
-                        .child(self.entries.with(Vec::is_empty).then(|| {
-                            text(|| t!("repo.worktrees.empty"))
-                                .app_class("px-2 text-[11px] italic text-muted-foreground")
-                        }))
+                        .child(
+                            self.entries.with(Vec::is_empty).then(|| {
+                                crate::chrome::empty_resource(|| t!("repo.worktrees.empty"))
+                            }),
+                        )
                         .children(
                             self.entries
                                 .get()
@@ -297,115 +298,109 @@ impl Worktrees {
     fn editor(self, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
         let after_create = on_change.clone();
         let title = || t!("menu.repository.worktreeNew.text");
-        crate::ui::dialog()
-            .label(title)
-            .on_cancel(move || self.close())
-            .child(crate::ui::dialog_body(
-                view()
-                    .gap_3()
-                    .p_4()
-                    .child(crate::ui::dialog_heading(title, move || self.close()))
-                    .child(dynamic(move || {
-                        self.error.get().map(crate::ui::dialog_error)
-                    }))
-                    .child(
-                        view()
-                            .flex_row()
-                            .items_end()
-                            .gap_2()
-                            .child(
-                                crate::ui::dialog_input()
-                                    .flex_1()
-                                    .label(|| nsh_core::t!("repo.worktrees.path"))
-                                    .placeholder(|| nsh_core::t!("repo.worktrees.pathPlaceholder"))
-                                    .value(move || self.path_value())
-                                    .readonly(move || self.busy.get() || self.browsing.get())
-                                    .on_change(move |value: &str| {
-                                        self.picked_parent.set(None);
-                                        self.path.set(value.to_owned());
-                                    }),
-                            )
-                            .child(
-                                crate::ui::dialog_secondary()
-                                    .child(text(|| nsh_core::t!("common.browse")))
-                                    .disabled(move || self.busy.get() || self.browsing.get())
-                                    .on_press(move || self.browse()),
-                            ),
-                    )
-                    .child(
-                        crate::ui::dialog_input()
-                            .label(|| nsh_core::t!("branches.deleteDialog.branchLabel"))
-                            .placeholder(|| nsh_core::t!("branches.deleteDialog.branchLabel"))
-                            .value(self.branch)
-                            .readonly(self.busy)
-                            .on_change(move |value: &str| self.branch.set(value.to_owned())),
-                    )
-                    .child(
-                        crate::ui::dialog_select(
-                            || nsh_core::t!("repo.worktrees.branchSource"),
-                            move || {
-                                Some(if self.new_branch.get() {
-                                    nsh_core::t!("repo.worktrees.newBranch").into()
-                                } else {
-                                    nsh_core::t!("repo.worktrees.existingBranch").into()
-                                })
-                            },
-                        )
-                        .items(|| {
-                            vec![
-                                SelectItem::new(
-                                    "existing",
-                                    nsh_core::t!("repo.worktrees.existingBranch"),
-                                ),
-                                SelectItem::new("new", nsh_core::t!("repo.worktrees.newBranch")),
-                            ]
-                        })
-                        .value(move || {
-                            SelectValue::from(Some(SharedString::from(if self.new_branch.get() {
-                                "new"
-                            } else {
-                                "existing"
-                            })))
-                        })
-                        .disabled(self.busy)
-                        .on_change(move |value: &Option<SharedString>| {
-                            self.new_branch.set(value.as_deref() == Some("new"))
-                        }),
-                    )
-                    .child(dynamic(move || {
-                        self.new_branch.get().then(|| {
+        crate::ui::titled_dialog(
+            title,
+            move || self.close(),
+            460.0,
+            |body| {
+                body.child(dynamic(move || {
+                    self.error.get().map(crate::ui::dialog_error)
+                }))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_end()
+                        .gap_2()
+                        .child(
                             crate::ui::dialog_input()
-                                .label(|| nsh_core::t!("repo.worktrees.start"))
-                                .placeholder(|| nsh_core::t!("repo.worktrees.startPlaceholder"))
-                                .value(self.start)
-                                .readonly(self.busy)
-                                .on_change(move |value: &str| self.start.set(value.to_owned()))
-                        })
-                    }))
-                    .child(
-                        crate::ui::dialog_actions()
-                            .child(
-                                crate::ui::dialog_secondary()
-                                    .child(text(|| nsh_core::t!("common.close")))
-                                    .disabled(move || self.busy.get() || self.browsing.get())
-                                    .on_press(move || self.close()),
-                            )
-                            .child(
-                                crate::ui::dialog_primary()
-                                    .child(text(|| {
-                                        nsh_core::t!("menu.repository.worktreeNew.text")
-                                    }))
-                                    .disabled(move || {
-                                        self.busy.get()
-                                            || self.browsing.get()
-                                            || !Path::new(&self.worktree_path()).is_absolute()
-                                            || self.branch.with(|branch| branch.trim().is_empty())
-                                    })
-                                    .on_press(move || self.create(after_create.clone())),
+                                .flex_1()
+                                .label(|| nsh_core::t!("repo.worktrees.path"))
+                                .placeholder(|| nsh_core::t!("repo.worktrees.pathPlaceholder"))
+                                .value(move || self.path_value())
+                                .readonly(move || self.busy.get() || self.browsing.get())
+                                .on_change(move |value: &str| {
+                                    self.picked_parent.set(None);
+                                    self.path.set(value.to_owned());
+                                }),
+                        )
+                        .child(
+                            crate::ui::dialog_secondary()
+                                .child(text(|| nsh_core::t!("common.browse")))
+                                .disabled(move || self.busy.get() || self.browsing.get())
+                                .on_press(move || self.browse()),
+                        ),
+                )
+                .child(
+                    crate::ui::dialog_input()
+                        .label(|| nsh_core::t!("branches.deleteDialog.branchLabel"))
+                        .placeholder(|| nsh_core::t!("branches.deleteDialog.branchLabel"))
+                        .value(self.branch)
+                        .readonly(self.busy)
+                        .on_change(move |value: &str| self.branch.set(value.to_owned())),
+                )
+                .child(
+                    crate::ui::dialog_select(
+                        || nsh_core::t!("repo.worktrees.branchSource"),
+                        move || {
+                            Some(if self.new_branch.get() {
+                                nsh_core::t!("repo.worktrees.newBranch").into()
+                            } else {
+                                nsh_core::t!("repo.worktrees.existingBranch").into()
+                            })
+                        },
+                    )
+                    .items(|| {
+                        vec![
+                            SelectItem::new(
+                                "existing",
+                                nsh_core::t!("repo.worktrees.existingBranch"),
                             ),
-                    ),
-                460.0,
-            ))
+                            SelectItem::new("new", nsh_core::t!("repo.worktrees.newBranch")),
+                        ]
+                    })
+                    .value(move || {
+                        SelectValue::from(Some(SharedString::from(if self.new_branch.get() {
+                            "new"
+                        } else {
+                            "existing"
+                        })))
+                    })
+                    .disabled(self.busy)
+                    .on_change(move |value: &Option<SharedString>| {
+                        self.new_branch.set(value.as_deref() == Some("new"))
+                    }),
+                )
+                .child(dynamic(move || {
+                    self.new_branch.get().then(|| {
+                        crate::ui::dialog_input()
+                            .label(|| nsh_core::t!("repo.worktrees.start"))
+                            .placeholder(|| nsh_core::t!("repo.worktrees.startPlaceholder"))
+                            .value(self.start)
+                            .readonly(self.busy)
+                            .on_change(move |value: &str| self.start.set(value.to_owned()))
+                    })
+                }))
+                .child(
+                    crate::ui::dialog_actions()
+                        .child(
+                            crate::ui::dialog_close()
+                                .disabled(move || self.busy.get() || self.browsing.get())
+                                .on_press(move || self.close()),
+                        )
+                        .child(
+                            crate::ui::dialog_primary()
+                                .child(text(|| nsh_core::t!("menu.repository.worktreeNew.text")))
+                                .disabled(move || {
+                                    self.busy.get()
+                                        || self.browsing.get()
+                                        || !Path::new(&self.worktree_path()).is_absolute()
+                                        || self.branch.with(|branch| branch.trim().is_empty())
+                                })
+                                .on_press(move || self.create(after_create.clone())),
+                        ),
+                )
+            },
+        )
     }
 
     fn close(self) {

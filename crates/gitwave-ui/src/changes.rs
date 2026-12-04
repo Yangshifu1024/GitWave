@@ -23,8 +23,8 @@ use gitwave_core::infrastructure::git::{
     working_copy::{self, CommitTarget},
 };
 use nsh_base::{
-    DiffHunk, DiffLineRange, DiffSide, SelectValue, TreeEntry, TreeItem, button, context_menu,
-    menu, menu_item, tree,
+    DiffHunk, DiffLineRange, DiffSide, SelectValue, TreeEntry, TreeItem, button, menu, menu_item,
+    tree,
 };
 use nsh_core::{
     element::{KeyOptions, input, on_key_with},
@@ -1903,7 +1903,7 @@ fn changed_file_row(changes: Changes, entry: &TreeEntry, staged: bool) -> AnyEle
     let path = entry.id.clone();
     let discard_path = path.clone();
     let ignore_path = path.clone();
-    context_menu()
+    crate::chrome::row_context_menu()
         .disabled(move || {
             changes.busy()
                 || changes
@@ -1911,9 +1911,6 @@ fn changed_file_row(changes: Changes, entry: &TreeEntry, staged: bool) -> AnyEle
                     .is_none_or(|file| file.kind == FileStatusKind::Renamed)
         })
         .trigger(view().w_full().child(name))
-        .popup_class(
-            "rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md",
-        )
         .child(
             menu_item()
                 .destructive(true)
@@ -1933,10 +1930,7 @@ fn changed_file_row(changes: Changes, entry: &TreeEntry, staged: bool) -> AnyEle
                     file.kind == FileStatusKind::Untracked && file.path != ".gitignore"
                 })
                 .then(|| {
-                    menu_item()
-                        .app_class(
-                            "rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground",
-                        )
+                    crate::chrome::row_menu_item()
                         .on_select(move || changes.ignore_rules.ignore(path.to_string()))
                         .child(text(|| nsh_core::t!("changes.ignore.menu")))
                 })

@@ -10,9 +10,7 @@ use gitwave_core::{
     domain::{error::Result, workspace::RepoRef},
     infrastructure::git::tag::TagInfo,
 };
-use nsh_base::{
-    SelectItem, SelectValue, Tree, TreeApi, TreeEntry, TreeItem, context_menu, menu_item, tree,
-};
+use nsh_base::{SelectItem, SelectValue, Tree, TreeApi, TreeEntry, TreeItem, menu_item, tree};
 use nsh_core::{element::component_ref, prelude::*, t};
 
 #[derive(Clone, Copy)]
@@ -130,11 +128,7 @@ impl Tags {
                 .child(dynamic(move || {
                     if has_tags.get() {
                         crate::chrome::resource_button().flex_1()
-                            .child(dynamic(move || crate::chrome::icon(if open.get() {
-                                crate::chrome::glyph::CHEVRON
-                            } else {
-                                crate::chrome::glyph::CHEVRON_RIGHT
-                            }, 11.0)))
+                            .child(crate::chrome::disclosure_icon(move || open.get(), 11.0))
                             .child(text(|| t!("repo.tags.title")))
                             .on_press(move || open.update(|open| *open = !*open))
                             .into_element()
@@ -170,12 +164,11 @@ impl Tags {
                     let fallback = label.clone();
                     let change = on_change.clone();
                     let locate = locate_row.clone();
-                    context_menu()
+                    crate::chrome::row_context_menu()
                         .w_full()
                         .min_w(px(0.0))
                         .trigger(view().w_full().min_w(px(0.0)).h_full().flex_row().items_center().gap_2()
-                            .tooltip(text(move || tag.with(|tag| tag.as_ref().and_then(|tag| tag.annotation.clone()).unwrap_or_else(|| fallback.to_string())))
-                                .app_class("rounded-md border border-border bg-popover px-2 py-1"))
+                            .tooltip(crate::chrome::tooltip_label(move || tag.with(|tag| tag.as_ref().and_then(|tag| tag.annotation.clone()).unwrap_or_else(|| fallback.to_string()))))
                             .on_press(move || {
                                 locate(&target);
                                 if let Some(api) = tree_ref.api::<TreeApi>() {
@@ -188,7 +181,6 @@ impl Tags {
                                 let sha = tag.as_ref()?.sha.get(..7)?;
                                 Some(text(format!("({sha})")).app_class("shrink-0 font-mono text-[11px] text-muted-foreground"))
                             }))))
-                        .popup_class("rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md")
                         .child(menu_item()
                             .app_class("rounded-sm px-2 py-1 text-destructive focus:bg-accent disabled:opacity-40")
                             .disabled(move || self.busy.get())

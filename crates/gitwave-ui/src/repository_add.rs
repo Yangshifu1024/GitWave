@@ -68,116 +68,109 @@ impl AddRepositories {
         completed: impl Fn(Workspace, String, bool) + Copy + 'static,
     ) -> impl IntoElement {
         let locked = move || self.adding.get() || self.browsing.get();
-        crate::ui::dialog()
-            .label(|| nsh_core::t!("repo.setup.localDirectories"))
-            .on_cancel(move || self.close())
-            .child(ui::dialog_body(
-                view()
-                    .p_4()
-                    .gap_3()
-                    .child(crate::ui::dialog_heading(
-                        || nsh_core::t!("repo.setup.localDirectories"),
-                        move || self.close(),
-                    ))
-                    .child(
-                        view()
-                            .flex_row()
-                            .gap_2()
-                            .child(
-                                crate::ui::dialog_input()
-                                    .label(|| nsh_core::t!("repo.setup.directory"))
-                                    .placeholder(|| nsh_core::t!("repo.setup.directory"))
-                                    .value(self.path)
-                                    .readonly(locked)
-                                    .flex_1()
-                                    .on_change(move |value: &str| self.path.set(value.to_owned()))
-                                    .on_submit(move |_: &str| self.queue_typed_path()),
-                            )
-                            .child(
-                                crate::ui::dialog_secondary()
-                                    .child(text(|| nsh_core::t!("repo.setup.addToList")))
-                                    .disabled(move || {
-                                        locked() || self.path.with(|path| path.trim().is_empty())
-                                    })
-                                    .on_press(move || self.queue_typed_path()),
-                            )
-                            .child(
-                                crate::ui::dialog_secondary()
-                                    .child(text(|| nsh_core::t!("common.browse")))
-                                    .disabled(locked)
-                                    .on_press(move || self.browse()),
-                            ),
-                    )
-                    .child(
-                        virtual_list(
-                            move || self.paths.with(Vec::len),
-                            move |row| {
-                                view()
-                                    .w_full()
-                                    .h(px(32.0))
-                                    .flex_row()
-                                    .items_center()
-                                    .justify_between()
-                                    .gap_2()
-                                    .child(
-                                        text(move || {
-                                            self.paths.with(|paths| {
-                                                paths
-                                                    .get(row.index())
-                                                    .map(|path| path.display().to_string())
-                                                    .unwrap_or_default()
-                                            })
-                                        })
-                                        .truncate(),
-                                    )
-                                    .child(
-                                        crate::ui::dialog_secondary()
-                                            .child(text(|| nsh_core::t!("common.remove")))
-                                            .disabled(locked)
-                                            .on_press(move || {
-                                                self.paths.update(|paths| {
-                                                    if row.index() < paths.len() {
-                                                        paths.remove(row.index());
-                                                    }
-                                                });
-                                                self.error.set(None);
-                                            }),
-                                    )
-                            },
+        crate::ui::titled_dialog(
+            || nsh_core::t!("repo.setup.localDirectories"),
+            move || self.close(),
+            690.0,
+            |body| {
+                body.child(
+                    view()
+                        .flex_row()
+                        .gap_2()
+                        .child(
+                            crate::ui::dialog_input()
+                                .label(|| nsh_core::t!("repo.setup.directory"))
+                                .placeholder(|| nsh_core::t!("repo.setup.directory"))
+                                .value(self.path)
+                                .readonly(locked)
+                                .flex_1()
+                                .on_change(move |value: &str| self.path.set(value.to_owned()))
+                                .on_submit(move |_: &str| self.queue_typed_path()),
                         )
-                        .estimated_item_size(px(32.0))
-                        .h(px(160.0)),
-                    )
-                    .child(dynamic(move || {
-                        self.error.get().map(crate::ui::dialog_error)
-                    }))
-                    .child(
-                        crate::ui::dialog_actions()
-                            .child(
-                                crate::ui::dialog_secondary()
-                                    .child(text(|| nsh_core::t!("common.close")))
-                                    .disabled(locked)
-                                    .on_press(move || self.close()),
-                            )
-                            .child(
-                                crate::ui::dialog_primary()
-                                    .child(text(move || {
-                                        if self.adding.get() {
-                                            "Adding…"
-                                        } else {
-                                            "Add Repositories"
-                                        }
-                                    }))
-                                    .disabled(move || {
-                                        locked()
-                                            || (self.paths.with(Vec::is_empty)
-                                                && self.path.with(|path| path.trim().is_empty()))
+                        .child(
+                            crate::ui::dialog_secondary()
+                                .child(text(|| nsh_core::t!("repo.setup.addToList")))
+                                .disabled(move || {
+                                    locked() || self.path.with(|path| path.trim().is_empty())
+                                })
+                                .on_press(move || self.queue_typed_path()),
+                        )
+                        .child(
+                            crate::ui::dialog_secondary()
+                                .child(text(|| nsh_core::t!("common.browse")))
+                                .disabled(locked)
+                                .on_press(move || self.browse()),
+                        ),
+                )
+                .child(
+                    virtual_list(
+                        move || self.paths.with(Vec::len),
+                        move |row| {
+                            view()
+                                .w_full()
+                                .h(px(32.0))
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .child(
+                                    text(move || {
+                                        self.paths.with(|paths| {
+                                            paths
+                                                .get(row.index())
+                                                .map(|path| path.display().to_string())
+                                                .unwrap_or_default()
+                                        })
                                     })
-                                    .on_press(move || self.submit(completed)),
-                            ),
-                    ),
-                690.0,
-            ))
+                                    .truncate(),
+                                )
+                                .child(
+                                    crate::ui::dialog_secondary()
+                                        .child(text(|| nsh_core::t!("common.remove")))
+                                        .disabled(locked)
+                                        .on_press(move || {
+                                            self.paths.update(|paths| {
+                                                if row.index() < paths.len() {
+                                                    paths.remove(row.index());
+                                                }
+                                            });
+                                            self.error.set(None);
+                                        }),
+                                )
+                        },
+                    )
+                    .estimated_item_size(px(32.0))
+                    .h(px(160.0)),
+                )
+                .child(dynamic(move || {
+                    self.error.get().map(crate::ui::dialog_error)
+                }))
+                .child(
+                    crate::ui::dialog_actions()
+                        .child(
+                            crate::ui::dialog_close()
+                                .disabled(locked)
+                                .on_press(move || self.close()),
+                        )
+                        .child(
+                            crate::ui::dialog_primary()
+                                .child(text(move || {
+                                    if self.adding.get() {
+                                        "Adding…"
+                                    } else {
+                                        "Add Repositories"
+                                    }
+                                }))
+                                .disabled(move || {
+                                    locked()
+                                        || (self.paths.with(Vec::is_empty)
+                                            && self.path.with(|path| path.trim().is_empty()))
+                                })
+                                .on_press(move || self.submit(completed)),
+                        ),
+                )
+            },
+        )
     }
 
     fn queue_typed_path(self) {

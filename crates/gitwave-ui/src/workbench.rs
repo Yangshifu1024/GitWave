@@ -15,8 +15,8 @@ use gitwave_core::domain::workspace::{RepoRef, RepoStatus, Workspace};
 use gitwave_core::infrastructure::git::diff_preview::DiffPreview;
 use gitwave_core::infrastructure::persistence::WorkspaceRepository;
 use nsh_base::{
-    SelectValue, Tree, TreeApi, TreeEntry, TreeItem, button, context_menu, menu, menu_item,
-    menu_separator, theme, tree,
+    SelectValue, Tree, TreeApi, TreeEntry, TreeItem, button, menu, menu_item, menu_separator,
+    theme, tree,
 };
 use nsh_core::element::{
     after_answer, batch, component_ref,
@@ -2349,7 +2349,7 @@ fn repository_row(
         .as_ref()
         .is_some_and(|repo| repo.status == RepoStatus::Missing);
     let path = repository.map(|repo| repo.path).unwrap_or_default();
-    context_menu()
+    crate::chrome::row_context_menu()
         .w_full()
         .min_w(px(0.0))
         .disabled(move || state.repository_edits_busy())
@@ -2386,25 +2386,20 @@ fn repository_row(
                         drop_target.set(None);
                     }
                 })
-                .tooltip(text(path).app_class("rounded-md border border-border bg-popover px-2 py-1"))
+                .tooltip(crate::chrome::tooltip_label(path))
                 .style_when(move || missing, |style| style.opacity(0.65))
                 .child(crate::chrome::icon(crate::chrome::glyph::WORKSPACE, 13.0))
                 .child(text(entry.label.clone()).flex_1().min_w(px(0.0)).truncate()),
         )
-        .popup_class(
-            "rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md",
-        )
         .child(move_item("app.sidebar.moveUp", -1))
         .child(move_item("app.sidebar.moveDown", 1))
         .child(missing.then(|| {
-            menu_item()
-                .app_class("rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground")
+            crate::chrome::row_menu_item()
                 .on_select(move || state.relink_sidebar_repository(&relink))
                 .child(text(|| t!("workspace.menu.relink")))
         }))
         .child(
-            menu_item()
-                .app_class("rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground")
+            crate::chrome::row_menu_item()
                 .on_select(move || state.open_sidebar_repository_editor(&edit, false))
                 .child(text(|| t!("app.sidebar.editRepository"))),
         )
@@ -2978,10 +2973,7 @@ fn inspector(
                         } else {
                             t!("commits.header.expandMessage")
                         }.into()))
-                        .child(dynamic(move || crate::chrome::icon(
-                            if expanded.get() { crate::chrome::glyph::CHEVRON } else { crate::chrome::glyph::CHEVRON_RIGHT },
-                            12.0,
-                        )))
+                        .child(crate::chrome::disclosure_icon(move || expanded.get(), 12.0))
                         .child(text(move || state.details.with(|details| details.as_ref().and_then(|details| details.message_full.lines().next()).unwrap_or_default().to_string()))
                             .app_class("text-[14px]").truncate())
                         .on_press(move || expanded.update(|shown| *shown = !*shown)),

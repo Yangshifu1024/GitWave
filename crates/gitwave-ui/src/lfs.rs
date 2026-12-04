@@ -79,18 +79,12 @@ impl Lfs {
     }
 
     fn editor(self, target: RepoRef, refresh: impl Fn() + Copy + 'static) -> impl IntoElement {
-        crate::ui::dialog()
-            .label(|| nsh_core::t!("repo.lfs.title"))
-            .on_cancel(move || self.cancel())
-            .child(ui::dialog_body(
-                view()
-                    .p_4()
-                    .gap_3()
-                    .child(crate::ui::dialog_heading(
-                        || nsh_core::t!("repo.lfs.title"),
-                        move || self.cancel(),
-                    ))
-                    .child(text(target.path).select_text())
+        crate::ui::titled_dialog(
+            || nsh_core::t!("repo.lfs.title"),
+            move || self.cancel(),
+            510.0,
+            |body| {
+                body.child(text(target.path).select_text())
                     .child(dynamic(move || {
                         self.error.get().map(crate::ui::dialog_error)
                     }))
@@ -195,14 +189,13 @@ impl Lfs {
                                     .on_press(move || self.track(refresh)),
                             )
                             .child(
-                                crate::ui::dialog_secondary()
-                                    .child(text(|| nsh_core::t!("common.close")))
+                                crate::ui::dialog_close()
                                     .disabled(self.busy)
                                     .on_press(move || self.cancel()),
                             ),
-                    ),
-                510.0,
-            ))
+                    )
+            },
+        )
     }
 
     fn track(self, refresh: impl Fn() + 'static) {

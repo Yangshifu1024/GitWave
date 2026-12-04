@@ -6,15 +6,7 @@ use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
 use crate::domain::stash::{StashAction, StashEntry};
 use crate::infrastructure::git::diff::{diff_commit_vs_parent, diff_tree_vs_empty, DiffSummary};
-use crate::infrastructure::git::git2_adapter::commit_signature;
-
-fn map_git_err(e: git2::Error) -> AppError {
-    AppError::unknown_with(
-        codes::git::GIT_ERROR,
-        format!("git: {e}"),
-        &[("error", e.to_string())],
-    )
-}
+use crate::infrastructure::git::git2_adapter::{commit_signature, map_git_err};
 
 pub fn list_stashes(repo: &mut Repository) -> Result<Vec<StashEntry>> {
     let mut out = Vec::new();

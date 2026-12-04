@@ -200,10 +200,11 @@ impl Submodules {
                     view()
                         .gap_1()
                         .child(self.error.get().map(ui::dialog_error))
-                        .child(self.entries.with(Vec::is_empty).then(|| {
-                            text(|| t!("submodules.empty"))
-                                .app_class("px-2 text-[11px] italic text-muted-foreground")
-                        }))
+                        .child(
+                            self.entries
+                                .with(Vec::is_empty)
+                                .then(|| chrome::empty_resource(|| t!("submodules.empty"))),
+                        )
                         .children(
                             self.entries
                                 .get()
