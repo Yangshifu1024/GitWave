@@ -226,7 +226,7 @@ fn lock_linked_worktrees(
     locks: &mut HashMap<PathBuf, GitFileLock>,
 ) -> Result<()> {
     let linked = repo.commondir().join("worktrees");
-    for name in repo.worktrees()?.iter().flatten().flatten() {
+    for name in repo.worktrees()?.iter().flatten() {
         let path = linked.join(name);
         // Git can write the index and worktree before requesting HEAD.
         lock_file(&path, "index", locks)?;
@@ -237,7 +237,7 @@ fn lock_linked_worktrees(
 
 fn check_linked_worktrees(repo: &Repository, reference: &str, name: &str) -> Result<()> {
     let linked = repo.commondir().join("worktrees");
-    for worktree in repo.worktrees()?.iter().flatten().flatten() {
+    for worktree in repo.worktrees()?.iter().flatten() {
         let head = match fs::read(linked.join(worktree).join("HEAD")) {
             Ok(head) => head,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,

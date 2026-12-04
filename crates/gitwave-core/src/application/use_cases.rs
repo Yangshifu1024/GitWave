@@ -46,6 +46,7 @@ use crate::infrastructure::git::diff::{
     diff_workdir_to_index as infra_diff_workdir_to_index,
     read_file_content as infra_read_file_content, DiffSummary,
 };
+use crate::infrastructure::git::git2_adapter::open_sha1;
 use crate::infrastructure::git::health::{collect_health as infra_collect_health, HealthReport};
 use crate::infrastructure::git::history::{
     ahead_behind as infra_ahead_behind, commit_details as infra_commit_details,
@@ -166,7 +167,7 @@ impl AppContext {
     /// is !Sync so can't be stored in shared state).
     #[allow(dead_code)]
     pub fn open_repo(&self, repo_path: &str) -> Result<git2::Repository> {
-        git2::Repository::open(PathBuf::from(repo_path)).map_err(|e| {
+        open_sha1(repo_path).map_err(|e| {
             AppError::unknown_with(
                 codes::usecases::REPO_OPEN_FAILED,
                 format!("git open: {e}"),
@@ -2013,7 +2014,7 @@ fn prepare_palette(
         if let Ok(branches) = repo.branches(None) {
             for item in branches.flatten() {
                 let (branch, kind) = item;
-                let Some(name) = branch.name().ok().flatten() else {
+                let Some(name) = branch.name().ok() else {
                     continue;
                 };
                 if matches!(kind, git2::BranchType::Remote) && infra_is_remote_head(name) {
@@ -5159,7 +5160,7 @@ pub(super) mod tests {
             Some("refs/heads/source")
         );
         assert_eq!(repo.refname_to_id("HEAD").unwrap(), head.id());
-        drop((source, shown, head));
+        drop((reflog, source, shown, head));
         drop((repo, other));
         let _ = fs::remove_dir_all(path);
         let _ = fs::remove_dir_all(other_path);
@@ -5264,7 +5265,7 @@ pub(super) mod tests {
                 .unwrap()
                 .name()
                 .unwrap(),
-            Some("origin/main")
+            "origin/main"
         );
         let read = git2::Repository::open(&path).unwrap();
         let settings = read.config().unwrap();
@@ -8573,7 +8574,8 @@ pub(super) mod tests {
             entry.message().unwrap(),
             Some(format!("checkout: moving from alias to {older}").as_str())
         );
-        drop((log, plan, atlas, beacon));
+        drop(log);
+        drop((plan, atlas, beacon));
         let _ = fs::remove_dir_all(atlas_path);
         let _ = fs::remove_dir_all(beacon_path);
     }
@@ -9058,7 +9060,7 @@ pub(super) mod tests {
             .unwrap();
         assert_eq!(
             local.upstream().unwrap().name().unwrap(),
-            Some("origin/team/nested/name")
+            "origin/team/nested/name"
         );
         drop(local);
         drop(atlas);

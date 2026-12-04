@@ -10,6 +10,8 @@ use serde::Serialize;
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
 
+use super::branch::utf8_branch_name;
+
 fn map_git_err(e: git2::Error) -> AppError {
     AppError::unknown_with(
         codes::git::GIT_ERROR,
@@ -158,7 +160,7 @@ pub fn collect_health(repo: &Repository, stale_days: i64) -> Result<HealthReport
         .map_err(map_git_err)?;
     for item in branches {
         let (branch, _) = item.map_err(map_git_err)?;
-        let Some(name) = branch.name().map_err(map_git_err)? else {
+        let Some(name) = utf8_branch_name(&branch).map_err(map_git_err)? else {
             continue;
         };
         branch_count += 1;

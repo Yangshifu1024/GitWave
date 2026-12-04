@@ -43,7 +43,7 @@ pub fn list_worktrees(repo: &Repository) -> Result<Vec<WorktreeInfo>> {
     });
 
     let names = repo.worktrees().map_err(map_git_err)?;
-    for name in names.iter().flatten().flatten() {
+    for name in names.iter().flatten() {
         let wt = repo.find_worktree(name).map_err(map_git_err)?;
         let path = wt.path().to_string_lossy().into_owned();
         let is_locked = wt

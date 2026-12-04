@@ -39,9 +39,8 @@ base64 = "0.23"
 # `Cred::ssh_key_from_agent` works on both once the feature is on.
 # `https` compiles a TLS transport into vendored libgit2 (Secure Transport
 # on macOS, OpenSSL elsewhere) — without it every HTTPS fetch fails with
-# "there is no TLS stream available; class=Ssl (16)". Both features must be
-# declared explicitly: git2 0.21 changed `default` from ["ssh", "https"]
-# to [].
+# "there is no TLS stream available; class=Ssl (16)". The workspace enables
+# both features explicitly because the default feature set is empty.
 # `vendored-openssl` static-links OpenSSL: libssh2-sys pulls openssl-sys,
 # which on macOS otherwise links Homebrew's libssl and the app crashes on
 # launch (missing dylib / Team-ID mismatch under library validation).

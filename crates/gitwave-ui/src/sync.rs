@@ -121,7 +121,7 @@ enum Request {
     },
     Push {
         remote: String,
-        options: PushRequest,
+        options: Box<PushRequest>,
     },
 }
 
@@ -219,13 +219,13 @@ impl Request {
                 };
                 Ok(Self::Push {
                     remote,
-                    options: PushRequest {
+                    options: Box::new(PushRequest {
                         branch: Some(branch),
                         tags: options.tags,
                         force: options.force,
                         confirmed: Some(ConfirmedPush { tip, tags }),
                         destination: Some(destination),
-                    },
+                    }),
                 })
             }
         }
@@ -312,7 +312,7 @@ impl Request {
                 ws,
                 repo,
                 Some(remote),
-                options,
+                *options,
                 None,
                 Some(flag),
                 auth,

@@ -99,7 +99,7 @@ fn replay_sequence(
         // Merge attributes come from the candidate parent's index instead of
         // the user's current checkout. `false` keeps the workdir change local
         // to this handle. The fresh handle also discards any attribute cache.
-        let view = Repository::open(repo.path())?;
+        let mut view = Repository::open(repo.path())?;
         view.set_workdir(scratch, false)?;
         let head = view.find_commit(tip)?;
         let head_tree = head.tree()?;

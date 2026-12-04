@@ -17,6 +17,7 @@ use super::credentials::{
     redacted_url, run_with_credentials, CredentialProvider, CredentialStorageSlot, InlineAuth,
     InlineCredentialProvider,
 };
+use super::git2_adapter::require_sha1;
 use super::remote::{
     attach_proxy, cancelled_if_flagged, provider_for_operation_in, restrict_auth_origin, CancelFlag,
 };
@@ -192,7 +193,7 @@ fn clone_remote_in(
         cancel.as_deref(),
         run_with_credentials(
             &*provider,
-            || builder.clone(url, dest),
+            || builder.clone(url, dest).and_then(require_sha1),
             |e| {
                 // Strip userinfo: tokens pasted into the URL must not reach
                 // error messages, params, or logs.
@@ -315,6 +316,27 @@ mod tests {
         Repository::open(&tmp).expect("open after second init");
 
         fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn clone_sha256_preserves_destination_state() {
+        let source = crate::infrastructure::git::test_helpers::build_sha256_repo();
+        let root = tempfile::tempdir().unwrap();
+        let new_destination = root.path().join("new");
+        let existing_destination = root.path().join("existing");
+        fs::create_dir(&existing_destination).unwrap();
+        let url = source.path().to_str().unwrap();
+
+        for destination in [&new_destination, &existing_destination] {
+            let error = clone_remote(url, destination, None, None, None).unwrap_err();
+            assert!(error
+                .to_string()
+                .contains("GitWave requires a SHA-1 repository"));
+        }
+
+        assert!(!new_destination.exists());
+        assert!(existing_destination.is_dir());
+        assert_eq!(fs::read_dir(existing_destination).unwrap().count(), 0);
     }
 
     #[test]

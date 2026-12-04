@@ -65,7 +65,7 @@ impl ConflictCandidate {
             .map_err(filesystem_error)?;
         let output = temp.path().join("worktree");
         fs::create_dir(&output).map_err(filesystem_error)?;
-        let view = Repository::init_bare(temp.path().join("git"))?;
+        let mut view = Repository::init_bare(temp.path().join("git"))?;
         view.set_odb(&repo.odb()?)?;
         view.set_config(&repo.config()?.snapshot()?)?;
         view.reference("refs/heads/gitwave-merge", head, false, "prepare merge")?;

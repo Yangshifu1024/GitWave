@@ -45,7 +45,20 @@ jobs:
             libxkbcommon-x11-dev libzstd-dev
       - name: Clippy
         id: clippy
-        run: cargo clippy --workspace --locked --all-targets -- -D warnings
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/gitwave-clippy.log"
+          if cargo clippy --workspace --locked --all-targets --message-format=short --color never -- -D warnings 2>&1 | tee "$log"; then
+            exit 0
+          else
+            result=$?
+          fi
+          while IFS= read -r diagnostic; do
+            diagnostic=${diagnostic%$'\r'}
+            diagnostic=${diagnostic:0:480}
+            printf '::error title=Clippy diagnostic::%s\n' "${diagnostic//%/%25}"
+          done < <(sed -nE '/^error(\[[^]]+\])?:|: (fatal )?error( (C|D|LNK)[0-9]+)?:/p' "$log" | sed -n '1,10p')
+          exit "$result"
       - name: Rust tests
         id: rust_tests
         shell: bash
@@ -63,14 +76,30 @@ jobs:
       - name: Check translations
         id: translations
         run: python assets/locales/check.py
-      - name: Verify libgit2 HTTPS support
-        id: libgit2_https
+      - name: Verify libgit2 transport support
+        id: libgit2_transport
         shell: bash
         run: |
           cargo tree --locked -e features -p gitwave-core > git-features.txt
           grep -Fq 'git2 feature "https"' git-features.txt
-          find target -path '*/out/include/git2_features.h' -exec grep -lE '^#define GIT_HTTPS 1[[:space:]]*$' {} + > git-https-headers.txt
-          test -s git-https-headers.txt
+          grep -Fq 'git2 feature "ssh"' git-features.txt
+          case "$RUNNER_OS" in
+            Windows) backend=GIT_HTTPS_WINHTTP ;;
+            macOS) backend=GIT_HTTPS_SECURETRANSPORT ;;
+            Linux) backend=GIT_HTTPS_OPENSSL ;;
+          esac
+          matching_header=
+          while IFS= read -r header; do
+            if grep -Eq '^#define LIBGIT2_VERSION_MAJOR[[:space:]]+2$' "${header%/*}/git2/version.h" &&
+               grep -Fxq '#define GIT_HTTPS 1' "$header" &&
+               grep -Fxq '#define GIT_SSH 1' "$header" &&
+               grep -Fxq "#define $backend 1" "$header"; then
+              matching_header=$header
+              break
+            fi
+          done < <(find "${CARGO_TARGET_DIR:-target}" -path '*/out/include/git2_features.h')
+          test -n "$matching_header"
+          echo "Verified libgit2 2.x SSH and $backend in $matching_header"
       - name: Annotate failed validation stages
         if: failure()
         shell: bash
@@ -78,6 +107,6 @@ jobs:
           CLIPPY_RESULT: ${{ steps.clippy.outcome }}
           TEST_RESULT: ${{ steps.rust_tests.outcome }}
           TRANSLATIONS_RESULT: ${{ steps.translations.outcome }}
-          HTTPS_RESULT: ${{ steps.libgit2_https.outcome }}
+          TRANSPORT_RESULT: ${{ steps.libgit2_transport.outcome }}
         run: |
-          echo "::error title=Workspace validation::Clippy=$CLIPPY_RESULT, Rust tests=$TEST_RESULT, translations=$TRANSLATIONS_RESULT, libgit2 HTTPS=$HTTPS_RESULT"
+          echo "::error title=Workspace validation::Clippy=$CLIPPY_RESULT, Rust tests=$TEST_RESULT, translations=$TRANSLATIONS_RESULT, libgit2 transports=$TRANSPORT_RESULT"

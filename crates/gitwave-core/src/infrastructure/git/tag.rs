@@ -49,7 +49,6 @@ pub fn list_tags(repo: &Repository) -> Result<Vec<TagInfo>> {
         .iter()
         .flatten()
         .flatten()
-        .flatten()
         .map(str::to_string)
         .collect();
     names.sort();

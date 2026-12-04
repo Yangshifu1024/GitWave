@@ -784,9 +784,7 @@ dependencies = [
 
 [[package]]
 name = "git2"
-version = "0.21.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ddddbf932745a6be37109b6112d3ee09696106f848449069d3a57bba937ab82e"
+version = "0.22.0-rc.1"
 dependencies = [
  "bitflags 2.13.2",
  "libc",
@@ -1388,7 +1386,7 @@ dependencies = [
 
 [[package]]
 name = "libgit2-sys"
-version = "0.18.8+1.9.7"
+version = "0.19.0-rc.1+2.0.0-rc.1"
 dependencies = [
  "cc",
  "libc",

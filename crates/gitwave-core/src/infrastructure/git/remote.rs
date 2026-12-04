@@ -596,12 +596,7 @@ pub fn push_with_options(
 /// Remote names configured on the repository.
 pub fn list_remotes(repo: &Repository) -> Result<Vec<String>> {
     let remotes = repo.remotes().map_err(map_git_err)?;
-    Ok(remotes
-        .iter()
-        .flatten()
-        .flatten()
-        .map(str::to_string)
-        .collect())
+    Ok(remotes.iter().flatten().map(str::to_string).collect())
 }
 
 /// One configured remote with its URLs (`git remote -v` equivalent).
@@ -626,7 +621,7 @@ impl RemoteInfo {
 pub fn list_remote_details(repo: &Repository) -> Result<Vec<RemoteInfo>> {
     let names = repo.remotes().map_err(map_git_err)?;
     let mut out = Vec::new();
-    for name in names.iter().flatten().flatten() {
+    for name in names.iter().flatten() {
         let remote = repo.find_remote(name).map_err(map_git_err)?;
         out.push(RemoteInfo::from_remote(name, &remote));
     }
@@ -859,13 +854,7 @@ fn ref_descendant(name: &str, prefix: &str) -> bool {
 fn check_remote_rename_refs(repo: &Repository, old_name: &str, new_name: &str) -> Result<()> {
     let collides = |a: &str, b: &str| ref_descendant(a, b) || ref_descendant(b, a);
     let mut other_remotes = Vec::new();
-    for name in repo
-        .remotes()
-        .map_err(remote_op_err)?
-        .iter()
-        .flatten()
-        .flatten()
-    {
+    for name in repo.remotes().map_err(remote_op_err)?.iter().flatten() {
         if name == old_name {
             continue;
         }
@@ -955,13 +944,7 @@ pub fn remove_remote_checked(repo: &Repository, original: &RemoteInfo) -> Result
         )));
     }
     let mut other_remotes = Vec::new();
-    for name in repo
-        .remotes()
-        .map_err(remote_op_err)?
-        .iter()
-        .flatten()
-        .flatten()
-    {
+    for name in repo.remotes().map_err(remote_op_err)?.iter().flatten() {
         if name != original.name {
             other_remotes.push(repo.find_remote(name).map_err(remote_op_err)?);
         }
@@ -1035,9 +1018,7 @@ fn check_remove_worktree_heads(repo: &Repository, removed: &HashSet<Vec<u8>>) ->
         check_head(&Repository::open(repo.commondir()).map_err(remote_op_err)?)?;
     }
     for name in repo.worktrees().map_err(remote_op_err)?.iter() {
-        let Some(name) = name.map_err(remote_op_err)? else {
-            continue;
-        };
+        let name = name.map_err(remote_op_err)?;
         let worktree = repo.find_worktree(name).map_err(remote_op_err)?;
         if !worktree.path().exists() {
             continue;
@@ -1878,6 +1859,34 @@ mod tests {
             "file:///mirror.git"
         );
         assert_eq!(repo.head().unwrap().target(), Some(tip));
+        cleanup(&path);
+    }
+
+    #[test]
+    fn remove_remote_preserves_non_tracking_branch_config() {
+        let (path, repo) = build_linear_repo(1);
+        add_remote(&repo, "origin", "file:///origin.git").unwrap();
+        add_remote(&repo, "backup", "file:///backup.git").unwrap();
+        let mut config = repo.config().unwrap();
+        config.set_str("branch.topic.remote", "backup").unwrap();
+        config
+            .set_str("branch.topic.merge", "refs/heads/main")
+            .unwrap();
+        config
+            .set_str("branch.topic.remote.note", "origin")
+            .unwrap();
+
+        remove_remote(&repo, "origin").unwrap();
+
+        assert_eq!(config.get_string("branch.topic.remote").unwrap(), "backup");
+        assert_eq!(
+            config.get_string("branch.topic.merge").unwrap(),
+            "refs/heads/main"
+        );
+        assert_eq!(
+            config.get_string("branch.topic.remote.note").unwrap(),
+            "origin"
+        );
         cleanup(&path);
     }
 

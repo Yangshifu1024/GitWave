@@ -849,7 +849,7 @@ fn occupied_worktree(repo: &Repository, local_ref: &str) -> Result<Option<String
         }
     }
     let linked = repo.commondir().join("worktrees");
-    for name in repo.worktrees()?.iter().flatten().flatten() {
+    for name in repo.worktrees()?.iter().flatten() {
         // The registered HEAD remains available when a linked worktree lives
         // on an unmounted volume or its directory was temporarily moved.
         let head = match fs::read(linked.join(name).join("HEAD")) {

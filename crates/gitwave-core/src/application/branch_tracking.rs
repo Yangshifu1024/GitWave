@@ -12,7 +12,7 @@ use crate::{
         error::{AppError, Result},
         error_codes::git as errors,
     },
-    infrastructure::git::history::is_remote_head,
+    infrastructure::git::{branch::utf8_branch_name, history::is_remote_head},
 };
 
 #[derive(Debug)]
@@ -75,14 +75,14 @@ pub fn prepare_tracking(
     let upstream = local.upstream().ok();
     let current = upstream
         .as_ref()
-        .and_then(|branch| branch.name().ok().flatten().map(str::to_owned));
+        .and_then(|branch| branch.name().ok().map(str::to_owned));
     let current_ref = upstream
         .as_ref()
         .and_then(|branch| branch.get().name().ok().map(str::to_owned));
     let mut remotes = Vec::new();
     for remote in repo.branches(Some(BranchType::Remote))? {
         let (branch, _) = remote?;
-        if let Some(name) = branch.name()?.filter(|name| !is_remote_head(name)) {
+        if let Some(name) = utf8_branch_name(&branch)?.filter(|name| !is_remote_head(name)) {
             remotes.push(RemoteBranch {
                 name: name.to_owned(),
                 mapping: upstream_config(&repo, &format!("refs/remotes/{name}")).ok(),

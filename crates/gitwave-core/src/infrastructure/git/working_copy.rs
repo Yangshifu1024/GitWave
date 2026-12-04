@@ -119,7 +119,7 @@ fn head_meta(repo: &Repository) -> Result<(String, Option<String>, String, Optio
                     .find_branch(&branch, git2::BranchType::Local)
                     .ok()
                     .and_then(|b| b.upstream().ok())
-                    .and_then(|u| u.name().ok().flatten().map(str::to_string));
+                    .and_then(|u| u.name().ok().map(str::to_string));
                 Ok((branch, upstream, sha, message))
             } else {
                 // Detached HEAD: amend is hidden by the UI (message stays but

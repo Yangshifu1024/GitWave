@@ -26,7 +26,9 @@ use crate::{
         },
     },
     infrastructure::git::{
+        branch::utf8_branch_name,
         credentials::InlineAuth,
+        git2_adapter::open_sha1,
         history::is_remote_head,
         remote::{effective_push_url, file_push_path, CancelFlag},
     },
@@ -88,7 +90,7 @@ pub fn prepare_file_remote_deletions(
     let reference = format!("refs/heads/{branch}");
     let mut counterparts = Vec::new();
     let config = repo.config()?;
-    for name in repo.remotes()?.iter().flatten().flatten() {
+    for name in repo.remotes()?.iter().flatten() {
         let tracking = format!("refs/remotes/{name}/{branch}");
         let Some(BranchTarget::Direct(tip)) = read_target(&repo, &tracking)? else {
             continue;
@@ -102,7 +104,7 @@ pub fn prepare_file_remote_deletions(
     let mut complete = true;
     for branch in repo.branches(Some(git2::BranchType::Remote))? {
         let (branch, _) = branch?;
-        let Some(name) = branch.name()?.filter(|name| !is_remote_head(name)) else {
+        let Some(name) = utf8_branch_name(&branch)?.filter(|name| !is_remote_head(name)) else {
             continue;
         };
         let Some(remote) = counterpart_remote(&repo, branch.get(), name, local.local_name()) else {
@@ -165,20 +167,15 @@ pub fn prepare_branch_remote_deletions(
     let mut names = HashSet::new();
     for branch in repo.branches(Some(git2::BranchType::Remote))? {
         let (branch, _) = branch?;
-        let Some(displayed) = branch.name()?.filter(|name| !is_remote_head(name)) else {
+        let Some(displayed) = utf8_branch_name(&branch)?.filter(|name| !is_remote_head(name))
+        else {
             continue;
         };
         let local_name = local.local_name();
         let canonical_owner = displayed
             .strip_suffix(local_name)
             .and_then(|prefix| prefix.strip_suffix('/'))
-            .filter(|owner| {
-                configured
-                    .iter()
-                    .flatten()
-                    .flatten()
-                    .any(|name| name == *owner)
-            });
+            .filter(|owner| configured.iter().flatten().any(|name| name == *owner));
         let Some(expected_owner) = canonical_owner
             .or_else(|| counterpart_remote(&repo, branch.get(), displayed, local_name))
         else {
@@ -564,7 +561,7 @@ impl Destination {
 fn open_file_repo(path: &Path) -> Result<Repository> {
     // Do not collapse ".." before resolving any preceding symlink.
     let physical = fs::canonicalize(path).map_err(filesystem_error)?;
-    Ok(Repository::open(physical)?)
+    Ok(open_sha1(physical)?)
 }
 
 fn require_local_receive_policy(repo: &Repository) -> Result<()> {

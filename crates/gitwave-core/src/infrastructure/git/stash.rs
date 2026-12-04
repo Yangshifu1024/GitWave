@@ -98,7 +98,7 @@ const STASH: &str = "refs/stash";
 
 pub(crate) struct LockedStash<'repo> {
     transaction: git2::Transaction<'repo>,
-    reflog: git2::Reflog,
+    reflog: git2::Reflog<'repo>,
     index: usize,
     selected: git2::Oid,
 }

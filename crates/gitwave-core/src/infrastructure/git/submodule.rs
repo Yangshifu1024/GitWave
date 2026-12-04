@@ -319,6 +319,30 @@ mod tests {
     }
 
     #[test]
+    fn add_sha256_submodule_leaves_parent_index_unchanged() {
+        let child = crate::infrastructure::git::test_helpers::build_sha256_repo();
+        let (parent_path, repo) = build_linear_repo(1);
+        let url = reqwest::Url::from_file_path(child.path()).unwrap();
+        let mut parent_index = repo.index().unwrap();
+        parent_index
+            .read_tree(&repo.head().unwrap().peel_to_tree().unwrap())
+            .unwrap();
+        parent_index.write().unwrap();
+        let index = repo.path().join("index");
+        let original_index = fs::read(&index).unwrap();
+
+        let error = add_submodule(&repo, url.as_str(), "libs/child", None, None).unwrap_err();
+
+        assert_eq!(error.code(), codes::git::SUBMODULE_CLONE_FAILED);
+        assert!(error
+            .to_string()
+            .contains("GitWave requires a SHA-1 repository"));
+        assert_eq!(fs::read(index).unwrap(), original_index);
+        assert!(!parent_path.join("libs/child").exists());
+        cleanup(&parent_path);
+    }
+
+    #[test]
     fn add_then_deinit_roundtrip() {
         let (child_path, _child) = build_linear_repo(1);
         let (parent_path, repo) = build_linear_repo(1);
