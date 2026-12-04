@@ -1,7 +1,7 @@
 use std::fmt::Write;
 
 use gitwave_core::domain::diff::{DiffLineKind, FileDiff};
-use gitwave_core::domain::history::{CommitSummary, FileSummary};
+use gitwave_core::domain::history::{CommitRefKind, CommitSummary, FileSummary};
 use gitwave_core::domain::history_graph::RowArt;
 use gitwave_core::infrastructure::{git::diff_preview::DiffPreview, history_time};
 use nsh_base::{DiffInline, DiffLayout, DiffViewElement, TreeItem, diff_view};
@@ -157,9 +157,18 @@ pub(crate) fn commit_columns(
                         .map(|reference| reference.name.as_str())
                         .collect::<Vec<_>>()
                         .join(" · ");
-                    view().app_class("h-4 max-w-[136px] flex-row items-center gap-1 rounded-sm bg-history-selection px-1.5 text-[11px] text-primary")
-                        .child(crate::chrome::icon(crate::chrome::glyph::BRANCH, 11.0))
-                        .child(text(labels).truncate())
+                    let glyph = if commit.refs.iter().all(|reference| reference.kind == CommitRefKind::Tag) {
+                        crate::chrome::glyph::TAG
+                    } else {
+                        crate::chrome::glyph::BRANCH
+                    };
+                    view()
+                        .app_class("h-4 flex-row items-center gap-1 rounded-sm bg-history-selection px-1.5 text-[11px] text-primary")
+                        .max_w(px(136.0))
+                        .overflow_hidden()
+                        .tooltip(text(labels.clone()).app_class("rounded-md border border-border bg-popover px-2 py-1"))
+                        .child(crate::chrome::icon(glyph, 11.0))
+                        .child(text(labels).min_w(px(0.0)).truncate())
                 })
             })
         }))

@@ -2580,6 +2580,19 @@ fn sidebar_tags(state: Workbench, show_changes: Signal<bool>) -> impl IntoElemen
             tree()
                 .h(move || px(count.get().unwrap_or(0).min(4) as f32 * 24.0))
                 .item_class("h-6 rounded-sm hover:bg-sidebar-accent selected:bg-sidebar-selection")
+                .render_item(|entry: &TreeEntry| {
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .overflow_hidden()
+                        .tooltip(
+                            text(entry.label.clone())
+                                .app_class("rounded-md border border-border bg-popover px-2 py-1"),
+                        )
+                        .child(crate::chrome::icon(crate::chrome::glyph::TAG, 11.0))
+                        .child(text(entry.label.clone()).min_w(px(0.0)).truncate())
+                })
                 .items(move || {
                     state.resources.with(|resources| {
                         resources
