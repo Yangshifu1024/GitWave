@@ -3,28 +3,49 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use gitwave_core::application::{AppContext, create_workspace, set_active_repo};
+use gitwave_core::application::use_cases::{list_repos, relink_repo, remove_repo, reorder_repos};
+use gitwave_core::application::{
+    AppContext, create_workspace, delete_workspace, rename_workspace, set_active_repo,
+};
 use gitwave_core::domain::branch::BranchInfo;
 use gitwave_core::domain::error_codes::git::HISTORY_CURSOR_EXPIRED;
 use gitwave_core::domain::history::{CommitDetails, CommitSummary};
 use gitwave_core::domain::history_graph::route;
-use gitwave_core::domain::workspace::{RepoRef, Workspace};
+use gitwave_core::domain::workspace::{RepoRef, RepoStatus, Workspace};
 use gitwave_core::infrastructure::git::diff_preview::DiffPreview;
+use gitwave_core::infrastructure::persistence::WorkspaceRepository;
 use nsh_base::{
-    SelectItem, SelectValue, TreeItem, button, dialog, h_resizable, resizable_panel, select, theme,
-    tree, v_resizable,
+    SelectItem, SelectValue, TreeEntry, TreeItem, button, context_menu, dialog, menu, menu_item,
+    menu_separator, theme, tree,
 };
-use nsh_core::element::input;
+use nsh_core::element::{
+    desktop::{MenuItem, set_application_menu},
+    input, on_key,
+};
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
+use nsh_core::t;
 
-use crate::{branches, catalog, changes, history_view};
+use crate::{
+    ai_preview::AiPreview,
+    branches, catalog, changes,
+    history_search::HistorySearch,
+    history_view,
+    layout::{Divider, Layout, Ratios},
+    palette_actions::{self, Outcome},
+    sync::{Action as SyncAction, Sync},
+};
+use gitwave_core::application::use_cases::ai_preview::AiTask;
 
 const NEW_WORKSPACE: &str = "nsh:new-workspace";
+const IMPORT_WORKSPACE: &str = "nsh:import-workspace";
+const EXPORT_WORKSPACE: &str = "nsh:export-workspace";
 
 #[derive(Clone, Copy)]
 struct Workbench {
+    owner: Owner,
     context: Signal<Option<AppContext>>,
+    layout: Layout,
     workspaces: Signal<Vec<Workspace>>,
     active_workspace: Signal<Option<SharedString>>,
     active_repository: Signal<Option<RepoRef>>,
@@ -32,6 +53,7 @@ struct Workbench {
     commits: Signal<Vec<CommitSummary>>,
     history_cursor: Signal<Option<String>>,
     selected_commit: Signal<Option<String>>,
+    locating_commit: Signal<Option<String>>,
     details: Signal<Option<CommitDetails>>,
     selected_file: Signal<Option<SharedString>>,
     file_items: Signal<Vec<TreeItem>>,
@@ -43,7 +65,13 @@ struct Workbench {
     loading_more: Signal<bool>,
     git_busy: Signal<bool>,
     adding_repository: Signal<bool>,
+    repository_editor: Signal<Option<RepoRef>>,
+    repository_confirm_remove: Signal<bool>,
+    repository_edit_path: Signal<String>,
+    repository_edit_error: Signal<Option<SharedString>>,
     new_workspace_open: Signal<bool>,
+    workspace_delete_requested: Signal<bool>,
+    renaming_workspace: Signal<Option<String>>,
     new_workspace_name: Signal<String>,
     creating_workspace: Signal<bool>,
     repository_request: Signal<u64>,
@@ -58,10 +86,694 @@ struct Selection {
     write: Mutex<()>,
 }
 
+enum RepositoryEdit {
+    Relink(String),
+    Remove,
+    Reorder(Vec<String>),
+}
+
+#[derive(Clone, Copy)]
+struct DesktopMenus {
+    settings: crate::settings::Settings,
+    transfer: crate::workspace_transfer::Transfer,
+    hooks: crate::hooks::Hooks,
+    lfs: crate::lfs::Lfs,
+    add: crate::repository_add::AddRepositories,
+    setup: crate::repository_setup::RepositorySetup,
+    palette: CommandPalette,
+    about: Signal<bool>,
+    sync: Sync,
+    worktrees: crate::worktrees::Worktrees,
+    branch_actions: branches::Branches,
+    changes: changes::Changes,
+    external: crate::external_tools::ExternalTools,
+    health: crate::health::Health,
+    ai_settings: crate::ai_settings::AiSettings,
+    pr: crate::pr_description::PrDescription,
+}
+
+#[derive(Clone, Copy)]
+struct CommandPalette {
+    search: HistorySearch,
+    error: Signal<Option<SharedString>>,
+    running: Signal<bool>,
+    preview: AiPreview,
+    explanation: AiPreview,
+}
+
+impl CommandPalette {
+    fn new(state: Workbench) -> Self {
+        let palette = Self {
+            search: HistorySearch::new(state.active_repository),
+            error: signal(None),
+            running: signal(false),
+            preview: AiPreview::new(state.active_repository),
+            explanation: AiPreview::new(state.active_repository),
+        };
+        effect(move || {
+            state.active_repository.with(|_| {});
+            palette.error.set(None);
+            palette.preview.close();
+            palette.explanation.close();
+        });
+        palette
+    }
+
+    fn close(self) {
+        self.search.close();
+        self.error.set(None);
+        self.preview.close();
+    }
+
+    fn ask(self, state: Workbench) {
+        let query = self.search.query();
+        let Some((context, repo)) = state
+            .context
+            .get_untracked()
+            .zip(state.active_repository.get_untracked())
+        else {
+            return;
+        };
+        if !query.trim().is_empty() && repo.status == RepoStatus::Active {
+            self.error.set(None);
+            self.preview.open(
+                context,
+                repo,
+                AiTask::Palette {
+                    query: query.trim().to_owned(),
+                },
+            );
+        }
+    }
+
+    fn run(
+        self,
+        state: Workbench,
+        show_changes: Signal<bool>,
+        sync: Sync,
+        changes: changes::Changes,
+    ) {
+        let Some(intent) = self.preview.intent() else {
+            return;
+        };
+        if self.running.get_untracked() || state.git_busy.get_untracked() || intent.action == "none"
+        {
+            return;
+        }
+        let Some((context, repo)) = state
+            .context
+            .get_untracked()
+            .zip(state.active_repository.get_untracked())
+        else {
+            return;
+        };
+        if intent.action == "fetch_remotes" {
+            self.close();
+            sync.configure(SyncAction::Fetch);
+            return;
+        }
+        let writes = intent.requires_confirm;
+        self.error.set(None);
+        self.running.set(true);
+        if writes {
+            state.git_busy.set(true);
+        }
+        crate::ui::spawn_for(state.owner, async move {
+            let target = repo.clone();
+            let operation_context = context.clone();
+            let result =
+                blocking(move || palette_actions::apply(&operation_context, &target, &intent))
+                    .await;
+            self.running.set(false);
+            if writes {
+                state.git_busy.set(false);
+            }
+            if !state
+                .active_repository
+                .with_untracked(|selected| selected.as_ref() == Some(&repo))
+            {
+                return;
+            }
+            let outcome = match result {
+                Ok(Ok(outcome)) => outcome,
+                Ok(Err(error)) => {
+                    self.error.set(Some(error.to_string().into()));
+                    return;
+                }
+                Err(error) => {
+                    self.error.set(Some(error.to_string().into()));
+                    return;
+                }
+            };
+            self.close();
+            match outcome {
+                Outcome::Locate(sha) => {
+                    show_changes.set(false);
+                    state.locate_commit(sha);
+                }
+                Outcome::Explain(sha) => {
+                    self.explanation.open(context, repo, AiTask::Commit { sha })
+                }
+                outcome => {
+                    state.refresh_history();
+                    changes.refresh(Some(repo), true);
+                    if let Some(notice) = outcome.notice() {
+                        state.status.set(notice.into());
+                    }
+                }
+            }
+        });
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DesktopCommand {
+    About,
+    Settings,
+    Updates,
+    NewWorkspace,
+    RenameWorkspace,
+    DeleteWorkspace,
+    ImportWorkspace,
+    ExportWorkspace,
+    WorkspaceAi,
+    AddRepositories,
+    InitRepository,
+    CloneRepository,
+    Worktrees,
+    NewBranch,
+    Refresh,
+    Fetch,
+    Pull,
+    Push,
+    Hooks,
+    Lfs,
+    Health,
+    PrDescription,
+    PrPreview,
+    OpenFolder,
+    ChooseTerminal,
+    ChooseEditor,
+    History,
+    Changes,
+    Navigator,
+    Palette,
+}
+
+type MenuCommand = (DesktopCommand, &'static str, &'static str);
+
+const MENU_GROUPS: &[(&str, &[MenuCommand])] = &[
+    (
+        "GitWave",
+        &[
+            (DesktopCommand::About, "about", "about.title"),
+            (DesktopCommand::Settings, "settings", "menu.app.settings"),
+            (
+                DesktopCommand::Updates,
+                "updates",
+                "menu.file.checkUpdates.label",
+            ),
+        ],
+    ),
+    (
+        "menu.menus.workspace",
+        &[
+            (
+                DesktopCommand::NewWorkspace,
+                "workspace.new",
+                "menu.workspace.new.text",
+            ),
+            (
+                DesktopCommand::RenameWorkspace,
+                "workspace.rename",
+                "menu.workspace.rename.text",
+            ),
+            (
+                DesktopCommand::ImportWorkspace,
+                "workspace.import",
+                "menu.workspace.import.text",
+            ),
+            (
+                DesktopCommand::ExportWorkspace,
+                "workspace.export",
+                "menu.workspace.export.text",
+            ),
+            (
+                DesktopCommand::WorkspaceAi,
+                "workspace.ai",
+                "menu.workspace.ai.text",
+            ),
+            (
+                DesktopCommand::DeleteWorkspace,
+                "workspace.delete",
+                "menu.workspace.delete.text",
+            ),
+        ],
+    ),
+    (
+        "menu.menus.repository",
+        &[
+            (
+                DesktopCommand::AddRepositories,
+                "repository.add",
+                "menu.repository.add.text",
+            ),
+            (
+                DesktopCommand::Fetch,
+                "repository.fetch",
+                "palette.command.fetchRemote",
+            ),
+            (
+                DesktopCommand::Refresh,
+                "repository.refresh",
+                "common.refresh",
+            ),
+            (
+                DesktopCommand::InitRepository,
+                "repository.init",
+                "menu.repository.init.text",
+            ),
+            (
+                DesktopCommand::CloneRepository,
+                "repository.clone",
+                "menu.repository.clone.text",
+            ),
+            (
+                DesktopCommand::Hooks,
+                "repository.hooks",
+                "repo.hooks.title",
+            ),
+            (DesktopCommand::Lfs, "repository.lfs", "repo.lfs.title"),
+            (
+                DesktopCommand::Worktrees,
+                "repository.worktrees",
+                "menu.repository.worktreeNew.text",
+            ),
+            (
+                DesktopCommand::Health,
+                "repository.health",
+                "app.sidebar.health",
+            ),
+            (
+                DesktopCommand::OpenFolder,
+                "repository.folder",
+                "menu.repository.openFolder",
+            ),
+            (
+                DesktopCommand::ChooseTerminal,
+                "repository.terminal",
+                "menu.repository.openTerminal",
+            ),
+            (
+                DesktopCommand::ChooseEditor,
+                "repository.editor",
+                "menu.repository.openEditor",
+            ),
+        ],
+    ),
+    (
+        "menu.menus.branch",
+        &[
+            (
+                DesktopCommand::NewBranch,
+                "branch.new",
+                "menu.branch.new.text",
+            ),
+            (
+                DesktopCommand::Pull,
+                "branch.pull",
+                "menu.branch.pull.label",
+            ),
+            (
+                DesktopCommand::Push,
+                "branch.push",
+                "menu.branch.push.label",
+            ),
+            (
+                DesktopCommand::PrPreview,
+                "branch.pr-preview",
+                "ai.preview.pr",
+            ),
+            (
+                DesktopCommand::PrDescription,
+                "branch.pr-description",
+                "commits.pr.title",
+            ),
+        ],
+    ),
+    (
+        "menu.menus.view",
+        &[
+            (
+                DesktopCommand::History,
+                "view.history",
+                "app.workbench.history",
+            ),
+            (
+                DesktopCommand::Changes,
+                "view.changes",
+                "app.workbench.changes",
+            ),
+            (
+                DesktopCommand::Navigator,
+                "view.navigator",
+                "menu.view.showNavigator",
+            ),
+            (
+                DesktopCommand::Palette,
+                "view.palette",
+                "menu.view.commandPalette",
+            ),
+        ],
+    ),
+];
+
+fn menu_title(key: &str) -> String {
+    if key == "GitWave" {
+        if cfg!(target_os = "macos") {
+            key.to_owned()
+        } else {
+            t!("menu.menus.file")
+        }
+    } else {
+        t!(key)
+    }
+}
+
+impl DesktopCommand {
+    fn enabled(self, state: Workbench) -> bool {
+        let catalog_ready = state.context.with(Option::is_some);
+        match self {
+            Self::Settings => catalog_ready,
+            Self::NewWorkspace | Self::ImportWorkspace => {
+                catalog_ready && !state.creating_workspace.get()
+            }
+            Self::RenameWorkspace | Self::ExportWorkspace => {
+                catalog_ready
+                    && !state.creating_workspace.get()
+                    && state.active_workspace.with(Option::is_some)
+            }
+            Self::Refresh => {
+                catalog_ready
+                    && !state.repository_edits_busy()
+                    && state.active_workspace.with(Option::is_some)
+            }
+            Self::DeleteWorkspace => {
+                catalog_ready
+                    && !state.repository_edits_busy()
+                    && state.active_workspace.with(Option::is_some)
+            }
+            Self::WorkspaceAi => catalog_ready && state.active_workspace.with(Option::is_some),
+            Self::AddRepositories => catalog_ready && !state.adding_repository.get(),
+            Self::InitRepository | Self::CloneRepository => {
+                state.active_workspace.with(Option::is_some)
+                    && !state.adding_repository.get()
+                    && !state.git_busy.get()
+            }
+            Self::Hooks | Self::Lfs | Self::Worktrees => {
+                state.active_repository.with(Option::is_some) && !state.git_busy.get()
+            }
+            Self::Fetch | Self::Pull | Self::Push | Self::NewBranch => {
+                !state.git_busy.get()
+                    && state.active_repository.with(|repo| {
+                        repo.as_ref()
+                            .is_some_and(|repo| repo.status == RepoStatus::Active)
+                    })
+                    && (matches!(self, Self::Fetch | Self::NewBranch)
+                        || state
+                            .branches
+                            .with(|branches| branches.iter().any(|branch| branch.is_current)))
+            }
+            Self::OpenFolder | Self::ChooseTerminal | Self::ChooseEditor => {
+                state.active_repository.with(Option::is_some)
+            }
+            Self::Health | Self::PrDescription | Self::PrPreview => {
+                catalog_ready
+                    && state.active_repository.with(|repo| {
+                        repo.as_ref()
+                            .is_some_and(|repo| repo.status == RepoStatus::Active)
+                    })
+            }
+            Self::About
+            | Self::Updates
+            | Self::History
+            | Self::Changes
+            | Self::Navigator
+            | Self::Palette => true,
+        }
+    }
+}
+
+impl DesktopMenus {
+    fn register(self, state: Workbench, show_changes: Signal<bool>) {
+        effect(move || {
+            let changes = show_changes.get();
+            let navigator = state.layout.navigator_visible.get();
+            set_application_menu(
+                MENU_GROUPS
+                    .iter()
+                    .map(|(title, entries)| {
+                        let mut items: Vec<_> = entries
+                            .iter()
+                            .map(|&(command, _, label)| {
+                                let item = MenuItem::new(t!(label))
+                                    .disabled(!command.enabled(state))
+                                    .on_select(move || self.execute(command, state, show_changes));
+                                match command {
+                                    DesktopCommand::History => item.checked(!changes),
+                                    DesktopCommand::Changes => item.checked(changes),
+                                    DesktopCommand::Navigator => item.checked(navigator),
+                                    _ => item,
+                                }
+                            })
+                            .collect();
+                        if *title == "GitWave" {
+                            use nsh_core::desktop::MenuRole;
+                            if cfg!(target_os = "macos") {
+                                items.push(MenuItem::separator());
+                                items.extend(
+                                    [MenuRole::Hide, MenuRole::HideOthers, MenuRole::ShowAll]
+                                        .map(MenuItem::role),
+                                );
+                            }
+                            items.push(MenuItem::separator());
+                            items.push(if cfg!(target_os = "macos") {
+                                MenuItem::role(MenuRole::Quit)
+                            } else {
+                                MenuItem::role(MenuRole::Quit).label(t!("menu.file.quit.label"))
+                            });
+                        }
+                        MenuItem::submenu(menu_title(title), items)
+                    })
+                    .collect::<Vec<_>>(),
+            );
+        });
+    }
+
+    fn execute(self, command: DesktopCommand, state: Workbench, show_changes: Signal<bool>) {
+        if !command.enabled(state) {
+            return;
+        }
+        match command {
+            DesktopCommand::About => self.about.set(true),
+            DesktopCommand::Settings => self.settings.open(),
+            DesktopCommand::Updates => self.settings.check_for_updates(),
+            DesktopCommand::NewWorkspace => state.open_new_workspace(),
+            DesktopCommand::RenameWorkspace => state.open_workspace_editor(false),
+            DesktopCommand::DeleteWorkspace => state.open_workspace_editor(true),
+            DesktopCommand::ImportWorkspace => self.transfer.open_import(),
+            DesktopCommand::ExportWorkspace => state.open_workspace_export(self.transfer),
+            DesktopCommand::WorkspaceAi => {
+                let active = state.active_workspace.get_untracked();
+                if let Some((id, name)) = state.workspaces.with_untracked(|workspaces| {
+                    let id = active?;
+                    let workspace = workspaces
+                        .iter()
+                        .find(|workspace| workspace.id == id.as_ref())?;
+                    Some((id, workspace.name.clone()))
+                }) {
+                    self.ai_settings.open(id, name);
+                }
+            }
+            DesktopCommand::AddRepositories => self.add.open(),
+            DesktopCommand::InitRepository => self.setup.open_init(),
+            DesktopCommand::CloneRepository => self.setup.open_clone(),
+            DesktopCommand::Worktrees => self.worktrees.open(true),
+            DesktopCommand::NewBranch => self.branch_actions.open_new(),
+            DesktopCommand::Refresh => state.refresh_workbench(self.sync, self.changes),
+            DesktopCommand::Fetch => self.sync.configure(SyncAction::Fetch),
+            DesktopCommand::Pull => self.sync.configure(SyncAction::Pull),
+            DesktopCommand::Push => self.sync.configure(SyncAction::Push),
+            DesktopCommand::Hooks => self.hooks.open(),
+            DesktopCommand::Lfs => self.lfs.open(),
+            DesktopCommand::Health => self.health.open(),
+            DesktopCommand::PrPreview => self.pr.open(false),
+            DesktopCommand::PrDescription => self.pr.open(true),
+            DesktopCommand::OpenFolder => self.external.open_folder(),
+            DesktopCommand::ChooseTerminal => {
+                self.external.choose(crate::external_tools::Tool::Terminal)
+            }
+            DesktopCommand::ChooseEditor => {
+                self.external.choose(crate::external_tools::Tool::Editor)
+            }
+            DesktopCommand::History => show_changes.set(false),
+            DesktopCommand::Changes => show_changes.set(true),
+            DesktopCommand::Navigator => state.layout.toggle_navigator(),
+            DesktopCommand::Palette => self.palette.search.open(),
+        }
+    }
+
+    fn palette(
+        self,
+        state: Workbench,
+        show_changes: Signal<bool>,
+        changes: changes::Changes,
+    ) -> impl IntoElement {
+        let palette = self.palette;
+        view()
+            .child(dynamic(move || {
+                palette.search.is_open().then(|| {
+                    dialog()
+                        .label(|| t!("menu.view.commandPalette"))
+                        .close_on_escape(move || palette.preview.active() && !palette.running.get())
+                        .on_cancel(move || {
+                            if !palette.running.get_untracked() {
+                                palette.close();
+                            }
+                        })
+                        .child(crate::ui::dialog_body_with_focused_content(
+                            view().p_3().child(dynamic(move || {
+                                if palette.preview.active() {
+                                    view().gap_3()
+                                        .child(palette.preview.panel())
+                                        .child(dynamic(move || palette.error.get().map(text)))
+                                        .child(dynamic(move || {
+                                            palette.preview.intent().filter(|intent| intent.action != "none").map(|_| {
+                                                button().child(text(|| t!("palette.run")))
+                                                    .disabled(move || palette.running.get() || state.git_busy.get())
+                                                    .on_press(move || palette.run(state, show_changes, self.sync, changes))
+                                            })
+                                        }))
+                                        .into_element()
+                                } else {
+                                    nsh_base::command()
+                                        .accessibility_label(|| Some(t!("menu.view.commandPalette").into()))
+                                        .placeholder(|| Some(t!("palette.placeholder").into()))
+                                        .auto_focus(true)
+                                        .query(move || Some(palette.search.query().into()))
+                                        .on_query_change(move |value: &SharedString| palette.search.change(value))
+                                        .search_suffix(dynamic(move || {
+                                            (!palette.search.query().trim().is_empty()).then(|| {
+                                                button().child(text(|| t!("palette.askAi")))
+                                                    .disabled(move || !state.active_repository.with(|repo| repo.as_ref().is_some_and(|repo| repo.status == RepoStatus::Active)))
+                                                    .on_press(move || palette.ask(state))
+                                            })
+                                        }))
+                                        .items(move || self.palette_items(state))
+                                        .loading(move || palette.search.busy())
+                                        .footer(dynamic(move || {
+                                            if palette.search.busy() {
+                                                Some(text(|| t!("palette.searchingCommits")).into_element())
+                                            } else {
+                                                palette.search.notice().map(|notice| text(notice).into_element())
+                                            }
+                                        }))
+                                        .search_bar_class("flex-row items-center gap-2")
+                                        .search_class("rounded-sm border border-input px-2 py-2")
+                                        .list_class("h-64")
+                                        .item_class("rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground disabled:opacity-50")
+                                        .group_class("px-2 py-1 text-muted-foreground")
+                                        .empty(text(|| t!("palette.noMatch")))
+                                        .on_cancel(move || palette.close())
+                                        .on_select(move |id: &SharedString| {
+                                            if palette.running.get_untracked() {
+                                                return;
+                                            }
+                                            if id.as_ref() == "commit:continue" {
+                                                palette.search.continue_search();
+                                                return;
+                                            }
+                                            if let Some(sha) = id.strip_prefix("commit:") {
+                                                palette.close();
+                                                show_changes.set(false);
+                                                state.locate_commit(sha.to_owned());
+                                                return;
+                                            }
+                                            let selected = MENU_GROUPS.iter().flat_map(|(_, entries)| *entries)
+                                                .find(|(_, key, _)| *key == id.as_ref());
+                                            if let Some(&(command, _, _)) = selected {
+                                                palette.close();
+                                                self.execute(command, state, show_changes);
+                                            }
+                                        })
+                                        .into_element()
+                                }
+                            })),
+                            540.0,
+                        ))
+                })
+            }))
+            .child(dynamic(move || {
+                palette.explanation.active().then(|| {
+                    dialog()
+                        .label(|| t!("commits.header.explainTitle"))
+                        .on_cancel(move || palette.explanation.close())
+                        .child(crate::ui::dialog_body(
+                            view().p_4().gap_3()
+                                .child(text(|| t!("commits.header.explainTitle")))
+                                .child(palette.explanation.panel()),
+                            620.0,
+                        ))
+                })
+            }))
+    }
+
+    fn palette_items(self, state: Workbench) -> Vec<nsh_base::CommandItem> {
+        let search = self.palette.search;
+        let query = SharedString::from(search.query());
+        let commands = MENU_GROUPS.iter().flat_map(|(title, entries)| {
+            entries
+                .iter()
+                .filter(|&&(command, _, _)| command != DesktopCommand::Palette)
+                .map(|&(command, id, label)| {
+                    let label = if command == DesktopCommand::Settings {
+                        "palette.command.openSettings"
+                    } else {
+                        label
+                    };
+                    nsh_base::CommandItem::new(id, t!(label))
+                        .group(menu_title(title))
+                        .disabled(!command.enabled(state))
+                })
+        });
+        let commits_title = t!("palette.commitsTitle");
+        let commits = search.results().into_iter().map(|commit| {
+            let short_sha = commit.sha.get(..7).unwrap_or(&commit.sha);
+            nsh_base::CommandItem::new(
+                format!("commit:{}", commit.sha),
+                format!("{short_sha}  {}", commit.message_summary),
+            )
+            .group(commits_title.clone())
+            .keywords([query.clone()])
+        });
+        let continuation = search.can_continue().then(|| {
+            nsh_base::CommandItem::new("commit:continue", t!("palette.continueSearch"))
+                .group(commits_title.clone())
+                .keywords([query.clone()])
+                .disabled(search.busy())
+        });
+        commands.chain(commits).chain(continuation).collect()
+    }
+}
+
 impl Workbench {
     fn new() -> Self {
+        let context = signal_with(None, SignalEquals::Never);
+        let status = signal("Opening workspaces…".into());
         Self {
-            context: signal_with(None, SignalEquals::Never),
+            owner: Owner::current(),
+            context,
+            layout: Layout::new(context, status),
             workspaces: signal(Vec::new()),
             active_workspace: signal(None),
             active_repository: signal(None),
@@ -69,6 +781,7 @@ impl Workbench {
             commits: signal(Vec::new()),
             history_cursor: signal(None),
             selected_commit: signal(None),
+            locating_commit: signal(None),
             details: signal(None),
             selected_file: signal(None),
             file_items: signal(Vec::new()),
@@ -76,11 +789,17 @@ impl Workbench {
             expanded_files: signal(Vec::new()),
             diff: signal_with(None, SignalEquals::Never),
             split: signal(false),
-            status: signal("Opening workspaces…".into()),
+            status,
             loading_more: signal(false),
             git_busy: signal(false),
             adding_repository: signal(false),
+            repository_editor: signal(None),
+            repository_confirm_remove: signal(false),
+            repository_edit_path: signal(String::new()),
+            repository_edit_error: signal(None),
             new_workspace_open: signal(false),
+            workspace_delete_requested: signal(false),
+            renaming_workspace: signal(None),
             new_workspace_name: signal(String::new()),
             creating_workspace: signal(false),
             repository_request: signal(0),
@@ -95,9 +814,25 @@ impl Workbench {
     }
 
     fn open_catalog(self) {
-        spawn(async move {
-            match blocking(catalog::open_catalog).await {
-                Ok(Ok((context, workspaces, active_workspace))) => {
+        crate::ui::spawn_for(self.owner, async move {
+            let catalog = blocking(|| {
+                let (context, workspaces, active) = catalog::open_catalog()?;
+                match gitwave_core::application::get_proxy_settings(&context) {
+                    Ok(proxy) => gitwave_core::infrastructure::proxy::apply_settings(&proxy),
+                    Err(error) => eprintln!("Open GitWave proxy settings: {error}"),
+                }
+                let layout = Ratios::load(&context);
+                Ok::<_, gitwave_core::domain::error::AppError>((
+                    context, workspaces, active, layout,
+                ))
+            })
+            .await;
+            match catalog {
+                Ok(Ok((context, workspaces, active_workspace, layout))) => {
+                    match layout {
+                        Ok(ratios) => self.layout.restore(ratios),
+                        Err(error) => self.error(error),
+                    }
                     self.context.set(Some(context));
                     self.workspaces.set(workspaces);
                     if let Some(id) = active_workspace {
@@ -112,76 +847,335 @@ impl Workbench {
         });
     }
 
-    fn add_repository(self) {
-        if self.adding_repository.get_untracked() {
-            return;
+    fn repositories_added(self, mut workspace: Workspace, last: String, activate: bool) {
+        let id = workspace.id.clone();
+        self.workspaces.update(|workspaces| {
+            if let Some(existing) = workspaces.iter_mut().find(|item| item.id == id) {
+                workspace
+                    .last_active_repo_id
+                    .clone_from(&existing.last_active_repo_id);
+                *existing = workspace;
+            } else {
+                workspaces.push(workspace);
+            }
+        });
+        if activate {
+            self.set_active_workspace(Some(&id));
+            self.select_repository(&last);
         }
+    }
+
+    fn repository_created(self, repository: RepoRef) {
+        let workspace_id = repository.workspace_id.clone();
+        let id = repository.id.clone();
+        self.workspaces.update(|workspaces| {
+            if let Some(workspace) = workspaces
+                .iter_mut()
+                .find(|workspace| workspace.id == workspace_id)
+            {
+                if let Some(existing) = workspace.repos.iter_mut().find(|repo| repo.id == id) {
+                    *existing = repository;
+                } else {
+                    workspace.repos.push(repository);
+                }
+            }
+        });
+        if self
+            .active_workspace
+            .with_untracked(|active| active.as_deref() == Some(workspace_id.as_str()))
+        {
+            self.select_repository(&id);
+        }
+    }
+
+    fn open_repository_editor(self) {
+        if let Some(target) = self.active_repository.get_untracked() {
+            self.open_repository_editor_for(target, false);
+        }
+    }
+
+    fn open_repository_editor_for(self, target: RepoRef, confirm_remove: bool) {
         let Some(context) = self.context.get_untracked() else {
             return;
         };
-        let request = self.repository_request.get_untracked();
-        let workspace = self
-            .active_workspace
-            .get_untracked()
-            .map(|id| id.to_string());
-        self.adding_repository.set(true);
-        spawn(async move {
-            let paths = pick_paths(OpenDialog::folders()).await;
-            let path = match paths {
-                Ok(paths) => paths.and_then(|paths| paths.into_iter().next()),
-                Err(error) => {
-                    if request == self.repository_request.get_untracked() {
-                        self.error(error);
-                    }
-                    None
-                }
-            };
-            if let Some(path) = path {
-                if request == self.repository_request.get_untracked() {
-                    self.status.set("Adding repository…".into());
-                }
-                match blocking(move || catalog::add_repository(&context, workspace, path)).await {
-                    Ok(Ok((mut workspace, repository))) => {
-                        let id = workspace.id.clone();
-                        self.workspaces.update(|workspaces| {
-                            if let Some(existing) = workspaces.iter_mut().find(|item| item.id == id)
-                            {
-                                workspace
-                                    .last_active_repo_id
-                                    .clone_from(&existing.last_active_repo_id);
-                                *existing = workspace;
-                            } else {
-                                workspaces.push(workspace);
-                            }
-                        });
-                        if request == self.repository_request.get_untracked() {
-                            if let Some(repository) = repository {
-                                self.set_active_workspace(&id);
-                                self.select_repository(&repository);
-                            } else {
-                                self.status.set("Repository already added".into());
-                            }
-                        }
-                    }
-                    Ok(Err(error)) if request == self.repository_request.get_untracked() => {
-                        self.error(error)
-                    }
-                    Err(error) if request == self.repository_request.get_untracked() => {
-                        self.error(error)
-                    }
-                    Ok(Err(_)) | Err(_) => {}
-                }
+        if self.repository_edits_busy() || !self.is_current_workspace(&target.workspace_id) {
+            return;
+        }
+        self.git_busy.set(true);
+        let workspace = target.workspace_id.clone();
+        crate::ui::spawn_for(self.owner, async move {
+            let result = blocking(move || list_repos(&context, workspace)).await;
+            self.git_busy.set(false);
+            if !self.is_current_workspace(&target.workspace_id) {
+                return;
             }
-            self.adding_repository.set(false);
+            match result {
+                Ok(Ok(repositories)) => {
+                    let current = repositories
+                        .iter()
+                        .find(|repo| repo.id == target.id)
+                        .cloned();
+                    self.replace_repositories(&target.workspace_id, repositories);
+                    if let Some(current) = current {
+                        self.repository_edit_path.set(current.path.clone());
+                        self.repository_edit_error.set(None);
+                        self.repository_confirm_remove.set(confirm_remove);
+                        self.repository_editor.set(Some(current));
+                    }
+                }
+                Ok(Err(error)) => self.error(error),
+                Err(error) => self.error(error),
+            }
         });
     }
 
+    fn browse_repository_path(self) {
+        if self.git_busy.get_untracked() {
+            return;
+        }
+        self.git_busy.set(true);
+        crate::ui::spawn_for(self.owner, async move {
+            let result = pick_paths(OpenDialog::folders()).await;
+            self.git_busy.set(false);
+            match result {
+                Ok(Some(paths)) => {
+                    if let Some(path) = paths.first() {
+                        self.repository_edit_path
+                            .set(path.to_string_lossy().into_owned());
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => self
+                    .repository_edit_error
+                    .set(Some(error.to_string().into())),
+            }
+        });
+    }
+
+    fn edit_repository(self, edit: RepositoryEdit) {
+        if let Some(target) = self.repository_editor.get_untracked() {
+            self.update_repository(target, edit);
+        }
+    }
+
+    fn update_repository(self, target: RepoRef, edit: RepositoryEdit) {
+        let Some(context) = self.context.get_untracked() else {
+            return;
+        };
+        if self.repository_edits_busy() || !self.is_current_workspace(&target.workspace_id) {
+            return;
+        }
+        let workspace = target.workspace_id.clone();
+        let id = target.id.clone();
+        let close = !matches!(edit, RepositoryEdit::Reorder(_));
+        let selection = self.selection_for(Some(workspace.clone()));
+        self.git_busy.set(true);
+        self.repository_edit_error.set(None);
+        crate::ui::spawn_for(self.owner, async move {
+            let result = blocking(move || {
+                let _write = selection
+                    .write
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                match edit {
+                    RepositoryEdit::Relink(path) => {
+                        relink_repo(&context, workspace.clone(), id, path)?
+                    }
+                    RepositoryEdit::Remove => {
+                        remove_repo(&context, workspace.clone(), id)?;
+                        selection.latest.fetch_add(1, Ordering::AcqRel);
+                    }
+                    RepositoryEdit::Reorder(order) => {
+                        reorder_repos(&context, workspace.clone(), order)?;
+                    }
+                }
+                let store = context
+                    .workspaces
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                store.list_repos(&workspace)
+            })
+            .await;
+            self.git_busy.set(false);
+            match result {
+                Ok(Ok(repositories)) => {
+                    if close {
+                        self.repository_editor.set(None);
+                    }
+                    self.replace_repositories(&target.workspace_id, repositories);
+                }
+                Ok(Err(error)) => self.repository_edit_failed(error),
+                Err(error) => self.repository_edit_failed(error),
+            }
+        });
+    }
+
+    fn repository_edit_failed(self, error: impl std::fmt::Display) {
+        if self.repository_editor.with_untracked(Option::is_some) {
+            self.repository_edit_error
+                .set(Some(error.to_string().into()));
+        } else {
+            self.error(error);
+        }
+    }
+
+    fn repository_edits_busy(self) -> bool {
+        self.git_busy.get() || self.adding_repository.get() || self.creating_workspace.get()
+    }
+
+    fn is_current_workspace(self, id: &str) -> bool {
+        self.active_workspace
+            .with_untracked(|active| active.as_deref() == Some(id))
+    }
+
+    fn can_move_repository(self, id: &str, step: isize) -> bool {
+        self.workspaces.with(|workspaces| {
+            workspaces
+                .iter()
+                .any(|workspace| repository_move_positions(&workspace.repos, id, step).is_some())
+        })
+    }
+
+    fn move_repository(self, id: &str, step: isize) {
+        let edit = self.workspaces.with_untracked(|workspaces| {
+            let workspace = workspaces
+                .iter()
+                .find(|workspace| self.is_current_workspace(&workspace.id))?;
+            let (index, next) = repository_move_positions(&workspace.repos, id, step)?;
+            let mut order: Vec<_> = workspace.repos.iter().map(|repo| repo.id.clone()).collect();
+            order.swap(index, next);
+            Some((
+                workspace.repos[index].clone(),
+                RepositoryEdit::Reorder(order),
+            ))
+        });
+        if let Some((target, edit)) = edit {
+            self.update_repository(target, edit);
+        }
+    }
+
+    fn open_sidebar_repository_editor(self, id: &str, confirm_remove: bool) {
+        let repo = self.workspaces.with_untracked(|workspaces| {
+            workspaces
+                .iter()
+                .find(|workspace| self.is_current_workspace(&workspace.id))?
+                .repos
+                .iter()
+                .find(|repo| repo.id == id)
+                .cloned()
+        });
+        if let Some(repo) = repo {
+            self.open_repository_editor_for(repo, confirm_remove);
+        }
+    }
+
+    fn replace_repositories(self, workspace_id: &str, repositories: Vec<RepoRef>) {
+        let selected = self
+            .active_repository
+            .get_untracked()
+            .filter(|repo| repo.workspace_id == workspace_id);
+        let replacement = selected.as_ref().and_then(|selected| {
+            repositories
+                .iter()
+                .find(|repo| repo.id == selected.id)
+                .cloned()
+        });
+        let fallback = repositories.first().cloned();
+        self.workspaces.update(|workspaces| {
+            if let Some(workspace) = workspaces
+                .iter_mut()
+                .find(|workspace| workspace.id == workspace_id)
+            {
+                workspace.last_active_repo_id = workspace
+                    .last_active_repo_id
+                    .take()
+                    .filter(|id| repositories.iter().any(|repo| &repo.id == id));
+                workspace.repos = repositories;
+            }
+        });
+        if let Some(selected) = selected {
+            match replacement {
+                Some(repo) if repo != selected => self.load_repository(Some(repo), false),
+                None => self.load_repository(fallback, true),
+                _ => {}
+            }
+        }
+    }
+
+    fn refresh_presence(self, workspace_id: &str, repositories: &[RepoRef]) {
+        let current = self.active_repository.get_untracked();
+        let mut updated = None;
+        self.workspaces.update(|workspaces| {
+            if let Some(workspace) = workspaces.iter_mut().find(|ws| ws.id == workspace_id) {
+                for repo in &mut workspace.repos {
+                    if let Some(probed) = repositories
+                        .iter()
+                        .find(|p| p.id == repo.id && p.path == repo.path)
+                        && repo.status != probed.status
+                    {
+                        if current.as_ref() == Some(repo) {
+                            updated = Some(probed.clone());
+                        }
+                        repo.status = probed.status;
+                        repo.missing_since = probed.missing_since;
+                    }
+                }
+                if updated
+                    .as_ref()
+                    .is_some_and(|repo| repo.status == RepoStatus::Missing)
+                {
+                    updated = workspace
+                        .repos
+                        .iter()
+                        .find(|repo| repo.status == RepoStatus::Active)
+                        .cloned()
+                        .or(updated.take());
+                }
+            }
+        });
+        if let Some(repository) = updated {
+            self.load_repository(Some(repository), true);
+        }
+    }
+
     fn open_new_workspace(self) {
+        self.workspace_delete_requested.set(false);
+        self.renaming_workspace.set(None);
         self.new_workspace_name.set(String::new());
         self.new_workspace_open.set(true);
     }
 
-    fn create_workspace(self) {
+    fn open_workspace_export(self, transfer: crate::workspace_transfer::Transfer) {
+        let active = self.active_workspace.get_untracked();
+        self.workspaces.with_untracked(|workspaces| {
+            if let Some(workspace) = workspaces
+                .iter()
+                .find(|workspace| Some(workspace.id.as_str()) == active.as_deref())
+            {
+                transfer.open_export(workspace);
+            }
+        });
+    }
+
+    fn open_workspace_editor(self, delete: bool) {
+        let Some(id) = self.active_workspace.get_untracked() else {
+            return;
+        };
+        let name = self.workspaces.with_untracked(|workspaces| {
+            workspaces
+                .iter()
+                .find(|workspace| workspace.id == id.as_ref())
+                .map(|workspace| workspace.name.clone())
+        });
+        if let Some(name) = name {
+            self.workspace_delete_requested.set(delete);
+            self.renaming_workspace.set(Some(id.to_string()));
+            self.new_workspace_name.set(name);
+            self.new_workspace_open.set(true);
+        }
+    }
+
+    fn save_workspace_name(self) {
         if self.creating_workspace.get_untracked() {
             return;
         }
@@ -193,7 +1187,28 @@ impl Workbench {
             return;
         }
         self.creating_workspace.set(true);
-        spawn(async move {
+        let renaming = self.renaming_workspace.get_untracked();
+        crate::ui::spawn_for(self.owner, async move {
+            if let Some(id) = renaming {
+                let result = blocking(move || rename_workspace(&context, id, name)).await;
+                self.creating_workspace.set(false);
+                match result {
+                    Ok(Ok(renamed)) => {
+                        self.workspaces.update(|workspaces| {
+                            if let Some(workspace) =
+                                workspaces.iter_mut().find(|item| item.id == renamed.id)
+                            {
+                                workspace.name = renamed.name;
+                                workspace.updated_at = renamed.updated_at;
+                            }
+                        });
+                        self.new_workspace_open.set(false);
+                    }
+                    Ok(Err(error)) => self.error(error),
+                    Err(error) => self.error(error),
+                }
+                return;
+            }
             let result = blocking(move || create_workspace(&context, name)).await;
             self.creating_workspace.set(false);
             match result {
@@ -203,6 +1218,50 @@ impl Workbench {
                         .update(|workspaces| workspaces.push(workspace));
                     self.new_workspace_open.set(false);
                     self.select_workspace(&id);
+                }
+                Ok(Err(error)) => self.error(error),
+                Err(error) => self.error(error),
+            }
+        });
+    }
+
+    fn delete_workspace(self) {
+        if self.creating_workspace.get_untracked()
+            || self.adding_repository.get_untracked()
+            || self.git_busy.get_untracked()
+        {
+            return;
+        }
+        let Some((context, id)) = self
+            .context
+            .get_untracked()
+            .zip(self.renaming_workspace.get_untracked())
+        else {
+            return;
+        };
+        self.creating_workspace.set(true);
+        crate::ui::spawn_for(self.owner, async move {
+            let target = id.clone();
+            let result = blocking(move || delete_workspace(&context, target)).await;
+            self.creating_workspace.set(false);
+            match result {
+                Ok(Ok(())) => {
+                    self.workspaces
+                        .update(|items| items.retain(|workspace| workspace.id != id));
+                    self.new_workspace_open.set(false);
+                    if self
+                        .active_workspace
+                        .with_untracked(|active| active.as_deref() == Some(id.as_str()))
+                    {
+                        if let Some(next) = self.workspaces.with_untracked(|items| {
+                            items.first().map(|workspace| workspace.id.clone())
+                        }) {
+                            self.select_workspace(&next);
+                        } else {
+                            self.set_active_workspace(None);
+                            self.load_repository(None, false);
+                        }
+                    }
                 }
                 Ok(Err(error)) => self.error(error),
                 Err(error) => self.error(error),
@@ -220,18 +1279,18 @@ impl Workbench {
                 .or_else(|| workspace.repos.first())
                 .cloned()
         });
-        self.set_active_workspace(id);
+        self.set_active_workspace(Some(id));
         self.load_repository(repository, false);
     }
 
-    fn set_active_workspace(self, id: &str) {
+    fn set_active_workspace(self, id: Option<&str>) {
         if self
             .active_workspace
-            .with_untracked(|active| active.as_deref() == Some(id))
+            .with_untracked(|active| active.as_deref() == id)
         {
             return;
         }
-        self.active_workspace.set(Some(id.to_owned().into()));
+        self.active_workspace.set(id.map(|id| id.to_owned().into()));
         let Some(context) = self.context.get_untracked() else {
             return;
         };
@@ -240,8 +1299,8 @@ impl Workbench {
             .latest
             .fetch_add(1, Ordering::AcqRel)
             .wrapping_add(1);
-        let id = id.to_owned();
-        spawn(async move {
+        let id = id.map(str::to_owned);
+        crate::ui::spawn_for(self.owner, async move {
             let pending = selection.clone();
             let result = blocking(move || {
                 let _write = pending
@@ -249,7 +1308,7 @@ impl Workbench {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 if pending.latest.load(Ordering::Acquire) == request {
-                    catalog::save_active_workspace(&context, &id)?;
+                    catalog::save_active_workspace(&context, id.as_deref())?;
                 }
                 Ok::<_, gitwave_core::domain::error::AppError>(())
             })
@@ -307,6 +1366,7 @@ impl Workbench {
         self.loading_more.set(false);
         next_request(self.commit_request);
         self.selected_commit.set(None);
+        self.locating_commit.set(None);
         self.details.set(None);
         self.clear_file();
 
@@ -314,9 +1374,10 @@ impl Workbench {
             self.status.set("No repository selected".into());
             return;
         };
-        self.status.set("Loading repository…".into());
+        let loading = "Loading repository…";
+        self.status.set(loading.into());
         let context = self.context.get_untracked();
-        spawn(async move {
+        crate::ui::spawn_for(self.owner, async move {
             let result = blocking(move || {
                 if let (Some(selection), Some(context)) = (selection, context) {
                     let _write = selection
@@ -339,7 +1400,12 @@ impl Workbench {
                     self.branches.set(branches);
                     self.commits.set(page.commits);
                     self.history_cursor.set(page.next_cursor);
-                    self.status.set("Ready".into());
+                    if self
+                        .status
+                        .with_untracked(|status| status.as_ref() == loading)
+                    {
+                        self.status.set(nsh_core::t!("app.workbench.ready").into());
+                    }
                     if let Some(sha) = head {
                         self.select_commit(sha);
                     }
@@ -356,7 +1422,7 @@ impl Workbench {
         };
         let request = next_request(self.repository_request);
         self.loading_more.set(false);
-        spawn(async move {
+        crate::ui::spawn_for(self.owner, async move {
             let result = blocking(move || catalog::load_repository(&path)).await;
             if request != self.repository_request.get_untracked() {
                 return;
@@ -379,6 +1445,54 @@ impl Workbench {
         });
     }
 
+    fn refresh_workbench(self, sync: Sync, changes: changes::Changes) {
+        let Some((context, workspace)) = self
+            .context
+            .get_untracked()
+            .zip(self.active_workspace.get_untracked())
+        else {
+            return;
+        };
+        if self.repository_edits_busy() {
+            return;
+        }
+        self.git_busy.set(true);
+        self.status.set(t!("status.sync.refreshing").into());
+        crate::ui::spawn_for(self.owner, async move {
+            let target = workspace.to_string();
+            let result = blocking(move || list_repos(&context, target)).await;
+            self.git_busy.set(false);
+            if !self.is_current_workspace(&workspace) {
+                return;
+            }
+            let repositories = match result {
+                Ok(Ok(repositories)) => repositories,
+                Ok(Err(error)) => {
+                    self.error(error);
+                    return;
+                }
+                Err(error) => {
+                    self.error(error);
+                    return;
+                }
+            };
+            self.refresh_presence(&workspace, &repositories);
+            let update = move || {
+                self.refresh_history();
+                changes.refresh(self.active_repository.get_untracked(), true);
+            };
+            update();
+            if self.active_repository.with_untracked(|repo| {
+                repo.as_ref()
+                    .is_some_and(|repo| repo.status == RepoStatus::Active)
+            }) {
+                sync.refresh_selected(update);
+            } else {
+                self.status.set(t!("status.sync.refreshed").into());
+            }
+        });
+    }
+
     fn load_more(self) {
         if self.loading_more.get_untracked() {
             return;
@@ -391,7 +1505,7 @@ impl Workbench {
         };
         let request = self.repository_request.get_untracked();
         self.loading_more.set(true);
-        spawn(async move {
+        crate::ui::spawn_for(self.owner, async move {
             let result = blocking(move || catalog::load_more(&path, &cursor)).await;
             if request != self.repository_request.get_untracked() {
                 return;
@@ -405,13 +1519,34 @@ impl Workbench {
                 Ok(Err(error)) if error.code() == HISTORY_CURSOR_EXPIRED => {
                     self.load_repository(self.active_repository.get_untracked(), false);
                 }
-                Ok(Err(error)) => self.error(error),
-                Err(error) => self.error(error),
+                Ok(Err(error)) => {
+                    self.locating_commit.set(None);
+                    self.error(error);
+                }
+                Err(error) => {
+                    self.locating_commit.set(None);
+                    self.error(error);
+                }
             }
         });
     }
 
+    fn locate_commit(self, sha: String) {
+        self.select_commit(sha.clone());
+        self.locating_commit.set(Some(sha));
+    }
+
+    fn locate_file_revision(self, sha: String, file: SharedString) {
+        self.select_commit_with_file(sha.clone(), Some(file));
+        self.locating_commit.set(Some(sha));
+    }
+
     fn select_commit(self, sha: String) {
+        self.select_commit_with_file(sha, None);
+    }
+
+    fn select_commit_with_file(self, sha: String, requested_file: Option<SharedString>) {
+        self.locating_commit.set(None);
         let Some(path) = self.repository_path() else {
             return;
         };
@@ -419,13 +1554,16 @@ impl Workbench {
             .selected_commit
             .with_untracked(|selected| selected.as_ref() == Some(&sha))
         {
+            if let Some(file) = requested_file {
+                self.select_file(&file);
+            }
             return;
         }
         let request = next_request(self.commit_request);
         self.selected_commit.set(Some(sha.clone()));
         self.details.set(None);
         self.clear_file();
-        spawn(async move {
+        crate::ui::spawn_for(self.owner, async move {
             let result = blocking(move || catalog::load_commit(&path, &sha)).await;
             if request != self.commit_request.get_untracked() {
                 return;
@@ -433,10 +1571,12 @@ impl Workbench {
             match result {
                 Ok(Ok(details)) => {
                     let items = history_view::files_tree(&details.files);
-                    let first = history_view::first_file(&items);
+                    let preferred = requested_file
+                        .filter(|path| details.files.iter().any(|file| file.path == path.as_ref()))
+                        .or_else(|| history_view::first_file(&items));
                     self.file_items.set(items);
                     self.details.set(Some(details));
-                    if let Some(file) = first {
+                    if let Some(file) = preferred {
                         self.expanded_files.set(
                             file.match_indices('/')
                                 .map(|(index, _)| SharedString::from(file[..=index].to_owned()))
@@ -485,7 +1625,7 @@ impl Workbench {
         self.selected_file.set(Some(file.clone()));
         self.diff.set(None);
         let file = file.to_string();
-        spawn(async move {
+        crate::ui::spawn_for(self.owner, async move {
             let result = blocking(move || catalog::load_diff(&path, &sha, &file)).await;
             if request != self.file_request.get_untracked() {
                 return;
@@ -515,14 +1655,58 @@ fn next_request(epoch: Signal<u64>) -> u64 {
     request
 }
 
-pub(crate) fn workbench() -> impl IntoElement {
+pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
     let state = Workbench::new();
+    let operation_log = crate::operation_log::OperationLog::new(state.workspaces);
     let show_changes = signal(false);
+    effect(move || {
+        state.active_repository.with(|_| {});
+        let _ = show_changes.get();
+        state.layout.focused.set(false);
+    });
+    let palette = CommandPalette::new(state);
+    let commit_actions = crate::commit_actions::CommitActions::new(
+        state.context,
+        state.active_repository,
+        state.details,
+        show_changes,
+        state.git_busy,
+        operation_log,
+        state.status,
+    );
+    let settings =
+        crate::settings::Settings::new(state.context, state.active_repository, state.status);
+    effect(move || {
+        let shortcuts = settings.shortcuts.get();
+        if !shortcuts
+            .iter()
+            .any(|shortcut| crate::settings::is_legacy_settings_shortcut(shortcut))
+        {
+            on_key(crate::settings::LEGACY_SETTINGS_SHORTCUT, move |_| {
+                settings.open()
+            });
+        }
+        let [history, changes, preferences, command_palette] = shortcuts;
+        on_key(&history, move |_| show_changes.set(false));
+        on_key(&changes, move |_| show_changes.set(true));
+        on_key(&preferences, move |_| settings.open());
+        on_key(&command_palette, move |_| {
+            if palette.search.is_open() {
+                if !palette.running.get_untracked() {
+                    palette.close();
+                }
+            } else {
+                palette.search.open();
+            }
+        });
+    });
     let changes = changes::Changes::new(
+        state.context,
         state.active_repository,
         state.status,
         show_changes,
         state.git_busy,
+        operation_log,
     );
     effect(move || {
         let repository = state.active_repository.get();
@@ -530,6 +1714,19 @@ pub(crate) fn workbench() -> impl IntoElement {
             changes.refresh(repository, true);
         } else {
             changes.hide();
+        }
+    });
+    let auto_refresh = crate::auto_refresh::Refresh::new(
+        state.context,
+        state.active_workspace,
+        state.git_busy,
+        state.status,
+    );
+    auto_refresh.watch(settings.refresh, move |workspace, repositories| {
+        state.refresh_presence(workspace, &repositories);
+        if state.is_current_workspace(workspace) {
+            state.refresh_history();
+            changes.refresh(state.active_repository.get_untracked(), false);
         }
     });
     spawn(async move {
@@ -546,6 +1743,7 @@ pub(crate) fn workbench() -> impl IntoElement {
         state.active_repository,
         state.git_busy,
         state.status,
+        operation_log,
     );
 
     let stashes = crate::stashes::Stashes::new(
@@ -553,7 +1751,83 @@ pub(crate) fn workbench() -> impl IntoElement {
         state.active_repository,
         state.git_busy,
         state.status,
+        operation_log,
     );
+    let tags = crate::tags::Tags::new(
+        state.context,
+        state.active_repository,
+        state.selected_commit,
+        state.git_busy,
+        state.status,
+    );
+    let worktrees = crate::worktrees::Worktrees::new(
+        state.context,
+        state.active_repository,
+        state.git_busy,
+        state.status,
+    );
+    let submodules = crate::submodules::Submodules::new(
+        state.context,
+        state.active_repository,
+        state.git_busy,
+        state.status,
+    );
+    let repository_add = crate::repository_add::AddRepositories::new(
+        state.context,
+        state.active_workspace,
+        state.repository_request,
+        state.adding_repository,
+        state.status,
+    );
+    let repository_setup = crate::repository_setup::RepositorySetup::new(
+        state.context,
+        state.active_workspace,
+        state.status,
+        state.git_busy,
+        state.adding_repository,
+    );
+    let menus = DesktopMenus {
+        settings,
+        transfer: crate::workspace_transfer::Transfer::new(
+            state.context,
+            state.creating_workspace,
+            state.status,
+        ),
+        hooks: crate::hooks::Hooks::new(state.active_repository, state.git_busy, state.status),
+        lfs: crate::lfs::Lfs::new(state.active_repository, state.git_busy),
+        add: repository_add,
+        setup: repository_setup,
+        palette,
+        about: signal(false),
+        sync,
+        worktrees,
+        branch_actions: branches::Branches::new(branches::BranchInputs {
+            context: state.context,
+            entries: state.branches,
+            repo: state.active_repository,
+            selected_commit: state.selected_commit,
+            notice: state.status,
+            busy: state.git_busy,
+            log: operation_log,
+        }),
+        changes,
+        external: crate::external_tools::ExternalTools::new(
+            state.context,
+            state.active_repository,
+            state.status,
+        ),
+        health: crate::health::Health::new(state.context, state.active_repository),
+        ai_settings: crate::ai_settings::AiSettings::new(
+            state.context,
+            state.active_workspace,
+            state.status,
+        ),
+        pr: crate::pr_description::PrDescription::new(state.context, state.active_repository),
+    };
+    menus.register(state, show_changes);
+    on_key(crate::settings::REFRESH_SHORTCUT, move |_| {
+        menus.execute(DesktopCommand::Refresh, state, show_changes)
+    });
     let refresh = move || {
         state.refresh_history();
         changes.refresh(state.active_repository.get_untracked(), true);
@@ -564,6 +1838,15 @@ pub(crate) fn workbench() -> impl IntoElement {
         .bg(move || theme().background)
         .text_color(move || theme().foreground)
         .child(
+            cfg!(target_os = "linux").then(|| {
+                nsh_base::menu_bar()
+                    .title_class("rounded-sm px-3 py-1 hover:bg-accent focus:bg-accent")
+                    .popup_class("rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md")
+                    .item_class("rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground disabled:opacity-50")
+                    .separator_class("my-1 h-px bg-border")
+            }),
+        )
+        .child(
             view()
                 .flex_row()
                 .items_center()
@@ -571,43 +1854,85 @@ pub(crate) fn workbench() -> impl IntoElement {
                 .px_3()
                 .py_2()
                 .child(
-                    button()
-                        .disabled(move || {
-                            state.context.with(Option::is_none) || state.adding_repository.get()
-                        })
-                        .child(text("Add Repository"))
-                        .on_press(move || state.add_repository()),
+                    view()
+                        .flex_row()
+                        .gap_2()
+                        .child(
+                            button()
+                                .child(text(move || {
+                                    if state.layout.navigator_visible.get() {
+                                        t!("menu.view.hideNavigator")
+                                    } else {
+                                        t!("menu.view.showNavigator")
+                                    }
+                                }))
+                                .on_press(move || state.layout.toggle_navigator()),
+                        )
+                        .child(dynamic(move || {
+                            (!state.layout.navigator_visible.get()).then(|| {
+                                view().flex_row().gap_1()
+                                    .child(button().child(text(|| t!("app.workbench.history"))).on_press(move || show_changes.set(false)))
+                                    .child(button().child(text(|| t!("app.workbench.changes"))).on_press(move || show_changes.set(true)))
+                            })
+                        }))
+                        .child(repository_add.controls(move |workspace, last, activate| {
+                            state.repositories_added(workspace, last, activate);
+                        }))
+                        .child(
+                            repository_setup.controls(move |repo| state.repository_created(repo)),
+                        )
+                        .child(menus.external.controls()),
                 )
                 .child(
                     view()
                         .flex_row()
                         .gap_1()
                         .items_center()
+                        .child(worktrees.controls(refresh, move |repo| state.repository_created(repo)))
+                        .child(submodules.controls(refresh))
+                        .child(tags.controls(refresh))
                         .child(stashes.controls(refresh))
-                        .child(sync.controls(refresh)),
+                        .child(sync.controls(refresh))
+                        .child(settings.controls()),
                 ),
         )
-        .child(
-            view().flex_1().min_h(px(0.0)).child(
-                h_resizable()
-                    .handle_class("bg-border")
-                    .child(
-                        resizable_panel()
-                            .size(px(260.0))
-                            .min_size(px(170.0))
-                            .fixed(true)
-                            .child(sidebar(state, show_changes, changes)),
-                    )
-                    .child(resizable_panel().child(dynamic(move || {
+        .child(state.layout.panes(
+            Divider::Navigator,
+            sidebar(state, show_changes, changes, menus),
+            dynamic(move || {
                         if show_changes.get() {
-                            changes::panel(changes, move || state.refresh_history()).into_element()
+                            changes::panel(changes, state.layout, move || state.refresh_history()).into_element()
                         } else {
-                            history(state).into_element()
+                            history(state, commit_actions, move |tip| {
+                                state.refresh_history();
+                                if let Some(tip) = tip {
+                                    state.select_commit(tip);
+                                }
+                                changes.refresh(state.active_repository.get_untracked(), true);
+                            })
+                            .into_element()
                         }
-                    }))),
-            ),
+            }),
+        ))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .px_3()
+                .py_2()
+                .child(text(state.status))
+                .child(view().flex_row().gap_2().child(auto_refresh.controls()).child(operation_log.controls())),
         )
-        .child(view().px_3().py_2().child(text(state.status)))
+        .child(menus.palette(state, show_changes, changes))
+        .child(menus.health.dialog())
+        .child(menus.ai_settings.dialog())
+        .child(menus.pr.dialog())
+        .child(menus.branch_actions.dialog(refresh))
+        .child(crate::about::dialog_content(menus.about, state.status))
+        .child(crate::quit_guard::guard(
+            close_request, state.context, state.workspaces, state.active_workspace, state.git_busy, state.status,
+        ))
         .child(dynamic(move || {
             state
                 .new_workspace_open
@@ -617,25 +1942,32 @@ pub(crate) fn workbench() -> impl IntoElement {
 }
 
 fn new_workspace_dialog(state: Workbench) -> impl IntoElement {
+    let renaming = state.renaming_workspace.with_untracked(Option::is_some);
+    let confirm_delete = signal(state.workspace_delete_requested.get_untracked());
+    let title = if renaming {
+        "Edit Workspace"
+    } else {
+        "New Workspace"
+    };
     dialog()
-        .label("New Workspace")
+        .label(title)
         .on_cancel(move || {
             if !state.creating_workspace.get_untracked() {
                 state.new_workspace_open.set(false);
             }
         })
-        .child(
+        .child(crate::ui::dialog_body(
             view()
                 .gap_3()
                 .p_4()
-                .child(text("New Workspace"))
+                .child(text(title))
                 .child(
                     input()
-                        .label("Workspace name")
+                        .label(|| nsh_core::t!("workspace.create.namePlaceholder"))
                         .placeholder("Workspace name")
                         .value(state.new_workspace_name)
                         .on_change(move |name: &str| state.new_workspace_name.set(name.to_owned()))
-                        .on_submit(move |_: &str| state.create_workspace()),
+                        .on_submit(move |_: &str| state.save_workspace_name()),
                 )
                 .child(
                     view()
@@ -643,22 +1975,204 @@ fn new_workspace_dialog(state: Workbench) -> impl IntoElement {
                         .gap_2()
                         .child(
                             button()
-                                .child(text("Cancel"))
+                                .child(text(|| nsh_core::t!("common.cancel")))
                                 .disabled(state.creating_workspace)
                                 .on_press(move || state.new_workspace_open.set(false)),
                         )
                         .child(
                             button()
-                                .child(text("Create"))
+                                .child(text(if renaming { "Rename" } else { "Create" }))
                                 .disabled(move || {
                                     state.creating_workspace.get()
                                         || state
                                             .new_workspace_name
                                             .with(|name| name.trim().is_empty())
                                 })
-                                .on_press(move || state.create_workspace()),
+                                .on_press(move || state.save_workspace_name()),
+                        )
+                        .child(renaming.then(|| {
+                            button()
+                                .child(text(|| nsh_core::t!("menu.workspace.delete.text")))
+                                .disabled(move || {
+                                    state.creating_workspace.get()
+                                        || state.adding_repository.get()
+                                        || state.git_busy.get()
+                                })
+                                .on_press(move || confirm_delete.set(true))
+                        })),
+                )
+                .child(dynamic(move || {
+                    confirm_delete.get().then(|| {
+                        crate::ui::confirm(
+                            "Delete this workspace? Its repositories will stay on disk.".into(),
+                            "Delete Workspace",
+                            move || {
+                                confirm_delete.set(false);
+                                state.delete_workspace();
+                            },
+                            move || confirm_delete.set(false),
+                        )
+                    })
+                })),
+            440.0,
+        ))
+}
+
+fn repository_editor(state: Workbench, repository: RepoRef) -> impl IntoElement {
+    let confirming = state.repository_confirm_remove;
+    let opened_for_removal = confirming.get_untracked();
+    let close = move || {
+        if !state.git_busy.get_untracked() {
+            state.repository_editor.set(None);
+        }
+    };
+    let relink = move || {
+        state.edit_repository(RepositoryEdit::Relink(
+            state.repository_edit_path.get_untracked().trim().to_owned(),
+        ))
+    };
+    let remove = move || {
+        confirming.set(false);
+        state.edit_repository(RepositoryEdit::Remove);
+    };
+    let cancel_remove = move || {
+        if opened_for_removal {
+            close();
+        } else {
+            confirming.set(false);
+        }
+    };
+    dialog()
+        .label(|| nsh_core::t!("app.sidebar.editRepository"))
+        .on_cancel(close)
+        .child(crate::ui::dialog_body(
+            view()
+                .gap_3()
+                .p_4()
+                .child(text(|| nsh_core::t!("app.sidebar.editRepository")))
+                .child(text(repository.path))
+                .child(dynamic(move || state.repository_edit_error.get().map(text)))
+                .child((repository.status == RepoStatus::Missing).then(|| {
+                    view()
+                        .gap_2()
+                        .child(text("Repository is missing"))
+                        .child(
+                            input()
+                                .label("Repository path")
+                                .value(state.repository_edit_path)
+                                .readonly(state.git_busy)
+                                .on_change(move |value: &str| {
+                                    state.repository_edit_path.set(value.to_owned())
+                                }),
+                        )
+                        .child(
+                            view()
+                                .flex_row()
+                                .gap_2()
+                                .child(
+                                    button()
+                                        .child(text("Browse…"))
+                                        .disabled(state.git_busy)
+                                        .on_press(move || state.browse_repository_path()),
+                                )
+                                .child(
+                                    button()
+                                        .child(text("Relink Repository"))
+                                        .disabled(move || {
+                                            state.git_busy.get()
+                                                || confirming.get()
+                                                || state
+                                                    .repository_edit_path
+                                                    .with(|path| path.trim().is_empty())
+                                        })
+                                        .on_press(relink),
+                                ),
+                        )
+                }))
+                .child(
+                    view()
+                        .flex_row()
+                        .gap_2()
+                        .child(
+                            button()
+                                .child(text("Remove from Workspace…"))
+                                .disabled(state.git_busy)
+                                .on_press(move || confirming.set(true)),
+                        )
+                        .child(
+                            button()
+                                .child(text(|| nsh_core::t!("common.close")))
+                                .disabled(state.git_busy)
+                                .on_press(close),
                         ),
-                ),
+                )
+                .child(dynamic(move || {
+                    confirming.get().then(|| {
+                        crate::ui::confirm(
+                        "Remove this repository from the workspace? Its files will stay on disk."
+                            .into(),
+                        "Remove Repository",
+                        remove,
+                        cancel_remove,
+                    )
+                    })
+                })),
+            520.0,
+        ))
+}
+
+fn repository_move_positions(
+    repositories: &[RepoRef],
+    id: &str,
+    step: isize,
+) -> Option<(usize, usize)> {
+    let index = repositories.iter().position(|repo| repo.id == id)?;
+    let next = index.checked_add_signed(step)?;
+    (next < repositories.len()).then_some((index, next))
+}
+
+fn repository_row(state: Workbench, entry: &TreeEntry) -> nsh_base::ContextMenuElement {
+    let move_item = |label, step| {
+        let id = entry.id.clone();
+        let target = id.clone();
+        menu_item()
+            .app_class("rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground disabled:opacity-50")
+            .disabled(move || !state.can_move_repository(&id, step))
+            .on_select(move || state.move_repository(&target, step))
+            .child(text(label))
+    };
+    let relink = entry.id.clone();
+    let remove = entry.id.clone();
+    context_menu()
+        .disabled(move || state.repository_edits_busy())
+        .trigger(view().w_full().child(text(entry.label.clone())))
+        .popup_class(
+            "rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md",
+        )
+        .child(move_item("Move Up", -1))
+        .child(move_item("Move Down", 1))
+        .child(dynamic(move || {
+            let missing = state.workspaces.with(|workspaces| {
+                workspaces
+                    .iter()
+                    .flat_map(|workspace| &workspace.repos)
+                    .any(|repo| repo.id == relink.as_ref() && repo.status == RepoStatus::Missing)
+            });
+            let id = relink.clone();
+            missing.then(|| {
+                menu_item()
+                    .app_class("rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground")
+                    .on_select(move || state.open_sidebar_repository_editor(&id, false))
+                    .child(text("Relink Repository…"))
+            })
+        }))
+        .child(menu_separator().app_class("my-1 h-px bg-border"))
+        .child(
+            menu_item()
+                .destructive(true)
+                .app_class("rounded-sm px-2 py-1 text-destructive focus:bg-accent")
+                .on_select(move || state.open_sidebar_repository_editor(&remove, true))
+                .child(text("Remove from Workspace…")),
         )
 }
 
@@ -666,46 +2180,90 @@ fn sidebar(
     state: Workbench,
     show_changes: Signal<bool>,
     changes: changes::Changes,
+    menus: DesktopMenus,
 ) -> impl IntoElement {
+    let transfer = menus.transfer;
+    let reflog = crate::reflog::Reflog::new(
+        state.context,
+        state.active_repository,
+        state.git_busy,
+        state.status,
+    );
+    let remotes = crate::remotes::Remotes::new(
+        state.context,
+        state.active_repository,
+        state.git_busy,
+        state.status,
+    );
+    let hooks = menus.hooks;
+    let lfs = menus.lfs;
+    let repo_tools_unavailable =
+        move || state.git_busy.get() || state.active_repository.with(Option::is_none);
     view()
         .flex_1()
         .gap_2()
         .p_2()
         .child(
-            select()
-                .placeholder("Workspace")
-                .items(move || {
-                    state.workspaces.with(|workspaces| {
-                        workspaces
-                            .iter()
-                            .map(|workspace| {
-                                SelectItem::new(workspace.id.clone(), workspace.name.clone())
-                            })
-                            .chain(std::iter::once(SelectItem::new(
-                                NEW_WORKSPACE,
-                                "New Workspace…",
-                            )))
-                            .collect::<Vec<_>>()
-                    })
+            crate::ui::select("Workspace", move || {
+                let active = state.active_workspace.get()?;
+                state.workspaces.with(|workspaces| {
+                    workspaces
+                        .iter()
+                        .find(|workspace| workspace.id == active.as_ref())
+                        .map(|workspace| workspace.name.clone().into())
                 })
-                .disabled(move || {
-                    state.context.with(Option::is_none) || state.creating_workspace.get()
+            })
+            .items(move || {
+                state.workspaces.with(|workspaces| {
+                    workspaces
+                        .iter()
+                        .map(|workspace| {
+                            SelectItem::new(workspace.id.clone(), workspace.name.clone())
+                        })
+                        .chain([
+                            SelectItem::new(NEW_WORKSPACE, "New Workspace…"),
+                            SelectItem::new(IMPORT_WORKSPACE, "Import Workspace…"),
+                        ])
+                        .chain(
+                            state
+                                .active_workspace
+                                .with(Option::is_some)
+                                .then(|| SelectItem::new(EXPORT_WORKSPACE, "Export Workspace…")),
+                        )
+                        .collect::<Vec<_>>()
                 })
-                .value(move || SelectValue::from(state.active_workspace.get()))
-                .on_change(move |id: &Option<SharedString>| {
-                    if let Some(id) = id {
-                        if id.as_ref() == NEW_WORKSPACE {
-                            state.open_new_workspace();
-                        } else {
-                            state.select_workspace(id.as_ref());
-                        }
+            })
+            .disabled(move || state.context.with(Option::is_none) || state.creating_workspace.get())
+            .value(move || SelectValue::from(state.active_workspace.get()))
+            .on_change(move |id: &Option<SharedString>| {
+                if let Some(id) = id {
+                    match id.as_ref() {
+                        NEW_WORKSPACE => state.open_new_workspace(),
+                        IMPORT_WORKSPACE => transfer.open_import(),
+                        EXPORT_WORKSPACE => state.open_workspace_export(transfer),
+                        id => state.select_workspace(id),
                     }
-                }),
+                }
+            }),
         )
-        .child(text("Repositories"))
+        .child(transfer.dialogs(move |workspace| {
+            let id = workspace.id.clone();
+            state.workspaces.update(|items| items.push(workspace));
+            state.select_workspace(&id);
+        }))
+        .child(
+            button()
+                .child(text(|| nsh_core::t!("menu.workspace.rename.text")))
+                .disabled(move || {
+                    state.active_workspace.with(Option::is_none) || state.creating_workspace.get()
+                })
+                .on_press(move || state.open_workspace_editor(false)),
+        )
+        .child(text(|| nsh_core::t!("app.sidebar.repositories")))
         .child(
             tree()
-                .accessibility_label("Repositories")
+                .accessibility_label(|| Some(nsh_core::t!("app.sidebar.repositories").into()))
+                .render_item(move |entry: &TreeEntry| repository_row(state, entry))
                 .items(move || {
                     state.workspaces.with(|workspaces| {
                         let active = state.active_workspace.get();
@@ -714,7 +2272,13 @@ fn sidebar(
                             .find(|workspace| Some(workspace.id.as_str()) == active.as_deref())
                             .into_iter()
                             .flat_map(|workspace| &workspace.repos)
-                            .map(|repo| TreeItem::new(repo.id.clone(), repository_name(repo)))
+                            .map(|repo| {
+                                let mut label = repository_name(repo);
+                                if repo.status == RepoStatus::Missing {
+                                    label.push_str(" (Missing)");
+                                }
+                                TreeItem::new(repo.id.clone(), label)
+                            })
                             .collect::<Vec<_>>()
                     })
                 })
@@ -733,24 +2297,77 @@ fn sidebar(
                 .gap_2()
                 .child(
                     button()
-                        .child(text("History"))
+                        .child(text(|| t!("app.workbench.history")))
                         .on_press(move || show_changes.set(false)),
                 )
                 .child(
                     button()
-                        .child(text("Changes"))
+                        .child(text(|| t!("app.workbench.changes")))
                         .on_press(move || show_changes.set(true)),
                 ),
         )
+        .child(
+            button()
+                .child(text(|| nsh_core::t!("app.sidebar.editRepository")))
+                .disabled(move || {
+                    state.git_busy.get()
+                        || state.adding_repository.get()
+                        || state.active_repository.with(Option::is_none)
+                })
+                .on_press(move || state.open_repository_editor()),
+        )
+        .child(dynamic(move || {
+            state
+                .repository_editor
+                .get()
+                .map(|repo| repository_editor(state, repo))
+        }))
+        .child(
+            view()
+                .flex_row()
+                .gap_2()
+                .child(remotes.controls(move || state.refresh_history()))
+                .child(
+                    menu()
+                        .trigger(button().disabled(repo_tools_unavailable).child(text(|| nsh_core::t!("menu.menus.repository"))))
+                        .popup_class("rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md")
+                        .child(
+                            menu_item().app_class("rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground")
+                                .disabled(repo_tools_unavailable)
+                                .on_select(move || hooks.open())
+                                .child(text(|| nsh_core::t!("repo.hooks.title"))),
+                        )
+                        .child(
+                            menu_item().app_class("rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground")
+                                .disabled(repo_tools_unavailable)
+                                .on_select(move || lfs.open())
+                                .child(text(|| nsh_core::t!("repo.lfs.title"))),
+                        )
+                        .child(
+                            menu_item().app_class("rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground")
+                                .disabled(move || !DesktopCommand::Health.enabled(state))
+                                .on_select(move || menus.health.open())
+                                .child(text(|| t!("app.sidebar.health"))),
+                        ),
+                )
+                .child(hooks.dialogs())
+                .child(lfs.dialogs(move || changes.refresh(state.active_repository.get_untracked(), true)))
+                .child(reflog.controls(
+                    move |commit| {
+                        show_changes.set(false);
+                        state.select_commit(commit);
+                    },
+                    move |commit| {
+                        state.refresh_history();
+                        if let Some(commit) = commit {
+                            state.select_commit(commit);
+                            changes.refresh(state.active_repository.get_untracked(), true);
+                        }
+                    },
+                )),
+        )
         .child(branches::panel(
-            branches::BranchInputs {
-                context: state.context,
-                entries: state.branches,
-                repo: state.active_repository,
-                selected_commit: state.selected_commit,
-                notice: state.status,
-                busy: state.git_busy,
-            },
+            menus.branch_actions,
             move |sha| {
                 show_changes.set(false);
                 state.select_commit(sha);
@@ -760,10 +2377,43 @@ fn sidebar(
                 state.refresh_history();
                 changes.refresh(repository, true);
             },
+            menus.sync,
         ))
 }
 
-fn history(state: Workbench) -> impl IntoElement {
+fn history(
+    state: Workbench,
+    commit_actions: crate::commit_actions::CommitActions,
+    finished: impl Fn(Option<String>) + Copy + 'static,
+) -> impl IntoElement {
+    let list_ref = element_ref();
+    let visible_rows = signal(8_usize);
+    let keys = KeyCapture::keys(
+        ["up", "down", "pageup", "pagedown", "home", "end"]
+            .into_iter()
+            .filter_map(|key| nsh_core::keymap::Keystroke::parse(key, os()).ok()),
+    );
+    let search = crate::history_search::HistorySearch::new(state.active_repository);
+    effect(move || {
+        let Some(target) = state.locating_commit.get() else {
+            return;
+        };
+        if let Some(index) = state
+            .commits
+            .with(|commits| commits.iter().position(|commit| commit.sha == target))
+        {
+            if !state.layout.focused.get() {
+                list_ref.scroll_to_index(index as u32, Percentage(0.5), px(0.0), false);
+                state.locating_commit.set(None);
+            }
+        } else if !state.loading_more.get() {
+            if state.history_cursor.with(Option::is_some) {
+                state.load_more();
+            } else {
+                state.locating_commit.set(None);
+            }
+        }
+    });
     let row_art = computed(move || state.commits.with(|commits| route(commits)));
     let width = computed(move || {
         state
@@ -775,6 +2425,24 @@ fn history(state: Workbench) -> impl IntoElement {
         move |row| {
             button()
                 .w_full()
+                .h(px(history_view::HISTORY_ROW_HEIGHT))
+                .flex_row()
+                .items_center()
+                .style_when(
+                    move || {
+                        let selected = state.selected_commit.get();
+                        state.commits.with(|commits| {
+                            commits.get(row.index()).is_some_and(|commit| {
+                                Some(commit.sha.as_str()) == selected.as_deref()
+                            })
+                        })
+                    },
+                    |style| {
+                        style
+                            .bg(theme().accent)
+                            .text_color(theme().accent_foreground)
+                    },
+                )
                 .child(
                     canvas(move || {
                         let index = row.index();
@@ -812,36 +2480,105 @@ fn history(state: Workbench) -> impl IntoElement {
                         commits.get(row.index()).map(|commit| commit.sha.clone())
                     }) {
                         state.select_commit(sha);
+                        list_ref.focus();
                     }
                 })
         },
     )
-    .estimated_item_size(px(30.0))
+    .estimated_item_size(px(history_view::HISTORY_ROW_HEIGHT))
+    .element_ref(&list_ref)
+    .focusable(true)
+    .capture_keys(keys)
+    .on_viewable_items_change(move |rows: &ViewableItems| {
+        visible_rows.set(rows.indices().count().max(1))
+    })
+    .on_key_down(move |event: &KeyEvent| {
+        let selected = state.selected_commit.get_untracked();
+        let selection = state.commits.with_untracked(|commits| {
+            let last = commits.len().checked_sub(1)?;
+            let index = commits
+                .iter()
+                .position(|commit| Some(commit.sha.as_str()) == selected.as_deref())
+                .unwrap_or(0);
+            let page = visible_rows.get_untracked();
+            let next = match event.key.as_ref() {
+                "ArrowUp" => index.saturating_sub(1),
+                "ArrowDown" => index.saturating_add(1).min(last),
+                "PageUp" => index.saturating_sub(page),
+                "PageDown" => index.saturating_add(page).min(last),
+                "Home" => 0,
+                "End" => last,
+                _ => return None,
+            };
+            Some((next as u32, commits[next].sha.clone()))
+        });
+        if let Some((index, sha)) = selection {
+            list_ref.scroll_to_index(index, Percentage(0.5), px(0.0), false);
+            state.select_commit(sha);
+        }
+    })
     .flex_1();
 
-    v_resizable()
-        .handle_class("bg-border")
+    view()
+        .flex_1()
+        .min_h(px(0.0))
         .child(
-            resizable_panel().size(px(320.0)).child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .px_3()
+                .py_2()
+                .child(text(|| t!("app.workbench.history")))
+                .child(
+                    view()
+                        .flex_row()
+                        .gap_2()
+                        .child(search.controls(move |sha| state.locate_commit(sha)))
+                        .child(
+                            state
+                                .layout
+                                .focus_button(move || state.details.with(Option::is_some)),
+                        ),
+                ),
+        )
+        .child(
+            state.layout.panes(
+                Divider::History,
                 view()
                     .flex_1()
                     .min_h(px(0.0))
-                    .child(view().px_3().py_2().child(text("History")))
                     .child(list)
                     .child(dynamic(move || {
                         state.history_cursor.with(Option::is_some).then(|| {
                             button()
                                 .disabled(state.loading_more)
-                                .child(text("Load more commits"))
+                                .child(text(|| t!("branches.graph.loadOlder")))
                                 .on_press(move || state.load_more())
                         })
                     })),
+                inspector(state, commit_actions, finished),
             ),
         )
-        .child(resizable_panel().child(inspector(state)))
 }
 
-fn inspector(state: Workbench) -> impl IntoElement {
+fn inspector(
+    state: Workbench,
+    commit_actions: crate::commit_actions::CommitActions,
+    finished: impl Fn(Option<String>) + Copy + 'static,
+) -> impl IntoElement {
+    let blame = crate::blame::Blame::new(state.active_repository, state.selected_file);
+    let path_history = crate::path_history::PathHistory::new(
+        state.context,
+        state.active_repository,
+        state.selected_commit,
+        state.selected_file,
+    );
+    let compare = crate::compare::Compare::new(
+        state.context,
+        state.active_repository,
+        state.selected_commit,
+    );
     view()
         .flex_1()
         .min_h(px(0.0))
@@ -859,79 +2596,86 @@ fn inspector(state: Workbench) -> impl IntoElement {
             ),
         )
         .child(
-            view().flex_1().min_h(px(0.0)).child(
-                h_resizable()
-                    .handle_class("bg-border")
-                    .child(
-                        resizable_panel().size(px(260.0)).min_size(px(150.0)).child(
-                            tree()
-                                .accessibility_label("Changed files")
-                                .items(state.file_items)
-                                .expanded(move || Some(state.expanded_files.get()))
-                                .on_expanded_change(move |paths: &Vec<SharedString>| {
-                                    state.expanded_files.set(paths.clone())
-                                })
-                                .selected(move || {
-                                    SelectValue::from(state.file_tree_selection.get())
-                                })
-                                .on_selected_change(move |file: &SharedString| {
-                                    state.select_file(file)
-                                })
-                                .flex_1(),
-                        ),
-                    )
-                    .child(
-                        resizable_panel().child(
+            view()
+                .px_3()
+                .flex_row()
+                .flex_wrap()
+                .gap_3()
+                .child(commit_actions.controls(finished))
+                .child(compare.controls()),
+        )
+        .child(
+            state.layout.panes(
+                Divider::HistoryFiles,
+                tree()
+                    .accessibility_label(|| Some(nsh_core::t!("app.workbench.files").into()))
+                    .items(state.file_items)
+                    .expanded(move || Some(state.expanded_files.get()))
+                    .on_expanded_change(move |paths: &Vec<SharedString>| {
+                        state.expanded_files.set(paths.clone())
+                    })
+                    .selected(move || SelectValue::from(state.file_tree_selection.get()))
+                    .on_selected_change(move |file: &SharedString| state.select_file(file))
+                    .flex_1(),
+                blame.pane(move || {
+                    view()
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .child(
                             view()
-                                .flex_1()
-                                .min_h(px(0.0))
-                                .child(
-                                    view()
-                                        .flex_row()
-                                        .items_center()
-                                        .justify_between()
-                                        .px_3()
-                                        .py_2()
-                                        .child(text(move || {
-                                            state
-                                                .selected_file
-                                                .get()
-                                                .unwrap_or_else(|| "Diff".into())
-                                        }))
-                                        .child(
-                                            button()
-                                                .child(text(move || {
-                                                    if state.split.get() {
-                                                        "Unified"
-                                                    } else {
-                                                        "Side by side"
-                                                    }
-                                                }))
-                                                .on_press(move || {
-                                                    state.split.update(|split| *split = !*split)
-                                                }),
-                                        ),
-                                )
-                                .child(dynamic(move || {
-                                    state
-                                        .diff
-                                        .with(|diff| {
-                                            diff.as_ref().is_some_and(|preview| preview.truncated)
-                                        })
-                                        .then(|| text("Diff preview truncated"))
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .px_3()
+                                .py_2()
+                                .child(text(move || {
+                                    state.selected_file.get().unwrap_or_else(|| {
+                                        nsh_core::t!("app.workbench.displayDiff").into()
+                                    })
                                 }))
-                                .child(history_view::diff_panel(
+                                .child(path_history.controls(move |sha, path| {
+                                    state.locate_file_revision(sha, path);
+                                }))
+                                .child(blame.button())
+                                .child(
+                                    button()
+                                        .child(text(move || {
+                                            if state.split.get() {
+                                                nsh_core::t!("app.workbench.unified")
+                                            } else {
+                                                nsh_core::t!("app.workbench.sideBySide")
+                                            }
+                                        }))
+                                        .on_press(move || {
+                                            state.split.update(|split| *split = !*split)
+                                        }),
+                                ),
+                        )
+                        .child(dynamic(move || {
+                            state
+                                .diff
+                                .with(|diff| diff.as_ref().is_some_and(|preview| preview.truncated))
+                                .then(|| text(|| nsh_core::t!("diff.preview.truncated")))
+                        }))
+                        .child(crate::image_diff::with_preview(
+                            state.context,
+                            state.active_repository,
+                            state.selected_file,
+                            state.diff,
+                            move || {
+                                history_view::diff_panel(
                                     state.selected_file,
                                     state.diff,
                                     state.split,
-                                )),
-                        ),
-                    ),
+                                )
+                            },
+                        ))
+                }),
             ),
         )
 }
 
-fn repository_name(repository: &RepoRef) -> String {
+pub(crate) fn repository_name(repository: &RepoRef) -> String {
     repository.nickname.clone().unwrap_or_else(|| {
         Path::new(&repository.path)
             .file_name()

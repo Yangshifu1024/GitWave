@@ -2,6 +2,7 @@
 use crate::{Workbench, data, locale, status};
 use gitwave_core::{
     application::{
+        auto_refresh::{KEY, load, save},
         sync_ops,
         use_cases::{AppContext, fetch_workspace_repos_read_only},
     },
@@ -13,7 +14,7 @@ use gitwave_core::{
     infrastructure::persistence::AppSettingsRepository,
 };
 use gpui_kit::*;
-use serde_json::{Value, json};
+use serde_json::json;
 use std::{
     future::{Future, poll_fn},
     pin::pin,
@@ -22,32 +23,7 @@ use std::{
     time::Duration,
 };
 
-const KEY: &str = "auto_refresh";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Preference {
-    pub enabled: bool,
-    pub minutes: u32,
-}
-
-impl Default for Preference {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            minutes: 5,
-        }
-    }
-}
-
-pub(crate) fn minutes(raw: &str) -> u32 {
-    raw.trim_matches(crate::locale::web_whitespace)
-        .parse::<f64>()
-        .ok()
-        .filter(|number| number.is_finite())
-        .map_or(Preference::default().minutes, |number| {
-            number.round().clamp(1., 1440.) as u32
-        })
-}
+pub(crate) use gitwave_core::application::auto_refresh::{Preference, minutes};
 
 pub(crate) fn import_if_absent(
     settings: &gitwave_core::infrastructure::persistence::SqliteAppSettingsRepo,
@@ -68,26 +44,6 @@ pub(crate) fn import_if_absent(
             .unwrap_or(Preference::default().minutes),
     });
     settings.set(KEY, &value.to_string())
-}
-
-fn load(core: &AppContext) -> Result<Preference> {
-    let stored = core
-        .app_settings
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(KEY)?;
-    let value = stored
-        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
-        .unwrap_or_default();
-    let interval = &value["interval_minutes"];
-    Ok(Preference {
-        enabled: value["enabled"].as_bool().unwrap_or(false),
-        minutes: interval
-            .as_str()
-            .map(minutes)
-            .or_else(|| interval.as_f64().map(|n| minutes(&n.to_string())))
-            .unwrap_or(Preference::default().minutes),
-    })
 }
 
 pub(crate) struct State {
@@ -126,14 +82,9 @@ impl State {
         }
         let attempted = self.current;
         let core = self.core.clone();
-        let task = cx.background_executor().spawn(async move {
-            let value =
-                json!({"enabled": attempted.enabled, "interval_minutes": attempted.minutes});
-            core.app_settings
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .set(KEY, &value.to_string())
-        });
+        let task = cx
+            .background_executor()
+            .spawn(async move { save(&core, attempted) });
         self.write = Some(cx.spawn(async move |state, cx| {
             let result = task.await;
             _ = state.update(cx, |state, cx| {

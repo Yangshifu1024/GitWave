@@ -64,6 +64,9 @@
     "tag": {
       "managerTitle": "{{sha}} 上的标签",
       "createButton": "创建标签",
+      "select": "选择此提交上的标签",
+      "name": "标签名",
+      "annotation": "附注",
       "none": "此提交暂无标签。",
       "annotated": "（附注）",
       "deleteTitle": "删除 {{name}}",
@@ -94,6 +97,8 @@
       "copied": "{{label}}已复制到剪贴板",
       "clipboardUnavailable": "剪贴板不可用",
       "review": "核对 GitHub PR",
+      "target": "{{repository}} · {{head}}（{{oid}}）",
+      "useGenerated": "使用生成的描述",
       "base": "目标分支",
       "publish": "在 GitHub 上创建"
     },
@@ -117,7 +122,8 @@
       "to": "推送到",
       "rebaseInstead": "变基而不是合并",
       "stashAndReapply": "贮藏并重新应用本地变更",
-      "forcePush": "强制推送"
+      "forcePush": "强制推送",
+      "forcePushWarning": "此操作可能覆盖远端分支和所选 tag。"
     },
     "branch": {
       "createTitle": "从“{{branch}}”新建分支",

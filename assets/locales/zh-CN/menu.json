@@ -6,7 +6,8 @@
       "repository": "仓库",
       "branch": "分支",
       "edit": "编辑",
-      "window": "窗口"
+      "window": "窗口",
+      "view": "视图"
     },
     "app": {
       "aboutGitWave": "关于 GitWave",
@@ -34,7 +35,15 @@
       "fetch": { "label": "获取", "text": "获取远程更新" },
       "lfs": { "label": "LFS", "text": "Git LFS——跟踪大文件" },
       "hooks": { "label": "Hooks", "text": "Git hooks 编辑器" },
-      "worktreeNew": { "label": "新建 worktree", "text": "创建 worktree" }
+      "worktreeNew": { "label": "新建 worktree", "text": "创建 worktree" },
+      "openFolder": "在文件管理器中打开",
+      "openTerminal": "在终端中打开…",
+      "openEditor": "在编辑器中打开…"
+    },
+    "view": {
+      "showNavigator": "显示导航栏",
+      "hideNavigator": "隐藏导航栏",
+      "commandPalette": "命令面板…"
     },
     "branch": {
       "new": { "label": "新建", "text": "新建分支" },

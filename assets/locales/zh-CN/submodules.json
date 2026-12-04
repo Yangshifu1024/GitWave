@@ -2,6 +2,14 @@
   "submodules": {
     "title": "子模块",
     "empty": "暂无子模块",
+    "select": "选择子模块",
+    "updateScope": "更新范围",
+    "updateSingle": "仅更新所选子模块",
+    "updateRecursive": "更新子模块及其嵌套子模块",
+    "notInitialized": "未初始化",
+    "current": "已是最新",
+    "updateAvailable": "有可用更新",
+    "path": "仓库内的路径",
     "actions": {
       "init": "初始化",
       "update": "更新",

@@ -87,6 +87,7 @@
       "title": "跟踪分支 — {{name}}",
       "description": "当前上游：{{upstream}}。请选择该分支要跟踪的远程分支。",
       "none": "无上游",
+      "keep": "保留 {{name}}",
       "confirm": "设置跟踪",
       "done": "{{name}} 现在跟踪 {{upstream}}",
       "cleared": "已清除 {{name}} 的上游",
@@ -140,6 +141,7 @@
       "dirtyWarning_other": "工作副本中有 {{count}} 个未提交文件——变基前请先提交或贮藏"
     },
     "graph": {
+      "loadOlder": "加载更多提交",
       "selectWorkspaceTitle": "选择工作区",
       "selectWorkspaceDesc": "在工具栏中选择一个工作区以查看提交历史。",
       "selectRepoTitle": "选择仓库",

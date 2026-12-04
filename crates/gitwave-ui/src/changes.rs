@@ -4,31 +4,44 @@ use std::{
     sync::Arc,
 };
 
+use gitwave_core::application::{
+    AppContext, branch_checkout::rebase::prepare_paused_rebase, use_cases::ai_preview::AiTask,
+};
 use gitwave_core::domain::{
     diff::DiffLineKind,
-    error::Result,
-    working_copy::{FileChange, WorkingCopy},
+    error::{AppError, Result},
+    error_codes::git::MERGE_TARGET_CHANGED,
+    working_copy::{FileChange, FileStatusKind, WorkingCopy},
     workspace::RepoRef,
 };
 use gitwave_core::infrastructure::git::{
     conflict::{self, TextConflict},
     diff_preview::{self, DiffPreview},
     git2_adapter::open_local,
+    interactive_rebase::{InteractiveRebaseKind, interactive_rebase_paused},
     partial,
     working_copy::{self, CommitTarget},
 };
 use nsh_base::{
-    DiffHunk, DiffLineRange, DiffSide, SelectValue, TreeItem, alert_dialog, button, dialog,
-    h_resizable, resizable_panel, tree, v_resizable,
+    DiffHunk, DiffLineRange, DiffSide, SelectValue, TreeEntry, TreeItem, alert_dialog, button,
+    context_menu, dialog, menu, menu_item, tree,
 };
-use nsh_core::{element::input, prelude::*};
+use nsh_core::{
+    element::{KeyOptions, input, on_key_with},
+    keymap::{OverFocused, When},
+    prelude::*,
+    t,
+};
 
-use crate::history_view;
+use crate::{ai_preview::AiPreview, history_view, operation_log::OperationLog};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Changes {
+    owner: Owner,
+    context: Signal<Option<AppContext>>,
     repository: Signal<Option<RepoRef>>,
     notice: Signal<SharedString>,
+    log: OperationLog,
     visible: Signal<bool>,
     snapshot: Signal<Option<Snapshot>>,
     selected: Signal<Option<FileChange>>,
@@ -38,6 +51,9 @@ pub(crate) struct Changes {
     line_range: Signal<Option<DiffLineRange>>,
     split: Signal<bool>,
     drafts: Signal<HashMap<String, String>>,
+    prior_ai_drafts: Signal<HashMap<String, String>>,
+    ai_message: AiPreview,
+    amend_drafts: Signal<HashMap<String, AmendDraft>>,
     writing: Signal<bool>,
     confirming: Signal<bool>,
     refreshing: Signal<bool>,
@@ -48,18 +64,25 @@ pub(crate) struct Changes {
     resolution_text: Signal<String>,
     resolution_error: Signal<Option<SharedString>>,
     resolution_request: Signal<u64>,
+    conflict_explanation: AiPreview,
+    ignore_rules: crate::ignore_rules::IgnoreRules,
 }
 
 impl Changes {
     pub(crate) fn new(
+        context: Signal<Option<AppContext>>,
         repository: Signal<Option<RepoRef>>,
         notice: Signal<SharedString>,
         visible: Signal<bool>,
         writing: Signal<bool>,
+        log: OperationLog,
     ) -> Self {
         Self {
+            owner: Owner::current(),
+            context,
             repository,
             notice,
+            log,
             visible,
             snapshot: signal(None),
             selected: signal(None),
@@ -69,6 +92,9 @@ impl Changes {
             line_range: signal(None),
             split: signal(false),
             drafts: signal(HashMap::new()),
+            prior_ai_drafts: signal(HashMap::new()),
+            ai_message: AiPreview::new(repository),
+            amend_drafts: signal(HashMap::new()),
             writing,
             confirming: signal(false),
             refreshing: signal(false),
@@ -79,11 +105,17 @@ impl Changes {
             resolution_text: signal(String::new()),
             resolution_error: signal(None),
             resolution_request: signal(0),
+            conflict_explanation: AiPreview::new(repository),
+            ignore_rules: crate::ignore_rules::IgnoreRules::new(
+                context, repository, notice, writing,
+            ),
         }
     }
 
     pub(crate) fn hide(self) {
         self.close_resolution();
+        self.ignore_rules.close();
+        self.ai_message.close();
         advance(self.read_request);
         advance(self.diff_request);
         self.refreshing.set(false);
@@ -99,6 +131,8 @@ impl Changes {
         let request = advance(self.read_request);
         if reset {
             self.close_resolution();
+            self.ignore_rules.close();
+            self.ai_message.close();
             self.snapshot.set(None);
             self.clear_selection();
         }
@@ -108,7 +142,7 @@ impl Changes {
         };
         self.refreshing.set(true);
         let repository_id = repository.id.clone();
-        spawn(async move {
+        crate::ui::spawn_for(self.owner, async move {
             let result = blocking(move || read_status(&repository)).await;
             if request != self.read_request.get_untracked() || !self.is_current(&repository_id) {
                 return;
@@ -191,7 +225,7 @@ impl Changes {
         let request = advance(self.diff_request);
         self.loading_preview.set(true);
         let repository_id = repository.id.clone();
-        spawn(async move {
+        crate::ui::spawn_for(self.owner, async move {
             let result = blocking(move || read_diff(&repository, &file)).await;
             if request != self.diff_request.get_untracked() || !self.is_current(&repository_id) {
                 return;
@@ -232,21 +266,257 @@ impl Changes {
 
     fn draft(self) -> String {
         self.repository.with(|repository| {
-            self.drafts.with(|drafts| {
-                repository
-                    .as_ref()
-                    .and_then(|repo| drafts.get(&repo.id))
-                    .cloned()
-                    .unwrap_or_default()
+            let Some(repository) = repository else {
+                return String::new();
+            };
+            self.amend_drafts.with(|amends| {
+                if let Some(amend) = amends.get(&repository.id) {
+                    amend.message.clone()
+                } else {
+                    self.drafts
+                        .with(|drafts| drafts.get(&repository.id).cloned().unwrap_or_default())
+                }
             })
         })
     }
 
     fn set_draft(self, draft: &str) {
         if let Some(repository) = self.repository.get_untracked() {
-            self.drafts.update(|drafts| {
-                drafts.insert(repository.id, draft.to_owned());
+            if self
+                .amend_drafts
+                .with_untracked(|amends| amends.contains_key(&repository.id))
+            {
+                self.amend_drafts.update(|amends| {
+                    if let Some(amend) = amends.get_mut(&repository.id) {
+                        amend.message = draft.to_owned();
+                    }
+                });
+            } else {
+                self.drafts.update(|drafts| {
+                    drafts.insert(repository.id, draft.to_owned());
+                });
+            }
+        }
+    }
+
+    fn is_amending(self) -> bool {
+        self.repository.with(|repo| {
+            repo.as_ref().is_some_and(|repo| {
+                self.amend_drafts
+                    .with(|drafts| drafts.contains_key(&repo.id))
+            })
+        })
+    }
+
+    fn amend_target_changed(self) -> bool {
+        self.repository.with(|repo| {
+            let Some(repo) = repo else { return false };
+            self.amend_drafts.with(|drafts| {
+                drafts.get(&repo.id).is_some_and(|draft| {
+                    self.snapshot.with(|snapshot| {
+                        snapshot
+                            .as_ref()
+                            .is_some_and(|snapshot| !draft.matches(repo, snapshot))
+                    })
+                })
+            })
+        })
+    }
+
+    fn prepare_amend(self, focus_message: impl Fn() + 'static) {
+        if self.busy() {
+            return;
+        }
+        let Some(repo) = self.repository.get_untracked() else {
+            return;
+        };
+        let amend = self.snapshot.with_untracked(|snapshot| {
+            let snapshot = snapshot.as_ref().filter(|snapshot| snapshot.can_amend())?;
+            let copy = &snapshot.status;
+            if copy.repo_id != repo.id {
+                return None;
+            }
+            let draft = AmendDraft {
+                path: repo.path.clone(),
+                branch: copy.branch.clone(),
+                head: copy.sha.clone(),
+                message: copy.head_message.clone()?,
+            };
+            Some((draft, copy.upstream.is_some()))
+        });
+        let Some((draft, has_upstream)) = amend else {
+            return;
+        };
+        let title = format!("Amend {}?", draft.head.get(..7).unwrap_or(&draft.head));
+        let description = if has_upstream {
+            format!(
+                "Amending rewrites the last commit on {}. This branch tracks an upstream, so published history may diverge.",
+                draft.branch
+            )
+        } else {
+            format!("Amending rewrites the last commit on {}.", draft.branch)
+        };
+        self.confirming.set(true);
+        let answer = alert_dialog()
+            .title(title)
+            .description(description)
+            .cancel("cancel", "Cancel")
+            .action("amend", "Continue to Amend")
+            .close_on_escape(true)
+            .show();
+        crate::ui::spawn_for(self.owner, async move {
+            let answer = answer.await;
+            self.confirming.set(false);
+            if !self.visible.get_untracked() || !self.is_current(&repo.id) {
+                return;
+            }
+            match answer {
+                Ok(answer) if answer.action.as_deref() == Some("amend") => {
+                    if self.snapshot.with_untracked(|snapshot| {
+                        snapshot.as_ref().is_some_and(|snapshot| {
+                            snapshot.can_amend() && draft.matches(&repo, snapshot)
+                        })
+                    }) {
+                        self.amend_drafts.update(|drafts| {
+                            drafts.insert(repo.id, draft);
+                        });
+                        focus_message();
+                    } else {
+                        self.notice
+                            .set("The branch or HEAD changed. Open Amend again.".into());
+                    }
+                }
+                Ok(_) => {}
+                Err(error) => self.notice.set(error.to_string().into()),
+            }
+        });
+    }
+
+    fn cancel_amend(self) {
+        if !self.writing.get_untracked()
+            && let Some(repo) = self.repository.get_untracked()
+        {
+            self.amend_drafts.update(|drafts| {
+                drafts.remove(&repo.id);
             });
+        }
+    }
+
+    fn can_submit(self) -> bool {
+        if self.busy() || !has_message(&self.draft()) {
+            return false;
+        }
+        self.repository.with(|repo| {
+            let Some(repo) = repo else { return false };
+            self.snapshot.with(|snapshot| {
+                let Some(snapshot) = snapshot
+                    .as_ref()
+                    .filter(|snapshot| snapshot.status.repo_id == repo.id)
+                else {
+                    return false;
+                };
+                self.amend_drafts.with(|drafts| {
+                    if let Some(draft) = drafts.get(&repo.id) {
+                        snapshot.can_amend() && draft.matches(repo, snapshot)
+                    } else {
+                        snapshot.can_commit
+                            && snapshot.conflicts.is_empty()
+                            && (snapshot.merging
+                                || snapshot.status.files.iter().any(|file| file.staged))
+                    }
+                })
+            })
+        })
+    }
+
+    fn can_suggest(self) -> bool {
+        !self.busy()
+            && !self.is_amending()
+            && self.repository.with(|repo| {
+                let Some(repo) = repo else { return false };
+                self.snapshot.with(|snapshot| {
+                    snapshot.as_ref().is_some_and(|snapshot| {
+                        snapshot.status.repo_id == repo.id
+                            && snapshot.conflicts.is_empty()
+                            && !snapshot.status.files.is_empty()
+                            && !snapshot.rebase_paused
+                    })
+                })
+            })
+    }
+
+    fn suggest(self, direct: bool) {
+        if !self.can_suggest() {
+            return;
+        }
+        let (Some(context), Some(repo)) = (
+            self.context.get_untracked(),
+            self.repository.get_untracked(),
+        ) else {
+            return;
+        };
+        let task = AiTask::CommitMessage {
+            repo_id: Some(repo.id.clone()),
+        };
+        if direct {
+            self.ai_message.explain(context, repo, task);
+        } else {
+            self.ai_message.open(context, repo, task);
+        }
+    }
+
+    fn use_suggestion(self, message: &str) {
+        if !self.can_suggest() || !has_message(message) {
+            return;
+        }
+        if let Some(repo) = self.repository.get_untracked() {
+            let prior = untracked(|| self.draft());
+            self.prior_ai_drafts.update(|drafts| {
+                drafts.insert(repo.id, prior);
+            });
+            self.set_draft(message);
+            self.ai_message.close();
+        }
+    }
+
+    fn restore_draft(self) {
+        if self.busy() || self.is_amending() {
+            return;
+        }
+        if let Some(repo) = self.repository.get_untracked() {
+            let mut prior = None;
+            self.prior_ai_drafts
+                .update(|drafts| prior = drafts.remove(&repo.id));
+            if let Some(prior) = prior {
+                self.set_draft(&prior);
+            }
+        }
+    }
+
+    fn submit(self, on_commit: impl Fn() + Clone + 'static) {
+        if !self.visible.get_untracked() || !self.can_submit() {
+            return;
+        }
+        let amend = self.repository.with_untracked(|repo| {
+            let repo = repo.as_ref()?;
+            self.amend_drafts.with_untracked(|drafts| {
+                drafts
+                    .get(&repo.id)
+                    .map(|draft| (draft.branch.clone(), draft.head.clone()))
+            })
+        });
+        if let Some(expected) = self
+            .snapshot
+            .with_untracked(|snapshot| snapshot.as_ref().map(|snapshot| snapshot.target.clone()))
+        {
+            self.apply(
+                Write::Commit {
+                    message: self.draft(),
+                    expected,
+                    amend,
+                },
+                on_commit,
+            );
         }
     }
 
@@ -330,23 +600,40 @@ impl Changes {
     }
 
     fn discard_selected(self) {
+        if let Some(file) = self
+            .selected
+            .get_untracked()
+            .filter(|selected| self.unstaged_file(&selected.path).as_ref() == Some(selected))
+        {
+            self.discard_file(file);
+        }
+    }
+
+    fn unstaged_file(self, path: &str) -> Option<FileChange> {
+        self.snapshot.with(|snapshot| {
+            snapshot
+                .as_ref()?
+                .status
+                .files
+                .iter()
+                .find(|file| !file.staged && file.path == path)
+                .cloned()
+        })
+    }
+
+    fn discard_file(self, file: FileChange) {
         if self.confirming.get_untracked() || self.writing.get_untracked() {
             return;
         }
-        let Some((repository, file)) = self
-            .repository
-            .get_untracked()
-            .zip(self.selected.get_untracked())
-        else {
+        let Some(repository) = self.repository.get_untracked() else {
             return;
         };
         if file.staged {
             return;
         }
-        let paths = self.paths(false, false);
-        if paths.is_empty() {
-            return;
-        }
+        let paths = std::iter::once(file.path.clone())
+            .chain(file.old_path.filter(|old| old != &file.path))
+            .collect();
         self.confirming.set(true);
         let answer = alert_dialog()
             .title("Discard Changes?")
@@ -358,7 +645,7 @@ impl Changes {
             .destructive("discard", "Discard")
             .close_on_escape(true)
             .show();
-        spawn(async move {
+        crate::ui::spawn_for(self.owner, async move {
             let result = answer.await;
             self.confirming.set(false);
             if !self.visible.get_untracked() || !self.is_current(&repository.id) {
@@ -383,7 +670,7 @@ impl Changes {
         }
         let request = advance(self.resolution_request);
         let captured = repository.clone();
-        spawn(async move {
+        crate::ui::spawn_for(self.owner, async move {
             let result = blocking(move || {
                 let repo = open_local(Path::new(&captured.path))?;
                 conflict::read_text_conflict(&repo, &path)
@@ -415,6 +702,36 @@ impl Changes {
     fn close_resolution(self) {
         advance(self.resolution_request);
         self.resolution.set(None);
+        self.conflict_explanation.close();
+    }
+
+    fn explain_conflict(self, direct: bool) {
+        if self.busy() {
+            return;
+        }
+        let (Some(context), Some(resolution)) = (
+            self.context.get_untracked(),
+            self.resolution.get_untracked(),
+        ) else {
+            return;
+        };
+        if !self
+            .repository
+            .with_untracked(|repo| repo.as_ref() == Some(&resolution.repo))
+        {
+            return;
+        }
+        let task = AiTask::Conflict {
+            path: resolution.source.sides.path.clone(),
+            repo_id: Some(resolution.repo.id.clone()),
+        };
+        if direct {
+            self.conflict_explanation
+                .explain(context, resolution.repo, task);
+        } else {
+            self.conflict_explanation
+                .open(context, resolution.repo, task);
+        }
     }
 
     fn cancel_resolution(self, source: &TextConflict) {
@@ -436,7 +753,7 @@ impl Changes {
             .destructive("discard", "Discard Draft")
             .close_on_escape(true)
             .show();
-        spawn(async move {
+        crate::ui::spawn_for(self.owner, async move {
             let answer = answer.await;
             self.confirming.set(false);
             if request == self.resolution_request.get_untracked()
@@ -492,28 +809,41 @@ impl Changes {
         self.writing.set(true);
         self.notice.set(action.progress().into());
         let success = action.success();
+        let operation = action.operation();
         let resolution_request = matches!(&action, Write::Resolve { .. })
             .then(|| self.resolution_request.get_untracked());
         let submitted_message = match &action {
-            Write::Commit { message, .. } => Some(message.clone()),
+            Write::Commit { message, amend, .. } => Some((message.clone(), amend.is_some())),
             Write::Stage(_)
             | Write::Unstage(_)
             | Write::Discard(_)
             | Write::Partial { .. }
-            | Write::Resolve { .. } => None,
+            | Write::Resolve { .. }
+            | Write::AbortMerge(_) => None,
         };
         let target = repository.clone();
-        spawn(async move {
+        crate::ui::spawn_for(self.owner, async move {
             let result = blocking(move || write_repository(&target, action)).await;
             self.writing.set(false);
+            self.log
+                .record(&repository, operation, matches!(&result, Ok(Ok(_))));
             if matches!(&result, Ok(Ok(Some(_))))
-                && let Some(submitted) = submitted_message
+                && let Some((submitted, amend)) = submitted_message
             {
-                self.drafts.update(|drafts| {
-                    if drafts.get(&id) == Some(&submitted) {
+                if amend {
+                    self.amend_drafts.update(|drafts| {
                         drafts.remove(&id);
-                    }
-                });
+                    });
+                } else {
+                    self.drafts.update(|drafts| {
+                        if drafts.get(&id) == Some(&submitted) {
+                            drafts.remove(&id);
+                        }
+                    });
+                    self.prior_ai_drafts.update(|drafts| {
+                        drafts.remove(&id);
+                    });
+                }
             }
             if !self.is_current(&id) {
                 return;
@@ -522,7 +852,7 @@ impl Changes {
                 Ok(Ok(Some(sha))) => {
                     on_commit();
                     self.notice
-                        .set(format!("Created commit {}", sha.get(..7).unwrap_or(&sha)).into());
+                        .set(format!("{success} {}", sha.get(..7).unwrap_or(&sha)).into());
                 }
                 Ok(Ok(None)) => {
                     if resolution_request == Some(self.resolution_request.get_untracked()) {
@@ -534,6 +864,101 @@ impl Changes {
                 Err(error) => self.show_write_error(resolution_request, error.to_string()),
             }
             self.refresh(Some(repository), false);
+        });
+    }
+
+    fn abort_merge(self) {
+        let Some((repo, target)) =
+            self.repository
+                .get_untracked()
+                .zip(self.snapshot.with_untracked(|snapshot| {
+                    snapshot
+                        .as_ref()
+                        .filter(|snapshot| snapshot.merging)
+                        .map(|snapshot| snapshot.target.clone())
+                }))
+        else {
+            return;
+        };
+        if self.busy() {
+            return;
+        }
+        self.confirming.set(true);
+        crate::ui::spawn_for(self.owner, async move {
+            let answer = alert_dialog()
+                .title("Abort merge?")
+                .description("End this merge and restore its changes. Unrelated local changes are preserved.")
+                .cancel("cancel", "Cancel")
+                .destructive("abort", "Abort merge")
+                .close_on_escape(true)
+                .show()
+                .await;
+            self.confirming.set(false);
+            if !self
+                .repository
+                .with_untracked(|current| current.as_ref() == Some(&repo))
+            {
+                return;
+            }
+            match answer {
+                Ok(answer) if answer.action.as_deref() == Some("abort") => {
+                    self.apply(Write::AbortMerge(target), || {});
+                }
+                Ok(_) => {}
+                Err(error) => self.notice.set(error.to_string().into()),
+            }
+        });
+    }
+
+    fn continue_rebase(self, on_change: impl Fn() + 'static) {
+        let Some((context, repo)) = self
+            .context
+            .get_untracked()
+            .zip(self.repository.get_untracked())
+        else {
+            return;
+        };
+        if self.busy()
+            || !self.snapshot.with_untracked(|snapshot| {
+                snapshot.as_ref().is_some_and(|snapshot| {
+                    snapshot.rebase_paused && snapshot.status.repo_id == repo.id
+                })
+            })
+        {
+            return;
+        }
+        self.writing.set(true);
+        self.notice.set("Continuing rebase…".into());
+        let target = repo.clone();
+        crate::ui::spawn_for(self.owner, async move {
+            let result = blocking(move || {
+                prepare_paused_rebase(&context, &target.workspace_id, &target.id)?
+                    .continue_rebase(&context)
+            })
+            .await;
+            self.writing.set(false);
+            if !self
+                .repository
+                .with_untracked(|current| current.as_ref() == Some(&repo))
+            {
+                return;
+            }
+            let message = match result {
+                Ok(Ok(result)) => match result.kind {
+                    InteractiveRebaseKind::Clean | InteractiveRebaseKind::AlreadyUpToDate => {
+                        "Rebase complete".into()
+                    }
+                    InteractiveRebaseKind::PausedForEdit => "Rebase paused at the next edit".into(),
+                    InteractiveRebaseKind::Conflicts | InteractiveRebaseKind::AutoAborted => {
+                        format!("Rebase stopped: {}", result.conflicts.join(", "))
+                    }
+                },
+                Ok(Err(error)) => error.to_string(),
+                Err(error) => error.to_string(),
+            };
+            self.notice.set(message.into());
+            self.refresh(Some(repo), true);
+            on_change();
         });
     }
 
@@ -566,10 +991,26 @@ enum Write {
     Commit {
         message: String,
         expected: CommitTarget,
+        amend: Option<(String, String)>,
     },
+    AbortMerge(CommitTarget),
 }
 
 impl Write {
+    fn operation(&self) -> &'static str {
+        match self {
+            Self::Stage(_) => "changes.action.stage",
+            Self::Unstage(_) => "changes.action.unstage",
+            Self::Partial { file, .. } if file.staged => "changes.partial.unstage",
+            Self::Partial { .. } => "changes.partial.stage",
+            Self::Discard(_) => "changes.action.discard",
+            Self::Resolve { .. } => "conflicts.markResolved",
+            Self::Commit { amend: Some(_), .. } => "changes.amend.confirm",
+            Self::Commit { .. } => "changes.messageBox.commit",
+            Self::AbortMerge(_) => "conflicts.abortMerge",
+        }
+    }
+
     fn progress(&self) -> &'static str {
         match self {
             Self::Stage(_) => "Staging changes…",
@@ -578,7 +1019,9 @@ impl Write {
             Self::Partial { file, .. } if file.staged => "Unstaging patch…",
             Self::Partial { .. } => "Staging patch…",
             Self::Resolve { .. } => "Staging resolution…",
+            Self::Commit { amend: Some(_), .. } => "Amending commit…",
             Self::Commit { .. } => "Creating commit…",
+            Self::AbortMerge(_) => "Aborting merge…",
         }
     }
 
@@ -587,8 +1030,27 @@ impl Write {
             Self::Stage(_) | Self::Unstage(_) | Self::Partial { .. } => "Index updated",
             Self::Discard(_) => "Changes discarded",
             Self::Resolve { .. } => "Conflict resolved",
+            Self::Commit { amend: Some(_), .. } => "Amended commit",
             Self::Commit { .. } => "Created commit",
+            Self::AbortMerge(_) => "Merge aborted",
         }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct AmendDraft {
+    path: String,
+    branch: String,
+    head: String,
+    message: String,
+}
+
+impl AmendDraft {
+    fn matches(&self, repo: &RepoRef, snapshot: &Snapshot) -> bool {
+        self.path == repo.path
+            && snapshot.status.repo_id == repo.id
+            && snapshot.status.branch == self.branch
+            && snapshot.status.sha == self.head
     }
 }
 
@@ -598,7 +1060,17 @@ struct Snapshot {
     target: CommitTarget,
     conflicts: Vec<String>,
     merging: bool,
+    rebase_paused: bool,
     can_commit: bool,
+}
+
+impl Snapshot {
+    fn can_amend(&self) -> bool {
+        self.can_commit
+            && !self.merging
+            && self.conflicts.is_empty()
+            && self.status.head_message.is_some()
+    }
 }
 
 fn read_status(repository: &RepoRef) -> Result<Snapshot> {
@@ -619,6 +1091,7 @@ fn read_status(repository: &RepoRef) -> Result<Snapshot> {
         target,
         conflicts,
         merging,
+        rebase_paused: interactive_rebase_paused(&repo),
         can_commit: working_copy::can_commit(&repo),
     })
 }
@@ -768,8 +1241,26 @@ fn write_repository(repository: &RepoRef, write: Write) -> Result<Option<String>
         Write::Resolve { source, text } => {
             conflict::resolve_text_conflict(&repo, &source, &text).map(|()| None)
         }
-        Write::Commit { message, expected } => {
-            working_copy::commit_at(&repo, &message, &expected).map(Some)
+        Write::Commit {
+            message,
+            expected,
+            amend,
+        } => if let Some((branch, head)) = amend {
+            working_copy::amend_reviewed(&repo, &message, &branch, &head, &expected)
+        } else {
+            working_copy::commit_at(&repo, &message, &expected)
+        }
+        .map(Some),
+        Write::AbortMerge(expected) => {
+            if !conflict::is_merge_in_progress(&repo)
+                || working_copy::commit_target(&repo)? != expected
+            {
+                return Err(AppError::version_conflict(
+                    MERGE_TARGET_CHANGED,
+                    "The merge changed. Review the refreshed state before aborting.",
+                ));
+            }
+            conflict::abort_merge_preserving_worktree(&repo).map(|()| None)
         }
     }
 }
@@ -780,96 +1271,142 @@ fn advance(epoch: Signal<u64>) -> u64 {
     request
 }
 
-pub(crate) fn panel(changes: Changes, on_commit: impl Fn() + Clone + 'static) -> impl IntoElement {
+pub(crate) fn panel(
+    changes: Changes,
+    layout: crate::layout::Layout,
+    on_commit: impl Fn() + Clone + 'static,
+) -> impl IntoElement {
+    use crate::layout::Divider;
+    let after_rebase = on_commit.clone();
+    let blame = crate::blame::Blame::new(changes.repository, changes.file);
     view()
         .flex_1()
         .min_h(px(0.0))
-        .child(view().px_3().py_2().child(text("Changes")))
         .child(
-            view().flex_1().min_h(px(0.0)).child(
-                h_resizable()
-                    .handle_class("bg-border")
-                    .child(
-                        resizable_panel().size(px(300.0)).min_size(px(190.0)).child(
-                            v_resizable()
-                                .handle_class("bg-border")
-                                .child(
-                                    resizable_panel().child(
-                                        view()
-                                            .flex_1()
-                                            .min_h(px(0.0))
-                                            .child(dynamic(move || {
-                                                changes
-                                                    .snapshot
-                                                    .with(|snapshot| {
-                                                        snapshot.as_ref().is_some_and(|snapshot| {
-                                                            !snapshot.conflicts.is_empty()
-                                                        })
-                                                    })
-                                                    .then(|| conflicts_group(changes))
-                                            }))
-                                            .child(file_group(changes, false))
-                                            .child(file_group(changes, true)),
-                                    ),
-                                )
-                                .child(
-                                    resizable_panel()
-                                        .size(px(165.0))
-                                        .min_size(px(112.0))
-                                        .child(composer(changes, on_commit)),
-                                ),
+            view()
+                .px_3()
+                .py_2()
+                .flex_row()
+                .gap_2()
+                .items_center()
+                .child(text(|| nsh_core::t!("app.workbench.changes")))
+                .child(layout.focus_button(move || changes.repository.with(Option::is_some)))
+                .child(dynamic(move || {
+                    changes
+                        .snapshot
+                        .with(|snapshot| snapshot.as_ref().is_some_and(|snapshot| snapshot.merging))
+                        .then(|| {
+                            button()
+                                .child(text(|| nsh_core::t!("conflicts.abortMerge")))
+                                .disabled(move || changes.busy())
+                                .on_press(move || changes.abort_merge())
+                        })
+                }))
+                .child(dynamic(move || {
+                    changes
+                        .snapshot
+                        .with(|snapshot| {
+                            snapshot
+                                .as_ref()
+                                .is_some_and(|snapshot| snapshot.rebase_paused)
+                        })
+                        .then(|| {
+                            let complete = after_rebase.clone();
+                            button()
+                                .child(text(|| nsh_core::t!("branches.irebase.continue")))
+                                .disabled(move || changes.busy())
+                                .on_press(move || changes.continue_rebase(complete.clone()))
+                        })
+                })),
+        )
+        .child(
+            layout.panes(
+                Divider::ChangesFiles,
+                layout.panes(
+                    Divider::ChangesEditor,
+                    view()
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .child(dynamic(move || {
+                            changes
+                                .snapshot
+                                .with(|snapshot| {
+                                    snapshot
+                                        .as_ref()
+                                        .is_some_and(|snapshot| !snapshot.conflicts.is_empty())
+                                })
+                                .then(|| conflicts_group(changes))
+                        }))
+                        .child(file_group(changes, false))
+                        .child(file_group(changes, true))
+                        .child(
+                            view().px_2().flex_row().justify_end().child(
+                                button()
+                                    .child(text(|| nsh_core::t!("repo.gitignore.title")))
+                                    .disabled(move || changes.busy())
+                                    .on_press(move || changes.ignore_rules.edit()),
+                            ),
                         ),
-                    )
-                    .child(
-                        resizable_panel().child(
+                    composer(changes, on_commit),
+                ),
+                blame.pane(move || {
+                    view()
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .child(
                             view()
-                                .flex_1()
-                                .min_h(px(0.0))
-                                .child(
-                                    view()
-                                        .flex_row()
-                                        .items_center()
-                                        .justify_between()
-                                        .px_3()
-                                        .py_2()
-                                        .child(text(move || {
-                                            changes.file.get().unwrap_or_else(|| "Diff".into())
-                                        }))
-                                        .child(line_tools(changes))
-                                        .child(
-                                            button()
-                                                .child(text(move || {
-                                                    if changes.split.get() {
-                                                        "Unified"
-                                                    } else {
-                                                        "Side by side"
-                                                    }
-                                                }))
-                                                .on_press(move || {
-                                                    changes.split.update(|split| *split = !*split)
-                                                }),
-                                        ),
-                                )
-                                .child(dynamic(move || {
-                                    changes.preview.with(|preview| {
-                                        let preview = preview.as_ref()?;
-                                        if preview.truncated {
-                                            Some(text("Diff preview truncated"))
-                                        } else if preview
-                                            .diff
-                                            .files
-                                            .iter()
-                                            .all(|file| file.hunks.is_empty())
-                                        {
-                                            Some(text("No textual diff"))
-                                        } else {
-                                            None
-                                        }
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .px_3()
+                                .py_2()
+                                .child(text(move || {
+                                    changes.file.get().unwrap_or_else(|| {
+                                        nsh_core::t!("app.workbench.displayDiff").into()
                                     })
                                 }))
-                                .child(partial_diff(changes)),
-                        ),
-                    ),
+                                .child(line_tools(changes))
+                                .child(blame.button())
+                                .child(
+                                    button()
+                                        .child(text(move || {
+                                            if changes.split.get() {
+                                                nsh_core::t!("app.workbench.unified")
+                                            } else {
+                                                nsh_core::t!("app.workbench.sideBySide")
+                                            }
+                                        }))
+                                        .on_press(move || {
+                                            changes.split.update(|split| *split = !*split)
+                                        }),
+                                ),
+                        )
+                        .child(dynamic(move || {
+                            changes.preview.with(|preview| {
+                                let preview = preview.as_ref()?;
+                                if preview.truncated {
+                                    Some(text(|| nsh_core::t!("diff.preview.truncated")))
+                                } else if preview
+                                    .diff
+                                    .files
+                                    .iter()
+                                    .all(|file| file.hunks.is_empty())
+                                    && !crate::image_diff::has_images(preview)
+                                {
+                                    Some(text(|| nsh_core::t!("diff.preview.noText")))
+                                } else {
+                                    None
+                                }
+                            })
+                        }))
+                        .child(crate::image_diff::with_preview(
+                            changes.context,
+                            changes.repository,
+                            changes.file,
+                            changes.preview,
+                            move || partial_diff(changes),
+                        ))
+                }),
             ),
         )
         .child(dynamic(move || {
@@ -877,6 +1414,9 @@ pub(crate) fn panel(changes: Changes, on_commit: impl Fn() + Clone + 'static) ->
                 .resolution
                 .get()
                 .map(|resolution| resolution_dialog(changes, resolution))
+        }))
+        .child(changes.ignore_rules.dialogs(move || {
+            changes.refresh(changes.repository.get_untracked(), true);
         }))
 }
 
@@ -894,7 +1434,7 @@ fn conflicts_group(changes: Changes) -> impl IntoElement {
                 .child(text("Conflicts"))
                 .child(
                     button()
-                        .child(text("Resolve"))
+                        .child(text(|| nsh_core::t!("conflicts.banner.resolve")))
                         .disabled(move || changes.busy() || selection.with(Option::is_none))
                         .on_press(move || {
                             if let Some(path) = selection.get_untracked() {
@@ -954,41 +1494,74 @@ fn resolution_dialog(changes: Changes, resolution: Resolution) -> impl IntoEleme
     dialog()
         .label("Resolve Text Conflict")
         .on_cancel(move || changes.cancel_resolution(&escape))
-        .child(
+        .child(crate::ui::dialog_body(
             view()
                 .size_full()
                 .gap_3()
                 .p_4()
                 .child(text(format!("Resolve {}", sides.path)))
-                .child(controls)
-                .child(
-                    input()
-                        .multiline(true)
-                        .label("Resolved text")
-                        .readonly(move || changes.writing.get())
-                        .value(changes.resolution_text)
-                        .on_change(move |text: &str| changes.resolution_text.set(text.to_owned()))
-                        .h(px(250.0)),
-                )
-                .child(dynamic(move || changes.resolution_error.get().map(text)))
                 .child(
                     view()
-                        .flex_row()
-                        .gap_2()
-                        .child(
-                            button()
-                                .child(text("Cancel"))
-                                .disabled(move || changes.busy())
-                                .on_press(move || changes.cancel_resolution(&cancel)),
+                        .gap_3()
+                        .style_when(
+                            move || changes.conflict_explanation.active(),
+                            |style| style.hidden(),
                         )
                         .child(
-                            button()
-                                .child(text("Stage Resolution"))
-                                .disabled(move || changes.busy())
-                                .on_press(move || changes.save_resolution(resolution.clone())),
+                            controls
+                                .child(
+                                    button()
+                                        .child(text(|| t!("ai.preview.open")))
+                                        .disabled(move || changes.busy())
+                                        .on_press(move || changes.explain_conflict(false)),
+                                )
+                                .child(
+                                    button()
+                                        .child(text(|| t!("conflicts.explainTitle")))
+                                        .disabled(move || changes.busy())
+                                        .on_press(move || changes.explain_conflict(true)),
+                                ),
+                        )
+                        .child(
+                            input()
+                                .multiline(true)
+                                .label(|| nsh_core::t!("conflicts.editorAria"))
+                                .readonly(move || changes.writing.get())
+                                .value(changes.resolution_text)
+                                .on_change(move |text: &str| {
+                                    changes.resolution_text.set(text.to_owned())
+                                })
+                                .h(px(250.0)),
+                        )
+                        .child(dynamic(move || changes.resolution_error.get().map(text)))
+                        .child(
+                            view()
+                                .flex_row()
+                                .gap_2()
+                                .child(
+                                    button()
+                                        .child(text(|| nsh_core::t!("common.cancel")))
+                                        .disabled(move || changes.busy())
+                                        .on_press(move || changes.cancel_resolution(&cancel)),
+                                )
+                                .child(
+                                    button()
+                                        .child(text(|| nsh_core::t!("conflicts.markResolved")))
+                                        .disabled(move || changes.busy())
+                                        .on_press(move || {
+                                            changes.save_resolution(resolution.clone())
+                                        }),
+                                ),
                         ),
-                ),
-        )
+                )
+                .child(dynamic(move || {
+                    changes
+                        .conflict_explanation
+                        .active()
+                        .then(|| changes.conflict_explanation.panel())
+                })),
+            720.0,
+        ))
 }
 
 fn partial_diff(changes: Changes) -> impl IntoElement {
@@ -1095,7 +1668,7 @@ fn file_group(changes: Changes, staged: bool) -> impl IntoElement {
                         .child(dynamic(move || {
                             (!staged).then(|| {
                                 button()
-                                    .child(text("Discard"))
+                                    .child(text(|| nsh_core::t!("changes.action.discard")))
                                     .disabled(move || {
                                         changes.busy()
                                             || !changes.selected.with(|selection| {
@@ -1110,6 +1683,7 @@ fn file_group(changes: Changes, staged: bool) -> impl IntoElement {
         .child(
             tree()
                 .accessibility_label(label)
+                .render_item(move |entry: &TreeEntry| changed_file_row(changes, entry, staged))
                 .items(move || {
                     changes.snapshot.with(|snapshot| {
                         snapshot
@@ -1135,58 +1709,182 @@ fn file_group(changes: Changes, staged: bool) -> impl IntoElement {
         )
 }
 
+fn changed_file_row(changes: Changes, entry: &TreeEntry, staged: bool) -> AnyElement {
+    let name = text(entry.label.clone());
+    if staged {
+        return name.into_element();
+    }
+    let path = entry.id.clone();
+    let discard_path = path.clone();
+    let ignore_path = path.clone();
+    context_menu()
+        .disabled(move || {
+            changes.busy()
+                || changes
+                    .unstaged_file(&path)
+                    .is_none_or(|file| file.kind == FileStatusKind::Renamed)
+        })
+        .trigger(view().w_full().child(name))
+        .popup_class(
+            "rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md",
+        )
+        .child(
+            menu_item()
+                .destructive(true)
+                .app_class("rounded-sm px-2 py-1 text-destructive focus:bg-accent")
+                .on_select(move || {
+                    if let Some(file) = changes.unstaged_file(&discard_path) {
+                        changes.discard_file(file);
+                    }
+                })
+                .child(text(|| nsh_core::t!("changes.discard.menu"))),
+        )
+        .child(dynamic(move || {
+            let path = ignore_path.clone();
+            changes
+                .unstaged_file(&path)
+                .is_some_and(|file| {
+                    file.kind == FileStatusKind::Untracked && file.path != ".gitignore"
+                })
+                .then(|| {
+                    menu_item()
+                        .app_class(
+                            "rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground",
+                        )
+                        .on_select(move || changes.ignore_rules.ignore(path.to_string()))
+                        .child(text(|| nsh_core::t!("changes.ignore.menu")))
+                })
+        }))
+        .into_element()
+}
+
 fn composer(changes: Changes, on_commit: impl Fn() + Clone + 'static) -> impl IntoElement {
+    let message = element_ref();
+    let message_focused = signal(false);
+    let submit_from_input = on_commit.clone();
+    effect(move || {
+        if message_focused.get() {
+            let on_commit = submit_from_input.clone();
+            on_key_with(
+                "mod+enter",
+                KeyOptions {
+                    when: When::Always,
+                    over_focused: OverFocused::Always,
+                    ..Default::default()
+                },
+                move |_| {
+                    if message_focused.get_untracked() {
+                        changes.submit(on_commit.clone());
+                    }
+                },
+            );
+        }
+    });
     view()
         .flex_1()
         .gap_2()
         .p_2()
+        .child(dynamic(move || {
+            changes.amend_target_changed().then(|| {
+                text("The branch or HEAD changed. Cancel Amend and reopen it for the current branch.")
+            })
+        }))
         .child(
             input()
+                .element_ref(&message)
+                .on_focus(move || message_focused.set(true))
+                .on_blur(move || message_focused.set(false))
                 .multiline(true)
-                .label("Commit message")
+                .label(|| nsh_core::t!("changes.messageBox.ariaLabel"))
                 .placeholder("Commit message")
                 .value(move || changes.draft())
+                .readonly(move || changes.writing.get() && changes.is_amending())
                 .on_change(move |draft: &str| changes.set_draft(draft))
                 .flex_1(),
         )
         .child(
-            button()
-                .child(text(move || {
-                    if changes
-                        .snapshot
-                        .with(|snapshot| snapshot.as_ref().is_some_and(|snapshot| snapshot.merging))
-                    {
-                        "Commit Merge"
-                    } else {
-                        "Commit"
-                    }
-                }))
-                .disabled(move || {
-                    changes.busy()
-                        || !has_message(&changes.draft())
-                        || !changes.snapshot.with(|snapshot| {
-                            snapshot.as_ref().is_some_and(|snapshot| {
-                                snapshot.can_commit
-                                    && snapshot.conflicts.is_empty()
-                                    && (snapshot.merging
-                                        || snapshot.status.files.iter().any(|file| file.staged))
-                            })
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child(
+                    button()
+                        .child(text(move || {
+                            if changes.is_amending() {
+                                "Amend Commit"
+                            } else if changes.snapshot.with(|snapshot| {
+                                snapshot.as_ref().is_some_and(|snapshot| snapshot.merging)
+                            }) {
+                                "Commit Merge"
+                            } else {
+                                "Commit"
+                            }
+                        }))
+                        .disabled(move || !changes.can_submit())
+                        .on_press(move || changes.submit(on_commit.clone())),
+                )
+                .child(
+                    button()
+                        .child(text(move || {
+                            if changes.is_amending() {
+                                "Cancel Amend"
+                            } else {
+                                "Amend Last Commit…"
+                            }
+                        }))
+                        .disabled(move || {
+                            changes.busy()
+                                || (!changes.is_amending()
+                                    && !changes.snapshot.with(|snapshot| {
+                                        snapshot.as_ref().is_some_and(Snapshot::can_amend)
+                                    }))
                         })
-                })
-                .on_press(move || {
-                    if let Some(expected) = changes.snapshot.with_untracked(|snapshot| {
-                        snapshot.as_ref().map(|snapshot| snapshot.target.clone())
-                    }) {
-                        changes.apply(
-                            Write::Commit {
-                                message: changes.draft(),
-                                expected,
-                            },
-                            on_commit.clone(),
-                        );
-                    }
-                }),
+                        .on_press(move || {
+                            if changes.is_amending() {
+                                changes.cancel_amend();
+                            } else {
+                                changes.prepare_amend(move || message.focus());
+                            }
+                        }),
+                )
+                .child(
+                    menu()
+                        .trigger(button().disabled(move || !changes.can_suggest()).child(text(|| t!("changes.messageBox.generate"))))
+                        .popup_class("rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md")
+                        .child(menu_item().app_class("rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground")
+                            .child(text(|| t!("ai.preview.open")))
+                            .on_select(move || changes.suggest(false)))
+                        .child(menu_item().app_class("rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground")
+                            .child(text(|| t!("ai.preview.direct")))
+                            .on_select(move || changes.suggest(true))),
+                )
+                .child(dynamic(move || {
+                    changes.repository.with(|repo| repo.as_ref().is_some_and(|repo| {
+                        changes.prior_ai_drafts.with(|drafts| drafts.contains_key(&repo.id))
+                    })).then(|| button()
+                        .child(text(|| t!("changes.messageBox.restoreDraft")))
+                        .disabled(move || changes.busy() || changes.is_amending())
+                        .on_press(move || { changes.restore_draft(); message.focus(); }))
+                })),
         )
+        .child(dynamic(move || {
+            changes.ai_message.active().then(|| {
+                dialog()
+                    .label(|| t!("changes.messageBox.generateTitle"))
+                    .on_cancel(move || changes.ai_message.close())
+                    .child(crate::ui::dialog_body(
+                        view().p_4().gap_3()
+                            .child(text(|| t!("changes.messageBox.generateTitle")))
+                            .child(changes.ai_message.panel())
+                            .child(dynamic(move || changes.ai_message.reply().map(|draft| {
+                                button().child(text(|| t!("changes.messageBox.useGenerated")))
+                                    .disabled(move || !changes.can_suggest())
+                                    .on_press(move || { changes.use_suggestion(&draft); message.focus(); })
+                            }))),
+                        620.0,
+                    ))
+            })
+        }))
 }
 
 #[cfg(test)]

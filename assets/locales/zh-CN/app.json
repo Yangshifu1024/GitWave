@@ -9,6 +9,8 @@
       "noEntries": "已扫描的提交中没有匹配项。"
     },
     "sidebar": {
+      "repositories": "仓库列表",
+      "editRepository": "编辑仓库",
       "health": "健康",
       "recovery": "恢复"
     },
@@ -27,6 +29,11 @@
       "resizeInspector": "调整详情栏宽度"
     },
     "workbench": {
+      "displayDiff": "差异",
+      "unified": "统一视图",
+      "sideBySide": "并排视图",
+      "compareCommits": "比较提交",
+      "ready": "就绪",
       "history": "历史",
       "changes": "变更",
       "navigation": "仓库导航",

@@ -1,0 +1,108 @@
+name: NSH package check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["nsh-package-check/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package, install and update on ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Linux x64
+            runner: ubuntu-24.04
+            target: linux
+            asset: nsh-linux-x86_64.tar.gz
+          - platform: Windows x64
+            runner: windows-2025
+            target: windows
+            asset: nsh-windows-x86_64.zip
+          - platform: macOS arm64
+            runner: macos-15
+            target: macos
+            asset: nsh-macos-arm64.tar.gz
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    env:
+      CARGO_INCREMENTAL: 0
+      NSH_VERSION: v0.8.0
+      NSH_TARGET: ${{ matrix.target }}
+      NSH_ASSET: ${{ matrix.asset }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake libclang-dev libgtk-4-dev libwebkitgtk-6.0-dev \
+            libasound2-dev libdbus-1-dev libssl-dev libzstd-dev dbus-daemon xvfb xauth xdotool
+      - name: Install verified NSH CLI
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/gitwave-nsh"
+          cd "$RUNNER_TEMP/gitwave-nsh"
+          release="https://github.com/longbridge/nsh/releases/download/$NSH_VERSION"
+          curl --fail --silent --show-error --location --remote-name "$release/$NSH_ASSET"
+          curl --fail --silent --show-error --location --remote-name "$release/$NSH_ASSET.sha256"
+          if command -v sha256sum >/dev/null; then
+            sha256sum -c "$NSH_ASSET.sha256"
+          else
+            shasum -a 256 -c "$NSH_ASSET.sha256"
+          fi
+          case "$NSH_ASSET" in
+            *.tar.gz) tar -xzf "$NSH_ASSET" ;;
+            *.zip) unzip -q "$NSH_ASSET" ;;
+          esac
+          cli=$(find . -type f \( -name nsh -o -name nsh.exe \) -print -quit)
+          test -n "$cli"
+          "$cli" --version | grep -F "nsh ${NSH_VERSION#v} "
+          cli_dir=$(cd "$(dirname "$cli")" && pwd)
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cli_dir=$(cygpath -w "$cli_dir")
+          fi
+          printf '%s\n' "$cli_dir" >> "$GITHUB_PATH"
+      - name: Ensure Inno Setup is available
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $inno = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          if (-not (Get-Command ISCC.exe -ErrorAction SilentlyContinue) -and -not (Test-Path $inno)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+          }
+      - name: Install packages and exercise a signed update
+        shell: bash
+        run: |
+          smoke=(python .github/scripts/nsh_package_smoke.py "$NSH_TARGET" "$RUNNER_TEMP/gitwave-package-check")
+          case "$RUNNER_OS" in
+            Linux)
+              test "$(uname -m)" = x86_64
+              xvfb-run -a dbus-run-session -- "${smoke[@]}"
+              ;;
+            macOS)
+              test "$(uname -m)" = arm64
+              "${smoke[@]}"
+              ;;
+            Windows)
+              test "$PROCESSOR_ARCHITECTURE" = AMD64
+              "${smoke[@]}"
+              ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gitwave-nsh-${{ matrix.target }}-smoke-logs
+          path: ${{ runner.temp }}/gitwave-package-check/logs/

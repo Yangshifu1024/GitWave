@@ -10,6 +10,7 @@
     },
     "provider": {
       "label": "Provider",
+      "unconfigured": "No provider",
       "openai": "OpenAI",
       "anthropic": "Anthropic",
       "ollama": "Ollama"
@@ -40,6 +41,7 @@
       "add": "Add fallback"
     },
     "templates": {
+      "title": "Prompt templates",
       "show": "Prompt templates (commit / conflict / PR)",
       "hide": "Hide prompt templates",
       "hint": "Each field replaces the built-in system prompt for that task — the diff, conflict sides, and repo context are appended automatically. Leave empty to use the built-in default. Per-repo rules (",
@@ -68,6 +70,8 @@
       "user": "User message",
       "counts": "Emails: {{emails}} · Phone numbers: {{phones}} · Credential lines: {{secret_lines}}",
       "loading": "Preparing preview…",
+      "sending": "Waiting for the AI response…",
+      "back": "Back",
       "pr": "Preview PR description prompt"
     }
   }

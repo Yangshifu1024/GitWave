@@ -70,6 +70,7 @@
       "generate": "Generate",
       "generating": "Generating…",
       "generateTitle": "Generate commit message with AI",
+      "useGenerated": "Use as commit message",
       "restoreDraft": "Restore previous draft"
     },
     "amend": {
@@ -84,6 +85,11 @@
       "title": "Stash",
       "buttonTitle": "Stash local changes",
       "noStashes": "No stashes",
+      "select": "Select a stash",
+      "scope": "Stash scope",
+      "includeUntracked": "Include untracked files",
+      "trackedOnly": "Tracked files only",
+      "selectFile": "Select a changed file",
       "noMessage": "(no message)",
       "view": "View",
       "viewTooltip": "View this stash's diff",

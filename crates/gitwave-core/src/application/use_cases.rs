@@ -3417,6 +3417,45 @@ pub fn list_worktrees_in_repo(
     infra_list_worktrees(&repo)
 }
 
+/// Register a checkout from the selected repository, reusing an existing
+/// workspace entry when the same worktree was already added.
+pub fn register_worktree_in_repo(
+    ctx: &AppContext,
+    workspace_id: &str,
+    repo_id: &str,
+    selected: &WorktreeInfo,
+) -> Result<RepoRef> {
+    let workspace = workspace_sync_lock(workspace_id);
+    let _guard = workspace
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let changed = || {
+        AppError::version_conflict(
+            "git.worktree_target_changed",
+            "The worktree changed. Review the updated worktree list.",
+        )
+    };
+    let source = ctx.open_repo(&selected_repo_path(ctx, workspace_id, repo_id)?)?;
+    let worktree = infra_list_worktrees(&source)?
+        .into_iter()
+        .find(|tree| tree.name == selected.name && tree.path == selected.path)
+        .ok_or_else(changed)?;
+    let checkout = ctx.open_repo(&worktree.path)?;
+    if normalize_repo_path(&source.commondir().to_string_lossy())
+        != normalize_repo_path(&checkout.commondir().to_string_lossy())
+    {
+        return Err(changed());
+    }
+    let path = normalize_repo_path(&worktree.path);
+    if let Some(existing) = list_repos(ctx, workspace_id.to_owned())?
+        .into_iter()
+        .find(|repo| repo.status == RepoStatus::Active && normalize_repo_path(&repo.path) == path)
+    {
+        return Ok(existing);
+    }
+    add_local_repo(ctx, workspace_id.to_owned(), worktree.path)
+}
+
 pub fn remove_worktree_in_repo(
     ctx: &AppContext,
     workspace_id: &str,

@@ -55,6 +55,18 @@
       "saved": "Saved — effective immediately",
       "loopbackHint": "The proxy GitWave applies always skips local addresses (localhost / 127.0.0.1)."
     },
+    "shortcuts": {
+      "title": "Keyboard shortcuts",
+      "history": "Show History",
+      "changes": "Show Changes",
+      "settings": "Open Settings",
+      "palette": "Open Command Palette",
+      "save": "Save Shortcuts",
+      "saved": "Keyboard shortcuts saved"
+    },
+    "saveRefresh": "Save Refresh Settings",
+    "refreshSaved": "Refresh settings saved",
+    "saveProxy": "Save Proxy Settings",
     "scoped": {
       "chord": "Command palette shortcut",
       "offline": "Repository AI policy",

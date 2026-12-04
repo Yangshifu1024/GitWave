@@ -43,7 +43,10 @@ pub struct CloneProgress {
 /// see P1 (永不自动 commit). The user can stage + commit explicitly.
 pub fn init(path: &Path) -> Result<()> {
     let mut opts = RepositoryInitOptions::new();
-    opts.bare(false).initial_head("main").mkdir(true);
+    opts.bare(false)
+        .initial_head("main")
+        .mkdir(true)
+        .no_reinit(true);
     Repository::init_opts(path, &opts).map_err(|e| match e.code() {
         git2::ErrorCode::Exists => AppError::protocol_with(
             codes::git::INIT_EXISTS,

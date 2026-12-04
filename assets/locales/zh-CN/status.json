@@ -7,6 +7,8 @@
     "changesStashed": "改动已贮藏",
     "repoAddedPartial": "已添加 {{added}} 个仓库 · 跳过 {{skipped}} · 失败 {{failed}}",
     "sync": {
+      "running": "正在{{operation}}…",
+      "completed": "{{operation}}完成",
       "fetch": "获取",
       "pull": "拉取",
       "push": "推送",

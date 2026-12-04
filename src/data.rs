@@ -1,20 +1,16 @@
 //! Workspace storage for stable, isolated preview, and read-only replay profiles.
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::{fs, io::ErrorKind};
 
-use anyhow::{Context as _, ensure};
+use anyhow::Context as _;
 use gitwave_core::application::{AppContext, get_workspace, list_workspaces};
 use gitwave_core::domain::workspace::{RepoRef, RepoStatus, Workspace};
 use gitwave_core::infrastructure::git::git2_adapter::open_local;
+pub(crate) use gitwave_core::infrastructure::persistence::desktop_files::prepare_private_database;
 use gitwave_core::infrastructure::persistence::{
     SqliteAppSettingsRepo, SqliteWorkspaceRepo, sqlite,
 };
 use rusqlite::{Connection, OpenFlags};
-#[cfg(unix)]
-type FileIdentity = (u64, u64);
-#[cfg(not(unix))]
-type FileIdentity = same_file::Handle;
 
 pub struct Catalog {
     pub context: AppContext,
@@ -82,195 +78,17 @@ fn open_editable(database: PathBuf) -> anyhow::Result<(Catalog, PathBuf)> {
     Ok((load(connection, settings, database.clone())?, database))
 }
 
-/// Keep the database and its sidecars separate from other profile files.
-pub(crate) fn prepare_private_database(
-    database: &Path,
-    protected_directory: Option<&Path>,
-    protected_databases: &[&Path],
-) -> anyhow::Result<()> {
-    let directory = database
-        .parent()
-        .context("Locate private database directory")?;
-    ensure!(
-        Some(directory) != protected_directory,
-        "The private directory refers to another GitWave profile"
-    );
-    check_private_directory(directory, protected_directory)?;
-    fs::create_dir_all(directory)?;
-    ensure!(
-        directory.symlink_metadata()?.is_dir(),
-        "The private database directory must be a regular directory"
-    );
-    check_private_directory(directory, protected_directory)?;
-
-    let mut private = Vec::new();
-    for path in sqlite_files(database) {
-        if let Some(handle) = file_identity(&path, false)? {
-            private.push(handle);
-        }
-    }
-    if private.is_empty() {
-        return Ok(());
-    }
-    for protected in protected_directory
-        .map(|directory| directory.join("state.db"))
-        .into_iter()
-        .chain(protected_databases.iter().map(|path| path.to_path_buf()))
-    {
-        for path in protected_sqlite_files(&protected)? {
-            if let Some(handle) = file_identity(&path, true)? {
-                ensure!(
-                    !private.contains(&handle),
-                    "A private SQLite file aliases protected data"
-                );
-            }
-        }
-    }
-    Ok(())
-}
-
-pub(crate) fn workspace_export_destination(path: &Path, catalog: &Path) -> anyhow::Result<PathBuf> {
-    let protected = [
+pub(crate) fn workspace_export_files(catalog: &Path) -> anyhow::Result<[PathBuf; 6]> {
+    Ok([
         catalog.to_path_buf(),
         stable_directory()?.join("state.db"),
         preview_directory()?.join("state.db"),
+        dirs::data_local_dir()
+            .context("Locate NSH preview data")?
+            .join("GitWave-NSH-Preview/state.db"),
         preferences_path()?,
         stable_preferences_path()?,
-    ];
-    check_workspace_export_destination(path, &protected)
-}
-
-fn check_workspace_export_destination(
-    path: &Path,
-    databases: &[PathBuf],
-) -> anyhow::Result<PathBuf> {
-    let destination = with_canonical_parent(path)?;
-    let output_directory = destination
-        .parent()
-        .context("Choose a destination directory")?;
-    let output_name = destination
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy();
-    let identity = file_identity(&destination, false)?;
-    if identity.is_some() {
-        ensure!(
-            !destination.symlink_metadata()?.permissions().readonly(),
-            "The export file is read-only"
-        );
-    }
-    for database in databases {
-        for protected in protected_sqlite_files(database)? {
-            let name = match with_canonical_parent(&protected) {
-                Ok(name) => name,
-                Err(error)
-                    if error
-                        .downcast_ref::<std::io::Error>()
-                        .is_some_and(|error| error.kind() == ErrorKind::NotFound) =>
-                {
-                    continue;
-                }
-                Err(error) => return Err(error),
-            };
-            let protected_name = name.file_name().unwrap_or_default().to_string_lossy();
-            let protected_directory = name.parent().context("Locate protected data directory")?;
-            let reserved = protected_name.eq_ignore_ascii_case(&output_name)
-                && (protected_directory == output_directory
-                    || same_file::is_same_file(protected_directory, output_directory)?);
-            ensure!(!reserved, "The export path is reserved for GitWave data");
-            if let Some(identity) = &identity {
-                ensure!(
-                    file_identity(&name, true)?.as_ref() != Some(identity),
-                    "The export path refers to a GitWave database or SQLite sidecar"
-                );
-            }
-        }
-    }
-    Ok(destination)
-}
-
-fn with_canonical_parent(path: &Path) -> anyhow::Result<PathBuf> {
-    let absolute = std::path::absolute(path)?;
-    let file = absolute.file_name().context("Choose a file path")?;
-    let parent = absolute
-        .parent()
-        .context("Choose a destination directory")?;
-    Ok(parent.canonicalize()?.join(file))
-}
-
-fn check_private_directory(directory: &Path, protected: Option<&Path>) -> anyhow::Result<()> {
-    let Some(protected) = protected else {
-        return Ok(());
-    };
-    let protected = match protected.canonicalize() {
-        Ok(protected) => protected,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error.into()),
-    };
-    for ancestor in directory.ancestors() {
-        match ancestor.canonicalize() {
-            Ok(existing) => {
-                ensure!(
-                    !existing.starts_with(&protected)
-                        && !same_file::is_same_file(&existing, &protected)?,
-                    "The private directory refers to another GitWave profile"
-                );
-                break;
-            }
-            Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
-        }
-    }
-    Ok(())
-}
-
-fn sqlite_files(database: &Path) -> [PathBuf; 4] {
-    ["", "-wal", "-shm", "-journal"].map(|suffix| {
-        let mut path = database.as_os_str().to_os_string();
-        path.push(suffix);
-        PathBuf::from(path)
-    })
-}
-
-fn protected_sqlite_files(database: &Path) -> anyhow::Result<Vec<PathBuf>> {
-    let mut names = sqlite_files(database).to_vec();
-    match database.canonicalize() {
-        Ok(path) if path != database => names.extend(sqlite_files(&path)),
-        Ok(_) => {}
-        Err(error) if error.kind() == ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
-    }
-    Ok(names)
-}
-
-fn file_identity(path: &Path, follow_links: bool) -> anyhow::Result<Option<FileIdentity>> {
-    let metadata = if follow_links {
-        path.metadata()
-    } else {
-        path.symlink_metadata()
-    };
-    let metadata = match metadata {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error.into()),
-    };
-    ensure!(
-        metadata.is_file(),
-        "{} must be a regular file",
-        path.display()
-    );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        // Closing another descriptor for a live SQLite file can release its fcntl locks.
-        Ok(Some((metadata.dev(), metadata.ino())))
-    }
-    #[cfg(not(unix))]
-    match same_file::Handle::from_path(path) {
-        Ok(handle) => Ok(Some(handle)),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error.into()),
-    }
+    ])
 }
 
 fn load(
@@ -319,7 +137,9 @@ pub(crate) fn workspace_index_after_removal(index: usize, removed: usize) -> Opt
 mod tests {
     use super::*;
     use gitwave_core::application::create_workspace;
+    use gitwave_core::infrastructure::persistence::desktop_files::WorkspaceExport;
     use gitwave_core::infrastructure::persistence::{AppSettingsRepository, migrations};
+    use std::fs;
 
     #[test]
     fn restore_uses_stable_ids_and_skips_missing_repositories() {
@@ -476,7 +296,13 @@ mod tests {
         let stable_database = stable.join("state.db");
         sqlite::open_at(&stable_database).unwrap();
         let snapshot = fs::read(&stable_database).unwrap();
-        for alias in sqlite_files(&preview.join("state.db")) {
+        for filename in [
+            "state.db",
+            "state.db-wal",
+            "state.db-shm",
+            "state.db-journal",
+        ] {
+            let alias = preview.join(filename);
             fs::hard_link(&stable_database, &alias).unwrap();
             assert!(
                 open_profile_at(&preview, &stable).is_err(),
@@ -545,9 +371,9 @@ mod tests {
             folder.path().join("state.db-wal"),
             folder.path().join("STATE.DB-WAL"),
         ] {
-            assert!(check_workspace_export_destination(&destination, &protected).is_err());
+            assert!(WorkspaceExport::prepare(&destination, &protected).is_err());
         }
         let portable = folder.path().join("normal transfer.json");
-        assert!(check_workspace_export_destination(&portable, &protected).is_ok());
+        assert!(WorkspaceExport::prepare(&portable, &protected).is_ok());
     }
 }

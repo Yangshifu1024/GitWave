@@ -1,5 +1,17 @@
 {
   "repo": {
+    "health": {
+      "title": "Repository health · {{name}}",
+      "loading": "Collecting repository health…",
+      "refresh": "Refresh health report",
+      "summary": "Local branches {{branches}} · Tags {{tags}} · Changed files {{dirty}}",
+      "unpushed": "Commits ahead of upstream {{count}}",
+      "noUpstream": "Current branch has no upstream",
+      "operations": "Git operations in progress",
+      "stale": "Branches inactive for more than 30 days",
+      "largeFiles": "Files of 1 MiB or larger",
+      "none": "None"
+    },
     "gitignore": {
       "title": "Edit .gitignore",
       "description": "One pattern per line, relative to the repository root.",
@@ -35,8 +47,20 @@
     "worktrees": {
       "title": "Worktrees",
       "empty": "No worktrees",
+      "select": "Select a worktree",
+      "path": "Worktree path",
+      "pathPlaceholder": "Absolute worktree path",
+      "chooseParent": "Choose the parent folder for the worktree",
+      "branchSource": "Branch source",
+      "existingBranch": "Check out an existing branch",
+      "newBranch": "Create a new branch",
+      "start": "Starting revision",
+      "startPlaceholder": "Starting revision (defaults to HEAD)",
+      "removeConfirm": "Remove {{path}} and its files?",
       "main": "main",
       "switchTitle": "Switch: add path to Workspace and activate",
+      "switch": "Switch to worktree",
+      "invalidPath": "Could not read the selected folder path",
       "removeTitle": "Remove worktree"
     },
     "tags": {

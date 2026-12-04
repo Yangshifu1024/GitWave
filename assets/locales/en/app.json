@@ -10,6 +10,8 @@
     },
     "sidebar": {
       "health": "Health",
+      "repositories": "Repositories",
+      "editRepository": "Edit repository",
       "recovery": "Recovery"
     },
     "emptyState": {
@@ -31,6 +33,11 @@
       "changes": "Changes",
       "navigation": "Repository navigation",
       "files": "Changed files",
+      "displayDiff": "Diff",
+      "unified": "Unified",
+      "sideBySide": "Side by side",
+      "compareCommits": "Compare commits",
+      "ready": "Ready",
       "expandFolders": "Expand all folders",
       "collapseFolders": "Collapse all folders",
       "noFiles": "No file changes in this commit",

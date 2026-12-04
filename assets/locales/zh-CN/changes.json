@@ -70,6 +70,7 @@
       "generate": "生成",
       "generating": "生成中…",
       "generateTitle": "用 AI 生成提交信息",
+      "useGenerated": "用作提交信息",
       "restoreDraft": "恢复此前草稿"
     },
     "amend": {
@@ -84,6 +85,11 @@
       "title": "贮藏",
       "buttonTitle": "贮藏本地变更",
       "noStashes": "暂无贮藏",
+      "select": "选择贮藏",
+      "scope": "贮藏范围",
+      "includeUntracked": "包括未跟踪文件",
+      "trackedOnly": "仅已跟踪文件",
+      "selectFile": "选择变更文件",
       "noMessage": "（无消息）",
       "view": "查看",
       "viewTooltip": "查看这个 stash 的 diff",

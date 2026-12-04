@@ -64,6 +64,9 @@
     "tag": {
       "managerTitle": "Tags on {{sha}}",
       "createButton": "Create tag",
+      "select": "Select a tag on this commit",
+      "name": "Tag name",
+      "annotation": "Annotation",
       "none": "No tags on this commit.",
       "annotated": "(annotated)",
       "deleteTitle": "Delete {{name}}",
@@ -94,6 +97,8 @@
       "copied": "{{label}} copied to clipboard",
       "clipboardUnavailable": "Clipboard unavailable",
       "review": "Review GitHub PR",
+      "target": "{{repository}} · {{head}} ({{oid}})",
+      "useGenerated": "Use generated description",
       "base": "Base branch",
       "publish": "Create on GitHub"
     },
@@ -117,7 +122,8 @@
       "to": "To",
       "rebaseInstead": "Rebase instead of merge",
       "stashAndReapply": "Stash and reapply local changes",
-      "forcePush": "Force push"
+      "forcePush": "Force push",
+      "forcePushWarning": "This can overwrite the remote branch and any selected tags."
     },
     "branch": {
       "createTitle": "New branch from \"{{branch}}\"",

@@ -55,6 +55,18 @@
       "saved": "已保存——立即生效",
       "loopbackHint": "GitWave 应用的代理始终跳过本地地址（localhost / 127.0.0.1）。"
     },
+    "shortcuts": {
+      "title": "键盘快捷键",
+      "history": "显示历史",
+      "changes": "显示变更",
+      "settings": "打开设置",
+      "palette": "打开命令面板",
+      "save": "保存快捷键",
+      "saved": "快捷键已保存"
+    },
+    "saveRefresh": "保存刷新设置",
+    "refreshSaved": "刷新设置已保存",
+    "saveProxy": "保存代理设置",
     "scoped": {
       "chord": "命令面板快捷键",
       "offline": "仓库 AI 策略",

@@ -1,0 +1,531 @@
+use std::{
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+use gitwave_core::{
+    application::{
+        AppContext, sync_ops,
+        use_cases::{clone_repo_staged, init_repo, prepare_staged_clone_destination},
+    },
+    domain::{error::AppError, error_codes::git::SYNC_CANCELLED, workspace::RepoRef},
+    infrastructure::git::{
+        credentials::{CredentialStorageOutcome, InlineAuth},
+        remote::CancelFlag,
+        repo_adapter::{CloneProgress, PreparedCloneDestination},
+    },
+};
+use nsh_base::{button, dialog};
+use nsh_core::{element::input, file_dialog::OpenDialog, prelude::*};
+
+use crate::{sync::auth_challenge, ui, ui::checkbox};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Init,
+    Clone,
+}
+
+impl Mode {
+    fn title(self) -> String {
+        nsh_core::t!(match self {
+            Self::Init => "menu.repository.init.text",
+            Self::Clone => "menu.repository.clone.text",
+        })
+    }
+
+    fn action(self) -> String {
+        nsh_core::t!(match self {
+            Self::Init => "menu.repository.init.label",
+            Self::Clone => "menu.repository.clone.label",
+        })
+    }
+}
+
+struct CloneRequest {
+    url: String,
+    path: String,
+    prepared: Option<PreparedCloneDestination>,
+    auth: Option<InlineAuth>,
+}
+
+enum Job {
+    Init(String),
+    Clone(Box<CloneRequest>),
+}
+
+enum Outcome {
+    Added(RepoRef, Option<String>),
+    Replace(CloneRequest),
+    Authenticate(CloneRequest, String),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum Prompt {
+    Replace,
+    Authenticate(String),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct RepositorySetup {
+    owner: Owner,
+    context: Signal<Option<AppContext>>,
+    workspace: Signal<Option<SharedString>>,
+    notice: Signal<SharedString>,
+    git_busy: Signal<bool>,
+    adding: Signal<bool>,
+    mode: Signal<Option<Mode>>,
+    target: Signal<Option<SharedString>>,
+    destination: Signal<String>,
+    url: Signal<String>,
+    browsing: Signal<bool>,
+    progress: Signal<Option<SharedString>>,
+    error: Signal<Option<SharedString>>,
+    cancel: Signal<Option<CancelFlag>>,
+    timed_out: Signal<bool>,
+    prompt: Signal<Option<Prompt>>,
+    pending: Stored<Option<CloneRequest>>,
+    username: Signal<String>,
+    password: Signal<String>,
+    remember: Signal<bool>,
+}
+
+impl RepositorySetup {
+    pub(crate) fn open_init(self) {
+        self.open(Mode::Init);
+    }
+
+    pub(crate) fn open_clone(self) {
+        self.open(Mode::Clone);
+    }
+
+    pub(crate) fn new(
+        context: Signal<Option<AppContext>>,
+        workspace: Signal<Option<SharedString>>,
+        notice: Signal<SharedString>,
+        git_busy: Signal<bool>,
+        adding: Signal<bool>,
+    ) -> Self {
+        Self {
+            owner: Owner::current(),
+            context,
+            workspace,
+            notice,
+            git_busy,
+            adding,
+            mode: signal(None),
+            target: signal(None),
+            destination: signal(String::new()),
+            url: signal(String::new()),
+            browsing: signal(false),
+            progress: signal(None),
+            error: signal(None),
+            cancel: signal_with(None, SignalEquals::Never),
+            timed_out: signal(false),
+            prompt: signal(None),
+            pending: stored(None),
+            username: signal(String::new()),
+            password: signal(String::new()),
+            remember: signal(false),
+        }
+    }
+
+    pub(crate) fn controls(self, complete: impl Fn(RepoRef) + Copy + 'static) -> impl IntoElement {
+        view()
+            .flex_row()
+            .gap_2()
+            .children([Mode::Init, Mode::Clone].into_iter().map(|mode| {
+                button()
+                    .child(text(move || format!("{}…", mode.action())))
+                    .disabled(move || {
+                        self.workspace.with(Option::is_none)
+                            || self.git_busy.get()
+                            || self.adding.get()
+                    })
+                    .on_press(move || self.open(mode))
+            }))
+            .child(dynamic(move || {
+                self.mode.get().map(|mode| self.editor(mode, complete))
+            }))
+    }
+
+    fn open(self, mode: Mode) {
+        if self.git_busy.get_untracked()
+            || self.adding.get_untracked()
+            || self.mode.with_untracked(Option::is_some)
+        {
+            return;
+        }
+        let Some(workspace) = self.workspace.get_untracked() else {
+            return;
+        };
+        self.clear_prompt();
+        self.target.set(Some(workspace));
+        self.destination.set(String::new());
+        self.url.set(String::new());
+        self.error.set(None);
+        self.progress.set(None);
+        self.mode.set(Some(mode));
+    }
+
+    fn editor(self, mode: Mode, complete: impl Fn(RepoRef) + Copy + 'static) -> impl IntoElement {
+        let fields_locked =
+            move || self.adding.get() || self.browsing.get() || self.prompt.with(Option::is_some);
+        dialog()
+            .label(move || mode.title())
+            .on_cancel(move || self.cancel_or_close())
+            .child(ui::dialog_body(
+                view().p_4().gap_3()
+                    .child(text(move || mode.title()))
+                    .child((mode == Mode::Clone).then(|| {
+                        view().gap_1().child(text("Repository URL"))
+                            .child(input().label("Repository URL").placeholder("https://example.com/repository.git")
+                                .value(self.url).readonly(fields_locked)
+                                .on_change(move |value: &str| self.url.set(value.to_owned())))
+                    }))
+                    .child(text("Destination folder"))
+                    .child(view().flex_row().gap_2()
+                        .child(input().label("Destination folder").placeholder("Path to the repository folder")
+                            .value(self.destination).readonly(fields_locked).flex_1()
+                            .on_change(move |value: &str| self.destination.set(value.to_owned())))
+                        .child(button().child(text("Browse…")).disabled(fields_locked)
+                            .on_press(move || self.browse())))
+                    .child(dynamic(move || self.error.get().map(text)))
+                    .child(dynamic(move || self.progress.get().map(text)))
+                    .child(dynamic(move || match self.prompt.get()? {
+                        Prompt::Replace => Some(ui::confirm(
+                            "The destination contains files. Clone here and save the previous files for recovery?".into(),
+                            "Replace Destination",
+                            move || self.retry(None, complete),
+                            move || self.clear_prompt(),
+                        ).into_element()),
+                        Prompt::Authenticate(origin) => Some(self.auth_editor(origin, complete).into_element()),
+                    }))
+                    .child(view().flex_row().gap_2()
+                        .child(button().child(text(move || mode.action()))
+                            .disabled(move || fields_locked() || self.git_busy.get()
+                                || self.destination.with(|path| path.trim().is_empty())
+                                || (mode == Mode::Clone && self.url.with(|url| url.trim().is_empty())))
+                            .on_press(move || self.submit(mode, complete)))
+                        .child(button().child(text(move || if self.cancel.with(Option::is_some) { "Cancel Clone" } else { "Close" }))
+                            .disabled(move || self.browsing.get() || (self.adding.get() && self.cancel.with(Option::is_none)))
+                            .on_press(move || self.cancel_or_close()))),
+                530.0,
+            ))
+    }
+
+    fn auth_editor(
+        self,
+        origin: String,
+        complete: impl Fn(RepoRef) + Copy + 'static,
+    ) -> impl IntoElement {
+        view()
+            .gap_2()
+            .p_2()
+            .app_class("rounded-md border border-border")
+            .child(text(format!("Sign in to {origin}.")))
+            .child(
+                input()
+                    .label(|| nsh_core::t!("common.authPrompt.username"))
+                    .placeholder("Username")
+                    .value(self.username)
+                    .on_change(move |value: &str| self.username.set(value.to_owned())),
+            )
+            .child(
+                input()
+                    .label("Password or token")
+                    .placeholder("Password or token")
+                    .value(self.password)
+                    .masked(true)
+                    .on_change(move |value: &str| self.password.set(value.to_owned())),
+            )
+            .child(checkbox(
+                "Remember with the Git credential helper",
+                move || self.remember.get(),
+                move |remember| self.remember.set(remember),
+            ))
+            .child(
+                view()
+                    .flex_row()
+                    .gap_2()
+                    .child(
+                        button()
+                            .child(text("Retry Clone"))
+                            .disabled(move || {
+                                self.username.with(|value| value.trim().is_empty())
+                                    || self.password.with(String::is_empty)
+                            })
+                            .on_press(move || {
+                                let auth = InlineAuth::new(
+                                    self.username.get_untracked().trim().to_owned(),
+                                    self.password.get_untracked(),
+                                    self.remember.get_untracked(),
+                                )
+                                .for_remote_origin(origin.clone());
+                                self.retry(Some(auth), complete);
+                            }),
+                    )
+                    .child(
+                        button()
+                            .child(text("Cancel Authentication"))
+                            .on_press(move || self.clear_prompt()),
+                    ),
+            )
+    }
+
+    fn browse(self) {
+        if self.adding.get_untracked() || self.browsing.get_untracked() {
+            return;
+        }
+        self.browsing.set(true);
+        ui::spawn_for(self.owner, async move {
+            let result = pick_paths(OpenDialog::folders()).await;
+            self.browsing.set(false);
+            match result {
+                Ok(Some(paths)) => {
+                    if let Some(path) = paths.first() {
+                        self.destination.set(path.to_string_lossy().into_owned());
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => self.error.set(Some(error.to_string().into())),
+            }
+        });
+    }
+
+    fn submit(self, mode: Mode, complete: impl Fn(RepoRef) + Copy + 'static) {
+        let destination = self.destination.get_untracked();
+        if destination.trim().is_empty() {
+            return;
+        }
+        let path = match std::path::absolute(destination.trim()) {
+            Ok(path) => path.to_string_lossy().into_owned(),
+            Err(error) => {
+                self.error.set(Some(error.to_string().into()));
+                return;
+            }
+        };
+        let job = match mode {
+            Mode::Init => Job::Init(path),
+            Mode::Clone => Job::Clone(Box::new(CloneRequest {
+                url: self.url.get_untracked().trim().to_owned(),
+                path,
+                prepared: None,
+                auth: None,
+            })),
+        };
+        self.start(job, complete);
+    }
+
+    fn retry(self, auth: Option<InlineAuth>, complete: impl Fn(RepoRef) + Copy + 'static) {
+        if self.git_busy.get_untracked() || self.adding.get_untracked() {
+            return;
+        }
+        let Some(mut request) = self.pending.with(Option::take) else {
+            return;
+        };
+        if self.prompt.get_untracked() == Some(Prompt::Replace) {
+            request.prepared = request
+                .prepared
+                .take()
+                .map(PreparedCloneDestination::confirm_replacement);
+        }
+        request.auth = auth;
+        self.clear_prompt();
+        self.start(Job::Clone(Box::new(request)), complete);
+    }
+
+    fn start(self, job: Job, complete: impl Fn(RepoRef) + Copy + 'static) {
+        let Some((context, workspace)) = self
+            .context
+            .get_untracked()
+            .zip(self.target.get_untracked())
+        else {
+            return;
+        };
+        if self.git_busy.get_untracked() || self.adding.get_untracked() {
+            return;
+        }
+        self.git_busy.set(true);
+        self.adding.set(true);
+        self.timed_out.set(false);
+        self.error.set(None);
+        let progress = Arc::new(Mutex::new(None));
+        let flag = Arc::new(AtomicBool::new(false));
+        if matches!(&job, Job::Clone(_)) {
+            self.cancel.set(Some(flag.clone()));
+            self.progress.set(Some("Cloning repository…".into()));
+            self.watch_progress(flag.clone(), progress.clone());
+        } else {
+            self.progress.set(Some("Initializing repository…".into()));
+        }
+        ui::spawn_for(self.owner, async move {
+            let completed =
+                blocking(move || run_job(context, workspace.to_string(), job, flag, progress))
+                    .await;
+            self.cancel.set(None);
+            self.adding.set(false);
+            self.git_busy.set(false);
+            self.progress.set(None);
+            match completed {
+                Ok(Ok(Outcome::Added(repo, message))) => {
+                    self.mode.set(None);
+                    complete(repo);
+                    if let Some(message) = message {
+                        self.notice.set(message.into());
+                    }
+                }
+                Ok(Ok(Outcome::Replace(request))) => self.show_prompt(request, Prompt::Replace),
+                Ok(Ok(Outcome::Authenticate(request, origin))) => {
+                    self.show_prompt(request, Prompt::Authenticate(origin))
+                }
+                Ok(Err(error)) if error.code() == SYNC_CANCELLED => {
+                    if self.timed_out.get_untracked() {
+                        self.error
+                            .set(Some(sync_ops::timeout_error("clone").to_string().into()));
+                    } else {
+                        self.notice.set("Clone canceled.".into());
+                    }
+                }
+                Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
+                Err(error) => self.error.set(Some(error.to_string().into())),
+            }
+        });
+    }
+
+    fn watch_progress(self, flag: CancelFlag, progress: Arc<Mutex<Option<CloneProgress>>>) {
+        ui::spawn_for(self.owner, async move {
+            let start = Instant::now();
+            loop {
+                timer(Duration::from_millis(100)).await;
+                if !self.cancel.with_untracked(|current| {
+                    current
+                        .as_ref()
+                        .is_some_and(|active| Arc::ptr_eq(active, &flag))
+                }) || flag.load(Ordering::Acquire)
+                {
+                    break;
+                }
+                if start.elapsed() >= sync_ops::SYNC_OP_TIMEOUT {
+                    self.timed_out.set(true);
+                    flag.store(true, Ordering::Release);
+                    self.progress
+                        .set(Some("Clone timed out. Waiting for Git to stop…".into()));
+                    break;
+                }
+                let update = progress
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take();
+                if let Some(progress) = update {
+                    self.progress.set(Some(
+                        format!(
+                            "Received {} of {} objects · {} KiB",
+                            progress.received_objects,
+                            progress.total_objects,
+                            progress.received_bytes / 1024,
+                        )
+                        .into(),
+                    ));
+                }
+            }
+        });
+    }
+
+    fn show_prompt(self, request: CloneRequest, prompt: Prompt) {
+        self.pending.with(|pending| *pending = Some(request));
+        self.prompt.set(Some(prompt));
+    }
+
+    fn clear_prompt(self) {
+        self.pending.with(|pending| *pending = None);
+        self.prompt.set(None);
+        self.username.set(String::new());
+        self.password.set(String::new());
+        self.remember.set(false);
+    }
+
+    fn cancel_or_close(self) {
+        if let Some(cancel) = self.cancel.get_untracked() {
+            cancel.store(true, Ordering::Release);
+            self.progress.set(Some("Canceling clone…".into()));
+        } else if !self.adding.get_untracked() && !self.browsing.get_untracked() {
+            self.clear_prompt();
+            self.mode.set(None);
+        }
+    }
+}
+
+fn run_job(
+    context: AppContext,
+    workspace: String,
+    job: Job,
+    cancel: CancelFlag,
+    progress: Arc<Mutex<Option<CloneProgress>>>,
+) -> Result<Outcome, AppError> {
+    let mut request = match job {
+        Job::Init(path) => {
+            let repo = init_repo(&context, workspace, path)?;
+            return Ok(Outcome::Added(repo, None));
+        }
+        Job::Clone(request) => *request,
+    };
+    let _registered = sync_ops::register(&workspace, &cancel);
+    let destination = match request.prepared.take() {
+        Some(destination) => destination,
+        None => prepare_staged_clone_destination(request.path.clone(), &cancel)?,
+    };
+    if destination.needs_replacement_confirmation() {
+        request.prepared = Some(destination);
+        return Ok(Outcome::Replace(request));
+    }
+    let auth = request.auth.take();
+    let supplied_auth = auth.is_some();
+    let update = Box::new(move |update| {
+        *progress
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(update);
+    });
+    let (result, storage) = clone_repo_staged(
+        &context,
+        workspace,
+        request.url.clone(),
+        &destination,
+        Some(update),
+        cancel.clone(),
+        auth,
+    );
+    match result {
+        Ok(clone) => {
+            let previous = clone
+                .retained_previous
+                .map(|path| format!("Clone complete. Previous files are at {}.", path.display()));
+            let credentials = match storage {
+                Some(CredentialStorageOutcome::Fallback) => {
+                    Some("Credentials saved in the app keyring.")
+                }
+                Some(CredentialStorageOutcome::Failed) => Some("Credentials could not be saved."),
+                _ => None,
+            };
+            let message = match (previous, credentials) {
+                (Some(previous), Some(credentials)) => Some(format!("{previous} {credentials}")),
+                (Some(previous), None) => Some(previous),
+                (None, credentials) => credentials.map(str::to_owned),
+            };
+            Ok(Outcome::Added(clone.repo, message))
+        }
+        Err(error) => {
+            if !supplied_auth
+                && !cancel.load(Ordering::Acquire)
+                && let Some((_, origin)) = auth_challenge(&error)
+            {
+                request.prepared = Some(destination);
+                return Ok(Outcome::Authenticate(request, origin));
+            }
+            Err(error)
+        }
+    }
+}

@@ -1,12 +1,12 @@
 //! Import and export Workspaces through the existing transfer file protocol.
 use crate::{Workbench, data, history::icon, locale, status, ui};
-use anyhow::{Context as _, ensure};
 use gitwave_core::{
     application::{
         AppContext,
         use_cases::{import_workspace_with_repos, workspace_export_json},
     },
     domain::{error::AppError, error_codes::usecases::TRANSFER_WRITE_FAILED, workspace::Workspace},
+    infrastructure::persistence::desktop_files::{WorkspaceExport, workspace_transfer_filename},
 };
 use gpui_kit::{
     component::{
@@ -18,7 +18,6 @@ use gpui_kit::{
 };
 use std::{
     cell::Cell,
-    io::Write,
     path::{Path, PathBuf},
 };
 
@@ -32,7 +31,7 @@ pub(crate) fn open_export(owner: &Entity<Workbench>, window: &mut Window, cx: &m
         return;
     };
     let workspace = &view.catalog.workspaces[index];
-    let filename = default_filename(&workspace.name);
+    let filename = workspace_transfer_filename(&workspace.name);
     let request = Request::Export {
         id: workspace.id.clone(),
         database: view.catalog.database.clone(),
@@ -112,67 +111,6 @@ fn open(
     });
 }
 
-fn default_filename(name: &str) -> String {
-    let safe = name.replace(
-        |ch: char| ch.is_control() || r#"<>:"/\|?*"#.contains(ch),
-        "_",
-    );
-    let safe = safe.trim_matches(|ch: char| ch == '.' || ch.is_whitespace());
-    let base = if safe.is_empty() { "workspace" } else { safe };
-    let prefix = if reserved_windows_name(base) { "_" } else { "" };
-    format!("{prefix}{base}.gitwave-workspace.json")
-}
-
-fn reserved_windows_name(name: &str) -> bool {
-    let token = name
-        .split('.')
-        .next()
-        .unwrap_or_default()
-        .trim_end()
-        .to_ascii_uppercase();
-    if matches!(
-        token.as_str(),
-        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
-    ) {
-        return true;
-    }
-    token
-        .strip_prefix("COM")
-        .or_else(|| token.strip_prefix("LPT"))
-        .is_some_and(|number| {
-            matches!(
-                number,
-                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
-            )
-        })
-}
-
-fn publish(path: &Path, catalog: &Path, payload: &str) -> anyhow::Result<()> {
-    if cfg!(windows) {
-        let name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .context("Choose a file path")?;
-        ensure!(
-            !name.contains(':') && !reserved_windows_name(name),
-            "Choose an ordinary file name"
-        );
-    }
-    let destination = data::workspace_export_destination(path, catalog)?;
-    let parent = destination
-        .parent()
-        .context("Choose a destination directory")?;
-    let mut export = tempfile::NamedTempFile::new_in(parent)?;
-    export.write_all(payload.as_bytes())?;
-    export.as_file().sync_all()?;
-    ensure!(
-        data::workspace_export_destination(path, catalog)? == destination,
-        "The export directory changed while preparing the transfer"
-    );
-    export.persist(destination)?;
-    Ok(())
-}
-
 #[derive(Clone)]
 enum Request {
     Export { id: String, database: PathBuf },
@@ -220,13 +158,16 @@ impl Request {
         match self {
             Self::Export { id, database } => {
                 let exported = workspace_export_json(core, &id)?;
-                publish(Path::new(&path), &database, &exported).map_err(|error| {
-                    AppError::unknown_with(
-                        TRANSFER_WRITE_FAILED,
-                        format!("write transfer file: {error}"),
-                        &[("error", error.to_string())],
-                    )
-                })?;
+                data::workspace_export_files(&database)
+                    .and_then(|protected| WorkspaceExport::prepare(Path::new(&path), &protected))
+                    .and_then(|destination| destination.publish(&exported))
+                    .map_err(|error| {
+                        AppError::unknown_with(
+                            TRANSFER_WRITE_FAILED,
+                            format!("write transfer file: {error}"),
+                            &[("error", error.to_string())],
+                        )
+                    })?;
                 Ok(Completed::Exported(path))
             }
             Self::Import => import_workspace_with_repos(core, &path, None)
@@ -406,19 +347,25 @@ impl Render for Transfer {
 
 #[cfg(test)]
 mod tests {
-    use super::default_filename;
+    use super::workspace_transfer_filename;
 
     #[test]
     fn default_export_filename_is_one_portable_component() {
         assert_eq!(
-            default_filename("GPUI Replay"),
+            workspace_transfer_filename("GPUI Replay"),
             "GPUI Replay.gitwave-workspace.json"
         );
         assert_eq!(
-            default_filename("../example"),
+            workspace_transfer_filename("../example"),
             "_example.gitwave-workspace.json"
         );
-        assert_eq!(default_filename("NUL"), "_NUL.gitwave-workspace.json");
-        assert_eq!(default_filename("..."), "workspace.gitwave-workspace.json");
+        assert_eq!(
+            workspace_transfer_filename("NUL"),
+            "_NUL.gitwave-workspace.json"
+        );
+        assert_eq!(
+            workspace_transfer_filename("..."),
+            "workspace.gitwave-workspace.json"
+        );
     }
 }

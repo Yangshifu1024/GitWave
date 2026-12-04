@@ -40,6 +40,26 @@ impl SqliteAppSettingsRepo {
         })
     }
 
+    /// Seed compatible profile settings without replacing newer choices.
+    pub fn seed_defaults(&self, values: &[(&str, String)]) -> Result<()> {
+        let tx = self.conn.unchecked_transaction().map_err(map_sqlite_err)?;
+        {
+            let mut insert = tx
+                .prepare_cached(
+                    "INSERT INTO app_settings(key,value_json,updated_at) VALUES(?1,?2,?3) \
+                 ON CONFLICT(key) DO NOTHING",
+                )
+                .map_err(map_sqlite_err)?;
+            let updated_at = now_unix();
+            for (key, json) in values {
+                insert
+                    .execute(params![key, json, updated_at])
+                    .map_err(map_sqlite_err)?;
+            }
+        }
+        tx.commit().map_err(map_sqlite_err)
+    }
+
     /// In-memory store for the fallback path (disk state unavailable).
     pub fn open_in_memory() -> Result<Self> {
         let conn = Connection::open_in_memory().map_err(|e| {

@@ -1,31 +1,44 @@
 use std::collections::HashMap;
 
 use gitwave_core::{
-    application::{AppContext, list_stashes, save_stash, use_cases::update_stash},
+    application::{
+        AppContext, list_stashes, save_stash,
+        use_cases::{DiffPreviewRequest, get_diff_preview, update_stash},
+    },
     domain::{
         error::Result,
         stash::{StashAction, StashEntry},
         workspace::RepoRef,
     },
-    infrastructure::git::{conflict, working_copy},
+    infrastructure::git::{conflict, diff_preview::DiffPreview, working_copy},
 };
-use nsh_base::{SelectItem, SelectValue, alert_dialog, button, dialog, select};
+use nsh_base::{SelectItem, SelectValue, button, dialog};
 use nsh_core::{element::input, prelude::*};
+
+use crate::history_view;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Stashes {
+    owner: Owner,
     context: Signal<Option<AppContext>>,
     active: Signal<Option<RepoRef>>,
     busy: Signal<bool>,
     notice: Signal<SharedString>,
+    log: crate::operation_log::OperationLog,
     target: Signal<Option<RepoRef>>,
     entries: Signal<Vec<StashEntry>>,
     selected: Signal<Option<SharedString>>,
+    files: Signal<Option<Vec<(SharedString, bool)>>>,
+    selected_file: Signal<Option<SharedString>>,
+    preview: Signal<Option<DiffPreview>>,
+    split: Signal<bool>,
+    detail_error: Signal<Option<SharedString>>,
+    detail_request: Signal<u64>,
     drafts: Signal<HashMap<String, Draft>>,
     error: Signal<Option<SharedString>>,
     request: Signal<u64>,
     confirming: Signal<bool>,
-    confirmation: Signal<Option<DialogCloser>>,
+    confirmation: Signal<Option<(StashEntry, StashAction)>>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -59,6 +72,24 @@ enum Operation {
 }
 
 impl Operation {
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Save { .. } => "changes.stash.saveButton",
+            Self::Update {
+                action: StashAction::Apply,
+                ..
+            } => "changes.stash.apply",
+            Self::Update {
+                action: StashAction::Pop,
+                ..
+            } => "changes.stash.pop",
+            Self::Update {
+                action: StashAction::Drop,
+                ..
+            } => "changes.stash.drop",
+        }
+    }
+
     fn run(self, context: &AppContext, repo: &RepoRef) -> Result<&'static str> {
         match self {
             Self::Save {
@@ -92,15 +123,24 @@ impl Stashes {
         active: Signal<Option<RepoRef>>,
         busy: Signal<bool>,
         notice: Signal<SharedString>,
+        log: crate::operation_log::OperationLog,
     ) -> Self {
         let state = Self {
+            owner: Owner::current(),
             context,
             active,
             busy,
             notice,
+            log,
             target: signal(None),
             entries: signal(Vec::new()),
             selected: signal(None),
+            files: signal(None),
+            selected_file: signal(None),
+            preview: signal_with(None, SignalEquals::Never),
+            split: signal(false),
+            detail_error: signal(None),
+            detail_request: signal(0),
             drafts: signal(HashMap::new()),
             error: signal(None),
             request: signal(0),
@@ -118,7 +158,7 @@ impl Stashes {
         view()
             .child(
                 button()
-                    .child(text("Stash"))
+                    .child(text(|| nsh_core::t!("changes.stash.title")))
                     .disabled(move || self.busy.get() || self.active.with(Option::is_none))
                     .on_press(move || self.open()),
             )
@@ -131,6 +171,7 @@ impl Stashes {
 
     fn editor(self, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
         let submit = on_change.clone();
+        let after_confirm = on_change.clone();
         let save = on_change.clone();
         let mut actions = view().flex_row().gap_2();
         for (label, action) in [
@@ -151,43 +192,91 @@ impl Stashes {
             );
         }
         dialog()
-            .label("Stashes")
+            .label(|| nsh_core::t!("changes.stash.title"))
             .on_cancel(move || self.dismiss())
-            .child(
+            .child(crate::ui::dialog_body(
                 view()
                     .gap_3()
                     .p_4()
-                    .child(text("Stashes"))
+                    .child(text(|| nsh_core::t!("changes.stash.title")))
                     .child(
-                        select()
-                            .placeholder("Select a stash")
-                            .items(move || {
+                        crate::ui::select(
+                            || nsh_core::t!("changes.stash.select"),
+                            move || {
+                                let selected = self.selected.get()?;
                                 self.entries.with(|entries| {
                                     entries
                                         .iter()
+                                        .find(|entry| stash_id(entry) == selected.as_ref())
                                         .map(|entry| {
-                                            SelectItem::new(
-                                                stash_id(entry),
-                                                format!(
-                                                    "stash@{{{}}}  {}",
-                                                    entry.index, entry.message
-                                                ),
-                                            )
+                                            format!("stash@{{{}}}  {}", entry.index, entry.message)
+                                                .into()
                                         })
-                                        .collect::<Vec<_>>()
                                 })
+                            },
+                        )
+                        .items(move || {
+                            self.entries.with(|entries| {
+                                entries
+                                    .iter()
+                                    .map(|entry| {
+                                        SelectItem::new(
+                                            stash_id(entry),
+                                            format!("stash@{{{}}}  {}", entry.index, entry.message),
+                                        )
+                                    })
+                                    .collect::<Vec<_>>()
                             })
-                            .value(move || SelectValue::from(self.selected.get()))
-                            .disabled(move || self.busy.get() || self.entries.with(Vec::is_empty))
-                            .on_change(move |id: &Option<SharedString>| {
-                                self.selected.set(id.clone())
-                            }),
+                        })
+                        .value(move || SelectValue::from(self.selected.get()))
+                        .disabled(move || {
+                            self.busy.get()
+                                || self.confirming.get()
+                                || self.entries.with(Vec::is_empty)
+                        })
+                        .on_change(move |id: &Option<SharedString>| self.select_stash(id.clone())),
                     )
+                    .child(dynamic(move || {
+                        self.selected.with(Option::is_some).then(|| self.details())
+                    }))
                     .child(actions)
+                    .child(dynamic(move || {
+                        self.confirmation.get().map(|(entry, action)| {
+                            let complete = after_confirm.clone();
+                            let (message, label) = match action {
+                                StashAction::Drop => ("Permanently drop", "Confirm drop"),
+                                StashAction::Apply => {
+                                    ("The worktree has local changes. Apply", "Confirm apply")
+                                }
+                                StashAction::Pop => {
+                                    ("The worktree has local changes. Pop", "Confirm pop")
+                                }
+                            };
+                            crate::ui::confirm(
+                                format!("{message} stash@{{{}}} {}?", entry.index, entry.message),
+                                label,
+                                move || {
+                                    if let Some((entry, action)) = self.confirmation.get_untracked()
+                                    {
+                                        self.confirmation.set(None);
+                                        self.confirming.set(false);
+                                        self.run(
+                                            Operation::Update { entry, action },
+                                            complete.clone(),
+                                        );
+                                    }
+                                },
+                                move || {
+                                    self.confirmation.set(None);
+                                    self.confirming.set(false);
+                                },
+                            )
+                        })
+                    }))
                     .child(
                         input()
-                            .label("Stash message")
-                            .placeholder("Stash message")
+                            .label(|| nsh_core::t!("changes.stash.messagePlaceholder"))
+                            .placeholder(|| nsh_core::t!("changes.stash.messagePlaceholder"))
                             .value(move || self.draft().message)
                             .readonly(move || self.busy.get())
                             .on_change(move |message: &str| {
@@ -199,18 +288,35 @@ impl Stashes {
                             }),
                     )
                     .child(
-                        select()
-                            .items(vec![
-                                SelectItem::new("all", "Include untracked files"),
-                                SelectItem::new("tracked", "Tracked files only"),
-                            ])
-                            .value(move || SelectValue::from(Some(self.draft().scope)))
-                            .disabled(move || self.busy.get())
-                            .on_change(move |id: &Option<SharedString>| {
-                                if let Some(id) = id {
-                                    self.edit_draft(|draft| draft.scope = id.clone());
-                                }
-                            }),
+                        crate::ui::select(
+                            || nsh_core::t!("changes.stash.scope"),
+                            move || {
+                                Some(if self.draft().scope.as_ref() == "all" {
+                                    nsh_core::t!("changes.stash.includeUntracked").into()
+                                } else {
+                                    nsh_core::t!("changes.stash.trackedOnly").into()
+                                })
+                            },
+                        )
+                        .items(|| {
+                            vec![
+                                SelectItem::new(
+                                    "all",
+                                    nsh_core::t!("changes.stash.includeUntracked"),
+                                ),
+                                SelectItem::new(
+                                    "tracked",
+                                    nsh_core::t!("changes.stash.trackedOnly"),
+                                ),
+                            ]
+                        })
+                        .value(move || SelectValue::from(Some(self.draft().scope)))
+                        .disabled(move || self.busy.get())
+                        .on_change(move |id: &Option<SharedString>| {
+                            if let Some(id) = id {
+                                self.edit_draft(|draft| draft.scope = id.clone());
+                            }
+                        }),
                     )
                     .child(dynamic(move || self.error.get().map(text)))
                     .child(
@@ -219,18 +325,203 @@ impl Stashes {
                             .gap_2()
                             .child(
                                 button()
-                                    .child(text("Save Stash"))
+                                    .child(text(|| nsh_core::t!("changes.stash.saveButton")))
                                     .disabled(move || self.busy.get() || self.confirming.get())
                                     .on_press(move || self.save(save.clone())),
                             )
                             .child(
                                 button()
-                                    .child(text("Close"))
+                                    .child(text(|| nsh_core::t!("common.close")))
                                     .disabled(move || self.busy.get() || self.confirming.get())
                                     .on_press(move || self.dismiss()),
                             ),
                     ),
-            )
+                540.0,
+            ))
+    }
+
+    fn details(self) -> impl IntoElement {
+        view()
+            .gap_2()
+            .child(dynamic(move || self.detail_message().map(text)))
+            .child(dynamic(move || {
+                self.files.with(|files| {
+                    files
+                        .as_ref()
+                        .filter(|files| !files.is_empty())
+                        .map(|files| {
+                            let items = files
+                                .iter()
+                                .map(|(path, untracked)| {
+                                    let label = if *untracked {
+                                        format!(
+                                            "{path} ({})",
+                                            nsh_core::t!("changes.stash.untracked")
+                                        )
+                                        .into()
+                                    } else {
+                                        path.clone()
+                                    };
+                                    SelectItem::new(path.clone(), label)
+                                })
+                                .collect::<Vec<_>>();
+                            view()
+                                .gap_2()
+                                .child(
+                                    view()
+                                        .flex_row()
+                                        .gap_2()
+                                        .child(
+                                            crate::ui::select(
+                                                || nsh_core::t!("changes.stash.selectFile"),
+                                                move || self.selected_file.get(),
+                                            )
+                                            .items(items)
+                                            .value(move || {
+                                                SelectValue::from(self.selected_file.get())
+                                            })
+                                            .on_change(move |path: &Option<SharedString>| {
+                                                if let Some(path) = path {
+                                                    self.select_file(path.clone());
+                                                }
+                                            }),
+                                        )
+                                        .child(
+                                            button()
+                                                .child(text(move || {
+                                                    if self.split.get() {
+                                                        nsh_core::t!("app.workbench.unified")
+                                                    } else {
+                                                        nsh_core::t!("app.workbench.sideBySide")
+                                                    }
+                                                }))
+                                                .on_press(move || {
+                                                    self.split.update(|split| *split = !*split)
+                                                }),
+                                        ),
+                                )
+                                .child(view().h(px(250.0)).child(crate::image_diff::with_preview(
+                                    self.context,
+                                    self.target,
+                                    self.selected_file,
+                                    self.preview,
+                                    move || {
+                                        history_view::diff_panel(
+                                            self.selected_file,
+                                            self.preview,
+                                            self.split,
+                                        )
+                                    },
+                                )))
+                        })
+                })
+            }))
+    }
+
+    fn detail_message(self) -> Option<SharedString> {
+        if let Some(error) = self.detail_error.get() {
+            return Some(error);
+        }
+        match self.files.with(|files| files.as_ref().map(Vec::is_empty)) {
+            None => return Some("Loading stash files…".into()),
+            Some(true) => return Some("This stash has no changed files".into()),
+            Some(false) => {}
+        }
+        self.preview.with(|preview| {
+            match preview {
+                Some(preview) if preview.too_large => Some("File is too large to preview"),
+                Some(preview) if preview.truncated => Some("Diff preview truncated"),
+                Some(preview)
+                    if preview.diff.files.iter().all(|file| file.hunks.is_empty())
+                        && !crate::image_diff::has_images(preview) =>
+                {
+                    Some("No text changes to preview")
+                }
+                None => Some("Loading file diff…"),
+                _ => None,
+            }
+            .map(Into::into)
+        })
+    }
+
+    fn select_stash(self, id: Option<SharedString>) {
+        self.selected.set(id);
+        self.files.set(None);
+        self.selected_file.set(None);
+        self.load_detail(None);
+    }
+
+    fn select_file(self, path: SharedString) {
+        let listed = self.files.with_untracked(|files| {
+            files
+                .as_ref()
+                .is_some_and(|files| files.iter().any(|(file, _)| file == &path))
+        });
+        if listed && self.selected_file.get_untracked().as_ref() != Some(&path) {
+            self.selected_file.set(Some(path.clone()));
+            self.load_detail(Some(path));
+        }
+    }
+
+    fn load_detail(self, path: Option<SharedString>) {
+        self.preview.set(None);
+        self.detail_error.set(None);
+        let request = self.detail_request.get_untracked().wrapping_add(1);
+        self.detail_request.set(request);
+        let Some(((entry, repo), context)) = self
+            .selected_entry()
+            .zip(self.target.get_untracked())
+            .zip(self.context.get_untracked())
+        else {
+            return;
+        };
+        let is_file = path.is_some();
+        let options = DiffPreviewRequest {
+            compare: None,
+            path: path.map(|path| path.to_string()),
+            staged: None,
+            commit_oid: None,
+            stash_oid: Some(entry.oid),
+            expanded: false,
+        };
+        crate::ui::spawn_for(self.owner, async move {
+            let target = repo.clone();
+            let result = blocking(move || {
+                get_diff_preview(&context, &target.workspace_id, &target.id, &options)
+            })
+            .await;
+            if self.detail_request.get_untracked() != request || !self.is_current(&repo) {
+                return;
+            }
+            match result {
+                Ok(Ok(preview)) if is_file => self.preview.set(Some(preview)),
+                Ok(Ok(preview)) => {
+                    let files = preview
+                        .diff
+                        .files
+                        .into_iter()
+                        .map(|file| (SharedString::from(file.path), file.untracked == Some(true)))
+                        .collect::<Vec<_>>();
+                    let first = files.first().map(|(path, _)| path.clone());
+                    self.files.set(Some(files));
+                    if let Some(path) = first {
+                        self.select_file(path);
+                    }
+                }
+                Ok(Err(error)) => self.detail_error.set(Some(error.to_string().into())),
+                Err(error) => self.detail_error.set(Some(error.to_string().into())),
+            }
+        });
+    }
+
+    fn selected_entry(self) -> Option<StashEntry> {
+        let id = self.selected.get_untracked()?;
+        self.entries.with_untracked(|entries| {
+            entries
+                .iter()
+                .find(|entry| stash_id(entry) == id.as_ref())
+                .cloned()
+        })
     }
 
     fn next_request(self) -> u64 {
@@ -241,12 +532,10 @@ impl Stashes {
 
     fn close(self) {
         self.next_request();
+        self.select_stash(None);
         self.target.set(None);
         self.confirming.set(false);
-        if let Some(closer) = self.confirmation.get_untracked() {
-            self.confirmation.set(None);
-            closer.close();
-        }
+        self.confirmation.set(None);
     }
 
     fn dismiss(self) {
@@ -261,7 +550,6 @@ impl Stashes {
         };
         self.error.set(None);
         self.entries.set(Vec::new());
-        self.selected.set(None);
         self.target.set(Some(repo));
         self.refresh();
     }
@@ -274,10 +562,10 @@ impl Stashes {
         else {
             return;
         };
-        self.selected.set(None);
+        self.select_stash(None);
         self.entries.set(Vec::new());
         let request = self.next_request();
-        spawn(async move {
+        crate::ui::spawn_for(self.owner, async move {
             let result =
                 blocking(move || list_stashes(&context, &repo.workspace_id, Some(&repo.id))).await;
             if self.request.get_untracked() != request {
@@ -322,15 +610,7 @@ impl Stashes {
     }
 
     fn update(self, action: StashAction, on_change: impl Fn() + 'static) {
-        let Some(id) = self.selected.get_untracked() else {
-            return;
-        };
-        let Some(entry) = self.entries.with_untracked(|entries| {
-            entries
-                .iter()
-                .find(|entry| stash_id(entry) == id.as_ref())
-                .cloned()
-        }) else {
+        let Some(entry) = self.selected_entry() else {
             return;
         };
         let Some((repo, context)) = self
@@ -345,7 +625,7 @@ impl Stashes {
         }
         let request = self.request.get_untracked();
         self.confirming.set(true);
-        spawn(async move {
+        crate::ui::spawn_for(self.owner, async move {
             let dirty = if action == StashAction::Drop {
                 false
             } else {
@@ -373,51 +653,10 @@ impl Stashes {
                     }
                 }
             };
-            let approved = if action == StashAction::Drop || dirty {
-                let label = match action {
-                    StashAction::Apply => "Apply",
-                    StashAction::Pop => "Pop",
-                    StashAction::Drop => "Drop",
-                };
-                let description = match action {
-                    StashAction::Drop => format!(
-                        "Permanently drop stash@{{{}}} {}?",
-                        entry.index, entry.message,
-                    ),
-                    _ => format!(
-                        "The worktree has local changes. {label} stash@{{{}}} {}?",
-                        entry.index, entry.message,
-                    ),
-                };
-                let dialog = alert_dialog()
-                    .title(format!("{label} stash?"))
-                    .description(description)
-                    .cancel("cancel", "Cancel")
-                    .close_on_escape(true);
-                let dialog = if action == StashAction::Drop {
-                    dialog.destructive("confirm", label)
-                } else {
-                    dialog.action("confirm", label)
-                };
-                let answer = dialog.show();
-                self.confirmation.set(answer.closer());
-                let answer = answer.await;
-                if self.request.get_untracked() != request || !self.is_current(&repo) {
-                    return;
-                }
-                self.confirmation.set(None);
-                match answer {
-                    Ok(answer) => answer.action.as_deref() == Some("confirm"),
-                    Err(error) => {
-                        self.report(error.to_string(), true);
-                        false
-                    }
-                }
+            if action == StashAction::Drop || dirty {
+                self.confirmation.set(Some((entry, action)));
             } else {
-                true
-            };
-            self.confirming.set(false);
-            if approved {
+                self.confirming.set(false);
                 self.run(Operation::Update { entry, action }, on_change);
             }
         });
@@ -435,13 +674,15 @@ impl Stashes {
             return;
         }
         let saving = matches!(&operation, Operation::Save { .. });
+        let label = operation.label();
         let request = self.request.get_untracked();
         self.busy.set(true);
         self.error.set(None);
         let target = repo.clone();
-        spawn(async move {
+        crate::ui::spawn_for(self.owner, async move {
             let result = blocking(move || operation.run(&context, &target)).await;
             self.busy.set(false);
+            self.log.record(&repo, label, matches!(&result, Ok(Ok(_))));
             if saving && matches!(&result, Ok(Ok(_))) {
                 self.drafts.update(|drafts| {
                     if let Some(draft) = drafts.get_mut(&repo.id) {

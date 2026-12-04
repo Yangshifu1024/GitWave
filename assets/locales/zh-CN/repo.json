@@ -1,5 +1,17 @@
 {
   "repo": {
+    "health": {
+      "title": "仓库健康 · {{name}}",
+      "loading": "正在检查仓库健康…",
+      "refresh": "刷新健康报告",
+      "summary": "本地分支 {{branches}} · 标签 {{tags}} · 变更文件 {{dirty}}",
+      "unpushed": "领先上游 {{count}} 个提交",
+      "noUpstream": "当前分支未配置上游",
+      "operations": "进行中的 Git 操作",
+      "stale": "超过 30 天未更新的分支",
+      "largeFiles": "1 MiB 及以上的文件",
+      "none": "无"
+    },
     "gitignore": {
       "title": "编辑 .gitignore",
       "description": "每行一条模式，相对于仓库根目录。",
@@ -35,8 +47,20 @@
     "worktrees": {
       "title": "Worktree",
       "empty": "暂无 worktree",
+      "select": "选择 worktree",
+      "path": "Worktree 路径",
+      "pathPlaceholder": "Worktree 的绝对路径",
+      "chooseParent": "选择 worktree 的父目录",
+      "branchSource": "分支来源",
+      "existingBranch": "检出现有分支",
+      "newBranch": "创建新分支",
+      "start": "起始版本",
+      "startPlaceholder": "起始版本（默认 HEAD）",
+      "removeConfirm": "移除 {{path}} 及其文件？",
       "main": "主工作树",
       "switchTitle": "切换：将路径加入工作区并激活",
+      "switch": "切换至 worktree",
+      "invalidPath": "无法读取所选目录的路径",
       "removeTitle": "移除 worktree"
     },
     "tags": {

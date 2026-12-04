@@ -7,36 +7,42 @@ use gitwave_core::domain::branch::BranchInfo;
 use gitwave_core::domain::error::{AppError, Result};
 use gitwave_core::domain::error_codes::infra;
 use gitwave_core::domain::history::{CommitDetails, CommitPage};
-use gitwave_core::domain::workspace::Workspace;
+use gitwave_core::domain::workspace::{AddRepoFailure, AddReposSummary, Workspace};
 use gitwave_core::infrastructure::git::{diff_preview, git2_adapter, history};
 use gitwave_core::infrastructure::persistence::{
-    AppSettingsRepository, SqliteAppSettingsRepo, SqliteWorkspaceRepo, sqlite,
+    AppSettingsRepository, SqliteAppSettingsRepo, SqliteWorkspaceRepo,
+    desktop_files::prepare_private_database, sqlite,
 };
 
 const PAGE_SIZE: u32 = 200;
 const ACTIVE_WORKSPACE: &str = "nsh.active_workspace";
 
 pub(crate) fn open_catalog() -> Result<(AppContext, Vec<Workspace>, Option<String>)> {
-    let directory = dirs::data_local_dir()
-        .ok_or_else(|| {
-            AppError::permission(
-                infra::DATA_DIR_RESOLVE,
-                "Could not locate the preview data directory",
-            )
-        })?
-        .join("GitWave-NSH-Preview");
-    std::fs::create_dir_all(&directory).map_err(|error| {
+    let directory = preview_directory().ok_or_else(|| {
+        AppError::permission(
+            infra::DATA_DIR_RESOLVE,
+            "Could not locate the preview data directory",
+        )
+    })?;
+    let database = directory.join("state.db");
+    let stable = stable_directory();
+    let legacy = legacy_profile_files();
+    let legacy_files = legacy.iter().map(PathBuf::as_path).collect::<Vec<_>>();
+    prepare_private_database(&database, stable.as_deref(), &legacy_files).map_err(|error| {
         AppError::permission(
             infra::DATA_DIR_CREATE,
             format!("Create {}: {error}", directory.display()),
         )
     })?;
-    let database = directory.join("state.db");
+    let repositories = SqliteWorkspaceRepo::new(sqlite::open_at(&database)?);
+    let settings = SqliteAppSettingsRepo::open_at(&database)?;
+    if let Err(error) = crate::legacy_preferences::seed(&settings, &repositories, ACTIVE_WORKSPACE)
+    {
+        eprintln!("Import GPUI profile preferences: {error}");
+    }
     let context = AppContext::new(
-        Arc::new(Mutex::new(SqliteWorkspaceRepo::new(sqlite::open_at(
-            &database,
-        )?))),
-        Arc::new(Mutex::new(SqliteAppSettingsRepo::open_at(&database)?)),
+        Arc::new(Mutex::new(repositories)),
+        Arc::new(Mutex::new(settings)),
     );
     let workspaces = catalog_workspaces(&context)?;
     let active = context
@@ -49,7 +55,37 @@ pub(crate) fn open_catalog() -> Result<(AppContext, Vec<Workspace>, Option<Strin
     Ok((context, workspaces, active))
 }
 
-pub(crate) fn save_active_workspace(context: &AppContext, id: &str) -> Result<()> {
+pub(crate) fn preview_directory() -> Option<PathBuf> {
+    Some(dirs::data_local_dir()?.join("GitWave-NSH-Preview"))
+}
+
+fn stable_directory() -> Option<PathBuf> {
+    Some(dirs::data_dir()?.join("GitWave"))
+}
+
+fn legacy_profile_files() -> Vec<PathBuf> {
+    stable_directory()
+        .map(|directory| directory.join("state.db"))
+        .into_iter()
+        .chain(
+            dirs::data_local_dir().map(|directory| directory.join("GitWave-GPUI-Preview/state.db")),
+        )
+        .chain(dirs::config_local_dir().into_iter().flat_map(|config| {
+            [
+                config.join("GitWave/layout-gpui.db"),
+                config.join("GitWave-GPUI-Preview/layout.db"),
+            ]
+        }))
+        .collect()
+}
+
+pub(crate) fn workspace_export_files() -> Option<Vec<PathBuf>> {
+    let mut files = legacy_profile_files();
+    files.push(preview_directory()?.join("state.db"));
+    Some(files)
+}
+
+pub(crate) fn save_active_workspace(context: &AppContext, id: Option<&str>) -> Result<()> {
     context
         .app_settings
         .lock()
@@ -64,32 +100,50 @@ fn catalog_workspaces(context: &AppContext) -> Result<Vec<Workspace>> {
         .collect()
 }
 
-pub(crate) fn add_repository(
+pub(crate) fn add_repositories(
     context: &AppContext,
     workspace: Option<String>,
-    path: PathBuf,
-) -> Result<(Workspace, Option<String>)> {
-    // Validate before creating a workspace so dismissing or rejecting a bad path
-    // does not leave an empty workspace behind.
-    git2_adapter::open_local(&path)?;
+    paths: Vec<PathBuf>,
+) -> Result<(Option<Workspace>, AddReposSummary)> {
+    let mut paths: Vec<_> = paths
+        .into_iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
+    let mut failed = Vec::new();
     let workspace = match workspace {
         Some(workspace) => workspace,
-        None => create_workspace(context, "Waves".into())?.id,
+        None => {
+            // Do not create a workspace when every submitted folder is invalid.
+            paths.retain(|path| match git2_adapter::open_local(Path::new(path)) {
+                Ok(_) => true,
+                Err(error) => {
+                    failed.push(AddRepoFailure {
+                        path: path.clone(),
+                        error,
+                    });
+                    false
+                }
+            });
+            if paths.is_empty() {
+                return Ok((
+                    None,
+                    AddReposSummary {
+                        failed,
+                        ..Default::default()
+                    },
+                ));
+            }
+            create_workspace(context, "Waves".into())?.id
+        }
     };
-    let summary = add_local_repos(
-        context,
-        &workspace,
-        vec![path.to_string_lossy().into_owned()],
-    )?;
-    if let Some(failure) = summary.failed.into_iter().next() {
-        return Err(failure.error);
-    }
-    let repository = summary
-        .added
-        .into_iter()
-        .next()
-        .map(|repository| repository.id);
-    Ok((get_workspace(context, workspace)?, repository))
+    let mut summary = add_local_repos(context, &workspace, paths)?;
+    summary.failed.splice(..0, failed);
+    let workspace = if summary.added.is_empty() {
+        None
+    } else {
+        Some(get_workspace(context, workspace)?)
+    };
+    Ok((workspace, summary))
 }
 
 pub(crate) fn load_repository(path: &Path) -> Result<(CommitPage, Vec<BranchInfo>)> {

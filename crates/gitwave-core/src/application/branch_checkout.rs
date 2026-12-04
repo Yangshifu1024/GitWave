@@ -110,6 +110,9 @@ pub enum CheckoutStash {
 }
 
 impl CheckoutPlan {
+    pub fn repo_path(&self) -> &str {
+        &self.path
+    }
     pub fn local_name(&self) -> &str {
         &self.state.local_name
     }

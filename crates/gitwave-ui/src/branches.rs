@@ -1,8 +1,9 @@
 use std::{path::Path, sync::Arc};
 
+use checkout::merge::{MergePlan, prepare_merge};
 use gitwave_core::application::{
     AppContext, branch_checkout as checkout, branch_create as create, branch_delete as delete,
-    branch_rename as rename,
+    branch_rename as rename, branch_tracking as tracking,
 };
 use gitwave_core::domain::{
     branch::{BranchInfo, BranchKind},
@@ -10,25 +11,39 @@ use gitwave_core::domain::{
     workspace::RepoRef,
 };
 use gitwave_core::infrastructure::git::git2_adapter;
-use nsh_base::{SelectValue, TreeItem, alert_dialog, button, dialog, tree};
-use nsh_core::{element::input, prelude::*};
+use nsh_base::{SelectItem, SelectValue, TreeItem, alert_dialog, button, dialog, tree};
+use nsh_core::{element::input, prelude::*, t};
+
+use crate::operation_log::{OperationLog, State as LogState};
 
 const LOCAL: &str = "group:local";
 const REMOTES: &str = "group:remotes";
+const KEEP_UPSTREAM: &str = "keep";
+const CLEAR_UPSTREAM: &str = "clear";
+
+#[derive(Clone, Copy)]
+enum EditRequest {
+    Create,
+    Rename,
+    Tracking,
+}
 
 enum Edit {
     Create(create::CreatePlan),
     Rename(rename::RenamePlan),
+    Tracking(tracking::TrackingPlan),
 }
 
 #[derive(Clone, Copy)]
-struct Branches {
+pub(crate) struct Branches {
+    owner: Owner,
     context: Signal<Option<AppContext>>,
     entries: Signal<Vec<BranchInfo>>,
     repo: Signal<Option<RepoRef>>,
     selected_commit: Signal<Option<String>>,
     notice: Signal<SharedString>,
     busy: Signal<bool>,
+    log: OperationLog,
     selected: Signal<Option<SharedString>>,
     edit: Signal<Option<Arc<Edit>>>,
     captured_repo: Signal<Option<RepoRef>>,
@@ -36,6 +51,41 @@ struct Branches {
 }
 
 impl Branches {
+    pub(crate) fn new(inputs: BranchInputs) -> Self {
+        let state = Self {
+            owner: Owner::current(),
+            context: inputs.context,
+            entries: inputs.entries,
+            repo: inputs.repo,
+            selected_commit: inputs.selected_commit,
+            notice: inputs.notice,
+            busy: inputs.busy,
+            log: inputs.log,
+            selected: signal(None),
+            edit: signal_with(None, SignalEquals::Never),
+            captured_repo: signal(None),
+            name: signal(String::new()),
+        };
+        effect(move || {
+            let _ = state.repo.get();
+            state.selected.set(None);
+            state.close_edit();
+        });
+        state
+    }
+
+    pub(crate) fn open_new(self) {
+        self.begin_edit(EditRequest::Create);
+    }
+
+    pub(crate) fn dialog(self, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
+        dynamic(move || {
+            self.edit
+                .with(Option::is_some)
+                .then(|| edit_dialog(self, on_change.clone()))
+        })
+    }
+
     fn selected_branch(self) -> Option<BranchInfo> {
         let id = self.selected.get_untracked()?;
         self.entries.with_untracked(|entries| {
@@ -51,6 +101,24 @@ impl Branches {
             && let Some(repo) = self.repo.get_untracked()
         {
             self.run(repo, Operation::Checkout(entry), on_change);
+        }
+    }
+
+    fn merge(self, on_change: impl Fn() + Clone + 'static) {
+        let Some(source) = self
+            .selected_branch()
+            .filter(|branch| branch.kind == BranchKind::Local && !branch.is_current)
+        else {
+            return;
+        };
+        let current = self.entries.with_untracked(|entries| {
+            entries
+                .iter()
+                .find(|branch| branch.kind == BranchKind::Local && branch.is_current)
+                .cloned()
+        });
+        if let Some((current, repo)) = current.zip(self.repo.get_untracked()) {
+            self.run(repo, Operation::PrepareMerge { current, source }, on_change);
         }
     }
 
@@ -70,7 +138,7 @@ impl Branches {
         })
     }
 
-    fn begin_edit(self, renaming: bool) {
+    fn begin_edit(self, request: EditRequest) {
         let Some((repo, context)) = self.repo.get_untracked().zip(self.context.get_untracked())
         else {
             return;
@@ -82,9 +150,9 @@ impl Branches {
         let from = self.selected_commit.get_untracked();
         let captured = repo.clone();
         self.busy.set(true);
-        spawn(async move {
+        crate::ui::spawn_for(self.owner, async move {
             let result = blocking(move || -> Result<Edit> {
-                if renaming {
+                if !matches!(request, EditRequest::Create) {
                     let entry = branch
                         .filter(|entry| entry.kind == BranchKind::Local)
                         .ok_or_else(|| {
@@ -93,13 +161,22 @@ impl Branches {
                                 "Select a local branch.",
                             )
                         })?;
-                    let plan = rename::prepare_rename(
-                        &context,
-                        &repo.workspace_id,
-                        &repo.id,
-                        &entry.name,
-                    )?;
-                    Ok(Edit::Rename(plan))
+                    match request {
+                        EditRequest::Tracking => tracking::prepare_tracking(
+                            &context,
+                            &repo.workspace_id,
+                            &repo.id,
+                            &entry.name,
+                        )
+                        .map(Edit::Tracking),
+                        _ => rename::prepare_rename(
+                            &context,
+                            &repo.workspace_id,
+                            &repo.id,
+                            &entry.name,
+                        )
+                        .map(Edit::Rename),
+                    }
                 } else {
                     let from = match from {
                         Some(sha) => sha,
@@ -122,6 +199,12 @@ impl Branches {
                 Ok(Ok(edit)) => {
                     let name = match &edit {
                         Edit::Rename(plan) => plan.local_name().to_owned(),
+                        Edit::Tracking(plan) => if plan.current_upstream().is_some() {
+                            KEEP_UPSTREAM
+                        } else {
+                            CLEAR_UPSTREAM
+                        }
+                        .to_owned(),
                         Edit::Create(_) => String::new(),
                     };
                     self.name.set(name);
@@ -172,7 +255,7 @@ impl Branches {
             .destructive("delete", "Delete Branch")
             .close_on_escape(true)
             .show();
-        spawn(async move {
+        crate::ui::spawn_for(self.owner, async move {
             match answer.await {
                 Ok(answer) if answer.action.as_deref() == Some("delete") => {
                     self.run(repo, Operation::Delete(entry), on_change)
@@ -192,23 +275,84 @@ impl Branches {
         };
         self.busy.set(true);
         self.notice.set(operation.progress().into());
+        let label = operation.label();
         let captured = repo.clone();
-        spawn(async move {
+        crate::ui::spawn_for(self.owner, async move {
             let result = blocking(move || operation.run(&context, &repo)).await;
             self.busy.set(false);
+            let state = match &result {
+                Ok(Ok(Outcome::Done(_))) => Some(LogState::Succeeded),
+                Ok(Ok(Outcome::Partial(_))) => Some(LogState::Partial),
+                Ok(Ok(Outcome::Confirm(_) | Outcome::ConfirmMerge { .. })) => None,
+                _ => Some(LogState::Failed),
+            };
+            if let Some(state) = state {
+                self.log.record(&captured, label, state);
+            }
             if !self.is_current(&captured) {
                 return;
             }
             match result {
-                Ok(Ok(Outcome::Done(message))) => {
+                Ok(Ok(Outcome::Done(message) | Outcome::Partial(message))) => {
                     self.notice.set(message.into());
                     on_change();
                 }
                 Ok(Ok(Outcome::Confirm(plan))) => self.confirm_checkout(captured, plan, on_change),
+                Ok(Ok(Outcome::ConfirmMerge {
+                    plan,
+                    current,
+                    source,
+                })) => {
+                    self.confirm_merge(captured, plan, current, source, on_change);
+                }
                 Ok(Err(error)) => {
                     self.notice.set(error.to_string().into());
                     on_change();
                 }
+                Err(error) => self.notice.set(error.to_string().into()),
+            }
+        });
+    }
+
+    fn confirm_merge(
+        self,
+        repo: RepoRef,
+        plan: Box<MergePlan>,
+        current: String,
+        source: String,
+        on_change: impl Fn() + Clone + 'static,
+    ) {
+        let preview = plan.preview();
+        let description = if !preview.conflicts.is_empty() {
+            format!(
+                "Merge {source} into {current}. Resolve {} conflicting files in Changes.",
+                preview.conflicts.len(),
+            )
+        } else if preview.fast_forward {
+            format!("Fast-forward {current} to {source}, or create a merge commit.")
+        } else {
+            format!("Merge {source} into {current} and create a merge commit.")
+        };
+        let mut dialog = alert_dialog()
+            .title("Merge branch")
+            .description(description)
+            .cancel("cancel", "Cancel")
+            .close_on_escape(true);
+        if preview.fast_forward {
+            dialog = dialog.action("no-ff", "Create merge commit");
+        }
+        let answer = dialog.action("merge", "Merge").show();
+        crate::ui::spawn_for(self.owner, async move {
+            let result = answer.await;
+            if !self.is_current(&repo) {
+                return;
+            }
+            match result {
+                Ok(answer) => match answer.action.as_deref() {
+                    Some("merge") => self.run(repo, Operation::Merge(plan, false), on_change),
+                    Some("no-ff") => self.run(repo, Operation::Merge(plan, true), on_change),
+                    _ => {}
+                },
                 Err(error) => self.notice.set(error.to_string().into()),
             }
         });
@@ -234,7 +378,7 @@ impl Branches {
             .destructive("discard", "Discard and Switch")
             .close_on_escape(true)
             .show();
-        spawn(async move {
+        crate::ui::spawn_for(self.owner, async move {
             let answer = answer.await;
             if !self.is_current(&repo) {
                 return;
@@ -281,25 +425,55 @@ impl Branches {
 
 enum Operation {
     Checkout(BranchInfo),
-    Edit { edit: Arc<Edit>, name: String },
+    Edit {
+        edit: Arc<Edit>,
+        name: String,
+    },
     Delete(BranchInfo),
     ConfirmCheckout(Box<checkout::CheckoutPlan>, checkout::CheckoutChoice),
+    PrepareMerge {
+        current: BranchInfo,
+        source: BranchInfo,
+    },
+    Merge(Box<MergePlan>, bool),
 }
 
 enum Outcome {
     Done(String),
+    Partial(String),
     Confirm(Box<checkout::CheckoutPlan>),
+    ConfirmMerge {
+        plan: Box<MergePlan>,
+        current: String,
+        source: String,
+    },
 }
 
 impl Operation {
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Checkout(_) | Self::ConfirmCheckout(..) => "branches.menu.checkout",
+            Self::Edit { edit, .. } => match edit.as_ref() {
+                Edit::Create(_) => "branches.menu.new",
+                Edit::Rename(_) => "branches.rename.title",
+                Edit::Tracking(_) => "branches.tracking.confirm",
+            },
+            Self::Delete(_) => "branches.deleteDialog.title",
+            Self::PrepareMerge { .. } | Self::Merge(..) => "branches.merge.confirm",
+        }
+    }
+
     fn progress(&self) -> &'static str {
         match self {
             Self::Checkout(_) | Self::ConfirmCheckout(..) => "Switching branch…",
             Self::Edit { edit, .. } => match edit.as_ref() {
                 Edit::Create(_) => "Creating branch…",
                 Edit::Rename(_) => "Renaming branch…",
+                Edit::Tracking(_) => "Saving branch tracking…",
             },
             Self::Delete(_) => "Deleting branch…",
+            Self::PrepareMerge { .. } => "Checking merge…",
+            Self::Merge(..) => "Merging branch…",
         }
     }
 
@@ -308,7 +482,7 @@ impl Operation {
         let repo_id = &selected.id;
         let message = match self {
             Self::Checkout(entry) => {
-                use checkout::{CheckoutBlock, CheckoutPreparation};
+                use checkout::CheckoutPreparation;
                 match checkout::prepare_checkout_at_tip(
                     context,
                     workspace,
@@ -319,20 +493,7 @@ impl Operation {
                 )? {
                     CheckoutPreparation::Current => format!("Already on {}", entry.name),
                     CheckoutPreparation::Blocked { reason, .. } => {
-                        let message: String = match reason {
-                            CheckoutBlock::Merge => "Finish or abort the merge first.".into(),
-                            CheckoutBlock::Rebase => "Finish or abort the rebase first.".into(),
-                            CheckoutBlock::Worktree(name) => {
-                                format!("Branch is checked out in worktree {name}.")
-                            }
-                            CheckoutBlock::Unmerged => {
-                                "Resolve the conflicting files first.".into()
-                            }
-                            CheckoutBlock::Operation => {
-                                "Finish the current Git operation first.".into()
-                            }
-                        };
-                        return Err(AppError::unknown("git.branch.checkout_blocked", message));
+                        return Err(crate::ui::checkout_blocked(reason));
                     }
                     CheckoutPreparation::Ready(plan) if plan.change_count() > 0 => {
                         return Ok(Outcome::Confirm(plan));
@@ -347,10 +508,12 @@ impl Operation {
                 let outcome =
                     checkout::checkout_dirty(context, &plan, choice, "GitWave branch switch")?;
                 match outcome.stash {
-                    checkout::CheckoutStash::Kept(error) => format!(
-                        "Switched to {}. Changes are still in the stash: {error}",
-                        outcome.branch.local_name
-                    ),
+                    checkout::CheckoutStash::Kept(error) => {
+                        return Ok(Outcome::Partial(format!(
+                            "Switched to {}. Changes are still in the stash: {error}",
+                            outcome.branch.local_name
+                        )));
+                    }
                     _ => format!("Switched to {}", outcome.branch.local_name),
                 }
             }
@@ -363,6 +526,20 @@ impl Operation {
                     rename::rename_prepared(context, plan, &name)?;
                     format!("Renamed {} to {name}", plan.local_name())
                 }
+                Edit::Tracking(plan) => match name.as_str() {
+                    KEEP_UPSTREAM => {
+                        tracking::keep_tracking(context, plan)?;
+                        format!("Kept the upstream of {}", plan.local_name())
+                    }
+                    CLEAR_UPSTREAM => {
+                        tracking::set_tracking(context, plan, None)?;
+                        format!("Cleared the upstream of {}", plan.local_name())
+                    }
+                    upstream => {
+                        tracking::set_tracking(context, plan, Some(upstream))?;
+                        format!("{} now tracks {upstream}", plan.local_name())
+                    }
+                },
             },
             Self::Delete(entry) => {
                 let plan = delete::prepare_delete_at_tip(
@@ -374,6 +551,35 @@ impl Operation {
                 )?;
                 delete::delete_prepared(context, &plan)?;
                 format!("Deleted {}", entry.name)
+            }
+            Self::PrepareMerge { current, source } => {
+                let plan = prepare_merge(
+                    context,
+                    workspace,
+                    repo_id,
+                    (&current.name, &current.last_commit_sha),
+                    (&source.name, &source.last_commit_sha),
+                )?;
+                if plan.preview().up_to_date {
+                    format!("{} already contains {}", current.name, source.name)
+                } else {
+                    return Ok(Outcome::ConfirmMerge {
+                        plan: Box::new(plan),
+                        current: current.name,
+                        source: source.name,
+                    });
+                }
+            }
+            Self::Merge(plan, no_ff) => {
+                let result = plan.execute(context, no_ff)?;
+                if result.conflicts.is_empty() {
+                    "Merge complete".into()
+                } else {
+                    return Ok(Outcome::Partial(format!(
+                        "Resolve {} conflicting files in Changes",
+                        result.conflicts.len()
+                    )));
+                }
             }
         };
         Ok(Outcome::Done(message))
@@ -387,61 +593,47 @@ pub(crate) struct BranchInputs {
     pub selected_commit: Signal<Option<String>>,
     pub notice: Signal<SharedString>,
     pub busy: Signal<bool>,
+    pub log: OperationLog,
 }
 
 pub(crate) fn panel(
-    inputs: BranchInputs,
+    state: Branches,
     on_locate: impl Fn(String) + Clone + 'static,
     on_change: impl Fn() + Clone + 'static,
+    sync: crate::sync::Sync,
 ) -> impl IntoElement {
-    let BranchInputs {
-        context,
-        entries,
-        repo,
-        selected_commit,
-        notice,
-        busy,
-    } = inputs;
-    let state = Branches {
-        context,
-        entries,
-        repo,
-        selected_commit,
-        notice,
-        busy,
-        selected: signal(None),
-        edit: signal_with(None, SignalEquals::Never),
-        captured_repo: signal(None),
-        name: signal(String::new()),
-    };
-    effect(move || {
-        let _ = repo.get();
-        state.selected.set(None);
-        state.close_edit();
-    });
     let checkout = on_change.clone();
     let locate = on_locate.clone();
     let delete = on_change.clone();
+    let merge = on_change.clone();
+    let delete_remote = on_change.clone();
+    let rebase = crate::interactive_rebase::InteractiveRebase::new(
+        state.context,
+        state.repo,
+        state.busy,
+        state.notice,
+    );
     view()
         .flex_1()
         .min_h(px(0.0))
         .child(
             view()
                 .flex_row()
+                .flex_wrap()
                 .items_center()
                 .justify_between()
-                .child(text("Branches"))
+                .child(text(|| nsh_core::t!("branches.title")))
                 .child(
                     button()
                         .child(text("+"))
-                        .accessibility_label("New Branch")
+                        .accessibility_label(|| Some(nsh_core::t!("branches.menu.new").into()))
                         .disabled(move || state.busy.get() || state.repo.with(Option::is_none))
-                        .on_press(move || state.begin_edit(false)),
+                        .on_press(move || state.open_new()),
                 ),
         )
         .child(
             tree()
-                .accessibility_label("Branches")
+                .accessibility_label(|| Some(nsh_core::t!("branches.title").into()))
                 .items(move || state.entries.with(|entries| branches_tree(entries)))
                 .default_expanded(vec![SharedString::from(LOCAL)])
                 .selected(move || SelectValue::from(state.selected.get()))
@@ -455,46 +647,102 @@ pub(crate) fn panel(
                 .gap_1()
                 .child(
                     button()
-                        .child(text("Checkout"))
+                        .child(text(|| nsh_core::t!("branches.menu.checkout")))
                         .disabled(move || state.busy.get() || !state.can_checkout())
                         .on_press(move || state.checkout(checkout.clone())),
                 )
                 .child(
                     button()
-                        .child(text("Rename"))
+                        .child(text(|| nsh_core::t!("common.rename")))
                         .disabled(move || state.busy.get() || !state.local_selected(true))
-                        .on_press(move || state.begin_edit(true)),
+                        .on_press(move || state.begin_edit(EditRequest::Rename)),
                 )
                 .child(
                     button()
-                        .child(text("Delete"))
+                        .child(text(|| nsh_core::t!("common.delete")))
                         .disabled(move || state.busy.get() || !state.local_selected(false))
                         .on_press(move || state.delete(delete.clone())),
+                )
+                .child(
+                    button()
+                        .child(text(|| t!("branches.menu.tracking")))
+                        .disabled(move || state.busy.get() || !state.local_selected(true))
+                        .on_press(move || state.begin_edit(EditRequest::Tracking)),
                 ),
         )
         .child(dynamic(move || {
-            state
-                .edit
-                .with(Option::is_some)
-                .then(|| edit_dialog(state, on_change.clone()))
+            state.local_selected(true).then(|| {
+                button()
+                    .child(text(|| t!("branches.menu.pushGeneric")))
+                    .disabled(state.busy)
+                    .on_press(move || {
+                        if let Some(branch) = state.selected_branch() {
+                            sync.push_branch(branch);
+                        }
+                    })
+            })
         }))
+        .child(dynamic(move || {
+            let selected = state.selected.get();
+            state
+                .entries
+                .with(|branches| {
+                    branches.iter().any(|branch| {
+                        branch.kind == BranchKind::Remote
+                            && selected.as_deref() == Some(branch_id(branch).as_str())
+                    })
+                })
+                .then(|| {
+                    let finished = delete_remote.clone();
+                    button()
+                        .child(text(|| t!("branches.deleteRemote.menuItem")))
+                        .disabled(state.busy)
+                        .on_press(move || {
+                            if let Some(branch) = state
+                                .selected_branch()
+                                .filter(|branch| branch.kind == BranchKind::Remote)
+                            {
+                                sync.delete_remote(branch, finished.clone());
+                            }
+                        })
+                })
+        }))
+        .child(
+            button()
+                .child(text(|| nsh_core::t!("branches.menu.mergeIntoCurrent")))
+                .disabled(move || state.busy.get() || !state.local_selected(false))
+                .on_press(move || state.merge(merge.clone())),
+        )
+        .child(
+            button()
+                .child(text(|| nsh_core::t!("branches.menu.interactiveRebase")))
+                .disabled(move || state.busy.get() || !state.local_selected(false))
+                .on_press(move || {
+                    if let Some(branch) = state.selected_branch() {
+                        rebase.open(branch.name);
+                    }
+                }),
+        )
+        .child(rebase.dialog(on_change))
 }
 
-fn edit_dialog(state: Branches, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
-    let title = if matches!(state.edit.get_untracked().as_deref(), Some(Edit::Rename(_))) {
-        "Rename Branch"
-    } else {
-        "New Branch"
+fn edit_dialog(state: Branches, on_change: impl Fn() + Clone + 'static) -> AnyElement {
+    let title = match state.edit.get_untracked().as_deref() {
+        Some(Edit::Tracking(plan)) => {
+            return tracking_dialog(state, plan, on_change).into_element();
+        }
+        Some(Edit::Rename(_)) => "branches.rename.title",
+        _ => "branches.menu.new",
     };
     let submit = on_change.clone();
     dialog()
-        .label(title)
+        .label(move || t!(title))
         .on_cancel(move || state.close_edit())
-        .child(
+        .child(crate::ui::dialog_body(
             view()
                 .gap_3()
                 .p_4()
-                .child(text(title))
+                .child(text(move || t!(title)))
                 .child(
                     input()
                         .label("Branch name")
@@ -509,12 +757,12 @@ fn edit_dialog(state: Branches, on_change: impl Fn() + Clone + 'static) -> impl 
                         .gap_2()
                         .child(
                             button()
-                                .child(text("Cancel"))
+                                .child(text(|| nsh_core::t!("common.cancel")))
                                 .on_press(move || state.close_edit()),
                         )
                         .child(
                             button()
-                                .child(text("Save"))
+                                .child(text(|| nsh_core::t!("common.save")))
                                 .disabled(move || {
                                     state.busy.get()
                                         || state.name.with(|name| name.trim().is_empty())
@@ -522,7 +770,99 @@ fn edit_dialog(state: Branches, on_change: impl Fn() + Clone + 'static) -> impl 
                                 .on_press(move || state.apply_edit(on_change.clone())),
                         ),
                 ),
-        )
+            440.0,
+        ))
+        .into_element()
+}
+
+fn tracking_dialog(
+    state: Branches,
+    plan: &tracking::TrackingPlan,
+    on_change: impl Fn() + Clone + 'static,
+) -> impl IntoElement {
+    let name: SharedString = plan.local_name().to_owned().into();
+    let current = plan.current_upstream().map(ToOwned::to_owned);
+    let current_is_remote = plan.current_is_remote();
+    let mut remotes = plan
+        .remote_branches()
+        .map(ToOwned::to_owned)
+        .collect::<Vec<_>>();
+    remotes.sort();
+    let label = move || t!("branches.tracking.title", name = name);
+    let selected = current.clone();
+    dialog()
+        .label(label.clone())
+        .on_cancel(move || state.close_edit())
+        .child(crate::ui::dialog_body(
+            view()
+                .p_4()
+                .gap_3()
+                .child(text(label))
+                .child(text(move || {
+                    let upstream = current
+                        .clone()
+                        .unwrap_or_else(|| t!("branches.tracking.none"));
+                    t!("branches.tracking.description", upstream = upstream)
+                }))
+                .child(
+                    crate::ui::select(|| t!("branches.tracking.aria"), {
+                        let selected = selected.clone();
+                        move || {
+                            Some(match state.name.get().as_str() {
+                                KEEP_UPSTREAM => selected.clone().unwrap_or_default().into(),
+                                CLEAR_UPSTREAM => t!("branches.tracking.none").into(),
+                                name => name.to_owned().into(),
+                            })
+                        }
+                    })
+                    .items(move || {
+                        selected
+                            .iter()
+                            .map(|name| {
+                                SelectItem::new(
+                                    KEEP_UPSTREAM,
+                                    t!("branches.tracking.keep", name = name),
+                                )
+                            })
+                            .chain(std::iter::once(SelectItem::new(
+                                CLEAR_UPSTREAM,
+                                t!("branches.tracking.none"),
+                            )))
+                            .chain(
+                                remotes
+                                    .iter()
+                                    .filter(|name| {
+                                        !current_is_remote || selected.as_ref() != Some(name)
+                                    })
+                                    .map(|name| SelectItem::new(name.clone(), name.clone())),
+                            )
+                            .collect::<Vec<_>>()
+                    })
+                    .value(move || SelectValue::from(Some(SharedString::from(state.name.get()))))
+                    .on_change(move |value: &Option<SharedString>| {
+                        if let Some(value) = value {
+                            state.name.set(value.to_string());
+                        }
+                    }),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .gap_2()
+                        .child(
+                            button()
+                                .child(text(|| t!("common.cancel")))
+                                .on_press(move || state.close_edit()),
+                        )
+                        .child(
+                            button()
+                                .child(text(|| t!("branches.tracking.confirm")))
+                                .disabled(state.busy)
+                                .on_press(move || state.apply_edit(on_change.clone())),
+                        ),
+                ),
+            470.0,
+        ))
 }
 
 fn branch_id(branch: &BranchInfo) -> String {

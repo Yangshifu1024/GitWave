@@ -19,13 +19,18 @@ fn map_git_err(e: git2::Error) -> AppError {
 
 pub fn list_worktrees(repo: &Repository) -> Result<Vec<WorktreeInfo>> {
     let mut out = Vec::new();
+    let main = repo
+        .is_worktree()
+        .then(|| Repository::open(repo.commondir()))
+        .transpose()
+        .map_err(map_git_err)?;
+    let main = main.as_ref().unwrap_or(repo);
 
-    // Main worktree
-    let main_path = repo
+    let main_path = main
         .workdir()
         .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|| repo.path().to_string_lossy().into_owned());
-    let main_branch = repo
+        .unwrap_or_else(|| main.path().to_string_lossy().into_owned());
+    let main_branch = main
         .head()
         .ok()
         .and_then(|h| h.shorthand().ok().map(str::to_string));
@@ -183,6 +188,30 @@ mod tests {
         let list = list_worktrees(&repo).unwrap();
         let _ = fs::remove_dir_all(&path);
         assert!(list.iter().any(|w| w.is_main));
+    }
+
+    #[test]
+    fn list_from_linked_checkout_identifies_the_main_worktree() {
+        let (path, repo) = build_linear_repo(1);
+        let checkout_directory = tempfile::tempdir().unwrap();
+        let checkout_path = checkout_directory.path().join("linked");
+        add_worktree(&repo, "linked", &checkout_path, "linked", true, None).unwrap();
+
+        let checkout = Repository::open(&checkout_path).unwrap();
+        let entries = list_worktrees(&checkout).unwrap();
+        let actual_paths = entries
+            .iter()
+            .map(|entry| (entry.is_main, fs::canonicalize(&entry.path).unwrap()))
+            .collect::<Vec<_>>();
+        let expected_paths = vec![
+            (true, fs::canonicalize(&path).unwrap()),
+            (false, fs::canonicalize(&checkout_path).unwrap()),
+        ];
+        drop(checkout);
+        drop(repo);
+        let _ = fs::remove_dir_all(&path);
+
+        assert_eq!(actual_paths, expected_paths);
     }
 
     #[test]

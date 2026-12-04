@@ -2178,7 +2178,6 @@ dependencies = [
  "libc",
  "minisign-verify",
  "reqwest",
- "resvg 0.46.0",
  "rusqlite",
  "same-file",
  "semver",
@@ -2194,16 +2193,19 @@ dependencies = [
 name = "gitwave-core"
 version = "1.1.0"
 dependencies = [
+ "anyhow",
  "base64 0.23.1",
  "cap-std",
  "dirs 7.0.0",
  "git2",
+ "image",
  "keyring",
  "libgit2-sys",
  "open",
  "percent-encoding",
  "regex",
  "reqwest",
+ "resvg 0.46.0",
  "rusqlite",
  "rustix",
  "same-file",
@@ -2236,10 +2238,13 @@ dependencies = [
 name = "gitwave-ui"
 version = "1.1.0"
 dependencies = [
+ "chrono",
  "dirs 7.0.0",
  "gitwave-core",
  "nsh-base",
  "nsh-core",
+ "rusqlite",
+ "serde",
  "serde_json",
 ]
 
