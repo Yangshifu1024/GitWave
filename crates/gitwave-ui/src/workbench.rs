@@ -2271,11 +2271,17 @@ fn repository_row(
                     },
                     |style| style.bg(theme().accent),
                 )
-                .on_press_down(move |event: &PressEvent| {
-                    if !state.repository_edits_busy() {
+                // Observe the pointer so the enclosing tree still owns the click.
+                .on_touch(move |event: &nsh_core::TouchEvent| {
+                    if event.phase == nsh_core::TouchPhase::Start
+                        && !state.repository_edits_busy()
+                        && let Some(point) = event.points.first().filter(|point| {
+                            point.changed && point.pointer_type == PointerType::Mouse
+                        })
+                    {
                         drag.set(Some(RepositoryDrag {
                             id: source.clone(),
-                            start: event.page_position,
+                            start: point.page,
                         }));
                         drop_target.set(None);
                     }
