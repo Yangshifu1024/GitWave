@@ -31,7 +31,11 @@ composer.lock     -text
 Gemfile.lock      -text
 
 # Upstream dependency sources
-vendor/libgit2-sys/** linguist-vendored
+vendor/git2/**        linguist-vendored -whitespace
+vendor/libgit2-sys/** linguist-vendored -whitespace
+# The upstream fixtures include standard Git conflict markers as test data.
+vendor/git2/src/merge.rs conflict-marker-size=32
+vendor/git2/src/repo.rs  conflict-marker-size=32
 
 # Explicit binary declarations (do not touch)
 *.png   binary

@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/gitwave-core", "crates/gitwave-ui"]
-exclude = ["vendor/libgit2-sys"]
+exclude = ["vendor/git2", "vendor/libgit2-sys"]
 
 [workspace.package]
 version = "1.0.1"
@@ -16,12 +16,9 @@ tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 dirs = "7"
 rusqlite = { version = "0.40", features = ["bundled"] }
-git2 = { version = "0.21", features = ["https", "vendored-libgit2", "ssh", "vendored-openssl"] }
+git2 = { path = "vendor/git2", features = ["https", "vendored-libgit2", "ssh", "vendored-openssl"] }
 
 [workspace.lints.rust]
 # MSVC link.exe prints localized "Creating library ..." notes on every link;
 # newer rustc surfaces that stdout as linker_messages warnings. Pure noise.
 linker_messages = "allow"
-
-[patch.crates-io]
-libgit2-sys = { path = "vendor/libgit2-sys" }

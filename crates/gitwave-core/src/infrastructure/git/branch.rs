@@ -4,11 +4,18 @@
 //! log walker so branch listing and the commit log share the same
 //! libgit2 borrow patterns).
 
-use git2::{Error, ErrorClass, ErrorCode, Oid, Repository};
+use git2::{Branch, Error, ErrorClass, ErrorCode, Oid, Repository};
 
 use crate::domain::branch::CheckoutRemoteOutcome;
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
+
+/// Skip branch names that cannot be displayed as UTF-8, while preserving ref errors.
+pub(crate) fn utf8_branch_name<'branch>(
+    branch: &'branch Branch<'_>,
+) -> std::result::Result<Option<&'branch str>, Error> {
+    Ok(std::str::from_utf8(branch.name_bytes()?).ok())
+}
 
 /// Prefer the remote's advertised default branch when the clone recorded it.
 pub fn pr_base(repo: &Repository) -> Option<String> {
@@ -668,7 +675,7 @@ mod tests {
             .find_branch("renamed", git2::BranchType::Local)
             .unwrap();
         let upstream = renamed.upstream().unwrap();
-        assert_eq!(upstream.name().unwrap(), Some("origin/feature"));
+        assert_eq!(upstream.name().unwrap(), "origin/feature");
         cleanup(&path);
     }
 
@@ -699,7 +706,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             feature.upstream().unwrap().name().unwrap(),
-            Some("origin/feature")
+            "origin/feature"
         );
 
         set_branch_upstream(&repo, "feature", None).unwrap();
@@ -757,7 +764,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             feature.upstream().unwrap().name().unwrap(),
-            Some("origin/feature")
+            "origin/feature"
         );
         cleanup(&path);
     }
@@ -788,7 +795,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             feature.upstream().unwrap().name().unwrap(),
-            Some("origin/other"),
+            "origin/other",
             "reusing an existing local branch must not touch its upstream"
         );
         cleanup(&path);

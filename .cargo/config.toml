@@ -1,7 +1,3 @@
 [gc]
 keep = 4
 max-size = "12G"
-
-# The NSH runner lives in .nsh/rust and is its own Cargo workspace.
-[patch.crates-io]
-libgit2-sys = { path = "vendor/libgit2-sys" }

@@ -14,6 +14,8 @@ use crate::domain::history::{
     PrCommit,
 };
 
+use super::branch::utf8_branch_name;
+
 /// Full details for a single commit (inspector header): identity, full
 /// message, parents, and the changed-file list vs its first parent with
 /// rename tracking. `sha` accepts any revspec git can resolve.
@@ -649,7 +651,7 @@ fn collect_commit_refs(repo: &Repository) -> HashMap<String, Vec<CommitRef>> {
     if let Ok(branches) = repo.branches(Some(git2::BranchType::Local)) {
         for item in branches.flatten() {
             let (branch, _) = item;
-            let Some(name) = branch.name().ok().flatten().map(|s| s.to_string()) else {
+            let Some(name) = branch.name().ok().map(|s| s.to_string()) else {
                 continue;
             };
             let Some(oid) = branch.get().target() else {
@@ -668,7 +670,7 @@ fn collect_commit_refs(repo: &Repository) -> HashMap<String, Vec<CommitRef>> {
     if let Ok(branches) = repo.branches(Some(git2::BranchType::Remote)) {
         for item in branches.flatten() {
             let (branch, _) = item;
-            let Some(name) = branch.name().ok().flatten().map(|s| s.to_string()) else {
+            let Some(name) = branch.name().ok().map(|s| s.to_string()) else {
                 continue;
             };
             if is_remote_head(&name) {
@@ -759,16 +761,16 @@ pub fn list_branches(repo: &Repository) -> Result<Vec<BranchInfo>> {
         // `branches()` yields `Result<(Branch<'_>, BranchType), _>`, so we
         // destructure the tuple.
         let (branch, _kind) = branch_result.map_err(map_git_err)?;
-        let name = branch.name()?.map(|n| n.to_string()).unwrap_or_default();
-        if name.is_empty() {
+        let Some(name) = utf8_branch_name(&branch)?.filter(|name| !name.is_empty()) else {
             continue;
-        }
+        };
+        let name = name.to_owned();
         local_names.push(name.clone());
         let is_current = branch.is_head();
         let upstream_name = branch
             .upstream()
             .ok()
-            .and_then(|u| u.name().ok().flatten().map(|s| s.to_string()));
+            .and_then(|u| u.name().ok().map(|s| s.to_string()));
         let (ahead, behind) = if upstream_name.is_some() {
             ahead_behind(repo, &name).unwrap_or((0, 0))
         } else {
@@ -820,11 +822,10 @@ pub fn list_branches(repo: &Repository) -> Result<Vec<BranchInfo>> {
     // Remote branches
     for branch_result in repo.branches(Some(git2::BranchType::Remote))? {
         let (branch, _kind) = branch_result.map_err(map_git_err)?;
-        let name = branch.name()?.map(|n| n.to_string()).unwrap_or_default();
-        if name.is_empty() {
+        let Some(name) = utf8_branch_name(&branch)?.filter(|name| !name.is_empty()) else {
             continue;
-        }
-        if is_remote_head(&name) {
+        };
+        if is_remote_head(name) {
             continue;
         }
         let last_commit_sha = branch
@@ -834,7 +835,7 @@ pub fn list_branches(repo: &Repository) -> Result<Vec<BranchInfo>> {
             .unwrap_or_default();
         let last_commit_time = branch_tip_time(repo, &last_commit_sha);
         out.push(BranchInfo {
-            name,
+            name: name.to_owned(),
             kind: BranchKind::Remote,
             is_current: false,
             upstream: None,

@@ -84,6 +84,20 @@ pub fn make_commit(
         .unwrap()
 }
 
+pub fn build_sha256_repo() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let mut options = git2::RepositoryInitOptions::new();
+    options
+        .object_format(git2::ObjectFormat::Sha256)
+        .initial_head("main");
+    let repo = Repository::init_opts(dir.path(), &options).unwrap();
+    configure_user(&repo);
+    let sig = repo.signature().unwrap();
+    let tree = write_and_stage(&repo, "file.txt", "SHA-256 fixture\n");
+    make_commit(&repo, &sig, "SHA-256 fixture", tree, &[]);
+    dir
+}
+
 /// Init a git repo with N linear commits on `main`, return (path, repo).
 /// Each commit adds a file `fileN.txt` with content `vN\n`.
 pub fn build_linear_repo(n: u32) -> (std::path::PathBuf, Repository) {

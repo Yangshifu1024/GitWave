@@ -5,15 +5,15 @@
 
 use std::path::Path;
 
-use git2::{Repository, Signature};
+use git2::{Error, ErrorClass, ErrorCode, ObjectFormat, Repository, Signature};
 
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
 
 /// Open a local repository at `path`.
 pub fn open_local(path: &Path) -> Result<Repository> {
-    Repository::open(path).map_err(|e| match e.code() {
-        git2::ErrorCode::NotFound => AppError::protocol_with(
+    open_sha1(path).map_err(|e| match e.code() {
+        ErrorCode::NotFound => AppError::protocol_with(
             codes::git::NOT_A_REPO,
             format!("not a git repository: {}", path.display()),
             &[("path", path.display().to_string())],
@@ -27,6 +27,23 @@ pub fn open_local(path: &Path) -> Result<Repository> {
             ],
         ),
     })
+}
+
+pub(crate) fn open_sha1(path: impl AsRef<Path>) -> std::result::Result<Repository, Error> {
+    Repository::open(path).and_then(require_sha1)
+}
+
+pub(super) fn require_sha1(repo: Repository) -> std::result::Result<Repository, Error> {
+    // GitWave's persisted IDs and Git actions still use SHA-1 OIDs.
+    if repo.object_format() == ObjectFormat::Sha1 {
+        Ok(repo)
+    } else {
+        Err(Error::new(
+            ErrorCode::Invalid,
+            ErrorClass::Repository,
+            "GitWave requires a SHA-1 repository",
+        ))
+    }
 }
 
 /// A lightweight read of HEAD commit — `(sha, summary)`.
@@ -113,6 +130,15 @@ mod tests {
         assert_eq!(h.sha.len(), 40, "git sha is 40 hex chars");
 
         fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn open_rejects_sha256_repository() {
+        let dir = crate::infrastructure::git::test_helpers::build_sha256_repo();
+        let error = open_local(dir.path())
+            .err()
+            .expect("SHA-256 is unsupported");
+        assert_eq!(error.code(), codes::git::OPEN_FAILED);
     }
 
     #[test]

@@ -193,7 +193,7 @@ static int update_remote_head(
 		"%s%s/%s",
 		GIT_REFS_REMOTES_DIR,
 		git_remote_name(remote),
-		GIT_HEAD_FILE)) < 0)
+		GIT_HEAD_REF)) < 0)
 		goto cleanup;
 
 	error = git_reference_symbolic_create(
@@ -226,7 +226,7 @@ static int update_head_to_remote(
 		return error;
 
 	/* We cloned an empty repository or one with an unborn HEAD */
-	if (refs_len == 0 || strcmp(refs[0]->name, GIT_HEAD_FILE))
+	if (refs_len == 0 || strcmp(refs[0]->name, GIT_HEAD_REF))
 		return update_head_to_default(repo);
 
 	/* We know we have HEAD, let's see where it points */
@@ -440,6 +440,18 @@ static int checkout_branch(
 	return error;
 }
 
+static int clone_set_objectformat(git_repository *repo, git_oid_t oid_type)
+{
+	/* Reject unsupported formats before fetching objects or publishing a
+	 * checkout. The clone caller cleans up the destination on error. */
+	if (oid_type != GIT_OID_SHA1) {
+		git_error_set(GIT_ERROR_REPOSITORY, "GitWave requires a SHA-1 repository");
+		return -1;
+	}
+
+	return git_repository__set_objectformat(repo, oid_type);
+}
+
 static int clone_into(
 	git_repository *repo,
 	git_remote *_remote,
@@ -477,7 +489,7 @@ static int clone_into(
 		goto cleanup;
 
 	if ((error = git_remote_oid_type(&oid_type, remote)) < 0 ||
-	    (error = git_repository__set_objectformat(repo, oid_type)) < 0)
+	    (error = clone_set_objectformat(repo, oid_type)) < 0)
 		goto cleanup;
 
 	if ((error = git_remote_fetch(remote, NULL, &opts->fetch_opts, git_str_cstr(&reflog_message))) != 0)
@@ -552,7 +564,7 @@ static int clone_local_into(
 
 	/* Propagate the source repository's object format to the target
 	 * so that it can read the copied object database. */
-	if ((error = git_repository__set_objectformat(
+	if ((error = clone_set_objectformat(
 			repo, git_repository_oid_type(src))) < 0)
 		goto cleanup;
 

@@ -45,7 +45,7 @@ impl PausedCheckout {
 
         // A handle with its own HEAD lets safe checkout use the staged or
         // tracked worktree tree without updating the selected repository.
-        let view = Repository::init_bare(temp.path().join("checkout.git"))?;
+        let mut view = Repository::init_bare(temp.path().join("checkout.git"))?;
         view.set_odb(&repo.odb()?)?;
         view.set_config(&repo.config()?.snapshot()?)?;
         let signature = commit_signature(repo)?;
