@@ -50,6 +50,7 @@ struct Workbench {
     active_workspace: Signal<Option<SharedString>>,
     active_repository: Signal<Option<RepoRef>>,
     branches: Signal<Vec<BranchInfo>>,
+    resources: Signal<catalog::SidebarResources>,
     commits: Signal<Vec<CommitSummary>>,
     history_cursor: Signal<Option<String>>,
     selected_commit: Signal<Option<String>>,
@@ -805,6 +806,7 @@ impl Workbench {
             active_workspace: signal(None),
             active_repository: signal(None),
             branches: signal(Vec::new()),
+            resources: signal(catalog::SidebarResources::default()),
             commits: signal(Vec::new()),
             history_cursor: signal(None),
             selected_commit: signal(None),
@@ -1398,6 +1400,7 @@ impl Workbench {
         };
         self.active_repository.set(repository.clone());
         self.branches.set(Vec::new());
+        self.resources.set(Default::default());
         self.commits.set(Vec::new());
         self.history_cursor.set(None);
         self.loading_more.set(false);
@@ -1414,6 +1417,7 @@ impl Workbench {
         let loading: SharedString = t!("app.sidebar.loadingRepository").into();
         self.status.set(loading.clone());
         let context = self.context.get_untracked();
+        let resource_path = PathBuf::from(&repository.path);
         crate::ui::spawn_for(self.owner, async move {
             let result = blocking(move || {
                 if let (Some(selection), Some(context)) = (selection, context) {
@@ -1436,6 +1440,7 @@ impl Workbench {
                     self.branches.set(branches);
                     self.commits.set(page.commits);
                     self.history_cursor.set(page.next_cursor);
+                    self.load_resources(resource_path, request);
                     if self.status.with_untracked(|status| status == &loading) {
                         self.status.set(nsh_core::t!("app.workbench.ready").into());
                     }
@@ -1452,6 +1457,7 @@ impl Workbench {
         };
         let request = next_request(self.repository_request);
         self.loading_more.set(false);
+        let resource_path = path.clone();
         crate::ui::spawn_for(self.owner, async move {
             let result = blocking(move || catalog::load_repository(&path)).await;
             if request != self.repository_request.get_untracked() {
@@ -1462,9 +1468,20 @@ impl Workbench {
                     self.branches.set(branches);
                     self.commits.set(page.commits);
                     self.history_cursor.set(page.next_cursor);
+                    self.load_resources(resource_path, request);
                 }
                 Ok(Err(error)) => self.error(error),
                 Err(error) => self.error(error),
+            }
+        });
+    }
+
+    fn load_resources(self, path: PathBuf, request: u64) {
+        crate::ui::spawn_for(self.owner, async move {
+            if let Ok(Ok(resources)) = blocking(move || catalog::load_resources(&path)).await
+                && self.repository_request.get_untracked() == request
+            {
+                self.resources.set(resources);
             }
         });
     }
@@ -1609,8 +1626,14 @@ impl Workbench {
                         self.select_file(&file);
                     }
                 }
-                Ok(Err(error)) => self.error(error),
-                Err(error) => self.error(error),
+                Ok(Err(error)) => {
+                    self.selected_commit.set(None);
+                    self.error(error);
+                }
+                Err(error) => {
+                    self.selected_commit.set(None);
+                    self.error(error);
+                }
             }
         });
     }
@@ -2288,7 +2311,7 @@ fn repository_row(
                     drop_target.set(candidate);
                 })
                 .on_mouse_leave(move |_: &MouseEvent| drop_target.set(None))
-                .child(crate::chrome::icon(crate::chrome::glyph::FOLDER, 13.0))
+                .child(crate::chrome::icon(crate::chrome::glyph::WORKSPACE, 13.0))
                 .child(text(entry.label.clone()).truncate()),
         )
         .popup_class(
@@ -2470,6 +2493,7 @@ fn sidebar(
                 .h(move || px((repositories.with(Vec::len).min(4) as f32) * 32.0))
                 .flex_none(),
         )
+        .child(view().h(px(1.0)).mt_1().bg(move || theme().sidebar_border))
         .child(crate::chrome::section_heading(|| t!("app.sidebar.currentRepository")))
         .child(
             view()
@@ -2497,6 +2521,7 @@ fn sidebar(
                 .get()
                 .map(|repo| repository_editor(state, repo))
         }))
+        .child(view().h(px(1.0)).mt_1().bg(move || theme().sidebar_border))
         .child(crate::chrome::section_heading(|| t!("app.sidebar.references")))
         .child(branches::panel(
             menus.branch_actions,
@@ -2516,8 +2541,11 @@ fn sidebar(
                 .gap_0()
                 .child(menus.stashes.button())
                 .child(menus.tags.button())
+                .child(sidebar_tags(state, show_changes))
                 .child(menus.worktrees.button())
                 .child(menus.submodules.button())
+                .child(dynamic(move || state.resources.with(|resources| resources.has_submodules == Some(false))
+                    .then(|| text(|| t!("submodules.empty")).app_class("px-0.5 py-2 text-[11px] italic text-muted-foreground"))))
                 .child(remotes.controls(move || state.refresh_history()))
                 .child(reflog.controls(
                     move |commit| {
@@ -2533,6 +2561,54 @@ fn sidebar(
                     },
                 )),
         )        )
+}
+
+fn sidebar_tags(state: Workbench, show_changes: Signal<bool>) -> impl IntoElement {
+    let count = computed(move || {
+        state
+            .resources
+            .with(|resources| resources.tags.as_ref().map(Vec::len))
+    });
+    view()
+        .child(dynamic(move || {
+            (count.get() == Some(0)).then(|| {
+                text(|| t!("repo.tags.empty"))
+                    .app_class("px-0.5 py-2 text-[11px] text-muted-foreground")
+            })
+        }))
+        .child(
+            tree()
+                .h(move || px(count.get().unwrap_or(0).min(4) as f32 * 24.0))
+                .item_class("h-6 rounded-sm hover:bg-sidebar-accent selected:bg-sidebar-selection")
+                .items(move || {
+                    state.resources.with(|resources| {
+                        resources
+                            .tags
+                            .iter()
+                            .flatten()
+                            .map(|tag| {
+                                TreeItem::new(tag.name.clone(), tag.name.clone())
+                                    .disabled(tag.sha.is_empty())
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .on_selected_change(move |id: &SharedString| {
+                    let target = state.resources.with_untracked(|resources| {
+                        resources
+                            .tags
+                            .as_ref()?
+                            .iter()
+                            .find(|tag| tag.name == id.as_ref())
+                            .filter(|tag| !tag.sha.is_empty())
+                            .map(|tag| tag.sha.clone())
+                    });
+                    if let Some(sha) = target {
+                        show_changes.set(false);
+                        state.locate_commit(sha);
+                    }
+                }),
+        )
 }
 
 fn history(
@@ -2588,7 +2664,7 @@ fn history(
                 .h(px(history_view::HISTORY_ROW_HEIGHT))
                 .flex_row()
                 .items_center()
-                .app_class("hover:bg-accent selected:bg-history-selection")
+                .app_class("hover:bg-accent selected:bg-history-selection selected:hover:bg-history-selection")
                 .border_l(px(3.0))
                 .border_color(move || {
                     let selected = state.selected_commit.get();
@@ -2825,7 +2901,10 @@ fn inspector(
                         } else {
                             t!("commits.header.expandMessage")
                         }.into()))
-                        .child(crate::chrome::icon(crate::chrome::glyph::CHEVRON, 12.0))
+                        .child(dynamic(move || crate::chrome::icon(
+                            if expanded.get() { crate::chrome::glyph::CHEVRON } else { crate::chrome::glyph::CHEVRON_RIGHT },
+                            12.0,
+                        )))
                         .child(text(move || state.details.with(|details| details.as_ref().and_then(|details| details.message_full.lines().next()).unwrap_or_default().to_string()))
                             .app_class("text-[14px]").truncate())
                         .on_press(move || expanded.update(|shown| *shown = !*shown)),

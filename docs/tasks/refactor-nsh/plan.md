@@ -86,7 +86,10 @@
   - [x] Linux x64 归档打包、解包启动及签名更新机制验证。
   - [x] Windows x64 和 macOS arm64 原生打包、安装及更新。提交 `f1c6822` 的三个 runner 均通过回环源签名更新、退出替换、再次启动和 SQLite 数据保留检查。 [初次三平台验收](https://github.com/Yangshifu1024/GitWave/actions/runs/47242771190) · [迁移功能复测](https://github.com/Yangshifu1024/GitWave/actions/runs/47247730376)
   - [ ] 配置正式更新源及发布签名。
-- [ ] 将 NSH 切为默认入口，移除 GPUI 打包及运行工具，完成核心流程回归。
+- [x] 将 NSH 切为默认入口，移除 GPUI 打包及运行工具，完成本地核心回归。
+  - [x] 同一 Linux 工作区对照两个桌面的 History、Changes 和设置。重新启动后恢复中文、Tide、深色、字号和仓库顺序。
+  - [x] Linux 窗口验证标题栏拖动、双击最大化及还原、最小化和未提交改动退出确认。取消和退出均保留测试文件。
+  - [x] 本地 `make check` 通过，582 项通过、2 项现有忽略。Windows 导出覆盖修复通过本轮 Windows 常规 CI。 [Windows 验证](https://github.com/Yangshifu1024/GitWave/actions/runs/47255233506)
 
 ## 实现与验收
 

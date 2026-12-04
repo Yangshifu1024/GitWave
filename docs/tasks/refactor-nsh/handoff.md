@@ -38,5 +38,5 @@ NSH 预览从根目录的 `nsh.json` 和 `crates/gitwave-ui/src/lib.rs` 启动�
 ## 当前验收状态
 
 - Linux x64 已验证解包启动和回环源签名更新，核对了更新后二进制和 SQLite 数据。功能候选包响应 Changes 快捷键，500 次提交的性能样本中有冷启动超过一秒。
-- 三平台安装及更新验收已通过。验证分支的常规 Windows CI 在 Rust 测试阶段失败，后续运行会在 GitHub 注释中显示失败用例。 [Windows CI](https://github.com/Yangshifu1024/GitWave/actions/runs/47244911309)
-- 默认入口切换需回归读取原稳定档案、运行核心交互以及原生包安装和更新。正式发布还需配置更新源和发布签名。 [验收清单](./plan.md)
+- 三平台安装及签名更新已有通过记录。本轮 Windows 常规 CI 核验了工作区导出覆盖修复。 [Windows 验证](https://github.com/Yangshifu1024/GitWave/actions/runs/47255233506)
+- NSH 已成为默认入口。本地工作台和设置回归通过，迁移 PR 继续记录最终提交的三平台验收。正式发布需配置更新源和发布签名。 [迁移 PR](https://github.com/Yangshifu1024/GitWave/pull/309) · [验收清单](./plan.md)

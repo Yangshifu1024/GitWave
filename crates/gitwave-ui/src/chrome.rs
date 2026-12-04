@@ -17,9 +17,10 @@ pub(crate) mod glyph {
         FETCH => "arrow-down-up",
         ARROW_UP => "arrow-up",
         CHEVRON => "chevron-down",
+        CHEVRON_RIGHT => "chevron-right",
         CHOOSE => "chevrons-up-down",
-        CLOCK => "clock",
-        DIFF => "diff",
+        CLOCK => "rotate-ccw-clock",
+        DIFF => "file-diff",
         FILE => "file",
         FOLDER => "folder",
         GLOBE => "globe",
@@ -73,7 +74,7 @@ pub(crate) fn navigation_button() -> ButtonElement {
 
 pub(crate) fn resource_button() -> ButtonElement {
     button().app_class(
-        "h-[30px] w-full flex-row items-center justify-start gap-1.5 rounded-sm px-0.5 \
+        "h-8 w-full flex-row items-center justify-start gap-1.5 rounded-sm px-0.5 \
          text-[11px] text-chrome-secondary hover:bg-sidebar-accent hover:text-foreground \
          focus-visible:border-ring disabled:opacity-50",
     )

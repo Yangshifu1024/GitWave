@@ -8,7 +8,7 @@ use gitwave_core::domain::error::{AppError, Result};
 use gitwave_core::domain::error_codes::infra;
 use gitwave_core::domain::history::{CommitDetails, CommitPage};
 use gitwave_core::domain::workspace::{AddRepoFailure, AddReposSummary, Workspace};
-use gitwave_core::infrastructure::git::{diff_preview, git2_adapter, history};
+use gitwave_core::infrastructure::git::{diff_preview, git2_adapter, history, tag};
 use gitwave_core::infrastructure::persistence::{
     AppSettingsRepository, SqliteAppSettingsRepo, SqliteWorkspaceRepo,
     desktop_files::prepare_private_database, sqlite,
@@ -167,6 +167,36 @@ pub(crate) fn add_repositories(
         Some(get_workspace(context, workspace)?)
     };
     Ok((workspace, summary))
+}
+
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(crate) struct SidebarResources {
+    pub(crate) tags: Option<Vec<SidebarTag>>,
+    pub(crate) has_submodules: Option<bool>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct SidebarTag {
+    pub(crate) name: String,
+    pub(crate) sha: String,
+}
+
+pub(crate) fn load_resources(path: &Path) -> Result<SidebarResources> {
+    let repository = git2_adapter::open_local(path)?;
+    Ok(SidebarResources {
+        tags: tag::list_tags(&repository).ok().map(|tags| {
+            tags.into_iter()
+                .map(|tag| SidebarTag {
+                    name: tag.name,
+                    sha: tag.sha,
+                })
+                .collect()
+        }),
+        has_submodules: repository
+            .submodules()
+            .map(|modules| !modules.is_empty())
+            .ok(),
+    })
 }
 
 pub(crate) fn load_repository(path: &Path) -> Result<(CommitPage, Vec<BranchInfo>)> {

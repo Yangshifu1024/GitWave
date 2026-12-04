@@ -610,7 +610,7 @@ pub(crate) fn panel(
             .items(move || state.entries.with(|entries| branches_tree(entries)))
             .expanded(move || Some(expanded.get()))
             .on_expanded_change(move |items: &Vec<SharedString>| expanded.set(items.clone()))
-            .render_item(move |entry: &TreeEntry| branch_row(state, entry, sync, rebase, actions.clone()))
+            .render_item(move |entry: &TreeEntry| branch_row(state, entry, expanded, sync, rebase, actions.clone()))
             .selected(move || SelectValue::from(state.selected.get().or_else(|| {
                 state.entries.with(|entries| entries.iter().find(|entry| entry.is_current).map(|entry| branch_id(entry).into()))
             })))
@@ -637,18 +637,43 @@ pub(crate) fn panel(
 fn branch_row(
     state: Branches,
     entry: &TreeEntry,
+    expanded: Signal<Vec<SharedString>>,
     sync: crate::sync::Sync,
     rebase: crate::interactive_rebase::InteractiveRebase,
     on_change: impl Fn() + Clone + 'static,
 ) -> AnyElement {
     if entry.folder {
-        let group = if entry.id.as_ref() == LOCAL {
+        let local = entry.id.as_ref() == LOCAL;
+        let group = if local {
             "branches.list.localGroup"
         } else {
             "remotes.title"
         };
-        return text(move || t!(group))
-            .app_class("text-[10px] text-chrome-secondary")
+        let kind = if local {
+            BranchKind::Local
+        } else {
+            BranchKind::Remote
+        };
+        let id = entry.id.clone();
+        return view()
+            .app_class(
+                "h-full flex-row items-center gap-1 px-1.5 text-[10px] text-muted-foreground",
+            )
+            .child(dynamic(move || {
+                let glyph = if expanded.with(|groups| groups.contains(&id)) {
+                    crate::chrome::glyph::CHEVRON
+                } else {
+                    crate::chrome::glyph::CHEVRON_RIGHT
+                };
+                crate::chrome::icon(glyph, 11.0)
+            }))
+            .child(text(move || t!(group).to_uppercase()).app_class("font-semibold"))
+            .child(text(move || {
+                let count = state
+                    .entries
+                    .with(|entries| entries.iter().filter(|entry| entry.kind == kind).count());
+                format!("({count})")
+            }))
             .into_element();
     }
     let id = entry.id.clone();
@@ -665,6 +690,7 @@ fn branch_row(
         .w_full()
         .items_center()
         .gap_1()
+        .pl(px((entry.depth as f32) * 12.0))
         .child(crate::chrome::icon(crate::chrome::glyph::BRANCH, 11.0))
         .child(text(entry.label.clone()).truncate().flex_1())
         .child(dynamic(move || {
