@@ -2112,22 +2112,92 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
             state.status,
         ))
         .child(dynamic(move || {
-            state
-                .new_workspace_open
-                .get()
-                .then(|| new_workspace_dialog(state))
+            state.new_workspace_open.get().then(|| {
+                if state.renaming_workspace.with_untracked(Option::is_some) {
+                    edit_workspace_dialog(state).into_element()
+                } else {
+                    new_workspace_dialog(state).into_element()
+                }
+            })
         }))
         .child(confirmations.panel())
 }
 
 fn new_workspace_dialog(state: Workbench) -> impl IntoElement {
-    let renaming = state.renaming_workspace.with_untracked(Option::is_some);
-    let confirm_delete = signal(state.workspace_delete_requested.get_untracked());
-    let title = if renaming {
-        "Edit Workspace"
-    } else {
-        "New Workspace"
+    let title = || t!("workspace.new");
+    let name_label = || t!("workspace.create.namePlaceholder");
+    let composing_name = signal(false);
+    let close = move || {
+        if !state.creating_workspace.get_untracked() {
+            state.new_workspace_open.set(false);
+        }
     };
+    crate::ui::dialog().label(title).on_cancel(close).child(
+        crate::ui::dialog_body_with_focused_content(
+            view()
+                .p_5()
+                .gap_4()
+                .child(
+                    text(title).app_class("flex-none min-w-0 text-[15.5px] leading-6 font-medium"),
+                )
+                .child(
+                    view()
+                        .gap(px(6.0))
+                        .child(text(name_label).app_class("text-[13px] font-medium"))
+                        .child(
+                            crate::ui::dialog_input()
+                                .h(px(38.0))
+                                .label(name_label)
+                                .value(state.new_workspace_name)
+                                .auto_focus(true)
+                                .submit_behavior(SubmitBehavior::Submit)
+                                .readonly(state.creating_workspace)
+                                .on_change(move |name: &str| {
+                                    state.new_workspace_name.set(name.to_owned())
+                                })
+                                .on_composition_change(move |event: &Composition| {
+                                    composing_name.set(event.composing);
+                                })
+                                .on_key_press(move |key: &str| {
+                                    if key == "Escape" && !composing_name.get_untracked() {
+                                        close();
+                                    }
+                                })
+                                .on_submit(move |_: &str| state.save_workspace_name()),
+                        ),
+                )
+                .child(
+                    crate::ui::dialog_actions()
+                        .pt_1()
+                        .child(
+                            crate::ui::dialog_cancel()
+                                .h(px(34.0))
+                                .min_w(px(72.0))
+                                .disabled(state.creating_workspace)
+                                .on_press(close),
+                        )
+                        .child(
+                            crate::ui::dialog_primary()
+                                .h(px(34.0))
+                                .min_w(px(76.0))
+                                .child(text(|| t!("workspace.create.submit")))
+                                .disabled(move || {
+                                    state.creating_workspace.get()
+                                        || state
+                                            .new_workspace_name
+                                            .with(|name| name.trim().is_empty())
+                                })
+                                .on_press(move || state.save_workspace_name()),
+                        ),
+                ),
+            416.0,
+        ),
+    )
+}
+
+fn edit_workspace_dialog(state: Workbench) -> impl IntoElement {
+    let confirm_delete = signal(state.workspace_delete_requested.get_untracked());
+    let title = "Edit Workspace";
     let close = move || {
         if !state.creating_workspace.get_untracked() {
             state.new_workspace_open.set(false);
@@ -2161,7 +2231,7 @@ fn new_workspace_dialog(state: Workbench) -> impl IntoElement {
                         )
                         .child(
                             crate::ui::dialog_primary()
-                                .child(text(if renaming { "Rename" } else { "Create" }))
+                                .child(text("Rename"))
                                 .disabled(move || {
                                     state.creating_workspace.get()
                                         || state
@@ -2170,7 +2240,7 @@ fn new_workspace_dialog(state: Workbench) -> impl IntoElement {
                                 })
                                 .on_press(move || state.save_workspace_name()),
                         )
-                        .child(renaming.then(|| {
+                        .child(
                             crate::ui::dialog_danger()
                                 .child(text(|| nsh_core::t!("menu.workspace.delete.text")))
                                 .disabled(move || {
@@ -2178,8 +2248,8 @@ fn new_workspace_dialog(state: Workbench) -> impl IntoElement {
                                         || state.adding_repository.get()
                                         || state.git_busy.get()
                                 })
-                                .on_press(move || confirm_delete.set(true))
-                        })),
+                                .on_press(move || confirm_delete.set(true)),
+                        ),
                 )
                 .child(dynamic(move || {
                     confirm_delete.get().then(|| {
