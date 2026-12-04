@@ -149,7 +149,8 @@ jobs:
           else
             test "$PROCESSOR_ARCHITECTURE" = AMD64
           fi
-          nsh package --target "$NSH_TARGET" --out package
+          echo "Packaging GitWave $VERSION for $NSH_TARGET"
+          nsh package --verbose --target "$NSH_TARGET" --out package
       - name: Sign and notarize the macOS app
         if: runner.os == 'macOS'
         shell: bash

@@ -25,15 +25,18 @@ security import "$credentials/certificate.p12" -k "$keychain" -P "${APPLE_CERTIF
 security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain"
 security list-keychains -d user -s "$keychain"
 
-nsh package --target macos --sign "$APPLE_SIGNING_IDENTITY" --out "$output"
+echo "Packaging and signing GitWave $VERSION for macOS arm64"
+nsh package --verbose --target macos --sign "$APPLE_SIGNING_IDENTITY" --out "$output"
 app="$output/GitWave.app"
 test "$(lipo -archs "$app/Contents/MacOS/GitWave")" = arm64
 codesign --verify --deep --strict "$app"
 ditto -c -k --keepParent "$app" "$credentials/GitWave-notarize.zip"
+echo "Submitting the signed GitWave app for notarization"
 xcrun notarytool submit "$credentials/GitWave-notarize.zip" \
   --key "$credentials/AuthKey.p8" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" \
   --wait --output-format json | tee "$credentials/notarization.json"
 jq -e '.status == "Accepted"' "$credentials/notarization.json"
+echo "Notarization accepted. Stapling and verifying the notarization ticket"
 xcrun stapler staple "$app"
 xcrun stapler validate "$app"
 codesign --verify --deep --strict "$app"
