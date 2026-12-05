@@ -1,6 +1,6 @@
 use std::cell::Cell;
 
-use gitwave_core::{application::branch_checkout::CheckoutBlock, domain::error::AppError};
+pub(crate) use gitwave_core::application::desktop_services::references::checkout_blocked;
 use nsh_base::{ButtonElement, CheckboxElement, SelectElement, button, theme};
 use nsh_core::prelude::*;
 
@@ -451,15 +451,4 @@ pub(crate) fn spawn_for(owner: Owner, task: impl std::future::Future<Output = ()
     owner.run(|| {
         spawn(task);
     });
-}
-
-pub(crate) fn checkout_blocked(reason: CheckoutBlock) -> AppError {
-    let message = match reason {
-        CheckoutBlock::Merge => "Finish or abort the merge first.".into(),
-        CheckoutBlock::Rebase => "Finish or abort the rebase first.".into(),
-        CheckoutBlock::Worktree(name) => format!("Branch is checked out in worktree {name}."),
-        CheckoutBlock::Unmerged => "Resolve the conflicting files first.".into(),
-        CheckoutBlock::Operation => "Finish the current Git operation first.".into(),
-    };
-    AppError::unknown("git.branch.checkout_blocked", message)
 }

@@ -1,7 +1,8 @@
 //! Bind a local branch operation to the selected worktree and both refs.
+use gitwave_git::git2_adapter::raw_git_error;
 use std::{fs, io::ErrorKind, path::Path};
 
-use git2::{Oid, Repository};
+use gitwave_git::backend::{Oid, Repository};
 
 use crate::infrastructure::git::worktree_guard::GitFileLock;
 
@@ -43,7 +44,12 @@ impl BranchTarget {
         let directory = CheckoutDirectory::read(&repo)?;
         let head = ReferenceChain::read(&repo, "HEAD", changed)?;
         let branch = ReferenceChain::read(&repo, &format!("refs/heads/{}", selected.0), changed)?;
-        let branch_commit = repo.find_object(branch.tip, None)?.peel_to_commit()?.id();
+        let branch_commit = repo
+            .find_object(branch.tip, None)
+            .map_err(raw_git_error)?
+            .peel_to_commit()
+            .map_err(raw_git_error)?
+            .id();
         let current_branch = head
             .terminal_branch()
             .and_then(|name| name.strip_prefix("refs/heads/"));

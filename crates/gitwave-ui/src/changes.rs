@@ -1,26 +1,20 @@
 use std::{
     collections::{HashMap, HashSet},
-    path::Path,
     sync::Arc,
 };
 
+use gitwave_core::application::desktop_services::{
+    DiffPreview, InteractiveRebaseKind, LineCounts, PatchPreview, PatchSelection, TextConflict,
+    changes::{self as repository_changes, Snapshot, Write, read_status, write_repository},
+};
 use gitwave_core::application::{
     AppContext, branch_checkout::rebase::prepare_paused_rebase, use_cases::ai_preview::AiTask,
 };
 use gitwave_core::domain::{
     diff::DiffLineKind,
-    error::{AppError, Result},
-    error_codes::git::MERGE_TARGET_CHANGED,
+    error::Result,
     working_copy::{FileChange, FileStatusKind, WorkingCopy},
     workspace::{RepoRef, RepoStatus},
-};
-use gitwave_core::infrastructure::git::{
-    conflict::{self, TextConflict},
-    diff_preview::{self, DiffPreview},
-    git2_adapter::open_local,
-    interactive_rebase::{InteractiveRebaseKind, interactive_rebase_paused},
-    partial,
-    working_copy::{self, CommitTarget},
 };
 use nsh_base::{
     DiffHunk, DiffIndicators, DiffLineRange, DiffSide, SelectValue, TreeEntry, TreeItem, button,
@@ -44,13 +38,13 @@ pub(crate) struct Changes {
     notice: Signal<SharedString>,
     visible: Signal<bool>,
     snapshot: Signal<Option<Snapshot>>,
-    line_counts: Signal<working_copy::LineCounts>,
+    line_counts: Signal<LineCounts>,
     status_verified: Signal<bool>,
     file_selections: Stored<HashMap<String, (String, bool)>>,
     selected: Signal<Option<FileChange>>,
     file: Signal<Option<SharedString>>,
     preview: Signal<Option<DiffPreview>>,
-    index_patch: Signal<Option<partial::Preview>>,
+    index_patch: Signal<Option<PatchPreview>>,
     line_range: Signal<Option<DiffLineRange>>,
     split: Signal<bool>,
     drafts: Signal<HashMap<String, String>>,
@@ -673,7 +667,7 @@ impl Changes {
                 .filter(|(_, line)| line.starts_with(['+', '-']))
                 .map(|(index, _)| index)
                 .collect::<Vec<_>>();
-            (!lines.is_empty()).then(|| partial::Selection {
+            (!lines.is_empty()).then(|| PatchSelection {
                 token: patch.token.clone(),
                 hunk: index,
                 lines,
@@ -684,7 +678,7 @@ impl Changes {
         }
     }
 
-    fn selected_lines(self) -> Option<partial::Selection> {
+    fn selected_lines(self) -> Option<PatchSelection> {
         let file = self.selected.get()?;
         let range = self.line_range.get()?;
         self.index_patch
@@ -791,11 +785,8 @@ impl Changes {
         let request = advance(self.resolution_request);
         let captured = repository.clone();
         crate::ui::spawn_for(self.owner, async move {
-            let result = blocking(move || {
-                let repo = open_local(Path::new(&captured.path))?;
-                conflict::read_text_conflict(&repo, &path)
-            })
-            .await;
+            let result =
+                blocking(move || repository_changes::read_conflict(&captured, &path)).await;
             if self.resolution_request.get_untracked() != request
                 || !self
                     .repository
@@ -929,8 +920,8 @@ impl Changes {
         self.refreshing.set(false);
         self.loading_preview.set(false);
         self.writing.set(true);
-        self.notice.set(action.progress().into());
-        let success = action.success();
+        self.notice.set(write_progress(&action).into());
+        let success = write_success(&action);
         let resolution_request = matches!(&action, Write::Resolve { .. })
             .then(|| self.resolution_request.get_untracked());
         let submitted_message = match &action {
@@ -1097,50 +1088,28 @@ struct Resolution {
     source: Arc<TextConflict>,
 }
 
-enum Write {
-    Stage(Vec<String>),
-    Unstage(Vec<String>),
-    Discard(Vec<String>),
-    Partial {
-        file: FileChange,
-        selection: partial::Selection,
-    },
-    Resolve {
-        source: Arc<TextConflict>,
-        text: String,
-    },
-    Commit {
-        message: String,
-        expected: CommitTarget,
-        amend: Option<(String, String)>,
-    },
-    AbortMerge(CommitTarget),
+fn write_progress(write: &Write) -> &'static str {
+    match write {
+        Write::Stage(_) => "Staging changes…",
+        Write::Unstage(_) => "Unstaging changes…",
+        Write::Discard(_) => "Discarding changes…",
+        Write::Partial { file, .. } if file.staged => "Unstaging patch…",
+        Write::Partial { .. } => "Staging patch…",
+        Write::Resolve { .. } => "Staging resolution…",
+        Write::Commit { amend: Some(_), .. } => "Amending commit…",
+        Write::Commit { .. } => "Creating commit…",
+        Write::AbortMerge(_) => "Aborting merge…",
+    }
 }
 
-impl Write {
-    fn progress(&self) -> &'static str {
-        match self {
-            Self::Stage(_) => "Staging changes…",
-            Self::Unstage(_) => "Unstaging changes…",
-            Self::Discard(_) => "Discarding changes…",
-            Self::Partial { file, .. } if file.staged => "Unstaging patch…",
-            Self::Partial { .. } => "Staging patch…",
-            Self::Resolve { .. } => "Staging resolution…",
-            Self::Commit { amend: Some(_), .. } => "Amending commit…",
-            Self::Commit { .. } => "Creating commit…",
-            Self::AbortMerge(_) => "Aborting merge…",
-        }
-    }
-
-    fn success(&self) -> &'static str {
-        match self {
-            Self::Stage(_) | Self::Unstage(_) | Self::Partial { .. } => "Index updated",
-            Self::Discard(_) => "Changes discarded",
-            Self::Resolve { .. } => "Conflict resolved",
-            Self::Commit { amend: Some(_), .. } => "Amended commit",
-            Self::Commit { .. } => "Created commit",
-            Self::AbortMerge(_) => "Merge aborted",
-        }
+fn write_success(write: &Write) -> &'static str {
+    match write {
+        Write::Stage(_) | Write::Unstage(_) | Write::Partial { .. } => "Index updated",
+        Write::Discard(_) => "Changes discarded",
+        Write::Resolve { .. } => "Conflict resolved",
+        Write::Commit { amend: Some(_), .. } => "Amended commit",
+        Write::Commit { .. } => "Created commit",
+        Write::AbortMerge(_) => "Merge aborted",
     }
 }
 
@@ -1159,16 +1128,6 @@ impl AmendDraft {
             && snapshot.status.branch == self.branch
             && snapshot.status.sha == self.head
     }
-}
-
-#[derive(PartialEq, Eq)]
-struct Snapshot {
-    status: WorkingCopy,
-    target: CommitTarget,
-    conflicts: Vec<String>,
-    merging: bool,
-    rebase_paused: bool,
-    can_commit: bool,
 }
 
 fn reconcile_file<'a>(
@@ -1204,49 +1163,6 @@ fn reconcile_file<'a>(
     after.iter().find(|file| file.path == path)
 }
 
-impl Snapshot {
-    fn can_amend(&self) -> bool {
-        self.can_commit
-            && !self.merging
-            && self.conflicts.is_empty()
-            && self.status.head_message.is_some()
-    }
-}
-
-fn read_status(
-    repository: &RepoRef,
-    include_line_counts: bool,
-) -> Result<(Snapshot, working_copy::LineCounts)> {
-    let repo = open_local(Path::new(&repository.path))?;
-    let conflicts = conflict::list_conflicts(&repo)?
-        .into_iter()
-        .map(|file| file.path)
-        .collect::<Vec<_>>();
-    let mut status = working_copy::status(&repo, &repository.id)?;
-    let conflicted: HashSet<_> = conflicts.iter().map(String::as_str).collect();
-    status
-        .files
-        .retain(|file| !conflicted.contains(file.path.as_str()));
-    let target = working_copy::commit_target(&repo)?;
-    let merging = conflict::is_merge_in_progress(&repo);
-    let counts = if include_line_counts {
-        working_copy::line_counts(&repo, &status.files).unwrap_or_default()
-    } else {
-        HashMap::new()
-    };
-    Ok((
-        Snapshot {
-            status,
-            target,
-            conflicts,
-            merging,
-            rebase_paused: interactive_rebase_paused(&repo),
-            can_commit: working_copy::can_commit(&repo),
-        },
-        counts,
-    ))
-}
-
 fn has_message(message: &str) -> bool {
     !message
         .trim_matches(|character: char| character.is_whitespace() || character == '\u{feff}')
@@ -1256,21 +1172,10 @@ fn has_message(message: &str) -> bool {
 fn read_diff(
     repository: &RepoRef,
     file: &FileChange,
-) -> Result<(DiffPreview, Option<partial::Preview>)> {
-    let repo = open_local(Path::new(&repository.path))?;
-    let preview = diff_preview::preview(
-        &repo,
-        Some(&file.path),
-        Some(file.staged),
-        None,
-        None,
-        false,
-    )?;
-    let index_patch = (!preview.truncated)
-        .then(|| partial::preview(&repo, &file.path, file.staged).ok())
-        .flatten()
-        .filter(|patch| patch_matches_display(patch, &preview, file.staged));
-    Ok((preview, index_patch))
+) -> Result<(DiffPreview, Option<PatchPreview>)> {
+    let (preview, patch) = repository_changes::read_diff(repository, file)?;
+    let patch = patch.filter(|patch| patch_matches_display(patch, &preview, file.staged));
+    Ok((preview, patch))
 }
 
 struct PatchLine<'a> {
@@ -1319,7 +1224,7 @@ fn patch_line_start(range: &str) -> Option<u32> {
     Some(start.saturating_sub(1))
 }
 
-fn patch_matches_display(patch: &partial::Preview, preview: &DiffPreview, staged: bool) -> bool {
+fn patch_matches_display(patch: &PatchPreview, preview: &DiffPreview, staged: bool) -> bool {
     let Some(file) = preview.diff.files.first() else {
         return false;
     };
@@ -1352,10 +1257,10 @@ fn patch_matches_display(patch: &partial::Preview, preview: &DiffPreview, staged
 }
 
 fn select_patch_lines(
-    patch: &partial::Preview,
+    patch: &PatchPreview,
     staged: bool,
     range: DiffLineRange,
-) -> Option<partial::Selection> {
+) -> Option<PatchSelection> {
     let old_side = (range.side == DiffSide::Old) != staged;
     let mut selection = None;
     for (hunk, raw) in patch.hunks.iter().enumerate() {
@@ -1368,7 +1273,7 @@ fn select_patch_lines(
             if selection.is_some() {
                 return None;
             }
-            selection = Some(partial::Selection {
+            selection = Some(PatchSelection {
                 token: patch.token.clone(),
                 hunk,
                 lines,
@@ -1376,44 +1281,6 @@ fn select_patch_lines(
         }
     }
     selection
-}
-
-fn write_repository(repository: &RepoRef, write: Write) -> Result<Option<String>> {
-    let repo = open_local(Path::new(&repository.path))?;
-    match write {
-        Write::Stage(paths) => working_copy::stage_paths(&repo, &paths).map(|()| None),
-        Write::Unstage(paths) => working_copy::unstage_paths(&repo, &paths).map(|()| None),
-        Write::Discard(paths) => {
-            working_copy::discard_worktree_changes(&repo, &paths).map(|()| None)
-        }
-        Write::Partial { file, selection } => {
-            partial::apply(&repo, &file.path, file.staged, selection).map(|()| None)
-        }
-        Write::Resolve { source, text } => {
-            conflict::resolve_text_conflict(&repo, &source, &text).map(|()| None)
-        }
-        Write::Commit {
-            message,
-            expected,
-            amend,
-        } => if let Some((branch, head)) = amend {
-            working_copy::amend_reviewed(&repo, &message, &branch, &head, &expected)
-        } else {
-            working_copy::commit_at(&repo, &message, &expected)
-        }
-        .map(Some),
-        Write::AbortMerge(expected) => {
-            if !conflict::is_merge_in_progress(&repo)
-                || working_copy::commit_target(&repo)? != expected
-            {
-                return Err(AppError::version_conflict(
-                    MERGE_TARGET_CHANGED,
-                    "The merge changed. Review the refreshed state before aborting.",
-                ));
-            }
-            conflict::abort_merge_preserving_worktree(&repo).map(|()| None)
-        }
-    }
 }
 
 fn advance(epoch: Signal<u64>) -> u64 {
@@ -2276,7 +2143,7 @@ mod tests {
 
     #[test]
     fn selecting_a_staged_line_uses_the_reversed_index_patch() {
-        let patch = partial::Preview {
+        let patch = PatchPreview {
             token: "index".into(),
             hunks: vec![
                 ["@@ -7,2 +7,2 @@", "-after\n", "+before\n", " context\n"]

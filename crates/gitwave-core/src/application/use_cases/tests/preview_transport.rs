@@ -1,5 +1,6 @@
 use super::*;
 use crate::application::use_cases::ai_preview::{preview, send_preview, AiTask};
+use crate::domain::workspace::AiProviderConfig;
 use serde_json::{json, Value};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};

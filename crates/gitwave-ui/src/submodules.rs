@@ -4,6 +4,9 @@ use std::sync::{
 };
 
 use gitwave_core::{
+    application::desktop_services::{
+        InlineAuth, SubmoduleInfo, http_credential_origin, remote_host,
+    },
     application::{
         AppContext,
         use_cases::{
@@ -15,10 +18,6 @@ use gitwave_core::{
         error::{AppError, Result},
         error_codes::git::{SUBMODULE_AUTH_FAILED, SYNC_CANCELLED},
         workspace::RepoRef,
-    },
-    infrastructure::git::{
-        credentials::{InlineAuth, http_credential_origin, remote_host},
-        submodule::SubmoduleInfo,
     },
 };
 use nsh_core::{prelude::*, t};

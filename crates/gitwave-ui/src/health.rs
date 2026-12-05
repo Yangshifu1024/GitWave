@@ -1,7 +1,10 @@
 use gitwave_core::{
-    application::{AppContext, use_cases::ai_preview::AiTask},
+    application::{
+        AppContext,
+        desktop_services::{HealthReport, collect_health},
+        use_cases::ai_preview::AiTask,
+    },
     domain::workspace::{RepoRef, RepoStatus},
-    infrastructure::git::health::{HealthReport, collect_health},
 };
 use nsh_core::{element::scroll, prelude::*, t};
 
@@ -60,7 +63,7 @@ impl Health {
         self.error.set(None);
         crate::ui::spawn_for(self.owner, async move {
             let path = repo.path.clone();
-            let result = blocking(move || collect_health(&context.open_repo(&path)?, 30)).await;
+            let result = blocking(move || collect_health(&context, &path)).await;
             if request != self.request.get_untracked()
                 || self
                     .target

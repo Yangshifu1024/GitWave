@@ -1,3 +1,4 @@
+use gitwave_git::git2_adapter::raw_git_error;
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     ffi::OsString,
@@ -5,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use git2::{
+use gitwave_git::backend::{
     DiffDelta, DiffFile, FileMode, Index, IndexEntryExtendedFlag, IndexEntryFlag, ObjectType, Oid,
     Repository, Status, Tree,
 };
@@ -144,7 +145,7 @@ impl Changes {
         skip_gitlink_updates: bool,
     ) -> Result<()> {
         let root = repo.workdir().ok_or_else(checkout_changed)?;
-        let index = repo.index()?;
+        let index = repo.index().map_err(raw_git_error)?;
         // The forced checkout can rewrite entries that status hides, even
         // when the user has not confirmed any changes at those paths.
         if let Some(entry) = index.iter().find(|entry| {
@@ -169,7 +170,9 @@ impl Changes {
                     .filter_map(|version| version.path.as_deref())
             })
             .collect();
-        let delta = repo.diff_tree_to_tree(Some(source), Some(destination), None)?;
+        let delta = repo
+            .diff_tree_to_tree(Some(source), Some(destination), None)
+            .map_err(raw_git_error)?;
         let affected: BTreeSet<_> = approved
             .iter()
             .copied()
@@ -211,7 +214,10 @@ impl Changes {
             let [_, version] = change.worktree.as_ref().ok_or_else(checkout_changed)?;
             let path = version.path.as_deref().ok_or_else(checkout_changed)?;
             if worktree_blob(&root, path, version.mode)? != version.blob
-                || !repo.status_file(path)?.contains(Status::WT_NEW)
+                || !repo
+                    .status_file(path)
+                    .map_err(raw_git_error)?
+                    .contains(Status::WT_NEW)
             {
                 return Err(checkout_changed());
             }
@@ -327,7 +333,8 @@ fn check_leaf(
 ) -> Result<()> {
     // A previously tracked path can be staged for deletion yet contain an
     // ignored replacement that would never be included in the backup.
-    if (index.get_path(path, 0).is_none() && repo.status_should_ignore(path)?)
+    if (index.get_path(path, 0).is_none()
+        && repo.status_should_ignore(path).map_err(raw_git_error)?)
         || (source.get_path(path).is_err() && !approved.contains(path))
     {
         return Err(protected_path(path));
@@ -356,12 +363,12 @@ fn worktree_blob(root: &Path, relative: &Path, mode: FileMode) -> Result<Oid> {
         .file_type();
     if file_type.is_symlink() {
         let target = fs::read_link(&path).map_err(filesystem_error)?;
-        Ok(Oid::hash_object(
-            ObjectType::Blob,
-            target.as_os_str().as_encoded_bytes(),
-        )?)
+        Ok(
+            Oid::hash_object(ObjectType::Blob, target.as_os_str().as_encoded_bytes())
+                .map_err(raw_git_error)?,
+        )
     } else if file_type.is_file() {
-        Ok(Oid::hash_file(ObjectType::Blob, &path)?)
+        Ok(Oid::hash_file(ObjectType::Blob, &path).map_err(raw_git_error)?)
     } else if file_type.is_dir() || mode == FileMode::Commit {
         // A Git stash records the gitlink, not a nested working directory.
         Err(AppError::protocol(

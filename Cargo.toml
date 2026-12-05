@@ -1,6 +1,13 @@
 [workspace]
 resolver = "3"
-members = ["crates/gitwave-core", "crates/gitwave-domain", "crates/gitwave-ui"]
+members = [
+    "crates/gitwave-core",
+    "crates/gitwave-desktop",
+    "crates/gitwave-domain",
+    "crates/gitwave-git",
+    "crates/gitwave-storage",
+    "crates/gitwave-ui",
+]
 exclude = ["vendor/git2", "vendor/libgit2-sys"]
 
 [workspace.package]

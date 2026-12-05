@@ -1,0 +1,16 @@
+[package]
+name = "gitwave-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+license = "MIT"
+
+[dependencies]
+gitwave-core = { path = "../gitwave-core" }
+gitwave-storage = { path = "../gitwave-storage" }
+gitwave-ui = { path = "../gitwave-ui" }
+nsh-core = "=0.8.1"
+
+[lints]
+workspace = true

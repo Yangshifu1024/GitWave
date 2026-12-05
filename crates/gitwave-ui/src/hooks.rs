@@ -1,7 +1,5 @@
-use std::path::Path;
-
+use gitwave_core::application::desktop_services::{list_hooks, read_hook, save_reviewed_hook};
 use gitwave_core::domain::{hooks::HookInfo, workspace::RepoRef};
-use gitwave_core::infrastructure::git::{git2_adapter::open_local, hooks};
 use nsh_base::button;
 use nsh_core::prelude::*;
 
@@ -86,8 +84,7 @@ impl Hooks {
         self.error.set(None);
         self.target.set(Some(repo.clone()));
         ui::spawn_for(self.owner, async move {
-            let result =
-                blocking(move || hooks::list_hooks(&open_local(Path::new(&repo.path))?)).await;
+            let result = blocking(move || list_hooks(&repo)).await;
             if self.request.get_untracked() != request {
                 return;
             }
@@ -112,11 +109,7 @@ impl Hooks {
         self.script.set(String::new());
         self.error.set(None);
         ui::spawn_for(self.owner, async move {
-            let result = blocking(move || {
-                let repo = open_local(Path::new(&repo.path))?;
-                hooks::read_hook(&repo, &name)
-            })
-            .await;
+            let result = blocking(move || read_hook(&repo, &name)).await;
             if self.request.get_untracked() != request {
                 return;
             }
@@ -311,7 +304,8 @@ impl Hooks {
         ui::spawn_for(self.owner, async move {
             let saved = script.clone();
             let name = entry.name.clone();
-            let result = blocking(move || save_hook(&repo, &entry, &original, &saved)).await;
+            let result =
+                blocking(move || save_reviewed_hook(&repo, &entry, &original, &saved)).await;
             self.busy.set(false);
             if self.request.get_untracked() != request {
                 return;
@@ -328,23 +322,4 @@ impl Hooks {
             }
         });
     }
-}
-
-fn save_hook(
-    target: &RepoRef,
-    entry: &HookInfo,
-    original: &str,
-    script: &str,
-) -> Result<Vec<HookInfo>, String> {
-    let repo = open_local(Path::new(&target.path)).map_err(|error| error.to_string())?;
-    let hooks_dir = hooks::hooks_dir(&repo).map_err(|error| error.to_string())?;
-    if hooks_dir.join(&entry.name) != Path::new(&entry.actual_path) {
-        return Err("The repository's hooks directory changed. Reopen Git Hooks.".into());
-    }
-    let fresh = hooks::read_hook(&repo, &entry.name).map_err(|error| error.to_string())?;
-    if fresh != original {
-        return Err("The hook changed on disk. Reload it before saving.".into());
-    }
-    hooks::write_hook(&repo, &entry.name, script).map_err(|error| error.to_string())?;
-    hooks::list_hooks(&repo).map_err(|error| error.to_string())
 }

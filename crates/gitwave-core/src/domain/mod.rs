@@ -1,12 +1,10 @@
 //! Domain models and structured application errors exposed by GitWave Core.
 
-pub mod error;
-pub mod error_codes;
 pub mod workspace;
 
 pub use gitwave_domain::{
-    app_settings, blame, branch, diff, history, history_graph, hooks, lfs, reflog, stash,
-    working_copy, worktree,
+    app_settings, blame, branch, diff, error, error_codes, history, history_graph, hooks, lfs,
+    reflog, stash, working_copy, worktree,
 };
 
 pub use app_settings::{ProxyMode, ProxySettings};

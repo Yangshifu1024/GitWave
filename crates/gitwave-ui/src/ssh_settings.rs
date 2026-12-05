@@ -1,7 +1,9 @@
 use std::path::PathBuf;
 
+use gitwave_core::application::desktop_services::{
+    SshKey, SshKeyList, SshTestResult, expand_tilde,
+};
 use gitwave_core::application::{add_ssh_key, delete_ssh_key, list_ssh_keys, test_ssh_connection};
-use gitwave_core::infrastructure::ssh::keys::{SshKey, SshKeyList, SshTestResult, expand_tilde};
 use nsh_core::{LiveRegion, element::pick_paths, file_dialog::OpenDialog, prelude::*, t};
 
 use crate::{chrome, ui};

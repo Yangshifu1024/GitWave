@@ -3,6 +3,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use gitwave_core::application::desktop_services::{
+    DiffPreview, history_timestamp, stored_repositories,
+};
 use gitwave_core::application::use_cases::{list_repos, relink_repo, remove_repo, reorder_repos};
 use gitwave_core::application::{
     AppContext, create_workspace, delete_workspace, rename_workspace, set_active_repo,
@@ -12,8 +15,6 @@ use gitwave_core::domain::error_codes::git::HISTORY_CURSOR_EXPIRED;
 use gitwave_core::domain::history::{CommitDetails, CommitSummary};
 use gitwave_core::domain::history_graph::route;
 use gitwave_core::domain::workspace::{RepoRef, RepoStatus, Workspace};
-use gitwave_core::infrastructure::git::diff_preview::DiffPreview;
-use gitwave_core::infrastructure::persistence::WorkspaceRepository;
 use nsh_base::{
     SelectValue, Tree, TreeApi, TreeEntry, TreeItem, button, menu_item, menu_separator, theme, tree,
 };
@@ -31,7 +32,7 @@ use crate::{
     branches, catalog, changes,
     history_search::HistorySearch,
     history_view,
-    layout::{Divider, Layout, Ratios},
+    layout::{Divider, Layout},
     palette_actions::{self, Outcome},
     sync::{Action as SyncAction, Sync},
     ui::theme_class,
@@ -236,7 +237,7 @@ impl CommandPalette {
                 outcome => {
                     state.refresh_history();
                     changes.refresh(Some(repo), true);
-                    if let Some(notice) = outcome.notice() {
+                    if let Some(notice) = palette_actions::notice(outcome) {
                         state.status.set(notice.into());
                     }
                 }
@@ -853,16 +854,15 @@ impl Workbench {
         self.status.set(error.to_string().into());
     }
 
-    fn open_catalog(self) {
-        let profile = catalog::current_profile();
+    fn open_catalog(
+        self,
+        load: impl FnOnce() -> gitwave_core::domain::error::Result<crate::Catalog> + Send + 'static,
+    ) {
         crate::ui::spawn_for(self.owner, async move {
             let catalog = blocking(move || {
-                let (context, workspaces, active) = catalog::open_catalog(profile)?;
-                match gitwave_core::application::get_proxy_settings(&context) {
-                    Ok(proxy) => gitwave_core::infrastructure::proxy::apply_settings(&proxy),
-                    Err(error) => eprintln!("Open GitWave proxy settings: {error}"),
-                }
-                let layout = Ratios::load(&context);
+                let (context, workspaces, active) = load()?;
+                let layout =
+                    gitwave_core::application::desktop_preferences::load_layout_ratios(&context);
                 Ok::<_, gitwave_core::domain::error::AppError>((
                     context, workspaces, active, layout,
                 ))
@@ -1026,11 +1026,7 @@ impl Workbench {
                         reorder_repos(&context, workspace.clone(), order)?;
                     }
                 }
-                let store = context
-                    .workspaces
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                store.list_repos(&workspace)
+                stored_repositories(&context, &workspace)
             })
             .await;
             self.git_busy.set(false);
@@ -1811,7 +1807,12 @@ fn next_request(epoch: Signal<u64>) -> u64 {
     request
 }
 
-pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
+pub(crate) fn workbench(
+    close_request: Signal<u64>,
+    open_catalog: impl FnOnce() -> gitwave_core::domain::error::Result<crate::Catalog> + Send + 'static,
+    data_directory: Option<PathBuf>,
+    protected_export_paths: fn() -> Vec<PathBuf>,
+) -> impl IntoElement {
     let confirmations = crate::confirmation::Confirmations::new();
     let appearance = use_context::<crate::appearance::Preferences>()
         .expect("the workbench inherits appearance preferences");
@@ -1893,7 +1894,7 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
             changes.refresh(state.active_repository.get_untracked(), false);
         }
     });
-    state.open_catalog();
+    state.open_catalog(open_catalog);
     let working_copy = signal(None);
     effect(move || working_copy.set(changes.working_copy()));
     let sync = crate::sync::Sync::new(
@@ -1951,6 +1952,7 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
             state.context,
             state.creating_workspace,
             state.status,
+            protected_export_paths,
         ),
         hooks: crate::hooks::Hooks::new(state.active_repository, state.git_busy, state.status),
         lfs: crate::lfs::Lfs::new(state.active_repository, state.git_busy),
@@ -2143,7 +2145,7 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
                 .dialogs(move || changes.refresh(state.active_repository.get_untracked(), true)),
         )
         .child(menus.branch_actions.dialog(refresh))
-        .child(crate::about::dialog_content(menus.about, state.status))
+        .child(crate::about::dialog_content(menus.about, state.status, data_directory))
         .child(crate::quit_guard::guard(
             close_request,
             state.context,
@@ -3266,9 +3268,7 @@ fn inspector(
                 .child(text(move || state.details.with(|details| {
                     details.as_ref().map_or_else(String::new, |details| {
                         let sha = details.sha.get(..8).unwrap_or(&details.sha);
-                        let time = chrono::DateTime::from_timestamp(details.time, 0)
-                            .map(|time| time.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S").to_string())
-                            .unwrap_or_default();
+                        let time = history_timestamp(details.time).unwrap_or_default();
                         let author = if details.author_email.is_empty() {
                             details.author.clone()
                         } else {

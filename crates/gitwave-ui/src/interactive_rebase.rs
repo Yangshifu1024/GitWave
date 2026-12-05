@@ -1,15 +1,15 @@
 use std::sync::Arc;
 
 use gitwave_core::{
+    application::desktop_services::{
+        InteractiveRebaseAction as Action, InteractiveRebaseKind, InteractiveRebaseResult,
+        InteractiveRebaseTodo,
+    },
     application::{
         AppContext,
         branch_checkout::rebase::{InteractiveRebasePlan, prepare_interactive_rebase},
     },
     domain::workspace::RepoRef,
-    infrastructure::git::interactive_rebase::{
-        InteractiveRebaseAction as Action, InteractiveRebaseKind, InteractiveRebaseResult,
-        InteractiveRebaseTodo,
-    },
 };
 use nsh_base::{SelectItem, SelectValue};
 use nsh_core::{TouchEvent, TouchPhase, keymap::Keystroke, prelude::*};

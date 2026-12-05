@@ -1,4 +1,5 @@
-use git2::{Oid, Repository};
+use gitwave_git::backend::{Oid, Repository};
+use gitwave_git::git2_adapter::raw_git_error;
 
 use super::{
     changed, commit_signature, publish_candidate, selected_repo_path, AppContext, CandidateUpdate,
@@ -73,13 +74,15 @@ impl PausedRebasePlan {
             |repo| self.check_directory(repo),
             changed,
             |repo, staged| {
-                let paused = repo.find_commit(self.head.tip)?;
+                let paused = repo.find_commit(self.head.tip).map_err(raw_git_error)?;
                 let signature = commit_signature(repo)?;
                 let starting_tip = if paused.tree_id() == staged {
                     paused.id()
                 } else {
-                    let tree = repo.find_tree(staged)?;
-                    paused.amend(None, None, Some(&signature), None, None, Some(&tree))?
+                    let tree = repo.find_tree(staged).map_err(raw_git_error)?;
+                    paused
+                        .amend(None, None, Some(&signature), None, None, Some(&tree))
+                        .map_err(raw_git_error)?
                 };
                 let candidate = resume_replay(repo, starting_tip, &self.state.remaining)?;
                 let original = self.original_head()?;
@@ -195,7 +198,7 @@ impl PausedRebasePlan {
             .as_deref()
             .map(str::parse)
             .transpose()
-            .map_err(Into::into)
+            .map_err(raw_git_error)
     }
 
     fn open_checked(&self, ctx: &AppContext) -> Result<Repository> {
@@ -230,6 +233,9 @@ fn result(kind: InteractiveRebaseKind, tip: Oid) -> InteractiveRebaseResult {
 }
 
 fn commit_reflog(repo: &Repository, tip: Oid) -> Result<String> {
-    let commit = repo.find_commit(tip)?;
-    Ok(format!("commit: {}", commit.summary()?.unwrap_or("")))
+    let commit = repo.find_commit(tip).map_err(raw_git_error)?;
+    Ok(format!(
+        "commit: {}",
+        commit.summary().map_err(raw_git_error)?.unwrap_or("")
+    ))
 }

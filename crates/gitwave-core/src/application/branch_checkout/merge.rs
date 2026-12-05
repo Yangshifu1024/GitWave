@@ -9,6 +9,7 @@ use crate::{
         calculate_merge, merge_message, merge_preview_between, MergeKind, MergePreview, MergeResult,
     },
 };
+use gitwave_git::git2_adapter::raw_git_error;
 
 use super::{
     branch_target::BranchTarget,
@@ -98,7 +99,9 @@ impl MergePlan {
         let repo = target.open_checked(ctx, changed)?;
         // Match Git's no-op even when the working copy has uncommitted changes.
         if self.preview.up_to_date {
-            let (_, behind) = repo.graph_ahead_behind(target.head.tip, target.branch_commit)?;
+            let (_, behind) = repo
+                .graph_ahead_behind(target.head.tip, target.branch_commit)
+                .map_err(raw_git_error)?;
             self.verify(ctx)?;
             if behind != 0 {
                 return Err(changed());
@@ -140,7 +143,7 @@ impl MergePlan {
                         MergeKind::AlreadyUpToDate => return Err(changed()),
                     };
                     Some(RefUpdate {
-                        tip: result.new_head.parse()?,
+                        tip: result.new_head.parse().map_err(raw_git_error)?,
                         signature: commit_signature(repo)?,
                         reflog,
                         record_original_head: result.kind == MergeKind::ThreeWay

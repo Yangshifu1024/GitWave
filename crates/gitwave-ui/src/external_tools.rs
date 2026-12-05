@@ -1,15 +1,13 @@
 use std::path::Path;
 
+use gitwave_core::application::desktop_services::{
+    self as external_tools, DetectedTool, task_runtime, tool_preferences,
+};
 use gitwave_core::application::{
     AppContext,
     desktop_preferences::{EDITOR_KEY, TERMINAL_KEY},
 };
 use gitwave_core::domain::workspace::RepoRef;
-use gitwave_core::infrastructure::{
-    desktop_runtime,
-    external_tools::{self, DetectedTool},
-    persistence::AppSettingsRepository,
-};
 use nsh_core::prelude::*;
 
 use crate::ui;
@@ -109,17 +107,7 @@ impl ExternalTools {
             let Some(context) = context.get() else { return };
             ui::spawn_for(tools.owner, async move {
                 if let Ok(preferred) = blocking(move || {
-                    let store = context
-                        .app_settings
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    [Tool::Terminal, Tool::Editor].map(|tool| {
-                        store
-                            .get(tool.key())
-                            .ok()
-                            .flatten()
-                            .and_then(|json| serde_json::from_str(&json).ok())
-                    })
+                    tool_preferences(&context, [Tool::Terminal.key(), Tool::Editor.key()])
                 })
                 .await
                 {
@@ -342,7 +330,7 @@ impl ExternalTools {
         if self.busy.get_untracked() {
             return;
         }
-        let runtime = match desktop_runtime::runtime() {
+        let runtime = match task_runtime() {
             Ok(runtime) => runtime,
             Err(error) => {
                 self.notice.set(error.to_string().into());
@@ -363,14 +351,7 @@ impl ExternalTools {
                     self.preferred
                         .update(|preferred| preferred[tool.index()] = Some(id.clone()));
                     let value = serde_json::Value::from(id).to_string();
-                    let save = blocking(move || {
-                        context
-                            .app_settings
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner)
-                            .set(tool.key(), &value)
-                    })
-                    .await;
+                    let save = blocking(move || context.set_app_setting(tool.key(), &value)).await;
                     match save {
                         Ok(Ok(())) => {}
                         Ok(Err(error)) => self.notice.set(error.to_string().into()),

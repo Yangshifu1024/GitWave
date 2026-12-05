@@ -1,4 +1,6 @@
-use gitwave_core::infrastructure::external_tools;
+use std::path::PathBuf;
+
+use gitwave_core::application::desktop_services::{open_in_browser, open_in_file_manager};
 use nsh_core::{
     element::{app_info, asset},
     prelude::*,
@@ -7,9 +9,14 @@ use nsh_core::{
 
 use crate::{chrome, ui};
 
-pub(crate) fn dialog_content(open: Signal<bool>, notice: Signal<SharedString>) -> impl IntoElement {
+pub(crate) fn dialog_content(
+    open: Signal<bool>,
+    notice: Signal<SharedString>,
+    data_directory: Option<PathBuf>,
+) -> impl IntoElement {
     dynamic(move || {
         open.get().then(|| {
+            let data_directory = data_directory.clone();
             let version = app_info()
                 .and_then(|app| app.version)
                 .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned());
@@ -63,12 +70,12 @@ pub(crate) fn dialog_content(open: Signal<bool>, notice: Signal<SharedString>) -
                                                 .child(text(|| t!("about.appData")))
                                                 .disabled(opening)
                                                 .on_press(move || {
-                                                    let directory = crate::catalog::current_profile().directory();
+                                                    let directory = data_directory.clone();
                                                     open_link(opening, error, notice, move || {
                                                         let directory = directory.ok_or_else(|| {
                                                             "Could not locate GitWave application data".to_owned()
                                                         })?;
-                                                        external_tools::open_in_file_manager(&directory)
+                                                        open_in_file_manager(&directory)
                                                     });
                                                 }),
                                         )
@@ -78,7 +85,7 @@ pub(crate) fn dialog_content(open: Signal<bool>, notice: Signal<SharedString>) -
                                                 .disabled(opening)
                                                 .on_press(move || {
                                                     open_link(opening, error, notice, || {
-                                                        external_tools::open_in_browser(
+                                                        open_in_browser(
                                                             "https://github.com/Yangshifu1024/GitWave",
                                                         )
                                                     });

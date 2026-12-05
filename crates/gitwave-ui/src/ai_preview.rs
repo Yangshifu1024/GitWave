@@ -4,13 +4,13 @@ use gitwave_core::{
     application::{
         AppContext,
         desktop_preferences::REPLY_LANGUAGE_KEY,
+        desktop_services::{sanitize_ai_language, task_runtime},
         use_cases::{
             PaletteIntent, PrDescriptionOutcome,
             ai_preview::{self, AiReply, AiTask, Preview},
         },
     },
     domain::{error::Result, workspace::RepoRef},
-    infrastructure::{ai::sanitize_ai_language, desktop_runtime},
 };
 use nsh_core::{element::scroll, prelude::*, t};
 
@@ -142,7 +142,7 @@ impl AiPreview {
             self.close();
             return;
         }
-        let runtime = match desktop_runtime::runtime() {
+        let runtime = match task_runtime() {
             Ok(runtime) => runtime,
             Err(error) => {
                 self.stage.set(Some(Stage::Failed(error.to_string())));

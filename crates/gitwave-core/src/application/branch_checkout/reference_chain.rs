@@ -1,11 +1,12 @@
 //! Capture the full reference chain, including aliases that share a tip.
+use gitwave_git::git2_adapter::raw_git_error;
 use std::{
     fs,
     io::ErrorKind,
     path::{Component, Path},
 };
 
-use git2::{Oid, Repository};
+use gitwave_git::backend::{Oid, Repository};
 
 use super::{filesystem_error, AppError, Result};
 
@@ -29,7 +30,7 @@ impl ReferenceChain {
             require_git_file(repo.commondir(), &repo.commondir().join(start))?;
             vec![start.to_owned()]
         };
-        let mut reference = repo.find_reference(start)?;
+        let mut reference = repo.find_reference(start).map_err(raw_git_error)?;
         for _ in 0..=16 {
             let Some(target) = reference.symbolic_target_bytes() else {
                 return Ok(Self {
@@ -46,7 +47,7 @@ impl ReferenceChain {
             }
             require_git_file(repo.commondir(), &repo.commondir().join(name))?;
             branch_chain.push(name.to_owned());
-            reference = repo.find_reference(name)?;
+            reference = repo.find_reference(name).map_err(raw_git_error)?;
         }
         Err(changed())
     }

@@ -22,7 +22,8 @@ use crate::{
     },
     infrastructure::git::worktree_guard::ensure_clean,
 };
-use git2::{Oid, Repository};
+use gitwave_git::backend::{Oid, Repository};
+use gitwave_git::git2_adapter::raw_git_error;
 use pause::PausePublication;
 use std::collections::BTreeSet;
 
@@ -99,7 +100,7 @@ impl InteractiveRebasePlan {
                             let reflog = if *tip == self.upstream_commit {
                                 format!("reset: moving to {tip}")
                             } else {
-                                let commit = repo.find_commit(*tip)?;
+                                let commit = repo.find_commit(*tip).map_err(raw_git_error)?;
                                 format!("commit: {}", commit.summary().ok().flatten().unwrap_or(""))
                             };
                             Some(RefUpdate {
@@ -132,7 +133,7 @@ impl InteractiveRebasePlan {
                             self.head.tip,
                         )?;
                         let marker = PausePublication::prepare(repo, &contents)?;
-                        let commit = repo.find_commit(*tip)?;
+                        let commit = repo.find_commit(*tip).map_err(raw_git_error)?;
                         (
                             InteractiveRebaseResult {
                                 kind: InteractiveRebaseKind::PausedForEdit,
@@ -224,8 +225,13 @@ pub fn prepare_interactive_rebase(
     let head = ReferenceChain::read(&repo, "HEAD", changed)?;
     let upstream_reference = format!("refs/heads/{upstream_branch}");
     let upstream = ReferenceChain::read(&repo, &upstream_reference, changed)?;
-    let head_commit = repo.find_commit(head.tip)?.id();
-    let upstream_commit = repo.find_object(upstream.tip, None)?.peel_to_commit()?.id();
+    let head_commit = repo.find_commit(head.tip).map_err(raw_git_error)?.id();
+    let upstream_commit = repo
+        .find_object(upstream.tip, None)
+        .map_err(raw_git_error)?
+        .peel_to_commit()
+        .map_err(raw_git_error)?
+        .id();
     let shallow = repo.is_shallow();
     let todos = plan_between(&repo, head_commit, upstream_commit)?;
     let plan = InteractiveRebasePlan {

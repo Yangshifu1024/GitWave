@@ -789,34 +789,35 @@ dependencies = [
 name = "gitwave-core"
 version = "1.4.0"
 dependencies = [
- "anyhow",
- "cap-std",
  "chrono",
  "dirs",
- "git2",
  "gitwave-domain",
- "image",
+ "gitwave-git",
+ "gitwave-storage",
  "keyring",
- "libgit2-sys",
  "open",
- "percent-encoding",
  "regex",
  "reqwest",
- "resvg",
  "rusqlite",
  "rustix",
  "same-file",
  "serde",
  "serde_json",
- "system-configuration 0.8.0",
  "tempfile",
- "thiserror",
  "tokio",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
- "windows-registry 0.101.0",
- "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "gitwave-desktop"
+version = "1.4.0"
+dependencies = [
+ "gitwave-core",
+ "gitwave-storage",
+ "gitwave-ui",
+ "nsh-core",
 ]
 
 [[package]]
@@ -825,6 +826,48 @@ version = "1.4.0"
 dependencies = [
  "serde",
  "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "gitwave-git"
+version = "1.4.0"
+dependencies = [
+ "anyhow",
+ "cap-std",
+ "git2",
+ "gitwave-domain",
+ "image",
+ "keyring",
+ "libgit2-sys",
+ "percent-encoding",
+ "reqwest",
+ "resvg",
+ "rustix",
+ "same-file",
+ "serde",
+ "serde_json",
+ "system-configuration 0.8.0",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "windows-registry 0.101.0",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "gitwave-storage"
+version = "1.4.0"
+dependencies = [
+ "anyhow",
+ "dirs",
+ "gitwave-domain",
+ "rusqlite",
+ "same-file",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

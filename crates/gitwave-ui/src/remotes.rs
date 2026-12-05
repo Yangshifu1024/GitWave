@@ -1,9 +1,12 @@
 use gitwave_core::{
-    application::{AppContext, use_cases::selected_repo_path},
-    domain::workspace::{RepoRef, RepoStatus},
-    infrastructure::git::remote::{
-        RemoteInfo, add_remote, edit_remote, list_remote_details, remove_remote_checked,
+    application::{
+        AppContext,
+        desktop_services::{
+            RemoteInfo,
+            references::{RemoteEdit as Edit, edit_repository_remote, repository_remotes},
+        },
     },
+    domain::workspace::{RepoRef, RepoStatus},
 };
 use nsh_base::menu_item;
 use nsh_core::{prelude::*, t};
@@ -29,20 +32,6 @@ pub(crate) struct Remotes {
     push_url: Signal<String>,
     confirming: Signal<bool>,
     error: Signal<Option<SharedString>>,
-}
-
-enum Edit {
-    Add {
-        name: String,
-        url: String,
-    },
-    Update {
-        original: RemoteInfo,
-        name: String,
-        fetch_url: String,
-        push_url: Option<String>,
-    },
-    Remove(RemoteInfo),
 }
 
 impl Remotes {
@@ -235,11 +224,7 @@ impl Remotes {
         self.request.set(request);
         let check = target.clone();
         crate::ui::spawn_for(self.owner, async move {
-            let result = blocking(move || {
-                let path = selected_repo_path(&context, &check.workspace_id, &check.id)?;
-                list_remote_details(&context.open_repo(&path)?)
-            })
-            .await;
+            let result = blocking(move || repository_remotes(&context, &check)).await;
             if !self.is_current(&target) || self.request.get_untracked() != request {
                 return;
             }
@@ -434,21 +419,8 @@ impl Remotes {
         let workspace = target.workspace_id.clone();
         let id = target.id.clone();
         crate::ui::spawn_for(self.owner, async move {
-            let result = blocking(move || {
-                let path = selected_repo_path(&context, &workspace, &id)?;
-                let repo = context.open_repo(&path)?;
-                match edit {
-                    Edit::Add { name, url } => add_remote(&repo, &name, &url),
-                    Edit::Update {
-                        original,
-                        name,
-                        fetch_url,
-                        push_url,
-                    } => edit_remote(&repo, &original, &name, &fetch_url, push_url.as_deref()),
-                    Edit::Remove(original) => remove_remote_checked(&repo, &original),
-                }
-            })
-            .await;
+            let result =
+                blocking(move || edit_repository_remote(&context, &workspace, &id, edit)).await;
             self.busy.set(false);
             if !self.is_current(&target) {
                 return;

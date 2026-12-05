@@ -3,12 +3,13 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use std::collections::HashMap;
-
 use gitwave_core::{
     application::{
         AppContext,
         branch_delete::{HistoryRemoteDeletePlan, prepare_history_remote_delete},
+        desktop_services::{
+            ConfirmedPush, InlineAuth, PullOptions, PushRequest, references::SyncPlan as SyncDialog,
+        },
         fetch, pull, push, sync_ops,
     },
     domain::{
@@ -18,19 +19,13 @@ use gitwave_core::{
         working_copy::WorkingCopy,
         workspace::{RepoRef, RepoStatus},
     },
-    infrastructure::git::{
-        credentials::InlineAuth,
-        history::list_branches,
-        remote::{
-            ConfirmedPush, PullOptions, PushDestination, PushRequest, PushTag, list_remotes,
-            prepare_branch_push_destination, push_tip_tags,
-        },
-    },
 };
 use nsh_base::{SelectItem, SelectValue};
 use nsh_core::prelude::*;
 
 use crate::ui::checkbox;
+
+pub(crate) use gitwave_core::application::desktop_services::references::SyncAction as Action;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Sync {
@@ -55,44 +50,6 @@ struct RunningSync {
     action: Action,
     cancel: Arc<AtomicBool>,
     timed_out: bool,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Action {
-    Fetch,
-    Pull,
-    Push,
-    DeleteRemote,
-}
-
-impl Action {
-    fn key(self) -> &'static str {
-        match self {
-            Self::Fetch => "status.sync.fetch",
-            Self::Pull => "status.sync.pull",
-            Self::Push => "status.sync.push",
-            Self::DeleteRemote => "branches.deleteRemote.title",
-        }
-    }
-
-    fn label(self) -> String {
-        nsh_core::t!(self.key())
-    }
-}
-
-#[derive(Clone)]
-struct SyncDialog {
-    action: Action,
-    repo: RepoRef,
-    remotes: Vec<String>,
-    selected_remote: String,
-    upstream_remote: Option<String>,
-    upstream_branch: Option<String>,
-    remote_branches: Vec<String>,
-    branch: String,
-    tip: String,
-    tags: Vec<PushTag>,
-    destinations: HashMap<String, Result<PushDestination>>,
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -135,170 +92,83 @@ enum Request {
     },
 }
 
-impl SyncDialog {
-    fn load(
-        context: &AppContext,
-        selected: RepoRef,
-        action: Action,
-        source: Option<BranchInfo>,
-    ) -> Result<Option<Self>> {
-        let repo = context.open_repo(&selected.path)?;
-        let remotes = list_remotes(&repo)?;
-        if remotes.is_empty() {
-            return Ok(None);
-        }
-        let (branch, tip) = if let Some(source) = source {
-            (source.name, source.last_commit_sha)
-        } else {
-            let head = repo.head()?;
-            if !head.is_branch() {
-                return Err(AppError::protocol(
-                    "git.sync.branch_required",
-                    "Check out a local branch first.",
-                ));
-            }
-            (
-                head.shorthand()?.to_owned(),
-                head.peel_to_commit()?.id().to_string(),
-            )
+fn action_label(action: Action) -> String {
+    nsh_core::t!(match action {
+        Action::Fetch => "status.sync.fetch",
+        Action::Pull => "status.sync.pull",
+        Action::Push => "status.sync.push",
+        Action::DeleteRemote => "branches.deleteRemote.title",
+    })
+}
+
+fn pull_branches(plan: &SyncDialog, remote: &str) -> Vec<SelectItem> {
+    let prefix = format!("{remote}/");
+    let preferred = plan.default_pull_branch(remote);
+    let mut branches = vec![SelectItem::new(
+        preferred.clone(),
+        format!("{remote}/{preferred}"),
+    )];
+    for name in &plan.remote_branches {
+        let Some(branch) = name.strip_prefix(&prefix) else {
+            continue;
         };
-        let config = repo.config()?;
-        let upstream_remote = config.get_string(&format!("branch.{branch}.remote")).ok();
-        let upstream_branch = config
-            .get_string(&format!("branch.{branch}.merge"))
-            .ok()
-            .and_then(|name| name.strip_prefix("refs/heads/").map(str::to_owned));
-        let push_remote = (action == Action::Push)
-            .then(|| {
-                config
-                    .get_string(&format!("branch.{branch}.pushRemote"))
-                    .or_else(|_| config.get_string("remote.pushDefault"))
-                    .ok()
+        if branch != preferred
+            && !plan.remotes.iter().any(|candidate| {
+                candidate.len() > remote.len()
+                    && name
+                        .strip_prefix(candidate)
+                        .is_some_and(|suffix| suffix.starts_with('/'))
             })
-            .flatten();
-        let selected_remote = push_remote
-            .as_ref()
-            .or(upstream_remote.as_ref())
-            .filter(|name| remotes.contains(name))
-            .or_else(|| remotes.iter().find(|name| *name == "origin"))
-            .unwrap_or(&remotes[0])
-            .clone();
-        let remote_branches = if action == Action::Pull {
-            list_branches(&repo)?
-                .into_iter()
-                .filter(|branch| branch.kind == BranchKind::Remote)
-                .map(|branch| branch.name)
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let (tags, destinations) = if action == Action::Push {
-            let tags = push_tip_tags(&repo, &tip)?;
-            let destinations = remotes
-                .iter()
-                .map(|remote| {
-                    (
-                        remote.clone(),
-                        prepare_branch_push_destination(&repo, remote, &branch, &tip),
+        {
+            branches.push(SelectItem::new(branch.to_owned(), name.clone()));
+        }
+    }
+    branches
+}
+
+fn prepare_request(plan: &SyncDialog, options: SyncOptions) -> Result<Request> {
+    let remote = options.remote;
+    match plan.action {
+        Action::Pull => Ok(Request::Pull {
+            remote,
+            options: PullOptions {
+                branch: Some(options.pull_branch),
+                expected_destination: Some(plan.branch.clone()),
+                rebase: options.rebase,
+                stash: options.stash,
+            },
+        }),
+        Action::Push => {
+            let destination = plan
+                .destinations
+                .get(&remote)
+                .ok_or_else(|| {
+                    AppError::protocol(
+                        "git.sync.remote_required",
+                        "Set a remote for this branch before syncing.",
                     )
-                })
-                .collect();
-            (tags, destinations)
-        } else {
-            (Vec::new(), HashMap::new())
-        };
-        Ok(Some(Self {
-            action,
-            repo: selected,
-            remotes,
-            selected_remote,
-            upstream_remote,
-            upstream_branch,
-            remote_branches,
-            branch,
-            tip,
-            tags,
-            destinations,
-        }))
-    }
-
-    fn default_pull_branch(&self, remote: &str) -> String {
-        self.upstream_branch
-            .as_ref()
-            .filter(|_| self.upstream_remote.as_deref() == Some(remote))
-            .unwrap_or(&self.branch)
-            .clone()
-    }
-
-    fn pull_branches(&self, remote: &str) -> Vec<SelectItem> {
-        let prefix = format!("{remote}/");
-        let preferred = self.default_pull_branch(remote);
-        let mut branches = vec![SelectItem::new(
-            preferred.clone(),
-            format!("{remote}/{preferred}"),
-        )];
-        for name in &self.remote_branches {
-            let Some(branch) = name.strip_prefix(&prefix) else {
-                continue;
+                })?
+                .clone()?;
+            let tags = if options.tags {
+                plan.tags.clone()
+            } else {
+                Vec::new()
             };
-            if branch != preferred
-                && !self.remotes.iter().any(|candidate| {
-                    candidate.len() > remote.len()
-                        && name
-                            .strip_prefix(candidate)
-                            .is_some_and(|suffix| suffix.starts_with('/'))
-                })
-            {
-                branches.push(SelectItem::new(branch.to_owned(), name.clone()));
-            }
-        }
-        branches
-    }
-
-    fn prepare(&self, options: SyncOptions) -> Result<Request> {
-        let remote = options.remote;
-        match self.action {
-            Action::Pull => Ok(Request::Pull {
+            Ok(Request::Push {
                 remote,
-                options: PullOptions {
-                    branch: Some(options.pull_branch),
-                    expected_destination: Some(self.branch.clone()),
-                    rebase: options.rebase,
-                    stash: options.stash,
-                },
-            }),
-            Action::Push => {
-                let destination = self
-                    .destinations
-                    .get(&remote)
-                    .ok_or_else(|| {
-                        AppError::protocol(
-                            "git.sync.remote_required",
-                            "Set a remote for this branch before syncing.",
-                        )
-                    })?
-                    .clone()?;
-                let tags = if options.tags {
-                    self.tags.clone()
-                } else {
-                    Vec::new()
-                };
-                Ok(Request::Push {
-                    remote,
-                    options: Box::new(PushRequest {
-                        branch: Some(self.branch.clone()),
-                        tags: options.tags,
-                        force: options.force,
-                        confirmed: Some(ConfirmedPush {
-                            tip: self.tip.clone(),
-                            tags,
-                        }),
-                        destination: Some(destination),
+                options: Box::new(PushRequest {
+                    branch: Some(plan.branch.clone()),
+                    tags: options.tags,
+                    force: options.force,
+                    confirmed: Some(ConfirmedPush {
+                        tip: plan.tip.clone(),
+                        tags,
                     }),
-                })
-            }
-            Action::Fetch | Action::DeleteRemote => unreachable!(),
+                    destination: Some(destination),
+                }),
+            })
         }
+        Action::Fetch | Action::DeleteRemote => unreachable!(),
     }
 }
 
@@ -443,9 +313,9 @@ impl Sync {
                     .justify_center()
                     .disabled(move || !self.can_start(action))
                     .child(icon(symbol, 14.0).app_class("text-workbench-ink"))
-                    .child(when(move || !compact(), move || text(move || action.label())))
-                    .accessibility_label(move || Some(action.label().into()))
-                    .tooltip(tooltip_label(move || action.label()))
+                    .child(when(move || !compact(), move || text(move || action_label(action))))
+                    .accessibility_label(move || Some(action_label(action).into()))
+                    .tooltip(tooltip_label(move || action_label(action)))
                     .child(dynamic(move || {
                         self.count(action).filter(|count| *count > 0).map(|count| {
                             text(count.to_string())
@@ -489,8 +359,11 @@ impl Sync {
                             .indeterminate(true)
                             .accessibility_label(move || {
                                 Some(
-                                    nsh_core::t!("status.sync.running", operation = action.label())
-                                        .into(),
+                                    nsh_core::t!(
+                                        "status.sync.running",
+                                        operation = action_label(action)
+                                    )
+                                    .into(),
                                 )
                             })
                             .track_class("h-1 w-14 rounded-full bg-accent")
@@ -696,13 +569,13 @@ impl Sync {
             let answer = self
                 .confirmations
                 .alert()
-                .title(action.label())
+                .title(action_label(action))
                 .description(nsh_core::t!(
                     "branches.deleteRemote.description",
                     name = name
                 ))
                 .cancel("cancel", nsh_core::t!("common.cancel"))
-                .destructive("delete", action.label())
+                .destructive("delete", action_label(action))
                 .show()
                 .await;
             if self.is_current(&repo) && answer.is_ok_and(|answer| answer.action == Some("delete"))
@@ -792,7 +665,7 @@ impl Sync {
             )
             .items(move || {
                 self.draft
-                    .with(|draft| branches.pull_branches(&draft.remote))
+                    .with(|draft| pull_branches(&branches, &draft.remote))
             })
             .value(move || {
                 SelectValue::from(Some(
@@ -880,13 +753,13 @@ impl Sync {
             )
         };
         ui::dialog()
-            .label(move || action.label())
+            .label(move || action_label(action))
             .on_cancel(close)
             .child(ui::dialog_body_with_backdrop(
                 view()
                     .gap_3()
                     .p_4()
-                    .child(ui::dialog_heading(move || action.label(), close))
+                    .child(ui::dialog_heading(move || action_label(action), close))
                     .child(ui::dialog_description(move || {
                         if action == Action::Pull {
                             t!("commits.sync.pullDescription")
@@ -903,7 +776,7 @@ impl Sync {
                         ui::dialog_form_actions(
                             ui::dialog_cancel().w(relative(0.31)).on_press(close),
                             ui::dialog_primary()
-                                .child(text(move || action.label()))
+                                .child(text(move || action_label(action)))
                                 .on_press(move || self.start(on_change.clone())),
                         )
                         .mt_3(),
@@ -927,7 +800,7 @@ impl Sync {
         if self.busy.get_untracked() || !self.is_current(&repo) {
             return;
         }
-        let request = match settings.prepare(self.draft.get_untracked()) {
+        let request = match prepare_request(&settings, self.draft.get_untracked()) {
             Ok(request) => request,
             Err(error) => {
                 self.options_error.set(Some(error.to_string().into()));
@@ -941,7 +814,7 @@ impl Sync {
                 let answer = self
                     .confirmations
                     .alert()
-                    .title(action.label())
+                    .title(action_label(action))
                     .description(description)
                     .cancel("cancel", nsh_core::t!("common.cancel"))
                     .destructive("confirm", nsh_core::t!("commits.sync.forcePush"))
@@ -1127,7 +1000,7 @@ impl Sync {
         on_change: impl Fn() + 'static,
     ) {
         self.notice
-            .set(nsh_core::t!("status.sync.running", operation = action.label()).into());
+            .set(nsh_core::t!("status.sync.running", operation = action_label(action)).into());
         let flag = Arc::new(AtomicBool::new(false));
         self.running.set(Some(RunningSync {
             repo: repo.clone(),
@@ -1161,7 +1034,9 @@ impl Sync {
                         tags = skipped.join(", ")
                     )
                 }
-                Ok(Ok(_)) => nsh_core::t!("status.sync.completed", operation = action.label()),
+                Ok(Ok(_)) => {
+                    nsh_core::t!("status.sync.completed", operation = action_label(action))
+                }
                 Ok(Err(error)) => {
                     if !flag.load(Ordering::Acquire)
                         && let Some(mut request) = retry
@@ -1199,7 +1074,7 @@ impl Sync {
                 self.notice.set(
                     format!(
                         "{} Waiting for Git to stop.",
-                        sync_ops::timeout_error(&action.label())
+                        sync_ops::timeout_error(&action_label(action))
                     )
                     .into(),
                 );

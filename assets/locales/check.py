@@ -7,8 +7,9 @@ from pathlib import Path
 
 
 LOCALES = Path(__file__).resolve().parent
-CORE_ERRORS = LOCALES.parents[1] / "crates/gitwave-core/src/domain/error_codes"
-NATIVE_UI = LOCALES.parents[1] / "crates/gitwave-ui/src"
+CRATES = LOCALES.parents[1] / "crates"
+DOMAIN_ERRORS = CRATES / "gitwave-domain/src/error_codes"
+NATIVE_SOURCES = (CRATES / "gitwave-desktop/src", CRATES / "gitwave-ui/src")
 
 
 def leaves(value, prefix=""):
@@ -46,7 +47,7 @@ def check():
 
     declared = {
         code
-        for path in CORE_ERRORS.glob("*.rs")
+        for path in DOMAIN_ERRORS.glob("*.rs")
         for code in re.findall(r'pub const [A-Z0-9_]+: &str = "([^"]+)";',
                                path.read_text(encoding="utf-8"))
     }
@@ -57,12 +58,13 @@ def check():
         for code, _ in leaves(catalog["errors"])
     }
     if not declared or declared != translated:
-        raise ValueError(f"Core error catalog differs from translations: {declared ^ translated}")
+        raise ValueError(f"Domain error catalog differs from translations: {declared ^ translated}")
 
     messages = {key for catalog in english.values() for key, _ in leaves(catalog)}
     missing = {
         (path.name, key)
-        for path in NATIVE_UI.rglob("*.rs")
+        for source in NATIVE_SOURCES
+        for path in source.rglob("*.rs")
         for key in re.findall(r'\bt!\(\s*"([^"]+)"', path.read_text(encoding="utf-8"))
         if key not in messages
     }

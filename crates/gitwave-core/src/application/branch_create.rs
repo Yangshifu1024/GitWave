@@ -1,5 +1,6 @@
 //! Create a local branch from the commit shown when the menu action was chosen.
-use git2::Oid;
+use gitwave_git::backend::Oid;
+use gitwave_git::git2_adapter::raw_git_error;
 
 use super::use_cases::{selected_repo_path, workspace_sync_lock, AppContext};
 use crate::{
@@ -26,7 +27,10 @@ pub fn prepare_create(
 ) -> Result<CreatePlan> {
     let path = selected_repo_path(ctx, workspace, repo_id)?;
     let repo = ctx.open_repo(&path)?;
-    let tip = repo.find_commit(Oid::from_str(tip)?)?.id();
+    let tip = repo
+        .find_commit(Oid::from_str(tip).map_err(raw_git_error)?)
+        .map_err(raw_git_error)?
+        .id();
     Ok(CreatePlan {
         workspace: workspace.to_owned(),
         repo_id: repo_id.to_owned(),

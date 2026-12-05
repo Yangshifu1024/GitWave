@@ -1,17 +1,8 @@
-use std::path::Path;
-
+use gitwave_core::application::desktop_services::{LfsEdit as Action, edit_lfs};
 use gitwave_core::domain::{lfs::LfsStatus, workspace::RepoRef};
-use gitwave_core::infrastructure::git::{git2_adapter::open_local, lfs};
 use nsh_core::prelude::*;
 
 use crate::{chrome, ui};
-
-enum Action {
-    Load,
-    Install,
-    Track(String),
-    Untrack(String),
-}
 
 #[derive(Clone, Copy)]
 pub(crate) struct Lfs {
@@ -240,7 +231,7 @@ impl Lfs {
         self.error.set(None);
         self.busy.set(true);
         ui::spawn_for(self.owner, async move {
-            let result = blocking(move || make_change(&target, action)).await;
+            let result = blocking(move || edit_lfs(&target, action)).await;
             self.busy.set(false);
             if self.request.get_untracked() != request {
                 return;
@@ -260,21 +251,4 @@ impl Lfs {
             }
         });
     }
-}
-
-fn make_change(target: &RepoRef, action: Action) -> gitwave_core::domain::error::Result<LfsStatus> {
-    let repo = open_local(Path::new(&target.path))?;
-    match action {
-        Action::Load => {}
-        Action::Install => {
-            lfs::lfs_install(&repo)?;
-        }
-        Action::Track(pattern) => lfs::track_pattern(&repo, &pattern)?,
-        Action::Untrack(pattern) => lfs::untrack_pattern(&repo, &pattern)?,
-    }
-    Ok(LfsStatus {
-        available: lfs::lfs_available(),
-        installed: lfs::lfs_installed(&repo)?,
-        patterns: lfs::list_tracked_patterns(&repo)?,
-    })
 }

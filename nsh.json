@@ -11,7 +11,7 @@
     "android": "assets/icons/app-icon.png",
     "web": "assets/icons/app-icon.png"
   },
-  "rust": "crates/gitwave-ui",
+  "rust": "crates/gitwave-desktop",
   "root": "App",
   "window": {
     "defaultSize": { "width": 1200, "height": 800 },

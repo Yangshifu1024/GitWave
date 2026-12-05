@@ -1,12 +1,13 @@
 //! Rename a prepared local branch, preserving a recovery reference until the
 //! reference move and the staged branch configuration have both completed.
+use gitwave_git::git2_adapter::raw_git_error;
 use std::{
     collections::{BTreeMap, HashMap},
     fs, io,
     path::{Path, PathBuf},
 };
 
-use git2::{Branch, ConfigLevel, ErrorCode, Oid, Repository, Transaction};
+use gitwave_git::backend::{Branch, ConfigLevel, ErrorCode, Oid, Repository, Transaction};
 
 mod reflog;
 use reflog::{absent_path, SavedLog};
@@ -46,7 +47,7 @@ pub fn prepare_rename(
 ) -> Result<RenamePlan> {
     let path = selected_repo_path(ctx, workspace, repo_id)?;
     let repo = ctx.open_repo(&path)?;
-    if !Branch::name_is_valid(name)? {
+    if !Branch::name_is_valid(name).map_err(raw_git_error)? {
         return Err(invalid_name(name));
     }
     let reference = format!("refs/heads/{name}");
@@ -68,35 +69,39 @@ pub fn rename_prepared(ctx: &AppContext, plan: &RenamePlan, name: &str) -> Resul
     if selected_repo_path(ctx, &plan.workspace, &plan.repo_id)? != plan.path {
         return Err(changed());
     }
-    if !Branch::name_is_valid(name)? {
+    if !Branch::name_is_valid(name).map_err(raw_git_error)? {
         return Err(invalid_name(name));
     }
     let selected = ctx.open_repo(&plan.path)?;
-    let main = Repository::open(selected.commondir())?;
+    let main = Repository::open(selected.commondir()).map_err(raw_git_error)?;
     let source = format!("refs/heads/{}", plan.name);
     let dest = format!("refs/heads/{name}");
     let mut worktree_locks = HashMap::new();
     if !main.is_bare() {
         lock_file(main.path(), "index", &mut worktree_locks)?;
     }
-    let mut head = main.transaction()?;
-    head.lock_ref("HEAD")?;
-    let mut original = main.transaction()?;
-    original.lock_ref(&source)?;
+    let mut head = main.transaction().map_err(raw_git_error)?;
+    head.lock_ref("HEAD").map_err(raw_git_error)?;
+    let mut original = main.transaction().map_err(raw_git_error)?;
+    original.lock_ref(&source).map_err(raw_git_error)?;
     if direct_target(&main, &source)? != Some(plan.tip) {
         return Err(changed());
     }
     require_available(&main, &dest)?;
     lock_linked_worktrees(&main, &mut worktree_locks)?;
     check_linked_worktrees(&main, &source, &plan.name)?;
-    let current = main.find_reference("HEAD")?.symbolic_target_bytes() == Some(source.as_bytes());
+    let current = main
+        .find_reference("HEAD")
+        .map_err(raw_git_error)?
+        .symbolic_target_bytes()
+        == Some(source.as_bytes());
     let moves_namespace = contains_branch(&source, &dest) || contains_branch(&dest, &source);
     let mut destination = None;
     if moves_namespace {
         probe_namespace_target(&main, &source, &dest)?;
     } else {
-        let mut target = main.transaction()?;
-        target.lock_ref(&dest)?;
+        let mut target = main.transaction().map_err(raw_git_error)?;
+        target.lock_ref(&dest).map_err(raw_git_error)?;
         require_available(&main, &dest)?;
         destination = Some(target);
     }
@@ -105,7 +110,11 @@ pub fn rename_prepared(ctx: &AppContext, plan: &RenamePlan, name: &str) -> Resul
     let config_path = lock_file(main.commondir(), "config", &mut locks)?;
     let mut aliases = [false; 2];
     for (repo, aliased) in [&selected, &main].into_iter().zip(&mut aliases) {
-        *aliased = repo.config()?.open_level(ConfigLevel::Worktree).is_ok()
+        *aliased = repo
+            .config()
+            .map_err(raw_git_error)?
+            .open_level(ConfigLevel::Worktree)
+            .is_ok()
             && lock_file(repo.path(), "config.worktree", &mut locks)? == config_path;
     }
     let config = stage_config(
@@ -148,7 +157,9 @@ pub fn rename_prepared(ctx: &AppContext, plan: &RenamePlan, name: &str) -> Resul
             .expect("temporary name")
             .to_string_lossy()
     );
-    let mut preserved = main.reference(&recovery, plan.tip, false, "branch rename recovery")?;
+    let mut preserved = main
+        .reference(&recovery, plan.tip, false, "branch rename recovery")
+        .map_err(raw_git_error)?;
 
     let mut progress = MoveProgress::default();
     let result = (|| -> Result<()> {
@@ -189,15 +200,15 @@ fn contains_branch(parent: &str, child: &str) -> bool {
 fn require_available(repo: &Repository, name: &str) -> Result<()> {
     match repo.find_reference(name) {
         Ok(_) => Err(git_error(
-            git2::Error::new(
+            gitwave_git::backend::Error::new(
                 ErrorCode::Exists,
-                git2::ErrorClass::Reference,
+                gitwave_git::backend::ErrorClass::Reference,
                 format!("failed to write reference '{name}': a reference with that name already exists."),
             )
             .to_string(),
         )),
         Err(error) if error.code() == ErrorCode::NotFound => Ok(()),
-        Err(error) => Err(error.into()),
+        Err(error) => Err(raw_git_error(error)),
     }
 }
 
@@ -226,7 +237,7 @@ fn lock_linked_worktrees(
     locks: &mut HashMap<PathBuf, GitFileLock>,
 ) -> Result<()> {
     let linked = repo.commondir().join("worktrees");
-    for name in repo.worktrees()?.iter().flatten() {
+    for name in repo.worktrees().map_err(raw_git_error)?.iter().flatten() {
         let path = linked.join(name);
         // Git can write the index and worktree before requesting HEAD.
         lock_file(&path, "index", locks)?;
@@ -237,7 +248,7 @@ fn lock_linked_worktrees(
 
 fn check_linked_worktrees(repo: &Repository, reference: &str, name: &str) -> Result<()> {
     let linked = repo.commondir().join("worktrees");
-    for worktree in repo.worktrees()?.iter().flatten() {
+    for worktree in repo.worktrees().map_err(raw_git_error)?.iter().flatten() {
         let head = match fs::read(linked.join(worktree).join("HEAD")) {
             Ok(head) => head,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
@@ -264,11 +275,11 @@ fn stage_config(
     let new = format!("branch.{new}");
     let mut values = BTreeMap::<String, Vec<String>>::new();
     for (index, (repo, aliased)) in configs.into_iter().enumerate() {
-        let config = repo.config()?;
-        let mut entries = config.entries(None)?;
+        let config = repo.config().map_err(raw_git_error)?;
+        let mut entries = config.entries(None).map_err(raw_git_error)?;
         while let Some(result) = entries.next() {
-            let entry = result?;
-            let key = entry.name()?;
+            let entry = result.map_err(raw_git_error)?;
+            let key = entry.name().map_err(raw_git_error)?;
             let Some((section, field)) = key.rsplit_once('.') else {
                 continue;
             };
@@ -286,7 +297,7 @@ fn stage_config(
             }
             if index == 1 && section == old {
                 let value = if entry.has_value() {
-                    entry.value()?.to_owned()
+                    entry.value().map_err(raw_git_error)?.to_owned()
                 } else {
                     "true".into()
                 };
@@ -303,13 +314,17 @@ fn stage_config(
         .map_err(filesystem_error)?
         .into_temp_path();
     fs::copy(path, &temp).map_err(filesystem_error)?;
-    let mut config = git2::Config::open(&temp)?;
+    let mut config = gitwave_git::backend::Config::open(&temp).map_err(raw_git_error)?;
     for (field, entries) in values {
         for value in entries {
             // The expression cannot match an existing value, so Git appends.
-            config.set_multivar(&format!("{new}.{field}"), "a^", &value)?;
+            config
+                .set_multivar(&format!("{new}.{field}"), "a^", &value)
+                .map_err(raw_git_error)?;
         }
-        config.remove_multivar(&format!("{old}.{field}"), ".*")?;
+        config
+            .remove_multivar(&format!("{old}.{field}"), ".*")
+            .map_err(raw_git_error)?;
     }
     Ok(Some(temp))
 }
@@ -349,8 +364,8 @@ impl<'repo> RenameBackup<'repo> {
             Some(dest) => (dest, Some(original)),
             None => {
                 self.remove_source(original, progress)?;
-                let mut dest = self.repo.transaction()?;
-                dest.lock_ref(self.dest)?;
+                let mut dest = self.repo.transaction().map_err(raw_git_error)?;
+                dest.lock_ref(self.dest).map_err(raw_git_error)?;
                 require_available(self.repo, self.dest)?;
                 (dest, None)
             }
@@ -360,14 +375,15 @@ impl<'repo> RenameBackup<'repo> {
             progress.dest_log_written = self.dest_log.fingerprint()?;
         }
         let signature = commit_signature(self.repo)?;
-        dest.set_target(self.dest, self.tip, Some(&signature), self.message)?;
+        dest.set_target(self.dest, self.tip, Some(&signature), self.message)
+            .map_err(raw_git_error)?;
         let outcome = dest.commit();
         if outcome.is_ok() {
             progress.dest_written = true;
         }
-        outcome?;
-        let mut destination = self.repo.transaction()?;
-        destination.lock_ref(self.dest)?;
+        outcome.map_err(raw_git_error)?;
+        let mut destination = self.repo.transaction().map_err(raw_git_error)?;
+        destination.lock_ref(self.dest).map_err(raw_git_error)?;
         if !self.owns_destination()? {
             return Err(changed());
         }
@@ -375,13 +391,18 @@ impl<'repo> RenameBackup<'repo> {
             self.remove_source(original, progress)?;
         }
         let head = if self.current {
-            head.set_symbolic_target("HEAD", self.dest, Some(&signature), self.message)?;
+            head.set_symbolic_target("HEAD", self.dest, Some(&signature), self.message)
+                .map_err(raw_git_error)?;
             let outcome = head.commit();
             progress.head_written = outcome.is_ok() || self.has_move_message("HEAD");
-            outcome?;
-            let mut guard = self.repo.transaction()?;
-            guard.lock_ref("HEAD")?;
-            if self.repo.find_reference("HEAD")?.symbolic_target_bytes()
+            outcome.map_err(raw_git_error)?;
+            let mut guard = self.repo.transaction().map_err(raw_git_error)?;
+            guard.lock_ref("HEAD").map_err(raw_git_error)?;
+            if self
+                .repo
+                .find_reference("HEAD")
+                .map_err(raw_git_error)?
+                .symbolic_target_bytes()
                 != Some(self.dest.as_bytes())
                 || (!self.has_move_message("HEAD")
                     && self.head_log.as_ref().is_some_and(|log| log.copy.is_some()))
@@ -418,9 +439,9 @@ impl<'repo> RenameBackup<'repo> {
         }
         drop(log);
         self.source_log.prune_empty_parents()?;
-        original.remove(self.source)?;
+        original.remove(self.source).map_err(raw_git_error)?;
         progress.source_removed = true;
-        original.commit()?;
+        original.commit().map_err(raw_git_error)?;
         Ok(())
     }
 
@@ -448,9 +469,9 @@ impl<'repo> RenameBackup<'repo> {
         {
             return Ok(());
         }
-        let mut head = self.repo.transaction()?;
-        head.lock_ref("HEAD")?;
-        let current = self.repo.find_reference("HEAD")?;
+        let mut head = self.repo.transaction().map_err(raw_git_error)?;
+        head.lock_ref("HEAD").map_err(raw_git_error)?;
+        let current = self.repo.find_reference("HEAD").map_err(raw_git_error)?;
         let current = current.symbolic_target_bytes();
         let on_destination = current == Some(self.dest.as_bytes());
         let on_source = current == Some(self.source.as_bytes());
@@ -483,9 +504,11 @@ impl<'repo> RenameBackup<'repo> {
                     self.source,
                     Some(&commit_signature(self.repo)?),
                     "branch rename rollback",
-                )?;
-                head.set_reflog("HEAD", self.repo.reflog("HEAD")?)?;
-                head.commit()?;
+                )
+                .map_err(raw_git_error)?;
+                head.set_reflog("HEAD", self.repo.reflog("HEAD").map_err(raw_git_error)?)
+                    .map_err(raw_git_error)?;
+                head.commit().map_err(raw_git_error)?;
             }
         }
         if !shares_namespace {
@@ -498,8 +521,8 @@ impl<'repo> RenameBackup<'repo> {
         if !progress.source_removed && !progress.source_log_removed {
             return Ok(());
         }
-        let mut original = self.repo.transaction()?;
-        original.lock_ref(self.source)?;
+        let mut original = self.repo.transaction().map_err(raw_git_error)?;
+        original.lock_ref(self.source).map_err(raw_git_error)?;
         match direct_target(self.repo, self.source)? {
             Some(tip) if tip == self.tip => {
                 if progress.source_log_removed && self.source_log.fingerprint()?.is_none() {
@@ -519,15 +542,19 @@ impl<'repo> RenameBackup<'repo> {
             return Err(changed());
         }
         self.source_log.restore()?;
-        original.set_target(
-            self.source,
-            self.tip,
-            Some(&commit_signature(self.repo)?),
-            "branch rename rollback",
-        )?;
-        let log = self.repo.reflog(self.source)?;
-        original.set_reflog(self.source, log)?;
-        original.commit()?;
+        original
+            .set_target(
+                self.source,
+                self.tip,
+                Some(&commit_signature(self.repo)?),
+                "branch rename rollback",
+            )
+            .map_err(raw_git_error)?;
+        let log = self.repo.reflog(self.source).map_err(raw_git_error)?;
+        original
+            .set_reflog(self.source, log)
+            .map_err(raw_git_error)?;
+        original.commit().map_err(raw_git_error)?;
         Ok(())
     }
 
@@ -535,8 +562,8 @@ impl<'repo> RenameBackup<'repo> {
         if !progress.dest_written && progress.dest_log_written.is_none() {
             return Ok(());
         }
-        let mut target = self.repo.transaction()?;
-        target.lock_ref(self.dest)?;
+        let mut target = self.repo.transaction().map_err(raw_git_error)?;
+        target.lock_ref(self.dest).map_err(raw_git_error)?;
         if direct_target(self.repo, self.dest)?.is_none() {
             if self.dest_log.fingerprint()? == progress.dest_log_written
                 || self.has_move_message(self.dest)
@@ -551,8 +578,8 @@ impl<'repo> RenameBackup<'repo> {
         }
         check_linked_worktrees(self.repo, self.dest, self.dest)?;
         self.dest_log.restore()?;
-        target.remove(self.dest)?;
-        target.commit()?;
+        target.remove(self.dest).map_err(raw_git_error)?;
+        target.commit().map_err(raw_git_error)?;
         self.dest_log.prune_empty_parents()?;
         Ok(())
     }
@@ -562,7 +589,7 @@ fn direct_target(repo: &Repository, reference: &str) -> Result<Option<Oid>> {
     match repo.find_reference(reference) {
         Ok(reference) => reference.target().map(Some).ok_or_else(changed),
         Err(error) if error.code() == ErrorCode::NotFound => Ok(None),
-        Err(error) => Err(error.into()),
+        Err(error) => Err(raw_git_error(error)),
     }
 }
 

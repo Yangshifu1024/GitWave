@@ -7,16 +7,14 @@ use std::{
 };
 
 use gitwave_core::{
+    application::desktop_services::{
+        CancelFlag, CloneProgress, CredentialStorageOutcome, InlineAuth, PreparedCloneDestination,
+    },
     application::{
         AppContext, sync_ops,
         use_cases::{clone_repo_staged, init_repo, prepare_staged_clone_destination},
     },
     domain::{error::AppError, error_codes::git::SYNC_CANCELLED, workspace::RepoRef},
-    infrastructure::git::{
-        credentials::{CredentialStorageOutcome, InlineAuth},
-        remote::CancelFlag,
-        repo_adapter::{CloneProgress, PreparedCloneDestination},
-    },
 };
 use nsh_core::{file_dialog::OpenDialog, prelude::*};
 

@@ -1,79 +1,21 @@
-//! Open desktop profiles and load the workbench's workspace and repository catalog.
+//! Load the workbench's workspace and repository catalog.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+
+use gitwave_storage::profile::ACTIVE_WORKSPACE;
 
 use super::{
     create_workspace, get_workspace, list_workspaces, use_cases::add_local_repos, AppContext,
 };
 use crate::domain::branch::BranchInfo;
-use crate::domain::error::{AppError, Result};
-use crate::domain::error_codes::infra;
+use crate::domain::error::Result;
 use crate::domain::history::{CommitDetails, CommitPage};
 use crate::domain::workspace::{AddRepoFailure, AddReposSummary, Workspace};
 use crate::infrastructure::git::{diff_preview, git2_adapter, history, tag};
-use crate::infrastructure::persistence::{
-    desktop_files::prepare_private_database, sqlite, SqliteAppSettingsRepo, SqliteWorkspaceRepo,
-};
-
-mod legacy_preferences;
 
 const PAGE_SIZE: u32 = 200;
-const ACTIVE_WORKSPACE: &str = "nsh.active_workspace";
 
-#[derive(Clone, Copy)]
-pub enum Profile {
-    Stable,
-    Preview,
-}
-
-impl Profile {
-    pub fn directory(self) -> Option<PathBuf> {
-        match self {
-            Self::Stable => Some(dirs::data_dir()?.join("GitWave")),
-            Self::Preview => Some(dirs::data_local_dir()?.join("GitWave-NSH-Preview")),
-        }
-    }
-}
-
-pub fn open_catalog(profile: Profile) -> Result<(AppContext, Vec<Workspace>, Option<String>)> {
-    let directory = profile.directory().ok_or_else(|| {
-        AppError::permission(
-            infra::DATA_DIR_RESOLVE,
-            "Could not locate the GitWave data directory",
-        )
-    })?;
-    let database = directory.join("state.db");
-    let sibling = match profile {
-        Profile::Stable => Profile::Preview,
-        Profile::Preview => Profile::Stable,
-    }
-    .directory();
-    let profiles = workspace_export_files();
-    let other_files = profiles
-        .iter()
-        .filter(|path| **path != database)
-        .map(PathBuf::as_path)
-        .collect::<Vec<_>>();
-    prepare_private_database(&database, sibling.as_deref(), &other_files).map_err(|error| {
-        AppError::permission(
-            infra::DATA_DIR_CREATE,
-            format!("Create {}: {error}", directory.display()),
-        )
-    })?;
-    let repositories = SqliteWorkspaceRepo::new(sqlite::open_at(&database)?);
-    let settings = SqliteAppSettingsRepo::open_at(&database)?;
-    if let Err(error) = legacy_preferences::seed(&settings, &repositories, ACTIVE_WORKSPACE) {
-        eprintln!("Import GPUI profile preferences: {error}");
-    }
-    let context = AppContext::new(
-        Arc::new(Mutex::new(repositories)),
-        Arc::new(Mutex::new(settings)),
-    );
-    let context = match profile {
-        Profile::Stable => context,
-        Profile::Preview => context.with_preview_ai_keys(),
-    };
+pub fn load_catalog(context: AppContext) -> Result<(AppContext, Vec<Workspace>, Option<String>)> {
     let workspaces = catalog_workspaces(&context)?;
     let active = context
         .app_setting(ACTIVE_WORKSPACE)?
@@ -81,19 +23,6 @@ pub fn open_catalog(profile: Profile) -> Result<(AppContext, Vec<Workspace>, Opt
         .filter(|id| workspaces.iter().any(|workspace| &workspace.id == id));
     super::ai_settings::seed_global_settings(&context, &workspaces, active.as_deref())?;
     Ok((context, workspaces, active))
-}
-
-/// Files that workspace exports must never overwrite, including legacy profiles.
-pub fn workspace_export_files() -> Vec<PathBuf> {
-    [Profile::Stable, Profile::Preview]
-        .into_iter()
-        .filter_map(Profile::directory)
-        .map(|directory| directory.join("state.db"))
-        .chain(
-            dirs::data_local_dir().map(|directory| directory.join("GitWave-GPUI-Preview/state.db")),
-        )
-        .chain(legacy_preferences::paths())
-        .collect()
 }
 
 pub fn save_active_workspace(context: &AppContext, id: Option<&str>) -> Result<()> {

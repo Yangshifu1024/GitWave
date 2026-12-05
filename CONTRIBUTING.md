@@ -60,7 +60,14 @@ The repository's `.cargo/config.toml` keeps four generations and applies a 12 Gi
 
 ## Engineering conventions
 
-The Rust workspace keeps the desktop UI in [`gitwave-ui`](crates/gitwave-ui), shared domain models in [`gitwave-domain`](crates/gitwave-domain), and application use cases and system adapters in [`gitwave-core`](crates/gitwave-core). Stable codes on structured errors let the UI look up localized messages in the [translation catalog](assets/locales).
+- [`gitwave-domain`](crates/gitwave-domain) defines shared models and structured errors.
+- [`gitwave-core`](crates/gitwave-core) coordinates application use cases and exposes them to the UI.
+- [`gitwave-git`](crates/gitwave-git) implements Git operations, credentials and transport.
+- [`gitwave-storage`](crates/gitwave-storage) owns the SQLite catalog, migrations and profile storage.
+- [`gitwave-ui`](crates/gitwave-ui) renders the workbench and keeps view state.
+- [`gitwave-desktop`](crates/gitwave-desktop) registers the NSH app, opens the selected profile and assembles its services.
+
+Stable codes on structured errors let the UI look up localized messages in the [translation catalog](assets/locales).
 
 ## Questions?
 

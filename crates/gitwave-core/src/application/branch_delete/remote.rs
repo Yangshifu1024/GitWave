@@ -1,6 +1,7 @@
 //! Delete confirmed remote-tracking branch counterparts.
 mod network;
 
+use gitwave_git::git2_adapter::raw_git_error;
 use network::HistoryNetworkDeletePlan;
 
 use std::{
@@ -10,7 +11,7 @@ use std::{
     sync::atomic::Ordering,
 };
 
-use git2::{Config, Direction, ErrorCode, Oid, Remote, Repository};
+use gitwave_git::backend::{Config, Direction, ErrorCode, Oid, Remote, Repository};
 use same_file::Handle;
 
 use super::{
@@ -89,8 +90,8 @@ pub fn prepare_file_remote_deletions(
     let branch = local.local_name();
     let reference = format!("refs/heads/{branch}");
     let mut counterparts = Vec::new();
-    let config = repo.config()?;
-    for name in repo.remotes()?.iter().flatten() {
+    let config = repo.config().map_err(raw_git_error)?;
+    for name in repo.remotes().map_err(raw_git_error)?.iter().flatten() {
         let tracking = format!("refs/remotes/{name}/{branch}");
         let Some(BranchTarget::Direct(tip)) = read_target(&repo, &tracking)? else {
             continue;
@@ -102,9 +103,15 @@ pub fn prepare_file_remote_deletions(
     }
     let mut matching = 0;
     let mut complete = true;
-    for branch in repo.branches(Some(git2::BranchType::Remote))? {
-        let (branch, _) = branch?;
-        let Some(name) = utf8_branch_name(&branch)?.filter(|name| !is_remote_head(name)) else {
+    for branch in repo
+        .branches(Some(gitwave_git::backend::BranchType::Remote))
+        .map_err(raw_git_error)?
+    {
+        let (branch, _) = branch.map_err(raw_git_error)?;
+        let Some(name) = utf8_branch_name(&branch)
+            .map_err(raw_git_error)?
+            .filter(|name| !is_remote_head(name))
+        else {
             continue;
         };
         let Some(remote) = counterpart_remote(&repo, branch.get(), name, local.local_name()) else {
@@ -163,11 +170,16 @@ pub fn prepare_branch_remote_deletions(
         counterparts: Vec::new(),
         complete: true,
     };
-    let configured = repo.remotes()?;
+    let configured = repo.remotes().map_err(raw_git_error)?;
     let mut names = HashSet::new();
-    for branch in repo.branches(Some(git2::BranchType::Remote))? {
-        let (branch, _) = branch?;
-        let Some(displayed) = utf8_branch_name(&branch)?.filter(|name| !is_remote_head(name))
+    for branch in repo
+        .branches(Some(gitwave_git::backend::BranchType::Remote))
+        .map_err(raw_git_error)?
+    {
+        let (branch, _) = branch.map_err(raw_git_error)?;
+        let Some(displayed) = utf8_branch_name(&branch)
+            .map_err(raw_git_error)?
+            .filter(|name| !is_remote_head(name))
         else {
             continue;
         };
@@ -249,7 +261,7 @@ fn prepare_remote_delete(
     path: &str,
     selected: HistoryRemoteRef,
 ) -> Result<HistoryRemoteDeletePlan> {
-    let remote = repo.find_remote(&selected.remote)?;
+    let remote = repo.find_remote(&selected.remote).map_err(raw_git_error)?;
     let push_url = effective_push_url(&remote, &selected.remote)?;
     if network::is_network_url(&push_url) {
         let plan = HistoryNetworkDeletePlan::prepare(
@@ -258,7 +270,7 @@ fn prepare_remote_delete(
             repo_id,
             path.to_owned(),
             selected,
-            remote.url()?.to_owned(),
+            remote.url().map_err(raw_git_error)?.to_owned(),
             push_url,
         )?;
         return Ok(HistoryRemoteDeletePlan(HistoryRemoteTransport::Network(
@@ -273,9 +285,15 @@ fn prepare_remote_delete(
         tip,
     } = selected;
     let source = Handle::from_path(repo.commondir()).map_err(filesystem_error)?;
-    let counterpart =
-        capture_counterpart(repo, &repo.config()?, &remote, tracking, &reference, tip)?
-            .ok_or_else(|| delete_failed("the selected branch has no eligible file remote"))?;
+    let counterpart = capture_counterpart(
+        repo,
+        &repo.config().map_err(raw_git_error)?,
+        &remote,
+        tracking,
+        &reference,
+        tip,
+    )?
+    .ok_or_else(|| delete_failed("the selected branch has no eligible file remote"))?;
     if counterpart.directory.identity == source {
         return Err(delete_failed(
             "the push destination is the selected local repository",
@@ -297,7 +315,7 @@ fn prepare_remote_delete(
 
 fn counterpart_remote<'a>(
     repo: &Repository,
-    reference: &git2::Reference<'_>,
+    reference: &gitwave_git::backend::Reference<'_>,
     displayed: &'a str,
     branch: &str,
 ) -> Option<&'a str> {
@@ -330,10 +348,10 @@ fn resolve_history_remote_ref(
     displayed_tip: &str,
 ) -> Result<HistoryRemoteRef> {
     let tracking = format!("refs/remotes/{displayed}");
-    if is_remote_head(displayed) || !git2::Reference::is_valid_name(&tracking) {
+    if is_remote_head(displayed) || !gitwave_git::backend::Reference::is_valid_name(&tracking) {
         return Err(remote_changed(displayed));
     }
-    let tip = Oid::from_str(displayed_tip)?;
+    let tip = Oid::from_str(displayed_tip).map_err(raw_git_error)?;
     if read_target(repo, &tracking)? != Some(BranchTarget::Direct(tip)) {
         return Err(remote_changed(displayed));
     }
@@ -366,7 +384,7 @@ fn capture_counterpart(
     if !remote_delete_config_supported(config, name)? {
         return Ok(None);
     }
-    let remote = repo.find_remote(name)?;
+    let remote = repo.find_remote(name).map_err(raw_git_error)?;
     if !owns_tracking_ref(repo, name, &tracking) || !tracks_branch(&remote, &tracking, reference)? {
         return Ok(None);
     }
@@ -380,7 +398,7 @@ fn capture_counterpart(
         remote: name.to_owned(),
         tracking,
         tip,
-        fetch_url: remote.url()?.to_owned(),
+        fetch_url: remote.url().map_err(raw_git_error)?.to_owned(),
         push_url,
         directory,
     }))
@@ -408,8 +426,8 @@ pub fn delete_prepared_file_remote(
     let repo = ctx.open_repo(&plan.path)?;
     let mut config_locks = HashMap::new();
     lock_source_config(&repo, &mut config_locks)?;
-    let mut tracking = repo.transaction()?;
-    tracking.lock_ref(&target.tracking)?;
+    let mut tracking = repo.transaction().map_err(raw_git_error)?;
+    tracking.lock_ref(&target.tracking).map_err(raw_git_error)?;
     if !source_matches(&repo, plan, target)? {
         return Err(remote_changed(remote_name));
     }
@@ -468,16 +486,16 @@ fn source_matches(
     target: &Counterpart,
 ) -> Result<bool> {
     if Handle::from_path(repo.commondir()).map_err(filesystem_error)? != plan.source
-        || !remote_delete_config_supported(&repo.config()?, &target.remote)?
+        || !remote_delete_config_supported(&repo.config().map_err(raw_git_error)?, &target.remote)?
     {
         return Ok(false);
     }
     let remote = match repo.find_remote(&target.remote) {
         Ok(remote) => remote,
         Err(error) if error.code() == ErrorCode::NotFound => return Ok(false),
-        Err(error) => return Err(error.into()),
+        Err(error) => return Err(raw_git_error(error)),
     };
-    Ok(remote.url()? == target.fetch_url
+    Ok(remote.url().map_err(raw_git_error)? == target.fetch_url
         && effective_push_url(&remote, &target.remote)? == target.push_url
         && owns_tracking_ref(repo, &target.remote, &target.tracking)
         && tracks_branch(&remote, &target.tracking, &plan.reference)?
@@ -489,18 +507,18 @@ fn remote_delete_config_supported(config: &Config, remote: &str) -> Result<bool>
         Ok(command) if command != "git-receive-pack" => return Ok(false),
         Ok(_) => {}
         Err(error) if error.code() == ErrorCode::NotFound => {}
-        Err(error) => return Err(error.into()),
+        Err(error) => return Err(raw_git_error(error)),
     }
     for suffix in ["url", "pushurl"] {
         let key = format!("remote.{remote}.{suffix}");
         let mut entries = match config.multivar(&key, None) {
             Ok(entries) => entries,
             Err(error) if error.code() == ErrorCode::NotFound => continue,
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(raw_git_error(error)),
         };
         let mut first: Option<Vec<u8>> = None;
         while let Some(entry) = entries.next() {
-            let entry = entry?;
+            let entry = entry.map_err(raw_git_error)?;
             if !entry.has_value() {
                 return Ok(false);
             }
@@ -527,7 +545,7 @@ fn tracks_branch(remote: &Remote<'_>, tracking: &str, reference: &str) -> Result
         .refspecs()
         .filter(|spec| spec.direction() == Direction::Fetch)
     {
-        if let Some(excluded) = fetch.str()?.strip_prefix('^') {
+        if let Some(excluded) = fetch.str().map_err(raw_git_error)?.strip_prefix('^') {
             let excludes_reference = match excluded.split_once('*') {
                 Some((prefix, suffix)) => reference
                     .strip_prefix(prefix)
@@ -538,7 +556,13 @@ fn tracks_branch(remote: &Remote<'_>, tracking: &str, reference: &str) -> Result
                 return Ok(false);
             }
         } else if fetch.dst_matches(tracking) {
-            if fetch.rtransform(tracking)?.as_str()? != reference {
+            if fetch
+                .rtransform(tracking)
+                .map_err(raw_git_error)?
+                .as_str()
+                .map_err(raw_git_error)?
+                != reference
+            {
                 return Ok(false);
             }
             matches = true;
@@ -561,11 +585,11 @@ impl Destination {
 fn open_file_repo(path: &Path) -> Result<Repository> {
     // Do not collapse ".." before resolving any preceding symlink.
     let physical = fs::canonicalize(path).map_err(filesystem_error)?;
-    Ok(open_sha1(physical)?)
+    open_sha1(physical).map_err(raw_git_error)
 }
 
 fn require_local_receive_policy(repo: &Repository) -> Result<()> {
-    let config = repo.config()?;
+    let config = repo.config().map_err(raw_git_error)?;
     match config.get_bool("receive.denyDeletes") {
         Ok(true) => {
             return Err(delete_failed(
@@ -574,13 +598,13 @@ fn require_local_receive_policy(repo: &Repository) -> Result<()> {
         }
         Ok(false) => {}
         Err(error) if error.code() == ErrorCode::NotFound => {}
-        Err(error) => return Err(error.into()),
+        Err(error) => return Err(raw_git_error(error)),
     }
     for key in ["receive.hideRefs", "transfer.hideRefs"] {
         match config.get_entry(key) {
             Ok(_) => return Err(delete_failed("the destination has hidden-reference rules")),
             Err(error) if error.code() == ErrorCode::NotFound => {}
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(raw_git_error(error)),
         }
     }
     match config.get_entry("receive.procReceiveRefs") {
@@ -590,12 +614,12 @@ fn require_local_receive_policy(repo: &Repository) -> Result<()> {
             ))
         }
         Err(error) if error.code() == ErrorCode::NotFound => {}
-        Err(error) => return Err(error.into()),
+        Err(error) => return Err(raw_git_error(error)),
     }
     let hooks = match config.get_path("core.hooksPath") {
         Ok(path) => repo.path().join(path),
         Err(error) if error.code() == ErrorCode::NotFound => repo.path().join("hooks"),
-        Err(error) => return Err(error.into()),
+        Err(error) => return Err(raw_git_error(error)),
     };
     for name in [
         "pre-receive",
@@ -680,7 +704,7 @@ fn remove_matching_tracking_ref(
     if !matches_source(repo)? {
         return Ok(());
     }
-    let main = Repository::open(repo.commondir())?;
+    let main = Repository::open(repo.commondir()).map_err(raw_git_error)?;
     let deletion = BranchDeletion {
         name: tracking
             .strip_prefix("refs/remotes/")
@@ -712,8 +736,9 @@ fn remove_matching_tracking_ref(
 fn lock_source_config(repo: &Repository, locks: &mut HashMap<PathBuf, GitFileLock>) -> Result<()> {
     lock_file(repo.commondir(), "config", locks)?;
     if repo
-        .config()?
-        .open_level(git2::ConfigLevel::Worktree)
+        .config()
+        .map_err(raw_git_error)?
+        .open_level(gitwave_git::backend::ConfigLevel::Worktree)
         .is_ok()
     {
         lock_file(repo.path(), "config.worktree", locks)?;
