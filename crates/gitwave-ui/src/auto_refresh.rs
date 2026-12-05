@@ -199,7 +199,7 @@ impl Refresh {
                             total = summary.total,
                             failed = summary.failed
                         ),
-                        Err(error) => error.to_string(),
+                        Err(error) => crate::locale::error_message(&error),
                     }
                 };
                 self.notice.set(message.into());

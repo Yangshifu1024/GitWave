@@ -295,7 +295,9 @@ impl Transfer {
                             self.notice.set(notice.into());
                             self.close();
                         }
-                        Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
+                        Ok(Err(error)) => self
+                            .error
+                            .set(Some(crate::locale::error_message(&error).into())),
                         Err(error) => self.error.set(Some(error.to_string().into())),
                     }
                 }

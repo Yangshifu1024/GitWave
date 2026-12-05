@@ -87,6 +87,7 @@ fn update_with_credentials<T>(
         fo.follow_redirects(RemoteRedirect::None);
     }
     fo.remote_callbacks(cb);
+    fo.prune(git2::FetchPrune::On);
     if let Err(error) = attach_proxy(&mut fo, proxy) {
         return Err(other_error(&error));
     }
@@ -630,6 +631,68 @@ mod tests {
         );
         assert!(!outside.path().join("child").exists());
         assert!(!parent_path.join(".gitmodules").exists());
+        cleanup(&parent_path);
+        cleanup(&child_path);
+    }
+
+    #[test]
+    fn update_submodule_prunes_stale_remote_tracking_refs() {
+        let (child_path, child) = build_linear_repo(1);
+        let (parent_path, repo) = build_linear_repo(1);
+        let initial_child_tip = child.head().unwrap().target().unwrap();
+        child
+            .reference(
+                "refs/heads/stale-sub-branch",
+                initial_child_tip,
+                false,
+                "stale branch",
+            )
+            .unwrap();
+
+        let url = child_path.to_str().expect("utf8 temp path");
+        add_submodule(&repo, url, "libs/child", None, None).expect("add");
+        {
+            let sub_repo = repo.find_submodule("libs/child").unwrap().open().unwrap();
+            assert!(
+                sub_repo
+                    .find_reference("refs/remotes/origin/stale-sub-branch")
+                    .is_ok()
+            );
+        }
+
+        child
+            .find_reference("refs/heads/stale-sub-branch")
+            .unwrap()
+            .delete()
+            .unwrap();
+        let tree = crate::test_helpers::write_and_stage(&child, "next.txt", "next\n");
+        let sig = git2::Signature::now("Test", "test@local").unwrap();
+        let next_child_tip = crate::test_helpers::make_commit(
+            &child,
+            &sig,
+            "child next",
+            tree,
+            &[initial_child_tip],
+        );
+
+        // Advance the parent's gitlink entry in the index to a commit not yet in
+        // the submodule's ODB so `git_submodule_update` invokes fetch+prune.
+        let mut idx = repo.index().unwrap();
+        let mut entry = idx.get_path(Path::new("libs/child"), 0).unwrap();
+        entry.id = next_child_tip;
+        idx.add(&entry).unwrap();
+        idx.write().unwrap();
+
+        update_submodule(&repo, "libs/child", false, None, None).expect("update");
+        let sub_repo = repo.find_submodule("libs/child").unwrap().open().unwrap();
+        assert_eq!(sub_repo.head().unwrap().target(), Some(next_child_tip));
+        assert!(
+            sub_repo
+                .find_reference("refs/remotes/origin/stale-sub-branch")
+                .is_err(),
+            "submodule update fetch must prune deleted upstream branches"
+        );
+
         cleanup(&parent_path);
         cleanup(&child_path);
     }

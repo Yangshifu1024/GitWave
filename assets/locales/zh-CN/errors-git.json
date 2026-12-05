@@ -12,6 +12,10 @@
       "push_failed": "推送失败：{{error}}",
       "push_changed": "分支或推送目标已变化，请重新打开推送确认框。",
       "push_non_fast_forward": "推送被拒：远端分支不可快进更新——本地落后于远端或与远端历史不一致。请先拉取同步远端，确认无误后再推送；确要覆盖可勾选「强制推送」。（{{error}}）",
+      "sync": {
+        "remote_required": "同步前请先为此分支设置远程仓库。",
+        "branch_required": "请先检出一个本地分支。"
+      },
       "sync_timeout": "网络操作超时（{{seconds}} 秒）——请检查网络后重试",
       "sync_cancelled": "已取消",
       "delete_remote_branch_failed": "删除远程分支失败：{{error}}",
@@ -50,6 +54,9 @@
       "write_gitignore": "写入 .gitignore 失败：{{error}}",
       "reset_detached_head": "HEAD 处于 detached 状态——请先检出分支再重置",
       "reset_target_changed": "分支或工作树已更改。请重新打开确认框后再重置。",
+      "reset": {
+        "invalid": "重置需要提供当前分支名。"
+      },
       "reset_blocked": "重置前请先结束当前 Git 操作，或在其他工作树中切离该分支。",
       "reset_backup_kept": "重置未完成。恢复用的 stash 为 {{oid}}。{{error}}",
       "amend_merge_in_progress": "合并进行中不允许修正提交——请先完成或中止合并",
@@ -109,7 +116,8 @@
         "add_failed": "添加子模块失败：{{error}}",
         "clone_failed": "子模块克隆失败：{{error}}。重试前请检查子模块目录和 .gitmodules。",
         "not_initialized": "子模块未初始化：{{name}}",
-        "auth_failed": "子模块认证失败：{{url}}：{{error}}"
+        "auth_failed": "子模块认证失败：{{url}}：{{error}}",
+        "target_changed": "子模块已变更。请查看更新后的子模块列表。"
       },
       "hook": {
         "invalid_name": "hook 名称无效：{{name}}",
@@ -129,7 +137,9 @@
       },
       "worktree": {
         "remove_main": "主 worktree 不能删除",
-        "invalid_name": "worktree 名称必须是单个路径分量：{{name}}"
+        "invalid_name": "worktree 名称必须是单个路径分量：{{name}}",
+        "path_required": "请输入包含目录名的本地路径。",
+        "target_changed": "worktree 已变更。请查看更新后的 worktree 列表。"
       },
       "stash": {
         "invalid_oid": "贮藏 id 无效：{{error}}",
@@ -140,6 +150,7 @@
       },
       "branch": {
         "create_changed": "仓库已变更。请重新打开新建分支对话框后再创建。",
+        "selection_required": "请选择一个本地分支。",
         "delete_checked_out": "不能删除当前检出的分支：{{name}}",
         "delete_changed": "仓库或分支已变更。请重新打开删除分支对话框后再删除。",
         "delete_in_worktree": "无法删除 {{name}}，工作树 {{worktree}} 正在使用该分支。",

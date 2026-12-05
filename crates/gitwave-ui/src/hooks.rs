@@ -90,7 +90,9 @@ impl Hooks {
             }
             match result {
                 Ok(Ok(entries)) => self.entries.set(entries),
-                Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
+                Ok(Err(error)) => self
+                    .error
+                    .set(Some(crate::locale::error_message(&error).into())),
                 Err(error) => self.error.set(Some(error.to_string().into())),
             }
         });
@@ -118,7 +120,9 @@ impl Hooks {
                     self.script.set(script.clone());
                     self.baseline.set(Some(script));
                 }
-                Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
+                Ok(Err(error)) => self
+                    .error
+                    .set(Some(crate::locale::error_message(&error).into())),
                 Err(error) => self.error.set(Some(error.to_string().into())),
             }
         });

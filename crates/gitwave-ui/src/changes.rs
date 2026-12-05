@@ -292,7 +292,7 @@ impl Changes {
                     }
                 }
                 Ok(Err(error)) if self.visible.get_untracked() => {
-                    self.notice.set(error.to_string().into())
+                    self.notice.set(crate::locale::error_message(&error).into())
                 }
                 Err(error) if self.visible.get_untracked() => {
                     self.notice.set(error.to_string().into())
@@ -371,7 +371,7 @@ impl Changes {
                     self.preview.set(Some(preview));
                     self.index_patch.set(index_patch);
                 }
-                Ok(Err(error)) => self.notice.set(error.to_string().into()),
+                Ok(Err(error)) => self.notice.set(crate::locale::error_message(&error).into()),
                 Err(error) => self.notice.set(error.to_string().into()),
             }
         });
@@ -852,7 +852,7 @@ impl Changes {
                         source: Arc::new(source),
                     }));
                 }
-                Ok(Err(error)) => self.notice.set(error.to_string().into()),
+                Ok(Err(error)) => self.notice.set(crate::locale::error_message(&error).into()),
                 Err(error) => self.notice.set(error.to_string().into()),
             }
         });
@@ -1019,7 +1019,9 @@ impl Changes {
                     }
                     self.notice.set(success.into());
                 }
-                Ok(Err(error)) => self.show_write_error(resolution_request, error.to_string()),
+                Ok(Err(error)) => {
+                    self.show_write_error(resolution_request, crate::locale::error_message(&error))
+                }
                 Err(error) => self.show_write_error(resolution_request, error.to_string()),
             }
             self.refresh(Some(repository), false);
@@ -1114,7 +1116,7 @@ impl Changes {
                         )
                     }
                 },
-                Ok(Err(error)) => error.to_string(),
+                Ok(Err(error)) => crate::locale::error_message(&error),
                 Err(error) => error.to_string(),
             };
             self.notice.set(message.into());

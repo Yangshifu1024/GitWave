@@ -14,7 +14,7 @@ use crate::{
     domain::{
         branch::{BranchInfo, BranchKind},
         error::{AppError, Result},
-        error_codes::usecases,
+        error_codes::{git, usecases},
         workspace::RepoRef,
     },
     infrastructure::git::{
@@ -123,7 +123,7 @@ impl SyncPlan {
             let head = repo.head().map_err(raw_git_error)?;
             if !head.is_branch() {
                 return Err(AppError::protocol(
-                    "git.sync.branch_required",
+                    git::SYNC_BRANCH_REQUIRED,
                     "Check out a local branch first.",
                 ));
             }

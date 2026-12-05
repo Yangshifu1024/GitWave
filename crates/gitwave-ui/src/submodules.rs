@@ -16,7 +16,7 @@ use gitwave_core::{
     },
     domain::{
         error::{AppError, Result},
-        error_codes::git::{SUBMODULE_AUTH_FAILED, SYNC_CANCELLED},
+        error_codes::git::{SUBMODULE_AUTH_FAILED, SUBMODULE_TARGET_CHANGED, SYNC_CANCELLED},
         workspace::RepoRef,
     },
 };
@@ -98,7 +98,7 @@ impl Action {
                 current.name == entry.name && current.path == entry.path && current.url == entry.url
             }) {
                 return Err(AppError::version_conflict(
-                    "git.submodule_target_changed",
+                    SUBMODULE_TARGET_CHANGED,
                     "The submodule changed. Review the updated submodule list.",
                 ));
             }
@@ -614,7 +614,9 @@ impl Submodules {
             if self.is_current(&repo) && self.request.get_untracked() == request {
                 match result {
                     Ok(Ok(entries)) => self.entries.set(entries),
-                    Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
+                    Ok(Err(error)) => self
+                        .error
+                        .set(Some(crate::locale::error_message(&error).into())),
                     Err(error) => self.error.set(Some(error.to_string().into())),
                 }
             }
@@ -665,7 +667,8 @@ impl Submodules {
                             origin,
                         }));
                     } else {
-                        self.error.set(Some(error.to_string().into()));
+                        self.error
+                            .set(Some(crate::locale::error_message(&error).into()));
                     }
                 }
                 Err(error) => self.error.set(Some(error.to_string().into())),

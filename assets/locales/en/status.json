@@ -9,6 +9,7 @@
     "sync": {
       "running": "{{operation}} in progress…",
       "completed": "{{operation}} complete",
+      "timeoutWaiting": "{{message}} Waiting for Git to stop.",
       "fetch": "Fetch",
       "pull": "Pull",
       "push": "Push",

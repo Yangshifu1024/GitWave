@@ -660,3 +660,87 @@ fn read_only_workspace_fetch_skips_a_stale_entry_and_fetches_available_repos() {
     assert_eq!(fs::read(&catalog).unwrap(), before);
     let _ = fs::remove_dir_all(origin_path);
 }
+
+#[test]
+fn fetch_invalidates_history_cache_after_pruning_slashed_remote_branch() {
+    let (origin_path, origin) = build_linear_repo(1);
+    let local_path = origin_path.with_extension("clone");
+    git2::Repository::clone(origin_path.to_str().unwrap(), &local_path).unwrap();
+    let tip = origin.head().unwrap().peel_to_commit().unwrap().id();
+    origin
+        .reference(
+            "refs/heads/cursor/stale-cache-branch",
+            tip,
+            false,
+            "fixture",
+        )
+        .unwrap();
+
+    let (ctx, ws) = workspace_fixture("History cache prune");
+    let repo_ref = add_fixture_repo(&ctx, &ws, &local_path);
+    fetch(
+        &ctx,
+        &ws.id,
+        Some(&repo_ref.id),
+        None,
+        None,
+        None,
+        None,
+        "fetch-before-delete",
+    )
+    .unwrap();
+
+    let (page, branches) = crate::application::catalog::load_repository(&local_path).unwrap();
+    assert!(
+        branches
+            .iter()
+            .any(|branch| branch.name == "origin/cursor/stale-cache-branch"),
+        "branch list must include fetched slashed branch: {branches:?}"
+    );
+    assert!(
+        page.commits.iter().any(|commit| {
+            commit
+                .refs
+                .iter()
+                .any(|r| r.name == "origin/cursor/stale-cache-branch")
+        }),
+        "history page must decorate commit with fetched slashed branch"
+    );
+
+    origin
+        .find_reference("refs/heads/cursor/stale-cache-branch")
+        .unwrap()
+        .delete()
+        .unwrap();
+    fetch(
+        &ctx,
+        &ws.id,
+        Some(&repo_ref.id),
+        None,
+        None,
+        None,
+        None,
+        "fetch-after-delete",
+    )
+    .unwrap();
+
+    let (page, branches) = crate::application::catalog::load_repository(&local_path).unwrap();
+    assert!(
+        !branches
+            .iter()
+            .any(|branch| branch.name == "origin/cursor/stale-cache-branch"),
+        "branch list must drop pruned slashed branch: {branches:?}"
+    );
+    assert!(
+        !page.commits.iter().any(|commit| {
+            commit
+                .refs
+                .iter()
+                .any(|r| r.name == "origin/cursor/stale-cache-branch")
+        }),
+        "history cache must invalidate and drop pruned branch decoration"
+    );
+
+    cleanup(&origin_path);
+    cleanup(&local_path);
+}

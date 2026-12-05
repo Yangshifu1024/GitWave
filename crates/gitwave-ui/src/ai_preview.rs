@@ -115,7 +115,7 @@ impl AiPreview {
             if self.is_current(request, &target) {
                 self.stage.set(Some(match result {
                     Ok(Ok(reviewed)) => Stage::Reviewing(Arc::new(reviewed)),
-                    Ok(Err(error)) => Stage::Failed(error.to_string()),
+                    Ok(Err(error)) => Stage::Failed(crate::locale::error_message(&error)),
                     Err(error) => Stage::Failed(error.to_string()),
                 }));
                 if direct {
@@ -168,7 +168,7 @@ impl AiPreview {
                     Ok(Ok(AiReply::Generation(reply))) => Stage::Reply(reply.text),
                     Ok(Ok(AiReply::Pr(reply))) => Stage::PullRequest(reply),
                     Ok(Ok(AiReply::Intent(intent))) => Stage::Intent(intent),
-                    Ok(Err(error)) => Stage::Failed(error.to_string()),
+                    Ok(Err(error)) => Stage::Failed(crate::locale::error_message(&error)),
                     Err(error) => Stage::Failed(error.to_string()),
                 }));
             }

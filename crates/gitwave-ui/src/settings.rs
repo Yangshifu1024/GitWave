@@ -342,7 +342,7 @@ impl Settings {
                         }
                         match refresh {
                             Ok(preference) => settings.set_refresh(preference),
-                            Err(error) => notice.set(error.to_string().into()),
+                            Err(error) => notice.set(crate::locale::error_message(&error).into()),
                         }
                         if let Some(keys) = shortcuts.as_deref().and_then(stored_shortcuts) {
                             settings.shortcuts.set(keys.clone());
@@ -351,7 +351,7 @@ impl Settings {
                         value.and_then(|json| serde_json::from_str::<String>(&json).ok())
                     }
                     Ok(Err(error)) => {
-                        notice.set(error.to_string().into());
+                        notice.set(crate::locale::error_message(&error).into());
                         None
                     }
                     Err(error) => {
@@ -403,7 +403,9 @@ impl Settings {
             self.busy.set(false);
             match result {
                 Ok(Ok(settings)) => self.draft.set(Some(settings)),
-                Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
+                Ok(Err(error)) => self
+                    .error
+                    .set(Some(crate::locale::error_message(&error).into())),
                 Err(error) => self.error.set(Some(error.to_string().into())),
             }
         });
@@ -887,7 +889,9 @@ impl Settings {
     ) {
         match result {
             Ok(Ok(policy)) => self.repo_policy.set(Some(policy)),
-            Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
+            Ok(Err(error)) => self
+                .error
+                .set(Some(crate::locale::error_message(&error).into())),
             Err(error) => self.error.set(Some(error.to_string().into())),
         }
     }
@@ -1154,7 +1158,9 @@ impl Settings {
             self.busy.set(false);
             match result {
                 Ok(Ok(value)) => saved(value),
-                Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
+                Ok(Err(error)) => self
+                    .error
+                    .set(Some(crate::locale::error_message(&error).into())),
                 Err(error) => self.error.set(Some(error.to_string().into())),
             }
         });

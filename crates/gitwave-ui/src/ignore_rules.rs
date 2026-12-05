@@ -90,7 +90,7 @@ impl IgnoreRules {
                     self.draft.set(original.clone());
                     self.session.set(Some(Session::Edit { target, original }));
                 }
-                Ok(Err(error)) => self.notice.set(error.to_string().into()),
+                Ok(Err(error)) => self.notice.set(crate::locale::error_message(&error).into()),
                 Err(error) => self.notice.set(error.to_string().into()),
             }
         });
@@ -292,10 +292,24 @@ impl IgnoreRules {
                     refresh();
                     self.notice.set(nsh_core::t!("repo.gitignore.saved").into());
                 }
-                Ok(Err(error)) => self.error.set(Some(error.into())),
+                Ok(Err(error)) => self.error.set(Some(error.into_message().into())),
                 Err(error) => self.error.set(Some(error.to_string().into())),
             }
         });
+    }
+}
+
+enum WriteRulesError {
+    App(gitwave_core::domain::error::AppError),
+    Message(String),
+}
+
+impl WriteRulesError {
+    fn into_message(self) -> String {
+        match self {
+            Self::App(error) => crate::locale::error_message(&error),
+            Self::Message(message) => message,
+        }
     }
 }
 
@@ -304,24 +318,25 @@ fn write_rules(
     session: Session,
     draft: String,
     scope: &str,
-) -> Result<(), String> {
+) -> Result<(), WriteRulesError> {
     match session {
         Session::Edit { target, original } => {
             let fresh = get_gitignore(context, &target.workspace_id, Some(&target.id))
-                .map_err(|error| error.to_string())?;
+                .map_err(WriteRulesError::App)?;
             if fresh != original {
-                return Err(
+                return Err(WriteRulesError::Message(
                     "The .gitignore changed on disk. Reopen the editor to review it.".into(),
-                );
+                ));
             }
             write_gitignore(context, &target.workspace_id, Some(&target.id), &draft)
-                .map_err(|error| error.to_string())
+                .map_err(WriteRulesError::App)
         }
         Session::Ignore { target, path } => {
             let pattern = patterns(&path)
                 .into_iter()
                 .find_map(|(id, _, pattern)| (id == scope).then_some(pattern));
             ignore_untracked_path(&target, &path, pattern.as_deref())
+                .map_err(WriteRulesError::Message)
         }
     }
 }

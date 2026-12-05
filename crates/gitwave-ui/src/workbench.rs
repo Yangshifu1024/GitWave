@@ -190,7 +190,7 @@ impl CommandPalette {
         };
         if intent.action == "fetch_remotes" {
             self.close();
-            sync.fetch_selected(move || state.refresh_view(changes));
+            let _ = sync.fetch_selected(move || state.refresh_view(changes));
             return;
         }
         let writes = intent.requires_confirm;
@@ -218,7 +218,8 @@ impl CommandPalette {
             let outcome = match result {
                 Ok(Ok(outcome)) => outcome,
                 Ok(Err(error)) => {
-                    self.error.set(Some(error.to_string().into()));
+                    self.error
+                        .set(Some(crate::locale::error_message(&error).into()));
                     return;
                 }
                 Err(error) => {
@@ -624,9 +625,11 @@ impl DesktopMenus {
             DesktopCommand::Worktrees => self.worktrees.open(true),
             DesktopCommand::NewBranch => self.branch_actions.open_new(),
             DesktopCommand::Refresh => state.refresh_workbench(self.sync, self.changes),
-            DesktopCommand::Fetch => self
-                .sync
-                .fetch_selected(move || state.refresh_view(self.changes)),
+            DesktopCommand::Fetch => {
+                let _ = self
+                    .sync
+                    .fetch_selected(move || state.refresh_view(self.changes));
+            }
             DesktopCommand::Pull => self.sync.configure(SyncAction::Pull),
             DesktopCommand::Push => self.sync.configure(SyncAction::Push),
             DesktopCommand::Hooks => self.hooks.open(),
@@ -854,6 +857,10 @@ impl Workbench {
         self.status.set(error.to_string().into());
     }
 
+    fn app_error(self, error: &gitwave_core::domain::error::AppError) {
+        self.status.set(crate::locale::error_message(error).into());
+    }
+
     fn open_catalog(
         self,
         load: impl FnOnce() -> gitwave_core::domain::error::Result<crate::Catalog> + Send + 'static,
@@ -872,7 +879,7 @@ impl Workbench {
                 Ok(Ok((context, workspaces, active_workspace, layout))) => {
                     match layout {
                         Ok(ratios) => self.layout.restore(ratios),
-                        Err(error) => self.error(error),
+                        Err(error) => self.app_error(&error),
                     }
                     self.context.set(Some(context));
                     self.workspaces.set(workspaces);
@@ -882,7 +889,7 @@ impl Workbench {
                         self.status.set(t!("app.sidebar.addToStart").into());
                     }
                 }
-                Ok(Err(error)) => self.error(error),
+                Ok(Err(error)) => self.app_error(&error),
                 Err(error) => self.error(error),
             }
         });
@@ -959,7 +966,7 @@ impl Workbench {
                         self.repository_editor.set(Some(current));
                     }
                 }
-                Ok(Err(error)) => self.error(error),
+                Ok(Err(error)) => self.app_error(&error),
                 Err(error) => self.error(error),
             }
         });
@@ -1040,7 +1047,7 @@ impl Workbench {
                         self.select_repository(&target.id);
                     }
                 }
-                Ok(Err(error)) => self.repository_edit_failed(error),
+                Ok(Err(error)) => self.repository_edit_failed(crate::locale::error_message(&error)),
                 Err(error) => self.repository_edit_failed(error),
             }
         });
@@ -1278,7 +1285,7 @@ impl Workbench {
                     }
                     Ok(Err(error)) => self
                         .workspace_dialog_error
-                        .set(Some(error.to_string().into())),
+                        .set(Some(crate::locale::error_message(&error).into())),
                     Err(error) => self
                         .workspace_dialog_error
                         .set(Some(error.to_string().into())),
@@ -1299,7 +1306,7 @@ impl Workbench {
                 }
                 Ok(Err(error)) => self
                     .workspace_dialog_error
-                    .set(Some(error.to_string().into())),
+                    .set(Some(crate::locale::error_message(&error).into())),
                 Err(error) => self
                     .workspace_dialog_error
                     .set(Some(error.to_string().into())),
@@ -1342,7 +1349,7 @@ impl Workbench {
                 }
                 Ok(Err(error)) => self
                     .workspace_dialog_error
-                    .set(Some(error.to_string().into())),
+                    .set(Some(crate::locale::error_message(&error).into())),
                 Err(error) => self
                     .workspace_dialog_error
                     .set(Some(error.to_string().into())),
@@ -1385,7 +1392,7 @@ impl Workbench {
                         self.load_repository(repository, false);
                     }
                 }
-                Ok(Err(error)) => self.error(error),
+                Ok(Err(error)) => self.app_error(&error),
                 Err(error) => self.error(error),
             }
         });
@@ -1425,7 +1432,7 @@ impl Workbench {
             if selection.latest.load(Ordering::Acquire) == request {
                 match result {
                     Ok(Ok(())) => {}
-                    Ok(Err(error)) => self.error(error),
+                    Ok(Err(error)) => self.app_error(&error),
                     Err(error) => self.error(error),
                 }
             }
@@ -1524,7 +1531,7 @@ impl Workbench {
                         self.status.set(SharedString::default());
                     }
                 }
-                Ok(Err(error)) => self.error(error),
+                Ok(Err(error)) => self.app_error(&error),
                 Err(error) => self.error(error),
             }
         });
@@ -1549,7 +1556,7 @@ impl Workbench {
                     self.history_cursor.set(page.next_cursor);
                     self.load_resources(resource_path, request);
                 }
-                Ok(Err(error)) => self.error(error),
+                Ok(Err(error)) => self.app_error(&error),
                 Err(error) => self.error(error),
             }
         });
@@ -1593,7 +1600,7 @@ impl Workbench {
             let repositories = match result {
                 Ok(Ok(repositories)) => repositories,
                 Ok(Err(error)) => {
-                    self.error(error);
+                    self.app_error(&error);
                     return;
                 }
                 Err(error) => {
@@ -1607,12 +1614,15 @@ impl Workbench {
                 changes.refresh(self.active_repository.get_untracked(), true);
             };
             update();
-            if self.active_repository.with_untracked(|repo| {
+            let started_fetch = self.active_repository.with_untracked(|repo| {
                 repo.as_ref()
                     .is_some_and(|repo| repo.status == RepoStatus::Active)
-            }) {
-                sync.refresh_selected(update);
-            } else {
+            }) && sync.refresh_selected(update);
+            if !started_fetch
+                && self
+                    .status
+                    .with_untracked(|s| s.as_str() == t!("status.sync.refreshing"))
+            {
                 self.status.set(t!("status.sync.refreshed").into());
             }
         });
@@ -1646,7 +1656,7 @@ impl Workbench {
                 }
                 Ok(Err(error)) => {
                     self.locating_commit.set(None);
-                    self.error(error);
+                    self.app_error(&error);
                 }
                 Err(error) => {
                     self.locating_commit.set(None);
@@ -1722,7 +1732,7 @@ impl Workbench {
                 }
                 Ok(Err(error)) => {
                     self.selected_commit.set(None);
-                    self.error(error);
+                    self.app_error(&error);
                 }
                 Err(error) => {
                     self.selected_commit.set(None);
@@ -1773,7 +1783,7 @@ impl Workbench {
             }
             match result {
                 Ok(Ok(preview)) => self.diff.set(Some(preview)),
-                Ok(Err(error)) => self.error(error),
+                Ok(Err(error)) => self.app_error(&error),
                 Err(error) => self.error(error),
             }
         });
@@ -3020,7 +3030,9 @@ fn sidebar(
                         .child(menus.tags.panel(move || state.resources.with(|resources| resources.tags.clone()), locate, refresh))
                         .child(menus.worktrees.sidebar(refresh, move |repo| state.repository_created(repo)))
                         .child(menus.submodules.sidebar(refresh))
-                        .child(remotes.controls(refresh, move |name| menus.sync.fetch_remote(name, refresh))),
+                        .child(remotes.controls(refresh, move |name| {
+                            let _ = menus.sync.fetch_remote(name, refresh);
+                        })),
                 ),
         )
         .child(transfer.dialogs(move |workspace| {

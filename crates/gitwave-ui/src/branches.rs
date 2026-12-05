@@ -15,6 +15,7 @@ use gitwave_core::application::{
 use gitwave_core::domain::{
     branch::{BranchInfo, BranchKind},
     error::{AppError, Result},
+    error_codes::git::BRANCH_SELECTION_REQUIRED,
     workspace::RepoRef,
 };
 use nsh_base::{
@@ -542,10 +543,7 @@ impl Branches {
                     let entry = branch
                         .filter(|entry| entry.kind == BranchKind::Local)
                         .ok_or_else(|| {
-                            AppError::unknown(
-                                "git.branch.selection_required",
-                                "Select a local branch.",
-                            )
+                            AppError::unknown(BRANCH_SELECTION_REQUIRED, "Select a local branch.")
                         })?;
                     match request {
                         EditRequest::Tracking => tracking::prepare_tracking(
@@ -604,7 +602,7 @@ impl Branches {
                     self.captured_repo.set(Some(captured));
                     self.edit.set(Some(Arc::new(edit)));
                 }
-                Ok(Err(error)) => self.notice.set(error.to_string().into()),
+                Ok(Err(error)) => self.notice.set(crate::locale::error_message(&error).into()),
                 Err(error) => self.notice.set(error.to_string().into()),
             }
         });
@@ -751,7 +749,7 @@ impl Branches {
                     on_change();
                 }
                 Ok(Err(error)) => {
-                    self.notice.set(error.to_string().into());
+                    self.notice.set(crate::locale::error_message(&error).into());
                     on_change();
                 }
                 Err(error) => self.notice.set(error.to_string().into()),
