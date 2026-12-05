@@ -1,6 +1,9 @@
 use std::path::Path;
 
-use gitwave_core::application::AppContext;
+use gitwave_core::application::{
+    AppContext,
+    desktop_preferences::{EDITOR_KEY, TERMINAL_KEY},
+};
 use gitwave_core::domain::workspace::RepoRef;
 use gitwave_core::infrastructure::{
     desktop_runtime,
@@ -20,8 +23,8 @@ pub(crate) enum Tool {
 impl Tool {
     pub(crate) fn key(self) -> &'static str {
         match self {
-            Self::Terminal => "gitwave.externalTool.terminal",
-            Self::Editor => "gitwave.externalTool.editor",
+            Self::Terminal => TERMINAL_KEY,
+            Self::Editor => EDITOR_KEY,
         }
     }
 

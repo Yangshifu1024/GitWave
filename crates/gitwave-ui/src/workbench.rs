@@ -848,7 +848,7 @@ impl Workbench {
     }
 
     fn open_catalog(self) {
-        let profile = catalog::Profile::current();
+        let profile = catalog::current_profile();
         crate::ui::spawn_for(self.owner, async move {
             let catalog = blocking(move || {
                 let (context, workspaces, active) = catalog::open_catalog(profile)?;

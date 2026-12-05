@@ -6,8 +6,6 @@ use nsh_core::{
 };
 use serde_json::Value;
 
-pub(crate) const LANGUAGE_KEY: &str = "gitwave.language";
-
 macro_rules! catalog_files {
     ($lang:literal, $($file:literal),+ $(,)?) => {
         &[$(include_str!(concat!("../../../assets/locales/", $lang, "/", $file, ".json"))),+]

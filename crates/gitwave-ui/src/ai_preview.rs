@@ -3,19 +3,16 @@ use std::sync::Arc;
 use gitwave_core::{
     application::{
         AppContext,
+        desktop_preferences::REPLY_LANGUAGE_KEY,
         use_cases::{
             PaletteIntent, PrDescriptionOutcome,
             ai_preview::{self, AiReply, AiTask, Preview},
         },
     },
     domain::{error::Result, workspace::RepoRef},
-    infrastructure::{
-        ai::sanitize_ai_language, desktop_runtime, persistence::AppSettingsRepository,
-    },
+    infrastructure::{ai::sanitize_ai_language, desktop_runtime},
 };
 use nsh_core::{element::scroll, prelude::*, t};
-
-pub(crate) const REPLY_LANGUAGE_KEY: &str = "gitwave.aiLanguage";
 
 #[derive(Clone, Copy)]
 pub(crate) struct AiPreview {
@@ -307,10 +304,7 @@ fn palette_intent(intent: PaletteIntent) -> impl IntoElement {
 
 fn prepare(context: AppContext, repository: RepoRef, task: AiTask) -> Result<Reviewed> {
     let stored = context
-        .app_settings
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(REPLY_LANGUAGE_KEY)?
+        .app_setting(REPLY_LANGUAGE_KEY)?
         .and_then(|json| serde_json::from_str::<String>(&json).ok());
     let language = Some(
         sanitize_ai_language(stored.as_deref())

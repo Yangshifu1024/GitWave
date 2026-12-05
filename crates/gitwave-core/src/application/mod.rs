@@ -8,6 +8,8 @@ pub mod branch_create;
 pub mod branch_delete;
 pub mod branch_rename;
 pub mod branch_tracking;
+pub mod catalog;
+pub mod desktop_preferences;
 mod ref_reflog;
 pub mod sync_ops;
 pub mod tag_management;

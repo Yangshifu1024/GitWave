@@ -1,5 +1,6 @@
 use std::sync::LazyLock;
 
+pub(crate) use gitwave_core::application::desktop_preferences::FontPreference as Preference;
 use nsh_base::Theme;
 use nsh_core::{element::set_tokens, prelude::*};
 
@@ -29,45 +30,6 @@ impl Style {
         value
             .and_then(|json| serde_json::from_str(json).ok())
             .unwrap_or_default()
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum Preference {
-    Sans,
-    SansSize,
-    Mono,
-    MonoSize,
-}
-
-impl Preference {
-    pub(crate) const ALL: [Self; 4] = [Self::Sans, Self::SansSize, Self::Mono, Self::MonoSize];
-
-    pub(crate) const fn key(self) -> &'static str {
-        match self {
-            Self::Sans => "gitwave-font-sans",
-            Self::SansSize => "gitwave-font-sans-size",
-            Self::Mono => "gitwave-font-mono",
-            Self::MonoSize => "gitwave-font-mono-size",
-        }
-    }
-
-    pub(crate) fn normalize(self, value: &str) -> String {
-        let value = value.trim();
-        match self {
-            Self::Sans | Self::Mono => value.to_owned(),
-            Self::SansSize => value
-                .parse::<u32>()
-                .ok()
-                .map(|size| size.clamp(12, 20).to_string())
-                .unwrap_or_default(),
-            Self::MonoSize => value
-                .parse::<f32>()
-                .ok()
-                .filter(|size| size.is_finite())
-                .map(|size| size.clamp(10.0, 20.0).to_string())
-                .unwrap_or_default(),
-        }
     }
 }
 

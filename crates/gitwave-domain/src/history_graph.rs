@@ -49,8 +49,8 @@ pub fn route(commits: &[CommitSummary]) -> Vec<RowArt> {
 
 #[cfg(test)]
 mod tests {
-    use super::{route, RowArt};
-    use crate::domain::history::CommitSummary;
+    use super::{RowArt, route};
+    use crate::history::CommitSummary;
 
     fn commit(sha: &str, lane: u32, parents: &[&str]) -> CommitSummary {
         CommitSummary {

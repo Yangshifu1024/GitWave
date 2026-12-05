@@ -1,23 +1,13 @@
-//! Domain layer — pure business models and invariants.
-//!
-//! Zero external dependencies (no DB, no network, no IPC). Everything here
-//! is `Serialize`/`Deserialize` so it can cross the Tauri IPC boundary.
+//! Domain models and structured application errors exposed by GitWave Core.
 
-pub mod app_settings;
-pub mod blame;
-pub mod branch;
-pub mod diff;
 pub mod error;
 pub mod error_codes;
-pub mod history;
-pub mod history_graph;
-pub mod hooks;
-pub mod lfs;
-pub mod reflog;
-pub mod stash;
-pub mod working_copy;
 pub mod workspace;
-pub mod worktree;
+
+pub use gitwave_domain::{
+    app_settings, blame, branch, diff, history, history_graph, hooks, lfs, reflog, stash,
+    working_copy, worktree,
+};
 
 pub use app_settings::{ProxyMode, ProxySettings};
 pub use blame::BlameLine;

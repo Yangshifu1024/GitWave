@@ -1,120 +1,39 @@
 use std::time::{Duration, Instant};
 
-use gitwave_core::{application::AppContext, infrastructure::persistence::AppSettingsRepository};
+use gitwave_core::application::{AppContext, desktop_preferences::LAYOUT_KEY};
 use nsh_base::{ResizeHandleContext, ResizeHandleState, resizable_panel, resizable_panel_group};
 use nsh_core::{geometry::Axis, keymap::Keystroke, prelude::*, t};
 
-pub(crate) const KEY: &str = "nsh.workbench_layout";
+pub(crate) use gitwave_core::application::desktop_preferences::{
+    LayoutDivider as Divider, LayoutRatios as Ratios,
+};
 
-#[derive(Clone, Copy)]
-pub(crate) enum Divider {
-    Navigator,
-    History,
-    HistoryFiles,
-    ChangesFiles,
-    ChangesEditor,
-}
-
-impl Divider {
-    fn limits(self) -> (f32, f32, f32) {
-        match self {
-            Self::Navigator => (0.15, 0.19, 0.32),
-            Self::History => (0.22, 0.42, 0.72),
-            Self::HistoryFiles => (0.16, 0.24, 0.48),
-            Self::ChangesFiles => (0.28, 0.36, 0.58),
-            Self::ChangesEditor => (0.25, 0.65, 0.80),
-        }
-    }
-
-    fn axis(self) -> Axis {
-        match self {
-            Self::History | Self::ChangesEditor => Axis::Vertical,
-            _ => Axis::Horizontal,
-        }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::Navigator => "Resize navigator",
-            Self::History => "Resize history and details",
-            Self::HistoryFiles | Self::ChangesFiles => "Resize file list",
-            Self::ChangesEditor => "Resize commit composer",
-        }
-    }
-
-    fn clamp(self, ratio: f32) -> f32 {
-        let (min, initial, max) = self.limits();
-        if ratio.is_finite() {
-            ratio.clamp(min, max)
-        } else {
-            initial
-        }
-    }
-
-    fn keyboard_ratio(self, event: &KeyEvent, current: f32) -> Option<f32> {
-        let step = if event.modifiers.shift { 0.10 } else { 0.02 };
-        let value = match (self.axis(), event.key.as_ref()) {
-            (_, "Home") => self.limits().1,
-            (_, "End") => self.limits().2,
-            (Axis::Horizontal, "ArrowLeft") | (Axis::Vertical, "ArrowUp") => current - step,
-            (Axis::Horizontal, "ArrowRight") | (Axis::Vertical, "ArrowDown") => current + step,
-            _ => return None,
-        };
-        Some(self.clamp(value))
+fn axis(divider: Divider) -> Axis {
+    match divider {
+        Divider::History | Divider::ChangesEditor => Axis::Vertical,
+        _ => Axis::Horizontal,
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(default)]
-pub(crate) struct Ratios {
-    navigator: Option<f32>,
-    history: Option<f32>,
-    history_files: Option<f32>,
-    changes_files: Option<f32>,
-    changes_editor: Option<f32>,
+fn label(divider: Divider) -> &'static str {
+    match divider {
+        Divider::Navigator => "Resize navigator",
+        Divider::History => "Resize history and details",
+        Divider::HistoryFiles | Divider::ChangesFiles => "Resize file list",
+        Divider::ChangesEditor => "Resize commit composer",
+    }
 }
 
-impl Ratios {
-    pub(crate) fn from_legacy(ratios: Vec<(String, f32)>) -> Option<Self> {
-        let mut result = Self::default();
-        for (name, percent) in ratios.into_iter().filter(|(_, value)| value.is_finite()) {
-            let divider = match name.as_str() {
-                "navigator" => Divider::Navigator,
-                "history-details" => Divider::History,
-                "history-files" => Divider::HistoryFiles,
-                "changes-files" => Divider::ChangesFiles,
-                "changes-editor" => Divider::ChangesEditor,
-                _ => continue,
-            };
-            *result.entry(divider) = Some(divider.clamp(percent / 100.0));
-        }
-        (result != Self::default()).then_some(result)
-    }
-
-    pub(crate) fn load(context: &AppContext) -> gitwave_core::domain::error::Result<Self> {
-        let storage = context
-            .app_settings
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        Ok(storage
-            .get(KEY)?
-            .and_then(|json| serde_json::from_str(&json).ok())
-            .unwrap_or_default())
-    }
-
-    fn get(mut self, divider: Divider) -> f32 {
-        divider.clamp(self.entry(divider).unwrap_or(divider.limits().1))
-    }
-
-    fn entry(&mut self, divider: Divider) -> &mut Option<f32> {
-        match divider {
-            Divider::Navigator => &mut self.navigator,
-            Divider::History => &mut self.history,
-            Divider::HistoryFiles => &mut self.history_files,
-            Divider::ChangesFiles => &mut self.changes_files,
-            Divider::ChangesEditor => &mut self.changes_editor,
-        }
-    }
+fn keyboard_ratio(divider: Divider, event: &KeyEvent, current: f32) -> Option<f32> {
+    let step = if event.modifiers.shift { 0.10 } else { 0.02 };
+    let value = match (axis(divider), event.key.as_ref()) {
+        (_, "Home") => divider.limits().1,
+        (_, "End") => divider.limits().2,
+        (Axis::Horizontal, "ArrowLeft") | (Axis::Vertical, "ArrowUp") => current - step,
+        (Axis::Horizontal, "ArrowRight") | (Axis::Vertical, "ArrowDown") => current + step,
+        _ => return None,
+    };
+    Some(divider.clamp(value))
 }
 
 #[derive(Clone, Copy)]
@@ -178,8 +97,7 @@ impl Layout {
         if (self.ratios.get_untracked().get(divider) - ratio).abs() < 0.0001 {
             return;
         }
-        self.ratios
-            .update(|ratios| *ratios.entry(divider) = Some(ratio));
+        self.ratios.update(|ratios| ratios.set(divider, ratio));
         if self.writing.get_untracked() {
             return;
         }
@@ -191,10 +109,7 @@ impl Layout {
                 let result = blocking(move || {
                     let json = serde_json::to_string(&ratios).map_err(|error| error.to_string())?;
                     context
-                        .app_settings
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .set(KEY, &json)
+                        .set_app_setting(LAYOUT_KEY, &json)
                         .map_err(|error| error.to_string())
                 })
                 .await;
@@ -222,7 +137,7 @@ impl Layout {
         let available = move || length.get().0;
         let ratio = move || self.ratios.get().get(divider);
         let (min, _, max) = divider.limits();
-        let axis = divider.axis();
+        let axis = axis(divider);
         let focus = element_ref();
         let pointer = stored((ResizeHandleState::Idle, None::<Instant>));
         let [back, forward, big_back, big_forward] = match axis {
@@ -248,7 +163,7 @@ impl Layout {
                 resizable_panel_group()
                     .axis(axis)
                     .handle_class("bg-border group-hover:bg-ring group-active:bg-ring")
-                    .handle_accessibility_label(divider.label())
+                    .handle_accessibility_label(label(divider))
                     .render_handle(move |handle: &ResizeHandleContext| {
                         let next = handle.state;
                         // The NSH band owns pointer events. Its state tells the
@@ -275,13 +190,14 @@ impl Layout {
                             .absolute()
                             .inset(px(-3.0))
                             .focusable(true)
-                            .label(divider.label())
+                            .label(label(divider))
                             .element_ref(&focus)
                             .app_class("focus:bg-ring")
                             .capture_keys(capture.clone())
                             .on_key_down(move |event: &KeyEvent| {
                                 if event.default_prevented
-                                    && let Some(value) = divider.keyboard_ratio(
+                                    && let Some(value) = keyboard_ratio(
+                                        divider,
                                         event,
                                         self.ratios.get_untracked().get(divider),
                                     )

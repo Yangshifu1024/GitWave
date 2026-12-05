@@ -19,7 +19,6 @@ mod ignore_rules;
 mod image_diff;
 mod interactive_rebase;
 mod layout;
-mod legacy_preferences;
 mod lfs;
 mod locale;
 mod operation_log;

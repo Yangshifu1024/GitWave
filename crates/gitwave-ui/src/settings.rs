@@ -1,6 +1,11 @@
 use gitwave_core::{
     application::{
-        AppContext, auto_refresh, get_proxy_settings, set_proxy_settings,
+        AppContext, auto_refresh,
+        desktop_preferences::{
+            APPEARANCE_KEY, AUTO_UPDATE_KEY, DEFAULT_SHORTCUTS, LANGUAGE_KEY, REPLY_LANGUAGE_KEY,
+            SHORTCUTS_KEY,
+        },
+        get_proxy_settings, set_proxy_settings,
         use_cases::{get_workspace, set_repo_ai_offline},
     },
     domain::{
@@ -20,7 +25,6 @@ use nsh_core::{
 };
 
 use crate::{
-    ai_preview::REPLY_LANGUAGE_KEY,
     appearance::{Preference, Preferences, STYLE_KEY, Style, uses_radix},
     chrome::{self, glyph},
     locale,
@@ -81,8 +85,6 @@ fn surface_field(readonly: impl Fn() -> bool + Copy + 'static) -> nsh_core::elem
         .readonly(readonly)
 }
 
-pub(crate) const APPEARANCE_KEY: &str = "gitwave-theme";
-pub(crate) const AUTO_UPDATE_KEY: &str = "auto_update";
 const REPLY_LANGUAGES: [(&str, &str); 4] = [
     ("en", "English"),
     ("zh", "中文"),
@@ -98,10 +100,8 @@ fn appearance(value: &str) -> Appearance {
     }
 }
 
-pub(crate) const SHORTCUTS_KEY: &str = "nsh.shortcuts";
 pub(crate) const REFRESH_SHORTCUT: &str = "mod+r";
 pub(crate) const LEGACY_SETTINGS_SHORTCUT: &str = "mod+,";
-pub(crate) const DEFAULT_SHORTCUTS: [&str; 4] = ["mod+1", "mod+2", "mod+shift+s", "mod+k"];
 const SHORTCUT_LABEL_KEYS: [&str; 4] = [
     "settings.shortcuts.history",
     "settings.shortcuts.changes",
@@ -296,7 +296,7 @@ impl Settings {
                         storage.get(APPEARANCE_KEY)?,
                         Style::from_saved(storage.get(STYLE_KEY)?.as_deref()),
                         storage.get(SHORTCUTS_KEY)?,
-                        storage.get(locale::LANGUAGE_KEY)?,
+                        storage.get(LANGUAGE_KEY)?,
                         storage.get(REPLY_LANGUAGE_KEY)?,
                         storage.get(AUTO_UPDATE_KEY)?,
                         refresh,
@@ -919,7 +919,7 @@ impl Settings {
                 },
                 move |_| self.busy.get() || self.language.with(Option::is_none),
                 move |value| {
-                    self.save_language(locale::LANGUAGE_KEY, value.into(), move |saved| {
+                    self.save_language(LANGUAGE_KEY, value.into(), move |saved| {
                         locale::apply(&saved);
                         self.language.set(Some(saved));
                     })
@@ -1143,13 +1143,7 @@ impl Settings {
         saved: impl FnOnce() + 'static,
     ) {
         self.run_save(
-            move || {
-                context
-                    .app_settings
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .set(key, &json)
-            },
+            move || context.set_app_setting(key, &json),
             move |()| saved(),
         );
     }
