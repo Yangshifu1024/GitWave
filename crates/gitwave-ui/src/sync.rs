@@ -30,10 +30,7 @@ use gitwave_core::{
 use nsh_base::{SelectItem, SelectValue};
 use nsh_core::prelude::*;
 
-use crate::{
-    operation_log::{OperationLog, State as LogState},
-    ui::checkbox,
-};
+use crate::ui::checkbox;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Sync {
@@ -44,7 +41,6 @@ pub(crate) struct Sync {
     working_copy: Signal<Option<WorkingCopy>>,
     pub busy: Signal<bool>,
     pub notice: Signal<SharedString>,
-    log: OperationLog,
     running: Signal<Option<RunningSync>>,
     options: Signal<Option<SyncDialog>>,
     options_error: Signal<Option<SharedString>>,
@@ -393,7 +389,6 @@ impl Sync {
         repository: Signal<Option<RepoRef>>,
         busy: Signal<bool>,
         notice: Signal<SharedString>,
-        log: OperationLog,
         confirmations: crate::confirmation::Confirmations,
         working_copy: Signal<Option<WorkingCopy>>,
     ) -> Self {
@@ -405,7 +400,6 @@ impl Sync {
             working_copy,
             busy,
             notice,
-            log,
             running: signal_with(None, SignalEquals::Never),
             options: signal_with(None, SignalEquals::Never),
             options_error: signal(None),
@@ -421,11 +415,13 @@ impl Sync {
         state
     }
 
-    pub fn controls(self, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
-        use crate::chrome::{glyph, icon, title_action};
-        let mut controls = view()
-            .flex_row()
-            .app_class("rounded-md border border-border");
+    pub fn controls(
+        self,
+        on_change: impl Fn() + Clone + 'static,
+        compact: impl Fn() -> bool + Copy + 'static,
+    ) -> impl IntoElement {
+        use crate::chrome::{glyph, icon, tooltip_label};
+        let mut controls = view().flex_row().gap_2();
         for (action, symbol) in [
             (Action::Fetch, glyph::FETCH),
             (Action::Pull, glyph::ARROW_DOWN),
@@ -433,16 +429,27 @@ impl Sync {
         ] {
             let update = on_change.clone();
             controls = controls.child(
-                title_action()
-                    .w(px(if action == Action::Fetch { 76.0 } else { 96.0 }))
+                nsh_base::button()
+                    .app_class("h-7 flex-row items-center gap-1.5 rounded-md border border-workbench-divider bg-workbench-panel px-2 text-[12px] font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px] disabled:opacity-40")
+                    .w(move || {
+                        px(match (compact(), action == Action::Fetch) {
+                            (true, true) => 28.0,
+                            (true, false) => 48.0,
+                            (false, true) => 82.0,
+                            (false, false) => 94.0,
+                        })
+                    })
+                    .style_when(compact, |style| style.px_1())
                     .justify_center()
                     .disabled(move || !self.can_start(action))
-                    .child(icon(symbol, 14.0))
-                    .child(text(move || action.label()))
+                    .child(icon(symbol, 14.0).app_class("text-workbench-ink"))
+                    .child(when(move || !compact(), move || text(move || action.label())))
+                    .accessibility_label(move || Some(action.label().into()))
+                    .tooltip(tooltip_label(move || action.label()))
                     .child(dynamic(move || {
                         self.count(action).filter(|count| *count > 0).map(|count| {
                             text(count.to_string())
-                                .app_class("rounded-sm bg-accent px-1 text-[10px]")
+                                .app_class("rounded-full bg-workbench-badge px-1.5 text-[10px] font-semibold text-workbench-ink")
                         })
                     }))
                     .on_press(move || {
@@ -490,7 +497,7 @@ impl Sync {
                             .indicator_class("h-1 w-1/2 animate-pulse rounded-full bg-primary"),
                     )
                     .child(cancellable.then(|| {
-                        crate::chrome::title_action()
+                        crate::chrome::workbench_title_action()
                             .child(text(|| nsh_core::t!("common.cancel")))
                             .on_press(move || {
                                 if let Some(running) = self.running.get_untracked()
@@ -1142,13 +1149,6 @@ impl Sync {
             .with_untracked(|running| running.as_ref().is_some_and(|running| running.timed_out));
         self.running.set(None);
         self.busy.set(false);
-        let state = match &outcome {
-            Ok(Ok(skipped)) if !skipped.is_empty() => LogState::Partial,
-            Ok(Ok(_)) => LogState::Succeeded,
-            _ if flag.load(Ordering::Acquire) && !timed_out => LogState::Cancelled,
-            _ => LogState::Failed,
-        };
-        self.log.record(&repo, action.key(), state);
         if !self.is_current(&repo) {
             return;
         }

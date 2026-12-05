@@ -172,15 +172,17 @@ impl Submodules {
                     .items_center()
                     .gap_1()
                     .child(
-                        chrome::resource_disclosure(self.expanded, || t!("submodules.title"))
-                            .flex_1()
-                            .disabled(disabled)
-                            .on_press(move || {
-                                self.expanded.update(|expanded| *expanded = !*expanded);
-                                if self.expanded.get_untracked() {
-                                    self.refresh();
-                                }
-                            }),
+                        chrome::resource_disclosure(self.expanded, chrome::glyph::DIFF, || {
+                            t!("submodules.title")
+                        })
+                        .flex_1()
+                        .disabled(disabled)
+                        .on_press(move || {
+                            self.expanded.update(|expanded| *expanded = !*expanded);
+                            if self.expanded.get_untracked() {
+                                self.refresh();
+                            }
+                        }),
                     )
                     .child(
                         chrome::resource_add(|| t!("submodules.add.button"))
@@ -282,7 +284,7 @@ impl Submodules {
                             .child(
                                 text(hint)
                                     .truncate()
-                                    .app_class("text-[10px] text-muted-foreground"),
+                                    .app_class("text-[10px] text-workbench-muted"),
                             ),
                     ),
             )
@@ -293,7 +295,7 @@ impl Submodules {
                     .flex_wrap()
                     .gap_1()
                     .app_class("pl-4")
-                    .child(text(move || t!(key)).app_class("text-[10px] text-muted-foreground"))
+                    .child(text(move || t!(key)).app_class("text-[10px] text-workbench-muted"))
                     .child((!entry.initialized).then(|| {
                         chrome::panel_action()
                             .disabled(self.busy)

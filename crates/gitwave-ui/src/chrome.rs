@@ -23,7 +23,6 @@ pub(crate) mod glyph {
         ARROW_UP => "arrow-up",
         CHEVRON => "chevron-down",
         CHEVRON_RIGHT => "chevron-right",
-        CHOOSE => "chevrons-up-down",
         CLOCK => "rotate-ccw-clock",
         DIFF => "file-diff",
         FILE => "file",
@@ -94,7 +93,7 @@ pub(crate) fn tooltip_label(label: impl IntoReactive<SharedString>) -> Text {
 }
 
 pub(crate) fn empty_resource(label: impl IntoReactive<SharedString>) -> impl IntoElement {
-    text(label).app_class("px-2 text-[11px] italic text-muted-foreground")
+    text(label).app_class("px-2 text-[11px] italic text-workbench-muted")
 }
 
 pub(crate) fn title_action() -> ButtonElement {
@@ -106,6 +105,41 @@ pub(crate) fn title_action() -> ButtonElement {
          font-medium text-muted-foreground hover:bg-accent hover:text-foreground active:bg-row-selection \
          focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] disabled:opacity-40",
     ))
+}
+
+pub(crate) fn workbench_title_action() -> ButtonElement {
+    button().app_class(theme_class(
+        "h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-md px-2.5 \
+         font-medium text-workbench-muted hover:bg-popover hover:text-foreground \
+         focus-visible:border focus-visible:border-ring disabled:opacity-40",
+        "h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-[4px] px-2.5 \
+         font-medium text-workbench-muted hover:bg-accent hover:text-foreground active:bg-row-selection \
+         focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] disabled:opacity-40",
+    ))
+}
+
+pub(crate) fn toolbar_button(
+    compact: impl Fn() -> bool + Copy + 'static,
+    icon_only: impl Fn() -> bool + Copy + 'static,
+) -> ButtonElement {
+    let uses_radix = crate::appearance::uses_radix();
+    button().app_class(move || {
+        let surface = if uses_radix() {
+            "rounded-[4px] hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px]"
+        } else {
+            "rounded-md hover:bg-popover focus-visible:border focus-visible:border-ring"
+        };
+        let size = if icon_only() {
+            "w-7 justify-center px-0"
+        } else if compact() {
+            "px-1"
+        } else {
+            "px-2.5"
+        };
+        Some(format!(
+            "h-7 shrink-0 flex-row items-center gap-1.5 font-medium text-workbench-muted hover:text-foreground disabled:opacity-40 {surface} {size}"
+        ).into())
+    })
 }
 
 pub(crate) fn panel_action() -> ButtonElement {
@@ -121,39 +155,74 @@ pub(crate) fn panel_action() -> ButtonElement {
 
 pub(crate) fn primary_action() -> ButtonElement {
     button().app_class(theme_class(
-        "h-7 flex-row items-center justify-center rounded-md bg-primary px-2.5 \
-         text-primary-foreground disabled:opacity-45",
-        "h-7 flex-row items-center justify-center rounded-[4px] bg-primary px-2.5 \
-         text-primary-foreground hover:bg-primary-hover active:bg-primary-hover active:opacity-90 \
-         focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 \
+        "h-7 flex-row items-center justify-center rounded-md bg-workbench-primary px-2.5 text-workbench-on-primary \
+         hover:bg-workbench-primary-hover active:bg-workbench-primary-hover \
+         focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-2 \
+         disabled:opacity-45",
+        "h-7 flex-row items-center justify-center rounded-[4px] bg-workbench-primary px-2.5 text-workbench-on-primary \
+         hover:bg-workbench-primary-hover active:bg-workbench-primary-hover active:opacity-90 \
+         focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-2 \
          disabled:bg-muted disabled:text-muted-foreground",
     ))
-}
-
-pub(crate) fn section_heading(label: impl Fn() -> String + 'static) -> impl IntoElement {
-    text(label).app_class("px-1.5 pt-1.5 text-[10px] text-muted-foreground")
 }
 
 pub(crate) fn navigation_button() -> ButtonElement {
     button().app_class(theme_class(
         "h-8 w-full flex-row items-center justify-start gap-2 rounded-md border border-transparent \
-         px-2 text-[14px] text-muted-foreground selected:text-foreground hover:bg-sidebar-accent \
-         selected:border-input selected:bg-row-selection selected:hover:bg-row-selection \
-         focus-visible:border-ring selected:focus-visible:border-ring",
+         px-2 text-[14px] text-foreground hover:bg-sidebar-accent selected:font-medium \
+         selected:border-workbench-outline selected:bg-workbench-selection selected:hover:bg-workbench-selection \
+         focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px]",
         "h-8 w-full flex-row items-center justify-start gap-2 rounded-[4px] border border-transparent \
-         px-2 text-[14px] text-muted-foreground selected:text-accent-text hover:bg-sidebar-accent \
-         selected:bg-row-selection selected:hover:bg-row-selection \
-         focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px]",
+         px-2 text-[14px] text-foreground hover:bg-sidebar-accent selected:font-medium \
+         selected:border-workbench-outline selected:bg-workbench-selection selected:hover:bg-workbench-selection \
+         focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px]",
     ))
+}
+
+pub(crate) fn layout_toggle() -> ButtonElement {
+    button().app_class(
+        "rounded-md hover:bg-accent selected:bg-workbench-selection selected:text-workbench-ink \
+         selected:outline-1 selected:outline-workbench-outline selected:outline-offset-[-1px] \
+         focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px] \
+         disabled:opacity-40",
+    )
+}
+
+pub(crate) fn diff_mode_label(split: bool) -> String {
+    if split {
+        nsh_core::t!("app.workbench.sideBySide")
+    } else {
+        nsh_core::t!("app.workbench.unified")
+    }
+}
+
+pub(crate) fn diff_mode_button(split: Signal<bool>) -> ButtonElement {
+    let destination = move || {
+        if split.get() {
+            nsh_core::t!("diff.toolbar.unifiedView")
+        } else {
+            nsh_core::t!("diff.toolbar.splitView")
+        }
+    };
+    button()
+        .app_class(
+            "rounded-(--radius) bg-workbench-selection text-workbench-ink outline-1 outline-workbench-outline \
+             outline-offset-[-1px] hover:bg-workbench-selection focus-visible:outline-2 focus-visible:outline-offset-[-2px]",
+        )
+        .accessibility_label(move || {
+            Some(format!("{} · {}", diff_mode_label(split.get()), destination()).into())
+        })
+        .tooltip(tooltip_label(destination))
+        .on_press(move || split.update(|split| *split = !*split))
 }
 
 pub(crate) fn resource_button() -> ButtonElement {
     button().app_class(theme_class(
-        "h-8 w-full flex-row items-center justify-start gap-1.5 rounded-sm px-0.5 \
-         text-[11px] text-muted-foreground hover:bg-sidebar-accent hover:text-foreground \
+        "h-8 w-full flex-row items-center justify-start gap-2 rounded-sm px-0.5 \
+         text-[13px] text-foreground hover:bg-sidebar-accent hover:text-foreground \
          focus-visible:border-ring disabled:opacity-50",
-        "h-8 w-full flex-row items-center justify-start gap-1.5 rounded-[4px] px-0.5 \
-         text-[11px] text-muted-foreground hover:bg-sidebar-accent hover:text-foreground \
+        "h-8 w-full flex-row items-center justify-start gap-2 rounded-[4px] px-0.5 \
+         text-[13px] text-foreground hover:bg-sidebar-accent hover:text-foreground \
          active:bg-row-selection focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] \
          disabled:opacity-50",
     ))
@@ -161,20 +230,22 @@ pub(crate) fn resource_button() -> ButtonElement {
 
 pub(crate) fn resource_disclosure(
     expanded: Signal<bool>,
+    symbol: &'static str,
     title: impl Fn() -> String + 'static,
 ) -> ButtonElement {
     resource_button()
         .expanded(move || Some(expanded.get()))
         .child(disclosure_icon(move || expanded.get(), 11.0))
-        .child(text(title))
+        .child(icon(symbol, 15.0))
+        .child(text(title).truncate())
 }
 
 pub(crate) fn resource_add(title: impl Fn() -> String + 'static) -> ButtonElement {
     button()
         .app_class(theme_class(
-            "h-6 w-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground \
+            "h-6 w-6 shrink-0 items-center justify-center rounded-sm text-workbench-muted \
              hover:bg-sidebar-accent focus-visible:border-ring disabled:opacity-40",
-            "h-6 w-6 shrink-0 items-center justify-center rounded-[4px] text-muted-foreground \
+            "h-6 w-6 shrink-0 items-center justify-center rounded-[4px] text-workbench-muted \
              hover:bg-sidebar-accent hover:text-foreground active:bg-row-selection \
              focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] disabled:opacity-40",
         ))

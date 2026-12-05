@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 anyhow = "1"
 chrono = "0.4"
+gitwave-domain = { path = "../gitwave-domain" }
 image.workspace = true
 resvg.workspace = true
 serde.workspace = true

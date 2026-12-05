@@ -1,11 +1,13 @@
 //! Working-copy status, stage / unstage, and commit via libgit2.
 
+use std::cell::Cell;
 use std::collections::{hash_map::DefaultHasher, HashMap};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use git2::{
-    DiffDelta, ErrorCode, Index, IndexEntry, IndexTime, Oid, Repository, Status, StatusOptions,
+    Delta, Diff, DiffDelta, DiffFlags, DiffOptions, ErrorCode, FileMode, Index, IndexEntry,
+    IndexTime, ObjectType, Oid, Repository, Status, StatusOptions,
 };
 
 use crate::domain::error::{AppError, Result};
@@ -74,6 +76,151 @@ pub fn status(repo: &Repository, repo_id: &str) -> Result<WorkingCopy> {
         behind,
         files,
     })
+}
+
+/// Optional additions and deletions keyed by (staged, file path).
+pub type LineCounts = HashMap<(bool, String), (u32, u32)>;
+
+/// Count small text changes on demand without changing the status snapshot.
+/// Binary files, renames and files outside the inspection budget have no count.
+pub fn line_counts(repo: &Repository, files: &[FileChange]) -> Result<LineCounts> {
+    const MAX_FILES: usize = 64;
+    const MAX_FILE_BYTES: u64 = 512 * 1024;
+    const MAX_TOTAL_BYTES: u64 = 4 * 1024 * 1024;
+    let mut counts = LineCounts::new();
+    if files.is_empty() || files.len() > MAX_FILES {
+        return Ok(counts);
+    }
+
+    let index = repo.index().map_err(map_git_err)?;
+    let odb = repo.odb().map_err(map_git_err)?;
+    let head = match repo.head() {
+        Ok(head) => Some(head.peel_to_tree().map_err(map_git_err)?),
+        Err(error) if error.code() == ErrorCode::UnbornBranch => None,
+        Err(error) => return Err(map_git_err(error)),
+    };
+    let blob_bytes = |id| {
+        let (size, kind) = odb.read_header(id).ok()?;
+        let bytes = size as u64;
+        (kind == ObjectType::Blob && bytes <= MAX_FILE_BYTES).then_some(bytes)
+    };
+    let mut remaining_bytes = MAX_TOTAL_BYTES;
+    for staged in [true, false] {
+        let mut options = DiffOptions::new();
+        options
+            .disable_pathspec_match(true)
+            .context_lines(0)
+            .max_size(MAX_FILE_BYTES as i64);
+        let mut included = false;
+        for file in files.iter().filter(|file| file.staged == staged) {
+            if matches!(file.kind, FileStatusKind::Renamed | FileStatusKind::Copied)
+                || reject_escaping_syntax(&file.path).is_err()
+            {
+                continue;
+            }
+            let path = Path::new(&file.path);
+            let Some(index_bytes) = index
+                .get_path(path, 0)
+                .map_or(Some(0), |entry| blob_bytes(entry.id))
+            else {
+                continue;
+            };
+            let other_bytes = if staged {
+                head.as_ref()
+                    .and_then(|tree| tree.get_path(path).ok())
+                    .map_or(Some(0), |entry| blob_bytes(entry.id()))
+            } else {
+                repo.workdir().and_then(|workdir| {
+                    match std::fs::symlink_metadata(workdir.join(path)) {
+                        Ok(metadata) => {
+                            let bytes = metadata.len();
+                            (metadata.is_file() && bytes <= MAX_FILE_BYTES).then_some(bytes)
+                        }
+                        Err(error)
+                            if file.kind == FileStatusKind::Deleted
+                                && error.kind() == std::io::ErrorKind::NotFound =>
+                        {
+                            Some(0)
+                        }
+                        Err(_) => None,
+                    }
+                })
+            };
+            let Some(bytes) =
+                other_bytes.and_then(|bytes| remaining_bytes.checked_sub(index_bytes + bytes))
+            else {
+                continue;
+            };
+            remaining_bytes = bytes;
+            options.pathspec(path);
+            included = true;
+        }
+        if !included {
+            continue;
+        }
+        let diff = if staged {
+            repo.diff_tree_to_index(head.as_ref(), Some(&index), Some(&mut options))
+        } else {
+            options
+                .include_untracked(true)
+                .recurse_untracked_dirs(true)
+                .show_untracked_content(true);
+            repo.diff_index_to_workdir(Some(&index), Some(&mut options))
+        }
+        .map_err(map_git_err)?;
+        collect_line_counts(&diff, staged, &mut counts)?;
+    }
+    Ok(counts)
+}
+
+fn collect_line_counts(diff: &Diff<'_>, staged: bool, counts: &mut LineCounts) -> Result<()> {
+    let mut path = None;
+    let current = Cell::new((0_u32, 0_u32));
+    diff.foreach(
+        &mut |delta, _| {
+            if let Some(previous) = path.take() {
+                counts.insert((staged, previous), current.get());
+            }
+            current.set((0, 0));
+            let sides = [delta.old_file(), delta.new_file()];
+            if !delta.flags().contains(DiffFlags::BINARY)
+                && matches!(
+                    delta.status(),
+                    Delta::Added | Delta::Deleted | Delta::Modified | Delta::Untracked
+                )
+                && sides.iter().all(|file| {
+                    !file.exists()
+                        || matches!(
+                            file.mode(),
+                            FileMode::Blob | FileMode::BlobGroupWritable | FileMode::BlobExecutable
+                        )
+                })
+            {
+                path = sides[1]
+                    .path()
+                    .or_else(|| sides[0].path())
+                    .and_then(Path::to_str)
+                    .map(str::to_owned);
+            }
+            true
+        },
+        None,
+        None,
+        Some(&mut |_, _, line| {
+            let (added, deleted) = current.get();
+            match line.origin() {
+                '+' => current.set((added + 1, deleted)),
+                '-' => current.set((added, deleted + 1)),
+                _ => {}
+            }
+            true
+        }),
+    )
+    .map_err(map_git_err)?;
+    if let Some(path) = path {
+        counts.insert((staged, path), current.get());
+    }
+    Ok(())
 }
 
 fn diff_path(path: Option<&Path>, fallback: &str) -> String {
@@ -785,6 +932,27 @@ mod tests {
     /// line-ending-insensitively.
     fn normalize(text: &str) -> String {
         text.replace("\r\n", "\n")
+    }
+
+    #[test]
+    fn line_counts_keep_staged_and_worktree_changes_separate() {
+        let (path, repo) = build_linear_repo(1);
+        fs::write(path.join("file0.txt"), "v0\nstaged\n").unwrap();
+        stage_paths(&repo, &["file0.txt".into()]).unwrap();
+        fs::write(path.join("file0.txt"), "v0\nworking\ncopy\n").unwrap();
+        fs::write(path.join("new[1].txt"), "untracked\nnew\n").unwrap();
+        fs::write(path.join("binary.bin"), b"\0\xff\0").unwrap();
+        fs::write(path.join("large.txt"), vec![b'a'; 512 * 1024 + 1]).unwrap();
+
+        let snapshot = status(&repo, "r-1").unwrap();
+        let counts = line_counts(&repo, &snapshot.files).unwrap();
+        assert_eq!(counts.get(&(true, "file0.txt".into())), Some(&(1, 0)));
+        assert_eq!(counts.get(&(false, "file0.txt".into())), Some(&(2, 1)));
+        assert_eq!(counts.get(&(false, "new[1].txt".into())), Some(&(2, 0)));
+        assert!(!counts.contains_key(&(false, "binary.bin".into())));
+        assert!(!counts.contains_key(&(false, "large.txt".into())));
+        assert_eq!(status(&repo, "r-1").unwrap(), snapshot);
+        cleanup(&path);
     }
 
     #[test]

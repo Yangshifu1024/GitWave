@@ -118,34 +118,184 @@ pub(crate) fn diff_panel(
         .flex_1()
 }
 
-pub(crate) const HISTORY_ROW_HEIGHT: f32 = 28.0;
+pub(crate) const HISTORY_ROW_HEIGHT: f32 = 29.0;
 const MID_ROW: f32 = HISTORY_ROW_HEIGHT / 2.0;
-const NODE_RADIUS: f32 = 3.2;
+const NODE_RADIUS: f32 = 3.3;
+const MIN_GRAPH_WIDTH: f32 = 72.0;
 
-pub(crate) fn commit_columns(
-    commit: Memo<Option<CommitSummary>>,
-    width: Signal<f32>,
+#[derive(Clone, Copy, PartialEq)]
+struct ColumnWidths {
+    commit: f32,
+    refs: f32,
+    author: f32,
+    time: f32,
+}
+
+impl ColumnWidths {
+    fn for_viewport(width: f32) -> Self {
+        if width >= 875.0 {
+            Self {
+                commit: 112.0,
+                refs: 152.0,
+                author: 116.0,
+                time: 104.0,
+            }
+        } else if width >= 675.0 {
+            Self {
+                commit: 78.0,
+                refs: 113.0,
+                author: 86.0,
+                time: 80.0,
+            }
+        } else if width >= 485.0 {
+            Self {
+                commit: 70.0,
+                refs: 92.0,
+                author: 0.0,
+                time: 70.0,
+            }
+        } else {
+            Self {
+                commit: 70.0,
+                refs: 0.0,
+                author: 0.0,
+                time: 0.0,
+            }
+        }
+    }
+
+    fn reserved(self) -> f32 {
+        [self.commit, self.refs, self.author, self.time]
+            .into_iter()
+            .filter(|width| *width > 0.0)
+            .map(|width| width + 8.0)
+            .sum()
+    }
+}
+
+fn fixed_cell(width: impl Fn() -> f32 + Copy + 'static, content: impl IntoElement) -> View {
+    view()
+        .flex_none()
+        .min_w(px(0.0))
+        .w(move || px(width()))
+        .overflow_hidden()
+        .style_when(move || width() == 0.0, |style| style.hidden())
+        .child(content)
+}
+
+fn table_columns(
+    viewport: Signal<f32>,
+    commit: impl IntoElement,
+    subject: impl IntoElement,
+    refs: impl IntoElement,
+    author: impl IntoElement,
+    time: impl IntoElement,
 ) -> impl IntoElement {
+    let widths = computed(move || ColumnWidths::for_viewport(viewport.get()));
     view()
         .flex_row()
         .flex_1()
         .min_w(px(0.0))
         .items_center()
         .gap_2()
+        .pr_2()
+        .child(fixed_cell(move || widths.get().commit, commit))
         .child(
-            text(move || {
-                commit.with(|commit| {
-                    commit
-                        .as_ref()
-                        .map(|commit| commit.message_summary.clone())
-                        .unwrap_or_default()
-                })
-            })
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .child(subject),
+        )
+        .child(fixed_cell(move || widths.get().refs, refs))
+        .child(fixed_cell(move || widths.get().author, author))
+        .child(fixed_cell(move || widths.get().time, time))
+}
+
+pub(crate) fn commit_table(
+    list: impl IntoElement,
+    viewport: Signal<f32>,
+    graph_width: Memo<f32>,
+) -> impl IntoElement {
+    fn label(key: &'static str) -> Text {
+        text(move || nsh_core::t!(key))
+            .app_class("text-xs font-semibold text-workbench-muted")
+            .truncate()
+    }
+
+    view().flex_1().min_w(px(0.0)).min_h(px(0.0)).p_2().child(
+        scroll()
+            .horizontal()
             .flex_1()
             .min_w(px(0.0))
-            .truncate(),
+            .min_h(px(0.0))
+            .app_class("rounded-md border border-workbench-divider bg-workbench-panel")
+            .on_layout(move |bounds: &Bounds<Points>| viewport.set(bounds.size.width.0))
+            .child(
+                view()
+                    .h_full()
+                    .min_h(px(0.0))
+                    .w(move || {
+                        let visible = viewport.get();
+                        let reserved = ColumnWidths::for_viewport(visible).reserved();
+                        px(visible.max(graph_width.get() + reserved + 128.0))
+                    })
+                    .child(
+                        view()
+                            .h(px(32.0))
+                            .flex_none()
+                            .flex_row()
+                            .items_center()
+                            .border_l(px(3.0))
+                            .border_l_color(AdaptiveColor::TRANSPARENT)
+                            .app_class("border-b border-workbench-divider bg-workbench-panel")
+                            .child(fixed_cell(
+                                move || graph_width.get(),
+                                label("app.historyColumns.graph").pl(px(10.0)),
+                            ))
+                            .child(table_columns(
+                                viewport,
+                                label("app.historyColumns.commit"),
+                                label("app.historyColumns.message"),
+                                label("app.historyColumns.refs"),
+                                label("app.historyColumns.author"),
+                                label("app.historyColumns.time"),
+                            )),
+                    )
+                    .child(list),
+            ),
+    )
+}
+
+pub(crate) fn commit_columns(
+    commit: Memo<Option<CommitSummary>>,
+    viewport: Signal<f32>,
+) -> impl IntoElement {
+    table_columns(
+        viewport,
+        text(move || {
+            commit.with(|commit| {
+                commit
+                    .as_ref()
+                    .map(|commit| commit.sha.get(..8).unwrap_or(&commit.sha).to_owned())
+                    .unwrap_or_default()
+            })
+        })
+        .app_class(
+            "font-mono text-xs text-workbench-muted group-selected/history-row:text-foreground",
         )
-        .child(dynamic(move || {
+        .truncate(),
+        text(move || {
+            commit.with(|commit| {
+                commit
+                    .as_ref()
+                    .map(|item| item.message_summary.clone())
+                    .unwrap_or_default()
+            })
+        })
+        .app_class("text-[13px] group-selected/history-row:font-semibold")
+        .truncate(),
+        dynamic(move || {
             commit.with(|commit| {
                 let commit = commit.as_ref()?;
                 (!commit.refs.is_empty()).then(|| {
@@ -161,68 +311,41 @@ pub(crate) fn commit_columns(
                         crate::chrome::glyph::BRANCH
                     };
                     view()
-                        .app_class("h-4 flex-row items-center gap-1 rounded-sm bg-secondary px-1.5 text-[11px] text-secondary-foreground")
-                        .max_w(px(136.0))
+                        .self_start()
+                        .max_w(relative(1.0))
                         .overflow_hidden()
+                        .app_class("h-5 flex-row items-center gap-1 rounded-md border border-workbench-divider bg-workbench-selection px-1.5 text-[11px] text-workbench-ink")
                         .tooltip(crate::chrome::tooltip_label(labels.clone()))
                         .child(crate::chrome::icon(glyph, 11.0))
-                        .child(text(labels).min_w(px(0.0)).truncate())
+                        .child(text(labels).flex_1().min_w(px(0.0)).truncate())
                 })
             })
-        }))
-        .child(dynamic(move || {
-            (width.get() >= 512.0).then(|| {
-                text(move || {
-                    commit.with(|commit| {
-                        commit
-                            .as_ref()
-                            .map(|commit| commit.sha.get(..7).unwrap_or(&commit.sha).to_owned())
-                            .unwrap_or_default()
-                    })
+        }),
+        text(move || {
+            commit.with(|commit| {
+                commit
+                    .as_ref()
+                    .map(|item| item.author.clone())
+                    .unwrap_or_default()
+            })
+        })
+        .app_class("text-xs text-workbench-muted group-selected/history-row:text-foreground")
+        .truncate(),
+        text(move || {
+            commit.with(|commit| {
+                commit.as_ref().map_or_else(String::new, |commit| {
+                    history_time::label(
+                        commit.time,
+                        chrono::Local::now().timestamp(),
+                        nsh_core::element::locale().language() == "zh",
+                    )
                 })
-                .w(px(65.0))
-                .app_class("font-mono text-[11px] text-muted-foreground group-selected/history-row:text-foreground")
-                .flex_none()
             })
-        }))
-        .child(dynamic(move || {
-            (width.get() >= 672.0).then(|| {
-                view()
-                    .flex_row()
-                    .flex_none()
-                    .gap_2()
-                    .child(
-                        text(move || {
-                            commit.with(|commit| {
-                                commit
-                                    .as_ref()
-                                    .map(|commit| commit.author.clone())
-                                    .unwrap_or_default()
-                            })
-                        })
-                        .w(px(118.0))
-                        .app_class("text-[11px] text-muted-foreground group-selected/history-row:text-foreground")
-                        .truncate(),
-                    )
-                    .child(
-                        text(move || {
-                            commit.with(|commit| {
-                                commit.as_ref().map_or_else(String::new, |commit| {
-                                    history_time::label(
-                                        commit.time,
-                                        chrono::Local::now().timestamp(),
-                                        nsh_core::element::locale().language() == "zh",
-                                    )
-                                })
-                            })
-                        })
-                        .tabular_nums()
-                        .w(px(66.0))
-                        .app_class("text-[11px] text-muted-foreground group-selected/history-row:text-foreground")
-                        .truncate(),
-                    )
-            })
-        }))
+        })
+        .tabular_nums()
+        .app_class("text-xs text-workbench-muted group-selected/history-row:text-foreground")
+        .truncate(),
+    )
 }
 
 pub(crate) fn graph_width(commits: &[CommitSummary]) -> f32 {
@@ -230,43 +353,44 @@ pub(crate) fn graph_width(commits: &[CommitSummary]) -> f32 {
         .iter()
         .map(|commit| commit.lane)
         .max()
-        .map_or(0.0, |lane| lane_x(lane) + 8.0)
+        .map_or(MIN_GRAPH_WIDTH, |lane| {
+            (lane_x(lane) + 14.0).max(MIN_GRAPH_WIDTH)
+        })
 }
 
 pub(crate) fn graph_row(commit: &CommitSummary, row: &RowArt, head: bool, radix: bool) -> Painter {
     let dark = nsh_core::element::dark();
     let theme = nsh_base::theme();
-    // Neutral needs different chart shades in each mode for contrast. The Radix
-    // chart tokens already supply a contrasting color for each mode.
+    let primary = theme.color("workbench-outline").unwrap_or(theme.ring);
     let lanes: &[AdaptiveColor] = if radix {
         &[
-            theme.chart_1,
-            theme.chart_2,
+            primary,
             theme.chart_3,
             theme.chart_4,
+            theme.chart_2,
             theme.chart_5,
         ]
     } else if dark {
-        &[theme.chart_1, theme.muted_foreground, theme.foreground]
+        &[primary, theme.chart_1, theme.chart_5, theme.foreground]
     } else {
         &[
+            primary,
             theme.chart_3,
             theme.chart_5,
             theme.chart_4,
             theme.foreground,
-            theme.primary,
         ]
     };
     let color_for_mode = |color: AdaptiveColor| if dark { color.dark } else { color.light };
     let lane_color = |lane: u32| color_for_mode(lanes[lane as usize % lanes.len()]);
-    let surface = color_for_mode(theme.background);
+    let surface = color_for_mode(theme.color("workbench-panel").unwrap_or(theme.background));
     let color = if head {
-        color_for_mode(theme.color("accent-text").unwrap_or(theme.primary))
+        color_for_mode(primary)
     } else {
         lane_color(commit.lane)
     };
     let node = lane_x(commit.lane);
-    let mut painter = Painter::new().line_width(1.5);
+    let mut painter = Painter::new().line_width(1.4);
     for &lane in &row.through {
         painter = line(
             painter.stroke_style(lane_color(lane)),
@@ -303,15 +427,16 @@ pub(crate) fn graph_row(commit: &CommitSummary, row: &RowArt, head: bool, radix:
             HISTORY_ROW_HEIGHT,
         );
     }
-    let radius = if head { NODE_RADIUS + 1.0 } else { NODE_RADIUS };
+    let radius = if head { NODE_RADIUS + 0.8 } else { NODE_RADIUS };
+    let filled = head || dark || commit.parents.len() > 1;
     painter = painter
-        .fill_style(color)
-        .stroke_style(surface)
+        .fill_style(if filled { color } else { surface })
+        .stroke_style(color)
         .begin_path()
         .arc(node, MID_ROW, radius, 0.0, std::f32::consts::TAU)
         .fill()
         .stroke();
-    if head || commit.parents.len() > 1 {
+    if commit.parents.len() > 1 {
         painter = painter
             .stroke_style(color)
             .begin_path()
@@ -322,7 +447,7 @@ pub(crate) fn graph_row(commit: &CommitSummary, row: &RowArt, head: bool, radix:
 }
 
 fn lane_x(lane: u32) -> f32 {
-    16.0 + 18.0 * lane as f32
+    25.0 + 18.0 * lane as f32
 }
 
 fn line(painter: Painter, from_x: f32, from_y: f32, to_x: f32, to_y: f32) -> Painter {

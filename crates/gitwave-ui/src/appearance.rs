@@ -1,16 +1,20 @@
 use std::sync::LazyLock;
 
+pub(crate) use gitwave_core::application::desktop_preferences::FontPreference as Preference;
 use nsh_base::Theme;
 use nsh_core::{element::set_tokens, prelude::*};
 
 const RADIX_THEME_JSON: &str = include_str!("radix-theme.json");
 static RADIX_THEME: LazyLock<Theme> = LazyLock::new(|| {
-    Theme::from_json(RADIX_THEME_JSON).expect("bundled Radix theme is valid JSON")
+    let mut theme = Theme::from_json(RADIX_THEME_JSON).expect("bundled Radix theme is valid JSON");
+    apply_workbench_colors(&mut theme, true);
+    theme
 });
 static NEUTRAL_THEME: LazyLock<Theme> = LazyLock::new(|| {
     let mut theme = Theme::default();
     theme.set_color("row-selection", theme.selection());
     theme.set_color("accent-text", theme.primary);
+    apply_workbench_colors(&mut theme, false);
     theme
 });
 
@@ -22,9 +26,19 @@ pub(crate) enum Style {
     #[default]
     Neutral,
     Radix,
+    NeutralGlass,
+    RadixGlass,
 }
 
 impl Style {
+    const fn is_radix(self) -> bool {
+        matches!(self, Self::Radix | Self::RadixGlass)
+    }
+
+    const fn has_glass(self) -> bool {
+        matches!(self, Self::NeutralGlass | Self::RadixGlass)
+    }
+
     pub(crate) fn from_saved(value: Option<&str>) -> Self {
         value
             .and_then(|json| serde_json::from_str(json).ok())
@@ -32,42 +46,79 @@ impl Style {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum Preference {
-    Sans,
-    SansSize,
-    Mono,
-    MonoSize,
+// Workbench controls share the same palette as the rest of their theme.
+fn apply_workbench_colors(theme: &mut Theme, radix: bool) {
+    let colors = [
+        ("workbench-title", theme.sidebar),
+        ("workbench-sidebar", theme.sidebar),
+        ("workbench-panel", theme.card),
+        ("workbench-divider", theme.border),
+        ("workbench-muted", theme.muted_foreground),
+        (
+            "workbench-selection",
+            theme
+                .color("row-selection")
+                .unwrap_or_else(|| theme.selection()),
+        ),
+        // Neutral's ring is too faint against its selected surface.
+        (
+            "workbench-outline",
+            if radix { theme.ring } else { theme.primary },
+        ),
+        (
+            "workbench-ink",
+            theme.color("accent-text").unwrap_or(theme.primary),
+        ),
+        ("workbench-badge", theme.secondary),
+        ("workbench-primary", theme.primary),
+        ("workbench-on-primary", theme.primary_foreground),
+        (
+            "workbench-primary-hover",
+            theme
+                .color("primary-hover")
+                .unwrap_or_else(|| theme.primary.opacity(0.9)),
+        ),
+    ];
+    for (name, color) in colors {
+        theme.set_color(name, color);
+    }
 }
 
-impl Preference {
-    pub(crate) const ALL: [Self; 4] = [Self::Sans, Self::SansSize, Self::Mono, Self::MonoSize];
-
-    pub(crate) const fn key(self) -> &'static str {
-        match self {
-            Self::Sans => "gitwave-font-sans",
-            Self::SansSize => "gitwave-font-sans-size",
-            Self::Mono => "gitwave-font-mono",
-            Self::MonoSize => "gitwave-font-mono-size",
-        }
-    }
-
-    pub(crate) fn normalize(self, value: &str) -> String {
-        let value = value.trim();
-        match self {
-            Self::Sans | Self::Mono => value.to_owned(),
-            Self::SansSize => value
-                .parse::<u32>()
-                .ok()
-                .map(|size| size.clamp(12, 20).to_string())
-                .unwrap_or_default(),
-            Self::MonoSize => value
-                .parse::<f32>()
-                .ok()
-                .filter(|size| size.is_finite())
-                .map(|size| size.clamp(10.0, 20.0).to_string())
-                .unwrap_or_default(),
-        }
+fn apply_glass_colors(theme: &mut Theme, radix: bool) {
+    let shade = if radix {
+        theme.primary.dark.opacity(0.24)
+    } else {
+        theme.primary.dark.opacity(0.015)
+    };
+    let tint = if radix {
+        theme.primary.light.opacity(0.055)
+    } else {
+        theme.sidebar_accent.light.opacity(0.13)
+    };
+    let colors = [
+        ("workbench-frost-edge", theme.background),
+        (
+            "workbench-frost-mid",
+            AdaptiveColor::new(theme.sidebar.light, theme.accent.dark),
+        ),
+        (
+            "workbench-frost-light",
+            AdaptiveColor::new(
+                theme.card.light.opacity(0.68),
+                theme.foreground.dark.opacity(0.065),
+            ),
+        ),
+        ("workbench-frost-shade", AdaptiveColor::new(tint, shade)),
+        (
+            "workbench-frost-rim",
+            AdaptiveColor::new(
+                theme.background.light.opacity(0.78),
+                theme.foreground.dark.opacity(0.16),
+            ),
+        ),
+    ];
+    for (name, color) in colors {
+        theme.set_color(name, color);
     }
 }
 
@@ -132,14 +183,24 @@ impl Preferences {
 
 pub(crate) fn uses_radix() -> impl Fn() -> bool + Copy + 'static {
     let prefs = use_context::<Preferences>();
-    move || prefs.is_some_and(|prefs| prefs.style() == Style::Radix)
+    move || prefs.is_some_and(|prefs| prefs.style().is_radix())
+}
+
+pub(crate) fn uses_glass() -> impl Fn() -> bool + Copy + 'static {
+    let prefs = use_context::<Preferences>();
+    move || prefs.is_some_and(|prefs| prefs.style().has_glass())
 }
 
 fn theme_with_fonts(style: Style, sans: &str, mono: &str) -> Theme {
-    let mut theme = match style {
-        Style::Neutral => NEUTRAL_THEME.clone(),
-        Style::Radix => RADIX_THEME.clone(),
+    let radix = style.is_radix();
+    let mut theme = if radix {
+        RADIX_THEME.clone()
+    } else {
+        NEUTRAL_THEME.clone()
     };
+    if style.has_glass() {
+        apply_glass_colors(&mut theme, radix);
+    }
     if sans.is_empty() && mono.is_empty() {
         return theme;
     }
@@ -169,8 +230,13 @@ mod tests {
     use nsh_base::Theme;
 
     #[test]
-    fn font_preferences_keep_both_palettes_and_css_family_parsing() {
-        for style in [Style::Neutral, Style::Radix] {
+    fn font_preferences_keep_all_palettes_and_css_family_parsing() {
+        for style in [
+            Style::Neutral,
+            Style::Radix,
+            Style::NeutralGlass,
+            Style::RadixGlass,
+        ] {
             let default = theme_with_fonts(style, "", "");
             let system = theme_with_fonts(style, "system-ui", "");
             assert_eq!(system.font_sans, default.font_sans);
@@ -191,12 +257,88 @@ mod tests {
         for (style, value) in [
             (Style::Neutral, r#""neutral""#),
             (Style::Radix, r#""radix""#),
+            (Style::NeutralGlass, r#""neutral_glass""#),
+            (Style::RadixGlass, r#""radix_glass""#),
         ] {
             assert_eq!(serde_json::to_string(&style).unwrap(), value);
             assert_eq!(Style::from_saved(Some(value)), style);
         }
         for value in [None, Some(r#""tide""#), Some("null"), Some("broken")] {
             assert_eq!(Style::from_saved(value), Style::Neutral);
+        }
+    }
+
+    #[test]
+    fn glass_and_plain_styles_share_their_original_palette() {
+        for (plain, glass, original) in [
+            (Style::Neutral, Style::NeutralGlass, Theme::default()),
+            (
+                Style::Radix,
+                Style::RadixGlass,
+                Theme::from_json(RADIX_THEME_JSON).unwrap(),
+            ),
+        ] {
+            assert_eq!(plain.is_radix(), glass.is_radix());
+            assert!(!plain.has_glass());
+            assert!(glass.has_glass());
+
+            let outline = if plain.is_radix() {
+                original.ring
+            } else {
+                original.primary
+            };
+            let plain = theme_with_fonts(plain, "", "");
+            let glass = theme_with_fonts(glass, "", "");
+            for theme in [&plain, &glass] {
+                assert_eq!(theme.radius, original.radius);
+                assert_eq!(theme.background, original.background);
+                assert_eq!(theme.foreground, original.foreground);
+                assert_eq!(theme.primary, original.primary);
+                assert_eq!(theme.ring, original.ring);
+                for (name, expected) in [
+                    ("workbench-title", original.sidebar),
+                    ("workbench-sidebar", original.sidebar),
+                    ("workbench-panel", original.card),
+                    ("workbench-divider", original.border),
+                    ("workbench-muted", original.muted_foreground),
+                    ("workbench-badge", original.secondary),
+                    ("workbench-outline", outline),
+                    ("workbench-primary", original.primary),
+                    ("workbench-on-primary", original.primary_foreground),
+                    (
+                        "workbench-ink",
+                        original.color("accent-text").unwrap_or(original.primary),
+                    ),
+                    (
+                        "workbench-selection",
+                        original
+                            .color("row-selection")
+                            .unwrap_or_else(|| original.selection()),
+                    ),
+                    (
+                        "workbench-primary-hover",
+                        original
+                            .color("primary-hover")
+                            .unwrap_or_else(|| original.primary.opacity(0.9)),
+                    ),
+                ] {
+                    assert_eq!(theme.color(name), Some(expected), "{name}");
+                }
+            }
+            assert_eq!(
+                glass.color("workbench-frost-edge"),
+                Some(original.background)
+            );
+            for name in [
+                "workbench-frost-edge",
+                "workbench-frost-mid",
+                "workbench-frost-light",
+                "workbench-frost-shade",
+                "workbench-frost-rim",
+            ] {
+                assert_eq!(plain.color(name), None, "{name}");
+                assert!(glass.color(name).is_some(), "{name}");
+            }
         }
     }
 

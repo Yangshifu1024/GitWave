@@ -107,21 +107,23 @@ impl Reflog {
     ) -> impl IntoElement {
         view()
             .child(
-                chrome::resource_disclosure(self.expanded, || t!("app.sidebar.recovery"))
-                    .disabled(move || {
-                        self.busy.get()
-                            || self.repository.with(|repo| {
-                                repo.as_ref()
-                                    .is_none_or(|repo| repo.status == RepoStatus::Missing)
-                            })
-                    })
-                    .on_press(move || {
-                        if self.expanded.get_untracked() {
-                            self.close();
-                        } else {
-                            self.open();
-                        }
-                    }),
+                chrome::resource_disclosure(self.expanded, chrome::glyph::CLOCK, || {
+                    t!("app.sidebar.recovery")
+                })
+                .disabled(move || {
+                    self.busy.get()
+                        || self.repository.with(|repo| {
+                            repo.as_ref()
+                                .is_none_or(|repo| repo.status == RepoStatus::Missing)
+                        })
+                })
+                .on_press(move || {
+                    if self.expanded.get_untracked() {
+                        self.close();
+                    } else {
+                        self.open();
+                    }
+                }),
             )
             .child(dynamic(move || {
                 self.expanded
@@ -375,9 +377,9 @@ impl Reflog {
                 .min_w(px(0.0))
                 .truncate()
                 .flex_1()
-                .app_class("text-muted-foreground group-selected/reflog-row:text-foreground"),
+                .app_class("text-workbench-muted group-selected/reflog-row:text-foreground"),
             )
-            .child(text(when).app_class("shrink-0 text-[10px] text-muted-foreground group-selected/reflog-row:text-foreground"))
+            .child(text(when).app_class("shrink-0 text-[10px] text-workbench-muted group-selected/reflog-row:text-foreground"))
             .on_press(move || {
                 let selected = self.selected.get_untracked();
                 self.select((selected != Some(index)).then_some(index));

@@ -250,10 +250,13 @@ impl Updates {
                     .flex_row()
                     .items_center()
                     .gap_2()
-                    .child(
-                        text(move || self.progress_label())
-                            .app_class("text-xs text-muted-foreground"),
-                    )
+                    .child(text(move || self.progress_label()).app_class(
+                        if show_background_check {
+                            "text-xs text-muted-foreground"
+                        } else {
+                            "text-xs text-workbench-muted"
+                        },
+                    ))
                     .child(dynamic(move || {
                         doing_work.get().then(|| self.progress_bar().w(px(40.0)))
                     }))
@@ -262,9 +265,13 @@ impl Updates {
                             && !matches!(self.phase.get(), Phase::Checking { .. })
                             && !self.visible.get())
                         .then(|| {
-                            crate::chrome::title_action()
-                                .child(text(|| t!("updater.actions.details")))
-                                .on_press(move || self.visible.set(true))
+                            (if show_background_check {
+                                crate::chrome::title_action()
+                            } else {
+                                crate::chrome::workbench_title_action()
+                            })
+                            .child(text(|| t!("updater.actions.details")))
+                            .on_press(move || self.visible.set(true))
                         })
                     }))
             })

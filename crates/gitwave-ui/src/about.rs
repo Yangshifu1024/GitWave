@@ -63,7 +63,7 @@ pub(crate) fn dialog_content(open: Signal<bool>, notice: Signal<SharedString>) -
                                                 .child(text(|| t!("about.appData")))
                                                 .disabled(opening)
                                                 .on_press(move || {
-                                                    let directory = crate::catalog::Profile::current().directory();
+                                                    let directory = crate::catalog::current_profile().directory();
                                                     open_link(opening, error, notice, move || {
                                                         let directory = directory.ok_or_else(|| {
                                                             "Could not locate GitWave application data".to_owned()

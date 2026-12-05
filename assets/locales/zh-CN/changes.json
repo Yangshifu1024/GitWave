@@ -69,6 +69,8 @@
       "amendTitle": "预填上一次提交信息",
       "amendCommit": "修正提交",
       "commit": "提交",
+      "commitFiles_one": "提交 {{count}} 个文件",
+      "commitFiles_other": "提交 {{count}} 个文件",
       "generate": "生成",
       "generating": "生成中…",
       "generateTitle": "用 AI 生成提交信息",
@@ -137,6 +139,8 @@
     },
     "panel": {
       "title": "本地变更",
+      "changeCount_one": "{{count}} 项变更",
+      "changeCount_other": "{{count}} 项变更",
       "statusSummary": "未暂存 {{unstaged}} 项 · 已暂存 {{staged}} 项",
       "noFileSelected": "未选择文件",
       "noFileSelectedDescription": "点击左侧文件以查看其 diff。",

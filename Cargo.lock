@@ -804,6 +804,7 @@ dependencies = [
  "chrono",
  "dirs",
  "git2",
+ "gitwave-domain",
  "image",
  "keyring",
  "libgit2-sys",
@@ -829,15 +830,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitwave-domain"
+version = "1.3.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "gitwave-ui"
 version = "1.3.0"
 dependencies = [
  "chrono",
- "dirs",
  "gitwave-core",
  "nsh-base",
  "nsh-core",
- "rusqlite",
  "serde",
  "serde_json",
  "tokio",
