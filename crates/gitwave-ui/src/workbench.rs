@@ -3222,6 +3222,14 @@ fn inspector(
 ) -> impl IntoElement {
     let blame = crate::blame::Blame::new(state.active_repository, state.selected_file);
     let expanded = signal(false);
+    let file_statuses = computed(move || {
+        state.details.with(|details| {
+            details
+                .as_ref()
+                .map(|details| history_view::file_tree_statuses(&details.files))
+                .unwrap_or_default()
+        })
+    });
     effect(move || {
         state.selected_commit.get();
         expanded.set(false);
@@ -3305,11 +3313,8 @@ fn inspector(
                              focus-visible:outline-offset-[-3px]",
                         )
                         .render_item(move |entry: &TreeEntry| {
-                            let icon = if entry.folder { crate::chrome::glyph::FOLDER } else { crate::chrome::glyph::FILE };
-                            view().flex_row().items_center().gap_2()
-                                .pl(px(entry.depth as f32 * 12.0))
-                                .child(crate::chrome::icon(icon, 13.0))
-                                .child(text(entry.label.clone()).truncate())
+                            let status = file_statuses.with(|statuses| statuses.get(&entry.id).cloned());
+                            history_view::file_tree_row(entry, state.expanded_files, status)
                         })
                         .accessibility_label(|| Some(t!("app.workbench.files").into()))
                         .items(state.file_items)

@@ -1,10 +1,10 @@
-use std::fmt::Write;
+use std::{collections::HashMap, fmt::Write};
 
 use gitwave_core::domain::diff::{DiffLineKind, FileDiff};
-use gitwave_core::domain::history::{CommitRefKind, CommitSummary, FileSummary};
+use gitwave_core::domain::history::{CommitRefKind, CommitSummary, FileStatus, FileSummary};
 use gitwave_core::domain::history_graph::RowArt;
 use gitwave_core::infrastructure::{git::diff_preview::DiffPreview, history_time};
-use nsh_base::{DiffInline, DiffLayout, DiffViewElement, TreeItem, diff_view};
+use nsh_base::{DiffInline, DiffLayout, DiffViewElement, TreeEntry, TreeItem, diff_view};
 use nsh_core::prelude::*;
 
 pub(crate) fn files_tree(files: &[FileSummary]) -> Vec<TreeItem> {
@@ -53,6 +53,102 @@ pub(crate) fn first_file(items: &[TreeItem]) -> Option<SharedString> {
         item = child;
     }
     Some(item.id.clone())
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct FileTreeStatus {
+    kind: FileStatus,
+    old_path: Option<SharedString>,
+}
+
+impl FileTreeStatus {
+    fn label(&self) -> SharedString {
+        match (self.kind, self.old_path.as_deref()) {
+            (FileStatus::Added, _) => t!("diff.fileStatus.added"),
+            (FileStatus::Modified, _) => t!("diff.fileStatus.modified"),
+            (FileStatus::Deleted, _) => t!("diff.fileStatus.deleted"),
+            (FileStatus::Renamed, Some(path)) => t!("diff.fileStatus.renamedFrom", path = path),
+            (FileStatus::Renamed, None) => t!("diff.fileStatus.renamed"),
+            (FileStatus::Copied, Some(path)) => t!("diff.fileStatus.copiedFrom", path = path),
+            (FileStatus::Copied, None) => t!("diff.fileStatus.copied"),
+            (FileStatus::Untracked, _) => t!("diff.fileStatus.untracked"),
+        }
+        .into()
+    }
+}
+
+pub(crate) fn file_tree_statuses(files: &[FileSummary]) -> HashMap<SharedString, FileTreeStatus> {
+    files
+        .iter()
+        .map(|file| {
+            (
+                SharedString::from(file.path.clone()),
+                FileTreeStatus {
+                    kind: file.kind,
+                    old_path: file.old_path.clone().map(SharedString::from),
+                },
+            )
+        })
+        .collect()
+}
+
+pub(crate) fn file_tree_row(
+    entry: &TreeEntry,
+    expanded: Signal<Vec<SharedString>>,
+    status: Option<FileTreeStatus>,
+) -> impl IntoElement + use<> {
+    use crate::chrome::{self, glyph};
+
+    let id = entry.id.clone();
+    let is_open = move || expanded.with(|ids| ids.contains(&id));
+    let row = view()
+        .flex_row()
+        .min_w(px(0.0))
+        .items_center()
+        .gap(px(6.0))
+        .pl(px(entry.depth as f32 * 12.0))
+        .child(
+            view().w(px(12.0)).flex_none().child(
+                entry
+                    .folder
+                    .then(|| chrome::disclosure_icon(is_open.clone(), 12.0)),
+            ),
+        );
+    let icon = if entry.folder {
+        dynamic(move || {
+            chrome::icon(
+                if is_open() {
+                    glyph::OPEN_FOLDER
+                } else {
+                    glyph::FOLDER
+                },
+                14.0,
+            )
+        })
+        .into_element()
+    } else if let Some(status) = status {
+        let (glyph, class) = match status.kind {
+            FileStatus::Added => (glyph::FILE_PLUS, "text-green-700 dark:text-green-400"),
+            FileStatus::Modified => (glyph::DIFF, "text-foreground"),
+            FileStatus::Deleted => (glyph::FILE_MINUS, "text-destructive"),
+            FileStatus::Renamed => (glyph::FILE_OUTPUT, "text-foreground"),
+            FileStatus::Copied => (glyph::COPY, "text-foreground"),
+            FileStatus::Untracked => (glyph::FILE_QUESTION_MARK, "text-muted-foreground"),
+        };
+        // Keep TreeItem.label as the filename for the tree's typeahead.
+        let accessible = status.clone();
+        view()
+            .flex_none()
+            .role(AccessibilityRole::Image)
+            .label(move || accessible.label())
+            .tooltip(chrome::tooltip_label(move || status.label()))
+            .child(chrome::icon(glyph, 14.0).app_class(class))
+            .into_element()
+    } else {
+        chrome::icon(glyph::FILE, 14.0).into_element()
+    };
+    row.child(icon)
+        .child(text(entry.label.clone()).flex_1().min_w(px(0.0)).truncate())
 }
 
 pub(crate) fn patch(preview: &DiffPreview) -> SharedString {
@@ -474,7 +570,6 @@ fn curve(painter: Painter, from_x: f32, from_y: f32, to_x: f32, to_y: f32) -> Pa
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gitwave_core::domain::history::FileStatus;
 
     #[test]
     fn first_diff_is_from_the_first_directory() {
@@ -489,5 +584,32 @@ mod tests {
         let items = files_tree(&files);
         assert_eq!(first_file(&items).as_deref(), Some("docs/greeting.txt"));
         assert_eq!(items[0].id.as_ref(), "docs/");
+    }
+
+    #[test]
+    fn file_tree_statuses_use_full_paths_and_keep_move_sources() {
+        let files = [
+            ("src/config.txt", FileStatus::Modified, None),
+            ("tests/config.txt", FileStatus::Renamed, Some("legacy.txt")),
+            (
+                "examples/config.txt",
+                FileStatus::Copied,
+                Some("src/config.txt"),
+            ),
+        ]
+        .map(|(path, kind, old_path)| FileSummary {
+            path: path.to_owned(),
+            old_path: old_path.map(str::to_owned),
+            kind,
+            additions: 0,
+            deletions: 0,
+        });
+        let statuses = file_tree_statuses(&files);
+        for file in &files {
+            let status = &statuses[&SharedString::from(file.path.clone())];
+            assert_eq!(status.kind, file.kind);
+            assert_eq!(status.old_path.as_deref(), file.old_path.as_deref());
+        }
+        assert!(!statuses.contains_key(&SharedString::from("src/")));
     }
 }
