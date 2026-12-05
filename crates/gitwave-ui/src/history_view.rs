@@ -4,7 +4,7 @@ use gitwave_core::domain::diff::{DiffLineKind, FileDiff};
 use gitwave_core::domain::history::{CommitRefKind, CommitSummary, FileStatus, FileSummary};
 use gitwave_core::domain::history_graph::RowArt;
 use gitwave_core::infrastructure::{git::diff_preview::DiffPreview, history_time};
-use nsh_base::{DiffInline, DiffLayout, DiffViewElement, TreeEntry, TreeItem, diff_view};
+use nsh_base::{DiffInline, DiffLayout, DiffViewElement, TreeItem, diff_view};
 use nsh_core::prelude::*;
 
 pub(crate) fn files_tree(files: &[FileSummary]) -> Vec<TreeItem> {
@@ -93,7 +93,7 @@ pub(crate) fn file_tree_statuses(files: &[FileSummary]) -> HashMap<SharedString,
 }
 
 pub(crate) fn file_tree_row(
-    entry: &TreeEntry,
+    entry: &nsh_base::TreeEntry,
     expanded: Signal<Vec<SharedString>>,
     status: Option<FileTreeStatus>,
 ) -> impl IntoElement + use<> {
