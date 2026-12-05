@@ -2,58 +2,53 @@ use nsh_base::{
     ButtonElement, ContextMenuElement, MenuElement, MenuItemElement, button, context_menu,
     menu_item,
 };
-use nsh_core::{
-    element::{ImageSrc, Svg, svg},
-    prelude::*,
-};
+use nsh_core::{element::Svg, prelude::*};
+
+use nsh_icon_phosphor::Icon;
 
 use crate::ui::theme_class;
 
 pub(crate) mod glyph {
-    macro_rules! files {
-        ($($name:ident => $file:literal),+ $(,)?) => {
-            $(pub const $name: &str = include_str!(concat!("../icons/", $file, ".svg"));)+
-        };
-    }
+    use nsh_icon_phosphor::{Icon, Phosphor};
 
-    files! {
-        ARCHIVE => "archive",
-        ARROW_DOWN => "arrow-down",
-        FETCH => "arrow-down-up",
-        ARROW_UP => "arrow-up",
-        CHEVRON => "chevron-down",
-        CHEVRON_RIGHT => "chevron-right",
-        CLOCK => "rotate-ccw-clock",
-        COPY => "copy",
-        DIFF => "file-diff",
-        FILE => "file",
-        FILE_MINUS => "file-minus",
-        FILE_OUTPUT => "file-output",
-        FILE_PLUS => "file-plus",
-        FILE_QUESTION_MARK => "file-question-mark",
-        FOLDER => "folder",
-        GLOBE => "globe",
-        KEY => "key",
-        KEYBOARD => "keyboard",
-        MONITOR => "monitor",
-        OPEN_FOLDER => "folder-open",
-        WORKSPACE => "folder-git-2",
-        BRANCH => "git-branch",
-        NAVIGATOR => "panel-left",
-        SEARCH => "search",
-        SETTINGS => "settings-2",
-        SPARKLES => "sparkles",
-        TERMINAL => "terminal",
-        TAG => "tag",
-        TRASH => "trash",
-        CLOSE => "x",
-    }
+    pub const ARCHIVE: Icon = Phosphor::Archive;
+    pub const ARROW_DOWN: Icon = Phosphor::ArrowDown;
+    pub const FETCH: Icon = Phosphor::ArrowsDownUp;
+    pub const ARROW_UP: Icon = Phosphor::ArrowUp;
+    pub const CHEVRON: Icon = Phosphor::CaretDown;
+    pub const CHEVRON_RIGHT: Icon = Phosphor::CaretRight;
+    pub const CLOCK: Icon = Phosphor::ClockCounterClockwise;
+    pub const COPY: Icon = Phosphor::Copy;
+    pub const DIFF: Icon = Phosphor::GitDiff;
+    pub const FILE: Icon = Phosphor::File;
+    pub const FILE_MINUS: Icon = Phosphor::FileMinus;
+    pub const FILE_OUTPUT: Icon = Phosphor::NotePencil;
+    pub const FILE_PLUS: Icon = Phosphor::FilePlus;
+    pub const FILE_QUESTION_MARK: Icon = Phosphor::FileDashed;
+    pub const FOLDER: Icon = Phosphor::Folder;
+    pub const GLOBE: Icon = Phosphor::Globe;
+    pub const KEY: Icon = Phosphor::Key;
+    pub const KEYBOARD: Icon = Phosphor::Keyboard;
+    pub const MONITOR: Icon = Phosphor::Monitor;
+    pub const OPEN_FOLDER: Icon = Phosphor::FolderOpen;
+    pub const WORKSPACE: Icon = Phosphor::Folders;
+    pub const BRANCH: Icon = Phosphor::GitBranch;
+    pub const NAVIGATOR: Icon = Phosphor::SidebarSimple;
+    pub const COLUMNS: Icon = Phosphor::Columns;
+    pub const SEARCH: Icon = Phosphor::MagnifyingGlass;
+    pub const SETTINGS: Icon = Phosphor::SlidersHorizontal;
+    pub const SPARKLES: Icon = Phosphor::Sparkle;
+    pub const TERMINAL: Icon = Phosphor::Terminal;
+    pub const TAG: Icon = Phosphor::Tag;
+    pub const TRASH: Icon = Phosphor::Trash;
+    pub const CLOSE: Icon = Phosphor::X;
+    pub const PLUS: Icon = Phosphor::Plus;
+    pub const CHECK: Icon = Phosphor::Check;
+    pub const DOTS_SIX_VERTICAL: Icon = Phosphor::DotsSixVertical;
 }
 
-pub(crate) fn icon(svg_markup: &'static str, size: f32) -> Svg {
-    svg(ImageSrc::svg_markup(svg_markup))
-        .size(px(size))
-        .flex_none()
+pub(crate) fn icon(symbol: Icon, size: f32) -> Svg {
+    nsh_icon_phosphor::icon(symbol).size(px(size)).flex_none()
 }
 
 pub(crate) fn disclosure_icon(
@@ -235,7 +230,7 @@ pub(crate) fn resource_button() -> ButtonElement {
 
 pub(crate) fn resource_disclosure(
     expanded: Signal<bool>,
-    symbol: &'static str,
+    symbol: Icon,
     title: impl Fn() -> String + 'static,
 ) -> ButtonElement {
     resource_button()
@@ -255,5 +250,5 @@ pub(crate) fn resource_add(title: impl Fn() -> String + 'static) -> ButtonElemen
              focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] disabled:opacity-40",
         ))
         .accessibility_label(move || Some(title().into()))
-        .child(text("+"))
+        .child(icon(glyph::PLUS, 12.0))
 }

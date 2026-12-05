@@ -3341,7 +3341,7 @@ fn inspector(
                         .child(blame.button())
                         .child(crate::chrome::diff_mode_button(state.split)
                             .h(px(28.0)).px_2p5().items_center().justify_center()
-                            .child(crate::chrome::icon(crate::chrome::glyph::NAVIGATOR, 13.0))
+                            .child(crate::chrome::icon(crate::chrome::glyph::COLUMNS, 13.0))
                         ),
                     )
                     .child(dynamic(move || {

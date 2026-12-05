@@ -309,7 +309,10 @@ impl InteractiveRebase {
                                 drag.set(Some((drag_source.clone(), point.page.y.0)));
                             }
                         })
-                        .child(text("⠿").app_class("text-sm")),
+                        .child(
+                            crate::chrome::icon(crate::chrome::glyph::DOTS_SIX_VERTICAL, 14.0)
+                                .pointer_events(PointerEvents::None),
+                        ),
                 )
                 .child(
                     crate::ui::select(

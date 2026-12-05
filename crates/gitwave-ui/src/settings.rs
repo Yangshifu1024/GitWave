@@ -23,6 +23,7 @@ use nsh_core::{
     prelude::*,
     t,
 };
+use nsh_icon_phosphor::Icon;
 
 use crate::{
     appearance::{DEFAULT_MONO_FAMILY, Preference, Preferences, STYLE_KEY, Style, uses_radix},
@@ -43,7 +44,7 @@ enum Section {
 }
 
 impl Section {
-    fn pages() -> [(Self, &'static str, &'static str); 6] {
+    fn pages() -> [(Self, &'static str, Icon); 6] {
         [
             (Self::General, "settings.sections.general", glyph::SETTINGS),
             (

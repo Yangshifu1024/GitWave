@@ -842,7 +842,7 @@ dependencies = [
  "libgit2-sys",
  "percent-encoding",
  "reqwest",
- "resvg",
+ "resvg 0.50.0",
  "rustix",
  "same-file",
  "serde",
@@ -878,6 +878,7 @@ dependencies = [
  "gitwave-core",
  "nsh-base",
  "nsh-core",
+ "nsh-icon-phosphor",
  "serde",
  "serde_json",
  "tokio",
@@ -920,6 +921,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e20f99e46474f56bd905c56e817ebddcf377a611f94c53ac4649e4d3fa3c0cd0"
 dependencies = [
  "arraydeque",
+ "smallvec",
+]
+
+[[package]]
+name = "harfrust"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c03d949a14aa089bbb282f7dd76a498a7f684428e4257202efc119ec010376f9"
+dependencies = [
+ "bitflags 2.13.2",
+ "bytemuck",
+ "read-fonts 0.41.0",
  "smallvec",
 ]
 
@@ -1695,6 +1708,8 @@ checksum = "ad4d1b16bf80a42175276b5e918fe38babab810f735cad7b72a7253d9d7515b3"
 dependencies = [
  "cap-std",
  "crc32fast",
+ "flate2",
+ "gif",
  "httpdate",
  "imagesize",
  "libc",
@@ -1702,11 +1717,13 @@ dependencies = [
  "nsh-macros",
  "ordered-float",
  "percent-encoding",
+ "resvg 0.48.1",
  "rust-i18n",
  "rustc-hash",
  "serde",
  "serde_json",
  "sha2",
+ "simplecss",
  "skrifa 0.44.0",
  "slab",
  "taffy",
@@ -1716,6 +1733,25 @@ dependencies = [
  "url",
  "windows-sys 0.61.2",
  "wuff",
+]
+
+[[package]]
+name = "nsh-icon"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c00d480508e25545d1ca6bd0e629cf2a334479108089da7a28d8330ccc5d5b28"
+dependencies = [
+ "nsh-core",
+]
+
+[[package]]
+name = "nsh-icon-phosphor"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c51bdfd9fc5552f023803c79aede7f3bd8137484d75b632220c644818b55a124"
+dependencies = [
+ "nsh-core",
+ "nsh-icon",
 ]
 
 [[package]]
@@ -2214,6 +2250,24 @@ dependencies = [
 
 [[package]]
 name = "resvg"
+version = "0.48.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "67e3803f97b999e80cbf7c6ecdd07a8102204d92e1633cf48783720c521196bd"
+dependencies = [
+ "bytemuck",
+ "gif",
+ "image-webp",
+ "log",
+ "pico-args",
+ "rgb",
+ "svgtypes",
+ "tiny-skia",
+ "usvg 0.48.1",
+ "zune-jpeg",
+]
+
+[[package]]
+name = "resvg"
 version = "0.50.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77bb4b284cf8a5c8ae721594af53387fb755d2196fddb32b2acfb4fa9251fa0c"
@@ -2226,7 +2280,7 @@ dependencies = [
  "rgb",
  "svgtypes",
  "tiny-skia",
- "usvg",
+ "usvg 0.50.0",
  "zune-jpeg",
 ]
 
@@ -3310,6 +3364,33 @@ dependencies = [
 
 [[package]]
 name = "usvg"
+version = "0.48.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "977d0a4abdef933f424a99fe09f95576e089b90aebc6f016a3bc813762493e91"
+dependencies = [
+ "base64 0.23.1",
+ "data-url",
+ "fontdb",
+ "harfrust 0.12.0",
+ "imagesize",
+ "kurbo",
+ "log",
+ "pico-args",
+ "roxmltree 0.21.2",
+ "simplecss",
+ "siphasher",
+ "skrifa 0.44.0",
+ "strict-num",
+ "svgtypes",
+ "tiny-skia-path",
+ "unicode-bidi",
+ "unicode-script",
+ "unicode-vo",
+ "xmlwriter",
+]
+
+[[package]]
+name = "usvg"
 version = "0.50.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bdb896f04730b97805bbc3191fc57e4bf03face0f14577dd42e783c4d8c98802"
@@ -3318,7 +3399,7 @@ dependencies = [
  "data-url",
  "flate2",
  "fontdb",
- "harfrust",
+ "harfrust 0.15.0",
  "imagesize",
  "kurbo",
  "log",

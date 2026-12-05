@@ -137,7 +137,7 @@ impl Tags {
                 .child(crate::chrome::title_action()
                     .accessibility_label(|| Some(t!("branches.menu.newTag").into()))
                     .disabled(move || self.busy.get() || self.repo.with(Option::is_none))
-                    .child(text("+"))
+                    .child(chrome::icon(chrome::glyph::PLUS, 14.0))
                     .on_press(move || self.open(self.commit.get_untracked()))))
             .child(dynamic(move || {
                 entries.with(|items| items.as_ref().is_some_and(Vec::is_empty)).then(|| {

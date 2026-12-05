@@ -128,8 +128,7 @@ pub(crate) fn checkbox(
              disabled:bg-muted disabled:border-border",
         ))
         .indicator(
-            text("✓")
-                .text_xs()
+            crate::chrome::icon(crate::chrome::glyph::CHECK, 12.0)
                 .text_color(move || theme().primary_foreground)
                 .style_when(move || !checked(), |style| style.opacity(0.0)),
         )

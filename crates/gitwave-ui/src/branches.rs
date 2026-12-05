@@ -1039,14 +1039,20 @@ fn branch_row(
                             .items_center()
                             .gap_1()
                             .app_class("text-[10px] text-workbench-muted group-selected/branch-row:text-foreground")
-                            .children(
-                                (branch.ahead > 0)
-                                    .then(|| text(format!("↑{}", branch.ahead)).flex_shrink(0.0)),
-                            )
-                            .children(
-                                (branch.behind > 0)
-                                    .then(|| text(format!("↓{}", branch.behind)).flex_shrink(0.0)),
-                            )
+                            .children([
+                                (branch.ahead, crate::chrome::glyph::ARROW_UP, "branches.status.ahead"),
+                                (branch.behind, crate::chrome::glyph::ARROW_DOWN, "branches.status.behind"),
+                            ].into_iter().filter(|(count, _, _)| *count > 0).map(|(count, glyph, label)| {
+                                view()
+                                    .flex_none()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(1.0))
+                                    .role(AccessibilityRole::Group)
+                                    .label(move || t!(label, count = count))
+                                    .child(crate::chrome::icon(glyph, 10.0))
+                                    .child(text(count.to_string()))
+                            }))
                             .children(branch.is_current.then(|| {
                                 text("HEAD").app_class("shrink-0 rounded border border-workbench-outline bg-workbench-selection px-1 text-[9px] font-semibold text-workbench-ink")
                             })),
