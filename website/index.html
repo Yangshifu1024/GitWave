@@ -3,677 +3,207 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>GitWave — Local-first Git client with AI collaboration</title>
+    <title>GitWave — Desktop Git client</title>
     <meta
       name="description"
-      content="GitWave is a local-first Git client for macOS, Windows and Linux with AI collaboration on your terms: bring your own key, and your diffs stay on your machine."
+      content="Organize repositories in workspaces, review changes and commit with GitWave, an open-source desktop Git client for macOS, Windows and Linux."
     />
-    <meta property="og:title" content="GitWave — Local-first Git client with AI collaboration" />
+    <meta property="og:title" content="GitWave — Desktop Git client" />
     <meta
       property="og:description"
-      content="A local-first Git client for macOS, Windows and Linux. Bring your own AI key; your diffs stay local."
+      content="A desktop Git client with workspaces, a visual commit graph, selective staging and optional AI assistance."
     />
     <meta property="og:image" content="https://gitwave.work/icon.png" />
     <meta property="og:url" content="https://gitwave.work" />
     <meta name="twitter:card" content="summary" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fafafa" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#171717" />
     <link rel="canonical" href="https://gitwave.work/" />
     <link rel="alternate" hreflang="en" href="https://gitwave.work/" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f5f7" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0b0d" />
-    <style>
-      :root {
-        --accent: #007aff;
-        --accent-hover: #0071eb;
-        --bg: #ffffff;
-        --bg-subtle: #f5f5f7;
-        --card: #ffffff;
-        --text: #1d1d1f;
-        --text-2: #6e6e73;
-        --border: rgba(0, 0, 0, 0.08);
-        --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.06);
-        --shadow-icon: 0 8px 24px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.08);
-      }
-      @media (prefers-color-scheme: dark) {
-        :root {
-          --bg: #0b0b0d;
-          --bg-subtle: #131316;
-          --card: #16161a;
-          --text: #f5f5f7;
-          --text-2: #a1a1a6;
-          --border: rgba(255, 255, 255, 0.1);
-          --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.3);
-          --shadow-icon: 0 8px 24px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.4);
-        }
-      }
-      * {
-        margin: 0;
-        padding: 0;
-        box-sizing: border-box;
-      }
-      html {
-        scroll-behavior: smooth;
-      }
-      body {
-        font-family:
-          -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Cantarell, sans-serif;
-        background: var(--bg);
-        color: var(--text);
-        line-height: 1.5;
-        -webkit-font-smoothing: antialiased;
-      }
-      .wrap {
-        max-width: 1080px;
-        margin: 0 auto;
-        padding: 0 24px;
-      }
-
-      /* nav */
-      nav {
-        position: sticky;
-        top: 0;
-        z-index: 10;
-        background: color-mix(in srgb, var(--bg) 80%, transparent);
-        backdrop-filter: blur(12px);
-        -webkit-backdrop-filter: blur(12px);
-        border-bottom: 1px solid var(--border);
-      }
-      .nav-inner {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        height: 56px;
-      }
-      .brand {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        font-weight: 600;
-        font-size: 17px;
-        color: var(--text);
-        text-decoration: none;
-      }
-      .brand img {
-        width: 26px;
-        height: 26px;
-        border-radius: 6px;
-      }
-      .nav-links {
-        display: flex;
-        align-items: center;
-        gap: 20px;
-      }
-      .nav-links a {
-        color: var(--text-2);
-        text-decoration: none;
-        font-size: 14px;
-      }
-      .nav-links a:hover {
-        color: var(--text);
-      }
-      .nav-links a.gh {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-      }
-
-      /* buttons */
-      .btn {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        padding: 12px 24px;
-        border-radius: 8px;
-        font-size: 15px;
-        font-weight: 600;
-        text-decoration: none;
-        transition:
-          background 160ms ease-out,
-          transform 160ms ease-out;
-      }
-      .btn-primary {
-        background: var(--accent);
-        color: #fff;
-      }
-      .btn-primary:hover {
-        background: var(--accent-hover);
-      }
-      .btn-secondary {
-        background: var(--bg-subtle);
-        color: var(--text);
-        border: 1px solid var(--border);
-      }
-      .btn-secondary:hover {
-        background: color-mix(in srgb, var(--bg-subtle) 88%, var(--text));
-      }
-      .btn-sm {
-        padding: 7px 14px;
-        font-size: 13px;
-      }
-
-      /* hero */
-      .hero {
-        padding: 88px 0 72px;
-        text-align: center;
-      }
-      .hero img.app-icon {
-        width: 104px;
-        height: 104px;
-        border-radius: 22%;
-        box-shadow: var(--shadow-icon);
-      }
-      .badge {
-        display: inline-block;
-        margin-top: 28px;
-        padding: 4px 12px;
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 12px;
-        color: var(--text-2);
-        border: 1px solid var(--border);
-        border-radius: 999px;
-        background: var(--bg-subtle);
-      }
-      .hero h1 {
-        margin-top: 16px;
-        font-size: clamp(40px, 7vw, 64px);
-        font-weight: 700;
-        letter-spacing: -0.02em;
-      }
-      .hero .tagline {
-        margin-top: 12px;
-        font-size: clamp(18px, 3vw, 22px);
-        color: var(--text-2);
-      }
-      .hero .sub {
-        margin: 16px auto 0;
-        max-width: 560px;
-        font-size: 15px;
-        color: var(--text-2);
-      }
-      .hero .cta {
-        margin-top: 32px;
-        display: flex;
-        gap: 12px;
-        justify-content: center;
-        flex-wrap: wrap;
-      }
-      .hero .platforms {
-        margin-top: 16px;
-        font-size: 13px;
-        color: var(--text-2);
-      }
-
-      /* sections */
-      section {
-        padding: 72px 0;
-      }
-      .section-head {
-        text-align: center;
-        max-width: 640px;
-        margin: 0 auto 48px;
-      }
-      .section-head h2 {
-        font-size: clamp(28px, 4vw, 36px);
-        font-weight: 700;
-        letter-spacing: -0.015em;
-      }
-      .section-head p {
-        margin-top: 12px;
-        color: var(--text-2);
-        font-size: 16px;
-      }
-
-      /* features */
-      .features {
-        background: var(--bg-subtle);
-      }
-      .grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-        gap: 16px;
-      }
-      .card {
-        background: var(--card);
-        border: 1px solid var(--border);
-        border-radius: 12px;
-        padding: 24px;
-        box-shadow: var(--shadow-card);
-      }
-      .card .icon {
-        width: 40px;
-        height: 40px;
-        border-radius: 8px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        background: color-mix(in srgb, var(--accent) 12%, transparent);
-        color: var(--accent);
-      }
-      .card h3 {
-        margin-top: 16px;
-        font-size: 16px;
-        font-weight: 600;
-      }
-      .card p {
-        margin-top: 8px;
-        font-size: 14px;
-        color: var(--text-2);
-      }
-
-      /* download */
-      .download {
-        background: var(--bg-subtle);
-      }
-      .dl-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-        gap: 16px;
-      }
-      .dl-card {
-        text-align: center;
-        padding: 32px 24px;
-      }
-      .dl-card .os {
-        font-size: 28px;
-      }
-      .dl-card h3 {
-        margin-top: 12px;
-        font-size: 17px;
-        font-weight: 600;
-      }
-      .dl-card .fmt {
-        margin-top: 6px;
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 12px;
-        color: var(--text-2);
-      }
-      .dl-card .btn {
-        margin-top: 20px;
-        width: 100%;
-        justify-content: center;
-      }
-      .dl-note {
-        margin-top: 24px;
-        text-align: center;
-        font-size: 13px;
-        color: var(--text-2);
-      }
-
-      /* footer */
-      footer {
-        border-top: 1px solid var(--border);
-        padding: 32px 0;
-      }
-      .foot-inner {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        flex-wrap: wrap;
-        gap: 12px;
-        font-size: 13px;
-        color: var(--text-2);
-      }
-      .foot-inner a {
-        color: var(--text-2);
-        text-decoration: none;
-      }
-      .foot-inner a:hover {
-        color: var(--text);
-      }
-
-      @media (max-width: 640px) {
-        .hero {
-          padding: 64px 0 56px;
-        }
-        section {
-          padding: 56px 0;
-        }
-        .nav-links a.hide-sm {
-          display: none;
-        }
-      }
-    </style>
+    <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <nav>
-      <div class="wrap nav-inner">
-        <a class="brand" href="/"><img src="/icon.png" alt="GitWave icon" />GitWave</a>
-        <div class="nav-links">
-          <a
-            class="gh hide-sm"
-            href="https://github.com/Yangshifu1024/GitWave"
-            target="_blank"
-            rel="noopener"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path
-                d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.75 2.69 1.25 3.34.95.1-.74.4-1.25.72-1.53-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.12 3.05.74.81 1.18 1.83 1.18 3.09 0 4.41-2.69 5.38-5.25 5.67.41.35.77 1.05.77 2.12 0 1.53-.01 2.76-.01 3.14 0 .3.2.67.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"
-              />
-            </svg>
-            GitHub
-          </a>
-          <a class="btn btn-primary btn-sm" href="#download">Download</a>
-        </div>
-      </div>
-    </nav>
-
-    <header class="hero">
-      <div class="wrap">
-        <img class="app-icon" src="/icon.png" alt="GitWave app icon" width="104" height="104" />
-        <div class="badge">v1.6.0</div>
-        <h1>GitWave</h1>
-        <p class="tagline">A local-first Git client with AI collaboration.</p>
-        <p class="sub">
-          Full-featured visual Git for everyday work — workspaces, history graph, diffs and branches
-          — with AI assistance on your terms.
-        </p>
-        <div class="cta">
-          <a
-            class="btn btn-primary"
-            href="https://github.com/Yangshifu1024/GitWave/releases/latest"
-            target="_blank"
-            rel="noopener"
-          >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="7 10 12 15 17 10" />
-              <line x1="12" y1="15" x2="12" y2="3" />
-            </svg>
-            Download for macOS
-          </a>
-          <a
-            class="btn btn-secondary"
-            href="https://github.com/Yangshifu1024/GitWave"
-            target="_blank"
-            rel="noopener"
-            >View on GitHub</a
-          >
-        </div>
-        <p class="platforms">Also available for Windows and Linux — no system Git required.</p>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="wrap header-inner">
+        <a class="brand" href="./"><img src="icon.png" alt="" width="28" height="28" />GitWave</a>
+        <nav class="site-nav" aria-label="Main navigation">
+          <a href="#features">Features</a>
+          <a href="#download">Download</a>
+          <a href="https://github.com/Yangshifu1024/GitWave">GitHub</a>
+        </nav>
       </div>
     </header>
 
-    <section class="features">
-      <div class="wrap">
-        <div class="section-head">
-          <h2>Everything a Git client should do</h2>
-          <p>
-            Built as a native-feeling desktop app, powered by vendored libgit2 — not a shell around
-            your system Git.
+    <main id="main" tabindex="-1">
+      <section class="hero wrap" aria-labelledby="hero-heading">
+        <div class="hero-copy">
+          <div class="badge">v1.6.0</div>
+          <h1 id="hero-heading">A desktop<br />Git client</h1>
+          <p class="hero-description">
+            Switch between repositories, follow commit history, and stage individual lines from a
+            single workbench.
           </p>
+          <div class="actions">
+            <a class="button button-primary" href="#download">Download GitWave</a>
+            <a class="button button-secondary" href="https://github.com/Yangshifu1024/GitWave"
+              >View source</a
+            >
+          </div>
+          <p class="availability">macOS · Windows · Linux</p>
         </div>
-        <div class="grid">
-          <div class="card">
-            <div class="icon">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="m12 2 8.5 4.8a1 1 0 0 1 0 1.7L12 13.4 3.5 8.5a1 1 0 0 1 0-1.7L12 2Z" />
-                <path d="m3.5 12.5 8.5 4.8 8.5-4.8" />
-                <path d="m3.5 16.5 8.5 4.8 8.5-4.8" />
-              </svg>
-            </div>
-            <h3>Workspaces</h3>
-            <p>
-              Switch workspaces and repositories from the sidebar. Reorder repositories by dragging
-              or move through the list with the keyboard. Add several local repositories at once.
-              GitWave skips duplicates, reports unusable paths, and selects the last repository added.
-              Each workspace keeps its own prompt templates and offline rules.
-            </p>
-          </div>
-          <div class="card">
-            <div class="icon">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Z" />
-                <path d="M14 2v6h6" />
-                <path d="m9 15 2 2 4-4" />
-              </svg>
-            </div>
-            <h3>Working copy</h3>
-            <p>
-              Stage, unstage, discard and ignore with confidence. Unresolved index conflicts appear
-              in the Changes count and open directly in the conflict editor, even outside an active
-              merge. Conventional-commit assistance and AI-assisted messages make committing fast.
-            </p>
-          </div>
-          <div class="card">
-            <div class="icon">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <circle cx="6" cy="6" r="3" />
-                <circle cx="6" cy="18" r="3" />
-                <circle cx="18" cy="8" r="3" />
-                <path d="M6 9v6" />
-                <path d="M15.5 9.9 8.9 16.3" />
-              </svg>
-            </div>
-            <h3>History &amp; branches</h3>
-            <p>
-              Search the graph by message, author or SHA. The Tide Workbench splits the main area into peer
-              History and Changes workspaces with a resizable history pane above a wide file/diff
-              inspector, keeping selections, drafts and the commit composer scoped to the repository
-              you are working in. Circular graph nodes and merge geometry are preserved, with
-              horizontal panning, aligned metadata columns, full topology access and quiet ref
-              labels. Full branch operations, double-click a remote branch to check it out as a
-              tracked local, and right-click menus on commits and refs — checkout, cherry-pick,
-              revert, reset and more. Set upstream tracking from the complete remote-branch list,
-              and the sidebar auto-expands to the branch you check out.
-            </p>
-          </div>
-          <div class="card">
-            <div class="icon">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <rect x="3" y="3" width="18" height="18" rx="2" />
-                <path d="M12 3v18" />
-              </svg>
-            </div>
-            <h3>Diff viewer</h3>
-            <p>
-              Stage or unstage a hunk or individual changed lines in a tracked text file. Compact
-              expandable file rows and lazy previews, with side-by-side and unified views and
-              character-level highlighting inside changed lines, side-by-side image diffs (old vs
-              new, common image formats — for unstaged changes the new side reflects the live
-              worktree), and file-level context. Selected-file / side previews with explicit
-              truncation, virtualised text rows, paired split replacements and syntax highlighting
-              with on-demand language resources keep large diffs fast.
-            </p>
-          </div>
-          <div class="card">
-            <div class="icon">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path
-                  d="M12 3v2M12 19v2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M3 12h2M19 12h2M5.6 18.4 7 17M17 7l1.4-1.4"
-                />
-                <circle cx="12" cy="12" r="4" />
-              </svg>
-            </div>
-            <h3>AI collaboration</h3>
-            <p>
-              Preview the redacted prompt before sending. Review the title, body and branches before
-              creating a GitHub pull request through your authenticated GitHub CLI. Set your provider
-              and API key once in Settings. Explain commits, draft PR descriptions, or generate a
-              commit message. Diffs stay local unless you send them to your chosen provider.
-              Offline AI enforces loopback-only
-              connectivity, bypasses proxies, disables redirects, and screens complete blob versions
-              for private-key material before any diff fragment is sent.
-            </p>
-          </div>
-          <div class="card">
-            <div class="icon">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path
-                  d="M14.7 6.3a4.5 4.5 0 0 0-6.4 6.4l-5 5a1.5 1.5 0 0 0 2.1 2.1l5-5a4.5 4.5 0 0 0 6.4-6.4L14 11.2 12.8 10 14.7 6.3Z"
-                />
-              </svg>
-            </div>
-            <h3>Batteries included</h3>
-            <p>
-              Stash (scoped to the active repo — every entry opens a detail window with its file
-              list and diff, its actions are labelled buttons, apply pre-checks a working copy that
-              has uncommitted changes and drop confirms before running), interactive rebase,
-              worktrees, submodules, LFS, SSH key management, a command palette, auto-updates, a
-              background auto-refresh that keeps every repo in the workspace current on a
-              configurable interval, and system-proxy-aware networking. Open the active repo in your
-              file manager or choose an installed terminal or editor. The title bar remembers each
-              choice across restarts. Click the tool name to open it again or use the arrow to
-              switch. The app menu and the operation bar share a single-row custom title bar, with
-              macOS traffic lights and Windows / Linux window controls kept clear. Stash sits beside
-              the grouped Fetch, Pull and Push buttons. macOS native menu actions reliably open
-              Settings and repository dialogs. After installing a macOS update, Restart Now reopens
-              the app; restart request failures are visible and can be retried.
-            </p>
-          </div>
-        </div>
-      </div>
-    </section>
+        <picture class="workbench">
+          <source srcset="workbench-dark.webp" media="(prefers-color-scheme: dark)" />
+          <img
+            src="workbench-light.webp"
+            width="1200"
+            height="800"
+            alt="GitWave’s Changes view showing the repository sidebar, a file list, a TypeScript diff and the commit composer."
+            fetchpriority="high"
+          />
+        </picture>
+      </section>
 
-    <section class="download" id="download">
-      <div class="wrap">
-        <div class="section-head">
-          <h2>Download GitWave</h2>
-          <p>
-            Grab the latest build from GitHub Releases. All artifacts are produced by tagged CI
-            runs.
-          </p>
+      <section id="features" class="features" aria-labelledby="features-heading">
+        <div class="wrap section-content">
+          <h2 id="features-heading">From workspace to commit</h2>
+          <div class="feature-grid">
+            <article class="feature">
+              <div class="example" aria-hidden="true">
+                <div class="sample repo-sample">
+                  <div class="sample-header workspace-name">
+                    <strong>Atlas</strong>
+                    <span>3 repositories</span>
+                  </div>
+                  <div class="repo-list">
+                    <div class="repo sample-selected"><span class="folder-mark"></span>atlas-app</div>
+                    <div class="repo"><span class="folder-mark"></span>atlas-web</div>
+                    <div class="repo"><span class="folder-mark"></span>atlas-infra</div>
+                  </div>
+                </div>
+              </div>
+              <h3>Switch with context</h3>
+              <p>Group repositories into workspaces and keep each repository’s selection and draft.</p>
+            </article>
+
+            <article class="feature">
+              <div class="example" aria-hidden="true">
+                <div class="sample">
+                  <div class="sample-header"><strong>History</strong></div>
+                  <div class="history-list">
+                    <div class="history-row sample-selected">
+                      <span class="commit-node"></span>
+                      <span class="commit-title">Merge search UI updates</span>
+                      <span class="ref">main</span>
+                    </div>
+                    <div class="history-row">
+                      <span class="commit-node branch-node"></span>
+                      <span class="commit-title">Add search shortcuts</span>
+                      <code>ea4c2d1</code>
+                    </div>
+                    <div class="history-row">
+                      <span class="commit-node"></span>
+                      <span class="commit-title">Refactor query parsing</span>
+                      <code>5c8a02d</code>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <h3>Follow the history</h3>
+              <p>Trace branches on the commit graph and search by message, author or SHA.</p>
+            </article>
+
+            <article class="feature">
+              <div class="example" aria-hidden="true">
+                <div class="sample diff-sample">
+                  <div class="sample-header"><strong>src/search/index.ts</strong></div>
+                  <div class="diff-lines">
+                    <div class="diff-line removed"><span>21</span><code>− search(term, { limit });</code></div>
+                    <div class="diff-line added"><span>22</span><code>+ const page = pageFor(offset);</code></div>
+                    <div class="diff-line added"><span>23</span><code>+ search(term, { limit, page });</code></div>
+                  </div>
+                  <div class="diff-status">2 lines staged</div>
+                </div>
+              </div>
+              <h3>Stage just what you need</h3>
+              <p>Review unified or split diffs and stage individual lines or entire hunks.</p>
+            </article>
+
+            <article class="feature">
+              <div class="example" aria-hidden="true">
+                <div class="sample">
+                  <div class="sample-header"><strong>Prompt preview</strong><span>Optional AI</span></div>
+                  <dl class="prompt-fields">
+                    <div><dt>Task</dt><dd>Draft a commit message</dd></div>
+                    <div><dt>Context</dt><dd>src/search/index.ts · 2 staged lines</dd></div>
+                  </dl>
+                  <div class="prompt-status">Awaiting review</div>
+                </div>
+              </div>
+              <h3>Decide what AI sees</h3>
+              <p>Preview what goes to your provider when drafting messages or explaining commits.</p>
+            </article>
+          </div>
         </div>
-        <div class="dl-grid">
-          <div class="card dl-card">
-            <div class="os">&#63743;</div>
-            <h3>macOS</h3>
-            <div class="fmt">Apple silicon · signed &amp; notarized</div>
-            <a
-              class="btn btn-primary"
-              href="https://github.com/Yangshifu1024/GitWave/releases/latest"
-              target="_blank"
-              rel="noopener"
-              >Download</a
-            >
-          </div>
-          <div class="card dl-card">
-            <div class="os">&#128187;</div>
-            <h3>Windows</h3>
-            <div class="fmt">Windows x64 · Inno Setup installer</div>
-            <a
-              class="btn btn-secondary"
-              href="https://github.com/Yangshifu1024/GitWave/releases/latest"
-              target="_blank"
-              rel="noopener"
-              >Download</a
-            >
-          </div>
-          <div class="card dl-card">
-            <div class="os">&#128039;</div>
-            <h3>Linux</h3>
-            <div class="fmt">Linux x64 · .tar.gz application archive</div>
-            <a
-              class="btn btn-secondary"
-              href="https://github.com/Yangshifu1024/GitWave/releases/latest"
-              target="_blank"
-              rel="noopener"
-              >Download</a
-            >
-          </div>
-        </div>
-        <p class="dl-note">
-          <a
-            href="https://github.com/Yangshifu1024/GitWave/releases/latest"
-            target="_blank"
-            rel="noopener"
-            style="color: var(--accent); text-decoration: none"
-            >github.com/Yangshifu1024/GitWave/releases/latest</a
+      </section>
+
+      <section id="download" class="download wrap" aria-labelledby="download-heading">
+        <div class="download-copy">
+          <h2 id="download-heading">Download GitWave</h2>
+          <p>Choose the installer or archive for your system from the latest GitHub release.</p>
+          <a class="text-link" href="https://github.com/Yangshifu1024/GitWave/releases"
+            >Browse all releases</a
           >
+        </div>
+        <ul class="platform-list">
+          <li>
+            <div>
+              <h3>macOS</h3>
+              <p>Apple silicon · signed and notarized archive</p>
+            </div>
+            <a
+              class="button button-secondary button-small"
+              href="https://github.com/Yangshifu1024/GitWave/releases/latest"
+              aria-label="View release assets for macOS"
+              >View release</a
+            >
+          </li>
+          <li>
+            <div>
+              <h3>Windows</h3>
+              <p>x64 · Inno Setup installer</p>
+            </div>
+            <a
+              class="button button-secondary button-small"
+              href="https://github.com/Yangshifu1024/GitWave/releases/latest"
+              aria-label="View release assets for Windows"
+              >View release</a
+            >
+          </li>
+          <li>
+            <div>
+              <h3>Linux</h3>
+              <p>x64 · .tar.gz application archive</p>
+            </div>
+            <a
+              class="button button-secondary button-small"
+              href="https://github.com/Yangshifu1024/GitWave/releases/latest"
+              aria-label="View release assets for Linux"
+              >View release</a
+            >
+          </li>
+        </ul>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap footer-inner">
+        <p>
+          GitWave © Yangzhenbiao ·
+          <a href="https://github.com/Yangshifu1024/GitWave/blob/main/LICENSE">MIT License</a>
         </p>
-      </div>
-    </section>
-
-    <footer>
-      <div class="wrap foot-inner">
-        <span
-          >GitWave ·
-          <a
-            href="https://github.com/Yangshifu1024/GitWave/blob/main/LICENSE"
-            target="_blank"
-            rel="noopener"
-            >MIT License</a
-          >
-          © Yangzhenbiao</span
-        >
-        <span
-          ><a href="https://github.com/Yangshifu1024/GitWave" target="_blank" rel="noopener"
-            >GitHub</a
-          >
-          ·
-          <a href="https://github.com/Yangshifu1024/GitWave/issues" target="_blank" rel="noopener"
-            >Issues</a
-          ></span
-        >
+        <a href="https://github.com/Yangshifu1024/GitWave/issues">Report an issue</a>
       </div>
     </footer>
   </body>
