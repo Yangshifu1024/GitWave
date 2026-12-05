@@ -7,44 +7,75 @@ use gitwave_core::domain::history_graph::RowArt;
 use nsh_base::{DiffInline, DiffLayout, DiffViewElement, TreeItem, diff_view};
 use nsh_core::prelude::*;
 
+struct DirNode {
+    id: String,
+    label: String,
+    dirs: HashMap<String, usize>,
+    files: Vec<(String, String)>,
+}
+
 pub(crate) fn files_tree(files: &[FileSummary]) -> Vec<TreeItem> {
-    let mut roots = Vec::new();
+    let mut arena = vec![DirNode {
+        id: String::new(),
+        label: String::new(),
+        dirs: HashMap::new(),
+        files: Vec::new(),
+    }];
+    let mut prefix = String::new();
     for file in files {
         let mut path = file.path.as_str();
-        let mut prefix = String::new();
-        let mut nodes = &mut roots;
+        prefix.clear();
+        let mut current = 0usize;
         while let Some((segment, rest)) = path.split_once('/') {
             prefix.push_str(segment);
             prefix.push('/');
-            let index = match nodes
-                .iter()
-                .position(|item: &TreeItem| item.id.as_ref() == prefix.as_str())
-            {
-                Some(index) => index,
-                None => {
-                    nodes.push(TreeItem::new(prefix.clone(), segment.to_owned()));
-                    nodes.len() - 1
-                }
+            let next = if let Some(&existing) = arena[current].dirs.get(segment) {
+                existing
+            } else {
+                let id = arena.len();
+                arena.push(DirNode {
+                    id: prefix.clone(),
+                    label: segment.to_owned(),
+                    dirs: HashMap::new(),
+                    files: Vec::new(),
+                });
+                arena[current].dirs.insert(segment.to_owned(), id);
+                id
             };
-            nodes = &mut nodes[index].children;
+            current = next;
             path = rest;
         }
-        nodes.push(TreeItem::new(file.path.clone(), path.to_owned()));
+        arena[current]
+            .files
+            .push((file.path.clone(), path.to_owned()));
     }
-    sort_tree(&mut roots);
-    roots
-}
 
-fn sort_tree(items: &mut [TreeItem]) {
-    items.sort_by(|left, right| {
-        left.children
-            .is_empty()
-            .cmp(&right.children.is_empty())
-            .then_with(|| left.label.as_ref().cmp(right.label.as_ref()))
-    });
-    for item in items {
-        sort_tree(&mut item.children);
+    fn materialize(arena: &mut [DirNode], idx: usize) -> Vec<TreeItem> {
+        let dir_indices: Vec<usize> = arena[idx].dirs.values().copied().collect();
+        let files = std::mem::take(&mut arena[idx].files);
+
+        let mut dirs: Vec<TreeItem> = dir_indices
+            .into_iter()
+            .map(|child| {
+                let id = std::mem::take(&mut arena[child].id);
+                let label = std::mem::take(&mut arena[child].label);
+                let children = materialize(arena, child);
+                TreeItem::new(id, label).children(children)
+            })
+            .collect();
+        dirs.sort_by(|left, right| left.label.as_ref().cmp(right.label.as_ref()));
+
+        let mut leaves: Vec<TreeItem> = files
+            .into_iter()
+            .map(|(id, label)| TreeItem::new(id, label))
+            .collect();
+        leaves.sort_by(|left, right| left.label.as_ref().cmp(right.label.as_ref()));
+
+        dirs.extend(leaves);
+        dirs
     }
+
+    materialize(&mut arena, 0)
 }
 
 pub(crate) fn first_file(items: &[TreeItem]) -> Option<SharedString> {
@@ -611,5 +642,37 @@ mod tests {
             assert_eq!(status.old_path.as_deref(), file.old_path.as_deref());
         }
         assert!(!statuses.contains_key(&SharedString::from("src/")));
+    }
+
+    #[test]
+    fn files_tree_sorts_directories_before_files_at_scale() {
+        let mut files = Vec::new();
+        for dir in (0..50).rev() {
+            for file in (0..40).rev() {
+                files.push(FileSummary {
+                    path: format!("pkg/d-{dir:02}/f-{file:02}.rs"),
+                    old_path: None,
+                    kind: FileStatus::Modified,
+                    additions: 0,
+                    deletions: 0,
+                });
+            }
+        }
+        files.push(FileSummary {
+            path: "a-root.txt".to_owned(),
+            old_path: None,
+            kind: FileStatus::Added,
+            additions: 1,
+            deletions: 0,
+        });
+
+        let items = files_tree(&files);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].id.as_ref(), "pkg/");
+        assert_eq!(items[1].id.as_ref(), "a-root.txt");
+        assert_eq!(items[0].children.len(), 50);
+        assert_eq!(items[0].children[0].id.as_ref(), "pkg/d-00/");
+        assert_eq!(items[0].children[0].children.len(), 40);
+        assert_eq!(first_file(&items).as_deref(), Some("pkg/d-00/f-00.rs"));
     }
 }

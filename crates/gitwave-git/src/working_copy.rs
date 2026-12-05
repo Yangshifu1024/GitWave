@@ -1,13 +1,13 @@
 //! Working-copy status, stage / unstage, and commit via libgit2.
 
 use std::cell::Cell;
-use std::collections::{HashMap, hash_map::DefaultHasher};
+use std::collections::{HashMap, HashSet, hash_map::DefaultHasher};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use git2::{
-    Delta, Diff, DiffDelta, DiffFlags, DiffOptions, ErrorCode, FileMode, Index, IndexEntry,
-    IndexTime, ObjectType, Oid, Repository, Status, StatusOptions,
+    Delta, Diff, DiffDelta, DiffFindOptions, DiffFlags, DiffOptions, ErrorCode, FileMode, Index,
+    IndexEntry, IndexTime, ObjectType, Oid, Repository, Status, StatusOptions,
 };
 
 use crate::git2_adapter::{commit_signature, map_git_err};
@@ -16,6 +16,11 @@ use crate::worktree_guard::{ensure_path_in_workdir, reject_escaping_syntax};
 use gitwave_domain::error::{AppError, Result};
 use gitwave_domain::error_codes as codes;
 use gitwave_domain::working_copy::{FileChange, FileStatusKind, WorkingCopy};
+
+/// Maximum combined count of deleted + untracked worktree files for which
+/// content-based worktree rename detection runs. Above this limit libgit2's
+/// rename pass hashes thousands of untracked files and degrades status by 3-5x.
+const MAX_WORKTREE_RENAME_CANDIDATES: usize = 500;
 
 /// Build a `WorkingCopy` snapshot for `repo_id`.
 pub fn status(repo: &Repository, repo_id: &str) -> Result<WorkingCopy> {
@@ -26,8 +31,36 @@ pub fn status(repo: &Repository, repo_id: &str) -> Result<WorkingCopy> {
         (0, 0)
     };
 
-    let statuses = status_entries(repo, true)?;
-    let mut files: Vec<FileChange> = Vec::new();
+    let statuses = status_entries(repo, false)?;
+    let (mut wt_deleted, mut wt_new) = (0usize, 0usize);
+    let mut wt_deleted_paths = Vec::new();
+    let mut wt_new_paths = Vec::new();
+    for entry in statuses.iter() {
+        let flags = entry.status();
+        let is_deleted = flags.contains(Status::WT_DELETED);
+        let is_new = flags.contains(Status::WT_NEW);
+        if !is_deleted && !is_new {
+            continue;
+        }
+        if is_deleted {
+            wt_deleted += 1;
+        }
+        if is_new {
+            wt_new += 1;
+        }
+        if wt_deleted.saturating_add(wt_new) <= MAX_WORKTREE_RENAME_CANDIDATES
+            && let Some(path) = worktree_entry_path(&entry)
+        {
+            if is_deleted {
+                wt_deleted_paths.push(path.clone());
+            }
+            if is_new {
+                wt_new_paths.push(path);
+            }
+        }
+    }
+
+    let mut files: Vec<FileChange> = Vec::with_capacity(statuses.len());
 
     for entry in statuses.iter() {
         let fallback_path = entry.path().unwrap_or_default();
@@ -66,6 +99,37 @@ pub fn status(repo: &Repository, repo_id: &str) -> Result<WorkingCopy> {
         }
     }
 
+    // Run targeted worktree rename detection only over the bounded deleted +
+    // untracked candidate paths instead of re-scanning the entire worktree.
+    if wt_deleted > 0
+        && wt_new > 0
+        && wt_deleted.saturating_add(wt_new) <= MAX_WORKTREE_RENAME_CANDIDATES
+    {
+        let renames = detect_worktree_renames(repo, &wt_deleted_paths, &wt_new_paths)?;
+        if !renames.is_empty() {
+            let mut renamed_old = HashSet::with_capacity(renames.len());
+            let mut renamed_new = HashMap::with_capacity(renames.len());
+            for (old, new) in renames {
+                renamed_old.insert(old.clone());
+                renamed_new.insert(new, old);
+            }
+            files.retain(|file| {
+                file.staged
+                    || file.kind != FileStatusKind::Deleted
+                    || !renamed_old.contains(&file.path)
+            });
+            for file in &mut files {
+                if !file.staged
+                    && file.kind == FileStatusKind::Untracked
+                    && let Some(old) = renamed_new.remove(&file.path)
+                {
+                    file.kind = FileStatusKind::Renamed;
+                    file.old_path = Some(old);
+                }
+            }
+        }
+    }
+
     Ok(WorkingCopy {
         repo_id: repo_id.to_string(),
         branch,
@@ -76,6 +140,51 @@ pub fn status(repo: &Repository, repo_id: &str) -> Result<WorkingCopy> {
         behind,
         files,
     })
+}
+
+fn worktree_entry_path(entry: &git2::StatusEntry<'_>) -> Option<String> {
+    entry
+        .index_to_workdir()
+        .and_then(|delta| delta.new_file().path().or_else(|| delta.old_file().path()))
+        .map(|path| path.to_string_lossy().into_owned())
+        .or_else(|| entry.path().ok().map(str::to_owned))
+        .filter(|path| !path.is_empty())
+}
+
+fn detect_worktree_renames(
+    repo: &Repository,
+    deleted_paths: &[String],
+    untracked_paths: &[String],
+) -> Result<Vec<(String, String)>> {
+    let mut diff_opts = DiffOptions::new();
+    diff_opts
+        .include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .show_untracked_content(true)
+        .disable_pathspec_match(true);
+    for path in deleted_paths.iter().chain(untracked_paths.iter()) {
+        diff_opts.pathspec(path);
+    }
+    let mut diff = repo
+        .diff_index_to_workdir(None, Some(&mut diff_opts))
+        .map_err(map_git_err)?;
+    let mut find_opts = DiffFindOptions::new();
+    find_opts.renames(true).for_untracked(true);
+    diff.find_similar(Some(&mut find_opts))
+        .map_err(map_git_err)?;
+
+    let mut renames = Vec::new();
+    for delta in diff.deltas() {
+        if delta.status() == Delta::Renamed
+            && let (Some(old), Some(new)) = (delta.old_file().path(), delta.new_file().path())
+        {
+            renames.push((
+                old.to_string_lossy().into_owned(),
+                new.to_string_lossy().into_owned(),
+            ));
+        }
+    }
+    Ok(renames)
 }
 
 /// Optional additions and deletions keyed by (staged, file path).
@@ -313,14 +422,24 @@ fn worktree_kind(s: Status) -> Option<FileStatusKind> {
 
 /// Stage paths into the index (idempotent).
 pub fn stage_paths(repo: &Repository, paths: &[String]) -> Result<()> {
-    let mut index = repo.index().map_err(map_git_err)?;
+    if paths.is_empty() {
+        return Ok(());
+    }
     for path in paths {
         // `index.add_path` with an absolute path replaces the base and
         // `..` climbs out of the workdir — reject before libgit2 sees it.
         reject_escaping_syntax(path)?;
+    }
+    let workdir = repo.workdir();
+    let mut sorted: Vec<&str> = paths.iter().map(String::as_str).collect();
+    if sorted.len() > 1 {
+        sorted.sort_unstable();
+        sorted.dedup();
+    }
+    let mut index = repo.index().map_err(map_git_err)?;
+    for path in sorted {
         let p = Path::new(path);
-        let abs = repo.workdir().map(|w| w.join(p));
-        let deleted = abs.as_ref().is_some_and(|a| !a.exists());
+        let deleted = workdir.is_some_and(|w| std::fs::symlink_metadata(w.join(p)).is_err());
         if deleted {
             // Path relative for index API
             index.remove_path(p).map_err(map_git_err)?;
@@ -379,14 +498,35 @@ pub fn unstage_paths(repo: &Repository, paths: &[String]) -> Result<()> {
     index.write().map_err(map_git_err)
 }
 
-/// Stage every dirty path (tracked modifications + untracked).
+/// Stage every dirty path (tracked modifications + deletions + untracked).
 pub fn stage_all(repo: &Repository) -> Result<()> {
-    let snap = status(repo, "")?;
+    let mut index = repo.index().map_err(map_git_err)?;
+    if !index.has_conflicts() {
+        // Single-pass bulk staging avoids a separate status + rename scan and
+        // avoids re-evaluating .gitignore rules per path.
+        index
+            .add_all(["*"], git2::IndexAddOption::DEFAULT, None)
+            .map_err(map_git_err)?;
+        index.write().map_err(map_git_err)?;
+        return Ok(());
+    }
+    drop(index);
+
+    // Conservative fallback when merge conflicts exist so unresolved conflict
+    // entries are not blindly cleared.
+    let statuses = status_entries(repo, false)?;
     let mut paths = Vec::new();
-    let mut seen = HashMap::new();
-    for f in snap.files {
-        if !f.staged && seen.insert(f.path.clone(), ()).is_none() {
-            paths.push(f.path);
+    let mut seen = HashSet::new();
+    for entry in statuses.iter() {
+        let flags = entry.status();
+        if flags.contains(Status::CONFLICTED) || worktree_kind(flags).is_none() {
+            continue;
+        }
+        let Some(path) = worktree_entry_path(&entry) else {
+            continue;
+        };
+        if seen.insert(path.clone()) {
+            paths.push(path);
         }
     }
     stage_paths(repo, &paths)
@@ -1524,6 +1664,118 @@ mod tests {
         // Sibling repo-layout neighbour must not have been staged/written.
         assert!(repo.statuses(None).unwrap().is_empty());
         cleanup(&path);
+    }
+
+    #[test]
+    fn stage_all_stages_modifications_untracked_and_deletions_while_respecting_gitignore() {
+        let (path, repo) = build_linear_repo(2);
+        fs::write(path.join(".gitignore"), "*.ignored\n").unwrap();
+        fs::write(path.join("file0.txt"), "modified\n").unwrap();
+        fs::remove_file(path.join("file1.txt")).unwrap();
+        fs::write(path.join("brand_new.txt"), "new\n").unwrap();
+        fs::write(path.join("skip.ignored"), "ignored\n").unwrap();
+
+        stage_all(&repo).unwrap();
+        let wc = status(&repo, "r-1").unwrap();
+        cleanup(&path);
+
+        assert!(
+            wc.files.iter().all(|f| f.staged),
+            "all dirty entries should be staged: {:?}",
+            wc.files
+        );
+        assert!(
+            wc.files
+                .iter()
+                .any(|f| f.path == "file0.txt" && f.kind == FileStatusKind::Modified)
+        );
+        assert!(
+            wc.files
+                .iter()
+                .any(|f| f.path == "file1.txt" && f.kind == FileStatusKind::Deleted)
+        );
+        assert!(
+            wc.files
+                .iter()
+                .any(|f| f.path == "brand_new.txt" && f.kind == FileStatusKind::Added)
+        );
+        assert!(!wc.files.iter().any(|f| f.path == "skip.ignored"));
+    }
+
+    #[test]
+    fn status_skips_worktree_rename_detection_above_candidate_budget() {
+        let (path, repo) = build_linear_repo(1);
+        // Rename one tracked file, plus add enough untracked files to exceed
+        // MAX_WORKTREE_RENAME_CANDIDATES so rename matching is bypassed.
+        fs::rename(path.join("file0.txt"), path.join("moved0.txt")).unwrap();
+        for i in 0..MAX_WORKTREE_RENAME_CANDIDATES {
+            fs::write(path.join(format!("extra_{i:04}.txt")), "x\n").unwrap();
+        }
+
+        let wc = status(&repo, "r-1").unwrap();
+        cleanup(&path);
+
+        assert!(
+            !wc.files
+                .iter()
+                .any(|f| !f.staged && f.kind == FileStatusKind::Renamed),
+            "worktree rename detection should be skipped above candidate budget"
+        );
+        assert!(
+            wc.files
+                .iter()
+                .any(|f| f.path == "file0.txt" && !f.staged && f.kind == FileStatusKind::Deleted)
+        );
+        assert!(
+            wc.files.iter().any(|f| f.path == "moved0.txt"
+                && !f.staged
+                && f.kind == FileStatusKind::Untracked)
+        );
+    }
+
+    #[test]
+    fn stage_all_with_conflicts_preserves_conflicts_and_stages_renamed_worktree_edits() {
+        let (path, repo) = build_linear_repo(2); // file0.txt = "v0\n", file1.txt = "v1\n"
+        let sig = git2::Signature::now("Test", "test@local").unwrap();
+        crate::test_helpers::diverge_on_file0(&repo, &sig, false, |_| {});
+        let merged = crate::merge::merge_branch(&repo, "feature", false).unwrap();
+        assert!(
+            !merged.conflicts.is_empty(),
+            "expected conflict on file0.txt"
+        );
+        assert!(repo.index().unwrap().has_conflicts());
+
+        // Stage a rename of file1.txt -> renamed1.txt, then edit renamed1.txt in
+        // worktree (producing INDEX_RENAMED + WT_MODIFIED) and add an untracked file.
+        fs::rename(path.join("file1.txt"), path.join("renamed1.txt")).unwrap();
+        stage_paths(&repo, &["file1.txt".into(), "renamed1.txt".into()]).unwrap();
+        fs::write(path.join("renamed1.txt"), "v1\nedited after rename\n").unwrap();
+        fs::write(path.join("extra.txt"), "brand new\n").unwrap();
+
+        stage_all(&repo).unwrap();
+
+        let index = repo.index().unwrap();
+        assert!(
+            index.has_conflicts(),
+            "stage_all must not clear unresolved conflict entries"
+        );
+        let wc = status(&repo, "r-1").unwrap();
+        cleanup(&path);
+
+        assert!(
+            !wc.files
+                .iter()
+                .any(|f| !f.staged && f.path == "renamed1.txt"),
+            "worktree edit on staged-renamed path must be staged: {:?}",
+            wc.files
+        );
+        assert!(
+            wc.files
+                .iter()
+                .any(|f| f.staged && f.path == "extra.txt" && f.kind == FileStatusKind::Added),
+            "untracked file must be staged during conflict fallback: {:?}",
+            wc.files
+        );
     }
 }
 

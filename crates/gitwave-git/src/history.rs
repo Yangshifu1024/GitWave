@@ -1,8 +1,8 @@
 //! Commit log walking and lane assignment for the History graph.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use git2::Repository;
 
@@ -17,9 +17,18 @@ use gitwave_domain::history::{
 
 use super::branch::utf8_branch_name;
 
+/// Guardrail budgets for commit detail inspection. Listing changed file paths
+/// always stays fast because it only walks tree deltas; rename similarity and
+/// per-file line stats are skipped when a commit exceeds these limits.
+const COMMIT_DETAILS_MAX_RENAME_FILES: usize = 1_000;
+const COMMIT_DETAILS_MAX_LINE_STAT_FILES: usize = 256;
+const COMMIT_DETAILS_MAX_FILE_BYTES: u64 = 512 * 1024;
+const COMMIT_DETAILS_MAX_TOTAL_BYTES: u64 = 4 * 1024 * 1024;
+
 /// Full details for a single commit (inspector header): identity, full
 /// message, parents, and the changed-file list vs its first parent with
-/// rename tracking. `sha` accepts any revspec git can resolve.
+/// bounded rename tracking and line stats. `sha` accepts any revspec git can
+/// resolve.
 pub fn commit_details(repo: &Repository, sha: &str) -> Result<CommitDetails> {
     let commit = repo
         .revparse_single(sha)
@@ -44,60 +53,72 @@ pub fn commit_details(repo: &Repository, sha: &str) -> Result<CommitDetails> {
     let mut diff = repo
         .diff_tree_to_tree(tree_old.as_ref(), Some(&tree_new), None)
         .map_err(map_git_err)?;
-    // Enable rename/copy detection so deltas carry Renamed + old_path.
-    diff.find_similar(None).map_err(map_git_err)?;
 
-    // RefCell accumulator — same pattern as `diff_to_files` in diff.rs.
-    use std::cell::RefCell;
-    let files: RefCell<Vec<FileSummary>> = RefCell::new(Vec::new());
-    diff.foreach(
-        &mut |delta, _| {
-            let kind = match delta.status() {
-                git2::Delta::Added => FileStatus::Added,
-                git2::Delta::Deleted => FileStatus::Deleted,
-                git2::Delta::Renamed => FileStatus::Renamed,
-                git2::Delta::Copied => FileStatus::Copied,
-                git2::Delta::Untracked => FileStatus::Untracked,
-                _ => FileStatus::Modified,
-            };
-            let old_path = delta
-                .old_file()
-                .path()
-                .map(|p| p.to_string_lossy().into_owned());
-            let old_path = if matches!(kind, FileStatus::Renamed | FileStatus::Copied) {
-                old_path
-            } else {
-                None
-            };
-            let path = delta
-                .new_file()
-                .path()
-                .or_else(|| delta.old_file().path())
-                .map(|p| p.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            files.borrow_mut().push(FileSummary {
-                path,
-                old_path,
-                kind,
-                additions: 0,
-                deletions: 0,
-            });
-            true
-        },
-        None,
-        None,
-        Some(&mut |_delta, _hunk, line| {
-            if let Some(file) = files.borrow_mut().last_mut() {
-                match line.origin() {
-                    '+' => file.additions += 1,
-                    '-' => file.deletions += 1,
-                    _ => {}
-                }
+    let delta_count = diff.deltas().len();
+    if delta_count <= COMMIT_DETAILS_MAX_RENAME_FILES {
+        // Enable rename/copy detection so deltas carry Renamed + old_path.
+        diff.find_similar(None).map_err(map_git_err)?;
+    }
+
+    let final_count = diff.deltas().len();
+    let collect_stats = final_count <= COMMIT_DETAILS_MAX_LINE_STAT_FILES;
+    let odb = if collect_stats {
+        Some(repo.odb().map_err(map_git_err)?)
+    } else {
+        None
+    };
+    let mut remaining_bytes = COMMIT_DETAILS_MAX_TOTAL_BYTES;
+    let mut files = Vec::with_capacity(final_count);
+
+    for (index, delta) in diff.deltas().enumerate() {
+        let kind = match delta.status() {
+            git2::Delta::Added => FileStatus::Added,
+            git2::Delta::Deleted => FileStatus::Deleted,
+            git2::Delta::Renamed => FileStatus::Renamed,
+            git2::Delta::Copied => FileStatus::Copied,
+            git2::Delta::Untracked => FileStatus::Untracked,
+            _ => FileStatus::Modified,
+        };
+        let old_path = matches!(kind, FileStatus::Renamed | FileStatus::Copied)
+            .then(|| {
+                delta
+                    .old_file()
+                    .path()
+                    .map(|p| p.to_string_lossy().into_owned())
+            })
+            .flatten();
+        let path = delta
+            .new_file()
+            .path()
+            .or_else(|| delta.old_file().path())
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+
+        let (mut additions, mut deletions) = (0u32, 0u32);
+        if collect_stats
+            && !delta.flags().contains(git2::DiffFlags::BINARY)
+            && let Some(odb) = odb.as_ref()
+            && let Some(cost) = delta_line_stat_bytes(odb, &delta)
+            && let Some(left) = remaining_bytes.checked_sub(cost)
+        {
+            remaining_bytes = left;
+            if let Some(patch) = git2::Patch::from_diff(&diff, index).map_err(map_git_err)?
+                && !patch.delta().flags().contains(git2::DiffFlags::BINARY)
+            {
+                let (_, added, removed) = patch.line_stats().map_err(map_git_err)?;
+                additions = added as u32;
+                deletions = removed as u32;
             }
-            true
-        }),
-    )
-    .map_err(map_git_err)?;
+        }
+
+        files.push(FileSummary {
+            path,
+            old_path,
+            kind,
+            additions,
+            deletions,
+        });
+    }
 
     Ok(CommitDetails {
         sha: commit.id().to_string(),
@@ -106,8 +127,25 @@ pub fn commit_details(repo: &Repository, sha: &str) -> Result<CommitDetails> {
         time: commit.time().seconds(),
         message_full: commit.message().unwrap_or("").trim().to_string(),
         parents,
-        files: files.into_inner(),
+        files,
     })
+}
+
+fn delta_line_stat_bytes(odb: &git2::Odb<'_>, delta: &git2::DiffDelta<'_>) -> Option<u64> {
+    let mut total = 0u64;
+    for file in [delta.old_file(), delta.new_file()] {
+        let id = file.id();
+        if id.is_zero() {
+            continue;
+        }
+        let (size, kind) = odb.read_header(id).ok()?;
+        let bytes = size as u64;
+        if kind != git2::ObjectType::Blob || bytes > COMMIT_DETAILS_MAX_FILE_BYTES {
+            return None;
+        }
+        total = total.checked_add(bytes)?;
+    }
+    Some(total)
 }
 
 /// Full commit messages of the latest `n` commits on the current branch,
@@ -278,21 +316,20 @@ pub fn commit_log(repo: &Repository, max: u32, filter: Option<&str>) -> Result<V
     Ok(assign_lanes(raw, &refs_by_sha))
 }
 
-fn assign_lanes(
-    raw: Vec<Raw>,
-    refs_by_sha: &HashMap<String, Vec<CommitRef>>,
-) -> Vec<CommitSummary> {
-    // columns[i] = (sha, branch tag) expected next in this lane. The tag is
-    // the branch lineage the reservation belongs to: a commit carrying its
-    // own branch ref only consumes a reservation for that same branch. Only
-    // TRUE tips (no child in the loaded list) may start a fresh lane —
-    // ref-bearing commits on a continuous line follow their child's line.
-    let mut columns: Vec<Option<(String, Option<String>)>> = Vec::new();
-    let parent_shas: std::collections::HashSet<String> =
-        raw.iter().flat_map(|c| c.parents.iter().cloned()).collect();
-    let mut out: Vec<CommitSummary> = Vec::with_capacity(raw.len());
+/// Incremental lane allocator for topologically sorted commits (newest first).
+///
+/// In topological order every child appears before all of its parents, so a
+/// commit is a true tip (no child in the walked DAG) iff its SHA has not yet
+/// been recorded in `seen_parents`. That lets paged history allocate lanes in
+/// O(1) per new commit without cloning or recomputing the entire walked prefix.
+#[derive(Default)]
+struct LaneAssigner {
+    columns: Vec<Option<(String, Option<String>)>>,
+    seen_parents: HashSet<String>,
+}
 
-    for c in raw {
+impl LaneAssigner {
+    fn push(&mut self, c: Raw, refs_by_sha: &HashMap<String, Vec<CommitRef>>) -> CommitSummary {
         let refs = refs_by_sha.get(&c.sha).cloned().unwrap_or_default();
         let branch_refs: Vec<&str> = refs
             .iter()
@@ -305,10 +342,12 @@ fn assign_lanes(
             .map(|r| r.name.as_str())
             .collect();
         // A commit that is some other commit's parent lies on a continuous
-        // line and must never be pushed onto a fresh lane.
-        let is_tip = !parent_shas.contains(&c.sha);
+        // line and must never be pushed onto a fresh lane. Removing once visited
+        // keeps `seen_parents` bounded to the active frontier.
+        let is_tip = !self.seen_parents.remove(&c.sha);
 
-        let matching: Vec<usize> = columns
+        let matching: Vec<usize> = self
+            .columns
             .iter()
             .enumerate()
             .filter(|(_, slot)| slot.as_ref().is_some_and(|(sha, _)| sha == c.sha.as_str()))
@@ -317,7 +356,7 @@ fn assign_lanes(
 
         let lane: usize = if !matching.is_empty() {
             let own = matching.iter().copied().find(|i| {
-                columns[*i]
+                self.columns[*i]
                     .as_ref()
                     .and_then(|(_, tag)| tag.as_deref())
                     .is_some_and(|tag| branch_refs.contains(&tag))
@@ -327,8 +366,8 @@ fn assign_lanes(
                 // True tip of a stacked branch: the reserved line belongs to
                 // a different branch — start a fresh lane.
                 None if !branch_refs.is_empty() && is_tip => {
-                    columns.push(None);
-                    columns.len() - 1
+                    self.columns.push(None);
+                    self.columns.len() - 1
                 }
                 None => matching[0],
             }
@@ -336,28 +375,28 @@ fn assign_lanes(
             // First free lane. Branch tips pin their parent reservation on it
             // below, so sibling tips each end up on their own lane while
             // freed lanes get reused (Fork-style).
-            columns
+            self.columns
                 .iter()
                 .position(|slot| slot.is_none())
                 .unwrap_or_else(|| {
-                    columns.push(None);
-                    columns.len() - 1
+                    self.columns.push(None);
+                    self.columns.len() - 1
                 })
         };
 
-        if lane >= columns.len() {
-            columns.resize(lane + 1, None);
+        if lane >= self.columns.len() {
+            self.columns.resize(lane + 1, None);
         }
 
         // Lineage flowing down this lane: the commit's primary branch ref,
         // or the lane's existing tag for plain (ref-less) commits.
         let lineage = primary_branch(&refs)
             .map(str::to_string)
-            .or_else(|| columns[lane].as_ref().and_then(|(_, tag)| tag.clone()));
+            .or_else(|| self.columns[lane].as_ref().and_then(|(_, tag)| tag.clone()));
 
         // This commit occupies `lane`; clear every column that was waiting for it
         // (merge of multiple tips into one commit).
-        for slot in columns.iter_mut() {
+        for slot in self.columns.iter_mut() {
             if slot.as_ref().is_some_and(|(sha, _)| sha == c.sha.as_str()) {
                 *slot = None;
             }
@@ -370,22 +409,25 @@ fn assign_lanes(
         // Additional parents: open a lane tagged with the parent's own branch;
         // if the parent is already reserved elsewhere, leave it (edge curves).
         for (pi, parent) in c.parents.iter().enumerate() {
+            self.seen_parents.insert(parent.clone());
             if pi == 0 {
-                columns[lane] = Some((parent.clone(), lineage.clone()));
+                self.columns[lane] = Some((parent.clone(), lineage.clone()));
                 continue;
             }
-            let already = columns
+            let already = self
+                .columns
                 .iter()
                 .any(|slot| slot.as_ref().is_some_and(|(sha, _)| sha == parent.as_str()));
             if already {
                 continue;
             }
-            let free = columns
+            let free = self
+                .columns
                 .iter()
                 .position(|slot| slot.is_none())
                 .unwrap_or_else(|| {
-                    columns.push(None);
-                    columns.len() - 1
+                    self.columns.push(None);
+                    self.columns.len() - 1
                 });
             let parent_tag = refs_by_sha.get(parent).and_then(|rs| {
                 rs.iter()
@@ -397,10 +439,10 @@ fn assign_lanes(
                     })
                     .map(|r| r.name.clone())
             });
-            columns[free] = Some((parent.clone(), parent_tag));
+            self.columns[free] = Some((parent.clone(), parent_tag));
         }
 
-        out.push(CommitSummary {
+        CommitSummary {
             sha: c.sha,
             author: c.author,
             author_email: c.author_email,
@@ -409,26 +451,116 @@ fn assign_lanes(
             lane: lane as u32,
             parents: c.parents,
             refs,
-        });
+        }
     }
+}
 
+fn assign_lanes(
+    raw: Vec<Raw>,
+    refs_by_sha: &HashMap<String, Vec<CommitRef>>,
+) -> Vec<CommitSummary> {
+    let mut assigner = LaneAssigner::default();
+    let mut out = Vec::with_capacity(raw.len());
+    for commit in raw {
+        out.push(assigner.push(commit, refs_by_sha));
+    }
     out
 }
 
 const SNAPSHOT_LIMIT: usize = 100_000;
 const SEARCH_SCAN_BUDGET: usize = 2_000;
 const SNAPSHOT_CACHE_SIZE: usize = 4;
+const FILTERED_CACHE_SIZE: usize = 8;
 
-struct HistorySnapshot {
-    id: u64,
+type RefEntry = (Box<[u8]>, Option<git2::Oid>, Option<Box<[u8]>>);
+
+#[derive(PartialEq, Eq)]
+struct HistoryFingerprint {
+    refs: Vec<RefEntry>,
+    head: Option<(Box<[u8]>, Option<git2::Oid>)>,
+}
+
+struct HistoryDecodeState {
+    laid_out: Vec<CommitSummary>,
+    search_text: Vec<String>,
+    assigner: LaneAssigner,
+}
+
+struct HistoryBase {
     repo_path: std::path::PathBuf,
-    fingerprint: Vec<String>,
-    filter: Option<String>,
+    fingerprint: HistoryFingerprint,
     oids: Vec<git2::Oid>,
     truncated: bool,
     refs: HashMap<String, Vec<CommitRef>>,
-    raw: Vec<Raw>,
-    search_text: Vec<String>,
+    state: Mutex<HistoryDecodeState>,
+}
+
+#[derive(Clone)]
+struct HistorySnapshot {
+    id: u64,
+    filter: Option<String>,
+    base: Arc<HistoryBase>,
+}
+
+#[derive(Default)]
+struct HistoryCache {
+    unfiltered: VecDeque<HistorySnapshot>,
+    filtered: VecDeque<HistorySnapshot>,
+}
+
+impl HistoryCache {
+    fn queue_mut(&mut self, filtered: bool) -> &mut VecDeque<HistorySnapshot> {
+        if filtered {
+            &mut self.filtered
+        } else {
+            &mut self.unfiltered
+        }
+    }
+
+    fn take_cursor(
+        &mut self,
+        id: u64,
+        filter: &Option<String>,
+        repo_path: &std::path::Path,
+        fingerprint: &HistoryFingerprint,
+    ) -> Option<HistorySnapshot> {
+        let queue = self.queue_mut(filter.is_some());
+        let position = queue.iter().position(|s| {
+            s.id == id
+                && s.filter == *filter
+                && s.matches_repo_and_fingerprint(repo_path, fingerprint)
+        })?;
+        let snapshot = queue.remove(position)?;
+        queue.push_back(snapshot.clone());
+        Some(snapshot)
+    }
+
+    fn find_base(
+        &self,
+        repo_path: &std::path::Path,
+        fingerprint: &HistoryFingerprint,
+    ) -> Option<Arc<HistoryBase>> {
+        self.unfiltered
+            .iter()
+            .rev()
+            .chain(self.filtered.iter().rev())
+            .find(|s| s.matches_repo_and_fingerprint(repo_path, fingerprint))
+            .map(|s| Arc::clone(&s.base))
+    }
+
+    fn insert(&mut self, snapshot: HistorySnapshot) {
+        let filtered = snapshot.filter.is_some();
+        let cap = if filtered {
+            FILTERED_CACHE_SIZE
+        } else {
+            SNAPSHOT_CACHE_SIZE
+        };
+        let queue = self.queue_mut(filtered);
+        queue.push_back(snapshot);
+        while queue.len() > cap {
+            queue.pop_front();
+        }
+    }
 }
 
 fn history_cursor_error() -> AppError {
@@ -438,27 +570,26 @@ fn history_cursor_error() -> AppError {
     )
 }
 
-fn history_fingerprint(repo: &Repository) -> Result<Vec<String>> {
-    let mut fingerprint = Vec::new();
+fn history_fingerprint(repo: &Repository) -> Result<HistoryFingerprint> {
+    let mut refs = Vec::new();
     for reference in repo.references().map_err(map_git_err)? {
         let reference = reference.map_err(map_git_err)?;
-        fingerprint.push(format!(
-            "{:?}:{:?}:{:?}",
-            reference.name_bytes(),
+        refs.push((
+            reference.name_bytes().into(),
             reference.target(),
-            reference.symbolic_target_bytes()
+            reference.symbolic_target_bytes().map(Into::into),
         ));
     }
-    if let Ok(head) = repo.head() {
-        fingerprint.push(format!("HEAD:{:?}:{:?}", head.name_bytes(), head.target()));
-    }
-    fingerprint.sort();
-    Ok(fingerprint)
+    refs.sort_unstable();
+    let head = repo
+        .head()
+        .ok()
+        .map(|head| (head.name_bytes().into(), head.target()));
+    Ok(HistoryFingerprint { refs, head })
 }
 
-impl HistorySnapshot {
-    fn new(repo: &Repository, filter: Option<String>, fingerprint: Vec<String>) -> Result<Self> {
-        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+impl HistoryBase {
+    fn new(repo: &Repository, fingerprint: HistoryFingerprint) -> Result<Self> {
         let mut walk = repo.revwalk().map_err(map_git_err)?;
         walk.set_sorting(git2::Sort::TOPOLOGICAL | git2::Sort::TIME)
             .map_err(map_git_err)?;
@@ -485,80 +616,115 @@ impl HistorySnapshot {
             return Err(history_cursor_error());
         }
         Ok(Self {
-            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             repo_path: repo.path().to_path_buf(),
             fingerprint,
-            filter,
             oids,
             truncated,
             refs,
-            raw: Vec::new(),
-            search_text: Vec::new(),
+            state: Mutex::new(HistoryDecodeState {
+                laid_out: Vec::new(),
+                search_text: Vec::new(),
+                assigner: LaneAssigner::default(),
+            }),
         })
     }
 
-    fn decode_through(&mut self, repo: &Repository, index: usize) -> Result<()> {
-        while self.raw.len() <= index {
+    fn decode_through(
+        &self,
+        state: &mut HistoryDecodeState,
+        repo: &Repository,
+        index: usize,
+    ) -> Result<()> {
+        while state.laid_out.len() <= index {
             let commit = repo
-                .find_commit(self.oids[self.raw.len()])
+                .find_commit(self.oids[state.laid_out.len()])
                 .map_err(map_git_err)?;
             let author = commit.author();
             let message = commit.message().unwrap_or("");
-            self.search_text.push(
-                format!(
-                    "{}\n{}\n{}\n{}",
-                    commit.id(),
-                    author.name().unwrap_or(""),
-                    author.email().unwrap_or(""),
-                    message
-                )
-                .to_lowercase(),
-            );
-            self.raw.push(Raw {
-                sha: commit.id().to_string(),
-                author: author.name().unwrap_or("").to_string(),
-                author_email: author.email().unwrap_or("").to_string(),
+            let sha = commit.id().to_string();
+            let author_name = author.name().unwrap_or("");
+            let author_email = author.email().unwrap_or("");
+            state
+                .search_text
+                .push(format!("{sha}\n{author_name}\n{author_email}\n{message}").to_lowercase());
+            let raw = Raw {
+                sha,
+                author: author_name.to_string(),
+                author_email: author_email.to_string(),
                 time: commit.time().seconds(),
                 message_summary: message.lines().next().unwrap_or("").to_string(),
                 parents: commit.parent_ids().map(|p| p.to_string()).collect(),
-            });
+            };
+            let summary = state.assigner.push(raw, &self.refs);
+            state.laid_out.push(summary);
         }
         Ok(())
     }
+}
 
-    fn page(&mut self, repo: &Repository, start: usize, limit: usize) -> Result<CommitPage> {
-        if start > self.oids.len() {
+impl HistorySnapshot {
+    fn from_base(filter: Option<String>, base: Arc<HistoryBase>) -> Self {
+        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+        Self {
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            filter,
+            base,
+        }
+    }
+
+    #[cfg(test)]
+    fn decoded_len(&self) -> usize {
+        self.base
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .laid_out
+            .len()
+    }
+
+    fn matches_repo_and_fingerprint(
+        &self,
+        repo_path: &std::path::Path,
+        fingerprint: &HistoryFingerprint,
+    ) -> bool {
+        self.base.repo_path == repo_path && self.base.fingerprint == *fingerprint
+    }
+
+    fn page(&self, repo: &Repository, start: usize, limit: usize) -> Result<CommitPage> {
+        let mut state = self
+            .base
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if start > self.base.oids.len() {
             return Err(history_cursor_error());
         }
         let mut index = start;
-        let mut matches = Vec::new();
+        let mut commits = Vec::with_capacity(limit);
         let end = self
+            .base
             .oids
             .len()
             .min(start.saturating_add(SEARCH_SCAN_BUDGET));
-        while index < end && matches.len() < limit {
-            self.decode_through(repo, index)?;
+        while index < end && commits.len() < limit {
+            self.base.decode_through(&mut state, repo, index)?;
             if self
                 .filter
                 .as_ref()
-                .is_none_or(|needle| self.search_text[index].contains(needle))
+                .is_none_or(|needle| state.search_text[index].contains(needle))
             {
-                matches.push(index);
+                commits.push(state.laid_out[index].clone());
             }
             index += 1;
         }
-        // Decode each commit only once. Reuse the existing graph allocator on
-        // the cached prefix so lanes stay identical across page boundaries.
-        let laid_out = assign_lanes(self.raw[..index].to_vec(), &self.refs);
-        let commits = matches.into_iter().map(|i| laid_out[i].clone()).collect();
-        let has_more = index < self.oids.len();
+        let has_more = index < self.base.oids.len();
         Ok(CommitPage {
             commits,
             next_cursor: has_more.then(|| format!("{}:{index}", self.id)),
             has_more,
             scanned: index as u32,
-            snapshot_size: self.oids.len() as u32,
-            snapshot_truncated: self.truncated,
+            snapshot_size: self.base.oids.len() as u32,
+            snapshot_truncated: self.base.truncated,
         })
     }
 }
@@ -572,12 +738,9 @@ pub fn commit_log_page(
     filter: Option<&str>,
     cursor: Option<&str>,
 ) -> Result<CommitPage> {
-    static CACHE: OnceLock<Mutex<VecDeque<HistorySnapshot>>> = OnceLock::new();
-    let mut cache = CACHE
-        .get_or_init(|| Mutex::new(VecDeque::new()))
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    commit_log_page_cached(repo, limit, filter, cursor, &mut cache)
+    static CACHE: OnceLock<Mutex<HistoryCache>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HistoryCache::default()));
+    commit_log_page_cached(repo, limit, filter, cursor, cache)
 }
 
 fn commit_log_page_cached(
@@ -585,39 +748,42 @@ fn commit_log_page_cached(
     limit: u32,
     filter: Option<&str>,
     cursor: Option<&str>,
-    cache: &mut VecDeque<HistorySnapshot>,
+    cache: &Mutex<HistoryCache>,
 ) -> Result<CommitPage> {
     let filter = filter
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_lowercase);
     let fingerprint = history_fingerprint(repo)?;
-    let (mut snapshot, start) = if let Some(cursor) = cursor {
+    let (snapshot, start, is_new) = if let Some(cursor) = cursor {
         let (id, offset) = cursor.split_once(':').ok_or_else(history_cursor_error)?;
         let id: u64 = id.parse().map_err(|_| history_cursor_error())?;
         let offset: usize = offset.parse().map_err(|_| history_cursor_error())?;
-        let position = cache
-            .iter()
-            .position(|s| {
-                s.id == id
-                    && s.repo_path == repo.path()
-                    && s.fingerprint == fingerprint
-                    && s.filter == filter
-            })
+        let snapshot = cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take_cursor(id, &filter, repo.path(), &fingerprint)
             .ok_or_else(history_cursor_error)?;
-        (
-            cache.remove(position).ok_or_else(history_cursor_error)?,
-            offset,
-        )
+        (snapshot, offset, false)
     } else {
-        (HistorySnapshot::new(repo, filter, fingerprint)?, 0)
+        let existing_base = cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .find_base(repo.path(), &fingerprint);
+        let base = match existing_base {
+            Some(base) => base,
+            None => Arc::new(HistoryBase::new(repo, fingerprint)?),
+        };
+        (HistorySnapshot::from_base(filter, base), 0, true)
     };
-    let result = snapshot.page(repo, start, limit.clamp(1, 500) as usize);
-    cache.push_back(snapshot);
-    while cache.len() > SNAPSHOT_CACHE_SIZE {
-        cache.pop_front();
+    let result = snapshot.page(repo, start, limit.clamp(1, 500) as usize)?;
+    if is_new {
+        cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(snapshot);
     }
-    result
+    Ok(result)
 }
 
 /// Primary branch lineage name for a commit (first local/remote branch ref).
@@ -887,14 +1053,20 @@ mod tests {
     fn cursor_pages_match_full_graph_without_redecoding_prefix() {
         let (path, repo) = build_merge_repo();
         let expected = commit_log(&repo, 500, None).unwrap();
-        let mut cache = VecDeque::new();
+        let cache = Mutex::new(HistoryCache::default());
         let mut cursor = None;
         let mut actual = Vec::new();
         loop {
-            let page =
-                commit_log_page_cached(&repo, 2, None, cursor.as_deref(), &mut cache).unwrap();
+            let page = commit_log_page_cached(&repo, 2, None, cursor.as_deref(), &cache).unwrap();
             assert!(page.commits.len() <= 2);
-            assert_eq!(cache.back().unwrap().raw.len(), page.scanned as usize);
+            let decoded = cache
+                .lock()
+                .unwrap()
+                .unfiltered
+                .back()
+                .unwrap()
+                .decoded_len();
+            assert_eq!(decoded, page.scanned as usize);
             actual.extend(page.commits);
             cursor = page.next_cursor;
             if !page.has_more {
@@ -907,17 +1079,161 @@ mod tests {
     }
 
     #[test]
+    fn search_reuses_cached_snapshot_base_across_filters() {
+        let (path, repo) = build_linear_repo(5);
+        let cache = Mutex::new(HistoryCache::default());
+        let _ = commit_log_page_cached(&repo, 2, None, None, &cache).unwrap();
+        let first_base = Arc::clone(&cache.lock().unwrap().unfiltered.back().unwrap().base);
+
+        let filtered = commit_log_page_cached(&repo, 10, Some("commit 3"), None, &cache).unwrap();
+        assert_eq!(filtered.commits.len(), 1);
+        assert_eq!(filtered.commits[0].message_summary, "commit 3");
+        let filtered_base = Arc::clone(&cache.lock().unwrap().filtered.back().unwrap().base);
+        assert!(
+            Arc::ptr_eq(&first_base, &filtered_base),
+            "different filter on unchanged refs must reuse the cached HistoryBase"
+        );
+        drop(repo);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn filtered_searches_do_not_evict_unfiltered_cursor() {
+        let (path, repo) = build_linear_repo(5);
+        let cache = Mutex::new(HistoryCache::default());
+        let page1 = commit_log_page_cached(&repo, 2, None, None, &cache).unwrap();
+        let cursor = page1.next_cursor.as_deref().expect("cursor after page 1");
+
+        // Issue more filtered searches than SNAPSHOT_CACHE_SIZE + FILTERED_CACHE_SIZE.
+        for i in 0..(SNAPSHOT_CACHE_SIZE + FILTERED_CACHE_SIZE + 2) {
+            let query = format!("query-{i}");
+            let _ = commit_log_page_cached(&repo, 10, Some(&query), None, &cache).unwrap();
+        }
+
+        let page2 = commit_log_page_cached(&repo, 2, None, Some(cursor), &cache)
+            .expect("filtered searches must not evict the unfiltered history cursor");
+        assert_eq!(page2.commits.len(), 2);
+        drop(repo);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn commit_details_skips_line_stats_for_oversized_blob_and_huge_file_count() {
+        use crate::test_helpers::make_commit;
+        let (path, repo) = build_linear_repo(1);
+        let parent = repo.head().unwrap().target().unwrap();
+        let sig = git2::Signature::now("Test", "test@local").unwrap();
+
+        // 1) Oversized single blob (> COMMIT_DETAILS_MAX_FILE_BYTES)
+        let big_payload = vec![b'a'; (COMMIT_DETAILS_MAX_FILE_BYTES as usize) + 64];
+        let big_blob = repo.blob(&big_payload).unwrap();
+        let big_tree = {
+            let mut builder = repo.treebuilder(None).unwrap();
+            builder.insert("huge.txt", big_blob, 0o100644).unwrap();
+            builder.write().unwrap()
+        };
+        let big_commit = make_commit(&repo, &sig, "add huge file", big_tree, &[parent]);
+
+        let details = commit_details(&repo, &big_commit.to_string()).unwrap();
+        let huge = details
+            .files
+            .iter()
+            .find(|f| f.path == "huge.txt")
+            .expect("huge.txt listed");
+        assert_eq!(huge.kind, FileStatus::Added);
+        assert_eq!((huge.additions, huge.deletions), (0, 0));
+
+        // 2) Commit exceeding COMMIT_DETAILS_MAX_LINE_STAT_FILES
+        let small_blob = repo.blob(b"line1\nline2\n").unwrap();
+        let count = COMMIT_DETAILS_MAX_LINE_STAT_FILES + 5;
+        let many_tree = {
+            let mut many_builder = repo.treebuilder(None).unwrap();
+            for i in 0..count {
+                many_builder
+                    .insert(format!("f-{i:04}.txt"), small_blob, 0o100644)
+                    .unwrap();
+            }
+            many_builder.write().unwrap()
+        };
+        let many_commit = make_commit(&repo, &sig, "add many files", many_tree, &[big_commit]);
+
+        let many_details = commit_details(&repo, &many_commit.to_string()).unwrap();
+        assert!(many_details.files.len() >= count);
+        assert!(
+            many_details
+                .files
+                .iter()
+                .all(|f| f.additions == 0 && f.deletions == 0),
+            "line stats must be skipped when changed files exceed budget"
+        );
+
+        drop(repo);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn commit_details_respects_total_byte_budget() {
+        use crate::test_helpers::make_commit;
+        let (path, repo) = build_linear_repo(1);
+        let parent = repo.head().unwrap().target().unwrap();
+        let sig = git2::Signature::now("Test", "test@local").unwrap();
+
+        // Each blob is 400 KiB (< 512 KiB per-file limit), so 12 files (~4.8 MiB)
+        // exceed COMMIT_DETAILS_MAX_TOTAL_BYTES (4 MiB): early files receive stats
+        // while later files past the cumulative budget are skipped cleanly.
+        let mut payload = vec![b'a'; 400 * 1024];
+        for i in (63..payload.len()).step_by(64) {
+            payload[i] = b'\n';
+        }
+        let medium_blob = repo.blob(&payload).unwrap();
+        let tree = {
+            let mut builder = repo.treebuilder(None).unwrap();
+            for i in 0..12 {
+                builder
+                    .insert(format!("m-{i:02}.txt"), medium_blob, 0o100644)
+                    .unwrap();
+            }
+            builder.write().unwrap()
+        };
+        let commit = make_commit(&repo, &sig, "add 12 medium files", tree, &[parent]);
+
+        let details = commit_details(&repo, &commit.to_string()).unwrap();
+        let medium_files: Vec<_> = details
+            .files
+            .iter()
+            .filter(|f| f.path.starts_with("m-"))
+            .collect();
+        assert_eq!(medium_files.len(), 12);
+        let counted = medium_files.iter().filter(|f| f.additions > 0).count();
+        let skipped = medium_files
+            .iter()
+            .filter(|f| f.additions == 0 && f.deletions == 0)
+            .count();
+        assert!(
+            counted > 0,
+            "files within total byte budget should be counted"
+        );
+        assert!(
+            skipped > 0,
+            "files exceeding total byte budget should skip line stats"
+        );
+
+        drop(repo);
+        cleanup(&path);
+    }
+
+    #[test]
     fn cursor_is_bound_to_repo_filter_and_refs() {
         let (path, repo) = build_linear_repo(3);
         let (other_path, other) = build_linear_repo(1);
-        let mut cache = VecDeque::new();
-        let first = commit_log_page_cached(&repo, 1, None, None, &mut cache).unwrap();
+        let cache = Mutex::new(HistoryCache::default());
+        let first = commit_log_page_cached(&repo, 1, None, None, &cache).unwrap();
         let cursor = first.next_cursor.as_deref();
-        assert!(commit_log_page_cached(&other, 1, None, cursor, &mut cache).is_err());
-        assert!(commit_log_page_cached(&repo, 1, Some("different"), cursor, &mut cache).is_err());
+        assert!(commit_log_page_cached(&other, 1, None, cursor, &cache).is_err());
+        assert!(commit_log_page_cached(&repo, 1, Some("different"), cursor, &cache).is_err());
         let head = repo.head().unwrap().peel_to_commit().unwrap();
         repo.branch("new-ref", &head, false).unwrap();
-        assert!(commit_log_page_cached(&repo, 1, None, cursor, &mut cache).is_err());
+        assert!(commit_log_page_cached(&repo, 1, None, cursor, &cache).is_err());
         drop(head);
         drop(repo);
         drop(other);
@@ -940,15 +1256,14 @@ mod tests {
             };
             parent = make_commit(&repo, &sig, message, tree, &[parent]);
         }
-        let mut cache = VecDeque::new();
+        let cache = Mutex::new(HistoryCache::default());
         let mut cursor = None;
         let mut found = 0;
         let mut saw_empty_page = false;
         let mut previous_scanned = 0;
         loop {
-            let page =
-                commit_log_page_cached(&repo, 1, Some("needle"), cursor.as_deref(), &mut cache)
-                    .unwrap();
+            let page = commit_log_page_cached(&repo, 1, Some("needle"), cursor.as_deref(), &cache)
+                .unwrap();
             assert!(page.commits.len() <= 1);
             assert!(page.scanned - previous_scanned <= SEARCH_SCAN_BUDGET as u32);
             previous_scanned = page.scanned;
@@ -970,17 +1285,17 @@ mod tests {
     fn empty_snapshot_and_evicted_cursor_are_explicit() {
         let (empty_path, empty) = init_empty_repo();
         let (path, repo) = build_linear_repo(2);
-        let mut cache = VecDeque::new();
-        let page = commit_log_page_cached(&empty, 10, None, None, &mut cache).unwrap();
+        let cache = Mutex::new(HistoryCache::default());
+        let page = commit_log_page_cached(&empty, 10, None, None, &cache).unwrap();
         assert_eq!(page.scanned, 0);
         assert!(!page.has_more);
-        let old = commit_log_page_cached(&repo, 1, None, None, &mut cache).unwrap();
+        let old = commit_log_page_cached(&repo, 1, None, None, &cache).unwrap();
         for _ in 0..SNAPSHOT_CACHE_SIZE {
-            commit_log_page_cached(&repo, 1, None, None, &mut cache).unwrap();
+            commit_log_page_cached(&repo, 1, None, None, &cache).unwrap();
         }
-        assert_eq!(cache.len(), SNAPSHOT_CACHE_SIZE);
+        assert_eq!(cache.lock().unwrap().unfiltered.len(), SNAPSHOT_CACHE_SIZE);
         assert!(
-            commit_log_page_cached(&repo, 1, None, old.next_cursor.as_deref(), &mut cache).is_err()
+            commit_log_page_cached(&repo, 1, None, old.next_cursor.as_deref(), &cache).is_err()
         );
         drop(repo);
         drop(empty);

@@ -18,9 +18,10 @@ use gitwave_core::domain::{
     workspace::RepoRef,
 };
 use nsh_base::{
-    SelectItem, SelectValue, Tree, TreeApi, TreeEntry, TreeItem, menu_item, menu_separator, tree,
+    SelectItem, SelectValue, Tree, TreeApi, TreeEntry, TreeItem, button, menu_item, menu_separator,
+    popover, tree,
 };
-use nsh_core::{prelude::*, t};
+use nsh_core::{element::input, prelude::*, t};
 
 const LOCAL: &str = "group:local";
 const KEEP_UPSTREAM: &str = "keep";
@@ -116,6 +117,8 @@ impl Branches {
     }
 
     pub(crate) fn picker(self, refresh: impl Fn() + Clone + 'static) -> impl IntoElement {
+        let open = signal(false);
+        let filter = signal(String::new());
         let current = move || {
             self.entries.with(|entries| {
                 entries
@@ -125,9 +128,40 @@ impl Branches {
                     .unwrap_or_else(|| t!("branches.title"))
             })
         };
-        crate::chrome::popup_menu()
+        let filtered = computed(move || {
+            if !open.get() {
+                return Vec::new();
+            }
+            let query = filter.with(|q| q.trim().to_lowercase());
+            self.entries.with(|entries| {
+                entries
+                    .iter()
+                    .filter(|branch| {
+                        branch.kind == BranchKind::Local
+                            && (query.is_empty() || branch.name.to_lowercase().contains(&query))
+                    })
+                    .map(|branch| (branch.name.clone(), branch_id(branch), branch.is_current))
+                    .collect::<Vec<_>>()
+            })
+        });
+        let is_empty = computed(move || filtered.with(Vec::is_empty));
+        let submit_refresh = refresh.clone();
+        popover()
+            .open(move || Some(open.get()))
+            .on_open_change(move |event: &nsh_base::PopoverEvent| {
+                if let nsh_base::PopoverEvent::OpenChange(next, _) = *event {
+                    open.set(next);
+                    if !next {
+                        filter.set(String::new());
+                    }
+                }
+            })
+            .popup_class(crate::ui::theme_class(
+                "w-[260px] rounded-(--radius) border border-border bg-popover p-1.5 text-popover-foreground shadow-md",
+                "w-[260px] rounded-(--radius) border border-border bg-popover p-1.5 text-popover-foreground shadow-lg",
+            ))
             .trigger(
-                nsh_base::button()
+                button()
                     .app_class("h-8 min-w-[112px] max-w-[220px] flex-row items-center gap-2 rounded-md border border-workbench-divider bg-workbench-panel px-2.5 text-[13px] hover:bg-accent focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px]")
                     .disabled(move || self.busy.get() || !self.entries.with(|entries| {
                         entries.iter().any(|branch| branch.kind == BranchKind::Local)
@@ -136,27 +170,118 @@ impl Branches {
                     .child(text(current).flex_1().min_w(px(0.0)).truncate())
                     .child(crate::chrome::icon(crate::chrome::glyph::CHEVRON, 12.0)),
             )
-            .child(dynamic(move || {
-                let repository = self.repo.get();
-                self.entries.with(|entries| {
-                    view().children(entries.iter().filter(|branch| branch.kind == BranchKind::Local).map(|branch| {
-                        let selected = branch.is_current;
-                        let target = branch_id(branch);
-                        let repository = repository.clone();
-                        let refresh = refresh.clone();
-                        crate::chrome::row_menu_item()
-                            .checked(selected)
-                            .disabled(move || self.busy.get() || selected)
-                            .child(text(branch.name.clone()))
-                            .on_select(move || {
-                                if repository.as_ref().is_some_and(|repository| self.is_current(repository)) {
-                                    self.selected.set(Some(target.clone().into()));
-                                    self.checkout(refresh.clone());
+            .child(
+                view()
+                    .gap_1()
+                    .child(
+                        input()
+                            .app_class("h-7 rounded-sm border border-input bg-background px-2 text-xs")
+                            .auto_focus(true)
+                            .label(|| t!("common.search"))
+                            .placeholder(|| t!("common.search"))
+                            .value(filter)
+                            .on_change(move |value: &str| filter.set(value.to_owned()))
+                            .on_key_press(move |key: &str| {
+                                if key == "Escape" {
+                                    open.set(false);
+                                    filter.set(String::new());
                                 }
                             })
-                    }))
-                })
-            }))
+                            .on_submit(move |_: &str| {
+                                if self.busy.get_untracked() {
+                                    return;
+                                }
+                                let target = filtered.with_untracked(|items| {
+                                    items
+                                        .iter()
+                                        .find(|(_, _, selected)| !*selected)
+                                        .map(|(_, target, _)| target.clone())
+                                });
+                                if let Some(target) = target {
+                                    open.set(false);
+                                    filter.set(String::new());
+                                    self.selected.set(Some(target.into()));
+                                    self.checkout(submit_refresh.clone());
+                                }
+                            }),
+                    )
+                    .child(dynamic(move || {
+                        let refresh = refresh.clone();
+                        if is_empty.get() {
+                            text(|| t!("branches.list.empty"))
+                                .app_class("px-2 py-2 text-xs text-muted-foreground")
+                                .into_element()
+                        } else {
+                            virtual_list(
+                                move || filtered.with(Vec::len),
+                                move |row| {
+                                    let entry = computed(move || {
+                                        filtered.with(|items| items.get(row.index()).cloned())
+                                    });
+                                    let refresh = refresh.clone();
+                                    button()
+                                        .w_full()
+                                        .h(px(28.0))
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_2()
+                                        .app_class("rounded-sm px-2 text-xs hover:bg-accent focus-visible:bg-accent disabled:text-muted-foreground")
+                                        .disabled(move || {
+                                            self.busy.get()
+                                                || entry.with(|item| {
+                                                    item.as_ref().is_none_or(|(_, _, selected)| *selected)
+                                                })
+                                        })
+                                        .child(
+                                            text(move || {
+                                                if entry.with(|item| {
+                                                    item.as_ref().is_some_and(|(_, _, selected)| *selected)
+                                                }) {
+                                                    "✓"
+                                                } else {
+                                                    ""
+                                                }
+                                            })
+                                            .w(px(12.0))
+                                            .flex_none(),
+                                        )
+                                        .child(
+                                            text(move || {
+                                                entry.with(|item| {
+                                                    item.as_ref()
+                                                        .map(|(name, _, _)| name.clone())
+                                                        .unwrap_or_default()
+                                                })
+                                            })
+                                            .flex_1()
+                                            .min_w(px(0.0))
+                                            .truncate(),
+                                        )
+                                        .on_press(move || {
+                                            let target = entry.with_untracked(|item| {
+                                                item.as_ref()
+                                                    .filter(|(_, _, selected)| !*selected)
+                                                    .map(|(_, target, _)| target.clone())
+                                            });
+                                            open.set(false);
+                                            filter.set(String::new());
+                                            if let Some(target) = target {
+                                                self.selected.set(Some(target.into()));
+                                                self.checkout(refresh.clone());
+                                            }
+                                        })
+                                        .into_element()
+                                },
+                            )
+                            .estimated_item_size(px(28.0))
+                            .h(move || {
+                                let count = filtered.with(Vec::len);
+                                px((count.min(10) as f32) * 28.0)
+                            })
+                            .into_element()
+                        }
+                    })),
+            )
     }
 
     fn merge(self, on_change: impl Fn() + Clone + 'static) {
@@ -1436,12 +1561,17 @@ fn branches_tree(entries: &[BranchInfo], local_label: &str) -> Vec<TreeItem> {
 }
 
 fn visible_branch_rows(items: &[TreeItem], expanded: &[SharedString]) -> usize {
-    items.len()
-        + items
-            .iter()
-            .filter(|item| expanded.contains(&item.id))
-            .map(|item| visible_branch_rows(&item.children, expanded))
-            .sum::<usize>()
+    fn count(items: &[TreeItem], expanded: &HashSet<&str>) -> usize {
+        items.len()
+            + items
+                .iter()
+                .filter(|item| expanded.contains(item.id.as_ref()))
+                .map(|item| count(&item.children, expanded))
+                .sum::<usize>()
+    }
+
+    let set: HashSet<&str> = expanded.iter().map(SharedString::as_ref).collect();
+    count(items, &set)
 }
 
 #[cfg(test)]
