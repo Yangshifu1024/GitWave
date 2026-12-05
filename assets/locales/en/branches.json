@@ -4,6 +4,10 @@
     "cancel": "Cancel",
     "ok": "OK",
     "delete": "Delete",
+    "status": {
+      "ahead": "Commits ahead of upstream: {{count}}",
+      "behind": "Commits behind upstream: {{count}}"
+    },
     "time": {
       "justNow": "just now",
       "minutesAgo": "{{n}}m ago",

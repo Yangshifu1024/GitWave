@@ -1930,7 +1930,9 @@ fn changed_file_row(changes: Changes, entry: &TreeEntry, staged: bool) -> AnyEle
                 } else {
                     t!("changes.fileSection.stageFile", path = accessible_path)
                 }.into()))
-                .indicator(view().child(staged.then(|| text("✓").app_class("text-xs text-workbench-on-primary"))))
+                .indicator(view().child(staged.then(|| {
+                    chrome::icon(chrome::glyph::CHECK, 12.0).app_class("text-workbench-on-primary")
+                })))
                 .on_change(move |_: &bool| changes.edit_index(staged, Some(&check_path))),
         )
         .child(chrome::icon(chrome::glyph::FILE, 14.0))
