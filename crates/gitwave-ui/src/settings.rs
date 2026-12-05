@@ -25,7 +25,7 @@ use nsh_core::{
 };
 
 use crate::{
-    appearance::{Preference, Preferences, STYLE_KEY, Style, uses_radix},
+    appearance::{DEFAULT_MONO_FAMILY, Preference, Preferences, STYLE_KEY, Style, uses_radix},
     chrome::{self, glyph},
     locale,
     ui::segments,
@@ -721,7 +721,7 @@ impl Settings {
                 "settings.appearance.monoFont",
                 Preference::Mono,
                 Preference::MonoSize,
-                "monospace",
+                DEFAULT_MONO_FAMILY,
                 "12",
             ))
     }
