@@ -787,7 +787,7 @@ dependencies = [
 
 [[package]]
 name = "gitwave-core"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "anyhow",
  "cap-std",
@@ -821,7 +821,7 @@ dependencies = [
 
 [[package]]
 name = "gitwave-domain"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -829,7 +829,7 @@ dependencies = [
 
 [[package]]
 name = "gitwave-ui"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "chrono",
  "gitwave-core",
