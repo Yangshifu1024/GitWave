@@ -18,7 +18,6 @@ use crate::infrastructure::git::health::{collect_health as infra_collect_health,
 use crate::infrastructure::git::history::{
     commit_details as infra_commit_details, commit_log as infra_commit_log,
 };
-use crate::infrastructure::git::reflog::{list_reflog as infra_list_reflog, ReflogEntry};
 use gitwave_git::backend as git2;
 
 /// Get the commit log for the active repo in a workspace.
@@ -121,27 +120,6 @@ pub fn get_image_bytes_at(
 pub fn get_blame(ctx: &AppContext, workspace_id: &str, path: &str) -> Result<Vec<BlameLine>> {
     let repo = open_workspace_repo(ctx, workspace_id, None)?;
     infra_blame_file(&repo, path)
-}
-
-/// Full reflog of `reference` (HEAD or branch shorthand), newest first.
-/// Read-only foundation for the M2 recovery UI.
-pub fn list_reflog(
-    ctx: &AppContext,
-    workspace_id: &str,
-    reference: Option<String>,
-) -> Result<Vec<ReflogEntry>> {
-    let repo = open_workspace_repo(ctx, workspace_id, None)?;
-    infra_list_reflog(&repo, reference.as_deref().unwrap_or("HEAD"))
-}
-
-pub fn list_reflog_in_repo(
-    ctx: &AppContext,
-    workspace_id: &str,
-    repo_id: &str,
-    reference: &str,
-) -> Result<Vec<crate::infrastructure::git::reflog::ReflogEntry>> {
-    let repo = open_workspace_repo(ctx, workspace_id, Some(repo_id))?;
-    infra_list_reflog(&repo, reference)
 }
 
 /// Deterministic repo health metrics (M3).

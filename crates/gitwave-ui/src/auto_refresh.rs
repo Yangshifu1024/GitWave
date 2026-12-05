@@ -97,6 +97,7 @@ impl Refresh {
                 })
                 .then(|| {
                     button()
+                        .app_class("cursor-pointer disabled:cursor-default")
                         .child(text(|| nsh_core::t!("settings.general.cancelRefresh")))
                         .on_press(move || self.cancel())
                 })

@@ -24,7 +24,6 @@ mod locale;
 mod palette_actions;
 mod pr_description;
 mod quit_guard;
-mod reflog;
 mod remotes;
 mod repository_add;
 mod repository_setup;

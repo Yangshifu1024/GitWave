@@ -40,6 +40,7 @@ impl Blame {
 
     pub(crate) fn button(self) -> impl IntoElement {
         button()
+            .app_class("cursor-pointer disabled:cursor-default")
             .child(text(|| nsh_core::t!("diff.file.blame")))
             .disabled(move || self.file.with(Option::is_none))
             .on_press(move || self.open())
@@ -102,6 +103,7 @@ impl Blame {
                     .child(text(file).flex_1().truncate())
                     .child(
                         button()
+                            .app_class("cursor-pointer disabled:cursor-default")
                             .child(text(|| nsh_core::t!("ai.preview.back")))
                             .on_press(move || self.close()),
                     ),

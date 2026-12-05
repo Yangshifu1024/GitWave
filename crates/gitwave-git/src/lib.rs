@@ -25,7 +25,6 @@ pub mod partial;
 pub mod process;
 pub mod proxy;
 pub mod rebase;
-pub mod reflog;
 pub mod remote;
 pub mod repo_adapter;
 pub mod revert;

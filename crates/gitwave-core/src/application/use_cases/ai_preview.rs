@@ -2,8 +2,7 @@
 
 use super::ai_prompts::{
     parse_palette_intent, pr_description, prepare_commit, prepare_commit_message, prepare_conflict,
-    prepare_health, prepare_palette, prepare_pr, prepare_reflog, PaletteIntent,
-    PrDescriptionOutcome,
+    prepare_health, prepare_palette, prepare_pr, PaletteIntent, PrDescriptionOutcome,
 };
 use super::ai_providers::{
     generate_with_failover, resolve_ai_chain, AiGenerateOutcome, ResolvedAiProvider,
@@ -41,12 +40,6 @@ pub enum AiTask {
         query: String,
     },
     Health,
-    Reflog {
-        old_oid: String,
-        new_oid: String,
-        action: String,
-        message: String,
-    },
 }
 
 #[derive(Serialize)]
@@ -68,7 +61,7 @@ pub struct Preview {
 pub(in crate::application) struct PreviewStore {
     next_id: u64,
     // Only sanitized prompt text is retained. The scope fingerprint avoids
-    // keeping raw palette queries and reflog messages in this cache.
+    // keeping raw palette queries in this cache.
     entries: BTreeMap<u64, (u64, PreparedPrompt)>,
 }
 
@@ -150,20 +143,6 @@ fn prepare(
         }
         AiTask::Palette { query } => prepare_palette(&repo, ws.repos, query),
         AiTask::Health => prepare_health(&repo, ws.settings, language),
-        AiTask::Reflog {
-            old_oid,
-            new_oid,
-            action,
-            message,
-        } => prepare_reflog(
-            &repo,
-            ws.settings,
-            old_oid,
-            new_oid,
-            action,
-            message,
-            language,
-        ),
     }
 }
 
@@ -264,7 +243,7 @@ pub async fn send_preview(
     Ok(match task {
         AiTask::Pr { .. } => AiReply::Pr(pr_description(outcome)),
         AiTask::Palette { .. } => AiReply::Intent(parse_palette_intent(&outcome.text)?),
-        AiTask::Reflog { .. } | AiTask::Health => AiReply::Text(outcome.text),
+        AiTask::Health => AiReply::Text(outcome.text),
         _ => AiReply::Generation(outcome),
     })
 }

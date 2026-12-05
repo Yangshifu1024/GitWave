@@ -190,7 +190,6 @@ fn every_task_prepares_a_redacted_preview_without_configuring_a_provider() {
     stage_files(&ctx, &ws.id, None, vec!["extra.txt".into()]).unwrap();
     let mut settings = ws.settings;
     settings.prompt_templates.health = Some(rules.into());
-    settings.prompt_templates.reflog = Some(rules.into());
     update_workspace_settings(&ctx, ws.id.clone(), settings).unwrap();
 
     let tasks = [
@@ -207,12 +206,6 @@ fn every_task_prepares_a_redacted_preview_without_configuring_a_provider() {
             query: "Show branches".into(),
         },
         AiTask::Health,
-        AiTask::Reflog {
-            old_oid: base,
-            new_oid: sha,
-            action: "commit".into(),
-            message: "Main edit".into(),
-        },
     ];
     for task in tasks {
         let result = preview(&ctx, &ws.id, &task, None, None).unwrap();

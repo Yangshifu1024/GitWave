@@ -137,7 +137,7 @@ impl Submodules {
             repo,
             busy,
             notice,
-            expanded: signal(true),
+            expanded: signal(false),
             adding: signal(false),
             request: signal(0),
             entries: signal_with(Vec::new(), SignalEquals::Never),
@@ -152,12 +152,11 @@ impl Submodules {
         effect(move || {
             let _ = repo.get();
             state.entries.set(Vec::new());
-            state.expanded.set(true);
+            state.expanded.set(false);
             state.adding.set(false);
             state.confirm_remove.set(None);
             state.close_auth();
             state.error.set(None);
-            state.refresh();
         });
         state
     }

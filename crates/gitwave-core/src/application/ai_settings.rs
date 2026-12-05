@@ -315,12 +315,11 @@ pub fn template_value(raw: &str) -> Option<String> {
     }
 }
 
-pub fn apply_templates(settings: &mut WorkspaceSettings, templates: [&str; 5]) {
-    let [commit, conflict, pr, reflog, health] = templates;
+pub fn apply_templates(settings: &mut WorkspaceSettings, templates: [&str; 4]) {
+    let [commit, conflict, pr, health] = templates;
     settings.prompt_templates.commit = template_value(commit);
     settings.prompt_templates.conflict = template_value(conflict);
     settings.prompt_templates.pr = template_value(pr);
-    settings.prompt_templates.reflog = template_value(reflog);
     settings.prompt_templates.health = template_value(health);
 }
 
@@ -328,7 +327,7 @@ pub fn save_workspace_preferences(
     ctx: &AppContext,
     workspace_id: &str,
     offline: bool,
-    templates: [&str; 5],
+    templates: [&str; 4],
 ) -> Result<()> {
     let repository = ctx
         .workspaces
@@ -489,22 +488,18 @@ mod tests {
     #[test]
     fn blank_templates_clear_and_text_is_trimmed() {
         let mut settings = WorkspaceSettings::default();
-        apply_templates(
-            &mut settings,
-            ["  keep the subject  ", " ", "", "reflog", "health"],
-        );
+        apply_templates(&mut settings, ["  keep the subject  ", " ", "", "health"]);
         assert_eq!(
             settings.prompt_templates.commit.as_deref(),
             Some("keep the subject")
         );
         assert!(settings.prompt_templates.conflict.is_none());
         assert!(settings.prompt_templates.pr.is_none());
-        assert_eq!(settings.prompt_templates.reflog.as_deref(), Some("reflog"));
         assert_eq!(settings.prompt_templates.health.as_deref(), Some("health"));
         assert_eq!(settings.ai_provider.as_deref(), None);
-        apply_templates(&mut settings, [""; 5]);
+        apply_templates(&mut settings, [""; 4]);
         assert!(settings.prompt_templates.commit.is_none());
-        assert!(settings.prompt_templates.reflog.is_none());
+        assert!(settings.prompt_templates.health.is_none());
     }
 
     #[test]

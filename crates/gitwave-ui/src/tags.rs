@@ -149,7 +149,7 @@ impl Tags {
                 .app_class(move || (!(has_tags.get() && open.get())).then(|| SharedString::from("hidden")))
                 .accessibility_label(|| Some(t!("repo.tags.title").into()))
                 .h(move || px(entries.with(|tags| tags.as_ref().map_or(0, Vec::len)).min(8) as f32 * 28.0))
-                .item_class("group/tag-row h-7 justify-center overflow-hidden rounded-md border border-transparent px-2 hover:bg-sidebar-accent selected:bg-row-selection selected:hover:bg-row-selection focus-visible:border-ring")
+                .item_class("group/tag-row cursor-pointer disabled:cursor-default h-7 justify-center overflow-hidden rounded-md border border-transparent px-2 hover:bg-sidebar-accent selected:bg-row-selection selected:hover:bg-row-selection focus-visible:border-ring")
                 .items(move || entries.with(|tags| tags.iter().flatten().map(|tag| TreeItem::new(tag.name.clone(), tag.name.clone())).collect::<Vec<_>>()))
                 .selected(move || SelectValue::from(selected.get()))
                 .on_selected_change(locate)
@@ -180,7 +180,7 @@ impl Tags {
                                 Some(text(format!("({sha})")).app_class("shrink-0 font-mono text-[11px] text-workbench-muted group-selected/tag-row:text-foreground"))
                             }))))
                         .child(menu_item()
-                            .app_class("rounded-sm px-2 py-1 text-destructive focus:bg-accent disabled:opacity-40")
+                            .app_class("cursor-pointer disabled:cursor-default rounded-sm px-2 py-1 text-destructive focus:bg-accent disabled:opacity-40")
                             .disabled(move || self.busy.get())
                             .child(text(|| t!("repo.tags.menu.delete")))
                             .on_select(move || {

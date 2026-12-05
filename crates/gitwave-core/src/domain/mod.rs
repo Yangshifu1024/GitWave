@@ -4,7 +4,7 @@ pub mod workspace;
 
 pub use gitwave_domain::{
     app_settings, blame, branch, diff, error, error_codes, history, history_graph, hooks, lfs,
-    reflog, stash, working_copy, worktree,
+    stash, working_copy, worktree,
 };
 
 pub use app_settings::{ProxyMode, ProxySettings};
@@ -17,7 +17,6 @@ pub use history::{
 };
 pub use hooks::HookInfo;
 pub use lfs::LfsStatus;
-pub use reflog::ReflogEntry;
 pub use stash::StashEntry;
 pub use working_copy::{FileChange, FileStatusKind, WorkingCopy};
 pub use workspace::{

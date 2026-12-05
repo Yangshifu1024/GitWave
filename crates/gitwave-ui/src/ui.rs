@@ -68,17 +68,17 @@ pub(crate) fn segments<T: Copy + 'static, const N: usize>(
         .children(choices.map(|(value, name)| {
             button()
                 .app_class(style_class(
-                    "h-7 flex-row items-center justify-center rounded-sm px-3 hover:bg-background \
+                    "cursor-pointer disabled:cursor-default h-7 flex-row items-center justify-center rounded-sm px-3 hover:bg-background \
                      selected:bg-row-selection selected:hover:bg-row-selection focus-visible:border-ring disabled:opacity-40",
-                    "h-7 flex-row items-center justify-center rounded-[5px] px-3 hover:bg-accent \
+                    "cursor-pointer disabled:cursor-default h-7 flex-row items-center justify-center rounded-[5px] px-3 hover:bg-accent \
                      selected:bg-segment-selected selected:hover:bg-segment-selected selected:shadow-sm \
                      selected:outline selected:outline-border selected:outline-offset-[-1px] \
                      focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] disabled:opacity-40",
-                    "h-7 flex-row items-center justify-center rounded-sm px-3 hover:bg-workbench-glass-control-hover \
+                    "cursor-pointer disabled:cursor-default h-7 flex-row items-center justify-center rounded-sm px-3 hover:bg-workbench-glass-control-hover \
                      selected:bg-row-selection selected:hover:bg-row-selection selected:shadow-sm \
                      selected:outline selected:outline-workbench-glass-border selected:outline-offset-[-1px] \
                      focus-visible:border-ring disabled:opacity-40",
-                    "h-7 flex-row items-center justify-center rounded-[5px] px-3 hover:bg-workbench-glass-control-hover \
+                    "cursor-pointer disabled:cursor-default h-7 flex-row items-center justify-center rounded-[5px] px-3 hover:bg-workbench-glass-control-hover \
                      selected:bg-row-selection selected:text-accent-text selected:shadow-sm \
                      selected:outline selected:outline-workbench-glass-border selected:outline-offset-[-1px] \
                      focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] disabled:opacity-40",
@@ -127,6 +127,7 @@ fn select_with_trigger(
     let placeholder = placeholder.into_reactive();
     let accessible_label = placeholder.clone().map(Some);
     nsh_base::select()
+        .app_class("cursor-pointer disabled:cursor-default")
         .placeholder(accessible_label.clone())
         .accessibility_label(accessible_label)
         .trigger(
@@ -142,8 +143,8 @@ fn select_with_trigger(
             "rounded-(--radius) border border-workbench-glass-border bg-workbench-glass-popover text-popover-foreground shadow-lg backdrop-blur-lg",
         ))
         .item_class(theme_class(
-            "px-2 py-1 focus:bg-accent focus:text-accent-foreground",
-            "px-2 py-1 selected:bg-row-selection selected:text-accent-text focus:bg-primary focus:text-primary-foreground",
+            "cursor-pointer disabled:cursor-default px-2 py-1 focus:bg-accent focus:text-accent-foreground",
+            "cursor-pointer disabled:cursor-default px-2 py-1 selected:bg-row-selection selected:text-accent-text focus:bg-primary focus:text-primary-foreground",
         ))
 }
 
@@ -154,8 +155,8 @@ pub(crate) fn checkbox(
 ) -> CheckboxElement {
     nsh_base::checkbox()
         .app_class(theme_class(
-            "",
-            "group rounded-sm focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 disabled:text-muted-foreground",
+            "cursor-pointer disabled:cursor-default",
+            "group cursor-pointer disabled:cursor-default rounded-sm focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 disabled:text-muted-foreground",
         ))
         .checked(checked)
         .on_change(move |value: &bool| change(*value))
@@ -236,11 +237,11 @@ fn dialog_header(
     disabled: impl IntoReactive<bool>,
     round_close: bool,
 ) -> impl IntoElement {
-    let neutral_close = "size-6 shrink-0 flex-row items-center justify-center rounded-full bg-accent/50 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:border focus-visible:border-ring";
+    let neutral_close = "cursor-pointer disabled:cursor-default size-6 shrink-0 flex-row items-center justify-center rounded-full bg-accent/50 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:border focus-visible:border-ring";
     let radix_close = if round_close {
-        "size-6 shrink-0 flex-row items-center justify-center rounded-full bg-accent/50 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px]"
+        "cursor-pointer disabled:cursor-default size-6 shrink-0 flex-row items-center justify-center rounded-full bg-accent/50 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px]"
     } else {
-        "size-6 shrink-0 flex-row items-center justify-center rounded-[4px] text-muted-foreground hover:bg-accent hover:text-foreground \
+        "cursor-pointer disabled:cursor-default size-6 shrink-0 flex-row items-center justify-center rounded-[4px] text-muted-foreground hover:bg-accent hover:text-foreground \
          active:bg-row-selection focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px]"
     };
     view()
@@ -327,8 +328,8 @@ pub(crate) fn focus_dialog_button(button: ButtonElement) -> ButtonElement {
 
 pub(crate) fn dialog_secondary() -> ButtonElement {
     button().app_class(theme_class(
-        "h-7 shrink-0 flex-row items-center justify-center rounded-md border border-input bg-background px-3 text-xs text-foreground hover:bg-accent focus-visible:border-ring disabled:opacity-45",
-        "h-7 shrink-0 flex-row items-center justify-center rounded-[4px] border border-input \
+        "cursor-pointer disabled:cursor-default h-7 shrink-0 flex-row items-center justify-center rounded-md border border-input bg-background px-3 text-xs text-foreground hover:bg-accent focus-visible:border-ring disabled:opacity-45",
+        "cursor-pointer disabled:cursor-default h-7 shrink-0 flex-row items-center justify-center rounded-[4px] border border-input \
          bg-card px-3 text-xs font-medium text-card-foreground hover:border-ring active:bg-accent \
          focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] \
          disabled:border-border disabled:bg-muted disabled:text-muted-foreground",
@@ -345,8 +346,8 @@ pub(crate) fn dialog_close() -> ButtonElement {
 
 pub(crate) fn dialog_primary() -> ButtonElement {
     button().app_class(theme_class(
-        "h-7 shrink-0 flex-row items-center justify-center rounded-md border border-transparent bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90 focus-visible:border-ring disabled:opacity-45",
-        "h-7 shrink-0 flex-row items-center justify-center rounded-[4px] border border-transparent \
+        "cursor-pointer disabled:cursor-default h-7 shrink-0 flex-row items-center justify-center rounded-md border border-transparent bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90 focus-visible:border-ring disabled:opacity-45",
+        "cursor-pointer disabled:cursor-default h-7 shrink-0 flex-row items-center justify-center rounded-[4px] border border-transparent \
          bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary-hover \
          active:bg-primary-hover active:opacity-90 \
          focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 \
@@ -356,8 +357,8 @@ pub(crate) fn dialog_primary() -> ButtonElement {
 
 pub(crate) fn dialog_danger() -> ButtonElement {
     button().app_class(theme_class(
-        "h-7 shrink-0 flex-row items-center justify-center rounded-md border border-transparent bg-destructive px-3 text-xs font-medium text-background hover:bg-destructive/90 focus-visible:border-ring disabled:opacity-45",
-        "h-7 shrink-0 flex-row items-center justify-center rounded-[4px] border border-transparent \
+        "cursor-pointer disabled:cursor-default h-7 shrink-0 flex-row items-center justify-center rounded-md border border-transparent bg-destructive px-3 text-xs font-medium text-background hover:bg-destructive/90 focus-visible:border-ring disabled:opacity-45",
+        "cursor-pointer disabled:cursor-default h-7 shrink-0 flex-row items-center justify-center rounded-[4px] border border-transparent \
          bg-destructive-solid px-3 text-xs font-medium text-destructive-foreground hover:bg-destructive-hover \
          active:bg-destructive-hover active:opacity-90 \
          focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 \

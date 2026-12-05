@@ -110,7 +110,7 @@ impl HistorySearch {
                             .child(dynamic(move || {
                                 self.query.with(|query| !query.is_empty()).then(|| {
                                     nsh_base::button()
-                                        .app_class("size-6 shrink-0 flex-row items-center justify-center rounded-sm text-muted-foreground hover:bg-accent focus-visible:border-ring")
+                                        .app_class("cursor-pointer disabled:cursor-default size-6 shrink-0 flex-row items-center justify-center rounded-sm text-muted-foreground hover:bg-accent focus-visible:border-ring")
                                         // Tab moves from the query to the first available result.
                                         .focusable(move || self.matches.with(Vec::is_empty))
                                         .accessibility_label(|| Some(nsh_core::t!("app.workbench.clearSearch").into()))
@@ -180,7 +180,7 @@ impl HistorySearch {
             })
         });
         nsh_base::button()
-            .app_class("h-7 w-full flex-row items-center gap-2 border-l-[3px] border-transparent px-2 text-xs hover:bg-accent focus-visible:border-ring")
+            .app_class("cursor-pointer disabled:cursor-default h-7 w-full flex-row items-center gap-2 border-l-[3px] border-transparent px-2 text-xs hover:bg-accent focus-visible:border-ring")
             .accessibility_label(move || commit.with(|row| row.as_ref().map(|(sha, summary, author)| {
                 format!("{sha} {summary} {author}").into()
             })))

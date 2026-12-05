@@ -323,13 +323,8 @@ pub const FINALIZE_DETACHED_HEAD: &str = "git.finalize_detached_head";
 /// 分支引用没有名称。
 pub const REF_NO_NAME: &str = "git.ref_no_name";
 
-// ─── reflog（reflog.rs） ──────────────────────────────────────────────
-
 /// 引用不存在。
 pub const REF_NOT_FOUND: &str = "git.ref_not_found";
-
-/// 该引用没有 reflog 记录。
-pub const REFLOG_EMPTY: &str = "git.reflog_empty";
 
 // ─── merge（merge.rs） ────────────────────────────────────────────────
 

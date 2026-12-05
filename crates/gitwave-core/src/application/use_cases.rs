@@ -17,10 +17,10 @@ pub(super) mod tests;
 
 pub use super::context::AppContext;
 pub use ai_prompts::{
-    ai_palette_intent, explain_commit, explain_conflict, explain_health, explain_reflog,
-    generate_commit_message, generate_pr_description, get_repo_ai_rules, PaletteIntent,
-    PrDescriptionOutcome, DEFAULT_EXPLAIN_SYSTEM, DEFAULT_PR_SYSTEM, PALETTE_ACTIONS_CONFIRM,
-    PALETTE_ACTIONS_IMMEDIATE, PALETTE_SYSTEM,
+    ai_palette_intent, explain_commit, explain_conflict, explain_health, generate_commit_message,
+    generate_pr_description, get_repo_ai_rules, PaletteIntent, PrDescriptionOutcome,
+    DEFAULT_EXPLAIN_SYSTEM, DEFAULT_PR_SYSTEM, PALETTE_ACTIONS_CONFIRM, PALETTE_ACTIONS_IMMEDIATE,
+    PALETTE_SYSTEM,
 };
 pub use ai_providers::{
     clear_ai_api_key, default_ai_model, get_ai_key_status, probe_ollama, set_ai_api_key,
@@ -28,8 +28,8 @@ pub use ai_providers::{
 };
 pub use history::{
     get_blame, get_commit_details, get_commit_diff, get_commit_log, get_commit_page,
-    get_diff_preview, get_file_diff, get_health, get_image_bytes_at, get_workdir_diff, list_reflog,
-    list_reflog_in_repo, DiffPreviewRequest, MAX_IMAGE_BYTES,
+    get_diff_preview, get_file_diff, get_health, get_image_bytes_at, get_workdir_diff,
+    DiffPreviewRequest, MAX_IMAGE_BYTES,
 };
 pub use network_settings::{
     add_ssh_key, delete_ssh_key, get_proxy_settings, list_ssh_keys, set_proxy_settings,

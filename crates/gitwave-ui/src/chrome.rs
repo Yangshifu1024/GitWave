@@ -85,8 +85,8 @@ pub(crate) fn popup_menu() -> MenuElement {
 
 pub(crate) fn row_menu_item() -> MenuItemElement {
     menu_item().app_class(theme_class(
-        "rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground",
-        "rounded-[4px] px-2 py-1 focus:bg-primary focus:text-primary-foreground disabled:text-muted-foreground",
+        "cursor-pointer disabled:cursor-default rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground",
+        "cursor-pointer disabled:cursor-default rounded-[4px] px-2 py-1 focus:bg-primary focus:text-primary-foreground disabled:text-muted-foreground",
     ))
 }
 
@@ -103,16 +103,16 @@ pub(crate) fn empty_resource(label: impl IntoReactive<SharedString>) -> impl Int
 
 pub(crate) fn title_action() -> ButtonElement {
     button().app_class(style_class(
-        "h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-md px-2.5 \
+        "cursor-pointer disabled:cursor-default h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-md px-2.5 \
          font-medium text-muted-foreground hover:bg-popover hover:text-foreground \
          focus-visible:border focus-visible:border-ring disabled:opacity-40",
-        "h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-[4px] px-2.5 \
+        "cursor-pointer disabled:cursor-default h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-[4px] px-2.5 \
          font-medium text-muted-foreground hover:bg-accent hover:text-foreground active:bg-row-selection \
          focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] disabled:opacity-40",
-        "h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-md px-2.5 \
+        "cursor-pointer disabled:cursor-default h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-md px-2.5 \
          font-medium text-workbench-muted hover:bg-workbench-glass-control-hover hover:text-foreground \
          focus-visible:border focus-visible:border-ring disabled:opacity-40",
-        "h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-[4px] px-2.5 \
+        "cursor-pointer disabled:cursor-default h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-[4px] px-2.5 \
          font-medium text-workbench-muted hover:bg-workbench-glass-control-hover hover:text-foreground active:bg-row-selection \
          focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] disabled:opacity-40",
     ))
@@ -120,16 +120,16 @@ pub(crate) fn title_action() -> ButtonElement {
 
 pub(crate) fn workbench_title_action() -> ButtonElement {
     button().app_class(style_class(
-        "h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-md px-2.5 \
+        "cursor-pointer disabled:cursor-default h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-md px-2.5 \
          font-medium text-workbench-muted hover:bg-popover hover:text-foreground \
          focus-visible:border focus-visible:border-ring disabled:opacity-40",
-        "h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-[4px] px-2.5 \
+        "cursor-pointer disabled:cursor-default h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-[4px] px-2.5 \
          font-medium text-workbench-muted hover:bg-accent hover:text-foreground active:bg-row-selection \
          focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] disabled:opacity-40",
-        "h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-md px-2.5 \
+        "cursor-pointer disabled:cursor-default h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-md px-2.5 \
          font-medium text-workbench-muted hover:bg-workbench-glass-control-hover hover:text-foreground \
          focus-visible:border focus-visible:border-ring disabled:opacity-40",
-        "h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-[4px] px-2.5 \
+        "cursor-pointer disabled:cursor-default h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-[4px] px-2.5 \
          font-medium text-workbench-muted hover:bg-workbench-glass-control-hover hover:text-foreground active:bg-row-selection \
          focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] disabled:opacity-40",
     ))
@@ -156,23 +156,23 @@ pub(crate) fn toolbar_button(
             "px-2.5"
         };
         Some(format!(
-            "h-7 shrink-0 flex-row items-center gap-1.5 font-medium text-workbench-muted hover:text-foreground disabled:opacity-40 {surface} {size}"
+            "cursor-pointer disabled:cursor-default h-7 shrink-0 flex-row items-center gap-1.5 font-medium text-workbench-muted hover:text-foreground disabled:opacity-40 {surface} {size}"
         ).into())
     })
 }
 
 pub(crate) fn panel_action() -> ButtonElement {
     button().app_class(style_class(
-        "h-7 shrink-0 flex-row items-center gap-1.5 rounded-md border border-border \
+        "cursor-pointer disabled:cursor-default h-7 shrink-0 flex-row items-center gap-1.5 rounded-md border border-border \
          bg-popover px-2 text-xs hover:bg-accent focus-visible:border-ring disabled:opacity-40",
-        "h-7 shrink-0 flex-row items-center gap-1.5 rounded-[4px] border border-input \
+        "cursor-pointer disabled:cursor-default h-7 shrink-0 flex-row items-center gap-1.5 rounded-[4px] border border-input \
          bg-card px-2 text-xs text-card-foreground hover:border-ring active:bg-accent \
          focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] \
          disabled:border-border disabled:bg-muted disabled:text-muted-foreground",
-        "h-7 shrink-0 flex-row items-center gap-1.5 rounded-md border border-workbench-glass-border \
+        "cursor-pointer disabled:cursor-default h-7 shrink-0 flex-row items-center gap-1.5 rounded-md border border-workbench-glass-border \
          bg-workbench-glass-control px-2 text-xs hover:bg-workbench-glass-control-hover \
          focus-visible:border-ring disabled:opacity-40",
-        "h-7 shrink-0 flex-row items-center gap-1.5 rounded-[4px] border border-workbench-glass-border \
+        "cursor-pointer disabled:cursor-default h-7 shrink-0 flex-row items-center gap-1.5 rounded-[4px] border border-workbench-glass-border \
          bg-workbench-glass-control px-2 text-xs text-card-foreground hover:border-ring hover:bg-workbench-glass-control-hover \
          active:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] \
          disabled:border-border disabled:bg-muted disabled:text-muted-foreground",
@@ -181,11 +181,11 @@ pub(crate) fn panel_action() -> ButtonElement {
 
 pub(crate) fn primary_action() -> ButtonElement {
     button().app_class(theme_class(
-        "h-7 flex-row items-center justify-center rounded-md bg-workbench-primary px-2.5 text-workbench-on-primary \
+        "cursor-pointer disabled:cursor-default h-7 flex-row items-center justify-center rounded-md bg-workbench-primary px-2.5 text-workbench-on-primary \
          hover:bg-workbench-primary-hover active:bg-workbench-primary-hover \
          focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-2 \
          disabled:opacity-45",
-        "h-7 flex-row items-center justify-center rounded-[4px] bg-workbench-primary px-2.5 text-workbench-on-primary \
+        "cursor-pointer disabled:cursor-default h-7 flex-row items-center justify-center rounded-[4px] bg-workbench-primary px-2.5 text-workbench-on-primary \
          hover:bg-workbench-primary-hover active:bg-workbench-primary-hover active:opacity-90 \
          focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-2 \
          disabled:bg-muted disabled:text-muted-foreground",
@@ -194,11 +194,11 @@ pub(crate) fn primary_action() -> ButtonElement {
 
 pub(crate) fn navigation_button() -> ButtonElement {
     button().app_class(theme_class(
-        "h-8 w-full flex-row items-center justify-start gap-2 rounded-md border border-transparent \
+        "cursor-pointer disabled:cursor-default h-8 w-full flex-row items-center justify-start gap-2 rounded-md border border-transparent \
          px-2 text-[14px] text-foreground hover:bg-sidebar-accent selected:font-medium \
          selected:border-workbench-outline selected:bg-workbench-selection selected:hover:bg-workbench-selection \
          focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px]",
-        "h-8 w-full flex-row items-center justify-start gap-2 rounded-[4px] border border-transparent \
+        "cursor-pointer disabled:cursor-default h-8 w-full flex-row items-center justify-start gap-2 rounded-[4px] border border-transparent \
          px-2 text-[14px] text-foreground hover:bg-sidebar-accent selected:font-medium \
          selected:border-workbench-outline selected:bg-workbench-selection selected:hover:bg-workbench-selection \
          focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px]",
@@ -207,7 +207,7 @@ pub(crate) fn navigation_button() -> ButtonElement {
 
 pub(crate) fn layout_toggle() -> ButtonElement {
     button().app_class(
-        "rounded-md hover:bg-accent selected:bg-workbench-selection selected:text-workbench-ink \
+        "cursor-pointer disabled:cursor-default rounded-md hover:bg-accent selected:bg-workbench-selection selected:text-workbench-ink \
          selected:outline-1 selected:outline-workbench-outline selected:outline-offset-[-1px] \
          focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px] \
          disabled:opacity-40",
@@ -232,7 +232,7 @@ pub(crate) fn diff_mode_button(split: Signal<bool>) -> ButtonElement {
     };
     button()
         .app_class(
-            "rounded-(--radius) bg-workbench-selection text-workbench-ink outline-1 outline-workbench-outline \
+            "cursor-pointer disabled:cursor-default rounded-(--radius) bg-workbench-selection text-workbench-ink outline-1 outline-workbench-outline \
              outline-offset-[-1px] hover:bg-workbench-selection focus-visible:outline-2 focus-visible:outline-offset-[-2px]",
         )
         .accessibility_label(move || {
@@ -244,10 +244,10 @@ pub(crate) fn diff_mode_button(split: Signal<bool>) -> ButtonElement {
 
 pub(crate) fn resource_button() -> ButtonElement {
     button().app_class(theme_class(
-        "h-8 w-full flex-row items-center justify-start gap-2 rounded-sm px-0.5 \
+        "cursor-pointer disabled:cursor-default h-8 w-full flex-row items-center justify-start gap-2 rounded-sm px-0.5 \
          text-[13px] text-foreground hover:bg-sidebar-accent hover:text-foreground \
          focus-visible:border-ring disabled:opacity-50",
-        "h-8 w-full flex-row items-center justify-start gap-2 rounded-[4px] px-0.5 \
+        "cursor-pointer disabled:cursor-default h-8 w-full flex-row items-center justify-start gap-2 rounded-[4px] px-0.5 \
          text-[13px] text-foreground hover:bg-sidebar-accent hover:text-foreground \
          active:bg-row-selection focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] \
          disabled:opacity-50",
@@ -269,9 +269,9 @@ pub(crate) fn resource_disclosure(
 pub(crate) fn resource_add(title: impl Fn() -> String + 'static) -> ButtonElement {
     button()
         .app_class(theme_class(
-            "h-6 w-6 shrink-0 items-center justify-center rounded-sm text-workbench-muted \
+            "cursor-pointer disabled:cursor-default h-6 w-6 shrink-0 items-center justify-center rounded-sm text-workbench-muted \
              hover:bg-sidebar-accent focus-visible:border-ring disabled:opacity-40",
-            "h-6 w-6 shrink-0 items-center justify-center rounded-[4px] text-workbench-muted \
+            "cursor-pointer disabled:cursor-default h-6 w-6 shrink-0 items-center justify-center rounded-[4px] text-workbench-muted \
              hover:bg-sidebar-accent hover:text-foreground active:bg-row-selection \
              focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] disabled:opacity-40",
         ))

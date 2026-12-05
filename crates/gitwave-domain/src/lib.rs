@@ -12,7 +12,6 @@ pub mod history_graph;
 pub mod hooks;
 pub mod language;
 pub mod lfs;
-pub mod reflog;
 pub mod stash;
 pub mod working_copy;
 pub mod workspace;

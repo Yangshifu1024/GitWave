@@ -187,7 +187,7 @@ impl Hooks {
                 let selected_name = name.clone();
                 let action = name.clone();
                 button()
-                    .app_class("h-7 w-full flex-row items-center gap-2 rounded-md px-2 text-left hover:bg-accent selected:bg-accent")
+                    .app_class("cursor-pointer disabled:cursor-default h-7 w-full flex-row items-center gap-2 rounded-md px-2 text-left hover:bg-accent selected:bg-accent")
                     .selected(move || self.selected.with(|selected| selected.as_ref() == Some(&selected_name)))
                     .disabled(self.busy)
                     .accessibility_label(Some(name.clone()))

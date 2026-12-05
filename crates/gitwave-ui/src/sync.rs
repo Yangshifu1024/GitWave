@@ -301,8 +301,8 @@ impl Sync {
             controls = controls.child(
                 nsh_base::button()
                     .app_class(crate::ui::glass_class(
-                        "h-7 flex-row items-center gap-1.5 rounded-md border border-workbench-divider bg-workbench-panel px-2 text-[12px] font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px] disabled:opacity-40",
-                        "h-7 flex-row items-center gap-1.5 rounded-md border border-workbench-glass-border bg-workbench-glass-control px-2 text-[12px] font-medium hover:bg-workbench-glass-control-hover focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px] disabled:opacity-40",
+                        "cursor-pointer disabled:cursor-default h-7 flex-row items-center gap-1.5 rounded-md border border-workbench-divider bg-workbench-panel px-2 text-[12px] font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px] disabled:opacity-40",
+                        "cursor-pointer disabled:cursor-default h-7 flex-row items-center gap-1.5 rounded-md border border-workbench-glass-border bg-workbench-glass-control px-2 text-[12px] font-medium hover:bg-workbench-glass-control-hover focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px] disabled:opacity-40",
                     ))
                     .w(move || {
                         px(match (compact(), action == Action::Fetch) {

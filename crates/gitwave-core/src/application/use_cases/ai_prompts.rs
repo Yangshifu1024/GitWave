@@ -713,16 +713,6 @@ pub(super) fn prepare_palette(
     Ok(PreparedPrompt::new(&system, &user))
 }
 
-/// Commit subject for a reflog position, or a placeholder when the oid
-/// is zero/unresolvable (branch creation, pruned commits).
-fn subject_of(repo: &git2::Repository, oid: &str) -> String {
-    git2::Oid::from_str(oid)
-        .ok()
-        .and_then(|o| repo.find_commit(o).ok())
-        .and_then(|c| c.summary().ok().flatten().map(str::to_string))
-        .unwrap_or_else(|| "(not resolvable — maybe zero oid or pruned)".into())
-}
-
 /// AI summary of the health report (advice only, P1).
 pub async fn explain_health(
     ctx: &AppContext,
@@ -759,53 +749,6 @@ Write a short health assessment:          what looks fine, what needs attention,
                 .into()
         }),
         language.as_deref(),
-    );
-    Ok(PreparedPrompt::new(&system, &user))
-}
-
-/// AI explanation of a reflog event + recovery advice (advice only, P1).
-pub async fn explain_reflog(
-    ctx: &AppContext,
-    workspace_id: String,
-    old_oid: String,
-    new_oid: String,
-    action: String,
-    message: String,
-    language: Option<String>,
-) -> Result<String> {
-    let task = AiTask::Reflog {
-        old_oid,
-        new_oid,
-        action,
-        message,
-    };
-    let outcome = ai_preview::direct(ctx, &workspace_id, &task, language).await?;
-    Ok(outcome.text)
-}
-
-pub(super) fn prepare_reflog(
-    repo: &git2::Repository,
-    settings: WorkspaceSettings,
-    old_oid: String,
-    new_oid: String,
-    action: String,
-    message: String,
-    language: Option<String>,
-) -> Result<PreparedPrompt> {
-    let old_subject = subject_of(repo, &old_oid);
-    let new_subject = subject_of(repo, &new_oid);
-
-    let system = with_reply_language(
-        settings.prompt_templates.reflog.clone().unwrap_or_else(|| {
-            "You are a git recovery assistant. A single reflog entry is provided.          In 2-4 sentences: explain what happened to the branch, then give one          concrete recovery recommendation (create a recovery branch at a sha,          git reset --hard, or checkout). Advice only — you never execute          anything. Do not wrap in markdown fences."
-                .into()
-        }),
-        language.as_deref(),
-    );
-    let user = format!(
-        "Reflog entry\nAction: {action}\nMessage: {message}\n\nPrevious position: {old}\n  ({old_subject})\n\nNew position: {new}\n  ({new_subject})\n",
-        old = old_oid,
-        new = new_oid,
     );
     Ok(PreparedPrompt::new(&system, &user))
 }

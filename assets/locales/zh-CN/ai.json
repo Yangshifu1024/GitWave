@@ -57,8 +57,6 @@
       "conflictPlaceholder": "覆盖内置的冲突解释系统提示词",
       "prLabel": "PR 描述",
       "prPlaceholder": "用于 AI 生成 PR 描述的系统提示词",
-      "reflogLabel": "恢复助手（reflog）",
-      "reflogPlaceholder": "覆盖恢复助手的系统提示词",
       "healthLabel": "健康总结器",
       "healthPlaceholder": "覆盖健康报告的系统提示词"
     },
