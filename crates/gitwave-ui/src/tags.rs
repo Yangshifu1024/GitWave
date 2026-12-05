@@ -127,13 +127,11 @@ impl Tags {
             .child(view().flex_row().items_center().justify_between()
                 .child(dynamic(move || {
                     if has_tags.get() {
-                        crate::chrome::resource_button().flex_1()
-                            .child(crate::chrome::disclosure_icon(move || open.get(), 11.0))
-                            .child(text(|| t!("repo.tags.title")))
+                        chrome::resource_disclosure(open, chrome::glyph::TAG, || t!("repo.tags.title")).flex_1()
                             .on_press(move || open.update(|open| *open = !*open))
                             .into_element()
                     } else {
-                        crate::chrome::section_heading(|| t!("repo.tags.title")).into_element()
+                        chrome::resource_disclosure(open, chrome::glyph::TAG, || t!("repo.tags.title")).disabled(true).into_element()
                     }
                 }))
                 .child(crate::chrome::title_action()
@@ -143,7 +141,7 @@ impl Tags {
                     .on_press(move || self.open(self.commit.get_untracked()))))
             .child(dynamic(move || {
                 entries.with(|items| items.as_ref().is_some_and(Vec::is_empty)).then(|| {
-                    text(|| t!("repo.tags.empty")).app_class("px-2 py-1 text-[11px] text-muted-foreground")
+                    text(|| t!("repo.tags.empty")).app_class("px-2 py-1 text-[11px] text-workbench-muted")
                 })
             }))
             .child(tree()
@@ -179,7 +177,7 @@ impl Tags {
                             .child(text(label).flex_1().min_w(px(0.0)).truncate())
                             .child(dynamic(move || tag.with(|tag| {
                                 let sha = tag.as_ref()?.sha.get(..7)?;
-                                Some(text(format!("({sha})")).app_class("shrink-0 font-mono text-[11px] text-muted-foreground group-selected/tag-row:text-foreground"))
+                                Some(text(format!("({sha})")).app_class("shrink-0 font-mono text-[11px] text-workbench-muted group-selected/tag-row:text-foreground"))
                             }))))
                         .child(menu_item()
                             .app_class("rounded-sm px-2 py-1 text-destructive focus:bg-accent disabled:opacity-40")

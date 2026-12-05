@@ -42,6 +42,13 @@ impl Tool {
         }
     }
 
+    fn open_label(self) -> &'static str {
+        match self {
+            Self::Terminal => "menu.repository.openTerminal",
+            Self::Editor => "menu.repository.openEditor",
+        }
+    }
+
     fn title(self) -> &'static str {
         match self {
             Self::Terminal => "workspace.openTerminal.choose",
@@ -123,17 +130,28 @@ impl ExternalTools {
         tools
     }
 
-    pub(crate) fn controls(self) -> impl IntoElement {
-        use crate::chrome::{glyph, icon, popup_menu, title_action};
+    pub(crate) fn controls(
+        self,
+        compact: impl Fn() -> bool + Copy + 'static,
+        compact_files: impl Fn() -> bool + Copy + 'static,
+    ) -> impl IntoElement {
+        use crate::chrome::{
+            glyph, icon, popup_menu, toolbar_button, tooltip_label, workbench_title_action,
+        };
         let disabled = move || self.busy.get() || self.repository.with(Option::is_none);
         view()
             .flex_row()
             .items_center()
             .gap_1()
             .child(
-                title_action()
+                toolbar_button(compact, compact_files)
                     .child(icon(glyph::OPEN_FOLDER, 14.0))
-                    .child(text(|| nsh_core::t!("workspace.openFileManager.label")))
+                    .child(when(
+                        move || !compact_files(),
+                        || text(|| nsh_core::t!("workspace.openFileManager.label")),
+                    ))
+                    .accessibility_label(|| Some(nsh_core::t!("menu.repository.openFolder").into()))
+                    .tooltip(tooltip_label(|| nsh_core::t!("menu.repository.openFolder")))
                     .disabled(disabled)
                     .on_press(move || self.open_folder()),
             )
@@ -142,9 +160,26 @@ impl ExternalTools {
                     .flex_row()
                     .app_class("rounded-md border border-border")
                     .child(
-                        title_action()
-                            .child((tool == Tool::Terminal).then(|| icon(glyph::TERMINAL, 13.0)))
-                            .child(text(move || nsh_core::t!(tool.label())))
+                        toolbar_button(|| true, compact)
+                            .child(when(
+                                move || tool == Tool::Terminal || compact(),
+                                move || {
+                                    let symbol = if tool == Tool::Terminal {
+                                        glyph::TERMINAL
+                                    } else {
+                                        glyph::FILE
+                                    };
+                                    icon(symbol, 13.0)
+                                },
+                            ))
+                            .child(when(
+                                move || !compact(),
+                                move || text(move || nsh_core::t!(tool.label())),
+                            ))
+                            .accessibility_label(move || {
+                                Some(nsh_core::t!(tool.open_label()).into())
+                            })
+                            .tooltip(tooltip_label(move || nsh_core::t!(tool.open_label())))
                             .disabled(disabled)
                             .on_press(move || self.open_preferred(tool)),
                     )
@@ -162,8 +197,8 @@ impl ExternalTools {
                                 }
                             })
                             .trigger(
-                                title_action()
-                                    .w(px(23.0))
+                                workbench_title_action()
+                                    .w(px(18.0))
                                     .px_0()
                                     .justify_center()
                                     .child(icon(glyph::CHEVRON, 12.0))

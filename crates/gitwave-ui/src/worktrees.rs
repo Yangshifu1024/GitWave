@@ -138,14 +138,16 @@ impl Worktrees {
     ) -> impl IntoElement {
         view()
             .child(
-                chrome::resource_disclosure(self.expanded, || t!("repo.worktrees.title"))
-                    .disabled(move || self.busy.get() || self.repo.with(Option::is_none))
-                    .on_press(move || {
-                        self.expanded.update(|expanded| *expanded = !*expanded);
-                        if self.expanded.get_untracked() {
-                            self.refresh();
-                        }
-                    }),
+                chrome::resource_disclosure(self.expanded, chrome::glyph::FOLDER, || {
+                    t!("repo.worktrees.title")
+                })
+                .disabled(move || self.busy.get() || self.repo.with(Option::is_none))
+                .on_press(move || {
+                    self.expanded.update(|expanded| *expanded = !*expanded);
+                    if self.expanded.get_untracked() {
+                        self.refresh();
+                    }
+                }),
             )
             .child(dynamic(move || {
                 let target = self.repo.get()?;
@@ -235,7 +237,7 @@ impl Worktrees {
                     .child(
                         text(path)
                             .truncate()
-                            .app_class("text-[10px] text-muted-foreground"),
+                            .app_class("text-[10px] text-workbench-muted"),
                     ),
             )
             .child(is_main.then(|| {

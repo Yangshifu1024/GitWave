@@ -17,11 +17,7 @@ use gitwave_core::{
 use nsh_base::{menu, menu_item, menu_separator};
 use nsh_core::{prelude::*, t};
 
-use crate::{
-    ai_preview::AiPreview,
-    operation_log::{OperationLog, State as LogState},
-    ui,
-};
+use crate::{ai_preview::AiPreview, ui};
 
 #[derive(Clone, Copy)]
 pub(crate) struct CommitActions {
@@ -32,7 +28,6 @@ pub(crate) struct CommitActions {
     show_changes: Signal<bool>,
     busy: Signal<bool>,
     notice: Signal<SharedString>,
-    log: OperationLog,
     confirmation: Signal<Option<Confirmation>>,
     explanation: AiPreview,
     explaining: Signal<bool>,
@@ -81,7 +76,6 @@ impl CommitActions {
         details: Signal<Option<CommitDetails>>,
         show_changes: Signal<bool>,
         busy: Signal<bool>,
-        log: OperationLog,
         notice: Signal<SharedString>,
     ) -> Self {
         let actions = Self {
@@ -92,7 +86,6 @@ impl CommitActions {
             show_changes,
             busy,
             notice,
-            log,
             confirmation: signal_with(None, SignalEquals::Never),
             explanation: AiPreview::new(repository),
             explaining: signal(false),
@@ -449,46 +442,39 @@ impl CommitActions {
             let result = blocking(move || match plan {
                 Prepared::Checkout(plan) => {
                     let status = format!("Detached HEAD at {}", short(&source));
-                    let (notice, partial) = match choice {
+                    let notice = match choice {
                         None => {
                             checkout_clean(&context, &plan)?;
-                            (status, false)
+                            status
                         }
                         Some(choice) => {
                             let outcome =
                                 checkout_dirty(&context, &plan, choice, "GitWave commit checkout")?;
                             match outcome.stash {
                                 CheckoutStash::Reapplied => {
-                                    (format!("{status}. Local changes reapplied."), false)
+                                    format!("{status}. Local changes reapplied.")
                                 }
-                                CheckoutStash::Kept(error) => (
-                                    format!("{status}. Local changes kept in the stash: {error}"),
-                                    true,
-                                ),
-                                _ => (status, false),
+                                CheckoutStash::Kept(error) => {
+                                    format!("{status}. Local changes kept in the stash: {error}")
+                                }
+                                _ => status,
                             }
                         }
                     };
-                    Ok::<_, AppError>((source, notice, partial))
+                    Ok::<_, AppError>((source, notice))
                 }
                 Prepared::Rewrite(plan) => rewrite_prepared(&context, &plan).map(|tip| {
                     let notice = format!("{} completed at {}", operation.label(), short(&tip));
-                    (tip, notice, false)
+                    (tip, notice)
                 }),
             })
             .await;
             self.busy.set(false);
-            let state = match &result {
-                Ok(Ok((_, _, true))) => LogState::Partial,
-                Ok(Ok(_)) => LogState::Succeeded,
-                _ => LogState::Failed,
-            };
-            self.log.record(&repository, operation.key(), state);
             if !self.is_current_repo(&repository) {
                 return;
             }
             match result {
-                Ok(Ok((tip, notice, _))) => {
+                Ok(Ok((tip, notice))) => {
                     finished(Some(tip));
                     self.notice.set(notice.into());
                 }

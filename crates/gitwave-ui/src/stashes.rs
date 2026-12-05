@@ -28,7 +28,6 @@ pub(crate) struct Stashes {
     active: Signal<Option<RepoRef>>,
     busy: Signal<bool>,
     notice: Signal<SharedString>,
-    log: crate::operation_log::OperationLog,
     target: Signal<Option<RepoRef>>,
     expanded: Signal<bool>,
     creating: Signal<bool>,
@@ -88,24 +87,6 @@ enum Operation {
 }
 
 impl Operation {
-    fn label(&self) -> &'static str {
-        match self {
-            Self::Save { .. } => "changes.stash.saveButton",
-            Self::Update {
-                action: StashAction::Apply,
-                ..
-            } => "changes.stash.apply",
-            Self::Update {
-                action: StashAction::Pop,
-                ..
-            } => "changes.stash.pop",
-            Self::Update {
-                action: StashAction::Drop,
-                ..
-            } => "changes.stash.drop",
-        }
-    }
-
     fn run(self, context: &AppContext, repo: &RepoRef) -> Result<&'static str> {
         match self {
             Self::Save {
@@ -139,7 +120,6 @@ impl Stashes {
         active: Signal<Option<RepoRef>>,
         busy: Signal<bool>,
         notice: Signal<SharedString>,
-        log: crate::operation_log::OperationLog,
     ) -> Self {
         let state = Self {
             owner: Owner::current(),
@@ -147,7 +127,6 @@ impl Stashes {
             active,
             busy,
             notice,
-            log,
             target: signal(None),
             expanded: signal(true),
             creating: signal(false),
@@ -181,18 +160,18 @@ impl Stashes {
     pub(crate) fn sidebar(self, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
         view()
             .child(
-                chrome::resource_disclosure(self.expanded, || t!("changes.stash.title"))
-                    .disabled(move || {
-                        self.busy.get()
-                            || self.confirming.get()
-                            || self.active.with(Option::is_none)
-                    })
-                    .on_press(move || {
-                        self.expanded.update(|expanded| *expanded = !*expanded);
-                        if self.expanded.get_untracked() {
-                            self.refresh();
-                        }
-                    }),
+                chrome::resource_disclosure(self.expanded, chrome::glyph::ARCHIVE, || {
+                    t!("changes.stash.title")
+                })
+                .disabled(move || {
+                    self.busy.get() || self.confirming.get() || self.active.with(Option::is_none)
+                })
+                .on_press(move || {
+                    self.expanded.update(|expanded| *expanded = !*expanded);
+                    if self.expanded.get_untracked() {
+                        self.refresh();
+                    }
+                }),
             )
             .child(dynamic(move || {
                 let target = self.target.get()?;
@@ -252,7 +231,7 @@ impl Stashes {
                     .child(chrome::icon(glyph::ARCHIVE, 13.0).app_class("text-accent-text"))
                     .child(view().min_w(px(0.0)).flex_1()
                         .child(text(title).truncate())
-                        .child(text(oid).app_class("font-mono text-[10px] text-muted-foreground group-selected/stash-row:text-foreground")))
+                        .child(text(oid).app_class("font-mono text-[10px] text-workbench-muted group-selected/stash-row:text-foreground")))
                     .on_press(move || {
                         if self.is_current(&row_target) { self.select_stash(Some(id.clone().into())); }
                     }),
@@ -274,7 +253,7 @@ impl Stashes {
                         let complete = on_change.clone();
                         let target = target.clone();
                         self.entry_action(label)
-                            .app_class(if action == StashAction::Drop { "text-destructive" } else { "text-muted-foreground" })
+                            .app_class(if action == StashAction::Drop { "text-destructive" } else { "text-workbench-muted" })
                             .on_press(move || {
                                 if self.is_current(&target) { self.update(entry.clone(), action, complete.clone()); }
                             })
@@ -292,11 +271,16 @@ impl Stashes {
     pub(crate) fn toolbar_button(
         self,
         can_stash: impl Fn() -> bool + Copy + 'static,
+        compact: impl Fn() -> bool + Copy + 'static,
     ) -> impl IntoElement {
-        chrome::title_action()
+        chrome::toolbar_button(compact, compact)
             .child(chrome::icon(glyph::ARCHIVE, 14.0))
-            .child(text(|| t!("changes.stash.title")))
+            .child(when(
+                move || !compact(),
+                || text(|| t!("changes.stash.title")),
+            ))
             .accessibility_label(|| Some(t!("changes.stash.buttonTitle").into()))
+            .tooltip(chrome::tooltip_label(|| t!("changes.stash.buttonTitle")))
             .disabled(move || self.busy.get() || !can_stash())
             .on_press(move || {
                 if can_stash() {
@@ -986,7 +970,6 @@ impl Stashes {
             return;
         }
         let saving = matches!(&operation, Operation::Save { .. });
-        let label = operation.label();
         let request = self.request.get_untracked();
         self.busy.set(true);
         self.error.set(None);
@@ -994,7 +977,6 @@ impl Stashes {
         crate::ui::spawn_for(self.owner, async move {
             let result = blocking(move || operation.run(&context, &target)).await;
             self.busy.set(false);
-            self.log.record(&repo, label, matches!(&result, Ok(Ok(_))));
             if saving && matches!(&result, Ok(Ok(_))) {
                 self.drafts.update(|drafts| {
                     if let Some(draft) = drafts.get_mut(&repo.id) {

@@ -38,6 +38,14 @@
       "resizeSidebar": "Resize sidebar",
       "resizeInspector": "Resize inspector"
     },
+    "historyColumns": {
+      "graph": "Graph",
+      "commit": "Commit",
+      "message": "Message",
+      "refs": "Refs",
+      "author": "Author",
+      "time": "Time"
+    },
     "workbench": {
       "history": "History",
       "changes": "Changes",

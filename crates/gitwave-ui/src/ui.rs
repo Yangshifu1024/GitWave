@@ -18,7 +18,7 @@ pub(crate) fn segments<T: Copy + 'static, const N: usize>(
     selected: impl Fn(T) -> bool + Copy + 'static,
     disabled: impl Fn(T) -> bool + Copy + 'static,
     select: impl Fn(T) + Copy + 'static,
-) -> impl IntoElement {
+) -> View {
     view()
         .flex_row()
         .items_center()

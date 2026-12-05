@@ -692,16 +692,22 @@ impl Settings {
         view()
             .gap_2()
             .child(heading(|| t!("settings.appearance.style")))
-            .child(segments(
-                [
-                    (Style::Neutral, "settings.appearance.styleNeutral"),
-                    (Style::Radix, "settings.appearance.styleRadix"),
-                ],
-                |label| t!(label),
-                move |style| self.preferences.style() == style,
-                move |_| self.appearance.with(Option::is_none),
-                move |style| self.save_style(style),
-            ))
+            .child(
+                segments(
+                    [
+                        (Style::Neutral, "settings.appearance.styleNeutral"),
+                        (Style::Radix, "settings.appearance.styleRadix"),
+                        (Style::NeutralGlass, "settings.appearance.styleNeutralGlass"),
+                        (Style::RadixGlass, "settings.appearance.styleRadixGlass"),
+                    ],
+                    |label| t!(label),
+                    move |style| self.preferences.style() == style,
+                    move |_| self.appearance.with(Option::is_none),
+                    move |style| self.save_style(style),
+                )
+                .flex_wrap()
+                .max_w(relative(1.0)),
+            )
             .child(heading(|| t!("settings.appearance.theme")))
             .child(segments(
                 [

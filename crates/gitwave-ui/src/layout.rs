@@ -4,6 +4,8 @@ use gitwave_core::application::{AppContext, desktop_preferences::LAYOUT_KEY};
 use nsh_base::{ResizeHandleContext, ResizeHandleState, resizable_panel, resizable_panel_group};
 use nsh_core::{geometry::Axis, keymap::Keystroke, prelude::*, t};
 
+pub(crate) const TITLE_BAR_HEIGHT: f32 = 42.0;
+
 pub(crate) use gitwave_core::application::desktop_preferences::{
     LayoutDivider as Divider, LayoutRatios as Ratios,
 };
@@ -70,14 +72,24 @@ impl Layout {
     }
 
     pub(crate) fn navigator_button(self) -> impl IntoElement {
-        crate::chrome::title_action()
+        crate::chrome::layout_toggle()
+            .h(px(28.0))
+            .px_2p5()
+            .items_center()
+            .justify_center()
+            .selected(move || !self.navigator_visible.get())
             .accessibility_label(|| Some(t!("app.workbench.toggleSidebar").into()))
             .child(crate::chrome::icon(crate::chrome::glyph::NAVIGATOR, 14.0))
             .on_press(move || self.toggle_navigator())
     }
 
     pub(crate) fn focus_button(self, available: impl Fn() -> bool + 'static) -> impl IntoElement {
-        crate::chrome::title_action()
+        crate::chrome::layout_toggle()
+            .h(px(28.0))
+            .px_2p5()
+            .items_center()
+            .justify_center()
+            .selected(self.focused)
             .child(text(move || {
                 if self.focused.get() {
                     t!("app.workbench.restore")
@@ -137,6 +149,16 @@ impl Layout {
         let available = move || length.get().0;
         let ratio = move || self.ratios.get().get(divider);
         let (min, _, max) = divider.limits();
+        let first_max = move || {
+            let length = available();
+            match divider {
+                Divider::ChangesEditor if self.focused.get() => length,
+                // Keep room for the composer controls and a usable message field
+                // even when a previously saved ratio is applied to a small window.
+                Divider::ChangesEditor => (length - 96.0).max(length * min).min(length * max),
+                _ => length * max,
+            }
+        };
         let axis = axis(divider);
         let focus = element_ref();
         let pointer = stored((ResizeHandleState::Idle, None::<Instant>));
@@ -162,7 +184,7 @@ impl Layout {
             .child(
                 resizable_panel_group()
                     .axis(axis)
-                    .handle_class("bg-border group-hover:bg-ring group-active:bg-ring")
+                    .handle_class("bg-workbench-divider group-hover:bg-workbench-outline group-active:bg-workbench-outline")
                     .handle_accessibility_label(label(divider))
                     .render_handle(move |handle: &ResizeHandleContext| {
                         let next = handle.state;
@@ -195,14 +217,17 @@ impl Layout {
                             .app_class("focus:bg-ring")
                             .capture_keys(capture.clone())
                             .on_key_down(move |event: &KeyEvent| {
-                                if event.default_prevented
-                                    && let Some(value) = keyboard_ratio(
-                                        divider,
-                                        event,
-                                        self.ratios.get_untracked().get(divider),
-                                    )
-                                {
-                                    self.resize(divider, value);
+                                let length = available();
+                                if !event.default_prevented || length <= 0.0 {
+                                    return;
+                                }
+                                let upper = first_max() / length;
+                                if let Some(value) = keyboard_ratio(
+                                    divider,
+                                    event,
+                                    self.ratios.get_untracked().get(divider).min(upper),
+                                ) {
+                                    self.resize(divider, value.min(upper));
                                 }
                             })
                     })
@@ -223,14 +248,17 @@ impl Layout {
                                 | Divider::HistoryFiles
                                 | Divider::ChangesFiles => !self.focused.get(),
                             })
-                            .size(move || px(available() * ratio()))
+                            .size(move || px((available() * ratio()).min(first_max())))
                             .min_size(move || px(available() * min))
-                            .max_size(move || Some(px(available() * max)))
+                            .max_size(move || Some(px(first_max())))
                             .child(first),
                     )
                     .child(
                         resizable_panel()
-                            .min_size(move || px(available() * (1.0 - max)))
+                            .visible(move || {
+                                !matches!(divider, Divider::ChangesEditor) || !self.focused.get()
+                            })
+                            .min_size(move || px(available() - first_max()))
                             .child(second),
                     ),
             )

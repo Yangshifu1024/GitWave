@@ -21,7 +21,6 @@ mod interactive_rebase;
 mod layout;
 mod lfs;
 mod locale;
-mod operation_log;
 mod palette_actions;
 mod pr_description;
 mod quit_guard;
@@ -66,7 +65,7 @@ pub fn App() -> impl IntoElement {
     attributes.min_size = Some(Some(size(px(1024.0), px(768.0))));
     let mut title_bar = TitleBarOptions::default();
     title_bar.style = TitleBarStyle::Hidden;
-    title_bar.height = Some(px(40.0));
+    title_bar.height = Some(px(layout::TITLE_BAR_HEIGHT));
     if cfg!(target_os = "macos") {
         title_bar.controls_offset = Some(point(px(14.0), px(10.0)));
     }

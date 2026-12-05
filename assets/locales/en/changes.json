@@ -69,6 +69,8 @@
       "amendTitle": "Prefill with last commit message",
       "amendCommit": "Amend commit",
       "commit": "Commit",
+      "commitFiles_one": "Commit {{count}} file",
+      "commitFiles_other": "Commit {{count}} files",
       "generate": "Generate",
       "generating": "Generating…",
       "generateTitle": "Generate commit message with AI",
@@ -137,6 +139,8 @@
     },
     "panel": {
       "title": "Local Changes",
+      "changeCount_one": "{{count}} change",
+      "changeCount_other": "{{count}} changes",
       "statusSummary": "{{unstaged}} unstaged · {{staged}} staged",
       "noFileSelected": "No file selected",
       "noFileSelectedDescription": "Click a file on the left to see its diff.",

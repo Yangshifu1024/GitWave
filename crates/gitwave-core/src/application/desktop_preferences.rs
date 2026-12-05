@@ -80,11 +80,11 @@ pub enum LayoutDivider {
 impl LayoutDivider {
     pub fn limits(self) -> (f32, f32, f32) {
         match self {
-            Self::Navigator => (0.15, 0.19, 0.32),
+            Self::Navigator => (0.15, 0.178, 0.32),
             Self::History => (0.22, 0.42, 0.72),
             Self::HistoryFiles => (0.16, 0.24, 0.48),
-            Self::ChangesFiles => (0.28, 0.36, 0.58),
-            Self::ChangesEditor => (0.25, 0.65, 0.80),
+            Self::ChangesFiles => (0.28, 0.293, 0.58),
+            Self::ChangesEditor => (0.25, 0.835, 0.90),
         }
     }
 

@@ -30,6 +30,8 @@
       "style": "Style",
       "styleNeutral": "NSH Neutral",
       "styleRadix": "Radix",
+      "styleNeutralGlass": "Neutral Glass",
+      "styleRadixGlass": "Radix Glass",
       "theme": "Color mode",
       "themeLight": "Light",
       "themeDark": "Dark",

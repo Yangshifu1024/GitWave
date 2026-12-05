@@ -22,8 +22,6 @@ use nsh_base::{
 };
 use nsh_core::{prelude::*, t};
 
-use crate::operation_log::{OperationLog, State as LogState};
-
 const LOCAL: &str = "group:local";
 const KEEP_UPSTREAM: &str = "keep";
 const CLEAR_UPSTREAM: &str = "clear";
@@ -54,7 +52,6 @@ pub(crate) struct Branches {
     selected_commit: Signal<Option<String>>,
     notice: Signal<SharedString>,
     busy: Signal<bool>,
-    log: OperationLog,
     selected: Signal<Option<SharedString>>,
     edit: Signal<Option<Arc<Edit>>>,
     captured_repo: Signal<Option<RepoRef>>,
@@ -75,7 +72,6 @@ impl Branches {
             selected_commit: inputs.selected_commit,
             notice: inputs.notice,
             busy: inputs.busy,
-            log: inputs.log,
             selected: signal(None),
             edit: signal_with(None, SignalEquals::Never),
             captured_repo: signal(None),
@@ -117,6 +113,50 @@ impl Branches {
         {
             self.run(repo, Operation::Checkout(entry), on_change);
         }
+    }
+
+    pub(crate) fn picker(self, refresh: impl Fn() + Clone + 'static) -> impl IntoElement {
+        let current = move || {
+            self.entries.with(|entries| {
+                entries
+                    .iter()
+                    .find(|branch| branch.is_current)
+                    .map(|branch| branch.name.clone())
+                    .unwrap_or_else(|| t!("branches.title"))
+            })
+        };
+        crate::chrome::popup_menu()
+            .trigger(
+                nsh_base::button()
+                    .app_class("h-8 min-w-[112px] max-w-[220px] flex-row items-center gap-2 rounded-md border border-workbench-divider bg-workbench-panel px-2.5 text-[13px] hover:bg-accent focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px]")
+                    .disabled(move || self.busy.get() || !self.entries.with(|entries| {
+                        entries.iter().any(|branch| branch.kind == BranchKind::Local)
+                    }))
+                    .child(crate::chrome::icon(crate::chrome::glyph::BRANCH, 15.0))
+                    .child(text(current).flex_1().min_w(px(0.0)).truncate())
+                    .child(crate::chrome::icon(crate::chrome::glyph::CHEVRON, 12.0)),
+            )
+            .child(dynamic(move || {
+                let repository = self.repo.get();
+                self.entries.with(|entries| {
+                    view().children(entries.iter().filter(|branch| branch.kind == BranchKind::Local).map(|branch| {
+                        let selected = branch.is_current;
+                        let target = branch_id(branch);
+                        let repository = repository.clone();
+                        let refresh = refresh.clone();
+                        crate::chrome::row_menu_item()
+                            .checked(selected)
+                            .disabled(move || self.busy.get() || selected)
+                            .child(text(branch.name.clone()))
+                            .on_select(move || {
+                                if repository.as_ref().is_some_and(|repository| self.is_current(repository)) {
+                                    self.selected.set(Some(target.clone().into()));
+                                    self.checkout(refresh.clone());
+                                }
+                            })
+                    }))
+                })
+            }))
     }
 
     fn merge(self, on_change: impl Fn() + Clone + 'static) {
@@ -332,34 +372,15 @@ impl Branches {
             }
             _ => operation.progress().into(),
         });
-        let label = operation.label();
         let captured = repo.clone();
         crate::ui::spawn_for(self.owner, async move {
             let result = blocking(move || operation.run(&context, &repo)).await;
             self.busy.set(false);
-            let state = match &result {
-                Ok(Ok(Outcome::Done(_))) => Some(LogState::Succeeded),
-                Ok(Ok(Outcome::Partial(_))) => Some(LogState::Partial),
-                Ok(Ok(
-                    Outcome::Confirm(_)
-                    | Outcome::ConfirmMerge { .. }
-                    | Outcome::ConfirmRebase { .. },
-                )) => None,
-                Ok(Ok(Outcome::Rebased {
-                    kind: RebaseKind::Conflicts,
-                    ..
-                })) => Some(LogState::Failed),
-                Ok(Ok(Outcome::Rebased { .. })) => Some(LogState::Succeeded),
-                _ => Some(LogState::Failed),
-            };
-            if let Some(state) = state {
-                self.log.record(&captured, label, state);
-            }
             if !self.is_current(&captured) {
                 return;
             }
             match result {
-                Ok(Ok(Outcome::Done(message) | Outcome::Partial(message))) => {
+                Ok(Ok(Outcome::Done(message))) => {
                     self.notice.set(message.into());
                     on_change();
                 }
@@ -554,7 +575,6 @@ enum Operation {
 
 enum Outcome {
     Done(String),
-    Partial(String),
     Confirm(Box<checkout::CheckoutPlan>),
     ConfirmMerge {
         plan: Box<MergePlan>,
@@ -574,20 +594,6 @@ enum Outcome {
 }
 
 impl Operation {
-    fn label(&self) -> &'static str {
-        match self {
-            Self::Checkout(_) | Self::ConfirmCheckout(..) => "branches.menu.checkout",
-            Self::Edit { edit, .. } => match edit.as_ref() {
-                Edit::Create { .. } => "branches.menu.new",
-                Edit::Rename(_) => "branches.rename.title",
-                Edit::Tracking(_) => "branches.tracking.confirm",
-            },
-            Self::Delete(_) => "branches.deleteDialog.title",
-            Self::PrepareMerge { .. } | Self::Merge(..) => "branches.merge.confirm",
-            Self::PrepareRebase { .. } | Self::Rebase(..) => "branches.menu.rebaseCurrentOntoThis",
-        }
-    }
-
     fn progress(&self) -> &'static str {
         match self {
             Self::Checkout(_) | Self::ConfirmCheckout(..) => "Switching branch…",
@@ -634,12 +640,10 @@ impl Operation {
                 let outcome =
                     checkout::checkout_dirty(context, &plan, choice, "GitWave branch switch")?;
                 match outcome.stash {
-                    checkout::CheckoutStash::Kept(error) => {
-                        return Ok(Outcome::Partial(format!(
-                            "Switched to {}. Changes are still in the stash: {error}",
-                            outcome.branch.local_name
-                        )));
-                    }
+                    checkout::CheckoutStash::Kept(error) => format!(
+                        "Switched to {}. Changes are still in the stash: {error}",
+                        outcome.branch.local_name
+                    ),
                     _ => format!("Switched to {}", outcome.branch.local_name),
                 }
             }
@@ -701,10 +705,10 @@ impl Operation {
                 if result.conflicts.is_empty() {
                     "Merge complete".into()
                 } else {
-                    return Ok(Outcome::Partial(format!(
+                    format!(
                         "Resolve {} conflicting files in Changes",
                         result.conflicts.len()
-                    )));
+                    )
                 }
             }
             Self::PrepareRebase { current, source } => {
@@ -741,7 +745,6 @@ pub(crate) struct BranchInputs {
     pub selected_commit: Signal<Option<String>>,
     pub notice: Signal<SharedString>,
     pub busy: Signal<bool>,
-    pub log: OperationLog,
 }
 
 pub(crate) fn panel(
@@ -867,17 +870,15 @@ pub(crate) fn panel(
                 .items_center()
                 .justify_between()
                 .child(
-                    crate::chrome::resource_button()
-                        .flex_1()
-                        .child(crate::chrome::disclosure_icon(move || open.get(), 11.0))
-                        .child(text(|| t!("branches.title")))
-                        .on_press(move || open.update(|open| *open = !*open)),
+                    crate::chrome::resource_disclosure(open, crate::chrome::glyph::BRANCH, || {
+                        t!("branches.title")
+                    })
+                    .flex_1()
+                    .on_press(move || open.update(|open| *open = !*open)),
                 )
                 .child(
-                    crate::chrome::title_action()
-                        .accessibility_label(|| Some(t!("branches.menu.new").into()))
+                    crate::chrome::resource_add(|| t!("branches.menu.new"))
                         .disabled(move || state.busy.get() || state.repo.with(Option::is_none))
-                        .child(text("+"))
                         .on_press(move || state.open_new()),
                 ),
         )
@@ -893,7 +894,7 @@ pub(crate) fn panel(
                 .child(dynamic(move || {
                     (state.repo.with(Option::is_some) && items.with(Vec::is_empty)).then(|| {
                         text(|| t!("branches.list.empty"))
-                            .app_class("px-2 py-1 text-[11px] text-muted-foreground")
+                            .app_class("px-2 py-1 text-[11px] text-workbench-muted")
                     })
                 })),
         )
@@ -933,7 +934,7 @@ fn branch_row(
     let id = entry.id.clone();
     if entry.folder {
         return view()
-            .app_class("h-full flex-row items-center gap-1 text-[10px] text-muted-foreground")
+            .app_class("h-full flex-row items-center gap-1 text-[10px] text-workbench-muted")
             .pl(px(indent))
             .child(crate::chrome::disclosure_icon(
                 move || expanded.with(|groups| groups.contains(&id)),
@@ -1040,7 +1041,7 @@ fn branch_row(
                             .flex_row()
                             .items_center()
                             .gap_1()
-                            .app_class("text-[10px] text-muted-foreground group-selected/branch-row:text-foreground")
+                            .app_class("text-[10px] text-workbench-muted group-selected/branch-row:text-foreground")
                             .children(
                                 (branch.ahead > 0)
                                     .then(|| text(format!("↑{}", branch.ahead)).flex_shrink(0.0)),
@@ -1050,7 +1051,7 @@ fn branch_row(
                                     .then(|| text(format!("↓{}", branch.behind)).flex_shrink(0.0)),
                             )
                             .children(branch.is_current.then(|| {
-                                text("HEAD").app_class("shrink-0 text-[9px] text-accent-text")
+                                text("HEAD").app_class("shrink-0 rounded border border-workbench-outline bg-workbench-selection px-1 text-[9px] font-semibold text-workbench-ink")
                             })),
                     )
                 })

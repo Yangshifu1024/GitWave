@@ -98,16 +98,18 @@ impl Remotes {
                         .is_none_or(|repo| repo.status == RepoStatus::Missing)
                 })
         };
-        let header = chrome::resource_disclosure(self.expanded, || t!("remotes.title"))
-            .disabled(unavailable)
-            .on_press(move || {
-                self.expanded.update(|expanded| *expanded = !*expanded);
-                if self.expanded.get_untracked()
-                    && let Some(target) = self.repository.get_untracked()
-                {
-                    self.load(target);
-                }
-            });
+        let header = chrome::resource_disclosure(self.expanded, chrome::glyph::GLOBE, || {
+            t!("remotes.title")
+        })
+        .disabled(unavailable)
+        .on_press(move || {
+            self.expanded.update(|expanded| *expanded = !*expanded);
+            if self.expanded.get_untracked()
+                && let Some(target) = self.repository.get_untracked()
+            {
+                self.load(target);
+            }
+        });
         view()
             .child(
                 chrome::row_context_menu().w_full().trigger(header).child(
@@ -183,7 +185,7 @@ impl Remotes {
                             .child(
                                 text(move || url.clone().unwrap_or_else(|| t!("remotes.noUrl")))
                                     .truncate()
-                                    .app_class("text-[10px] text-muted-foreground"),
+                                    .app_class("text-[10px] text-workbench-muted"),
                             ),
                     ),
             )

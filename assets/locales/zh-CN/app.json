@@ -38,6 +38,14 @@
       "resizeSidebar": "调整侧栏宽度",
       "resizeInspector": "调整详情栏宽度"
     },
+    "historyColumns": {
+      "graph": "提交图",
+      "commit": "提交",
+      "message": "提交说明",
+      "refs": "引用",
+      "author": "作者",
+      "time": "时间"
+    },
     "workbench": {
       "displayDiff": "差异",
       "unified": "统一视图",
