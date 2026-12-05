@@ -163,6 +163,10 @@ impl Branches {
         self.begin_edit(EditRequest::Create, self.selected_commit.get_untracked());
     }
 
+    pub(crate) fn open_from(self, tip: String) {
+        self.begin_edit(EditRequest::Create, Some(tip));
+    }
+
     pub(crate) fn dialog(self, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
         dynamic(move || {
             self.edit

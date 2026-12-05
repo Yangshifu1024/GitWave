@@ -2156,13 +2156,23 @@ pub(crate) fn workbench(
                         })
                         .into_element()
                     } else {
-                        history(state, commit_actions, menus.branch_actions, workbench_activity(state, sync, auto_refresh), refresh, move |tip| {
-                            state.refresh_history();
-                            if let Some(tip) = tip {
-                                state.select_commit(tip);
-                            }
-                            changes.refresh(state.active_repository.get_untracked(), true);
-                        })
+                        history(
+                            state,
+                            commit_actions,
+                            menus.branch_actions,
+                            menus.tags,
+                            sync,
+                            changes,
+                            workbench_activity(state, sync, auto_refresh),
+                            refresh,
+                            move |tip| {
+                                state.refresh_history();
+                                if let Some(tip) = tip {
+                                    state.select_commit(tip);
+                                }
+                                changes.refresh(state.active_repository.get_untracked(), true);
+                            },
+                        )
                         .into_element()
                     }
                 })),
@@ -3033,10 +3043,14 @@ fn repository_drag_position(source: usize, center_y: f32, pointer_y: f32, count:
         .min(count.saturating_sub(1))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn history(
     state: Workbench,
     commit_actions: crate::commit_actions::CommitActions,
     branches: branches::Branches,
+    tags: crate::tags::Tags,
+    sync: Sync,
+    changes: changes::Changes,
     activity: impl IntoElement,
     refresh: impl Fn() + Clone + 'static,
     finished: impl Fn(Option<String>) + Copy + 'static,
@@ -3085,6 +3099,27 @@ fn history(
                 .map(|branch| SharedString::from(branch.last_commit_sha.clone()))
         })
     });
+    let current_branch = computed(move || {
+        state.branches.with(|branches| {
+            branches
+                .iter()
+                .find(|branch| {
+                    branch.is_current
+                        && branch.kind == gitwave_core::domain::branch::BranchKind::Local
+                })
+                .map(|branch| SharedString::from(branch.name.clone()))
+        })
+    });
+    let can_write = move || {
+        !state.show_changes.get()
+            && !state.git_busy.get()
+            && !sync.busy.get()
+            && changes.index_idle()
+            && state.active_repository.with(|repo| {
+                repo.as_ref()
+                    .is_some_and(|repo| repo.status == RepoStatus::Active)
+            })
+    };
     let list = virtual_list(
         move || state.commits.with(Vec::len),
         move |row| {
@@ -3093,7 +3128,7 @@ fn history(
                     .commits
                     .with(|commits| commits.get(row.index()).cloned())
             });
-            button()
+            let trigger = button()
                 .w_full()
                 .h(px(history_view::HISTORY_ROW_HEIGHT))
                 .flex_row()
@@ -3108,19 +3143,36 @@ fn history(
                 .border_color(move || {
                     let selected = state.selected_commit.get();
                     let current = current_head_sha.get();
-                    if selected.is_none()
+                    let matched = search.has_query()
+                        && commit.with(|commit| {
+                            commit
+                                .as_ref()
+                                .is_some_and(|commit| search.match_shas().contains(&commit.sha))
+                        });
+                    let head = selected.is_none()
                         && commit.with(|commit| {
                             commit
                                 .as_ref()
                                 .is_some_and(|commit| current.as_deref() == Some(commit.sha.as_str()))
-                        })
-                    {
+                        });
+                    if matched || head {
                         let theme = theme();
                         theme.color("workbench-outline").unwrap_or(theme.ring)
                     } else {
                         AdaptiveColor::TRANSPARENT
                     }
                 })
+                .style_when(
+                    move || {
+                        search.has_query()
+                            && commit.with(|commit| {
+                                commit.as_ref().is_some_and(|commit| {
+                                    !search.match_shas().contains(&commit.sha)
+                                })
+                            })
+                    },
+                    |style| style.opacity(0.45),
+                )
                 .selected(move || {
                     let selected = state.selected_commit.get();
                     state.commits.with(|commits| {
@@ -3159,7 +3211,20 @@ fn history(
                         state.select_commit(sha);
                         list_ref.focus();
                     }
-                })
+                });
+            commit_actions
+                .history_menu(
+                    trigger,
+                    commit,
+                    can_write,
+                    current_head_sha,
+                    current_branch,
+                    move |sha| branches.open_from(sha),
+                    move |sha| tags.open_at(sha),
+                    move |sha| state.select_commit(sha),
+                    finished,
+                )
+                .into_element()
         },
     )
     .estimated_item_size(px(history_view::HISTORY_ROW_HEIGHT))
@@ -3279,7 +3344,7 @@ fn history(
                             "rounded-md border border-workbench-divider bg-popover",
                             "rounded-md border border-workbench-glass-border bg-workbench-glass-control",
                         ))
-                        .child(search.controls(move |sha| state.locate_commit(sha))),
+                        .child(search.toggle_button()),
                 )
                 .child(
                     view()
@@ -3294,11 +3359,13 @@ fn history(
                         ),
                 ),
         )
+        .child(search.panel(move |sha| state.locate_commit(sha)))
         .child(state.layout.panes(
             Divider::History,
             history_view::commit_table(list, list_width, width),
             inspector(state, commit_actions, finished),
         ))
+        .child(commit_actions.dialog(finished))
 }
 
 pub(crate) fn empty_state(title: &'static str, description: &'static str) -> impl IntoElement {

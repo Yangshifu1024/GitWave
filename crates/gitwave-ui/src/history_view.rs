@@ -362,10 +362,15 @@ pub(crate) fn commit_table(
                 view()
                     .h_full()
                     .min_h(px(0.0))
+                    .min_w(px(0.0))
                     .w(move || {
                         let visible = viewport.get();
-                        let reserved = ColumnWidths::for_viewport(visible).reserved();
-                        px(visible.max(graph_width.get() + reserved + 128.0))
+                        // Grow past the viewport only when the graph plus fixed
+                        // columns genuinely need it. The previous +128 subject
+                        // floor kept a horizontal scrollbar even when rows fit.
+                        let needed =
+                            graph_width.get() + ColumnWidths::for_viewport(visible).reserved();
+                        px(visible.max(needed))
                     })
                     .child(
                         view()

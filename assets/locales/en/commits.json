@@ -27,13 +27,20 @@
       "checkoutIsHead": "Already the current HEAD",
       "blockedMerge": "A merge is in progress. Finish or abort it before switching commits.",
       "blockedRebase": "An interactive rebase is paused. Continue or abort it before switching commits.",
-      "resetToHere": "Reset '{{branch}}' to Here…",
+      "resetToHere": "Reset current branch to here…",
+      "resetToHereNamed": "Reset '{{branch}}' to Here…",
       "resetDetached": "Detached HEAD — checkout a branch before resetting",
       "cherryPick": "Cherry-pick Commit…",
       "revert": "Revert Commit…",
       "copySha": "Copy Commit SHA",
       "copyInfo": "Copy Commit Info",
       "copied": "Copied to clipboard"
+    },
+    "reset": {
+      "confirmTitle": "Reset \"{{name}}\" to {{oid}}?",
+      "confirmDescription": "Hard reset: the branch moves and uncommitted changes are discarded. This cannot be undone automatically — the reflog keeps a record.",
+      "confirm": "Reset — discard changes",
+      "done": "Branch reset to {{oid}}"
     },
     "header": {
       "loading": "Loading commit…",
