@@ -22,6 +22,7 @@ static NEUTRAL_THEME: LazyLock<Theme> = LazyLock::new(|| {
 });
 
 pub(crate) const STYLE_KEY: &str = "gitwave-style";
+pub(crate) const NATIVE_GLASS: bool = cfg!(target_os = "macos");
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -96,26 +97,20 @@ fn glass_pair(light: Hsla, dark: Hsla) -> AdaptiveColor {
 }
 
 fn apply_glass_colors(theme: &mut Theme, radix: bool) {
-    apply_glass_colors_for(
-        theme,
-        radix,
-        cfg!(any(target_os = "macos", target_os = "windows")),
-    );
+    apply_glass_colors_for(theme, radix, NATIVE_GLASS);
 }
 
-fn apply_glass_colors_for(theme: &mut Theme, radix: bool, native_blur: bool) {
-    // Linux GTK4 (`nsh-platform-linux`) does not render CSS `backdrop-blur-*`,
-    // so floating popovers/dialogs need higher opacity there to prevent sharp
-    // unblurred text behind modals from bleeding through.
-    let (popover_light_alpha, popover_dark_alpha) = if native_blur {
+fn apply_glass_colors_for(theme: &mut Theme, radix: bool, native_glass: bool) {
+    // Keep underlying text from competing with floating content on the
+    // Windows and Linux frosted canvas.
+    let (popover_light_alpha, popover_dark_alpha) = if native_glass {
         (0.83, 0.84)
     } else {
         (0.95, 0.96)
     };
     let colors = if radix {
-        // Radix Glass: luminous cool sapphire-indigo crystal glass over
-        // native behind-window blur (macOS/Windows) or an indigo ambient
-        // canvas (Linux fallback).
+        // Radix Glass: indigo tint over macOS native material or the
+        // Windows and Linux ambient canvas.
         [
             (
                 "workbench-glass-canvas",
@@ -245,6 +240,12 @@ fn apply_glass_colors_for(theme: &mut Theme, radix: bool, native_blur: bool) {
     for (name, color) in colors {
         theme.set_color(name, color);
     }
+    // Original muted text is tuned for the solid palette. Frosted lights and
+    // shadows need a wider contrast range without changing other text styles.
+    theme.set_color(
+        "workbench-muted",
+        glass_pair(tinted(0x414b60, 1.0), tinted(0xcbd4e4, 1.0)),
+    );
 }
 
 #[derive(Clone, Copy)]
@@ -318,7 +319,7 @@ pub(crate) fn uses_glass() -> impl Fn() -> bool + Copy + 'static {
 
 pub(crate) fn uses_native_glass() -> impl Fn() -> bool + Copy + 'static {
     let uses_glass = uses_glass();
-    move || cfg!(any(target_os = "macos", target_os = "windows")) && uses_glass()
+    move || NATIVE_GLASS && uses_glass()
 }
 
 fn theme_with_fonts(style: Style, sans: &str, mono: &str) -> Theme {
@@ -369,6 +370,7 @@ pub(crate) fn code_size() -> impl Fn() -> Points + Copy + 'static {
 mod tests {
     use super::{DEFAULT_MONO_FAMILY, RADIX_THEME_JSON, Style, theme_with_fonts};
     use nsh_base::Theme;
+    use nsh_core::prelude::{Rgba, rgb};
 
     #[test]
     fn font_preferences_keep_all_palettes_and_css_family_parsing() {
@@ -457,7 +459,6 @@ mod tests {
                     ("workbench-sidebar", original.sidebar),
                     ("workbench-panel", original.card),
                     ("workbench-divider", original.border),
-                    ("workbench-muted", original.muted_foreground),
                     ("workbench-badge", original.secondary),
                     ("workbench-outline", outline),
                     ("workbench-primary", original.primary),
@@ -482,6 +483,14 @@ mod tests {
                     assert_eq!(theme.color(name), Some(expected), "{name}");
                 }
             }
+            assert_eq!(
+                plain.color("workbench-muted"),
+                Some(original.muted_foreground)
+            );
+            assert_ne!(
+                plain.color("workbench-muted"),
+                glass.color("workbench-muted")
+            );
             for name in [
                 "workbench-glass-canvas",
                 "workbench-glass-stage",
@@ -506,8 +515,6 @@ mod tests {
 
     #[test]
     fn glass_tokens_have_visible_contrast_against_plain_surfaces() {
-        use nsh_core::prelude::{Rgba, rgb};
-
         let max_channel_delta = |a: Rgba, b: Rgba| -> f32 {
             (a.r - b.r)
                 .abs()
@@ -562,9 +569,7 @@ mod tests {
                 );
             }
 
-            // Floating popovers/dialogs stay translucent on platforms with real
-            // backdrop blur (macOS/Windows), and rise to >= 0.94 on Linux so
-            // unblurred text behind modals never bleeds through.
+            // Floating surfaces use more opacity on the non-native canvas.
             let mut native_blur_theme = plain.clone();
             super::apply_glass_colors_for(&mut native_blur_theme, glass_style.is_radix(), true);
             let native_popover = native_blur_theme.color("workbench-glass-popover").unwrap();
@@ -577,7 +582,7 @@ mod tests {
             assert!(fallback_popover.light.a >= 0.94);
             assert!(fallback_popover.dark.a >= 0.94);
 
-            // Blended over the fallback Linux canvas, glass sidebar must differ visibly
+            // Blended over the fallback canvas, glass sidebar must differ visibly
             // from the plain sidebar in light mode (prevents invisible delta<=5 regressions).
             let blended_light =
                 Rgba::from(glass_canvas.light).blend(Rgba::from(glass_sidebar.light));
@@ -612,7 +617,7 @@ mod tests {
                 "{glass_style:?} dark hover must differ visibly from resting control"
             );
 
-            // Dark sidebar over a pure white behind-window surface (Windows 11)
+            // Dark sidebar over a pure white behind-window surface
             // must keep foreground text strongly legible.
             let worst_dark_bg = rgb(0xffffff).blend(Rgba::from(glass_sidebar.dark));
             let fg_contrast = glass.foreground.dark.contrast_ratio(worst_dark_bg.into());
@@ -620,6 +625,44 @@ mod tests {
                 fg_contrast >= 7.0,
                 "{glass_style:?} dark sidebar contrast over white backing too low: {fg_contrast:.2}"
             );
+        }
+    }
+
+    #[test]
+    fn glass_workbench_muted_text_contrasts_with_frosted_surfaces() {
+        for style in [Style::NeutralGlass, Style::RadixGlass] {
+            let theme = theme_with_fonts(style, "", "");
+            for dark in [false, true] {
+                let color = |name| {
+                    let color = theme.color(name).unwrap();
+                    if dark { color.dark } else { color.light }
+                };
+                let muted = color("workbench-muted");
+                let light = Rgba::from(color("workbench-frost-light"));
+                let shade = Rgba::from(color("workbench-frost-shade"));
+                for (backing, stop) in [
+                    ("workbench-glass-canvas", "workbench-glass-title"),
+                    ("workbench-glass-canvas", "workbench-glass-sidebar"),
+                    ("workbench-glass-canvas", "workbench-frost-mid"),
+                    ("workbench-glass-canvas", "workbench-frost-edge"),
+                    ("workbench-glass-stage", "workbench-glass-panel"),
+                ] {
+                    let surface = Rgba::from(color(backing)).blend(color(stop).into());
+                    // The shade layer is painted over the highlight in the chrome.
+                    for background in [
+                        surface,
+                        surface.blend(light),
+                        surface.blend(shade),
+                        surface.blend(light).blend(shade),
+                    ] {
+                        let contrast = muted.contrast_ratio(background.into());
+                        assert!(
+                            contrast >= 4.5,
+                            "{style:?} dark={dark} {stop}: {contrast:.2}"
+                        );
+                    }
+                }
+            }
         }
     }
 

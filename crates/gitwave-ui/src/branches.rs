@@ -128,13 +128,14 @@ impl Branches {
         crate::chrome::popup_menu()
             .trigger(
                 nsh_base::button()
+                    .app_class("h-8 min-w-[112px] max-w-[220px] flex-row items-center gap-2 rounded-md border border-workbench-divider bg-workbench-panel px-2.5 text-[13px] hover:bg-accent focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px]")
+                    .disabled(move || self.busy.get() || !self.entries.with(|entries| {
+                        entries.iter().any(|branch| branch.kind == BranchKind::Local)
+                    }))
                     .app_class(crate::ui::glass_class(
                         "h-8 min-w-[112px] max-w-[220px] flex-row items-center gap-2 rounded-md border border-workbench-divider bg-workbench-panel px-2.5 text-[13px] hover:bg-accent focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px]",
                         "h-8 min-w-[112px] max-w-[220px] flex-row items-center gap-2 rounded-md border border-workbench-glass-border bg-workbench-glass-control px-2.5 text-[13px] hover:bg-workbench-glass-control-hover focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px]",
                     ))
-                    .disabled(move || self.busy.get() || !self.entries.with(|entries| {
-                        entries.iter().any(|branch| branch.kind == BranchKind::Local)
-                    }))
                     .child(crate::chrome::icon(crate::chrome::glyph::BRANCH, 15.0))
                     .child(text(current).flex_1().min_w(px(0.0)).truncate())
                     .child(crate::chrome::icon(crate::chrome::glyph::CHEVRON, 12.0)),

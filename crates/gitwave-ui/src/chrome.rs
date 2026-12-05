@@ -115,10 +115,10 @@ pub(crate) fn title_action() -> ButtonElement {
          font-medium text-muted-foreground hover:bg-accent hover:text-foreground active:bg-row-selection \
          focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] disabled:opacity-40",
         "h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-md px-2.5 \
-         font-medium text-muted-foreground hover:bg-workbench-glass-control-hover hover:text-foreground \
+         font-medium text-workbench-muted hover:bg-workbench-glass-control-hover hover:text-foreground \
          focus-visible:border focus-visible:border-ring disabled:opacity-40",
         "h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-[4px] px-2.5 \
-         font-medium text-muted-foreground hover:bg-workbench-glass-control-hover hover:text-foreground active:bg-row-selection \
+         font-medium text-workbench-muted hover:bg-workbench-glass-control-hover hover:text-foreground active:bg-row-selection \
          focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] disabled:opacity-40",
     ))
 }

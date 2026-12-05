@@ -2051,16 +2051,13 @@ pub(crate) fn workbench(
                 .items_center()
                 .gap_2()
                 .macos_backdrop(move || {
-                    uses_glass().then(|| {
+                    uses_native_glass().then(|| {
                         let mut backdrop = nsh_core::MacOsBackdrop::default();
                         backdrop.material = nsh_core::MacOsBackdropMaterial::Titlebar;
                         backdrop.blending = nsh_core::MacOsBackdropBlending::BehindWindow;
                         backdrop.state = nsh_core::MacOsBackdropState::FollowsWindowActiveState;
                         backdrop
                     })
-                })
-                .windows_backdrop(move || {
-                    uses_glass().then(nsh_core::WindowsBackdrop::default)
                 })
                 .app_class(crate::ui::glass_class(
                     "border-b border-workbench-divider bg-workbench-title",
@@ -2787,13 +2784,14 @@ fn sidebar(
     let refresh = move || state.refresh_view(changes);
     let locate = move |sha| state.locate_commit(sha);
     let uses_glass = crate::appearance::uses_glass();
+    let uses_native_glass = crate::appearance::uses_native_glass();
     view()
         .element_ref(&drag_focus)
         .relative()
         .flex_1()
         .min_h(px(0.0))
         .macos_backdrop(move || {
-            uses_glass().then(|| {
+            uses_native_glass().then(|| {
                 let mut backdrop = nsh_core::MacOsBackdrop::default();
                 backdrop.material = nsh_core::MacOsBackdropMaterial::Sidebar;
                 backdrop.blending = nsh_core::MacOsBackdropBlending::BehindWindow;
@@ -2801,7 +2799,6 @@ fn sidebar(
                 backdrop
             })
         })
-        .windows_backdrop(move || uses_glass().then(nsh_core::WindowsBackdrop::default))
         .app_class(crate::ui::glass_class(
             "border-r border-workbench-divider bg-workbench-sidebar",
             "border-r border-workbench-glass-border bg-linear-to-b from-workbench-glass-sidebar via-workbench-frost-mid to-workbench-frost-edge",
