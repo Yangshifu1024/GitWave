@@ -787,7 +787,7 @@ dependencies = [
 
 [[package]]
 name = "gitwave-core"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "chrono",
  "dirs",
@@ -812,7 +812,7 @@ dependencies = [
 
 [[package]]
 name = "gitwave-desktop"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "gitwave-core",
  "gitwave-storage",
@@ -822,7 +822,7 @@ dependencies = [
 
 [[package]]
 name = "gitwave-domain"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -831,7 +831,7 @@ dependencies = [
 
 [[package]]
 name = "gitwave-git"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "cap-std",
@@ -857,7 +857,7 @@ dependencies = [
 
 [[package]]
 name = "gitwave-storage"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "dirs",
@@ -872,7 +872,7 @@ dependencies = [
 
 [[package]]
 name = "gitwave-ui"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "chrono",
  "gitwave-core",
