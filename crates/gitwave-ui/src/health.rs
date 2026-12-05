@@ -76,7 +76,9 @@ impl Health {
             }
             match result {
                 Ok(Ok(report)) => self.report.set(Some(report)),
-                Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
+                Ok(Err(error)) => self
+                    .error
+                    .set(Some(crate::locale::error_message(&error).into())),
                 Err(error) => self.error.set(Some(error.to_string().into())),
             }
         });

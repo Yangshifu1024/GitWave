@@ -33,6 +33,12 @@ pub const PUSH_CHANGED: &str = "git.push_changed";
 /// 推送（push）被拒：远端引用已存在且不可快进（常见于同名 tag 指向不同提交）。
 pub const PUSH_NON_FAST_FORWARD: &str = "git.push_non_fast_forward";
 
+/// Sync requires a remote to be selected/configured for the branch.
+pub const SYNC_REMOTE_REQUIRED: &str = "git.sync.remote_required";
+
+/// Sync requires a checked-out local branch.
+pub const SYNC_BRANCH_REQUIRED: &str = "git.sync.branch_required";
+
 /// 网络同步操作（fetch/pull/push/删远端分支）超过总时限被中止。
 pub const SYNC_TIMEOUT: &str = "git.sync_timeout";
 
@@ -143,6 +149,7 @@ pub const WRITE_GITIGNORE: &str = "git.write_gitignore";
 /// HEAD 处于 detached 状态，无法重置。
 pub const RESET_DETACHED_HEAD: &str = "git.reset_detached_head";
 pub const RESET_TARGET_CHANGED: &str = "git.reset_target_changed";
+pub const RESET_INVALID: &str = "git.reset.invalid";
 pub const RESET_BLOCKED: &str = "git.reset_blocked";
 pub const RESET_BACKUP_KEPT: &str = "git.reset_backup_kept";
 
@@ -280,6 +287,7 @@ pub const SUBMODULE_NOT_INITIALIZED: &str = "git.submodule.not_initialized";
 
 /// 子模块远端认证失败。
 pub const SUBMODULE_AUTH_FAILED: &str = "git.submodule.auth_failed";
+pub const SUBMODULE_TARGET_CHANGED: &str = "git.submodule.target_changed";
 
 // ─── hooks（hooks.rs） ────────────────────────────────────────────────
 
@@ -346,6 +354,8 @@ pub const REMOVE_MAIN_WORKTREE: &str = "git.worktree.remove_main";
 
 /// worktree 名称不是单个路径分量，不能用于管理目录。
 pub const INVALID_WORKTREE_NAME: &str = "git.worktree.invalid_name";
+pub const WORKTREE_PATH_REQUIRED: &str = "git.worktree.path_required";
+pub const WORKTREE_TARGET_CHANGED: &str = "git.worktree.target_changed";
 
 // ─── stash（stash.rs） ────────────────────────────────────────────────
 
@@ -359,6 +369,7 @@ pub const STASH_DESTINATION_CHANGED: &str = "git.stash.destination_changed";
 // ─── branch（branch.rs） ──────────────────────────────────────────────
 
 pub const CREATE_BRANCH_CHANGED: &str = "git.branch.create_changed";
+pub const BRANCH_SELECTION_REQUIRED: &str = "git.branch.selection_required";
 
 /// 不能删除当前检出的分支。
 pub const DELETE_CHECKED_OUT_BRANCH: &str = "git.branch.delete_checked_out";

@@ -73,7 +73,9 @@ impl Blame {
             self.loading.set(false);
             match result {
                 Ok(Ok(lines)) => self.rows.set(lines),
-                Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
+                Ok(Err(error)) => self
+                    .error
+                    .set(Some(crate::locale::error_message(&error).into())),
                 Err(error) => self.error.set(Some(error.to_string().into())),
             }
         });

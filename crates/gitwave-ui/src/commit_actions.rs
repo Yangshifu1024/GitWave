@@ -477,7 +477,7 @@ impl CommitActions {
                     Operation::Revert => prepare_revert(&context, workspace, id, &oid)
                         .map(|plan| Some(Prepared::Rewrite(Arc::new(plan)))),
                     Operation::Reset => Err(AppError::unknown(
-                        "git.reset.invalid",
+                        git::RESET_INVALID,
                         "Reset requires the current branch name.",
                     )),
                 }
@@ -507,7 +507,7 @@ impl CommitActions {
                 Ok(Ok(None)) => self
                     .notice
                     .set(format!("Already at {}", short(&source)).into()),
-                Ok(Err(error)) => self.notice.set(error.to_string().into()),
+                Ok(Err(error)) => self.notice.set(crate::locale::error_message(&error).into()),
                 Err(error) => self.notice.set(error.to_string().into()),
             }
         });
@@ -566,7 +566,7 @@ impl CommitActions {
                         repository: repo,
                     }));
                 }
-                Ok(Err(error)) => self.notice.set(error.to_string().into()),
+                Ok(Err(error)) => self.notice.set(crate::locale::error_message(&error).into()),
                 Err(error) => self.notice.set(error.to_string().into()),
             }
         });
@@ -708,36 +708,34 @@ impl CommitActions {
             let result = blocking(move || match plan {
                 Prepared::Checkout(plan) => {
                     let status = format!("Detached HEAD at {}", short(&source));
-                    let notice = match choice {
+                    let (notice, kept_stash_error) = match choice {
                         None => {
                             checkout_clean(&context, &plan)?;
-                            status
+                            (status, None)
                         }
                         Some(choice) => {
                             let outcome =
                                 checkout_dirty(&context, &plan, choice, "GitWave commit checkout")?;
                             match outcome.stash {
                                 CheckoutStash::Reapplied => {
-                                    format!("{status}. Local changes reapplied.")
+                                    (format!("{status}. Local changes reapplied."), None)
                                 }
-                                CheckoutStash::Kept(error) => {
-                                    format!("{status}. Local changes kept in the stash: {error}")
-                                }
-                                _ => status,
+                                CheckoutStash::Kept(error) => (status, Some(error)),
+                                _ => (status, None),
                             }
                         }
                     };
-                    Ok::<_, AppError>((source, notice))
+                    Ok::<_, AppError>((source, notice, kept_stash_error))
                 }
                 Prepared::Rewrite(plan) => rewrite_prepared(&context, &plan).map(|tip| {
                     let notice = format!("{} completed at {}", operation.label(), short(&tip));
-                    (tip, notice)
+                    (tip, notice, None)
                 }),
                 Prepared::Reset(plan) => {
                     let tip = plan.target().to_string();
                     reset_prepared(&context, &plan)?;
                     let notice = t!("commits.reset.done", oid = short(&tip));
-                    Ok((tip, notice))
+                    Ok((tip, notice, None))
                 }
             })
             .await;
@@ -746,7 +744,13 @@ impl CommitActions {
                 return;
             }
             match result {
-                Ok(Ok((tip, notice))) => {
+                Ok(Ok((tip, mut notice, kept_stash_error))) => {
+                    if let Some(error) = kept_stash_error {
+                        notice = format!(
+                            "{notice}. Local changes kept in the stash: {}",
+                            crate::locale::error_message(&error)
+                        );
+                    }
                     finished(Some(tip));
                     self.notice.set(notice.into());
                 }
@@ -758,7 +762,7 @@ impl CommitActions {
                         "The repository changed. Reopen Checkout Commit to review the current worktree."
                             .to_owned()
                     } else {
-                        error.to_string()
+                        crate::locale::error_message(&error)
                     };
                     self.notice.set(notice.into());
                 }

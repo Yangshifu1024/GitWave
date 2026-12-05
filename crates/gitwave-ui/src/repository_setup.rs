@@ -518,14 +518,17 @@ impl RepositorySetup {
                 }
                 Ok(Err(error)) if error.code() == SYNC_CANCELLED => {
                     if self.timed_out.get_untracked() {
-                        self.error
-                            .set(Some(sync_ops::timeout_error("clone").to_string().into()));
+                        self.error.set(Some(
+                            crate::locale::error_message(&sync_ops::timeout_error("clone")).into(),
+                        ));
                     } else {
                         self.notice
                             .set(nsh_core::t!("status.sync.cancelled").into());
                     }
                 }
-                Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
+                Ok(Err(error)) => self
+                    .error
+                    .set(Some(crate::locale::error_message(&error).into())),
                 Err(error) => self.error.set(Some(error.to_string().into())),
             }
         });

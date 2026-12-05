@@ -357,7 +357,9 @@ impl ExternalTools {
                     let save = blocking(move || context.set_app_setting(tool.key(), &value)).await;
                     match save {
                         Ok(Ok(())) => {}
-                        Ok(Err(error)) => self.notice.set(error.to_string().into()),
+                        Ok(Err(error)) => {
+                            self.notice.set(crate::locale::error_message(&error).into())
+                        }
                         Err(error) => self.notice.set(error.to_string().into()),
                     }
                 }

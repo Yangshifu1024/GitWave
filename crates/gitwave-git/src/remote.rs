@@ -1130,6 +1130,7 @@ pub fn delete_advertised_remote_branch(
     let creds = provider_for_operation(push_url, cancel.clone(), auth, &proxy);
     let progress: Option<Box<dyn Fn(SyncProgress) + Send>> = None;
     let stale = std::cell::Cell::new(false);
+    let already_absent = std::cell::Cell::new(false);
     let negotiated = std::cell::Cell::new(false);
     let accepted = std::cell::Cell::new(false);
     let rejected = std::cell::RefCell::new(None::<String>);
@@ -1151,6 +1152,10 @@ pub fn delete_advertised_remote_branch(
             stale.set(true);
             return Err(git2::Error::from_str("unexpected remote deletion"));
         };
+        if update.dst_refname()? == reference && update.dst().is_zero() && update.src().is_zero() {
+            already_absent.set(true);
+            return Err(git2::Error::from_str("remote branch already absent"));
+        }
         if update.dst_refname()? != reference || update.src() != expected || !update.dst().is_zero()
         {
             stale.set(true);
@@ -1184,7 +1189,11 @@ pub fn delete_advertised_remote_branch(
     let refspec = format!(":{reference}");
     let result = run_with_credentials(
         &*creds,
-        || remote.push(&[refspec.as_str()], Some(&mut options)),
+        || match remote.push(&[refspec.as_str()], Some(&mut options)) {
+            Ok(()) => Ok(()),
+            Err(_) if already_absent.get() => Ok(()),
+            Err(e) => Err(e),
+        },
         |e| {
             AppError::credential_with(
                 codes::git::PUSH_AUTH_FAILED,
@@ -1212,7 +1221,7 @@ pub fn delete_advertised_remote_branch(
     } else {
         cancelled_if_flagged(cancel.as_deref(), result)?;
     }
-    if accepted.get() {
+    if accepted.get() || already_absent.get() {
         return Ok(());
     }
     let detail = "the server did not acknowledge the branch deletion";
@@ -2231,6 +2240,139 @@ mod tests {
     }
 
     #[test]
+    fn fetch_prunes_slashed_tracking_ref_when_up_to_date() {
+        let (server_path, local_path, server, local) = cloned_from_server();
+        let tip = head_oid(&server);
+        server
+            .reference(
+                "refs/heads/cursor/debug-pull-rebase-stash-4642",
+                tip,
+                true,
+                "create slashed branch",
+            )
+            .unwrap();
+        fetch(
+            &local,
+            "origin",
+            SyncOperation::Fetch,
+            None,
+            None,
+            None,
+            "test-req",
+        )
+        .unwrap();
+        assert!(
+            local
+                .find_reference("refs/remotes/origin/cursor/debug-pull-rebase-stash-4642")
+                .is_ok()
+        );
+
+        server
+            .find_reference("refs/heads/cursor/debug-pull-rebase-stash-4642")
+            .unwrap()
+            .delete()
+            .unwrap();
+        // `main` has no new commits (`need_pack == 0`); prune and FETCH_HEAD
+        // rewrite must still run.
+        fetch(
+            &local,
+            "origin",
+            SyncOperation::Fetch,
+            None,
+            None,
+            None,
+            "test-req",
+        )
+        .unwrap();
+        assert!(
+            local
+                .find_reference("refs/remotes/origin/cursor/debug-pull-rebase-stash-4642")
+                .is_err(),
+            "slashed stale tracking ref must be pruned even when up to date"
+        );
+        assert!(
+            !local
+                .commondir()
+                .join("refs/remotes/origin/cursor")
+                .exists(),
+            "empty tracking ref namespace directory must be removed"
+        );
+        let fetch_head = fs::read_to_string(local.commondir().join("FETCH_HEAD")).unwrap();
+        assert!(
+            !fetch_head.contains("cursor/debug-pull-rebase-stash-4642"),
+            "FETCH_HEAD must no longer list deleted branch: {fetch_head}"
+        );
+        assert!(local.find_reference("refs/remotes/origin/main").is_ok());
+        assert!(local.find_reference("refs/remotes/origin/HEAD").is_ok());
+
+        let _ = fs::remove_dir_all(&server_path);
+        let _ = fs::remove_dir_all(&local_path);
+    }
+
+    #[test]
+    fn fetch_prunes_packed_tracking_ref() {
+        let (server_path, local_path, server, local) = cloned_from_server();
+        let tip = head_oid(&server);
+        server
+            .reference(
+                "refs/heads/cursor/packed-branch",
+                tip,
+                true,
+                "create packed",
+            )
+            .unwrap();
+        fetch(
+            &local,
+            "origin",
+            SyncOperation::Fetch,
+            None,
+            None,
+            None,
+            "test-req",
+        )
+        .unwrap();
+        local.refdb().unwrap().compress().unwrap();
+        assert!(
+            !local
+                .commondir()
+                .join("refs/remotes/origin/cursor/packed-branch")
+                .exists(),
+            "compress() must move loose tracking ref into packed-refs"
+        );
+        assert!(
+            local
+                .find_reference("refs/remotes/origin/cursor/packed-branch")
+                .is_ok()
+        );
+
+        server
+            .find_reference("refs/heads/cursor/packed-branch")
+            .unwrap()
+            .delete()
+            .unwrap();
+        fetch(
+            &local,
+            "origin",
+            SyncOperation::Fetch,
+            None,
+            None,
+            None,
+            "test-req",
+        )
+        .unwrap();
+        assert!(
+            local
+                .find_reference("refs/remotes/origin/cursor/packed-branch")
+                .is_err(),
+            "packed stale tracking ref must be pruned"
+        );
+        assert!(local.find_reference("refs/remotes/origin/main").is_ok());
+
+        let _ = fs::remove_dir_all(&server_path);
+        let _ = fs::remove_dir_all(&local_path);
+    }
+
+    #[test]
     fn fetch_aborts_when_cancel_flag_is_set() {
         // A set cancel flag must abort at the transfer-progress checkpoint
         // (the callback returns false) and surface as git.sync_cancelled —
@@ -2983,6 +3125,65 @@ mod tests {
             fs::read_to_string(local_path.join("file1.txt")).unwrap(),
             "v1\n"
         );
+        let _ = fs::remove_dir_all(&server_path);
+        let _ = fs::remove_dir_all(&local_path);
+    }
+
+    #[test]
+    fn pull_prunes_stale_remote_tracking_refs() {
+        let (server_path, local_path, server, mut local) = cloned_from_server();
+        let base = head_oid(&server);
+        server
+            .reference("refs/heads/cursor/stale", base, true, "stale branch")
+            .unwrap();
+        fetch(
+            &local,
+            "origin",
+            SyncOperation::Fetch,
+            None,
+            None,
+            None,
+            "test-req",
+        )
+        .unwrap();
+        assert!(
+            local
+                .find_reference("refs/remotes/origin/cursor/stale")
+                .is_ok()
+        );
+
+        server
+            .find_reference("refs/heads/cursor/stale")
+            .unwrap()
+            .delete()
+            .unwrap();
+        let tree = write_and_stage(&server, "upstream.txt", "next\n");
+        let next_tip = make_commit(&server, &sig(), "upstream", tree, &[base]);
+
+        pull_with_options(
+            &mut local,
+            "origin",
+            PullOptions {
+                branch: Some("main".into()),
+                rebase: false,
+                stash: false,
+                expected_destination: None,
+            },
+            None,
+            None,
+            None,
+            "test-req",
+        )
+        .unwrap();
+
+        assert_eq!(head_oid(&local), next_tip);
+        assert!(
+            local
+                .find_reference("refs/remotes/origin/cursor/stale")
+                .is_err(),
+            "pull must prune stale tracking refs via fetch"
+        );
+
         let _ = fs::remove_dir_all(&server_path);
         let _ = fs::remove_dir_all(&local_path);
     }

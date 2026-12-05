@@ -1723,8 +1723,10 @@ int git_remote_prune(git_remote *remote, const git_remote_callbacks *callbacks)
 
 		error = git_reference_lookup(&ref, remote->repo, refname);
 		/* as we want it gone, let's not consider this an error */
-		if (error == GIT_ENOTFOUND)
+		if (error == GIT_ENOTFOUND) {
+			error = 0;
 			continue;
+		}
 
 		if (error < 0)
 			goto cleanup;

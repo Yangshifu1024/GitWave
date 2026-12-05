@@ -11,7 +11,6 @@ use gitwave_core::{
     },
     domain::{
         error::{AppError, Result},
-        error_codes::usecases::AI_SETTINGS_CHANGED,
         workspace::Workspace,
     },
 };
@@ -192,12 +191,8 @@ impl AiSettings {
     }
 
     fn report_error(self, error: AppError) {
-        let message = if error.code() == AI_SETTINGS_CHANGED {
-            t!("errors.usecases.ai.settings_changed")
-        } else {
-            error.to_string()
-        };
-        self.error.set(Some(message.into()));
+        self.error
+            .set(Some(crate::locale::error_message(&error).into()));
     }
 
     fn reset(self) {
