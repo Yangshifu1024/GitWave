@@ -11,7 +11,7 @@ rust-version = "1.100"
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
-resvg = "0.46"
+resvg = "0.50"
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 dirs = "7"
