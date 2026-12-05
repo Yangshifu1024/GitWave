@@ -23,13 +23,26 @@ pub(crate) fn guard(
     workspaces: Signal<Vec<Workspace>>,
     active: Signal<Option<SharedString>>,
     git_busy: Signal<bool>,
+    updates: crate::updater_feedback::Updates,
     notice: Signal<SharedString>,
 ) -> impl IntoElement {
     let owner = Owner::current();
     let checking = signal(false);
     let confirmation = signal_with(None::<Vec<DirtyRepoSummary>>, SignalEquals::Never);
+    let installing = move || {
+        if updates.installing() {
+            notice.set(t!("updater.progress.quitBusy").into());
+            true
+        } else {
+            false
+        }
+    };
     let request = move || {
         if checking.get_untracked() || confirmation.with_untracked(Option::is_some) {
+            return;
+        }
+        if installing() {
+            cancel_quit_request();
             return;
         }
         if git_busy.get_untracked() {
@@ -62,7 +75,7 @@ pub(crate) fn guard(
             })
             .await;
             checking.set(false);
-            if active.get_untracked() != target || git_busy.get_untracked() {
+            if active.get_untracked() != target || git_busy.get_untracked() || installing() {
                 cancel_quit_request();
             } else if let Some(dirty) = dirty.filter(|repos| !repos.is_empty()) {
                 confirmation.set(Some(dirty));
@@ -113,7 +126,9 @@ pub(crate) fn guard(
                                     crate::ui::dialog_primary()
                                         .child(text(|| t!("quitGuard.confirm")))
                                         .on_press(move || {
-                                            if git_busy.get_untracked() {
+                                            if installing() {
+                                                cancel();
+                                            } else if git_busy.get_untracked() {
                                                 notice.set(t!("quitGuard.busy").into());
                                                 cancel();
                                             } else {

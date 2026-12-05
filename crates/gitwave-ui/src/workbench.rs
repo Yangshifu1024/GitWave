@@ -35,6 +35,7 @@ use crate::{
     palette_actions::{self, Outcome},
     sync::{Action as SyncAction, Sync},
     ui::theme_class,
+    updater_feedback::Updates,
 };
 use gitwave_core::application::use_cases::ai_preview::AiTask;
 
@@ -64,6 +65,7 @@ struct Workbench {
     status: Signal<SharedString>,
     loading_more: Signal<bool>,
     git_busy: Signal<bool>,
+    updates: Updates,
     adding_repository: Signal<bool>,
     repository_editor: Signal<Option<RepoRef>>,
     repository_confirm_remove: Signal<bool>,
@@ -503,12 +505,8 @@ impl DesktopCommand {
                             .is_some_and(|repo| repo.status == RepoStatus::Active)
                     })
             }
-            Self::About
-            | Self::Updates
-            | Self::History
-            | Self::Changes
-            | Self::Navigator
-            | Self::Palette => true,
+            Self::Updates => !state.updates.busy(),
+            Self::About | Self::History | Self::Changes | Self::Navigator | Self::Palette => true,
         }
     }
 }
@@ -789,6 +787,7 @@ impl Workbench {
     fn new() -> Self {
         let context = signal_with(None, SignalEquals::Never);
         let status = signal(t!("common.loading").into());
+        let git_busy = signal(false);
         Self {
             owner: Owner::current(),
             context,
@@ -813,7 +812,8 @@ impl Workbench {
             split: signal(false),
             status,
             loading_more: signal(false),
-            git_busy: signal(false),
+            git_busy,
+            updates: Updates::new(git_busy),
             adding_repository: signal(false),
             repository_editor: signal(None),
             repository_confirm_remove: signal(false),
@@ -1818,6 +1818,7 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
         state.status,
         state.active_workspace,
         appearance,
+        state.updates,
     );
     effect(move || {
         let shortcuts = settings.shortcuts.get();
@@ -2040,6 +2041,7 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
                         .gap_1()
                         .px_2()
                         .items_center()
+                        .child(state.updates.feedback(false))
                         .child(stashes.toolbar_button(move || changes.can_stash()))
                         .child(sync.controls(refresh)),
                 ),
@@ -2124,6 +2126,7 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
             state.workspaces,
             state.active_workspace,
             state.git_busy,
+            state.updates,
             state.status,
         ))
         .child(dynamic(move || {
@@ -2136,6 +2139,7 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
             })
         }))
         .child(confirmations.panel())
+        .child(state.updates.dialog())
 }
 
 fn new_workspace_dialog(state: Workbench) -> impl IntoElement {

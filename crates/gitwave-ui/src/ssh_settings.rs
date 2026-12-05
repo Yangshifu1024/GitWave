@@ -1,15 +1,24 @@
 use std::path::PathBuf;
 
 use gitwave_core::application::{add_ssh_key, delete_ssh_key, list_ssh_keys, test_ssh_connection};
-use gitwave_core::infrastructure::ssh::keys::{SshKeyList, SshTestResult, expand_tilde};
-use nsh_base::button;
-use nsh_core::{
-    element::{input, pick_paths},
-    file_dialog::OpenDialog,
-    prelude::*,
-};
+use gitwave_core::infrastructure::ssh::keys::{SshKey, SshKeyList, SshTestResult, expand_tilde};
+use nsh_core::{LiveRegion, element::pick_paths, file_dialog::OpenDialog, prelude::*, t};
 
-use crate::ui;
+use crate::{chrome, ui};
+
+const KEY_ROW_HEIGHT: f32 = 50.0;
+
+fn section_card() -> View {
+    view()
+        .app_class("gap-2 rounded-(--radius) border border-border bg-card p-3 text-card-foreground")
+}
+
+fn section_heading(title: &'static str) -> Text {
+    text(move || t!(title))
+        .role(AccessibilityRole::Header)
+        .accessibility_level(3_u32)
+        .app_class("text-[13px] font-semibold")
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Form {
@@ -73,31 +82,14 @@ impl SshSettings {
 
     pub(crate) fn panel(self) -> impl IntoElement {
         view()
-            .gap_3()
-            .child(text(|| nsh_core::t!("settings.sections.ssh")))
-            .child(dynamic(move || self.error.get().map(text)))
+            .gap_4()
+            .child(self.header())
             .child(dynamic(move || {
-                self.keys.with(|keys| {
-                    let message = match keys {
-                        Some(keys) if !keys.agent_running => Some("ssh.agentDown.title"),
-                        Some(keys) if keys.keys.is_empty() => Some("ssh.empty.title"),
-                        None if self.busy.get() => Some("ssh.loading"),
-                        _ => None,
-                    };
-                    message.map(|key| text(move || nsh_core::t!(key)))
+                self.error.get().map(|error| {
+                    view()
+                        .role(AccessibilityRole::Alert)
+                        .child(ui::dialog_error(error))
                 })
-            }))
-            .child(dynamic(move || {
-                self.keys
-                    .with(|keys| keys.as_ref().is_some_and(|keys| !keys.keys.is_empty()))
-                    .then(|| self.key_list())
-            }))
-            .child(dynamic(move || {
-                (self.form.with(Option::is_none)
-                    && self
-                        .keys
-                        .with(|keys| keys.as_ref().is_some_and(|keys| !keys.agent_running)))
-                .then(|| self.agent_help())
             }))
             .child(dynamic(move || match self.form.get() {
                 Some(Form::Add) => Some(self.add_form().into_element()),
@@ -106,39 +98,52 @@ impl SshSettings {
             }))
             .child(dynamic(move || {
                 self.result.get().map(|result| {
-                    view()
-                        .gap_2()
-                        .child(text(move || {
-                            if result.success {
-                                nsh_core::t!("ssh.test.success")
-                            } else {
-                                nsh_core::t!("ssh.test.failed")
-                            }
-                        }))
-                        .child(text(result.message).select_text())
+                    let title = if result.success {
+                        "ssh.test.success"
+                    } else {
+                        "ssh.test.failed"
+                    };
+                    section_card()
+                        .accessibility_live_region(|| LiveRegion::Polite)
+                        .child(section_heading(title))
+                        .child(text(result.message).select_text().app_class("text-sm"))
                 })
             }))
+            .child(dynamic(move || self.key_status()))
+    }
+
+    fn header(self) -> impl IntoElement {
+        view()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
             .child(
-                view()
-                    .flex_row()
-                    .gap_2()
+                text(|| t!("settings.sections.ssh"))
+                    .role(AccessibilityRole::Header)
+                    .accessibility_level(2_u32)
+                    .app_class("text-base font-semibold"),
+            )
+            .child(
+                ui::dialog_actions()
                     .child(
-                        button()
-                            .child(text(|| nsh_core::t!("ssh.actions.addKey")))
-                            .disabled(move || self.busy() || !self.agent_running())
-                            .on_press(move || self.show_form(Form::Add)),
+                        ui::dialog_secondary()
+                            .child(text(|| t!("common.refresh")))
+                            .disabled(self.busy)
+                            .on_press(move || self.run(KeyAction::Refresh)),
                     )
                     .child(
-                        button()
-                            .child(text(|| nsh_core::t!("ssh.actions.testConnection")))
+                        ui::dialog_secondary()
+                            .child(text(|| t!("ssh.actions.testConnection")))
                             .disabled(self.busy)
                             .on_press(move || self.show_form(Form::Test)),
                     )
                     .child(
-                        button()
-                            .child(text(|| nsh_core::t!("common.refresh")))
-                            .disabled(self.busy)
-                            .on_press(move || self.run(KeyAction::Refresh)),
+                        ui::dialog_primary()
+                            .child(text(|| t!("ssh.actions.addKey")))
+                            .disabled(move || self.busy() || !self.agent_running())
+                            .on_press(move || self.show_form(Form::Add)),
                     ),
             )
     }
@@ -148,18 +153,47 @@ impl SshSettings {
             .with(|keys| keys.as_ref().is_some_and(|keys| keys.agent_running))
     }
 
-    fn agent_help(self) -> AnyElement {
+    fn key_status(self) -> Option<AnyElement> {
+        self.keys.with(|keys| match keys {
+            Some(keys) if !keys.agent_running => Some(
+                section_card()
+                    .child(section_heading("ssh.agentDown.title"))
+                    .child(ui::dialog_description(|| t!("ssh.agentDown.description")))
+                    .child(dynamic(move || self.agent_action()))
+                    .into_element(),
+            ),
+            Some(keys) if keys.keys.is_empty() => Some(
+                section_card()
+                    .child(section_heading("ssh.empty.title"))
+                    .child(ui::dialog_description(|| t!("ssh.empty.description")))
+                    .into_element(),
+            ),
+            Some(_) => Some(self.key_list().into_element()),
+            None if self.busy.get() => Some(
+                section_card()
+                    .accessibility_live_region(|| LiveRegion::Polite)
+                    .child(ui::dialog_description(|| t!("ssh.loading")))
+                    .into_element(),
+            ),
+            _ => None,
+        })
+    }
+
+    fn agent_action(self) -> Option<AnyElement> {
         #[cfg(target_os = "windows")]
         {
-            button()
-                .child(text(|| nsh_core::t!("ssh.agentDown.startButton")))
-                .disabled(self.busy)
-                .on_press(move || self.start_agent())
-                .into_element()
+            self.form.with(Option::is_none).then(|| {
+                ui::dialog_secondary()
+                    .self_start()
+                    .child(text(|| t!("ssh.agentDown.startButton")))
+                    .disabled(self.busy)
+                    .on_press(move || self.start_agent())
+                    .into_element()
+            })
         }
         #[cfg(not(target_os = "windows"))]
         {
-            text(|| nsh_core::t!("ssh.agentDown.description")).into_element()
+            None
         }
     }
 
@@ -173,42 +207,65 @@ impl SshSettings {
                 let key = self
                     .keys
                     .with(|keys| keys.as_ref()?.keys.get(row.index()).cloned());
-                key.map_or_else(view, |key| {
-                    let path = key.path;
-                    let can_unload = !path.as_os_str().is_empty();
-                    let name = if !can_unload {
-                        key.comment
-                    } else {
-                        path.display().to_string()
-                    };
-                    view()
-                        .h(px(50.0))
-                        .w_full()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            view()
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .child(text(name).truncate())
-                                .child(text(key.fingerprint).truncate().select_text()),
-                        )
-                        .child(
-                            button()
-                                .child(text(|| nsh_core::t!("ssh.actions.unload")))
-                                .disabled(move || self.busy() || !can_unload)
-                                .on_press(move || self.run(KeyAction::Remove(path.clone()))),
-                        )
-                })
+                key.map_or_else(view, |key| self.key_row(key))
             },
         )
-        .estimated_item_size(px(50.0))
+        .app_class("rounded-(--radius) border border-border bg-card text-card-foreground")
+        .estimated_item_size(px(KEY_ROW_HEIGHT))
         .h(move || {
             px(self
                 .keys
-                .with(|keys| keys.as_ref().map_or(0, |keys| keys.keys.len().min(4)) as f32 * 50.0))
+                .with(|keys| keys.as_ref().map_or(0, |keys| keys.keys.len().min(4)) as f32)
+                * KEY_ROW_HEIGHT
+                + 2.0)
         })
+    }
+
+    fn key_row(self, key: SshKey) -> View {
+        let path = key.path;
+        let can_unload = !path.as_os_str().is_empty();
+        let name = if can_unload {
+            path.display().to_string()
+        } else {
+            key.comment
+        };
+        let unload_name = name.clone();
+        view()
+            .h(px(KEY_ROW_HEIGHT))
+            .w_full()
+            .flex_row()
+            .items_center()
+            .gap_3()
+            .app_class("border-b border-border px-3")
+            .child(chrome::icon(chrome::glyph::KEY, 15.0).app_class("text-muted-foreground"))
+            .child(
+                view()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .gap_1()
+                    .child(
+                        text(name.clone())
+                            .truncate()
+                            .tooltip(chrome::tooltip_label(name))
+                            .app_class("text-[13px] font-medium"),
+                    )
+                    .child(
+                        text(key.fingerprint.clone())
+                            .truncate()
+                            .select_text()
+                            .tooltip(chrome::tooltip_label(key.fingerprint))
+                            .app_class("font-mono text-[11px] text-muted-foreground"),
+                    ),
+            )
+            .child(
+                ui::dialog_secondary()
+                    .accessibility_label(move || {
+                        Some(t!("ssh.actions.unloadKey", key = unload_name.clone()).into())
+                    })
+                    .child(text(|| t!("ssh.actions.unload")))
+                    .disabled(move || self.busy() || !can_unload)
+                    .on_press(move || self.run(KeyAction::Remove(path.clone()))),
+            )
     }
 
     fn show_form(self, form: Form) {
@@ -224,82 +281,97 @@ impl SshSettings {
     }
 
     fn add_form(self) -> impl IntoElement {
-        view()
-            .gap_2()
-            .child(
-                input()
-                    .label(|| nsh_core::t!("ssh.add.keyPath"))
-                    .placeholder(|| nsh_core::t!("ssh.add.keyPath"))
-                    .value(self.path)
-                    .readonly(self.busy)
-                    .on_change(move |value: &str| self.path.set(value.to_owned())),
-            )
+        section_card()
+            .child(section_heading("ssh.actions.addKey"))
+            .child(ui::dialog_label(|| t!("ssh.add.keyPath")))
             .child(
                 view()
                     .flex_row()
+                    .items_center()
                     .gap_2()
                     .child(
-                        button()
-                            .child(text(|| nsh_core::t!("common.browse")))
-                            .disabled(self.busy)
-                            .on_press(move || self.browse()),
+                        ui::dialog_input()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .label(|| t!("ssh.add.keyPath"))
+                            .value(self.path)
+                            .readonly(self.busy)
+                            .on_change(move |value: &str| self.path.set(value.to_owned())),
                     )
                     .child(
-                        button()
-                            .child(text(|| nsh_core::t!("ssh.actions.add")))
-                            .disabled(move || {
-                                self.busy() || self.path.with(|path| path.trim().is_empty())
-                            })
-                            .on_press(move || self.run(KeyAction::Add(self.path.get_untracked()))),
-                    )
-                    .child(self.cancel_button()),
+                        ui::dialog_secondary()
+                            .child(text(|| t!("common.browse")))
+                            .disabled(self.busy)
+                            .on_press(move || self.browse()),
+                    ),
+            )
+            .child(ui::dialog_description(|| t!("ssh.add.hint")))
+            .child(
+                ui::dialog_actions().child(self.cancel_button()).child(
+                    ui::dialog_primary()
+                        .child(text(|| t!("ssh.actions.add")))
+                        .disabled(move || {
+                            self.busy() || self.path.with(|path| path.trim().is_empty())
+                        })
+                        .on_press(move || self.run(KeyAction::Add(self.path.get_untracked()))),
+                ),
             )
     }
 
     fn test_form(self) -> impl IntoElement {
-        view()
-            .gap_2()
-            .child(
-                input()
-                    .label(|| nsh_core::t!("ssh.test.host"))
-                    .placeholder(|| nsh_core::t!("ssh.test.host"))
-                    .value(self.host)
-                    .readonly(self.busy)
-                    .on_change(move |value: &str| self.host.set(value.to_owned())),
-            )
-            .child(
-                input()
-                    .label(|| nsh_core::t!("ssh.test.user"))
-                    .placeholder(|| nsh_core::t!("ssh.test.user"))
-                    .value(self.user)
-                    .readonly(self.busy)
-                    .on_change(move |value: &str| self.user.set(value.to_owned())),
-            )
+        section_card()
+            .child(section_heading("ssh.actions.testConnection"))
             .child(
                 view()
                     .flex_row()
+                    .flex_wrap()
                     .gap_2()
                     .child(
-                        button()
-                            .child(text(|| nsh_core::t!("ssh.test.run")))
-                            .disabled(move || {
-                                self.busy()
-                                    || self.host.with(|host| host.trim().is_empty())
-                                    || self.user.with(|user| user.trim().is_empty())
-                            })
-                            .on_press(move || self.test()),
+                        view()
+                            .flex_1()
+                            .min_w(px(168.0))
+                            .gap_1()
+                            .child(ui::dialog_label(|| t!("ssh.test.host")))
+                            .child(
+                                ui::dialog_input()
+                                    .label(|| t!("ssh.test.host"))
+                                    .value(self.host)
+                                    .readonly(self.busy)
+                                    .on_change(move |value: &str| self.host.set(value.to_owned())),
+                            ),
                     )
-                    .child(self.cancel_button()),
+                    .child(
+                        view()
+                            .w(px(132.0))
+                            .gap_1()
+                            .child(ui::dialog_label(|| t!("ssh.test.user")))
+                            .child(
+                                ui::dialog_input()
+                                    .label(|| t!("ssh.test.user"))
+                                    .value(self.user)
+                                    .readonly(self.busy)
+                                    .on_change(move |value: &str| self.user.set(value.to_owned())),
+                            ),
+                    ),
+            )
+            .child(
+                ui::dialog_actions().child(self.cancel_button()).child(
+                    ui::dialog_primary()
+                        .child(text(|| t!("ssh.test.run")))
+                        .disabled(move || {
+                            self.busy()
+                                || self.host.with(|host| host.trim().is_empty())
+                                || self.user.with(|user| user.trim().is_empty())
+                        })
+                        .on_press(move || self.test()),
+                ),
             )
     }
 
     fn cancel_button(self) -> impl IntoElement {
-        button()
-            .child(text(|| nsh_core::t!("common.cancel")))
-            .disabled(self.busy)
-            .on_press(move || {
-                self.dismiss_inline();
-            })
+        ui::dialog_cancel().disabled(self.busy).on_press(move || {
+            self.dismiss_inline();
+        })
     }
 
     fn browse(self) {
