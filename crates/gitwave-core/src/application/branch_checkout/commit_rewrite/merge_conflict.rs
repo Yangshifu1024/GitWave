@@ -7,6 +7,7 @@ use crate::{
     application::branch_checkout::merge::ConflictCandidate,
     infrastructure::git::merge::{MergeKind, MergeResult},
 };
+use gitwave_git::git2_adapter::raw_git_error;
 use std::{collections::BTreeSet, fs};
 
 pub(in crate::application::branch_checkout) fn publish(
@@ -21,26 +22,32 @@ pub(in crate::application::branch_checkout) fn publish(
     let _serialized = workspace
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let refs = Repository::open(open_checked()?.path())?;
+    let refs = Repository::open(open_checked()?.path()).map_err(raw_git_error)?;
     let (_retained, _head) = worktree.lock_target(&refs, &changed)?;
     let repo = open_checked()?;
     let index_path = repo.path().join("index");
     require_git_file(repo.path(), &index_path)?;
     let index_lock = GitFileLock::acquire(&index_path).map_err(filesystem_error)?;
     require_git_file(repo.path(), &index_path)?;
-    let mut index = repo.index()?;
+    let mut index = repo.index().map_err(raw_git_error)?;
     if index.path() != Some(index_path.as_path()) {
         return Err(changed());
     }
-    index.read(true)?;
+    index.read(true).map_err(raw_git_error)?;
     drop(index);
     worktree.check_operation(&repo, None)?;
     let source_tip = worktree.source_tree(&repo)?;
-    let source = repo.find_tree(source_tip)?;
+    let source = repo.find_tree(source_tip).map_err(raw_git_error)?;
     let candidate = calculate(&repo)?;
-    let target = repo.find_tree(candidate.materialized_tree(&repo, &source)?)?;
+    let target = repo
+        .find_tree(candidate.materialized_tree(&repo, &source)?)
+        .map_err(raw_git_error)?;
     Changes::read_reset(&repo, &source, &target)?.guard_rewrite_paths(&repo, &source, &target)?;
-    let paths = worktree_paths(&repo.diff_tree_to_tree(Some(&source), Some(&target), None)?);
+    let paths = worktree_paths(
+        &repo
+            .diff_tree_to_tree(Some(&source), Some(&target), None)
+            .map_err(raw_git_error)?,
+    );
     let mut backup = WorktreeRecovery::prepare(&repo, &source, &paths, &candidate.output)?;
 
     // Prepare all metadata and the full conflict-stage index before touching
@@ -82,7 +89,8 @@ pub(in crate::application::branch_checkout) fn publish(
             for path in &paths {
                 options.path(path);
             }
-            repo.checkout_tree(target.as_object(), Some(&mut options))?;
+            repo.checkout_tree(target.as_object(), Some(&mut options))
+                .map_err(raw_git_error)?;
         }
         backup.verify_output(&repo, &paths)?;
         open_checked()?;

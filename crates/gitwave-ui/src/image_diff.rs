@@ -7,9 +7,9 @@ use std::{
 };
 
 use gitwave_core::{
+    application::desktop_services::{DiffPreview, ImageFormat},
     application::{AppContext, use_cases::get_image_bytes_at},
     domain::{error_codes::usecases::IMAGE_TOO_LARGE, workspace::RepoRef},
-    infrastructure::git::{diff_preview::DiffPreview, image_preview::ImageFormat},
 };
 use nsh_core::{ResizeMode, element::ImageSrc, prelude::*};
 

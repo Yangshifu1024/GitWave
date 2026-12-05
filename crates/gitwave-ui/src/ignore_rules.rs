@@ -1,11 +1,9 @@
-use std::path::Path;
-
 use gitwave_core::application::{
     AppContext,
+    desktop_services::ignore_untracked_path,
     use_cases::{get_gitignore, write_gitignore},
 };
-use gitwave_core::domain::{working_copy::FileStatusKind, workspace::RepoRef};
-use gitwave_core::infrastructure::git::{git2_adapter::open_local, working_copy};
+use gitwave_core::domain::workspace::RepoRef;
 use nsh_base::{HandleEdge, radio, radio_group, resize_handle};
 use nsh_core::{geometry::Axis, prelude::*};
 
@@ -320,20 +318,10 @@ fn write_rules(
                 .map_err(|error| error.to_string())
         }
         Session::Ignore { target, path } => {
-            let repository =
-                open_local(Path::new(&target.path)).map_err(|error| error.to_string())?;
-            let status =
-                working_copy::status(&repository, &target.id).map_err(|error| error.to_string())?;
-            if !status.files.iter().any(|file| {
-                file.path == path && file.kind == FileStatusKind::Untracked && !file.staged
-            }) {
-                return Err("The selected file is no longer untracked.".into());
-            }
-            let Some((_, _, pattern)) = patterns(&path).into_iter().find(|(id, _, _)| *id == scope)
-            else {
-                return Err("Choose an ignore pattern.".into());
-            };
-            working_copy::ignore_path(&repository, &pattern).map_err(|error| error.to_string())
+            let pattern = patterns(&path)
+                .into_iter()
+                .find_map(|(id, _, pattern)| (id == scope).then_some(pattern));
+            ignore_untracked_path(&target, &path, pattern.as_deref())
         }
     }
 }

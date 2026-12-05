@@ -1,4 +1,5 @@
 //! Materialize a conflicting merge without modifying the selected worktree.
+use gitwave_git::git2_adapter::raw_git_error;
 use std::{
     collections::BTreeSet,
     fs,
@@ -6,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use git2::{
+use gitwave_git::backend::{
     build::CheckoutBuilder, DiffOptions, Index, IndexEntry, IndexTime, Oid, Repository, Tree,
 };
 use tempfile::TempDir;
@@ -34,9 +35,13 @@ impl ConflictCandidate {
         name: &str,
         expected_conflicts: &[String],
     ) -> Result<Self> {
-        let source = repo.find_commit(head)?;
-        let source_tree = source.tree()?;
-        let merged = merge_commit_index(repo, &source, &repo.find_commit(incoming)?)?;
+        let source = repo.find_commit(head).map_err(raw_git_error)?;
+        let source_tree = source.tree().map_err(raw_git_error)?;
+        let merged = merge_commit_index(
+            repo,
+            &source,
+            &repo.find_commit(incoming).map_err(raw_git_error)?,
+        )?;
         if index_conflicts(&merged)? != expected_conflicts {
             return Err(changed());
         }
@@ -44,8 +49,9 @@ impl ConflictCandidate {
         diff_options
             .include_typechange(true)
             .include_typechange_trees(true);
-        let diff =
-            repo.diff_tree_to_index(Some(&source_tree), Some(&merged), Some(&mut diff_options))?;
+        let diff = repo
+            .diff_tree_to_index(Some(&source_tree), Some(&merged), Some(&mut diff_options))
+            .map_err(raw_git_error)?;
         let gitlink_updates: BTreeSet<_> = diff
             .deltas()
             .filter(super::super::changes::updates_gitlink)
@@ -65,15 +71,28 @@ impl ConflictCandidate {
             .map_err(filesystem_error)?;
         let output = temp.path().join("worktree");
         fs::create_dir(&output).map_err(filesystem_error)?;
-        let mut view = Repository::init_bare(temp.path().join("git"))?;
-        view.set_odb(&repo.odb()?)?;
-        view.set_config(&repo.config()?.snapshot()?)?;
-        view.reference("refs/heads/gitwave-merge", head, false, "prepare merge")?;
-        view.set_head("refs/heads/gitwave-merge")?;
-        view.set_workdir(repo.workdir().ok_or_else(changed)?, false)?;
-        let mut index = view.index()?;
-        index.read_tree(&view.find_tree(source_tree.id())?)?;
-        index.write()?;
+        let mut view = Repository::init_bare(temp.path().join("git")).map_err(raw_git_error)?;
+        view.set_odb(&repo.odb().map_err(raw_git_error)?)
+            .map_err(raw_git_error)?;
+        view.set_config(
+            &repo
+                .config()
+                .map_err(raw_git_error)?
+                .snapshot()
+                .map_err(raw_git_error)?,
+        )
+        .map_err(raw_git_error)?;
+        view.reference("refs/heads/gitwave-merge", head, false, "prepare merge")
+            .map_err(raw_git_error)?;
+        view.set_head("refs/heads/gitwave-merge")
+            .map_err(raw_git_error)?;
+        view.set_workdir(repo.workdir().ok_or_else(changed)?, false)
+            .map_err(raw_git_error)?;
+        let mut index = view.index().map_err(raw_git_error)?;
+        index
+            .read_tree(&view.find_tree(source_tree.id()).map_err(raw_git_error)?)
+            .map_err(raw_git_error)?;
+        index.write().map_err(raw_git_error)?;
         drop(index);
 
         let info = view.path().join("info");
@@ -102,7 +121,7 @@ impl ConflictCandidate {
             checkout.path(path);
         }
         start_three_way(&view, incoming, &mut checkout)?;
-        if index_conflicts(&view.index()?)? != expected_conflicts {
+        if index_conflicts(&view.index().map_err(raw_git_error)?)? != expected_conflicts {
             return Err(changed());
         }
         fs::write(
@@ -128,9 +147,9 @@ impl ConflictCandidate {
         repo: &Repository,
         source: &Tree<'_>,
     ) -> Result<Oid> {
-        let mut index = Index::new_ext(repo.object_format())?;
-        index.read_tree(source)?;
-        let merge_index = self.repo.index()?;
+        let mut index = Index::new_ext(repo.object_format()).map_err(raw_git_error)?;
+        index.read_tree(source).map_err(raw_git_error)?;
+        let merge_index = self.repo.index().map_err(raw_git_error)?;
         for path in &self.paths {
             if index
                 .get_path(path, 0)
@@ -144,7 +163,7 @@ impl ConflictCandidate {
                 continue;
             }
             if index.get_path(path, 0).is_some() {
-                index.remove_path(path)?;
+                index.remove_path(path).map_err(raw_git_error)?;
             }
         }
         for path in &self.paths {
@@ -152,7 +171,7 @@ impl ConflictCandidate {
                 .get_path(path, 0)
                 .filter(|entry| entry.mode == 0o160000)
             {
-                index.add(&entry)?;
+                index.add(&entry).map_err(raw_git_error)?;
                 continue;
             }
             let file = self.output.join(path);
@@ -167,7 +186,11 @@ impl ConflictCandidate {
             };
             let (mode, blob) = if file_type.is_symlink() {
                 let target = fs::read_link(&file).map_err(filesystem_error)?;
-                (0o120000, repo.blob(target.as_os_str().as_encoded_bytes())?)
+                (
+                    0o120000,
+                    repo.blob(target.as_os_str().as_encoded_bytes())
+                        .map_err(raw_git_error)?,
+                )
             } else if file_type.is_file() {
                 (file_mode(&file)?, raw_blob(repo, &file)?)
             } else if file_type.is_dir() {
@@ -175,31 +198,33 @@ impl ConflictCandidate {
             } else {
                 return Err(changed());
             };
-            index.add(&IndexEntry {
-                ctime: IndexTime::new(0, 0),
-                mtime: IndexTime::new(0, 0),
-                dev: 0,
-                ino: 0,
-                mode,
-                uid: 0,
-                gid: 0,
-                file_size: 0,
-                id: blob,
-                flags: 0,
-                flags_extended: 0,
-                path: git_path(path)?,
-            })?;
+            index
+                .add(&IndexEntry {
+                    ctime: IndexTime::new(0, 0),
+                    mtime: IndexTime::new(0, 0),
+                    dev: 0,
+                    ino: 0,
+                    mode,
+                    uid: 0,
+                    gid: 0,
+                    file_size: 0,
+                    id: blob,
+                    flags: 0,
+                    flags_extended: 0,
+                    path: git_path(path)?,
+                })
+                .map_err(raw_git_error)?;
         }
-        Ok(index.write_tree_to(repo)?)
+        index.write_tree_to(repo).map_err(raw_git_error)
     }
 }
 
 fn raw_blob(repo: &Repository, path: &Path) -> Result<Oid> {
     let mut file = fs::File::open(path).map_err(filesystem_error)?;
     // The output already passed Git's checkout filters in the private worktree.
-    let mut blob = repo.blob_writer(None)?;
+    let mut blob = repo.blob_writer(None).map_err(raw_git_error)?;
     io::copy(&mut file, &mut blob).map_err(filesystem_error)?;
-    Ok(blob.commit()?)
+    blob.commit().map_err(raw_git_error)
 }
 
 fn file_mode(path: &Path) -> Result<u32> {

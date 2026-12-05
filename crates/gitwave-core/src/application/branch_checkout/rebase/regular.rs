@@ -1,4 +1,5 @@
-use git2::Oid;
+use gitwave_git::backend::Oid;
+use gitwave_git::git2_adapter::raw_git_error;
 
 use super::super::{
     branch_target::BranchTarget,
@@ -62,7 +63,7 @@ impl RebasePlan {
                             )
                         })?;
                         Some(RefUpdate {
-                            tip: new_head.parse::<Oid>()?,
+                            tip: new_head.parse::<Oid>().map_err(raw_git_error)?,
                             signature: commit_signature(&repo)?,
                             reflog: "rebase".to_owned(),
                             record_original_head: false,

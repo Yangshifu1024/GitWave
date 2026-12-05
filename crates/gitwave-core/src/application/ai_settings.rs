@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use gitwave_storage::AppSettingsRepository;
 use serde::{Deserialize, Serialize};
 
 use super::AppContext;
@@ -10,7 +11,6 @@ use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes as codes;
 use crate::domain::workspace::{AiProviderConfig, Workspace, WorkspaceSettings};
 use crate::infrastructure::ai;
-use crate::infrastructure::persistence::{AppSettingsRepository, SqliteAppSettingsRepo};
 
 const SETTINGS_KEY: &str = "gitwave.ai.providers";
 
@@ -125,7 +125,7 @@ fn legacy_settings(workspaces: &[Workspace], preferred: Option<&str>) -> GlobalA
     }
 }
 
-fn read_settings(storage: &SqliteAppSettingsRepo) -> Result<GlobalAiSettings> {
+fn read_settings(storage: &dyn AppSettingsRepository) -> Result<GlobalAiSettings> {
     decode_settings(storage.get(SETTINGS_KEY)?.as_deref())
 }
 
@@ -168,7 +168,7 @@ pub fn get_global_settings(ctx: &AppContext) -> Result<GlobalAiSettings> {
         .app_settings
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    read_settings(&storage)
+    read_settings(&*storage)
 }
 
 pub fn save_global_settings(
@@ -201,11 +201,11 @@ pub fn save_global_settings(
         .app_settings
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let expected = check_snapshot(&storage, loaded)?;
+    let expected = check_snapshot(&*storage, loaded)?;
     settings.key_sources.clone_from(&loaded.key_sources);
     settings.migration_source = None;
     let Some((provider, key)) = key else {
-        write_settings(&storage, expected.as_deref(), &settings)?;
+        write_settings(&*storage, expected.as_deref(), &settings)?;
         return Ok(settings);
     };
     if key_provider(Some(provider)) != Some(provider) {
@@ -221,7 +221,7 @@ pub fn save_global_settings(
         .key_sources
         .insert(provider.to_owned(), source.clone());
     ai::set_api_key(&source.scope(ctx), provider, key)?;
-    if let Err(error) = write_settings(&storage, expected.as_deref(), &settings) {
+    if let Err(error) = write_settings(&*storage, expected.as_deref(), &settings) {
         if let Err(cleanup) = source.retire(ctx, provider) {
             tracing::warn!(%cleanup, "remove unpublished AI key");
         }
@@ -244,10 +244,10 @@ pub fn clear_global_key(
         .app_settings
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let expected = check_snapshot(&storage, loaded)?;
+    let expected = check_snapshot(&*storage, loaded)?;
     let mut settings = loaded.clone();
     let cleanup = if let Some(source) = settings.key_sources.remove(provider) {
-        write_settings(&storage, expected.as_deref(), &settings)?;
+        write_settings(&*storage, expected.as_deref(), &settings)?;
         source.retire(ctx, provider).err()
     } else {
         None
@@ -256,7 +256,7 @@ pub fn clear_global_key(
 }
 
 fn check_snapshot(
-    storage: &SqliteAppSettingsRepo,
+    storage: &dyn AppSettingsRepository,
     loaded: &GlobalAiSettings,
 ) -> Result<Option<String>> {
     let snapshot = storage.get(SETTINGS_KEY)?;
@@ -268,7 +268,7 @@ fn check_snapshot(
 }
 
 fn write_settings(
-    storage: &SqliteAppSettingsRepo,
+    storage: &dyn AppSettingsRepository,
     expected: Option<&str>,
     settings: &GlobalAiSettings,
 ) -> Result<()> {
@@ -330,8 +330,6 @@ pub fn save_workspace_preferences(
     offline: bool,
     templates: [&str; 5],
 ) -> Result<()> {
-    use crate::infrastructure::persistence::WorkspaceRepository;
-
     let repository = ctx
         .workspaces
         .lock()
@@ -389,6 +387,7 @@ pub fn apply_failover(settings: &mut GlobalAiSettings, rows: &[(&str, &str, Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gitwave_storage::SqliteAppSettingsRepo;
 
     #[test]
     fn stale_settings_cannot_reattach_a_cleared_legacy_key() {

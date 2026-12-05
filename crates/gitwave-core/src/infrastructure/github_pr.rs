@@ -2,7 +2,7 @@
 use crate::domain::error::{AppError, Result};
 use crate::domain::error_codes::infra as codes;
 use crate::infrastructure::process::{hidden_command, wait_with_output_timeout};
-use git2::Repository;
+use gitwave_git::{backend::Repository, git2_adapter::raw_git_error};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{io::Write, process::Stdio, time::Duration};
@@ -46,25 +46,29 @@ fn slug(remote: &str) -> Option<String> {
     Some(format!("{owner}/{name}"))
 }
 pub fn target(repo: &Repository) -> Result<Target> {
-    let origin = repo.find_remote("origin")?;
-    let repository = slug(origin.url()?).ok_or_else(|| {
+    let origin = repo.find_remote("origin").map_err(raw_git_error)?;
+    let repository = slug(origin.url().map_err(raw_git_error)?).ok_or_else(|| {
         AppError::protocol(
             codes::GITHUB_ORIGIN,
             "A github.com origin remote is required.",
         )
     })?;
-    let reference = repo.head()?;
+    let reference = repo.head().map_err(raw_git_error)?;
     if !reference.is_branch() {
         return Err(AppError::protocol(
             codes::GITHUB_DETACHED,
             "Check out a branch before creating a pull request.",
         ));
     }
-    let head = reference.shorthand()?.to_owned();
+    let head = reference.shorthand().map_err(raw_git_error)?.to_owned();
     let base = crate::infrastructure::git::branch::pr_base(repo).unwrap_or_default();
     Ok(Target {
         repository,
-        oid: reference.peel_to_commit()?.id().to_string(),
+        oid: reference
+            .peel_to_commit()
+            .map_err(raw_git_error)?
+            .id()
+            .to_string(),
         head,
         base: base.strip_prefix("origin/").unwrap_or(&base).to_owned(),
     })
@@ -147,7 +151,7 @@ fn publish(
             "The repository or branch changed. Review the target again.",
         ));
     }
-    if !git2::Reference::is_valid_name(&format!("refs/heads/{base}"))
+    if !gitwave_git::backend::Reference::is_valid_name(&format!("refs/heads/{base}"))
         || current.head == base
         || title.trim().is_empty()
         || title.len() > 1024
@@ -197,7 +201,7 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use git2::Signature;
+    use gitwave_git::backend::Signature;
 
     fn sample() -> (std::path::PathBuf, Repository) {
         let (dir, repo) = crate::infrastructure::git::test_helpers::init_empty_repo();

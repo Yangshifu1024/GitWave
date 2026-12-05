@@ -4,6 +4,7 @@ mod paused_checkout;
 mod reflog;
 mod state_file;
 
+use gitwave_git::git2_adapter::raw_git_error;
 use std::{
     collections::BTreeSet,
     fs,
@@ -11,7 +12,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use git2::{
+use gitwave_git::backend::{
     build::CheckoutBuilder, DiffOptions, Index, ObjectType, Oid, Repository, Signature,
     Transaction, Tree,
 };
@@ -157,21 +158,21 @@ impl WorktreePublication<'_> {
         changed: &impl Fn() -> AppError,
     ) -> Result<(Transaction<'repo>, Transaction<'repo>)> {
         require_git_file(repo.path(), &repo.path().join("HEAD"))?;
-        let mut retained = repo.transaction()?;
+        let mut retained = repo.transaction().map_err(raw_git_error)?;
         let mut extra: BTreeSet<_> = self.extra_refs.iter().map(String::as_str).collect();
         let publication = if let Some((branch, aliases)) = self.head.branch_chain.split_last() {
-            retained.lock_ref("HEAD")?;
+            retained.lock_ref("HEAD").map_err(raw_git_error)?;
             extra.extend(aliases.iter().map(String::as_str));
             extra.remove(branch.as_str());
             lock_terminal_branch(repo, branch)?
         } else {
-            let mut publication = repo.transaction()?;
-            publication.lock_ref("HEAD")?;
+            let mut publication = repo.transaction().map_err(raw_git_error)?;
+            publication.lock_ref("HEAD").map_err(raw_git_error)?;
             publication
         };
         for reference in extra {
             require_git_file(repo.commondir(), &repo.commondir().join(reference))?;
-            retained.lock_ref(reference)?;
+            retained.lock_ref(reference).map_err(raw_git_error)?;
         }
         self.check_head(repo, changed)?;
         Ok((retained, publication))
@@ -190,8 +191,8 @@ fn lock_terminal_branch<'repo>(
     branch: &str,
 ) -> Result<Transaction<'repo>> {
     require_git_file(repo.commondir(), &repo.commondir().join(branch))?;
-    let mut update = repo.transaction()?;
-    update.lock_ref(branch)?;
+    let mut update = repo.transaction().map_err(raw_git_error)?;
+    update.lock_ref(branch).map_err(raw_git_error)?;
     Ok(update)
 }
 
@@ -252,8 +253,8 @@ pub fn rewrite_prepared(ctx: &AppContext, plan: &CommitRewritePlan) -> Result<St
         |repo| plan.check_directory(repo),
         || plan.rewrite.changed(),
         |repo, _| {
-            let head = repo.find_commit(plan.head.tip)?;
-            let commit = repo.find_commit(plan.source)?;
+            let head = repo.find_commit(plan.head.tip).map_err(raw_git_error)?;
+            let commit = repo.find_commit(plan.source).map_err(raw_git_error)?;
             let target = match plan.rewrite {
                 Rewrite::CherryPick => cherry_pick_tree(repo, &commit, &head)?,
                 Rewrite::Revert => {
@@ -267,8 +268,10 @@ pub fn rewrite_prepared(ctx: &AppContext, plan: &CommitRewritePlan) -> Result<St
                 Rewrite::CherryPick => (&source_author, cherry_pick_message(&commit)),
                 Rewrite::Revert => (&signature, revert_message(&commit)),
             };
-            let tip = repo.commit(None, author, &signature, &message, &target, &[&head])?;
-            let summary = repo.find_commit(tip)?;
+            let tip = repo
+                .commit(None, author, &signature, &message, &target, &[&head])
+                .map_err(raw_git_error)?;
+            let summary = repo.find_commit(tip).map_err(raw_git_error)?;
             let reflog = format!("commit: {}", summary.summary().ok().flatten().unwrap_or(""));
             Ok(CandidateUpdate {
                 update: Some(RefUpdate {
@@ -297,10 +300,10 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
     let _serialized = workspace
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let refs = Repository::open(open_checked()?.path())?;
+    let refs = Repository::open(open_checked()?.path()).map_err(raw_git_error)?;
     let (_retained, mut publication) = worktree.lock_target(&refs, &changed)?;
     let repo = open_checked()?;
-    let common = Repository::open(repo.commondir())?;
+    let common = Repository::open(repo.commondir()).map_err(raw_git_error)?;
     let mut worktrees = worktree
         .head
         .branch_chain
@@ -325,15 +328,19 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
     require_git_file(repo.path(), &index_path)?;
     let mut index_lock = GitFileLock::acquire(&index_path).map_err(filesystem_error)?;
     require_git_file(repo.path(), &index_path)?;
-    let mut index = repo.index()?;
+    let mut index = repo.index().map_err(raw_git_error)?;
     if index.path() != Some(index_path.as_path()) {
         return Err(changed());
     }
-    index.read(true)?;
+    index.read(true).map_err(raw_git_error)?;
     drop(index);
     worktree.check_operation(&repo, None)?;
     let source_tip = worktree.source_tree(&repo)?;
-    let staged_tree = repo.index()?.write_tree()?;
+    let staged_tree = repo
+        .index()
+        .map_err(raw_git_error)?
+        .write_tree()
+        .map_err(raw_git_error)?;
 
     let CandidateUpdate {
         result,
@@ -354,14 +361,20 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
         verify()?;
         return Ok(result);
     };
-    let source = repo.find_tree(source_tip)?;
-    let target = repo.find_commit(new_commit)?.tree()?;
+    let source = repo.find_tree(source_tip).map_err(raw_git_error)?;
+    let target = repo
+        .find_commit(new_commit)
+        .map_err(raw_git_error)?
+        .tree()
+        .map_err(raw_git_error)?;
     let trees_differ = source.id() != target.id();
     if trees_differ {
         Changes::read_reset(&repo, &source, &target)?
             .guard_rewrite_paths(&repo, &source, &target)?;
     }
-    let diff = repo.diff_tree_to_tree(Some(&source), Some(&target), None)?;
+    let diff = repo
+        .diff_tree_to_tree(Some(&source), Some(&target), None)
+        .map_err(raw_git_error)?;
     let updates_submodule = diff.deltas().any(|delta| updates_gitlink(&delta));
     let worktree_paths = worktree_paths(&diff);
     let protect_worktree =
@@ -385,12 +398,14 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
             ReflogAppend::lock(repo.commondir(), repo.commondir().join("logs").join(branch))
         })
         .transpose()?;
-    publication.set_target(
-        worktree.head.terminal_branch().unwrap_or("HEAD"),
-        new_commit,
-        Some(&signature),
-        &reflog,
-    )?;
+    publication
+        .set_target(
+            worktree.head.terminal_branch().unwrap_or("HEAD"),
+            new_commit,
+            Some(&signature),
+            &reflog,
+        )
+        .map_err(raw_git_error)?;
 
     let index_files = if trees_differ || staged_tree != target.id() {
         let temp = tempfile::tempdir_in(repo.path()).map_err(filesystem_error)?;
@@ -403,9 +418,9 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
             Err(error) if error.kind() == ErrorKind::NotFound => {}
             Err(error) => return Err(filesystem_error(error)),
         }
-        let mut pending_index = Index::open(&private_index)?;
-        pending_index.read_tree(&target)?;
-        pending_index.write()?;
+        let mut pending_index = Index::open(&private_index).map_err(raw_git_error)?;
+        pending_index.read_tree(&target).map_err(raw_git_error)?;
+        pending_index.write().map_err(raw_git_error)?;
         Some((temp, original_index, private_index))
     } else {
         None
@@ -451,16 +466,19 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
                         prepared.recovery.record_output(&repo, path);
                     }
                 });
-                let target = view.find_tree(target.id())?;
-                view.checkout_tree(target.as_object(), Some(&mut options))?;
+                let target = view.find_tree(target.id()).map_err(raw_git_error)?;
+                view.checkout_tree(target.as_object(), Some(&mut options))
+                    .map_err(raw_git_error)?;
             } else {
-                repo.checkout_tree(target.as_object(), Some(&mut options))?;
+                repo.checkout_tree(target.as_object(), Some(&mut options))
+                    .map_err(raw_git_error)?;
             }
             verify_worktree(&repo, &worktree_paths, &target)?;
         }
         check_directory(&repo)?;
         require_git_file(repo.path(), &index_path)?;
-        let updated_index = Oid::hash_file(ObjectType::Blob, private_index)?;
+        let updated_index =
+            Oid::hash_file(ObjectType::Blob, private_index).map_err(raw_git_error)?;
         index_lock
             .replace_locked(private_index, &index_path)
             .map_err(filesystem_error)?;
@@ -503,7 +521,7 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
             original_head.install(&repo)?;
         }
         attempted_publication = true;
-        publication.commit().map_err(AppError::from)
+        publication.commit().map_err(raw_git_error)
     })();
     if let Err(error) = published {
         let recovery = (|| -> Result<()> {
@@ -516,14 +534,14 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
                 lock
             } else {
                 require_git_file(refs.path(), &refs.path().join("HEAD"))?;
-                let mut lock = refs.transaction()?;
-                lock.lock_ref("HEAD")?;
+                let mut lock = refs.transaction().map_err(raw_git_error)?;
+                lock.lock_ref("HEAD").map_err(raw_git_error)?;
                 worktree.check_head(&refs, &changed)?;
                 lock
             };
             require_git_file(repo.path(), &index_path)?;
             if let Some((expected, _)) = updated_index
-                && Oid::hash_file(ObjectType::Blob, &index_path)? != expected
+                && Oid::hash_file(ObjectType::Blob, &index_path).map_err(raw_git_error)? != expected
             {
                 return Err(changed());
             }
@@ -592,7 +610,10 @@ impl WorktreePublication<'_> {
         match self.existing_pause {
             None => {
                 ensure_clean(repo)?;
-                Ok(repo.find_commit(self.head.tip)?.tree_id())
+                Ok(repo
+                    .find_commit(self.head.tip)
+                    .map_err(raw_git_error)?
+                    .tree_id())
             }
             Some(PausedWorktree::Continue(_)) => {
                 let (_, unstaged, untracked) = classify_dirty(repo)?;
@@ -602,16 +623,20 @@ impl WorktreePublication<'_> {
                         "working copy has unstaged or untracked changes — stage them in Working Copy or stash first (staged changes are amended into the paused commit on continue)",
                     ));
                 }
-                Ok(repo.index()?.write_tree()?)
+                Ok(repo
+                    .index()
+                    .map_err(raw_git_error)?
+                    .write_tree()
+                    .map_err(raw_git_error)?)
             }
             Some(PausedWorktree::Discard(_)) => {
                 // Refresh a private copy of the current index from disk so
                 // tracked edits can be restored on failure. Do not add new
                 // untracked files to the rollback tree.
-                let view = Repository::open(repo.path())?;
-                let mut tracked = view.index()?;
-                tracked.update_all(["*"], None)?;
-                Ok(tracked.write_tree()?)
+                let view = Repository::open(repo.path()).map_err(raw_git_error)?;
+                let mut tracked = view.index().map_err(raw_git_error)?;
+                tracked.update_all(["*"], None).map_err(raw_git_error)?;
+                Ok(tracked.write_tree().map_err(raw_git_error)?)
             }
         }
     }
@@ -629,7 +654,7 @@ impl WorktreePublication<'_> {
     }
 }
 
-fn worktree_paths(diff: &git2::Diff<'_>) -> BTreeSet<PathBuf> {
+fn worktree_paths(diff: &gitwave_git::backend::Diff<'_>) -> BTreeSet<PathBuf> {
     diff.deltas()
         .filter(|delta| !updates_gitlink(delta))
         .flat_map(|delta| {
@@ -697,7 +722,9 @@ fn verify_worktree(
     for path in materialized {
         options.pathspec(path.as_path());
     }
-    let difference = repo.diff_tree_to_workdir(Some(expected), Some(&mut options))?;
+    let difference = repo
+        .diff_tree_to_workdir(Some(expected), Some(&mut options))
+        .map_err(raw_git_error)?;
     if let Some(delta) = difference.get_delta(0) {
         let path = delta.new_file().path().or_else(|| delta.old_file().path());
         return Err(filesystem_error(std::io::Error::other(format!(
@@ -718,8 +745,12 @@ mod tests {
         let (path, repo) = build_linear_repo(2);
         let tip = repo.head().unwrap().peel_to_commit().unwrap();
         let source = tip.parent(0).unwrap();
-        repo.reset(source.as_object(), git2::ResetType::Hard, None)
-            .unwrap();
+        repo.reset(
+            source.as_object(),
+            gitwave_git::backend::ResetType::Hard,
+            None,
+        )
+        .unwrap();
         let partial = path.join("file1.txt");
         fs::write(&partial, b"v").unwrap();
         let error = restore_worktree(

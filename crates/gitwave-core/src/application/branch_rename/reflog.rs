@@ -1,7 +1,8 @@
 //! Preserve and restore the reflog files owned by a branch move.
 use super::filesystem_error;
 use crate::{domain::error::Result, infrastructure::git::worktree_guard::GitFileLock};
-use git2::{ObjectType, Oid};
+use gitwave_git::backend::{ObjectType, Oid};
+use gitwave_git::git2_adapter::raw_git_error;
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -34,9 +35,9 @@ impl SavedLog {
 
     pub(super) fn fingerprint(&self) -> Result<Option<Oid>> {
         match fs::metadata(&self.path) {
-            Ok(metadata) if metadata.is_file() => {
-                Ok(Some(Oid::hash_file(ObjectType::Blob, &self.path)?))
-            }
+            Ok(metadata) if metadata.is_file() => Ok(Some(
+                Oid::hash_file(ObjectType::Blob, &self.path).map_err(raw_git_error)?,
+            )),
             Ok(_) => Ok(None),
             Err(error) if absent_path(&error) => Ok(None),
             Err(error) => Err(filesystem_error(error)),
@@ -48,7 +49,8 @@ impl SavedLog {
             .copy
             .as_deref()
             .map(|path| Oid::hash_file(ObjectType::Blob, path))
-            .transpose()?;
+            .transpose()
+            .map_err(raw_git_error)?;
         Ok(self.fingerprint()? == expected)
     }
 

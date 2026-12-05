@@ -1,7 +1,8 @@
 //! Tag management on the commit and repository captured when the dialog opens.
+use gitwave_git::git2_adapter::raw_git_error;
 use std::collections::{HashMap, HashSet};
 
-use git2::{
+use gitwave_git::backend::{
     Error, ErrorClass, ErrorCode, Oid, Reference, ReferenceFormat, Repository, Transaction,
 };
 use same_file::Handle;
@@ -131,13 +132,18 @@ fn prepare_snapshot(
     let identity = Handle::from_path(repo.commondir()).map_err(filesystem_error)?;
     let git_directory = Handle::from_path(repo.path()).map_err(filesystem_error)?;
     let tip = tip
-        .map(|tip| -> Result<_> { Ok(repo.find_commit(Oid::from_str(tip)?)?.id()) })
+        .map(|tip| -> Result<_> {
+            Ok(repo
+                .find_commit(Oid::from_str(tip).map_err(raw_git_error)?)
+                .map_err(raw_git_error)?
+                .id())
+        })
         .transpose()?;
     let sha = tip.map(|tip| tip.to_string());
     let mut references = HashMap::new();
     let mut tags = Vec::new();
-    for reference in repo.references_glob("refs/tags/*")? {
-        let reference = reference?;
+    for reference in repo.references_glob("refs/tags/*").map_err(raw_git_error)? {
+        let reference = reference.map_err(raw_git_error)?;
         let Ok(reference_name) = reference.name() else {
             continue;
         };
@@ -197,8 +203,8 @@ pub fn create_prepared(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let repo = plan.open_checked(ctx)?;
-    let commit = repo.find_commit(tip)?;
-    let mut transaction = repo.transaction()?;
+    let commit = repo.find_commit(tip).map_err(raw_git_error)?;
+    let mut transaction = repo.transaction().map_err(raw_git_error)?;
     transaction.lock_ref(&reference).map_err(map_git_err)?;
     // A transaction only checks the loose path. Guard the packed namespace
     // while checking for existing parents or children of the destination.
@@ -237,7 +243,7 @@ fn delete_from_snapshot(ctx: &AppContext, plan: &mut TagSnapshot, name: &str) ->
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let repo = plan.open_checked(ctx)?;
-    let mut transaction = repo.transaction()?;
+    let mut transaction = repo.transaction().map_err(raw_git_error)?;
     transaction.lock_ref(&reference).map_err(map_git_err)?;
     require_target(&plan.open_checked(ctx)?, plan, &reference)?;
     let _symbolic_locks = lock_symbolic_chain(&repo, plan, &reference)?;
@@ -275,7 +281,7 @@ fn lock_symbolic_chain<'repo>(
     };
     // Commit may release read-only ref locks before applying a writer in the
     // same transaction. Keep the alias chain locked in a separate transaction.
-    let mut guards = repo.transaction()?;
+    let mut guards = repo.transaction().map_err(raw_git_error)?;
     let mut visited = HashSet::from([reference.to_owned()]);
     let mut destination = destination.clone();
     for _ in 0..MAX_SYMBOLIC_REF_DEPTH {
@@ -329,8 +335,8 @@ fn require_available_path(repo: &Repository, reference: &str) -> Result<()> {
     }
 
     let path = reference.as_bytes();
-    for entry in repo.references_glob("refs/tags/*")? {
-        let entry = entry?;
+    for entry in repo.references_glob("refs/tags/*").map_err(raw_git_error)? {
+        let entry = entry.map_err(raw_git_error)?;
         let existing = entry.name_bytes();
         if contains_child(existing, path) || contains_child(path, existing) {
             return Err(map_git_err(Error::new(

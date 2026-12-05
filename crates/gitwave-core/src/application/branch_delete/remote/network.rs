@@ -1,7 +1,8 @@
 //! Prepared deletion over Git's smart network transports.
+use gitwave_git::git2_adapter::raw_git_error;
 use std::collections::HashMap;
 
-use git2::{ErrorCode, Repository};
+use gitwave_git::backend::{ErrorCode, Repository};
 use same_file::Handle;
 
 use super::{
@@ -76,8 +77,10 @@ impl HistoryNetworkDeletePlan {
         let repo = ctx.open_repo(&self.path)?;
         let mut config_locks = HashMap::new();
         lock_source_config(&repo, &mut config_locks)?;
-        let mut tracking = repo.transaction()?;
-        tracking.lock_ref(&self.selected.tracking)?;
+        let mut tracking = repo.transaction().map_err(raw_git_error)?;
+        tracking
+            .lock_ref(&self.selected.tracking)
+            .map_err(raw_git_error)?;
         if !self.matches_source(&repo)? {
             return Err(remote_changed(self.remote()));
         }
@@ -117,16 +120,19 @@ impl HistoryNetworkDeletePlan {
     fn matches_source(&self, repo: &Repository) -> Result<bool> {
         let selected = &self.selected;
         if Handle::from_path(repo.commondir()).map_err(filesystem_error)? != self.source
-            || !remote_delete_config_supported(&repo.config()?, self.remote())?
+            || !remote_delete_config_supported(
+                &repo.config().map_err(raw_git_error)?,
+                self.remote(),
+            )?
         {
             return Ok(false);
         }
         let remote = match repo.find_remote(self.remote()) {
             Ok(remote) => remote,
             Err(error) if error.code() == ErrorCode::NotFound => return Ok(false),
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(raw_git_error(error)),
         };
-        Ok(remote.url()? == self.fetch_url
+        Ok(remote.url().map_err(raw_git_error)? == self.fetch_url
             && effective_push_url(&remote, self.remote())? == self.push_url
             && owns_tracking_ref(repo, self.remote(), &selected.tracking)
             && tracks_branch(&remote, &selected.tracking, &selected.reference)?

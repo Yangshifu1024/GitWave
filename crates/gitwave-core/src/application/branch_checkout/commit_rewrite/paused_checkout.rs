@@ -1,10 +1,11 @@
+use gitwave_git::git2_adapter::raw_git_error;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,
     path::{Path, PathBuf},
 };
 
-use git2::{build::CheckoutBuilder, ObjectType, Oid, Repository, Tree};
+use gitwave_git::backend::{build::CheckoutBuilder, ObjectType, Oid, Repository, Tree};
 use same_file::Handle;
 
 use super::{commit_signature, filesystem_error, protected_path, AppError, Result};
@@ -45,23 +46,37 @@ impl PausedCheckout {
 
         // A handle with its own HEAD lets safe checkout use the staged or
         // tracked worktree tree without updating the selected repository.
-        let mut view = Repository::init_bare(temp.path().join("checkout.git"))?;
-        view.set_odb(&repo.odb()?)?;
-        view.set_config(&repo.config()?.snapshot()?)?;
+        let mut view =
+            Repository::init_bare(temp.path().join("checkout.git")).map_err(raw_git_error)?;
+        view.set_odb(&repo.odb().map_err(raw_git_error)?)
+            .map_err(raw_git_error)?;
+        view.set_config(
+            &repo
+                .config()
+                .map_err(raw_git_error)?
+                .snapshot()
+                .map_err(raw_git_error)?,
+        )
+        .map_err(raw_git_error)?;
         let signature = commit_signature(repo)?;
-        let baseline = repo.commit(
-            None,
-            &signature,
-            &signature,
-            "GitWave checkout baseline",
-            source,
-            &[],
-        )?;
-        view.set_head_detached(baseline)?;
-        view.set_workdir(workdir(repo)?, false)?;
-        let mut index = view.index()?;
-        index.read_tree(&view.find_tree(source.id())?)?;
-        index.write()?;
+        let baseline = repo
+            .commit(
+                None,
+                &signature,
+                &signature,
+                "GitWave checkout baseline",
+                source,
+                &[],
+            )
+            .map_err(raw_git_error)?;
+        view.set_head_detached(baseline).map_err(raw_git_error)?;
+        view.set_workdir(workdir(repo)?, false)
+            .map_err(raw_git_error)?;
+        let mut index = view.index().map_err(raw_git_error)?;
+        index
+            .read_tree(&view.find_tree(source.id()).map_err(raw_git_error)?)
+            .map_err(raw_git_error)?;
+        index.write().map_err(raw_git_error)?;
         let info = view.commondir().join("info");
         fs::create_dir_all(&info).map_err(filesystem_error)?;
         for name in ["attributes", "exclude"] {
@@ -80,7 +95,13 @@ impl PausedCheckout {
         for path in paths {
             options.path(path);
         }
-        view.checkout_tree(view.find_tree(target.id())?.as_object(), Some(&mut options))?;
+        view.checkout_tree(
+            view.find_tree(target.id())
+                .map_err(raw_git_error)?
+                .as_object(),
+            Some(&mut options),
+        )
+        .map_err(raw_git_error)?;
         Ok(Self {
             view,
             recovery: WorktreeRecovery::from_output(temp, &materialized, paths)?,
@@ -254,7 +275,7 @@ fn backup_original(
             .map_err(filesystem_error)?;
         io::copy(&mut input, &mut output).map_err(filesystem_error)?;
         let entry = source.get_path(path).map_err(|_| protected_path(path))?;
-        if Oid::hash_file(ObjectType::Blob, &backup)? != entry.id() {
+        if Oid::hash_file(ObjectType::Blob, &backup).map_err(raw_git_error)? != entry.id() {
             return Err(protected_path(path));
         }
         output
@@ -328,7 +349,7 @@ fn file_stamp(path: &Path) -> Result<FileStamp> {
         #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt;
         return Ok(FileStamp::Regular {
-            content: Oid::hash_file(ObjectType::Blob, path)?,
+            content: Oid::hash_file(ObjectType::Blob, path).map_err(raw_git_error)?,
             readonly: metadata.permissions().readonly(),
             #[cfg(unix)]
             mode: metadata.permissions().mode(),
@@ -374,7 +395,7 @@ mod tests {
         let target = repo.find_commit(target).unwrap();
         repo.reset(
             &repo.find_object(source, None).unwrap(),
-            git2::ResetType::Hard,
+            gitwave_git::backend::ResetType::Hard,
             None,
         )
         .unwrap();
@@ -422,8 +443,12 @@ mod tests {
                 &[before.id()],
             );
             let after = repo.find_commit(after).unwrap();
-            repo.reset(before.as_object(), git2::ResetType::Hard, None)
-                .unwrap();
+            repo.reset(
+                before.as_object(),
+                gitwave_git::backend::ResetType::Hard,
+                None,
+            )
+            .unwrap();
             let before_tree = before.tree().unwrap();
             let after_tree = after.tree().unwrap();
             let paths = BTreeSet::from(["file0.txt".into()]);

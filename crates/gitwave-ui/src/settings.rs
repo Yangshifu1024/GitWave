@@ -5,6 +5,7 @@ use gitwave_core::{
             APPEARANCE_KEY, AUTO_UPDATE_KEY, DEFAULT_SHORTCUTS, LANGUAGE_KEY, REPLY_LANGUAGE_KEY,
             SHORTCUTS_KEY,
         },
+        desktop_services::{interface_settings, sanitize_ai_language},
         get_proxy_settings, set_proxy_settings,
         use_cases::{get_workspace, set_repo_ai_offline},
     },
@@ -13,7 +14,6 @@ use gitwave_core::{
         error::AppError,
         workspace::RepoRef,
     },
-    infrastructure::{ai::sanitize_ai_language, persistence::AppSettingsRepository},
 };
 use nsh_base::{SelectItem, SelectValue, button};
 use nsh_core::{
@@ -280,27 +280,16 @@ impl Settings {
             crate::ui::spawn_for(settings.owner, async move {
                 let result = blocking(move || {
                     let refresh = auto_refresh::load(&context);
-                    let storage = context
-                        .app_settings
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    let mut preferences = [const { String::new() }; Preference::ALL.len()];
-                    for preference in Preference::ALL {
-                        let raw = storage
-                            .get(preference.key())?
-                            .and_then(|json| serde_json::from_str::<String>(&json).ok())
-                            .unwrap_or_default();
-                        preferences[preference as usize] = preference.normalize(&raw);
-                    }
-                    Ok::<_, gitwave_core::domain::error::AppError>((
-                        storage.get(APPEARANCE_KEY)?,
-                        Style::from_saved(storage.get(STYLE_KEY)?.as_deref()),
-                        storage.get(SHORTCUTS_KEY)?,
-                        storage.get(LANGUAGE_KEY)?,
-                        storage.get(REPLY_LANGUAGE_KEY)?,
-                        storage.get(AUTO_UPDATE_KEY)?,
+                    let saved = interface_settings(&context, STYLE_KEY)?;
+                    Ok::<_, AppError>((
+                        saved.appearance,
+                        Style::from_saved(saved.style.as_deref()),
+                        saved.shortcuts,
+                        saved.language,
+                        saved.reply_language,
+                        saved.auto_update,
                         refresh,
-                        preferences,
+                        saved.fonts,
                     ))
                 })
                 .await;

@@ -1,9 +1,6 @@
 use serde_json::{json, Value};
 
-use crate::{
-    application::AppContext, domain::error::Result,
-    infrastructure::persistence::AppSettingsRepository,
-};
+use crate::{application::AppContext, domain::error::Result};
 
 pub const KEY: &str = "auto_refresh";
 

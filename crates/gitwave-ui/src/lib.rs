@@ -40,23 +40,29 @@ mod workbench;
 mod workspace_transfer;
 mod worktrees;
 
+use std::path::PathBuf;
+
+use gitwave_core::{
+    application::AppContext,
+    domain::{error::Result, workspace::Workspace},
+};
 use nsh_core::prelude::*;
 use nsh_core::{
     desktop::{TitleBarOptions, TitleBarStyle, WindowAttributes},
-    element::desktop::window,
+    element::{AssetFile, desktop},
 };
 
-#[native_module("gitwave/native")]
-fn native(registry: &mut Registry) {
-    nsh_core::runtime::set_updater_transport(
-        gitwave_core::infrastructure::desktop_runtime::fetch_update,
-    );
-    registry.assets(nsh_core::element::assets!());
-    registry.register::<App>();
+pub type Catalog = (AppContext, Vec<Workspace>, Option<String>);
+
+pub fn bundled_assets() -> &'static [AssetFile] {
+    nsh_core::element::assets!()
 }
 
-#[component]
-pub fn App() -> impl IntoElement {
+pub fn window(
+    open_catalog: impl Fn() -> Result<Catalog> + Copy + Send + 'static,
+    data_directory: Option<PathBuf>,
+    protected_export_paths: fn() -> Vec<PathBuf>,
+) -> impl IntoElement {
     locale::install();
     appearance::Preferences::new();
     let close_request = signal(0_u64);
@@ -70,9 +76,16 @@ pub fn App() -> impl IntoElement {
         title_bar.controls_offset = Some(point(px(14.0), px(10.0)));
     }
     attributes.title_bar = Some(title_bar);
-    window()
+    desktop::window()
         .id("main")
         .attributes(attributes)
         .on_close_press(move |_| close_request.update(|request| *request = request.wrapping_add(1)))
-        .content(move || workbench::workbench(close_request))
+        .content(move || {
+            workbench::workbench(
+                close_request,
+                open_catalog,
+                data_directory.clone(),
+                protected_export_paths,
+            )
+        })
 }

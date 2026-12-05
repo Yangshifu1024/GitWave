@@ -6,6 +6,7 @@ use gitwave_core::{
             get_global_settings, key_provider, key_to_store, provider_choice, save_global_settings,
             save_workspace_preferences,
         },
+        desktop_services::task_runtime,
         get_workspace, probe_ollama,
     },
     domain::{
@@ -13,7 +14,6 @@ use gitwave_core::{
         error_codes::usecases::AI_SETTINGS_CHANGED,
         workspace::Workspace,
     },
-    infrastructure::desktop_runtime,
 };
 use nsh_base::{SelectItem, SelectValue, button};
 use nsh_core::{
@@ -637,7 +637,7 @@ impl AiSettings {
         if self.busy.get_untracked() || draft.provider.as_deref() != Some("ollama") {
             return;
         }
-        let runtime = match desktop_runtime::runtime() {
+        let runtime = match task_runtime() {
             Ok(runtime) => runtime,
             Err(error) => {
                 self.error.set(Some(error.to_string().into()));

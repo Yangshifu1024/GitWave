@@ -1,11 +1,12 @@
 //! Delete the local reference captured by a branch confirmation.
+use gitwave_git::git2_adapter::raw_git_error;
 use std::{
     collections::{HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
 };
 
-use git2::{ErrorCode, Oid, Reference, ReferenceFormat, Repository, Transaction};
+use gitwave_git::backend::{ErrorCode, Oid, Reference, ReferenceFormat, Repository, Transaction};
 use same_file::Handle;
 
 use super::{
@@ -96,7 +97,7 @@ pub fn prepare_delete_at_tip(
     name: &str,
     tip: &str,
 ) -> Result<DeletePlan> {
-    let expected = Oid::from_str(tip)?;
+    let expected = Oid::from_str(tip).map_err(raw_git_error)?;
     let plan = prepare_delete(ctx, workspace, repo_id, name)?;
     // History emits badges for direct local refs. The deletion transaction
     // revalidates this exact OID under the selected ref lock.
@@ -118,7 +119,7 @@ pub fn delete_prepared(ctx: &AppContext, plan: &DeletePlan) -> Result<()> {
     if !plan.matches_directory(&selected) {
         return Err(changed());
     }
-    let main = Repository::open(selected.commondir())?;
+    let main = Repository::open(selected.commondir()).map_err(raw_git_error)?;
     delete_reference(&main, &plan.deletion, |main| {
         let current = ctx.open_repo(&plan.path).map_err(|_| changed())?;
         if plan.matches_directory(&current) && plan.matches_directory(main) {
@@ -151,8 +152,8 @@ fn delete_reference_checked(
 ) -> Result<()> {
     let mut worktrees =
         WorktreeGuard::new(main, &plan.reference, WorktreeOperation::Delete(&plan.name))?;
-    let mut source = main.transaction()?;
-    source.lock_ref(&plan.reference)?;
+    let mut source = main.transaction().map_err(raw_git_error)?;
+    source.lock_ref(&plan.reference).map_err(raw_git_error)?;
     revalidate_repository(main)?;
     if read_target(main, &plan.reference)?.as_ref() != Some(&plan.target) {
         return Err(changed());
@@ -161,7 +162,7 @@ fn delete_reference_checked(
 
     let log = main.commondir().join("logs").join(&plan.reference);
     let original_log = read_file(&log)?;
-    source.remove(&plan.reference)?;
+    source.remove(&plan.reference).map_err(raw_git_error)?;
     worktrees.check_linked()?;
     let mut recovery = RecoveryRef::new(main, plan)?;
     worktrees.check_linked()?;
@@ -174,7 +175,7 @@ fn delete_reference_checked(
         Ok(()) => None,
         Err(error) if matches!(read_target(main, &plan.reference), Ok(Some(target)) if target == plan.target) =>
         {
-            return Err(error.into());
+            return Err(raw_git_error(error));
         }
         Err(error) => Some(error),
     };
@@ -207,12 +208,14 @@ fn read_target(repo: &Repository, reference: &str) -> Result<Option<BranchTarget
     let reference = match repo.find_reference(reference) {
         Ok(reference) => reference,
         Err(error) if error.code() == ErrorCode::NotFound => return Ok(None),
-        Err(error) => return Err(error.into()),
+        Err(error) => return Err(raw_git_error(error)),
     };
-    Ok(Some(match reference.symbolic_target()? {
-        Some(target) => BranchTarget::Symbolic(target.to_owned()),
-        None => BranchTarget::Direct(reference.target().ok_or_else(changed)?),
-    }))
+    Ok(Some(
+        match reference.symbolic_target().map_err(raw_git_error)? {
+            Some(target) => BranchTarget::Symbolic(target.to_owned()),
+            None => BranchTarget::Direct(reference.target().ok_or_else(changed)?),
+        },
+    ))
 }
 
 enum WorktreeOperation<'a> {
@@ -245,7 +248,7 @@ impl<'repo, 'plan> WorktreeGuard<'repo, 'plan> {
             reference,
             operation,
             file_locks: HashMap::new(),
-            ref_locks: repo.transaction()?,
+            ref_locks: repo.transaction().map_err(raw_git_error)?,
             aliases: HashMap::new(),
         };
         if !guard.excluded(repo.path()) {
@@ -253,7 +256,7 @@ impl<'repo, 'plan> WorktreeGuard<'repo, 'plan> {
             if !repo.is_bare() {
                 lock_file(repo.path(), "index", &mut guard.file_locks)?;
             }
-            guard.ref_locks.lock_ref("HEAD")?;
+            guard.ref_locks.lock_ref("HEAD").map_err(raw_git_error)?;
         }
         Ok(guard)
     }
@@ -289,8 +292,11 @@ impl<'repo, 'plan> WorktreeGuard<'repo, 'plan> {
             return Ok(());
         }
         self.require_plain_ref(&self.repo.path().join("HEAD"))?;
-        let head = self.repo.find_reference("HEAD")?;
-        if self.points_to_branch(head.symbolic_target()?, self.repo.path())? {
+        let head = self.repo.find_reference("HEAD").map_err(raw_git_error)?;
+        if self.points_to_branch(
+            head.symbolic_target().map_err(raw_git_error)?,
+            self.repo.path(),
+        )? {
             return Err(match self.operation {
                 WorktreeOperation::Delete(name) => AppError::protocol_with(
                     errors::DELETE_CHECKED_OUT_BRANCH,
@@ -375,7 +381,8 @@ impl<'repo, 'plan> WorktreeGuard<'repo, 'plan> {
         let mut name = name.map(str::to_owned);
         let mut seen = HashSet::new();
         while let Some(current) = name.take() {
-            let current = Reference::normalize_name(&current, ReferenceFormat::ALLOW_ONELEVEL)?;
+            let current = Reference::normalize_name(&current, ReferenceFormat::ALLOW_ONELEVEL)
+                .map_err(raw_git_error)?;
             // The caller already locked these aliases and verified their terminal branch.
             if current == self.reference
                 || matches!(self.operation, WorktreeOperation::Update { locked_aliases, .. }
@@ -410,7 +417,7 @@ impl<'repo, 'plan> WorktreeGuard<'repo, 'plan> {
                 if !matches!(self.operation, WorktreeOperation::Update { retained_refs, .. }
                     if retained_refs.contains(&current))
                 {
-                    self.ref_locks.lock_ref(&current)?;
+                    self.ref_locks.lock_ref(&current).map_err(raw_git_error)?;
                 }
                 self.require_plain_ref(&self.repo.commondir().join(&current))?;
                 let next = match read_target(self.repo, &current)? {
@@ -502,13 +509,15 @@ impl<'repo> RecoveryRef<'repo> {
                 .expect("temporary name")
                 .to_string_lossy(),
         );
-        let reference = repo.reference_matching(
-            &name,
-            oid,
-            false,
-            Oid::ZERO_SHA1,
-            "branch deletion recovery",
-        )?;
+        let reference = repo
+            .reference_matching(
+                &name,
+                oid,
+                false,
+                Oid::ZERO_SHA1,
+                "branch deletion recovery",
+            )
+            .map_err(raw_git_error)?;
         Ok(Self {
             reference: Some(reference),
             name,
@@ -544,31 +553,42 @@ impl Drop for RecoveryRef<'_> {
 }
 
 fn restore_reference(repo: &Repository, plan: &BranchDeletion, log: &Path) -> Result<()> {
-    let mut transaction = repo.transaction()?;
-    transaction.lock_ref(&plan.reference)?;
+    let mut transaction = repo.transaction().map_err(raw_git_error)?;
+    transaction
+        .lock_ref(&plan.reference)
+        .map_err(raw_git_error)?;
     if read_target(repo, &plan.reference)?.is_some() {
         return Err(changed());
     }
     let had_reflog = read_file(log)?.is_some();
-    transaction.set_reflog(&plan.reference, repo.reflog(&plan.reference)?)?;
-    match &plan.target {
-        BranchTarget::Direct(oid) => {
-            transaction.set_target(&plan.reference, *oid, None, "branch deletion rolled back")?
-        }
-        BranchTarget::Symbolic(symbolic) => transaction.set_symbolic_target(
+    transaction
+        .set_reflog(
             &plan.reference,
-            symbolic,
-            None,
-            "branch deletion rolled back",
-        )?,
+            repo.reflog(&plan.reference).map_err(raw_git_error)?,
+        )
+        .map_err(raw_git_error)?;
+    match &plan.target {
+        BranchTarget::Direct(oid) => transaction
+            .set_target(&plan.reference, *oid, None, "branch deletion rolled back")
+            .map_err(raw_git_error)?,
+        BranchTarget::Symbolic(symbolic) => transaction
+            .set_symbolic_target(
+                &plan.reference,
+                symbolic,
+                None,
+                "branch deletion rolled back",
+            )
+            .map_err(raw_git_error)?,
     }
-    transaction.commit()?;
+    transaction.commit().map_err(raw_git_error)?;
     if !had_reflog {
         // Setting an empty log above suppresses Git's automatic log entry.
         // Remove only that empty file and only while the restored ref matches.
         let cleanup = || -> Result<()> {
-            let mut transaction = repo.transaction()?;
-            transaction.lock_ref(&plan.reference)?;
+            let mut transaction = repo.transaction().map_err(raw_git_error)?;
+            transaction
+                .lock_ref(&plan.reference)
+                .map_err(raw_git_error)?;
             if read_target(repo, &plan.reference)?.as_ref() == Some(&plan.target)
                 && read_file(log)?.is_some_and(|bytes| bytes.is_empty())
             {

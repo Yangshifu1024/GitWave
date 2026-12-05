@@ -1,6 +1,7 @@
+use gitwave_git::git2_adapter::raw_git_error;
 use std::{fs, io::Write, path::Path};
 
-use git2::{ObjectType, Oid, Repository};
+use gitwave_git::backend::{ObjectType, Oid, Repository};
 use same_file::Handle;
 use tempfile::NamedTempFile;
 
@@ -91,7 +92,7 @@ impl PausePublication {
         Ok(Self {
             staged: Some(stage_file(repo, bytes)?),
             installed: None,
-            content: Oid::hash_object(ObjectType::Blob, bytes)?,
+            content: Oid::hash_object(ObjectType::Blob, bytes).map_err(raw_git_error)?,
             previous,
             clear_after_commit,
             _lock: lock,
@@ -120,7 +121,9 @@ impl PausePublication {
         let path = pause_path(repo);
         require_git_file(repo.path(), &path)?;
         let identity = Handle::from_path(&path).map_err(write_error)?;
-        if identity != *expected || Oid::hash_file(ObjectType::Blob, &path)? != self.content {
+        if identity != *expected
+            || Oid::hash_file(ObjectType::Blob, &path).map_err(raw_git_error)? != self.content
+        {
             return Err(changed());
         }
         Ok(())

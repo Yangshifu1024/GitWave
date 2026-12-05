@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use git2::Repository;
+use gitwave_git::backend::Repository;
 
 use super::{filesystem_error, require_git_file, GitFileLock, Result};
 

@@ -1,9 +1,11 @@
 use std::sync::Arc;
 
 use gitwave_core::{
+    application::desktop_services::{
+        PullRequestTarget as Target, create_pull_request, pull_request_target,
+    },
     application::{AppContext, use_cases::ai_preview::AiTask},
     domain::workspace::RepoRef,
-    infrastructure::github_pr::{self, Target},
 };
 use nsh_core::{element::set_clipboard, prelude::*, t};
 
@@ -155,7 +157,7 @@ impl PrDescription {
         self.error.set(None);
         self.busy.set(true);
         crate::ui::spawn_for(self.owner, async move {
-            let result = blocking(move || github_pr::target(&context.open_repo(&path)?)).await;
+            let result = blocking(move || pull_request_target(&context, &path)).await;
             if !self.current(request, &repo) {
                 return;
             }
@@ -204,13 +206,7 @@ impl PrDescription {
         self.busy.set(true);
         crate::ui::spawn_for(self.owner, async move {
             let result = blocking(move || {
-                github_pr::create(
-                    &context.open_repo(&path)?,
-                    &reviewed,
-                    base.trim(),
-                    title.trim(),
-                    &body,
-                )
+                create_pull_request(&context, &path, &reviewed, base.trim(), title.trim(), &body)
             })
             .await;
             if !self.current(request, &repo) {

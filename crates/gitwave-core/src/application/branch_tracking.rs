@@ -1,7 +1,10 @@
 //! Prepare and apply upstream changes for a single repository and local branch.
+use gitwave_git::git2_adapter::raw_git_error;
 use std::{collections::HashMap, fs, io};
 
-use git2::{BranchType, Config, ConfigLevel, Direction, ErrorCode, Oid, Repository};
+use gitwave_git::backend::{
+    BranchType, Config, ConfigLevel, Direction, ErrorCode, Oid, Repository,
+};
 
 use super::{
     branch_config::{filesystem_error, lock_file},
@@ -69,9 +72,16 @@ pub fn prepare_tracking(
 ) -> Result<TrackingPlan> {
     let path = selected_repo_path(ctx, workspace, repo_id)?;
     let repo = ctx.open_repo(&path)?;
-    let local = repo.find_branch(name, BranchType::Local)?;
-    let tip = local.get().resolve()?.target().ok_or_else(changed)?;
-    let original = tracking_entries(&repo.config()?, &tracking_keys(name))?;
+    let local = repo
+        .find_branch(name, BranchType::Local)
+        .map_err(raw_git_error)?;
+    let tip = local
+        .get()
+        .resolve()
+        .map_err(raw_git_error)?
+        .target()
+        .ok_or_else(changed)?;
+    let original = tracking_entries(&repo.config().map_err(raw_git_error)?, &tracking_keys(name))?;
     let upstream = local.upstream().ok();
     let current = upstream
         .as_ref()
@@ -80,9 +90,15 @@ pub fn prepare_tracking(
         .as_ref()
         .and_then(|branch| branch.get().name().ok().map(str::to_owned));
     let mut remotes = Vec::new();
-    for remote in repo.branches(Some(BranchType::Remote))? {
-        let (branch, _) = remote?;
-        if let Some(name) = utf8_branch_name(&branch)?.filter(|name| !is_remote_head(name)) {
+    for remote in repo
+        .branches(Some(BranchType::Remote))
+        .map_err(raw_git_error)?
+    {
+        let (branch, _) = remote.map_err(raw_git_error)?;
+        if let Some(name) = utf8_branch_name(&branch)
+            .map_err(raw_git_error)?
+            .filter(|name| !is_remote_head(name))
+        {
             remotes.push(RemoteBranch {
                 name: name.to_owned(),
                 mapping: upstream_config(&repo, &format!("refs/remotes/{name}")).ok(),
@@ -130,17 +146,17 @@ fn update_tracking(
     }
     let repo = ctx.open_repo(&plan.path)?;
     let local_ref = format!("refs/heads/{}", plan.name);
-    let mut locked_refs = repo.transaction()?;
+    let mut locked_refs = repo.transaction().map_err(raw_git_error)?;
     // The effective configuration can depend on HEAD through includeIf.
-    locked_refs.lock_ref("HEAD")?;
-    locked_refs.lock_ref(&local_ref)?;
+    locked_refs.lock_ref("HEAD").map_err(raw_git_error)?;
+    locked_refs.lock_ref(&local_ref).map_err(raw_git_error)?;
     if repo.refname_to_id(&local_ref).ok() != Some(plan.tip) {
         return Err(changed());
     }
 
     let mut locks = HashMap::new();
     let target = lock_file(repo.commondir(), "config", &mut locks)?;
-    let config = repo.config()?;
+    let config = repo.config().map_err(raw_git_error)?;
     let worktree_alias = config.open_level(ConfigLevel::Worktree).is_ok()
         && lock_file(repo.path(), "config.worktree", &mut locks)? == target;
     let keys = tracking_keys(&plan.name);
@@ -160,9 +176,11 @@ fn update_tracking(
         TrackingUpdate::Keep => {
             let expected = plan.current_ref.as_deref().ok_or_else(changed)?;
             if expected != local_ref {
-                locked_refs.lock_ref(expected)?;
+                locked_refs.lock_ref(expected).map_err(raw_git_error)?;
             }
-            let branch = repo.find_branch(&plan.name, BranchType::Local)?;
+            let branch = repo
+                .find_branch(&plan.name, BranchType::Local)
+                .map_err(raw_git_error)?;
             if branch
                 .upstream()
                 .ok()
@@ -181,7 +199,7 @@ fn update_tracking(
                 .find(|branch| branch.name == name)
                 .ok_or_else(changed)?;
             let remote_ref = format!("refs/remotes/{name}");
-            locked_refs.lock_ref(&remote_ref)?;
+            locked_refs.lock_ref(&remote_ref).map_err(raw_git_error)?;
             if repo.find_reference(&remote_ref).is_err() {
                 return Err(changed());
             }
@@ -226,14 +244,14 @@ fn update_tracking(
     }
     // Edit the private copy so a failed second key never publishes half of
     // the tracking relationship. The original config and ref locks stay held.
-    let mut updated = Config::open(&temp)?;
+    let mut updated = Config::open(&temp).map_err(raw_git_error)?;
     for (key, value) in keys.iter().zip(values) {
         if let Some(value) = value {
-            updated.set_str(key, &value)?;
+            updated.set_str(key, &value).map_err(raw_git_error)?;
         } else if let Err(error) = updated.remove(key)
             && error.code() != ErrorCode::NotFound
         {
-            return Err(error.into());
+            return Err(raw_git_error(error));
         }
     }
     drop(updated);
@@ -253,9 +271,9 @@ fn tracking_keys(name: &str) -> [String; 2] {
 
 fn tracking_entries(config: &Config, keys: &[String; 2]) -> Result<[Vec<TrackingEntry>; 2]> {
     let mut tracking = [Vec::new(), Vec::new()];
-    let mut entries = config.entries(None)?;
+    let mut entries = config.entries(None).map_err(raw_git_error)?;
     while let Some(entry) = entries.next() {
-        let entry = entry?;
+        let entry = entry.map_err(raw_git_error)?;
         if let Some(slot) = keys
             .iter()
             .position(|key| key.as_bytes() == entry.name_bytes())
@@ -275,14 +293,14 @@ fn tracking_entries(config: &Config, keys: &[String; 2]) -> Result<[Vec<Tracking
 }
 
 fn upstream_config(repo: &Repository, remote_ref: &str) -> Result<[String; 2]> {
-    let remote_name = repo.branch_remote_name(remote_ref)?;
+    let remote_name = repo.branch_remote_name(remote_ref).map_err(raw_git_error)?;
     let remote_name = remote_name.as_str().map_err(|_| changed())?;
-    let remote = repo.find_remote(remote_name)?;
+    let remote = repo.find_remote(remote_name).map_err(raw_git_error)?;
     let fetch = remote
         .refspecs()
         .find(|spec| spec.direction() == Direction::Fetch && spec.dst_matches(remote_ref))
         .ok_or_else(changed)?;
-    let upstream = fetch.rtransform(remote_ref)?;
+    let upstream = fetch.rtransform(remote_ref).map_err(raw_git_error)?;
     Ok([
         remote_name.to_owned(),
         upstream.as_str().map_err(|_| changed())?.to_owned(),

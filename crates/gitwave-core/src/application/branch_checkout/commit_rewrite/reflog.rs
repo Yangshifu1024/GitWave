@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use git2::{Oid, Signature};
+use gitwave_git::backend::{Oid, Signature};
 use same_file::Handle;
 
 use super::{filesystem_error, lock_reflog, require_git_file, GitFileLock, Result};
@@ -145,8 +145,8 @@ mod tests {
             fs::write(path, baseline).unwrap();
         }
         let signature = Signature::now("Test", "test@local").unwrap();
-        let before = Oid::hash_object(git2::ObjectType::Blob, b"before").unwrap();
-        let after = Oid::hash_object(git2::ObjectType::Blob, b"after").unwrap();
+        let before = Oid::hash_object(gitwave_git::backend::ObjectType::Blob, b"before").unwrap();
+        let after = Oid::hash_object(gitwave_git::backend::ObjectType::Blob, b"after").unwrap();
         let expected = entry(before, after, &signature, "commit: fixture");
         let head_log = ReflogAppend::lock(root.path(), head.clone()).unwrap();
         let branch_log = ReflogAppend::lock(root.path(), branch.clone()).unwrap();

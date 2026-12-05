@@ -1,7 +1,8 @@
 //! Confirm and apply a hard reset against the same branch and worktree.
+use gitwave_git::git2_adapter::raw_git_error;
 use std::{fs, io::ErrorKind};
 
-use git2::{build::CheckoutBuilder, Index, ObjectType, Oid, Repository};
+use gitwave_git::backend::{build::CheckoutBuilder, Index, ObjectType, Oid, Repository};
 
 use super::changes::Changes;
 use super::{
@@ -65,8 +66,16 @@ impl ResetPlan {
     }
 
     fn check_head(&self, repo: &Repository, expected: Oid) -> Result<()> {
-        if repo.find_reference("HEAD")?.symbolic_target_bytes() == Some(self.reference.as_bytes())
-            && repo.find_reference(&self.reference)?.target() == Some(expected)
+        if repo
+            .find_reference("HEAD")
+            .map_err(raw_git_error)?
+            .symbolic_target_bytes()
+            == Some(self.reference.as_bytes())
+            && repo
+                .find_reference(&self.reference)
+                .map_err(raw_git_error)?
+                .target()
+                == Some(expected)
         {
             Ok(())
         } else {
@@ -86,7 +95,7 @@ pub fn prepare_reset(
     let repo = ctx.open_repo(&path)?;
     let directory = CheckoutDirectory::read(&repo)?;
     let reference = format!("refs/heads/{branch}");
-    let head = repo.find_reference("HEAD")?;
+    let head = repo.find_reference("HEAD").map_err(raw_git_error)?;
     let Some(head_ref) = head.symbolic_target_bytes() else {
         return Err(AppError::protocol(
             errors::RESET_DETACHED_HEAD,
@@ -97,11 +106,14 @@ pub fn prepare_reset(
         return Err(changed());
     }
     let previous = repo
-        .find_reference(&reference)?
+        .find_reference(&reference)
+        .map_err(raw_git_error)?
         .target()
         .ok_or_else(changed)?;
     check_operation(&repo)?;
-    let target = repo.find_commit(Oid::from_str(oid)?)?;
+    let target = repo
+        .find_commit(Oid::from_str(oid).map_err(raw_git_error)?)
+        .map_err(raw_git_error)?;
     let plan = ResetPlan {
         workspace: workspace.to_owned(),
         repo_id: repo_id.to_owned(),
@@ -111,7 +123,15 @@ pub fn prepare_reset(
         reference,
         previous,
         target: target.id(),
-        changes: Changes::read_reset(&repo, &repo.find_commit(previous)?.tree()?, &target.tree()?)?,
+        changes: Changes::read_reset(
+            &repo,
+            &repo
+                .find_commit(previous)
+                .map_err(raw_git_error)?
+                .tree()
+                .map_err(raw_git_error)?,
+            &target.tree().map_err(raw_git_error)?,
+        )?,
     };
     let current = plan.open_checked(ctx)?;
     plan.check_head(&current, previous)?;
@@ -140,13 +160,13 @@ fn execute_reset(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut repo = plan.open_checked(ctx)?;
-    let refs = Repository::open(repo.path())?;
-    let mut head = refs.transaction()?;
-    head.lock_ref("HEAD")?;
-    let mut branch = refs.transaction()?;
-    branch.lock_ref(&plan.reference)?;
+    let refs = Repository::open(repo.path()).map_err(raw_git_error)?;
+    let mut head = refs.transaction().map_err(raw_git_error)?;
+    head.lock_ref("HEAD").map_err(raw_git_error)?;
+    let mut branch = refs.transaction().map_err(raw_git_error)?;
+    branch.lock_ref(&plan.reference).map_err(raw_git_error)?;
     let selected = repo.path().to_owned();
-    let main = Repository::open(repo.commondir())?;
+    let main = Repository::open(repo.commondir()).map_err(raw_git_error)?;
     let mut worktrees = WorktreeGuard::for_branch_update(
         &main,
         &plan.reference,
@@ -158,16 +178,24 @@ fn execute_reset(
     worktrees.check_main()?;
     worktrees.check_linked()?;
 
-    let mut index = repo.index()?;
+    let mut index = repo.index().map_err(raw_git_error)?;
     let index_path = index.path().ok_or_else(changed)?.to_owned();
     let mut index_lock = GitFileLock::acquire(&index_path).map_err(filesystem_error)?;
-    index.read(true)?;
+    index.read(true).map_err(raw_git_error)?;
     plan.open_checked(ctx)?;
     plan.check_head(&refs, plan.previous)?;
     check_operation(&repo)?;
     {
-        let source = repo.find_commit(plan.previous)?.tree()?;
-        let target = repo.find_commit(plan.target)?.tree()?;
+        let source = repo
+            .find_commit(plan.previous)
+            .map_err(raw_git_error)?
+            .tree()
+            .map_err(raw_git_error)?;
+        let target = repo
+            .find_commit(plan.target)
+            .map_err(raw_git_error)?
+            .tree()
+            .map_err(raw_git_error)?;
         check_changes(&repo, plan, &source, &target)?;
     }
 
@@ -175,7 +203,9 @@ fn execute_reset(
     let _branch_log = lock_reflog(&repo.commondir().join("logs").join(&plan.reference))?;
     let signature = commit_signature(&repo)?;
     let message = format!("reset: moving to {}", plan.target);
-    branch.set_target(&plan.reference, plan.target, Some(&signature), &message)?;
+    branch
+        .set_target(&plan.reference, plan.target, Some(&signature), &message)
+        .map_err(raw_git_error)?;
 
     let temp = tempfile::tempdir_in(repo.path()).map_err(filesystem_error)?;
     let original_index = temp.path().join("original-index");
@@ -187,7 +217,8 @@ fn execute_reset(
         Err(error) if error.kind() == ErrorKind::NotFound => {}
         Err(error) => return Err(filesystem_error(error)),
     }
-    repo.set_index(&mut Index::open(&private_index)?)?;
+    repo.set_index(&mut Index::open(&private_index).map_err(raw_git_error)?)
+        .map_err(raw_git_error)?;
 
     plan.open_checked(ctx)?;
     let backup = if plan.changes.is_empty() {
@@ -209,18 +240,27 @@ fn execute_reset(
         Some(lock)
     };
 
-    let source = repo.find_commit(plan.previous)?.tree()?;
-    let target = repo.find_commit(plan.target)?.tree()?;
+    let source = repo
+        .find_commit(plan.previous)
+        .map_err(raw_git_error)?
+        .tree()
+        .map_err(raw_git_error)?;
+    let target = repo
+        .find_commit(plan.target)
+        .map_err(raw_git_error)?
+        .tree()
+        .map_err(raw_git_error)?;
     check_changes(&repo, plan, &source, &target)?;
     worktrees.check_linked()?;
     plan.check_directory(&repo)?;
     let write_tree = (|| -> Result<()> {
         let mut options = CheckoutBuilder::new();
         options.force().overwrite_ignored(false);
-        repo.checkout_tree(target.as_object(), Some(&mut options))?;
-        let mut index = repo.index()?;
-        index.read_tree(&target)?;
-        index.write()?;
+        repo.checkout_tree(target.as_object(), Some(&mut options))
+            .map_err(raw_git_error)?;
+        let mut index = repo.index().map_err(raw_git_error)?;
+        index.read_tree(&target).map_err(raw_git_error)?;
+        index.write().map_err(raw_git_error)?;
         plan.check_directory(&repo)?;
         index_lock
             .publish(&private_index, &index_path)
@@ -236,7 +276,7 @@ fn execute_reset(
 
     plan.check_directory(&repo)?;
     let publication = match worktrees.check_linked() {
-        Ok(()) => branch.commit().map_err(AppError::from),
+        Ok(()) => branch.commit().map_err(raw_git_error),
         Err(error) => {
             drop(branch);
             Err(error)
@@ -245,12 +285,12 @@ fn execute_reset(
     if let Err(error) = publication {
         let recovery = (|| -> Result<()> {
             plan.check_directory(&repo)?;
-            let mut unchanged = refs.transaction()?;
-            unchanged.lock_ref(&plan.reference)?;
+            let mut unchanged = refs.transaction().map_err(raw_git_error)?;
+            unchanged.lock_ref(&plan.reference).map_err(raw_git_error)?;
             plan.check_head(&refs, plan.previous)?;
             let mut index_lock = GitFileLock::acquire(&index_path).map_err(filesystem_error)?;
-            if Oid::hash_file(ObjectType::Blob, &index_path)?
-                != Oid::hash_file(ObjectType::Blob, &private_index)?
+            if Oid::hash_file(ObjectType::Blob, &index_path).map_err(raw_git_error)?
+                != Oid::hash_file(ObjectType::Blob, &private_index).map_err(raw_git_error)?
             {
                 return Err(changed());
             }
@@ -264,11 +304,16 @@ fn execute_reset(
     if let Some(backup) = backup {
         let settle = (|| -> Result<()> {
             plan.check_directory(&repo)?;
-            let mut unchanged = refs.transaction()?;
-            unchanged.lock_ref(&plan.reference)?;
+            let mut unchanged = refs.transaction().map_err(raw_git_error)?;
+            unchanged.lock_ref(&plan.reference).map_err(raw_git_error)?;
             plan.check_head(&refs, plan.target)?;
-            repo.set_index(&mut Index::open(&index_path)?)?;
-            let target = repo.find_commit(plan.target)?.tree()?;
+            repo.set_index(&mut Index::open(&index_path).map_err(raw_git_error)?)
+                .map_err(raw_git_error)?;
+            let target = repo
+                .find_commit(plan.target)
+                .map_err(raw_git_error)?
+                .tree()
+                .map_err(raw_git_error)?;
             if !Changes::read_reset(&repo, &target, &target)?.is_empty() {
                 return Err(changed());
             }
@@ -285,8 +330,8 @@ fn execute_reset(
 fn check_changes(
     repo: &Repository,
     plan: &ResetPlan,
-    source: &git2::Tree<'_>,
-    target: &git2::Tree<'_>,
+    source: &gitwave_git::backend::Tree<'_>,
+    target: &gitwave_git::backend::Tree<'_>,
 ) -> Result<()> {
     if Changes::read_reset(repo, source, target)? != plan.changes {
         return Err(changed());

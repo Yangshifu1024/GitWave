@@ -5,12 +5,12 @@
 pub mod ai;
 pub mod desktop_runtime;
 pub mod external_tools;
-pub mod git;
 pub mod history_time;
-pub mod observability;
-pub mod persistence;
-pub mod process;
-pub mod proxy;
+#[cfg(test)]
+mod observability;
 pub mod ssh;
 
 pub mod github_pr;
+
+pub use gitwave_git::{self as git, process, proxy};
+pub use gitwave_storage as persistence;

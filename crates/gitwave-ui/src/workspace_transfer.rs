@@ -1,19 +1,17 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gitwave_core::application::{
-    AppContext,
-    use_cases::{import_workspace_with_repos, workspace_export_json},
+use gitwave_core::application::desktop_services::{
+    WorkspaceExport, prepare_workspace_export, publish_workspace_export,
+    workspace_transfer_filename,
 };
+use gitwave_core::application::{AppContext, use_cases::import_workspace_with_repos};
 use gitwave_core::domain::workspace::Workspace;
-use gitwave_core::infrastructure::persistence::desktop_files::{
-    WorkspaceExport, workspace_transfer_filename,
-};
 use nsh_core::element::{pick_paths, pick_save_path};
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
 
-use crate::{catalog, chrome, ui};
+use crate::{chrome, ui};
 
 #[derive(Clone)]
 enum Request {
@@ -62,6 +60,7 @@ pub(crate) struct Transfer {
     path: Signal<String>,
     error: Signal<Option<SharedString>>,
     replacing: Signal<Option<Arc<WorkspaceExport>>>,
+    protected_paths: fn() -> Vec<PathBuf>,
 }
 
 impl Transfer {
@@ -69,6 +68,7 @@ impl Transfer {
         catalog: Signal<Option<AppContext>>,
         busy: Signal<bool>,
         notice: Signal<SharedString>,
+        protected_paths: fn() -> Vec<PathBuf>,
     ) -> Self {
         Self {
             owner: Owner::current(),
@@ -80,6 +80,7 @@ impl Transfer {
             path: signal(String::new()),
             error: signal(None),
             replacing: signal_with(None, SignalEquals::Never),
+            protected_paths,
         }
     }
 
@@ -299,7 +300,11 @@ impl Transfer {
                     }
                 }
                 Request::Export { id, .. } => {
-                    let result = blocking(move || prepare_export(&path).map(Arc::new)).await;
+                    let result = blocking(move || {
+                        let protected = (self.protected_paths)();
+                        prepare_workspace_export(Path::new(&path), &protected).map(Arc::new)
+                    })
+                    .await;
                     match result {
                         Ok(Ok(destination)) if destination.replaces_file() => {
                             self.replacing.set(Some(destination));
@@ -335,14 +340,7 @@ impl Transfer {
 
     async fn publish(self, context: AppContext, id: String, destination: Arc<WorkspaceExport>) {
         let path = destination.destination().display().to_string();
-        let result = blocking(move || {
-            let payload =
-                workspace_export_json(&context, &id).map_err(|error| error.to_string())?;
-            destination
-                .publish(&payload)
-                .map_err(|error| error.to_string())
-        })
-        .await;
+        let result = blocking(move || publish_workspace_export(&context, &id, &destination)).await;
         match result {
             Ok(Ok(())) => {
                 self.busy.set(false);
@@ -359,9 +357,4 @@ impl Transfer {
         self.busy.set(false);
         self.error.set(Some(error.into()));
     }
-}
-
-fn prepare_export(path: &str) -> Result<WorkspaceExport, String> {
-    let protected = catalog::workspace_export_files();
-    WorkspaceExport::prepare(Path::new(path), &protected).map_err(|error| error.to_string())
 }

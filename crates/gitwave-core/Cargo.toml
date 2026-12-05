@@ -10,66 +10,31 @@ publish = false
 workspace = true
 
 [dependencies]
-anyhow = "1"
 chrono = "0.4"
 gitwave-domain = { path = "../gitwave-domain" }
-image.workspace = true
-resvg.workspace = true
+gitwave-git = { path = "../gitwave-git" }
+gitwave-storage = { path = "../gitwave-storage" }
 serde.workspace = true
 serde_json = "1"
 regex = "1"
 tokio.workspace = true
 tracing.workspace = true
-tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
-tracing-appender = "0.2"
-thiserror = "2"
 tempfile = "3"
 same-file = "1.0"
-cap-std = "4"
-percent-encoding = "2"
 open = { version = "5.4", features = ["shellexecute-on-windows"] }
 
-# Sprint 2 step 6: persistence + git backend
 dirs.workspace = true
-rusqlite.workspace = true
-# `ssh` compiles the libssh2 transport into vendored libgit2 — without it
-# SSH remotes fail on every platform. libssh2 speaks to ssh-agent via
-# SSH_AUTH_SOCK on unix and the OpenSSH Agent named pipe on Windows, so
-# `Cred::ssh_key_from_agent` works on both once the feature is on.
-# `https` compiles a TLS transport into vendored libgit2 (Secure Transport
-# on macOS, OpenSSL elsewhere) — without it every HTTPS fetch fails with
-# "there is no TLS stream available; class=Ssl (16)". The workspace enables
-# both features explicitly because the default feature set is empty.
-# `vendored-openssl` static-links OpenSSL: libssh2-sys pulls openssl-sys,
-# which on macOS otherwise links Homebrew's libssl and the app crashes on
-# launch (missing dylib / Team-ID mismatch under library validation).
-git2.workspace = true
-# Ensure git2 links the patched transport used for staged Clone.
-libgit2-sys = { path = "../../vendor/libgit2-sys", features = ["vendored"] }
-# No compiled-in backend here — each OS enables only its native store via
-# the `[target.*.dependencies]` sections below (keeps e.g. D-Bus off
-# macOS/Windows). Pattern mirrors `reqwest`'s `default-features = false`.
+# Native keyring backends are enabled by gitwave-git for both Git and AI credentials.
 keyring = { version = "3", default-features = false }
 # `system-proxy` lets reqwest read the OS proxy (Windows registry / macOS
 # SystemConfiguration) when the app has no explicit proxy overrides.
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls", "system-proxy"] }
 
-[target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.101", features = ["Win32_Storage_FileSystem"] }
-# Read system proxy settings from the Windows registry.
-windows-registry = "0.101"
-# Native credential store (Credential Manager) for this target only.
-keyring = { version = "3", default-features = false, features = ["windows-native"] }
-
-[target.'cfg(target_os = "macos")'.dependencies]
-# System proxy probe (F013), same crate + API hyper-util uses for reqwest.
-system-configuration = "0.8"
-# Native credential store (Keychain) for this target only.
-keyring = { version = "3", default-features = false, features = ["apple-native"] }
-
-[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
-# Secret Service (D-Bus) credential store for Linux/BSD only.
-keyring = { version = "3", default-features = false, features = ["sync-secret-service"] }
-
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs"] }
+
+[dev-dependencies]
+gitwave-git = { path = "../gitwave-git", features = ["test-support"] }
+rusqlite.workspace = true
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+tracing-appender = "0.2"

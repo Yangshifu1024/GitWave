@@ -1,9 +1,9 @@
 use std::fmt::Write;
 
+use gitwave_core::application::desktop_services::{DiffPreview, history_time_label};
 use gitwave_core::domain::diff::{DiffLineKind, FileDiff};
 use gitwave_core::domain::history::{CommitRefKind, CommitSummary, FileSummary};
 use gitwave_core::domain::history_graph::RowArt;
-use gitwave_core::infrastructure::{git::diff_preview::DiffPreview, history_time};
 use nsh_base::{DiffInline, DiffLayout, DiffViewElement, TreeItem, diff_view};
 use nsh_core::prelude::*;
 
@@ -334,7 +334,7 @@ pub(crate) fn commit_columns(
         text(move || {
             commit.with(|commit| {
                 commit.as_ref().map_or_else(String::new, |commit| {
-                    history_time::label(
+                    history_time_label(
                         commit.time,
                         chrono::Local::now().timestamp(),
                         nsh_core::element::locale().language() == "zh",

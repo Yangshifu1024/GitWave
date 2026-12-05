@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use gitwave_core::{
+    application::desktop_services::{DiffPreview, DiffSummary, has_stash_conflicts},
     application::{
         AppContext, list_stashes, save_stash,
         use_cases::{DiffPreviewRequest, get_diff_preview, update_stash},
@@ -11,7 +12,6 @@ use gitwave_core::{
         stash::{StashAction, StashEntry},
         workspace::RepoRef,
     },
-    infrastructure::git::{conflict, diff::DiffSummary, diff_preview::DiffPreview, working_copy},
 };
 use nsh_base::button;
 use nsh_core::{prelude::*, t};
@@ -926,12 +926,7 @@ impl Stashes {
             }
             let dirty = {
                 let target = repo.clone();
-                let result = blocking(move || -> Result<bool> {
-                    let repo = context.open_repo(&target.path)?;
-                    Ok(!working_copy::status(&repo, &target.id)?.files.is_empty()
-                        || !conflict::list_conflicts(&repo)?.is_empty())
-                })
-                .await;
+                let result = blocking(move || has_stash_conflicts(&context, &target)).await;
                 if self.request.get_untracked() != request || !self.is_current(&repo) {
                     return;
                 }

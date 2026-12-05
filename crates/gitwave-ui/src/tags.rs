@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use gitwave_core::{
+    application::desktop_services::{TagInfo, references::head_commit},
     application::{
         AppContext,
         tag_management::{
@@ -8,7 +9,6 @@ use gitwave_core::{
         },
     },
     domain::{error::Result, workspace::RepoRef},
-    infrastructure::git::tag::TagInfo,
 };
 use nsh_base::{SelectValue, Tree, TreeApi, TreeEntry, TreeItem, menu_item, tree};
 use nsh_core::{element::component_ref, prelude::*, t};
@@ -217,13 +217,7 @@ impl Tags {
             let result = blocking(move || {
                 let commit = match commit {
                     Some(commit) => commit,
-                    None => gitwave_core::infrastructure::git::git2_adapter::open_local(
-                        std::path::Path::new(&target.path),
-                    )?
-                    .head()?
-                    .peel_to_commit()?
-                    .id()
-                    .to_string(),
+                    None => head_commit(&target)?.0,
                 };
                 prepare_tags(&context, &target.workspace_id, &target.id, &commit)
             })

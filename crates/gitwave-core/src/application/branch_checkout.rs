@@ -6,6 +6,7 @@ pub mod merge;
 pub mod rebase;
 mod reference_chain;
 pub mod reset;
+use gitwave_git::git2_adapter::raw_git_error;
 use std::{
     collections::BTreeSet,
     fs::{self, OpenOptions},
@@ -13,7 +14,7 @@ use std::{
     path::Path,
 };
 
-use git2::{
+use gitwave_git::backend::{
     build::CheckoutBuilder, BranchType, DiffOptions, ObjectType, Oid, Repository, RepositoryState,
     StashApplyOptions, Transaction, Tree,
 };
@@ -186,7 +187,7 @@ pub fn prepare_checkout_at_tip(
     name: &str,
     tip: &str,
 ) -> Result<CheckoutPreparation> {
-    let expected = Oid::from_str(tip)?;
+    let expected = Oid::from_str(tip).map_err(raw_git_error)?;
     let preparation = prepare_checkout(ctx, workspace, repo_id, kind, name)?;
     if matches!(&preparation, CheckoutPreparation::Ready(plan) if plan.state.selected_tip != expected)
     {
@@ -206,7 +207,7 @@ pub fn prepare_commit_checkout(
         ctx,
         workspace,
         repo_id,
-        CheckoutTarget::Detached(Oid::from_str(oid)?),
+        CheckoutTarget::Detached(Oid::from_str(oid).map_err(raw_git_error)?),
     )
 }
 
@@ -291,16 +292,18 @@ fn execute_checkout(
     let mut repo = plan.open_checked(ctx)?;
     // Keep the source and destination ref locks held through the separate
     // HEAD transaction. Failure to lock HEAD must precede worktree writes.
-    let refs = Repository::open(repo.path())?;
-    let mut head = refs.transaction()?;
-    let mut locked_refs = refs.transaction()?;
-    head.lock_ref("HEAD")?;
+    let refs = Repository::open(repo.path()).map_err(raw_git_error)?;
+    let mut head = refs.transaction().map_err(raw_git_error)?;
+    let mut locked_refs = refs.transaction().map_err(raw_git_error)?;
+    head.lock_ref("HEAD").map_err(raw_git_error)?;
     let local = plan.target.local_ref(plan.local_name());
     if let Some(source) = &plan.state.head_ref {
         if matches!(plan.target, CheckoutTarget::Detached(_)) {
             lock_checkout_source(&mut locked_refs, &refs, source)?;
         } else {
-            locked_refs.lock_ref(std::str::from_utf8(source).map_err(|_| checkout_changed())?)?;
+            locked_refs
+                .lock_ref(std::str::from_utf8(source).map_err(|_| checkout_changed())?)
+                .map_err(raw_git_error)?;
         }
     }
     if let CheckoutTarget::Branch {
@@ -308,16 +311,18 @@ fn execute_checkout(
         name,
     } = &plan.target
     {
-        locked_refs.lock_ref(&format!("refs/remotes/{name}"))?;
+        locked_refs
+            .lock_ref(&format!("refs/remotes/{name}"))
+            .map_err(raw_git_error)?;
     }
     if let Some(local) = local.as_deref().filter(|_| plan.state.local_tip.is_some()) {
-        locked_refs.lock_ref(local)?;
+        locked_refs.lock_ref(local).map_err(raw_git_error)?;
     }
-    let mut index = repo.index()?;
+    let mut index = repo.index().map_err(raw_git_error)?;
     let index_path = index.path().ok_or_else(checkout_changed)?.to_owned();
     let mut index_lock =
         worktree_guard::GitFileLock::acquire(&index_path).map_err(filesystem_error)?;
-    index.read(true)?;
+    index.read(true).map_err(raw_git_error)?;
     plan.open_checked(ctx)?;
     match probe(&repo, &plan.repo_id, &plan.target)? {
         Probe::Ready(current) if current == *plan.state => {}
@@ -346,7 +351,8 @@ fn execute_checkout(
             from.as_deref().unwrap_or("(unborn)"),
             plan.local_name(),
         );
-        head.set_symbolic_target("HEAD", local, Some(&signature), &message)?;
+        head.set_symbolic_target("HEAD", local, Some(&signature), &message)
+            .map_err(raw_git_error)?;
     } else {
         let from = if let Some(source) = &plan.state.head_ref {
             let name = std::str::from_utf8(source).map_err(|_| checkout_changed())?;
@@ -359,7 +365,8 @@ fn execute_checkout(
             plan.state.head.ok_or_else(checkout_changed)?.to_string()
         };
         let message = format!("checkout: moving from {from} to {target}");
-        head.set_target("HEAD", target, Some(&signature), &message)?;
+        head.set_target("HEAD", target, Some(&signature), &message)
+            .map_err(raw_git_error)?;
     }
     let created = local.is_some() && plan.state.local_tip.is_none();
     if created {
@@ -383,11 +390,16 @@ fn execute_checkout(
         Err(error) if error.kind() == ErrorKind::NotFound => {}
         Err(error) => return Err(filesystem_error(error)),
     }
-    repo.set_index(&mut git2::Index::open(&path)?)?;
+    repo.set_index(&mut gitwave_git::backend::Index::open(&path).map_err(raw_git_error)?)
+        .map_err(raw_git_error)?;
     let backup_entry = match action {
         Some((_, stash_message)) => {
             let source = source_tree(&repo, plan.state.head)?;
-            let destination = repo.find_commit(target)?.tree()?;
+            let destination = repo
+                .find_commit(target)
+                .map_err(raw_git_error)?
+                .tree()
+                .map_err(raw_git_error)?;
             let changes = plan.changes.as_ref().ok_or_else(checkout_changed)?;
             changes.guard_paths(&repo, &source, &destination)?;
             drop((source, destination));
@@ -404,7 +416,7 @@ fn execute_checkout(
         }
         None => None,
     };
-    let commit = repo.find_commit(target)?;
+    let commit = repo.find_commit(target).map_err(raw_git_error)?;
     if let (Some(local), CheckoutTarget::Branch { name, .. }) =
         (local.as_deref().filter(|_| created), &plan.target)
     {
@@ -412,18 +424,19 @@ fn execute_checkout(
             plan.open_checked(ctx)?;
         }
         plan.check_directory(&repo)?;
-        repo.branch(plan.local_name(), &commit, false)?;
-        locked_refs.lock_ref(local)?;
-        if repo.refname_to_id(local)? != target {
+        repo.branch(plan.local_name(), &commit, false)
+            .map_err(raw_git_error)?;
+        locked_refs.lock_ref(local).map_err(raw_git_error)?;
+        if repo.refname_to_id(local).map_err(raw_git_error)? != target {
             return Err(checkout_changed());
         }
         if let Err(error) = branch::set_branch_upstream(&repo, plan.local_name(), Some(name)) {
-            locked_refs.remove(local)?;
-            locked_refs.commit()?;
+            locked_refs.remove(local).map_err(raw_git_error)?;
+            locked_refs.commit().map_err(raw_git_error)?;
             return Err(error);
         }
     }
-    let destination_tree = commit.tree()?;
+    let destination_tree = commit.tree().map_err(raw_git_error)?;
     let source_tree = source_tree(&repo, plan.state.head)?;
     let mut options = CheckoutBuilder::new();
     options.overwrite_ignored(false);
@@ -446,15 +459,15 @@ fn execute_checkout(
         let recovery = plan
             .check_directory(&repo)
             .and_then(|_| undo_clean_checkout(&repo, &source_tree, &destination_tree));
-        return Err(checkout_error(error.into(), recovery));
+        return Err(checkout_error(raw_git_error(error), recovery));
     }
     if action.is_some() {
         // libgit2 can leave staged additions for files already absent from
         // the worktree. The published index must describe the target tree.
-        let mut index = repo.index()?;
-        if index.write_tree()? != destination_tree.id() {
-            index.read_tree(&destination_tree)?;
-            index.write()?;
+        let mut index = repo.index().map_err(raw_git_error)?;
+        if index.write_tree().map_err(raw_git_error)? != destination_tree.id() {
+            index.read_tree(&destination_tree).map_err(raw_git_error)?;
+            index.write().map_err(raw_git_error)?;
         }
     }
     plan.check_directory(&repo)?;
@@ -470,9 +483,9 @@ fn execute_checkout(
         // have staged changes since index publication. Do not undo either.
         let recovery = (|| -> Result<()> {
             plan.check_directory(&repo)?;
-            let mut head = refs.transaction()?;
-            head.lock_ref("HEAD")?;
-            let current = repo.find_reference("HEAD")?;
+            let mut head = refs.transaction().map_err(raw_git_error)?;
+            head.lock_ref("HEAD").map_err(raw_git_error)?;
+            let current = repo.find_reference("HEAD").map_err(raw_git_error)?;
             if current.symbolic_target_bytes() != plan.state.head_ref.as_deref()
                 || current.resolve().ok().and_then(|head| head.target()) != plan.state.head
             {
@@ -480,15 +493,15 @@ fn execute_checkout(
             }
             let mut index_lock =
                 worktree_guard::GitFileLock::acquire(&index_path).map_err(filesystem_error)?;
-            if Oid::hash_file(ObjectType::Blob, &index_path)?
-                != Oid::hash_file(ObjectType::Blob, &path)?
+            if Oid::hash_file(ObjectType::Blob, &index_path).map_err(raw_git_error)?
+                != Oid::hash_file(ObjectType::Blob, &path).map_err(raw_git_error)?
             {
                 return Err(checkout_changed());
             }
             let worktree = undo_clean_checkout(&repo, &source_tree, &destination_tree);
             worktree.and(restore_index(&mut index_lock, &backup, &index_path))
         })();
-        return Err(checkout_error(error.into(), recovery));
+        return Err(checkout_error(raw_git_error(error), recovery));
     }
     drop((head_log, commit, source_tree, destination_tree));
     let stash = match (action, backup_entry) {
@@ -532,14 +545,16 @@ fn lock_checkout_source(
     // while it defines the source tree and the reflog's starting state.
     for _ in 0..16 {
         let name = std::str::from_utf8(&source).map_err(|_| checkout_changed())?;
-        transaction.lock_ref(name)?;
+        transaction.lock_ref(name).map_err(raw_git_error)?;
         match repo.find_reference(name) {
             Ok(reference) => match reference.symbolic_target_bytes() {
                 Some(next) => source = next.to_vec(),
                 None => return Ok(()),
             },
-            Err(error) if error.code() == git2::ErrorCode::NotFound => return Ok(()),
-            Err(error) => return Err(error.into()),
+            Err(error) if error.code() == gitwave_git::backend::ErrorCode::NotFound => {
+                return Ok(())
+            }
+            Err(error) => return Err(raw_git_error(error)),
         }
     }
     Err(checkout_changed())
@@ -554,14 +569,19 @@ fn settle_stash(
     backup: stash::LockedStash<'_>,
     choice: CheckoutChoice,
 ) -> Result<()> {
-    let mut head = refs.transaction()?;
-    head.lock_ref("HEAD")?;
-    if repo.find_reference("HEAD")?.symbolic_target_bytes() != local.map(str::as_bytes)
-        || repo.refname_to_id("HEAD")? != target
+    let mut head = refs.transaction().map_err(raw_git_error)?;
+    head.lock_ref("HEAD").map_err(raw_git_error)?;
+    if repo
+        .find_reference("HEAD")
+        .map_err(raw_git_error)?
+        .symbolic_target_bytes()
+        != local.map(str::as_bytes)
+        || repo.refname_to_id("HEAD").map_err(raw_git_error)? != target
     {
         return Err(checkout_changed());
     }
-    repo.set_index(&mut git2::Index::open(index)?)?;
+    repo.set_index(&mut gitwave_git::backend::Index::open(index).map_err(raw_git_error)?)
+        .map_err(raw_git_error)?;
     match choice {
         CheckoutChoice::Discard => {
             worktree_guard::ensure_clean(repo)?;
@@ -579,8 +599,19 @@ fn settle_stash(
 
 fn source_tree(repo: &Repository, head: Option<Oid>) -> Result<Tree<'_>> {
     match head {
-        Some(head) => Ok(repo.find_commit(head)?.tree()?),
-        None => Ok(repo.find_tree(repo.treebuilder(None)?.write()?)?),
+        Some(head) => Ok(repo
+            .find_commit(head)
+            .map_err(raw_git_error)?
+            .tree()
+            .map_err(raw_git_error)?),
+        None => Ok(repo
+            .find_tree(
+                repo.treebuilder(None)
+                    .map_err(raw_git_error)?
+                    .write()
+                    .map_err(raw_git_error)?,
+            )
+            .map_err(raw_git_error)?),
     }
 }
 
@@ -595,14 +626,17 @@ fn undo_checkout_paths(
     literal_bytes: bool,
     mut includes: impl FnMut(&Path) -> bool,
 ) -> Result<()> {
-    let changes = repo.diff_tree_to_tree(Some(source), Some(destination), None)?;
+    let changes = repo
+        .diff_tree_to_tree(Some(source), Some(destination), None)
+        .map_err(raw_git_error)?;
     let mut options = DiffOptions::new();
     options
         .include_untracked(true)
         .recurse_untracked_dirs(true)
         .include_ignored(true);
-    let different_from_destination =
-        repo.diff_tree_to_workdir(Some(destination), Some(&mut options))?;
+    let different_from_destination = repo
+        .diff_tree_to_workdir(Some(destination), Some(&mut options))
+        .map_err(raw_git_error)?;
     let mut protected = BTreeSet::new();
     let mut protected_parents = BTreeSet::new();
     for delta in different_from_destination.deltas() {
@@ -644,7 +678,8 @@ fn undo_checkout_paths(
         }
     }
     if any {
-        repo.checkout_tree(source.as_object(), Some(&mut recover))?;
+        repo.checkout_tree(source.as_object(), Some(&mut recover))
+            .map_err(raw_git_error)?;
     }
     Ok(())
 }
@@ -743,7 +778,8 @@ fn probe(repo: &Repository, repo_id: &str, target: &CheckoutTarget) -> Result<Pr
         CheckoutTarget::Detached(oid) => oid.to_string()[..7].to_owned(),
     };
     let head_ref = repo
-        .find_reference("HEAD")?
+        .find_reference("HEAD")
+        .map_err(raw_git_error)?
         .symbolic_target_bytes()
         .map(<[u8]>::to_vec);
     let local_ref = target.local_ref(&local_name);
@@ -771,17 +807,19 @@ fn probe(repo: &Repository, repo_id: &str, target: &CheckoutTarget) -> Result<Pr
                 } else {
                     BranchType::Local
                 },
-            )?
+            )
+            .map_err(raw_git_error)?
             .get()
-            .peel_to_commit()?
+            .peel_to_commit()
+            .map_err(raw_git_error)?
             .id(),
-        CheckoutTarget::Detached(oid) => repo.find_commit(*oid)?.id(),
+        CheckoutTarget::Detached(oid) => repo.find_commit(*oid).map_err(raw_git_error)?.id(),
     };
     let local_tip = match local_ref {
         Some(reference) => match repo.refname_to_id(&reference) {
             Ok(oid) => Some(oid),
-            Err(error) if error.code() == git2::ErrorCode::NotFound => None,
-            Err(error) => return Err(error.into()),
+            Err(error) if error.code() == gitwave_git::backend::ErrorCode::NotFound => None,
+            Err(error) => return Err(raw_git_error(error)),
         },
         None => None,
     };
@@ -789,7 +827,7 @@ fn probe(repo: &Repository, repo_id: &str, target: &CheckoutTarget) -> Result<Pr
     let head = if copy.sha.is_empty() {
         None
     } else {
-        Some(Oid::from_str(&copy.sha)?)
+        Some(Oid::from_str(&copy.sha).map_err(raw_git_error)?)
     };
     if matches!(target, CheckoutTarget::Detached(_)) && head.is_none() && !copy.files.is_empty() {
         return Err(dirty_checkout());
@@ -833,7 +871,7 @@ fn checkout_block_with_pause(
         return Ok(Some(CheckoutBlock::Worktree(occupant)));
     }
 
-    if repo.index()?.has_conflicts() {
+    if repo.index().map_err(raw_git_error)?.has_conflicts() {
         return Ok(Some(CheckoutBlock::Unmerged));
     }
     Ok(None)
@@ -841,15 +879,19 @@ fn checkout_block_with_pause(
 
 fn occupied_worktree(repo: &Repository, local_ref: &str) -> Result<Option<String>> {
     if repo.is_worktree() {
-        let main = Repository::open(repo.commondir())?;
+        let main = Repository::open(repo.commondir()).map_err(raw_git_error)?;
         if !main.is_bare()
-            && main.find_reference("HEAD")?.symbolic_target_bytes() == Some(local_ref.as_bytes())
+            && main
+                .find_reference("HEAD")
+                .map_err(raw_git_error)?
+                .symbolic_target_bytes()
+                == Some(local_ref.as_bytes())
         {
             return Ok(Some("(main)".into()));
         }
     }
     let linked = repo.commondir().join("worktrees");
-    for name in repo.worktrees()?.iter().flatten() {
+    for name in repo.worktrees().map_err(raw_git_error)?.iter().flatten() {
         // The registered HEAD remains available when a linked worktree lives
         // on an unmounted volume or its directory was temporarily moved.
         let head = match fs::read(linked.join(name).join("HEAD")) {

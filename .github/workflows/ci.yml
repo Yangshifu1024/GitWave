@@ -80,7 +80,7 @@ jobs:
         id: libgit2_transport
         shell: bash
         run: |
-          cargo tree --locked -e features -p gitwave-core > git-features.txt
+          cargo tree --locked -e features -p gitwave-git > git-features.txt
           grep -Fq 'git2 feature "https"' git-features.txt
           grep -Fq 'git2 feature "ssh"' git-features.txt
           case "$RUNNER_OS" in

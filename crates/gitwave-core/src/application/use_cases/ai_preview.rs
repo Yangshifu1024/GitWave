@@ -1,6 +1,22 @@
 //! Local prompt preparation and single-use preview handles.
-use super::*;
+
+use super::ai_prompts::{
+    parse_palette_intent, pr_description, prepare_commit, prepare_commit_message, prepare_conflict,
+    prepare_health, prepare_palette, prepare_pr, prepare_reflog, PaletteIntent,
+    PrDescriptionOutcome,
+};
+use super::ai_providers::{
+    generate_with_failover, resolve_ai_chain, AiGenerateOutcome, ResolvedAiProvider,
+};
+use super::workspaces::get_workspace;
+use super::AppContext;
 use crate::application::ai_settings::{get_global_settings, GlobalAiSettings};
+use crate::domain::error::{AppError, Result};
+use crate::domain::error_codes as codes;
+use crate::domain::workspace::{RepoRef, Workspace, WorkspaceSettings};
+use crate::infrastructure::ai::PreparedPrompt;
+use crate::infrastructure::git::conflict::get_conflict_sides as infra_get_conflict_sides;
+use gitwave_git::git2_adapter::raw_git_error;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -49,7 +65,7 @@ pub struct Preview {
 }
 
 #[derive(Default)]
-pub(super) struct PreviewStore {
+pub(in crate::application) struct PreviewStore {
     next_id: u64,
     // Only sanitized prompt text is retained. The scope fingerprint avoids
     // keeping raw palette queries and reflog messages in this cache.
@@ -106,7 +122,7 @@ fn scope(
     // different branch (or detached commit) changes the target itself.
     if matches!(task, AiTask::Pr { .. } | AiTask::CommitMessage { .. }) {
         let repo = ctx.open_repo(&target.path)?;
-        let head = repo.find_reference("HEAD")?;
+        let head = repo.find_reference("HEAD").map_err(raw_git_error)?;
         head.symbolic_target_bytes().hash(&mut hasher);
         head.target().hash(&mut hasher);
     }
@@ -256,6 +272,8 @@ pub async fn send_preview(
 #[cfg(test)]
 mod offline_tests {
     use super::*;
+    use crate::domain::workspace::RepoStatus;
+
     #[test]
     fn effective_offline_uses_the_actual_task_repository_and_workspace_can_always_force_it() {
         let repo = |id: &str, offline| RepoRef {

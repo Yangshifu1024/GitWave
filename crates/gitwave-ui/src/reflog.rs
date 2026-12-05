@@ -4,16 +4,15 @@ use gitwave_core::{
     application::{
         AppContext,
         branch_checkout::reset::{ResetOutcome, ResetPlan, prepare_reset, reset_prepared},
-        use_cases::{ai_preview::AiTask, selected_repo_path},
+        desktop_services::{
+            ReflogEntry,
+            references::{checked_reflog_path, head_reflog, list_reflog, recover_branch},
+        },
+        use_cases::ai_preview::AiTask,
     },
     domain::{
         error::AppError,
-        error_codes::usecases,
         workspace::{RepoRef, RepoStatus},
-    },
-    infrastructure::git::{
-        branch::create_branch,
-        reflog::{ReflogEntry, list_reflog},
     },
 };
 use nsh_base::button;
@@ -166,17 +165,7 @@ impl Reflog {
         self.busy.set(true);
         let target = repository.clone();
         crate::ui::spawn_for(self.owner, async move {
-            let result = blocking(move || {
-                let path = checked_path(&context, &target)?;
-                let repo = context.open_repo(&path)?;
-                let branch = repo
-                    .head()
-                    .ok()
-                    .filter(|head| head.is_branch())
-                    .and_then(|head| head.shorthand().ok().map(str::to_owned));
-                Ok::<_, AppError>((branch, list_reflog(&repo, "HEAD")))
-            })
-            .await;
+            let result = blocking(move || head_reflog(&context, &target)).await;
             self.busy.set(false);
             if !self.is_current(&repository) {
                 return;
@@ -227,11 +216,7 @@ impl Reflog {
         self.show_entries(Ok(Vec::new()));
         let target = session.repository.clone();
         crate::ui::spawn_for(self.owner, async move {
-            let result = blocking(move || {
-                let path = checked_path(&context, &target)?;
-                list_reflog(&context.open_repo(&path)?, &reference)
-            })
-            .await;
+            let result = blocking(move || list_reflog(&context, &target, &reference)).await;
             self.busy.set(false);
             if self.is_current(&session.repository) {
                 match result {
@@ -641,7 +626,7 @@ impl Reflog {
         let target = session.repository.clone();
         crate::ui::spawn_for(self.owner, async move {
             let result = blocking(move || {
-                checked_path(&context, &target)?;
+                checked_reflog_path(&context, &target)?;
                 prepare_reset(&context, &target.workspace_id, &target.id, &branch, &commit)
             })
             .await;
@@ -680,8 +665,7 @@ impl Reflog {
         crate::ui::spawn_for(self.owner, async move {
             let result = blocking(move || match action {
                 Recovery::Branch { name, commit } => {
-                    let path = checked_path(&context, &target)?;
-                    create_branch(&context.open_repo(&path)?, &name, &commit, false)?;
+                    recover_branch(&context, &target, &name, &commit)?;
                     Ok::<_, AppError>((None, format!("Created recovery branch {name}")))
                 }
                 Recovery::Reset(plan) => {
@@ -737,17 +721,6 @@ impl Reflog {
             })
         })
     }
-}
-
-fn checked_path(context: &AppContext, target: &RepoRef) -> Result<String, AppError> {
-    let path = selected_repo_path(context, &target.workspace_id, &target.id)?;
-    if path != target.path {
-        return Err(AppError::protocol(
-            usecases::REPO_NOT_FOUND,
-            "Repository path changed. Reopen the reflog.",
-        ));
-    }
-    Ok(path)
 }
 
 fn reflog_action(action: &str) -> &'static str {

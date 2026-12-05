@@ -1,11 +1,13 @@
 use std::{
     collections::{BTreeMap, HashSet},
-    path::Path,
     sync::Arc,
 };
 
 use checkout::merge::{MergePlan, prepare_merge};
 use checkout::rebase::{RebasePlan, prepare_rebase};
+use gitwave_core::application::desktop_services::{
+    RebaseKind, history_time_label, references::head_commit,
+};
 use gitwave_core::application::{
     AppContext, branch_checkout as checkout, branch_create as create, branch_delete as delete,
     branch_rename as rename, branch_tracking as tracking,
@@ -15,8 +17,6 @@ use gitwave_core::domain::{
     error::{AppError, Result},
     workspace::RepoRef,
 };
-use gitwave_core::infrastructure::git::{git2_adapter, rebase::RebaseKind};
-use gitwave_core::infrastructure::history_time;
 use nsh_base::{
     SelectItem, SelectValue, Tree, TreeApi, TreeEntry, TreeItem, menu_item, menu_separator, tree,
 };
@@ -259,15 +259,8 @@ impl Branches {
                             (sha, base)
                         }
                         None => {
-                            let local = git2_adapter::open_local(Path::new(&repo.path))?;
-                            let head = local.head()?;
-                            let sha = head.peel_to_commit()?.id().to_string();
-                            let base = head
-                                .shorthand()
-                                .ok()
-                                .filter(|name| *name != "HEAD")
-                                .map(ToOwned::to_owned)
-                                .unwrap_or_else(|| sha.chars().take(7).collect());
+                            let (sha, branch) = head_commit(&repo)?;
+                            let base = branch.unwrap_or_else(|| sha.chars().take(7).collect());
                             (sha, base)
                         }
                     };
@@ -1017,7 +1010,7 @@ fn branch_row(
                             } else {
                                 let sha = branch.last_commit_sha.get(..7)?;
                                 if branch.last_commit_time > 0 {
-                                    let date = history_time::label(
+                                    let date = history_time_label(
                                         branch.last_commit_time,
                                         chrono::Local::now().timestamp(),
                                         nsh_core::element::locale().language() == "zh",

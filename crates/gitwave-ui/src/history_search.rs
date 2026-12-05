@@ -1,12 +1,11 @@
-use std::{path::Path, time::Duration};
+use std::time::Duration;
 
 use gitwave_core::{
+    application::desktop_services::search_history,
     domain::{
-        error_codes::git::HISTORY_CURSOR_EXPIRED,
         history::CommitSummary,
         workspace::{RepoRef, RepoStatus},
     },
-    infrastructure::git::{git2_adapter, history},
 };
 use nsh_core::{element::input, prelude::*};
 
@@ -267,17 +266,8 @@ impl HistorySearch {
                     return;
                 }
             }
-            let result = blocking(move || {
-                let repo = git2_adapter::open_local(Path::new(&repo.path))?;
-                match history::commit_log_page(&repo, 30, Some(&query), cursor.as_deref()) {
-                    Err(error) if append && error.code() == HISTORY_CURSOR_EXPIRED => {
-                        history::commit_log_page(&repo, 30, Some(&query), None)
-                            .map(|page| (page, false))
-                    }
-                    result => result.map(|page| (page, append)),
-                }
-            })
-            .await;
+            let result =
+                blocking(move || search_history(&repo, &query, cursor.as_deref(), append)).await;
             if self.request.get_untracked() != request {
                 return;
             }

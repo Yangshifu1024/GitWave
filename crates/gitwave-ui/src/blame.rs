@@ -1,7 +1,5 @@
-use std::path::Path;
-
+use gitwave_core::application::desktop_services::blame_file;
 use gitwave_core::domain::{blame::BlameLine, workspace::RepoRef};
-use gitwave_core::infrastructure::git::{blame::blame_file, git2_adapter::open_local};
 use nsh_base::button;
 use nsh_core::prelude::*;
 
@@ -67,11 +65,7 @@ impl Blame {
         self.loading.set(true);
         self.open_path.set(Some(file.clone()));
         crate::ui::spawn_for(self.owner, async move {
-            let result = blocking(move || {
-                let repository = open_local(Path::new(&target.path))?;
-                blame_file(&repository, file.as_ref())
-            })
-            .await;
+            let result = blocking(move || blame_file(&target, file.as_ref())).await;
             if self.request.get_untracked() != request {
                 return;
             }
