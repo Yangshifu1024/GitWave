@@ -163,7 +163,7 @@ fn detect_worktree_renames(
         .show_untracked_content(true)
         .disable_pathspec_match(true);
     for path in deleted_paths.iter().chain(untracked_paths.iter()) {
-        diff_opts.pathspec(path);
+        diff_opts.pathspec(path).map_err(map_git_err)?;
     }
     let mut diff = repo
         .diff_index_to_workdir(None, Some(&mut diff_opts))
@@ -260,8 +260,10 @@ pub fn line_counts(repo: &Repository, files: &[FileChange]) -> Result<LineCounts
             else {
                 continue;
             };
+            if options.pathspec(path).is_err() {
+                continue;
+            }
             remaining_bytes = bytes;
-            options.pathspec(path);
             included = true;
         }
         if !included {
@@ -1039,7 +1041,7 @@ pub fn discard_worktree_changes(repo: &Repository, paths: &[String]) -> Result<(
             .update_index(false)
             .disable_pathspec_match(true);
         for path in &tracked {
-            opts.path(path.as_str());
+            opts.path(path.as_str()).map_err(map_git_err)?;
         }
         repo.checkout_index(Some(&mut index), Some(&mut opts))
             .map_err(map_git_err)?;

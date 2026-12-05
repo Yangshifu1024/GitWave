@@ -454,7 +454,7 @@ pub(super) fn publish_candidate<T, Verify: Fn() -> Result<()>>(
             if updates_submodule || protect_worktree {
                 options.disable_pathspec_match(true);
                 for path in &worktree_paths {
-                    options.path(path);
+                    options.path(path).map_err(raw_git_error)?;
                 }
             }
             if let Some(prepared) = &mut checkout {
@@ -720,7 +720,7 @@ fn verify_worktree(
         return Ok(());
     }
     for path in materialized {
-        options.pathspec(path.as_path());
+        options.pathspec(path.as_path()).map_err(raw_git_error)?;
     }
     let difference = repo
         .diff_tree_to_workdir(Some(expected), Some(&mut options))

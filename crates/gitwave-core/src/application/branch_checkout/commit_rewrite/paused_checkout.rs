@@ -93,7 +93,7 @@ impl PausedCheckout {
             .disable_pathspec_match(true)
             .target_dir(&materialized);
         for path in paths {
-            options.path(path);
+            options.path(path).map_err(raw_git_error)?;
         }
         view.checkout_tree(
             view.find_tree(target.id())

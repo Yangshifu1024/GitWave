@@ -43,12 +43,7 @@ pub struct CloneProgress {
 /// Initialize a new git repository at `path`. Does NOT create a commit —
 /// see P1 (永不自动 commit). The user can stage + commit explicitly.
 pub fn init(path: &Path) -> Result<()> {
-    let mut opts = RepositoryInitOptions::new();
-    opts.bare(false)
-        .initial_head("main")
-        .mkdir(true)
-        .no_reinit(true);
-    Repository::init_opts(path, &opts).map_err(|e| match e.code() {
+    let map_init_err = |e: git2::Error| match e.code() {
         git2::ErrorCode::Exists => AppError::protocol_with(
             codes::git::INIT_EXISTS,
             format!("path already a repo: {}", path.display()),
@@ -59,7 +54,14 @@ pub fn init(path: &Path) -> Result<()> {
             format!("git init: {e}"),
             &[("error", e.to_string())],
         ),
-    })?;
+    };
+    let mut opts = RepositoryInitOptions::new();
+    opts.bare(false)
+        .mkdir(true)
+        .no_reinit(true)
+        .initial_head("main")
+        .map_err(&map_init_err)?;
+    Repository::init_opts(path, &opts).map_err(map_init_err)?;
     Ok(())
 }
 
@@ -179,7 +181,13 @@ fn clone_remote_in(
 
     let mut fo = git2::FetchOptions::new();
     fo.remote_callbacks(cb);
-    attach_proxy(&mut fo, &proxy);
+    attach_proxy(&mut fo, &proxy).map_err(|e| {
+        AppError::network_with(
+            codes::git::CLONE_NETWORK,
+            format!("clone proxy: {e}"),
+            &[("error", e.to_string())],
+        )
+    })?;
 
     if pin_origin {
         // The bundled libgit2 checks both the effective initial URL and

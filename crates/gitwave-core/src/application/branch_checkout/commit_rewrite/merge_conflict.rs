@@ -87,7 +87,7 @@ pub(in crate::application::branch_checkout) fn publish(
                     }
                 });
             for path in &paths {
-                options.path(path);
+                options.path(path).map_err(raw_git_error)?;
             }
             repo.checkout_tree(target.as_object(), Some(&mut options))
                 .map_err(raw_git_error)?;

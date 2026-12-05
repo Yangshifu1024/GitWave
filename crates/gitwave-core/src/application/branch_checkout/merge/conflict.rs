@@ -118,7 +118,7 @@ impl ConflictCandidate {
             .conflict_style_merge(true)
             .disable_pathspec_match(true);
         for path in &paths {
-            checkout.path(path);
+            checkout.path(path).map_err(raw_git_error)?;
         }
         start_three_way(&view, incoming, &mut checkout)?;
         if index_conflicts(&view.index().map_err(raw_git_error)?)? != expected_conflicts {

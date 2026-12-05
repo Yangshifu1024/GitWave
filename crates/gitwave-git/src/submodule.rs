@@ -87,7 +87,9 @@ fn update_with_credentials<T>(
         fo.follow_redirects(RemoteRedirect::None);
     }
     fo.remote_callbacks(cb);
-    attach_proxy(&mut fo, proxy);
+    if let Err(error) = attach_proxy(&mut fo, proxy) {
+        return Err(other_error(&error));
+    }
     opts.fetch(fo).checkout(checkout);
     let result = run_with_credentials(
         &*provider,
