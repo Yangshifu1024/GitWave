@@ -1,0 +1,38 @@
+# GitWave
+
+[English](README.md) · 简体中文
+
+GitWave 是一款使用 Rust 和 NSH 构建的桌面 Git 客户端，提供可选的 AI 辅助功能。[官网](https://gitwave.work)
+
+## 下载
+
+[下载 GitWave](https://github.com/Yangshifu1024/GitWave/releases/latest)，支持 macOS arm64、Windows x64 和 Linux x64。GitHub Releases 提供已签名并通过公证的 macOS 归档包、Windows 安装程序和 Linux 应用归档包。[发布历史](https://github.com/Yangshifu1024/GitWave/releases)
+
+## 功能
+
+- **工作区** — 整理仓库，通过侧边栏切换，并按仓库分别保存选择状态和草稿。
+- **历史与变更** — 搜索提交，查看差异与逐行归属（blame），按差异块或逐行暂存，并解决合并冲突。
+- **Git 操作** — 管理分支、标签、贮藏（stash）、工作树和子模块。在工作台执行 fetch、pull、push 和 rebase。
+- **AI 辅助** — 起草提交消息和 PR 描述、解释变更，并在向已配置的提供商发送文本前预览内容。
+
+## 开发
+
+所有平台均需安装 Rust 1.100 或更新版本、GNU Make、Python 3 和 [NSH 0.8.1 CLI](https://github.com/longbridge/nsh/releases/tag/v0.8.1)。
+
+| 平台 | 依赖 |
+| --- | --- |
+| Linux x64 | GTK 4、WebKitGTK 6，以及 [CI 使用的原生构建依赖](.github/workflows/nsh-package-check.yml) |
+| Windows x64 | MSVC 和 Windows SDK。打包还需 Inno Setup。 |
+| macOS arm64 | Xcode 命令行工具 |
+
+| 命令 | 用途 |
+| --- | --- |
+| `make dev` | 使用隔离的开发配置运行桌面应用 |
+| `make check` | 检查格式和翻译、运行 lint 与测试 |
+| `make build` | 运行检查并为当前平台打包 |
+
+贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 许可证
+
+[MIT](LICENSE) © Yangzhenbiao
