@@ -813,12 +813,10 @@ fn prepared_rewrite_recovers_after_a_reflog_io_failure() {
         fs::remove_file(&tracked).unwrap();
         {
             let view = git2::Repository::open(&path).unwrap();
-            view.checkout_head(Some(
-                git2::build::CheckoutBuilder::new()
-                    .force()
-                    .path("file0.txt"),
-            ))
-            .unwrap();
+            let mut checkout = git2::build::CheckoutBuilder::new();
+            checkout.force();
+            checkout.path("file0.txt").unwrap();
+            view.checkout_head(Some(&mut checkout)).unwrap();
             assert_eq!(fs::read(&tracked).unwrap(), b"v0\r\n");
             assert!(view.statuses(None).unwrap().is_empty());
         }
