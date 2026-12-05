@@ -1743,13 +1743,14 @@ impl Workbench {
 
     fn select_file(self, file: &SharedString) {
         self.file_tree_selection.set(Some(file.clone()));
-        if !self.details.with_untracked(|details| {
+        let Some(summary) = self.details.with_untracked(|details| {
             details
                 .as_ref()
-                .is_some_and(|commit| commit.files.iter().any(|item| item.path == file.as_ref()))
-        }) {
+                .and_then(|commit| commit.files.iter().find(|item| item.path == file.as_ref()))
+                .cloned()
+        }) else {
             return;
-        }
+        };
         let Some((path, sha)) = self
             .repository_path()
             .zip(self.selected_commit.get_untracked())
@@ -1765,9 +1766,8 @@ impl Workbench {
         let request = next_request(self.file_request);
         self.selected_file.set(Some(file.clone()));
         self.diff.set(None);
-        let file = file.to_string();
         crate::ui::spawn_for(self.owner, async move {
-            let result = blocking(move || catalog::load_diff(&path, &sha, &file)).await;
+            let result = blocking(move || catalog::load_diff(&path, &sha, &summary)).await;
             if request != self.file_request.get_untracked() {
                 return;
             }
@@ -3358,16 +3358,12 @@ fn inspector(
                             let selected = state.selected_file.get()?;
                             let preview_counts = state.diff.with(|diff| {
                                 let preview = diff.as_ref()?;
-                                if preview.too_large {
-                                    return None;
-                                }
-                                let matches_selected = preview
+                                preview
                                     .diff
                                     .files
                                     .iter()
-                                    .any(|item| item.path == selected.as_ref());
-                                matches_selected
-                                    .then_some((preview.diff.total_additions, preview.diff.total_deletions))
+                                    .find(|item| item.path == selected.as_ref())?;
+                                preview.selected_line_counts
                             });
                             let (additions, deletions) = preview_counts.or_else(|| {
                                 state.details.with(|details| {
@@ -3376,7 +3372,7 @@ fn inspector(
                                         .files
                                         .iter()
                                         .find(|item| item.path == selected.as_ref())?;
-                                    Some((file.additions, file.deletions))
+                                    file.line_counts()
                                 })
                             })?;
                             if additions == 0 && deletions == 0 {

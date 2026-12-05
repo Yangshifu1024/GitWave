@@ -299,6 +299,14 @@ impl Changes {
                 }
                 _ => {}
             }
+            // Visibility can change while the background status scan is running.
+            // Finish it before starting the one pass that also counts lines.
+            if !include_line_counts
+                && self.visible.get_untracked()
+                && request == self.read_request.get_untracked()
+            {
+                self.refresh(Some(repository), false);
+            }
         });
     }
 
@@ -653,17 +661,6 @@ impl Changes {
         if self.busy() {
             return;
         }
-        if !staged
-            && path.is_none()
-            && self.snapshot.with_untracked(|snapshot| {
-                snapshot
-                    .as_ref()
-                    .is_some_and(|s| s.unstaged_count > 0 && s.conflicts.is_empty())
-            })
-        {
-            self.apply(Write::StageAll, || {});
-            return;
-        }
         let paths: Vec<_> = self.snapshot.with_untracked(|snapshot| {
             let mut seen = HashSet::new();
             snapshot
@@ -681,6 +678,8 @@ impl Changes {
             self.apply(
                 if staged {
                     Write::Unstage(paths)
+                } else if path.is_none() {
+                    Write::StageSnapshot(paths)
                 } else {
                     Write::Stage(paths)
                 },
@@ -972,7 +971,7 @@ impl Changes {
         let submitted_message = match &action {
             Write::Commit { message, amend, .. } => Some((message.clone(), amend.is_some())),
             Write::Stage(_)
-            | Write::StageAll
+            | Write::StageSnapshot(_)
             | Write::Unstage(_)
             | Write::Discard(_)
             | Write::Partial { .. }
@@ -1136,7 +1135,7 @@ struct Resolution {
 
 fn write_progress(write: &Write) -> &'static str {
     match write {
-        Write::Stage(_) | Write::StageAll => "Staging changes…",
+        Write::Stage(_) | Write::StageSnapshot(_) => "Staging changes…",
         Write::Unstage(_) => "Unstaging changes…",
         Write::Discard(_) => "Discarding changes…",
         Write::Partial { file, .. } if file.staged => "Unstaging patch…",
@@ -1150,7 +1149,7 @@ fn write_progress(write: &Write) -> &'static str {
 
 fn write_success(write: &Write) -> &'static str {
     match write {
-        Write::Stage(_) | Write::StageAll | Write::Unstage(_) | Write::Partial { .. } => {
+        Write::Stage(_) | Write::StageSnapshot(_) | Write::Unstage(_) | Write::Partial { .. } => {
             "Index updated"
         }
         Write::Discard(_) => "Changes discarded",

@@ -608,9 +608,11 @@ mod tests {
             ["README.md", "docs/greeting.txt", "other/greeting.txt"].map(|path| FileSummary {
                 path: path.to_owned(),
                 old_path: None,
+                old_path_is_lossy: false,
                 kind: FileStatus::Added,
                 additions: 1,
                 deletions: 0,
+                line_counts_known: true,
             });
         let items = files_tree(&files);
         assert_eq!(first_file(&items).as_deref(), Some("docs/greeting.txt"));
@@ -631,9 +633,11 @@ mod tests {
         .map(|(path, kind, old_path)| FileSummary {
             path: path.to_owned(),
             old_path: old_path.map(str::to_owned),
+            old_path_is_lossy: false,
             kind,
             additions: 0,
             deletions: 0,
+            line_counts_known: false,
         });
         let statuses = file_tree_statuses(&files);
         for file in &files {
@@ -652,18 +656,22 @@ mod tests {
                 files.push(FileSummary {
                     path: format!("pkg/d-{dir:02}/f-{file:02}.rs"),
                     old_path: None,
+                    old_path_is_lossy: false,
                     kind: FileStatus::Modified,
                     additions: 0,
                     deletions: 0,
+                    line_counts_known: false,
                 });
             }
         }
         files.push(FileSummary {
             path: "a-root.txt".to_owned(),
             old_path: None,
+            old_path_is_lossy: false,
             kind: FileStatus::Added,
             additions: 1,
             deletions: 0,
+            line_counts_known: true,
         });
 
         let items = files_tree(&files);

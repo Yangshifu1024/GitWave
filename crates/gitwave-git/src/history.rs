@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use git2::Repository;
+use git2::{Delta, Diff, FileMode, Oid, Repository};
 
 use crate::git2_adapter::{map_git_err, raw_git_error};
 use gitwave_domain::branch::{BranchInfo, BranchKind};
@@ -18,8 +18,8 @@ use gitwave_domain::history::{
 use super::branch::utf8_branch_name;
 
 /// Guardrail budgets for commit detail inspection. Listing changed file paths
-/// always stays fast because it only walks tree deltas; rename similarity and
-/// per-file line stats are skipped when a commit exceeds these limits.
+/// always stays fast because it only walks tree deltas; fuzzy rename similarity
+/// and per-file line stats are skipped when a commit exceeds these limits.
 const COMMIT_DETAILS_MAX_RENAME_FILES: usize = 1_000;
 const COMMIT_DETAILS_MAX_LINE_STAT_FILES: usize = 256;
 const COMMIT_DETAILS_MAX_FILE_BYTES: u64 = 512 * 1024;
@@ -59,6 +59,17 @@ pub fn commit_details(repo: &Repository, sha: &str) -> Result<CommitDetails> {
         // Enable rename/copy detection so deltas carry Renamed + old_path.
         diff.find_similar(None).map_err(map_git_err)?;
     }
+    let exact_pairs = if delta_count > COMMIT_DETAILS_MAX_RENAME_FILES
+        && repo
+            .config()
+            .ok()
+            .and_then(|config| config.get_bool("diff.renames").ok())
+            != Some(false)
+    {
+        exact_rename_pairs(&diff)
+    } else {
+        HashMap::new()
+    };
 
     let final_count = diff.deltas().len();
     let collect_stats = final_count <= COMMIT_DETAILS_MAX_LINE_STAT_FILES;
@@ -71,22 +82,26 @@ pub fn commit_details(repo: &Repository, sha: &str) -> Result<CommitDetails> {
     let mut files = Vec::with_capacity(final_count);
 
     for (index, delta) in diff.deltas().enumerate() {
+        let paired_delta = exact_pairs
+            .get(&index)
+            .and_then(|other| diff.get_delta(*other));
         let kind = match delta.status() {
-            git2::Delta::Added => FileStatus::Added,
-            git2::Delta::Deleted => FileStatus::Deleted,
-            git2::Delta::Renamed => FileStatus::Renamed,
-            git2::Delta::Copied => FileStatus::Copied,
-            git2::Delta::Untracked => FileStatus::Untracked,
+            Delta::Added if paired_delta.is_some() => FileStatus::Renamed,
+            Delta::Deleted if paired_delta.is_some() => continue,
+            Delta::Added => FileStatus::Added,
+            Delta::Deleted => FileStatus::Deleted,
+            Delta::Renamed => FileStatus::Renamed,
+            Delta::Copied => FileStatus::Copied,
+            Delta::Untracked => FileStatus::Untracked,
             _ => FileStatus::Modified,
         };
-        let old_path = matches!(kind, FileStatus::Renamed | FileStatus::Copied)
-            .then(|| {
-                delta
-                    .old_file()
-                    .path()
-                    .map(|p| p.to_string_lossy().into_owned())
-            })
-            .flatten();
+        let old_file = paired_delta.as_ref().unwrap_or(&delta).old_file();
+        let old_path = old_file
+            .path_bytes()
+            .filter(|_| matches!(kind, FileStatus::Renamed | FileStatus::Copied))
+            .map(String::from_utf8_lossy);
+        let old_path_is_lossy = matches!(old_path, Some(std::borrow::Cow::Owned(_)));
+        let old_path = old_path.map(std::borrow::Cow::into_owned);
         let path = delta
             .new_file()
             .path()
@@ -94,8 +109,11 @@ pub fn commit_details(repo: &Repository, sha: &str) -> Result<CommitDetails> {
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_default();
 
-        let (mut additions, mut deletions) = (0u32, 0u32);
-        if collect_stats
+        let old_id = delta.old_file().id();
+        let same_content =
+            paired_delta.is_some() || (!old_id.is_zero() && old_id == delta.new_file().id());
+        let mut line_counts = same_content.then_some((0, 0));
+        if line_counts.is_none()
             && !delta.flags().contains(git2::DiffFlags::BINARY)
             && let Some(odb) = odb.as_ref()
             && let Some(cost) = delta_line_stat_bytes(odb, &delta)
@@ -106,17 +124,19 @@ pub fn commit_details(repo: &Repository, sha: &str) -> Result<CommitDetails> {
                 && !patch.delta().flags().contains(git2::DiffFlags::BINARY)
             {
                 let (_, added, removed) = patch.line_stats().map_err(map_git_err)?;
-                additions = added as u32;
-                deletions = removed as u32;
+                line_counts = Some((added as u32, removed as u32));
             }
         }
 
+        let (additions, deletions) = line_counts.unwrap_or_default();
         files.push(FileSummary {
             path,
             old_path,
+            old_path_is_lossy,
             kind,
             additions,
             deletions,
+            line_counts_known: line_counts.is_some(),
         });
     }
 
@@ -129,6 +149,47 @@ pub fn commit_details(repo: &Repository, sha: &str) -> Result<CommitDetails> {
         parents,
         files,
     })
+}
+
+/// Match unique add/delete candidates without reading blobs. Leave duplicate
+/// candidates as-is because an exact OID alone cannot pick the old or new path.
+fn exact_rename_pairs(diff: &Diff<'_>) -> HashMap<usize, usize> {
+    #[derive(Default)]
+    struct Match {
+        added: Option<usize>,
+        deleted: Option<usize>,
+        ambiguous: bool,
+    }
+
+    let mut matches: HashMap<(Oid, u32), Match> = HashMap::new();
+    for (index, delta) in diff.deltas().enumerate() {
+        let file = match delta.status() {
+            Delta::Added => delta.new_file(),
+            Delta::Deleted => delta.old_file(),
+            _ => continue,
+        };
+        if file.id().is_zero() || matches!(file.mode(), FileMode::Tree | FileMode::Unreadable) {
+            continue;
+        }
+        let matched = matches.entry((file.id(), file.mode().into())).or_default();
+        let slot = if delta.status() == Delta::Added {
+            &mut matched.added
+        } else {
+            &mut matched.deleted
+        };
+        matched.ambiguous |= slot.replace(index).is_some();
+    }
+    matches
+        .into_values()
+        .filter_map(|matched| {
+            if matched.ambiguous {
+                return None;
+            }
+            let (added, deleted) = matched.added.zip(matched.deleted)?;
+            Some([(added, deleted), (deleted, added)])
+        })
+        .flatten()
+        .collect()
 }
 
 fn delta_line_stat_bytes(odb: &git2::Odb<'_>, delta: &git2::DiffDelta<'_>) -> Option<u64> {
@@ -1121,15 +1182,24 @@ mod tests {
     fn commit_details_skips_line_stats_for_oversized_blob_and_huge_file_count() {
         use crate::test_helpers::make_commit;
         let (path, repo) = build_linear_repo(1);
+        repo.config()
+            .unwrap()
+            .set_bool("diff.renames", true)
+            .unwrap();
         let parent = repo.head().unwrap().target().unwrap();
         let sig = git2::Signature::now("Test", "test@local").unwrap();
 
         // 1) Oversized single blob (> COMMIT_DETAILS_MAX_FILE_BYTES)
         let big_payload = vec![b'a'; (COMMIT_DETAILS_MAX_FILE_BYTES as usize) + 64];
         let big_blob = repo.blob(&big_payload).unwrap();
+        let duplicate = repo
+            .blob(b"One of two indistinguishable sources\n")
+            .unwrap();
         let big_tree = {
             let mut builder = repo.treebuilder(None).unwrap();
             builder.insert("huge.txt", big_blob, 0o100644).unwrap();
+            builder.insert("duplicate-a", duplicate, 0o100644).unwrap();
+            builder.insert("duplicate-b", duplicate, 0o100644).unwrap();
             builder.write().unwrap()
         };
         let big_commit = make_commit(&repo, &sig, "add huge file", big_tree, &[parent]);
@@ -1141,11 +1211,11 @@ mod tests {
             .find(|f| f.path == "huge.txt")
             .expect("huge.txt listed");
         assert_eq!(huge.kind, FileStatus::Added);
-        assert_eq!((huge.additions, huge.deletions), (0, 0));
+        assert_eq!(huge.line_counts(), None);
 
-        // 2) Commit exceeding COMMIT_DETAILS_MAX_LINE_STAT_FILES
+        // 2) Commit exceeding the line stat and fuzzy rename limits.
         let small_blob = repo.blob(b"line1\nline2\n").unwrap();
-        let count = COMMIT_DETAILS_MAX_LINE_STAT_FILES + 5;
+        let count = COMMIT_DETAILS_MAX_RENAME_FILES + 5;
         let many_tree = {
             let mut many_builder = repo.treebuilder(None).unwrap();
             for i in 0..count {
@@ -1153,17 +1223,39 @@ mod tests {
                     .insert(format!("f-{i:04}.txt"), small_blob, 0o100644)
                     .unwrap();
             }
+            many_builder
+                .insert("moved.txt", big_blob, 0o100644)
+                .unwrap();
+            many_builder
+                .insert("duplicate-c", duplicate, 0o100644)
+                .unwrap();
             many_builder.write().unwrap()
         };
         let many_commit = make_commit(&repo, &sig, "add many files", many_tree, &[big_commit]);
 
         let many_details = commit_details(&repo, &many_commit.to_string()).unwrap();
-        assert!(many_details.files.len() >= count);
+        assert_eq!(many_details.files.len(), count + 4);
+        let moved = many_details
+            .files
+            .iter()
+            .find(|file| file.path == "moved.txt")
+            .unwrap();
+        assert_eq!(moved.kind, FileStatus::Renamed);
+        assert_eq!(moved.old_path.as_deref(), Some("huge.txt"));
+        assert_eq!(moved.line_counts(), Some((0, 0)));
+        let duplicate_c = many_details
+            .files
+            .iter()
+            .find(|file| file.path == "duplicate-c")
+            .unwrap();
+        assert_eq!(duplicate_c.kind, FileStatus::Added);
+        assert_eq!(duplicate_c.old_path, None);
         assert!(
             many_details
                 .files
                 .iter()
-                .all(|f| f.additions == 0 && f.deletions == 0),
+                .filter(|file| file.path != "moved.txt")
+                .all(|file| file.line_counts().is_none()),
             "line stats must be skipped when changed files exceed budget"
         );
 
@@ -1204,10 +1296,13 @@ mod tests {
             .filter(|f| f.path.starts_with("m-"))
             .collect();
         assert_eq!(medium_files.len(), 12);
-        let counted = medium_files.iter().filter(|f| f.additions > 0).count();
+        let counted = medium_files
+            .iter()
+            .filter(|f| f.line_counts().is_some())
+            .count();
         let skipped = medium_files
             .iter()
-            .filter(|f| f.additions == 0 && f.deletions == 0)
+            .filter(|f| f.line_counts().is_none())
             .count();
         assert!(
             counted > 0,

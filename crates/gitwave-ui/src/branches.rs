@@ -21,11 +21,84 @@ use nsh_base::{
     SelectItem, SelectValue, Tree, TreeApi, TreeEntry, TreeItem, button, menu_item, menu_separator,
     popover, tree,
 };
-use nsh_core::{element::input, prelude::*, t};
+use nsh_core::{
+    element::{KeyOptions, input, on_key_with},
+    keymap::When,
+    prelude::*,
+    t,
+};
 
 const LOCAL: &str = "group:local";
 const KEEP_UPSTREAM: &str = "keep";
 const CLEAR_UPSTREAM: &str = "clear";
+
+#[derive(Clone, PartialEq, Eq)]
+struct PickerBranch {
+    name: String,
+    id: SharedString,
+    is_current: bool,
+}
+
+#[derive(Clone, Copy)]
+enum PickerMove {
+    Up,
+    Down,
+    Home,
+    End,
+}
+
+fn picker_index(
+    branches: &[PickerBranch],
+    highlighted: Option<&str>,
+    movement: PickerMove,
+) -> Option<usize> {
+    let current = highlighted.and_then(|id| {
+        branches
+            .iter()
+            .position(|branch| branch.id.as_ref() == id && !branch.is_current)
+    });
+    let selectable = |branch: &PickerBranch| !branch.is_current;
+    match movement {
+        PickerMove::Home => branches.iter().position(selectable),
+        PickerMove::End => branches.iter().rposition(selectable),
+        PickerMove::Up => branches[..current.unwrap_or(branches.len())]
+            .iter()
+            .rposition(selectable)
+            .or(current),
+        PickerMove::Down => {
+            let start = current.map_or(0, |index| index + 1);
+            branches[start..]
+                .iter()
+                .position(selectable)
+                .map(|index| start + index)
+                .or(current)
+        }
+    }
+}
+
+fn picker_target<'a>(
+    branches: &'a [PickerBranch],
+    highlighted: Option<&str>,
+    query: &str,
+) -> Option<&'a PickerBranch> {
+    if let Some(id) = highlighted {
+        return branches
+            .iter()
+            .find(|branch| branch.id.as_ref() == id && !branch.is_current);
+    }
+    let query = query.trim();
+    if query.is_empty() {
+        return None;
+    }
+    branches
+        .iter()
+        .find(|branch| branch.name == query)
+        .or(match branches {
+            [only] => Some(only),
+            _ => None,
+        })
+        .filter(|branch| !branch.is_current)
+}
 
 #[derive(Clone, Copy)]
 enum EditRequest {
@@ -119,6 +192,24 @@ impl Branches {
     pub(crate) fn picker(self, refresh: impl Fn() + Clone + 'static) -> impl IntoElement {
         let open = signal(false);
         let filter = signal(String::new());
+        let highlighted = signal(None::<SharedString>);
+        let search_focused = signal(false);
+        let list = element_ref();
+        let visible_rows = stored(None);
+        let opened_for = stored(None::<RepoRef>);
+        let reset = move || {
+            filter.set(String::new());
+            highlighted.set(None);
+            opened_for.replace(None);
+        };
+        let close = move || {
+            open.set(false);
+            reset();
+        };
+        effect(move || {
+            self.repo.with(|_| ());
+            close();
+        });
         let current = move || {
             self.entries.with(|entries| {
                 entries
@@ -140,19 +231,87 @@ impl Branches {
                         branch.kind == BranchKind::Local
                             && (query.is_empty() || branch.name.to_lowercase().contains(&query))
                     })
-                    .map(|branch| (branch.name.clone(), branch_id(branch), branch.is_current))
+                    .map(|branch| PickerBranch {
+                        name: branch.name.clone(),
+                        id: branch_id(branch).into(),
+                        is_current: branch.is_current,
+                    })
                     .collect::<Vec<_>>()
             })
         });
         let is_empty = computed(move || filtered.with(Vec::is_empty));
-        let submit_refresh = refresh.clone();
+        let choose = move |id: SharedString| {
+            let repo = self.repo.get_untracked();
+            if self.busy.get_untracked()
+                || !open.get_untracked()
+                || repo.is_none()
+                || opened_for.get() != repo
+            {
+                return;
+            }
+            close();
+            self.selected.set(Some(id));
+            self.checkout(refresh.clone());
+        };
+        let submit = choose.clone();
+        effect(move || {
+            if !open.get() || !search_focused.get() {
+                return;
+            }
+            for (key, movement) in [
+                ("up", PickerMove::Up),
+                ("down", PickerMove::Down),
+                ("home", PickerMove::Home),
+                ("end", PickerMove::End),
+            ] {
+                on_key_with(
+                    key,
+                    KeyOptions {
+                        when: When::Always,
+                        for_focus: true,
+                        repeat: true,
+                        ..KeyOptions::default()
+                    },
+                    move |_| {
+                        if self.busy.get_untracked() {
+                            return;
+                        }
+                        let active = highlighted.get_untracked();
+                        let next = filtered.with_untracked(|branches| {
+                            let index = picker_index(branches, active.as_deref(), movement)?;
+                            Some((index, branches[index].id.clone()))
+                        });
+                        if let Some((index, id)) = next {
+                            highlighted.set(Some(id));
+                            let visible = visible_rows.get();
+                            if !visible.is_some_and(|(first, last)| (first..=last).contains(&index))
+                            {
+                                let position = if visible.is_some_and(|(first, _)| index < first) {
+                                    0.0
+                                } else {
+                                    1.0
+                                };
+                                list.scroll_to_index(
+                                    index as u32,
+                                    Percentage(position),
+                                    px(0.0),
+                                    false,
+                                );
+                            }
+                        }
+                    },
+                );
+            }
+        });
         popover()
             .open(move || Some(open.get()))
             .on_open_change(move |event: &nsh_base::PopoverEvent| {
                 if let nsh_base::PopoverEvent::OpenChange(next, _) = *event {
                     open.set(next);
-                    if !next {
-                        filter.set(String::new());
+                    if next {
+                        opened_for.replace(self.repo.get_untracked());
+                    } else {
+                        reset();
                     }
                 }
             })
@@ -177,36 +336,39 @@ impl Branches {
                         input()
                             .app_class("h-7 rounded-sm border border-input bg-background px-2 text-xs")
                             .auto_focus(true)
+                            .submit_behavior(SubmitBehavior::Submit)
                             .label(|| t!("common.search"))
                             .placeholder(|| t!("common.search"))
                             .value(filter)
-                            .on_change(move |value: &str| filter.set(value.to_owned()))
+                            .on_focus(move || search_focused.set(true))
+                            .on_blur(move || search_focused.set(false))
+                            .on_change(move |value: &str| {
+                                highlighted.set(None);
+                                filter.set(value.to_owned());
+                                list.scroll_to_offset(px(0.0), false);
+                            })
                             .on_key_press(move |key: &str| {
                                 if key == "Escape" {
-                                    open.set(false);
-                                    filter.set(String::new());
+                                    close();
                                 }
                             })
-                            .on_submit(move |_: &str| {
-                                if self.busy.get_untracked() {
+                            .on_submit(move |query: &str| {
+                                // The field may submit a new value before the results catch up.
+                                if filter.with_untracked(|filtered_query| filtered_query != query) {
                                     return;
                                 }
+                                let active = highlighted.get_untracked();
                                 let target = filtered.with_untracked(|items| {
-                                    items
-                                        .iter()
-                                        .find(|(_, _, selected)| !*selected)
-                                        .map(|(_, target, _)| target.clone())
+                                    picker_target(items, active.as_deref(), query)
+                                        .map(|branch| branch.id.clone())
                                 });
                                 if let Some(target) = target {
-                                    open.set(false);
-                                    filter.set(String::new());
-                                    self.selected.set(Some(target.into()));
-                                    self.checkout(submit_refresh.clone());
+                                    submit(target);
                                 }
                             }),
                     )
                     .child(dynamic(move || {
-                        let refresh = refresh.clone();
+                        let choose = choose.clone();
                         if is_empty.get() {
                             text(|| t!("branches.list.empty"))
                                 .app_class("px-2 py-2 text-xs text-muted-foreground")
@@ -218,24 +380,39 @@ impl Branches {
                                     let entry = computed(move || {
                                         filtered.with(|items| items.get(row.index()).cloned())
                                     });
-                                    let refresh = refresh.clone();
+                                    let choose = choose.clone();
                                     button()
                                         .w_full()
                                         .h(px(28.0))
                                         .flex_row()
                                         .items_center()
                                         .gap_2()
-                                        .app_class("rounded-sm px-2 text-xs hover:bg-accent focus-visible:bg-accent disabled:text-muted-foreground")
+                                        .app_class(
+                                            "rounded-sm px-2 text-xs hover:bg-accent focus-visible:bg-accent disabled:text-muted-foreground \
+                                             selected:bg-workbench-selection selected:hover:bg-workbench-selection selected:outline-2 \
+                                             selected:outline-workbench-outline selected:outline-offset-[-2px]",
+                                        )
+                                        .selected(move || {
+                                            highlighted.with(|active| {
+                                                active.as_ref().is_some_and(|active| {
+                                                    entry.with(|item| {
+                                                        item.as_ref().is_some_and(|branch| {
+                                                            !branch.is_current && branch.id == *active
+                                                        })
+                                                    })
+                                                })
+                                            })
+                                        })
                                         .disabled(move || {
                                             self.busy.get()
                                                 || entry.with(|item| {
-                                                    item.as_ref().is_none_or(|(_, _, selected)| *selected)
+                                                    item.as_ref().is_none_or(|branch| branch.is_current)
                                                 })
                                         })
                                         .child(
                                             text(move || {
                                                 if entry.with(|item| {
-                                                    item.as_ref().is_some_and(|(_, _, selected)| *selected)
+                                                    item.as_ref().is_some_and(|branch| branch.is_current)
                                                 }) {
                                                     "✓"
                                                 } else {
@@ -249,7 +426,7 @@ impl Branches {
                                             text(move || {
                                                 entry.with(|item| {
                                                     item.as_ref()
-                                                        .map(|(name, _, _)| name.clone())
+                                                        .map(|branch| branch.name.clone())
                                                         .unwrap_or_default()
                                                 })
                                             })
@@ -260,19 +437,24 @@ impl Branches {
                                         .on_press(move || {
                                             let target = entry.with_untracked(|item| {
                                                 item.as_ref()
-                                                    .filter(|(_, _, selected)| !*selected)
-                                                    .map(|(_, target, _)| target.clone())
+                                                    .filter(|branch| !branch.is_current)
+                                                    .map(|branch| branch.id.clone())
                                             });
-                                            open.set(false);
-                                            filter.set(String::new());
                                             if let Some(target) = target {
-                                                self.selected.set(Some(target.into()));
-                                                self.checkout(refresh.clone());
+                                                choose(target);
                                             }
                                         })
                                         .into_element()
                                 },
                             )
+                            .element_ref(&list)
+                            .viewability(Viewability {
+                                item_visible_threshold: Some(Percentage(0.995)),
+                                ..Viewability::default()
+                            })
+                            .on_viewable_items_change(move |items: &ViewableItems| {
+                                visible_rows.replace(items.viewable);
+                            })
                             .estimated_item_size(px(28.0))
                             .h(move || {
                                 let count = filtered.with(Vec::len);
@@ -1577,6 +1759,63 @@ fn visible_branch_rows(items: &[TreeItem], expanded: &[SharedString]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn picker_branch(name: &str, is_current: bool) -> PickerBranch {
+        PickerBranch {
+            name: name.to_owned(),
+            id: format!("local:{name}").into(),
+            is_current,
+        }
+    }
+
+    #[test]
+    fn picker_submit_requires_an_explicit_or_unambiguous_target() {
+        let branches = [
+            picker_branch("team/main-fix", false),
+            picker_branch("team/main", true),
+            picker_branch("team/migrate", false),
+        ];
+        for query in ["", "  ", "team", "team/main"] {
+            assert!(picker_target(&branches, None, query).is_none(), "{query:?}");
+        }
+        assert_eq!(
+            picker_target(&branches, None, "team/migrate").map(|branch| branch.id.as_ref()),
+            Some("local:team/migrate"),
+        );
+        assert_eq!(
+            picker_target(&branches[..1], None, "fix").map(|branch| branch.id.as_ref()),
+            Some("local:team/main-fix"),
+        );
+        assert!(picker_target(&branches[..1], None, "").is_none());
+        assert_eq!(
+            picker_target(&branches, Some("local:team/migrate"), "")
+                .map(|branch| branch.id.as_ref()),
+            Some("local:team/migrate"),
+        );
+        assert!(picker_target(&branches[..1], Some("local:stale"), "fix").is_none());
+    }
+
+    #[test]
+    fn picker_navigation_reaches_virtual_rows_without_highlighting_the_current_branch() {
+        let branches = (0..32)
+            .map(|index| picker_branch(&format!("branch-{index}"), index == 1))
+            .collect::<Vec<_>>();
+        assert_eq!(picker_index(&branches, None, PickerMove::Down), Some(0));
+        assert_eq!(
+            picker_index(&branches, Some("local:branch-0"), PickerMove::Down),
+            Some(2),
+        );
+        assert_eq!(
+            picker_index(&branches, Some("local:branch-2"), PickerMove::Up),
+            Some(0),
+        );
+        assert_eq!(picker_index(&branches, None, PickerMove::End), Some(31));
+        assert_eq!(
+            picker_index(&branches, Some("local:branch-31"), PickerMove::Home),
+            Some(0),
+        );
+        assert!(picker_index(&branches[1..2], None, PickerMove::Down).is_none());
+    }
 
     #[test]
     fn falls_back_to_current_when_checkout_hides_the_remote_row() {

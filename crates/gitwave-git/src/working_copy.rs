@@ -438,17 +438,54 @@ pub fn stage_paths(repo: &Repository, paths: &[String]) -> Result<()> {
     }
     let mut index = repo.index().map_err(map_git_err)?;
     for path in sorted {
-        let p = Path::new(path);
-        let deleted = workdir.is_some_and(|w| std::fs::symlink_metadata(w.join(p)).is_err());
-        if deleted {
-            // Path relative for index API
-            index.remove_path(p).map_err(map_git_err)?;
-        } else {
-            index.add_path(p).map_err(map_git_err)?;
-        }
+        stage_path(&mut index, workdir, Path::new(path))?;
     }
     index.write().map_err(map_git_err)?;
     Ok(())
+}
+
+fn stage_path(index: &mut Index, workdir: Option<&Path>, path: &Path) -> Result<()> {
+    if workdir.is_some_and(|root| std::fs::symlink_metadata(root.join(path)).is_err()) {
+        index.remove_path(path).map_err(map_git_err)
+    } else {
+        index.add_path(path).map_err(map_git_err)
+    }
+}
+
+/// Stage only paths from the displayed snapshot, even if the worktree has
+/// changed since it was read.
+pub fn stage_snapshot_paths(repo: &Repository, paths: &[String]) -> Result<()> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    for path in paths {
+        reject_escaping_syntax(path)?;
+    }
+
+    let mut index = repo.index().map_err(map_git_err)?;
+    if index.has_conflicts() {
+        let workdir = repo.workdir();
+        let mut sorted: Vec<&str> = paths.iter().map(String::as_str).collect();
+        sorted.sort_unstable();
+        sorted.dedup();
+        for path in sorted.into_iter().map(Path::new) {
+            // A file that conflicted after the snapshot must be resolved explicitly.
+            if !(1..=3).any(|stage| index.get_path(path, stage).is_some()) {
+                stage_path(&mut index, workdir, path)?;
+            }
+        }
+    } else {
+        let allowed: HashSet<&str> = paths.iter().map(String::as_str).collect();
+        // Let libgit2 scan once, then accept literal paths without interpreting
+        // any of the names from the snapshot as patterns.
+        let mut filter = |path: &Path, _: &[u8]| {
+            i32::from(!path.to_str().is_some_and(|name| allowed.contains(name)))
+        };
+        index
+            .add_all(["*"], git2::IndexAddOption::DEFAULT, Some(&mut filter))
+            .map_err(map_git_err)?;
+    }
+    index.write().map_err(map_git_err)
 }
 
 /// Restore the given literal file paths in the index to HEAD.
@@ -1700,6 +1737,89 @@ mod tests {
                 .any(|f| f.path == "brand_new.txt" && f.kind == FileStatusKind::Added)
         );
         assert!(!wc.files.iter().any(|f| f.path == "skip.ignored"));
+    }
+
+    #[test]
+    fn stage_snapshot_paths_keeps_later_unseen_changes_out_of_the_index() {
+        let (path, repo) = build_linear_repo(5);
+        fs::create_dir(path.join("nested")).unwrap();
+        fs::write(path.join("file0.txt"), "first staged version\n").unwrap();
+        fs::write(path.join("file3.txt"), "keep this staged version\n").unwrap();
+        stage_paths(&repo, &["file0.txt".into(), "file3.txt".into()]).unwrap();
+        fs::write(path.join("file0.txt"), "reviewed unstaged version\n").unwrap();
+        fs::remove_file(path.join("file1.txt")).unwrap();
+        fs::rename(path.join("file2.txt"), path.join("nested/renamed.txt")).unwrap();
+        fs::write(path.join("nested/reviewed[1].txt"), "reviewed\n").unwrap();
+
+        let snapshot = status(&repo, "r-1").unwrap();
+        assert!(snapshot.files.iter().any(|file| {
+            !file.staged
+                && file.old_path.as_deref() == Some("file2.txt")
+                && file.path == "nested/renamed.txt"
+        }));
+        let paths: Vec<_> = snapshot
+            .files
+            .into_iter()
+            .filter(|file| !file.staged)
+            .flat_map(|file| [Some(file.path), file.old_path].into_iter().flatten())
+            .collect();
+
+        fs::write(path.join(".unseen"), "outside the displayed snapshot\n").unwrap();
+        fs::write(path.join("nested/reviewed1.txt"), "also unseen\n").unwrap();
+        fs::write(path.join("file3.txt"), "unseen edit above staged content\n").unwrap();
+        fs::remove_file(path.join("file4.txt")).unwrap();
+
+        stage_snapshot_paths(&repo, &paths).unwrap();
+
+        let index = repo.index().unwrap();
+        let entry = |name| index.get_path(Path::new(name), 0);
+        for (name, expected) in [
+            ("file0.txt", "reviewed unstaged version\n"),
+            ("file3.txt", "keep this staged version\n"),
+            ("nested/renamed.txt", "v2\n"),
+            ("nested/reviewed[1].txt", "reviewed\n"),
+        ] {
+            let blob = repo.find_blob(entry(name).unwrap().id).unwrap();
+            assert_eq!(blob.content(), expected.as_bytes(), "{name}");
+        }
+        assert!(entry("file4.txt").is_some(), "unseen deletion was staged");
+        for name in ["file1.txt", "file2.txt", ".unseen", "nested/reviewed1.txt"] {
+            assert!(entry(name).is_none(), "unexpected index entry: {name}");
+        }
+        drop(index);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn stage_snapshot_paths_preserves_conflict_stages_and_scopes_the_fallback() {
+        let (path, repo) = build_linear_repo(2);
+        let sig = git2::Signature::now("Test", "test@local").unwrap();
+        crate::test_helpers::diverge_on_file0(&repo, &sig, false, |_| {});
+        let merged = crate::merge::merge_branch(&repo, "feature", false).unwrap();
+        assert!(!merged.conflicts.is_empty());
+        let conflict = Path::new("file0.txt");
+        let stages =
+            |index: &Index| [1, 2, 3].map(|stage| index.get_path(conflict, stage).unwrap().id);
+        let before = stages(&repo.index().unwrap());
+
+        fs::rename(path.join("file1.txt"), path.join("moved.txt")).unwrap();
+        fs::write(path.join("unseen.txt"), "outside the displayed snapshot\n").unwrap();
+
+        // The first selected path became conflicted after it was displayed.
+        stage_snapshot_paths(
+            &repo,
+            &["file0.txt".into(), "file1.txt".into(), "moved.txt".into()],
+        )
+        .unwrap();
+
+        let index = repo.index().unwrap();
+        assert_eq!(stages(&index), before);
+        assert!(index.get_path(conflict, 0).is_none());
+        assert!(index.get_path(Path::new("file1.txt"), 0).is_none());
+        assert!(index.get_path(Path::new("moved.txt"), 0).is_some());
+        assert!(index.get_path(Path::new("unseen.txt"), 0).is_none());
+        drop(index);
+        cleanup(&path);
     }
 
     #[test]

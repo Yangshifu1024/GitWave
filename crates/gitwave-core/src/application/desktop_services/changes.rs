@@ -122,7 +122,7 @@ pub fn read_diff(
 
 pub enum Write {
     Stage(Vec<String>),
-    StageAll,
+    StageSnapshot(Vec<String>),
     Unstage(Vec<String>),
     Discard(Vec<String>),
     Partial {
@@ -145,7 +145,9 @@ pub fn write_repository(repository: &RepoRef, write: Write) -> Result<Option<Str
     let repo = open_local(Path::new(&repository.path))?;
     match write {
         Write::Stage(paths) => working_copy::stage_paths(&repo, &paths).map(|()| None),
-        Write::StageAll => working_copy::stage_all(&repo).map(|()| None),
+        Write::StageSnapshot(paths) => {
+            working_copy::stage_snapshot_paths(&repo, &paths).map(|()| None)
+        }
         Write::Unstage(paths) => working_copy::unstage_paths(&repo, &paths).map(|()| None),
         Write::Discard(paths) => {
             working_copy::discard_worktree_changes(&repo, &paths).map(|()| None)
