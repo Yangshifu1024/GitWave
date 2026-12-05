@@ -2948,6 +2948,8 @@ mod tests {
     fn pull_rebase_with_stash_keeps_local_changes() {
         let (server_path, local_path, server, mut local) = cloned_from_server();
         let server_tip = diverge(&server, &local);
+        // Keep the same byte length as the committed "local\n" so this covers
+        // racy same-size/same-mtime stash saves against the index stamp.
         fs::write(local.workdir().unwrap().join("local.txt"), "dirty\n").unwrap();
 
         pull_with_options(
