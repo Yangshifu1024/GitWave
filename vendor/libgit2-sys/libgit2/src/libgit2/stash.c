@@ -493,6 +493,12 @@ static int commit_worktree(
 	    (error = git_index__fill(i_index, &r_index->entries)) < 0)
 		goto cleanup;
 
+	/* A fresh index starts with a zero stamp, which disables racy-git
+	 * detection. Copy the repository index stamp so same-size/same-mtime
+	 * worktree edits are still rehashed when building the stash tree.
+	 */
+	git_futils_filestamp_set(&i_index->stamp, git_index__filestamp(r_index));
+
 	/* Both diffs in build_workdir_tree must use the same case ordering.
 	 * The workdir iterator uses the repository index's loaded settings. */
 	git_index__set_ignore_case(i_index, r_index->ignore_case);

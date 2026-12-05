@@ -1,7 +1,7 @@
 {
   "name": "GitWave",
   "id": "desktop.gitwave.work",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "appearance": "system",
   "icon": {
     "macos": "assets/icons/app-icon-macos.png",
