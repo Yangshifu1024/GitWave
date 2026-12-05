@@ -19,7 +19,7 @@ use nsh_base::{
     SelectValue, Tree, TreeApi, TreeEntry, TreeItem, button, menu_item, menu_separator, theme, tree,
 };
 use nsh_core::element::{
-    after_answer, batch, component_ref,
+    Spawned, after_answer, batch, component_ref,
     desktop::{MenuItem, set_application_menu},
     on_key,
 };
@@ -1697,14 +1697,18 @@ impl Workbench {
         self.details.set(None);
         self.clear_file();
         crate::ui::spawn_for(self.owner, async move {
-            let result = blocking(move || catalog::load_commit(&path, &sha)).await;
+            let result = blocking(move || {
+                let details = catalog::load_commit(&path, &sha)?;
+                let items = history_view::files_tree(&details.files);
+                let first_file = history_view::first_file(&items);
+                Ok::<_, gitwave_core::domain::error::AppError>((details, items, first_file))
+            })
+            .await;
             if request != self.commit_request.get_untracked() {
                 return;
             }
             match result {
-                Ok(Ok(details)) => {
-                    let items = history_view::files_tree(&details.files);
-                    let first_file = history_view::first_file(&items);
+                Ok(Ok((details, items, first_file))) => {
                     self.file_items.set(items);
                     self.details.set(Some(details));
                     if let Some(file) = first_file {
@@ -1739,13 +1743,14 @@ impl Workbench {
 
     fn select_file(self, file: &SharedString) {
         self.file_tree_selection.set(Some(file.clone()));
-        if !self.details.with_untracked(|details| {
+        let Some(summary) = self.details.with_untracked(|details| {
             details
                 .as_ref()
-                .is_some_and(|commit| commit.files.iter().any(|item| item.path == file.as_ref()))
-        }) {
+                .and_then(|commit| commit.files.iter().find(|item| item.path == file.as_ref()))
+                .cloned()
+        }) else {
             return;
-        }
+        };
         let Some((path, sha)) = self
             .repository_path()
             .zip(self.selected_commit.get_untracked())
@@ -1761,9 +1766,8 @@ impl Workbench {
         let request = next_request(self.file_request);
         self.selected_file.set(Some(file.clone()));
         self.diff.set(None);
-        let file = file.to_string();
         crate::ui::spawn_for(self.owner, async move {
-            let result = blocking(move || catalog::load_diff(&path, &sha, &file)).await;
+            let result = blocking(move || catalog::load_diff(&path, &sha, &summary)).await;
             if request != self.file_request.get_untracked() {
                 return;
             }
@@ -1888,11 +1892,28 @@ pub(crate) fn workbench(
             changes.refresh(state.active_repository.get_untracked(), false);
         }
     });
-    spawn(async move {
-        loop {
-            timer(std::time::Duration::from_secs(2)).await;
-            changes.refresh(state.active_repository.get_untracked(), false);
+    let status_poll = stored(None::<Spawned<()>>);
+    effect(move || {
+        if let Some(previous) = status_poll.replace(None) {
+            previous.cancel();
         }
+        let repo = state.active_repository.get();
+        let _visible = show_changes.get();
+        if repo
+            .as_ref()
+            .is_none_or(|repo| repo.status != RepoStatus::Active)
+        {
+            return;
+        }
+        let next = state.owner.run(|| {
+            spawn(async move {
+                loop {
+                    timer(changes.poll_interval()).await;
+                    changes.refresh(state.active_repository.get_untracked(), false);
+                }
+            })
+        });
+        status_poll.replace(Some(next));
     });
     state.open_catalog(open_catalog);
     let working_copy = signal(None);
@@ -3018,6 +3039,14 @@ fn history(
             .commits
             .with(|commits| history_view::graph_width(commits))
     });
+    let current_head_sha = computed(move || {
+        state.branches.with(|branches| {
+            branches
+                .iter()
+                .find(|branch| branch.is_current)
+                .map(|branch| SharedString::from(branch.last_commit_sha.clone()))
+        })
+    });
     let list = virtual_list(
         move || state.commits.with(Vec::len),
         move |row| {
@@ -3040,15 +3069,14 @@ fn history(
                 .border_l(px(3.0))
                 .border_color(move || {
                     let selected = state.selected_commit.get();
-                    let current = state.branches.with(|branches| {
-                        branches
-                            .iter()
-                            .find(|branch| branch.is_current)
-                            .map(|branch| branch.last_commit_sha.clone())
-                    });
-                    if selected.is_none() && commit.with(|commit| {
-                        commit.as_ref().is_some_and(|commit| current.as_ref() == Some(&commit.sha))
-                    }) {
+                    let current = current_head_sha.get();
+                    if selected.is_none()
+                        && commit.with(|commit| {
+                            commit
+                                .as_ref()
+                                .is_some_and(|commit| current.as_deref() == Some(commit.sha.as_str()))
+                        })
+                    {
                         let theme = theme();
                         theme.color("workbench-outline").unwrap_or(theme.ring)
                     } else {
@@ -3066,18 +3094,15 @@ fn history(
                 .child(
                     canvas(move || {
                         let index = row.index();
+                        let current = current_head_sha.get();
                         state.commits.with(|commits| {
                             row_art.with(|art| {
                                 commits
                                     .get(index)
                                     .zip(art.get(index))
                                     .map(|(commit, row)| {
-                                        let head = state.branches.with(|branches| {
-                                            branches.iter().any(|branch| {
-                                                branch.is_current
-                                                    && branch.last_commit_sha == commit.sha
-                                            })
-                                        });
+                                        let head =
+                                            current.as_deref() == Some(commit.sha.as_str());
                                         history_view::graph_row(commit, row, head, uses_radix())
                                     })
                                     .unwrap_or_default()
@@ -3331,12 +3356,31 @@ fn inspector(
                         .child(text(move || state.selected_file.get().unwrap_or_else(|| t!("app.workbench.displayDiff").into())).truncate().flex_1())
                         .child(dynamic(move || {
                             let selected = state.selected_file.get()?;
-                            state.details.with(|details| {
-                                let file = details.as_ref()?.files.iter().find(|item| item.path == selected.as_ref())?;
-                                Some(view().flex_row().gap_2()
-                                    .child(text(format!("+{}", file.additions)).app_class("text-[11px]"))
-                                    .child(text(format!("-{}", file.deletions)).app_class("text-[11px] text-destructive")))
-                            })
+                            let preview_counts = state.diff.with(|diff| {
+                                let preview = diff.as_ref()?;
+                                preview
+                                    .diff
+                                    .files
+                                    .iter()
+                                    .find(|item| item.path == selected.as_ref())?;
+                                preview.selected_line_counts
+                            });
+                            let (additions, deletions) = preview_counts.or_else(|| {
+                                state.details.with(|details| {
+                                    let file = details
+                                        .as_ref()?
+                                        .files
+                                        .iter()
+                                        .find(|item| item.path == selected.as_ref())?;
+                                    file.line_counts()
+                                })
+                            })?;
+                            if additions == 0 && deletions == 0 {
+                                return None;
+                            }
+                            Some(view().flex_row().gap_2()
+                                .child(text(format!("+{additions}")).app_class("text-[11px]"))
+                                .child(text(format!("-{deletions}")).app_class("text-[11px] text-destructive")))
                         }))
                         .child(blame.button())
                         .child(crate::chrome::diff_mode_button(state.split)

@@ -9,7 +9,7 @@ use super::{
 };
 use crate::domain::branch::BranchInfo;
 use crate::domain::error::Result;
-use crate::domain::history::{CommitDetails, CommitPage};
+use crate::domain::history::{CommitDetails, CommitPage, FileSummary};
 use crate::domain::workspace::{AddRepoFailure, AddReposSummary, Workspace};
 use crate::infrastructure::git::{diff_preview, git2_adapter, history, tag};
 
@@ -112,7 +112,7 @@ pub fn load_commit(path: &Path, sha: &str) -> Result<CommitDetails> {
     history::commit_details(&repository, sha)
 }
 
-pub fn load_diff(path: &Path, sha: &str, file: &str) -> Result<diff_preview::DiffPreview> {
+pub fn load_diff(path: &Path, sha: &str, file: &FileSummary) -> Result<diff_preview::DiffPreview> {
     let repository = git2_adapter::open_local(path)?;
-    diff_preview::preview(&repository, Some(file), None, Some(sha), None, false)
+    diff_preview::preview_commit_file(&repository, sha, file)
 }

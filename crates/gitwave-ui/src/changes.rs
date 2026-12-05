@@ -1,6 +1,7 @@
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
+    time::{Duration, Instant},
 };
 
 use gitwave_core::application::desktop_services::{
@@ -29,6 +30,22 @@ use nsh_core::{
 
 use crate::{ai_preview::AiPreview, history_view};
 
+const MIN_POLL_INTERVAL: Duration = Duration::from_secs(2);
+const MAX_VISIBLE_POLL_INTERVAL: Duration = Duration::from_secs(30);
+const MAX_BACKGROUND_POLL_INTERVAL: Duration = Duration::from_secs(60);
+
+fn poll_interval_for(last_scan: Duration, visible: bool) -> Duration {
+    if visible {
+        last_scan
+            .saturating_mul(8)
+            .clamp(MIN_POLL_INTERVAL, MAX_VISIBLE_POLL_INTERVAL)
+    } else {
+        last_scan
+            .saturating_mul(20)
+            .clamp(MIN_POLL_INTERVAL, MAX_BACKGROUND_POLL_INTERVAL)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Changes {
     owner: Owner,
@@ -41,6 +58,7 @@ pub(crate) struct Changes {
     line_counts: Signal<LineCounts>,
     status_verified: Signal<bool>,
     file_selections: Stored<HashMap<String, (String, bool)>>,
+    last_scan: Stored<Duration>,
     selected: Signal<Option<FileChange>>,
     file: Signal<Option<SharedString>>,
     preview: Signal<Option<DiffPreview>>,
@@ -66,6 +84,11 @@ pub(crate) struct Changes {
 }
 
 impl Changes {
+    pub(crate) fn poll_interval(self) -> Duration {
+        let last = self.last_scan.with(|duration| *duration);
+        poll_interval_for(last, self.visible.get_untracked())
+    }
+
     pub(crate) fn verified_change_count(self) -> Option<usize> {
         if self.status_verified.get() {
             self.change_count()
@@ -75,20 +98,22 @@ impl Changes {
     }
 
     pub(crate) fn change_count(self) -> Option<usize> {
-        self.with_current_snapshot(|snapshot| {
-            snapshot
-                .status
-                .files
-                .iter()
-                .map(|file| file.path.as_str())
-                .chain(snapshot.conflicts.iter().map(String::as_str))
-                .collect::<HashSet<_>>()
-                .len()
-        })
+        self.with_current_snapshot(|snapshot| snapshot.unique_change_count)
     }
 
+    /// Return working-copy header metadata for Sync without cloning the entire
+    /// dirty-file list (which may contain tens of thousands of entries).
     pub(crate) fn working_copy(self) -> Option<WorkingCopy> {
-        self.with_current_snapshot(|snapshot| snapshot.status.clone())
+        self.with_current_snapshot(|snapshot| WorkingCopy {
+            repo_id: snapshot.status.repo_id.clone(),
+            branch: snapshot.status.branch.clone(),
+            upstream: snapshot.status.upstream.clone(),
+            sha: snapshot.status.sha.clone(),
+            head_message: snapshot.status.head_message.clone(),
+            ahead: snapshot.status.ahead,
+            behind: snapshot.status.behind,
+            files: Vec::new(),
+        })
     }
 
     pub(crate) fn can_stash(self) -> bool {
@@ -136,6 +161,7 @@ impl Changes {
             line_counts: signal(HashMap::new()),
             status_verified: signal(false),
             file_selections: stored(HashMap::new()),
+            last_scan: stored(Duration::ZERO),
             selected: signal(None),
             file: signal(None),
             preview: signal_with(None, SignalEquals::Never),
@@ -180,6 +206,7 @@ impl Changes {
             self.status_verified.set(false);
             self.hide();
             self.snapshot.set(None);
+            self.last_scan.replace(Duration::ZERO);
         }
         let Some(repository) = repository.filter(|repo| repo.status == RepoStatus::Active) else {
             self.refreshing.set(false);
@@ -189,7 +216,12 @@ impl Changes {
         let include_line_counts = self.visible.get_untracked();
         crate::ui::spawn_for(self.owner, async move {
             let target = repository.clone();
-            let result = blocking(move || read_status(&target, include_line_counts)).await;
+            let result = blocking(move || {
+                let started = Instant::now();
+                let outcome = read_status(&target, include_line_counts);
+                (outcome, started.elapsed())
+            })
+            .await;
             if request != self.read_request.get_untracked() {
                 return;
             }
@@ -200,6 +232,11 @@ impl Changes {
             {
                 return;
             }
+            let (result, elapsed) = match result {
+                Ok((outcome, elapsed)) => (Ok(outcome), elapsed),
+                Err(error) => (Err(error), Duration::ZERO),
+            };
+            self.last_scan.replace(elapsed);
             if !matches!(&result, Ok(Ok(_))) {
                 self.status_verified.set(false);
                 self.line_counts.set(HashMap::new());
@@ -261,6 +298,14 @@ impl Changes {
                     self.notice.set(error.to_string().into())
                 }
                 _ => {}
+            }
+            // Visibility can change while the background status scan is running.
+            // Finish it before starting the one pass that also counts lines.
+            if !include_line_counts
+                && self.visible.get_untracked()
+                && request == self.read_request.get_untracked()
+            {
+                self.refresh(Some(repository), false);
             }
         });
     }
@@ -603,14 +648,11 @@ impl Changes {
 
     fn file_count(self, staged: bool) -> usize {
         self.with_current_snapshot(|snapshot| {
-            snapshot
-                .status
-                .files
-                .iter()
-                .filter(|file| file.staged == staged)
-                .map(|file| file.path.as_str())
-                .collect::<HashSet<_>>()
-                .len()
+            if staged {
+                snapshot.staged_count
+            } else {
+                snapshot.unstaged_count
+            }
         })
         .unwrap_or_default()
     }
@@ -636,6 +678,8 @@ impl Changes {
             self.apply(
                 if staged {
                     Write::Unstage(paths)
+                } else if path.is_none() {
+                    Write::StageSnapshot(paths)
                 } else {
                     Write::Stage(paths)
                 },
@@ -927,6 +971,7 @@ impl Changes {
         let submitted_message = match &action {
             Write::Commit { message, amend, .. } => Some((message.clone(), amend.is_some())),
             Write::Stage(_)
+            | Write::StageSnapshot(_)
             | Write::Unstage(_)
             | Write::Discard(_)
             | Write::Partial { .. }
@@ -1090,7 +1135,7 @@ struct Resolution {
 
 fn write_progress(write: &Write) -> &'static str {
     match write {
-        Write::Stage(_) => "Staging changes…",
+        Write::Stage(_) | Write::StageSnapshot(_) => "Staging changes…",
         Write::Unstage(_) => "Unstaging changes…",
         Write::Discard(_) => "Discarding changes…",
         Write::Partial { file, .. } if file.staged => "Unstaging patch…",
@@ -1104,7 +1149,9 @@ fn write_progress(write: &Write) -> &'static str {
 
 fn write_success(write: &Write) -> &'static str {
     match write {
-        Write::Stage(_) | Write::Unstage(_) | Write::Partial { .. } => "Index updated",
+        Write::Stage(_) | Write::StageSnapshot(_) | Write::Unstage(_) | Write::Partial { .. } => {
+            "Index updated"
+        }
         Write::Discard(_) => "Changes discarded",
         Write::Resolve { .. } => "Conflict resolved",
         Write::Commit { amend: Some(_), .. } => "Amended commit",
@@ -1162,7 +1209,6 @@ fn reconcile_file<'a>(
     }
     after.iter().find(|file| file.path == path)
 }
-
 fn has_message(message: &str) -> bool {
     !message
         .trim_matches(|character: char| character.is_whitespace() || character == '\u{feff}')
@@ -2159,5 +2205,33 @@ mod tests {
         let unstaged = select_patch_lines(&patch, false, range).unwrap();
         assert_eq!(staged.lines, [1]);
         assert_eq!(unstaged.lines, [2]);
+    }
+
+    #[test]
+    fn adaptive_poll_interval_scales_with_scan_duration() {
+        assert_eq!(
+            poll_interval_for(Duration::from_millis(50), true),
+            MIN_POLL_INTERVAL
+        );
+        assert_eq!(
+            poll_interval_for(Duration::from_millis(50), false),
+            MIN_POLL_INTERVAL
+        );
+        assert_eq!(
+            poll_interval_for(Duration::from_secs(2), true),
+            Duration::from_secs(16)
+        );
+        assert_eq!(
+            poll_interval_for(Duration::from_secs(2), false),
+            Duration::from_secs(40)
+        );
+        assert_eq!(
+            poll_interval_for(Duration::from_secs(10), true),
+            MAX_VISIBLE_POLL_INTERVAL
+        );
+        assert_eq!(
+            poll_interval_for(Duration::from_secs(10), false),
+            MAX_BACKGROUND_POLL_INTERVAL
+        );
     }
 }

@@ -22,9 +22,23 @@ pub struct FileSummary {
     pub path: String,
     #[serde(default)]
     pub old_path: Option<String>, // present for Renamed
+    /// The display path contains replacements for invalid source bytes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub old_path_is_lossy: bool,
     pub kind: FileStatus,
     pub additions: u32,
     pub deletions: u32,
+    /// True when line counts were computed or the unchanged object proves zero.
+    #[serde(default)]
+    pub line_counts_known: bool,
+}
+
+impl FileSummary {
+    pub fn line_counts(&self) -> Option<(u32, u32)> {
+        // Older serialized summaries had no availability marker.
+        (self.line_counts_known || self.additions > 0 || self.deletions > 0)
+            .then_some((self.additions, self.deletions))
+    }
 }
 
 /// Kind of a named pointer decorating a commit in the History graph.
@@ -184,9 +198,11 @@ mod tests {
             files: vec![FileSummary {
                 path: "src/lib.rs".into(),
                 old_path: None,
+                old_path_is_lossy: false,
                 kind: FileStatus::Modified,
                 additions: 3,
                 deletions: 1,
+                line_counts_known: true,
             }],
         };
         let json = serde_json::to_string(&d).unwrap();
