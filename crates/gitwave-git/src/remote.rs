@@ -239,15 +239,16 @@ impl<'cb> ProxyOptionsCarrier<'cb> for PushOptions<'cb> {
 pub(super) fn attach_proxy<'cb>(
     options: &mut impl ProxyOptionsCarrier<'cb>,
     snapshot: &ProxySnapshot,
-) {
+) -> std::result::Result<(), git2::Error> {
     let mut proxy = ProxyOptions::new();
     // git2 keeps the owned URL when setting AUTO. Our patched libgit2
     // consumes that field only as a fallback after repository config.
     if let Some(fallback) = snapshot.libgit2_fallback() {
-        proxy.url(&fallback);
+        proxy.url(&fallback)?;
     }
     proxy.auto();
     options.set_proxy_options(proxy);
+    Ok(())
 }
 
 /// Fetch from `remote_name` (typically `origin`). Does not update the working
@@ -288,7 +289,7 @@ pub fn fetch(
     fo.remote_callbacks(cb);
     fo.download_tags(AutotagOption::Auto);
     fo.prune(git2::FetchPrune::On);
-    attach_proxy(&mut fo, &proxy);
+    attach_proxy(&mut fo, &proxy).map_err(map_git_err)?;
     cancelled_if_flagged(
         cancel.as_deref(),
         run_with_credentials(
@@ -501,7 +502,7 @@ pub fn push_with_options(
                     Ok(())
                 });
                 po.remote_callbacks(cb);
-                attach_proxy(&mut po, &proxy);
+                attach_proxy(&mut po, &proxy)?;
                 remote.push(&refs, Some(&mut po))
             };
             match result {
@@ -1051,7 +1052,7 @@ pub fn delete_remote_branch(
         "",
     );
     po.remote_callbacks(cb);
-    attach_proxy(&mut po, &proxy);
+    attach_proxy(&mut po, &proxy).map_err(map_git_err)?;
     cancelled_if_flagged(
         cancel.as_deref(),
         run_with_credentials(
@@ -1179,7 +1180,7 @@ pub fn delete_advertised_remote_branch(
     options.remote_callbacks(callbacks);
     // The confirmation binds this repository URL, including its path.
     options.follow_redirects(git2::RemoteRedirect::None);
-    attach_proxy(&mut options, &proxy);
+    attach_proxy(&mut options, &proxy).map_err(map_git_err)?;
     let refspec = format!(":{reference}");
     let result = run_with_credentials(
         &*creds,
@@ -2045,7 +2046,7 @@ mod tests {
                    expected: &str| {
             let server = serve(listener, &[NOT_FOUND]);
             let mut options = FetchOptions::new();
-            attach_proxy(&mut options, snapshot);
+            attach_proxy(&mut options, snapshot).unwrap();
             // The fixture deliberately stops after observing the HTTP request.
             let error = remote
                 .fetch(&[] as &[&str], Some(&mut options), None)
@@ -2138,7 +2139,7 @@ mod tests {
             let mut remote = repo.find_remote("origin").unwrap();
             let mut options = FetchOptions::new();
             options.follow_redirects(git2::RemoteRedirect::All);
-            attach_proxy(&mut options, &proxy::snapshot());
+            attach_proxy(&mut options, &proxy::snapshot()).unwrap();
             let error = remote
                 .fetch(&[] as &[&str], Some(&mut options), None)
                 .unwrap_err();

@@ -277,7 +277,7 @@ pub fn preview(
         .show_untracked_content(true);
     if let Some(path) = path {
         reject_escaping_syntax(path)?;
-        opts.pathspec(path);
+        opts.pathspec(path).map_err(err)?;
     }
     if let Some(id) = stash_oid.or(commit_oid) {
         let commit = repo

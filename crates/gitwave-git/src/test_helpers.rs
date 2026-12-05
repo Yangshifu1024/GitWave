@@ -89,7 +89,8 @@ pub fn build_sha256_repo() -> tempfile::TempDir {
     let mut options = git2::RepositoryInitOptions::new();
     options
         .object_format(git2::ObjectFormat::Sha256)
-        .initial_head("main");
+        .initial_head("main")
+        .unwrap();
     let repo = Repository::init_opts(dir.path(), &options).unwrap();
     configure_user(&repo);
     let sig = repo.signature().unwrap();

@@ -673,7 +673,7 @@ fn undo_checkout_paths(
                 .any(|ancestor| protected.contains(ancestor))
             && includes(path)
         {
-            recover.path(path);
+            recover.path(path).map_err(raw_git_error)?;
             any = true;
         }
     }

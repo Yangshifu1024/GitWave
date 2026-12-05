@@ -36,6 +36,7 @@ fn snapshot(repo: &Repository, path: &str, staged: bool) -> Result<Snapshot, App
     super::worktree_guard::reject_escaping_syntax(path)?;
     let mut opts = DiffOptions::new();
     opts.pathspec(path)
+        .map_err(|_| invalid())?
         .disable_pathspec_match(true)
         .id_abbrev(40)
         .reverse(staged);
