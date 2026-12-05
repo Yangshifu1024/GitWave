@@ -22,11 +22,10 @@ use nsh_core::{
     t,
 };
 
-const TEMPLATE_KEYS: [&str; 5] = [
+const TEMPLATE_KEYS: [&str; 4] = [
     "ai.templates.commitLabel",
     "ai.templates.conflictLabel",
     "ai.templates.prLabel",
-    "ai.templates.reflogLabel",
     "ai.templates.healthLabel",
 ];
 const FIELD_CLASS: &str = "h-8 rounded-md border border-input bg-background px-2 focus:border-ring";
@@ -53,7 +52,7 @@ struct WorkspaceDraft {
     id: String,
     name: String,
     offline: bool,
-    templates: [String; 5],
+    templates: [String; 4],
 }
 
 impl From<Workspace> for WorkspaceDraft {
@@ -67,7 +66,6 @@ impl From<Workspace> for WorkspaceDraft {
                 settings.prompt_templates.commit,
                 settings.prompt_templates.conflict,
                 settings.prompt_templates.pr,
-                settings.prompt_templates.reflog,
                 settings.prompt_templates.health,
             ]
             .map(Option::unwrap_or_default),
@@ -747,6 +745,7 @@ impl AiSettings {
             ))))
             .child(
                 button()
+                    .app_class("cursor-pointer disabled:cursor-default")
                     .child(text(|| t!("ai.fallback.add")))
                     .disabled(move || self.unavailable())
                     .on_press(move || {
@@ -827,12 +826,14 @@ impl AiSettings {
                     .gap_2()
                     .child(
                         button()
+                            .app_class("cursor-pointer disabled:cursor-default")
                             .child(text(|| t!("ai.fallback.moveUp")))
                             .disabled(move || self.unavailable() || index.get() == 0)
                             .on_press(move || self.move_fallback(id, -1)),
                     )
                     .child(
                         button()
+                            .app_class("cursor-pointer disabled:cursor-default")
                             .child(text(|| t!("ai.fallback.moveDown")))
                             .disabled(move || {
                                 self.unavailable()
@@ -847,6 +848,7 @@ impl AiSettings {
                     )
                     .child(
                         button()
+                            .app_class("cursor-pointer disabled:cursor-default")
                             .child(text(|| t!("ai.fallback.remove")))
                             .disabled(move || self.unavailable())
                             .on_press(move || {

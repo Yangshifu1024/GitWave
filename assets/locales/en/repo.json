@@ -80,42 +80,6 @@
         "deleted": "Deleted tag {{name}}"
       }
     },
-    "reflog": {
-      "empty": "No reflog entries",
-      "thinking": "Thinking…",
-      "aiExplain": "AI explain",
-      "recoveryBranch": "Recovery branch",
-      "resetBackHere": "Reset back here",
-      "resetHere": "Reset branch here",
-      "resetSuggestion": "The branch was reset — the discarded commits are still reachable from the previous position. Create a recovery branch to keep them.",
-      "recoveryBranchCreated": "Recovery branch \"{{name}}\" created",
-      "branchReset": "Branch reset to {{oid}}",
-      "currentBranch": "current branch",
-      "resetTitle": "Reset \"{{name}}\" to {{oid}}?",
-      "resetDescription": "Hard reset: the branch moves and uncommitted changes are discarded. This cannot be undone automatically — the reflog keeps a record.",
-      "resetConfirm": "Reset — discard changes",
-      "createBranchTitle": "Create recovery branch",
-      "branchPreviousAt": "Branch the previous position at {{oid}} so the commits stay reachable.",
-      "branchCurrentAt": "Branch the current state at {{oid}} so the commits stay reachable.",
-      "createBranchButton": "Create branch",
-      "actions": {
-        "commit": "Commit",
-        "initialCommit": "Initial commit",
-        "amend": "Amend",
-        "checkout": "Checkout",
-        "reset": "Reset",
-        "merge": "Merge",
-        "rebase": "Rebase",
-        "pull": "Pull",
-        "push": "Push",
-        "branch": "Branch",
-        "revert": "Revert",
-        "cherryPick": "Cherry-pick",
-        "stash": "Stash",
-        "clone": "Clone",
-        "other": "Operation"
-      }
-    },
     "blame": {
       "selectWorkspace": "Select a workspace to view blame",
       "selectRepo": "Select a repository to view blame",

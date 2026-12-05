@@ -103,7 +103,7 @@ impl Remotes {
             .child(
                 chrome::row_context_menu().w_full().trigger(header).child(
                     menu_item()
-                        .app_class("rounded-sm px-2 py-1 focus:bg-accent disabled:opacity-40")
+                        .app_class("cursor-pointer disabled:cursor-default rounded-sm px-2 py-1 focus:bg-accent disabled:opacity-40")
                         .child(text(|| t!("remotes.actions.add")))
                         .disabled(unavailable)
                         .on_select(move || self.open(None, false)),
@@ -147,7 +147,7 @@ impl Remotes {
         let edit_target = target.clone();
         let label = |label: &'static str| {
             menu_item()
-                .app_class("rounded-sm px-2 py-1 focus:bg-accent disabled:opacity-40")
+                .app_class("cursor-pointer disabled:cursor-default rounded-sm px-2 py-1 focus:bg-accent disabled:opacity-40")
                 .disabled(self.busy)
                 .child(text(move || t!(label)))
         };
@@ -160,7 +160,7 @@ impl Remotes {
                     .flex_row()
                     .items_center()
                     .gap_2()
-                    .app_class("rounded-sm px-2 py-1 hover:bg-sidebar-accent")
+                    .app_class("cursor-pointer rounded-sm px-2 py-1 hover:bg-sidebar-accent")
                     .child(chrome::icon(glyph::GLOBE, 12.0))
                     .child(
                         view()

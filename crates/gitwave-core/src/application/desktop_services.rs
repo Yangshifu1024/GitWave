@@ -43,7 +43,6 @@ pub use crate::infrastructure::{
         },
         partial::{Preview as PatchPreview, Selection as PatchSelection},
         rebase::RebaseKind,
-        reflog::ReflogEntry,
         remote::{
             CancelFlag, ConfirmedPush, PullOptions, PushDestination, PushRequest, PushTag,
             RemoteInfo,

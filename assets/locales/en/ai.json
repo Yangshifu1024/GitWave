@@ -57,8 +57,6 @@
       "conflictPlaceholder": "Override the built-in conflict-explanation system prompt",
       "prLabel": "PR description",
       "prPlaceholder": "System prompt for AI PR description generation",
-      "reflogLabel": "Recovery assistant (reflog)",
-      "reflogPlaceholder": "Override the recovery-assistant system prompt",
       "healthLabel": "Health summarizer",
       "healthPlaceholder": "Override the health-report system prompt"
     },

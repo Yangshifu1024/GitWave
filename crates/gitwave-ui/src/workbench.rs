@@ -521,8 +521,8 @@ impl DesktopMenus {
         compact: impl Fn() -> bool + Copy + 'static,
     ) -> impl IntoElement {
         let entry_class = theme_class(
-            "rounded-sm px-3 py-1.5 hover:bg-accent focus:bg-accent focus:text-accent-foreground disabled:opacity-40",
-            "rounded-[4px] px-3 py-1.5 hover:bg-primary hover:text-primary-foreground focus:bg-primary focus:text-primary-foreground disabled:text-muted-foreground",
+            "cursor-pointer disabled:cursor-default rounded-sm px-3 py-1.5 hover:bg-accent focus:bg-accent focus:text-accent-foreground disabled:opacity-40",
+            "cursor-pointer disabled:cursor-default rounded-[4px] px-3 py-1.5 hover:bg-primary hover:text-primary-foreground focus:bg-primary focus:text-primary-foreground disabled:text-muted-foreground",
         );
         view().flex_row().items_center().children(
             MENU_GROUPS
@@ -710,8 +710,8 @@ impl DesktopMenus {
                                             Some(format!("max-h-[{height}px]").into())
                                         })
                                         .item_class(theme_class(
-                                            "rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground disabled:opacity-50",
-                                            "rounded-[4px] px-2 py-1 focus:bg-primary focus:text-primary-foreground disabled:text-muted-foreground",
+                                            "cursor-pointer disabled:cursor-default rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground disabled:opacity-50",
+                                            "cursor-pointer disabled:cursor-default rounded-[4px] px-2 py-1 focus:bg-primary focus:text-primary-foreground disabled:text-muted-foreground",
                                         ))
                                         .group_class("px-2 py-1 text-muted-foreground")
                                         .empty(text(|| t!("palette.noMatch")))
@@ -2636,8 +2636,8 @@ fn repository_row(
         let target = id.clone();
         menu_item()
             .app_class(theme_class(
-                "rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground disabled:opacity-50",
-                "rounded-[4px] px-2 py-1 focus:bg-primary focus:text-primary-foreground disabled:text-muted-foreground",
+                "cursor-pointer disabled:cursor-default rounded-sm px-2 py-1 focus:bg-accent focus:text-accent-foreground disabled:opacity-50",
+                "cursor-pointer disabled:cursor-default rounded-[4px] px-2 py-1 focus:bg-primary focus:text-primary-foreground disabled:text-muted-foreground",
             ))
             .disabled(move || !state.can_move_repository(&id, step))
             .on_select(move || state.move_repository(&target, step))
@@ -2719,8 +2719,8 @@ fn repository_row(
             menu_item()
                 .destructive(true)
                 .app_class(theme_class(
-                    "rounded-sm px-2 py-1 text-destructive focus:bg-accent",
-                    "rounded-[4px] px-2 py-1 text-destructive focus:bg-destructive-solid focus:text-destructive-foreground",
+                    "cursor-pointer disabled:cursor-default rounded-sm px-2 py-1 text-destructive focus:bg-accent",
+                    "cursor-pointer disabled:cursor-default rounded-[4px] px-2 py-1 text-destructive focus:bg-destructive-solid focus:text-destructive-foreground",
                 ))
                 .on_select(move || state.open_sidebar_repository_editor(&remove, true))
                 .child(text(|| t!("app.sidebar.removeFromWorkspace"))),
@@ -2753,12 +2753,6 @@ fn sidebar(
         }
     });
     let transfer = menus.transfer;
-    let reflog = crate::reflog::Reflog::new(
-        state.context,
-        state.active_repository,
-        state.git_busy,
-        state.status,
-    );
     let remotes = crate::remotes::Remotes::new(
         state.context,
         state.active_repository,
@@ -2893,8 +2887,8 @@ fn sidebar(
                             button()
                                 .disabled(move || state.creating_workspace.get() || state.workspaces.with(Vec::is_empty))
                                 .app_class(crate::ui::glass_class(
-                                    "h-9 flex-row items-center gap-2 rounded-md border border-workbench-divider bg-workbench-panel px-2 hover:bg-accent focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px]",
-                                    "h-9 flex-row items-center gap-2 rounded-md border border-workbench-glass-border bg-workbench-glass-control px-2 hover:bg-workbench-glass-control-hover focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px]",
+                                    "cursor-pointer disabled:cursor-default h-9 flex-row items-center gap-2 rounded-md border border-workbench-divider bg-workbench-panel px-2 hover:bg-accent focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px]",
+                                    "cursor-pointer disabled:cursor-default h-9 flex-row items-center gap-2 rounded-md border border-workbench-glass-border bg-workbench-glass-control px-2 hover:bg-workbench-glass-control-hover focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px]",
                                 ))
                                 .tooltip(crate::chrome::tooltip_label(move || {
                                     selected_workspace.with(|entry| match entry {
@@ -2916,8 +2910,8 @@ fn sidebar(
                                 menu_item()
                                     .checked(checked)
                                     .app_class(theme_class(
-                                        "rounded-sm px-2 py-1 focus:bg-accent",
-                                        "rounded-[4px] px-2 py-1 checked:bg-row-selection checked:text-accent-text focus:bg-primary focus:text-primary-foreground",
+                                        "cursor-pointer disabled:cursor-default rounded-sm px-2 py-1 focus:bg-accent",
+                                        "cursor-pointer disabled:cursor-default rounded-[4px] px-2 py-1 checked:bg-row-selection checked:text-accent-text focus:bg-primary focus:text-primary-foreground",
                                     ))
                                     .on_select(move || state.select_workspace(&workspace.id))
                                     .child(text(workspace.name))
@@ -2939,7 +2933,7 @@ fn sidebar(
                                     .component_ref(&tree_handle)
                                     .accessibility_label(|| Some(t!("app.sidebar.repositories").into()))
                                     .render_item(move |entry: &TreeEntry| repository_row(state, entry, drag, drop_target))
-                                    .item_class("group h-[34px] justify-center")
+                                    .item_class("group cursor-pointer disabled:cursor-default h-[34px] justify-center")
                                     .items(move || {
                                         repositories.with(|repos| {
                                             let mut ordered: Vec<_> = repos.iter().collect();
@@ -3016,13 +3010,7 @@ fn sidebar(
                         .child(menus.tags.panel(move || state.resources.with(|resources| resources.tags.clone()), locate, refresh))
                         .child(menus.worktrees.sidebar(refresh, move |repo| state.repository_created(repo)))
                         .child(menus.submodules.sidebar(refresh))
-                        .child(remotes.controls(refresh, move |name| menus.sync.fetch_remote(name, refresh)))
-                        .child(reflog.controls(locate, move |commit| {
-                            refresh();
-                            if let Some(commit) = commit {
-                                state.locate_commit(commit);
-                            }
-                        })),
+                        .child(remotes.controls(refresh, move |name| menus.sync.fetch_remote(name, refresh))),
                 ),
         )
         .child(transfer.dialogs(move |workspace| {
@@ -3111,7 +3099,7 @@ fn history(
                 .flex_row()
                 .items_center()
                 .app_class(
-                    "group/history-row rounded-sm hover:bg-accent selected:bg-workbench-selection \
+                    "group/history-row cursor-pointer disabled:cursor-default rounded-sm hover:bg-accent selected:bg-workbench-selection \
                      selected:hover:bg-workbench-selection selected:outline-1 selected:outline-workbench-outline \
                      selected:outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-workbench-outline \
                      focus-visible:outline-offset-[-3px]",
@@ -3414,7 +3402,7 @@ fn inspector(
                     )
                     .child(tree()
                         .item_class(
-                            "h-7 justify-center rounded-sm px-2 font-mono hover:bg-accent selected:bg-workbench-selection \
+                            "cursor-pointer disabled:cursor-default h-7 justify-center rounded-sm px-2 font-mono hover:bg-accent selected:bg-workbench-selection \
                              selected:hover:bg-workbench-selection selected:outline-1 selected:outline-workbench-outline \
                              selected:outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-workbench-outline \
                              focus-visible:outline-offset-[-3px]",

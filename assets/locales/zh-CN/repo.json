@@ -80,42 +80,6 @@
         "deleted": "已删除标签 {{name}}"
       }
     },
-    "reflog": {
-      "empty": "暂无 reflog 记录",
-      "thinking": "思考中…",
-      "aiExplain": "AI 解读",
-      "recoveryBranch": "恢复分支",
-      "resetBackHere": "重置回此处",
-      "resetHere": "重置分支到此处",
-      "resetSuggestion": "分支已被重置——被丢弃的提交仍可从上一个位置访问。创建恢复分支即可保留它们。",
-      "recoveryBranchCreated": "已创建恢复分支「{{name}}」",
-      "branchReset": "分支已重置到 {{oid}}",
-      "currentBranch": "当前分支",
-      "resetTitle": "将「{{name}}」重置到 {{oid}}？",
-      "resetDescription": "硬重置：分支指针将移动，未提交的改动会被丢弃。此操作无法自动撤销——reflog（引用日志）中仍保留记录。",
-      "resetConfirm": "重置——丢弃改动",
-      "createBranchTitle": "创建恢复分支",
-      "branchPreviousAt": "在上一个位置 {{oid}} 创建分支，使这些提交保持可达。",
-      "branchCurrentAt": "在当前状态 {{oid}} 创建分支，使这些提交保持可达。",
-      "createBranchButton": "创建分支",
-      "actions": {
-        "commit": "提交",
-        "initialCommit": "初始提交",
-        "amend": "修正",
-        "checkout": "检出",
-        "reset": "重置",
-        "merge": "合并",
-        "rebase": "变基",
-        "pull": "拉取",
-        "push": "推送",
-        "branch": "创建分支",
-        "revert": "还原",
-        "cherryPick": "拣选",
-        "stash": "贮藏",
-        "clone": "克隆",
-        "other": "操作"
-      }
-    },
     "blame": {
       "selectWorkspace": "选择工作区以查看 blame",
       "selectRepo": "选择仓库以查看 blame",

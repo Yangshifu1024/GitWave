@@ -1237,14 +1237,26 @@ mod tests {
         // The forgotten file is now part of HEAD and the worktree is clean.
         assert!(status(&repo, "r-1").unwrap().files.is_empty());
 
-        // Reflog panel (reads HEAD) classifies the rewrite as amend and can
-        // restore the pre-amend commit.
-        let log = crate::reflog::list_reflog(&repo, "HEAD").unwrap();
-        assert_eq!(log[0].action, "amend");
-        assert_eq!(log[0].old_oid, old_sha.to_string());
-        assert_eq!(log[0].new_oid, new_sha);
-        let branch_log = crate::reflog::list_reflog(&repo, "main").unwrap();
-        assert_eq!(branch_log[0].action, "amend");
+        let log = repo.reflog("HEAD").unwrap();
+        let entry = log.get(0).unwrap();
+        assert!(
+            entry
+                .message()
+                .ok()
+                .flatten()
+                .is_some_and(|msg| msg.starts_with("commit (amend):"))
+        );
+        assert_eq!(entry.id_old(), old_sha);
+        assert_eq!(entry.id_new().to_string(), new_sha);
+        let branch_log = repo.reflog("refs/heads/main").unwrap();
+        let branch_entry = branch_log.get(0).unwrap();
+        assert!(
+            branch_entry
+                .message()
+                .ok()
+                .flatten()
+                .is_some_and(|msg| msg.starts_with("commit (amend):"))
+        );
 
         cleanup(&path);
     }
@@ -1392,10 +1404,17 @@ mod tests {
         drop(checkout);
 
         let revised = amend_commit_at(&repo, "revised", "main", &oid).unwrap();
-        let log = crate::reflog::list_reflog(&repo, "HEAD").unwrap();
-        assert_eq!(log[0].action, "amend");
-        assert_eq!(log[0].old_oid, oid);
-        assert_eq!(log[0].new_oid, revised);
+        let log = repo.reflog("HEAD").unwrap();
+        let entry = log.get(0).unwrap();
+        assert!(
+            entry
+                .message()
+                .ok()
+                .flatten()
+                .is_some_and(|msg| msg.starts_with("commit (amend):"))
+        );
+        assert_eq!(entry.id_old().to_string(), oid);
+        assert_eq!(entry.id_new().to_string(), revised);
         assert!(!index_lock.exists());
         cleanup(&path);
     }
@@ -1966,10 +1985,16 @@ mod reset_tests {
 
         reset_head_hard(&repo, &older.id().to_string()).unwrap();
 
-        // The M2 panel refresh depends on the reset showing up in the reflog.
-        let log = crate::reflog::list_reflog(&repo, "HEAD").unwrap();
-        assert_eq!(log[0].action, "reset");
-        assert_eq!(log[0].new_oid, older.id().to_string());
+        let log = repo.reflog("HEAD").unwrap();
+        let entry = log.get(0).unwrap();
+        assert!(
+            entry
+                .message()
+                .ok()
+                .flatten()
+                .is_some_and(|msg| msg.starts_with("reset:"))
+        );
+        assert_eq!(entry.id_new(), older.id());
         cleanup(&path);
     }
 

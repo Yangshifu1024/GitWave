@@ -66,10 +66,6 @@ pub struct PromptTemplates {
     pub commit: Option<String>,
     pub conflict: Option<String>,
     pub pr: Option<String>,
-    /// M2 recovery assistant (reflog explanation). Serde default keeps old
-    /// rows loadable.
-    #[serde(default)]
-    pub reflog: Option<String>,
     /// M3 health report summarizer.
     #[serde(default)]
     pub health: Option<String>,
@@ -170,6 +166,15 @@ mod tests {
                 .expect("deserialize legacy settings");
         assert_eq!(s.ai_provider.as_deref(), Some("openai"));
         assert!(s.ai_failover.is_empty());
+    }
+
+    #[test]
+    fn settings_with_legacy_reflog_template_still_deserializes() {
+        let s: WorkspaceSettings = serde_json::from_str(
+            r#"{"ai_provider":"openai","prompt_templates":{"commit":"c","reflog":"legacy"}}"#,
+        )
+        .expect("deserialize settings containing legacy reflog template");
+        assert_eq!(s.prompt_templates.commit.as_deref(), Some("c"));
     }
 
     #[test]

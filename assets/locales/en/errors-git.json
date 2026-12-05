@@ -92,7 +92,6 @@
       "merge_blocked": "Finish the current Git operation before merging.",
       "ref_no_name": "The branch ref has no name",
       "ref_not_found": "Reference not found: {{reference}}",
-      "reflog_empty": "No reflog entries for reference: {{reference}}",
       "branch_no_target": "Branch {{branch}} does not point at any commit",
       "not_a_repo": "Not a git repository: {{path}}",
       "open_failed": "Could not open the repository at {{path}}: {{error}}",

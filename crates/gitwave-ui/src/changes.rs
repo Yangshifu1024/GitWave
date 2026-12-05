@@ -1649,6 +1649,7 @@ fn conflicts_group(changes: Changes) -> impl IntoElement {
                 .child(text(|| nsh_core::t!("app.workbench.resolve")))
                 .child(
                     button()
+                        .app_class("cursor-pointer disabled:cursor-default")
                         .child(text(|| nsh_core::t!("conflicts.banner.resolve")))
                         .disabled(move || changes.busy() || selection.with(Option::is_none))
                         .on_press(move || {
@@ -1660,6 +1661,7 @@ fn conflicts_group(changes: Changes) -> impl IntoElement {
         )
         .child(
             tree()
+                .item_class("cursor-pointer disabled:cursor-default")
                 .accessibility_label(|| Some(nsh_core::t!("conflicts.fileListAria").into()))
                 .items(move || {
                     changes.snapshot.with(|snapshot| {
@@ -1796,6 +1798,7 @@ fn partial_diff(changes: Changes) -> impl IntoElement {
                     })
                     .then(|| {
                         button()
+                            .app_class("cursor-pointer disabled:cursor-default")
                             .child(text(move || {
                                 if changes
                                     .selected
@@ -1861,7 +1864,7 @@ fn file_group(changes: Changes, staged: bool, available_rows: Memo<usize>) -> im
         })
         .child(
             button()
-                .app_class("h-8 w-full flex-row items-center gap-2 rounded-md px-2 hover:bg-accent focus-visible:outline-2 focus-visible:outline-workbench-outline")
+                .app_class("cursor-pointer disabled:cursor-default h-8 w-full flex-row items-center gap-2 rounded-md px-2 hover:bg-accent focus-visible:outline-2 focus-visible:outline-workbench-outline")
                 .expanded(move || Some(expanded.get()))
                 .child(chrome::disclosure_icon(move || expanded.get(), 12.0))
                 .child(text(move || t!(label)).app_class("text-sm font-semibold"))
@@ -1870,7 +1873,7 @@ fn file_group(changes: Changes, staged: bool, available_rows: Memo<usize>) -> im
         )
         .child(dynamic(move || expanded.get().then(|| {
             tree()
-                .item_class("h-[34px] justify-center rounded-md border border-transparent                             hover:bg-accent selected:border-workbench-outline selected:bg-workbench-selection                             selected:hover:bg-workbench-selection focus-visible:outline-2                             focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px]")
+                .item_class("cursor-pointer disabled:cursor-default h-[34px] justify-center rounded-md border border-transparent                             hover:bg-accent selected:border-workbench-outline selected:bg-workbench-selection                             selected:hover:bg-workbench-selection focus-visible:outline-2                             focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px]")
                 .empty(text(move || t!(empty)).app_class("px-2 py-1 text-xs text-workbench-muted"))
                 .accessibility_label(move || Some(t!(label).into()))
                 .render_item(move |entry: &TreeEntry| changed_file_row(changes, entry, staged))
@@ -1967,7 +1970,7 @@ fn changed_file_row(changes: Changes, entry: &TreeEntry, staged: bool) -> AnyEle
         .child(
             menu_item()
                 .destructive(true)
-                .app_class("rounded-sm px-2 py-1 text-destructive focus:bg-accent")
+                .app_class("cursor-pointer disabled:cursor-default rounded-sm px-2 py-1 text-destructive focus:bg-accent")
                 .on_select(move || {
                     if let Some(file) = changes.unstaged_file(&discard_path) {
                         changes.discard_file(file);

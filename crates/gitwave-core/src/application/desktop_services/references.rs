@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, path::Path};
 
-use super::{PushDestination, PushTag, ReflogEntry, RemoteInfo};
+use super::{PushDestination, PushTag, RemoteInfo};
 use crate::{
     application::{
         branch_checkout::{
@@ -21,7 +21,7 @@ use crate::{
         branch,
         git2_adapter::{open_local, raw_git_error},
         history::{list_branches, resolve_ref_oid},
-        reflog, remote,
+        remote,
         remote::{list_remotes, prepare_branch_push_destination, push_tip_tags},
         stash, tag,
     },
@@ -68,39 +68,6 @@ pub fn edit_repository_remote(
     }
 }
 
-pub fn head_reflog(
-    context: &AppContext,
-    target: &RepoRef,
-) -> Result<(Option<String>, Result<Vec<ReflogEntry>>)> {
-    let path = checked_reflog_path(context, target)?;
-    let repo = context.open_repo(&path)?;
-    let branch = repo
-        .head()
-        .ok()
-        .filter(|head| head.is_branch())
-        .and_then(|head| head.shorthand().ok().map(str::to_owned));
-    Ok((branch, reflog::list_reflog(&repo, "HEAD")))
-}
-
-pub fn list_reflog(
-    context: &AppContext,
-    target: &RepoRef,
-    reference: &str,
-) -> Result<Vec<ReflogEntry>> {
-    let path = checked_reflog_path(context, target)?;
-    reflog::list_reflog(&context.open_repo(&path)?, reference)
-}
-
-pub fn recover_branch(
-    context: &AppContext,
-    target: &RepoRef,
-    name: &str,
-    commit: &str,
-) -> Result<()> {
-    let path = checked_reflog_path(context, target)?;
-    branch::create_branch(&context.open_repo(&path)?, name, commit, false)
-}
-
 pub enum RemoteEdit {
     Add {
         name: String,
@@ -113,17 +80,6 @@ pub enum RemoteEdit {
         push_url: Option<String>,
     },
     Remove(RemoteInfo),
-}
-
-pub fn checked_reflog_path(context: &AppContext, target: &RepoRef) -> Result<String> {
-    let path = selected_repo_path(context, &target.workspace_id, &target.id)?;
-    if path != target.path {
-        return Err(AppError::protocol(
-            usecases::REPO_NOT_FOUND,
-            "Repository path changed. Reopen the reflog.",
-        ));
-    }
-    Ok(path)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

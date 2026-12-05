@@ -321,13 +321,12 @@ impl Branches {
             ))
             .trigger(
                 button()
-                    .app_class("h-8 min-w-[112px] max-w-[220px] flex-row items-center gap-2 rounded-md border border-workbench-divider bg-workbench-panel px-2.5 text-[13px] hover:bg-accent focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px]")
                     .disabled(move || self.busy.get() || !self.entries.with(|entries| {
                         entries.iter().any(|branch| branch.kind == BranchKind::Local)
                     }))
                     .app_class(crate::ui::glass_class(
-                        "h-8 min-w-[112px] max-w-[220px] flex-row items-center gap-2 rounded-md border border-workbench-divider bg-workbench-panel px-2.5 text-[13px] hover:bg-accent focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px]",
-                        "h-8 min-w-[112px] max-w-[220px] flex-row items-center gap-2 rounded-md border border-workbench-glass-border bg-workbench-glass-control px-2.5 text-[13px] hover:bg-workbench-glass-control-hover focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px]",
+                        "cursor-pointer disabled:cursor-default h-8 min-w-[112px] max-w-[220px] flex-row items-center gap-2 rounded-md border border-workbench-divider bg-workbench-panel px-2.5 text-[13px] hover:bg-accent focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px]",
+                        "cursor-pointer disabled:cursor-default h-8 min-w-[112px] max-w-[220px] flex-row items-center gap-2 rounded-md border border-workbench-glass-border bg-workbench-glass-control px-2.5 text-[13px] hover:bg-workbench-glass-control-hover focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px]",
                     ))
                     .child(crate::chrome::icon(crate::chrome::glyph::BRANCH, 15.0))
                     .child(text(current).flex_1().min_w(px(0.0)).truncate())
@@ -392,7 +391,7 @@ impl Branches {
                                         .items_center()
                                         .gap_2()
                                         .app_class(
-                                            "rounded-sm px-2 text-xs hover:bg-accent focus-visible:bg-accent disabled:text-muted-foreground \
+                                            "cursor-pointer disabled:cursor-default rounded-sm px-2 text-xs hover:bg-accent focus-visible:bg-accent disabled:text-muted-foreground \
                                              selected:bg-workbench-selection selected:hover:bg-workbench-selection selected:outline-2 \
                                              selected:outline-workbench-outline selected:outline-offset-[-2px]",
                                         )
@@ -1126,11 +1125,11 @@ pub(crate) fn panel(
         .component_ref(&tree_ref)
         .accessibility_label(|| Some(t!("branches.title").into()))
         .item_class(crate::ui::theme_class(
-            "group/branch-row h-8 selected:h-10 justify-center overflow-hidden rounded-md border border-transparent \
+            "group/branch-row cursor-pointer disabled:cursor-default h-8 selected:h-10 justify-center overflow-hidden rounded-md border border-transparent \
              hover:bg-sidebar-accent selected:border-workbench-outline selected:bg-workbench-selection \
              selected:hover:bg-workbench-selection focus-visible:outline-2 focus-visible:outline-workbench-outline \
              focus-visible:outline-offset-[-2px]",
-            "group/branch-row h-8 selected:h-10 justify-center overflow-hidden rounded-[4px] border border-transparent \
+            "group/branch-row cursor-pointer disabled:cursor-default h-8 selected:h-10 justify-center overflow-hidden rounded-[4px] border border-transparent \
              hover:bg-sidebar-accent selected:border-workbench-outline selected:bg-workbench-selection \
              selected:hover:bg-workbench-selection focus-visible:outline-2 focus-visible:outline-workbench-outline \
              focus-visible:outline-offset-[-2px]",
@@ -1376,7 +1375,7 @@ fn branch_row(
                        action: Box<dyn Fn()>| {
         let target = entry.id.clone();
         menu_item()
-            .app_class("rounded-sm px-2 py-1 focus:bg-accent disabled:opacity-40")
+            .app_class("cursor-pointer disabled:cursor-default rounded-sm px-2 py-1 focus:bg-accent disabled:opacity-40")
             .disabled(move || (writes && state.busy.get()) || unavailable())
             .child(text(move || t!(label)))
             .on_select(move || {

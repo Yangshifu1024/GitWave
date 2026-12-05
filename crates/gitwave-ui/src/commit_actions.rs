@@ -130,7 +130,7 @@ impl CommitActions {
                     Operation::Revert,
                 ].map(|operation| {
                     menu_item()
-                        .app_class("rounded-sm px-2 py-1 hover:bg-accent focus:bg-accent disabled:opacity-40")
+                        .app_class("cursor-pointer disabled:cursor-default rounded-sm px-2 py-1 hover:bg-accent focus:bg-accent disabled:opacity-40")
                         .child(text(move || format!("{}…", operation.label())))
                         .disabled(move || self.busy.get() || self.details.with(Option::is_none))
                         .on_select(move || self.prepare(operation, finished))
@@ -138,7 +138,7 @@ impl CommitActions {
                 .child(menu_separator().app_class("my-1 h-px bg-border"))
                 .children([false, true].map(|full| {
                     menu_item()
-                        .app_class("rounded-sm px-2 py-1 hover:bg-accent focus:bg-accent")
+                        .app_class("cursor-pointer disabled:cursor-default rounded-sm px-2 py-1 hover:bg-accent focus:bg-accent")
                         .child(text(move || if full { t!("commits.menu.copyInfo") } else { t!("commits.menu.copySha") }))
                         .on_select(move || {
                             if let Some(details) = self.details.get_untracked() {

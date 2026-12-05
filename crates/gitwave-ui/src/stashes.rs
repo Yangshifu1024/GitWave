@@ -128,7 +128,7 @@ impl Stashes {
             busy,
             notice,
             target: signal(None),
-            expanded: signal(true),
+            expanded: signal(false),
             creating: signal(false),
             entries: signal(Vec::new()),
             selected: signal(None),
@@ -150,9 +150,8 @@ impl Stashes {
             state.close();
             state.error.set(None);
             state.entries.set(Vec::new());
-            state.expanded.set(true);
+            state.expanded.set(false);
             state.target.set(target);
-            state.refresh();
         });
         state
     }
@@ -225,7 +224,7 @@ impl Stashes {
             .min_w(px(0.0))
             .gap_1()
             .child(
-                button().app_class("group/stash-row h-9 w-full min-w-0 flex-row items-center gap-2 rounded-sm px-2 text-[12px] hover:bg-sidebar-accent selected:bg-row-selection selected:hover:bg-row-selection focus-visible:border-ring")
+                button().app_class("group/stash-row cursor-pointer disabled:cursor-default h-9 w-full min-w-0 flex-row items-center gap-2 rounded-sm px-2 text-[12px] hover:bg-sidebar-accent selected:bg-row-selection selected:hover:bg-row-selection focus-visible:border-ring")
                     .selected(move || self.selected.with(|id| id.as_deref() == Some(selected.as_str())))
                     .disabled(move || self.busy.get() || self.confirming.get())
                     .child(chrome::icon(glyph::ARCHIVE, 13.0).app_class("text-accent-text"))
@@ -239,7 +238,7 @@ impl Stashes {
             .child(
                 view().flex_row().flex_wrap().gap_1().app_class("pl-2")
                     .child(
-                        self.entry_action("changes.stash.view")
+                        self.entry_action("changes.stash.view", "")
                             .on_press(move || {
                                 if self.is_current(&view_target) { self.select_stash(Some(view_action.clone().into())); }
                             }),
@@ -252,8 +251,14 @@ impl Stashes {
                         let entry = entry.clone();
                         let complete = on_change.clone();
                         let target = target.clone();
-                        self.entry_action(label)
-                            .app_class(if action == StashAction::Drop { "text-destructive" } else { "text-workbench-muted" })
+                        self.entry_action(
+                            label,
+                            if action == StashAction::Drop {
+                                "text-destructive"
+                            } else {
+                                "text-workbench-muted"
+                            },
+                        )
                             .on_press(move || {
                                 if self.is_current(&target) { self.update(entry.clone(), action, complete.clone()); }
                             })
@@ -261,9 +266,15 @@ impl Stashes {
             )
     }
 
-    fn entry_action(self, label: &'static str) -> nsh_base::ButtonElement {
+    fn entry_action(self, label: &'static str, tone: &'static str) -> nsh_base::ButtonElement {
+        const BASE: &str = "cursor-pointer disabled:cursor-default h-5 shrink-0 flex-row items-center rounded-sm px-1 text-[10px] hover:bg-sidebar-accent focus-visible:border-ring disabled:opacity-40";
+        let class = if tone.is_empty() {
+            SharedString::from(BASE)
+        } else {
+            SharedString::from(format!("{BASE} {tone}"))
+        };
         button()
-            .app_class("h-5 shrink-0 flex-row items-center rounded-sm px-1 text-[10px] hover:bg-sidebar-accent focus-visible:border-ring disabled:opacity-40")
+            .app_class(class)
             .disabled(move || self.busy.get() || self.confirming.get())
             .child(text(move || t!(label)))
     }
@@ -672,7 +683,7 @@ impl Stashes {
             "M"
         };
         button()
-            .app_class("group/stash-file h-8 min-w-0 flex-row items-center gap-2 rounded-md px-2 text-xs hover:bg-accent selected:bg-row-selection selected:hover:bg-row-selection focus-visible:border-ring")
+            .app_class("group/stash-file cursor-pointer disabled:cursor-default h-8 min-w-0 flex-row items-center gap-2 rounded-md px-2 text-xs hover:bg-accent selected:bg-row-selection selected:hover:bg-row-selection focus-visible:border-ring")
             .selected(move || self.selected_file.with(|selected| selected.as_ref() == Some(&selected_path)))
             .child(text(status).app_class("font-mono text-muted-foreground group-selected/stash-file:text-foreground"))
             .child(text(path.clone()).min_w(px(0.0)).flex_1().truncate())

@@ -214,7 +214,7 @@ impl IgnoreRules {
                                 radio()
                                     .checked(move || self.scope.get() == id)
                                     .disabled(self.writing)
-                                    .app_class("h-[38px] w-full flex-row items-center justify-between gap-3 rounded-md border border-border px-3 checked:border-ring checked:bg-accent")
+                                    .app_class("cursor-pointer disabled:cursor-default h-[38px] w-full flex-row items-center justify-between gap-3 rounded-md border border-border px-3 checked:border-ring checked:bg-accent")
                                     .on_change(move |checked: &bool| {
                                         if *checked {
                                             self.scope.set(id);
