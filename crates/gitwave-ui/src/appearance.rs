@@ -5,6 +5,9 @@ use nsh_base::Theme;
 use nsh_core::{element::set_tokens, prelude::*};
 
 const RADIX_THEME_JSON: &str = include_str!("radix-theme.json");
+pub(crate) const DEFAULT_MONO_FAMILY: &str =
+    nsh_core::element::asset!("fonts/OpenMono-Regular.ttf").family;
+
 static RADIX_THEME: LazyLock<Theme> = LazyLock::new(|| {
     let mut theme = Theme::from_json(RADIX_THEME_JSON).expect("bundled Radix theme is valid JSON");
     apply_workbench_colors(&mut theme, true);
@@ -201,6 +204,7 @@ fn theme_with_fonts(style: Style, sans: &str, mono: &str) -> Theme {
     if style.has_glass() {
         apply_glass_colors(&mut theme, radix);
     }
+    theme.set_font("font-mono", DEFAULT_MONO_FAMILY);
     if sans.is_empty() && mono.is_empty() {
         return theme;
     }
@@ -213,8 +217,18 @@ fn theme_with_fonts(style: Style, sans: &str, mono: &str) -> Theme {
     if let Some(sans) = fonts.font_sans {
         theme.set_font("font-sans", sans.as_ref());
     }
-    if let Some(mono) = fonts.font_mono {
-        theme.set_font("font-mono", mono.as_ref());
+    if !mono.is_empty() {
+        let family = match fonts.font_mono.as_deref() {
+            Some(
+                "GitWave Roboto Mono"
+                | "GitWave Roboto Mono Regular"
+                | "GitWave Roboto Mono Medium",
+            ) => DEFAULT_MONO_FAMILY,
+            Some(family) => family,
+            // An explicit generic value previously used the system monospace family.
+            None => "monospace",
+        };
+        theme.set_font("font-mono", family);
     }
     theme
 }
@@ -226,7 +240,7 @@ pub(crate) fn code_size() -> impl Fn() -> Points + Copy + 'static {
 
 #[cfg(test)]
 mod tests {
-    use super::{RADIX_THEME_JSON, Style, theme_with_fonts};
+    use super::{DEFAULT_MONO_FAMILY, RADIX_THEME_JSON, Style, theme_with_fonts};
     use nsh_base::Theme;
 
     #[test]
@@ -239,8 +253,24 @@ mod tests {
         ] {
             let default = theme_with_fonts(style, "", "");
             let system = theme_with_fonts(style, "system-ui", "");
+            assert_eq!(default.font_mono.as_deref(), Some(DEFAULT_MONO_FAMILY));
             assert_eq!(system.font_sans, default.font_sans);
             assert_eq!(system.font_mono, default.font_mono);
+
+            for mono in ["monospace", "system-ui", "monospace, 'Other Mono'"] {
+                let theme = theme_with_fonts(style, "", mono);
+                assert_eq!(theme.font_mono.as_deref(), Some("monospace"));
+            }
+            for legacy in [
+                "GitWave Roboto Mono",
+                "GitWave Roboto Mono Regular",
+                "'GitWave Roboto Mono Medium', monospace",
+            ] {
+                let theme = theme_with_fonts(style, "", legacy);
+                assert_eq!(theme.font_mono, default.font_mono);
+            }
+            let system_roboto = theme_with_fonts(style, "", "Roboto Mono");
+            assert_eq!(system_roboto.font_mono.as_deref(), Some("Roboto Mono"));
 
             let custom =
                 theme_with_fonts(style, "Inter, sans-serif", "'JetBrains Mono', monospace");
