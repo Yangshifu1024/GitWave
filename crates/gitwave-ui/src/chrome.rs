@@ -6,7 +6,7 @@ use nsh_core::{element::Svg, prelude::*};
 
 use nsh_icon_phosphor::Icon;
 
-use crate::ui::theme_class;
+use crate::ui::{style_class, theme_class};
 
 pub(crate) mod glyph {
     use nsh_icon_phosphor::{Icon, Phosphor};
@@ -66,16 +66,20 @@ pub(crate) fn disclosure_icon(
 }
 
 pub(crate) fn row_context_menu() -> ContextMenuElement {
-    context_menu().popup_class(theme_class(
+    context_menu().popup_class(style_class(
         "rounded-(--radius) border border-border bg-popover p-1 text-popover-foreground shadow-md",
         "rounded-(--radius) border border-border bg-popover p-1 text-popover-foreground shadow-lg",
+        "rounded-(--radius) border border-workbench-glass-border bg-workbench-glass-popover p-1 text-popover-foreground shadow-lg backdrop-blur-lg",
+        "rounded-(--radius) border border-workbench-glass-border bg-workbench-glass-popover p-1 text-popover-foreground shadow-lg backdrop-blur-lg",
     ))
 }
 
 pub(crate) fn popup_menu() -> MenuElement {
-    nsh_base::menu().popup_class(theme_class(
+    nsh_base::menu().popup_class(style_class(
         "min-w-[176px] rounded-(--radius) border border-border bg-popover p-1 text-popover-foreground shadow-md",
         "min-w-[176px] rounded-(--radius) border border-border bg-popover p-1 text-popover-foreground shadow-lg",
+        "min-w-[176px] rounded-(--radius) border border-workbench-glass-border bg-workbench-glass-popover p-1 text-popover-foreground shadow-lg backdrop-blur-lg",
+        "min-w-[176px] rounded-(--radius) border border-workbench-glass-border bg-workbench-glass-popover p-1 text-popover-foreground shadow-lg backdrop-blur-lg",
     ))
 }
 
@@ -87,9 +91,10 @@ pub(crate) fn row_menu_item() -> MenuItemElement {
 }
 
 pub(crate) fn tooltip_label(label: impl IntoReactive<SharedString>) -> Text {
-    text(label).app_class(
+    text(label).app_class(crate::ui::glass_class(
         "rounded-(--radius) border border-border bg-popover px-2 py-1 text-popover-foreground",
-    )
+        "rounded-(--radius) border border-workbench-glass-border bg-workbench-glass-popover px-2 py-1 text-popover-foreground shadow-md backdrop-blur-md",
+    ))
 }
 
 pub(crate) fn empty_resource(label: impl IntoReactive<SharedString>) -> impl IntoElement {
@@ -97,23 +102,35 @@ pub(crate) fn empty_resource(label: impl IntoReactive<SharedString>) -> impl Int
 }
 
 pub(crate) fn title_action() -> ButtonElement {
-    button().app_class(theme_class(
+    button().app_class(style_class(
         "h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-md px-2.5 \
          font-medium text-muted-foreground hover:bg-popover hover:text-foreground \
          focus-visible:border focus-visible:border-ring disabled:opacity-40",
         "h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-[4px] px-2.5 \
          font-medium text-muted-foreground hover:bg-accent hover:text-foreground active:bg-row-selection \
          focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] disabled:opacity-40",
+        "h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-md px-2.5 \
+         font-medium text-workbench-muted hover:bg-workbench-glass-control-hover hover:text-foreground \
+         focus-visible:border focus-visible:border-ring disabled:opacity-40",
+        "h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-[4px] px-2.5 \
+         font-medium text-workbench-muted hover:bg-workbench-glass-control-hover hover:text-foreground active:bg-row-selection \
+         focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] disabled:opacity-40",
     ))
 }
 
 pub(crate) fn workbench_title_action() -> ButtonElement {
-    button().app_class(theme_class(
+    button().app_class(style_class(
         "h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-md px-2.5 \
          font-medium text-workbench-muted hover:bg-popover hover:text-foreground \
          focus-visible:border focus-visible:border-ring disabled:opacity-40",
         "h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-[4px] px-2.5 \
          font-medium text-workbench-muted hover:bg-accent hover:text-foreground active:bg-row-selection \
+         focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] disabled:opacity-40",
+        "h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-md px-2.5 \
+         font-medium text-workbench-muted hover:bg-workbench-glass-control-hover hover:text-foreground \
+         focus-visible:border focus-visible:border-ring disabled:opacity-40",
+        "h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-[4px] px-2.5 \
+         font-medium text-workbench-muted hover:bg-workbench-glass-control-hover hover:text-foreground active:bg-row-selection \
          focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] disabled:opacity-40",
     ))
 }
@@ -123,11 +140,13 @@ pub(crate) fn toolbar_button(
     icon_only: impl Fn() -> bool + Copy + 'static,
 ) -> ButtonElement {
     let uses_radix = crate::appearance::uses_radix();
+    let uses_glass = crate::appearance::uses_glass();
     button().app_class(move || {
-        let surface = if uses_radix() {
-            "rounded-[4px] hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px]"
-        } else {
-            "rounded-md hover:bg-popover focus-visible:border focus-visible:border-ring"
+        let surface = match (uses_radix(), uses_glass()) {
+            (false, false) => "rounded-md hover:bg-popover focus-visible:border focus-visible:border-ring",
+            (true, false) => "rounded-[4px] hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px]",
+            (false, true) => "rounded-md hover:bg-workbench-glass-control-hover focus-visible:border focus-visible:border-ring",
+            (true, true) => "rounded-[4px] hover:bg-workbench-glass-control-hover focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px]",
         };
         let size = if icon_only() {
             "w-7 justify-center px-0"
@@ -143,12 +162,19 @@ pub(crate) fn toolbar_button(
 }
 
 pub(crate) fn panel_action() -> ButtonElement {
-    button().app_class(theme_class(
+    button().app_class(style_class(
         "h-7 shrink-0 flex-row items-center gap-1.5 rounded-md border border-border \
          bg-popover px-2 text-xs hover:bg-accent focus-visible:border-ring disabled:opacity-40",
         "h-7 shrink-0 flex-row items-center gap-1.5 rounded-[4px] border border-input \
          bg-card px-2 text-xs text-card-foreground hover:border-ring active:bg-accent \
          focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] \
+         disabled:border-border disabled:bg-muted disabled:text-muted-foreground",
+        "h-7 shrink-0 flex-row items-center gap-1.5 rounded-md border border-workbench-glass-border \
+         bg-workbench-glass-control px-2 text-xs hover:bg-workbench-glass-control-hover \
+         focus-visible:border-ring disabled:opacity-40",
+        "h-7 shrink-0 flex-row items-center gap-1.5 rounded-[4px] border border-workbench-glass-border \
+         bg-workbench-glass-control px-2 text-xs text-card-foreground hover:border-ring hover:bg-workbench-glass-control-hover \
+         active:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] \
          disabled:border-border disabled:bg-muted disabled:text-muted-foreground",
     ))
 }

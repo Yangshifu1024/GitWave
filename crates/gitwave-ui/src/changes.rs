@@ -19,7 +19,7 @@ use gitwave_core::domain::{
 };
 use nsh_base::{
     DiffHunk, DiffIndicators, DiffLineRange, DiffSide, SelectValue, TreeEntry, TreeItem, button,
-    checkbox, menu, menu_item, tree,
+    checkbox, menu_item, tree,
 };
 use nsh_core::{
     element::{KeyOptions, input, on_key_with},
@@ -1365,7 +1365,10 @@ pub(crate) fn panel(
             view()
                 .h(px(60.0))
                 .flex_none()
-                .app_class("border-b border-workbench-divider bg-workbench-panel")
+                .app_class(crate::ui::glass_class(
+                    "border-b border-workbench-divider bg-workbench-panel",
+                    "border-b border-workbench-glass-border bg-workbench-glass-panel",
+                ))
                 .px_4()
                 .flex_row()
                 .gap_2()
@@ -1587,7 +1590,10 @@ fn diff_modes(split: Signal<bool>) -> impl IntoElement {
         .flex_none()
         .flex_row()
         .gap(px(2.0))
-        .app_class("items-center rounded-md border border-workbench-divider bg-popover p-0.5")
+        .app_class(crate::ui::glass_class(
+            "items-center rounded-md border border-workbench-divider bg-popover p-0.5",
+            "items-center rounded-md border border-workbench-glass-border bg-workbench-glass-control p-0.5",
+        ))
         .children(
             [
                 (false, "app.workbench.unified"),
@@ -2081,11 +2087,10 @@ fn composer(
                     }),
             )
             .child(
-                menu()
+                chrome::popup_menu()
                     .trigger(chrome::panel_action().disabled(move || !changes.can_suggest())
                         .child(chrome::icon(chrome::glyph::SPARKLES, 13.0))
                         .child(text(|| t!("changes.messageBox.generate"))))
-                    .popup_class("rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md")
                     .child(chrome::row_menu_item()
                         .child(text(|| t!("ai.preview.open")))
                         .on_select(move || changes.suggest(false)))
