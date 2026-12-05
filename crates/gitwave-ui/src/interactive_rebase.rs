@@ -12,7 +12,7 @@ use gitwave_core::{
     },
 };
 use nsh_base::{SelectItem, SelectValue};
-use nsh_core::prelude::*;
+use nsh_core::{TouchEvent, TouchPhase, keymap::Keystroke, prelude::*};
 
 const ACTIONS: [(&str, &str, Action); 6] = [
     ("pick", "Pick", Action::Pick),
@@ -30,9 +30,9 @@ pub(crate) struct InteractiveRebase {
     repo: Signal<Option<RepoRef>>,
     busy: Signal<bool>,
     notice: Signal<SharedString>,
+    change_count: Memo<Option<usize>>,
     session: Signal<Option<Session>>,
     commits: Signal<Vec<InteractiveRebaseTodo>>,
-    selected: Signal<Option<SharedString>>,
     error: Signal<Option<SharedString>>,
 }
 
@@ -66,6 +66,7 @@ impl InteractiveRebase {
         repo: Signal<Option<RepoRef>>,
         busy: Signal<bool>,
         notice: Signal<SharedString>,
+        change_count: Memo<Option<usize>>,
     ) -> Self {
         let state = Self {
             owner: Owner::current(),
@@ -73,9 +74,9 @@ impl InteractiveRebase {
             repo,
             busy,
             notice,
+            change_count,
             session: signal_with(None, SignalEquals::Never),
             commits: signal_with(Vec::new(), SignalEquals::Never),
-            selected: signal(None),
             error: signal(None),
         };
         effect(move || {
@@ -111,8 +112,6 @@ impl InteractiveRebase {
                         .set(nsh_core::t!("branches.irebase.noLocalCommits").into());
                 }
                 Ok(Ok(plan)) => {
-                    self.selected
-                        .set(plan.todos().first().map(|todo| todo.oid.clone().into()));
                     self.commits.set(plan.todos().to_vec());
                     self.error.set(None);
                     self.session.set(Some(Session {
@@ -136,170 +135,279 @@ impl InteractiveRebase {
     }
 
     fn editor(self, session: Session, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
+        let title = move || nsh_core::t!("branches.irebase.title", name = &session.upstream);
+        let close = move || self.close();
+        let drag = signal(None::<(String, f32)>);
+        let drop_target = signal(None::<String>);
+        let clear_drag = move || {
+            drag.set(None);
+            drop_target.set(None);
+        };
         crate::ui::dialog()
-            .label(|| nsh_core::t!("branches.menu.interactiveRebase"))
-            .on_cancel(move || self.close())
-            .child(crate::ui::dialog_body(
+            .label(title.clone())
+            .on_cancel(close)
+            .child(crate::ui::dialog_body_with_backdrop(
                 view()
                     .p_4()
                     .gap_3()
-                    .child(crate::ui::dialog_heading(
-                        format!("Interactive rebase onto {}", session.upstream),
-                        move || self.close(),
-                    ))
-                    .child(text(|| nsh_core::t!("branches.irebase.orderHint")))
+                    .child(crate::ui::dialog_heading(title, close))
+                    .child(crate::ui::dialog_label(|| {
+                        nsh_core::t!("branches.irebase.hint")
+                    }))
+                    .child(dynamic(move || {
+                        let message = match self.change_count.get() {
+                            Some(0) => return None,
+                            Some(1) => nsh_core::t!("branches.irebase.dirtyWarning_one", count = 1),
+                            Some(count) => {
+                                nsh_core::t!("branches.irebase.dirtyWarning_other", count = count)
+                            }
+                            None => nsh_core::t!("branches.irebase.worktreeStatusError"),
+                        };
+                        Some(text(message).app_class("text-[12px] text-destructive"))
+                    }))
                     .child(dynamic(move || {
                         self.error.get().map(crate::ui::dialog_error)
                     }))
                     .child(
-                        crate::ui::dialog_select("Commit to edit", move || {
-                            self.selected_todo().map(todo_title)
-                        })
-                        .items(move || {
-                            self.commits.with(|commits| {
-                                commits
-                                    .iter()
-                                    .map(|todo| {
-                                        SelectItem::new(todo.oid.clone(), todo_title(todo.clone()))
-                                    })
-                                    .collect::<Vec<_>>()
+                        scroll()
+                            .max_h(move || px(nsh_core::element::window().height.0 * 0.48))
+                            .app_class("rounded-md border border-border")
+                            .on_mouse_leave(move |_: &MouseEvent| clear_drag())
+                            .on_mouse_up(move |event: &MouseEvent| {
+                                if event.button == Some(MouseButton::Left) {
+                                    clear_drag();
+                                }
                             })
-                        })
-                        .value(move || SelectValue::from(self.selected.get()))
-                        .disabled(self.busy)
-                        .on_change(move |value: &Option<SharedString>| {
-                            self.selected.set(value.clone())
-                        }),
-                    )
-                    .child(
-                        crate::ui::dialog_select("Commit action", move || {
-                            self.selected_todo()
-                                .map(|todo| action_label(todo.action).into())
-                        })
-                        .items(
-                            ACTIONS
-                                .iter()
-                                .map(|(id, label, _)| SelectItem::new(*id, *label))
-                                .collect::<Vec<_>>(),
-                        )
-                        .value(move || {
-                            SelectValue::from(
-                                self.selected_todo()
-                                    .map(|todo| action_id(todo.action).into()),
-                            )
-                        })
-                        .disabled(move || self.busy.get() || self.selected.with(Option::is_none))
-                        .on_change(move |value: &Option<SharedString>| {
-                            if let Some((_, _, action)) = ACTIONS
-                                .iter()
-                                .find(|(id, _, _)| Some(*id) == value.as_deref())
-                            {
-                                self.edit_selected(|todo| todo.action = *action);
-                            }
-                        }),
-                    )
-                    .child(dynamic(move || {
-                        self.selected_todo()
-                            .filter(|todo| matches!(todo.action, Action::Reword | Action::Squash))
-                            .map(|todo| {
-                                let oid = todo.oid.clone();
-                                crate::ui::dialog_input()
-                                    .label(|| nsh_core::t!("changes.messageBox.ariaLabel"))
-                                    .placeholder(|| nsh_core::t!("changes.messageBox.ariaLabel"))
-                                    .multiline(true)
-                                    .readonly(self.busy)
-                                    .value(todo.message.unwrap_or_default())
-                                    .on_change(move |value: &str| {
-                                        self.commits.update(|commits| {
-                                            if let Some(todo) =
-                                                commits.iter_mut().find(|todo| todo.oid == oid)
-                                            {
-                                                todo.message = (!value.trim().is_empty())
-                                                    .then(|| value.to_owned());
-                                            }
-                                        })
+                            .child(view().p_1().gap_1().child(each(
+                                move || {
+                                    self.commits.with(|commits| {
+                                        commits
+                                            .iter()
+                                            .map(|todo| todo.oid.clone())
+                                            .collect::<Vec<_>>()
                                     })
-                            })
-                    }))
-                    .child(
-                        view()
-                            .flex_row()
-                            .gap_2()
-                            .child(
-                                crate::ui::dialog_secondary()
-                                    .child(text(|| nsh_core::t!("branches.irebase.moveEarlier")))
-                                    .disabled(move || {
-                                        self.busy.get() || self.destination(-1).is_none()
-                                    })
-                                    .on_press(move || self.move_selected(-1)),
-                            )
-                            .child(
-                                crate::ui::dialog_secondary()
-                                    .child(text(|| nsh_core::t!("branches.irebase.moveLater")))
-                                    .disabled(move || {
-                                        self.busy.get() || self.destination(1).is_none()
-                                    })
-                                    .on_press(move || self.move_selected(1)),
-                            ),
+                                },
+                                String::clone,
+                                move |oid, index| {
+                                    self.todo_row(oid.get(), index, drag, drop_target)
+                                },
+                            ))),
                     )
                     .child(
                         crate::ui::dialog_actions()
                             .child(
-                                crate::ui::dialog_secondary()
-                                    .child(text(|| nsh_core::t!("common.cancel")))
+                                crate::ui::dialog_cancel()
                                     .disabled(self.busy)
-                                    .on_press(move || self.close()),
+                                    .on_press(close),
                             )
                             .child(
                                 crate::ui::dialog_primary()
                                     .child(text(|| nsh_core::t!("branches.irebase.start")))
-                                    .disabled(self.busy)
+                                    .disabled(move || {
+                                        self.busy.get() || self.change_count.get() != Some(0)
+                                    })
                                     .on_press(move || self.start(on_change.clone())),
                             ),
                     ),
-                630.0,
+                672.0,
+                true,
+                close,
             ))
     }
 
-    fn selected_todo(self) -> Option<InteractiveRebaseTodo> {
-        let selected = self.selected.get()?;
-        self.commits.with(|commits| {
+    fn todo_row(
+        self,
+        oid: String,
+        index: nsh_core::element::ReadSignal<usize>,
+        drag: Signal<Option<(String, f32)>>,
+        drop_target: Signal<Option<String>>,
+    ) -> impl IntoElement {
+        let sha = oid.chars().take(7).collect::<String>();
+        let summary = self.commits.with_untracked(|commits| {
             commits
                 .iter()
-                .find(|todo| todo.oid == selected.as_ref())
-                .cloned()
-        })
-    }
-
-    fn edit_selected(self, edit: impl FnOnce(&mut InteractiveRebaseTodo)) {
-        let Some(selected) = self.selected.get_untracked() else {
-            return;
-        };
-        self.commits.update(|commits| {
-            if let Some(todo) = commits
-                .iter_mut()
-                .find(|todo| todo.oid == selected.as_ref())
-            {
-                edit(todo);
+                .find(|todo| todo.oid == oid)
+                .map(|todo| todo.summary.clone())
+                .unwrap_or_default()
+        });
+        let action = computed({
+            let oid = oid.clone();
+            move || {
+                self.commits.with(|commits| {
+                    commits
+                        .iter()
+                        .find(|todo| todo.oid == oid)
+                        .map_or(Action::Pick, |todo| todo.action)
+                })
             }
         });
+        let capture = KeyCapture::keys(
+            ["alt+up", "alt+down"]
+                .into_iter()
+                .map(|key| Keystroke::parse(key, os()).expect("rebase order key")),
+        );
+        let moved = oid.clone();
+        let target = oid.clone();
+        let released_on = oid.clone();
+        let drag_source = oid.clone();
+        let highlighted = oid.clone();
+        let edited = oid.clone();
+        view()
+            .gap_1()
+            .px_2()
+            .py_1()
+            .app_class(move || Some(if drop_target.with(|target| target.as_deref() == Some(&highlighted)) {
+                "rounded-md border border-ring bg-row-selection"
+            } else {
+                "rounded-md border border-border bg-secondary"
+            }.into()))
+            .on_mouse_move(move |event: &MouseEvent| {
+                if event.pressed_button == Some(MouseButton::Left)
+                    && drag.with_untracked(|from| from.as_ref().is_some_and(|(_, start)| {
+                        (event.page_position.y.0 - start).abs() >= 5.0
+                    }))
+                {
+                    drop_target.set(Some(target.clone()));
+                }
+            })
+            .on_mouse_leave(move |_: &MouseEvent| drop_target.set(None))
+            .on_mouse_up(move |event: &MouseEvent| {
+                if event.button == Some(MouseButton::Left)
+                    && !self.busy.get_untracked()
+                    && let Some((from, start)) = drag.get_untracked()
+                    && (event.page_position.y.0 - start).abs() >= 5.0
+                {
+                    self.reorder(&from, &released_on);
+                }
+            })
+            .child(view().flex_row().items_center().gap_2()
+                .child(
+                    view().focusable(true)
+                        .label(|| nsh_core::t!("conflicts.reorderHint"))
+                        .app_class("h-6 w-4 flex-none items-center justify-center rounded-sm text-muted-foreground focus-visible:border-ring")
+                        .cursor(Cursor::Grab)
+                        .capture_keys(capture)
+                        .on_key_down(move |event: &KeyEvent| {
+                            if event.default_prevented && event.modifiers.alt {
+                                let old = index.get_untracked();
+                                if let Some(next) = match event.key.as_ref() {
+                                    "ArrowUp" => old.checked_sub(1),
+                                    "ArrowDown" => old.checked_add(1),
+                                    _ => None,
+                                } {
+                                    self.move_to(&moved, next);
+                                }
+                            }
+                        })
+                        .on_touch(move |event: &TouchEvent| {
+                            if event.phase == TouchPhase::Start
+                                && !self.busy.get_untracked()
+                                && let Some(point) = event.points.first().filter(|point| {
+                                    point.changed && point.pointer_type == PointerType::Mouse
+                                })
+                            {
+                                drag.set(Some((drag_source.clone(), point.page.y.0)));
+                            }
+                        })
+                        .child(text("⠿").app_class("text-sm")),
+                )
+                .child(
+                    crate::ui::select(
+                        || nsh_core::t!("branches.irebase.actionAria"),
+                        move || Some(action_label(action.get()).into()),
+                    )
+                    .items(ACTIONS.iter().map(|(id, label, _)| SelectItem::new(*id, *label)).collect::<Vec<_>>())
+                    .value(move || SelectValue::from(Some(SharedString::from(action_id(action.get())))))
+                    .w(px(90.0))
+                    .h(px(24.0))
+                    .flex_none()
+                    .disabled(self.busy)
+                    .on_change(move |value: &Option<SharedString>| {
+                        if let Some((_, _, action)) = ACTIONS.iter().find(|(id, _, _)| Some(*id) == value.as_deref()) {
+                            self.edit_todo(&edited, |todo| todo.action = *action);
+                        }
+                    }),
+                )
+                .child(text(sha).app_class("shrink-0 font-mono text-[11px] text-muted-foreground"))
+                .child(text(summary).app_class("min-w-0 flex-1 truncate text-xs"))
+                .children([(-1_isize, "branches.irebase.moveEarlier", crate::chrome::glyph::ARROW_UP), (1, "branches.irebase.moveLater", crate::chrome::glyph::ARROW_DOWN)].map(|(direction, label, icon)| {
+                    let moved = oid.clone();
+                    crate::ui::dialog_secondary()
+                        .h(px(24.0))
+                        .w(px(24.0))
+                        .px(px(0.0))
+                        .accessibility_label(move || Some(nsh_core::t!(label).into()))
+                        .child(crate::chrome::icon(icon, 12.0))
+                        .disabled(move || self.busy.get() || index.get().checked_add_signed(direction).is_none_or(|i| i >= self.commits.with(Vec::len)))
+                        .on_press(move || {
+                            if let Some(next) = index.get_untracked().checked_add_signed(direction) {
+                                self.move_to(&moved, next);
+                            }
+                        })
+                })),
+            )
+            .child(dynamic(move || {
+                let label = match action.get() {
+                    Action::Reword => "branches.irebase.rewordPlaceholder",
+                    Action::Squash => "branches.irebase.squashPlaceholder",
+                    _ => return None,
+                };
+                let message = oid.clone();
+                let edited = oid.clone();
+                let composing = signal(false);
+                Some(crate::ui::dialog_input()
+                    .label(move || nsh_core::t!(label))
+                    .placeholder(move || nsh_core::t!(label))
+                    .multiline(true)
+                    .h(px(48.0))
+                    .readonly(self.busy)
+                    .on_composition_change(move |event: &Composition| composing.set(event.composing))
+                    .on_key_press(move |key: &str| {
+                        if key == "Escape" && !composing.get_untracked() {
+                            self.close();
+                        }
+                    })
+                    .value(move || self.commits.with(|commits| {
+                        commits.iter().find(|todo| todo.oid == message).and_then(|todo| todo.message.clone()).unwrap_or_default()
+                    }))
+                    .on_change(move |value: &str| {
+                        self.edit_todo(&edited, |todo| todo.message = (!value.trim().is_empty()).then(|| value.to_owned()));
+                    }))
+            }))
     }
 
-    fn destination(self, offset: isize) -> Option<(usize, usize)> {
-        let selected = self.selected.get()?;
-        self.commits.with(|commits| {
-            let index = commits
-                .iter()
-                .position(|todo| todo.oid == selected.as_ref())?;
-            let next = index.checked_add_signed(offset)?;
-            (next < commits.len()).then_some((index, next))
-        })
-    }
-
-    fn move_selected(self, offset: isize) {
-        if let Some((index, next)) = self.destination(offset) {
-            self.commits.update(|commits| commits.swap(index, next));
+    fn edit_todo(self, oid: &str, edit: impl FnOnce(&mut InteractiveRebaseTodo)) {
+        if !self.busy.get_untracked() {
+            self.commits.update(|commits| {
+                if let Some(todo) = commits.iter_mut().find(|todo| todo.oid == oid) {
+                    edit(todo);
+                }
+            });
         }
+    }
+
+    fn reorder(self, from: &str, to: &str) {
+        let target = self
+            .commits
+            .with_untracked(|commits| commits.iter().position(|todo| todo.oid == to));
+        if let Some(target) = target {
+            self.move_to(from, target);
+        }
+    }
+
+    fn move_to(self, oid: &str, next: usize) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        self.commits.update(|commits| {
+            if let Some(index) = commits.iter().position(|todo| todo.oid == oid)
+                && next != index
+                && next < commits.len()
+            {
+                let item = commits.remove(index);
+                commits.insert(next, item);
+            }
+        });
     }
 
     fn start(self, on_change: impl Fn() + 'static) {
@@ -310,7 +418,10 @@ impl InteractiveRebase {
         else {
             return;
         };
-        if self.busy.get_untracked() || !self.is_current(&session.repo) {
+        if self.busy.get_untracked()
+            || !self.is_current(&session.repo)
+            || self.change_count.get_untracked() != Some(0)
+        {
             return;
         }
         let commits = self.commits.get_untracked();
@@ -354,16 +465,6 @@ impl InteractiveRebase {
         self.repo
             .with_untracked(|selected| selected.as_ref() == Some(repo))
     }
-}
-
-fn todo_title(todo: InteractiveRebaseTodo) -> SharedString {
-    format!(
-        "{}  {}  {}",
-        action_label(todo.action),
-        todo.oid.get(..7).unwrap_or(&todo.oid),
-        todo.summary
-    )
-    .into()
 }
 
 fn action_id(action: Action) -> &'static str {

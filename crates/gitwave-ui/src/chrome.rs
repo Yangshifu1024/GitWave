@@ -41,6 +41,7 @@ pub(crate) mod glyph {
         SPARKLES => "sparkles",
         TERMINAL => "terminal",
         TAG => "tag",
+        TRASH => "trash",
         CLOSE => "x",
     }
 }

@@ -436,24 +436,23 @@ impl Submodules {
         entry: SubmoduleInfo,
         on_change: impl Fn() + Clone + 'static,
     ) -> impl IntoElement {
-        let title = t!("submodules.deinit.title", name = entry.path);
+        let title = move || t!("submodules.deinit.title", name = entry.path);
         let close = move || self.confirm_remove.set(None);
         ui::dialog()
+            .role(AccessibilityRole::AlertDialog)
             .label(title.clone())
             .on_cancel(close)
-            .child(ui::dialog_body(
+            .child(ui::dialog_body_in_viewport(
                 view()
                     .gap_3()
                     .p_4()
                     .child(ui::dialog_heading(title, close))
-                    .child(text(|| t!("submodules.deinit.description")))
+                    .child(ui::dialog_description(|| {
+                        t!("submodules.deinit.description")
+                    }))
                     .child(
                         ui::dialog_actions()
-                            .child(
-                                ui::dialog_secondary()
-                                    .child(text(|| t!("common.cancel")))
-                                    .on_press(close),
-                            )
+                            .child(ui::focus_dialog_button(ui::dialog_cancel()).on_press(close))
                             .child(
                                 ui::dialog_danger()
                                     .child(text(|| t!("submodules.actions.deinit")))
@@ -473,7 +472,9 @@ impl Submodules {
                                     }),
                             ),
                     ),
-                460.0,
+                420.0,
+                0.9,
+                false,
             ))
     }
 
@@ -495,12 +496,12 @@ impl Submodules {
         ui::dialog()
             .label(title)
             .on_cancel(close)
-            .child(ui::dialog_body(
+            .child(ui::dialog_body_in_viewport(
                 view()
                     .gap_3()
                     .p_4()
                     .child(ui::dialog_heading(title, close))
-                    .child(text(move || {
+                    .child(ui::dialog_description(move || {
                         if adding {
                             t!("submodules.add.credentialsDescription", remote = &host)
                         } else {
@@ -508,76 +509,76 @@ impl Submodules {
                         }
                     }))
                     .child(
-                        ui::dialog_input()
-                            .label(|| t!("common.authPrompt.username"))
-                            .placeholder(|| t!("common.authPrompt.username"))
-                            .value(move || self.auth.with(|auth| auth.username.clone()))
-                            .on_change(move |value: &str| {
-                                self.auth.update(|auth| auth.username = value.to_owned())
-                            }),
-                    )
-                    .child(
-                        ui::dialog_input()
-                            .label(|| t!("common.authPrompt.token"))
-                            .placeholder(|| t!("common.authPrompt.token"))
-                            .masked(true)
-                            .value(move || self.auth.with(|auth| auth.token.clone()))
-                            .on_change(move |value: &str| {
-                                self.auth.update(|auth| auth.token = value.to_owned())
-                            }),
-                    )
-                    .child(ui::checkbox(
-                        || t!("common.authPrompt.remember"),
-                        move || self.auth.with(|auth| auth.remember),
-                        move |checked| self.auth.update(|auth| auth.remember = checked),
-                    ))
-                    .child(
-                        ui::dialog_actions()
+                        view()
+                            .gap_2()
+                            .app_class("rounded-xl bg-background p-3")
                             .child(
-                                ui::dialog_secondary()
-                                    .child(text(|| t!("common.cancel")))
-                                    .on_press(close),
+                                ui::focused_dialog_input(close)
+                                    .min_h(px(34.0))
+                                    .h(px(34.0))
+                                    .label(|| t!("common.authPrompt.username"))
+                                    .placeholder(|| t!("common.authPrompt.username"))
+                                    .value(move || self.auth.with(|auth| auth.username.clone()))
+                                    .on_change(move |value: &str| {
+                                        self.auth.update(|auth| auth.username = value.to_owned())
+                                    }),
                             )
                             .child(
-                                ui::dialog_primary()
-                                    .child(text(move || {
-                                        if adding {
-                                            t!("common.add")
-                                        } else {
-                                            t!("common.authPrompt.submit")
-                                        }
-                                    }))
-                                    .disabled(move || {
-                                        self.busy.get()
-                                            || self.auth.with(|auth| {
-                                                auth.username.trim().is_empty()
-                                                    || auth.token.is_empty()
-                                            })
-                                    })
-                                    .on_press(move || {
-                                        let fields = self.auth.get_untracked();
-                                        if !self.is_current(&prompt.target)
-                                            || fields.username.trim().is_empty()
-                                            || fields.token.is_empty()
-                                        {
-                                            return;
-                                        }
-                                        let auth = InlineAuth::new(
-                                            fields.username.trim().to_owned(),
-                                            fields.token,
-                                            fields.remember,
-                                        )
-                                        .for_remote_origin(prompt.origin.clone());
-                                        close();
-                                        self.run(
-                                            prompt.action.clone(),
-                                            Some(auth),
-                                            on_change.clone(),
-                                        );
+                                ui::focused_dialog_input(close)
+                                    .auto_focus(false)
+                                    .min_h(px(34.0))
+                                    .h(px(34.0))
+                                    .label(|| t!("common.authPrompt.token"))
+                                    .placeholder(|| t!("common.authPrompt.token"))
+                                    .masked(true)
+                                    .value(move || self.auth.with(|auth| auth.token.clone()))
+                                    .on_change(move |value: &str| {
+                                        self.auth.update(|auth| auth.token = value.to_owned())
                                     }),
-                            ),
-                    ),
+                            )
+                            .child(ui::checkbox(
+                                || t!("common.authPrompt.remember"),
+                                move || self.auth.with(|auth| auth.remember),
+                                move |checked| self.auth.update(|auth| auth.remember = checked),
+                            )),
+                    )
+                    .child(ui::dialog_form_actions(
+                        ui::dialog_cancel().w(relative(0.31)).on_press(close),
+                        ui::dialog_primary()
+                            .child(text(move || {
+                                if adding {
+                                    t!("common.add")
+                                } else {
+                                    t!("common.authPrompt.submit")
+                                }
+                            }))
+                            .disabled(move || {
+                                self.busy.get()
+                                    || self.auth.with(|auth| {
+                                        auth.username.trim().is_empty() || auth.token.is_empty()
+                                    })
+                            })
+                            .on_press(move || {
+                                let fields = self.auth.get_untracked();
+                                if !self.is_current(&prompt.target)
+                                    || fields.username.trim().is_empty()
+                                    || fields.token.is_empty()
+                                {
+                                    return;
+                                }
+                                let auth = InlineAuth::new(
+                                    fields.username.trim().to_owned(),
+                                    fields.token,
+                                    fields.remember,
+                                )
+                                .for_remote_origin(prompt.origin.clone());
+                                close();
+                                self.run(prompt.action.clone(), Some(auth), on_change.clone());
+                            }),
+                    )),
                 480.0,
+                0.9,
+                false,
             ))
     }
 

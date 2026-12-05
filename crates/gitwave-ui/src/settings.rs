@@ -449,30 +449,25 @@ impl Settings {
     }
 
     fn editor(self) -> impl IntoElement {
+        let cancel = move || {
+            if self.section.get_untracked() != Section::Ssh || !self.ssh.dismiss_inline() {
+                self.close();
+            }
+        };
         crate::ui::dialog()
             .label(|| t!("settings.title"))
-            .on_cancel(move || {
-                if self.section.get_untracked() != Section::Ssh || !self.ssh.dismiss_inline() {
-                    self.close();
-                }
-            })
-            .child(crate::ui::dialog_body(
+            .on_cancel(cancel)
+            .child(crate::ui::dialog_body_with_backdrop(
                 view()
-                    .h(px(542.0))
-                    .max_h(relative(0.88))
                     .p_4()
-                    .gap_2()
+                    .gap_3()
+                    .child(crate::ui::dialog_heading_with_close(
+                        || t!("settings.title"),
+                        move || self.close(),
+                        move || self.busy.get() || self.ssh.busy() || self.ai.busy(),
+                    ))
                     .child(
-                        view().flex_row().items_center().justify_between()
-                            .child(text(|| t!("settings.title")).app_class("text-base font-semibold"))
-                            .child(chrome::title_action().h(px(20.0)).px_0()
-                                .accessibility_label(|| Some(t!("common.close").into()))
-                                .disabled(move || self.busy.get() || self.ssh.busy() || self.ai.busy())
-                                .child(chrome::icon(glyph::CLOSE, 15.0))
-                                .on_press(move || self.close())),
-                    )
-                    .child(
-                        view().h(px(480.0)).min_h(px(0.0)).flex_row()
+                        view().h(|| px(nsh_core::element::window().height.0 * 0.6)).min_h(px(0.0)).flex_row()
                             .child(
                                 view().w(px(176.0)).flex_none().gap_1().pr_2().border_r_1()
                                     .border_color(move || nsh_base::theme().border)
@@ -507,6 +502,8 @@ impl Settings {
                             })),
                     ),
                 800.0,
+                true,
+                cancel,
             ))
     }
 

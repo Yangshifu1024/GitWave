@@ -228,73 +228,75 @@ impl PrDescription {
     pub(crate) fn dialog(self) -> impl IntoElement {
         dynamic(move || {
             self.target.with(Option::is_some).then(|| {
-                crate::ui::titled_dialog(
-                    || t!("commits.pr.title"),
-                    move || self.close(),
-                    650.0,
-                    |body| {
-                        body.child(dynamic(move || {
-                            if self.ai.active() && !self.accept_when_empty.get() {
-                                view()
-                                    .gap_2()
-                                    .child(self.ai.panel())
-                                    .child(dynamic(move || {
-                                        self.ai.pr_reply().map(|reply| {
-                                            crate::ui::dialog_primary()
-                                                .child(text(|| t!("commits.pr.useGenerated")))
-                                                .on_press(move || {
-                                                    self.title.set(reply.title.clone());
-                                                    self.body.set(reply.body.clone());
-                                                    self.ai.close();
-                                                })
-                                        })
-                                    }))
-                                    .into_element()
-                            } else {
-                                self.draft().into_element()
-                            }
-                        }))
-                    },
-                )
+                let title = || t!("commits.pr.title");
+                crate::ui::dialog()
+                    .label(title)
+                    .on_cancel(move || self.close())
+                    .child(crate::ui::dialog_body(
+                        view()
+                            .p_4()
+                            .gap_3()
+                            .child(text(title).app_class("text-[15.5px] leading-6 font-medium"))
+                            .child(dynamic(move || {
+                                if self.ai.active() && !self.accept_when_empty.get() {
+                                    view()
+                                        .gap_2()
+                                        .child(self.ai.panel())
+                                        .child(dynamic(move || {
+                                            self.ai.pr_reply().map(|reply| {
+                                                crate::ui::dialog_primary()
+                                                    .child(text(|| t!("commits.pr.useGenerated")))
+                                                    .on_press(move || {
+                                                        self.title.set(reply.title.clone());
+                                                        self.body.set(reply.body.clone());
+                                                        self.ai.close();
+                                                    })
+                                            })
+                                        }))
+                                        .into_element()
+                                } else {
+                                    self.draft().into_element()
+                                }
+                            })),
+                        640.0,
+                    ))
             })
         })
     }
 
     fn draft(self) -> impl IntoElement {
         view()
-            .gap_2()
-            .child(crate::ui::dialog_label(|| t!("commits.pr.description")))
-            .child(dynamic(move || {
-                self.accept_when_empty
-                    .get()
-                    .then(|| text(|| t!("commits.pr.generating")))
+            .gap_3()
+            .child(crate::ui::dialog_description(|| {
+                t!("commits.pr.description")
             }))
-            .child(crate::ui::dialog_label(|| t!("commits.pr.titleLabel")))
             .child(
                 crate::ui::dialog_input()
                     .label(|| t!("commits.pr.titleLabel"))
+                    .placeholder(|| t!("commits.pr.titlePlaceholder"))
                     .value(self.title)
                     .readonly(move || self.busy.get() || self.published.with(Option::is_some))
                     .on_change(move |value: &str| self.title.set(value.to_owned())),
             )
-            .child(crate::ui::dialog_label(|| {
-                t!("commits.pr.descriptionMarkdown")
-            }))
             .child(
                 crate::ui::dialog_input()
-                    .label(|| t!("commits.pr.descriptionLabel"))
+                    .label(|| t!("commits.pr.descriptionMarkdown"))
+                    .placeholder(|| t!("commits.pr.bodyPlaceholder"))
                     .multiline(true)
-                    .h(px(178.0))
+                    .h(px(140.0))
                     .value(self.body)
                     .readonly(move || self.busy.get() || self.published.with(Option::is_some))
                     .on_change(move |value: &str| self.body.set(value.to_owned())),
             )
             .child(dynamic(move || {
-                self.error.get().map(crate::ui::dialog_error)
+                self.accept_when_empty
+                    .get()
+                    .then(|| crate::ui::dialog_label(|| t!("commits.pr.generating")))
             }))
             .child(
                 view()
                     .flex_row()
+                    .flex_wrap()
                     .gap_2()
                     .child(
                         crate::ui::dialog_secondary()
@@ -327,6 +329,29 @@ impl PrDescription {
                             }),
                     ),
             )
+            .child(
+                view()
+                    .flex_row()
+                    .gap_2()
+                    .child(
+                        crate::ui::dialog_secondary()
+                            .child(text(|| t!("commits.pr.review")))
+                            .disabled(move || {
+                                self.busy.get()
+                                    || self.ai.active()
+                                    || self.published.with(Option::is_some)
+                            })
+                            .on_press(move || self.review()),
+                    )
+                    .child(
+                        crate::ui::dialog_close()
+                            .disabled(self.busy)
+                            .on_press(move || self.close()),
+                    ),
+            )
+            .child(dynamic(move || {
+                self.error.get().map(crate::ui::dialog_error)
+            }))
             .child(dynamic(move || {
                 self.reviewed.get().map(|target| {
                     let oid = target.oid.chars().take(7).collect::<String>();
@@ -340,8 +365,8 @@ impl PrDescription {
                     };
                     view()
                         .gap_1()
-                        .child(text(label))
-                        .child(text(|| t!("commits.pr.base")))
+                        .child(crate::ui::dialog_description(label))
+                        .child(crate::ui::dialog_label(|| t!("commits.pr.base")))
                         .child(
                             crate::ui::dialog_input()
                                 .label(|| t!("commits.pr.base"))
@@ -362,25 +387,5 @@ impl PrDescription {
             .child(dynamic(move || {
                 self.published.get().map(|url| text(url).select_text())
             }))
-            .child(
-                view()
-                    .flex_row()
-                    .gap_2()
-                    .child(
-                        crate::ui::dialog_primary()
-                            .child(text(|| t!("commits.pr.review")))
-                            .disabled(move || {
-                                self.busy.get()
-                                    || self.ai.active()
-                                    || self.published.with(Option::is_some)
-                            })
-                            .on_press(move || self.review()),
-                    )
-                    .child(
-                        crate::ui::dialog_close()
-                            .disabled(self.busy)
-                            .on_press(move || self.close()),
-                    ),
-            )
     }
 }

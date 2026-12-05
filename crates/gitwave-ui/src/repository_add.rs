@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use gitwave_core::{application::AppContext, domain::workspace::Workspace};
 use nsh_core::{file_dialog::OpenDialog, prelude::*};
 
-use crate::{catalog, ui};
+use crate::{catalog, chrome, ui};
 
 #[derive(Clone, Copy)]
 pub(crate) struct AddRepositories {
@@ -68,109 +68,153 @@ impl AddRepositories {
         completed: impl Fn(Workspace, String, bool) + Copy + 'static,
     ) -> impl IntoElement {
         let locked = move || self.adding.get() || self.browsing.get();
-        crate::ui::titled_dialog(
-            || nsh_core::t!("repo.setup.localDirectories"),
-            move || self.close(),
-            690.0,
-            |body| {
-                body.child(
-                    view()
-                        .flex_row()
-                        .gap_2()
-                        .child(
-                            crate::ui::dialog_input()
-                                .label(|| nsh_core::t!("repo.setup.directory"))
-                                .placeholder(|| nsh_core::t!("repo.setup.directory"))
-                                .value(self.path)
-                                .readonly(locked)
-                                .flex_1()
-                                .on_change(move |value: &str| self.path.set(value.to_owned()))
-                                .on_submit(move |_: &str| self.queue_typed_path()),
-                        )
-                        .child(
-                            crate::ui::dialog_secondary()
-                                .child(text(|| nsh_core::t!("repo.setup.addToList")))
-                                .disabled(move || {
-                                    locked() || self.path.with(|path| path.trim().is_empty())
-                                })
-                                .on_press(move || self.queue_typed_path()),
-                        )
-                        .child(
-                            crate::ui::dialog_secondary()
-                                .child(text(|| nsh_core::t!("common.browse")))
-                                .disabled(locked)
-                                .on_press(move || self.browse()),
-                        ),
-                )
-                .child(
-                    virtual_list(
-                        move || self.paths.with(Vec::len),
-                        move |row| {
-                            view()
-                                .w_full()
-                                .h(px(32.0))
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .gap_2()
-                                .child(
-                                    text(move || {
-                                        self.paths.with(|paths| {
-                                            paths
-                                                .get(row.index())
-                                                .map(|path| path.display().to_string())
-                                                .unwrap_or_default()
-                                        })
+        let close = move || self.close();
+        let title = || nsh_core::t!("commits.repo.addLocalTitle");
+        ui::dialog()
+            .label(title)
+            .on_cancel(close)
+            .child(ui::dialog_body_with_backdrop(
+                view()
+                    .p_4()
+                    .gap_3()
+                    .child(ui::dialog_heading_with_close(title, close, locked))
+                    .child(ui::dialog_description(|| {
+                        nsh_core::t!("commits.repo.addLocalDescription")
+                    }))
+                    .child(
+                        view()
+                            .gap_2()
+                            .child(ui::dialog_label(|| nsh_core::t!("commits.repo.location")))
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(
+                                        ui::focused_dialog_input(close)
+                                            .label(|| nsh_core::t!("commits.repo.location"))
+                                            .placeholder(|| nsh_core::t!("repo.setup.directory"))
+                                            .value(self.path)
+                                            .readonly(locked)
+                                            .min_w(px(0.0))
+                                            .flex_1()
+                                            .on_change(move |value: &str| {
+                                                self.path.set(value.to_owned());
+                                                self.error.set(None);
+                                            })
+                                            .on_submit(move |_: &str| self.queue_typed_path()),
+                                    )
+                                    .child(
+                                        ui::dialog_secondary()
+                                            .size(px(30.0))
+                                            .px_0()
+                                            .accessibility_label(|| {
+                                                Some(nsh_core::t!("common.browse").into())
+                                            })
+                                            .child(chrome::icon(chrome::glyph::OPEN_FOLDER, 14.0))
+                                            .disabled(locked)
+                                            .on_press(move || self.browse()),
+                                    ),
+                            )
+                            .child(dynamic(move || {
+                                self.paths.with(Vec::is_empty).then(|| {
+                                    ui::dialog_description(|| {
+                                        nsh_core::t!("commits.repo.addLocalEmptyHint")
                                     })
-                                    .truncate(),
-                                )
-                                .child(
-                                    crate::ui::dialog_secondary()
-                                        .child(text(|| nsh_core::t!("common.remove")))
-                                        .disabled(locked)
-                                        .on_press(move || {
-                                            self.paths.update(|paths| {
-                                                if row.index() < paths.len() {
-                                                    paths.remove(row.index());
-                                                }
-                                            });
-                                            self.error.set(None);
-                                        }),
-                                )
-                        },
-                    )
-                    .estimated_item_size(px(32.0))
-                    .h(px(160.0)),
-                )
-                .child(dynamic(move || {
-                    self.error.get().map(crate::ui::dialog_error)
-                }))
-                .child(
-                    crate::ui::dialog_actions()
-                        .child(
-                            crate::ui::dialog_close()
-                                .disabled(locked)
-                                .on_press(move || self.close()),
-                        )
-                        .child(
-                            crate::ui::dialog_primary()
-                                .child(text(move || {
-                                    if self.adding.get() {
-                                        "Adding…"
-                                    } else {
-                                        "Add Repositories"
-                                    }
-                                }))
-                                .disabled(move || {
-                                    locked()
-                                        || (self.paths.with(Vec::is_empty)
-                                            && self.path.with(|path| path.trim().is_empty()))
                                 })
-                                .on_press(move || self.submit(completed)),
-                        ),
-                )
-            },
-        )
+                            }))
+                            .child(dynamic(move || {
+                                (!self.paths.with(Vec::is_empty)).then(|| {
+                                    ui::dialog_label(move || {
+                                        nsh_core::t!(
+                                            "commits.repo.addLocalSelected",
+                                            count = self.paths.with(Vec::len)
+                                        )
+                                    })
+                                })
+                            }))
+                            .child(
+                                virtual_list(
+                                    move || self.paths.with(Vec::len),
+                                    move |row| {
+                                        view()
+                                            .w_full()
+                                            .h(px(32.0))
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_2()
+                                            .px_2()
+                                            .app_class("rounded-md bg-muted")
+                                            .child(
+                                                text(move || {
+                                                    self.paths.with(|paths| {
+                                                        paths
+                                                            .get(row.index())
+                                                            .map(|path| path.display().to_string())
+                                                            .unwrap_or_default()
+                                                    })
+                                                })
+                                                .flex_1()
+                                                .min_w(px(0.0))
+                                                .truncate(),
+                                            )
+                                            .child(
+                                                ui::dialog_secondary()
+                                                    .size(px(22.0))
+                                                    .px_0()
+                                                    .accessibility_label(|| {
+                                                        Some(nsh_core::t!("common.remove").into())
+                                                    })
+                                                    .child(chrome::icon(chrome::glyph::CLOSE, 12.0))
+                                                    .disabled(locked)
+                                                    .on_press(move || {
+                                                        self.paths.update(|paths| {
+                                                            if row.index() < paths.len() {
+                                                                paths.remove(row.index());
+                                                            }
+                                                        });
+                                                        self.error.set(None);
+                                                    }),
+                                            )
+                                    },
+                                )
+                                .estimated_item_size(px(32.0))
+                                .h(move || px(self.paths.with(Vec::len).min(5) as f32 * 32.0)),
+                            ),
+                    )
+                    .child(dynamic(move || self.error.get().map(ui::dialog_error)))
+                    .child(ui::dialog_form_actions(
+                        ui::dialog_cancel()
+                            .w(px(110.0))
+                            .disabled(locked)
+                            .on_press(close),
+                        ui::dialog_primary()
+                            .child(text(move || {
+                                let count = self.paths.with(|paths| {
+                                    let typed = self.path.with(|path| {
+                                        let path = path.trim();
+                                        (!path.is_empty())
+                                            .then(|| std::path::absolute(path).ok())
+                                            .flatten()
+                                    });
+                                    paths.len()
+                                        + usize::from(
+                                            typed.is_some_and(|path| !paths.contains(&path)),
+                                        )
+                                });
+                                nsh_core::t!("commits.action.addRepositories", count = count)
+                            }))
+                            .disabled(move || {
+                                locked()
+                                    || (self.paths.with(Vec::is_empty)
+                                        && self.path.with(|path| path.trim().is_empty()))
+                            })
+                            .on_press(move || self.submit(completed)),
+                    )),
+                480.0,
+                false,
+                close,
+            ))
     }
 
     fn queue_typed_path(self) {

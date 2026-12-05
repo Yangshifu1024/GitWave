@@ -35,6 +35,7 @@ pub(crate) struct CommitActions {
     log: OperationLog,
     confirmation: Signal<Option<Confirmation>>,
     explanation: AiPreview,
+    explaining: Signal<bool>,
 }
 
 #[derive(Clone, Copy)]
@@ -94,6 +95,7 @@ impl CommitActions {
             log,
             confirmation: signal_with(None, SignalEquals::Never),
             explanation: AiPreview::new(repository),
+            explaining: signal(false),
         };
         effect(move || {
             repository.with(|_| {});
@@ -169,15 +171,41 @@ impl CommitActions {
             }))
             .child(dynamic(move || {
                 self.explanation.active().then(|| {
-                    crate::ui::titled_dialog(
-                        || t!("commits.header.explainTitle"),
-                        move || self.explanation.close(),
-                        620.0,
-                        |body| {
-                            body
-                                .child(self.explanation.panel())
-                        },
-                    )
+                    let title = move || {
+                        if self.explaining.get() {
+                            self.details.with(|details| {
+                                let Some(commit) = details else {
+                                    return t!("commits.header.explainTitle");
+                                };
+                                let subject = commit.message_full.lines().next().unwrap_or_default().trim();
+                                let title = if subject.is_empty() {
+                                    t!("commits.explain.titleWithSha", sha = short(&commit.sha))
+                                } else {
+                                    t!("commits.explain.titleWithSubject", subject = subject)
+                                };
+                                let mut chars = title.chars();
+                                let head: String = chars.by_ref().take(77).collect();
+                                if chars.next().is_some() { format!("{head}…") } else { title }
+                            })
+                        } else {
+                            t!("ai.preview.open")
+                        }
+                    };
+                    ui::dialog()
+                        .label(title)
+                        .on_cancel(move || self.explanation.close())
+                        .child(ui::dialog_body(
+                            view().p_4().gap_3()
+                                .child(text(title).app_class("text-[15.5px] leading-6 font-medium"))
+                                .child(dynamic(move || {
+                                    if self.explaining.get() {
+                                        self.explanation.commit_explanation_panel(move || self.explain(true)).into_element()
+                                    } else {
+                                        self.explanation.prompt_dialog_panel().into_element()
+                                    }
+                                })),
+                            720.0,
+                        ))
                 })
             }))
     }
@@ -194,6 +222,7 @@ impl CommitActions {
         ) else {
             return;
         };
+        self.explaining.set(direct);
         let task = AiTask::Commit { sha };
         if direct {
             self.explanation.explain(context, repo, task);
@@ -299,81 +328,95 @@ impl CommitActions {
         confirmation: Confirmation,
         finished: impl Fn(Option<String>) + Copy + 'static,
     ) -> impl IntoElement {
-        let title = format!(
-            "{} {}?",
-            confirmation.operation.label(),
-            short(&confirmation.source)
-        );
-        let (description, choices): (String, &[_]) = match &confirmation.plan {
-            Prepared::Checkout(plan) => (
-                format!(
-                    "Checking out this commit detaches HEAD. Choose what to do with {} local changes.",
-                    plan.change_count()
-                ),
-                &[
-                    ("Stash and Checkout", Some(CheckoutChoice::StashAndSwitch)),
-                    ("Discard and Checkout", Some(CheckoutChoice::Discard)),
-                ],
-            ),
-            Prepared::Rewrite(plan) => {
-                let (branch, tip) = plan.destination();
-                let target = format!(
-                    "{} ({})",
-                    branch.unwrap_or("detached HEAD"),
-                    short(&tip.to_string())
-                );
-                let description = match confirmation.operation {
-                    Operation::Revert => {
-                        format!("Apply the inverse of this commit to {target} as a new commit.")
-                    }
-                    _ => format!("Apply this commit to {target} as a new commit."),
+        let sha = short(&confirmation.source);
+        let subject = &confirmation.subject;
+        let (title, description, choices) = match (&confirmation.plan, confirmation.operation) {
+            (Prepared::Checkout(plan), _) => {
+                let count = plan.change_count();
+                let key = if count == 1 {
+                    "branches.switch.dirtyDescription_one"
+                } else {
+                    "branches.switch.dirtyDescription_other"
                 };
                 (
-                    description,
-                    match confirmation.operation {
-                        Operation::Revert => &[("Revert", None)],
-                        _ => &[("Cherry-pick", None)],
-                    },
+                    t!("branches.switch.dirtyTitle", name = plan.local_name()),
+                    t!(key, count = count),
+                    vec![
+                        (
+                            "branches.switch.discard",
+                            Some(CheckoutChoice::Discard),
+                            3.0,
+                            true,
+                        ),
+                        (
+                            "branches.switch.stashAndSwitch",
+                            Some(CheckoutChoice::StashAndSwitch),
+                            4.0,
+                            false,
+                        ),
+                    ],
                 )
             }
+            (Prepared::Rewrite(_), Operation::Revert) => (
+                t!("commits.revert.confirmTitle", sha = sha),
+                t!("commits.revert.confirmDescription", subject = subject),
+                vec![("commits.action.revert", None, 7.0, true)],
+            ),
+            (Prepared::Rewrite(_), _) => (
+                t!("commits.cherryPick.confirmTitle", sha = sha),
+                t!("commits.cherryPick.confirmDescription", subject = subject),
+                vec![("commits.action.cherryPick", None, 7.0, false)],
+            ),
         };
-        crate::ui::dialog()
+        let dismiss = move || self.confirmation.set(None);
+        ui::dialog()
             .label(title.clone())
-            .on_cancel(move || self.confirmation.set(None))
+            .on_cancel(dismiss)
             .child(ui::dialog_body(
                 view()
                     .p_4()
                     .gap_3()
-                    .child(crate::ui::dialog_heading(title, move || {
-                        self.confirmation.set(None)
-                    }))
-                    .child(text(confirmation.subject))
-                    .child(ui::dialog_label(description))
+                    .child(ui::dialog_heading(title, dismiss))
                     .child(
-                        ui::dialog_actions()
+                        view()
+                            .gap(px(35.0))
+                            .child(ui::dialog_description(description))
                             .child(
-                                ui::dialog_secondary()
-                                    .child(text(|| nsh_core::t!("common.cancel")))
-                                    .on_press(move || self.confirmation.set(None)),
-                            )
-                            .children(choices.iter().copied().map(|(label, choice)| {
-                                let button = match choice {
-                                    Some(CheckoutChoice::Discard) => ui::dialog_danger(),
-                                    _ => ui::dialog_primary(),
-                                };
-                                button
-                                    .child(text(label))
-                                    .disabled(self.busy)
-                                    .on_press(move || {
-                                        if let Some(confirmation) =
-                                            self.confirmation.get_untracked()
-                                        {
-                                            self.apply(confirmation, choice, finished);
-                                        }
-                                    })
-                            })),
+                                view()
+                                    .flex_row()
+                                    .gap_2()
+                                    .child(
+                                        ui::dialog_cancel()
+                                            .min_w(px(0.0))
+                                            .flex_1()
+                                            .flex_grow(3.0)
+                                            .on_press(dismiss),
+                                    )
+                                    .children(choices.into_iter().map(
+                                        |(key, choice, grow, danger)| {
+                                            let button = if danger {
+                                                ui::dialog_danger()
+                                            } else {
+                                                ui::dialog_primary()
+                                            };
+                                            button
+                                                .min_w(px(0.0))
+                                                .flex_1()
+                                                .flex_grow(grow)
+                                                .child(text(move || t!(key)))
+                                                .disabled(self.busy)
+                                                .on_press(move || {
+                                                    if let Some(confirmation) =
+                                                        self.confirmation.get_untracked()
+                                                    {
+                                                        self.apply(confirmation, choice, finished);
+                                                    }
+                                                })
+                                        },
+                                    )),
+                            ),
                     ),
-                500.0,
+                480.0,
             ))
     }
 

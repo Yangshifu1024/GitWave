@@ -282,13 +282,37 @@ impl Updates {
 
     fn offer(self, prompt: UpdatePrompt) -> impl IntoElement {
         let automatic = signal(prompt.automatic);
-        let current_version = prompt.current_version.clone();
-        let version = prompt.version.clone();
+        let current_version = prompt.current_version.trim_start_matches('v').to_owned();
+        let version = format!("v{}", prompt.version.trim_start_matches('v'));
+        let release_url =
+            format!("https://github.com/Yangshifu1024/GitWave/releases/tag/{version}");
+        let opening_notes = signal(false);
+        let notes_error = signal(false);
+        let dialog_owner = Owner::current();
+        let show_notes = move || {
+            if opening_notes.get_untracked() {
+                return;
+            }
+            opening_notes.set(true);
+            notes_error.set(false);
+            let opened = open_url(release_url.clone());
+            ui::spawn_for(dialog_owner, async move {
+                notes_error.set(!opened.await);
+                opening_notes.set(false);
+            });
+        };
         let notes = prompt
             .notes
             .clone()
             .filter(|notes| !notes.trim().is_empty());
         let can_install = prompt.can_install;
+        let close = move || self.dismiss();
+        let blocks_close = move || {
+            self.phase.with(|phase| {
+                matches!(phase, Phase::Working(operation) if *operation != Operation::Download)
+            })
+        };
+        let focus_container = self.phase.get_untracked() != Phase::Available;
         let set_automatic = {
             let prompt = prompt.clone();
             move |enabled| {
@@ -298,37 +322,53 @@ impl Updates {
         };
         ui::dialog()
             .label(|| t!("updater.title.available"))
-            .on_cancel(move || self.dismiss())
-            .child(ui::dialog_body(
+            .on_cancel(close)
+            .child(ui::dialog_body_with_backdrop(
                 view()
                     .p_4()
                     .gap_3()
-                    .child(
-                        text(|| t!("updater.title.available")).app_class("text-base font-semibold"),
-                    )
+                    .child(ui::dialog_heading_with_close(
+                        || t!("updater.title.available"),
+                        close,
+                        blocks_close,
+                    ))
                     .child(text(move || {
                         t!("updater.availableVersion", version = version)
                     }))
                     .child((!current_version.is_empty()).then(|| {
-                        ui::dialog_description(move || {
+                        ui::dialog_label(move || {
                             t!("updater.runningVersion", version = current_version)
                         })
                     }))
+                    .child(
+                        ui::dialog_secondary()
+                            .self_start()
+                            .child(text(|| t!("updater.viewReleaseNotes")))
+                            .disabled(move || opening_notes.get() || blocks_close())
+                            .on_press(show_notes),
+                    )
                     .child(notes.map(|notes| {
                         view()
                             .gap_1()
                             .child(ui::dialog_label(|| t!("updater.notesTitle")))
                             .child(
                                 scroll()
-                                    .max_h(px(250.0))
-                                    .app_class("rounded-md border border-border")
+                                    .max_h(px(160.0))
+                                    .app_class("rounded-md bg-muted")
                                     .child(
                                         text_view()
                                             .markdown(move || Some(notes.clone().into()))
                                             .selectable(true)
-                                            .p_3(),
+                                            .text_xs()
+                                            .px_2()
+                                            .py_1(),
                                     ),
                             )
+                    }))
+                    .child(dynamic(move || {
+                        notes_error
+                            .get()
+                            .then(|| ui::dialog_error(t!("updater.notesLinkFailed")))
                     }))
                     .child(dynamic(move || {
                         let active = self.phase.get() == Phase::Available;
@@ -341,7 +381,9 @@ impl Updates {
                         })
                     }))
                     .child(dynamic(move || self.phase_content(prompt.clone()))),
-                540.0,
+                480.0,
+                focus_container,
+                close,
             ))
     }
 
@@ -370,11 +412,12 @@ impl Updates {
                                         self.clear();
                                     }),
                             )
-                            .child(
+                            .child(view().flex_1())
+                            .child(ui::focus_dialog_button(
                                 ui::dialog_secondary()
                                     .child(text(|| t!("updater.actions.later")))
                                     .on_press(move || self.dismiss()),
-                            )
+                            ))
                             .child(self.action(action)),
                     )
                     .into_element()

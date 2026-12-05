@@ -275,103 +275,125 @@ impl Remotes {
     }
 
     fn editor(self, refresh: impl Fn() + Copy + 'static) -> impl IntoElement {
+        use crate::ui;
+
+        let removing = self.confirming.get_untracked();
+        let adding = self.original.with_untracked(Option::is_none);
         let title = move || match self.original.get() {
-            Some(remote) if self.confirming.get() => t!("remotes.delete.title", name = remote.name),
+            Some(remote) if removing => t!("remotes.delete.title", name = remote.name),
             Some(remote) => t!("remotes.edit.title", name = remote.name),
             None => t!("remotes.add.title"),
         };
-        crate::ui::dialog()
+        let close = move || self.close();
+        let composing = signal(false);
+        let on_composition = move |event: &Composition| composing.set(event.composing);
+        let on_key = move |key: &str| {
+            if key == "Escape" && !composing.get_untracked() {
+                close();
+            }
+        };
+        let can_save = move || {
+            !self.busy.get()
+                && self.name.with(|value| !value.trim().is_empty())
+                && self.fetch_url.with(|value| !value.trim().is_empty())
+        };
+        let input = |value: Signal<String>| {
+            ui::dialog_input()
+                .h(px(32.0))
+                .min_h(px(32.0))
+                .text_size(px(14.0))
+                .value(value)
+                .readonly(self.busy)
+                .on_composition_change(on_composition)
+                .on_key_press(on_key)
+                .on_change(move |next: &str| {
+                    value.set(next.to_owned());
+                    self.error.set(None);
+                })
+        };
+        let (content, action) = if removing {
+            (
+                ui::dialog_description(|| t!("remotes.delete.description")).into_element(),
+                ui::dialog_danger()
+                    .child(text(|| t!("common.remove")))
+                    .disabled(self.busy)
+                    .on_press(move || {
+                        if let Some(remote) = self.original.get_untracked() {
+                            self.apply(Edit::Remove(remote), refresh);
+                        }
+                    }),
+            )
+        } else {
+            (
+                view()
+                    .gap_3()
+                    .child(
+                        input(self.name)
+                            .label(|| t!("remotes.edit.name"))
+                            .placeholder(move || {
+                                if adding {
+                                    t!("remotes.add.namePlaceholder")
+                                } else {
+                                    t!("remotes.edit.namePlaceholder")
+                                }
+                            })
+                            .auto_focus(adding),
+                    )
+                    .child(
+                        input(self.fetch_url)
+                            .label(|| t!("remotes.edit.fetchPlaceholder"))
+                            .placeholder(move || {
+                                if adding {
+                                    t!("remotes.add.urlPlaceholder")
+                                } else {
+                                    t!("remotes.edit.fetchPlaceholder")
+                                }
+                            })
+                            .submit_behavior(SubmitBehavior::Submit)
+                            .on_submit(move |_: &str| {
+                                if adding && untracked(can_save) {
+                                    self.save(refresh);
+                                }
+                            }),
+                    )
+                    .child((!adding).then(|| {
+                        input(self.push_url)
+                            .label(|| t!("remotes.edit.pushPlaceholder"))
+                            .placeholder(|| t!("remotes.edit.pushPlaceholder"))
+                    }))
+                    .into_element(),
+                ui::dialog_primary()
+                    .child(text(move || {
+                        if adding {
+                            t!("common.add")
+                        } else {
+                            t!("common.save")
+                        }
+                    }))
+                    .disabled(move || !can_save())
+                    .on_press(move || self.save(refresh)),
+            )
+        };
+        ui::dialog()
             .label(title)
-            .on_cancel(move || self.close())
-            .child(crate::ui::dialog_body(
+            .on_cancel(close)
+            .child(ui::dialog_body_with_backdrop(
                 view()
                     .gap_3()
                     .p_4()
-                    .child(crate::ui::dialog_heading(title, move || self.close()))
-                    .child(dynamic(move || {
-                        self.error.get().map(crate::ui::dialog_error)
-                    }))
-                    .child(dynamic(move || {
-                        if self.confirming.get() {
-                            return text(|| t!("remotes.delete.description")).into_element();
-                        }
-                        view()
-                            .gap_2()
-                            .child(text(|| t!("remotes.edit.name")))
-                            .child(
-                                crate::ui::dialog_input()
-                                    .label(|| t!("remotes.edit.name"))
-                                    .placeholder(|| t!("remotes.add.namePlaceholder"))
-                                    .value(self.name)
-                                    .readonly(self.busy)
-                                    .on_change(move |value: &str| self.name.set(value.to_owned())),
-                            )
-                            .child(text(|| t!("remotes.edit.fetchPlaceholder")))
-                            .child(
-                                crate::ui::dialog_input()
-                                    .label(|| t!("remotes.edit.fetchPlaceholder"))
-                                    .placeholder(|| t!("remotes.add.urlPlaceholder"))
-                                    .value(self.fetch_url)
-                                    .readonly(self.busy)
-                                    .on_change(move |value: &str| {
-                                        self.fetch_url.set(value.to_owned())
-                                    }),
-                            )
-                            .child(self.original.with(Option::is_some).then(|| {
-                                view()
-                                    .gap_1()
-                                    .child(text(|| t!("remotes.edit.pushPlaceholder")))
-                                    .child(
-                                        crate::ui::dialog_input()
-                                            .label(|| t!("remotes.edit.pushPlaceholder"))
-                                            .placeholder(|| t!("remotes.edit.useFetch"))
-                                            .value(self.push_url)
-                                            .readonly(self.busy)
-                                            .on_change(move |value: &str| {
-                                                self.push_url.set(value.to_owned())
-                                            }),
-                                    )
-                            }))
-                            .into_element()
-                    }))
-                    .child(
-                        crate::ui::dialog_actions()
-                            .child(
-                                crate::ui::dialog_secondary()
-                                    .child(text(|| t!("common.cancel")))
-                                    .disabled(self.busy)
-                                    .on_press(move || self.close()),
-                            )
-                            .child(dynamic(move || {
-                                if self.confirming.get() {
-                                    return crate::ui::dialog_danger()
-                                        .child(text(|| t!("common.remove")))
-                                        .disabled(self.busy)
-                                        .on_press(move || {
-                                            if let Some(remote) = self.original.get_untracked() {
-                                                self.apply(Edit::Remove(remote), refresh);
-                                            }
-                                        })
-                                        .into_element();
-                                }
-                                crate::ui::dialog_primary()
-                                    .child(text(move || {
-                                        if self.original.with(Option::is_some) {
-                                            t!("common.save")
-                                        } else {
-                                            t!("remotes.actions.add")
-                                        }
-                                    }))
-                                    .disabled(move || {
-                                        self.busy.get()
-                                            || self.name.with(|value| value.trim().is_empty())
-                                            || self.fetch_url.with(|value| value.trim().is_empty())
-                                    })
-                                    .on_press(move || self.save(refresh))
-                                    .into_element()
-                            })),
-                    ),
-                490.0,
+                    .child(ui::dialog_heading_with_close(title, close, self.busy))
+                    .child(content)
+                    .child(dynamic(move || self.error.get().map(ui::dialog_error)))
+                    .child(ui::dialog_form_actions(
+                        ui::dialog_cancel()
+                            .w(relative(0.3125))
+                            .disabled(self.busy)
+                            .on_press(close),
+                        action,
+                    )),
+                480.0,
+                !adding,
+                close,
             ))
     }
 

@@ -179,13 +179,43 @@ impl AiPreview {
     }
 
     pub(crate) fn panel(self) -> impl IntoElement {
+        self.render_panel(false, None::<fn()>)
+    }
+
+    pub(crate) fn prompt_dialog_panel(self) -> impl IntoElement {
+        self.render_panel(true, None::<fn()>)
+    }
+
+    pub(crate) fn commit_explanation_panel(
+        self,
+        regenerate: impl Fn() + 'static,
+    ) -> impl IntoElement {
+        self.render_panel(true, Some(regenerate))
+    }
+
+    fn render_panel(
+        self,
+        dialog_layout: bool,
+        regenerate: Option<impl Fn() + 'static>,
+    ) -> impl IntoElement {
+        let explains_commit = regenerate.is_some();
         view()
             .gap_3()
+            .child(
+                explains_commit
+                    .then(|| crate::ui::dialog_description(|| t!("commits.explain.description"))),
+            )
             .child(dynamic(move || {
                 self.stage.get().map(|stage| match stage {
                     Stage::Preparing => text(|| t!("ai.preview.loading")).into_element(),
+                    Stage::Reviewing(reviewed) if dialog_layout => {
+                        dialog_prompt_messages(&reviewed.preview).into_element()
+                    }
                     Stage::Reviewing(reviewed) => prompt_messages(&reviewed.preview).into_element(),
                     Stage::Sending => text(|| t!("ai.preview.sending")).into_element(),
+                    Stage::Reply(reply) if explains_commit => {
+                        dialog_message(t!("commits.header.explain"), reply).into_element()
+                    }
                     Stage::Reply(reply) => scroll()
                         .max_h(px(420.0))
                         .child(text(reply).select_text())
@@ -205,11 +235,26 @@ impl AiPreview {
             }))
             .child(
                 crate::ui::dialog_actions()
-                    .child(
+                    .child((!explains_commit).then(|| {
+                        let label = if dialog_layout {
+                            "common.cancel"
+                        } else {
+                            "ai.preview.back"
+                        };
                         crate::ui::dialog_secondary()
-                            .child(text(|| t!("ai.preview.back")))
-                            .on_press(move || self.close()),
-                    )
+                            .child(text(move || t!(label)))
+                            .on_press(move || self.close())
+                    }))
+                    .child(regenerate.map(|regenerate| {
+                        crate::ui::dialog_secondary()
+                            .child(text(|| t!("commits.action.regenerate")))
+                            .disabled(move || {
+                                self.stage.with(|stage| {
+                                    matches!(stage, Some(Stage::Preparing | Stage::Sending))
+                                })
+                            })
+                            .on_press(regenerate)
+                    }))
                     .child(dynamic(move || {
                         self.reply().map(|reply| {
                             crate::ui::dialog_secondary()
@@ -227,7 +272,11 @@ impl AiPreview {
                                     .child(text(|| t!("ai.preview.send")))
                                     .on_press(move || self.send())
                             })
-                    })),
+                    }))
+                    .child(
+                        explains_commit
+                            .then(|| crate::ui::dialog_cancel().on_press(move || self.close())),
+                    ),
             )
     }
 }
@@ -307,4 +356,46 @@ fn prompt_messages(preview: &Preview) -> impl IntoElement {
                     .child(text(preview.prompt.user.clone()).select_text()),
             ),
         )
+}
+
+fn dialog_prompt_messages(preview: &Preview) -> impl IntoElement {
+    let counts = preview.prompt.counts.clone();
+    view()
+        .gap_2()
+        .child(crate::ui::dialog_description(|| {
+            t!("ai.preview.description")
+        }))
+        .child(crate::ui::dialog_label(move || {
+            t!(
+                "ai.preview.counts",
+                emails = counts.emails,
+                phones = counts.phones,
+                secret_lines = counts.secret_lines
+            )
+        }))
+        .child(
+            scroll()
+                .max_h(move || px(nsh_core::element::window().height.0 * 0.52))
+                .child(
+                    view()
+                        .gap_2()
+                        .child(dialog_message(
+                            t!("ai.preview.system"),
+                            preview.prompt.system.clone(),
+                        ))
+                        .child(dialog_message(
+                            t!("ai.preview.user"),
+                            preview.prompt.user.clone(),
+                        )),
+                ),
+        )
+}
+
+fn dialog_message(label: String, message: String) -> impl IntoElement {
+    view().gap_1().child(crate::ui::dialog_label(label)).child(
+        scroll()
+            .max_h(px(160.0))
+            .app_class("rounded-[6px] bg-background p-2")
+            .child(text(message).select_text().app_class("text-xs leading-4")),
+    )
 }

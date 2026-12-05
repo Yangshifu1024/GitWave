@@ -17,6 +17,8 @@ use nsh_core::{
     t,
 };
 
+use crate::ui;
+
 pub(crate) fn guard(
     close_request: Signal<u64>,
     context: Signal<Option<AppContext>>,
@@ -96,34 +98,55 @@ pub(crate) fn guard(
     };
     dynamic(move || {
         confirmation.get().map(|repos| {
-            crate::ui::dialog()
+            ui::dialog()
                 .label(|| t!("quitGuard.title"))
                 .on_cancel(cancel)
-                .child(crate::ui::dialog_body(
+                .child(ui::dialog_body_with_backdrop(
                     view()
                         .p_4()
                         .gap_3()
-                        .child(crate::ui::dialog_heading(|| t!("quitGuard.title"), cancel))
-                        .child(text(|| t!("quitGuard.description")))
-                        .child(scroll().max_h(px(250.0)).child(view().gap_2().children(
-                            repos.into_iter().map(|repo| {
-                                view()
-                                    .gap_1()
-                                    .child(text(repo.nickname.unwrap_or(repo.path)).select_text())
-                                    .child(text(move || {
-                                        t!("quitGuard.fileCount", count = repo.file_count)
-                                    }))
-                            }),
-                        )))
+                        .child(ui::dialog_heading(|| t!("quitGuard.title"), cancel))
+                        .child(ui::dialog_description(|| t!("quitGuard.description")))
                         .child(
-                            crate::ui::dialog_actions()
-                                .child(
-                                    crate::ui::dialog_secondary()
+                            scroll()
+                                .max_h(|| px(nsh_core::element::window().height.0 * 0.5))
+                                .child(view().gap(px(6.0)).children(repos.into_iter().map(
+                                    |repo| {
+                                        view()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_3()
+                                            .app_class("rounded-md bg-muted px-3 py-2")
+                                            .child(
+                                                text(repo.nickname.unwrap_or(repo.path))
+                                                    .flex_1()
+                                                    .min_w(px(0.0))
+                                                    .truncate()
+                                                    .select_text()
+                                                    .app_class("text-sm"),
+                                            )
+                                            .child(
+                                                text(move || {
+                                                    t!(
+                                                        "quitGuard.fileCount",
+                                                        count = repo.file_count
+                                                    )
+                                                })
+                                                .flex_none()
+                                                .app_class("text-xs text-muted-foreground"),
+                                            )
+                                    },
+                                ))),
+                        )
+                        .child(
+                            ui::dialog_actions()
+                                .child(ui::focus_dialog_button(
+                                    ui::dialog_secondary()
                                         .child(text(|| t!("quitGuard.cancel")))
                                         .on_press(cancel),
-                                )
+                                ))
                                 .child(
-                                    crate::ui::dialog_primary()
+                                    ui::dialog_primary()
                                         .child(text(|| t!("quitGuard.confirm")))
                                         .on_press(move || {
                                             if installing() {
@@ -138,6 +161,8 @@ pub(crate) fn guard(
                                 ),
                         ),
                     480.0,
+                    false,
+                    cancel,
                 ))
         })
     })

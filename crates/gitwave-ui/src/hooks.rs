@@ -2,7 +2,7 @@ use std::path::Path;
 
 use gitwave_core::domain::{hooks::HookInfo, workspace::RepoRef};
 use gitwave_core::infrastructure::git::{git2_adapter::open_local, hooks};
-use nsh_base::{SelectItem, SelectValue};
+use nsh_base::button;
 use nsh_core::prelude::*;
 
 use crate::ui;
@@ -51,7 +51,7 @@ impl Hooks {
     }
 
     pub(crate) fn dialogs(self) -> impl IntoElement {
-        dynamic(move || self.target.get().map(|target| self.editor(target)))
+        dynamic(move || self.target.with(Option::is_some).then(|| self.editor()))
     }
 
     fn advance(self) -> u64 {
@@ -141,118 +141,155 @@ impl Hooks {
         })
     }
 
-    fn editor(self, target: RepoRef) -> impl IntoElement {
-        let font_size = crate::appearance::code_size();
-        crate::ui::titled_dialog(
+    fn editor(self) -> impl IntoElement {
+        ui::titled_dialog(
             || nsh_core::t!("repo.hooks.title"),
             move || self.cancel(),
-            690.0,
+            720.0,
             |body| {
-                body.child(text(target.path).select_text())
-                    .child(
-                        ui::dialog_select("Hook", move || self.selected.get())
-                            .items(move || {
-                                self.entries.with(|entries| {
-                                    entries
-                                        .iter()
-                                        .map(|entry| {
-                                            SelectItem::new(entry.name.clone(), entry.name.clone())
+                body.child(ui::dialog_description(|| {
+                    nsh_core::t!("repo.hooks.description")
+                }))
+                .child(
+                    view()
+                        .flex_row()
+                        .gap_3()
+                        .child(self.hook_list())
+                        .child(self.script_editor()),
+                )
+                .child(dynamic(move || self.error.get().map(ui::dialog_error)))
+                .child(
+                    ui::dialog_actions().child(
+                        ui::dialog_primary()
+                            .child(text(move || {
+                                self.selected.get().map_or_else(
+                                    || nsh_core::t!("common.save"),
+                                    |name| nsh_core::t!("repo.hooks.saveName", name = name),
+                                )
+                            }))
+                            .disabled(move || {
+                                self.busy.get()
+                                    || self.baseline.with(|original| {
+                                        original.as_ref().is_none_or(|original| {
+                                            self.script.with(|draft| draft == original)
                                         })
-                                        .collect::<Vec<_>>()
-                                })
+                                    })
                             })
-                            .value(move || SelectValue::from(self.selected.get()))
-                            .disabled(move || self.busy.get() || self.entries.with(Vec::is_empty))
-                            .on_change(move |name: &Option<SharedString>| {
-                                if let Some(name) = name {
-                                    self.select(name.clone());
-                                }
-                            }),
-                    )
-                    .child(dynamic(move || {
-                        self.selected_entry().map(|entry| {
-                            let status = if !entry.exists {
-                                "Missing"
-                            } else if cfg!(unix) && entry.executable {
-                                "Executable"
-                            } else if cfg!(unix) {
-                                "Execute permission missing"
-                            } else {
-                                "Installed"
-                            };
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .gap_2()
-                                .child(text(status))
-                                .child(text(entry.actual_path).select_text())
-                        })
-                    }))
-                    .child(dynamic(move || {
-                        self.error.get().map(crate::ui::dialog_error)
-                    }))
-                    .child(
-                        crate::ui::dialog_input()
-                            .label(|| nsh_core::t!("repo.hooks.script"))
-                            .app_class("font-mono rounded-md border border-input bg-popover p-2")
-                            .text_size(font_size)
-                            .multiline(true)
-                            .h(px(240.0))
-                            .value(self.script)
-                            .readonly(move || {
-                                self.busy.get() || self.baseline.with(Option::is_none)
-                            })
-                            .on_change(move |script: &str| self.script.set(script.to_owned())),
-                    )
-                    .child(
-                        crate::ui::dialog_actions()
-                            .child(
-                                crate::ui::dialog_primary()
-                                    .child(text(|| nsh_core::t!("common.save")))
-                                    .disabled(move || {
-                                        self.busy.get()
-                                            || self.baseline.with(|original| {
-                                                original.as_ref().is_none_or(|original| {
-                                                    self.script.with(|draft| draft == original)
-                                                })
-                                            })
-                                    })
-                                    .on_press(move || self.save()),
-                            )
-                            .child(
-                                crate::ui::dialog_secondary()
-                                    .child(text(|| nsh_core::t!("repo.hooks.insertSample")))
-                                    .disabled(move || {
-                                        self.busy.get()
-                                            || self.baseline.with(Option::is_none)
-                                            || self
-                                                .selected
-                                                .with(|name| name.as_deref() != Some("pre-commit"))
-                                    })
-                                    .on_press(move || {
-                                        self.script.set(PRE_COMMIT_SAMPLE.to_owned())
-                                    }),
-                            )
-                            .child(
-                                crate::ui::dialog_secondary()
-                                    .child(text(|| nsh_core::t!("repo.hooks.reload")))
-                                    .disabled(move || {
-                                        self.busy.get() || self.selected.with(Option::is_none)
-                                    })
-                                    .on_press(move || {
-                                        if let Some(name) = self.selected.get_untracked() {
-                                            self.select(name);
-                                        }
-                                    }),
-                            )
-                            .child(
-                                crate::ui::dialog_close()
-                                    .disabled(self.busy)
-                                    .on_press(move || self.cancel()),
-                            ),
-                    )
+                            .on_press(move || self.save()),
+                    ),
+                )
             },
         )
+    }
+
+    fn hook_list(self) -> impl IntoElement {
+        virtual_list(
+            move || self.entries.with(Vec::len),
+            move |row| {
+                let entry = self.entries.with(|entries| entries.get(row.index()).cloned());
+                let Some(entry) = entry else {
+                    return view().into_element();
+                };
+                let name = SharedString::from(entry.name);
+                let selected_name = name.clone();
+                let action = name.clone();
+                button()
+                    .app_class("h-7 w-full flex-row items-center gap-2 rounded-md px-2 text-left hover:bg-accent selected:bg-accent")
+                    .selected(move || self.selected.with(|selected| selected.as_ref() == Some(&selected_name)))
+                    .disabled(self.busy)
+                    .accessibility_label(Some(name.clone()))
+                    .child(
+                        view()
+                            .size(px(6.0))
+                            .flex_none()
+                            .app_class(if entry.exists {
+                                "rounded-full bg-primary"
+                            } else {
+                                "rounded-full border border-border"
+                            }),
+                    )
+                    .child(
+                        text(name)
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .app_class("font-mono text-xs")
+                            .truncate(),
+                    )
+                    .on_press(move || self.select(action.clone()))
+                    .into_element()
+            },
+        )
+        .estimated_item_size(px(30.0))
+        .w(px(176.0))
+        .h(px(318.0))
+        .flex_none()
+    }
+
+    fn script_editor(self) -> impl IntoElement {
+        let font_size = crate::appearance::code_size();
+        view().min_w(px(0.0)).flex_1().child(dynamic(move || {
+            let Some(name) = self.selected.get() else {
+                return ui::dialog_label(|| nsh_core::t!("repo.hooks.selectHint")).into_element();
+            };
+            view()
+                .gap_2()
+                .child(dynamic(move || {
+                    self.selected_entry().map(|entry| {
+                        text(nsh_core::t!(
+                            "repo.hooks.actualPath",
+                            path = entry.actual_path
+                        ))
+                        .select_text()
+                        .app_class("font-mono text-[11px] text-muted-foreground")
+                    })
+                }))
+                .child(
+                    ui::dialog_input()
+                        .label(|| nsh_core::t!("repo.hooks.script"))
+                        .placeholder(move || {
+                            nsh_core::t!("repo.hooks.scriptPlaceholder", name = &name)
+                        })
+                        .app_class("font-mono rounded-md border border-input bg-popover p-2")
+                        .text_size(font_size)
+                        .multiline(true)
+                        .h(px(280.0))
+                        .w_full()
+                        .value(self.script)
+                        .readonly(move || self.busy.get() || self.baseline.with(Option::is_none))
+                        .on_change(move |script: &str| self.script.set(script.to_owned())),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .gap_2()
+                        .child(
+                            ui::dialog_secondary()
+                                .child(text(|| nsh_core::t!("repo.hooks.insertSample")))
+                                .accessibility_label(|| {
+                                    Some(nsh_core::t!("repo.hooks.insertSampleTitle").into())
+                                })
+                                .disabled(move || {
+                                    self.busy.get()
+                                        || self.baseline.with(Option::is_none)
+                                        || self
+                                            .selected
+                                            .with(|name| name.as_deref() != Some("pre-commit"))
+                                })
+                                .on_press(move || self.script.set(PRE_COMMIT_SAMPLE.to_owned())),
+                        )
+                        .child(
+                            ui::dialog_secondary()
+                                .child(text(|| nsh_core::t!("repo.hooks.reload")))
+                                .disabled(self.busy)
+                                .on_press(move || {
+                                    if let Some(name) = self.selected.get_untracked() {
+                                        self.select(name);
+                                    }
+                                }),
+                        ),
+                )
+                .into_element()
+        }))
     }
 
     fn save(self) {

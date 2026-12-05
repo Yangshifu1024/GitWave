@@ -137,7 +137,7 @@ pub(crate) fn checkbox(
 }
 
 pub(crate) fn dialog_body(content: impl IntoElement, width: f32) -> impl IntoElement {
-    dialog_surface(content, width, true)
+    dialog_surface(content, width, None, true, None, None)
 }
 
 pub(crate) fn dialog() -> nsh_core::element::Dialog {
@@ -156,9 +156,15 @@ pub(crate) fn titled_dialog(
     dialog()
         .label(title.clone())
         .on_cancel(close.clone())
-        .child(dialog_body(
-            build(view().p_4().gap_3().child(dialog_heading(title, close))),
+        .child(dialog_body_with_backdrop(
+            build(view().p_4().gap_3().child(dialog_heading_with_close(
+                title,
+                close.clone(),
+                false,
+            ))),
             width,
+            true,
+            close,
         ))
 }
 
@@ -166,23 +172,41 @@ pub(crate) fn dialog_heading(
     title: impl IntoReactive<SharedString>,
     close: impl Fn() + 'static,
 ) -> impl IntoElement {
+    dialog_header(title, close, false, false)
+}
+
+pub(crate) fn dialog_heading_with_close(
+    title: impl IntoReactive<SharedString>,
+    close: impl Fn() + 'static,
+    disabled: impl IntoReactive<bool>,
+) -> impl IntoElement {
+    dialog_header(title, close, disabled, true)
+}
+
+fn dialog_header(
+    title: impl IntoReactive<SharedString>,
+    close: impl Fn() + 'static,
+    disabled: impl IntoReactive<bool>,
+    round_close: bool,
+) -> impl IntoElement {
+    let neutral_close = "size-6 shrink-0 flex-row items-center justify-center rounded-full bg-accent/50 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:border focus-visible:border-ring";
+    let radix_close = if round_close {
+        "size-6 shrink-0 flex-row items-center justify-center rounded-full bg-accent/50 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px]"
+    } else {
+        "size-6 shrink-0 flex-row items-center justify-center rounded-[4px] text-muted-foreground hover:bg-accent hover:text-foreground \
+         active:bg-row-selection focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px]"
+    };
     view()
         .flex_row()
         .items_center()
         .gap_3()
         .flex_none()
-        .child(
-            text(title)
-                .app_class("flex-1 min-w-0 text-[15.5px] leading-6 font-medium"),
-        )
+        .child(text(title).app_class("flex-1 min-w-0 text-[15.5px] leading-6 font-medium"))
         .child(
             button()
-                .app_class(theme_class(
-                    "size-6 shrink-0 flex-row items-center justify-center rounded-full bg-accent/50 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:border focus-visible:border-ring",
-                    "size-6 shrink-0 flex-row items-center justify-center rounded-[4px] text-muted-foreground hover:bg-accent hover:text-foreground \
-                     active:bg-row-selection focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px]",
-                ))
+                .app_class(theme_class(neutral_close, radix_close))
                 .accessibility_label(|| Some(nsh_core::t!("common.close").into()))
+                .disabled(disabled.into_reactive())
                 .child(crate::chrome::icon(crate::chrome::glyph::CLOSE, 14.0))
                 .on_press(close),
         )
@@ -202,24 +226,25 @@ pub(crate) fn dialog_error(message: impl Into<SharedString>) -> impl IntoElement
         .app_class("rounded-md border border-destructive/30 bg-popover px-2.5 py-2 text-[12px] text-destructive")
 }
 
-pub(crate) fn dialog_field(
-    label: impl IntoReactive<SharedString>,
-    control: impl IntoElement,
-) -> impl IntoElement {
-    view()
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .child(view().w(px(72.0)).flex_none().child(dialog_label(label)))
-        .child(view().flex_1().min_w(px(0.0)).child(control))
-}
-
 pub(crate) fn dialog_input() -> nsh_core::element::Input {
     nsh_core::element::input().app_class(theme_class(
         "min-h-9 rounded-md border border-input bg-background px-2 py-1.5 text-[13px] focus:border-ring",
         "min-h-9 rounded-[6px] border border-input bg-background px-2 py-1.5 text-[13px] \
          focus:outline-2 focus:outline-ring focus:outline-offset-[-1px]",
     ))
+}
+
+pub(crate) fn focused_dialog_input(close: impl Fn() + 'static) -> nsh_core::element::Input {
+    let composing = signal(false);
+    dialog_input()
+        .auto_focus(true)
+        .submit_behavior(SubmitBehavior::Submit)
+        .on_composition_change(move |event: &Composition| composing.set(event.composing))
+        .on_key_press(move |key: &str| {
+            if key == "Escape" && !composing.get_untracked() {
+                close();
+            }
+        })
 }
 
 pub(crate) fn dialog_actions() -> View {
@@ -230,6 +255,27 @@ pub(crate) fn dialog_actions() -> View {
         .justify_end()
         .gap_2()
         .flex_none()
+}
+
+pub(crate) fn dialog_form_actions(cancel: ButtonElement, action: ButtonElement) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .child(cancel.flex_none())
+        .child(action.flex_1().min_w(px(0.0)))
+}
+
+pub(crate) fn focus_dialog_button(button: ButtonElement) -> ButtonElement {
+    let target = element_ref();
+    let first_layout = Cell::new(true);
+    button
+        .element_ref(&target)
+        .on_layout(move |_: &Bounds<Points>| {
+            if first_layout.replace(false) {
+                target.focus();
+            }
+        })
 }
 
 pub(crate) fn dialog_secondary() -> ButtonElement {
@@ -272,30 +318,94 @@ pub(crate) fn dialog_danger() -> ButtonElement {
     ))
 }
 
-pub(crate) fn dialog_body_with_focused_content(
+pub(crate) fn dialog_body_in_viewport(
     content: impl IntoElement,
     width: f32,
+    fraction: f32,
+    focus_container: bool,
 ) -> impl IntoElement {
-    dialog_surface(content, width, false)
+    dialog_surface(content, width, Some(fraction), focus_container, None, None)
+}
+
+pub(crate) fn dialog_body_with_backdrop(
+    content: impl IntoElement,
+    width: f32,
+    focus_container: bool,
+    close: impl Fn() + 'static,
+) -> impl IntoElement {
+    dialog_surface(
+        content,
+        width,
+        Some(0.9),
+        focus_container,
+        Some(Box::new(close)),
+        None,
+    )
+}
+
+pub(crate) fn command_dialog_body(
+    content: impl IntoElement,
+    close: impl Fn() + 'static,
+) -> impl IntoElement {
+    dialog_surface(
+        content,
+        560.0,
+        Some(0.92),
+        false,
+        Some(Box::new(close)),
+        Some(0.12),
+    )
 }
 
 fn dialog_surface(
     content: impl IntoElement,
     width: f32,
+    fraction: Option<f32>,
     focus_container: bool,
+    dismiss_backdrop: Option<Box<dyn Fn()>>,
+    top_offset: Option<f32>,
 ) -> impl IntoElement {
     let focus = element_ref();
     let first_layout = Cell::new(true);
-    view()
-        .flex_1()
-        .items_center()
-        .justify_center()
-        .p_4()
-        .app_class(theme_class("bg-foreground/40 dark:bg-background/60", "bg-overlay"))
+    let layer = view().flex_1().items_center();
+    let layer = if let Some(offset) = top_offset {
+        layer
+            .justify_start()
+            .pt(move || nsh_core::element::window().height * offset)
+            .pb_4()
+    } else if fraction.is_some() {
+        layer.justify_center().py_4()
+    } else {
+        layer.justify_center().p_4()
+    };
+    let surface_class = if fraction.is_some() {
+        theme_class(
+            "rounded-[12px] border border-border bg-popover text-popover-foreground shadow-lg",
+            "rounded-[12px] border border-border bg-popover text-popover-foreground \
+             shadow-[0_12px_60px_#0003,0_16px_36px_-20px_#0006] \
+             dark:shadow-[0_12px_60px_#0008,0_16px_36px_-20px_#000b]",
+        )
+    } else {
+        theme_class(
+            "rounded-(--radius) border border-border bg-popover text-popover-foreground shadow-lg",
+            "rounded-(--radius) border border-border bg-popover text-popover-foreground \
+             shadow-[0_12px_60px_#0003,0_16px_36px_-20px_#0006] \
+             dark:shadow-[0_12px_60px_#0008,0_16px_36px_-20px_#000b]",
+        )
+    };
+    layer
+        .app_class(theme_class(
+            "bg-foreground/40 dark:bg-background/60",
+            "bg-overlay",
+        ))
+        .child(
+            dismiss_backdrop
+                .map(|close| view().absolute().inset_0().focusable(false).on_press(close)),
+        )
         .child(
             view()
                 .w(px(width))
-                .max_w(relative(1.0))
+                .max_w(relative(fraction.unwrap_or(1.0)))
                 .focusable(focus_container)
                 .element_ref(&focus)
                 .on_layout(move |_: &Bounds<Points>| {
@@ -303,12 +413,7 @@ fn dialog_surface(
                         focus.focus();
                     }
                 })
-                .app_class(theme_class(
-                    "rounded-(--radius) border border-border bg-popover text-popover-foreground shadow-lg",
-                    "rounded-(--radius) border border-border bg-popover text-popover-foreground \
-                     shadow-[0_12px_60px_#0003,0_16px_36px_-20px_#0006] \
-                     dark:shadow-[0_12px_60px_#0008,0_16px_36px_-20px_#000b]",
-                ))
+                .app_class(surface_class)
                 .child(content),
         )
 }

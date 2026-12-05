@@ -150,6 +150,7 @@
       "pauseCleared": "Aborted interactive rebase — branch restored to its pre-rebase tip",
       "dirtyWarning_one": "Working copy has {{count}} uncommitted file — commit or stash before rebasing",
       "dirtyWarning_other": "Working copy has {{count}} uncommitted files — commit or stash before rebasing",
+      "worktreeStatusError": "Could not verify the working copy.",
       "orderHint": "Commits replay in the order shown. Starting the rebase can rewrite this branch’s history.",
       "moveEarlier": "Move earlier",
       "moveLater": "Move later"

@@ -150,6 +150,7 @@
       "pauseCleared": "已中止交互式变基——分支已恢复到变基前的位置",
       "dirtyWarning_one": "工作副本中有 {{count}} 个未提交文件——变基前请先提交或贮藏",
       "dirtyWarning_other": "工作副本中有 {{count}} 个未提交文件——变基前请先提交或贮藏",
+      "worktreeStatusError": "无法验证工作副本。",
       "orderHint": "Commit 将按当前顺序重放。开始 rebase 可能重写此分支的历史。",
       "moveEarlier": "向前移动",
       "moveLater": "向后移动"

@@ -20,7 +20,11 @@ use gitwave_core::{
 };
 use nsh_core::{file_dialog::OpenDialog, prelude::*};
 
-use crate::{sync::auth_challenge, ui, ui::checkbox};
+use crate::{
+    chrome::{self, glyph},
+    sync::auth_challenge,
+    ui::{self, checkbox},
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -38,7 +42,7 @@ impl Mode {
 
     fn action(self) -> String {
         nsh_core::t!(match self {
-            Self::Init => "menu.repository.init.label",
+            Self::Init => "commits.action.create",
             Self::Clone => "menu.repository.clone.label",
         })
     }
@@ -81,7 +85,7 @@ pub(crate) struct RepositorySetup {
     destination: Signal<String>,
     url: Signal<String>,
     browsing: Signal<bool>,
-    progress: Signal<Option<SharedString>>,
+    progress: Signal<Option<(SharedString, Option<f32>)>>,
     error: Signal<Option<SharedString>>,
     cancel: Signal<Option<CancelFlag>>,
     timed_out: Signal<bool>,
@@ -158,57 +162,141 @@ impl RepositorySetup {
     fn editor(self, mode: Mode, complete: impl Fn(RepoRef) + Copy + 'static) -> impl IntoElement {
         let fields_locked =
             move || self.adding.get() || self.browsing.get() || self.prompt.with(Option::is_some);
+        let close = move || self.cancel_or_close();
+        let close_backdrop = move || {
+            if !fields_locked() {
+                close();
+            }
+        };
+        let submit_locked = move || {
+            fields_locked()
+                || self.git_busy.get()
+                || self.destination.with(|path| path.trim().is_empty())
+                || (mode == Mode::Clone && self.url.with(|url| url.trim().is_empty()))
+        };
+        let destination = if mode == Mode::Init {
+            ui::focused_dialog_input(close).on_submit(move |_: &str| {
+                if !submit_locked() {
+                    self.submit(mode, complete);
+                }
+            })
+        } else {
+            ui::dialog_input()
+        };
         crate::ui::dialog()
             .label(move || mode.title())
-            .on_cancel(move || self.cancel_or_close())
-            .child(ui::dialog_body(
+            .on_cancel(close)
+            .child(ui::dialog_body_with_backdrop(
                 view()
                     .p_4()
                     .gap_3()
-                    .child(crate::ui::dialog_heading(
+                    .child(ui::dialog_heading_with_close(
                         move || mode.title(),
-                        move || self.cancel_or_close(),
+                        close,
+                        move || {
+                            self.browsing.get()
+                                || (self.adding.get() && self.cancel.with(Option::is_none))
+                        },
                     ))
+                    .child(ui::dialog_description(move || {
+                        nsh_core::t!(match mode {
+                            Mode::Init => "commits.repo.initDescription",
+                            Mode::Clone => "commits.repo.cloneDescription",
+                        })
+                    }))
                     .child((mode == Mode::Clone).then(|| {
                         view()
                             .gap_1()
                             .child(ui::dialog_label(|| nsh_core::t!("repo.setup.url")))
                             .child(
-                                crate::ui::dialog_input()
+                                ui::focused_dialog_input(close)
                                     .label(|| nsh_core::t!("repo.setup.url"))
-                                    .placeholder("https://example.com/repository.git")
+                                    .placeholder(|| {
+                                        nsh_core::t!("commits.repo.cloneUrlPlaceholder")
+                                    })
                                     .value(self.url)
                                     .readonly(fields_locked)
-                                    .on_change(move |value: &str| self.url.set(value.to_owned())),
-                            )
-                    }))
-                    .child(ui::dialog_label(|| nsh_core::t!("repo.setup.destination")))
-                    .child(
-                        view()
-                            .flex_row()
-                            .gap_2()
-                            .child(
-                                crate::ui::dialog_input()
-                                    .label(|| nsh_core::t!("repo.setup.destination"))
-                                    .placeholder(|| nsh_core::t!("repo.setup.chooseDestination"))
-                                    .value(self.destination)
-                                    .readonly(fields_locked)
-                                    .flex_1()
-                                    .on_change(move |value: &str| {
-                                        self.destination.set(value.to_owned())
+                                    .on_change(move |value: &str| self.url.set(value.to_owned()))
+                                    .on_submit(move |_: &str| {
+                                        if !submit_locked() {
+                                            self.submit(mode, complete);
+                                        }
                                     }),
                             )
                             .child(
-                                crate::ui::dialog_secondary()
-                                    .child(text(|| nsh_core::t!("common.browse")))
-                                    .disabled(fields_locked)
-                                    .on_press(move || self.browse()),
+                                text(move || {
+                                    self.url.with(|url| {
+                                        let url = url.trim();
+                                        let protocol =
+                                            match url.split_once("://").map(|(scheme, _)| scheme) {
+                                                Some("https") => "HTTPS",
+                                                Some("http") => "HTTP",
+                                                Some("ssh") => "SSH",
+                                                None if url.starts_with("git@") => "SSH",
+                                                _ => "—",
+                                            };
+                                        format!(
+                                            "{} {protocol}",
+                                            nsh_core::t!("commits.repo.detectedProtocol")
+                                        )
+                                    })
+                                })
+                                .app_class("text-xs text-muted-foreground"),
+                            )
+                    }))
+                    .child(
+                        view()
+                            .gap_1()
+                            .child(ui::dialog_label(|| nsh_core::t!("repo.setup.destination")))
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(
+                                        destination
+                                            .label(|| nsh_core::t!("repo.setup.destination"))
+                                            .placeholder(|| {
+                                                nsh_core::t!("repo.setup.chooseDestination")
+                                            })
+                                            .value(self.destination)
+                                            .readonly(fields_locked)
+                                            .min_w(px(0.0))
+                                            .flex_1()
+                                            .on_change(move |value: &str| {
+                                                self.destination.set(value.to_owned())
+                                            }),
+                                    )
+                                    .child(
+                                        ui::dialog_secondary()
+                                            .size(px(30.0))
+                                            .px_0()
+                                            .accessibility_label(|| {
+                                                Some(nsh_core::t!("common.browse").into())
+                                            })
+                                            .child(chrome::icon(glyph::OPEN_FOLDER, 14.0))
+                                            .disabled(fields_locked)
+                                            .on_press(move || self.browse()),
+                                    ),
                             ),
                     )
                     .child(dynamic(move || {
                         self.error.get().map(crate::ui::dialog_error)
                     }))
-                    .child(dynamic(move || self.progress.get().map(text)))
+                    .child(dynamic(move || {
+                        self.progress.get().map(|(label, percent)| {
+                            view()
+                                .gap_1()
+                                .child(
+                                    nsh_base::progress()
+                                        .value(percent.unwrap_or(0.0))
+                                        .indeterminate(percent.is_none())
+                                        .track_class("h-1.5 overflow-hidden rounded-full bg-muted")
+                                        .indicator_class("h-1.5 rounded-full bg-primary"),
+                                )
+                                .child(text(label).app_class("text-[11px] text-muted-foreground"))
+                        })
+                    }))
                     .child(dynamic(move || match self.prompt.get()? {
                         Prompt::Replace => Some(
                             ui::confirm(
@@ -228,38 +316,35 @@ impl RepositorySetup {
                             Some(self.auth_editor(origin, complete).into_element())
                         }
                     }))
-                    .child(
-                        crate::ui::dialog_actions()
-                            .child(
-                                crate::ui::dialog_secondary()
-                                    .child(text(move || {
-                                        if self.cancel.with(Option::is_some) {
-                                            nsh_core::t!("repo.setup.cancelClone")
-                                        } else {
-                                            nsh_core::t!("common.close")
-                                        }
-                                    }))
-                                    .disabled(move || {
-                                        self.browsing.get()
-                                            || (self.adding.get()
-                                                && self.cancel.with(Option::is_none))
-                                    })
-                                    .on_press(move || self.cancel_or_close()),
-                            )
-                            .child(
-                                crate::ui::dialog_primary()
-                                    .child(text(move || mode.action()))
-                                    .disabled(move || {
-                                        fields_locked()
-                                            || self.git_busy.get()
-                                            || self.destination.with(|path| path.trim().is_empty())
-                                            || (mode == Mode::Clone
-                                                && self.url.with(|url| url.trim().is_empty()))
-                                    })
-                                    .on_press(move || self.submit(mode, complete)),
-                            ),
-                    ),
-                530.0,
+                    .child(ui::dialog_form_actions(
+                        crate::ui::dialog_secondary()
+                            .w(px(110.0))
+                            .child(text(move || {
+                                if self.cancel.with(Option::is_some) {
+                                    nsh_core::t!("repo.setup.cancelClone")
+                                } else {
+                                    nsh_core::t!("common.cancel")
+                                }
+                            }))
+                            .disabled(move || {
+                                self.browsing.get()
+                                    || (self.adding.get() && self.cancel.with(Option::is_none))
+                            })
+                            .on_press(move || self.cancel_or_close()),
+                        crate::ui::dialog_primary()
+                            .child(text(move || {
+                                if mode == Mode::Clone && self.adding.get() {
+                                    nsh_core::t!("commits.repo.cloning")
+                                } else {
+                                    mode.action()
+                                }
+                            }))
+                            .disabled(submit_locked)
+                            .on_press(move || self.submit(mode, complete)),
+                    )),
+                480.0,
+                false,
+                close_backdrop,
             ))
     }
 
@@ -404,12 +489,14 @@ impl RepositorySetup {
         let flag = Arc::new(AtomicBool::new(false));
         if matches!(&job, Job::Clone(_)) {
             self.cancel.set(Some(flag.clone()));
-            self.progress
-                .set(Some(nsh_core::t!("commits.repo.startingClone").into()));
+            self.progress.set(Some((
+                nsh_core::t!("commits.repo.startingClone").into(),
+                None,
+            )));
             self.watch_progress(flag.clone(), progress.clone());
         } else {
             self.progress
-                .set(Some(nsh_core::t!("repo.setup.initializing").into()));
+                .set(Some((nsh_core::t!("repo.setup.initializing").into(), None)));
         }
         ui::spawn_for(self.owner, async move {
             let completed =
@@ -462,8 +549,10 @@ impl RepositorySetup {
                 if start.elapsed() >= sync_ops::SYNC_OP_TIMEOUT {
                     self.timed_out.set(true);
                     flag.store(true, Ordering::Release);
-                    self.progress
-                        .set(Some(nsh_core::t!("repo.setup.cloneStopping").into()));
+                    self.progress.set(Some((
+                        nsh_core::t!("repo.setup.cloneStopping").into(),
+                        None,
+                    )));
                     break;
                 }
                 let update = progress
@@ -471,15 +560,26 @@ impl RepositorySetup {
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .take();
                 if let Some(progress) = update {
-                    self.progress.set(Some(
-                        format!(
-                            "Received {} of {} objects · {} KiB",
-                            progress.received_objects,
-                            progress.total_objects,
-                            progress.received_bytes / 1024,
-                        )
-                        .into(),
-                    ));
+                    let percent = (progress.total_objects > 0).then(|| {
+                        (progress.received_objects as f32 / progress.total_objects as f32).min(1.0)
+                            * 100.0
+                    });
+                    let total = |count: u64| {
+                        if count == 0 {
+                            "?".to_owned()
+                        } else {
+                            count.to_string()
+                        }
+                    };
+                    let label = nsh_core::t!(
+                        "commits.repo.cloneProgress",
+                        received = progress.received_objects,
+                        total = total(progress.total_objects),
+                        deltas = progress.indexed_deltas,
+                        totalDeltas = total(progress.total_deltas),
+                        kib = progress.received_bytes / 1024,
+                    );
+                    self.progress.set(Some((label.into(), percent)));
                 }
             }
         });
@@ -501,8 +601,10 @@ impl RepositorySetup {
     fn cancel_or_close(self) {
         if let Some(cancel) = self.cancel.get_untracked() {
             cancel.store(true, Ordering::Release);
-            self.progress
-                .set(Some(nsh_core::t!("repo.setup.cancelingClone").into()));
+            self.progress.set(Some((
+                nsh_core::t!("repo.setup.cancelingClone").into(),
+                None,
+            )));
         } else if !self.adding.get_untracked() && !self.browsing.get_untracked() {
             self.clear_prompt();
             self.mode.set(None);

@@ -755,16 +755,26 @@ impl Sync {
                 });
             }
         });
-        let group = || {
+        let group = || view().gap_2().p_3().app_class("rounded-[12px] bg-muted");
+        let field = |label, content: AnyElement| {
             view()
+                .flex_row()
+                .items_center()
                 .gap_2()
-                .p_3()
-                .app_class("rounded-(--radius) bg-background")
+                .child(
+                    text(move || t!(label))
+                        .w(px(64.0))
+                        .flex_none()
+                        .app_class("text-muted-foreground"),
+                )
+                .child(view().flex_1().min_w(px(0.0)).child(content))
         };
-        let fields = group().child(ui::dialog_field(|| t!("commits.sync.remote"), remote));
+        let fields = group()
+            .text_size(px(13.25))
+            .child(field("commits.sync.remote", remote.into_element()));
         let (fields, options) = if action == Action::Pull {
             let branches = settings.clone();
-            let field = ui::dialog_select(
+            let branch = ui::dialog_select(
                 || t!("commits.sync.branch"),
                 move || {
                     Some(
@@ -791,10 +801,13 @@ impl Sync {
             });
             (
                 fields
-                    .child(ui::dialog_field(|| t!("commits.sync.branch"), field))
-                    .child(ui::dialog_field(
-                        || t!("commits.sync.into"),
-                        text(settings.branch.clone()),
+                    .child(field("commits.sync.branch", branch.into_element()))
+                    .child(field(
+                        "commits.sync.into",
+                        text(settings.branch.clone())
+                            .h(px(20.0))
+                            .truncate()
+                            .into_element(),
                     )),
                 group()
                     .child(checkbox(
@@ -819,16 +832,22 @@ impl Sync {
             let has_tags = !tag_names.is_empty();
             (
                 fields
-                    .child(ui::dialog_field(
-                        || t!("commits.sync.branch"),
-                        text(settings.branch.clone()),
+                    .child(field(
+                        "commits.sync.branch",
+                        text(settings.branch.clone())
+                            .h(px(20.0))
+                            .truncate()
+                            .into_element(),
                     ))
-                    .child(ui::dialog_field(
-                        || t!("commits.sync.to"),
+                    .child(field(
+                        "commits.sync.to",
                         text(move || {
                             self.draft
                                 .with(|draft| format!("{}/{branch}", draft.remote))
-                        }),
+                        })
+                        .h(px(20.0))
+                        .truncate()
+                        .into_element(),
                     )),
                 group()
                     .child(
@@ -843,7 +862,8 @@ impl Sync {
                             move || self.draft.with(|draft| draft.tags),
                             move |checked| self.draft.update(|draft| draft.tags = checked),
                         )
-                        .disabled(!has_tags),
+                        .disabled(!has_tags)
+                        .style_when(!has_tags, |style| style.opacity(0.45)),
                     )
                     .child(checkbox(
                         || t!("commits.sync.forcePush"),
@@ -855,7 +875,7 @@ impl Sync {
         ui::dialog()
             .label(move || action.label())
             .on_cancel(close)
-            .child(ui::dialog_body(
+            .child(ui::dialog_body_with_backdrop(
                 view()
                     .gap_3()
                     .p_4()
@@ -873,24 +893,17 @@ impl Sync {
                         self.options_error.get().map(ui::dialog_error)
                     }))
                     .child(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                ui::dialog_secondary()
-                                    .w(relative(0.31))
-                                    .child(text(|| t!("common.cancel")))
-                                    .on_press(close),
-                            )
-                            .child(
-                                ui::dialog_primary()
-                                    .flex_1()
-                                    .child(text(move || action.label()))
-                                    .on_press(move || self.start(on_change.clone())),
-                            ),
+                        ui::dialog_form_actions(
+                            ui::dialog_cancel().w(relative(0.31)).on_press(close),
+                            ui::dialog_primary()
+                                .child(text(move || action.label()))
+                                .on_press(move || self.start(on_change.clone())),
+                        )
+                        .mt_3(),
                     ),
                 480.0,
+                true,
+                close,
             ))
     }
 
@@ -959,71 +972,107 @@ impl Sync {
         prompt: AuthPrompt,
         on_change: impl Fn() + Clone + 'static,
     ) -> impl IntoElement {
-        crate::ui::dialog()
-            .label(|| nsh_core::t!("common.authPrompt.title"))
-            .on_cancel(move || self.close_auth())
-            .child(crate::ui::dialog_body(
+        use crate::ui;
+        use nsh_core::t;
+
+        let close = move || self.close_auth();
+        let composing = signal(false);
+        let on_composition = move |event: &Composition| composing.set(event.composing);
+        let on_key = move |key: &str| {
+            if key == "Escape" && !composing.get_untracked() {
+                close();
+            }
+        };
+        let field = || {
+            ui::dialog_input()
+                .h(px(34.0))
+                .min_h(px(34.0))
+                .px(px(12.0))
+                .text_size(px(14.0))
+        };
+        ui::dialog()
+            .label(|| t!("common.authPrompt.title"))
+            .on_cancel(close)
+            .child(ui::dialog_body_with_backdrop(
                 view()
                     .gap_3()
                     .p_4()
-                    .child(crate::ui::dialog_heading(
-                        || nsh_core::t!("common.authPrompt.title"),
-                        move || self.close_auth(),
-                    ))
-                    .child(crate::ui::dialog_label(nsh_core::t!(
-                        "common.authPrompt.description",
-                        remote = prompt.remote
-                    )))
-                    .child(crate::ui::dialog_label(prompt.origin))
-                    .child(crate::ui::dialog_label(|| {
-                        nsh_core::t!("common.authPrompt.username")
-                    }))
+                    .child(ui::dialog_heading(|| t!("common.authPrompt.title"), close))
                     .child(
-                        crate::ui::dialog_input()
-                            .label(|| nsh_core::t!("common.authPrompt.username"))
-                            .placeholder(|| nsh_core::t!("repo.setup.credentialUser"))
-                            .value(move || self.auth_fields.with(|fields| fields.username.clone()))
-                            .on_change(move |value: &str| {
-                                self.auth_fields
-                                    .update(|fields| fields.username = value.to_owned())
-                            }),
+                        view()
+                            .gap_1()
+                            .child(ui::dialog_description(move || {
+                                t!("common.authPrompt.description", remote = prompt.remote)
+                            }))
+                            .child(ui::dialog_label(prompt.origin)),
                     )
                     .child(
-                        crate::ui::dialog_input()
-                            .label(|| nsh_core::t!("repo.setup.credentialSecret"))
-                            .placeholder(|| nsh_core::t!("repo.setup.credentialSecret"))
-                            .masked(true)
-                            .value(move || self.auth_fields.with(|fields| fields.password.clone()))
-                            .on_change(move |value: &str| {
-                                self.auth_fields
-                                    .update(|fields| fields.password = value.to_owned())
-                            }),
-                    )
-                    .child(checkbox(
-                        || nsh_core::t!("repo.setup.rememberCredentials"),
-                        move || self.auth_fields.with(|fields| fields.remember),
-                        move |checked| self.auth_fields.update(|fields| fields.remember = checked),
-                    ))
-                    .child(
-                        crate::ui::dialog_actions()
+                        view()
+                            .gap_2()
+                            .p_3()
+                            .app_class("rounded-[12px] bg-muted")
                             .child(
-                                crate::ui::dialog_secondary()
-                                    .child(text(|| nsh_core::t!("common.cancel")))
-                                    .on_press(move || self.close_auth()),
+                                field()
+                                    .label(|| t!("common.authPrompt.username"))
+                                    .placeholder(|| t!("common.authPrompt.username"))
+                                    .auto_focus(true)
+                                    .value(move || {
+                                        self.auth_fields.with(|fields| fields.username.clone())
+                                    })
+                                    .on_composition_change(on_composition)
+                                    .on_key_press(on_key)
+                                    .on_change(move |value: &str| {
+                                        self.auth_fields
+                                            .update(|fields| fields.username = value.to_owned())
+                                    }),
                             )
                             .child(
-                                crate::ui::dialog_primary()
-                                    .child(text(|| nsh_core::t!("common.retry")))
-                                    .disabled(move || {
-                                        self.auth_fields.with(|fields| {
-                                            fields.username.trim().is_empty()
-                                                || fields.password.is_empty()
-                                        })
+                                field()
+                                    .label(|| t!("common.authPrompt.token"))
+                                    .placeholder(|| t!("common.authPrompt.token"))
+                                    .masked(true)
+                                    .value(move || {
+                                        self.auth_fields.with(|fields| fields.password.clone())
                                     })
-                                    .on_press(move || self.retry_auth(on_change.clone())),
-                            ),
+                                    .on_composition_change(on_composition)
+                                    .on_key_press(on_key)
+                                    .on_change(move |value: &str| {
+                                        self.auth_fields
+                                            .update(|fields| fields.password = value.to_owned())
+                                    }),
+                            )
+                            .child(checkbox(
+                                || t!("repo.setup.rememberCredentials"),
+                                move || self.auth_fields.with(|fields| fields.remember),
+                                move |checked| {
+                                    self.auth_fields.update(|fields| fields.remember = checked)
+                                },
+                            )),
+                    )
+                    .child(
+                        ui::dialog_form_actions(
+                            ui::dialog_cancel().w(relative(0.31)).on_press(close),
+                            ui::dialog_primary()
+                                .child(text(move || {
+                                    if self.auth_fields.with(|fields| fields.remember) {
+                                        t!("common.authPrompt.submit")
+                                    } else {
+                                        t!("common.retry")
+                                    }
+                                }))
+                                .disabled(move || {
+                                    self.auth_fields.with(|fields| {
+                                        fields.username.trim().is_empty()
+                                            || fields.password.is_empty()
+                                    })
+                                })
+                                .on_press(move || self.retry_auth(on_change.clone())),
+                        )
+                        .mt_3(),
                     ),
                 480.0,
+                false,
+                close,
             ))
     }
 
