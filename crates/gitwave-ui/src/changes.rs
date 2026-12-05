@@ -1932,7 +1932,7 @@ fn changed_file_row(changes: Changes, entry: &TreeEntry, staged: bool) -> AnyEle
             checkbox()
                 .checked(staged)
                 .disabled(move || changes.busy())
-                .app_class("size-4 shrink-0 rounded-[4px] focus-visible:outline-2 focus-visible:outline-workbench-outline")
+                .app_class("cursor-pointer disabled:cursor-default size-4 shrink-0 rounded-[4px] focus-visible:outline-2 focus-visible:outline-workbench-outline")
                 .indicator_class("size-4 flex-row items-center justify-center rounded-[4px]                                   border border-input bg-popover checked:border-workbench-primary checked:bg-workbench-primary")
                 .accessibility_label(move || Some(if staged {
                     t!("changes.fileSection.unstageFile", path = accessible_path)

@@ -66,6 +66,9 @@ pub struct PromptTemplates {
     pub commit: Option<String>,
     pub conflict: Option<String>,
     pub pr: Option<String>,
+    /// Preserve existing Recovery templates when saving settings for an older app version.
+    #[serde(default, rename = "reflog", skip_serializing_if = "Option::is_none")]
+    legacy_reflog: Option<String>,
     /// M3 health report summarizer.
     #[serde(default)]
     pub health: Option<String>,
@@ -169,12 +172,26 @@ mod tests {
     }
 
     #[test]
-    fn settings_with_legacy_reflog_template_still_deserializes() {
-        let s: WorkspaceSettings = serde_json::from_str(
-            r#"{"ai_provider":"openai","prompt_templates":{"commit":"c","reflog":"legacy"}}"#,
-        )
-        .expect("deserialize settings containing legacy reflog template");
-        assert_eq!(s.prompt_templates.commit.as_deref(), Some("c"));
+    fn saving_settings_preserves_the_legacy_reflog_template() {
+        let templates = serde_json::json!({
+            "commit": "Explain the change.",
+            "conflict": "Summarize conflicting edits.",
+            "pr": "Draft an overview.",
+            "reflog": "  保留我的恢复模板。\nExplain {{entry}}.  ",
+            "health": "Summarize repository health."
+        });
+        let mut settings: WorkspaceSettings = serde_json::from_value(serde_json::json!({
+            "ai_provider": "openai",
+            "prompt_templates": templates,
+            "theme_override": "light",
+        }))
+        .expect("load older workspace settings");
+        settings.theme_override = Some("dark".into());
+
+        let saved = serde_json::to_value(settings).expect("save workspace settings");
+        assert_eq!(saved["theme_override"], "dark");
+        assert_eq!(saved["ai_provider"], "openai");
+        assert_eq!(saved["prompt_templates"], templates);
     }
 
     #[test]

@@ -151,6 +151,7 @@ impl Submodules {
         };
         effect(move || {
             let _ = repo.get();
+            state.start_request();
             state.entries.set(Vec::new());
             state.expanded.set(false);
             state.adding.set(false);
@@ -176,21 +177,18 @@ impl Submodules {
                         .flex_1()
                         .disabled(disabled)
                         .on_press(move || {
-                            self.expanded.update(|expanded| *expanded = !*expanded);
-                            if self.expanded.get_untracked() {
-                                self.refresh();
-                            }
+                            self.set_expanded(!self.expanded.get_untracked());
                         }),
                     )
                     .child(
                         chrome::resource_add(|| t!("submodules.add.button"))
                             .disabled(disabled)
                             .on_press(move || {
-                                self.expanded.set(true);
-                                self.adding.set(true);
                                 self.url.set(String::new());
                                 self.path.set(String::new());
                                 self.error.set(None);
+                                self.set_expanded(true);
+                                self.adding.set(true);
                             }),
                     ),
             )
@@ -591,6 +589,14 @@ impl Submodules {
         let request = self.request.get_untracked().wrapping_add(1);
         self.request.set(request);
         request
+    }
+
+    fn set_expanded(self, expanded: bool) {
+        let was_expanded = self.expanded.get_untracked();
+        self.expanded.set(expanded);
+        if expanded && !was_expanded {
+            self.refresh();
+        }
     }
 
     fn refresh(self) {
