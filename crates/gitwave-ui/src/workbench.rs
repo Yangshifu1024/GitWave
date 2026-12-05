@@ -1991,6 +1991,7 @@ pub(crate) fn workbench(
     });
     let refresh = move || state.refresh_view(changes);
     let uses_glass = crate::appearance::uses_glass();
+    let uses_native_glass = crate::appearance::uses_native_glass();
     let fitting_width =
         move || nsh_core::element::window().width.0 - (appearance.ui_size().0 - 12.0) * 18.0;
     let compact_controls = move || fitting_width() < 1136.0;
@@ -2028,7 +2029,17 @@ pub(crate) fn workbench(
     view()
         .flex_1()
         .text_size(move || appearance.ui_size())
-        .bg(move || theme().background)
+        .bg(move || {
+            if uses_native_glass() {
+                AdaptiveColor::new(transparent_black(), transparent_black())
+            } else if uses_glass() {
+                theme()
+                    .color("workbench-glass-canvas")
+                    .unwrap_or(theme().background)
+            } else {
+                theme().background
+            }
+        })
         .text_color(move || theme().foreground)
         .child(
             view()
@@ -2039,17 +2050,28 @@ pub(crate) fn workbench(
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .app_class(move || Some(if uses_glass() {
-                    "border-b border-workbench-divider bg-linear-to-br from-workbench-title via-workbench-frost-mid to-workbench-frost-edge"
-                } else {
-                    "border-b border-workbench-divider bg-workbench-title"
-                }.into()))
+                .macos_backdrop(move || {
+                    uses_glass().then(|| {
+                        let mut backdrop = nsh_core::MacOsBackdrop::default();
+                        backdrop.material = nsh_core::MacOsBackdropMaterial::Titlebar;
+                        backdrop.blending = nsh_core::MacOsBackdropBlending::BehindWindow;
+                        backdrop.state = nsh_core::MacOsBackdropState::FollowsWindowActiveState;
+                        backdrop
+                    })
+                })
+                .windows_backdrop(move || {
+                    uses_glass().then(nsh_core::WindowsBackdrop::default)
+                })
+                .app_class(crate::ui::glass_class(
+                    "border-b border-workbench-divider bg-workbench-title",
+                    "border-b border-workbench-glass-border bg-linear-to-br from-workbench-glass-title via-workbench-frost-mid to-workbench-frost-edge",
+                ))
                 .child(when(uses_glass, || [
-                    frost_layer("bg-radial from-workbench-frost-light to-transparent to-68%")
-                        .left(px(0.0)).top(px(0.0)).w(relative(0.72)).h_full(),
-                    frost_layer("bg-radial from-workbench-frost-shade to-transparent to-68%")
-                        .right(px(0.0)).top(px(0.0)).w(relative(0.52)).h_full(),
-                    frost_layer("bg-linear-to-r from-workbench-frost-rim to-transparent")
+                    crate::ui::frost_layer("bg-radial from-workbench-frost-light to-transparent to-72%")
+                        .left(px(0.0)).top(px(0.0)).w(relative(0.75)).h_full(),
+                    crate::ui::frost_layer("bg-radial from-workbench-frost-shade to-transparent to-72%")
+                        .right(px(0.0)).top(px(0.0)).w(relative(0.58)).h_full(),
+                    crate::ui::frost_layer("bg-linear-to-r from-workbench-frost-rim via-workbench-frost-rim to-transparent")
                         .left(px(0.0)).right(px(0.0)).top(px(0.0)).h(px(1.0)),
                 ]))
                 .pl(title_left)
@@ -2092,6 +2114,7 @@ pub(crate) fn workbench(
             Divider::Navigator,
             sidebar(state, show_changes, changes, menus),
             view().flex_1().min_w(px(0.0)).min_h(px(0.0))
+                .app_class(crate::ui::glass_class("bg-background", "bg-workbench-glass-stage"))
                 .child(dynamic(move || {
                     if !show_changes.get() {
                         return None;
@@ -2513,27 +2536,39 @@ fn hidden_sidebar_navigation(state: Workbench) -> View {
         )
 }
 
-fn frost_layer(class: &'static str) -> View {
-    view()
-        .absolute()
-        .pointer_events(nsh_core::PointerEvents::None)
-        .app_class(class)
-}
-
 fn repository_context(
     repository: RepoRef,
     branches: branches::Branches,
     refresh: impl Fn() + Clone + 'static,
     activity: impl IntoElement,
 ) -> impl IntoElement {
+    let uses_glass = crate::appearance::uses_glass();
     view()
         .h(px(52.0))
+        .relative()
         .flex_none()
         .flex_row()
         .items_center()
         .gap_6()
         .px_5()
-        .app_class("border-b border-workbench-divider bg-workbench-panel")
+        .app_class(crate::ui::glass_class(
+            "border-b border-workbench-divider bg-workbench-panel",
+            "border-b border-workbench-glass-border bg-workbench-glass-panel",
+        ))
+        .child(when(uses_glass, || {
+            [
+                crate::ui::frost_layer("bg-linear-to-r from-workbench-frost-light to-transparent")
+                    .left(px(0.0))
+                    .top(px(0.0))
+                    .w(relative(0.65))
+                    .h_full(),
+                crate::ui::frost_layer("bg-linear-to-r from-workbench-frost-rim to-transparent")
+                    .left(px(0.0))
+                    .right(px(0.0))
+                    .top(px(0.0))
+                    .h(px(1.0)),
+            ]
+        }))
         .child(
             view()
                 .flex_row()
@@ -2757,17 +2792,26 @@ fn sidebar(
         .relative()
         .flex_1()
         .min_h(px(0.0))
-        .app_class(move || Some(if uses_glass() {
-            "border-r border-workbench-divider bg-linear-to-br from-workbench-frost-edge via-workbench-frost-mid to-workbench-sidebar"
-        } else {
-            "border-r border-workbench-divider bg-workbench-sidebar"
-        }.into()))
+        .macos_backdrop(move || {
+            uses_glass().then(|| {
+                let mut backdrop = nsh_core::MacOsBackdrop::default();
+                backdrop.material = nsh_core::MacOsBackdropMaterial::Sidebar;
+                backdrop.blending = nsh_core::MacOsBackdropBlending::BehindWindow;
+                backdrop.state = nsh_core::MacOsBackdropState::FollowsWindowActiveState;
+                backdrop
+            })
+        })
+        .windows_backdrop(move || uses_glass().then(nsh_core::WindowsBackdrop::default))
+        .app_class(crate::ui::glass_class(
+            "border-r border-workbench-divider bg-workbench-sidebar",
+            "border-r border-workbench-glass-border bg-linear-to-b from-workbench-glass-sidebar via-workbench-frost-mid to-workbench-frost-edge",
+        ))
         .child(when(uses_glass, || [
-            frost_layer("bg-radial from-workbench-frost-light to-transparent to-68%")
+            crate::ui::frost_layer("bg-radial from-workbench-frost-light to-transparent to-72%")
                 .left(px(0.0)).top(px(0.0)).w_full().h(relative(0.64)),
-            frost_layer("bg-radial from-workbench-frost-shade to-transparent to-68%")
-                .left(px(0.0)).bottom(px(0.0)).w_full().h(relative(0.60)),
-            frost_layer("bg-linear-to-b from-workbench-frost-rim to-transparent")
+            crate::ui::frost_layer("bg-radial from-workbench-frost-shade to-transparent to-72%")
+                .left(px(0.0)).bottom(px(0.0)).w_full().h(relative(0.64)),
+            crate::ui::frost_layer("bg-linear-to-b from-workbench-frost-rim via-workbench-frost-rim to-transparent")
                 .left(px(0.0)).top(px(0.0)).bottom(px(0.0)).w(px(1.0)),
         ]))
         .focusable(move || drop_target.with(Option::is_some))
@@ -2830,7 +2874,10 @@ fn sidebar(
                         .trigger(
                             button()
                                 .disabled(move || state.creating_workspace.get() || state.workspaces.with(Vec::is_empty))
-                                .app_class("h-9 flex-row items-center gap-2 rounded-md border border-workbench-divider bg-workbench-panel px-2 hover:bg-accent focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px]")
+                                .app_class(crate::ui::glass_class(
+                                    "h-9 flex-row items-center gap-2 rounded-md border border-workbench-divider bg-workbench-panel px-2 hover:bg-accent focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px]",
+                                    "h-9 flex-row items-center gap-2 rounded-md border border-workbench-glass-border bg-workbench-glass-control px-2 hover:bg-workbench-glass-control-hover focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-[-2px]",
+                                ))
                                 .tooltip(crate::chrome::tooltip_label(move || {
                                     selected_workspace.with(|entry| match entry {
                                         Some((_, 1)) => t!("app.sidebar.oneRepository"),
@@ -2904,7 +2951,10 @@ fn sidebar(
                                     .h(move || px((repositories.with(Vec::len).min(4) as f32) * REPOSITORY_ROW_HEIGHT))
                                     .flex_none(),
                             )
-                            .child(view().h(px(1.0)).my_1().app_class("bg-workbench-divider"))
+                            .child(view().h(px(1.0)).my_1().app_class(crate::ui::glass_class(
+                                "bg-workbench-divider",
+                                "bg-workbench-glass-border",
+                            )))
                             .child(
                                 crate::chrome::navigation_button()
                                     .disabled(move || state.active_repository.with(Option::is_none))
@@ -2924,7 +2974,10 @@ fn sidebar(
                                     })))
                                     .on_press(move || state.navigate(true)),
                             )
-                            .child(view().h(px(1.0)).mt_1().app_class("bg-workbench-divider"))
+                            .child(view().h(px(1.0)).mt_1().app_class(crate::ui::glass_class(
+                                "bg-workbench-divider",
+                                "bg-workbench-glass-border",
+                            )))
                     })
                 })),
         )
@@ -3139,18 +3192,41 @@ fn history(
     })
     .flex_1();
 
+    let uses_glass = crate::appearance::uses_glass();
     view()
         .flex_1()
         .min_h(px(0.0))
         .child(
             view()
+                .relative()
                 .flex_row()
                 .items_center()
                 .gap_2()
                 .h(px(52.0))
                 .flex_none()
                 .px_3()
-                .app_class("border-b border-workbench-divider bg-workbench-panel")
+                .app_class(crate::ui::glass_class(
+                    "border-b border-workbench-divider bg-workbench-panel",
+                    "border-b border-workbench-glass-border bg-workbench-glass-panel",
+                ))
+                .child(when(uses_glass, || {
+                    [
+                        crate::ui::frost_layer(
+                            "bg-linear-to-r from-workbench-frost-light to-transparent",
+                        )
+                        .left(px(0.0))
+                        .top(px(0.0))
+                        .w(relative(0.65))
+                        .h_full(),
+                        crate::ui::frost_layer(
+                            "bg-linear-to-r from-workbench-frost-rim to-transparent",
+                        )
+                        .left(px(0.0))
+                        .right(px(0.0))
+                        .top(px(0.0))
+                        .h(px(1.0)),
+                    ]
+                }))
                 .child(state.layout.navigator_button())
                 .child(text(|| t!("app.workbench.history")).app_class("text-[19px] font-semibold"))
                 .child(when(
@@ -3165,7 +3241,10 @@ fn history(
                                 view()
                                     .h(px(18.0))
                                     .w(px(1.0))
-                                    .app_class("bg-workbench-divider")
+                                    .app_class(crate::ui::glass_class(
+                                        "bg-workbench-divider",
+                                        "bg-workbench-glass-border",
+                                    ))
                                     .flex_none(),
                             )
                             .child(crate::chrome::icon(crate::chrome::glyph::FOLDER, 15.0))
@@ -3186,12 +3265,18 @@ fn history(
                 .child(activity)
                 .child(
                     view()
-                        .app_class("rounded-md border border-workbench-divider bg-popover")
+                        .app_class(crate::ui::glass_class(
+                            "rounded-md border border-workbench-divider bg-popover",
+                            "rounded-md border border-workbench-glass-border bg-workbench-glass-control",
+                        ))
                         .child(search.controls(move |sha| state.locate_commit(sha))),
                 )
                 .child(
                     view()
-                        .app_class("rounded-md border border-workbench-divider bg-popover")
+                        .app_class(crate::ui::glass_class(
+                            "rounded-md border border-workbench-divider bg-popover",
+                            "rounded-md border border-workbench-glass-border bg-workbench-glass-control",
+                        ))
                         .child(
                             state.layout.focus_button(move || {
                                 state.active_repository.with(Option::is_some)

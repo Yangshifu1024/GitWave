@@ -14,7 +14,7 @@ use gitwave_core::{
     },
     domain::{error::AppError, error_codes::git, history::CommitDetails, workspace::RepoRef},
 };
-use nsh_base::{menu, menu_item, menu_separator};
+use nsh_base::{menu_item, menu_separator};
 use nsh_core::{prelude::*, t};
 
 use crate::{ai_preview::AiPreview, ui};
@@ -119,12 +119,11 @@ impl CommitActions {
                 .disabled(move || self.details.with(Option::is_none))
                 .on_press(move || self.explain(true)),
             )
-            .child(menu()
+            .child(crate::chrome::popup_menu()
                 .trigger(crate::chrome::title_action()
                     .child(text(|| t!("commits.header.moreActions")))
                     .child(crate::chrome::icon(crate::chrome::glyph::CHEVRON, 12.0)),
                 )
-                .popup_class("rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-lg")
                 .children([
                     Operation::Checkout,
                     Operation::CherryPick,

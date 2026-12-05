@@ -146,7 +146,10 @@ impl ExternalTools {
             .children([Tool::Terminal, Tool::Editor].map(|tool| {
                 view()
                     .flex_row()
-                    .app_class("rounded-md border border-border")
+                    .app_class(crate::ui::glass_class(
+                        "rounded-md border border-border",
+                        "rounded-md border border-workbench-glass-border bg-workbench-glass-control",
+                    ))
                     .child(
                         toolbar_button(|| true, compact)
                             .child(when(

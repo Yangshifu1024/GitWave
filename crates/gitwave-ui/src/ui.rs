@@ -12,6 +12,42 @@ pub(crate) fn theme_class(
     move || Some(if uses_radix() { radix } else { neutral }.into())
 }
 
+pub(crate) fn style_class(
+    neutral: &'static str,
+    radix: &'static str,
+    neutral_glass: &'static str,
+    radix_glass: &'static str,
+) -> impl Fn() -> Option<SharedString> + Copy + 'static {
+    let uses_radix = crate::appearance::uses_radix();
+    let uses_glass = crate::appearance::uses_glass();
+    move || {
+        Some(
+            match (uses_radix(), uses_glass()) {
+                (false, false) => neutral,
+                (true, false) => radix,
+                (false, true) => neutral_glass,
+                (true, true) => radix_glass,
+            }
+            .into(),
+        )
+    }
+}
+
+pub(crate) fn glass_class(
+    plain: &'static str,
+    glass: &'static str,
+) -> impl Fn() -> Option<SharedString> + Copy + 'static {
+    let uses_glass = crate::appearance::uses_glass();
+    move || Some(if uses_glass() { glass } else { plain }.into())
+}
+
+pub(crate) fn frost_layer(class: &'static str) -> View {
+    view()
+        .absolute()
+        .pointer_events(nsh_core::PointerEvents::None)
+        .app_class(class)
+}
+
 pub(crate) fn segments<T: Copy + 'static, const N: usize>(
     choices: [(T, &'static str); N],
     label: impl Fn(&str) -> String + Copy + 'static,
@@ -23,18 +59,28 @@ pub(crate) fn segments<T: Copy + 'static, const N: usize>(
         .flex_row()
         .items_center()
         .self_start()
-        .app_class(theme_class(
+        .app_class(style_class(
             "rounded-(--radius) border border-border bg-popover p-0.5",
             "rounded-(--radius) border border-border bg-muted p-0.5",
+            "rounded-(--radius) border border-workbench-glass-border bg-workbench-glass-control p-0.5",
+            "rounded-(--radius) border border-workbench-glass-border bg-workbench-glass-control p-0.5",
         ))
         .children(choices.map(|(value, name)| {
             button()
-                .app_class(theme_class(
+                .app_class(style_class(
                     "h-7 flex-row items-center justify-center rounded-sm px-3 hover:bg-background \
                      selected:bg-row-selection selected:hover:bg-row-selection focus-visible:border-ring disabled:opacity-40",
                     "h-7 flex-row items-center justify-center rounded-[5px] px-3 hover:bg-accent \
                      selected:bg-segment-selected selected:hover:bg-segment-selected selected:shadow-sm \
                      selected:outline selected:outline-border selected:outline-offset-[-1px] \
+                     focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] disabled:opacity-40",
+                    "h-7 flex-row items-center justify-center rounded-sm px-3 hover:bg-workbench-glass-control-hover \
+                     selected:bg-row-selection selected:hover:bg-row-selection selected:shadow-sm \
+                     selected:outline selected:outline-workbench-glass-border selected:outline-offset-[-1px] \
+                     focus-visible:border-ring disabled:opacity-40",
+                    "h-7 flex-row items-center justify-center rounded-[5px] px-3 hover:bg-workbench-glass-control-hover \
+                     selected:bg-row-selection selected:text-accent-text selected:shadow-sm \
+                     selected:outline selected:outline-workbench-glass-border selected:outline-offset-[-1px] \
                      focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] disabled:opacity-40",
                 ))
                 .selected(move || selected(value))
@@ -89,9 +135,11 @@ fn select_with_trigger(
                 .child(text(move || title().unwrap_or_else(|| placeholder.get())))
                 .child(crate::chrome::icon(crate::chrome::glyph::CHEVRON, 12.0)),
         )
-        .popup_class(theme_class(
+        .popup_class(style_class(
             "rounded-(--radius) border border-border bg-popover text-popover-foreground shadow-md",
             "rounded-(--radius) border border-border bg-popover text-popover-foreground shadow-lg",
+            "rounded-(--radius) border border-workbench-glass-border bg-workbench-glass-popover text-popover-foreground shadow-lg backdrop-blur-lg",
+            "rounded-(--radius) border border-workbench-glass-border bg-workbench-glass-popover text-popover-foreground shadow-lg backdrop-blur-lg",
         ))
         .item_class(theme_class(
             "px-2 py-1 focus:bg-accent focus:text-accent-foreground",
@@ -378,25 +426,42 @@ fn dialog_surface(
     } else {
         layer.justify_center().p_4()
     };
-    let surface_class = if fraction.is_some() {
-        theme_class(
-            "rounded-[12px] border border-border bg-popover text-popover-foreground shadow-lg",
-            "rounded-[12px] border border-border bg-popover text-popover-foreground \
-             shadow-[0_12px_60px_#0003,0_16px_36px_-20px_#0006] \
-             dark:shadow-[0_12px_60px_#0008,0_16px_36px_-20px_#000b]",
-        )
+    let uses_glass = crate::appearance::uses_glass();
+    let uses_radix = crate::appearance::uses_radix();
+    let radius = if fraction.is_some() {
+        "rounded-[12px]"
     } else {
-        theme_class(
-            "rounded-(--radius) border border-border bg-popover text-popover-foreground shadow-lg",
-            "rounded-(--radius) border border-border bg-popover text-popover-foreground \
-             shadow-[0_12px_60px_#0003,0_16px_36px_-20px_#0006] \
-             dark:shadow-[0_12px_60px_#0008,0_16px_36px_-20px_#000b]",
-        )
+        "rounded-(--radius)"
+    };
+    let surface_class = move || {
+        let surface = match (uses_radix(), uses_glass()) {
+            (false, false) => "border border-border bg-popover text-popover-foreground shadow-lg",
+            (true, false) => {
+                "border border-border bg-popover text-popover-foreground \
+                 shadow-[0_12px_60px_#0003,0_16px_36px_-20px_#0006] \
+                 dark:shadow-[0_12px_60px_#0008,0_16px_36px_-20px_#000b]"
+            }
+            (false, true) => {
+                "border border-workbench-glass-border bg-workbench-glass-popover \
+                 text-popover-foreground backdrop-blur-lg \
+                 shadow-[0_16px_48px_#0f172a26,0_2px_10px_#0f172a14] \
+                 dark:shadow-[0_18px_56px_#0009,0_2px_12px_#0006]"
+            }
+            (true, true) => {
+                "border border-workbench-glass-border bg-workbench-glass-popover \
+                 text-popover-foreground backdrop-blur-lg \
+                 shadow-[0_16px_54px_#1e3a8a29,0_2px_12px_#1e3a8a14] \
+                 dark:shadow-[0_18px_60px_#050918b3,0_2px_12px_#0008]"
+            }
+        };
+        Some(format!("{radius} {surface}").into())
     };
     layer
-        .app_class(theme_class(
+        .app_class(style_class(
             "bg-foreground/40 dark:bg-background/60",
             "bg-overlay",
+            "bg-foreground/20 dark:bg-background/45",
+            "bg-foreground/20 dark:bg-background/45",
         ))
         .child(
             dismiss_backdrop
@@ -404,16 +469,43 @@ fn dialog_surface(
         )
         .child(
             view()
+                .relative()
                 .w(px(width))
                 .max_w(relative(fraction.unwrap_or(1.0)))
                 .focusable(focus_container)
                 .element_ref(&focus)
+                .macos_backdrop(move || {
+                    uses_glass().then_some(nsh_core::MacOsBackdrop::default())
+                })
                 .on_layout(move |_: &Bounds<Points>| {
                     if focus_container && first_layout.replace(false) {
                         focus.focus();
                     }
                 })
                 .app_class(surface_class)
+                .child(when(uses_glass, move || {
+                    view()
+                        .absolute()
+                        .inset_0()
+                        .overflow_hidden()
+                        .pointer_events(nsh_core::PointerEvents::None)
+                        .app_class(radius)
+                        .child(
+                            frost_layer(
+                                "inset-0 bg-linear-to-br from-workbench-frost-light via-transparent to-workbench-frost-shade",
+                            )
+                            .opacity(0.45),
+                        )
+                        .child(
+                            frost_layer(
+                                "bg-linear-to-r from-workbench-frost-rim via-workbench-frost-rim to-transparent",
+                            )
+                            .left(px(0.0))
+                            .right(px(0.0))
+                            .top(px(0.0))
+                            .h(px(1.0)),
+                        )
+                }))
                 .child(content),
         )
 }
