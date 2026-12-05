@@ -97,8 +97,8 @@ pub(crate) fn select(
     select_with_trigger(
         placeholder,
         title,
-        "flex-row items-center justify-between gap-2 rounded-md border border-input px-2 py-1",
-        "flex-row items-center justify-between gap-2 rounded-[6px] border border-input bg-card px-2 py-1 \
+        "cursor-pointer disabled:cursor-default flex-row items-center justify-between gap-2 rounded-md border border-input px-2 py-1",
+        "cursor-pointer disabled:cursor-default flex-row items-center justify-between gap-2 rounded-[6px] border border-input bg-card px-2 py-1 \
          hover:border-ring focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] \
          disabled:bg-muted disabled:text-muted-foreground",
     )
@@ -111,8 +111,8 @@ pub(crate) fn dialog_select(
     select_with_trigger(
         placeholder,
         title,
-        "min-h-9 flex-row items-center justify-between gap-2 rounded-md border border-input bg-background px-2.5 py-1.5 text-[13px]",
-        "min-h-9 flex-row items-center justify-between gap-2 rounded-[6px] border border-input bg-card px-2.5 py-1.5 text-[13px] \
+        "cursor-pointer disabled:cursor-default min-h-9 flex-row items-center justify-between gap-2 rounded-md border border-input bg-background px-2.5 py-1.5 text-[13px]",
+        "cursor-pointer disabled:cursor-default min-h-9 flex-row items-center justify-between gap-2 rounded-[6px] border border-input bg-card px-2.5 py-1.5 text-[13px] \
          hover:border-ring focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-1px] \
          disabled:bg-muted disabled:text-muted-foreground",
     )
@@ -127,7 +127,6 @@ fn select_with_trigger(
     let placeholder = placeholder.into_reactive();
     let accessible_label = placeholder.clone().map(Some);
     nsh_base::select()
-        .app_class("cursor-pointer disabled:cursor-default")
         .placeholder(accessible_label.clone())
         .accessibility_label(accessible_label)
         .trigger(
