@@ -4,7 +4,7 @@ use gitwave_core::domain::{lfs::LfsStatus, workspace::RepoRef};
 use gitwave_core::infrastructure::git::{git2_adapter::open_local, lfs};
 use nsh_core::prelude::*;
 
-use crate::ui;
+use crate::{chrome, ui};
 
 enum Action {
     Load,
@@ -75,102 +75,65 @@ impl Lfs {
     }
 
     pub(crate) fn dialogs(self, refresh: impl Fn() + Copy + 'static) -> impl IntoElement {
-        dynamic(move || self.target.get().map(|repo| self.editor(repo, refresh)))
+        dynamic(move || {
+            self.target
+                .with(Option::is_some)
+                .then(|| self.editor(refresh))
+        })
     }
 
-    fn editor(self, target: RepoRef, refresh: impl Fn() + Copy + 'static) -> impl IntoElement {
-        crate::ui::titled_dialog(
-            || nsh_core::t!("repo.lfs.title"),
-            move || self.cancel(),
-            510.0,
-            |body| {
-                body.child(text(target.path).select_text())
-                    .child(dynamic(move || {
-                        self.error.get().map(crate::ui::dialog_error)
+    fn editor(self, refresh: impl Fn() + Copy + 'static) -> impl IntoElement {
+        let close = move || self.cancel();
+        let title = || nsh_core::t!("repo.lfs.title");
+        ui::dialog()
+            .label(title)
+            .on_cancel(close)
+            .child(ui::dialog_body_with_backdrop(
+                view()
+                    .p_4()
+                    .gap_3()
+                    .child(ui::dialog_heading_with_close(title, close, self.busy))
+                    .child(ui::dialog_description(|| {
+                        nsh_core::t!("repo.lfs.description")
                     }))
                     .child(dynamic(move || {
                         self.state.with(|status| match status {
-                            Some(status) if !status.available => {
-                                Some(text(|| nsh_core::t!("repo.lfs.unavailable")))
-                            }
-                            Some(status) if status.installed => {
-                                Some(text(|| nsh_core::t!("repo.lfs.installedNote")))
-                            }
-                            None if self.busy.get() => {
-                                Some(text(|| nsh_core::t!("common.loading")))
-                            }
-                            _ => None,
-                        })
-                    }))
-                    .child(dynamic(move || {
-                        self.state
-                            .with(|status| {
-                                status
-                                    .as_ref()
-                                    .is_some_and(|status| status.available && !status.installed)
-                            })
-                            .then(|| {
-                                crate::ui::dialog_primary()
+                            Some(status) if !status.available => Some(
+                                text(|| nsh_core::t!("repo.lfs.unavailable"))
+                                    .app_class("rounded-lg bg-muted p-2 text-xs")
+                                    .into_element(),
+                            ),
+                            Some(status) if status.installed => Some(
+                                ui::dialog_label(|| nsh_core::t!("repo.lfs.installedNote"))
+                                    .into_element(),
+                            ),
+                            Some(_) => Some(
+                                ui::dialog_secondary()
+                                    .self_start()
                                     .child(text(|| nsh_core::t!("repo.lfs.installButton")))
                                     .disabled(self.busy)
                                     .on_press(move || self.run(Action::Install, refresh))
-                            })
+                                    .into_element(),
+                            ),
+                            None if self.busy.get() => Some(
+                                ui::dialog_label(|| nsh_core::t!("common.loading")).into_element(),
+                            ),
+                            None => None,
+                        })
                     }))
+                    .child(self.patterns(refresh))
                     .child(
-                        virtual_list(
-                            move || {
-                                self.state.with(|status| {
-                                    status.as_ref().map_or(0, |status| status.patterns.len())
-                                })
-                            },
-                            move |row| {
-                                self.state
-                                    .with(|status| {
-                                        status.as_ref()?.patterns.get(row.index()).cloned()
-                                    })
-                                    .map_or_else(view, |pattern| {
-                                        view()
-                                            .h(px(30.0))
-                                            .w_full()
-                                            .flex_row()
-                                            .items_center()
-                                            .gap_2()
-                                            .child(text(pattern.clone()).flex_1().truncate())
-                                            .child(
-                                                crate::ui::dialog_secondary()
-                                                    .child(text(|| {
-                                                        nsh_core::t!("repo.lfs.stopTracking")
-                                                    }))
-                                                    .disabled(self.busy)
-                                                    .on_press(move || {
-                                                        self.run(
-                                                            Action::Untrack(pattern.clone()),
-                                                            refresh,
-                                                        )
-                                                    }),
-                                            )
-                                    })
-                            },
-                        )
-                        .estimated_item_size(px(30.0))
-                        .h(move || {
-                            px(self.state.with(|status| {
-                                status
-                                    .as_ref()
-                                    .map_or(0, |status| status.patterns.len().min(6))
-                                    as f32
-                                    * 30.0
-                            }))
-                        }),
-                    )
-                    .child(
-                        crate::ui::dialog_actions()
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
                             .child(
-                                crate::ui::dialog_input()
+                                ui::focused_dialog_input(close)
                                     .label(|| nsh_core::t!("repo.lfs.patternLabel"))
                                     .placeholder(|| nsh_core::t!("repo.lfs.patternPlaceholder"))
                                     .value(self.pattern)
                                     .readonly(self.busy)
+                                    .min_w(px(0.0))
                                     .flex_1()
                                     .on_change(move |pattern: &str| {
                                         self.pattern.set(pattern.to_owned())
@@ -178,7 +141,7 @@ impl Lfs {
                                     .on_submit(move |_: &str| self.track(refresh)),
                             )
                             .child(
-                                crate::ui::dialog_primary()
+                                ui::dialog_secondary()
                                     .child(text(|| nsh_core::t!("repo.lfs.track")))
                                     .disabled(move || {
                                         self.busy.get()
@@ -187,15 +150,74 @@ impl Lfs {
                                                 .with(|pattern| pattern.trim().is_empty())
                                     })
                                     .on_press(move || self.track(refresh)),
-                            )
-                            .child(
-                                crate::ui::dialog_close()
-                                    .disabled(self.busy)
-                                    .on_press(move || self.cancel()),
                             ),
                     )
-            },
-        )
+                    .child(dynamic(move || self.error.get().map(ui::dialog_error))),
+                480.0,
+                false,
+                close,
+            ))
+    }
+
+    fn patterns(self, refresh: impl Fn() + Copy + 'static) -> impl IntoElement {
+        let count = move || {
+            self.state
+                .with(|status| status.as_ref().map_or(0, |status| status.patterns.len()))
+        };
+        view()
+            .app_class("rounded-xl bg-muted p-3")
+            .child(dynamic(move || {
+                (count() == 0).then(|| {
+                    text(|| nsh_core::t!("repo.lfs.noPatterns"))
+                        .app_class("text-xs italic text-muted-foreground")
+                })
+            }))
+            .child(
+                virtual_list(count, move |row| {
+                    self.state
+                        .with(|status| status.as_ref()?.patterns.get(row.index()).cloned())
+                        .map_or_else(view, |pattern| {
+                            let action = pattern.clone();
+                            let accessible_pattern = pattern.clone();
+                            view()
+                                .h(px(30.0))
+                                .w_full()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .px_2()
+                                .app_class("rounded-md border border-border")
+                                .child(
+                                    text(pattern)
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .app_class("font-mono text-xs")
+                                        .truncate(),
+                                )
+                                .child(
+                                    ui::dialog_secondary()
+                                        .size(px(24.0))
+                                        .px_0()
+                                        .accessibility_label(move || {
+                                            Some(
+                                                nsh_core::t!(
+                                                    "repo.lfs.stopTrackingName",
+                                                    pattern = &accessible_pattern,
+                                                )
+                                                .into(),
+                                            )
+                                        })
+                                        .child(chrome::icon(chrome::glyph::CLOSE, 13.0))
+                                        .disabled(self.busy)
+                                        .on_press(move || {
+                                            self.run(Action::Untrack(action.clone()), refresh)
+                                        }),
+                                )
+                        })
+                })
+                .estimated_item_size(px(32.0))
+                .h(move || px(count().min(6) as f32 * 32.0)),
+            )
     }
 
     fn track(self, refresh: impl Fn() + 'static) {

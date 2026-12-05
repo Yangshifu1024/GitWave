@@ -69,7 +69,7 @@ pub(crate) struct ExternalTools {
     notice: Signal<SharedString>,
     busy: Signal<bool>,
     picker: Signal<Option<Tool>>,
-    choices: Signal<Vec<DetectedTool>>,
+    choices: Signal<Option<Vec<DetectedTool>>>,
     preferred: Signal<[Option<String>; 2]>,
     request: Signal<u64>,
 }
@@ -87,7 +87,7 @@ impl ExternalTools {
             notice,
             busy: signal(false),
             picker: signal(None),
-            choices: signal(Vec::new()),
+            choices: signal(None),
             preferred: signal([None, None]),
             request: signal(0),
         };
@@ -121,7 +121,7 @@ impl ExternalTools {
     }
 
     pub(crate) fn controls(self) -> impl IntoElement {
-        use crate::chrome::{glyph, icon, title_action};
+        use crate::chrome::{glyph, icon, popup_menu, title_action};
         let disabled = move || self.busy.get() || self.repository.with(Option::is_none);
         view()
             .flex_row()
@@ -146,18 +146,31 @@ impl ExternalTools {
                             .on_press(move || self.open_preferred(tool)),
                     )
                     .child(
-                        title_action()
-                            .w(px(23.0))
-                            .px_0()
-                            .justify_center()
-                            .child(icon(glyph::CHEVRON, 12.0))
-                            .accessibility_label(move || Some(nsh_core::t!(tool.title()).into()))
-                            .disabled(disabled)
-                            .on_press(move || self.choose(tool)),
+                        popup_menu()
+                            .open(move || Some(self.picker.get() == Some(tool)))
+                            .on_open_change(move |event: &nsh_base::MenuEvent| {
+                                let nsh_base::MenuEvent::OpenChange(open, _) = event else {
+                                    return;
+                                };
+                                if *open {
+                                    self.choose(tool);
+                                } else if self.picker.get_untracked() == Some(tool) {
+                                    self.close();
+                                }
+                            })
+                            .trigger(
+                                title_action()
+                                    .w(px(23.0))
+                                    .px_0()
+                                    .justify_center()
+                                    .child(icon(glyph::CHEVRON, 12.0))
+                                    .accessibility_label(move || {
+                                        Some(nsh_core::t!(tool.title()).into())
+                                    })
+                                    .disabled(disabled),
+                            )
+                            .child(dynamic(move || self.menu_items(tool))),
                     )
-            }))
-            .child(dynamic(move || {
-                self.picker.get().map(|tool| self.editor(tool))
             }))
     }
 
@@ -195,72 +208,78 @@ impl ExternalTools {
     }
 
     pub(crate) fn choose(self, tool: Tool) {
-        if self.busy.get_untracked() || self.repository.with_untracked(Option::is_none) {
+        if self.busy.get_untracked()
+            || self.repository.with_untracked(Option::is_none)
+            || self.picker.get_untracked() == Some(tool)
+        {
             return;
         }
         let request = self.next_request();
-        self.choices.set(Vec::new());
+        self.choices.set(None);
         self.picker.set(Some(tool));
-        self.busy.set(true);
         ui::spawn_for(self.owner, async move {
             let result = blocking(move || tool.choices()).await;
-            self.busy.set(false);
             if self.request.get_untracked() != request {
                 return;
             }
             match result {
-                Ok(choices) => self.choices.set(choices),
-                Err(error) => self.notice.set(error.to_string().into()),
+                Ok(choices) => self.choices.set(Some(choices)),
+                Err(error) => {
+                    self.choices.set(Some(Vec::new()));
+                    self.notice.set(error.to_string().into());
+                }
             }
         });
     }
 
-    fn editor(self, tool: Tool) -> impl IntoElement {
-        crate::ui::dialog()
-            .label(move || nsh_core::t!(tool.title()))
-            .on_cancel(move || self.close())
-            .child(ui::dialog_body(
-                view()
-                    .p_4()
-                    .gap_2()
-                    .child(crate::ui::dialog_heading(
-                        move || nsh_core::t!(tool.title()),
-                        move || self.close(),
-                    ))
-                    .child(dynamic(move || {
-                        if self.busy.get() {
-                            Some(text(|| nsh_core::t!("workspace.detectingTools")))
-                        } else {
-                            self.choices.with(Vec::is_empty).then(|| {
-                                text(move || match tool {
-                                    Tool::Terminal => {
-                                        nsh_core::t!("workspace.openTerminal.noneDetected")
-                                    }
-                                    Tool::Editor => {
-                                        nsh_core::t!("workspace.openEditor.noneDetected")
-                                    }
-                                })
-                            })
-                        }
-                    }))
-                    .child(dynamic(move || {
-                        self.choices
-                            .get()
-                            .into_iter()
-                            .map(|choice| {
-                                crate::ui::dialog_secondary()
-                                    .child(text(choice.name))
-                                    .on_press(move || self.launch(tool, choice.id.clone()))
-                            })
-                            .collect::<Vec<_>>()
-                    }))
+    fn menu_items(self, tool: Tool) -> Vec<nsh_base::MenuItemElement> {
+        use crate::chrome::row_menu_item;
+
+        let choices = self.choices.get();
+        let status = match choices.as_deref() {
+            None => Some("workspace.detectingTools"),
+            Some([]) => Some(match tool {
+                Tool::Terminal => "workspace.openTerminal.noneDetected",
+                Tool::Editor => "workspace.openEditor.noneDetected",
+            }),
+            Some(_) => None,
+        };
+        if let Some(status) = status {
+            return vec![
+                row_menu_item()
+                    .disabled(true)
+                    .child(text(move || nsh_core::t!(status)).app_class("text-muted-foreground")),
+            ];
+        }
+        choices
+            .into_iter()
+            .flatten()
+            .map(|choice| {
+                let current_id = choice.id.clone();
+                row_menu_item()
+                    .disabled(move || self.busy.get() || self.repository.with(Option::is_none))
                     .child(
-                        crate::ui::dialog_secondary()
-                            .child(text(|| nsh_core::t!("common.close")))
-                            .on_press(move || self.close()),
-                    ),
-                430.0,
-            ))
+                        view()
+                            .w_full()
+                            .flex_row()
+                            .justify_between()
+                            .items_center()
+                            .gap_3()
+                            .child(text(choice.name))
+                            .child(dynamic(move || {
+                                self.preferred
+                                    .with(|preferred| {
+                                        preferred[tool.index()].as_ref() == Some(&current_id)
+                                    })
+                                    .then(|| {
+                                        text(|| nsh_core::t!("workspace.toolCurrent"))
+                                            .app_class("text-xs opacity-70")
+                                    })
+                            })),
+                    )
+                    .on_select(move || self.launch(tool, choice.id.clone()))
+            })
+            .collect()
     }
 
     fn next_request(self) -> u64 {

@@ -36,7 +36,10 @@ enum EditRequest {
 }
 
 enum Edit {
-    Create(create::CreatePlan),
+    Create {
+        plan: create::CreatePlan,
+        base: String,
+    },
     Rename(rename::RenamePlan),
     Tracking(tracking::TrackingPlan),
 }
@@ -207,16 +210,30 @@ impl Branches {
                         .map(Edit::Rename),
                     }
                 } else {
-                    let from = match from {
-                        Some(sha) => sha,
+                    let (from, base) = match from {
+                        Some(sha) => {
+                            let base = branch
+                                .filter(|branch| branch.last_commit_sha == sha)
+                                .map(|branch| branch.name)
+                                .unwrap_or_else(|| sha.chars().take(7).collect());
+                            (sha, base)
+                        }
                         None => {
                             let local = git2_adapter::open_local(Path::new(&repo.path))?;
-                            local.head()?.peel_to_commit()?.id().to_string()
+                            let head = local.head()?;
+                            let sha = head.peel_to_commit()?.id().to_string();
+                            let base = head
+                                .shorthand()
+                                .ok()
+                                .filter(|name| *name != "HEAD")
+                                .map(ToOwned::to_owned)
+                                .unwrap_or_else(|| sha.chars().take(7).collect());
+                            (sha, base)
                         }
                     };
                     let plan =
                         create::prepare_create(&context, &repo.workspace_id, &repo.id, &from)?;
-                    Ok(Edit::Create(plan))
+                    Ok(Edit::Create { plan, base })
                 }
             })
             .await;
@@ -234,7 +251,7 @@ impl Branches {
                             CLEAR_UPSTREAM
                         }
                         .to_owned(),
-                        Edit::Create(_) => String::new(),
+                        Edit::Create { .. } => String::new(),
                     };
                     self.name.set(name);
                     self.captured_repo.set(Some(captured));
@@ -281,10 +298,12 @@ impl Branches {
             .confirmations
             .alert()
             .title(nsh_core::t!("branches.deleteDialog.title"))
-            .description(nsh_core::t!(
-                "branches.deleteDialog.confirmLocal",
-                name = entry.name
-            ))
+            .description(nsh_core::t!("branches.deleteDialog.description"))
+            .detail(
+                nsh_core::t!("branches.deleteDialog.branchLabel"),
+                entry.name.clone(),
+            )
+            .split_actions(0.3125)
             .cancel("cancel", nsh_core::t!("common.cancel"))
             .destructive("delete", nsh_core::t!("common.delete"))
             .show();
@@ -559,7 +578,7 @@ impl Operation {
         match self {
             Self::Checkout(_) | Self::ConfirmCheckout(..) => "branches.menu.checkout",
             Self::Edit { edit, .. } => match edit.as_ref() {
-                Edit::Create(_) => "branches.menu.new",
+                Edit::Create { .. } => "branches.menu.new",
                 Edit::Rename(_) => "branches.rename.title",
                 Edit::Tracking(_) => "branches.tracking.confirm",
             },
@@ -573,7 +592,7 @@ impl Operation {
         match self {
             Self::Checkout(_) | Self::ConfirmCheckout(..) => "Switching branch…",
             Self::Edit { edit, .. } => match edit.as_ref() {
-                Edit::Create(_) => "Creating branch…",
+                Edit::Create { .. } => "Creating branch…",
                 Edit::Rename(_) => "Renaming branch…",
                 Edit::Tracking(_) => "Saving branch tracking…",
             },
@@ -625,7 +644,7 @@ impl Operation {
                 }
             }
             Self::Edit { edit, name } => match edit.as_ref() {
-                Edit::Create(plan) => {
+                Edit::Create { plan, .. } => {
                     create::create_prepared(context, plan, &name)?;
                     format!("Created {name}")
                 }
@@ -731,12 +750,14 @@ pub(crate) fn panel(
     on_change: impl Fn() + Clone + 'static,
     sync: crate::sync::Sync,
     tags: crate::tags::Tags,
+    change_count: Memo<Option<usize>>,
 ) -> impl IntoElement {
     let rebase = crate::interactive_rebase::InteractiveRebase::new(
         state.context,
         state.repo,
         state.busy,
         state.notice,
+        change_count,
     );
     let open = signal(true);
     let menu_target = signal(None::<SharedString>);
@@ -1184,51 +1205,61 @@ fn branch_row(
 }
 
 fn edit_dialog(state: Branches, on_change: impl Fn() + Clone + 'static) -> AnyElement {
-    let title = match state.edit.get_untracked().as_deref() {
+    let base = match state.edit.get_untracked().as_deref() {
         Some(Edit::Tracking(plan)) => {
             return tracking_dialog(state, plan, on_change).into_element();
         }
-        Some(Edit::Rename(_)) => "branches.rename.title",
-        _ => "branches.menu.new",
+        Some(Edit::Create { base, .. }) => Some(base.clone()),
+        _ => None,
     };
+    let creating = base.is_some();
+    let title = move || match &base {
+        Some(base) => t!("branches.newBranch.title", name = base),
+        None => t!("branches.rename.title"),
+    };
+    let close = move || state.close_edit();
     let submit = on_change.clone();
     crate::ui::dialog()
-        .label(move || t!(title))
-        .on_cancel(move || state.close_edit())
-        .child(crate::ui::dialog_body(
+        .label(title.clone())
+        .on_cancel(close)
+        .child(crate::ui::dialog_body_with_backdrop(
             view()
                 .gap_3()
                 .p_4()
-                .child(crate::ui::dialog_heading(
-                    move || t!(title),
-                    move || state.close_edit(),
-                ))
+                .child(crate::ui::dialog_heading(title, close))
+                .child(creating.then(|| {
+                    crate::ui::dialog_description(|| t!("branches.newBranch.description"))
+                }))
                 .child(
-                    crate::ui::dialog_input()
-                        .label(|| t!("branches.newBranch.name"))
-                        .placeholder(|| t!("branches.newBranch.name"))
-                        .value(state.name)
-                        .on_change(move |name: &str| state.name.set(name.to_owned()))
-                        .on_submit(move |_: &str| state.apply_edit(submit.clone())),
+                    view().app_class("rounded-xl bg-background p-3").child(
+                        crate::ui::focused_dialog_input(close)
+                            .min_h(px(33.0))
+                            .h(px(33.0))
+                            .label(|| t!("branches.newBranch.name"))
+                            .placeholder(|| t!("branches.newBranch.placeholder"))
+                            .value(state.name)
+                            .on_change(move |name: &str| state.name.set(name.to_owned()))
+                            .on_submit(move |_: &str| state.apply_edit(submit.clone())),
+                    ),
                 )
-                .child(
-                    crate::ui::dialog_actions()
-                        .child(
-                            crate::ui::dialog_secondary()
-                                .child(text(|| nsh_core::t!("common.cancel")))
-                                .on_press(move || state.close_edit()),
-                        )
-                        .child(
-                            crate::ui::dialog_primary()
-                                .child(text(|| nsh_core::t!("common.save")))
-                                .disabled(move || {
-                                    state.busy.get()
-                                        || state.name.with(|name| name.trim().is_empty())
-                                })
-                                .on_press(move || state.apply_edit(on_change.clone())),
-                        ),
-                ),
-            440.0,
+                .child(crate::ui::dialog_form_actions(
+                    crate::ui::dialog_cancel().w(relative(0.31)).on_press(close),
+                    crate::ui::dialog_primary()
+                        .child(text(move || {
+                            if creating {
+                                t!("branches.newBranch.create")
+                            } else {
+                                t!("branches.rename.confirm")
+                            }
+                        }))
+                        .disabled(move || {
+                            state.busy.get() || state.name.with(|name| name.trim().is_empty())
+                        })
+                        .on_press(move || state.apply_edit(on_change.clone())),
+                )),
+            480.0,
+            false,
+            close,
         ))
         .into_element()
 }
@@ -1248,76 +1279,76 @@ fn tracking_dialog(
     remotes.sort();
     let label = move || t!("branches.tracking.title", name = name);
     let selected = current.clone();
+    let close = move || state.close_edit();
     crate::ui::dialog()
         .label(label.clone())
-        .on_cancel(move || state.close_edit())
-        .child(crate::ui::dialog_body(
+        .on_cancel(close)
+        .child(crate::ui::dialog_body_with_backdrop(
             view()
                 .p_4()
                 .gap_3()
-                .child(crate::ui::dialog_heading(label, move || state.close_edit()))
-                .child(text(move || {
+                .child(crate::ui::dialog_heading(label, close))
+                .child(crate::ui::dialog_description(move || {
                     let upstream = current
                         .clone()
                         .unwrap_or_else(|| t!("branches.tracking.none"));
                     t!("branches.tracking.description", upstream = upstream)
                 }))
                 .child(
-                    crate::ui::dialog_select(|| t!("branches.tracking.aria"), {
-                        let selected = selected.clone();
-                        move || {
-                            Some(match state.name.get().as_str() {
-                                KEEP_UPSTREAM => selected.clone().unwrap_or_default().into(),
-                                CLEAR_UPSTREAM => t!("branches.tracking.none").into(),
-                                name => name.to_owned().into(),
-                            })
-                        }
-                    })
-                    .items(move || {
-                        selected
-                            .iter()
-                            .map(|name| {
-                                SelectItem::new(
-                                    KEEP_UPSTREAM,
-                                    t!("branches.tracking.keep", name = name),
+                    view().app_class("rounded-xl bg-background p-3").child(
+                        crate::ui::dialog_select(|| t!("branches.tracking.aria"), {
+                            let selected = selected.clone();
+                            move || {
+                                Some(match state.name.get().as_str() {
+                                    KEEP_UPSTREAM => selected.clone().unwrap_or_default().into(),
+                                    CLEAR_UPSTREAM => t!("branches.tracking.none").into(),
+                                    name => name.to_owned().into(),
+                                })
+                            }
+                        })
+                        .items(move || {
+                            selected
+                                .iter()
+                                .map(|name| {
+                                    SelectItem::new(
+                                        KEEP_UPSTREAM,
+                                        t!("branches.tracking.keep", name = name),
+                                    )
+                                })
+                                .chain(std::iter::once(SelectItem::new(
+                                    CLEAR_UPSTREAM,
+                                    t!("branches.tracking.none"),
+                                )))
+                                .chain(
+                                    remotes
+                                        .iter()
+                                        .filter(|name| {
+                                            !current_is_remote || selected.as_ref() != Some(name)
+                                        })
+                                        .map(|name| SelectItem::new(name.clone(), name.clone())),
                                 )
-                            })
-                            .chain(std::iter::once(SelectItem::new(
-                                CLEAR_UPSTREAM,
-                                t!("branches.tracking.none"),
-                            )))
-                            .chain(
-                                remotes
-                                    .iter()
-                                    .filter(|name| {
-                                        !current_is_remote || selected.as_ref() != Some(name)
-                                    })
-                                    .map(|name| SelectItem::new(name.clone(), name.clone())),
-                            )
-                            .collect::<Vec<_>>()
-                    })
-                    .value(move || SelectValue::from(Some(SharedString::from(state.name.get()))))
-                    .on_change(move |value: &Option<SharedString>| {
-                        if let Some(value) = value {
-                            state.name.set(value.to_string());
-                        }
-                    }),
+                                .collect::<Vec<_>>()
+                        })
+                        .value(move || {
+                            SelectValue::from(Some(SharedString::from(state.name.get())))
+                        })
+                        .on_change(move |value: &Option<SharedString>| {
+                            if let Some(value) = value {
+                                state.name.set(value.to_string());
+                            }
+                        }),
+                    ),
                 )
-                .child(
-                    crate::ui::dialog_actions()
-                        .child(
-                            crate::ui::dialog_secondary()
-                                .child(text(|| t!("common.cancel")))
-                                .on_press(move || state.close_edit()),
-                        )
-                        .child(
-                            crate::ui::dialog_primary()
-                                .child(text(|| t!("branches.tracking.confirm")))
-                                .disabled(state.busy)
-                                .on_press(move || state.apply_edit(on_change.clone())),
-                        ),
-                ),
-            470.0,
+                .child(crate::ui::dialog_form_actions(
+                    crate::ui::dialog_cancel().w(relative(0.31)).on_press(close),
+                    crate::ui::dialog_primary()
+                        .child(text(|| t!("branches.tracking.confirm")))
+                        .disabled(state.busy)
+                        .on_press(move || state.apply_edit(on_change.clone())),
+                )),
+            480.0,
+            true,
+            close,
         ))
 }
 

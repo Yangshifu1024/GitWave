@@ -91,64 +91,73 @@ impl OperationLog {
                     crate::ui::titled_dialog(
                         || t!("status.log.title"),
                         move || self.open.set(false),
-                        650.0,
+                        640.0,
                         |body| {
-                            body.child(dynamic(move || {
-                                self.entries
-                                    .with(VecDeque::is_empty)
-                                    .then(|| text(|| t!("status.log.empty")))
-                            }))
-                            .child(
-                                virtual_list(
-                                    move || self.entries.with(VecDeque::len),
-                                    move |row| {
-                                        view()
-                                            .flex_row()
-                                            .gap_3()
-                                            .py_1()
-                                            .child(text(move || {
-                                                self.entries.with(|entries| {
-                                                    entries
-                                                        .get(row.index())
-                                                        .map(|entry| entry.time.clone())
-                                                        .unwrap_or_default()
-                                                })
-                                            }))
-                                            .child(
-                                                text(move || {
+                            body.min_h(px(104.0))
+                                .child(dynamic(move || {
+                                    self.entries.with(VecDeque::is_empty).then(|| {
+                                        text(|| t!("status.log.empty")).app_class(
+                                            "text-[13px] leading-5 text-muted-foreground",
+                                        )
+                                    })
+                                }))
+                                .child(
+                                    virtual_list(
+                                        move || self.entries.with(VecDeque::len),
+                                        move |row| {
+                                            view()
+                                                .flex_row()
+                                                .gap_3()
+                                                .py_1()
+                                                .app_class("text-xs")
+                                                .child(text(move || {
                                                     self.entries.with(|entries| {
                                                         entries
                                                             .get(row.index())
-                                                            .map(|entry| entry.repository.clone())
+                                                            .map(|entry| entry.time.clone())
                                                             .unwrap_or_default()
                                                     })
-                                                })
-                                                .flex_1(),
-                                            )
-                                            .child(text(move || {
-                                                self.entries.with(|entries| {
-                                                    entries
-                                                        .get(row.index())
-                                                        .map(|entry| t!(entry.operation))
-                                                        .unwrap_or_default()
-                                                })
-                                            }))
-                                            .child(text(move || {
-                                                self.entries.with(|entries| {
-                                                    entries
-                                                        .get(row.index())
-                                                        .map(|entry| t!(entry.state.key()))
-                                                        .unwrap_or_default()
-                                                })
-                                            }))
-                                    },
+                                                }))
+                                                .child(
+                                                    text(move || {
+                                                        self.entries.with(|entries| {
+                                                            entries
+                                                                .get(row.index())
+                                                                .map(|entry| {
+                                                                    entry.repository.clone()
+                                                                })
+                                                                .unwrap_or_default()
+                                                        })
+                                                    })
+                                                    .flex_1(),
+                                                )
+                                                .child(
+                                                    text(move || {
+                                                        self.entries.with(|entries| {
+                                                            entries
+                                                                .get(row.index())
+                                                                .map(|entry| t!(entry.operation))
+                                                                .unwrap_or_default()
+                                                        })
+                                                    })
+                                                    .app_class("font-semibold"),
+                                                )
+                                                .child(text(move || {
+                                                    self.entries.with(|entries| {
+                                                        entries
+                                                            .get(row.index())
+                                                            .map(|entry| t!(entry.state.key()))
+                                                            .unwrap_or_default()
+                                                    })
+                                                }))
+                                        },
+                                    )
+                                    .estimated_item_size(px(28.0))
+                                    .h(move || {
+                                        px((self.entries.with(VecDeque::len) as f32 * 28.0)
+                                            .min(nsh_core::element::window().height.0 * 0.55))
+                                    }),
                                 )
-                                .estimated_item_size(px(28.0))
-                                .h(move || {
-                                    px(self.entries.with(VecDeque::len).min(15) as f32 * 28.0)
-                                }),
-                            )
-                            .child(crate::ui::dialog_close().on_press(move || self.open.set(false)))
                         },
                     )
                 })

@@ -1,6 +1,8 @@
 # GitWave
 
-GitWave is a local-first desktop Git client built with Rust and NSH, with optional AI assistance. [Website](https://gitwave.work)
+English · [简体中文](README.zh-CN.md)
+
+GitWave is a desktop Git client built with Rust and NSH, with optional AI assistance. [Website](https://gitwave.work)
 
 ## Download
 

@@ -37,6 +37,7 @@ mod submodules;
 mod sync;
 mod tags;
 mod ui;
+mod updater_feedback;
 mod workbench;
 mod workspace_transfer;
 mod worktrees;

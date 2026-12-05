@@ -6,19 +6,20 @@
       "cancel": "Cancel",
       "add": "Add",
       "close": "Close",
-      "unload": "Unload"
+      "unload": "Unload",
+      "unloadKey": "Unload {{key}} from ssh-agent"
     },
     "add": {
       "keyPath": "Key path",
-      "hint": "Adds the private key (no .pub extension) to ssh-agent. Passphrase-protected keys cannot be entered here — run ssh-add in a terminal first, or use a key without a passphrase.",
+      "hint": "Select the private key file without the .pub extension. Load passphrase-protected keys with ssh-add in your terminal.",
       "chooseKey": "Choose an SSH private key",
       "invalidPath": "The selected file path is invalid Unicode"
     },
     "test": {
       "host": "Host",
       "user": "User",
-      "success": "Success",
-      "failed": "Failed",
+      "success": "SSH connection successful",
+      "failed": "SSH connection failed",
       "testing": "Testing…",
       "run": "Run test"
     },
@@ -26,7 +27,7 @@
     "loadFailed": "Failed to load: {{message}}",
     "empty": {
       "title": "No keys in ssh-agent",
-      "description": "Add a key to enable SSH clone and push."
+      "description": "Add an existing SSH key to ssh-agent."
     },
     "agentDown": {
       "title": "ssh-agent is not running",

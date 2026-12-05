@@ -1,5 +1,11 @@
 use gitwave_core::infrastructure::external_tools;
-use nsh_core::{element::app_info, prelude::*, t};
+use nsh_core::{
+    element::{app_info, asset},
+    prelude::*,
+    t,
+};
+
+use crate::{chrome, ui};
 
 pub(crate) fn dialog_content(open: Signal<bool>, notice: Signal<SharedString>) -> impl IntoElement {
     dynamic(move || {
@@ -7,58 +13,109 @@ pub(crate) fn dialog_content(open: Signal<bool>, notice: Signal<SharedString>) -
             let version = app_info()
                 .and_then(|app| app.version)
                 .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned());
-            crate::ui::titled_dialog(
-                || t!("about.title"),
-                move || open.set(false),
-                440.0,
-                |body| {
-                    body.child(text(format!("v{version}")).select_text())
-                        .child(text(|| t!("about.slogan")))
+            let close = move || open.set(false);
+            let title = || t!("about.title");
+            let opening = signal(false);
+            let error = signal(None);
+            ui::dialog()
+                .label(title)
+                .on_cancel(close)
+                .child(ui::dialog_body_with_backdrop(
+                    view()
+                        .p_4()
+                        .gap_3()
+                        .child(ui::dialog_heading(title, close))
                         .child(
-                            crate::ui::dialog_actions()
+                            view()
+                                .items_center()
+                                .gap_3()
+                                .py_4()
+                                .text_center()
                                 .child(
-                                    crate::ui::dialog_secondary()
-                                        .child(text(|| t!("about.appData")))
-                                        .on_press(move || {
-                                            let directory =
-                                                crate::catalog::Profile::current().directory();
-                                            open_link(notice, move || {
-                                                let directory = directory.ok_or_else(|| {
-                                                    "Could not locate GitWave application data"
-                                                        .to_owned()
-                                                })?;
-                                                external_tools::open_in_file_manager(&directory)
-                                            });
-                                        }),
+                                    view()
+                                        .role(AccessibilityRole::Image)
+                                        .label(|| t!("about.appIconAlt"))
+                                        .child(image(asset!("about-icon.png")).size(px(80.0)).rounded(px(12.0))),
                                 )
                                 .child(
-                                    crate::ui::dialog_secondary()
-                                        .child(text(|| t!("about.github")))
-                                        .on_press(move || {
-                                            open_link(notice, || {
-                                                external_tools::open_in_browser(
-                                                    "https://github.com/Yangshifu1024/GitWave",
-                                                )
-                                            });
-                                        }),
+                                    view()
+                                        .items_center()
+                                        .child(text("GitWave").app_class("text-lg font-semibold"))
+                                        .child(text(format!("v{version}")).select_text().app_class("text-sm text-muted-foreground")),
                                 )
-                                .child(crate::ui::dialog_close().on_press(move || open.set(false))),
-                        )
-                },
-            )
+                                .child(
+                                    text(|| t!("about.slogan"))
+                                        .max_w(px(320.0))
+                                        .app_class("text-sm text-muted-foreground"),
+                                )
+                                .child(
+                                    view()
+                                        .flex_row()
+                                        .flex_wrap()
+                                        .items_center()
+                                        .justify_center()
+                                        .mt_2()
+                                        .gap_2()
+                                        .child(
+                                            ui::dialog_secondary()
+                                                .gap_1()
+                                                .child(chrome::icon(chrome::glyph::OPEN_FOLDER, 14.0))
+                                                .child(text(|| t!("about.appData")))
+                                                .disabled(opening)
+                                                .on_press(move || {
+                                                    let directory = crate::catalog::Profile::current().directory();
+                                                    open_link(opening, error, notice, move || {
+                                                        let directory = directory.ok_or_else(|| {
+                                                            "Could not locate GitWave application data".to_owned()
+                                                        })?;
+                                                        external_tools::open_in_file_manager(&directory)
+                                                    });
+                                                }),
+                                        )
+                                        .child(
+                                            ui::dialog_secondary()
+                                                .child(text(|| t!("about.github")))
+                                                .disabled(opening)
+                                                .on_press(move || {
+                                                    open_link(opening, error, notice, || {
+                                                        external_tools::open_in_browser(
+                                                            "https://github.com/Yangshifu1024/GitWave",
+                                                        )
+                                                    });
+                                                }),
+                                        ),
+                                )
+                                .child(dynamic(move || error.get().map(ui::dialog_error))),
+                        ),
+                    480.0,
+                    true,
+                    close,
+                ))
         })
     })
 }
 
 fn open_link(
+    opening: Signal<bool>,
+    error: Signal<Option<SharedString>>,
     notice: Signal<SharedString>,
     launch: impl FnOnce() -> Result<(), String> + Send + 'static,
 ) {
+    if opening.get_untracked() {
+        return;
+    }
+    opening.set(true);
+    error.set(None);
     spawn(async move {
-        match blocking(launch).await {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => notice.set(error.into()),
-            Err(error) => notice.set(error.to_string().into()),
+        let result = blocking(launch)
+            .await
+            .map_err(|error| error.to_string())
+            .and_then(|result| result);
+        opening.set(false);
+        if let Err(message) = result {
+            let message = SharedString::from(message);
+            error.set(Some(message.clone()));
+            notice.set(message);
         }
     });
 }

@@ -16,7 +16,6 @@ use nsh_core::{
     keymap::Keystroke,
     platform::Appearance,
     prelude::*,
-    runtime::{UpdatePromptOptions, prompt_for_update},
     t,
 };
 
@@ -26,19 +25,21 @@ use crate::{
     chrome::{self, glyph},
     locale,
     ui::segments,
+    updater_feedback::Updates,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Section {
     General,
     Appearance,
+    Shortcuts,
     Ai,
     Network,
     Ssh,
 }
 
 impl Section {
-    fn pages() -> [(Self, &'static str, &'static str); 5] {
+    fn pages() -> [(Self, &'static str, &'static str); 6] {
         [
             (Self::General, "settings.sections.general", glyph::SETTINGS),
             (
@@ -46,6 +47,7 @@ impl Section {
                 "settings.sections.appearance",
                 glyph::MONITOR,
             ),
+            (Self::Shortcuts, "settings.shortcuts.title", glyph::KEYBOARD),
             (Self::Ai, "ai.title", glyph::SPARKLES),
             (Self::Network, "settings.sections.network", glyph::GLOBE),
             (Self::Ssh, "settings.sections.ssh", glyph::KEY),
@@ -100,12 +102,6 @@ pub(crate) const SHORTCUTS_KEY: &str = "nsh.shortcuts";
 pub(crate) const REFRESH_SHORTCUT: &str = "mod+r";
 pub(crate) const LEGACY_SETTINGS_SHORTCUT: &str = "mod+,";
 pub(crate) const DEFAULT_SHORTCUTS: [&str; 4] = ["mod+1", "mod+2", "mod+shift+s", "mod+k"];
-const SHORTCUT_LABELS: [&str; 4] = [
-    "Show History",
-    "Show Changes",
-    "Open Settings",
-    "Open Command Palette",
-];
 const SHORTCUT_LABEL_KEYS: [&str; 4] = [
     "settings.shortcuts.history",
     "settings.shortcuts.changes",
@@ -127,23 +123,22 @@ pub(crate) fn is_legacy_settings_shortcut(value: &str) -> bool {
     })
 }
 
-fn validate_shortcuts(values: &[String; 4]) -> Result<(), String> {
+fn validate_shortcuts(values: &[String; 4]) -> Result<(), (&'static str, &'static str)> {
     let mut used = std::collections::HashSet::new();
     // Refresh uses the workbench's fixed binding.
     used.insert(Keystroke::parse(REFRESH_SHORTCUT, os()).expect("refresh shortcut"));
-    for (label, value) in SHORTCUT_LABELS.into_iter().zip(values) {
-        let key = Keystroke::parse(value, os()).map_err(|error| format!("{label}: {error}"))?;
-        if let Some(reason) = key.reserved(os()) {
-            return Err(format!(
-                "Choose another shortcut for {label}, because {reason}."
-            ));
+    for (label, value) in SHORTCUT_LABEL_KEYS.into_iter().zip(values) {
+        let key =
+            Keystroke::parse(value, os()).map_err(|_| ("settings.shortcuts.invalid", label))?;
+        if key.reserved(os()).is_some() {
+            return Err(("settings.shortcuts.reserved", label));
         }
         let modifiers = key.modifiers;
         if !(modifiers.ctrl || modifiers.cmd || modifiers.alt) {
-            return Err(format!("{label} requires Ctrl, Command, or Alt."));
+            return Err(("settings.shortcuts.modifierRequired", label));
         }
         if !used.insert(key) {
-            return Err(format!("The shortcut for {label} is already assigned."));
+            return Err(("settings.shortcuts.conflict", label));
         }
     }
     Ok(())
@@ -183,8 +178,7 @@ pub(crate) struct Settings {
     language: Signal<Option<SharedString>>,
     reply_language: Signal<Option<SharedString>>,
     auto_update: Signal<Option<bool>>,
-    checking_updates: Signal<bool>,
-    checked_updates: Signal<bool>,
+    updates: Updates,
     pub(crate) refresh: Signal<Option<auto_refresh::Preference>>,
     refresh_enabled: Signal<bool>,
     refresh_minutes: Signal<String>,
@@ -237,6 +231,7 @@ impl Settings {
         notice: Signal<SharedString>,
         workspace: Signal<Option<SharedString>>,
         preferences: Preferences,
+        updates: Updates,
     ) -> Self {
         let settings = Self {
             owner: Owner::current(),
@@ -253,8 +248,7 @@ impl Settings {
             language: signal(None),
             reply_language: signal(None),
             auto_update: signal(None),
-            checking_updates: signal(false),
-            checked_updates: signal(false),
+            updates,
             refresh: signal(None),
             refresh_enabled: signal(false),
             refresh_minutes: signal(String::new()),
@@ -350,9 +344,9 @@ impl Settings {
                             crate::ui::spawn_for(settings.owner, async move {
                                 timer(std::time::Duration::from_secs(3)).await;
                                 if settings.auto_update.get_untracked() == Some(true)
-                                    && !settings.checked_updates.get_untracked()
+                                    && !settings.updates.checked()
                                 {
-                                    settings.check_updates(true);
+                                    settings.updates.check(true);
                                 }
                             });
                         }
@@ -388,23 +382,13 @@ impl Settings {
     }
 
     pub(crate) fn dialog(self) -> impl IntoElement {
-        dynamic(move || self.open.get().then(|| self.editor()))
+        dynamic(move || {
+            (self.open.get() && !self.updates.needs_uncovered_window()).then(|| self.editor())
+        })
     }
 
     pub(crate) fn check_for_updates(self) {
-        self.check_updates(false);
-    }
-
-    fn check_updates(self, quiet: bool) {
-        if self.checking_updates.get_untracked() {
-            return;
-        }
-        self.checking_updates.set(true);
-        self.checked_updates.set(true);
-        crate::ui::spawn_for(self.owner, async move {
-            prompt_for_update(UpdatePromptOptions::default().quiet(quiet)).await;
-            self.checking_updates.set(false);
-        });
+        self.updates.check(false);
     }
 
     pub(crate) fn open(self) {
@@ -440,6 +424,10 @@ impl Settings {
         if self.busy.get_untracked() || self.ssh.busy() || self.ai.busy() {
             return;
         }
+        if previous != section && (previous == Section::Shortcuts || section == Section::Shortcuts)
+        {
+            self.error.set(None);
+        }
         self.section.set(section);
         if previous == Section::Ssh && section != Section::Ssh {
             self.ssh.dismiss_inline();
@@ -461,30 +449,25 @@ impl Settings {
     }
 
     fn editor(self) -> impl IntoElement {
+        let cancel = move || {
+            if self.section.get_untracked() != Section::Ssh || !self.ssh.dismiss_inline() {
+                self.close();
+            }
+        };
         crate::ui::dialog()
             .label(|| t!("settings.title"))
-            .on_cancel(move || {
-                if self.section.get_untracked() != Section::Ssh || !self.ssh.dismiss_inline() {
-                    self.close();
-                }
-            })
-            .child(crate::ui::dialog_body(
+            .on_cancel(cancel)
+            .child(crate::ui::dialog_body_with_backdrop(
                 view()
-                    .h(px(542.0))
-                    .max_h(relative(0.88))
                     .p_4()
-                    .gap_2()
+                    .gap_3()
+                    .child(crate::ui::dialog_heading_with_close(
+                        || t!("settings.title"),
+                        move || self.close(),
+                        move || self.busy.get() || self.ssh.busy() || self.ai.busy(),
+                    ))
                     .child(
-                        view().flex_row().items_center().justify_between()
-                            .child(text(|| t!("settings.title")).app_class("text-base font-semibold"))
-                            .child(chrome::title_action().h(px(20.0)).px_0()
-                                .accessibility_label(|| Some(t!("common.close").into()))
-                                .disabled(move || self.busy.get() || self.ssh.busy() || self.ai.busy())
-                                .child(chrome::icon(glyph::CLOSE, 15.0))
-                                .on_press(move || self.close())),
-                    )
-                    .child(
-                        view().h(px(480.0)).min_h(px(0.0)).flex_row()
+                        view().h(|| px(nsh_core::element::window().height.0 * 0.6)).min_h(px(0.0)).flex_row()
                             .child(
                                 view().w(px(176.0)).flex_none().gap_1().pr_2().border_r_1()
                                     .border_color(move || nsh_base::theme().border)
@@ -502,10 +485,16 @@ impl Settings {
                                 let section = self.section.get();
                                 scroll().flex_1().h_full().min_w(px(0.0))
                                     .child(view().pl_5().pr_2()
-                                        .child(dynamic(move || self.error.get().map(|error| text(error).app_class("text-destructive"))))
+                                        .child(dynamic(move || {
+                                            (section != Section::Shortcuts)
+                                                .then(|| self.error.get())
+                                                .flatten()
+                                                .map(crate::ui::dialog_error)
+                                        }))
                                         .child(match section {
                                             Section::General => self.general().into_element(),
                                             Section::Appearance => self.appearance_controls().into_element(),
+                                            Section::Shortcuts => self.shortcut_controls().into_element(),
                                             Section::Ai => self.ai.panel().into_element(),
                                             Section::Network => self.network().into_element(),
                                             Section::Ssh => self.ssh.panel().into_element(),
@@ -513,6 +502,8 @@ impl Settings {
                             })),
                     ),
                 800.0,
+                true,
+                cancel,
             ))
     }
 
@@ -534,66 +525,81 @@ impl Settings {
             )
             .child(hint(|| t!("settings.general.updatesHint")))
             .child(
-                chrome::panel_action()
-                    .self_start()
-                    .disabled(self.checking_updates)
-                    .child(text(move || {
-                        if self.checking_updates.get() {
-                            t!("settings.general.checking")
-                        } else {
-                            t!("settings.general.checkForUpdates")
-                        }
-                    }))
-                    .on_press(move || self.check_for_updates()),
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        chrome::panel_action()
+                            .disabled(move || self.updates.busy())
+                            .child(text(|| t!("settings.general.checkForUpdates")))
+                            .on_press(move || self.check_for_updates()),
+                    )
+                    .child(self.updates.feedback(true)),
             )
-            .child(heading(|| t!("settings.scoped.chord")))
-            .child(segments(
-                [
-                    ("mod+k", "Mod+K"),
-                    ("mod+shift+k", "Mod+Shift+K"),
-                    ("mod+alt+k", "Mod+Alt+K"),
-                ],
-                str::to_owned,
-                move |value| self.shortcuts.with(|keys| keys[3] == value),
-                move |_| self.busy.get(),
-                move |value| {
-                    self.shortcut_draft.set(self.shortcuts.get_untracked());
-                    self.shortcut_draft
-                        .update(|keys| keys[3] = value.to_string());
-                    self.save_shortcuts();
-                },
-            ))
             .child(self.repository_policy_controls())
-            .child(self.shortcut_controls())
     }
 
     fn shortcut_controls(self) -> impl IntoElement {
         view()
-            .gap_2()
-            .child(heading(|| t!("settings.shortcuts.title")))
+            .gap_3()
+            .max_w(px(480.0))
+            .child(text(|| t!("settings.shortcuts.title")).app_class("text-[15px] font-semibold"))
+            .child(hint(|| t!("settings.shortcuts.syntax")))
             .children(
                 SHORTCUT_LABEL_KEYS
                     .into_iter()
                     .enumerate()
                     .map(|(index, label)| {
-                        view().gap_1().child(hint(move || t!(label))).child(
-                            input()
-                                .label(move || t!(label))
-                                .value(move || self.shortcut_draft.with(|keys| keys[index].clone()))
-                                .readonly(self.busy)
-                                .on_change(move |value: &str| {
-                                    self.shortcut_draft
-                                        .update(|keys| keys[index] = value.to_owned());
-                                }),
-                        )
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_3()
+                            .child(text(move || t!(label)).flex_1().min_w(px(0.0)))
+                            .child(
+                                crate::ui::dialog_input()
+                                    .w(px(190.0))
+                                    .max_w(relative(0.52))
+                                    .label(move || t!(label))
+                                    .value(move || {
+                                        self.shortcut_draft.with(|keys| keys[index].clone())
+                                    })
+                                    .readonly(self.busy)
+                                    .on_change(move |value: &str| {
+                                        self.shortcut_draft
+                                            .update(|keys| keys[index] = value.to_owned());
+                                    }),
+                            )
                     }),
             )
             .child(
-                chrome::panel_action()
-                    .self_start()
-                    .child(text(|| t!("settings.shortcuts.save")))
-                    .disabled(move || self.busy.get() || self.appearance.with(Option::is_none))
-                    .on_press(move || self.save_shortcuts()),
+                view()
+                    .gap_1()
+                    .child(heading(|| t!("settings.shortcuts.palettePresets")))
+                    .child(segments(
+                        [
+                            ("mod+k", "Mod+K"),
+                            ("mod+shift+k", "Mod+Shift+K"),
+                            ("mod+alt+k", "Mod+Alt+K"),
+                        ],
+                        str::to_owned,
+                        move |value| self.shortcuts.with(|keys| keys[3] == value),
+                        move |_| self.appearance.with(Option::is_none),
+                        move |value| self.save_shortcuts(Some(value)),
+                    )),
+            )
+            .child(dynamic(move || {
+                self.error.get().map(crate::ui::dialog_error)
+            }))
+            .child(
+                crate::ui::dialog_actions().child(
+                    crate::ui::dialog_primary()
+                        .child(text(|| t!("settings.shortcuts.save")))
+                        .busy(self.busy)
+                        .disabled(move || self.appearance.with(Option::is_none))
+                        .on_press(move || self.save_shortcuts(None)),
+                ),
             )
     }
 
@@ -1041,27 +1047,39 @@ impl Settings {
         );
     }
 
-    fn save_shortcuts(self) {
+    fn save_shortcuts(self, palette_preset: Option<&str>) {
         let Some(context) = self.context.get_untracked() else {
             return;
         };
         if self.busy.get_untracked() {
             return;
         }
-        let keys = self
-            .shortcut_draft
-            .get_untracked()
-            .map(|key| key.trim().to_owned());
-        if let Err(error) = validate_shortcuts(&keys) {
-            self.error.set(Some(error.into()));
+        let keys = if let Some(preset) = palette_preset {
+            let mut keys = self.shortcuts.get_untracked();
+            keys[3] = preset.to_owned();
+            keys
+        } else {
+            self.shortcut_draft
+                .get_untracked()
+                .map(|key| key.trim().to_owned())
+        };
+        if let Err((message, label)) = validate_shortcuts(&keys) {
+            let action = t!(label);
+            self.error.set(Some(t!(message, action = action).into()));
             return;
         }
+        let save_preset_only = palette_preset.is_some();
         let json = serde_json::Value::from(keys.to_vec()).to_string();
         self.busy.set(true);
         self.error.set(None);
         self.save_app_setting(context, SHORTCUTS_KEY, json, move || {
-            self.shortcuts.set(keys.clone());
-            self.shortcut_draft.set(keys);
+            if save_preset_only {
+                self.shortcut_draft
+                    .update(|draft| draft[3].clone_from(&keys[3]));
+            } else {
+                self.shortcut_draft.set(keys.clone());
+            }
+            self.shortcuts.set(keys);
             self.notice.set(t!("settings.shortcuts.saved").into());
         });
     }

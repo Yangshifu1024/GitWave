@@ -45,6 +45,7 @@ pub(crate) struct Changes {
     log: OperationLog,
     visible: Signal<bool>,
     snapshot: Signal<Option<Snapshot>>,
+    status_verified: Signal<bool>,
     file_selections: Stored<HashMap<String, (String, bool)>>,
     selected: Signal<Option<FileChange>>,
     file: Signal<Option<SharedString>>,
@@ -71,6 +72,14 @@ pub(crate) struct Changes {
 }
 
 impl Changes {
+    pub(crate) fn verified_change_count(self) -> Option<usize> {
+        if self.status_verified.get() {
+            self.change_count()
+        } else {
+            None
+        }
+    }
+
     pub(crate) fn change_count(self) -> Option<usize> {
         self.with_current_snapshot(|snapshot| {
             snapshot
@@ -132,6 +141,7 @@ impl Changes {
             log,
             visible,
             snapshot: signal(None),
+            status_verified: signal(false),
             file_selections: stored(HashMap::new()),
             selected: signal(None),
             file: signal(None),
@@ -173,6 +183,7 @@ impl Changes {
         }
         let request = advance(self.read_request);
         if reset {
+            self.status_verified.set(false);
             self.hide();
             self.snapshot.set(None);
         }
@@ -193,6 +204,9 @@ impl Changes {
                 .with_untracked(|current| current.as_ref() != Some(&repository))
             {
                 return;
+            }
+            if !matches!(&result, Ok(Ok(_))) {
+                self.status_verified.set(false);
             }
             match result {
                 Ok(Ok(snapshot)) => {
@@ -219,6 +233,7 @@ impl Changes {
                     if changed {
                         self.snapshot.set(Some(snapshot));
                     }
+                    self.status_verified.set(true);
                     if visible {
                         match next {
                             Some(file)
@@ -416,23 +431,17 @@ impl Changes {
         let Some((draft, has_upstream)) = amend else {
             return;
         };
-        let title = format!("Amend {}?", draft.head.get(..7).unwrap_or(&draft.head));
-        let description = if has_upstream {
-            format!(
-                "Amending rewrites the last commit on {}. This branch tracks an upstream, so published history may diverge.",
-                draft.branch
-            )
-        } else {
-            format!("Amending rewrites the last commit on {}.", draft.branch)
-        };
         self.confirming.set(true);
         let answer = self
             .confirmations
             .alert()
-            .title(title)
-            .description(description)
+            .title(t!("changes.amend.title"))
+            .description(t!("changes.amend.description"))
+            .warning(has_upstream.then(|| t!("changes.amend.pushedWarning").into()))
+            .description_gap(if has_upstream { 6.0 } else { 22.0 })
+            .split_actions(0.30)
             .cancel("cancel", nsh_core::t!("common.cancel"))
-            .action("amend", "Continue to Amend")
+            .action("amend", t!("changes.amend.confirm"))
             .show();
         crate::ui::spawn_for(self.owner, async move {
             let answer = answer.await;
@@ -700,6 +709,25 @@ impl Changes {
         if file.staged {
             return;
         }
+        let untracked = file.kind == FileStatusKind::Untracked;
+        let title = t!("changes.discard.singleTitle", path = &file.path);
+        let (description, action) = if untracked {
+            (
+                t!(
+                    "changes.discard.singleUntrackedDescription",
+                    path = &file.path
+                ),
+                t!("changes.discard.deleteFile"),
+            )
+        } else {
+            (
+                t!(
+                    "changes.discard.singleTrackedDescription",
+                    path = &file.path
+                ),
+                t!("changes.action.discard"),
+            )
+        };
         let paths = std::iter::once(file.path.clone())
             .chain(file.old_path.filter(|old| old != &file.path))
             .collect();
@@ -707,13 +735,12 @@ impl Changes {
         let answer = self
             .confirmations
             .alert()
-            .title("Discard Changes?")
-            .description(format!(
-                "Discard the unstaged changes to {}? This cannot be undone.",
-                file.path
-            ))
+            .title(title)
+            .description(description)
+            .description_gap(26.0)
+            .split_actions(0.30)
             .cancel("cancel", nsh_core::t!("common.cancel"))
-            .destructive("discard", "Discard")
+            .destructive("discard", action)
             .show();
         crate::ui::spawn_for(self.owner, async move {
             let result = answer.await;
@@ -1553,10 +1580,13 @@ pub(crate) fn panel(
             ),
         )
         .child(dynamic(move || {
-            changes
-                .resolution
-                .get()
-                .map(|resolution| resolution_dialog(changes, resolution))
+            changes.resolution.get().map(|resolution| {
+                if changes.conflict_explanation.active() {
+                    conflict_preview_dialog(changes).into_element()
+                } else {
+                    resolution_dialog(changes, resolution).into_element()
+                }
+            })
         }))
         .child(changes.ignore_rules.dialogs(move || {
             changes.refresh(changes.repository.get_untracked(), true);
@@ -1649,71 +1679,61 @@ fn resolution_dialog(changes: Changes, resolution: Resolution) -> impl IntoEleme
                     move || changes.cancel_resolution(&close_draft),
                 ))
                 .child(
-                    view()
-                        .gap_3()
-                        .style_when(
-                            move || changes.conflict_explanation.active(),
-                            |style| style.hidden(),
+                    controls
+                        .child(
+                            crate::ui::dialog_secondary()
+                                .child(text(|| t!("ai.preview.open")))
+                                .disabled(move || changes.busy())
+                                .on_press(move || changes.explain_conflict(false)),
                         )
                         .child(
-                            controls
-                                .child(
-                                    crate::ui::dialog_secondary()
-                                        .child(text(|| t!("ai.preview.open")))
-                                        .disabled(move || changes.busy())
-                                        .on_press(move || changes.explain_conflict(false)),
-                                )
-                                .child(
-                                    crate::ui::dialog_secondary()
-                                        .child(text(|| t!("conflicts.explainTitle")))
-                                        .disabled(move || changes.busy())
-                                        .on_press(move || changes.explain_conflict(true)),
-                                ),
-                        )
-                        .child(
-                            input()
-                                .multiline(true)
-                                .app_class(
-                                    "font-mono rounded-md border border-input bg-popover p-2",
-                                )
-                                .text_size(font_size)
-                                .label(|| nsh_core::t!("conflicts.editorAria"))
-                                .readonly(move || changes.writing.get())
-                                .value(changes.resolution_text)
-                                .on_change(move |text: &str| {
-                                    changes.resolution_text.set(text.to_owned())
-                                })
-                                .h(px(250.0)),
-                        )
-                        .child(dynamic(move || {
-                            changes.resolution_error.get().map(crate::ui::dialog_error)
-                        }))
-                        .child(
-                            crate::ui::dialog_actions()
-                                .child(
-                                    crate::ui::dialog_secondary()
-                                        .child(text(|| nsh_core::t!("common.cancel")))
-                                        .disabled(move || changes.busy())
-                                        .on_press(move || changes.cancel_resolution(&cancel)),
-                                )
-                                .child(
-                                    crate::ui::dialog_primary()
-                                        .child(text(|| nsh_core::t!("conflicts.markResolved")))
-                                        .disabled(move || changes.busy())
-                                        .on_press(move || {
-                                            changes.save_resolution(resolution.clone())
-                                        }),
-                                ),
+                            crate::ui::dialog_secondary()
+                                .child(text(|| t!("conflicts.explainTitle")))
+                                .disabled(move || changes.busy())
+                                .on_press(move || changes.explain_conflict(true)),
                         ),
                 )
+                .child(
+                    input()
+                        .multiline(true)
+                        .app_class("font-mono rounded-md border border-input bg-popover p-2")
+                        .text_size(font_size)
+                        .label(|| nsh_core::t!("conflicts.editorAria"))
+                        .readonly(move || changes.writing.get())
+                        .value(changes.resolution_text)
+                        .on_change(move |text: &str| changes.resolution_text.set(text.to_owned()))
+                        .h(px(250.0)),
+                )
                 .child(dynamic(move || {
-                    changes
-                        .conflict_explanation
-                        .active()
-                        .then(|| changes.conflict_explanation.panel())
-                })),
+                    changes.resolution_error.get().map(crate::ui::dialog_error)
+                }))
+                .child(
+                    crate::ui::dialog_actions()
+                        .child(
+                            crate::ui::dialog_secondary()
+                                .child(text(|| nsh_core::t!("common.cancel")))
+                                .disabled(move || changes.busy())
+                                .on_press(move || changes.cancel_resolution(&cancel)),
+                        )
+                        .child(
+                            crate::ui::dialog_primary()
+                                .child(text(|| nsh_core::t!("conflicts.markResolved")))
+                                .disabled(move || changes.busy())
+                                .on_press(move || changes.save_resolution(resolution.clone())),
+                        ),
+                ),
             720.0,
         ))
+}
+
+fn conflict_preview_dialog(changes: Changes) -> impl IntoElement {
+    let close = move || changes.conflict_explanation.close();
+    crate::ui::titled_dialog(
+        || t!("ai.preview.open"),
+        close,
+        800.0,
+        |body| body.child(changes.conflict_explanation.prompt_dialog_panel()),
+    )
 }
 
 fn partial_diff(changes: Changes) -> impl IntoElement {

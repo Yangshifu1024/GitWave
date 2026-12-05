@@ -30,6 +30,7 @@ pub(crate) mod glyph {
         FOLDER => "folder",
         GLOBE => "globe",
         KEY => "key",
+        KEYBOARD => "keyboard",
         MONITOR => "monitor",
         OPEN_FOLDER => "folder-open",
         WORKSPACE => "folder-git-2",
@@ -40,6 +41,7 @@ pub(crate) mod glyph {
         SPARKLES => "sparkles",
         TERMINAL => "terminal",
         TAG => "tag",
+        TRASH => "trash",
         CLOSE => "x",
     }
 }

@@ -3,7 +3,14 @@
   "id": "desktop.gitwave.work",
   "version": "1.2.0",
   "appearance": "system",
-  "icon": "assets/icons/app-icon.png",
+  "icon": {
+    "macos": "assets/icons/app-icon-macos.png",
+    "windows": "assets/icons/app-icon-desktop.png",
+    "linux": "assets/icons/app-icon-desktop.png",
+    "ios": "assets/icons/app-icon.png",
+    "android": "assets/icons/app-icon.png",
+    "web": "assets/icons/app-icon.png"
+  },
   "rust": "crates/gitwave-ui",
   "root": "App",
   "window": {

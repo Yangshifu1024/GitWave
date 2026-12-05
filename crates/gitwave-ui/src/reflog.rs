@@ -50,6 +50,7 @@ struct Session {
 struct RecoveryBranch {
     repository: RepoRef,
     commit: String,
+    recovers_previous: bool,
 }
 
 #[derive(Clone)]
@@ -464,6 +465,13 @@ impl Reflog {
             self.creating.set(Some(RecoveryBranch {
                 repository: session.repository,
                 commit,
+                recovers_previous: self.selected.get_untracked().is_some_and(|index| {
+                    self.entries.with_untracked(|entries| {
+                        entries
+                            .get(index)
+                            .is_some_and(|entry| matches!(entry.action.as_str(), "reset" | "amend"))
+                    })
+                }),
             }));
         }
     }
@@ -473,6 +481,14 @@ impl Reflog {
         branch: RecoveryBranch,
         refresh: impl Fn(Option<String>) + Copy + 'static,
     ) -> impl IntoElement {
+        let oid = short(&branch.commit).to_owned();
+        let description = move || {
+            if branch.recovers_previous {
+                t!("repo.reflog.branchPreviousAt", oid = &oid)
+            } else {
+                t!("repo.reflog.branchCurrentAt", oid = &oid)
+            }
+        };
         let close = move || {
             if !self.busy.get_untracked() {
                 self.creating.set(None);
@@ -510,6 +526,7 @@ impl Reflog {
                         || t!("repo.reflog.createBranchTitle"),
                         close,
                     ))
+                    .child(crate::ui::dialog_description(description))
                     .child(
                         crate::ui::dialog_input()
                             .label(|| t!("repo.reflog.recoveryBranch"))
@@ -542,7 +559,7 @@ impl Reflog {
                                     .on_press(submit),
                             ),
                     ),
-                460.0,
+                440.0,
             ))
     }
 
@@ -569,7 +586,9 @@ impl Reflog {
                     .gap_3()
                     .p_4()
                     .child(crate::ui::dialog_heading(label, close))
-                    .child(text(|| t!("repo.reflog.resetDescription")))
+                    .child(crate::ui::dialog_description(|| {
+                        t!("repo.reflog.resetDescription")
+                    }))
                     .child(
                         crate::ui::dialog_actions()
                             .child(
@@ -598,7 +617,7 @@ impl Reflog {
                                     }),
                             ),
                     ),
-                480.0,
+                440.0,
             ))
     }
 

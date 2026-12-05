@@ -10,8 +10,10 @@ use gitwave_core::{
     domain::{error::Result, workspace::RepoRef},
     infrastructure::git::tag::TagInfo,
 };
-use nsh_base::{SelectItem, SelectValue, Tree, TreeApi, TreeEntry, TreeItem, menu_item, tree};
+use nsh_base::{SelectValue, Tree, TreeApi, TreeEntry, TreeItem, menu_item, tree};
 use nsh_core::{element::component_ref, prelude::*, t};
+
+use crate::{chrome, ui};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Tags {
@@ -24,7 +26,6 @@ pub(crate) struct Tags {
     confirmations: crate::confirmation::Confirmations,
     session: Signal<Option<Session>>,
     entries: Signal<Vec<TagInfo>>,
-    selected: Signal<Option<SharedString>>,
     confirm_remove: Signal<Option<SharedString>>,
     name: Signal<String>,
     annotation: Signal<String>,
@@ -61,7 +62,6 @@ impl Tags {
             confirmations,
             session: signal_with(None, SignalEquals::Never),
             entries: signal_with(Vec::new(), SignalEquals::Never),
-            selected: signal(None),
             confirm_remove: signal(None),
             name: signal(String::new()),
             annotation: signal(String::new()),
@@ -237,7 +237,6 @@ impl Tags {
             match result {
                 Ok(Ok(plan)) => {
                     self.entries.set(plan.tags().to_vec());
-                    self.selected.set(None);
                     self.confirm_remove.set(None);
                     self.name.set(String::new());
                     self.annotation.set(String::new());
@@ -260,108 +259,177 @@ impl Tags {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .tip()
             .to_string();
-        let title = move || nsh_core::t!("commits.tag.managerTitle", sha = &tip[..7]);
+        let title = move || t!("commits.tag.managerTitle", sha = &tip[..7]);
         let after_create = on_change.clone();
-        crate::ui::dialog()
-            .label(title.clone())
-            .on_cancel(move || self.close())
-            .child(crate::ui::dialog_body(
-                view()
-                    .gap_3()
-                    .p_4()
-                    .child(crate::ui::dialog_heading(title, move || self.close()))
-                    .child(dynamic(move || {
-                        self.error.get().map(crate::ui::dialog_error)
-                    }))
-                    .child(
-                        crate::ui::dialog_select(
-                            || nsh_core::t!("commits.tag.select"),
-                            move || self.selected.get(),
+        let close = move || self.close();
+        view()
+            .child(
+                ui::dialog()
+                    .label(title.clone())
+                    .on_cancel(close)
+                    .child(ui::dialog_body_with_backdrop(
+                    view()
+                        .gap_3()
+                        .p_4()
+                        .child(ui::dialog_heading(title, close))
+                        .child(
+                            scroll()
+                                .min_h(px(0.0))
+                                .max_h(|| {
+                                    px((nsh_core::element::window().height.0 - 197.0).max(50.0))
+                                })
+                                .child(
+                                    view()
+                                        .gap_3()
+                                        .child(self.manager_rows())
+                                        .child(
+                                            view()
+                                                .gap_2()
+                                                .app_class("rounded-xl bg-background p-3")
+                                                .child(
+                                                    ui::focused_dialog_input(close)
+                                                        .min_h(px(33.0))
+                                                        .h(px(33.0))
+                                                        .label(|| t!("commits.tag.name"))
+                                                        .placeholder(|| {
+                                                            t!("commits.tag.namePlaceholder")
+                                                        })
+                                                        .value(self.name)
+                                                        .readonly(self.busy)
+                                                        .on_change(move |value: &str| {
+                                                            self.name.set(value.to_owned())
+                                                        }),
+                                                )
+                                                .child(
+                                                    ui::dialog_input()
+                                                        .h(px(50.0))
+                                                        .label(|| t!("commits.tag.annotation"))
+                                                        .placeholder(|| {
+                                                            t!("commits.tag.annotationPlaceholder")
+                                                        })
+                                                        .value(self.annotation)
+                                                        .multiline(true)
+                                                        .readonly(self.busy)
+                                                        .on_change(move |value: &str| {
+                                                            self.annotation.set(value.to_owned())
+                                                        }),
+                                                ),
+                                        )
+                                        .child(dynamic(move || {
+                                            self.error.get().map(ui::dialog_error)
+                                        })),
+                                ),
                         )
-                        .items(move || {
-                            self.entries.with(|entries| {
-                                entries
-                                    .iter()
-                                    .map(|tag| SelectItem::new(tag.name.clone(), tag.name.clone()))
-                                    .collect::<Vec<_>>()
-                            })
-                        })
-                        .value(move || SelectValue::from(self.selected.get()))
-                        .disabled(move || self.busy.get() || self.entries.with(Vec::is_empty))
-                        .on_change(move |tag: &Option<SharedString>| {
-                            self.confirm_remove.set(None);
-                            self.selected.set(tag.clone());
-                        }),
-                    )
-                    .child(dynamic(move || {
-                        let selected = self.selected.get()?;
-                        self.entries.with(|entries| {
-                            entries
-                                .iter()
-                                .find(|tag| tag.name == selected.as_ref())
-                                .and_then(|tag| tag.annotation.clone())
-                                .map(text)
-                        })
+                        .child(ui::dialog_form_actions(
+                            ui::dialog_close()
+                                .w(relative(0.3125))
+                                .disabled(self.busy)
+                                .on_press(close),
+                            ui::dialog_primary()
+                                .child(text(|| t!("commits.tag.createButton")))
+                                .disabled(move || {
+                                    self.busy.get() || self.name.with(|name| name.trim().is_empty())
+                                })
+                                .on_press(move || self.create(after_create.clone())),
+                        )),
+                    480.0,
+                    false,
+                    close,
+                )),
+            )
+            .child(dynamic(move || {
+                let name = self.confirm_remove.get()?;
+                let complete = on_change.clone();
+                let dismiss = move || self.confirm_remove.set(None);
+                let title = || t!("repo.tags.deleteDialog.title");
+                Some(
+                    ui::dialog()
+                        .role(AccessibilityRole::AlertDialog)
+                        .label(title)
+                        .on_cancel(dismiss)
+                        .child(ui::dialog_body_in_viewport(
+                            view()
+                                .p_4()
+                                .gap_3()
+                                .child(ui::dialog_heading(title, dismiss))
+                                .child(ui::dialog_description(move || {
+                                    t!("repo.tags.deleteDialog.description", name = name)
+                                }))
+                                .child(ui::dialog_form_actions(
+                                    ui::focus_dialog_button(ui::dialog_cancel())
+                                        .w(relative(0.3125))
+                                        .on_press(dismiss),
+                                    ui::dialog_danger()
+                                        .child(text(|| t!("common.delete")))
+                                        .disabled(self.busy)
+                                        .on_press(move || self.delete(complete.clone())),
+                                )),
+                            480.0,
+                            0.9,
+                            false,
+                        )),
+                )
+            }))
+    }
+
+    fn manager_rows(self) -> impl IntoElement {
+        dynamic(move || {
+            self.entries.with(|tags| {
+                view()
+                    .gap(px(6.0))
+                    .app_class("rounded-xl bg-background p-3")
+                    .child(tags.is_empty().then(|| {
+                        text(|| t!("commits.tag.none"))
+                            .app_class("text-[12px] italic text-muted-foreground")
                     }))
-                    .child(
-                        crate::ui::dialog_danger()
-                            .child(text(|| nsh_core::t!("repo.tags.menu.delete")))
-                            .disabled(move || {
-                                self.busy.get() || self.selected.with(Option::is_none)
-                            })
-                            .on_press(move || {
-                                self.confirm_remove.set(self.selected.get_untracked())
-                            }),
-                    )
-                    .child(dynamic(move || {
-                        self.confirm_remove.get().map(|name| {
-                            let complete = on_change.clone();
-                            crate::ui::confirm(
-                                nsh_core::t!("repo.tags.deleteDialog.description", name = name),
-                                || nsh_core::t!("repo.tags.menu.delete"),
-                                true,
-                                move || self.delete(complete.clone()),
-                                move || self.confirm_remove.set(None),
-                            )
-                        })
-                    }))
-                    .child(
-                        crate::ui::dialog_input()
-                            .label(|| nsh_core::t!("commits.tag.name"))
-                            .placeholder(|| nsh_core::t!("commits.tag.namePlaceholder"))
-                            .value(self.name)
-                            .readonly(self.busy)
-                            .on_change(move |value: &str| self.name.set(value.to_owned())),
-                    )
-                    .child(
-                        crate::ui::dialog_input()
-                            .label(|| nsh_core::t!("commits.tag.annotation"))
-                            .placeholder(|| nsh_core::t!("commits.tag.annotationPlaceholder"))
-                            .value(self.annotation)
-                            .multiline(true)
-                            .readonly(self.busy)
-                            .on_change(move |value: &str| self.annotation.set(value.to_owned())),
-                    )
-                    .child(
-                        crate::ui::dialog_actions()
+                    .children(tags.iter().map(|tag| {
+                        let name = tag.name.clone();
+                        let selected = name.clone();
+                        let announce = name.clone();
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .app_class("rounded-md border border-border px-2 py-1.5")
+                            .child(chrome::icon(chrome::glyph::TAG, 13.0))
                             .child(
-                                crate::ui::dialog_secondary()
-                                    .child(text(|| nsh_core::t!("common.close")))
+                                view()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(text(name).truncate().app_class("text-xs font-medium"))
+                                    .child(
+                                        tag.annotation
+                                            .clone()
+                                            .filter(|value| !value.is_empty())
+                                            .map(|annotation| {
+                                                text(|| t!("commits.tag.annotated"))
+                                                    .app_class(
+                                                        "shrink-0 text-xs text-muted-foreground",
+                                                    )
+                                                    .tooltip(chrome::tooltip_label(annotation))
+                                            }),
+                                    ),
+                            )
+                            .child(
+                                chrome::title_action()
+                                    .size(px(28.0))
+                                    .px_0()
+                                    .justify_center()
                                     .disabled(self.busy)
-                                    .on_press(move || self.close()),
-                            )
-                            .child(
-                                crate::ui::dialog_primary()
-                                    .child(text(|| nsh_core::t!("commits.tag.createButton")))
-                                    .disabled(move || {
-                                        self.busy.get()
-                                            || self.name.with(|name| name.trim().is_empty())
+                                    .accessibility_label(move || {
+                                        Some(t!("commits.tag.deleteAria", name = announce).into())
                                     })
-                                    .on_press(move || self.create(after_create.clone())),
-                            ),
-                    ),
-                460.0,
-            ))
+                                    .child(chrome::icon(chrome::glyph::TRASH, 13.0))
+                                    .on_press(move || {
+                                        self.confirm_remove.set(Some(selected.clone().into()))
+                                    }),
+                            )
+                    }))
+            })
+        })
     }
 
     fn close(self) {
@@ -442,8 +510,11 @@ impl Tags {
                 .alert()
                 .title(t!("repo.tags.deleteDialog.title"))
                 .description(t!("repo.tags.deleteDialog.description", name = name))
+                .detail(t!("commits.header.tag"), name.clone())
+                .width(420.0)
+                .split_actions(108.0 / 388.0)
                 .cancel("cancel", t!("common.cancel"))
-                .destructive("delete", t!("repo.tags.menu.delete"))
+                .destructive("delete", t!("common.delete"))
                 .show()
                 .await;
             if !matches!(answer, Ok(answer) if answer.action == Some("delete"))
@@ -509,7 +580,6 @@ impl Tags {
             match result {
                 Ok(Ok((message, Ok(plan)))) => {
                     self.entries.set(plan.tags().to_vec());
-                    self.selected.set(None);
                     self.confirm_remove.set(None);
                     self.name.set(String::new());
                     self.annotation.set(String::new());

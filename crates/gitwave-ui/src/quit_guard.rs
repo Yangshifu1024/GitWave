@@ -17,19 +17,34 @@ use nsh_core::{
     t,
 };
 
+use crate::ui;
+
 pub(crate) fn guard(
     close_request: Signal<u64>,
     context: Signal<Option<AppContext>>,
     workspaces: Signal<Vec<Workspace>>,
     active: Signal<Option<SharedString>>,
     git_busy: Signal<bool>,
+    updates: crate::updater_feedback::Updates,
     notice: Signal<SharedString>,
 ) -> impl IntoElement {
     let owner = Owner::current();
     let checking = signal(false);
     let confirmation = signal_with(None::<Vec<DirtyRepoSummary>>, SignalEquals::Never);
+    let installing = move || {
+        if updates.installing() {
+            notice.set(t!("updater.progress.quitBusy").into());
+            true
+        } else {
+            false
+        }
+    };
     let request = move || {
         if checking.get_untracked() || confirmation.with_untracked(Option::is_some) {
+            return;
+        }
+        if installing() {
+            cancel_quit_request();
             return;
         }
         if git_busy.get_untracked() {
@@ -62,7 +77,7 @@ pub(crate) fn guard(
             })
             .await;
             checking.set(false);
-            if active.get_untracked() != target || git_busy.get_untracked() {
+            if active.get_untracked() != target || git_busy.get_untracked() || installing() {
                 cancel_quit_request();
             } else if let Some(dirty) = dirty.filter(|repos| !repos.is_empty()) {
                 confirmation.set(Some(dirty));
@@ -83,37 +98,60 @@ pub(crate) fn guard(
     };
     dynamic(move || {
         confirmation.get().map(|repos| {
-            crate::ui::dialog()
+            ui::dialog()
                 .label(|| t!("quitGuard.title"))
                 .on_cancel(cancel)
-                .child(crate::ui::dialog_body(
+                .child(ui::dialog_body_with_backdrop(
                     view()
                         .p_4()
                         .gap_3()
-                        .child(crate::ui::dialog_heading(|| t!("quitGuard.title"), cancel))
-                        .child(text(|| t!("quitGuard.description")))
-                        .child(scroll().max_h(px(250.0)).child(view().gap_2().children(
-                            repos.into_iter().map(|repo| {
-                                view()
-                                    .gap_1()
-                                    .child(text(repo.nickname.unwrap_or(repo.path)).select_text())
-                                    .child(text(move || {
-                                        t!("quitGuard.fileCount", count = repo.file_count)
-                                    }))
-                            }),
-                        )))
+                        .child(ui::dialog_heading(|| t!("quitGuard.title"), cancel))
+                        .child(ui::dialog_description(|| t!("quitGuard.description")))
                         .child(
-                            crate::ui::dialog_actions()
-                                .child(
-                                    crate::ui::dialog_secondary()
+                            scroll()
+                                .max_h(|| px(nsh_core::element::window().height.0 * 0.5))
+                                .child(view().gap(px(6.0)).children(repos.into_iter().map(
+                                    |repo| {
+                                        view()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_3()
+                                            .app_class("rounded-md bg-muted px-3 py-2")
+                                            .child(
+                                                text(repo.nickname.unwrap_or(repo.path))
+                                                    .flex_1()
+                                                    .min_w(px(0.0))
+                                                    .truncate()
+                                                    .select_text()
+                                                    .app_class("text-sm"),
+                                            )
+                                            .child(
+                                                text(move || {
+                                                    t!(
+                                                        "quitGuard.fileCount",
+                                                        count = repo.file_count
+                                                    )
+                                                })
+                                                .flex_none()
+                                                .app_class("text-xs text-muted-foreground"),
+                                            )
+                                    },
+                                ))),
+                        )
+                        .child(
+                            ui::dialog_actions()
+                                .child(ui::focus_dialog_button(
+                                    ui::dialog_secondary()
                                         .child(text(|| t!("quitGuard.cancel")))
                                         .on_press(cancel),
-                                )
+                                ))
                                 .child(
-                                    crate::ui::dialog_primary()
+                                    ui::dialog_primary()
                                         .child(text(|| t!("quitGuard.confirm")))
                                         .on_press(move || {
-                                            if git_busy.get_untracked() {
+                                            if installing() {
+                                                cancel();
+                                            } else if git_busy.get_untracked() {
                                                 notice.set(t!("quitGuard.busy").into());
                                                 cancel();
                                             } else {
@@ -123,6 +161,8 @@ pub(crate) fn guard(
                                 ),
                         ),
                     480.0,
+                    false,
+                    cancel,
                 ))
         })
     })

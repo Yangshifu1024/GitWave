@@ -19,13 +19,11 @@
       "autoRefreshIntervalHint": "1–1440 分钟",
       "updates": "更新",
       "autoUpdateCheckbox": "启动时自动检查更新",
-      "updatesHint": "检查 GitHub Releases 是否有新版本。未经你确认不会下载任何内容。",
+      "updatesHint": "检查 GitHub Releases 是否有新版本。可在更新提示中选择自动安装。",
       "checkForUpdates": "检查更新",
       "viewUpdate": "查看更新",
-      "checking": "检查中…",
       "upToDate": "已是最新版本",
       "available": "{{version}} 可用",
-      "checkFailed": "检查失败",
       "cancelRefresh": "取消工作区刷新"
     },
     "appearance": {
@@ -64,14 +62,19 @@
       "changes": "显示变更",
       "settings": "打开设置",
       "palette": "打开命令面板",
+      "syntax": "Mod 在 macOS 上代表 Command，在 Windows 和 Linux 上代表 Ctrl。可输入 mod+shift+k 这样的组合键。",
+      "palettePresets": "命令面板快捷键预设",
       "save": "保存快捷键",
-      "saved": "快捷键已保存"
+      "saved": "快捷键已保存",
+      "invalid": "请输入「{{action}}」的有效快捷键。",
+      "reserved": "用于「{{action}}」的快捷键已被系统保留。",
+      "modifierRequired": "用于「{{action}}」的快捷键需包含 Ctrl、Command 或 Alt。",
+      "conflict": "用于「{{action}}」的快捷键已分配给其他操作。"
     },
     "saveRefresh": "保存刷新设置",
     "refreshSaved": "刷新设置已保存",
     "saveProxy": "保存代理设置",
     "scoped": {
-      "chord": "命令面板快捷键",
       "offline": "仓库 AI 策略",
       "inherit": "继承 Workspace 设置",
       "force": "强制离线 AI",

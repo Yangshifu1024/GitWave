@@ -13,7 +13,7 @@ use nsh_core::element::{pick_paths, pick_save_path};
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
 
-use crate::{catalog, ui};
+use crate::{catalog, chrome, ui};
 
 #[derive(Clone)]
 enum Request {
@@ -22,25 +22,32 @@ enum Request {
 }
 
 impl Request {
-    fn title(&self) -> &'static str {
-        match self {
-            Self::Import => "Import Workspace",
-            Self::Export { .. } => "Export Workspace",
-        }
+    fn title(&self) -> String {
+        nsh_core::t!(match self {
+            Self::Import => "commits.workspace.importTitle",
+            Self::Export { .. } => "commits.workspace.exportTitle",
+        })
     }
 
-    fn action(&self) -> &'static str {
-        match self {
-            Self::Import => "Import",
-            Self::Export { .. } => "Export",
-        }
+    fn action(&self) -> String {
+        nsh_core::t!(match self {
+            Self::Import => "commits.action.import",
+            Self::Export { .. } => "commits.action.export",
+        })
     }
 
-    fn description(&self) -> &'static str {
-        match self {
-            Self::Import => "Create a workspace from a GitWave transfer file.",
-            Self::Export { .. } => "Save the workspace name and repository paths to a JSON file.",
-        }
+    fn description(&self) -> String {
+        nsh_core::t!(match self {
+            Self::Import => "commits.workspace.importDescription",
+            Self::Export { .. } => "commits.workspace.exportDescription",
+        })
+    }
+
+    fn placeholder(&self) -> String {
+        nsh_core::t!(match self {
+            Self::Import => "commits.workspace.importPathPlaceholder",
+            Self::Export { .. } => "commits.workspace.exportPathPlaceholder",
+        })
     }
 }
 
@@ -129,36 +136,56 @@ impl Transfer {
         request: Request,
         imported: impl Fn(Workspace) + Copy + 'static,
     ) -> impl IntoElement {
-        let title = request.title();
-        let action = request.action();
+        let title_request = request.clone();
+        let description = request.clone();
+        let action = request.clone();
+        let placeholder = request.clone();
+        let title = move || title_request.title();
+        let close = move || self.close();
         let can_submit = move || {
             !self.locked()
                 && self.replacing.with(Option::is_none)
                 && self.path.with(|path| !path.trim().is_empty())
         };
-        crate::ui::titled_dialog(
-            title,
-            move || self.close(),
-            570.0,
-            |body| {
-                body.child(text(request.description()))
+        ui::dialog()
+            .label(title.clone())
+            .on_cancel(close)
+            .child(ui::dialog_body_with_backdrop(
+                view()
+                    .p_4()
+                    .gap_3()
+                    .child(ui::dialog_heading_with_close(title, close, move || {
+                        self.locked()
+                    }))
+                    .child(ui::dialog_description(move || description.description()))
                     .child(
                         view()
                             .flex_row()
-                            .gap_2()
+                            .items_center()
+                            .gap_1()
                             .child(
-                                crate::ui::dialog_input()
+                                ui::focused_dialog_input(close)
                                     .label(|| nsh_core::t!("workspace.transfer.file"))
-                                    .placeholder(|| nsh_core::t!("workspace.transfer.file"))
+                                    .placeholder(move || placeholder.placeholder())
                                     .value(self.path)
                                     .readonly(move || self.locked())
+                                    .min_w(px(0.0))
                                     .flex_1()
                                     .on_change(move |value: &str| self.set_path(value.to_owned()))
-                                    .on_submit(move |_: &str| self.submit(imported)),
+                                    .on_submit(move |_: &str| {
+                                        if can_submit() {
+                                            self.submit(imported);
+                                        }
+                                    }),
                             )
                             .child(
                                 crate::ui::dialog_secondary()
-                                    .child(text(|| nsh_core::t!("common.browse")))
+                                    .size(px(30.0))
+                                    .px_0()
+                                    .accessibility_label(|| {
+                                        Some(nsh_core::t!("common.browse").into())
+                                    })
+                                    .child(chrome::icon(chrome::glyph::OPEN_FOLDER, 14.0))
                                     .disabled(move || self.locked())
                                     .on_press(move || self.browse(&request)),
                             ),
@@ -182,22 +209,20 @@ impl Transfer {
                             })
                         })
                     }))
-                    .child(
-                        crate::ui::dialog_actions()
-                            .child(
-                                crate::ui::dialog_close()
-                                    .disabled(move || self.locked())
-                                    .on_press(move || self.close()),
-                            )
-                            .child(
-                                crate::ui::dialog_primary()
-                                    .child(text(action))
-                                    .disabled(move || !can_submit())
-                                    .on_press(move || self.submit(imported)),
-                            ),
-                    )
-            },
-        )
+                    .child(ui::dialog_form_actions(
+                        ui::dialog_cancel()
+                            .w(px(110.0))
+                            .disabled(move || self.locked())
+                            .on_press(close),
+                        ui::dialog_primary()
+                            .child(text(move || action.action()))
+                            .disabled(move || !can_submit())
+                            .on_press(move || self.submit(imported)),
+                    )),
+                480.0,
+                false,
+                close,
+            ))
     }
 
     fn browse(self, request: &Request) {

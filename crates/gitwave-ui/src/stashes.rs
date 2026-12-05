@@ -6,13 +6,14 @@ use gitwave_core::{
         use_cases::{DiffPreviewRequest, get_diff_preview, update_stash},
     },
     domain::{
+        diff::FileDiff,
         error::Result,
         stash::{StashAction, StashEntry},
         workspace::RepoRef,
     },
-    infrastructure::git::{conflict, diff_preview::DiffPreview, working_copy},
+    infrastructure::git::{conflict, diff::DiffSummary, diff_preview::DiffPreview, working_copy},
 };
-use nsh_base::{SelectItem, SelectValue, button};
+use nsh_base::button;
 use nsh_core::{prelude::*, t};
 
 use crate::{
@@ -33,7 +34,7 @@ pub(crate) struct Stashes {
     creating: Signal<bool>,
     entries: Signal<Vec<StashEntry>>,
     selected: Signal<Option<SharedString>>,
-    files: Signal<Option<Vec<(SharedString, bool)>>>,
+    files: Signal<Option<DiffSummary>>,
     selected_file: Signal<Option<SharedString>>,
     preview: Signal<Option<DiffPreview>>,
     split: Signal<bool>,
@@ -44,6 +45,7 @@ pub(crate) struct Stashes {
     request: Signal<u64>,
     confirming: Signal<bool>,
     confirmation: Signal<Option<(StashEntry, StashAction)>>,
+    drop_files: Signal<Option<Vec<String>>>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -151,7 +153,7 @@ impl Stashes {
             creating: signal(false),
             entries: signal(Vec::new()),
             selected: signal(None),
-            files: signal(None),
+            files: signal_with(None, SignalEquals::Never),
             selected_file: signal(None),
             preview: signal_with(None, SignalEquals::Never),
             split: signal(false),
@@ -162,6 +164,7 @@ impl Stashes {
             request: signal(0),
             confirming: signal(false),
             confirmation: signal_with(None, SignalEquals::Never),
+            drop_files: signal(None),
         };
         effect(move || {
             let target = active.get();
@@ -314,6 +317,7 @@ impl Stashes {
 
     pub(crate) fn dialog(self, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
         let after_save = on_change.clone();
+        let after_detail = on_change.clone();
         view()
             .child(dynamic(move || {
                 self.creating
@@ -321,7 +325,7 @@ impl Stashes {
                     .then(|| self.create_form(after_save.clone()))
             }))
             .child(dynamic(move || {
-                if self.creating.get() || self.confirmation.with(Option::is_some) {
+                if self.creating.get() {
                     return None;
                 }
                 let id = self.selected.get()?;
@@ -339,11 +343,19 @@ impl Stashes {
                                 self.select_stash(None);
                             }
                         };
-                        ui::titled_dialog(title, close, 660.0, |body| {
-                            body.child(self.details()).child(
-                                ui::dialog_actions().child(ui::dialog_close().on_press(close)),
-                            )
-                        })
+                        ui::dialog().label(title.clone()).on_cancel(close).child(
+                            ui::dialog_body_in_viewport(
+                                view()
+                                    .gap_3()
+                                    .p_4()
+                                    .child(ui::dialog_heading(title, close))
+                                    .child(self.details())
+                                    .child(self.detail_actions(entry, after_detail.clone())),
+                                1200.0,
+                                0.92,
+                                true,
+                            ),
+                        )
                     })
             }))
             .child(dynamic(move || {
@@ -362,45 +374,68 @@ impl Stashes {
             }
         };
         let title = || t!("changes.stash.saveTitle");
-        ui::titled_dialog(title, close, 460.0, |body| {
-            body.child(
-                text(|| t!("changes.stash.saveDescription"))
-                    .app_class("text-[12px] text-muted-foreground"),
-            )
-            .child(
-                ui::dialog_input()
-                    .label(|| t!("changes.stash.messagePlaceholder"))
-                    .placeholder(|| t!("changes.stash.messagePlaceholder"))
-                    .value(move || self.draft().message)
-                    .readonly(self.busy)
-                    .on_change(move |message: &str| {
-                        self.edit_draft(|draft| draft.message = message.to_owned())
-                    })
-                    .on_submit(move |message: &str| {
-                        self.edit_draft(|draft| draft.message = message.to_owned());
-                        self.save(submit.clone());
-                    }),
-            )
-            .child(
-                ui::checkbox(
-                    || t!("changes.stash.includeUntracked"),
-                    move || self.draft().include_untracked,
-                    move |checked| self.edit_draft(|draft| draft.include_untracked = checked),
-                )
-                .disabled(self.busy),
-            )
-            .child(dynamic(move || self.error.get().map(ui::dialog_error)))
-            .child(
-                ui::dialog_actions()
-                    .child(ui::dialog_cancel().disabled(self.busy).on_press(close))
+        ui::dialog()
+            .label(title)
+            .on_cancel(close)
+            .child(ui::dialog_body_with_backdrop(
+                view()
+                    .p_4()
+                    .gap_3()
+                    .child(ui::dialog_heading(title, close))
+                    .child(ui::dialog_description(|| {
+                        t!("changes.stash.saveDescription")
+                    }))
                     .child(
+                        view().app_class("rounded-xl bg-background p-3").child(
+                            ui::focused_dialog_input(close)
+                                .min_h(px(34.0))
+                                .h(px(34.0))
+                                .label(|| t!("changes.stash.messagePlaceholder"))
+                                .placeholder(|| t!("changes.stash.messagePlaceholder"))
+                                .value(move || self.draft().message)
+                                .readonly(self.busy)
+                                .on_change(move |message: &str| {
+                                    self.edit_draft(|draft| draft.message = message.to_owned())
+                                })
+                                .on_submit(move |message: &str| {
+                                    self.edit_draft(|draft| draft.message = message.to_owned());
+                                    self.save(submit.clone());
+                                }),
+                        ),
+                    )
+                    .child(
+                        view()
+                            .app_class("rounded-xl bg-background p-3")
+                            .child(
+                                ui::checkbox(
+                                    || t!("changes.stash.stageNewFiles"),
+                                    move || self.draft().include_untracked,
+                                    move |checked| {
+                                        self.edit_draft(|draft| draft.include_untracked = checked)
+                                    },
+                                )
+                                .disabled(self.busy),
+                            )
+                            .child(
+                                text(|| t!("changes.stash.stageNewFilesHint"))
+                                    .app_class("pl-6 text-xs text-muted-foreground"),
+                            ),
+                    )
+                    .child(dynamic(move || self.error.get().map(ui::dialog_error)))
+                    .child(ui::dialog_form_actions(
+                        ui::dialog_cancel()
+                            .w(relative(0.29))
+                            .disabled(self.busy)
+                            .on_press(close),
                         ui::dialog_primary()
                             .child(text(|| t!("changes.stash.saveButton")))
                             .disabled(self.busy)
                             .on_press(move || self.save(on_change.clone())),
-                    ),
-            )
-        })
+                    )),
+                480.0,
+                false,
+                close,
+            ))
     }
 
     fn confirm_action(
@@ -410,34 +445,47 @@ impl Stashes {
         on_change: impl Fn() + Clone + 'static,
     ) -> impl IntoElement {
         let (message, label) = match action {
-            StashAction::Drop => ("changes.stash.dropConfirmTitle", "changes.stash.drop"),
+            StashAction::Drop => (
+                "changes.stash.dropConfirmTitle",
+                "changes.stash.dropConfirm",
+            ),
             StashAction::Apply => ("changes.stash.applyConfirmTitle", "changes.stash.apply"),
             StashAction::Pop => ("changes.stash.popConfirmTitle", "changes.stash.pop"),
         };
-        let title = t!(message, label = stash_title(&entry));
+        let dropping = action == StashAction::Drop;
+        let stash = stash_title(&entry);
+        let title = if dropping {
+            t!(message, label = format!("stash@{{{}}}", entry.index))
+        } else {
+            t!(message, label = stash)
+        };
         let close = move || {
             self.confirmation.set(None);
             self.confirming.set(false);
+            self.drop_files.set(None);
         };
         ui::dialog()
+            .role(AccessibilityRole::AlertDialog)
             .label(title.clone())
             .on_cancel(close)
-            .child(ui::dialog_body(
+            .child(ui::dialog_body_in_viewport(
                 view()
                     .gap_3()
                     .p_4()
                     .child(ui::dialog_heading(title, close))
-                    .child(
-                        (action == StashAction::Drop)
-                            .then(|| text(|| t!("changes.stash.dropConfirmIrreversible"))),
-                    )
+                    .child(dropping.then(|| {
+                        view()
+                            .gap_2()
+                            .child(ui::dialog_description(stash))
+                            .child(dynamic(move || self.drop_excerpt()))
+                            .child(
+                                text(|| t!("changes.stash.dropConfirmIrreversible"))
+                                    .app_class("text-xs text-destructive"),
+                            )
+                    }))
                     .child(
                         ui::dialog_actions()
-                            .child(
-                                ui::dialog_secondary()
-                                    .child(text(|| t!("common.cancel")))
-                                    .on_press(close),
-                            )
+                            .child(ui::focus_dialog_button(ui::dialog_cancel()).on_press(close))
                             .child(
                                 if action == StashAction::Drop {
                                     ui::dialog_danger()
@@ -457,71 +505,157 @@ impl Stashes {
                                 }),
                             ),
                     ),
-                460.0,
+                480.0,
+                0.9,
+                false,
             ))
+    }
+
+    fn drop_excerpt(self) -> Option<AnyElement> {
+        self.drop_files.with(|files| match files {
+            None => Some(
+                ui::dialog_description(|| t!("changes.stash.dropConfirmFilesLoading"))
+                    .into_element(),
+            ),
+            Some(files) if files.is_empty() => None,
+            Some(files) => {
+                let count = files.len();
+                let names = files
+                    .iter()
+                    .take(5)
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let file_key = if count == 1 {
+                    "changes.stash.dropConfirmFiles_one"
+                } else {
+                    "changes.stash.dropConfirmFiles_other"
+                };
+                let mut file_list = t!(file_key, count = count, names = names);
+                if count > 5 {
+                    let remaining = count - 5;
+                    let key = if remaining == 1 {
+                        "changes.stash.dropConfirmMore_one"
+                    } else {
+                        "changes.stash.dropConfirmMore_other"
+                    };
+                    file_list.push(' ');
+                    file_list.push_str(&t!(key, count = remaining));
+                }
+                Some(ui::dialog_description(file_list).into_element())
+            }
+        })
+    }
+
+    fn detail_actions(
+        self,
+        entry: StashEntry,
+        on_change: impl Fn() + Clone + 'static,
+    ) -> impl IntoElement {
+        ui::dialog_actions().children(
+            [
+                (
+                    StashAction::Drop,
+                    "changes.stash.drop",
+                    "changes.stash.dropTooltip",
+                ),
+                (
+                    StashAction::Pop,
+                    "changes.stash.pop",
+                    "changes.stash.popTooltip",
+                ),
+                (
+                    StashAction::Apply,
+                    "changes.stash.apply",
+                    "changes.stash.applyTooltip",
+                ),
+            ]
+            .map(|(action, label, tooltip)| {
+                let entry = entry.clone();
+                let on_change = on_change.clone();
+                match action {
+                    StashAction::Drop => ui::dialog_danger(),
+                    StashAction::Pop => ui::dialog_secondary(),
+                    StashAction::Apply => ui::dialog_primary(),
+                }
+                .child(text(move || t!(label)))
+                .tooltip(chrome::tooltip_label(move || t!(tooltip)))
+                .disabled(move || self.busy.get() || self.confirming.get())
+                .on_press(move || self.update(entry.clone(), action, on_change.clone()))
+            }),
+        )
     }
 
     fn details(self) -> impl IntoElement {
         view()
-            .gap_2()
-            .child(dynamic(move || self.detail_message().map(text)))
-            .child(dynamic(move || {
-                self.files.with(|files| {
-                    files
-                        .as_ref()
-                        .filter(|files| !files.is_empty())
-                        .map(|files| {
-                            let items = files
-                                .iter()
-                                .map(|(path, untracked)| {
-                                    let label = if *untracked {
-                                        format!(
-                                            "{path} ({})",
-                                            nsh_core::t!("changes.stash.untracked")
-                                        )
-                                        .into()
-                                    } else {
-                                        path.clone()
-                                    };
-                                    SelectItem::new(path.clone(), label)
-                                })
-                                .collect::<Vec<_>>();
-                            view()
-                                .gap_2()
-                                .child(
-                                    view()
-                                        .flex_row()
-                                        .gap_2()
-                                        .child(
-                                            crate::ui::dialog_select(
-                                                || nsh_core::t!("changes.stash.selectFile"),
-                                                move || self.selected_file.get(),
-                                            )
-                                            .items(items)
-                                            .value(move || {
-                                                SelectValue::from(self.selected_file.get())
-                                            })
-                                            .on_change(move |path: &Option<SharedString>| {
-                                                if let Some(path) = path {
-                                                    self.select_file(path.clone());
-                                                }
-                                            }),
-                                        )
-                                        .child(
-                                            button()
-                                                .child(text(move || {
-                                                    if self.split.get() {
-                                                        nsh_core::t!("app.workbench.unified")
-                                                    } else {
-                                                        nsh_core::t!("app.workbench.sideBySide")
-                                                    }
-                                                }))
-                                                .on_press(move || {
-                                                    self.split.update(|split| *split = !*split)
-                                                }),
-                                        ),
+            .flex_row()
+            .h(|| px(nsh_core::element::window().height.0 * 0.62))
+            .min_h(px(0.0))
+            .app_class("overflow-hidden rounded-md border border-border bg-background")
+            .child(
+                view()
+                    .app_class("min-w-0 flex-1 border-r border-border")
+                    .child(dynamic(move || {
+                        self.files.with(|summary| {
+                            let summary = summary.as_ref()?;
+                            let count = summary.files.len();
+                            let label = if count == 1 {
+                                t!("diff.toolbar.filesChanged_one", count = count)
+                            } else {
+                                t!("diff.toolbar.filesChanged_other", count = count)
+                            };
+                            Some(text(label).app_class(
+                                "border-b border-border px-3 py-2 text-xs text-muted-foreground",
+                            ))
+                        })
+                    }))
+                    .child(scroll().min_h(px(0.0)).flex_1().child(dynamic(move || {
+                        self.files.with(|summary| {
+                            summary.as_ref().map(|summary| {
+                                view().p_1().children(
+                                    summary.files.iter().map(|file| self.detail_file(file)),
                                 )
-                                .child(view().h(px(250.0)).child(crate::image_diff::with_preview(
+                            })
+                        })
+                    }))),
+            )
+            .child(
+                view()
+                    .app_class("min-w-0 flex-1 gap-2")
+                    .child(
+                        view().app_class("flex-row justify-end px-2 pt-2").child(
+                            ui::dialog_secondary()
+                                .child(text(move || {
+                                    if self.split.get() {
+                                        t!("app.workbench.unified")
+                                    } else {
+                                        t!("app.workbench.sideBySide")
+                                    }
+                                }))
+                                .disabled(move || self.selected_file.with(Option::is_none))
+                                .on_press(move || self.split.update(|split| *split = !*split)),
+                        ),
+                    )
+                    .child(dynamic(move || {
+                        self.detail_message()
+                            .map(|message| view().px_2().child(ui::dialog_description(message)))
+                    }))
+                    .child(dynamic(move || {
+                        self.selected_file.with(Option::is_none).then(|| {
+                            view()
+                                .app_class("flex-1 items-center justify-center gap-1")
+                                .child(text(|| t!("changes.stash.detailNoFileSelected")))
+                                .child(ui::dialog_description(|| {
+                                    t!("changes.stash.detailNoFileSelectedDescription")
+                                }))
+                        })
+                    }))
+                    .child(dynamic(move || {
+                        self.selected_file.with(Option::is_some).then(|| {
+                            view()
+                                .flex_1()
+                                .min_h(px(0.0))
+                                .child(crate::image_diff::with_preview(
                                     self.context,
                                     self.target,
                                     self.selected_file,
@@ -533,17 +667,59 @@ impl Stashes {
                                             self.split,
                                         )
                                     },
-                                )))
+                                ))
                         })
+                    })),
+            )
+    }
+
+    fn detail_file(self, file: &FileDiff) -> impl IntoElement + use<> {
+        let path = SharedString::from(file.path.clone());
+        let selected_path = path.clone();
+        let stats_path = path.clone();
+        let untracked = file.untracked == Some(true);
+        let status = if untracked {
+            "?"
+        } else if file.old_sha.is_none() {
+            "A"
+        } else if file.new_sha.is_none() {
+            "D"
+        } else {
+            "M"
+        };
+        button()
+            .app_class("group/stash-file h-8 min-w-0 flex-row items-center gap-2 rounded-md px-2 text-xs hover:bg-accent selected:bg-row-selection selected:hover:bg-row-selection focus-visible:border-ring")
+            .selected(move || self.selected_file.with(|selected| selected.as_ref() == Some(&selected_path)))
+            .child(text(status).app_class("font-mono text-muted-foreground group-selected/stash-file:text-foreground"))
+            .child(text(path.clone()).min_w(px(0.0)).flex_1().truncate())
+            .child(untracked.then(|| {
+                text(|| t!("changes.stash.untracked"))
+                    .app_class("rounded-sm bg-secondary px-1 text-secondary-foreground")
+            }))
+            .child(dynamic(move || {
+                self.preview.with(|preview| {
+                    let preview = preview.as_ref().filter(|preview| !preview.too_large)?;
+                    let stats = preview.diff.files.iter().find(|file| file.path.as_str() == stats_path.as_ref())?;
+                    (stats.additions > 0 || stats.deletions > 0).then(|| {
+                        view()
+                            .flex_row()
+                            .gap_2()
+                            .child(text(format!("+{}", stats.additions)).app_class("text-accent-text group-selected/stash-file:text-foreground"))
+                            .child(text(format!("−{}", stats.deletions)).app_class("text-destructive group-selected/stash-file:text-foreground"))
+                    })
                 })
             }))
+            .on_press(move || self.select_file(path.clone()))
     }
 
     fn detail_message(self) -> Option<SharedString> {
         if let Some(error) = self.detail_error.get() {
             return Some(error);
         }
-        match self.files.with(|files| files.as_ref().map(Vec::is_empty)) {
+        match self
+            .files
+            .with(|files| files.as_ref().map(|summary| summary.files.is_empty()))
+        {
             None => return Some(nsh_core::t!("changes.stash.detailLoading").into()),
             Some(true) => return Some(nsh_core::t!("changes.stash.detailEmptyFiles").into()),
             Some(false) => {}
@@ -576,7 +752,7 @@ impl Stashes {
         let listed = self.files.with_untracked(|files| {
             files
                 .as_ref()
-                .is_some_and(|files| files.iter().any(|(file, _)| file == &path))
+                .is_some_and(|summary| summary.files.iter().any(|file| file.path == path.as_ref()))
         });
         if listed && self.selected_file.get_untracked().as_ref() != Some(&path) {
             self.selected_file.set(Some(path.clone()));
@@ -616,14 +792,12 @@ impl Stashes {
             match result {
                 Ok(Ok(preview)) if is_file => self.preview.set(Some(preview)),
                 Ok(Ok(preview)) => {
-                    let files = preview
-                        .diff
+                    let summary = preview.diff;
+                    let first = summary
                         .files
-                        .into_iter()
-                        .map(|file| (SharedString::from(file.path), file.untracked == Some(true)))
-                        .collect::<Vec<_>>();
-                    let first = files.first().map(|(path, _)| path.clone());
-                    self.files.set(Some(files));
+                        .first()
+                        .map(|file| SharedString::from(file.path.clone()));
+                    self.files.set(Some(summary));
                     if let Some(path) = first {
                         self.select_file(path);
                     }
@@ -657,6 +831,7 @@ impl Stashes {
         self.creating.set(false);
         self.confirming.set(false);
         self.confirmation.set(None);
+        self.drop_files.set(None);
     }
 
     fn refresh(self) {
@@ -727,9 +902,45 @@ impl Stashes {
         let request = self.request.get_untracked();
         self.confirming.set(true);
         crate::ui::spawn_for(self.owner, async move {
-            let dirty = if action == StashAction::Drop {
-                false
-            } else {
+            if action == StashAction::Drop {
+                self.drop_files.set(None);
+                let oid = entry.oid.clone();
+                self.confirmation.set(Some((entry, action)));
+                let target = repo.clone();
+                let preview_oid = oid.clone();
+                let result = blocking(move || {
+                    let options = DiffPreviewRequest {
+                        path: None,
+                        staged: None,
+                        commit_oid: None,
+                        stash_oid: Some(preview_oid),
+                        expanded: false,
+                    };
+                    get_diff_preview(&context, &target.workspace_id, &target.id, &options)
+                })
+                .await;
+                if self.request.get_untracked() == request
+                    && self.is_current(&repo)
+                    && self.confirmation.with_untracked(|pending| {
+                        pending.as_ref().is_some_and(|(entry, action)| {
+                            entry.oid == oid && *action == StashAction::Drop
+                        })
+                    })
+                {
+                    let paths = match result {
+                        Ok(Ok(preview)) => preview
+                            .diff
+                            .files
+                            .into_iter()
+                            .map(|file| file.path)
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                    self.drop_files.set(Some(paths));
+                }
+                return;
+            }
+            let dirty = {
                 let target = repo.clone();
                 let result = blocking(move || -> Result<bool> {
                     let repo = context.open_repo(&target.path)?;
@@ -754,7 +965,7 @@ impl Stashes {
                     }
                 }
             };
-            if action == StashAction::Drop || dirty {
+            if dirty {
                 self.confirmation.set(Some((entry, action)));
             } else {
                 self.confirming.set(false);
