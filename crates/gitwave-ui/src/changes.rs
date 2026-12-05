@@ -646,6 +646,10 @@ impl Changes {
         self.writing.get() || self.confirming.get() || self.repository.with(Option::is_none)
     }
 
+    pub(crate) fn index_idle(self) -> bool {
+        !self.writing.get()
+    }
+
     fn file_count(self, staged: bool) -> usize {
         self.with_current_snapshot(|snapshot| {
             if staged {

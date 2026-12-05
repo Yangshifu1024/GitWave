@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::time::Duration;
 
 use gitwave_core::{
@@ -44,126 +45,166 @@ impl HistorySearch {
         search
     }
 
-    pub(crate) fn controls(self, locate: impl Fn(String) + Copy + 'static) -> impl IntoElement {
-        view()
-            .child(
-                crate::chrome::title_action()
-                    .child(crate::chrome::icon(crate::chrome::glyph::SEARCH, 13.0))
-                    .child(text(|| nsh_core::t!("app.workbench.search")))
-                    .disabled(move || {
-                        self.repository.with(|repo| {
-                            repo.as_ref()
-                                .is_none_or(|repo| repo.status == RepoStatus::Missing)
-                        })
-                    })
-                    .on_press(move || self.open()),
-            )
-            .child(dynamic(move || {
-                self.open.get().then(|| self.editor(locate))
-            }))
+    pub(crate) fn toggle_button(self) -> impl IntoElement {
+        crate::chrome::title_action()
+            .child(crate::chrome::icon(crate::chrome::glyph::SEARCH, 13.0))
+            .child(text(|| nsh_core::t!("app.workbench.search")))
+            .disabled(move || {
+                self.repository.with(|repo| {
+                    repo.as_ref()
+                        .is_none_or(|repo| repo.status == RepoStatus::Missing)
+                })
+            })
+            .selected(move || self.open.get())
+            .on_press(move || {
+                if self.open.get_untracked() {
+                    self.close();
+                } else {
+                    self.open();
+                }
+            })
+    }
+
+    pub(crate) fn panel(self, locate: impl Fn(String) + Copy + 'static) -> impl IntoElement {
+        dynamic(move || self.open.get().then(|| self.editor(locate)))
+    }
+
+    pub(crate) fn match_shas(self) -> HashSet<String> {
+        self.matches.with(|matches| {
+            matches
+                .iter()
+                .map(|commit| commit.sha.clone())
+                .collect::<HashSet<_>>()
+        })
+    }
+
+    pub(crate) fn has_query(self) -> bool {
+        self.open.get() && self.query.with(|query| !query.trim().is_empty())
     }
 
     fn editor(self, locate: impl Fn(String) + Copy + 'static) -> impl IntoElement {
         let field = element_ref();
         let composing = signal(false);
         let close = move || self.close();
-        crate::ui::dialog()
-            .label(|| nsh_core::t!("app.workbench.search"))
-            .on_cancel(close)
-            .child(crate::ui::dialog_body_with_backdrop(
+        view()
+            .flex_none()
+            .gap_2()
+            .px_3()
+            .py_2()
+            .app_class(crate::ui::glass_class(
+                "border-b border-workbench-divider bg-workbench-panel",
+                "border-b border-workbench-glass-border bg-workbench-glass-panel",
+            ))
+            .child(
                 view()
-                    .p_4()
-                    .gap_3()
-                    .child(crate::ui::dialog_heading(
-                        || nsh_core::t!("app.workbench.search"),
-                        close,
-                    ))
+                    .h(px(32.0))
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .px_2()
+                    .app_class("rounded-[6px] border border-input bg-background focus-within:outline-2 focus-within:outline-ring focus-within:outline-offset-[-1px]")
+                    .child(crate::chrome::icon(crate::chrome::glyph::SEARCH, 16.0))
                     .child(
-                        view()
-                            .h(px(32.0))
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .px_2()
-                            .app_class("rounded-[6px] border border-input bg-background focus-within:outline-2 focus-within:outline-ring focus-within:outline-offset-[-1px]")
-                            .child(crate::chrome::icon(crate::chrome::glyph::SEARCH, 16.0))
-                            .child(
-                                input()
-                                    .app_class("text-sm")
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .auto_focus(true)
-                                    .element_ref(&field)
-                                    .label(|| nsh_core::t!("app.workbench.search"))
-                                    .placeholder(|| nsh_core::t!("app.workbench.searchHint"))
-                                    .value(self.query)
-                                    .on_change(move |query: &str| self.change(query))
-                                    .on_composition_change(move |event: &nsh_core::element::Composition| {
-                                        composing.set(event.composing);
-                                    })
-                                    .on_key_press(move |key: &str| {
-                                        if key == "Escape" && !composing.get_untracked() {
-                                            close();
-                                        }
-                                    }),
-                            )
-                            .child(dynamic(move || {
-                                self.query.with(|query| !query.is_empty()).then(|| {
-                                    nsh_base::button()
-                                        .app_class("cursor-pointer disabled:cursor-default size-6 shrink-0 flex-row items-center justify-center rounded-sm text-muted-foreground hover:bg-accent focus-visible:border-ring")
-                                        // Tab moves from the query to the first available result.
-                                        .focusable(move || self.matches.with(Vec::is_empty))
-                                        .accessibility_label(|| Some(nsh_core::t!("app.workbench.clearSearch").into()))
-                                        .child(crate::chrome::icon(crate::chrome::glyph::CLOSE, 14.0))
-                                        .on_press(move || {
-                                            self.change("");
-                                            field.focus();
-                                        })
-                                })
-                            })),
-                    )
-                    .child(virtual_list(
-                        move || self.matches.with(Vec::len),
-                        move |row| self.result_row(row.index(), locate),
-                    )
-                    .estimated_item_size(px(28.0))
-                    .h(move || {
-                        let height = nsh_core::element::window().height.0 * 0.45;
-                        px((self.matches.with(Vec::len) as f32 * 28.0).min(height))
-                    }))
-                    .child(dynamic(move || {
-                        self.busy.get().then(|| {
-                            crate::ui::dialog_label(|| nsh_core::t!("palette.searchingCommits"))
-                        })
-                    }))
-                    .child(dynamic(move || self.error.get().map(crate::ui::dialog_error)))
-                    .child(dynamic(move || {
-                        (!self.busy.get()
-                            && self.error.with(Option::is_none)
-                            && self.progress.with(Option::is_some)
-                            && self.matches.with(Vec::is_empty))
-                            .then(|| crate::ui::dialog_label(|| nsh_core::t!("app.workbench.noSearchResults")))
-                    }))
-                    .child(dynamic(move || self.progress.get().map(crate::ui::dialog_label)))
-                    .child(dynamic(move || {
-                        let retry = self.error.with(Option::is_some);
-                        (retry || self.cursor.with(Option::is_some)).then(|| {
-                            crate::ui::dialog_secondary()
-                                .child(text(move || {
-                                    if retry {
-                                        nsh_core::t!("common.retry")
-                                    } else {
-                                        nsh_core::t!("palette.continueSearch")
+                        input()
+                            .app_class("text-sm")
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .auto_focus(true)
+                            .element_ref(&field)
+                            .label(|| nsh_core::t!("app.workbench.search"))
+                            .placeholder(|| nsh_core::t!("app.workbench.searchHint"))
+                            .value(self.query)
+                            .on_change(move |query: &str| self.change(query))
+                            .on_composition_change(move |event: &nsh_core::element::Composition| {
+                                composing.set(event.composing);
+                            })
+                            .on_key_press(move |key: &str| {
+                                if key == "Escape" && !composing.get_untracked() {
+                                    close();
+                                } else if key == "Enter" && !composing.get_untracked() {
+                                    let sha = self.matches.with_untracked(|matches| {
+                                        matches.first().map(|commit| commit.sha.clone())
+                                    });
+                                    if let Some(sha) = sha {
+                                        locate(sha);
                                     }
-                                }))
-                                .disabled(self.busy)
-                                .on_press(move || self.search(false))
+                                }
+                            }),
+                    )
+                    .child(dynamic(move || {
+                        self.query.with(|query| !query.is_empty()).then(|| {
+                            nsh_base::button()
+                                .app_class("cursor-pointer disabled:cursor-default size-6 shrink-0 flex-row items-center justify-center rounded-sm text-muted-foreground hover:bg-accent focus-visible:border-ring")
+                                .focusable(move || self.matches.with(Vec::is_empty))
+                                .accessibility_label(|| Some(nsh_core::t!("app.workbench.clearSearch").into()))
+                                .child(crate::chrome::icon(crate::chrome::glyph::CLOSE, 14.0))
+                                .on_press(move || {
+                                    self.change("");
+                                    field.focus();
+                                })
                         })
                     })),
-                640.0,
-                false,
-                close,
-            ))
+            )
+            .child(dynamic(move || {
+                (!self.query.with(|query| query.trim().is_empty())).then(|| {
+                    view()
+                        .gap_1()
+                        .child(
+                            virtual_list(
+                                move || self.matches.with(Vec::len),
+                                move |row| self.result_row(row.index(), locate),
+                            )
+                            .estimated_item_size(px(28.0))
+                            .h(move || {
+                                let height = nsh_core::element::window().height.0 * 0.28;
+                                px((self.matches.with(Vec::len) as f32 * 28.0)
+                                    .clamp(0.0, height.max(28.0)))
+                            }),
+                        )
+                        .child(dynamic(move || {
+                            self.busy.get().then(|| {
+                                text(|| nsh_core::t!("palette.searchingCommits"))
+                                    .app_class("text-xs text-muted-foreground")
+                            })
+                        }))
+                        .child(dynamic(move || {
+                            self.error
+                                .get()
+                                .map(|error| text(error).app_class("text-xs text-destructive"))
+                        }))
+                        .child(dynamic(move || {
+                            (!self.busy.get()
+                                && self.error.with(Option::is_none)
+                                && self.progress.with(Option::is_some)
+                                && self.matches.with(Vec::is_empty))
+                            .then(|| {
+                                text(|| nsh_core::t!("app.workbench.noSearchResults"))
+                                    .app_class("text-xs text-muted-foreground")
+                            })
+                        }))
+                        .child(dynamic(move || {
+                            self.progress.get().map(|progress| {
+                                text(progress).app_class("text-xs text-muted-foreground")
+                            })
+                        }))
+                        .child(dynamic(move || {
+                            let retry = self.error.with(Option::is_some);
+                            (retry || self.cursor.with(Option::is_some)).then(|| {
+                                crate::chrome::panel_action()
+                                    .child(text(move || {
+                                        if retry {
+                                            nsh_core::t!("common.retry")
+                                        } else {
+                                            nsh_core::t!("palette.continueSearch")
+                                        }
+                                    }))
+                                    .disabled(self.busy)
+                                    .on_press(move || self.search(false))
+                            })
+                        }))
+                        .into_element()
+                })
+            }))
     }
 
     fn result_row(
@@ -193,7 +234,6 @@ impl HistorySearch {
                     matches.get(index).map(|commit| commit.sha.clone())
                 });
                 if let Some(sha) = sha {
-                    self.close();
                     locate(sha);
                 }
             })
