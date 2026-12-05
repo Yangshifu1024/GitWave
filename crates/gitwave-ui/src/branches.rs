@@ -820,13 +820,17 @@ pub(crate) fn panel(
     let row_change = on_change.clone();
     let rows = tree()
         .component_ref(&tree_ref)
-        .app_class("-mx-2")
         .accessibility_label(|| Some(t!("branches.title").into()))
-        .item_class(
-            "group/branch-row h-8 selected:h-10 justify-center overflow-hidden border-l-[3px] border-transparent \
-             hover:bg-sidebar-accent selected:border-accent-text selected:bg-row-selection \
-             selected:hover:bg-row-selection focus-visible:border-ring",
-        )
+        .item_class(crate::ui::theme_class(
+            "group/branch-row h-8 selected:h-10 justify-center overflow-hidden rounded-md border border-transparent \
+             hover:bg-sidebar-accent selected:border-workbench-outline selected:bg-workbench-selection \
+             selected:hover:bg-workbench-selection focus-visible:outline-2 focus-visible:outline-workbench-outline \
+             focus-visible:outline-offset-[-2px]",
+            "group/branch-row h-8 selected:h-10 justify-center overflow-hidden rounded-[4px] border border-transparent \
+             hover:bg-sidebar-accent selected:border-workbench-outline selected:bg-workbench-selection \
+             selected:hover:bg-workbench-selection focus-visible:outline-2 focus-visible:outline-workbench-outline \
+             focus-visible:outline-offset-[-2px]",
+        ))
         .items(move || items.get())
         .expanded(move || Some(expanded.get()))
         .on_expanded_change(move |groups: &Vec<SharedString>| {

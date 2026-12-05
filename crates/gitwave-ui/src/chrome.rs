@@ -155,11 +155,11 @@ pub(crate) fn panel_action() -> ButtonElement {
 
 pub(crate) fn primary_action() -> ButtonElement {
     button().app_class(theme_class(
-        "h-7 flex-row items-center justify-center rounded-md bg-workbench-primary px-2.5 text-white \
+        "h-7 flex-row items-center justify-center rounded-md bg-workbench-primary px-2.5 text-workbench-on-primary \
          hover:bg-workbench-primary-hover active:bg-workbench-primary-hover \
          focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-2 \
          disabled:opacity-45",
-        "h-7 flex-row items-center justify-center rounded-[4px] bg-workbench-primary px-2.5 text-white \
+        "h-7 flex-row items-center justify-center rounded-[4px] bg-workbench-primary px-2.5 text-workbench-on-primary \
          hover:bg-workbench-primary-hover active:bg-workbench-primary-hover active:opacity-90 \
          focus-visible:outline-2 focus-visible:outline-workbench-outline focus-visible:outline-offset-2 \
          disabled:bg-muted disabled:text-muted-foreground",

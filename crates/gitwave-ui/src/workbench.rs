@@ -2038,14 +2038,14 @@ pub(crate) fn workbench(close_request: Signal<u64>) -> impl IntoElement {
                 .items_center()
                 .gap_2()
                 .app_class(move || Some(if uses_glass() {
-                    "border-b border-workbench-divider bg-linear-to-br from-workbench-title via-workbench-frost-mid to-workbench-title-edge"
+                    "border-b border-workbench-divider bg-linear-to-br from-workbench-title via-workbench-frost-mid to-workbench-frost-edge"
                 } else {
-                    "border-b border-workbench-divider bg-linear-to-b from-workbench-title to-workbench-title-edge"
+                    "border-b border-workbench-divider bg-workbench-title"
                 }.into()))
                 .child(when(uses_glass, || [
                     frost_layer("bg-radial from-workbench-frost-light to-transparent to-68%")
                         .left(px(0.0)).top(px(0.0)).w(relative(0.72)).h_full(),
-                    frost_layer("bg-radial from-workbench-frost-blue to-transparent to-68%")
+                    frost_layer("bg-radial from-workbench-frost-shade to-transparent to-68%")
                         .right(px(0.0)).top(px(0.0)).w(relative(0.52)).h_full(),
                     frost_layer("bg-linear-to-r from-workbench-frost-rim to-transparent")
                         .left(px(0.0)).right(px(0.0)).top(px(0.0)).h(px(1.0)),
@@ -2756,14 +2756,14 @@ fn sidebar(
         .flex_1()
         .min_h(px(0.0))
         .app_class(move || Some(if uses_glass() {
-            "border-r border-workbench-divider bg-linear-to-br from-workbench-sidebar-edge via-workbench-frost-mid to-workbench-sidebar"
+            "border-r border-workbench-divider bg-linear-to-br from-workbench-frost-edge via-workbench-frost-mid to-workbench-sidebar"
         } else {
-            "border-r border-workbench-divider bg-linear-to-b from-workbench-sidebar-edge to-workbench-sidebar"
+            "border-r border-workbench-divider bg-workbench-sidebar"
         }.into()))
         .child(when(uses_glass, || [
             frost_layer("bg-radial from-workbench-frost-light to-transparent to-68%")
                 .left(px(0.0)).top(px(0.0)).w_full().h(relative(0.64)),
-            frost_layer("bg-radial from-workbench-frost-blue to-transparent to-68%")
+            frost_layer("bg-radial from-workbench-frost-shade to-transparent to-68%")
                 .left(px(0.0)).bottom(px(0.0)).w_full().h(relative(0.60)),
             frost_layer("bg-linear-to-b from-workbench-frost-rim to-transparent")
                 .left(px(0.0)).top(px(0.0)).bottom(px(0.0)).w(px(1.0)),

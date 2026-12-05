@@ -2,7 +2,7 @@ use std::sync::LazyLock;
 
 pub(crate) use gitwave_core::application::desktop_preferences::FontPreference as Preference;
 use nsh_base::Theme;
-use nsh_core::{color::rgba, element::set_tokens, prelude::*};
+use nsh_core::{element::set_tokens, prelude::*};
 
 const RADIX_THEME_JSON: &str = include_str!("radix-theme.json");
 static RADIX_THEME: LazyLock<Theme> = LazyLock::new(|| {
@@ -46,95 +46,77 @@ impl Style {
     }
 }
 
-// The workbench uses its own chrome colors so the two themes keep their
-// form, dialog and editor palettes when they are applied at runtime.
+// Workbench controls share the same palette as the rest of their theme.
 fn apply_workbench_colors(theme: &mut Theme, radix: bool) {
-    use AdaptiveColor as Color;
-
-    let colors = if radix {
-        [
-            ("workbench-title", Color::rgb(0xebeff7, 0x252c3a)),
-            ("workbench-title-edge", Color::rgb(0xe0e7f3, 0x1d2432)),
-            ("workbench-sidebar", Color::rgb(0xe9eef7, 0x1e2634)),
-            ("workbench-sidebar-edge", Color::rgb(0xf0f3fa, 0x19202b)),
-            ("workbench-panel", Color::rgb(0xf7f8fd, 0x212939)),
-            ("workbench-divider", Color::rgb(0xccd5e8, 0x3e4960)),
-            ("workbench-muted", Color::rgb(0x555d6b, 0xb2bdcf)),
-            ("workbench-selection", Color::rgb(0xeaf2ff, 0x263a57)),
-            ("workbench-outline", Color::rgb(0x2165d7, 0x7eaff6)),
-            ("workbench-ink", Color::rgb(0x2051a7, 0xb1d1ff)),
-            ("workbench-badge", Color::rgb(0xd8e7ff, 0x354e75)),
-            ("workbench-primary", Color::rgb(0x295dc8, 0x315fba)),
-            ("workbench-primary-hover", Color::rgb(0x1d52b6, 0x3867c4)),
-        ]
-    } else {
-        [
-            ("workbench-title", Color::rgb(0xe9eef4, 0x232932)),
-            ("workbench-title-edge", Color::rgb(0xdbe4ed, 0x1d232c)),
-            ("workbench-sidebar", Color::rgb(0xe4ebf2, 0x1d242d)),
-            ("workbench-sidebar-edge", Color::rgb(0xebf1f6, 0x181e25)),
-            ("workbench-panel", Color::rgb(0xf6f8fb, 0x1f262e)),
-            ("workbench-divider", Color::rgb(0xcbd6e1, 0x3a4553)),
-            ("workbench-muted", Color::rgb(0x565f6c, 0xb5becb)),
-            ("workbench-selection", Color::rgb(0xeaf3ff, 0x263a53)),
-            ("workbench-outline", Color::rgb(0x0568ed, 0x83b6ff)),
-            ("workbench-ink", Color::rgb(0x1557ac, 0xb3d3ff)),
-            ("workbench-badge", Color::rgb(0xd9eaff, 0x344d6f)),
-            ("workbench-primary", Color::rgb(0x145fc9, 0x2d65ba)),
-            ("workbench-primary-hover", Color::rgb(0x0e51b1, 0x316ac3)),
-        ]
-    };
+    let colors = [
+        ("workbench-title", theme.sidebar),
+        ("workbench-sidebar", theme.sidebar),
+        ("workbench-panel", theme.card),
+        ("workbench-divider", theme.border),
+        ("workbench-muted", theme.muted_foreground),
+        (
+            "workbench-selection",
+            theme
+                .color("row-selection")
+                .unwrap_or_else(|| theme.selection()),
+        ),
+        // Neutral's ring is too faint against its selected surface.
+        (
+            "workbench-outline",
+            if radix { theme.ring } else { theme.primary },
+        ),
+        (
+            "workbench-ink",
+            theme.color("accent-text").unwrap_or(theme.primary),
+        ),
+        ("workbench-badge", theme.secondary),
+        ("workbench-primary", theme.primary),
+        ("workbench-on-primary", theme.primary_foreground),
+        (
+            "workbench-primary-hover",
+            theme
+                .color("primary-hover")
+                .unwrap_or_else(|| theme.primary.opacity(0.9)),
+        ),
+    ];
     for (name, color) in colors {
         theme.set_color(name, color);
     }
 }
 
 fn apply_glass_colors(theme: &mut Theme, radix: bool) {
-    use AdaptiveColor as Color;
-
-    let colors = if radix {
-        [
-            ("workbench-title", Color::rgb(0xe1ecf9, 0x2e445d)),
-            ("workbench-title-edge", Color::rgb(0xd7e6f5, 0x192941)),
-            ("workbench-sidebar", Color::rgb(0xc6d9eb, 0x1b2b43)),
-            ("workbench-sidebar-edge", Color::rgb(0xe1ecf9, 0x2a425b)),
-            ("workbench-frost-mid", Color::rgb(0xc4d9ed, 0x223750)),
-            (
-                "workbench-frost-light",
-                Color::new(rgba(0xf7fcffb8), rgba(0x8cbee723)),
-            ),
-            (
-                "workbench-frost-blue",
-                Color::new(rgba(0x9cc7ee83), rgba(0x4575a43d)),
-            ),
-            (
-                "workbench-frost-rim",
-                Color::new(rgba(0xf8fcffcb), rgba(0xb0d8ff49)),
-            ),
-            ("workbench-muted", Color::rgb(0x424f67, 0xc8d7eb)),
-        ]
+    let shade = if radix {
+        theme.primary.dark.opacity(0.24)
     } else {
-        [
-            ("workbench-title", Color::rgb(0xe0edf9, 0x2b4258)),
-            ("workbench-title-edge", Color::rgb(0xd3e6f2, 0x182738)),
-            ("workbench-sidebar", Color::rgb(0xc8dded, 0x1b2b3d)),
-            ("workbench-sidebar-edge", Color::rgb(0xe0eff9, 0x283f52)),
-            ("workbench-frost-mid", Color::rgb(0xc6dcef, 0x20354c)),
-            (
-                "workbench-frost-light",
-                Color::new(rgba(0xf9fdffc0), rgba(0x8fc2e924)),
-            ),
-            (
-                "workbench-frost-blue",
-                Color::new(rgba(0x93c9ed88), rgba(0x427fae3d)),
-            ),
-            (
-                "workbench-frost-rim",
-                Color::new(rgba(0xffffffcf), rgba(0xb4dcff52)),
-            ),
-            ("workbench-muted", Color::rgb(0x43536a, 0xc9d9e8)),
-        ]
+        theme.primary.dark.opacity(0.015)
     };
+    let tint = if radix {
+        theme.primary.light.opacity(0.055)
+    } else {
+        theme.sidebar_accent.light.opacity(0.13)
+    };
+    let colors = [
+        ("workbench-frost-edge", theme.background),
+        (
+            "workbench-frost-mid",
+            AdaptiveColor::new(theme.sidebar.light, theme.accent.dark),
+        ),
+        (
+            "workbench-frost-light",
+            AdaptiveColor::new(
+                theme.card.light.opacity(0.68),
+                theme.foreground.dark.opacity(0.065),
+            ),
+        ),
+        ("workbench-frost-shade", AdaptiveColor::new(tint, shade)),
+        (
+            "workbench-frost-rim",
+            AdaptiveColor::new(
+                theme.background.light.opacity(0.78),
+                theme.foreground.dark.opacity(0.16),
+            ),
+        ),
+    ];
     for (name, color) in colors {
         theme.set_color(name, color);
     }
@@ -246,7 +228,6 @@ pub(crate) fn code_size() -> impl Fn() -> Points + Copy + 'static {
 mod tests {
     use super::{RADIX_THEME_JSON, Style, theme_with_fonts};
     use nsh_base::Theme;
-    use nsh_core::element::AdaptiveColor;
 
     #[test]
     fn font_preferences_keep_all_palettes_and_css_family_parsing() {
@@ -288,39 +269,76 @@ mod tests {
     }
 
     #[test]
-    fn glass_styles_keep_base_tokens_and_only_add_frosted_chrome() {
-        for (plain, glass, title) in [
-            (
-                Style::Neutral,
-                Style::NeutralGlass,
-                AdaptiveColor::rgb(0xe9eef4, 0x232932),
-            ),
+    fn glass_and_plain_styles_share_their_original_palette() {
+        for (plain, glass, original) in [
+            (Style::Neutral, Style::NeutralGlass, Theme::default()),
             (
                 Style::Radix,
                 Style::RadixGlass,
-                AdaptiveColor::rgb(0xebeff7, 0x252c3a),
+                Theme::from_json(RADIX_THEME_JSON).unwrap(),
             ),
         ] {
             assert_eq!(plain.is_radix(), glass.is_radix());
             assert!(!plain.has_glass());
             assert!(glass.has_glass());
 
+            let outline = if plain.is_radix() {
+                original.ring
+            } else {
+                original.primary
+            };
             let plain = theme_with_fonts(plain, "", "");
             let glass = theme_with_fonts(glass, "", "");
-            assert_eq!(plain.color("workbench-title"), Some(title));
-            assert_ne!(
-                plain.color("workbench-title"),
-                glass.color("workbench-title")
-            );
-            assert_eq!(plain.color("workbench-frost-light"), None);
-            assert!(glass.color("workbench-frost-light").is_some());
-            assert_eq!(plain.radius, glass.radius);
-            assert_eq!(plain.background, glass.background);
-            assert_eq!(plain.primary, glass.primary);
+            for theme in [&plain, &glass] {
+                assert_eq!(theme.radius, original.radius);
+                assert_eq!(theme.background, original.background);
+                assert_eq!(theme.foreground, original.foreground);
+                assert_eq!(theme.primary, original.primary);
+                assert_eq!(theme.ring, original.ring);
+                for (name, expected) in [
+                    ("workbench-title", original.sidebar),
+                    ("workbench-sidebar", original.sidebar),
+                    ("workbench-panel", original.card),
+                    ("workbench-divider", original.border),
+                    ("workbench-muted", original.muted_foreground),
+                    ("workbench-badge", original.secondary),
+                    ("workbench-outline", outline),
+                    ("workbench-primary", original.primary),
+                    ("workbench-on-primary", original.primary_foreground),
+                    (
+                        "workbench-ink",
+                        original.color("accent-text").unwrap_or(original.primary),
+                    ),
+                    (
+                        "workbench-selection",
+                        original
+                            .color("row-selection")
+                            .unwrap_or_else(|| original.selection()),
+                    ),
+                    (
+                        "workbench-primary-hover",
+                        original
+                            .color("primary-hover")
+                            .unwrap_or_else(|| original.primary.opacity(0.9)),
+                    ),
+                ] {
+                    assert_eq!(theme.color(name), Some(expected), "{name}");
+                }
+            }
             assert_eq!(
-                plain.color("workbench-outline"),
-                glass.color("workbench-outline")
+                glass.color("workbench-frost-edge"),
+                Some(original.background)
             );
+            for name in [
+                "workbench-frost-edge",
+                "workbench-frost-mid",
+                "workbench-frost-light",
+                "workbench-frost-shade",
+                "workbench-frost-rim",
+            ] {
+                assert_eq!(plain.color(name), None, "{name}");
+                assert!(glass.color(name).is_some(), "{name}");
+            }
         }
     }
 
