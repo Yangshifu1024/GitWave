@@ -28,6 +28,16 @@
       "restorePanel": "Restore panel",
       "expandPanel": "Expand panel"
     },
+    "fileStatus": {
+      "added": "Added",
+      "modified": "Modified",
+      "deleted": "Deleted",
+      "renamed": "Renamed",
+      "renamedFrom": "Renamed from {{path}}",
+      "copied": "Copied",
+      "copiedFrom": "Copied from {{path}}",
+      "untracked": "Untracked"
+    },
     "image": {
       "old": "Old",
       "new": "New",

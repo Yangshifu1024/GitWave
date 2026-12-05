@@ -28,6 +28,16 @@
       "restorePanel": "还原面板",
       "expandPanel": "展开面板"
     },
+    "fileStatus": {
+      "added": "新增",
+      "modified": "已修改",
+      "deleted": "已删除",
+      "renamed": "已重命名",
+      "renamedFrom": "从 {{path}} 重命名",
+      "copied": "已复制",
+      "copiedFrom": "从 {{path}} 复制",
+      "untracked": "未跟踪"
+    },
     "image": {
       "old": "旧版本",
       "new": "新版本",
