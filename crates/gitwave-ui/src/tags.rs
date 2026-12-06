@@ -169,7 +169,7 @@ impl Tags {
         on_locate: impl Fn(String) + Clone + 'static,
         on_change: impl Fn() + Clone + 'static,
     ) -> impl IntoElement {
-        let entries = computed(tags);
+        let entries = computed(move || sidebar_tags(tags()));
         let requested = signal(None::<SharedString>);
         let open = signal(false);
         effect(move || {
@@ -1079,5 +1079,40 @@ impl Tags {
                 .as_ref()
                 .is_some_and(|current| same_repo(current, repo))
         })
+    }
+}
+
+fn sidebar_tags(tags: Option<Vec<TagInfo>>) -> Option<Vec<TagInfo>> {
+    tags.map(|mut items| {
+        items.sort_by(|left, right| right.name.cmp(&left.name));
+        items
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tag(name: &str) -> TagInfo {
+        TagInfo {
+            name: name.to_string(),
+            sha: "abcdef1234567890".to_string(),
+            annotation: None,
+            target: None,
+        }
+    }
+
+    #[test]
+    fn sidebar_tags_sorts_by_name_descending() {
+        let sorted = sidebar_tags(Some(vec![tag("v1.0.0"), tag("v2.0.0"), tag("v1.5.0")]))
+            .expect("tags should be present");
+        let names: Vec<&str> = sorted.iter().map(|item| item.name.as_str()).collect();
+        assert_eq!(names, vec!["v2.0.0", "v1.5.0", "v1.0.0"]);
+    }
+
+    #[test]
+    fn sidebar_tags_preserves_none_and_empty() {
+        assert_eq!(sidebar_tags(None), None);
+        assert_eq!(sidebar_tags(Some(Vec::new())), Some(Vec::new()));
     }
 }
