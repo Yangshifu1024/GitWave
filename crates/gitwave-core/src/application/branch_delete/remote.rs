@@ -443,7 +443,7 @@ pub fn delete_prepared_file_remote(
         reference: plan.reference.clone(),
         target: BranchTarget::Direct(target.tip),
     };
-    delete_reference(&destination, &deletion, |destination| {
+    let verify_destination = |destination: &Repository| -> Result<()> {
         require_destination(destination, target)?;
         if selected_repo_path(ctx, &plan.workspace, &plan.repo_id)? != plan.path
             || !source_matches(&repo, plan, target)?
@@ -455,14 +455,27 @@ pub fn delete_prepared_file_remote(
         require_destination(&current, target)?;
         require_local_receive_policy(destination)?;
         check_cancel(&cancel)
-    })
-    .map_err(|error| {
-        if error.code() == DELETE_CHANGED {
-            remote_changed(remote_name)
-        } else {
-            error
+    };
+    let mut absent_on_destination = false;
+    {
+        let mut destination_tx = destination.transaction().map_err(raw_git_error)?;
+        destination_tx
+            .lock_ref(&plan.reference)
+            .map_err(raw_git_error)?;
+        verify_destination(&destination)?;
+        if read_target(&destination, &plan.reference)?.is_none() {
+            absent_on_destination = true;
         }
-    })?;
+    }
+    if !absent_on_destination {
+        delete_reference(&destination, &deletion, verify_destination).map_err(|error| {
+            if error.code() == DELETE_CHANGED {
+                remote_changed(remote_name)
+            } else {
+                error
+            }
+        })?;
+    }
     drop((tracking, config_locks));
     if let Err(error) = remove_tracking_ref(&repo, plan, target) {
         tracing::warn!(%error, remote = remote_name, "remote branch was deleted but its tracking ref could not be pruned");

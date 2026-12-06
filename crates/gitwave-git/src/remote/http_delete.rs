@@ -76,59 +76,68 @@ pub(super) fn delete(
     };
 
     check_cancel(cancel.as_deref())?;
+    let mut challenged = false;
     let mut response = cancelled_if_flagged(
         cancel.as_deref(),
         send(fetch_advertisement(), pair.as_ref()),
     )?;
-    if wants_basic(&response) && pair.is_none() {
-        drop(response);
-        pair = Some(cancelled_if_flagged(
-            cancel.as_deref(),
-            helper
-                .user_pass()
-                .map_err(|error| authentication(remote, &origin, error.message())),
-        )?);
-        check_cancel(cancel.as_deref())?;
-        response = cancelled_if_flagged(
-            cancel.as_deref(),
-            send(fetch_advertisement(), pair.as_ref()),
-        )?;
+    if wants_basic(&response) {
+        challenged = true;
+        if pair.is_none() {
+            drop(response);
+            pair = Some(cancelled_if_flagged(
+                cancel.as_deref(),
+                helper
+                    .user_pass()
+                    .map_err(|error| authentication(remote, &origin, error.message())),
+            )?);
+            check_cancel(cancel.as_deref())?;
+            response = cancelled_if_flagged(
+                cancel.as_deref(),
+                send(fetch_advertisement(), pair.as_ref()),
+            )?;
+        }
     }
     if response.status() == StatusCode::UNAUTHORIZED {
         helper.reject();
     }
     let mut response = verify_response(response, ADVERTISEMENT, remote, &origin)?;
     let old = expected.to_string();
-    let object_format = cancelled_if_flagged(
+    let advertisement = cancelled_if_flagged(
         cancel.as_deref(),
         read_advertisement(&mut response, remote, reference, &old),
     )?;
     drop(response);
-    let zero = "0".repeat(old.len());
-    let format = object_format
-        .map(|name| format!(" object-format={name}"))
-        .unwrap_or_default();
-    let update = format!("{old} {zero} {reference}\0 report-status{format}\n");
-    let request_body = format!("{:04x}{update}0000", update.len() + 4);
-    // Once the POST starts the server may act even if a response is lost.
-    check_cancel(cancel.as_deref())?;
-    let response = send(
-        client
-            .post(service_url(&endpoint, SERVICE))
-            .header(ACCEPT, REPORT)
-            .header(CONTENT_TYPE, REQUEST)
-            .body(request_body),
-        pair.as_ref(),
-    )?;
-    if response.status() == StatusCode::UNAUTHORIZED {
-        helper.reject();
+    let posted = matches!(advertisement, Advertisement::Present { .. });
+    if let Advertisement::Present { object_format } = advertisement {
+        let zero = "0".repeat(old.len());
+        let format = object_format
+            .map(|name| format!(" object-format={name}"))
+            .unwrap_or_default();
+        let update = format!("{old} {zero} {reference}\0 report-status{format}\n");
+        let request_body = format!("{:04x}{update}0000", update.len() + 4);
+        // Once the POST starts the server may act even if a response is lost.
+        check_cancel(cancel.as_deref())?;
+        let response = send(
+            client
+                .post(service_url(&endpoint, SERVICE))
+                .header(ACCEPT, REPORT)
+                .header(CONTENT_TYPE, REQUEST)
+                .body(request_body),
+            pair.as_ref(),
+        )?;
+        if response.status() == StatusCode::UNAUTHORIZED {
+            helper.reject();
+        }
+        let mut response = verify_response(response, REPORT, remote, &origin)?;
+        read_report(&mut response, reference)?;
     }
-    let mut response = verify_response(response, REPORT, remote, &origin)?;
-    read_report(&mut response, reference)?;
-    if let Some(auth) = auth {
-        InlineCredentialProvider::for_operation(push_url.to_owned(), auth, proxy).approve();
-    } else {
-        helper.approve();
+    if challenged || posted {
+        if let Some(auth) = auth {
+            InlineCredentialProvider::for_operation(push_url.to_owned(), auth, proxy).approve();
+        } else {
+            helper.approve();
+        }
     }
     Ok(())
 }
@@ -277,12 +286,17 @@ fn verify_response(response: Response, mime: &str, remote: &str, origin: &str) -
     Ok(response)
 }
 
+enum Advertisement {
+    Present { object_format: Option<&'static str> },
+    Absent,
+}
+
 fn read_advertisement(
     reader: &mut impl Read,
     remote: &str,
     reference: &str,
     expected: &str,
-) -> Result<Option<&'static str>> {
+) -> Result<Advertisement> {
     if read_packet(reader)?.as_deref() != Some(b"# service=git-receive-pack\n")
         || read_packet(reader)?.is_some()
     {
@@ -334,13 +348,13 @@ fn read_advertisement(
         }
         next = read_packet(reader)?;
     }
-    if !advertised {
-        return Err(changed(remote));
-    }
     if reader.read(&mut [0]).map_err(read_failure)? != 0 {
         return Err(failure("the server sent an unexpected Git advertisement"));
     }
-    Ok(object_format)
+    if !advertised {
+        return Ok(Advertisement::Absent);
+    }
+    Ok(Advertisement::Present { object_format })
 }
 
 fn read_report(reader: &mut impl Read, reference: &str) -> Result<()> {

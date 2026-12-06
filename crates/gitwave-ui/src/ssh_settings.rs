@@ -421,7 +421,7 @@ impl SshSettings {
                         self.path.set(String::new());
                     }
                 }
-                Ok(Err(error)) => self.error.set(Some(error.into())),
+                Ok(Err(error)) => self.error.set(Some(error.into_message().into())),
                 Err(error) => self.error.set(Some(error.to_string().into())),
             }
         });
@@ -446,7 +446,9 @@ impl SshSettings {
             self.busy.set(false);
             match result {
                 Ok(Ok(result)) => self.result.set(Some(result)),
-                Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
+                Ok(Err(error)) => self
+                    .error
+                    .set(Some(crate::locale::error_message(&error).into())),
                 Err(error) => self.error.set(Some(error.to_string().into())),
             }
         });
@@ -477,7 +479,9 @@ impl SshSettings {
                     self.error
                         .set(Some(nsh_core::t!("errors.ssh.agent.start_failed").into()));
                 }
-                Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
+                Ok(Err(error)) => self
+                    .error
+                    .set(Some(crate::locale::error_message(&error).into())),
                 Err(error) => self.error.set(Some(error.to_string().into())),
             }
             self.busy.set(false);
@@ -485,25 +489,39 @@ impl SshSettings {
     }
 }
 
-fn update_keys(action: KeyAction) -> Result<SshKeyList, String> {
+enum KeyUpdateError {
+    App(gitwave_core::domain::error::AppError),
+    Message(String),
+}
+
+impl KeyUpdateError {
+    fn into_message(self) -> String {
+        match self {
+            Self::App(error) => crate::locale::error_message(&error),
+            Self::Message(message) => message,
+        }
+    }
+}
+
+fn update_keys(action: KeyAction) -> Result<SshKeyList, KeyUpdateError> {
     match action {
         KeyAction::Refresh => {}
         KeyAction::Add(path) => {
-            let path =
-                std::path::absolute(expand_tilde(&path)).map_err(|error| error.to_string())?;
-            let path = path
-                .to_str()
-                .ok_or_else(|| "The key path is invalid Unicode".to_owned())?;
-            add_ssh_key(path.to_owned()).map_err(|error| error.to_string())?;
+            let path = std::path::absolute(expand_tilde(&path))
+                .map_err(|error| KeyUpdateError::Message(error.to_string()))?;
+            let path = path.to_str().ok_or_else(|| {
+                KeyUpdateError::Message("The key path is invalid Unicode".to_owned())
+            })?;
+            add_ssh_key(path.to_owned()).map_err(KeyUpdateError::App)?;
         }
         KeyAction::Remove(path) => {
             let path = std::path::absolute(expand_tilde(&path.to_string_lossy()))
-                .map_err(|error| error.to_string())?;
-            let path = path
-                .to_str()
-                .ok_or_else(|| "The key path is invalid Unicode".to_owned())?;
-            delete_ssh_key(path.to_owned()).map_err(|error| error.to_string())?;
+                .map_err(|error| KeyUpdateError::Message(error.to_string()))?;
+            let path = path.to_str().ok_or_else(|| {
+                KeyUpdateError::Message("The key path is invalid Unicode".to_owned())
+            })?;
+            delete_ssh_key(path.to_owned()).map_err(KeyUpdateError::App)?;
         }
     }
-    list_ssh_keys().map_err(|error| error.to_string())
+    list_ssh_keys().map_err(KeyUpdateError::App)
 }

@@ -238,7 +238,7 @@ impl Tags {
                         plan: Arc::new(Mutex::new(plan)),
                     }));
                 }
-                Ok(Err(error)) => self.notice.set(error.to_string().into()),
+                Ok(Err(error)) => self.notice.set(crate::locale::error_message(&error).into()),
                 Err(error) => self.notice.set(error.to_string().into()),
             }
         });
@@ -488,7 +488,7 @@ impl Tags {
             let plan = match prepared {
                 Ok(Ok(plan)) => plan,
                 Ok(Err(error)) => {
-                    self.notice.set(error.to_string().into());
+                    self.notice.set(crate::locale::error_message(&error).into());
                     on_change();
                     return;
                 }
@@ -523,7 +523,7 @@ impl Tags {
             }
             let message = match result {
                 Ok(Ok(())) => t!("repo.tags.deleteDialog.deleted", name = name).to_string(),
-                Ok(Err(error)) => error.to_string(),
+                Ok(Err(error)) => crate::locale::error_message(&error),
                 Err(error) => error.to_string(),
             };
             self.notice.set(message.into());
@@ -584,11 +584,18 @@ impl Tags {
                 }
                 Ok(Ok((message, Err(error)))) => {
                     self.session.set(None);
-                    self.notice
-                        .set(format!("{message}. Could not reload tags: {error}").into());
+                    self.notice.set(
+                        format!(
+                            "{message}. Could not reload tags: {}",
+                            crate::locale::error_message(&error)
+                        )
+                        .into(),
+                    );
                     on_change();
                 }
-                Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
+                Ok(Err(error)) => self
+                    .error
+                    .set(Some(crate::locale::error_message(&error).into())),
                 Err(error) => self.error.set(Some(error.to_string().into())),
             }
         });

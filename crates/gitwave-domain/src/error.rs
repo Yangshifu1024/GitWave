@@ -196,6 +196,19 @@ impl AppError {
         }
     }
 
+    /// Interpolation parameters associated with [`Self::code`].
+    #[must_use]
+    pub fn params(&self) -> &[(&'static str, String)] {
+        match self {
+            Self::Network { params, .. }
+            | Self::Credential { params, .. }
+            | Self::Permission { params, .. }
+            | Self::VersionConflict { params, .. }
+            | Self::Protocol { params, .. }
+            | Self::Unknown { params, .. } => params,
+        }
+    }
+
     /// English fallback message (category-prefixed), shown when the UI has
     /// no translation for `code`.
     #[must_use]
@@ -296,6 +309,15 @@ mod tests {
         assert_eq!(
             AppError::protocol_with(TEST_CODE, "x", &[("name", "n".into())]).code(),
             TEST_CODE
+        );
+    }
+
+    #[test]
+    fn params_round_trips() {
+        assert!(AppError::protocol(TEST_CODE, "x").params().is_empty());
+        assert_eq!(
+            AppError::protocol_with(TEST_CODE, "x", &[("name", "origin".into())]).params(),
+            &[("name", "origin".to_string())]
         );
     }
 

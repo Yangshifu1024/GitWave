@@ -120,7 +120,7 @@ impl InteractiveRebase {
                         plan: Arc::new(plan),
                     }));
                 }
-                Ok(Err(error)) => self.notice.set(error.to_string().into()),
+                Ok(Err(error)) => self.notice.set(crate::locale::error_message(&error).into()),
                 Err(error) => self.notice.set(error.to_string().into()),
             }
         });
@@ -452,7 +452,9 @@ impl InteractiveRebase {
                     self.notice.set(result_message(result).into());
                     on_change();
                 }
-                Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
+                Ok(Err(error)) => self
+                    .error
+                    .set(Some(crate::locale::error_message(&error).into())),
                 Err(error) => self.error.set(Some(error.to_string().into())),
             }
         });

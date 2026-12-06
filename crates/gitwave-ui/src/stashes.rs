@@ -797,7 +797,9 @@ impl Stashes {
                         self.select_file(path);
                     }
                 }
-                Ok(Err(error)) => self.detail_error.set(Some(error.to_string().into())),
+                Ok(Err(error)) => self
+                    .detail_error
+                    .set(Some(crate::locale::error_message(&error).into())),
                 Err(error) => self.detail_error.set(Some(error.to_string().into())),
             }
         });
@@ -847,7 +849,9 @@ impl Stashes {
             }
             match result {
                 Ok(Ok(entries)) => self.entries.set(entries),
-                Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
+                Ok(Err(error)) => self
+                    .error
+                    .set(Some(crate::locale::error_message(&error).into())),
                 Err(error) => self.error.set(Some(error.to_string().into())),
             }
         });
@@ -945,7 +949,7 @@ impl Stashes {
                     Ok(Ok(dirty)) => dirty,
                     Ok(Err(error)) => {
                         self.confirming.set(false);
-                        self.report(error.to_string(), true);
+                        self.report(crate::locale::error_message(&error), true);
                         return;
                     }
                     Err(error) => {
@@ -1004,7 +1008,9 @@ impl Stashes {
                         self.refresh();
                     }
                 }
-                Ok(Err(error)) => self.report(error.to_string(), editor_is_current),
+                Ok(Err(error)) => {
+                    self.report(crate::locale::error_message(&error), editor_is_current)
+                }
                 Err(error) => self.report(error.to_string(), editor_is_current),
             }
             on_change();

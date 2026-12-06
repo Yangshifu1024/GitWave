@@ -261,12 +261,28 @@ fn fetch_workspace_repos_impl(
                 match fetch_repo_remotes(&repo, None, cb, cancel.clone(), auth.clone(), request_id)
                 {
                     Ok(()) => summary.succeeded += 1,
-                    Err(_) => summary.failed += 1,
+                    Err(error) => {
+                        tracing::warn!(
+                            repo_id = %repo_ref.id,
+                            code = error.code(),
+                            category = error.category(),
+                            "workspace auto-refresh fetch failed"
+                        );
+                        summary.failed += 1;
+                    }
                 }
             }
             // A path that no longer opens (removed between the presence sweep
             // and now) is a failure, not a crash — keep sweeping.
-            Err(_) => summary.failed += 1,
+            Err(error) => {
+                tracing::warn!(
+                    repo_id = %repo_ref.id,
+                    code = error.code(),
+                    category = error.category(),
+                    "workspace auto-refresh open failed"
+                );
+                summary.failed += 1;
+            }
         }
     }
     summary.total = summary.succeeded + summary.failed;

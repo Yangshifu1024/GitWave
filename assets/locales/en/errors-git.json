@@ -12,6 +12,10 @@
       "push_failed": "Push failed: {{error}}",
       "push_changed": "The branch or push destination changed. Open Push again.",
       "push_non_fast_forward": "Push rejected: the remote branch cannot be fast-forwarded — your local branch is behind or has diverged from the remote. Pull to sync first and push again; enable Force push only if you mean to overwrite. ({{error}})",
+      "sync": {
+        "remote_required": "Set a remote for this branch before syncing.",
+        "branch_required": "Check out a local branch first."
+      },
       "sync_timeout": "Network operation timed out after {{seconds}}s — check your connection and try again",
       "sync_cancelled": "Cancelled",
       "delete_remote_branch_failed": "Could not delete the remote branch: {{error}}",
@@ -50,6 +54,9 @@
       "write_gitignore": "Could not write .gitignore: {{error}}",
       "reset_detached_head": "HEAD is detached — check out a branch before resetting",
       "reset_target_changed": "The branch or working copy changed. Reopen the confirmation before resetting.",
+      "reset": {
+        "invalid": "Reset requires the current branch name."
+      },
       "reset_blocked": "Finish the current Git operation or release the branch from the other worktree before resetting.",
       "reset_backup_kept": "The reset did not complete. The recovery stash is {{oid}}. {{error}}",
       "amend_merge_in_progress": "Amend is not allowed while a merge is in progress — finish or abort the merge first",
@@ -109,7 +116,8 @@
         "add_failed": "Could not add the submodule: {{error}}",
         "clone_failed": "Submodule clone failed: {{error}}. Review the submodule directory and .gitmodules before trying again.",
         "not_initialized": "Submodule not initialized: {{name}}",
-        "auth_failed": "Submodule authentication failed for {{url}}: {{error}}"
+        "auth_failed": "Submodule authentication failed for {{url}}: {{error}}",
+        "target_changed": "The submodule changed. Review the updated submodule list."
       },
       "hook": {
         "invalid_name": "Invalid hook name: {{name}}",
@@ -129,7 +137,9 @@
       },
       "worktree": {
         "remove_main": "The main worktree cannot be removed",
-        "invalid_name": "Worktree name must be a single path component: {{name}}"
+        "invalid_name": "Worktree name must be a single path component: {{name}}",
+        "path_required": "Enter a local path with a directory name.",
+        "target_changed": "The worktree changed. Review the updated worktree list."
       },
       "stash": {
         "invalid_oid": "Invalid stash id: {{error}}",
@@ -140,6 +150,7 @@
       },
       "branch": {
         "create_changed": "The repository changed. Open New Branch again before creating the branch.",
+        "selection_required": "Select a local branch.",
         "delete_checked_out": "Cannot delete the checked-out branch: {{name}}",
         "delete_changed": "The repository or branch changed. Open Delete Branch again before deleting.",
         "delete_in_worktree": "Cannot delete {{name}} because it is in use in worktree {{worktree}}.",

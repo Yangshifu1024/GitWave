@@ -167,7 +167,7 @@ impl PrDescription {
                     self.base.set(target.base.clone());
                     self.reviewed.set(Some(Arc::new(target)));
                 }
-                Ok(Err(error)) => self.error.set(Some(error.to_string())),
+                Ok(Err(error)) => self.error.set(Some(crate::locale::error_message(&error))),
                 Err(error) => self.error.set(Some(error.to_string())),
             }
         });
@@ -215,7 +215,7 @@ impl PrDescription {
             self.busy.set(false);
             match result {
                 Ok(Ok(url)) => self.published.set(Some(url)),
-                Ok(Err(error)) => self.error.set(Some(error.to_string())),
+                Ok(Err(error)) => self.error.set(Some(crate::locale::error_message(&error))),
                 Err(error) => self.error.set(Some(error.to_string())),
             }
         });

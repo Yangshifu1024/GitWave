@@ -125,6 +125,59 @@ fn history_file_remote_delete_binds_the_badge_without_a_local_counterpart() {
     fs::remove_dir_all(path).unwrap();
 }
 
+#[test]
+fn history_file_remote_delete_prunes_tracking_ref_when_remote_branch_already_absent() {
+    use crate::application::branch_delete::prepare_history_remote_delete;
+
+    let (path, repo, expected, head) = cherry_pick_fixture();
+    let destinations = tempfile::tempdir().unwrap();
+    let bare_path = destinations.path().join("origin.git");
+    let bare = git2::build::RepoBuilder::new()
+        .bare(true)
+        .clone(path.to_str().unwrap(), &bare_path)
+        .unwrap();
+    let bare_url = reqwest::Url::from_file_path(&bare_path).unwrap();
+    repo.remote("origin", bare_url.as_str()).unwrap();
+    let short = "cursor/absent-branch";
+    let remote_ref = format!("refs/heads/{short}");
+    let tracking = format!("refs/remotes/origin/{short}");
+    repo.reference(&tracking, expected, false, "fixture")
+        .unwrap();
+
+    let (ctx, workspace) = workspace_fixture("Absent file remote deletion");
+    let selected = add_fixture_repo(&ctx, &workspace, &path);
+
+    // If the branch actually moved on the remote, deletion must still refuse.
+    bare.reference(&remote_ref, head, true, "moved remote tip")
+        .unwrap();
+    let moved_plan = prepare_history_remote_delete(
+        &ctx,
+        &workspace.id,
+        &selected.id,
+        &format!("origin/{short}"),
+        &expected.to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        moved_plan.execute(&ctx, None, None).unwrap_err().code(),
+        codes::git::DELETE_REMOTE_CHANGED
+    );
+    assert_eq!(repo.refname_to_id(&tracking).unwrap(), expected);
+
+    // Once the remote branch is absent, deleting it prunes the stale tracking ref.
+    bare.find_reference(&remote_ref).unwrap().delete().unwrap();
+    moved_plan.execute(&ctx, None, None).unwrap();
+    assert!(repo.find_reference(&tracking).is_err());
+    assert!(!repo
+        .commondir()
+        .join("refs/remotes/origin/cursor/absent-branch")
+        .exists());
+    assert_eq!(repo.refname_to_id("HEAD").unwrap(), head);
+
+    drop((bare, repo));
+    fs::remove_dir_all(path).unwrap();
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn history_smart_remote_delete_checks_the_advertisement_and_server_result() {

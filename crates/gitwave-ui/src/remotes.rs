@@ -231,7 +231,9 @@ impl Remotes {
             self.loading.set(false);
             match result {
                 Ok(Ok(entries)) => self.entries.set(entries),
-                Ok(Err(error)) => self.list_error.set(Some(error.to_string().into())),
+                Ok(Err(error)) => self
+                    .list_error
+                    .set(Some(crate::locale::error_message(&error).into())),
                 Err(error) => self.list_error.set(Some(error.to_string().into())),
             }
         });
@@ -433,7 +435,9 @@ impl Remotes {
                     self.loading.set(false);
                     self.load(target);
                 }
-                Ok(Err(error)) => self.error.set(Some(error.to_string().into())),
+                Ok(Err(error)) => self
+                    .error
+                    .set(Some(crate::locale::error_message(&error).into())),
                 Err(error) => self.error.set(Some(error.to_string().into())),
             }
         });

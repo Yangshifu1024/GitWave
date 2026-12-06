@@ -9,6 +9,7 @@
     "sync": {
       "running": "正在{{operation}}…",
       "completed": "{{operation}}完成",
+      "timeoutWaiting": "{{message}} 正在等待 Git 停止。",
       "fetch": "获取",
       "pull": "拉取",
       "push": "推送",

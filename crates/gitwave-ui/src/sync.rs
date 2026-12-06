@@ -15,7 +15,7 @@ use gitwave_core::{
     domain::{
         branch::{BranchInfo, BranchKind},
         error::{AppError, Result},
-        error_codes::git::{FETCH_AUTH_FAILED, PUSH_AUTH_FAILED},
+        error_codes::git::{FETCH_AUTH_FAILED, PUSH_AUTH_FAILED, SYNC_REMOTE_REQUIRED},
         working_copy::WorkingCopy,
         workspace::{RepoRef, RepoStatus},
     },
@@ -144,7 +144,7 @@ fn prepare_request(plan: &SyncDialog, options: SyncOptions) -> Result<Request> {
                 .get(&remote)
                 .ok_or_else(|| {
                     AppError::protocol(
-                        "git.sync.remote_required",
+                        SYNC_REMOTE_REQUIRED,
                         "Set a remote for this branch before syncing.",
                     )
                 })?
@@ -327,7 +327,7 @@ impl Sync {
                     }))
                     .on_press(move || {
                         if action == Action::Fetch {
-                            self.fetch_selected(update.clone());
+                            let _ = self.fetch_selected(update.clone());
                         } else {
                             self.configure(action);
                         }
@@ -473,38 +473,38 @@ impl Sync {
                     self.options.set(Some(settings));
                 }
                 Ok(Ok(None)) => self.notice.set(nsh_core::t!("remotes.empty").into()),
-                Ok(Err(error)) => self.notice.set(error.to_string().into()),
+                Ok(Err(error)) => self.notice.set(crate::locale::error_message(&error).into()),
                 Err(error) => self.notice.set(error.to_string().into()),
             }
         });
     }
 
-    pub(crate) fn refresh_selected(self, on_change: impl Fn() + 'static) {
-        self.fetch_selected(on_change);
+    pub(crate) fn refresh_selected(self, on_change: impl Fn() + 'static) -> bool {
+        self.fetch_selected(on_change)
     }
 
-    pub(crate) fn fetch_selected(self, on_change: impl Fn() + 'static) {
-        self.fetch(None, on_change);
+    pub(crate) fn fetch_selected(self, on_change: impl Fn() + 'static) -> bool {
+        self.fetch(None, on_change)
     }
 
-    pub(crate) fn fetch_remote(self, name: String, on_change: impl Fn() + 'static) {
-        self.fetch(Some(name), on_change);
+    pub(crate) fn fetch_remote(self, name: String, on_change: impl Fn() + 'static) -> bool {
+        self.fetch(Some(name), on_change)
     }
 
-    fn fetch(self, remote: Option<String>, on_change: impl Fn() + 'static) {
+    fn fetch(self, remote: Option<String>, on_change: impl Fn() + 'static) -> bool {
         let Some((context, repo)) = self
             .context
             .get_untracked()
             .zip(self.repository.get_untracked())
         else {
-            return;
+            return false;
         };
         if repo.status != RepoStatus::Active
             || self.busy.get_untracked()
             || self.options.with_untracked(Option::is_some)
             || self.auth_prompt.with_untracked(Option::is_some)
         {
-            return;
+            return false;
         }
         self.busy.set(true);
         crate::ui::spawn_for(
@@ -518,6 +518,7 @@ impl Sync {
                 on_change,
             ),
         );
+        true
     }
 
     pub(crate) fn delete_remote(self, branch: BranchInfo, on_change: impl Fn() + 'static) {
@@ -559,7 +560,7 @@ impl Sync {
                 Ok(Ok(plan)) => plan,
                 Ok(Err(error)) => {
                     self.busy.set(false);
-                    self.notice.set(error.to_string().into());
+                    self.notice.set(crate::locale::error_message(&error).into());
                     return;
                 }
                 Err(error) => {
@@ -806,7 +807,8 @@ impl Sync {
         let request = match prepare_request(&settings, self.draft.get_untracked()) {
             Ok(request) => request,
             Err(error) => {
-                self.options_error.set(Some(error.to_string().into()));
+                self.options_error
+                    .set(Some(crate::locale::error_message(&error).into()));
                 return;
             }
         };
@@ -1054,7 +1056,7 @@ impl Sync {
                             origin,
                         }));
                     }
-                    error.to_string()
+                    crate::locale::error_message(&error)
                 }
                 Err(error) => error.to_string(),
             };
@@ -1074,13 +1076,10 @@ impl Sync {
                 return;
             };
             if self.is_current(&running.repo) {
-                self.notice.set(
-                    format!(
-                        "{} Waiting for Git to stop.",
-                        sync_ops::timeout_error(&action_label(action))
-                    )
-                    .into(),
-                );
+                let message =
+                    crate::locale::error_message(&sync_ops::timeout_error(&action_label(action)));
+                self.notice
+                    .set(nsh_core::t!("status.sync.timeoutWaiting", message = message).into());
             }
             running.timed_out = true;
             self.running.set(Some(running));

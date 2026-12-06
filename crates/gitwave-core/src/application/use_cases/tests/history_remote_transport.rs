@@ -89,6 +89,57 @@ async fn incomplete_push_report_keeps_the_local_tracking_ref() {
     cleanup(&path);
 }
 
+#[tokio::test]
+async fn smart_git_already_absent_remote_branch_succeeds_and_prunes_tracking_ref() {
+    let (path, repo, tip, head) = cherry_pick_fixture();
+    let ctx = fresh_ctx();
+    let workspace = create_workspace(&ctx, "History Git protocol absent delete".into()).unwrap();
+    let selected =
+        add_local_repo(&ctx, workspace.id.clone(), path.to_string_lossy().into()).unwrap();
+    repo.reference(TRACKING_REF, tip, false, "fixture").unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let push_url = format!("git://{}/selected.git", listener.local_addr().unwrap());
+    repo.remote("origin", &push_url).unwrap();
+    let plan = prepare_history_remote_delete(
+        &ctx,
+        &workspace.id,
+        &selected.id,
+        "origin/candidate",
+        &tip.to_string(),
+    )
+    .unwrap();
+    let server = tokio::spawn(async move {
+        tokio::time::timeout(Duration::from_secs(5), async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            assert!(next_packet(&mut socket)
+                .await
+                .starts_with(b"git-receive-pack /selected.git\0"));
+            // Server only advertises refs/heads/main; refs/heads/candidate is absent.
+            let advertisement = format!(
+                "{}0000",
+                packet(&format!("{head} refs/heads/main\0report-status\n"))
+            );
+            socket.write_all(advertisement.as_bytes()).await.unwrap();
+            // Client must flush-disconnect cleanly in push_negotiation without sending a delete pack.
+            assert!(next_packet(&mut socket).await.is_empty());
+            let mut trailing = [0; 1];
+            assert_eq!(socket.read(&mut trailing).await.unwrap(), 0);
+        })
+        .await
+        .expect("loopback Git request timed out");
+    });
+    let worker_ctx = ctx.clone();
+    tokio::task::spawn_blocking(move || plan.execute(&worker_ctx, None, None))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(repo.find_reference(TRACKING_REF).is_err());
+    assert_eq!(repo.refname_to_id("HEAD").unwrap(), head);
+    server.await.unwrap();
+    drop(repo);
+    cleanup(&path);
+}
+
 #[cfg(target_os = "linux")]
 mod http {
     use super::*;
@@ -111,6 +162,7 @@ mod http {
         PostRedirect,
         WrongCredentials,
         Stale,
+        AlreadyAbsent,
         InvalidReport,
         Complete,
     }
@@ -449,6 +501,7 @@ mod http {
             Case::PostRedirect,
             Case::WrongCredentials,
             Case::Stale,
+            Case::AlreadyAbsent,
             Case::InvalidReport,
             Case::Complete,
         ] {
@@ -479,6 +532,8 @@ mod http {
                 remote
                     .reference(REMOTE_REF, head, true, "new remote tip")
                     .unwrap();
+            } else if matches!(case, Case::AlreadyAbsent) {
+                remote.find_reference(REMOTE_REF).unwrap().delete().unwrap();
             }
             let fixture_root = root.path().to_owned();
             let server = tokio::spawn(async move {
@@ -524,7 +579,7 @@ mod http {
                         _ => assert!(get.authenticated),
                     }
                     get.backend(&fixture_root).await;
-                    if matches!(case, Case::Stale) {
+                    if matches!(case, Case::Stale | Case::AlreadyAbsent) {
                         no_more_requests().await;
                         return;
                     }
@@ -593,6 +648,16 @@ mod http {
                     assert_eq!(remote.refname_to_id(REMOTE_REF).unwrap(), head);
                     remote
                         .reference(REMOTE_REF, tip, true, "restored remote")
+                        .unwrap();
+                }
+                Case::AlreadyAbsent => {
+                    result.unwrap();
+                    assert!(remote.find_reference(REMOTE_REF).is_err());
+                    assert!(repo.find_reference(TRACKING_REF).is_err());
+                    remote
+                        .reference(REMOTE_REF, tip, true, "restored remote")
+                        .unwrap();
+                    repo.reference(TRACKING_REF, tip, true, "restored tracking")
                         .unwrap();
                 }
                 Case::WrongCredentials => {
