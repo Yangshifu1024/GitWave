@@ -455,6 +455,29 @@ fn menu_title(key: &str) -> String {
     }
 }
 
+/// Undo, Cut, Copy, Paste and Select All.
+///
+/// The desktop host only turns a role into a key equivalent when the item
+/// already carries that role's shortcut. Roles it inserts itself (because
+/// the app menu left them out) keep an empty shortcut, so macOS never binds
+/// Command-C / Command-V and text fields stop answering them. Building the
+/// Edit menu here lets menu decoding attach those shortcuts.
+fn edit_menu() -> MenuItem {
+    use nsh_core::desktop::MenuRole;
+    MenuItem::submenu(
+        menu_title("menu.menus.edit"),
+        [
+            MenuItem::role(MenuRole::Undo),
+            MenuItem::role(MenuRole::Redo),
+            MenuItem::separator(),
+            MenuItem::role(MenuRole::Cut),
+            MenuItem::role(MenuRole::Copy),
+            MenuItem::role(MenuRole::Paste),
+            MenuItem::role(MenuRole::SelectAll),
+        ],
+    )
+}
+
 impl DesktopCommand {
     fn enabled(self, state: Workbench) -> bool {
         let catalog_ready = state.context.with(Option::is_some);
@@ -565,44 +588,45 @@ impl DesktopMenus {
         effect(move || {
             let changes = state.show_changes.get();
             let navigator = state.layout.navigator_visible.get();
-            set_application_menu(
-                MENU_GROUPS
-                    .iter()
-                    .map(|(title, entries)| {
-                        let mut items: Vec<_> = entries
-                            .iter()
-                            .map(|&(command, _, label)| {
-                                let item = MenuItem::new(t!(label))
-                                    .disabled(!command.enabled(state))
-                                    .on_select(move || self.execute(command, state));
-                                match command {
-                                    DesktopCommand::History => item.checked(!changes),
-                                    DesktopCommand::Changes => item.checked(changes),
-                                    DesktopCommand::Navigator => item.checked(navigator),
-                                    _ => item,
-                                }
-                            })
-                            .collect();
-                        if *title == "GitWave" {
-                            use nsh_core::desktop::MenuRole;
-                            if cfg!(target_os = "macos") {
-                                items.push(MenuItem::separator());
-                                items.extend(
-                                    [MenuRole::Hide, MenuRole::HideOthers, MenuRole::ShowAll]
-                                        .map(MenuItem::role),
-                                );
+            let mut menus = MENU_GROUPS
+                .iter()
+                .map(|(title, entries)| {
+                    let mut items: Vec<_> = entries
+                        .iter()
+                        .map(|&(command, _, label)| {
+                            let item = MenuItem::new(t!(label))
+                                .disabled(!command.enabled(state))
+                                .on_select(move || self.execute(command, state));
+                            match command {
+                                DesktopCommand::History => item.checked(!changes),
+                                DesktopCommand::Changes => item.checked(changes),
+                                DesktopCommand::Navigator => item.checked(navigator),
+                                _ => item,
                             }
+                        })
+                        .collect();
+                    if *title == "GitWave" {
+                        use nsh_core::desktop::MenuRole;
+                        if cfg!(target_os = "macos") {
                             items.push(MenuItem::separator());
-                            items.push(if cfg!(target_os = "macos") {
-                                MenuItem::role(MenuRole::Quit)
-                            } else {
-                                MenuItem::role(MenuRole::Quit).label(t!("menu.file.quit.label"))
-                            });
+                            items.extend(
+                                [MenuRole::Hide, MenuRole::HideOthers, MenuRole::ShowAll]
+                                    .map(MenuItem::role),
+                            );
                         }
-                        MenuItem::submenu(menu_title(title), items)
-                    })
-                    .collect::<Vec<_>>(),
-            );
+                        items.push(MenuItem::separator());
+                        items.push(if cfg!(target_os = "macos") {
+                            MenuItem::role(MenuRole::Quit)
+                        } else {
+                            MenuItem::role(MenuRole::Quit).label(t!("menu.file.quit.label"))
+                        });
+                    }
+                    MenuItem::submenu(menu_title(title), items)
+                })
+                .collect::<Vec<_>>();
+            // After the app menu (File on Windows and Linux).
+            menus.insert(1, edit_menu());
+            set_application_menu(menus);
         });
     }
 
@@ -3569,7 +3593,27 @@ pub(crate) fn repository_name(repository: &RepoRef) -> String {
 
 #[cfg(test)]
 mod tests {
+    use nsh_core::desktop::{Key, MenuRole};
+
     use super::{REPOSITORY_ROW_HEIGHT, repository_drag_position};
+
+    #[test]
+    fn edit_roles_bind_command_copy_and_paste_on_macos() {
+        let copy = MenuRole::Copy.shortcut(true).expect("copy shortcut");
+        let paste = MenuRole::Paste.shortcut(true).expect("paste shortcut");
+        assert!(copy.meta && !copy.ctrl && !copy.shift);
+        assert_eq!(copy.key, Key::Char('c'));
+        assert!(paste.meta && !paste.ctrl && !paste.shift);
+        assert_eq!(paste.key, Key::Char('v'));
+        for role in [
+            MenuRole::Undo,
+            MenuRole::Redo,
+            MenuRole::Cut,
+            MenuRole::SelectAll,
+        ] {
+            assert!(role.shortcut(true).is_some(), "{role:?} has a mac shortcut");
+        }
+    }
 
     #[test]
     fn repository_drag_changes_order_after_crossing_the_next_row_center() {
