@@ -76,8 +76,19 @@
       },
       "deleteDialog": {
         "title": "删除标签",
-        "description": "将从仓库中删除标签「{{name}}」。提交本身不受影响，仅移除标签引用。",
-        "deleted": "已删除标签 {{name}}"
+        "descriptionLocalOnly": "将从本地仓库删除标签「{{name}}」。提交本身不受影响，仅移除本地标签引用。",
+        "description": "默认仅删除本地标签「{{name}}」（提交本身不受影响）。若远端仍存在同名标签，下次获取（Fetch）时可能会重新拉取。",
+        "alsoDeleteRemote": "同时从远端删除",
+        "alsoDeleteRemoteSingle": "同时从远端删除（{{remote}}）",
+        "remoteWarning": "将从远端「{{remote}}」永久移除该标签，此操作无法撤销。",
+        "deleteLocal": "删除本地标签",
+        "deleteLocalAndRemote": "删除本地和远端标签",
+        "deleting": "正在删除标签 {{name}}…",
+        "deletingRemote": "正在删除远端 {{remote}} 上的标签 {{name}}…",
+        "deletedLocal": "已删除本地标签 {{name}}",
+        "deletedLocalAndRemote": "已删除本地和远端（{{remote}}）标签 {{name}}",
+        "deletedLocalRemoteAbsent": "已删除本地标签 {{name}}（远端 {{remote}} 不存在该标签）",
+        "reloadFailed": "{{message}}。刷新标签列表失败：{{error}}"
       }
     },
     "blame": {

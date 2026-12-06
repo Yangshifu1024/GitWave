@@ -30,7 +30,6 @@ pub(crate) struct Confirmation {
     warning: Option<SharedString>,
     detail: Option<(SharedString, SharedString)>,
     actions: Vec<Action>,
-    width: f32,
     action_gap: f32,
     cancel_fraction: Option<f32>,
 }
@@ -65,7 +64,6 @@ impl Confirmations {
             warning: None,
             detail: None,
             actions: Vec::new(),
-            width: 480.0,
             action_gap: 0.0,
             cancel_fraction: None,
         }
@@ -149,7 +147,7 @@ impl Confirmations {
                                     },
                                 ),
                             )),
-                        content.width,
+                        480.0,
                     )),
             )
         })
@@ -178,11 +176,6 @@ impl Confirmation {
 
     pub(crate) fn warning(mut self, warning: Option<SharedString>) -> Self {
         self.warning = warning;
-        self
-    }
-
-    pub(crate) fn width(mut self, width: f32) -> Self {
-        self.width = width;
         self
     }
 

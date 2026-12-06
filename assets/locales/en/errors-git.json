@@ -20,6 +20,8 @@
       "sync_cancelled": "Cancelled",
       "delete_remote_branch_failed": "Could not delete the remote branch: {{error}}",
       "delete_remote_changed": "The branch or push destination on {{remote}} changed. Fetch and open Delete Branch again.",
+      "delete_remote_tag_failed": "Could not delete the remote tag: {{error}}",
+      "delete_local_tag_after_remote_failed": "Deleted remote tag on {{remote}}, but deleting the local tag failed: {{error}}",
       "remote_no_url": "Remote “{{name}}” has no URL configured",
       "remote": {
         "not_found": "Remote not found: {{error}}"

@@ -20,6 +20,8 @@
       "sync_cancelled": "已取消",
       "delete_remote_branch_failed": "删除远程分支失败：{{error}}",
       "delete_remote_changed": "{{remote}} 上的分支或推送地址已变更。请执行 Fetch 后重新打开删除分支。",
+      "delete_remote_tag_failed": "删除远程标签失败：{{error}}",
+      "delete_local_tag_after_remote_failed": "已删除 {{remote}} 上的远程标签，但删除本地标签失败：{{error}}",
       "remote_no_url": "远程「{{name}}」没有配置 URL",
       "remote": {
         "not_found": "远程不存在：{{error}}"

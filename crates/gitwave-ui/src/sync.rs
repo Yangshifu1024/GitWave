@@ -72,10 +72,10 @@ struct AuthPrompt {
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
-struct AuthFields {
-    username: String,
-    password: String,
-    remember: bool,
+pub(crate) struct AuthFields {
+    pub(crate) username: String,
+    pub(crate) password: String,
+    pub(crate) remember: bool,
 }
 
 #[derive(Clone)]
@@ -857,108 +857,13 @@ impl Sync {
         prompt: AuthPrompt,
         on_change: impl Fn() + Clone + 'static,
     ) -> impl IntoElement {
-        use crate::ui;
-        use nsh_core::t;
-
-        let close = move || self.close_auth();
-        let composing = signal(false);
-        let on_composition = move |event: &Composition| composing.set(event.composing);
-        let on_key = move |key: &str| {
-            if key == "Escape" && !composing.get_untracked() {
-                close();
-            }
-        };
-        let field = || {
-            ui::dialog_input()
-                .h(px(34.0))
-                .min_h(px(34.0))
-                .px(px(12.0))
-                .text_size(px(14.0))
-        };
-        ui::dialog()
-            .label(|| t!("common.authPrompt.title"))
-            .on_cancel(close)
-            .child(ui::dialog_body_with_backdrop(
-                view()
-                    .gap_3()
-                    .p_4()
-                    .child(ui::dialog_heading(|| t!("common.authPrompt.title"), close))
-                    .child(
-                        view()
-                            .gap_1()
-                            .child(ui::dialog_description(move || {
-                                t!("common.authPrompt.description", remote = prompt.remote)
-                            }))
-                            .child(ui::dialog_label(prompt.origin)),
-                    )
-                    .child(
-                        view()
-                            .gap_2()
-                            .p_3()
-                            .app_class("rounded-[12px] bg-muted")
-                            .child(
-                                field()
-                                    .label(|| t!("common.authPrompt.username"))
-                                    .placeholder(|| t!("common.authPrompt.username"))
-                                    .auto_focus(true)
-                                    .value(move || {
-                                        self.auth_fields.with(|fields| fields.username.clone())
-                                    })
-                                    .on_composition_change(on_composition)
-                                    .on_key_press(on_key)
-                                    .on_change(move |value: &str| {
-                                        self.auth_fields
-                                            .update(|fields| fields.username = value.to_owned())
-                                    }),
-                            )
-                            .child(
-                                field()
-                                    .label(|| t!("common.authPrompt.token"))
-                                    .placeholder(|| t!("common.authPrompt.token"))
-                                    .masked(true)
-                                    .value(move || {
-                                        self.auth_fields.with(|fields| fields.password.clone())
-                                    })
-                                    .on_composition_change(on_composition)
-                                    .on_key_press(on_key)
-                                    .on_change(move |value: &str| {
-                                        self.auth_fields
-                                            .update(|fields| fields.password = value.to_owned())
-                                    }),
-                            )
-                            .child(checkbox(
-                                || t!("repo.setup.rememberCredentials"),
-                                move || self.auth_fields.with(|fields| fields.remember),
-                                move |checked| {
-                                    self.auth_fields.update(|fields| fields.remember = checked)
-                                },
-                            )),
-                    )
-                    .child(
-                        ui::dialog_form_actions(
-                            ui::dialog_cancel().w(relative(0.31)).on_press(close),
-                            ui::dialog_primary()
-                                .child(text(move || {
-                                    if self.auth_fields.with(|fields| fields.remember) {
-                                        t!("common.authPrompt.submit")
-                                    } else {
-                                        t!("common.retry")
-                                    }
-                                }))
-                                .disabled(move || {
-                                    self.auth_fields.with(|fields| {
-                                        fields.username.trim().is_empty()
-                                            || fields.password.is_empty()
-                                    })
-                                })
-                                .on_press(move || self.retry_auth(on_change.clone())),
-                        )
-                        .mt_3(),
-                    ),
-                480.0,
-                false,
-                close,
-            ))
+        auth_dialog_view(
+            prompt.remote,
+            prompt.origin,
+            self.auth_fields,
+            move || self.close_auth(),
+            move || self.retry_auth(on_change.clone()),
+        )
     }
 
     fn retry_auth(self, on_change: impl Fn() + 'static) {
@@ -1117,4 +1022,112 @@ pub(crate) fn auth_challenge(error: &AppError) -> Option<(String, String)> {
             .map(|(_, value)| value.clone())
     };
     Some((param("remote")?, param("credential_origin")?))
+}
+
+pub(crate) fn auth_dialog_view(
+    remote: String,
+    origin: String,
+    auth_fields: Signal<AuthFields>,
+    close: impl Fn() + Clone + 'static,
+    submit: impl Fn() + Clone + 'static,
+) -> impl IntoElement {
+    use crate::ui;
+    use nsh_core::t;
+
+    let close_dialog = close.clone();
+    let close_heading = close.clone();
+    let close_cancel = close.clone();
+    let close_backdrop = close;
+    let composing = signal(false);
+    let on_composition = move |event: &Composition| composing.set(event.composing);
+    let on_key = move |key: &str| {
+        if key == "Escape" && !composing.get_untracked() {
+            close_dialog();
+        }
+    };
+    let field = || {
+        ui::dialog_input()
+            .h(px(34.0))
+            .min_h(px(34.0))
+            .px(px(12.0))
+            .text_size(px(14.0))
+    };
+    ui::dialog()
+        .label(|| t!("common.authPrompt.title"))
+        .on_cancel(close_backdrop.clone())
+        .child(ui::dialog_body_with_backdrop(
+            view()
+                .gap_3()
+                .p_4()
+                .child(ui::dialog_heading(
+                    || t!("common.authPrompt.title"),
+                    close_heading,
+                ))
+                .child(
+                    view()
+                        .gap_1()
+                        .child(ui::dialog_description(move || {
+                            t!("common.authPrompt.description", remote = remote)
+                        }))
+                        .child(ui::dialog_label(origin)),
+                )
+                .child(
+                    view()
+                        .gap_2()
+                        .p_3()
+                        .app_class("rounded-[12px] bg-muted")
+                        .child(
+                            field()
+                                .label(|| t!("common.authPrompt.username"))
+                                .placeholder(|| t!("common.authPrompt.username"))
+                                .auto_focus(true)
+                                .value(move || auth_fields.with(|fields| fields.username.clone()))
+                                .on_composition_change(on_composition)
+                                .on_key_press(on_key.clone())
+                                .on_change(move |value: &str| {
+                                    auth_fields.update(|fields| fields.username = value.to_owned())
+                                }),
+                        )
+                        .child(
+                            field()
+                                .label(|| t!("common.authPrompt.token"))
+                                .placeholder(|| t!("common.authPrompt.token"))
+                                .masked(true)
+                                .value(move || auth_fields.with(|fields| fields.password.clone()))
+                                .on_composition_change(on_composition)
+                                .on_key_press(on_key.clone())
+                                .on_change(move |value: &str| {
+                                    auth_fields.update(|fields| fields.password = value.to_owned())
+                                }),
+                        )
+                        .child(checkbox(
+                            || t!("repo.setup.rememberCredentials"),
+                            move || auth_fields.with(|fields| fields.remember),
+                            move |checked| auth_fields.update(|fields| fields.remember = checked),
+                        )),
+                )
+                .child(
+                    ui::dialog_form_actions(
+                        ui::dialog_cancel().w(relative(0.31)).on_press(close_cancel),
+                        ui::dialog_primary()
+                            .child(text(move || {
+                                if auth_fields.with(|fields| fields.remember) {
+                                    t!("common.authPrompt.submit")
+                                } else {
+                                    t!("common.retry")
+                                }
+                            }))
+                            .disabled(move || {
+                                auth_fields.with(|fields| {
+                                    fields.username.trim().is_empty() || fields.password.is_empty()
+                                })
+                            })
+                            .on_press(submit),
+                    )
+                    .mt_3(),
+                ),
+            480.0,
+            false,
+            close_backdrop,
+        ))
 }
