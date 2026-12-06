@@ -2021,6 +2021,7 @@ pub(crate) fn workbench(
     });
     let refresh = move || state.refresh_view(changes);
     let uses_glass = crate::appearance::uses_glass();
+    let uses_liquid = crate::appearance::uses_liquid();
     let uses_native_glass = crate::appearance::uses_native_glass();
     let fitting_width =
         move || nsh_core::element::window().width.0 - (appearance.ui_size().0 - 12.0) * 18.0;
@@ -2057,6 +2058,7 @@ pub(crate) fn workbench(
     };
 
     view()
+        .relative()
         .flex_1()
         .text_size(move || appearance.ui_size())
         .bg(move || {
@@ -2071,6 +2073,7 @@ pub(crate) fn workbench(
             }
         })
         .text_color(move || theme().foreground)
+        .child(when(uses_liquid, crate::ui::liquid_orbs))
         .child(
             view()
                 .h(px(crate::layout::TITLE_BAR_HEIGHT))

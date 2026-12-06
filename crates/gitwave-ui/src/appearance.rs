@@ -32,6 +32,7 @@ pub(crate) enum Style {
     Radix,
     NeutralGlass,
     RadixGlass,
+    LiquidGlass,
 }
 
 impl Style {
@@ -40,7 +41,14 @@ impl Style {
     }
 
     const fn has_glass(self) -> bool {
-        matches!(self, Self::NeutralGlass | Self::RadixGlass)
+        matches!(
+            self,
+            Self::NeutralGlass | Self::RadixGlass | Self::LiquidGlass
+        )
+    }
+
+    const fn is_liquid(self) -> bool {
+        matches!(self, Self::LiquidGlass)
     }
 
     pub(crate) fn from_saved(value: Option<&str>) -> Self {
@@ -248,6 +256,125 @@ fn apply_glass_colors_for(theme: &mut Theme, radix: bool, native_glass: bool) {
     );
 }
 
+fn apply_liquid_glass_colors(theme: &mut Theme) {
+    apply_liquid_glass_colors_for(theme, NATIVE_GLASS);
+}
+
+fn apply_liquid_glass_colors_for(theme: &mut Theme, native_glass: bool) {
+    // Clear chrome over a still field of color. Reading surfaces stay
+    // nearly opaque. The primary fill is darker than the orb blue so
+    // white label text keeps a 4.5:1 contrast.
+    let (popover_light_alpha, popover_dark_alpha) = if native_glass {
+        (0.84, 0.84)
+    } else {
+        (0.95, 0.96)
+    };
+    let primary = glass_pair(tinted(0x0071e3, 1.0), tinted(0x0071e3, 1.0));
+    let on_primary = glass_pair(tinted(0xffffff, 1.0), tinted(0xffffff, 1.0));
+    let lens = glass_pair(tinted(0xb9d4ff, 0.92), tinted(0x8eb6ff, 0.30));
+    theme.set_color("primary", primary);
+    theme.set_color("primary-foreground", on_primary);
+    theme.set_color(
+        "primary-hover",
+        glass_pair(tinted(0x005bb5, 1.0), tinted(0x005bb5, 1.0)),
+    );
+    theme.set_color(
+        "accent-text",
+        glass_pair(tinted(0x0a84ff, 1.0), tinted(0x9ecbff, 1.0)),
+    );
+    theme.set_color("row-selection", lens);
+    theme.set_color("selection", lens);
+    apply_workbench_colors(theme, false);
+    theme.set_color(
+        "workbench-outline",
+        glass_pair(tinted(0x0a84ff, 0.55), tinted(0x9ecbff, 0.70)),
+    );
+    let colors = [
+        (
+            "workbench-glass-canvas",
+            glass_pair(tinted(0xa8c6ff, 1.0), tinted(0x070b16, 1.0)),
+        ),
+        (
+            "workbench-glass-stage",
+            glass_pair(tinted(0xf7faff, 0.86), tinted(0x101722, 0.90)),
+        ),
+        (
+            "workbench-glass-title",
+            glass_pair(tinted(0xffffff, 0.46), tinted(0x121826, 0.72)),
+        ),
+        (
+            "workbench-glass-sidebar",
+            glass_pair(tinted(0xffffff, 0.50), tinted(0x141b2c, 0.74)),
+        ),
+        (
+            "workbench-glass-panel",
+            glass_pair(tinted(0xf4f8ff, 0.94), tinted(0x121826, 0.92)),
+        ),
+        (
+            "workbench-glass-popover",
+            glass_pair(
+                tinted(0xf7faff, popover_light_alpha),
+                tinted(0x161d2e, popover_dark_alpha),
+            ),
+        ),
+        (
+            "workbench-glass-control",
+            glass_pair(tinted(0xdbe7ff, 0.55), tinted(0xffffff, 0.10)),
+        ),
+        (
+            "workbench-glass-control-hover",
+            glass_pair(tinted(0xc5d8ff, 0.78), tinted(0xffffff, 0.22)),
+        ),
+        (
+            "workbench-glass-border",
+            glass_pair(tinted(0xffffff, 0.72), tinted(0xffffff, 0.28)),
+        ),
+        (
+            "workbench-frost-edge",
+            glass_pair(tinted(0xd5e4ff, 0.55), tinted(0x0c1220, 0.72)),
+        ),
+        (
+            "workbench-frost-mid",
+            glass_pair(tinted(0xeef4ff, 0.48), tinted(0x1c2744, 0.55)),
+        ),
+        (
+            "workbench-frost-light",
+            glass_pair(tinted(0xffffff, 0.50), tinted(0xffffff, 0.18)),
+        ),
+        (
+            "workbench-frost-shade",
+            glass_pair(tinted(0x0a84ff, 0.14), tinted(0x5e5ce6, 0.28)),
+        ),
+        (
+            "workbench-frost-rim",
+            glass_pair(tinted(0xffffff, 0.96), tinted(0xffffff, 0.42)),
+        ),
+        (
+            "workbench-liquid-orb-blue",
+            glass_pair(tinted(0x5aa6ff, 0.82), tinted(0x0a84ff, 0.72)),
+        ),
+        (
+            "workbench-liquid-orb-violet",
+            glass_pair(tinted(0xc9a6ff, 0.70), tinted(0x5e5ce6, 0.64)),
+        ),
+        (
+            "workbench-liquid-orb-rose",
+            glass_pair(tinted(0xffb7a8, 0.62), tinted(0xff375f, 0.50)),
+        ),
+        (
+            "workbench-liquid-orb-amber",
+            glass_pair(tinted(0xffe08a, 0.58), tinted(0xff9f0a, 0.42)),
+        ),
+    ];
+    for (name, color) in colors {
+        theme.set_color(name, color);
+    }
+    theme.set_color(
+        "workbench-muted",
+        glass_pair(tinted(0x2c3a52, 1.0), tinted(0xd5deee, 1.0)),
+    );
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Preferences {
     fonts: Signal<[String; Preference::ALL.len()]>,
@@ -317,6 +444,11 @@ pub(crate) fn uses_glass() -> impl Fn() -> bool + Copy + 'static {
     move || prefs.is_some_and(|prefs| prefs.style().has_glass())
 }
 
+pub(crate) fn uses_liquid() -> impl Fn() -> bool + Copy + 'static {
+    let prefs = use_context::<Preferences>();
+    move || prefs.is_some_and(|prefs| prefs.style().is_liquid())
+}
+
 pub(crate) fn uses_native_glass() -> impl Fn() -> bool + Copy + 'static {
     let uses_glass = uses_glass();
     move || NATIVE_GLASS && uses_glass()
@@ -329,7 +461,9 @@ fn theme_with_fonts(style: Style, sans: &str, mono: &str) -> Theme {
     } else {
         NEUTRAL_THEME.clone()
     };
-    if style.has_glass() {
+    if style.is_liquid() {
+        apply_liquid_glass_colors(&mut theme);
+    } else if style.has_glass() {
         apply_glass_colors(&mut theme, radix);
     }
     theme.set_font("font-mono", DEFAULT_MONO_FAMILY);
@@ -379,6 +513,7 @@ mod tests {
             Style::Radix,
             Style::NeutralGlass,
             Style::RadixGlass,
+            Style::LiquidGlass,
         ] {
             let default = theme_with_fonts(style, "", "");
             let system = theme_with_fonts(style, "system-ui", "");
@@ -418,6 +553,7 @@ mod tests {
             (Style::Radix, r#""radix""#),
             (Style::NeutralGlass, r#""neutral_glass""#),
             (Style::RadixGlass, r#""radix_glass""#),
+            (Style::LiquidGlass, r#""liquid_glass""#),
         ] {
             assert_eq!(serde_json::to_string(&style).unwrap(), value);
             assert_eq!(Style::from_saved(Some(value)), style);
@@ -661,6 +797,145 @@ mod tests {
                             "{style:?} dark={dark} {stop}: {contrast:.2}"
                         );
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn liquid_glass_is_its_own_material_and_keeps_text_readable() {
+        let neutral = theme_with_fonts(Style::Neutral, "", "");
+        let liquid = theme_with_fonts(Style::LiquidGlass, "", "");
+        assert!(Style::LiquidGlass.has_glass());
+        assert!(Style::LiquidGlass.is_liquid());
+        assert!(!Style::LiquidGlass.is_radix());
+        assert_eq!(liquid.radius, neutral.radius);
+        assert_eq!(liquid.background, neutral.background);
+        assert_eq!(liquid.foreground, neutral.foreground);
+        assert_eq!(liquid.card, neutral.card);
+        assert_ne!(liquid.primary, neutral.primary);
+        assert_eq!(liquid.color("workbench-primary"), Some(liquid.primary));
+
+        for style in [
+            Style::Neutral,
+            Style::Radix,
+            Style::NeutralGlass,
+            Style::RadixGlass,
+        ] {
+            let theme = theme_with_fonts(style, "", "");
+            for name in [
+                "workbench-liquid-orb-blue",
+                "workbench-liquid-orb-violet",
+                "workbench-liquid-orb-rose",
+                "workbench-liquid-orb-amber",
+            ] {
+                assert_eq!(theme.color(name), None, "{style:?} {name}");
+                assert!(liquid.color(name).is_some(), "{name}");
+            }
+        }
+
+        let max_channel_delta = |a: Rgba, b: Rgba| -> f32 {
+            (a.r - b.r)
+                .abs()
+                .max((a.g - b.g).abs())
+                .max((a.b - b.b).abs())
+                * 255.0
+        };
+        let stacked_alpha = |base_alpha: f32, overlay_alpha: f32| -> f32 {
+            overlay_alpha + base_alpha * (1.0 - overlay_alpha)
+        };
+
+        let sidebar = liquid.color("workbench-glass-sidebar").unwrap();
+        let title = liquid.color("workbench-glass-title").unwrap();
+        let stage = liquid.color("workbench-glass-stage").unwrap();
+        let panel = liquid.color("workbench-glass-panel").unwrap();
+        let frost_light = liquid.color("workbench-frost-light").unwrap();
+        let control = liquid.color("workbench-glass-control").unwrap();
+        let hover = liquid.color("workbench-glass-control-hover").unwrap();
+        for (name, color) in [
+            ("workbench-glass-sidebar", sidebar),
+            ("workbench-glass-title", title),
+        ] {
+            assert!(color.light.a < 0.90, "light {name}");
+            assert!(color.dark.a < 0.90, "dark {name}");
+            assert!(stacked_alpha(color.light.a, frost_light.light.a) < 0.90);
+            assert!(stacked_alpha(color.dark.a, frost_light.dark.a) < 0.90);
+        }
+        assert!(stage.light.a >= 0.84 && stage.light.a < 0.92);
+        assert!(stage.dark.a >= 0.88 && stage.dark.a < 0.94);
+        assert!(
+            panel.light.a >= 0.92,
+            "the history card stays nearly opaque"
+        );
+        assert!(panel.dark.a >= 0.92, "the history card stays nearly opaque");
+
+        let mut native = neutral.clone();
+        super::apply_liquid_glass_colors_for(&mut native, true);
+        let native_popover = native.color("workbench-glass-popover").unwrap();
+        assert!(native_popover.light.a < 0.90);
+        assert!(native_popover.dark.a < 0.90);
+        let mut fallback = neutral.clone();
+        super::apply_liquid_glass_colors_for(&mut fallback, false);
+        let fallback_popover = fallback.color("workbench-glass-popover").unwrap();
+        assert!(fallback_popover.light.a >= 0.94);
+        assert!(fallback_popover.dark.a >= 0.94);
+
+        let canvas = liquid.color("workbench-glass-canvas").unwrap();
+        let blended_light = Rgba::from(canvas.light).blend(Rgba::from(sidebar.light));
+        assert!(
+            max_channel_delta(blended_light, Rgba::from(neutral.sidebar.light)) >= 16.0,
+            "liquid light sidebar too close to plain sidebar"
+        );
+        let card_light = Rgba::from(neutral.card.light);
+        let card_dark = Rgba::from(neutral.card.dark);
+        let control_on_white = card_light.blend(Rgba::from(control.light));
+        let hover_on_white = card_light.blend(Rgba::from(hover.light));
+        assert!(max_channel_delta(hover_on_white, card_light) >= 24.0);
+        assert!(max_channel_delta(hover_on_white, control_on_white) >= 14.0);
+        let control_on_dark = card_dark.blend(Rgba::from(control.dark));
+        let hover_on_dark = card_dark.blend(Rgba::from(hover.dark));
+        assert!(max_channel_delta(hover_on_dark, control_on_dark) >= 14.0);
+
+        let worst_dark_bg = rgb(0xffffff).blend(Rgba::from(sidebar.dark));
+        let fg_contrast = liquid.foreground.dark.contrast_ratio(worst_dark_bg.into());
+        assert!(
+            fg_contrast >= 7.0,
+            "dark sidebar contrast: {fg_contrast:.2}"
+        );
+
+        let primary_contrast = liquid
+            .primary_foreground
+            .light
+            .contrast_ratio(liquid.primary.light);
+        assert!(
+            primary_contrast >= 4.5,
+            "primary label contrast: {primary_contrast:.2}"
+        );
+
+        for dark in [false, true] {
+            let color = |name: &str| {
+                let color = liquid.color(name).unwrap();
+                if dark { color.dark } else { color.light }
+            };
+            let muted = color("workbench-muted");
+            let light = Rgba::from(color("workbench-frost-light"));
+            let shade = Rgba::from(color("workbench-frost-shade"));
+            for (backing, stop) in [
+                ("workbench-glass-canvas", "workbench-glass-title"),
+                ("workbench-glass-canvas", "workbench-glass-sidebar"),
+                ("workbench-glass-canvas", "workbench-frost-mid"),
+                ("workbench-glass-canvas", "workbench-frost-edge"),
+                ("workbench-glass-stage", "workbench-glass-panel"),
+            ] {
+                let surface = Rgba::from(color(backing)).blend(color(stop).into());
+                for background in [
+                    surface,
+                    surface.blend(light),
+                    surface.blend(shade),
+                    surface.blend(light).blend(shade),
+                ] {
+                    let contrast = muted.contrast_ratio(background.into());
+                    assert!(contrast >= 4.5, "liquid dark={dark} {stop}: {contrast:.2}");
                 }
             }
         }

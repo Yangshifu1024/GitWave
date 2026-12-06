@@ -691,6 +691,7 @@ impl Settings {
                         (Style::Radix, "settings.appearance.styleRadix"),
                         (Style::NeutralGlass, "settings.appearance.styleNeutralGlass"),
                         (Style::RadixGlass, "settings.appearance.styleRadixGlass"),
+                        (Style::LiquidGlass, "settings.appearance.styleLiquidGlass"),
                     ],
                     |label| t!(label),
                     move |style| self.preferences.style() == style,
