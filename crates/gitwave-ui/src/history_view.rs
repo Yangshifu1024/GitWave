@@ -249,6 +249,9 @@ pub(crate) const HISTORY_ROW_HEIGHT: f32 = 29.0;
 const MID_ROW: f32 = HISTORY_ROW_HEIGHT / 2.0;
 const NODE_RADIUS: f32 = 3.3;
 const MIN_GRAPH_WIDTH: f32 = 72.0;
+pub(crate) const ROW_ACCENT_BORDER_WIDTH: f32 = 3.0;
+const COLUMN_GAP: f32 = 8.0;
+const TABLE_TRAILING_PADDING: f32 = 8.0;
 
 #[derive(Clone, Copy, PartialEq)]
 struct ColumnWidths {
@@ -292,12 +295,18 @@ impl ColumnWidths {
     }
 
     fn reserved(self) -> f32 {
-        [self.commit, self.refs, self.author, self.time]
+        // `commit` is always > 0 and sits beside `subject`, so `k` visible fixed columns yield `k` gaps.
+        let fixed_and_gaps: f32 = [self.commit, self.refs, self.author, self.time]
             .into_iter()
             .filter(|width| *width > 0.0)
-            .map(|width| width + 8.0)
-            .sum()
+            .map(|width| width + COLUMN_GAP)
+            .sum();
+        ROW_ACCENT_BORDER_WIDTH + fixed_and_gaps + TABLE_TRAILING_PADDING
     }
+}
+
+fn table_min_width(viewport: f32, graph_width: f32) -> f32 {
+    graph_width + ColumnWidths::for_viewport(viewport).reserved()
 }
 
 fn fixed_cell(width: impl Fn() -> f32 + Copy + 'static, content: impl IntoElement) -> View {
@@ -324,8 +333,8 @@ fn table_columns(
         .flex_1()
         .min_w(px(0.0))
         .items_center()
-        .gap_2()
-        .pr_2()
+        .gap(px(COLUMN_GAP))
+        .pr(px(TABLE_TRAILING_PADDING))
         .child(fixed_cell(move || widths.get().commit, commit))
         .child(
             view()
@@ -351,50 +360,58 @@ pub(crate) fn commit_table(
     }
 
     view().flex_1().min_w(px(0.0)).min_h(px(0.0)).p_2().child(
-        scroll()
-            .horizontal()
+        // Keep the card border on an outer wrapper so `scroll().horizontal()`
+        // stays borderless; otherwise its border width inflates `scroll_extent`.
+        view()
             .flex_1()
             .min_w(px(0.0))
             .min_h(px(0.0))
+            .overflow_hidden()
             .app_class("rounded-md border border-workbench-divider bg-workbench-panel")
-            .on_layout(move |bounds: &Bounds<Points>| viewport.set(bounds.size.width.0))
             .child(
-                view()
-                    .h_full()
-                    .min_h(px(0.0))
+                scroll()
+                    .horizontal()
+                    .flex_1()
                     .min_w(px(0.0))
-                    .w(move || {
-                        let visible = viewport.get();
-                        // Grow past the viewport only when the graph plus fixed
-                        // columns genuinely need it. The previous +128 subject
-                        // floor kept a horizontal scrollbar even when rows fit.
-                        let needed =
-                            graph_width.get() + ColumnWidths::for_viewport(visible).reserved();
-                        px(visible.max(needed))
-                    })
+                    .min_h(px(0.0))
+                    .on_layout(move |bounds: &Bounds<Points>| viewport.set(bounds.size.width.0))
                     .child(
+                        // Match the borderless scroll viewport via Taffy `w_full()`
+                        // rather than feeding `on_layout` width back into `.w(...)`,
+                        // avoiding subpixel rounding overflow while still expanding
+                        // past the viewport when `table_min_width` exceeds it.
                         view()
-                            .h(px(32.0))
                             .flex_none()
-                            .flex_row()
-                            .items_center()
-                            .border_l(px(3.0))
-                            .border_l_color(AdaptiveColor::TRANSPARENT)
-                            .app_class("border-b border-workbench-divider bg-workbench-panel")
-                            .child(fixed_cell(
-                                move || graph_width.get(),
-                                label("app.historyColumns.graph").pl(px(10.0)),
-                            ))
-                            .child(table_columns(
-                                viewport,
-                                label("app.historyColumns.commit"),
-                                label("app.historyColumns.message"),
-                                label("app.historyColumns.refs"),
-                                label("app.historyColumns.author"),
-                                label("app.historyColumns.time"),
-                            )),
-                    )
-                    .child(list),
+                            .w_full()
+                            .h_full()
+                            .min_h(px(0.0))
+                            .min_w(move || px(table_min_width(viewport.get(), graph_width.get())))
+                            .child(
+                                view()
+                                    .h(px(32.0))
+                                    .flex_none()
+                                    .flex_row()
+                                    .items_center()
+                                    .border_l(px(ROW_ACCENT_BORDER_WIDTH))
+                                    .border_l_color(AdaptiveColor::TRANSPARENT)
+                                    .app_class(
+                                        "border-b border-workbench-divider bg-workbench-panel",
+                                    )
+                                    .child(fixed_cell(
+                                        move || graph_width.get(),
+                                        label("app.historyColumns.graph").pl(px(10.0)),
+                                    ))
+                                    .child(table_columns(
+                                        viewport,
+                                        label("app.historyColumns.commit"),
+                                        label("app.historyColumns.message"),
+                                        label("app.historyColumns.refs"),
+                                        label("app.historyColumns.author"),
+                                        label("app.historyColumns.time"),
+                                    )),
+                            )
+                            .child(list),
+                    ),
             ),
     )
 }
@@ -687,5 +704,213 @@ mod tests {
         assert_eq!(items[0].children[0].id.as_ref(), "pkg/d-00/");
         assert_eq!(items[0].children[0].children.len(), 40);
         assert_eq!(first_file(&items).as_deref(), Some("pkg/d-00/f-00.rs"));
+    }
+
+    #[test]
+    fn table_min_width_accounts_for_row_border_gaps_and_trailing_padding() {
+        assert_eq!(table_min_width(900.0, MIN_GRAPH_WIDTH), 599.0);
+        assert_eq!(table_min_width(875.0, MIN_GRAPH_WIDTH), 599.0);
+        assert_eq!(table_min_width(874.9, MIN_GRAPH_WIDTH), 472.0);
+        assert_eq!(table_min_width(700.0, MIN_GRAPH_WIDTH), 472.0);
+        assert_eq!(table_min_width(675.0, MIN_GRAPH_WIDTH), 472.0);
+        assert_eq!(table_min_width(674.9, MIN_GRAPH_WIDTH), 339.0);
+        assert_eq!(table_min_width(500.0, MIN_GRAPH_WIDTH), 339.0);
+        assert_eq!(table_min_width(485.0, MIN_GRAPH_WIDTH), 339.0);
+        assert_eq!(table_min_width(484.9, MIN_GRAPH_WIDTH), 161.0);
+        assert_eq!(table_min_width(400.0, MIN_GRAPH_WIDTH), 161.0);
+    }
+
+    #[test]
+    fn horizontal_scroll_table_fits_viewport_without_overflow_and_expands_for_wide_graph() {
+        use nsh_core::{
+            ApproxTextEngine, Core, MountItem, Op, Points, Prop, ROOT_ID, Size, Style, StylePatch,
+            StyleValue, Tag,
+        };
+
+        struct LayoutMetrics {
+            scroll_w: f32,
+            content_w: f32,
+            table_w: f32,
+            scroll_h: f32,
+            content_h: f32,
+            table_h: f32,
+        }
+
+        fn style_op(id: u32, props: &[(&str, StyleValue<'_>)]) -> Op {
+            let mut style = Box::<Style>::default();
+            let mut patch = StylePatch::default();
+            for &(key, value) in props {
+                patch.set(&mut style, key, value).unwrap();
+            }
+            Op::SetStyle { id, style, patch }
+        }
+
+        fn layout_metrics(viewport_width: f32, graph_width: f32) -> LayoutMetrics {
+            let mut core = Core::new(
+                ApproxTextEngine,
+                Size {
+                    width: Points(viewport_width),
+                    height: Points(600.0),
+                },
+            );
+            let inner_viewport = (viewport_width - 2.0).max(0.0);
+            let min_width = table_min_width(inner_viewport, graph_width);
+            let ops = [
+                Op::Create {
+                    id: 2,
+                    tag: Tag::View,
+                },
+                style_op(
+                    2,
+                    &[
+                        ("flexGrow", StyleValue::Number(1.0)),
+                        ("flexShrink", StyleValue::Number(1.0)),
+                        ("minWidth", StyleValue::Number(0.0)),
+                        ("minHeight", StyleValue::Number(0.0)),
+                        ("borderWidth", StyleValue::Number(1.0)),
+                        ("overflow", StyleValue::Str("hidden")),
+                    ],
+                ),
+                Op::Insert {
+                    parent: ROOT_ID,
+                    child: 2,
+                    before: None,
+                },
+                Op::Create {
+                    id: 4,
+                    tag: Tag::Scroll,
+                },
+                Op::SetProp {
+                    id: 4,
+                    prop: Prop::Horizontal(true),
+                },
+                style_op(
+                    4,
+                    &[
+                        ("flexGrow", StyleValue::Number(1.0)),
+                        ("flexShrink", StyleValue::Number(1.0)),
+                        ("minWidth", StyleValue::Number(0.0)),
+                        ("minHeight", StyleValue::Number(0.0)),
+                    ],
+                ),
+                Op::Insert {
+                    parent: 2,
+                    child: 4,
+                    before: None,
+                },
+                Op::Create {
+                    id: 6,
+                    tag: Tag::View,
+                },
+                style_op(
+                    6,
+                    &[
+                        ("flexGrow", StyleValue::Number(0.0)),
+                        ("flexShrink", StyleValue::Number(0.0)),
+                        ("width", StyleValue::Str("100%")),
+                        ("height", StyleValue::Str("100%")),
+                        ("minHeight", StyleValue::Number(0.0)),
+                        ("minWidth", StyleValue::Number(min_width)),
+                    ],
+                ),
+                Op::Insert {
+                    parent: 4,
+                    child: 6,
+                    before: None,
+                },
+                Op::Create {
+                    id: 8,
+                    tag: Tag::View,
+                },
+                style_op(
+                    8,
+                    &[
+                        ("flexShrink", StyleValue::Number(0.0)),
+                        ("height", StyleValue::Number(32.0)),
+                    ],
+                ),
+                Op::Insert {
+                    parent: 6,
+                    child: 8,
+                    before: None,
+                },
+                Op::Create {
+                    id: 10,
+                    tag: Tag::View,
+                },
+                style_op(
+                    10,
+                    &[
+                        ("flexGrow", StyleValue::Number(1.0)),
+                        ("flexShrink", StyleValue::Number(1.0)),
+                        ("minHeight", StyleValue::Number(0.0)),
+                        ("overflow", StyleValue::Str("hidden")),
+                    ],
+                ),
+                Op::Insert {
+                    parent: 6,
+                    child: 10,
+                    before: None,
+                },
+            ];
+            for op in ops {
+                core.apply(op).unwrap();
+            }
+            let batch = core.commit().unwrap();
+            let scroll_frame = batch
+                .items
+                .iter()
+                .find_map(|item| match item {
+                    MountItem::Frame { id: 4, frame } => Some(frame.size),
+                    _ => None,
+                })
+                .unwrap();
+            let scroll_content = batch
+                .items
+                .iter()
+                .find_map(|item| match item {
+                    MountItem::ScrollContent { id: 4, size } => Some(*size),
+                    _ => None,
+                })
+                .unwrap();
+            let table_frame = batch
+                .items
+                .iter()
+                .find_map(|item| match item {
+                    MountItem::Frame { id: 6, frame } => Some(frame.size),
+                    _ => None,
+                })
+                .unwrap();
+            LayoutMetrics {
+                scroll_w: scroll_frame.width.0,
+                content_w: scroll_content.width.0,
+                table_w: table_frame.width.0,
+                scroll_h: scroll_frame.height.0,
+                content_h: scroll_content.height.0,
+                table_h: table_frame.height.0,
+            }
+        }
+
+        for viewport_w in [1024.0_f32, 1023.4_f32] {
+            let m = layout_metrics(viewport_w, MIN_GRAPH_WIDTH);
+            assert!(
+                m.content_w <= m.scroll_w,
+                "expected no horizontal overflow at viewport {viewport_w}: scroll={}, content={}",
+                m.scroll_w,
+                m.content_w
+            );
+            assert_eq!(m.content_w, m.scroll_w);
+            assert_eq!(m.table_w, m.scroll_w);
+            assert!(m.content_h <= m.scroll_h);
+            assert_eq!(m.table_h, m.scroll_h);
+        }
+
+        let m = layout_metrics(1024.0, 700.0);
+        let expected_wide = table_min_width(1022.0, 700.0);
+        assert_eq!(expected_wide, 1227.0);
+        assert!(m.content_w > m.scroll_w);
+        assert_eq!(m.content_w, expected_wide);
+        assert_eq!(m.table_w, expected_wide);
+        assert!(m.content_h <= m.scroll_h);
     }
 }

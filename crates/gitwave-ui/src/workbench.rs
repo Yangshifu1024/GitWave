@@ -3151,7 +3151,7 @@ fn history(
                      selected:outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-workbench-outline \
                      focus-visible:outline-offset-[-3px]",
                 )
-                .border_l(px(3.0))
+                .border_l(px(history_view::ROW_ACCENT_BORDER_WIDTH))
                 .border_color(move || {
                     let selected = state.selected_commit.get();
                     let current = current_head_sha.get();
@@ -3277,7 +3277,8 @@ fn history(
             state.select_commit(sha);
         }
     })
-    .flex_1();
+    .flex_1()
+    .min_h(px(0.0));
 
     let uses_glass = crate::appearance::uses_glass();
     view()
