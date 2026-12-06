@@ -464,10 +464,46 @@ int git_attr_cache_flush(git_repository *repo)
 	return 0;
 }
 
+static int attr_cache_copy_macro_strings(git_attr_cache *cache, git_attr_rule *macro)
+{
+	unsigned int i;
+	git_attr_assignment *assign;
+
+	if (macro->match.pattern &&
+	    !git_pool__ptr_in_pool(&cache->pool, macro->match.pattern)) {
+		macro->match.pattern = git_pool_strdup(&cache->pool, macro->match.pattern);
+		GIT_ERROR_CHECK_ALLOC(macro->match.pattern);
+	}
+
+	if (macro->match.containing_dir &&
+	    !git_pool__ptr_in_pool(&cache->pool, macro->match.containing_dir)) {
+		macro->match.containing_dir =
+			git_pool_strdup(&cache->pool, macro->match.containing_dir);
+		GIT_ERROR_CHECK_ALLOC(macro->match.containing_dir);
+	}
+
+	git_vector_foreach(&macro->assigns, i, assign) {
+		if (assign->name &&
+		    !git_pool__ptr_in_pool(&cache->pool, assign->name)) {
+			assign->name = git_pool_strdup(&cache->pool, assign->name);
+			GIT_ERROR_CHECK_ALLOC(assign->name);
+		}
+
+		if (git_attr_value(assign->value) == GIT_ATTR_VALUE_STRING &&
+		    !git_pool__ptr_in_pool(&cache->pool, (void *)assign->value)) {
+			assign->value = git_pool_strdup(&cache->pool, assign->value);
+			GIT_ERROR_CHECK_ALLOC(assign->value);
+		}
+	}
+
+	return 0;
+}
+
 int git_attr_cache__insert_macro(git_repository *repo, git_attr_rule *macro)
 {
 	git_attr_cache *cache = git_repository_attr_cache(repo);
-	git_attr_rule *preexisting;
+	git_attr_rule *preexisting = NULL;
+	bool has_preexisting = false;
 	bool locked = false;
 	int error = 0;
 
@@ -484,15 +520,29 @@ int git_attr_cache__insert_macro(git_repository *repo, git_attr_rule *macro)
 		goto out;
 	}
 
+	if (!cache)
+		return -1;
+
 	if ((error = attr_cache_lock(cache)) < 0)
 		goto out;
 	locked = true;
 
-	if (git_attr_cache_macromap_get(&preexisting, &cache->macros, macro->match.pattern) == 0)
-		git_attr_rule__free(preexisting);
+	/*
+	 * Macros outlive the git_attr_file they were parsed from because they
+	 * remain in cache->macros after that file is evicted or reloaded.
+	 * Ensure all strings referenced by the macro live in cache->pool.
+	 */
+	if ((error = attr_cache_copy_macro_strings(cache, macro)) < 0)
+		goto out;
+
+	has_preexisting = git_attr_cache_macromap_get(
+		&preexisting, &cache->macros, macro->match.pattern) == 0;
 
 	if ((error = git_attr_cache_macromap_put(&cache->macros, macro->match.pattern, macro)) < 0)
 		goto out;
+
+	if (has_preexisting)
+		git_attr_rule__free(preexisting);
 
 out:
 	if (locked)
