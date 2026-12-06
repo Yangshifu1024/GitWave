@@ -14,6 +14,7 @@ GitWave is a desktop Git client built with Rust and NSH, with optional AI assist
 - **History and changes** — search commits, read diffs and blame, stage individual hunks or lines, and resolve merge conflicts.
 - **Git operations** — manage branches, tags, stashes, worktrees, and submodules. Fetch, pull, push, and rebase from the workbench.
 - **AI assistance** — draft commit messages and PR descriptions, explain changes, and preview the text before sending it to your configured provider.
+- **Appearance** — NSH Neutral, Radix, and frosted glass, plus Liquid Glass: clear chrome over a still field of color. On macOS the window blurs the desktop behind it; on Windows and Linux the same material is painted on an opaque canvas.
 
 ## Development
 

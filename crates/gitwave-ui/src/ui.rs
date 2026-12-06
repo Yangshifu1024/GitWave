@@ -41,6 +41,42 @@ pub(crate) fn glass_class(
     move || Some(if uses_glass() { glass } else { plain }.into())
 }
 
+pub(crate) fn liquid_orbs() -> View {
+    view()
+        .absolute()
+        .inset_0()
+        .overflow_hidden()
+        .pointer_events(nsh_core::PointerEvents::None)
+        .child(
+            frost_layer("bg-radial from-workbench-liquid-orb-blue to-transparent to-68%")
+                .left(px(-80.0))
+                .top(px(-60.0))
+                .w(px(720.0))
+                .h(px(560.0)),
+        )
+        .child(
+            frost_layer("bg-radial from-workbench-liquid-orb-violet to-transparent to-70%")
+                .right(px(-40.0))
+                .top(px(-120.0))
+                .w(px(640.0))
+                .h(px(420.0)),
+        )
+        .child(
+            frost_layer("bg-radial from-workbench-liquid-orb-rose to-transparent to-72%")
+                .left(px(-20.0))
+                .bottom(px(-40.0))
+                .w(px(680.0))
+                .h(px(520.0)),
+        )
+        .child(
+            frost_layer("bg-radial from-workbench-liquid-orb-amber to-transparent to-70%")
+                .right(px(40.0))
+                .bottom(px(20.0))
+                .w(px(520.0))
+                .h(px(420.0)),
+        )
+}
+
 pub(crate) fn frost_layer(class: &'static str) -> View {
     view()
         .absolute()
