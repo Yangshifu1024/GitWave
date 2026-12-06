@@ -3610,7 +3610,9 @@ mod tests {
         let server = Repository::init_bare(server_dir.path()).unwrap();
         let (local_path, local) = build_linear_repo(1);
         let head = head_oid(&local);
-        let file_url = format!("file://{}", server_dir.path().display());
+        let file_url = reqwest::Url::from_file_path(server_dir.path())
+            .unwrap()
+            .to_string();
         local.remote("origin", &file_url).unwrap();
         local
             .tag_lightweight("file-tag", &local.find_object(head, None).unwrap(), false)
