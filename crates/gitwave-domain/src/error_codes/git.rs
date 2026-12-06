@@ -49,6 +49,11 @@ pub const SYNC_CANCELLED: &str = "git.sync_cancelled";
 pub const DELETE_REMOTE_BRANCH_FAILED: &str = "git.delete_remote_branch_failed";
 pub const DELETE_REMOTE_CHANGED: &str = "git.delete_remote_changed";
 
+/// 删除远程标签失败。
+pub const DELETE_REMOTE_TAG_FAILED: &str = "git.delete_remote_tag_failed";
+/// 远程标签已删除，但删除本地标签失败。
+pub const DELETE_LOCAL_TAG_AFTER_REMOTE_FAILED: &str = "git.delete_local_tag_after_remote_failed";
+
 /// 远程没有配置 URL。
 pub const REMOTE_NO_URL: &str = "git.remote_no_url";
 

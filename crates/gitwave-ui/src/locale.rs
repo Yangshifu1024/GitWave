@@ -129,7 +129,8 @@ pub(crate) fn error_message(error: &AppError) -> String {
 mod tests {
     use super::*;
     use gitwave_core::domain::error_codes::git::{
-        DELETE_REMOTE_CHANGED, FETCH_AUTH_FAILED, FETCH_FAILED,
+        DELETE_LOCAL_TAG_AFTER_REMOTE_FAILED, DELETE_REMOTE_CHANGED, DELETE_REMOTE_TAG_FAILED,
+        FETCH_AUTH_FAILED, FETCH_FAILED,
     };
     use nsh_core::i18n::Translations;
 
@@ -195,6 +196,37 @@ mod tests {
         assert_eq!(
             error_message_in_locale(&unknown, "zh-CN"),
             "protocol error: raw fallback"
+        );
+
+        let remote_tag_err = AppError::network_with(
+            DELETE_REMOTE_TAG_FAILED,
+            "protected tag",
+            &[("error", "protected tag".to_owned())],
+        );
+        assert_eq!(
+            error_message_in_locale(&remote_tag_err, "en"),
+            "Could not delete the remote tag: protected tag"
+        );
+        assert_eq!(
+            error_message_in_locale(&remote_tag_err, "zh-CN"),
+            "删除远程标签失败：protected tag"
+        );
+
+        let local_after_remote_err = AppError::protocol_with(
+            DELETE_LOCAL_TAG_AFTER_REMOTE_FAILED,
+            "permission denied",
+            &[
+                ("remote", "origin".to_owned()),
+                ("error", "permission denied".to_owned()),
+            ],
+        );
+        assert_eq!(
+            error_message_in_locale(&local_after_remote_err, "en"),
+            "Deleted remote tag on origin, but deleting the local tag failed: permission denied"
+        );
+        assert_eq!(
+            error_message_in_locale(&local_after_remote_err, "zh-CN"),
+            "已删除 origin 上的远程标签，但删除本地标签失败：permission denied"
         );
     }
 }

@@ -76,8 +76,19 @@
       },
       "deleteDialog": {
         "title": "Delete Tag",
-        "description": "Delete tag \"{{name}}\" from your repository. The commit stays — only the tag reference is removed.",
-        "deleted": "Deleted tag {{name}}"
+        "descriptionLocalOnly": "Delete local tag \"{{name}}\" from this repository. The commit stays — only the local tag reference is removed.",
+        "description": "Deletes local tag \"{{name}}\" only by default (the commit stays). If a remote still has this tag, the next Fetch may download it again.",
+        "alsoDeleteRemote": "Also delete from remote",
+        "alsoDeleteRemoteSingle": "Also delete from remote ({{remote}})",
+        "remoteWarning": "This will permanently remove the tag from remote \"{{remote}}\" and cannot be undone.",
+        "deleteLocal": "Delete Local Tag",
+        "deleteLocalAndRemote": "Delete Local & Remote",
+        "deleting": "Deleting tag {{name}}…",
+        "deletingRemote": "Deleting tag {{name}} on {{remote}}…",
+        "deletedLocal": "Deleted local tag {{name}}",
+        "deletedLocalAndRemote": "Deleted tag {{name}} locally and on {{remote}}",
+        "deletedLocalRemoteAbsent": "Deleted local tag {{name}} (not found on {{remote}})",
+        "reloadFailed": "{{message}}. Could not reload tags: {{error}}"
       }
     },
     "blame": {

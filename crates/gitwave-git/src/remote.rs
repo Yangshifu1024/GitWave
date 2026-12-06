@@ -6,6 +6,12 @@ mod push_target;
 pub use push_target::file_push_path;
 pub use push_target::{PushDestination, prepare_branch_push_destination};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteDeleteOutcome {
+    Deleted,
+    AlreadyAbsent,
+}
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::{collections::HashSet, fs, io, path::Path};
@@ -1089,29 +1095,35 @@ pub fn validate_delete_push_url(push_url: &str) -> Result<()> {
     Ok(())
 }
 
-/// Delete exactly the advertised branch. The server checks the old OID
-/// again when it applies the push. HTTP needs a separate transport because
-/// libgit2 follows same-host redirects even in `None` mode.
-pub fn delete_advertised_remote_branch(
+struct PushDeleteTarget<'a> {
+    remote_name: &'a str,
+    push_url: &'a str,
+    anonymous_url: &'a str,
+    reference: &'a str,
+    expected: Option<Oid>,
+    error_code: &'static str,
+    verify_effective_url: bool,
+    absent_when_empty_updates: bool,
+    unacknowledged_detail: &'static str,
+}
+
+fn delete_remote_ref_via_push(
     repo: &Repository,
-    remote_name: &str,
-    push_url: &str,
-    reference: &str,
-    expected: Oid,
+    target: PushDeleteTarget<'_>,
     cancel: Option<CancelFlag>,
     auth: Option<&InlineAuth>,
-) -> Result<()> {
-    if http_credential_origin(push_url).is_some() {
-        return http_delete::delete(
-            repo,
-            remote_name,
-            push_url,
-            reference,
-            expected,
-            cancel,
-            auth,
-        );
-    }
+) -> Result<RemoteDeleteOutcome> {
+    let PushDeleteTarget {
+        remote_name,
+        push_url,
+        anonymous_url,
+        reference,
+        expected,
+        error_code,
+        verify_effective_url,
+        absent_when_empty_updates,
+        unacknowledged_detail,
+    } = target;
     let changed = || {
         AppError::version_conflict_with(
             codes::git::DELETE_REMOTE_CHANGED,
@@ -1119,10 +1131,10 @@ pub fn delete_advertised_remote_branch(
             &[("remote", remote_name.to_owned())],
         )
     };
-    // Hide the configured fetch refspec from libgit2. The caller will prune
-    // the tracking ref using its own checked transaction.
-    let mut remote = repo.remote_anonymous(push_url).map_err(map_git_err)?;
-    if effective_push_url(&remote, remote_name)? != push_url {
+    // Hide the configured fetch refspec from libgit2. The caller handles any
+    // local tracking ref cleanup separately.
+    let mut remote = repo.remote_anonymous(anonymous_url).map_err(map_git_err)?;
+    if verify_effective_url && effective_push_url(&remote, remote_name)? != push_url {
         return Err(changed());
     }
     restrict_auth_origin(auth, None, codes::git::PUSH_AUTH_FAILED)?;
@@ -1148,18 +1160,28 @@ pub fn delete_advertised_remote_branch(
         {
             return Err(git2::Error::from_str("cancelled"));
         }
+        if updates.is_empty() && absent_when_empty_updates {
+            already_absent.set(true);
+            return Err(git2::Error::from_str("remote reference already absent"));
+        }
         let [update] = updates else {
-            stale.set(true);
+            if expected.is_some() {
+                stale.set(true);
+            }
             return Err(git2::Error::from_str("unexpected remote deletion"));
         };
         if update.dst_refname()? == reference && update.dst().is_zero() && update.src().is_zero() {
             already_absent.set(true);
-            return Err(git2::Error::from_str("remote branch already absent"));
+            return Err(git2::Error::from_str("remote reference already absent"));
         }
-        if update.dst_refname()? != reference || update.src() != expected || !update.dst().is_zero()
+        if update.dst_refname()? != reference
+            || !update.dst().is_zero()
+            || expected.is_some_and(|oid| update.src() != oid)
         {
-            stale.set(true);
-            return Err(git2::Error::from_str("the remote branch changed"));
+            if expected.is_some() {
+                stale.set(true);
+            }
+            return Err(git2::Error::from_str("unexpected remote reference update"));
         }
         negotiated.set(true);
         Ok(())
@@ -1173,7 +1195,7 @@ pub fn delete_advertised_remote_branch(
         if let Some(status) = status {
             rejected.replace(Some(status.to_owned()));
             return Err(git2::Error::from_str(
-                "the server rejected the branch deletion",
+                "the server rejected the reference deletion",
             ));
         }
         if accepted.replace(true) {
@@ -1206,30 +1228,148 @@ pub fn delete_advertised_remote_branch(
                 changed()
             } else {
                 let detail = rejected.borrow().clone().unwrap_or_else(|| e.to_string());
-                AppError::network_with(
-                    codes::git::DELETE_REMOTE_BRANCH_FAILED,
-                    format!("delete remote branch failed: {detail}"),
-                    &[("error", detail)],
-                )
+                AppError::network_with(error_code, detail.clone(), &[("error", detail)])
             }
         },
     );
     // After negotiation a lost response may hide a completed deletion.
-    // Keep the transport error and leave the local tracking ref intact.
+    // Keep the transport error so callers do not drop local state prematurely.
     if negotiated.get() {
         result?;
     } else {
         cancelled_if_flagged(cancel.as_deref(), result)?;
     }
-    if accepted.get() || already_absent.get() {
-        return Ok(());
+    if already_absent.get() {
+        return Ok(RemoteDeleteOutcome::AlreadyAbsent);
     }
-    let detail = "the server did not acknowledge the branch deletion";
+    if accepted.get() {
+        return Ok(RemoteDeleteOutcome::Deleted);
+    }
     Err(AppError::network_with(
-        codes::git::DELETE_REMOTE_BRANCH_FAILED,
-        detail,
-        &[("error", detail.to_owned())],
+        error_code,
+        unacknowledged_detail,
+        &[("error", unacknowledged_detail.to_owned())],
     ))
+}
+
+/// Delete exactly the advertised branch. The server checks the old OID
+/// again when it applies the push. HTTP needs a separate transport because
+/// libgit2 follows same-host redirects even in `None` mode.
+pub fn delete_advertised_remote_branch(
+    repo: &Repository,
+    remote_name: &str,
+    push_url: &str,
+    reference: &str,
+    expected: Oid,
+    cancel: Option<CancelFlag>,
+    auth: Option<&InlineAuth>,
+) -> Result<()> {
+    if http_credential_origin(push_url).is_some() {
+        return http_delete::delete(
+            repo,
+            http_delete::DeleteTarget {
+                remote: remote_name,
+                push_url,
+                reference,
+                expected: Some(expected),
+                error_code: codes::git::DELETE_REMOTE_BRANCH_FAILED,
+            },
+            cancel,
+            auth,
+        )
+        .map(|_| ());
+    }
+    delete_remote_ref_via_push(
+        repo,
+        PushDeleteTarget {
+            remote_name,
+            push_url,
+            anonymous_url: push_url,
+            reference,
+            expected: Some(expected),
+            error_code: codes::git::DELETE_REMOTE_BRANCH_FAILED,
+            verify_effective_url: true,
+            absent_when_empty_updates: false,
+            unacknowledged_detail: "the server did not acknowledge the branch deletion",
+        },
+        cancel,
+        auth,
+    )
+    .map(|_| ())
+}
+
+/// Delete `tag_name` (`refs/tags/<tag_name>`) on `remote_name`.
+/// Treats an absent remote tag as idempotent (`RemoteDeleteOutcome::AlreadyAbsent`).
+pub fn delete_remote_tag(
+    repo: &Repository,
+    remote_name: &str,
+    tag_name: &str,
+    cancel: Option<CancelFlag>,
+    auth: Option<&InlineAuth>,
+) -> Result<RemoteDeleteOutcome> {
+    if tag_name.trim().is_empty() {
+        return Err(AppError::protocol(
+            codes::git::TAG_NAME_EMPTY,
+            "tag name cannot be empty",
+        ));
+    }
+    let reference = format!("refs/tags/{tag_name}");
+    if !git2::Reference::is_valid_name(&reference) {
+        let detail = format!("invalid tag name: {tag_name}");
+        return Err(AppError::protocol_with(
+            codes::git::DELETE_REMOTE_TAG_FAILED,
+            detail.clone(),
+            &[("error", detail)],
+        ));
+    }
+    if cancel
+        .as_deref()
+        .is_some_and(|flag| flag.load(Ordering::Relaxed))
+    {
+        return Err(AppError::network_with(
+            codes::git::SYNC_CANCELLED,
+            "sync cancelled by user",
+            &[],
+        ));
+    }
+    let remote = repo.find_remote(remote_name).map_err(map_git_err)?;
+    let push_url = effective_push_url(&remote, remote_name)?;
+    drop(remote);
+    if http_credential_origin(&push_url).is_some() {
+        return http_delete::delete(
+            repo,
+            http_delete::DeleteTarget {
+                remote: remote_name,
+                push_url: &push_url,
+                reference: &reference,
+                expected: None,
+                error_code: codes::git::DELETE_REMOTE_TAG_FAILED,
+            },
+            cancel,
+            auth,
+        );
+    }
+    let resolved_file = file_push_path(repo, &push_url);
+    let anonymous_url = match resolved_file.as_ref().and_then(|path| path.to_str()) {
+        Some(path) => path,
+        None => &push_url,
+    };
+    delete_remote_ref_via_push(
+        repo,
+        PushDeleteTarget {
+            remote_name,
+            push_url: &push_url,
+            anonymous_url,
+            reference: &reference,
+            expected: None,
+            error_code: codes::git::DELETE_REMOTE_TAG_FAILED,
+            verify_effective_url: false,
+            absent_when_empty_updates: true,
+            unacknowledged_detail: "the server did not acknowledge the tag deletion",
+        },
+        cancel,
+        auth,
+    )
 }
 
 /// Options controlling [`pull_with_options`].
@@ -3183,6 +3323,407 @@ mod tests {
                 .is_err(),
             "pull must prune stale tracking refs via fetch"
         );
+
+        let _ = fs::remove_dir_all(&server_path);
+        let _ = fs::remove_dir_all(&local_path);
+    }
+
+    fn http_pkt_line(data: &str) -> String {
+        format!("{:04x}{data}", data.len() + 4)
+    }
+
+    fn spawn_mock_http_tag_server(
+        responses: Vec<(&'static str, &'static str, Vec<u8>)>,
+    ) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let origin = format!("http://{addr}");
+        let handle = std::thread::spawn(move || {
+            let mut requests = Vec::new();
+            for (status, headers, body) in responses {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 4096];
+                let header_end = loop {
+                    let n = stream.read(&mut chunk).unwrap();
+                    assert!(n > 0);
+                    buf.extend_from_slice(&chunk[..n]);
+                    if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break pos + 4;
+                    }
+                };
+                let head = String::from_utf8_lossy(&buf[..header_end]).into_owned();
+                let content_len = head
+                    .lines()
+                    .find_map(|line| {
+                        let (k, v) = line.split_once(':')?;
+                        k.eq_ignore_ascii_case("content-length")
+                            .then(|| v.trim().parse::<usize>().ok())
+                            .flatten()
+                    })
+                    .unwrap_or(0);
+                while buf.len() < header_end + content_len {
+                    let n = stream.read(&mut chunk).unwrap();
+                    assert!(n > 0);
+                    buf.extend_from_slice(&chunk[..n]);
+                }
+                requests.push(String::from_utf8_lossy(&buf).into_owned());
+                let reply = format!(
+                    "HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                stream.write_all(reply.as_bytes()).unwrap();
+                stream.write_all(&body).unwrap();
+                stream.flush().unwrap();
+            }
+            requests
+        });
+        (origin, handle)
+    }
+
+    #[test]
+    fn delete_remote_tag_deletes_lightweight_and_annotated_tags_on_local_bare_remote() {
+        let server_dir = tempfile::tempdir().unwrap();
+        let server = Repository::init_bare(server_dir.path()).unwrap();
+        let (local_path, local) = build_linear_repo(1);
+        let head = head_oid(&local);
+        local
+            .remote("origin", server_dir.path().to_str().unwrap())
+            .unwrap();
+        local
+            .tag_lightweight("lw-tag", &local.find_object(head, None).unwrap(), false)
+            .unwrap();
+        local
+            .tag(
+                "ann-tag",
+                &local.find_object(head, None).unwrap(),
+                &sig(),
+                "annotated\n",
+                false,
+            )
+            .unwrap();
+        local
+            .find_remote("origin")
+            .unwrap()
+            .push(
+                &[
+                    "refs/heads/main:refs/heads/main",
+                    "refs/tags/lw-tag:refs/tags/lw-tag",
+                    "refs/tags/ann-tag:refs/tags/ann-tag",
+                ],
+                None,
+            )
+            .unwrap();
+        assert!(server.find_reference("refs/tags/lw-tag").is_ok());
+        assert!(server.find_reference("refs/tags/ann-tag").is_ok());
+
+        let lw = delete_remote_tag(&local, "origin", "lw-tag", None, None).unwrap();
+        assert_eq!(lw, RemoteDeleteOutcome::Deleted);
+        assert!(server.find_reference("refs/tags/lw-tag").is_err());
+
+        let ann = delete_remote_tag(&local, "origin", "ann-tag", None, None).unwrap();
+        assert_eq!(ann, RemoteDeleteOutcome::Deleted);
+        assert!(server.find_reference("refs/tags/ann-tag").is_err());
+
+        let _ = fs::remove_dir_all(&local_path);
+    }
+
+    #[test]
+    fn delete_remote_tag_is_idempotent_when_absent_on_remote() {
+        let (server_path, local_path, _server, local) = cloned_from_server();
+        let outcome = delete_remote_tag(&local, "origin", "does-not-exist", None, None).unwrap();
+        assert_eq!(outcome, RemoteDeleteOutcome::AlreadyAbsent);
+
+        let _ = fs::remove_dir_all(&server_path);
+        let _ = fs::remove_dir_all(&local_path);
+    }
+
+    #[test]
+    fn delete_remote_tag_respects_cancel_flag() {
+        let (server_path, local_path, server, local) = cloned_from_server();
+        let head = head_oid(&server);
+        server
+            .tag_lightweight("keep-me", &server.find_object(head, None).unwrap(), false)
+            .unwrap();
+        let cancel = Arc::new(AtomicBool::new(true));
+        let err = delete_remote_tag(&local, "origin", "keep-me", Some(cancel), None).unwrap_err();
+        assert_eq!(err.code(), codes::git::SYNC_CANCELLED);
+        assert!(server.find_reference("refs/tags/keep-me").is_ok());
+
+        let _ = fs::remove_dir_all(&server_path);
+        let _ = fs::remove_dir_all(&local_path);
+    }
+
+    #[test]
+    fn delete_remote_tag_over_http_handles_present_absent_rejection_and_auth() {
+        let (server_path, local_path, _server, local) = cloned_from_server();
+        let oid = head_oid(&local).to_string();
+
+        // 1. Present tag -> Deleted
+        let adv = format!(
+            "{}0000{}{}0000",
+            http_pkt_line("# service=git-receive-pack\n"),
+            http_pkt_line(&format!("{oid} refs/heads/main\0report-status\n")),
+            http_pkt_line(&format!("{oid} refs/tags/v1.0.0\n")),
+        )
+        .into_bytes();
+        let ok_report = format!(
+            "{}{}0000",
+            http_pkt_line("unpack ok\n"),
+            http_pkt_line("ok refs/tags/v1.0.0\n"),
+        )
+        .into_bytes();
+        let (origin, handle) = spawn_mock_http_tag_server(vec![
+            (
+                "200 OK",
+                "Content-Type: application/x-git-receive-pack-advertisement\r\n",
+                adv.clone(),
+            ),
+            (
+                "200 OK",
+                "Content-Type: application/x-git-receive-pack-result\r\n",
+                ok_report,
+            ),
+        ]);
+        local
+            .remote_set_pushurl("origin", Some(&format!("{origin}/repo.git")))
+            .unwrap();
+        let mut cfg = local.config().unwrap();
+        cfg.set_str(&format!("http.{origin}/repo.git.proxy"), "")
+            .unwrap();
+
+        let auth = InlineAuth::new("alice".into(), "secret".into(), false)
+            .for_remote_origin(origin.clone());
+        let outcome = delete_remote_tag(&local, "origin", "v1.0.0", None, Some(&auth)).unwrap();
+        assert_eq!(outcome, RemoteDeleteOutcome::Deleted);
+        let reqs = handle.join().unwrap();
+        assert_eq!(reqs.len(), 2);
+        assert!(reqs[1].contains(&format!("{oid} {} refs/tags/v1.0.0\0", Oid::ZERO_SHA1)));
+
+        // 2. Absent tag -> AlreadyAbsent without POST
+        let absent_adv = format!(
+            "{}0000{}0000",
+            http_pkt_line("# service=git-receive-pack\n"),
+            http_pkt_line(&format!("{oid} refs/heads/main\0report-status\n")),
+        )
+        .into_bytes();
+        let (origin, handle) = spawn_mock_http_tag_server(vec![(
+            "200 OK",
+            "Content-Type: application/x-git-receive-pack-advertisement\r\n",
+            absent_adv,
+        )]);
+        local
+            .remote_set_pushurl("origin", Some(&format!("{origin}/repo.git")))
+            .unwrap();
+        local
+            .config()
+            .unwrap()
+            .set_str(&format!("http.{origin}/repo.git.proxy"), "")
+            .unwrap();
+        let auth = InlineAuth::new("alice".into(), "secret".into(), false)
+            .for_remote_origin(origin.clone());
+        let outcome = delete_remote_tag(&local, "origin", "v1.0.0", None, Some(&auth)).unwrap();
+        assert_eq!(outcome, RemoteDeleteOutcome::AlreadyAbsent);
+        assert_eq!(handle.join().unwrap().len(), 1);
+
+        // 3. Server rejects protected tag -> DELETE_REMOTE_TAG_FAILED with server reason
+        let ng_report = format!(
+            "{}{}0000",
+            http_pkt_line("unpack ok\n"),
+            http_pkt_line("ng refs/tags/v1.0.0 protected tag\n"),
+        )
+        .into_bytes();
+        let (origin, handle) = spawn_mock_http_tag_server(vec![
+            (
+                "200 OK",
+                "Content-Type: application/x-git-receive-pack-advertisement\r\n",
+                adv,
+            ),
+            (
+                "200 OK",
+                "Content-Type: application/x-git-receive-pack-result\r\n",
+                ng_report,
+            ),
+        ]);
+        local
+            .remote_set_pushurl("origin", Some(&format!("{origin}/repo.git")))
+            .unwrap();
+        local
+            .config()
+            .unwrap()
+            .set_str(&format!("http.{origin}/repo.git.proxy"), "")
+            .unwrap();
+        let auth = InlineAuth::new("alice".into(), "secret".into(), false)
+            .for_remote_origin(origin.clone());
+        let err = delete_remote_tag(&local, "origin", "v1.0.0", None, Some(&auth)).unwrap_err();
+        assert_eq!(err.code(), codes::git::DELETE_REMOTE_TAG_FAILED);
+        assert!(err.message().contains("protected tag"));
+        handle.join().unwrap();
+
+        // 4. HTTP 401 -> PUSH_AUTH_FAILED with remote + credential_origin
+        let (origin, handle) = spawn_mock_http_tag_server(vec![(
+            "401 Unauthorized",
+            "WWW-Authenticate: Basic realm=\"test\"\r\n",
+            Vec::new(),
+        )]);
+        local
+            .remote_set_pushurl("origin", Some(&format!("{origin}/repo.git")))
+            .unwrap();
+        local
+            .config()
+            .unwrap()
+            .set_str(&format!("http.{origin}/repo.git.proxy"), "")
+            .unwrap();
+        let auth = InlineAuth::new("alice".into(), "wrong".into(), false)
+            .for_remote_origin(origin.clone());
+        let err = delete_remote_tag(&local, "origin", "v1.0.0", None, Some(&auth)).unwrap_err();
+        assert_eq!(err.code(), codes::git::PUSH_AUTH_FAILED);
+        assert!(
+            err.params()
+                .iter()
+                .any(|(k, v)| *k == "remote" && v == "origin")
+        );
+        assert!(
+            err.params()
+                .iter()
+                .any(|(k, v)| *k == "credential_origin" && v == &origin)
+        );
+        handle.join().unwrap();
+
+        // 5. Origin mismatch on InlineAuth is rejected without sending HTTP requests
+        let wrong_origin_auth = InlineAuth::new("alice".into(), "secret".into(), false)
+            .for_remote_origin("https://other.example.com".into());
+        let err = delete_remote_tag(&local, "origin", "v1.0.0", None, Some(&wrong_origin_auth))
+            .unwrap_err();
+        assert_eq!(err.code(), codes::git::PUSH_AUTH_FAILED);
+
+        let _ = fs::remove_dir_all(&server_path);
+        let _ = fs::remove_dir_all(&local_path);
+    }
+
+    #[test]
+    fn delete_remote_tag_validates_tag_name_and_supports_file_url() {
+        let server_dir = tempfile::tempdir().unwrap();
+        let server = Repository::init_bare(server_dir.path()).unwrap();
+        let (local_path, local) = build_linear_repo(1);
+        let head = head_oid(&local);
+        let file_url = reqwest::Url::from_file_path(server_dir.path())
+            .unwrap()
+            .to_string();
+        local.remote("origin", &file_url).unwrap();
+        local
+            .tag_lightweight("file-tag", &local.find_object(head, None).unwrap(), false)
+            .unwrap();
+        local
+            .find_remote("origin")
+            .unwrap()
+            .push(&["refs/tags/file-tag:refs/tags/file-tag"], None)
+            .unwrap();
+
+        assert_eq!(
+            delete_remote_tag(&local, "origin", "  ", None, None)
+                .unwrap_err()
+                .code(),
+            codes::git::TAG_NAME_EMPTY
+        );
+        assert_eq!(
+            delete_remote_tag(&local, "origin", "bad tag", None, None)
+                .unwrap_err()
+                .code(),
+            codes::git::DELETE_REMOTE_TAG_FAILED
+        );
+        let outcome = delete_remote_tag(&local, "origin", "file-tag", None, None).unwrap();
+        assert_eq!(outcome, RemoteDeleteOutcome::Deleted);
+        assert!(server.find_reference("refs/tags/file-tag").is_err());
+
+        let _ = fs::remove_dir_all(&local_path);
+    }
+
+    #[test]
+    fn delete_remote_tag_over_http_accepts_outer_flush_and_rejects_extra_report_packets() {
+        let (server_path, local_path, _server, local) = cloned_from_server();
+        let oid = head_oid(&local).to_string();
+        let adv = format!(
+            "{}0000{}{}0000",
+            http_pkt_line("# service=git-receive-pack\n"),
+            http_pkt_line(&format!("{oid} refs/heads/main\0report-status\n")),
+            http_pkt_line(&format!("{oid} refs/tags/v1.0.0\n")),
+        )
+        .into_bytes();
+
+        // 1. Trailing outer flush packet (00000000, as sent by GitHub) succeeds
+        let double_flush_report = format!(
+            "{}{}00000000",
+            http_pkt_line("unpack ok\n"),
+            http_pkt_line("ok refs/tags/v1.0.0\n"),
+        )
+        .into_bytes();
+        let (origin, handle) = spawn_mock_http_tag_server(vec![
+            (
+                "200 OK",
+                "Content-Type: application/x-git-receive-pack-advertisement\r\n",
+                adv.clone(),
+            ),
+            (
+                "200 OK",
+                "Content-Type: application/x-git-receive-pack-result\r\n",
+                double_flush_report,
+            ),
+        ]);
+        local
+            .remote_set_pushurl("origin", Some(&format!("{origin}/repo.git")))
+            .unwrap();
+        local
+            .config()
+            .unwrap()
+            .set_str(&format!("http.{origin}/repo.git.proxy"), "")
+            .unwrap();
+        let auth = InlineAuth::new("alice".into(), "secret".into(), false)
+            .for_remote_origin(origin.clone());
+        let outcome = delete_remote_tag(&local, "origin", "v1.0.0", None, Some(&auth)).unwrap();
+        assert_eq!(outcome, RemoteDeleteOutcome::Deleted);
+        handle.join().unwrap();
+
+        // 2. Unexpected extra pkt-line before terminating flush still fails
+        let extra_pkt_report = format!(
+            "{}{}{}0000",
+            http_pkt_line("unpack ok\n"),
+            http_pkt_line("ok refs/tags/v1.0.0\n"),
+            http_pkt_line("ok refs/tags/unexpected\n"),
+        )
+        .into_bytes();
+        let (origin, handle) = spawn_mock_http_tag_server(vec![
+            (
+                "200 OK",
+                "Content-Type: application/x-git-receive-pack-advertisement\r\n",
+                adv,
+            ),
+            (
+                "200 OK",
+                "Content-Type: application/x-git-receive-pack-result\r\n",
+                extra_pkt_report,
+            ),
+        ]);
+        local
+            .remote_set_pushurl("origin", Some(&format!("{origin}/repo.git")))
+            .unwrap();
+        local
+            .config()
+            .unwrap()
+            .set_str(&format!("http.{origin}/repo.git.proxy"), "")
+            .unwrap();
+        let auth = InlineAuth::new("alice".into(), "secret".into(), false)
+            .for_remote_origin(origin.clone());
+        let err = delete_remote_tag(&local, "origin", "v1.0.0", None, Some(&auth)).unwrap_err();
+        assert_eq!(err.code(), codes::git::DELETE_REMOTE_TAG_FAILED);
+        assert!(
+            err.message()
+                .contains("the server sent an unexpected Git deletion report")
+        );
+        handle.join().unwrap();
 
         let _ = fs::remove_dir_all(&server_path);
         let _ = fs::remove_dir_all(&local_path);

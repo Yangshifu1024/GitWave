@@ -1949,7 +1949,6 @@ pub(crate) fn workbench(
         state.selected_commit,
         state.git_busy,
         state.status,
-        confirmations,
     );
     let worktrees = crate::worktrees::Worktrees::new(
         state.context,
