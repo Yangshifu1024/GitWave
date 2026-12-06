@@ -27,8 +27,8 @@ pub use crate::infrastructure::{
     ai::sanitize_ai_language,
     desktop_runtime::{fetch_update, runtime as task_runtime},
     external_tools::{
-        list_editors, list_terminals, open_in_browser, open_in_editor, open_in_file_manager,
-        open_in_terminal, DetectedTool,
+        editor_icon, list_editors, list_terminals, open_in_browser, open_in_editor,
+        open_in_file_manager, open_in_terminal, terminal_icon, DetectedTool, ToolIcon,
     },
     git::{
         conflict::TextConflict,
