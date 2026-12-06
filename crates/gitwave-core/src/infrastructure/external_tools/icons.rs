@@ -5,7 +5,9 @@
 //! desktop file's `Icon`. A missing or unreadable icon is `None`, and the
 //! toolbar draws its generic mark instead.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(any(test, unix))]
+use std::path::PathBuf;
 
 const MAX_EDGE: u32 = 64;
 const MAX_READ: usize = 2 * 1024 * 1024;
@@ -76,6 +78,7 @@ fn editor_icon_names(id: &str) -> &'static [&'static str] {
     }
 }
 
+#[cfg(any(test, unix))]
 fn read_limited(path: &Path, max: usize) -> Option<Vec<u8>> {
     let meta = path.metadata().ok()?;
     if !meta.is_file() || meta.len() == 0 || meta.len() as usize > max {
@@ -631,7 +634,7 @@ fn first_resource_id(section: &[u8], type_id: u16) -> Option<u16> {
     u16::try_from(id).ok()
 }
 
-#[cfg(any(test, windows))]
+#[cfg(test)]
 fn icon_from_pe_bytes(file: &[u8]) -> Option<ToolIcon> {
     let span = resource_span(file)?;
     let start = span.raw_offset as usize;
