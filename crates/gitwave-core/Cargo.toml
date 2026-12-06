@@ -24,6 +24,7 @@ same-file = "1.0"
 open = { version = "5.4", features = ["shellexecute-on-windows"] }
 
 dirs.workspace = true
+image.workspace = true
 # Native keyring backends are enabled by gitwave-git for both Git and AI credentials.
 keyring = { version = "3", default-features = false }
 # `system-proxy` lets reqwest read the OS proxy (Windows registry / macOS

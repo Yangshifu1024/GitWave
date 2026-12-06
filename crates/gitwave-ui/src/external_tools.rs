@@ -1,7 +1,8 @@
 use std::path::Path;
+use std::sync::Arc;
 
 use gitwave_core::application::desktop_services::{
-    self as external_tools, DetectedTool, task_runtime, tool_preferences,
+    self as external_tools, DetectedTool, ToolIcon, task_runtime, tool_preferences,
 };
 use gitwave_core::application::{
     AppContext,
@@ -30,13 +31,6 @@ impl Tool {
         match self {
             Self::Terminal => 0,
             Self::Editor => 1,
-        }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::Terminal => "workspace.openTerminal.label",
-            Self::Editor => "workspace.openEditor.label",
         }
     }
 
@@ -69,6 +63,16 @@ impl Tool {
     }
 }
 
+#[derive(Clone, PartialEq)]
+enum ShownIcon {
+    Rgba {
+        width: u32,
+        height: u32,
+        pixels: Arc<[u8]>,
+    },
+    Svg(Arc<str>),
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct ExternalTools {
     owner: Owner,
@@ -79,7 +83,61 @@ pub(crate) struct ExternalTools {
     picker: Signal<Option<Tool>>,
     choices: Signal<Option<Vec<DetectedTool>>>,
     preferred: Signal<[Option<String>; 2]>,
+    icons: Signal<[Option<ShownIcon>; 2]>,
+    icon_epoch: Signal<u64>,
     request: Signal<u64>,
+}
+
+fn shown_icon(icon: ToolIcon) -> Option<ShownIcon> {
+    match icon {
+        ToolIcon::Rgba {
+            width,
+            height,
+            pixels,
+        } => {
+            let expected = (width as usize)
+                .checked_mul(height as usize)?
+                .checked_mul(4)?;
+            if width == 0 || height == 0 || pixels.len() != expected {
+                return None;
+            }
+            Some(ShownIcon::Rgba {
+                width,
+                height,
+                pixels: Arc::from(pixels),
+            })
+        }
+        ToolIcon::Svg(markup) if !markup.is_empty() => Some(ShownIcon::Svg(Arc::from(markup))),
+        ToolIcon::Svg(_) => None,
+    }
+}
+
+fn tool_mark(tool: Tool, icon_image: Option<ShownIcon>) -> nsh_core::element::AnyElement {
+    use crate::chrome::{glyph, icon};
+    use nsh_core::element::ImageSrc;
+    let fallback = match tool {
+        Tool::Terminal => glyph::TERMINAL,
+        Tool::Editor => glyph::CODE,
+    };
+    match icon_image {
+        Some(ShownIcon::Rgba {
+            width,
+            height,
+            pixels,
+        }) => image(ImageSrc::rgba(width, height, pixels))
+            .w(px(16.0))
+            .h(px(16.0))
+            .object_fit(nsh_core::ResizeMode::Contain)
+            .flex_none()
+            .into_element(),
+        Some(ShownIcon::Svg(markup)) => image(ImageSrc::svg_markup(&markup))
+            .w(px(16.0))
+            .h(px(16.0))
+            .object_fit(nsh_core::ResizeMode::Contain)
+            .flex_none()
+            .into_element(),
+        None => icon(fallback, 16.0).into_element(),
+    }
 }
 
 impl ExternalTools {
@@ -97,6 +155,8 @@ impl ExternalTools {
             picker: signal(None),
             choices: signal(None),
             preferred: signal([None, None]),
+            icons: signal([None, None]),
+            icon_epoch: signal(0),
             request: signal(0),
         };
         effect(move || {
@@ -115,14 +175,34 @@ impl ExternalTools {
                 }
             });
         });
+        effect(move || {
+            let ids = tools.preferred.get();
+            let epoch = tools.icon_epoch.get_untracked().wrapping_add(1);
+            tools.icon_epoch.set(epoch);
+            ui::spawn_for(tools.owner, async move {
+                let loaded = blocking(move || {
+                    [
+                        ids[0]
+                            .as_deref()
+                            .and_then(external_tools::terminal_icon)
+                            .and_then(shown_icon),
+                        ids[1]
+                            .as_deref()
+                            .and_then(external_tools::editor_icon)
+                            .and_then(shown_icon),
+                    ]
+                })
+                .await
+                .unwrap_or([None, None]);
+                if tools.icon_epoch.get_untracked() == epoch {
+                    tools.icons.set(loaded);
+                }
+            });
+        });
         tools
     }
 
-    pub(crate) fn controls(
-        self,
-        compact: impl Fn() -> bool + Copy + 'static,
-        compact_files: impl Fn() -> bool + Copy + 'static,
-    ) -> impl IntoElement {
+    pub(crate) fn controls(self) -> impl IntoElement {
         use crate::chrome::{
             glyph, icon, popup_menu, toolbar_button, tooltip_label, workbench_title_action,
         };
@@ -132,12 +212,8 @@ impl ExternalTools {
             .items_center()
             .gap_1()
             .child(
-                toolbar_button(compact, compact_files)
+                toolbar_button(|| true, || true)
                     .child(icon(glyph::OPEN_FOLDER, 14.0))
-                    .child(when(
-                        move || !compact_files(),
-                        || text(|| nsh_core::t!("workspace.openFileManager.label")),
-                    ))
                     .accessibility_label(|| Some(nsh_core::t!("menu.repository.openFolder").into()))
                     .tooltip(tooltip_label(|| nsh_core::t!("menu.repository.openFolder")))
                     .disabled(disabled)
@@ -151,22 +227,10 @@ impl ExternalTools {
                         "rounded-md border border-workbench-glass-border bg-workbench-glass-control",
                     ))
                     .child(
-                        toolbar_button(|| true, compact)
-                            .child(when(
-                                move || tool == Tool::Terminal || compact(),
-                                move || {
-                                    let symbol = if tool == Tool::Terminal {
-                                        glyph::TERMINAL
-                                    } else {
-                                        glyph::FILE
-                                    };
-                                    icon(symbol, 13.0)
-                                },
-                            ))
-                            .child(when(
-                                move || !compact(),
-                                move || text(move || nsh_core::t!(tool.label())),
-                            ))
+                        toolbar_button(|| true, || true)
+                            .child(dynamic(move || {
+                                tool_mark(tool, self.icons.get()[tool.index()].clone())
+                            }))
                             .accessibility_label(move || {
                                 Some(nsh_core::t!(tool.open_label()).into())
                             })

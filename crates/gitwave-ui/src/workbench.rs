@@ -2119,7 +2119,7 @@ pub(crate) fn workbench(
                         .child(
                             (!cfg!(target_os = "macos")).then(|| menus.title_menus(state, close_request, compact_title)),
                         )
-                        .child(menus.external.controls(compact_controls, compact_title)),
+                        .child(menus.external.controls()),
                 )
                 .child(view().flex_1().h_full().min_w(px(0.0)))
                 .child(

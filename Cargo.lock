@@ -794,6 +794,7 @@ dependencies = [
  "gitwave-domain",
  "gitwave-git",
  "gitwave-storage",
+ "image",
  "keyring",
  "open",
  "regex",

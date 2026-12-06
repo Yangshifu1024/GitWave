@@ -18,6 +18,7 @@ pub(crate) mod glyph {
     pub const CHEVRON: Icon = Phosphor::CaretDown;
     pub const CHEVRON_RIGHT: Icon = Phosphor::CaretRight;
     pub const CLOCK: Icon = Phosphor::ClockCounterClockwise;
+    pub const CODE: Icon = Phosphor::Code;
     pub const COPY: Icon = Phosphor::Copy;
     pub const DIFF: Icon = Phosphor::GitDiff;
     pub const FILE: Icon = Phosphor::File;
