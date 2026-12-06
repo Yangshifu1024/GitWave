@@ -966,6 +966,97 @@ mod tests {
     }
 
     #[test]
+    fn attr_macros_survive_repeated_gitattributes_eviction_and_reload() {
+        use git2::{AttrCheckFlags, ResetType};
+        use std::path::Path;
+
+        let (path, repo) = build_linear_repo(1);
+        let signature = repo.signature().unwrap();
+        let without_attrs = repo.refname_to_id("HEAD").unwrap();
+        let tree = write_and_stage(
+            &repo,
+            ".gitattributes",
+            "[attr]rebase-union merge=union custom-driver=keep\n\
+             [attr]rebase-binary -diff\n\
+             [attr]rebase-nested rebase-union rebase-binary extra=ok\n\
+             file0.txt rebase-nested\n",
+        );
+        let with_attrs = make_commit(
+            &repo,
+            &signature,
+            "add macro gitattributes",
+            tree,
+            &[without_attrs],
+        );
+
+        let with_obj = repo.find_object(with_attrs, None).unwrap();
+        let without_obj = repo.find_object(without_attrs, None).unwrap();
+
+        for round in 0..32 {
+            repo.reset(&with_obj, ResetType::Hard, None).unwrap();
+            assert_eq!(
+                repo.get_attr(
+                    Path::new("file0.txt"),
+                    "merge",
+                    AttrCheckFlags::FILE_THEN_INDEX
+                )
+                .unwrap(),
+                Some("union")
+            );
+            assert_eq!(
+                repo.get_attr(
+                    Path::new("file0.txt"),
+                    "custom-driver",
+                    AttrCheckFlags::FILE_THEN_INDEX
+                )
+                .unwrap(),
+                Some("keep")
+            );
+            assert_eq!(
+                repo.get_attr(
+                    Path::new("file0.txt"),
+                    "extra",
+                    AttrCheckFlags::FILE_THEN_INDEX
+                )
+                .unwrap(),
+                Some("ok")
+            );
+            assert_eq!(
+                git2::AttrValue::from_string(
+                    repo.get_attr(
+                        Path::new("file0.txt"),
+                        "diff",
+                        AttrCheckFlags::FILE_THEN_INDEX
+                    )
+                    .unwrap()
+                ),
+                git2::AttrValue::False
+            );
+
+            repo.reset(&without_obj, ResetType::Hard, None).unwrap();
+            assert_eq!(
+                repo.get_attr(
+                    Path::new("file0.txt"),
+                    "merge",
+                    AttrCheckFlags::FILE_THEN_INDEX
+                )
+                .unwrap(),
+                None
+            );
+
+            // Churn 4 KiB heap blocks between evicting `.gitattributes` and reloading it
+            // so a dangling `git_attr_file->pool` pointer in `attrcache->macros` fails fast.
+            let churn: Vec<Vec<u8>> = (0..8).map(|i| vec![(round + i) as u8; 4096]).collect();
+            std::hint::black_box(churn);
+        }
+
+        drop(with_obj);
+        drop(without_obj);
+        drop(repo);
+        cleanup(&path);
+    }
+
+    #[test]
     fn calculated_replay_does_not_restore_an_ignored_attributes_file_after_checkout_overwrites_it()
     {
         use git2::build::CheckoutBuilder;
