@@ -1,8 +1,7 @@
 use std::path::Path;
-use std::sync::Arc;
 
 use gitwave_core::application::desktop_services::{
-    self as external_tools, DetectedTool, ToolIcon, task_runtime, tool_preferences,
+    self as external_tools, DetectedTool, task_runtime, tool_preferences,
 };
 use gitwave_core::application::{
     AppContext,
@@ -63,16 +62,6 @@ impl Tool {
     }
 }
 
-#[derive(Clone, PartialEq)]
-enum ShownIcon {
-    Rgba {
-        width: u32,
-        height: u32,
-        pixels: Arc<[u8]>,
-    },
-    Svg(Arc<str>),
-}
-
 #[derive(Clone, Copy)]
 pub(crate) struct ExternalTools {
     owner: Owner,
@@ -83,61 +72,100 @@ pub(crate) struct ExternalTools {
     picker: Signal<Option<Tool>>,
     choices: Signal<Option<Vec<DetectedTool>>>,
     preferred: Signal<[Option<String>; 2]>,
-    icons: Signal<[Option<ShownIcon>; 2]>,
-    icon_epoch: Signal<u64>,
     request: Signal<u64>,
 }
 
-fn shown_icon(icon: ToolIcon) -> Option<ShownIcon> {
-    match icon {
-        ToolIcon::Rgba {
-            width,
-            height,
-            pixels,
-        } => {
-            let expected = (width as usize)
-                .checked_mul(height as usize)?
-                .checked_mul(4)?;
-            if width == 0 || height == 0 || pixels.len() != expected {
-                return None;
-            }
-            Some(ShownIcon::Rgba {
-                width,
-                height,
-                pixels: Arc::from(pixels),
-            })
-        }
-        ToolIcon::Svg(markup) if !markup.is_empty() => Some(ShownIcon::Svg(Arc::from(markup))),
-        ToolIcon::Svg(_) => None,
-    }
+/// Bundled SVG template + `(light, dark)` brand RGB colors for each supported tool id.
+fn bundled_icon(id: &str) -> Option<(&'static str, u32, u32)> {
+    const PWSH_SVG: &str = include_str!("../tool-icons/pwsh.svg");
+    const KGX_SVG: &str = include_str!("../tool-icons/kgx.svg");
+
+    let key = id
+        .strip_prefix("env:")
+        .and_then(|raw| Path::new(raw).file_name()?.to_str())
+        .unwrap_or(id);
+    Some(match key {
+        "vscode" => (include_str!("../tool-icons/vscode.svg"), 0x007ACC, 0x3794FF),
+        "zed" => (include_str!("../tool-icons/zed.svg"), 0x084CCF, 0x5C9CFF),
+        "vscodium" => (
+            include_str!("../tool-icons/vscodium.svg"),
+            0x2F80ED,
+            0x5FA4FF,
+        ),
+        "ghostty" => (
+            include_str!("../tool-icons/ghostty.svg"),
+            0x18181B,
+            0xF4F4F5,
+        ),
+        "kitty" => (include_str!("../tool-icons/kitty.svg"), 0x27272A, 0xE4E4E7),
+        "alacritty" => (
+            include_str!("../tool-icons/alacritty.svg"),
+            0xF46D01,
+            0xFF8A2B,
+        ),
+        "wezterm" => (
+            include_str!("../tool-icons/wezterm.svg"),
+            0x4E49EE,
+            0x818CF8,
+        ),
+        "iterm2" => (include_str!("../tool-icons/iterm2.svg"), 0x18181B, 0x4ADE80),
+        "terminal" => (
+            include_str!("../tool-icons/terminal.svg"),
+            0x27272A,
+            0xE4E4E7,
+        ),
+        "warp" => (include_str!("../tool-icons/warp.svg"), 0x01A4FF, 0x38BDF8),
+        "wt" => (include_str!("../tool-icons/wt.svg"), 0x3F3F46, 0xE4E4E7),
+        "pwsh" => (PWSH_SVG, 0x18181B, 0x60A5FA),
+        "powershell" => (PWSH_SVG, 0x012456, 0x3B82F6),
+        "cmd" => (include_str!("../tool-icons/cmd.svg"), 0x18181B, 0xE4E4E7),
+        "git-bash" => (
+            include_str!("../tool-icons/git-bash.svg"),
+            0xF05032,
+            0xF97316,
+        ),
+        "gnome-terminal" => (
+            include_str!("../tool-icons/gnome-terminal.svg"),
+            0x241F31,
+            0xE4E4E7,
+        ),
+        "konsole" => (
+            include_str!("../tool-icons/konsole.svg"),
+            0x1D99F3,
+            0x38BDF8,
+        ),
+        "xfce4-terminal" => (
+            include_str!("../tool-icons/xfce4-terminal.svg"),
+            0x2284F2,
+            0x60A5FA,
+        ),
+        "kgx" => (KGX_SVG, 0x4A86CF, 0x60A5FA),
+        "ptyxis" => (KGX_SVG, 0x3584E4, 0x60A5FA),
+        "foot" => (include_str!("../tool-icons/foot.svg"), 0x27272A, 0xFBBF24),
+        "tilix" => (include_str!("../tool-icons/tilix.svg"), 0x3F3F46, 0xE4E4E7),
+        "xterm" => (include_str!("../tool-icons/xterm.svg"), 0xE05D24, 0xFB923C),
+        _ => return None,
+    })
 }
 
-fn tool_mark(tool: Tool, icon_image: Option<ShownIcon>) -> nsh_core::element::AnyElement {
+fn tool_mark(tool: Tool, id: Option<&str>) -> nsh_core::element::AnyElement {
     use crate::chrome::{glyph, icon};
     use nsh_core::element::ImageSrc;
+    if let Some((markup, light, dark)) = id.and_then(bundled_icon) {
+        return svg(ImageSrc::svg_markup(markup))
+            .size(px(16.0))
+            .text_color(AdaptiveColor::new(
+                Hsla::from(rgb(light)),
+                Hsla::from(rgb(dark)),
+            ))
+            .flex_none()
+            .into_element();
+    }
     let fallback = match tool {
         Tool::Terminal => glyph::TERMINAL,
         Tool::Editor => glyph::CODE,
     };
-    match icon_image {
-        Some(ShownIcon::Rgba {
-            width,
-            height,
-            pixels,
-        }) => image(ImageSrc::rgba(width, height, pixels))
-            .w(px(16.0))
-            .h(px(16.0))
-            .object_fit(nsh_core::ResizeMode::Contain)
-            .flex_none()
-            .into_element(),
-        Some(ShownIcon::Svg(markup)) => image(ImageSrc::svg_markup(&markup))
-            .w(px(16.0))
-            .h(px(16.0))
-            .object_fit(nsh_core::ResizeMode::Contain)
-            .flex_none()
-            .into_element(),
-        None => icon(fallback, 16.0).into_element(),
-    }
+    icon(fallback, 16.0).into_element()
 }
 
 impl ExternalTools {
@@ -155,8 +183,6 @@ impl ExternalTools {
             picker: signal(None),
             choices: signal(None),
             preferred: signal([None, None]),
-            icons: signal([None, None]),
-            icon_epoch: signal(0),
             request: signal(0),
         };
         effect(move || {
@@ -172,30 +198,6 @@ impl ExternalTools {
                 .await
                 {
                     tools.preferred.set(preferred);
-                }
-            });
-        });
-        effect(move || {
-            let ids = tools.preferred.get();
-            let epoch = tools.icon_epoch.get_untracked().wrapping_add(1);
-            tools.icon_epoch.set(epoch);
-            ui::spawn_for(tools.owner, async move {
-                let loaded = blocking(move || {
-                    [
-                        ids[0]
-                            .as_deref()
-                            .and_then(external_tools::terminal_icon)
-                            .and_then(shown_icon),
-                        ids[1]
-                            .as_deref()
-                            .and_then(external_tools::editor_icon)
-                            .and_then(shown_icon),
-                    ]
-                })
-                .await
-                .unwrap_or([None, None]);
-                if tools.icon_epoch.get_untracked() == epoch {
-                    tools.icons.set(loaded);
                 }
             });
         });
@@ -229,7 +231,8 @@ impl ExternalTools {
                     .child(
                         toolbar_button(|| true, || true)
                             .child(dynamic(move || {
-                                tool_mark(tool, self.icons.get()[tool.index()].clone())
+                                self.preferred
+                                    .with(|ids| tool_mark(tool, ids[tool.index()].as_deref()))
                             }))
                             .accessibility_label(move || {
                                 Some(nsh_core::t!(tool.open_label()).into())
@@ -431,5 +434,63 @@ impl ExternalTools {
             }
             self.busy.set(false);
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bundled_icon;
+
+    #[test]
+    fn bundled_icons_cover_all_supported_tools_and_env_prefix() {
+        for id in [
+            "vscode",
+            "zed",
+            "vscodium",
+            "ghostty",
+            "kitty",
+            "alacritty",
+            "wezterm",
+            "iterm2",
+            "terminal",
+            "warp",
+            "wt",
+            "pwsh",
+            "powershell",
+            "cmd",
+            "git-bash",
+            "gnome-terminal",
+            "konsole",
+            "xfce4-terminal",
+            "kgx",
+            "ptyxis",
+            "foot",
+            "tilix",
+            "xterm",
+            "env:kitty",
+            "env:/usr/bin/kitty",
+        ] {
+            let (svg, light, dark) =
+                bundled_icon(id).unwrap_or_else(|| panic!("missing icon: {id}"));
+            let lower = svg.to_ascii_lowercase();
+            assert!(
+                svg.contains("<svg")
+                    && svg.contains("</svg>")
+                    && svg.contains("viewBox=")
+                    && svg.contains("currentColor"),
+                "{id}"
+            );
+            assert!(
+                !lower.contains("<script")
+                    && !lower.contains("<foreignobject")
+                    && !lower.contains("href=")
+                    && !lower.contains("<!doctype"),
+                "unsafe svg content in {id}"
+            );
+            assert!(light <= 0xFFFFFF && dark <= 0xFFFFFF, "{id}");
+        }
+        for unknown in ["unknown-tool", "", "env:", "env:/usr/bin/unknown"] {
+            assert!(bundled_icon(unknown).is_none(), "{unknown}");
+        }
     }
 }

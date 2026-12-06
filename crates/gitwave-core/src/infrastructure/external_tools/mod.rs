@@ -1,10 +1,7 @@
 //! Platform catalogs and launcher for opening a repository in desktop tools.
 use std::{path::Path, time::Duration};
 
-mod icons;
 mod terminals;
-
-pub use icons::{editor_icon, terminal_icon, ToolIcon};
 
 /// Reveal the selected working tree in the platform's default file manager.
 pub fn open_in_file_manager(path: &Path) -> Result<(), String> {
@@ -110,7 +107,7 @@ fn windows_exe_candidates(
 /// appended as the final argument by the caller, which also sets it as cwd —
 /// all three editors accept a folder path that way.
 #[cfg(windows)]
-fn editor_install_path(id: &str) -> Option<std::path::PathBuf> {
+fn editor_launch(id: &str) -> Option<(String, Vec<String>)> {
     let env = |k: &str| std::env::var(k).unwrap_or_default();
     windows_exe_candidates(
         id,
@@ -119,8 +116,11 @@ fn editor_install_path(id: &str) -> Option<std::path::PathBuf> {
         &env("ProgramFiles(x86)"),
     )
     .into_iter()
-    .map(std::path::PathBuf::from)
-    .find(|path| path.is_absolute() && path.is_file())
+    .find(|p| {
+        let path = std::path::Path::new(p);
+        path.is_absolute() && path.is_file()
+    })
+    .map(|exe| (exe, Vec::new()))
     .or_else(|| {
         let exe = match id {
             "vscode" => "code.cmd",
@@ -128,17 +128,12 @@ fn editor_install_path(id: &str) -> Option<std::path::PathBuf> {
             "zed" => "zed.exe",
             _ => return None,
         };
-        find_in_path(exe)
+        find_in_path(exe).map(|path| (path.to_string_lossy().into_owned(), Vec::new()))
     })
 }
 
-#[cfg(windows)]
-fn editor_launch(id: &str) -> Option<(String, Vec<String>)> {
-    editor_install_path(id).map(|path| (path.to_string_lossy().into_owned(), Vec::new()))
-}
-
 #[cfg(target_os = "macos")]
-fn editor_install_path(id: &str) -> Option<std::path::PathBuf> {
+fn editor_launch(id: &str) -> Option<(String, Vec<String>)> {
     let app = match id {
         "vscode" => "Visual Studio Code",
         "zed" => "Zed",
@@ -146,23 +141,13 @@ fn editor_install_path(id: &str) -> Option<std::path::PathBuf> {
         _ => return None,
     };
     let home = std::env::var("HOME").unwrap_or_default();
-    [
+    let installed = [
         format!("/Applications/{app}.app"),
         format!("{home}/Applications/{app}.app"),
     ]
     .into_iter()
-    .map(std::path::PathBuf::from)
-    .find(|path| path.is_dir())
-}
-
-#[cfg(target_os = "macos")]
-fn editor_launch(id: &str) -> Option<(String, Vec<String>)> {
-    editor_install_path(id).map(|installed| {
-        (
-            "/usr/bin/open".into(),
-            vec!["-a".into(), installed.to_string_lossy().into_owned()],
-        )
-    })
+    .find(|p| std::path::Path::new(p).is_dir())?;
+    Some(("/usr/bin/open".into(), vec!["-a".into(), installed]))
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]

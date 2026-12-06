@@ -25,34 +25,6 @@ pub(super) fn list() -> Vec<DetectedTool> {
     installed().into_iter().map(|t| t.tool).collect()
 }
 
-#[cfg(any(windows, target_os = "macos"))]
-pub(super) fn executable_for(id: &str) -> Option<PathBuf> {
-    installed()
-        .into_iter()
-        .find(|terminal| terminal.tool.id == id)
-        .map(|terminal| terminal.executable)
-}
-
-/// Desktop-file stems and the binary name to try when resolving a Linux icon.
-#[cfg(all(unix, not(target_os = "macos")))]
-pub(super) fn icon_names(id: &str) -> Vec<String> {
-    let raw = id.strip_prefix("env:").unwrap_or(id);
-    let file_name = Path::new(raw)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or(raw);
-    let mut names = Vec::new();
-    if let Some((_, _, stem)) = LINUX_TOOLS.iter().find(|(tool, _, _)| *tool == file_name)
-        && !stem.is_empty()
-    {
-        names.push((*stem).to_string());
-    }
-    if !names.iter().any(|name| name == file_name) && !file_name.is_empty() {
-        names.push(file_name.to_string());
-    }
-    names
-}
-
 pub(super) fn prepare(path: &str, id: Option<&str>) -> Result<(Command, String), String> {
     let dir = std::path::absolute(path).map_err(|err| err.to_string())?;
     if !dir.is_dir() {
