@@ -101,6 +101,23 @@ impl Changes {
         self.with_current_snapshot(|snapshot| snapshot.unique_change_count)
     }
 
+    pub(crate) fn can_create_fixup(self) -> bool {
+        self.with_current_snapshot(|snapshot| {
+            snapshot.can_commit
+                && !snapshot.merging
+                && !snapshot.rebase_paused
+                && snapshot.conflicts.is_empty()
+                && snapshot.staged_count > 0
+        })
+        .unwrap_or(false)
+    }
+
+    pub(crate) fn commit_target(
+        self,
+    ) -> Option<gitwave_core::application::desktop_services::CommitTarget> {
+        self.with_current_snapshot(|snapshot| snapshot.target.clone())
+    }
+
     /// Return working-copy header metadata for Sync without cloning the entire
     /// dirty-file list (which may contain tens of thousands of entries).
     pub(crate) fn working_copy(self) -> Option<WorkingCopy> {

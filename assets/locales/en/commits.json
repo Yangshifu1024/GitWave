@@ -32,6 +32,10 @@
       "resetDetached": "Detached HEAD — checkout a branch before resetting",
       "cherryPick": "Cherry-pick Commit…",
       "revert": "Revert Commit…",
+      "createFixup": "Create fixup commit",
+      "fixupNoStagedDisabled": "Stage changes before creating a fixup commit",
+      "fixupMergeDisabled": "Merge commits cannot be targeted by a fixup commit",
+      "fixupUnreachableDisabled": "Only commits reachable from HEAD on the current branch can be targeted",
       "copySha": "Copy Commit SHA",
       "copyInfo": "Copy Commit Info",
       "copied": "Copied to clipboard"
@@ -67,6 +71,9 @@
       "confirmTitle": "Cherry-pick {{sha}}?",
       "confirmDescription": "Applies \"{{subject}}\" onto the current branch as a new commit (original author preserved). The working copy must be clean.",
       "done": "Cherry-picked {{sha}} onto the current branch"
+    },
+    "fixup": {
+      "created": "Created fixup commit {{sha}}"
     },
     "tag": {
       "managerTitle": "Tags on {{sha}}",

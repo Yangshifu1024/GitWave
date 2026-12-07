@@ -1,13 +1,16 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use gitwave_core::{
     application::desktop_services::{
         InteractiveRebaseAction as Action, InteractiveRebaseKind, InteractiveRebaseResult,
-        InteractiveRebaseTodo,
+        InteractiveRebaseTodo, autosquash_todos,
     },
     application::{
         AppContext,
-        branch_checkout::rebase::{InteractiveRebasePlan, prepare_interactive_rebase},
+        branch_checkout::rebase::{
+            InteractiveRebasePlan, prepare_fixup_autosquash, prepare_interactive_rebase,
+        },
     },
     domain::workspace::RepoRef,
 };
@@ -33,13 +36,21 @@ pub(crate) struct InteractiveRebase {
     change_count: Memo<Option<usize>>,
     session: Signal<Option<Session>>,
     commits: Signal<Vec<InteractiveRebaseTodo>>,
+    autosquash: Signal<bool>,
     error: Signal<Option<SharedString>>,
+}
+
+#[derive(Clone)]
+enum SessionTitle {
+    Branch(String),
+    ApplyFixups,
 }
 
 #[derive(Clone)]
 struct Session {
     repo: RepoRef,
-    upstream: String,
+    title: SessionTitle,
+    original_todos: Vec<InteractiveRebaseTodo>,
     plan: Arc<InteractiveRebasePlan>,
 }
 
@@ -77,11 +88,13 @@ impl InteractiveRebase {
             change_count,
             session: signal_with(None, SignalEquals::Never),
             commits: signal_with(Vec::new(), SignalEquals::Never),
+            autosquash: signal(false),
             error: signal(None),
         };
         effect(move || {
             let _ = repo.get();
             state.session.set(None);
+            state.autosquash.set(false);
         });
         state
     }
@@ -102,28 +115,65 @@ impl InteractiveRebase {
                 prepare_interactive_rebase(&context, &captured.workspace_id, &captured.id, &branch)
             })
             .await;
-            self.busy.set(false);
-            if !self.is_current(&repo) {
-                return;
-            }
-            match result {
-                Ok(Ok(plan)) if plan.todos().is_empty() => {
-                    self.notice
-                        .set(nsh_core::t!("branches.irebase.noLocalCommits").into());
-                }
-                Ok(Ok(plan)) => {
-                    self.commits.set(plan.todos().to_vec());
-                    self.error.set(None);
-                    self.session.set(Some(Session {
-                        repo,
-                        upstream,
-                        plan: Arc::new(plan),
-                    }));
-                }
-                Ok(Err(error)) => self.notice.set(crate::locale::error_message(&error).into()),
-                Err(error) => self.notice.set(error.to_string().into()),
-            }
+            self.finish_open(repo, SessionTitle::Branch(upstream), result);
         });
+    }
+
+    pub(crate) fn open_apply_fixups(self) {
+        let Some((repo, context)) = self.repo.get_untracked().zip(self.context.get_untracked())
+        else {
+            return;
+        };
+        if self.busy.get_untracked() {
+            return;
+        }
+        self.busy.set(true);
+        let captured = repo.clone();
+        crate::ui::spawn_for(self.owner, async move {
+            let result = blocking(move || {
+                prepare_fixup_autosquash(&context, &captured.workspace_id, &captured.id)
+            })
+            .await;
+            self.finish_open(repo, SessionTitle::ApplyFixups, result);
+        });
+    }
+
+    fn finish_open<E: std::fmt::Display>(
+        self,
+        repo: RepoRef,
+        title: SessionTitle,
+        result: std::result::Result<gitwave_core::domain::error::Result<InteractiveRebasePlan>, E>,
+    ) {
+        self.busy.set(false);
+        if !self.is_current(&repo) {
+            return;
+        }
+        match result {
+            Ok(Ok(plan)) if plan.todos().is_empty() => {
+                self.notice
+                    .set(nsh_core::t!("branches.irebase.noLocalCommits").into());
+            }
+            Ok(Ok(plan)) => {
+                let original_todos = plan.todos().to_vec();
+                let enabled = plan.autosquash_default();
+                let initial = if enabled {
+                    autosquash_todos(&original_todos)
+                } else {
+                    original_todos.clone()
+                };
+                self.autosquash.set(enabled);
+                self.commits.set(initial);
+                self.error.set(None);
+                self.session.set(Some(Session {
+                    repo,
+                    title,
+                    original_todos,
+                    plan: Arc::new(plan),
+                }));
+            }
+            Ok(Err(error)) => self.notice.set(crate::locale::error_message(&error).into()),
+            Err(error) => self.notice.set(error.to_string().into()),
+        }
     }
 
     pub(crate) fn dialog(self, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
@@ -135,7 +185,28 @@ impl InteractiveRebase {
     }
 
     fn editor(self, session: Session, on_change: impl Fn() + Clone + 'static) -> impl IntoElement {
-        let title = move || nsh_core::t!("branches.irebase.title", name = &session.upstream);
+        let title_kind = session.title.clone();
+        let title = move || match &title_kind {
+            SessionTitle::Branch(name) => nsh_core::t!("branches.irebase.title", name = name),
+            SessionTitle::ApplyFixups => nsh_core::t!("branches.irebase.applyFixupsTitle"),
+        };
+        let original_for_toggle = session.original_todos.clone();
+        let original_for_warning = session.original_todos.clone();
+        let pushed_oids = session.plan.pushed_oids().clone();
+        let base_is_direct_parent = session.plan.base_is_direct_parent();
+        let rewrites_pushed = computed(move || {
+            if pushed_oids.is_empty() {
+                return false;
+            }
+            self.commits.with(|current| {
+                rewrites_pushed_commit(
+                    &original_for_warning,
+                    current,
+                    &pushed_oids,
+                    base_is_direct_parent,
+                )
+            })
+        });
         let close = move || self.close();
         let drag = signal(None::<(String, f32)>);
         let drop_target = signal(None::<String>);
@@ -153,6 +224,38 @@ impl InteractiveRebase {
                     .child(crate::ui::dialog_heading(title, close))
                     .child(crate::ui::dialog_label(|| {
                         nsh_core::t!("branches.irebase.hint")
+                    }))
+                    .child(
+                        crate::ui::checkbox(
+                            || nsh_core::t!("branches.irebase.autosquash"),
+                            move || self.autosquash.get(),
+                            move |checked| {
+                                if self.busy.get_untracked() {
+                                    return;
+                                }
+                                self.autosquash.set(checked);
+                                if checked {
+                                    self.commits.set(autosquash_todos(&original_for_toggle));
+                                } else {
+                                    self.commits.set(original_for_toggle.clone());
+                                }
+                            },
+                        )
+                        .disabled(self.busy),
+                    )
+                    .child(dynamic(move || {
+                        rewrites_pushed.get().then(|| {
+                            view()
+                                .px_3()
+                                .py_2()
+                                .app_class("rounded-md border border-amber-500/40 bg-amber-500/10")
+                                .child(
+                                    text(|| nsh_core::t!("branches.irebase.pushedWarning"))
+                                        .app_class(
+                                            "text-[12px] text-amber-700 dark:text-amber-400",
+                                        ),
+                                )
+                        })
                     }))
                     .child(dynamic(move || {
                         let message = match self.change_count.get() {
@@ -484,4 +587,102 @@ fn action_label(action: Action) -> &'static str {
         .iter()
         .find(|(_, _, value)| *value == action)
         .map_or("Pick", |(_, label, _)| label)
+}
+
+/// Returns `true` if applying `current` instead of `original` would rewrite any
+/// commit already reachable from a remote-tracking branch.
+fn rewrites_pushed_commit(
+    original: &[InteractiveRebaseTodo],
+    current: &[InteractiveRebaseTodo],
+    pushed_oids: &BTreeSet<String>,
+    base_is_direct_parent: bool,
+) -> bool {
+    if pushed_oids.is_empty() {
+        return false;
+    }
+    if !base_is_direct_parent {
+        return true;
+    }
+    let mut unchanged_prefix = 0usize;
+    while unchanged_prefix < original.len() && unchanged_prefix < current.len() {
+        let orig = &original[unchanged_prefix];
+        let cur = &current[unchanged_prefix];
+        let absorbed_by_next = current[unchanged_prefix + 1..]
+            .iter()
+            .find(|next| next.action != Action::Drop)
+            .is_some_and(|next| matches!(next.action, Action::Fixup | Action::Squash));
+        if orig.oid == cur.oid && cur.action == Action::Pick && !absorbed_by_next {
+            unchanged_prefix += 1;
+        } else {
+            break;
+        }
+    }
+    original[unchanged_prefix..]
+        .iter()
+        .any(|todo| pushed_oids.contains(&todo.oid))
+        || current[unchanged_prefix..]
+            .iter()
+            .any(|todo| pushed_oids.contains(&todo.oid))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn todo(oid: &str, summary: &str, action: Action) -> InteractiveRebaseTodo {
+        InteractiveRebaseTodo {
+            oid: oid.to_owned(),
+            summary: summary.to_owned(),
+            action,
+            message: None,
+        }
+    }
+
+    #[test]
+    fn rewrites_pushed_commit_detects_fixup_onto_pushed_target() {
+        let original = vec![
+            todo("aaa1111", "feat: login", Action::Pick),
+            todo("bbb2222", "feat: profile", Action::Pick),
+            todo("ccc3333", "fixup! feat: login", Action::Pick),
+        ];
+        let pushed = BTreeSet::from(["aaa1111".to_owned()]);
+        assert!(!rewrites_pushed_commit(&original, &original, &pushed, true));
+        let squashed = autosquash_todos(&original);
+        assert!(rewrites_pushed_commit(&original, &squashed, &pushed, true));
+    }
+
+    #[test]
+    fn rewrites_pushed_commit_ignores_local_fixup_after_pushed_prefix() {
+        let original = vec![
+            todo("aaa1111", "feat: pushed", Action::Pick),
+            todo("bbb2222", "feat: local", Action::Pick),
+            todo("ccc3333", "fixup! feat: local", Action::Pick),
+        ];
+        let pushed = BTreeSet::from(["aaa1111".to_owned()]);
+        let squashed = autosquash_todos(&original);
+        assert!(!rewrites_pushed_commit(&original, &squashed, &pushed, true));
+    }
+
+    #[test]
+    fn rewrites_pushed_commit_detects_fixup_across_dropped_commit() {
+        let original = vec![
+            todo("aaa1111", "feat: pushed", Action::Pick),
+            todo("bbb2222", "chore: temp", Action::Pick),
+            todo("ccc3333", "fixup! feat: pushed", Action::Pick),
+        ];
+        let current = vec![
+            todo("aaa1111", "feat: pushed", Action::Pick),
+            todo("bbb2222", "chore: temp", Action::Drop),
+            todo("ccc3333", "fixup! feat: pushed", Action::Fixup),
+        ];
+        let pushed = BTreeSet::from(["aaa1111".to_owned()]);
+        assert!(rewrites_pushed_commit(&original, &current, &pushed, true));
+    }
+
+    #[test]
+    fn rewrites_pushed_commit_warns_when_rebasing_onto_diverged_base() {
+        let original = vec![todo("aaa1111", "feat: pushed", Action::Pick)];
+        let pushed = BTreeSet::from(["aaa1111".to_owned()]);
+        assert!(rewrites_pushed_commit(&original, &original, &pushed, false));
+    }
 }

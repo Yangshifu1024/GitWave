@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use gitwave_core::{
@@ -11,7 +12,7 @@ use gitwave_core::{
             CheckoutChoice, CheckoutPlan, CheckoutPreparation, CheckoutStash, checkout_clean,
             checkout_dirty, prepare_commit_checkout,
         },
-        desktop_services::history_timestamp,
+        desktop_services::{CommitTarget, changes::create_fixup_commit, history_timestamp},
         use_cases::{ai_preview::AiTask, selected_repo_path},
     },
     domain::{
@@ -243,6 +244,9 @@ impl CommitActions {
         trigger: impl IntoElement,
         commit: Memo<Option<CommitSummary>>,
         can_write: impl Fn() -> bool + Copy + 'static,
+        can_fixup_staged: impl Fn() -> bool + Copy + 'static,
+        commit_target: impl Fn() -> Option<CommitTarget> + Copy + 'static,
+        head_reachable: Memo<Option<HashSet<String>>>,
         head_sha: Memo<Option<SharedString>>,
         current_branch: Memo<Option<SharedString>>,
         on_new_branch: impl Fn(String) + Copy + 'static,
@@ -382,6 +386,49 @@ impl CommitActions {
                         }
                     }),
             )
+            .child({
+                let is_merge = move || {
+                    commit.with(|commit| {
+                        commit
+                            .as_ref()
+                            .is_some_and(|commit| commit.parents.len() > 1)
+                    })
+                };
+                let is_reachable = move || {
+                    commit.with(|commit| {
+                        commit.as_ref().is_some_and(|commit| {
+                            head_reachable.with(|reachable| {
+                                reachable
+                                    .as_ref()
+                                    .is_none_or(|set| set.contains(&commit.sha))
+                            })
+                        })
+                    })
+                };
+                item("commits.menu.createFixup")
+                    .disabled(move || {
+                        !can_write() || !can_fixup_staged() || is_merge() || !is_reachable()
+                    })
+                    .tooltip(chrome::tooltip_label(move || {
+                        if is_merge() {
+                            t!("commits.menu.fixupMergeDisabled")
+                        } else if !is_reachable() {
+                            t!("commits.menu.fixupUnreachableDisabled")
+                        } else if !can_fixup_staged() {
+                            t!("commits.menu.fixupNoStagedDisabled")
+                        } else {
+                            String::new()
+                        }
+                    }))
+                    .on_select(move || {
+                        if let (Some(sha), Some(expected)) = (
+                            commit.with_untracked(|commit| commit.as_ref().map(|c| c.sha.clone())),
+                            commit_target(),
+                        ) {
+                            self.create_fixup(sha, expected, finished);
+                        }
+                    })
+            })
             .child(menu_separator().app_class("my-1 h-px bg-border"))
             .child(
                 item("commits.menu.copySha").on_select(move || {
@@ -422,6 +469,39 @@ impl CommitActions {
         } else {
             self.explanation.open(context, repo, task);
         }
+    }
+
+    fn create_fixup(
+        self,
+        target_sha: String,
+        expected: CommitTarget,
+        finished: impl Fn(Option<String>) + Copy + 'static,
+    ) {
+        let Some(repo) = self.repository.get_untracked() else {
+            return;
+        };
+        if self.busy.get_untracked() || self.show_changes.get_untracked() {
+            return;
+        }
+        self.busy.set(true);
+        let captured = repo.clone();
+        ui::spawn_for(self.owner, async move {
+            let result =
+                blocking(move || create_fixup_commit(&captured, &target_sha, &expected)).await;
+            self.busy.set(false);
+            if !self.is_current_repo(&repo) {
+                return;
+            }
+            match result {
+                Ok(Ok(sha)) => {
+                    self.notice
+                        .set(t!("commits.fixup.created", sha = short(&sha)).into());
+                    finished(Some(sha));
+                }
+                Ok(Err(error)) => self.notice.set(crate::locale::error_message(&error).into()),
+                Err(error) => self.notice.set(error.to_string().into()),
+            }
+        });
     }
 
     fn prepare(

@@ -26,7 +26,8 @@
       "rename": "Rename…",
       "mergeIntoCurrent": "Merge into current",
       "rebaseCurrentOntoThis": "Rebase current onto this",
-      "interactiveRebase": "Interactive rebase"
+      "interactiveRebase": "Interactive rebase",
+      "applyAllFixups": "Apply all fixups…"
     },
     "row": {
       "current": "current"
@@ -131,6 +132,10 @@
     },
     "irebase": {
       "title": "Interactive rebase onto {{name}}",
+      "applyFixupsTitle": "Apply all fixups",
+      "applyAllFixups": "Apply all fixups",
+      "autosquash": "Autosquash fixup and squash commits",
+      "pushedWarning": "This rebase will rewrite commits already pushed to a remote branch. You will need to force push afterward.",
       "noLocalCommits": "There are no local commits to replay onto this branch.",
       "completed": "Rebase complete",
       "stopped": "Rebase stopped: {{files}}",

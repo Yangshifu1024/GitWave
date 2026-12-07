@@ -434,16 +434,53 @@ pub(crate) fn commit_columns(
             "font-mono text-xs text-workbench-muted group-selected/history-row:text-foreground",
         )
         .truncate(),
-        text(move || {
+        dynamic(move || {
             commit.with(|commit| {
-                commit
+                let summary = commit
                     .as_ref()
-                    .map(|item| item.message_summary.clone())
-                    .unwrap_or_default()
+                    .map(|item| item.message_summary.as_str())
+                    .unwrap_or_default();
+                let (badge, rest) =
+                    match gitwave_core::application::desktop_services::autosquash_prefix(summary) {
+                        Some((
+                            gitwave_core::application::desktop_services::InteractiveRebaseAction::Fixup,
+                            rest,
+                        )) => (Some("fixup!"), rest),
+                        Some((
+                            gitwave_core::application::desktop_services::InteractiveRebaseAction::Squash,
+                            rest,
+                        )) => (Some("squash!"), rest),
+                        _ => (None, summary),
+                    };
+                if let Some(badge) = badge {
+                    view()
+                        .flex_row()
+                        .min_w(px(0.0))
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            view()
+                                .flex_none()
+                                .px_1()
+                                .app_class("rounded-sm border border-workbench-divider bg-muted text-[10px] font-mono text-muted-foreground")
+                                .child(text(badge)),
+                        )
+                        .child(
+                            text(rest.to_owned())
+                                .min_w(px(0.0))
+                                .flex_1()
+                                .app_class("text-[13px] group-selected/history-row:font-semibold")
+                                .truncate(),
+                        )
+                        .into_element()
+                } else {
+                    text(summary.to_owned())
+                        .app_class("text-[13px] group-selected/history-row:font-semibold")
+                        .truncate()
+                        .into_element()
+                }
             })
-        })
-        .app_class("text-[13px] group-selected/history-row:font-semibold")
-        .truncate(),
+        }),
         dynamic(move || {
             commit.with(|commit| {
                 let commit = commit.as_ref()?;

@@ -679,6 +679,93 @@ pub fn commit_at(repo: &Repository, message: &str, expected: &CommitTarget) -> R
     commit_inner(repo, message, Some(expected))
 }
 
+/// Format the subject line for a `fixup!` commit matching `git commit --fixup=<sha>`.
+pub fn fixup_commit_message(target_summary: &str) -> String {
+    format!("fixup! {}", target_summary.trim())
+}
+
+/// Create a `fixup! <target summary>` commit targeting a non-merge commit reachable from HEAD.
+pub fn create_fixup_commit(repo: &Repository, target_sha: &str) -> Result<String> {
+    create_fixup_commit_inner(repo, target_sha, None)
+}
+
+/// Create a `fixup! <target summary>` commit using the reviewed working-copy target.
+pub fn create_fixup_commit_at(
+    repo: &Repository,
+    target_sha: &str,
+    expected: &CommitTarget,
+) -> Result<String> {
+    create_fixup_commit_inner(repo, target_sha, Some(expected))
+}
+
+fn create_fixup_commit_inner(
+    repo: &Repository,
+    target_sha: &str,
+    expected: Option<&CommitTarget>,
+) -> Result<String> {
+    if repo.state() != git2::RepositoryState::Clean {
+        return Err(AppError::protocol(
+            codes::git::PULL_OPERATION_IN_PROGRESS,
+            "Finish or abort the current Git operation before creating a fixup commit.",
+        ));
+    }
+    if let Some(expected) = expected
+        && commit_target(repo)? != *expected
+    {
+        return Err(commit_target_changed());
+    }
+    let target_oid = Oid::from_str(target_sha).map_err(|error| {
+        AppError::protocol_with(
+            codes::git::BAD_OID,
+            format!("invalid commit id {target_sha}: {error}"),
+            &[("oid", target_sha.to_owned()), ("error", error.to_string())],
+        )
+    })?;
+    let target_commit = repo.find_commit(target_oid).map_err(|_| {
+        AppError::protocol_with(
+            codes::git::COMMIT_NOT_FOUND,
+            format!("commit not found: {target_sha}"),
+            &[("oid", target_sha.to_owned())],
+        )
+    })?;
+    if target_commit.parent_count() > 1 {
+        return Err(AppError::protocol(
+            codes::git::FIXUP_MERGE_COMMIT,
+            "cannot create a fixup commit targeting a merge commit",
+        ));
+    }
+    let head_oid = repo
+        .head()
+        .map_err(|error| {
+            if error.code() == git2::ErrorCode::UnbornBranch {
+                AppError::protocol(codes::git::HEAD_UNBORN, "HEAD has no commits yet")
+            } else {
+                map_git_err(error)
+            }
+        })?
+        .peel_to_commit()
+        .map_err(map_git_err)?
+        .id();
+    let reachable = head_oid == target_oid
+        || repo
+            .graph_descendant_of(head_oid, target_oid)
+            .map_err(map_git_err)?;
+    if !reachable {
+        return Err(AppError::protocol(
+            codes::git::FIXUP_UNREACHABLE_COMMIT,
+            "fixup target commit is not reachable from HEAD",
+        ));
+    }
+    let summary = target_commit.summary().ok().flatten().unwrap_or("").trim();
+    let subject = if summary.is_empty() {
+        target_sha.get(..7).unwrap_or(target_sha)
+    } else {
+        summary
+    };
+    let message = fixup_commit_message(subject);
+    commit_inner(repo, &message, expected)
+}
+
 fn commit_inner(
     repo: &Repository,
     message: &str,
@@ -2045,6 +2132,108 @@ mod reset_tests {
 
         let err = reset_head_hard(&repo, &tip.id().to_string()).unwrap_err();
         assert_eq!(err.category(), "Protocol");
+        cleanup(&path);
+    }
+
+    #[test]
+    fn create_fixup_commit_formats_message_and_commits_staged_changes() {
+        let (path, repo) = build_linear_repo(2);
+        let target = repo
+            .revparse_single("HEAD~1")
+            .unwrap()
+            .peel_to_commit()
+            .unwrap();
+        let target_summary = target.summary().ok().flatten().unwrap().to_owned();
+        let workdir = repo.workdir().unwrap();
+        std::fs::write(workdir.join("fix.txt"), "patched\n").unwrap();
+        stage_paths(&repo, &["fix.txt".into()]).unwrap();
+
+        let expected = commit_target(&repo).unwrap();
+        let new_sha = create_fixup_commit_at(&repo, &target.id().to_string(), &expected).unwrap();
+        let created = repo
+            .find_commit(git2::Oid::from_str(&new_sha).unwrap())
+            .unwrap();
+        assert_eq!(
+            created.summary().ok().flatten().unwrap(),
+            format!("fixup! {target_summary}")
+        );
+        cleanup(&path);
+    }
+
+    #[test]
+    fn create_fixup_commit_rejects_unreachable_and_merge_commits() {
+        let (path, repo) = build_linear_repo(2);
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        let parent = head.parent(0).unwrap();
+
+        // Create a side branch with an unreachable commit.
+        repo.branch("side", &parent, false).unwrap();
+        repo.set_head("refs/heads/side").unwrap();
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        std::fs::write(repo.workdir().unwrap().join("side.txt"), "side\n").unwrap();
+        stage_paths(&repo, &["side.txt".into()]).unwrap();
+        let side_sha = commit(&repo, "side commit").unwrap();
+
+        // Switch back to main and stage a change.
+        repo.set_head("refs/heads/main").unwrap();
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        std::fs::write(repo.workdir().unwrap().join("fix.txt"), "fix\n").unwrap();
+        stage_paths(&repo, &["fix.txt".into()]).unwrap();
+
+        let err = create_fixup_commit(&repo, &side_sha).unwrap_err();
+        assert_eq!(err.code(), codes::git::FIXUP_UNREACHABLE_COMMIT);
+
+        // Create a merge commit and verify it is rejected as a fixup target.
+        let side_commit = repo
+            .find_commit(git2::Oid::from_str(&side_sha).unwrap())
+            .unwrap();
+        let main_head = repo.head().unwrap().peel_to_commit().unwrap();
+        let sig = crate::git2_adapter::commit_signature(&repo).unwrap();
+        let tree = main_head.tree().unwrap();
+        let merge_oid = repo
+            .commit(
+                Some("HEAD"),
+                &sig,
+                &sig,
+                "Merge branch 'side'",
+                &tree,
+                &[&main_head, &side_commit],
+            )
+            .unwrap();
+        let err = create_fixup_commit(&repo, &merge_oid.to_string()).unwrap_err();
+        assert_eq!(err.code(), codes::git::FIXUP_MERGE_COMMIT);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn create_fixup_commit_at_handles_head_empty_index_and_stale_target() {
+        let (path, repo) = build_linear_repo(2);
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        let head_sha = head.id().to_string();
+        let head_summary = head.summary().ok().flatten().unwrap().to_owned();
+
+        let empty_expected = commit_target(&repo).unwrap();
+        let err = create_fixup_commit_at(&repo, &head_sha, &empty_expected).unwrap_err();
+        assert_eq!(err.code(), codes::git::NOTHING_TO_COMMIT);
+
+        std::fs::write(repo.workdir().unwrap().join("fix.txt"), "patched\n").unwrap();
+        stage_paths(&repo, &["fix.txt".into()]).unwrap();
+        let err = create_fixup_commit_at(&repo, &head_sha, &empty_expected).unwrap_err();
+        assert_eq!(err.code(), codes::git::COMMIT_TARGET_CHANGED);
+
+        let fresh_expected = commit_target(&repo).unwrap();
+        let new_sha = create_fixup_commit_at(&repo, &head_sha, &fresh_expected).unwrap();
+        let created = repo
+            .find_commit(git2::Oid::from_str(&new_sha).unwrap())
+            .unwrap();
+        assert_eq!(
+            created.summary().ok().flatten().unwrap(),
+            format!("fixup! {head_summary}")
+        );
         cleanup(&path);
     }
 }

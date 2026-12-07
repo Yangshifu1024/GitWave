@@ -2000,6 +2000,13 @@ pub(crate) fn workbench(
         state.git_busy,
         state.adding_repository,
     );
+    let interactive_rebase = crate::interactive_rebase::InteractiveRebase::new(
+        state.context,
+        state.active_repository,
+        state.git_busy,
+        state.status,
+        computed(move || changes.verified_change_count()),
+    );
     let menus = DesktopMenus {
         settings,
         transfer: crate::workspace_transfer::Transfer::new(
@@ -2166,7 +2173,7 @@ pub(crate) fn workbench(
         )
         .child(state.layout.panes(
             Divider::Navigator,
-            sidebar(state, show_changes, changes, menus),
+            sidebar(state, show_changes, changes, menus, interactive_rebase),
             view().flex_1().min_w(px(0.0)).min_h(px(0.0))
                 .app_class(crate::ui::glass_class("bg-background", "bg-workbench-glass-stage"))
                 .child(dynamic(move || {
@@ -2199,6 +2206,7 @@ pub(crate) fn workbench(
                             menus.tags,
                             sync,
                             changes,
+                            interactive_rebase,
                             workbench_activity(state, sync, auto_refresh),
                             refresh,
                             move |tip| {
@@ -2232,6 +2240,7 @@ pub(crate) fn workbench(
                 .dialogs(move || changes.refresh(state.active_repository.get_untracked(), true)),
         )
         .child(menus.branch_actions.dialog(refresh))
+        .child(interactive_rebase.dialog(refresh))
         .child(crate::about::dialog_content(menus.about, state.status, data_directory))
         .child(crate::quit_guard::guard(
             close_request,
@@ -2778,6 +2787,7 @@ fn sidebar(
     show_changes: Signal<bool>,
     changes: changes::Changes,
     menus: DesktopMenus,
+    interactive_rebase: crate::interactive_rebase::InteractiveRebase,
 ) -> impl IntoElement {
     let drag = signal(None::<RepositoryDrag>);
     let drop_target = signal(None::<usize>);
@@ -3054,7 +3064,7 @@ fn sidebar(
                                 refresh,
                                 menus.sync,
                                 menus.tags,
-                                computed(move || changes.verified_change_count()),
+                                interactive_rebase,
                             ))
                             .child(menus.stashes.sidebar(refresh))
                             .child(menus.tags.panel(move || state.resources.with(|resources| resources.tags.clone()), locate, refresh))
@@ -3095,6 +3105,7 @@ fn history(
     tags: crate::tags::Tags,
     sync: Sync,
     changes: changes::Changes,
+    interactive_rebase: crate::interactive_rebase::InteractiveRebase,
     activity: impl IntoElement,
     refresh: impl Fn() + Clone + 'static,
     finished: impl Fn(Option<String>) + Copy + 'static,
@@ -3136,11 +3147,64 @@ fn history(
             .with(|commits| history_view::graph_width(commits))
     });
     let current_head_sha = computed(move || {
-        state.branches.with(|branches| {
-            branches
+        state
+            .branches
+            .with(|branches| {
+                branches
+                    .iter()
+                    .find(|branch| branch.is_current)
+                    .map(|branch| SharedString::from(branch.last_commit_sha.clone()))
+            })
+            .or_else(|| {
+                changes
+                    .working_copy()
+                    .map(|wc| wc.sha)
+                    .filter(|sha| !sha.is_empty())
+                    .map(SharedString::from)
+            })
+    });
+    let head_reachable = computed(move || {
+        if search.has_query() {
+            return None;
+        }
+        let head = current_head_sha.get()?;
+        state.commits.with(|commits| {
+            if !commits.iter().any(|commit| commit.sha == head.as_ref()) {
+                return None;
+            }
+            let parents: std::collections::HashMap<&str, &[String]> = commits
                 .iter()
-                .find(|branch| branch.is_current)
-                .map(|branch| SharedString::from(branch.last_commit_sha.clone()))
+                .map(|c| (c.sha.as_str(), c.parents.as_slice()))
+                .collect();
+            let mut visited = HashSet::new();
+            let mut stack = vec![head.as_ref()];
+            while let Some(sha) = stack.pop() {
+                if !visited.insert(sha.to_owned()) {
+                    continue;
+                }
+                if let Some(ps) = parents.get(sha) {
+                    for parent in *ps {
+                        stack.push(parent.as_str());
+                    }
+                }
+            }
+            Some(visited)
+        })
+    });
+    let has_head_fixups = computed(move || {
+        head_reachable.with(|reachable| {
+            let Some(reachable) = reachable.as_ref() else {
+                return false;
+            };
+            state.commits.with(|commits| {
+                commits.iter().any(|commit| {
+                    reachable.contains(&commit.sha)
+                        && gitwave_core::application::desktop_services::autosquash_prefix(
+                            &commit.message_summary,
+                        )
+                        .is_some()
+                })
+            })
         })
     });
     let current_branch = computed(move || {
@@ -3261,6 +3325,9 @@ fn history(
                     trigger,
                     commit,
                     can_write,
+                    move || changes.can_create_fixup(),
+                    move || changes.commit_target(),
+                    head_reachable,
                     current_head_sha,
                     current_branch,
                     move |sha| branches.open_from(sha),
@@ -3382,6 +3449,15 @@ fn history(
                     },
                 ))
                 .child(view().flex_1().min_w(px(0.0)))
+                .child(when(
+                    move || has_head_fixups.get(),
+                    move || {
+                        crate::chrome::panel_action()
+                            .child(text(|| t!("branches.irebase.applyAllFixups")))
+                            .disabled(move || state.git_busy.get() || sync.busy.get())
+                            .on_press(move || interactive_rebase.open_apply_fixups())
+                    },
+                ))
                 .child(activity)
                 .child(
                     view()

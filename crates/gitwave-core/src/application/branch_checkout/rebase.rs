@@ -17,7 +17,8 @@ use crate::{
         error_codes::git as errors,
     },
     infrastructure::git::interactive_rebase::{
-        calculate_replay, plan_between, prepare_pause_contents, InteractiveRebaseKind,
+        calculate_replay, default_autosquash_enabled, find_fixup_rebase_base_from, plan_between,
+        prepare_pause_contents, pushed_oids_in_todos, InteractiveRebaseKind,
         InteractiveRebaseResult, InteractiveRebaseTodo, RebaseReplay,
     },
     infrastructure::git::worktree_guard::ensure_clean,
@@ -34,16 +35,31 @@ pub struct InteractiveRebasePlan {
     path: String,
     directory: CheckoutDirectory,
     head: ReferenceChain,
-    upstream_reference: String,
-    upstream: ReferenceChain,
+    upstream_reference: Option<String>,
+    upstream: Option<ReferenceChain>,
     upstream_commit: Oid,
     shallow: bool,
     todos: Vec<InteractiveRebaseTodo>,
+    autosquash_default: bool,
+    pushed_oids: BTreeSet<String>,
+    base_is_direct_parent: bool,
 }
 
 impl InteractiveRebasePlan {
     pub fn todos(&self) -> &[InteractiveRebaseTodo] {
         &self.todos
+    }
+
+    pub fn autosquash_default(&self) -> bool {
+        self.autosquash_default
+    }
+
+    pub fn pushed_oids(&self) -> &BTreeSet<String> {
+        &self.pushed_oids
+    }
+
+    pub fn base_is_direct_parent(&self) -> bool {
+        self.base_is_direct_parent
     }
 
     /// Reopen the same worktree and verify both refs, including aliases.
@@ -73,11 +89,19 @@ impl InteractiveRebasePlan {
         todos: &[InteractiveRebaseTodo],
     ) -> Result<InteractiveRebaseResult> {
         self.validate_todos(todos)?;
+        let extra_refs = self
+            .upstream
+            .as_ref()
+            .map_or(&[][..], |upstream| upstream.branch_chain.as_slice());
+        let pause_upstream = self
+            .upstream_reference
+            .clone()
+            .unwrap_or_else(|| self.upstream_commit.to_string());
         publish_candidate(
             WorktreePublication {
                 workspace: &self.workspace,
                 head: &self.head,
-                extra_refs: &self.upstream.branch_chain,
+                extra_refs,
                 existing_pause: None,
                 blocked_code: errors::IREBASE_BLOCKED,
                 blocked_message: "Finish the current Git operation before rebasing.",
@@ -124,7 +148,7 @@ impl InteractiveRebasePlan {
                     ),
                     RebaseReplay::Paused { tip, remaining } => {
                         let contents = prepare_pause_contents(
-                            &self.upstream_reference,
+                            &pause_upstream,
                             remaining.clone(),
                             Some(self.head.tip),
                             *tip,
@@ -190,10 +214,13 @@ impl InteractiveRebasePlan {
         }
         let repo = ctx.open_repo(&self.path).map_err(|_| changed())?;
         self.check_directory(&repo)?;
-        if ReferenceChain::read(&repo, "HEAD", changed).map_err(|_| changed())? != self.head
-            || ReferenceChain::read(&repo, &self.upstream_reference, changed)
-                .map_err(|_| changed())?
-                != self.upstream
+        if ReferenceChain::read(&repo, "HEAD", changed).map_err(|_| changed())? != self.head {
+            return Err(changed());
+        }
+        if let (Some(upstream_reference), Some(upstream)) =
+            (self.upstream_reference.as_deref(), self.upstream.as_ref())
+            && ReferenceChain::read(&repo, upstream_reference, changed).map_err(|_| changed())?
+                != *upstream
         {
             return Err(changed());
         }
@@ -234,20 +261,82 @@ pub fn prepare_interactive_rebase(
         .id();
     let shallow = repo.is_shallow();
     let todos = plan_between(&repo, head_commit, upstream_commit)?;
+    let autosquash_default = default_autosquash_enabled(&repo, &todos);
+    let pushed_oids = pushed_oids_in_todos(&repo, &todos);
+    let base_is_direct_parent = is_base_direct_parent(&repo, &todos, upstream_commit);
     let plan = InteractiveRebasePlan {
         workspace: workspace.to_owned(),
         repo_id: repo_id.to_owned(),
         path,
         directory,
         head,
-        upstream_reference,
-        upstream,
+        upstream_reference: Some(upstream_reference),
+        upstream: Some(upstream),
         upstream_commit,
         shallow,
         todos,
+        autosquash_default,
+        pushed_oids,
+        base_is_direct_parent,
     };
     plan.recheck(ctx)?;
     Ok(plan)
+}
+
+/// Prepare an interactive rebase plan spanning from the parent of the earliest
+/// commit targeted by a `fixup! ` / `squash! ` commit up to `HEAD`.
+pub fn prepare_fixup_autosquash(
+    ctx: &AppContext,
+    workspace: &str,
+    repo_id: &str,
+) -> Result<InteractiveRebasePlan> {
+    let path = selected_repo_path(ctx, workspace, repo_id)?;
+    let repo = ctx.open_repo(&path)?;
+    let directory = CheckoutDirectory::read(&repo)?;
+    let head = ReferenceChain::read(&repo, "HEAD", changed)?;
+    let head_commit = repo.find_commit(head.tip).map_err(raw_git_error)?.id();
+    let upstream_commit = find_fixup_rebase_base_from(&repo, head_commit)?.ok_or_else(|| {
+        AppError::protocol(
+            errors::FIXUP_NO_FIXUPS,
+            "No fixup! or squash! commits with a matching target were found on the current branch.",
+        )
+    })?;
+    let shallow = repo.is_shallow();
+    let todos = plan_between(&repo, head_commit, upstream_commit)?;
+    let pushed_oids = pushed_oids_in_todos(&repo, &todos);
+    let base_is_direct_parent = is_base_direct_parent(&repo, &todos, upstream_commit);
+    let plan = InteractiveRebasePlan {
+        workspace: workspace.to_owned(),
+        repo_id: repo_id.to_owned(),
+        path,
+        directory,
+        head,
+        upstream_reference: None,
+        upstream: None,
+        upstream_commit,
+        shallow,
+        todos,
+        autosquash_default: true,
+        pushed_oids,
+        base_is_direct_parent,
+    };
+    plan.recheck(ctx)?;
+    Ok(plan)
+}
+
+fn is_base_direct_parent(
+    repo: &Repository,
+    todos: &[InteractiveRebaseTodo],
+    upstream_commit: Oid,
+) -> bool {
+    let Some(first) = todos.first() else {
+        return true;
+    };
+    Oid::from_str(&first.oid)
+        .ok()
+        .and_then(|oid| repo.find_commit(oid).ok())
+        .and_then(|commit| commit.parent_id(0).ok())
+        .is_some_and(|parent| parent == upstream_commit)
 }
 
 fn changed() -> AppError {

@@ -1058,15 +1058,8 @@ pub(crate) fn panel(
     on_change: impl Fn() + Clone + 'static,
     sync: crate::sync::Sync,
     tags: crate::tags::Tags,
-    change_count: Memo<Option<usize>>,
+    rebase: crate::interactive_rebase::InteractiveRebase,
 ) -> impl IntoElement {
-    let rebase = crate::interactive_rebase::InteractiveRebase::new(
-        state.context,
-        state.repo,
-        state.busy,
-        state.notice,
-        change_count,
-    );
     let open = signal(true);
     let menu_target = signal(None::<SharedString>);
     let expanded_groups = signal(None::<Vec<SharedString>>);
@@ -1207,7 +1200,6 @@ pub(crate) fn panel(
                     })
                 })),
         )
-        .child(rebase.dialog(on_change))
 }
 
 struct BranchRow<L, C> {
@@ -1516,6 +1508,12 @@ fn branch_row(
                 rebase.open(branch.name);
             }
         }),
+    ))
+    .child(menu_action(
+        "branches.menu.applyAllFixups",
+        true,
+        Box::new(move || !current() || missing_tip()),
+        Box::new(move || rebase.open_apply_fixups()),
     ))
     .into_element()
 }
