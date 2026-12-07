@@ -33,6 +33,9 @@ pub const PUSH_CHANGED: &str = "git.push_changed";
 /// 推送（push）被拒：远端引用已存在且不可快进（常见于同名 tag 指向不同提交）。
 pub const PUSH_NON_FAST_FORWARD: &str = "git.push_non_fast_forward";
 
+/// 安全强制推送（--force-with-lease）被拒：远端分支自上次 fetch 后已变化或已存在。
+pub const PUSH_LEASE_STALE: &str = "git.push_lease_stale";
+
 /// Sync requires a remote to be selected/configured for the branch.
 pub const SYNC_REMOTE_REQUIRED: &str = "git.sync.remote_required";
 

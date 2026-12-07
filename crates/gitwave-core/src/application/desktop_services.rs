@@ -44,8 +44,8 @@ pub use crate::infrastructure::{
         partial::{Preview as PatchPreview, Selection as PatchSelection},
         rebase::RebaseKind,
         remote::{
-            CancelFlag, ConfirmedPush, PullOptions, PushDestination, PushRequest, PushTag,
-            RemoteInfo,
+            CancelFlag, ConfirmedPush, PullOptions, PushDestination, PushLease, PushRequest,
+            PushTag, RemoteInfo,
         },
         repo_adapter::{CloneProgress, PreparedCloneDestination},
         submodule::SubmoduleInfo,

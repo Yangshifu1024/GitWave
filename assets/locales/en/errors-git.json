@@ -11,7 +11,8 @@
       "push_auth_failed": "Push authentication failed: {{error}}",
       "push_failed": "Push failed: {{error}}",
       "push_changed": "The branch or push destination changed. Open Push again.",
-      "push_non_fast_forward": "Push rejected: the remote branch cannot be fast-forwarded — your local branch is behind or has diverged from the remote. Pull to sync first and push again; enable Force push only if you mean to overwrite. ({{error}})",
+      "push_non_fast_forward": "Push rejected: the remote branch cannot be fast-forwarded — your local branch is behind or has diverged from the remote. Pull to sync first and push again; enable Force push with lease only if you mean to overwrite. ({{error}})",
+      "push_lease_stale": "The remote branch has new commits since your last fetch. Force push was cancelled.",
       "sync": {
         "remote_required": "Set a remote for this branch before syncing.",
         "branch_required": "Check out a local branch first."

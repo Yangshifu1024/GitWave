@@ -190,7 +190,7 @@ pub(super) struct TrackingUpdate {
     previous: Option<Oid>,
 }
 
-fn tracking_name(remote: &Remote<'_>, branch: &str) -> Result<Option<String>> {
+pub(super) fn tracking_name(remote: &Remote<'_>, branch: &str) -> Result<Option<String>> {
     for spec in remote.refspecs() {
         if spec.direction() == Direction::Fetch && spec.src_matches(branch) {
             let destination = spec.transform(branch).map_err(raw_git_error)?;

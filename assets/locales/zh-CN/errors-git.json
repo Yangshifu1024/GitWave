@@ -11,7 +11,8 @@
       "push_auth_failed": "推送认证失败：{{error}}",
       "push_failed": "推送失败：{{error}}",
       "push_changed": "分支或推送目标已变化，请重新打开推送确认框。",
-      "push_non_fast_forward": "推送被拒：远端分支不可快进更新——本地落后于远端或与远端历史不一致。请先拉取同步远端，确认无误后再推送；确要覆盖可勾选「强制推送」。（{{error}}）",
+      "push_non_fast_forward": "推送被拒：远端分支不可快进更新——本地落后于远端或与远端历史不一致。请先拉取同步远端，确认无误后再推送；确要覆盖可勾选「安全强制推送（--force-with-lease）」。（{{error}}）",
+      "push_lease_stale": "远端分支在你上次 fetch 后有新提交，已取消强推。",
       "sync": {
         "remote_required": "同步前请先为此分支设置远程仓库。",
         "branch_required": "请先检出一个本地分支。"
