@@ -24,7 +24,10 @@
       "viewUpdate": "View update",
       "upToDate": "You're up to date",
       "available": "{{version}} available",
-      "cancelRefresh": "Cancel Workspace Refresh"
+      "cancelRefresh": "Cancel Workspace Refresh",
+      "debug": "Debug",
+      "showResourceUsageCheckbox": "Show CPU and memory usage in the sidebar footer",
+      "showResourceUsageHint": "Samples GitWave and its child processes every 3 seconds (per-core CPU% and physical memory). Pauses when disabled or when the sidebar is hidden."
     },
     "appearance": {
       "style": "Style",

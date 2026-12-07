@@ -27,6 +27,7 @@ mod quit_guard;
 mod remotes;
 mod repository_add;
 mod repository_setup;
+mod resource_monitor;
 mod settings;
 mod ssh_settings;
 mod stashes;

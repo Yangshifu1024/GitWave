@@ -24,7 +24,10 @@
       "viewUpdate": "查看更新",
       "upToDate": "已是最新版本",
       "available": "{{version}} 可用",
-      "cancelRefresh": "取消工作区刷新"
+      "cancelRefresh": "取消工作区刷新",
+      "debug": "调试",
+      "showResourceUsageCheckbox": "在侧边栏底部显示 CPU 与内存占用",
+      "showResourceUsageHint": "每 3 秒统计一次 GitWave 主进程及子进程的 CPU（单核 100% 制）与物理内存占用。关闭或收起侧边栏时停止采样。"
     },
     "appearance": {
       "style": "样式",

@@ -21,7 +21,11 @@
       "missingRepository": "Repository is missing",
       "addToStart": "Add a repository to get started",
       "loadingRepository": "Loading repository…",
-      "repositoryPath": "Repository path"
+      "repositoryPath": "Repository path",
+      "resourceUsageSummary": "CPU {{cpu}} · MEM {{memory}}",
+      "resourceUsageMain": "Main: CPU {{cpu}} · MEM {{memory}}",
+      "resourceUsageChildren": "Children ({{count}}): CPU {{cpu}} · MEM {{memory}}",
+      "resourceUsageNoChildren": "Children: none"
     },
     "emptyState": {
       "noWorkspaceTitle": "No workspace selected",

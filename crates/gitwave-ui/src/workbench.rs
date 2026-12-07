@@ -2799,6 +2799,9 @@ fn sidebar(
         }
     });
     let transfer = menus.transfer;
+    let resource_monitor = crate::resource_monitor::ResourceMonitor::new(move || {
+        menus.settings.show_resource_usage() && state.layout.navigator_visible.get()
+    });
     let remotes = crate::remotes::Remotes::new(
         state.context,
         state.active_repository,
@@ -3040,27 +3043,30 @@ fn sidebar(
                 })),
         )
         .child(
-            scroll().flex_1().min_h(px(0.0))
-                .style_when(move || state.active_repository.with(Option::is_none), |style| style.hidden())
-                .child(
-                    view().gap_1().px_3().pb_2()
-                        .child(branches::panel(
-                            menus.branch_actions,
-                            locate,
-                            refresh,
-                            menus.sync,
-                            menus.tags,
-                            computed(move || changes.verified_change_count()),
-                        ))
-                        .child(menus.stashes.sidebar(refresh))
-                        .child(menus.tags.panel(move || state.resources.with(|resources| resources.tags.clone()), locate, refresh))
-                        .child(menus.worktrees.sidebar(refresh, move |repo| state.repository_created(repo)))
-                        .child(menus.submodules.sidebar(refresh))
-                        .child(remotes.controls(refresh, move |name| {
-                            let _ = menus.sync.fetch_remote(name, refresh);
-                        })),
-                ),
+            view().flex_1().min_h(px(0.0)).child(
+                scroll().flex_1().min_h(px(0.0))
+                    .style_when(move || state.active_repository.with(Option::is_none), |style| style.hidden())
+                    .child(
+                        view().gap_1().px_3().pb_2()
+                            .child(branches::panel(
+                                menus.branch_actions,
+                                locate,
+                                refresh,
+                                menus.sync,
+                                menus.tags,
+                                computed(move || changes.verified_change_count()),
+                            ))
+                            .child(menus.stashes.sidebar(refresh))
+                            .child(menus.tags.panel(move || state.resources.with(|resources| resources.tags.clone()), locate, refresh))
+                            .child(menus.worktrees.sidebar(refresh, move |repo| state.repository_created(repo)))
+                            .child(menus.submodules.sidebar(refresh))
+                            .child(remotes.controls(refresh, move |name| {
+                                let _ = menus.sync.fetch_remote(name, refresh);
+                            })),
+                    ),
+            ),
         )
+        .child(resource_monitor.footer())
         .child(transfer.dialogs(move |workspace| {
             let id = workspace.id.clone();
             state.workspaces.update(|items| {

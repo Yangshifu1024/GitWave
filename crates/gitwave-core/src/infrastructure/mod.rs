@@ -8,6 +8,7 @@ pub mod external_tools;
 pub mod history_time;
 #[cfg(test)]
 mod observability;
+pub mod resource_usage;
 pub mod ssh;
 
 pub mod github_pr;
