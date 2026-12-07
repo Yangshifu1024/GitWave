@@ -3,7 +3,7 @@ use gitwave_core::{
         AppContext, auto_refresh,
         desktop_preferences::{
             APPEARANCE_KEY, AUTO_UPDATE_KEY, DEFAULT_SHORTCUTS, LANGUAGE_KEY, REPLY_LANGUAGE_KEY,
-            SHORTCUTS_KEY,
+            SHORTCUTS_KEY, SHOW_RESOURCE_USAGE_KEY,
         },
         desktop_services::{interface_settings, sanitize_ai_language},
         get_proxy_settings, set_proxy_settings,
@@ -179,6 +179,7 @@ pub(crate) struct Settings {
     language: Signal<Option<SharedString>>,
     reply_language: Signal<Option<SharedString>>,
     auto_update: Signal<Option<bool>>,
+    show_resource_usage: Signal<Option<bool>>,
     updates: Updates,
     pub(crate) refresh: Signal<Option<auto_refresh::Preference>>,
     refresh_enabled: Signal<bool>,
@@ -249,6 +250,7 @@ impl Settings {
             language: signal(None),
             reply_language: signal(None),
             auto_update: signal(None),
+            show_resource_usage: signal(None),
             updates,
             refresh: signal(None),
             refresh_enabled: signal(false),
@@ -289,6 +291,7 @@ impl Settings {
                         saved.language,
                         saved.reply_language,
                         saved.auto_update,
+                        saved.show_resource_usage,
                         refresh,
                         saved.fonts,
                     ))
@@ -302,6 +305,7 @@ impl Settings {
                         language,
                         reply_language,
                         auto_update,
+                        show_resource_usage,
                         refresh,
                         preferences,
                     ))) => {
@@ -330,6 +334,11 @@ impl Settings {
                         ));
                         let auto_update = auto_update.as_deref() != Some("false");
                         settings.auto_update.set(Some(auto_update));
+                        let show_resource_usage = show_resource_usage
+                            .as_deref()
+                            .and_then(|raw| serde_json::from_str::<bool>(raw).ok())
+                            .unwrap_or(false);
+                        settings.show_resource_usage.set(Some(show_resource_usage));
                         if auto_update {
                             crate::ui::spawn_for(settings.owner, async move {
                                 timer(std::time::Duration::from_secs(3)).await;
@@ -379,6 +388,10 @@ impl Settings {
 
     pub(crate) fn check_for_updates(self) {
         self.updates.check(false);
+    }
+
+    pub(crate) fn show_resource_usage(self) -> bool {
+        self.show_resource_usage.get() == Some(true)
     }
 
     pub(crate) fn open(self) {
@@ -531,6 +544,18 @@ impl Settings {
                     .child(self.updates.feedback(true)),
             )
             .child(self.repository_policy_controls())
+            .child(heading(|| t!("settings.general.debug")))
+            .child(
+                crate::ui::checkbox(
+                    || t!("settings.general.showResourceUsageCheckbox"),
+                    move || self.show_resource_usage.get() == Some(true),
+                    move |checked| self.save_show_resource_usage(checked),
+                )
+                .disabled(move || {
+                    self.busy.get() || self.show_resource_usage.with(Option::is_none)
+                }),
+            )
+            .child(hint(|| t!("settings.general.showResourceUsageHint")))
     }
 
     fn shortcut_controls(self) -> impl IntoElement {
@@ -1022,6 +1047,25 @@ impl Settings {
         self.save_app_setting(context, AUTO_UPDATE_KEY, enabled.to_string(), move || {
             self.auto_update.set(Some(enabled));
         });
+    }
+
+    fn save_show_resource_usage(self, enabled: bool) {
+        let Some(context) = self.context.get_untracked() else {
+            return;
+        };
+        if self.busy.get_untracked() || self.show_resource_usage.get_untracked() == Some(enabled) {
+            return;
+        }
+        self.busy.set(true);
+        self.error.set(None);
+        self.save_app_setting(
+            context,
+            SHOW_RESOURCE_USAGE_KEY,
+            enabled.to_string(),
+            move || {
+                self.show_resource_usage.set(Some(enabled));
+            },
+        );
     }
 
     fn save_refresh(self) {

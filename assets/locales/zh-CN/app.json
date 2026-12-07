@@ -21,7 +21,11 @@
       "missingRepository": "仓库已丢失",
       "addToStart": "添加仓库以开始",
       "loadingRepository": "正在加载仓库…",
-      "repositoryPath": "仓库路径"
+      "repositoryPath": "仓库路径",
+      "resourceUsageSummary": "CPU {{cpu}} · MEM {{memory}}",
+      "resourceUsageMain": "主进程：CPU {{cpu}} · MEM {{memory}}",
+      "resourceUsageChildren": "子进程（{{count}}）：CPU {{cpu}} · MEM {{memory}}",
+      "resourceUsageNoChildren": "子进程：无"
     },
     "emptyState": {
       "noWorkspaceTitle": "未选择工作区",

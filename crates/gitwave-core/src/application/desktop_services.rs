@@ -5,7 +5,7 @@ use std::path::Path;
 use super::{
     desktop_preferences::{
         FontPreference, APPEARANCE_KEY, AUTO_UPDATE_KEY, LANGUAGE_KEY, REPLY_LANGUAGE_KEY,
-        SHORTCUTS_KEY,
+        SHORTCUTS_KEY, SHOW_RESOURCE_USAGE_KEY,
     },
     get_proxy_settings,
     use_cases::workspace_export_json,
@@ -55,6 +55,9 @@ pub use crate::infrastructure::{
     github_pr::Target as PullRequestTarget,
     history_time::{absolute_timestamp as history_timestamp, label as history_time_label},
     persistence::desktop_files::{workspace_transfer_filename, WorkspaceExport},
+    resource_usage::{
+        format_cpu_percent, format_memory_bytes, ResourceUsageSampler, ResourceUsageSnapshot,
+    },
     ssh::keys::{expand_tilde, SshKey, SshKeyList, SshTestResult},
 };
 
@@ -73,6 +76,7 @@ pub struct InterfaceSettings {
     pub language: Option<String>,
     pub reply_language: Option<String>,
     pub auto_update: Option<String>,
+    pub show_resource_usage: Option<String>,
 }
 
 pub fn interface_settings(context: &AppContext, style_key: &str) -> Result<InterfaceSettings> {
@@ -96,6 +100,7 @@ pub fn interface_settings(context: &AppContext, style_key: &str) -> Result<Inter
         language: store.get(LANGUAGE_KEY)?,
         reply_language: store.get(REPLY_LANGUAGE_KEY)?,
         auto_update: store.get(AUTO_UPDATE_KEY)?,
+        show_resource_usage: store.get(SHOW_RESOURCE_USAGE_KEY)?,
     })
 }
 

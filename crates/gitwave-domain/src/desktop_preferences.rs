@@ -2,6 +2,7 @@
 
 pub const APPEARANCE_KEY: &str = "gitwave-theme";
 pub const AUTO_UPDATE_KEY: &str = "auto_update";
+pub const SHOW_RESOURCE_USAGE_KEY: &str = "gitwave.debug.showResourceUsage";
 pub const LANGUAGE_KEY: &str = "gitwave.language";
 pub const REPLY_LANGUAGE_KEY: &str = "gitwave.aiLanguage";
 pub const SHORTCUTS_KEY: &str = "nsh.shortcuts";
