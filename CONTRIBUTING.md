@@ -30,8 +30,10 @@ This checks formatting with rustfmt, runs Clippy with warnings denied, tests the
 Install the CLI for your native desktop from the pinned [NSH v0.8.1 release](https://github.com/longbridge/nsh/releases/tag/v0.8.1). Confirm the release with `nsh --version`, then run this from the repository root.
 
 ```sh
-nsh run
+make dev
 ```
+
+`make dev` runs `nsh run` with `CARGO_TARGET_DIR` set to `target-nsh/` (overridable via `DEV_TARGET_DIR`) so `cargo gc` in `make check` does not evict NSH runner artifacts. Running raw `nsh run` shares the default `target/` directory.
 
 On Linux, install the GTK 4 and WebKitGTK development packages. The preview stores its workspace catalog in a separate `GitWave-NSH-Preview` data directory. Add a repository there to try the migrated workflows.
 
@@ -46,7 +48,7 @@ cargo gc test --workspace --locked
 cargo gc clippy --workspace --locked --all-targets -- -D warnings
 ```
 
-The repository's `.cargo/config.toml` keeps four generations and applies a 12 GiB cleanup target per build profile. The newest generation can exceed that target. Run `cargo gc --dry-run` to inspect stale artifacts or `cargo gc` to collect them without a build.
+The repository's `.cargo/config.toml` keeps four generations and applies a 12 GiB cleanup target per build profile. The newest generation can exceed that target. Run `cargo gc --dry-run` to inspect stale artifacts or `cargo gc` to collect them without a build. Because `make dev` keeps its Cargo cache in `target-nsh/` outside `target/`, reclaim that cache separately when needed (for example with `cargo clean --target-dir target-nsh` or `rm -rf target-nsh`).
 
 ## PR checklist
 
