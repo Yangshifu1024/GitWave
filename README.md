@@ -31,6 +31,17 @@ On all platforms, install Rust 1.100 or later, GNU Make, Python 3, and the [NSH 
 | `make dev` | Run the desktop app with an isolated development profile |
 | `make check` | Check formatting, lint, tests, and translations |
 | `make build` | Run the checks and package for the host platform |
+| `make gc` | Collect stale Cargo build artifacts with `cargo-gc` |
+
+### Optional build tools (`sccache` & `cargo-gc`)
+
+- **[`sccache`](https://github.com/mozilla/sccache)** caches compiled Rust crates across branches and worktrees:
+  - Install with `brew install sccache` (macOS) or `cargo install sccache --locked`.
+  - Enable via `export RUSTC_WRAPPER=sccache` or by adding `rustc-wrapper = "sccache"` under `[build]` in `~/.cargo/config.toml`.
+  - Inspect cache hit rates with `sccache --show-stats`.
+- **[`cargo-gc`](https://github.com/leostera/cargo-gc/releases/tag/v0.2)** keeps `target/` disk usage bounded (`.cargo/config.toml` keeps 4 generations with a `12G` cleanup target per profile):
+  - Install with `cargo install --git https://github.com/leostera/cargo-gc --tag v0.2 --locked`.
+  - When installed, `make lint`, `make test`, and `make check` automatically wrap Cargo with `cargo gc`; run `make gc` or `cargo gc --dry-run` to reclaim or inspect stale artifacts manually.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution workflow.
 

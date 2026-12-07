@@ -60,6 +60,11 @@ make check   # Rust formatting, Clippy, tests, and translation checks
 
 Use `make fmt-check`, `make lint`, and `make test` for the individual native gates. CI checks the Rust workspace and translation catalog.
 
+### Build cache and artifact hygiene (`sccache` & `cargo-gc`)
+
+- **`cargo-gc`**: `Makefile` automatically wraps `make lint`, `make test`, and `make check` with `cargo gc` when `cargo-gc` is installed, using `.cargo/config.toml` (`keep = 4`, `max-size = "12G"`). Prefer `make` targets (or `cargo gc <cmd>` when running targeted Cargo commands) and use `make gc` / `cargo gc --dry-run` to reclaim or inspect stale artifacts. `make dev` isolates its build directory in `target-nsh/` so `cargo gc` does not evict NSH runner artifacts.
+- **`sccache`**: When `sccache` is configured on the host (via `RUSTC_WRAPPER=sccache` or `~/.cargo/config.toml`), keep `RUSTC_WRAPPER` intact so cross-branch and worktree builds reuse the compiler cache. Check cache health with `sccache --show-stats` if rebuilds are unexpectedly slow.
+
 ## Release and website information
 
 When a feature ships, update the affected release notes, usage instructions and website information.

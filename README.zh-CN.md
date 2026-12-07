@@ -31,6 +31,17 @@ GitWave 是一款使用 Rust 和 NSH 构建的桌面 Git 客户端，提供可�
 | `make dev` | 使用隔离的开发配置运行桌面应用 |
 | `make check` | 检查格式和翻译、运行 lint 与测试 |
 | `make build` | 运行检查并为当前平台打包 |
+| `make gc` | 使用 `cargo-gc` 清理过期的 Cargo 构建产物 |
+
+### 可选构建加速与清理工具（`sccache` 与 `cargo-gc`）
+
+- **[`sccache`](https://github.com/mozilla/sccache)** 用于跨分支与 worktree 复用 Rust 编译缓存：
+  - 通过 `brew install sccache`（macOS）或 `cargo install sccache --locked` 安装。
+  - 通过 `export RUSTC_WRAPPER=sccache` 或在 `~/.cargo/config.toml` 的 `[build]` 下配置 `rustc-wrapper = "sccache"` 启用。
+  - 运行 `sccache --show-stats` 查看缓存命中统计。
+- **[`cargo-gc`](https://github.com/leostera/cargo-gc/releases/tag/v0.2)** 用于控制 `target/` 目录体积（仓库 `.cargo/config.toml` 默认保留 4 代产物、每个 profile 上限 `12G`）：
+  - 通过 `cargo install --git https://github.com/leostera/cargo-gc --tag v0.2 --locked` 安装。
+  - 安装后 `make lint`、`make test` 和 `make check` 会自动通过 `cargo gc` 执行；也可手动运行 `make gc` 或 `cargo gc --dry-run` 清理或预览过期产物。
 
 贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
