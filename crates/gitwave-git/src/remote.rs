@@ -321,12 +321,46 @@ pub fn fetch(
     )
 }
 
+/// Expected remote branch state for `--force-with-lease` pushes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PushLease {
+    /// Remote branch must currently point to this OID.
+    Expected(Oid),
+    /// Remote branch must not exist yet (no local tracking ref was seen).
+    MustNotExist,
+}
+
+impl PushLease {
+    /// First 7 hex characters of the expected OID, or `None` when the remote
+    /// branch must not exist yet.
+    pub fn short_sha(self) -> Option<String> {
+        match self {
+            Self::Expected(oid) => Some(oid.to_string().chars().take(7).collect()),
+            Self::MustNotExist => None,
+        }
+    }
+}
+
+/// Resolve the local remote-tracking ref for `(remote_name, branch)` as a
+/// `--force-with-lease` expectation.
+pub fn resolve_push_lease(repo: &Repository, remote_name: &str, branch: &str) -> Result<PushLease> {
+    let remote = repo.find_remote(remote_name).map_err(map_git_err)?;
+    let source = format!("refs/heads/{branch}");
+    let tracking_ref = push_target::tracking_name(&remote, &source)?
+        .unwrap_or_else(|| format!("refs/remotes/{remote_name}/{branch}"));
+    match repo.refname_to_id(&tracking_ref) {
+        Ok(oid) => Ok(PushLease::Expected(oid)),
+        Err(error) if error.code() == git2::ErrorCode::NotFound => Ok(PushLease::MustNotExist),
+        Err(error) => Err(map_git_err(error)),
+    }
+}
+
 /// Options controlling [`push_with_options`].
 #[derive(Debug, Clone, Default)]
 pub struct PushRequest {
     /// Push local tags whose target is the pushed branch's tip commit.
     pub tags: bool,
-    /// Force-update the remote branch (leading `+` refspec).
+    /// Force-update the remote branch with `--force-with-lease` semantics.
     pub force: bool,
     /// Push this local branch instead of the current HEAD branch
     /// (Fork-style "push any branch from its context menu").
@@ -335,6 +369,9 @@ pub struct PushRequest {
     pub confirmed: Option<ConfirmedPush>,
     /// Selected destination from a branch-sidebar confirmation.
     pub destination: Option<PushDestination>,
+    /// Snapshotted lease for `--force-with-lease`. When `None` and `force` is
+    /// `true`, resolved from the local remote-tracking ref at push time.
+    pub lease: Option<PushLease>,
 }
 
 #[derive(Debug, Clone)]
@@ -431,17 +468,27 @@ pub fn push_with_options(
             head.shorthand().unwrap_or("HEAD").to_string()
         }
     };
-    let force = if opts.force { "+" } else { "" };
+    let branch_force = if opts.force { "+" } else { "" };
     let destination = format!("refs/heads/{branch}");
+    let branch_lease = if opts.force {
+        Some(match opts.lease {
+            Some(lease) => lease,
+            None => resolve_push_lease(repo, remote_name, &branch)?,
+        })
+    } else {
+        None
+    };
+    let source_oid = match &opts.confirmed {
+        Some(confirmed) => Oid::from_str(&confirmed.tip).map_err(map_git_err)?,
+        None => repo.refname_to_id(&destination).map_err(map_git_err)?,
+    };
     let source = match &opts.confirmed {
-        Some(confirmed) => Oid::from_str(&confirmed.tip)
-            .map_err(map_git_err)?
-            .to_string(),
+        Some(_) => source_oid.to_string(),
         None => destination.clone(),
     };
     // An object-ID source pins what was reviewed, including across auth and
     // non-fast-forward retries, even if an external process changes a ref.
-    let mut refspecs = vec![format!("{force}{source}:{destination}")];
+    let mut refspecs = vec![format!("{branch_force}{source}:{destination}")];
     if opts.tags {
         let tags = match &opts.confirmed {
             Some(confirmed) => confirmed.tags.clone(),
@@ -451,14 +498,21 @@ pub fn push_with_options(
             }
         };
         for tag in tags {
-            let destination = format!("refs/tags/{}", tag.name);
+            let tag_destination = format!("refs/tags/{}", tag.name);
             let source = if opts.confirmed.is_some() {
                 tag.oid.to_string()
             } else {
-                destination.clone()
+                tag_destination.clone()
             };
-            refspecs.push(format!("{force}{source}:{destination}"));
+            // Tags never receive a leading `+`: force-pushing a branch must
+            // not implicitly overwrite diverged remote tags.
+            refspecs.push(format!("{source}:{tag_destination}"));
         }
+    }
+
+    enum PushAttemptError {
+        LeaseStale,
+        Git(git2::Error),
     }
 
     // Each attempt needs fresh callbacks, and the raw git2 error is needed
@@ -469,86 +523,130 @@ pub fn push_with_options(
     // after negotiation), so a later 401 is transient and must not erase
     // the helper's stored credential.
     let attempt_cancel = cancel.clone();
-    let mut push_once =
-        move |specs: &[String], allow_reject: bool| -> std::result::Result<(), git2::Error> {
-            let check_cancel = || {
-                if attempt_cancel
-                    .as_ref()
-                    .is_some_and(|flag| flag.load(Ordering::Relaxed))
+    let branch_destination = destination.clone();
+    let branch_spec_suffix = format!(":{destination}");
+    let mut push_once = move |specs: &[String],
+                              allow_reject: bool|
+          -> std::result::Result<(), PushAttemptError> {
+        let check_cancel = || {
+            if attempt_cancel
+                .as_ref()
+                .is_some_and(|flag| flag.load(Ordering::Relaxed))
+            {
+                return Err(git2::Error::from_str("push cancelled by user"));
+            }
+            Ok(())
+        };
+        check_cancel().map_err(PushAttemptError::Git)?;
+        let refs: Vec<&str> = specs.iter().map(String::as_str).collect();
+        let checks_branch_lease =
+            branch_lease.is_some() && specs.iter().any(|spec| spec.ends_with(&branch_spec_suffix));
+        let lease_stale = std::cell::Cell::new(false);
+        let mut rejected = Vec::new();
+        let result = {
+            let mut po = PushOptions::new();
+            if restrict_redirects {
+                po.follow_redirects(git2::RemoteRedirect::None);
+            }
+            let mut cb = creds.callbacks();
+            cb.push_negotiation(|updates| {
+                check_cancel()?;
+                if let Some(expected_lease) = checks_branch_lease.then_some(branch_lease).flatten()
                 {
-                    return Err(git2::Error::from_str("push cancelled by user"));
+                    let branch_update = updates.iter().find(|update| {
+                        update
+                            .dst_refname()
+                            .is_ok_and(|name| name == branch_destination)
+                    });
+                    let matches = match (expected_lease, branch_update) {
+                        (PushLease::Expected(expected), Some(update)) => {
+                            !update.src().is_zero() && update.src() == expected
+                        }
+                        (PushLease::Expected(expected), None) => expected == source_oid,
+                        (PushLease::MustNotExist, Some(update)) => update.src().is_zero(),
+                        (PushLease::MustNotExist, None) => false,
+                    };
+                    if !matches {
+                        lease_stale.set(true);
+                        return Err(git2::Error::from_str("remote branch lease mismatch"));
+                    }
                 }
                 Ok(())
-            };
-            check_cancel()?;
-            let refs: Vec<&str> = specs.iter().map(String::as_str).collect();
-            let mut rejected = Vec::new();
-            let result = {
-                let mut po = PushOptions::new();
-                if restrict_redirects {
-                    po.follow_redirects(git2::RemoteRedirect::None);
-                }
-                let mut cb = creds.callbacks();
-                cb.push_negotiation(|_| check_cancel());
-                if let Some(progress) = on_progress {
-                    cb.push_transfer_progress(move |current, total, bytes| {
-                        progress(SyncProgress {
-                            operation: SyncOperation::Push,
-                            received_objects: current as u64,
-                            total_objects: total as u64,
-                            received_bytes: bytes as u64,
-                            request_id: request_id.to_owned(),
-                        });
+            });
+            if let Some(progress) = on_progress {
+                cb.push_transfer_progress(move |current, total, bytes| {
+                    progress(SyncProgress {
+                        operation: SyncOperation::Push,
+                        received_objects: current as u64,
+                        total_objects: total as u64,
+                        received_bytes: bytes as u64,
+                        request_id: request_id.to_owned(),
                     });
-                }
-                cb.push_update_reference(|name, status| {
-                    if let Some(reason) = status {
-                        rejected.push(format!("{name}: {reason}"));
-                    }
-                    Ok(())
                 });
-                po.remote_callbacks(cb);
-                attach_proxy(&mut po, &proxy)?;
-                remote.push(&refs, Some(&mut po))
-            };
-            match result {
-                Ok(()) => {
-                    creds.approve();
-                    if rejected.is_empty() {
-                        Ok(())
-                    } else {
-                        Err(git2::Error::from_str(&rejected.join(", ")))
-                    }
+            }
+            cb.push_update_reference(|name, status| {
+                if let Some(reason) = status {
+                    rejected.push(format!("{name}: {reason}"));
                 }
-                Err(e) => {
-                    if e.code() == git2::ErrorCode::Auth && allow_reject {
-                        creds.reject();
-                    }
-                    Err(e)
+                Ok(())
+            });
+            po.remote_callbacks(cb);
+            attach_proxy(&mut po, &proxy).map_err(PushAttemptError::Git)?;
+            remote.push(&refs, Some(&mut po))
+        };
+        if lease_stale.get() {
+            return Err(PushAttemptError::LeaseStale);
+        }
+        match result {
+            Ok(()) => {
+                creds.approve();
+                if rejected.is_empty() {
+                    Ok(())
+                } else {
+                    Err(PushAttemptError::Git(git2::Error::from_str(
+                        &rejected.join(", "),
+                    )))
                 }
             }
-        };
-    let surface = |e: git2::Error| -> AppError {
-        match e.code() {
-            git2::ErrorCode::NotFastForward => AppError::protocol_with(
-                codes::git::PUSH_NON_FAST_FORWARD,
-                format!("push rejected (non-fast-forward): {e}"),
-                &[("error", e.to_string())],
-            ),
-            git2::ErrorCode::Auth => AppError::credential_with(
-                codes::git::PUSH_AUTH_FAILED,
-                format!("push auth: {e}"),
-                &auth_params(&e, remote_name, credential_origin.as_deref()),
-            ),
-            _ => AppError::network_with(
-                codes::git::PUSH_FAILED,
-                format!("push failed: {e}"),
-                &[("error", e.to_string())],
-            ),
+            Err(e) => {
+                if e.code() == git2::ErrorCode::Auth && allow_reject {
+                    creds.reject();
+                }
+                Err(PushAttemptError::Git(e))
+            }
         }
     };
-    let report = |e: git2::Error| -> AppError {
-        cancelled_if_flagged::<AppError>(cancel.as_deref(), Err(surface(e))).unwrap_err()
+    let surface = |err: PushAttemptError| -> AppError {
+        match err {
+            PushAttemptError::LeaseStale => AppError::version_conflict_with(
+                codes::git::PUSH_LEASE_STALE,
+                format!("remote branch '{remote_name}/{branch}' changed since your last fetch"),
+                &[
+                    ("remote", remote_name.to_owned()),
+                    ("branch", branch.clone()),
+                ],
+            ),
+            PushAttemptError::Git(e) => match e.code() {
+                git2::ErrorCode::NotFastForward => AppError::protocol_with(
+                    codes::git::PUSH_NON_FAST_FORWARD,
+                    format!("push rejected (non-fast-forward): {e}"),
+                    &[("error", e.to_string())],
+                ),
+                git2::ErrorCode::Auth => AppError::credential_with(
+                    codes::git::PUSH_AUTH_FAILED,
+                    format!("push auth: {e}"),
+                    &auth_params(&e, remote_name, credential_origin.as_deref()),
+                ),
+                _ => AppError::network_with(
+                    codes::git::PUSH_FAILED,
+                    format!("push failed: {e}"),
+                    &[("error", e.to_string())],
+                ),
+            },
+        }
+    };
+    let report = |err: PushAttemptError| -> AppError {
+        cancelled_if_flagged::<AppError>(cancel.as_deref(), Err(surface(err))).unwrap_err()
     };
 
     // Fast path: branch + tags at once. Unchanged tags are remote no-ops, so
@@ -564,14 +662,20 @@ pub fn push_with_options(
         }
         // Recovery only makes sense for a tag-conflict rejection with tags
         // enabled; everything else surfaces mapped as-is.
-        Err(e) if e.code() == git2::ErrorCode::NotFastForward && opts.tags => {}
-        Err(e) => return Err(report(e)),
+        Err(PushAttemptError::Git(e))
+            if e.code() == git2::ErrorCode::NotFastForward && opts.tags => {}
+        Err(err) => return Err(report(err)),
     }
 
     // Branch first: its rejection is fatal and must not be masked by tag
     // recovery (tags stay unpushed so the retry after a real fix is clean).
-    if let Err(e) = push_once(std::slice::from_ref(&refspecs[0]), false) {
-        return Err(report(e));
+    if let Err(err) = push_once(std::slice::from_ref(&refspecs[0]), false) {
+        return Err(report(err));
+    }
+    if let (Some(destination), Some(tracking)) = (&opts.destination, tracking)
+        && let Err(error) = destination.update_tracking(repo, tracking)
+    {
+        tracing::warn!(%error, remote = remote_name, "pushed branch but could not refresh its tracking ref");
     }
 
     let tag_count = refspecs.len() - 1;
@@ -585,13 +689,13 @@ pub fn push_with_options(
     for spec in &refspecs[1..] {
         match push_once(std::slice::from_ref(spec), false) {
             Ok(()) => {}
-            Err(e) if e.code() == git2::ErrorCode::NotFastForward => {
+            Err(PushAttemptError::Git(e)) if e.code() == git2::ErrorCode::NotFastForward => {
                 let (_, name) = spec
                     .split_once(':')
                     .expect("push refspec has a destination");
                 skipped_tags.push(name.trim_start_matches("refs/tags/").to_string());
             }
-            Err(e) => return Err(report(e)),
+            Err(err) => return Err(report(err)),
         }
     }
     Ok(PushOutcome { skipped_tags })
@@ -2723,6 +2827,8 @@ mod tests {
         server
             .reference("refs/heads/main", initial, true, "")
             .unwrap();
+        repo.reference("refs/remotes/origin/main", initial, true, "")
+            .unwrap();
         server
             .reference("refs/tags/added-later", initial, false, "")
             .unwrap();
@@ -2762,6 +2868,447 @@ mod tests {
         drop(server);
         drop(repo);
         cleanup(&server_path);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn force_with_lease_local_and_file_transports_enforce_expected_stale_and_absent() {
+        for use_file_url in [false, true] {
+            let (path, repo) = build_linear_repo(2);
+            let server_dir = tempfile::tempdir().unwrap();
+            let server_path = server_dir.path().join("origin.git");
+            let server = git2::build::RepoBuilder::new()
+                .bare(true)
+                .clone(path.to_str().unwrap(), &server_path)
+                .unwrap();
+            let remote_url = if use_file_url {
+                reqwest::Url::from_directory_path(&server_path)
+                    .unwrap()
+                    .to_string()
+            } else {
+                server_path.to_str().unwrap().to_owned()
+            };
+            repo.remote("origin", &remote_url).unwrap();
+            fetch(
+                &repo,
+                "origin",
+                SyncOperation::Fetch,
+                None,
+                None,
+                None,
+                "lease-setup",
+            )
+            .unwrap();
+
+            let original_remote_tip = server.refname_to_id("refs/heads/main").unwrap();
+            let base = repo
+                .find_commit(original_remote_tip)
+                .unwrap()
+                .parent_id(0)
+                .unwrap();
+            let sig = Signature::now("Lease Tester", "lease@test.invalid").unwrap();
+
+            // Rewrite local main (diverged from remote, simulating rebase/amend).
+            let base_commit = repo.find_commit(base).unwrap();
+            let rewritten_tree_id = write_and_stage(&repo, "rewritten.txt", "rewritten\n");
+            let rewritten_tree = repo.find_tree(rewritten_tree_id).unwrap();
+            let rewritten_tip = repo
+                .commit(
+                    None,
+                    &sig,
+                    &sig,
+                    "rewritten commit",
+                    &rewritten_tree,
+                    &[&base_commit],
+                )
+                .unwrap();
+            repo.reference("refs/heads/main", rewritten_tip, true, "rewrite")
+                .unwrap();
+
+            // Non-force push must still fail with PUSH_NON_FAST_FORWARD.
+            let non_force_err = push_with_options(
+                &repo,
+                "origin",
+                PushRequest {
+                    branch: Some("main".into()),
+                    ..PushRequest::default()
+                },
+                &None,
+                None,
+                None,
+                "lease-non-force",
+            )
+            .unwrap_err();
+            assert_eq!(non_force_err.code(), codes::git::PUSH_NON_FAST_FORWARD);
+            assert_eq!(
+                server.refname_to_id("refs/heads/main").unwrap(),
+                original_remote_tip
+            );
+
+            // AC #2: remote == lease -> force-with-lease succeeds.
+            let lease = resolve_push_lease(&repo, "origin", "main").unwrap();
+            assert_eq!(lease, PushLease::Expected(original_remote_tip));
+            push_with_options(
+                &repo,
+                "origin",
+                PushRequest {
+                    force: true,
+                    branch: Some("main".into()),
+                    lease: Some(lease),
+                    ..PushRequest::default()
+                },
+                &None,
+                None,
+                None,
+                "lease-match",
+            )
+            .unwrap();
+            assert_eq!(
+                server.refname_to_id("refs/heads/main").unwrap(),
+                rewritten_tip
+            );
+
+            // AC #3a: collaborator advances remote after our last fetch -> rejected with PUSH_LEASE_STALE.
+            let collab_tree_id = server.treebuilder(None).unwrap().write().unwrap();
+            let collab_tree = server.find_tree(collab_tree_id).unwrap();
+            let rewritten_on_server = server.find_commit(rewritten_tip).unwrap();
+            let collab_tip = server
+                .commit(
+                    None,
+                    &sig,
+                    &sig,
+                    "collaborator commit",
+                    &collab_tree,
+                    &[&rewritten_on_server],
+                )
+                .unwrap();
+            server
+                .reference("refs/heads/main", collab_tip, true, "collab push")
+                .unwrap();
+            let local_next_tree_id = write_and_stage(&repo, "next.txt", "next\n");
+            let local_next_tree = repo.find_tree(local_next_tree_id).unwrap();
+            let local_next_tip = repo
+                .commit(
+                    None,
+                    &sig,
+                    &sig,
+                    "local rewrite 2",
+                    &local_next_tree,
+                    &[&base_commit],
+                )
+                .unwrap();
+            repo.reference("refs/heads/main", local_next_tip, true, "rewrite 2")
+                .unwrap();
+            let stale_err = push_with_options(
+                &repo,
+                "origin",
+                PushRequest {
+                    force: true,
+                    branch: Some("main".into()),
+                    lease: Some(PushLease::Expected(rewritten_tip)),
+                    ..PushRequest::default()
+                },
+                &None,
+                None,
+                None,
+                "lease-stale-advanced",
+            )
+            .unwrap_err();
+            assert_eq!(stale_err.code(), codes::git::PUSH_LEASE_STALE);
+            assert_eq!(server.refname_to_id("refs/heads/main").unwrap(), collab_tip);
+
+            // AC #3b: remote branch deleted after our last fetch -> rejected with PUSH_LEASE_STALE.
+            server
+                .find_reference("refs/heads/main")
+                .unwrap()
+                .delete()
+                .unwrap();
+            let deleted_err = push_with_options(
+                &repo,
+                "origin",
+                PushRequest {
+                    force: true,
+                    branch: Some("main".into()),
+                    lease: Some(PushLease::Expected(rewritten_tip)),
+                    ..PushRequest::default()
+                },
+                &None,
+                None,
+                None,
+                "lease-stale-deleted",
+            )
+            .unwrap_err();
+            assert_eq!(deleted_err.code(), codes::git::PUSH_LEASE_STALE);
+            assert!(server.find_reference("refs/heads/main").is_err());
+
+            // AC #4a: no local tracking ref & remote absent -> creates remote branch.
+            let fresh_commit = repo.find_commit(local_next_tip).unwrap();
+            repo.branch("brand-new", &fresh_commit, false).unwrap();
+            assert_eq!(
+                resolve_push_lease(&repo, "origin", "brand-new").unwrap(),
+                PushLease::MustNotExist
+            );
+            push_with_options(
+                &repo,
+                "origin",
+                PushRequest {
+                    force: true,
+                    branch: Some("brand-new".into()),
+                    ..PushRequest::default()
+                },
+                &None,
+                None,
+                None,
+                "lease-absent-create",
+            )
+            .unwrap();
+            assert_eq!(
+                server.refname_to_id("refs/heads/brand-new").unwrap(),
+                local_next_tip
+            );
+
+            // AC #4b: no local tracking ref & remote already exists -> rejected with PUSH_LEASE_STALE.
+            repo.branch("already-there", &fresh_commit, false).unwrap();
+            server
+                .reference(
+                    "refs/heads/already-there",
+                    collab_tip,
+                    true,
+                    "remote exists",
+                )
+                .unwrap();
+            assert_eq!(
+                resolve_push_lease(&repo, "origin", "already-there").unwrap(),
+                PushLease::MustNotExist
+            );
+            let exists_err = push_with_options(
+                &repo,
+                "origin",
+                PushRequest {
+                    force: true,
+                    branch: Some("already-there".into()),
+                    ..PushRequest::default()
+                },
+                &None,
+                None,
+                None,
+                "lease-absent-exists",
+            )
+            .unwrap_err();
+            assert_eq!(exists_err.code(), codes::git::PUSH_LEASE_STALE);
+            assert_eq!(
+                server.refname_to_id("refs/heads/already-there").unwrap(),
+                collab_tip
+            );
+
+            drop(fresh_commit);
+            drop(local_next_tree);
+            drop(rewritten_on_server);
+            drop(collab_tree);
+            drop(rewritten_tree);
+            drop(base_commit);
+            drop(server);
+            drop(repo);
+            cleanup(&path);
+        }
+    }
+
+    #[test]
+    fn force_with_lease_never_overwrites_diverged_tags() {
+        let (path, repo) = build_linear_repo(2);
+        let server_dir = tempfile::tempdir().unwrap();
+        let server_path = server_dir.path().join("origin.git");
+        let server = git2::build::RepoBuilder::new()
+            .bare(true)
+            .clone(path.to_str().unwrap(), &server_path)
+            .unwrap();
+        repo.remote("origin", server_path.to_str().unwrap())
+            .unwrap();
+        fetch(
+            &repo,
+            "origin",
+            SyncOperation::Fetch,
+            None,
+            None,
+            None,
+            "tag-setup",
+        )
+        .unwrap();
+
+        let original_tip = server.refname_to_id("refs/heads/main").unwrap();
+        let base = repo
+            .find_commit(original_tip)
+            .unwrap()
+            .parent_id(0)
+            .unwrap();
+        let sig = Signature::now("Tag Tester", "tag@test.invalid").unwrap();
+
+        // Remote already has v1.0 pointing at original_tip.
+        server
+            .reference("refs/tags/v1.0", original_tip, false, "remote tag")
+            .unwrap();
+
+        // Local rewrites main and puts both diverged v1.0 and new v1.1 on the new tip.
+        let base_commit = repo.find_commit(base).unwrap();
+        let tree_id = write_and_stage(&repo, "rewrite.txt", "rewrite\n");
+        let tree = repo.find_tree(tree_id).unwrap();
+        let rewritten_tip = repo
+            .commit(None, &sig, &sig, "rewritten", &tree, &[&base_commit])
+            .unwrap();
+        repo.reference("refs/heads/main", rewritten_tip, true, "rewrite")
+            .unwrap();
+        let rewritten_obj = repo.find_object(rewritten_tip, None).unwrap();
+        repo.tag_lightweight("v1.0", &rewritten_obj, true).unwrap();
+        repo.tag_lightweight("v1.1", &rewritten_obj, true).unwrap();
+
+        let outcome = push_with_options(
+            &repo,
+            "origin",
+            PushRequest {
+                tags: true,
+                force: true,
+                branch: Some("main".into()),
+                ..PushRequest::default()
+            },
+            &None,
+            None,
+            None,
+            "lease-tags",
+        )
+        .unwrap();
+        assert_eq!(outcome.skipped_tags, vec!["v1.0".to_owned()]);
+        assert_eq!(
+            server.refname_to_id("refs/heads/main").unwrap(),
+            rewritten_tip
+        );
+        assert_eq!(
+            server.refname_to_id("refs/tags/v1.0").unwrap(),
+            original_tip,
+            "diverged remote tag must not be overwritten by branch force-with-lease"
+        );
+        assert_eq!(
+            server.refname_to_id("refs/tags/v1.1").unwrap(),
+            rewritten_tip,
+            "non-diverged tag should still be pushed"
+        );
+
+        drop(rewritten_obj);
+        drop(tree);
+        drop(base_commit);
+        drop(server);
+        drop(repo);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn resolve_push_lease_handles_ssh_remote_and_tracking_refs() {
+        let (path, repo) = build_linear_repo(1);
+        let tip = repo.head().unwrap().peel_to_commit().unwrap().id();
+        repo.remote("origin", "ssh://git@example.invalid/team/repo.git")
+            .unwrap();
+        assert_eq!(
+            resolve_push_lease(&repo, "origin", "main").unwrap(),
+            PushLease::MustNotExist
+        );
+        assert_eq!(PushLease::MustNotExist.short_sha(), None);
+
+        repo.reference("refs/remotes/origin/main", tip, true, "fetched")
+            .unwrap();
+        let lease = resolve_push_lease(&repo, "origin", "main").unwrap();
+        assert_eq!(lease, PushLease::Expected(tip));
+        assert_eq!(lease.short_sha().as_deref(), Some(&tip.to_string()[..7]));
+
+        // Custom fetch refspec (+refs/heads/*:refs/remotes/custom/*)
+        repo.remote_with_fetch(
+            "custom-remote",
+            "ssh://git@example.invalid/team/custom.git",
+            "+refs/heads/*:refs/remotes/custom/*",
+        )
+        .unwrap();
+        assert_eq!(
+            resolve_push_lease(&repo, "custom-remote", "main").unwrap(),
+            PushLease::MustNotExist
+        );
+        repo.reference("refs/remotes/custom/main", tip, true, "custom fetched")
+            .unwrap();
+        assert_eq!(
+            resolve_push_lease(&repo, "custom-remote", "main").unwrap(),
+            PushLease::Expected(tip)
+        );
+
+        drop(repo);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn force_with_lease_up_to_date_branch_and_cancel_behave_correctly() {
+        let (path, repo) = build_linear_repo(2);
+        let server_dir = tempfile::tempdir().unwrap();
+        let server_path = server_dir.path().join("origin.git");
+        let server = git2::build::RepoBuilder::new()
+            .bare(true)
+            .clone(path.to_str().unwrap(), &server_path)
+            .unwrap();
+        repo.remote("origin", server_path.to_str().unwrap())
+            .unwrap();
+        fetch(
+            &repo,
+            "origin",
+            SyncOperation::Fetch,
+            None,
+            None,
+            None,
+            "up-to-date-setup",
+        )
+        .unwrap();
+
+        let tip = server.refname_to_id("refs/heads/main").unwrap();
+        let tip_obj = repo.find_object(tip, None).unwrap();
+        repo.tag_lightweight("v2.0", &tip_obj, true).unwrap();
+
+        // Branch is already up-to-date (local == remote == expected): force-with-lease
+        // with tags must succeed rather than misreporting PUSH_LEASE_STALE.
+        let outcome = push_with_options(
+            &repo,
+            "origin",
+            PushRequest {
+                tags: true,
+                force: true,
+                branch: Some("main".into()),
+                lease: Some(PushLease::Expected(tip)),
+                ..PushRequest::default()
+            },
+            &None,
+            None,
+            None,
+            "up-to-date-force-tags",
+        )
+        .unwrap();
+        assert!(outcome.skipped_tags.is_empty());
+        assert_eq!(server.refname_to_id("refs/tags/v2.0").unwrap(), tip);
+
+        // Pre-set cancel flag must report SYNC_CANCELLED, not PUSH_LEASE_STALE.
+        let cancel = Arc::new(AtomicBool::new(true));
+        let err = push_with_options(
+            &repo,
+            "origin",
+            PushRequest {
+                force: true,
+                branch: Some("main".into()),
+                lease: Some(PushLease::MustNotExist),
+                ..PushRequest::default()
+            },
+            &None,
+            Some(cancel),
+            None,
+            "lease-cancelled",
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), codes::git::SYNC_CANCELLED);
+
+        drop(tip_obj);
+        drop(server);
+        drop(repo);
         cleanup(&path);
     }
 

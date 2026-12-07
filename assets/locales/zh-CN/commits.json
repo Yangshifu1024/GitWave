@@ -132,8 +132,11 @@
       "to": "推送到",
       "rebaseInstead": "变基而不是合并",
       "stashAndReapply": "贮藏并重新应用本地变更",
-      "forcePush": "强制推送",
-      "forcePushWarning": "此操作可能覆盖远端分支和所选 tag。"
+      "forcePush": "安全强制推送（--force-with-lease）",
+      "forcePushWarning": "此操作可能覆盖远端分支。",
+      "forcePushLeaseMatch": "仅当远端仍为 {{sha}} 时覆盖。",
+      "forcePushLeaseAbsent": "仅当远端尚不存在该分支时创建。",
+      "fetchAndReview": "Fetch 并查看"
     },
     "branch": {
       "createTitle": "从“{{branch}}”新建分支",

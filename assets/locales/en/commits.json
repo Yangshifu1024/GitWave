@@ -132,8 +132,11 @@
       "to": "To",
       "rebaseInstead": "Rebase instead of merge",
       "stashAndReapply": "Stash and reapply local changes",
-      "forcePush": "Force push",
-      "forcePushWarning": "This can overwrite the remote branch and any selected tags."
+      "forcePush": "Force push with lease",
+      "forcePushWarning": "This can overwrite the remote branch.",
+      "forcePushLeaseMatch": "Only overwrites if the remote is still at {{sha}}.",
+      "forcePushLeaseAbsent": "Only creates the branch if it does not exist on the remote yet.",
+      "fetchAndReview": "Fetch and review"
     },
     "branch": {
       "createTitle": "New branch from \"{{branch}}\"",

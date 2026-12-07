@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, path::Path};
 
-use super::{PushDestination, PushTag, RemoteInfo};
+use super::{PushDestination, PushLease, PushTag, RemoteInfo};
 use crate::{
     application::{
         branch_checkout::{
@@ -22,7 +22,9 @@ use crate::{
         git2_adapter::{open_local, raw_git_error},
         history::{list_branches, resolve_ref_oid},
         remote,
-        remote::{list_remotes, prepare_branch_push_destination, push_tip_tags},
+        remote::{
+            list_remotes, prepare_branch_push_destination, push_tip_tags, resolve_push_lease,
+        },
         stash, tag,
     },
 };
@@ -103,6 +105,7 @@ pub struct SyncPlan {
     pub tip: String,
     pub tags: Vec<PushTag>,
     pub destinations: HashMap<String, Result<PushDestination>>,
+    pub leases: HashMap<String, Result<PushLease>>,
 }
 
 impl SyncPlan {
@@ -165,7 +168,7 @@ impl SyncPlan {
         } else {
             Vec::new()
         };
-        let (tags, destinations) = if action == SyncAction::Push {
+        let (tags, destinations, leases) = if action == SyncAction::Push {
             let tags = push_tip_tags(&repo, &tip)?;
             let destinations = remotes
                 .iter()
@@ -176,9 +179,13 @@ impl SyncPlan {
                     )
                 })
                 .collect();
-            (tags, destinations)
+            let leases = remotes
+                .iter()
+                .map(|remote| (remote.clone(), resolve_push_lease(&repo, remote, &branch)))
+                .collect();
+            (tags, destinations, leases)
         } else {
-            (Vec::new(), HashMap::new())
+            (Vec::new(), HashMap::new(), HashMap::new())
         };
         Ok(Some(Self {
             action,
@@ -192,6 +199,7 @@ impl SyncPlan {
             tip,
             tags,
             destinations,
+            leases,
         }))
     }
 

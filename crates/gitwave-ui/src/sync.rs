@@ -8,14 +8,17 @@ use gitwave_core::{
         AppContext,
         branch_delete::{HistoryRemoteDeletePlan, prepare_history_remote_delete},
         desktop_services::{
-            ConfirmedPush, InlineAuth, PullOptions, PushRequest, references::SyncPlan as SyncDialog,
+            ConfirmedPush, InlineAuth, PullOptions, PushLease, PushRequest,
+            references::SyncPlan as SyncDialog,
         },
         fetch, pull, push, sync_ops,
     },
     domain::{
         branch::{BranchInfo, BranchKind},
         error::{AppError, Result},
-        error_codes::git::{FETCH_AUTH_FAILED, PUSH_AUTH_FAILED, SYNC_REMOTE_REQUIRED},
+        error_codes::git::{
+            FETCH_AUTH_FAILED, PUSH_AUTH_FAILED, PUSH_LEASE_STALE, SYNC_REMOTE_REQUIRED,
+        },
         working_copy::WorkingCopy,
         workspace::{RepoRef, RepoStatus},
     },
@@ -154,6 +157,11 @@ fn prepare_request(plan: &SyncDialog, options: SyncOptions) -> Result<Request> {
             } else {
                 Vec::new()
             };
+            let lease = if options.force {
+                plan.leases.get(&remote).cloned().transpose()?
+            } else {
+                None
+            };
             Ok(Request::Push {
                 remote,
                 options: Box::new(PushRequest {
@@ -165,6 +173,7 @@ fn prepare_request(plan: &SyncDialog, options: SyncOptions) -> Result<Request> {
                         tags,
                     }),
                     destination: Some(destination),
+                    lease,
                 }),
             })
         }
@@ -178,8 +187,12 @@ impl Request {
             return None;
         };
         options.force.then(|| {
+            let lease_note = match options.lease.and_then(PushLease::short_sha) {
+                Some(sha) => nsh_core::t!("commits.sync.forcePushLeaseMatch", sha = sha),
+                None => nsh_core::t!("commits.sync.forcePushLeaseAbsent"),
+            };
             format!(
-                "{remote}/{}\n{}",
+                "{remote}/{}\n{}\n{lease_note}",
                 options.branch.as_deref().unwrap_or_default(),
                 nsh_core::t!("commits.sync.forcePushWarning"),
             )
@@ -492,6 +505,10 @@ impl Sync {
     }
 
     fn fetch(self, remote: Option<String>, on_change: impl Fn() + 'static) -> bool {
+        self.fetch_with(remote, std::rc::Rc::new(on_change))
+    }
+
+    fn fetch_with(self, remote: Option<String>, on_change: std::rc::Rc<dyn Fn()>) -> bool {
         let Some((context, repo)) = self
             .context
             .get_untracked()
@@ -509,7 +526,7 @@ impl Sync {
         self.busy.set(true);
         crate::ui::spawn_for(
             self.owner,
-            self.execute(
+            self.execute_erased(
                 context,
                 repo,
                 Action::Fetch,
@@ -909,6 +926,26 @@ impl Sync {
         auth: Option<InlineAuth>,
         on_change: impl Fn() + 'static,
     ) {
+        self.execute_erased(
+            context,
+            repo,
+            action,
+            request,
+            auth,
+            std::rc::Rc::new(on_change),
+        )
+        .await;
+    }
+
+    async fn execute_erased(
+        self,
+        context: AppContext,
+        repo: RepoRef,
+        action: Action,
+        request: Request,
+        auth: Option<InlineAuth>,
+        on_change: std::rc::Rc<dyn Fn()>,
+    ) {
         self.notice
             .set(nsh_core::t!("status.sync.running", operation = action_label(action)).into());
         let flag = Arc::new(AtomicBool::new(false));
@@ -936,6 +973,7 @@ impl Sync {
             return;
         }
         if !timed_out {
+            let mut stale_lease_prompt = None;
             let message = match outcome {
                 Ok(Ok(skipped)) if !skipped.is_empty() => {
                     nsh_core::t!(
@@ -955,17 +993,46 @@ impl Sync {
                     {
                         self.auth_prompt.set(Some(AuthPrompt {
                             action,
-                            repo,
+                            repo: repo.clone(),
                             request,
                             remote,
                             origin,
                         }));
                     }
-                    crate::locale::error_message(&error)
+                    let message = crate::locale::error_message(&error);
+                    if !flag.load(Ordering::Acquire)
+                        && error.code() == PUSH_LEASE_STALE
+                        && !push_destination.is_empty()
+                    {
+                        stale_lease_prompt = Some((push_destination.clone(), message.clone()));
+                    }
+                    message
                 }
                 Err(error) => error.to_string(),
             };
             self.notice.set(message.into());
+            if let Some((stale_remote, stale_message)) = stale_lease_prompt {
+                let stale_repo = repo.clone();
+                let stale_on_change = on_change.clone();
+                crate::ui::spawn_for(self.owner, async move {
+                    let answer = self
+                        .confirmations
+                        .alert()
+                        .title(action_label(action))
+                        .description(stale_message)
+                        .cancel("cancel", nsh_core::t!("common.cancel"))
+                        .action("fetch", nsh_core::t!("commits.sync.fetchAndReview"))
+                        .show()
+                        .await;
+                    if self.is_current(&stale_repo)
+                        && answer.is_ok_and(|answer| answer.action == Some("fetch"))
+                    {
+                        let _ = self.fetch_with(Some(stale_remote), stale_on_change);
+                    }
+                });
+            }
+            on_change();
+            return;
         }
         on_change();
     }
