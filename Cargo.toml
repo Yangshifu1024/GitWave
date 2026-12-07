@@ -29,3 +29,9 @@ git2 = { path = "vendor/git2", features = ["https", "vendored-libgit2", "ssh", "
 # MSVC link.exe prints localized "Creating library ..." notes on every link;
 # newer rustc surfaces that stdout as linker_messages warnings. Pure noise.
 linker_messages = "allow"
+
+# Omit debuginfo for third-party dependencies in dev/test builds to shrink
+# target/ size and speed up linking while keeping full debuginfo for local
+# workspace crates.
+[profile.dev.package."*"]
+debug = 0
