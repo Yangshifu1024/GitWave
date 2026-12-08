@@ -206,6 +206,7 @@ jobs:
           cat release-assets/SHA256SUMS
           printf '%s\n' "$NOTES" > "$RUNNER_TEMP/release-notes.md"
           gh release create "$TAG" release-assets/* \
+            --repo "$GITHUB_REPOSITORY" \
             --draft \
             --title "GitWave $TAG" \
             --notes-file "$RUNNER_TEMP/release-notes.md"
