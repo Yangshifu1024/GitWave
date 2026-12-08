@@ -17,7 +17,7 @@ var OpenMonoRegular []byte
 //go:embed fonts/OpenMono-Medium.ttf
 var OpenMonoMedium []byte
 
-// AppIconPNG holds the embedded application icon PNG displayed in AboutDialog.
+// AppIconPNG holds the high-resolution embedded application icon PNG displayed in AboutDialog and updater prompts.
 //
-//go:embed icons/app-icon.png
+//go:embed icons/app-icon-macos.png
 var AppIconPNG []byte

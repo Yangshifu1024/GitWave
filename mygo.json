@@ -6,7 +6,7 @@
   "copyright": "Copyright © 2026 Yangzhenbiao",
   "publisher": "Yangzhenbiao",
   "license": "MIT",
-  "icon": "assets/icons/app-icon.png",
+  "icon": "assets/icons/app-icon-macos.png",
   "main": "./cmd/gitwave",
   "out": "build",
   "updates": {
