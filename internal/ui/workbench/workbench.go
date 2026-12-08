@@ -152,7 +152,6 @@ func View(st *state.AppState) func() {
 		dialogs.WorkspaceDialogs(st)
 		dialogs.RepositoryDialogs(st)
 		dialogs.QuitGuardDialog(st)
-		dialogs.AboutDialog(st)
 		dialogs.ConfirmDialog(st)
 		branches.AskpassDialog(st)
 		branches.PullOptionsDialog(st)

@@ -193,3 +193,18 @@ func TestThemeWCAGContrastAndGlassAlpha(t *testing.T) {
 		}
 	}
 }
+
+func TestThemeSourceFor(t *testing.T) {
+	if got := ThemeSourceFor(ModeLight); got != mygo.ThemeLight {
+		t.Fatalf("ThemeSourceFor(ModeLight) = %q, want %q", got, mygo.ThemeLight)
+	}
+	if got := ThemeSourceFor(ModeDark); got != mygo.ThemeDark {
+		t.Fatalf("ThemeSourceFor(ModeDark) = %q, want %q", got, mygo.ThemeDark)
+	}
+	if got := ThemeSourceFor(ModeSystem); got != mygo.ThemeSystem {
+		t.Fatalf("ThemeSourceFor(ModeSystem) = %q, want %q", got, mygo.ThemeSystem)
+	}
+	if got := ThemeSourceFor(""); got != mygo.ThemeSystem {
+		t.Fatalf("ThemeSourceFor(\"\") = %q, want %q", got, mygo.ThemeSystem)
+	}
+}

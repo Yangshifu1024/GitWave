@@ -168,22 +168,10 @@ func Navigator(st *state.AppState) {
 						}
 					})
 					m.Item(st.Locale.T("menu.repository.openEditor")).Disabled(st.Ctx == nil || repo.Status != domain.RepoStatusActive).OnClick(func() {
-						if st.Ctx != nil && st.Ctx.ExtTools != nil {
-							tool := st.PreferredEditor.Peek()
-							if tool == "" {
-								tool = "vscode"
-							}
-							_ = st.Ctx.ExtTools.OpenInEditor(tool, repo.Path)
-						}
+						openPreferredExternalTool(st, repo.Path, false)
 					})
 					m.Item(st.Locale.T("menu.repository.openTerminal")).Disabled(st.Ctx == nil || repo.Status != domain.RepoStatusActive).OnClick(func() {
-						if st.Ctx != nil && st.Ctx.ExtTools != nil {
-							tool := st.PreferredTerminal.Peek()
-							if tool == "" {
-								tool = "terminal"
-							}
-							_ = st.Ctx.ExtTools.OpenInTerminal(tool, repo.Path)
-						}
+						openPreferredExternalTool(st, repo.Path, true)
 					})
 					m.Separator()
 					m.Item(st.Locale.T("app.sidebar.editRepository") + "…").OnClick(func() {

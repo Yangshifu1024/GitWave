@@ -2,7 +2,8 @@
   "about": {
     "title": "关于 GitWave",
     "appIconAlt": "GitWave 应用图标",
-    "slogan": "本地优先、支持 AI 协作的 Git 客户端。",
+    "commit": "提交：{{hash}}",
+    "buildTime": "编译时间：{{time}}",
     "appData": "应用数据",
     "github": "GitHub"
   }

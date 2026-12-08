@@ -1,7 +1,9 @@
 GO ?= go
 PYTHON ?= python3
 VERSION ?= $(shell $(PYTHON) -c "import json; print(json.load(open('mygo.json'))['version'])")
-LDFLAGS := -X github.com/Yangshifu1024/GitWave/internal/version.Version=$(VERSION)
+COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
+BUILD_TIME ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+LDFLAGS := -X github.com/Yangshifu1024/GitWave/internal/version.Version=$(VERSION) -X github.com/Yangshifu1024/GitWave/internal/version.Commit=$(COMMIT) -X github.com/Yangshifu1024/GitWave/internal/version.BuildTime=$(BUILD_TIME)
 
 .DEFAULT_GOAL := help
 .PHONY: format fmt-check lint test race build package dev check help
@@ -30,7 +32,7 @@ package: ## Package native bundle/installer with MyGo
 	CGO_ENABLED=0 MYGO_LDFLAGS="$(LDFLAGS)" $(GO) tool mygo build -version "$(VERSION)"
 
 dev: ## Launch GitWave with isolated dev profile
-	GITWAVE_PROFILE=dev CGO_ENABLED=0 $(GO) run -mod=readonly .
+	GITWAVE_PROFILE=dev CGO_ENABLED=0 $(GO) run -mod=readonly -ldflags "$(LDFLAGS)" .
 
 check: fmt-check lint test race build ## Run full local CI-equivalent verification
 

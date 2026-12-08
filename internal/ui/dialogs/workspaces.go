@@ -18,8 +18,10 @@ import (
 func WorkspaceDialogs(st *state.AppState) {
 	createOpen := ui.NewSignal(false)
 	createName := ui.NewSignal("")
+	creating := ui.NewSignal(false)
 	renameOpen := ui.NewSignal(false)
 	renameName := ui.NewSignal("")
+	renaming := ui.NewSignal(false)
 	deleteOpen := ui.NewSignal(false)
 	transferOpen := ui.NewSignal(false)
 	transferStatus := ui.NewSignal("")
@@ -29,39 +31,69 @@ func WorkspaceDialogs(st *state.AppState) {
 		renameOpen.Set(k == state.DialogRenameWorkspace)
 		deleteOpen.Set(k == state.DialogDeleteWorkspace)
 		transferOpen.Set(k == state.DialogWorkspaceTransfer)
+		if k == state.DialogCreateWorkspace {
+			createName.Set("")
+			creating.Set(false)
+		}
 		if k == state.DialogRenameWorkspace {
+			renaming.Set(false)
 			if ws := st.ActiveWorkspace.Peek(); ws != nil {
 				renameName.Set(ws.Name)
 			}
 		}
 	})
 
+	submitCreate := func() {
+		name := strings.TrimSpace(createName.Peek())
+		if st.Ctx == nil || creating.Peek() || name == "" {
+			return
+		}
+		creating.Set(true)
+		state.RunTask(st, "ws-create", func(ctx context.Context) (domain.Workspace, error) {
+			return st.Ctx.CreateWorkspace(ctx, name)
+		}, func(ws domain.Workspace, err error) {
+			creating.Set(false)
+			if err != nil {
+				st.ShowError(err)
+				return
+			}
+			createName.Set("")
+			st.CloseDialog()
+			st.LoadWorkspaces(ws.ID)
+		})
+	}
+
+	submitRename := func() {
+		ws := st.ActiveWorkspace.Peek()
+		newName := strings.TrimSpace(renameName.Peek())
+		if st.Ctx == nil || ws == nil || renaming.Peek() || newName == "" {
+			return
+		}
+		renaming.Set(true)
+		state.RunTask(st, "ws-rename", func(ctx context.Context) (struct{}, error) {
+			_, err := st.Ctx.RenameWorkspace(ctx, ws.ID, newName)
+			return struct{}{}, err
+		}, func(_ struct{}, err error) {
+			renaming.Set(false)
+			if err != nil {
+				st.ShowError(err)
+				return
+			}
+			st.CloseDialog()
+			st.LoadWorkspaces(ws.ID)
+		})
+	}
+
 	// Create Workspace
 	ui.Dialog(createOpen, func(panel ui.Element) {
 		panel.Style(s.Width(420), s.Padding(16), s.Gap(10), s.Radius(12))
 		ui.Text(st.Locale.TR("commits.workspace.createTitle")).Style(s.FontSize(15), s.FontWeight(s.Semibold))
-		ui.TextInput(createName).Placeholder(st.Locale.TR("workspace.create.namePlaceholder"))
+		ui.TextInput(createName).Placeholder(st.Locale.TR("workspace.create.namePlaceholder")).OnSubmit(submitCreate).Focus()
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 			ui.Button(st.Locale.TR("common.cancel")).OnClick(func() { st.CloseDialog() })
 			ui.PrimaryButton(st.Locale.TR("workspace.create.submit")).Disabled(func() bool {
-				return strings.TrimSpace(createName.Get()) == ""
-			}).OnClick(func() {
-				name := strings.TrimSpace(createName.Peek())
-				if st.Ctx == nil || name == "" {
-					return
-				}
-				state.RunTask(st, "ws-create", func(ctx context.Context) (domain.Workspace, error) {
-					return st.Ctx.CreateWorkspace(ctx, name)
-				}, func(ws domain.Workspace, err error) {
-					if err != nil {
-						st.ShowError(err)
-						return
-					}
-					createName.Set("")
-					st.CloseDialog()
-					st.LoadWorkspaces(ws.ID)
-				})
-			})
+				return creating.Get() || strings.TrimSpace(createName.Get()) == ""
+			}).OnClick(submitCreate)
 		})
 	})
 
@@ -74,29 +106,12 @@ func WorkspaceDialogs(st *state.AppState) {
 			}
 			return st.Locale.R("commits.workspace.renameFallback")
 		}).Style(s.FontSize(15), s.FontWeight(s.Semibold))
-		ui.TextInput(renameName)
+		ui.TextInput(renameName).OnSubmit(submitRename).Focus()
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 			ui.Button(st.Locale.TR("common.cancel")).OnClick(func() { st.CloseDialog() })
 			ui.PrimaryButton(st.Locale.TR("common.save")).Disabled(func() bool {
-				return strings.TrimSpace(renameName.Get()) == ""
-			}).OnClick(func() {
-				ws := st.ActiveWorkspace.Peek()
-				if st.Ctx == nil || ws == nil {
-					return
-				}
-				newName := strings.TrimSpace(renameName.Peek())
-				state.RunTask(st, "ws-rename", func(ctx context.Context) (struct{}, error) {
-					_, err := st.Ctx.RenameWorkspace(ctx, ws.ID, newName)
-					return struct{}{}, err
-				}, func(_ struct{}, err error) {
-					if err != nil {
-						st.ShowError(err)
-						return
-					}
-					st.CloseDialog()
-					st.LoadWorkspaces(ws.ID)
-				})
-			})
+				return renaming.Get() || strings.TrimSpace(renameName.Get()) == ""
+			}).OnClick(submitRename)
 		})
 	})
 

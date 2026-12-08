@@ -70,7 +70,6 @@ const (
 	DialogHealth            DialogKind = "health"
 	DialogResetCommit       DialogKind = "reset_commit"
 	DialogWorkspaceTransfer DialogKind = "workspace_transfer"
-	DialogAbout             DialogKind = "about"
 	DialogQuitConfirm       DialogKind = "quit_confirm"
 	DialogConfirm           DialogKind = "confirm"
 )

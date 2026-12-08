@@ -19,6 +19,7 @@ import (
 	"github.com/Yangshifu1024/GitWave/internal/ui/imagediff"
 	"github.com/Yangshifu1024/GitWave/internal/ui/kit"
 	"github.com/Yangshifu1024/GitWave/internal/ui/state"
+	"github.com/Yangshifu1024/GitWave/internal/ui/theme"
 )
 
 // DiffPane renders the right-hand diff viewer with Unified/Split mode, hunk + line-level staging,
@@ -193,6 +194,11 @@ func DiffPane(st *state.AppState, rs *state.RepoUIState) {
 	})
 }
 
+type diffMountKey struct {
+	split bool
+	mode  theme.Mode
+}
+
 // RenderDomainFileDiff builds and mounts an editor.DiffView for a single domain.FileDiff,
 // reusable across Changes, History, and Stash Detail views.
 func RenderDomainFileDiff(
@@ -204,10 +210,16 @@ func RenderDomainFileDiff(
 ) {
 	fp := toEditorFilePatch(fDiff)
 
-	// Re-mount DiffView cleanly whenever layout changes between Unified and Split.
-	ui.DynamicOn(func() bool { return rs.SplitDiff.Get() }, func(split bool) {
+	// Re-mount DiffView cleanly whenever layout or theme mode changes so colors & separators stay in sync.
+	ui.DynamicOn(func() diffMountKey {
+		mode := theme.ModeSystem
+		if st != nil && st.Theme != nil {
+			mode = st.Theme.Mode.Get()
+		}
+		return diffMountKey{split: rs.SplitDiff.Get(), mode: mode}
+	}, func(mk diffMountKey) {
 		layout := editor.DiffUnified
-		if split {
+		if mk.split {
 			layout = editor.DiffSplit
 		}
 		ds := &editor.DiffState{
@@ -215,8 +227,33 @@ func RenderDomainFileDiff(
 			LineSelection: true,
 			HunkActions:   onPartial != nil,
 		}
-		if mono := st.Theme.Palette.Peek().FontMono; mono != "" {
-			ds.Font = editor.Font{Family: mono, Size: st.Theme.MonoSize.Peek()}
+		if st != nil && st.Theme != nil {
+			if mono := st.Theme.Palette.Peek().FontMono; mono != "" {
+				ds.Font = editor.Font{Family: mono, Size: st.Theme.MonoSize.Peek()}
+			}
+		}
+		ds.RenderSeparator = func(sep ui.Element, info *editor.DiffSeparator) {
+			if info.Lines == 0 {
+				sep.Style(s.Padding(4))
+				ui.Row().Style(
+					s.Grow(1),
+					s.Height(s.Fill),
+					s.Align(s.Center),
+					s.Gap(4),
+					s.Padding(0, 12),
+					s.Radius(6),
+					s.Background(s.Palette.Surface),
+				).Children(func() {
+					ui.Text(info.Header).Style(
+						s.Font(info.Font().Family),
+						s.FontSize(info.Font().Size-1),
+						s.TextColor(s.Palette.TextMuted),
+						s.SingleLine(true),
+					)
+				})
+				return
+			}
+			editor.DefaultSeparator(sep, info)
 		}
 		ds.SetPatch(fp)
 		if onPartial != nil {

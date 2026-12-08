@@ -42,9 +42,9 @@ func GlassSurfaceColor(style Style, role string) s.Color {
 	switch role {
 	case "title", "sidebar":
 		if style == StyleLiquidGlass {
-			return s.LightDark(s.RGBA(248, 251, 255, 0.22), s.RGBA(16, 20, 30, 0.24))
+			return s.LightDark(s.RGBA(248, 251, 255, 0.22), s.RGBA(16, 20, 30, 0.36))
 		}
-		return s.LightDark(s.RGBA(255, 255, 255, 0.16), s.RGBA(20, 22, 28, 0.18))
+		return s.LightDark(s.RGBA(255, 255, 255, 0.16), s.RGBA(20, 22, 28, 0.28))
 	case "popover":
 		return s.LightDark(s.RGBA(255, 255, 255, 0.92), s.RGBA(32, 32, 36, 0.92))
 	default: // "panel"
@@ -105,9 +105,21 @@ func VibrancyFor(style Style, goos string) mygo.Vibrancy {
 // VibrancyTintFor returns the adaptive OS vibrancy tint color for a material style.
 func VibrancyTintFor(style Style) string {
 	if style == StyleLiquidGlass {
-		return "light-dark(rgba(235, 244, 255, 0.24), rgba(18, 24, 38, 0.30))"
+		return "light-dark(rgba(235, 244, 255, 0.24), rgba(14, 18, 28, 0.42))"
 	}
 	return ""
+}
+
+// ThemeSourceFor maps GitWave's Mode to MyGo's OS-level ThemeSource.
+func ThemeSourceFor(mode Mode) mygo.ThemeSource {
+	switch mode {
+	case ModeLight:
+		return mygo.ThemeLight
+	case ModeDark:
+		return mygo.ThemeDark
+	default:
+		return mygo.ThemeSystem
+	}
 }
 
 // Store holds reactive theme & typography signals for a GitWave window.
@@ -163,7 +175,8 @@ func (st *Store) ApplyToWindow(c *ui.Context, win *mygo.Window) {
 	light = light.WithPreferences(prefs)
 	dark = dark.WithPreferences(prefs)
 
-	switch st.Mode.Get() {
+	mode := st.Mode.Get()
+	switch mode {
 	case ModeLight:
 		c.SetTheme(light)
 	case ModeDark:
@@ -172,6 +185,7 @@ func (st *Store) ApplyToWindow(c *ui.Context, win *mygo.Window) {
 		c.SetThemes(light, dark)
 	}
 	if win != nil {
+		mygo.Theme.SetSource(ThemeSourceFor(mode))
 		win.SetVibrancy(VibrancyFor(pal.Style, runtime.GOOS))
 		_ = win.SetVibrancyTint(VibrancyTintFor(pal.Style))
 	}

@@ -62,6 +62,7 @@ func Run(appCtx *app.AppContext) error {
 
 	mygo.App.SetName("GitWave")
 	mygo.App.SetVersion(version.Version)
+	mygo.Theme.SetSource(theme.ThemeSourceFor(th.Mode.Peek()))
 	mygo.Use(updater.New(updater.Options{
 		Icon:                   assets.AppIconPNG,
 		DisableAutomaticChecks: !st.AutoUpdateEnabled.Peek(),
@@ -98,6 +99,7 @@ func Run(appCtx *app.AppContext) error {
 		st.BindUI(nil, mainWin)
 		dialogs.InstallQuitGuard(mainWin, st)
 		mainWin.OnClosed(func() {
+			dialogs.CloseAboutWindow(st)
 			settings.CloseSettingsWindow(st)
 		})
 
@@ -119,6 +121,7 @@ func Run(appCtx *app.AppContext) error {
 	})
 
 	mygo.App.OnQuit(func() {
+		dialogs.CloseAboutWindow(st)
 		settings.CloseSettingsWindow(st)
 		autoMu.Lock()
 		if autoRefresh != nil {

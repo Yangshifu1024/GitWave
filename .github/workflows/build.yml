@@ -19,6 +19,8 @@ jobs:
     outputs:
       version: ${{ steps.metadata.outputs.version }}
       tag: ${{ steps.metadata.outputs.tag }}
+      commit: ${{ steps.metadata.outputs.commit }}
+      build_time: ${{ steps.metadata.outputs.build_time }}
       notes: ${{ steps.metadata.outputs.notes }}
     steps:
       - uses: actions/checkout@v7
@@ -39,7 +41,8 @@ jobs:
           fi
           previous_tag=$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)
           {
-            printf 'version=%s\ntag=%s\nnotes<<NOTES_EOF\n' "$version" "$tag"
+            printf 'version=%s\ntag=%s\ncommit=%s\nbuild_time=%s\nnotes<<NOTES_EOF\n' \
+              "$version" "$tag" "$(git rev-parse --short HEAD)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo "## What's Changed"
             echo
             if [[ -n "$previous_tag" ]]; then
@@ -76,7 +79,7 @@ jobs:
       CGO_ENABLED: "0"
       VERSION: ${{ needs.metadata.outputs.version }}
       GO_PLATFORM: ${{ matrix.go_platform }}
-      MYGO_LDFLAGS: -X github.com/Yangshifu1024/GitWave/internal/version.Version=${{ needs.metadata.outputs.version }}
+      MYGO_LDFLAGS: -X github.com/Yangshifu1024/GitWave/internal/version.Version=${{ needs.metadata.outputs.version }} -X github.com/Yangshifu1024/GitWave/internal/version.Commit=${{ needs.metadata.outputs.commit }} -X github.com/Yangshifu1024/GitWave/internal/version.BuildTime=${{ needs.metadata.outputs.build_time }}
       MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
     steps:
       - uses: actions/checkout@v7

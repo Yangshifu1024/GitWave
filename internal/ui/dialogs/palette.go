@@ -250,7 +250,7 @@ func CommandPalette(st *state.AppState) {
 		case "app.settings":
 			settings.OpenSettingsTab(st, 0)
 		case "app.about":
-			st.OpenDialog(state.DialogAbout)
+			OpenAboutWindow(st)
 		default:
 			if strings.HasPrefix(id, "switch-ws:") {
 				st.SelectWorkspace(strings.TrimPrefix(id, "switch-ws:"))

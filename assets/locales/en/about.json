@@ -2,7 +2,8 @@
   "about": {
     "title": "About GitWave",
     "appIconAlt": "GitWave app icon",
-    "slogan": "Local-first Git client with AI collaboration.",
+    "commit": "Commit: {{hash}}",
+    "buildTime": "Built: {{time}}",
     "appData": "App Data",
     "github": "GitHub"
   }

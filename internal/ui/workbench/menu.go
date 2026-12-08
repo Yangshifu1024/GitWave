@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/Yangshifu1024/GitWave/internal/ui/branches"
+	"github.com/Yangshifu1024/GitWave/internal/ui/dialogs"
 	"github.com/Yangshifu1024/GitWave/internal/ui/settings"
 	"github.com/Yangshifu1024/GitWave/internal/ui/state"
 )
@@ -34,7 +35,7 @@ func ApplyAppMenu(st *state.AppState) {
 			Submenu: []*mygo.MenuItem{
 				{
 					Label: t("menu.app.aboutGitWave"),
-					Click: func(_ *mygo.MenuItem, _ *mygo.Window) { st.Post(func() { st.OpenDialog(state.DialogAbout) }) },
+					Click: func(_ *mygo.MenuItem, _ *mygo.Window) { st.Post(func() { dialogs.OpenAboutWindow(st) }) },
 				},
 				{
 					Label:    t("settings.general.checkForUpdates") + "…",
@@ -124,26 +125,22 @@ func ApplyAppMenu(st *state.AppState) {
 					Label:    t("menu.repository.openTerminal"),
 					Disabled: !hasRepo || st.Ctx == nil || st.Ctx.ExtTools == nil,
 					Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
-						if repo := st.ActiveRepo(); repo != nil && st.Ctx != nil && st.Ctx.ExtTools != nil {
-							tool := st.PreferredTerminal.Peek()
-							if tool == "" {
-								tool = "terminal"
+						st.Post(func() {
+							if repo := st.ActiveRepo(); repo != nil {
+								openPreferredExternalTool(st, repo.Path, true)
 							}
-							_ = st.Ctx.ExtTools.OpenInTerminal(tool, repo.Path)
-						}
+						})
 					},
 				},
 				{
 					Label:    t("menu.repository.openEditor"),
 					Disabled: !hasRepo || st.Ctx == nil || st.Ctx.ExtTools == nil,
 					Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
-						if repo := st.ActiveRepo(); repo != nil && st.Ctx != nil && st.Ctx.ExtTools != nil {
-							tool := st.PreferredEditor.Peek()
-							if tool == "" {
-								tool = "vscode"
+						st.Post(func() {
+							if repo := st.ActiveRepo(); repo != nil {
+								openPreferredExternalTool(st, repo.Path, false)
 							}
-							_ = st.Ctx.ExtTools.OpenInEditor(tool, repo.Path)
-						}
+						})
 					},
 				},
 				mygo.Separator(),
@@ -290,7 +287,7 @@ func TitleBarMenus(st *state.AppState) {
 				m.Item(t("workspace.transfer.title") + "…").OnClick(func() { st.OpenDialog(state.DialogWorkspaceTransfer) })
 				m.Separator()
 				m.Item(t("menu.file.settings.label") + "…").OnClick(func() { settings.OpenSettingsTab(st, 0) })
-				m.Item(t("menu.app.aboutGitWave")).OnClick(func() { st.OpenDialog(state.DialogAbout) })
+				m.Item(t("menu.app.aboutGitWave")).OnClick(func() { dialogs.OpenAboutWindow(st) })
 			})
 			ui.MenuButton(st.Locale.R("menu.menus.repository"), func(m *ui.Menu) {
 				m.Item(t("commits.repo.addLocalTitle") + "…").Disabled(!hasWS).OnClick(func() { st.OpenDialog(state.DialogAddRepo) })

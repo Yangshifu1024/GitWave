@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	s "github.com/egoist/mygo/style"
@@ -190,60 +191,100 @@ func TitleBar(st *state.AppState) {
 	})
 }
 
+func availableTools(list []exttools.ToolInfo) []exttools.ToolInfo {
+	out := make([]exttools.ToolInfo, 0, len(list))
+	for _, item := range list {
+		if item.Available {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func resolveEffectiveToolID(preferred string, available []exttools.ToolInfo) string {
+	for _, item := range available {
+		if item.ID == preferred {
+			return preferred
+		}
+	}
+	if len(available) > 0 {
+		return available[0].ID
+	}
+	return ""
+}
+
+func openPreferredExternalTool(st *state.AppState, repoPath string, isTerminal bool) {
+	if st == nil || st.Ctx == nil || st.Ctx.ExtTools == nil || repoPath == "" {
+		return
+	}
+	var pref string
+	var list []exttools.ToolInfo
+	noneKey := "workspace.openEditor.noneDetected"
+	if isTerminal {
+		pref = st.PreferredTerminal.Peek()
+		list = availableTools(st.DetectedTerminals.Peek())
+		noneKey = "workspace.openTerminal.noneDetected"
+	} else {
+		pref = st.PreferredEditor.Peek()
+		list = availableTools(st.DetectedEditors.Peek())
+	}
+	toolID := resolveEffectiveToolID(pref, list)
+	if toolID == "" {
+		st.ShowError(errors.New(st.Locale.T(noneKey)))
+		return
+	}
+	var err error
+	if isTerminal {
+		err = st.Ctx.ExtTools.OpenInTerminal(toolID, repoPath)
+	} else {
+		err = st.Ctx.ExtTools.OpenInEditor(toolID, repoPath)
+	}
+	if err != nil {
+		st.ShowError(err)
+	}
+}
+
 func renderToolSplitButton(st *state.AppState, isTerminal bool, disabled func() bool) {
 	split := ui.SplitButton("")
 	split.Group.Disabled(disabled).Style(s.Height(26), s.Align(s.Stretch))
 	split.Button.Style(s.Height(26), s.Padding(0, 8), s.Align(s.Center))
 	split.Arrow.Style(s.Height(26), s.Align(s.Center))
-	svg := icons.Code
 	tip := st.Locale.TR("menu.repository.openEditor")
 	if isTerminal {
-		svg = icons.Terminal
 		tip = st.Locale.TR("menu.repository.openTerminal")
 	}
 	split.Button.Tooltip(tip).Children(func() {
-		icons.Render(svg, 14)
+		ui.Dynamic(func() {
+			var pref string
+			var rawList []exttools.ToolInfo
+			if isTerminal {
+				pref = st.PreferredTerminal.Get()
+				rawList = st.DetectedTerminals.Get()
+			} else {
+				pref = st.PreferredEditor.Get()
+				rawList = st.DetectedEditors.Get()
+			}
+			iconID := resolveEffectiveToolID(pref, availableTools(rawList))
+			icons.RenderTool(iconID, isTerminal, 16)
+		})
 	}).OnClick(func() {
 		repo := st.ActiveRepo()
-		if repo == nil || st.Ctx == nil || st.Ctx.ExtTools == nil {
+		if repo == nil {
 			return
 		}
-		if isTerminal {
-			tool := st.PreferredTerminal.Peek()
-			if tool == "" {
-				if list := st.DetectedTerminals.Peek(); len(list) > 0 {
-					tool = list[0].ID
-				} else {
-					tool = "terminal"
-				}
-			}
-			if err := st.Ctx.ExtTools.OpenInTerminal(tool, repo.Path); err != nil {
-				st.ShowError(err)
-			}
-		} else {
-			tool := st.PreferredEditor.Peek()
-			if tool == "" {
-				if list := st.DetectedEditors.Peek(); len(list) > 0 {
-					tool = list[0].ID
-				} else {
-					tool = "vscode"
-				}
-			}
-			if err := st.Ctx.ExtTools.OpenInEditor(tool, repo.Path); err != nil {
-				st.ShowError(err)
-			}
-		}
+		openPreferredExternalTool(st, repo.Path, isTerminal)
 	})
 	split.Arrow.Menu(func(m *ui.Menu) {
-		var list []exttools.ToolInfo
-		var cur string
+		var rawList []exttools.ToolInfo
+		var pref string
 		if isTerminal {
-			list = st.DetectedTerminals.Peek()
-			cur = st.PreferredTerminal.Peek()
+			rawList = st.DetectedTerminals.Peek()
+			pref = st.PreferredTerminal.Peek()
 		} else {
-			list = st.DetectedEditors.Peek()
-			cur = st.PreferredEditor.Peek()
+			rawList = st.DetectedEditors.Peek()
+			pref = st.PreferredEditor.Peek()
 		}
+		list := availableTools(rawList)
 		if len(list) == 0 {
 			key := "workspace.openEditor.noneDetected"
 			if isTerminal {
@@ -252,24 +293,29 @@ func renderToolSplitButton(st *state.AppState, isTerminal bool, disabled func() 
 			m.Item(st.Locale.T(key)).Disabled(true)
 			return
 		}
+		cur := resolveEffectiveToolID(pref, list)
 		for _, item := range list {
 			tool := item
 			m.Item(tool.Name).Checked(tool.ID == cur).OnClick(func() {
 				if isTerminal {
 					st.PreferredTerminal.Set(tool.ID)
 					if st.Ctx != nil {
-						_ = st.Ctx.SavePreference(context.Background(), "gitwave.terminal", tool.ID)
+						_ = st.Ctx.SavePreference(context.Background(), domain.TerminalKey, tool.ID)
 					}
-					if repo := st.ActiveRepo(); repo != nil && st.Ctx != nil {
-						_ = st.Ctx.ExtTools.OpenInTerminal(tool.ID, repo.Path)
+					if repo := st.ActiveRepo(); repo != nil && st.Ctx != nil && st.Ctx.ExtTools != nil {
+						if err := st.Ctx.ExtTools.OpenInTerminal(tool.ID, repo.Path); err != nil {
+							st.ShowError(err)
+						}
 					}
 				} else {
 					st.PreferredEditor.Set(tool.ID)
 					if st.Ctx != nil {
-						_ = st.Ctx.SavePreference(context.Background(), "gitwave.editor", tool.ID)
+						_ = st.Ctx.SavePreference(context.Background(), domain.EditorKey, tool.ID)
 					}
-					if repo := st.ActiveRepo(); repo != nil && st.Ctx != nil {
-						_ = st.Ctx.ExtTools.OpenInEditor(tool.ID, repo.Path)
+					if repo := st.ActiveRepo(); repo != nil && st.Ctx != nil && st.Ctx.ExtTools != nil {
+						if err := st.Ctx.ExtTools.OpenInEditor(tool.ID, repo.Path); err != nil {
+							st.ShowError(err)
+						}
 					}
 				}
 			})

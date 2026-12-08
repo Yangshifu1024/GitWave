@@ -21,3 +21,8 @@ var OpenMonoMedium []byte
 //
 //go:embed icons/app-icon-macos.png
 var AppIconPNG []byte
+
+// ToolIconsFS embeds monochrome external tool brand SVGs under assets/tool-icons/.
+//
+//go:embed tool-icons/*.svg
+var ToolIconsFS embed.FS
