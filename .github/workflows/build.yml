@@ -160,7 +160,9 @@ jobs:
             "$src"/*.delta \
             "$src"/update-*.json \
             "$src"/install.ps1; do
-            cp "$f" release-files/
+            if [[ -f "$f" ]]; then
+              cp "$f" release-files/
+            fi
           done
           if [[ "${{ matrix.slug }}" == "linux-amd64" && -f "$src/install.sh" ]]; then
             cp "$src/install.sh" release-files/
