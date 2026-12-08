@@ -183,35 +183,6 @@ func (a *AppContext) resolveRepo(ctx context.Context, workspaceID, repoID string
 	)
 }
 
-func (a *AppContext) resolveActiveRepo(ctx context.Context, workspaceID string) (*domain.Workspace, domain.RepoRef, error) {
-	ws, err := a.Workspaces.Get(ctx, workspaceID)
-	if err != nil {
-		return nil, domain.RepoRef{}, err
-	}
-	if ws == nil {
-		return nil, domain.RepoRef{}, domain.NewProtocolErrorWith(
-			errcodes.UsecaseWorkspaceNotFound,
-			fmt.Sprintf("workspace not found: %s", workspaceID),
-			domain.ErrorParam{Key: "id", Value: workspaceID},
-		)
-	}
-	if ws.LastActiveRepoID == nil || *ws.LastActiveRepoID == "" {
-		return nil, domain.RepoRef{}, domain.NewProtocolError(
-			errcodes.UsecaseNoActiveRepo,
-			"no active repository in workspace",
-		)
-	}
-	for _, r := range ws.Repos {
-		if r.ID == *ws.LastActiveRepoID {
-			return ws, r, nil
-		}
-	}
-	return nil, domain.RepoRef{}, domain.NewProtocolError(
-		errcodes.UsecaseRepoNotFound,
-		"active repository does not exist in workspace",
-	)
-}
-
 // DataDir returns the active application data/state directory.
 func (a *AppContext) DataDir() (string, error) {
 	if a != nil && a.stateDir != "" {

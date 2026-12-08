@@ -97,9 +97,10 @@ func OpenProfile(profile Profile) (*ProfileStorage, error) {
 	database := filepath.Join(dir, "state.db")
 
 	var siblingDir string
-	if profile == ProfileStable {
+	switch profile {
+	case ProfileStable:
 		siblingDir, _ = ProfilePreview.Directory()
-	} else if profile == ProfilePreview {
+	case ProfilePreview:
 		siblingDir, _ = ProfileStable.Directory()
 	}
 

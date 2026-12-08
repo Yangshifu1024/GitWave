@@ -57,7 +57,7 @@ type catFileProc struct {
 	cmd      *exec.Cmd
 	stdin    io.WriteCloser
 	stdout   *bufio.Reader
-	waitCh   chan error
+	waitCh   chan struct{}
 	lastUsed time.Time
 }
 
@@ -355,9 +355,10 @@ func (c *catFileProc) ensureStartedLocked() error {
 		_ = stdout.Close()
 		return err
 	}
-	waitCh := make(chan error, 1)
+	waitCh := make(chan struct{})
 	go func() {
-		waitCh <- cmd.Wait()
+		_ = cmd.Wait()
+		close(waitCh)
 	}()
 
 	c.cmd = cmd

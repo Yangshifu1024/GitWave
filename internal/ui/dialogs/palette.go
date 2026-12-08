@@ -160,8 +160,8 @@ func CommandPalette(st *state.AppState) {
 	}, nil)
 
 	command.Palette(pal, items, func(id string) {
-		switch {
-		case id == "ai.ask_intent":
+		switch id {
+		case "ai.ask_intent":
 			query := strings.TrimSpace(pal.Query.Peek())
 			ws := st.ActiveWorkspace.Peek()
 			repo := st.ActiveRepo()
@@ -178,19 +178,19 @@ func CommandPalette(st *state.AppState) {
 				}
 				executePaletteIntent(st, ws.ID, repo.ID, intent)
 			})
-		case id == "tab.changes":
+		case "tab.changes":
 			if repo := st.ActiveRepo(); repo != nil {
 				st.RepoState(repo.ID).ActiveTab.Set(state.TabChanges)
 			}
-		case id == "tab.history":
+		case "tab.history":
 			if repo := st.ActiveRepo(); repo != nil {
 				st.RepoState(repo.ID).ActiveTab.Set(state.TabHistory)
 			}
-		case id == "view.navigator":
+		case "view.navigator":
 			st.Layout.NavigatorVisible.Update(func(v bool) bool { return !v })
-		case id == "view.focus":
+		case "view.focus":
 			st.Layout.Focused.Update(func(v bool) bool { return !v })
-		case id == "git.stage_all":
+		case "git.stage_all":
 			ws := st.ActiveWorkspace.Peek()
 			repo := st.ActiveRepo()
 			if st.Ctx != nil && ws != nil && repo != nil {
@@ -203,53 +203,53 @@ func CommandPalette(st *state.AppState) {
 					st.RefreshActiveRepo()
 				})
 			}
-		case id == "git.fetch":
+		case "git.fetch":
 			branches.Fetch(st)
-		case id == "git.pull":
+		case "git.pull":
 			st.OpenDialog(state.DialogPullOptions)
-		case id == "git.push":
+		case "git.push":
 			st.OpenDialog(state.DialogPushOptions)
-		case id == "dlg.stash_create":
+		case "dlg.stash_create":
 			st.OpenDialog(state.DialogStashCreate)
-		case id == "dlg.stashes":
+		case "dlg.stashes":
 			st.OpenDialog(state.DialogStashes)
-		case id == "dlg.tags":
+		case "dlg.tags":
 			st.OpenDialog(state.DialogTags)
-		case id == "dlg.remotes":
+		case "dlg.remotes":
 			st.OpenDialog(state.DialogRemotes)
-		case id == "dlg.worktrees":
+		case "dlg.worktrees":
 			st.OpenDialog(state.DialogWorktrees)
-		case id == "dlg.submodules":
+		case "dlg.submodules":
 			st.OpenDialog(state.DialogSubmodules)
-		case id == "dlg.hooks":
+		case "dlg.hooks":
 			st.OpenDialog(state.DialogHooks)
-		case id == "dlg.gitignore":
+		case "dlg.gitignore":
 			st.OpenDialog(state.DialogIgnoreRules)
-		case id == "dlg.lfs":
+		case "dlg.lfs":
 			st.OpenDialog(state.DialogLFS)
-		case id == "dlg.health":
+		case "dlg.health":
 			st.OpenDialog(state.DialogHealth)
-		case id == "dlg.pr":
+		case "dlg.pr":
 			st.OpenDialog(state.DialogPRDescription)
-		case id == "ws.create":
+		case "ws.create":
 			st.OpenDialog(state.DialogCreateWorkspace)
-		case id == "ws.transfer":
+		case "ws.transfer":
 			st.OpenDialog(state.DialogWorkspaceTransfer)
-		case id == "repo.add":
+		case "repo.add":
 			st.OpenDialog(state.DialogAddRepo)
-		case id == "repo.clone":
+		case "repo.clone":
 			st.OpenDialog(state.DialogCloneRepo)
-		case id == "repo.init":
+		case "repo.init":
 			st.OpenDialog(state.DialogInitRepo)
-		case id == "theme.default":
+		case "theme.default":
 			st.Theme.Style.Set(theme.StyleDefault)
-		case id == "theme.glass":
+		case "theme.glass":
 			st.Theme.Style.Set(theme.StyleGlass)
-		case id == "theme.liquid_glass":
+		case "theme.liquid_glass":
 			st.Theme.Style.Set(theme.StyleLiquidGlass)
-		case id == "app.settings":
+		case "app.settings":
 			settings.OpenSettingsTab(st, 0)
-		case id == "app.about":
+		case "app.about":
 			st.OpenDialog(state.DialogAbout)
 		default:
 			if strings.HasPrefix(id, "switch-ws:") {

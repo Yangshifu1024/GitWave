@@ -223,11 +223,12 @@ func TestAppSyncFetchWorkspaceReposAndPreferences(t *testing.T) {
 	ctx := context.Background()
 
 	bareDir := filepath.Join(t.TempDir(), "bare.git")
-	runGit(t, filepath.Dir(bareDir), "init", "--bare", bareDir)
+	runGit(t, filepath.Dir(bareDir), "init", "--bare", "-b", "main", bareDir)
 
 	ws, _ := appCtx.CreateWorkspace(ctx, "Sync WS")
 	repoDir := filepath.Join(t.TempDir(), "local")
 	r, _ := appCtx.InitRepo(ctx, ws.ID, repoDir)
+	runGit(t, repoDir, "symbolic-ref", "HEAD", "refs/heads/main")
 	runGit(t, repoDir, "config", "user.name", "Test")
 	runGit(t, repoDir, "config", "user.email", "test@local")
 	_ = os.WriteFile(filepath.Join(repoDir, "f.txt"), []byte("1\n"), 0o644)

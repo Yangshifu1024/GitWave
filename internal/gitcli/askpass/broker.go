@@ -146,8 +146,5 @@ func (b *Broker) Close() error {
 
 func isSecretPrompt(prompt string) bool {
 	lower := strings.ToLower(prompt)
-	if strings.Contains(lower, "username") {
-		return false
-	}
-	return true
+	return !strings.Contains(lower, "username")
 }

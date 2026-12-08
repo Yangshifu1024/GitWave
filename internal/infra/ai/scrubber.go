@@ -97,11 +97,6 @@ func ContainsPrivateKey(input []byte) bool {
 	return bytes.Contains(upper, []byte(marker))
 }
 
-func scrubSecretsOnly(input string) string {
-	var counts RedactionCounts
-	return scrub(input, &counts)
-}
-
 func scrub(input string, counts *RedactionCounts) string {
 	if input == "" {
 		return ""

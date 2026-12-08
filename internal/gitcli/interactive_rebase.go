@@ -62,11 +62,6 @@ func AutosquashTodos(todos []InteractiveRebaseTodo) []InteractiveRebaseTodo {
 		return out
 	}
 
-	type insertion struct {
-		targetIdx int
-		todo      InteractiveRebaseTodo
-	}
-
 	var kept []InteractiveRebaseTodo
 	var fixups []InteractiveRebaseTodo
 	for _, td := range todos {

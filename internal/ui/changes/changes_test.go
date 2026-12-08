@@ -184,9 +184,10 @@ func TestDiffPaneLiquidGlassIdleAndScrollPersistence(t *testing.T) {
 	hunk2Lines := make([]domain.DiffLine, 0, 24)
 	for i := range 24 {
 		kind := domain.DiffLineContext
-		if i%4 == 0 {
+		switch i % 4 {
+		case 0:
 			kind = domain.DiffLineRemoved
-		} else if i%4 == 1 {
+		case 1:
 			kind = domain.DiffLineAdded
 		}
 		hunk2Lines = append(hunk2Lines, domain.DiffLine{

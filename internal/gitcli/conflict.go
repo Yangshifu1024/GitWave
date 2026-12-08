@@ -77,7 +77,7 @@ func (c *GitClient) ListConflicts(ctx context.Context, repoPath string) ([]Confl
 		st := byPath[p]
 		out = append(out, ConflictFile{
 			Path:           p,
-			IsDeleteModify: !(st.has2 && st.has3),
+			IsDeleteModify: !st.has2 || !st.has3,
 		})
 	}
 	return out, nil

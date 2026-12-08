@@ -6,7 +6,10 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"os"
 	"os/exec"
+	"runtime"
+	"strings"
 	"sync"
 	"time"
 )
@@ -109,18 +112,32 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 	}
 	configureProcAttr(cmd)
 
-	outPipe, err := cmd.StdoutPipe()
+	outR, outW, err := os.Pipe()
 	if err != nil {
 		return -1, err
 	}
-	errPipe, err := cmd.StderrPipe()
+	errR, errW, err := os.Pipe()
 	if err != nil {
+		_ = outR.Close()
+		_ = outW.Close()
 		return -1, err
 	}
+	cmd.Stdout = outW
+	cmd.Stderr = errW
 
 	if err := cmd.Start(); err != nil {
+		_ = outR.Close()
+		_ = outW.Close()
+		_ = errR.Close()
+		_ = errW.Close()
 		return -1, err
 	}
+	_ = outW.Close()
+	_ = errW.Close()
+	defer func() {
+		_ = outR.Close()
+		_ = errR.Close()
+	}()
 
 	drain := func(pipe io.ReadCloser, dst io.Writer) <-chan struct{} {
 		done := make(chan struct{})
@@ -135,8 +152,8 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 		return done
 	}
 
-	outDone := drain(outPipe, stdout)
-	errDone := drain(errPipe, stderr)
+	outDone := drain(outR, stdout)
+	errDone := drain(errR, stderr)
 
 	waitDone := make(chan error, 1)
 	go func() {
@@ -158,15 +175,15 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 	if killed {
 		// Force pipes closed on our side if a detached grandchild still holds them,
 		// and wait briefly for drain goroutines to exit cleanly.
-		_ = outPipe.Close()
-		_ = errPipe.Close()
-		joinDrainTimeout(outDone, outPipe, 500*time.Millisecond)
-		joinDrainTimeout(errDone, errPipe, 500*time.Millisecond)
+		_ = outR.Close()
+		_ = errR.Close()
+		joinDrainTimeout(outDone, outR, 500*time.Millisecond)
+		joinDrainTimeout(errDone, errR, 500*time.Millisecond)
 		return -1, runCtx.Err()
 	}
 
-	joinDrainTimeout(outDone, outPipe, DrainJoinGrace)
-	joinDrainTimeout(errDone, errPipe, DrainJoinGrace)
+	joinDrainTimeout(outDone, outR, DrainJoinGrace)
+	joinDrainTimeout(errDone, errR, DrainJoinGrace)
 
 	if waitErr != nil {
 		var exitErr *exec.ExitError
@@ -211,10 +228,18 @@ func SanitizeLogArgs(args []string, redactions []string) []string {
 func EnvValue(env []string, key string) (string, bool) {
 	var found string
 	var ok bool
-	prefix := key + "="
+	caseInsensitive := runtime.GOOS == "windows"
 	for _, entry := range env {
-		if len(entry) >= len(prefix) && entry[:len(prefix)] == prefix {
-			found = entry[len(prefix):]
+		k, v, hasEq := strings.Cut(entry, "=")
+		if !hasEq {
+			continue
+		}
+		matched := k == key
+		if caseInsensitive {
+			matched = strings.EqualFold(k, key)
+		}
+		if matched {
+			found = v
 			ok = true
 		}
 	}

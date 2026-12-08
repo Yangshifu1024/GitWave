@@ -47,25 +47,33 @@ func (b GitCmdBuilder) Build(dir string, readOnly bool, allowInteractive bool, a
 	if b.ProxyFunc != nil {
 		proxy := b.ProxyFunc()
 		if proxy.Clear {
-			for _, key := range []string{
-				"HTTP_PROXY", "http_proxy",
-				"HTTPS_PROXY", "https_proxy",
-				"ALL_PROXY", "all_proxy",
-				"NO_PROXY", "no_proxy",
-			} {
+			keys := []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"}
+			if runtime.GOOS != "windows" {
+				keys = append(keys, "http_proxy", "https_proxy", "all_proxy", "no_proxy")
+			}
+			for _, key := range keys {
 				overrides = append(overrides, key+"=")
 			}
 		} else {
+			addProxy := func(upperKey, lowerKey, val string) {
+				if val == "" {
+					return
+				}
+				overrides = append(overrides, upperKey+"="+val)
+				if runtime.GOOS != "windows" {
+					overrides = append(overrides, lowerKey+"="+val)
+				}
+			}
 			if proxy.HTTPProxy != "" {
-				overrides = append(overrides, "HTTP_PROXY="+proxy.HTTPProxy, "http_proxy="+proxy.HTTPProxy)
+				addProxy("HTTP_PROXY", "http_proxy", proxy.HTTPProxy)
 				redactions = appendProxySecret(redactions, proxy.HTTPProxy)
 			}
 			if proxy.HTTPSProxy != "" {
-				overrides = append(overrides, "HTTPS_PROXY="+proxy.HTTPSProxy, "https_proxy="+proxy.HTTPSProxy)
+				addProxy("HTTPS_PROXY", "https_proxy", proxy.HTTPSProxy)
 				redactions = appendProxySecret(redactions, proxy.HTTPSProxy)
 			}
 			if proxy.NOProxy != "" {
-				overrides = append(overrides, "NO_PROXY="+proxy.NOProxy, "no_proxy="+proxy.NOProxy)
+				addProxy("NO_PROXY", "no_proxy", proxy.NOProxy)
 			}
 		}
 	}

@@ -43,7 +43,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "gitwave: open sqlite state: %v\n", err)
 		os.Exit(1)
 	}
-	defer ps.Close()
+	defer func() { _ = ps.Close() }()
 
 	appCtx, err := app.NewAppContext(app.Options{
 		Workspaces: ps.Repositories,
@@ -56,7 +56,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "gitwave: init app context: %v\n", err)
 		os.Exit(1)
 	}
-	defer appCtx.Close()
+	defer func() { _ = appCtx.Close() }()
 
 	if err := ui.Run(appCtx); err != nil {
 		fmt.Fprintf(os.Stderr, "gitwave: ui exit: %v\n", err)

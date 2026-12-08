@@ -130,7 +130,7 @@ func TestRepoWatcherRespectsGitignoreGlobalExcludesAndHotReload(t *testing.T) {
 	if err := os.WriteFile(globalIgnore, []byte("*.global\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(globalCfg, []byte("[core]\n\texcludesfile = "+globalIgnore+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(globalCfg, []byte("[core]\n\texcludesfile = "+filepath.ToSlash(globalIgnore)+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("GIT_CONFIG_GLOBAL", globalCfg)

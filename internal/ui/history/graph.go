@@ -241,10 +241,11 @@ func RenderGraphRow(st *state.AppState, rs *state.RepoUIState, it GraphItem, vie
 					bg := s.Palette.SurfaceHover
 					fg := s.Palette.Text
 					svg := icons.Branch
-					if ref.Kind == domain.CommitRefLocalBranch {
+					switch ref.Kind {
+					case domain.CommitRefLocalBranch:
 						bg = s.Palette.Accent
 						fg = s.Palette.AccentText
-					} else if ref.Kind == domain.CommitRefTag {
+					case domain.CommitRefTag:
 						svg = icons.Tag
 					}
 					ui.Row().Style(

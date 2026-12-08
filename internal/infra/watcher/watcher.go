@@ -124,6 +124,15 @@ func (w *RepoWatcher) loop(
 			if !isContentChangeOp(ev.Op) || w.isSuppressed() {
 				continue
 			}
+			cleanName := filepath.Clean(ev.Name)
+			if cleanName == repoPath || (gitDir != "" && cleanName == filepath.Clean(gitDir)) {
+				continue
+			}
+			if ev.Op == fsnotify.Write {
+				if info, err := os.Stat(cleanName); err == nil && info.IsDir() {
+					continue
+				}
+			}
 			if isLocalExcludeFile(gitDir, ev.Name) {
 				matcher = loadIgnoreMatcher(repoPath)
 				syncTopLevelWatchDirs(fw, repoPath, matcher, watchedTopDirs)
@@ -289,21 +298,27 @@ func isContentChangeOp(op fsnotify.Op) bool {
 }
 
 func shouldIgnorePath(p string) bool {
-	slashed := filepath.ToSlash(p)
-	for _, noisy := range []string{
-		"/.git/objects/",
-		"/.git/logs/",
-		"/.git/info/",
-		"/.git/gk/",
+	slashed := strings.TrimSuffix(filepath.ToSlash(p), "/")
+	for _, noisyDir := range []string{
+		"/.git/objects",
+		"/.git/logs",
+		"/.git/info",
+		"/.git/gk",
+		"/node_modules",
+		"/target",
+		"/vendor",
+	} {
+		if strings.HasSuffix(slashed, noisyDir) || strings.Contains(slashed, noisyDir+"/") {
+			return true
+		}
+	}
+	for _, noisyFile := range []string{
 		"/.git/FETCH_HEAD",
 		"/.git/COMMIT_EDITMSG",
 		"/.git/ORIG_HEAD",
-		"/node_modules/",
-		"/target/",
-		"/vendor/",
 		".git/index.lock",
 	} {
-		if strings.Contains(slashed, noisy) {
+		if strings.Contains(slashed, noisyFile) {
 			return true
 		}
 	}

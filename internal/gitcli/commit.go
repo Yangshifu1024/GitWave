@@ -204,7 +204,7 @@ func (c *GitClient) CreateFixupCommit(ctx context.Context, repoPath, targetSHA s
 
 // Reset moves the checked-out branch to oid using mode ("soft", "mixed", or "hard").
 func (c *GitClient) Reset(ctx context.Context, repoPath, oid, mode string) error {
-	flag := "--hard"
+	var flag string
 	switch strings.ToLower(strings.TrimSpace(mode)) {
 	case "soft":
 		flag = "--soft"

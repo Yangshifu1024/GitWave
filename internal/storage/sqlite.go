@@ -77,24 +77,6 @@ func resolveLocalDataDir() (string, bool) {
 	}
 }
 
-func resolveLocalConfigDir() (string, bool) {
-	switch runtime.GOOS {
-	case "darwin":
-		return resolveDataDir()
-	case "windows":
-		return resolveLocalDataDir()
-	default:
-		if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
-			return dir, true
-		}
-		home, err := os.UserHomeDir()
-		if err != nil || home == "" {
-			return "", false
-		}
-		return filepath.Join(home, ".config"), true
-	}
-}
-
 func ensureDir(dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return domain.NewPermissionErrorWith(

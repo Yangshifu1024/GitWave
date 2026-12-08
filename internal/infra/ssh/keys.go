@@ -197,7 +197,7 @@ func (m *Manager) TestConnection(ctx context.Context, host, user string) (string
 	if trimmedHost == "" {
 		trimmedHost = "github.com"
 	}
-	target := trimmedHost
+	var target string
 	if strings.TrimSpace(user) != "" {
 		target = strings.TrimSpace(user) + "@" + trimmedHost
 	} else {

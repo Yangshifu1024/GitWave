@@ -224,7 +224,7 @@ func TestNonPTYInteractiveRebaseEndToEnd(t *testing.T) {
 
 func TestRemotesSyncForceWithLeaseAndStagedClone(t *testing.T) {
 	bareDir := filepath.Join(t.TempDir(), "remote.git")
-	runRawGit(t, filepath.Dir(bareDir), "init", "--bare", bareDir)
+	runRawGit(t, filepath.Dir(bareDir), "init", "--bare", "-b", "main", bareDir)
 
 	dirA, client := initTestRepo(t)
 	ctx := context.Background()

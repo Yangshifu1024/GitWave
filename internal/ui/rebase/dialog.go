@@ -129,7 +129,7 @@ func computeHasPushedWarning(rs *state.RepoUIState, baseSHA string) bool {
 	if rs == nil {
 		return false
 	}
-	var ahead int = -1
+	ahead := -1
 	for _, b := range rs.Branches.Peek() {
 		if b.IsCurrent {
 			if b.Upstream != nil && *b.Upstream != "" {
@@ -365,7 +365,8 @@ func RebaseBanner(st *state.AppState) {
 			kit.BorderBottom,
 		).Children(func() {
 			ui.Text(st.Locale.TR("branches.irebase.bannerInProgress", i18n.P("op", op))).Style(s.Font(theme.DefaultMonoFamily), s.FontSize(12), s.FontWeight(s.Medium), s.Grow(1))
-			if op == app.RepoStateRebasing {
+			switch op {
+			case app.RepoStateRebasing:
 				ui.PrimaryButton(st.Locale.TR("branches.irebase.continue")).OnClick(func() {
 					state.RunTask(st, "rebase-cont", func(ctx context.Context) (bool, error) {
 						return st.Ctx.RebaseContinue(ctx, wsID, repo.ID)
@@ -396,7 +397,7 @@ func RebaseBanner(st *state.AppState) {
 						st.RefreshActiveRepo()
 					})
 				})
-			} else if op == app.RepoStateMerging {
+			case app.RepoStateMerging:
 				ui.Button(st.Locale.TR("conflicts.abortMerge")).OnClick(func() {
 					state.RunTask(st, "merge-abort", func(ctx context.Context) (struct{}, error) {
 						return struct{}{}, st.Ctx.AbortMerge(ctx, wsID, repo.ID)

@@ -405,7 +405,7 @@ func renderGeneralSection(
 			ui.Text(st.Locale.TR("settings.general.autoRefresh")).Style(s.FontSize(13), s.FontWeight(s.Semibold))
 			saveAR := func() {
 				mins := 5
-				fmt.Sscanf(autoMins.Peek(), "%d", &mins)
+				_, _ = fmt.Sscanf(autoMins.Peek(), "%d", &mins)
 				if mins < 1 {
 					mins = 1
 				}

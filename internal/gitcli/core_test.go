@@ -199,6 +199,7 @@ func initTestRepo(t *testing.T) (string, *gitcli.GitClient) {
 	runRawGit(t, dir, "init", "-b", "main")
 	runRawGit(t, dir, "config", "user.name", "Test User")
 	runRawGit(t, dir, "config", "user.email", "test@example.com")
+	runRawGit(t, dir, "config", "core.autocrlf", "false")
 
 	client, err := gitcli.NewClient(gitcli.ClientOptions{})
 	if err != nil {
