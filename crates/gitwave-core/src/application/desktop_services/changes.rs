@@ -141,6 +141,15 @@ pub enum Write {
     AbortMerge(CommitTarget),
 }
 
+pub fn create_fixup_commit(
+    repository: &RepoRef,
+    target_sha: &str,
+    expected: &CommitTarget,
+) -> Result<String> {
+    let repo = open_local(Path::new(&repository.path))?;
+    working_copy::create_fixup_commit_at(&repo, target_sha, expected)
+}
+
 pub fn write_repository(repository: &RepoRef, write: Write) -> Result<Option<String>> {
     let repo = open_local(Path::new(&repository.path))?;
     match write {

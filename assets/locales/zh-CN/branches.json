@@ -26,7 +26,8 @@
       "rename": "重命名…",
       "mergeIntoCurrent": "合并到当前分支",
       "rebaseCurrentOntoThis": "将当前分支变基到此分支",
-      "interactiveRebase": "交互式变基"
+      "interactiveRebase": "交互式变基",
+      "applyAllFixups": "应用所有 fixup…"
     },
     "row": {
       "current": "当前"
@@ -131,6 +132,10 @@
     },
     "irebase": {
       "title": "交互式变基到 {{name}}",
+      "applyFixupsTitle": "应用所有 fixup",
+      "applyAllFixups": "应用所有 fixup",
+      "autosquash": "自动整理 fixup / squash",
+      "pushedWarning": "此操作将改写已推送到远端分支的提交，执行后需要强推（force push）。",
       "noLocalCommits": "没有需要重放到此分支的本地提交。",
       "completed": "变基已完成",
       "stopped": "变基已停止：{{files}}",

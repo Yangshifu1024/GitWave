@@ -83,6 +83,13 @@ pub(crate) struct Changes {
     ignore_rules: crate::ignore_rules::IgnoreRules,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FixupAvailability {
+    Ready,
+    OperationInProgress,
+    NoStagedChanges,
+}
+
 impl Changes {
     pub(crate) fn poll_interval(self) -> Duration {
         let last = self.last_scan.with(|duration| *duration);
@@ -99,6 +106,39 @@ impl Changes {
 
     pub(crate) fn change_count(self) -> Option<usize> {
         self.with_current_snapshot(|snapshot| snapshot.unique_change_count)
+    }
+
+    pub(crate) fn fixup_availability(self) -> FixupAvailability {
+        self.with_current_snapshot(|snapshot| {
+            if !snapshot.can_commit
+                || snapshot.merging
+                || snapshot.rebase_paused
+                || !snapshot.conflicts.is_empty()
+            {
+                FixupAvailability::OperationInProgress
+            } else if snapshot.staged_count == 0 {
+                FixupAvailability::NoStagedChanges
+            } else {
+                FixupAvailability::Ready
+            }
+        })
+        .unwrap_or(FixupAvailability::NoStagedChanges)
+    }
+
+    pub(crate) fn commit_target_untracked(
+        self,
+    ) -> Option<gitwave_core::application::desktop_services::CommitTarget> {
+        self.repository.with_untracked(|selected| {
+            let repository = selected
+                .as_ref()
+                .filter(|repo| repo.status == RepoStatus::Active)?;
+            self.snapshot.with_untracked(|snapshot| {
+                snapshot
+                    .as_ref()
+                    .filter(|snapshot| snapshot.status.repo_id == repository.id)
+                    .map(|snapshot| snapshot.target.clone())
+            })
+        })
     }
 
     /// Return working-copy header metadata for Sync without cloning the entire

@@ -92,10 +92,26 @@ fn replay_sequence(
     scratch: &Path,
     ignored: &mut IgnoredAttributes<'_>,
 ) -> Result<RebaseReplay> {
-    use InteractiveRebaseAction::{Edit, Fixup, Squash};
+    use InteractiveRebaseAction::{Edit, Fixup, Pick, Squash};
 
     let mut tip = starting_tip;
     for (index, todo) in active.iter().enumerate() {
+        let oid = todo.oid.parse().map_err(raw_git_error)?;
+        // Fast-forward unchanged linear `Pick` commits whose sole parent is
+        // already the current candidate tip, preserving original OIDs and
+        // timestamps (matching `git rebase -i` and pushed-commit detection).
+        // Still run `ignored.prepare` so ignored `.gitattributes` tracking and
+        // verification stay consistent with an equivalent hard checkout.
+        if todo.action == Pick {
+            let commit = repo.find_commit(oid).map_err(raw_git_error)?;
+            if commit.parent_count() == 1 && commit.parent_id(0).ok() == Some(tip) {
+                let head = repo.find_commit(tip).map_err(raw_git_error)?;
+                let head_tree = head.tree().map_err(raw_git_error)?;
+                ignored.prepare(&head_tree, &commit)?;
+                tip = commit.id();
+                continue;
+            }
+        }
         // A fresh handle keeps the selected repo's config and object database.
         // Merge attributes come from the candidate parent's index instead of
         // the user's current checkout. `false` keeps the workdir change local
@@ -107,7 +123,6 @@ fn replay_sequence(
         let mut attributes = Index::new().map_err(raw_git_error)?;
         attributes.read_tree(&head_tree).map_err(raw_git_error)?;
         view.set_index(&mut attributes).map_err(raw_git_error)?;
-        let oid = todo.oid.parse().map_err(raw_git_error)?;
         let commit = view.find_commit(oid).map_err(raw_git_error)?;
         ignored.prepare(&head_tree, &commit)?;
         let mut next_index = match view.cherrypick_commit(&commit, &head, 0, None) {

@@ -138,6 +138,14 @@ pub const COMMIT_TARGET_CHANGED: &str = "git.commit_target_changed";
 
 /// 没有可提交的内容。
 pub const NOTHING_TO_COMMIT: &str = "git.nothing_to_commit";
+/// 不支持对 merge commit 创建 fixup 提交。
+pub const FIXUP_MERGE_COMMIT: &str = "git.fixup_merge_commit";
+/// 目标提交不在当前 HEAD 历史中，无法创建 fixup 提交。
+pub const FIXUP_UNREACHABLE_COMMIT: &str = "git.fixup_unreachable_commit";
+/// 当前分支没有可应用的 fixup! / squash! 提交。
+pub const FIXUP_NO_FIXUPS: &str = "git.fixup_no_fixups";
+/// 目标提交为根提交，无法直接自动变基应用 fixup。
+pub const FIXUP_ROOT_TARGET: &str = "git.fixup_root_target";
 
 /// 路径越出工作区。
 pub const PATH_ESCAPES_WORKTREE: &str = "git.path_escapes_worktree";
