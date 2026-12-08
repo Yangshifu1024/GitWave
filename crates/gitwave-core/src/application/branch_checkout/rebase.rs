@@ -18,7 +18,7 @@ use crate::{
     },
     infrastructure::git::interactive_rebase::{
         calculate_replay, default_autosquash_enabled, find_fixup_rebase_base_from, plan_between,
-        prepare_pause_contents, pushed_oids_in_todos, InteractiveRebaseKind,
+        prepare_pause_contents, pushed_oids_in_todos_with_base, InteractiveRebaseKind,
         InteractiveRebaseResult, InteractiveRebaseTodo, RebaseReplay,
     },
     infrastructure::git::worktree_guard::ensure_clean,
@@ -42,7 +42,7 @@ pub struct InteractiveRebasePlan {
     todos: Vec<InteractiveRebaseTodo>,
     autosquash_default: bool,
     pushed_oids: BTreeSet<String>,
-    base_is_direct_parent: bool,
+    fast_forwardable_prefix: usize,
 }
 
 impl InteractiveRebasePlan {
@@ -58,8 +58,8 @@ impl InteractiveRebasePlan {
         &self.pushed_oids
     }
 
-    pub fn base_is_direct_parent(&self) -> bool {
-        self.base_is_direct_parent
+    pub fn fast_forwardable_prefix(&self) -> usize {
+        self.fast_forwardable_prefix
     }
 
     /// Reopen the same worktree and verify both refs, including aliases.
@@ -262,8 +262,8 @@ pub fn prepare_interactive_rebase(
     let shallow = repo.is_shallow();
     let todos = plan_between(&repo, head_commit, upstream_commit)?;
     let autosquash_default = default_autosquash_enabled(&repo, &todos);
-    let pushed_oids = pushed_oids_in_todos(&repo, &todos);
-    let base_is_direct_parent = is_base_direct_parent(&repo, &todos, upstream_commit);
+    let pushed_oids = pushed_oids_in_todos_with_base(&repo, &todos, Some(upstream_commit));
+    let fast_forwardable_prefix = fast_forwardable_prefix(&repo, &todos, upstream_commit);
     let plan = InteractiveRebasePlan {
         workspace: workspace.to_owned(),
         repo_id: repo_id.to_owned(),
@@ -277,7 +277,7 @@ pub fn prepare_interactive_rebase(
         todos,
         autosquash_default,
         pushed_oids,
-        base_is_direct_parent,
+        fast_forwardable_prefix,
     };
     plan.recheck(ctx)?;
     Ok(plan)
@@ -303,8 +303,8 @@ pub fn prepare_fixup_autosquash(
     })?;
     let shallow = repo.is_shallow();
     let todos = plan_between(&repo, head_commit, upstream_commit)?;
-    let pushed_oids = pushed_oids_in_todos(&repo, &todos);
-    let base_is_direct_parent = is_base_direct_parent(&repo, &todos, upstream_commit);
+    let pushed_oids = pushed_oids_in_todos_with_base(&repo, &todos, Some(upstream_commit));
+    let fast_forwardable_prefix = fast_forwardable_prefix(&repo, &todos, upstream_commit);
     let plan = InteractiveRebasePlan {
         workspace: workspace.to_owned(),
         repo_id: repo_id.to_owned(),
@@ -318,25 +318,37 @@ pub fn prepare_fixup_autosquash(
         todos,
         autosquash_default: true,
         pushed_oids,
-        base_is_direct_parent,
+        fast_forwardable_prefix,
     };
     plan.recheck(ctx)?;
     Ok(plan)
 }
 
-fn is_base_direct_parent(
+/// Count how many leading entries in `todos` form a single-parent linear chain
+/// anchored directly on `upstream_commit` and can therefore be fast-forwarded
+/// by `replay_sequence` without creating new commit objects.
+fn fast_forwardable_prefix(
     repo: &Repository,
     todos: &[InteractiveRebaseTodo],
     upstream_commit: Oid,
-) -> bool {
-    let Some(first) = todos.first() else {
-        return true;
-    };
-    Oid::from_str(&first.oid)
-        .ok()
-        .and_then(|oid| repo.find_commit(oid).ok())
-        .and_then(|commit| commit.parent_id(0).ok())
-        .is_some_and(|parent| parent == upstream_commit)
+) -> usize {
+    let mut expected_parent = upstream_commit;
+    let mut count = 0usize;
+    for todo in todos {
+        let Ok(oid) = Oid::from_str(&todo.oid) else {
+            break;
+        };
+        let Ok(commit) = repo.find_commit(oid) else {
+            break;
+        };
+        if commit.parent_count() == 1 && commit.parent_id(0).ok() == Some(expected_parent) {
+            expected_parent = oid;
+            count += 1;
+        } else {
+            break;
+        }
+    }
+    count
 }
 
 fn changed() -> AppError {

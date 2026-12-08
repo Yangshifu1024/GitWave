@@ -605,7 +605,7 @@ fn read_merge_head(repo: &Repository) -> Result<git2::Commit<'_>> {
 /// cleaned up afterwards — libgit2's `commit`, unlike the git CLI, leaves
 /// MERGE_HEAD in place.
 pub fn commit(repo: &Repository, message: &str) -> Result<String> {
-    commit_inner(repo, message, None)
+    commit_inner(repo, message, None, CommitMode::Standard)
 }
 
 /// A working copy's HEAD and staged contents as shown to the user.
@@ -676,7 +676,29 @@ pub fn can_commit(repo: &Repository) -> bool {
 
 /// Commit only the index and reference the user reviewed.
 pub fn commit_at(repo: &Repository, message: &str, expected: &CommitTarget) -> Result<String> {
-    commit_inner(repo, message, Some(expected))
+    commit_inner(repo, message, Some(expected), CommitMode::Standard)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CommitMode {
+    Standard,
+    Fixup,
+}
+
+fn ensure_clean_for_fixup(repo: &Repository) -> Result<()> {
+    if crate::interactive_rebase::interactive_rebase_paused(repo) {
+        return Err(AppError::protocol(
+            codes::git::IREBASE_BLOCKED,
+            "Continue or abort the paused interactive rebase before creating a fixup commit.",
+        ));
+    }
+    if repo.state() != git2::RepositoryState::Clean {
+        return Err(AppError::protocol(
+            codes::git::PULL_OPERATION_IN_PROGRESS,
+            "Finish or abort the current Git operation before creating a fixup commit.",
+        ));
+    }
+    Ok(())
 }
 
 /// Format the subject line for a `fixup!` commit matching `git commit --fixup=<sha>`.
@@ -703,12 +725,7 @@ fn create_fixup_commit_inner(
     target_sha: &str,
     expected: Option<&CommitTarget>,
 ) -> Result<String> {
-    if repo.state() != git2::RepositoryState::Clean {
-        return Err(AppError::protocol(
-            codes::git::PULL_OPERATION_IN_PROGRESS,
-            "Finish or abort the current Git operation before creating a fixup commit.",
-        ));
-    }
+    ensure_clean_for_fixup(repo)?;
     if let Some(expected) = expected
         && commit_target(repo)? != *expected
     {
@@ -763,13 +780,14 @@ fn create_fixup_commit_inner(
         summary
     };
     let message = fixup_commit_message(subject);
-    commit_inner(repo, &message, expected)
+    commit_inner(repo, &message, expected, CommitMode::Fixup)
 }
 
 fn commit_inner(
     repo: &Repository,
     message: &str,
     expected: Option<&CommitTarget>,
+    mode: CommitMode,
 ) -> Result<String> {
     let trimmed = message.trim();
     if trimmed.is_empty() {
@@ -780,7 +798,11 @@ fn commit_inner(
     }
 
     let mut index = repo.index().map_err(map_git_err)?;
-    let _index_lock = expected.map(|_| IndexLock::acquire(&index)).transpose()?;
+    let _index_lock = if expected.is_some() || mode == CommitMode::Fixup {
+        Some(IndexLock::acquire(&index)?)
+    } else {
+        None
+    };
     let mut transaction = if let Some(expected) = expected {
         let mut transaction = repo.transaction().map_err(map_git_err)?;
         transaction.lock_ref("HEAD").map_err(map_git_err)?;
@@ -793,11 +815,18 @@ fn commit_inner(
                 .map_err(map_git_err)?;
         }
         index.read(true).map_err(map_git_err)?;
+        if mode == CommitMode::Fixup {
+            ensure_clean_for_fixup(repo)?;
+        }
         if !can_commit(repo) || commit_target_with_index(repo, &index)? != *expected {
             return Err(commit_target_changed());
         }
         Some(transaction)
     } else {
+        if mode == CommitMode::Fixup {
+            index.read(true).map_err(map_git_err)?;
+            ensure_clean_for_fixup(repo)?;
+        }
         None
     };
     let tree_oid = index.write_tree().map_err(map_git_err)?;
@@ -2233,6 +2262,38 @@ mod reset_tests {
         assert_eq!(
             created.summary().ok().flatten().unwrap(),
             format!("fixup! {head_summary}")
+        );
+        cleanup(&path);
+    }
+
+    #[test]
+    fn create_fixup_commit_rejects_paused_interactive_rebase() {
+        let (path, repo) = build_linear_repo(3);
+        let first = repo.revparse_single("HEAD~2").unwrap().id();
+        repo.branch("base", &repo.find_commit(first).unwrap(), false)
+            .unwrap();
+        let mut todos = crate::interactive_rebase::plan_interactive_rebase(&repo, "base").unwrap();
+        todos[0].action = crate::interactive_rebase::InteractiveRebaseAction::Edit;
+        let res =
+            crate::interactive_rebase::execute_interactive_rebase(&repo, "base", &todos).unwrap();
+        assert_eq!(
+            res.kind,
+            crate::interactive_rebase::InteractiveRebaseKind::PausedForEdit
+        );
+
+        let paused_head = repo.head().unwrap().peel_to_commit().unwrap().id();
+        std::fs::write(repo.workdir().unwrap().join("paused-fix.txt"), "fix\n").unwrap();
+        stage_paths(&repo, &["paused-fix.txt".into()]).unwrap();
+        let target = commit_target(&repo).unwrap();
+
+        let err = create_fixup_commit(&repo, &paused_head.to_string()).unwrap_err();
+        assert_eq!(err.code(), codes::git::IREBASE_BLOCKED);
+
+        let err = create_fixup_commit_at(&repo, &paused_head.to_string(), &target).unwrap_err();
+        assert_eq!(err.code(), codes::git::IREBASE_BLOCKED);
+        assert_eq!(
+            repo.head().unwrap().peel_to_commit().unwrap().id(),
+            paused_head
         );
         cleanup(&path);
     }

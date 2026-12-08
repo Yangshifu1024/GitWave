@@ -33,6 +33,7 @@
       "cherryPick": "Cherry-pick Commit…",
       "revert": "Revert Commit…",
       "createFixup": "Create fixup commit",
+      "fixupBlockedDisabled": "Finish or abort the current Git operation before creating a fixup commit",
       "fixupNoStagedDisabled": "Stage changes before creating a fixup commit",
       "fixupMergeDisabled": "Merge commits cannot be targeted by a fixup commit",
       "fixupUnreachableDisabled": "Only commits reachable from HEAD on the current branch can be targeted",

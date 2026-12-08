@@ -38,8 +38,9 @@ pub use crate::infrastructure::{
         health::HealthReport,
         image_preview::ImageFormat,
         interactive_rebase::{
-            autosquash_prefix, autosquash_todos, InteractiveRebaseAction, InteractiveRebaseKind,
-            InteractiveRebaseResult, InteractiveRebaseTodo,
+            autosquash_prefix, autosquash_todos, has_matchable_autosquash_todos,
+            InteractiveRebaseAction, InteractiveRebaseKind, InteractiveRebaseResult,
+            InteractiveRebaseTodo, MAX_FIXUP_SCAN_COMMITS,
         },
         partial::{Preview as PatchPreview, Selection as PatchSelection},
         rebase::RebaseKind,

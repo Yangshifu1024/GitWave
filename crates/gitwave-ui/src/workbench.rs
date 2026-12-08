@@ -3153,7 +3153,9 @@ fn history(
                 branches
                     .iter()
                     .find(|branch| branch.is_current)
-                    .map(|branch| SharedString::from(branch.last_commit_sha.clone()))
+                    .map(|branch| branch.last_commit_sha.as_str())
+                    .filter(|sha| !sha.is_empty())
+                    .map(|sha| SharedString::from(sha.to_owned()))
             })
             .or_else(|| {
                 changes
@@ -3192,19 +3194,41 @@ fn history(
         })
     });
     let has_head_fixups = computed(move || {
-        head_reachable.with(|reachable| {
-            let Some(reachable) = reachable.as_ref() else {
-                return false;
-            };
-            state.commits.with(|commits| {
-                commits.iter().any(|commit| {
-                    reachable.contains(&commit.sha)
-                        && gitwave_core::application::desktop_services::autosquash_prefix(
-                            &commit.message_summary,
-                        )
-                        .is_some()
-                })
-            })
+        if search.has_query() {
+            return false;
+        }
+        let Some(head) = current_head_sha.get() else {
+            return false;
+        };
+        state.commits.with(|commits| {
+            let by_sha: std::collections::HashMap<&str, &gitwave_core::domain::history::CommitSummary> = commits
+                .iter()
+                .map(|c| (c.sha.as_str(), c))
+                .collect();
+            let mut linear = Vec::new();
+            let mut cursor = Some(head.as_ref());
+            while let Some(sha) = cursor {
+                if linear.len() >= gitwave_core::application::desktop_services::MAX_FIXUP_SCAN_COMMITS {
+                    break;
+                }
+                let Some(commit) = by_sha.get(sha).copied() else {
+                    break;
+                };
+                if commit.parents.len() > 1 {
+                    break;
+                }
+                linear.push(
+                    gitwave_core::application::desktop_services::InteractiveRebaseTodo {
+                        oid: commit.sha.clone(),
+                        summary: commit.message_summary.clone(),
+                        action: gitwave_core::application::desktop_services::InteractiveRebaseAction::Pick,
+                        message: None,
+                    },
+                );
+                cursor = commit.parents.first().map(String::as_str);
+            }
+            linear.reverse();
+            gitwave_core::application::desktop_services::has_matchable_autosquash_todos(&linear)
         })
     });
     let current_branch = computed(move || {
@@ -3325,8 +3349,8 @@ fn history(
                     trigger,
                     commit,
                     can_write,
-                    move || changes.can_create_fixup(),
-                    move || changes.commit_target(),
+                    move || changes.fixup_availability(),
+                    move || changes.commit_target_untracked(),
                     head_reachable,
                     current_head_sha,
                     current_branch,
@@ -3454,7 +3478,7 @@ fn history(
                     move || {
                         crate::chrome::panel_action()
                             .child(text(|| t!("branches.irebase.applyAllFixups")))
-                            .disabled(move || state.git_busy.get() || sync.busy.get())
+                            .disabled(move || !can_write())
                             .on_press(move || interactive_rebase.open_apply_fixups())
                     },
                 ))

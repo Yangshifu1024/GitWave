@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use gitwave_core::{
@@ -193,7 +193,7 @@ impl InteractiveRebase {
         let original_for_toggle = session.original_todos.clone();
         let original_for_warning = session.original_todos.clone();
         let pushed_oids = session.plan.pushed_oids().clone();
-        let base_is_direct_parent = session.plan.base_is_direct_parent();
+        let fast_forwardable_prefix = session.plan.fast_forwardable_prefix();
         let rewrites_pushed = computed(move || {
             if pushed_oids.is_empty() {
                 return false;
@@ -203,7 +203,7 @@ impl InteractiveRebase {
                     &original_for_warning,
                     current,
                     &pushed_oids,
-                    base_is_direct_parent,
+                    fast_forwardable_prefix,
                 )
             })
         });
@@ -234,11 +234,10 @@ impl InteractiveRebase {
                                     return;
                                 }
                                 self.autosquash.set(checked);
-                                if checked {
-                                    self.commits.set(autosquash_todos(&original_for_toggle));
-                                } else {
-                                    self.commits.set(original_for_toggle.clone());
-                                }
+                                let next = self.commits.with_untracked(|current| {
+                                    apply_autosquash_toggle(&original_for_toggle, current, checked)
+                                });
+                                self.commits.set(next);
                             },
                         )
                         .disabled(self.busy),
@@ -530,7 +529,7 @@ impl InteractiveRebase {
         {
             return;
         }
-        let commits = self.commits.get_untracked();
+        let mut commits = self.commits.get_untracked();
         if commits
             .iter()
             .any(|todo| todo.action == Action::Reword && todo.message.is_none())
@@ -539,6 +538,13 @@ impl InteractiveRebase {
                 "Enter a new message for each commit marked Reword".into(),
             ));
             return;
+        }
+        // Strip preserved draft messages from actions that do not accept a
+        // custom commit message so only Reword / Squash send edited text.
+        for todo in &mut commits {
+            if !matches!(todo.action, Action::Reword | Action::Squash) {
+                todo.message = None;
+            }
         }
         self.error.set(None);
         self.busy.set(true);
@@ -589,22 +595,56 @@ fn action_label(action: Action) -> &'static str {
         .map_or("Pick", |(_, label, _)| label)
 }
 
+/// Recompute the todo list after toggling Autosquash while preserving any
+/// custom commit messages (and `Reword` actions on non-autosquashed rows)
+/// that the user already edited in the dialog.
+fn apply_autosquash_toggle(
+    original: &[InteractiveRebaseTodo],
+    current: &[InteractiveRebaseTodo],
+    checked: bool,
+) -> Vec<InteractiveRebaseTodo> {
+    let preserved: HashMap<&str, (Action, Option<String>)> = current
+        .iter()
+        .filter(|todo| todo.message.is_some())
+        .map(|todo| (todo.oid.as_str(), (todo.action, todo.message.clone())))
+        .collect();
+    let mut next = if checked {
+        autosquash_todos(original)
+    } else {
+        original.to_vec()
+    };
+    for todo in &mut next {
+        if let Some((prev_action, message)) = preserved.get(todo.oid.as_str()) {
+            todo.message = message.clone();
+            if todo.action == Action::Pick && *prev_action == Action::Reword {
+                todo.action = Action::Reword;
+            }
+        }
+    }
+    next
+}
+
 /// Returns `true` if applying `current` instead of `original` would rewrite any
 /// commit already reachable from a remote-tracking branch.
+///
+/// `fast_forwardable_prefix` is the number of leading entries in `original`
+/// that form a single-parent linear chain anchored directly on the rebase base
+/// and can therefore be fast-forwarded by `replay_sequence` without rewriting
+/// their OIDs.
 fn rewrites_pushed_commit(
     original: &[InteractiveRebaseTodo],
     current: &[InteractiveRebaseTodo],
     pushed_oids: &BTreeSet<String>,
-    base_is_direct_parent: bool,
+    fast_forwardable_prefix: usize,
 ) -> bool {
     if pushed_oids.is_empty() {
         return false;
     }
-    if !base_is_direct_parent {
-        return true;
-    }
+    let prefix_limit = fast_forwardable_prefix
+        .min(original.len())
+        .min(current.len());
     let mut unchanged_prefix = 0usize;
-    while unchanged_prefix < original.len() && unchanged_prefix < current.len() {
+    while unchanged_prefix < prefix_limit {
         let orig = &original[unchanged_prefix];
         let cur = &current[unchanged_prefix];
         let absorbed_by_next = current[unchanged_prefix + 1..]
@@ -646,9 +686,9 @@ mod tests {
             todo("ccc3333", "fixup! feat: login", Action::Pick),
         ];
         let pushed = BTreeSet::from(["aaa1111".to_owned()]);
-        assert!(!rewrites_pushed_commit(&original, &original, &pushed, true));
+        assert!(!rewrites_pushed_commit(&original, &original, &pushed, 3));
         let squashed = autosquash_todos(&original);
-        assert!(rewrites_pushed_commit(&original, &squashed, &pushed, true));
+        assert!(rewrites_pushed_commit(&original, &squashed, &pushed, 3));
     }
 
     #[test]
@@ -660,7 +700,7 @@ mod tests {
         ];
         let pushed = BTreeSet::from(["aaa1111".to_owned()]);
         let squashed = autosquash_todos(&original);
-        assert!(!rewrites_pushed_commit(&original, &squashed, &pushed, true));
+        assert!(!rewrites_pushed_commit(&original, &squashed, &pushed, 3));
     }
 
     #[test]
@@ -676,13 +716,66 @@ mod tests {
             todo("ccc3333", "fixup! feat: pushed", Action::Fixup),
         ];
         let pushed = BTreeSet::from(["aaa1111".to_owned()]);
-        assert!(rewrites_pushed_commit(&original, &current, &pushed, true));
+        assert!(rewrites_pushed_commit(&original, &current, &pushed, 3));
     }
 
     #[test]
-    fn rewrites_pushed_commit_warns_when_rebasing_onto_diverged_base() {
-        let original = vec![todo("aaa1111", "feat: pushed", Action::Pick)];
-        let pushed = BTreeSet::from(["aaa1111".to_owned()]);
-        assert!(rewrites_pushed_commit(&original, &original, &pushed, false));
+    fn rewrites_pushed_commit_warns_when_prefix_not_fast_forwardable() {
+        let original = vec![
+            todo("aaa1111", "feat: pushed", Action::Pick),
+            todo("bbb2222", "merge: pushed merge", Action::Pick),
+        ];
+        let pushed_first = BTreeSet::from(["aaa1111".to_owned()]);
+        // Diverged base: fast_forwardable_prefix == 0 -> even first commit is rewritten.
+        assert!(rewrites_pushed_commit(
+            &original,
+            &original,
+            &pushed_first,
+            0
+        ));
+        // Only first commit is fast-forwardable; second (merge) will be rewritten.
+        let pushed_second = BTreeSet::from(["bbb2222".to_owned()]);
+        assert!(rewrites_pushed_commit(
+            &original,
+            &original,
+            &pushed_second,
+            1
+        ));
+    }
+
+    #[test]
+    fn apply_autosquash_toggle_preserves_edited_reword_and_squash_messages() {
+        let original = vec![
+            todo("aaa1111", "feat: login", Action::Pick),
+            todo("bbb2222", "squash! feat: login", Action::Pick),
+        ];
+        let mut edited = autosquash_todos(&original);
+        edited[0].action = Action::Reword;
+        edited[0].message = Some("feat: login (edited)".into());
+        edited[1].message = Some("combined squash note".into());
+
+        let untoggled = apply_autosquash_toggle(&original, &edited, false);
+        assert_eq!(untoggled[0].action, Action::Reword);
+        assert_eq!(
+            untoggled[0].message.as_deref(),
+            Some("feat: login (edited)")
+        );
+        assert_eq!(untoggled[1].action, Action::Pick);
+        assert_eq!(
+            untoggled[1].message.as_deref(),
+            Some("combined squash note")
+        );
+
+        let retoggled = apply_autosquash_toggle(&original, &untoggled, true);
+        assert_eq!(retoggled[0].action, Action::Reword);
+        assert_eq!(
+            retoggled[0].message.as_deref(),
+            Some("feat: login (edited)")
+        );
+        assert_eq!(retoggled[1].action, Action::Squash);
+        assert_eq!(
+            retoggled[1].message.as_deref(),
+            Some("combined squash note")
+        );
     }
 }

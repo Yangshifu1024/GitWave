@@ -315,7 +315,8 @@ fn commit_index(repo: &Repository, parents: &[&git2::Commit], message: &str) -> 
 }
 
 fn message_for(todo: &InteractiveRebaseTodo, commit: &git2::Commit<'_>) -> String {
-    if let Some(ref m) = todo.message
+    if todo.action == InteractiveRebaseAction::Reword
+        && let Some(ref m) = todo.message
         && !m.trim().is_empty()
     {
         return m.clone();
@@ -773,12 +774,39 @@ fn find_autosquash_target(
     if target.is_empty() {
         return None;
     }
-    (0..index).find(|&j| {
+    // Phase 1: match commit subject prefix first (matching `git rebase -i --autosquash`).
+    if let Some(found) = (0..index).find(|&j| {
         !rearranged[j]
-            && (todos[j].summary.starts_with(rest)
-                || todos[j].summary.starts_with(target)
-                || oid_prefix_matches(&todos[j].oid, target))
-    })
+            && (todos[j].summary.starts_with(rest) || todos[j].summary.starts_with(target))
+    }) {
+        return Some(found);
+    }
+    // Phase 2: fall back to a unique OID prefix match (4+ hex chars).
+    let mut oid_match = None;
+    for j in 0..index {
+        if !rearranged[j] && oid_prefix_matches(&todos[j].oid, target) {
+            if oid_match.is_some() {
+                return None;
+            }
+            oid_match = Some(j);
+        }
+    }
+    oid_match
+}
+
+/// Returns `true` if `todos` (oldest-first) contains at least one `fixup! ` or
+/// `squash! ` commit whose target matches an earlier commit in `todos`.
+pub fn has_matchable_autosquash_todos(todos: &[InteractiveRebaseTodo]) -> bool {
+    let rearranged = vec![false; todos.len()];
+    for i in 0..todos.len() {
+        let Some((_, rest)) = autosquash_prefix(&todos[i].summary) else {
+            continue;
+        };
+        if find_autosquash_target(todos, &rearranged, i, rest).is_some() {
+            return true;
+        }
+    }
+    false
 }
 
 /// Returns `true` if any todo entry has a `fixup! ` or `squash! ` prefix.
@@ -830,20 +858,48 @@ pub fn autosquash_todos(todos: &[InteractiveRebaseTodo]) -> Vec<InteractiveRebas
 
 /// Read Git's `rebase.autoSquash` boolean config if explicitly configured.
 pub fn read_autosquash_config(repo: &Repository) -> Option<bool> {
-    repo.config().ok()?.get_bool("rebase.autoSquash").ok()
+    let cfg = repo.config().ok()?;
+    read_autosquash_config_from(&cfg)
+}
+
+fn read_autosquash_config_from(cfg: &git2::Config) -> Option<bool> {
+    cfg.get_bool("rebase.autoSquash").ok()
+}
+
+fn default_autosquash_enabled_from_config(
+    cfg: Option<&git2::Config>,
+    todos: &[InteractiveRebaseTodo],
+) -> bool {
+    cfg.and_then(read_autosquash_config_from)
+        .unwrap_or_else(|| has_autosquash_candidates(todos))
 }
 
 /// Determine whether Autosquash should start enabled for `todos`:
 /// respects explicit `rebase.autoSquash` config, and when unset defaults to ON
 /// if `todos` contains any `fixup! ` or `squash! ` commits.
 pub fn default_autosquash_enabled(repo: &Repository, todos: &[InteractiveRebaseTodo]) -> bool {
-    read_autosquash_config(repo).unwrap_or_else(|| has_autosquash_candidates(todos))
+    let cfg = repo.config().ok();
+    default_autosquash_enabled_from_config(cfg.as_ref(), todos)
 }
 
 /// Collect OIDs from `todos` that are already reachable from any remote-tracking branch.
 pub fn pushed_oids_in_todos(
     repo: &Repository,
     todos: &[InteractiveRebaseTodo],
+) -> BTreeSet<String> {
+    pushed_oids_in_todos_with_base(repo, todos, None)
+}
+
+/// Same as [`pushed_oids_in_todos`], optionally hiding `base_oid` so the single
+/// `revwalk` stays bounded to the rebase range.
+///
+/// Precondition: `base_oid` must be a strict lower bound of `todos` (no commit
+/// in `todos` may be `base_oid` or an ancestor of `base_oid`), which always
+/// holds for plans built by [`plan_between`].
+pub fn pushed_oids_in_todos_with_base(
+    repo: &Repository,
+    todos: &[InteractiveRebaseTodo],
+    base_oid: Option<Oid>,
 ) -> BTreeSet<String> {
     let mut remote_tips = BTreeSet::new();
     if let Ok(branches) = repo.branches(Some(git2::BranchType::Remote)) {
@@ -861,40 +917,44 @@ pub fn pushed_oids_in_todos(
         .iter()
         .filter_map(|todo| Oid::from_str(&todo.oid).ok())
         .collect();
-    let mut pushed_oids = BTreeSet::new();
+    if todo_oids.is_empty() {
+        return BTreeSet::new();
+    }
 
-    for todo in todos.iter().rev() {
-        let Ok(oid) = Oid::from_str(&todo.oid) else {
-            continue;
-        };
-        if pushed_oids.contains(&oid) {
-            continue;
+    let Ok(mut walk) = repo.revwalk() else {
+        return BTreeSet::new();
+    };
+    for &oid in &todo_oids {
+        if walk.push(oid).is_err() {
+            return BTreeSet::new();
         }
-        let on_remote = remote_tips.contains(&oid)
-            || remote_tips
-                .iter()
-                .any(|&tip| repo.graph_descendant_of(tip, oid).unwrap_or(false));
-        if on_remote {
-            let mut stack = vec![oid];
-            while let Some(cur) = stack.pop() {
-                if !pushed_oids.insert(cur) {
-                    continue;
-                }
-                if let Ok(commit) = repo.find_commit(cur) {
-                    for parent_id in commit.parent_ids() {
-                        if todo_oids.contains(&parent_id) && !pushed_oids.contains(&parent_id) {
-                            stack.push(parent_id);
-                        }
-                    }
-                }
-            }
+    }
+    if let Some(base) = base_oid
+        && !todo_oids.contains(&base)
+    {
+        let _ = walk.hide(base);
+    }
+    for &tip in &remote_tips {
+        let _ = walk.hide(tip);
+    }
+
+    let mut unpushed = BTreeSet::new();
+    for oid_res in walk {
+        let Ok(oid) = oid_res else {
+            return BTreeSet::new();
+        };
+        if todo_oids.contains(&oid) {
+            unpushed.insert(oid);
         }
     }
 
-    pushed_oids.into_iter().map(|oid| oid.to_string()).collect()
+    todo_oids
+        .difference(&unpushed)
+        .map(ToString::to_string)
+        .collect()
 }
 
-const MAX_FIXUP_SCAN_COMMITS: usize = 200;
+pub const MAX_FIXUP_SCAN_COMMITS: usize = 200;
 
 /// Find the base commit (parent of the earliest commit targeted by a `fixup! ` or
 /// `squash! ` commit on the current branch's linear history) for one-click
@@ -1772,10 +1832,19 @@ mod tests {
         let todos = plan_interactive_rebase(&repo, "base").unwrap();
         let actual = autosquash_todos(&todos);
 
-        // Compare directly against `git rebase -i --autosquash` todo output.
+        // Compare directly against `git rebase -i --autosquash` todo output
+        // with isolated Git config so host `~/.gitconfig` settings cannot interfere.
+        let empty_cfg = path.join("empty.gitconfig");
+        fs::write(&empty_cfg, "").unwrap();
         let output = std::process::Command::new("git")
             .current_dir(&path)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", &empty_cfg)
             .args([
+                "-c",
+                "rebase.abbreviateCommands=false",
+                "-c",
+                "core.commentChar=#",
                 "-c",
                 "sequence.editor=sh -c 'cat \"$1\"; exit 1' --",
                 "rebase",
@@ -1854,6 +1923,61 @@ mod tests {
     }
 
     #[test]
+    fn autosquash_prefers_subject_over_oid_and_rejects_ambiguous_oid_prefix() {
+        let todos = vec![
+            InteractiveRebaseTodo {
+                oid: "cafe111111111111111111111111111111111111".into(),
+                summary: "feat: unrelated".into(),
+                action: InteractiveRebaseAction::Pick,
+                message: None,
+            },
+            InteractiveRebaseTodo {
+                oid: "dead111111111111111111111111111111111111".into(),
+                summary: "cafe: espresso".into(),
+                action: InteractiveRebaseAction::Pick,
+                message: None,
+            },
+            InteractiveRebaseTodo {
+                oid: "dead222222222222222222222222222222222222".into(),
+                summary: "feat: other".into(),
+                action: InteractiveRebaseAction::Pick,
+                message: None,
+            },
+            InteractiveRebaseTodo {
+                oid: "3333333333333333333333333333333333333333".into(),
+                summary: "fixup! cafe".into(),
+                action: InteractiveRebaseAction::Pick,
+                message: None,
+            },
+            InteractiveRebaseTodo {
+                oid: "4444444444444444444444444444444444444444".into(),
+                summary: "fixup! dead".into(),
+                action: InteractiveRebaseAction::Pick,
+                message: None,
+            },
+            InteractiveRebaseTodo {
+                oid: "5555555555555555555555555555555555555555".into(),
+                summary: "fixup! cafe111".into(),
+                action: InteractiveRebaseAction::Pick,
+                message: None,
+            },
+        ];
+        let result = autosquash_todos(&todos);
+        // `fixup! cafe` must match `cafe: espresso` by subject, NOT `cafe1111...` by OID.
+        // `fixup! cafe111` has no subject match and uniquely matches `cafe1111...` by OID.
+        // `fixup! dead` matches two OIDs (`dead1111...` and `dead2222...`) so stays Pick in place.
+        assert_eq!(result[0].oid, todos[0].oid);
+        assert_eq!(result[1].oid, todos[5].oid);
+        assert_eq!(result[1].action, InteractiveRebaseAction::Fixup);
+        assert_eq!(result[2].oid, todos[1].oid);
+        assert_eq!(result[3].oid, todos[3].oid);
+        assert_eq!(result[3].action, InteractiveRebaseAction::Fixup);
+        assert_eq!(result[4].oid, todos[2].oid);
+        assert_eq!(result[5].oid, todos[4].oid);
+        assert_eq!(result[5].action, InteractiveRebaseAction::Pick);
+    }
+
+    #[test]
     fn default_autosquash_respects_config_and_falls_back_to_candidates() {
         let (path, repo) = build_linear_repo(1);
         let plain = vec![InteractiveRebaseTodo {
@@ -1872,18 +1996,90 @@ mod tests {
             },
         ];
 
-        // When unset: false for plain commits, true when fixup!/squash! present.
-        assert!(!default_autosquash_enabled(&repo, &plain));
-        assert!(default_autosquash_enabled(&repo, &with_fixup));
+        // Test unset fallback using an isolated config file unaffected by host `~/.gitconfig`.
+        let isolated_path = path.join("isolated.gitconfig");
+        fs::write(&isolated_path, "").unwrap();
+        let mut isolated = git2::Config::open(&isolated_path).unwrap();
+        assert!(!default_autosquash_enabled_from_config(
+            Some(&isolated),
+            &plain
+        ));
+        assert!(default_autosquash_enabled_from_config(
+            Some(&isolated),
+            &with_fixup
+        ));
+        isolated.set_bool("rebase.autoSquash", false).unwrap();
+        assert!(!default_autosquash_enabled_from_config(
+            Some(&isolated),
+            &with_fixup
+        ));
+        isolated.set_bool("rebase.autoSquash", true).unwrap();
+        assert!(default_autosquash_enabled_from_config(
+            Some(&isolated),
+            &plain
+        ));
 
-        // Explicit rebase.autoSquash=false overrides candidate detection.
+        // Repo-local overrides always take precedence over host config.
         let mut cfg = repo.config().unwrap();
         cfg.set_bool("rebase.autoSquash", false).unwrap();
         assert!(!default_autosquash_enabled(&repo, &with_fixup));
 
-        // Explicit rebase.autoSquash=true enables even without candidates.
         cfg.set_bool("rebase.autoSquash", true).unwrap();
         assert!(default_autosquash_enabled(&repo, &plain));
+        cleanup(&path);
+    }
+
+    #[test]
+    fn calculated_replay_fast_forwards_unchanged_prefix_preserving_oids() {
+        let (path, repo) = build_linear_repo(1);
+        let base_oid = repo.head().unwrap().peel_to_commit().unwrap().id();
+        write_and_stage(&repo, "p.txt", "pushed\n");
+        let pushed_oid: Oid = crate::working_copy::commit(&repo, "feat: pushed")
+            .unwrap()
+            .parse()
+            .unwrap();
+        write_and_stage(&repo, "l.txt", "local v1\n");
+        crate::working_copy::commit(&repo, "feat: local").unwrap();
+        write_and_stage(&repo, "l.txt", "local v2\n");
+        crate::working_copy::commit(&repo, "fixup! feat: local").unwrap();
+
+        let todos = plan_between(&repo, repo.head().unwrap().target().unwrap(), base_oid).unwrap();
+        let squashed = autosquash_todos(&todos);
+        let RebaseReplay::Complete { tip } = replay_objects(&repo, base_oid, &squashed).unwrap()
+        else {
+            panic!("expected Complete replay");
+        };
+        let new_tip = repo.find_commit(tip).unwrap();
+        assert_eq!(new_tip.parent_id(0).unwrap(), pushed_oid);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn pick_ignores_stale_draft_message_during_non_fast_forward_replay() {
+        let (path, repo) = build_linear_repo(3);
+        let base_oid = repo.revparse_single("HEAD~2").unwrap().id();
+        let mut todos =
+            plan_between(&repo, repo.head().unwrap().target().unwrap(), base_oid).unwrap();
+        assert_eq!(todos.len(), 2);
+        // Reword the first commit so the second Pick commit cannot fast-forward,
+        // and attach a stale draft message to the Pick commit.
+        todos[0].action = InteractiveRebaseAction::Reword;
+        todos[0].message = Some("reworded first".into());
+        let expected_second_msg = repo
+            .find_commit(todos[1].oid.parse().unwrap())
+            .unwrap()
+            .message()
+            .unwrap()
+            .to_owned();
+        todos[1].action = InteractiveRebaseAction::Pick;
+        todos[1].message = Some("stale squash draft".into());
+
+        let RebaseReplay::Complete { tip } = replay_objects(&repo, base_oid, &todos).unwrap()
+        else {
+            panic!("expected Complete replay");
+        };
+        let replayed_second = repo.find_commit(tip).unwrap();
+        assert_eq!(replayed_second.message().unwrap(), expected_second_msg);
         cleanup(&path);
     }
 
@@ -1900,9 +2096,10 @@ mod tests {
             .unwrap();
 
         let todos = plan_interactive_rebase(&repo, "base").unwrap();
-        let pushed = pushed_oids_in_todos(&repo, &todos);
+        let pushed = pushed_oids_in_todos_with_base(&repo, &todos, Some(base_oid));
         assert!(pushed.contains(&mid_oid.to_string()));
         assert!(!pushed.contains(&tip_oid.to_string()));
+        assert_eq!(pushed, pushed_oids_in_todos(&repo, &todos));
         cleanup(&path);
     }
 

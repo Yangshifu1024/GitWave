@@ -25,7 +25,7 @@ use gitwave_core::{
 use nsh_base::{menu_item, menu_separator};
 use nsh_core::{prelude::*, t};
 
-use crate::{ai_preview::AiPreview, chrome, ui};
+use crate::{ai_preview::AiPreview, changes::FixupAvailability, chrome, ui};
 
 #[derive(Clone, Copy)]
 pub(crate) struct CommitActions {
@@ -244,7 +244,7 @@ impl CommitActions {
         trigger: impl IntoElement,
         commit: Memo<Option<CommitSummary>>,
         can_write: impl Fn() -> bool + Copy + 'static,
-        can_fixup_staged: impl Fn() -> bool + Copy + 'static,
+        fixup_availability: impl Fn() -> FixupAvailability + Copy + 'static,
         commit_target: impl Fn() -> Option<CommitTarget> + Copy + 'static,
         head_reachable: Memo<Option<HashSet<String>>>,
         head_sha: Memo<Option<SharedString>>,
@@ -407,17 +407,26 @@ impl CommitActions {
                 };
                 item("commits.menu.createFixup")
                     .disabled(move || {
-                        !can_write() || !can_fixup_staged() || is_merge() || !is_reachable()
+                        !can_write()
+                            || fixup_availability() != FixupAvailability::Ready
+                            || is_merge()
+                            || !is_reachable()
                     })
                     .tooltip(chrome::tooltip_label(move || {
                         if is_merge() {
                             t!("commits.menu.fixupMergeDisabled")
                         } else if !is_reachable() {
                             t!("commits.menu.fixupUnreachableDisabled")
-                        } else if !can_fixup_staged() {
-                            t!("commits.menu.fixupNoStagedDisabled")
                         } else {
-                            String::new()
+                            match fixup_availability() {
+                                FixupAvailability::Ready => String::new(),
+                                FixupAvailability::OperationInProgress => {
+                                    t!("commits.menu.fixupBlockedDisabled")
+                                }
+                                FixupAvailability::NoStagedChanges => {
+                                    t!("commits.menu.fixupNoStagedDisabled")
+                                }
+                            }
                         }
                     }))
                     .on_select(move || {
@@ -498,7 +507,10 @@ impl CommitActions {
                         .set(t!("commits.fixup.created", sha = short(&sha)).into());
                     finished(Some(sha));
                 }
-                Ok(Err(error)) => self.notice.set(crate::locale::error_message(&error).into()),
+                Ok(Err(error)) => {
+                    self.notice.set(crate::locale::error_message(&error).into());
+                    finished(None);
+                }
                 Err(error) => self.notice.set(error.to_string().into()),
             }
         });

@@ -1137,3 +1137,139 @@ fn prepared_interactive_rebase_publishes_a_pause_readable_by_continue_and_abort(
         fs::remove_dir_all(path).unwrap();
     }
 }
+
+#[test]
+fn prepare_fixup_autosquash_preserves_pushed_prefix_and_handles_pause_and_detached_head() {
+    use crate::application::branch_checkout::rebase::{
+        prepare_fixup_autosquash, prepare_paused_rebase,
+    };
+    use crate::infrastructure::git::{
+        interactive_rebase::{autosquash_todos, InteractiveRebaseAction, InteractiveRebaseKind},
+        test_helpers::{build_linear_repo, make_commit, write_and_stage},
+    };
+
+    // 1. Standard branch: pushed prefix + local commit + fixup! local commit.
+    //    `prepare_fixup_autosquash` stops the rebase base right at `pushed_oid`
+    //    so already-pushed commits stay outside the rewritten range.
+    let (path, repo) = build_linear_repo(1);
+    let sig = repo.signature().unwrap();
+    let root = repo.refname_to_id("HEAD").unwrap();
+    let t_pushed = write_and_stage(&repo, "pushed.txt", "pushed\n");
+    let pushed_oid = make_commit(&repo, &sig, "feat: pushed", t_pushed, &[root]);
+    repo.reference("refs/remotes/origin/main", pushed_oid, true, "remote")
+        .unwrap();
+    let t_local = write_and_stage(&repo, "local.txt", "v1\n");
+    let local_oid = make_commit(&repo, &sig, "feat: local", t_local, &[pushed_oid]);
+    let t_fixup = write_and_stage(&repo, "local.txt", "v2\n");
+    let fixup_oid = make_commit(&repo, &sig, "fixup! feat: local", t_fixup, &[local_oid]);
+    repo.reset(
+        &repo.find_object(fixup_oid, None).unwrap(),
+        git2::ResetType::Hard,
+        None,
+    )
+    .unwrap();
+
+    let (ctx, workspace) = workspace_fixture("Fixup autosquash");
+    let selected = add_fixture_repo(&ctx, &workspace, &path);
+
+    let plan = prepare_fixup_autosquash(&ctx, &workspace.id, &selected.id).unwrap();
+    assert!(plan.autosquash_default());
+    assert_eq!(plan.fast_forwardable_prefix(), 2);
+    assert!(plan.pushed_oids().is_empty());
+    let squashed = autosquash_todos(plan.todos());
+    assert_eq!(squashed.len(), 2);
+    assert_eq!(squashed[1].action, InteractiveRebaseAction::Fixup);
+
+    // 2. Edit pause + continue and discard via commit-OID pause_upstream.
+    let mut paused_todos = squashed.clone();
+    paused_todos[0].action = InteractiveRebaseAction::Edit;
+    let paused_res = plan.execute(&ctx, &paused_todos).unwrap();
+    assert_eq!(paused_res.kind, InteractiveRebaseKind::PausedForEdit);
+    let resume = prepare_paused_rebase(&ctx, &workspace.id, &selected.id).unwrap();
+    resume.discard(&ctx).unwrap();
+    assert_eq!(repo.refname_to_id("HEAD").unwrap(), fixup_oid);
+
+    let plan = prepare_fixup_autosquash(&ctx, &workspace.id, &selected.id).unwrap();
+    let mut paused_todos = autosquash_todos(plan.todos());
+    paused_todos[0].action = InteractiveRebaseAction::Edit;
+    let paused_res = plan.execute(&ctx, &paused_todos).unwrap();
+    assert_eq!(paused_res.kind, InteractiveRebaseKind::PausedForEdit);
+    let resume = prepare_paused_rebase(&ctx, &workspace.id, &selected.id).unwrap();
+    let continued = resume.continue_rebase(&ctx).unwrap();
+    assert_eq!(continued.kind, InteractiveRebaseKind::Clean);
+    let new_head = repo.head().unwrap().peel_to_commit().unwrap();
+    assert_eq!(new_head.parent_id(0).unwrap(), pushed_oid);
+    assert_eq!(fs::read_to_string(path.join("local.txt")).unwrap(), "v2\n");
+
+    // 3. Detached HEAD: add a fixup! targeting pushed_oid (pushed commit) and apply.
+    let detached_base = new_head.id();
+    repo.set_head_detached(detached_base).unwrap();
+    repo.index().unwrap().read(true).unwrap();
+    let t_det = write_and_stage(&repo, "pushed.txt", "pushed v2\n");
+    let det_fixup = make_commit(&repo, &sig, "fixup! feat: pushed", t_det, &[detached_base]);
+    repo.set_head_detached(det_fixup).unwrap();
+    repo.reset(
+        &repo.find_object(det_fixup, None).unwrap(),
+        git2::ResetType::Hard,
+        None,
+    )
+    .unwrap();
+
+    let det_plan = prepare_fixup_autosquash(&ctx, &workspace.id, &selected.id).unwrap();
+    assert!(det_plan.pushed_oids().contains(&pushed_oid.to_string()));
+    assert_eq!(det_plan.fast_forwardable_prefix(), 3);
+    let det_squashed = autosquash_todos(det_plan.todos());
+    let det_res = det_plan.execute(&ctx, &det_squashed).unwrap();
+    assert_eq!(det_res.kind, InteractiveRebaseKind::Clean);
+    assert!(repo.head_detached().unwrap());
+    assert_eq!(
+        fs::read_to_string(path.join("pushed.txt")).unwrap(),
+        "pushed v2\n"
+    );
+
+    // 4. Merge commit boundary stops linear fixup scan.
+    let head_after_det = repo.head().unwrap().peel_to_commit().unwrap().id();
+    repo.reference("refs/heads/main", head_after_det, true, "reattach")
+        .unwrap();
+    repo.set_head("refs/heads/main").unwrap();
+    repo.index().unwrap().read(true).unwrap();
+    let t_side = write_and_stage(&repo, "side.txt", "side\n");
+    let side_oid = repo
+        .commit(
+            None,
+            &sig,
+            &sig,
+            "feat: side",
+            &repo.find_tree(t_side).unwrap(),
+            &[&repo.find_commit(root).unwrap()],
+        )
+        .unwrap();
+    let t_merge = write_and_stage(&repo, "merge.txt", "merge\n");
+    let merge_oid = make_commit(
+        &repo,
+        &sig,
+        "merge side",
+        t_merge,
+        &[head_after_det, side_oid],
+    );
+    let t_post_merge = write_and_stage(&repo, "after.txt", "after\n");
+    let post_merge_fixup = make_commit(
+        &repo,
+        &sig,
+        "fixup! feat: local",
+        t_post_merge,
+        &[merge_oid],
+    );
+    repo.reset(
+        &repo.find_object(post_merge_fixup, None).unwrap(),
+        git2::ResetType::Hard,
+        None,
+    )
+    .unwrap();
+    let err = prepare_fixup_autosquash(&ctx, &workspace.id, &selected.id).unwrap_err();
+    assert_eq!(err.code(), codes::git::FIXUP_NO_FIXUPS);
+
+    drop(new_head);
+    drop(repo);
+    fs::remove_dir_all(path).unwrap();
+}

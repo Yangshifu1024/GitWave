@@ -33,6 +33,7 @@
       "cherryPick": "拣选提交…",
       "revert": "撤销提交…",
       "createFixup": "创建 fixup 提交",
+      "fixupBlockedDisabled": "请先完成或中止当前 Git 操作后再创建 fixup 提交",
       "fixupNoStagedDisabled": "请先暂存改动后再创建 fixup 提交",
       "fixupMergeDisabled": "不支持对 merge commit 创建 fixup 提交",
       "fixupUnreachableDisabled": "仅支持对当前分支上 HEAD 可达的提交创建 fixup 提交",
