@@ -11,12 +11,10 @@ import (
 	"github.com/Yangshifu1024/GitWave/internal/ui/icons"
 	"github.com/Yangshifu1024/GitWave/internal/ui/kit"
 	"github.com/Yangshifu1024/GitWave/internal/ui/state"
+	"github.com/Yangshifu1024/GitWave/internal/version"
 )
 
-const (
-	aboutVersion   = "v2.0.0"
-	aboutGitHubURL = "https://github.com/Yangshifu1024/GitWave"
-)
+const aboutGitHubURL = "https://github.com/Yangshifu1024/GitWave"
 
 var (
 	aboutIconOnce sync.Once
@@ -94,7 +92,7 @@ func AboutDialog(st *state.AppState) {
 
 			ui.Column().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
 				ui.Text("GitWave").Style(s.FontSize(18), s.FontWeight(s.Semibold))
-				ui.Text(aboutVersion).Selectable().Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
+				ui.Text(version.Display()).Selectable().Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted))
 			})
 
 			ui.Text(st.Locale.TR("about.slogan")).Style(

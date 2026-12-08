@@ -436,6 +436,28 @@ func renderGeneralSection(
 			})
 		})
 
+		ui.Column().Style(kit.Card).Children(func() {
+			ui.Text(st.Locale.TR("settings.general.updates")).Style(s.FontSize(13), s.FontWeight(s.Semibold))
+			ui.Switch(st.AutoUpdateEnabled, st.Locale.T("settings.general.autoUpdateCheckbox")).OnChange(func() {
+				enabled := st.AutoUpdateEnabled.Peek()
+				if st.OnAutoUpdateChanged != nil {
+					st.OnAutoUpdateChanged(enabled)
+				}
+				if st.Ctx != nil {
+					_ = st.Ctx.SavePreference(context.Background(), domain.AutoUpdateKey, enabled)
+				}
+			})
+			ui.Row().Style(s.Justify(s.Start)).Children(func() {
+				ui.Button(st.Locale.TR("settings.general.checkForUpdates")).Disabled(func() bool {
+					return st.OnCheckForUpdates == nil
+				}).OnClick(func() {
+					if st.OnCheckForUpdates != nil {
+						st.OnCheckForUpdates()
+					}
+				})
+			})
+		})
+
 		ui.Dynamic(func() {
 			repo := st.ActiveRepoReactive()
 			ws := st.ActiveWorkspace.Get()

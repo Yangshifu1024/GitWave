@@ -3,7 +3,15 @@
   "slug": "gitwave",
   "identifier": "desktop.gitwave.work",
   "version": "2.0.0",
+  "copyright": "Copyright © 2026 Yangzhenbiao",
+  "publisher": "Yangzhenbiao",
+  "license": "MIT",
   "icon": "assets/icons/app-icon.png",
   "main": "./cmd/gitwave",
-  "out": "build"
+  "out": "build",
+  "updates": {
+    "publicKey": "YIAErPzv4TLahYlPI4KSyWCqm2zQjAbl0XoYzaLsvQ0=",
+    "github": "Yangshifu1024/GitWave",
+    "tagPrefix": "v"
+  }
 }

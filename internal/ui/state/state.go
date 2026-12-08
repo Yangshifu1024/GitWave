@@ -395,9 +395,12 @@ type AppState struct {
 	PreferredTerminal *ui.Signal[string]
 	PreferredEditor   *ui.Signal[string]
 
+	AutoUpdateEnabled      *ui.Signal[bool]
 	AutoRefreshEnabled     *ui.Signal[bool]
 	AutoRefreshIntervalSec *ui.Signal[int]
 	OnAutoRefreshChanged   func(enabled bool, intervalSec int)
+	OnCheckForUpdates      func()
+	OnAutoUpdateChanged    func(enabled bool)
 
 	AskpassPrompt     *ui.Signal[*AskpassRequest]
 	AIPreview         *ui.Signal[*AIPreviewSession]
@@ -457,6 +460,7 @@ func NewAppState(ctx *app.AppContext, locale *i18n.Catalog, th *theme.Store) *Ap
 		DetectedEditors:        ui.NewSignalFunc([]exttools.ToolInfo(nil), nil),
 		PreferredTerminal:      ui.NewSignal(""),
 		PreferredEditor:        ui.NewSignal(""),
+		AutoUpdateEnabled:      ui.NewSignal(true),
 		AutoRefreshEnabled:     ui.NewSignal(false),
 		AutoRefreshIntervalSec: ui.NewSignal(300),
 		AskpassPrompt:          ui.NewSignal[*AskpassRequest](nil),

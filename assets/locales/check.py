@@ -8,9 +8,7 @@ from pathlib import Path
 
 LOCALES = Path(__file__).resolve().parent
 ROOT = LOCALES.parents[1]
-CRATES = ROOT / "crates"
 GO_ERRCODES = ROOT / "internal/domain/errcodes"
-DOMAIN_ERRORS = CRATES / "gitwave-domain/src/error_codes"
 GO_UI = ROOT / "internal/ui"
 
 
@@ -47,22 +45,14 @@ def check():
             if placeholders(en[key]) != placeholders(zh[key]):
                 raise ValueError(f"{name}/{key}: mismatched interpolation placeholders")
 
-    if GO_ERRCODES.is_dir():
-        declared = {
-            code
-            for path in GO_ERRCODES.glob("*.go")
-            if not path.name.endswith("_test.go") and path.name != "codes.go"
-            for code in re.findall(r'^\s+[A-Za-z0-9_]+\s*=\s*"([^"]+)"',
-                                   path.read_text(encoding="utf-8"),
-                                   flags=re.MULTILINE)
-        }
-    else:
-        declared = {
-            code
-            for path in DOMAIN_ERRORS.glob("*.rs")
-            for code in re.findall(r'pub const [A-Z0-9_]+: &str = "([^"]+)";',
-                                   path.read_text(encoding="utf-8"))
-        }
+    declared = {
+        code
+        for path in GO_ERRCODES.glob("*.go")
+        if not path.name.endswith("_test.go") and path.name != "codes.go"
+        for code in re.findall(r'^\s+[A-Za-z0-9_]+\s*=\s*"([^"]+)"',
+                               path.read_text(encoding="utf-8"),
+                               flags=re.MULTILINE)
+    }
     translated = {
         code
         for name, catalog in english.items()
@@ -74,20 +64,13 @@ def check():
 
     messages = {key for catalog in english.values() for key, _ in leaves(catalog)}
     missing = set()
-    for source in (CRATES / "gitwave-desktop/src", CRATES / "gitwave-ui/src"):
-        if source.is_dir():
-            for path in source.rglob("*.rs"):
-                for key in re.findall(r'\bt!\(\s*"([^"]+)"', path.read_text(encoding="utf-8")):
-                    if key not in messages:
-                        missing.add((path.name, key))
-    if GO_UI.is_dir():
-        for path in GO_UI.rglob("*.go"):
-            if path.name.endswith("_test.go"):
-                continue
-            for key in re.findall(r'(?:[Ll]ocale)\.(?:T|TR|R|TMap|Lookup)\(\s*"([^"]+)"',
-                                  path.read_text(encoding="utf-8")):
-                if key not in messages:
-                    missing.add((str(path.relative_to(ROOT)), key))
+    for path in GO_UI.rglob("*.go"):
+        if path.name.endswith("_test.go"):
+            continue
+        for key in re.findall(r'(?:[Ll]ocale)\.(?:T|TR|R|TMap|Lookup)\(\s*"([^"]+)"',
+                              path.read_text(encoding="utf-8")):
+            if key not in messages:
+                missing.add((str(path.relative_to(ROOT)), key))
     if missing:
         raise ValueError(f"Missing UI translations: {sorted(missing)}")
 

@@ -55,15 +55,12 @@ Use **Squash and merge** for every PR into `main`. Write the squash commit messa
 Before delivering a task (commit / push / PR), run the CI-equivalent checks and make them pass:
 
 ```bash
-make check   # Rust formatting, Clippy, tests, and translation checks
+make check   # Go formatting, vet/lint, unit/UI/architecture tests, translations, race detector, and build
 ```
 
-Use `make fmt-check`, `make lint`, and `make test` for the individual native gates. CI checks the Rust workspace and translation catalog.
+Use `make fmt-check`, `make lint`, `make test`, `make race`, and `make build` for the individual native gates. Keep `CGO_ENABLED=0` and `-mod=readonly` on Go commands. CI verifies the Go workspace across Linux/macOS/Windows, translation catalog parity, and `golangci-lint` (`depguard`).
 
-### Build cache and artifact hygiene (`sccache` & `cargo-gc`)
-
-- **`cargo-gc`**: `Makefile` automatically wraps `make lint`, `make test`, and `make check` with `cargo gc` when `cargo-gc` is installed, using `.cargo/config.toml` (`keep = 4`, `max-size = "12G"`). Prefer `make` targets (or `cargo gc <cmd>` when running targeted Cargo commands) and use `make gc` / `cargo gc --dry-run` to reclaim or inspect stale artifacts. `make dev` isolates its build directory in `target-nsh/` so `cargo gc` does not evict NSH runner artifacts.
-- **`sccache`**: When `sccache` is configured on the host (via `RUSTC_WRAPPER=sccache` or `~/.cargo/config.toml`), keep `RUSTC_WRAPPER` intact so cross-branch and worktree builds reuse the compiler cache. Check cache health with `sccache --show-stats` if rebuilds are unexpectedly slow.
+Run `make dev` to test the desktop app interactively against an isolated `GITWAVE_PROFILE=dev` profile.
 
 ## Release and website information
 

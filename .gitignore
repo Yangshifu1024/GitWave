@@ -30,8 +30,6 @@ Thumbs.db
 .codewave/
 
 # Local caches and generated output
-/target/
-/target-nsh/
-/.nsh/
 __pycache__/
 /build/
+/dist/

@@ -1,58 +1,38 @@
-CARGO ?= cargo
-CARGO_GC ?= $(if $(shell command -v cargo-gc 2>/dev/null),$(CARGO) gc,$(CARGO))
+GO ?= go
 PYTHON ?= python3
-NSH ?= nsh
-DEV_TARGET_DIR ?= $(CURDIR)/target-nsh
-UNAME := $(shell uname -s)
-NSH_TARGET ?= $(if $(filter Darwin,$(UNAME)),macos,$(if $(filter Linux,$(UNAME)),linux,windows))
+VERSION ?= $(shell $(PYTHON) -c "import json; print(json.load(open('mygo.json'))['version'])")
+LDFLAGS := -X github.com/Yangshifu1024/GitWave/internal/version.Version=$(VERSION)
 
 .DEFAULT_GOAL := help
-.PHONY: test format fmt-check lint check build dev gc help go-fmt go-fmt-check go-vet go-test go-race go-build go-check
+.PHONY: format fmt-check lint test race build package dev check help
 
-format: ## 格式化 Rust 源码
-	$(CARGO) fmt --all
-
-fmt-check: ## 检查 Rust 格式
-	$(CARGO) fmt --all -- --check
-
-test: ## 测试原生工作区与翻译目录
-	$(CARGO_GC) test --workspace --locked
-	$(PYTHON) assets/locales/check.py
-
-lint: ## 检查原生工作区和发行工具
-	$(CARGO_GC) clippy --workspace --locked --all-targets -- -D warnings
-
-check: fmt-check lint test ## 提交前全量检查
-
-build: check ## 打包当前平台的 NSH 桌面应用
-	$(NSH) package --target $(NSH_TARGET)
-
-dev: ## 启动隔离的 NSH 开发档案
-	CARGO_TARGET_DIR="$(DEV_TARGET_DIR)" $(NSH) run
-
-gc: ## 清理过期的 Cargo 构建产物
-	$(CARGO) gc
-
-help:
-	@grep -E '^[[:alpha:]-]+:.*?##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
-
-go-fmt: ## Format Go sources
+format: ## Format Go sources
 	gofmt -s -w cmd/ internal/ assets/
 
-go-fmt-check: ## Check Go formatting
+fmt-check: ## Check Go formatting
 	@test -z "$$(gofmt -s -l cmd/ internal/ assets/)"
 
-go-vet: ## Run Go vet (CGO_ENABLED=0)
-	CGO_ENABLED=0 go vet -mod=readonly ./...
+lint: ## Run Go vet (and golangci-lint when installed)
+	CGO_ENABLED=0 $(GO) vet -mod=readonly ./...
+	@if command -v golangci-lint >/dev/null 2>&1; then golangci-lint run ./...; fi
 
-go-test: ## Run Go tests + locale check (CGO_ENABLED=0)
-	CGO_ENABLED=0 go test -mod=readonly -count=1 ./...
+test: ## Run Go tests and translation catalog checks
+	CGO_ENABLED=0 $(GO) test -mod=readonly -count=1 ./...
 	$(PYTHON) assets/locales/check.py
 
-go-race: ## Run Go race detector on headless packages
-	go test -mod=readonly -race -count=1 ./internal/domain/... ./internal/storage/... ./internal/oscommands/... ./internal/gitcli/... ./internal/infra/... ./internal/app/... ./internal/ui/i18n/... ./internal/ui/theme/... ./internal/ui/state/...
+race: ## Run Go race detector on core & reactive state packages
+	$(GO) test -mod=readonly -race -count=1 ./internal/domain/... ./internal/storage/... ./internal/oscommands/... ./internal/gitcli/... ./internal/infra/... ./internal/app/... ./internal/ui/i18n/... ./internal/ui/theme/... ./internal/ui/state/...
 
-go-build: ## Build Go GitWave desktop binary (CGO_ENABLED=0)
-	CGO_ENABLED=0 go build -mod=readonly -o build/gitwave ./cmd/gitwave
+build: ## Build Go GitWave desktop binary (CGO_ENABLED=0)
+	CGO_ENABLED=0 $(GO) build -mod=readonly -ldflags "$(LDFLAGS)" -o build/gitwave ./cmd/gitwave
 
-go-check: go-fmt-check go-vet go-test go-race go-build ## Run full Go v2 verification suite
+package: ## Package native bundle/installer with MyGo
+	CGO_ENABLED=0 MYGO_LDFLAGS="$(LDFLAGS)" $(GO) tool mygo build -version "$(VERSION)"
+
+dev: ## Launch GitWave with isolated dev profile
+	GITWAVE_PROFILE=dev CGO_ENABLED=0 $(GO) run -mod=readonly ./cmd/gitwave
+
+check: fmt-check lint test race build ## Run full local CI-equivalent verification
+
+help:
+	@grep -E '^[[:alpha:]-]+:.*?##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'

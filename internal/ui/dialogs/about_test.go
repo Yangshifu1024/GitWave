@@ -8,6 +8,7 @@ import (
 	"github.com/Yangshifu1024/GitWave/internal/ui/i18n"
 	"github.com/Yangshifu1024/GitWave/internal/ui/state"
 	"github.com/Yangshifu1024/GitWave/internal/ui/theme"
+	"github.com/Yangshifu1024/GitWave/internal/version"
 )
 
 func TestAboutDialogLegacyLayoutAndLiveLocaleHeadless(t *testing.T) {
@@ -21,7 +22,7 @@ func TestAboutDialogLegacyLayoutAndLiveLocaleHeadless(t *testing.T) {
 	}, 640, 480)
 	t.Cleanup(tt.Close)
 
-	if !tt.HasText("About GitWave") || !tt.HasText("GitWave") || !tt.HasText(aboutVersion) || !tt.HasText("App Data") || !tt.HasText("GitHub") {
+	if !tt.HasText("About GitWave") || !tt.HasText("GitWave") || !tt.HasText(version.Display()) || !tt.HasText("App Data") || !tt.HasText("GitHub") {
 		t.Fatalf("expected legacy about dialog texts, texts=%q", tt.Texts())
 	}
 	if tt.HasText("SQLite") || tt.HasText("Pure Go") {

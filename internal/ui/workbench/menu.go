@@ -36,6 +36,15 @@ func ApplyAppMenu(st *state.AppState) {
 					Label: t("menu.app.aboutGitWave"),
 					Click: func(_ *mygo.MenuItem, _ *mygo.Window) { st.Post(func() { st.OpenDialog(state.DialogAbout) }) },
 				},
+				{
+					Label:    t("settings.general.checkForUpdates") + "…",
+					Disabled: st.OnCheckForUpdates == nil,
+					Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
+						if st.OnCheckForUpdates != nil {
+							st.OnCheckForUpdates()
+						}
+					},
+				},
 				mygo.Separator(),
 				{
 					Label:       t("menu.app.settings"),

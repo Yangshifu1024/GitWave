@@ -41,6 +41,7 @@ func (s *AppState) BootstrapPreferences() {
 	}
 	s.Layout.Restore(prefs.Layout)
 	s.Shortcuts.Set(prefs.Shortcuts)
+	s.AutoUpdateEnabled.Set(prefs.AutoUpdate)
 	s.ShowResources.Set(prefs.ShowResourceUsage)
 	s.PreferredTerminal.Set(prefs.Terminal)
 	s.PreferredEditor.Set(prefs.Editor)

@@ -13,42 +13,25 @@
 - Branch from `main` and choose a prefix that matches the work, such as `feature/`, `fix/` or `chore/`.
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
 - Choose **Squash and merge** when merging a PR into `main`. Use an English Conventional Commit message for the resulting commit.
-- AI agents must not commit / push / merge without explicit user instruction
+- AI agents must not commit / push / merge without explicit user instruction.
 
 ## Local quality gates
 
-Install the Rust toolchain and [platform dependencies](README.md#development). Run the workspace checks from the repository root.
+Install Go 1.27+, Git >= 2.32.0, GNU Make, and Python 3. Run the full verification suite from the repository root:
 
 ```sh
 make check
 ```
 
-This checks formatting with rustfmt, runs Clippy with warnings denied, tests the native Rust workspace, and verifies English and Chinese translation parity with Python 3. Install the optional local hooks with `pre-commit install`.
+This checks formatting with `gofmt -s`, runs `CGO_ENABLED=0 go vet` (and `golangci-lint` when installed), executes the full Go test suite (including headless MyGo UI tests and `internal/arch_test.go` layer checks), verifies English/Chinese translation parity, runs the race detector on core packages, and builds `build/gitwave`. Install optional local hooks with `pre-commit install`.
 
-## Run the NSH preview
-
-Install the CLI for your native desktop from the pinned [NSH v0.8.1 release](https://github.com/longbridge/nsh/releases/tag/v0.8.1). Confirm the release with `nsh --version`, then run this from the repository root.
+## Run an isolated dev profile
 
 ```sh
 make dev
 ```
 
-`make dev` runs `nsh run` with `CARGO_TARGET_DIR` set to `target-nsh/` (overridable via `DEV_TARGET_DIR`) so `cargo gc` in `make check` does not evict NSH runner artifacts. Running raw `nsh run` shares the default `target/` directory.
-
-On Linux, install the GTK 4 and WebKitGTK development packages. The preview stores its workspace catalog in a separate `GitWave-NSH-Preview` data directory. Add a repository there to try the migrated workflows.
-
-## Keep Cargo build artifacts in check
-
-Install [cargo-gc v0.2](https://github.com/leostera/cargo-gc/releases/tag/v0.2) and run local builds with it:
-
-```sh
-cargo install --git https://github.com/leostera/cargo-gc --tag v0.2 --locked
-cargo gc check --workspace --locked
-cargo gc test --workspace --locked
-cargo gc clippy --workspace --locked --all-targets -- -D warnings
-```
-
-The repository's `.cargo/config.toml` keeps four generations and applies a 12 GiB cleanup target per build profile. The newest generation can exceed that target. Run `cargo gc --dry-run` to inspect stale artifacts or `cargo gc` to collect them without a build. Because `make dev` keeps its Cargo cache in `target-nsh/` outside `target/`, reclaim that cache separately when needed (for example with `cargo clean --target-dir target-nsh` or `rm -rf target-nsh`).
+`make dev` launches the app with `GITWAVE_PROFILE=dev`, keeping its `state.db` and logs isolated inside the `GitWave-Dev` local data directory so stable repositories are never affected.
 
 ## PR checklist
 
@@ -62,12 +45,14 @@ The repository's `.cargo/config.toml` keeps four generations and applies a 12 Gi
 
 ## Engineering conventions
 
-- [`gitwave-domain`](crates/gitwave-domain) defines shared models and structured errors.
-- [`gitwave-core`](crates/gitwave-core) coordinates application use cases and exposes them to the UI.
-- [`gitwave-git`](crates/gitwave-git) implements Git operations, credentials and transport.
-- [`gitwave-storage`](crates/gitwave-storage) owns the SQLite catalog, migrations and profile storage.
-- [`gitwave-ui`](crates/gitwave-ui) renders the workbench and keeps view state.
-- [`gitwave-desktop`](crates/gitwave-desktop) registers the NSH app, opens the selected profile and assembles its services.
+- [`internal/domain`](internal/domain) defines shared models, preferences, and 262 structured error codes (zero external dependencies).
+- [`internal/oscommands`](internal/oscommands) provides shared subprocess execution and OS process-tree management.
+- [`internal/storage`](internal/storage) owns the pure-Go SQLite catalog, migrations, and isolated profile storage.
+- [`internal/gitcli`](internal/gitcli) implements Git CLI operations, persistent `cat-file` pools, partial staging/discard, interactive rebase, and askpass brokerage.
+- [`internal/infra`](internal/infra) implements gitignore-aware filesystem watching, AI client/scrubbing, SSH agent keys, system proxy, keychain, external tools, and resource monitoring.
+- [`internal/app`](internal/app) coordinates application use cases and exposes them to the UI.
+- [`internal/ui`](internal/ui) renders the MyGo native workbench and manages reactive signal state.
+- [`internal/version`](internal/version) defines the single build-time version string synchronized with [`mygo.json`](mygo.json).
 
 Stable codes on structured errors let the UI look up localized messages in the [translation catalog](assets/locales).
 

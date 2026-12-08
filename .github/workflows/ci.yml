@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  clippy-and-tests:
+  test-and-build:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     strategy:
       fail-fast: false
@@ -21,92 +21,61 @@ jobs:
         os: [ubuntu-24.04, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     env:
-      CARGO_PROFILE_DEV_DEBUG: 0
-      CARGO_PROFILE_TEST_DEBUG: 0
-      CARGO_INCREMENTAL: 0
+      CGO_ENABLED: "0"
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-go@v5
         with:
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ matrix.os }}
-          workspaces: . -> target
-      - name: Install Linux build dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo rm -f /etc/apt/sources.list.d/google-chrome.*
-          sudo apt-get update
-          sudo apt-get install -y clang cmake libclang-dev libasound2-dev libdbus-1-dev \
-            libfontconfig-dev libssl-dev libvulkan-dev libwayland-dev libx11-xcb-dev \
-            libxkbcommon-x11-dev libzstd-dev
-      - name: Clippy
-        id: clippy
-        shell: bash
-        run: |
-          log="$RUNNER_TEMP/gitwave-clippy.log"
-          if cargo clippy --workspace --locked --all-targets --message-format=short --color never -- -D warnings 2>&1 | tee "$log"; then
-            exit 0
-          else
-            result=$?
-          fi
-          while IFS= read -r diagnostic; do
-            diagnostic=${diagnostic%$'\r'}
-            diagnostic=${diagnostic:0:480}
-            printf '::error title=Clippy diagnostic::%s\n' "${diagnostic//%/%25}"
-          done < <(sed -nE '/^error(\[[^]]+\])?:|: (fatal )?error( (C|D|LNK)[0-9]+)?:/p' "$log" | sed -n '1,10p')
-          exit "$result"
-      - name: Rust tests
-        id: rust_tests
-        shell: bash
-        env:
-          NO_PROXY: 127.0.0.1
-        run: |
-          log="$RUNNER_TEMP/gitwave-rust-tests.log"
-          if ! cargo test --workspace --locked 2>&1 | tee "$log"; then
-            sed -nE 's/^test ([[:alnum:]_:]+) \.\.\. FAILED[[:space:]]*$/::error title=Failed Rust test::\1/p' "$log"
-            exit 1
-          fi
+          go-version-file: go.mod
+          cache: true
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Check translations
-        id: translations
-        run: python assets/locales/check.py
-      - name: Verify libgit2 transport support
-        id: libgit2_transport
+      - name: Check Go formatting
+        shell: bash
+        run: test -z "$(gofmt -s -l cmd/ internal/ assets/)"
+      - name: Check version single source of truth
         shell: bash
         run: |
-          cargo tree --locked -e features -p gitwave-git > git-features.txt
-          grep -Fq 'git2 feature "https"' git-features.txt
-          grep -Fq 'git2 feature "ssh"' git-features.txt
-          case "$RUNNER_OS" in
-            Windows) backend=GIT_HTTPS_WINHTTP ;;
-            macOS) backend=GIT_HTTPS_SECURETRANSPORT ;;
-            Linux) backend=GIT_HTTPS_OPENSSL ;;
-          esac
-          matching_header=
-          while IFS= read -r header; do
-            if grep -Eq '^#define LIBGIT2_VERSION_MAJOR[[:space:]]+2$' "${header%/*}/git2/version.h" &&
-               grep -Fxq '#define GIT_HTTPS 1' "$header" &&
-               grep -Fxq '#define GIT_SSH 1' "$header" &&
-               grep -Fxq "#define $backend 1" "$header"; then
-              matching_header=$header
-              break
-            fi
-          done < <(find "${CARGO_TARGET_DIR:-target}" -path '*/out/include/git2_features.h')
-          test -n "$matching_header"
-          echo "Verified libgit2 2.x SSH and $backend in $matching_header"
-      - name: Annotate failed validation stages
-        if: failure()
-        shell: bash
+          python - <<'PY'
+          import json, re
+          from pathlib import Path
+          manifest_ver = json.loads(Path("mygo.json").read_text(encoding="utf-8"))["version"]
+          src = Path("internal/version/version.go").read_text(encoding="utf-8")
+          m = re.search(r'Version\s*=\s*"([^"]+)"', src)
+          assert m and m.group(1) == manifest_ver, f"version mismatch: mygo.json={manifest_ver}, version.go={m.group(1) if m else None}"
+          PY
+      - name: Go vet
+        run: go vet -mod=readonly ./...
+      - name: Go tests
         env:
-          CLIPPY_RESULT: ${{ steps.clippy.outcome }}
-          TEST_RESULT: ${{ steps.rust_tests.outcome }}
-          TRANSLATIONS_RESULT: ${{ steps.translations.outcome }}
-          TRANSPORT_RESULT: ${{ steps.libgit2_transport.outcome }}
-        run: |
-          echo "::error title=Workspace validation::Clippy=$CLIPPY_RESULT, Rust tests=$TEST_RESULT, translations=$TRANSLATIONS_RESULT, libgit2 transports=$TRANSPORT_RESULT"
+          NO_PROXY: 127.0.0.1
+        run: go test -mod=readonly -count=1 ./...
+      - name: Check translations
+        run: python assets/locales/check.py
+      - name: Go race detector
+        if: runner.os != 'Windows'
+        env:
+          CGO_ENABLED: "1"
+        run: go test -mod=readonly -race -count=1 ./internal/domain/... ./internal/storage/... ./internal/oscommands/... ./internal/gitcli/... ./internal/infra/... ./internal/app/... ./internal/ui/i18n/... ./internal/ui/theme/... ./internal/ui/state/...
+      - name: Build desktop binary
+        run: go build -mod=readonly -o build/gitwave ./cmd/gitwave
+
+  lint:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: latest
+          args: --timeout=5m

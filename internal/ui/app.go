@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
 	mygoui "github.com/egoist/mygo/ui"
 
+	"github.com/Yangshifu1024/GitWave/assets"
 	"github.com/Yangshifu1024/GitWave/internal/app"
 	"github.com/Yangshifu1024/GitWave/internal/domain"
 	"github.com/Yangshifu1024/GitWave/internal/infra/sysmon"
@@ -17,6 +19,7 @@ import (
 	"github.com/Yangshifu1024/GitWave/internal/ui/state"
 	"github.com/Yangshifu1024/GitWave/internal/ui/theme"
 	"github.com/Yangshifu1024/GitWave/internal/ui/workbench"
+	"github.com/Yangshifu1024/GitWave/internal/version"
 )
 
 // Run launches the native MyGo desktop application bound to appCtx.
@@ -57,7 +60,13 @@ func Run(appCtx *app.AppContext) error {
 	st.OnAutoRefreshChanged = restartAutoRefresh
 
 	mygo.App.SetName("GitWave")
-	mygo.App.SetVersion("2.0.0")
+	mygo.App.SetVersion(version.Version)
+	mygo.Use(updater.New(updater.Options{
+		Icon:                   assets.AppIconPNG,
+		DisableAutomaticChecks: !st.AutoUpdateEnabled.Peek(),
+	}))
+	st.OnCheckForUpdates = updater.CheckForUpdates
+	st.OnAutoUpdateChanged = updater.SetAutomaticChecks
 	cat.ApplyToApp()
 
 	mygo.App.WhenReady(func() {
