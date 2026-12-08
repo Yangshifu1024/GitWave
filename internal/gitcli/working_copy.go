@@ -538,12 +538,48 @@ func (c *GitClient) ApplyPartial(ctx context.Context, repoPath, relPath string, 
 		if err != nil {
 			return err
 		}
+		if sel.Lines == nil && sel.Hunk >= 0 && sel.Hunk < len(snap.Preview.Hunks) {
+			sel.Lines = patch.AllHunkLineIndices(snap.Preview.Hunks[sel.Hunk])
+		}
 		builtPatch, err := patch.BuildPartialPatch(snap, sel)
 		if err != nil {
 			return err
 		}
 		return RetryIndexLock(ctx, func() error {
 			spec := c.builder.Build(repoPath, false, false, "apply", "--cached", "--whitespace=nowarn", "-")
+			spec.Stdin = strings.NewReader(builtPatch)
+			res, runErr := c.runner.Run(ctx, spec)
+			if runErr == nil && res.ExitCode != 0 && IsIndexLockError(string(res.Stderr)) {
+				return domain.NewProtocolError(errcodes.GitIndexLocked, strings.TrimSpace(string(res.Stderr)))
+			}
+			if runErr != nil || res.ExitCode != 0 {
+				return ClassifyGitError("apply", res, runErr)
+			}
+			return nil
+		})
+	})
+}
+
+// DiscardPartial reverts selected unstaged lines/hunk from relPath in the worktree relative to the index.
+func (c *GitClient) DiscardPartial(ctx context.Context, repoPath, relPath string, sel patch.Selection) error {
+	if err := RejectEscapingSyntax(relPath); err != nil {
+		return err
+	}
+	key := c.lockKey(ctx, repoPath)
+	return c.locker.WithWriteLock(ctx, key, func() error {
+		snap, err := c.partialSnapshotLocked(ctx, repoPath, relPath, false)
+		if err != nil {
+			return err
+		}
+		if sel.Lines == nil && sel.Hunk >= 0 && sel.Hunk < len(snap.Preview.Hunks) {
+			sel.Lines = patch.AllHunkLineIndices(snap.Preview.Hunks[sel.Hunk])
+		}
+		builtPatch, err := patch.BuildPartialPatch(snap, sel)
+		if err != nil {
+			return err
+		}
+		return RetryIndexLock(ctx, func() error {
+			spec := c.builder.Build(repoPath, false, false, "apply", "--reverse", "--whitespace=nowarn", "-")
 			spec.Stdin = strings.NewReader(builtPatch)
 			res, runErr := c.runner.Run(ctx, spec)
 			if runErr == nil && res.ExitCode != 0 && IsIndexLockError(string(res.Stderr)) {

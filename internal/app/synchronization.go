@@ -20,7 +20,9 @@ func (a *AppContext) AddRemote(ctx context.Context, workspaceID, repoID, name, r
 	if err != nil {
 		return err
 	}
-	return a.Git.AddRemote(ctx, repo.Path, name, remoteURL)
+	return a.runWithWatcherSuppressed(func() error {
+		return a.Git.AddRemote(ctx, repo.Path, name, remoteURL)
+	})
 }
 
 func (a *AppContext) SetRemoteURL(ctx context.Context, workspaceID, repoID, name, remoteURL string) error {
@@ -28,7 +30,9 @@ func (a *AppContext) SetRemoteURL(ctx context.Context, workspaceID, repoID, name
 	if err != nil {
 		return err
 	}
-	return a.Git.SetRemoteURL(ctx, repo.Path, name, remoteURL)
+	return a.runWithWatcherSuppressed(func() error {
+		return a.Git.SetRemoteURL(ctx, repo.Path, name, remoteURL)
+	})
 }
 
 func (a *AppContext) SetRemotePushURL(ctx context.Context, workspaceID, repoID, name string, pushURL *string) error {
@@ -36,7 +40,9 @@ func (a *AppContext) SetRemotePushURL(ctx context.Context, workspaceID, repoID, 
 	if err != nil {
 		return err
 	}
-	return a.Git.SetRemotePushURL(ctx, repo.Path, name, pushURL)
+	return a.runWithWatcherSuppressed(func() error {
+		return a.Git.SetRemotePushURL(ctx, repo.Path, name, pushURL)
+	})
 }
 
 func (a *AppContext) RenameRemote(ctx context.Context, workspaceID, repoID, oldName, newName string) error {
@@ -44,7 +50,9 @@ func (a *AppContext) RenameRemote(ctx context.Context, workspaceID, repoID, oldN
 	if err != nil {
 		return err
 	}
-	return a.Git.RenameRemote(ctx, repo.Path, oldName, newName)
+	return a.runWithWatcherSuppressed(func() error {
+		return a.Git.RenameRemote(ctx, repo.Path, oldName, newName)
+	})
 }
 
 func (a *AppContext) RemoveRemote(ctx context.Context, workspaceID, repoID, name string) error {
@@ -52,7 +60,9 @@ func (a *AppContext) RemoveRemote(ctx context.Context, workspaceID, repoID, name
 	if err != nil {
 		return err
 	}
-	return a.Git.RemoveRemote(ctx, repo.Path, name)
+	return a.runWithWatcherSuppressed(func() error {
+		return a.Git.RemoveRemote(ctx, repo.Path, name)
+	})
 }
 
 // Fetch runs an interactive/cancellable fetch registered in SyncCancelRegistry.
@@ -143,10 +153,12 @@ func (a *AppContext) FetchWorkspaceRepos(ctx context.Context, workspaceID string
 			continue
 		}
 		summary.Total++
-		fetchErr := a.Git.Fetch(ctx, r.Path, gitcli.FetchOptions{
-			Remote:  remotes[0],
-			Prune:   true,
-			AskPass: nil, // Never pop askpass dialogs in background auto-refresh.
+		fetchErr := a.runWithWatcherSuppressed(func() error {
+			return a.Git.Fetch(ctx, r.Path, gitcli.FetchOptions{
+				Remote:  remotes[0],
+				Prune:   true,
+				AskPass: nil, // Never pop askpass dialogs in background auto-refresh.
+			})
 		})
 		if fetchErr == nil {
 			summary.Succeeded++

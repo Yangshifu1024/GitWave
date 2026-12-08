@@ -220,7 +220,9 @@ func RenderDomainFileDiff(
 		}
 		ds.SetPatch(fp)
 		if onPartial != nil {
+			canDiscardHunk := !staged && (fDiff.Untracked == nil || !*fDiff.Untracked)
 			ds.RenderHunkActions = func(bar ui.Element, a *editor.DiffHunkActions) {
+				hunkIdx := a.Index
 				bar.Style(s.Direction(s.Horizontal), s.Gap(4)).Children(func() {
 					ui.PrimaryButton(func() string {
 						if staged {
@@ -228,8 +230,30 @@ func RenderDomainFileDiff(
 						}
 						return st.Locale.R("changes.partial.hunk")
 					}).Style(s.Padding(2, 8), s.FontSize(11)).OnClick(func() {
-						onPartial(a.Index, nil)
+						onPartial(hunkIdx, nil)
 					})
+					if canDiscardHunk {
+						ui.Button(st.Locale.TR("changes.partial.discardHunk")).Style(
+							s.Padding(2, 8),
+							s.FontSize(11),
+							s.TextColor(s.Palette.Danger),
+							s.BorderColor(s.Palette.Danger.Alpha(0.45)),
+						).OnClick(func() {
+							ws := st.ActiveWorkspace.Peek()
+							if ws == nil || st.Ctx == nil {
+								return
+							}
+							st.OpenConfirm(
+								st.Locale.T("changes.partial.discardHunk"),
+								st.Locale.T("changes.partial.discardHunkConfirm"),
+								st.Locale.T("changes.action.discard"),
+								true,
+								func() {
+									discardPartialHunk(st, ws.ID, rs.RepoID, fDiff.Path, hunkIdx)
+								},
+							)
+						})
+					}
 				})
 			}
 			ds.OnLineSelection = func(r editor.DiffLineRange) {
@@ -401,6 +425,9 @@ func applyPartialHunkOrLines(st *state.AppState, wsID, repoID, relPath string, s
 		if hunkIdx < 0 || hunkIdx >= len(prev.Hunks) {
 			return struct{}{}, fmt.Errorf("hunk index %d out of range", hunkIdx)
 		}
+		if len(lines) == 0 {
+			lines = patch.AllHunkLineIndices(prev.Hunks[hunkIdx])
+		}
 		return struct{}{}, st.Ctx.ApplyPartial(ctx, wsID, repoID, relPath, staged, patch.Selection{
 			Token: prev.Token,
 			Hunk:  hunkIdx,
@@ -411,6 +438,32 @@ func applyPartialHunkOrLines(st *state.AppState, wsID, repoID, relPath string, s
 			st.ShowError(err)
 			return
 		}
+		st.RefreshActiveRepo()
+	})
+}
+
+func discardPartialHunk(st *state.AppState, wsID, repoID, relPath string, hunkIdx int) {
+	state.RunTask(st, "partial-discard:"+repoID, func(ctx context.Context) (struct{}, error) {
+		prev, err := st.Ctx.PreviewPartial(ctx, wsID, repoID, relPath, false)
+		if err != nil {
+			return struct{}{}, err
+		}
+		if hunkIdx < 0 || hunkIdx >= len(prev.Hunks) {
+			return struct{}{}, fmt.Errorf("hunk index %d out of range", hunkIdx)
+		}
+		return struct{}{}, st.Ctx.DiscardPartial(ctx, wsID, repoID, relPath, patch.Selection{
+			Token: prev.Token,
+			Hunk:  hunkIdx,
+			Lines: patch.AllHunkLineIndices(prev.Hunks[hunkIdx]),
+		})
+	}, func(_ struct{}, err error) {
+		if err != nil {
+			st.ShowError(err)
+			return
+		}
+		rs := st.RepoState(repoID)
+		rs.SelectedLineStart.Set(-1)
+		rs.SelectedLineEnd.Set(-1)
 		st.RefreshActiveRepo()
 	})
 }

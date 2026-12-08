@@ -89,15 +89,24 @@ func openRebasePlan(st *state.AppState, baseSHA string, defaultAutosquash bool) 
 	hasPushed := computeHasPushedWarning(rs, baseSHA)
 
 	wsID, repoID := ws.ID, repo.ID
-	state.RunTask(st, "irebase-plan", func(ctx context.Context) ([]gitcli.InteractiveRebaseTodo, error) {
-		return st.Ctx.PlanInteractiveRebase(ctx, wsID, repoID, baseSHA)
-	}, func(todos []gitcli.InteractiveRebaseTodo, err error) {
+	type planResult struct {
+		todos  []gitcli.InteractiveRebaseTodo
+		pushed []string
+	}
+	state.RunTask(st, "irebase-plan", func(ctx context.Context) (planResult, error) {
+		todos, err := st.Ctx.PlanInteractiveRebase(ctx, wsID, repoID, baseSHA)
+		if err != nil {
+			return planResult{}, err
+		}
+		pushed, _ := st.Ctx.PushedOIDsInTodos(ctx, wsID, repoID, baseSHA, todos)
+		return planResult{todos: todos, pushed: pushed}, nil
+	}, func(res planResult, err error) {
 		if err != nil {
 			st.ShowError(err)
 			return
 		}
-		orig := append([]gitcli.InteractiveRebaseTodo(nil), todos...)
-		shown := todos
+		orig := append([]gitcli.InteractiveRebaseTodo(nil), res.todos...)
+		shown := res.todos
 		if defaultAutosquash {
 			shown = gitcli.AutosquashTodos(orig)
 		}
@@ -109,7 +118,7 @@ func openRebasePlan(st *state.AppState, baseSHA string, defaultAutosquash bool) 
 			OrigItems:   orig,
 			Items:       ui.NewSignalFunc(shown, nil),
 			Running:     ui.NewSignal(false),
-			HasPushed:   hasPushed,
+			HasPushed:   len(res.pushed) > 0 || hasPushed,
 			DirtyCount:  dirtyCount,
 		})
 		st.OpenDialog(state.DialogInteractiveRebase)

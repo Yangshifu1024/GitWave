@@ -28,6 +28,17 @@ type Selection struct {
 	Lines []int  `json:"lines"`
 }
 
+// AllHunkLineIndices returns every 1-based '+' and '-' line index inside hunk.
+func AllHunkLineIndices(hunk []string) []int {
+	var out []int
+	for i := 1; i < len(hunk); i++ {
+		if len(hunk[i]) > 0 && (hunk[i][0] == '+' || hunk[i][0] == '-') {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
 // Snapshot holds the parsed patch header and hunks for rebuilding a partial patch.
 type Snapshot struct {
 	Header  string

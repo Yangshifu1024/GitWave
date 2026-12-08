@@ -145,45 +145,6 @@ type LayoutRatios struct {
 	ChangesEditor *float32 `json:"changes_editor"`
 }
 
-// LegacyRatioEntry represents one GPUI percentage split row imported from legacy profiles.
-type LegacyRatioEntry struct {
-	Name    string
-	Percent float32
-}
-
-// LayoutRatiosFromLegacy converts legacy GPUI percentage splits into clamped LayoutRatios.
-// Returns nil if no recognized finite divider ratio is present.
-func LayoutRatiosFromLegacy(ratios []LegacyRatioEntry) *LayoutRatios {
-	var result LayoutRatios
-	changed := false
-	for _, item := range ratios {
-		if math.IsNaN(float64(item.Percent)) || math.IsInf(float64(item.Percent), 0) {
-			continue
-		}
-		var divider LayoutDivider
-		switch item.Name {
-		case "navigator":
-			divider = DividerNavigator
-		case "history-details":
-			divider = DividerHistory
-		case "history-files":
-			divider = DividerHistoryFiles
-		case "changes-files":
-			divider = DividerChangesFiles
-		case "changes-editor":
-			divider = DividerChangesEditor
-		default:
-			continue
-		}
-		result.Set(divider, divider.Clamp(item.Percent/100.0))
-		changed = true
-	}
-	if !changed {
-		return nil
-	}
-	return &result
-}
-
 // Get returns the clamped ratio for divider, or its initial default if unset.
 func (l LayoutRatios) Get(divider LayoutDivider) float32 {
 	ptr := l.entry(divider)

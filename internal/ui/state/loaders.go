@@ -57,6 +57,22 @@ func (s *AppState) BootstrapPreferences() {
 	}
 }
 
+// CheckGitVersion verifies the host Git executable meets minimum requirements (>= 2.32.0).
+func (s *AppState) CheckGitVersion() {
+	if s.Ctx == nil {
+		return
+	}
+	RunTask(s, "git-version", func(ctx context.Context) (gitcli.GitVersion, error) {
+		return s.Ctx.VerifyGitVersion(ctx)
+	}, func(_ gitcli.GitVersion, err error) {
+		if err != nil {
+			s.GitCheckError.Set(s.Locale.TranslateError(err))
+			return
+		}
+		s.GitCheckError.Set("")
+	})
+}
+
 // LoadWorkspaces fetches all workspaces and activates the first one if none is active.
 func (s *AppState) LoadWorkspaces(selectID string) {
 	if s.Ctx == nil {

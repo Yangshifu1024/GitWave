@@ -26,15 +26,9 @@ func TestFontPreferenceNormalize(t *testing.T) {
 	}
 }
 
-func TestLayoutRatiosFromLegacyAndClamp(t *testing.T) {
-	ratios := domain.LayoutRatiosFromLegacy([]domain.LegacyRatioEntry{
-		{Name: "navigator", Percent: 90},
-		{Name: "unknown", Percent: 50},
-		{Name: "changes-files", Percent: float32(math.NaN())},
-	})
-	if ratios == nil {
-		t.Fatal("expected non-nil ratios")
-	}
+func TestLayoutRatiosClamp(t *testing.T) {
+	var ratios domain.LayoutRatios
+	ratios.Set(domain.DividerNavigator, domain.DividerNavigator.Clamp(0.9))
 	if got := ratios.Get(domain.DividerNavigator); got != 0.32 {
 		t.Fatalf("got %v, want 0.32", got)
 	}

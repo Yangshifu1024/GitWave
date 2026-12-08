@@ -115,6 +115,17 @@ func (a *AppContext) ApplyPartial(ctx context.Context, workspaceID, repoID, relP
 	})
 }
 
+// DiscardPartial reverts selected unstaged hunk/lines from a worktree file.
+func (a *AppContext) DiscardPartial(ctx context.Context, workspaceID, repoID, relPath string, sel patch.Selection) error {
+	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	if err != nil {
+		return err
+	}
+	return a.runWithWatcherSuppressed(func() error {
+		return a.Git.DiscardPartial(ctx, repo.Path, relPath, sel)
+	})
+}
+
 // Commit creates a new commit from staged changes with message.
 func (a *AppContext) Commit(ctx context.Context, workspaceID, repoID, message string) (string, error) {
 	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)

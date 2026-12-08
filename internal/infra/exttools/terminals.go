@@ -16,6 +16,8 @@ var terminalCandidates = []toolCandidate{
 	{id: "wezterm", name: "WezTerm", bins: []string{"wezterm"}, macApps: []string{"WezTerm.app"}},
 	{id: "wt", name: "Windows Terminal", bins: []string{"wt.exe"}},
 	{id: "pwsh", name: "PowerShell", bins: []string{"pwsh", "powershell"}},
+	{id: "git-bash", name: "Git Bash", bins: []string{"git-bash.exe"}},
+	{id: "cmd", name: "Command Prompt", bins: []string{"cmd.exe"}},
 	{id: "gnome-terminal", name: "GNOME Terminal", bins: []string{"gnome-terminal"}},
 	{id: "konsole", name: "Konsole", bins: []string{"konsole"}},
 }
@@ -36,6 +38,10 @@ func (r *Registry) OpenInTerminal(toolID, dir string) error {
 				switch c.id {
 				case "wt":
 					return exec.Command(p, "-d", dir).Start()
+				case "git-bash":
+					return exec.Command(p, "--cd="+dir).Start()
+				case "cmd":
+					return exec.Command(p, "/K", "cd", "/d", dir).Start()
 				case "gnome-terminal":
 					return exec.Command(p, "--working-directory="+dir).Start()
 				case "konsole":

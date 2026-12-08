@@ -101,7 +101,9 @@ func (a *AppContext) LfsInstall(ctx context.Context, workspaceID, repoID string)
 	if err != nil {
 		return err
 	}
-	return a.Git.LfsInstall(ctx, repo.Path)
+	return a.runWithWatcherSuppressed(func() error {
+		return a.Git.LfsInstall(ctx, repo.Path)
+	})
 }
 
 func (a *AppContext) LfsTrack(ctx context.Context, workspaceID, repoID, pattern string) error {
@@ -109,7 +111,9 @@ func (a *AppContext) LfsTrack(ctx context.Context, workspaceID, repoID, pattern 
 	if err != nil {
 		return err
 	}
-	return a.Git.LfsTrack(ctx, repo.Path, pattern)
+	return a.runWithWatcherSuppressed(func() error {
+		return a.Git.LfsTrack(ctx, repo.Path, pattern)
+	})
 }
 
 func (a *AppContext) LfsUntrack(ctx context.Context, workspaceID, repoID, pattern string) error {
@@ -117,7 +121,9 @@ func (a *AppContext) LfsUntrack(ctx context.Context, workspaceID, repoID, patter
 	if err != nil {
 		return err
 	}
-	return a.Git.LfsUntrack(ctx, repo.Path, pattern)
+	return a.runWithWatcherSuppressed(func() error {
+		return a.Git.LfsUntrack(ctx, repo.Path, pattern)
+	})
 }
 
 func (a *AppContext) ReadGitignore(ctx context.Context, workspaceID, repoID string) (string, error) {
@@ -177,7 +183,9 @@ func (a *AppContext) WriteHook(ctx context.Context, workspaceID, repoID, name, c
 	if err != nil {
 		return err
 	}
-	return a.Git.WriteHook(ctx, repo.Path, name, content)
+	return a.runWithWatcherSuppressed(func() error {
+		return a.Git.WriteHook(ctx, repo.Path, name, content)
+	})
 }
 
 // GetGitHubPRTarget resolves the GitHub remote owner/repo and base/head branches for repoID.

@@ -214,3 +214,37 @@ func TestStateEqualityHelpers(t *testing.T) {
 		t.Fatal("expected CommitSummary Refs diff to be detected")
 	}
 }
+
+func TestRunTaskCancelsPreviousInFlightRequest(t *testing.T) {
+	st := NewAppState(nil, nil, nil)
+	st.SetPostFunc(func(fn func()) { fn() })
+
+	started1 := make(chan struct{})
+	canceled1 := make(chan struct{})
+	done2 := make(chan struct{})
+
+	RunTask(st, "repo-load", func(ctx context.Context) (string, error) {
+		close(started1)
+		<-ctx.Done()
+		close(canceled1)
+		return "stale", ctx.Err()
+	}, nil)
+
+	<-started1
+
+	RunTask(st, "repo-load", func(ctx context.Context) (string, error) {
+		return "fresh", nil
+	}, func(val string, err error) {
+		if err != nil || val != "fresh" {
+			t.Errorf("fresh task got (%q, %v)", val, err)
+		}
+		close(done2)
+	})
+
+	select {
+	case <-canceled1:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected in-flight first task context to be canceled by second RunTask with same key")
+	}
+	<-done2
+}

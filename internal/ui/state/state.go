@@ -383,6 +383,7 @@ type AppState struct {
 	ActiveDialog   *ui.Signal[DialogKind]
 	DialogOpenBool *ui.Signal[bool]
 	GitBusy        *ui.Signal[bool]
+	GitCheckError  *ui.Signal[string]
 	StatusText     *ui.Signal[string]
 	ErrorBanner    *ui.Signal[string]
 	ResourceUsage  *ui.Signal[sysmon.Snapshot]
@@ -421,8 +422,9 @@ type AppState struct {
 	repoMu     sync.Mutex
 	repoStates map[string]*RepoUIState
 
-	genMu sync.Mutex
-	gens  map[string]*atomic.Uint64
+	genMu   sync.Mutex
+	gens    map[string]*atomic.Uint64
+	cancels map[string]context.CancelFunc
 }
 
 // NewAppState creates the root AppState backed by ctx, locale catalog, and theme store.
@@ -445,6 +447,7 @@ func NewAppState(ctx *app.AppContext, locale *i18n.Catalog, th *theme.Store) *Ap
 		ActiveDialog:           ui.NewSignal(DialogNone),
 		DialogOpenBool:         ui.NewSignal(false),
 		GitBusy:                ui.NewSignal(false),
+		GitCheckError:          ui.NewSignal(""),
 		StatusText:             ui.NewSignal(""),
 		ErrorBanner:            ui.NewSignal(""),
 		ResourceUsage:          ui.NewSignal(sysmon.Snapshot{}),
@@ -472,6 +475,7 @@ func NewAppState(ctx *app.AppContext, locale *i18n.Catalog, th *theme.Store) *Ap
 		Shortcuts:              ui.NewSignal(domain.DefaultShortcuts),
 		repoStates:             make(map[string]*RepoUIState),
 		gens:                   make(map[string]*atomic.Uint64),
+		cancels:                make(map[string]context.CancelFunc),
 	}
 }
 
@@ -623,18 +627,51 @@ func (s *AppState) IsCurrentGeneration(key string, gen uint64) bool {
 	return c.Load() == gen
 }
 
-// RunTask executes work asynchronously in a background goroutine, ignoring stale completions
-// if another RunTask with the same key starts before work finishes, and delivers apply on the UI thread.
+// startGeneration increments generation for key, cancels any in-flight task with the same key,
+// and registers cancel for the new generation.
+func (s *AppState) startGeneration(key string, cancel context.CancelFunc) uint64 {
+	s.genMu.Lock()
+	c, ok := s.gens[key]
+	if !ok {
+		c = &atomic.Uint64{}
+		s.gens[key] = c
+	}
+	gen := c.Add(1)
+	if prev := s.cancels[key]; prev != nil {
+		prev()
+	}
+	if cancel != nil {
+		s.cancels[key] = cancel
+	} else {
+		delete(s.cancels, key)
+	}
+	s.genMu.Unlock()
+	return gen
+}
+
+func (s *AppState) clearCancel(key string, gen uint64) {
+	s.genMu.Lock()
+	if c := s.gens[key]; c != nil && c.Load() == gen {
+		delete(s.cancels, key)
+	}
+	s.genMu.Unlock()
+}
+
+// RunTask executes work asynchronously in a background goroutine, cancelling any in-flight
+// task sharing the same key, ignoring stale completions, and delivering apply on the UI thread.
 func RunTask[T any](
 	s *AppState,
 	key string,
 	work func(context.Context) (T, error),
 	apply func(T, error),
 ) {
-	gen := s.NextGeneration(key)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	gen := s.startGeneration(key, cancel)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer cancel()
+		defer func() {
+			cancel()
+			s.clearCancel(key, gen)
+		}()
 		val, err := work(ctx)
 		s.Post(func() {
 			if !s.IsCurrentGeneration(key, gen) {

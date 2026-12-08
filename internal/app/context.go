@@ -209,6 +209,14 @@ func (a *AppContext) resolveActiveRepo(ctx context.Context, workspaceID string) 
 	)
 }
 
+// VerifyGitVersion ensures the system git executable is installed and meets MinGitVersion.
+func (a *AppContext) VerifyGitVersion(ctx context.Context) (gitcli.GitVersion, error) {
+	if a == nil || a.Git == nil {
+		return gitcli.GitVersion{}, nil
+	}
+	return a.Git.VerifyGitVersion(ctx)
+}
+
 func effectiveWorkspaceSettings(ws *domain.Workspace, repo domain.RepoRef) domain.WorkspaceSettings {
 	out := ws.Settings
 	if repo.SettingsOverride == nil {

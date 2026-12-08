@@ -88,6 +88,7 @@ func Run(appCtx *app.AppContext) error {
 		st.BindUI(nil, mainWin)
 		dialogs.InstallQuitGuard(mainWin, st)
 
+		st.CheckGitVersion()
 		st.LoadWorkspaces("")
 
 		if appCtx != nil && appCtx.Sysmon != nil {

@@ -2,7 +2,6 @@ package storage
 
 import (
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -86,7 +85,7 @@ func (p *ProfileStorage) Close() error {
 	return firstErr
 }
 
-// OpenProfile opens the protected state.db for profile and seeds legacy preferences if present.
+// OpenProfile opens the protected state.db for profile.
 func OpenProfile(profile Profile) (*ProfileStorage, error) {
 	dir, ok := profile.Directory()
 	if !ok {
@@ -130,10 +129,6 @@ func OpenProfile(profile Profile) (*ProfileStorage, error) {
 		return nil, err
 	}
 
-	if err := seedLegacyPreferences(settings, repositories, ActiveWorkspaceKey); err != nil {
-		slog.Warn("import GPUI profile preferences failed", "error", err)
-	}
-
 	return &ProfileStorage{
 		Repositories: repositories,
 		Settings:     settings,
@@ -148,9 +143,5 @@ func WorkspaceExportFiles() []string {
 			files = append(files, filepath.Join(dir, "state.db"))
 		}
 	}
-	if localData, ok := resolveLocalDataDir(); ok {
-		files = append(files, filepath.Join(localData, "GitWave-GPUI-Preview", "state.db"))
-	}
-	files = append(files, legacyPreferencePaths()...)
 	return files
 }

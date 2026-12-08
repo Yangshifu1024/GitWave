@@ -161,6 +161,8 @@
       "unstage": "Unstage selected changes",
       "hunk": "Apply whole hunk",
       "unstageHunk": "Unstage Hunk",
+      "discardHunk": "Discard Hunk",
+      "discardHunkConfirm": "Discard all unstaged changes in this hunk? This cannot be undone.",
       "singleHunkError": "Multiple hunks selected — select lines within one hunk or stage the whole hunk.",
       "lines": "Apply selected lines ({{count}})"
     },

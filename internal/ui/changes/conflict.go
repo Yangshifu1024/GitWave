@@ -2,8 +2,6 @@ package changes
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -136,22 +134,52 @@ func ResolveBlockInContent(content string, blockIdx int, choice ConflictChoice) 
 func ConflictResolver(st *state.AppState, rs *state.RepoUIState) {
 	mode := ui.NewSignal(0) // 0=Quick Hunks, 1=3-Way Editor
 	mergedText := ui.NewSignal("")
+	activeBlock := ui.NewSignal(0)
 
-	// Load initial worktree conflicted file content whenever ConflictPath changes.
+	// Load initial worktree conflicted file content via app layer whenever ConflictPath changes.
 	ui.Watch(func() string { return rs.ConflictPath.Get() }, func(relPath, _ string) {
-		repo := st.ActiveRepo()
-		if relPath == "" || repo == nil {
+		ws := st.ActiveWorkspace.Peek()
+		if st.Ctx == nil || ws == nil || relPath == "" {
 			mergedText.Set("")
+			activeBlock.Set(0)
 			return
 		}
-		if raw, err := os.ReadFile(filepath.Join(repo.Path, filepath.FromSlash(relPath))); err == nil {
-			mergedText.Set(string(raw))
-		}
+		state.RunTask(st, "conflict-read:"+rs.RepoID, func(ctx context.Context) (string, error) {
+			return st.Ctx.ReadWorktreeTextFile(ctx, ws.ID, rs.RepoID, relPath)
+		}, func(raw string, err error) {
+			if err != nil {
+				mergedText.Set("")
+				st.ShowError(err)
+				return
+			}
+			mergedText.Set(raw)
+			activeBlock.Set(0)
+		})
 	})
 
 	blocks := ui.NewMemoFunc(func() []ConflictBlock {
 		return ParseConflictBlocks(mergedText.Get())
 	}, nil)
+
+	ui.Watch(func() int { return len(blocks.Get()) }, func(count, _ int) {
+		if count <= 0 {
+			activeBlock.Set(0)
+			return
+		}
+		if cur := activeBlock.Peek(); cur >= count {
+			activeBlock.Set(count - 1)
+		}
+	})
+
+	stepBlock := func(delta int) {
+		list := blocks.Peek()
+		if len(list) == 0 {
+			return
+		}
+		cur := activeBlock.Peek()
+		next := (cur + delta + len(list)) % len(list)
+		activeBlock.Set(next)
+	}
 
 	ui.Column().Style(kit.FillAll).Children(func() {
 		// Top conflict bar
@@ -174,6 +202,13 @@ func ConflictResolver(st *state.AppState, rs *state.RepoUIState) {
 				}
 				return st.Locale.R("conflicts.conflictCount_other", i18n.P("count", n))
 			}).Style(kit.BadgePill, s.TextColor(s.Palette.Warning))
+
+			kit.ToolbarIconButton(icons.ArrowUp, st.Locale.TR("conflicts.prev"), func() {
+				stepBlock(-1)
+			}).Disabled(func() bool { return len(blocks.Get()) == 0 })
+			kit.ToolbarIconButton(icons.ArrowDown, st.Locale.TR("conflicts.next"), func() {
+				stepBlock(1)
+			}).Disabled(func() bool { return len(blocks.Get()) == 0 })
 
 			ui.Dynamic(func() {
 				ui.Segmented(mode, st.Locale.R("conflicts.mode.quickHunks"), st.Locale.R("conflicts.mode.threeWay"))
@@ -218,12 +253,12 @@ func ConflictResolver(st *state.AppState, rs *state.RepoUIState) {
 				renderThreeWayEditor(st, rs, mergedText)
 				return
 			}
-			renderQuickHunkBlocks(st, blocks, mergedText)
+			renderQuickHunkBlocks(st, blocks, mergedText, activeBlock)
 		})
 	})
 }
 
-func renderQuickHunkBlocks(st *state.AppState, blocks *ui.Memo[[]ConflictBlock], mergedText *ui.Signal[string]) {
+func renderQuickHunkBlocks(st *state.AppState, blocks *ui.Memo[[]ConflictBlock], mergedText *ui.Signal[string], activeBlock *ui.Signal[int]) {
 	ui.ScrollView().Style(kit.FillAll, s.Padding(12), s.Gap(12)).Children(func() {
 		ui.Show(func() bool { return len(blocks.Get()) == 0 }, func() {
 			kit.EmptyState(
@@ -232,7 +267,13 @@ func renderQuickHunkBlocks(st *state.AppState, blocks *ui.Memo[[]ConflictBlock],
 			)
 		}, func() {
 			ui.For(blocks, func(b ConflictBlock) int { return b.Index }, func(b ConflictBlock) {
-				ui.Column().Style(kit.Card, s.Width(s.Fill)).Children(func() {
+				idx := b.Index
+				ui.Column().Style(kit.Card, s.Width(s.Fill), s.Dynamic(func() s.Attr {
+					if activeBlock.Get() == idx {
+						return s.BorderColor(s.Palette.Accent)
+					}
+					return s.BorderColor(s.Palette.Border)
+				})).Children(func() {
 					ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
 						ui.Text(st.Locale.TR("conflicts.blockTitle",
 							i18n.P("num", b.Index+1),

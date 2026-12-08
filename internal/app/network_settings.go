@@ -63,3 +63,8 @@ func (a *AppContext) RemoveSSHKey(ctx context.Context, path string) error {
 func (a *AppContext) TestSSHConnection(ctx context.Context, host, user string) (string, bool, error) {
 	return a.SSH.TestConnection(ctx, host, user)
 }
+
+// StartWindowsAgentService attempts to start the OpenSSH Authentication Agent service on Windows.
+func (a *AppContext) StartWindowsAgentService(ctx context.Context) error {
+	return a.SSH.StartWindowsAgentService(ctx)
+}

@@ -526,3 +526,99 @@ func TestDiffPreviewLiteralTruncationAndUntracked(t *testing.T) {
 	_, err = client.Preview(ctx, dir, gitcli.PreviewOptions{Path: &bad})
 	assertErrCode(t, err, errcodes.GitPathEscapesWorktree)
 }
+
+func TestDiscardPartialAndPushedOIDsInTodos(t *testing.T) {
+	dir, client := initTestRepo(t)
+	ctx := context.Background()
+
+	var baseLines []string
+	for i := 1; i <= 20; i++ {
+		baseLines = append(baseLines, strings.ReplaceAll("line_XX", "XX", strings.Repeat("0", 1)+string(rune('a'+i-1))))
+	}
+	origContent := strings.Join(baseLines, "\n") + "\n"
+	_ = os.WriteFile(filepath.Join(dir, "multi.txt"), []byte(origContent), 0o644)
+	_ = client.StageAll(ctx, dir)
+	baseSHA, err := client.Commit(ctx, dir, "base")
+	if err != nil {
+		t.Fatalf("base commit: %v", err)
+	}
+
+	// Modify hunk 0 (line 2) and hunk 1 (line 19) separately
+	modLines := append([]string(nil), baseLines...)
+	modLines[1] = "line_0b_edited"
+	modLines[18] = "line_0s_edited"
+	_ = os.WriteFile(filepath.Join(dir, "multi.txt"), []byte(strings.Join(modLines, "\n")+"\n"), 0o644)
+
+	prev, err := client.PreviewPartial(ctx, dir, "multi.txt", false)
+	if err != nil {
+		t.Fatalf("PreviewPartial: %v", err)
+	}
+	if len(prev.Hunks) != 2 {
+		t.Fatalf("expected 2 hunks, got %d", len(prev.Hunks))
+	}
+
+	if err := client.DiscardPartial(ctx, dir, "multi.txt", patch.Selection{
+		Token: prev.Token,
+		Hunk:  0,
+	}); err != nil {
+		t.Fatalf("DiscardPartial hunk 0: %v", err)
+	}
+
+	afterBytes, err := os.ReadFile(filepath.Join(dir, "multi.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := string(afterBytes)
+	if strings.Contains(after, "line_0b_edited") {
+		t.Fatalf("expected hunk 0 edit discarded, still got:\n%s", after)
+	}
+	if !strings.Contains(after, "line_0s_edited") {
+		t.Fatalf("expected hunk 1 edit preserved, got:\n%s", after)
+	}
+
+	// Clean working tree before testing PushedOIDsInTodos
+	_ = client.DiscardWorktreeChanges(ctx, dir, []string{"multi.txt"})
+
+	bare := filepath.Join(t.TempDir(), "origin.git")
+	if cmd := exec.Command("git", "init", "--bare", bare); cmd.Run() != nil {
+		t.Fatal("git init --bare failed")
+	}
+	if err := client.AddRemote(ctx, dir, "origin", bare); err != nil {
+		t.Fatalf("AddRemote: %v", err)
+	}
+
+	_ = os.WriteFile(filepath.Join(dir, "multi.txt"), []byte("commit-1\n"), 0o644)
+	_ = client.StageAll(ctx, dir)
+	c1, err := client.Commit(ctx, dir, "pushed commit")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	branchRes, err := exec.Command("git", "-C", dir, "rev-parse", "--abbrev-ref", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	branchName := strings.TrimSpace(string(branchRes))
+	if out, pushErr := exec.Command("git", "-C", dir, "push", "-u", "origin", branchName).CombinedOutput(); pushErr != nil {
+		t.Fatalf("push to bare origin failed: %v (%s)", pushErr, string(out))
+	}
+
+	_ = os.WriteFile(filepath.Join(dir, "multi.txt"), []byte("commit-2\n"), 0o644)
+	_ = client.StageAll(ctx, dir)
+	c2, err := client.Commit(ctx, dir, "unpushed commit")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	todos, err := client.PlanInteractiveRebase(ctx, dir, baseSHA)
+	if err != nil {
+		t.Fatalf("PlanInteractiveRebase: %v", err)
+	}
+	pushed, err := client.PushedOIDsInTodos(ctx, dir, baseSHA, todos)
+	if err != nil {
+		t.Fatalf("PushedOIDsInTodos: %v", err)
+	}
+	if len(pushed) != 1 || pushed[0] != c1 {
+		t.Fatalf("PushedOIDsInTodos = %v, want [%s] (unpushed=%s)", pushed, c1, c2)
+	}
+}

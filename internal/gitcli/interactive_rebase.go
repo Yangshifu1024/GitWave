@@ -257,6 +257,30 @@ func (c *GitClient) ExecuteInteractiveRebase(
 	return false, nil
 }
 
+// PushedOIDsInTodos returns the ordered slice of todo commit SHAs already reachable from any remote ref.
+func (c *GitClient) PushedOIDsInTodos(ctx context.Context, repoPath, base string, todos []InteractiveRebaseTodo) ([]string, error) {
+	if len(todos) == 0 || strings.TrimSpace(base) == "" {
+		return nil, nil
+	}
+	res, err := c.RunRead(ctx, repoPath, "rev-list", base+"..HEAD", "--not", "--remotes")
+	if err != nil || res.ExitCode != 0 {
+		return nil, ClassifyGitError("rev-list", res, err)
+	}
+	unpushed := make(map[string]struct{})
+	for _, line := range strings.Split(strings.ReplaceAll(string(res.Stdout), "\r\n", "\n"), "\n") {
+		if oid := strings.TrimSpace(line); oid != "" {
+			unpushed[oid] = struct{}{}
+		}
+	}
+	var pushed []string
+	for _, td := range todos {
+		if _, ok := unpushed[td.SHA]; !ok {
+			pushed = append(pushed, td.SHA)
+		}
+	}
+	return pushed, nil
+}
+
 func formatShellHelperCmd(exePath, flag string) string {
 	if runtime.GOOS == "windows" {
 		slashed := filepath.ToSlash(exePath)

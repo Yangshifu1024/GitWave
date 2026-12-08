@@ -79,7 +79,8 @@
       "noSearchResults": "已搜索的提交中没有匹配项。",
       "searchLimit": "搜索范围为最近 {{count}} 个提交。",
       "searchSummary": "命中 {{matches}} 条 · 已扫描 {{scanned}} 个提交",
-      "dismissError": "关闭错误"
+      "dismissError": "关闭错误",
+      "retry": "重试"
     }
   }
 }

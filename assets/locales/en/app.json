@@ -79,7 +79,8 @@
       "noSearchResults": "No matches in the commits searched.",
       "searchLimit": "Search limited to the most recent {{count}} commits.",
       "searchSummary": "{{matches}} matches · scanned {{scanned}} commits",
-      "dismissError": "Dismiss Error"
+      "dismissError": "Dismiss Error",
+      "retry": "Retry"
     }
   }
 }

@@ -161,6 +161,8 @@
       "unstage": "部分取消暂存",
       "hunk": "应用整个 hunk",
       "unstageHunk": "取消暂存 hunk",
+      "discardHunk": "丢弃区块",
+      "discardHunkConfirm": "确定丢弃此区块中的所有未暂存更改？此操作不可撤销。",
       "singleHunkError": "选择了多个 hunk——请仅在单个 hunk 内选行，或直接暂存整个 hunk。",
       "lines": "应用所选行（{{count}}）"
     },

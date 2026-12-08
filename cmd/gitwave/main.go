@@ -22,27 +22,32 @@ func main() {
 		os.Exit(code)
 	}
 
-	stateDir, err := storage.StateDir()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "gitwave: resolve state dir: %v\n", err)
-		os.Exit(1)
+	profile := storage.ProfileFromEnv()
+	logDir, ok := profile.Directory()
+	if !ok {
+		var err error
+		logDir, err = storage.StateDir()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "gitwave: resolve state dir: %v\n", err)
+			os.Exit(1)
+		}
 	}
 
-	logger, logCloser, logErr := logging.Init(stateDir, false)
+	logger, logCloser, logErr := logging.Init(logDir, false)
 	if logErr != nil {
 		fmt.Fprintf(os.Stderr, "gitwave: init logger: %v\n", logErr)
 	}
 
-	db, err := storage.Open()
+	ps, err := storage.OpenProfile(profile)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "gitwave: open sqlite state: %v\n", err)
 		os.Exit(1)
 	}
-	defer db.Close()
+	defer ps.Close()
 
 	appCtx, err := app.NewAppContext(app.Options{
-		Workspaces: storage.NewSQLiteWorkspaceRepo(db),
-		Settings:   storage.NewSQLiteAppSettingsRepo(db),
+		Workspaces: ps.Repositories,
+		Settings:   ps.Settings,
 		Logger:     logger,
 		LogCloser:  logCloser,
 	})

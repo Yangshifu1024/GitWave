@@ -12,6 +12,7 @@ import (
 	"github.com/Yangshifu1024/GitWave/internal/ui/changes"
 	"github.com/Yangshifu1024/GitWave/internal/ui/dialogs"
 	"github.com/Yangshifu1024/GitWave/internal/ui/history"
+	"github.com/Yangshifu1024/GitWave/internal/ui/icons"
 	"github.com/Yangshifu1024/GitWave/internal/ui/kit"
 	"github.com/Yangshifu1024/GitWave/internal/ui/rebase"
 	"github.com/Yangshifu1024/GitWave/internal/ui/settings"
@@ -92,6 +93,8 @@ func View(st *state.AppState) func() {
 
 		ui.Column().Style(kit.FillAll).Children(func() {
 			TitleBar(st)
+
+			gitVersionBanner(st)
 
 			rebase.RebaseBanner(st)
 
@@ -177,6 +180,26 @@ func View(st *state.AppState) func() {
 		settings.LFSDialog(st)
 		settings.HealthDialog(st)
 	}
+}
+
+func gitVersionBanner(st *state.AppState) {
+	ui.Show(func() bool { return st.GitCheckError.Get() != "" }, func() {
+		ui.Row().Style(
+			s.Width(s.Fill),
+			s.Padding(8, 12),
+			s.Gap(8),
+			s.Align(s.Center),
+			s.Background(s.Palette.Warning.Alpha(0.14)),
+			s.BorderWidth(0, 0, 1, 0),
+			s.BorderColor(s.Palette.Warning),
+		).Children(func() {
+			ui.Icon(icons.AlertTriangle).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.Warning))
+			ui.Text(func() string { return st.GitCheckError.Get() }).Style(s.FontSize(12), s.TextColor(s.Palette.Warning), s.Grow(1))
+			ui.Button(st.Locale.TR("app.workbench.retry")).OnClick(func() {
+				st.CheckGitVersion()
+			})
+		})
+	})
 }
 
 func bindCustomShortcut(spec string, fn func()) {

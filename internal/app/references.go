@@ -4,8 +4,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Yangshifu1024/GitWave/internal/domain"
+	"github.com/Yangshifu1024/GitWave/internal/domain/errcodes"
 	"github.com/Yangshifu1024/GitWave/internal/gitcli"
 )
 
@@ -168,6 +170,31 @@ func (a *AppContext) GetConflictSides(ctx context.Context, workspaceID, repoID, 
 	return a.Git.GetConflictSides(ctx, repo.Path, relPath)
 }
 
+// ReadWorktreeTextFile reads a relative path inside the repository worktree safely.
+func (a *AppContext) ReadWorktreeTextFile(ctx context.Context, workspaceID, repoID, relPath string) (string, error) {
+	if err := gitcli.RejectEscapingSyntax(relPath); err != nil {
+		return "", err
+	}
+	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	if err != nil {
+		return "", err
+	}
+	workdir, err := a.Git.Workdir(ctx, repo.Path)
+	if err != nil {
+		return "", err
+	}
+	cleanRoot := filepath.Clean(workdir)
+	absTarget := filepath.Clean(filepath.Join(cleanRoot, filepath.FromSlash(relPath)))
+	if absTarget != cleanRoot && !strings.HasPrefix(absTarget, cleanRoot+string(filepath.Separator)) {
+		return "", domain.NewProtocolError(errcodes.GitPathEscapesWorktree, "path escapes repository worktree")
+	}
+	raw, readErr := os.ReadFile(absTarget)
+	if readErr != nil {
+		return "", domain.NewUnknownError(errcodes.GitError, readErr.Error()).WithCause(readErr)
+	}
+	return string(raw), nil
+}
+
 func (a *AppContext) ResolveConflict(ctx context.Context, workspaceID, repoID, relPath, content string) error {
 	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
 	if err != nil {
@@ -208,6 +235,14 @@ func (a *AppContext) PlanInteractiveRebase(ctx context.Context, workspaceID, rep
 		return nil, err
 	}
 	return a.Git.PlanInteractiveRebase(ctx, repo.Path, base)
+}
+
+func (a *AppContext) PushedOIDsInTodos(ctx context.Context, workspaceID, repoID, base string, todos []gitcli.InteractiveRebaseTodo) ([]string, error) {
+	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	if err != nil {
+		return nil, err
+	}
+	return a.Git.PushedOIDsInTodos(ctx, repo.Path, base, todos)
 }
 
 func (a *AppContext) ExecuteInteractiveRebase(ctx context.Context, workspaceID, repoID, base string, todos []gitcli.InteractiveRebaseTodo) (bool, error) {
