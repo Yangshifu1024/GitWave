@@ -66,8 +66,6 @@
       "resizeFiles": "调整文件列表宽度",
       "resizeHistory": "调整历史与详情高度",
       "toggleSidebar": "显示或隐藏导航",
-      "focus": "专注 diff",
-      "restore": "恢复布局",
       "search": "搜索 commit",
       "clearSearch": "清空搜索",
       "conflicts": "冲突：{{count}}",

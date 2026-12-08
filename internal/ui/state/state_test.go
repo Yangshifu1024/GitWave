@@ -2,12 +2,18 @@ package state
 
 import (
 	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Yangshifu1024/GitWave/internal/app"
 	"github.com/Yangshifu1024/GitWave/internal/domain"
 	"github.com/Yangshifu1024/GitWave/internal/gitcli"
+	"github.com/Yangshifu1024/GitWave/internal/storage"
 )
 
 func TestRepoUIStateIsolationAndTaskGeneration(t *testing.T) {
@@ -247,4 +253,180 @@ func TestRunTaskCancelsPreviousInFlightRequest(t *testing.T) {
 		t.Fatal("expected in-flight first task context to be canceled by second RunTask with same key")
 	}
 	<-done2
+}
+
+func TestRepoRefreshLoadingLifecycle(t *testing.T) {
+	st := NewAppState(nil, nil, nil)
+	rs := st.RepoState("repo-1")
+
+	if rs.Refreshing.Peek() {
+		t.Fatal("expected Refreshing initially false")
+	}
+
+	// Standalone part updates outside RefreshActiveRepo must not flip Refreshing to true.
+	rs.setRefreshPart("wc", true)
+	if rs.Refreshing.Peek() {
+		t.Fatal("standalone setRefreshPart(true) should not set Refreshing")
+	}
+	rs.setRefreshPart("wc", false)
+	if rs.Refreshing.Peek() {
+		t.Fatal("standalone setRefreshPart(false) should keep Refreshing false")
+	}
+
+	// Full refresh batch keeps Refreshing true until all three parts finish.
+	rs.beginRefresh()
+	if !rs.Refreshing.Peek() {
+		t.Fatal("expected Refreshing true after beginRefresh")
+	}
+	rs.setRefreshPart("wc", false)
+	if !rs.Refreshing.Peek() {
+		t.Fatal("expected Refreshing still true while res and history are loading")
+	}
+	rs.setRefreshPart("res", false)
+	if !rs.Refreshing.Peek() {
+		t.Fatal("expected Refreshing still true while history is loading")
+	}
+
+	// Re-entering beginRefresh mid-flight resets all parts and stays true until all three finish.
+	rs.beginRefresh()
+	if !rs.Refreshing.Peek() {
+		t.Fatal("expected Refreshing true after re-entrant beginRefresh")
+	}
+	rs.setRefreshPart("history", false)
+	if !rs.Refreshing.Peek() {
+		t.Fatal("expected Refreshing still true after only history finished in second batch")
+	}
+	rs.setRefreshPart("wc", false)
+	rs.setRefreshPart("res", false)
+	if rs.Refreshing.Peek() {
+		t.Fatal("expected Refreshing false once all parts in batch finish")
+	}
+}
+
+func TestCancelTaskInvalidatesInFlightCallback(t *testing.T) {
+	st := NewAppState(nil, nil, nil)
+	st.SetPostFunc(func(fn func()) { fn() })
+
+	started := make(chan struct{})
+	canceled := make(chan struct{})
+	var applied atomic.Bool
+
+	RunTask(st, "sync:repo-1", func(ctx context.Context) (string, error) {
+		close(started)
+		<-ctx.Done()
+		close(canceled)
+		return "", ctx.Err()
+	}, func(_ string, _ error) {
+		applied.Store(true)
+	})
+
+	<-started
+	st.CancelTask("sync:repo-1")
+
+	select {
+	case <-canceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected CancelTask to cancel in-flight context")
+	}
+	time.Sleep(40 * time.Millisecond)
+	if applied.Load() {
+		t.Fatal("expected canceled task completion callback to be discarded")
+	}
+}
+
+func TestRefreshActiveRepoAsyncLifecycle(t *testing.T) {
+	repoDir := filepath.Join(t.TempDir(), "sample-repo")
+	if err := os.MkdirAll(repoDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repoDir
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Tester",
+			"GIT_AUTHOR_EMAIL=tester@example.com",
+			"GIT_COMMITTER_NAME=Tester",
+			"GIT_COMMITTER_EMAIL=tester@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+		}
+	}
+	runGit("init")
+	if err := os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("# Hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "README.md")
+	runGit("commit", "-m", "init")
+
+	db, err := storage.OpenAt(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	appCtx, err := app.NewAppContext(app.Options{
+		Workspaces: storage.NewSQLiteWorkspaceRepo(db),
+		Settings:   storage.NewSQLiteAppSettingsRepo(db),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = appCtx.Close() })
+
+	ctx := context.Background()
+	ws, err := appCtx.CreateWorkspace(ctx, "Test WS")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repos, err := appCtx.AddLocalRepos(ctx, ws.ID, []string{repoDir})
+	if err != nil || len(repos) == 0 {
+		t.Fatalf("AddLocalRepos failed: %v", err)
+	}
+	ws.Repos = repos
+
+	st := NewAppState(appCtx, nil, nil)
+	postCh := make(chan func(), 64)
+	doneCh := make(chan struct{})
+	defer close(doneCh)
+	st.SetPostFunc(func(fn func()) {
+		select {
+		case postCh <- fn:
+		case <-doneCh:
+		}
+	})
+	pumpUntilIdle := func(rs *RepoUIState) {
+		t.Helper()
+		deadline := time.After(5 * time.Second)
+		for rs.Refreshing.Peek() {
+			select {
+			case fn := <-postCh:
+				fn()
+			case <-deadline:
+				t.Fatal("timed out waiting for RefreshActiveRepo to complete")
+			}
+		}
+	}
+
+	st.ActiveWorkspace.Set(&ws)
+	st.ActiveRepoID.Set(repos[0].ID)
+	rs := st.RepoState(repos[0].ID)
+
+	st.RefreshActiveRepo()
+	if !rs.Refreshing.Peek() {
+		t.Fatal("expected Refreshing true immediately after RefreshActiveRepo")
+	}
+	pumpUntilIdle(rs)
+	if len(rs.Commits.Peek()) == 0 {
+		t.Fatal("expected commits loaded after RefreshActiveRepo")
+	}
+
+	// Re-entrant refresh mid-flight should settle cleanly back to false.
+	st.RefreshActiveRepo()
+	st.RefreshActiveRepo()
+	if !rs.Refreshing.Peek() {
+		t.Fatal("expected Refreshing true after re-entrant RefreshActiveRepo")
+	}
+	pumpUntilIdle(rs)
 }

@@ -281,6 +281,74 @@ func TestHistoryLocateCommitScrollsIntoViewHeadless(t *testing.T) {
 	}
 }
 
+func TestHistoryHeaderRefreshPlacementAndLoadingHeadless(t *testing.T) {
+	st := state.NewAppState(nil, nil, nil)
+	ws := &domain.Workspace{
+		ID:   "ws-1",
+		Name: "Default",
+		Repos: []domain.RepoRef{
+			{ID: "repo-1", WorkspaceID: "ws-1", Path: "/tmp/repo", Status: domain.RepoStatusActive},
+		},
+	}
+	st.ActiveWorkspace.Set(ws)
+	st.ActiveRepoID.Set("repo-1")
+
+	rs := st.RepoState("repo-1")
+	rs.Branches.Set([]domain.BranchInfo{
+		{Name: "main", Kind: domain.BranchKindLocal, IsCurrent: true, LastCommitSHA: "aaaa1111"},
+	})
+
+	tt := ui.NewTester(func() {
+		View(st)
+	}, 1024, 680)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+
+	branchRect, ok := tt.Find("main")
+	if !ok {
+		t.Fatalf("expected branch picker 'main' rect, texts=%q", tt.Texts())
+	}
+	refreshRect, ok := tt.Find("Refresh")
+	if !ok {
+		t.Fatalf("expected Refresh button rect, texts=%q", tt.Texts())
+	}
+	searchRect, ok := tt.Find("Search commits")
+	if !ok {
+		t.Fatalf("expected Search commits button rect, texts=%q", tt.Texts())
+	}
+	if branchRect.X+branchRect.W > refreshRect.X {
+		t.Fatalf("expected Refresh right of branch picker: branch=%+v refresh=%+v", branchRect, refreshRect)
+	}
+	if refreshRect.X+refreshRect.W >= searchRect.X {
+		t.Fatalf("expected Refresh left of Search commits: refresh=%+v search=%+v", refreshRect, searchRect)
+	}
+	if _, ok := tt.Find("Toggle navigator"); ok {
+		t.Fatal("unexpected Toggle navigator button in history header")
+	}
+	if _, ok := tt.Find("Focus diff"); ok {
+		t.Fatal("unexpected Focus diff button in history header")
+	}
+
+	rs.Refreshing.Set(true)
+	tt.Frame()
+	if _, ok := tt.Find("Refresh"); !ok {
+		t.Fatalf("expected Refresh button still mounted while refreshing")
+	}
+
+	rs.Refreshing.Set(false)
+	tt.Frame()
+	if _, ok := tt.Find("Refresh"); !ok {
+		t.Fatalf("expected Refresh button mounted after refresh completes")
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Errorf("owned signal writes: %v", ow)
+	}
+}
+
 func TestCommitChangedFilesDefaultSingleFolderAndToggleAllHeadless(t *testing.T) {
 	files := []domain.FileSummary{
 		{Path: "README.md", Kind: domain.FileStatusModified},
@@ -369,6 +437,76 @@ func TestCommitChangedFilesDefaultSingleFolderAndToggleAllHeadless(t *testing.T)
 	}
 	if tt.HasText("net") || tt.HasText("client.go") {
 		t.Fatalf("expected unselected pkg folder collapsed on new commit, texts=%q", tt.Texts())
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Errorf("owned signal writes: %v", ow)
+	}
+}
+
+func TestCommitHeaderMessageExpandToggleHeadless(t *testing.T) {
+	st := state.NewAppState(nil, nil, nil)
+	ws := &domain.Workspace{
+		ID:   "ws-1",
+		Name: "Default",
+		Repos: []domain.RepoRef{
+			{ID: "repo-1", WorkspaceID: "ws-1", Path: "/tmp/repo", Status: domain.RepoStatusActive},
+		},
+	}
+	st.ActiveWorkspace.Set(ws)
+	st.ActiveRepoID.Set("repo-1")
+
+	rs := st.RepoState("repo-1")
+	rs.CommitDetails.Set(&domain.CommitDetails{
+		SHA:         "aaaa1111bbbb2222",
+		Author:      "Alice",
+		AuthorEmail: "alice@example.com",
+		Time:        time.Now().Unix(),
+		MessageFull: "feat: subject line\n\nDetailed commit body text.",
+	})
+
+	tt := ui.NewTester(func() {
+		CommitDetailsPane(st, rs)
+	}, 960, 520)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+
+	if rs.CommitHeaderExpanded.Peek() {
+		t.Fatal("expected CommitHeaderExpanded initially false")
+	}
+	if tt.HasText("Detailed commit body text.") {
+		t.Fatalf("expected commit body hidden before expanding, texts=%q", tt.Texts())
+	}
+
+	if err := tt.Click("Expand commit message"); err != nil {
+		t.Fatalf("click Expand commit message: %v", err)
+	}
+	tt.Frame()
+	if !rs.CommitHeaderExpanded.Peek() {
+		t.Fatal("expected CommitHeaderExpanded true after clicking toggle")
+	}
+	if !tt.HasText("Detailed commit body text.") {
+		t.Fatalf("expected commit body visible after expanding, texts=%q", tt.Texts())
+	}
+	if _, ok := tt.Find("Collapse commit message"); !ok {
+		t.Fatalf("expected Collapse commit message button after expanding")
+	}
+
+	if err := tt.Click("Collapse commit message"); err != nil {
+		t.Fatalf("click Collapse commit message: %v", err)
+	}
+	tt.Frame()
+	if rs.CommitHeaderExpanded.Peek() {
+		t.Fatal("expected CommitHeaderExpanded false after collapsing")
+	}
+	if tt.HasText("Detailed commit body text.") {
+		t.Fatalf("expected commit body hidden after collapsing, texts=%q", tt.Texts())
+	}
+	if _, ok := tt.Find("Expand commit message"); !ok {
+		t.Fatalf("expected Expand commit message button after collapsing")
 	}
 
 	if u := tt.Untracked(); len(u) > 0 {

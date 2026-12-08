@@ -89,6 +89,12 @@ func TestChangesViewHeadlessRenderAndDiffToggle(t *testing.T) {
 	if !tt.HasText("Type") || !tt.HasText("Amend") || !tt.HasText("Generate") || !tt.HasText("Commit 1 file") {
 		t.Fatalf("expected unified composer controls in changes view, texts=%q", tt.Texts())
 	}
+	if _, ok := tt.Find("Toggle navigator"); ok {
+		t.Fatal("unexpected Toggle navigator button in changes toolbar")
+	}
+	if _, ok := tt.Find("Focus diff"); ok {
+		t.Fatal("unexpected Focus diff button in changes toolbar")
+	}
 
 	rs.CommitMessage.Set("feat: add unified composer")
 	tt.Frame()

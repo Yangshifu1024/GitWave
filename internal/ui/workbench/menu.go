@@ -14,6 +14,16 @@ import (
 	"github.com/Yangshifu1024/GitWave/internal/ui/state"
 )
 
+func isActiveRepoSyncing(st *state.AppState) bool {
+	if st == nil {
+		return false
+	}
+	if r := st.ActiveRepo(); r != nil {
+		return st.RepoState(r.ID).SyncRunning.Peek()
+	}
+	return false
+}
+
 // ApplyAppMenu builds and installs the native desktop application menu bar via mygo.App.SetMenu.
 func ApplyAppMenu(st *state.AppState) {
 	if st == nil {
@@ -182,12 +192,24 @@ func ApplyAppMenu(st *state.AppState) {
 				{
 					Label:    t("menu.branch.pull.label") + "…",
 					Disabled: !hasRepo,
-					Click:    func(_ *mygo.MenuItem, _ *mygo.Window) { st.Post(func() { st.OpenDialog(state.DialogPullOptions) }) },
+					Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
+						st.Post(func() {
+							if !isActiveRepoSyncing(st) {
+								st.OpenDialog(state.DialogPullOptions)
+							}
+						})
+					},
 				},
 				{
 					Label:    t("menu.branch.push.label") + "…",
 					Disabled: !hasRepo,
-					Click:    func(_ *mygo.MenuItem, _ *mygo.Window) { st.Post(func() { st.OpenDialog(state.DialogPushOptions) }) },
+					Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
+						st.Post(func() {
+							if !isActiveRepoSyncing(st) {
+								st.OpenDialog(state.DialogPushOptions)
+							}
+						})
+					},
 				},
 				mygo.Separator(),
 				{
@@ -245,13 +267,6 @@ func ApplyAppMenu(st *state.AppState) {
 						st.Post(func() { st.Layout.NavigatorVisible.Update(func(v bool) bool { return !v }) })
 					},
 				},
-				{
-					Label:    t("app.workbench.focus"),
-					Disabled: !hasRepo,
-					Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
-						st.Post(func() { st.Layout.Focused.Update(func(v bool) bool { return !v }) })
-					},
-				},
 				mygo.Separator(),
 				{
 					Label:       t("menu.view.commandPalette"),
@@ -301,9 +316,10 @@ func TitleBarMenus(st *state.AppState) {
 				m.Item(t("commits.pr.title") + "…").Disabled(!hasRepo).OnClick(func() { st.OpenDialog(state.DialogPRDescription) })
 			})
 			ui.MenuButton(st.Locale.R("menu.menus.branch"), func(m *ui.Menu) {
-				m.Item(t("menu.repository.fetch.label")).Disabled(!hasRepo).OnClick(func() { branches.Fetch(st) })
-				m.Item(t("menu.branch.pull.label") + "…").Disabled(!hasRepo).OnClick(func() { st.OpenDialog(state.DialogPullOptions) })
-				m.Item(t("menu.branch.push.label") + "…").Disabled(!hasRepo).OnClick(func() { st.OpenDialog(state.DialogPushOptions) })
+				syncing := isActiveRepoSyncing(st)
+				m.Item(t("menu.repository.fetch.label")).Disabled(!hasRepo || syncing).OnClick(func() { branches.Fetch(st) })
+				m.Item(t("menu.branch.pull.label") + "…").Disabled(!hasRepo || syncing).OnClick(func() { st.OpenDialog(state.DialogPullOptions) })
+				m.Item(t("menu.branch.push.label") + "…").Disabled(!hasRepo || syncing).OnClick(func() { st.OpenDialog(state.DialogPushOptions) })
 				m.Separator()
 				m.Item(t("menu.view.commandPalette")).OnClick(func() { st.CommandPalette.Set(true) })
 			})

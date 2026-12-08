@@ -86,9 +86,6 @@ func View(st *state.AppState) {
 				s.Align(s.Center),
 				kit.BorderBottom,
 			).Children(func() {
-				kit.ToolbarIconButton(icons.Sidebar, st.Locale.TR("app.workbench.toggleSidebar"), func() {
-					st.Layout.NavigatorVisible.Update(func(v bool) bool { return !v })
-				})
 				ui.Text(st.Locale.TR("app.workbench.history")).Style(s.FontSize(15), s.FontWeight(s.Semibold))
 				ui.Box().Style(s.Width(1), s.Height(16), s.Background(s.Palette.Border))
 
@@ -100,6 +97,7 @@ func View(st *state.AppState) {
 				}).Style(s.FontSize(13), s.FontWeight(s.Medium), s.SingleLine(true))
 
 				branches.BranchPickerPopover(st, rs)
+				branches.RefreshButton(st, rs)
 
 				ui.Show(func() bool { return rs.FixupCommitCount.Get() > 0 }, func() {
 					ui.Button(func() string {
@@ -132,15 +130,6 @@ func View(st *state.AppState) {
 						rs.HistorySearchResults.Set(nil)
 						rs.HistorySearchMatched.Set(nil)
 					}
-				})
-
-				ui.Button(func() string {
-					if st.Layout.Focused.Get() {
-						return st.Locale.R("app.workbench.restore")
-					}
-					return st.Locale.R("app.workbench.focus")
-				}).OnClick(func() {
-					st.Layout.Focused.Update(func(v bool) bool { return !v })
 				})
 			})
 		}
@@ -296,14 +285,10 @@ func View(st *state.AppState) {
 		ui.Column().Style(kit.FillAll).Children(func() {
 			topHeader()
 			ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-				ui.Show(st.Layout.Focused, func() {
-					bottomPane()
-				}, func() {
-					ui.SplitVerticalPercent(st.Layout.HistoryPct, topPane, bottomPane).
-						Reset(42).
-						Limits(ui.SplitLimits{FirstMin: 160, SecondMin: 180}).
-						Style(kit.FillAll)
-				})
+				ui.SplitVerticalPercent(st.Layout.HistoryPct, topPane, bottomPane).
+					Reset(42).
+					Limits(ui.SplitLimits{FirstMin: 160, SecondMin: 180}).
+					Style(kit.FillAll)
 			})
 		})
 	})

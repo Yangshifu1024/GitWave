@@ -14,6 +14,10 @@ import (
 	"github.com/Yangshifu1024/GitWave/internal/ui/state"
 )
 
+func syncTaskKey(repoID string) string {
+	return "sync:" + repoID
+}
+
 // Fetch runs an interactive fetch on the active repository (optionally targeting a specific remote).
 func Fetch(st *state.AppState, remote ...string) {
 	ws := st.ActiveWorkspace.Peek()
@@ -26,18 +30,25 @@ func Fetch(st *state.AppState, remote ...string) {
 		rem = strings.TrimSpace(remote[0])
 	}
 	rs := st.RepoState(repo.ID)
+	if rs.SyncRunning.Peek() {
+		return
+	}
 	rs.SyncRunning.Set(true)
+	rs.SyncOp.Set(state.SyncOpFetch)
 	rs.SyncStage.Set(st.Locale.T("status.sync.fetching"))
 	st.StatusText.Set(st.Locale.T("status.sync.fetching"))
 	st.GitBusy.Set(true)
 
-	state.RunTask(st, "sync-fetch:"+repo.ID, func(ctx context.Context) (struct{}, error) {
+	state.RunTask(st, syncTaskKey(repo.ID), func(ctx context.Context) (struct{}, error) {
 		return struct{}{}, st.Ctx.Fetch(ctx, ws.ID, repo.ID, gitcli.FetchOptions{
 			Remote:  rem,
 			Prune:   true,
 			AskPass: st.HandleAskPass,
 			Progress: func(phase string, pct int, _ string) {
 				st.Post(func() {
+					if !rs.SyncRunning.Peek() || rs.SyncOp.Peek() != state.SyncOpFetch {
+						return
+					}
 					msg := fmt.Sprintf("%s (%d%%)", phase, pct)
 					rs.SyncStage.Set(msg)
 					st.StatusText.Set(msg)
@@ -46,6 +57,7 @@ func Fetch(st *state.AppState, remote ...string) {
 		})
 	}, func(_ struct{}, err error) {
 		rs.SyncRunning.Set(false)
+		rs.SyncOp.Set(state.SyncOpNone)
 		rs.SyncStage.Set("")
 		st.GitBusy.Set(false)
 		if err != nil {
@@ -65,12 +77,16 @@ func PullWithOptions(st *state.AppState, remote, branch string, rebaseMode, auto
 		return
 	}
 	rs := st.RepoState(repo.ID)
+	if rs.SyncRunning.Peek() {
+		return
+	}
 	rs.SyncRunning.Set(true)
+	rs.SyncOp.Set(state.SyncOpPull)
 	rs.SyncStage.Set(st.Locale.T("status.sync.pulling"))
 	st.StatusText.Set(st.Locale.T("status.sync.pulling"))
 	st.GitBusy.Set(true)
 
-	state.RunTask(st, "sync-pull:"+repo.ID, func(ctx context.Context) (struct{}, error) {
+	state.RunTask(st, syncTaskKey(repo.ID), func(ctx context.Context) (struct{}, error) {
 		return struct{}{}, st.Ctx.Pull(ctx, ws.ID, repo.ID, gitcli.PullOptions{
 			Remote:    remote,
 			Branch:    branch,
@@ -79,6 +95,9 @@ func PullWithOptions(st *state.AppState, remote, branch string, rebaseMode, auto
 			AskPass:   st.HandleAskPass,
 			Progress: func(phase string, pct int, _ string) {
 				st.Post(func() {
+					if !rs.SyncRunning.Peek() || rs.SyncOp.Peek() != state.SyncOpPull {
+						return
+					}
 					msg := fmt.Sprintf("%s (%d%%)", phase, pct)
 					rs.SyncStage.Set(msg)
 					st.StatusText.Set(msg)
@@ -87,6 +106,7 @@ func PullWithOptions(st *state.AppState, remote, branch string, rebaseMode, auto
 		})
 	}, func(_ struct{}, err error) {
 		rs.SyncRunning.Set(false)
+		rs.SyncOp.Set(state.SyncOpNone)
 		rs.SyncStage.Set("")
 		st.GitBusy.Set(false)
 		if err != nil {
@@ -111,13 +131,17 @@ func PushWithOptions(st *state.AppState, remote, branch string, pushTags, forceW
 		return
 	}
 	rs := st.RepoState(repo.ID)
+	if rs.SyncRunning.Peek() {
+		return
+	}
 	rs.SyncRunning.Set(true)
+	rs.SyncOp.Set(state.SyncOpPush)
 	pushMsg := st.Locale.T("status.sync.pushing", i18n.P("remote", remote))
 	rs.SyncStage.Set(pushMsg)
 	st.StatusText.Set(pushMsg)
 	st.GitBusy.Set(true)
 
-	state.RunTask(st, "sync-push:"+repo.ID, func(ctx context.Context) (gitcli.PushOutcome, error) {
+	state.RunTask(st, syncTaskKey(repo.ID), func(ctx context.Context) (gitcli.PushOutcome, error) {
 		return st.Ctx.Push(ctx, ws.ID, repo.ID, gitcli.PushOptions{
 			Remote:         remote,
 			Branch:         branch,
@@ -127,6 +151,9 @@ func PushWithOptions(st *state.AppState, remote, branch string, pushTags, forceW
 			AskPass:        st.HandleAskPass,
 			Progress: func(phase string, pct int, _ string) {
 				st.Post(func() {
+					if !rs.SyncRunning.Peek() || rs.SyncOp.Peek() != state.SyncOpPush {
+						return
+					}
 					msg := fmt.Sprintf("%s (%d%%)", phase, pct)
 					rs.SyncStage.Set(msg)
 					st.StatusText.Set(msg)
@@ -135,6 +162,7 @@ func PushWithOptions(st *state.AppState, remote, branch string, pushTags, forceW
 		})
 	}, func(_ gitcli.PushOutcome, err error) {
 		rs.SyncRunning.Set(false)
+		rs.SyncOp.Set(state.SyncOpNone)
 		rs.SyncStage.Set("")
 		st.GitBusy.Set(false)
 		if err != nil {
@@ -217,7 +245,12 @@ func PullOptionsDialog(st *state.AppState) {
 
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 			ui.Button(st.Locale.TR("common.cancel")).OnClick(func() { st.CloseDialog() })
-			ui.PrimaryButton(st.Locale.TR("commits.sync.pull")).OnClick(func() {
+			ui.PrimaryButton(st.Locale.TR("commits.sync.pull")).Disabled(func() bool {
+				if r := st.ActiveRepoReactive(); r != nil {
+					return st.RepoState(r.ID).SyncRunning.Get()
+				}
+				return false
+			}).OnClick(func() {
 				rem := strings.TrimSpace(remote.Peek())
 				br := strings.TrimSpace(branch.Peek())
 				reb := rebaseMode.Peek()
@@ -305,7 +338,12 @@ func PushOptionsDialog(st *state.AppState) {
 
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
 			ui.Button(st.Locale.TR("common.cancel")).OnClick(func() { st.CloseDialog() })
-			ui.PrimaryButton(st.Locale.TR("commits.sync.push")).OnClick(func() {
+			ui.PrimaryButton(st.Locale.TR("commits.sync.push")).Disabled(func() bool {
+				if r := st.ActiveRepoReactive(); r != nil {
+					return st.RepoState(r.ID).SyncRunning.Get()
+				}
+				return false
+			}).OnClick(func() {
 				rem := strings.TrimSpace(remote.Peek())
 				br := strings.TrimSpace(branch.Peek())
 				tags := pushTags.Peek()
@@ -327,12 +365,16 @@ func PushOptionsDialog(st *state.AppState) {
 func CancelSync(st *state.AppState) {
 	ws := st.ActiveWorkspace.Peek()
 	repo := st.ActiveRepo()
-	if st.Ctx == nil || ws == nil || repo == nil {
+	if st == nil || ws == nil || repo == nil {
 		return
 	}
-	st.Ctx.CancelSync(ws.ID, repo.ID)
+	st.CancelTask(syncTaskKey(repo.ID))
+	if st.Ctx != nil {
+		st.Ctx.CancelSync(ws.ID, repo.ID)
+	}
 	rs := st.RepoState(repo.ID)
 	rs.SyncRunning.Set(false)
+	rs.SyncOp.Set(state.SyncOpNone)
 	rs.SyncStage.Set(st.Locale.T("status.sync.cancelled"))
 	st.StatusText.Set(st.Locale.T("status.sync.cancelled"))
 	st.GitBusy.Set(false)

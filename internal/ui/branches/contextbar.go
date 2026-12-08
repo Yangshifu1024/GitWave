@@ -13,9 +13,38 @@ import (
 	"github.com/Yangshifu1024/GitWave/internal/ui/state"
 )
 
+// RefreshButton renders the manual repository refresh icon button with a loading spinner
+// while RefreshActiveRepo is running.
+func RefreshButton(st *state.AppState, rs *state.RepoUIState) ui.Element {
+	return ui.Button("").
+		Label(st.Locale.TR("common.refresh")).
+		Tooltip(st.Locale.TR("common.refresh")).
+		Disabled(rs.Refreshing).
+		Style(
+			s.Height(26),
+			s.Width(28),
+			s.Padding(0),
+			s.Justify(s.Center),
+			s.Align(s.Center),
+			s.Background(s.Transparent),
+			s.BorderWidth(0),
+			s.Hover(s.Background(s.Palette.SurfaceHover)),
+		).
+		OnClick(func() {
+			st.RefreshActiveRepo()
+		}).
+		Children(func() {
+			ui.Show(rs.Refreshing, func() {
+				ui.Spinner().Style(s.FontSize(11))
+			}, func() {
+				icons.Render(icons.Refresh, 14)
+			})
+		})
+}
+
 // ActivityStrip renders the right-aligned header activity group:
 // hidden-sidebar view switch buttons, active sync spinner + stage + Cancel button,
-// and auto-refresh status/manual refresh button.
+// and auto-refresh status badge.
 func ActivityStrip(st *state.AppState, rs *state.RepoUIState) {
 	ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 		// When Navigator is hidden, surface quick History / Changes toggle buttons.
@@ -64,18 +93,16 @@ func ActivityStrip(st *state.AppState, rs *state.RepoUIState) {
 				}
 				return st.Locale.R("status.autoRefreshBadgeMin", i18n.P("n", mins))
 			}).Tooltip(st.Locale.TR("status.autoRefreshTooltip")).OnClick(func() {
-				st.RefreshActiveRepo()
+				if !rs.Refreshing.Peek() {
+					st.RefreshActiveRepo()
+				}
 			})
-		})
-
-		kit.ToolbarIconButton(icons.Refresh, st.Locale.TR("common.refresh"), func() {
-			st.RefreshActiveRepo()
 		})
 	})
 }
 
-// RepositoryContextBar renders the legacy 52-DIP repository context strip with repo name,
-// searchable BranchPickerPopover, and ActivityStrip.
+// RepositoryContextBar renders the 46-DIP repository context strip with repo name,
+// searchable BranchPickerPopover, RefreshButton, and ActivityStrip.
 func RepositoryContextBar(st *state.AppState, rs *state.RepoUIState) {
 	ui.Row().Style(
 		s.Height(46),
@@ -97,6 +124,7 @@ func RepositoryContextBar(st *state.AppState, rs *state.RepoUIState) {
 		}).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.SingleLine(true))
 
 		BranchPickerPopover(st, rs)
+		RefreshButton(st, rs)
 		ui.Spacer()
 		ActivityStrip(st, rs)
 		if st.Ctx != nil {

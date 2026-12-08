@@ -144,14 +144,40 @@ func renderFullWidthCommitHeader(st *state.AppState, rs *state.RepoUIState, det 
 	).Children(func() {
 		ui.Row().Style(s.Gap(10), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 			if hasBody {
-				kit.ToolbarIconButton(icons.ChevronDown, func() string {
+				toggleLabel := func() string {
 					if rs.CommitHeaderExpanded.Get() {
 						return st.Locale.R("commits.header.collapseMessage")
 					}
 					return st.Locale.R("commits.header.expandMessage")
-				}, func() {
-					rs.CommitHeaderExpanded.Update(func(v bool) bool { return !v })
-				})
+				}
+				ui.Button("").
+					Label(toggleLabel).
+					Tooltip(toggleLabel).
+					Style(
+						s.Height(26),
+						s.Width(28),
+						s.Padding(0),
+						s.Justify(s.Center),
+						s.Align(s.Center),
+						s.Background(s.Transparent),
+						s.BorderWidth(0),
+						s.Hover(s.Background(s.Palette.SurfaceHover)),
+					).
+					OnClick(func() {
+						rs.CommitHeaderExpanded.Update(func(v bool) bool { return !v })
+					}).
+					Children(func() {
+						ui.Icon(icons.ChevronRight).Style(
+							s.Width(14),
+							s.Height(14),
+							s.Dynamic(func() s.Attr {
+								if rs.CommitHeaderExpanded.Get() {
+									return s.Rotate(90)
+								}
+								return s.Rotate(0)
+							}),
+						)
+					})
 			}
 			ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
 				ui.Text(subject).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.SingleLine(true))

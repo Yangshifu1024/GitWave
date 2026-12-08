@@ -189,9 +189,10 @@ func (s *AppState) RefreshDirtyRepos() {
 func (s *AppState) RefreshActiveRepo() {
 	ws := s.ActiveWorkspace.Peek()
 	repo := s.ActiveRepo()
-	if s.Ctx == nil || ws == nil || repo == nil || repo.Status != domain.RepoStatusActive {
+	if s.Ctx == nil || ws == nil || ws.ID == "" || repo == nil || repo.ID == "" || repo.Status != domain.RepoStatusActive {
 		return
 	}
+	s.RepoState(repo.ID).beginRefresh()
 	s.RefreshWorkingCopy(ws.ID, repo.ID)
 	s.LoadSidebarResources(ws.ID, repo.ID)
 	s.LoadHistoryInitial(ws.ID, repo.ID)
@@ -210,6 +211,7 @@ func (s *AppState) RefreshWorkingCopy(workspaceID, repoID string) {
 		op        app.RepoOpState
 		conflicts []gitcli.ConflictFile
 	}
+	rs.setRefreshPart("wc", true)
 	RunTask(s, "wc:"+repoID, func(ctx context.Context) (wcResult, error) {
 		wc, err := s.Ctx.GetWorkingCopy(ctx, workspaceID, repoID)
 		if err != nil {
@@ -223,6 +225,7 @@ func (s *AppState) RefreshWorkingCopy(workspaceID, repoID string) {
 		}
 		return wcResult{wc: wc, counts: counts, op: op, conflicts: conflicts}, nil
 	}, func(res wcResult, err error) {
+		rs.setRefreshPart("wc", false)
 		if err != nil {
 			s.ShowError(err)
 			return
@@ -293,7 +296,7 @@ func (s *AppState) LoadWorkdirFileDiff(workspaceID, repoID, filePath string, sta
 
 // LoadSidebarResources fetches branches, tags, stashes, remotes, worktrees, and submodules.
 func (s *AppState) LoadSidebarResources(workspaceID, repoID string) {
-	if s.Ctx == nil {
+	if s.Ctx == nil || workspaceID == "" || repoID == "" {
 		return
 	}
 	rs := s.RepoState(repoID)
@@ -305,6 +308,7 @@ func (s *AppState) LoadSidebarResources(workspaceID, repoID string) {
 		worktrees  []domain.WorktreeInfo
 		submodules []gitcli.SubmoduleInfo
 	}
+	rs.setRefreshPart("res", true)
 	RunTask(s, "res:"+repoID, func(ctx context.Context) (resBundle, error) {
 		var out resBundle
 		var err error
@@ -319,6 +323,7 @@ func (s *AppState) LoadSidebarResources(workspaceID, repoID string) {
 		out.submodules, _ = s.Ctx.ListSubmodules(ctx, workspaceID, repoID)
 		return out, nil
 	}, func(res resBundle, err error) {
+		rs.setRefreshPart("res", false)
 		if err != nil {
 			return
 		}
@@ -345,17 +350,19 @@ func (s *AppState) LoadSidebarResources(workspaceID, repoID string) {
 
 // LoadHistoryInitial loads the first commit page for the main repository graph (never replaced by search).
 func (s *AppState) LoadHistoryInitial(workspaceID, repoID string) {
-	if s.Ctx == nil {
+	if s.Ctx == nil || workspaceID == "" || repoID == "" {
 		return
 	}
 	rs := s.RepoState(repoID)
 	s.startGeneration("history-more:"+repoID, nil)
 	rs.HistoryLoadingMore.Set(false)
+	rs.setRefreshPart("history", true)
 	RunTask(s, "history:"+repoID, func(ctx context.Context) (domain.CommitPage, error) {
 		return s.Ctx.GetCommitPage(ctx, workspaceID, repoID, gitcli.HistoryPageOptions{
 			Limit: 250,
 		})
 	}, func(page domain.CommitPage, err error) {
+		rs.setRefreshPart("history", false)
 		if err != nil {
 			s.ShowError(err)
 			return

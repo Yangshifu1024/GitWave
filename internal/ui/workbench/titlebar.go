@@ -127,9 +127,22 @@ func TitleBar(st *state.AppState) {
 
 		// Right: Stash + Fetch + Pull (behind badge) + Push (ahead badge)
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-			repoMissing := func() bool {
+			syncDisabled := func() bool {
 				r := st.ActiveRepoReactive()
-				return r == nil || r.Status != domain.RepoStatusActive
+				if r == nil || r.Status != domain.RepoStatusActive {
+					return true
+				}
+				return st.RepoState(r.ID).SyncRunning.Get()
+			}
+			isSyncOp := func(op state.SyncOp) func() bool {
+				return func() bool {
+					r := st.ActiveRepoReactive()
+					if r == nil || r.Status != domain.RepoStatusActive {
+						return false
+					}
+					rs := st.RepoState(r.ID)
+					return rs.SyncRunning.Get() && rs.SyncOp.Get() == op
+				}
 			}
 
 			// Stash create quick button
@@ -148,46 +161,52 @@ func TitleBar(st *state.AppState) {
 				})
 			})
 
-			// Fetch button
-			ui.Button("").Style(s.Height(26), s.Padding(0, 8), s.Align(s.Center)).Tooltip(st.Locale.TR("status.sync.fetchTooltip")).Disabled(repoMissing).OnClick(func() {
+			// Fetch / Pull / Push buttons
+			renderSyncButton(st, compactControls, syncDisabled, isSyncOp, state.SyncOpFetch, icons.Fetch, "status.sync.fetch", "status.sync.fetchTooltip", nil, func() {
 				branches.Fetch(st)
-			}).Children(func() {
-				icons.Render(icons.Fetch, 14)
-				ui.Show(func() bool { return !compactControls() }, func() {
-					ui.Text(st.Locale.TR("status.sync.fetch")).Style(s.FontSize(12), s.SingleLine(true))
-				})
 			})
-
-			// Pull button (+ behind count badge) -> PullOptionsDialog
-			ui.Button("").Style(s.Height(26), s.Padding(0, 8), s.Align(s.Center)).Tooltip(st.Locale.TR("status.sync.pullTooltip")).Disabled(repoMissing).OnClick(func() {
+			renderSyncButton(st, compactControls, syncDisabled, isSyncOp, state.SyncOpPull, icons.ArrowDown, "status.sync.pull", "status.sync.pullTooltip", func() uint32 {
+				return activeAheadBehind(st, false)
+			}, func() {
 				st.OpenDialog(state.DialogPullOptions)
-			}).Children(func() {
-				icons.Render(icons.ArrowDown, 14)
-				ui.Show(func() bool { return !compactControls() }, func() {
-					ui.Text(st.Locale.TR("status.sync.pull")).Style(s.FontSize(12), s.SingleLine(true))
-				})
-				ui.Show(func() bool {
-					return activeAheadBehind(st, false) > 0
-				}, func() {
-					ui.Badge(func() string { return fmt.Sprintf("%d", activeAheadBehind(st, false)) })
-				})
 			})
-
-			// Push button (+ ahead count badge) -> PushOptionsDialog
-			ui.Button("").Style(s.Height(26), s.Padding(0, 8), s.Align(s.Center)).Tooltip(st.Locale.TR("status.sync.pushTooltip")).Disabled(repoMissing).OnClick(func() {
+			renderSyncButton(st, compactControls, syncDisabled, isSyncOp, state.SyncOpPush, icons.ArrowUp, "status.sync.push", "status.sync.pushTooltip", func() uint32 {
+				return activeAheadBehind(st, true)
+			}, func() {
 				st.OpenDialog(state.DialogPushOptions)
-			}).Children(func() {
-				icons.Render(icons.ArrowUp, 14)
-				ui.Show(func() bool { return !compactControls() }, func() {
-					ui.Text(st.Locale.TR("status.sync.push")).Style(s.FontSize(12), s.SingleLine(true))
-				})
-				ui.Show(func() bool {
-					return activeAheadBehind(st, true) > 0
-				}, func() {
-					ui.Badge(func() string { return fmt.Sprintf("%d", activeAheadBehind(st, true)) })
-				})
 			})
 		})
+	})
+}
+
+func renderSyncButton(
+	st *state.AppState,
+	compactControls func() bool,
+	disabled func() bool,
+	isSyncOp func(state.SyncOp) func() bool,
+	op state.SyncOp,
+	icon *ui.SVG,
+	labelKey string,
+	tooltipKey string,
+	badgeCount func() uint32,
+	onClick func(),
+) {
+	ui.Button("").Style(s.Height(26), s.Padding(0, 8), s.Align(s.Center)).Tooltip(st.Locale.TR(tooltipKey)).Disabled(disabled).OnClick(onClick).Children(func() {
+		ui.Box().Style(s.Width(14), s.Height(14), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+			ui.Show(isSyncOp(op), func() {
+				ui.Spinner().Style(s.FontSize(11))
+			}, func() {
+				icons.Render(icon, 14)
+			})
+		})
+		ui.Show(func() bool { return !compactControls() }, func() {
+			ui.Text(st.Locale.TR(labelKey)).Style(s.FontSize(12), s.SingleLine(true))
+		})
+		if badgeCount != nil {
+			ui.Show(func() bool { return badgeCount() > 0 }, func() {
+				ui.Badge(func() string { return fmt.Sprintf("%d", badgeCount()) })
+			})
+		}
 	})
 }
 

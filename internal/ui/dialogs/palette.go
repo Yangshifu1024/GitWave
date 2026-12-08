@@ -107,7 +107,6 @@ func CommandPalette(st *state.AppState) {
 			command.Item{ID: "tab.history", Title: r("app.workbench.history"), Detail: catView, Keywords: "history commits graph", Disabled: !hasRepo},
 			command.Item{ID: "tab.changes", Title: r("app.workbench.changes"), Detail: catView, Keywords: "changes diff working copy", Disabled: !hasRepo},
 			command.Item{ID: "view.navigator", Title: r("app.workbench.toggleSidebar"), Detail: catView, Keywords: "sidebar navigator"},
-			command.Item{ID: "view.focus", Title: r("app.workbench.focus"), Detail: catView, Keywords: "focus diff"},
 			command.Item{ID: "git.stage_all", Title: r("changes.action.stageAll"), Detail: "Git", Keywords: "stage add all", Disabled: !hasRepo},
 			command.Item{ID: "git.fetch", Title: r("palette.action.fetch_remotes"), Detail: catSync, Keywords: "fetch sync remote", Disabled: !hasRepo},
 			command.Item{ID: "git.pull", Title: r("menu.branch.pull.label") + "…", Detail: catSync, Keywords: "pull sync remote", Disabled: !hasRepo},
@@ -188,8 +187,6 @@ func CommandPalette(st *state.AppState) {
 			}
 		case "view.navigator":
 			st.Layout.NavigatorVisible.Update(func(v bool) bool { return !v })
-		case "view.focus":
-			st.Layout.Focused.Update(func(v bool) bool { return !v })
 		case "git.stage_all":
 			ws := st.ActiveWorkspace.Peek()
 			repo := st.ActiveRepo()
@@ -206,9 +203,13 @@ func CommandPalette(st *state.AppState) {
 		case "git.fetch":
 			branches.Fetch(st)
 		case "git.pull":
-			st.OpenDialog(state.DialogPullOptions)
+			if r := st.ActiveRepo(); r == nil || !st.RepoState(r.ID).SyncRunning.Peek() {
+				st.OpenDialog(state.DialogPullOptions)
+			}
 		case "git.push":
-			st.OpenDialog(state.DialogPushOptions)
+			if r := st.ActiveRepo(); r == nil || !st.RepoState(r.ID).SyncRunning.Peek() {
+				st.OpenDialog(state.DialogPushOptions)
+			}
 		case "dlg.stash_create":
 			st.OpenDialog(state.DialogStashCreate)
 		case "dlg.stashes":

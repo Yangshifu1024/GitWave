@@ -10,7 +10,6 @@ import (
 	"github.com/Yangshifu1024/GitWave/internal/app"
 	"github.com/Yangshifu1024/GitWave/internal/ui/branches"
 	"github.com/Yangshifu1024/GitWave/internal/ui/i18n"
-	"github.com/Yangshifu1024/GitWave/internal/ui/icons"
 	"github.com/Yangshifu1024/GitWave/internal/ui/kit"
 	"github.com/Yangshifu1024/GitWave/internal/ui/state"
 )
@@ -60,16 +59,12 @@ func View(st *state.AppState, renderBlame func(rs *state.RepoUIState)) {
 			}
 
 			ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-				ui.Show(st.Layout.Focused, func() {
-					rightPane()
-				}, func() {
-					ui.SplitVerticalPercent(st.Layout.ChangesEditorPct, topSplit, func() {
-						Composer(st, rs)
-					}).Reset(81).Limits(ui.SplitLimits{
-						FirstMin:  160,
-						SecondMin: 116,
-					}).Style(kit.FillAll)
-				})
+				ui.SplitVerticalPercent(st.Layout.ChangesEditorPct, topSplit, func() {
+					Composer(st, rs)
+				}).Reset(81).Limits(ui.SplitLimits{
+					FirstMin:  160,
+					SecondMin: 116,
+				}).Style(kit.FillAll)
 			})
 		})
 	})
@@ -84,9 +79,6 @@ func renderChangesToolbar(st *state.AppState, rs *state.RepoUIState) {
 		s.Align(s.Center),
 		kit.BorderBottom,
 	).Children(func() {
-		kit.ToolbarIconButton(icons.Sidebar, st.Locale.TR("app.workbench.toggleSidebar"), func() {
-			st.Layout.NavigatorVisible.Update(func(v bool) bool { return !v })
-		})
 		ui.Text(st.Locale.TR("app.workbench.changes")).Style(s.FontSize(14), s.FontWeight(s.Semibold))
 		ui.Badge(func() string { return fmt.Sprintf("%d", rs.ChangeCount()) })
 
@@ -197,15 +189,6 @@ func renderChangesToolbar(st *state.AppState, rs *state.RepoUIState) {
 					})
 				}
 			})
-		})
-
-		ui.Button(func() string {
-			if st.Layout.Focused.Get() {
-				return st.Locale.R("app.workbench.restore")
-			}
-			return st.Locale.R("app.workbench.focus")
-		}).OnClick(func() {
-			st.Layout.Focused.Update(func(v bool) bool { return !v })
 		})
 	})
 }

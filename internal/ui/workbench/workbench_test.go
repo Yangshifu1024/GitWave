@@ -110,15 +110,6 @@ func TestWorkbenchEndToEndHeadless(t *testing.T) {
 		t.Fatal("expected History tab active after switching back")
 	}
 
-	// Focus mode keeps left Navigator independently visible
-	st.Layout.Focused.Set(true)
-	tt.Frame()
-	if !st.Layout.NavigatorVisible.Peek() {
-		t.Fatal("Focus mode should not force-hide Navigator")
-	}
-	st.Layout.Focused.Set(false)
-	tt.Frame()
-
 	// Toggle command palette via Ctrl/Cmd+K shortcut
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Frame()

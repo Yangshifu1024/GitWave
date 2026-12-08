@@ -1,10 +1,14 @@
 package branches
 
 import (
+	"context"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/Yangshifu1024/GitWave/internal/app"
 	"github.com/Yangshifu1024/GitWave/internal/domain"
 	"github.com/Yangshifu1024/GitWave/internal/gitcli"
 	"github.com/Yangshifu1024/GitWave/internal/ui/i18n"
@@ -236,5 +240,123 @@ func TestDisclosureHeaderEdgeClicksAndTrailingIsolationHeadless(t *testing.T) {
 	}
 	if ow := tt.OwnedWrites(); len(ow) > 0 {
 		t.Errorf("owned signal writes: %v", ow)
+	}
+}
+
+func TestRepositoryContextBarRefreshPlacementAndLoadingHeadless(t *testing.T) {
+	st := state.NewAppState(nil, i18n.NewCatalog("en"), theme.NewStore(theme.StyleDefault, theme.ModeSystem, "", "", 13, 12))
+	st.ActiveWorkspace.Set(&domain.Workspace{
+		ID:   "ws-1",
+		Name: "Default",
+		Repos: []domain.RepoRef{
+			{ID: "repo-1", WorkspaceID: "ws-1", Path: "/tmp/repo", Status: domain.RepoStatusActive},
+		},
+	})
+	st.ActiveRepoID.Set("repo-1")
+
+	rs := st.RepoState("repo-1")
+	rs.Branches.Set([]domain.BranchInfo{
+		{Name: "main", Kind: domain.BranchKindLocal, IsCurrent: true, LastCommitSHA: "aaaa1111"},
+	})
+
+	tt := ui.NewTester(func() {
+		RepositoryContextBar(st, rs)
+	}, 960, 80)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+
+	branchRect, ok := tt.Find("main")
+	if !ok {
+		t.Fatalf("expected branch picker 'main' rect, texts=%q", tt.Texts())
+	}
+	refreshRect, ok := tt.Find("Refresh")
+	if !ok {
+		t.Fatalf("expected Refresh button rect, texts=%q", tt.Texts())
+	}
+	if branchRect.X+branchRect.W > refreshRect.X {
+		t.Fatalf("expected Refresh right of branch picker: branch=%+v refresh=%+v", branchRect, refreshRect)
+	}
+
+	rs.Refreshing.Set(true)
+	tt.Frame()
+	if _, ok := tt.Find("Refresh"); !ok {
+		t.Fatal("expected Refresh button mounted while refreshing")
+	}
+	if err := tt.Click("Refresh"); err != nil {
+		t.Fatalf("click disabled Refresh: %v", err)
+	}
+	tt.Frame()
+
+	rs.Refreshing.Set(false)
+	tt.Frame()
+	if _, ok := tt.Find("Refresh"); !ok {
+		t.Fatal("expected Refresh button mounted after refresh completes")
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Errorf("owned signal writes: %v", ow)
+	}
+}
+
+func TestSyncMutualExclusionAndCancelSyncState(t *testing.T) {
+	appCtx, err := app.NewAppContext(app.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = appCtx.Close() })
+	st := state.NewAppState(appCtx, i18n.NewCatalog("en"), theme.NewStore(theme.StyleDefault, theme.ModeSystem, "", "", 13, 12))
+	st.SetPostFunc(func(fn func()) { fn() })
+	st.ActiveWorkspace.Set(&domain.Workspace{
+		ID:   "ws-1",
+		Name: "Default",
+		Repos: []domain.RepoRef{
+			{ID: "repo-1", WorkspaceID: "ws-1", Path: "/tmp/repo", Status: domain.RepoStatusActive},
+		},
+	})
+	st.ActiveRepoID.Set("repo-1")
+	rs := st.RepoState("repo-1")
+
+	// Start an in-flight shared sync task and verify CancelSync cancels it and clears SyncOp.
+	started := make(chan struct{})
+	canceled := make(chan struct{})
+	var lateApplied atomic.Bool
+	rs.SyncRunning.Set(true)
+	rs.SyncOp.Set(state.SyncOpFetch)
+	state.RunTask(st, syncTaskKey("repo-1"), func(ctx context.Context) (struct{}, error) {
+		close(started)
+		<-ctx.Done()
+		close(canceled)
+		return struct{}{}, ctx.Err()
+	}, func(_ struct{}, _ error) {
+		lateApplied.Store(true)
+	})
+
+	<-started
+	// While SyncRunning is true, concurrent Fetch/PullWithOptions/PushWithOptions calls are ignored.
+	Fetch(st)
+	PullWithOptions(st, "origin", "main", false, false)
+	PushWithOptions(st, "origin", "main", false, false)
+	if rs.SyncOp.Peek() != state.SyncOpFetch || !rs.SyncRunning.Peek() {
+		t.Fatalf("expected active fetch preserved under mutual exclusion, got running=%v op=%q", rs.SyncRunning.Peek(), rs.SyncOp.Peek())
+	}
+
+	CancelSync(st)
+	if rs.SyncRunning.Peek() {
+		t.Fatal("expected SyncRunning false after CancelSync")
+	}
+	if rs.SyncOp.Peek() != state.SyncOpNone {
+		t.Fatalf("SyncOp = %q, want %q after CancelSync", rs.SyncOp.Peek(), state.SyncOpNone)
+	}
+	select {
+	case <-canceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected CancelSync to cancel shared sync task")
+	}
+	time.Sleep(40 * time.Millisecond)
+	if lateApplied.Load() {
+		t.Fatal("expected canceled sync completion callback to be discarded")
 	}
 }

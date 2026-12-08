@@ -66,8 +66,6 @@
       "resizeFiles": "Resize file list",
       "resizeHistory": "Resize history and details",
       "toggleSidebar": "Toggle navigator",
-      "focus": "Focus diff",
-      "restore": "Restore layout",
       "search": "Search commits",
       "clearSearch": "Clear search",
       "conflicts": "Conflicts: {{count}}",

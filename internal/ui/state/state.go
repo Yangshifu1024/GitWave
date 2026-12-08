@@ -37,6 +37,16 @@ const (
 	DetailBlame     DetailMode = "blame"
 )
 
+// SyncOp identifies which remote sync action is currently running for a repository.
+type SyncOp string
+
+const (
+	SyncOpNone  SyncOp = ""
+	SyncOpFetch SyncOp = "fetch"
+	SyncOpPull  SyncOp = "pull"
+	SyncOpPush  SyncOp = "push"
+)
+
 // DialogKind identifies the active modal overlay (empty string means none open).
 type DialogKind string
 
@@ -82,7 +92,6 @@ type LayoutState struct {
 	HistoryPct       *ui.Signal[float32]
 	HistoryFilesPct  *ui.Signal[float32]
 	NavigatorVisible *ui.Signal[bool]
-	Focused          *ui.Signal[bool]
 
 	saveMu    sync.Mutex
 	saveTimer func()
@@ -98,7 +107,6 @@ func NewLayoutState() *LayoutState {
 		HistoryPct:       ui.NewSignal(def.Get(domain.DividerHistory) * 100),
 		HistoryFilesPct:  ui.NewSignal(def.Get(domain.DividerHistoryFiles) * 100),
 		NavigatorVisible: ui.NewSignal(true),
-		Focused:          ui.NewSignal(false),
 	}
 }
 
@@ -197,8 +205,16 @@ type RepoUIState struct {
 	BlamePath  *ui.Signal[string]
 	BlameLines *ui.Signal[[]domain.BlameLine]
 
+	Refreshing  *ui.Signal[bool]
 	SyncRunning *ui.Signal[bool]
+	SyncOp      *ui.Signal[SyncOp]
 	SyncStage   *ui.Signal[string]
+
+	refreshMu     sync.Mutex
+	refreshActive bool
+	wcLoading     bool
+	resLoading    bool
+	histLoading   bool
 }
 
 // NewRepoUIState allocates an isolated signal set for repoID.
@@ -311,8 +327,40 @@ func NewRepoUIState(repoID string) *RepoUIState {
 		ConflictSide:          ui.NewSignal[*gitcli.ConflictSides](nil),
 		BlamePath:             ui.NewSignal(""),
 		BlameLines:            ui.NewSignalFunc([]domain.BlameLine(nil), nil),
+		Refreshing:            ui.NewSignal(false),
 		SyncRunning:           ui.NewSignal(false),
+		SyncOp:                ui.NewSignal(SyncOpNone),
 		SyncStage:             ui.NewSignal(""),
+	}
+}
+
+func (r *RepoUIState) beginRefresh() {
+	r.refreshMu.Lock()
+	r.refreshActive = true
+	r.wcLoading = true
+	r.resLoading = true
+	r.histLoading = true
+	r.refreshMu.Unlock()
+	r.Refreshing.Set(true)
+}
+
+func (r *RepoUIState) setRefreshPart(part string, loading bool) {
+	r.refreshMu.Lock()
+	switch part {
+	case "wc":
+		r.wcLoading = loading
+	case "res":
+		r.resLoading = loading
+	case "history":
+		r.histLoading = loading
+	}
+	done := r.refreshActive && !r.wcLoading && !r.resLoading && !r.histLoading
+	if done {
+		r.refreshActive = false
+	}
+	r.refreshMu.Unlock()
+	if done {
+		r.Refreshing.Set(false)
 	}
 }
 
@@ -678,6 +726,12 @@ func (s *AppState) clearCancel(key string, gen uint64) {
 		delete(s.cancels, key)
 	}
 	s.genMu.Unlock()
+}
+
+// CancelTask cancels any in-flight RunTask sharing key and advances its generation
+// so any late completion callback is discarded.
+func (s *AppState) CancelTask(key string) {
+	s.startGeneration(key, nil)
 }
 
 // RunTask executes work asynchronously in a background goroutine, cancelling any in-flight
