@@ -124,7 +124,7 @@ jobs:
                 --issuer "$APPLE_API_ISSUER" \
                 --keychain "$keychain"
               rm -f "$p8"
-              jq '.macos.notarize.keychainProfile = "gitwave-notarize"' mygo.json > mygo.json.tmp
+              jq --arg kc "$keychain" '.macos.notarize = {keychainProfile: "gitwave-notarize", keychain: $kc}' mygo.json > mygo.json.tmp
               mv mygo.json.tmp mygo.json
               echo "skip_notarize=false" >> "$GITHUB_OUTPUT"
             else
