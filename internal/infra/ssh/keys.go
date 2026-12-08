@@ -325,9 +325,15 @@ func validateSSHTargetToken(val, field string) error {
 }
 
 func expandHome(p string) string {
-	if p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
+	if p == "~" {
 		if home, err := os.UserHomeDir(); err == nil && home != "" {
-			return filepath.Join(home, p[1:])
+			return home
+		}
+		return p
+	}
+	if strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			return filepath.Join(home, p[2:])
 		}
 	}
 	return p
