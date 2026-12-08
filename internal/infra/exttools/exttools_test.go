@@ -7,7 +7,34 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 )
+
+type fakeFileInfo struct {
+	name string
+	mode os.FileMode
+}
+
+func (f fakeFileInfo) Name() string       { return f.name }
+func (f fakeFileInfo) Size() int64        { return 0 }
+func (f fakeFileInfo) Mode() os.FileMode  { return f.mode }
+func (f fakeFileInfo) ModTime() time.Time { return time.Time{} }
+func (f fakeFileInfo) IsDir() bool        { return f.mode.IsDir() }
+func (f fakeFileInfo) Sys() any           { return nil }
+
+func mockStat(entries map[string]os.FileMode) func(string) (os.FileInfo, error) {
+	normalized := make(map[string]os.FileMode, len(entries))
+	for p, mode := range entries {
+		normalized[filepath.Clean(p)] = mode
+	}
+	return func(path string) (os.FileInfo, error) {
+		mode, ok := normalized[filepath.Clean(path)]
+		if !ok {
+			return nil, os.ErrNotExist
+		}
+		return fakeFileInfo{name: filepath.Base(path), mode: mode}, nil
+	}
+}
 
 func TestCatalogMetadataComplete(t *testing.T) {
 	if len(editorCandidates) != 8 {
@@ -77,24 +104,7 @@ func TestDetectMacOSFiltersUninstalledAndCrossPlatformTools(t *testing.T) {
 	tmp := t.TempDir()
 	homeApps := filepath.Join(tmp, "Applications")
 	toolboxApps := filepath.Join(homeApps, "JetBrains Toolbox")
-	if err := os.MkdirAll(filepath.Join(homeApps, "Zed.app"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(toolboxApps, "GoLand.app"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// Create kitty.app WITH executable Contents/MacOS/kitty and WezTerm.app WITHOUT executable binary.
 	kittyBin := filepath.Join(homeApps, "kitty.app", "Contents", "MacOS", "kitty")
-	if err := os.MkdirAll(filepath.Dir(kittyBin), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(kittyBin, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	wezDir := filepath.Join(homeApps, "WezTerm.app", "Contents", "MacOS")
-	if err := os.MkdirAll(wezDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
 
 	env := toolEnv{
 		goos: "darwin",
@@ -105,13 +115,14 @@ func TestDetectMacOSFiltersUninstalledAndCrossPlatformTools(t *testing.T) {
 			}
 			return "", errors.New("not found")
 		},
-		stat: func(path string) (os.FileInfo, error) {
-			// Ignore host /Applications during isolated test; only inspect tmp tree.
-			if len(path) < len(tmp) || path[:len(tmp)] != tmp {
-				return nil, os.ErrNotExist
-			}
-			return os.Stat(path)
-		},
+		stat: mockStat(map[string]os.FileMode{
+			filepath.Join(homeApps, "Zed.app"):                          os.ModeDir | 0o755,
+			filepath.Join(toolboxApps, "GoLand.app"):                    os.ModeDir | 0o755,
+			filepath.Join(homeApps, "kitty.app"):                        os.ModeDir | 0o755,
+			kittyBin:                                                    0o755,
+			filepath.Join(homeApps, "WezTerm.app"):                      os.ModeDir | 0o755,
+			filepath.Join(homeApps, "WezTerm.app", "Contents", "MacOS"): os.ModeDir | 0o755,
+		}),
 		getenv:      func(string) string { return "" },
 		userHomeDir: func() (string, error) { return tmp, nil },
 	}
@@ -201,15 +212,6 @@ func TestDetectLinuxFlatpakAndExecutablePermissions(t *testing.T) {
 	xdgData := filepath.Join(tmp, "xdg")
 	flatpakBin := filepath.Join(xdgData, "flatpak", "exports", "bin", "org.kde.konsole")
 	nonExecFlatpak := filepath.Join(xdgData, "flatpak", "exports", "bin", "org.gnome.Terminal")
-	if err := os.MkdirAll(filepath.Dir(flatpakBin), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(flatpakBin, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(nonExecFlatpak, []byte("not-exec"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 
 	env := toolEnv{
 		goos: "linux",
@@ -219,12 +221,10 @@ func TestDetectLinuxFlatpakAndExecutablePermissions(t *testing.T) {
 			}
 			return "", errors.New("not found")
 		},
-		stat: func(path string) (os.FileInfo, error) {
-			if len(path) < len(tmp) || path[:len(tmp)] != tmp {
-				return nil, os.ErrNotExist
-			}
-			return os.Stat(path)
-		},
+		stat: mockStat(map[string]os.FileMode{
+			flatpakBin:     0o755,
+			nonExecFlatpak: 0o644,
+		}),
 		getenv: func(k string) string {
 			if k == "XDG_DATA_HOME" {
 				return xdgData
