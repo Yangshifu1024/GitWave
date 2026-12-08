@@ -7,7 +7,7 @@
   "publisher": "Yangzhenbiao",
   "license": "MIT",
   "icon": "assets/icons/app-icon-macos.png",
-  "main": "./cmd/gitwave",
+  "main": ".",
   "out": "build",
   "updates": {
     "publicKey": "YIAErPzv4TLahYlPI4KSyWCqm2zQjAbl0XoYzaLsvQ0=",

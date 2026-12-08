@@ -36,7 +36,7 @@ jobs:
           python-version: "3.12"
       - name: Check Go formatting
         shell: bash
-        run: test -z "$(gofmt -s -l cmd/ internal/ assets/)"
+        run: test -z "$(gofmt -s -l main.go internal/ assets/)"
       - name: Check version single source of truth
         shell: bash
         run: |
@@ -62,7 +62,7 @@ jobs:
           CGO_ENABLED: "1"
         run: go test -mod=readonly -race -count=1 ./internal/domain/... ./internal/storage/... ./internal/oscommands/... ./internal/gitcli/... ./internal/infra/... ./internal/app/... ./internal/ui/i18n/... ./internal/ui/theme/... ./internal/ui/state/...
       - name: Build desktop binary
-        run: go build -mod=readonly -o build/gitwave ./cmd/gitwave
+        run: go build -mod=readonly -o build/gitwave .
 
   lint:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
