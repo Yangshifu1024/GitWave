@@ -6,6 +6,7 @@ import (
 
 	"github.com/Yangshifu1024/GitWave/internal/domain"
 	"github.com/Yangshifu1024/GitWave/internal/domain/errcodes"
+	"github.com/Yangshifu1024/GitWave/internal/infra/proxy"
 	"github.com/Yangshifu1024/GitWave/internal/infra/ssh"
 )
 
@@ -52,6 +53,10 @@ func (a *AppContext) ListSSHKeys(ctx context.Context) ([]ssh.SSHKeyInfo, error) 
 	return a.SSH.ListKeys(ctx)
 }
 
+func (a *AppContext) ListSSHKeysWithStatus(ctx context.Context) (ssh.KeyListStatus, error) {
+	return a.SSH.ListKeysWithStatus(ctx)
+}
+
 func (a *AppContext) AddSSHKey(ctx context.Context, path string) error {
 	return a.SSH.AddKey(ctx, path)
 }
@@ -67,4 +72,19 @@ func (a *AppContext) TestSSHConnection(ctx context.Context, host, user string) (
 // StartWindowsAgentService attempts to start the OpenSSH Authentication Agent service on Windows.
 func (a *AppContext) StartWindowsAgentService(ctx context.Context) error {
 	return a.SSH.StartWindowsAgentService(ctx)
+}
+
+// DetectedSystemProxy returns a credential-masked description of the detected OS/environment proxy, or "".
+func (a *AppContext) DetectedSystemProxy() string {
+	snap := proxy.DetectSystemProxy()
+	if snap.Clear {
+		return ""
+	}
+	if snap.HTTPSProxy != "" {
+		return proxy.MaskProxyURL(snap.HTTPSProxy)
+	}
+	if snap.HTTPProxy != "" {
+		return proxy.MaskProxyURL(snap.HTTPProxy)
+	}
+	return ""
 }

@@ -98,3 +98,143 @@ func TestSidebarSectionsExpandAndCollapseHeadless(t *testing.T) {
 		t.Errorf("owned signal writes: %v", ow)
 	}
 }
+
+func TestSidebarBranchSingleClickLocatesAndDoubleClickCheckoutsHeadless(t *testing.T) {
+	st := state.NewAppState(nil, i18n.NewCatalog("en"), theme.NewStore(theme.StyleDefault, theme.ModeSystem, "", "", 13, 12))
+	st.ActiveWorkspace.Set(&domain.Workspace{
+		ID:   "ws-1",
+		Name: "Default",
+		Repos: []domain.RepoRef{
+			{ID: "repo-1", WorkspaceID: "ws-1", Path: "/tmp/repo", Status: domain.RepoStatusActive},
+		},
+	})
+	st.ActiveRepoID.Set("repo-1")
+
+	rs := st.RepoState("repo-1")
+	rs.ActiveTab.Set(state.TabChanges)
+	rs.Branches.Set([]domain.BranchInfo{
+		{Name: "main", Kind: domain.BranchKindLocal, IsCurrent: true, LastCommitSHA: "aaaa1111"},
+		{Name: "feature/login", Kind: domain.BranchKindLocal, LastCommitSHA: "bbbb2222"},
+	})
+	rs.WorkingCopy.Set(domain.WorkingCopy{
+		RepoID: "repo-1",
+		Files:  []domain.FileChange{{Path: "README.md", Kind: domain.FileStatusKindModified}},
+	})
+
+	newBranchOpen := ui.NewSignal(false)
+	newFromSHA := ui.NewSignal("")
+
+	tt := ui.NewTester(func() {
+		ui.Column().Children(func() {
+			SidebarList(st, rs, newBranchOpen, newFromSHA)
+		})
+	}, 360, 480)
+	t.Cleanup(tt.Close)
+
+	// Single click selects branch and switches back to History view to locate commit
+	if err := tt.Click("login"); err != nil {
+		t.Fatalf("single click login branch: %v", err)
+	}
+	tt.Frame()
+	if got := rs.SelectedBranchName.Peek(); got != "feature/login" {
+		t.Fatalf("SelectedBranchName = %q, want feature/login", got)
+	}
+	if got := rs.ActiveTab.Peek(); got != state.TabHistory {
+		t.Fatalf("ActiveTab = %q, want %q after single click", got, state.TabHistory)
+	}
+	if got := st.ActiveDialog.Peek(); got != state.DialogNone {
+		t.Fatalf("ActiveDialog = %q, want none on single click", got)
+	}
+
+	// Double click current branch (main) does not trigger checkout confirmation
+	mainRect, ok := tt.Find("main")
+	if !ok {
+		t.Fatal("expected main branch rect")
+	}
+	mainCenter := ui.Point{X: mainRect.X + mainRect.W/2, Y: mainRect.Y + mainRect.H/2}
+	tt.ClickCount(mainCenter, 1)
+	tt.ClickCount(mainCenter, 2)
+	if got := st.ActiveDialog.Peek(); got != state.DialogNone {
+		t.Fatalf("ActiveDialog = %q, want none when double clicking current branch", got)
+	}
+
+	// Double click non-current branch triggers guarded checkout (dirty working copy confirm dialog)
+	loginRect, ok := tt.Find("login")
+	if !ok {
+		t.Fatal("expected login branch rect")
+	}
+	loginCenter := ui.Point{X: loginRect.X + loginRect.W/2, Y: loginRect.Y + loginRect.H/2}
+	tt.ClickCount(loginCenter, 1)
+	tt.ClickCount(loginCenter, 2)
+	if got := st.ActiveDialog.Peek(); got != state.DialogConfirm {
+		t.Fatalf("ActiveDialog = %q, want %q after double clicking non-current branch", got, state.DialogConfirm)
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Errorf("owned signal writes: %v", ow)
+	}
+}
+
+func TestDisclosureHeaderEdgeClicksAndTrailingIsolationHeadless(t *testing.T) {
+	st := state.NewAppState(nil, i18n.NewCatalog("en"), theme.NewStore(theme.StyleDefault, theme.ModeSystem, "", "", 13, 12))
+	rs := st.RepoState("repo-1")
+	rs.Tags.Set([]gitcli.TagInfo{{Name: "v1.0.0", TargetSHA: "aaaa1111bbbb2222"}})
+
+	tt := ui.NewTester(func() {
+		ui.Column().Children(func() {
+			TagsSidebarSection(st, rs)
+			StashesSidebarSection(st, rs)
+			WorktreesSidebarSection(st, rs)
+		})
+	}, 320, 640)
+	t.Cleanup(tt.Close)
+
+	// 1. Expand Tags first (pushes Worktrees row downward, reproducing the reported sequence)
+	if err := tt.Click("Tags"); err != nil {
+		t.Fatalf("click Tags: %v", err)
+	}
+	tt.Frame()
+	if !rs.TagsSectionOpen.Peek() || !tt.HasText("v1.0.0") {
+		t.Fatalf("expected Tags expanded after single click, texts=%q", tt.Texts())
+	}
+
+	// 2. Click inside the top hover dead-zone of the Worktrees header (above the 14px text strip, within the 34px row)
+	wtRect, ok := tt.Find("Worktrees")
+	if !ok {
+		t.Fatal("expected Worktrees header text rect")
+	}
+	tt.ClickAt(ui.Point{X: wtRect.X + wtRect.W/2, Y: wtRect.Y - 6})
+	tt.Frame()
+	if !rs.WorktreesSectionOpen.Peek() {
+		t.Fatal("expected single click on upper hover band of Worktrees header to expand Worktrees")
+	}
+
+	// 3. Click inside the bottom hover band of the Worktrees header to collapse it in one click
+	tt.ClickAt(ui.Point{X: wtRect.X + wtRect.W/2, Y: wtRect.Y + wtRect.H + 6})
+	tt.Frame()
+	if rs.WorktreesSectionOpen.Peek() {
+		t.Fatal("expected single click on lower hover band of Worktrees header to collapse Worktrees")
+	}
+
+	// 4. Clicking the trailing "+" button on Worktrees opens DialogWorktrees without toggling WorktreesSectionOpen
+	if err := tt.Click("Create Worktree"); err != nil {
+		t.Fatalf("click Worktrees trailing '+' button: %v", err)
+	}
+	tt.Frame()
+	if st.ActiveDialog.Peek() != state.DialogWorktrees {
+		t.Fatalf("ActiveDialog = %q, want %q", st.ActiveDialog.Peek(), state.DialogWorktrees)
+	}
+	if rs.WorktreesSectionOpen.Peek() {
+		t.Fatal("expected trailing '+' button click not to bubble and toggle WorktreesSectionOpen")
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Errorf("owned signal writes: %v", ow)
+	}
+}

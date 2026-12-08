@@ -348,25 +348,132 @@ func buildFilesTree(files []domain.FileSummary) *dirTreeNode {
 	return root
 }
 
+func collectDirPaths(n *dirTreeNode) []string {
+	var out []string
+	var walk func(cur *dirTreeNode)
+	walk = func(cur *dirTreeNode) {
+		for _, d := range cur.dirs {
+			out = append(out, d.fullPath)
+			walk(d)
+		}
+	}
+	walk(n)
+	return out
+}
+
+func ancestorDirSet(filePath string) map[string]bool {
+	out := make(map[string]bool)
+	for i := 0; i < len(filePath); i++ {
+		if filePath[i] == '/' && i > 0 {
+			out[filePath[:i]] = true
+		}
+	}
+	return out
+}
+
 func renderChangedFilesTree(st *state.AppState, rs *state.RepoUIState, det *domain.CommitDetails) {
-	collapsedDirs := ui.NewSignalFunc(map[string]bool{}, nil)
 	tree := buildFilesTree(det.Files)
+	allDirs := collectDirPaths(tree)
+
+	targetFile := rs.SelectedCommitFile.Peek()
+	hasTarget := false
+	if targetFile != "" {
+		for _, f := range det.Files {
+			if f.Path == targetFile {
+				hasTarget = true
+				break
+			}
+		}
+	}
+	if !hasTarget {
+		targetFile = domain.FirstTreeFilePath(det.Files)
+	}
+	expandedDirs := ui.NewSignalFunc(ancestorDirSet(targetFile), nil)
+
+	areAllExpanded := func() bool {
+		if len(allDirs) == 0 {
+			return false
+		}
+		exp := expandedDirs.Get()
+		for _, d := range allDirs {
+			if !exp[d] {
+				return false
+			}
+		}
+		return true
+	}
 
 	ui.Column().Style(kit.FillAll).Children(func() {
-		ui.Row().Style(s.Padding(6, 10), s.Align(s.Center), kit.BorderBottom).Children(func() {
+		ui.Row().Style(
+			s.Height(40),
+			s.Width(s.Fill),
+			s.Padding(0, 6, 0, 10),
+			s.Align(s.Center),
+			s.Justify(s.SpaceBetween),
+			kit.BorderBottom,
+		).Children(func() {
 			ui.Text(func() string {
 				return fmt.Sprintf("%s (%d)", st.Locale.R("app.workbench.files"), len(det.Files))
-			}).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+			}).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+
+			toggleLabel := func() string {
+				if areAllExpanded() {
+					return st.Locale.R("app.workbench.collapseFolders")
+				}
+				return st.Locale.R("app.workbench.expandFolders")
+			}
+			ui.Button("").
+				Label(toggleLabel).
+				Tooltip(toggleLabel).
+				Disabled(len(allDirs) == 0).
+				Style(
+					s.Height(26),
+					s.Width(28),
+					s.Padding(0),
+					s.Justify(s.Center),
+					s.Align(s.Center),
+					s.Background(s.Transparent),
+					s.BorderWidth(0),
+					s.Hover(s.Background(s.Palette.SurfaceHover)),
+				).
+				Children(func() {
+					ui.Dynamic(func() {
+						if areAllExpanded() {
+							icons.Render(icons.CollapseAll, 14)
+						} else {
+							icons.Render(icons.ExpandAll, 14)
+						}
+					})
+				}).
+				OnClick(func() {
+					cur := expandedDirs.Peek()
+					allOpen := len(allDirs) > 0
+					for _, d := range allDirs {
+						if !cur[d] {
+							allOpen = false
+							break
+						}
+					}
+					if allOpen {
+						expandedDirs.Set(map[string]bool{})
+						return
+					}
+					next := make(map[string]bool, len(allDirs))
+					for _, d := range allDirs {
+						next[d] = true
+					}
+					expandedDirs.Set(next)
+				})
 		})
 
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Padding(4)).Children(func() {
 			ui.Dynamic(func() {
-				collapsed := collapsedDirs.Get()
+				expanded := expandedDirs.Get()
 				var walk func(n *dirTreeNode, depth int)
 				walk = func(n *dirTreeNode, depth int) {
 					for _, dir := range n.dirs {
 						d := dir
-						isCollapsed := collapsed[d.fullPath]
+						isExpanded := expanded[d.fullPath]
 						padL := float32(6 + depth*12)
 						ui.Row().Style(
 							s.Padding(4, 8, 4, padL),
@@ -375,24 +482,24 @@ func renderChangedFilesTree(st *state.AppState, rs *state.RepoUIState, det *doma
 							s.Radius(6),
 							s.Hover(s.Background(s.Palette.SurfaceHover)),
 						).Children(func() {
-							chev := icons.ChevronDown
-							folder := icons.FolderOpen
-							if isCollapsed {
-								chev = icons.ChevronRight
-								folder = icons.Folder
+							chev := icons.ChevronRight
+							folder := icons.Folder
+							if isExpanded {
+								chev = icons.ChevronDown
+								folder = icons.FolderOpen
 							}
 							ui.Icon(chev).Style(s.Width(11), s.Height(11), s.TextColor(s.Palette.TextMuted))
 							ui.Icon(folder).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
 							ui.Text(d.name).Style(s.FontSize(12), s.SingleLine(true))
 						}).OnClick(func() {
 							next := make(map[string]bool)
-							for k, v := range collapsedDirs.Peek() {
+							for k, v := range expandedDirs.Peek() {
 								next[k] = v
 							}
-							next[d.fullPath] = !isCollapsed
-							collapsedDirs.Set(next)
+							next[d.fullPath] = !isExpanded
+							expandedDirs.Set(next)
 						})
-						if !isCollapsed {
+						if isExpanded {
 							walk(d, depth+1)
 						}
 					}

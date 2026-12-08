@@ -178,7 +178,10 @@ func StashDetailDialog(st *state.AppState, renderDiff func(file domain.FileDiff,
 
 // StashesSidebarSection renders the inline collapsible Stashes list in Sidebar with View/Apply/Pop/Drop actions.
 func StashesSidebarSection(st *state.AppState, rs *state.RepoUIState) {
-	open := ui.NewSignal(false)
+	open := rs.StashesSectionOpen
+	if open == nil {
+		open = ui.NewSignal(false)
+	}
 	kit.DisclosureHeader(st.Locale.TR("changes.stash.title"), open, func() int { return len(rs.Stashes.Get()) }, func() {
 		kit.ToolbarIconButton(icons.Plus, st.Locale.TR("changes.stash.buttonTitle"), func() {
 			st.OpenDialog(state.DialogStashCreate)

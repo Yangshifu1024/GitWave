@@ -65,7 +65,9 @@
       "manualUrl": "代理地址",
       "manualUrlPlaceholder": "http://127.0.0.1:7890",
       "saved": "已保存——立即生效",
-      "loopbackHint": "GitWave 应用的代理始终跳过本地地址（localhost / 127.0.0.1）。"
+      "loopbackHint": "GitWave 应用的代理始终跳过本地地址（localhost / 127.0.0.1）。",
+      "detectedProxy": "当前检测到的系统代理：{{url}}",
+      "detectedNone": "未检测到系统代理"
     },
     "shortcuts": {
       "title": "键盘快捷键",

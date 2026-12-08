@@ -1,6 +1,7 @@
 package history
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -75,13 +76,21 @@ func TestHistoryGraphAndBlameHeadless(t *testing.T) {
 		t.Fatalf("GraphColumnWidth for maxLane=2 = %v, want 72", gotW)
 	}
 
-	// Open search panel and verify main table stays intact
+	// Open search panel and verify main table stays intact + search field auto-focuses
 	if err := tt.Click("Search commits"); err != nil {
 		t.Fatalf("click Search: %v", err)
 	}
 	tt.Frame()
 	if !rs.HistorySearchOpen.Peek() {
 		t.Fatal("expected HistorySearchOpen true after clicking Search")
+	}
+	if active, _ := tt.TextInputActive(); !active {
+		t.Fatal("expected SearchField to auto-focus after clicking Search commits")
+	}
+	tt.Type("initial")
+	tt.Frame()
+	if got := rs.SearchQuery.Peek(); got != "initial" {
+		t.Fatalf("SearchQuery = %q, want %q", got, "initial")
 	}
 
 	// Verify Blame panel
@@ -185,4 +194,187 @@ func TestCollapseCommitRefs(t *testing.T) {
 			t.Fatalf("unexpected remote-only ref: %+v", got)
 		}
 	})
+}
+
+func TestHistoryLocateCommitScrollsIntoViewHeadless(t *testing.T) {
+	st := state.NewAppState(nil, nil, nil)
+	ws := &domain.Workspace{
+		ID:   "ws-1",
+		Name: "Default",
+		Repos: []domain.RepoRef{
+			{ID: "repo-1", WorkspaceID: "ws-1", Path: "/tmp/repo", Status: domain.RepoStatusActive},
+		},
+	}
+	st.ActiveWorkspace.Set(ws)
+	st.ActiveRepoID.Set("repo-1")
+
+	rs := st.RepoState("repo-1")
+	now := time.Now().Unix()
+	commits := make([]domain.CommitSummary, 80)
+	for i := range commits {
+		var parents []string
+		if i+1 < len(commits) {
+			parents = []string{fmt.Sprintf("sha-%04d", i+1)}
+		}
+		commits[i] = domain.CommitSummary{
+			SHA:            fmt.Sprintf("sha-%04d", i),
+			Author:         "Alice",
+			Time:           now - int64(i*60),
+			MessageSummary: fmt.Sprintf("commit #%d", i),
+			Parents:        parents,
+		}
+	}
+	rs.Commits.Set(commits)
+
+	tt := ui.NewTester(func() {
+		View(st)
+	}, 1024, 680)
+	t.Cleanup(tt.Close)
+
+	if !tt.HasText("commit #0") {
+		t.Fatalf("expected top commit #0 visible initially, texts=%q", tt.Texts())
+	}
+	if tt.HasText("commit #50") {
+		t.Fatalf("expected commit #50 initially outside viewport, texts=%q", tt.Texts())
+	}
+
+	st.LocateCommit("ws-1", "repo-1", "sha-0050")
+	tt.Frame()
+	if got := rs.SelectedCommit.Peek(); got != "sha-0050" {
+		t.Fatalf("SelectedCommit = %q, want sha-0050", got)
+	}
+	if !tt.HasText("commit #50") {
+		t.Fatalf("expected commit #50 scrolled into view after LocateCommit, texts=%q", tt.Texts())
+	}
+	if tt.HasText("commit #0") {
+		t.Fatalf("expected viewport scrolled away from commit #0, texts=%q", tt.Texts())
+	}
+	if r50, ok := tt.Find("commit #50"); !ok || r50.Y <= 100 || r50.Y >= 260 {
+		t.Fatalf("expected commit #50 vertically centered in list viewport, got rect=%+v ok=%v", r50, ok)
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Errorf("owned signal writes: %v", ow)
+	}
+
+	// Verify pending locate works when switching back from Changes to History (fresh list mount after unmount)
+	tt.Close()
+	rs.ActiveTab.Set(state.TabChanges)
+	st.LocateCommit("ws-1", "repo-1", "sha-0065")
+	rs.ActiveTab.Set(state.TabHistory)
+	tt1 := ui.NewTester(func() {
+		View(st)
+	}, 1024, 680)
+	t.Cleanup(tt1.Close)
+	if !tt1.HasText("commit #65") {
+		t.Fatalf("expected commit #65 visible when mounting History after LocateCommit, texts=%q", tt1.Texts())
+	}
+
+	if u := tt1.Untracked(); len(u) > 0 {
+		t.Errorf("tt1 untracked signal reads: %v", u)
+	}
+	if ow := tt1.OwnedWrites(); len(ow) > 0 {
+		t.Errorf("tt1 owned signal writes: %v", ow)
+	}
+}
+
+func TestCommitChangedFilesDefaultSingleFolderAndToggleAllHeadless(t *testing.T) {
+	files := []domain.FileSummary{
+		{Path: "README.md", Kind: domain.FileStatusModified},
+		{Path: "internal/app/run.go", Kind: domain.FileStatusModified},
+		{Path: "docs/sub/guide.md", Kind: domain.FileStatusAdded},
+	}
+	if got := domain.FirstTreeFilePath(files); got != "docs/sub/guide.md" {
+		t.Fatalf("FirstTreeFilePath = %q, want %q", got, "docs/sub/guide.md")
+	}
+
+	st := state.NewAppState(nil, nil, nil)
+	ws := &domain.Workspace{
+		ID:   "ws-1",
+		Name: "Default",
+		Repos: []domain.RepoRef{
+			{ID: "repo-1", WorkspaceID: "ws-1", Path: "/tmp/repo", Status: domain.RepoStatusActive},
+		},
+	}
+	st.ActiveWorkspace.Set(ws)
+	st.ActiveRepoID.Set("repo-1")
+
+	rs := st.RepoState("repo-1")
+	now := time.Now().Unix()
+	rs.SelectedCommitFile.Set("docs/sub/guide.md")
+	rs.CommitDetails.Set(&domain.CommitDetails{
+		SHA:         "aaaa1111bbbb2222",
+		Author:      "Alice",
+		AuthorEmail: "alice@example.com",
+		Time:        now,
+		MessageFull: "feat: multi-dir commit",
+		Files:       files,
+	})
+
+	tt := ui.NewTester(func() {
+		CommitDetailsPane(st, rs)
+	}, 960, 520)
+	t.Cleanup(tt.Close)
+
+	// Initially only the selected file's ancestor folders (docs -> sub -> guide.md) are expanded;
+	// sibling folder "internal" is collapsed so "app" and "run.go" are hidden.
+	if !tt.HasText("docs") || !tt.HasText("sub") || !tt.HasText("guide.md") || !tt.HasText("internal") || !tt.HasText("README.md") {
+		t.Fatalf("expected selected file path expanded and top-level entries visible, texts=%q", tt.Texts())
+	}
+	if tt.HasText("app") || tt.HasText("run.go") {
+		t.Fatalf("expected unselected folder 'internal' collapsed initially, texts=%q", tt.Texts())
+	}
+
+	// Click "Expand all folders" icon button -> expands all folders
+	if err := tt.Click("Expand all folders"); err != nil {
+		t.Fatalf("click Expand all folders: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("app") || !tt.HasText("run.go") {
+		t.Fatalf("expected all folders expanded after clicking Expand all folders, texts=%q", tt.Texts())
+	}
+
+	// Click "Collapse all folders" icon button -> collapses all folders
+	if err := tt.Click("Collapse all folders"); err != nil {
+		t.Fatalf("click Collapse all folders: %v", err)
+	}
+	tt.Frame()
+	if tt.HasExactText("sub") || tt.HasExactText("guide.md") || tt.HasExactText("app") || tt.HasExactText("run.go") {
+		t.Fatalf("expected all nested folders collapsed after clicking Collapse all folders, texts=%q", tt.Texts())
+	}
+	if !tt.HasText("docs") || !tt.HasText("internal") || !tt.HasText("README.md") {
+		t.Fatalf("expected top-level folders and root file still visible, texts=%q", tt.Texts())
+	}
+
+	// Switching to a new commit resets tree expansion to only the new commit's default selected file's folders
+	nextFiles := []domain.FileSummary{
+		{Path: "pkg/net/client.go", Kind: domain.FileStatusModified},
+		{Path: "cmd/main.go", Kind: domain.FileStatusAdded},
+	}
+	rs.SelectedCommitFile.Set(domain.FirstTreeFilePath(nextFiles))
+	rs.CommitDetails.Set(&domain.CommitDetails{
+		SHA:         "cccc3333dddd4444",
+		Author:      "Bob",
+		AuthorEmail: "bob@example.com",
+		Time:        now,
+		MessageFull: "fix: second commit",
+		Files:       nextFiles,
+	})
+	tt.Frame()
+	if !tt.HasText("cmd") || !tt.HasText("main.go") || !tt.HasText("pkg") {
+		t.Fatalf("expected cmd/main.go expanded on new commit, texts=%q", tt.Texts())
+	}
+	if tt.HasText("net") || tt.HasText("client.go") {
+		t.Fatalf("expected unselected pkg folder collapsed on new commit, texts=%q", tt.Texts())
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Errorf("owned signal writes: %v", ow)
+	}
 }

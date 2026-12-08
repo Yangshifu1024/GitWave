@@ -19,6 +19,7 @@ const (
 	EditorKey            = "gitwave.externalTool.editor"
 	LayoutKey            = "nsh.workbench_layout"
 	GoLayoutKey          = "gitwave.workbench_layout"
+	GoFontSansSizeKey    = "gitwave.font.sansSize"
 )
 
 // DefaultShortcuts holds the four default workbench shortcuts.
@@ -90,6 +91,22 @@ func (f FontPreference) Normalize(value string) string {
 	default:
 		return ""
 	}
+}
+
+// NormalizeUISize trims and clamps a native UI font size in DIP (10..24).
+func NormalizeUISize(value string) (float32, string, bool) {
+	trimmed := strings.TrimSpace(value)
+	parsed, err := strconv.ParseFloat(trimmed, 32)
+	if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
+		return 0, "", false
+	}
+	v := float32(parsed)
+	if v < 10 {
+		v = 10
+	} else if v > 24 {
+		v = 24
+	}
+	return v, strconv.FormatFloat(float64(v), 'f', -1, 32), true
 }
 
 // LayoutDivider identifies one of the five workbench split dividers.

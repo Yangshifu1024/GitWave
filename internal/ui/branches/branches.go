@@ -127,7 +127,8 @@ func buildBranchTree(branches []domain.BranchInfo) *branchFolderNode {
 }
 
 // SidebarList renders Local and Remote branch trees inside the collapsible Branches section.
-// Single click selects the branch; double click locates its commit in History; right-click performs Checkout safely.
+// Single click selects the branch and locates its latest commit in History;
+// double click safely checks out non-current branches; right-click opens the full context menu.
 func SidebarList(st *state.AppState, rs *state.RepoUIState, newBranchOpen *ui.Signal[bool], newFromSHA *ui.Signal[string]) {
 	renameOpen := ui.NewSignal(false)
 	renameOld := ui.NewSignal("")
@@ -135,8 +136,14 @@ func SidebarList(st *state.AppState, rs *state.RepoUIState, newBranchOpen *ui.Si
 	upstreamOpen := ui.NewSignal(false)
 	upstreamBranch := ui.NewSignal("")
 	upstreamRef := ui.NewSignal("")
-	localOpen := ui.NewSignal(true)
-	remoteOpen := ui.NewSignal(false)
+	localOpen := rs.LocalBranchesOpen
+	if localOpen == nil {
+		localOpen = ui.NewSignal(true)
+	}
+	remoteOpen := rs.RemoteBranchesOpen
+	if remoteOpen == nil {
+		remoteOpen = ui.NewSignal(false)
+	}
 	folderCollapsed := ui.NewSignalFunc(map[string]bool{}, nil)
 
 	ui.Dialog(renameOpen, func(panel ui.Element) {
@@ -245,7 +252,13 @@ func SidebarList(st *state.AppState, rs *state.RepoUIState, newBranchOpen *ui.Si
 		}).OnPointer(func(e ui.PointerEvent) {
 			if e.Kind == ui.PointerPress && e.Button == 0 {
 				rs.SelectedBranchName.Set(b.Name)
-				if e.Clicks == 2 && b.LastCommitSHA != "" {
+				if e.Clicks >= 2 {
+					if e.Clicks == 2 && !b.IsCurrent {
+						checkoutBranchGuarded(st, rs, b)
+					}
+					return
+				}
+				if b.LastCommitSHA != "" {
 					if ws := st.ActiveWorkspace.Peek(); ws != nil {
 						rs.ActiveTab.Set(state.TabHistory)
 						st.LocateCommit(ws.ID, rs.RepoID, b.LastCommitSHA)

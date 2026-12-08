@@ -42,7 +42,6 @@ type DialogKind string
 
 const (
 	DialogNone              DialogKind = ""
-	DialogSettings          DialogKind = "settings"
 	DialogCreateWorkspace   DialogKind = "create_workspace"
 	DialogRenameWorkspace   DialogKind = "rename_workspace"
 	DialogDeleteWorkspace   DialogKind = "delete_workspace"
@@ -159,6 +158,9 @@ type RepoUIState struct {
 	HistoryHasMore       *ui.Signal[bool]
 	HistoryLoadingMore   *ui.Signal[bool]
 	SelectedCommit       *ui.Signal[string]
+	LocateCommitSHA      *ui.Signal[string]
+	LocateCommitSeq      *ui.Signal[uint64]
+	LocateHandledSeq     uint64
 	CommitDetails        *ui.Signal[*domain.CommitDetails]
 	CommitHeaderExpanded *ui.Signal[bool]
 	SelectedCommitFile   *ui.Signal[string]
@@ -172,14 +174,22 @@ type RepoUIState struct {
 	HistorySearchHasMore *ui.Signal[bool]
 	HistorySearchRunning *ui.Signal[bool]
 
-	Branches           *ui.Signal[[]domain.BranchInfo]
-	SelectedBranchName *ui.Signal[string]
-	Tags               *ui.Signal[[]gitcli.TagInfo]
-	Stashes            *ui.Signal[[]domain.StashEntry]
-	Remotes            *ui.Signal[[]gitcli.RemoteInfo]
-	Worktrees          *ui.Signal[[]domain.WorktreeInfo]
-	Submodules         *ui.Signal[[]gitcli.SubmoduleInfo]
-	RepoOpState        *ui.Signal[app.RepoOpState]
+	Branches              *ui.Signal[[]domain.BranchInfo]
+	SelectedBranchName    *ui.Signal[string]
+	BranchesSectionOpen   *ui.Signal[bool]
+	LocalBranchesOpen     *ui.Signal[bool]
+	RemoteBranchesOpen    *ui.Signal[bool]
+	TagsSectionOpen       *ui.Signal[bool]
+	StashesSectionOpen    *ui.Signal[bool]
+	WorktreesSectionOpen  *ui.Signal[bool]
+	SubmodulesSectionOpen *ui.Signal[bool]
+	RemotesSectionOpen    *ui.Signal[bool]
+	Tags                  *ui.Signal[[]gitcli.TagInfo]
+	Stashes               *ui.Signal[[]domain.StashEntry]
+	Remotes               *ui.Signal[[]gitcli.RemoteInfo]
+	Worktrees             *ui.Signal[[]domain.WorktreeInfo]
+	Submodules            *ui.Signal[[]gitcli.SubmoduleInfo]
+	RepoOpState           *ui.Signal[app.RepoOpState]
 
 	Conflicts    *ui.Signal[[]gitcli.ConflictFile]
 	ConflictPath *ui.Signal[string]
@@ -237,63 +247,73 @@ func NewRepoUIState(repoID string) *RepoUIState {
 		return count
 	})
 	return &RepoUIState{
-		RepoID:               repoID,
-		ActiveTab:            ui.NewSignal(TabHistory),
-		DetailMode:           ui.NewSignal(DetailDiff),
-		WorkingCopy:          ui.NewSignalFunc(domain.WorkingCopy{}, nil),
-		LineCounts:           ui.NewSignalFunc(map[gitcli.LineCountKey][2]uint32{}, nil),
-		UnstagedExpanded:     ui.NewSignal(true),
-		StagedExpanded:       ui.NewSignal(true),
-		SelectedFile:         ui.NewSignal(""),
-		SelectedFileStaged:   ui.NewSignal(false),
-		DiffPreview:          ui.NewSignal[*gitcli.DiffPreview](nil),
-		SplitDiff:            ui.NewSignal(false),
-		SelectedLineStart:    ui.NewSignal(-1),
-		SelectedLineEnd:      ui.NewSignal(-1),
-		SelectedLineSide:     ui.NewSignal(0),
-		InlineExplanation:    ui.NewSignal(""),
-		InlineExplainLine:    ui.NewSignal(0),
-		CommitMessage:        ui.NewSignal(""),
-		CommitDraftBackup:    ui.NewSignal(""),
-		AmendTargetSHA:       ui.NewSignal(""),
-		CommitSubject:        ui.NewSignal(""),
-		CommitBody:           ui.NewSignal(""),
-		CommitAmend:          ui.NewSignal(false),
-		Commits:              commits,
-		GraphRows:            graphRows,
-		MaxGraphLane:         maxLane,
-		FixupCommitCount:     fixupCount,
-		HistoryCursor:        ui.NewSignal(""),
-		HistoryHasMore:       ui.NewSignal(false),
-		HistoryLoadingMore:   ui.NewSignal(false),
-		SelectedCommit:       ui.NewSignal(""),
-		CommitDetails:        ui.NewSignal[*domain.CommitDetails](nil),
-		CommitHeaderExpanded: ui.NewSignal(false),
-		SelectedCommitFile:   ui.NewSignal(""),
-		SearchQuery:          ui.NewSignal(""),
-		SearchAuthor:         ui.NewSignal(""),
-		HistorySearchOpen:    ui.NewSignal(false),
-		HistorySearchResults: ui.NewSignalFunc([]domain.CommitSummary(nil), nil),
-		HistorySearchMatched: ui.NewSignalFunc(map[string]bool(nil), nil),
-		HistorySearchScanned: ui.NewSignal(0),
-		HistorySearchCursor:  ui.NewSignal(""),
-		HistorySearchHasMore: ui.NewSignal(false),
-		HistorySearchRunning: ui.NewSignal(false),
-		Branches:             ui.NewSignalFunc([]domain.BranchInfo(nil), nil),
-		SelectedBranchName:   ui.NewSignal(""),
-		Tags:                 ui.NewSignalFunc([]gitcli.TagInfo(nil), nil),
-		Stashes:              ui.NewSignalFunc([]domain.StashEntry(nil), nil),
-		Remotes:              ui.NewSignalFunc([]gitcli.RemoteInfo(nil), nil),
-		Worktrees:            ui.NewSignalFunc([]domain.WorktreeInfo(nil), nil),
-		Submodules:           ui.NewSignalFunc([]gitcli.SubmoduleInfo(nil), nil),
-		RepoOpState:          ui.NewSignal(app.RepoStateClean),
-		Conflicts:            ui.NewSignalFunc([]gitcli.ConflictFile(nil), nil),
-		ConflictPath:         ui.NewSignal(""),
-		ConflictSide:         ui.NewSignal[*gitcli.ConflictSides](nil),
-		BlamePath:            ui.NewSignal(""),
-		BlameLines:           ui.NewSignalFunc([]domain.BlameLine(nil), nil),
-		SyncRunning:          ui.NewSignal(false),
-		SyncStage:            ui.NewSignal(""),
+		RepoID:                repoID,
+		ActiveTab:             ui.NewSignal(TabHistory),
+		DetailMode:            ui.NewSignal(DetailDiff),
+		WorkingCopy:           ui.NewSignalFunc(domain.WorkingCopy{}, nil),
+		LineCounts:            ui.NewSignalFunc(map[gitcli.LineCountKey][2]uint32{}, nil),
+		UnstagedExpanded:      ui.NewSignal(true),
+		StagedExpanded:        ui.NewSignal(true),
+		SelectedFile:          ui.NewSignal(""),
+		SelectedFileStaged:    ui.NewSignal(false),
+		DiffPreview:           ui.NewSignal[*gitcli.DiffPreview](nil),
+		SplitDiff:             ui.NewSignal(false),
+		SelectedLineStart:     ui.NewSignal(-1),
+		SelectedLineEnd:       ui.NewSignal(-1),
+		SelectedLineSide:      ui.NewSignal(0),
+		InlineExplanation:     ui.NewSignal(""),
+		InlineExplainLine:     ui.NewSignal(0),
+		CommitMessage:         ui.NewSignal(""),
+		CommitDraftBackup:     ui.NewSignal(""),
+		AmendTargetSHA:        ui.NewSignal(""),
+		CommitSubject:         ui.NewSignal(""),
+		CommitBody:            ui.NewSignal(""),
+		CommitAmend:           ui.NewSignal(false),
+		Commits:               commits,
+		GraphRows:             graphRows,
+		MaxGraphLane:          maxLane,
+		FixupCommitCount:      fixupCount,
+		HistoryCursor:         ui.NewSignal(""),
+		HistoryHasMore:        ui.NewSignal(false),
+		HistoryLoadingMore:    ui.NewSignal(false),
+		SelectedCommit:        ui.NewSignal(""),
+		LocateCommitSHA:       ui.NewSignal(""),
+		LocateCommitSeq:       ui.NewSignal[uint64](0),
+		CommitDetails:         ui.NewSignal[*domain.CommitDetails](nil),
+		CommitHeaderExpanded:  ui.NewSignal(false),
+		SelectedCommitFile:    ui.NewSignal(""),
+		SearchQuery:           ui.NewSignal(""),
+		SearchAuthor:          ui.NewSignal(""),
+		HistorySearchOpen:     ui.NewSignal(false),
+		HistorySearchResults:  ui.NewSignalFunc([]domain.CommitSummary(nil), nil),
+		HistorySearchMatched:  ui.NewSignalFunc(map[string]bool(nil), nil),
+		HistorySearchScanned:  ui.NewSignal(0),
+		HistorySearchCursor:   ui.NewSignal(""),
+		HistorySearchHasMore:  ui.NewSignal(false),
+		HistorySearchRunning:  ui.NewSignal(false),
+		Branches:              ui.NewSignalFunc([]domain.BranchInfo(nil), nil),
+		SelectedBranchName:    ui.NewSignal(""),
+		BranchesSectionOpen:   ui.NewSignal(true),
+		LocalBranchesOpen:     ui.NewSignal(true),
+		RemoteBranchesOpen:    ui.NewSignal(false),
+		TagsSectionOpen:       ui.NewSignal(false),
+		StashesSectionOpen:    ui.NewSignal(false),
+		WorktreesSectionOpen:  ui.NewSignal(false),
+		SubmodulesSectionOpen: ui.NewSignal(false),
+		RemotesSectionOpen:    ui.NewSignal(false),
+		Tags:                  ui.NewSignalFunc([]gitcli.TagInfo(nil), nil),
+		Stashes:               ui.NewSignalFunc([]domain.StashEntry(nil), nil),
+		Remotes:               ui.NewSignalFunc([]gitcli.RemoteInfo(nil), nil),
+		Worktrees:             ui.NewSignalFunc([]domain.WorktreeInfo(nil), nil),
+		Submodules:            ui.NewSignalFunc([]gitcli.SubmoduleInfo(nil), nil),
+		RepoOpState:           ui.NewSignal(app.RepoStateClean),
+		Conflicts:             ui.NewSignalFunc([]gitcli.ConflictFile(nil), nil),
+		ConflictPath:          ui.NewSignal(""),
+		ConflictSide:          ui.NewSignal[*gitcli.ConflictSides](nil),
+		BlamePath:             ui.NewSignal(""),
+		BlameLines:            ui.NewSignalFunc([]domain.BlameLine(nil), nil),
+		SyncRunning:           ui.NewSignal(false),
+		SyncStage:             ui.NewSignal(""),
 	}
 }
 

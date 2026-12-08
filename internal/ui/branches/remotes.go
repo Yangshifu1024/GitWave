@@ -127,7 +127,10 @@ func RemotesDialog(st *state.AppState) {
 
 // RemotesSidebarSection renders the inline collapsible Remotes list in Sidebar with right-click Fetch/Edit/Remove.
 func RemotesSidebarSection(st *state.AppState, rs *state.RepoUIState) {
-	open := ui.NewSignal(false)
+	open := rs.RemotesSectionOpen
+	if open == nil {
+		open = ui.NewSignal(false)
+	}
 	kit.DisclosureHeader(st.Locale.TR("remotes.title"), open, func() int { return len(rs.Remotes.Get()) }, func() {
 		kit.ToolbarIconButton(icons.Plus, st.Locale.TR("remotes.actions.add"), func() {
 			st.OpenDialog(state.DialogRemotes)

@@ -129,10 +129,12 @@ func GhostButton(svg *ui.SVG, textVal any, onClick func()) ui.Element {
 }
 
 // DisclosureHeader renders a collapsible section header with a rotating chevron vector icon
-// and an optional trailing action slot.
+// and an optional trailing action slot. The entire hovered row is clickable while inner trailing
+// action buttons intercept their own clicks without bubbling.
 func DisclosureHeader(title func() string, open *ui.Signal[bool], count func() int, trailing func()) {
-	ui.Row().Style(
+	row := ui.Row().Style(
 		s.Width(s.Fill),
+		s.MinHeight(28),
 		s.Padding(4, 6),
 		s.Gap(4),
 		s.Align(s.Center),
@@ -164,15 +166,16 @@ func DisclosureHeader(title func() string, open *ui.Signal[bool], count func() i
 					ui.Badge(func() string { return fmt.Sprintf("%d", count()) })
 				})
 			}
-		}).OnClick(func() {
-			if open != nil {
-				open.Update(func(v bool) bool { return !v })
-			}
 		})
 		if trailing != nil {
 			trailing()
 		}
 	})
+	if open != nil {
+		row.OnClick(func() {
+			open.Update(func(v bool) bool { return !v })
+		})
+	}
 }
 
 // SectionTitle renders a muted section header inside sidebars or lists.

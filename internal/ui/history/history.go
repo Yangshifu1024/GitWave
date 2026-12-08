@@ -44,6 +44,14 @@ func View(st *state.AppState) {
 
 		var searchMu sync.Mutex
 		var searchTimer *time.Timer
+		stopSearchTimer := func() {
+			searchMu.Lock()
+			if searchTimer != nil {
+				searchTimer.Stop()
+				searchTimer = nil
+			}
+			searchMu.Unlock()
+		}
 		scheduleSearch := func(q string) {
 			searchMu.Lock()
 			if searchTimer != nil {
@@ -63,6 +71,7 @@ func View(st *state.AppState) {
 				return
 			}
 			if !rs.HistorySearchOpen.Peek() && q == "" {
+				stopSearchTimer()
 				return
 			}
 			scheduleSearch(q)
@@ -118,6 +127,7 @@ func View(st *state.AppState) {
 					next := !rs.HistorySearchOpen.Peek()
 					rs.HistorySearchOpen.Set(next)
 					if !next {
+						stopSearchTimer()
 						rs.SearchQuery.Set("")
 						rs.HistorySearchResults.Set(nil)
 						rs.HistorySearchMatched.Set(nil)
@@ -159,6 +169,7 @@ func View(st *state.AppState) {
 							}).Style(s.Grow(1))
 						sf.OnKey(func(e ui.KeyEvent) bool {
 							if e.Key == ui.KeyEscape {
+								stopSearchTimer()
 								rs.HistorySearchOpen.Set(false)
 								rs.SearchQuery.Set("")
 								rs.HistorySearchResults.Set(nil)
@@ -167,8 +178,10 @@ func View(st *state.AppState) {
 							}
 							return false
 						})
+						sf.Focus()
 
 						ui.Button(st.Locale.TR("app.workbench.clearSearch")).OnClick(func() {
+							stopSearchTimer()
 							rs.SearchQuery.Set("")
 							rs.HistorySearchResults.Set(nil)
 							rs.HistorySearchMatched.Set(nil)
@@ -179,9 +192,9 @@ func View(st *state.AppState) {
 						return rs.SearchQuery.Get() != "" || len(rs.HistorySearchResults.Get()) > 0
 					}, func() {
 						ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
-							if rs.HistorySearchRunning.Get() {
+							ui.Show(rs.HistorySearchRunning, func() {
 								ui.Spinner()
-							}
+							})
 							ui.Text(func() string {
 								return st.Locale.R("app.workbench.searchSummary",
 									i18n.P("matches", len(rs.HistorySearchResults.Get())),
@@ -242,8 +255,36 @@ func View(st *state.AppState) {
 					}
 				}).Style(s.Grow(1), s.Width(s.Fill))
 
+				scrollPending := func(seq uint64, sha string, items []GraphItem) {
+					if seq == 0 || sha == "" || seq == rs.LocateHandledSeq {
+						return
+					}
+					for i, it := range items {
+						if it.Commit.SHA == sha {
+							rs.LocateHandledSeq = seq
+							list.ScrollTo(i, s.Center)
+							return
+						}
+					}
+				}
+				type locateKey struct {
+					seq   uint64
+					sha   string
+					count int
+				}
+				ui.Watch(func() locateKey {
+					return locateKey{
+						seq:   rs.LocateCommitSeq.Get(),
+						sha:   rs.LocateCommitSHA.Get(),
+						count: len(graphItems.Get()),
+					}
+				}, func(cur, _ locateKey) {
+					scrollPending(cur.seq, cur.sha, graphItems.Peek())
+				})
+				scrollPending(rs.LocateCommitSeq.Peek(), rs.LocateCommitSHA.Peek(), graphItems.Peek())
+
 				list.OnKey(func(e ui.KeyEvent) bool {
-					return handleCommitListKey(st, rs, e)
+					return handleCommitListKey(st, rs, e, list)
 				})
 			})
 		}
@@ -268,7 +309,7 @@ func View(st *state.AppState) {
 	})
 }
 
-func handleCommitListKey(st *state.AppState, rs *state.RepoUIState, e ui.KeyEvent) bool {
+func handleCommitListKey(st *state.AppState, rs *state.RepoUIState, e ui.KeyEvent, list *ui.ListElement[GraphItem, string]) bool {
 	commits := rs.Commits.Peek()
 	if len(commits) == 0 {
 		return false
@@ -305,6 +346,9 @@ func handleCommitListKey(st *state.AppState, rs *state.RepoUIState, e ui.KeyEven
 		return false
 	}
 	if next >= 0 && next < len(commits) {
+		if list != nil {
+			list.ScrollTo(next, 0)
+		}
 		if ws := st.ActiveWorkspace.Peek(); ws != nil {
 			rs.DetailMode.Set(state.DetailDiff)
 			st.SelectCommit(ws.ID, rs.RepoID, commits[next].SHA)

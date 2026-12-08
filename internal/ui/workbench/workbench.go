@@ -173,7 +173,6 @@ func View(st *state.AppState) func() {
 		ai.PreviewDialog(st)
 		ai.PRDialog(st)
 		rebase.Dialog(st)
-		settings.Dialog(st)
 		settings.HooksDialog(st)
 		settings.IgnoreRulesDialog(st)
 		settings.IgnoreFileDialog(st)

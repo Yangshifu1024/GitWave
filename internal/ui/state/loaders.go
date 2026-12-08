@@ -30,8 +30,8 @@ func (s *AppState) BootstrapPreferences() {
 	s.Theme.Mode.Set(theme.ParseMode(prefs.Theme))
 	s.Theme.SansFont.Set(prefs.FontSans)
 	s.Theme.MonoFont.Set(prefs.FontMono)
-	if sz, err := strconv.ParseFloat(prefs.FontSansSize, 32); err == nil && sz > 0 {
-		s.Theme.UISize.Set(float32(sz * 0.75))
+	if prefs.UISize > 0 {
+		s.Theme.UISize.Set(prefs.UISize)
 	}
 	if sz, err := strconv.ParseFloat(prefs.FontMonoSize, 32); err == nil && sz > 0 {
 		s.Theme.MonoSize.Set(float32(sz))
@@ -349,6 +349,8 @@ func (s *AppState) LoadHistoryInitial(workspaceID, repoID string) {
 		return
 	}
 	rs := s.RepoState(repoID)
+	s.startGeneration("history-more:"+repoID, nil)
+	rs.HistoryLoadingMore.Set(false)
 	RunTask(s, "history:"+repoID, func(ctx context.Context) (domain.CommitPage, error) {
 		return s.Ctx.GetCommitPage(ctx, workspaceID, repoID, gitcli.HistoryPageOptions{
 			Limit: 250,
@@ -466,12 +468,21 @@ func (s *AppState) RunHistorySearch(workspaceID, repoID, query, author string, r
 	})
 }
 
-// LocateCommit ensures commitSHA is selected (and loads additional pages if needed so it appears in the graph).
+// LocateCommit ensures commitSHA is selected, requests the history list to scroll it into view,
+// and loads additional pages if needed so it appears in the graph.
 func (s *AppState) LocateCommit(workspaceID, repoID, commitSHA string) {
-	if s.Ctx == nil || commitSHA == "" {
+	if commitSHA == "" {
 		return
 	}
 	rs := s.RepoState(repoID)
+	rs.DetailMode.Set(DetailDiff)
+	rs.SelectedCommit.Set(commitSHA)
+	rs.LocateCommitSHA.Set(commitSHA)
+	rs.LocateCommitSeq.Update(func(v uint64) uint64 { return v + 1 })
+
+	if s.Ctx == nil || workspaceID == "" {
+		return
+	}
 	s.SelectCommit(workspaceID, repoID, commitSHA)
 	for _, c := range rs.Commits.Peek() {
 		if c.SHA == commitSHA {
@@ -479,8 +490,54 @@ func (s *AppState) LocateCommit(workspaceID, repoID, commitSHA string) {
 		}
 	}
 	if rs.HistoryHasMore.Peek() {
-		s.LoadHistoryMore(workspaceID, repoID)
+		s.loadHistoryUntilCommit(workspaceID, repoID, commitSHA, 10)
 	}
+}
+
+func (s *AppState) loadHistoryUntilCommit(workspaceID, repoID, commitSHA string, remainingPages int) {
+	if remainingPages <= 0 || s.Ctx == nil {
+		return
+	}
+	rs := s.RepoState(repoID)
+	cursor := rs.HistoryCursor.Peek()
+	if !rs.HistoryHasMore.Peek() || cursor == "" {
+		return
+	}
+	rs.HistoryLoadingMore.Set(true)
+	RunTask(s, "history-more:"+repoID, func(ctx context.Context) (domain.CommitPage, error) {
+		return s.Ctx.GetCommitPage(ctx, workspaceID, repoID, gitcli.HistoryPageOptions{
+			Limit:  250,
+			Cursor: cursor,
+		})
+	}, func(page domain.CommitPage, err error) {
+		rs.HistoryLoadingMore.Set(false)
+		if err != nil {
+			return
+		}
+		existing := rs.Commits.Peek()
+		combined := make([]domain.CommitSummary, 0, len(existing)+len(page.Commits))
+		combined = append(combined, existing...)
+		combined = append(combined, page.Commits...)
+		rs.Commits.Set(combined)
+		nextCur := ""
+		if page.NextCursor != nil {
+			nextCur = *page.NextCursor
+		}
+		rs.HistoryCursor.Set(nextCur)
+		rs.HistoryHasMore.Set(page.HasMore)
+
+		if rs.LocateCommitSHA.Peek() != commitSHA {
+			return
+		}
+		for _, c := range page.Commits {
+			if c.SHA == commitSHA {
+				return
+			}
+		}
+		if page.HasMore && remainingPages > 1 {
+			s.loadHistoryUntilCommit(workspaceID, repoID, commitSHA, remainingPages-1)
+		}
+	})
 }
 
 // SelectCommit loads full CommitDetails for commitSHA.
@@ -498,12 +555,12 @@ func (s *AppState) SelectCommit(workspaceID, repoID, commitSHA string) {
 			return
 		}
 		cp := det
-		rs.CommitDetails.Set(&cp)
 		if len(cp.Files) > 0 {
-			rs.SelectedCommitFile.Set(cp.Files[0].Path)
+			rs.SelectedCommitFile.Set(domain.FirstTreeFilePath(cp.Files))
 		} else {
 			rs.SelectedCommitFile.Set("")
 		}
+		rs.CommitDetails.Set(&cp)
 	})
 }
 

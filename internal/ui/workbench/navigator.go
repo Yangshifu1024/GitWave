@@ -284,15 +284,14 @@ func Navigator(st *state.AppState) {
 					return
 				}
 				rs := st.RepoState(repo.ID)
-				branchesOpen := ui.NewSignal(true)
 
-				kit.DisclosureHeader(st.Locale.TR("branches.title"), branchesOpen, func() int { return len(rs.Branches.Get()) }, func() {
+				kit.DisclosureHeader(st.Locale.TR("branches.title"), rs.BranchesSectionOpen, func() int { return len(rs.Branches.Get()) }, func() {
 					kit.ToolbarIconButton(icons.Plus, st.Locale.TR("branches.menu.new"), func() {
 						newBranchFromSHA.Set("")
 						newBranchOpen.Set(true)
 					})
 				})
-				ui.Show(branchesOpen, func() {
+				ui.Show(rs.BranchesSectionOpen, func() {
 					branches.SidebarList(st, rs, newBranchOpen, newBranchFromSHA)
 				})
 
