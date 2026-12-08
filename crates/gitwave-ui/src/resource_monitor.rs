@@ -31,7 +31,13 @@ impl ResourceMonitor {
             }
             let next = monitor.owner.run(|| {
                 spawn(async move {
-                    let mut sampler = ResourceUsageSampler::new();
+                    let Ok(mut sampler) = blocking(ResourceUsageSampler::new).await else {
+                        return;
+                    };
+                    if !sampler.is_available() {
+                        monitor.snapshot.set(None);
+                        return;
+                    }
                     let mut first = true;
                     loop {
                         let result = blocking(move || {

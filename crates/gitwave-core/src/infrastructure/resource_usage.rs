@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
 /// Point-in-time resource usage snapshot for GitWave and its child processes.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct ResourceUsageSnapshot {
     /// Total CPU percentage across main + child processes (`None` on initial baseline sample).
     pub total_cpu_percent: Option<f32>,
@@ -30,7 +30,7 @@ pub struct ResourceUsageSnapshot {
 /// Reusable sampler that retains `sysinfo::System` state between ticks so CPU
 /// deltas are computed accurately across consecutive samples.
 pub struct ResourceUsageSampler {
-    system: System,
+    system: Option<System>,
     root_pid: Pid,
     has_baseline: bool,
 }
@@ -43,11 +43,23 @@ impl Default for ResourceUsageSampler {
 
 impl ResourceUsageSampler {
     pub fn new() -> Self {
+        let system = match System::new() {
+            Ok(system) => Some(system),
+            Err(error) => {
+                tracing::warn!(%error, "failed to initialize sysinfo::System for resource monitor");
+                None
+            }
+        };
         Self {
-            system: System::new(),
+            system,
             root_pid: Pid::from_u32(std::process::id()),
             has_baseline: false,
         }
+    }
+
+    /// Returns `true` when the underlying OS process sampler initialized successfully.
+    pub fn is_available(&self) -> bool {
+        self.system.is_some()
     }
 
     /// Refreshes process metrics and returns the current process-tree snapshot.
@@ -57,16 +69,20 @@ impl ResourceUsageSampler {
     /// The first call establishes the CPU baseline and returns `None` for CPU
     /// percentages while still reporting physical memory immediately.
     pub fn sample(&mut self) -> ResourceUsageSnapshot {
-        self.system.refresh_processes_specifics(
+        let Some(system) = self.system.as_mut() else {
+            return ResourceUsageSnapshot::default();
+        };
+
+        system.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
             ProcessRefreshKind::nothing(),
         );
 
-        let tree_pids = collect_process_tree_pids(self.root_pid, self.system.processes());
+        let tree_pids = collect_process_tree_pids(self.root_pid, system.processes());
         if !tree_pids.is_empty() {
             let refresh_kind = ProcessRefreshKind::nothing().with_cpu().with_memory();
-            self.system.refresh_processes_specifics(
+            system.refresh_processes_specifics(
                 ProcessesToUpdate::Some(&tree_pids),
                 false,
                 refresh_kind,
@@ -76,7 +92,7 @@ impl ResourceUsageSampler {
         let metrics: Vec<(Pid, Option<Pid>, f32, u64)> = tree_pids
             .into_iter()
             .filter_map(|pid| {
-                let process = self.system.process(pid)?;
+                let process = system.process(pid)?;
                 Some((
                     pid,
                     process.parent(),
@@ -286,6 +302,7 @@ mod tests {
     #[test]
     fn live_sampler_reports_current_process_memory() {
         let mut sampler = ResourceUsageSampler::new();
+        assert!(sampler.is_available());
         let first = sampler.sample();
         assert_eq!(first.total_cpu_percent, None);
         assert!(first.main_memory_bytes > 0);
@@ -293,5 +310,20 @@ mod tests {
         let second = sampler.sample();
         assert!(second.total_cpu_percent.is_some());
         assert!(second.total_memory_bytes >= second.main_memory_bytes);
+    }
+
+    #[test]
+    fn unavailable_sampler_degrades_gracefully_without_panicking() {
+        let mut sampler = ResourceUsageSampler {
+            system: None,
+            root_pid: Pid::from_u32(std::process::id()),
+            has_baseline: false,
+        };
+        assert!(!sampler.is_available());
+        for _ in 0..2 {
+            let snapshot = sampler.sample();
+            assert_eq!(snapshot, ResourceUsageSnapshot::default());
+        }
+        assert!(!sampler.has_baseline);
     }
 }
