@@ -148,13 +148,27 @@ jobs:
       - name: Collect release files
         shell: bash
         run: |
+          shopt -s nullglob
           mkdir -p release-files
-          while IFS= read -r -d '' f; do
+          src="release-out/${{ matrix.slug }}"
+          for f in \
+            "$src"/*.dmg \
+            "$src"/*-setup-*.exe \
+            "$src"/*.deb \
+            "$src"/*.rpm \
+            "$src"/*.tar.gz \
+            "$src"/*.delta \
+            "$src"/update-*.json \
+            "$src"/install.ps1; do
             cp "$f" release-files/
-          done < <(find release-out -maxdepth 1 -type f -print0)
-          if [[ -f release-files/checksums.txt ]]; then
-            mv release-files/checksums.txt "release-files/checksums-${{ matrix.slug }}.txt"
+          done
+          if [[ "${{ matrix.slug }}" == "linux-amd64" && -f "$src/install.sh" ]]; then
+            cp "$src/install.sh" release-files/
           fi
+          test -f "release-files/update-${{ matrix.slug }}.json"
+          test -f release-out/SHA256SUMS
+          cp release-out/SHA256SUMS "release-files/SHA256SUMS-${{ matrix.slug }}.txt"
+          ls -lh release-files/
       - uses: actions/upload-artifact@v4
         with:
           name: gitwave-release-${{ matrix.slug }}
@@ -180,12 +194,14 @@ jobs:
           NOTES: ${{ needs.metadata.outputs.notes }}
         run: |
           shopt -s nullglob
-          checksum_files=(release-assets/checksums-*.txt)
+          checksum_files=(release-assets/SHA256SUMS-*.txt)
           if (( ${#checksum_files[@]} > 0 )); then
-            cat "${checksum_files[@]}" > "$RUNNER_TEMP/SHA256SUMS.txt"
+            LC_ALL=C sort -k2,2 -u "${checksum_files[@]}" > "$RUNNER_TEMP/SHA256SUMS"
             rm -f "${checksum_files[@]}"
-            mv "$RUNNER_TEMP/SHA256SUMS.txt" release-assets/SHA256SUMS.txt
+            mv "$RUNNER_TEMP/SHA256SUMS" release-assets/SHA256SUMS
           fi
+          ls -lh release-assets/
+          cat release-assets/SHA256SUMS
           printf '%s\n' "$NOTES" > "$RUNNER_TEMP/release-notes.md"
           gh release create "$TAG" release-assets/* \
             --draft \
