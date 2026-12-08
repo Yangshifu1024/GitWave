@@ -118,7 +118,10 @@ func WorktreesDialog(st *state.AppState) {
 
 // WorktreesSidebarSection renders the inline collapsible Worktrees list in Sidebar.
 func WorktreesSidebarSection(st *state.AppState, rs *state.RepoUIState) {
-	open := ui.NewSignal(false)
+	open := rs.WorktreesSectionOpen
+	if open == nil {
+		open = ui.NewSignal(false)
+	}
 	kit.DisclosureHeader(st.Locale.TR("repo.worktrees.title"), open, func() int { return len(rs.Worktrees.Get()) }, func() {
 		kit.ToolbarIconButton(icons.Plus, st.Locale.TR("commits.worktree.createTitle"), func() {
 			st.OpenDialog(state.DialogWorktrees)

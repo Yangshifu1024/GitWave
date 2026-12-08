@@ -102,7 +102,10 @@ func TagsDialog(st *state.AppState) {
 
 // TagsSidebarSection renders the inline collapsible Tags list with + button and context menus.
 func TagsSidebarSection(st *state.AppState, rs *state.RepoUIState) {
-	open := ui.NewSignal(false)
+	open := rs.TagsSectionOpen
+	if open == nil {
+		open = ui.NewSignal(false)
+	}
 	kit.DisclosureHeader(st.Locale.TR("repo.tags.title"), open, func() int { return len(rs.Tags.Get()) }, func() {
 		kit.ToolbarIconButton(icons.Plus, st.Locale.TR("commits.tag.createButton"), func() {
 			st.OpenDialog(state.DialogTags)

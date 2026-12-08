@@ -20,6 +20,8 @@ var (
 	ArrowUp       = svg(`<line x1="8" y1="13.5" x2="8" y2="3"/><path d="M4 7l4-4 4 4"/>`)
 	ChevronDown   = svg(`<path d="M4 6l4 4 4-4"/>`)
 	ChevronRight  = svg(`<path d="M6 4l4 4-4 4"/>`)
+	ExpandAll     = svg(`<path d="M5 6l3-3 3 3"/><path d="M5 10l3 3 3-3"/>`)
+	CollapseAll   = svg(`<path d="M5 3l3 3 3-3"/><path d="M5 13l3-3 3 3"/>`)
 	History       = svg(`<path d="M3 8a5 5 0 1 0 1.4-3.5L3 6"/><path d="M3 2.8V6h3.2"/><path d="M8 5.2V8l2 1.2"/>`)
 	Changes       = svg(`<circle cx="4" cy="4" r="1.5"/><circle cx="12" cy="12" r="1.5"/><line x1="4" y1="5.5" x2="4" y2="13"/><path d="M8.5 3.5H11a1 1 0 0 1 1 1v6"/>`)
 	Folder        = svg(`<path d="M2 4.2A1.2 1.2 0 0 1 3.2 3h3l1.3 1.5h5.3A1.2 1.2 0 0 1 14 5.7v6.6a1.2 1.2 0 0 1-1.2 1.2H3.2A1.2 1.2 0 0 1 2 12.3V4.2z"/>`)

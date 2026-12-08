@@ -1,6 +1,9 @@
 package domain
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // FileStatus represents a file's status relative to its parent commit.
 type FileStatus string
@@ -31,6 +34,41 @@ func (f FileSummary) LineCounts() (uint32, uint32, bool) {
 		return f.Additions, f.Deletions, true
 	}
 	return 0, 0, false
+}
+
+// FirstTreeFilePath returns the first leaf file path in directory-first alphabetical tree order,
+// matching the Changed Files directory tree where subdirectories appear before files at each level.
+func FirstTreeFilePath(files []FileSummary) string {
+	best := ""
+	for _, f := range files {
+		if f.Path == "" {
+			continue
+		}
+		if best == "" || compareTreeFilePath(f.Path, best) < 0 {
+			best = f.Path
+		}
+	}
+	return best
+}
+
+func compareTreeFilePath(a, b string) int {
+	for {
+		segA, restA, hasSlashA := strings.Cut(a, "/")
+		segB, restB, hasSlashB := strings.Cut(b, "/")
+		if hasSlashA != hasSlashB {
+			if hasSlashA {
+				return -1
+			}
+			return 1
+		}
+		if segA != segB {
+			return strings.Compare(segA, segB)
+		}
+		if !hasSlashA {
+			return 0
+		}
+		a, b = restA, restB
+	}
 }
 
 // CommitRefKind distinguishes local branches, remote branches, and tags.

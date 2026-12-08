@@ -91,6 +91,11 @@ func (m *Manager) Apply(settings domain.ProxySettings) error {
 	return nil
 }
 
+// DetectSystemProxy inspects OS/environment proxy settings directly without modifying Manager state.
+func DetectSystemProxy() ResolvedProxy {
+	return detectSystemProxy()
+}
+
 // Snapshot returns the current resolved proxy settings.
 func (m *Manager) Snapshot() ResolvedProxy {
 	if p := m.snapshot.Load(); p != nil {

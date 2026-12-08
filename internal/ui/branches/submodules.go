@@ -107,7 +107,10 @@ func SubmodulesDialog(st *state.AppState) {
 
 // SubmodulesSidebarSection renders the inline collapsible Submodules list with inline Add form and row actions.
 func SubmodulesSidebarSection(st *state.AppState, rs *state.RepoUIState) {
-	open := ui.NewSignal(false)
+	open := rs.SubmodulesSectionOpen
+	if open == nil {
+		open = ui.NewSignal(false)
+	}
 	adding := ui.NewSignal(false)
 	addURL := ui.NewSignal("")
 	addPath := ui.NewSignal("")

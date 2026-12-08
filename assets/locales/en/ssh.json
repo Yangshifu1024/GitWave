@@ -6,6 +6,7 @@
       "cancel": "Cancel",
       "add": "Add",
       "close": "Close",
+      "load": "Load",
       "unload": "Unload",
       "unloadKey": "Unload {{key}} from ssh-agent"
     },

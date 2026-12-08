@@ -65,7 +65,9 @@
       "manualUrl": "Proxy address",
       "manualUrlPlaceholder": "http://127.0.0.1:7890",
       "saved": "Saved — effective immediately",
-      "loopbackHint": "The proxy GitWave applies always skips local addresses (localhost / 127.0.0.1)."
+      "loopbackHint": "The proxy GitWave applies always skips local addresses (localhost / 127.0.0.1).",
+      "detectedProxy": "Detected system proxy: {{url}}",
+      "detectedNone": "No system proxy detected"
     },
     "shortcuts": {
       "title": "Keyboard shortcuts",

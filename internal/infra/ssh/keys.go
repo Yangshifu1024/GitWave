@@ -2,12 +2,15 @@ package ssh
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Yangshifu1024/GitWave/internal/domain"
 	"github.com/Yangshifu1024/GitWave/internal/domain/errcodes"
@@ -21,6 +24,12 @@ type SSHKeyInfo struct {
 	Type        string `json:"type"`
 	Path        string `json:"path"`
 	Loaded      bool   `json:"loaded"`
+}
+
+// KeyListStatus pairs ssh-agent availability with discovered/loaded SSH keys.
+type KeyListStatus struct {
+	AgentRunning bool         `json:"agent_running"`
+	Keys         []SSHKeyInfo `json:"keys"`
 }
 
 // Manager manages ssh-agent identities and SSH host connectivity checks.
@@ -38,36 +47,61 @@ func NewManager(runner oscommands.CmdRunner) *Manager {
 
 // ListKeys lists loaded keys via `ssh-add -l` and scans `~/.ssh/*.pub`.
 func (m *Manager) ListKeys(ctx context.Context) ([]SSHKeyInfo, error) {
-	loadedByComment := make(map[string]SSHKeyInfo)
+	status, err := m.ListKeysWithStatus(ctx)
+	return status.Keys, err
+}
+
+// ListKeysWithStatus reports whether ssh-agent is reachable along with discovered/loaded SSH keys.
+func (m *Manager) ListKeysWithStatus(ctx context.Context) (KeyListStatus, error) {
+	var loadedList []SSHKeyInfo
+	loadedByFP := make(map[string]SSHKeyInfo)
+	loadedByPath := make(map[string]SSHKeyInfo)
 	res, err := m.runner.Run(ctx, oscommands.CmdSpec{
 		Program: "ssh-add",
 		Args:    []string{"-l"},
 		Timeout: 10 * time.Second,
 	})
-	if err == nil && res.ExitCode == 0 {
-		for _, line := range strings.Split(strings.ReplaceAll(string(res.Stdout), "\r\n", "\n"), "\n") {
-			fields := strings.Fields(line)
-			if len(fields) < 3 {
-				continue
+	agentRunning := false
+	if err == nil {
+		combined := strings.ToLower(string(res.Stderr) + "\n" + string(res.Stdout))
+		agentDisconnected := strings.Contains(combined, "could not open a connection to your authentication agent") ||
+			strings.Contains(combined, "error connecting to agent")
+		switch res.ExitCode {
+		case 0:
+			agentRunning = true
+			for _, line := range strings.Split(strings.ReplaceAll(string(res.Stdout), "\r\n", "\n"), "\n") {
+				fields := strings.Fields(line)
+				if len(fields) < 3 {
+					continue
+				}
+				fp := fields[1]
+				keyType := strings.Trim(fields[len(fields)-1], "()")
+				comment := strings.Join(fields[2:len(fields)-1], " ")
+				info := SSHKeyInfo{
+					Fingerprint: fp,
+					Comment:     comment,
+					Type:        keyType,
+					Loaded:      true,
+				}
+				loadedList = append(loadedList, info)
+				if fp != "" {
+					loadedByFP[fp] = info
+				}
+				if comment != "" {
+					loadedByPath[comment] = info
+				}
 			}
-			fp := fields[1]
-			keyType := strings.Trim(fields[len(fields)-1], "()")
-			comment := strings.Join(fields[2:len(fields)-1], " ")
-			info := SSHKeyInfo{
-				Fingerprint: fp,
-				Comment:     comment,
-				Type:        keyType,
-				Loaded:      true,
+		case 1:
+			if !agentDisconnected {
+				agentRunning = true
 			}
-			loadedByComment[fp] = info
-			if comment != "" {
-				loadedByComment[comment] = info
-			}
+		default:
+			agentRunning = false
 		}
 	}
 
 	var out []SSHKeyInfo
-	seen := make(map[string]bool)
+	listedFP := make(map[string]bool)
 
 	if home, hErr := os.UserHomeDir(); hErr == nil && home != "" {
 		sshDir := filepath.Join(home, ".ssh")
@@ -92,55 +126,55 @@ func (m *Manager) ListKeys(ctx context.Context) ([]SSHKeyInfo, error) {
 				if len(fields) >= 3 {
 					comment = strings.Join(fields[2:], " ")
 				}
-				_, loaded := loadedByComment[privPath]
-				if !loaded {
-					_, loaded = loadedByComment[comment]
+				fp := computePubKeyFingerprint(string(raw))
+				loaded := false
+				if fp != "" {
+					if _, ok := loadedByFP[fp]; ok {
+						loaded = true
+					}
+				} else if loadedInfo, ok := loadedByPath[privPath]; ok {
+					loaded = true
+					fp = loadedInfo.Fingerprint
 				}
 				info := SSHKeyInfo{
-					Comment: comment,
-					Type:    keyType,
-					Path:    privPath,
-					Loaded:  loaded,
-				}
-				if loadedInfo, ok := loadedByComment[privPath]; ok {
-					info.Fingerprint = loadedInfo.Fingerprint
-				} else if loadedInfo, ok := loadedByComment[comment]; ok {
-					info.Fingerprint = loadedInfo.Fingerprint
+					Fingerprint: fp,
+					Comment:     comment,
+					Type:        keyType,
+					Path:        privPath,
+					Loaded:      loaded,
 				}
 				out = append(out, info)
-				seen[privPath] = true
+				if fp != "" {
+					listedFP[fp] = true
+				}
 			}
 		}
 	}
 
-	for _, info := range loadedByComment {
-		if info.Fingerprint == "" || seen[info.Fingerprint] {
+	for _, info := range loadedList {
+		if info.Fingerprint != "" && listedFP[info.Fingerprint] {
 			continue
 		}
-		seen[info.Fingerprint] = true
-		alreadyListed := false
-		for _, item := range out {
-			if item.Fingerprint == info.Fingerprint && info.Fingerprint != "" {
-				alreadyListed = true
-				break
-			}
+		if info.Fingerprint != "" {
+			listedFP[info.Fingerprint] = true
 		}
-		if !alreadyListed {
-			out = append(out, info)
-		}
+		out = append(out, info)
 	}
 
 	if out == nil {
-		return []SSHKeyInfo{}, nil
+		out = []SSHKeyInfo{}
 	}
-	return out, nil
+	return KeyListStatus{
+		AgentRunning: agentRunning,
+		Keys:         out,
+	}, nil
 }
 
-// AddKey loads a private key into ssh-agent (`ssh-add <path>`).
+// AddKey loads a private key into ssh-agent (`ssh-add -- <path>`).
 func (m *Manager) AddKey(ctx context.Context, path string) error {
 	expanded := expandHome(strings.TrimSpace(path))
-	if expanded == "" {
-		return domain.NewProtocolError(errcodes.SSHAddFailed, "SSH key path cannot be empty")
+	if err := validateSSHKeyPath(expanded, errcodes.SSHAddFailed); err != nil {
+		return err
 	}
 	if strings.HasSuffix(strings.ToLower(expanded), ".pub") {
 		return domain.NewProtocolError(
@@ -151,7 +185,7 @@ func (m *Manager) AddKey(ctx context.Context, path string) error {
 
 	res, err := m.runner.Run(ctx, oscommands.CmdSpec{
 		Program: "ssh-add",
-		Args:    []string{expanded},
+		Args:    []string{"--", expanded},
 		Env:     oscommands.MergeEnv(os.Environ(), "SSH_ASKPASS_REQUIRE=never", "DISPLAY="),
 		Timeout: 10 * time.Second,
 	})
@@ -173,12 +207,15 @@ func (m *Manager) AddKey(ctx context.Context, path string) error {
 	return nil
 }
 
-// RemoveKey removes a private key from ssh-agent (`ssh-add -d <path>`).
+// RemoveKey removes a private key from ssh-agent (`ssh-add -d -- <path>`).
 func (m *Manager) RemoveKey(ctx context.Context, path string) error {
 	expanded := expandHome(strings.TrimSpace(path))
+	if err := validateSSHKeyPath(expanded, errcodes.SSHDeleteFailed); err != nil {
+		return err
+	}
 	res, err := m.runner.Run(ctx, oscommands.CmdSpec{
 		Program: "ssh-add",
-		Args:    []string{"-d", expanded},
+		Args:    []string{"-d", "--", expanded},
 		Timeout: 10 * time.Second,
 	})
 	if err != nil || res.ExitCode != 0 {
@@ -191,22 +228,31 @@ func (m *Manager) RemoveKey(ctx context.Context, path string) error {
 	return nil
 }
 
-// TestConnection tests SSH authentication via `ssh -T -o BatchMode=yes -o ConnectTimeout=10 <user>@<host>`.
+// TestConnection tests SSH authentication via `ssh -T -o BatchMode=yes -o ConnectTimeout=10 -- <user>@<host>`.
 func (m *Manager) TestConnection(ctx context.Context, host, user string) (string, bool, error) {
 	trimmedHost := strings.TrimSpace(host)
 	if trimmedHost == "" {
 		trimmedHost = "github.com"
 	}
+	if err := validateSSHTargetToken(trimmedHost, "host"); err != nil {
+		return "", false, err
+	}
+	trimmedUser := strings.TrimSpace(user)
+	if trimmedUser != "" {
+		if err := validateSSHTargetToken(trimmedUser, "user"); err != nil {
+			return "", false, err
+		}
+	}
 	var target string
-	if strings.TrimSpace(user) != "" {
-		target = strings.TrimSpace(user) + "@" + trimmedHost
+	if trimmedUser != "" {
+		target = trimmedUser + "@" + trimmedHost
 	} else {
 		target = "git@" + trimmedHost
 	}
 
 	res, err := m.runner.Run(ctx, oscommands.CmdSpec{
 		Program: "ssh",
-		Args:    []string{"-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", target},
+		Args:    []string{"-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", target},
 		Timeout: 15 * time.Second,
 	})
 	if err != nil {
@@ -236,6 +282,44 @@ func (m *Manager) StartWindowsAgentService(ctx context.Context) error {
 			errcodes.SSHAgentStartFailed,
 			fmt.Sprintf("failed to start ssh-agent service: %s", strings.TrimSpace(string(res.Stderr))),
 		)
+	}
+	return nil
+}
+
+func computePubKeyFingerprint(rawLine string) string {
+	fields := strings.Fields(strings.TrimSpace(rawLine))
+	if len(fields) < 2 {
+		return ""
+	}
+	blob, err := base64.StdEncoding.DecodeString(fields[1])
+	if err != nil || len(blob) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256(blob)
+	return "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:])
+}
+
+func validateSSHKeyPath(path string, code string) error {
+	if path == "" {
+		return domain.NewProtocolError(code, "SSH key path cannot be empty")
+	}
+	if strings.HasPrefix(path, "-") {
+		return domain.NewProtocolError(code, "SSH key path cannot start with '-'")
+	}
+	if strings.ContainsAny(path, "\r\n\x00") {
+		return domain.NewProtocolError(code, "SSH key path contains invalid control characters")
+	}
+	return nil
+}
+
+func validateSSHTargetToken(val, field string) error {
+	if strings.HasPrefix(val, "-") {
+		return domain.NewProtocolError(errcodes.SSHSpawnFailed, fmt.Sprintf("invalid SSH %s: cannot start with '-'", field))
+	}
+	for _, r := range val {
+		if unicode.IsSpace(r) || unicode.IsControl(r) {
+			return domain.NewProtocolError(errcodes.SSHSpawnFailed, fmt.Sprintf("invalid SSH %s: contains whitespace or control characters", field))
+		}
 	}
 	return nil
 }

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 
 	"github.com/Yangshifu1024/GitWave/internal/domain"
@@ -20,6 +21,7 @@ type DesktopPreferences struct {
 	Style             string              `json:"style"`
 	FontSans          string              `json:"font_sans"`
 	FontSansSize      string              `json:"font_sans_size"`
+	UISize            float32             `json:"ui_size"`
 	FontMono          string              `json:"font_mono"`
 	FontMonoSize      string              `json:"font_mono_size"`
 	Language          string              `json:"language"`
@@ -38,6 +40,7 @@ func DefaultDesktopPreferences() DesktopPreferences {
 		Theme:        "system",
 		Style:        "neutral",
 		FontSansSize: "16",
+		UISize:       13,
 		FontMonoSize: "12",
 		Language:     "system",
 		Shortcuts:    domain.DefaultShortcuts,
@@ -83,6 +86,16 @@ func (a *AppContext) GetDesktopPreferences(ctx context.Context) (DesktopPreferen
 	if v := readStr(domain.FontSansSize.Key()); v != "" {
 		if norm := domain.FontSansSize.Normalize(v); norm != "" {
 			prefs.FontSansSize = norm
+			if f, err := strconv.ParseFloat(norm, 32); err == nil {
+				if uiSize, _, ok := domain.NormalizeUISize(strconv.FormatFloat(f*0.75, 'f', -1, 32)); ok {
+					prefs.UISize = uiSize
+				}
+			}
+		}
+	}
+	if v := readStr(domain.GoFontSansSizeKey); v != "" {
+		if uiSize, _, ok := domain.NormalizeUISize(v); ok {
+			prefs.UISize = uiSize
 		}
 	}
 	if v := readStr(domain.FontMono.Key()); v != "" {

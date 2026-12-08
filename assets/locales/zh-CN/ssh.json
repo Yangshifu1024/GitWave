@@ -6,6 +6,7 @@
       "cancel": "取消",
       "add": "添加",
       "close": "关闭",
+      "load": "加载",
       "unload": "卸载",
       "unloadKey": "从 ssh-agent 卸载 {{key}}"
     },
