@@ -3,6 +3,7 @@
     "title": "Merge conflicts ({{total}})",
     "indexTitle": "Unresolved conflicts ({{total}})",
     "abortMerge": "Abort merge",
+    "abortMergeConfirm": "Abort the current merge and discard unresolved conflict edits?",
     "banner": {
       "mergeResolved": "Merge in progress — all conflicts resolved. Commit the merge from Working Copy to finish it.",
       "mergeCount": "Merge in progress — {{count}} conflicted file(s)",
@@ -44,6 +45,13 @@
     "rebasePaused": "Interactive rebase paused for edit",
     "reorderHint": "Alt + ↑ / ↓ to reorder",
     "resolveText": "Resolve text conflict",
-    "resolvePath": "Resolve {{path}}"
+    "resolvePath": "Resolve {{path}}",
+    "mode": {
+      "quickHunks": "Quick Hunks",
+      "threeWay": "3-Way Editor"
+    },
+    "blockTitle": "Conflict #{{num}} (lines {{start}}–{{end}})",
+    "acceptBoth": "Accept Both",
+    "syncBuffer": "Sync Buffer"
   }
 }

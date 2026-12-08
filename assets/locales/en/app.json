@@ -77,7 +77,9 @@
       "fileActions": "File actions",
       "searchHint": "Commit message, author or SHA",
       "noSearchResults": "No matches in the commits searched.",
-      "searchLimit": "Search limited to the most recent {{count}} commits."
+      "searchLimit": "Search limited to the most recent {{count}} commits.",
+      "searchSummary": "{{matches}} matches · scanned {{scanned}} commits",
+      "dismissError": "Dismiss Error"
     }
   }
 }

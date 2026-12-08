@@ -45,7 +45,10 @@
       "confirmTitle": "Reset \"{{name}}\" to {{oid}}?",
       "confirmDescription": "Hard reset: the branch moves and uncommitted changes are discarded. This cannot be undone automatically — the reflog keeps a record.",
       "confirm": "Reset — discard changes",
-      "done": "Branch reset to {{oid}}"
+      "done": "Branch reset to {{oid}}",
+      "softOption": "Soft — move HEAD only (keep staged & working tree changes)",
+      "mixedOption": "Mixed — move HEAD and unstage changes (keep working tree)",
+      "hardOption": "Hard — discard all staged and working tree changes"
     },
     "header": {
       "loading": "Loading commit…",
@@ -88,7 +91,8 @@
       "deleteAria": "Delete tag {{name}}",
       "namePlaceholder": "tag name (e.g. v1.2.0)",
       "annotationPlaceholder": "Annotation (optional — leave empty for a lightweight tag)",
-      "created": "Tagged {{sha}} as {{name}}"
+      "created": "Tagged {{sha}} as {{name}}",
+      "annotatedLabel": "Annotated"
     },
     "explain": {
       "titleWithSubject": "Explain: {{subject}}",
@@ -115,6 +119,11 @@
       "target": "{{repository}} · {{head}} ({{oid}})",
       "useGenerated": "Use generated description",
       "base": "Base branch",
+      "head": "Head branch",
+      "draft": "Draft pull request",
+      "draftWithAi": "Draft with AI",
+      "urlLabel": "PR URL: {{url}}",
+      "ready": "Pull Request ready: {{url}}",
       "publish": "Create on GitHub"
     },
     "ai": {

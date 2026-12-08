@@ -10,7 +10,9 @@
       "operations": "进行中的 Git 操作",
       "stale": "超过 30 天未更新的分支",
       "largeFiles": "1 MiB 及以上的文件",
-      "none": "无"
+      "none": "无",
+      "aiSummary": "AI 健康总结",
+      "objectsSummary": "松散对象：{{loose}} · 包文件：{{packs}} · 体积：{{size}} MiB"
     },
     "gitignore": {
       "title": "编辑 .gitignore",
@@ -39,6 +41,7 @@
       "notFoundBefore": "未在 PATH 中找到。请安装 Git LFS（",
       "notFoundAfter": "）后即可提交大文件。",
       "installedNote": "LFS 过滤器已接入此仓库",
+      "notInitialized": "LFS 可用（尚未初始化）",
       "installDone": "已在此仓库接入 LFS 过滤器",
       "installButton": "在此仓库安装 LFS",
       "stopTracking": "停止跟踪",
@@ -66,7 +69,8 @@
       "switchTitle": "切换：将路径加入工作区并激活",
       "switch": "切换至 worktree",
       "invalidPath": "无法读取所选目录的路径",
-      "removeTitle": "移除 worktree"
+      "removeTitle": "移除 worktree",
+      "locked": "已锁定"
     },
     "tags": {
       "title": "标签",
@@ -96,7 +100,9 @@
       "selectRepo": "选择仓库以查看 blame",
       "selectFile": "选择文件以查看 blame",
       "loading": "正在加载 blame…",
-      "empty": "暂无 blame 信息"
+      "empty": "暂无 blame 信息",
+      "code": "代码",
+      "lineCount": "共 {{count}} 行"
     },
     "setup": {
       "cancelClone": "取消克隆",
@@ -117,7 +123,9 @@
       "addToList": "加入列表",
       "upstream": "已配置的上游或当前分支",
       "credentialUser": "用户名",
-      "credentialSecret": "密码或令牌"
+      "credentialSecret": "密码或令牌",
+      "removeFromQueue": "从队列移除",
+      "editNicknamePlaceholder": "可选显示昵称（留空则使用文件夹名称）"
     }
   }
 }

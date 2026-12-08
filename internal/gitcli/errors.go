@@ -1,0 +1,112 @@
+package gitcli
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/Yangshifu1024/GitWave/internal/domain"
+	"github.com/Yangshifu1024/GitWave/internal/domain/errcodes"
+	"github.com/Yangshifu1024/GitWave/internal/gitcli/oscommands"
+)
+
+// ClassifyContextError maps context timeout/cancellation to domain errors.
+func ClassifyContextError(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return domain.NewNetworkErrorWith(
+			errcodes.GitSyncTimeout,
+			"git operation timed out",
+			domain.ErrorParam{Key: "seconds", Value: "30"},
+		).WithCause(err)
+	}
+	if errors.Is(err, context.Canceled) {
+		return domain.NewUnknownError(
+			errcodes.GitSyncCancelled,
+			"git operation cancelled",
+		).WithCause(err)
+	}
+	return domain.NewUnknownErrorWith(
+		errcodes.GitError,
+		err.Error(),
+		domain.ErrorParam{Key: "error", Value: err.Error()},
+	).WithCause(err)
+}
+
+// ClassifyGitError maps LC_ALL=C Git CLI stderr and process errors into structured AppErrors.
+func ClassifyGitError(op string, res oscommands.Result, runErr error) error {
+	if runErr != nil {
+		if errors.Is(runErr, context.DeadlineExceeded) || errors.Is(runErr, context.Canceled) {
+			return ClassifyContextError(runErr)
+		}
+		return domain.NewUnknownErrorWith(
+			errcodes.GitError,
+			runErr.Error(),
+			domain.ErrorParam{Key: "error", Value: runErr.Error()},
+		).WithCause(runErr)
+	}
+
+	stderr := strings.TrimSpace(string(res.Stderr))
+	if stderr == "" {
+		stderr = strings.TrimSpace(string(res.Stdout))
+	}
+	lower := strings.ToLower(stderr)
+
+	if IsIndexLockError(stderr) {
+		return domain.NewProtocolError(errcodes.GitIndexLocked, stderr)
+	}
+	if strings.Contains(lower, "not a git repository") {
+		return domain.NewProtocolErrorWith(
+			errcodes.GitNotARepo,
+			stderr,
+			domain.ErrorParam{Key: "path", Value: ""},
+		)
+	}
+	if strings.Contains(lower, "stale info") || strings.Contains(lower, "stale hook") {
+		return domain.NewProtocolError(errcodes.GitPushLeaseStale, stderr)
+	}
+	if strings.Contains(lower, "non-fast-forward") ||
+		(strings.Contains(lower, "[rejected]") && strings.Contains(lower, "fetch first")) {
+		return domain.NewProtocolErrorWith(
+			errcodes.GitPushNonFastForward,
+			stderr,
+			domain.ErrorParam{Key: "error", Value: stderr},
+		)
+	}
+	if strings.Contains(lower, "authentication failed") ||
+		strings.Contains(lower, "permission denied (publickey)") ||
+		strings.Contains(lower, "could not read username") ||
+		strings.Contains(lower, "terminal prompts disabled") {
+		code := errcodes.GitAuthFailed
+		switch op {
+		case "fetch":
+			code = errcodes.GitFetchAuthFailed
+		case "push":
+			code = errcodes.GitPushAuthFailed
+		case "clone":
+			code = errcodes.GitCloneAuthFailed
+		}
+		return domain.NewCredentialErrorWith(
+			code,
+			stderr,
+			domain.ErrorParam{Key: "error", Value: stderr},
+		)
+	}
+	if strings.Contains(lower, "nothing to commit") || strings.Contains(lower, "nothing added to commit") {
+		return domain.NewProtocolError(errcodes.GitNothingToCommit, stderr)
+	}
+	if strings.Contains(lower, "bad revision") ||
+		strings.Contains(lower, "unknown revision") ||
+		strings.Contains(lower, "ambiguous argument") {
+		return domain.NewProtocolErrorWith(
+			errcodes.GitCannotResolveRef,
+			stderr,
+			domain.ErrorParam{Key: "ref", Value: ""},
+			domain.ErrorParam{Key: "error", Value: stderr},
+		)
+	}
+	return domain.NewUnknownErrorWith(
+		errcodes.GitError,
+		stderr,
+		domain.ErrorParam{Key: "error", Value: stderr},
+	)
+}

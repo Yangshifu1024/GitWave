@@ -45,6 +45,7 @@
       "selectWorkspace": "Select a workspace to view branches",
       "selectRepo": "Select a repository to view branches",
       "empty": "No branches found",
+      "emptyRemote": "No remote branches",
       "localGroup": "Local"
     },
     "switch": {
@@ -61,7 +62,11 @@
       "placeholder": "feature/my-branch",
       "create": "Create",
       "created": "Created branch {{name}} from {{base}}",
-      "name": "Branch name"
+      "name": "Branch name",
+      "checkout": "Checkout new branch",
+      "fromCommit": "From commit: {{sha}}",
+      "quickCreateConfirm": "Create and checkout branch \"{{name}}\" at {{sha}}?",
+      "createAndCheckout": "Create & Checkout"
     },
     "deleteDialog": {
       "title": "Delete Branch",
@@ -89,7 +94,8 @@
     "rename": {
       "title": "Rename Branch",
       "confirm": "Rename",
-      "done": "Renamed {{old}} to {{name}}"
+      "done": "Renamed {{old}} to {{name}}",
+      "renaming": "Renaming: {{name}}"
     },
     "tracking": {
       "title": "Tracking — {{name}}",
@@ -99,7 +105,8 @@
       "confirm": "Set tracking",
       "done": "{{name}} now tracks {{upstream}}",
       "cleared": "Upstream cleared for {{name}}",
-      "aria": "Upstream branch"
+      "aria": "Upstream branch",
+      "placeholder": "origin/main (leave empty to unset)"
     },
     "merge": {
       "title": "Merge branch",
@@ -162,8 +169,15 @@
       "worktreeStatusError": "Could not verify the working copy.",
       "orderHint": "Commits replay in the order shown. Starting the rebase can rewrite this branch’s history.",
       "moveEarlier": "Move earlier",
-      "moveLater": "Move later"
+      "moveLater": "Move later",
+      "bannerInProgress": "Repository operation in progress: {{op}}",
+      "skip": "Skip",
+      "abort": "Abort"
     },
+    "picker": {
+      "placeholder": "Switch branch…"
+    },
+    "detachedHead": "HEAD (detached)",
     "graph": {
       "selectWorkspaceTitle": "Select a workspace",
       "selectWorkspaceDesc": "Choose a workspace in the toolbar to view commit history.",

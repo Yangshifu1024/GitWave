@@ -10,7 +10,9 @@
       "operations": "Git operations in progress",
       "stale": "Branches inactive for more than 30 days",
       "largeFiles": "Files of 1 MiB or larger",
-      "none": "None"
+      "none": "None",
+      "aiSummary": "AI Health Summary",
+      "objectsSummary": "Loose objects: {{loose}} · Packfiles: {{packs}} · Size: {{size}} MiB"
     },
     "gitignore": {
       "title": "Edit .gitignore",
@@ -39,6 +41,7 @@
       "notFoundBefore": "was not found on PATH. Install Git LFS (",
       "notFoundAfter": ") to commit large files.",
       "installedNote": "LFS filters are wired into this repository",
+      "notInitialized": "LFS available (not initialized)",
       "installDone": "LFS filters wired into this repository",
       "installButton": "Install LFS in this repository",
       "stopTracking": "Stop tracking",
@@ -66,7 +69,8 @@
       "switchTitle": "Switch: add path to Workspace and activate",
       "switch": "Switch to worktree",
       "invalidPath": "Could not read the selected folder path",
-      "removeTitle": "Remove worktree"
+      "removeTitle": "Remove worktree",
+      "locked": "locked"
     },
     "tags": {
       "title": "Tags",
@@ -96,7 +100,9 @@
       "selectRepo": "Select a repository to view blame",
       "selectFile": "Select a file to view blame",
       "loading": "Loading blame…",
-      "empty": "No blame information available"
+      "empty": "No blame information available",
+      "code": "Code",
+      "lineCount": "{{count}} lines"
     },
     "setup": {
       "cancelClone": "Cancel clone",
@@ -117,7 +123,9 @@
       "addToList": "Add to List",
       "upstream": "Configured upstream or current branch",
       "credentialUser": "Username",
-      "credentialSecret": "Password or token"
+      "credentialSecret": "Password or token",
+      "removeFromQueue": "Remove from queue",
+      "editNicknamePlaceholder": "Optional display nickname (leave empty for folder name)"
     }
   }
 }

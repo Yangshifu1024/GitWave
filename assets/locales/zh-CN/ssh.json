@@ -21,7 +21,8 @@
       "success": "SSH 连接成功",
       "failed": "SSH 连接失败",
       "testing": "测试中…",
-      "run": "运行测试"
+      "run": "运行测试",
+      "response": "响应：{{out}}"
     },
     "loading": "正在加载密钥…",
     "loadFailed": "加载失败：{{message}}",
@@ -36,6 +37,7 @@
       "starting": "等待授权…",
       "retryHint": "服务仍未运行——请重试，或在管理员终端执行：sc config ssh-agent start= auto && sc start ssh-agent"
     },
-    "removeKey": "移除 {{path}}"
+    "removeKey": "移除 {{path}}",
+    "loaded": "已加载"
   }
 }

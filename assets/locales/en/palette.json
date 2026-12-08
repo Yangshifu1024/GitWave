@@ -29,6 +29,18 @@
     "commitsTitle": "Commits",
     "searchingCommits": "Searching commits…",
     "searchProgress": "Searched {{scanned}} of {{total}} commits",
-    "continueSearch": "Continue searching older commits"
+    "continueSearch": "Continue searching older commits",
+    "switchWorkspace": "Switch Workspace: {{name}}",
+    "category": {
+      "repoTools": "Repository Tools",
+      "githubAi": "GitHub / AI",
+      "application": "Application",
+      "aiIntent": "AI Command Intent"
+    },
+    "material": {
+      "default": "Material: Default",
+      "glass": "Material: Glass",
+      "liquidGlass": "Material: Liquid Glass"
+    }
   }
 }

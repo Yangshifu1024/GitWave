@@ -29,6 +29,18 @@
     "commitsTitle": "提交",
     "searchingCommits": "正在搜索提交…",
     "searchProgress": "已搜索 {{scanned}} / {{total}} 个提交",
-    "continueSearch": "继续搜索更早的提交"
+    "continueSearch": "继续搜索更早的提交",
+    "switchWorkspace": "切换工作区：{{name}}",
+    "category": {
+      "repoTools": "仓库工具",
+      "githubAi": "GitHub / AI",
+      "application": "应用程序",
+      "aiIntent": "AI 命令意图"
+    },
+    "material": {
+      "default": "材质：默认",
+      "glass": "材质：毛玻璃",
+      "liquidGlass": "材质：液态玻璃"
+    }
   }
 }

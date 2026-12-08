@@ -7,6 +7,7 @@
     "updateSingle": "仅更新所选子模块",
     "updateRecursive": "更新子模块及其嵌套子模块",
     "notInitialized": "未初始化",
+    "initialized": "已初始化",
     "current": "已是最新",
     "updateAvailable": "有可用更新",
     "path": "仓库内的路径",
@@ -27,7 +28,8 @@
       "withCredentials": "使用凭据添加…",
       "credentialsDescription": "使用以下凭据从「{{remote}}」添加子模块。",
       "urlPlaceholder": "子模块 URL",
-      "pathPlaceholder": "路径，如 libs/util"
+      "pathPlaceholder": "路径，如 libs/util",
+      "branchPlaceholder": "分支（可选）"
     },
     "deinit": {
       "title": "停用子模块 {{name}}？",

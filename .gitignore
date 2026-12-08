@@ -34,3 +34,4 @@ Thumbs.db
 /target-nsh/
 /.nsh/
 __pycache__/
+/build/

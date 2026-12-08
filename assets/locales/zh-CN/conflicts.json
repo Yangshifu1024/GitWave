@@ -3,6 +3,7 @@
     "title": "合并冲突（{{total}}）",
     "indexTitle": "未解决的冲突（{{total}}）",
     "abortMerge": "中止合并",
+    "abortMergeConfirm": "中止当前合并并丢弃未解决的冲突编辑？",
     "banner": {
       "mergeResolved": "合并进行中：冲突已全部解决。请在工作副本中提交以完成合并。",
       "mergeCount": "合并进行中：{{count}} 个文件存在冲突",
@@ -44,6 +45,13 @@
     "rebasePaused": "交互式 rebase 已暂停，等待编辑",
     "reorderHint": "按 Alt + ↑ / ↓ 调整顺序",
     "resolveText": "解决文本 conflict",
-    "resolvePath": "解决 {{path}} 的冲突"
+    "resolvePath": "解决 {{path}} 的冲突",
+    "mode": {
+      "quickHunks": "快速块操作",
+      "threeWay": "三向合并编辑器"
+    },
+    "blockTitle": "冲突 #{{num}}（第 {{start}}–{{end}} 行）",
+    "acceptBoth": "保留双方",
+    "syncBuffer": "同步缓冲区"
   }
 }

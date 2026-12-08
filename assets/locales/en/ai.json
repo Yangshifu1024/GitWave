@@ -33,8 +33,18 @@
     "apiKey": "API key",
     "apiKeyKeep": "API key (leave blank to keep existing)",
     "apiKeyCleared": "API key cleared",
+    "apiKeySaved": "API key saved to Keychain",
+    "saveKey": "Save Key",
+    "keyStatus": {
+      "saved": "Key Saved",
+      "empty": "No Key"
+    },
     "clearStoredKey": "Clear stored key",
     "offlineMode": "Offline mode — only allow Ollama on this device; bypass proxies and block redirects",
+    "workspace": {
+      "selectHint": "Select a workspace to edit workspace AI offline rules and prompt templates.",
+      "offlineMode": "Enable AI offline mode for this workspace"
+    },
     "fallback": {
       "label": "Fallback providers",
       "hint": "Tried in order when the provider above fails with a network error. Cloud entries need their own API key (stored per provider in the OS keychain).",
@@ -43,7 +53,8 @@
       "moveUp": "Move up",
       "moveDown": "Move down",
       "remove": "Remove",
-      "add": "Add fallback"
+      "add": "Add fallback",
+      "empty": "No fallback providers configured."
     },
     "templates": {
       "title": "Prompt templates",
@@ -75,7 +86,12 @@
       "loading": "Preparing preview…",
       "sending": "Waiting for the AI response…",
       "back": "Back",
-      "pr": "Preview PR description prompt"
+      "pr": "Preview PR description prompt",
+      "title": "AI Prompt Preview",
+      "redactedCount": "Redacted: {{count}}",
+      "privateKeyScrubbed": "Private key detected & scrubbed",
+      "editablePromptHint": "Scrubbed prompt payload (editable before sending):",
+      "responseTitle": "AI Response"
     }
   }
 }

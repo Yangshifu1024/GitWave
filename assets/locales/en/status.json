@@ -6,6 +6,9 @@
     "createdTag": "Created tag {{name}}",
     "changesStashed": "Changes stashed",
     "repoAddedPartial": "Added {{added}} repositories · skipped {{skipped}} · failed {{failed}}",
+    "autoRefreshBadgeSec": "Auto {{n}}s",
+    "autoRefreshBadgeMin": "Auto {{n}}m",
+    "autoRefreshTooltip": "Auto-refresh active (click to refresh now)",
     "sync": {
       "running": "{{operation}} in progress…",
       "completed": "{{operation}} complete",
@@ -35,6 +38,7 @@
       "pushFailed": "Push failed",
       "cancelling": "Canceling…",
       "cancelled": "Cancelled",
+      "cancel": "Cancel Sync",
       "refreshTimedOut": "Workspace refresh timed out",
       "refreshing": "Refreshing…",
       "refreshed": "Refreshed",

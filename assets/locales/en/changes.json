@@ -26,10 +26,13 @@
       "notNow": "Not now",
       "configure": "Configure"
     },
+    "committed": "Committed {{sha}}",
+    "copyRelativePath": "Copy Relative Path",
     "ai": {
       "notConfiguredTitle": "AI provider not configured",
       "notConfiguredDescription": "Open Settings and choose AI provider to configure one.",
-      "fallbackNotice": "Primary AI provider failed — response served by {{provider}}"
+      "fallbackNotice": "Primary AI provider failed — response served by {{provider}}",
+      "privateKeyDirectBlocked": "Private key material detected in diff — opening scrubbed preview instead."
     },
     "noRepoTitle": "No repository selected",
     "noRepoDescription": "Select a repository to see uncommitted changes.",
@@ -58,10 +61,15 @@
       "directory": "Directory",
       "extension": "Extension",
       "ignoreGitignoreDisabled": "Ignoring .gitignore itself is not allowed",
-      "onlyUntrackedDisabled": "Only untracked files can be ignored"
+      "onlyUntrackedDisabled": "Only untracked files can be ignored",
+      "exactFile": "Ignore exact file: {{pattern}}",
+      "extensionPattern": "Ignore all *{{ext}} files: *{{ext}}",
+      "directoryPattern": "Ignore directory: {{pattern}}",
+      "added": "Added {{pattern}} to .gitignore"
     },
     "messageBox": {
       "ariaLabel": "Commit message",
+      "typeLabel": "Type",
       "placeholder": "feat: your commit message here…",
       "charCount": "{{chars}} chars",
       "charCountFirstLine": "{{chars}} chars (first line > 72: {{firstLine}})",
@@ -152,7 +160,13 @@
       "stage": "Stage selected changes",
       "unstage": "Unstage selected changes",
       "hunk": "Apply whole hunk",
+      "unstageHunk": "Unstage Hunk",
+      "singleHunkError": "Multiple hunks selected — select lines within one hunk or stage the whole hunk.",
       "lines": "Apply selected lines ({{count}})"
+    },
+    "diff": {
+      "pinBelowHeader": "Pin Below Header",
+      "dismissExplanation": "Dismiss Explanation"
     }
   }
 }

@@ -1,0 +1,98 @@
+package oscommands_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Yangshifu1024/GitWave/internal/gitcli/oscommands"
+)
+
+func TestExecRunnerLargeStdoutNoDeadlock(t *testing.T) {
+	runner := oscommands.NewExecRunner()
+	var spec oscommands.CmdSpec
+	if runtime.GOOS == "windows" {
+		spec = oscommands.CmdSpec{
+			Program: "powershell",
+			Args:    []string{"-NoProfile", "-Command", "'a' * 200000"},
+		}
+	} else {
+		spec = oscommands.CmdSpec{
+			Program: "sh",
+			Args:    []string{"-c", "head -c 200000 /dev/zero | tr '\\0' 'a'"},
+		}
+	}
+
+	res, err := runner.Run(context.Background(), spec)
+	if err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	if res.ExitCode != 0 {
+		t.Fatalf("ExitCode = %d, stderr=%s", res.ExitCode, res.Stderr)
+	}
+	if len(res.Stdout) < 150_000 {
+		t.Fatalf("expected large stdout, got %d bytes", len(res.Stdout))
+	}
+}
+
+func TestExecRunnerTimeoutKillsProcessTreePromptly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell grandchild test")
+	}
+	runner := oscommands.NewExecRunner()
+	start := time.Now()
+	spec := oscommands.CmdSpec{
+		Program: "sh",
+		Args:    []string{"-c", "sleep 30 & wait"},
+		Timeout: 150 * time.Millisecond,
+	}
+	_, err := runner.Run(context.Background(), spec)
+	elapsed := time.Since(start)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected DeadlineExceeded, got %v", err)
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("kill took too long: %v", elapsed)
+	}
+}
+
+func TestGitCmdBuilderInjectsDefaultsAndRedactions(t *testing.T) {
+	builder := oscommands.GitCmdBuilder{
+		GitBinary: "/usr/bin/git",
+		ProxyFunc: func() oscommands.ProxyConfig {
+			return oscommands.ProxyConfig{
+				HTTPSProxy: "http://alice:s3cr3t@127.0.0.1:7890",
+				NOProxy:    "localhost",
+			}
+		},
+	}
+	spec := builder.Build("/repo", true, false, "status", "--porcelain=v2")
+	if spec.Dir != "/repo" || spec.Program != "/usr/bin/git" {
+		t.Fatalf("unexpected spec: %+v", spec)
+	}
+	wantPrefix := []string{"-c", "core.quotepath=false", "-c", "color.ui=false", "status", "--porcelain=v2"}
+	if strings.Join(spec.Args, "|") != strings.Join(wantPrefix, "|") {
+		t.Fatalf("Args = %v, want %v", spec.Args, wantPrefix)
+	}
+	for k, want := range map[string]string{
+		"LC_ALL":              "C",
+		"GIT_TERMINAL_PROMPT": "0",
+		"GIT_OPTIONAL_LOCKS":  "0",
+		"GCM_INTERACTIVE":     "never",
+		"HTTPS_PROXY":         "http://alice:s3cr3t@127.0.0.1:7890",
+		"NO_PROXY":            "localhost",
+	} {
+		got, ok := oscommands.EnvValue(spec.Env, k)
+		if !ok || got != want {
+			t.Fatalf("env %s = (%q, %v), want %q", k, got, ok, want)
+		}
+	}
+	sanitized := oscommands.SanitizeLogArgs([]string{"clone", "http://alice:s3cr3t@127.0.0.1:7890"}, spec.LogRedactions)
+	if bytes.Contains([]byte(sanitized[1]), []byte("s3cr3t")) {
+		t.Fatalf("secret leaked in sanitized args: %v", sanitized)
+	}
+}

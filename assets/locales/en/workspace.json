@@ -59,7 +59,8 @@
       "localNote": "The local directory and its .git/ folder are not touched."
     },
     "transfer": {
-      "file": "Workspace transfer file"
+      "file": "Workspace transfer file",
+      "title": "Workspace Export & Import"
     }
   }
 }

@@ -7,7 +7,7 @@ UNAME := $(shell uname -s)
 NSH_TARGET ?= $(if $(filter Darwin,$(UNAME)),macos,$(if $(filter Linux,$(UNAME)),linux,windows))
 
 .DEFAULT_GOAL := help
-.PHONY: test format fmt-check lint check build dev gc help
+.PHONY: test format fmt-check lint check build dev gc help go-fmt go-fmt-check go-vet go-test go-race go-build go-check
 
 format: ## 格式化 Rust 源码
 	$(CARGO) fmt --all
@@ -34,4 +34,25 @@ gc: ## 清理过期的 Cargo 构建产物
 	$(CARGO) gc
 
 help:
-	@grep -E '^[[:alpha:]-]+:.*?##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
+	@grep -E '^[[:alpha:]-]+:.*?##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
+
+go-fmt: ## Format Go sources
+	gofmt -s -w cmd/ internal/ assets/
+
+go-fmt-check: ## Check Go formatting
+	@test -z "$$(gofmt -s -l cmd/ internal/ assets/)"
+
+go-vet: ## Run Go vet (CGO_ENABLED=0)
+	CGO_ENABLED=0 go vet -mod=readonly ./...
+
+go-test: ## Run Go tests + locale check (CGO_ENABLED=0)
+	CGO_ENABLED=0 go test -mod=readonly -count=1 ./...
+	$(PYTHON) assets/locales/check.py
+
+go-race: ## Run Go race detector on headless packages
+	go test -mod=readonly -race -count=1 ./internal/domain/... ./internal/storage/... ./internal/gitcli/... ./internal/infra/... ./internal/app/... ./internal/ui/i18n/... ./internal/ui/theme/... ./internal/ui/state/...
+
+go-build: ## Build Go GitWave desktop binary (CGO_ENABLED=0)
+	CGO_ENABLED=0 go build -mod=readonly -o build/gitwave ./cmd/gitwave
+
+go-check: go-fmt-check go-vet go-test go-race go-build ## Run full Go v2 verification suite

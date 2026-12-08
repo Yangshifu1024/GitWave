@@ -1,0 +1,158 @@
+package app
+
+import (
+	"context"
+
+	"github.com/Yangshifu1024/GitWave/internal/domain"
+	"github.com/Yangshifu1024/GitWave/internal/gitcli"
+)
+
+func (a *AppContext) ListRemotes(ctx context.Context, workspaceID, repoID string) ([]gitcli.RemoteInfo, error) {
+	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	if err != nil {
+		return nil, err
+	}
+	return a.Git.ListRemoteDetails(ctx, repo.Path)
+}
+
+func (a *AppContext) AddRemote(ctx context.Context, workspaceID, repoID, name, remoteURL string) error {
+	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	if err != nil {
+		return err
+	}
+	return a.Git.AddRemote(ctx, repo.Path, name, remoteURL)
+}
+
+func (a *AppContext) SetRemoteURL(ctx context.Context, workspaceID, repoID, name, remoteURL string) error {
+	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	if err != nil {
+		return err
+	}
+	return a.Git.SetRemoteURL(ctx, repo.Path, name, remoteURL)
+}
+
+func (a *AppContext) SetRemotePushURL(ctx context.Context, workspaceID, repoID, name string, pushURL *string) error {
+	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	if err != nil {
+		return err
+	}
+	return a.Git.SetRemotePushURL(ctx, repo.Path, name, pushURL)
+}
+
+func (a *AppContext) RenameRemote(ctx context.Context, workspaceID, repoID, oldName, newName string) error {
+	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	if err != nil {
+		return err
+	}
+	return a.Git.RenameRemote(ctx, repo.Path, oldName, newName)
+}
+
+func (a *AppContext) RemoveRemote(ctx context.Context, workspaceID, repoID, name string) error {
+	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	if err != nil {
+		return err
+	}
+	return a.Git.RemoveRemote(ctx, repo.Path, name)
+}
+
+// Fetch runs an interactive/cancellable fetch registered in SyncCancelRegistry.
+func (a *AppContext) Fetch(ctx context.Context, workspaceID, repoID string, opts gitcli.FetchOptions) error {
+	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	if err != nil {
+		return err
+	}
+	syncCtx, cleanup := a.syncCancels.Register(workspaceID, repoID, ctx)
+	defer cleanup()
+	return a.runWithWatcherSuppressed(func() error {
+		return a.Git.Fetch(syncCtx, repo.Path, opts)
+	})
+}
+
+// Pull runs an interactive/cancellable pull registered in SyncCancelRegistry.
+func (a *AppContext) Pull(ctx context.Context, workspaceID, repoID string, opts gitcli.PullOptions) error {
+	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	if err != nil {
+		return err
+	}
+	syncCtx, cleanup := a.syncCancels.Register(workspaceID, repoID, ctx)
+	defer cleanup()
+	return a.runWithWatcherSuppressed(func() error {
+		return a.Git.Pull(syncCtx, repo.Path, opts)
+	})
+}
+
+// Push runs an interactive/cancellable push registered in SyncCancelRegistry.
+func (a *AppContext) Push(ctx context.Context, workspaceID, repoID string, opts gitcli.PushOptions) (gitcli.PushOutcome, error) {
+	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	if err != nil {
+		return gitcli.PushOutcome{}, err
+	}
+	syncCtx, cleanup := a.syncCancels.Register(workspaceID, repoID, ctx)
+	defer cleanup()
+	var out gitcli.PushOutcome
+	err = a.runWithWatcherSuppressed(func() error {
+		var pErr error
+		out, pErr = a.Git.Push(syncCtx, repo.Path, opts)
+		return pErr
+	})
+	return out, err
+}
+
+func (a *AppContext) DeleteRemoteBranch(ctx context.Context, workspaceID, repoID, remote, branch string, askPass gitcli.AskPassHandler) error {
+	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	if err != nil {
+		return err
+	}
+	syncCtx, cleanup := a.syncCancels.Register(workspaceID, repoID, ctx)
+	defer cleanup()
+	return a.runWithWatcherSuppressed(func() error {
+		return a.Git.DeleteRemoteBranch(syncCtx, repo.Path, remote, branch, askPass)
+	})
+}
+
+func (a *AppContext) DeleteRemoteTag(ctx context.Context, workspaceID, repoID, remote, tag string, askPass gitcli.AskPassHandler) error {
+	_, repo, err := a.resolveRepo(ctx, workspaceID, repoID)
+	if err != nil {
+		return err
+	}
+	syncCtx, cleanup := a.syncCancels.Register(workspaceID, repoID, ctx)
+	defer cleanup()
+	return a.runWithWatcherSuppressed(func() error {
+		return a.Git.DeleteRemoteTag(syncCtx, repo.Path, remote, tag, askPass)
+	})
+}
+
+// CancelSync cancels any active Fetch/Pull/Push running for (workspaceID, repoID).
+func (a *AppContext) CancelSync(workspaceID, repoID string) bool {
+	return a.syncCancels.Cancel(workspaceID, repoID)
+}
+
+// FetchWorkspaceRepos performs non-interactive background fetches (AskPass: nil) across all active repos in workspaceID.
+func (a *AppContext) FetchWorkspaceRepos(ctx context.Context, workspaceID string) (domain.WorkspaceFetchSummary, error) {
+	ws, err := a.GetWorkspace(ctx, workspaceID)
+	if err != nil {
+		return domain.WorkspaceFetchSummary{}, err
+	}
+	var summary domain.WorkspaceFetchSummary
+	for _, r := range ws.Repos {
+		if r.Status != domain.RepoStatusActive {
+			continue
+		}
+		remotes, remErr := a.Git.ListRemotes(ctx, r.Path)
+		if remErr != nil || len(remotes) == 0 {
+			continue
+		}
+		summary.Total++
+		fetchErr := a.Git.Fetch(ctx, r.Path, gitcli.FetchOptions{
+			Remote:  remotes[0],
+			Prune:   true,
+			AskPass: nil, // Never pop askpass dialogs in background auto-refresh.
+		})
+		if fetchErr == nil {
+			summary.Succeeded++
+		} else {
+			summary.Failed++
+		}
+	}
+	return summary, nil
+}

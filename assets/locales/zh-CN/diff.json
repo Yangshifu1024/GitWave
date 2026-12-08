@@ -45,7 +45,12 @@
       "deleted": "已删除",
       "loading": "加载中…",
       "tooLarge": "图片过大，无法显示",
-      "cannotDisplay": "无法显示该图片"
+      "cannotDisplay": "无法显示该图片",
+      "sideBySide": "并排对比",
+      "swipe": "滑动对比",
+      "onionSkin": "洋葱皮叠加",
+      "empty": "空",
+      "opacity": "不透明度"
     },
     "preview": {
       "loading": "正在加载 diff…",

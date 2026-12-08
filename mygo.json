@@ -1,0 +1,9 @@
+{
+  "name": "GitWave",
+  "slug": "gitwave",
+  "identifier": "io.github.yangshifu1024.gitwave",
+  "version": "2.0.0",
+  "icon": "assets/icons/app-icon.png",
+  "main": "./cmd/gitwave",
+  "out": "build"
+}

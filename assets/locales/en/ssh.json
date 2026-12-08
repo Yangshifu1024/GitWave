@@ -21,7 +21,8 @@
       "success": "SSH connection successful",
       "failed": "SSH connection failed",
       "testing": "Testing…",
-      "run": "Run test"
+      "run": "Run test",
+      "response": "Response: {{out}}"
     },
     "loading": "Loading keys…",
     "loadFailed": "Failed to load: {{message}}",
@@ -36,6 +37,7 @@
       "starting": "Waiting for permission…",
       "retryHint": "The service is still not running — retry, or run this in an elevated terminal: sc config ssh-agent start= auto && sc start ssh-agent"
     },
-    "removeKey": "Remove {{path}}"
+    "removeKey": "Remove {{path}}",
+    "loaded": "loaded"
   }
 }

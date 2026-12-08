@@ -45,7 +45,12 @@
       "deleted": "Deleted",
       "loading": "Loading…",
       "tooLarge": "Image too large to display",
-      "cannotDisplay": "Unable to display this image"
+      "cannotDisplay": "Unable to display this image",
+      "sideBySide": "Side by Side",
+      "swipe": "Swipe",
+      "onionSkin": "Onion Skin",
+      "empty": "Empty",
+      "opacity": "Opacity"
     },
     "preview": {
       "loading": "Loading diff…",

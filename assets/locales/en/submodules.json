@@ -7,6 +7,7 @@
     "updateSingle": "Update selected submodule",
     "updateRecursive": "Update submodule and nested submodules",
     "notInitialized": "not initialized",
+    "initialized": "initialized",
     "current": "up to date",
     "updateAvailable": "update available",
     "path": "Path in repository",
@@ -27,7 +28,8 @@
       "withCredentials": "Add with credentials…",
       "credentialsDescription": "Use these credentials when adding the submodule from '{{remote}}'.",
       "urlPlaceholder": "Submodule URL",
-      "pathPlaceholder": "Path, e.g. libs/util"
+      "pathPlaceholder": "Path, e.g. libs/util",
+      "branchPlaceholder": "Branch (optional)"
     },
     "deinit": {
       "title": "Deinit submodule {{name}}?",

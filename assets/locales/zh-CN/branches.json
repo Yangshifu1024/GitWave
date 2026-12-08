@@ -45,6 +45,7 @@
       "selectWorkspace": "选择工作区以查看分支",
       "selectRepo": "选择仓库以查看分支",
       "empty": "未找到分支",
+      "emptyRemote": "暂无远程分支",
       "localGroup": "本地"
     },
     "switch": {
@@ -61,7 +62,11 @@
       "placeholder": "feature/my-branch",
       "create": "创建",
       "created": "已从 {{base}} 创建分支 {{name}}",
-      "name": "分支名称"
+      "name": "分支名称",
+      "checkout": "检出新分支",
+      "fromCommit": "基于提交：{{sha}}",
+      "quickCreateConfirm": "在 {{sha}} 处创建并检出分支「{{name}}」？",
+      "createAndCheckout": "创建并检出"
     },
     "deleteDialog": {
       "title": "删除分支",
@@ -89,7 +94,8 @@
     "rename": {
       "title": "重命名分支",
       "confirm": "重命名",
-      "done": "已将 {{old}} 重命名为 {{name}}"
+      "done": "已将 {{old}} 重命名为 {{name}}",
+      "renaming": "正在重命名：{{name}}"
     },
     "tracking": {
       "title": "跟踪分支 — {{name}}",
@@ -99,7 +105,8 @@
       "confirm": "设置跟踪",
       "done": "{{name}} 现在跟踪 {{upstream}}",
       "cleared": "已清除 {{name}} 的上游",
-      "aria": "上游分支"
+      "aria": "上游分支",
+      "placeholder": "origin/main（留空可取消关联）"
     },
     "merge": {
       "title": "合并分支",
@@ -162,8 +169,15 @@
       "worktreeStatusError": "无法验证工作副本。",
       "orderHint": "Commit 将按当前顺序重放。开始 rebase 可能重写此分支的历史。",
       "moveEarlier": "向前移动",
-      "moveLater": "向后移动"
+      "moveLater": "向后移动",
+      "bannerInProgress": "仓库操作进行中：{{op}}",
+      "skip": "跳过",
+      "abort": "中止"
     },
+    "picker": {
+      "placeholder": "切换分支…"
+    },
+    "detachedHead": "HEAD（游离状态）",
     "graph": {
       "loadOlder": "加载更多提交",
       "selectWorkspaceTitle": "选择工作区",

@@ -26,10 +26,13 @@
       "notNow": "暂不",
       "configure": "配置"
     },
+    "committed": "已提交 {{sha}}",
+    "copyRelativePath": "复制相对路径",
     "ai": {
       "notConfiguredTitle": "未配置 AI 服务商",
       "notConfiguredDescription": "请在「设置 → AI 提供商」中完成配置。",
-      "fallbackNotice": "主 AI 服务商请求失败——响应由 {{provider}} 提供"
+      "fallbackNotice": "主 AI 服务商请求失败——响应由 {{provider}} 提供",
+      "privateKeyDirectBlocked": "在 diff 中检测到私钥内容——已自动改为打开脱敏预览。"
     },
     "noRepoTitle": "未选择仓库",
     "noRepoDescription": "选择一个仓库以查看未提交的变更。",
@@ -58,10 +61,15 @@
       "directory": "目录",
       "extension": "扩展名",
       "ignoreGitignoreDisabled": "不允许忽略 .gitignore 本身",
-      "onlyUntrackedDisabled": "只能忽略未跟踪的文件"
+      "onlyUntrackedDisabled": "只能忽略未跟踪的文件",
+      "exactFile": "忽略精确文件：{{pattern}}",
+      "extensionPattern": "忽略所有 *{{ext}} 文件：*{{ext}}",
+      "directoryPattern": "忽略目录：{{pattern}}",
+      "added": "已将 {{pattern}} 添加到 .gitignore"
     },
     "messageBox": {
       "ariaLabel": "提交信息",
+      "typeLabel": "类型",
       "placeholder": "feat: 在此输入提交信息…",
       "charCount": "{{chars}} 字符",
       "charCountFirstLine": "{{chars}} 字符（首行超过 72：{{firstLine}}）",
@@ -152,7 +160,13 @@
       "stage": "部分暂存",
       "unstage": "部分取消暂存",
       "hunk": "应用整个 hunk",
+      "unstageHunk": "取消暂存 hunk",
+      "singleHunkError": "选择了多个 hunk——请仅在单个 hunk 内选行，或直接暂存整个 hunk。",
       "lines": "应用所选行（{{count}}）"
+    },
+    "diff": {
+      "pinBelowHeader": "固定到标题栏下方",
+      "dismissExplanation": "关闭解释"
     }
   }
 }

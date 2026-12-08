@@ -10,6 +10,8 @@
     "general": {
       "uiLanguage": "UI language",
       "uiLanguageHint": "Interface language. Applied immediately; native menu bars update in a moment.",
+      "languages": "Languages",
+      "repoPolicyUpdated": "Repository AI policy updated",
       "aiLanguage": "AI language",
       "aiLanguageHint": "Language AI uses for its replies — commit messages, PR descriptions and explanations. Prompts are not translated.",
       "autoRefresh": "Auto refresh",
@@ -31,11 +33,14 @@
     },
     "appearance": {
       "style": "Style",
+      "materialSection": "Material & Color Mode",
       "styleNeutral": "NSH Neutral",
       "styleRadix": "Radix",
+      "styleGlass": "Glass",
       "styleNeutralGlass": "Neutral Glass",
       "styleRadixGlass": "Radix Glass",
       "styleLiquidGlass": "Liquid Glass",
+      "applyFonts": "Apply Fonts",
       "theme": "Color mode",
       "themeLight": "Light",
       "themeDark": "Dark",
@@ -75,7 +80,9 @@
       "invalid": "Enter a valid shortcut for {{action}}.",
       "reserved": "The shortcut for {{action}} is reserved by the system.",
       "modifierRequired": "The shortcut for {{action}} needs Ctrl, Command, or Alt.",
-      "conflict": "The shortcut for {{action}} is already assigned."
+      "conflict": "The shortcut for {{action}} is already assigned.",
+      "resetDefaults": "Reset Defaults",
+      "resetDone": "Shortcuts reset to defaults"
     },
     "saveRefresh": "Save Refresh Settings",
     "refreshSaved": "Refresh settings saved",

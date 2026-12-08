@@ -6,6 +6,9 @@
     "createdTag": "已创建 tag {{name}}",
     "changesStashed": "改动已贮藏",
     "repoAddedPartial": "已添加 {{added}} 个仓库 · 跳过 {{skipped}} · 失败 {{failed}}",
+    "autoRefreshBadgeSec": "自动 {{n}}s",
+    "autoRefreshBadgeMin": "自动 {{n}}m",
+    "autoRefreshTooltip": "自动刷新已开启（点击立即刷新）",
     "sync": {
       "running": "正在{{operation}}…",
       "completed": "{{operation}}完成",
@@ -35,6 +38,7 @@
       "pushFailed": "推送失败",
       "cancelling": "正在取消…",
       "cancelled": "已取消",
+      "cancel": "取消同步",
       "refreshTimedOut": "工作区刷新超时",
       "refreshing": "正在刷新…",
       "refreshed": "已刷新",

@@ -45,7 +45,10 @@
       "confirmTitle": "将“{{name}}”重置到 {{oid}}？",
       "confirmDescription": "硬重置：分支指针会移动，未提交的更改会被丢弃。无法自动撤销——reflog 仍会保留记录。",
       "confirm": "重置并丢弃更改",
-      "done": "分支已重置到 {{oid}}"
+      "done": "分支已重置到 {{oid}}",
+      "softOption": "Soft — 仅移动 HEAD（保留暂存区和工作树改动）",
+      "mixedOption": "Mixed — 移动 HEAD 并取消暂存（保留工作树）",
+      "hardOption": "Hard — 丢弃所有暂存区和工作树改动"
     },
     "header": {
       "loading": "正在加载提交…",
@@ -88,7 +91,8 @@
       "deleteAria": "删除标签 {{name}}",
       "namePlaceholder": "标签名（如 v1.2.0）",
       "annotationPlaceholder": "附注（可选——留空则为轻量标签）",
-      "created": "已将 {{sha}} 标记为 {{name}}"
+      "created": "已将 {{sha}} 标记为 {{name}}",
+      "annotatedLabel": "附注标签"
     },
     "explain": {
       "titleWithSubject": "解释：{{subject}}",
@@ -115,6 +119,11 @@
       "target": "{{repository}} · {{head}}（{{oid}}）",
       "useGenerated": "使用生成的描述",
       "base": "目标分支",
+      "head": "源分支",
+      "draft": "草稿 Pull Request",
+      "draftWithAi": "用 AI 起草",
+      "urlLabel": "PR 链接：{{url}}",
+      "ready": "Pull Request 已就绪：{{url}}",
       "publish": "在 GitHub 上创建"
     },
     "ai": {
