@@ -169,7 +169,7 @@ jobs:
           test -f release-out/SHA256SUMS
           cp release-out/SHA256SUMS "release-files/SHA256SUMS-${{ matrix.slug }}.txt"
           ls -lh release-files/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: gitwave-release-${{ matrix.slug }}
           path: release-files/*
