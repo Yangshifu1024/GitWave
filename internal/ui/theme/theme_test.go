@@ -1,9 +1,11 @@
 package theme
 
 import (
+	"math"
 	"testing"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -120,5 +122,74 @@ func TestVibrancyForCrossPlatform(t *testing.T) {
 	}
 	if tint := VibrancyTintFor(StyleDefault); tint != "" {
 		t.Fatalf("StyleDefault VibrancyTint = %q, want empty", tint)
+	}
+}
+
+func linearizeChannel(v uint8) float64 {
+	c := float64(v) / 255.0
+	if c <= 0.03928 {
+		return c / 12.92
+	}
+	return math.Pow((c+0.055)/1.055, 2.4)
+}
+
+func relativeLuminance(c s.Color) float64 {
+	return 0.2126*linearizeChannel(c.R) +
+		0.7152*linearizeChannel(c.G) +
+		0.0722*linearizeChannel(c.B)
+}
+
+func contrastRatio(fg, bg s.Color) float64 {
+	l1 := relativeLuminance(fg)
+	l2 := relativeLuminance(bg)
+	if l1 < l2 {
+		l1, l2 = l2, l1
+	}
+	return (l1 + 0.05) / (l2 + 0.05)
+}
+
+func TestThemeWCAGContrastAndGlassAlpha(t *testing.T) {
+	for _, style := range AllStyles {
+		pal := BuildPalette(style, true, "", "")
+		light, dark := pal.ToMyGoThemes(13)
+
+		for modeName, th := range map[string]*ui.Theme{"light": light, "dark": dark} {
+			if ratio := contrastRatio(th.Text, th.Background); ratio < 7.0 {
+				t.Errorf("%s/%s Text on Background contrast = %.2f, want >= 7.0 (AAA)", style, modeName, ratio)
+			}
+			if ratio := contrastRatio(th.Text, th.Surface); ratio < 7.0 {
+				t.Errorf("%s/%s Text on Surface contrast = %.2f, want >= 7.0 (AAA)", style, modeName, ratio)
+			}
+			if ratio := contrastRatio(th.TextMuted, th.Background); ratio < 4.5 {
+				t.Errorf("%s/%s TextMuted on Background contrast = %.2f, want >= 4.5 (AA)", style, modeName, ratio)
+			}
+			if style.HasGlass() {
+				if ratio := contrastRatio(th.TextMuted, th.Surface); ratio < 4.5 {
+					t.Errorf("%s/%s glass TextMuted on Surface contrast = %.2f, want >= 4.5 (AA)", style, modeName, ratio)
+				}
+			}
+		}
+
+		for _, role := range []string{"title", "sidebar"} {
+			lCol, dCol, ok := GlassSurfaceColor(style, role).Pair()
+			if !ok {
+				t.Fatalf("%s role %q did not return LightDark pair", style, role)
+			}
+			if lCol.A >= 128 || dCol.A >= 128 {
+				t.Errorf("%s role %q expected translucent alpha < 0.50 (128), got light=%d dark=%d", style, role, lCol.A, dCol.A)
+			}
+		}
+
+		popL, popD, ok := GlassSurfaceColor(style, "popover").Pair()
+		if !ok {
+			t.Fatalf("%s popover did not return LightDark pair", style)
+		}
+		if popL.A < 229 || popD.A < 229 {
+			t.Errorf("%s popover expected high-opacity alpha >= 0.90 (229), got light=%d dark=%d", style, popL.A, popD.A)
+		}
+
+		if panelCol := GlassSurfaceColor(style, "panel"); panelCol != s.Palette.Background {
+			t.Errorf("%s panel color = %+v, want s.Palette.Background", style, panelCol)
+		}
 	}
 }

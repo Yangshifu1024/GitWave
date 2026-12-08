@@ -12,7 +12,7 @@ import (
 
 	"github.com/Yangshifu1024/GitWave/internal/domain"
 	"github.com/Yangshifu1024/GitWave/internal/domain/errcodes"
-	"github.com/Yangshifu1024/GitWave/internal/gitcli/oscommands"
+	"github.com/Yangshifu1024/GitWave/internal/oscommands"
 )
 
 // InteractiveRebaseAction represents a todo action in an interactive rebase plan.

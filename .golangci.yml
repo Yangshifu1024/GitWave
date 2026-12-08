@@ -1,0 +1,79 @@
+version: "2"
+
+linters:
+  enable:
+    - depguard
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+
+  settings:
+    depguard:
+      rules:
+        domain-pure:
+          files:
+            - "internal/domain/**/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/Yangshifu1024/GitWave/internal/domain
+
+        oscommands-leaf:
+          files:
+            - "internal/oscommands/**/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/Yangshifu1024/GitWave/internal/oscommands
+
+        infra-isolation:
+          files:
+            - "internal/infra/**/*.go"
+            - "!$test"
+          deny:
+            - pkg: github.com/Yangshifu1024/GitWave/internal/gitcli
+              desc: infra must not depend on gitcli
+            - pkg: github.com/Yangshifu1024/GitWave/internal/storage
+              desc: infra must not depend on storage
+            - pkg: github.com/Yangshifu1024/GitWave/internal/app
+              desc: infra must not depend on app
+            - pkg: github.com/Yangshifu1024/GitWave/internal/ui
+              desc: infra must not depend on ui
+
+        gitcli-isolation:
+          files:
+            - "internal/gitcli/**/*.go"
+            - "!$test"
+          deny:
+            - pkg: github.com/Yangshifu1024/GitWave/internal/storage
+              desc: gitcli must not depend on storage
+            - pkg: github.com/Yangshifu1024/GitWave/internal/app
+              desc: gitcli must not depend on app
+            - pkg: github.com/Yangshifu1024/GitWave/internal/ui
+              desc: gitcli must not depend on ui
+
+        storage-isolation:
+          files:
+            - "internal/storage/**/*.go"
+            - "!$test"
+          deny:
+            - pkg: github.com/Yangshifu1024/GitWave/internal/gitcli
+              desc: storage must not depend on gitcli
+            - pkg: github.com/Yangshifu1024/GitWave/internal/app
+              desc: storage must not depend on app
+            - pkg: github.com/Yangshifu1024/GitWave/internal/ui
+              desc: storage must not depend on ui
+
+        ui-isolation:
+          files:
+            - "internal/ui/**/*.go"
+            - "!$test"
+          deny:
+            - pkg: github.com/Yangshifu1024/GitWave/internal/storage
+              desc: ui must go through app/state rather than importing storage directly
+            - pkg: os/exec
+              desc: ui must never execute subprocesses directly
+            - pkg: database/sql
+              desc: ui must never access SQL directly

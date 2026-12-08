@@ -50,6 +50,7 @@ func main() {
 		Settings:   ps.Settings,
 		Logger:     logger,
 		LogCloser:  logCloser,
+		StateDir:   logDir,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "gitwave: init app context: %v\n", err)

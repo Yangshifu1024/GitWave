@@ -35,6 +35,7 @@ type AppContext struct {
 	Logger     *slog.Logger
 
 	logCloser   io.Closer
+	stateDir    string
 	aiPreviews  *PreviewStore
 	syncCancels *SyncCancelRegistry
 	closeOnce   sync.Once
@@ -54,6 +55,7 @@ type Options struct {
 	Sysmon     *sysmon.Sampler
 	Logger     *slog.Logger
 	LogCloser  io.Closer
+	StateDir   string
 }
 
 // NewAppContext initializes an AppContext with sensible defaults for omitted infrastructure components.
@@ -116,6 +118,7 @@ func NewAppContext(opts Options) (*AppContext, error) {
 		Sysmon:      sm,
 		Logger:      logger,
 		logCloser:   opts.LogCloser,
+		stateDir:    opts.StateDir,
 		aiPreviews:  newPreviewStore(),
 		syncCancels: newSyncCancelRegistry(),
 	}
@@ -207,6 +210,14 @@ func (a *AppContext) resolveActiveRepo(ctx context.Context, workspaceID string) 
 		errcodes.UsecaseRepoNotFound,
 		"active repository does not exist in workspace",
 	)
+}
+
+// DataDir returns the active application data/state directory.
+func (a *AppContext) DataDir() (string, error) {
+	if a != nil && a.stateDir != "" {
+		return a.stateDir, nil
+	}
+	return storage.StateDir()
 }
 
 // VerifyGitVersion ensures the system git executable is installed and meets MinGitVersion.

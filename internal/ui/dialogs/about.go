@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/Yangshifu1024/GitWave/assets"
-	"github.com/Yangshifu1024/GitWave/internal/storage"
 	"github.com/Yangshifu1024/GitWave/internal/ui/icons"
 	"github.com/Yangshifu1024/GitWave/internal/ui/kit"
 	"github.com/Yangshifu1024/GitWave/internal/ui/state"
@@ -108,12 +107,12 @@ func AboutDialog(st *state.AppState) {
 			ui.Row().Style(s.Padding(8, 0, 0, 0), s.Gap(8), s.Align(s.Center), s.Justify(s.Center), s.Wrap(true)).Children(func() {
 				ui.Button("").Disabled(opening).OnClick(func() {
 					runExternal(func() error {
-						dir, err := storage.StateDir()
-						if err != nil {
-							return err
-						}
 						if st.Ctx == nil || st.Ctx.ExtTools == nil {
 							return nil
+						}
+						dir, err := st.Ctx.DataDir()
+						if err != nil {
+							return err
 						}
 						return st.Ctx.ExtTools.OpenInFileManager(dir)
 					})

@@ -50,7 +50,7 @@ go-test: ## Run Go tests + locale check (CGO_ENABLED=0)
 	$(PYTHON) assets/locales/check.py
 
 go-race: ## Run Go race detector on headless packages
-	go test -mod=readonly -race -count=1 ./internal/domain/... ./internal/storage/... ./internal/gitcli/... ./internal/infra/... ./internal/app/... ./internal/ui/i18n/... ./internal/ui/theme/... ./internal/ui/state/...
+	go test -mod=readonly -race -count=1 ./internal/domain/... ./internal/storage/... ./internal/oscommands/... ./internal/gitcli/... ./internal/infra/... ./internal/app/... ./internal/ui/i18n/... ./internal/ui/theme/... ./internal/ui/state/...
 
 go-build: ## Build Go GitWave desktop binary (CGO_ENABLED=0)
 	CGO_ENABLED=0 go build -mod=readonly -o build/gitwave ./cmd/gitwave

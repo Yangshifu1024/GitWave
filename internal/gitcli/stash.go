@@ -9,8 +9,8 @@ import (
 
 	"github.com/Yangshifu1024/GitWave/internal/domain"
 	"github.com/Yangshifu1024/GitWave/internal/domain/errcodes"
-	"github.com/Yangshifu1024/GitWave/internal/gitcli/oscommands"
 	"github.com/Yangshifu1024/GitWave/internal/gitcli/patch"
+	"github.com/Yangshifu1024/GitWave/internal/oscommands"
 )
 
 // ListStashes returns all stash entries ordered from newest (index 0) to oldest.

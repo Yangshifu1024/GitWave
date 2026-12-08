@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Yangshifu1024/GitWave/internal/gitcli/oscommands"
+	"github.com/Yangshifu1024/GitWave/internal/oscommands"
 )
 
 const defaultIdleTimeout = 60 * time.Second

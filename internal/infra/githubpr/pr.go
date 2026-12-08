@@ -9,7 +9,7 @@ import (
 
 	"github.com/Yangshifu1024/GitWave/internal/domain"
 	"github.com/Yangshifu1024/GitWave/internal/domain/errcodes"
-	"github.com/Yangshifu1024/GitWave/internal/gitcli/oscommands"
+	"github.com/Yangshifu1024/GitWave/internal/oscommands"
 )
 
 // PRTarget describes the GitHub repository and branches for a pull request.

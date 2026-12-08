@@ -13,7 +13,7 @@ import (
 	"github.com/Yangshifu1024/GitWave/internal/domain"
 	"github.com/Yangshifu1024/GitWave/internal/domain/errcodes"
 	"github.com/Yangshifu1024/GitWave/internal/gitcli/askpass"
-	"github.com/Yangshifu1024/GitWave/internal/gitcli/oscommands"
+	"github.com/Yangshifu1024/GitWave/internal/oscommands"
 )
 
 const defaultSyncTimeout = 5 * time.Minute
