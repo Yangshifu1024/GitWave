@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"runtime"
 	"sync"
+	"sync/atomic"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -40,14 +41,9 @@ type settingsPaneKey struct {
 	locale string
 }
 
-type settingsBundle struct {
-	ar            app.AutoRefreshConfig
-	ai            app.LoadedGlobalAISettings
-	keys          map[string]bool
+type networkSettingsBundle struct {
 	proxy         domain.ProxySettings
 	detectedProxy string
-	ssh           ssh.KeyListStatus
-	prefs         app.DesktopPreferences
 }
 
 type settingsSignals struct {
@@ -97,7 +93,6 @@ type settingsSignals struct {
 	sshErr          *ui.Signal[string]
 
 	errBanner *ui.Signal[string]
-	hydrating bool
 
 	nextDraftID uint64
 }
@@ -121,11 +116,74 @@ func newSettingsSignals(st *state.AppState) *settingsSignals {
 		}
 	}
 
+	autoRefreshOnInit := false
+	autoRefreshMinsInit := "5"
+	aiLangOptInit := "system"
+	aiProvInit := "none"
+	aiModelInit := ""
+	aiBaseURLInit := ""
+	aiOfflineInit := false
+	var aiSnapshotInit *string
+	var aiFailoverInit []fallbackDraft
+	aiKeyStatusesInit := map[string]bool{}
+	var nextDraftID uint64
+
+	if st.Ctx != nil {
+		bg := context.Background()
+		if ar, err := st.Ctx.GetAutoRefreshConfig(bg); err == nil {
+			autoRefreshOnInit = ar.Enabled
+			mins := ar.IntervalSeconds / 60
+			if mins < 1 {
+				mins = 1
+			}
+			autoRefreshMinsInit = fmt.Sprintf("%d", mins)
+		}
+		if prefs, err := st.Ctx.GetDesktopPreferences(bg); err == nil && prefs.AILanguage != "" {
+			aiLangOptInit = prefs.AILanguage
+		}
+		if loadedAI, err := st.Ctx.GetGlobalAISettings(bg); err == nil {
+			aiSnapshotInit = loadedAI.Snapshot
+			if loadedAI.Settings.Provider != nil && *loadedAI.Settings.Provider != "" {
+				aiProvInit = *loadedAI.Settings.Provider
+			}
+			if loadedAI.Settings.Model != nil {
+				aiModelInit = *loadedAI.Settings.Model
+			}
+			if loadedAI.Settings.BaseURL != nil {
+				aiBaseURLInit = *loadedAI.Settings.BaseURL
+			}
+			aiOfflineInit = loadedAI.Settings.Offline
+			if len(loadedAI.Settings.Failover) > 0 {
+				aiFailoverInit = make([]fallbackDraft, 0, len(loadedAI.Settings.Failover))
+				for _, fb := range loadedAI.Settings.Failover {
+					nextDraftID++
+					m := ""
+					if fb.Model != nil {
+						m = *fb.Model
+					}
+					u := ""
+					if fb.BaseURL != nil {
+						u = *fb.BaseURL
+					}
+					aiFailoverInit = append(aiFailoverInit, fallbackDraft{
+						id:      nextDraftID,
+						prov:    ui.NewSignal(fb.Provider),
+						model:   ui.NewSignal(m),
+						baseURL: ui.NewSignal(u),
+					})
+				}
+			}
+		}
+		if keys, err := st.Ctx.GetProviderKeyStatuses(); err == nil && keys != nil {
+			aiKeyStatusesInit = keys
+		}
+	}
+
 	return &settingsSignals{
 		langOpt:         ui.NewSignal(st.Locale.Locale.Peek()),
-		aiLangOpt:       ui.NewSignal("system"),
-		autoRefreshOn:   ui.NewSignal(false),
-		autoRefreshMins: ui.NewSignal("5"),
+		aiLangOpt:       ui.NewSignal(aiLangOptInit),
+		autoRefreshOn:   ui.NewSignal(autoRefreshOnInit),
+		autoRefreshMins: ui.NewSignal(autoRefreshMinsInit),
 
 		styleIdx: ui.NewSignal(materialIdx(st.Theme.Style.Peek())),
 		modeIdx:  ui.NewSignal(themeModeIdx(st.Theme.Mode.Peek())),
@@ -135,14 +193,14 @@ func newSettingsSignals(st *state.AppState) *settingsSignals {
 		monoSize: ui.NewSignal(fmt.Sprintf("%.0f", st.Theme.MonoSize.Peek())),
 
 		aiSubTab:      ui.NewSignal(0),
-		aiProv:        ui.NewSignal("none"),
-		aiModel:       ui.NewSignal(""),
-		aiBaseURL:     ui.NewSignal(""),
-		aiOffline:     ui.NewSignal(false),
+		aiProv:        ui.NewSignal(aiProvInit),
+		aiModel:       ui.NewSignal(aiModelInit),
+		aiBaseURL:     ui.NewSignal(aiBaseURLInit),
+		aiOffline:     ui.NewSignal(aiOfflineInit),
 		aiAPIKey:      ui.NewSignal(""),
-		aiKeyStatuses: ui.NewSignalFunc(map[string]bool{}, nil),
-		aiSnapshot:    ui.NewSignal[*string](nil),
-		aiFailover:    ui.NewSignalFunc([]fallbackDraft(nil), nil),
+		aiKeyStatuses: ui.NewSignalFunc(aiKeyStatusesInit, nil),
+		aiSnapshot:    ui.NewSignal(aiSnapshotInit),
+		aiFailover:    ui.NewSignalFunc(aiFailoverInit, nil),
 		ollamaModels:  ui.NewSignalFunc([]string(nil), nil),
 		ollamaProbed:  ui.NewSignal(false),
 		ollamaLoading: ui.NewSignal(false),
@@ -167,7 +225,22 @@ func newSettingsSignals(st *state.AppState) *settingsSignals {
 		sshTestRes:      ui.NewSignal[*sshTestResult](nil),
 		sshErr:          ui.NewSignal(""),
 
-		errBanner: ui.NewSignal(""),
+		errBanner:   ui.NewSignal(""),
+		nextDraftID: nextDraftID,
+	}
+}
+
+// CloseSettingsWindow closes the active child Settings window for st, if any.
+func CloseSettingsWindow(st *state.AppState) {
+	if st == nil {
+		return
+	}
+	settingsWinMu.Lock()
+	existing := settingsWins[st]
+	delete(settingsWins, st)
+	settingsWinMu.Unlock()
+	if existing != nil && !existing.IsDestroyed() {
+		existing.Close()
 	}
 }
 
@@ -204,6 +277,7 @@ func OpenSettingsTab(st *state.AppState, tab int) {
 	}
 
 	var win *mygo.Window
+	var winClosed atomic.Bool
 	win = mygo.NewWindow(mygo.WindowOptions{
 		Title:                st.Locale.T("settings.title"),
 		Width:                840,
@@ -233,12 +307,14 @@ func OpenSettingsTab(st *state.AppState, tab int) {
 				}
 				return s.Background(s.Palette.Background)
 			}))
-			ui.Shortcut(ui.Cmd, ui.KeyW, func() {
+			if ks, err := ui.ParseKeyShortcut("CmdOrCtrl+W"); err == nil && !ks.IsZero() {
+				ui.Shortcut(ks.Mods, ks.Key, func() {
+					win.Close()
+				})
+			}
+			viewWithLifecycle(st, func() {
 				win.Close()
-			})
-			View(st, func() {
-				win.Close()
-			})()
+			}, &winClosed)()
 		}),
 	})
 
@@ -247,6 +323,7 @@ func OpenSettingsTab(st *state.AppState, tab int) {
 	settingsWinMu.Unlock()
 
 	win.OnClosed(func() {
+		winClosed.Store(true)
 		settingsWinMu.Lock()
 		if settingsWins[st] == win {
 			delete(settingsWins, st)
@@ -258,6 +335,10 @@ func OpenSettingsTab(st *state.AppState, tab int) {
 // View renders the Settings layout (left sidebar rail + right scrollable section pane)
 // suitable for both the native Settings window and headless ui.Tester specs.
 func View(st *state.AppState, onClose func()) func() {
+	return viewWithLifecycle(st, onClose, nil)
+}
+
+func viewWithLifecycle(st *state.AppState, onClose func(), winClosed *atomic.Bool) func() {
 	return func() {
 		winCtx := ui.Current()
 		var tb ui.Reader[ui.TitleBar]
@@ -269,94 +350,70 @@ func View(st *state.AppState, onClose func()) func() {
 				winCtx.Toast(msg)
 			}
 		}
+		postUI := func(fn func()) {
+			if fn == nil {
+				return
+			}
+			if winClosed != nil && winClosed.Load() {
+				return
+			}
+			wrapped := func() {
+				if winClosed != nil && winClosed.Load() {
+					return
+				}
+				fn()
+			}
+			if winCtx != nil {
+				winCtx.Post(wrapped)
+				return
+			}
+			st.Post(wrapped)
+		}
 
 		sig := newSettingsSignals(st)
 		reportErr := func(err error) {
 			if err == nil {
 				return
 			}
-			sig.errBanner.Set(err.Error())
+			sig.errBanner.Set(st.Locale.TranslateError(err))
 			st.ShowError(err)
 		}
 
 		if st.Ctx != nil {
-			state.RunTask(st, "settings-load", func(ctx context.Context) (settingsBundle, error) {
-				var b settingsBundle
-				b.ar, _ = st.Ctx.GetAutoRefreshConfig(ctx)
-				b.ai, _ = st.Ctx.GetGlobalAISettings(ctx)
-				b.keys, _ = st.Ctx.GetProviderKeyStatuses()
-				b.proxy, _ = st.Ctx.LoadProxySettings(ctx)
-				b.detectedProxy = st.Ctx.DetectedSystemProxy()
-				b.ssh, _ = st.Ctx.ListSSHKeysWithStatus(ctx)
-				b.prefs, _ = st.Ctx.GetDesktopPreferences(ctx)
-				return b, nil
-			}, func(b settingsBundle, _ error) {
-				sig.hydrating = true
-				defer func() { sig.hydrating = false }()
-				sig.autoRefreshOn.Set(b.ar.Enabled)
-				mins := b.ar.IntervalSeconds / 60
-				if mins < 1 {
-					mins = 1
-				}
-				sig.autoRefreshMins.Set(fmt.Sprintf("%d", mins))
-				if b.prefs.AILanguage != "" {
-					sig.aiLangOpt.Set(b.prefs.AILanguage)
-				} else {
-					sig.aiLangOpt.Set("system")
-				}
-
-				sig.aiSnapshot.Set(b.ai.Snapshot)
-				if b.ai.Settings.Provider != nil && *b.ai.Settings.Provider != "" {
-					sig.aiProv.Set(*b.ai.Settings.Provider)
-				} else {
-					sig.aiProv.Set("none")
-				}
-				if b.ai.Settings.Model != nil {
-					sig.aiModel.Set(*b.ai.Settings.Model)
-				}
-				if b.ai.Settings.BaseURL != nil {
-					sig.aiBaseURL.Set(*b.ai.Settings.BaseURL)
-				}
-				sig.aiOffline.Set(b.ai.Settings.Offline)
-				drafts := make([]fallbackDraft, 0, len(b.ai.Settings.Failover))
-				for _, fb := range b.ai.Settings.Failover {
-					sig.nextDraftID++
-					m := ""
-					if fb.Model != nil {
-						m = *fb.Model
+			state.RunTask(st, "settings-load-network", func(ctx context.Context) (networkSettingsBundle, error) {
+				ps, _ := st.Ctx.LoadProxySettings(ctx)
+				return networkSettingsBundle{
+					proxy:         ps,
+					detectedProxy: st.Ctx.DetectedSystemProxy(),
+				}, nil
+			}, func(b networkSettingsBundle, _ error) {
+				postUI(func() {
+					if b.proxy.Mode != "" {
+						sig.proxyMode.Set(string(b.proxy.Mode))
 					}
-					u := ""
-					if fb.BaseURL != nil {
-						u = *fb.BaseURL
+					if b.proxy.ManualURL != nil {
+						sig.proxyURL.Set(*b.proxy.ManualURL)
 					}
-					drafts = append(drafts, fallbackDraft{
-						id:      sig.nextDraftID,
-						prov:    ui.NewSignal(fb.Provider),
-						model:   ui.NewSignal(m),
-						baseURL: ui.NewSignal(u),
-					})
-				}
-				sig.aiFailover.Set(drafts)
-				if b.keys != nil {
-					sig.aiKeyStatuses.Set(b.keys)
-				}
+					sig.detectedProxy.Set(b.detectedProxy)
+				})
+			})
 
-				if b.proxy.Mode != "" {
-					sig.proxyMode.Set(string(b.proxy.Mode))
+			state.RunTask(st, "settings-load-ssh", func(ctx context.Context) (ssh.KeyListStatus, error) {
+				return st.Ctx.ListSSHKeysWithStatus(ctx)
+			}, func(status ssh.KeyListStatus, err error) {
+				if err != nil {
+					return
 				}
-				if b.proxy.ManualURL != nil {
-					sig.proxyURL.Set(*b.proxy.ManualURL)
-				}
-				sig.detectedProxy.Set(b.detectedProxy)
-
-				sig.sshAgentRunning.Set(b.ssh.AgentRunning)
-				sig.sshKeys.Set(b.ssh.Keys)
+				postUI(func() {
+					sig.sshAgentRunning.Set(status.AgentRunning)
+					sig.sshKeys.Set(status.Keys)
+				})
 			})
 		}
 
 		// Immediate persistence watchers for General & Appearance controls.
 		ui.Watch(func() int { return sig.styleIdx.Get() }, func(idx, prev int) {
-			if sig.hydrating || idx == prev || idx < 0 || idx >= len(styleOptions) {
+			if idx == prev || idx < 0 || idx >= len(styleOptions) {
 				return
 			}
 			parsedStyle := theme.ParseStyle(styleOptions[idx])
@@ -366,7 +423,7 @@ func View(st *state.AppState, onClose func()) func() {
 			}
 		})
 		ui.Watch(func() int { return sig.modeIdx.Get() }, func(idx, prev int) {
-			if sig.hydrating || idx == prev || idx < 0 || idx >= len(modeOptions) {
+			if idx == prev || idx < 0 || idx >= len(modeOptions) {
 				return
 			}
 			parsedMode := theme.ParseMode(modeOptions[idx])
@@ -381,7 +438,7 @@ func View(st *state.AppState, onClose func()) func() {
 			}
 		})
 		ui.Watch(func() string { return sig.langOpt.Get() }, func(lang, prev string) {
-			if sig.hydrating || lang == "" || prev == "" || lang == prev || lang == st.Locale.Locale.Peek() {
+			if lang == "" || prev == "" || lang == prev || lang == st.Locale.Locale.Peek() {
 				return
 			}
 			st.Locale.SetLocale(lang)
@@ -391,7 +448,7 @@ func View(st *state.AppState, onClose func()) func() {
 			}
 		})
 		ui.Watch(func() string { return sig.aiLangOpt.Get() }, func(lang, prev string) {
-			if sig.hydrating || lang == "" || prev == "" || lang == prev || st.Ctx == nil {
+			if lang == "" || prev == "" || lang == prev || st.Ctx == nil {
 				return
 			}
 			val := lang

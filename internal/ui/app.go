@@ -16,6 +16,7 @@ import (
 	"github.com/Yangshifu1024/GitWave/internal/infra/sysmon"
 	"github.com/Yangshifu1024/GitWave/internal/ui/dialogs"
 	"github.com/Yangshifu1024/GitWave/internal/ui/i18n"
+	"github.com/Yangshifu1024/GitWave/internal/ui/settings"
 	"github.com/Yangshifu1024/GitWave/internal/ui/state"
 	"github.com/Yangshifu1024/GitWave/internal/ui/theme"
 	"github.com/Yangshifu1024/GitWave/internal/ui/workbench"
@@ -96,6 +97,9 @@ func Run(appCtx *app.AppContext) error {
 		})
 		st.BindUI(nil, mainWin)
 		dialogs.InstallQuitGuard(mainWin, st)
+		mainWin.OnClosed(func() {
+			settings.CloseSettingsWindow(st)
+		})
 
 		st.CheckGitVersion()
 		st.LoadWorkspaces("")
@@ -115,6 +119,7 @@ func Run(appCtx *app.AppContext) error {
 	})
 
 	mygo.App.OnQuit(func() {
+		settings.CloseSettingsWindow(st)
 		autoMu.Lock()
 		if autoRefresh != nil {
 			autoRefresh.Stop()

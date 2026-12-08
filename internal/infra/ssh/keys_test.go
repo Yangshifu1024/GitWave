@@ -15,11 +15,19 @@ import (
 	"github.com/Yangshifu1024/GitWave/internal/oscommands"
 )
 
+func setTestHome(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	return dir
+}
+
 func TestSSHManagerOperationsWithFakeRunner(t *testing.T) {
 	ctx := context.Background()
 
 	// ListKeys parses loaded agent identities even when ~/.ssh scan is absent/isolated.
-	t.Setenv("HOME", t.TempDir())
+	setTestHome(t)
 	runner := oscommands.NewFakeRunner(oscommands.ScriptedResponse{
 		Result: oscommands.Result{
 			Stdout:   []byte("256 SHA256:abcdef123456 alice@work (ED25519)\n"),
@@ -105,7 +113,7 @@ func TestSSHManagerOperationsWithFakeRunner(t *testing.T) {
 
 func TestSSHListKeysWithStatus(t *testing.T) {
 	ctx := context.Background()
-	t.Setenv("HOME", t.TempDir())
+	setTestHome(t)
 
 	// Exit 0 with identities -> AgentRunning=true and keys parsed
 	withKeys := oscommands.NewFakeRunner(oscommands.ScriptedResponse{
@@ -155,8 +163,7 @@ func TestSSHListKeysWithStatus(t *testing.T) {
 
 func TestSSHListKeysMatchesByFingerprintNotComment(t *testing.T) {
 	ctx := context.Background()
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := setTestHome(t)
 	sshDir := filepath.Join(home, ".ssh")
 	if err := os.MkdirAll(sshDir, 0o700); err != nil {
 		t.Fatalf("MkdirAll: %v", err)
@@ -218,5 +225,20 @@ func TestSSHRejectsLeadingDashArguments(t *testing.T) {
 	}
 	if len(runner.Recorded) != 0 {
 		t.Fatalf("expected no command executed for rejected args, got %+v", runner.Recorded)
+	}
+}
+
+func TestSSHExpandHome(t *testing.T) {
+	home := setTestHome(t)
+
+	if got := expandHome("~"); got != home {
+		t.Fatalf("expandHome(~) = %q, want %q", got, home)
+	}
+	wantSub := filepath.Join(home, "id_ed25519")
+	if got := expandHome("~/id_ed25519"); got != wantSub {
+		t.Fatalf("expandHome(~/id_ed25519) = %q, want %q", got, wantSub)
+	}
+	if got := expandHome(`~\id_ed25519`); got != wantSub {
+		t.Fatalf("expandHome(~\\id_ed25519) = %q, want %q", got, wantSub)
 	}
 }

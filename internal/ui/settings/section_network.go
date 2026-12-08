@@ -21,19 +21,16 @@ func renderNetworkSection(st *state.AppState, sig *settingsSignals, toast func(s
 		sig.errBanner.Set("")
 		mode := domain.ProxyMode(sig.proxyMode.Peek())
 		ps := domain.ProxySettings{Mode: mode}
-		if mode == domain.ProxyModeManual {
-			u := strings.TrimSpace(sig.proxyURL.Peek())
-			if u != "" {
-				ps.ManualURL = &u
-			}
-		} else if u := strings.TrimSpace(sig.proxyURL.Peek()); u != "" {
+		if u := strings.TrimSpace(sig.proxyURL.Peek()); u != "" {
 			ps.ManualURL = &u
 		}
 		if err := st.Ctx.SaveProxySettings(context.Background(), ps); err != nil {
 			reportErr(err)
 			return
 		}
-		sig.detectedProxy.Set(st.Ctx.DetectedSystemProxy())
+		if mode == domain.ProxyModeSystem {
+			sig.detectedProxy.Set(st.Ctx.DetectedSystemProxy())
+		}
 		toast(st.Locale.T("settings.network.saved"))
 	}
 

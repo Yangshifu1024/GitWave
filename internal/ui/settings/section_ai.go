@@ -49,8 +49,8 @@ func renderAISection(st *state.AppState, sig *settingsSignals, toast func(string
 		if p == "none" {
 			p = ""
 		}
-		if (p == "openai" || p == "anthropic") && strings.TrimSpace(sig.aiAPIKey.Peek()) != "" {
-			if err := st.Ctx.SetProviderAPIKey(p, sig.aiAPIKey.Peek()); err != nil {
+		if key := strings.TrimSpace(sig.aiAPIKey.Peek()); (p == "openai" || p == "anthropic") && key != "" {
+			if err := st.Ctx.SetProviderAPIKey(p, key); err != nil {
 				reportErr(err)
 				return
 			}
@@ -257,7 +257,11 @@ func renderAIProviderTab(
 								}
 								sig.errBanner.Set("")
 								curProv := sig.aiProv.Peek()
-								if err := st.Ctx.SetProviderAPIKey(curProv, sig.aiAPIKey.Peek()); err != nil {
+								key := strings.TrimSpace(sig.aiAPIKey.Peek())
+								if key == "" {
+									return
+								}
+								if err := st.Ctx.SetProviderAPIKey(curProv, key); err != nil {
 									reportErr(err)
 									return
 								}

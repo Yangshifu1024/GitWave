@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	// StyleKey persists the 5-theme appearance style (`neutral`, `radix`, `neutral_glass`, `radix_glass`, `liquid_glass`).
+	// StyleKey persists the appearance style (`default`, `glass`, `liquid_glass`, or legacy aliases).
 	StyleKey = "gitwave-style"
 )
 
@@ -74,7 +74,7 @@ func (a *AppContext) GetDesktopPreferences(ctx context.Context) (DesktopPreferen
 	}
 	if v := readStr(StyleKey); v != "" {
 		switch v {
-		case "neutral", "radix", "neutral_glass", "radix_glass", "liquid_glass":
+		case "default", "glass", "liquid_glass", "neutral", "radix", "neutral_glass", "radix_glass":
 			prefs.Style = v
 		default:
 			prefs.Style = "neutral"

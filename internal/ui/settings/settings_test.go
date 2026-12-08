@@ -300,9 +300,13 @@ func TestSettingsFontSizeAndWorkspaceSettingsPersistenceRoundtrip(t *testing.T) 
 	tt := ui.NewTester(View(st, nil), 840, 1200)
 	t.Cleanup(tt.Close)
 
-	// 1. Apply Fonts in Appearance and verify BootstrapPreferences restores exact DIP size (no 0.75x shrink)
+	// 1. Select Glass style + Apply Fonts in Appearance and verify BootstrapPreferences restores both cleanly
 	if err := tt.Click("Appearance"); err != nil {
 		t.Fatalf("click Appearance: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("Glass"); err != nil {
+		t.Fatalf("click Glass: %v", err)
 	}
 	tt.Frame()
 	if err := tt.Click("Apply Fonts"); err != nil {
@@ -312,6 +316,9 @@ func TestSettingsFontSizeAndWorkspaceSettingsPersistenceRoundtrip(t *testing.T) 
 
 	reloaded := state.NewAppState(appCtx, i18n.NewCatalog("en"), theme.NewStore(theme.StyleDefault, theme.ModeSystem, "", "", 13, 12))
 	reloaded.BootstrapPreferences()
+	if got := reloaded.Theme.Style.Peek(); got != theme.StyleGlass {
+		t.Fatalf("reloaded Style = %q, want %q", got, theme.StyleGlass)
+	}
 	if got := reloaded.Theme.UISize.Peek(); got != 16 {
 		t.Fatalf("reloaded UISize = %v, want 16 (must not shrink via legacy 0.75x scaling)", got)
 	}
@@ -340,5 +347,8 @@ func TestSettingsFontSizeAndWorkspaceSettingsPersistenceRoundtrip(t *testing.T) 
 	persisted, err := appCtx.GetWorkspace(ctx, ws.ID)
 	if err != nil || persisted == nil || !persisted.Settings.AIOffline {
 		t.Fatalf("expected SQLite workspace Settings.AIOffline=true, got (%+v, %v)", persisted, err)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Errorf("owned signal writes: %v", ow)
 	}
 }

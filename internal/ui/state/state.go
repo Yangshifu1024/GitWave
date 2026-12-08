@@ -42,7 +42,6 @@ type DialogKind string
 
 const (
 	DialogNone              DialogKind = ""
-	DialogSettings          DialogKind = "settings"
 	DialogCreateWorkspace   DialogKind = "create_workspace"
 	DialogRenameWorkspace   DialogKind = "rename_workspace"
 	DialogDeleteWorkspace   DialogKind = "delete_workspace"
