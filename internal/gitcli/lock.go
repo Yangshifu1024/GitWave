@@ -49,33 +49,79 @@ func (l *RepoLocker) lockFor(key string) *sync.RWMutex {
 	return rw
 }
 
-// WithReadLock acquires the global read semaphore (respecting ctx) and the repo's RLock.
+// WithReadLock acquires the global read semaphore and the repo's read lock.
+// A nil ctx is treated as context.Background(). Waiting for the semaphore or
+// the read lock stops when ctx ends; the callback runs only if ctx is still
+// active after both are held. Cancellation does not stop fn once it has started.
 func (l *RepoLocker) WithReadLock(ctx context.Context, key string, fn func() error) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	select {
 	case l.readSem <- struct{}{}:
-		defer func() { <-l.readSem }()
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	defer func() { <-l.readSem }()
 
 	rw := l.lockFor(key)
-	rw.RLock()
+	if err := waitLock(ctx, rw.RLock, rw.RUnlock); err != nil {
+		return err
+	}
 	defer rw.RUnlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	return fn()
 }
 
 // WithWriteLock acquires an exclusive write lock for key.
+// A nil ctx is treated as context.Background(). Waiting stops when ctx ends;
+// the callback runs only if ctx is still active after the lock is held.
+// Cancellation does not stop fn once it has started.
 func (l *RepoLocker) WithWriteLock(ctx context.Context, key string, fn func() error) error {
-	if ctx != nil && ctx.Err() != nil {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	rw := l.lockFor(key)
+	if err := waitLock(ctx, rw.Lock, rw.Unlock); err != nil {
+		return err
+	}
+	defer rw.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return fn()
+}
+
+// waitLock calls lock on a helper goroutine so the wait can be interrupted.
+// On success the caller owns the lock and must unlock it. If ctx ends first,
+// a second goroutine waits until lock returns and then unlocks. The caller
+// must not unlock on that path: sync.RWMutex panics on a double unlock.
+func waitLock(ctx context.Context, lock, unlock func()) error {
+	acquired := make(chan struct{})
+	go func() {
+		lock()
+		close(acquired)
+	}()
+	select {
+	case <-acquired:
+		return nil
+	case <-ctx.Done():
+		go func() {
+			<-acquired
+			unlock()
+		}()
 		return ctx.Err()
 	}
-	rw := l.lockFor(key)
-	rw.Lock()
-	defer rw.Unlock()
-	return fn()
 }
 
 // IsIndexLockError reports whether Git stderr indicates a contended .git/index.lock.
