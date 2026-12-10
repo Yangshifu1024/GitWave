@@ -243,62 +243,32 @@ func (c *GitClient) DeleteRemoteTag(ctx context.Context, repoPath, remote, tag s
 	return nil
 }
 
-// causeKey identifies a pointer error without comparing error interfaces.
-type causeKey struct {
-	typ reflect.Type
-	ptr uintptr
-}
-
-// detachedCauseError is a non-unwrapping stand-in for a cyclic runner error.
-// Classification must not call errors.Is or errors.As on the original chain.
+// detachedCauseError preserves the matches used by classification and retry
+// without exposing a malformed or repeatedly shared cause chain.
 type detachedCauseError struct {
-	msg string
+	msg      string
+	app      *domain.AppError
+	canceled bool
+	deadline bool
 }
 
-func (e *detachedCauseError) Error() string {
-	if e == nil || e.msg == "" {
-		return "git error chain cycle"
-	}
-	return e.msg
-}
+func (e *detachedCauseError) Error() string { return e.msg }
 
-func causeIdentity(err error) (causeKey, bool) {
-	if err == nil {
-		return causeKey{}, false
-	}
-	v := reflect.ValueOf(err)
-	if v.Kind() != reflect.Pointer || v.IsNil() {
-		return causeKey{}, false
-	}
-	return causeKey{typ: v.Type(), ptr: v.Pointer()}, true
-}
-
-// collapseTypedNil turns a typed nil, such as (*domain.AppError)(nil), into a real nil.
-func collapseTypedNil(err error) error {
-	if err == nil {
-		return nil
-	}
-	v := reflect.ValueOf(err)
-	switch v.Kind() {
-	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
-		if v.IsNil() {
-			return nil
-		}
-	}
-	return err
-}
-
-// walkCause follows Unwrap by pointer identity. It does not call errors.As or errors.Is,
-// and it does not compare error interfaces.
-// A pointer is on the active path only: it is pushed on entry and popped when that
-// call returns, so a shared cause of two branches is not a cycle.
-// maxUntrackedSteps bounds only nodes causeIdentity cannot record.
-const maxUntrackedSteps = 64
-
-func isTypedNil(err error) bool {
-	if err == nil {
+func (e *detachedCauseError) As(target any) bool {
+	app, ok := target.(**domain.AppError)
+	if !ok || e.app == nil {
 		return false
 	}
+	*app = e.app
+	return true
+}
+
+func (e *detachedCauseError) Is(target error) bool {
+	return (e.canceled && target == context.Canceled) ||
+		(e.deadline && target == context.DeadlineExceeded)
+}
+
+func isTypedNil(err error) bool {
 	v := reflect.ValueOf(err)
 	switch v.Kind() {
 	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
@@ -308,82 +278,196 @@ func isTypedNil(err error) bool {
 	}
 }
 
-func walkCause(err error) (cred *domain.AppError, cyclic bool, typedNil bool) {
-	path := make(map[causeKey]struct{})
-	var untracked int
-	var walk func(error) *domain.AppError
-	walk = func(err error) *domain.AppError {
+const maxUntrackedSteps = 64
+
+type causeInspection struct {
+	credential *domain.AppError
+	firstApp   *domain.AppError
+	leaf       error
+	cyclic     bool
+	truncated  bool
+	typedNil   bool
+	shared     bool
+	canceled   bool
+	deadline   bool
+}
+
+type causeVisit struct {
+	untracked int
+	wraps     bool
+}
+
+// walkCause calls only shallow As and Is matches. Pointer identity on the
+// active path detects cycles. A finished visit can be reused when the next
+// path has no more budget for untracked values than the previous path.
+func walkCause(err error) causeInspection {
+	var found causeInspection
+	path := make(map[error]struct{})
+	done := make(map[error]causeVisit)
+	var walk func(error, int)
+	walk = func(err error, untracked int) {
 		if err == nil {
-			return nil
+			return
 		}
 		if isTypedNil(err) {
-			typedNil = true
-			return nil
+			found.typedNil = true
+			return
 		}
-		if key, ok := causeIdentity(err); ok {
-			if _, dup := path[key]; dup {
-				cyclic = true
-				return nil
+		wraps := false
+		// Only pointer errors enter the maps. Pointer values are comparable
+		// even when a value of their element type is not.
+		if reflect.TypeOf(err).Kind() == reflect.Pointer {
+			if _, active := path[err]; active {
+				found.cyclic = true
+				return
 			}
-			path[key] = struct{}{}
-			defer delete(path, key)
-		} else if untracked >= maxUntrackedSteps {
-			cyclic = true
-			return nil
+			if visit, visited := done[err]; visited && visit.untracked <= untracked {
+				found.shared = found.shared || visit.wraps
+				return
+			}
+			path[err] = struct{}{}
+			defer func() {
+				delete(path, err)
+				done[err] = causeVisit{untracked: untracked, wraps: wraps}
+			}()
 		} else {
+			if untracked >= maxUntrackedSteps {
+				found.truncated = true
+				return
+			}
 			untracked++
-			defer func() { untracked-- }()
 		}
-		if app, ok := err.(*domain.AppError); ok {
+
+		app, matched := err.(*domain.AppError)
+		if !matched {
+			if as, ok := err.(interface{ As(any) bool }); ok {
+				matched = as.As(&app)
+			}
+		}
+		if matched {
 			if app == nil {
-				typedNil = true
-				return nil
-			}
-			if app.Kind == domain.ErrKindCredential {
-				return app
-			}
-			return walk(app.Unwrap())
-		}
-		if u, ok := err.(interface{ Unwrap() error }); ok {
-			return walk(u.Unwrap())
-		}
-		if u, ok := err.(interface{ Unwrap() []error }); ok {
-			for _, next := range u.Unwrap() {
-				if found := walk(next); found != nil {
-					return found
+				found.typedNil = true
+			} else {
+				if found.firstApp == nil {
+					found.firstApp = app
+				}
+				if found.credential == nil && app.Kind == domain.ErrKindCredential {
+					found.credential = app
 				}
 			}
 		}
-		return nil
+
+		found.canceled = found.canceled || err == context.Canceled
+		found.deadline = found.deadline || err == context.DeadlineExceeded
+		if is, ok := err.(interface{ Is(error) bool }); ok {
+			found.canceled = found.canceled || is.Is(context.Canceled)
+			found.deadline = found.deadline || is.Is(context.DeadlineExceeded)
+		}
+
+		switch u := err.(type) {
+		case interface{ Unwrap() error }:
+			next := u.Unwrap()
+			wraps = next != nil
+			walk(next, untracked)
+		case interface{ Unwrap() []error }:
+			nexts := u.Unwrap()
+			wraps = len(nexts) != 0
+			for _, next := range nexts {
+				walk(next, untracked)
+			}
+		}
+		if !wraps && found.leaf == nil {
+			found.leaf = err
+		}
 	}
-	return walk(err), cyclic, typedNil
+	walk(err, 0)
+	return found
 }
 
-// prepareRunnerError returns a credential AppError when the chain has one,
-// including inside a cycle or behind a long pointer chain.
-// A cycle, or any typed nil left in the chain, is replaced by a non-unwrapping
-// error so later classification cannot re-enter it or panic.
+func safeCredential(cred *domain.AppError) *domain.AppError {
+	if cred == nil || cred.Cause == nil {
+		return cred
+	}
+	// A custom As method can project an AppError outside the original chain.
+	cause := walkCause(cred.Cause)
+	invalid := cause.cyclic || cause.truncated || cause.typedNil
+	if !invalid && !cause.shared {
+		return cred
+	}
+	copy := *cred
+	if invalid {
+		copy.Cause = nil
+	} else {
+		copy.Cause = detachRunnerCause(cred.Cause, cause)
+	}
+	return &copy
+}
+
+// fmt.Errorf stores the formatted message in its single- and multi-cause
+// wrappers. Unlike errors.Join, their Error methods do not walk the causes.
+var (
+	fmtSingleCause = reflect.TypeOf(fmt.Errorf("%w", context.Canceled))
+	fmtMultiCause  = reflect.TypeOf(fmt.Errorf("%w and %w", context.Canceled, context.DeadlineExceeded))
+)
+
+func runnerErrorMessage(err error) (msg string) {
+	defer func() {
+		if recover() != nil {
+			msg = ""
+		}
+	}()
+	return err.Error()
+}
+
+func detachRunnerCause(err error, found causeInspection) error {
+	var msg string
+	typ := reflect.TypeOf(err)
+	_, structured := err.(*domain.AppError)
+	if !found.shared || structured || typ == fmtSingleCause || typ == fmtMultiCause {
+		msg = runnerErrorMessage(err)
+	}
+	if msg == "" && found.leaf != nil {
+		msg = runnerErrorMessage(found.leaf)
+	}
+	if msg == "" {
+		msg = "git runner error"
+	}
+
+	detached := &detachedCauseError{msg: msg, canceled: found.canceled, deadline: found.deadline}
+	if found.firstApp != nil {
+		app := *found.firstApp
+		app.Cause = nil
+		detached.app = &app
+	}
+	return detached
+}
+
+// prepareRunnerError keeps normal runner errors intact. It treats a typed nil
+// as absent during matching and detaches cycles before downstream traversal.
 func prepareRunnerError(err error) (cred *domain.AppError, forwarded error) {
-	err = collapseTypedNil(err)
-	if err == nil {
+	if err == nil || isTypedNil(err) {
 		return nil, nil
 	}
-	cred, cyclic, typedNil := walkCause(err)
-	if cred != nil {
-		return cred, nil
+	found := walkCause(err)
+	if found.credential != nil {
+		return safeCredential(found.credential), nil
 	}
-	if cyclic || typedNil {
+	if found.cyclic {
 		return nil, &detachedCauseError{msg: "git error chain cycle"}
 	}
-	return nil, err
+	if found.truncated {
+		return nil, &detachedCauseError{msg: "git error chain too deep"}
+	}
+	if !found.typedNil && !found.shared {
+		return nil, err
+	}
+	return nil, detachRunnerCause(err, found)
 }
 
-// credentialAppError walks err until it finds a credential AppError.
-// A non-credential AppError is not a stopping point: the walk continues at
-// that error's cause, through further AppError and fmt wrappers.
+// credentialAppError finds an inner credential without letting an outer
+// AppError stop the walk.
 func credentialAppError(err error) *domain.AppError {
-	cred, _, _ := walkCause(collapseTypedNil(err))
-	return cred
+	return safeCredential(walkCause(err).credential)
 }
 
 func isAuthError(err error) bool {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/Yangshifu1024/GitWave/internal/domain"
 	"github.com/Yangshifu1024/GitWave/internal/domain/errcodes"
@@ -150,8 +151,11 @@ func TestDeleteRemoteTagAppErrorCycleReturns(t *testing.T) {
 	cred = cred.WithCause(outer)
 	err = deleteRemoteTagWith(t, outer)
 	var appErr *domain.AppError
-	if !errors.As(err, &appErr) || appErr != cred || appErr.Kind != domain.ErrKindCredential || appErr.Code != errcodes.GitPushAuthFailed {
+	if !errors.As(err, &appErr) || appErr == nil || appErr.Kind != domain.ErrKindCredential || appErr.Code != errcodes.GitPushAuthFailed {
 		t.Fatalf("credential inside cycle = %v, want %s", err, errcodes.GitPushAuthFailed)
+	}
+	if appErr == cred || appErr.Cause != nil || cred.Cause != outer {
+		t.Fatal("unsafe cause was not detached without mutating the original credential")
 	}
 }
 
@@ -217,6 +221,9 @@ func TestDeleteRemoteTagWrappedTypedNilDoesNotPanic(t *testing.T) {
 
 func TestTypedNilAppErrorIsNotIndexLocked(t *testing.T) {
 	var typedNil *domain.AppError
+	if typedNil.Unwrap() != nil || typedNil.FormattedMessage() != "<nil>" || typedNil.Error() != "<nil>" {
+		t.Fatal("nil AppError did not return safe fallback values")
+	}
 	if isErrIndexLocked(typedNil) {
 		t.Fatal("typed nil AppError was treated as GitIndexLocked")
 	}
@@ -229,6 +236,142 @@ func TestTypedNilAppErrorIsNotIndexLocked(t *testing.T) {
 		t.Fatalf("typed nil runner error = %v, treated as GitIndexLocked", err)
 	}
 	assertNotCredential(t, err, errcodes.GitDeleteRemoteTagFailed)
+}
+
+type nilUnsafeError struct{}
+
+func (*nilUnsafeError) Error() string { panic("nil error message") }
+func (*nilUnsafeError) Unwrap() error { panic("nil cause") }
+
+func TestPrepareRunnerErrorPreservesContextBesideTypedNil(t *testing.T) {
+	var absent *nilUnsafeError
+	for _, tc := range []struct {
+		match error
+		code  string
+	}{
+		{context.Canceled, errcodes.GitSyncCancelled},
+		{context.DeadlineExceeded, errcodes.GitSyncTimeout},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			cred, forwarded := prepareRunnerError(errors.Join(absent, tc.match))
+			if cred != nil || !errors.Is(forwarded, tc.match) {
+				t.Fatalf("prepared error = %v, %v, want %v", cred, forwarded, tc.match)
+			}
+			assertNotCredential(t, ClassifyGitError("push", oscommands.Result{}, forwarded), tc.code)
+		})
+	}
+}
+
+func TestPrepareRunnerErrorPreservesTypedNilIndexLockRetry(t *testing.T) {
+	var absent *domain.AppError
+	locked := domain.NewProtocolError(errcodes.GitIndexLocked, "index.lock already exists").WithCause(absent)
+	wrapped := fmt.Errorf("push retry: %w", locked)
+	_, forwarded := prepareRunnerError(wrapped)
+	if forwarded == nil || forwarded.Error() != wrapped.Error() {
+		t.Fatalf("diagnostic = %v, want %v", forwarded, wrapped)
+	}
+	attempts := 0
+	err := retryIndexLockWithBackoffs(context.Background(), []time.Duration{0}, func() error {
+		attempts++
+		if attempts == 1 {
+			return forwarded
+		}
+		return nil
+	})
+	if err != nil || attempts != 2 {
+		t.Fatalf("retry returned %v after %d attempts, want success on second attempt", err, attempts)
+	}
+}
+
+type projectedAppError struct{ app *domain.AppError }
+
+func (e *projectedAppError) Error() string { return "projected app error" }
+func (e *projectedAppError) As(target any) bool {
+	if app, ok := target.(**domain.AppError); ok {
+		*app = e.app
+		return true
+	}
+	return false
+}
+
+func TestCredentialWalkHonorsCustomAsAndDetachesItsCause(t *testing.T) {
+	cred := domain.NewCredentialError(errcodes.GitFetchAuthFailed, "credentials required")
+	projected := &projectedAppError{app: cred}
+	if got := credentialAppError(projected); got != cred {
+		t.Fatalf("custom As credential = %v, want original %v", got, cred)
+	}
+	var absent *nilUnsafeError
+	cred.WithCause(absent)
+	got := credentialAppError(projected)
+	if got == nil || got == cred || got.Code != cred.Code || got.Message != cred.Message || got.Cause != nil {
+		t.Fatalf("custom As credential reused a damaged cause: %v", got)
+	}
+	if cred.Cause != absent {
+		t.Fatal("original cause was overwritten")
+	}
+}
+
+type countedJoin struct {
+	cause error
+	calls *int
+}
+
+func (*countedJoin) Error() string { return "shared causes" }
+func (j *countedJoin) Unwrap() []error {
+	(*j.calls)++
+	return []error{j.cause, j.cause}
+}
+
+func TestPrepareRunnerErrorVisitsSharedCausesOnce(t *testing.T) {
+	const depth = 20
+	calls := 0
+	var root error = context.Canceled
+	for range depth {
+		root = &countedJoin{cause: root, calls: &calls}
+	}
+	cred, forwarded := prepareRunnerError(root)
+	if cred != nil || !errors.Is(forwarded, context.Canceled) || errors.Is(forwarded, context.DeadlineExceeded) {
+		t.Fatalf("shared cause = %v, %v, want cancellation", cred, forwarded)
+	}
+	if calls != depth {
+		t.Fatalf("unwrap visits = %d, want %d", calls, depth)
+	}
+}
+
+func TestReturnedCredentialDoesNotExposeSharedCauseGraph(t *testing.T) {
+	const depth = 20
+	calls := 0
+	var cause error = context.Canceled
+	for range depth {
+		cause = &countedJoin{cause: cause, calls: &calls}
+	}
+	source := domain.NewCredentialError(errcodes.GitPushAuthFailed, "credentials required").WithCause(cause)
+	cred, other := prepareRunnerError(source)
+	if cred == nil || cred == source || cred.Code != source.Code || cred.Cause == cause || other != nil {
+		t.Fatalf("prepared credential = %v, %v, want credential with a detached cause", cred, other)
+	}
+	before := calls
+	if !errors.Is(cred, context.Canceled) || errors.Is(cred, context.DeadlineExceeded) || calls != before {
+		t.Fatal("credential matching lost cancellation or traversed the original cause graph")
+	}
+	if source.Cause != cause {
+		t.Fatal("original credential cause was overwritten")
+	}
+}
+
+func TestPrepareRunnerErrorPreservesFmtMessageWithSharedTypedNil(t *testing.T) {
+	var absent *domain.AppError
+	calls := 0
+	shared := &countedJoin{cause: absent, calls: &calls}
+	for _, wrapped := range []error{
+		fmt.Errorf("single outer diagnostic: %w", &joinErr{errs: []error{shared, shared}}),
+		fmt.Errorf("multiple outer diagnostics: %w and %w", shared, shared),
+	} {
+		cred, forwarded := prepareRunnerError(wrapped)
+		if cred != nil || forwarded == nil || forwarded.Error() != wrapped.Error() {
+			t.Fatalf("diagnostic = %v, %v, want %v", cred, forwarded, wrapped)
+		}
+	}
 }
 
 func deleteRemoteTagWith(t *testing.T, runErr error) error {
