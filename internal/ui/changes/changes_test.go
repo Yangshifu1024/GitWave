@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/Yangshifu1024/GitWave/internal/app"
 	"github.com/Yangshifu1024/GitWave/internal/domain"
 	"github.com/Yangshifu1024/GitWave/internal/gitcli"
 	"github.com/Yangshifu1024/GitWave/internal/gitcli/patch"
@@ -263,5 +264,287 @@ func TestDiffPaneLiquidGlassIdleAndScrollPersistence(t *testing.T) {
 	}
 	if ow := tt.OwnedWrites(); len(ow) > 0 {
 		t.Errorf("owned signal writes: %v", ow)
+	}
+}
+
+func TestChangesToolbarFlattenedActionsAndDiscardAll(t *testing.T) {
+	st := state.NewAppState(nil, nil, nil)
+	ws := &domain.Workspace{
+		ID:   "ws-1",
+		Name: "Default",
+		Repos: []domain.RepoRef{
+			{ID: "repo-1", WorkspaceID: "ws-1", Path: "/tmp/repo", Status: domain.RepoStatusActive},
+		},
+	}
+	st.ActiveWorkspace.Set(ws)
+	st.ActiveRepoID.Set("repo-1")
+
+	rs := st.RepoState("repo-1")
+	rs.WorkingCopy.Set(domain.WorkingCopy{
+		RepoID: "repo-1",
+		Branch: "main",
+		Files: []domain.FileChange{
+			{Path: "hello.go", Kind: domain.FileStatusKindModified, Staged: false},
+			{Path: "staged.go", Kind: domain.FileStatusKindAdded, Staged: true},
+		},
+	})
+	rs.SelectedFile.Set("hello.go")
+	rs.SelectedFileStaged.Set(false)
+
+	tt := ui.NewTester(func() {
+		View(st, nil)
+	}, 1100, 640)
+	t.Cleanup(tt.Close)
+
+	// Old "More" menu button must be removed and flattened actions rendered.
+	if _, ok := tt.Find("More"); ok {
+		t.Fatal("unexpected legacy More button in changes toolbar")
+	}
+	for _, label := range []string{"Discard All", "Stage", "Unstage", "Discard changes…", "Edit .gitignore…"} {
+		if !tt.HasText(label) {
+			t.Fatalf("expected flattened toolbar button %q, texts=%q", label, tt.Texts())
+		}
+	}
+	if tt.HasText("Abort merge…") || tt.HasText("Continue rebase") {
+		t.Fatalf("unexpected merge/rebase buttons in normal repo state, texts=%q", tt.Texts())
+	}
+
+	// Verify zh-CN labels and absence of "更多".
+	st.Locale.SetLocale("zh-CN")
+	tt.Frame()
+	if _, ok := tt.Find("更多"); ok {
+		t.Fatal("unexpected legacy 更多 button in zh-CN changes toolbar")
+	}
+	for _, label := range []string{"丢弃全部", "暂存", "取消暂存", "丢弃变更…", "编辑 .gitignore…"} {
+		if !tt.HasText(label) {
+			t.Fatalf("expected zh-CN flattened toolbar button %q, texts=%q", label, tt.Texts())
+		}
+	}
+	st.Locale.SetLocale("en")
+	tt.Frame()
+
+	// Edit .gitignore… opens DialogIgnoreRules.
+	if err := tt.Click("Edit .gitignore…"); err != nil {
+		t.Fatalf("click Edit .gitignore…: %v", err)
+	}
+	if got := st.ActiveDialog.Peek(); got != state.DialogIgnoreRules {
+		t.Fatalf("ActiveDialog = %q, want %q", got, state.DialogIgnoreRules)
+	}
+	st.CloseDialog()
+	tt.Frame()
+
+	// Conditional Merge / Rebase actions appear only in matching repo states.
+	rs.RepoOpState.Set(app.RepoStateMerging)
+	tt.Frame()
+	if !tt.HasText("Abort merge…") {
+		t.Fatalf("expected Abort merge… button in merging state, texts=%q", tt.Texts())
+	}
+	if tt.HasText("Continue rebase") {
+		t.Fatal("unexpected Continue rebase button in merging state")
+	}
+	if err := tt.Click("Abort merge…"); err != nil {
+		t.Fatalf("click Abort merge…: %v", err)
+	}
+	if got := st.ActiveDialog.Peek(); got != state.DialogConfirm {
+		t.Fatalf("ActiveDialog after Abort merge… = %q, want %q", got, state.DialogConfirm)
+	}
+	if req := st.Confirm.Peek(); req == nil || !req.Destructive || req.Title != "Abort merge" {
+		t.Fatalf("unexpected Abort merge confirm request: %+v", req)
+	}
+	st.Confirm.Set(nil)
+	st.CloseDialog()
+
+	rs.RepoOpState.Set(app.RepoStateRebasing)
+	tt.Frame()
+	if !tt.HasText("Continue rebase") {
+		t.Fatalf("expected Continue rebase button in rebasing state, texts=%q", tt.Texts())
+	}
+	if tt.HasText("Abort merge…") {
+		t.Fatal("unexpected Abort merge… button in rebasing state")
+	}
+	rs.RepoOpState.Set(app.RepoStateClean)
+	tt.Frame()
+
+	resetConfirm := func() {
+		st.Confirm.Set(nil)
+		st.CloseDialog()
+		tt.Frame()
+	}
+
+	// Case 1: Discard All with single tracked unstaged file.
+	if err := tt.Click("Discard All"); err != nil {
+		t.Fatalf("click Discard All (single tracked): %v", err)
+	}
+	req := st.Confirm.Peek()
+	if st.ActiveDialog.Peek() != state.DialogConfirm || req == nil {
+		t.Fatal("expected confirm dialog for single tracked Discard All")
+	}
+	if !req.Destructive || req.ConfirmText != "Discard" ||
+		!strings.Contains(req.Title, "hello.go") ||
+		!strings.Contains(req.Message, "restored to the last staged version") {
+		t.Fatalf("unexpected single tracked confirm: %+v", req)
+	}
+	resetConfirm()
+
+	// Case 2: Discard All with single untracked file.
+	rs.WorkingCopy.Set(domain.WorkingCopy{
+		RepoID: "repo-1",
+		Branch: "main",
+		Files: []domain.FileChange{
+			{Path: "new.txt", Kind: domain.FileStatusKindUntracked, Staged: false},
+			{Path: "staged.go", Kind: domain.FileStatusKindAdded, Staged: true},
+		},
+	})
+	rs.SelectedFile.Set("new.txt")
+	rs.SelectedFileStaged.Set(false)
+	tt.Frame()
+	if err := tt.Click("Discard All"); err != nil {
+		t.Fatalf("click Discard All (single untracked): %v", err)
+	}
+	req = st.Confirm.Peek()
+	if req == nil || !req.Destructive || req.ConfirmText != "Delete file" ||
+		!strings.Contains(req.Title, "new.txt") ||
+		!strings.Contains(req.Message, "deletes the file from disk permanently") {
+		t.Fatalf("unexpected single untracked confirm: %+v", req)
+	}
+	resetConfirm()
+
+	// Single-file Discard changes… on untracked file uses the same untracked wording.
+	if err := tt.Click("Discard changes…"); err != nil {
+		t.Fatalf("click Discard changes… (untracked): %v", err)
+	}
+	req = st.Confirm.Peek()
+	if req == nil || !req.Destructive || req.ConfirmText != "Delete file" || !strings.Contains(req.Title, "new.txt") {
+		t.Fatalf("unexpected single-file untracked confirm: %+v", req)
+	}
+	resetConfirm()
+
+	// Case 3: Discard All with multiple tracked unstaged files excludes staged & renamed files.
+	rs.WorkingCopy.Set(domain.WorkingCopy{
+		RepoID: "repo-1",
+		Branch: "main",
+		Files: []domain.FileChange{
+			{Path: "a.go", Kind: domain.FileStatusKindModified, Staged: false},
+			{Path: "b.go", Kind: domain.FileStatusKindDeleted, Staged: false},
+			{Path: "renamed.go", Kind: domain.FileStatusKindRenamed, Staged: false},
+			{Path: "staged.go", Kind: domain.FileStatusKindModified, Staged: true},
+		},
+	})
+	rs.SelectedFile.Set("renamed.go")
+	rs.SelectedFileStaged.Set(false)
+	tt.Frame()
+
+	// Single-file Discard changes… is disabled for renamed files.
+	_ = tt.Click("Discard changes…")
+	if st.ActiveDialog.Peek() == state.DialogConfirm {
+		t.Fatal("expected Discard changes… to stay disabled for renamed file")
+	}
+
+	if err := tt.Click("Discard All"); err != nil {
+		t.Fatalf("click Discard All (multi tracked): %v", err)
+	}
+	req = st.Confirm.Peek()
+	if req == nil || !req.Destructive || req.ConfirmText != "Discard 2 files" ||
+		req.Title != "Discard changes in 2 files?" ||
+		!strings.Contains(req.Message, "Uncommitted changes in 2 files will be restored") {
+		t.Fatalf("unexpected multi tracked confirm: %+v", req)
+	}
+	resetConfirm()
+
+	// Case 4: Discard All with multiple unstaged files including untracked.
+	rs.WorkingCopy.Set(domain.WorkingCopy{
+		RepoID: "repo-1",
+		Branch: "main",
+		Files: []domain.FileChange{
+			{Path: "a.go", Kind: domain.FileStatusKindModified, Staged: false},
+			{Path: "scratch.tmp", Kind: domain.FileStatusKindUntracked, Staged: false},
+		},
+	})
+	tt.Frame()
+	if err := tt.Click("Discard All"); err != nil {
+		t.Fatalf("click Discard All (multi mixed): %v", err)
+	}
+	req = st.Confirm.Peek()
+	if req == nil || !req.Destructive || req.ConfirmText != "Discard 2 files" ||
+		req.Title != "Discard changes in 2 files?" ||
+		!strings.Contains(req.Message, "untracked files are deleted from disk permanently") {
+		t.Fatalf("unexpected multi mixed confirm: %+v", req)
+	}
+	resetConfirm()
+
+	// Disabled state when only staged and renamed files remain.
+	rs.WorkingCopy.Set(domain.WorkingCopy{
+		RepoID: "repo-1",
+		Branch: "main",
+		Files: []domain.FileChange{
+			{Path: "staged.go", Kind: domain.FileStatusKindModified, Staged: true},
+			{Path: "renamed.go", Kind: domain.FileStatusKindRenamed, Staged: false},
+		},
+	})
+	rs.SelectedFile.Set("staged.go")
+	rs.SelectedFileStaged.Set(true)
+	tt.Frame()
+	_ = tt.Click("Discard All")
+	if st.ActiveDialog.Peek() == state.DialogConfirm {
+		t.Fatal("expected Discard All to stay disabled when only staged/renamed files exist")
+	}
+	_ = tt.Click("Discard changes…")
+	if st.ActiveDialog.Peek() == state.DialogConfirm {
+		t.Fatal("expected Discard changes… to stay disabled when selected file is staged")
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
+	}
+	if ow := tt.OwnedWrites(); len(ow) > 0 {
+		t.Errorf("owned signal writes: %v", ow)
+	}
+}
+
+func TestDiscardHelpersAndDefensiveFiltering(t *testing.T) {
+	files := []domain.FileChange{
+		{Path: "both.go", Kind: domain.FileStatusKindModified, Staged: true},
+		{Path: "both.go", Kind: domain.FileStatusKindModified, Staged: false},
+		{Path: "deleted.go", Kind: domain.FileStatusKindDeleted, Staged: false},
+		{Path: "new.txt", Kind: domain.FileStatusKindUntracked, Staged: false},
+		{Path: "renamed.go", Kind: domain.FileStatusKindRenamed, Staged: false},
+		{Path: "staged_only.go", Kind: domain.FileStatusKindAdded, Staged: true},
+	}
+
+	if !hasDiscardableUnstagedFiles(files) {
+		t.Fatal("expected hasDiscardableUnstagedFiles to be true")
+	}
+	got := discardableUnstagedFiles(files)
+	if len(got) != 3 || got[0].Path != "both.go" || got[1].Path != "deleted.go" || got[2].Path != "new.txt" {
+		t.Fatalf("unexpected discardableUnstagedFiles = %+v", got)
+	}
+
+	if f, ok := findFileChange(files, "both.go", true); !ok || !f.Staged {
+		t.Fatalf("expected staged match for both.go, got (%+v, %v)", f, ok)
+	}
+	if f, ok := findFileChange(files, "both.go", false); !ok || f.Staged {
+		t.Fatalf("expected unstaged match for both.go, got (%+v, %v)", f, ok)
+	}
+	if _, ok := findFileChange(files, "", false); ok {
+		t.Fatal("expected empty path lookup to fail")
+	}
+
+	if hasDiscardableUnstagedFiles([]domain.FileChange{
+		{Path: "staged.go", Kind: domain.FileStatusKindModified, Staged: true},
+		{Path: "renamed.go", Kind: domain.FileStatusKindRenamed, Staged: false},
+	}) {
+		t.Fatal("expected hasDiscardableUnstagedFiles false for staged/renamed only")
+	}
+
+	// Defensive filtering in confirmDiscardFiles ignores staged and renamed entries.
+	st := state.NewAppState(nil, nil, nil)
+	st.ActiveWorkspace.Set(&domain.Workspace{ID: "ws-1", Name: "Default"})
+	rs := st.RepoState("repo-1")
+	confirmDiscardFiles(st, rs, []domain.FileChange{
+		{Path: "staged.go", Kind: domain.FileStatusKindModified, Staged: true},
+		{Path: "renamed.go", Kind: domain.FileStatusKindRenamed, Staged: false},
+	})
+	if st.ActiveDialog.Peek() == state.DialogConfirm || st.Confirm.Peek() != nil {
+		t.Fatal("expected confirmDiscardFiles to ignore non-discardable files")
 	}
 }
