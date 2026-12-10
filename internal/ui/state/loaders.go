@@ -13,6 +13,7 @@ import (
 
 	"github.com/Yangshifu1024/GitWave/internal/app"
 	"github.com/Yangshifu1024/GitWave/internal/domain"
+	"github.com/Yangshifu1024/GitWave/internal/domain/errcodes"
 	"github.com/Yangshifu1024/GitWave/internal/gitcli"
 	"github.com/Yangshifu1024/GitWave/internal/ui/theme"
 )
@@ -168,7 +169,8 @@ func (s *AppState) SelectRepo(repoID string) {
 			s.stopWatcherIfCurrent(gen)
 			return
 		}
-		err := s.Ctx.Watcher.Watch(repoRef.Path, func() {
+		watcher := s.Ctx.Watcher
+		watchGen, err := watcher.WatchWithGeneration(repoRef.Path, func() {
 			s.Post(func() {
 				if !s.IsCurrentGeneration(repoSelectGeneration, gen) {
 					return
@@ -179,18 +181,16 @@ func (s *AppState) SelectRepo(repoID string) {
 			})
 		})
 		if !s.IsCurrentGeneration(repoSelectGeneration, gen) {
-			// This token installed the watcher and then lost the selection.
-			// Stop that installation directly; the current-generation guard
-			// would return without touching it.
-			if s.Ctx != nil && s.Ctx.Watcher != nil {
-				s.Ctx.Watcher.Stop()
-			}
+			watcher.StopIfGeneration(watchGen)
 			return
 		}
 		if err != nil {
 			s.Post(func() {
 				if s.IsCurrentGeneration(repoSelectGeneration, gen) {
-					s.ShowError(err)
+					s.ShowError(domain.NewUnknownErrorWith(
+						errcodes.RepoWatchFailed, "Could not watch this repository for changes: {{detail}}",
+						domain.ErrorParam{Key: "detail", Value: err.Error()},
+					).WithCause(err))
 				}
 			})
 		}

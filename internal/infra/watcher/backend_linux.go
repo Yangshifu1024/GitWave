@@ -4,6 +4,7 @@ package watcher
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"unsafe"
@@ -13,7 +14,7 @@ import (
 )
 
 const inotifyMask = unix.IN_MODIFY | unix.IN_CREATE | unix.IN_DELETE | unix.IN_DELETE_SELF |
-	unix.IN_MOVE | unix.IN_ATTRIB | unix.IN_CLOSE_WRITE
+	unix.IN_MOVE | unix.IN_MOVE_SELF | unix.IN_ATTRIB | unix.IN_CLOSE_WRITE
 
 // inoWatch is a non-recursive inotify backend. Close marks the watcher stopped
 // before the read fd is closed, and the reader does not add watches after that.
@@ -76,9 +77,15 @@ func (w *inoWatch) Add(name string) error {
 	if w.closed {
 		return fsnotify.ErrClosed
 	}
+	if slices.Contains(w.user, name) {
+		return nil
+	}
 	wd, err := unix.InotifyAddWatch(w.fd, name, inotifyMask)
 	if err != nil {
 		return err
+	}
+	if _, exists := w.byWD[wd]; exists {
+		return nil // inotify can return the same descriptor for path aliases
 	}
 	w.byWD[wd] = name
 	w.user = append(w.user, name)
@@ -95,17 +102,15 @@ func (w *inoWatch) Remove(name string) error {
 	for wd, path := range w.byWD {
 		if path == name {
 			_, _ = unix.InotifyRmWatch(w.fd, uint32(wd))
-			delete(w.byWD, wd)
+			w.forgetLocked(wd, path)
 		}
 	}
-	filtered := w.user[:0]
-	for _, path := range w.user {
-		if path != name {
-			filtered = append(filtered, path)
-		}
-	}
-	w.user = filtered
 	return nil
+}
+
+func (w *inoWatch) forgetLocked(wd int, path string) {
+	delete(w.byWD, wd)
+	w.user = slices.DeleteFunc(w.user, func(name string) bool { return name == path })
 }
 
 func (w *inoWatch) Close() error {
@@ -191,13 +196,22 @@ func (w *inoWatch) parse(buf []byte) {
 		if next > len(buf) {
 			return
 		}
-		dir := w.byWD[int(raw.Wd)]
+		if raw.Mask&unix.IN_Q_OVERFLOW != 0 {
+			w.emitError(fsnotify.ErrEventOverflow)
+			offset = next
+			continue
+		}
+		wd := int(raw.Wd)
+		dir := w.byWD[wd]
 		var name string
 		if nameLen > 0 {
 			name = strings.TrimRight(string(buf[offset+sizeof:next]), "\x00")
 		}
 		if raw.Mask&unix.IN_IGNORED != 0 {
-			delete(w.byWD, int(raw.Wd))
+			w.forgetLocked(wd, dir)
+		} else if raw.Mask&unix.IN_MOVE_SELF != 0 && dir != "" {
+			_, _ = unix.InotifyRmWatch(w.fd, uint32(wd))
+			w.forgetLocked(wd, dir)
 		}
 		path := dir
 		if name != "" && dir != "" {
@@ -208,13 +222,7 @@ func (w *inoWatch) parse(buf []byte) {
 				w.emitLocked(ev)
 			}
 		}
-		if nameLen == 0 && raw.Len == 0 && next == offset {
-			return
-		}
 		offset = next
-		if raw.Len == 0 && sizeof == 0 {
-			return
-		}
 	}
 }
 

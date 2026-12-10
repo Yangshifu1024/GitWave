@@ -5,16 +5,22 @@ package watcher
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"github.com/fsnotify/fsnotify"
 	"golang.org/x/sys/unix"
 )
 
-const (
-	kqFileNotes = unix.NOTE_DELETE | unix.NOTE_WRITE | unix.NOTE_RENAME | unix.NOTE_ATTRIB
-	kqDirNotes  = unix.NOTE_DELETE | unix.NOTE_WRITE | unix.NOTE_RENAME | unix.NOTE_ATTRIB
-)
+const kqNotes = unix.NOTE_DELETE | unix.NOTE_WRITE | unix.NOTE_RENAME | unix.NOTE_ATTRIB
+
+type kqEntry struct {
+	fd         int
+	dev        int32
+	ino        uint64
+	dir        bool
+	followLink bool
+}
 
 // kqWatch is a kqueue backend. Close stops the reader before it closes any
 // descriptor the reader registered, so a late dir scan cannot leak an fd.
@@ -23,9 +29,8 @@ type kqWatch struct {
 	closed     bool
 	kq         int
 	pipe       [2]int
-	fds        map[string]int
+	fds        map[string]kqEntry
 	byFD       map[int]string
-	dirs       map[string]struct{}
 	seen       map[string]struct{}
 	user       []string
 	events     chan fsnotify.Event
@@ -38,6 +43,7 @@ func openBackend() (fsWatch, error) {
 	if err != nil {
 		return nil, err
 	}
+	unix.CloseOnExec(kq)
 	var pipe [2]int
 	if err := unix.Pipe(pipe[:]); err != nil {
 		_ = unix.Close(kq)
@@ -59,9 +65,8 @@ func openBackend() (fsWatch, error) {
 	w := &kqWatch{
 		kq:         kq,
 		pipe:       pipe,
-		fds:        make(map[string]int),
+		fds:        make(map[string]kqEntry),
 		byFD:       make(map[int]string),
-		dirs:       make(map[string]struct{}),
 		seen:       make(map[string]struct{}),
 		events:     make(chan fsnotify.Event, 256),
 		errors:     make(chan error, 16),
@@ -87,24 +92,19 @@ func (w *kqWatch) WatchList() []string {
 
 func (w *kqWatch) Add(name string) error {
 	name = filepath.Clean(name)
-	fi, err := os.Lstat(name)
-	if err != nil {
-		return err
-	}
-	notes := uint32(kqFileNotes)
-	if fi.IsDir() {
-		notes = kqDirNotes
-	}
-	if err := w.watchOne(name, notes, fi.IsDir()); err != nil {
-		return err
-	}
 	w.mu.Lock()
-	if !w.closed {
+	_, err := w.watchOneLocked(name, true)
+	if err != nil {
+		w.mu.Unlock()
+		return err
+	}
+	if !slices.Contains(w.user, name) {
 		w.user = append(w.user, name)
 	}
+	dir := w.fds[name].dir
 	w.mu.Unlock()
-	if fi.IsDir() {
-		w.watchChildren(name)
+	if dir {
+		w.scanChildren(name, false)
 	}
 	return nil
 }
@@ -155,8 +155,8 @@ func (w *kqWatch) Close() error {
 	w.fds = nil
 	w.byFD = nil
 	w.mu.Unlock()
-	for _, fd := range fds {
-		_ = unix.Close(fd)
+	for _, entry := range fds {
+		_ = unix.Close(entry.fd)
 	}
 	_ = unix.Close(w.kq)
 	_ = unix.Close(w.pipe[0])
@@ -165,80 +165,73 @@ func (w *kqWatch) Close() error {
 	return nil
 }
 
-func (w *kqWatch) watchOne(path string, notes uint32, dir bool) error {
-	path = filepath.Clean(path)
-	w.mu.Lock()
+// watchOneLocked replaces the descriptor when the path resolves to a different
+// vnode. Explicit Add paths may follow a symlink, but child discovery only
+// watches the symlink itself and never opens special files.
+func (w *kqWatch) watchOneLocked(path string, followLink bool) (bool, error) {
 	if w.closed {
-		w.mu.Unlock()
-		return fsnotify.ErrClosed
+		return false, fsnotify.ErrClosed
 	}
-	if _, ok := w.fds[path]; ok {
-		w.mu.Unlock()
-		return nil
+	var info unix.Stat_t
+	flags := unix.O_EVTONLY | unix.O_CLOEXEC
+	var err error
+	if followLink {
+		err = unix.Stat(path, &info)
+	} else {
+		err = unix.Lstat(path, &info)
+		flags |= unix.O_SYMLINK
 	}
-	w.mu.Unlock()
-
-	// O_NONBLOCK so a FIFO does not wait for a writer during Add or scanNew.
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return err
+		return false, err
+	}
+	kind := info.Mode & unix.S_IFMT
+	if kind != unix.S_IFREG && kind != unix.S_IFDIR && kind != unix.S_IFLNK {
+		return false, unix.EINVAL
+	}
+	old, known := w.fds[path]
+	if known && old.dev == info.Dev && old.ino == info.Ino {
+		return false, nil
+	}
+
+	fd, err := unix.Open(path, flags, 0)
+	if err != nil {
+		return false, err
+	}
+	if err := unix.Fstat(fd, &info); err != nil {
+		_ = unix.Close(fd)
+		return false, err
+	}
+	kind = info.Mode & unix.S_IFMT
+	if kind != unix.S_IFREG && kind != unix.S_IFDIR && kind != unix.S_IFLNK {
+		_ = unix.Close(fd)
+		return false, unix.EINVAL
+	}
+	if known && old.dev == info.Dev && old.ino == info.Ino {
+		_ = unix.Close(fd)
+		return false, nil
 	}
 	kev := unix.Kevent_t{}
 	unix.SetKevent(&kev, fd, unix.EVFILT_VNODE, unix.EV_ADD|unix.EV_CLEAR|unix.EV_ENABLE)
-	kev.Fflags = notes
+	kev.Fflags = kqNotes
 	if _, err := unix.Kevent(w.kq, []unix.Kevent_t{kev}, nil, nil); err != nil {
 		_ = unix.Close(fd)
-		return err
+		return false, err
 	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.closed {
-		_ = unix.Close(fd)
-		return fsnotify.ErrClosed
-	}
-	if _, ok := w.fds[path]; ok {
-		_ = unix.Close(fd)
-		return nil
-	}
-	w.fds[path] = fd
+	w.unwatchLocked(path)
+	w.fds[path] = kqEntry{fd: fd, dev: info.Dev, ino: info.Ino, dir: kind == unix.S_IFDIR, followLink: followLink}
 	w.byFD[fd] = path
-	if dir {
-		w.dirs[path] = struct{}{}
-	}
-	return nil
-}
-
-func (w *kqWatch) watchChildren(dir string) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	for _, entry := range entries {
-		path := filepath.Join(dir, entry.Name())
-		if entry.IsDir() {
-			w.mu.Lock()
-			w.seen[path] = struct{}{}
-			w.mu.Unlock()
-			continue
-		}
-		if err := w.watchOne(path, kqFileNotes, false); err != nil {
-			continue
-		}
-	}
+	return true, nil
 }
 
 func (w *kqWatch) unwatchLocked(path string) {
-	fd, ok := w.fds[path]
+	entry, ok := w.fds[path]
 	if !ok {
 		return
 	}
-	kev := unix.Kevent_t{}
-	unix.SetKevent(&kev, fd, unix.EVFILT_VNODE, unix.EV_DELETE)
-	_, _ = unix.Kevent(w.kq, []unix.Kevent_t{kev}, nil, nil)
+	// Closing a vnode descriptor deletes its kqueue registration.
 	delete(w.fds, path)
-	delete(w.byFD, fd)
-	delete(w.dirs, path)
-	_ = unix.Close(fd)
+	delete(w.byFD, entry.fd)
+	_ = unix.Close(entry.fd)
 }
 
 func (w *kqWatch) read() {
@@ -272,75 +265,71 @@ func (w *kqWatch) read() {
 			if ev.Flags&unix.EV_ERROR != 0 {
 				continue
 			}
-			fd := int(ev.Ident)
-			w.mu.Lock()
-			path := w.byFD[fd]
-			_, isDir := w.dirs[path]
-			w.mu.Unlock()
-			if path == "" {
-				continue
-			}
-			flags := ev.Fflags
-			if isDir && flags&unix.NOTE_WRITE != 0 {
-				w.scanNew(path)
-				flags &^= unix.NOTE_WRITE
-			}
-			if flags&(unix.NOTE_DELETE|unix.NOTE_RENAME) != 0 {
-				w.mu.Lock()
-				if !w.closed {
-					w.unwatchLocked(path)
-				}
-				w.mu.Unlock()
-			}
-			if flags == 0 {
-				continue
-			}
-			note := kqEvent(path, flags)
-			if note.Op != 0 {
-				w.emit(note)
-			}
+			w.handleVnode(int(ev.Ident), ev.Fflags)
 		}
 	}
 }
 
-func (w *kqWatch) scanNew(dir string) {
+func (w *kqWatch) handleVnode(fd int, flags uint32) {
 	w.mu.Lock()
-	if w.closed {
+	path := w.byFD[fd]
+	entry, watching := w.fds[path]
+	if w.closed || !watching {
 		w.mu.Unlock()
 		return
 	}
+	replaced := false
+	if flags&(unix.NOTE_DELETE|unix.NOTE_RENAME) != 0 {
+		var err error
+		replaced, err = w.watchOneLocked(path, entry.followLink)
+		if err != nil {
+			w.unwatchLocked(path)
+		}
+		// The descriptor number of an old event may have been reused.
+		// Keep the current registration if the path still has its vnode.
+	}
+	scan := w.fds[path].dir && (replaced || flags&unix.NOTE_WRITE != 0)
 	w.mu.Unlock()
+	if scan {
+		w.scanChildren(path, true)
+		flags &^= unix.NOTE_WRITE
+	}
+	if note := kqEvent(path, flags); note.Op != 0 {
+		w.emit(note)
+	}
+}
+
+func (w *kqWatch) scanChildren(dir string, notify bool) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
 	w.forgetMissingDirs(dir, entries)
 	for _, entry := range entries {
+		kind := entry.Type()
+		if !kind.IsDir() && !kind.IsRegular() && kind&os.ModeSymlink == 0 {
+			continue
+		}
 		path := filepath.Join(dir, entry.Name())
-		if entry.IsDir() {
-			w.mu.Lock()
-			_, seen := w.seen[path]
-			if !seen {
-				w.seen[path] = struct{}{}
-			}
-			closed := w.closed
-			w.mu.Unlock()
-			if !seen && !closed {
-				w.emit(fsnotify.Event{Name: path, Op: fsnotify.Create})
-			}
-			continue
-		}
 		w.mu.Lock()
-		_, known := w.fds[path]
-		closed := w.closed
+		if w.closed || !w.fds[dir].dir {
+			w.mu.Unlock()
+			return
+		}
+		var changed bool
+		if kind.IsDir() {
+			_, seen := w.seen[path]
+			changed = !seen
+			w.seen[path] = struct{}{}
+		} else {
+			// Keep explicit registrations (such as a symlinked .git) following
+			// their target when this non-recursive scan encounters them.
+			changed, _ = w.watchOneLocked(path, w.fds[path].followLink)
+		}
 		w.mu.Unlock()
-		if closed || known {
-			continue
+		if changed && notify {
+			w.emit(fsnotify.Event{Name: path, Op: fsnotify.Create})
 		}
-		if err := w.watchOne(path, kqFileNotes, false); err != nil {
-			continue
-		}
-		w.emit(fsnotify.Event{Name: path, Op: fsnotify.Create})
 	}
 }
 

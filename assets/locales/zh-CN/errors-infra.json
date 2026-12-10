@@ -1,5 +1,8 @@
 {
   "errors": {
+    "watcher": {
+      "setup_failed": "无法监视此仓库的变更：{{detail}}"
+    },
     "github": {
       "origin": "请为 origin 配置 github.com 上的仓库。",
       "detached": "请先检出一个本地分支，再创建 PR。",

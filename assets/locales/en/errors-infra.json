@@ -1,5 +1,8 @@
 {
   "errors": {
+    "watcher": {
+      "setup_failed": "Could not watch this repository for changes: {{detail}}"
+    },
     "github": {
       "origin": "A github.com origin remote is required.",
       "detached": "Check out a branch before creating a pull request.",

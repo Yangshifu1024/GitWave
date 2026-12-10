@@ -2,11 +2,14 @@ package watcher
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/fsnotify/fsnotify"
 )
 
 const watcherLeakTimeout = time.Second
@@ -345,6 +348,113 @@ func TestWatchAfterCloseLeavesNoLoop(t *testing.T) {
 	}
 	if w.loops.Load() != 0 || w.fw != nil || w.watching != "" {
 		t.Fatal("Watch after Close left a loop behind")
+	}
+}
+
+func TestStopRetiresWatchStillOpening(t *testing.T) {
+	w := NewRepoWatcher(time.Hour)
+	t.Cleanup(func() { closeWatcherWithin(t, w) })
+	entered := make(chan struct{})
+	resume := signalOnce()
+	defer resume.release()
+	var opened fsWatch
+	w.newWatcher = func() (fsWatch, error) {
+		close(entered)
+		resume.wait()
+		var err error
+		opened, err = openBackend()
+		return opened, err
+	}
+	repo := t.TempDir()
+	result := make(chan error, 1)
+	go func() { result <- w.Watch(repo, nil) }()
+	select {
+	case <-entered:
+	case <-time.After(watcherLeakTimeout):
+		t.Fatal("watch did not start opening")
+	}
+	w.Stop()
+	resume.release()
+	if err := waitWatchResult(t, result); err != nil {
+		t.Fatal(err)
+	}
+	if w.fw != nil || w.loops.Load() != 0 || opened == nil || opened.WatchList() != nil {
+		t.Fatal("stopped watch installed a loop or left a backend open")
+	}
+}
+
+func TestStopIfGenerationOwnsOnlyItsWatch(t *testing.T) {
+	w := NewRepoWatcher(time.Hour)
+	t.Cleanup(func() { closeWatcherWithin(t, w) })
+	previous, err := w.WatchWithGeneration(t.TempDir(), nil)
+	if err != nil || previous == 0 {
+		t.Fatalf("first watch: generation=%d, err=%v", previous, err)
+	}
+	latest, err := w.WatchWithGeneration(t.TempDir(), nil)
+	if err != nil || latest == 0 || latest == previous {
+		t.Fatalf("second watch: generation=%d, err=%v", latest, err)
+	}
+	active := w.fw
+	w.StopIfGeneration(previous)
+	if active == nil || w.fw != active {
+		t.Fatal("stale generation stopped the current watch")
+	}
+	w.StopIfGeneration(latest)
+	if w.fw != nil || active.WatchList() != nil {
+		t.Fatal("rightful generation did not close its backend")
+	}
+}
+
+type setupFailureWatch struct {
+	fsWatch
+	path string
+}
+
+func (w setupFailureWatch) Add(path string) error {
+	if path == w.path {
+		return os.ErrPermission
+	}
+	return w.fsWatch.Add(path)
+}
+
+func TestWatchReportsGitDirectoryRegistrationFailure(t *testing.T) {
+	repo := t.TempDir()
+	refs := filepath.Join(repo, ".git", "refs", "heads")
+	if err := os.MkdirAll(refs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w := NewRepoWatcher(time.Hour)
+	t.Cleanup(func() { closeWatcherWithin(t, w) })
+	w.newWatcher = func() (fsWatch, error) {
+		backend, err := openBackend()
+		return setupFailureWatch{backend, refs}, err
+	}
+	if err := w.Watch(repo, nil); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("Watch error = %v, want permission error", err)
+	}
+	if w.fw != nil || w.loops.Load() != 0 {
+		t.Fatal("failed Git watch left an active installation")
+	}
+}
+
+func TestBackendOverflowRefreshesRepository(t *testing.T) {
+	w := NewRepoWatcher(time.Millisecond)
+	events := make(chan fsnotify.Event)
+	errs := make(chan error, 1)
+	stop, done, ready := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	refreshed := make(chan struct{}, 1)
+	go w.loop(nil, events, errs, t.TempDir(), nil, nil, stop, done, ready, func() {
+		refreshed <- struct{}{}
+	})
+	t.Cleanup(func() {
+		close(stop)
+		<-done
+	})
+	errs <- fsnotify.ErrEventOverflow
+	select {
+	case <-refreshed:
+	case <-time.After(watcherLeakTimeout):
+		t.Fatal("overflow did not trigger a repository refresh")
 	}
 }
 

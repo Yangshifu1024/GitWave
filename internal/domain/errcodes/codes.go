@@ -162,6 +162,7 @@ var GitCodes = []string{
 
 // InfraCodes lists all non-Git infrastructure error code constants (49 total).
 var InfraCodes = []string{
+	RepoWatchFailed,
 	AIProviderHTTP,
 	AIAllAttemptsFailed,
 	AIClientBuild,
