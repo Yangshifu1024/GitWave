@@ -45,7 +45,7 @@ make dev
 
 ## Engineering conventions
 
-- [`internal/domain`](internal/domain) defines shared models, preferences, and 262 structured error codes (zero external dependencies).
+- [`internal/domain`](internal/domain) defines shared models, preferences, and structured error codes (zero external dependencies).
 - [`internal/oscommands`](internal/oscommands) provides shared subprocess execution and OS process-tree management.
 - [`internal/storage`](internal/storage) owns the pure-Go SQLite catalog, migrations, and isolated profile storage.
 - [`internal/gitcli`](internal/gitcli) implements Git CLI operations, persistent `cat-file` pools, partial staging/discard, interactive rebase, and askpass brokerage.

@@ -1,7 +1,9 @@
 package errcodes
 
-// Error codes raised by non-Git infrastructure (AI, persistence, SSH, GitHub PR).
+// Error codes raised by non-Git infrastructure.
 const (
+	RepoWatchFailed = "watcher.setup_failed"
+
 	// AI provider
 
 	AIProviderHTTP        = "ai.provider_http"

@@ -13,6 +13,7 @@ import (
 
 	"github.com/Yangshifu1024/GitWave/internal/app"
 	"github.com/Yangshifu1024/GitWave/internal/domain"
+	"github.com/Yangshifu1024/GitWave/internal/domain/errcodes"
 	"github.com/Yangshifu1024/GitWave/internal/gitcli"
 	"github.com/Yangshifu1024/GitWave/internal/ui/theme"
 )
@@ -129,11 +130,17 @@ func (s *AppState) SelectWorkspace(workspaceID string) {
 	})
 }
 
+const repoSelectGeneration = "repo.select"
+
 // SelectRepo switches ActiveRepoID, updates file watcher, and refreshes all repo panels.
 func (s *AppState) SelectRepo(repoID string) {
 	s.ActiveRepoID.Set(repoID)
+	gen := s.NextGeneration(repoSelectGeneration)
 	ws := s.ActiveWorkspace.Peek()
 	if s.Ctx == nil || ws == nil || repoID == "" {
+		if s.Ctx != nil {
+			go s.retireRepoSelection(gen)
+		}
 		return
 	}
 	wsID := ws.ID
@@ -146,19 +153,65 @@ func (s *AppState) SelectRepo(repoID string) {
 		}
 	}
 	go func() {
+		s.repoSelectMu.Lock()
+		defer s.repoSelectMu.Unlock()
+		// This generation both admits the goroutine and owns the Watch below.
+		// A newer selection skips the install and the error.
+		if !s.IsCurrentGeneration(repoSelectGeneration, gen) {
+			return
+		}
 		rid := repoID
 		_ = s.Ctx.SetActiveRepo(context.Background(), wsID, &rid)
-		if repoRef != nil && repoRef.Status == domain.RepoStatusActive && s.Ctx.Watcher != nil {
-			_ = s.Ctx.Watcher.Watch(repoRef.Path, func() {
-				s.Post(func() {
-					if cur := s.ActiveRepo(); cur != nil && cur.ID == repoRef.ID {
-						s.RefreshActiveRepo()
-					}
-				})
+		if !s.IsCurrentGeneration(repoSelectGeneration, gen) {
+			return
+		}
+		if repoRef == nil || repoRef.Status != domain.RepoStatusActive || s.Ctx.Watcher == nil {
+			s.stopWatcherIfCurrent(gen)
+			return
+		}
+		watcher := s.Ctx.Watcher
+		watchGen, err := watcher.WatchWithGeneration(repoRef.Path, func() {
+			s.Post(func() {
+				if !s.IsCurrentGeneration(repoSelectGeneration, gen) {
+					return
+				}
+				if cur := s.ActiveRepo(); cur != nil && cur.ID == repoRef.ID {
+					s.RefreshActiveRepo()
+				}
+			})
+		})
+		if !s.IsCurrentGeneration(repoSelectGeneration, gen) {
+			watcher.StopIfGeneration(watchGen)
+			return
+		}
+		if err != nil {
+			s.Post(func() {
+				if s.IsCurrentGeneration(repoSelectGeneration, gen) {
+					s.ShowError(domain.NewUnknownErrorWith(
+						errcodes.RepoWatchFailed, "Could not watch this repository for changes: {{detail}}",
+						domain.ErrorParam{Key: "detail", Value: err.Error()},
+					).WithCause(err))
+				}
 			})
 		}
 	}()
 	s.RefreshActiveRepo()
+}
+
+// retireRepoSelection stops the running watcher when this selection is still current.
+func (s *AppState) retireRepoSelection(gen uint64) {
+	s.repoSelectMu.Lock()
+	defer s.repoSelectMu.Unlock()
+	s.stopWatcherIfCurrent(gen)
+}
+
+// stopWatcherIfCurrent stops the watcher when gen is still the latest selection.
+// Caller must hold repoSelectMu.
+func (s *AppState) stopWatcherIfCurrent(gen uint64) {
+	if !s.IsCurrentGeneration(repoSelectGeneration, gen) || s.Ctx == nil || s.Ctx.Watcher == nil {
+		return
+	}
+	s.Ctx.Watcher.Stop()
 }
 
 // RefreshDirtyRepos updates dirty dot indicators for all active repositories in the workspace.
