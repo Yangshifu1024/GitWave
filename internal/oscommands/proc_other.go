@@ -10,6 +10,8 @@ func processStillRunning(cmd *exec.Cmd) bool {
 	return cmd != nil && cmd.Process != nil && cmd.Process.Pid > 0
 }
 
+func endedByCancellationKill(error) bool { return false }
+
 func killProcessTree(cmd *exec.Cmd) {
 	if cmd != nil && cmd.Process != nil {
 		_ = cmd.Process.Kill()

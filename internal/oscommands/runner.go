@@ -274,11 +274,14 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 	waitCh := make(chan error, 1)
 	var finishMu sync.Mutex
 	finished := false
-	// killed is set only after a cancellation observes the child still
-	// running and asks the OS to end it. A process already reaped keeps
-	// its own status.
-	killed := false
+	// issuedKill is set only when cancellation finds the child still running
+	// and asks the OS to end it. An exited unreaped child is not running.
+	// The result is cancellation only when that kill is the status Wait sees.
+	issuedKill := false
 	go func() {
+		if testBeforeProcessWait != nil {
+			testBeforeProcessWait()
+		}
 		err := cmd.Wait()
 		finishMu.Lock()
 		finished = true
@@ -294,7 +297,7 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 				finishMu.Unlock()
 				return
 			}
-			killed = true
+			issuedKill = true
 			finishMu.Unlock()
 			killProcessTree(cmd)
 		case <-exited:
@@ -314,7 +317,7 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 			once.Do(func() {
 				err := <-waitCh
 				finishMu.Lock()
-				wasKilled := killed
+				wasKilled := issuedKill && endedByCancellationKill(err)
 				finishMu.Unlock()
 				ctxErr := runCtx.Err()
 				if cancel != nil {
@@ -329,9 +332,12 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 	}, nil
 }
 
+// testBeforeProcessWait, when set by a test, runs before the child is reaped.
+var testBeforeProcessWait func()
+
 // classifyStartedWait reports the termination that actually ended the child.
-// A cancellation kill is returned as ctxErr, including when Windows records
-// Process.Kill as exit 1. A status collected before that kill is kept.
+// killed is true only when the cancellation kill is the status Wait observed,
+// including Windows reporting that kill as exit 1. Any other status is kept.
 func classifyStartedWait(waitErr error, killed bool, ctxErr error) (int, error) {
 	if killed && ctxErr != nil {
 		return -1, ctxErr

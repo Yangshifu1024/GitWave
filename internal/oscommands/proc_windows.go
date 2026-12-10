@@ -3,6 +3,7 @@
 package oscommands
 
 import (
+	"errors"
 	"os/exec"
 	"strconv"
 	"syscall"
@@ -33,6 +34,15 @@ func processStillRunning(cmd *exec.Cmd) bool {
 		return false
 	}
 	return code == stillActive
+}
+
+func endedByCancellationKill(waitErr error) bool {
+	var exitErr *exec.ExitError
+	if !errors.As(waitErr, &exitErr) || exitErr == nil {
+		return false
+	}
+	// Process.Kill and taskkill /F report a normal exit code of 1.
+	return exitErr.ExitCode() == 1
 }
 
 func killProcessTree(cmd *exec.Cmd) {
