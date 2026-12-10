@@ -289,33 +289,54 @@ func collapseTypedNil(err error) error {
 }
 
 // walkCause follows Unwrap by pointer identity. It does not call errors.As or errors.Is,
-// and it does not compare error interfaces. A repeated pointer ends the branch.
-// maxCauseSteps bounds chains that have no pointer identity to record.
-const maxCauseSteps = 64
+// and it does not compare error interfaces.
+// A pointer is on the active path only: it is pushed on entry and popped when that
+// call returns, so a shared cause of two branches is not a cycle.
+// maxUntrackedSteps bounds only nodes causeIdentity cannot record.
+const maxUntrackedSteps = 64
 
-func walkCause(err error) (cred *domain.AppError, cyclic bool) {
-	seen := make(map[causeKey]struct{})
-	steps := 0
+func isTypedNil(err error) bool {
+	if err == nil {
+		return false
+	}
+	v := reflect.ValueOf(err)
+	switch v.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Ptr, reflect.Slice:
+		return v.IsNil()
+	default:
+		return false
+	}
+}
+
+func walkCause(err error) (cred *domain.AppError, cyclic bool, typedNil bool) {
+	path := make(map[causeKey]struct{})
+	var untracked int
 	var walk func(error) *domain.AppError
 	walk = func(err error) *domain.AppError {
-		if steps >= maxCauseSteps {
-			cyclic = true
-			return nil
-		}
-		steps++
-		err = collapseTypedNil(err)
 		if err == nil {
 			return nil
 		}
+		if isTypedNil(err) {
+			typedNil = true
+			return nil
+		}
 		if key, ok := causeIdentity(err); ok {
-			if _, dup := seen[key]; dup {
+			if _, dup := path[key]; dup {
 				cyclic = true
 				return nil
 			}
-			seen[key] = struct{}{}
+			path[key] = struct{}{}
+			defer delete(path, key)
+		} else if untracked >= maxUntrackedSteps {
+			cyclic = true
+			return nil
+		} else {
+			untracked++
+			defer func() { untracked-- }()
 		}
 		if app, ok := err.(*domain.AppError); ok {
 			if app == nil {
+				typedNil = true
 				return nil
 			}
 			if app.Kind == domain.ErrKindCredential {
@@ -335,22 +356,23 @@ func walkCause(err error) (cred *domain.AppError, cyclic bool) {
 		}
 		return nil
 	}
-	return walk(err), cyclic
+	return walk(err), cyclic, typedNil
 }
 
 // prepareRunnerError returns a credential AppError when the chain has one,
-// including inside a cycle. Otherwise a cyclic chain is replaced by a
-// non-unwrapping error so later classification cannot re-enter it.
+// including inside a cycle or behind a long pointer chain.
+// A cycle, or any typed nil left in the chain, is replaced by a non-unwrapping
+// error so later classification cannot re-enter it or panic.
 func prepareRunnerError(err error) (cred *domain.AppError, forwarded error) {
 	err = collapseTypedNil(err)
 	if err == nil {
 		return nil, nil
 	}
-	cred, cyclic := walkCause(err)
+	cred, cyclic, typedNil := walkCause(err)
 	if cred != nil {
 		return cred, nil
 	}
-	if cyclic {
+	if cyclic || typedNil {
 		return nil, &detachedCauseError{msg: "git error chain cycle"}
 	}
 	return nil, err
@@ -360,7 +382,7 @@ func prepareRunnerError(err error) (cred *domain.AppError, forwarded error) {
 // A non-credential AppError is not a stopping point: the walk continues at
 // that error's cause, through further AppError and fmt wrappers.
 func credentialAppError(err error) *domain.AppError {
-	cred, _ := walkCause(collapseTypedNil(err))
+	cred, _, _ := walkCause(collapseTypedNil(err))
 	return cred
 }
 

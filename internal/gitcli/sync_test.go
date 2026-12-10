@@ -106,6 +106,14 @@ func TestDeleteRemoteTagUnwrapsWithCauseCredentialError(t *testing.T) {
 	}
 }
 
+type joinErr struct {
+	errs []error
+}
+
+func (j *joinErr) Error() string { return "join" }
+
+func (j *joinErr) Unwrap() []error { return j.errs }
+
 type cycleWrap struct{ next error }
 
 func (c *cycleWrap) Error() string { return "cycle" }
@@ -163,6 +171,47 @@ func assertNotCredential(t *testing.T, err error, code string) {
 	var appErr *domain.AppError
 	if !errors.As(err, &appErr) || appErr == nil || appErr.Kind == domain.ErrKindCredential || appErr.Code != code {
 		t.Fatalf("error = %v, want non-credential %s", err, code)
+	}
+}
+
+func TestDeleteRemoteTagLongPointerChainKeepsCredential(t *testing.T) {
+	cred := domain.NewCredentialError(errcodes.GitPushAuthFailed, "Authentication failed")
+	var wrapped error = cred
+	for range 70 {
+		wrapped = &cycleWrap{next: wrapped}
+	}
+	err := deleteRemoteTagWith(t, wrapped)
+	var appErr *domain.AppError
+	if !errors.As(err, &appErr) || appErr != cred || appErr.Kind != domain.ErrKindCredential || appErr.Code != errcodes.GitPushAuthFailed {
+		t.Fatalf("long pointer chain = %v, want %s", err, errcodes.GitPushAuthFailed)
+	}
+}
+
+func TestDeleteRemoteTagSharedCauseIsCancellation(t *testing.T) {
+	left := &cycleWrap{next: context.Canceled}
+	right := &cycleWrap{next: context.Canceled}
+	err := deleteRemoteTagWith(t, &joinErr{errs: []error{left, right}})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("shared cause = %v, want context.Canceled", err)
+	}
+	if _, ok := err.(*detachedCauseError); ok || (err != nil && err.Error() == "git error chain cycle") {
+		t.Fatalf("shared cause was detached as a cycle: %v", err)
+	}
+}
+
+func TestDeleteRemoteTagWrappedTypedNilDoesNotPanic(t *testing.T) {
+	var typedNil *domain.AppError
+	err := deleteRemoteTagWith(t, &cycleWrap{next: typedNil})
+	if isErrIndexLocked(err) {
+		t.Fatalf("wrapped typed nil = %v, treated as GitIndexLocked", err)
+	}
+	assertNotCredential(t, err, errcodes.GitDeleteRemoteTagFailed)
+
+	cred := domain.NewCredentialError(errcodes.GitPushAuthFailed, "Authentication failed")
+	err = deleteRemoteTagWith(t, &joinErr{errs: []error{&cycleWrap{next: typedNil}, cred}})
+	var appErr *domain.AppError
+	if !errors.As(err, &appErr) || appErr != cred || appErr.Code != errcodes.GitPushAuthFailed {
+		t.Fatalf("credential beside typed nil = %v, want %s", err, errcodes.GitPushAuthFailed)
 	}
 }
 
