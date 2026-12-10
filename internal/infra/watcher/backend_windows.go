@@ -19,18 +19,45 @@ const winNotifyFilter = windows.FILE_NOTIFY_CHANGE_FILE_NAME |
 	windows.FILE_NOTIFY_CHANGE_SIZE |
 	windows.FILE_NOTIFY_CHANGE_LAST_WRITE
 
-// winWatch is a non-recursive ReadDirectoryChanges backend. Close wakes readers
-// through CancelIoEx and waits on their WaitGroup. The quit signal is not a
-// reply token on the error channel, so error delivery cannot swallow it.
+// winDir is one non-recursive directory read. submitted is true only while an
+// overlapped ReadDirectoryChanges is outstanding, and it is set under winWatch.mu.
+type winDir struct {
+	h         windows.Handle
+	dir       string
+	ov        windows.Overlapped
+	buf       []byte
+	submitted bool
+	removed   bool
+	done      chan struct{}
+	closeOnce sync.Once
+}
+
+func (d *winDir) closeHandle() {
+	d.closeOnce.Do(func() {
+		if d.ov.HEvent != 0 {
+			_ = windows.CloseHandle(d.ov.HEvent)
+			d.ov.HEvent = 0
+		}
+		if d.h != 0 {
+			_ = windows.CloseHandle(d.h)
+			d.h = 0
+		}
+	})
+}
+
+// winWatch is a non-recursive ReadDirectoryChanges backend. Each read is
+// overlapped. Close and the submit share one lock, so a reader cannot enter
+// a read that Close will not cancel. Quit is not a reply token on the error channel.
 type winWatch struct {
-	mu      sync.Mutex
-	closed  bool
-	quit    chan struct{}
-	events  chan fsnotify.Event
-	errors  chan error
-	user    []string
-	handles []windows.Handle
-	readers sync.WaitGroup
+	mu         sync.Mutex
+	closed     bool
+	quit       chan struct{}
+	events     chan fsnotify.Event
+	errors     chan error
+	dirs       []*winDir
+	readers    sync.WaitGroup
+	beforeRead func()
+	readCalls  int
 }
 
 func openBackend() (fsWatch, error) {
@@ -50,8 +77,12 @@ func (w *winWatch) WatchList() []string {
 	if w.closed {
 		return nil
 	}
-	out := make([]string, len(w.user))
-	copy(out, w.user)
+	out := make([]string, 0, len(w.dirs))
+	for _, dir := range w.dirs {
+		if !dir.removed {
+			out = append(out, dir.dir)
+		}
+	}
 	return out
 }
 
@@ -67,42 +98,61 @@ func (w *winWatch) Add(name string) error {
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
 		nil,
 		windows.OPEN_EXISTING,
-		windows.FILE_FLAG_BACKUP_SEMANTICS,
+		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OVERLAPPED,
 		0,
 	)
 	if err != nil {
 		return err
 	}
+	ev, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		_ = windows.CloseHandle(h)
+		return err
+	}
+	dir := &winDir{
+		h:    h,
+		dir:  name,
+		buf:  make([]byte, 64*1024),
+		done: make(chan struct{}),
+	}
+	dir.ov.HEvent = ev
 	w.mu.Lock()
 	if w.closed {
 		w.mu.Unlock()
-		_ = windows.CloseHandle(h)
+		dir.closeHandle()
 		return fsnotify.ErrClosed
 	}
-	w.handles = append(w.handles, h)
-	w.user = append(w.user, name)
+	w.dirs = append(w.dirs, dir)
 	w.readers.Add(1)
 	w.mu.Unlock()
-	go w.readDir(h, name)
+	go w.readDir(dir)
 	return nil
 }
 
 func (w *winWatch) Remove(name string) error {
-	// Individual removal closes that directory handle. Readers exit on the
-	// aborted read and Close still joins every reader that was started.
 	name = filepath.Clean(name)
 	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.closed {
+	var dir *winDir
+	kept := w.dirs[:0]
+	for _, candidate := range w.dirs {
+		if dir == nil && !candidate.removed && candidate.dir == name {
+			candidate.removed = true
+			dir = candidate
+			continue
+		}
+		kept = append(kept, candidate)
+	}
+	w.dirs = kept
+	submitted := dir != nil && dir.submitted
+	w.mu.Unlock()
+	if dir == nil {
 		return nil
 	}
-	filtered := w.user[:0]
-	for _, path := range w.user {
-		if path != name {
-			filtered = append(filtered, path)
-		}
+	if submitted {
+		_ = windows.CancelIoEx(dir.h, &dir.ov)
 	}
-	w.user = filtered
+	<-dir.done
+	dir.closeHandle()
 	return nil
 }
 
@@ -113,49 +163,77 @@ func (w *winWatch) Close() error {
 		return nil
 	}
 	w.closed = true
-	handles := append([]windows.Handle(nil), w.handles...)
+	var cancel []*winDir
+	dirs := append([]*winDir(nil), w.dirs...)
+	for _, dir := range w.dirs {
+		if dir.submitted {
+			cancel = append(cancel, dir)
+		}
+	}
 	close(w.quit)
 	w.mu.Unlock()
 
-	for _, h := range handles {
-		_ = windows.CancelIoEx(h, nil)
+	for _, dir := range cancel {
+		_ = windows.CancelIoEx(dir.h, &dir.ov)
 	}
 	w.readers.Wait()
-	for _, h := range handles {
-		_ = windows.CloseHandle(h)
+	for _, dir := range dirs {
+		dir.closeHandle()
 	}
 	close(w.events)
 	close(w.errors)
 	return nil
 }
 
-func (w *winWatch) readDir(h windows.Handle, dir string) {
+func (w *winWatch) readDir(dir *winDir) {
 	defer w.readers.Done()
-	buf := make([]byte, 64*1024)
+	defer close(dir.done)
 	for {
-		select {
-		case <-w.quit:
-			return
-		default:
+		if w.beforeRead != nil {
+			w.beforeRead()
 		}
-		var n uint32
-		err := windows.ReadDirectoryChanges(h, &buf[0], uint32(len(buf)), false, winNotifyFilter, &n, nil, 0)
-		select {
-		case <-w.quit:
+		w.mu.Lock()
+		if w.closed || dir.removed {
+			w.mu.Unlock()
 			return
-		default:
+		}
+		w.readCalls++
+		var n uint32
+		err := windows.ReadDirectoryChanges(dir.h, &dir.buf[0], uint32(len(dir.buf)), false, winNotifyFilter, &n, &dir.ov, 0)
+		if err == nil {
+			w.mu.Unlock()
+			if n > 0 {
+				w.parse(dir.dir, dir.buf[:n])
+			}
+			_ = windows.ResetEvent(dir.ov.HEvent)
+			continue
+		}
+		if !errors.Is(err, windows.ERROR_IO_PENDING) {
+			w.mu.Unlock()
+			if !errors.Is(err, windows.ERROR_OPERATION_ABORTED) {
+				w.emitError(err)
+			}
+			return
+		}
+		dir.submitted = true
+		w.mu.Unlock()
+
+		err = windows.GetOverlappedResult(dir.h, &dir.ov, &n, true)
+		w.mu.Lock()
+		dir.submitted = false
+		stop := w.closed || dir.removed
+		w.mu.Unlock()
+		if stop || errors.Is(err, windows.ERROR_OPERATION_ABORTED) {
+			return
 		}
 		if err != nil {
-			if errors.Is(err, windows.ERROR_OPERATION_ABORTED) {
-				return
-			}
 			w.emitError(err)
 			return
 		}
-		if n == 0 {
-			continue
+		if n > 0 {
+			w.parse(dir.dir, dir.buf[:n])
 		}
-		w.parse(dir, buf[:n])
+		_ = windows.ResetEvent(dir.ov.HEvent)
 	}
 }
 
@@ -164,7 +242,7 @@ func (w *winWatch) parse(dir string, buf []byte) {
 		next := binary.LittleEndian.Uint32(buf[0:4])
 		action := binary.LittleEndian.Uint32(buf[4:8])
 		nlen := binary.LittleEndian.Uint32(buf[8:12])
-		if int(nlen) < 0 || 12+int(nlen) > len(buf) {
+		if 12+int(nlen) > len(buf) {
 			return
 		}
 		name := utf16Bytes(buf[12 : 12+nlen])

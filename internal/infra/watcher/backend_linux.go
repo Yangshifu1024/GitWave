@@ -21,25 +21,35 @@ type inoWatch struct {
 	mu         sync.Mutex
 	closed     bool
 	fd         int
+	wake       [2]int
 	byWD       map[int]string
 	user       []string
 	events     chan fsnotify.Event
 	errors     chan error
 	readerDone chan struct{}
+	waiting    chan struct{}
+	waitOnce   sync.Once
 }
 
 func openBackend() (fsWatch, error) {
-	fd, err := unix.InotifyInit()
+	// IN_NONBLOCK and IN_CLOEXEC are O_NONBLOCK and O_CLOEXEC. One call sets both.
+	fd, err := unix.InotifyInit1(unix.O_NONBLOCK | unix.O_CLOEXEC)
 	if err != nil {
 		return nil, err
 	}
-	unix.CloseOnExec(fd)
+	var wake [2]int
+	if err := unix.Pipe2(wake[:], unix.O_NONBLOCK|unix.O_CLOEXEC); err != nil {
+		_ = unix.Close(fd)
+		return nil, err
+	}
 	w := &inoWatch{
 		fd:         fd,
+		wake:       wake,
 		byWD:       make(map[int]string),
 		events:     make(chan fsnotify.Event, 256),
 		errors:     make(chan error, 16),
 		readerDone: make(chan struct{}),
+		waiting:    make(chan struct{}),
 	}
 	go w.read()
 	return w, nil
@@ -105,11 +115,14 @@ func (w *inoWatch) Close() error {
 		return nil
 	}
 	w.closed = true
-	fd := w.fd
 	w.mu.Unlock()
-	// Closing the inotify fd unblocks the reader and drops every watch.
-	_ = unix.Close(fd)
+	// Closing a blocking inotify fd does not wake Read. The wake pipe does.
+	_, _ = unix.Write(w.wake[1], []byte{1})
 	<-w.readerDone
+	// The reader has left poll. Closing the fd now releases the instance and its watches.
+	_ = unix.Close(w.fd)
+	_ = unix.Close(w.wake[0])
+	_ = unix.Close(w.wake[1])
 	close(w.events)
 	close(w.errors)
 	return nil
@@ -119,26 +132,53 @@ func (w *inoWatch) read() {
 	defer close(w.readerDone)
 	buf := make([]byte, 4096)
 	for {
-		n, err := unix.Read(w.fd, buf)
+		w.waitOnce.Do(func() { close(w.waiting) })
+		fds := []unix.PollFd{
+			{Fd: int32(w.fd), Events: unix.POLLIN},
+			{Fd: int32(w.wake[0]), Events: unix.POLLIN},
+		}
+		_, err := unix.Poll(fds, -1)
+		if err == unix.EINTR {
+			continue
+		}
 		if err != nil {
-			if err == unix.EINTR {
-				continue
+			w.emitError(err)
+			return
+		}
+		if fds[1].Revents != 0 {
+			return
+		}
+		if fds[0].Revents&(unix.POLLIN|unix.POLLERR|unix.POLLHUP) == 0 {
+			continue
+		}
+		for {
+			n, err := unix.Read(w.fd, buf)
+			if err == unix.EAGAIN || err == unix.EWOULDBLOCK {
+				break
+			}
+			if err != nil {
+				if err == unix.EINTR {
+					continue
+				}
+				w.mu.Lock()
+				closed := w.closed
+				w.mu.Unlock()
+				if !closed {
+					w.emitError(err)
+				}
+				return
+			}
+			if n == 0 {
+				break
 			}
 			w.mu.Lock()
-			closed := w.closed
-			w.mu.Unlock()
-			if !closed && err != unix.EBADF {
-				w.emitError(err)
+			if w.closed {
+				w.mu.Unlock()
+				return
 			}
-			return
-		}
-		w.mu.Lock()
-		if w.closed {
+			w.parse(buf[:n])
 			w.mu.Unlock()
-			return
 		}
-		w.parse(buf[:n])
-		w.mu.Unlock()
 	}
 }
 

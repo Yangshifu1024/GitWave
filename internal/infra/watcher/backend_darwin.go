@@ -26,6 +26,7 @@ type kqWatch struct {
 	fds        map[string]int
 	byFD       map[int]string
 	dirs       map[string]struct{}
+	seen       map[string]struct{}
 	user       []string
 	events     chan fsnotify.Event
 	errors     chan error
@@ -61,6 +62,7 @@ func openBackend() (fsWatch, error) {
 		fds:        make(map[string]int),
 		byFD:       make(map[int]string),
 		dirs:       make(map[string]struct{}),
+		seen:       make(map[string]struct{}),
 		events:     make(chan fsnotify.Event, 256),
 		errors:     make(chan error, 16),
 		readerDone: make(chan struct{}),
@@ -176,7 +178,8 @@ func (w *kqWatch) watchOne(path string, notes uint32, dir bool) error {
 	}
 	w.mu.Unlock()
 
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC, 0)
+	// O_NONBLOCK so a FIFO does not wait for a writer during Add or scanNew.
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return err
 	}
@@ -211,10 +214,13 @@ func (w *kqWatch) watchChildren(dir string) {
 		return
 	}
 	for _, entry := range entries {
+		path := filepath.Join(dir, entry.Name())
 		if entry.IsDir() {
+			w.mu.Lock()
+			w.seen[path] = struct{}{}
+			w.mu.Unlock()
 			continue
 		}
-		path := filepath.Join(dir, entry.Name())
 		if err := w.watchOne(path, kqFileNotes, false); err != nil {
 			continue
 		}
@@ -309,10 +315,20 @@ func (w *kqWatch) scanNew(dir string) {
 		return
 	}
 	for _, entry := range entries {
+		path := filepath.Join(dir, entry.Name())
 		if entry.IsDir() {
+			w.mu.Lock()
+			_, seen := w.seen[path]
+			if !seen {
+				w.seen[path] = struct{}{}
+			}
+			closed := w.closed
+			w.mu.Unlock()
+			if !seen && !closed {
+				w.emit(fsnotify.Event{Name: path, Op: fsnotify.Create})
+			}
 			continue
 		}
-		path := filepath.Join(dir, entry.Name())
 		w.mu.Lock()
 		_, known := w.fds[path]
 		closed := w.closed
