@@ -61,47 +61,19 @@ func captureProcIdentity(pid int) (procToken, bool) {
 	if err != nil {
 		return procToken{}, false
 	}
-	// The pidfd has to stay live across the metadata read. Matching /proc
-	// start times is not that check, and a replacement descriptor is not kept.
-	live, ok := pidfdLivePID(fd)
-	if !ok || live != pid {
+	// waitid on this pidfd, not the fdinfo Pid line, says whether the target
+	// is still live. It must be live both before and after the group read.
+	if pidfdExited(fd) {
 		_ = syscall.Close(fd)
 		return procToken{}, false
 	}
-	id, ok := lookupProcIdentity(live)
-	if !ok || id.pid != live {
-		_ = syscall.Close(fd)
-		return procToken{}, false
-	}
-	again, ok := pidfdLivePID(fd)
-	if !ok || again != live {
+	id, ok := lookupProcIdentity(pid)
+	if !ok || id.pid != pid || pidfdExited(fd) {
 		_ = syscall.Close(fd)
 		return procToken{}, false
 	}
 	id.handle = fd
 	return id, true
-}
-
-func pidfdLivePID(fd int) (int, bool) {
-	raw, err := os.ReadFile("/proc/self/fdinfo/" + strconv.Itoa(fd))
-	if err != nil {
-		return 0, false
-	}
-	for _, line := range strings.Split(string(raw), "\n") {
-		if !strings.HasPrefix(line, "Pid:") {
-			continue
-		}
-		fields := strings.Fields(line)
-		if len(fields) != 2 {
-			return 0, false
-		}
-		pid, err := strconv.Atoi(fields[1])
-		if err != nil || pid <= 0 {
-			return 0, false
-		}
-		return pid, true
-	}
-	return 0, false
 }
 
 func pidfdNumbers() (open, send uintptr, ok bool) {

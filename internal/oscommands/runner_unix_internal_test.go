@@ -957,6 +957,135 @@ func TestStartWaitLeavingLaunchGroupDoesNotSnapshotNewMembers(t *testing.T) {
 	}
 }
 
+func TestStartWaitGroupChangedBeforeCaptureKeepsLaunchGroup(t *testing.T) {
+	helper := exec.Command("sleep", "30")
+	helper.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := helper.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = helper.Process.Kill()
+		_, _ = helper.Process.Wait()
+	})
+	third := exec.Command("sleep", "30")
+	third.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := third.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = third.Process.Kill()
+		_, _ = third.Process.Wait()
+	})
+	flag := t.TempDir() + "/move"
+	script := "sleep 60 >&3 & exec 3>&-; echo $!; exec python3 -c 'import os,time\nos.setpgid(0, " +
+		strconv.Itoa(helper.Process.Pid) + ")\nwhile not os.path.exists(\"" + flag + "\"):\n time.sleep(0.02)\nos.setpgid(0, " +
+		strconv.Itoa(third.Process.Pid) + ")\ntime.sleep(30)'"
+	cmd := exec.Command("sh", "-c", script)
+	configureProcAttr(cmd)
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reader.Close() })
+	cmd.ExtraFiles = []*os.File{writer}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	_ = writer.Close()
+	t.Cleanup(func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+			_, _ = cmd.Process.Wait()
+		}
+	})
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	sleepPid, err := strconv.Atoi(strings.TrimSpace(line))
+	if err != nil || sleepPid <= 0 {
+		t.Fatalf("descendant pid %q: %v", line, err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(sleepPid, syscall.SIGKILL) })
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		pgid, err := syscall.Getpgid(cmd.Process.Pid)
+		if err == nil && pgid == helper.Process.Pid {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	pgid, err := syscall.Getpgid(cmd.Process.Pid)
+	if err != nil || pgid != helper.Process.Pid {
+		t.Fatalf("pgid before capture = %d, err %v; want helper %d", pgid, err, helper.Process.Pid)
+	}
+	if err := afterProcessStart(cmd); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		descendantMu.Lock()
+		ids := descendantIDs[cmd.Process]
+		delete(descendantIDs, cmd.Process)
+		direct := directChild[cmd.Process]
+		delete(directChild, cmd.Process)
+		delete(reapReady, cmd.Process)
+		delete(killClaim, cmd.Process)
+		delete(leftLaunchGroup, cmd.Process)
+		descendantMu.Unlock()
+		for _, id := range ids {
+			closeProcIdentity(id)
+		}
+		closeProcIdentity(direct)
+	})
+	descendantMu.Lock()
+	stored := directChild[cmd.Process]
+	descendantMu.Unlock()
+	if stored.pgid != cmd.Process.Pid {
+		t.Fatalf("stored group = %d, want launch group %d", stored.pgid, cmd.Process.Pid)
+	}
+	if err := os.WriteFile(flag, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		pgid, err = syscall.Getpgid(cmd.Process.Pid)
+		if err == nil && pgid == third.Process.Pid {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	pgid, err = syscall.Getpgid(cmd.Process.Pid)
+	if err != nil || pgid != third.Process.Pid {
+		t.Fatalf("pgid before zombie snapshot = %d, err %v; want third %d", pgid, err, third.Process.Pid)
+	}
+	unrelated := exec.Command("sleep", "30")
+	unrelated.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pgid: third.Process.Pid}
+	if err := unrelated.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = unrelated.Process.Kill()
+		_, _ = unrelated.Process.Wait()
+	})
+	snapshotDescendants(cmd)
+	descendantMu.Lock()
+	for _, id := range descendantIDs[cmd.Process] {
+		if id.pid == unrelated.Process.Pid || id.pgid == third.Process.Pid {
+			descendantMu.Unlock()
+			t.Fatalf("later group member %+v was snapshotted", id)
+		}
+	}
+	still := directChild[cmd.Process].pgid
+	descendantMu.Unlock()
+	if still != cmd.Process.Pid {
+		t.Fatalf("stored group changed to %d, want launch group %d", still, cmd.Process.Pid)
+	}
+}
+
 func TestRunStreamCancelTerminatesCapturedDescendant(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)

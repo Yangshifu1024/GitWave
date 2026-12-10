@@ -41,13 +41,12 @@ func afterProcessStart(cmd *exec.Cmd) error {
 	// the same number can name a different process.
 	id, ok := captureProcIdentity(cmd.Process.Pid)
 	if !ok {
-		// Setpgid makes the new pid the process group. proc_info cannot
-		// describe an unreaped zombie, but that group is still owned by it.
-		id = procToken{pid: cmd.Process.Pid, pgid: cmd.Process.Pid, handle: -1}
+		id = procToken{pid: cmd.Process.Pid, handle: -1}
 	}
-	if id.pgid <= 0 {
-		id.pgid = cmd.Process.Pid
-	}
+	// Setpgid assigns this pid as the process group at launch. A later
+	// proc_info read can already show a group the child moved into.
+	id.pid = cmd.Process.Pid
+	id.pgid = cmd.Process.Pid
 	descendantMu.Lock()
 	directChild[cmd.Process] = id
 	descendantMu.Unlock()
@@ -180,29 +179,37 @@ func groupGenerations(pgid int) []procToken {
 // childOwnsLaunchGroup reports whether proc still owns the process group
 // stored at launch. The caller holds descendantMu.
 func childOwnsLaunchGroup(proc *os.Process, stored procToken) bool {
-	if proc == nil || leftLaunchGroup[proc] || stored.pgid <= 0 {
+	if proc == nil || leftLaunchGroup[proc] || stored.pgid <= 0 || stored.pid <= 0 {
 		return false
 	}
-	switch directChildState(stored.pid) {
-	case childZombie:
-		return true
-	case childRunning:
+	// Membership in the launch group is the check, including for an unreaped
+	// zombie. proc_info does not describe that corpse, and a zombie is not
+	// assumed to own the group.
+	owns := false
+	for _, pid := range groupMemberPIDs(stored.pgid) {
+		if pid == stored.pid {
+			owns = true
+			break
+		}
+	}
+	if !owns {
+		if directChildState(stored.pid) != childZombie {
+			leftLaunchGroup[proc] = true
+		}
+		return false
+	}
+	if directChildState(stored.pid) == childRunning {
 		cur, ok := lookupProcIdentity(stored.pid)
 		if !ok {
 			return false
 		}
 		closeProcIdentity(cur)
-		if cur.pid != stored.pid || cur.start != stored.start || cur.start2 != stored.start2 {
-			return false
-		}
-		if cur.pgid != stored.pgid {
+		if cur.pid != stored.pid || cur.pgid != stored.pgid {
 			leftLaunchGroup[proc] = true
 			return false
 		}
-		return true
-	default:
-		return false
 	}
+	return true
 }
 
 func snapshotDescendants(cmd *exec.Cmd) {

@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func TestStartWaitLinuxPidfdMatchesGroupRecord(t *testing.T) {
@@ -37,18 +38,50 @@ func TestStartWaitLinuxPidfdMatchesGroupRecord(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = syscall.Close(replFD) })
 	got, ok := captureProcIdentity(original.Process.Pid)
-	if !ok || got.handle <= 0 {
-		t.Fatal("original pidfd was not captured")
+	if !ok || got.handle <= 0 || pidfdExited(got.handle) {
+		t.Fatal("original pidfd was not captured live")
 	}
 	t.Cleanup(func() { closeProcIdentity(got) })
-	live, ok := pidfdLivePID(got.handle)
-	if !ok || live != original.Process.Pid || got.handle == replFD || got.pgid != before.pgid || got.pid != before.pid {
-		t.Fatalf("captured %+v live %d ok %v replacement fd %d previous %+v", got, live, ok, replFD, before)
+	if got.handle == replFD || got.pid != before.pid {
+		t.Fatalf("captured %+v with replacement fd %d, previous %+v", got, replFD, before)
 	}
 	if err := deliverSignal(got); err != nil {
 		t.Fatal(err)
 	}
 	if err := syscall.Kill(replacement.Process.Pid, 0); err != nil {
 		t.Fatalf("replacement pidfd was signaled: %v", err)
+	}
+}
+
+func TestStartWaitLinuxExitedPidfdIsNotKept(t *testing.T) {
+	cmd := exec.Command("sleep", "30")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+			_, _ = cmd.Process.Wait()
+		}
+	})
+	fd, err := pidfdOpen(cmd.Process.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Close(fd) })
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for !pidfdExited(fd) && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !pidfdExited(fd) {
+		t.Fatal("pidfd did not report the target exited")
+	}
+	got, ok := captureProcIdentity(cmd.Process.Pid)
+	if ok {
+		closeProcIdentity(got)
+		t.Fatal("pidfd whose target exited during capture was kept")
 	}
 }
