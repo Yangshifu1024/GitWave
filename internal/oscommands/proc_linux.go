@@ -9,9 +9,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"syscall"
-	"time"
 	"unsafe"
 )
 
@@ -29,6 +28,16 @@ var testAfterLeaderAbsence func()
 
 // testOnCapture counts identity opens. It does not decide membership.
 var testOnCapture func(int)
+
+// testBetweenLeaderObservations runs after the census observation has published
+// and before another observation may admit members, once a descendant is proven.
+// It may move processes. It must not assign classification state.
+var testBetweenLeaderObservations func()
+
+// testBeforePublishOutside runs after an observation has seen the leader
+// outside the group and before that fact is published. It may move processes.
+// It must not wait for the scan goroutine.
+var testBeforePublishOutside func()
 
 func groupMemberPIDs(pgid int) []int {
 	clearGroupScanStopped()
@@ -48,26 +57,22 @@ func groupMemberPIDs(pgid int) []int {
 		}
 		pids = append(pids, pid)
 	}
-	// /proc pid entries are walked in ascending order. A pid is a member only
-	// when ownership samples cover the read that matched it.
+	// /proc pid entries are walked in ascending order. Every pid read in this
+	// pass shares one in-flight observation. The interval after that
+	// observation publishes does not prove a new member.
 	sort.Ints(pids)
-	// Watch the leader's own group while this scan runs. A thread can move
-	// the process out and back between two samples; seeing it outside is the
-	// evidence, not scheduler accounting.
-	var lost atomic.Bool
-	done := make(chan struct{})
-	go watchLaunchLeader(pgid, &lost, done)
+	watch := newLaunchWatch(pgid)
 	defer func() {
-		close(done)
-		if lost.Load() {
+		// Before the snapshot is committed, every in-flight observation publishes.
+		outside, gap := watch.stop()
+		if outside || gap {
 			markGroupScanStopped()
 		}
 	}()
 	var out []int
 	leaderLost := false
-	proven := false
 	for _, pid := range pids {
-		if leaderLost || lost.Load() {
+		if leaderLost || watch.blocked() {
 			noteLeaderLost(&leaderLost)
 			continue
 		}
@@ -75,12 +80,16 @@ func groupMemberPIDs(pgid int) []int {
 			noteLeaderOutside(&leaderLost)
 			continue
 		}
-		if proven && testAfterVerifiedMember != nil {
+		if watch.proven() && testAfterVerifiedMember != nil {
 			hook := testAfterVerifiedMember
 			testAfterVerifiedMember = nil
 			hook()
+			if !watch.admit(pgid) {
+				noteLeaderLost(&leaderLost)
+				continue
+			}
 		}
-		if leaderLost || lost.Load() || !launchLeaderOwns(pgid) {
+		if leaderLost || watch.blocked() || !launchLeaderOwns(pgid) {
 			noteLeaderLost(&leaderLost)
 			continue
 		}
@@ -88,13 +97,16 @@ func groupMemberPIDs(pgid int) []int {
 		if !ok || id.pgid != pgid {
 			continue
 		}
-		if lost.Load() || !launchLeaderOwns(pgid) {
+		if watch.blocked() || !launchLeaderOwns(pgid) {
 			noteLeaderLost(&leaderLost)
 			continue
 		}
 		token, captured := captureProcIdentity(pid)
-		if lost.Load() || !launchLeaderOwns(pgid) || !captured || token.pid != pid || token.pgid != pgid {
-			if lost.Load() || !launchLeaderOwns(pgid) {
+		// Publish every observation that overlapped this capture before commit.
+		// A departure already seen still rejects the token after the leader returns.
+		outside, gap := watch.waitPublished()
+		if outside || gap || !launchLeaderOwns(pgid) || !captured || token.pid != pid || token.pgid != pgid {
+			if outside || gap || !launchLeaderOwns(pgid) {
 				noteLeaderLost(&leaderLost)
 			}
 			closeProcIdentity(token)
@@ -102,38 +114,159 @@ func groupMemberPIDs(pgid int) []int {
 		}
 		addVerifiedMember(token)
 		out = append(out, pid)
-		proven = true
+		if pid != pgid {
+			watch.markProven()
+		}
 		if pid == pgid && testAfterLaunchLeaderEntry != nil {
 			hook := testAfterLaunchLeaderEntry
 			testAfterLaunchLeaderEntry = nil
 			hook()
-			if lost.Load() || !launchLeaderOwns(pgid) {
-				noteLeaderLost(&leaderLost)
-			}
 			if testAfterLeaderAbsence != nil {
 				rejoin := testAfterLeaderAbsence
 				testAfterLeaderAbsence = nil
 				rejoin()
+			}
+			if !watch.admit(pgid) {
+				noteLeaderLost(&leaderLost)
 			}
 		}
 	}
 	return out
 }
 
-func watchLaunchLeader(pgid int, lost *atomic.Bool, done <-chan struct{}) {
-	ticker := time.NewTicker(50 * time.Microsecond)
-	defer ticker.Stop()
+// launchWatch is one census observation of the launch leader. Samples publish
+// as soon as they have seen the leader. The interval after the census
+// observation completes does not prove a pid that was not already verified.
+type launchWatch struct {
+	mu           sync.Mutex
+	cv           *sync.Cond
+	publishing   bool
+	publishedSeq uint64
+	outside      bool
+	gap          bool
+	provenN      int
+	stopReq      bool
+	exited       chan struct{}
+}
+
+func newLaunchWatch(pgid int) *launchWatch {
+	w := &launchWatch{exited: make(chan struct{})}
+	w.cv = sync.NewCond(&w.mu)
+	go w.run(pgid)
+	return w
+}
+
+func (w *launchWatch) run(pgid int) {
+	defer close(w.exited)
 	for {
-		if !launchLeaderOwns(pgid) {
-			lost.Store(true)
+		w.mu.Lock()
+		if w.stopReq {
+			w.publishing = false
+			w.cv.Broadcast()
+			w.mu.Unlock()
 			return
 		}
-		select {
-		case <-done:
-			return
-		case <-ticker.C:
+		w.publishing = true
+		w.cv.Broadcast()
+		w.mu.Unlock()
+
+		saw := !launchLeaderOwns(pgid)
+		if saw && testBeforePublishOutside != nil {
+			hook := testBeforePublishOutside
+			testBeforePublishOutside = nil
+			hook()
+		}
+
+		w.mu.Lock()
+		if saw {
+			w.outside = true
+		}
+		w.publishing = false
+		w.publishedSeq++
+		w.cv.Broadcast()
+		w.mu.Unlock()
+		runtime.Gosched()
+	}
+}
+
+func (w *launchWatch) blocked() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.outside || w.gap
+}
+
+func (w *launchWatch) proven() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.provenN > 0
+}
+
+func (w *launchWatch) markProven() {
+	w.mu.Lock()
+	w.provenN++
+	w.mu.Unlock()
+}
+
+// waitPublished blocks until the sample that has already read the leader
+// stores that result. A departure seen but not yet stored still rejects the token.
+func (w *launchWatch) waitPublished() (outside, gap bool) {
+	w.mu.Lock()
+	for w.publishing && !w.stopReq {
+		w.cv.Wait()
+	}
+	outside, gap = w.outside, w.gap
+	w.mu.Unlock()
+	return outside, gap
+}
+
+// admit reports whether later pids may still join this census. A published
+// departure sticks after the leader comes back. A leader that is outside and
+// not yet published is waited out, so the scan does not commit in that window.
+func (w *launchWatch) admit(pgid int) bool {
+	for {
+		w.mu.Lock()
+		if w.outside || w.gap || w.stopReq {
+			w.mu.Unlock()
+			return false
+		}
+		target := w.publishedSeq + 1
+		for !w.outside && !w.gap && !w.stopReq && w.publishedSeq < target {
+			w.cv.Wait()
+		}
+		done := w.outside || w.gap || w.stopReq
+		w.mu.Unlock()
+		if done {
+			return false
+		}
+		if launchLeaderOwns(pgid) {
+			return true
 		}
 	}
+}
+
+func (w *launchWatch) stop() (outside, gap bool) {
+	w.mu.Lock()
+	w.stopReq = true
+	w.cv.Broadcast()
+	w.mu.Unlock()
+	<-w.exited
+
+	w.mu.Lock()
+	// The census observation has published. Membership first learned after
+	// this interval is not proven, including when the next read finds the
+	// leader back in the group.
+	if w.provenN > 0 {
+		w.gap = true
+	}
+	between := testBetweenLeaderObservations
+	testBetweenLeaderObservations = nil
+	testBeforePublishOutside = nil
+	outside, gap = w.outside, w.gap
+	w.mu.Unlock()
+	if between != nil && gap {
+		between()
+	}
+	return outside, gap
 }
 
 // noteLeaderLost sticks for later pids in this scan and for the next one.
