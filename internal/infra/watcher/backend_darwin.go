@@ -351,31 +351,18 @@ func (w *kqWatch) forgetMissingDirs(dir string, entries []os.DirEntry) {
 			present[filepath.Join(dir, entry.Name())] = struct{}{}
 		}
 	}
-	prefix := dir + string(filepath.Separator)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for path := range w.seen {
-		if len(path) <= len(prefix) || path[:len(prefix)] != prefix {
+		// filepath.Dir keeps a literal backslash inside one macOS file name.
+		if filepath.Dir(path) != dir {
 			continue
 		}
 		if _, ok := present[path]; ok {
 			continue
 		}
-		rest := path[len(prefix):]
-		if len(rest) == 0 || containsSlash(rest) {
-			continue
-		}
 		delete(w.seen, path)
 	}
-}
-
-func containsSlash(path string) bool {
-	for i := 0; i < len(path); i++ {
-		if path[i] == '/' || path[i] == '\\' {
-			return true
-		}
-	}
-	return false
 }
 
 func (w *kqWatch) emit(ev fsnotify.Event) {

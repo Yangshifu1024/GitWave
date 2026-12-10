@@ -73,7 +73,18 @@ func TestWindowsRemoveClosesDirectoryHandle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = backend.Close() }()
+	defer func() {
+		finished := make(chan struct{})
+		go func() {
+			_ = backend.Close()
+			close(finished)
+		}()
+		select {
+		case <-finished:
+		case <-time.After(time.Second):
+			t.Error("Close blocked after Remove")
+		}
+	}()
 	win := backend.(*winWatch)
 	dir := t.TempDir()
 	if err := backend.Add(dir); err != nil {

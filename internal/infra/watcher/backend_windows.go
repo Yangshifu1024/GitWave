@@ -29,7 +29,24 @@ type winDir struct {
 	submitted bool
 	removed   bool
 	done      chan struct{}
+	released  chan struct{}
 	closeOnce sync.Once
+	ownerOnce sync.Once
+}
+
+// release cancels this directory's read and then closes its handle and event.
+// One caller owns that work. Any other caller waits until the owner finishes.
+func (d *winDir) release() {
+	d.ownerOnce.Do(func() {
+		defer close(d.released)
+		h := d.h
+		if h != 0 {
+			_ = windows.CancelIoEx(h, &d.ov)
+		}
+		<-d.done
+		d.closeHandle()
+	})
+	<-d.released
 }
 
 func (d *winDir) closeHandle() {
@@ -111,10 +128,11 @@ func (w *winWatch) Add(name string) error {
 		return err
 	}
 	dir := &winDir{
-		h:    h,
-		dir:  name,
-		buf:  make([]byte, 64*1024),
-		done: make(chan struct{}),
+		h:        h,
+		dir:      name,
+		buf:      make([]byte, 64*1024),
+		done:     make(chan struct{}),
+		released: make(chan struct{}),
 	}
 	dir.ov.HEvent = ev
 	w.mu.Lock()
@@ -145,26 +163,25 @@ func (w *winWatch) Remove(name string) error {
 		kept = append(kept, candidate)
 	}
 	w.dirs = kept
-	submitted := dir != nil && dir.submitted
 	w.mu.Unlock()
 	if dir == nil {
 		return nil
 	}
-	if submitted {
-		_ = windows.CancelIoEx(dir.h, &dir.ov)
-	}
-	<-dir.done
-	dir.closeHandle()
+	dir.release()
+	w.dropOpen(dir)
+	return nil
+}
+
+func (w *winWatch) dropOpen(dir *winDir) {
 	w.mu.Lock()
-	keptOpen := w.open[:0]
+	defer w.mu.Unlock()
+	kept := w.open[:0]
 	for _, candidate := range w.open {
 		if candidate != dir {
-			keptOpen = append(keptOpen, candidate)
+			kept = append(kept, candidate)
 		}
 	}
-	w.open = keptOpen
-	w.mu.Unlock()
-	return nil
+	w.open = kept
 }
 
 func (w *winWatch) Close() error {
@@ -174,28 +191,18 @@ func (w *winWatch) Close() error {
 		return nil
 	}
 	w.closed = true
-	// open includes directories Remove has detached but not yet closed.
+	// open still holds a directory Remove has detached until its handle is closed.
 	dirs := append([]*winDir(nil), w.open...)
-	var cancel []*winDir
-	for _, dir := range dirs {
-		if dir.submitted {
-			cancel = append(cancel, dir)
-		}
-	}
 	close(w.quit)
 	w.mu.Unlock()
 
-	for _, dir := range cancel {
-		_ = windows.CancelIoEx(dir.h, &dir.ov)
+	for _, dir := range dirs {
+		dir.release()
 	}
 	w.readers.Wait()
 	w.mu.Lock()
-	dirs = append([]*winDir(nil), w.open...)
 	w.open = nil
 	w.mu.Unlock()
-	for _, dir := range dirs {
-		dir.closeHandle()
-	}
 	close(w.events)
 	close(w.errors)
 	return nil

@@ -120,6 +120,19 @@ func TestDarwinRecreatedDirectoryEmitsCreate(t *testing.T) {
 	}
 }
 
+func TestDarwinBackslashChildIsDroppedWhenMissing(t *testing.T) {
+	dir := t.TempDir()
+	w := &kqWatch{
+		seen: make(map[string]struct{}),
+	}
+	path := filepath.Join(dir, `a\b`)
+	w.seen[path] = struct{}{}
+	w.forgetMissingDirs(dir, nil)
+	if _, ok := w.seen[path]; ok {
+		t.Fatal("missing direct child with a backslash stayed in the seen cache")
+	}
+}
+
 func waitCreate(backend fsWatch, path string) bool {
 	deadline := time.After(2 * time.Second)
 	for {
