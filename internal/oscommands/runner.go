@@ -37,6 +37,10 @@ type CmdSpec struct {
 	Stdin         io.Reader
 	Timeout       time.Duration
 	LogRedactions []string
+
+	// StdoutFile receives child stdout directly instead of the RunStream writer.
+	// The caller owns the file and is responsible for closing it.
+	StdoutFile *os.File
 }
 
 // Result holds buffered process outputs and timing.
@@ -129,6 +133,16 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 	}
 	configureProcAttr(cmd)
 
+	if direct := spec.StdoutFile; direct != nil {
+		if _, err := direct.Stat(); err != nil {
+			if ctxErr := runCtx.Err(); ctxErr != nil {
+				return -1, ctxErr
+			}
+			return -1, err
+		}
+		cmd.Stdout = direct
+	}
+
 	outR, outW, err := os.Pipe()
 	if err != nil {
 		if ctxErr := runCtx.Err(); ctxErr != nil {
@@ -145,7 +159,9 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 		}
 		return -1, err
 	}
-	cmd.Stdout = outW
+	if cmd.Stdout == nil {
+		cmd.Stdout = outW
+	}
 	cmd.Stderr = errW
 
 	// exec.CommandContext only kills the direct child. Keep the manual tree
