@@ -226,21 +226,37 @@ func threadRunCount(tgid, tid int) (uint64, bool) {
 	if !sawVol || !sawNon {
 		return 0, false
 	}
-	count := vol + nonvol
-	if sched, err := os.ReadFile(base + "/schedstat"); err == nil {
-		fields := strings.Fields(string(sched))
-		if len(fields) >= 1 {
-			if n, err := strconv.ParseUint(fields[0], 10, 64); err == nil {
-				count += n
-			}
-		}
-		if len(fields) >= 3 {
-			if n, err := strconv.ParseUint(fields[2], 10, 64); err == nil {
-				count += n
-			}
-		}
+	// Context switches stay still when a thread on CPU calls setpgid.
+	// schedstat is required evidence for every tid. A missing file does
+	// not get replaced by the switch sum.
+	sched, err := readSchedstat(base + "/schedstat")
+	if err != nil {
+		return 0, false
 	}
-	return count, true
+	fields := strings.Fields(string(sched))
+	if len(fields) < 3 {
+		return 0, false
+	}
+	execTime, err := strconv.ParseUint(fields[0], 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	slices, err := strconv.ParseUint(fields[2], 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return vol + nonvol + execTime + slices, true
+}
+
+// testSchedstatUnreadable makes every tid's schedstat read fail. Production
+// also fails closed when the file itself cannot be read.
+var testSchedstatUnreadable bool
+
+func readSchedstat(path string) ([]byte, error) {
+	if testSchedstatUnreadable {
+		return nil, os.ErrNotExist
+	}
+	return os.ReadFile(path)
 }
 
 func launchLeaderOwns(pgid int) bool {
