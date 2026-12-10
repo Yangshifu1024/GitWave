@@ -44,6 +44,12 @@ var testBeforePublishOutside func()
 // It may move processes. It must not assign classification state.
 var testAfterWaitPublished func()
 
+// testBeforeOverlapRead runs after an inside publication is stored and before
+// the next observation reads the leader, while acceptance is still open.
+// It may move processes. It must not assign classification state and must not
+// wait for the scan goroutine.
+var testBeforeOverlapRead func()
+
 func groupMemberPIDs(pgid int) []int {
 	clearGroupScanStopped()
 	clearVerifiedMembers()
@@ -114,9 +120,9 @@ func groupMemberPIDs(pgid int) []int {
 		// A later inside publication does not prove a pid first learned in
 		// the interval, and an outside observation removes the token.
 		if !watch.tryAccept(pid, pgid, token) {
-			// The direct child is not a retained descendant. Keep walking so a
-			// pid first learned after the proof still meets the next publication.
-			if pid != pgid {
+			// A rejected first candidate must not stop the walk. The descendant
+			// whose own observations still see the leader inside is still proven.
+			if pid != pgid && (watch.proven() || watch.intervalClosed()) {
 				noteLeaderLost(&leaderLost)
 			}
 			continue
@@ -129,17 +135,21 @@ func groupMemberPIDs(pgid int) []int {
 // launchWatch publishes each leader observation. Two publications that both
 // see the leader inside do not cover the interval between them.
 type launchWatch struct {
-	mu              sync.Mutex
-	cv              *sync.Cond
-	publishing      bool
-	publishedSeq    uint64
-	accepting       int
-	outside         bool
-	gap             bool
-	provenN         int
-	intervalHookRan bool
-	stopReq         bool
-	exited          chan struct{}
+	mu               sync.Mutex
+	cv               *sync.Cond
+	publishing       bool
+	inflight         int
+	publishedSeq     uint64
+	outsideSeq       uint64
+	accepting        int
+	chained          bool
+	allowOverlapHook bool
+	outside          bool
+	gap              bool
+	provenN          int
+	intervalHookRan  bool
+	stopReq          bool
+	exited           chan struct{}
 }
 
 func newLaunchWatch(pgid int) *launchWatch {
@@ -155,6 +165,7 @@ func (w *launchWatch) run(pgid int) {
 		w.mu.Lock()
 		if w.stopReq {
 			w.publishing = false
+			w.inflight = 0
 			w.cv.Broadcast()
 			w.mu.Unlock()
 			return
@@ -162,7 +173,7 @@ func (w *launchWatch) run(pgid int) {
 		// The interval after a proven member is not covered by the next
 		// inside publication. Run the hook here, before that publication,
 		// and only when the scan is not inside acceptance.
-		if w.provenN > 0 && !w.intervalHookRan && w.accepting == 0 {
+		if w.provenN > 0 && !w.intervalHookRan && w.accepting == 0 && w.inflight == 0 {
 			w.gap = true
 			w.intervalHookRan = true
 			between := testBetweenLeaderObservations
@@ -174,16 +185,22 @@ func (w *launchWatch) run(pgid int) {
 			w.mu.Lock()
 			if w.stopReq {
 				w.publishing = false
+				w.inflight = 0
 				w.cv.Broadcast()
 				w.mu.Unlock()
 				return
 			}
 		}
-		w.publishing = true
-		w.cv.Broadcast()
+		if w.inflight == 0 {
+			w.publishing = true
+			w.inflight++
+			w.cv.Broadcast()
+		}
 		w.mu.Unlock()
 
 		saw := !launchLeaderOwns(pgid)
+		// The leader read is done and w.outside is still unset. Acceptance
+		// waits until the store below, so a publishedSeq bump cannot hide it.
 		if saw && testBeforePublishOutside != nil {
 			hook := testBeforePublishOutside
 			testBeforePublishOutside = nil
@@ -194,8 +211,33 @@ func (w *launchWatch) run(pgid int) {
 		if saw {
 			w.outside = true
 		}
+		if w.inflight > 0 {
+			w.inflight--
+		}
 		w.publishing = false
 		w.publishedSeq++
+		if saw {
+			w.outsideSeq = w.publishedSeq
+		}
+		// An inside publication is not enough to keep a candidate. The next
+		// read still overlaps this acceptance and stays in flight before any
+		// waiter observes a settled inside result.
+		chain := w.accepting > 0 && !w.chained && !saw && !w.stopReq
+		if chain {
+			w.chained = true
+			w.inflight++
+			w.publishing = true
+			allow := w.allowOverlapHook
+			w.allowOverlapHook = false
+			w.cv.Broadcast()
+			w.mu.Unlock()
+			if allow && testBeforeOverlapRead != nil {
+				hook := testBeforeOverlapRead
+				testBeforeOverlapRead = nil
+				hook()
+			}
+			continue
+		}
 		w.cv.Broadcast()
 		w.mu.Unlock()
 		runtime.Gosched()
@@ -214,23 +256,32 @@ func (w *launchWatch) closeInterval() {
 	w.mu.Unlock()
 }
 
-// tryAccept commits token only when the publication that overlaps acceptance
-// did not see the leader outside. A pid first learned after a proven member
-// is removed again: the next inside publication does not cover that interval.
-// The caller must not close token; this function keeps it or closes it.
+func (w *launchWatch) intervalClosed() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.gap
+}
+
+// tryAccept commits token only after every observation that overlaps
+// acceptance has stored its result. A publishedSeq bump from an inside
+// observation is not that decision: a later read may already have seen the
+// leader outside and not stored w.outside yet. The caller must not close
+// token; this function keeps it or closes it.
 func (w *launchWatch) tryAccept(pid, pgid int, token procToken) bool {
 	w.mu.Lock()
-	for w.publishing && !w.stopReq {
+	for (w.publishing || w.inflight > 0) && !w.stopReq {
 		w.cv.Wait()
 	}
 	postProof := pid != pgid && w.provenN > 0
-	if w.stopReq || (!postProof && (w.outside || w.gap)) {
+	if w.stopReq || (!postProof && w.gap) {
 		w.mu.Unlock()
 		closeProcIdentity(token)
 		return false
 	}
 	startSeq := w.publishedSeq
 	w.accepting++
+	w.chained = false
+	w.allowOverlapHook = pid != pgid && w.provenN == 0 && testBeforeOverlapRead != nil
 	w.mu.Unlock()
 
 	if postProof && testAfterWaitPublished != nil {
@@ -241,15 +292,18 @@ func (w *launchWatch) tryAccept(pid, pgid int, token procToken) bool {
 	addVerifiedMember(token)
 
 	w.mu.Lock()
-	for !w.stopReq && w.publishedSeq == startSeq && !w.outside {
+	for !w.stopReq && (w.inflight > 0 || w.publishing || w.publishedSeq == startSeq) {
 		w.cv.Wait()
 	}
-	outside := w.outside
+	// Sample only after the overlapping read has stored its result.
+	overlappedOutside := w.outsideSeq > startSeq
 	w.accepting--
 	w.cv.Broadcast()
-	drop := postProof || outside || w.gap || w.stopReq
+	drop := postProof || overlappedOutside || w.stopReq
 	if drop {
-		w.gap = true
+		if postProof || w.provenN > 0 {
+			w.gap = true
+		}
 	} else if pid != pgid {
 		w.provenN++
 		// Later pids are on the far side of this publication.
@@ -278,6 +332,7 @@ func (w *launchWatch) stop() (outside, gap bool) {
 	testBetweenLeaderObservations = nil
 	testBeforePublishOutside = nil
 	testAfterWaitPublished = nil
+	testBeforeOverlapRead = nil
 	outside, gap = w.outside, w.gap
 	w.mu.Unlock()
 	if between != nil && gap {

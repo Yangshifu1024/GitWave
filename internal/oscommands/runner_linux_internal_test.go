@@ -2584,3 +2584,224 @@ time.sleep(60)
 		t.Fatalf("unrelated pid %d was signaled: %v", unrelated.Process.Pid, err)
 	}
 }
+
+// The first candidate is accepted while an inside publication advances
+// publishedSeq and an overlapping read has already seen the leader outside
+// but has not stored that result. That candidate is removed. A later
+// descendant whose overlapping reads still see the leader inside is kept.
+func TestStartWaitLinuxFirstCandidateUnpublishedOutsideDropsEntrant(t *testing.T) {
+	helper := exec.Command("sleep", "30")
+	helper.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := helper.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = helper.Process.Kill()
+		_, _ = helper.Process.Wait()
+	})
+	dir := t.TempDir()
+	join, leave, rejoin := dir+"/join", dir+"/leave", dir+"/rejoin"
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reader.Close() })
+	entrant := exec.Command("python3", "-c", `
+import os, time, sys
+join = sys.argv[1]
+while True:
+    try:
+        leader = int(open(join).read().strip())
+        break
+    except Exception:
+        time.sleep(0.02)
+os.setpgid(0, leader)
+time.sleep(60)
+`, join)
+	entrant.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := entrant.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if entrant.Process != nil {
+			_ = entrant.Process.Kill()
+			_, _ = entrant.Process.Wait()
+		}
+	})
+	leader := exec.Command("python3", "-c", `
+import os, time, sys
+leave, rejoin, helper = sys.argv[1], sys.argv[2], int(sys.argv[3])
+while not os.path.exists(leave):
+    time.sleep(0.02)
+os.setpgid(0, helper)
+while not os.path.exists(rejoin):
+    time.sleep(0.02)
+os.setpgid(0, os.getpid())
+time.sleep(60)
+`, leave, rejoin, strconv.Itoa(helper.Process.Pid))
+	configureProcAttr(leader)
+	if err := leader.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if leader.Process != nil {
+			_ = leader.Process.Kill()
+			_, _ = leader.Process.Wait()
+		}
+		testBeforeOverlapRead = nil
+		testBeforePublishOutside = nil
+		testOnCapture = nil
+	})
+	if entrant.Process.Pid >= leader.Process.Pid {
+		t.Fatalf("entrant pid %d is not the first candidate before leader %d", entrant.Process.Pid, leader.Process.Pid)
+	}
+	descendant := exec.Command("python3", "-c", `
+import os, time, sys
+join, leave = sys.argv[1], sys.argv[2]
+while True:
+    try:
+        leader = int(open(join).read().strip())
+        break
+    except Exception:
+        time.sleep(0.02)
+os.setpgid(0, leader)
+while not os.path.exists(leave):
+    time.sleep(0.02)
+time.sleep(60)
+`, join, leave)
+	descendant.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	descendant.ExtraFiles = []*os.File{writer}
+	if err := descendant.Start(); err != nil {
+		t.Fatal(err)
+	}
+	_ = writer.Close()
+	t.Cleanup(func() {
+		if descendant.Process != nil {
+			_ = descendant.Process.Kill()
+			_, _ = descendant.Process.Wait()
+		}
+	})
+	if descendant.Process.Pid <= leader.Process.Pid {
+		t.Fatalf("descendant pid %d is not read after leader %d", descendant.Process.Pid, leader.Process.Pid)
+	}
+	if err := os.WriteFile(join, []byte(strconv.Itoa(leader.Process.Pid)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		egid, eerr := syscall.Getpgid(entrant.Process.Pid)
+		dgid, derr := syscall.Getpgid(descendant.Process.Pid)
+		lgid, lerr := syscall.Getpgid(leader.Process.Pid)
+		if eerr == nil && derr == nil && lerr == nil && egid == leader.Process.Pid && dgid == leader.Process.Pid && lgid == leader.Process.Pid {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if egid, err := syscall.Getpgid(entrant.Process.Pid); err != nil || egid != leader.Process.Pid {
+		t.Fatalf("entrant pgid = %d, err %v; want %d", egid, err, leader.Process.Pid)
+	}
+	if dgid, err := syscall.Getpgid(descendant.Process.Pid); err != nil || dgid != leader.Process.Pid {
+		t.Fatalf("descendant pgid = %d, err %v; want %d", dgid, err, leader.Process.Pid)
+	}
+	if err := afterProcessStart(leader); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		descendantMu.Lock()
+		ids := descendantIDs[leader.Process]
+		delete(descendantIDs, leader.Process)
+		direct := directChild[leader.Process]
+		delete(directChild, leader.Process)
+		delete(reapReady, leader.Process)
+		delete(killClaim, leader.Process)
+		delete(leftLaunchGroup, leader.Process)
+		descendantMu.Unlock()
+		for _, id := range ids {
+			closeProcIdentity(id)
+		}
+		closeProcIdentity(direct)
+	})
+	var hookErr string
+	testBeforeOverlapRead = func() {
+		if err := os.WriteFile(leave, []byte("x"), 0o644); err != nil {
+			hookErr = err.Error()
+			return
+		}
+		wait := time.Now().Add(3 * time.Second)
+		for time.Now().Before(wait) {
+			lgid, lerr := syscall.Getpgid(leader.Process.Pid)
+			if lerr == nil && lgid != leader.Process.Pid {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		hookErr = "leader did not leave before the overlapping read"
+	}
+	testBeforePublishOutside = func() {
+		if err := os.WriteFile(rejoin, []byte("x"), 0o644); err != nil {
+			hookErr = err.Error()
+			return
+		}
+		wait := time.Now().Add(3 * time.Second)
+		for time.Now().Before(wait) {
+			lgid, lerr := syscall.Getpgid(leader.Process.Pid)
+			if lerr == nil && lgid == leader.Process.Pid {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		hookErr = "leader did not rejoin before the outside result was stored"
+	}
+	snapshotDescendants(leader)
+	if hookErr != "" {
+		t.Fatal(hookErr)
+	}
+	if lgid, err := syscall.Getpgid(leader.Process.Pid); err != nil || lgid != leader.Process.Pid {
+		t.Fatalf("leader pgid = %d, err %v; want it back inside %d", lgid, err, leader.Process.Pid)
+	}
+	descendantMu.Lock()
+	found := false
+	for _, id := range descendantIDs[leader.Process] {
+		if id.pid == entrant.Process.Pid {
+			descendantMu.Unlock()
+			t.Fatal("first candidate stayed in the retained set after an unpublished outside read")
+		}
+		if id.pid == descendant.Process.Pid && id.pgid == leader.Process.Pid && platformCaptured(id) {
+			found = true
+		}
+	}
+	descendantMu.Unlock()
+	if !found {
+		t.Fatal("descendant accepted while the leader was inside was dropped")
+	}
+	opened := 0
+	testOnCapture = func(pid int) {
+		if pid == entrant.Process.Pid || pid == descendant.Process.Pid {
+			opened++
+		}
+	}
+	snapshotDescendants(leader)
+	if opened != 0 {
+		t.Fatalf("second scan opened a raw pid %d times", opened)
+	}
+	eof := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(io.Discard, reader)
+		close(eof)
+	}()
+	cleanupDescendants(leader)
+	select {
+	case <-eof:
+	case <-time.After(3 * time.Second):
+		t.Fatal("reader blocked; the descendant accepted inside the group was not terminated")
+	}
+	if opened != 0 {
+		t.Fatalf("cleanup opened the raw pid again (%d)", opened)
+	}
+	if directChildState(leader.Process.Pid) != childRunning {
+		t.Fatalf("cleanup rewrote the direct child state to %v", directChildState(leader.Process.Pid))
+	}
+	if err := syscall.Kill(entrant.Process.Pid, 0); err != nil {
+		t.Fatalf("first candidate pid %d was signaled: %v", entrant.Process.Pid, err)
+	}
+}
