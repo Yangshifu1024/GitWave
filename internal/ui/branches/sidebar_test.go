@@ -182,6 +182,48 @@ func TestSidebarBranchSingleClickLocatesAndDoubleClickCheckoutsHeadless(t *testi
 	}
 }
 
+func TestSidebarDeleteConfirmationMatchesBranchKindHeadless(t *testing.T) {
+	for _, tc := range []struct {
+		locale, branch, title, message string
+		kind                           domain.BranchKind
+	}{
+		{"en", "local-topic", "Delete Branch", "Delete the local branch local-topic?", domain.BranchKindLocal},
+		{"en", "origin/remote-topic", "Delete Remote Branch", `Delete remote branch "origin/remote-topic" from the remote. Local branches are not affected.`, domain.BranchKindRemote},
+		{"zh-CN", "local-topic", "删除分支", "删除本地分支 local-topic？", domain.BranchKindLocal},
+		{"zh-CN", "origin/remote-topic", "删除远程分支", "从远端删除远程分支“origin/remote-topic”。不影响本地分支。", domain.BranchKindRemote},
+	} {
+		t.Run(tc.locale+"/"+string(tc.kind), func(t *testing.T) {
+			locale := i18n.NewCatalog(tc.locale)
+			st := state.NewAppState(nil, locale, theme.NewStore(theme.StyleDefault, theme.ModeSystem, "", "", 13, 12))
+			rs := st.RepoState("repo-1")
+			rs.Branches.Set([]domain.BranchInfo{{Name: tc.branch, Kind: tc.kind}})
+			newBranchOpen, newFromSHA := ui.NewSignal(false), ui.NewSignal("")
+			tt := ui.NewTester(func() { SidebarList(st, rs, newBranchOpen, newFromSHA) }, 360, 480)
+			t.Cleanup(tt.Close)
+			row := tc.branch
+			if tc.kind == domain.BranchKindRemote {
+				if err := tt.Click(locale.T("commits.sync.remote")); err != nil {
+					t.Fatalf("expand remote branches: %v", err)
+				}
+				row = "remote-topic"
+			}
+			if err := tt.RightClick(row); err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.ChooseMenuItem(locale.T("branches.delete") + "…"); err != nil {
+				t.Fatal(err)
+			}
+			got := st.Confirm.Peek()
+			if st.ActiveDialog.Peek() != state.DialogConfirm || got == nil || !got.Destructive {
+				t.Fatal("expected a destructive confirmation dialog")
+			}
+			if got.Title != tc.title || got.Message != tc.message {
+				t.Errorf("confirmation = %q / %q, want %q / %q", got.Title, got.Message, tc.title, tc.message)
+			}
+		})
+	}
+}
+
 func TestDisclosureHeaderEdgeClicksAndTrailingIsolationHeadless(t *testing.T) {
 	st := state.NewAppState(nil, i18n.NewCatalog("en"), theme.NewStore(theme.StyleDefault, theme.ModeSystem, "", "", 13, 12))
 	rs := st.RepoState("repo-1")

@@ -302,9 +302,13 @@ func SidebarList(st *state.AppState, rs *state.RepoUIState, newBranchOpen *ui.Si
 			if !b.IsCurrent {
 				m.Separator()
 				m.Item(st.Locale.T("branches.delete") + "…").Danger().OnClick(func() {
+					titleKey, messageKey := "branches.deleteDialog.title", "branches.deleteDialog.confirmLocal"
+					if b.Kind == domain.BranchKindRemote {
+						titleKey, messageKey = "branches.deleteRemote.title", "branches.deleteRemote.description"
+					}
 					st.OpenConfirm(
-						st.Locale.T("branches.deleteDialog.title"),
-						st.Locale.T("branches.deleteDialog.confirmLocal", i18n.P("name", b.Name)),
+						st.Locale.T(titleKey),
+						st.Locale.T(messageKey, i18n.P("name", b.Name)),
 						st.Locale.T("branches.delete"),
 						true,
 						func() {
