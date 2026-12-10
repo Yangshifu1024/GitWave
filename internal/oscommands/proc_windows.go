@@ -8,10 +8,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strconv"
-	"strings"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -52,7 +51,36 @@ func killProcessTree(cmd *exec.Cmd) {
 // must leave detached descendants running. Cancel terminates the job, which
 // still reaches those descendants after the direct child has exited.
 type processJob struct {
-	handle windows.Handle
+	handle     windows.Handle
+	terminated bool
+	stdin      *stdinCopy
+}
+
+// stdinCopy is the goroutine that feeds a non-file stdin. It starts only
+// after CreateProcess has inherited the read end.
+type stdinCopy struct {
+	write *os.File
+	once  sync.Once
+	done  chan struct{}
+	err   error
+}
+
+func (s *stdinCopy) closeWrite() {
+	if s == nil {
+		return
+	}
+	s.once.Do(func() {
+		if s.write != nil {
+			_ = s.write.Close()
+		}
+	})
+}
+
+func (s *stdinCopy) finished() <-chan struct{} {
+	if s == nil || s.done == nil {
+		return stdinIdle
+	}
+	return s.done
 }
 
 func startCommand(ctx context.Context, cmd *exec.Cmd) (processJob, error) {
@@ -67,11 +95,12 @@ func startCommand(ctx context.Context, cmd *exec.Cmd) (processJob, error) {
 		// No process is started. A jobless child would escape later taskkill.
 		return processJob{}, err
 	}
-	if err := createProcessInJob(ctx, cmd, job); err != nil {
+	pj := processJob{handle: job}
+	if err := createProcessInJob(ctx, cmd, &pj); err != nil {
 		_ = windows.CloseHandle(job)
 		return processJob{}, err
 	}
-	return processJob{handle: job}, nil
+	return pj, nil
 }
 
 func (j *processJob) close() {
@@ -83,18 +112,49 @@ func (j *processJob) close() {
 }
 
 func (j *processJob) terminate(cmd *exec.Cmd) {
-	if j != nil && j.handle != 0 {
+	if j == nil || j.terminated {
+		return
+	}
+	j.terminated = true
+	if j.stdin != nil {
+		j.stdin.closeWrite()
+	}
+	if j.handle != 0 {
 		_ = windows.TerminateJobObject(j.handle, 1)
 		return
 	}
 	killProcessTree(cmd)
 }
 
+func (j *processJob) stdinFinished() <-chan struct{} {
+	if j == nil {
+		return stdinIdle
+	}
+	return j.stdin.finished()
+}
+
+func (j *processJob) stdinCopyErr() error {
+	if j == nil || j.stdin == nil {
+		return nil
+	}
+	err := j.stdin.err
+	if err == nil || errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe) || errors.Is(err, os.ErrClosed) {
+		return nil
+	}
+	var pe *os.PathError
+	if errors.As(err, &pe) {
+		if errno, ok := pe.Err.(syscall.Errno); ok && (errno == windows.ERROR_BROKEN_PIPE || errno == syscall.Errno(0xe8)) {
+			return nil
+		}
+	}
+	return err
+}
+
 // createProcessInJob starts cmd inside job with CreateProcess. Descendants the
 // child spawns are in the job from the first moment, including ones created
 // before this function could assign the process. cmd.Process is set so Wait
 // still works. Stdin, stdout, and stderr are the handles RunStream already owns.
-func createProcessInJob(ctx context.Context, cmd *exec.Cmd, job windows.Handle) error {
+func createProcessInJob(ctx context.Context, cmd *exec.Cmd, job *processJob) error {
 	stdin, err := openStdin(cmd.Stdin)
 	if err != nil {
 		return err
@@ -158,7 +218,7 @@ func createProcessInJob(ctx context.Context, cmd *exec.Cmd, job windows.Handle) 
 		return err
 	}
 	defer attr.Delete()
-	jobs := []windows.Handle{job}
+	jobs := []windows.Handle{job.handle}
 	if err := attr.Update(procThreadAttributeJobList, unsafe.Pointer(&jobs[0]), unsafe.Sizeof(jobs[0])); err != nil {
 		return err
 	}
@@ -210,39 +270,40 @@ func createProcessInJob(ctx context.Context, cmd *exec.Cmd, job windows.Handle) 
 	defer func() { _ = windows.CloseHandle(pi.Process) }()
 	proc, findErr := os.FindProcess(int(pi.ProcessId))
 	if findErr != nil {
-		_ = windows.TerminateJobObject(job, 1)
+		_ = windows.TerminateJobObject(job.handle, 1)
 		return findErr
 	}
 	cmd.Process = proc
-	// CreateProcess has inherited the duplicate. Cleanup may now close the
-	// parent's read end and start copying a non-file stdin.
-	stdin.started = true
+	// CreateProcess has inherited the duplicate. The copy starts now, and
+	// cleanup may close the parent's read end without closing the write end.
+	job.stdin = stdin.startCopy()
 	return nil
 }
 
-// resolveExe uses Cmd.Path when Start would already have filled it. An empty
-// Path is looked up from Args[0], which applies PATHEXT on Windows. Dir is
-// joined only onto a path that is still relative.
+// resolveExe applies Windows PATHEXT to a nonempty Path. The string passed to
+// CreateProcess keeps that path plus the extension that was found. Dir stays
+// the child working directory. An empty Path is LookPath(Args[0]).
 func resolveExe(cmd *exec.Cmd) (string, error) {
-	exe := ""
-	if cmd != nil {
-		exe = cmd.Path
+	if cmd == nil {
+		return "", errors.New("nil command")
 	}
-	if exe == "" {
+	if cmd.Path == "" {
 		name := ""
-		if cmd != nil && len(cmd.Args) > 0 {
+		if len(cmd.Args) > 0 {
 			name = cmd.Args[0]
 		}
-		lp, err := exec.LookPath(name)
-		if err != nil {
-			return "", err
-		}
-		exe = lp
+		return exec.LookPath(name)
 	}
-	if cmd != nil && cmd.Dir != "" && !filepath.IsAbs(exe) {
-		exe = filepath.Join(cmd.Dir, exe)
+	chosen, ok := resolveWindowsExe(cmd.Path, cmd.Dir, windowsPathExt(os.Getenv("PATHEXT")), windowsPathExists)
+	if !ok {
+		return "", errors.New("executable file not found: " + cmd.Path)
 	}
-	return exe, nil
+	return chosen, nil
+}
+
+func windowsPathExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
 }
 
 func inheritableStd(stdin, stdout, stderr *os.File) (inH, outH, errH windows.Handle, cleanup func(), err error) {
@@ -306,14 +367,22 @@ func (s *stdinPipe) cleanup() {
 	if s.write != nil && !s.started {
 		_ = s.write.Close()
 	}
-	if s.started && s.write != nil {
-		write := s.write
-		reader := s.reader
-		go func() {
-			_, _ = io.Copy(write, reader)
-			_ = write.Close()
-		}()
+}
+
+func (s *stdinPipe) startCopy() *stdinCopy {
+	if s == nil || s.write == nil {
+		return nil
 	}
+	s.started = true
+	state := &stdinCopy{write: s.write, done: make(chan struct{})}
+	reader := s.reader
+	go func() {
+		_, err := io.Copy(state.write, reader)
+		state.err = err
+		state.closeWrite()
+		close(state.done)
+	}()
+	return state
 }
 
 func openStdin(r io.Reader) (*stdinPipe, error) {
@@ -354,32 +423,21 @@ func environmentBlock(env []string) (block []uint16, ptr *uint16, err error) {
 	if env == nil {
 		return nil, nil, nil
 	}
-	for _, entry := range dedupeWindowsEnv(env) {
+	prepared, prepErr := prepareWindowsEnv(env, os.Getenv("SYSTEMROOT"))
+	if prepErr != nil {
+		return nil, nil, prepErr
+	}
+	for _, entry := range prepared {
 		u, convErr := windows.UTF16FromString(entry)
 		if convErr != nil {
 			return nil, nil, convErr
 		}
 		block = append(block, u...)
 	}
-	block = append(block, 0)
-	return block, &block[0], nil
-}
-
-func dedupeWindowsEnv(env []string) []string {
-	index := make(map[string]int, len(env))
-	out := make([]string, 0, len(env))
-	for _, entry := range env {
-		key, _, ok := strings.Cut(entry, "=")
-		if !ok {
-			key = entry
-		}
-		fold := strings.ToLower(key)
-		if i, exists := index[fold]; exists {
-			out[i] = entry
-			continue
-		}
-		index[fold] = len(out)
-		out = append(out, entry)
+	if len(block) == 0 {
+		block = append(block, 0)
+	} else {
+		block = append(block, 0)
 	}
-	return out
+	return block, &block[0], nil
 }

@@ -152,6 +152,9 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 		_ = outW.Close()
 		_ = errR.Close()
 		_ = errW.Close()
+		if err := runCtx.Err(); err != nil {
+			return -1, err
+		}
 		return -1, startErr
 	}
 	// Closing the job on the success path must not kill detached descendants.
@@ -216,7 +219,7 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 		tree.terminate(cmd)
 		_ = outR.Close()
 		_ = errR.Close()
-		joinDrainGoroutines(deadline, outDone, errDone)
+		joinDrainGoroutines(deadline, outDone, errDone, tree.stdinFinished())
 		return -1, runCtx.Err()
 	}
 
@@ -240,12 +243,41 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 	if waitErr != nil {
 		var exitErr *exec.ExitError
 		if errors.As(waitErr, &exitErr) {
+			if err := runCtx.Err(); err != nil {
+				return finishCanceled()
+			}
+			select {
+			case <-tree.stdinFinished():
+			case <-runCtx.Done():
+				return finishCanceled()
+			}
 			return exitErr.ExitCode(), nil
+		}
+		if err := runCtx.Err(); err != nil {
+			return finishCanceled()
 		}
 		return -1, waitErr
 	}
+	select {
+	case <-tree.stdinFinished():
+	case <-runCtx.Done():
+		return finishCanceled()
+	}
+	if err := runCtx.Err(); err != nil {
+		return finishCanceled()
+	}
+	if err := tree.stdinCopyErr(); err != nil {
+		return -1, err
+	}
 	return 0, nil
 }
+
+// stdinIdle is closed. Platforms without a stdin copy report it as finished.
+var stdinIdle = func() <-chan struct{} {
+	ch := make(chan struct{})
+	close(ch)
+	return ch
+}()
 
 // joinDrainTimeout waits for a pipe drain. A finished drain still returns
 // ctx.Err() when the context is already done, and a drain that finishes in
@@ -296,17 +328,19 @@ func copyUntilCancel(ctx context.Context, pipe io.Reader, dst io.Writer) {
 
 // joinDrainGoroutines waits for both drain goroutines until deadline.
 // The select is only the goroutines and that deadline.
-func joinDrainGoroutines(deadline time.Time, outDone, errDone <-chan struct{}) {
+func joinDrainGoroutines(deadline time.Time, outDone, errDone, stdinDone <-chan struct{}) {
 	timer := time.NewTimer(time.Until(deadline))
 	defer timer.Stop()
-	for outDone != nil || errDone != nil {
+	for outDone != nil || errDone != nil || stdinDone != nil {
 		select {
 		case <-outDone:
 			outDone = nil
 		case <-errDone:
 			errDone = nil
+		case <-stdinDone:
+			stdinDone = nil
 		case <-timer.C:
-			if !recvDone(outDone) || !recvDone(errDone) {
+			if !recvDone(outDone) || !recvDone(errDone) || !recvDone(stdinDone) {
 				slog.Warn("pipe drain still active after child exit; detaching")
 			}
 			return

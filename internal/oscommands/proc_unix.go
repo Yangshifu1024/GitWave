@@ -26,8 +26,11 @@ func killProcessTree(cmd *exec.Cmd) {
 }
 
 // processJob is empty on Unix. The process group created by Setpgid still
-// receives killProcessTree after the leader has exited.
-type processJob struct{}
+// receives killProcessTree after the leader has exited. terminate signals
+// that group at most once.
+type processJob struct {
+	terminated bool
+}
 
 func startCommand(ctx context.Context, cmd *exec.Cmd) (processJob, error) {
 	if err := ctx.Err(); err != nil {
@@ -38,4 +41,14 @@ func startCommand(ctx context.Context, cmd *exec.Cmd) (processJob, error) {
 
 func (*processJob) close() {}
 
-func (*processJob) terminate(cmd *exec.Cmd) { killProcessTree(cmd) }
+func (j *processJob) terminate(cmd *exec.Cmd) {
+	if j == nil || j.terminated {
+		return
+	}
+	j.terminated = true
+	killProcessTree(cmd)
+}
+
+func (*processJob) stdinFinished() <-chan struct{} { return stdinIdle }
+
+func (*processJob) stdinCopyErr() error { return nil }

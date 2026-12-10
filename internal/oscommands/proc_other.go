@@ -15,7 +15,9 @@ func killProcessTree(cmd *exec.Cmd) {
 	}
 }
 
-type processJob struct{}
+type processJob struct {
+	terminated bool
+}
 
 func startCommand(ctx context.Context, cmd *exec.Cmd) (processJob, error) {
 	if err := ctx.Err(); err != nil {
@@ -26,4 +28,14 @@ func startCommand(ctx context.Context, cmd *exec.Cmd) (processJob, error) {
 
 func (*processJob) close() {}
 
-func (*processJob) terminate(cmd *exec.Cmd) { killProcessTree(cmd) }
+func (j *processJob) terminate(cmd *exec.Cmd) {
+	if j == nil || j.terminated {
+		return
+	}
+	j.terminated = true
+	killProcessTree(cmd)
+}
+
+func (*processJob) stdinFinished() <-chan struct{} { return stdinIdle }
+
+func (*processJob) stdinCopyErr() error { return nil }
