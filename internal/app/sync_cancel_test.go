@@ -255,12 +255,91 @@ func TestAutoRefreshRestartDoesNotCancelNextRun(t *testing.T) {
 	}
 }
 
+func TestAutoRefreshStopBlocksConcurrentStart(t *testing.T) {
+	runner := newBlockingFetchRunner()
+	appCtx := newAppWithRunner(t, runner)
+	ws, _ := seedActiveRepo(t, appCtx)
+
+	entered := make(chan struct{})
+	releaseCh := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseCh) }) }
+	var calls atomic.Int32
+	provider := func() string {
+		if calls.Add(1) == 1 {
+			close(entered)
+			<-releaseCh
+		}
+		return ws.ID
+	}
+
+	sched := NewAutoRefreshScheduler(appCtx)
+	var noHook func()
+	t.Cleanup(func() {
+		release()
+		sched.onStopWait.Store(noHook)
+		sched.Stop()
+	})
+	sched.Start(10*time.Millisecond, provider, nil)
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first provider was not called")
+	}
+
+	waiting := make(chan struct{})
+	sched.onStopWait.Store(func() { close(waiting) })
+
+	stopDone := make(chan struct{})
+	go func() {
+		sched.Stop()
+		close(stopDone)
+	}()
+	select {
+	case <-waiting:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Stop did not reach its wait")
+	}
+
+	startDone := make(chan struct{})
+	go func() {
+		sched.Start(10*time.Millisecond, provider, nil)
+		close(startDone)
+	}()
+	select {
+	case <-startDone:
+		t.Fatal("Start returned while the provider was still blocked")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	release()
+	select {
+	case <-stopDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Stop did not return after the provider was released")
+	}
+	select {
+	case <-startDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Start did not return after the provider was released")
+	}
+	sched.onStopWait.Store(noHook)
+
+	sched.Stop()
+	started := runner.streamCount()
+	time.Sleep(100 * time.Millisecond)
+	if got := runner.streamCount(); got != started {
+		t.Fatalf("a stranded run started a fetch: before=%d after=%d", started, got)
+	}
+}
+
 type blockingFetchRunner struct {
-	mu       sync.Mutex
-	started  chan struct{}
-	once     sync.Once
-	fetchCtx context.Context
-	spec     oscommands.CmdSpec
+	mu          sync.Mutex
+	started     chan struct{}
+	once        sync.Once
+	fetchCtx    context.Context
+	spec        oscommands.CmdSpec
+	streamCalls int
 }
 
 func newBlockingFetchRunner() *blockingFetchRunner {
@@ -286,6 +365,7 @@ func (r *blockingFetchRunner) RunStream(ctx context.Context, spec oscommands.Cmd
 		return res.ExitCode, err
 	}
 	r.mu.Lock()
+	r.streamCalls++
 	r.fetchCtx = ctx
 	r.spec = spec
 	r.mu.Unlock()
@@ -304,6 +384,12 @@ func (r *blockingFetchRunner) fetchSpec() oscommands.CmdSpec {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.spec
+}
+
+func (r *blockingFetchRunner) streamCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.streamCalls
 }
 
 func waitForFetch(t *testing.T, runner *blockingFetchRunner) {
