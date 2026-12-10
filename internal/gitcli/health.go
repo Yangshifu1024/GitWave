@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Yangshifu1024/GitWave/internal/domain"
@@ -266,13 +267,18 @@ const healthStderrTruncated = "\n...[stderr truncated]"
 
 // cappedBuffer keeps the head of a stream and discards the rest so the
 // producer can finish. The truncation marker is included in the cap.
+// Write and bytes share a mutex: RunStream can return while the stderr
+// copy is still inside Write.
 type cappedBuffer struct {
+	mu        sync.Mutex
 	buf       bytes.Buffer
 	max       int
 	truncated bool
 }
 
 func (b *cappedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	if b.truncated {
 		return len(p), nil
 	}
@@ -293,6 +299,8 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 }
 
 func (b *cappedBuffer) bytes() []byte {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	return append([]byte(nil), b.buf.Bytes()...)
 }
 
@@ -362,14 +370,24 @@ func parseBlobCheck(line, wantOID string) (size int64, isBlob bool, err error) {
 	if fields[0] != wantOID {
 		return 0, false, fmt.Errorf("cat-file response %q does not match requested %s", line, wantOID)
 	}
-	if len(fields) != 3 || fields[1] != "blob" {
-		return 0, false, nil
+	if len(fields) != 3 {
+		return 0, false, fmt.Errorf("cat-file response %q for %s", line, wantOID)
 	}
-	size, err = strconv.ParseInt(fields[2], 10, 64)
-	if err != nil {
+	switch fields[1] {
+	case "commit", "tree", "tag":
+		if _, perr := strconv.ParseInt(fields[2], 10, 64); perr != nil {
+			return 0, false, fmt.Errorf("cat-file size %q for %s", fields[2], wantOID)
+		}
 		return 0, false, nil
+	case "blob":
+		size, err = strconv.ParseInt(fields[2], 10, 64)
+		if err != nil {
+			return 0, false, fmt.Errorf("cat-file blob size %q for %s", fields[2], wantOID)
+		}
+		return size, true, nil
+	default:
+		return 0, false, fmt.Errorf("cat-file type %q for %s", fields[1], wantOID)
 	}
-	return size, true, nil
 }
 
 func finishHealthScan(ctx, scanCtx context.Context, files []LargeFile, scanErr error, revRes, catRes gitCmdResult) ([]LargeFile, error) {
@@ -408,7 +426,12 @@ func healthCmdError(op string, res gitCmdResult, scanCtx context.Context) error 
 	if errors.Is(res.err, context.Canceled) && scanCtx.Err() != nil {
 		return nil
 	}
-	return ClassifyGitError(op, oscommands.Result{Stderr: res.stderr, ExitCode: res.code}, res.err)
+	classified := ClassifyGitError(op, oscommands.Result{Stderr: res.stderr, ExitCode: res.code}, res.err)
+	if res.err != nil && errors.Is(res.err, oscommands.ErrIncompleteStdoutDrain) {
+		// Keep the sentinel visible through classification.
+		return fmt.Errorf("%w", classified)
+	}
+	return classified
 }
 
 // largeFileHeap is a min-heap of blob sizes used to retain the largest N blobs.

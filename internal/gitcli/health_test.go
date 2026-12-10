@@ -151,6 +151,31 @@ func TestCollectHealthObjectScanFailure(t *testing.T) {
 			t.Fatalf("error length %d exceeds the stderr cap", len(msg))
 		}
 	})
+	t.Run("missing", func(t *testing.T) {
+		runner := newHealthScanRunner([]healthObject{{
+			oid:  fmt.Sprintf("%040x", 1),
+			path: "keep.dat",
+			kind: "blob",
+			size: 100,
+		}, {
+			oid:     fmt.Sprintf("%040x", 2),
+			path:    "gone.dat",
+			kind:    "blob",
+			size:    50,
+			missing: true,
+		}})
+		client := newHealthClient(t, runner)
+		report, err := client.CollectHealth(context.Background(), t.TempDir(), 30)
+		if err == nil {
+			t.Fatalf("expected error for missing object, report=%+v", report)
+		}
+		if !strings.Contains(err.Error(), "missing") {
+			t.Fatalf("error %q does not mention the missing object", err.Error())
+		}
+		if len(report.LargeFiles) != 0 {
+			t.Fatalf("failed scan published LargeFiles=%+v", report.LargeFiles)
+		}
+	})
 	t.Run("cancelled", func(t *testing.T) {
 		runner := newHealthScanRunner(nil)
 		runner.revListStarted = make(chan struct{})
@@ -277,10 +302,11 @@ func newHealthClient(t *testing.T, runner oscommands.CmdRunner) *gitcli.GitClien
 }
 
 type healthObject struct {
-	oid  string
-	path string
-	kind string
-	size int64
+	oid     string
+	path    string
+	kind    string
+	size    int64
+	missing bool
 }
 
 // healthScanRunner scripts count-objects and answers cat-file one oid at a time.
@@ -407,7 +433,9 @@ func (r *healthScanRunner) answerCatFile(ctx context.Context, spec oscommands.Cm
 				acc = acc[i+1:]
 				obj, ok := r.byOID[oid]
 				var werr error
-				if !ok {
+				if ok && obj.missing {
+					_, werr = fmt.Fprintf(stdout, "%s missing\n", oid)
+				} else if !ok {
 					_, werr = fmt.Fprintf(stdout, "%s missing\n", oid)
 				} else {
 					_, werr = fmt.Fprintf(stdout, "%s %s %d\n", oid, obj.kind, obj.size)
@@ -466,7 +494,7 @@ func TestCollectHealthCatFileExitDoesNotStall(t *testing.T) {
 	if err := os.WriteFile(listPath, lines.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	bin := writeGitShim(t, gitShimScript(listPath, "", true))
+	bin := writeGitShim(t, gitShimScript(listPath, false))
 	client := newRealGitClient(t, bin)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -494,26 +522,7 @@ func TestCollectHealthRevListBackpressure(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	const target = 70 * 1024
-	var payload, sizes bytes.Buffer
-	var lastPath string
-	var lastSize int64
-	for i := 1; payload.Len() < target; i++ {
-		oid := fmt.Sprintf("%040x", i)
-		lastPath = fmt.Sprintf("b%06d.dat", i)
-		lastSize = int64(i)
-		fmt.Fprintf(&payload, "%s %s\n", oid, lastPath)
-		fmt.Fprintf(&sizes, "%s %d\n", oid, i)
-	}
-	listPath := filepath.Join(dir, "rev-list.txt")
-	sizePath := filepath.Join(dir, "sizes.txt")
-	if err := os.WriteFile(listPath, payload.Bytes(), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(sizePath, sizes.Bytes(), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	bin := writeGitShim(t, gitShimScript(listPath, sizePath, false))
+	bin := writeGitShim(t, gitShimScript("", true))
 	client := newRealGitClient(t, bin)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -522,23 +531,14 @@ func TestCollectHealthRevListBackpressure(t *testing.T) {
 	report, err := client.CollectHealth(ctx, dir, 30)
 	elapsed := time.Since(start)
 	t.Logf("backpressure test took %s err=%v files=%d", elapsed, err, len(report.LargeFiles))
-	if elapsed > 15*time.Second || errors.Is(err, context.DeadlineExceeded) {
+	if elapsed >= 15*time.Second || errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("backpressure test hung after %v: %v", elapsed, err)
 	}
-	if elapsed < oscommands.DrainJoinGrace {
-		t.Fatalf("backpressure test finished in %v, want at least %v", elapsed, oscommands.DrainJoinGrace)
+	if elapsed <= oscommands.DrainJoinGrace {
+		t.Fatalf("backpressure test finished in %v, want longer than %v", elapsed, oscommands.DrainJoinGrace)
 	}
-	if err == nil {
-		if len(report.LargeFiles) == 0 || report.LargeFiles[0].Path != lastPath || report.LargeFiles[0].Size != lastSize {
-			got := gitcli.LargeFile{}
-			if len(report.LargeFiles) > 0 {
-				got = report.LargeFiles[0]
-			}
-			t.Fatalf("success with truncated ranking: first=%+v len=%d want %s size %d", got, len(report.LargeFiles), lastPath, lastSize)
-		}
-		if len(report.LargeFiles) != 10 {
-			t.Fatalf("LargeFiles len=%d, want 10", len(report.LargeFiles))
-		}
+	if !errors.Is(err, oscommands.ErrIncompleteStdoutDrain) {
+		t.Fatalf("err = %v, want ErrIncompleteStdoutDrain", err)
 	}
 }
 
@@ -561,19 +561,25 @@ func writeGitShim(t *testing.T, script string) string {
 	return path
 }
 
-func gitShimScript(listPath, sizePath string, catFileExits bool) string {
-	var catFile string
-	if catFileExits {
-		catFile = "    printf 'fatal: cat-file failed\\n' >&2\n    exit 1\n"
-	} else {
-		catFile = fmt.Sprintf(`    while IFS= read -r oid; do
-      size=$(awk -v id="$oid" '$1 == id { print $2; exit }' %s)
-      if [ -z "$size" ]; then size=0; fi
-      sleep 30
-      printf '%%s blob %%s\n' "$oid" "$size"
-    done
+func gitShimScript(listPath string, slowDrain bool) string {
+	var revList, catFile string
+	if slowDrain {
+		// Two short writes that fit in any pipe. The subshell flushes the
+		// first line before the sleep, so rev-list can exit while cat-file
+		// is still holding the consumer on the first oid.
+		revList = `    (printf '%s\n' 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa one.dat')
+    sleep 1
+    (printf '%s\n' 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb two.dat')
     exit 0
-`, shellQuote(sizePath))
+`
+		catFile = `    IFS= read -r oid || exit 0
+    sleep 30
+    printf '%s blob 1\n' "$oid"
+    exit 0
+`
+	} else {
+		revList = fmt.Sprintf("    cat %s\n    exit 0\n", shellQuote(listPath))
+		catFile = "    printf 'fatal: cat-file failed\\n' >&2\n    exit 1\n"
 	}
 	return fmt.Sprintf(`#!/bin/sh
 cmd=
@@ -598,9 +604,7 @@ case "$cmd" in
     exit 0
     ;;
   rev-list)
-    cat %s
-    exit 0
-    ;;
+%s    ;;
   cat-file)
 %s    ;;
   *)
@@ -608,7 +612,7 @@ case "$cmd" in
     exit 1
     ;;
 esac
-`, shellQuote(listPath), catFile)
+`, revList, catFile)
 }
 
 func shellQuote(s string) string {
