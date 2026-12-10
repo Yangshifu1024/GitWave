@@ -941,7 +941,11 @@ func TestCommitLogPageBoundsIdleReadAhead(t *testing.T) {
 	if pending > historyReadAhead || pending >= total {
 		t.Fatalf("idle walk retained %d records, bound is %d", pending, historyReadAhead)
 	}
+	readBefore := walks[0].bytesRead.Load()
 	time.Sleep(oscommands.DrainJoinGrace + time.Second)
+	if got := walks[0].bytesRead.Load(); got != readBefore {
+		t.Fatalf("idle walk kept reading after the page returned: %d -> %d", readBefore, got)
+	}
 	if got := walks[0].stdout.pendingRecords(); got > historyReadAhead {
 		t.Fatalf("after Git exited, retained %d records", got)
 	}
@@ -962,6 +966,94 @@ func TestCommitLogPageBoundsIdleReadAhead(t *testing.T) {
 	}
 	if len(got) != total {
 		t.Fatalf("unread remainder after exit = %d commits, want %d", len(got), total)
+	}
+	readAfter := walks[0].bytesRead.Load()
+	if readBefore <= 0 || readBefore*2 >= readAfter {
+		t.Fatalf("first page read %d bytes of %d; the bounded queue did not stop the pipe read", readBefore, readAfter)
+	}
+}
+
+func TestEvictStuckPipeDoesNotBlockCanceledLookup(t *testing.T) {
+	readEnd, writeEnd, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = writeEnd.Close() })
+	stuck := &historyLogWalk{
+		id:         "wstuck",
+		repo:       "stuck-repo",
+		fp:         "fp",
+		stdoutPipe: readEnd,
+		stdout:     newRetainBuf(nil),
+		doneCh:     make(chan struct{}),
+		started:    make(chan struct{}),
+		exitCh:     make(chan walkExit, 1),
+		cancel:     func() {},
+	}
+	close(stuck.started)
+	stuck.used.Store(1)
+	unblocked := make(chan struct{})
+	go func() {
+		defer close(stuck.doneCh)
+		buf := make([]byte, 1)
+		_, _ = readEnd.Read(buf)
+		close(unblocked)
+		time.Sleep(300 * time.Millisecond)
+	}()
+	fresh := &historyLogWalk{
+		id:      "wfresh",
+		repo:    "fresh-repo",
+		fp:      "fp",
+		stdout:  newRetainBuf(nil),
+		doneCh:  make(chan struct{}),
+		started: make(chan struct{}),
+		exitCh:  make(chan walkExit, 1),
+		cancel:  func() {},
+	}
+	close(fresh.started)
+	close(fresh.doneCh)
+	fresh.stdout.Close()
+	fresh.used.Store(2)
+
+	prev := historyWalkCap
+	historyWalkCap = 1
+	t.Cleanup(func() {
+		historyWalkCap = prev
+		historyOrdMu.Lock()
+		delete(historyLogWalksByID, stuck.id)
+		delete(historyLogWalksByKey, historyLogWalkKey{repo: stuck.repo, fp: stuck.fp})
+		delete(historyLogWalksByID, fresh.id)
+		delete(historyLogWalksByKey, historyLogWalkKey{repo: fresh.repo, fp: fresh.fp})
+		historyOrdMu.Unlock()
+	})
+	historyOrdMu.Lock()
+	historyLogWalksByID[stuck.id] = stuck
+	historyLogWalksByKey[historyLogWalkKey{repo: stuck.repo, fp: stuck.fp}] = stuck
+	historyLogWalksByID[fresh.id] = fresh
+	historyLogWalksByKey[historyLogWalkKey{repo: fresh.repo, fp: fresh.fp}] = fresh
+	stopped := evictHistoryWalks()
+	historyOrdMu.Unlock()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	started := time.Now()
+	_, lookErr := historyLogWalkByID(ctx, stuck.id)
+	if elapsed := time.Since(started); elapsed > 200*time.Millisecond {
+		t.Fatalf("canceled lookup blocked for %s", elapsed)
+	}
+	if !errors.Is(lookErr, context.Canceled) {
+		t.Fatalf("lookup err = %v, want context.Canceled", lookErr)
+	}
+	select {
+	case <-unblocked:
+	case <-time.After(2 * time.Second):
+		t.Fatal("closing the native pipe did not unblock the stream")
+	}
+	joinWalks(stopped)
+	select {
+	case <-stuck.doneCh:
+	default:
+		t.Fatal("stream join did not finish after the pipes were closed")
 	}
 }
 
@@ -1031,14 +1123,17 @@ func copyStats() historyCopyStats {
 func dropWalksForRepo(repo string) {
 	key := historyRepoKey(repo)
 	historyOrdMu.Lock()
-	defer historyOrdMu.Unlock()
+	var stopped []*historyLogWalk
 	for id, walk := range historyLogWalksByID {
 		if walk.repo == key {
 			delete(historyLogWalksByID, id)
 			delete(historyLogWalksByKey, walk.key)
-			walk.stop()
+			walk.beginStop()
+			stopped = append(stopped, walk)
 		}
 	}
+	historyOrdMu.Unlock()
+	joinWalks(stopped)
 }
 
 func walksForRepo(repo string) []*historyLogWalk {

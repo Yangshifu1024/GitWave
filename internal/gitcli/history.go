@@ -241,7 +241,10 @@ func (c *GitClient) commitLogContinued(ctx context.Context, repoKey string, snap
 	if !ok {
 		return domain.CommitPage{}, historyCursorExpired()
 	}
-	walk := historyLogWalkByID(parsed.id)
+	walk, err := historyLogWalkByID(ctx, parsed.id)
+	if err != nil {
+		return domain.CommitPage{}, err
+	}
 	if walk == nil || !walk.same(repoKey, snap.fp, opts) {
 		return domain.CommitPage{}, historyCursorExpired()
 	}
@@ -288,26 +291,30 @@ func filterHistorySHAs(revs []string) []string {
 }
 
 type historyLogWalk struct {
-	id        string
-	key       historyLogWalkKey
-	repo      string
-	fp        string
-	query     string
-	author    string
-	path      string
-	used      atomic.Uint64
-	mu        sync.Mutex
-	commits   []domain.CommitSummary
-	done      bool
-	readErr   error
-	stdout    *retainBuf
-	exitCh    chan walkExit
-	started   chan struct{}
-	doneCh    chan struct{}
-	cancel    context.CancelFunc
-	startOnce sync.Once
-	stopOnce  sync.Once
-	gate      walkGate
+	id          string
+	key         historyLogWalkKey
+	repo        string
+	fp          string
+	query       string
+	author      string
+	path        string
+	used        atomic.Uint64
+	mu          sync.Mutex
+	commits     []domain.CommitSummary
+	done        bool
+	readErr     error
+	stdout      *retainBuf
+	exitCh      chan walkExit
+	started     chan struct{}
+	doneCh      chan struct{}
+	cancel      context.CancelFunc
+	startOnce   sync.Once
+	stopOnce    sync.Once
+	gate        walkGate
+	stdoutPipe  io.ReadCloser
+	stderrPipe  io.ReadCloser
+	pipesClosed bool
+	bytesRead   atomic.Int64
 }
 
 // walkGate is a mutex whose wait observes the caller's context.
@@ -401,16 +408,55 @@ func (w *historyLogWalk) markStarted() {
 	w.startOnce.Do(func() { close(w.started) })
 }
 
-func (w *historyLogWalk) stop() {
+func (w *historyLogWalk) beginStop() {
 	w.stopOnce.Do(func() {
 		if w.cancel != nil {
 			w.cancel()
 		}
+		w.mu.Lock()
+		w.pipesClosed = true
+		stdoutPipe := w.stdoutPipe
+		stderrPipe := w.stderrPipe
+		w.stdoutPipe = nil
+		w.stderrPipe = nil
+		w.mu.Unlock()
+		if stdoutPipe != nil {
+			_ = stdoutPipe.Close()
+		}
+		if stderrPipe != nil {
+			_ = stderrPipe.Close()
+		}
 		if w.stdout != nil {
 			w.stdout.Close()
 		}
-		<-w.doneCh
 	})
+}
+
+func (w *historyLogWalk) join() {
+	if w.doneCh != nil {
+		<-w.doneCh
+	}
+}
+
+func (w *historyLogWalk) stop() {
+	w.beginStop()
+	w.join()
+}
+
+func (w *historyLogWalk) setPipes(stdoutPipe, stderrPipe io.ReadCloser) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.pipesClosed {
+		if stdoutPipe != nil {
+			_ = stdoutPipe.Close()
+		}
+		if stderrPipe != nil {
+			_ = stderrPipe.Close()
+		}
+		return
+	}
+	w.stdoutPipe = stdoutPipe
+	w.stderrPipe = stderrPipe
 }
 
 func (w *historyLogWalk) usable() bool {
@@ -510,6 +556,78 @@ func (b *retainBuf) shouldWaitLocked() bool {
 		return true
 	}
 	return b.pending >= historyReadAhead
+}
+
+func (b *retainBuf) waitUntilRoom() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for {
+		if b.closed {
+			return io.ErrClosedPipe
+		}
+		if !b.shouldWaitLocked() {
+			return nil
+		}
+		wake := b.wake
+		release := b.release
+		blockingGate := b.blockAfter > 0 && b.records >= b.blockAfter
+		b.mu.Unlock()
+		released := false
+		if blockingGate && release != nil {
+			select {
+			case <-wake:
+			case <-release:
+				released = true
+			}
+		} else {
+			<-wake
+		}
+		b.mu.Lock()
+		if released {
+			b.blockAfter = 0
+		}
+	}
+}
+
+func (w *historyLogWalk) pumpStdout(r io.Reader) error {
+	scratch := make([]byte, 32)
+	var partial []byte
+	for {
+		for {
+			i := bytes.IndexByte(partial, 0x1e)
+			if i < 0 {
+				break
+			}
+			if err := w.stdout.waitUntilRoom(); err != nil {
+				return err
+			}
+			if _, err := w.stdout.Write(partial[:i+1]); err != nil {
+				return err
+			}
+			partial = append([]byte(nil), partial[i+1:]...)
+		}
+		if err := w.stdout.waitUntilRoom(); err != nil {
+			return err
+		}
+		n, err := r.Read(scratch)
+		if n > 0 {
+			w.bytesRead.Add(int64(n))
+			partial = append(partial, scratch[:n]...)
+		}
+		if errors.Is(err, io.EOF) {
+			if len(partial) == 0 {
+				return nil
+			}
+			_, werr := w.stdout.Write(partial)
+			if werr != nil && !errors.Is(werr, io.ErrClosedPipe) {
+				return werr
+			}
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
 }
 
 func (b *retainBuf) notifyLocked() {
@@ -640,10 +758,16 @@ func historyLogEmpty(stderr []byte) bool {
 	return strings.Contains(lower, "does not have any commits yet") || strings.Contains(lower, "your current branch")
 }
 
-func historyLogWalkByID(id string) *historyLogWalk {
+func historyLogWalkByID(ctx context.Context, id string) (*historyLogWalk, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	historyOrdMu.Lock()
 	defer historyOrdMu.Unlock()
-	return historyLogWalksByID[id]
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return historyLogWalksByID[id], nil
 }
 
 func historyLogWalkLimit() int {
@@ -653,7 +777,8 @@ func historyLogWalkLimit() int {
 	return historyWalkCap
 }
 
-func evictHistoryWalks() {
+func evictHistoryWalks() []*historyLogWalk {
+	var stopped []*historyLogWalk
 	for len(historyLogWalksByID) > historyLogWalkLimit() {
 		var oldest *historyLogWalk
 		for _, w := range historyLogWalksByID {
@@ -662,11 +787,21 @@ func evictHistoryWalks() {
 			}
 		}
 		if oldest == nil {
-			return
+			break
 		}
 		delete(historyLogWalksByID, oldest.id)
 		delete(historyLogWalksByKey, oldest.key)
-		oldest.stop()
+		oldest.beginStop()
+		stopped = append(stopped, oldest)
+	}
+	return stopped
+}
+
+func joinWalks(walks []*historyLogWalk) {
+	for _, walk := range walks {
+		if walk != nil {
+			walk.join()
+		}
 	}
 }
 
@@ -721,20 +856,27 @@ func (c *GitClient) prepareHistoryWalk(ctx context.Context, repoPath, repoKey st
 	}
 
 	historyOrdMu.Lock()
-	defer historyOrdMu.Unlock()
+	var stopped []*historyLogWalk
 	if existing := historyLogWalksByKey[key]; existing != nil && existing.usable() {
-		walk.stop()
+		walk.beginStop()
+		stopped = append(stopped, walk)
 		existing.touch()
+		historyOrdMu.Unlock()
+		joinWalks(stopped)
 		return existing, nil
 	}
 	if previous := historyLogWalksByKey[key]; previous != nil {
 		delete(historyLogWalksByID, previous.id)
-		previous.stop()
+		previous.beginStop()
+		stopped = append(stopped, previous)
 	}
 	historyLogWalksByKey[key] = walk
 	historyLogWalksByID[walk.id] = walk
-	evictHistoryWalks()
-	if historyLogWalksByID[walk.id] == nil {
+	stopped = append(stopped, evictHistoryWalks()...)
+	kept := historyLogWalksByID[walk.id] != nil
+	historyOrdMu.Unlock()
+	joinWalks(stopped)
+	if !kept {
 		return nil, errWalkExpired
 	}
 	return walk, nil
@@ -797,6 +939,7 @@ func (c *GitClient) startHistoryWalk(repoPath string, key historyLogWalkKey, sna
 			walk.exitCh <- walkExit{code: -1, err: runErr}
 			return
 		}
+		walk.setPipes(started.Stdout, started.Stderr)
 		var errBuf bytes.Buffer
 		errDone := make(chan struct{})
 		go func() {
@@ -804,7 +947,7 @@ func (c *GitClient) startHistoryWalk(repoPath string, key historyLogWalkKey, sna
 			_ = started.Stderr.Close()
 			close(errDone)
 		}()
-		_, copyErr := io.Copy(walk.stdout, started.Stdout)
+		copyErr := walk.pumpStdout(started.Stdout)
 		_ = started.Stdout.Close()
 		<-errDone
 		code, waitErr := started.Wait()

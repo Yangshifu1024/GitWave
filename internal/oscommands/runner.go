@@ -283,11 +283,14 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 		Wait: func() (int, error) {
 			waitErr := cmd.Wait()
 			close(exited)
+			// Classify before canceling the timeout. Cleanup must not turn a
+			// normal non-zero exit into context.Canceled.
+			ctxErr := runCtx.Err()
 			if cancel != nil {
 				cancel()
 			}
-			if runCtx.Err() != nil && waitErr != nil {
-				return -1, runCtx.Err()
+			if ctxErr != nil && waitErr != nil {
+				return -1, ctxErr
 			}
 			if waitErr != nil {
 				var exitErr *exec.ExitError

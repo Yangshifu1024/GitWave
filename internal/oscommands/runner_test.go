@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"runtime"
 	"strings"
 	"testing"
@@ -11,6 +12,34 @@ import (
 
 	"github.com/Yangshifu1024/GitWave/internal/oscommands"
 )
+
+func TestStartWaitPreservesExit128(t *testing.T) {
+	runner := oscommands.NewExecRunner()
+	spec := oscommands.CmdSpec{Timeout: -1}
+	if runtime.GOOS == "windows" {
+		spec.Program = "cmd"
+		spec.Args = []string{"/c", "exit 128"}
+	} else {
+		spec.Program = "sh"
+		spec.Args = []string{"-c", "exit 128"}
+	}
+	started, err := runner.Start(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _, _ = io.Copy(io.Discard, started.Stdout) }()
+	go func() { _, _ = io.Copy(io.Discard, started.Stderr) }()
+	code, err := started.Wait()
+	if errors.Is(err, context.Canceled) {
+		t.Fatalf("exit 128 was reported as cancellation: %v", err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code != 128 {
+		t.Fatalf("exit code = %d, want 128", code)
+	}
+}
 
 func TestExecRunnerLargeStdoutNoDeadlock(t *testing.T) {
 	runner := oscommands.NewExecRunner()
