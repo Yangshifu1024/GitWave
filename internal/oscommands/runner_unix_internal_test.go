@@ -295,3 +295,221 @@ func TestStartWaitCancelAfterReapUnblocksReaderWithoutWait(t *testing.T) {
 		t.Fatalf("signaled process group %v after the direct child was reaped", got)
 	}
 }
+
+func TestStartWaitSIGKILLAfterFinalProbeIsNotCancel(t *testing.T) {
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseWait := func() { releaseOnce.Do(func() { close(release) }) }
+	prevWait := testBeforeProcessWait
+	testBeforeProcessWait = func() { <-release }
+	prevProbe := testAfterFinalProbe
+	testAfterFinalProbe = func(cmd *exec.Cmd) {
+		if err := syscall.Kill(cmd.Process.Pid, syscall.SIGKILL); err != nil {
+			return
+		}
+		deadline := time.Now().Add(3 * time.Second)
+		for !childAlreadyExited(cmd.Process.Pid) && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	t.Cleanup(func() {
+		testBeforeProcessWait = prevWait
+		testAfterFinalProbe = prevProbe
+		releaseWait()
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	started, err := NewExecRunner().Start(ctx, CmdSpec{
+		Program: "sh",
+		Args:    []string{"-c", "sleep 30"},
+		Timeout: -1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(started.Pid, syscall.SIGKILL) })
+	go func() { _, _ = io.Copy(io.Discard, started.Stdout) }()
+	go func() { _, _ = io.Copy(io.Discard, started.Stderr) }()
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	deadline := time.Now().Add(3 * time.Second)
+	for !childAlreadyExited(started.Pid) && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(30 * time.Millisecond)
+	releaseWait()
+	code, err := started.Wait()
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("SIGKILL after the final probe was reported as %v", err)
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("code=%d err=%v, want the OS SIGKILL status", code, err)
+	}
+	status, ok := exitErr.Sys().(syscall.WaitStatus)
+	if !ok || !status.Signaled() || status.Signal() != syscall.SIGKILL {
+		t.Fatalf("status = %#v, want SIGKILL", exitErr.Sys())
+	}
+}
+
+func TestStartWaitRecycledIdentityIsNotSignaled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	started, err := NewExecRunner().Start(ctx, CmdSpec{
+		Program: "sh",
+		Args:    []string{"-c", "sleep 60 & echo $!; exit 0"},
+		Timeout: -1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(-started.Pid, syscall.SIGKILL) })
+	go func() { _, _ = io.Copy(io.Discard, started.Stderr) }()
+	line := make(chan string, 1)
+	go func() {
+		s, _ := bufio.NewReader(started.Stdout).ReadString('\n')
+		line <- s
+	}()
+	var sleepPid int
+	select {
+	case s := <-line:
+		sleepPid, err = strconv.Atoi(strings.TrimSpace(s))
+		if err != nil || sleepPid <= 0 {
+			t.Fatalf("descendant pid %q: %v", s, err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("descendant pid was not printed")
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := syscall.Kill(started.Pid, 0); errors.Is(err, syscall.ESRCH) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	replacement := exec.Command("sleep", "30")
+	if err := replacement.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = replacement.Process.Kill()
+		_, _ = replacement.Process.Wait()
+	})
+	var mu sync.Mutex
+	var signaled []int
+	prevGroup := testOnGroupSignal
+	testOnGroupSignal = func(pid int) {
+		mu.Lock()
+		signaled = append(signaled, -pid)
+		mu.Unlock()
+	}
+	prevCheck := testAfterIdentityCheck
+	testAfterIdentityCheck = func(pid int) {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+	}
+	prevDeliver := testDeliverSignal
+	testDeliverSignal = func(pid int, sig syscall.Signal) error {
+		mu.Lock()
+		signaled = append(signaled, pid)
+		mu.Unlock()
+		return syscall.Kill(pid, sig)
+	}
+	t.Cleanup(func() {
+		testOnGroupSignal = prevGroup
+		testAfterIdentityCheck = prevCheck
+		testDeliverSignal = prevDeliver
+	})
+	cancel()
+	time.Sleep(200 * time.Millisecond)
+	if err := syscall.Kill(replacement.Process.Pid, 0); err != nil {
+		t.Fatalf("replacement pid %d was signaled: %v", replacement.Process.Pid, err)
+	}
+	mu.Lock()
+	got := append([]int(nil), signaled...)
+	mu.Unlock()
+	for _, pid := range got {
+		if pid < 0 || pid == sleepPid || pid == replacement.Process.Pid {
+			t.Fatalf("signaled recycled id %d (all %v)", pid, got)
+		}
+	}
+}
+
+func TestStartWaitDropsDescendantSnapshot(t *testing.T) {
+	started, err := NewExecRunner().Start(context.Background(), CmdSpec{
+		Program: "sh",
+		Args:    []string{"-c", "sleep 60 & echo $!; exit 0"},
+		Timeout: -1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(-started.Pid, syscall.SIGKILL) })
+	go func() { _, _ = io.Copy(io.Discard, started.Stderr) }()
+	line := make(chan string, 1)
+	go func() {
+		s, _ := bufio.NewReader(started.Stdout).ReadString('\n')
+		line <- s
+	}()
+	var sleepPid int
+	select {
+	case s := <-line:
+		sleepPid, err = strconv.Atoi(strings.TrimSpace(s))
+		if err != nil || sleepPid <= 0 {
+			t.Fatalf("descendant pid %q: %v", s, err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("descendant pid was not printed")
+	}
+	t.Cleanup(func() { _ = syscall.Kill(sleepPid, syscall.SIGKILL) })
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		descendantMu.Lock()
+		n := len(descendantIDs)
+		descendantMu.Unlock()
+		if n > 0 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	descendantMu.Lock()
+	before := len(descendantIDs)
+	descendantMu.Unlock()
+	if before == 0 {
+		t.Fatal("descendant snapshot was not stored")
+	}
+	code, err := started.Wait()
+	if err != nil || code != 0 {
+		t.Fatalf("Wait = %d, %v; want exit 0", code, err)
+	}
+	descendantMu.Lock()
+	after := len(descendantIDs)
+	descendantMu.Unlock()
+	if after != 0 {
+		t.Fatalf("normal Wait kept %d descendant snapshot(s)", after)
+	}
+}
+
+func TestStartWaitNoteExitedChildReturnsWhenUnknown(t *testing.T) {
+	prev := testDirectChildState
+	testDirectChildState = func(int) (childState, bool) { return childUnknown, true }
+	t.Cleanup(func() { testDirectChildState = prev })
+	cmd := exec.Command("sleep", "30")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_, _ = cmd.Process.Wait()
+	})
+	done := make(chan struct{})
+	go func() {
+		noteExitedChild(cmd)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("noteExitedChild did not return when the probe state is unknown")
+	}
+}

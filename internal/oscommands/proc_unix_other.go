@@ -2,7 +2,7 @@
 
 package oscommands
 
-func directChildState(int) childState { return childRunning }
+func directChildState(int) childState { return childUnknown }
 
 func groupMemberPIDs(int) []int { return nil }
 

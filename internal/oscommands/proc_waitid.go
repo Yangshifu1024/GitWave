@@ -30,7 +30,7 @@ func waitidState(pid int, wnowait uintptr, pidAt int) childState {
 		return childReaped
 	}
 	if errno != 0 || pidAt < 0 || pidAt+4 > len(info) {
-		return childRunning
+		return childUnknown
 	}
 	siPid := int32(info[pidAt]) |
 		int32(info[pidAt+1])<<8 |
