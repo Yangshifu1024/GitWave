@@ -17,13 +17,12 @@ func TestStartWaitUnreapedExit128NotCanceled(t *testing.T) {
 	release := make(chan struct{})
 	entered := make(chan struct{})
 	var once sync.Once
-	prev := testBeforeProcessWait
-	testBeforeProcessWait = func() {
+	prev := swapTestBeforeProcessWait(func() {
 		once.Do(func() { close(entered) })
 		<-release
-	}
+	})
 	t.Cleanup(func() {
-		testBeforeProcessWait = prev
+		swapTestBeforeProcessWait(prev)
 		select {
 		case <-release:
 		default:

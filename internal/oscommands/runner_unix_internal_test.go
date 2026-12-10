@@ -35,8 +35,7 @@ func TestStartWaitGroupKillOfDescendantDoesNotCancel(t *testing.T) {
 	release := make(chan struct{})
 	var releaseOnce sync.Once
 	releaseWait := func() { releaseOnce.Do(func() { close(release) }) }
-	prevWait := testBeforeProcessWait
-	testBeforeProcessWait = func() { <-release }
+	prevWait := swapTestBeforeProcessWait(func() { <-release })
 	prevKill := testBeforeCancellationKill
 	entered := make(chan struct{})
 	var enteredOnce sync.Once
@@ -51,7 +50,7 @@ func TestStartWaitGroupKillOfDescendantDoesNotCancel(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() {
-		testBeforeProcessWait = prevWait
+		swapTestBeforeProcessWait(prevWait)
 		testBeforeCancellationKill = prevKill
 		releaseWait()
 	})
@@ -118,8 +117,7 @@ func TestStartWaitLateSIGKILLOfUnreapedChildIsNotCancel(t *testing.T) {
 	release := make(chan struct{})
 	var releaseOnce sync.Once
 	releaseWait := func() { releaseOnce.Do(func() { close(release) }) }
-	prevWait := testBeforeProcessWait
-	testBeforeProcessWait = func() { <-release }
+	prevWait := swapTestBeforeProcessWait(func() { <-release })
 	prevSignal := testBeforeDirectSignal
 	testBeforeDirectSignal = func(cmd *exec.Cmd) {
 		if err := syscall.Kill(cmd.Process.Pid, syscall.SIGKILL); err != nil {
@@ -131,7 +129,7 @@ func TestStartWaitLateSIGKILLOfUnreapedChildIsNotCancel(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() {
-		testBeforeProcessWait = prevWait
+		swapTestBeforeProcessWait(prevWait)
 		testBeforeDirectSignal = prevSignal
 		releaseWait()
 	})
@@ -312,8 +310,7 @@ func TestStartWaitSIGKILLAfterFinalProbeIsNotCancel(t *testing.T) {
 	release := make(chan struct{})
 	var releaseOnce sync.Once
 	releaseWait := func() { releaseOnce.Do(func() { close(release) }) }
-	prevWait := testBeforeProcessWait
-	testBeforeProcessWait = func() { <-release }
+	prevWait := swapTestBeforeProcessWait(func() { <-release })
 	prevProbe := testAfterFinalProbe
 	testAfterFinalProbe = func(cmd *exec.Cmd) {
 		if err := syscall.Kill(cmd.Process.Pid, syscall.SIGKILL); err != nil {
@@ -325,7 +322,7 @@ func TestStartWaitSIGKILLAfterFinalProbeIsNotCancel(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() {
-		testBeforeProcessWait = prevWait
+		swapTestBeforeProcessWait(prevWait)
 		testAfterFinalProbe = prevProbe
 		releaseWait()
 	})
@@ -428,10 +425,9 @@ func TestStartWaitIndependentSIGKILLStaysSignal(t *testing.T) {
 	release := make(chan struct{})
 	var releaseOnce sync.Once
 	releaseWait := func() { releaseOnce.Do(func() { close(release) }) }
-	prevWait := testBeforeProcessWait
-	testBeforeProcessWait = func() { <-release }
+	prevWait := swapTestBeforeProcessWait(func() { <-release })
 	t.Cleanup(func() {
-		testBeforeProcessWait = prevWait
+		swapTestBeforeProcessWait(prevWait)
 		releaseWait()
 	})
 
@@ -729,7 +725,9 @@ func TestStartWaitPIDReusedBeforeCaptureIsNotSignaled(t *testing.T) {
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if err := syscall.Kill(sleepPid, 0); err != nil {
+		// kill(pid, 0) succeeds for a zombie. An unreaped exit still counts
+		// as terminated for this captured identity.
+		if err := syscall.Kill(sleepPid, 0); err != nil || childAlreadyExited(sleepPid) {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)

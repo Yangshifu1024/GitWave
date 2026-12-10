@@ -306,9 +306,7 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 	issuedKill := false
 	waitReturned := make(chan struct{})
 	go func() {
-		if testBeforeProcessWait != nil {
-			testBeforeProcessWait()
-		}
+		runTestBeforeProcessWait()
 		noteExitedChild(cmd)
 		err := cmd.Wait()
 		finishMu.Lock()
@@ -399,6 +397,27 @@ var errProcessExited = errors.New("oscommands: process already exited")
 
 // testBeforeProcessWait, when set by a test, runs before the child is reaped.
 var testBeforeProcessWait func()
+
+// testHookMu covers the test hooks that a Start goroutine reads while the
+// next test stores a new hook.
+var testHookMu sync.Mutex
+
+func swapTestBeforeProcessWait(fn func()) func() {
+	testHookMu.Lock()
+	prev := testBeforeProcessWait
+	testBeforeProcessWait = fn
+	testHookMu.Unlock()
+	return prev
+}
+
+func runTestBeforeProcessWait() {
+	testHookMu.Lock()
+	fn := testBeforeProcessWait
+	testHookMu.Unlock()
+	if fn != nil {
+		fn()
+	}
+}
 
 // testBeforeCancellationKill, when set by a test, runs after the liveness
 // probe and before the direct child is killed. Production leaves it nil.
