@@ -17,7 +17,7 @@ func TestWithWriteLockCancelWhileWaiting(t *testing.T) {
 	release := holdWrite(t, l, key)
 	defer release()
 
-	started := armBeforeRepoLock(t)
+	started := armBeforeRepoLock(t, l)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var called atomic.Bool
@@ -55,7 +55,8 @@ func TestWithReadLockCancelWhileBlockedOnRLock(t *testing.T) {
 	release := holdWrite(t, l, key)
 	defer release()
 
-	started := armBeforeRepoLock(t)
+	started := armBeforeRepoLock(t, l)
+	unlocked := armAfterCancelUnlock(t, l)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var called atomic.Bool
@@ -107,6 +108,7 @@ func TestWithReadLockCancelWhileBlockedOnRLock(t *testing.T) {
 	})
 
 	release()
+	waitAfterCancelUnlock(t, unlocked)
 	releaseReaders()
 	waitGroup(t, &readers, "blocked readers")
 
@@ -230,7 +232,7 @@ func TestWithWriteLockNilContextWaits(t *testing.T) {
 	release := holdWrite(t, l, key)
 	defer release()
 
-	started := armBeforeRepoLock(t)
+	started := armBeforeRepoLock(t, l)
 	var called atomic.Bool
 	errCh := startLock(t, func() error {
 		return l.WithWriteLock(nil, key, func() error {
@@ -291,7 +293,7 @@ func TestWithWriteLockDeadlineWhileWaiting(t *testing.T) {
 	release := holdWrite(t, l, key)
 	defer release()
 
-	started := armBeforeRepoLock(t)
+	started := armBeforeRepoLock(t, l)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	var called atomic.Bool
@@ -324,8 +326,8 @@ func TestWithWriteLockCancelAfterAcquire(t *testing.T) {
 	const key = "write-after-acquire"
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	testAfterRepoLock = func() { cancel() }
-	t.Cleanup(func() { testAfterRepoLock = nil })
+	l.setAfterLockHook(func() { cancel() })
+	t.Cleanup(func() { l.setAfterLockHook(nil) })
 
 	called := false
 	err := l.WithWriteLock(ctx, key, func() error {
@@ -351,8 +353,8 @@ func TestWithReadLockCancelAfterAcquire(t *testing.T) {
 	const key = "read-after-acquire"
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	testAfterRepoLock = func() { cancel() }
-	t.Cleanup(func() { testAfterRepoLock = nil })
+	l.setAfterLockHook(func() { cancel() })
+	t.Cleanup(func() { l.setAfterLockHook(nil) })
 
 	called := false
 	err := l.WithReadLock(ctx, key, func() error {
@@ -456,15 +458,35 @@ func waitUntil(t *testing.T, errCh <-chan error, what string, ready func() bool)
 	}
 }
 
-func armBeforeRepoLock(t *testing.T) <-chan struct{} {
+func armBeforeRepoLock(t *testing.T, l *RepoLocker) <-chan struct{} {
 	t.Helper()
 	started := make(chan struct{})
 	var once sync.Once
-	testBeforeRepoLock = func() {
+	l.setBeforeLockHook(func() {
 		once.Do(func() { close(started) })
-	}
-	t.Cleanup(func() { testBeforeRepoLock = nil })
+	})
+	t.Cleanup(func() { l.setBeforeLockHook(nil) })
 	return started
+}
+
+func armAfterCancelUnlock(t *testing.T, l *RepoLocker) <-chan struct{} {
+	t.Helper()
+	unlocked := make(chan struct{})
+	var once sync.Once
+	l.setAfterCancelUnlockHook(func() {
+		once.Do(func() { close(unlocked) })
+	})
+	t.Cleanup(func() { l.setAfterCancelUnlockHook(nil) })
+	return unlocked
+}
+
+func waitAfterCancelUnlock(t *testing.T, unlocked <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-unlocked:
+	case <-time.After(lockTestTimeout):
+		t.Fatal("timed out waiting for the abandoned read lock to unlock")
+	}
 }
 
 func waitBeforeRepoLock(t *testing.T, errCh <-chan error, started <-chan struct{}) {

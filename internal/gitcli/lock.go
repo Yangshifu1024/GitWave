@@ -24,6 +24,13 @@ type RepoLocker struct {
 	mu      sync.Mutex
 	locks   map[string]*sync.RWMutex
 	readSem chan struct{}
+
+	// Test hooks stay nil in production. Loaders copy a hook out under mu and
+	// the caller invokes that copy after releasing mu. A hook must not call
+	// back into RepoLocker.
+	beforeLockHook        func()
+	afterLockHook         func()
+	afterCancelUnlockHook func()
 }
 
 // NewRepoLocker creates a RepoLocker with a global read concurrency limit of max(4, NumCPU).
@@ -69,12 +76,12 @@ func (l *RepoLocker) WithReadLock(ctx context.Context, key string, fn func() err
 	defer func() { <-l.readSem }()
 
 	rw := l.lockFor(key)
-	if err := waitLock(ctx, rw.RLock, rw.RUnlock); err != nil {
+	if err := waitLock(ctx, l, rw.RLock, rw.RUnlock); err != nil {
 		return err
 	}
 	defer rw.RUnlock()
-	if testAfterRepoLock != nil {
-		testAfterRepoLock()
+	if hook := l.loadAfterLockHook(); hook != nil {
+		hook()
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -95,12 +102,12 @@ func (l *RepoLocker) WithWriteLock(ctx context.Context, key string, fn func() er
 	}
 
 	rw := l.lockFor(key)
-	if err := waitLock(ctx, rw.Lock, rw.Unlock); err != nil {
+	if err := waitLock(ctx, l, rw.Lock, rw.Unlock); err != nil {
 		return err
 	}
 	defer rw.Unlock()
-	if testAfterRepoLock != nil {
-		testAfterRepoLock()
+	if hook := l.loadAfterLockHook(); hook != nil {
+		hook()
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -108,24 +115,15 @@ func (l *RepoLocker) WithWriteLock(ctx context.Context, key string, fn func() er
 	return fn()
 }
 
-// testBeforeRepoLock, when non-nil, runs in the lock helper immediately before
-// Lock or RLock. It must not call back into RepoLocker. Production leaves it nil.
-var testBeforeRepoLock func()
-
-// testAfterRepoLock, when non-nil, runs on the caller after waitLock returns nil
-// and the matching Unlock or RUnlock is deferred, before the ctx.Err check.
-// Production leaves it nil.
-var testAfterRepoLock func()
-
 // waitLock calls lock on a helper goroutine so the wait can be interrupted.
 // On success the caller owns the lock and must unlock it. If ctx ends first,
 // a second goroutine waits until lock returns and then unlocks. The caller
 // must not unlock on that path: sync.RWMutex panics on a double unlock.
-func waitLock(ctx context.Context, lock, unlock func()) error {
+func waitLock(ctx context.Context, l *RepoLocker, lock, unlock func()) error {
 	acquired := make(chan struct{})
 	go func() {
-		if testBeforeRepoLock != nil {
-			testBeforeRepoLock()
+		if hook := l.loadBeforeLockHook(); hook != nil {
+			hook()
 		}
 		lock()
 		close(acquired)
@@ -137,9 +135,48 @@ func waitLock(ctx context.Context, lock, unlock func()) error {
 		go func() {
 			<-acquired
 			unlock()
+			if hook := l.loadAfterCancelUnlockHook(); hook != nil {
+				hook()
+			}
 		}()
 		return ctx.Err()
 	}
+}
+
+func (l *RepoLocker) setBeforeLockHook(fn func()) {
+	l.mu.Lock()
+	l.beforeLockHook = fn
+	l.mu.Unlock()
+}
+
+func (l *RepoLocker) setAfterLockHook(fn func()) {
+	l.mu.Lock()
+	l.afterLockHook = fn
+	l.mu.Unlock()
+}
+
+func (l *RepoLocker) setAfterCancelUnlockHook(fn func()) {
+	l.mu.Lock()
+	l.afterCancelUnlockHook = fn
+	l.mu.Unlock()
+}
+
+func (l *RepoLocker) loadBeforeLockHook() func() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.beforeLockHook
+}
+
+func (l *RepoLocker) loadAfterLockHook() func() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.afterLockHook
+}
+
+func (l *RepoLocker) loadAfterCancelUnlockHook() func() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.afterCancelUnlockHook
 }
 
 // IsIndexLockError reports whether Git stderr indicates a contended .git/index.lock.
