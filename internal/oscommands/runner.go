@@ -30,6 +30,10 @@ type CmdRunner interface {
 
 // CmdSpec describes an external process invocation.
 type CmdSpec struct {
+	// WaitForOutput lets a back-pressured caller drain both pipes to EOF
+	// after the child exits. Cancellation still stops the drain.
+	WaitForOutput bool
+
 	Dir           string
 	Program       string
 	Args          []string
@@ -202,6 +206,27 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 	outDone := drain(outR, stdout)
 	errDone := drain(errR, stderr)
 
+	if spec.WaitForOutput {
+		// Keep the child PID reserved until the back-pressured pipes reach
+		// EOF. If canceled, signal its tree before reaping the child.
+	draining:
+		for _, done := range [...]<-chan struct{}{outDone, errDone} {
+			select {
+			case <-done:
+			case <-runCtx.Done():
+				break draining
+			}
+		}
+		if runCtx.Err() != nil {
+			tree.terminate(cmd)
+		} else if runtime.GOOS != "windows" {
+			// Both pipes have drained. A later group signal could target a
+			// reused PGID after Wait, so cancel only the direct child.
+			tree.terminated = true
+			stop := context.AfterFunc(runCtx, func() { _ = cmd.Process.Kill() })
+			defer stop()
+		}
+	}
 	waitDone := make(chan error, 1)
 	go func() {
 		waitDone <- cmd.Wait()
