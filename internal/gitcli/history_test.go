@@ -32,6 +32,9 @@ func (r *recordingRunner) Run(ctx context.Context, spec oscommands.CmdSpec) (osc
 }
 
 func (r *recordingRunner) RunStream(ctx context.Context, spec oscommands.CmdSpec, stdout, stderr io.Writer) (int, error) {
+	r.mu.Lock()
+	r.calls = append(r.calls, append([]string(nil), spec.Args...))
+	r.mu.Unlock()
 	return r.inner.RunStream(ctx, spec, stdout, stderr)
 }
 

@@ -1,11 +1,14 @@
 package gitcli
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,9 +16,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Yangshifu1024/GitWave/internal/domain"
 	"github.com/Yangshifu1024/GitWave/internal/domain/errcodes"
+	"github.com/Yangshifu1024/GitWave/internal/oscommands"
 )
 
 // HistoryPageOptions configures one page of commit history.
@@ -70,24 +75,59 @@ type historySnapEntry struct {
 // historySnaps caches the ref fingerprint and total commit count until the
 // inexpensive ref signal changes. A cache hit does not walk loose refs and does
 // not run show-ref, rev-parse HEAD, or rev-list --count.
+//
+// historyWalkCap bounds how many of those walks the process keeps. A cursor
+// for a walk that was dropped expires instead of skipping rows of another one.
 var (
-	historySnapMu sync.Mutex
-	historySnaps  = map[string]historySnapEntry{}
-	historyOrdMu  sync.Mutex
-	historyOrders = map[string][]domain.CommitSummary{}
-	historyStat   = os.Stat
-	historyWalk   = filepath.WalkDir
+	historySnapMu        sync.Mutex
+	historySnaps         = map[string]historySnapEntry{}
+	historyOrdMu         sync.Mutex
+	historyWalkCap       = 8
+	historyLogWalkSeq    atomic.Uint64
+	historyLogWalkClock  atomic.Uint64
+	historyLogWalksByID  = map[string]*historyLogWalk{}
+	historyLogWalksByKey = map[historyLogWalkKey]*historyLogWalk{}
+	historyStat          = os.Stat
+	historyWalk          = filepath.WalkDir
 	// historyAfterSnapshotRead runs after show-ref, rev-parse, and rev-list
 	// return, so tests can move a ref before the signal is read again.
 	historyAfterSnapshotRead func()
+	// historyAroundWalk runs after a walk process starts and before that walk
+	// is cached, so a test can move a ref between the two signal reads.
+	historyAroundWalk func()
+	historyCopyMu     sync.Mutex
+	historyCopy       historyCopyStats
+)
+
+// historyLogWalkKey is the identity of one saved walk. Query, author, and path
+// stay separate fields so a newline inside one of them cannot alias another.
+type historyLogWalkKey struct {
+	repo   string
+	fp     string
+	query  string
+	author string
+	path   string
+}
+
+type historyCopyStats struct {
+	pos      int
+	copied   int
+	buffered int
+	id       string
+}
+
+var (
+	errWalkStale   = errors.New("history walk signal changed")
+	errWalkExpired = errors.New("history walk expired")
 )
 
 type historyCursor struct {
-	starts  []string
-	lanes   []string
-	emitted []string
-	scanned uint32
+	id    string
+	pos   int
+	lanes []string
 }
+
+var historyLogWalkIDPattern = regexp.MustCompile(`^w[0-9]+$`)
 
 const logFormat = "%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%s%x1f%D%x1e"
 
@@ -117,9 +157,10 @@ func (c *GitClient) CommitLog(ctx context.Context, repoPath string, max int, fil
 }
 
 // CommitLogPage returns a cursor-paginated history page bound to the repository's current ref snapshot.
-// One topological walk is saved for the filter. Later pages slice that walk, so git does not
-// replay earlier commits with --skip and does not start a new --topo-order on the remaining
-// roots. Lane state from the cursor is the starting point for this page's graph.
+// One topological walk is kept open for the filter. The first page reads only its own rows from
+// that walk, and a later page seeks to the position stored in the cursor. It does not start a
+// new --topo-order on the remaining roots. Lane state from the cursor is the starting point
+// for this page's graph.
 func (c *GitClient) CommitLogPage(ctx context.Context, repoPath string, opts HistoryPageOptions) (domain.CommitPage, error) {
 	limit := opts.Limit
 	if limit <= 0 {
@@ -130,96 +171,72 @@ func (c *GitClient) CommitLogPage(ctx context.Context, repoPath string, opts His
 			return domain.CommitPage{}, err
 		}
 	}
-
-	snap, err := c.historySnapshot(ctx, repoPath)
-	if err != nil {
-		return domain.CommitPage{}, err
-	}
-
-	var lanes []string
-	var emitted []string
-	var scanned uint32
+	repoKey := historyRepoKey(repoPath)
 	if opts.Cursor != "" {
-		parsed, ok := parseHistoryCursor(opts.Cursor, snap.fp)
-		if !ok {
-			return domain.CommitPage{}, historyCursorExpired()
+		snap, err := c.historySnapshot(ctx, repoPath)
+		if err != nil {
+			return domain.CommitPage{}, err
 		}
-		lanes = parsed.lanes
-		emitted = parsed.emitted
-		scanned = parsed.scanned
+		return c.commitLogContinued(repoKey, snap, opts, limit)
 	}
-
-	// The ordered list is the walk Git produced for this filter. Later pages
-	// slice that list. They do not start a new --topo-order on the remaining
-	// roots, and they do not move a shared ancestor with parent links.
-	order, err := c.cachedHistoryOrder(ctx, repoPath, snap, opts)
-	if err != nil {
-		return domain.CommitPage{}, err
-	}
-	shown := make(map[string]struct{}, len(emitted))
-	for _, sha := range emitted {
-		shown[sha] = struct{}{}
-	}
-	records := make([]domain.CommitSummary, 0, limit+1)
-	var nextSHA string
-	for _, commit := range order {
-		if _, ok := shown[commit.SHA]; ok {
+	var lastStale error
+	for attempt := 0; attempt < 3; attempt++ {
+		snap, err := c.historySnapshot(ctx, repoPath)
+		if err != nil {
+			return domain.CommitPage{}, err
+		}
+		walk, err := c.prepareHistoryWalk(ctx, repoPath, repoKey, snap, opts)
+		if errors.Is(err, errWalkStale) {
+			lastStale = err
 			continue
 		}
-		if len(records) == limit {
-			nextSHA = commit.SHA
-			break
+		if err != nil {
+			return domain.CommitPage{}, err
 		}
-		records = append(records, commit)
+		return commitLogFromWalk(walk, snap, nil, 0, limit)
 	}
-	hasMore := nextSHA != ""
-	displayed := records
-	nextLanes := continueLanes(displayed, lanes)
-	already := append(append([]string{}, emitted...), commitSHAs(displayed)...)
-
-	var nextCursor *string
-	scannedNow := scanned + uint32(len(displayed))
-	if hasMore {
-		encoded := encodeHistoryCursor(snap.fp, scannedNow, already, []string{nextSHA}, nextLanes)
-		nextCursor = &encoded
+	if lastStale != nil {
+		return domain.CommitPage{}, historyCursorExpired()
 	}
-
-	return domain.CommitPage{
-		Commits:      displayed,
-		NextCursor:   nextCursor,
-		HasMore:      hasMore,
-		Scanned:      scannedNow,
-		SnapshotSize: snap.total,
-	}, nil
+	return domain.CommitPage{}, historyCursorExpired()
 }
 
-func (c *GitClient) cachedHistoryOrder(ctx context.Context, repoPath string, snap historySnap, opts HistoryPageOptions) ([]domain.CommitSummary, error) {
-	key := repoPath + "\n" + snap.fp + "\n" + opts.Query + "\n" + opts.Author + "\n" + opts.Path
-	historyOrdMu.Lock()
-	if order, ok := historyOrders[key]; ok {
-		copied := append([]domain.CommitSummary(nil), order...)
-		historyOrdMu.Unlock()
-		return copied, nil
+func (c *GitClient) commitLogContinued(repoKey string, snap historySnap, opts HistoryPageOptions, limit int) (domain.CommitPage, error) {
+	parsed, ok := parseHistoryCursor(opts.Cursor, snap.fp)
+	if !ok {
+		return domain.CommitPage{}, historyCursorExpired()
 	}
-	historyOrdMu.Unlock()
+	walk := historyLogWalkByID(parsed.id)
+	if walk == nil || !walk.same(repoKey, snap.fp, opts) {
+		return domain.CommitPage{}, historyCursorExpired()
+	}
+	walk.touch()
+	return commitLogFromWalk(walk, snap, parsed.lanes, parsed.pos, limit)
+}
 
-	revs := append([]string{"--all"}, filterHistorySHAs(snap.detached)...)
-	order, err := c.execHistoryLog(ctx, repoPath, revs, 0, opts)
+func commitLogFromWalk(walk *historyLogWalk, snap historySnap, lanes []string, pos, limit int) (domain.CommitPage, error) {
+	rows, hasMore, err := walk.page(pos, limit)
+	if errors.Is(err, errWalkExpired) {
+		return domain.CommitPage{}, historyCursorExpired()
+	}
 	if err != nil {
-		return nil, err
+		return domain.CommitPage{}, err
 	}
-	stored := append([]domain.CommitSummary(nil), order...)
-	prefix := repoPath + "\n"
-	suffix := "\n" + opts.Query + "\n" + opts.Author + "\n" + opts.Path
-	historyOrdMu.Lock()
-	for existing := range historyOrders {
-		if existing != key && strings.HasPrefix(existing, prefix) && strings.HasSuffix(existing, suffix) {
-			delete(historyOrders, existing)
-		}
+	nextLanes := continueLanes(rows, lanes)
+	var nextCursor *string
+	nextPos := pos + len(rows)
+	if hasMore && nextPos > pos {
+		encoded := encodeHistoryCursor(snap.fp, walk.id, nextPos, nextLanes)
+		nextCursor = &encoded
 	}
-	historyOrders[key] = stored
-	historyOrdMu.Unlock()
-	return append([]domain.CommitSummary(nil), stored...), nil
+	scanned := uint32(nextPos)
+	return domain.CommitPage{
+		Commits:      rows,
+		NextCursor:   nextCursor,
+		HasMore:      hasMore,
+		Scanned:      scanned,
+		SnapshotSize: snap.total,
+	}, nil
 }
 
 func filterHistorySHAs(revs []string) []string {
@@ -232,18 +249,207 @@ func filterHistorySHAs(revs []string) []string {
 	return out
 }
 
-// execHistoryLog runs one topological walk. n == 0 reads the whole walk so a
-// later page can continue it; a positive n is only a bounded read.
-func (c *GitClient) execHistoryLog(ctx context.Context, repoPath string, revs []string, n int, opts HistoryPageOptions) ([]domain.CommitSummary, error) {
-	args := []string{"log", "--topo-order"}
-	if len(revs) == 0 {
-		args = append(args, "--all")
-	} else {
-		args = append(args, revs...)
+type historyLogWalk struct {
+	id      string
+	key     historyLogWalkKey
+	repo    string
+	fp      string
+	query   string
+	author  string
+	path    string
+	used    atomic.Uint64
+	mu      sync.Mutex
+	commits []domain.CommitSummary
+	done    bool
+	readErr error
+	reader  *bufio.Reader
+	exitCh  chan walkExit
+	cancel  context.CancelFunc
+}
+
+type walkExit struct {
+	code   int
+	err    error
+	stderr []byte
+}
+
+func (w *historyLogWalk) touch() {
+	w.used.Store(historyLogWalkClock.Add(1))
+}
+
+func (w *historyLogWalk) same(repo, fp string, opts HistoryPageOptions) bool {
+	return w.repo == repo && w.fp == fp && w.query == opts.Query && w.author == opts.Author && w.path == opts.Path
+}
+
+func (w *historyLogWalk) stop() {
+	if w.cancel != nil {
+		w.cancel()
 	}
-	if n > 0 {
-		args = append(args, "-n", strconv.Itoa(n))
+}
+
+func (w *historyLogWalk) usable() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.readErr == nil
+}
+
+// page reads only the rows for this position. A position past the commits
+// already buffered is expired, so a forged cursor cannot drain the walk.
+func (w *historyLogWalk) page(pos, limit int) ([]domain.CommitSummary, bool, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.readErr != nil {
+		return nil, false, w.readErr
 	}
+	if pos < 0 || pos > len(w.commits) {
+		return nil, false, errWalkExpired
+	}
+	target := pos + limit + 1
+	for len(w.commits) < target && !w.done {
+		if err := w.readOneLocked(); err != nil {
+			return nil, false, err
+		}
+	}
+	if pos > len(w.commits) {
+		return nil, false, errWalkExpired
+	}
+	end := pos + limit
+	if end > len(w.commits) {
+		end = len(w.commits)
+	}
+	rows := append([]domain.CommitSummary(nil), w.commits[pos:end]...)
+	historyCopyMu.Lock()
+	historyCopy = historyCopyStats{pos: pos, copied: len(rows), buffered: len(w.commits), id: w.id}
+	historyCopyMu.Unlock()
+	return rows, end < len(w.commits), nil
+}
+
+func (w *historyLogWalk) readOneLocked() error {
+	if w.done {
+		return w.readErr
+	}
+	rec, err := w.reader.ReadBytes(0x1e)
+	if len(rec) > 0 {
+		w.commits = append(w.commits, parseCommitLogRecords(rec)...)
+	}
+	if err == nil {
+		return nil
+	}
+	w.done = true
+	if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrClosedPipe) {
+		w.readErr = err
+		return err
+	}
+	ex := <-w.exitCh
+	w.readErr = classifyWalkExit(ex)
+	return w.readErr
+}
+
+func classifyWalkExit(ex walkExit) error {
+	if ex.err == nil && ex.code == 0 {
+		return nil
+	}
+	if historyLogEmpty(ex.stderr) {
+		return nil
+	}
+	if errors.Is(ex.err, context.Canceled) {
+		return errWalkExpired
+	}
+	return ClassifyGitError("log", oscommands.Result{ExitCode: ex.code, Stderr: ex.stderr}, ex.err)
+}
+
+func historyLogEmpty(stderr []byte) bool {
+	lower := strings.ToLower(string(stderr))
+	return strings.Contains(lower, "does not have any commits yet") || strings.Contains(lower, "your current branch")
+}
+
+func historyLogWalkByID(id string) *historyLogWalk {
+	historyOrdMu.Lock()
+	defer historyOrdMu.Unlock()
+	return historyLogWalksByID[id]
+}
+
+func historyLogWalkLimit() int {
+	if historyWalkCap < 1 {
+		return 1
+	}
+	return historyWalkCap
+}
+
+func evictHistoryWalks() {
+	for len(historyLogWalksByID) > historyLogWalkLimit() {
+		var oldest *historyLogWalk
+		for _, w := range historyLogWalksByID {
+			if oldest == nil || w.used.Load() < oldest.used.Load() {
+				oldest = w
+			}
+		}
+		if oldest == nil {
+			return
+		}
+		delete(historyLogWalksByID, oldest.id)
+		delete(historyLogWalksByKey, oldest.key)
+		oldest.stop()
+	}
+}
+
+func (c *GitClient) prepareHistoryWalk(ctx context.Context, repoPath, repoKey string, snap historySnap, opts HistoryPageOptions) (*historyLogWalk, error) {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	key := historyLogWalkKey{repo: repoKey, fp: snap.fp, query: opts.Query, author: opts.Author, path: opts.Path}
+	historyOrdMu.Lock()
+	if existing := historyLogWalksByKey[key]; existing != nil && existing.usable() {
+		existing.touch()
+		historyOrdMu.Unlock()
+		return existing, nil
+	}
+	historyOrdMu.Unlock()
+
+	before, err := historySignalFor(repoPath)
+	if err != nil {
+		return nil, err
+	}
+	cachedSignal, ok := cachedHistorySignal(repoKey)
+	if !ok || before != cachedSignal {
+		return nil, errWalkStale
+	}
+	walk, err := c.startHistoryWalk(repoPath, key, snap, opts)
+	if err != nil {
+		return nil, err
+	}
+	if historyAroundWalk != nil {
+		historyAroundWalk()
+	}
+	after, err := historySignalFor(repoPath)
+	if err != nil || after != before {
+		walk.stop()
+		return nil, errWalkStale
+	}
+
+	historyOrdMu.Lock()
+	defer historyOrdMu.Unlock()
+	if existing := historyLogWalksByKey[key]; existing != nil && existing.usable() {
+		walk.stop()
+		existing.touch()
+		return existing, nil
+	}
+	if previous := historyLogWalksByKey[key]; previous != nil {
+		delete(historyLogWalksByID, previous.id)
+		previous.stop()
+	}
+	historyLogWalksByKey[key] = walk
+	historyLogWalksByID[walk.id] = walk
+	evictHistoryWalks()
+	if historyLogWalksByID[walk.id] == nil {
+		return nil, errWalkExpired
+	}
+	return walk, nil
+}
+
+func (c *GitClient) startHistoryWalk(repoPath string, key historyLogWalkKey, snap historySnap, opts HistoryPageOptions) (*historyLogWalk, error) {
+	args := []string{"log", "--topo-order", "--all"}
+	args = append(args, filterHistorySHAs(snap.detached)...)
 	args = append(args, "--format="+logFormat)
 	if opts.Query != "" {
 		args = append(args, "--grep="+opts.Query, "--regexp-ignore-case")
@@ -254,18 +460,60 @@ func (c *GitClient) execHistoryLog(ctx context.Context, repoPath string, revs []
 	if opts.Path != "" {
 		args = append(args, "--", literalPathspec(opts.Path))
 	}
-	res, err := c.RunRead(ctx, repoPath, args...)
-	if err != nil {
-		return nil, ClassifyGitError("log", res, err)
+	spec := c.builder.Build(repoPath, true, false, args...)
+	// A negative timeout keeps the open walk alive across pages. The default
+	// command timeout stays unchanged and is not applied here.
+	spec.Timeout = -1
+	walkCtx, cancel := context.WithCancel(context.Background())
+	pr, pw := io.Pipe()
+	var errBuf bytes.Buffer
+	walk := &historyLogWalk{
+		id:     "w" + strconv.FormatUint(historyLogWalkSeq.Add(1), 10),
+		key:    key,
+		repo:   key.repo,
+		fp:     key.fp,
+		query:  key.query,
+		author: key.author,
+		path:   key.path,
+		reader: bufio.NewReaderSize(pr, 128),
+		exitCh: make(chan walkExit, 1),
+		cancel: cancel,
 	}
-	if res.ExitCode != 0 {
-		lower := strings.ToLower(string(res.Stderr))
-		if strings.Contains(lower, "does not have any commits yet") || strings.Contains(lower, "your current branch") {
-			return []domain.CommitSummary{}, nil
-		}
-		return nil, ClassifyGitError("log", res, err)
+	walk.touch()
+	go func() {
+		code, runErr := c.runner.RunStream(walkCtx, spec, pw, &errBuf)
+		stderr := append([]byte(nil), errBuf.Bytes()...)
+		_ = pw.Close()
+		walk.exitCh <- walkExit{code: code, err: runErr, stderr: stderr}
+	}()
+	return walk, nil
+}
+
+func cachedHistorySignal(repoKey string) (string, bool) {
+	historySnapMu.Lock()
+	defer historySnapMu.Unlock()
+	ent, ok := historySnaps[repoKey]
+	if !ok || ent.signal == "" {
+		return "", false
 	}
-	return parseCommitLogRecords(res.Stdout), nil
+	return ent.signal, true
+}
+
+func historySignalFor(repoPath string) (string, error) {
+	key := historyRepoKey(repoPath)
+	historySnapMu.Lock()
+	ent := historySnaps[key]
+	refDirs := append([]string(nil), ent.refDirs...)
+	historySnapMu.Unlock()
+	return historyChangeSignal(repoPath, refDirs)
+}
+
+func historyRepoKey(repoPath string) string {
+	key := filepath.Clean(repoPath)
+	if eval, err := filepath.EvalSymlinks(key); err == nil {
+		key = eval
+	}
+	return key
 }
 
 func (c *GitClient) worktreeHEADCommits(ctx context.Context, repoPath string) ([]string, error) {
@@ -293,10 +541,7 @@ func historyCursorExpired() error {
 }
 
 func (c *GitClient) historySnapshot(ctx context.Context, repoPath string) (historySnap, error) {
-	key := filepath.Clean(repoPath)
-	if eval, evalErr := filepath.EvalSymlinks(key); evalErr == nil {
-		key = eval
-	}
+	key := historyRepoKey(repoPath)
 	historySnapMu.Lock()
 	ent, cached := historySnaps[key]
 	historySnapMu.Unlock()
@@ -692,14 +937,14 @@ func locateHistoryGitDirs(repoPath string) (gitDir, commonDir string, err error)
 	return filepath.Clean(gitDir), filepath.Clean(commonDir), nil
 }
 
-func encodeHistoryCursor(fp string, scanned uint32, emitted, starts, lanes []string) string {
+func encodeHistoryCursor(fp, walkID string, pos int, lanes []string) string {
 	var b strings.Builder
-	b.WriteString("v2|")
+	b.WriteString("v3|")
 	b.WriteString(fp)
 	b.WriteByte('|')
-	b.WriteString(strconv.FormatUint(uint64(scanned), 10))
-	writeCursorSHAs(&b, emitted)
-	writeCursorSHAs(&b, starts)
+	b.WriteString(walkID)
+	b.WriteByte('|')
+	b.WriteString(strconv.Itoa(pos))
 	b.WriteByte('|')
 	b.WriteString(strconv.Itoa(len(lanes)))
 	for _, lane := range lanes {
@@ -713,46 +958,30 @@ func encodeHistoryCursor(fp string, scanned uint32, emitted, starts, lanes []str
 	return b.String()
 }
 
-func writeCursorSHAs(b *strings.Builder, shas []string) {
-	b.WriteByte('|')
-	b.WriteString(strconv.Itoa(len(shas)))
-	for _, sha := range shas {
-		b.WriteByte('|')
-		b.WriteString(sha)
-	}
-}
-
 func parseHistoryCursor(cursor, fp string) (historyCursor, bool) {
 	parts := strings.Split(cursor, "|")
-	if len(parts) < 6 || parts[0] != "v2" || parts[1] != fp {
+	if len(parts) < 5 || parts[0] != "v3" || parts[1] != fp {
 		return historyCursor{}, false
 	}
-	scanned, err := strconv.ParseUint(parts[2], 10, 32)
-	if err != nil {
+	id := parts[2]
+	if !historyLogWalkIDPattern.MatchString(id) {
 		return historyCursor{}, false
 	}
-	pos := 3
-	emitted, pos, ok := takeCursorSHAs(parts, pos, true)
-	if !ok {
+	pos, err := strconv.Atoi(parts[3])
+	if err != nil || pos < 0 {
 		return historyCursor{}, false
 	}
-	starts, pos, ok := takeCursorSHAs(parts, pos, false)
-	if !ok || len(starts) < 1 {
-		return historyCursor{}, false
-	}
-	if pos >= len(parts) {
-		return historyCursor{}, false
-	}
-	laneCount, err := strconv.Atoi(parts[pos])
+	laneAt := 4
+	laneCount, err := strconv.Atoi(parts[laneAt])
 	if err != nil || laneCount < 0 {
 		return historyCursor{}, false
 	}
-	pos++
-	if pos > len(parts) || laneCount != len(parts)-pos {
+	laneAt++
+	if laneAt > len(parts) || laneCount != len(parts)-laneAt {
 		return historyCursor{}, false
 	}
 	lanes := make([]string, laneCount)
-	for i, lane := range parts[pos:] {
+	for i, lane := range parts[laneAt:] {
 		if lane == "." {
 			continue
 		}
@@ -761,48 +990,7 @@ func parseHistoryCursor(cursor, fp string) (historyCursor, bool) {
 		}
 		lanes[i] = lane
 	}
-	return historyCursor{starts: starts, lanes: lanes, emitted: emitted, scanned: uint32(scanned)}, true
-}
-
-// takeCursorSHAs reads a count and that many SHAs. The count is compared with
-// the fields still available before it is added to the index, so a huge count
-// cannot overflow and panic.
-func takeCursorSHAs(parts []string, pos int, allowEmpty bool) ([]string, int, bool) {
-	if pos >= len(parts) {
-		return nil, 0, false
-	}
-	count, err := strconv.Atoi(parts[pos])
-	if err != nil || count < 0 {
-		return nil, 0, false
-	}
-	pos++
-	if pos > len(parts) || count > len(parts)-pos {
-		return nil, 0, false
-	}
-	// A following section still needs its own count field, except when this
-	// slice is allowed to consume the rest. Callers that need a later count
-	// pass a count that must leave at least one field.
-	if !allowEmpty && count < 1 {
-		return nil, 0, false
-	}
-	if count == len(parts)-pos {
-		return nil, 0, false
-	}
-	shas := append([]string(nil), parts[pos:pos+count]...)
-	for _, sha := range shas {
-		if !acceptHistorySHA(sha) {
-			return nil, 0, false
-		}
-	}
-	return shas, pos + count, true
-}
-
-func commitSHAs(commits []domain.CommitSummary) []string {
-	out := make([]string, len(commits))
-	for i, commit := range commits {
-		out[i] = commit.SHA
-	}
-	return out
+	return historyCursor{id: id, pos: pos, lanes: lanes}, true
 }
 
 func parseCommitLogRecords(raw []byte) []domain.CommitSummary {
