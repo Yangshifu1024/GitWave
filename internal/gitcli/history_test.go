@@ -205,12 +205,14 @@ func TestCommitLogPageSecondPageDoesNotReplay(t *testing.T) {
 		if hasSkip(args) {
 			t.Fatalf("history log uses --skip: %q", args)
 		}
-		if logs > 1 && hasArg(args, "--all") {
-			t.Fatalf("later page walked --all: %q", args)
+	}
+	for _, args := range afterSecond[len(afterFirst):] {
+		if hasArg(args, "--all") || hasArg(args, "--topo-order") || hasSkip(args) {
+			t.Fatalf("later page restarted topology: %q", args)
 		}
 	}
-	if logs != 2 {
-		t.Fatalf("history log calls = %d, want 2", logs)
+	if logs != 1 {
+		t.Fatalf("history log calls = %d, want 1 saved walk", logs)
 	}
 
 	all, err := client.CommitLog(ctx, dir, 10, "")
@@ -692,6 +694,182 @@ func TestCommitLogPageFilteredPageIsBatched(t *testing.T) {
 	if logs >= len(page.Commits) {
 		t.Fatalf("filtered page started %d git log processes for %d commits", logs, len(page.Commits))
 	}
+}
+
+func TestCommitLogPageSharedRootStaysBehindOtherBranch(t *testing.T) {
+	dir := initDatedRepo(t)
+	writeCommitAt(t, dir, "f.txt", "base\n", "root", "2020-01-01T00:00:00")
+	gitAt(t, dir, "", "branch", "right")
+	gitAt(t, dir, "", "checkout", "-b", "left")
+	writeCommitAt(t, dir, "l1.txt", "l1\n", "left1", "2020-01-02T00:00:00")
+	writeCommitAt(t, dir, "l2.txt", "l2\n", "left2", "2020-01-03T00:00:00")
+	writeCommitAt(t, dir, "l3.txt", "l3\n", "left3", "2020-01-06T00:00:00")
+	gitAt(t, dir, "", "checkout", "right")
+	writeCommitAt(t, dir, "r1.txt", "r1\n", "right1", "2020-01-04T00:00:00")
+	writeCommitAt(t, dir, "r2.txt", "r2\n", "right2", "2020-01-05T00:00:00")
+
+	client, err := gitcli.NewClient(gitcli.ClientOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	ctx := context.Background()
+	all, err := client.CommitLog(ctx, dir, 20, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := pageSubjects(t, client, dir, 1, "")
+	want := commitSubjects(all)
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("paged %v, walk %v", got, want)
+	}
+	rootAt := indexOf(got, "root")
+	for _, subject := range []string{"left1", "left2", "left3", "right1", "right2"} {
+		if indexOf(got, subject) < 0 || indexOf(got, subject) > rootAt {
+			t.Fatalf("shared root emitted before %s: %v", subject, got)
+		}
+	}
+}
+
+func TestCommitLogPageSavedLookaheadBeforeMain2(t *testing.T) {
+	dir := initDatedRepo(t)
+	writeCommitAt(t, dir, "f.txt", "base\n", "keep-base", "2020-01-01T00:00:00")
+	gitAt(t, dir, "", "checkout", "-b", "side")
+	writeCommitAt(t, dir, "s1.txt", "s1\n", "keep-side1", "2020-01-02T00:00:00")
+	writeCommitAt(t, dir, "s2.txt", "s2\n", "keep-side2", "2020-01-03T00:00:00")
+	gitAt(t, dir, "", "checkout", "main")
+	writeCommitAt(t, dir, "m1.txt", "m1\n", "keep-main1", "2020-01-04T00:00:00")
+	writeCommitAt(t, dir, "m2.txt", "m2\n", "keep-main2", "2020-01-05T00:00:00")
+	gitAt(t, dir, "2020-01-06T00:00:00", "merge", "--no-ff", "side", "-m", "keep-merge")
+
+	client, err := gitcli.NewClient(gitcli.ClientOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	for _, query := range []string{"", "keep"} {
+		got := pageSubjects(t, client, dir, 1, query)
+		if indexOf(got, "keep-side2") < 0 || indexOf(got, "keep-main2") < 0 || indexOf(got, "keep-side2") > indexOf(got, "keep-main2") {
+			t.Fatalf("query %q emitted main2 before side2: %v", query, got)
+		}
+	}
+}
+
+func TestCommitLogPageHiddenMergePastScan(t *testing.T) {
+	dir := initDatedRepo(t)
+	writeCommitAt(t, dir, "f.txt", "base\n", "keep-base", "2020-01-01T00:00:00")
+	gitAt(t, dir, "", "checkout", "-b", "side")
+	writeCommitAt(t, dir, "s.txt", "side\n", "keep-side", "2020-01-02T00:00:00")
+	gitAt(t, dir, "", "checkout", "main")
+	for i := 0; i < 65; i++ {
+		writeCommitAt(t, dir, "m.txt", strconv.Itoa(i)+"\n", "keep-main", "")
+	}
+	gitAt(t, dir, "", "merge", "--no-ff", "side", "-m", "hide-merge")
+
+	client, err := gitcli.NewClient(gitcli.ClientOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	got := pageSubjects(t, client, dir, 30, "keep")
+	if indexOf(got, "keep-side") < 0 {
+		t.Fatalf("hidden merge dropped the sibling branch: %v", got)
+	}
+	if indexOf(got, "hide-merge") >= 0 {
+		t.Fatal("filter showed the hidden merge")
+	}
+}
+
+func TestCommitLogPagePathKeepsSelectedSideAfterRefDelete(t *testing.T) {
+	dir := initDatedRepo(t)
+	if err := os.WriteFile(filepath.Join(dir, "keep.txt"), []byte("base\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "other.txt"), []byte("noise\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitAt(t, dir, "", "add", "keep.txt", "other.txt")
+	gitAt(t, dir, "2020-01-01T00:00:00", "commit", "-m", "base")
+	gitAt(t, dir, "", "checkout", "-b", "side")
+	if err := os.WriteFile(filepath.Join(dir, "keep.txt"), []byte("side\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitAt(t, dir, "", "add", "keep.txt")
+	gitAt(t, dir, "2020-01-02T00:00:00", "commit", "-m", "side-keep")
+	gitAt(t, dir, "", "checkout", "main")
+	if err := os.WriteFile(filepath.Join(dir, "other.txt"), []byte("noise2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitAt(t, dir, "", "add", "other.txt")
+	gitAt(t, dir, "2020-01-03T00:00:00", "commit", "-m", "treesame")
+	gitAt(t, dir, "2020-01-04T00:00:00", "merge", "--no-ff", "side", "-m", "merge-keep")
+	gitAt(t, dir, "", "branch", "-D", "side")
+
+	client, err := gitcli.NewClient(gitcli.ClientOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	ctx := context.Background()
+	var subjects []string
+	cursor := ""
+	for pageN := 0; pageN < 8; pageN++ {
+		page, err := client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 1, Cursor: cursor, Path: "keep.txt"})
+		if err != nil {
+			t.Fatalf("page %d: %v", pageN, err)
+		}
+		for _, commit := range page.Commits {
+			if commit.MessageSummary == "treesame" {
+				t.Fatal("path page showed a treesame parent")
+			}
+			subjects = append(subjects, commit.MessageSummary)
+		}
+		if !page.HasMore {
+			break
+		}
+		cursor = *page.NextCursor
+	}
+	if indexOf(subjects, "side-keep") < 0 {
+		t.Fatalf("path walk dropped the selected side after its ref was deleted: %v", subjects)
+	}
+}
+
+func pageSubjects(t *testing.T, client *gitcli.GitClient, dir string, limit int, query string) []string {
+	t.Helper()
+	var got []string
+	seen := map[string]struct{}{}
+	cursor := ""
+	ctx := context.Background()
+	for pageN := 0; pageN < 12; pageN++ {
+		page, err := client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: limit, Cursor: cursor, Query: query})
+		if err != nil {
+			t.Fatalf("page %d: %v", pageN, err)
+		}
+		for _, commit := range page.Commits {
+			if _, ok := seen[commit.SHA]; ok {
+				t.Fatalf("replayed %s", commit.MessageSummary)
+			}
+			seen[commit.SHA] = struct{}{}
+			got = append(got, commit.MessageSummary)
+		}
+		if !page.HasMore {
+			break
+		}
+		if page.NextCursor == nil {
+			t.Fatal("has more without cursor")
+		}
+		cursor = *page.NextCursor
+	}
+	return got
+}
+
+func indexOf(items []string, want string) int {
+	for i, item := range items {
+		if item == want {
+			return i
+		}
+	}
+	return -1
 }
 
 func TestHistoryUnbornHEADDoesNotBreakOtherBranch(t *testing.T) {
