@@ -34,15 +34,15 @@ func endedByCancellationKill(waitErr error) bool {
 	return ok && status.Signaled() && status.Signal() == syscall.SIGKILL
 }
 
-func killProcessTree(cmd *exec.Cmd) {
+func killProcessTree(cmd *exec.Cmd) error {
 	if cmd == nil || cmd.Process == nil {
-		return
+		return errNoProcess
 	}
 	pid := cmd.Process.Pid
 	if pid > 0 {
 		if err := syscall.Kill(-pid, syscall.SIGKILL); err == nil {
-			return
+			return nil
 		}
 	}
-	_ = cmd.Process.Kill()
+	return cmd.Process.Kill()
 }

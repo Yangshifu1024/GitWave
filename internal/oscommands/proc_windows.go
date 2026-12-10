@@ -41,13 +41,16 @@ func endedByCancellationKill(waitErr error) bool {
 	if !errors.As(waitErr, &exitErr) || exitErr == nil {
 		return false
 	}
-	// Process.Kill and taskkill /F report a normal exit code of 1.
+	// TerminateProcess records exit code 1, and so does a normal `exit 1`.
+	// Returning true only identifies that recorded status. It is not proof
+	// that a kill ended the process; the caller sets that from the kill of
+	// this same handle.
 	return exitErr.ExitCode() == 1
 }
 
-func killProcessTree(cmd *exec.Cmd) {
+func killProcessTree(cmd *exec.Cmd) error {
 	if cmd == nil || cmd.Process == nil {
-		return
+		return errNoProcess
 	}
 	pid := strconv.Itoa(cmd.Process.Pid)
 	tk := exec.Command("taskkill", "/PID", pid, "/T", "/F")
@@ -56,7 +59,7 @@ func killProcessTree(cmd *exec.Cmd) {
 		CreationFlags: createNoWindow,
 	}
 	if err := tk.Run(); err == nil {
-		return
+		return nil
 	}
-	_ = cmd.Process.Kill()
+	return cmd.Process.Kill()
 }

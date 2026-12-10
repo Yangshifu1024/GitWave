@@ -180,7 +180,7 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 	case waitErr = <-waitDone:
 	case <-runCtx.Done():
 		killed = true
-		killProcessTree(cmd)
+		_ = killProcessTree(cmd)
 		waitErr = <-waitDone
 	}
 
@@ -272,11 +272,14 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 
 	exited := make(chan struct{})
 	waitCh := make(chan error, 1)
+	// killSettled closes after the cancellation watcher has either killed the
+	// original process or decided not to. Wait reads issuedKill only after that.
+	killSettled := make(chan struct{})
 	var finishMu sync.Mutex
 	finished := false
-	// issuedKill is set only when cancellation finds the child still running
-	// and asks the OS to end it. An exited unreaped child is not running.
-	// The result is cancellation only when that kill is the status Wait sees.
+	// issuedKill is set only after taskkill or Process.Kill returns success for
+	// this same process. It is not set when the liveness probe merely finds the
+	// child alive. Exit code 1 by itself is not a cancellation kill.
 	issuedKill := false
 	go func() {
 		if testBeforeProcessWait != nil {
@@ -290,16 +293,25 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 		close(exited)
 	}()
 	go func() {
+		defer close(killSettled)
 		select {
 		case <-runCtx.Done():
-			finishMu.Lock()
-			if finished || !processStillRunning(cmd) {
-				finishMu.Unlock()
+			if !originalProcessLive(&finishMu, &finished, cmd) {
 				return
 			}
+			if testBeforeCancellationKill != nil {
+				testBeforeCancellationKill(cmd)
+			}
+			// The child can exit on its own between the probe and the kill.
+			if !originalProcessLive(&finishMu, &finished, cmd) {
+				return
+			}
+			if err := killProcessTree(cmd); err != nil {
+				return
+			}
+			finishMu.Lock()
 			issuedKill = true
 			finishMu.Unlock()
-			killProcessTree(cmd)
 		case <-exited:
 		}
 	}()
@@ -316,6 +328,7 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 		Wait: func() (int, error) {
 			once.Do(func() {
 				err := <-waitCh
+				<-killSettled
 				finishMu.Lock()
 				wasKilled := issuedKill && endedByCancellationKill(err)
 				finishMu.Unlock()
@@ -332,8 +345,25 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 	}, nil
 }
 
+// originalProcessLive reports whether the process Start created is still
+// running and has not yet been reaped. The check is not done while holding
+// finishMu across the kill.
+func originalProcessLive(finishMu *sync.Mutex, finished *bool, cmd *exec.Cmd) bool {
+	finishMu.Lock()
+	already := *finished
+	finishMu.Unlock()
+	return !already && processStillRunning(cmd)
+}
+
+// errNoProcess is returned when a kill has no original process handle to end.
+var errNoProcess = errors.New("oscommands: no process to kill")
+
 // testBeforeProcessWait, when set by a test, runs before the child is reaped.
 var testBeforeProcessWait func()
+
+// testBeforeCancellationKill, when set by a test, runs after the liveness
+// probe and before taskkill or Process.Kill. Production leaves it nil.
+var testBeforeCancellationKill func(cmd *exec.Cmd)
 
 // classifyStartedWait reports the termination that actually ended the child.
 // killed is true only when the cancellation kill is the status Wait observed,
@@ -418,5 +448,5 @@ func ConfigureCmd(cmd *exec.Cmd) {
 
 // KillProcessTree terminates cmd and any descendants spawned in its process group/tree.
 func KillProcessTree(cmd *exec.Cmd) {
-	killProcessTree(cmd)
+	_ = killProcessTree(cmd)
 }
