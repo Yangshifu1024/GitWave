@@ -40,7 +40,7 @@ func openBackend() (fsWatch, error) {
 	}
 	var pipe [2]int
 	if err := unix.Pipe(pipe[:]); err != nil {
-		unix.Close(kq)
+		_ = unix.Close(kq)
 		return nil, err
 	}
 	unix.CloseOnExec(pipe[0])
@@ -48,9 +48,9 @@ func openBackend() (fsWatch, error) {
 	kev := unix.Kevent_t{}
 	unix.SetKevent(&kev, pipe[0], unix.EVFILT_READ, unix.EV_ADD|unix.EV_ENABLE|unix.EV_ONESHOT)
 	if n, err := unix.Kevent(kq, []unix.Kevent_t{kev}, nil, nil); n == -1 || err != nil {
-		unix.Close(pipe[0])
-		unix.Close(pipe[1])
-		unix.Close(kq)
+		_ = unix.Close(pipe[0])
+		_ = unix.Close(pipe[1])
+		_ = unix.Close(kq)
 		if err == nil {
 			err = unix.EINVAL
 		}
