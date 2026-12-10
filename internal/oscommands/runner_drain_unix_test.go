@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -17,9 +18,11 @@ import (
 func TestExecRunnerCancelDuringDrainKillsGrandchild(t *testing.T) {
 	prevWait := testAfterWaitChosen
 	prevDrain := testBeforeSuccessDrain
+	prevFlag := testPostSelectCanceled
 	t.Cleanup(func() {
 		testAfterWaitChosen = prevWait
 		testBeforeSuccessDrain = prevDrain
+		testPostSelectCanceled = prevFlag
 	})
 
 	dir := t.TempDir()
@@ -29,6 +32,7 @@ func TestExecRunnerCancelDuringDrainKillsGrandchild(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	testBeforeSuccessDrain = cancel
+	testPostSelectCanceled = false
 
 	start := time.Now()
 	res, err := NewExecRunner().Run(ctx, CmdSpec{
@@ -45,12 +49,14 @@ func TestExecRunnerCancelDuringDrainKillsGrandchild(t *testing.T) {
 	if elapsed > 2*time.Second {
 		t.Fatalf("cancel during drain took %v, want under 2s", elapsed)
 	}
+	if testPostSelectCanceled {
+		t.Fatal("drain cancel ran the post-select branch")
+	}
 
 	pid := readGrandchildPID(t, pidFile)
 	deadline := time.Now().Add(time.Second)
 	for {
-		killErr := syscall.Kill(pid, 0)
-		if killErr != nil {
+		if grandchildCleaned(pid) {
 			return
 		}
 		if time.Now().After(deadline) {
@@ -58,6 +64,18 @@ func TestExecRunnerCancelDuringDrainKillsGrandchild(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// grandchildCleaned reports whether pid is gone or a zombie. A live state
+// such as S, R, I, or U is still running. signal 0 is not used: a zombie
+// still accepts it.
+func grandchildCleaned(pid int) bool {
+	out, err := exec.Command("ps", "-o", "state=", "-p", strconv.Itoa(pid)).Output()
+	if err != nil {
+		return true
+	}
+	state := strings.TrimSpace(string(out))
+	return state == "" || strings.HasPrefix(state, "Z")
 }
 
 func readGrandchildPID(t *testing.T, path string) int {

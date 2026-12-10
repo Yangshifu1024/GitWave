@@ -14,7 +14,9 @@ func killProcessTree(cmd *exec.Cmd) {
 
 type processJob struct{}
 
-func assignProcessJob(*exec.Cmd) processJob { return processJob{} }
+func startCommand(cmd *exec.Cmd) (processJob, error) {
+	return processJob{}, cmd.Start()
+}
 
 func (*processJob) close() {}
 

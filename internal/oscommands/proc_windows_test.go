@@ -53,31 +53,31 @@ func TestClosingJobDoesNotKillDescendant(t *testing.T) {
 	}
 }
 
-// startJobbedDescendant starts PowerShell, assigns it to a job before the
-// script creates a grandchild, and returns that still-running child.
+// startJobbedDescendant starts PowerShell already inside a job. The script's
+// first action spawns the grandchild, before any post-start assign could run.
 func startJobbedDescendant(t *testing.T) (*exec.Cmd, processJob, string) {
 	t.Helper()
 	dir := t.TempDir()
 	pidFile := filepath.Join(dir, "pid")
 	quoted := strings.ReplaceAll(pidFile, "'", "''")
 	script := fmt.Sprintf(
-		`Start-Sleep -Milliseconds 500; $p = Start-Process -FilePath "$env:SystemRoot\System32\ping.exe" -ArgumentList '-n','30','127.0.0.1' -WindowStyle Hidden -PassThru; $p.Id | Out-File -FilePath '%s' -Encoding ascii`,
+		`$p = Start-Process -FilePath "$env:SystemRoot\System32\ping.exe" -ArgumentList '-n','30','127.0.0.1' -WindowStyle Hidden -PassThru; $p.Id | Out-File -FilePath '%s' -Encoding ascii`,
 		quoted,
 	)
 	cmd := exec.Command("powershell", "-NoProfile", "-Command", script)
 	configureProcAttr(cmd)
-	if err := cmd.Start(); err != nil {
+	job, err := startCommand(cmd)
+	if err != nil {
 		t.Fatalf("start: %v", err)
+	}
+	if job.handle == 0 {
+		t.Fatal("process was not created inside a job")
 	}
 	t.Cleanup(func() {
 		if cmd.Process != nil {
 			_ = cmd.Process.Kill()
 		}
 	})
-	job := assignProcessJob(cmd)
-	if job.handle == 0 {
-		t.Fatal("job was not assigned; create or assign failed")
-	}
 	return cmd, job, pidFile
 }
 

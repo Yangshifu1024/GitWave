@@ -65,6 +65,11 @@ var testAfterWaitChosen func()
 // call Run or RunStream from the hook.
 var testBeforeSuccessDrain func()
 
+// testPostSelectCanceled is set only in the branch that sees runCtx.Err after
+// waitDone won the select. Drain cancellation must not set it. Tests restore
+// it with t.Cleanup.
+var testPostSelectCanceled bool
+
 type syncBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -135,11 +140,12 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 	cmd.Stdout = outW
 	cmd.Stderr = errW
 
-	// exec.CommandContext only kills the direct child. Keep the manual
-	// killProcessTree path, and refuse to start when the context is already done.
+	// exec.CommandContext only kills the direct child. Keep the manual tree
+	// kill, and refuse to start when the context is already done.
 	startErr := runCtx.Err()
+	var tree processJob
 	if startErr == nil {
-		startErr = cmd.Start()
+		tree, startErr = startCommand(cmd)
 	}
 	if startErr != nil {
 		_ = outR.Close()
@@ -148,10 +154,7 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 		_ = errW.Close()
 		return -1, startErr
 	}
-	// Assign only after Start. Go's Cmd does not expose a main-thread handle,
-	// so the child cannot be created suspended. Close the job on every return;
-	// success must not kill leftovers, so the job is not kill-on-close.
-	tree := assignProcessJob(cmd)
+	// Closing the job on the success path must not kill detached descendants.
 	defer tree.close()
 	_ = outW.Close()
 	_ = errW.Close()
@@ -200,39 +203,38 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 	// exit in that case; do not report success when the context is already
 	// done. terminate still reaches descendants if the direct child has exited.
 	if !killed && runCtx.Err() != nil {
+		testPostSelectCanceled = true
 		killed = true
 		tree.terminate(cmd)
 	}
 
-	cancelDrain := func() (int, error) {
+	// Close the read ends before waiting so a blocked copy stops and does not
+	// start another write to the caller-owned stdout or stderr. ctx.Done is
+	// already closed here, so the wait is only the goroutine and the timer.
+	finishCanceled := func() (int, error) {
 		tree.terminate(cmd)
 		_ = outR.Close()
 		_ = errR.Close()
+		joinDrainGoroutine(outDone, 500*time.Millisecond)
+		joinDrainGoroutine(errDone, 500*time.Millisecond)
 		return -1, runCtx.Err()
 	}
 
 	if killed {
-		// Force pipes closed on our side if a detached grandchild still holds them,
-		// and wait briefly for drain goroutines to exit cleanly.
-		_ = outR.Close()
-		_ = errR.Close()
-		if err := joinDrainTimeout(outDone, outR, 500*time.Millisecond, runCtx); err != nil {
-			return cancelDrain()
-		}
-		if err := joinDrainTimeout(errDone, errR, 500*time.Millisecond, runCtx); err != nil {
-			return cancelDrain()
-		}
-		return -1, runCtx.Err()
+		return finishCanceled()
 	}
 
 	if testBeforeSuccessDrain != nil {
 		testBeforeSuccessDrain()
 	}
 	if err := joinDrainTimeout(outDone, outR, DrainJoinGrace, runCtx); err != nil {
-		return cancelDrain()
+		return finishCanceled()
 	}
 	if err := joinDrainTimeout(errDone, errR, DrainJoinGrace, runCtx); err != nil {
-		return cancelDrain()
+		return finishCanceled()
+	}
+	if err := runCtx.Err(); err != nil {
+		return finishCanceled()
 	}
 
 	if waitErr != nil {
@@ -245,17 +247,14 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 	return 0, nil
 }
 
-// joinDrainTimeout waits for a pipe drain. A drain that has already finished
-// returns without consulting ctx, so a context canceled before this wait stays
-// the caller's post-select check. While the drain is still running, ctx.Done
-// is selected with the grace timer. A cancel during that wait returns
-// immediately, even if the drain finishes in the same instant, instead of
-// sitting out the rest of grace. The detach log is only emitted when the
-// grace elapses and ctx is still active.
+// joinDrainTimeout waits for a pipe drain. A finished drain still returns
+// ctx.Err() when the context is already done, and a drain that finishes in
+// the same instant as cancellation does too. The grace timer detaches and
+// returns success only while the context is still active.
 func joinDrainTimeout(done <-chan struct{}, pipe io.Closer, grace time.Duration, ctx context.Context) error {
 	select {
 	case <-done:
-		return nil
+		return ctx.Err()
 	default:
 	}
 
@@ -274,6 +273,18 @@ func joinDrainTimeout(done <-chan struct{}, pipe io.Closer, grace time.Duration,
 		slog.Warn("pipe drain still active after child exit; detaching")
 		_ = pipe.Close()
 		return nil
+	}
+}
+
+// joinDrainGoroutine waits until a drain goroutine finishes after its read
+// end has been closed. The wait is only the goroutine and the timer.
+func joinDrainGoroutine(done <-chan struct{}, grace time.Duration) {
+	timer := time.NewTimer(grace)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+		slog.Warn("pipe drain still active after child exit; detaching")
 	}
 }
 

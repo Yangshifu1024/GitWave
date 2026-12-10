@@ -10,16 +10,22 @@ import (
 func TestExecRunnerPostSelectCancelDoesNotSucceed(t *testing.T) {
 	prevWait := testAfterWaitChosen
 	prevDrain := testBeforeSuccessDrain
+	prevFlag := testPostSelectCanceled
 	t.Cleanup(func() {
 		testAfterWaitChosen = prevWait
 		testBeforeSuccessDrain = prevDrain
+		testPostSelectCanceled = prevFlag
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	testAfterWaitChosen = cancel
+	testPostSelectCanceled = false
 
 	res, err := NewExecRunner().Run(ctx, fastExitSpec())
+	if !testPostSelectCanceled {
+		t.Fatal("post-select cancel branch did not run")
+	}
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
