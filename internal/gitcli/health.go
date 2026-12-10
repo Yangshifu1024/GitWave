@@ -183,7 +183,9 @@ func (c *GitClient) streamTopBlobs(ctx context.Context, repoPath string) ([]Larg
 		_ = catOutW.Close()
 	}()
 
-	// Closing both ends unblocks a scanner blocked in Read and a copy blocked in Write.
+	// Close the consumer's read end and both ends of the io.Pipes to unblock
+	// the scan. The rev-list goroutine owns revW until RunStream returns:
+	// closing it here could race with Cmd.Start inheriting its descriptor.
 	go func() {
 		<-scanCtx.Done()
 		err := scanCtx.Err()
@@ -191,7 +193,6 @@ func (c *GitClient) streamTopBlobs(ctx context.Context, repoPath string) ([]Larg
 		_ = oidW.CloseWithError(err)
 		_ = catOutR.CloseWithError(err)
 		_ = catOutW.CloseWithError(err)
-		_ = revW.Close()
 		_ = revR.Close()
 	}()
 
