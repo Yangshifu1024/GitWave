@@ -4,8 +4,11 @@ package oscommands
 
 import (
 	"errors"
+	"os"
 	"os/exec"
+	"sync"
 	"syscall"
+	"time"
 )
 
 func configureProcAttr(cmd *exec.Cmd) {
@@ -29,15 +32,91 @@ func childAlreadyExited(pid int) bool {
 	}
 }
 
-func afterProcessStart(*exec.Cmd) {}
+func afterProcessStart(*exec.Cmd) error { return nil }
+
+func armSuspendedStart(*exec.Cmd) {}
 
 func releaseStartedProcess(*exec.Cmd) {}
+
+// procToken is a descendant's identity, captured while the direct child's
+// process-group id still belongs to that child.
+type procToken struct {
+	pid    int
+	pgid   int
+	start  uint64
+	start2 uint64
+}
+
+var descendantMu sync.Mutex
+var descendantIDs = map[*os.Process][]procToken{}
+
+func noteExitedChild(cmd *exec.Cmd) {
+	if cmd == nil || cmd.Process == nil || cmd.Process.Pid <= 0 {
+		return
+	}
+	pid := cmd.Process.Pid
+	for {
+		switch directChildState(pid) {
+		case childZombie:
+			// The unreaped child still owns this process-group id.
+			snapshotDescendants(cmd)
+			return
+		case childReaped:
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func snapshotDescendants(cmd *exec.Cmd) {
+	if cmd == nil || cmd.Process == nil || cmd.Process.Pid <= 0 {
+		return
+	}
+	leader := cmd.Process.Pid
+	if directChildState(leader) == childReaped {
+		return
+	}
+	var ids []procToken
+	for _, pid := range groupMemberPIDs(leader) {
+		if pid <= 0 || pid == leader {
+			continue
+		}
+		id, ok := lookupProcIdentity(pid)
+		if !ok || id.pgid != leader {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	descendantMu.Lock()
+	if len(ids) > 0 {
+		descendantIDs[cmd.Process] = ids
+	}
+	descendantMu.Unlock()
+}
 
 func cleanupDescendants(cmd *exec.Cmd) {
 	if cmd == nil || cmd.Process == nil || cmd.Process.Pid <= 0 {
 		return
 	}
-	signalProcessGroup(cmd.Process.Pid)
+	descendantMu.Lock()
+	ids := descendantIDs[cmd.Process]
+	delete(descendantIDs, cmd.Process)
+	descendantMu.Unlock()
+	for _, id := range ids {
+		cur, ok := lookupProcIdentity(id.pid)
+		if !ok || cur.pgid != id.pgid || cur.start != id.start || cur.start2 != id.start2 {
+			continue
+		}
+		_ = syscall.Kill(id.pid, syscall.SIGKILL)
+	}
+	// The group id is usable only while this child still holds it.
+	switch directChildState(cmd.Process.Pid) {
+	case childRunning, childZombie:
+		if testOnGroupSignal != nil {
+			testOnGroupSignal(cmd.Process.Pid)
+		}
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
 }
 
 func processStillRunning(cmd *exec.Cmd) bool {
@@ -67,17 +146,19 @@ func killProcessTree(cmd *exec.Cmd) error {
 		return errNoProcess
 	}
 	// Descendant cleanup is separate from whether this call ended the child.
+	// Snapshot while the child still holds the group id, then clean up.
 	direct := killDirectChild(cmd)
+	snapshotDescendants(cmd)
 	cleanupDescendants(cmd)
 	return direct
 }
 
-// killDirectChild reports success only when this signal ends a child that is
-// still alive. kill of an unreaped zombie returns success without changing
-// the status the OS already recorded. A reaped pid is not signaled.
+// killDirectChild reports success only when the child was still running at
+// the signal. A later numeric SIGKILL of an unreaped pid can return success;
+// that success is not this kill, and a reaped pid is not signaled.
 func killDirectChild(cmd *exec.Cmd) error {
 	pid := cmd.Process.Pid
-	if childAlreadyExited(pid) {
+	if directChildState(pid) != childRunning {
 		return errProcessExited
 	}
 	if testBeforeDirectSignal != nil {
@@ -92,29 +173,10 @@ func killDirectChild(cmd *exec.Cmd) error {
 	}
 	err := syscall.Kill(pid, syscall.SIGKILL)
 	if err != nil {
-		if childAlreadyExited(pid) {
-			return errProcessExited
-		}
-		return cmd.Process.Kill()
+		return errProcessExited
+	}
+	if directChildState(pid) == childReaped {
+		return errProcessExited
 	}
 	return nil
-}
-
-// signalProcessGroup signals descendants. It is not proof that the direct
-// child was killed. A reaped pid is signaled only while that number is free,
-// so a recycled pid is never used.
-func signalProcessGroup(pid int) {
-	if pid <= 0 {
-		return
-	}
-	switch directChildState(pid) {
-	case childRunning, childZombie:
-		_ = syscall.Kill(-pid, syscall.SIGKILL)
-	case childReaped:
-		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
-			_ = syscall.Kill(-pid, syscall.SIGKILL)
-		}
-	default:
-		_ = syscall.Kill(-pid, syscall.SIGKILL)
-	}
 }

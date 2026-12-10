@@ -17,10 +17,18 @@ const (
 
 func configureProcAttr(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{
-		HideWindow: true,
-		// Start suspended so descendants cannot escape the job object.
-		CreationFlags: createNoWindow | createSuspended,
+		HideWindow:    true,
+		CreationFlags: createNoWindow,
 	}
+}
+
+// armSuspendedStart is used only for processes this package starts and then
+// assigns to a job. ConfigureCmd must not leave a caller suspended.
+func armSuspendedStart(cmd *exec.Cmd) {
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.CreationFlags |= createSuspended
 }
 
 var (
@@ -35,35 +43,75 @@ var (
 	procNtResume     = ntdll.NewProc("NtResumeProcess")
 )
 
-func afterProcessStart(cmd *exec.Cmd) {
+func afterProcessStart(cmd *exec.Cmd) error {
 	if cmd == nil || cmd.Process == nil {
-		return
+		return errNoProcess
 	}
-	defer resumeProcess(cmd)
-	r, _, _ := procCreateJob.Call(0, 0)
+	r, _, createErr := procCreateJob.Call(0, 0)
 	if r == 0 {
-		return
+		abandonUntracked(cmd)
+		if createErr != nil {
+			return createErr
+		}
+		return errors.New("oscommands: CreateJobObject failed")
 	}
 	job := syscall.Handle(r)
+	var assignErr error
 	assigned := false
-	_ = cmd.Process.WithHandle(func(handle uintptr) {
-		res, _, _ := procAssignJob.Call(uintptr(job), handle)
-		assigned = res != 0
+	withErr := cmd.Process.WithHandle(func(handle uintptr) {
+		res, _, err := procAssignJob.Call(uintptr(job), handle)
+		if res == 0 {
+			assignErr = err
+			return
+		}
+		assigned = true
 	})
-	if !assigned {
+	if withErr != nil || !assigned {
 		_ = syscall.CloseHandle(job)
-		return
+		abandonUntracked(cmd)
+		if withErr != nil {
+			return withErr
+		}
+		if assignErr != nil {
+			return assignErr
+		}
+		return errors.New("oscommands: AssignProcessToJobObject failed")
 	}
 	jobMu.Lock()
 	jobs[cmd.Process] = job
 	jobMu.Unlock()
+	if err := resumeProcess(cmd); err != nil {
+		_ = cmd.Process.Kill()
+		cleanupDescendants(cmd)
+		_, _ = cmd.Process.Wait()
+		return err
+	}
+	return nil
 }
 
-func resumeProcess(cmd *exec.Cmd) {
-	_ = cmd.Process.WithHandle(func(handle uintptr) {
-		_, _, _ = procNtResume.Call(handle)
-	})
+func abandonUntracked(cmd *exec.Cmd) {
+	if cmd == nil || cmd.Process == nil {
+		return
+	}
+	_ = cmd.Process.Kill()
+	_, _ = cmd.Process.Wait()
 }
+
+func resumeProcess(cmd *exec.Cmd) error {
+	var status uintptr
+	err := cmd.Process.WithHandle(func(handle uintptr) {
+		status, _, _ = procNtResume.Call(handle)
+	})
+	if err != nil {
+		return err
+	}
+	if int32(status) < 0 {
+		return errors.New("oscommands: NtResumeProcess failed")
+	}
+	return nil
+}
+
+func noteExitedChild(*exec.Cmd) {}
 
 func cleanupDescendants(cmd *exec.Cmd) {
 	job, ok := takeJob(cmd)

@@ -6,7 +6,11 @@ import "os/exec"
 
 func configureProcAttr(_ *exec.Cmd) {}
 
-func afterProcessStart(*exec.Cmd) {}
+func afterProcessStart(*exec.Cmd) error { return nil }
+
+func armSuspendedStart(*exec.Cmd) {}
+
+func noteExitedChild(*exec.Cmd) {}
 
 func releaseStartedProcess(*exec.Cmd) {}
 

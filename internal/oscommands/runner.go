@@ -123,6 +123,7 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 		cmd.Stdin = spec.Stdin
 	}
 	configureProcAttr(cmd)
+	armSuspendedStart(cmd)
 
 	outR, outW, err := os.Pipe()
 	if err != nil {
@@ -144,7 +145,13 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 		_ = errW.Close()
 		return -1, err
 	}
-	afterProcessStart(cmd)
+	if err := afterProcessStart(cmd); err != nil {
+		_ = outR.Close()
+		_ = outW.Close()
+		_ = errR.Close()
+		_ = errW.Close()
+		return -1, err
+	}
 	defer releaseStartedProcess(cmd)
 	_ = outW.Close()
 	_ = errW.Close()
@@ -240,6 +247,7 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 		cmd.Stdin = spec.Stdin
 	}
 	configureProcAttr(cmd)
+	armSuspendedStart(cmd)
 
 	outR, outW, err := os.Pipe()
 	if err != nil {
@@ -269,7 +277,16 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 		}
 		return nil, err
 	}
-	afterProcessStart(cmd)
+	if err := afterProcessStart(cmd); err != nil {
+		_ = outR.Close()
+		_ = outW.Close()
+		_ = errR.Close()
+		_ = errW.Close()
+		if cancel != nil {
+			cancel()
+		}
+		return nil, err
+	}
 	_ = outW.Close()
 	_ = errW.Close()
 
@@ -284,10 +301,12 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 	// A group signal that reaches only a descendant, or a later lookup of the
 	// child's old PID, does not count. Exit code 1 by itself is not a kill.
 	issuedKill := false
+	waitReturned := make(chan struct{})
 	go func() {
 		if testBeforeProcessWait != nil {
 			testBeforeProcessWait()
 		}
+		noteExitedChild(cmd)
 		err := cmd.Wait()
 		finishMu.Lock()
 		finished = true
@@ -296,21 +315,28 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 		close(exited)
 	}()
 	go func() {
-		defer close(killSettled)
 		select {
 		case <-runCtx.Done():
 			if originalProcessLive(&finishMu, &finished, cmd) && testBeforeCancellationKill != nil {
 				testBeforeCancellationKill(cmd)
 			}
-			// A kill of an already-exited child returns an error. Descendant
-			// cleanup inside killProcessTree does not change that result.
-			if err := killProcessTree(cmd); err != nil {
-				return
+			// killProcessTree cleans descendants itself. Its error means this
+			// kill did not end the direct child, so the recorded status stays.
+			if err := killProcessTree(cmd); err == nil {
+				finishMu.Lock()
+				issuedKill = true
+				finishMu.Unlock()
 			}
-			finishMu.Lock()
-			issuedKill = true
-			finishMu.Unlock()
+			close(killSettled)
 		case <-exited:
+			close(killSettled)
+			// Cancellation after the reap still owns descendant cleanup.
+			// This does not wait for the caller to reach Wait.
+			select {
+			case <-runCtx.Done():
+				cleanupDescendants(cmd)
+			case <-waitReturned:
+			}
 		}
 	}()
 	var (
@@ -328,8 +354,8 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 				err := <-waitCh
 				<-killSettled
 				if runCtx.Err() != nil {
-					// The direct child's status is already in err. Cleanup
-					// only reaches descendants and cannot rewrite it.
+					// Also clean here so a caller that does Wait cannot miss
+					// it. Cancellation does not depend on this call.
 					cleanupDescendants(cmd)
 				}
 				releaseStartedProcess(cmd)
@@ -342,6 +368,7 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 				}
 				code, waitErr = classifyStartedWait(err, wasKilled, ctxErr)
 				close(waitDone)
+				close(waitReturned)
 			})
 			<-waitDone
 			return code, waitErr
@@ -376,6 +403,10 @@ var testBeforeCancellationKill func(cmd *exec.Cmd)
 // testBeforeDirectSignal, when set by a test, runs after the direct child
 // still looks alive and before the cancellation signal. Production leaves it nil.
 var testBeforeDirectSignal func(cmd *exec.Cmd)
+
+// testOnGroupSignal, when set by a test, observes a process-group signal
+// made while the direct child still holds that group id.
+var testOnGroupSignal func(pid int)
 
 // classifyStartedWait reports the termination that actually ended the child.
 // killed is true only when the cancellation kill is the status Wait observed,

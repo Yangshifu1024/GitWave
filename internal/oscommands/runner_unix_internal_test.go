@@ -231,3 +231,67 @@ func TestStartWaitCancelKillsDescendantsAfterReap(t *testing.T) {
 	}
 	t.Fatalf("descendant %d was still running after cancel", sleepPid)
 }
+
+// TestStartWaitCancelAfterReapUnblocksReaderWithoutWait reaps the direct
+// child, then cancels without Wait. A reader blocked on the pipe the
+// descendant inherited must see EOF, and the recycled group id is not signaled.
+func TestStartWaitCancelAfterReapUnblocksReaderWithoutWait(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	var mu sync.Mutex
+	var groups []int
+	prev := testOnGroupSignal
+	testOnGroupSignal = func(pid int) {
+		mu.Lock()
+		groups = append(groups, pid)
+		mu.Unlock()
+	}
+	t.Cleanup(func() { testOnGroupSignal = prev })
+
+	started, err := NewExecRunner().Start(ctx, CmdSpec{
+		Program: "sh",
+		Args:    []string{"-c", "sleep 60 & exit 0"},
+		Timeout: -1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(-started.Pid, syscall.SIGKILL) })
+	go func() { _, _ = io.Copy(io.Discard, started.Stderr) }()
+	eof := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(io.Discard, started.Stdout)
+		close(eof)
+	}()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := syscall.Kill(started.Pid, 0); errors.Is(err, syscall.ESRCH) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err := syscall.Kill(started.Pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("direct child was not reaped: %v", err)
+	}
+	select {
+	case <-eof:
+		t.Fatal("stdout closed before cancel; the descendant did not hold the pipe")
+	case <-time.After(200 * time.Millisecond):
+	}
+	mu.Lock()
+	groups = nil
+	mu.Unlock()
+	cancel()
+	select {
+	case <-eof:
+	case <-time.After(3 * time.Second):
+		t.Fatal("stdout reader blocked after cancel without Wait")
+	}
+	mu.Lock()
+	got := append([]int(nil), groups...)
+	mu.Unlock()
+	if len(got) != 0 {
+		t.Fatalf("signaled process group %v after the direct child was reaped", got)
+	}
+}
