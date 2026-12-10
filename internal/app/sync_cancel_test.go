@@ -4,7 +4,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"runtime"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -51,6 +54,30 @@ func TestSyncCancelRegistryParentCancelVisible(t *testing.T) {
 	}
 }
 
+func TestSyncCancelRegistryCanceledParentDoesNotEvict(t *testing.T) {
+	reg := newSyncCancelRegistry()
+	live, cleanupLive := reg.Register("ws", "repo", context.Background())
+	defer cleanupLive()
+
+	parent, cancelParent := context.WithCancel(context.Background())
+	cancelParent()
+	rejected, cleanupRejected := reg.Register("ws", "repo", parent)
+	cleanupRejected()
+
+	if live.Err() != nil {
+		t.Fatal("canceled registration cancelled the live foreground operation")
+	}
+	if rejected.Err() == nil {
+		t.Fatal("expected an already-canceled context")
+	}
+	if !reg.Cancel("ws", "repo") {
+		t.Fatal("Cancel did not find the live foreground operation")
+	}
+	if live.Err() == nil {
+		t.Fatal("Cancel did not cancel the live foreground operation")
+	}
+}
+
 func TestSyncCancelRegistryCancelAll(t *testing.T) {
 	reg := newSyncCancelRegistry()
 	ctxA, cleanupA := reg.Register("ws", "a", context.Background())
@@ -76,11 +103,22 @@ func TestFetchWorkspaceReposRegistersCancelableFetch(t *testing.T) {
 		summary domain.WorkspaceFetchSummary
 		err     error
 	}
+	parent, cancelParent := context.WithCancel(context.Background())
 	done := make(chan fetchResult, 1)
+	finished := make(chan struct{})
 	go func() {
-		summary, err := appCtx.FetchWorkspaceRepos(context.Background(), ws.ID)
+		defer close(finished)
+		summary, err := appCtx.FetchWorkspaceRepos(parent, ws.ID)
 		done <- fetchResult{summary: summary, err: err}
 	}()
+	t.Cleanup(func() {
+		cancelParent()
+		select {
+		case <-finished:
+		case <-time.After(5 * time.Second):
+			t.Errorf("fetch goroutine leaked after cancel")
+		}
+	})
 
 	waitForFetch(t, runner)
 
@@ -139,12 +177,146 @@ func TestAutoRefreshStopCancelsInFlightFetch(t *testing.T) {
 	}
 }
 
+func TestAutoRefreshRestartDoesNotCancelNextRun(t *testing.T) {
+	runner := newBlockingFetchRunner()
+	appCtx := newAppWithRunner(t, runner)
+	ws, _ := seedActiveRepo(t, appCtx)
+
+	entered := make(chan struct{})
+	releaseCh := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseCh) }) }
+	var calls atomic.Int32
+	provider := func() string {
+		if calls.Add(1) == 1 {
+			close(entered)
+			<-releaseCh
+		}
+		return ws.ID
+	}
+
+	sched := NewAutoRefreshScheduler(appCtx)
+	t.Cleanup(func() {
+		release()
+		sched.Stop()
+	})
+	sched.Start(10*time.Millisecond, provider, nil)
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first workspace provider was not called")
+	}
+
+	sched.mu.Lock()
+	first := sched.current
+	sched.mu.Unlock()
+	if first == nil {
+		t.Fatal("scheduler did not install a run")
+	}
+
+	start2Done := make(chan struct{})
+	go func() {
+		sched.Start(10*time.Millisecond, provider, nil)
+		close(start2Done)
+	}()
+	waitUntil(t, func() bool { return first.ctx.Err() != nil }, "second Start to cancel the blocked run")
+	select {
+	case <-start2Done:
+		t.Fatal("second Start finished while the first provider was blocked")
+	default:
+	}
+
+	release()
+	select {
+	case <-start2Done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("second Start did not finish after the first provider returned")
+	}
+
+	waitForFetch(t, runner)
+	fetchCtx := runner.fetchContext()
+	if fetchCtx.Err() != nil {
+		t.Fatal("the finished run cancelled the next fetch")
+	}
+	deadline, ok := fetchCtx.Deadline()
+	if !ok {
+		t.Fatal("next fetch lost the per-tick timeout")
+	}
+	remaining := time.Until(deadline)
+	if remaining < 90*time.Second || remaining > 2*time.Minute+5*time.Second {
+		t.Fatalf("per-tick timeout = %s, want about 2 minutes", remaining)
+	}
+
+	stopped := time.Now()
+	sched.Stop()
+	if elapsed := time.Since(stopped); elapsed > 2*time.Second {
+		t.Fatalf("Stop waited %s for the in-flight fetch", elapsed)
+	}
+	if fetchCtx.Err() == nil {
+		t.Fatal("Stop did not cancel the second fetch")
+	}
+}
+
+func TestCancelledFetchDoesNotWaitForRepoLock(t *testing.T) {
+	runner := newBlockingFetchRunner()
+	appCtx := newAppWithRunner(t, runner)
+	ws, _ := seedActiveRepo(t, appCtx)
+
+	firstCtx, cancelFirst := context.WithCancel(context.Background())
+	t.Cleanup(cancelFirst)
+	firstDone := make(chan struct{})
+	go func() {
+		defer close(firstDone)
+		_, _ = appCtx.FetchWorkspaceRepos(firstCtx, ws.ID)
+	}()
+	waitForFetch(t, runner)
+
+	secondCtx, cancelSecond := context.WithCancel(context.Background())
+	t.Cleanup(cancelSecond)
+	secondDone := make(chan struct{})
+	go func() {
+		defer close(secondDone)
+		_, _ = appCtx.FetchWorkspaceRepos(secondCtx, ws.ID)
+	}()
+	waitUntil(t, func() bool {
+		if runner.streamCount() > 1 {
+			t.Fatalf("second fetch entered RunStream, count=%d", runner.streamCount())
+		}
+		stacks := goroutineStacks()
+		return strings.Contains(stacks, "(*RepoLocker).WithReadLock") ||
+			strings.Count(stacks, "(*RepoLocker).WithWriteLock") >= 2
+	}, "second fetch to wait on the repo lock")
+
+	cancelSecond()
+	select {
+	case <-secondDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("cancelled fetch waited on the repo lock")
+	}
+	if calls := runner.streamCount(); calls != 1 {
+		t.Fatalf("RunStream calls = %d, want 1", calls)
+	}
+	select {
+	case <-firstDone:
+		t.Fatal("holding fetch finished before its own context was cancelled")
+	default:
+	}
+
+	cancelFirst()
+	select {
+	case <-firstDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("holding fetch did not return after its context was cancelled")
+	}
+}
+
 type blockingFetchRunner struct {
-	mu       sync.Mutex
-	started  chan struct{}
-	once     sync.Once
-	fetchCtx context.Context
-	spec     oscommands.CmdSpec
+	mu          sync.Mutex
+	started     chan struct{}
+	once        sync.Once
+	fetchCtx    context.Context
+	spec        oscommands.CmdSpec
+	streamCalls int
 }
 
 func newBlockingFetchRunner() *blockingFetchRunner {
@@ -170,8 +342,11 @@ func (r *blockingFetchRunner) RunStream(ctx context.Context, spec oscommands.Cmd
 		return res.ExitCode, err
 	}
 	r.mu.Lock()
-	r.fetchCtx = ctx
-	r.spec = spec
+	r.streamCalls++
+	if r.fetchCtx == nil {
+		r.fetchCtx = ctx
+		r.spec = spec
+	}
 	r.mu.Unlock()
 	r.once.Do(func() { close(r.started) })
 	<-ctx.Done()
@@ -190,13 +365,37 @@ func (r *blockingFetchRunner) fetchSpec() oscommands.CmdSpec {
 	return r.spec
 }
 
+func (r *blockingFetchRunner) streamCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.streamCalls
+}
+
 func waitForFetch(t *testing.T, runner *blockingFetchRunner) {
 	t.Helper()
 	select {
 	case <-runner.started:
-	case <-time.After(5 * time.Second):
+	case <-time.After(2 * time.Second):
 		t.Fatal("fetch did not start")
 	}
+}
+
+func waitUntil(t *testing.T, cond func() bool, what string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func goroutineStacks() string {
+	buf := make([]byte, 1<<20)
+	n := runtime.Stack(buf, true)
+	return string(buf[:n])
 }
 
 func newAppWithRunner(t *testing.T, runner oscommands.CmdRunner) *AppContext {

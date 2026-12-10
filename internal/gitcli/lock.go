@@ -49,33 +49,81 @@ func (l *RepoLocker) lockFor(key string) *sync.RWMutex {
 	return rw
 }
 
-// WithReadLock acquires the global read semaphore (respecting ctx) and the repo's RLock.
+// WithReadLock acquires the global read semaphore and the repo's RLock.
+// A canceled caller releases the semaphore immediately. The goroutine blocked
+// in RLock only unlocks; it does not take the semaphore.
 func (l *RepoLocker) WithReadLock(ctx context.Context, key string, fn func() error) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	select {
 	case l.readSem <- struct{}{}:
-		defer func() { <-l.readSem }()
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 
 	rw := l.lockFor(key)
-	rw.RLock()
-	defer rw.RUnlock()
-	return fn()
+	acquired := make(chan struct{})
+	go func() {
+		rw.RLock()
+		close(acquired)
+	}()
+	select {
+	case <-acquired:
+		if err := ctx.Err(); err != nil {
+			rw.RUnlock()
+			<-l.readSem
+			return err
+		}
+		defer func() {
+			rw.RUnlock()
+			<-l.readSem
+		}()
+		return fn()
+	case <-ctx.Done():
+		<-l.readSem
+		go func() {
+			<-acquired
+			rw.RUnlock()
+		}()
+		return ctx.Err()
+	}
 }
 
 // WithWriteLock acquires an exclusive write lock for key.
+// Waiting for the lock observes ctx. On cancel, a follow-up goroutine unlocks
+// once Lock returns so the caller does not unlock as well.
 func (l *RepoLocker) WithWriteLock(ctx context.Context, key string, fn func() error) error {
-	if ctx != nil && ctx.Err() != nil {
-		return ctx.Err()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	rw := l.lockFor(key)
-	rw.Lock()
-	defer rw.Unlock()
-	return fn()
+	acquired := make(chan struct{})
+	go func() {
+		rw.Lock()
+		close(acquired)
+	}()
+	select {
+	case <-acquired:
+		if err := ctx.Err(); err != nil {
+			rw.Unlock()
+			return err
+		}
+		defer rw.Unlock()
+		return fn()
+	case <-ctx.Done():
+		go func() {
+			<-acquired
+			rw.Unlock()
+		}()
+		return ctx.Err()
+	}
 }
 
 // IsIndexLockError reports whether Git stderr indicates a contended .git/index.lock.

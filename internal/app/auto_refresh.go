@@ -39,14 +39,21 @@ func (a *AppContext) SaveAutoRefreshConfig(ctx context.Context, cfg AutoRefreshC
 	return a.SavePreference(ctx, autoRefreshSettingsKey, cfg)
 }
 
+// autoRefreshRun is one Start lifetime. The loop goroutine only touches this
+// value, so an older run cannot cancel or clear a newer one.
+type autoRefreshRun struct {
+	ctx        context.Context
+	cancel     context.CancelFunc
+	done       chan struct{}
+	mu         sync.Mutex
+	tickCancel context.CancelFunc
+}
+
 // AutoRefreshScheduler periodically fetches active workspace remotes in non-interactive mode.
 type AutoRefreshScheduler struct {
-	app        *AppContext
-	mu         sync.Mutex
-	stopCh     chan struct{}
-	wg         sync.WaitGroup
-	running    bool
-	tickCancel context.CancelFunc
+	app     *AppContext
+	mu      sync.Mutex
+	current *autoRefreshRun
 }
 
 // NewAutoRefreshScheduler creates a scheduler bound to app.
@@ -65,45 +72,57 @@ func (s *AutoRefreshScheduler) Start(
 	}
 	s.Stop()
 
+	ctx, cancel := context.WithCancel(context.Background())
+	run := &autoRefreshRun{
+		ctx:    ctx,
+		cancel: cancel,
+		done:   make(chan struct{}),
+	}
 	s.mu.Lock()
-	s.running = true
-	stopCh := make(chan struct{})
-	s.stopCh = stopCh
-	s.wg.Add(1)
+	s.current = run
 	s.mu.Unlock()
 
 	go func() {
-		defer s.wg.Done()
+		defer close(run.done)
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
 			select {
-			case <-stopCh:
+			case <-run.ctx.Done():
 				return
 			case <-ticker.C:
+				if run.ctx.Err() != nil {
+					return
+				}
 				wsID := ""
 				if workspaceIDProvider != nil {
 					wsID = workspaceIDProvider()
 				}
+				if run.ctx.Err() != nil {
+					return
+				}
 				if wsID == "" {
 					continue
 				}
-				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-				s.mu.Lock()
-				if !s.running {
-					s.mu.Unlock()
-					cancel()
+				tickCtx, tickCancel := context.WithTimeout(run.ctx, 2*time.Minute)
+				run.mu.Lock()
+				if run.ctx.Err() != nil {
+					run.mu.Unlock()
+					tickCancel()
 					return
 				}
-				s.tickCancel = cancel
-				s.mu.Unlock()
+				run.tickCancel = tickCancel
+				run.mu.Unlock()
 
-				summary, err := s.app.FetchWorkspaceRepos(ctx, wsID)
+				summary, err := s.app.FetchWorkspaceRepos(tickCtx, wsID)
 
-				s.mu.Lock()
-				s.tickCancel = nil
-				s.mu.Unlock()
-				cancel()
+				run.mu.Lock()
+				finishTick := run.tickCancel
+				run.tickCancel = nil
+				run.mu.Unlock()
+				if finishTick != nil {
+					finishTick()
+				}
 				if err == nil && onSummary != nil {
 					onSummary(summary)
 				}
@@ -112,20 +131,15 @@ func (s *AutoRefreshScheduler) Start(
 	}()
 }
 
-// Stop cancels an in-flight background fetch, then waits for the goroutine to exit.
+// Stop detaches the current run, cancels it, and waits only for that run to exit.
 func (s *AutoRefreshScheduler) Stop() {
 	s.mu.Lock()
-	if !s.running {
-		s.mu.Unlock()
+	run := s.current
+	s.current = nil
+	s.mu.Unlock()
+	if run == nil {
 		return
 	}
-	s.running = false
-	close(s.stopCh)
-	cancel := s.tickCancel
-	s.tickCancel = nil
-	s.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
-	s.wg.Wait()
+	run.cancel()
+	<-run.done
 }

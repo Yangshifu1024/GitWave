@@ -264,6 +264,12 @@ func (r *SyncCancelRegistry) Register(workspaceID, repoID string, parent context
 	key := syncKey(workspaceID, repoID)
 
 	r.mu.Lock()
+	// Decide under the same lock that would evict. An already-canceled parent
+	// must not publish a dead child or cancel the live registration.
+	if parent.Err() != nil {
+		r.mu.Unlock()
+		return ctx, func() { cancel() }
+	}
 	if prev, ok := r.cancels[key]; ok {
 		prev.cancel()
 	}
