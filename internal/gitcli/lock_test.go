@@ -1,10 +1,8 @@
 package gitcli
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -19,6 +17,7 @@ func TestWithWriteLockCancelWhileWaiting(t *testing.T) {
 	release := holdWrite(t, l, key)
 	defer release()
 
+	started := armBeforeRepoLock(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var called atomic.Bool
@@ -28,7 +27,7 @@ func TestWithWriteLockCancelWhileWaiting(t *testing.T) {
 			return nil
 		})
 	})
-	waitUntilBlocked(t, errCh, "(*RWMutex).Lock")
+	waitBeforeRepoLock(t, errCh, started)
 	cancel()
 
 	err := awaitLock(t, errCh, "cancelled WithWriteLock")
@@ -56,6 +55,7 @@ func TestWithReadLockCancelWhileBlockedOnRLock(t *testing.T) {
 	release := holdWrite(t, l, key)
 	defer release()
 
+	started := armBeforeRepoLock(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var called atomic.Bool
@@ -65,10 +65,7 @@ func TestWithReadLockCancelWhileBlockedOnRLock(t *testing.T) {
 			return nil
 		})
 	})
-	waitUntil(t, errCh, "reader acquired semaphore", func() bool {
-		return len(l.readSem) > 0
-	})
-	waitUntilBlocked(t, errCh, "(*RWMutex).RLock")
+	waitBeforeRepoLock(t, errCh, started)
 	if len(l.readSem) != 1 {
 		t.Fatalf("semaphore holders = %d, want 1", len(l.readSem))
 	}
@@ -89,6 +86,11 @@ func TestWithReadLockCancelWhileBlockedOnRLock(t *testing.T) {
 	// holds the mutex, so every semaphore slot can be taken again.
 	limit := cap(l.readSem)
 	letReadersGo := make(chan struct{})
+	var closeReaders sync.Once
+	releaseReaders := func() {
+		closeReaders.Do(func() { close(letReadersGo) })
+	}
+	t.Cleanup(releaseReaders)
 	var readers sync.WaitGroup
 	readers.Add(limit)
 	for range limit {
@@ -105,13 +107,13 @@ func TestWithReadLockCancelWhileBlockedOnRLock(t *testing.T) {
 	})
 
 	release()
-	close(letReadersGo)
+	releaseReaders()
 	waitGroup(t, &readers, "blocked readers")
 
 	later, laterCancel := context.WithTimeout(context.Background(), lockTestTimeout)
 	defer laterCancel()
-	if err := l.WithReadLock(later, key, func() error { return nil }); err != nil {
-		t.Fatalf("later WithReadLock: %v", err)
+	if err := l.WithWriteLock(later, key, func() error { return nil }); err != nil {
+		t.Fatalf("later WithWriteLock: %v", err)
 	}
 	if called.Load() {
 		t.Fatal("abandoned waiter ran fn after the writer unlocked")
@@ -228,6 +230,7 @@ func TestWithWriteLockNilContextWaits(t *testing.T) {
 	release := holdWrite(t, l, key)
 	defer release()
 
+	started := armBeforeRepoLock(t)
 	var called atomic.Bool
 	errCh := startLock(t, func() error {
 		return l.WithWriteLock(nil, key, func() error {
@@ -235,7 +238,7 @@ func TestWithWriteLockNilContextWaits(t *testing.T) {
 			return nil
 		})
 	})
-	waitUntilBlocked(t, errCh, "(*RWMutex).Lock")
+	waitBeforeRepoLock(t, errCh, started)
 	select {
 	case err := <-errCh:
 		t.Fatalf("nil context returned while lock held: %v", err)
@@ -288,6 +291,7 @@ func TestWithWriteLockDeadlineWhileWaiting(t *testing.T) {
 	release := holdWrite(t, l, key)
 	defer release()
 
+	started := armBeforeRepoLock(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	var called atomic.Bool
@@ -297,7 +301,7 @@ func TestWithWriteLockDeadlineWhileWaiting(t *testing.T) {
 			return nil
 		})
 	})
-	waitUntilBlocked(t, errCh, "(*RWMutex).Lock")
+	waitBeforeRepoLock(t, errCh, started)
 
 	err := awaitLock(t, errCh, "deadline WithWriteLock")
 	if !errors.Is(err, context.DeadlineExceeded) || err != context.DeadlineExceeded {
@@ -308,6 +312,60 @@ func TestWithWriteLockDeadlineWhileWaiting(t *testing.T) {
 	}
 
 	release()
+	later, laterCancel := context.WithTimeout(context.Background(), lockTestTimeout)
+	defer laterCancel()
+	if err := l.WithWriteLock(later, key, func() error { return nil }); err != nil {
+		t.Fatalf("later WithWriteLock: %v", err)
+	}
+}
+
+func TestWithWriteLockCancelAfterAcquire(t *testing.T) {
+	l := NewRepoLocker()
+	const key = "write-after-acquire"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	testAfterRepoLock = func() { cancel() }
+	t.Cleanup(func() { testAfterRepoLock = nil })
+
+	called := false
+	err := l.WithWriteLock(ctx, key, func() error {
+		called = true
+		return nil
+	})
+	if err != context.Canceled {
+		t.Fatalf("error = %v, want context.Canceled", err)
+	}
+	if called {
+		t.Fatal("fn called")
+	}
+
+	later, laterCancel := context.WithTimeout(context.Background(), lockTestTimeout)
+	defer laterCancel()
+	if err := l.WithReadLock(later, key, func() error { return nil }); err != nil {
+		t.Fatalf("later WithReadLock: %v", err)
+	}
+}
+
+func TestWithReadLockCancelAfterAcquire(t *testing.T) {
+	l := NewRepoLocker()
+	const key = "read-after-acquire"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	testAfterRepoLock = func() { cancel() }
+	t.Cleanup(func() { testAfterRepoLock = nil })
+
+	called := false
+	err := l.WithReadLock(ctx, key, func() error {
+		called = true
+		return nil
+	})
+	if err != context.Canceled {
+		t.Fatalf("error = %v, want context.Canceled", err)
+	}
+	if called {
+		t.Fatal("fn called")
+	}
+
 	later, laterCancel := context.WithTimeout(context.Background(), lockTestTimeout)
 	defer laterCancel()
 	if err := l.WithWriteLock(later, key, func() error { return nil }); err != nil {
@@ -398,17 +456,26 @@ func waitUntil(t *testing.T, errCh <-chan error, what string, ready func() bool)
 	}
 }
 
-func waitUntilBlocked(t *testing.T, errCh <-chan error, needle string) {
+func armBeforeRepoLock(t *testing.T) <-chan struct{} {
 	t.Helper()
-	waitUntil(t, errCh, "stack contains "+needle, func() bool {
-		return stackContains(needle)
-	})
+	started := make(chan struct{})
+	var once sync.Once
+	testBeforeRepoLock = func() {
+		once.Do(func() { close(started) })
+	}
+	t.Cleanup(func() { testBeforeRepoLock = nil })
+	return started
 }
 
-func stackContains(needle string) bool {
-	buf := make([]byte, 1<<20)
-	n := runtime.Stack(buf, true)
-	return bytes.Contains(buf[:n], []byte(needle))
+func waitBeforeRepoLock(t *testing.T, errCh <-chan error, started <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-started:
+	case err := <-errCh:
+		t.Fatalf("lock call returned before Lock/RLock: %v", err)
+	case <-time.After(lockTestTimeout):
+		t.Fatal("timed out waiting for Lock/RLock")
+	}
 }
 
 func waitGroup(t *testing.T, wg *sync.WaitGroup, what string) {

@@ -73,6 +73,9 @@ func (l *RepoLocker) WithReadLock(ctx context.Context, key string, fn func() err
 		return err
 	}
 	defer rw.RUnlock()
+	if testAfterRepoLock != nil {
+		testAfterRepoLock()
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -96,11 +99,23 @@ func (l *RepoLocker) WithWriteLock(ctx context.Context, key string, fn func() er
 		return err
 	}
 	defer rw.Unlock()
+	if testAfterRepoLock != nil {
+		testAfterRepoLock()
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	return fn()
 }
+
+// testBeforeRepoLock, when non-nil, runs in the lock helper immediately before
+// Lock or RLock. It must not call back into RepoLocker. Production leaves it nil.
+var testBeforeRepoLock func()
+
+// testAfterRepoLock, when non-nil, runs on the caller after waitLock returns nil
+// and the matching Unlock or RUnlock is deferred, before the ctx.Err check.
+// Production leaves it nil.
+var testAfterRepoLock func()
 
 // waitLock calls lock on a helper goroutine so the wait can be interrupted.
 // On success the caller owns the lock and must unlock it. If ctx ends first,
@@ -109,6 +124,9 @@ func (l *RepoLocker) WithWriteLock(ctx context.Context, key string, fn func() er
 func waitLock(ctx context.Context, lock, unlock func()) error {
 	acquired := make(chan struct{})
 	go func() {
+		if testBeforeRepoLock != nil {
+			testBeforeRepoLock()
+		}
 		lock()
 		close(acquired)
 	}()
