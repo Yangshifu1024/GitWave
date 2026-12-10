@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/Yangshifu1024/GitWave/internal/app"
+	"github.com/Yangshifu1024/GitWave/internal/domain"
 	"github.com/Yangshifu1024/GitWave/internal/ui/branches"
 	"github.com/Yangshifu1024/GitWave/internal/ui/i18n"
 	"github.com/Yangshifu1024/GitWave/internal/ui/kit"
@@ -70,114 +71,299 @@ func View(st *state.AppState, renderBlame func(rs *state.RepoUIState)) {
 	})
 }
 
+func hasDiscardableUnstagedFiles(files []domain.FileChange) bool {
+	for _, f := range files {
+		if !f.Staged && f.Kind != domain.FileStatusKindRenamed {
+			return true
+		}
+	}
+	return false
+}
+
+func discardableUnstagedFiles(files []domain.FileChange) []domain.FileChange {
+	var out []domain.FileChange
+	for _, f := range files {
+		if !f.Staged && f.Kind != domain.FileStatusKindRenamed {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func findFileChange(files []domain.FileChange, path string, staged bool) (domain.FileChange, bool) {
+	if path == "" {
+		return domain.FileChange{}, false
+	}
+	for _, f := range files {
+		if f.Path == path && f.Staged == staged {
+			return f, true
+		}
+	}
+	return domain.FileChange{}, false
+}
+
+func confirmDiscardFiles(st *state.AppState, rs *state.RepoUIState, files []domain.FileChange) {
+	files = discardableUnstagedFiles(files)
+	if len(files) == 0 || st.ActiveWorkspace.Peek() == nil {
+		return
+	}
+	paths := make([]string, 0, len(files))
+	hasUntracked := false
+	for _, f := range files {
+		paths = append(paths, f.Path)
+		if f.Kind == domain.FileStatusKindUntracked {
+			hasUntracked = true
+		}
+	}
+
+	var title, desc, confirmBtn string
+	if len(files) == 1 {
+		f := files[0]
+		title = st.Locale.T("changes.discard.singleTitle", i18n.P("path", f.Path))
+		if f.Kind == domain.FileStatusKindUntracked {
+			desc = st.Locale.T("changes.discard.singleUntrackedDescription", i18n.P("path", f.Path))
+			confirmBtn = st.Locale.T("changes.discard.deleteFile")
+		} else {
+			desc = st.Locale.T("changes.discard.singleTrackedDescription", i18n.P("path", f.Path))
+			confirmBtn = st.Locale.T("changes.action.discard")
+		}
+	} else {
+		count := len(files)
+		title = st.Locale.T("changes.discard.multiTitle", i18n.P("files", count))
+		if hasUntracked {
+			desc = st.Locale.T("changes.discard.multiUntrackedDescription", i18n.P("files", count))
+		} else {
+			desc = st.Locale.T("changes.discard.multiTrackedDescription", i18n.P("files", count))
+		}
+		confirmBtn = st.Locale.T("changes.discard.multiConfirm", i18n.P("files", count))
+	}
+
+	st.OpenConfirm(title, desc, confirmBtn, true, func() {
+		ws := st.ActiveWorkspace.Peek()
+		if st.Ctx == nil || ws == nil {
+			return
+		}
+		runRepoMutation(st, rs.RepoID, "discard", func(ctx context.Context) error {
+			return st.Ctx.DiscardChanges(ctx, ws.ID, rs.RepoID, paths)
+		})
+	})
+}
+
 func renderChangesToolbar(st *state.AppState, rs *state.RepoUIState) {
+	toolbarDivider := func() {
+		ui.Box().Style(
+			s.Width(1),
+			s.Height(16),
+			s.Background(s.Palette.Border),
+			s.Margin(0, 2),
+			s.NoShrink(true),
+		)
+	}
+	dangerStyle := func(disabled func() bool) s.Attr {
+		return s.When(func() bool { return !disabled() }, s.Of(
+			s.TextColor(s.Palette.Danger),
+			s.BorderColor(s.Palette.Danger.Alpha(0.45)),
+		))
+	}
+
 	ui.Row().Style(
-		s.Height(46),
+		s.MinHeight(46),
 		s.Width(s.Fill),
-		s.Padding(0, 12),
+		s.Padding(6, 12),
 		s.Gap(8),
 		s.Align(s.Center),
+		s.Justify(s.SpaceBetween),
+		s.Wrap(true),
 		kit.BorderBottom,
 	).Children(func() {
-		ui.Text(st.Locale.TR("app.workbench.changes")).Style(s.FontSize(14), s.FontWeight(s.Semibold))
-		ui.Badge(func() string { return fmt.Sprintf("%d", rs.ChangeCount()) })
-
-		ui.Spacer()
-
-		// Stage All & Unstage All
-		ui.Button(st.Locale.TR("changes.action.stageAll")).Disabled(func() bool {
-			for _, f := range rs.WorkingCopy.Get().Files {
-				if !f.Staged {
-					return false
-				}
-			}
-			return true
-		}).OnClick(func() {
-			ws := st.ActiveWorkspace.Peek()
-			if st.Ctx == nil || ws == nil {
-				return
-			}
-			runRepoMutation(st, rs.RepoID, "stage-all", func(ctx context.Context) error {
-				return st.Ctx.StageAll(ctx, ws.ID, rs.RepoID)
-			})
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			ui.Text(st.Locale.TR("app.workbench.changes")).Style(s.FontSize(14), s.FontWeight(s.Semibold))
+			ui.Badge(func() string { return fmt.Sprintf("%d", rs.ChangeCount()) })
 		})
 
-		ui.Button(st.Locale.TR("changes.action.unstageAll")).Disabled(func() bool {
-			for _, f := range rs.WorkingCopy.Get().Files {
-				if f.Staged {
-					return false
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			// Group 1: Bulk working copy actions
+			ui.Button(st.Locale.TR("changes.action.stageAll")).Disabled(func() bool {
+				ws := st.ActiveWorkspace.Get()
+				files := rs.WorkingCopy.Get().Files
+				if ws == nil {
+					return true
 				}
-			}
-			return true
-		}).OnClick(func() {
-			ws := st.ActiveWorkspace.Peek()
-			if st.Ctx == nil || ws == nil {
-				return
-			}
-			var paths []string
-			for _, f := range rs.WorkingCopy.Peek().Files {
-				if f.Staged {
-					paths = append(paths, f.Path)
+				for _, f := range files {
+					if !f.Staged {
+						return false
+					}
 				}
-			}
-			runRepoMutation(st, rs.RepoID, "unstage-all", func(ctx context.Context) error {
-				return st.Ctx.UnstageFiles(ctx, ws.ID, rs.RepoID, paths)
+				return true
+			}).OnClick(func() {
+				ws := st.ActiveWorkspace.Peek()
+				if st.Ctx == nil || ws == nil {
+					return
+				}
+				runRepoMutation(st, rs.RepoID, "stage-all", func(ctx context.Context) error {
+					return st.Ctx.StageAll(ctx, ws.ID, rs.RepoID)
+				})
 			})
-		})
 
-		ui.Dynamic(func() {
-			ui.MenuButton(st.Locale.R("app.workbench.more"), func(m *ui.Menu) {
+			ui.Button(st.Locale.TR("changes.action.unstageAll")).Disabled(func() bool {
+				ws := st.ActiveWorkspace.Get()
+				files := rs.WorkingCopy.Get().Files
+				if ws == nil {
+					return true
+				}
+				for _, f := range files {
+					if f.Staged {
+						return false
+					}
+				}
+				return true
+			}).OnClick(func() {
+				ws := st.ActiveWorkspace.Peek()
+				if st.Ctx == nil || ws == nil {
+					return
+				}
+				var paths []string
+				for _, f := range rs.WorkingCopy.Peek().Files {
+					if f.Staged {
+						paths = append(paths, f.Path)
+					}
+				}
+				runRepoMutation(st, rs.RepoID, "unstage-all", func(ctx context.Context) error {
+					return st.Ctx.UnstageFiles(ctx, ws.ID, rs.RepoID, paths)
+				})
+			})
+
+			discardAllDisabled := func() bool {
+				ws := st.ActiveWorkspace.Get()
+				files := rs.WorkingCopy.Get().Files
+				return ws == nil || !hasDiscardableUnstagedFiles(files)
+			}
+			ui.Button(st.Locale.TR("changes.action.discardAll")).
+				Style(dangerStyle(discardAllDisabled)).
+				Disabled(discardAllDisabled).
+				OnClick(func() {
+					confirmDiscardFiles(st, rs, discardableUnstagedFiles(rs.WorkingCopy.Peek().Files))
+				})
+
+			toolbarDivider()
+
+			// Group 2: Selected file actions
+			ui.Button(st.Locale.TR("changes.action.stage")).Disabled(func() bool {
+				ws := st.ActiveWorkspace.Get()
+				files := rs.WorkingCopy.Get().Files
+				selPath := rs.SelectedFile.Get()
+				selStaged := rs.SelectedFileStaged.Get()
+				if ws == nil || selStaged {
+					return true
+				}
+				_, ok := findFileChange(files, selPath, false)
+				return !ok
+			}).OnClick(func() {
 				ws := st.ActiveWorkspace.Peek()
 				selPath := rs.SelectedFile.Peek()
 				selStaged := rs.SelectedFileStaged.Peek()
-				op := rs.RepoOpState.Peek()
+				if st.Ctx == nil || ws == nil || selPath == "" || selStaged {
+					return
+				}
+				runRepoMutation(st, rs.RepoID, "stage-one", func(ctx context.Context) error {
+					return st.Ctx.StageFiles(ctx, ws.ID, rs.RepoID, []string{selPath})
+				})
+			})
 
-				m.Item(st.Locale.T("changes.action.stage")).Disabled(selPath == "" || selStaged || ws == nil).OnClick(func() {
-					runRepoMutation(st, rs.RepoID, "stage-one", func(ctx context.Context) error {
-						return st.Ctx.StageFiles(ctx, ws.ID, rs.RepoID, []string{selPath})
-					})
+			ui.Button(st.Locale.TR("changes.action.unstage")).Disabled(func() bool {
+				ws := st.ActiveWorkspace.Get()
+				files := rs.WorkingCopy.Get().Files
+				selPath := rs.SelectedFile.Get()
+				selStaged := rs.SelectedFileStaged.Get()
+				if ws == nil || !selStaged {
+					return true
+				}
+				_, ok := findFileChange(files, selPath, true)
+				return !ok
+			}).OnClick(func() {
+				ws := st.ActiveWorkspace.Peek()
+				selPath := rs.SelectedFile.Peek()
+				selStaged := rs.SelectedFileStaged.Peek()
+				if st.Ctx == nil || ws == nil || selPath == "" || !selStaged {
+					return
+				}
+				runRepoMutation(st, rs.RepoID, "unstage-one", func(ctx context.Context) error {
+					return st.Ctx.UnstageFiles(ctx, ws.ID, rs.RepoID, []string{selPath})
 				})
-				m.Item(st.Locale.T("changes.action.unstage")).Disabled(selPath == "" || !selStaged || ws == nil).OnClick(func() {
-					runRepoMutation(st, rs.RepoID, "unstage-one", func(ctx context.Context) error {
-						return st.Ctx.UnstageFiles(ctx, ws.ID, rs.RepoID, []string{selPath})
-					})
+			})
+
+			discardOneDisabled := func() bool {
+				ws := st.ActiveWorkspace.Get()
+				files := rs.WorkingCopy.Get().Files
+				selPath := rs.SelectedFile.Get()
+				selStaged := rs.SelectedFileStaged.Get()
+				if ws == nil || selStaged {
+					return true
+				}
+				f, ok := findFileChange(files, selPath, false)
+				return !ok || f.Kind == domain.FileStatusKindRenamed
+			}
+			ui.Button(st.Locale.TR("changes.discard.menu")).
+				Style(dangerStyle(discardOneDisabled)).
+				Disabled(discardOneDisabled).
+				OnClick(func() {
+					if st.ActiveWorkspace.Peek() == nil || rs.SelectedFileStaged.Peek() {
+						return
+					}
+					f, ok := findFileChange(rs.WorkingCopy.Peek().Files, rs.SelectedFile.Peek(), false)
+					if !ok || f.Kind == domain.FileStatusKindRenamed {
+						return
+					}
+					confirmDiscardFiles(st, rs, []domain.FileChange{f})
 				})
-				m.Item(st.Locale.T("changes.discard.menu")).Danger().Disabled(selPath == "" || selStaged || ws == nil).OnClick(func() {
-					st.OpenConfirm(
-						st.Locale.T("changes.discard.singleTitle", i18n.P("path", selPath)),
-						st.Locale.T("changes.discard.singleTrackedDescription", i18n.P("path", selPath)),
-						st.Locale.T("changes.action.discard"),
-						true,
-						func() {
-							runRepoMutation(st, rs.RepoID, "discard-one", func(ctx context.Context) error {
-								return st.Ctx.DiscardChanges(ctx, ws.ID, rs.RepoID, []string{selPath})
-							})
-						},
-					)
-				})
-				m.Separator()
-				m.Item(st.Locale.T("changes.editGitignore") + "…").OnClick(func() {
+
+			toolbarDivider()
+
+			// Group 3: Repository & in-progress Git flow actions
+			ui.Button(func() string { return st.Locale.R("changes.editGitignore") + "…" }).
+				Disabled(func() bool { return st.ActiveWorkspace.Get() == nil }).
+				OnClick(func() {
 					st.OpenDialog(state.DialogIgnoreRules)
 				})
-				if op == app.RepoStateMerging {
-					m.Separator()
-					m.Item(st.Locale.T("conflicts.abortMerge") + "…").Danger().OnClick(func() {
+
+			ui.Show(func() bool { return rs.RepoOpState.Get() == app.RepoStateMerging }, func() {
+				toolbarDivider()
+				abortDisabled := func() bool { return st.ActiveWorkspace.Get() == nil }
+				ui.Button(func() string { return st.Locale.R("conflicts.abortMerge") + "…" }).
+					Style(dangerStyle(abortDisabled)).
+					Disabled(abortDisabled).
+					OnClick(func() {
+						ws := st.ActiveWorkspace.Peek()
+						if ws == nil {
+							return
+						}
 						st.OpenConfirm(
 							st.Locale.T("conflicts.abortMerge"),
 							st.Locale.T("conflicts.abortMergeConfirm"),
 							st.Locale.T("conflicts.abortMerge"),
 							true,
 							func() {
+								curWS := st.ActiveWorkspace.Peek()
+								if st.Ctx == nil || curWS == nil {
+									return
+								}
 								runRepoMutation(st, rs.RepoID, "abort-merge", func(ctx context.Context) error {
-									return st.Ctx.AbortMerge(ctx, ws.ID, rs.RepoID)
+									return st.Ctx.AbortMerge(ctx, curWS.ID, rs.RepoID)
 								})
 							},
 						)
 					})
-				}
-				if op == app.RepoStateRebasing {
-					m.Separator()
-					m.Item(st.Locale.T("branches.irebase.continue")).OnClick(func() {
+			})
+
+			ui.Show(func() bool { return rs.RepoOpState.Get() == app.RepoStateRebasing }, func() {
+				toolbarDivider()
+				ui.Button(st.Locale.TR("branches.irebase.continue")).
+					Disabled(func() bool { return st.ActiveWorkspace.Get() == nil }).
+					OnClick(func() {
+						ws := st.ActiveWorkspace.Peek()
+						if st.Ctx == nil || ws == nil {
+							return
+						}
 						state.RunTask(st, "rebase-cont", func(ctx context.Context) (bool, error) {
 							return st.Ctx.RebaseContinue(ctx, ws.ID, rs.RepoID)
 						}, func(_ bool, err error) {
@@ -187,7 +373,6 @@ func renderChangesToolbar(st *state.AppState, rs *state.RepoUIState) {
 							st.RefreshActiveRepo()
 						})
 					})
-				}
 			})
 		})
 	})

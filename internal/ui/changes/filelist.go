@@ -228,18 +228,8 @@ func renderFileRow(st *state.AppState, rs *state.RepoUIState, selectedKey *ui.Si
 					return st.Ctx.StageFiles(ctx, ws.ID, rs.RepoID, []string{f.Path})
 				})
 			})
-			m.Item(st.Locale.T("changes.discard.menu")).Danger().OnClick(func() {
-				st.OpenConfirm(
-					st.Locale.T("changes.discard.singleTitle", i18n.P("path", f.Path)),
-					st.Locale.T("changes.discard.singleTrackedDescription", i18n.P("path", f.Path)),
-					st.Locale.T("changes.action.discard"),
-					true,
-					func() {
-						runRepoMutation(st, rs.RepoID, "discard", func(ctx context.Context) error {
-							return st.Ctx.DiscardChanges(ctx, ws.ID, rs.RepoID, []string{f.Path})
-						})
-					},
-				)
+			m.Item(st.Locale.T("changes.discard.menu")).Danger().Disabled(f.Kind == domain.FileStatusKindRenamed).OnClick(func() {
+				confirmDiscardFiles(st, rs, []domain.FileChange{f})
 			})
 		}
 		m.Separator()
