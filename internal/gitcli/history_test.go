@@ -3,9 +3,11 @@ package gitcli_test
 import (
 	"context"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -304,6 +306,231 @@ func TestCommitLogPageLanesContinueFromParents(t *testing.T) {
 	if paged[1] != "side" || lanes[1] != 1 {
 		t.Fatalf("side did not continue on lane 1: %v lanes %v", paged, lanes)
 	}
+}
+
+func TestCommitLogPageFilteredSecondPageDoesNotReplay(t *testing.T) {
+	dir := initDatedRepo(t)
+	writeCommitAt(t, dir, "old.txt", "old\n", "visible-old", "2020-01-01T00:00:00")
+	writeCommitAt(t, dir, "mid.txt", "mid\n", "visible", "2020-01-02T00:00:00")
+	gitAt(t, dir, "", "checkout", "-b", "hidden")
+	writeCommitAt(t, dir, "hid.txt", "hid\n", "hidden", "2020-01-03T00:00:00")
+
+	client, err := gitcli.NewClient(gitcli.ClientOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	ctx := context.Background()
+
+	seen := map[string]struct{}{}
+	cursor := ""
+	var subjects []string
+	for pageN := 0; pageN < 4; pageN++ {
+		page, err := client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 1, Cursor: cursor, Query: "visible"})
+		if err != nil {
+			t.Fatalf("page %d: %v", pageN, err)
+		}
+		if len(page.Commits) == 0 {
+			t.Fatalf("page %d was empty", pageN)
+		}
+		for _, commit := range page.Commits {
+			if _, ok := seen[commit.SHA]; ok {
+				t.Fatalf("page %d replayed %q", pageN, commit.MessageSummary)
+			}
+			seen[commit.SHA] = struct{}{}
+			subjects = append(subjects, commit.MessageSummary)
+			if commit.MessageSummary == "hidden" {
+				t.Fatalf("filter returned hidden commit on page %d", pageN)
+			}
+		}
+		if !page.HasMore {
+			break
+		}
+		if page.NextCursor == nil || *page.NextCursor == cursor {
+			t.Fatal("filtered page stayed HasMore by reseeding the same cursor")
+		}
+		cursor = *page.NextCursor
+		if pageN == 3 {
+			t.Fatal("filtered history did not finish")
+		}
+	}
+	if strings.Join(subjects, ",") != "visible,visible-old" {
+		t.Fatalf("filtered pages = %v", subjects)
+	}
+}
+
+func TestCommitLogPageLookaheadBeforeNewerBranch(t *testing.T) {
+	dir := initDatedRepo(t)
+	writeCommitAt(t, dir, "f.txt", "base\n", "base", "2020-01-01T00:00:00")
+	gitAt(t, dir, "", "checkout", "-b", "side")
+	writeCommitAt(t, dir, "s.txt", "side\n", "side", "2020-01-02T00:00:00")
+	gitAt(t, dir, "", "checkout", "main")
+	writeCommitAt(t, dir, "m.txt", "main\n", "mainline", "2020-01-04T00:00:00")
+	gitAt(t, dir, "2020-01-05T00:00:00", "merge", "--no-ff", "side", "-m", "merge")
+
+	client, err := gitcli.NewClient(gitcli.ClientOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	ctx := context.Background()
+
+	page1, err := client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page1.Commits) != 1 || page1.Commits[0].MessageSummary != "merge" || page1.NextCursor == nil {
+		t.Fatalf("page1 = %+v", page1.Commits)
+	}
+	page2, err := client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 1, Cursor: *page1.NextCursor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page2.Commits) != 1 || page2.Commits[0].MessageSummary != "side" {
+		t.Fatalf("lookahead = %s, want side ahead of newer mainline", commitSubjects(page2.Commits))
+	}
+	if page2.NextCursor == nil {
+		t.Fatal("missing cursor after lookahead")
+	}
+	page3, err := client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 1, Cursor: *page2.NextCursor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page3.Commits) != 1 || page3.Commits[0].MessageSummary != "mainline" {
+		t.Fatalf("branch after lookahead = %s, want mainline", commitSubjects(page3.Commits))
+	}
+}
+
+func TestHistoryReftableBranchAdvanceInvalidates(t *testing.T) {
+	dir := t.TempDir()
+	cmd := exec.Command("git", "init", "-b", "main", "--ref-format=reftable", dir)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Skipf("git init --ref-format=reftable: %v\n%s", err, out)
+	}
+	gitAt(t, dir, "", "config", "user.name", "Test User")
+	gitAt(t, dir, "", "config", "user.email", "test@example.com")
+	writeCommitAt(t, dir, "a.txt", "a\n", "one", "2020-01-01T00:00:00")
+	writeCommitAt(t, dir, "b.txt", "b\n", "two", "2020-01-02T00:00:00")
+
+	client, err := gitcli.NewClient(gitcli.ClientOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	ctx := context.Background()
+	page, err := client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 1})
+	if err != nil || page.NextCursor == nil || page.SnapshotSize != 2 {
+		t.Fatalf("page = %+v err=%v", page, err)
+	}
+	writeCommitAt(t, dir, "c.txt", "c\n", "three", "2020-01-03T00:00:00")
+	_, err = client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 1, Cursor: *page.NextCursor})
+	assertErrCode(t, err, errcodes.GitHistoryCursorExpired)
+	again, err := client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.SnapshotSize != 3 {
+		t.Fatalf("count after reftable update = %d, want 3", again.SnapshotSize)
+	}
+}
+
+func TestHistoryDetachedWorktreeRemainsAndInvalidates(t *testing.T) {
+	dir := initDatedRepo(t)
+	writeCommitAt(t, dir, "a.txt", "a\n", "root", "2020-01-01T00:00:00")
+	writeCommitAt(t, dir, "b.txt", "b\n", "middle", "2020-01-02T00:00:00")
+	writeCommitAt(t, dir, "c.txt", "c\n", "tip", "2020-01-03T00:00:00")
+	root := strings.TrimSpace(gitOutput(t, dir, "rev-parse", "HEAD~2"))
+	middle := strings.TrimSpace(gitOutput(t, dir, "rev-parse", "HEAD~1"))
+	gitAt(t, dir, "", "checkout", "--detach", middle)
+	wt := filepath.Join(t.TempDir(), "wt")
+	gitAt(t, dir, "", "worktree", "add", "--detach", wt, root)
+
+	client, err := gitcli.NewClient(gitcli.ClientOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	ctx := context.Background()
+	saw := map[string]bool{}
+	cursor := ""
+	var saved string
+	for pageN := 0; pageN < 5; pageN++ {
+		page, err := client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 1, Cursor: cursor})
+		if err != nil {
+			t.Fatalf("page %d: %v", pageN, err)
+		}
+		if len(page.Commits) != 1 {
+			t.Fatalf("page %d = %d commits", pageN, len(page.Commits))
+		}
+		saw[page.Commits[0].SHA] = true
+		if page.NextCursor != nil {
+			if saved == "" {
+				saved = *page.NextCursor
+			}
+			cursor = *page.NextCursor
+		}
+		if !page.HasMore {
+			break
+		}
+	}
+	if !saw[root] || !saw[middle] {
+		t.Fatalf("detached tips missing: root=%v middle=%v", saw[root], saw[middle])
+	}
+	if saved == "" {
+		t.Fatal("expected a cursor")
+	}
+	gitAt(t, wt, "", "commit", "--allow-empty", "-m", "move-other")
+	_, err = client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 1, Cursor: saved})
+	assertErrCode(t, err, errcodes.GitHistoryCursorExpired)
+
+	fresh, err := client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 1})
+	if err != nil || fresh.NextCursor == nil {
+		t.Fatalf("fresh page: %+v err=%v", fresh, err)
+	}
+	gitAt(t, dir, "", "commit", "--allow-empty", "-m", "move-this")
+	_, err = client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 1, Cursor: *fresh.NextCursor})
+	assertErrCode(t, err, errcodes.GitHistoryCursorExpired)
+}
+
+func TestHistoryCursorHugeStartCountDoesNotPanic(t *testing.T) {
+	dir := initDatedRepo(t)
+	writeCommitAt(t, dir, "a.txt", "a\n", "one", "")
+	writeCommitAt(t, dir, "b.txt", "b\n", "two", "")
+	client, err := gitcli.NewClient(gitcli.ClientOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	ctx := context.Background()
+	page, err := client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 1})
+	if err != nil || page.NextCursor == nil {
+		t.Fatalf("page: %+v err=%v", page, err)
+	}
+	parts := strings.Split(*page.NextCursor, "|")
+	if len(parts) < 4 {
+		t.Fatalf("cursor %q", *page.NextCursor)
+	}
+	parts[3] = strconv.FormatInt(int64(math.MaxInt), 10)
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			t.Fatalf("cursor parse panicked: %v", recovered)
+		}
+	}()
+	_, err = client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 1, Cursor: strings.Join(parts, "|")})
+	assertErrCode(t, err, errcodes.GitHistoryCursorExpired)
+}
+
+func gitOutput(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = gitEnv("")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return string(out)
 }
 
 func commitSubjects(commits []domain.CommitSummary) []string {
