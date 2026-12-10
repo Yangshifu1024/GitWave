@@ -54,15 +54,31 @@ func acceptHistorySHA(sha string) bool {
 
 type historySnap struct {
 	fp       string
+	signal   string
 	total    uint32
 	roots    []string
 	detached []string
+	refDirs  []string
 }
 
 func (s historySnap) clone() historySnap {
 	s.roots = append([]string(nil), s.roots...)
 	s.detached = append([]string(nil), s.detached...)
+	s.refDirs = append([]string(nil), s.refDirs...)
 	return s
+}
+
+// matchesLiveSignal reports whether the refs this snapshot was allowed to
+// read are still the ones on disk. It does not consult a newer cache entry.
+func (s historySnap) matchesLiveSignal(repoPath string) (bool, error) {
+	if s.signal == "" {
+		return false, nil
+	}
+	live, err := historyChangeSignal(repoPath, s.refDirs)
+	if err != nil {
+		return false, err
+	}
+	return live == s.signal, nil
 }
 
 type historySnapEntry struct {
@@ -94,17 +110,29 @@ var (
 	// historyBeforeGitStart runs in the walk goroutine before Git is executed,
 	// so a test can move a ref and delay the process.
 	historyBeforeGitStart func()
+	// historyBeforeWalkCheck runs after a snapshot is chosen and before that
+	// snapshot's own signal is validated, so a test can publish a newer one.
+	historyBeforeWalkCheck func()
 	// historyAroundWalk runs after Git has begun reading the pinned snapshot
 	// and before that walk is cached.
 	historyAroundWalk func()
 	// historyOnReadWait runs when a page is about to block on stdout.
 	historyOnReadWait func()
-	// historyBlockAfter, when set, makes the next walk's writer wait after
-	// that many commits until release is closed or the walk is stopped.
-	historyBlockAfter int
-	historyCopyMu     sync.Mutex
-	historyCopy       historyCopyStats
+	// historyOnLockWait runs when a page is about to wait for the walk gate.
+	historyOnLockWait func()
+	// historyConfigureStdout lets a test set a writer gate before Git runs.
+	// Production leaves it nil and does not read or reset historyTestGate.
+	historyConfigureStdout func(*retainBuf)
+	// historyNoteWalkArgs records the git log arguments a test wants to see.
+	historyNoteWalkArgs func([]string)
+	// historyTestGate is a test fixture. The production walk must not touch it.
+	historyTestGate int
+	historyCopyMu   sync.Mutex
+	historyCopy     historyCopyStats
 )
+
+// historyReadAhead is the most unread commit records a live walk retains.
+const historyReadAhead = 4
 
 // historyLogWalkKey is the identity of one saved walk. Query, author, and path
 // stay separate fields so a newline inside one of them cannot alias another.
@@ -279,6 +307,64 @@ type historyLogWalk struct {
 	cancel    context.CancelFunc
 	startOnce sync.Once
 	stopOnce  sync.Once
+	gate      walkGate
+}
+
+// walkGate is a mutex whose wait observes the caller's context.
+type walkGate struct {
+	mu   sync.Mutex
+	held bool
+	q    []chan struct{}
+}
+
+func (g *walkGate) lock(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	g.mu.Lock()
+	if !g.held {
+		g.held = true
+		g.mu.Unlock()
+		return nil
+	}
+	ch := make(chan struct{})
+	g.q = append(g.q, ch)
+	g.mu.Unlock()
+	if historyOnLockWait != nil {
+		historyOnLockWait()
+	}
+	select {
+	case <-ch:
+		return nil
+	case <-ctx.Done():
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		for i, queued := range g.q {
+			if queued == ch {
+				g.q = append(g.q[:i], g.q[i+1:]...)
+				return ctx.Err()
+			}
+		}
+		// The gate was granted as this caller canceled. Release it.
+		g.unlockLocked()
+		return ctx.Err()
+	}
+}
+
+func (g *walkGate) unlock() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.unlockLocked()
+}
+
+func (g *walkGate) unlockLocked() {
+	if len(g.q) == 0 {
+		g.held = false
+		return
+	}
+	ch := g.q[0]
+	g.q = g.q[1:]
+	close(ch)
 }
 
 // retainBuf keeps every byte Git writes until a page reads it. Writes do not
@@ -288,6 +374,7 @@ type retainBuf struct {
 	data       []byte
 	off        int
 	records    int
+	pending    int
 	blockAfter int
 	release    chan struct{}
 	closed     bool
@@ -336,13 +423,18 @@ func (w *historyLogWalk) usable() bool {
 // already buffered is expired, so a forged cursor cannot drain the walk.
 // Canceling ctx returns without closing the walk.
 func (w *historyLogWalk) page(ctx context.Context, pos, limit int) ([]domain.CommitSummary, bool, error) {
+	if err := w.gate.lock(ctx); err != nil {
+		return nil, false, err
+	}
+	defer w.gate.unlock()
 	w.mu.Lock()
-	defer w.mu.Unlock()
+	readErr := w.readErr
+	w.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
 	}
-	if w.readErr != nil {
-		return nil, false, w.readErr
+	if readErr != nil {
+		return nil, false, readErr
 	}
 	if pos < 0 || pos > len(w.commits) {
 		return nil, false, errWalkExpired
@@ -381,26 +473,43 @@ func (w *historyLogWalk) readOneLocked(ctx context.Context) error {
 	if err == nil {
 		return nil
 	}
+	w.mu.Lock()
 	w.done = true
 	if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrClosedPipe) {
 		w.readErr = err
+		w.mu.Unlock()
 		return err
 	}
+	w.mu.Unlock()
 	ex := <-w.exitCh
-	w.readErr = classifyWalkExit(ex)
-	return w.readErr
+	classified := classifyWalkExit(ex)
+	w.mu.Lock()
+	w.readErr = classified
+	w.mu.Unlock()
+	return classified
 }
 
-func newRetainBuf(blockAfter int, onFirst func()) *retainBuf {
-	buf := &retainBuf{
-		wake:       make(chan struct{}),
-		blockAfter: blockAfter,
-		onFirst:    onFirst,
+func newRetainBuf(onFirst func()) *retainBuf {
+	return &retainBuf{
+		wake:    make(chan struct{}),
+		onFirst: onFirst,
 	}
-	if blockAfter > 0 {
-		buf.release = make(chan struct{})
+}
+
+func (b *retainBuf) pendingRecords() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.pending
+}
+
+func (b *retainBuf) shouldWaitLocked() bool {
+	if b.closed {
+		return false
 	}
-	return buf
+	if b.blockAfter > 0 && b.records >= b.blockAfter {
+		return true
+	}
+	return b.pending >= historyReadAhead
 }
 
 func (b *retainBuf) notifyLocked() {
@@ -412,15 +521,20 @@ func (b *retainBuf) Write(p []byte) (int, error) {
 	total := 0
 	for len(p) > 0 {
 		b.mu.Lock()
-		for b.blockAfter > 0 && b.records >= b.blockAfter && !b.closed {
+		for b.shouldWaitLocked() {
 			wake := b.wake
 			release := b.release
+			blockingGate := b.blockAfter > 0 && b.records >= b.blockAfter
 			b.mu.Unlock()
 			released := false
-			select {
-			case <-wake:
-			case <-release:
-				released = true
+			if blockingGate && release != nil {
+				select {
+				case <-wake:
+				case <-release:
+					released = true
+				}
+			} else {
+				<-wake
 			}
 			b.mu.Lock()
 			if released {
@@ -435,10 +549,8 @@ func (b *retainBuf) Write(p []byte) (int, error) {
 			return 0, io.ErrClosedPipe
 		}
 		n := len(p)
-		if b.blockAfter > 0 && b.records < b.blockAfter {
-			if i := bytes.IndexByte(p, 0x1e); i >= 0 {
-				n = i + 1
-			}
+		if i := bytes.IndexByte(p, 0x1e); i >= 0 {
+			n = i + 1
 		}
 		b.data = append(b.data, p[:n]...)
 		var fire func()
@@ -446,7 +558,9 @@ func (b *retainBuf) Write(p []byte) (int, error) {
 			b.sawByte = true
 			fire = b.onFirst
 		}
-		b.records += bytes.Count(p[:n], []byte{0x1e})
+		added := bytes.Count(p[:n], []byte{0x1e})
+		b.records += added
+		b.pending += added
 		b.notifyLocked()
 		b.mu.Unlock()
 		if fire != nil {
@@ -475,10 +589,14 @@ func (b *retainBuf) readRecord(ctx context.Context) ([]byte, error) {
 			end := b.off + i + 1
 			rec := append([]byte(nil), b.data[b.off:end]...)
 			b.off = end
+			if b.pending > 0 {
+				b.pending--
+			}
 			if b.off > 1<<16 {
 				b.data = append([]byte(nil), b.data[b.off:]...)
 				b.off = 0
 			}
+			b.notifyLocked()
 			b.mu.Unlock()
 			return rec, nil
 		}
@@ -565,31 +683,41 @@ func (c *GitClient) prepareHistoryWalk(ctx context.Context, repoPath, repoKey st
 	}
 	historyOrdMu.Unlock()
 
-	before, err := historySignalFor(repoPath)
+	if historyBeforeWalkCheck != nil {
+		historyBeforeWalkCheck()
+	}
+	match, err := snap.matchesLiveSignal(repoPath)
 	if err != nil {
 		return nil, err
 	}
-	cachedSignal, ok := cachedHistorySignal(repoKey)
-	if !ok || before != cachedSignal {
+	if !match {
 		return nil, errWalkStale
 	}
-	walk, err := c.startHistoryWalk(repoPath, key, snap, opts)
-	if err != nil {
-		return nil, err
-	}
-	select {
-	case <-walk.started:
-	case <-ctx.Done():
-		walk.stop()
-		return nil, ctx.Err()
-	}
-	if historyAroundWalk != nil {
-		historyAroundWalk()
-	}
-	after, err := historySignalFor(repoPath)
-	if err != nil || after != before {
-		walk.stop()
-		return nil, errWalkStale
+	var walk *historyLogWalk
+	if len(filterHistorySHAs(snap.roots)) == 0 {
+		walk = newEmptyHistoryWalk(key)
+	} else {
+		walk, err = c.startHistoryWalk(repoPath, key, snap, opts)
+		if err != nil {
+			return nil, err
+		}
+		select {
+		case <-walk.started:
+		case <-ctx.Done():
+			walk.stop()
+			return nil, ctx.Err()
+		}
+		if historyAroundWalk != nil {
+			historyAroundWalk()
+		}
+		match, err = snap.matchesLiveSignal(repoPath)
+		if err != nil || !match {
+			walk.stop()
+			if err != nil {
+				return nil, err
+			}
+			return nil, errWalkStale
+		}
 	}
 
 	historyOrdMu.Lock()
@@ -615,13 +743,12 @@ func (c *GitClient) prepareHistoryWalk(ctx context.Context, repoPath, repoKey st
 func (c *GitClient) startHistoryWalk(repoPath string, key historyLogWalkKey, snap historySnap, opts HistoryPageOptions) (*historyLogWalk, error) {
 	// The snapshot's tips are the only revisions this walk may read. A delayed
 	// start cannot pick up a tip that appeared after the snapshot.
-	args := []string{"log", "--topo-order"}
 	revs := filterHistorySHAs(snap.roots)
 	if len(revs) == 0 {
-		args = append(args, "--all")
-	} else {
-		args = append(args, revs...)
+		return nil, errWalkStale
 	}
+	args := []string{"log", "--topo-order"}
+	args = append(args, revs...)
 	args = append(args, "--format="+logFormat)
 	if opts.Query != "" {
 		args = append(args, "--grep="+opts.Query, "--regexp-ignore-case")
@@ -632,14 +759,14 @@ func (c *GitClient) startHistoryWalk(repoPath string, key historyLogWalkKey, sna
 	if opts.Path != "" {
 		args = append(args, "--", literalPathspec(opts.Path))
 	}
+	if historyNoteWalkArgs != nil {
+		historyNoteWalkArgs(args)
+	}
 	spec := c.builder.Build(repoPath, true, false, args...)
 	// A negative timeout keeps the open walk alive across pages. The default
 	// command timeout stays unchanged and is not applied here.
 	spec.Timeout = -1
 	walkCtx, cancel := context.WithCancel(context.Background())
-	var errBuf bytes.Buffer
-	blockAfter := historyBlockAfter
-	historyBlockAfter = 0
 	walk := &historyLogWalk{
 		id:      "w" + strconv.FormatUint(historyLogWalkSeq.Add(1), 10),
 		key:     key,
@@ -653,39 +780,66 @@ func (c *GitClient) startHistoryWalk(repoPath string, key historyLogWalkKey, sna
 		doneCh:  make(chan struct{}),
 		cancel:  cancel,
 	}
-	walk.stdout = newRetainBuf(blockAfter, walk.markStarted)
+	walk.stdout = newRetainBuf(walk.markStarted)
+	if historyConfigureStdout != nil {
+		historyConfigureStdout(walk.stdout)
+	}
 	walk.touch()
 	go func() {
 		defer close(walk.doneCh)
 		if historyBeforeGitStart != nil {
 			historyBeforeGitStart()
 		}
-		code, runErr := c.runner.RunStream(walkCtx, spec, walk.stdout, &errBuf)
-		stderr := append([]byte(nil), errBuf.Bytes()...)
+		started, runErr := c.runner.Start(walkCtx, spec)
+		if runErr != nil {
+			walk.markStarted()
+			walk.stdout.Close()
+			walk.exitCh <- walkExit{code: -1, err: runErr}
+			return
+		}
+		var errBuf bytes.Buffer
+		errDone := make(chan struct{})
+		go func() {
+			_, _ = io.Copy(&errBuf, started.Stderr)
+			_ = started.Stderr.Close()
+			close(errDone)
+		}()
+		_, copyErr := io.Copy(walk.stdout, started.Stdout)
+		_ = started.Stdout.Close()
+		<-errDone
+		code, waitErr := started.Wait()
+		if waitErr == nil && copyErr != nil && !errors.Is(copyErr, io.ErrClosedPipe) {
+			waitErr = copyErr
+		}
 		walk.markStarted()
 		walk.stdout.Close()
-		walk.exitCh <- walkExit{code: code, err: runErr, stderr: stderr}
+		walk.exitCh <- walkExit{code: code, err: waitErr, stderr: append([]byte(nil), errBuf.Bytes()...)}
 	}()
 	return walk, nil
 }
 
-func cachedHistorySignal(repoKey string) (string, bool) {
-	historySnapMu.Lock()
-	defer historySnapMu.Unlock()
-	ent, ok := historySnaps[repoKey]
-	if !ok || ent.signal == "" {
-		return "", false
+func newEmptyHistoryWalk(key historyLogWalkKey) *historyLogWalk {
+	walk := &historyLogWalk{
+		id:      "w" + strconv.FormatUint(historyLogWalkSeq.Add(1), 10),
+		key:     key,
+		repo:    key.repo,
+		fp:      key.fp,
+		query:   key.query,
+		author:  key.author,
+		path:    key.path,
+		exitCh:  make(chan walkExit, 1),
+		started: make(chan struct{}),
+		doneCh:  make(chan struct{}),
+		cancel:  func() {},
+		done:    true,
+		stdout:  newRetainBuf(nil),
 	}
-	return ent.signal, true
-}
-
-func historySignalFor(repoPath string) (string, error) {
-	key := historyRepoKey(repoPath)
-	historySnapMu.Lock()
-	ent := historySnaps[key]
-	refDirs := append([]string(nil), ent.refDirs...)
-	historySnapMu.Unlock()
-	return historyChangeSignal(repoPath, refDirs)
+	close(walk.started)
+	close(walk.doneCh)
+	walk.stdout.Close()
+	walk.exitCh <- walkExit{}
+	walk.touch()
+	return walk
 }
 
 func historyRepoKey(repoPath string) string {
@@ -757,6 +911,8 @@ func (c *GitClient) historySnapshot(ctx context.Context, repoPath string) (histo
 			return historySnap{}, err
 		}
 		if sameStrings(refDirs, refDirsAfter) && before == after {
+			snap.signal = after
+			snap.refDirs = append([]string(nil), refDirsAfter...)
 			historySnapMu.Lock()
 			historySnaps[key] = historySnapEntry{
 				signal:  after,

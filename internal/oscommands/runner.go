@@ -26,6 +26,17 @@ const (
 type CmdRunner interface {
 	Run(ctx context.Context, spec CmdSpec) (Result, error)
 	RunStream(ctx context.Context, spec CmdSpec, stdout, stderr io.Writer) (exitCode int, err error)
+	// Start launches spec and returns its pipes. The caller reads Stdout to EOF.
+	// Canceling ctx kills the process. Unlike RunStream, Start does not apply
+	// the drain grace that closes a blocked stdout copy.
+	Start(ctx context.Context, spec CmdSpec) (*StartedCmd, error)
+}
+
+// StartedCmd is a running process whose output the caller owns until EOF.
+type StartedCmd struct {
+	Stdout io.ReadCloser
+	Stderr io.ReadCloser
+	Wait   func() (int, error)
 }
 
 // CmdSpec describes an external process invocation.
@@ -193,6 +204,101 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 		return -1, waitErr
 	}
 	return 0, nil
+}
+
+// Start runs spec without draining stdout. The returned pipes stay open until
+// the caller finishes reading or the process is killed.
+func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	runCtx := ctx
+	var cancel context.CancelFunc
+	if spec.Timeout == 0 {
+		runCtx, cancel = context.WithTimeout(ctx, DefaultTimeout)
+	} else if spec.Timeout > 0 {
+		runCtx, cancel = context.WithTimeout(ctx, spec.Timeout)
+	}
+	if err := runCtx.Err(); err != nil {
+		if cancel != nil {
+			cancel()
+		}
+		return nil, err
+	}
+
+	cmd := exec.Command(spec.Program, spec.Args...)
+	if spec.Dir != "" {
+		cmd.Dir = spec.Dir
+	}
+	if len(spec.Env) > 0 {
+		cmd.Env = spec.Env
+	}
+	if spec.Stdin != nil {
+		cmd.Stdin = spec.Stdin
+	}
+	configureProcAttr(cmd)
+
+	outR, outW, err := os.Pipe()
+	if err != nil {
+		if cancel != nil {
+			cancel()
+		}
+		return nil, err
+	}
+	errR, errW, err := os.Pipe()
+	if err != nil {
+		_ = outR.Close()
+		_ = outW.Close()
+		if cancel != nil {
+			cancel()
+		}
+		return nil, err
+	}
+	cmd.Stdout = outW
+	cmd.Stderr = errW
+	if err := cmd.Start(); err != nil {
+		_ = outR.Close()
+		_ = outW.Close()
+		_ = errR.Close()
+		_ = errW.Close()
+		if cancel != nil {
+			cancel()
+		}
+		return nil, err
+	}
+	_ = outW.Close()
+	_ = errW.Close()
+
+	exited := make(chan struct{})
+	go func() {
+		select {
+		case <-runCtx.Done():
+			killProcessTree(cmd)
+		case <-exited:
+		}
+	}()
+	return &StartedCmd{
+		Stdout: outR,
+		Stderr: errR,
+		Wait: func() (int, error) {
+			waitErr := cmd.Wait()
+			close(exited)
+			if cancel != nil {
+				cancel()
+			}
+			if runCtx.Err() != nil && waitErr != nil {
+				return -1, runCtx.Err()
+			}
+			if waitErr != nil {
+				var exitErr *exec.ExitError
+				if errors.As(waitErr, &exitErr) {
+					return exitErr.ExitCode(), nil
+				}
+				return -1, waitErr
+			}
+			return 0, nil
+		},
+	}, nil
 }
 
 func joinDrainTimeout(done <-chan struct{}, pipe io.Closer, grace time.Duration) {
