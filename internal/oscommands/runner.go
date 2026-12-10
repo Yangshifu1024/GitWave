@@ -119,7 +119,9 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 	if spec.Dir != "" {
 		cmd.Dir = spec.Dir
 	}
-	if len(spec.Env) > 0 {
+	// nil inherits the parent environment. A non-nil slice, including empty,
+	// is the child's environment and must not be turned back into nil.
+	if spec.Env != nil {
 		cmd.Env = spec.Env
 	}
 	if spec.Stdin != nil {

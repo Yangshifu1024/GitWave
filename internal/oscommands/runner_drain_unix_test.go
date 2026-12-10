@@ -16,6 +16,42 @@ import (
 	"time"
 )
 
+func TestExecRunnerEmptyEnvDoesNotInherit(t *testing.T) {
+	parentPath := os.Getenv("PATH")
+	if parentPath == "" {
+		t.Fatal("PATH is empty")
+	}
+	runner := NewExecRunner()
+	ctx := context.Background()
+	run := func(env []string) string {
+		t.Helper()
+		res, err := runner.Run(ctx, CmdSpec{
+			Program: "/usr/bin/env",
+			Env:     env,
+			Timeout: 5 * time.Second,
+		})
+		if err != nil || res.ExitCode != 0 {
+			t.Fatalf("env=%#v exit=%d err=%v stderr=%s", env, res.ExitCode, err, res.Stderr)
+		}
+		return string(res.Stdout)
+	}
+
+	inherited := run(nil)
+	if !strings.Contains(inherited, "PATH="+parentPath) {
+		t.Fatalf("nil env did not inherit PATH:\n%s", inherited)
+	}
+
+	cleared := run([]string{})
+	if cleared != "" {
+		t.Fatalf("empty env inherited parent: %q", cleared)
+	}
+
+	only := run([]string{"FOO=only"})
+	if strings.TrimRight(only, "\n") != "FOO=only" || strings.Contains(only, parentPath) {
+		t.Fatalf("non-empty env = %q", only)
+	}
+}
+
 func TestExecRunnerCancelDuringDrainKillsGrandchild(t *testing.T) {
 	prevWait := testAfterWaitChosen
 	prevDrain := testBeforeSuccessDrain

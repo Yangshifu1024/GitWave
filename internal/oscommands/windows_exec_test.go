@@ -112,6 +112,18 @@ func TestResolveWindowsExePATHEXT(t *testing.T) {
 		t.Fatalf("drive-relative search = %v, want C:git.com|C:git.exe", driveLookups)
 	}
 
+	var uncLookups []string
+	_, ok = lookWindowsExtensions(`git`, `\\server\share`, []string{".exe"}, func(p string) bool {
+		uncLookups = append(uncLookups, p)
+		return false
+	})
+	if ok {
+		t.Fatal("UNC git unexpectedly found")
+	}
+	if strings.Join(uncLookups, "|") != `\\server\share\git.exe` {
+		t.Fatalf("UNC search = %v, want \\\\server\\share\\git.exe", uncLookups)
+	}
+
 	got, ok = resolveWindowsExe(`git.exe`, `C:\repo`, []string{".exe"}, func(string) (string, error) {
 		return `\\server\share`, nil
 	}, func(string) bool {
@@ -169,6 +181,14 @@ func TestPrepareWindowsEnv(t *testing.T) {
 	}
 	if got != nil {
 		t.Fatalf("NUL produced a partial block: %v", got)
+	}
+
+	empty, err := encodeWindowsEnvBlock([]string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(empty) != 2 || empty[0] != 0 || empty[1] != 0 {
+		t.Fatalf("empty block = %v, want two NULs", empty)
 	}
 
 	block, err := encodeWindowsEnvBlock([]string{"\xed\xa0\x80"})

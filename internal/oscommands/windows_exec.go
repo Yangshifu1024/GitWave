@@ -71,7 +71,7 @@ func lookWindowsExtensions(path, dir string, exts []string, exists func(string) 
 		}
 		return path + strings.TrimPrefix(found, search), true
 	}
-	joined := windowsCleanJoin(dir, search)
+	joined := extensionJoin(dir, search)
 	found, ok := findWindowsExecutable(joined, exts, exists)
 	if !ok {
 		return "", false
@@ -198,6 +198,12 @@ func normalizedWindowsDir(dir string, fullPath func(string) (string, error)) (st
 	return ndir, nil
 }
 
+// extensionJoin builds the path passed to exists during suffix search.
+// Production on Windows replaces it with path/filepath.Join so a UNC
+// directory stays in the UNC namespace. The hand-rolled joiner remains
+// the default for the drive-relative tests.
+var extensionJoin = windowsCleanJoin
+
 // windowsCleanJoin matches path/filepath.Join on Windows, including Clean.
 // A directory that ends in ':' does not gain a separator: Join(`C:`, `git`)
 // is `C:git`, while Join(`C:`, `\git`) is `C:\git`.
@@ -228,14 +234,32 @@ func windowsJoin(elem ...string) string {
 	return b.String()
 }
 
+func windowsVolumeLen(path string) int {
+	if len(path) >= 2 && path[1] == ':' {
+		return 2
+	}
+	if len(path) < 2 || !isWinSlash(path[0]) || !isWinSlash(path[1]) {
+		return 0
+	}
+	// \\server\share is the volume. The index of the slash after the share
+	// is the length, so the following separator stays in the path body.
+	seps := 0
+	for i := 2; i < len(path); i++ {
+		if isWinSlash(path[i]) {
+			seps++
+			if seps == 2 {
+				return i
+			}
+		}
+	}
+	return len(path)
+}
+
 func windowsClean(path string) string {
 	if path == "" {
 		return "."
 	}
-	volLen := 0
-	if len(path) >= 2 && path[1] == ':' {
-		volLen = 2
-	}
+	volLen := windowsVolumeLen(path)
 	vol := path[:volLen]
 	rest := strings.ReplaceAll(path[volLen:], "/", `\`)
 	if rest == "" {
@@ -382,7 +406,8 @@ func encodeWindowsEnvBlock(entries []string) ([]uint16, error) {
 		}
 	}
 	if len(entries) == 0 {
-		return []uint16{0}, nil
+		// An empty block is an empty string followed by the block terminator.
+		return []uint16{0, 0}, nil
 	}
 	var block []uint16
 	for _, entry := range entries {

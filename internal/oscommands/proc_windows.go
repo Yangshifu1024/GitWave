@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"sync"
@@ -18,6 +19,10 @@ import (
 )
 
 const createNoWindow = 0x08000000
+
+func init() {
+	extensionJoin = filepath.Join
+}
 
 // procThreadAttributeJobList is PROC_THREAD_ATTRIBUTE_JOB_LIST. The attribute
 // value is a pointer to the job handle the new process is created inside.
@@ -469,7 +474,7 @@ func writerFile(w io.Writer) (*os.File, bool, error) {
 // environmentBlock returns a Windows environment block. A nil env is the
 // parent environment after dedupe, SYSTEMROOT, and sort. A non-nil slice,
 // including empty, is that slice and does not inherit. The pointer is never
-// nil: an empty list is one NUL.
+// nil: an empty encoded block is two NULs.
 func environmentBlock(env []string) (block []uint16, ptr *uint16, err error) {
 	if env == nil {
 		env = os.Environ()
