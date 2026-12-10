@@ -57,7 +57,7 @@ func lookupProcIdentity(pid int) (procToken, bool) {
 }
 
 func captureProcIdentity(pid int) (procToken, bool) {
-	id, ok := lookupProcIdentity(pid)
+	before, ok := lookupProcIdentity(pid)
 	if !ok {
 		return procToken{}, false
 	}
@@ -65,8 +65,16 @@ func captureProcIdentity(pid int) (procToken, bool) {
 	if err != nil {
 		return procToken{}, false
 	}
-	id.handle = fd
-	return id, true
+	// The descriptor is kept only when a read taken after it still names the
+	// generation read before it. A pidfd opened for a replacement is not
+	// stored with the earlier group record.
+	after, ok := lookupProcIdentity(pid)
+	if !ok || after.pid != before.pid || after.pgid != before.pgid || after.start != before.start || after.start2 != before.start2 {
+		_ = syscall.Close(fd)
+		return procToken{}, false
+	}
+	after.handle = fd
+	return after, true
 }
 
 func pidfdNumbers() (open, send uintptr, ok bool) {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +16,15 @@ import (
 	"testing"
 	"time"
 )
+
+// platformCaptured reports the identity this OS actually stored.
+// Darwin uses the audit pid version. Linux uses a pidfd, whose version stays zero.
+func platformCaptured(id procToken) bool {
+	if runtime.GOOS == "linux" {
+		return id.handle > 0
+	}
+	return id.version != 0
+}
 
 // TestStartWaitGroupKillOfDescendantDoesNotCancel sends SIGKILL to the direct
 // child itself, leaving a descendant in its process group. The cancellation
@@ -486,7 +496,7 @@ func TestStartWaitReusedPIDIsNotGivenCapturedIdentity(t *testing.T) {
 	descendantMu.Lock()
 	stored, ok := directChild[cmd.Process]
 	descendantMu.Unlock()
-	if !ok || (stored.version == 0 && stored.handle <= 0) {
+	if !ok || !platformCaptured(stored) {
 		t.Fatal("direct child identity was not captured before reap")
 	}
 	replacement := exec.Command("sleep", "30")
@@ -686,7 +696,7 @@ func TestStartWaitPIDReusedBeforeCaptureIsNotSignaled(t *testing.T) {
 	}
 	var found bool
 	for _, id := range captured {
-		if id.pid == sleepPid && id.pgid == stored.pgid && id.version != 0 {
+		if id.pid == sleepPid && id.pgid == stored.pgid && platformCaptured(id) {
 			found = true
 		}
 	}
@@ -724,6 +734,89 @@ func TestStartWaitPIDReusedBeforeCaptureIsNotSignaled(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("descendant %d in the launch group was not terminated", sleepPid)
+}
+
+func TestStartWaitZombieAtCaptureKeepsLaunchGroup(t *testing.T) {
+	cmd := exec.Command("sh", "-c", "sleep 60 & echo $!; exit 0")
+	configureProcAttr(cmd)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+			_, _ = cmd.Process.Wait()
+		}
+	})
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	sleepPid, err := strconv.Atoi(strings.TrimSpace(line))
+	if err != nil || sleepPid <= 0 {
+		t.Fatalf("descendant pid %q: %v", line, err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(sleepPid, syscall.SIGKILL) })
+	deadline := time.Now().Add(3 * time.Second)
+	for directChildState(cmd.Process.Pid) != childZombie && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if directChildState(cmd.Process.Pid) != childZombie {
+		t.Fatalf("leader state = %v, want unreaped zombie before capture", directChildState(cmd.Process.Pid))
+	}
+	// proc_info cannot describe the corpse. The launch group is still its pid.
+	if err := afterProcessStart(cmd); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		descendantMu.Lock()
+		ids := descendantIDs[cmd.Process]
+		delete(descendantIDs, cmd.Process)
+		direct := directChild[cmd.Process]
+		delete(directChild, cmd.Process)
+		delete(reapReady, cmd.Process)
+		delete(killClaim, cmd.Process)
+		descendantMu.Unlock()
+		for _, id := range ids {
+			closeProcIdentity(id)
+		}
+		closeProcIdentity(direct)
+	})
+	descendantMu.Lock()
+	stored, ok := directChild[cmd.Process]
+	descendantMu.Unlock()
+	if !ok || stored.pgid != cmd.Process.Pid {
+		t.Fatalf("launch group = %+v, want pgid %d", stored, cmd.Process.Pid)
+	}
+	noteExitedChild(cmd)
+	descendantMu.Lock()
+	var descendant procToken
+	var found bool
+	for _, id := range descendantIDs[cmd.Process] {
+		if id.pid == sleepPid && id.pgid == stored.pgid {
+			descendant = id
+			found = true
+		}
+	}
+	descendantMu.Unlock()
+	if !found {
+		t.Fatal("zombie leader dropped the launch group's descendant")
+	}
+	eof := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(io.Discard, stdout)
+		close(eof)
+	}()
+	_ = deliverSignal(descendant)
+	select {
+	case <-eof:
+	case <-time.After(3 * time.Second):
+		t.Fatal("stdout reader blocked; the captured descendant was not terminated")
+	}
 }
 
 func TestRunStreamCancelTerminatesCapturedDescendant(t *testing.T) {

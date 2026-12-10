@@ -41,7 +41,12 @@ func afterProcessStart(cmd *exec.Cmd) error {
 	// the same number can name a different process.
 	id, ok := captureProcIdentity(cmd.Process.Pid)
 	if !ok {
-		return nil
+		// Setpgid makes the new pid the process group. proc_info cannot
+		// describe an unreaped zombie, but that group is still owned by it.
+		id = procToken{pid: cmd.Process.Pid, pgid: cmd.Process.Pid, handle: -1}
+	}
+	if id.pgid <= 0 {
+		id.pgid = cmd.Process.Pid
 	}
 	descendantMu.Lock()
 	directChild[cmd.Process] = id
@@ -359,22 +364,13 @@ func signalLiveChild(cmd *exec.Cmd) error {
 	if !ok || cmd.Process.Pid != id.pid {
 		return errProcessExited
 	}
-	// Already exited. The signal call can still return nil; that is not a claim.
-	if directChildState(id.pid) != childRunning {
-		return errProcessExited
-	}
-	// A nil signal is not a claim, and a later zombie is not either. Claim only
-	// when the captured generation itself accepts the signal while it is running.
-	if err := signalCapturedChild(id); err == nil {
-		return markDirectKill(cmd)
-	}
-	// Exec keeps this unreaped child and changes its pid version. The process
-	// is still the one captured at start when its start time matches. Do not
-	// signal a token read from that check, and do not claim merely because the
-	// child is a zombie afterward.
+	// Already exited. The captured signal can still return nil; that is not a claim.
 	if !sameCapturedStart(id) {
+		_ = signalCapturedChild(id)
 		return errProcessExited
 	}
+	// This is still the process captured at start. End that process object.
+	// The signal call's success is not what records the claim.
 	if err := cmd.Process.Kill(); err != nil {
 		return errProcessExited
 	}
