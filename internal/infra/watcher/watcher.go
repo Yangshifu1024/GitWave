@@ -18,12 +18,20 @@ const defaultDebounce = 300 * time.Millisecond
 type RepoWatcher struct {
 	debounce time.Duration
 
-	mu       sync.Mutex
-	fw       *fsnotify.Watcher
-	stopCh   chan struct{}
-	wg       sync.WaitGroup
-	closed   bool
-	watching string
+	mu         sync.Mutex
+	fw         *fsnotify.Watcher
+	stopCh     chan struct{}
+	loopDone   chan struct{}
+	wg         sync.WaitGroup
+	closed     bool
+	watching   string
+	generation atomic.Uint64
+	// loops is the number of watcher goroutines that have not returned.
+	loops atomic.Int32
+
+	// newWatcher, when set, replaces fsnotify.NewWatcher. Tests use it to
+	// overlap Watch calls and to return a filesystem-watcher failure.
+	newWatcher func() (*fsnotify.Watcher, error)
 
 	suppressCount   atomic.Int32
 	suppressedUntil atomic.Int64
@@ -55,18 +63,20 @@ func (w *RepoWatcher) isSuppressed() bool {
 }
 
 // Watch switches watching to repoPath, invoking onChange after debounced relevant edits.
+// Stop and installation run under one lock, and only the latest call leaves a loop:
+// an older overlapping call closes the watcher it opened and does not replace a newer one.
 func (w *RepoWatcher) Watch(repoPath string, onChange func()) error {
-	w.Stop()
-
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.closed {
-		return nil
-	}
+	myGen := w.generation.Add(1)
 
 	repoPath = filepath.Clean(repoPath)
-	fw, err := fsnotify.NewWatcher()
+	fw, err := w.openWatcher()
 	if err != nil {
+		w.mu.Lock()
+		owns := w.ownsGeneration(myGen)
+		w.mu.Unlock()
+		if !owns {
+			return nil
+		}
 		return err
 	}
 
@@ -76,14 +86,55 @@ func (w *RepoWatcher) Watch(repoPath string, onChange func()) error {
 		_ = fw.Add(target)
 	}
 
+	w.mu.Lock()
+	if !w.ownsGeneration(myGen) {
+		w.mu.Unlock()
+		_ = fw.Close()
+		return nil
+	}
+
+	prevFw, prevStop := w.detachLocked()
+	if prevStop != nil {
+		close(prevStop)
+	}
+	if prevFw != nil {
+		_ = prevFw.Close()
+	}
+
 	stopCh := make(chan struct{})
+	done := make(chan struct{})
 	w.fw = fw
 	w.stopCh = stopCh
+	w.loopDone = done
 	w.watching = repoPath
 	w.wg.Add(1)
-
-	go w.loop(fw, repoPath, matcher, topDirs, stopCh, onChange)
+	go w.loop(fw, repoPath, matcher, topDirs, stopCh, done, onChange)
+	w.mu.Unlock()
 	return nil
+}
+
+// openWatcher creates the filesystem watcher for this call.
+func (w *RepoWatcher) openWatcher() (*fsnotify.Watcher, error) {
+	if w.newWatcher != nil {
+		return w.newWatcher()
+	}
+	return fsnotify.NewWatcher()
+}
+
+// ownsGeneration reports whether gen is still the newest Watch and Close has not run.
+// Caller must hold w.mu.
+func (w *RepoWatcher) ownsGeneration(gen uint64) bool {
+	return !w.closed && w.generation.Load() == gen
+}
+
+// detachLocked clears the active watcher. Caller must hold w.mu.
+// The returned stop channel is closed by the caller; the loop closes loopDone.
+func (w *RepoWatcher) detachLocked() (*fsnotify.Watcher, chan struct{}) {
+	fw, stopCh := w.fw, w.stopCh
+	w.fw = nil
+	w.stopCh = nil
+	w.watching = ""
+	return fw, stopCh
 }
 
 func (w *RepoWatcher) loop(
@@ -92,9 +143,13 @@ func (w *RepoWatcher) loop(
 	matcher *ignoreMatcher,
 	watchedTopDirs map[string]struct{},
 	stopCh <-chan struct{},
+	done chan struct{},
 	onChange func(),
 ) {
 	defer w.wg.Done()
+	defer close(done)
+	defer w.loops.Add(-1)
+	w.loops.Add(1)
 	gitDir := resolveGitDir(repoPath)
 	var timer *time.Timer
 	var timerC <-chan time.Time
@@ -173,13 +228,8 @@ func (w *RepoWatcher) loop(
 // Stop stops watching the current repository without permanently closing the watcher.
 func (w *RepoWatcher) Stop() {
 	w.mu.Lock()
-	fw := w.fw
-	stopCh := w.stopCh
-	w.fw = nil
-	w.stopCh = nil
-	w.watching = ""
+	fw, stopCh := w.detachLocked()
 	w.mu.Unlock()
-
 	if stopCh != nil {
 		close(stopCh)
 	}

@@ -149,13 +149,16 @@ func (s *AppState) SelectRepo(repoID string) {
 		rid := repoID
 		_ = s.Ctx.SetActiveRepo(context.Background(), wsID, &rid)
 		if repoRef != nil && repoRef.Status == domain.RepoStatusActive && s.Ctx.Watcher != nil {
-			_ = s.Ctx.Watcher.Watch(repoRef.Path, func() {
+			err := s.Ctx.Watcher.Watch(repoRef.Path, func() {
 				s.Post(func() {
 					if cur := s.ActiveRepo(); cur != nil && cur.ID == repoRef.ID {
 						s.RefreshActiveRepo()
 					}
 				})
 			})
+			if err != nil {
+				s.Post(func() { s.ShowError(err) })
+			}
 		}
 	}()
 	s.RefreshActiveRepo()
