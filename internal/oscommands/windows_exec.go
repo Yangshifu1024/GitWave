@@ -175,7 +175,7 @@ func windowsHasVolume(path string) bool {
 }
 
 func isRootRelative(path string) bool {
-	return path != "" && isWinSlash(path[0]) && !(len(path) > 1 && isWinSlash(path[1]))
+	return path != "" && isWinSlash(path[0]) && (len(path) <= 1 || !isWinSlash(path[1]))
 }
 
 func isWinLetter(c byte) bool {
