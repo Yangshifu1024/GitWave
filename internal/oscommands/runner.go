@@ -277,9 +277,9 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 	killSettled := make(chan struct{})
 	var finishMu sync.Mutex
 	finished := false
-	// issuedKill is set only after taskkill or Process.Kill returns success for
-	// this same process. It is not set when the liveness probe merely finds the
-	// child alive. Exit code 1 by itself is not a cancellation kill.
+	// issuedKill is set only after a kill of the direct child itself succeeds.
+	// A group signal that reaches only a descendant, or a later lookup of the
+	// child's old PID, does not count. Exit code 1 by itself is not a kill.
 	issuedKill := false
 	go func() {
 		if testBeforeProcessWait != nil {
@@ -302,10 +302,8 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 			if testBeforeCancellationKill != nil {
 				testBeforeCancellationKill(cmd)
 			}
-			// The child can exit on its own between the probe and the kill.
-			if !originalProcessLive(&finishMu, &finished, cmd) {
-				return
-			}
+			// killProcessTree returns an error when this call did not end the
+			// direct child, including when it has already exited on its own.
 			if err := killProcessTree(cmd); err != nil {
 				return
 			}
@@ -358,11 +356,15 @@ func originalProcessLive(finishMu *sync.Mutex, finished *bool, cmd *exec.Cmd) bo
 // errNoProcess is returned when a kill has no original process handle to end.
 var errNoProcess = errors.New("oscommands: no process to kill")
 
+// errProcessExited is returned when the direct child had already exited, so
+// this kill did not end it.
+var errProcessExited = errors.New("oscommands: process already exited")
+
 // testBeforeProcessWait, when set by a test, runs before the child is reaped.
 var testBeforeProcessWait func()
 
 // testBeforeCancellationKill, when set by a test, runs after the liveness
-// probe and before taskkill or Process.Kill. Production leaves it nil.
+// probe and before the direct child is killed. Production leaves it nil.
 var testBeforeCancellationKill func(cmd *exec.Cmd)
 
 // classifyStartedWait reports the termination that actually ended the child.
