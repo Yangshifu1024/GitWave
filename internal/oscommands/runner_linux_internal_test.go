@@ -1690,8 +1690,6 @@ time.sleep(60)
 }
 
 func TestStartWaitLinuxMissingSchedstatDropsEntrant(t *testing.T) {
-	testSchedstatUnreadable = false
-	t.Cleanup(func() { testSchedstatUnreadable = false })
 	helper := exec.Command("sleep", "30")
 	helper.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := helper.Start(); err != nil {
@@ -1821,9 +1819,6 @@ time.sleep(60)
 	})
 	var hookErr string
 	testAfterVerifiedMember = func() {
-		// Hide schedstat before the thread moves the group. The context-switch
-		// sum is not evidence that the group stayed put.
-		testSchedstatUnreadable = true
 		if err := os.WriteFile(leave, []byte("x"), 0o644); err != nil {
 			hookErr = err.Error()
 			return

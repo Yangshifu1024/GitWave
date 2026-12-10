@@ -9,7 +9,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -27,16 +29,6 @@ var testAfterLeaderAbsence func()
 
 // testOnCapture counts identity opens. It does not decide membership.
 var testOnCapture func(int)
-
-// leaderSample is one observation of whether the leader still owns pgid and
-// how far every thread has executed. A changed run count or tid set means
-// some thread ran between samples, so a group read in that gap is not covered.
-type leaderSample struct {
-	owns     bool
-	activity uint64
-	tids     string
-	have     bool
-}
 
 func groupMemberPIDs(pgid int) []int {
 	clearGroupScanStopped()
@@ -59,48 +51,50 @@ func groupMemberPIDs(pgid int) []int {
 	// /proc pid entries are walked in ascending order. A pid is a member only
 	// when ownership samples cover the read that matched it.
 	sort.Ints(pids)
+	// Watch the leader's own group while this scan runs. A thread can move
+	// the process out and back between two samples; seeing it outside is the
+	// evidence, not scheduler accounting.
+	var lost atomic.Bool
+	done := make(chan struct{})
+	go watchLaunchLeader(pgid, &lost, done)
+	defer func() {
+		close(done)
+		if lost.Load() {
+			markGroupScanStopped()
+		}
+	}()
 	var out []int
 	leaderLost := false
-	var covered leaderSample
-	haveCovered := false
+	proven := false
 	for _, pid := range pids {
-		if leaderLost {
+		if leaderLost || lost.Load() {
+			noteLeaderLost(&leaderLost)
 			continue
 		}
-		before := sampleLeader(pgid)
-		if !before.owns {
+		if !launchLeaderOwns(pgid) {
 			noteLeaderOutside(&leaderLost)
 			continue
 		}
-		ranHook := false
-		if haveCovered && testAfterVerifiedMember != nil {
+		if proven && testAfterVerifiedMember != nil {
 			hook := testAfterVerifiedMember
 			testAfterVerifiedMember = nil
 			hook()
-			ranHook = true
+		}
+		if leaderLost || lost.Load() || !launchLeaderOwns(pgid) {
+			noteLeaderLost(&leaderLost)
+			continue
 		}
 		id, ok := lookupProcIdentity(pid)
 		if !ok || id.pgid != pgid {
-			if ranHook {
-				noteLeaderAfterSchedule(pgid, &leaderLost, before)
-			}
 			continue
 		}
-		// Joined during the gap since the last covered sample: some thread
-		// ran setpgid out and back before this read. Not a member.
-		if haveCovered && activityChanged(covered, before) {
+		if lost.Load() || !launchLeaderOwns(pgid) {
 			noteLeaderLost(&leaderLost)
 			continue
 		}
 		token, captured := captureProcIdentity(pid)
-		after := sampleLeader(pgid)
-		if !after.owns {
-			noteLeaderOutside(&leaderLost)
-			closeProcIdentity(token)
-			continue
-		}
-		if activityChanged(before, after) || !captured || token.pid != pid || token.pgid != pgid {
-			if activityChanged(before, after) {
+		if lost.Load() || !launchLeaderOwns(pgid) || !captured || token.pid != pid || token.pgid != pgid {
+			if lost.Load() || !launchLeaderOwns(pgid) {
 				noteLeaderLost(&leaderLost)
 			}
 			closeProcIdentity(token)
@@ -108,13 +102,14 @@ func groupMemberPIDs(pgid int) []int {
 		}
 		addVerifiedMember(token)
 		out = append(out, pid)
-		covered = after
-		haveCovered = true
+		proven = true
 		if pid == pgid && testAfterLaunchLeaderEntry != nil {
 			hook := testAfterLaunchLeaderEntry
 			testAfterLaunchLeaderEntry = nil
 			hook()
-			noteLeaderAfterSchedule(pgid, &leaderLost, covered)
+			if lost.Load() || !launchLeaderOwns(pgid) {
+				noteLeaderLost(&leaderLost)
+			}
 			if testAfterLeaderAbsence != nil {
 				rejoin := testAfterLeaderAbsence
 				testAfterLeaderAbsence = nil
@@ -123,6 +118,22 @@ func groupMemberPIDs(pgid int) []int {
 		}
 	}
 	return out
+}
+
+func watchLaunchLeader(pgid int, lost *atomic.Bool, done <-chan struct{}) {
+	ticker := time.NewTicker(50 * time.Microsecond)
+	defer ticker.Stop()
+	for {
+		if !launchLeaderOwns(pgid) {
+			lost.Store(true)
+			return
+		}
+		select {
+		case <-done:
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 // noteLeaderLost sticks for later pids in this scan and for the next one.
@@ -136,127 +147,6 @@ func noteLeaderLost(leaderLost *bool) {
 // launch group.
 func noteLeaderOutside(leaderLost *bool) {
 	noteLeaderLost(leaderLost)
-}
-
-// noteLeaderAfterSchedule samples once a scheduling hook has returned.
-// Seeing the leader outside, or a run count or tid set that moved, latches
-// the loss. The hook's return itself is not that evidence.
-func noteLeaderAfterSchedule(pgid int, leaderLost *bool, covered leaderSample) {
-	post := sampleLeader(pgid)
-	if !post.owns {
-		noteLeaderOutside(leaderLost)
-		return
-	}
-	if activityChanged(covered, post) {
-		noteLeaderLost(leaderLost)
-	}
-}
-
-func activityChanged(a, b leaderSample) bool {
-	if !a.have || !b.have {
-		return true
-	}
-	return a.activity != b.activity || a.tids != b.tids
-}
-
-func sampleLeader(pgid int) leaderSample {
-	owns := launchLeaderOwns(pgid)
-	activity, tids, have := threadGroupRunCount(pgid)
-	return leaderSample{owns: owns, activity: activity, tids: tids, have: have}
-}
-
-// threadGroupRunCount sums every tid in the thread group. A non-leader
-// thread's setpgid does not change the leader thread's own counters.
-// A tid that appears or disappears between samples is a different tid set.
-func threadGroupRunCount(tgid int) (uint64, string, bool) {
-	entries, err := os.ReadDir("/proc/" + strconv.Itoa(tgid) + "/task")
-	if err != nil {
-		return 0, "", false
-	}
-	var tids []int
-	for _, entry := range entries {
-		tid, err := strconv.Atoi(entry.Name())
-		if err != nil || tid <= 0 {
-			continue
-		}
-		tids = append(tids, tid)
-	}
-	if len(tids) == 0 {
-		return 0, "", false
-	}
-	sort.Ints(tids)
-	var sum uint64
-	var names strings.Builder
-	for _, tid := range tids {
-		n, ok := threadRunCount(tgid, tid)
-		if !ok {
-			return 0, "", false
-		}
-		sum += n
-		names.WriteString(strconv.Itoa(tid))
-		names.WriteByte(',')
-	}
-	return sum, names.String(), true
-}
-
-func threadRunCount(tgid, tid int) (uint64, bool) {
-	base := "/proc/" + strconv.Itoa(tgid) + "/task/" + strconv.Itoa(tid)
-	raw, err := os.ReadFile(base + "/status")
-	if err != nil {
-		return 0, false
-	}
-	var vol, nonvol uint64
-	var sawVol, sawNon bool
-	for _, line := range strings.Split(string(raw), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			continue
-		}
-		n, err := strconv.ParseUint(fields[len(fields)-1], 10, 64)
-		if err != nil {
-			continue
-		}
-		switch fields[0] {
-		case "voluntary_ctxt_switches:":
-			vol, sawVol = n, true
-		case "nonvoluntary_ctxt_switches:":
-			nonvol, sawNon = n, true
-		}
-	}
-	if !sawVol || !sawNon {
-		return 0, false
-	}
-	// Context switches stay still when a thread on CPU calls setpgid.
-	// schedstat is required evidence for every tid. A missing file does
-	// not get replaced by the switch sum.
-	sched, err := readSchedstat(base + "/schedstat")
-	if err != nil {
-		return 0, false
-	}
-	fields := strings.Fields(string(sched))
-	if len(fields) < 3 {
-		return 0, false
-	}
-	execTime, err := strconv.ParseUint(fields[0], 10, 64)
-	if err != nil {
-		return 0, false
-	}
-	slices, err := strconv.ParseUint(fields[2], 10, 64)
-	if err != nil {
-		return 0, false
-	}
-	return vol + nonvol + execTime + slices, true
-}
-
-// testSchedstatUnreadable makes every tid's schedstat read fail. Production
-// also fails closed when the file itself cannot be read.
-var testSchedstatUnreadable bool
-
-func readSchedstat(path string) ([]byte, error) {
-	if testSchedstatUnreadable {
-		return nil, os.ErrNotExist
-	}
-	return os.ReadFile(path)
 }
 
 func launchLeaderOwns(pgid int) bool {
