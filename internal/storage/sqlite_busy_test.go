@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"modernc.org/sqlite"
@@ -52,6 +54,56 @@ func TestIsSQLiteBusyUsesResultCode(t *testing.T) {
 	if isSQLiteBusy(err) {
 		t.Fatalf("syntax error treated as busy: %v", err)
 	}
+}
+
+func TestIsSQLiteBusyMatchesSnapshotCode(t *testing.T) {
+	busy := sqliteBusySnapshotError(t)
+	var sqliteErr *sqlite.Error
+	if !errors.As(busy, &sqliteErr) {
+		t.Fatalf("snapshot error %T %v, want *sqlite.Error", busy, busy)
+	}
+	if sqliteErr.Code() != sqlite3.SQLITE_BUSY_SNAPSHOT {
+		t.Fatalf("code %d (%v), want SQLITE_BUSY_SNAPSHOT (%d)", sqliteErr.Code(), busy, sqlite3.SQLITE_BUSY_SNAPSHOT)
+	}
+	if !isSQLiteBusy(fmt.Errorf("upgrade: %w", busy)) {
+		t.Fatal("wrapped SQLITE_BUSY_SNAPSHOT was not detected")
+	}
+}
+
+func TestRetrySQLiteBusyCancelDuringFirstWait(t *testing.T) {
+	busy := sqliteBusyError(t)
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		var calls atomic.Int32
+		done := make(chan error, 1)
+		go func() {
+			done <- retrySQLiteBusy(ctx, func(context.Context) error {
+				calls.Add(1)
+				return busy
+			})
+		}()
+
+		// The first durable block is the backoff timer. Do not advance the clock.
+		synctest.Wait()
+		if calls.Load() != 1 {
+			t.Fatalf("calls = %d while blocked in the first wait, want 1", calls.Load())
+		}
+		cancel()
+		synctest.Wait()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("err = %v, want context.Canceled", err)
+			}
+		default:
+			t.Fatal("retry still blocked after cancel")
+		}
+		if calls.Load() != 1 {
+			t.Fatalf("calls = %d, want 1", calls.Load())
+		}
+	})
 }
 
 func TestRetrySQLiteBusyStopsWhenContextEnds(t *testing.T) {
@@ -146,6 +198,80 @@ func TestConfigureConnReturnsCancelledContext(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("configureConn err = %v, want context.Canceled", err)
 	}
+}
+
+func sqliteBusySnapshotError(t *testing.T) error {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "snapshot.db")
+
+	reader, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open reader: %v", err)
+	}
+	t.Cleanup(func() { _ = reader.Close() })
+	reader.SetMaxOpenConns(1)
+	if _, err := reader.Exec("PRAGMA busy_timeout = 0"); err != nil {
+		t.Fatalf("reader busy_timeout: %v", err)
+	}
+	if _, err := reader.Exec("CREATE TABLE t (id INTEGER)"); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if _, err := reader.Exec("INSERT INTO t (id) VALUES (1)"); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	var mode string
+	if err := reader.QueryRow("PRAGMA journal_mode = WAL").Scan(&mode); err != nil {
+		t.Fatalf("journal_mode: %v", err)
+	}
+	if mode != "wal" {
+		t.Fatalf("journal_mode = %q, want wal", mode)
+	}
+
+	writer, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open writer: %v", err)
+	}
+	t.Cleanup(func() { _ = writer.Close() })
+	writer.SetMaxOpenConns(1)
+	if _, err := writer.Exec("PRAGMA busy_timeout = 0"); err != nil {
+		t.Fatalf("writer busy_timeout: %v", err)
+	}
+
+	// modernc.org/sqlite enables extended result codes on open. A deferred
+	// read pins a WAL snapshot, and the other connection's commit makes the
+	// reader's next write return SQLITE_BUSY_SNAPSHOT.
+	tx, err := reader.Begin()
+	if err != nil {
+		t.Fatalf("begin reader: %v", err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback() })
+	var id int
+	if err := tx.QueryRow("SELECT id FROM t").Scan(&id); err != nil {
+		t.Fatalf("read snapshot: %v", err)
+	}
+
+	write, err := writer.Begin()
+	if err != nil {
+		t.Fatalf("begin writer: %v", err)
+	}
+	if _, err := write.Exec("INSERT INTO t (id) VALUES (2)"); err != nil {
+		_ = write.Rollback()
+		t.Fatalf("writer insert: %v", err)
+	}
+	if err := write.Commit(); err != nil {
+		t.Fatalf("writer commit: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_, err = tx.ExecContext(ctx, "INSERT INTO t (id) VALUES (3)")
+	if err == nil {
+		t.Fatal("expected SQLITE_BUSY_SNAPSHOT from the stale reader")
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("stale reader blocked until the deadline: %v", err)
+	}
+	return err
 }
 
 func sqliteBusyError(t *testing.T) error {
