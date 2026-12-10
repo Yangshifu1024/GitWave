@@ -129,9 +129,12 @@ func (s *AppState) SelectWorkspace(workspaceID string) {
 	})
 }
 
+const repoSelectGeneration = "repo.select"
+
 // SelectRepo switches ActiveRepoID, updates file watcher, and refreshes all repo panels.
 func (s *AppState) SelectRepo(repoID string) {
 	s.ActiveRepoID.Set(repoID)
+	gen := s.NextGeneration(repoSelectGeneration)
 	ws := s.ActiveWorkspace.Peek()
 	if s.Ctx == nil || ws == nil || repoID == "" {
 		return
@@ -146,19 +149,35 @@ func (s *AppState) SelectRepo(repoID string) {
 		}
 	}
 	go func() {
+		s.repoSelectMu.Lock()
+		defer s.repoSelectMu.Unlock()
+		if !s.IsCurrentGeneration(repoSelectGeneration, gen) {
+			return
+		}
 		rid := repoID
 		_ = s.Ctx.SetActiveRepo(context.Background(), wsID, &rid)
-		if repoRef != nil && repoRef.Status == domain.RepoStatusActive && s.Ctx.Watcher != nil {
-			err := s.Ctx.Watcher.Watch(repoRef.Path, func() {
-				s.Post(func() {
-					if cur := s.ActiveRepo(); cur != nil && cur.ID == repoRef.ID {
-						s.RefreshActiveRepo()
-					}
-				})
+		if !s.IsCurrentGeneration(repoSelectGeneration, gen) {
+			return
+		}
+		if repoRef == nil || repoRef.Status != domain.RepoStatusActive || s.Ctx.Watcher == nil {
+			return
+		}
+		err := s.Ctx.Watcher.Watch(repoRef.Path, func() {
+			s.Post(func() {
+				if !s.IsCurrentGeneration(repoSelectGeneration, gen) {
+					return
+				}
+				if cur := s.ActiveRepo(); cur != nil && cur.ID == repoRef.ID {
+					s.RefreshActiveRepo()
+				}
 			})
-			if err != nil {
-				s.Post(func() { s.ShowError(err) })
-			}
+		})
+		if err != nil && s.IsCurrentGeneration(repoSelectGeneration, gen) {
+			s.Post(func() {
+				if s.IsCurrentGeneration(repoSelectGeneration, gen) {
+					s.ShowError(err)
+				}
+			})
 		}
 	}()
 	s.RefreshActiveRepo()

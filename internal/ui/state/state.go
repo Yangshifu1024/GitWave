@@ -495,6 +495,10 @@ type AppState struct {
 	genMu   sync.Mutex
 	gens    map[string]*atomic.Uint64
 	cancels map[string]context.CancelFunc
+
+	// repoSelectMu serializes SelectRepo persistence so an older switch cannot
+	// write the active repository after a newer selection has been assigned.
+	repoSelectMu sync.Mutex
 }
 
 // NewAppState creates the root AppState backed by ctx, locale catalog, and theme store.

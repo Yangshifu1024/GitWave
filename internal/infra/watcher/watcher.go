@@ -22,7 +22,7 @@ type RepoWatcher struct {
 	fw         *fsnotify.Watcher
 	stopCh     chan struct{}
 	loopDone   chan struct{}
-	wg         sync.WaitGroup
+	loopReady  chan struct{}
 	closed     bool
 	watching   string
 	generation atomic.Uint64
@@ -63,18 +63,15 @@ func (w *RepoWatcher) isSuppressed() bool {
 }
 
 // Watch switches watching to repoPath, invoking onChange after debounced relevant edits.
-// Stop and installation run under one lock, and only the latest call leaves a loop:
-// an older overlapping call closes the watcher it opened and does not replace a newer one.
+// Only the latest call leaves a loop. A replaced loop is signaled to stop and joined
+// before its filesystem watcher is closed, and that close happens outside w.mu.
 func (w *RepoWatcher) Watch(repoPath string, onChange func()) error {
 	myGen := w.generation.Add(1)
-
 	repoPath = filepath.Clean(repoPath)
+
 	fw, err := w.openWatcher()
 	if err != nil {
-		w.mu.Lock()
-		owns := w.ownsGeneration(myGen)
-		w.mu.Unlock()
-		if !owns {
+		if !w.retireInstalled(myGen) {
 			return nil
 		}
 		return err
@@ -82,7 +79,17 @@ func (w *RepoWatcher) Watch(repoPath string, onChange func()) error {
 
 	matcher := loadIgnoreMatcher(repoPath)
 	targets, topDirs := collectWatchDirs(repoPath, matcher)
+	if err := fw.Add(repoPath); err != nil {
+		_ = fw.Close()
+		if !w.retireInstalled(myGen) {
+			return nil
+		}
+		return err
+	}
 	for _, target := range targets {
+		if target == repoPath {
+			continue
+		}
 		_ = fw.Add(target)
 	}
 
@@ -93,24 +100,57 @@ func (w *RepoWatcher) Watch(repoPath string, onChange func()) error {
 		return nil
 	}
 
-	prevFw, prevStop := w.detachLocked()
-	if prevStop != nil {
-		close(prevStop)
-	}
-	if prevFw != nil {
-		_ = prevFw.Close()
-	}
-
+	prev := w.detachLocked()
 	stopCh := make(chan struct{})
 	done := make(chan struct{})
+	ready := make(chan struct{})
 	w.fw = fw
 	w.stopCh = stopCh
 	w.loopDone = done
+	w.loopReady = ready
 	w.watching = repoPath
-	w.wg.Add(1)
-	go w.loop(fw, repoPath, matcher, topDirs, stopCh, done, onChange)
+	go w.loop(fw, repoPath, matcher, topDirs, stopCh, done, ready, onChange)
 	w.mu.Unlock()
+
+	releaseDetached(prev)
 	return nil
+}
+
+// detachedWatch is a loop removed from the active slot.
+// releaseDetached signals it, waits until it returns, then closes its watcher.
+type detachedWatch struct {
+	fw   *fsnotify.Watcher
+	stop chan struct{}
+	done chan struct{}
+}
+
+// releaseDetached joins one detached loop and only then closes its watcher.
+// It must not run while w.mu is held: Close waits for backend replies that the
+// loop may still be issuing from Add or Remove.
+func releaseDetached(d detachedWatch) {
+	if d.stop != nil {
+		close(d.stop)
+	}
+	if d.done != nil {
+		<-d.done
+	}
+	if d.fw != nil {
+		_ = d.fw.Close()
+	}
+}
+
+// retireInstalled stops the watcher still installed when gen is the latest call.
+// A superseded call returns false and leaves the newer watcher running.
+func (w *RepoWatcher) retireInstalled(gen uint64) bool {
+	w.mu.Lock()
+	if !w.ownsGeneration(gen) {
+		w.mu.Unlock()
+		return false
+	}
+	prev := w.detachLocked()
+	w.mu.Unlock()
+	releaseDetached(prev)
+	return true
 }
 
 // openWatcher creates the filesystem watcher for this call.
@@ -128,13 +168,15 @@ func (w *RepoWatcher) ownsGeneration(gen uint64) bool {
 }
 
 // detachLocked clears the active watcher. Caller must hold w.mu.
-// The returned stop channel is closed by the caller; the loop closes loopDone.
-func (w *RepoWatcher) detachLocked() (*fsnotify.Watcher, chan struct{}) {
-	fw, stopCh := w.fw, w.stopCh
+// The caller signals stop, waits on done, and closes fw outside the lock.
+func (w *RepoWatcher) detachLocked() detachedWatch {
+	d := detachedWatch{fw: w.fw, stop: w.stopCh, done: w.loopDone}
 	w.fw = nil
 	w.stopCh = nil
+	w.loopDone = nil
+	w.loopReady = nil
 	w.watching = ""
-	return fw, stopCh
+	return d
 }
 
 func (w *RepoWatcher) loop(
@@ -144,9 +186,9 @@ func (w *RepoWatcher) loop(
 	watchedTopDirs map[string]struct{},
 	stopCh <-chan struct{},
 	done chan struct{},
+	ready chan struct{},
 	onChange func(),
 ) {
-	defer w.wg.Done()
 	defer close(done)
 	defer w.loops.Add(-1)
 	w.loops.Add(1)
@@ -167,6 +209,9 @@ func (w *RepoWatcher) loop(
 		}
 	}
 	defer stopTimer()
+
+	// Closed immediately before select so a waiter observes the loop blocked there.
+	close(ready)
 
 	for {
 		select {
@@ -226,17 +271,12 @@ func (w *RepoWatcher) loop(
 }
 
 // Stop stops watching the current repository without permanently closing the watcher.
+// It joins only the loop it detached, not a loop a later Watch may have started.
 func (w *RepoWatcher) Stop() {
 	w.mu.Lock()
-	fw, stopCh := w.detachLocked()
+	prev := w.detachLocked()
 	w.mu.Unlock()
-	if stopCh != nil {
-		close(stopCh)
-	}
-	if fw != nil {
-		_ = fw.Close()
-	}
-	w.wg.Wait()
+	releaseDetached(prev)
 }
 
 // Close permanently stops and cleans up the RepoWatcher.

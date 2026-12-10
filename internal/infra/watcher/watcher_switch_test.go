@@ -2,7 +2,9 @@ package watcher
 
 import (
 	"errors"
+	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -12,20 +14,21 @@ import (
 const watcherLeakTimeout = time.Second
 
 func TestOverlappingWatchClosesPreviousLoop(t *testing.T) {
-	dir1 := t.TempDir()
-	dir2 := t.TempDir()
-	dir3 := t.TempDir()
+	previous := t.TempDir()
+	earlierPath := t.TempDir()
+	laterPath := t.TempDir()
 
 	w := NewRepoWatcher(time.Hour)
-	releaseCh := make(chan struct{})
-	var releaseOnce sync.Once
-	release := func() { releaseOnce.Do(func() { close(releaseCh) }) }
-	var overlap sync.WaitGroup
+	releaseEarlier := signalOnce()
+	releaseLater := signalOnce()
+	var earlierWait, laterWait sync.WaitGroup
 	t.Cleanup(func() {
-		release()
+		releaseEarlier.release()
+		releaseLater.release()
 		finished := make(chan struct{})
 		go func() {
-			overlap.Wait()
+			earlierWait.Wait()
+			laterWait.Wait()
 			_ = w.Close()
 			close(finished)
 		}()
@@ -36,88 +39,104 @@ func TestOverlappingWatchClosesPreviousLoop(t *testing.T) {
 		}
 	})
 
-	if err := w.Watch(dir1, nil); err != nil {
+	if err := w.Watch(previous, nil); err != nil {
 		t.Fatalf("Watch: %v", err)
 	}
-	first := w.fw
-	firstDone := w.loopDone
-	if first == nil || firstDone == nil {
-		t.Fatal("first Watch did not start a loop")
-	}
+	previousFw := w.fw
+	previousDone := w.loopDone
+	waitLoopEntered(t, w)
 
-	started := make(chan struct{}, 2)
+	var call atomic.Int32
 	var openedMu sync.Mutex
-	var opened []*fsnotify.Watcher
+	opened := make([]*fsnotify.Watcher, 2)
+	earlierEntered := make(chan struct{})
+	laterEntered := make(chan struct{})
 	w.newWatcher = func() (*fsnotify.Watcher, error) {
-		started <- struct{}{}
-		<-releaseCh
+		i := int(call.Add(1)) - 1
+		switch i {
+		case 0:
+			close(earlierEntered)
+			releaseEarlier.wait()
+		case 1:
+			close(laterEntered)
+			releaseLater.wait()
+		default:
+			t.Errorf("unexpected filesystem watcher")
+		}
 		fw, err := fsnotify.NewWatcher()
 		if err != nil {
 			return nil, err
 		}
-		openedMu.Lock()
-		opened = append(opened, fw)
-		openedMu.Unlock()
+		if i >= 0 && i < len(opened) {
+			openedMu.Lock()
+			opened[i] = fw
+			openedMu.Unlock()
+		}
 		return fw, nil
 	}
 
-	errCh := make(chan error, 2)
-	for _, dir := range []string{dir2, dir3} {
-		overlap.Add(1)
-		go func(dir string) {
-			defer overlap.Done()
-			errCh <- w.Watch(dir, nil)
-		}(dir)
-	}
-	for range 2 {
-		select {
-		case <-started:
-		case <-time.After(watcherLeakTimeout):
-			t.Fatal("timed out waiting for overlapping Watch calls")
-		}
-	}
-	release()
-	overlap.Wait()
-	close(errCh)
-	for err := range errCh {
-		if err != nil {
-			t.Fatalf("overlapping Watch: %v", err)
-		}
-	}
-
+	earlierErr := make(chan error, 1)
+	laterErr := make(chan error, 1)
+	earlierWait.Add(1)
+	go func() {
+		defer earlierWait.Done()
+		earlierErr <- w.Watch(earlierPath, nil)
+	}()
 	select {
-	case <-firstDone:
+	case <-earlierEntered:
 	case <-time.After(watcherLeakTimeout):
-		t.Fatal("first watcher loop did not exit")
+		t.Fatal("earlier Watch did not reach its barrier")
 	}
-	if first.WatchList() != nil {
-		t.Fatal("first watcher was not closed")
+	laterWait.Add(1)
+	go func() {
+		defer laterWait.Done()
+		laterErr <- w.Watch(laterPath, nil)
+	}()
+	select {
+	case <-laterEntered:
+	case <-time.After(watcherLeakTimeout):
+		t.Fatal("later Watch did not reach its barrier")
 	}
 
-	deadline := time.Now().Add(watcherLeakTimeout)
-	for time.Now().Before(deadline) && w.loops.Load() != 1 {
-		time.Sleep(5 * time.Millisecond)
+	releaseLater.release()
+	if err := <-laterErr; err != nil {
+		t.Fatalf("later Watch: %v", err)
 	}
+	select {
+	case <-previousDone:
+	case <-time.After(watcherLeakTimeout):
+		t.Fatal("previous watcher loop did not exit")
+	}
+	if previousFw.WatchList() != nil {
+		t.Fatal("previous watcher was not closed")
+	}
+	waitLoopEntered(t, w)
 	if got := w.loops.Load(); got != 1 {
 		t.Fatalf("active loops = %d, want 1", got)
+	}
+	if w.watching != laterPath {
+		t.Fatalf("installed path = %q, want %q", w.watching, laterPath)
+	}
+	installed := w.fw
+
+	releaseEarlier.release()
+	if err := <-earlierErr; err != nil {
+		t.Fatalf("earlier Watch: %v", err)
+	}
+	if w.fw != installed || w.watching != laterPath {
+		t.Fatalf("earlier Watch replaced installed path %q", w.watching)
+	}
+	if got := w.loops.Load(); got != 1 {
+		t.Fatalf("active loops after earlier Watch = %d, want 1", got)
 	}
 
 	openedMu.Lock()
 	defer openedMu.Unlock()
-	if len(opened) != 2 {
-		t.Fatalf("overlapping Watch opened %d watchers, want 2", len(opened))
+	if opened[0] == nil || opened[0].WatchList() != nil {
+		t.Fatal("earlier watcher was not closed")
 	}
-	open := 0
-	for _, fw := range opened {
-		if fw.WatchList() != nil {
-			open++
-		}
-	}
-	if open != 1 {
-		t.Fatalf("open watchers after overlap = %d, want 1", open)
-	}
-	if w.fw == nil || w.fw.WatchList() == nil {
-		t.Fatal("latest Watch did not leave a running watcher")
+	if opened[1] == nil || opened[1] != installed || opened[1].WatchList() == nil {
+		t.Fatal("later watcher is not the running installation")
 	}
 }
 
@@ -134,12 +153,12 @@ func TestWatchReturnsFilesystemWatcherFailure(t *testing.T) {
 		if !errors.Is(err, want) {
 			t.Fatalf("Watch error = %v, want %v", err, want)
 		}
-		if w.fw != nil || w.loops.Load() != 0 {
+		if w.fw != nil || w.loops.Load() != 0 || w.watching != "" {
 			t.Fatal("failed Watch installed a loop")
 		}
 	})
 
-	t.Run("keeps the running watcher", func(t *testing.T) {
+	t.Run("owning setup failure retires the installed watcher", func(t *testing.T) {
 		dir := t.TempDir()
 		w := NewRepoWatcher(time.Hour)
 		t.Cleanup(func() { closeWatcherWithin(t, w) })
@@ -147,7 +166,16 @@ func TestWatchReturnsFilesystemWatcherFailure(t *testing.T) {
 		if err := w.Watch(dir, nil); err != nil {
 			t.Fatalf("Watch: %v", err)
 		}
+		waitLoopEntered(t, w)
+		if got := w.loops.Load(); got != 1 {
+			t.Fatalf("active loops = %d, want 1", got)
+		}
+		if w.watching != dir {
+			t.Fatalf("installed path = %q, want %q", w.watching, dir)
+		}
 		running := w.fw
+		done := w.loopDone
+
 		want := errors.New("fsnotify: create watcher failed")
 		w.newWatcher = func() (*fsnotify.Watcher, error) {
 			return nil, want
@@ -156,16 +184,183 @@ func TestWatchReturnsFilesystemWatcherFailure(t *testing.T) {
 		if !errors.Is(err, want) {
 			t.Fatalf("Watch error = %v, want %v", err, want)
 		}
-		if w.fw != running {
-			t.Fatal("failed Watch replaced the running watcher")
+		select {
+		case <-done:
+		case <-time.After(watcherLeakTimeout):
+			t.Fatal("original watcher loop did not exit")
 		}
-		if running.WatchList() == nil {
-			t.Fatal("failed Watch closed the running watcher")
+		if w.loops.Load() != 0 || w.fw != nil || w.watching != "" {
+			t.Fatalf("failed setup left path %q with %d loops", w.watching, w.loops.Load())
 		}
-		if w.loops.Load() != 1 {
-			t.Fatalf("active loops = %d, want 1", w.loops.Load())
+		if running.WatchList() != nil {
+			t.Fatal("original watcher was not closed")
 		}
 	})
+
+	t.Run("stale setup failure keeps the installed watcher", func(t *testing.T) {
+		original := t.TempDir()
+		newer := t.TempDir()
+		w := NewRepoWatcher(time.Hour)
+		releaseStale := signalOnce()
+		releaseNewer := signalOnce()
+		var staleWait, newerWait sync.WaitGroup
+		t.Cleanup(func() {
+			releaseStale.release()
+			releaseNewer.release()
+			finished := make(chan struct{})
+			go func() {
+				staleWait.Wait()
+				newerWait.Wait()
+				_ = w.Close()
+				close(finished)
+			}()
+			select {
+			case <-finished:
+			case <-time.After(watcherLeakTimeout):
+				t.Error("Close timed out: watcher goroutine leaked")
+			}
+		})
+
+		if err := w.Watch(original, nil); err != nil {
+			t.Fatalf("Watch: %v", err)
+		}
+		waitLoopEntered(t, w)
+
+		var call atomic.Int32
+		staleEntered := make(chan struct{})
+		newerEntered := make(chan struct{})
+		want := errors.New("fsnotify: create watcher failed")
+		w.newWatcher = func() (*fsnotify.Watcher, error) {
+			switch int(call.Add(1)) - 1 {
+			case 0:
+				close(staleEntered)
+				releaseStale.wait()
+				return nil, want
+			case 1:
+				close(newerEntered)
+				releaseNewer.wait()
+				return fsnotify.NewWatcher()
+			default:
+				t.Errorf("unexpected filesystem watcher")
+				return nil, want
+			}
+		}
+
+		staleErr := make(chan error, 1)
+		newerErr := make(chan error, 1)
+		staleWait.Add(1)
+		go func() {
+			defer staleWait.Done()
+			staleErr <- w.Watch(t.TempDir(), nil)
+		}()
+		select {
+		case <-staleEntered:
+		case <-time.After(watcherLeakTimeout):
+			t.Fatal("stale Watch did not reach its barrier")
+		}
+		newerWait.Add(1)
+		go func() {
+			defer newerWait.Done()
+			newerErr <- w.Watch(newer, nil)
+		}()
+		select {
+		case <-newerEntered:
+		case <-time.After(watcherLeakTimeout):
+			t.Fatal("newer Watch did not reach its barrier")
+		}
+
+		releaseNewer.release()
+		if err := <-newerErr; err != nil {
+			t.Fatalf("newer Watch: %v", err)
+		}
+		waitLoopEntered(t, w)
+		if got := w.loops.Load(); got != 1 {
+			t.Fatalf("active loops = %d, want 1", got)
+		}
+		if w.watching != newer {
+			t.Fatalf("installed path = %q, want %q", w.watching, newer)
+		}
+		installed := w.fw
+
+		releaseStale.release()
+		if err := <-staleErr; err != nil {
+			t.Fatalf("stale Watch error = %v, want nil", err)
+		}
+		if got := w.loops.Load(); got != 1 {
+			t.Fatalf("active loops = %d, want 1", got)
+		}
+		if w.watching != newer || w.fw != installed {
+			t.Fatalf("stale failure changed installed path to %q", w.watching)
+		}
+	})
+
+	t.Run("root registration failure", func(t *testing.T) {
+		dir := t.TempDir()
+		w := NewRepoWatcher(time.Hour)
+		t.Cleanup(func() { closeWatcherWithin(t, w) })
+
+		if err := w.Watch(dir, nil); err != nil {
+			t.Fatalf("Watch: %v", err)
+		}
+		waitLoopEntered(t, w)
+		if w.watching != dir {
+			t.Fatalf("installed path = %q, want %q", w.watching, dir)
+		}
+		running := w.fw
+		done := w.loopDone
+
+		var candidate *fsnotify.Watcher
+		w.newWatcher = func() (*fsnotify.Watcher, error) {
+			fw, err := fsnotify.NewWatcher()
+			candidate = fw
+			return fw, err
+		}
+		missing := filepath.Join(t.TempDir(), "missing")
+		err := w.Watch(missing, nil)
+		if err == nil {
+			t.Fatal("expected root registration error")
+		}
+		select {
+		case <-done:
+		case <-time.After(watcherLeakTimeout):
+			t.Fatal("original watcher loop did not exit")
+		}
+		if w.fw != nil || w.watching != "" || w.loops.Load() != 0 {
+			t.Fatalf("root registration failure left path %q", w.watching)
+		}
+		if running.WatchList() != nil {
+			t.Fatal("original watcher was not closed")
+		}
+		if candidate == nil || candidate.WatchList() != nil {
+			t.Fatal("failed candidate watcher was left open")
+		}
+	})
+}
+
+func TestWatchAfterCloseLeavesNoLoop(t *testing.T) {
+	w := NewRepoWatcher(time.Hour)
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Watch(t.TempDir(), nil); err != nil {
+		t.Fatalf("Watch after Close: %v", err)
+	}
+	if w.loops.Load() != 0 || w.fw != nil || w.watching != "" {
+		t.Fatal("Watch after Close left a loop behind")
+	}
+}
+
+func waitLoopEntered(t *testing.T, w *RepoWatcher) {
+	t.Helper()
+	ready := w.loopReady
+	if ready == nil {
+		t.Fatal("watcher loop was not installed")
+	}
+	select {
+	case <-ready:
+	case <-time.After(watcherLeakTimeout):
+		t.Fatal("watcher loop did not enter select")
+	}
 }
 
 func closeWatcherWithin(t *testing.T, w *RepoWatcher) {
@@ -180,4 +375,19 @@ func closeWatcherWithin(t *testing.T, w *RepoWatcher) {
 	case <-time.After(watcherLeakTimeout):
 		t.Errorf("Close timed out: watcher goroutine leaked")
 	}
+}
+
+type onceSignal struct {
+	ch   chan struct{}
+	once sync.Once
+}
+
+func signalOnce() *onceSignal {
+	return &onceSignal{ch: make(chan struct{})}
+}
+
+func (s *onceSignal) wait() { <-s.ch }
+
+func (s *onceSignal) release() {
+	s.once.Do(func() { close(s.ch) })
 }
