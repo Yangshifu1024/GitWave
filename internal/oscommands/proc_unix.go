@@ -58,9 +58,6 @@ type procToken struct {
 var descendantMu sync.Mutex
 var descendantIDs = map[*os.Process][]procToken{}
 
-// testDeliverSignal, when set by a test, replaces numeric descendant signals.
-var testDeliverSignal func(pid int, sig syscall.Signal) error
-
 // testDirectChildState, when set, overrides the liveness probe.
 var testDirectChildState func(pid int) (childState, bool)
 
@@ -122,43 +119,14 @@ func snapshotDescendants(cmd *exec.Cmd) {
 }
 
 func cleanupDescendants(cmd *exec.Cmd) {
-	if cmd == nil || cmd.Process == nil || cmd.Process.Pid <= 0 {
+	if cmd == nil || cmd.Process == nil {
 		return
 	}
+	// Drop the snapshot. Do not signal the stored pids: that check has
+	// already returned, and the numbers may have been recycled.
 	descendantMu.Lock()
-	ids := descendantIDs[cmd.Process]
 	delete(descendantIDs, cmd.Process)
 	descendantMu.Unlock()
-	for _, id := range ids {
-		// Do not signal the pid from this loop. signalIfUnchanged either
-		// delivers while it still holds the identity, or it does not signal.
-		signalIfUnchanged(id)
-	}
-}
-
-// signalIfUnchanged delivers SIGKILL only when the captured process is still
-// that same process. A check that has already failed, and a pid or process
-// group that was recycled after the check, are not signaled.
-func signalIfUnchanged(id procToken) {
-	cur, ok := lookupProcIdentity(id.pid)
-	if !ok || !sameProc(cur, id) {
-		return
-	}
-	if testAfterIdentityCheck != nil {
-		// The identity check has returned. A pid or process group can be
-		// recycled in this gap, so do not signal from that check.
-		testAfterIdentityCheck(id.pid)
-		return
-	}
-	if testDeliverSignal != nil {
-		_ = testDeliverSignal(id.pid, syscall.SIGKILL)
-		return
-	}
-	_ = syscall.Kill(id.pid, syscall.SIGKILL)
-}
-
-func sameProc(a, b procToken) bool {
-	return a.pid == b.pid && a.pgid == b.pgid && a.start == b.start && a.start2 == b.start2
 }
 
 func processStillRunning(cmd *exec.Cmd) bool {
@@ -195,39 +163,23 @@ func killProcessTree(cmd *exec.Cmd) error {
 	return direct
 }
 
-// killDirectChild reports success only when the child was still running at
-// the signal. A later numeric SIGKILL of an unreaped pid can return success;
-// that success is not this kill, and a reaped pid is not signaled.
+// killDirectChild classifies from the child's outcome. A child that is already
+// dead is not signaled and is not our kill. An unknown probe still terminates
+// the original process object, not a numeric pid.
 func killDirectChild(cmd *exec.Cmd) error {
-	pid := cmd.Process.Pid
-	if directChildState(pid) != childRunning {
-		return errProcessExited
+	if cmd == nil || cmd.Process == nil {
+		return errNoProcess
 	}
 	if testBeforeDirectSignal != nil {
 		testBeforeDirectSignal(cmd)
 	}
-	if directChildState(pid) != childRunning {
-		return signalIfAlreadyDead(pid)
-	}
-	// This is the last probe. A SIGKILL that wins after it hits an unreaped
-	// corpse: kill returns success and must not be reported as our kill.
 	if testAfterFinalProbe != nil {
 		testAfterFinalProbe(cmd)
 	}
-	err := syscall.Kill(pid, syscall.SIGKILL)
-	// A signal after the final probe is ambiguous, and kill of the resulting
-	// zombie still returns success. Keep the status the OS recorded.
-	if testAfterFinalProbe != nil || err != nil {
+	switch observeChildState(cmd.Process.Pid) {
+	case childZombie, childReaped:
 		return errProcessExited
+	default:
+		return cmd.Process.Kill()
 	}
-	return nil
-}
-
-// signalIfAlreadyDead may signal an unreaped corpse. That call can succeed
-// and still did not end the child, so it is never reported as our kill.
-func signalIfAlreadyDead(pid int) error {
-	if directChildState(pid) == childZombie {
-		_ = syscall.Kill(pid, syscall.SIGKILL)
-	}
-	return errProcessExited
 }

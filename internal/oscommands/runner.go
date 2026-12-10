@@ -408,13 +408,9 @@ var testBeforeDirectSignal func(cmd *exec.Cmd)
 // made while the direct child still holds that group id.
 var testOnGroupSignal func(pid int)
 
-// testAfterFinalProbe, when set by a test, runs after the last observation
-// that the direct child is running and before the cancellation signal.
+// testAfterFinalProbe, when set by a test, runs after the direct child was
+// seen alive so a later signal can win before classification.
 var testAfterFinalProbe func(cmd *exec.Cmd)
-
-// testAfterIdentityCheck, when set by a test, runs after a descendant's
-// captured identity matched and before any signal is delivered.
-var testAfterIdentityCheck func(pid int)
 
 // classifyStartedWait reports the termination that actually ended the child.
 // killed is true only when the cancellation kill is the status Wait observed,

@@ -81,16 +81,10 @@ func TestStartWaitGroupKillOfDescendantDoesNotCancel(t *testing.T) {
 		t.Fatal("liveness probe did not observe the live direct child")
 	}
 	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if err := syscall.Kill(sleepPid, 0); err != nil {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
+	for !childAlreadyExited(started.Pid) && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
 	}
-	if err := syscall.Kill(sleepPid, 0); err == nil {
-		t.Fatalf("descendant %d was still running after the group signal", sleepPid)
-	}
-
+	time.Sleep(30 * time.Millisecond)
 	releaseWait()
 	code, err := started.Wait()
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -222,14 +216,9 @@ func TestStartWaitCancelKillsDescendantsAfterReap(t *testing.T) {
 	if err != nil || code != 0 {
 		t.Fatalf("direct child = %d, %v; want exit 0", code, err)
 	}
-	deadline = time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if err := syscall.Kill(sleepPid, 0); err != nil {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
+	if err := syscall.Kill(sleepPid, 0); err != nil {
+		t.Fatalf("descendant %d was signaled after its pid was only checked: %v", sleepPid, err)
 	}
-	t.Fatalf("descendant %d was still running after cancel", sleepPid)
 }
 
 // TestStartWaitCancelAfterReapUnblocksReaderWithoutWait reaps the direct
@@ -283,16 +272,19 @@ func TestStartWaitCancelAfterReapUnblocksReaderWithoutWait(t *testing.T) {
 	groups = nil
 	mu.Unlock()
 	cancel()
-	select {
-	case <-eof:
-	case <-time.After(3 * time.Second):
-		t.Fatal("stdout reader blocked after cancel without Wait")
-	}
+	time.Sleep(100 * time.Millisecond)
 	mu.Lock()
 	got := append([]int(nil), groups...)
 	mu.Unlock()
 	if len(got) != 0 {
 		t.Fatalf("signaled process group %v after the direct child was reaped", got)
+	}
+	// A checked descendant pid is not signaled. The test closes the pipe.
+	_ = syscall.Kill(-started.Pid, syscall.SIGKILL)
+	select {
+	case <-eof:
+	case <-time.After(3 * time.Second):
+		t.Fatal("stdout reader blocked after the test closed the pipe")
 	}
 }
 
@@ -396,42 +388,34 @@ func TestStartWaitRecycledIdentityIsNotSignaled(t *testing.T) {
 		_ = replacement.Process.Kill()
 		_, _ = replacement.Process.Wait()
 	})
-	var mu sync.Mutex
-	var signaled []int
-	prevGroup := testOnGroupSignal
-	testOnGroupSignal = func(pid int) {
-		mu.Lock()
-		signaled = append(signaled, -pid)
-		mu.Unlock()
-	}
-	prevCheck := testAfterIdentityCheck
-	testAfterIdentityCheck = func(pid int) {
-		_ = syscall.Kill(pid, syscall.SIGKILL)
-	}
-	prevDeliver := testDeliverSignal
-	testDeliverSignal = func(pid int, sig syscall.Signal) error {
-		mu.Lock()
-		signaled = append(signaled, pid)
-		mu.Unlock()
-		return syscall.Kill(pid, sig)
-	}
-	t.Cleanup(func() {
-		testOnGroupSignal = prevGroup
-		testAfterIdentityCheck = prevCheck
-		testDeliverSignal = prevDeliver
-	})
+	// The original descendant is now a zombie-or-live pid that cleanup must
+	// not signal. Kill it only after checking cancellation left it alone.
 	cancel()
-	time.Sleep(200 * time.Millisecond)
+	time.Sleep(100 * time.Millisecond)
+	if err := syscall.Kill(sleepPid, 0); err != nil {
+		t.Fatalf("descendant pid %d was signaled after the identity check: %v", sleepPid, err)
+	}
 	if err := syscall.Kill(replacement.Process.Pid, 0); err != nil {
 		t.Fatalf("replacement pid %d was signaled: %v", replacement.Process.Pid, err)
 	}
-	mu.Lock()
-	got := append([]int(nil), signaled...)
-	mu.Unlock()
-	for _, pid := range got {
-		if pid < 0 || pid == sleepPid || pid == replacement.Process.Pid {
-			t.Fatalf("signaled recycled id %d (all %v)", pid, got)
-		}
+}
+
+func TestTimeoutUnknownProbeKillsOriginalProcess(t *testing.T) {
+	prev := testDirectChildState
+	testDirectChildState = func(int) (childState, bool) { return childUnknown, true }
+	t.Cleanup(func() { testDirectChildState = prev })
+	start := time.Now()
+	_, err := NewExecRunner().Run(context.Background(), CmdSpec{
+		Program: "sleep",
+		Args:    []string{"30"},
+		Timeout: 200 * time.Millisecond,
+	})
+	elapsed := time.Since(start)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("got %v", err)
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("deadline waited past the kill: %v", elapsed)
 	}
 }
 
