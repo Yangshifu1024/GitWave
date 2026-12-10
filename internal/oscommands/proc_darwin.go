@@ -35,56 +35,39 @@ func groupMemberPIDs(pgid int) []int {
 }
 
 func lookupProcIdentity(pid int) (procToken, bool) {
+	// PROC_PIDT_BSDINFOWITHUNIQID is one record: pgid, start time, and pid
+	// version. A second lookup can observe a reused pid.
 	var raw [256]byte
 	n, _, errno := syscall.Syscall6(
 		syscall.SYS_PROC_INFO,
 		2, // PROC_INFO_CALL_PIDINFO
 		uintptr(pid),
-		3, // PROC_PIDTBSDINFO
+		18,
 		0,
 		uintptr(unsafe.Pointer(&raw[0])),
 		uintptr(len(raw)),
 	)
-	if errno != 0 || n < 136 {
+	if errno != 0 || n < 172 {
 		return procToken{}, false
 	}
-	version, ok := procVersion(pid)
-	if !ok {
+	got := int(uint32At(raw[12:]))
+	if got != pid {
 		return procToken{}, false
 	}
+	// proc_bsdinfo is 136 bytes. proc_uniqidentifierinfo follows it:
+	// uuid[16], uniqueid, parent uniqueid, then p_idversion at byte 168.
 	return procToken{
-		pid:     int(uint32At(raw[12:])),
+		pid:     got,
 		pgid:    int(uint32At(raw[100:])),
 		start:   uint64At(raw[120:]),
 		start2:  uint64At(raw[128:]),
-		version: version,
+		version: uint32At(raw[168:]),
 		handle:  -1,
 	}, true
 }
 
 func captureProcIdentity(pid int) (procToken, bool) {
 	return lookupProcIdentity(pid)
-}
-
-// procVersion reads the pid version. A recycled pid gets a new version, so
-// the signal syscall can refuse the new process.
-func procVersion(pid int) (uint32, bool) {
-	var raw [64]byte
-	n, _, errno := syscall.Syscall6(
-		syscall.SYS_PROC_INFO,
-		2, // PROC_INFO_CALL_PIDINFO
-		uintptr(pid),
-		17, // PROC_PIDUNIQIDENTIFIERINFO
-		0,
-		uintptr(unsafe.Pointer(&raw[0])),
-		56,
-	)
-	if errno != 0 || n < 36 {
-		return 0, false
-	}
-	// proc_uniqidentifierinfo: uuid[16], uniqueid, parent uniqueid, then
-	// p_idversion at byte 32.
-	return uint32At(raw[32:]), true
 }
 
 // signalAudit delivers sig to the process named by pid and its pid version.

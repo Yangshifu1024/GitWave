@@ -145,6 +145,28 @@ func observeChildState(pid int) childState {
 	return directChildState(pid)
 }
 
+// groupGenerations reads each member once. The pgid and the signal identity
+// come from that observation. A pid reused after the number was listed is not
+// kept, because its record does not belong to pgid.
+func groupGenerations(pgid int) []procToken {
+	if pgid <= 0 {
+		return nil
+	}
+	var ids []procToken
+	for _, pid := range groupMemberPIDs(pgid) {
+		if pid <= 0 || pid == pgid {
+			continue
+		}
+		id, ok := captureProcIdentity(pid)
+		if !ok || id.pid != pid || id.pgid != pgid {
+			closeProcIdentity(id)
+			continue
+		}
+		ids = append(ids, id)
+	}
+	return ids
+}
+
 func snapshotDescendants(cmd *exec.Cmd) {
 	if cmd == nil || cmd.Process == nil {
 		return
@@ -167,30 +189,20 @@ func snapshotIfOriginalGroupLocked(cmd *exec.Cmd) {
 	if !ok || stored.pid <= 0 {
 		return
 	}
+	// pgid was captured at launch. An unreaped zombie still owns it. proc_info
+	// does not describe the corpse, so do not look the leader up again.
 	switch directChildState(stored.pid) {
-	case childZombie:
-		// The corpse still owns this process-group id, so the number cannot
-		// be reused. proc_info does not return zombies; do not look it up.
-	case childRunning:
-		// A running pid is listed only when it is still the captured process.
-		// Exec keeps the start time. A reused pid does not.
-		cur, ok := lookupProcIdentity(stored.pid)
-		if !ok || cur.pid != stored.pid || cur.start != stored.start || cur.start2 != stored.start2 {
-			closeProcIdentity(cur)
-			return
-		}
-		closeProcIdentity(cur)
+	case childZombie, childRunning:
 	default:
 		return
 	}
-	leader := stored.pid
+	leader := stored.pgid
+	if leader <= 0 {
+		leader = stored.pid
+	}
 	var ids []procToken
-	for _, pid := range groupMemberPIDs(leader) {
-		if pid <= 0 || pid == leader {
-			continue
-		}
-		id, ok := captureProcIdentity(pid)
-		if !ok || id.pgid != leader {
+	for _, id := range groupGenerations(leader) {
+		if id.pid <= 0 || id.pid == stored.pid || id.pgid != leader {
 			closeProcIdentity(id)
 			continue
 		}
@@ -351,37 +363,22 @@ func signalLiveChild(cmd *exec.Cmd) error {
 	if directChildState(id.pid) != childRunning {
 		return errProcessExited
 	}
-	// Only the token captured at start. Never signal a token read at kill time.
-	if err := signalCapturedChild(id); err != nil {
-		// Exec keeps this unreaped child and changes its pid version.
-		// A replacement does not keep the captured start time. Kill the
-		// original process object only when the start time still matches.
-		if !sameCapturedStart(id) {
-			return errProcessExited
-		}
-		if err := cmd.Process.Kill(); err != nil {
-			return errProcessExited
-		}
+	// A nil signal is not a claim, and a later zombie is not either. Claim only
+	// when the captured generation itself accepts the signal while it is running.
+	if err := signalCapturedChild(id); err == nil {
+		return markDirectKill(cmd)
 	}
-	// The claim is that this unreaped child stopped running. A nil signal is not.
-	if !childStoppedRunning(id.pid) {
+	// Exec keeps this unreaped child and changes its pid version. The process
+	// is still the one captured at start when its start time matches. Do not
+	// signal a token read from that check, and do not claim merely because the
+	// child is a zombie afterward.
+	if !sameCapturedStart(id) {
+		return errProcessExited
+	}
+	if err := cmd.Process.Kill(); err != nil {
 		return errProcessExited
 	}
 	return markDirectKill(cmd)
-}
-
-func childStoppedRunning(pid int) bool {
-	deadline := time.Now().Add(100 * time.Millisecond)
-	for {
-		switch directChildState(pid) {
-		case childZombie, childReaped:
-			return true
-		}
-		if time.Now().After(deadline) {
-			return false
-		}
-		time.Sleep(time.Millisecond)
-	}
 }
 
 // sameCapturedStart reports that pid is still the process captured in id.

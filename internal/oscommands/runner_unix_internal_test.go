@@ -630,6 +630,102 @@ func TestStartWaitReapedGroupIsNotResnapshotted(t *testing.T) {
 	}
 }
 
+func TestStartWaitPIDReusedBeforeCaptureIsNotSignaled(t *testing.T) {
+	cmd := exec.Command("sh", "-c", "sleep 60 & echo $!; exit 0")
+	configureProcAttr(cmd)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+			_, _ = cmd.Process.Wait()
+		}
+	})
+	if err := afterProcessStart(cmd); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		descendantMu.Lock()
+		ids := descendantIDs[cmd.Process]
+		delete(descendantIDs, cmd.Process)
+		direct := directChild[cmd.Process]
+		delete(directChild, cmd.Process)
+		delete(reapReady, cmd.Process)
+		delete(killClaim, cmd.Process)
+		descendantMu.Unlock()
+		for _, id := range ids {
+			closeProcIdentity(id)
+		}
+		closeProcIdentity(direct)
+	})
+	noteExitedChild(cmd)
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	sleepPid, err := strconv.Atoi(strings.TrimSpace(line))
+	if err != nil || sleepPid <= 0 {
+		t.Fatalf("descendant pid %q: %v", line, err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(sleepPid, syscall.SIGKILL) })
+	if directChildState(cmd.Process.Pid) != childZombie {
+		t.Fatalf("leader state = %v, want unreaped zombie", directChildState(cmd.Process.Pid))
+	}
+	descendantMu.Lock()
+	stored := directChild[cmd.Process]
+	var captured []procToken
+	captured = append(captured, descendantIDs[cmd.Process]...)
+	descendantMu.Unlock()
+	if stored.pgid <= 0 {
+		t.Fatal("launch process group was not captured")
+	}
+	var found bool
+	for _, id := range captured {
+		if id.pid == sleepPid && id.pgid == stored.pgid && id.version != 0 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("zombie leader did not keep the launch group's descendant")
+	}
+	replacement := exec.Command("sleep", "30")
+	if err := replacement.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = replacement.Process.Kill()
+		_, _ = replacement.Process.Wait()
+	})
+	// The number is what a group list would return after reuse. The identity
+	// read must not adopt it into this group.
+	for _, id := range groupGenerations(stored.pgid) {
+		if id.pid == replacement.Process.Pid {
+			t.Fatalf("replacement %d was captured for group %d", id.pid, stored.pgid)
+		}
+	}
+	if err := syscall.Kill(replacement.Process.Pid, 0); err != nil {
+		t.Fatalf("replacement %d was signaled: %v", replacement.Process.Pid, err)
+	}
+	for _, id := range captured {
+		if id.pid == sleepPid {
+			_ = deliverSignal(id)
+		}
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := syscall.Kill(sleepPid, 0); err != nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("descendant %d in the launch group was not terminated", sleepPid)
+}
+
 func TestRunStreamCancelTerminatesCapturedDescendant(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
