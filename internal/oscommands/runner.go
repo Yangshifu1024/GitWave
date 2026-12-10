@@ -270,10 +270,30 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 	_ = errW.Close()
 
 	exited := make(chan struct{})
+	waitCh := make(chan error, 1)
+	var finishMu sync.Mutex
+	finished := false
+	killed := false
+	go func() {
+		err := cmd.Wait()
+		finishMu.Lock()
+		finished = true
+		finishMu.Unlock()
+		waitCh <- err
+		close(exited)
+	}()
 	go func() {
 		select {
 		case <-runCtx.Done():
-			killProcessTree(cmd)
+			finishMu.Lock()
+			alreadyDone := finished
+			if !alreadyDone {
+				killed = true
+			}
+			finishMu.Unlock()
+			if !alreadyDone {
+				killProcessTree(cmd)
+			}
 		case <-exited:
 		}
 	}()
@@ -281,25 +301,30 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 		Stdout: outR,
 		Stderr: errR,
 		Wait: func() (int, error) {
-			waitErr := cmd.Wait()
-			close(exited)
-			// Classify before canceling the timeout. Cleanup must not turn a
-			// normal non-zero exit into context.Canceled.
+			waitErr := <-waitCh
+			finishMu.Lock()
+			wasKilled := killed
+			finishMu.Unlock()
 			ctxErr := runCtx.Err()
 			if cancel != nil {
 				cancel()
 			}
-			if ctxErr != nil && waitErr != nil {
+			if waitErr == nil {
+				return 0, nil
+			}
+			var exitErr *exec.ExitError
+			if errors.As(waitErr, &exitErr) && exitErr.ExitCode() >= 0 {
+				// The child completed with this status. A later cancel does
+				// not replace that result.
+				return exitErr.ExitCode(), nil
+			}
+			if wasKilled && ctxErr != nil {
 				return -1, ctxErr
 			}
-			if waitErr != nil {
-				var exitErr *exec.ExitError
-				if errors.As(waitErr, &exitErr) {
-					return exitErr.ExitCode(), nil
-				}
-				return -1, waitErr
+			if errors.As(waitErr, &exitErr) {
+				return exitErr.ExitCode(), nil
 			}
-			return 0, nil
+			return -1, waitErr
 		},
 	}, nil
 }

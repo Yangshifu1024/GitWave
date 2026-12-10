@@ -96,7 +96,7 @@ type historySnapEntry struct {
 var (
 	historySnapMu        sync.Mutex
 	historySnaps         = map[string]historySnapEntry{}
-	historyOrdMu         sync.Mutex
+	historyOrdMu         historyMapLock
 	historyWalkCap       = 8
 	historyLogWalkSeq    atomic.Uint64
 	historyLogWalkClock  atomic.Uint64
@@ -120,6 +120,9 @@ var (
 	historyOnReadWait func()
 	// historyOnLockWait runs when a page is about to wait for the walk gate.
 	historyOnLockWait func()
+	// historyOnMapLockWait runs when a cursor lookup is about to wait for the
+	// global walk map lock.
+	historyOnMapLockWait func()
 	// historyConfigureStdout lets a test set a writer gate before Git runs.
 	// Production leaves it nil and does not read or reset historyTestGate.
 	historyConfigureStdout func(*retainBuf)
@@ -759,15 +762,80 @@ func historyLogEmpty(stderr []byte) bool {
 }
 
 func historyLogWalkByID(ctx context.Context, id string) (*historyLogWalk, error) {
-	if err := ctx.Err(); err != nil {
+	if err := historyOrdMu.LockContext(ctx); err != nil {
 		return nil, err
 	}
-	historyOrdMu.Lock()
 	defer historyOrdMu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	return historyLogWalksByID[id], nil
+}
+
+// historyMapLock is a mutex whose wait returns when the caller's context is
+// canceled, including after the waiter is already queued.
+type historyMapLock struct {
+	mu    sync.Mutex
+	held  bool
+	queue []*historyMapWaiter
+}
+
+type historyMapWaiter struct {
+	ready chan struct{}
+}
+
+func (m *historyMapLock) Lock() {
+	_ = m.LockContext(context.Background())
+}
+
+func (m *historyMapLock) LockContext(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	if !m.held {
+		m.held = true
+		m.mu.Unlock()
+		return nil
+	}
+	waiter := &historyMapWaiter{ready: make(chan struct{})}
+	m.queue = append(m.queue, waiter)
+	m.mu.Unlock()
+	if historyOnMapLockWait != nil {
+		historyOnMapLockWait()
+	}
+	select {
+	case <-waiter.ready:
+		return nil
+	case <-ctx.Done():
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		for i, queued := range m.queue {
+			if queued == waiter {
+				m.queue = append(m.queue[:i], m.queue[i+1:]...)
+				return ctx.Err()
+			}
+		}
+		// The lock was granted as this caller canceled. Release it.
+		m.unlockLocked()
+		return ctx.Err()
+	}
+}
+
+func (m *historyMapLock) Unlock() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.unlockLocked()
+}
+
+func (m *historyMapLock) unlockLocked() {
+	if len(m.queue) == 0 {
+		m.held = false
+		return
+	}
+	waiter := m.queue[0]
+	m.queue = m.queue[1:]
+	close(waiter.ready)
 }
 
 func historyLogWalkLimit() int {
@@ -791,10 +859,18 @@ func evictHistoryWalks() []*historyLogWalk {
 		}
 		delete(historyLogWalksByID, oldest.id)
 		delete(historyLogWalksByKey, oldest.key)
-		oldest.beginStop()
 		stopped = append(stopped, oldest)
 	}
 	return stopped
+}
+
+func stopWalks(walks []*historyLogWalk) {
+	for _, walk := range walks {
+		if walk != nil {
+			walk.beginStop()
+		}
+	}
+	joinWalks(walks)
 }
 
 func joinWalks(walks []*historyLogWalk) {
@@ -858,16 +934,15 @@ func (c *GitClient) prepareHistoryWalk(ctx context.Context, repoPath, repoKey st
 	historyOrdMu.Lock()
 	var stopped []*historyLogWalk
 	if existing := historyLogWalksByKey[key]; existing != nil && existing.usable() {
-		walk.beginStop()
 		stopped = append(stopped, walk)
 		existing.touch()
 		historyOrdMu.Unlock()
-		joinWalks(stopped)
+		stopWalks(stopped)
 		return existing, nil
 	}
 	if previous := historyLogWalksByKey[key]; previous != nil {
 		delete(historyLogWalksByID, previous.id)
-		previous.beginStop()
+		delete(historyLogWalksByKey, previous.key)
 		stopped = append(stopped, previous)
 	}
 	historyLogWalksByKey[key] = walk
@@ -875,7 +950,7 @@ func (c *GitClient) prepareHistoryWalk(ctx context.Context, repoPath, repoKey st
 	stopped = append(stopped, evictHistoryWalks()...)
 	kept := historyLogWalksByID[walk.id] != nil
 	historyOrdMu.Unlock()
-	joinWalks(stopped)
+	stopWalks(stopped)
 	if !kept {
 		return nil, errWalkExpired
 	}

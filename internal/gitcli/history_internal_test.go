@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -973,6 +974,140 @@ func TestCommitLogPageBoundsIdleReadAhead(t *testing.T) {
 	}
 }
 
+type blockingCloser struct {
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (b *blockingCloser) Read([]byte) (int, error) { return 0, io.EOF }
+func (b *blockingCloser) Close() error {
+	b.once.Do(func() { close(b.entered) })
+	<-b.release
+	return nil
+}
+
+func TestEvictBlockingCloseDoesNotTrapCanceledLookup(t *testing.T) {
+	prevHook := historyOnMapLockWait
+	t.Cleanup(func() { historyOnMapLockWait = prevHook })
+
+	historyOrdMu.Lock()
+	waited := make(chan struct{})
+	var once sync.Once
+	historyOnMapLockWait = func() {
+		once.Do(func() { close(waited) })
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := historyLogWalkByID(ctx, "missing")
+		errCh <- err
+	}()
+	select {
+	case <-waited:
+	case <-time.After(2 * time.Second):
+		historyOrdMu.Unlock()
+		t.Fatal("lookup did not wait for the global mutex")
+	}
+	cancel()
+	select {
+	case err := <-errCh:
+		if !errors.Is(err, context.Canceled) {
+			historyOrdMu.Unlock()
+			t.Fatalf("canceled lookup returned %v", err)
+		}
+	case <-time.After(500 * time.Millisecond):
+		historyOrdMu.Unlock()
+		t.Fatal("canceled lookup stayed blocked on the global mutex")
+	}
+	historyOrdMu.Unlock()
+
+	release := make(chan struct{})
+	closer := &blockingCloser{entered: make(chan struct{}), release: release}
+	stuck := &historyLogWalk{
+		id:         "wblock",
+		repo:       "block-repo",
+		fp:         "fp",
+		stdoutPipe: closer,
+		stdout:     newRetainBuf(nil),
+		doneCh:     make(chan struct{}),
+		started:    make(chan struct{}),
+		exitCh:     make(chan walkExit, 1),
+		cancel:     func() {},
+	}
+	close(stuck.started)
+	close(stuck.doneCh)
+	stuck.used.Store(1)
+	fresh := &historyLogWalk{
+		id:      "wkeep",
+		repo:    "keep-repo",
+		fp:      "fp",
+		stdout:  newRetainBuf(nil),
+		doneCh:  make(chan struct{}),
+		started: make(chan struct{}),
+		exitCh:  make(chan walkExit, 1),
+		cancel:  func() {},
+	}
+	close(fresh.started)
+	close(fresh.doneCh)
+	fresh.stdout.Close()
+	fresh.used.Store(2)
+	prevCap := historyWalkCap
+	historyWalkCap = 1
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+		historyWalkCap = prevCap
+		historyOrdMu.Lock()
+		delete(historyLogWalksByID, stuck.id)
+		delete(historyLogWalksByKey, historyLogWalkKey{repo: stuck.repo, fp: stuck.fp})
+		delete(historyLogWalksByID, fresh.id)
+		delete(historyLogWalksByKey, historyLogWalkKey{repo: fresh.repo, fp: fresh.fp})
+		historyOrdMu.Unlock()
+	})
+	historyOrdMu.Lock()
+	historyLogWalksByID[stuck.id] = stuck
+	historyLogWalksByKey[historyLogWalkKey{repo: stuck.repo, fp: stuck.fp}] = stuck
+	historyLogWalksByID[fresh.id] = fresh
+	historyLogWalksByKey[historyLogWalkKey{repo: fresh.repo, fp: fresh.fp}] = fresh
+	stopped := evictHistoryWalks()
+	historyOrdMu.Unlock()
+	doneClose := make(chan struct{})
+	go func() {
+		stopWalks(stopped)
+		close(doneClose)
+	}()
+	select {
+	case <-closer.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("eviction did not close the pipe")
+	}
+	lookCtx, lookCancel := context.WithCancel(context.Background())
+	lookCancel()
+	started := time.Now()
+	_, lookErr := historyLogWalkByID(lookCtx, stuck.id)
+	if elapsed := time.Since(started); elapsed > 200*time.Millisecond {
+		t.Fatalf("lookup waited %s for pipe Close", elapsed)
+	}
+	if !errors.Is(lookErr, context.Canceled) {
+		t.Fatalf("lookup err = %v, want context.Canceled", lookErr)
+	}
+	select {
+	case <-doneClose:
+		t.Fatal("stream join finished while Close was still blocked")
+	default:
+	}
+	close(release)
+	select {
+	case <-doneClose:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stream join did not finish after Close unblocked")
+	}
+}
+
 func TestEvictStuckPipeDoesNotBlockCanceledLookup(t *testing.T) {
 	readEnd, writeEnd, err := os.Pipe()
 	if err != nil {
@@ -1128,12 +1263,11 @@ func dropWalksForRepo(repo string) {
 		if walk.repo == key {
 			delete(historyLogWalksByID, id)
 			delete(historyLogWalksByKey, walk.key)
-			walk.beginStop()
 			stopped = append(stopped, walk)
 		}
 	}
 	historyOrdMu.Unlock()
-	joinWalks(stopped)
+	stopWalks(stopped)
 }
 
 func walksForRepo(repo string) []*historyLogWalk {

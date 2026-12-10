@@ -41,6 +41,58 @@ func TestStartWaitPreservesExit128(t *testing.T) {
 	}
 }
 
+func TestStartWaitKeepsExit128AfterLaterCancel(t *testing.T) {
+	runner := oscommands.NewExecRunner()
+	ctx, cancel := context.WithCancel(context.Background())
+	spec := oscommands.CmdSpec{Timeout: -1}
+	if runtime.GOOS == "windows" {
+		spec.Program = "cmd"
+		spec.Args = []string{"/c", "exit 128"}
+	} else {
+		spec.Program = "sh"
+		spec.Args = []string{"-c", "exit 128"}
+	}
+	started, err := runner.Start(ctx, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _, _ = io.Copy(io.Discard, started.Stdout) }()
+	go func() { _, _ = io.Copy(io.Discard, started.Stderr) }()
+	time.Sleep(200 * time.Millisecond)
+	cancel()
+	code, err := started.Wait()
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("completed exit 128 was reported as %v", err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code != 128 {
+		t.Fatalf("exit code = %d, want 128", code)
+	}
+
+	ctx, cancel = context.WithCancel(context.Background())
+	running := oscommands.CmdSpec{Timeout: -1}
+	if runtime.GOOS == "windows" {
+		running.Program = "cmd"
+		running.Args = []string{"/c", "ping -n 30 127.0.0.1"}
+	} else {
+		running.Program = "sh"
+		running.Args = []string{"-c", "sleep 30"}
+	}
+	live, err := runner.Start(ctx, running)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _, _ = io.Copy(io.Discard, live.Stdout) }()
+	go func() { _, _ = io.Copy(io.Discard, live.Stderr) }()
+	cancel()
+	_, err = live.Wait()
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled running process returned %v", err)
+	}
+}
+
 func TestExecRunnerLargeStdoutNoDeadlock(t *testing.T) {
 	runner := oscommands.NewExecRunner()
 	var spec oscommands.CmdSpec
