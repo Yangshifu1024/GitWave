@@ -346,3 +346,371 @@ time.sleep(60)
 		t.Fatalf("unrelated pid %d was signaled: %v", unrelated.Process.Pid, err)
 	}
 }
+
+func TestStartWaitLinuxLeaderRejoinDoesNotKeepEntrant(t *testing.T) {
+	helper := exec.Command("sleep", "30")
+	helper.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := helper.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = helper.Process.Kill()
+		_, _ = helper.Process.Wait()
+	})
+	dir := t.TempDir()
+	join, leave, rejoin := dir+"/join", dir+"/leave", dir+"/rejoin"
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reader.Close() })
+	descendant := exec.Command("python3", "-c", `
+import os, time, sys
+join, leave = sys.argv[1], sys.argv[2]
+while True:
+    try:
+        leader = int(open(join).read().strip())
+        break
+    except Exception:
+        time.sleep(0.02)
+os.setpgid(0, leader)
+while not os.path.exists(leave):
+    time.sleep(0.02)
+time.sleep(60)
+`, join, leave)
+	descendant.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	descendant.ExtraFiles = []*os.File{writer}
+	if err := descendant.Start(); err != nil {
+		t.Fatal(err)
+	}
+	_ = writer.Close()
+	t.Cleanup(func() {
+		if descendant.Process != nil {
+			_ = descendant.Process.Kill()
+			_, _ = descendant.Process.Wait()
+		}
+	})
+	leader := exec.Command("python3", "-c", `
+import os, time, sys
+leave, rejoin, helper = sys.argv[1], sys.argv[2], int(sys.argv[3])
+while not os.path.exists(leave):
+    time.sleep(0.02)
+os.setpgid(0, helper)
+while not os.path.exists(rejoin):
+    time.sleep(0.02)
+os.setpgid(0, os.getpid())
+time.sleep(60)
+`, leave, rejoin, strconv.Itoa(helper.Process.Pid))
+	configureProcAttr(leader)
+	if err := leader.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if leader.Process != nil {
+			_ = leader.Process.Kill()
+			_, _ = leader.Process.Wait()
+		}
+	})
+	if descendant.Process.Pid >= leader.Process.Pid {
+		t.Fatalf("descendant pid %d is not read before leader %d", descendant.Process.Pid, leader.Process.Pid)
+	}
+	if err := os.WriteFile(join, []byte(strconv.Itoa(leader.Process.Pid)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		dgid, derr := syscall.Getpgid(descendant.Process.Pid)
+		lgid, lerr := syscall.Getpgid(leader.Process.Pid)
+		if derr == nil && lerr == nil && dgid == leader.Process.Pid && lgid == leader.Process.Pid {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if dgid, err := syscall.Getpgid(descendant.Process.Pid); err != nil || dgid != leader.Process.Pid {
+		t.Fatalf("descendant pgid = %d, err %v; want %d", dgid, err, leader.Process.Pid)
+	}
+	unrelated := exec.Command("python3", "-c", `
+import os, time, sys
+leave, leader = sys.argv[1], int(sys.argv[2])
+while not os.path.exists(leave):
+    time.sleep(0.02)
+os.setpgid(0, leader)
+time.sleep(60)
+`, leave, strconv.Itoa(leader.Process.Pid))
+	unrelated.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := unrelated.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if unrelated.Process != nil {
+			_ = unrelated.Process.Kill()
+			_, _ = unrelated.Process.Wait()
+		}
+		testAfterLaunchLeaderEntry = nil
+		testAfterLeaderAbsence = nil
+		testOnCapture = nil
+	})
+	if unrelated.Process.Pid <= leader.Process.Pid {
+		t.Fatalf("unrelated pid %d is not read after leader %d", unrelated.Process.Pid, leader.Process.Pid)
+	}
+	if err := afterProcessStart(leader); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		descendantMu.Lock()
+		ids := descendantIDs[leader.Process]
+		delete(descendantIDs, leader.Process)
+		direct := directChild[leader.Process]
+		delete(directChild, leader.Process)
+		delete(reapReady, leader.Process)
+		delete(killClaim, leader.Process)
+		delete(leftLaunchGroup, leader.Process)
+		descendantMu.Unlock()
+		for _, id := range ids {
+			closeProcIdentity(id)
+		}
+		closeProcIdentity(direct)
+	})
+	opened := map[int]int{}
+	testOnCapture = func(pid int) { opened[pid]++ }
+	var hookErr string
+	testAfterLaunchLeaderEntry = func() {
+		if err := os.WriteFile(leave, []byte("x"), 0o644); err != nil {
+			hookErr = err.Error()
+			return
+		}
+		wait := time.Now().Add(3 * time.Second)
+		for time.Now().Before(wait) {
+			lgid, lerr := syscall.Getpgid(leader.Process.Pid)
+			ugid, uerr := syscall.Getpgid(unrelated.Process.Pid)
+			if lerr == nil && uerr == nil && lgid != leader.Process.Pid && ugid == leader.Process.Pid {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		hookErr = "leader did not leave before rejoining"
+	}
+	testAfterLeaderAbsence = func() {
+		if err := os.WriteFile(rejoin, []byte("x"), 0o644); err != nil {
+			hookErr = err.Error()
+			return
+		}
+		wait := time.Now().Add(3 * time.Second)
+		for time.Now().Before(wait) {
+			lgid, lerr := syscall.Getpgid(leader.Process.Pid)
+			if lerr == nil && lgid == leader.Process.Pid {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		hookErr = "leader did not rejoin the launch group"
+	}
+	snapshotDescendants(leader)
+	if hookErr != "" {
+		t.Fatal(hookErr)
+	}
+	if lgid, err := syscall.Getpgid(leader.Process.Pid); err != nil || lgid != leader.Process.Pid {
+		t.Fatalf("leader pgid = %d, err %v; want rejoin %d", lgid, err, leader.Process.Pid)
+	}
+	if ugid, err := syscall.Getpgid(unrelated.Process.Pid); err != nil || ugid != leader.Process.Pid {
+		t.Fatalf("unrelated pgid = %d, err %v; want %d", ugid, err, leader.Process.Pid)
+	}
+	if opened[unrelated.Process.Pid] != 0 {
+		t.Fatalf("unrelated pid was opened %d times", opened[unrelated.Process.Pid])
+	}
+	descendantMu.Lock()
+	found := false
+	for _, id := range descendantIDs[leader.Process] {
+		if id.pid == unrelated.Process.Pid {
+			descendantMu.Unlock()
+			t.Fatalf("unrelated pid %d that entered while the leader was gone was snapshotted", id.pid)
+		}
+		if id.pid == descendant.Process.Pid && id.pgid == leader.Process.Pid && platformCaptured(id) {
+			found = true
+		}
+	}
+	descendantMu.Unlock()
+	if !found {
+		t.Fatal("descendant verified while the leader owned the group was dropped")
+	}
+	eof := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(io.Discard, reader)
+		close(eof)
+	}()
+	cleanupDescendants(leader)
+	select {
+	case <-eof:
+	case <-time.After(3 * time.Second):
+		t.Fatal("reader blocked; the launch-group descendant was not terminated")
+	}
+	if directChildState(leader.Process.Pid) != childRunning {
+		t.Fatalf("cleanup rewrote the direct child state to %v", directChildState(leader.Process.Pid))
+	}
+	if err := syscall.Kill(unrelated.Process.Pid, 0); err != nil {
+		t.Fatalf("unrelated pid %d was signaled: %v", unrelated.Process.Pid, err)
+	}
+}
+
+func TestStartWaitLinuxScanStopsBeforeLeaderRow(t *testing.T) {
+	helper := exec.Command("sleep", "30")
+	helper.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := helper.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = helper.Process.Kill()
+		_, _ = helper.Process.Wait()
+	})
+	dir := t.TempDir()
+	join, leave := dir+"/join", dir+"/leave"
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reader.Close() })
+	descendant := exec.Command("python3", "-c", `
+import os, time, sys
+join, leave = sys.argv[1], sys.argv[2]
+while True:
+    try:
+        leader = int(open(join).read().strip())
+        break
+    except Exception:
+        time.sleep(0.02)
+os.setpgid(0, leader)
+while not os.path.exists(leave):
+    time.sleep(0.02)
+time.sleep(60)
+`, join, leave)
+	descendant.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	descendant.ExtraFiles = []*os.File{writer}
+	if err := descendant.Start(); err != nil {
+		t.Fatal(err)
+	}
+	_ = writer.Close()
+	t.Cleanup(func() {
+		if descendant.Process != nil {
+			_ = descendant.Process.Kill()
+			_, _ = descendant.Process.Wait()
+		}
+	})
+	leader := exec.Command("python3", "-c", `
+import os, time, sys
+leave, helper = sys.argv[1], int(sys.argv[2])
+while not os.path.exists(leave):
+    time.sleep(0.02)
+os.setpgid(0, helper)
+time.sleep(60)
+`, leave, strconv.Itoa(helper.Process.Pid))
+	configureProcAttr(leader)
+	if err := leader.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if leader.Process != nil {
+			_ = leader.Process.Kill()
+			_, _ = leader.Process.Wait()
+		}
+		testAfterVerifiedMember = nil
+		testAfterLaunchLeaderEntry = nil
+		testOnCapture = nil
+	})
+	if descendant.Process.Pid >= leader.Process.Pid {
+		t.Fatalf("descendant pid %d is not read before leader %d", descendant.Process.Pid, leader.Process.Pid)
+	}
+	if err := os.WriteFile(join, []byte(strconv.Itoa(leader.Process.Pid)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		dgid, derr := syscall.Getpgid(descendant.Process.Pid)
+		lgid, lerr := syscall.Getpgid(leader.Process.Pid)
+		if derr == nil && lerr == nil && dgid == leader.Process.Pid && lgid == leader.Process.Pid {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if dgid, err := syscall.Getpgid(descendant.Process.Pid); err != nil || dgid != leader.Process.Pid {
+		t.Fatalf("descendant pgid = %d, err %v; want %d", dgid, err, leader.Process.Pid)
+	}
+	if err := afterProcessStart(leader); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		descendantMu.Lock()
+		ids := descendantIDs[leader.Process]
+		delete(descendantIDs, leader.Process)
+		direct := directChild[leader.Process]
+		delete(directChild, leader.Process)
+		delete(reapReady, leader.Process)
+		delete(killClaim, leader.Process)
+		delete(leftLaunchGroup, leader.Process)
+		descendantMu.Unlock()
+		for _, id := range ids {
+			closeProcIdentity(id)
+		}
+		closeProcIdentity(direct)
+	})
+	opened := map[int]int{}
+	testOnCapture = func(pid int) { opened[pid]++ }
+	leaderRow := false
+	testAfterLaunchLeaderEntry = func() { leaderRow = true }
+	var hookErr string
+	testAfterVerifiedMember = func() {
+		if err := os.WriteFile(leave, []byte("x"), 0o644); err != nil {
+			hookErr = err.Error()
+			return
+		}
+		wait := time.Now().Add(3 * time.Second)
+		for time.Now().Before(wait) {
+			lgid, lerr := syscall.Getpgid(leader.Process.Pid)
+			if lerr == nil && lgid != leader.Process.Pid {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		hookErr = "leader did not leave before its row"
+	}
+	snapshotDescendants(leader)
+	if hookErr != "" {
+		t.Fatal(hookErr)
+	}
+	if leaderRow {
+		t.Fatal("scan reached the leader row after ownership was lost")
+	}
+	if opened[descendant.Process.Pid] != 1 {
+		t.Fatalf("descendant pid opened %d times, want 1", opened[descendant.Process.Pid])
+	}
+	if opened[leader.Process.Pid] != 0 {
+		t.Fatalf("leader pid opened %d times after the scan stopped", opened[leader.Process.Pid])
+	}
+	descendantMu.Lock()
+	found := false
+	for _, id := range descendantIDs[leader.Process] {
+		if id.pid == descendant.Process.Pid && id.pgid == leader.Process.Pid && platformCaptured(id) {
+			found = true
+		}
+	}
+	descendantMu.Unlock()
+	if !found {
+		t.Fatal("member verified before the leader row was discarded")
+	}
+	eof := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(io.Discard, reader)
+		close(eof)
+	}()
+	cleanupDescendants(leader)
+	select {
+	case <-eof:
+	case <-time.After(3 * time.Second):
+		t.Fatal("reader blocked; the launch-group descendant was not terminated")
+	}
+	if opened[descendant.Process.Pid] != 1 {
+		t.Fatalf("cleanup opened the descendant pid again (%d)", opened[descendant.Process.Pid])
+	}
+	if directChildState(leader.Process.Pid) != childRunning {
+		t.Fatalf("cleanup rewrote the direct child state to %v", directChildState(leader.Process.Pid))
+	}
+}

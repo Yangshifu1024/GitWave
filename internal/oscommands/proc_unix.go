@@ -162,8 +162,22 @@ func groupGenerations(pgid int) []procToken {
 	if pgid <= 0 {
 		return nil
 	}
+	pids := groupMemberPIDs(pgid)
+	verified := takeVerifiedMembers()
+	_ = takeGroupScanStopped()
+	if len(verified) > 0 {
+		var ids []procToken
+		for _, id := range verified {
+			if id.pid <= 0 || id.pid == pgid || id.pgid != pgid {
+				closeProcIdentity(id)
+				continue
+			}
+			ids = append(ids, id)
+		}
+		return ids
+	}
 	var ids []procToken
-	for _, pid := range groupMemberPIDs(pgid) {
+	for _, pid := range pids {
 		if pid <= 0 || pid == pgid {
 			continue
 		}
@@ -190,6 +204,27 @@ func takeGroupScanStopped() bool {
 	stopped := groupScanStopped
 	groupScanStopped = false
 	return stopped
+}
+
+// verifiedDuringScan holds identities captured while the leader still owned
+// the launch group. Snapshot must use these tokens and must not open the pid again.
+var verifiedDuringScan []procToken
+
+func addVerifiedMember(id procToken) {
+	verifiedDuringScan = append(verifiedDuringScan, id)
+}
+
+func clearVerifiedMembers() {
+	for _, id := range verifiedDuringScan {
+		closeProcIdentity(id)
+	}
+	verifiedDuringScan = nil
+}
+
+func takeVerifiedMembers() []procToken {
+	ids := verifiedDuringScan
+	verifiedDuringScan = nil
+	return ids
 }
 
 // testAfterLaunchOwnership, when set, runs after the launch-group listing has
@@ -226,6 +261,7 @@ func snapshotIfOriginalGroupLocked(cmd *exec.Cmd) {
 	// the only candidates. A pid read after the leader has left is not a member.
 	members := groupMemberPIDs(stored.pgid)
 	stopped := takeGroupScanStopped()
+	verified := takeVerifiedMembers()
 	owns := false
 	for _, pid := range members {
 		if pid == stored.pid {
@@ -233,40 +269,29 @@ func snapshotIfOriginalGroupLocked(cmd *exec.Cmd) {
 			break
 		}
 	}
-	if !owns {
+	// The leader row can be missing because the scan stopped first. Identities
+	// already verified while ownership held are still retained.
+	if !owns && len(verified) == 0 {
 		if directChildState(stored.pid) != childZombie {
 			leftLaunchGroup[cmd.Process] = true
 		}
 		return
 	}
-	if testAfterLaunchOwnership != nil {
+	if owns && testAfterLaunchOwnership != nil {
 		hook := testAfterLaunchOwnership
 		testAfterLaunchOwnership = nil
 		descendantMu.Unlock()
 		hook()
 		descendantMu.Lock()
 	}
-	// Pids read after the leader left were discarded. Keep identities that
-	// were already verified while ownership held, and do not replace them
-	// with a partial scan. Cleanup of those tokens does not signal the leader.
-	if stopped {
-		ids := append([]procToken(nil), descendantIDs[cmd.Process]...)
-		seen := make(map[int]bool, len(ids))
-		for _, id := range ids {
-			seen[id.pid] = true
+	if len(verified) > 0 {
+		// These tokens were captured while the leader still owned the group.
+		// Do not open the raw pid again. A stopped scan keeps them even when
+		// the leader row was not reached.
+		retainVerified(cmd, stored, verified, stopped || !owns)
+		if !owns && directChildState(stored.pid) != childZombie {
+			leftLaunchGroup[cmd.Process] = true
 		}
-		for _, pid := range members {
-			if pid <= 0 || pid == stored.pid || seen[pid] {
-				continue
-			}
-			id, ok := captureProcIdentity(pid)
-			if !ok || id.pid != pid || id.pgid != stored.pgid {
-				closeProcIdentity(id)
-				continue
-			}
-			ids = append(ids, id)
-		}
-		descendantIDs[cmd.Process] = ids
 		return
 	}
 	// These pids are the only candidates. Listing the group again would
@@ -295,6 +320,39 @@ func snapshotIfOriginalGroupLocked(cmd *exec.Cmd) {
 	for _, id := range prev {
 		closeProcIdentity(id)
 	}
+}
+
+// retainVerified stores identities captured while ownership held.
+// merge keeps tokens already stored from an earlier verification.
+func retainVerified(cmd *exec.Cmd, stored procToken, verified []procToken, merge bool) {
+	seen := make(map[int]bool)
+	var ids []procToken
+	if merge {
+		ids = append(ids, descendantIDs[cmd.Process]...)
+		for _, id := range ids {
+			seen[id.pid] = true
+		}
+	}
+	for _, id := range verified {
+		if id.pid <= 0 || id.pid == stored.pid || seen[id.pid] {
+			closeProcIdentity(id)
+			continue
+		}
+		ids = append(ids, id)
+		seen[id.pid] = true
+	}
+	if !merge && len(ids) == 0 {
+		return
+	}
+	if !merge {
+		prev := descendantIDs[cmd.Process]
+		descendantIDs[cmd.Process] = ids
+		for _, id := range prev {
+			closeProcIdentity(id)
+		}
+		return
+	}
+	descendantIDs[cmd.Process] = ids
 }
 
 func cleanupDescendants(cmd *exec.Cmd) {

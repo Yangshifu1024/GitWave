@@ -17,8 +17,20 @@ import (
 // been accepted and before later pids in that scan are read. Production leaves it nil.
 var testAfterLaunchLeaderEntry func()
 
+// testAfterVerifiedMember runs after a member is captured while the leader still
+// owns the group, before the next pid is read. Production leaves it nil.
+var testAfterVerifiedMember func()
+
+// testAfterLeaderAbsence runs after a sample has seen the leader outside the
+// launch group. A rejoin here does not make later pids members. Production leaves it nil.
+var testAfterLeaderAbsence func()
+
+// testOnCapture counts identity opens. It does not decide membership.
+var testOnCapture func(int)
+
 func groupMemberPIDs(pgid int) []int {
 	clearGroupScanStopped()
+	clearVerifiedMembers()
 	if pgid <= 0 {
 		return nil
 	}
@@ -34,33 +46,65 @@ func groupMemberPIDs(pgid int) []int {
 		}
 		pids = append(pids, pid)
 	}
-	// /proc pid entries are walked in ascending order. A later pid is a member
-	// only while the leader still owns the group at the moment that pid is read.
+	// /proc pid entries are walked in ascending order. Ownership lost during
+	// the scan stays lost: a later rejoin does not admit pids read after that.
 	sort.Ints(pids)
 	var out []int
-	leaderOK := true
+	leaderLost := false
 	for _, pid := range pids {
-		if !leaderOK {
+		if leaderLost {
+			continue
+		}
+		// Sample before the read. Absence here rejects this pid and every later one.
+		if !noteLeaderOwnership(pgid, &leaderLost) {
 			continue
 		}
 		id, ok := lookupProcIdentity(pid)
-		if !launchLeaderOwns(pgid) {
-			leaderOK = false
-			markGroupScanStopped()
+		// Accept the candidate only if the leader still owns the group, and
+		// not if any earlier sample in this scan saw the leader gone.
+		if !noteLeaderOwnership(pgid, &leaderLost) {
 			continue
 		}
 		if !ok || id.pgid != pgid {
 			continue
 		}
-		out = append(out, pid)
-		if pid != pgid || testAfterLaunchLeaderEntry == nil {
+		token, captured := captureProcIdentity(pid)
+		if !noteLeaderOwnership(pgid, &leaderLost) || !captured || token.pid != pid || token.pgid != pgid {
+			closeProcIdentity(token)
 			continue
 		}
-		hook := testAfterLaunchLeaderEntry
-		testAfterLaunchLeaderEntry = nil
-		hook()
+		addVerifiedMember(token)
+		out = append(out, pid)
+		if testAfterVerifiedMember != nil {
+			hook := testAfterVerifiedMember
+			testAfterVerifiedMember = nil
+			hook()
+			_ = noteLeaderOwnership(pgid, &leaderLost)
+		}
+		if pid == pgid && testAfterLaunchLeaderEntry != nil {
+			hook := testAfterLaunchLeaderEntry
+			testAfterLaunchLeaderEntry = nil
+			hook()
+			_ = noteLeaderOwnership(pgid, &leaderLost)
+			if testAfterLeaderAbsence != nil {
+				rejoin := testAfterLeaderAbsence
+				testAfterLeaderAbsence = nil
+				rejoin()
+			}
+		}
 	}
 	return out
+}
+
+// noteLeaderOwnership latches the first time the leader is outside the group.
+// A later rejoin does not clear that latch.
+func noteLeaderOwnership(pgid int, leaderLost *bool) bool {
+	if *leaderLost || !launchLeaderOwns(pgid) {
+		*leaderLost = true
+		markGroupScanStopped()
+		return false
+	}
+	return true
 }
 
 func launchLeaderOwns(pgid int) bool {
@@ -94,6 +138,9 @@ func lookupProcIdentity(pid int) (procToken, bool) {
 }
 
 func captureProcIdentity(pid int) (procToken, bool) {
+	if testOnCapture != nil {
+		testOnCapture(pid)
+	}
 	fd, err := pidfdOpen(pid)
 	if err != nil {
 		return procToken{}, false
