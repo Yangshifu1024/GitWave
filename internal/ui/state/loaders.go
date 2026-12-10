@@ -179,7 +179,12 @@ func (s *AppState) SelectRepo(repoID string) {
 			})
 		})
 		if !s.IsCurrentGeneration(repoSelectGeneration, gen) {
-			s.stopWatcherIfCurrent(gen)
+			// This token installed the watcher and then lost the selection.
+			// Stop that installation directly; the current-generation guard
+			// would return without touching it.
+			if s.Ctx != nil && s.Ctx.Watcher != nil {
+				s.Ctx.Watcher.Stop()
+			}
 			return
 		}
 		if err != nil {

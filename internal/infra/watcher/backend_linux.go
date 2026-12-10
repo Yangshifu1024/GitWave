@@ -1,0 +1,219 @@
+//go:build linux
+
+package watcher
+
+import (
+	"path/filepath"
+	"strings"
+	"sync"
+	"unsafe"
+
+	"github.com/fsnotify/fsnotify"
+	"golang.org/x/sys/unix"
+)
+
+const inotifyMask = unix.IN_MODIFY | unix.IN_CREATE | unix.IN_DELETE | unix.IN_DELETE_SELF |
+	unix.IN_MOVE | unix.IN_ATTRIB | unix.IN_CLOSE_WRITE
+
+// inoWatch is a non-recursive inotify backend. Close marks the watcher stopped
+// before the read fd is closed, and the reader does not add watches after that.
+type inoWatch struct {
+	mu         sync.Mutex
+	closed     bool
+	fd         int
+	byWD       map[int]string
+	user       []string
+	events     chan fsnotify.Event
+	errors     chan error
+	readerDone chan struct{}
+}
+
+func openBackend() (fsWatch, error) {
+	fd, err := unix.InotifyInit()
+	if err != nil {
+		return nil, err
+	}
+	unix.CloseOnExec(fd)
+	w := &inoWatch{
+		fd:         fd,
+		byWD:       make(map[int]string),
+		events:     make(chan fsnotify.Event, 256),
+		errors:     make(chan error, 16),
+		readerDone: make(chan struct{}),
+	}
+	go w.read()
+	return w, nil
+}
+
+func (w *inoWatch) Events() <-chan fsnotify.Event { return w.events }
+func (w *inoWatch) Errors() <-chan error          { return w.errors }
+
+func (w *inoWatch) WatchList() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return nil
+	}
+	out := make([]string, len(w.user))
+	copy(out, w.user)
+	return out
+}
+
+func (w *inoWatch) Add(name string) error {
+	name = filepath.Clean(name)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return fsnotify.ErrClosed
+	}
+	wd, err := unix.InotifyAddWatch(w.fd, name, inotifyMask)
+	if err != nil {
+		return err
+	}
+	w.byWD[wd] = name
+	w.user = append(w.user, name)
+	return nil
+}
+
+func (w *inoWatch) Remove(name string) error {
+	name = filepath.Clean(name)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return nil
+	}
+	for wd, path := range w.byWD {
+		if path == name {
+			_, _ = unix.InotifyRmWatch(w.fd, uint32(wd))
+			delete(w.byWD, wd)
+		}
+	}
+	filtered := w.user[:0]
+	for _, path := range w.user {
+		if path != name {
+			filtered = append(filtered, path)
+		}
+	}
+	w.user = filtered
+	return nil
+}
+
+func (w *inoWatch) Close() error {
+	w.mu.Lock()
+	if w.closed {
+		w.mu.Unlock()
+		return nil
+	}
+	w.closed = true
+	fd := w.fd
+	w.mu.Unlock()
+	// Closing the inotify fd unblocks the reader and drops every watch.
+	_ = unix.Close(fd)
+	<-w.readerDone
+	close(w.events)
+	close(w.errors)
+	return nil
+}
+
+func (w *inoWatch) read() {
+	defer close(w.readerDone)
+	buf := make([]byte, 4096)
+	for {
+		n, err := unix.Read(w.fd, buf)
+		if err != nil {
+			if err == unix.EINTR {
+				continue
+			}
+			w.mu.Lock()
+			closed := w.closed
+			w.mu.Unlock()
+			if !closed && err != unix.EBADF {
+				w.emitError(err)
+			}
+			return
+		}
+		w.mu.Lock()
+		if w.closed {
+			w.mu.Unlock()
+			return
+		}
+		w.parse(buf[:n])
+		w.mu.Unlock()
+	}
+}
+
+func (w *inoWatch) parse(buf []byte) {
+	sizeof := int(unsafe.Sizeof(unix.InotifyEvent{}))
+	for offset := 0; offset+sizeof <= len(buf); {
+		raw := (*unix.InotifyEvent)(unsafe.Pointer(&buf[offset]))
+		nameLen := int(raw.Len)
+		next := offset + sizeof + nameLen
+		if next > len(buf) {
+			return
+		}
+		dir := w.byWD[int(raw.Wd)]
+		var name string
+		if nameLen > 0 {
+			name = strings.TrimRight(string(buf[offset+sizeof:next]), "\x00")
+		}
+		if raw.Mask&unix.IN_IGNORED != 0 {
+			delete(w.byWD, int(raw.Wd))
+		}
+		path := dir
+		if name != "" && dir != "" {
+			path = filepath.Join(dir, name)
+		}
+		if path != "" {
+			if ev, ok := inoEvent(path, raw.Mask); ok {
+				w.emitLocked(ev)
+			}
+		}
+		if nameLen == 0 && raw.Len == 0 && next == offset {
+			return
+		}
+		offset = next
+		if raw.Len == 0 && sizeof == 0 {
+			return
+		}
+	}
+}
+
+func (w *inoWatch) emitLocked(ev fsnotify.Event) {
+	select {
+	case w.events <- ev:
+	default:
+	}
+}
+
+func (w *inoWatch) emitError(err error) {
+	if err == nil {
+		return
+	}
+	select {
+	case w.errors <- err:
+	default:
+	}
+}
+
+func inoEvent(path string, mask uint32) (fsnotify.Event, bool) {
+	var op fsnotify.Op
+	if mask&(unix.IN_CREATE|unix.IN_MOVED_TO) != 0 {
+		op |= fsnotify.Create
+	}
+	if mask&(unix.IN_DELETE|unix.IN_DELETE_SELF|unix.IN_MOVED_FROM) != 0 {
+		op |= fsnotify.Remove
+	}
+	if mask&(unix.IN_MODIFY|unix.IN_CLOSE_WRITE) != 0 {
+		op |= fsnotify.Write
+	}
+	if mask&unix.IN_ATTRIB != 0 {
+		op |= fsnotify.Chmod
+	}
+	if mask&unix.IN_MOVE_SELF != 0 {
+		op |= fsnotify.Rename
+	}
+	if op == 0 {
+		return fsnotify.Event{}, false
+	}
+	return fsnotify.Event{Name: path, Op: op}, true
+}

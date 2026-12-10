@@ -19,7 +19,7 @@ type RepoWatcher struct {
 	debounce time.Duration
 
 	mu         sync.Mutex
-	fw         *fsnotify.Watcher
+	fw         fsWatch
 	drain      *watcherDrain
 	stopCh     chan struct{}
 	loopDone   chan struct{}
@@ -32,9 +32,9 @@ type RepoWatcher struct {
 	// loops is the number of watcher goroutines that have not returned.
 	loops atomic.Int32
 
-	// newWatcher, when set, replaces fsnotify.NewWatcher. Tests use it to
-	// overlap Watch calls and to return a filesystem-watcher failure.
-	newWatcher func() (*fsnotify.Watcher, error)
+	// newWatcher, when set, replaces openBackend. Tests use it to overlap
+	// Watch calls and to return a filesystem-watcher failure.
+	newWatcher func() (fsWatch, error)
 
 	suppressCount   atomic.Int32
 	suppressedUntil atomic.Int64
@@ -70,7 +70,13 @@ func (w *RepoWatcher) isSuppressed() bool {
 // before its filesystem watcher is closed, and that close happens outside w.mu.
 func (w *RepoWatcher) Watch(repoPath string, onChange func()) error {
 	myGen := w.generation.Add(1)
+	w.mu.Lock()
+	if w.closed {
+		w.mu.Unlock()
+		return nil
+	}
 	w.cleanups.Add(1)
+	w.mu.Unlock()
 	defer w.cleanups.Done()
 	repoPath = filepath.Clean(repoPath)
 
@@ -127,7 +133,7 @@ func (w *RepoWatcher) Watch(repoPath string, onChange func()) error {
 
 // detachedWatch is a loop removed from the active slot.
 type detachedWatch struct {
-	fw      *fsnotify.Watcher
+	fw      fsWatch
 	drain   *watcherDrain
 	stop    chan struct{}
 	done    chan struct{}
@@ -169,11 +175,11 @@ func (w *RepoWatcher) retireInstalled(gen uint64) bool {
 }
 
 // openWatcher creates the filesystem watcher for this call.
-func (w *RepoWatcher) openWatcher() (*fsnotify.Watcher, error) {
+func (w *RepoWatcher) openWatcher() (fsWatch, error) {
 	if w.newWatcher != nil {
 		return w.newWatcher()
 	}
-	return fsnotify.NewWatcher()
+	return openBackend()
 }
 
 // ownsGeneration reports whether gen is still the newest Watch and Close has not run.
@@ -200,7 +206,7 @@ func (w *RepoWatcher) detachLocked() detachedWatch {
 }
 
 func (w *RepoWatcher) loop(
-	fw *fsnotify.Watcher,
+	fw fsWatch,
 	events <-chan fsnotify.Event,
 	errs <-chan error,
 	repoPath string,
@@ -324,14 +330,14 @@ type watcherDrain struct {
 	once   sync.Once
 }
 
-func startWatcherDrain(fw *fsnotify.Watcher) *watcherDrain {
+func startWatcherDrain(fw fsWatch) *watcherDrain {
 	d := &watcherDrain{
 		events: make(chan fsnotify.Event),
 		errs:   make(chan error),
 		drop:   make(chan struct{}),
 		done:   make(chan struct{}),
 	}
-	go d.run(fw)
+	go d.run(fw.Events(), fw.Errors())
 	return d
 }
 
@@ -342,15 +348,13 @@ func (d *watcherDrain) stopForward() {
 	d.once.Do(func() { close(d.drop) })
 }
 
-func (d *watcherDrain) run(fw *fsnotify.Watcher) {
+func (d *watcherDrain) run(events <-chan fsnotify.Event, errs <-chan error) {
 	defer close(d.done)
 	defer close(d.events)
 	defer close(d.errs)
 
 	var evBuf []fsnotify.Event
 	var errBuf []error
-	events := fw.Events
-	errs := fw.Errors
 	drop := d.drop
 	for {
 		if events == nil && errs == nil {
@@ -378,7 +382,8 @@ func (d *watcherDrain) run(fw *fsnotify.Watcher) {
 				events = nil
 				continue
 			}
-			if drop != nil {
+			// Drop when the queue is full so this receive never waits on the loop.
+			if drop != nil && len(evBuf) < drainQueueLimit {
 				evBuf = append(evBuf, ev)
 			}
 		case err, ok := <-errs:
@@ -386,7 +391,7 @@ func (d *watcherDrain) run(fw *fsnotify.Watcher) {
 				errs = nil
 				continue
 			}
-			if drop != nil {
+			if drop != nil && len(errBuf) < drainQueueLimit {
 				errBuf = append(errBuf, err)
 			}
 		case evSend <- evHead:
@@ -399,7 +404,7 @@ func (d *watcherDrain) run(fw *fsnotify.Watcher) {
 
 // shutdownWatcher tells the drain to stop forwarding, closes the watcher, and
 // waits until the drain has observed that Close.
-func shutdownWatcher(fw *fsnotify.Watcher, d *watcherDrain) {
+func shutdownWatcher(fw fsWatch, d *watcherDrain) {
 	if d != nil {
 		d.stopForward()
 	}
@@ -448,7 +453,7 @@ func collectWatchDirs(repoPath string, matcher *ignoreMatcher) ([]string, map[st
 	return dirs, topDirs
 }
 
-func syncTopLevelWatchDirs(fw *fsnotify.Watcher, repoPath string, matcher *ignoreMatcher, watched map[string]struct{}) {
+func syncTopLevelWatchDirs(fw fsWatch, repoPath string, matcher *ignoreMatcher, watched map[string]struct{}) {
 	entries, err := os.ReadDir(repoPath)
 	if err != nil {
 		return

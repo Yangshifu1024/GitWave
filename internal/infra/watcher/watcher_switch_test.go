@@ -7,8 +7,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/fsnotify/fsnotify"
 )
 
 const watcherLeakTimeout = time.Second
@@ -48,10 +46,10 @@ func TestOverlappingWatchClosesPreviousLoop(t *testing.T) {
 
 	var call atomic.Int32
 	var openedMu sync.Mutex
-	opened := make([]*fsnotify.Watcher, 2)
+	opened := make([]fsWatch, 2)
 	earlierEntered := make(chan struct{})
 	laterEntered := make(chan struct{})
-	w.newWatcher = func() (*fsnotify.Watcher, error) {
+	w.newWatcher = func() (fsWatch, error) {
 		i := int(call.Add(1)) - 1
 		switch i {
 		case 0:
@@ -63,7 +61,7 @@ func TestOverlappingWatchClosesPreviousLoop(t *testing.T) {
 		default:
 			t.Errorf("unexpected filesystem watcher")
 		}
-		fw, err := fsnotify.NewWatcher()
+		fw, err := openBackend()
 		if err != nil {
 			return nil, err
 		}
@@ -120,7 +118,7 @@ func TestOverlappingWatchClosesPreviousLoop(t *testing.T) {
 	installed := w.fw
 
 	releaseEarlier.release()
-	if err := <-earlierErr; err != nil {
+	if err := waitWatchResult(t, earlierErr); err != nil {
 		t.Fatalf("earlier Watch: %v", err)
 	}
 	if w.fw != installed || w.watching != laterPath {
@@ -146,7 +144,7 @@ func TestWatchReturnsFilesystemWatcherFailure(t *testing.T) {
 		t.Cleanup(func() { closeWatcherWithin(t, w) })
 
 		want := errors.New("fsnotify: create watcher failed")
-		w.newWatcher = func() (*fsnotify.Watcher, error) {
+		w.newWatcher = func() (fsWatch, error) {
 			return nil, want
 		}
 		err := w.Watch(t.TempDir(), nil)
@@ -177,7 +175,7 @@ func TestWatchReturnsFilesystemWatcherFailure(t *testing.T) {
 		done := w.loopDone
 
 		want := errors.New("fsnotify: create watcher failed")
-		w.newWatcher = func() (*fsnotify.Watcher, error) {
+		w.newWatcher = func() (fsWatch, error) {
 			return nil, want
 		}
 		err := w.Watch(t.TempDir(), nil)
@@ -230,7 +228,7 @@ func TestWatchReturnsFilesystemWatcherFailure(t *testing.T) {
 		staleEntered := make(chan struct{})
 		newerEntered := make(chan struct{})
 		want := errors.New("fsnotify: create watcher failed")
-		w.newWatcher = func() (*fsnotify.Watcher, error) {
+		w.newWatcher = func() (fsWatch, error) {
 			switch int(call.Add(1)) - 1 {
 			case 0:
 				close(staleEntered)
@@ -239,7 +237,7 @@ func TestWatchReturnsFilesystemWatcherFailure(t *testing.T) {
 			case 1:
 				close(newerEntered)
 				releaseNewer.wait()
-				return fsnotify.NewWatcher()
+				return openBackend()
 			default:
 				t.Errorf("unexpected filesystem watcher")
 				return nil, want
@@ -283,7 +281,7 @@ func TestWatchReturnsFilesystemWatcherFailure(t *testing.T) {
 		installed := w.fw
 
 		releaseStale.release()
-		if err := <-staleErr; err != nil {
+		if err := waitWatchResult(t, staleErr); err != nil {
 			t.Fatalf("stale Watch error = %v, want nil", err)
 		}
 		if got := w.loops.Load(); got != 1 {
@@ -309,9 +307,9 @@ func TestWatchReturnsFilesystemWatcherFailure(t *testing.T) {
 		running := w.fw
 		done := w.loopDone
 
-		var candidate *fsnotify.Watcher
-		w.newWatcher = func() (*fsnotify.Watcher, error) {
-			fw, err := fsnotify.NewWatcher()
+		var candidate fsWatch
+		w.newWatcher = func() (fsWatch, error) {
+			fw, err := openBackend()
 			candidate = fw
 			return fw, err
 		}
