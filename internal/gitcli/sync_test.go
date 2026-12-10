@@ -106,6 +106,91 @@ func TestDeleteRemoteTagUnwrapsWithCauseCredentialError(t *testing.T) {
 	}
 }
 
+type cycleWrap struct{ next error }
+
+func (c *cycleWrap) Error() string { return "cycle" }
+
+func (c *cycleWrap) Unwrap() error { return c.next }
+
+type sliceErr struct {
+	parts []string
+	cause error
+}
+
+func (e sliceErr) Error() string { return "slice" }
+
+func (e sliceErr) Unwrap() error { return e.cause }
+
+func TestDeleteRemoteTagWrapperCycleReturns(t *testing.T) {
+	left := &cycleWrap{}
+	right := &cycleWrap{}
+	left.next = right
+	right.next = left
+
+	err := deleteRemoteTagWith(t, left)
+	assertNotCredential(t, err, errcodes.GitDeleteRemoteTagFailed)
+}
+
+func TestDeleteRemoteTagAppErrorCycleReturns(t *testing.T) {
+	loop := domain.NewProtocolError(errcodes.GitError, "loop")
+	loop.WithCause(loop)
+	err := deleteRemoteTagWith(t, loop)
+	assertNotCredential(t, err, errcodes.GitDeleteRemoteTagFailed)
+
+	cred := domain.NewCredentialError(errcodes.GitPushAuthFailed, "Authentication failed")
+	outer := domain.NewUnknownError(errcodes.GitError, "loop").WithCause(cred)
+	cred.WithCause(outer)
+	err = deleteRemoteTagWith(t, outer)
+	var appErr *domain.AppError
+	if !errors.As(err, &appErr) || appErr != cred || appErr.Kind != domain.ErrKindCredential || appErr.Code != errcodes.GitPushAuthFailed {
+		t.Fatalf("credential inside cycle = %v, want %s", err, errcodes.GitPushAuthFailed)
+	}
+}
+
+func TestCredentialWalkNonComparableErrorReturns(t *testing.T) {
+	proto := domain.NewProtocolError(errcodes.GitError, "bad")
+	current := sliceErr{parts: []string{"x"}, cause: proto}
+	proto.WithCause(current)
+
+	if cred := credentialAppError(current); cred != nil {
+		t.Fatalf("non-comparable chain = %v, want no credential", cred)
+	}
+	assertNotCredential(t, deleteRemoteTagWith(t, current), errcodes.GitDeleteRemoteTagFailed)
+}
+
+func assertNotCredential(t *testing.T, err error, code string) {
+	t.Helper()
+	var appErr *domain.AppError
+	if !errors.As(err, &appErr) || appErr == nil || appErr.Kind == domain.ErrKindCredential || appErr.Code != code {
+		t.Fatalf("error = %v, want non-credential %s", err, code)
+	}
+}
+
+func TestTypedNilAppErrorIsNotIndexLocked(t *testing.T) {
+	var typedNil *domain.AppError
+	if isErrIndexLocked(typedNil) {
+		t.Fatal("typed nil AppError was treated as GitIndexLocked")
+	}
+	if isAuthError(typedNil) {
+		t.Fatal("typed nil AppError was treated as a credential error")
+	}
+
+	err := deleteRemoteTagWith(t, typedNil)
+	if isErrIndexLocked(err) {
+		t.Fatalf("typed nil runner error = %v, treated as GitIndexLocked", err)
+	}
+	assertNotCredential(t, err, errcodes.GitDeleteRemoteTagFailed)
+}
+
+func deleteRemoteTagWith(t *testing.T, runErr error) error {
+	t.Helper()
+	client := newSyncTestClient(t, oscommands.ScriptedResponse{
+		Result: oscommands.Result{ExitCode: 128},
+		Err:    runErr,
+	})
+	return client.DeleteRemoteTag(context.Background(), "/repo", "origin", "v1", nil)
+}
+
 func newSyncTestClient(t *testing.T, resp oscommands.ScriptedResponse) *GitClient {
 	t.Helper()
 	client, err := NewClient(ClientOptions{

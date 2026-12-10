@@ -3,9 +3,9 @@ package gitcli
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -243,30 +243,125 @@ func (c *GitClient) DeleteRemoteTag(ctx context.Context, repoPath, remote, tag s
 	return nil
 }
 
+// causeKey identifies a pointer error without comparing error interfaces.
+type causeKey struct {
+	typ reflect.Type
+	ptr uintptr
+}
+
+// detachedCauseError is a non-unwrapping stand-in for a cyclic runner error.
+// Classification must not call errors.Is or errors.As on the original chain.
+type detachedCauseError struct {
+	msg string
+}
+
+func (e *detachedCauseError) Error() string {
+	if e == nil || e.msg == "" {
+		return "git error chain cycle"
+	}
+	return e.msg
+}
+
+func causeIdentity(err error) (causeKey, bool) {
+	if err == nil {
+		return causeKey{}, false
+	}
+	v := reflect.ValueOf(err)
+	if v.Kind() != reflect.Ptr || v.IsNil() {
+		return causeKey{}, false
+	}
+	return causeKey{typ: v.Type(), ptr: v.Pointer()}, true
+}
+
+// collapseTypedNil turns a typed nil, such as (*domain.AppError)(nil), into a real nil.
+func collapseTypedNil(err error) error {
+	if err == nil {
+		return nil
+	}
+	v := reflect.ValueOf(err)
+	switch v.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Ptr, reflect.Slice:
+		if v.IsNil() {
+			return nil
+		}
+	}
+	return err
+}
+
+// walkCause follows Unwrap by pointer identity. It does not call errors.As or errors.Is,
+// and it does not compare error interfaces. A repeated pointer ends the branch.
+// maxCauseSteps bounds chains that have no pointer identity to record.
+const maxCauseSteps = 64
+
+func walkCause(err error) (cred *domain.AppError, cyclic bool) {
+	seen := make(map[causeKey]struct{})
+	steps := 0
+	var walk func(error) *domain.AppError
+	walk = func(err error) *domain.AppError {
+		if steps >= maxCauseSteps {
+			cyclic = true
+			return nil
+		}
+		steps++
+		err = collapseTypedNil(err)
+		if err == nil {
+			return nil
+		}
+		if key, ok := causeIdentity(err); ok {
+			if _, dup := seen[key]; dup {
+				cyclic = true
+				return nil
+			}
+			seen[key] = struct{}{}
+		}
+		if app, ok := err.(*domain.AppError); ok {
+			if app == nil {
+				return nil
+			}
+			if app.Kind == domain.ErrKindCredential {
+				return app
+			}
+			return walk(app.Unwrap())
+		}
+		if u, ok := err.(interface{ Unwrap() error }); ok {
+			return walk(u.Unwrap())
+		}
+		if u, ok := err.(interface{ Unwrap() []error }); ok {
+			for _, next := range u.Unwrap() {
+				if found := walk(next); found != nil {
+					return found
+				}
+			}
+		}
+		return nil
+	}
+	return walk(err), cyclic
+}
+
+// prepareRunnerError returns a credential AppError when the chain has one,
+// including inside a cycle. Otherwise a cyclic chain is replaced by a
+// non-unwrapping error so later classification cannot re-enter it.
+func prepareRunnerError(err error) (cred *domain.AppError, forwarded error) {
+	err = collapseTypedNil(err)
+	if err == nil {
+		return nil, nil
+	}
+	cred, cyclic := walkCause(err)
+	if cred != nil {
+		return cred, nil
+	}
+	if cyclic {
+		return nil, &detachedCauseError{msg: "git error chain cycle"}
+	}
+	return nil, err
+}
+
 // credentialAppError walks err until it finds a credential AppError.
 // A non-credential AppError is not a stopping point: the walk continues at
 // that error's cause, through further AppError and fmt wrappers.
 func credentialAppError(err error) *domain.AppError {
-	seen := make(map[*domain.AppError]struct{})
-	for err != nil {
-		var appErr *domain.AppError
-		if !errors.As(err, &appErr) || appErr == nil {
-			return nil
-		}
-		if _, ok := seen[appErr]; ok {
-			return nil
-		}
-		seen[appErr] = struct{}{}
-		if appErr.Kind == domain.ErrKindCredential {
-			return appErr
-		}
-		next := appErr.Unwrap()
-		if next == nil || next == err {
-			return nil
-		}
-		err = next
-	}
-	return nil
+	cred, _ := walkCause(collapseTypedNil(err))
+	return cred
 }
 
 func isAuthError(err error) bool {
@@ -309,6 +404,7 @@ func (c *GitClient) runStreamingNetworkOp(
 
 	key := c.lockKey(ctx, repoPath)
 	var res oscommands.Result
+	var surfaced *domain.AppError
 	err := c.locker.WithWriteLock(ctx, key, func() error {
 		return RetryIndexLock(ctx, func() error {
 			spec := c.builder.Build(repoPath, false, allowInteractive, args...)
@@ -330,14 +426,22 @@ func (c *GitClient) runStreamingNetworkOp(
 				ExitCode: code,
 				Duration: time.Since(start),
 			}
+			cred, runErr := prepareRunnerError(runErr)
+			if cred != nil {
+				// Keep the credential out of RetryIndexLock and ClassifyGitError.
+				// Those paths call errors.As and errors.Is, which loop on a cycle.
+				surfaced = cred
+				return nil
+			}
 			if runErr == nil && res.ExitCode != 0 && IsIndexLockError(string(res.Stderr)) {
 				return domain.NewProtocolError(errcodes.GitIndexLocked, strings.TrimSpace(string(res.Stderr)))
 			}
 			return runErr
 		})
 	})
-	// Return the credential AppError itself. ClassifyGitError would hide it
-	// inside an unknown error when an outer wrapper is not a credential error.
+	if surfaced != nil {
+		return res, surfaced
+	}
 	if cred := credentialAppError(err); cred != nil {
 		return res, cred
 	}
