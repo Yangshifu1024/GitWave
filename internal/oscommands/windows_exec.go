@@ -8,7 +8,7 @@ import (
 )
 
 // errEnvNUL is returned when a Windows environment entry contains a NUL byte.
-// The entry is skipped. The rest of the block is still built.
+// The whole block fails. A partial block is not returned.
 var errEnvNUL = errors.New("exec: environment variable contains NUL")
 
 // windowsPathExt parses PATHEXT. An empty value is the Windows default list.
@@ -31,38 +31,82 @@ func windowsPathExt(pathext string) []string {
 }
 
 // resolveWindowsExe chooses the lpApplicationName passed to CreateProcess.
-// CreateProcess resolves that name against the parent's directory, so a
-// relative name is returned already joined with dir: the same path exists
-// accepted. UNC and drive-absolute paths are not joined.
+// CreateProcess resolves that name against the parent's directory, so the
+// result is the absolute path produced by the same join rules as
+// joinExeDirAndFName. UNC and drive-absolute paths stay unchanged.
 //
-// When the name has an extension and that exact file exists, it is used.
-// Otherwise each PATHEXT entry is tried in order. A non-empty PATHEXT list
-// is not preceded by a bare-name probe. An extension outside PATHEXT still
-// takes the exact-file check, and the search continues with PATHEXT when
-// that file is missing.
+// An extension that is already in PATHEXT is not searched further, even when
+// the file is missing: git.exe does not become git.exe.com. Any other
+// extension takes an exact-file check and then each PATHEXT entry in order.
+// A non-empty PATHEXT list is not preceded by a bare-name probe.
 func resolveWindowsExe(path, dir string, exts []string, exists func(string) bool) (string, bool) {
 	if path == "" {
 		return "", false
 	}
-	lookup := func(candidate string) string {
-		if dir != "" && !windowsPathAbs(candidate) {
-			return joinWindows(dir, candidate)
+	if ext := fileExt(path); ext != "" {
+		for _, e := range exts {
+			if strings.EqualFold(ext, e) {
+				return normalizeWindowsExe(dir, path), true
+			}
 		}
-		return candidate
-	}
-	if fileExt(path) != "" {
-		exact := lookup(path)
+		exact := normalizeWindowsExe(dir, path)
 		if exists(exact) {
 			return exact, true
 		}
 	}
 	for _, ext := range exts {
-		resolved := lookup(path + ext)
+		resolved := normalizeWindowsExe(dir, path+ext)
 		if exists(resolved) {
 			return resolved, true
 		}
 	}
 	return "", false
+}
+
+// normalizeWindowsExe applies joinExeDirAndFName without calling Win32
+// FullPath. Drive-absolute and UNC names stay put. A root-relative name takes
+// the drive of dir. A drive-relative name is joined only when dir is on the
+// same drive.
+func normalizeWindowsExe(dir, p string) string {
+	if p == "" {
+		return p
+	}
+	if len(p) > 2 && isWinSlash(p[0]) && isWinSlash(p[1]) {
+		return p
+	}
+	if len(p) > 1 && p[1] == ':' {
+		if len(p) == 2 || isWinSlash(p[2]) {
+			return p
+		}
+		if len(dir) > 0 && windowsDriveEqual(p[0], dir[0]) {
+			return joinWindows(dir, p[2:])
+		}
+		return p
+	}
+	if dir == "" {
+		return p
+	}
+	if isWinSlash(p[0]) {
+		if len(dir) >= 2 && dir[1] == ':' {
+			return dir[:2] + p
+		}
+		return joinWindows(dir, strings.TrimLeft(p, `\/`))
+	}
+	return joinWindows(dir, p)
+}
+
+func isWinSlash(c byte) bool {
+	return c == '\\' || c == '/'
+}
+
+func windowsDriveEqual(a, b byte) bool {
+	if 'a' <= a && a <= 'z' {
+		a -= 'a' - 'A'
+	}
+	if 'a' <= b && b <= 'z' {
+		b -= 'a' - 'A'
+	}
+	return a == b
 }
 
 func fileExt(path string) string {
@@ -76,16 +120,6 @@ func fileExt(path string) string {
 	return path[i:]
 }
 
-func windowsPathAbs(path string) bool {
-	if path == "" {
-		return false
-	}
-	if len(path) >= 2 && path[1] == ':' {
-		return true
-	}
-	return path[0] == '\\' || path[0] == '/'
-}
-
 func joinWindows(dir, path string) string {
 	dir = strings.TrimRight(dir, `\/`)
 	return dir + `\` + path
@@ -94,12 +128,14 @@ func joinWindows(dir, path string) string {
 // prepareWindowsEnv deduplicates a non-nil Windows environment and ensures
 // SYSTEMROOT is present. A nil environment is not passed here: the caller
 // inherits the parent instead. Keys are case-insensitive, the last occurrence
-// wins, and the original order of the surviving entries is preserved. An entry
-// that contains a NUL byte is skipped and reported. "=C:" and "=D:" stay
-// distinct because a leading "=" is part of the key.
+// wins, and stored spelling is unchanged. A NUL byte fails the whole block.
+// "=C:" and "=D:" stay distinct because a leading "=" is part of the key.
 func prepareWindowsEnv(env []string, systemRoot string) ([]string, error) {
 	deduped, err := dedupeWindowsEnv(env)
-	return sortWindowsEnv(addWindowsSystemRoot(deduped, systemRoot)), err
+	if err != nil {
+		return nil, err
+	}
+	return sortWindowsEnv(addWindowsSystemRoot(deduped, systemRoot)), nil
 }
 
 // sortWindowsEnv orders a CreateProcess environment block by name. Keys are

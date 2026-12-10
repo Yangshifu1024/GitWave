@@ -12,11 +12,19 @@ func TestResolveWindowsExePATHEXT(t *testing.T) {
 		t.Fatalf("default PATHEXT = %v", exts)
 	}
 
-	got, ok := resolveWindowsExe(`tool.EXE`, `C:\work`, []string{".exe"}, func(p string) bool {
-		return p == `C:\work\tool.EXE`
+	got, ok := resolveWindowsExe(`git.exe`, `C:\src`, []string{".com", ".exe"}, func(string) bool {
+		t.Fatal("recognized extension must not search further")
+		return true
 	})
-	if !ok || got != `C:\work\tool.EXE` {
-		t.Fatalf("known extension: got %q ok=%v", got, ok)
+	if !ok || got != `C:\src\git.exe` {
+		t.Fatalf("recognized extension: got %q ok=%v", got, ok)
+	}
+	got, ok = resolveWindowsExe(`C:\foo\example.com`, ``, []string{".com", ".exe"}, func(string) bool {
+		t.Fatal("example.com must not be rewritten")
+		return true
+	})
+	if !ok || got != `C:\foo\example.com` {
+		t.Fatalf("example.com: got %q ok=%v", got, ok)
 	}
 
 	var lookups []string
@@ -58,6 +66,28 @@ func TestResolveWindowsExePATHEXT(t *testing.T) {
 	if !ok || got != `\\server\share\git.exe` {
 		t.Fatalf("UNC: got %q ok=%v", got, ok)
 	}
+
+	got, ok = resolveWindowsExe(`C:git`, `C:\repo`, []string{".exe"}, func(p string) bool {
+		return p == `C:\repo\git.exe`
+	})
+	if !ok || got != `C:\repo\git.exe` {
+		t.Fatalf("same-drive C:git: got %q ok=%v", got, ok)
+	}
+	got, ok = resolveWindowsExe(`C:git`, `D:\repo`, []string{".exe"}, func(p string) bool {
+		if strings.HasPrefix(p, `D:`) {
+			t.Fatalf("other drive joined C:git to %s", p)
+		}
+		return p == `C:git.exe`
+	})
+	if !ok || got != `C:git.exe` {
+		t.Fatalf("other-drive C:git: got %q ok=%v", got, ok)
+	}
+	got, ok = resolveWindowsExe(`\git`, `D:\repo`, []string{".exe"}, func(p string) bool {
+		return p == `D:\git.exe`
+	})
+	if !ok || got != `D:\git.exe` {
+		t.Fatalf("root-relative: got %q ok=%v", got, ok)
+	}
 }
 
 func TestPrepareWindowsEnv(t *testing.T) {
@@ -83,12 +113,13 @@ func TestPrepareWindowsEnv(t *testing.T) {
 		t.Fatalf("env =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 
-	got, err = prepareWindowsEnv([]string{"b=1", "A=2"}, `C:\Windows`)
+	got, err = prepareWindowsEnv([]string{"b=1", "plain", "A=Ü", "name=café"}, `C:\Windows`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) < 2 || got[0] != "A=2" || got[1] != "b=1" {
-		t.Fatalf("sorted env = %v", got)
+	wantSpell := []string{"plain", "A=Ü", "b=1", "name=café", `SYSTEMROOT=C:\Windows`}
+	if strings.Join(got, "\n") != strings.Join(wantSpell, "\n") {
+		t.Fatalf("sorted spelling =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(wantSpell, "\n"))
 	}
 
 	got, err = prepareWindowsEnv([]string{`SystemRoot=D:\Win`}, `C:\Windows`)
@@ -103,7 +134,7 @@ func TestPrepareWindowsEnv(t *testing.T) {
 	if !errors.Is(err, errEnvNUL) {
 		t.Fatalf("NUL err = %v", err)
 	}
-	if strings.Join(got, "|") != "OK=2|SYSTEMROOT=C:\\Windows" {
-		t.Fatalf("NUL env = %v", got)
+	if got != nil {
+		t.Fatalf("NUL produced a partial block: %v", got)
 	}
 }

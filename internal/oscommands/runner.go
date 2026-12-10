@@ -246,10 +246,10 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 		return finishCanceled()
 	}
 
-	// A real stdin read error is reported for any exit code. EOF, a closed
-	// pipe, and a broken pipe from the child are ignored. A done context
-	// wins over both that error and the exit code.
-	stdinResult := func() (int, error, bool) {
+	// A done context wins over the exit code and over a stdin read error.
+	// A non-zero exit is returned as-is. A real stdin read error is returned
+	// only after a clean exit. EOF and a broken pipe from the child are ignored.
+	waitStdin := func() (int, error, bool) {
 		select {
 		case <-tree.stdinFinished():
 		case <-runCtx.Done():
@@ -260,15 +260,12 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 			code, err := finishCanceled()
 			return code, err, true
 		}
-		if err := tree.stdinCopyErr(); err != nil {
-			return -1, err, true
-		}
 		return 0, nil, false
 	}
 	if waitErr != nil {
 		var exitErr *exec.ExitError
 		if errors.As(waitErr, &exitErr) {
-			if code, err, stop := stdinResult(); stop {
+			if code, err, stop := waitStdin(); stop {
 				return code, err
 			}
 			return exitErr.ExitCode(), nil
@@ -278,8 +275,11 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 		}
 		return -1, waitErr
 	}
-	if code, err, stop := stdinResult(); stop {
+	if code, err, stop := waitStdin(); stop {
 		return code, err
+	}
+	if err := tree.stdinCopyErr(); err != nil {
+		return -1, err
 	}
 	return 0, nil
 }

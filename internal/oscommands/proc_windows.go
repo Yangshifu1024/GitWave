@@ -139,7 +139,7 @@ func (j *processJob) stdinCopyErr() error {
 		return nil
 	}
 	err := j.stdin.err
-	if err == nil || errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe) || errors.Is(err, os.ErrClosed) {
+	if err == nil || errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe) {
 		return nil
 	}
 	var pe *os.PathError
