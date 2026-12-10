@@ -21,7 +21,7 @@ func TestStartWaitKeepsSignalIfAlreadyReaped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stdinW.Close()
+	defer func() { _ = stdinW.Close() }()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	started, err := runner.Start(ctx, oscommands.CmdSpec{

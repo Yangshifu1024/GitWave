@@ -196,10 +196,6 @@ func groupGenerations(pgid int) []procToken {
 // already verified while ownership held stay stored.
 var groupScanStopped bool
 
-func markGroupScanStopped() { groupScanStopped = true }
-
-func clearGroupScanStopped() { groupScanStopped = false }
-
 func takeGroupScanStopped() bool {
 	stopped := groupScanStopped
 	groupScanStopped = false
@@ -209,31 +205,6 @@ func takeGroupScanStopped() bool {
 // verifiedDuringScan holds identities captured while the leader still owned
 // the launch group. Snapshot must use these tokens and must not open the pid again.
 var verifiedDuringScan []procToken
-
-func addVerifiedMember(id procToken) {
-	verifiedDuringScan = append(verifiedDuringScan, id)
-}
-
-// removeVerifiedMember drops a token added during this scan and closes it.
-// The caller holds descendantMu. A gap token removed here is not signaled.
-func removeVerifiedMember(id procToken) {
-	kept := verifiedDuringScan[:0]
-	for _, cur := range verifiedDuringScan {
-		if cur.pid == id.pid {
-			closeProcIdentity(cur)
-			continue
-		}
-		kept = append(kept, cur)
-	}
-	verifiedDuringScan = kept
-}
-
-func clearVerifiedMembers() {
-	for _, id := range verifiedDuringScan {
-		closeProcIdentity(id)
-	}
-	verifiedDuringScan = nil
-}
 
 func takeVerifiedMembers() []procToken {
 	ids := verifiedDuringScan
