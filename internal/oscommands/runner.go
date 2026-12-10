@@ -129,12 +129,18 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 
 	outR, outW, err := os.Pipe()
 	if err != nil {
+		if ctxErr := runCtx.Err(); ctxErr != nil {
+			return -1, ctxErr
+		}
 		return -1, err
 	}
 	errR, errW, err := os.Pipe()
 	if err != nil {
 		_ = outR.Close()
 		_ = outW.Close()
+		if ctxErr := runCtx.Err(); ctxErr != nil {
+			return -1, ctxErr
+		}
 		return -1, err
 	}
 	cmd.Stdout = outW
@@ -240,16 +246,30 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 		return finishCanceled()
 	}
 
+	// A real stdin read error is reported for any exit code. EOF, a closed
+	// pipe, and a broken pipe from the child are ignored. A done context
+	// wins over both that error and the exit code.
+	stdinResult := func() (int, error, bool) {
+		select {
+		case <-tree.stdinFinished():
+		case <-runCtx.Done():
+			code, err := finishCanceled()
+			return code, err, true
+		}
+		if err := runCtx.Err(); err != nil {
+			code, err := finishCanceled()
+			return code, err, true
+		}
+		if err := tree.stdinCopyErr(); err != nil {
+			return -1, err, true
+		}
+		return 0, nil, false
+	}
 	if waitErr != nil {
 		var exitErr *exec.ExitError
 		if errors.As(waitErr, &exitErr) {
-			if err := runCtx.Err(); err != nil {
-				return finishCanceled()
-			}
-			select {
-			case <-tree.stdinFinished():
-			case <-runCtx.Done():
-				return finishCanceled()
+			if code, err, stop := stdinResult(); stop {
+				return code, err
 			}
 			return exitErr.ExitCode(), nil
 		}
@@ -258,16 +278,8 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 		}
 		return -1, waitErr
 	}
-	select {
-	case <-tree.stdinFinished():
-	case <-runCtx.Done():
-		return finishCanceled()
-	}
-	if err := runCtx.Err(); err != nil {
-		return finishCanceled()
-	}
-	if err := tree.stdinCopyErr(); err != nil {
-		return -1, err
+	if code, err, stop := stdinResult(); stop {
+		return code, err
 	}
 	return 0, nil
 }

@@ -1,7 +1,9 @@
 package oscommands
 
 import (
+	"bytes"
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -28,33 +30,36 @@ func windowsPathExt(pathext string) []string {
 	return exts
 }
 
-// resolveWindowsExe chooses the application name passed to CreateProcess.
-// exists is called with the path that would be stat'd: a relative path is
-// joined with dir. The returned string stays the original path plus any
-// extension that was found, never the joined directory.
+// resolveWindowsExe chooses the lpApplicationName passed to CreateProcess.
+// CreateProcess resolves that name against the parent's directory, so a
+// relative name is returned already joined with dir: the same path exists
+// accepted. UNC and drive-absolute paths are not joined.
+//
+// When the name has an extension and that exact file exists, it is used.
+// Otherwise each PATHEXT entry is tried in order. A non-empty PATHEXT list
+// is not preceded by a bare-name probe. An extension outside PATHEXT still
+// takes the exact-file check, and the search continues with PATHEXT when
+// that file is missing.
 func resolveWindowsExe(path, dir string, exts []string, exists func(string) bool) (string, bool) {
 	if path == "" {
 		return "", false
 	}
-	if ext := fileExt(path); ext != "" {
-		for _, e := range exts {
-			if strings.EqualFold(ext, e) {
-				return path, true
-			}
-		}
-	}
-	candidates := make([]string, 0, 1+len(exts))
-	candidates = append(candidates, path)
-	for _, e := range exts {
-		candidates = append(candidates, path+e)
-	}
-	for _, candidate := range candidates {
-		lookup := candidate
+	lookup := func(candidate string) string {
 		if dir != "" && !windowsPathAbs(candidate) {
-			lookup = joinWindows(dir, candidate)
+			return joinWindows(dir, candidate)
 		}
-		if exists(lookup) {
-			return candidate, true
+		return candidate
+	}
+	if fileExt(path) != "" {
+		exact := lookup(path)
+		if exists(exact) {
+			return exact, true
+		}
+	}
+	for _, ext := range exts {
+		resolved := lookup(path + ext)
+		if exists(resolved) {
+			return resolved, true
 		}
 	}
 	return "", false
@@ -94,7 +99,34 @@ func joinWindows(dir, path string) string {
 // distinct because a leading "=" is part of the key.
 func prepareWindowsEnv(env []string, systemRoot string) ([]string, error) {
 	deduped, err := dedupeWindowsEnv(env)
-	return addWindowsSystemRoot(deduped, systemRoot), err
+	return sortWindowsEnv(addWindowsSystemRoot(deduped, systemRoot)), err
+}
+
+// sortWindowsEnv orders a CreateProcess environment block by name. Keys are
+// compared with ASCII case-folding on the text before the first "=".
+func sortWindowsEnv(env []string) []string {
+	if len(env) < 2 {
+		return env
+	}
+	out := slices.Clone(env)
+	slices.SortStableFunc(out, func(a, b string) int {
+		return bytes.Compare(asciiFoldEnvKey(a), asciiFoldEnvKey(b))
+	})
+	return out
+}
+
+func asciiFoldEnvKey(kv string) []byte {
+	eq := strings.IndexByte(kv, '=')
+	if eq < 0 {
+		return nil
+	}
+	key := []byte(kv[:eq])
+	for i, b := range key {
+		if 'a' <= b && b <= 'z' {
+			key[i] -= 'a' - 'A'
+		}
+	}
+	return key
 }
 
 func dedupeWindowsEnv(env []string) ([]string, error) {

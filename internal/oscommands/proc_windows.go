@@ -116,14 +116,15 @@ func (j *processJob) terminate(cmd *exec.Cmd) {
 		return
 	}
 	j.terminated = true
+	if j.handle != 0 {
+		_ = windows.TerminateJobObject(j.handle, 1)
+	} else {
+		killProcessTree(cmd)
+	}
+	// Closing a full stdin pipe blocks while the child is still alive.
 	if j.stdin != nil {
 		j.stdin.closeWrite()
 	}
-	if j.handle != 0 {
-		_ = windows.TerminateJobObject(j.handle, 1)
-		return
-	}
-	killProcessTree(cmd)
 }
 
 func (j *processJob) stdinFinished() <-chan struct{} {

@@ -12,36 +12,51 @@ func TestResolveWindowsExePATHEXT(t *testing.T) {
 		t.Fatalf("default PATHEXT = %v", exts)
 	}
 
-	got, ok := resolveWindowsExe(`tool.EXE`, `C:\work`, []string{".exe"}, func(string) bool {
-		t.Fatal("extension already in PATHEXT should not be stat'd")
-		return false
+	got, ok := resolveWindowsExe(`tool.EXE`, `C:\work`, []string{".exe"}, func(p string) bool {
+		return p == `C:\work\tool.EXE`
 	})
-	if !ok || got != `tool.EXE` {
+	if !ok || got != `C:\work\tool.EXE` {
 		t.Fatalf("known extension: got %q ok=%v", got, ok)
 	}
 
 	var lookups []string
-	got, ok = resolveWindowsExe(`bin\tool`, `C:\work`, []string{".com", ".exe"}, func(p string) bool {
+	got, ok = resolveWindowsExe(`git`, `C:\src`, []string{".com", ".exe"}, func(p string) bool {
 		lookups = append(lookups, p)
-		return p == `C:\work\bin\tool.exe`
+		return p == `C:\src\git.exe`
 	})
-	if !ok || got != `bin\tool.exe` {
-		t.Fatalf("relative: got %q ok=%v lookups=%v", got, ok, lookups)
+	if !ok || got != `C:\src\git.exe` {
+		t.Fatalf("relative git.exe: got %q ok=%v lookups=%v", got, ok, lookups)
 	}
-	wantLookups := []string{
-		`C:\work\bin\tool`,
-		`C:\work\bin\tool.com`,
-		`C:\work\bin\tool.exe`,
+	if strings.Join(lookups, "|") != `C:\src\git.com|C:\src\git.exe` {
+		t.Fatalf("lookups = %v", lookups)
 	}
-	if strings.Join(lookups, "|") != strings.Join(wantLookups, "|") {
-		t.Fatalf("lookups = %v, want %v", lookups, wantLookups)
+
+	got, ok = resolveWindowsExe(`git`, `C:\src`, []string{".com", ".exe"}, func(p string) bool {
+		return p == `C:\src\git.com` || p == `C:\src\git.exe`
+	})
+	if !ok || got != `C:\src\git.com` {
+		t.Fatalf(".com should win: got %q ok=%v", got, ok)
+	}
+
+	got, ok = resolveWindowsExe(`tool.txt`, `C:\work`, []string{".exe"}, func(p string) bool {
+		return p == `C:\work\tool.txt.exe`
+	})
+	if !ok || got != `C:\work\tool.txt.exe` {
+		t.Fatalf("non-PATHEXT extension: got %q ok=%v", got, ok)
 	}
 
 	got, ok = resolveWindowsExe(`C:\bin\tool`, `D:\other`, []string{".exe"}, func(p string) bool {
 		return p == `C:\bin\tool.exe`
 	})
 	if !ok || got != `C:\bin\tool.exe` {
-		t.Fatalf("absolute: got %q ok=%v", got, ok)
+		t.Fatalf("drive-absolute: got %q ok=%v", got, ok)
+	}
+
+	got, ok = resolveWindowsExe(`\\server\share\git`, `C:\work`, []string{".exe"}, func(p string) bool {
+		return p == `\\server\share\git.exe`
+	})
+	if !ok || got != `\\server\share\git.exe` {
+		t.Fatalf("UNC: got %q ok=%v", got, ok)
 	}
 }
 
@@ -60,12 +75,20 @@ func TestPrepareWindowsEnv(t *testing.T) {
 	want := []string{
 		`=C:=C:\windows`,
 		`=D:=D:\data`,
-		`PATH=second`,
 		"plain",
+		`PATH=second`,
 		`SYSTEMROOT=C:\Windows`,
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("env =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	got, err = prepareWindowsEnv([]string{"b=1", "A=2"}, `C:\Windows`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) < 2 || got[0] != "A=2" || got[1] != "b=1" {
+		t.Fatalf("sorted env = %v", got)
 	}
 
 	got, err = prepareWindowsEnv([]string{`SystemRoot=D:\Win`}, `C:\Windows`)
