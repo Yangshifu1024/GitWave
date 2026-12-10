@@ -67,6 +67,7 @@ func releaseStartedProcess(cmd *exec.Cmd) {
 	delete(directChild, cmd.Process)
 	delete(reapReady, cmd.Process)
 	delete(killClaim, cmd.Process)
+	delete(leftLaunchGroup, cmd.Process)
 	descendantMu.Unlock()
 	for _, id := range ids {
 		closeProcIdentity(id)
@@ -105,8 +106,12 @@ var directChild = map[*os.Process]procToken{}
 var reapReady = map[*os.Process]bool{}
 
 // killClaim records that the signal of the captured direct-child identity
-// was accepted. signalLiveChild returning nil is not this claim.
+// was accepted. Process.Kill and the signal call returning nil are not this claim.
 var killClaim = map[*os.Process]bool{}
+
+// leftLaunchGroup is set when the direct child moves out of the process group
+// assigned at launch. The old id can then belong to someone else.
+var leftLaunchGroup = map[*os.Process]bool{}
 
 // testDirectChildState, when set, overrides the liveness probe.
 var testDirectChildState func(pid int) (childState, bool)
@@ -172,6 +177,34 @@ func groupGenerations(pgid int) []procToken {
 	return ids
 }
 
+// childOwnsLaunchGroup reports whether proc still owns the process group
+// stored at launch. The caller holds descendantMu.
+func childOwnsLaunchGroup(proc *os.Process, stored procToken) bool {
+	if proc == nil || leftLaunchGroup[proc] || stored.pgid <= 0 {
+		return false
+	}
+	switch directChildState(stored.pid) {
+	case childZombie:
+		return true
+	case childRunning:
+		cur, ok := lookupProcIdentity(stored.pid)
+		if !ok {
+			return false
+		}
+		closeProcIdentity(cur)
+		if cur.pid != stored.pid || cur.start != stored.start || cur.start2 != stored.start2 {
+			return false
+		}
+		if cur.pgid != stored.pgid {
+			leftLaunchGroup[proc] = true
+			return false
+		}
+		return true
+	default:
+		return false
+	}
+}
+
 func snapshotDescendants(cmd *exec.Cmd) {
 	if cmd == nil || cmd.Process == nil {
 		return
@@ -194,11 +227,10 @@ func snapshotIfOriginalGroupLocked(cmd *exec.Cmd) {
 	if !ok || stored.pid <= 0 {
 		return
 	}
-	// pgid was captured at launch. An unreaped zombie still owns it. proc_info
-	// does not describe the corpse, so do not look the leader up again.
-	switch directChildState(stored.pid) {
-	case childZombie, childRunning:
-	default:
+	// Only while this child still owns the group recorded at launch. After it
+	// calls setpgid, the old id can belong to unrelated processes. An unreaped
+	// zombie cannot change groups, and proc_info cannot describe that corpse.
+	if !childOwnsLaunchGroup(cmd.Process, stored) {
 		return
 	}
 	leader := stored.pgid
@@ -364,17 +396,15 @@ func signalLiveChild(cmd *exec.Cmd) error {
 	if !ok || cmd.Process.Pid != id.pid {
 		return errProcessExited
 	}
-	// Already exited. The captured signal can still return nil; that is not a claim.
-	if !sameCapturedStart(id) {
-		_ = signalCapturedChild(id)
+	// End the process when it is still the one captured at start. Process.Kill
+	// and the captured signal both return nil for a zombie, so neither nil is
+	// a claim. An independent SIGKILL keeps the status the OS recorded.
+	if sameCapturedStart(id) {
+		_ = cmd.Process.Kill()
 		return errProcessExited
 	}
-	// This is still the process captured at start. End that process object.
-	// The signal call's success is not what records the claim.
-	if err := cmd.Process.Kill(); err != nil {
-		return errProcessExited
-	}
-	return markDirectKill(cmd)
+	_ = signalCapturedChild(id)
+	return errProcessExited
 }
 
 // sameCapturedStart reports that pid is still the process captured in id.
@@ -389,13 +419,4 @@ func sameCapturedStart(id procToken) bool {
 	}
 	defer closeProcIdentity(cur)
 	return cur.pid == id.pid && cur.start == id.start && cur.start2 == id.start2
-}
-
-func markDirectKill(cmd *exec.Cmd) error {
-	descendantMu.Lock()
-	if _, still := directChild[cmd.Process]; still {
-		killClaim[cmd.Process] = true
-	}
-	descendantMu.Unlock()
-	return nil
 }

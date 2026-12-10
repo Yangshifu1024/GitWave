@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os/exec"
 	"runtime"
 	"strings"
 	"sync"
@@ -89,8 +90,18 @@ func TestStartWaitKeepsExit128AfterLaterCancel(t *testing.T) {
 	go func() { _, _ = io.Copy(io.Discard, live.Stderr) }()
 	cancel()
 	_, err = live.Wait()
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled running process returned %v", err)
+	if runtime.GOOS == "windows" {
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled running process returned %v", err)
+		}
+		return
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("nil kill was reported as %v", err)
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() >= 0 {
+		t.Fatalf("canceled running process = %v, want the OS signal status", err)
 	}
 }
 

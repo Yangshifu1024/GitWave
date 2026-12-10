@@ -57,24 +57,51 @@ func lookupProcIdentity(pid int) (procToken, bool) {
 }
 
 func captureProcIdentity(pid int) (procToken, bool) {
-	before, ok := lookupProcIdentity(pid)
-	if !ok {
-		return procToken{}, false
-	}
 	fd, err := pidfdOpen(pid)
 	if err != nil {
 		return procToken{}, false
 	}
-	// The descriptor is kept only when a read taken after it still names the
-	// generation read before it. A pidfd opened for a replacement is not
-	// stored with the earlier group record.
-	after, ok := lookupProcIdentity(pid)
-	if !ok || after.pid != before.pid || after.pgid != before.pgid || after.start != before.start || after.start2 != before.start2 {
+	// The pidfd has to stay live across the metadata read. Matching /proc
+	// start times is not that check, and a replacement descriptor is not kept.
+	live, ok := pidfdLivePID(fd)
+	if !ok || live != pid {
 		_ = syscall.Close(fd)
 		return procToken{}, false
 	}
-	after.handle = fd
-	return after, true
+	id, ok := lookupProcIdentity(live)
+	if !ok || id.pid != live {
+		_ = syscall.Close(fd)
+		return procToken{}, false
+	}
+	again, ok := pidfdLivePID(fd)
+	if !ok || again != live {
+		_ = syscall.Close(fd)
+		return procToken{}, false
+	}
+	id.handle = fd
+	return id, true
+}
+
+func pidfdLivePID(fd int) (int, bool) {
+	raw, err := os.ReadFile("/proc/self/fdinfo/" + strconv.Itoa(fd))
+	if err != nil {
+		return 0, false
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if !strings.HasPrefix(line, "Pid:") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) != 2 {
+			return 0, false
+		}
+		pid, err := strconv.Atoi(fields[1])
+		if err != nil || pid <= 0 {
+			return 0, false
+		}
+		return pid, true
+	}
+	return 0, false
 }
 
 func pidfdNumbers() (open, send uintptr, ok bool) {

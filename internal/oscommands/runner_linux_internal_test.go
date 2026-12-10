@@ -41,8 +41,9 @@ func TestStartWaitLinuxPidfdMatchesGroupRecord(t *testing.T) {
 		t.Fatal("original pidfd was not captured")
 	}
 	t.Cleanup(func() { closeProcIdentity(got) })
-	if got.handle == replFD || got.pgid != before.pgid || got.start != before.start || got.pid != before.pid {
-		t.Fatalf("captured %+v with replacement fd %d, previous record %+v", got, replFD, before)
+	live, ok := pidfdLivePID(got.handle)
+	if !ok || live != original.Process.Pid || got.handle == replFD || got.pgid != before.pgid || got.pid != before.pid {
+		t.Fatalf("captured %+v live %d ok %v replacement fd %d previous %+v", got, live, ok, replFD, before)
 	}
 	if err := deliverSignal(got); err != nil {
 		t.Fatal(err)

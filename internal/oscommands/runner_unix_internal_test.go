@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"os/exec"
 	"runtime"
 	"strconv"
@@ -816,6 +817,143 @@ func TestStartWaitZombieAtCaptureKeepsLaunchGroup(t *testing.T) {
 	case <-eof:
 	case <-time.After(3 * time.Second):
 		t.Fatal("stdout reader blocked; the captured descendant was not terminated")
+	}
+}
+
+func TestStartWaitLeavingLaunchGroupDoesNotSnapshotNewMembers(t *testing.T) {
+	helper := exec.Command("sleep", "30")
+	helper.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := helper.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = helper.Process.Kill()
+		_, _ = helper.Process.Wait()
+	})
+	script := "sleep 60 >&3 & exec 3>&-; echo $!; exec python3 -c 'import os,time; os.setpgid(0, " + strconv.Itoa(helper.Process.Pid) + "); time.sleep(30)'"
+	cmd := exec.Command("sh", "-c", script)
+	configureProcAttr(cmd)
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reader.Close() })
+	cmd.ExtraFiles = []*os.File{writer}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	_ = writer.Close()
+	t.Cleanup(func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+			_, _ = cmd.Process.Wait()
+		}
+	})
+	if err := afterProcessStart(cmd); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		descendantMu.Lock()
+		ids := descendantIDs[cmd.Process]
+		delete(descendantIDs, cmd.Process)
+		direct := directChild[cmd.Process]
+		delete(directChild, cmd.Process)
+		delete(reapReady, cmd.Process)
+		delete(killClaim, cmd.Process)
+		delete(leftLaunchGroup, cmd.Process)
+		descendantMu.Unlock()
+		for _, id := range ids {
+			closeProcIdentity(id)
+		}
+		closeProcIdentity(direct)
+	})
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	sleepPid, err := strconv.Atoi(strings.TrimSpace(line))
+	if err != nil || sleepPid <= 0 {
+		t.Fatalf("descendant pid %q: %v", line, err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(sleepPid, syscall.SIGKILL) })
+	var sleepToken procToken
+	var found bool
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		pgid, err := syscall.Getpgid(cmd.Process.Pid)
+		if err != nil || pgid != cmd.Process.Pid {
+			break
+		}
+		comm, _ := exec.Command("ps", "-p", strconv.Itoa(sleepPid), "-o", "comm=").Output()
+		if strings.TrimSpace(string(comm)) != "sleep" {
+			time.Sleep(5 * time.Millisecond)
+			continue
+		}
+		snapshotDescendants(cmd)
+		cur, ok := lookupProcIdentity(sleepPid)
+		descendantMu.Lock()
+		for _, id := range descendantIDs[cmd.Process] {
+			if id.pid == sleepPid && ok && id.start == cur.start && (runtime.GOOS == "linux" || id.version == cur.version) {
+				sleepToken = id
+				found = true
+			}
+		}
+		descendantMu.Unlock()
+		if found {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !found {
+		t.Fatal("descendant was not captured while the child owned the launch group")
+	}
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		pgid, err := syscall.Getpgid(cmd.Process.Pid)
+		if err == nil && pgid != cmd.Process.Pid {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	pgid, err := syscall.Getpgid(cmd.Process.Pid)
+	if err != nil || pgid == cmd.Process.Pid {
+		t.Fatalf("direct child pgid = %d, err %v; want it to leave %d", pgid, err, cmd.Process.Pid)
+	}
+	unrelated := exec.Command("sleep", "30")
+	unrelated.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pgid: cmd.Process.Pid}
+	if err := unrelated.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = unrelated.Process.Kill()
+		_, _ = unrelated.Process.Wait()
+	})
+	snapshotDescendants(cmd)
+	descendantMu.Lock()
+	for _, id := range descendantIDs[cmd.Process] {
+		if id.pid == unrelated.Process.Pid {
+			descendantMu.Unlock()
+			t.Fatalf("unrelated pid %d in the old group was snapshotted", id.pid)
+		}
+	}
+	descendantMu.Unlock()
+	eof := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(io.Discard, reader)
+		close(eof)
+	}()
+	_ = deliverSignal(sleepToken)
+	select {
+	case <-eof:
+	case <-time.After(3 * time.Second):
+		t.Fatal("stdout reader blocked; the launch-group descendant was not terminated")
+	}
+	if err := syscall.Kill(unrelated.Process.Pid, 0); err != nil {
+		t.Fatalf("unrelated pid %d was signaled: %v", unrelated.Process.Pid, err)
 	}
 }
 

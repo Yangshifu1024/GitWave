@@ -127,8 +127,21 @@ func TestStartWaitExit1AfterLiveProbeNotCanceled(t *testing.T) {
 	go func() { _, _ = io.Copy(io.Discard, live.Stderr) }()
 	time.Sleep(100 * time.Millisecond)
 	cancel()
-	if _, err := live.Wait(); !errors.Is(err, context.Canceled) {
-		t.Fatalf("kill of a running process returned %v, want context.Canceled", err)
+	_, err = live.Wait()
+	if runtime.GOOS == "windows" {
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("kill of a running process returned %v, want context.Canceled", err)
+		}
+		return
+	}
+	// Process.Kill returns nil for a live child and for a zombie. That nil is
+	// not a cancellation claim, so the OS signal status is kept.
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("nil kill was reported as %v", err)
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() >= 0 {
+		t.Fatalf("kill of a running process = %v, want the OS signal status", err)
 	}
 }
 
