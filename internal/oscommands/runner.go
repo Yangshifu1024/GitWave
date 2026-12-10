@@ -36,6 +36,7 @@ type CmdRunner interface {
 type StartedCmd struct {
 	Stdout io.ReadCloser
 	Stderr io.ReadCloser
+	Pid    int
 	Wait   func() (int, error)
 }
 
@@ -273,6 +274,9 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 	waitCh := make(chan error, 1)
 	var finishMu sync.Mutex
 	finished := false
+	// killed is set only after a cancellation observes the child still
+	// running and asks the OS to end it. A process already reaped keeps
+	// its own status.
 	killed := false
 	go func() {
 		err := cmd.Wait()
@@ -286,47 +290,63 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 		select {
 		case <-runCtx.Done():
 			finishMu.Lock()
-			alreadyDone := finished
-			if !alreadyDone {
-				killed = true
+			if finished || !processStillRunning(cmd) {
+				finishMu.Unlock()
+				return
 			}
+			killed = true
 			finishMu.Unlock()
-			if !alreadyDone {
-				killProcessTree(cmd)
-			}
+			killProcessTree(cmd)
 		case <-exited:
 		}
 	}()
+	var (
+		once     sync.Once
+		waitDone = make(chan struct{})
+		code     int
+		waitErr  error
+	)
 	return &StartedCmd{
 		Stdout: outR,
 		Stderr: errR,
+		Pid:    cmd.Process.Pid,
 		Wait: func() (int, error) {
-			waitErr := <-waitCh
-			finishMu.Lock()
-			wasKilled := killed
-			finishMu.Unlock()
-			ctxErr := runCtx.Err()
-			if cancel != nil {
-				cancel()
-			}
-			if waitErr == nil {
-				return 0, nil
-			}
-			var exitErr *exec.ExitError
-			if errors.As(waitErr, &exitErr) && exitErr.ExitCode() >= 0 {
-				// The child completed with this status. A later cancel does
-				// not replace that result.
-				return exitErr.ExitCode(), nil
-			}
-			if wasKilled && ctxErr != nil {
-				return -1, ctxErr
-			}
-			if errors.As(waitErr, &exitErr) {
-				return exitErr.ExitCode(), nil
-			}
-			return -1, waitErr
+			once.Do(func() {
+				err := <-waitCh
+				finishMu.Lock()
+				wasKilled := killed
+				finishMu.Unlock()
+				ctxErr := runCtx.Err()
+				if cancel != nil {
+					cancel()
+				}
+				code, waitErr = classifyStartedWait(err, wasKilled, ctxErr)
+				close(waitDone)
+			})
+			<-waitDone
+			return code, waitErr
 		},
 	}, nil
+}
+
+// classifyStartedWait reports the termination that actually ended the child.
+// A cancellation kill is returned as ctxErr, including when Windows records
+// Process.Kill as exit 1. A status collected before that kill is kept.
+func classifyStartedWait(waitErr error, killed bool, ctxErr error) (int, error) {
+	if killed && ctxErr != nil {
+		return -1, ctxErr
+	}
+	if waitErr == nil {
+		return 0, nil
+	}
+	var exitErr *exec.ExitError
+	if errors.As(waitErr, &exitErr) {
+		if exitErr.ExitCode() >= 0 {
+			return exitErr.ExitCode(), nil
+		}
+		return exitErr.ExitCode(), exitErr
+	}
+	return -1, waitErr
 }
 
 func joinDrainTimeout(done <-chan struct{}, pipe io.Closer, grace time.Duration) {
