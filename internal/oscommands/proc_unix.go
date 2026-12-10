@@ -33,7 +33,21 @@ func childAlreadyExited(pid int) bool {
 	}
 }
 
-func afterProcessStart(*exec.Cmd) error { return nil }
+func afterProcessStart(cmd *exec.Cmd) error {
+	if cmd == nil || cmd.Process == nil || cmd.Process.Pid <= 0 {
+		return nil
+	}
+	// Capture while this process is the one Start created. A later lookup of
+	// the same number can name a different process.
+	id, ok := captureProcIdentity(cmd.Process.Pid)
+	if !ok {
+		return nil
+	}
+	descendantMu.Lock()
+	directChild[cmd.Process] = id
+	descendantMu.Unlock()
+	return nil
+}
 
 func armSuspendedStart(*exec.Cmd) {}
 
@@ -44,10 +58,15 @@ func releaseStartedProcess(cmd *exec.Cmd) {
 	descendantMu.Lock()
 	ids := descendantIDs[cmd.Process]
 	delete(descendantIDs, cmd.Process)
+	direct := directChild[cmd.Process]
+	delete(directChild, cmd.Process)
+	delete(reapReady, cmd.Process)
+	delete(killClaim, cmd.Process)
 	descendantMu.Unlock()
 	for _, id := range ids {
 		closeProcIdentity(id)
 	}
+	closeProcIdentity(direct)
 }
 
 func closeProcIdentity(id procToken) {
@@ -73,16 +92,22 @@ type procToken struct {
 var descendantMu sync.Mutex
 var descendantIDs = map[*os.Process][]procToken{}
 
+// directChild is the identity captured at start, before Wait can reap it.
+var directChild = map[*os.Process]procToken{}
+
+// reapReady is set once the waiter is allowed to reap. Group listing after
+// that can observe a recycled process-group id.
+var reapReady = map[*os.Process]bool{}
+
+// killClaim records that the signal of the captured direct-child identity
+// was accepted. signalLiveChild returning nil is not this claim.
+var killClaim = map[*os.Process]bool{}
+
 // testDirectChildState, when set, overrides the liveness probe.
 var testDirectChildState func(pid int) (childState, bool)
 
 // Referenced so a test can observe that cancellation does not signal a group.
 var _ = testOnGroupSignal
-
-// testAfterIdentityCheck, when set by a test, runs after a descendant's
-// captured identity still matches and before delivery. It may replace the
-// numeric pid. Delivery must keep signaling the identity captured earlier.
-var testAfterIdentityCheck func(*procToken)
 
 func noteExitedChild(cmd *exec.Cmd) {
 	if cmd == nil || cmd.Process == nil || cmd.Process.Pid <= 0 {
@@ -92,11 +117,19 @@ func noteExitedChild(cmd *exec.Cmd) {
 	for {
 		switch observeChildState(pid) {
 		case childZombie:
-			// The unreaped child still owns this process-group id.
-			snapshotDescendants(cmd)
+			// The unreaped child still owns this process-group id. Snapshot
+			// before Wait, which is what makes the id reusable.
+			descendantMu.Lock()
+			snapshotIfOriginalGroupLocked(cmd)
+			reapReady[cmd.Process] = true
+			descendantMu.Unlock()
 			return
 		case childReaped, childUnknown:
-			// Reaped, or the probe cannot tell. Let Wait reap the child.
+			// Reaped, or the probe cannot tell. Do not list a group that may
+			// already belong to someone else. Let Wait reap the child.
+			descendantMu.Lock()
+			reapReady[cmd.Process] = true
+			descendantMu.Unlock()
 			return
 		}
 		time.Sleep(5 * time.Millisecond)
@@ -113,13 +146,44 @@ func observeChildState(pid int) childState {
 }
 
 func snapshotDescendants(cmd *exec.Cmd) {
-	if cmd == nil || cmd.Process == nil || cmd.Process.Pid <= 0 {
+	if cmd == nil || cmd.Process == nil {
 		return
 	}
-	leader := cmd.Process.Pid
-	if directChildState(leader) == childReaped {
+	descendantMu.Lock()
+	snapshotIfOriginalGroupLocked(cmd)
+	descendantMu.Unlock()
+}
+
+// snapshotIfOriginalGroupLocked lists the process group only while the
+// captured direct child still owns it. The caller holds descendantMu.
+func snapshotIfOriginalGroupLocked(cmd *exec.Cmd) {
+	if cmd == nil || cmd.Process == nil {
 		return
 	}
+	if reapReady[cmd.Process] {
+		return
+	}
+	stored, ok := directChild[cmd.Process]
+	if !ok || stored.pid <= 0 {
+		return
+	}
+	switch directChildState(stored.pid) {
+	case childZombie:
+		// The corpse still owns this process-group id, so the number cannot
+		// be reused. proc_info does not return zombies; do not look it up.
+	case childRunning:
+		// A running pid is listed only when it is still the captured process.
+		// Exec keeps the start time. A reused pid does not.
+		cur, ok := lookupProcIdentity(stored.pid)
+		if !ok || cur.pid != stored.pid || cur.start != stored.start || cur.start2 != stored.start2 {
+			closeProcIdentity(cur)
+			return
+		}
+		closeProcIdentity(cur)
+	default:
+		return
+	}
+	leader := stored.pid
 	var ids []procToken
 	for _, pid := range groupMemberPIDs(leader) {
 		if pid <= 0 || pid == leader {
@@ -132,13 +196,11 @@ func snapshotDescendants(cmd *exec.Cmd) {
 		}
 		ids = append(ids, id)
 	}
-	descendantMu.Lock()
-	var prev []procToken
-	if len(ids) > 0 {
-		prev = descendantIDs[cmd.Process]
-		descendantIDs[cmd.Process] = ids
+	if len(ids) == 0 {
+		return
 	}
-	descendantMu.Unlock()
+	prev := descendantIDs[cmd.Process]
+	descendantIDs[cmd.Process] = ids
 	for _, id := range prev {
 		closeProcIdentity(id)
 	}
@@ -151,28 +213,20 @@ func cleanupDescendants(cmd *exec.Cmd) {
 	descendantMu.Lock()
 	ids := descendantIDs[cmd.Process]
 	delete(descendantIDs, cmd.Process)
-	descendantMu.Unlock()
 	leader := cmd.Process.Pid
+	if stored, ok := directChild[cmd.Process]; ok && stored.pid > 0 {
+		leader = stored.pid
+	}
+	descendantMu.Unlock()
 	for _, id := range ids {
 		if id.pid <= 0 || id.pid == leader {
 			closeProcIdentity(id)
 			continue
 		}
-		// Skip a pid whose identity is already gone. The signal below still
-		// names the identity captured at the snapshot, not this lookup.
-		cur, ok := lookupProcIdentity(id.pid)
-		if !ok || cur.pid != id.pid || cur.start != id.start || cur.start2 != id.start2 || cur.version != id.version {
-			closeProcIdentity(cur)
-			closeProcIdentity(id)
-			continue
-		}
-		closeProcIdentity(cur)
-		captured := id
-		if testAfterIdentityCheck != nil {
-			testAfterIdentityCheck(&id)
-		}
-		_ = deliverSignal(captured)
-		closeProcIdentity(captured)
+		// Signal the identity captured with the original group, not a pid
+		// looked up again after that group id can be reused.
+		_ = deliverSignal(id)
+		closeProcIdentity(id)
 	}
 }
 
@@ -202,12 +256,37 @@ func killProcessTree(cmd *exec.Cmd) error {
 	if cmd == nil || cmd.Process == nil || cmd.Process.Pid <= 0 {
 		return errNoProcess
 	}
-	// Descendant cleanup is separate from whether this call ended the child.
-	// Snapshot while the child still holds the group id, then clean up.
+	// List the group only before the waiter reaps the child. Cleanup signals
+	// identities already captured, and does not decide the direct child's status.
+	descendantMu.Lock()
+	snapshotIfOriginalGroupLocked(cmd)
+	descendantMu.Unlock()
 	direct := killDirectChild(cmd)
-	snapshotDescendants(cmd)
 	cleanupDescendants(cmd)
 	return direct
+}
+
+// cancellationKillClaimed is true only after the identity captured at start
+// accepted the signal. killErr nil is not that event.
+func cancellationKillClaimed(cmd *exec.Cmd, _ error) bool {
+	if cmd == nil || cmd.Process == nil {
+		return false
+	}
+	return claimDirectKill(cmd.Process)
+}
+
+// claimDirectKill reports whether the captured direct-child identity was
+// signaled while that process was still alive. A nil error from the kill is
+// not this report.
+func claimDirectKill(proc *os.Process) bool {
+	if proc == nil {
+		return false
+	}
+	descendantMu.Lock()
+	defer descendantMu.Unlock()
+	ok := killClaim[proc]
+	delete(killClaim, proc)
+	return ok
 }
 
 // killDirectChild classifies from the delivery, not from Process.Kill.
@@ -235,13 +314,54 @@ func killDirectChild(cmd *exec.Cmd) error {
 		// The probe could not see whether the child was alive. Nil is ambiguous.
 		return errProcessExited
 	default:
-		// Running, or a signal landed after that observation. signalLiveChild
-		// returns nil only when its own delivery ended a child that was still
-		// alive. Process.Kill's nil on the failure path is not that proof.
+		// Signal the identity captured at start. Looking the pid up here can
+		// bind a process that reused the number. Process.Kill returns nil for
+		// a zombie, and that nil is not a claim that this call ended a live child.
 		if err := signalLiveChild(cmd); err != nil {
 			_ = cmd.Process.Kill()
 			return errProcessExited
 		}
 		return nil
 	}
+}
+
+func signalLiveChild(cmd *exec.Cmd) error {
+	if cmd == nil || cmd.Process == nil {
+		return errProcessExited
+	}
+	descendantMu.Lock()
+	id, ok := directChild[cmd.Process]
+	descendantMu.Unlock()
+	if !ok {
+		return errProcessExited
+	}
+	if err := signalCapturedChild(id); err == nil {
+		return markDirectKill(cmd)
+	}
+	// The captured generation was not signaled. An unreaped child cannot have
+	// its pid reused. Exec keeps the start time and changes the pid version;
+	// a different process does not keep that start time.
+	if directChildState(id.pid) != childRunning {
+		return errProcessExited
+	}
+	cur, ok := lookupProcIdentity(id.pid)
+	if !ok || cur.pid != id.pid || cur.start != id.start || cur.start2 != id.start2 || cur.version == id.version {
+		closeProcIdentity(cur)
+		return errProcessExited
+	}
+	if err := signalCapturedChild(cur); err != nil {
+		closeProcIdentity(cur)
+		return err
+	}
+	closeProcIdentity(cur)
+	return markDirectKill(cmd)
+}
+
+func markDirectKill(cmd *exec.Cmd) error {
+	descendantMu.Lock()
+	if _, still := directChild[cmd.Process]; still {
+		killClaim[cmd.Process] = true
+	}
+	descendantMu.Unlock()
+	return nil
 }

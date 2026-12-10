@@ -195,3 +195,7 @@ func killProcessTree(cmd *exec.Cmd) error {
 	cleanupDescendants(cmd)
 	return direct
 }
+
+func cancellationKillClaimed(_ *exec.Cmd, killErr error) bool {
+	return killErr == nil
+}

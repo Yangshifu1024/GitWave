@@ -3,7 +3,6 @@
 package oscommands
 
 import (
-	"os/exec"
 	"syscall"
 	"unsafe"
 )
@@ -113,14 +112,8 @@ func signalAudit(pid int, version uint32, sig syscall.Signal) error {
 	return nil
 }
 
-func signalLiveChild(cmd *exec.Cmd) error {
-	if cmd == nil || cmd.Process == nil || cmd.Process.Pid <= 0 {
-		return errProcessExited
-	}
-	id, ok := lookupProcIdentity(cmd.Process.Pid)
-	if !ok {
-		return errProcessExited
-	}
+func signalCapturedChild(id procToken) error {
+	// The token was captured at start. Do not look the pid up again.
 	return signalAudit(id.pid, id.version, syscall.SIGKILL)
 }
 

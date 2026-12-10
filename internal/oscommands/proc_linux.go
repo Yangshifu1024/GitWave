@@ -5,7 +5,6 @@ package oscommands
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"runtime"
 	"strconv"
 	"strings"
@@ -98,25 +97,47 @@ func pidfdOpen(pid int) (int, error) {
 	return int(fd), nil
 }
 
-func signalLiveChild(cmd *exec.Cmd) error {
-	if cmd == nil || cmd.Process == nil || cmd.Process.Pid <= 0 {
+func signalCapturedChild(id procToken) error {
+	// pidfd_send_signal returns success for a zombie. An exited pidfd is not
+	// proof this call ended a live child, and it does not name a reused pid.
+	if pidfdExited(id.handle) {
 		return errProcessExited
 	}
-	// kill(2) returns success for a zombie. Attaching fails with ESRCH once
-	// the child is a corpse, and it stops a child that is still alive.
-	// Wait is blocked on exit, so the attach stop is not the status it reads.
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	pid := cmd.Process.Pid
-	if err := syscall.PtraceAttach(pid); err != nil {
-		return err
+	return deliverSignal(id)
+}
+
+func pidfdExited(fd int) bool {
+	if fd <= 0 {
+		return true
 	}
-	err := cmd.Process.Kill()
-	_ = syscall.PtraceDetach(pid)
-	if err != nil {
-		return err
+	var info [128]byte
+	const (
+		pPIDFD  = 3
+		wNOHANG = 1
+		wEXITED = 4
+		wNOWAIT = 0x1000000
+	)
+	_, _, errno := syscall.Syscall6(
+		syscall.SYS_WAITID,
+		pPIDFD,
+		uintptr(fd),
+		uintptr(unsafe.Pointer(&info[0])),
+		wNOHANG|wEXITED|wNOWAIT,
+		0,
+		0,
+	)
+	if errno != 0 {
+		return true
 	}
-	return nil
+	pidAt := 12
+	if unsafe.Sizeof(uintptr(0)) == 8 {
+		pidAt = 16
+	}
+	if pidAt+4 > len(info) {
+		return true
+	}
+	siPid := int32(info[pidAt]) | int32(info[pidAt+1])<<8 | int32(info[pidAt+2])<<16 | int32(info[pidAt+3])<<24
+	return siPid != 0
 }
 
 func deliverSignal(id procToken) error {

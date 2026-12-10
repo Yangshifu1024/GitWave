@@ -397,18 +397,6 @@ func TestStartWaitRecycledIdentityIsNotSignaled(t *testing.T) {
 		_ = replacement.Process.Kill()
 		_, _ = replacement.Process.Wait()
 	})
-	// After the identity matches, point the numeric pid at the replacement.
-	// Delivery must signal the captured identity, not that later number.
-	var checkMu sync.Mutex
-	compared := 0
-	prevCheck := testAfterIdentityCheck
-	testAfterIdentityCheck = func(id *procToken) {
-		checkMu.Lock()
-		compared++
-		checkMu.Unlock()
-		id.pid = replacement.Process.Pid
-	}
-	t.Cleanup(func() { testAfterIdentityCheck = prevCheck })
 	cancel()
 	deadline = time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
@@ -417,17 +405,216 @@ func TestStartWaitRecycledIdentityIsNotSignaled(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	checkMu.Lock()
-	n := compared
-	checkMu.Unlock()
-	if n == 0 {
-		t.Fatal("identity comparison did not run")
-	}
 	if err := syscall.Kill(replacement.Process.Pid, 0); err != nil {
 		t.Fatalf("replacement pid %d was signaled: %v", replacement.Process.Pid, err)
 	}
 	if err := syscall.Kill(sleepPid, 0); err == nil {
 		t.Fatalf("captured descendant %d was not terminated", sleepPid)
+	}
+}
+
+func TestStartWaitIndependentSIGKILLStaysSignal(t *testing.T) {
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseWait := func() { releaseOnce.Do(func() { close(release) }) }
+	prevWait := testBeforeProcessWait
+	testBeforeProcessWait = func() { <-release }
+	t.Cleanup(func() {
+		testBeforeProcessWait = prevWait
+		releaseWait()
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	started, err := NewExecRunner().Start(ctx, CmdSpec{
+		Program: "sh",
+		Args:    []string{"-c", "sleep 30"},
+		Timeout: -1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(started.Pid, syscall.SIGKILL) })
+	go func() { _, _ = io.Copy(io.Discard, started.Stdout) }()
+	go func() { _, _ = io.Copy(io.Discard, started.Stderr) }()
+	time.Sleep(100 * time.Millisecond)
+	if err := syscall.Kill(started.Pid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for !childAlreadyExited(started.Pid) && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !childAlreadyExited(started.Pid) {
+		t.Fatal("independent SIGKILL did not leave an unreaped child")
+	}
+	// kill(2) returns nil for that zombie. The classifier must keep the signal.
+	if err := syscall.Kill(started.Pid, syscall.SIGKILL); err != nil {
+		t.Fatalf("zombie signal returned %v, want nil", err)
+	}
+	cancel()
+	time.Sleep(50 * time.Millisecond)
+	releaseWait()
+	code, err := started.Wait()
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("independent SIGKILL was reported as %v", err)
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("code=%d err=%v, want the OS SIGKILL status", code, err)
+	}
+	status, ok := exitErr.Sys().(syscall.WaitStatus)
+	if !ok || !status.Signaled() || status.Signal() != syscall.SIGKILL {
+		t.Fatalf("status = %#v, want SIGKILL", exitErr.Sys())
+	}
+}
+
+func TestStartWaitReusedPIDIsNotGivenCapturedIdentity(t *testing.T) {
+	cmd := exec.Command("sleep", "30")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+			_, _ = cmd.Process.Wait()
+		}
+	})
+	if err := afterProcessStart(cmd); err != nil {
+		t.Fatal(err)
+	}
+	descendantMu.Lock()
+	stored, ok := directChild[cmd.Process]
+	descendantMu.Unlock()
+	if !ok || (stored.version == 0 && stored.handle <= 0) {
+		t.Fatal("direct child identity was not captured before reap")
+	}
+	replacement := exec.Command("sleep", "30")
+	if err := replacement.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = replacement.Process.Kill()
+		_, _ = replacement.Process.Wait()
+	})
+	// The number now names the replacement. The captured version and handle stay.
+	descendantMu.Lock()
+	stored.pid = replacement.Process.Pid
+	directChild[cmd.Process] = stored
+	descendantMu.Unlock()
+	_ = signalLiveChild(cmd)
+	if err := syscall.Kill(replacement.Process.Pid, 0); err != nil {
+		t.Fatalf("reused pid %d was signaled: %v", replacement.Process.Pid, err)
+	}
+	descendantMu.Lock()
+	still, ok := directChild[cmd.Process]
+	descendantMu.Unlock()
+	if !ok || still.version != stored.version || still.handle != stored.handle {
+		t.Fatal("reused pid was given the captured identity")
+	}
+}
+
+func TestStartWaitReapedGroupIsNotResnapshotted(t *testing.T) {
+	cmd := exec.Command("sh", "-c", "sleep 60 & echo $!; exit 0")
+	configureProcAttr(cmd)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+			_, _ = cmd.Process.Wait()
+		}
+	})
+	if err := afterProcessStart(cmd); err != nil {
+		t.Fatal(err)
+	}
+	noteExitedChild(cmd)
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	sleepPid, err := strconv.Atoi(strings.TrimSpace(line))
+	if err != nil || sleepPid <= 0 {
+		t.Fatalf("descendant pid %q: %v", line, err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(sleepPid, syscall.SIGKILL) })
+	descendantMu.Lock()
+	var captured bool
+	for _, id := range descendantIDs[cmd.Process] {
+		if id.pid == sleepPid {
+			captured = true
+		}
+	}
+	descendantMu.Unlock()
+	if !captured {
+		t.Fatal("descendant was not captured while the original group was valid")
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	replacement := exec.Command("sh", "-c", "sleep 30 & echo $!; sleep 30")
+	configureProcAttr(replacement)
+	replOut, err := replacement.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := replacement.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = replacement.Process.Kill()
+		_, _ = replacement.Process.Wait()
+	})
+	replLine := make(chan string, 1)
+	go func() {
+		s, _ := bufio.NewReader(replOut).ReadString('\n')
+		replLine <- s
+	}()
+	var replChild int
+	select {
+	case s := <-replLine:
+		replChild, err = strconv.Atoi(strings.TrimSpace(s))
+		if err != nil || replChild <= 0 {
+			t.Fatalf("replacement descendant %q: %v", s, err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("replacement descendant was not printed")
+	}
+	t.Cleanup(func() { _ = syscall.Kill(replChild, syscall.SIGKILL) })
+	// The leader number now names the replacement's group.
+	originalPid := cmd.Process.Pid
+	cmd.Process.Pid = replacement.Process.Pid
+	snapshotDescendants(cmd)
+	cmd.Process.Pid = originalPid
+	descendantMu.Lock()
+	for _, id := range descendantIDs[cmd.Process] {
+		if id.pid == replChild || id.pid == replacement.Process.Pid {
+			descendantMu.Unlock()
+			t.Fatalf("reused group member %d was snapshotted", id.pid)
+		}
+	}
+	descendantMu.Unlock()
+	cleanupDescendants(cmd)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := syscall.Kill(sleepPid, 0); err != nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := syscall.Kill(sleepPid, 0); err == nil {
+		t.Fatalf("captured descendant %d was not terminated", sleepPid)
+	}
+	if err := syscall.Kill(replChild, 0); err != nil {
+		t.Fatalf("reused group descendant %d was signaled: %v", replChild, err)
+	}
+	if err := syscall.Kill(replacement.Process.Pid, 0); err != nil {
+		t.Fatalf("reused group leader %d was signaled: %v", replacement.Process.Pid, err)
 	}
 }
 

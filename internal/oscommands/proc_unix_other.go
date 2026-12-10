@@ -12,6 +12,6 @@ func lookupProcIdentity(int) (procToken, bool) { return procToken{}, false }
 
 func captureProcIdentity(int) (procToken, bool) { return procToken{}, false }
 
-func signalLiveChild(*exec.Cmd) error { return errProcessExited }
+func signalCapturedChild(procToken) error { return errProcessExited }
 
 func deliverSignal(procToken) error { return errProcessExited }

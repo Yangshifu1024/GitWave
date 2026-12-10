@@ -320,10 +320,10 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 			if originalProcessLive(&finishMu, &finished, cmd) && testBeforeCancellationKill != nil {
 				testBeforeCancellationKill(cmd)
 			}
-			// Nil means the delivery ended a child that was still alive.
-			// Process.Kill also returns nil for a zombie; that nil is not
-			// returned from killProcessTree, and it is not issuedKill.
-			if err := killProcessTree(cmd); err == nil {
+			// On Unix a nil kill is not proof the captured child was alive.
+			// issuedKill follows the platform claim, not that nil by itself.
+			err := killProcessTree(cmd)
+			if cancellationKillClaimed(cmd, err) {
 				finishMu.Lock()
 				issuedKill = true
 				finishMu.Unlock()
