@@ -177,6 +177,21 @@ func groupGenerations(pgid int) []procToken {
 	return ids
 }
 
+// groupScanStopped reports that a /proc scan read a pid after the launch
+// leader had left the group. Those new pids are not members. Identities
+// already verified while ownership held stay stored.
+var groupScanStopped bool
+
+func markGroupScanStopped() { groupScanStopped = true }
+
+func clearGroupScanStopped() { groupScanStopped = false }
+
+func takeGroupScanStopped() bool {
+	stopped := groupScanStopped
+	groupScanStopped = false
+	return stopped
+}
+
 // testAfterLaunchOwnership, when set, runs after the launch-group listing has
 // shown the leader and before those pids are captured. Production leaves it nil.
 // A process started here is not in the listing already taken.
@@ -208,9 +223,9 @@ func snapshotIfOriginalGroupLocked(cmd *exec.Cmd) {
 		return
 	}
 	// One listing both proves the leader is in the launch group and supplies
-	// the only candidates. A later listing would include processes that entered
-	// after the leader left.
+	// the only candidates. A pid read after the leader has left is not a member.
 	members := groupMemberPIDs(stored.pgid)
+	stopped := takeGroupScanStopped()
 	owns := false
 	for _, pid := range members {
 		if pid == stored.pid {
@@ -230,6 +245,29 @@ func snapshotIfOriginalGroupLocked(cmd *exec.Cmd) {
 		descendantMu.Unlock()
 		hook()
 		descendantMu.Lock()
+	}
+	// Pids read after the leader left were discarded. Keep identities that
+	// were already verified while ownership held, and do not replace them
+	// with a partial scan. Cleanup of those tokens does not signal the leader.
+	if stopped {
+		ids := append([]procToken(nil), descendantIDs[cmd.Process]...)
+		seen := make(map[int]bool, len(ids))
+		for _, id := range ids {
+			seen[id.pid] = true
+		}
+		for _, pid := range members {
+			if pid <= 0 || pid == stored.pid || seen[pid] {
+				continue
+			}
+			id, ok := captureProcIdentity(pid)
+			if !ok || id.pid != pid || id.pgid != stored.pgid {
+				closeProcIdentity(id)
+				continue
+			}
+			ids = append(ids, id)
+		}
+		descendantIDs[cmd.Process] = ids
+		return
 	}
 	// These pids are the only candidates. Listing the group again would
 	// accept a process that entered after the leader left. If the leader

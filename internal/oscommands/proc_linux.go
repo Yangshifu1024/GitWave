@@ -6,29 +6,66 @@ import (
 	"bytes"
 	"os"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
 	"unsafe"
 )
 
+// testAfterLaunchLeaderEntry runs after the launch leader's /proc entry has
+// been accepted and before later pids in that scan are read. Production leaves it nil.
+var testAfterLaunchLeaderEntry func()
+
 func groupMemberPIDs(pgid int) []int {
+	clearGroupScanStopped()
+	if pgid <= 0 {
+		return nil
+	}
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
 		return nil
 	}
-	var out []int
+	pids := make([]int, 0, len(entries))
 	for _, entry := range entries {
 		pid, err := strconv.Atoi(entry.Name())
 		if err != nil || pid <= 0 {
 			continue
 		}
-		id, ok := lookupProcIdentity(pid)
-		if ok && id.pgid == pgid {
-			out = append(out, pid)
+		pids = append(pids, pid)
+	}
+	// /proc pid entries are walked in ascending order. A later pid is a member
+	// only while the leader still owns the group at the moment that pid is read.
+	sort.Ints(pids)
+	var out []int
+	leaderOK := true
+	for _, pid := range pids {
+		if !leaderOK {
+			continue
 		}
+		id, ok := lookupProcIdentity(pid)
+		if !launchLeaderOwns(pgid) {
+			leaderOK = false
+			markGroupScanStopped()
+			continue
+		}
+		if !ok || id.pgid != pgid {
+			continue
+		}
+		out = append(out, pid)
+		if pid != pgid || testAfterLaunchLeaderEntry == nil {
+			continue
+		}
+		hook := testAfterLaunchLeaderEntry
+		testAfterLaunchLeaderEntry = nil
+		hook()
 	}
 	return out
+}
+
+func launchLeaderOwns(pgid int) bool {
+	id, ok := lookupProcIdentity(pgid)
+	return ok && id.pid == pgid && id.pgid == pgid
 }
 
 func lookupProcIdentity(pid int) (procToken, bool) {
