@@ -359,6 +359,184 @@ func TestCommitLogPageFilteredSecondPageDoesNotReplay(t *testing.T) {
 	}
 }
 
+func TestCommitLogPageFilteredContinuationDoesNotRewalkAll(t *testing.T) {
+	dir := initDatedRepo(t)
+	writeCommitAt(t, dir, "old.txt", "old\n", "visible-old", "2020-01-01T00:00:00")
+	writeCommitAt(t, dir, "mid.txt", "mid\n", "visible", "2020-01-02T00:00:00")
+	gitAt(t, dir, "", "checkout", "-b", "hidden")
+	writeCommitAt(t, dir, "hid.txt", "hid\n", "hidden", "2020-01-03T00:00:00")
+
+	client, rec := newRecordingClient(t)
+	ctx := context.Background()
+	page1, err := client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 1, Query: "visible"})
+	if err != nil || page1.NextCursor == nil || len(page1.Commits) != 1 {
+		t.Fatalf("page1: %+v err=%v", page1, err)
+	}
+	before := len(rec.snapshot())
+	page2, err := client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 1, Cursor: *page1.NextCursor, Query: "visible"})
+	if err != nil {
+		t.Fatalf("page2: %v", err)
+	}
+	if len(page2.Commits) != 1 || page2.Commits[0].SHA == page1.Commits[0].SHA {
+		t.Fatalf("page2 replayed or was empty: %+v", page2.Commits)
+	}
+	if page2.HasMore {
+		t.Fatal("filtered continuation stayed HasMore")
+	}
+	for _, args := range rec.snapshot()[before:] {
+		if hasArg(args, "--all") || hasArg(args, "--ancestry-path") {
+			t.Fatalf("filtered continuation rewalked from the tips: %q", args)
+		}
+	}
+}
+
+func TestCommitLogPagePreservesOrderAfterLookahead(t *testing.T) {
+	dir := initDatedRepo(t)
+	writeCommitAt(t, dir, "f.txt", "base\n", "base", "2020-01-01T00:00:00")
+	gitAt(t, dir, "", "checkout", "-b", "side")
+	writeCommitAt(t, dir, "s.txt", "side\n", "side", "2020-01-02T00:00:00")
+	gitAt(t, dir, "", "checkout", "main")
+	writeCommitAt(t, dir, "m.txt", "main\n", "mainline", "2020-01-04T00:00:00")
+	gitAt(t, dir, "2020-01-05T00:00:00", "merge", "--no-ff", "side", "-m", "merge")
+	// Newer independent tip. The merge walk still emits the older side before mainline.
+	gitAt(t, dir, "", "checkout", "-b", "newer", "side")
+	writeCommitAt(t, dir, "n.txt", "new\n", "newer-branch", "2020-01-06T00:00:00")
+	gitAt(t, dir, "", "checkout", "main")
+
+	client, err := gitcli.NewClient(gitcli.ClientOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	ctx := context.Background()
+	all, err := client.CommitLog(ctx, dir, 20, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	cursor := ""
+	for pageN := 0; pageN < 8; pageN++ {
+		page, err := client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 1, Cursor: cursor})
+		if err != nil {
+			t.Fatalf("page %d: %v", pageN, err)
+		}
+		if len(page.Commits) != 1 {
+			t.Fatalf("page %d = %d", pageN, len(page.Commits))
+		}
+		got = append(got, page.Commits[0].MessageSummary)
+		if !page.HasMore {
+			break
+		}
+		cursor = *page.NextCursor
+	}
+	want := commitSubjects(all)
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("paged %v, walk %v", got, want)
+	}
+}
+
+func TestCommitLogPageHiddenMergeKeepsSide(t *testing.T) {
+	dir := initDatedRepo(t)
+	writeCommitAt(t, dir, "f.txt", "base\n", "keep-base", "2020-01-01T00:00:00")
+	gitAt(t, dir, "", "checkout", "-b", "side")
+	writeCommitAt(t, dir, "s.txt", "side\n", "keep-side", "2020-01-02T00:00:00")
+	gitAt(t, dir, "", "checkout", "main")
+	writeCommitAt(t, dir, "m.txt", "main\n", "keep-main", "2020-01-03T00:00:00")
+	gitAt(t, dir, "2020-01-04T00:00:00", "merge", "--no-ff", "side", "-m", "hide-merge")
+
+	client, err := gitcli.NewClient(gitcli.ClientOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	ctx := context.Background()
+	seen := map[string]struct{}{}
+	var subjects []string
+	cursor := ""
+	for pageN := 0; pageN < 6; pageN++ {
+		page, err := client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 1, Cursor: cursor, Query: "keep"})
+		if err != nil {
+			t.Fatalf("page %d: %v", pageN, err)
+		}
+		for _, commit := range page.Commits {
+			if _, ok := seen[commit.SHA]; ok {
+				t.Fatalf("replayed %s", commit.MessageSummary)
+			}
+			seen[commit.SHA] = struct{}{}
+			subjects = append(subjects, commit.MessageSummary)
+			if strings.Contains(commit.MessageSummary, "hide") {
+				t.Fatalf("filter showed %s", commit.MessageSummary)
+			}
+		}
+		if !page.HasMore {
+			break
+		}
+		if page.NextCursor == nil {
+			t.Fatal("has more without cursor")
+		}
+		cursor = *page.NextCursor
+	}
+	joined := strings.Join(subjects, ",")
+	if !strings.Contains(joined, "keep-side") || !strings.Contains(joined, "keep-main") {
+		t.Fatalf("hidden merge dropped a side: %v", subjects)
+	}
+}
+
+func TestHistoryReftableWorktreeInvalidates(t *testing.T) {
+	dir := t.TempDir()
+	cmd := exec.Command("git", "init", "-b", "main", "--ref-format=reftable", dir)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Skipf("git init --ref-format=reftable: %v\n%s", err, out)
+	}
+	gitAt(t, dir, "", "config", "user.name", "Test User")
+	gitAt(t, dir, "", "config", "user.email", "test@example.com")
+	writeCommitAt(t, dir, "a.txt", "a\n", "one", "2020-01-01T00:00:00")
+	writeCommitAt(t, dir, "b.txt", "b\n", "two", "2020-01-02T00:00:00")
+	wt := filepath.Join(t.TempDir(), "wt")
+	gitAt(t, dir, "", "worktree", "add", "--detach", wt, "HEAD~1")
+
+	client, err := gitcli.NewClient(gitcli.ClientOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	ctx := context.Background()
+	page, err := client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 1})
+	if err != nil || page.NextCursor == nil {
+		t.Fatalf("page: %+v err=%v", page, err)
+	}
+	count := page.SnapshotSize
+	gitAt(t, wt, "", "commit", "--allow-empty", "-m", "move-detached")
+	_, err = client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 1, Cursor: *page.NextCursor})
+	assertErrCode(t, err, errcodes.GitHistoryCursorExpired)
+	again, err := client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.SnapshotSize != count+1 {
+		t.Fatalf("count after detached reftable update = %d, want %d", again.SnapshotSize, count+1)
+	}
+}
+
+func TestHistoryUnbornHEADDoesNotBreakOtherBranch(t *testing.T) {
+	dir := initDatedRepo(t)
+	writeCommitAt(t, dir, "a.txt", "a\n", "real", "2020-01-01T00:00:00")
+	gitAt(t, dir, "", "checkout", "--orphan", "unborn")
+	client, err := gitcli.NewClient(gitcli.ClientOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	page, err := client.CommitLogPage(context.Background(), dir, gitcli.HistoryPageOptions{Limit: 10})
+	if err != nil {
+		t.Fatalf("unborn HEAD broke history: %v", err)
+	}
+	if len(page.Commits) != 1 || page.Commits[0].MessageSummary != "real" {
+		t.Fatalf("page = %+v", page.Commits)
+	}
+}
+
 func TestCommitLogPageLookaheadBeforeNewerBranch(t *testing.T) {
 	dir := initDatedRepo(t)
 	writeCommitAt(t, dir, "f.txt", "base\n", "base", "2020-01-01T00:00:00")

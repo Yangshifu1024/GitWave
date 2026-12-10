@@ -106,3 +106,78 @@ func TestHistorySnapshotHitDoesNotStatLooseRefs(t *testing.T) {
 		t.Fatalf("count after ref change = %d, want %d", refreshed.SnapshotSize, count+1)
 	}
 }
+
+func TestHistorySnapshotDoesNotCacheStaleSignal(t *testing.T) {
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-b", "main")
+	git("config", "user.name", "Test User")
+	git("config", "user.email", "test@example.com")
+	if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "f.txt")
+	git("commit", "-m", "one")
+	if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("two\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "f.txt")
+	git("commit", "-m", "two")
+
+	moved := false
+	prev := historyAfterSnapshotRead
+	historyAfterSnapshotRead = func() {
+		if moved {
+			return
+		}
+		moved = true
+		if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("three\n"), 0o644); err != nil {
+			t.Errorf("write: %v", err)
+			return
+		}
+		cmd := exec.Command("git", "add", "f.txt")
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("add: %v\n%s", err, out)
+			return
+		}
+		cmd = exec.Command("git", "commit", "-m", "three")
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("commit: %v\n%s", err, out)
+		}
+	}
+	t.Cleanup(func() { historyAfterSnapshotRead = prev })
+
+	client, err := NewClient(ClientOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	ctx := context.Background()
+	if _, err := client.CommitLogPage(ctx, dir, HistoryPageOptions{Limit: 1}); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("git", "rev-list", "--count", "--all")
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.TrimSpace(string(out))
+	again, err := client.CommitLogPage(ctx, dir, HistoryPageOptions{Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.SnapshotSize != 3 || want != "3" {
+		t.Fatalf("cached count %d, repo has %s; stale snapshot was stored under the new signal", again.SnapshotSize, want)
+	}
+}
