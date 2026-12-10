@@ -158,7 +158,7 @@ func brokenChildPipe(err error) bool {
 	}
 	var pe *os.PathError
 	if errors.As(err, &pe) {
-		if errno, ok := pe.Err.(syscall.Errno); ok && errno == windows.ERROR_BROKEN_PIPE {
+		if errno, ok := pe.Err.(syscall.Errno); ok && (errno == windows.ERROR_BROKEN_PIPE || errno == windows.ERROR_NO_DATA) {
 			return true
 		}
 	}
@@ -466,13 +466,13 @@ func writerFile(w io.Writer) (*os.File, bool, error) {
 	return f, false, nil
 }
 
-// environmentBlock returns a Windows environment block. A nil env inherits
-// the parent (nil pointer). A non-nil env, including an empty slice, is the
-// whole child environment. Keys are deduplicated case-insensitively, last wins,
-// and the block ends with an extra NUL.
+// environmentBlock returns a Windows environment block. A nil env is the
+// parent environment after dedupe, SYSTEMROOT, and sort. A non-nil slice,
+// including empty, is that slice and does not inherit. The pointer is never
+// nil: an empty list is one NUL.
 func environmentBlock(env []string) (block []uint16, ptr *uint16, err error) {
 	if env == nil {
-		return nil, nil, nil
+		env = os.Environ()
 	}
 	prepared, prepErr := prepareWindowsEnv(env, os.Getenv("SYSTEMROOT"))
 	if prepErr != nil {

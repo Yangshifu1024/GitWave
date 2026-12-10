@@ -118,7 +118,7 @@ func joinWindowsExeDir(dir, p string, fullPath func(string) (string, error)) (st
 		if isWinSlash(p[2]) {
 			return p, nil
 		}
-		normalDir, err := fullPath(dir)
+		normalDir, err := normalizedWindowsDir(dir, fullPath)
 		if err != nil {
 			return "", err
 		}
@@ -127,7 +127,7 @@ func joinWindowsExeDir(dir, p string, fullPath func(string) (string, error)) (st
 		}
 		return fullPath(p)
 	}
-	normalDir, err := fullPath(dir)
+	normalDir, err := normalizedWindowsDir(dir, fullPath)
 	if err != nil {
 		return "", err
 	}
@@ -182,13 +182,106 @@ func isWinLetter(c byte) bool {
 	return ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z')
 }
 
-func windowsCleanJoin(dir, elem string) string {
-	if strings.HasPrefix(elem, `.\`) {
-		elem = elem[2:]
-	} else if strings.HasPrefix(elem, `./`) {
-		elem = elem[2:]
+// errUNCDir is returned when the normalized working directory is a UNC path.
+// Go's normalizeDir rejects that with EINVAL. A UNC executable name is still
+// allowed and is handled before the directory is normalized.
+var errUNCDir = errors.New("windows directory is a UNC path")
+
+func normalizedWindowsDir(dir string, fullPath func(string) (string, error)) (string, error) {
+	ndir, err := fullPath(dir)
+	if err != nil {
+		return "", err
 	}
-	return joinWindows(dir, elem)
+	if len(ndir) > 2 && isWinSlash(ndir[0]) && isWinSlash(ndir[1]) {
+		return "", errUNCDir
+	}
+	return ndir, nil
+}
+
+// windowsCleanJoin matches path/filepath.Join on Windows, including Clean.
+// A directory that ends in ':' does not gain a separator: Join(`C:`, `git`)
+// is `C:git`, while Join(`C:`, `\git`) is `C:\git`.
+func windowsCleanJoin(elem ...string) string {
+	return windowsClean(windowsJoin(elem...))
+}
+
+func windowsJoin(elem ...string) string {
+	var b strings.Builder
+	var lastChar byte
+	for _, e := range elem {
+		switch {
+		case b.Len() == 0:
+		case isWinSlash(lastChar):
+			for len(e) > 0 && isWinSlash(e[0]) {
+				e = e[1:]
+			}
+		case lastChar == ':':
+		default:
+			b.WriteByte('\\')
+			lastChar = '\\'
+		}
+		if len(e) > 0 {
+			b.WriteString(e)
+			lastChar = e[len(e)-1]
+		}
+	}
+	return b.String()
+}
+
+func windowsClean(path string) string {
+	if path == "" {
+		return "."
+	}
+	volLen := 0
+	if len(path) >= 2 && path[1] == ':' {
+		volLen = 2
+	}
+	vol := path[:volLen]
+	rest := strings.ReplaceAll(path[volLen:], "/", `\`)
+	if rest == "" {
+		if vol == "" {
+			return "."
+		}
+		return vol + "."
+	}
+	rooted := isWinSlash(rest[0])
+	var out []string
+	dotdot := 0
+	for _, part := range strings.Split(rest, `\`) {
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			if len(out) > dotdot {
+				out = out[:len(out)-1]
+				continue
+			}
+			if !rooted {
+				out = append(out, "..")
+				dotdot = len(out)
+			}
+		default:
+			out = append(out, part)
+		}
+	}
+	var b strings.Builder
+	b.WriteString(vol)
+	if rooted {
+		b.WriteByte('\\')
+	}
+	for i, part := range out {
+		if i > 0 {
+			b.WriteByte('\\')
+		}
+		b.WriteString(part)
+	}
+	if !rooted && len(out) == 0 {
+		if vol == "" {
+			return "."
+		}
+		return vol + "."
+	}
+	return b.String()
 }
 
 func fileExt(path string) string {
@@ -200,11 +293,6 @@ func fileExt(path string) string {
 		return ""
 	}
 	return path[i:]
-}
-
-func joinWindows(dir, path string) string {
-	dir = strings.TrimRight(dir, `\/`)
-	return dir + `\` + path
 }
 
 // prepareWindowsEnv deduplicates a non-nil Windows environment and ensures
@@ -294,7 +382,7 @@ func encodeWindowsEnvBlock(entries []string) ([]uint16, error) {
 		}
 	}
 	if len(entries) == 0 {
-		return []uint16{0, 0}, nil
+		return []uint16{0}, nil
 	}
 	var block []uint16
 	for _, entry := range entries {

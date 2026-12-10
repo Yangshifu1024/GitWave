@@ -99,6 +99,28 @@ func TestResolveWindowsExePATHEXT(t *testing.T) {
 	if !ok || got != `D:\git.exe` {
 		t.Fatalf("root-relative: got %q ok=%v", got, ok)
 	}
+
+	var driveLookups []string
+	_, ok = lookWindowsExtensions(`git`, `C:`, []string{".com", ".exe"}, func(p string) bool {
+		driveLookups = append(driveLookups, p)
+		return false
+	})
+	if ok {
+		t.Fatal("C: git unexpectedly found")
+	}
+	if strings.Join(driveLookups, "|") != `C:git.com|C:git.exe` {
+		t.Fatalf("drive-relative search = %v, want C:git.com|C:git.exe", driveLookups)
+	}
+
+	got, ok = resolveWindowsExe(`git.exe`, `C:\repo`, []string{".exe"}, func(string) (string, error) {
+		return `\\server\share`, nil
+	}, func(string) bool {
+		t.Fatal("UNC directory must be rejected before a search")
+		return false
+	})
+	if ok {
+		t.Fatalf("UNC directory produced %q", got)
+	}
 }
 
 func TestPrepareWindowsEnv(t *testing.T) {
