@@ -29,11 +29,12 @@ var testAfterLeaderAbsence func()
 var testOnCapture func(int)
 
 // leaderSample is one observation of whether the leader still owns pgid and
-// how far it has executed. A changed run count means the leader ran between
-// samples, so a group read in that gap is not covered.
+// how far every thread has executed. A changed run count or tid set means
+// some thread ran between samples, so a group read in that gap is not covered.
 type leaderSample struct {
 	owns     bool
 	activity uint64
+	tids     string
 	have     bool
 }
 
@@ -85,10 +86,10 @@ func groupMemberPIDs(pgid int) []int {
 			}
 			continue
 		}
-		// Joined during the gap since the last covered sample: the leader ran
-		// (setpgid out and back) before this read. Not a member.
+		// Joined during the gap since the last covered sample: some thread
+		// ran setpgid out and back before this read. Not a member.
 		if haveCovered && activityChanged(covered, before) {
-			leaderLost = true
+			noteLeaderLost(&leaderLost)
 			continue
 		}
 		token, captured := captureProcIdentity(pid)
@@ -100,7 +101,7 @@ func groupMemberPIDs(pgid int) []int {
 		}
 		if activityChanged(before, after) || !captured || token.pid != pid || token.pgid != pgid {
 			if activityChanged(before, after) {
-				leaderLost = true
+				noteLeaderLost(&leaderLost)
 			}
 			closeProcIdentity(token)
 			continue
@@ -124,16 +125,22 @@ func groupMemberPIDs(pgid int) []int {
 	return out
 }
 
-// noteLeaderOutside records a sample that saw the live leader outside the
-// launch group. That departure sticks for later pids and for the next scan.
-func noteLeaderOutside(leaderLost *bool) {
+// noteLeaderLost sticks for later pids in this scan and for the next one.
+// clearGroupScanStopped must not reopen the group; leftLaunchGroup does that.
+func noteLeaderLost(leaderLost *bool) {
 	*leaderLost = true
 	markGroupScanStopped()
 }
 
+// noteLeaderOutside records a sample that saw the live leader outside the
+// launch group.
+func noteLeaderOutside(leaderLost *bool) {
+	noteLeaderLost(leaderLost)
+}
+
 // noteLeaderAfterSchedule samples once a scheduling hook has returned.
-// Seeing the leader outside, or a run count that moved, latches the loss.
-// The hook's return itself is not that evidence.
+// Seeing the leader outside, or a run count or tid set that moved, latches
+// the loss. The hook's return itself is not that evidence.
 func noteLeaderAfterSchedule(pgid int, leaderLost *bool, covered leaderSample) {
 	post := sampleLeader(pgid)
 	if !post.owns {
@@ -141,7 +148,7 @@ func noteLeaderAfterSchedule(pgid int, leaderLost *bool, covered leaderSample) {
 		return
 	}
 	if activityChanged(covered, post) {
-		*leaderLost = true
+		noteLeaderLost(leaderLost)
 	}
 }
 
@@ -149,20 +156,52 @@ func activityChanged(a, b leaderSample) bool {
 	if !a.have || !b.have {
 		return true
 	}
-	return a.activity != b.activity
+	return a.activity != b.activity || a.tids != b.tids
 }
 
 func sampleLeader(pgid int) leaderSample {
 	owns := launchLeaderOwns(pgid)
-	activity, have := leaderRunCount(pgid)
-	return leaderSample{owns: owns, activity: activity, have: have}
+	activity, tids, have := threadGroupRunCount(pgid)
+	return leaderSample{owns: owns, activity: activity, tids: tids, have: have}
 }
 
-// leaderRunCount is the leader's executed work. setpgid changes it because
-// the leader has to run. A count that moves between samples does not prove
-// the leader stayed in the group for the whole gap.
-func leaderRunCount(pid int) (uint64, bool) {
-	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/status")
+// threadGroupRunCount sums every tid in the thread group. A non-leader
+// thread's setpgid does not change the leader thread's own counters.
+// A tid that appears or disappears between samples is a different tid set.
+func threadGroupRunCount(tgid int) (uint64, string, bool) {
+	entries, err := os.ReadDir("/proc/" + strconv.Itoa(tgid) + "/task")
+	if err != nil {
+		return 0, "", false
+	}
+	var tids []int
+	for _, entry := range entries {
+		tid, err := strconv.Atoi(entry.Name())
+		if err != nil || tid <= 0 {
+			continue
+		}
+		tids = append(tids, tid)
+	}
+	if len(tids) == 0 {
+		return 0, "", false
+	}
+	sort.Ints(tids)
+	var sum uint64
+	var names strings.Builder
+	for _, tid := range tids {
+		n, ok := threadRunCount(tgid, tid)
+		if !ok {
+			return 0, "", false
+		}
+		sum += n
+		names.WriteString(strconv.Itoa(tid))
+		names.WriteByte(',')
+	}
+	return sum, names.String(), true
+}
+
+func threadRunCount(tgid, tid int) (uint64, bool) {
+	base := "/proc/" + strconv.Itoa(tgid) + "/task/" + strconv.Itoa(tid)
+	raw, err := os.ReadFile(base + "/status")
 	if err != nil {
 		return 0, false
 	}
@@ -188,7 +227,7 @@ func leaderRunCount(pid int) (uint64, bool) {
 		return 0, false
 	}
 	count := vol + nonvol
-	if sched, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/schedstat"); err == nil {
+	if sched, err := os.ReadFile(base + "/schedstat"); err == nil {
 		fields := strings.Fields(string(sched))
 		if len(fields) >= 1 {
 			if n, err := strconv.ParseUint(fields[0], 10, 64); err == nil {
