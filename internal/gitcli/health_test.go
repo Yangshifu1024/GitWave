@@ -199,6 +199,30 @@ func TestCollectHealthObjectScanFailure(t *testing.T) {
 	})
 }
 
+func TestCollectHealthExitCodeWinsOverMissingObject(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell git shim")
+	}
+	const fatalLine = "fatal: GITWAVE_HEALTH_EXIT23"
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bin := writeGitShim(t, gitShimScript("", false, true))
+	client := newRealGitClient(t, bin)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for i := 0; i < 30; i++ {
+		report, err := client.CollectHealth(ctx, dir, 30)
+		if err == nil || !strings.Contains(err.Error(), fatalLine) {
+			t.Fatalf("iteration %d: err=%v report=%+v", i, err, report)
+		}
+		if len(report.LargeFiles) != 0 {
+			t.Fatalf("iteration %d: LargeFiles=%+v", i, report.LargeFiles)
+		}
+	}
+}
+
 func TestCollectHealthStreamsObjectChecks(t *testing.T) {
 	objects := []healthObject{{
 		oid:  fmt.Sprintf("%040x", 1),
@@ -496,7 +520,7 @@ func TestCollectHealthCatFileExitDoesNotStall(t *testing.T) {
 	if err := os.WriteFile(listPath, lines.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	bin := writeGitShim(t, gitShimScript(listPath, false))
+	bin := writeGitShim(t, gitShimScript(listPath, false, false))
 	client := newRealGitClient(t, bin)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -524,7 +548,7 @@ func TestCollectHealthRevListBackpressure(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	bin := writeGitShim(t, gitShimScript("", true))
+	bin := writeGitShim(t, gitShimScript("", true, false))
 	client := newRealGitClient(t, bin)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -563,9 +587,18 @@ func writeGitShim(t *testing.T, script string) string {
 	return path
 }
 
-func gitShimScript(listPath string, slowDrain bool) string {
+func gitShimScript(listPath string, slowDrain, missingExit bool) string {
 	var revList, catFile string
-	if slowDrain {
+	if missingExit {
+		revList = `    (printf '%s\n' 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa gone.dat')
+    exit 0
+`
+		catFile = `    IFS= read -r oid || oid=unknown
+    printf 'fatal: GITWAVE_HEALTH_EXIT23\n' >&2
+    printf '%s missing\n' "$oid"
+    exit 23
+`
+	} else if slowDrain {
 		// Two short writes that fit in any pipe. The subshell flushes the
 		// first line before the sleep, so rev-list can exit while cat-file
 		// is still holding the consumer on the first oid.

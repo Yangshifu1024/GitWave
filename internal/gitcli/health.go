@@ -25,6 +25,10 @@ const (
 	// DefaultTimeout (30s), which is too short for a full object scan.
 	healthScanTimeout = 5 * time.Minute
 
+	// healthCmdExitWait is how long a parser error waits for git to exit on
+	// its own before the scan context is cancelled.
+	healthCmdExitWait = 2 * time.Second
+
 	// healthTopBlobCount is the most large blobs CollectHealth retains.
 	healthTopBlobCount = 10
 
@@ -185,10 +189,14 @@ func (c *GitClient) streamTopBlobs(ctx context.Context, repoPath string) ([]Larg
 		_ = catOutW.CloseWithError(err)
 	}()
 
+	var closeStdin sync.Once
+	closeCatStdin := func() {
+		closeStdin.Do(func() { _ = stdinW.Close() })
+	}
 	copyDone := make(chan error, 1)
 	go func() {
 		_, copyErr := io.Copy(stdinW, oidR)
-		_ = stdinW.Close()
+		closeCatStdin()
 		copyDone <- copyErr
 	}()
 
@@ -218,14 +226,58 @@ func (c *GitClient) streamTopBlobs(ctx context.Context, repoPath string) ([]Larg
 	}()
 
 	files, scanErr := correlateTopBlobs(scanCtx, revR, oidW, catOutR)
-	if scanErr != nil {
+	if ctx.Err() != nil {
+		// Caller cancellation beats the git exit and the parser error.
 		cancel()
+		_ = oidW.Close()
+		revRes := <-revDone
+		catRes := <-catDone
+		return finishHealthScan(ctx, scanCtx, files, scanErr, revRes, catRes)
+	}
+	if scanErr != nil {
+		// Let cat-file and rev-list exit on their own. Cancelling here would
+		// kill cat-file before Wait records a non-zero status. EPIPE from
+		// closing stdin is teardown, not a substantive failure.
+		_ = oidW.Close()
+		closeCatStdin()
+		_ = revR.Close()
+		revRes, catRes := waitHealthCmds(healthCmdExitWait, revDone, catDone, cancel)
+		return finishHealthScan(ctx, scanCtx, files, scanErr, revRes, catRes)
 	}
 	_ = oidW.Close()
 
 	revRes := <-revDone
 	catRes := <-catDone
 	return finishHealthScan(ctx, scanCtx, files, scanErr, revRes, catRes)
+}
+
+// waitHealthCmds waits for both git commands. On timeout it cancels the scan
+// and collects the killed results.
+func waitHealthCmds(timeout time.Duration, revDone, catDone <-chan gitCmdResult, cancel context.CancelFunc) (gitCmdResult, gitCmdResult) {
+	var revRes, catRes gitCmdResult
+	revC, catC := revDone, catDone
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for revC != nil || catC != nil {
+		select {
+		case res := <-revC:
+			revRes = res
+			revC = nil
+		case res := <-catC:
+			catRes = res
+			catC = nil
+		case <-timer.C:
+			cancel()
+			if revC != nil {
+				revRes = <-revDone
+			}
+			if catC != nil {
+				catRes = <-catDone
+			}
+			return revRes, catRes
+		}
+	}
+	return revRes, catRes
 }
 
 func healthUnblockError(res gitCmdResult) error {
