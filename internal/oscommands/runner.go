@@ -26,22 +26,14 @@ const (
 type CmdRunner interface {
 	Run(ctx context.Context, spec CmdSpec) (Result, error)
 	RunStream(ctx context.Context, spec CmdSpec, stdout, stderr io.Writer) (exitCode int, err error)
-	// Start launches spec and returns its pipes. The caller reads Stdout to EOF.
-	// Canceling ctx kills the process. Unlike RunStream, Start does not apply
-	// the drain grace that closes a blocked stdout copy.
-	Start(ctx context.Context, spec CmdSpec) (*StartedCmd, error)
-}
-
-// StartedCmd is a running process whose output the caller owns until EOF.
-type StartedCmd struct {
-	Stdout io.ReadCloser
-	Stderr io.ReadCloser
-	Pid    int
-	Wait   func() (int, error)
 }
 
 // CmdSpec describes an external process invocation.
 type CmdSpec struct {
+	// WaitForOutput lets a back-pressured caller drain both pipes to EOF
+	// after the child exits. Cancellation still stops the drain.
+	WaitForOutput bool
+
 	Dir           string
 	Program       string
 	Args          []string
@@ -66,6 +58,21 @@ type ExecRunner struct{}
 func NewExecRunner() *ExecRunner {
 	return &ExecRunner{}
 }
+
+// testAfterWaitChosen, when non-nil, runs after select takes waitDone while
+// killed is still false and before the runCtx.Err check. Tests restore it
+// with t.Cleanup and must not call Run or RunStream from the hook.
+var testAfterWaitChosen func()
+
+// testBeforeSuccessDrain, when non-nil, runs only on the normal-exit path
+// before the post-wait drain. Tests restore it with t.Cleanup and must not
+// call Run or RunStream from the hook.
+var testBeforeSuccessDrain func()
+
+// testPostSelectHook, when non-nil, runs only in the branch that sees
+// runCtx.Err after waitDone won the select. Tests restore it with t.Cleanup
+// and must not call Run or RunStream from the hook.
+var testPostSelectHook func()
 
 type syncBuffer struct {
 	mu  sync.Mutex
@@ -116,43 +123,54 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 	if spec.Dir != "" {
 		cmd.Dir = spec.Dir
 	}
-	if len(spec.Env) > 0 {
+	// nil inherits the parent environment. A non-nil slice, including empty,
+	// is the child's environment and must not be turned back into nil.
+	if spec.Env != nil {
 		cmd.Env = spec.Env
 	}
 	if spec.Stdin != nil {
 		cmd.Stdin = spec.Stdin
 	}
 	configureProcAttr(cmd)
-	armSuspendedStart(cmd)
 
 	outR, outW, err := os.Pipe()
 	if err != nil {
+		if ctxErr := runCtx.Err(); ctxErr != nil {
+			return -1, ctxErr
+		}
 		return -1, err
 	}
 	errR, errW, err := os.Pipe()
 	if err != nil {
 		_ = outR.Close()
 		_ = outW.Close()
+		if ctxErr := runCtx.Err(); ctxErr != nil {
+			return -1, ctxErr
+		}
 		return -1, err
 	}
 	cmd.Stdout = outW
 	cmd.Stderr = errW
 
-	if err := cmd.Start(); err != nil {
+	// exec.CommandContext only kills the direct child. Keep the manual tree
+	// kill, and refuse to start when the context is already done.
+	startErr := runCtx.Err()
+	var tree processJob
+	if startErr == nil {
+		tree, startErr = startCommand(runCtx, cmd)
+	}
+	if startErr != nil {
 		_ = outR.Close()
 		_ = outW.Close()
 		_ = errR.Close()
 		_ = errW.Close()
-		return -1, err
+		if err := runCtx.Err(); err != nil {
+			return -1, err
+		}
+		return -1, startErr
 	}
-	if err := afterProcessStart(cmd); err != nil {
-		_ = outR.Close()
-		_ = outW.Close()
-		_ = errR.Close()
-		_ = errW.Close()
-		return -1, err
-	}
-	defer releaseStartedProcess(cmd)
+	// Closing the job on the success path must not kill detached descendants.
+	defer tree.close()
 	_ = outW.Close()
 	_ = errW.Close()
 	defer func() {
@@ -164,11 +182,7 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			if dst == nil {
-				_, _ = io.Copy(io.Discard, pipe)
-			} else {
-				_, _ = io.Copy(dst, pipe)
-			}
+			copyUntilCancel(runCtx, pipe, dst)
 		}()
 		return done
 	}
@@ -176,11 +190,29 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 	outDone := drain(outR, stdout)
 	errDone := drain(errR, stderr)
 
+	if spec.WaitForOutput {
+		// Keep the child PID reserved until the back-pressured pipes reach
+		// EOF. If canceled, signal its tree before reaping the child.
+	draining:
+		for _, done := range [...]<-chan struct{}{outDone, errDone} {
+			select {
+			case <-done:
+			case <-runCtx.Done():
+				break draining
+			}
+		}
+		if runCtx.Err() != nil {
+			tree.terminate(cmd)
+		} else if runtime.GOOS != "windows" {
+			// Both pipes have drained. A later group signal could target a
+			// reused PGID after Wait, so cancel only the direct child.
+			tree.terminated = true
+			stop := context.AfterFunc(runCtx, func() { _ = cmd.Process.Kill() })
+			defer stop()
+		}
+	}
 	waitDone := make(chan error, 1)
 	go func() {
-		// Snapshot descendants before this wait reaps the leader. A reap in
-		// the middle of the group enumeration can capture reused pids.
-		noteExitedChild(cmd)
 		waitDone <- cmd.Wait()
 	}()
 
@@ -192,277 +224,186 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 	case waitErr = <-waitDone:
 	case <-runCtx.Done():
 		killed = true
-		_ = killProcessTree(cmd)
+		tree.terminate(cmd)
 		waitErr = <-waitDone
 	}
 
-	if killed {
-		// Force pipes closed on our side if a detached grandchild still holds them,
-		// and wait briefly for drain goroutines to exit cleanly.
+	if !killed && testAfterWaitChosen != nil {
+		testAfterWaitChosen()
+	}
+	// waitDone and runCtx.Done() can both be ready. select may deliver the
+	// exit in that case; do not report success when the context is already
+	// done. terminate still reaches descendants if the direct child has exited.
+	// The hook is snapshotted before the call so production does not write
+	// shared test state.
+	postSelectHook := testPostSelectHook
+	if !killed && runCtx.Err() != nil {
+		killed = true
+		tree.terminate(cmd)
+		if postSelectHook != nil {
+			postSelectHook()
+		}
+	}
+
+	// Both drain goroutines share one 500ms budget from the start of cleanup.
+	// The wait is only those goroutines and that deadline.
+	finishCanceled := func() (int, error) {
+		deadline := time.Now().Add(500 * time.Millisecond)
+		tree.terminate(cmd)
 		_ = outR.Close()
 		_ = errR.Close()
-		joinDrainTimeout(outDone, outR, 500*time.Millisecond)
-		joinDrainTimeout(errDone, errR, 500*time.Millisecond)
+		joinDrainGoroutines(deadline, outDone, errDone, tree.stdinFinished())
 		return -1, runCtx.Err()
 	}
 
-	joinDrainTimeout(outDone, outR, DrainJoinGrace)
-	joinDrainTimeout(errDone, errR, DrainJoinGrace)
+	if killed {
+		return finishCanceled()
+	}
 
+	if testBeforeSuccessDrain != nil {
+		testBeforeSuccessDrain()
+	}
+	if err := joinDrainTimeout(outDone, outR, DrainJoinGrace, runCtx); err != nil {
+		return finishCanceled()
+	}
+	if err := joinDrainTimeout(errDone, errR, DrainJoinGrace, runCtx); err != nil {
+		return finishCanceled()
+	}
+	if err := runCtx.Err(); err != nil {
+		return finishCanceled()
+	}
+
+	// A done context wins over the exit code and over a stdin read error.
+	// A non-zero exit is returned as-is while the context is still active.
+	// A source read error is returned only after a clean exit. A broken
+	// write to the child stdin is ignored. Plain EOF never arrives here.
+	waitStdin := func() (int, error, bool) {
+		select {
+		case <-tree.stdinFinished():
+		case <-runCtx.Done():
+			code, err := finishCanceled()
+			return code, err, true
+		}
+		if err := runCtx.Err(); err != nil {
+			code, err := finishCanceled()
+			return code, err, true
+		}
+		return 0, nil, false
+	}
 	if waitErr != nil {
 		var exitErr *exec.ExitError
 		if errors.As(waitErr, &exitErr) {
+			if code, err, stop := waitStdin(); stop {
+				return code, err
+			}
 			return exitErr.ExitCode(), nil
 		}
+		if err := runCtx.Err(); err != nil {
+			return finishCanceled()
+		}
 		return -1, waitErr
+	}
+	if code, err, stop := waitStdin(); stop {
+		return code, err
+	}
+	// Classifying the copy error can run a caller Is or As method, which may
+	// cancel after waitStdin already saw a live context. Check again before
+	// publishing either success or that error.
+	stdinErr := tree.stdinCopyErr()
+	if err := runCtx.Err(); err != nil {
+		return finishCanceled()
+	}
+	if stdinErr != nil {
+		return -1, stdinErr
 	}
 	return 0, nil
 }
 
-// Start runs spec without draining stdout. The returned pipes stay open until
-// the caller finishes reading or the process is killed.
-func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	runCtx := ctx
-	var cancel context.CancelFunc
-	if spec.Timeout == 0 {
-		runCtx, cancel = context.WithTimeout(ctx, DefaultTimeout)
-	} else if spec.Timeout > 0 {
-		runCtx, cancel = context.WithTimeout(ctx, spec.Timeout)
-	}
-	if err := runCtx.Err(); err != nil {
-		if cancel != nil {
-			cancel()
-		}
-		return nil, err
+// stdinIdle is closed. Platforms without a stdin copy report it as finished.
+var stdinIdle = func() <-chan struct{} {
+	ch := make(chan struct{})
+	close(ch)
+	return ch
+}()
+
+// joinDrainTimeout waits for a pipe drain. A finished drain still returns
+// ctx.Err() when the context is already done, and a drain that finishes in
+// the same instant as cancellation does too. The grace timer detaches and
+// returns success only while the context is still active.
+func joinDrainTimeout(done <-chan struct{}, pipe io.Closer, grace time.Duration, ctx context.Context) error {
+	select {
+	case <-done:
+		return ctx.Err()
+	default:
 	}
 
-	cmd := exec.Command(spec.Program, spec.Args...)
-	if spec.Dir != "" {
-		cmd.Dir = spec.Dir
-	}
-	if len(spec.Env) > 0 {
-		cmd.Env = spec.Env
-	}
-	if spec.Stdin != nil {
-		cmd.Stdin = spec.Stdin
-	}
-	configureProcAttr(cmd)
-	armSuspendedStart(cmd)
-
-	outR, outW, err := os.Pipe()
-	if err != nil {
-		if cancel != nil {
-			cancel()
-		}
-		return nil, err
-	}
-	errR, errW, err := os.Pipe()
-	if err != nil {
-		_ = outR.Close()
-		_ = outW.Close()
-		if cancel != nil {
-			cancel()
-		}
-		return nil, err
-	}
-	cmd.Stdout = outW
-	cmd.Stderr = errW
-	if err := cmd.Start(); err != nil {
-		_ = outR.Close()
-		_ = outW.Close()
-		_ = errR.Close()
-		_ = errW.Close()
-		if cancel != nil {
-			cancel()
-		}
-		return nil, err
-	}
-	if err := afterProcessStart(cmd); err != nil {
-		_ = outR.Close()
-		_ = outW.Close()
-		_ = errR.Close()
-		_ = errW.Close()
-		if cancel != nil {
-			cancel()
-		}
-		return nil, err
-	}
-	_ = outW.Close()
-	_ = errW.Close()
-
-	exited := make(chan struct{})
-	waitCh := make(chan error, 1)
-	// killSettled closes after the cancellation watcher has either killed the
-	// original process or decided not to. Wait reads issuedKill only after that.
-	killSettled := make(chan struct{})
-	var finishMu sync.Mutex
-	finished := false
-	// issuedKill is set only after a kill of the direct child itself succeeds.
-	// A group signal that reaches only a descendant, or a later lookup of the
-	// child's old PID, does not count. Exit code 1 by itself is not a kill.
-	issuedKill := false
-	waitReturned := make(chan struct{})
-	go func() {
-		runTestBeforeProcessWait()
-		noteExitedChild(cmd)
-		err := cmd.Wait()
-		finishMu.Lock()
-		finished = true
-		finishMu.Unlock()
-		waitCh <- err
-		close(exited)
-	}()
-	go func() {
-		select {
-		case <-runCtx.Done():
-			if originalProcessLive(&finishMu, &finished, cmd) && testBeforeCancellationKill != nil {
-				testBeforeCancellationKill(cmd)
-			}
-			// On Unix a nil kill is not proof the captured child was alive.
-			// issuedKill follows the platform claim, not that nil by itself.
-			err := killProcessTree(cmd)
-			if cancellationKillClaimed(cmd, err) {
-				finishMu.Lock()
-				issuedKill = true
-				finishMu.Unlock()
-			}
-			close(killSettled)
-		case <-exited:
-			close(killSettled)
-			// Cancellation after the reap still owns descendant cleanup.
-			// This does not wait for the caller to reach Wait.
-			select {
-			case <-runCtx.Done():
-				cleanupDescendants(cmd)
-			case <-waitReturned:
-			}
-		}
-	}()
-	var (
-		once     sync.Once
-		waitDone = make(chan struct{})
-		code     int
-		waitErr  error
-	)
-	return &StartedCmd{
-		Stdout: outR,
-		Stderr: errR,
-		Pid:    cmd.Process.Pid,
-		Wait: func() (int, error) {
-			once.Do(func() {
-				err := <-waitCh
-				<-killSettled
-				if runCtx.Err() != nil {
-					// Also clean here so a caller that does Wait cannot miss
-					// it. Cancellation does not depend on this call.
-					cleanupDescendants(cmd)
-				}
-				releaseStartedProcess(cmd)
-				finishMu.Lock()
-				wasKilled := issuedKill && endedByCancellationKill(err)
-				finishMu.Unlock()
-				ctxErr := runCtx.Err()
-				if cancel != nil {
-					cancel()
-				}
-				code, waitErr = classifyStartedWait(err, wasKilled, ctxErr)
-				close(waitDone)
-				close(waitReturned)
-			})
-			<-waitDone
-			return code, waitErr
-		},
-	}, nil
-}
-
-// originalProcessLive reports whether the process Start created is still
-// running and has not yet been reaped. The check is not done while holding
-// finishMu across the kill.
-func originalProcessLive(finishMu *sync.Mutex, finished *bool, cmd *exec.Cmd) bool {
-	finishMu.Lock()
-	already := *finished
-	finishMu.Unlock()
-	return !already && processStillRunning(cmd)
-}
-
-// errNoProcess is returned when a kill has no original process handle to end.
-var errNoProcess = errors.New("oscommands: no process to kill")
-
-// errProcessExited is returned when the direct child had already exited, so
-// this kill did not end it.
-var errProcessExited = errors.New("oscommands: process already exited")
-
-// testBeforeProcessWait, when set by a test, runs before the child is reaped.
-var testBeforeProcessWait func()
-
-// testHookMu covers the test hooks that a Start goroutine reads while the
-// next test stores a new hook.
-var testHookMu sync.Mutex
-
-func swapTestBeforeProcessWait(fn func()) func() {
-	testHookMu.Lock()
-	prev := testBeforeProcessWait
-	testBeforeProcessWait = fn
-	testHookMu.Unlock()
-	return prev
-}
-
-func runTestBeforeProcessWait() {
-	testHookMu.Lock()
-	fn := testBeforeProcessWait
-	testHookMu.Unlock()
-	if fn != nil {
-		fn()
-	}
-}
-
-// testBeforeCancellationKill, when set by a test, runs after the liveness
-// probe and before the direct child is killed. Production leaves it nil.
-var testBeforeCancellationKill func(cmd *exec.Cmd)
-
-// testBeforeDirectSignal, when set by a test, runs after the direct child
-// still looks alive and before the cancellation signal. Production leaves it nil.
-var testBeforeDirectSignal func(cmd *exec.Cmd)
-
-// testOnGroupSignal, when set by a test, observes a process-group signal
-// made while the direct child still holds that group id.
-var testOnGroupSignal func(pid int)
-
-// testAfterFinalProbe, when set by a test, runs after the direct child was
-// seen alive so a later signal can win before classification.
-var testAfterFinalProbe func(cmd *exec.Cmd)
-
-// classifyStartedWait reports the termination that actually ended the child.
-// killed is true only when the cancellation kill is the status Wait observed,
-// including Windows reporting that kill as exit 1. Any other status is kept.
-func classifyStartedWait(waitErr error, killed bool, ctxErr error) (int, error) {
-	if killed && ctxErr != nil {
-		return -1, ctxErr
-	}
-	if waitErr == nil {
-		return 0, nil
-	}
-	var exitErr *exec.ExitError
-	if errors.As(waitErr, &exitErr) {
-		if exitErr.ExitCode() >= 0 {
-			return exitErr.ExitCode(), nil
-		}
-		return exitErr.ExitCode(), exitErr
-	}
-	return -1, waitErr
-}
-
-func joinDrainTimeout(done <-chan struct{}, pipe io.Closer, grace time.Duration) {
 	timer := time.NewTimer(grace)
 	defer timer.Stop()
 	select {
 	case <-done:
+		return ctx.Err()
+	case <-ctx.Done():
+		return ctx.Err()
 	case <-timer.C:
+		if err := ctx.Err(); err != nil {
+			_ = pipe.Close()
+			return err
+		}
 		slog.Warn("pipe drain still active after child exit; detaching")
 		_ = pipe.Close()
+		return nil
+	}
+}
+
+// copyUntilCancel reads pipe until it ends. Bytes are written to dst only
+// while ctx is still active. Once ctx is done, further reads are discarded
+// and Write is not called.
+func copyUntilCancel(ctx context.Context, pipe io.Reader, dst io.Writer) {
+	buf := make([]byte, 32*1024)
+	for {
+		n, err := pipe.Read(buf)
+		if n > 0 && dst != nil && ctx.Err() == nil {
+			if _, werr := dst.Write(buf[:n]); werr != nil {
+				dst = nil
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// joinDrainGoroutines waits for both drain goroutines until deadline.
+// The select is only the goroutines and that deadline.
+func joinDrainGoroutines(deadline time.Time, outDone, errDone, stdinDone <-chan struct{}) {
+	timer := time.NewTimer(time.Until(deadline))
+	defer timer.Stop()
+	for outDone != nil || errDone != nil || stdinDone != nil {
+		select {
+		case <-outDone:
+			outDone = nil
+		case <-errDone:
+			errDone = nil
+		case <-stdinDone:
+			stdinDone = nil
+		case <-timer.C:
+			if !recvDone(outDone) || !recvDone(errDone) || !recvDone(stdinDone) {
+				slog.Warn("pipe drain still active after child exit; detaching")
+			}
+			return
+		}
+	}
+}
+
+func recvDone(ch <-chan struct{}) bool {
+	if ch == nil {
+		return true
+	}
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -518,5 +459,5 @@ func ConfigureCmd(cmd *exec.Cmd) {
 
 // KillProcessTree terminates cmd and any descendants spawned in its process group/tree.
 func KillProcessTree(cmd *exec.Cmd) {
-	_ = killProcessTree(cmd)
+	killProcessTree(cmd)
 }

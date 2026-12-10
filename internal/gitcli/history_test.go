@@ -38,13 +38,6 @@ func (r *recordingRunner) RunStream(ctx context.Context, spec oscommands.CmdSpec
 	return r.inner.RunStream(ctx, spec, stdout, stderr)
 }
 
-func (r *recordingRunner) Start(ctx context.Context, spec oscommands.CmdSpec) (*oscommands.StartedCmd, error) {
-	r.mu.Lock()
-	r.calls = append(r.calls, append([]string(nil), spec.Args...))
-	r.mu.Unlock()
-	return r.inner.Start(ctx, spec)
-}
-
 func (r *recordingRunner) snapshot() [][]string {
 	r.mu.Lock()
 	defer r.mu.Unlock()

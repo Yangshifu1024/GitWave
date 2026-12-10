@@ -59,31 +59,6 @@ func (f *FakeRunner) Run(ctx context.Context, spec CmdSpec) (Result, error) {
 	return Result{ExitCode: -1}, fmt.Errorf("unexpected command in FakeRunner: %s %v", spec.Program, spec.Args)
 }
 
-func (f *FakeRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, error) {
-	res, err := f.Run(ctx, spec)
-	outR, outW := io.Pipe()
-	errR, errW := io.Pipe()
-	go func() {
-		if len(res.Stdout) > 0 {
-			_, _ = outW.Write(res.Stdout)
-		}
-		_ = outW.Close()
-	}()
-	go func() {
-		if len(res.Stderr) > 0 {
-			_, _ = errW.Write(res.Stderr)
-		}
-		_ = errW.Close()
-	}()
-	return &StartedCmd{
-		Stdout: outR,
-		Stderr: errR,
-		Wait: func() (int, error) {
-			return res.ExitCode, err
-		},
-	}, nil
-}
-
 func (f *FakeRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr io.Writer) (int, error) {
 	res, err := f.Run(ctx, spec)
 	if stdout != nil && len(res.Stdout) > 0 {

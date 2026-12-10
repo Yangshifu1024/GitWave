@@ -4,209 +4,15 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
-	"os/exec"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/Yangshifu1024/GitWave/internal/oscommands"
 )
-
-func TestStartWaitPreservesExit128(t *testing.T) {
-	runner := oscommands.NewExecRunner()
-	spec := oscommands.CmdSpec{Timeout: -1}
-	if runtime.GOOS == "windows" {
-		spec.Program = "cmd"
-		spec.Args = []string{"/c", "exit 128"}
-	} else {
-		spec.Program = "sh"
-		spec.Args = []string{"-c", "exit 128"}
-	}
-	started, err := runner.Start(context.Background(), spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() { _, _ = io.Copy(io.Discard, started.Stdout) }()
-	go func() { _, _ = io.Copy(io.Discard, started.Stderr) }()
-	code, err := started.Wait()
-	if errors.Is(err, context.Canceled) {
-		t.Fatalf("exit 128 was reported as cancellation: %v", err)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	if code != 128 {
-		t.Fatalf("exit code = %d, want 128", code)
-	}
-}
-
-func TestStartWaitKeepsExit128AfterLaterCancel(t *testing.T) {
-	runner := oscommands.NewExecRunner()
-	ctx, cancel := context.WithCancel(context.Background())
-	spec := oscommands.CmdSpec{Timeout: -1}
-	if runtime.GOOS == "windows" {
-		spec.Program = "cmd"
-		spec.Args = []string{"/c", "exit 128"}
-	} else {
-		spec.Program = "sh"
-		spec.Args = []string{"-c", "exit 128"}
-	}
-	started, err := runner.Start(ctx, spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() { _, _ = io.Copy(io.Discard, started.Stdout) }()
-	go func() { _, _ = io.Copy(io.Discard, started.Stderr) }()
-	time.Sleep(200 * time.Millisecond)
-	cancel()
-	code, err := started.Wait()
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("completed exit 128 was reported as %v", err)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	if code != 128 {
-		t.Fatalf("exit code = %d, want 128", code)
-	}
-
-	ctx, cancel = context.WithCancel(context.Background())
-	running := oscommands.CmdSpec{Timeout: -1}
-	if runtime.GOOS == "windows" {
-		running.Program = "cmd"
-		running.Args = []string{"/c", "ping -n 30 127.0.0.1"}
-	} else {
-		running.Program = "sh"
-		running.Args = []string{"-c", "sleep 30"}
-	}
-	live, err := runner.Start(ctx, running)
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() { _, _ = io.Copy(io.Discard, live.Stdout) }()
-	go func() { _, _ = io.Copy(io.Discard, live.Stderr) }()
-	cancel()
-	_, err = live.Wait()
-	if runtime.GOOS == "windows" {
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("canceled running process returned %v", err)
-		}
-		return
-	}
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("nil kill was reported as %v", err)
-	}
-	var exitErr *exec.ExitError
-	if !errors.As(err, &exitErr) || exitErr.ExitCode() >= 0 {
-		t.Fatalf("canceled running process = %v, want the OS signal status", err)
-	}
-}
-
-func TestStartWaitRepeatDoesNotBlock(t *testing.T) {
-	runner := oscommands.NewExecRunner()
-	spec := oscommands.CmdSpec{Timeout: -1}
-	if runtime.GOOS == "windows" {
-		spec.Program = "cmd"
-		spec.Args = []string{"/c", "exit 7"}
-	} else {
-		spec.Program = "sh"
-		spec.Args = []string{"-c", "exit 7"}
-	}
-	started, err := runner.Start(context.Background(), spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() { _, _ = io.Copy(io.Discard, started.Stdout) }()
-	go func() { _, _ = io.Copy(io.Discard, started.Stderr) }()
-
-	type result struct {
-		code int
-		err  error
-	}
-	results := make(chan result, 2)
-	var ready sync.WaitGroup
-	ready.Add(2)
-	var goWait sync.WaitGroup
-	goWait.Add(2)
-	for i := 0; i < 2; i++ {
-		go func() {
-			ready.Done()
-			code, err := started.Wait()
-			results <- result{code, err}
-			goWait.Done()
-		}()
-	}
-	ready.Wait()
-	done := make(chan struct{})
-	go func() {
-		goWait.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(3 * time.Second):
-		t.Fatal("concurrent Wait blocked")
-	}
-	first := <-results
-	second := <-results
-	if first.code != 7 || first.err != nil || second.code != first.code || second.err != nil {
-		t.Fatalf("concurrent results = %+v %+v", first, second)
-	}
-	again := make(chan result, 1)
-	go func() {
-		code, err := started.Wait()
-		again <- result{code, err}
-	}()
-	select {
-	case got := <-again:
-		if got.code != 7 || got.err != nil {
-			t.Fatalf("repeated Wait = %+v", got)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("second Wait blocked")
-	}
-}
-
-func TestStartWaitWindowsKillExit1IsCancellation(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("Windows reports Process.Kill as exit 1; this test was not run")
-	}
-	runner := oscommands.NewExecRunner()
-	natural, err := runner.Start(context.Background(), oscommands.CmdSpec{
-		Program: "cmd",
-		Args:    []string{"/c", "exit 1"},
-		Timeout: -1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() { _, _ = io.Copy(io.Discard, natural.Stdout) }()
-	go func() { _, _ = io.Copy(io.Discard, natural.Stderr) }()
-	code, err := natural.Wait()
-	if err != nil || code != 1 {
-		t.Fatalf("natural exit = %d, %v; want exit 1", code, err)
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	live, err := runner.Start(ctx, oscommands.CmdSpec{
-		Program: "cmd",
-		Args:    []string{"/c", "ping -n 30 127.0.0.1"},
-		Timeout: -1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() { _, _ = io.Copy(io.Discard, live.Stdout) }()
-	go func() { _, _ = io.Copy(io.Discard, live.Stderr) }()
-	cancel()
-	code, err = live.Wait()
-	if code == 1 || !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancellation kill reported as %d, %v; want context.Canceled", code, err)
-	}
-}
 
 func TestExecRunnerLargeStdoutNoDeadlock(t *testing.T) {
 	runner := oscommands.NewExecRunner()
@@ -253,6 +59,125 @@ func TestExecRunnerTimeoutKillsProcessTreePromptly(t *testing.T) {
 	}
 	if elapsed > 2*time.Second {
 		t.Fatalf("kill took too long: %v", elapsed)
+	}
+}
+
+func TestExecRunnerPreCanceledContextDoesNotStart(t *testing.T) {
+	runner := oscommands.NewExecRunner()
+	dir := t.TempDir()
+	sentinel := filepath.Join(dir, "sentinel")
+	spec := writeSentinelSpec(sentinel)
+
+	// Prove the command would create the file when the context is still live,
+	// so a missing sentinel later means the process did not start.
+	control, err := runner.Run(context.Background(), spec)
+	if err != nil || control.ExitCode != 0 {
+		t.Fatalf("control run failed: exit=%d err=%v stderr=%s", control.ExitCode, err, control.Stderr)
+	}
+	if _, err := os.Stat(sentinel); err != nil {
+		t.Fatalf("control run did not create sentinel: %v", err)
+	}
+	if err := os.Remove(sentinel); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	start := time.Now()
+	res, err := runner.Run(ctx, spec)
+	elapsed := time.Since(start)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+	if res.ExitCode != -1 {
+		t.Fatalf("ExitCode = %d, want -1", res.ExitCode)
+	}
+	if _, statErr := os.Stat(sentinel); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("command ran despite canceled context (stat err=%v)", statErr)
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("canceled run took too long: %v", elapsed)
+	}
+}
+
+func TestExecRunnerAlreadyDoneContextNeverSucceeds(t *testing.T) {
+	runner := oscommands.NewExecRunner()
+	spec := exitZeroSpec()
+
+	// A fast command used to finish in the same instant the context was
+	// already done. select could take waitDone and return exit 0. Repeat
+	// enough times to catch that race.
+	const attempts = 30
+
+	t.Run("canceled before run", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		cancel()
+		for i := 0; i < attempts; i++ {
+			assertDoneContextFailure(t, runner, ctx, spec, i)
+		}
+	})
+
+	t.Run("already expired", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Nanosecond)
+		defer cancel()
+		<-ctx.Done()
+		for i := 0; i < attempts; i++ {
+			assertDoneContextFailure(t, runner, ctx, spec, i)
+		}
+	})
+}
+
+func assertDoneContextFailure(t *testing.T, runner *oscommands.ExecRunner, ctx context.Context, spec oscommands.CmdSpec, attempt int) {
+	t.Helper()
+	start := time.Now()
+	res, err := runner.Run(ctx, spec)
+	elapsed := time.Since(start)
+	if elapsed > 2*time.Second {
+		t.Fatalf("attempt %d took %v", attempt, elapsed)
+	}
+	if err == nil && res.ExitCode == 0 {
+		t.Fatalf("attempt %d returned success after context was done", attempt)
+	}
+	if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("attempt %d err = %v, want context.Canceled or context.DeadlineExceeded", attempt, err)
+	}
+	if res.ExitCode != -1 {
+		t.Fatalf("attempt %d ExitCode = %d, want -1", attempt, res.ExitCode)
+	}
+}
+
+// writeSentinelSpec runs a command that creates path. Windows uses
+// PowerShell; other platforms use POSIX sh. The pre-start cancel test skips
+// no platform: neither command is a process-tree assumption.
+func writeSentinelSpec(path string) oscommands.CmdSpec {
+	if runtime.GOOS == "windows" {
+		quoted := strings.ReplaceAll(path, "'", "''")
+		return oscommands.CmdSpec{
+			Program: "powershell",
+			Args: []string{
+				"-NoProfile",
+				"-Command",
+				"Set-Content -LiteralPath '" + quoted + "' -Value ran",
+			},
+		}
+	}
+	return oscommands.CmdSpec{
+		Program: "sh",
+		Args:    []string{"-c", "touch -- \"$1\"", "sh", path},
+	}
+}
+
+func exitZeroSpec() oscommands.CmdSpec {
+	if runtime.GOOS == "windows" {
+		return oscommands.CmdSpec{
+			Program: "cmd",
+			Args:    []string{"/c", "exit 0"},
+		}
+	}
+	return oscommands.CmdSpec{
+		Program: "sh",
+		Args:    []string{"-c", "exit 0"},
 	}
 }
 

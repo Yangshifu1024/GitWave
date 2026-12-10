@@ -983,6 +983,7 @@ func (c *GitClient) startHistoryWalk(repoPath string, key historyLogWalkKey, sna
 	// A negative timeout keeps the open walk alive across pages. The default
 	// command timeout stays unchanged and is not applied here.
 	spec.Timeout = -1
+	spec.WaitForOutput = true
 	walkCtx, cancel := context.WithCancel(context.Background())
 	walk := &historyLogWalk{
 		id:      "w" + strconv.FormatUint(historyLogWalkSeq.Add(1), 10),
@@ -1007,31 +1008,34 @@ func (c *GitClient) startHistoryWalk(repoPath string, key historyLogWalkKey, sna
 		if historyBeforeGitStart != nil {
 			historyBeforeGitStart()
 		}
-		started, runErr := c.runner.Start(walkCtx, spec)
-		if runErr != nil {
-			walk.markStarted()
-			walk.stdout.Close()
-			walk.exitCh <- walkExit{code: -1, err: runErr}
-			return
-		}
-		walk.setPipes(started.Stdout, started.Stderr)
+		stdout, outWriter := io.Pipe()
+		stderr, errWriter := io.Pipe()
+		walk.setPipes(stdout, stderr)
+		result := make(chan walkExit, 1)
+		go func() {
+			code, err := c.runner.RunStream(walkCtx, spec, outWriter, errWriter)
+			_ = outWriter.Close()
+			_ = errWriter.Close()
+			result <- walkExit{code: code, err: err}
+		}()
 		var errBuf bytes.Buffer
 		errDone := make(chan struct{})
 		go func() {
-			_, _ = io.Copy(&errBuf, started.Stderr)
-			_ = started.Stderr.Close()
+			_, _ = io.Copy(&errBuf, stderr)
+			_ = stderr.Close()
 			close(errDone)
 		}()
-		copyErr := walk.pumpStdout(started.Stdout)
-		_ = started.Stdout.Close()
+		copyErr := walk.pumpStdout(stdout)
+		_ = stdout.Close()
 		<-errDone
-		code, waitErr := started.Wait()
-		if waitErr == nil && copyErr != nil && !errors.Is(copyErr, io.ErrClosedPipe) {
-			waitErr = copyErr
+		exit := <-result
+		if exit.err == nil && copyErr != nil && !errors.Is(copyErr, io.ErrClosedPipe) {
+			exit.err = copyErr
 		}
+		exit.stderr = errBuf.Bytes()
 		walk.markStarted()
 		walk.stdout.Close()
-		walk.exitCh <- walkExit{code: code, err: waitErr, stderr: append([]byte(nil), errBuf.Bytes()...)}
+		walk.exitCh <- exit
 	}()
 	return walk, nil
 }
