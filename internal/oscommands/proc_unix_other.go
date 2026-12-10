@@ -2,4 +2,4 @@
 
 package oscommands
 
-func childAlreadyExited(int) bool { return false }
+func directChildState(int) childState { return childRunning }

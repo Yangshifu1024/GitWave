@@ -6,6 +6,12 @@ import "os/exec"
 
 func configureProcAttr(_ *exec.Cmd) {}
 
+func afterProcessStart(*exec.Cmd) {}
+
+func releaseStartedProcess(*exec.Cmd) {}
+
+func cleanupDescendants(*exec.Cmd) {}
+
 func processStillRunning(cmd *exec.Cmd) bool {
 	return cmd != nil && cmd.Process != nil && cmd.Process.Pid > 0
 }

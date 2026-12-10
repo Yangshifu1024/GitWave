@@ -38,8 +38,14 @@ func TestStartWaitPIDReuseAfterExit1DoesNotKillOtherProcess(t *testing.T) {
 		_ = c.Process.Kill()
 		_, _ = c.Process.Wait()
 	}
+	if processStillRunning(cmd) {
+		t.Fatal("exited handle looked like a live process")
+	}
+	if err := killProcessTree(cmd); err == nil {
+		t.Fatal("kill of the exited handle reported success")
+	}
 	if decoy == nil {
-		t.Fatalf("PID %d was not reused", pid)
+		t.Skip("Windows did not reuse the PID")
 	}
 	t.Cleanup(func() {
 		_ = decoy.Process.Kill()

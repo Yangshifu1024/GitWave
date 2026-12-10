@@ -105,3 +105,129 @@ func TestStartWaitGroupKillOfDescendantDoesNotCancel(t *testing.T) {
 		t.Fatalf("status = %#v, want SIGKILL", exitErr.Sys())
 	}
 }
+
+// TestStartWaitLateSIGKILLOfUnreapedChildIsNotCancel kills the direct child
+// after it was observed alive and before the cancellation signal. That later
+// SIGKILL of the unreaped pid returns success and must not be context.Canceled.
+func TestStartWaitLateSIGKILLOfUnreapedChildIsNotCancel(t *testing.T) {
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseWait := func() { releaseOnce.Do(func() { close(release) }) }
+	prevWait := testBeforeProcessWait
+	testBeforeProcessWait = func() { <-release }
+	prevSignal := testBeforeDirectSignal
+	testBeforeDirectSignal = func(cmd *exec.Cmd) {
+		if err := syscall.Kill(cmd.Process.Pid, syscall.SIGKILL); err != nil {
+			return
+		}
+		deadline := time.Now().Add(3 * time.Second)
+		for !childAlreadyExited(cmd.Process.Pid) && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	t.Cleanup(func() {
+		testBeforeProcessWait = prevWait
+		testBeforeDirectSignal = prevSignal
+		releaseWait()
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	started, err := NewExecRunner().Start(ctx, CmdSpec{
+		Program: "sh",
+		Args:    []string{"-c", "sleep 30"},
+		Timeout: -1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(started.Pid, syscall.SIGKILL) })
+	go func() { _, _ = io.Copy(io.Discard, started.Stdout) }()
+	go func() { _, _ = io.Copy(io.Discard, started.Stderr) }()
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	deadline := time.Now().Add(3 * time.Second)
+	for !childAlreadyExited(started.Pid) && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(30 * time.Millisecond)
+	releaseWait()
+	code, err := started.Wait()
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("SIGKILL of an unreaped child was reported as %v", err)
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("code=%d err=%v, want the independent SIGKILL", code, err)
+	}
+	status, ok := exitErr.Sys().(syscall.WaitStatus)
+	if !ok || !status.Signaled() || status.Signal() != syscall.SIGKILL {
+		t.Fatalf("status = %#v, want SIGKILL", exitErr.Sys())
+	}
+}
+
+// TestStartWaitCancelKillsDescendantsAfterReap reaps the direct child, then
+// cancels. Descendants in its process group must die, and the child's own
+// exit status must stay in place.
+func TestStartWaitCancelKillsDescendantsAfterReap(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	started, err := NewExecRunner().Start(ctx, CmdSpec{
+		Program: "sh",
+		Args:    []string{"-c", "sleep 60 & echo $!; exit 0"},
+		Timeout: -1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = syscall.Kill(-started.Pid, syscall.SIGKILL)
+	})
+	go func() { _, _ = io.Copy(io.Discard, started.Stderr) }()
+	line := make(chan string, 1)
+	go func() {
+		s, _ := bufio.NewReader(started.Stdout).ReadString('\n')
+		line <- s
+	}()
+	var sleepPid int
+	select {
+	case s := <-line:
+		sleepPid, err = strconv.Atoi(strings.TrimSpace(s))
+		if err != nil || sleepPid <= 0 {
+			t.Fatalf("descendant pid %q: %v", s, err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("descendant pid was not printed")
+	}
+	t.Cleanup(func() { _ = syscall.Kill(sleepPid, syscall.SIGKILL) })
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := syscall.Kill(started.Pid, 0); errors.Is(err, syscall.ESRCH) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err := syscall.Kill(started.Pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("direct child was not reaped: %v", err)
+	}
+	if err := syscall.Kill(sleepPid, 0); err != nil {
+		t.Fatalf("descendant %d exited before cancel: %v", sleepPid, err)
+	}
+	cancel()
+	code, err := started.Wait()
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("reaped exit was reported as %v", err)
+	}
+	if err != nil || code != 0 {
+		t.Fatalf("direct child = %d, %v; want exit 0", code, err)
+	}
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := syscall.Kill(sleepPid, 0); err != nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("descendant %d was still running after cancel", sleepPid)
+}

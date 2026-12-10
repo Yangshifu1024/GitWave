@@ -12,6 +12,34 @@ func configureProcAttr(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }
 
+type childState int
+
+const (
+	childRunning childState = iota
+	childZombie
+	childReaped
+)
+
+func childAlreadyExited(pid int) bool {
+	switch directChildState(pid) {
+	case childZombie, childReaped:
+		return true
+	default:
+		return false
+	}
+}
+
+func afterProcessStart(*exec.Cmd) {}
+
+func releaseStartedProcess(*exec.Cmd) {}
+
+func cleanupDescendants(cmd *exec.Cmd) {
+	if cmd == nil || cmd.Process == nil || cmd.Process.Pid <= 0 {
+		return
+	}
+	signalProcessGroup(cmd.Process.Pid)
+}
+
 func processStillRunning(cmd *exec.Cmd) bool {
 	if cmd == nil || cmd.Process == nil || cmd.Process.Pid <= 0 {
 		return false
@@ -38,35 +66,55 @@ func killProcessTree(cmd *exec.Cmd) error {
 	if cmd == nil || cmd.Process == nil || cmd.Process.Pid <= 0 {
 		return errNoProcess
 	}
+	// Descendant cleanup is separate from whether this call ended the child.
+	direct := killDirectChild(cmd)
+	cleanupDescendants(cmd)
+	return direct
+}
+
+// killDirectChild reports success only when this signal ends a child that is
+// still alive. kill of an unreaped zombie returns success without changing
+// the status the OS already recorded. A reaped pid is not signaled.
+func killDirectChild(cmd *exec.Cmd) error {
 	pid := cmd.Process.Pid
-	// kill(-pid) succeeds when any group member is signaled. A descendant
-	// still in the group must not count as this kill ending the direct child.
 	if childAlreadyExited(pid) {
-		signalProcessGroup(pid)
+		return errProcessExited
+	}
+	if testBeforeDirectSignal != nil {
+		testBeforeDirectSignal(cmd)
+	}
+	switch directChildState(pid) {
+	case childZombie:
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		return errProcessExited
+	case childReaped:
 		return errProcessExited
 	}
 	err := syscall.Kill(pid, syscall.SIGKILL)
 	if err != nil {
 		if childAlreadyExited(pid) {
-			err = errProcessExited
-		} else {
-			err = cmd.Process.Kill()
+			return errProcessExited
 		}
+		return cmd.Process.Kill()
 	}
-	signalProcessGroup(pid)
-	return err
+	return nil
 }
 
-// signalProcessGroup signals descendants in pid's group. A reaped pid may
-// already have been reused, so a zombie is the only exited child we signal.
+// signalProcessGroup signals descendants. It is not proof that the direct
+// child was killed. A reaped pid is signaled only while that number is free,
+// so a recycled pid is never used.
 func signalProcessGroup(pid int) {
 	if pid <= 0 {
 		return
 	}
-	if childAlreadyExited(pid) {
-		if err := syscall.Kill(pid, 0); err != nil {
-			return
+	switch directChildState(pid) {
+	case childRunning, childZombie:
+		_ = syscall.Kill(-pid, syscall.SIGKILL)
+	case childReaped:
+		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
+			_ = syscall.Kill(-pid, syscall.SIGKILL)
 		}
+	default:
+		_ = syscall.Kill(-pid, syscall.SIGKILL)
 	}
-	_ = syscall.Kill(-pid, syscall.SIGKILL)
 }

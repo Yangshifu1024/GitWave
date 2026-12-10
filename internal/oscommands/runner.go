@@ -144,6 +144,8 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 		_ = errW.Close()
 		return -1, err
 	}
+	afterProcessStart(cmd)
+	defer releaseStartedProcess(cmd)
 	_ = outW.Close()
 	_ = errW.Close()
 	defer func() {
@@ -267,6 +269,7 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 		}
 		return nil, err
 	}
+	afterProcessStart(cmd)
 	_ = outW.Close()
 	_ = errW.Close()
 
@@ -296,14 +299,11 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 		defer close(killSettled)
 		select {
 		case <-runCtx.Done():
-			if !originalProcessLive(&finishMu, &finished, cmd) {
-				return
-			}
-			if testBeforeCancellationKill != nil {
+			if originalProcessLive(&finishMu, &finished, cmd) && testBeforeCancellationKill != nil {
 				testBeforeCancellationKill(cmd)
 			}
-			// killProcessTree returns an error when this call did not end the
-			// direct child, including when it has already exited on its own.
+			// A kill of an already-exited child returns an error. Descendant
+			// cleanup inside killProcessTree does not change that result.
 			if err := killProcessTree(cmd); err != nil {
 				return
 			}
@@ -327,6 +327,12 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 			once.Do(func() {
 				err := <-waitCh
 				<-killSettled
+				if runCtx.Err() != nil {
+					// The direct child's status is already in err. Cleanup
+					// only reaches descendants and cannot rewrite it.
+					cleanupDescendants(cmd)
+				}
+				releaseStartedProcess(cmd)
 				finishMu.Lock()
 				wasKilled := issuedKill && endedByCancellationKill(err)
 				finishMu.Unlock()
@@ -366,6 +372,10 @@ var testBeforeProcessWait func()
 // testBeforeCancellationKill, when set by a test, runs after the liveness
 // probe and before the direct child is killed. Production leaves it nil.
 var testBeforeCancellationKill func(cmd *exec.Cmd)
+
+// testBeforeDirectSignal, when set by a test, runs after the direct child
+// still looks alive and before the cancellation signal. Production leaves it nil.
+var testBeforeDirectSignal func(cmd *exec.Cmd)
 
 // classifyStartedWait reports the termination that actually ended the child.
 // killed is true only when the cancellation kill is the status Wait observed,

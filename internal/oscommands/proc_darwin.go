@@ -2,7 +2,7 @@
 
 package oscommands
 
-func childAlreadyExited(pid int) bool {
+func directChildState(pid int) childState {
 	// Darwin siginfo places si_pid at byte 12. WNOWAIT is 0x20.
-	return waitidExited(pid, 0x20, 12)
+	return waitidState(pid, 0x20, 12)
 }

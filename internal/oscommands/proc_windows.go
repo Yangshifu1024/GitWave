@@ -4,17 +4,98 @@ package oscommands
 
 import (
 	"errors"
+	"os"
 	"os/exec"
+	"sync"
 	"syscall"
 )
 
-const createNoWindow = 0x08000000
+const (
+	createNoWindow  = 0x08000000
+	createSuspended = 0x00000004
+)
 
 func configureProcAttr(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{
-		HideWindow:    true,
-		CreationFlags: createNoWindow,
+		HideWindow: true,
+		// Start suspended so descendants cannot escape the job object.
+		CreationFlags: createNoWindow | createSuspended,
 	}
+}
+
+var (
+	jobMu sync.Mutex
+	jobs  = map[*os.Process]syscall.Handle{}
+
+	kernel32         = syscall.NewLazyDLL("kernel32.dll")
+	ntdll            = syscall.NewLazyDLL("ntdll.dll")
+	procCreateJob    = kernel32.NewProc("CreateJobObjectW")
+	procAssignJob    = kernel32.NewProc("AssignProcessToJobObject")
+	procTerminateJob = kernel32.NewProc("TerminateJobObject")
+	procNtResume     = ntdll.NewProc("NtResumeProcess")
+)
+
+func afterProcessStart(cmd *exec.Cmd) {
+	if cmd == nil || cmd.Process == nil {
+		return
+	}
+	defer resumeProcess(cmd)
+	r, _, _ := procCreateJob.Call(0, 0)
+	if r == 0 {
+		return
+	}
+	job := syscall.Handle(r)
+	assigned := false
+	_ = cmd.Process.WithHandle(func(handle uintptr) {
+		res, _, _ := procAssignJob.Call(uintptr(job), handle)
+		assigned = res != 0
+	})
+	if !assigned {
+		_ = syscall.CloseHandle(job)
+		return
+	}
+	jobMu.Lock()
+	jobs[cmd.Process] = job
+	jobMu.Unlock()
+}
+
+func resumeProcess(cmd *exec.Cmd) {
+	_ = cmd.Process.WithHandle(func(handle uintptr) {
+		_, _, _ = procNtResume.Call(handle)
+	})
+}
+
+func cleanupDescendants(cmd *exec.Cmd) {
+	job, ok := takeJob(cmd)
+	if !ok {
+		return
+	}
+	// Job membership, not the direct child's PID. TerminateJobObject does
+	// not choose the direct child's status once that process has exited or
+	// been terminated through its own handle.
+	_, _, _ = procTerminateJob.Call(uintptr(job), 1)
+	_ = syscall.CloseHandle(job)
+}
+
+func releaseStartedProcess(cmd *exec.Cmd) {
+	job, ok := takeJob(cmd)
+	if !ok {
+		return
+	}
+	_ = syscall.CloseHandle(job)
+}
+
+func takeJob(cmd *exec.Cmd) (syscall.Handle, bool) {
+	if cmd == nil || cmd.Process == nil {
+		return 0, false
+	}
+	jobMu.Lock()
+	defer jobMu.Unlock()
+	job, ok := jobs[cmd.Process]
+	if ok {
+		delete(jobs, cmd.Process)
+	}
+	return job, ok
 }
 
 func processStillRunning(cmd *exec.Cmd) bool {
@@ -51,10 +132,18 @@ func killProcessTree(cmd *exec.Cmd) error {
 	if cmd == nil || cmd.Process == nil {
 		return errNoProcess
 	}
-	// TerminateProcess on Start's handle. taskkill /PID runs after that
-	// number can belong to a different process, so it is not used.
-	if !processStillRunning(cmd) {
-		return errProcessExited
+	// The original handle decides the direct child. Descendant cleanup is
+	// separate and must not change that result.
+	direct := errProcessExited
+	if processStillRunning(cmd) {
+		if err := cmd.Process.Kill(); err != nil {
+			if processStillRunning(cmd) {
+				return err
+			}
+		} else {
+			direct = nil
+		}
 	}
-	return cmd.Process.Kill()
+	cleanupDescendants(cmd)
+	return direct
 }
