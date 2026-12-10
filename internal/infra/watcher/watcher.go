@@ -20,12 +20,15 @@ type RepoWatcher struct {
 
 	mu         sync.Mutex
 	fw         *fsnotify.Watcher
+	drain      *watcherDrain
 	stopCh     chan struct{}
 	loopDone   chan struct{}
 	loopReady  chan struct{}
 	closed     bool
 	watching   string
 	generation atomic.Uint64
+	// cleanups counts Watch calls and detached teardowns still running.
+	cleanups sync.WaitGroup
 	// loops is the number of watcher goroutines that have not returned.
 	loops atomic.Int32
 
@@ -67,6 +70,8 @@ func (w *RepoWatcher) isSuppressed() bool {
 // before its filesystem watcher is closed, and that close happens outside w.mu.
 func (w *RepoWatcher) Watch(repoPath string, onChange func()) error {
 	myGen := w.generation.Add(1)
+	w.cleanups.Add(1)
+	defer w.cleanups.Done()
 	repoPath = filepath.Clean(repoPath)
 
 	fw, err := w.openWatcher()
@@ -76,11 +81,14 @@ func (w *RepoWatcher) Watch(repoPath string, onChange func()) error {
 		}
 		return err
 	}
+	// Drain Events and Errors before any Add, so the calling goroutine is never
+	// the only reader while the backend replies.
+	drain := startWatcherDrain(fw)
 
 	matcher := loadIgnoreMatcher(repoPath)
 	targets, topDirs := collectWatchDirs(repoPath, matcher)
 	if err := fw.Add(repoPath); err != nil {
-		_ = fw.Close()
+		shutdownWatcher(fw, drain)
 		if !w.retireInstalled(myGen) {
 			return nil
 		}
@@ -96,7 +104,7 @@ func (w *RepoWatcher) Watch(repoPath string, onChange func()) error {
 	w.mu.Lock()
 	if !w.ownsGeneration(myGen) {
 		w.mu.Unlock()
-		_ = fw.Close()
+		shutdownWatcher(fw, drain)
 		return nil
 	}
 
@@ -105,42 +113,46 @@ func (w *RepoWatcher) Watch(repoPath string, onChange func()) error {
 	done := make(chan struct{})
 	ready := make(chan struct{})
 	w.fw = fw
+	w.drain = drain
 	w.stopCh = stopCh
 	w.loopDone = done
 	w.loopReady = ready
 	w.watching = repoPath
-	go w.loop(fw, repoPath, matcher, topDirs, stopCh, done, ready, onChange)
+	go w.loop(fw, drain.events, drain.errs, repoPath, matcher, topDirs, stopCh, done, ready, onChange)
 	w.mu.Unlock()
 
-	releaseDetached(prev)
+	w.finishDetached(prev)
 	return nil
 }
 
 // detachedWatch is a loop removed from the active slot.
-// releaseDetached signals it, waits until it returns, then closes its watcher.
 type detachedWatch struct {
-	fw   *fsnotify.Watcher
-	stop chan struct{}
-	done chan struct{}
+	fw      *fsnotify.Watcher
+	drain   *watcherDrain
+	stop    chan struct{}
+	done    chan struct{}
+	tracked bool
 }
 
-// releaseDetached joins one detached loop and only then closes its watcher.
-// It must not run while w.mu is held: Close waits for backend replies that the
-// loop may still be issuing from Add or Remove.
-func releaseDetached(d detachedWatch) {
+// finishDetached signals one detached loop, waits until it returns, then closes
+// its watcher. The drain keeps reading Events and Errors through that Close.
+// It must not run while w.mu is held.
+func (w *RepoWatcher) finishDetached(d detachedWatch) {
 	if d.stop != nil {
 		close(d.stop)
 	}
 	if d.done != nil {
 		<-d.done
 	}
-	if d.fw != nil {
-		_ = d.fw.Close()
+	shutdownWatcher(d.fw, d.drain)
+	if d.tracked {
+		w.cleanups.Done()
 	}
 }
 
 // retireInstalled stops the watcher still installed when gen is the latest call.
-// A superseded call returns false and leaves the newer watcher running.
+// After the cleanup it checks again, so a newer Watch that installed during the
+// wait is left in place and the stale error is dropped.
 func (w *RepoWatcher) retireInstalled(gen uint64) bool {
 	w.mu.Lock()
 	if !w.ownsGeneration(gen) {
@@ -149,8 +161,11 @@ func (w *RepoWatcher) retireInstalled(gen uint64) bool {
 	}
 	prev := w.detachLocked()
 	w.mu.Unlock()
-	releaseDetached(prev)
-	return true
+	w.finishDetached(prev)
+	w.mu.Lock()
+	owns := w.ownsGeneration(gen)
+	w.mu.Unlock()
+	return owns
 }
 
 // openWatcher creates the filesystem watcher for this call.
@@ -170,8 +185,13 @@ func (w *RepoWatcher) ownsGeneration(gen uint64) bool {
 // detachLocked clears the active watcher. Caller must hold w.mu.
 // The caller signals stop, waits on done, and closes fw outside the lock.
 func (w *RepoWatcher) detachLocked() detachedWatch {
-	d := detachedWatch{fw: w.fw, stop: w.stopCh, done: w.loopDone}
+	d := detachedWatch{fw: w.fw, drain: w.drain, stop: w.stopCh, done: w.loopDone}
+	if d.fw != nil || d.drain != nil || d.done != nil {
+		w.cleanups.Add(1)
+		d.tracked = true
+	}
 	w.fw = nil
+	w.drain = nil
 	w.stopCh = nil
 	w.loopDone = nil
 	w.loopReady = nil
@@ -181,6 +201,8 @@ func (w *RepoWatcher) detachLocked() detachedWatch {
 
 func (w *RepoWatcher) loop(
 	fw *fsnotify.Watcher,
+	events <-chan fsnotify.Event,
+	errs <-chan error,
 	repoPath string,
 	matcher *ignoreMatcher,
 	watchedTopDirs map[string]struct{},
@@ -217,7 +239,7 @@ func (w *RepoWatcher) loop(
 		select {
 		case <-stopCh:
 			return
-		case ev, ok := <-fw.Events:
+		case ev, ok := <-events:
 			if !ok {
 				return
 			}
@@ -256,7 +278,7 @@ func (w *RepoWatcher) loop(
 				}
 				timer.Reset(w.debounce)
 			}
-		case _, ok := <-fw.Errors:
+		case _, ok := <-errs:
 			if !ok {
 				return
 			}
@@ -276,16 +298,117 @@ func (w *RepoWatcher) Stop() {
 	w.mu.Lock()
 	prev := w.detachLocked()
 	w.mu.Unlock()
-	releaseDetached(prev)
+	w.finishDetached(prev)
 }
 
 // Close permanently stops and cleans up the RepoWatcher.
+// Stop joins only the active slot. Close then waits for every teardown that
+// was already detached, without holding w.mu.
 func (w *RepoWatcher) Close() error {
 	w.mu.Lock()
 	w.closed = true
 	w.mu.Unlock()
 	w.Stop()
+	w.cleanups.Wait()
 	return nil
+}
+
+// watcherDrain reads a filesystem watcher's event channels until Close returns.
+// The loop is not the reader, so Add and Remove can finish while the backend
+// thread is delivering events.
+type watcherDrain struct {
+	events chan fsnotify.Event
+	errs   chan error
+	drop   chan struct{}
+	done   chan struct{}
+	once   sync.Once
+}
+
+func startWatcherDrain(fw *fsnotify.Watcher) *watcherDrain {
+	d := &watcherDrain{
+		events: make(chan fsnotify.Event),
+		errs:   make(chan error),
+		drop:   make(chan struct{}),
+		done:   make(chan struct{}),
+	}
+	go d.run(fw)
+	return d
+}
+
+func (d *watcherDrain) stopForward() {
+	if d == nil {
+		return
+	}
+	d.once.Do(func() { close(d.drop) })
+}
+
+func (d *watcherDrain) run(fw *fsnotify.Watcher) {
+	defer close(d.done)
+	defer close(d.events)
+	defer close(d.errs)
+
+	var evBuf []fsnotify.Event
+	var errBuf []error
+	events := fw.Events
+	errs := fw.Errors
+	drop := d.drop
+	for {
+		if events == nil && errs == nil {
+			return
+		}
+		var evSend chan fsnotify.Event
+		var errSend chan error
+		var evHead fsnotify.Event
+		var errHead error
+		if drop != nil && len(evBuf) > 0 {
+			evHead = evBuf[0]
+			evSend = d.events
+		}
+		if drop != nil && len(errBuf) > 0 {
+			errHead = errBuf[0]
+			errSend = d.errs
+		}
+		select {
+		case <-drop:
+			drop = nil
+			evBuf = nil
+			errBuf = nil
+		case ev, ok := <-events:
+			if !ok {
+				events = nil
+				continue
+			}
+			if drop != nil {
+				evBuf = append(evBuf, ev)
+			}
+		case err, ok := <-errs:
+			if !ok {
+				errs = nil
+				continue
+			}
+			if drop != nil {
+				errBuf = append(errBuf, err)
+			}
+		case evSend <- evHead:
+			evBuf = evBuf[1:]
+		case errSend <- errHead:
+			errBuf = errBuf[1:]
+		}
+	}
+}
+
+// shutdownWatcher tells the drain to stop forwarding, closes the watcher, and
+// waits until the drain has observed that Close.
+func shutdownWatcher(fw *fsnotify.Watcher, d *watcherDrain) {
+	if d != nil {
+		d.stopForward()
+	}
+	if fw != nil {
+		_ = fw.Close()
+	}
+	if d != nil {
+		<-d.done
+	}
 }
 
 func collectWatchDirs(repoPath string, matcher *ignoreMatcher) ([]string, map[string]struct{}) {

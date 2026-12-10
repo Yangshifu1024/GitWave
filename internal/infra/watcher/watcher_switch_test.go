@@ -99,7 +99,7 @@ func TestOverlappingWatchClosesPreviousLoop(t *testing.T) {
 	}
 
 	releaseLater.release()
-	if err := <-laterErr; err != nil {
+	if err := waitWatchResult(t, laterErr); err != nil {
 		t.Fatalf("later Watch: %v", err)
 	}
 	select {
@@ -270,7 +270,7 @@ func TestWatchReturnsFilesystemWatcherFailure(t *testing.T) {
 		}
 
 		releaseNewer.release()
-		if err := <-newerErr; err != nil {
+		if err := waitWatchResult(t, newerErr); err != nil {
 			t.Fatalf("newer Watch: %v", err)
 		}
 		waitLoopEntered(t, w)
@@ -348,6 +348,17 @@ func TestWatchAfterCloseLeavesNoLoop(t *testing.T) {
 	if w.loops.Load() != 0 || w.fw != nil || w.watching != "" {
 		t.Fatal("Watch after Close left a loop behind")
 	}
+}
+
+func waitWatchResult(t *testing.T, errCh <-chan error) error {
+	t.Helper()
+	select {
+	case err := <-errCh:
+		return err
+	case <-time.After(watcherLeakTimeout):
+		t.Fatal("Watch did not return")
+	}
+	return nil
 }
 
 func waitLoopEntered(t *testing.T, w *RepoWatcher) {
