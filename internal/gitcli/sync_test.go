@@ -301,7 +301,7 @@ func TestCredentialWalkHonorsCustomAsAndDetachesItsCause(t *testing.T) {
 		t.Fatalf("custom As credential = %v, want original %v", got, cred)
 	}
 	var absent *nilUnsafeError
-	cred.WithCause(absent)
+	cred = cred.WithCause(absent)
 	got := credentialAppError(projected)
 	if got == nil || got == cred || got.Code != cred.Code || got.Message != cred.Message || got.Cause != nil {
 		t.Fatalf("custom As credential reused a damaged cause: %v", got)
@@ -325,7 +325,7 @@ func (j *countedJoin) Unwrap() []error {
 func TestPrepareRunnerErrorVisitsSharedCausesOnce(t *testing.T) {
 	const depth = 20
 	calls := 0
-	var root error = context.Canceled
+	root := context.Canceled
 	for range depth {
 		root = &countedJoin{cause: root, calls: &calls}
 	}
@@ -341,7 +341,7 @@ func TestPrepareRunnerErrorVisitsSharedCausesOnce(t *testing.T) {
 func TestReturnedCredentialDoesNotExposeSharedCauseGraph(t *testing.T) {
 	const depth = 20
 	calls := 0
-	var cause error = context.Canceled
+	cause := context.Canceled
 	for range depth {
 		cause = &countedJoin{cause: cause, calls: &calls}
 	}
