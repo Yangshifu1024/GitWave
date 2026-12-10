@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -87,6 +88,16 @@ func (p *ProfileStorage) Close() error {
 
 // OpenProfile opens the protected state.db for profile.
 func OpenProfile(profile Profile) (*ProfileStorage, error) {
+	return OpenProfileContext(context.Background(), profile)
+}
+
+// OpenProfileContext opens both connections for profile using ctx.
+// A nil context is equivalent to context.Background().
+func OpenProfileContext(ctx context.Context, profile Profile) (*ProfileStorage, error) {
+	ctx = contextOrBackground(ctx)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	dir, ok := profile.Directory()
 	if !ok {
 		return nil, domain.NewPermissionError(
@@ -119,12 +130,12 @@ func OpenProfile(profile Profile) (*ProfileStorage, error) {
 		).WithCause(err)
 	}
 
-	wsDB, err := OpenAt(database)
+	wsDB, err := OpenAtContext(ctx, database)
 	if err != nil {
 		return nil, err
 	}
 	repositories := NewSQLiteWorkspaceRepo(wsDB)
-	settings, err := OpenAppSettingsAt(database)
+	settingsDB, err := OpenAtContext(ctx, database)
 	if err != nil {
 		_ = repositories.Close()
 		return nil, err
@@ -132,7 +143,7 @@ func OpenProfile(profile Profile) (*ProfileStorage, error) {
 
 	return &ProfileStorage{
 		Repositories: repositories,
-		Settings:     settings,
+		Settings:     NewSQLiteAppSettingsRepo(settingsDB),
 	}, nil
 }
 

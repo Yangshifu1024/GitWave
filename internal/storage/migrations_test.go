@@ -3,6 +3,9 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"io"
+	"log/slog"
 	"path/filepath"
 	"reflect"
 	"sync"
@@ -55,6 +58,76 @@ func TestApplyIsIdempotent(t *testing.T) {
 	}
 	if err := Apply(ctx, db); err != nil {
 		t.Fatalf("second Apply: %v", err)
+	}
+}
+
+type cancelMigrationHandler struct {
+	slog.Handler
+	cancel context.CancelFunc
+}
+
+func (h cancelMigrationHandler) Handle(ctx context.Context, record slog.Record) error {
+	if record.Message == "applied migration" {
+		h.cancel()
+	}
+	return h.Handler.Handle(ctx, record)
+}
+
+func cancelAfterFirstMigration(t *testing.T, cancel context.CancelFunc) {
+	t.Helper()
+	previous := slog.Default()
+	slog.SetDefault(slog.New(cancelMigrationHandler{
+		Handler: slog.NewTextHandler(io.Discard, nil),
+		cancel:  cancel,
+	}))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+}
+
+func TestApplyCancellationRollsBackBeforeReturningConnection(t *testing.T) {
+	db := openRawMemory(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cancelAfterFirstMigration(t, cancel)
+
+	if err := Apply(ctx, db); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Apply err = %v, want context.Canceled", err)
+	}
+	var tables int
+	if err := db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE name = 'schema_version'").Scan(&tables); err != nil {
+		t.Fatalf("check rolled back schema: %v", err)
+	}
+	if tables != 0 {
+		t.Fatal("cancelled migration left a partial schema")
+	}
+	if err := Apply(t.Context(), db); err != nil {
+		t.Fatalf("Apply after cancellation: %v", err)
+	}
+}
+
+func TestOpenProfileContextCancelsMigration(t *testing.T) {
+	dir := t.TempDir()
+	for _, key := range []string{"HOME", "XDG_DATA_HOME", "APPDATA", "LOCALAPPDATA"} {
+		t.Setenv(key, dir)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cancelAfterFirstMigration(t, cancel)
+	profile, err := OpenProfileContext(ctx, ProfileDev)
+	if profile != nil {
+		_ = profile.Close()
+		t.Fatal("OpenProfileContext returned a profile after cancellation")
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("OpenProfileContext err = %v, want context.Canceled", err)
+	}
+
+	profile, err = OpenProfile(ProfileDev)
+	if err != nil {
+		t.Fatalf("OpenProfile after cancellation: %v", err)
+	}
+	t.Cleanup(func() { _ = profile.Close() })
+	if err := profile.Settings.Set(t.Context(), "startup-test", `true`); err != nil {
+		t.Fatalf("write app setting after reopening: %v", err)
 	}
 }
 

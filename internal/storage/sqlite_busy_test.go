@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -152,6 +153,18 @@ func TestRetrySQLiteBusyStopsWhenContextEnds(t *testing.T) {
 	}
 }
 
+func TestWaitSQLiteRetryWithCancelledContextAndImmediateTimer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		for range 128 {
+			if err := waitSQLiteRetry(ctx, 0); !errors.Is(err, context.Canceled) {
+				t.Fatalf("wait err = %v, want context.Canceled", err)
+			}
+		}
+	})
+}
+
 func TestRetrySQLiteBusyIgnoresBusyText(t *testing.T) {
 	calls := 0
 	err := retrySQLiteBusy(context.Background(), func(context.Context) error {
@@ -197,6 +210,70 @@ func TestConfigureConnReturnsCancelledContext(t *testing.T) {
 	err = configureConn(ctx, db, true)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("configureConn err = %v, want context.Canceled", err)
+	}
+}
+
+func TestConfigureConnCancelsWhileWaitingForConnection(t *testing.T) {
+	db := openRawMemory(t)
+	conn, err := db.Conn(t.Context())
+	if err != nil {
+		t.Fatalf("hold connection: %v", err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- configureConn(ctx, db, false) }()
+
+	deadline := time.After(5 * time.Second)
+	poll := time.NewTicker(time.Millisecond)
+	defer poll.Stop()
+	for db.Stats().WaitCount == 0 {
+		select {
+		case <-poll.C:
+		case <-deadline:
+			t.Fatal("configureConn did not wait for the held connection")
+		}
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("configureConn err = %v, want context.Canceled", err)
+		}
+	case <-deadline:
+		t.Fatal("configureConn stayed blocked after cancellation")
+	}
+}
+
+func TestSQLiteBusyHelpersAllowNilContext(t *testing.T) {
+	var ctx context.Context
+	db := openRawMemory(t)
+	if err := configureConn(ctx, db, false); err != nil {
+		t.Fatalf("configureConn: %v", err)
+	}
+	if err := retrySQLiteBusy(ctx, func(ctx context.Context) error {
+		return ctx.Err()
+	}); err != nil {
+		t.Fatalf("retrySQLiteBusy: %v", err)
+	}
+}
+
+func TestOpenAtContextDoesNotCreateDirectoryWhenCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	dir := filepath.Join(t.TempDir(), "absent")
+	db, err := OpenAtContext(ctx, filepath.Join(dir, "state.db"))
+	if db != nil {
+		_ = db.Close()
+		t.Fatal("OpenAtContext returned a connection after cancellation")
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("OpenAtContext err = %v, want context.Canceled", err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("directory should not be created, stat err = %v", err)
 	}
 }
 

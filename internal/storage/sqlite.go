@@ -101,6 +101,16 @@ func Open() (*sql.DB, error) {
 
 // OpenAt opens a caller-selected SQLite state database with WAL, foreign keys, busy_timeout, and migrations.
 func OpenAt(path string) (*sql.DB, error) {
+	return OpenAtContext(context.Background(), path)
+}
+
+// OpenAtContext opens and migrates a caller-selected database using ctx.
+// A nil context is equivalent to context.Background().
+func OpenAtContext(ctx context.Context, path string) (*sql.DB, error) {
+	ctx = contextOrBackground(ctx)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if parent := filepath.Dir(path); parent != "" && parent != "." {
 		if err := ensureDir(parent); err != nil {
 			return nil, err
@@ -112,11 +122,11 @@ func OpenAt(path string) (*sql.DB, error) {
 	}
 	db.SetMaxOpenConns(1)
 
-	if err := configureConn(context.Background(), db, true); err != nil {
+	if err := configureConn(ctx, db, true); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
-	if err := Apply(context.Background(), db); err != nil {
+	if err := Apply(ctx, db); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -144,10 +154,11 @@ func OpenInMemory() (*sql.DB, error) {
 }
 
 func configureConn(ctx context.Context, db *sql.DB, enableWAL bool) error {
+	ctx = contextOrBackground(ctx)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if _, err := db.Exec("PRAGMA busy_timeout = 5000"); err != nil {
+	if _, err := db.ExecContext(ctx, "PRAGMA busy_timeout = 5000"); err != nil {
 		return mapSQLiteErr(err)
 	}
 	if enableWAL {
@@ -162,7 +173,7 @@ func configureConn(ctx context.Context, db *sql.DB, enableWAL bool) error {
 			return mapSQLiteErr(err)
 		}
 	}
-	if _, err := db.Exec("PRAGMA foreign_keys = ON"); err != nil {
+	if _, err := db.ExecContext(ctx, "PRAGMA foreign_keys = ON"); err != nil {
 		return mapSQLiteErr(err)
 	}
 	return nil
@@ -172,6 +183,7 @@ func configureConn(ctx context.Context, db *sql.DB, enableWAL bool) error {
 // the attempt budget is spent, or ctx ends. A cancelled context returns ctx.Err
 // and does not sleep through the remaining attempts.
 func retrySQLiteBusy(ctx context.Context, op func(context.Context) error) error {
+	ctx = contextOrBackground(ctx)
 	const maxAttempts = 20
 	var err error
 	for attempt := range maxAttempts {
@@ -197,16 +209,23 @@ func retrySQLiteBusy(ctx context.Context, op func(context.Context) error) error 
 
 // waitSQLiteRetry waits for delay, or returns ctx.Err when the context ends first.
 func waitSQLiteRetry(ctx context.Context, delay time.Duration) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	timer := time.NewTimer(delay)
+	defer timer.Stop()
 	select {
 	case <-ctx.Done():
-		if !timer.Stop() {
-			<-timer.C
-		}
-		return ctx.Err()
 	case <-timer.C:
-		return nil
 	}
+	return ctx.Err()
+}
+
+func contextOrBackground(ctx context.Context) context.Context {
+	if ctx == nil {
+		return context.Background()
+	}
+	return ctx
 }
 
 // isSQLiteBusy reports whether err is SQLITE_BUSY, including extended codes
