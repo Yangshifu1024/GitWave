@@ -55,6 +55,7 @@ type winWatch struct {
 	events     chan fsnotify.Event
 	errors     chan error
 	dirs       []*winDir
+	open       []*winDir
 	readers    sync.WaitGroup
 	beforeRead func()
 	readCalls  int
@@ -123,6 +124,7 @@ func (w *winWatch) Add(name string) error {
 		return fsnotify.ErrClosed
 	}
 	w.dirs = append(w.dirs, dir)
+	w.open = append(w.open, dir)
 	w.readers.Add(1)
 	w.mu.Unlock()
 	go w.readDir(dir)
@@ -153,6 +155,15 @@ func (w *winWatch) Remove(name string) error {
 	}
 	<-dir.done
 	dir.closeHandle()
+	w.mu.Lock()
+	keptOpen := w.open[:0]
+	for _, candidate := range w.open {
+		if candidate != dir {
+			keptOpen = append(keptOpen, candidate)
+		}
+	}
+	w.open = keptOpen
+	w.mu.Unlock()
 	return nil
 }
 
@@ -163,9 +174,10 @@ func (w *winWatch) Close() error {
 		return nil
 	}
 	w.closed = true
+	// open includes directories Remove has detached but not yet closed.
+	dirs := append([]*winDir(nil), w.open...)
 	var cancel []*winDir
-	dirs := append([]*winDir(nil), w.dirs...)
-	for _, dir := range w.dirs {
+	for _, dir := range dirs {
 		if dir.submitted {
 			cancel = append(cancel, dir)
 		}
@@ -177,6 +189,10 @@ func (w *winWatch) Close() error {
 		_ = windows.CancelIoEx(dir.h, &dir.ov)
 	}
 	w.readers.Wait()
+	w.mu.Lock()
+	dirs = append([]*winDir(nil), w.open...)
+	w.open = nil
+	w.mu.Unlock()
 	for _, dir := range dirs {
 		dir.closeHandle()
 	}
@@ -200,15 +216,10 @@ func (w *winWatch) readDir(dir *winDir) {
 		w.readCalls++
 		var n uint32
 		err := windows.ReadDirectoryChanges(dir.h, &dir.buf[0], uint32(len(dir.buf)), false, winNotifyFilter, &n, &dir.ov, 0)
-		if err == nil {
-			w.mu.Unlock()
-			if n > 0 {
-				w.parse(dir.dir, dir.buf[:n])
-			}
-			_ = windows.ResetEvent(dir.ov.HEvent)
-			continue
-		}
-		if !errors.Is(err, windows.ERROR_IO_PENDING) {
+		// A nil error means Windows accepted the OVERLAPPED read. The buffer
+		// is not complete until GetOverlappedResult, and the OVERLAPPED must
+		// not be reused before that.
+		if err != nil && !errors.Is(err, windows.ERROR_IO_PENDING) {
 			w.mu.Unlock()
 			if !errors.Is(err, windows.ERROR_OPERATION_ABORTED) {
 				w.emitError(err)

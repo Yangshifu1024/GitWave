@@ -41,11 +41,24 @@ func TestWindowsCloseBeforeReadStarts(t *testing.T) {
 		_ = backend.Close()
 		close(finished)
 	}()
+	deadline := time.Now().Add(time.Second)
+	for {
+		win.mu.Lock()
+		closed := win.closed
+		win.mu.Unlock()
+		if closed {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Close did not mark the backend closed")
+		}
+		time.Sleep(time.Millisecond)
+	}
 	close(release)
 	select {
 	case <-finished:
 	case <-time.After(time.Second):
-		t.Fatal("Close did not return before the reader entered its read")
+		t.Fatal("Close did not return after the reader observed closed")
 	}
 	win.mu.Lock()
 	reads := win.readCalls
@@ -74,8 +87,31 @@ func TestWindowsRemoveClosesDirectoryHandle(t *testing.T) {
 	handle := win.dirs[0].h
 	win.mu.Unlock()
 
-	if err := backend.Remove(dir); err != nil {
-		t.Fatal(err)
+	pending := time.Now().Add(time.Second)
+	for {
+		win.mu.Lock()
+		ready := len(win.dirs) == 1 && win.dirs[0].submitted
+		win.mu.Unlock()
+		if ready {
+			break
+		}
+		if time.Now().After(pending) {
+			t.Fatal("read was not pending before Remove")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	removed := make(chan error, 1)
+	go func() {
+		removed <- backend.Remove(dir)
+	}()
+	var removeErr error
+	select {
+	case removeErr = <-removed:
+	case <-time.After(time.Second):
+		t.Fatal("Remove blocked while a read was pending")
+	}
+	if removeErr != nil {
+		t.Fatal(removeErr)
 	}
 	if _, err := windows.GetFileType(handle); err == nil {
 		t.Fatal("Remove left the directory handle open")
