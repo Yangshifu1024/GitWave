@@ -27,8 +27,10 @@ func TestExecRunnerDirectStdout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.Close()
-	defer w.Close()
+	defer func() {
+		_ = w.Close()
+		_ = r.Close()
+	}()
 	spec := oscommands.CmdSpec{
 		Program:    program,
 		Args:       []string{"-test.run=^TestExecRunnerDirectStdout$"},
