@@ -3,14 +3,15 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
+	"modernc.org/sqlite/lib"
 
 	"github.com/Yangshifu1024/GitWave/internal/domain"
 	"github.com/Yangshifu1024/GitWave/internal/domain/errcodes"
@@ -111,7 +112,7 @@ func OpenAt(path string) (*sql.DB, error) {
 	}
 	db.SetMaxOpenConns(1)
 
-	if err := configureConn(db, true); err != nil {
+	if err := configureConn(context.Background(), db, true); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -131,7 +132,7 @@ func OpenInMemory() (*sql.DB, error) {
 	}
 	db.SetMaxOpenConns(1)
 
-	if err := configureConn(db, false); err != nil {
+	if err := configureConn(context.Background(), db, false); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -142,21 +143,23 @@ func OpenInMemory() (*sql.DB, error) {
 	return db, nil
 }
 
-func configureConn(db *sql.DB, enableWAL bool) error {
+func configureConn(ctx context.Context, db *sql.DB, enableWAL bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if _, err := db.Exec("PRAGMA busy_timeout = 5000"); err != nil {
 		return mapSQLiteErr(err)
 	}
 	if enableWAL {
-		const maxWALAttempts = 20
-		for attempt := range maxWALAttempts {
-			_, err := db.Exec("PRAGMA journal_mode = WAL")
-			if err == nil {
-				break
+		err := retrySQLiteBusy(ctx, func(ctx context.Context) error {
+			_, execErr := db.ExecContext(ctx, "PRAGMA journal_mode = WAL")
+			return execErr
+		})
+		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return err
 			}
-			if !isSQLiteBusy(err) || attempt == maxWALAttempts-1 {
-				return mapSQLiteErr(err)
-			}
-			time.Sleep(time.Duration(attempt+1) * 15 * time.Millisecond)
+			return mapSQLiteErr(err)
 		}
 	}
 	if _, err := db.Exec("PRAGMA foreign_keys = ON"); err != nil {
@@ -165,12 +168,55 @@ func configureConn(db *sql.DB, enableWAL bool) error {
 	return nil
 }
 
+// retrySQLiteBusy runs op until it succeeds, the error is not SQLITE_BUSY,
+// the attempt budget is spent, or ctx ends. A cancelled context returns ctx.Err
+// and does not sleep through the remaining attempts.
+func retrySQLiteBusy(ctx context.Context, op func(context.Context) error) error {
+	const maxAttempts = 20
+	var err error
+	for attempt := range maxAttempts {
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		err = op(ctx)
+		if err == nil {
+			return nil
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		if !isSQLiteBusy(err) || attempt == maxAttempts-1 {
+			return err
+		}
+		if err = waitSQLiteRetry(ctx, time.Duration(attempt+1)*15*time.Millisecond); err != nil {
+			return err
+		}
+	}
+	return err
+}
+
+// waitSQLiteRetry waits for delay, or returns ctx.Err when the context ends first.
+func waitSQLiteRetry(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	select {
+	case <-ctx.Done():
+		if !timer.Stop() {
+			<-timer.C
+		}
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+// isSQLiteBusy reports whether err is SQLITE_BUSY, including extended codes
+// such as SQLITE_BUSY_TIMEOUT. The primary code is the low 8 bits.
 func isSQLiteBusy(err error) bool {
-	if err == nil {
+	var sqliteErr *sqlite.Error
+	if !errors.As(err, &sqliteErr) {
 		return false
 	}
-	msg := err.Error()
-	return strings.Contains(msg, "SQLITE_BUSY") || strings.Contains(msg, "database is locked")
+	return sqliteErr.Code()&0xff == sqlite3.SQLITE_BUSY
 }
 
 func mapSQLiteErr(err error) error {
