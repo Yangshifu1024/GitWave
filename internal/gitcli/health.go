@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +29,9 @@ const (
 	// healthScanMaxLine bounds one rev-list or cat-file line so a missing
 	// newline cannot grow without limit.
 	healthScanMaxLine = 1024 * 1024
+
+	// healthStderrCap is the retained stderr from the object scan.
+	healthStderrCap = 64 << 10
 )
 
 // LargeFile describes a large blob discovered in repository history.
@@ -144,14 +148,25 @@ func (c *GitClient) streamTopBlobs(ctx context.Context, repoPath string) ([]Larg
 	scanCtx, cancel := context.WithTimeout(ctx, healthScanTimeout)
 	defer cancel()
 
+	// cat-file stdin is an *os.File so Cmd.Wait does not copy it. A pipe reader
+	// would keep Wait blocked after cat-file exits until that reader is closed.
+	stdinR, stdinW, pipeErr := os.Pipe()
+	if pipeErr != nil {
+		return nil, ClassifyGitError("cat-file", oscommands.Result{}, pipeErr)
+	}
+	defer func() {
+		_ = stdinR.Close()
+		_ = stdinW.Close()
+	}()
+
 	revR, revW := io.Pipe()
-	catR, catW := io.Pipe()
+	oidR, oidW := io.Pipe()
 	catOutR, catOutW := io.Pipe()
 	defer func() {
 		_ = revR.Close()
 		_ = revW.Close()
-		_ = catR.Close()
-		_ = catW.Close()
+		_ = oidR.Close()
+		_ = oidW.Close()
 		_ = catOutR.Close()
 		_ = catOutW.Close()
 	}()
@@ -162,45 +177,123 @@ func (c *GitClient) streamTopBlobs(ctx context.Context, repoPath string) ([]Larg
 		err := scanCtx.Err()
 		_ = revR.CloseWithError(err)
 		_ = revW.CloseWithError(err)
-		_ = catR.CloseWithError(err)
-		_ = catW.CloseWithError(err)
+		_ = oidR.CloseWithError(err)
+		_ = oidW.CloseWithError(err)
 		_ = catOutR.CloseWithError(err)
 		_ = catOutW.CloseWithError(err)
+	}()
+
+	copyDone := make(chan error, 1)
+	go func() {
+		_, copyErr := io.Copy(stdinW, oidR)
+		_ = stdinW.Close()
+		copyDone <- copyErr
 	}()
 
 	revDone := make(chan gitCmdResult, 1)
 	go func() {
 		res := c.runHealthCmd(scanCtx, repoPath, revW, nil, "rev-list", "--objects", "--all")
 		_ = revW.Close()
+		if res.err != nil || res.code != 0 {
+			cancel()
+		}
 		revDone <- res
 	}()
 
 	catDone := make(chan gitCmdResult, 1)
 	go func() {
-		res := c.runHealthCmd(scanCtx, repoPath, catOutW, catR, "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)")
+		res := c.runHealthCmd(scanCtx, repoPath, catOutW, stdinR, "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)")
 		_ = catOutW.Close()
+		// Drop the read end so a copy blocked on the write end gets EPIPE,
+		// and fail the oid pipe so correlate's Write unblocks.
+		_ = stdinR.Close()
+		_ = oidR.CloseWithError(healthUnblockError(res))
+		res = res.withCopyErr(<-copyDone)
+		if res.err != nil || res.code != 0 {
+			cancel()
+		}
 		catDone <- res
 	}()
 
-	files, scanErr := correlateTopBlobs(scanCtx, revR, catW, catOutR)
+	files, scanErr := correlateTopBlobs(scanCtx, revR, oidW, catOutR)
 	if scanErr != nil {
-		// Unblock whichever command is still waiting on the other.
 		cancel()
 	}
-	_ = catW.Close()
+	_ = oidW.Close()
 
 	revRes := <-revDone
 	catRes := <-catDone
 	return finishHealthScan(ctx, scanCtx, files, scanErr, revRes, catRes)
 }
 
+func healthUnblockError(res gitCmdResult) error {
+	if res.err != nil {
+		return res.err
+	}
+	if res.code != 0 {
+		msg := strings.TrimSpace(string(res.stderr))
+		if msg == "" {
+			return fmt.Errorf("cat-file exited %d", res.code)
+		}
+		return fmt.Errorf("cat-file exited %d: %s", res.code, msg)
+	}
+	return nil
+}
+
+func (res gitCmdResult) withCopyErr(copyErr error) gitCmdResult {
+	if copyErr == nil || errors.Is(copyErr, io.EOF) {
+		return res
+	}
+	// A close or copy failure must not hide a git exit or a context error.
+	if res.err != nil || res.code != 0 {
+		return res
+	}
+	res.err = copyErr
+	return res
+}
+
 func (c *GitClient) runHealthCmd(ctx context.Context, repoPath string, stdout io.Writer, stdin io.Reader, args ...string) gitCmdResult {
 	spec := c.builder.Build(repoPath, true, false, args...)
 	spec.Stdin = stdin
 	spec.Timeout = healthScanTimeout
-	var stderr bytes.Buffer
-	code, err := c.runner.RunStream(ctx, spec, stdout, &stderr)
-	return gitCmdResult{code: code, err: err, stderr: append([]byte(nil), stderr.Bytes()...)}
+	spec.FailIncompleteStdoutDrain = true
+	stderr := &cappedBuffer{max: healthStderrCap}
+	code, err := c.runner.RunStream(ctx, spec, stdout, stderr)
+	return gitCmdResult{code: code, err: err, stderr: stderr.bytes()}
+}
+
+const healthStderrTruncated = "\n...[stderr truncated]"
+
+// cappedBuffer keeps the head of a stream and discards the rest so the
+// producer can finish. The truncation marker is included in the cap.
+type cappedBuffer struct {
+	buf       bytes.Buffer
+	max       int
+	truncated bool
+}
+
+func (b *cappedBuffer) Write(p []byte) (int, error) {
+	if b.truncated {
+		return len(p), nil
+	}
+	room := b.max - len(healthStderrTruncated) - b.buf.Len()
+	if room < 0 {
+		room = 0
+	}
+	if len(p) <= room {
+		_, _ = b.buf.Write(p)
+		return len(p), nil
+	}
+	if room > 0 {
+		_, _ = b.buf.Write(p[:room])
+	}
+	_, _ = b.buf.WriteString(healthStderrTruncated)
+	b.truncated = true
+	return len(p), nil
+}
+
+func (b *cappedBuffer) bytes() []byte {
+	return append([]byte(nil), b.buf.Bytes()...)
 }
 
 // correlateTopBlobs reads rev-list one line at a time and asks cat-file for that

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -114,7 +115,7 @@ func TestCollectHealthObjectScanFailure(t *testing.T) {
 	t.Run("rev-list", func(t *testing.T) {
 		runner := newHealthScanRunner(nil)
 		runner.fail["rev-list"] = "fatal: rev-list failed\n"
-		assertHealthScanFailed(t, runner, errcodes.GitError)
+		assertHealthScanFailed(t, runner, errcodes.GitError, "rev-list failed")
 	})
 	t.Run("cat-file", func(t *testing.T) {
 		runner := newHealthScanRunner([]healthObject{{
@@ -124,7 +125,31 @@ func TestCollectHealthObjectScanFailure(t *testing.T) {
 			size: 10,
 		}})
 		runner.fail["cat-file"] = "fatal: cat-file failed\n"
-		assertHealthScanFailed(t, runner, errcodes.GitError)
+		assertHealthScanFailed(t, runner, errcodes.GitError, "cat-file failed")
+	})
+	t.Run("stderr cap", func(t *testing.T) {
+		const keep = "fatal: rev-list failed\n"
+		const tail = "END-OF-STDERR-MARKER"
+		runner := newHealthScanRunner(nil)
+		runner.fail["rev-list"] = keep + strings.Repeat("x", 200*1024) + tail
+		client := newHealthClient(t, runner)
+		_, err := client.CollectHealth(context.Background(), t.TempDir(), 30)
+		if err == nil {
+			t.Fatal("expected error")
+		}
+		msg := err.Error()
+		if !strings.Contains(msg, "rev-list failed") {
+			t.Fatalf("error dropped the git message: %s", msg[:min(len(msg), 200)])
+		}
+		if !strings.Contains(msg, "stderr truncated") {
+			t.Fatal("error missing truncation marker")
+		}
+		if strings.Contains(msg, tail) {
+			t.Fatal("error retained stderr past the cap")
+		}
+		if len(msg) > 64*1024+len("unknown error: ") {
+			t.Fatalf("error length %d exceeds the stderr cap", len(msg))
+		}
 	})
 	t.Run("cancelled", func(t *testing.T) {
 		runner := newHealthScanRunner(nil)
@@ -205,6 +230,9 @@ func TestCollectHealthStreamsObjectChecks(t *testing.T) {
 	if runner.timeouts["rev-list"] != 5*time.Minute || runner.timeouts["cat-file"] != 5*time.Minute {
 		t.Fatalf("timeouts = %+v, want 5m on rev-list and cat-file", runner.timeouts)
 	}
+	if !runner.revListOverlapped {
+		t.Fatal("rev-list finished before cat-file read any oid")
+	}
 }
 
 type healthBlob struct {
@@ -212,7 +240,7 @@ type healthBlob struct {
 	size int
 }
 
-func assertHealthScanFailed(t *testing.T, runner *healthScanRunner, code string) {
+func assertHealthScanFailed(t *testing.T, runner *healthScanRunner, code, message string) {
 	t.Helper()
 	client := newHealthClient(t, runner)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -222,6 +250,9 @@ func assertHealthScanFailed(t *testing.T, runner *healthScanRunner, code string)
 		t.Fatalf("expected object-scan error, report=%+v", report)
 	}
 	assertErrCode(t, err, code)
+	if message != "" && !strings.Contains(err.Error(), message) {
+		t.Fatalf("error %q does not include %q", err.Error(), message)
+	}
 	if len(report.LargeFiles) != 0 {
 		t.Fatalf("LargeFiles = %+v, want empty with the error", report.LargeFiles)
 	}
@@ -254,14 +285,15 @@ type healthObject struct {
 
 // healthScanRunner scripts count-objects and answers cat-file one oid at a time.
 type healthScanRunner struct {
-	mu             sync.Mutex
-	objects        []healthObject
-	byOID          map[string]healthObject
-	fail           map[string]string
-	timeouts       map[string]time.Duration
-	maxNewlines    int
-	catReads       int
-	revListStarted chan struct{}
+	mu                sync.Mutex
+	objects           []healthObject
+	byOID             map[string]healthObject
+	fail              map[string]string
+	timeouts          map[string]time.Duration
+	maxNewlines       int
+	catReads          int
+	revListStarted    chan struct{}
+	revListOverlapped bool
 }
 
 func newHealthScanRunner(objects []healthObject) *healthScanRunner {
@@ -288,9 +320,6 @@ func (r *healthScanRunner) Run(ctx context.Context, spec oscommands.CmdSpec) (os
 }
 
 func (r *healthScanRunner) RunStream(ctx context.Context, spec oscommands.CmdSpec, stdout, stderr io.Writer) (int, error) {
-	if ctx != nil && ctx.Err() != nil {
-		return -1, ctx.Err()
-	}
 	sub := gitArgCommand(spec.Args)
 	r.mu.Lock()
 	if sub == "rev-list" || sub == "cat-file" {
@@ -298,6 +327,9 @@ func (r *healthScanRunner) RunStream(ctx context.Context, spec oscommands.CmdSpe
 	}
 	failMsg := r.fail[sub]
 	r.mu.Unlock()
+	if ctx != nil && ctx.Err() != nil {
+		return -1, ctx.Err()
+	}
 
 	switch sub {
 	case "count-objects":
@@ -322,11 +354,6 @@ func (r *healthScanRunner) RunStream(ctx context.Context, spec oscommands.CmdSpe
 		return r.writeRevList(ctx, stdout)
 	case "cat-file":
 		if failMsg != "" {
-			// A real process exit closes stdin. io.Pipe has no buffer, so leave
-			// the reader open and the caller's write blocks forever.
-			if closer, ok := spec.Stdin.(io.Closer); ok {
-				_ = closer.Close()
-			}
 			if _, err := io.WriteString(stderr, failMsg); err != nil {
 				return -1, err
 			}
@@ -351,6 +378,9 @@ func (r *healthScanRunner) writeRevList(ctx context.Context, stdout io.Writer) (
 			return -1, err
 		}
 	}
+	r.mu.Lock()
+	r.revListOverlapped = r.catReads > 0
+	r.mu.Unlock()
 	return 0, nil
 }
 
@@ -418,4 +448,169 @@ func gitArgCommand(args []string) string {
 		return args[i]
 	}
 	return ""
+}
+
+func TestCollectHealthCatFileExitDoesNotStall(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell git shim")
+	}
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var lines bytes.Buffer
+	for i := 0; i < 40; i++ {
+		fmt.Fprintf(&lines, "%040x path-%02d\n", i+1, i)
+	}
+	listPath := filepath.Join(dir, "rev-list.txt")
+	if err := os.WriteFile(listPath, lines.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin := writeGitShim(t, gitShimScript(listPath, "", true))
+	client := newRealGitClient(t, bin)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	start := time.Now()
+	report, err := client.CollectHealth(ctx, dir, 30)
+	elapsed := time.Since(start)
+	t.Logf("early cat-file exit took %s err=%v", elapsed, err)
+	if elapsed >= 2*time.Second {
+		t.Fatalf("early cat-file exit took %v, want under 2s (err=%v)", elapsed, err)
+	}
+	if err == nil {
+		t.Fatalf("expected cat-file failure, report=%+v", report)
+	}
+	if !strings.Contains(err.Error(), "cat-file failed") {
+		t.Fatalf("error %q missing git message", err.Error())
+	}
+}
+
+func TestCollectHealthRevListBackpressure(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell git shim")
+	}
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const target = 70 * 1024
+	var payload, sizes bytes.Buffer
+	var lastPath string
+	var lastSize int64
+	for i := 1; payload.Len() < target; i++ {
+		oid := fmt.Sprintf("%040x", i)
+		lastPath = fmt.Sprintf("b%06d.dat", i)
+		lastSize = int64(i)
+		fmt.Fprintf(&payload, "%s %s\n", oid, lastPath)
+		fmt.Fprintf(&sizes, "%s %d\n", oid, i)
+	}
+	listPath := filepath.Join(dir, "rev-list.txt")
+	sizePath := filepath.Join(dir, "sizes.txt")
+	if err := os.WriteFile(listPath, payload.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sizePath, sizes.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin := writeGitShim(t, gitShimScript(listPath, sizePath, false))
+	client := newRealGitClient(t, bin)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	start := time.Now()
+	report, err := client.CollectHealth(ctx, dir, 30)
+	elapsed := time.Since(start)
+	t.Logf("backpressure test took %s err=%v files=%d", elapsed, err, len(report.LargeFiles))
+	if elapsed > 15*time.Second || errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("backpressure test hung after %v: %v", elapsed, err)
+	}
+	if elapsed < oscommands.DrainJoinGrace {
+		t.Fatalf("backpressure test finished in %v, want at least %v", elapsed, oscommands.DrainJoinGrace)
+	}
+	if err == nil {
+		if len(report.LargeFiles) == 0 || report.LargeFiles[0].Path != lastPath || report.LargeFiles[0].Size != lastSize {
+			got := gitcli.LargeFile{}
+			if len(report.LargeFiles) > 0 {
+				got = report.LargeFiles[0]
+			}
+			t.Fatalf("success with truncated ranking: first=%+v len=%d want %s size %d", got, len(report.LargeFiles), lastPath, lastSize)
+		}
+		if len(report.LargeFiles) != 10 {
+			t.Fatalf("LargeFiles len=%d, want 10", len(report.LargeFiles))
+		}
+	}
+}
+
+func newRealGitClient(t *testing.T, bin string) *gitcli.GitClient {
+	t.Helper()
+	client, err := gitcli.NewClient(gitcli.ClientOptions{GitBinary: bin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	return client
+}
+
+func writeGitShim(t *testing.T, script string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "git")
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func gitShimScript(listPath, sizePath string, catFileExits bool) string {
+	var catFile string
+	if catFileExits {
+		catFile = "    printf 'fatal: cat-file failed\\n' >&2\n    exit 1\n"
+	} else {
+		catFile = fmt.Sprintf(`    while IFS= read -r oid; do
+      size=$(awk -v id="$oid" '$1 == id { print $2; exit }' %s)
+      if [ -z "$size" ]; then size=0; fi
+      sleep 30
+      printf '%%s blob %%s\n' "$oid" "$size"
+    done
+    exit 0
+`, shellQuote(sizePath))
+	}
+	return fmt.Sprintf(`#!/bin/sh
+cmd=
+skip=0
+for arg in "$@"; do
+  if [ "$skip" -eq 1 ]; then
+    skip=0
+    continue
+  fi
+  case "$arg" in
+    -c) skip=1 ;;
+    -*) ;;
+    *) cmd=$arg; break ;;
+  esac
+done
+case "$cmd" in
+  count-objects)
+    printf 'count: 1\nsize: 1\npacks: 1\nsize-pack: 1\n'
+    exit 0
+    ;;
+  for-each-ref)
+    exit 0
+    ;;
+  rev-list)
+    cat %s
+    exit 0
+    ;;
+  cat-file)
+%s    ;;
+  *)
+    printf 'unexpected git command %%s\n' "$cmd" >&2
+    exit 1
+    ;;
+esac
+`, shellQuote(listPath), catFile)
+}
+
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
