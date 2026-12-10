@@ -6,20 +6,61 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/Yangshifu1024/GitWave/internal/domain"
 	"github.com/Yangshifu1024/GitWave/internal/domain/errcodes"
 )
 
-// HistoryPageOptions configures cursor-based history pagination and filtering.
+// HistoryPageOptions configures one page of commit history.
+// Cursor is empty for the first page. Later pages pass the previous page's
+// NextCursor unchanged. That cursor anchors the walk on a commit boundary and
+// carries the graph lane state. It is not a skip offset.
 type HistoryPageOptions struct {
 	Limit  int
 	Cursor string
 	Query  string
 	Author string
 	Path   string
+}
+
+// historySHAPattern rejects revision arguments that are not commit ids.
+var historySHAPattern = regexp.MustCompile(`^[0-9a-fA-F]{4,64}$`)
+
+type historySnap struct {
+	fp    string
+	total uint32
+	tips  []string
+}
+
+func (s historySnap) clone() historySnap {
+	s.tips = append([]string(nil), s.tips...)
+	return s
+}
+
+type historySnapEntry struct {
+	stamp string
+	snap  historySnap
+}
+
+// historySnaps caches the ref fingerprint and total commit count until refs change.
+// Pages of an unchanged repository reuse the entry instead of running show-ref,
+// rev-parse HEAD, and rev-list --count again.
+var (
+	historySnapMu sync.Mutex
+	historySnaps  = map[string]historySnapEntry{}
+)
+
+type historyCursor struct {
+	starts  []string
+	lanes   []string
+	scanned uint32
 }
 
 const logFormat = "%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%s%x1f%D%x1e"
@@ -50,6 +91,9 @@ func (c *GitClient) CommitLog(ctx context.Context, repoPath string, max int, fil
 }
 
 // CommitLogPage returns a cursor-paginated history page bound to the repository's current ref snapshot.
+// The first page walks --all. Later pages start at the commit boundary stored in opts.Cursor,
+// so git does not replay earlier commits with --skip. Lane state from that cursor is the
+// starting point for this page's graph.
 func (c *GitClient) CommitLogPage(ctx context.Context, repoPath string, opts HistoryPageOptions) (domain.CommitPage, error) {
 	limit := opts.Limit
 	if limit <= 0 {
@@ -61,30 +105,31 @@ func (c *GitClient) CommitLogPage(ctx context.Context, repoPath string, opts His
 		}
 	}
 
-	fp, totalApprox, err := c.historySnapshotFingerprint(ctx, repoPath)
+	snap, err := c.historySnapshot(ctx, repoPath)
 	if err != nil {
 		return domain.CommitPage{}, err
 	}
 
-	offset := 0
+	var starts []string
+	var lanes []string
+	var scanned uint32
 	if opts.Cursor != "" {
-		cursorFP, offStr, ok := strings.Cut(opts.Cursor, ":")
-		parsedOff, convErr := strconv.Atoi(offStr)
-		if !ok || convErr != nil || parsedOff < 0 || cursorFP != fp {
-			return domain.CommitPage{}, domain.NewProtocolError(
-				errcodes.GitHistoryCursorExpired,
-				"History changed or its cached page expired. Reload history to continue.",
-			)
+		parsed, ok := parseHistoryCursor(opts.Cursor, snap.fp)
+		if !ok {
+			return domain.CommitPage{}, historyCursorExpired()
 		}
-		offset = parsedOff
+		starts = parsed.starts
+		lanes = parsed.lanes
+		scanned = parsed.scanned
 	}
 
-	args := []string{
-		"log", "--topo-order", "--all",
-		"--skip=" + strconv.Itoa(offset),
-		"-n", strconv.Itoa(limit + 1),
-		"--format=" + logFormat,
+	args := []string{"log", "--topo-order"}
+	if len(starts) == 0 {
+		args = append(args, "--all")
+	} else {
+		args = append(args, starts...)
 	}
+	args = append(args, "-n", strconv.Itoa(limit+1), "--format="+logFormat)
 	if opts.Query != "" {
 		args = append(args, "--grep="+opts.Query, "--regexp-ignore-case")
 	}
@@ -107,32 +152,81 @@ func (c *GitClient) CommitLogPage(ctx context.Context, repoPath string, opts His
 		return domain.CommitPage{}, ClassifyGitError("log", res, err)
 	}
 
-	commits := parseCommitLogRecords(res.Stdout)
-	hasMore := len(commits) > limit
+	records := parseCommitLogRecords(res.Stdout)
+	hasMore := len(records) > limit
+	displayed := records
+	var lookahead string
 	if hasMore {
-		commits = commits[:limit]
+		lookahead = records[limit].SHA
+		displayed = records[:limit]
 	}
-	assignLanes(commits)
+	nextLanes := continueLanes(displayed, lanes)
+
+	boundary := snap.tips
+	if opts.Cursor != "" {
+		boundary = starts
+	}
+	nextStarts := nextHistoryStarts(displayed, boundary, lookahead)
+	if len(nextStarts) == 0 {
+		hasMore = false
+	}
 
 	var nextCursor *string
+	scannedNow := scanned + uint32(len(displayed))
 	if hasMore {
-		c := fmt.Sprintf("%s:%d", fp, offset+len(commits))
-		nextCursor = &c
+		encoded := encodeHistoryCursor(snap.fp, scannedNow, nextStarts, nextLanes)
+		nextCursor = &encoded
 	}
 
 	return domain.CommitPage{
-		Commits:      commits,
+		Commits:      displayed,
 		NextCursor:   nextCursor,
 		HasMore:      hasMore,
-		Scanned:      uint32(offset + len(commits)),
-		SnapshotSize: totalApprox,
+		Scanned:      scannedNow,
+		SnapshotSize: snap.total,
 	}, nil
 }
 
-func (c *GitClient) historySnapshotFingerprint(ctx context.Context, repoPath string) (string, uint32, error) {
-	refsRes, err := c.RunRead(ctx, repoPath, "show-ref")
+func historyCursorExpired() error {
+	return domain.NewProtocolError(
+		errcodes.GitHistoryCursorExpired,
+		"History changed or its cached page expired. Reload history to continue.",
+	)
+}
+
+func (c *GitClient) historySnapshot(ctx context.Context, repoPath string) (historySnap, error) {
+	key := filepath.Clean(repoPath)
+	if eval, evalErr := filepath.EvalSymlinks(key); evalErr == nil {
+		key = eval
+	}
+	stamp, stampErr := historyRefStamp(repoPath)
+	if stampErr == nil {
+		historySnapMu.Lock()
+		ent, ok := historySnaps[key]
+		historySnapMu.Unlock()
+		if ok && ent.stamp == stamp {
+			return ent.snap.clone(), nil
+		}
+	}
+
+	snap, err := c.computeHistorySnapshot(ctx, repoPath)
 	if err != nil {
-		return "", 0, ClassifyGitError("show-ref", refsRes, err)
+		return historySnap{}, err
+	}
+	if stampErr == nil {
+		if stamp2, err2 := historyRefStamp(repoPath); err2 == nil && stamp2 == stamp {
+			historySnapMu.Lock()
+			historySnaps[key] = historySnapEntry{stamp: stamp, snap: snap.clone()}
+			historySnapMu.Unlock()
+		}
+	}
+	return snap, nil
+}
+
+func (c *GitClient) computeHistorySnapshot(ctx context.Context, repoPath string) (historySnap, error) {
+	refsRes, err := c.RunRead(ctx, repoPath, "show-ref", "--dereference")
+	if err != nil {
+		return historySnap{}, ClassifyGitError("show-ref", refsRes, err)
 	}
 	headRes, _ := c.RunRead(ctx, repoPath, "rev-parse", "--verify", "HEAD")
 
@@ -151,7 +245,252 @@ func (c *GitClient) historySnapshotFingerprint(ctx context.Context, repoPath str
 			}
 		}
 	}
-	return fp, total, nil
+
+	tips := parseRefTips(refsRes.Stdout)
+	if headRes.ExitCode == 0 {
+		if headSHA := strings.TrimSpace(string(headRes.Stdout)); historySHAPattern.MatchString(headSHA) {
+			tips = appendUniqueSHA(tips, headSHA)
+		}
+	}
+	return historySnap{fp: fp, total: total, tips: tips}, nil
+}
+
+func parseRefTips(out []byte) []string {
+	type refLine struct {
+		sha  string
+		name string
+	}
+	var lines []refLine
+	peeled := make(map[string]string)
+	for _, line := range bytes.Split(out, []byte{'\n'}) {
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 {
+			continue
+		}
+		sha, name, ok := bytes.Cut(line, []byte{' '})
+		if !ok || !historySHAPattern.Match(sha) {
+			continue
+		}
+		refName := string(name)
+		if strings.HasSuffix(refName, "^{}") {
+			peeled[strings.TrimSuffix(refName, "^{}")] = string(sha)
+			continue
+		}
+		lines = append(lines, refLine{sha: string(sha), name: refName})
+	}
+	var tips []string
+	for _, line := range lines {
+		sha := line.sha
+		if commit, ok := peeled[line.name]; ok {
+			sha = commit
+		}
+		tips = appendUniqueSHA(tips, sha)
+	}
+	return tips
+}
+
+func appendUniqueSHA(tips []string, sha string) []string {
+	for _, existing := range tips {
+		if existing == sha {
+			return tips
+		}
+	}
+	return append(tips, sha)
+}
+
+// historyRefStamp fingerprints ref metadata. A matching stamp means the cached
+// commit count and ref fingerprint are still valid, so the page does not rescan.
+func historyRefStamp(repoPath string) (string, error) {
+	gitDir, commonDir, err := locateHistoryGitDirs(repoPath)
+	if err != nil {
+		return "", err
+	}
+	files := []string{
+		filepath.Join(gitDir, "HEAD"),
+		filepath.Join(commonDir, "packed-refs"),
+	}
+	if commonDir != gitDir {
+		files = append(files, filepath.Join(commonDir, "HEAD"))
+	}
+	refsDir := filepath.Join(commonDir, "refs")
+	walkErr := filepath.WalkDir(refsDir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.Type().IsRegular() {
+			files = append(files, path)
+		}
+		return nil
+	})
+	if walkErr != nil && !os.IsNotExist(walkErr) {
+		return "", walkErr
+	}
+
+	sort.Strings(files)
+	h := sha256.New()
+	for _, path := range files {
+		info, statErr := os.Stat(path)
+		if statErr != nil {
+			if os.IsNotExist(statErr) {
+				continue
+			}
+			return "", statErr
+		}
+		_, _ = fmt.Fprintf(h, "%s\x00%d\x00%d\n", path, info.ModTime().UnixNano(), info.Size())
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func locateHistoryGitDirs(repoPath string) (gitDir, commonDir string, err error) {
+	dot := filepath.Join(repoPath, ".git")
+	fi, statErr := os.Lstat(dot)
+	switch {
+	case statErr != nil:
+		if _, headErr := os.Stat(filepath.Join(repoPath, "HEAD")); headErr != nil {
+			return "", "", statErr
+		}
+		gitDir = repoPath
+	case fi.IsDir():
+		gitDir = dot
+	case fi.Mode()&os.ModeSymlink != 0:
+		if resolved, err := os.Stat(dot); err == nil && resolved.IsDir() {
+			gitDir = dot
+			break
+		}
+		fallthrough
+	default:
+		data, readErr := os.ReadFile(dot)
+		if readErr != nil {
+			return "", "", readErr
+		}
+		line := strings.TrimSpace(string(data))
+		const prefix = "gitdir:"
+		if !strings.HasPrefix(line, prefix) {
+			return "", "", fmt.Errorf("unrecognized gitdir pointer")
+		}
+		gitDir = strings.TrimSpace(strings.TrimPrefix(line, prefix))
+		if !filepath.IsAbs(gitDir) {
+			gitDir = filepath.Join(repoPath, gitDir)
+		}
+	}
+
+	commonDir = gitDir
+	if data, readErr := os.ReadFile(filepath.Join(gitDir, "commondir")); readErr == nil {
+		rel := strings.TrimSpace(string(data))
+		if rel != "" {
+			if filepath.IsAbs(rel) {
+				commonDir = rel
+			} else {
+				commonDir = filepath.Join(gitDir, rel)
+			}
+		}
+	}
+	return filepath.Clean(gitDir), filepath.Clean(commonDir), nil
+}
+
+func encodeHistoryCursor(fp string, scanned uint32, starts, lanes []string) string {
+	var b strings.Builder
+	b.WriteString("v1|")
+	b.WriteString(fp)
+	b.WriteByte('|')
+	b.WriteString(strconv.FormatUint(uint64(scanned), 10))
+	b.WriteByte('|')
+	b.WriteString(strconv.Itoa(len(starts)))
+	for _, sha := range starts {
+		b.WriteByte('|')
+		b.WriteString(sha)
+	}
+	b.WriteByte('|')
+	b.WriteString(strconv.Itoa(len(lanes)))
+	for _, lane := range lanes {
+		b.WriteByte('|')
+		if lane == "" {
+			b.WriteByte('.')
+		} else {
+			b.WriteString(lane)
+		}
+	}
+	return b.String()
+}
+
+func parseHistoryCursor(cursor, fp string) (historyCursor, bool) {
+	parts := strings.Split(cursor, "|")
+	if len(parts) < 5 || parts[0] != "v1" || parts[1] != fp {
+		return historyCursor{}, false
+	}
+	scanned, err := strconv.ParseUint(parts[2], 10, 32)
+	if err != nil {
+		return historyCursor{}, false
+	}
+	startCount, err := strconv.Atoi(parts[3])
+	if err != nil || startCount < 1 {
+		return historyCursor{}, false
+	}
+	pos := 4
+	if pos+startCount >= len(parts) {
+		return historyCursor{}, false
+	}
+	starts := append([]string(nil), parts[pos:pos+startCount]...)
+	for _, sha := range starts {
+		if !historySHAPattern.MatchString(sha) {
+			return historyCursor{}, false
+		}
+	}
+	pos += startCount
+	laneCount, err := strconv.Atoi(parts[pos])
+	if err != nil || laneCount < 0 {
+		return historyCursor{}, false
+	}
+	pos++
+	if pos+laneCount != len(parts) {
+		return historyCursor{}, false
+	}
+	lanes := make([]string, laneCount)
+	for i, lane := range parts[pos:] {
+		if lane == "." {
+			continue
+		}
+		if !historySHAPattern.MatchString(lane) {
+			return historyCursor{}, false
+		}
+		lanes[i] = lane
+	}
+	return historyCursor{starts: starts, lanes: lanes, scanned: uint32(scanned)}, true
+}
+
+// nextHistoryStarts is the commit boundary for the following page: parents of the
+// commits just shown, plus any ref tips not shown yet, plus the lookahead commit.
+func nextHistoryStarts(displayed []domain.CommitSummary, previous []string, lookahead string) []string {
+	shown := make(map[string]struct{}, len(displayed))
+	for _, commit := range displayed {
+		shown[commit.SHA] = struct{}{}
+	}
+	seen := make(map[string]struct{})
+	var starts []string
+	add := func(sha string) {
+		if !historySHAPattern.MatchString(sha) {
+			return
+		}
+		if _, ok := shown[sha]; ok {
+			return
+		}
+		if _, ok := seen[sha]; ok {
+			return
+		}
+		seen[sha] = struct{}{}
+		starts = append(starts, sha)
+	}
+	for i := len(displayed) - 1; i >= 0; i-- {
+		parents := displayed[i].Parents
+		for j := len(parents) - 1; j >= 0; j-- {
+			add(parents[j])
+		}
+	}
+	for _, sha := range previous {
+		add(sha)
+	}
+	add(lookahead)
+	return starts
 }
 
 func parseCommitLogRecords(raw []byte) []domain.CommitSummary {
@@ -222,7 +561,14 @@ func parseDecorations(dec string) []domain.CommitRef {
 }
 
 func assignLanes(commits []domain.CommitSummary) {
-	var active []string
+	continueLanes(commits, nil)
+}
+
+// continueLanes assigns graph lanes, starting from the previous page's active lanes.
+// The returned slice is the lane state the next page must resume from.
+func continueLanes(commits []domain.CommitSummary, previous []string) []string {
+	active := make([]string, len(previous))
+	copy(active, previous)
 	findOrAlloc := func(sha string, preferred int) int {
 		for idx, expected := range active {
 			if expected == sha {
@@ -271,6 +617,7 @@ func assignLanes(commits []domain.CommitSummary) {
 			findOrAlloc(pSHA, -1)
 		}
 	}
+	return active
 }
 
 // CommitDetails returns full commit metadata and changed files for sha.

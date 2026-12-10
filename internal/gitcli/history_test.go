@@ -1,0 +1,315 @@
+package gitcli_test
+
+import (
+	"context"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/Yangshifu1024/GitWave/internal/domain"
+	"github.com/Yangshifu1024/GitWave/internal/domain/errcodes"
+	"github.com/Yangshifu1024/GitWave/internal/gitcli"
+	"github.com/Yangshifu1024/GitWave/internal/oscommands"
+)
+
+type recordingRunner struct {
+	inner oscommands.CmdRunner
+	mu    sync.Mutex
+	calls [][]string
+}
+
+func (r *recordingRunner) Run(ctx context.Context, spec oscommands.CmdSpec) (oscommands.Result, error) {
+	r.mu.Lock()
+	r.calls = append(r.calls, append([]string(nil), spec.Args...))
+	r.mu.Unlock()
+	return r.inner.Run(ctx, spec)
+}
+
+func (r *recordingRunner) RunStream(ctx context.Context, spec oscommands.CmdSpec, stdout, stderr io.Writer) (int, error) {
+	return r.inner.RunStream(ctx, spec, stdout, stderr)
+}
+
+func (r *recordingRunner) snapshot() [][]string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([][]string, len(r.calls))
+	for i, args := range r.calls {
+		out[i] = append([]string(nil), args...)
+	}
+	return out
+}
+
+func hasArg(args []string, want string) bool {
+	for _, arg := range args {
+		if arg == want {
+			return true
+		}
+	}
+	return false
+}
+
+func countCalls(calls [][]string, pred func([]string) bool) int {
+	n := 0
+	for _, args := range calls {
+		if pred(args) {
+			n++
+		}
+	}
+	return n
+}
+
+func isShowRef(args []string) bool {
+	return hasArg(args, "show-ref")
+}
+
+func isHeadRevParse(args []string) bool {
+	return hasArg(args, "rev-parse") && hasArg(args, "--verify") && hasArg(args, "HEAD")
+}
+
+func isRevListCount(args []string) bool {
+	return hasArg(args, "rev-list") && hasArg(args, "--count")
+}
+
+func isHistoryLog(args []string) bool {
+	return hasArg(args, "log") && hasArg(args, "--topo-order")
+}
+
+func hasSkip(args []string) bool {
+	for _, arg := range args {
+		if arg == "--skip" || strings.HasPrefix(arg, "--skip=") {
+			return true
+		}
+	}
+	return false
+}
+
+func newRecordingClient(t *testing.T) (*gitcli.GitClient, *recordingRunner) {
+	t.Helper()
+	rec := &recordingRunner{inner: oscommands.NewExecRunner()}
+	client, err := gitcli.NewClient(gitcli.ClientOptions{Runner: rec})
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	return client, rec
+}
+
+func gitEnv(date string) []string {
+	env := make([]string, 0, len(os.Environ())+2)
+	for _, entry := range os.Environ() {
+		if strings.HasPrefix(entry, "GIT_AUTHOR_DATE=") || strings.HasPrefix(entry, "GIT_COMMITTER_DATE=") {
+			continue
+		}
+		env = append(env, entry)
+	}
+	if date != "" {
+		env = append(env, "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
+	}
+	return env
+}
+
+func gitAt(t *testing.T, dir, date string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = gitEnv(date)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v failed in %s: %v\n%s", args, dir, err, out)
+	}
+}
+
+func initDatedRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	gitAt(t, dir, "", "init", "-b", "main")
+	gitAt(t, dir, "", "config", "user.name", "Test User")
+	gitAt(t, dir, "", "config", "user.email", "test@example.com")
+	gitAt(t, dir, "", "config", "core.autocrlf", "false")
+	return dir
+}
+
+func writeCommitAt(t *testing.T, dir, file, contents, msg, date string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, file), []byte(contents), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitAt(t, dir, "", "add", file)
+	gitAt(t, dir, date, "commit", "-m", msg)
+}
+
+func TestCommitLogPageSecondPageDoesNotReplay(t *testing.T) {
+	dir := initDatedRepo(t)
+	for i, msg := range []string{"one", "two", "three", "four"} {
+		writeCommitAt(t, dir, "f.txt", msg+"\n", msg, "")
+		if i == 3 {
+			gitAt(t, dir, "", "tag", "-a", "v1", "-m", "newest", "HEAD")
+		}
+	}
+
+	client, rec := newRecordingClient(t)
+	ctx := context.Background()
+	page1, err := client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 2})
+	if err != nil {
+		t.Fatalf("page1: %v", err)
+	}
+	if len(page1.Commits) != 2 || !page1.HasMore || page1.NextCursor == nil {
+		t.Fatalf("page1: %+v", page1)
+	}
+	afterFirst := rec.snapshot()
+	showRef := countCalls(afterFirst, isShowRef)
+	headParse := countCalls(afterFirst, isHeadRevParse)
+	revCount := countCalls(afterFirst, isRevListCount)
+	if showRef != 1 || headParse != 1 || revCount != 1 {
+		t.Fatalf("first page rebuilt snapshot show-ref=%d rev-parse=%d rev-list=%d", showRef, headParse, revCount)
+	}
+
+	page2, err := client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 2, Cursor: *page1.NextCursor})
+	if err != nil {
+		t.Fatalf("page2: %v", err)
+	}
+	if len(page2.Commits) != 2 || page2.HasMore || page2.NextCursor != nil {
+		t.Fatalf("page2: %+v", page2)
+	}
+	if page2.SnapshotSize != page1.SnapshotSize || page2.SnapshotSize != 4 {
+		t.Fatalf("snapshot size page1=%d page2=%d, want 4", page1.SnapshotSize, page2.SnapshotSize)
+	}
+	seen := map[string]bool{}
+	for _, commit := range page1.Commits {
+		seen[commit.SHA] = true
+	}
+	for _, commit := range page2.Commits {
+		if seen[commit.SHA] {
+			t.Fatalf("page2 replayed %s %q", commit.SHA, commit.MessageSummary)
+		}
+		seen[commit.SHA] = true
+	}
+
+	afterSecond := rec.snapshot()
+	if countCalls(afterSecond, isShowRef) != 1 || countCalls(afterSecond, isHeadRevParse) != 1 || countCalls(afterSecond, isRevListCount) != 1 {
+		t.Fatalf("fingerprint was rebuilt for an unchanged repository: show-ref=%d rev-parse=%d rev-list=%d",
+			countCalls(afterSecond, isShowRef), countCalls(afterSecond, isHeadRevParse), countCalls(afterSecond, isRevListCount))
+	}
+	logs := 0
+	for _, args := range afterSecond {
+		if !isHistoryLog(args) {
+			continue
+		}
+		logs++
+		if hasSkip(args) {
+			t.Fatalf("history log uses --skip: %q", args)
+		}
+		if logs > 1 && hasArg(args, "--all") {
+			t.Fatalf("later page walked --all: %q", args)
+		}
+	}
+	if logs != 2 {
+		t.Fatalf("history log calls = %d, want 2", logs)
+	}
+
+	all, err := client.CommitLog(ctx, dir, 10, "")
+	if err != nil {
+		t.Fatalf("CommitLog: %v", err)
+	}
+	if len(all) != 4 {
+		t.Fatalf("CommitLog len = %d", len(all))
+	}
+	got := append(commitSubjects(page1.Commits), commitSubjects(page2.Commits)...)
+	want := commitSubjects(all)
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("paged subjects = %v, full log = %v", got, want)
+	}
+
+	gitAt(t, dir, "", "branch", "other")
+	_, err = client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 2, Cursor: *page1.NextCursor})
+	assertErrCode(t, err, errcodes.GitHistoryCursorExpired)
+	if countCalls(rec.snapshot(), isShowRef) != 2 {
+		t.Fatalf("ref change did not refresh the fingerprint, show-ref calls=%d", countCalls(rec.snapshot(), isShowRef))
+	}
+}
+
+func TestCommitLogPageLanesContinueFromParents(t *testing.T) {
+	dir := initDatedRepo(t)
+	writeCommitAt(t, dir, "f.txt", "base\n", "base", "2020-01-01T00:00:00")
+	gitAt(t, dir, "", "checkout", "-b", "side")
+	writeCommitAt(t, dir, "s.txt", "side\n", "side", "2020-01-03T00:00:00")
+	gitAt(t, dir, "", "checkout", "main")
+	writeCommitAt(t, dir, "m.txt", "main\n", "mainline", "2020-01-02T00:00:00")
+	gitAt(t, dir, "2020-01-04T00:00:00", "merge", "--no-ff", "side", "-m", "merge")
+
+	client, err := gitcli.NewClient(gitcli.ClientOptions{})
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	ctx := context.Background()
+
+	all, err := client.CommitLog(ctx, dir, 10, "")
+	if err != nil {
+		t.Fatalf("CommitLog: %v", err)
+	}
+	if len(all) != 4 {
+		t.Fatalf("CommitLog = %v", commitSubjects(all))
+	}
+
+	var paged []string
+	var lanes []uint32
+	var pages [][]string
+	cursor := ""
+	for pageN := 0; pageN < 6; pageN++ {
+		page, err := client.CommitLogPage(ctx, dir, gitcli.HistoryPageOptions{Limit: 1, Cursor: cursor})
+		if err != nil {
+			t.Fatalf("page %d: %v", pageN, err)
+		}
+		if len(page.Commits) != 1 {
+			t.Fatalf("page %d commits = %d", pageN, len(page.Commits))
+		}
+		commit := page.Commits[0]
+		for _, prev := range pages {
+			for _, sha := range prev {
+				if sha == commit.SHA {
+					t.Fatalf("page %d replayed %s", pageN, commit.MessageSummary)
+				}
+			}
+		}
+		pages = append(pages, []string{commit.SHA})
+		paged = append(paged, commit.MessageSummary)
+		lanes = append(lanes, commit.Lane)
+		if !page.HasMore {
+			break
+		}
+		if page.NextCursor == nil {
+			t.Fatal("has more without a cursor")
+		}
+		cursor = *page.NextCursor
+	}
+
+	if strings.Join(paged, ",") != "merge,side,mainline,base" {
+		t.Fatalf("paged order = %v", paged)
+	}
+	if lanes[0] != 0 || lanes[1] != 1 || lanes[2] != 0 || lanes[3] != 0 {
+		t.Fatalf("lanes = %v, want 0,1,0,0", lanes)
+	}
+	for i, commit := range all {
+		if commit.MessageSummary != paged[i] || commit.Lane != lanes[i] {
+			t.Fatalf("full log[%d] = %s lane %d, paged = %s lane %d", i, commit.MessageSummary, commit.Lane, paged[i], lanes[i])
+		}
+	}
+	// side is the second parent reserved on lane 1 by the merge. A page that
+	// starts lane assignment over would put that first row on lane 0.
+	if paged[1] != "side" || lanes[1] != 1 {
+		t.Fatalf("side did not continue on lane 1: %v lanes %v", paged, lanes)
+	}
+}
+
+func commitSubjects(commits []domain.CommitSummary) []string {
+	out := make([]string, len(commits))
+	for i, commit := range commits {
+		out[i] = commit.MessageSummary
+	}
+	return out
+}
