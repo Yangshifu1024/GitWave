@@ -139,32 +139,55 @@ func (a *AppContext) CancelSync(workspaceID, repoID string) bool {
 
 // FetchWorkspaceRepos performs non-interactive background fetches (AskPass: nil) across all active repos in workspaceID.
 func (a *AppContext) FetchWorkspaceRepos(ctx context.Context, workspaceID string) (domain.WorkspaceFetchSummary, error) {
-	ws, err := a.GetWorkspace(ctx, workspaceID)
-	if err != nil {
-		return domain.WorkspaceFetchSummary{}, err
-	}
 	var summary domain.WorkspaceFetchSummary
+	if err := ctx.Err(); err != nil {
+		return summary, err
+	}
+	ws, err := a.GetWorkspace(ctx, workspaceID)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return summary, ctxErr
+	}
+	if err != nil {
+		return summary, err
+	}
 	for _, r := range ws.Repos {
+		if err := ctx.Err(); err != nil {
+			return summary, err
+		}
 		if r.Status != domain.RepoStatusActive {
 			continue
 		}
-		remotes, remErr := a.Git.ListRemotes(ctx, r.Path)
-		if remErr != nil || len(remotes) == 0 {
+		attempted, fetchErr := a.fetchWorkspaceRepo(ctx, workspaceID, r)
+		if !attempted {
 			continue
 		}
 		summary.Total++
-		fetchErr := a.runWithWatcherSuppressed(func() error {
-			return a.Git.Fetch(ctx, r.Path, gitcli.FetchOptions{
-				Remote:  remotes[0],
-				Prune:   true,
-				AskPass: nil, // Never pop askpass dialogs in background auto-refresh.
-			})
-		})
 		if fetchErr == nil {
 			summary.Succeeded++
 		} else {
 			summary.Failed++
 		}
 	}
-	return summary, nil
+	return summary, ctx.Err()
+}
+
+// fetchWorkspaceRepo reports whether the fetch was attempted, so skipped
+// repositories do not affect the summary.
+func (a *AppContext) fetchWorkspaceRepo(ctx context.Context, workspaceID string, repo domain.RepoRef) (bool, error) {
+	syncCtx, cleanup, ok := a.syncCancels.TryRegister(workspaceID, repo.ID, ctx)
+	if !ok {
+		return false, nil
+	}
+	defer cleanup()
+	remotes, err := a.Git.ListRemotes(syncCtx, repo.Path)
+	if err != nil || len(remotes) == 0 || syncCtx.Err() != nil {
+		return false, nil
+	}
+	return true, a.runWithWatcherSuppressed(func() error {
+		return a.Git.Fetch(syncCtx, repo.Path, gitcli.FetchOptions{
+			Remote:  remotes[0],
+			Prune:   true,
+			AskPass: nil, // Never pop askpass dialogs in background auto-refresh.
+		})
+	})
 }

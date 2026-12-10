@@ -136,7 +136,7 @@ func NewAppContext(opts Options) (*AppContext, error) {
 func (a *AppContext) Close() error {
 	var firstErr error
 	a.closeOnce.Do(func() {
-		a.syncCancels.CancelAll()
+		a.syncCancels.Close()
 		if a.Sysmon != nil {
 			a.Sysmon.Stop()
 		}
@@ -232,14 +232,25 @@ func effectiveWorkspaceSettings(ws *domain.Workspace, repo domain.RepoRef) domai
 	return out
 }
 
-// SyncCancelRegistry tracks cancel functions for active Fetch/Pull/Push operations per (workspaceID, repoID).
+// syncRegistration is one in-flight cancel registration.
+// id is monotonic and owned by the registry so cleanup can tell its own
+// entry from a newer one. Cancel functions are not comparable.
+type syncRegistration struct {
+	id     uint64
+	cancel context.CancelFunc
+}
+
+// SyncCancelRegistry tracks cancel functions for active Fetch/Pull/Push and
+// background fetch operations per (workspaceID, repoID).
 type SyncCancelRegistry struct {
 	mu      sync.Mutex
-	cancels map[string]context.CancelFunc
+	nextID  uint64
+	cancels map[string]syncRegistration
+	closed  bool
 }
 
 func newSyncCancelRegistry() *SyncCancelRegistry {
-	return &SyncCancelRegistry{cancels: make(map[string]context.CancelFunc)}
+	return &SyncCancelRegistry{cancels: make(map[string]syncRegistration)}
 }
 
 func syncKey(workspaceID, repoID string) string {
@@ -247,6 +258,17 @@ func syncKey(workspaceID, repoID string) string {
 }
 
 func (r *SyncCancelRegistry) Register(workspaceID, repoID string, parent context.Context) (context.Context, func()) {
+	ctx, cleanup, _ := r.register(workspaceID, repoID, parent, true)
+	return ctx, cleanup
+}
+
+// TryRegister registers a background operation only if the repository is idle.
+// A rejected operation receives a canceled context and harmless cleanup.
+func (r *SyncCancelRegistry) TryRegister(workspaceID, repoID string, parent context.Context) (context.Context, func(), bool) {
+	return r.register(workspaceID, repoID, parent, false)
+}
+
+func (r *SyncCancelRegistry) register(workspaceID, repoID string, parent context.Context, preempt bool) (context.Context, func(), bool) {
 	if parent == nil {
 		parent = context.Background()
 	}
@@ -254,38 +276,60 @@ func (r *SyncCancelRegistry) Register(workspaceID, repoID string, parent context
 	key := syncKey(workspaceID, repoID)
 
 	r.mu.Lock()
-	if prev, ok := r.cancels[key]; ok {
-		prev()
+	// Decide under the same lock that would evict. An already-canceled parent
+	// must not publish a dead child or cancel the live registration.
+	prev, busy := r.cancels[key]
+	if r.closed || parent.Err() != nil || (busy && !preempt) {
+		r.mu.Unlock()
+		cancel()
+		return ctx, cancel, false
 	}
-	r.cancels[key] = cancel
+	r.nextID++
+	id := r.nextID
+	r.cancels[key] = syncRegistration{id: id, cancel: cancel}
 	r.mu.Unlock()
+	if busy {
+		prev.cancel()
+	}
 
 	cleanup := func() {
 		cancel()
 		r.mu.Lock()
-		delete(r.cancels, key)
+		if cur, ok := r.cancels[key]; ok && cur.id == id {
+			delete(r.cancels, key)
+		}
 		r.mu.Unlock()
 	}
-	return ctx, cleanup
+	return ctx, cleanup, true
 }
 
 // Cancel cancels an in-flight sync operation for (workspaceID, repoID).
 func (r *SyncCancelRegistry) Cancel(workspaceID, repoID string) bool {
 	r.mu.Lock()
-	cancel, ok := r.cancels[syncKey(workspaceID, repoID)]
+	entry, ok := r.cancels[syncKey(workspaceID, repoID)]
 	r.mu.Unlock()
 	if ok {
-		cancel()
+		entry.cancel()
 	}
 	return ok
 }
 
 // CancelAll cancels every registered active sync operation.
 func (r *SyncCancelRegistry) CancelAll() {
+	r.cancelAll(false)
+}
+
+// Close stops accepting new registrations and cancels every active operation.
+func (r *SyncCancelRegistry) Close() {
+	r.cancelAll(true)
+}
+
+func (r *SyncCancelRegistry) cancelAll(closeRegistry bool) {
 	r.mu.Lock()
+	r.closed = r.closed || closeRegistry
 	list := make([]context.CancelFunc, 0, len(r.cancels))
-	for k, fn := range r.cancels {
-		list = append(list, fn)
+	for k, entry := range r.cancels {
+		list = append(list, entry.cancel)
 		delete(r.cancels, k)
 	}
 	r.mu.Unlock()
