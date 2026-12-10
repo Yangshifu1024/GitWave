@@ -124,6 +124,9 @@ func (e *AppError) Category() string {
 
 // FormattedMessage returns the English category-prefixed fallback message.
 func (e *AppError) FormattedMessage() string {
+	if e == nil {
+		return "<nil>"
+	}
 	switch e.Kind {
 	case ErrKindNetwork:
 		return "network error: " + e.Message
@@ -147,6 +150,9 @@ func (e *AppError) Error() string {
 
 // Unwrap returns the underlying cause error for errors.Is / errors.As.
 func (e *AppError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
 	return e.Cause
 }
 

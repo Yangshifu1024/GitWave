@@ -189,7 +189,10 @@ func IsIndexLockError(stderr string) bool {
 // isErrIndexLocked checks whether err is an AppError with code GitIndexLocked.
 func isErrIndexLocked(err error) bool {
 	var appErr *domain.AppError
-	return errors.As(err, &appErr) && appErr.Code == errcodes.GitIndexLocked
+	if !errors.As(err, &appErr) || appErr == nil {
+		return false
+	}
+	return appErr.Code == errcodes.GitIndexLocked
 }
 
 // RetryIndexLock retries fn up to 3 times (50ms -> 150ms -> 400ms) when it returns GitIndexLocked.
