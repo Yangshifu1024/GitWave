@@ -214,6 +214,20 @@ func addVerifiedMember(id procToken) {
 	verifiedDuringScan = append(verifiedDuringScan, id)
 }
 
+// removeVerifiedMember drops a token added during this scan and closes it.
+// The caller holds descendantMu. A gap token removed here is not signaled.
+func removeVerifiedMember(id procToken) {
+	kept := verifiedDuringScan[:0]
+	for _, cur := range verifiedDuringScan {
+		if cur.pid == id.pid {
+			closeProcIdentity(cur)
+			continue
+		}
+		kept = append(kept, cur)
+	}
+	verifiedDuringScan = kept
+}
+
 func clearVerifiedMembers() {
 	for _, id := range verifiedDuringScan {
 		closeProcIdentity(id)
