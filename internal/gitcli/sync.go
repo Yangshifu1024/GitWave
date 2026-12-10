@@ -267,7 +267,7 @@ func causeIdentity(err error) (causeKey, bool) {
 		return causeKey{}, false
 	}
 	v := reflect.ValueOf(err)
-	if v.Kind() != reflect.Ptr || v.IsNil() {
+	if v.Kind() != reflect.Pointer || v.IsNil() {
 		return causeKey{}, false
 	}
 	return causeKey{typ: v.Type(), ptr: v.Pointer()}, true
@@ -280,7 +280,7 @@ func collapseTypedNil(err error) error {
 	}
 	v := reflect.ValueOf(err)
 	switch v.Kind() {
-	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Ptr, reflect.Slice:
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
 		if v.IsNil() {
 			return nil
 		}
@@ -301,7 +301,7 @@ func isTypedNil(err error) bool {
 	}
 	v := reflect.ValueOf(err)
 	switch v.Kind() {
-	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Ptr, reflect.Slice:
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
 		return v.IsNil()
 	default:
 		return false

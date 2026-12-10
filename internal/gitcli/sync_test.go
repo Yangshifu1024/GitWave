@@ -141,13 +141,13 @@ func TestDeleteRemoteTagWrapperCycleReturns(t *testing.T) {
 
 func TestDeleteRemoteTagAppErrorCycleReturns(t *testing.T) {
 	loop := domain.NewProtocolError(errcodes.GitError, "loop")
-	loop.WithCause(loop)
+	loop = loop.WithCause(loop)
 	err := deleteRemoteTagWith(t, loop)
 	assertNotCredential(t, err, errcodes.GitDeleteRemoteTagFailed)
 
 	cred := domain.NewCredentialError(errcodes.GitPushAuthFailed, "Authentication failed")
 	outer := domain.NewUnknownError(errcodes.GitError, "loop").WithCause(cred)
-	cred.WithCause(outer)
+	cred = cred.WithCause(outer)
 	err = deleteRemoteTagWith(t, outer)
 	var appErr *domain.AppError
 	if !errors.As(err, &appErr) || appErr != cred || appErr.Kind != domain.ErrKindCredential || appErr.Code != errcodes.GitPushAuthFailed {
@@ -158,7 +158,7 @@ func TestDeleteRemoteTagAppErrorCycleReturns(t *testing.T) {
 func TestCredentialWalkNonComparableErrorReturns(t *testing.T) {
 	proto := domain.NewProtocolError(errcodes.GitError, "bad")
 	current := sliceErr{parts: []string{"x"}, cause: proto}
-	proto.WithCause(current)
+	_ = proto.WithCause(current)
 
 	if cred := credentialAppError(current); cred != nil {
 		t.Fatalf("non-comparable chain = %v, want no credential", cred)
