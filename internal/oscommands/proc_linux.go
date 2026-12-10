@@ -133,6 +133,11 @@ func pidfdExited(fd int) bool {
 		0,
 		0,
 	)
+	if errno == syscall.ECHILD {
+		// A grandchild is not waitable. ECHILD is not exit readiness.
+		// The pidfd is live when poll does not report exit.
+		return pidfdPollExited(fd)
+	}
 	if errno != 0 {
 		return true
 	}
@@ -145,6 +150,42 @@ func pidfdExited(fd int) bool {
 	}
 	siPid := int32(info[pidAt]) | int32(info[pidAt+1])<<8 | int32(info[pidAt+2])<<16 | int32(info[pidAt+3])<<24
 	return siPid != 0
+}
+
+func pidfdPollExited(fd int) bool {
+	// pollfd is not exported by syscall on Linux. POLLIN is 1, POLLERR 8,
+	// POLLHUP 0x10, POLLNVAL 0x20. A zero timespec makes ppoll return now.
+	var pfd struct {
+		fd      int32
+		events  int16
+		revents int16
+	}
+	pfd.fd = int32(fd)
+	pfd.events = 1
+	const ready = 1 | 8 | 0x10 | 0x20
+	var ts syscall.Timespec
+	for i := 0; i < 3; i++ {
+		n, _, errno := syscall.Syscall6(
+			syscall.SYS_PPOLL,
+			uintptr(unsafe.Pointer(&pfd)),
+			1,
+			uintptr(unsafe.Pointer(&ts)),
+			0,
+			0,
+			0,
+		)
+		if errno == syscall.EINTR {
+			continue
+		}
+		if errno != 0 {
+			return true
+		}
+		if n == 0 {
+			return false
+		}
+		return pfd.revents&ready != 0
+	}
+	return false
 }
 
 func deliverSignal(id procToken) error {

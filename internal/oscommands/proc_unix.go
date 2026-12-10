@@ -126,8 +126,9 @@ func noteExitedChild(cmd *exec.Cmd) {
 	for {
 		switch observeChildState(pid) {
 		case childZombie:
-			// The unreaped child still owns this process-group id. Snapshot
-			// before Wait, which is what makes the id reusable.
+			// Snapshot only if this corpse is still a member of the launch
+			// group. A zombie is not assumed to own it. Wait is what makes
+			// the id reusable, so the snapshot has to finish first.
 			descendantMu.Lock()
 			snapshotIfOriginalGroupLocked(cmd)
 			reapReady[cmd.Process] = true
@@ -176,41 +177,10 @@ func groupGenerations(pgid int) []procToken {
 	return ids
 }
 
-// childOwnsLaunchGroup reports whether proc still owns the process group
-// stored at launch. The caller holds descendantMu.
-func childOwnsLaunchGroup(proc *os.Process, stored procToken) bool {
-	if proc == nil || leftLaunchGroup[proc] || stored.pgid <= 0 || stored.pid <= 0 {
-		return false
-	}
-	// Membership in the launch group is the check, including for an unreaped
-	// zombie. proc_info does not describe that corpse, and a zombie is not
-	// assumed to own the group.
-	owns := false
-	for _, pid := range groupMemberPIDs(stored.pgid) {
-		if pid == stored.pid {
-			owns = true
-			break
-		}
-	}
-	if !owns {
-		if directChildState(stored.pid) != childZombie {
-			leftLaunchGroup[proc] = true
-		}
-		return false
-	}
-	if directChildState(stored.pid) == childRunning {
-		cur, ok := lookupProcIdentity(stored.pid)
-		if !ok {
-			return false
-		}
-		closeProcIdentity(cur)
-		if cur.pid != stored.pid || cur.pgid != stored.pgid {
-			leftLaunchGroup[proc] = true
-			return false
-		}
-	}
-	return true
-}
+// testAfterLaunchOwnership, when set, runs after the launch-group listing has
+// shown the leader and before those pids are captured. Production leaves it nil.
+// A process started here is not in the listing already taken.
+var testAfterLaunchOwnership func()
 
 func snapshotDescendants(cmd *exec.Cmd) {
 	if cmd == nil || cmd.Process == nil {
@@ -234,19 +204,46 @@ func snapshotIfOriginalGroupLocked(cmd *exec.Cmd) {
 	if !ok || stored.pid <= 0 {
 		return
 	}
-	// Only while this child still owns the group recorded at launch. After it
-	// calls setpgid, the old id can belong to unrelated processes. An unreaped
-	// zombie cannot change groups, and proc_info cannot describe that corpse.
-	if !childOwnsLaunchGroup(cmd.Process, stored) {
+	if leftLaunchGroup[cmd.Process] || stored.pgid <= 0 {
 		return
 	}
-	leader := stored.pgid
-	if leader <= 0 {
-		leader = stored.pid
+	// One listing both proves the leader is in the launch group and supplies
+	// the only candidates. A later listing would include processes that entered
+	// after the leader left.
+	members := groupMemberPIDs(stored.pgid)
+	owns := false
+	for _, pid := range members {
+		if pid == stored.pid {
+			owns = true
+			break
+		}
 	}
+	if !owns {
+		if directChildState(stored.pid) != childZombie {
+			leftLaunchGroup[cmd.Process] = true
+		}
+		return
+	}
+	if testAfterLaunchOwnership != nil {
+		hook := testAfterLaunchOwnership
+		testAfterLaunchOwnership = nil
+		descendantMu.Unlock()
+		hook()
+		descendantMu.Lock()
+	}
+	// These pids are the only candidates. Listing the group again would
+	// accept a process that entered after the leader left. If the leader
+	// has left by the time a candidate is captured, drop it when this
+	// capture does not still name the launch group. A descendant that
+	// stayed is kept; cleanup terminates that token and does not signal
+	// the direct child.
 	var ids []procToken
-	for _, id := range groupGenerations(leader) {
-		if id.pid <= 0 || id.pid == stored.pid || id.pgid != leader {
+	for _, pid := range members {
+		if pid <= 0 || pid == stored.pid {
+			continue
+		}
+		id, ok := captureProcIdentity(pid)
+		if !ok || id.pid != pid || id.pgid != stored.pgid {
 			closeProcIdentity(id)
 			continue
 		}

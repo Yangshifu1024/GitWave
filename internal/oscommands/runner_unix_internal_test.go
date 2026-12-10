@@ -1086,6 +1086,154 @@ func TestStartWaitGroupChangedBeforeCaptureKeepsLaunchGroup(t *testing.T) {
 	}
 }
 
+func TestStartWaitLeaderLeavesBeforeMemberCapture(t *testing.T) {
+	helper := exec.Command("sleep", "30")
+	helper.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := helper.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = helper.Process.Kill()
+		_, _ = helper.Process.Wait()
+	})
+	flag := t.TempDir() + "/leave"
+	script := "sleep 60 >&3 & exec 3>&-; echo $!; exec python3 -c 'import os,time\nwhile not os.path.exists(\"" + flag + "\"):\n time.sleep(0.02)\nos.setpgid(0, " + strconv.Itoa(helper.Process.Pid) + ")\ntime.sleep(30)'"
+	cmd := exec.Command("sh", "-c", script)
+	configureProcAttr(cmd)
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reader.Close() })
+	cmd.ExtraFiles = []*os.File{writer}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	_ = writer.Close()
+	t.Cleanup(func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+			_, _ = cmd.Process.Wait()
+		}
+	})
+	if err := afterProcessStart(cmd); err != nil {
+		t.Fatal(err)
+	}
+	var unrelated *exec.Cmd
+	t.Cleanup(func() {
+		descendantMu.Lock()
+		ids := descendantIDs[cmd.Process]
+		delete(descendantIDs, cmd.Process)
+		direct := directChild[cmd.Process]
+		delete(directChild, cmd.Process)
+		delete(reapReady, cmd.Process)
+		delete(killClaim, cmd.Process)
+		delete(leftLaunchGroup, cmd.Process)
+		descendantMu.Unlock()
+		for _, id := range ids {
+			closeProcIdentity(id)
+		}
+		closeProcIdentity(direct)
+		if unrelated != nil && unrelated.Process != nil {
+			_ = unrelated.Process.Kill()
+			_, _ = unrelated.Process.Wait()
+		}
+	})
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	sleepPid, err := strconv.Atoi(strings.TrimSpace(line))
+	if err != nil || sleepPid <= 0 {
+		t.Fatalf("descendant pid %q: %v", line, err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(sleepPid, syscall.SIGKILL) })
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		comm, _ := exec.Command("ps", "-p", strconv.Itoa(sleepPid), "-o", "comm=").Output()
+		sleepGroup, sleepErr := syscall.Getpgid(sleepPid)
+		leaderGroup, leaderErr := syscall.Getpgid(cmd.Process.Pid)
+		if strings.TrimSpace(string(comm)) == "sleep" && sleepErr == nil && leaderErr == nil &&
+			sleepGroup == cmd.Process.Pid && leaderGroup == cmd.Process.Pid {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	sleepGroup, err := syscall.Getpgid(sleepPid)
+	if err != nil || sleepGroup != cmd.Process.Pid {
+		t.Fatalf("descendant pgid = %d, err %v; want launch group %d", sleepGroup, err, cmd.Process.Pid)
+	}
+	var hookErr string
+	testAfterLaunchOwnership = func() {
+		if err := os.WriteFile(flag, []byte("x"), 0o644); err != nil {
+			hookErr = err.Error()
+			return
+		}
+		wait := time.Now().Add(3 * time.Second)
+		for time.Now().Before(wait) {
+			pgid, err := syscall.Getpgid(cmd.Process.Pid)
+			if err == nil && pgid != cmd.Process.Pid {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		pgid, err := syscall.Getpgid(cmd.Process.Pid)
+		if err != nil || pgid == cmd.Process.Pid {
+			hookErr = "leader did not leave the launch group before member capture"
+			return
+		}
+		unrelated = exec.Command("sleep", "30")
+		unrelated.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pgid: cmd.Process.Pid}
+		if err := unrelated.Start(); err != nil {
+			hookErr = err.Error()
+		}
+	}
+	t.Cleanup(func() { testAfterLaunchOwnership = nil })
+	snapshotDescendants(cmd)
+	if hookErr != "" {
+		t.Fatal(hookErr)
+	}
+	if unrelated == nil || unrelated.Process == nil {
+		t.Fatal("unrelated process was not started in the capture gap")
+	}
+	descendantMu.Lock()
+	var found bool
+	for _, id := range descendantIDs[cmd.Process] {
+		if id.pid == unrelated.Process.Pid {
+			descendantMu.Unlock()
+			t.Fatalf("unrelated pid %d that entered after ownership was snapshotted", id.pid)
+		}
+		if id.pid == sleepPid && id.pgid == cmd.Process.Pid && platformCaptured(id) {
+			found = true
+		}
+	}
+	descendantMu.Unlock()
+	if !found {
+		t.Fatal("descendant that stayed in the launch group was not captured")
+	}
+	eof := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(io.Discard, reader)
+		close(eof)
+	}()
+	cleanupDescendants(cmd)
+	select {
+	case <-eof:
+	case <-time.After(3 * time.Second):
+		t.Fatal("reader blocked; the launch-group descendant was not terminated")
+	}
+	if directChildState(cmd.Process.Pid) != childRunning {
+		t.Fatalf("cleanup rewrote the direct child state to %v", directChildState(cmd.Process.Pid))
+	}
+	if err := syscall.Kill(unrelated.Process.Pid, 0); err != nil {
+		t.Fatalf("unrelated pid %d was signaled: %v", unrelated.Process.Pid, err)
+	}
+}
+
 func TestRunStreamCancelTerminatesCapturedDescendant(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
