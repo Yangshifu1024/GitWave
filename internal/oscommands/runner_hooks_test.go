@@ -4,26 +4,28 @@ import (
 	"context"
 	"errors"
 	"runtime"
+	"sync/atomic"
 	"testing"
 )
 
 func TestExecRunnerPostSelectCancelDoesNotSucceed(t *testing.T) {
 	prevWait := testAfterWaitChosen
 	prevDrain := testBeforeSuccessDrain
-	prevFlag := testPostSelectCanceled
+	prevHook := testPostSelectHook
+	var postSelect atomic.Bool
 	t.Cleanup(func() {
 		testAfterWaitChosen = prevWait
 		testBeforeSuccessDrain = prevDrain
-		testPostSelectCanceled = prevFlag
+		testPostSelectHook = prevHook
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	testAfterWaitChosen = cancel
-	testPostSelectCanceled = false
+	testPostSelectHook = func() { postSelect.Store(true) }
 
 	res, err := NewExecRunner().Run(ctx, fastExitSpec())
-	if !testPostSelectCanceled {
+	if !postSelect.Load() {
 		t.Fatal("post-select cancel branch did not run")
 	}
 	if !errors.Is(err, context.Canceled) {

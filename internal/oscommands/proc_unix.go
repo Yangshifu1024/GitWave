@@ -3,6 +3,7 @@
 package oscommands
 
 import (
+	"context"
 	"os/exec"
 	"syscall"
 )
@@ -28,7 +29,10 @@ func killProcessTree(cmd *exec.Cmd) {
 // receives killProcessTree after the leader has exited.
 type processJob struct{}
 
-func startCommand(cmd *exec.Cmd) (processJob, error) {
+func startCommand(ctx context.Context, cmd *exec.Cmd) (processJob, error) {
+	if err := ctx.Err(); err != nil {
+		return processJob{}, err
+	}
 	return processJob{}, cmd.Start()
 }
 

@@ -65,10 +65,10 @@ var testAfterWaitChosen func()
 // call Run or RunStream from the hook.
 var testBeforeSuccessDrain func()
 
-// testPostSelectCanceled is set only in the branch that sees runCtx.Err after
-// waitDone won the select. Drain cancellation must not set it. Tests restore
-// it with t.Cleanup.
-var testPostSelectCanceled bool
+// testPostSelectHook, when non-nil, runs only in the branch that sees
+// runCtx.Err after waitDone won the select. Tests restore it with t.Cleanup
+// and must not call Run or RunStream from the hook.
+var testPostSelectHook func()
 
 type syncBuffer struct {
 	mu  sync.Mutex
@@ -145,7 +145,7 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 	startErr := runCtx.Err()
 	var tree processJob
 	if startErr == nil {
-		tree, startErr = startCommand(cmd)
+		tree, startErr = startCommand(runCtx, cmd)
 	}
 	if startErr != nil {
 		_ = outR.Close()
@@ -167,11 +167,7 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			if dst == nil {
-				_, _ = io.Copy(io.Discard, pipe)
-			} else {
-				_, _ = io.Copy(dst, pipe)
-			}
+			copyUntilCancel(runCtx, pipe, dst)
 		}()
 		return done
 	}
@@ -202,21 +198,25 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 	// waitDone and runCtx.Done() can both be ready. select may deliver the
 	// exit in that case; do not report success when the context is already
 	// done. terminate still reaches descendants if the direct child has exited.
+	// The hook is snapshotted before the call so production does not write
+	// shared test state.
+	postSelectHook := testPostSelectHook
 	if !killed && runCtx.Err() != nil {
-		testPostSelectCanceled = true
 		killed = true
 		tree.terminate(cmd)
+		if postSelectHook != nil {
+			postSelectHook()
+		}
 	}
 
-	// Close the read ends before waiting so a blocked copy stops and does not
-	// start another write to the caller-owned stdout or stderr. ctx.Done is
-	// already closed here, so the wait is only the goroutine and the timer.
+	// Both drain goroutines share one 500ms budget from the start of cleanup.
+	// The wait is only those goroutines and that deadline.
 	finishCanceled := func() (int, error) {
+		deadline := time.Now().Add(500 * time.Millisecond)
 		tree.terminate(cmd)
 		_ = outR.Close()
 		_ = errR.Close()
-		joinDrainGoroutine(outDone, 500*time.Millisecond)
-		joinDrainGoroutine(errDone, 500*time.Millisecond)
+		joinDrainGoroutines(deadline, outDone, errDone)
 		return -1, runCtx.Err()
 	}
 
@@ -276,15 +276,53 @@ func joinDrainTimeout(done <-chan struct{}, pipe io.Closer, grace time.Duration,
 	}
 }
 
-// joinDrainGoroutine waits until a drain goroutine finishes after its read
-// end has been closed. The wait is only the goroutine and the timer.
-func joinDrainGoroutine(done <-chan struct{}, grace time.Duration) {
-	timer := time.NewTimer(grace)
+// copyUntilCancel reads pipe until it ends. Bytes are written to dst only
+// while ctx is still active. Once ctx is done, further reads are discarded
+// and Write is not called.
+func copyUntilCancel(ctx context.Context, pipe io.Reader, dst io.Writer) {
+	buf := make([]byte, 32*1024)
+	for {
+		n, err := pipe.Read(buf)
+		if n > 0 && dst != nil && ctx.Err() == nil {
+			if _, werr := dst.Write(buf[:n]); werr != nil {
+				dst = nil
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// joinDrainGoroutines waits for both drain goroutines until deadline.
+// The select is only the goroutines and that deadline.
+func joinDrainGoroutines(deadline time.Time, outDone, errDone <-chan struct{}) {
+	timer := time.NewTimer(time.Until(deadline))
 	defer timer.Stop()
+	for outDone != nil || errDone != nil {
+		select {
+		case <-outDone:
+			outDone = nil
+		case <-errDone:
+			errDone = nil
+		case <-timer.C:
+			if !recvDone(outDone) || !recvDone(errDone) {
+				slog.Warn("pipe drain still active after child exit; detaching")
+			}
+			return
+		}
+	}
+}
+
+func recvDone(ch <-chan struct{}) bool {
+	if ch == nil {
+		return true
+	}
 	select {
-	case <-done:
-	case <-timer.C:
-		slog.Warn("pipe drain still active after child exit; detaching")
+	case <-ch:
+		return true
+	default:
+		return false
 	}
 }
 

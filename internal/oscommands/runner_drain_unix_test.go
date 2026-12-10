@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -18,11 +19,12 @@ import (
 func TestExecRunnerCancelDuringDrainKillsGrandchild(t *testing.T) {
 	prevWait := testAfterWaitChosen
 	prevDrain := testBeforeSuccessDrain
-	prevFlag := testPostSelectCanceled
+	prevHook := testPostSelectHook
+	var postSelect atomic.Bool
 	t.Cleanup(func() {
 		testAfterWaitChosen = prevWait
 		testBeforeSuccessDrain = prevDrain
-		testPostSelectCanceled = prevFlag
+		testPostSelectHook = prevHook
 	})
 
 	dir := t.TempDir()
@@ -32,7 +34,7 @@ func TestExecRunnerCancelDuringDrainKillsGrandchild(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	testBeforeSuccessDrain = cancel
-	testPostSelectCanceled = false
+	testPostSelectHook = func() { postSelect.Store(true) }
 
 	start := time.Now()
 	res, err := NewExecRunner().Run(ctx, CmdSpec{
@@ -49,14 +51,18 @@ func TestExecRunnerCancelDuringDrainKillsGrandchild(t *testing.T) {
 	if elapsed > 2*time.Second {
 		t.Fatalf("cancel during drain took %v, want under 2s", elapsed)
 	}
-	if testPostSelectCanceled {
+	if postSelect.Load() {
 		t.Fatal("drain cancel ran the post-select branch")
 	}
 
 	pid := readGrandchildPID(t, pidFile)
 	deadline := time.Now().Add(time.Second)
 	for {
-		if grandchildCleaned(pid) {
+		cleaned, err := grandchildCleaned(pid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cleaned {
 			return
 		}
 		if time.Now().After(deadline) {
@@ -66,16 +72,23 @@ func TestExecRunnerCancelDuringDrainKillsGrandchild(t *testing.T) {
 	}
 }
 
-// grandchildCleaned reports whether pid is gone or a zombie. A live state
-// such as S, R, I, or U is still running. signal 0 is not used: a zombie
-// still accepts it.
-func grandchildCleaned(pid int) bool {
-	out, err := exec.Command("ps", "-o", "state=", "-p", strconv.Itoa(pid)).Output()
-	if err != nil {
-		return true
+// grandchildCleaned reports whether pid is gone or a zombie. signal 0
+// returning ESRCH means the pid is gone. A ps failure while the pid still
+// exists is returned. A state beginning with Z, or an empty state from a
+// successful ps, is cleaned. S, R, I, and U are still alive.
+func grandchildCleaned(pid int) (bool, error) {
+	if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+		return true, nil
+	}
+	out, psErr := exec.Command("ps", "-o", "state=", "-p", strconv.Itoa(pid)).Output()
+	if psErr != nil {
+		if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+			return true, nil
+		}
+		return false, psErr
 	}
 	state := strings.TrimSpace(string(out))
-	return state == "" || strings.HasPrefix(state, "Z")
+	return state == "" || strings.HasPrefix(state, "Z"), nil
 }
 
 func readGrandchildPID(t *testing.T, path string) int {

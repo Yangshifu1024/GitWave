@@ -3,6 +3,7 @@
 package oscommands
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -53,16 +55,19 @@ type processJob struct {
 	handle windows.Handle
 }
 
-func startCommand(cmd *exec.Cmd) (processJob, error) {
+func startCommand(ctx context.Context, cmd *exec.Cmd) (processJob, error) {
 	if cmd != nil && cmd.Err != nil {
 		return processJob{}, cmd.Err
 	}
+	if err := ctx.Err(); err != nil {
+		return processJob{}, err
+	}
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
-		// Job creation failed. Start normally and let terminate fall back to taskkill.
-		return processJob{}, cmd.Start()
+		// No process is started. A jobless child would escape later taskkill.
+		return processJob{}, err
 	}
-	if err := createProcessInJob(cmd, job); err != nil {
+	if err := createProcessInJob(ctx, cmd, job); err != nil {
 		_ = windows.CloseHandle(job)
 		return processJob{}, err
 	}
@@ -89,49 +94,40 @@ func (j *processJob) terminate(cmd *exec.Cmd) {
 // child spawns are in the job from the first moment, including ones created
 // before this function could assign the process. cmd.Process is set so Wait
 // still works. Stdin, stdout, and stderr are the handles RunStream already owns.
-func createProcessInJob(cmd *exec.Cmd, job windows.Handle) error {
-	stdin, stdinOwned, err := readerFile(cmd.Stdin)
+func createProcessInJob(ctx context.Context, cmd *exec.Cmd, job windows.Handle) error {
+	stdin, err := openStdin(cmd.Stdin)
 	if err != nil {
 		return err
 	}
+	defer stdin.cleanup()
 	stdout, stdoutOwned, err := writerFile(cmd.Stdout)
 	if err != nil {
-		if stdinOwned {
-			_ = stdin.Close()
-		}
-		return err
-	}
-	stderr, stderrOwned, err := writerFile(cmd.Stderr)
-	if err != nil {
-		if stdinOwned {
-			_ = stdin.Close()
-		}
-		if stdoutOwned {
-			_ = stdout.Close()
-		}
 		return err
 	}
 	defer func() {
-		if stdinOwned {
-			_ = stdin.Close()
-		}
 		if stdoutOwned {
 			_ = stdout.Close()
 		}
+	}()
+	stderr, stderrOwned, err := writerFile(cmd.Stderr)
+	if err != nil {
+		return err
+	}
+	defer func() {
 		if stderrOwned {
 			_ = stderr.Close()
 		}
 	}()
 
-	inH, outH, errH, closeDups, err := inheritableStd(stdin, stdout, stderr)
+	inH, outH, errH, closeDups, err := inheritableStd(stdin.file, stdout, stderr)
 	if err != nil {
 		return err
 	}
 	defer closeDups()
 
-	exe := cmd.Path
-	if cmd.Dir != "" && !filepath.IsAbs(exe) {
-		exe = filepath.Join(cmd.Dir, exe)
+	exe, err := resolveExe(cmd)
+	if err != nil {
+		return err
 	}
 	exePtr, err := windows.UTF16PtrFromString(exe)
 	if err != nil {
@@ -139,7 +135,7 @@ func createProcessInJob(cmd *exec.Cmd, job windows.Handle) error {
 	}
 	args := cmd.Args
 	if len(args) == 0 {
-		args = []string{cmd.Path}
+		args = []string{exe}
 	}
 	cmdLine, err := windows.UTF16PtrFromString(windows.ComposeCommandLine(args))
 	if err != nil {
@@ -152,13 +148,9 @@ func createProcessInJob(cmd *exec.Cmd, job windows.Handle) error {
 			return err
 		}
 	}
-	envBlock, err := utf16EnvBlock(cmd.Env)
+	envBlock, envPtr, err := environmentBlock(cmd.Env)
 	if err != nil {
 		return err
-	}
-	var envPtr *uint16
-	if len(envBlock) > 0 {
-		envPtr = &envBlock[0]
 	}
 
 	attr, err := windows.NewProcThreadAttributeList(2)
@@ -200,27 +192,57 @@ func createProcessInJob(cmd *exec.Cmd, job windows.Handle) error {
 	flags &^= windows.CREATE_BREAKAWAY_FROM_JOB
 	flags &^= windows.CREATE_SUSPENDED
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	var pi windows.ProcessInformation
 	err = windows.CreateProcess(exePtr, cmdLine, nil, nil, true, flags, envPtr, dirPtr, &si.StartupInfo, &pi)
 	runtime.KeepAlive(jobs)
 	runtime.KeepAlive(inherited)
 	runtime.KeepAlive(envBlock)
-	runtime.KeepAlive(stdin)
+	runtime.KeepAlive(stdin.file)
 	runtime.KeepAlive(stdout)
 	runtime.KeepAlive(stderr)
 	if err != nil {
 		return err
 	}
-	_ = windows.CloseHandle(pi.Thread)
+	defer func() { _ = windows.CloseHandle(pi.Thread) }()
+	defer func() { _ = windows.CloseHandle(pi.Process) }()
 	proc, findErr := os.FindProcess(int(pi.ProcessId))
 	if findErr != nil {
-		_ = windows.TerminateProcess(pi.Process, 1)
-		_ = windows.CloseHandle(pi.Process)
+		_ = windows.TerminateJobObject(job, 1)
 		return findErr
 	}
-	_ = windows.CloseHandle(pi.Process)
 	cmd.Process = proc
+	// CreateProcess has inherited the duplicate. Cleanup may now close the
+	// parent's read end and start copying a non-file stdin.
+	stdin.started = true
 	return nil
+}
+
+// resolveExe uses Cmd.Path when Start would already have filled it. An empty
+// Path is looked up from Args[0], which applies PATHEXT on Windows. Dir is
+// joined only onto a path that is still relative.
+func resolveExe(cmd *exec.Cmd) (string, error) {
+	exe := ""
+	if cmd != nil {
+		exe = cmd.Path
+	}
+	if exe == "" {
+		name := ""
+		if cmd != nil && len(cmd.Args) > 0 {
+			name = cmd.Args[0]
+		}
+		lp, err := exec.LookPath(name)
+		if err != nil {
+			return "", err
+		}
+		exe = lp
+	}
+	if cmd != nil && cmd.Dir != "" && !filepath.IsAbs(exe) {
+		exe = filepath.Join(cmd.Dir, exe)
+	}
+	return exe, nil
 }
 
 func inheritableStd(stdin, stdout, stderr *os.File) (inH, outH, errH windows.Handle, cleanup func(), err error) {
@@ -262,23 +284,54 @@ func inheritableStd(stdin, stdout, stderr *os.File) (inH, outH, errH windows.Han
 	return inH, outH, errH, cleanup, nil
 }
 
-func readerFile(r io.Reader) (*os.File, bool, error) {
+// stdinPipe is the parent's read end. write is set when the source is not an
+// *os.File: the copy starts only after CreateProcess inherits its duplicate,
+// so the read end is not closed early and the write end is not closed before
+// the child has that handle.
+type stdinPipe struct {
+	file    *os.File
+	write   *os.File
+	reader  io.Reader
+	owned   bool
+	started bool
+}
+
+func (s *stdinPipe) cleanup() {
+	if s == nil || s.file == nil {
+		return
+	}
+	if s.owned {
+		_ = s.file.Close()
+	}
+	if s.write != nil && !s.started {
+		_ = s.write.Close()
+	}
+	if s.started && s.write != nil {
+		write := s.write
+		reader := s.reader
+		go func() {
+			_, _ = io.Copy(write, reader)
+			_ = write.Close()
+		}()
+	}
+}
+
+func openStdin(r io.Reader) (*stdinPipe, error) {
 	if r == nil {
 		f, err := os.Open(os.DevNull)
-		return f, true, err
+		if err != nil {
+			return nil, err
+		}
+		return &stdinPipe{file: f, owned: true}, nil
 	}
 	if f, ok := r.(*os.File); ok {
-		return f, false, nil
+		return &stdinPipe{file: f}, nil
 	}
 	pr, pw, err := os.Pipe()
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	go func() {
-		_, _ = io.Copy(pw, r)
-		_ = pw.Close()
-	}()
-	return pr, true, nil
+	return &stdinPipe{file: pr, write: pw, reader: r, owned: true}, nil
 }
 
 func writerFile(w io.Writer) (*os.File, bool, error) {
@@ -293,18 +346,40 @@ func writerFile(w io.Writer) (*os.File, bool, error) {
 	return f, false, nil
 }
 
-func utf16EnvBlock(env []string) ([]uint16, error) {
-	if len(env) == 0 {
-		return nil, nil
+// environmentBlock returns a Windows environment block. A nil env inherits
+// the parent (nil pointer). A non-nil env, including an empty slice, is the
+// whole child environment. Keys are deduplicated case-insensitively, last wins,
+// and the block ends with an extra NUL.
+func environmentBlock(env []string) (block []uint16, ptr *uint16, err error) {
+	if env == nil {
+		return nil, nil, nil
 	}
-	var block []uint16
-	for _, entry := range env {
-		u, err := windows.UTF16FromString(entry)
-		if err != nil {
-			return nil, err
+	for _, entry := range dedupeWindowsEnv(env) {
+		u, convErr := windows.UTF16FromString(entry)
+		if convErr != nil {
+			return nil, nil, convErr
 		}
 		block = append(block, u...)
 	}
 	block = append(block, 0)
-	return block, nil
+	return block, &block[0], nil
+}
+
+func dedupeWindowsEnv(env []string) []string {
+	index := make(map[string]int, len(env))
+	out := make([]string, 0, len(env))
+	for _, entry := range env {
+		key, _, ok := strings.Cut(entry, "=")
+		if !ok {
+			key = entry
+		}
+		fold := strings.ToLower(key)
+		if i, exists := index[fold]; exists {
+			out[i] = entry
+			continue
+		}
+		index[fold] = len(out)
+		out = append(out, entry)
+	}
+	return out
 }

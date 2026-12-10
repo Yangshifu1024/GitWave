@@ -3,6 +3,7 @@
 package oscommands
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -66,7 +67,7 @@ func startJobbedDescendant(t *testing.T) (*exec.Cmd, processJob, string) {
 	)
 	cmd := exec.Command("powershell", "-NoProfile", "-Command", script)
 	configureProcAttr(cmd)
-	job, err := startCommand(cmd)
+	job, err := startCommand(context.Background(), cmd)
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
