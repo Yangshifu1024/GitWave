@@ -11,3 +11,11 @@ func killProcessTree(cmd *exec.Cmd) {
 		_ = cmd.Process.Kill()
 	}
 }
+
+type processJob struct{}
+
+func assignProcessJob(*exec.Cmd) processJob { return processJob{} }
+
+func (*processJob) close() {}
+
+func (*processJob) terminate(cmd *exec.Cmd) { killProcessTree(cmd) }

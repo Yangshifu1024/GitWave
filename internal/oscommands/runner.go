@@ -55,6 +55,16 @@ func NewExecRunner() *ExecRunner {
 	return &ExecRunner{}
 }
 
+// testAfterWaitChosen, when non-nil, runs after select takes waitDone while
+// killed is still false and before the runCtx.Err check. Tests restore it
+// with t.Cleanup and must not call Run or RunStream from the hook.
+var testAfterWaitChosen func()
+
+// testBeforeSuccessDrain, when non-nil, runs only on the normal-exit path
+// before the post-wait drain. Tests restore it with t.Cleanup and must not
+// call Run or RunStream from the hook.
+var testBeforeSuccessDrain func()
+
 type syncBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -138,6 +148,11 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 		_ = errW.Close()
 		return -1, startErr
 	}
+	// Assign only after Start. Go's Cmd does not expose a main-thread handle,
+	// so the child cannot be created suspended. Close the job on every return;
+	// success must not kill leftovers, so the job is not kill-on-close.
+	tree := assignProcessJob(cmd)
+	defer tree.close()
 	_ = outW.Close()
 	_ = errW.Close()
 	defer func() {
@@ -174,16 +189,26 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 	case waitErr = <-waitDone:
 	case <-runCtx.Done():
 		killed = true
-		killProcessTree(cmd)
+		tree.terminate(cmd)
 		waitErr = <-waitDone
 	}
 
+	if !killed && testAfterWaitChosen != nil {
+		testAfterWaitChosen()
+	}
 	// waitDone and runCtx.Done() can both be ready. select may deliver the
 	// exit in that case; do not report success when the context is already
-	// done. killProcessTree is safe if the direct child has already exited.
+	// done. terminate still reaches descendants if the direct child has exited.
 	if !killed && runCtx.Err() != nil {
 		killed = true
-		killProcessTree(cmd)
+		tree.terminate(cmd)
+	}
+
+	cancelDrain := func() (int, error) {
+		tree.terminate(cmd)
+		_ = outR.Close()
+		_ = errR.Close()
+		return -1, runCtx.Err()
 	}
 
 	if killed {
@@ -191,13 +216,24 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 		// and wait briefly for drain goroutines to exit cleanly.
 		_ = outR.Close()
 		_ = errR.Close()
-		joinDrainTimeout(outDone, outR, 500*time.Millisecond)
-		joinDrainTimeout(errDone, errR, 500*time.Millisecond)
+		if err := joinDrainTimeout(outDone, outR, 500*time.Millisecond, runCtx); err != nil {
+			return cancelDrain()
+		}
+		if err := joinDrainTimeout(errDone, errR, 500*time.Millisecond, runCtx); err != nil {
+			return cancelDrain()
+		}
 		return -1, runCtx.Err()
 	}
 
-	joinDrainTimeout(outDone, outR, DrainJoinGrace)
-	joinDrainTimeout(errDone, errR, DrainJoinGrace)
+	if testBeforeSuccessDrain != nil {
+		testBeforeSuccessDrain()
+	}
+	if err := joinDrainTimeout(outDone, outR, DrainJoinGrace, runCtx); err != nil {
+		return cancelDrain()
+	}
+	if err := joinDrainTimeout(errDone, errR, DrainJoinGrace, runCtx); err != nil {
+		return cancelDrain()
+	}
 
 	if waitErr != nil {
 		var exitErr *exec.ExitError
@@ -209,14 +245,35 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 	return 0, nil
 }
 
-func joinDrainTimeout(done <-chan struct{}, pipe io.Closer, grace time.Duration) {
+// joinDrainTimeout waits for a pipe drain. A drain that has already finished
+// returns without consulting ctx, so a context canceled before this wait stays
+// the caller's post-select check. While the drain is still running, ctx.Done
+// is selected with the grace timer. A cancel during that wait returns
+// immediately, even if the drain finishes in the same instant, instead of
+// sitting out the rest of grace. The detach log is only emitted when the
+// grace elapses and ctx is still active.
+func joinDrainTimeout(done <-chan struct{}, pipe io.Closer, grace time.Duration, ctx context.Context) error {
+	select {
+	case <-done:
+		return nil
+	default:
+	}
+
 	timer := time.NewTimer(grace)
 	defer timer.Stop()
 	select {
 	case <-done:
+		return ctx.Err()
+	case <-ctx.Done():
+		return ctx.Err()
 	case <-timer.C:
+		if err := ctx.Err(); err != nil {
+			_ = pipe.Close()
+			return err
+		}
 		slog.Warn("pipe drain still active after child exit; detaching")
 		_ = pipe.Close()
+		return nil
 	}
 }
 

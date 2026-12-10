@@ -27,6 +27,7 @@ linters:
           allow:
             - $gostd
             - github.com/Yangshifu1024/GitWave/internal/oscommands
+            - golang.org/x/sys/windows
 
         infra-isolation:
           files:

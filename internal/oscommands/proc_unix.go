@@ -23,3 +23,13 @@ func killProcessTree(cmd *exec.Cmd) {
 	}
 	_ = cmd.Process.Kill()
 }
+
+// processJob is empty on Unix. The process group created by Setpgid still
+// receives killProcessTree after the leader has exited.
+type processJob struct{}
+
+func assignProcessJob(*exec.Cmd) processJob { return processJob{} }
+
+func (*processJob) close() {}
+
+func (*processJob) terminate(cmd *exec.Cmd) { killProcessTree(cmd) }
