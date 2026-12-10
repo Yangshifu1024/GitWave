@@ -26,11 +26,25 @@ var testAfterVerifiedMember func()
 var testAfterLeaderAbsence func()
 
 // testOnCapture counts identity opens. It does not decide membership.
+// After it returns, ownership is latched lost even if the leader has rejoined.
 var testOnCapture func(int)
+
+// scanHookLatched is set when a scheduling hook returns. Two later samples
+// that both see the leader back do not admit a pid read in that gap.
+var scanHookLatched bool
+
+func latchScheduledDeparture(leaderLost *bool) {
+	scanHookLatched = true
+	if leaderLost != nil {
+		*leaderLost = true
+	}
+	markGroupScanStopped()
+}
 
 func groupMemberPIDs(pgid int) []int {
 	clearGroupScanStopped()
 	clearVerifiedMembers()
+	scanHookLatched = false
 	if pgid <= 0 {
 		return nil
 	}
@@ -52,7 +66,8 @@ func groupMemberPIDs(pgid int) []int {
 	var out []int
 	leaderLost := false
 	for _, pid := range pids {
-		if leaderLost {
+		if leaderLost || scanHookLatched {
+			leaderLost = true
 			continue
 		}
 		// Sample before the read. Absence here rejects this pid and every later one.
@@ -68,23 +83,31 @@ func groupMemberPIDs(pgid int) []int {
 		if !ok || id.pgid != pgid {
 			continue
 		}
+		// This pid was matched before capture. A hook inside capture can move
+		// the leader out and back; that does not erase a match made before it,
+		// and it does reject every pid read afterward.
 		token, captured := captureProcIdentity(pid)
-		if !noteLeaderOwnership(pgid, &leaderLost) || !captured || token.pid != pid || token.pgid != pgid {
-			closeProcIdentity(token)
-			continue
+		if scanHookLatched {
+			leaderLost = true
 		}
-		addVerifiedMember(token)
-		out = append(out, pid)
+		if captured && token.pid == pid && token.pgid == pgid {
+			addVerifiedMember(token)
+			out = append(out, pid)
+		} else {
+			closeProcIdentity(token)
+		}
 		if testAfterVerifiedMember != nil {
 			hook := testAfterVerifiedMember
 			testAfterVerifiedMember = nil
 			hook()
-			_ = noteLeaderOwnership(pgid, &leaderLost)
+			latchScheduledDeparture(&leaderLost)
 		}
 		if pid == pgid && testAfterLaunchLeaderEntry != nil {
 			hook := testAfterLaunchLeaderEntry
 			testAfterLaunchLeaderEntry = nil
 			hook()
+			latchScheduledDeparture(&leaderLost)
+			// The leader may already have rejoined. That sample is still a loss.
 			_ = noteLeaderOwnership(pgid, &leaderLost)
 			if testAfterLeaderAbsence != nil {
 				rejoin := testAfterLeaderAbsence
@@ -92,14 +115,17 @@ func groupMemberPIDs(pgid int) []int {
 				rejoin()
 			}
 		}
+		if !noteLeaderOwnership(pgid, &leaderLost) {
+			continue
+		}
 	}
 	return out
 }
 
-// noteLeaderOwnership latches the first time the leader is outside the group.
-// A later rejoin does not clear that latch.
+// noteLeaderOwnership latches the first time the leader is outside the group,
+// and after a scheduling hook even when the leader has already rejoined.
 func noteLeaderOwnership(pgid int, leaderLost *bool) bool {
-	if *leaderLost || !launchLeaderOwns(pgid) {
+	if *leaderLost || scanHookLatched || !launchLeaderOwns(pgid) {
 		*leaderLost = true
 		markGroupScanStopped()
 		return false
@@ -140,6 +166,10 @@ func lookupProcIdentity(pid int) (procToken, bool) {
 func captureProcIdentity(pid int) (procToken, bool) {
 	if testOnCapture != nil {
 		testOnCapture(pid)
+		// A leave and rejoin inside this hook is still a departure. The next
+		// ownership sample must not succeed merely because the leader is back.
+		scanHookLatched = true
+		markGroupScanStopped()
 	}
 	fd, err := pidfdOpen(pid)
 	if err != nil {

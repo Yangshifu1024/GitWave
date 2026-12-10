@@ -284,14 +284,21 @@ func snapshotIfOriginalGroupLocked(cmd *exec.Cmd) {
 		hook()
 		descendantMu.Lock()
 	}
-	if len(verified) > 0 {
-		// These tokens were captured while the leader still owned the group.
-		// Do not open the raw pid again. A stopped scan keeps them even when
-		// the leader row was not reached.
-		retainVerified(cmd, stored, verified, stopped || !owns)
-		if !owns && directChildState(stored.pid) != childZombie {
+	if stopped {
+		// Departure sticks for this process. Do not recapture raw pids, and
+		// do not replace identities verified while ownership held.
+		if len(verified) > 0 {
+			retainVerified(cmd, stored, verified, true)
+		}
+		if directChildState(stored.pid) != childZombie && (owns || len(verified) > 0) {
 			leftLaunchGroup[cmd.Process] = true
 		}
+		return
+	}
+	if len(verified) > 0 {
+		// These tokens were captured while the leader still owned the group.
+		// Do not open the raw pid again.
+		retainVerified(cmd, stored, verified, false)
 		return
 	}
 	// These pids are the only candidates. Listing the group again would
