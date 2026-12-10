@@ -1168,6 +1168,12 @@ func TestEvictStuckPipeDoesNotBlockCanceledLookup(t *testing.T) {
 	historyLogWalksByKey[historyLogWalkKey{repo: fresh.repo, fp: fresh.fp}] = fresh
 	stopped := evictHistoryWalks()
 	historyOrdMu.Unlock()
+	// Production closes evicted pipes after releasing the walk lock.
+	for _, walk := range stopped {
+		if walk != nil {
+			walk.beginStop()
+		}
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
