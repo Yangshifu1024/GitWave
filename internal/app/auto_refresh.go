@@ -41,11 +41,12 @@ func (a *AppContext) SaveAutoRefreshConfig(ctx context.Context, cfg AutoRefreshC
 
 // AutoRefreshScheduler periodically fetches active workspace remotes in non-interactive mode.
 type AutoRefreshScheduler struct {
-	app     *AppContext
-	mu      sync.Mutex
-	stopCh  chan struct{}
-	wg      sync.WaitGroup
-	running bool
+	app        *AppContext
+	mu         sync.Mutex
+	stopCh     chan struct{}
+	wg         sync.WaitGroup
+	running    bool
+	tickCancel context.CancelFunc
 }
 
 // NewAutoRefreshScheduler creates a scheduler bound to app.
@@ -88,7 +89,20 @@ func (s *AutoRefreshScheduler) Start(
 					continue
 				}
 				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+				s.mu.Lock()
+				if !s.running {
+					s.mu.Unlock()
+					cancel()
+					return
+				}
+				s.tickCancel = cancel
+				s.mu.Unlock()
+
 				summary, err := s.app.FetchWorkspaceRepos(ctx, wsID)
+
+				s.mu.Lock()
+				s.tickCancel = nil
+				s.mu.Unlock()
 				cancel()
 				if err == nil && onSummary != nil {
 					onSummary(summary)
@@ -98,7 +112,7 @@ func (s *AutoRefreshScheduler) Start(
 	}()
 }
 
-// Stop halts background fetches cleanly and waits for the goroutine to exit.
+// Stop cancels an in-flight background fetch, then waits for the goroutine to exit.
 func (s *AutoRefreshScheduler) Stop() {
 	s.mu.Lock()
 	if !s.running {
@@ -107,6 +121,11 @@ func (s *AutoRefreshScheduler) Stop() {
 	}
 	s.running = false
 	close(s.stopCh)
+	cancel := s.tickCancel
+	s.tickCancel = nil
 	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 	s.wg.Wait()
 }

@@ -232,14 +232,24 @@ func effectiveWorkspaceSettings(ws *domain.Workspace, repo domain.RepoRef) domai
 	return out
 }
 
-// SyncCancelRegistry tracks cancel functions for active Fetch/Pull/Push operations per (workspaceID, repoID).
+// syncRegistration is one in-flight cancel registration.
+// id is monotonic and owned by the registry so cleanup can tell its own
+// entry from a newer one. Cancel functions are not comparable.
+type syncRegistration struct {
+	id     uint64
+	cancel context.CancelFunc
+}
+
+// SyncCancelRegistry tracks cancel functions for active Fetch/Pull/Push and
+// background fetch operations per (workspaceID, repoID).
 type SyncCancelRegistry struct {
 	mu      sync.Mutex
-	cancels map[string]context.CancelFunc
+	nextID  uint64
+	cancels map[string]syncRegistration
 }
 
 func newSyncCancelRegistry() *SyncCancelRegistry {
-	return &SyncCancelRegistry{cancels: make(map[string]context.CancelFunc)}
+	return &SyncCancelRegistry{cancels: make(map[string]syncRegistration)}
 }
 
 func syncKey(workspaceID, repoID string) string {
@@ -255,15 +265,19 @@ func (r *SyncCancelRegistry) Register(workspaceID, repoID string, parent context
 
 	r.mu.Lock()
 	if prev, ok := r.cancels[key]; ok {
-		prev()
+		prev.cancel()
 	}
-	r.cancels[key] = cancel
+	r.nextID++
+	id := r.nextID
+	r.cancels[key] = syncRegistration{id: id, cancel: cancel}
 	r.mu.Unlock()
 
 	cleanup := func() {
 		cancel()
 		r.mu.Lock()
-		delete(r.cancels, key)
+		if cur, ok := r.cancels[key]; ok && cur.id == id {
+			delete(r.cancels, key)
+		}
 		r.mu.Unlock()
 	}
 	return ctx, cleanup
@@ -272,10 +286,10 @@ func (r *SyncCancelRegistry) Register(workspaceID, repoID string, parent context
 // Cancel cancels an in-flight sync operation for (workspaceID, repoID).
 func (r *SyncCancelRegistry) Cancel(workspaceID, repoID string) bool {
 	r.mu.Lock()
-	cancel, ok := r.cancels[syncKey(workspaceID, repoID)]
+	entry, ok := r.cancels[syncKey(workspaceID, repoID)]
 	r.mu.Unlock()
 	if ok {
-		cancel()
+		entry.cancel()
 	}
 	return ok
 }
@@ -284,8 +298,8 @@ func (r *SyncCancelRegistry) Cancel(workspaceID, repoID string) bool {
 func (r *SyncCancelRegistry) CancelAll() {
 	r.mu.Lock()
 	list := make([]context.CancelFunc, 0, len(r.cancels))
-	for k, fn := range r.cancels {
-		list = append(list, fn)
+	for k, entry := range r.cancels {
+		list = append(list, entry.cancel)
 		delete(r.cancels, k)
 	}
 	r.mu.Unlock()

@@ -153,13 +153,17 @@ func (a *AppContext) FetchWorkspaceRepos(ctx context.Context, workspaceID string
 			continue
 		}
 		summary.Total++
-		fetchErr := a.runWithWatcherSuppressed(func() error {
-			return a.Git.Fetch(ctx, r.Path, gitcli.FetchOptions{
-				Remote:  remotes[0],
-				Prune:   true,
-				AskPass: nil, // Never pop askpass dialogs in background auto-refresh.
+		fetchErr := func() error {
+			syncCtx, cleanup := a.syncCancels.Register(workspaceID, r.ID, ctx)
+			defer cleanup()
+			return a.runWithWatcherSuppressed(func() error {
+				return a.Git.Fetch(syncCtx, r.Path, gitcli.FetchOptions{
+					Remote:  remotes[0],
+					Prune:   true,
+					AskPass: nil, // Never pop askpass dialogs in background auto-refresh.
+				})
 			})
-		})
+		}()
 		if fetchErr == nil {
 			summary.Succeeded++
 		} else {
