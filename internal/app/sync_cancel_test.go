@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"runtime"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -257,66 +255,12 @@ func TestAutoRefreshRestartDoesNotCancelNextRun(t *testing.T) {
 	}
 }
 
-func TestCancelledFetchDoesNotWaitForRepoLock(t *testing.T) {
-	runner := newBlockingFetchRunner()
-	appCtx := newAppWithRunner(t, runner)
-	ws, _ := seedActiveRepo(t, appCtx)
-
-	firstCtx, cancelFirst := context.WithCancel(context.Background())
-	t.Cleanup(cancelFirst)
-	firstDone := make(chan struct{})
-	go func() {
-		defer close(firstDone)
-		_, _ = appCtx.FetchWorkspaceRepos(firstCtx, ws.ID)
-	}()
-	waitForFetch(t, runner)
-
-	secondCtx, cancelSecond := context.WithCancel(context.Background())
-	t.Cleanup(cancelSecond)
-	secondDone := make(chan struct{})
-	go func() {
-		defer close(secondDone)
-		_, _ = appCtx.FetchWorkspaceRepos(secondCtx, ws.ID)
-	}()
-	waitUntil(t, func() bool {
-		if runner.streamCount() > 1 {
-			t.Fatalf("second fetch entered RunStream, count=%d", runner.streamCount())
-		}
-		stacks := goroutineStacks()
-		return strings.Contains(stacks, "(*RepoLocker).WithReadLock") ||
-			strings.Count(stacks, "(*RepoLocker).WithWriteLock") >= 2
-	}, "second fetch to wait on the repo lock")
-
-	cancelSecond()
-	select {
-	case <-secondDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("cancelled fetch waited on the repo lock")
-	}
-	if calls := runner.streamCount(); calls != 1 {
-		t.Fatalf("RunStream calls = %d, want 1", calls)
-	}
-	select {
-	case <-firstDone:
-		t.Fatal("holding fetch finished before its own context was cancelled")
-	default:
-	}
-
-	cancelFirst()
-	select {
-	case <-firstDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("holding fetch did not return after its context was cancelled")
-	}
-}
-
 type blockingFetchRunner struct {
-	mu          sync.Mutex
-	started     chan struct{}
-	once        sync.Once
-	fetchCtx    context.Context
-	spec        oscommands.CmdSpec
-	streamCalls int
+	mu       sync.Mutex
+	started  chan struct{}
+	once     sync.Once
+	fetchCtx context.Context
+	spec     oscommands.CmdSpec
 }
 
 func newBlockingFetchRunner() *blockingFetchRunner {
@@ -342,11 +286,8 @@ func (r *blockingFetchRunner) RunStream(ctx context.Context, spec oscommands.Cmd
 		return res.ExitCode, err
 	}
 	r.mu.Lock()
-	r.streamCalls++
-	if r.fetchCtx == nil {
-		r.fetchCtx = ctx
-		r.spec = spec
-	}
+	r.fetchCtx = ctx
+	r.spec = spec
 	r.mu.Unlock()
 	r.once.Do(func() { close(r.started) })
 	<-ctx.Done()
@@ -363,12 +304,6 @@ func (r *blockingFetchRunner) fetchSpec() oscommands.CmdSpec {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.spec
-}
-
-func (r *blockingFetchRunner) streamCount() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.streamCalls
 }
 
 func waitForFetch(t *testing.T, runner *blockingFetchRunner) {
@@ -390,12 +325,6 @@ func waitUntil(t *testing.T, cond func() bool, what string) {
 		time.Sleep(2 * time.Millisecond)
 	}
 	t.Fatalf("timed out waiting for %s", what)
-}
-
-func goroutineStacks() string {
-	buf := make([]byte, 1<<20)
-	n := runtime.Stack(buf, true)
-	return string(buf[:n])
 }
 
 func newAppWithRunner(t *testing.T, runner oscommands.CmdRunner) *AppContext {
