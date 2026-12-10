@@ -397,6 +397,18 @@ func TestStartWaitRecycledIdentityIsNotSignaled(t *testing.T) {
 		_ = replacement.Process.Kill()
 		_, _ = replacement.Process.Wait()
 	})
+	// After the identity matches, point the numeric pid at the replacement.
+	// Delivery must signal the captured identity, not that later number.
+	var checkMu sync.Mutex
+	compared := 0
+	prevCheck := testAfterIdentityCheck
+	testAfterIdentityCheck = func(id *procToken) {
+		checkMu.Lock()
+		compared++
+		checkMu.Unlock()
+		id.pid = replacement.Process.Pid
+	}
+	t.Cleanup(func() { testAfterIdentityCheck = prevCheck })
 	cancel()
 	deadline = time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
@@ -404,6 +416,12 @@ func TestStartWaitRecycledIdentityIsNotSignaled(t *testing.T) {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+	checkMu.Lock()
+	n := compared
+	checkMu.Unlock()
+	if n == 0 {
+		t.Fatal("identity comparison did not run")
 	}
 	if err := syscall.Kill(replacement.Process.Pid, 0); err != nil {
 		t.Fatalf("replacement pid %d was signaled: %v", replacement.Process.Pid, err)

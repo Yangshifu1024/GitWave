@@ -42,17 +42,32 @@ func releaseStartedProcess(cmd *exec.Cmd) {
 		return
 	}
 	descendantMu.Lock()
+	ids := descendantIDs[cmd.Process]
 	delete(descendantIDs, cmd.Process)
 	descendantMu.Unlock()
+	for _, id := range ids {
+		closeProcIdentity(id)
+	}
+}
+
+func closeProcIdentity(id procToken) {
+	// handle 0 is stdin. A captured pidfd is a new descriptor.
+	if id.handle > 0 {
+		_ = syscall.Close(id.handle)
+	}
 }
 
 // procToken is a descendant's identity, captured while the direct child's
-// process-group id still belongs to that child.
+// process-group id still belongs to that child. pid is the number observed
+// at capture. Delivery signals handle or version, not a pid re-checked later.
+// handle is a pidfd, or -1 when the platform has no fd for the process.
 type procToken struct {
-	pid    int
-	pgid   int
-	start  uint64
-	start2 uint64
+	pid     int
+	pgid    int
+	start   uint64
+	start2  uint64
+	version uint32
+	handle  int
 }
 
 var descendantMu sync.Mutex
@@ -63,6 +78,11 @@ var testDirectChildState func(pid int) (childState, bool)
 
 // Referenced so a test can observe that cancellation does not signal a group.
 var _ = testOnGroupSignal
+
+// testAfterIdentityCheck, when set by a test, runs after a descendant's
+// captured identity still matches and before delivery. It may replace the
+// numeric pid. Delivery must keep signaling the identity captured earlier.
+var testAfterIdentityCheck func(*procToken)
 
 func noteExitedChild(cmd *exec.Cmd) {
 	if cmd == nil || cmd.Process == nil || cmd.Process.Pid <= 0 {
@@ -105,17 +125,23 @@ func snapshotDescendants(cmd *exec.Cmd) {
 		if pid <= 0 || pid == leader {
 			continue
 		}
-		id, ok := lookupProcIdentity(pid)
+		id, ok := captureProcIdentity(pid)
 		if !ok || id.pgid != leader {
+			closeProcIdentity(id)
 			continue
 		}
 		ids = append(ids, id)
 	}
 	descendantMu.Lock()
+	var prev []procToken
 	if len(ids) > 0 {
+		prev = descendantIDs[cmd.Process]
 		descendantIDs[cmd.Process] = ids
 	}
 	descendantMu.Unlock()
+	for _, id := range prev {
+		closeProcIdentity(id)
+	}
 }
 
 func cleanupDescendants(cmd *exec.Cmd) {
@@ -129,15 +155,24 @@ func cleanupDescendants(cmd *exec.Cmd) {
 	leader := cmd.Process.Pid
 	for _, id := range ids {
 		if id.pid <= 0 || id.pid == leader {
+			closeProcIdentity(id)
 			continue
 		}
-		// A recycled pid has a different start time. Do not signal it,
-		// and do not signal the direct child.
+		// Skip a pid whose identity is already gone. The signal below still
+		// names the identity captured at the snapshot, not this lookup.
 		cur, ok := lookupProcIdentity(id.pid)
-		if !ok || cur.pid != id.pid || cur.start != id.start || cur.start2 != id.start2 {
+		if !ok || cur.pid != id.pid || cur.start != id.start || cur.start2 != id.start2 || cur.version != id.version {
+			closeProcIdentity(cur)
+			closeProcIdentity(id)
 			continue
 		}
-		_ = syscall.Kill(id.pid, syscall.SIGKILL)
+		closeProcIdentity(cur)
+		captured := id
+		if testAfterIdentityCheck != nil {
+			testAfterIdentityCheck(&id)
+		}
+		_ = deliverSignal(captured)
+		closeProcIdentity(captured)
 	}
 }
 
@@ -175,9 +210,9 @@ func killProcessTree(cmd *exec.Cmd) error {
 	return direct
 }
 
-// killDirectChild classifies from the child's outcome. Process.Kill returns
-// nil for a zombie, so that success is not proof this call ended a live child.
-// An unknown probe still terminates the original process object.
+// killDirectChild classifies from the delivery, not from Process.Kill.
+// Process.Kill returns nil for a zombie, so that nil is not proof this call
+// ended a live child. An unknown probe still terminates the original process.
 func killDirectChild(cmd *exec.Cmd) error {
 	if cmd == nil || cmd.Process == nil {
 		return errNoProcess
@@ -187,24 +222,26 @@ func killDirectChild(cmd *exec.Cmd) error {
 	}
 	state := observeChildState(cmd.Process.Pid)
 	if state == childRunning && testAfterFinalProbe != nil {
+		// The hook may signal the child. It does not choose the result.
 		testAfterFinalProbe(cmd)
-		state = observeChildState(cmd.Process.Pid)
 	}
 	switch state {
-	case childZombie, childReaped:
-		// Already dead. Do not signal, and do not report cancellation.
+	case childReaped:
 		return errProcessExited
 	case childUnknown:
 		if err := cmd.Process.Kill(); err != nil {
 			return err
 		}
-		// Kill's nil is ambiguous when the probe could not see the child.
-		// The process object was targeted; the OS status is kept.
+		// The probe could not see whether the child was alive. Nil is ambiguous.
 		return errProcessExited
 	default:
-		// Still running at this classification. Kill the original process.
-		// A child that already died is handled above; Kill's nil is not used
-		// as proof in that case.
-		return cmd.Process.Kill()
+		// Running, or a signal landed after that observation. signalLiveChild
+		// returns nil only when its own delivery ended a child that was still
+		// alive. Process.Kill's nil on the failure path is not that proof.
+		if err := signalLiveChild(cmd); err != nil {
+			_ = cmd.Process.Kill()
+			return errProcessExited
+		}
+		return nil
 	}
 }
