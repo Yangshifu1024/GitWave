@@ -29,7 +29,9 @@ var builtinMigrations = []migrationDef{
 
 // Apply runs any pending built-in schema migrations inside a single BEGIN IMMEDIATE transaction.
 // It is idempotent and safely skips unknown higher versions to support downgrade runs.
+// A nil context is equivalent to context.Background().
 func Apply(ctx context.Context, db *sql.DB) error {
+	ctx = contextOrBackground(ctx)
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return mapMigrationErr(err)
@@ -39,14 +41,21 @@ func Apply(ctx context.Context, db *sql.DB) error {
 	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
 		return mapMigrationErr(err)
 	}
+	committed := false
+	defer func() {
+		if !committed {
+			// Release the transaction before returning the connection to the pool,
+			// including when cancellation caused the migration to fail.
+			_, _ = conn.ExecContext(context.WithoutCancel(ctx), "ROLLBACK")
+		}
+	}()
 	if err := applyInner(ctx, conn); err != nil {
-		_, _ = conn.ExecContext(ctx, "ROLLBACK")
 		return err
 	}
 	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
-		_, _ = conn.ExecContext(ctx, "ROLLBACK")
 		return mapMigrationErr(err)
 	}
+	committed = true
 	return nil
 }
 
