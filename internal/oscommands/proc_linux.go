@@ -26,25 +26,20 @@ var testAfterVerifiedMember func()
 var testAfterLeaderAbsence func()
 
 // testOnCapture counts identity opens. It does not decide membership.
-// After it returns, ownership is latched lost even if the leader has rejoined.
 var testOnCapture func(int)
 
-// scanHookLatched is set when a scheduling hook returns. Two later samples
-// that both see the leader back do not admit a pid read in that gap.
-var scanHookLatched bool
-
-func latchScheduledDeparture(leaderLost *bool) {
-	scanHookLatched = true
-	if leaderLost != nil {
-		*leaderLost = true
-	}
-	markGroupScanStopped()
+// leaderSample is one observation of whether the leader still owns pgid and
+// how far it has executed. A changed run count means the leader ran between
+// samples, so a group read in that gap is not covered.
+type leaderSample struct {
+	owns     bool
+	activity uint64
+	have     bool
 }
 
 func groupMemberPIDs(pgid int) []int {
 	clearGroupScanStopped()
 	clearVerifiedMembers()
-	scanHookLatched = false
 	if pgid <= 0 {
 		return nil
 	}
@@ -60,77 +55,153 @@ func groupMemberPIDs(pgid int) []int {
 		}
 		pids = append(pids, pid)
 	}
-	// /proc pid entries are walked in ascending order. Ownership lost during
-	// the scan stays lost: a later rejoin does not admit pids read after that.
+	// /proc pid entries are walked in ascending order. A pid is a member only
+	// when ownership samples cover the read that matched it.
 	sort.Ints(pids)
 	var out []int
 	leaderLost := false
+	var covered leaderSample
+	haveCovered := false
 	for _, pid := range pids {
-		if leaderLost || scanHookLatched {
-			leaderLost = true
+		if leaderLost {
 			continue
 		}
-		// Sample before the read. Absence here rejects this pid and every later one.
-		if !noteLeaderOwnership(pgid, &leaderLost) {
+		before := sampleLeader(pgid)
+		if !before.owns {
+			noteLeaderOutside(&leaderLost)
 			continue
 		}
-		id, ok := lookupProcIdentity(pid)
-		// Accept the candidate only if the leader still owns the group, and
-		// not if any earlier sample in this scan saw the leader gone.
-		if !noteLeaderOwnership(pgid, &leaderLost) {
-			continue
-		}
-		if !ok || id.pgid != pgid {
-			continue
-		}
-		// This pid was matched before capture. A hook inside capture can move
-		// the leader out and back; that does not erase a match made before it,
-		// and it does reject every pid read afterward.
-		token, captured := captureProcIdentity(pid)
-		if scanHookLatched {
-			leaderLost = true
-		}
-		if captured && token.pid == pid && token.pgid == pgid {
-			addVerifiedMember(token)
-			out = append(out, pid)
-		} else {
-			closeProcIdentity(token)
-		}
-		if testAfterVerifiedMember != nil {
+		ranHook := false
+		if haveCovered && testAfterVerifiedMember != nil {
 			hook := testAfterVerifiedMember
 			testAfterVerifiedMember = nil
 			hook()
-			latchScheduledDeparture(&leaderLost)
+			ranHook = true
 		}
+		id, ok := lookupProcIdentity(pid)
+		if !ok || id.pgid != pgid {
+			if ranHook {
+				noteLeaderAfterSchedule(pgid, &leaderLost, before)
+			}
+			continue
+		}
+		// Joined during the gap since the last covered sample: the leader ran
+		// (setpgid out and back) before this read. Not a member.
+		if haveCovered && activityChanged(covered, before) {
+			leaderLost = true
+			continue
+		}
+		token, captured := captureProcIdentity(pid)
+		after := sampleLeader(pgid)
+		if !after.owns {
+			noteLeaderOutside(&leaderLost)
+			closeProcIdentity(token)
+			continue
+		}
+		if activityChanged(before, after) || !captured || token.pid != pid || token.pgid != pgid {
+			if activityChanged(before, after) {
+				leaderLost = true
+			}
+			closeProcIdentity(token)
+			continue
+		}
+		addVerifiedMember(token)
+		out = append(out, pid)
+		covered = after
+		haveCovered = true
 		if pid == pgid && testAfterLaunchLeaderEntry != nil {
 			hook := testAfterLaunchLeaderEntry
 			testAfterLaunchLeaderEntry = nil
 			hook()
-			latchScheduledDeparture(&leaderLost)
-			// The leader may already have rejoined. That sample is still a loss.
-			_ = noteLeaderOwnership(pgid, &leaderLost)
+			noteLeaderAfterSchedule(pgid, &leaderLost, covered)
 			if testAfterLeaderAbsence != nil {
 				rejoin := testAfterLeaderAbsence
 				testAfterLeaderAbsence = nil
 				rejoin()
 			}
 		}
-		if !noteLeaderOwnership(pgid, &leaderLost) {
-			continue
-		}
 	}
 	return out
 }
 
-// noteLeaderOwnership latches the first time the leader is outside the group,
-// and after a scheduling hook even when the leader has already rejoined.
-func noteLeaderOwnership(pgid int, leaderLost *bool) bool {
-	if *leaderLost || scanHookLatched || !launchLeaderOwns(pgid) {
-		*leaderLost = true
-		markGroupScanStopped()
-		return false
+// noteLeaderOutside records a sample that saw the live leader outside the
+// launch group. That departure sticks for later pids and for the next scan.
+func noteLeaderOutside(leaderLost *bool) {
+	*leaderLost = true
+	markGroupScanStopped()
+}
+
+// noteLeaderAfterSchedule samples once a scheduling hook has returned.
+// Seeing the leader outside, or a run count that moved, latches the loss.
+// The hook's return itself is not that evidence.
+func noteLeaderAfterSchedule(pgid int, leaderLost *bool, covered leaderSample) {
+	post := sampleLeader(pgid)
+	if !post.owns {
+		noteLeaderOutside(leaderLost)
+		return
 	}
-	return true
+	if activityChanged(covered, post) {
+		*leaderLost = true
+	}
+}
+
+func activityChanged(a, b leaderSample) bool {
+	if !a.have || !b.have {
+		return true
+	}
+	return a.activity != b.activity
+}
+
+func sampleLeader(pgid int) leaderSample {
+	owns := launchLeaderOwns(pgid)
+	activity, have := leaderRunCount(pgid)
+	return leaderSample{owns: owns, activity: activity, have: have}
+}
+
+// leaderRunCount is the leader's executed work. setpgid changes it because
+// the leader has to run. A count that moves between samples does not prove
+// the leader stayed in the group for the whole gap.
+func leaderRunCount(pid int) (uint64, bool) {
+	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/status")
+	if err != nil {
+		return 0, false
+	}
+	var vol, nonvol uint64
+	var sawVol, sawNon bool
+	for _, line := range strings.Split(string(raw), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		n, err := strconv.ParseUint(fields[len(fields)-1], 10, 64)
+		if err != nil {
+			continue
+		}
+		switch fields[0] {
+		case "voluntary_ctxt_switches:":
+			vol, sawVol = n, true
+		case "nonvoluntary_ctxt_switches:":
+			nonvol, sawNon = n, true
+		}
+	}
+	if !sawVol || !sawNon {
+		return 0, false
+	}
+	count := vol + nonvol
+	if sched, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/schedstat"); err == nil {
+		fields := strings.Fields(string(sched))
+		if len(fields) >= 1 {
+			if n, err := strconv.ParseUint(fields[0], 10, 64); err == nil {
+				count += n
+			}
+		}
+		if len(fields) >= 3 {
+			if n, err := strconv.ParseUint(fields[2], 10, 64); err == nil {
+				count += n
+			}
+		}
+	}
+	return count, true
 }
 
 func launchLeaderOwns(pgid int) bool {
@@ -166,10 +237,6 @@ func lookupProcIdentity(pid int) (procToken, bool) {
 func captureProcIdentity(pid int) (procToken, bool) {
 	if testOnCapture != nil {
 		testOnCapture(pid)
-		// A leave and rejoin inside this hook is still a departure. The next
-		// ownership sample must not succeed merely because the leader is back.
-		scanHookLatched = true
-		markGroupScanStopped()
 	}
 	fd, err := pidfdOpen(pid)
 	if err != nil {
