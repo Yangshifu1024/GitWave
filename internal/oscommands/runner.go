@@ -178,6 +178,9 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 
 	waitDone := make(chan error, 1)
 	go func() {
+		// Snapshot descendants before this wait reaps the leader. A reap in
+		// the middle of the group enumeration can capture reused pids.
+		noteExitedChild(cmd)
 		waitDone <- cmd.Wait()
 	}()
 

@@ -497,12 +497,21 @@ func TestStartWaitReusedPIDIsNotGivenCapturedIdentity(t *testing.T) {
 		_ = replacement.Process.Kill()
 		_, _ = replacement.Process.Wait()
 	})
-	// The number now names the replacement. The captured version and handle stay.
+	// Same start time as a replacement, with the captured version left in place.
+	// A kill-time lookup would adopt the replacement's version and signal it.
+	repl, ok := lookupProcIdentity(replacement.Process.Pid)
+	if !ok {
+		t.Fatal("replacement identity was not readable")
+	}
 	descendantMu.Lock()
 	stored.pid = replacement.Process.Pid
+	stored.start = repl.start
+	stored.start2 = repl.start2
 	directChild[cmd.Process] = stored
 	descendantMu.Unlock()
-	_ = signalLiveChild(cmd)
+	if err := signalLiveChild(cmd); err == nil {
+		t.Fatal("kill path accepted a reused pid")
+	}
 	if err := syscall.Kill(replacement.Process.Pid, 0); err != nil {
 		t.Fatalf("reused pid %d was signaled: %v", replacement.Process.Pid, err)
 	}
@@ -534,6 +543,9 @@ func TestStartWaitReapedGroupIsNotResnapshotted(t *testing.T) {
 		t.Fatal(err)
 	}
 	noteExitedChild(cmd)
+	if directChildState(cmd.Process.Pid) != childZombie {
+		t.Fatalf("leader state after snapshot = %v, want unreaped zombie", directChildState(cmd.Process.Pid))
+	}
 	line, err := bufio.NewReader(stdout).ReadString('\n')
 	if err != nil {
 		t.Fatal(err)
@@ -615,6 +627,30 @@ func TestStartWaitReapedGroupIsNotResnapshotted(t *testing.T) {
 	}
 	if err := syscall.Kill(replacement.Process.Pid, 0); err != nil {
 		t.Fatalf("reused group leader %d was signaled: %v", replacement.Process.Pid, err)
+	}
+}
+
+func TestRunStreamCancelTerminatesCapturedDescendant(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := NewExecRunner().RunStream(ctx, CmdSpec{
+			Program: "sh",
+			Args:    []string{"-c", "sleep 60 & wait"},
+			Timeout: -1,
+		}, io.Discard, io.Discard)
+		errCh <- err
+	}()
+	time.Sleep(150 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-errCh:
+		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("RunStream = %v, want cancellation after the descendant is terminated", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("RunStream blocked; the captured descendant was not terminated")
 	}
 }
 

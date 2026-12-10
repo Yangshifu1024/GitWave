@@ -314,14 +314,26 @@ func killDirectChild(cmd *exec.Cmd) error {
 		// The probe could not see whether the child was alive. Nil is ambiguous.
 		return errProcessExited
 	default:
-		// Signal the identity captured at start. Looking the pid up here can
-		// bind a process that reused the number. Process.Kill returns nil for
-		// a zombie, and that nil is not a claim that this call ended a live child.
+		// Signal only the identity captured at start. A nil from that call, or
+		// from Process.Kill on a zombie, does not by itself record a claim.
 		if err := signalLiveChild(cmd); err != nil {
-			_ = cmd.Process.Kill()
+			if cmd.Process != nil && childStillUnreaped(cmd.Process.Pid) {
+				_ = cmd.Process.Kill()
+			}
 			return errProcessExited
 		}
 		return nil
+	}
+}
+
+// childStillUnreaped reports that pid is still this process's child. A reused
+// number is not our child and must not be signaled.
+func childStillUnreaped(pid int) bool {
+	switch directChildState(pid) {
+	case childRunning, childZombie:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -332,29 +344,58 @@ func signalLiveChild(cmd *exec.Cmd) error {
 	descendantMu.Lock()
 	id, ok := directChild[cmd.Process]
 	descendantMu.Unlock()
-	if !ok {
+	if !ok || cmd.Process.Pid != id.pid {
 		return errProcessExited
 	}
-	if err := signalCapturedChild(id); err == nil {
-		return markDirectKill(cmd)
-	}
-	// The captured generation was not signaled. An unreaped child cannot have
-	// its pid reused. Exec keeps the start time and changes the pid version;
-	// a different process does not keep that start time.
+	// Already exited. The signal call can still return nil; that is not a claim.
 	if directChildState(id.pid) != childRunning {
 		return errProcessExited
 	}
-	cur, ok := lookupProcIdentity(id.pid)
-	if !ok || cur.pid != id.pid || cur.start != id.start || cur.start2 != id.start2 || cur.version == id.version {
-		closeProcIdentity(cur)
+	// Only the token captured at start. Never signal a token read at kill time.
+	if err := signalCapturedChild(id); err != nil {
+		// Exec keeps this unreaped child and changes its pid version.
+		// A replacement does not keep the captured start time. Kill the
+		// original process object only when the start time still matches.
+		if !sameCapturedStart(id) {
+			return errProcessExited
+		}
+		if err := cmd.Process.Kill(); err != nil {
+			return errProcessExited
+		}
+	}
+	// The claim is that this unreaped child stopped running. A nil signal is not.
+	if !childStoppedRunning(id.pid) {
 		return errProcessExited
 	}
-	if err := signalCapturedChild(cur); err != nil {
-		closeProcIdentity(cur)
-		return err
-	}
-	closeProcIdentity(cur)
 	return markDirectKill(cmd)
+}
+
+func childStoppedRunning(pid int) bool {
+	deadline := time.Now().Add(100 * time.Millisecond)
+	for {
+		switch directChildState(pid) {
+		case childZombie, childReaped:
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// sameCapturedStart reports that pid is still the process captured in id.
+// It does not return a token for the caller to signal.
+func sameCapturedStart(id procToken) bool {
+	if directChildState(id.pid) != childRunning {
+		return false
+	}
+	cur, ok := lookupProcIdentity(id.pid)
+	if !ok {
+		return false
+	}
+	defer closeProcIdentity(cur)
+	return cur.pid == id.pid && cur.start == id.start && cur.start2 == id.start2
 }
 
 func markDirectKill(cmd *exec.Cmd) error {
