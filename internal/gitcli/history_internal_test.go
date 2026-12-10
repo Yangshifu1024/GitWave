@@ -9,10 +9,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Yangshifu1024/GitWave/internal/domain"
 	"github.com/Yangshifu1024/GitWave/internal/domain/errcodes"
+	"github.com/Yangshifu1024/GitWave/internal/oscommands"
 )
 
 func TestHistorySnapshotHitDoesNotStatLooseRefs(t *testing.T) {
@@ -483,6 +486,250 @@ func TestHistoryCursorRejectsDifferentFilter(t *testing.T) {
 	plain, err := client.CommitLogPage(ctx, dir, HistoryPageOptions{Limit: 1, Query: "k"})
 	if err != nil || len(plain.Commits) != 1 || plain.Commits[0].MessageSummary != "keep-new" {
 		t.Fatalf("other filter started at %+v, want keep-new", plain.Commits)
+	}
+}
+
+func TestCommitLogPageKeepsOutputAfterGitExits(t *testing.T) {
+	dir := t.TempDir()
+	git := historyGit(t, dir)
+	git("init", "-b", "main")
+	git("config", "user.name", "Test User")
+	git("config", "user.email", "test@example.com")
+	const total = 20
+	for i := 0; i < total; i++ {
+		if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte(fmt.Sprintf("%d\n", i)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		git("add", "f.txt")
+		git("commit", "-m", fmt.Sprintf("c%02d", i))
+	}
+	client, err := NewClient(ClientOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	ctx := context.Background()
+	page, err := client.CommitLogPage(ctx, dir, HistoryPageOptions{Limit: 1})
+	if err != nil || page.NextCursor == nil || len(page.Commits) != 1 {
+		t.Fatalf("page1: %+v err=%v", page, err)
+	}
+	time.Sleep(oscommands.DrainJoinGrace + time.Second)
+	var got []string
+	got = append(got, page.Commits[0].MessageSummary)
+	cursor := *page.NextCursor
+	for pageN := 0; pageN < total; pageN++ {
+		next, err := client.CommitLogPage(ctx, dir, HistoryPageOptions{Limit: 5, Cursor: cursor})
+		if err != nil {
+			t.Fatalf("page %d: %v", pageN, err)
+		}
+		if len(next.Commits) == 0 {
+			t.Fatal("continuation was truncated to the commits already buffered")
+		}
+		for _, commit := range next.Commits {
+			got = append(got, commit.MessageSummary)
+		}
+		if !next.HasMore {
+			break
+		}
+		cursor = *next.NextCursor
+	}
+	if len(got) != total {
+		t.Fatalf("after Git exited, history has %d commits, want %d (%v)", len(got), total, got)
+	}
+}
+
+func TestHistoryWalkDelayedStartDoesNotPublishOldCount(t *testing.T) {
+	dir := t.TempDir()
+	git := historyGit(t, dir)
+	git("init", "-b", "main")
+	git("config", "user.name", "Test User")
+	git("config", "user.email", "test@example.com")
+	if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "f.txt")
+	git("commit", "-m", "one")
+	if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("two\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "f.txt")
+	git("commit", "-m", "two")
+
+	var oldFp string
+	var hookErr error
+	moved := false
+	prev := historyBeforeGitStart
+	historyBeforeGitStart = func() {
+		if moved {
+			return
+		}
+		moved = true
+		historySnapMu.Lock()
+		oldFp = historySnaps[historyRepoKey(dir)].snap.fp
+		historySnapMu.Unlock()
+		if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("three\n"), 0o644); err != nil {
+			hookErr = err
+			return
+		}
+		add := exec.Command("git", "add", "f.txt")
+		add.Dir = dir
+		if out, err := add.CombinedOutput(); err != nil {
+			hookErr = fmt.Errorf("add: %v\n%s", err, out)
+			return
+		}
+		commit := exec.Command("git", "commit", "-m", "three")
+		commit.Dir = dir
+		if out, err := commit.CombinedOutput(); err != nil {
+			hookErr = fmt.Errorf("commit: %v\n%s", err, out)
+		}
+	}
+	t.Cleanup(func() { historyBeforeGitStart = prev })
+
+	client, err := NewClient(ClientOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	page, err := client.CommitLogPage(context.Background(), dir, HistoryPageOptions{Limit: 1})
+	if hookErr != nil {
+		t.Fatal(hookErr)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if oldFp == "" {
+		t.Fatal("Git started before the delaying hook")
+	}
+	if page.SnapshotSize == 2 {
+		t.Fatal("returned the old count after Git started late")
+	}
+	for _, commit := range page.Commits {
+		if commit.MessageSummary == "three" && page.SnapshotSize < 3 {
+			t.Fatal("returned the new tip under the old count")
+		}
+	}
+	for _, walk := range walksForRepo(dir) {
+		if walk.fp == oldFp {
+			t.Fatalf("cached walk %s under the fingerprint from before Git started", walk.id)
+		}
+	}
+}
+
+func TestCommitLogPageCancelLeavesWalkUsable(t *testing.T) {
+	dir := t.TempDir()
+	git := historyGit(t, dir)
+	git("init", "-b", "main")
+	git("config", "user.name", "Test User")
+	git("config", "user.email", "test@example.com")
+	for i := 0; i < 5; i++ {
+		if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte(fmt.Sprintf("%d\n", i)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		git("add", "f.txt")
+		git("commit", "-m", fmt.Sprintf("c%d", i))
+	}
+	historyBlockAfter = 2
+	t.Cleanup(func() {
+		historyBlockAfter = 0
+		historyOnReadWait = nil
+	})
+	client, err := NewClient(ClientOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	page, err := client.CommitLogPage(context.Background(), dir, HistoryPageOptions{Limit: 1})
+	if err != nil || page.NextCursor == nil {
+		t.Fatalf("page1: %+v err=%v", page, err)
+	}
+	walks := walksForRepo(dir)
+	if len(walks) != 1 || walks[0].stdout.release == nil {
+		t.Fatal("walk writer was not blocked")
+	}
+	waited := make(chan struct{})
+	var once sync.Once
+	historyOnReadWait = func() {
+		once.Do(func() { close(waited) })
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() {
+		_, callErr := client.CommitLogPage(ctx, dir, HistoryPageOptions{Limit: 1, Cursor: *page.NextCursor})
+		errCh <- callErr
+	}()
+	select {
+	case <-waited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("canceled page was not blocked reading stdout")
+	}
+	cancel()
+	select {
+	case callErr := <-errCh:
+		if !errors.Is(callErr, context.Canceled) {
+			t.Fatalf("canceled page returned %v", callErr)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("canceled page stayed blocked")
+	}
+	close(walks[0].stdout.release)
+	next, err := client.CommitLogPage(context.Background(), dir, HistoryPageOptions{Limit: 1, Cursor: *page.NextCursor})
+	if err != nil || len(next.Commits) != 1 || next.Commits[0].SHA == page.Commits[0].SHA {
+		t.Fatalf("saved walk was not usable after cancel: %+v err=%v", next.Commits, err)
+	}
+}
+
+func TestHistoryWalkEvictionUnblocksWriter(t *testing.T) {
+	dir := t.TempDir()
+	git := historyGit(t, dir)
+	git("init", "-b", "main")
+	git("config", "user.name", "Test User")
+	git("config", "user.email", "test@example.com")
+	for i := 0; i < 4; i++ {
+		if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte(fmt.Sprintf("%d\n", i)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		git("add", "f.txt")
+		git("commit", "-m", fmt.Sprintf("c%d", i))
+	}
+	other := t.TempDir()
+	gitOther := historyGit(t, other)
+	gitOther("init", "-b", "main")
+	gitOther("config", "user.name", "Test User")
+	gitOther("config", "user.email", "test@example.com")
+	if err := os.WriteFile(filepath.Join(other, "f.txt"), []byte("o\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitOther("add", "f.txt")
+	gitOther("commit", "-m", "other")
+
+	prevCap := historyWalkCap
+	historyWalkCap = 1
+	historyBlockAfter = 2
+	t.Cleanup(func() {
+		historyWalkCap = prevCap
+		historyBlockAfter = 0
+	})
+	client, err := NewClient(ClientOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	ctx := context.Background()
+	if _, err := client.CommitLogPage(ctx, dir, HistoryPageOptions{Limit: 1}); err != nil {
+		t.Fatal(err)
+	}
+	walks := walksForRepo(dir)
+	if len(walks) != 1 {
+		t.Fatalf("walks = %d", len(walks))
+	}
+	blocked := walks[0]
+	if _, err := client.CommitLogPage(ctx, other, HistoryPageOptions{Limit: 1}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-blocked.doneCh:
+	default:
+		t.Fatal("eviction left the stream writer blocked")
 	}
 }
 
