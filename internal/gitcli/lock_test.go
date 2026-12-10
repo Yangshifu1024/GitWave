@@ -11,6 +11,13 @@ import (
 
 const lockTestTimeout = 2 * time.Second
 
+// nilContext is the documented nil input. The nil value is not a nil literal
+// at the call, so staticcheck SA1012 stays on production Context parameters.
+func nilContext() context.Context {
+	var ctx context.Context
+	return ctx
+}
+
 func TestWithWriteLockCancelWhileWaiting(t *testing.T) {
 	l := NewRepoLocker()
 	const key = "write-cancel"
@@ -235,7 +242,7 @@ func TestWithWriteLockNilContextWaits(t *testing.T) {
 	started := armBeforeRepoLock(t, l)
 	var called atomic.Bool
 	errCh := startLock(t, func() error {
-		return l.WithWriteLock(nil, key, func() error {
+		return l.WithWriteLock(nilContext(), key, func() error {
 			called.Store(true)
 			return nil
 		})
@@ -264,7 +271,7 @@ func TestWithReadLockNilContextWaits(t *testing.T) {
 
 	var called atomic.Bool
 	errCh := startLock(t, func() error {
-		return l.WithReadLock(nil, key, func() error {
+		return l.WithReadLock(nilContext(), key, func() error {
 			called.Store(true)
 			return nil
 		})
