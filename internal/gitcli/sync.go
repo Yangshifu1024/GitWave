@@ -3,6 +3,7 @@ package gitcli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -242,10 +243,8 @@ func (c *GitClient) DeleteRemoteTag(ctx context.Context, repoPath, remote, tag s
 }
 
 func isAuthError(err error) bool {
-	if appErr, ok := err.(*domain.AppError); ok {
-		return appErr.Kind == domain.ErrKindCredential
-	}
-	return false
+	var appErr *domain.AppError
+	return errors.As(err, &appErr) && appErr.Kind == domain.ErrKindCredential
 }
 
 func (c *GitClient) runStreamingNetworkOp(
@@ -311,6 +310,11 @@ func (c *GitClient) runStreamingNetworkOp(
 			return runErr
 		})
 	})
+	// Preserve a credential error already returned by the runner.
+	// ClassifyGitError would wrap it as an unknown failure.
+	if isAuthError(err) {
+		return res, err
+	}
 	if err != nil || res.ExitCode != 0 {
 		return res, ClassifyGitError(op, res, err)
 	}
