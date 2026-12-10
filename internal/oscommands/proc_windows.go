@@ -144,9 +144,12 @@ func (j *processJob) stdinCopyErr() error {
 		return nil
 	}
 	err := j.stdin.err
-	if err == nil || errors.Is(err, io.EOF) {
+	if err == nil {
 		return nil
 	}
+	// io.Copy already drops a plain EOF. A wrapped EOF is a source failure
+	// and must not be ignored because errors.Is reports io.EOF. Only a
+	// broken write to the child stdin is ignored.
 	var tagged *childStdinWriteError
 	if errors.As(err, &tagged) && brokenChildPipe(tagged.err) {
 		return nil

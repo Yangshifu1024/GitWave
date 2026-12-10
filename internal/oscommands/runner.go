@@ -249,8 +249,9 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 	}
 
 	// A done context wins over the exit code and over a stdin read error.
-	// A non-zero exit is returned as-is. A real stdin read error is returned
-	// only after a clean exit. EOF and a broken pipe from the child are ignored.
+	// A non-zero exit is returned as-is while the context is still active.
+	// A source read error is returned only after a clean exit. A broken
+	// write to the child stdin is ignored. Plain EOF never arrives here.
 	waitStdin := func() (int, error, bool) {
 		select {
 		case <-tree.stdinFinished():
@@ -280,8 +281,15 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 	if code, err, stop := waitStdin(); stop {
 		return code, err
 	}
-	if err := tree.stdinCopyErr(); err != nil {
-		return -1, err
+	// Classifying the copy error can run a caller Is or As method, which may
+	// cancel after waitStdin already saw a live context. Check again before
+	// publishing either success or that error.
+	stdinErr := tree.stdinCopyErr()
+	if err := runCtx.Err(); err != nil {
+		return finishCanceled()
+	}
+	if stdinErr != nil {
+		return -1, stdinErr
 	}
 	return 0, nil
 }

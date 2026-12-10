@@ -5,6 +5,8 @@ package oscommands
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +17,60 @@ import (
 	"testing"
 	"time"
 )
+
+func TestExecRunnerWrappedStdinEOFIsSourceFailure(t *testing.T) {
+	res, err := NewExecRunner().Run(context.Background(), CmdSpec{
+		Program: "/bin/sh",
+		Args:    []string{"-c", "exit 0"},
+		Stdin:   wrappedEOFReader{},
+		Timeout: 5 * time.Second,
+	})
+	if res.ExitCode == 0 || err == nil {
+		t.Fatalf("exit=%d err=%v", res.ExitCode, err)
+	}
+	if !errors.Is(err, io.EOF) || !strings.Contains(err.Error(), "source") {
+		t.Fatalf("exit=%d err=%v", res.ExitCode, err)
+	}
+}
+
+func TestExecRunnerStdinClassifyCancelWins(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	res, err := NewExecRunner().Run(ctx, CmdSpec{
+		Program: "/bin/sh",
+		Args:    []string{"-c", "exit 0"},
+		Stdin:   cancelOnInspectReader{cancel: cancel},
+		Timeout: 5 * time.Second,
+	})
+	if res.ExitCode == 0 || !errors.Is(err, context.Canceled) {
+		t.Fatalf("exit=%d err=%v", res.ExitCode, err)
+	}
+}
+
+type wrappedEOFReader struct{}
+
+func (wrappedEOFReader) Read([]byte) (int, error) {
+	return 0, fmt.Errorf("source: %w", io.EOF)
+}
+
+// cancelOnInspectReader cancels when its error is classified with Is or As.
+type cancelOnInspectReader struct {
+	cancel context.CancelFunc
+}
+
+func (r cancelOnInspectReader) Read([]byte) (int, error) { return 0, r }
+
+func (cancelOnInspectReader) Error() string { return "source: cancel" }
+
+func (r cancelOnInspectReader) Is(error) bool {
+	r.cancel()
+	return false
+}
+
+func (r cancelOnInspectReader) As(any) bool {
+	r.cancel()
+	return false
+}
 
 func TestExecRunnerEmptyEnvDoesNotInherit(t *testing.T) {
 	parentPath := os.Getenv("PATH")
