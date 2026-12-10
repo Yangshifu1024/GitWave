@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/Yangshifu1024/GitWave/internal/domain"
@@ -394,21 +395,23 @@ func finishHealthScan(ctx, scanCtx context.Context, files []LargeFile, scanErr e
 	if err := ctx.Err(); err != nil {
 		return nil, ClassifyContextError(err)
 	}
-	if err := healthCmdError("rev-list", revRes, scanCtx); err != nil {
+	if err := substantiveHealthCmdError("rev-list", revRes); err != nil {
 		return nil, err
 	}
-	if err := healthCmdError("cat-file", catRes, scanCtx); err != nil {
+	if err := substantiveHealthCmdError("cat-file", catRes); err != nil {
 		return nil, err
 	}
-	if scanErr != nil {
-		if scanCtx.Err() != nil && (errors.Is(scanErr, context.Canceled) || errors.Is(scanErr, context.DeadlineExceeded)) {
-			return nil, ClassifyContextError(scanCtx.Err())
-		}
+	if scanErr != nil && !healthTeardownErr(scanErr) {
 		return nil, ClassifyGitError("cat-file", oscommands.Result{}, scanErr)
 	}
-	// Commands cancelled while unwinding report the scan context, not an empty success.
-	if scanCtx.Err() != nil && (errors.Is(revRes.err, context.Canceled) || errors.Is(catRes.err, context.Canceled)) {
-		return nil, ClassifyContextError(scanCtx.Err())
+	if err := scanCtx.Err(); err != nil {
+		return nil, ClassifyContextError(err)
+	}
+	if err := teardownHealthCmdError("rev-list", revRes); err != nil {
+		return nil, err
+	}
+	if err := teardownHealthCmdError("cat-file", catRes); err != nil {
+		return nil, err
 	}
 	if files == nil {
 		files = []LargeFile{}
@@ -416,19 +419,49 @@ func finishHealthScan(ctx, scanCtx context.Context, files []LargeFile, scanErr e
 	return files, nil
 }
 
-// healthCmdError reports a git failure. context.Canceled is ignored when the
-// scan context was cancelled to unwind the sibling process after another error
-// was already chosen by the caller.
-func healthCmdError(op string, res gitCmdResult, scanCtx context.Context) error {
-	if res.err == nil && res.code == 0 {
+// healthTeardownErr is a closed pipe or this scan's own cancel. A deadline is
+// not teardown: that is the health scan timeout and must still be returned.
+func healthTeardownErr(err error) bool {
+	return err != nil && (errors.Is(err, io.EOF) ||
+		errors.Is(err, io.ErrClosedPipe) ||
+		errors.Is(err, syscall.EPIPE) ||
+		errors.Is(err, context.Canceled))
+}
+
+// substantiveHealthCmdError reports a git failure that is not pipe teardown.
+// A non-zero exit wins even when shutdown also closed a pipe.
+func substantiveHealthCmdError(op string, res gitCmdResult) error {
+	if res.err != nil && !healthTeardownErr(res.err) {
+		return healthCmdError(op, res)
+	}
+	if res.code != 0 && !errors.Is(res.err, context.Canceled) {
+		cleaned := res
+		if healthTeardownErr(res.err) {
+			cleaned.err = nil
+		}
+		return healthCmdError(op, cleaned)
+	}
+	return nil
+}
+
+func teardownHealthCmdError(op string, res gitCmdResult) error {
+	if res.err == nil || !healthTeardownErr(res.err) {
 		return nil
 	}
-	if errors.Is(res.err, context.Canceled) && scanCtx.Err() != nil {
+	if errors.Is(res.err, context.Canceled) || errors.Is(res.err, context.DeadlineExceeded) {
+		return nil
+	}
+	return healthCmdError(op, res)
+}
+
+// healthCmdError classifies a git command failure. ErrIncompleteStdoutDrain
+// stays visible to errors.Is through the classified error.
+func healthCmdError(op string, res gitCmdResult) error {
+	if res.err == nil && res.code == 0 {
 		return nil
 	}
 	classified := ClassifyGitError(op, oscommands.Result{Stderr: res.stderr, ExitCode: res.code}, res.err)
 	if res.err != nil && errors.Is(res.err, oscommands.ErrIncompleteStdoutDrain) {
-		// Keep the sentinel visible through classification.
 		return fmt.Errorf("%w", classified)
 	}
 	return classified

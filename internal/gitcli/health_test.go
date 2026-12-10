@@ -165,15 +165,17 @@ func TestCollectHealthObjectScanFailure(t *testing.T) {
 			missing: true,
 		}})
 		client := newHealthClient(t, runner)
-		report, err := client.CollectHealth(context.Background(), t.TempDir(), 30)
-		if err == nil {
-			t.Fatalf("expected error for missing object, report=%+v", report)
-		}
-		if !strings.Contains(err.Error(), "missing") {
-			t.Fatalf("error %q does not mention the missing object", err.Error())
-		}
-		if len(report.LargeFiles) != 0 {
-			t.Fatalf("failed scan published LargeFiles=%+v", report.LargeFiles)
+		for i := 0; i < 100; i++ {
+			report, err := client.CollectHealth(context.Background(), t.TempDir(), 30)
+			if err == nil || !strings.Contains(err.Error(), "missing") {
+				t.Fatalf("iteration %d: err=%v report=%+v", i, err, report)
+			}
+			if errors.Is(err, io.ErrClosedPipe) || strings.Contains(err.Error(), "closed pipe") {
+				t.Fatalf("iteration %d: closed pipe replaced missing object: %v", i, err)
+			}
+			if len(report.LargeFiles) != 0 {
+				t.Fatalf("iteration %d: failed scan published LargeFiles=%+v", i, report.LargeFiles)
+			}
 		}
 	})
 	t.Run("cancelled", func(t *testing.T) {
