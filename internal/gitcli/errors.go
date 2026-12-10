@@ -3,7 +3,9 @@ package gitcli
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Yangshifu1024/GitWave/internal/domain"
 	"github.com/Yangshifu1024/GitWave/internal/domain/errcodes"
@@ -12,11 +14,15 @@ import (
 
 // ClassifyContextError maps context timeout/cancellation to domain errors.
 func ClassifyContextError(err error) error {
+	return classifyContextError(err, oscommands.DefaultTimeout)
+}
+
+func classifyContextError(err error, timeout time.Duration) error {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return domain.NewNetworkErrorWith(
 			errcodes.GitSyncTimeout,
 			"git operation timed out",
-			domain.ErrorParam{Key: "seconds", Value: "30"},
+			domain.ErrorParam{Key: "seconds", Value: strconv.FormatInt(int64(timeout/time.Second), 10)},
 		).WithCause(err)
 	}
 	if errors.Is(err, context.Canceled) {

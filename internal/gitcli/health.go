@@ -165,7 +165,13 @@ func (c *GitClient) streamTopBlobs(ctx context.Context, repoPath string) ([]Larg
 		_ = stdinW.Close()
 	}()
 
-	revR, revW := io.Pipe()
+	// Keep rev-list's buffered output in the OS pipe after it exits. A
+	// runner-managed copy could detach while cat-file is still processing
+	// the previous object and leave a successful scan with truncated output.
+	revR, revW, pipeErr := os.Pipe()
+	if pipeErr != nil {
+		return nil, ClassifyGitError("rev-list", oscommands.Result{}, pipeErr)
+	}
 	oidR, oidW := io.Pipe()
 	catOutR, catOutW := io.Pipe()
 	defer func() {
@@ -181,12 +187,12 @@ func (c *GitClient) streamTopBlobs(ctx context.Context, repoPath string) ([]Larg
 	go func() {
 		<-scanCtx.Done()
 		err := scanCtx.Err()
-		_ = revR.CloseWithError(err)
-		_ = revW.CloseWithError(err)
 		_ = oidR.CloseWithError(err)
 		_ = oidW.CloseWithError(err)
 		_ = catOutR.CloseWithError(err)
 		_ = catOutW.CloseWithError(err)
+		_ = revW.Close()
+		_ = revR.Close()
 	}()
 
 	var closeStdin sync.Once
@@ -240,8 +246,18 @@ func (c *GitClient) streamTopBlobs(ctx context.Context, repoPath string) ([]Larg
 		// closing stdin is teardown, not a substantive failure.
 		_ = oidW.Close()
 		closeCatStdin()
-		_ = revR.Close()
+		_ = catOutR.Close()
+		// Discard remaining rev-list output while waiting for the real exit.
+		// Closing its direct pipe now could give Git a broken pipe and hide
+		// the parser error or cat-file diagnostic that started teardown.
+		discarded := make(chan struct{})
+		go func() {
+			defer close(discarded)
+			_, _ = io.Copy(io.Discard, revR)
+		}()
 		revRes, catRes := waitHealthCmds(healthCmdExitWait, revDone, catDone, cancel)
+		_ = revR.Close()
+		<-discarded
 		return finishHealthScan(ctx, scanCtx, files, scanErr, revRes, catRes)
 	}
 	_ = oidW.Close()
@@ -310,7 +326,7 @@ func (c *GitClient) runHealthCmd(ctx context.Context, repoPath string, stdout io
 	spec := c.builder.Build(repoPath, true, false, args...)
 	spec.Stdin = stdin
 	spec.Timeout = healthScanTimeout
-	spec.FailIncompleteStdoutDrain = true
+	spec.StdoutFile, _ = stdout.(*os.File)
 	stderr := &cappedBuffer{max: healthStderrCap}
 	code, err := c.runner.RunStream(ctx, spec, stdout, stderr)
 	return gitCmdResult{code: code, err: err, stderr: stderr.bytes()}
@@ -447,6 +463,9 @@ func finishHealthScan(ctx, scanCtx context.Context, files []LargeFile, scanErr e
 	if err := ctx.Err(); err != nil {
 		return nil, ClassifyContextError(err)
 	}
+	if err := scanCtx.Err(); errors.Is(err, context.DeadlineExceeded) {
+		return nil, classifyContextError(err, healthScanTimeout)
+	}
 	if err := substantiveHealthCmdError("rev-list", revRes); err != nil {
 		return nil, err
 	}
@@ -454,7 +473,7 @@ func finishHealthScan(ctx, scanCtx context.Context, files []LargeFile, scanErr e
 		return nil, err
 	}
 	if scanErr != nil && !healthTeardownErr(scanErr) {
-		return nil, ClassifyGitError("cat-file", oscommands.Result{}, scanErr)
+		return nil, healthCmdError("cat-file", gitCmdResult{err: scanErr})
 	}
 	if err := scanCtx.Err(); err != nil {
 		return nil, ClassifyContextError(err)
@@ -475,7 +494,7 @@ func finishHealthScan(ctx, scanCtx context.Context, files []LargeFile, scanErr e
 // not teardown: that is the health scan timeout and must still be returned.
 func healthTeardownErr(err error) bool {
 	return err != nil && (errors.Is(err, io.EOF) ||
-		errors.Is(err, io.ErrClosedPipe) ||
+		errors.Is(err, io.ErrClosedPipe) || errors.Is(err, os.ErrClosed) ||
 		errors.Is(err, syscall.EPIPE) ||
 		errors.Is(err, context.Canceled))
 }
@@ -506,17 +525,15 @@ func teardownHealthCmdError(op string, res gitCmdResult) error {
 	return healthCmdError(op, res)
 }
 
-// healthCmdError classifies a git command failure. ErrIncompleteStdoutDrain
-// stays visible to errors.Is through the classified error.
+// healthCmdError classifies a git command failure using the scan's timeout.
 func healthCmdError(op string, res gitCmdResult) error {
 	if res.err == nil && res.code == 0 {
 		return nil
 	}
-	classified := ClassifyGitError(op, oscommands.Result{Stderr: res.stderr, ExitCode: res.code}, res.err)
-	if res.err != nil && errors.Is(res.err, oscommands.ErrIncompleteStdoutDrain) {
-		return fmt.Errorf("%w", classified)
+	if errors.Is(res.err, context.DeadlineExceeded) {
+		return classifyContextError(res.err, healthScanTimeout)
 	}
-	return classified
+	return ClassifyGitError(op, oscommands.Result{Stderr: res.stderr, ExitCode: res.code}, res.err)
 }
 
 // largeFileHeap is a min-heap of blob sizes used to retain the largest N blobs.

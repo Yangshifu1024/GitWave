@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Yangshifu1024/GitWave/internal/domain"
 	"github.com/Yangshifu1024/GitWave/internal/domain/errcodes"
 	"github.com/Yangshifu1024/GitWave/internal/gitcli"
 	"github.com/Yangshifu1024/GitWave/internal/oscommands"
@@ -199,6 +200,44 @@ func TestCollectHealthObjectScanFailure(t *testing.T) {
 	})
 }
 
+func TestCollectHealthScanTimeoutReportsFiveMinutes(t *testing.T) {
+	runner := newHealthScanRunner(nil)
+	runner.timeoutCommand = "rev-list"
+	client := newHealthClient(t, runner)
+	report, err := client.CollectHealth(context.Background(), t.TempDir(), 30)
+	assertErrCode(t, err, errcodes.GitSyncTimeout)
+	var appErr *domain.AppError
+	if !errors.As(err, &appErr) || len(appErr.Params) != 1 ||
+		appErr.Params[0] != (domain.ErrorParam{Key: "seconds", Value: "300"}) {
+		t.Fatalf("timeout parameters = %+v, want seconds=300", appErr)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) || len(report.LargeFiles) != 0 {
+		t.Fatalf("timeout returned report=%+v err=%v", report, err)
+	}
+}
+
+func TestCollectHealthClosesUnreadCatOutputBeforeCancel(t *testing.T) {
+	runner := newHealthScanRunner([]healthObject{{
+		oid: strings.Repeat("a", 40), path: "gone.dat", missing: true,
+	}})
+	runner.extraCatWrite = make(chan error, 1)
+	client := newHealthClient(t, runner)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	report, err := client.CollectHealth(ctx, t.TempDir(), 30)
+	if err == nil || !strings.Contains(err.Error(), "missing") || len(report.LargeFiles) != 0 {
+		t.Fatalf("expected the missing-object error, got report=%+v err=%v", report, err)
+	}
+	select {
+	case catErr := <-runner.extraCatWrite:
+		if !errors.Is(catErr, io.ErrClosedPipe) {
+			t.Fatalf("unread cat-file stdout was stopped by %v, want a pipe close before cancellation", catErr)
+		}
+	default:
+		t.Fatal("cat-file did not finish writing unread output")
+	}
+}
+
 func TestCollectHealthExitCodeWinsOverMissingObject(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell git shim")
@@ -245,6 +284,7 @@ func TestCollectHealthStreamsObjectChecks(t *testing.T) {
 		objects = append(objects, blobs[i])
 	}
 	runner := newHealthScanRunner(objects)
+	runner.firstCatRead = make(chan struct{})
 	client := newHealthClient(t, runner)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -280,9 +320,6 @@ func TestCollectHealthStreamsObjectChecks(t *testing.T) {
 	}
 	if runner.timeouts["rev-list"] != 5*time.Minute || runner.timeouts["cat-file"] != 5*time.Minute {
 		t.Fatalf("timeouts = %+v, want 5m on rev-list and cat-file", runner.timeouts)
-	}
-	if !runner.revListOverlapped {
-		t.Fatal("rev-list finished before cat-file read any oid")
 	}
 }
 
@@ -337,15 +374,17 @@ type healthObject struct {
 
 // healthScanRunner scripts count-objects and answers cat-file one oid at a time.
 type healthScanRunner struct {
-	mu                sync.Mutex
-	objects           []healthObject
-	byOID             map[string]healthObject
-	fail              map[string]string
-	timeouts          map[string]time.Duration
-	maxNewlines       int
-	catReads          int
-	revListStarted    chan struct{}
-	revListOverlapped bool
+	mu             sync.Mutex
+	objects        []healthObject
+	byOID          map[string]healthObject
+	fail           map[string]string
+	timeouts       map[string]time.Duration
+	maxNewlines    int
+	catReads       int
+	revListStarted chan struct{}
+	firstCatRead   chan struct{}
+	extraCatWrite  chan error
+	timeoutCommand string
 }
 
 func newHealthScanRunner(objects []healthObject) *healthScanRunner {
@@ -381,6 +420,9 @@ func (r *healthScanRunner) RunStream(ctx context.Context, spec oscommands.CmdSpe
 	r.mu.Unlock()
 	if ctx != nil && ctx.Err() != nil {
 		return -1, ctx.Err()
+	}
+	if sub == r.timeoutCommand {
+		return -1, context.DeadlineExceeded
 	}
 
 	switch sub {
@@ -429,10 +471,16 @@ func (r *healthScanRunner) writeRevList(ctx context.Context, stdout io.Writer) (
 		if _, err := io.WriteString(stdout, line+"\n"); err != nil {
 			return -1, err
 		}
+		// The scanner must start checking objects before rev-list finishes,
+		// even when the kernel could buffer the entire fixture.
+		if obj.path != "" && r.firstCatRead != nil {
+			select {
+			case <-r.firstCatRead:
+			case <-ctx.Done():
+				return -1, ctx.Err()
+			}
+		}
 	}
-	r.mu.Lock()
-	r.revListOverlapped = r.catReads > 0
-	r.mu.Unlock()
 	return 0, nil
 }
 
@@ -469,6 +517,14 @@ func (r *healthScanRunner) answerCatFile(ctx context.Context, spec oscommands.Cm
 				if werr != nil {
 					return -1, werr
 				}
+				if obj.missing && r.extraCatWrite != nil {
+					_, werr = io.WriteString(stdout, "unread output\n")
+					if err := ctx.Err(); err != nil {
+						werr = err
+					}
+					r.extraCatWrite <- werr
+					return 0, werr
+				}
 			}
 		}
 		if err != nil {
@@ -484,6 +540,9 @@ func (r *healthScanRunner) noteChunk(chunk []byte) {
 	n := bytes.Count(chunk, []byte{'\n'})
 	r.mu.Lock()
 	r.catReads++
+	if r.catReads == 1 && r.firstCatRead != nil {
+		close(r.firstCatRead)
+	}
 	if n > r.maxNewlines {
 		r.maxNewlines = n
 	}
@@ -557,14 +616,13 @@ func TestCollectHealthRevListBackpressure(t *testing.T) {
 	report, err := client.CollectHealth(ctx, dir, 30)
 	elapsed := time.Since(start)
 	t.Logf("backpressure test took %s err=%v files=%d", elapsed, err, len(report.LargeFiles))
-	if elapsed >= 15*time.Second || errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("backpressure test hung after %v: %v", elapsed, err)
+	if err != nil {
+		t.Fatalf("slow cat-file should finish within the scan deadline: %v", err)
 	}
-	if elapsed <= oscommands.DrainJoinGrace {
-		t.Fatalf("backpressure test finished in %v, want longer than %v", elapsed, oscommands.DrainJoinGrace)
-	}
-	if !errors.Is(err, oscommands.ErrIncompleteStdoutDrain) {
-		t.Fatalf("err = %v, want ErrIncompleteStdoutDrain", err)
+	if len(report.LargeFiles) != 2 || report.LargeFiles[0].Path != "two.dat" ||
+		report.LargeFiles[0].Size != 2 || report.LargeFiles[1].Path != "one.dat" ||
+		report.LargeFiles[1].Size != 1 {
+		t.Fatalf("slow scan returned incomplete or misordered files: %+v", report.LargeFiles)
 	}
 }
 
@@ -608,8 +666,10 @@ func gitShimScript(listPath string, slowDrain, missingExit bool) string {
     exit 0
 `
 		catFile = `    IFS= read -r oid || exit 0
-    sleep 30
+    sleep 8
     printf '%s blob 1\n' "$oid"
+    IFS= read -r oid || exit 0
+    printf '%s blob 2\n' "$oid"
     exit 0
 `
 	} else {

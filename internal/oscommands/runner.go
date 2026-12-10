@@ -28,10 +28,6 @@ type CmdRunner interface {
 	RunStream(ctx context.Context, spec CmdSpec, stdout, stderr io.Writer) (exitCode int, err error)
 }
 
-// ErrIncompleteStdoutDrain is returned when FailIncompleteStdoutDrain is set
-// and stdout is still copying after DrainJoinGrace. The pipe is closed first.
-var ErrIncompleteStdoutDrain = errors.New("stdout drain did not finish before grace period")
-
 // CmdSpec describes an external process invocation.
 type CmdSpec struct {
 	Dir           string
@@ -41,9 +37,10 @@ type CmdSpec struct {
 	Stdin         io.Reader
 	Timeout       time.Duration
 	LogRedactions []string
-	// FailIncompleteStdoutDrain turns the post-exit stdout grace timeout into
-	// an error. Leave it false to keep detaching and reporting success.
-	FailIncompleteStdoutDrain bool
+
+	// StdoutFile receives child stdout directly instead of the RunStream writer.
+	// The caller owns the file and is responsible for closing it.
+	StdoutFile *os.File
 }
 
 // Result holds buffered process outputs and timing.
@@ -119,6 +116,16 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 	}
 	configureProcAttr(cmd)
 
+	if direct := spec.StdoutFile; direct != nil {
+		if _, err := direct.Stat(); err != nil {
+			if ctxErr := runCtx.Err(); ctxErr != nil {
+				return -1, ctxErr
+			}
+			return -1, err
+		}
+		cmd.Stdout = direct
+	}
+
 	outR, outW, err := os.Pipe()
 	if err != nil {
 		return -1, err
@@ -129,7 +136,9 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 		_ = outW.Close()
 		return -1, err
 	}
-	cmd.Stdout = outW
+	if cmd.Stdout == nil {
+		cmd.Stdout = outW
+	}
 	cmd.Stderr = errW
 
 	if err := cmd.Start(); err != nil {
@@ -189,8 +198,8 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 		return -1, runCtx.Err()
 	}
 
-	stdoutDrained := joinDrainTimeout(outDone, outR, DrainJoinGrace)
-	_ = joinDrainTimeout(errDone, errR, DrainJoinGrace)
+	joinDrainTimeout(outDone, outR, DrainJoinGrace)
+	joinDrainTimeout(errDone, errR, DrainJoinGrace)
 
 	if waitErr != nil {
 		var exitErr *exec.ExitError
@@ -199,22 +208,17 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 		}
 		return -1, waitErr
 	}
-	if spec.FailIncompleteStdoutDrain && !stdoutDrained {
-		return -1, ErrIncompleteStdoutDrain
-	}
 	return 0, nil
 }
 
-func joinDrainTimeout(done <-chan struct{}, pipe io.Closer, grace time.Duration) bool {
+func joinDrainTimeout(done <-chan struct{}, pipe io.Closer, grace time.Duration) {
 	timer := time.NewTimer(grace)
 	defer timer.Stop()
 	select {
 	case <-done:
-		return true
 	case <-timer.C:
 		slog.Warn("pipe drain still active after child exit; detaching")
 		_ = pipe.Close()
-		return false
 	}
 }
 
