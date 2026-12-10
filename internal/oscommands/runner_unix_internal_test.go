@@ -216,9 +216,14 @@ func TestStartWaitCancelKillsDescendantsAfterReap(t *testing.T) {
 	if err != nil || code != 0 {
 		t.Fatalf("direct child = %d, %v; want exit 0", code, err)
 	}
-	if err := syscall.Kill(sleepPid, 0); err != nil {
-		t.Fatalf("descendant %d was signaled after its pid was only checked: %v", sleepPid, err)
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := syscall.Kill(sleepPid, 0); err != nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
+	t.Fatalf("descendant %d was still running after cancel", sleepPid)
 }
 
 // TestStartWaitCancelAfterReapUnblocksReaderWithoutWait reaps the direct
@@ -272,19 +277,23 @@ func TestStartWaitCancelAfterReapUnblocksReaderWithoutWait(t *testing.T) {
 	groups = nil
 	mu.Unlock()
 	cancel()
-	time.Sleep(100 * time.Millisecond)
+	select {
+	case <-eof:
+	case <-time.After(3 * time.Second):
+		t.Fatal("stdout reader blocked; descendant was not terminated")
+	}
 	mu.Lock()
 	got := append([]int(nil), groups...)
 	mu.Unlock()
 	if len(got) != 0 {
 		t.Fatalf("signaled process group %v after the direct child was reaped", got)
 	}
-	// A checked descendant pid is not signaled. The test closes the pipe.
-	_ = syscall.Kill(-started.Pid, syscall.SIGKILL)
-	select {
-	case <-eof:
-	case <-time.After(3 * time.Second):
-		t.Fatal("stdout reader blocked after the test closed the pipe")
+	code, err := started.Wait()
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("reaped exit was reported as %v", err)
+	}
+	if err != nil || code != 0 {
+		t.Fatalf("direct child = %d, %v; want exit 0", code, err)
 	}
 }
 
@@ -388,15 +397,19 @@ func TestStartWaitRecycledIdentityIsNotSignaled(t *testing.T) {
 		_ = replacement.Process.Kill()
 		_, _ = replacement.Process.Wait()
 	})
-	// The original descendant is now a zombie-or-live pid that cleanup must
-	// not signal. Kill it only after checking cancellation left it alone.
 	cancel()
-	time.Sleep(100 * time.Millisecond)
-	if err := syscall.Kill(sleepPid, 0); err != nil {
-		t.Fatalf("descendant pid %d was signaled after the identity check: %v", sleepPid, err)
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := syscall.Kill(sleepPid, 0); err != nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	if err := syscall.Kill(replacement.Process.Pid, 0); err != nil {
 		t.Fatalf("replacement pid %d was signaled: %v", replacement.Process.Pid, err)
+	}
+	if err := syscall.Kill(sleepPid, 0); err == nil {
+		t.Fatalf("captured descendant %d was not terminated", sleepPid)
 	}
 }
 

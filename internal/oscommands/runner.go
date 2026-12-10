@@ -320,8 +320,8 @@ func (r *ExecRunner) Start(ctx context.Context, spec CmdSpec) (*StartedCmd, erro
 			if originalProcessLive(&finishMu, &finished, cmd) && testBeforeCancellationKill != nil {
 				testBeforeCancellationKill(cmd)
 			}
-			// killProcessTree cleans descendants itself. Its error means this
-			// kill did not end the direct child, so the recorded status stays.
+			// Nil means this kill ended a child that was still alive.
+			// Process.Kill also returns nil for a zombie; that is not issuedKill.
 			if err := killProcessTree(cmd); err == nil {
 				finishMu.Lock()
 				issuedKill = true

@@ -122,11 +122,23 @@ func cleanupDescendants(cmd *exec.Cmd) {
 	if cmd == nil || cmd.Process == nil {
 		return
 	}
-	// Drop the snapshot. Do not signal the stored pids: that check has
-	// already returned, and the numbers may have been recycled.
 	descendantMu.Lock()
+	ids := descendantIDs[cmd.Process]
 	delete(descendantIDs, cmd.Process)
 	descendantMu.Unlock()
+	leader := cmd.Process.Pid
+	for _, id := range ids {
+		if id.pid <= 0 || id.pid == leader {
+			continue
+		}
+		// A recycled pid has a different start time. Do not signal it,
+		// and do not signal the direct child.
+		cur, ok := lookupProcIdentity(id.pid)
+		if !ok || cur.pid != id.pid || cur.start != id.start || cur.start2 != id.start2 {
+			continue
+		}
+		_ = syscall.Kill(id.pid, syscall.SIGKILL)
+	}
 }
 
 func processStillRunning(cmd *exec.Cmd) bool {
@@ -163,9 +175,9 @@ func killProcessTree(cmd *exec.Cmd) error {
 	return direct
 }
 
-// killDirectChild classifies from the child's outcome. A child that is already
-// dead is not signaled and is not our kill. An unknown probe still terminates
-// the original process object, not a numeric pid.
+// killDirectChild classifies from the child's outcome. Process.Kill returns
+// nil for a zombie, so that success is not proof this call ended a live child.
+// An unknown probe still terminates the original process object.
 func killDirectChild(cmd *exec.Cmd) error {
 	if cmd == nil || cmd.Process == nil {
 		return errNoProcess
@@ -173,13 +185,26 @@ func killDirectChild(cmd *exec.Cmd) error {
 	if testBeforeDirectSignal != nil {
 		testBeforeDirectSignal(cmd)
 	}
-	if testAfterFinalProbe != nil {
+	state := observeChildState(cmd.Process.Pid)
+	if state == childRunning && testAfterFinalProbe != nil {
 		testAfterFinalProbe(cmd)
+		state = observeChildState(cmd.Process.Pid)
 	}
-	switch observeChildState(cmd.Process.Pid) {
+	switch state {
 	case childZombie, childReaped:
+		// Already dead. Do not signal, and do not report cancellation.
+		return errProcessExited
+	case childUnknown:
+		if err := cmd.Process.Kill(); err != nil {
+			return err
+		}
+		// Kill's nil is ambiguous when the probe could not see the child.
+		// The process object was targeted; the OS status is kept.
 		return errProcessExited
 	default:
+		// Still running at this classification. Kill the original process.
+		// A child that already died is handled above; Kill's nil is not used
+		// as proof in that case.
 		return cmd.Process.Kill()
 	}
 }
