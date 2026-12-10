@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -57,6 +59,125 @@ func TestExecRunnerTimeoutKillsProcessTreePromptly(t *testing.T) {
 	}
 	if elapsed > 2*time.Second {
 		t.Fatalf("kill took too long: %v", elapsed)
+	}
+}
+
+func TestExecRunnerPreCanceledContextDoesNotStart(t *testing.T) {
+	runner := oscommands.NewExecRunner()
+	dir := t.TempDir()
+	sentinel := filepath.Join(dir, "sentinel")
+	spec := writeSentinelSpec(sentinel)
+
+	// Prove the command would create the file when the context is still live,
+	// so a missing sentinel later means the process did not start.
+	control, err := runner.Run(context.Background(), spec)
+	if err != nil || control.ExitCode != 0 {
+		t.Fatalf("control run failed: exit=%d err=%v stderr=%s", control.ExitCode, err, control.Stderr)
+	}
+	if _, err := os.Stat(sentinel); err != nil {
+		t.Fatalf("control run did not create sentinel: %v", err)
+	}
+	if err := os.Remove(sentinel); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	start := time.Now()
+	res, err := runner.Run(ctx, spec)
+	elapsed := time.Since(start)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+	if res.ExitCode != -1 {
+		t.Fatalf("ExitCode = %d, want -1", res.ExitCode)
+	}
+	if _, statErr := os.Stat(sentinel); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("command ran despite canceled context (stat err=%v)", statErr)
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("canceled run took too long: %v", elapsed)
+	}
+}
+
+func TestExecRunnerAlreadyDoneContextNeverSucceeds(t *testing.T) {
+	runner := oscommands.NewExecRunner()
+	spec := exitZeroSpec()
+
+	// A fast command used to finish in the same instant the context was
+	// already done. select could take waitDone and return exit 0. Repeat
+	// enough times to catch that race.
+	const attempts = 30
+
+	t.Run("canceled before run", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		cancel()
+		for i := 0; i < attempts; i++ {
+			assertDoneContextFailure(t, runner, ctx, spec, i)
+		}
+	})
+
+	t.Run("already expired", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Nanosecond)
+		defer cancel()
+		<-ctx.Done()
+		for i := 0; i < attempts; i++ {
+			assertDoneContextFailure(t, runner, ctx, spec, i)
+		}
+	})
+}
+
+func assertDoneContextFailure(t *testing.T, runner *oscommands.ExecRunner, ctx context.Context, spec oscommands.CmdSpec, attempt int) {
+	t.Helper()
+	start := time.Now()
+	res, err := runner.Run(ctx, spec)
+	elapsed := time.Since(start)
+	if elapsed > 2*time.Second {
+		t.Fatalf("attempt %d took %v", attempt, elapsed)
+	}
+	if err == nil && res.ExitCode == 0 {
+		t.Fatalf("attempt %d returned success after context was done", attempt)
+	}
+	if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("attempt %d err = %v, want context.Canceled or context.DeadlineExceeded", attempt, err)
+	}
+	if res.ExitCode != -1 {
+		t.Fatalf("attempt %d ExitCode = %d, want -1", attempt, res.ExitCode)
+	}
+}
+
+// writeSentinelSpec runs a command that creates path. Windows uses
+// PowerShell; other platforms use POSIX sh. The pre-start cancel test skips
+// no platform: neither command is a process-tree assumption.
+func writeSentinelSpec(path string) oscommands.CmdSpec {
+	if runtime.GOOS == "windows" {
+		quoted := strings.ReplaceAll(path, "'", "''")
+		return oscommands.CmdSpec{
+			Program: "powershell",
+			Args: []string{
+				"-NoProfile",
+				"-Command",
+				"Set-Content -LiteralPath '" + quoted + "' -Value ran",
+			},
+		}
+	}
+	return oscommands.CmdSpec{
+		Program: "sh",
+		Args:    []string{"-c", "touch -- \"$1\"", "sh", path},
+	}
+}
+
+func exitZeroSpec() oscommands.CmdSpec {
+	if runtime.GOOS == "windows" {
+		return oscommands.CmdSpec{
+			Program: "cmd",
+			Args:    []string{"/c", "exit 0"},
+		}
+	}
+	return oscommands.CmdSpec{
+		Program: "sh",
+		Args:    []string{"-c", "exit 0"},
 	}
 }
 

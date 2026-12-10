@@ -125,12 +125,18 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 	cmd.Stdout = outW
 	cmd.Stderr = errW
 
-	if err := cmd.Start(); err != nil {
+	// exec.CommandContext only kills the direct child. Keep the manual
+	// killProcessTree path, and refuse to start when the context is already done.
+	startErr := runCtx.Err()
+	if startErr == nil {
+		startErr = cmd.Start()
+	}
+	if startErr != nil {
 		_ = outR.Close()
 		_ = outW.Close()
 		_ = errR.Close()
 		_ = errW.Close()
-		return -1, err
+		return -1, startErr
 	}
 	_ = outW.Close()
 	_ = errW.Close()
@@ -170,6 +176,14 @@ func (r *ExecRunner) RunStream(ctx context.Context, spec CmdSpec, stdout, stderr
 		killed = true
 		killProcessTree(cmd)
 		waitErr = <-waitDone
+	}
+
+	// waitDone and runCtx.Done() can both be ready. select may deliver the
+	// exit in that case; do not report success when the context is already
+	// done. killProcessTree is safe if the direct child has already exited.
+	if !killed && runCtx.Err() != nil {
+		killed = true
+		killProcessTree(cmd)
 	}
 
 	if killed {
