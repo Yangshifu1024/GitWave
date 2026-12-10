@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -92,6 +93,84 @@ func TestSyncCancelRegistryCancelAll(t *testing.T) {
 	}
 }
 
+func TestSyncCancelRegistryBackgroundCannotPreempt(t *testing.T) {
+	reg := newSyncCancelRegistry()
+	manual, cleanupManual := reg.Register("ws", "repo", context.Background())
+	t.Cleanup(cleanupManual)
+	rejected, cleanupRejected, ok := reg.TryRegister("ws", "repo", context.Background())
+	cleanupRejected()
+	if ok || rejected.Err() == nil || manual.Err() != nil {
+		t.Fatal("a background registration must leave the current manual operation untouched")
+	}
+
+	cleanupManual()
+	background, cleanupBackground, ok := reg.TryRegister("ws", "repo", context.Background())
+	t.Cleanup(cleanupBackground)
+	if !ok || background.Err() != nil {
+		t.Fatal("an idle repository must allow a background operation")
+	}
+	manual, cleanupManual = reg.Register("ws", "repo", context.Background())
+	t.Cleanup(cleanupManual)
+	if manual.Err() != nil || background.Err() == nil {
+		t.Fatal("a new manual operation must preempt background work")
+	}
+}
+
+func TestAppCloseClosesSyncCancelRegistry(t *testing.T) {
+	appCtx := newAppWithRunner(t, newBlockingFetchRunner())
+	running, cleanup, ok := appCtx.syncCancels.TryRegister("ws", "repo", context.Background())
+	t.Cleanup(cleanup)
+	if !ok {
+		t.Fatal("the live app did not accept a background registration")
+	}
+	if err := appCtx.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if running.Err() == nil {
+		t.Fatal("Close did not cancel the operation")
+	}
+	background, cleanupBackground, ok := appCtx.syncCancels.TryRegister("ws", "other", context.Background())
+	cleanupBackground()
+	manual, cleanupManual := appCtx.syncCancels.Register("ws", "other", context.Background())
+	cleanupManual()
+	if ok || background.Err() == nil || manual.Err() == nil || appCtx.CancelSync("ws", "other") {
+		t.Fatal("Close left the registry open to new operations")
+	}
+}
+
+func TestFetchWorkspaceReposSkipsAnInFlightManualFetch(t *testing.T) {
+	runner := newBlockingFetchRunner()
+	appCtx := newAppWithRunner(t, runner)
+	ws, repoID := seedActiveRepo(t, appCtx)
+	manual, cancelManual := context.WithCancel(context.Background())
+	finished := make(chan error, 1)
+	go func() {
+		finished <- appCtx.Fetch(manual, ws.ID, repoID, gitcli.FetchOptions{Remote: "origin"})
+	}()
+	t.Cleanup(func() {
+		cancelManual()
+		select {
+		case err := <-finished:
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("manual fetch returned %v, want context.Canceled", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("manual fetch did not exit")
+		}
+	})
+	waitForFetch(t, runner)
+	manualFetch := runner.fetchContext()
+	batch, cancelBatch := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancelBatch()
+	summary, err := appCtx.FetchWorkspaceRepos(batch, ws.ID)
+	if err != nil || summary != (domain.WorkspaceFetchSummary{}) {
+		t.Fatalf("busy repository was not skipped: %+v, %v", summary, err)
+	}
+	if manualFetch.Err() != nil || runner.remoteCount() != 0 || runner.streamCount() != 1 {
+		t.Fatal("background refresh touched the manually syncing repository")
+	}
+}
+
 func TestFetchWorkspaceReposRegistersCancelableFetch(t *testing.T) {
 	runner := newBlockingFetchRunner()
 	appCtx := newAppWithRunner(t, runner)
@@ -144,13 +223,83 @@ func TestFetchWorkspaceReposRegistersCancelableFetch(t *testing.T) {
 	}
 }
 
+func TestFetchWorkspaceReposRegistersBeforeListingRemotes(t *testing.T) {
+	runner := newBlockingFetchRunner()
+	runner.blockRemotes = true
+	appCtx := newAppWithRunner(t, runner)
+	ws, repoID := seedActiveRepo(t, appCtx)
+	parent, cancelParent := context.WithCancel(context.Background())
+	defer cancelParent()
+	done := make(chan error, 1)
+	go func() {
+		summary, err := appCtx.FetchWorkspaceRepos(parent, ws.ID)
+		if err == nil && summary != (domain.WorkspaceFetchSummary{}) {
+			err = fmt.Errorf("canceled remote enumeration counted as a fetch: %+v", summary)
+		}
+		done <- err
+	}()
+	select {
+	case <-runner.remoteStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("remote enumeration did not start")
+	}
+	if !appCtx.CancelSync(ws.ID, repoID) {
+		t.Fatal("CancelSync could not reach the remote enumeration")
+	}
+	select {
+	case err := <-done:
+		if err != nil || runner.streamCount() != 0 {
+			t.Fatalf("canceled remote enumeration proceeded to fetch: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("remote enumeration did not stop after CancelSync")
+	}
+}
+
+func TestFetchWorkspaceReposStopsTheBatchWhenTheParentIsCanceled(t *testing.T) {
+	runner := newBlockingFetchRunner()
+	appCtx := newAppWithRunner(t, runner)
+	ws, _ := seedActiveRepo(t, appCtx)
+	if err := appCtx.Workspaces.AddRepo(context.Background(), domain.RepoRef{
+		ID: "repo-2", WorkspaceID: ws.ID, Path: t.TempDir(), Status: domain.RepoStatusActive,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	parent, cancelParent := context.WithCancel(context.Background())
+	defer cancelParent()
+	done := make(chan error, 1)
+	go func() {
+		summary, err := appCtx.FetchWorkspaceRepos(parent, ws.ID)
+		if summary != (domain.WorkspaceFetchSummary{Total: 1, Failed: 1}) {
+			err = fmt.Errorf("unexpected partial summary: %+v (%v)", summary, err)
+		}
+		done <- err
+	}()
+	waitForFetch(t, runner)
+	cancelParent()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("FetchWorkspaceRepos returned %v, want context.Canceled", err)
+		}
+		if runner.remoteCount() != 1 || runner.streamCount() != 1 {
+			t.Fatal("canceled batch ran commands for another repository")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the canceled batch did not return")
+	}
+}
+
 func TestAutoRefreshStopCancelsInFlightFetch(t *testing.T) {
 	runner := newBlockingFetchRunner()
 	appCtx := newAppWithRunner(t, runner)
 	ws, _ := seedActiveRepo(t, appCtx)
 
 	sched := NewAutoRefreshScheduler(appCtx)
-	sched.Start(20*time.Millisecond, func() string { return ws.ID }, nil)
+	var summaries atomic.Int32
+	sched.Start(20*time.Millisecond, func() string { return ws.ID }, func(domain.WorkspaceFetchSummary) {
+		summaries.Add(1)
+	})
 	t.Cleanup(sched.Stop)
 
 	waitForFetch(t, runner)
@@ -172,6 +321,9 @@ func TestAutoRefreshStopCancelsInFlightFetch(t *testing.T) {
 	}
 	if fetchCtx.Err() == nil {
 		t.Fatal("Stop did not cancel the in-flight fetch context")
+	}
+	if summaries.Load() != 0 {
+		t.Fatal("Stop published a summary for the canceled fetch")
 	}
 }
 
@@ -334,16 +486,20 @@ func TestAutoRefreshStopBlocksConcurrentStart(t *testing.T) {
 }
 
 type blockingFetchRunner struct {
-	mu          sync.Mutex
-	started     chan struct{}
-	once        sync.Once
-	fetchCtx    context.Context
-	spec        oscommands.CmdSpec
-	streamCalls int
+	mu            sync.Mutex
+	started       chan struct{}
+	once          sync.Once
+	fetchCtx      context.Context
+	spec          oscommands.CmdSpec
+	streamCalls   int
+	remoteCalls   int
+	blockRemotes  bool
+	remoteStarted chan struct{}
+	remoteOnce    sync.Once
 }
 
 func newBlockingFetchRunner() *blockingFetchRunner {
-	return &blockingFetchRunner{started: make(chan struct{})}
+	return &blockingFetchRunner{started: make(chan struct{}), remoteStarted: make(chan struct{})}
 }
 
 func (r *blockingFetchRunner) Run(ctx context.Context, spec oscommands.CmdSpec) (oscommands.Result, error) {
@@ -351,6 +507,14 @@ func (r *blockingFetchRunner) Run(ctx context.Context, spec oscommands.CmdSpec) 
 		return oscommands.Result{ExitCode: -1}, ctx.Err()
 	}
 	if cmdHasArg(spec, "remote") {
+		r.mu.Lock()
+		r.remoteCalls++
+		r.mu.Unlock()
+		r.remoteOnce.Do(func() { close(r.remoteStarted) })
+		if r.blockRemotes {
+			<-ctx.Done()
+			return oscommands.Result{ExitCode: -1}, ctx.Err()
+		}
 		return oscommands.Result{Stdout: []byte("origin\n")}, nil
 	}
 	return oscommands.Result{ExitCode: 1}, fmt.Errorf("unexpected command: %v", spec.Args)
@@ -390,6 +554,12 @@ func (r *blockingFetchRunner) streamCount() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.streamCalls
+}
+
+func (r *blockingFetchRunner) remoteCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.remoteCalls
 }
 
 func waitForFetch(t *testing.T, runner *blockingFetchRunner) {

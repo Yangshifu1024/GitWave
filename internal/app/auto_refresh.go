@@ -109,8 +109,9 @@ func (s *AutoRefreshScheduler) Start(
 				}
 				tickCtx, tickCancel := context.WithTimeout(run.ctx, 2*time.Minute)
 				summary, err := s.app.FetchWorkspaceRepos(tickCtx, wsID)
+				complete := err == nil && tickCtx.Err() == nil
 				tickCancel()
-				if err == nil && onSummary != nil {
+				if complete && run.ctx.Err() == nil && onSummary != nil {
 					onSummary(summary)
 				}
 			}
