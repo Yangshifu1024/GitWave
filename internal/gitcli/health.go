@@ -1,12 +1,33 @@
 package gitcli
 
 import (
+	"bufio"
 	"bytes"
+	"container/heap"
 	"context"
-	"sort"
+	"errors"
+	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Yangshifu1024/GitWave/internal/domain"
+	"github.com/Yangshifu1024/GitWave/internal/oscommands"
+)
+
+const (
+	// healthScanTimeout bounds rev-list and cat-file while collecting large blobs.
+	// CmdSpec.Timeout must be positive: a zero value makes ExecRunner apply
+	// DefaultTimeout (30s), which is too short for a full object scan.
+	healthScanTimeout = 5 * time.Minute
+
+	// healthTopBlobCount is the most large blobs CollectHealth retains.
+	healthTopBlobCount = 10
+
+	// healthScanMaxLine bounds one rev-list or cat-file line so a missing
+	// newline cannot grow without limit.
+	healthScanMaxLine = 1024 * 1024
 )
 
 // LargeFile describes a large blob discovered in repository history.
@@ -63,7 +84,7 @@ func (c *GitClient) CollectHealth(ctx context.Context, repoPath string, staleDay
 	}
 	report.RepoSizeBytes = (sizeKiB + sizePackKiB) * 1024
 
-	// 2. Stale local branches
+	// 2. Stale local branches. Failures stay best-effort; the object scan below does not.
 	cutoff := time.Now().Add(-time.Duration(staleDays) * 24 * time.Hour).Unix()
 	branches, bErr := c.ListBranches(ctx, repoPath)
 	if bErr == nil {
@@ -74,64 +95,265 @@ func (c *GitClient) CollectHealth(ctx context.Context, repoPath string, staleDay
 		}
 	}
 
-	// 3. Top large blobs across reachable objects
-	revRes, revErr := c.RunRead(ctx, repoPath, "rev-list", "--objects", "--all")
-	if revErr == nil && revRes.ExitCode == 0 {
-		pathByOID := make(map[string]string)
-		var specs []string
-		for _, line := range strings.Split(strings.ReplaceAll(string(revRes.Stdout), "\r\n", "\n"), "\n") {
-			fields := strings.SplitN(line, " ", 2)
-			if len(fields) != 2 {
-				continue
-			}
-			oid := strings.TrimSpace(fields[0])
-			p := strings.TrimSpace(fields[1])
-			if oid == "" || p == "" {
-				continue
-			}
-			if _, seen := pathByOID[oid]; !seen {
-				pathByOID[oid] = p
-				specs = append(specs, oid)
-			}
+	// 3. Top large blobs. Stream rev-list into cat-file and keep a bounded heap.
+	files, scanErr := c.collectTopBlobs(ctx, repoPath)
+	if scanErr != nil {
+		return report, scanErr
+	}
+	report.LargeFiles = files
+	return report, nil
+}
+
+// collectTopBlobs streams reachable objects and returns the largest blobs.
+// rev-list and cat-file run under one read lock. Only one request is in flight,
+// and the heap never holds more than healthTopBlobCount entries, so paths and
+// command output are not retained for the whole repository.
+func (c *GitClient) collectTopBlobs(ctx context.Context, repoPath string) ([]LargeFile, error) {
+	key := c.lockKey(ctx, repoPath)
+	var files []LargeFile
+	err := c.locker.WithReadLock(ctx, key, func() error {
+		var scanErr error
+		files, scanErr = c.streamTopBlobs(ctx, repoPath)
+		return scanErr
+	})
+	if err != nil {
+		// WithReadLock returns a raw context error if the wait is cancelled.
+		// Scan failures are already classified AppErrors.
+		var appErr *domain.AppError
+		if errors.As(err, &appErr) {
+			return nil, err
 		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, ClassifyContextError(err)
+		}
+		return nil, err
+	}
+	if files == nil {
+		files = []LargeFile{}
+	}
+	return files, nil
+}
 
-		if len(specs) > 0 {
-			specInput := strings.Join(specs, "\n") + "\n"
-			key := c.lockKey(ctx, repoPath)
-			_ = c.locker.WithReadLock(ctx, key, func() error {
-				spec := c.builder.Build(repoPath, true, false, "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)")
-				spec.Stdin = bytes.NewBufferString(specInput)
-				batchRes, bRunErr := c.runner.Run(ctx, spec)
-				if bRunErr != nil || batchRes.ExitCode != 0 {
-					return nil
-				}
-				for _, line := range strings.Split(strings.ReplaceAll(string(batchRes.Stdout), "\r\n", "\n"), "\n") {
-					fields := strings.Fields(line)
-					if len(fields) != 3 || fields[1] != "blob" {
-						continue
-					}
-					sz, pErr := strconv.ParseInt(fields[2], 10, 64)
-					if pErr != nil {
-						continue
-					}
-					report.LargeFiles = append(report.LargeFiles, LargeFile{
-						OID:  fields[0],
-						Path: pathByOID[fields[0]],
-						Size: sz,
-					})
-				}
-				return nil
-			})
+type gitCmdResult struct {
+	code   int
+	err    error
+	stderr []byte
+}
 
-			sort.Slice(report.LargeFiles, func(i, j int) bool {
-				return report.LargeFiles[i].Size > report.LargeFiles[j].Size
-			})
-			const topN = 10
-			if len(report.LargeFiles) > topN {
-				report.LargeFiles = report.LargeFiles[:topN]
+func (c *GitClient) streamTopBlobs(ctx context.Context, repoPath string) ([]LargeFile, error) {
+	scanCtx, cancel := context.WithTimeout(ctx, healthScanTimeout)
+	defer cancel()
+
+	revR, revW := io.Pipe()
+	catR, catW := io.Pipe()
+	catOutR, catOutW := io.Pipe()
+	defer func() {
+		_ = revR.Close()
+		_ = revW.Close()
+		_ = catR.Close()
+		_ = catW.Close()
+		_ = catOutR.Close()
+		_ = catOutW.Close()
+	}()
+
+	// Closing both ends unblocks a scanner blocked in Read and a copy blocked in Write.
+	go func() {
+		<-scanCtx.Done()
+		err := scanCtx.Err()
+		_ = revR.CloseWithError(err)
+		_ = revW.CloseWithError(err)
+		_ = catR.CloseWithError(err)
+		_ = catW.CloseWithError(err)
+		_ = catOutR.CloseWithError(err)
+		_ = catOutW.CloseWithError(err)
+	}()
+
+	revDone := make(chan gitCmdResult, 1)
+	go func() {
+		res := c.runHealthCmd(scanCtx, repoPath, revW, nil, "rev-list", "--objects", "--all")
+		_ = revW.Close()
+		revDone <- res
+	}()
+
+	catDone := make(chan gitCmdResult, 1)
+	go func() {
+		res := c.runHealthCmd(scanCtx, repoPath, catOutW, catR, "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)")
+		_ = catOutW.Close()
+		catDone <- res
+	}()
+
+	files, scanErr := correlateTopBlobs(scanCtx, revR, catW, catOutR)
+	if scanErr != nil {
+		// Unblock whichever command is still waiting on the other.
+		cancel()
+	}
+	_ = catW.Close()
+
+	revRes := <-revDone
+	catRes := <-catDone
+	return finishHealthScan(ctx, scanCtx, files, scanErr, revRes, catRes)
+}
+
+func (c *GitClient) runHealthCmd(ctx context.Context, repoPath string, stdout io.Writer, stdin io.Reader, args ...string) gitCmdResult {
+	spec := c.builder.Build(repoPath, true, false, args...)
+	spec.Stdin = stdin
+	spec.Timeout = healthScanTimeout
+	var stderr bytes.Buffer
+	code, err := c.runner.RunStream(ctx, spec, stdout, &stderr)
+	return gitCmdResult{code: code, err: err, stderr: append([]byte(nil), stderr.Bytes()...)}
+}
+
+// correlateTopBlobs reads rev-list one line at a time and asks cat-file for that
+// object before reading the next line. The in-flight set is a single path.
+func correlateTopBlobs(ctx context.Context, revOut io.Reader, catIn io.Writer, catOut io.Reader) ([]LargeFile, error) {
+	revScan := bufio.NewScanner(revOut)
+	catScan := bufio.NewScanner(catOut)
+	revScan.Buffer(make([]byte, 0, 4096), healthScanMaxLine)
+	catScan.Buffer(make([]byte, 0, 4096), healthScanMaxLine)
+
+	top := &largeFileHeap{}
+	for revScan.Scan() {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		oid, path, ok := splitRevListObject(revScan.Text())
+		if !ok {
+			continue
+		}
+		if _, err := io.WriteString(catIn, oid+"\n"); err != nil {
+			return nil, err
+		}
+		if !catScan.Scan() {
+			if err := catScan.Err(); err != nil {
+				return nil, err
 			}
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			return nil, fmt.Errorf("cat-file closed before answering %s", oid)
+		}
+		size, isBlob, err := parseBlobCheck(catScan.Text(), oid)
+		if err != nil {
+			return nil, err
+		}
+		if isBlob {
+			considerLargeFile(top, LargeFile{OID: oid, Path: path, Size: size})
 		}
 	}
+	if err := revScan.Err(); err != nil {
+		return nil, err
+	}
+	return drainLargeFiles(top), nil
+}
 
-	return report, nil
+func splitRevListObject(line string) (oid, path string, ok bool) {
+	line = strings.TrimRight(line, "\r")
+	oid, path, found := strings.Cut(line, " ")
+	if !found {
+		return "", "", false
+	}
+	oid = strings.TrimSpace(oid)
+	path = strings.TrimSpace(path)
+	if oid == "" || path == "" {
+		return "", "", false
+	}
+	return oid, path, true
+}
+
+func parseBlobCheck(line, wantOID string) (size int64, isBlob bool, err error) {
+	line = strings.TrimRight(line, "\r")
+	fields := strings.Fields(line)
+	if len(fields) == 0 {
+		return 0, false, fmt.Errorf("empty cat-file response for %s", wantOID)
+	}
+	if fields[0] != wantOID {
+		return 0, false, fmt.Errorf("cat-file response %q does not match requested %s", line, wantOID)
+	}
+	if len(fields) != 3 || fields[1] != "blob" {
+		return 0, false, nil
+	}
+	size, err = strconv.ParseInt(fields[2], 10, 64)
+	if err != nil {
+		return 0, false, nil
+	}
+	return size, true, nil
+}
+
+func finishHealthScan(ctx, scanCtx context.Context, files []LargeFile, scanErr error, revRes, catRes gitCmdResult) ([]LargeFile, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, ClassifyContextError(err)
+	}
+	if err := healthCmdError("rev-list", revRes, scanCtx); err != nil {
+		return nil, err
+	}
+	if err := healthCmdError("cat-file", catRes, scanCtx); err != nil {
+		return nil, err
+	}
+	if scanErr != nil {
+		if scanCtx.Err() != nil && (errors.Is(scanErr, context.Canceled) || errors.Is(scanErr, context.DeadlineExceeded)) {
+			return nil, ClassifyContextError(scanCtx.Err())
+		}
+		return nil, ClassifyGitError("cat-file", oscommands.Result{}, scanErr)
+	}
+	// Commands cancelled while unwinding report the scan context, not an empty success.
+	if scanCtx.Err() != nil && (errors.Is(revRes.err, context.Canceled) || errors.Is(catRes.err, context.Canceled)) {
+		return nil, ClassifyContextError(scanCtx.Err())
+	}
+	if files == nil {
+		files = []LargeFile{}
+	}
+	return files, nil
+}
+
+// healthCmdError reports a git failure. context.Canceled is ignored when the
+// scan context was cancelled to unwind the sibling process after another error
+// was already chosen by the caller.
+func healthCmdError(op string, res gitCmdResult, scanCtx context.Context) error {
+	if res.err == nil && res.code == 0 {
+		return nil
+	}
+	if errors.Is(res.err, context.Canceled) && scanCtx.Err() != nil {
+		return nil
+	}
+	return ClassifyGitError(op, oscommands.Result{Stderr: res.stderr, ExitCode: res.code}, res.err)
+}
+
+// largeFileHeap is a min-heap of blob sizes used to retain the largest N blobs.
+type largeFileHeap []LargeFile
+
+func (h largeFileHeap) Len() int           { return len(h) }
+func (h largeFileHeap) Less(i, j int) bool { return h[i].Size < h[j].Size }
+func (h largeFileHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+
+func (h *largeFileHeap) Push(x any) { *h = append(*h, x.(LargeFile)) }
+
+func (h *largeFileHeap) Pop() any {
+	old := *h
+	n := len(old)
+	item := old[n-1]
+	*h = old[:n-1]
+	return item
+}
+
+func considerLargeFile(h *largeFileHeap, file LargeFile) {
+	if h.Len() < healthTopBlobCount {
+		heap.Push(h, file)
+		return
+	}
+	if file.Size <= (*h)[0].Size {
+		return
+	}
+	heap.Pop(h)
+	heap.Push(h, file)
+}
+
+func drainLargeFiles(h *largeFileHeap) []LargeFile {
+	if h == nil || h.Len() == 0 {
+		return []LargeFile{}
+	}
+	out := make([]LargeFile, h.Len())
+	for i := len(out) - 1; i >= 0; i-- {
+		out[i] = heap.Pop(h).(LargeFile)
+	}
+	return out
 }
