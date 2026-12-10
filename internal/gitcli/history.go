@@ -83,6 +83,7 @@ var (
 type historyCursor struct {
 	starts  []string
 	lanes   []string
+	emitted []string
 	scanned uint32
 }
 
@@ -135,6 +136,7 @@ func (c *GitClient) CommitLogPage(ctx context.Context, repoPath string, opts His
 
 	var starts []string
 	var lanes []string
+	var emitted []string
 	var scanned uint32
 	if opts.Cursor != "" {
 		parsed, ok := parseHistoryCursor(opts.Cursor, snap.fp)
@@ -143,6 +145,7 @@ func (c *GitClient) CommitLogPage(ctx context.Context, repoPath string, opts His
 		}
 		starts = parsed.starts
 		lanes = parsed.lanes
+		emitted = parsed.emitted
 		scanned = parsed.scanned
 	}
 
@@ -154,6 +157,7 @@ func (c *GitClient) CommitLogPage(ctx context.Context, repoPath string, opts His
 	if err != nil {
 		return domain.CommitPage{}, err
 	}
+	records = dropEmitted(records, emitted)
 	hasMore := len(records) > limit
 	displayed := records
 	var lookahead string
@@ -169,15 +173,18 @@ func (c *GitClient) CommitLogPage(ctx context.Context, repoPath string, opts His
 		// original roots again would reseed a commit this walk has consumed.
 		pending = starts
 	}
-	nextStarts := nextHistoryQueue(displayed, lookahead, pending)
-	if historyFiltered(opts) {
-		// A hidden commit stays in the frontier until its unseen parents are
-		// queued. That uses the commits we already have, not a new --all walk.
-		nextStarts, err = c.expandHiddenFrontier(ctx, repoPath, nextStarts, displayed, opts)
+	already := append(append([]string{}, emitted...), commitSHAs(displayed)...)
+	nextStarts := nextHistoryQueue(displayed, lookahead, pending, already, opts.Path == "")
+	if historyFiltered(opts) && len(nextStarts) > 0 {
+		// Hidden frontier commits are resolved in one batch. The emitted set
+		// is the whole walk, not only this page, so a long hidden chain cannot
+		// make an earlier match show up again.
+		nextStarts, err = c.expandHiddenFrontier(ctx, repoPath, nextStarts, already, records, opts)
 		if err != nil {
 			return domain.CommitPage{}, err
 		}
 	}
+	nextStarts = deferBlockedAncestors(nextStarts, parentIndex(records))
 	if len(nextStarts) == 0 {
 		hasMore = false
 	}
@@ -185,7 +192,7 @@ func (c *GitClient) CommitLogPage(ctx context.Context, repoPath string, opts His
 	var nextCursor *string
 	scannedNow := scanned + uint32(len(displayed))
 	if hasMore {
-		encoded := encodeHistoryCursor(snap.fp, scannedNow, nextStarts, nextLanes)
+		encoded := encodeHistoryCursor(snap.fp, scannedNow, already, nextStarts, nextLanes)
 		nextCursor = &encoded
 	}
 
@@ -219,14 +226,12 @@ func (c *GitClient) historySnapshot(ctx context.Context, repoPath string) (histo
 		return ent.snap.clone(), nil
 	}
 
-	refDirs := ent.refDirs
-	if _, commonDir, locErr := locateHistoryGitDirs(repoPath); locErr == nil && usesReftable(commonDir) {
-		refDirs = nil
-	} else if dirs, dirErr := discoverRefDirs(repoPath); dirErr == nil {
-		refDirs = dirs
-	}
 	var snap historySnap
 	for attempt := 0; attempt < 3; attempt++ {
+		refDirs, err := snapshotRefDirs(repoPath)
+		if err != nil {
+			return historySnap{}, err
+		}
 		before, err := historyChangeSignal(repoPath, refDirs)
 		if err != nil {
 			return historySnap{}, err
@@ -235,24 +240,52 @@ func (c *GitClient) historySnapshot(ctx context.Context, repoPath string) (histo
 		if err != nil {
 			return historySnap{}, err
 		}
-		after, err := historyChangeSignal(repoPath, refDirs)
+		// A nested ref directory created during the git reads is not in refDirs.
+		// Rebuild the signal from the namespace that exists now, and publish
+		// only when that namespace is the one the signal describes.
+		refDirsAfter, err := snapshotRefDirs(repoPath)
 		if err != nil {
 			return historySnap{}, err
 		}
-		if before == after {
+		after, err := historyChangeSignal(repoPath, refDirsAfter)
+		if err != nil {
+			return historySnap{}, err
+		}
+		if sameStrings(refDirs, refDirsAfter) && before == after {
 			historySnapMu.Lock()
 			historySnaps[key] = historySnapEntry{
 				signal:  after,
 				snap:    snap.clone(),
-				refDirs: append([]string(nil), refDirs...),
+				refDirs: append([]string(nil), refDirsAfter...),
 			}
 			historySnapMu.Unlock()
 			return snap, nil
 		}
-		// A ref moved while show-ref, rev-parse, or rev-list was running.
-		// The snapshot is older than `after`, so do not publish it under that signal.
 	}
 	return snap, nil
+}
+
+func snapshotRefDirs(repoPath string) ([]string, error) {
+	_, commonDir, err := locateHistoryGitDirs(repoPath)
+	if err != nil {
+		return nil, err
+	}
+	if usesReftable(commonDir) {
+		return nil, nil
+	}
+	return discoverRefDirs(repoPath)
+}
+
+func sameStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *GitClient) computeHistorySnapshot(ctx context.Context, repoPath string) (historySnap, error) {
@@ -579,18 +612,14 @@ func locateHistoryGitDirs(repoPath string) (gitDir, commonDir string, err error)
 	return filepath.Clean(gitDir), filepath.Clean(commonDir), nil
 }
 
-func encodeHistoryCursor(fp string, scanned uint32, starts, lanes []string) string {
+func encodeHistoryCursor(fp string, scanned uint32, emitted, starts, lanes []string) string {
 	var b strings.Builder
-	b.WriteString("v1|")
+	b.WriteString("v2|")
 	b.WriteString(fp)
 	b.WriteByte('|')
 	b.WriteString(strconv.FormatUint(uint64(scanned), 10))
-	b.WriteByte('|')
-	b.WriteString(strconv.Itoa(len(starts)))
-	for _, sha := range starts {
-		b.WriteByte('|')
-		b.WriteString(sha)
-	}
+	writeCursorSHAs(&b, emitted)
+	writeCursorSHAs(&b, starts)
 	b.WriteByte('|')
 	b.WriteString(strconv.Itoa(len(lanes)))
 	for _, lane := range lanes {
@@ -604,32 +633,36 @@ func encodeHistoryCursor(fp string, scanned uint32, starts, lanes []string) stri
 	return b.String()
 }
 
+func writeCursorSHAs(b *strings.Builder, shas []string) {
+	b.WriteByte('|')
+	b.WriteString(strconv.Itoa(len(shas)))
+	for _, sha := range shas {
+		b.WriteByte('|')
+		b.WriteString(sha)
+	}
+}
+
 func parseHistoryCursor(cursor, fp string) (historyCursor, bool) {
 	parts := strings.Split(cursor, "|")
-	if len(parts) < 5 || parts[0] != "v1" || parts[1] != fp {
+	if len(parts) < 6 || parts[0] != "v2" || parts[1] != fp {
 		return historyCursor{}, false
 	}
 	scanned, err := strconv.ParseUint(parts[2], 10, 32)
 	if err != nil {
 		return historyCursor{}, false
 	}
-	startCount, err := strconv.Atoi(parts[3])
-	if err != nil || startCount < 1 {
+	pos := 3
+	emitted, pos, ok := takeCursorSHAs(parts, pos, true)
+	if !ok {
 		return historyCursor{}, false
 	}
-	pos := 4
-	// Compare against the remaining fields before adding. pos+startCount overflows
-	// when the count is large, and the slice that follows then panics.
-	if pos > len(parts) || startCount >= len(parts)-pos {
+	starts, pos, ok := takeCursorSHAs(parts, pos, false)
+	if !ok || len(starts) < 1 {
 		return historyCursor{}, false
 	}
-	starts := append([]string(nil), parts[pos:pos+startCount]...)
-	for _, sha := range starts {
-		if !acceptHistorySHA(sha) {
-			return historyCursor{}, false
-		}
+	if pos >= len(parts) {
+		return historyCursor{}, false
 	}
-	pos += startCount
 	laneCount, err := strconv.Atoi(parts[pos])
 	if err != nil || laneCount < 0 {
 		return historyCursor{}, false
@@ -648,14 +681,52 @@ func parseHistoryCursor(cursor, fp string) (historyCursor, bool) {
 		}
 		lanes[i] = lane
 	}
-	return historyCursor{starts: starts, lanes: lanes, scanned: uint32(scanned)}, true
+	return historyCursor{starts: starts, lanes: lanes, emitted: emitted, scanned: uint32(scanned)}, true
+}
+
+// takeCursorSHAs reads a count and that many SHAs. The count is compared with
+// the fields still available before it is added to the index, so a huge count
+// cannot overflow and panic.
+func takeCursorSHAs(parts []string, pos int, allowEmpty bool) ([]string, int, bool) {
+	if pos >= len(parts) {
+		return nil, 0, false
+	}
+	count, err := strconv.Atoi(parts[pos])
+	if err != nil || count < 0 {
+		return nil, 0, false
+	}
+	pos++
+	if pos > len(parts) || count > len(parts)-pos {
+		return nil, 0, false
+	}
+	// A following section still needs its own count field, except when this
+	// slice is allowed to consume the rest. Callers that need a later count
+	// pass a count that must leave at least one field.
+	if !allowEmpty && count < 1 {
+		return nil, 0, false
+	}
+	if count == len(parts)-pos {
+		return nil, 0, false
+	}
+	shas := append([]string(nil), parts[pos:pos+count]...)
+	for _, sha := range shas {
+		if !acceptHistorySHA(sha) {
+			return nil, 0, false
+		}
+	}
+	return shas, pos + count, true
 }
 
 // nextHistoryQueue is the walk state for the following page. The lookahead is
-// first. Roots that were not displayed stay in the frontier, including a merge
-// tip the filter hid, so its other side is not dropped.
-func nextHistoryQueue(displayed []domain.CommitSummary, lookahead string, roots []string) []string {
-	shown := make(map[string]struct{}, len(displayed))
+// first. already is every commit this walk has emitted, so a later page does
+// not rebuild the frontier from only the current page. A path-limited walk
+// does not follow raw parents: git log -- path already names the next row,
+// and treesame parents are not part of that traversal.
+func nextHistoryQueue(displayed []domain.CommitSummary, lookahead string, roots []string, already []string, followRawParents bool) []string {
+	shown := make(map[string]struct{}, len(already)+len(displayed))
+	for _, sha := range already {
+		shown[sha] = struct{}{}
+	}
 	for _, commit := range displayed {
 		shown[commit.SHA] = struct{}{}
 	}
@@ -675,10 +746,12 @@ func nextHistoryQueue(displayed []domain.CommitSummary, lookahead string, roots 
 		queue = append(queue, sha)
 	}
 	add(lookahead)
-	for i := len(displayed) - 1; i >= 0; i-- {
-		parents := displayed[i].Parents
-		for j := len(parents) - 1; j >= 0; j-- {
-			add(parents[j])
+	if followRawParents {
+		for i := len(displayed) - 1; i >= 0; i-- {
+			parents := displayed[i].Parents
+			for j := len(parents) - 1; j >= 0; j-- {
+				add(parents[j])
+			}
 		}
 	}
 	for _, root := range roots {
@@ -701,7 +774,10 @@ func (c *GitClient) readHistoryRecords(ctx context.Context, repoPath string, rev
 	}
 	// One saved commit can walk its own ancestry. Several saved commits are
 	// already ordered; git log --topo-order would sort those tips again.
-	if len(revs) == 1 && !historyFiltered(opts) {
+	// Filtered and path-limited pages are one git log. Walking each hidden
+	// parent would start a process per commit and would follow parents that
+	// git log -- path prunes.
+	if len(revs) == 1 || historyFiltered(opts) {
 		return c.execHistoryLog(ctx, repoPath, revs, n, opts)
 	}
 	return c.readInSavedOrder(ctx, repoPath, revs, n, opts)
@@ -764,9 +840,11 @@ func (c *GitClient) readInSavedOrder(ctx context.Context, repoPath string, queue
 				inQueue[parent] = struct{}{}
 			}
 		}
-		// Parents of this batch come next. The rest of the saved queue stays
-		// in the order the walk already recorded.
-		queue = append(discovered, queue...)
+		// A shared ancestor stays behind every child still in the saved queue.
+		// Putting it in front emits it before that child and lets the next
+		// page show it again.
+		queue = append(queue, discovered...)
+		queue = deferBlockedAncestors(queue, parentIndex(metas))
 	}
 	return out, nil
 }
@@ -829,65 +907,126 @@ func (c *GitClient) worktreeHEADCommits(ctx context.Context, repoPath string) ([
 	return heads, nil
 }
 
-// expandHiddenFrontier replaces filter-hidden frontier commits with the parents
-// that have not been emitted. Those parents are read with --no-walk on the
-// queued ids, not with a new --all ancestry walk.
-func (c *GitClient) expandHiddenFrontier(ctx context.Context, repoPath string, queue []string, displayed []domain.CommitSummary, opts HistoryPageOptions) ([]string, error) {
-	shown := make(map[string]struct{}, len(displayed))
-	for _, commit := range displayed {
-		shown[commit.SHA] = struct{}{}
+// expandHiddenFrontier keeps commits the filter has not emitted and replaces
+// a hidden root with the later matches reachable from it. One git log covers
+// the whole hidden chain. Path limits use that same path-limited log, so a
+// treesame parent is not added back.
+func (c *GitClient) expandHiddenFrontier(ctx context.Context, repoPath string, queue, emitted []string, known []domain.CommitSummary, opts HistoryPageOptions) ([]string, error) {
+	shown := make(map[string]struct{}, len(emitted))
+	for _, sha := range emitted {
+		shown[sha] = struct{}{}
 	}
-	for pass := 0; pass < 8 && len(queue) > 0; pass++ {
-		metas, err := c.logNoWalk(ctx, repoPath, queue, HistoryPageOptions{})
-		if err != nil {
-			return nil, err
+	knownSHA := make(map[string]struct{}, len(known))
+	for _, commit := range known {
+		knownSHA[commit.SHA] = struct{}{}
+	}
+	var keep, hidden []string
+	seen := make(map[string]struct{})
+	addKeep := func(sha string) {
+		if !acceptHistorySHA(sha) {
+			return
 		}
-		visible, err := c.logNoWalk(ctx, repoPath, queue, opts)
-		if err != nil {
-			return nil, err
+		if _, ok := shown[sha]; ok {
+			return
 		}
-		match := make(map[string]struct{}, len(visible))
-		for _, commit := range visible {
-			match[commit.SHA] = struct{}{}
+		if _, ok := seen[sha]; ok {
+			return
 		}
-		bySHA := make(map[string]domain.CommitSummary, len(metas))
-		for _, commit := range metas {
-			bySHA[commit.SHA] = commit
+		seen[sha] = struct{}{}
+		keep = append(keep, sha)
+	}
+	for _, sha := range queue {
+		if _, ok := shown[sha]; ok {
+			continue
 		}
-		next := make([]string, 0, len(queue))
-		seen := make(map[string]struct{})
-		add := func(sha string) {
-			if !acceptHistorySHA(sha) {
-				return
-			}
-			if _, ok := shown[sha]; ok {
-				return
-			}
-			if _, ok := seen[sha]; ok {
-				return
-			}
-			seen[sha] = struct{}{}
-			next = append(next, sha)
+		if _, ok := knownSHA[sha]; ok {
+			addKeep(sha)
+			continue
 		}
-		hidden := false
-		for _, sha := range queue {
-			if _, ok := match[sha]; ok {
-				add(sha)
-				continue
-			}
-			hidden = true
-			if commit, ok := bySHA[sha]; ok {
-				for _, parent := range commit.Parents {
-					add(parent)
-				}
-			}
-		}
-		queue = next
-		if !hidden {
-			break
+		if acceptHistorySHA(sha) {
+			hidden = appendUniqueSHA(hidden, sha)
 		}
 	}
-	return queue, nil
+	if len(hidden) == 0 {
+		return keep, nil
+	}
+	// One log from every hidden root. Git skips the hidden chain internally
+	// and, with -- path, omits commits that simplification would prune.
+	found, err := c.execHistoryLog(ctx, repoPath, hidden, 64, opts)
+	if err != nil {
+		return nil, err
+	}
+	for _, commit := range found {
+		addKeep(commit.SHA)
+	}
+	return keep, nil
+}
+
+func parentIndex(commits []domain.CommitSummary) map[string][]string {
+	out := make(map[string][]string, len(commits))
+	for _, commit := range commits {
+		out[commit.SHA] = commit.Parents
+	}
+	return out
+}
+
+// deferBlockedAncestors moves a commit behind any still-queued child. A shared
+// ancestor stays pending until every child that precedes it has been emitted.
+func deferBlockedAncestors(queue []string, parents map[string][]string) []string {
+	if len(queue) < 2 || len(parents) == 0 {
+		return queue
+	}
+	inQueue := make(map[string]struct{}, len(queue))
+	for _, sha := range queue {
+		inQueue[sha] = struct{}{}
+	}
+	blocked := make(map[string]struct{})
+	for _, sha := range queue {
+		for _, parent := range parents[sha] {
+			if _, ok := inQueue[parent]; ok {
+				blocked[parent] = struct{}{}
+			}
+		}
+	}
+	if len(blocked) == 0 {
+		return queue
+	}
+	ready := make([]string, 0, len(queue))
+	later := make([]string, 0, len(blocked))
+	for _, sha := range queue {
+		if _, ok := blocked[sha]; ok {
+			later = append(later, sha)
+		} else {
+			ready = append(ready, sha)
+		}
+	}
+	return append(ready, later...)
+}
+
+func dropEmitted(records []domain.CommitSummary, emitted []string) []domain.CommitSummary {
+	if len(emitted) == 0 || len(records) == 0 {
+		return records
+	}
+	shown := make(map[string]struct{}, len(emitted))
+	for _, sha := range emitted {
+		shown[sha] = struct{}{}
+	}
+	out := make([]domain.CommitSummary, 0, len(records))
+	for _, commit := range records {
+		if _, ok := shown[commit.SHA]; ok {
+			continue
+		}
+		out = append(out, commit)
+	}
+	return out
+}
+
+func commitSHAs(commits []domain.CommitSummary) []string {
+	out := make([]string, len(commits))
+	for i, commit := range commits {
+		out[i] = commit.SHA
+	}
+	return out
 }
 
 func (c *GitClient) logNoWalk(ctx context.Context, repoPath string, revs []string, opts HistoryPageOptions) ([]domain.CommitSummary, error) {

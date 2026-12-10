@@ -181,3 +181,77 @@ func TestHistorySnapshotDoesNotCacheStaleSignal(t *testing.T) {
 		t.Fatalf("cached count %d, repo has %s; stale snapshot was stored under the new signal", again.SnapshotSize, want)
 	}
 }
+
+func TestHistoryNestedRefDirCreatedDuringSnapshotInvalidates(t *testing.T) {
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-b", "main")
+	git("config", "user.name", "Test User")
+	git("config", "user.email", "test@example.com")
+	if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "f.txt")
+	git("commit", "-m", "one")
+	if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("two\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "f.txt")
+	git("commit", "-m", "two")
+
+	created := false
+	prev := historyAfterSnapshotRead
+	historyAfterSnapshotRead = func() {
+		if created {
+			return
+		}
+		created = true
+		cmd := exec.Command("git", "branch", "feature/nested")
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("branch: %v\n%s", err, out)
+		}
+	}
+	t.Cleanup(func() { historyAfterSnapshotRead = prev })
+
+	client, err := NewClient(ClientOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	ctx := context.Background()
+	page, err := client.CommitLogPage(ctx, dir, HistoryPageOptions{Limit: 1})
+	if err != nil || page.NextCursor == nil {
+		t.Fatalf("page: %+v err=%v", page, err)
+	}
+	// A new commit object moved only under refs/heads/feature, not refs/heads.
+	tree := exec.Command("git", "rev-parse", "HEAD^{tree}")
+	tree.Dir = dir
+	treeOut, err := tree.CombinedOutput()
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit := exec.Command("git", "commit-tree", strings.TrimSpace(string(treeOut)), "-p", "HEAD", "-m", "nested")
+	commit.Dir = dir
+	commitOut, err := commit.CombinedOutput()
+	if err != nil {
+		t.Fatalf("commit-tree: %v\n%s", err, commitOut)
+	}
+	update := exec.Command("git", "update-ref", "refs/heads/feature/nested", strings.TrimSpace(string(commitOut)))
+	update.Dir = dir
+	if out, err := update.CombinedOutput(); err != nil {
+		t.Fatalf("update-ref: %v\n%s", err, out)
+	}
+	_, err = client.CommitLogPage(ctx, dir, HistoryPageOptions{Limit: 1, Cursor: *page.NextCursor})
+	if err == nil {
+		t.Fatal("update under the nested ref directory did not invalidate the snapshot")
+	}
+}
