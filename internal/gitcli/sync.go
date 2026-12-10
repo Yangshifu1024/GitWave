@@ -211,17 +211,15 @@ func (c *GitClient) DeleteRemoteBranch(ctx context.Context, repoPath, remote, br
 		ctx, repoPath, "push", 0, nil, askPass,
 		"push", remote, "--delete", "refs/heads/"+branch,
 	)
+	if cred := credentialAppError(err); cred != nil {
+		return cred
+	}
 	if err != nil {
-		var appErr *domain.AppError
-		if err != nil && !isAuthError(err) {
-			return domain.NewProtocolErrorWith(
-				errcodes.GitDeleteRemoteBranchFailed,
-				err.Error(),
-				domain.ErrorParam{Key: "error", Value: err.Error()},
-			).WithCause(err)
-		}
-		_ = appErr
-		return err
+		return domain.NewProtocolErrorWith(
+			errcodes.GitDeleteRemoteBranchFailed,
+			err.Error(),
+			domain.ErrorParam{Key: "error", Value: err.Error()},
+		).WithCause(err)
 	}
 	return nil
 }
@@ -232,19 +230,47 @@ func (c *GitClient) DeleteRemoteTag(ctx context.Context, repoPath, remote, tag s
 		ctx, repoPath, "push", 0, nil, askPass,
 		"push", remote, "--delete", "refs/tags/"+tag,
 	)
-	if err != nil && !isAuthError(err) {
+	if cred := credentialAppError(err); cred != nil {
+		return cred
+	}
+	if err != nil {
 		return domain.NewProtocolErrorWith(
 			errcodes.GitDeleteRemoteTagFailed,
 			err.Error(),
 			domain.ErrorParam{Key: "error", Value: err.Error()},
 		).WithCause(err)
 	}
-	return err
+	return nil
+}
+
+// credentialAppError walks err until it finds a credential AppError.
+// A non-credential AppError is not a stopping point: the walk continues at
+// that error's cause, through further AppError and fmt wrappers.
+func credentialAppError(err error) *domain.AppError {
+	seen := make(map[*domain.AppError]struct{})
+	for err != nil {
+		var appErr *domain.AppError
+		if !errors.As(err, &appErr) || appErr == nil {
+			return nil
+		}
+		if _, ok := seen[appErr]; ok {
+			return nil
+		}
+		seen[appErr] = struct{}{}
+		if appErr.Kind == domain.ErrKindCredential {
+			return appErr
+		}
+		next := appErr.Unwrap()
+		if next == nil || next == err {
+			return nil
+		}
+		err = next
+	}
+	return nil
 }
 
 func isAuthError(err error) bool {
-	var appErr *domain.AppError
-	return errors.As(err, &appErr) && appErr.Kind == domain.ErrKindCredential
+	return credentialAppError(err) != nil
 }
 
 func (c *GitClient) runStreamingNetworkOp(
@@ -310,10 +336,10 @@ func (c *GitClient) runStreamingNetworkOp(
 			return runErr
 		})
 	})
-	// Preserve a credential error already returned by the runner.
-	// ClassifyGitError would wrap it as an unknown failure.
-	if isAuthError(err) {
-		return res, err
+	// Return the credential AppError itself. ClassifyGitError would hide it
+	// inside an unknown error when an outer wrapper is not a credential error.
+	if cred := credentialAppError(err); cred != nil {
+		return res, cred
 	}
 	if err != nil || res.ExitCode != 0 {
 		return res, ClassifyGitError(op, res, err)
