@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"unicode/utf16"
 )
 
 // errEnvNUL is returned when a Windows environment entry contains a NUL byte.
@@ -30,69 +31,113 @@ func windowsPathExt(pathext string) []string {
 	return exts
 }
 
-// resolveWindowsExe chooses the lpApplicationName passed to CreateProcess.
-// CreateProcess resolves that name against the parent's directory, so the
-// result is the absolute path produced by the same join rules as
-// joinExeDirAndFName. UNC and drive-absolute paths stay unchanged.
-//
-// An extension that is already in PATHEXT is not searched further, even when
-// the file is missing: git.exe does not become git.exe.com. Any other
-// extension takes an exact-file check and then each PATHEXT entry in order.
-// A non-empty PATHEXT list is not preceded by a bare-name probe.
-func resolveWindowsExe(path, dir string, exts []string, exists func(string) bool) (string, bool) {
+// resolveWindowsExe chooses lpApplicationName. Suffix search follows
+// lookExtensions and does not stat a FullPath result. joinExeDirAndFName runs
+// only after that string is chosen, using fullPath to normalize Dir first.
+func resolveWindowsExe(path, dir string, exts []string, fullPath func(string) (string, error), exists func(string) bool) (string, bool) {
+	chosen, ok := lookWindowsExtensions(path, dir, exts, exists)
+	if !ok {
+		return "", false
+	}
+	if dir == "" {
+		return chosen, true
+	}
+	abs, err := joinWindowsExeDir(dir, chosen, fullPath)
+	if err != nil {
+		return "", false
+	}
+	return abs, true
+}
+
+// lookWindowsExtensions is the PATHEXT phase. A base name is searched as
+// ".\" plus that name. A PATHEXT extension is returned unchanged. Otherwise
+// the returned string is the original path plus only the suffix that was
+// added, even when the stat used Join(Dir, path).
+func lookWindowsExtensions(path, dir string, exts []string, exists func(string) bool) (string, bool) {
 	if path == "" {
 		return "", false
 	}
-	if ext := fileExt(path); ext != "" {
-		for _, e := range exts {
-			if strings.EqualFold(ext, e) {
-				return normalizeWindowsExe(dir, path), true
-			}
+	if ext := fileExt(path); ext != "" && pathExtContains(ext, exts) {
+		return path, true
+	}
+	search := path
+	if isWindowsBaseName(path) {
+		search = `.\` + path
+	}
+	if dir == "" || windowsHasVolume(search) || isRootRelative(search) {
+		found, ok := findWindowsExecutable(search, exts, exists)
+		if !ok {
+			return "", false
 		}
-		exact := normalizeWindowsExe(dir, path)
-		if exists(exact) {
-			return exact, true
+		return path + strings.TrimPrefix(found, search), true
+	}
+	joined := windowsCleanJoin(dir, search)
+	found, ok := findWindowsExecutable(joined, exts, exists)
+	if !ok {
+		return "", false
+	}
+	return path + strings.TrimPrefix(found, joined), true
+}
+
+func findWindowsExecutable(file string, exts []string, exists func(string) bool) (string, bool) {
+	if len(exts) == 0 {
+		if exists(file) {
+			return file, true
 		}
+		return "", false
+	}
+	if fileExt(file) != "" && exists(file) {
+		return file, true
 	}
 	for _, ext := range exts {
-		resolved := normalizeWindowsExe(dir, path+ext)
-		if exists(resolved) {
-			return resolved, true
+		if exists(file + ext) {
+			return file + ext, true
 		}
 	}
 	return "", false
 }
 
-// normalizeWindowsExe applies joinExeDirAndFName without calling Win32
-// FullPath. Drive-absolute and UNC names stay put. A root-relative name takes
-// the drive of dir. A drive-relative name is joined only when dir is on the
-// same drive.
-func normalizeWindowsExe(dir, p string) string {
+// joinWindowsExeDir is joinExeDirAndFName. fullPath normalizes Dir before the
+// drive check and the join. Drive-absolute and UNC names stay unchanged. A
+// root-relative name takes the drive of the normalized Dir. A drive-relative
+// name is joined only when that Dir is on the same drive.
+func joinWindowsExeDir(dir, p string, fullPath func(string) (string, error)) (string, error) {
 	if p == "" {
-		return p
+		return "", errors.New("empty executable name")
+	}
+	if fullPath == nil {
+		fullPath = func(s string) (string, error) { return s, nil }
 	}
 	if len(p) > 2 && isWinSlash(p[0]) && isWinSlash(p[1]) {
-		return p
+		return p, nil
 	}
 	if len(p) > 1 && p[1] == ':' {
-		if len(p) == 2 || isWinSlash(p[2]) {
-			return p
+		if len(p) == 2 {
+			return "", errors.New("empty executable name")
 		}
-		if len(dir) > 0 && windowsDriveEqual(p[0], dir[0]) {
-			return joinWindows(dir, p[2:])
+		if isWinSlash(p[2]) {
+			return p, nil
 		}
-		return p
-	}
-	if dir == "" {
-		return p
-	}
-	if isWinSlash(p[0]) {
-		if len(dir) >= 2 && dir[1] == ':' {
-			return dir[:2] + p
+		normalDir, err := fullPath(dir)
+		if err != nil {
+			return "", err
 		}
-		return joinWindows(dir, strings.TrimLeft(p, `\/`))
+		if len(normalDir) > 0 && windowsDriveEqual(p[0], normalDir[0]) {
+			return fullPath(normalDir + `\` + p[2:])
+		}
+		return fullPath(p)
 	}
-	return joinWindows(dir, p)
+	normalDir, err := fullPath(dir)
+	if err != nil {
+		return "", err
+	}
+	if len(p) > 0 && isWinSlash(p[0]) {
+		if len(normalDir) < 2 {
+			return "", errors.New("directory has no drive")
+		}
+		return fullPath(normalDir[:2] + p)
+	}
+	return fullPath(normalDir + `\` + p)
 }
 
 func isWinSlash(c byte) bool {
@@ -107,6 +152,43 @@ func windowsDriveEqual(a, b byte) bool {
 		b -= 'a' - 'A'
 	}
 	return a == b
+}
+
+func pathExtContains(ext string, exts []string) bool {
+	for _, e := range exts {
+		if strings.EqualFold(ext, e) {
+			return true
+		}
+	}
+	return false
+}
+
+func isWindowsBaseName(path string) bool {
+	return path != "" && !strings.ContainsAny(path, `\/:`)
+}
+
+func windowsHasVolume(path string) bool {
+	if len(path) >= 2 && path[1] == ':' && isWinLetter(path[0]) {
+		return true
+	}
+	return len(path) > 2 && isWinSlash(path[0]) && isWinSlash(path[1])
+}
+
+func isRootRelative(path string) bool {
+	return path != "" && isWinSlash(path[0]) && !(len(path) > 1 && isWinSlash(path[1]))
+}
+
+func isWinLetter(c byte) bool {
+	return ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z')
+}
+
+func windowsCleanJoin(dir, elem string) string {
+	if strings.HasPrefix(elem, `.\`) {
+		elem = elem[2:]
+	} else if strings.HasPrefix(elem, `./`) {
+		elem = elem[2:]
+	}
+	return joinWindows(dir, elem)
 }
 
 func fileExt(path string) string {
@@ -199,6 +281,30 @@ func dedupeWindowsEnv(env []string) ([]string, error) {
 		out[i], out[j] = out[j], out[i]
 	}
 	return out, nulErr
+}
+
+// encodeWindowsEnvBlock matches Go's createEnvBlock. Each entry is encoded
+// with utf16.AppendRune, which replaces invalid UTF-8 with U+FFFD, followed
+// by one NUL. The block ends with one extra NUL. A NUL byte inside an entry
+// fails the whole block.
+func encodeWindowsEnvBlock(entries []string) ([]uint16, error) {
+	for _, entry := range entries {
+		if strings.IndexByte(entry, 0) != -1 {
+			return nil, errEnvNUL
+		}
+	}
+	if len(entries) == 0 {
+		return []uint16{0, 0}, nil
+	}
+	var block []uint16
+	for _, entry := range entries {
+		for _, r := range entry {
+			block = utf16.AppendRune(block, r)
+		}
+		block = utf16.AppendRune(block, 0)
+	}
+	block = utf16.AppendRune(block, 0)
+	return block, nil
 }
 
 func addWindowsSystemRoot(env []string, systemRoot string) []string {

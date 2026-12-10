@@ -139,16 +139,48 @@ func (j *processJob) stdinCopyErr() error {
 		return nil
 	}
 	err := j.stdin.err
-	if err == nil || errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe) {
+	if err == nil || errors.Is(err, io.EOF) {
 		return nil
+	}
+	var tagged *childStdinWriteError
+	if errors.As(err, &tagged) && brokenChildPipe(tagged.err) {
+		return nil
+	}
+	return err
+}
+
+func brokenChildPipe(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, io.ErrClosedPipe) {
+		return true
 	}
 	var pe *os.PathError
 	if errors.As(err, &pe) {
-		if errno, ok := pe.Err.(syscall.Errno); ok && (errno == windows.ERROR_BROKEN_PIPE || errno == syscall.Errno(0xe8)) {
-			return nil
+		if errno, ok := pe.Err.(syscall.Errno); ok && errno == windows.ERROR_BROKEN_PIPE {
+			return true
 		}
 	}
-	return err
+	return false
+}
+
+// childStdinWriteError marks a failure while writing to the child's stdin.
+// A broken pipe from the caller's source reader is not wrapped.
+type childStdinWriteError struct{ err error }
+
+func (e *childStdinWriteError) Error() string { return e.err.Error() }
+
+func (e *childStdinWriteError) Unwrap() error { return e.err }
+
+type childStdinWriter struct{ f *os.File }
+
+func (w childStdinWriter) Write(p []byte) (int, error) {
+	n, err := w.f.Write(p)
+	if err != nil {
+		return n, &childStdinWriteError{err: err}
+	}
+	return n, nil
 }
 
 // createProcessInJob starts cmd inside job with CreateProcess. Descendants the
@@ -295,7 +327,7 @@ func resolveExe(cmd *exec.Cmd) (string, error) {
 		}
 		return exec.LookPath(name)
 	}
-	chosen, ok := resolveWindowsExe(cmd.Path, cmd.Dir, windowsPathExt(os.Getenv("PATHEXT")), windowsPathExists)
+	chosen, ok := resolveWindowsExe(cmd.Path, cmd.Dir, windowsPathExt(os.Getenv("PATHEXT")), windowsFullPath, windowsPathExists)
 	if !ok {
 		return "", errors.New("executable file not found: " + cmd.Path)
 	}
@@ -305,6 +337,24 @@ func resolveExe(cmd *exec.Cmd) (string, error) {
 func windowsPathExists(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && !info.IsDir()
+}
+
+func windowsFullPath(name string) (string, error) {
+	p, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return "", err
+	}
+	n := uint32(100)
+	for {
+		buf := make([]uint16, n)
+		n, err = windows.GetFullPathName(p, uint32(len(buf)), &buf[0], nil)
+		if err != nil {
+			return "", err
+		}
+		if n <= uint32(len(buf)) {
+			return windows.UTF16ToString(buf[:n]), nil
+		}
+	}
 }
 
 func inheritableStd(stdin, stdout, stderr *os.File) (inH, outH, errH windows.Handle, cleanup func(), err error) {
@@ -378,7 +428,7 @@ func (s *stdinPipe) startCopy() *stdinCopy {
 	state := &stdinCopy{write: s.write, done: make(chan struct{})}
 	reader := s.reader
 	go func() {
-		_, err := io.Copy(state.write, reader)
+		_, err := io.Copy(childStdinWriter{f: state.write}, reader)
 		state.err = err
 		state.closeWrite()
 		close(state.done)
@@ -428,17 +478,9 @@ func environmentBlock(env []string) (block []uint16, ptr *uint16, err error) {
 	if prepErr != nil {
 		return nil, nil, prepErr
 	}
-	for _, entry := range prepared {
-		u, convErr := windows.UTF16FromString(entry)
-		if convErr != nil {
-			return nil, nil, convErr
-		}
-		block = append(block, u...)
+	encoded, encErr := encodeWindowsEnvBlock(prepared)
+	if encErr != nil {
+		return nil, nil, encErr
 	}
-	if len(block) == 0 {
-		block = append(block, 0)
-	} else {
-		block = append(block, 0)
-	}
-	return block, &block[0], nil
+	return encoded, &encoded[0], nil
 }

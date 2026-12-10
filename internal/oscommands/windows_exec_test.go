@@ -11,15 +11,45 @@ func TestResolveWindowsExePATHEXT(t *testing.T) {
 	if strings.Join(exts, ",") != ".com,.exe,.bat,.cmd" {
 		t.Fatalf("default PATHEXT = %v", exts)
 	}
+	same := func(p string) (string, error) { return p, nil }
 
-	got, ok := resolveWindowsExe(`git.exe`, `C:\src`, []string{".com", ".exe"}, func(string) bool {
-		t.Fatal("recognized extension must not search further")
+	phase, ok := lookWindowsExtensions(`git`, `C:\repo`, []string{".com", ".exe"}, func(p string) bool {
+		return p == `C:\repo\git.com`
+	})
+	if !ok || phase != `git.com` {
+		t.Fatalf("phase one = %q ok=%v", phase, ok)
+	}
+	got, ok := resolveWindowsExe(`git`, `C:\repo`, []string{".com", ".exe"}, same, func(p string) bool {
+		return p == `C:\repo\git.com`
+	})
+	if !ok || got != `C:\repo\git.com` {
+		t.Fatalf("git.com join: got %q ok=%v", got, ok)
+	}
+
+	got, ok = resolveWindowsExe(`git.exe`, `C:\repo`, []string{".com", ".exe"}, same, func(p string) bool {
+		if strings.Contains(p, `git.exe.com`) {
+			t.Fatalf("recognized extension searched %s", p)
+		}
 		return true
 	})
-	if !ok || got != `C:\src\git.exe` {
+	if !ok || got != `C:\repo\git.exe` {
 		t.Fatalf("recognized extension: got %q ok=%v", got, ok)
 	}
-	got, ok = resolveWindowsExe(`C:\foo\example.com`, ``, []string{".com", ".exe"}, func(string) bool {
+
+	got, ok = resolveWindowsExe(`git.exe`, `C:\repo\..\bin`, []string{".exe"}, func(p string) (string, error) {
+		if p == `C:\repo\..\bin` {
+			return `C:\bin`, nil
+		}
+		return p, nil
+	}, func(string) bool {
+		t.Fatal("recognized extension must not be stat'd")
+		return false
+	})
+	if !ok || got != `C:\bin\git.exe` || strings.Contains(got, `..`) {
+		t.Fatalf("normalized dir: got %q ok=%v", got, ok)
+	}
+
+	got, ok = resolveWindowsExe(`C:\foo\example.com`, ``, []string{".com", ".exe"}, same, func(string) bool {
 		t.Fatal("example.com must not be rewritten")
 		return true
 	})
@@ -27,53 +57,34 @@ func TestResolveWindowsExePATHEXT(t *testing.T) {
 		t.Fatalf("example.com: got %q ok=%v", got, ok)
 	}
 
-	var lookups []string
-	got, ok = resolveWindowsExe(`git`, `C:\src`, []string{".com", ".exe"}, func(p string) bool {
-		lookups = append(lookups, p)
-		return p == `C:\src\git.exe`
-	})
-	if !ok || got != `C:\src\git.exe` {
-		t.Fatalf("relative git.exe: got %q ok=%v lookups=%v", got, ok, lookups)
-	}
-	if strings.Join(lookups, "|") != `C:\src\git.com|C:\src\git.exe` {
-		t.Fatalf("lookups = %v", lookups)
-	}
-
-	got, ok = resolveWindowsExe(`git`, `C:\src`, []string{".com", ".exe"}, func(p string) bool {
-		return p == `C:\src\git.com` || p == `C:\src\git.exe`
-	})
-	if !ok || got != `C:\src\git.com` {
-		t.Fatalf(".com should win: got %q ok=%v", got, ok)
-	}
-
-	got, ok = resolveWindowsExe(`tool.txt`, `C:\work`, []string{".exe"}, func(p string) bool {
+	got, ok = resolveWindowsExe(`tool.txt`, `C:\work`, []string{".exe"}, same, func(p string) bool {
 		return p == `C:\work\tool.txt.exe`
 	})
 	if !ok || got != `C:\work\tool.txt.exe` {
 		t.Fatalf("non-PATHEXT extension: got %q ok=%v", got, ok)
 	}
 
-	got, ok = resolveWindowsExe(`C:\bin\tool`, `D:\other`, []string{".exe"}, func(p string) bool {
+	got, ok = resolveWindowsExe(`C:\bin\tool`, `D:\other`, []string{".exe"}, same, func(p string) bool {
 		return p == `C:\bin\tool.exe`
 	})
 	if !ok || got != `C:\bin\tool.exe` {
 		t.Fatalf("drive-absolute: got %q ok=%v", got, ok)
 	}
 
-	got, ok = resolveWindowsExe(`\\server\share\git`, `C:\work`, []string{".exe"}, func(p string) bool {
+	got, ok = resolveWindowsExe(`\\server\share\git`, `C:\work`, []string{".exe"}, same, func(p string) bool {
 		return p == `\\server\share\git.exe`
 	})
 	if !ok || got != `\\server\share\git.exe` {
 		t.Fatalf("UNC: got %q ok=%v", got, ok)
 	}
 
-	got, ok = resolveWindowsExe(`C:git`, `C:\repo`, []string{".exe"}, func(p string) bool {
-		return p == `C:\repo\git.exe`
+	got, ok = resolveWindowsExe(`C:git`, `C:\repo`, []string{".exe"}, same, func(p string) bool {
+		return p == `C:git.exe`
 	})
 	if !ok || got != `C:\repo\git.exe` {
 		t.Fatalf("same-drive C:git: got %q ok=%v", got, ok)
 	}
-	got, ok = resolveWindowsExe(`C:git`, `D:\repo`, []string{".exe"}, func(p string) bool {
+	got, ok = resolveWindowsExe(`C:git`, `D:\repo`, []string{".exe"}, same, func(p string) bool {
 		if strings.HasPrefix(p, `D:`) {
 			t.Fatalf("other drive joined C:git to %s", p)
 		}
@@ -82,8 +93,8 @@ func TestResolveWindowsExePATHEXT(t *testing.T) {
 	if !ok || got != `C:git.exe` {
 		t.Fatalf("other-drive C:git: got %q ok=%v", got, ok)
 	}
-	got, ok = resolveWindowsExe(`\git`, `D:\repo`, []string{".exe"}, func(p string) bool {
-		return p == `D:\git.exe`
+	got, ok = resolveWindowsExe(`\git`, `D:\repo`, []string{".exe"}, same, func(p string) bool {
+		return p == `\git.exe`
 	})
 	if !ok || got != `D:\git.exe` {
 		t.Fatalf("root-relative: got %q ok=%v", got, ok)
@@ -136,5 +147,18 @@ func TestPrepareWindowsEnv(t *testing.T) {
 	}
 	if got != nil {
 		t.Fatalf("NUL produced a partial block: %v", got)
+	}
+
+	block, err := encodeWindowsEnvBlock([]string{"\xed\xa0\x80"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(block) < 1 || block[0] != 0xFFFD {
+		t.Fatalf("WTF-8 block = %x", block)
+	}
+	for _, word := range block {
+		if word == 0xD800 {
+			t.Fatalf("surrogate leaked: %x", block)
+		}
 	}
 }
