@@ -60,26 +60,145 @@ func BuildGraphItems(commits []domain.CommitSummary, art []domain.RowArt, headSH
 	return out
 }
 
-// GraphColumnWidth computes a single globally consistent width for all rows in the table
-// based on MaxGraphLane so Commit / Message / Refs / Author / Time columns always stay aligned.
-func GraphColumnWidth(rs *state.RepoUIState) float32 {
-	maxL := 0
-	if rs != nil && rs.MaxGraphLane != nil {
-		maxL = rs.MaxGraphLane.Get()
+const (
+	graphMinWidth         float32 = 72
+	graphDefaultMaxWidth  float32 = 240
+	graphMinMaxWidth      float32 = 120
+	graphMaxViewportRatio float32 = 0.22
+	graphDefaultPitch     float32 = 16
+	graphMinPitch         float32 = 7
+	graphDefaultPad       float32 = 12
+	graphCompactPad       float32 = 8
+	graphBasePadExtra     float32 = 16
+)
+
+type graphMetrics struct {
+	padX         float32
+	pitch        float32
+	strokeW      float32
+	mergeStrokeW float32
+	nodeRadius   float32
+	haloRadius   float32
+	haloStrokeW  float32
+}
+
+func (m graphMetrics) laneX(baseX float32, lane uint32) float32 {
+	return baseX + m.padX + float32(lane)*m.pitch
+}
+
+func maxGraphWidth(viewportW float32) float32 {
+	if viewportW <= 0 {
+		return graphDefaultMaxWidth
 	}
-	w := float32((maxL+1)*16 + 16)
-	if w < 72 {
-		w = 72
+	w := float32(int(viewportW * graphMaxViewportRatio))
+	if w < graphMinMaxWidth {
+		return graphMinMaxWidth
 	}
-	if w > 180 {
-		w = 180
+	if w > graphDefaultMaxWidth {
+		return graphDefaultMaxWidth
 	}
 	return w
 }
 
-func laneX(baseX float32, lane uint32) float32 {
-	const lanePitch float32 = 16
-	return baseX + 12 + float32(lane)*lanePitch
+func safeViewportWidth(fn func() float32) float32 {
+	if fn == nil {
+		return 0
+	}
+	return fn()
+}
+
+// GraphColumnWidthForViewport computes a single globally consistent width for all rows in the table
+// based on MaxGraphLane and viewport width so Commit / Message / Refs / Author / Time columns always stay aligned.
+func GraphColumnWidthForViewport(rs *state.RepoUIState, viewportW float32) float32 {
+	maxL := 0
+	if rs != nil && rs.MaxGraphLane != nil {
+		maxL = rs.MaxGraphLane.Get()
+	}
+	w := float32(maxL+1)*graphDefaultPitch + graphBasePadExtra
+	if w < graphMinWidth {
+		w = graphMinWidth
+	}
+	if maxW := maxGraphWidth(viewportW); w > maxW {
+		w = maxW
+	}
+	return w
+}
+
+// GraphColumnWidth computes a single globally consistent width for all rows in the table
+// based on MaxGraphLane so Commit / Message / Refs / Author / Time columns always stay aligned.
+func GraphColumnWidth(rs *state.RepoUIState) float32 {
+	return GraphColumnWidthForViewport(rs, 0)
+}
+
+func computeGraphMetrics(cellW float32, maxLane int) graphMetrics {
+	padX := graphDefaultPad
+	pitch := graphDefaultPitch
+
+	if maxLane > 0 && cellW > 0 {
+		maxSpan := cellW - 2*graphDefaultPad
+		if float32(maxLane)*graphDefaultPitch > maxSpan {
+			compactSpan := cellW - 2*graphCompactPad
+			if compactSpan < 0 {
+				compactSpan = 0
+			}
+			pitch = compactSpan / float32(maxLane)
+			if pitch < graphMinPitch {
+				pitch = graphMinPitch
+			} else if pitch > graphDefaultPitch {
+				pitch = graphDefaultPitch
+			}
+			remainingPad := (cellW - float32(maxLane)*pitch) / 2
+			padX = remainingPad
+			if padX < graphCompactPad {
+				padX = graphCompactPad
+			} else if padX > graphDefaultPad {
+				padX = graphDefaultPad
+			}
+		}
+	}
+
+	ratio := (pitch - graphMinPitch) / (graphDefaultPitch - graphMinPitch)
+	if ratio < 0 {
+		ratio = 0
+	} else if ratio > 1 {
+		ratio = 1
+	}
+
+	return graphMetrics{
+		padX:         padX,
+		pitch:        pitch,
+		strokeW:      1.25 + 0.50*ratio,
+		mergeStrokeW: 1.30 + 0.50*ratio,
+		nodeRadius:   2.60 + 1.40*ratio,
+		haloRadius:   4.60 + 1.90*ratio,
+		haloStrokeW:  1.20 + 0.30*ratio,
+	}
+}
+
+func rowMaxLane(rs *state.RepoUIState, it GraphItem) int {
+	maxL := int(it.Commit.Lane)
+	for _, lane := range it.Art.Through {
+		if int(lane) > maxL {
+			maxL = int(lane)
+		}
+	}
+	for _, lane := range it.Art.Incoming {
+		if int(lane) > maxL {
+			maxL = int(lane)
+		}
+	}
+	for _, lane := range it.Art.Outgoing {
+		if int(lane) > maxL {
+			maxL = int(lane)
+		}
+	}
+	// Use Peek inside Draw to avoid untracked signal reads during painting.
+	if rs != nil && rs.MaxGraphLane != nil {
+		if globalMax := rs.MaxGraphLane.Peek(); globalMax > maxL {
+			maxL = globalMax
+		}
+	}
+	return maxL
 }
 
 // ColumnVisibility decides responsive column visibility across legacy breakpoints:
@@ -102,19 +221,19 @@ func RenderGraphHeader(st *state.AppState, rs *state.RepoUIState, viewportWidth 
 		s.Background(s.Palette.Surface),
 		kit.BorderBottom,
 	).Children(func() {
-		ui.Box().Style(s.Width(3)) // match 3px left accent strip
-		ui.Text(st.Locale.TR("app.historyColumns.graph")).Style(kit.MutedSmall, s.FontWeight(s.Semibold), s.Dynamic(func() s.Attr {
-			return s.Width(GraphColumnWidth(rs))
+		ui.Box().Style(s.Width(3), s.NoShrink(true)) // match 3px left accent strip
+		ui.Text(st.Locale.TR("app.historyColumns.graph")).Style(kit.MutedSmall, s.FontWeight(s.Semibold), s.SingleLine(true), s.NoShrink(true), s.Dynamic(func() s.Attr {
+			return s.Width(GraphColumnWidthForViewport(rs, safeViewportWidth(viewportWidth)))
 		}))
-		ui.Text(st.Locale.TR("app.historyColumns.commit")).Style(kit.MutedSmall, s.FontWeight(s.Semibold), s.Width(68))
+		ui.Text(st.Locale.TR("app.historyColumns.commit")).Style(kit.MutedSmall, s.FontWeight(s.Semibold), s.SingleLine(true), s.NoShrink(true), s.Width(68))
 		ui.Text(st.Locale.TR("app.historyColumns.message")).Style(kit.MutedSmall, s.FontWeight(s.Semibold), s.Grow(1))
-		ui.Show(func() bool { r, _, _ := ColumnVisibility(viewportWidth()); return r }, func() {
+		ui.Show(func() bool { r, _, _ := ColumnVisibility(safeViewportWidth(viewportWidth)); return r }, func() {
 			ui.Text(st.Locale.TR("app.historyColumns.refs")).Style(kit.MutedSmall, s.FontWeight(s.Semibold), s.Width(140))
 		})
-		ui.Show(func() bool { _, a, _ := ColumnVisibility(viewportWidth()); return a }, func() {
+		ui.Show(func() bool { _, a, _ := ColumnVisibility(safeViewportWidth(viewportWidth)); return a }, func() {
 			ui.Text(st.Locale.TR("app.historyColumns.author")).Style(kit.MutedSmall, s.FontWeight(s.Semibold), s.Width(115))
 		})
-		ui.Show(func() bool { _, _, t := ColumnVisibility(viewportWidth()); return t }, func() {
+		ui.Show(func() bool { _, _, t := ColumnVisibility(safeViewportWidth(viewportWidth)); return t }, func() {
 			ui.Text(st.Locale.TR("app.historyColumns.time")).Style(kit.MutedSmall, s.FontWeight(s.Semibold), s.Width(96), s.TextAlign(s.End))
 		})
 	})
@@ -122,48 +241,75 @@ func RenderGraphHeader(st *state.AppState, rs *state.RepoUIState, viewportWidth 
 
 // RenderGraphCell paints the commit lane rails, Bezier connectors, and node using global GraphColumnWidth.
 func RenderGraphCell(rs *state.RepoUIState, it GraphItem) {
-	ui.Box().Style(
+	renderGraphCell(rs, it, nil)
+}
+
+func renderGraphCell(rs *state.RepoUIState, it GraphItem, viewportWidth func() float32) {
+	box := ui.Box().Style(
 		s.Height(29),
-		s.Dynamic(func() s.Attr { return s.Width(GraphColumnWidth(rs)) }),
-	).Draw(func(p *ui.Painter, r ui.Rect) {
+		s.NoShrink(true),
+		s.Overflow(s.Clip),
+		s.Dynamic(func() s.Attr {
+			return s.Width(GraphColumnWidthForViewport(rs, safeViewportWidth(viewportWidth)))
+		}),
+	)
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		m := computeGraphMetrics(r.W, rowMaxLane(rs, it))
 		cy := r.Y + r.H/2
-		nodeX := laneX(r.X, it.Commit.Lane)
+		nodeX := m.laneX(r.X, it.Commit.Lane)
 		col := laneColor(it.Commit.Lane)
 
-		for _, lane := range it.Art.Through {
-			x := laneX(r.X, lane)
-			p.Line(x, r.Y, x, r.Y+r.H, 1.75, laneColor(lane))
-		}
-		for _, lane := range it.Art.Incoming {
-			fx := laneX(r.X, lane)
-			path := &ui.Path{}
-			path.MoveTo(fx, r.Y)
-			path.CubeTo(fx, r.Y+r.H*0.28, nodeX, r.Y+r.H*0.28, nodeX, cy)
-			p.StrokePath(path, 1.75, laneColor(lane))
-		}
-		for _, lane := range it.Art.Outgoing {
-			tx := laneX(r.X, lane)
-			path := &ui.Path{}
-			path.MoveTo(nodeX, cy)
-			path.CubeTo(nodeX, r.Y+r.H*0.72, tx, r.Y+r.H*0.72, tx, r.Y+r.H)
-			p.StrokePath(path, 1.75, laneColor(lane))
-		}
-		if len(it.Commit.Parents) > 0 {
-			p.Line(nodeX, cy, nodeX, r.Y+r.H, 1.75, col)
-		}
+		p.Clip(r, 0, func() {
+			for _, lane := range it.Art.Through {
+				x := m.laneX(r.X, lane)
+				if x > r.X+r.W+m.strokeW {
+					continue
+				}
+				p.Line(x, r.Y, x, r.Y+r.H, m.strokeW, laneColor(lane))
+			}
+			for _, lane := range it.Art.Incoming {
+				fx := m.laneX(r.X, lane)
+				path := &ui.Path{}
+				path.MoveTo(fx, r.Y)
+				path.CubeTo(fx, r.Y+r.H*0.28, nodeX, r.Y+r.H*0.28, nodeX, cy)
+				p.StrokePath(path, m.strokeW, laneColor(lane))
+			}
+			for _, lane := range it.Art.Outgoing {
+				tx := m.laneX(r.X, lane)
+				path := &ui.Path{}
+				path.MoveTo(nodeX, cy)
+				path.CubeTo(nodeX, r.Y+r.H*0.72, tx, r.Y+r.H*0.72, tx, r.Y+r.H)
+				p.StrokePath(path, m.strokeW, laneColor(lane))
+			}
+			if len(it.Commit.Parents) > 0 {
+				p.Line(nodeX, cy, nodeX, r.Y+r.H, m.strokeW, col)
+			}
 
-		nodePath := (&ui.Path{}).Circle(nodeX, cy, 4)
-		if len(it.Commit.Parents) > 1 {
-			p.FillPath(nodePath, s.Palette.Background)
-			p.StrokePath(nodePath, 1.8, col)
-		} else {
-			p.FillPath(nodePath, col)
-		}
-		if it.IsHead {
-			halo := (&ui.Path{}).Circle(nodeX, cy, 6.5)
-			p.StrokePath(halo, 1.5, col)
-		}
+			nodePath := (&ui.Path{}).Circle(nodeX, cy, m.nodeRadius)
+			if len(it.Commit.Parents) > 1 {
+				p.FillPath(nodePath, s.Palette.Background)
+				p.StrokePath(nodePath, m.mergeStrokeW, col)
+			} else {
+				p.FillPath(nodePath, col)
+			}
+			if it.IsHead {
+				halo := (&ui.Path{}).Circle(nodeX, cy, m.haloRadius)
+				p.StrokePath(halo, m.haloStrokeW, col)
+			}
+		})
 	})
+	if rs != nil && rs.MaxGraphLane != nil {
+		initialized := false
+		ui.Watch(func() int { return rs.MaxGraphLane.Get() }, func(cur, prev int) {
+			if !initialized {
+				initialized = true
+				return
+			}
+			if cur != prev {
+				box.Repaint()
+			}
+		})
+	}
 }
 
 // RenderGraphRow renders a single commit row with responsive columns, search dimming, fixup badge,
@@ -204,6 +350,7 @@ func RenderGraphRow(st *state.AppState, rs *state.RepoUIState, it GraphItem, vie
 			s.Width(3),
 			s.Height(20),
 			s.Radius(2),
+			s.NoShrink(true),
 			s.Dynamic(func() s.Attr {
 				matchedMap := rs.HistorySearchMatched.Get()
 				if matchedMap[c.SHA] {
@@ -216,10 +363,10 @@ func RenderGraphRow(st *state.AppState, rs *state.RepoUIState, it GraphItem, vie
 			}),
 		)
 
-		RenderGraphCell(rs, it)
+		renderGraphCell(rs, it, viewportWidth)
 
 		// 8-char Commit SHA
-		ui.Text(short).Style(kit.MonoSmall, s.TextColor(s.Palette.TextMuted), s.Width(68))
+		ui.Text(short).Style(kit.MonoSmall, s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.NoShrink(true), s.Width(68))
 
 		// Message (+ optional fixup!/squash! badge)
 		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Grow(1)).Children(func() {
@@ -230,7 +377,7 @@ func RenderGraphRow(st *state.AppState, rs *state.RepoUIState, it GraphItem, vie
 		})
 
 		// Dedicated Refs column
-		ui.Show(func() bool { r, _, _ := ColumnVisibility(viewportWidth()); return r }, func() {
+		ui.Show(func() bool { r, _, _ := ColumnVisibility(safeViewportWidth(viewportWidth)); return r }, func() {
 			collapsed := collapseCommitRefs(c.Refs)
 			ui.Row().Style(s.Width(140), s.Gap(4), s.Align(s.Center), s.Overflow(s.Clip)).Children(func() {
 				limit := len(collapsed)
@@ -280,12 +427,12 @@ func RenderGraphRow(st *state.AppState, rs *state.RepoUIState, it GraphItem, vie
 		})
 
 		// Author column
-		ui.Show(func() bool { _, a, _ := ColumnVisibility(viewportWidth()); return a }, func() {
+		ui.Show(func() bool { _, a, _ := ColumnVisibility(safeViewportWidth(viewportWidth)); return a }, func() {
 			ui.Text(c.Author).Style(kit.MutedSmall, s.Width(115), s.SingleLine(true))
 		})
 
 		// Relative Time column
-		ui.Show(func() bool { _, _, t := ColumnVisibility(viewportWidth()); return t }, func() {
+		ui.Show(func() bool { _, _, t := ColumnVisibility(safeViewportWidth(viewportWidth)); return t }, func() {
 			ui.Text(func() string {
 				return app.FormatRelativeTime(c.Time, now, st.Locale.Locale.Get())
 			}).Style(kit.MutedSmall, s.Width(96), s.TextAlign(s.End), s.SingleLine(true)).

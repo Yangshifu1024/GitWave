@@ -516,3 +516,197 @@ func TestCommitHeaderMessageExpandToggleHeadless(t *testing.T) {
 		t.Errorf("owned signal writes: %v", ow)
 	}
 }
+
+func TestGraphColumnWidthForViewportAndMetrics(t *testing.T) {
+	st := state.NewAppState(nil, nil, nil)
+	rs := st.RepoState("repo-1")
+	rs.Commits.Set([]domain.CommitSummary{
+		{SHA: "aaa", Lane: 2},
+	})
+	if got := GraphColumnWidth(rs); got != 72 {
+		t.Fatalf("GraphColumnWidth(maxLane=2) = %v, want 72", got)
+	}
+
+	// 21 lanes (0..20)
+	rs.Commits.Set([]domain.CommitSummary{
+		{SHA: "aaa", Lane: 20},
+	})
+	if got := GraphColumnWidthForViewport(rs, 0); got != 240 {
+		t.Fatalf("GraphColumnWidthForViewport(0) = %v, want 240", got)
+	}
+	if got := GraphColumnWidthForViewport(rs, 1280); got != 240 {
+		t.Fatalf("GraphColumnWidthForViewport(1280) = %v, want 240", got)
+	}
+	if got := GraphColumnWidthForViewport(rs, 800); got != 176 {
+		t.Fatalf("GraphColumnWidthForViewport(800) = %v, want 176", got)
+	}
+	if got := GraphColumnWidthForViewport(rs, 480); got != 120 {
+		t.Fatalf("GraphColumnWidthForViewport(480) = %v, want 120", got)
+	}
+
+	// Uncompressed metrics for small lane count
+	mSmall := computeGraphMetrics(72, 2)
+	if mSmall.pitch != 16 || mSmall.padX != 12 || mSmall.nodeRadius != 4 || mSmall.haloRadius != 6.5 || mSmall.strokeW != 1.75 {
+		t.Fatalf("unexpected uncompressed metrics: %+v", mSmall)
+	}
+
+	// Smoothly compressed metrics for 21 lanes inside 240px cell
+	mDense := computeGraphMetrics(240, 20)
+	if mDense.pitch < graphMinPitch || mDense.pitch >= graphDefaultPitch {
+		t.Fatalf("expected compressed pitch in [%v, %v), got %v", graphMinPitch, graphDefaultPitch, mDense.pitch)
+	}
+	if leftEdge := mDense.laneX(0, 0) - mDense.haloRadius; leftEdge < 0 {
+		t.Fatalf("expected lane 0 halo left edge >= 0, got %v", leftEdge)
+	}
+	if rightEdge := mDense.laneX(0, 20) + mDense.haloRadius; rightEdge > 240 {
+		t.Fatalf("expected lane 20 halo right edge <= 240, got %v", rightEdge)
+	}
+
+	// Extreme lane count clamps pitch to minimum and padX to compact pad
+	mExtreme := computeGraphMetrics(240, 60)
+	if mExtreme.pitch != graphMinPitch || mExtreme.padX != graphCompactPad {
+		t.Fatalf("expected minimum pitch=%v padX=%v, got %+v", graphMinPitch, graphCompactPad, mExtreme)
+	}
+
+	// Edge cases: non-positive cell width, ultra-narrow cell, zero maxLane
+	mZeroW := computeGraphMetrics(0, 5)
+	if mZeroW.pitch != graphDefaultPitch || mZeroW.padX != graphDefaultPad {
+		t.Fatalf("expected default metrics for zero width, got %+v", mZeroW)
+	}
+	mTiny := computeGraphMetrics(10, 5)
+	if mTiny.pitch != graphMinPitch || mTiny.padX != graphCompactPad {
+		t.Fatalf("expected clamped metrics for tiny width, got %+v", mTiny)
+	}
+	mSingle := computeGraphMetrics(72, 0)
+	if mSingle.pitch != graphDefaultPitch || mSingle.padX != graphDefaultPad {
+		t.Fatalf("expected default metrics for maxLane=0, got %+v", mSingle)
+	}
+
+	// rowMaxLane considers Art lanes and handles nil RepoUIState safely
+	item := GraphItem{
+		Commit: domain.CommitSummary{Lane: 1},
+		Art: domain.RowArt{
+			Through:  []uint32{4},
+			Incoming: []uint32{7},
+			Outgoing: []uint32{3},
+		},
+	}
+	if got := rowMaxLane(nil, item); got != 7 {
+		t.Fatalf("rowMaxLane(nil, item) = %d, want 7", got)
+	}
+	if got := rowMaxLane(rs, item); got != 20 {
+		t.Fatalf("rowMaxLane(rs, item) = %d, want 20", got)
+	}
+}
+
+func TestHistoryGraphHighLaneCountAlignmentHeadless(t *testing.T) {
+	commits := make([]domain.CommitSummary, 0, 22)
+	now := time.Now().Unix()
+	baseSHA := "22d0b83100000000"
+	for lane := uint32(0); lane <= 20; lane++ {
+		commits = append(commits, domain.CommitSummary{
+			SHA:            fmt.Sprintf("ab%02d0000deadbeef", lane),
+			Author:         "Alice",
+			Time:           now - int64(lane*60),
+			MessageSummary: fmt.Sprintf("fix(branch-%d): parallel branch commit", lane),
+			Lane:           lane,
+			Parents:        []string{baseSHA},
+		})
+	}
+	commits = append(commits, domain.CommitSummary{
+		SHA:            baseSHA,
+		Author:         "Alice",
+		Time:           now - 3600,
+		MessageSummary: "fix(base): convergence commit",
+		Lane:           0,
+	})
+
+	for _, width := range []float32{1280, 480} {
+		t.Run(fmt.Sprintf("width_%d", int(width)), func(t *testing.T) {
+			st := state.NewAppState(nil, nil, nil)
+			ws := &domain.Workspace{
+				ID:   "ws-1",
+				Name: "Default",
+				Repos: []domain.RepoRef{
+					{ID: "repo-1", WorkspaceID: "ws-1", Path: "/tmp/repo", Status: domain.RepoStatusActive},
+				},
+			}
+			st.ActiveWorkspace.Set(ws)
+			st.ActiveRepoID.Set("repo-1")
+
+			rs := st.RepoState("repo-1")
+			rs.WorkingCopy.Set(domain.WorkingCopy{RepoID: "repo-1", Branch: "main", SHA: baseSHA})
+			rs.Commits.Set(commits)
+
+			tt := ui.NewTester(func() {
+				View(st)
+			}, width, 680)
+			t.Cleanup(tt.Close)
+			tt.Frame()
+
+			graphHeader, ok := tt.Find("Graph")
+			if !ok {
+				t.Fatalf("expected Graph header, texts=%q", tt.Texts())
+			}
+			commitHeader, ok := tt.Find("Commit")
+			if !ok {
+				t.Fatalf("expected Commit header, texts=%q", tt.Texts())
+			}
+			if _, ok := tt.Find("Message"); !ok {
+				t.Fatalf("expected Message header, texts=%q", tt.Texts())
+			}
+			rowSHA, ok := tt.Find("ab000000")
+			if !ok {
+				t.Fatalf("expected first commit short SHA ab000000, texts=%q", tt.Texts())
+			}
+
+			wantGraphW := GraphColumnWidthForViewport(rs, width)
+			if graphHeader.W < wantGraphW-1 || graphHeader.W > wantGraphW+1 {
+				t.Fatalf("graphHeader.W = %v, want %v", graphHeader.W, wantGraphW)
+			}
+			diffX := commitHeader.X - rowSHA.X
+			if diffX < -1 || diffX > 1 {
+				t.Fatalf("Commit header X (%v) misaligned with row SHA X (%v)", commitHeader.X, rowSHA.X)
+			}
+			if rowSHA.X < graphHeader.X+wantGraphW {
+				t.Fatalf("row SHA X (%v) overlaps graph column [%v, %v)", rowSHA.X, graphHeader.X, graphHeader.X+wantGraphW)
+			}
+
+			// Simulate pagination increasing MaxGraphLane while column width remains clamped;
+			// mounted rows should repaint cleanly without untracked signal reads or owned writes.
+			nextCommits := append([]domain.CommitSummary(nil), commits...)
+			nextCommits = append(nextCommits, domain.CommitSummary{
+				SHA:            "cd280000deadbeef",
+				Author:         "Alice",
+				Time:           now - 7200,
+				MessageSummary: "fix(deep): deeper lane commit",
+				Lane:           28,
+			})
+			rs.Commits.Set(nextCommits)
+			tt.Frame()
+
+			if gotW := GraphColumnWidthForViewport(rs, width); gotW != wantGraphW {
+				t.Fatalf("expected clamped width to remain %v after lane growth, got %v", wantGraphW, gotW)
+			}
+			if u := tt.Untracked(); len(u) > 0 {
+				t.Errorf("untracked signal reads: %v", u)
+			}
+			if ow := tt.OwnedWrites(); len(ow) > 0 {
+				t.Errorf("owned signal writes: %v", ow)
+			}
+		})
+	}
+
+	// Verify nil viewportWidth callback does not panic in RenderGraphHeader / RenderGraphRow
+	stNil := state.NewAppState(nil, nil, nil)
+	rsNil := stNil.RepoState("repo-1")
+	ttNil := ui.NewTester(func() {
+		RenderGraphHeader(stNil, rsNil, nil)
+		RenderGraphRow(stNil, rsNil, GraphItem{Commit: commits[0]}, nil)
+	}, 960, 120)
+	t.Cleanup(ttNil.Close)
+	ttNil.Frame()
+	if !ttNil.HasText("Graph") || !ttNil.HasText("ab000000") {
+		t.Fatalf("expected nil viewportWidth render to succeed, texts=%q", ttNil.Texts())
+	}
+}
